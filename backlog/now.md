@@ -23,7 +23,7 @@ _beta.253 (Edit Response + Reroll) shipped 2026-11-28 (PR 2835). Its smoke list 
 - **Waiting on**: nothing. Lila's TASK-1400 verdict (`docs/local/task-1400-eval/blind-packet.md`) would add the Claude character route.
 - **Explicitly NOT in**: TASK-1356 (BYOK rotation redesign: design first, security-critical) · TASK-1347/1174 (design- or ops-sized, scheduled separately).
 - **Deploy notes**: none yet.
-- **Cut when**: TASK-1585, TASK-1596 and TASK-1601 merge (1601 gates the cut, Lila 11-28). Backstops: ~10 runtime PRs or ~250 files (`pnpm ops release:range`). The release PR merge needs her explicit yes.
+- **Cut when**: TASK-1585, TASK-1596, TASK-1601 and TASK-1602 merge (1601 and 1602 gate the cut, Lila 11-28). Backstops: ~10 runtime PRs or ~250 files (`pnpm ops release:range`). The release PR merge needs her explicit yes.
 - **vNext+1 sketch (beta.255)**: Machloket e2e (`doc-114`) · TASK-1416/1415/1411/1412.
 
 ### 🎯 Current Focus (max 3)
