@@ -24,5 +24,5 @@ Cause (code + log): a triggered reroll fetches Discord with before: trigger id (
 
 What: bound applyDeletes at the newest observed timestamp (createdAt <= newest) so rows outside the observed span are never judged; seam test with a row newer than the snapshot. Then restore the two soft-deleted rows (prod write, Lila present) or accept the loss.
 
-Acceptance: component test where a DB row newer than every observed message survives sync; a triggered reroll in dev keeps its trigger and old row until commit.
+Acceptance: component test where a DB row newer than every observed message survives sync; a triggered reroll in dev keeps its trigger and old row until commit. Testing gap to close in the same PR: the reroll tests mocked the Discord fetch and the sync separately, so no test ever fed a before-bounded snapshot into applyDeletes; add a wiring test that passes the reroll's real fetch window to the sync with only Discord and Prisma faked.
 <!-- SECTION:DESCRIPTION:END -->
