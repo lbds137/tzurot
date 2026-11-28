@@ -1,0 +1,28 @@
+---
+id: TASK-1603
+title: >-
+  Reroll of a triggered reply soft-deletes the trigger and reply rows via the
+  conversation sync
+status: To Do
+assignee: []
+created_date: '2026-11-28T23:30:00Z'
+labels:
+  - area:conversation-history
+  - size:S
+  - state:ready
+dependencies: []
+priority: high
+ordinal: 1593000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Why: PROD, beta.253. Lila 11-28 23:28Z rerolled a COLD reply in #tzurot: gateway logged Soft deleted messages not found in Discord deletedCount=2 (channel 1373639377682563122) 5s after the reroll job (rowId 2770e54b, triggered=true, request 5e00030b), then Reroll aborted oldRowLive=false; the retry answered not one of your character replies. Every triggered reroll fails and deletes two history rows.
+
+Cause (code + log): a triggered reroll fetches Discord with before: trigger id (MessageContextBuilder.ts:202), then syncWithDatabase (MessageContextBuilder.ts:258) runs ConversationSyncService.applyDeletes, whose window is createdAt >= oldest observed with NO upper bound (getMessagesInTimeWindow). The trigger row and the reply row sit after the fetch window, are absent from the snapshot, and are soft-deleted. Hypothesis, unverified: a normal turn hits the same seam for any row persisted after the fetched batch.
+
+What: bound applyDeletes at the newest observed timestamp (createdAt <= newest) so rows outside the observed span are never judged; seam test with a row newer than the snapshot. Then restore the two soft-deleted rows (prod write, Lila present) or accept the loss.
+
+Acceptance: component test where a DB row newer than every observed message survives sync; a triggered reroll in dev keeps its trigger and old row until commit.
+<!-- SECTION:DESCRIPTION:END -->
