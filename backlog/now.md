@@ -19,7 +19,7 @@ _Recently resolved items move to the GitHub release notes at ship time — this 
 _beta.253 (Edit Response + Reroll) shipped 2026-11-28 (PR 2835). Its smoke list is in CURRENT.md § beta.253 smoke._
 
 - **In already**: nothing yet.
-- **Planned**: TASK-1585, TTS regenerate on edit/reroll (Lila 11-28: first after the reset) · TASK-1596 (high: an unknown abort before the in-flight record leaks attempt memories), in its own reviewed PR (Lila 11-28) · TASK-1600, the Edit Response vs Reroll seam (from the release review) · TASK-1597..1599 reroll nits if they fit · TASK-1560 z.ai cache regression (carried from beta.252's plan) · drain items (1513, 1500–1508).
+- **Planned**: TASK-1585, TTS regenerate on edit/reroll (Lila 11-28: first after the reset) · TASK-1596 (high: an unknown abort before the in-flight record leaks attempt memories), in its own reviewed PR (Lila 11-28) · TASK-1601 (high: a weigh-in reroll sees messages posted after the original reply; Lila's prod smoke 11-28) · TASK-1600, the Edit Response vs Reroll seam (from the release review) · TASK-1597..1599 reroll nits if they fit · TASK-1560 z.ai cache regression (carried from beta.252's plan) · drain items (1513, 1500–1508).
 - **Waiting on**: nothing. Lila's TASK-1400 verdict (`docs/local/task-1400-eval/blind-packet.md`) would add the Claude character route.
 - **Explicitly NOT in**: TASK-1356 (BYOK rotation redesign: design first, security-critical) · TASK-1347/1174 (design- or ops-sized, scheduled separately).
 - **Deploy notes**: none yet.
