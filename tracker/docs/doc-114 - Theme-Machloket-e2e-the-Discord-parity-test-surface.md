@@ -43,6 +43,7 @@ The server's main checkout may hold an older `dist` than its commit, so point `M
 ### Later units
 
 - Tzurot's own handlers and `deployCommands` read `getConfig()`, whose origin check accepts https only (`discordInstanceOrigin.ts`), and the harness is http. Driving them needs TLS in the harness or a loopback exemption; that choice is made when the unit is picked.
+  - First handler-level candidates (Lila 11-28): the beta.253 owner smokes that only a live client can prove — Edit Response (context menu → modal → submit → message and history updated) and Reroll (context menu → in-place replace, voice attachment removed), plus the TASK-1600 race (reroll commits while the Edit Response modal is open), which a scripted client can reproduce deterministically. The same shape covers beta.252's Chime In and Edit Character context menus.
 - CI, once the harness can be reached from it.
 
 ## Ordering and coordination
