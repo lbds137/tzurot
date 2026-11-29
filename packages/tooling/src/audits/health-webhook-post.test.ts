@@ -214,6 +214,7 @@ describe('runHealthWebhookPost', () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     delete process.env.DISCORD_AUDIT_WEBHOOK_URL;
+    delete process.env.DISCORD_AUDIT_THREAD_ID;
     process.exitCode = undefined;
   });
 
@@ -478,6 +479,60 @@ describe('runHealthWebhookPost', () => {
     expect(mockFetch).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(1);
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('not a valid URL'));
+  });
+
+  it('adds thread_id from DISCORD_AUDIT_THREAD_ID and keeps wait=true', async () => {
+    const threadId = '123456789012345678';
+    process.env.DISCORD_AUDIT_THREAD_ID = threadId;
+    vi.mocked(readFileSync).mockReturnValue('## Audit health\nsome content');
+
+    await runHealthWebhookPost();
+
+    const [url] = mockFetch.mock.calls[0] as [string, RequestInit];
+    const parsed = new URL(url);
+    expect(parsed.searchParams.get('thread_id')).toBe(threadId);
+    expect(parsed.searchParams.get('wait')).toBe('true');
+  });
+
+  it.each([undefined, ''])('sends no thread_id when DISCORD_AUDIT_THREAD_ID is %j', async value => {
+    if (value === undefined) {
+      delete process.env.DISCORD_AUDIT_THREAD_ID;
+    } else {
+      process.env.DISCORD_AUDIT_THREAD_ID = value;
+    }
+    vi.mocked(readFileSync).mockReturnValue('## Audit health\nsome content');
+
+    await runHealthWebhookPost();
+
+    const [url] = mockFetch.mock.calls[0] as [string, RequestInit];
+    expect(new URL(url).searchParams.has('thread_id')).toBe(false);
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it.each(['abc', '123'])(
+    'exits 1 without fetching when DISCORD_AUDIT_THREAD_ID is not a snowflake (%s)',
+    async value => {
+      process.env.DISCORD_AUDIT_THREAD_ID = value;
+      vi.mocked(readFileSync).mockReturnValue('## Audit health\nsome content');
+
+      await runHealthWebhookPost();
+
+      expect(mockFetch).not.toHaveBeenCalled();
+      expect(process.exitCode).toBe(1);
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('not a Discord snowflake'));
+    }
+  );
+
+  it('lets DISCORD_AUDIT_THREAD_ID override a thread_id already in the webhook URL', async () => {
+    const envThreadId = '223456789012345678';
+    process.env.DISCORD_AUDIT_WEBHOOK_URL = `${WEBHOOK_URL}?thread_id=111111111111111111`;
+    process.env.DISCORD_AUDIT_THREAD_ID = envThreadId;
+    vi.mocked(readFileSync).mockReturnValue('## Audit health\nsome content');
+
+    await runHealthWebhookPost();
+
+    const [url] = mockFetch.mock.calls[0] as [string, RequestInit];
+    expect(new URL(url).searchParams.getAll('thread_id')).toEqual([envThreadId]);
   });
 
   it('uses "NO report chunks were delivered" trailer wording when the FIRST chunk fails', async () => {

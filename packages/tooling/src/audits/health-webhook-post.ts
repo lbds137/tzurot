@@ -23,6 +23,8 @@ const MAX_RETRIES = 2;
 const DEFAULT_RETRY_DELAY_MS = 1_000;
 /** Ceiling on any honored `Retry-After`, so a garbled header cannot hang the workflow. */
 const MAX_RETRY_DELAY_MS = 60_000;
+/** Discord snowflake: a 64-bit id rendered as 17 to 20 decimal digits. */
+const DISCORD_SNOWFLAKE = /^\d{17,20}$/;
 
 interface PostWebhookOptions {
   /** Report file to read. Defaults to `health-report.txt` (the aggregator's output). */
@@ -52,11 +54,21 @@ function sliceFromHealthHeader(report: string): string {
  * rather than verified. Built through `URL` rather than string concatenation
  * because the configured webhook may already carry a query string. Returns
  * null when the configured value is not a parseable absolute URL.
+ *
+ * When `threadId` is a non-empty string, `thread_id` is set on the URL so the
+ * message lands in that thread instead of the webhook's channel. Discord
+ * documents the param (Execute Webhook, `thread_id`) and rejects a thread that
+ * is not in the webhook's own channel; this was not probed against the live
+ * API. `set` rather than `append` means the env value overrides any
+ * `thread_id` already present in the configured URL.
  */
-function resolveWebhookTarget(webhookUrl: string): string | null {
+function resolveWebhookTarget(webhookUrl: string, threadId?: string): string | null {
   try {
     const url = new URL(webhookUrl);
     url.searchParams.set('wait', 'true');
+    if (threadId !== undefined && threadId !== '') {
+      url.searchParams.set('thread_id', threadId);
+    }
     return url.toString();
   } catch {
     return null;
@@ -113,9 +125,10 @@ async function postChunk(postUrl: string, chunk: string): Promise<void> {
  * Reads the report, chunks it under Discord's message cap, and posts each
  * chunk sequentially. A MISSING file (ENOENT) / unset webhook URL / empty
  * report are documented degrades (exit 0, matching the shell guard this
- * replaces) — any other read error and any delivery failure exit nonzero,
- * left to the workflow step's `continue-on-error: true` to isolate from the
- * aggregator's own audit verdict.
+ * replaces) — any other read error and any delivery failure exit nonzero.
+ * The workflow step's `continue-on-error: true` isolates that exit from the
+ * aggregator's own audit verdict, and the workflow's separate "Fail on
+ * undelivered report" step fails the job when the post step fails.
  */
 export async function runHealthWebhookPost(options: PostWebhookOptions = {}): Promise<void> {
   const filePath = options.file ?? DEFAULT_REPORT_FILE;
@@ -126,9 +139,21 @@ export async function runHealthWebhookPost(options: PostWebhookOptions = {}): Pr
     return;
   }
 
+  // Unset and empty both mean "no thread": GitHub renders an unset `vars.X`
+  // as an empty string. A set value that is not a snowflake is a config
+  // failure, checked before any POST for the same reason as the URL below.
+  const threadId = process.env.DISCORD_AUDIT_THREAD_ID ?? '';
+  if (threadId !== '' && !DISCORD_SNOWFLAKE.test(threadId)) {
+    console.error(
+      chalk.red('DISCORD_AUDIT_THREAD_ID is not a Discord snowflake — nothing was posted.')
+    );
+    process.exitCode = 1;
+    return;
+  }
+
   // Resolved once, before any POST: a malformed webhook URL is a config
   // failure, not a degrade — posting nothing while exiting 0 would hide it.
-  const postUrl = resolveWebhookTarget(webhookUrl);
+  const postUrl = resolveWebhookTarget(webhookUrl, threadId);
   if (postUrl === null) {
     console.error(chalk.red('DISCORD_AUDIT_WEBHOOK_URL is not a valid URL — nothing was posted.'));
     process.exitCode = 1;

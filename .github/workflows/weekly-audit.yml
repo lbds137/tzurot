@@ -11,6 +11,10 @@
 # Integrations → Webhooks) and store it: `gh secret set DISCORD_AUDIT_WEBHOOK_URL`.
 # Without the secret, the run still executes and the report lives in the
 # Actions log — delivery degrades, the audit itself never skips.
+# Optional repo variable DISCORD_AUDIT_THREAD_ID (`gh variable set
+# DISCORD_AUDIT_THREAD_ID --body <thread id>`) posts into that thread instead of
+# the channel. The thread must be in the webhook's channel, and a value that is
+# not a Discord snowflake fails the post step.
 #
 # NOTE: scheduled workflows only fire from the DEFAULT branch — this starts
 # running after it reaches main with a release.
@@ -119,6 +123,7 @@ jobs:
         continue-on-error: true
         env:
           DISCORD_AUDIT_WEBHOOK_URL: ${{ secrets.DISCORD_AUDIT_WEBHOOK_URL }}
+          DISCORD_AUDIT_THREAD_ID: ${{ vars.DISCORD_AUDIT_THREAD_ID }}
         run: pnpm ops health:post-webhook
 
       - name: Propagate aggregator exit code
@@ -128,5 +133,5 @@ jobs:
       - name: Fail on undelivered report
         if: ${{ always() && steps.post.outcome == 'failure' }}
         run: |
-          echo "::error::The health report was not delivered to Discord (see the Post step log). An undelivered report is silent tool rot."
+          echo "::error::Discord delivery step failed or could not run; the report was not delivered. An undelivered report is silent tool rot."
           exit 1

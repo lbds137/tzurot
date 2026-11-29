@@ -85,8 +85,8 @@ const KNOWN_SUBCOMMAND_NAMES = new Set<string>([
   // noun subcommands opening a second browsable entity under one command
   // (/memory browse = episodes, /memory facts = extracted facts)
   'facts',
-  // /voice replies — shipped noun beside stt/tts/voices (voice/index.test.ts
-  // pins the group list)
+  // /voice replies — top-level /voice subcommand beside view (voice/index.test.ts
+  // pins the direct-subcommand list)
   'replies',
   // domain-specific verbs with no canonical CRUD equivalent
   'forget', // memory: retroactive/incognito deletion, distinct from `delete`
