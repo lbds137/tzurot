@@ -144,10 +144,11 @@ Both write a fresh `meta` block on refresh, so the new `configHash` reflects the
 a real `pnpm ops <tool> --summary` subprocess, parses each JSONL summary line,
 and prints one consolidated report. The roster is the static `HEALTH_TOOLS`
 const in [`packages/tooling/src/audits/health.ts`](../../packages/tooling/src/audits/health.ts) —
-criteria: summary-capable AND meaningful on a bare argument-less run (tools
-whose bare run is perma-red, like `lint:complexity-report` and
-`db:check-safety`, are excluded with tuning follow-ups tracked as TASK-199
-and TASK-200). A tool emitting a `fail` summary is a finding;
+criteria: summary-capable AND meaningful on a bare argument-less run.
+Excluded: `lint:complexity-report` (perma-red bare run, TASK-199), and tools
+hard-gated per-PR on every path they read (the Month-3 evaluation pruned
+`guard:audit-tool-docs`, `guard:claude-content-refs`, `db:check-safety`; see
+the outcome below). A tool emitting a `fail` summary is a finding;
 a tool emitting no parseable line is BROKEN and fails the aggregate loudly —
 silent tool rot is the failure mode the system exists to catch.
 
@@ -155,28 +156,39 @@ silent tool rot is the failure mode the system exists to catch.
 the default branch — scheduled workflows only fire there) and posts the report
 to Discord via the out-of-band `DISCORD_AUDIT_WEBHOOK_URL` secret — never
 through the bot, which is itself the system under audit. Missing secret
-degrades to log-only; the audit never skips.
+degrades to log-only; the audit never skips. The job fails on an aggregator
+FAIL verdict (exit code via `PIPESTATUS[0]`), and fails in its own named step
+when the report is not delivered to Discord.
 
 ## Design rationale — rejected alternatives (don't re-litigate)
 
 From the council pass that produced this system. The core insight: on a solo project, audit systems die of mutedness, not absence — every choice below optimizes for "still being read at month 6."
 
-| Rejected design                                        | Why                                                                                                                                                                            |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Centralized audit ledger (`.tzurot/audit-ledger.json`) | Branches + concurrent runs = JSON merge conflicts on timestamps. Git history IS the ledger (Actions API for run times, git log for baseline ages).                             |
-| Auto-ratchet on improvements                           | A silently-broken tool reporting 0 findings would auto-lower the baseline to 0, destroying the signal. Baselines move only via explicit human commit with a one-line why.      |
-| UserPromptSubmit hook for overdue-audit reminders      | Token spend + latency on every prompt; a 2 AM prod bug doesn't need schema-drift reasoning competing for context.                                                              |
-| Monthly maintenance PR (auto-opened)                   | Solo-dev PR queues become graveyards; by day 20 you force-push without reading. The CI age-gate is the same forcing function with less ceremony.                               |
-| Discord bot as notification channel                    | The bot IS the system under audit — when it's down (exactly when alerts matter), the channel is dead. Out-of-band webhook from the Action instead.                             |
-| Escalation ladder (post → DM → CI block)               | DEFERRED, not rejected: solo dev has no audience to perform urgency for, and loud failure trains muting. Re-evaluate at month 3 only if attention is genuinely the bottleneck. |
-| Activity-based invalidation (file-hash only)           | Collapses the "assure me nothing bitrotted in 3 idle months" case. Adopted as an overlay: time cadence default, file-hash early-trigger.                                       |
-| Smart orchestrator (run only "due" audits)             | With ~5s total runtime, conditional execution is premature optimization. The dumb run-everything aggregator is debuggable half-asleep.                                         |
+| Rejected design                                        | Why                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Centralized audit ledger (`.tzurot/audit-ledger.json`) | Branches + concurrent runs = JSON merge conflicts on timestamps. Git history IS the ledger (Actions API for run times, git log for baseline ages).                                                                                                    |
+| Auto-ratchet on improvements                           | A silently-broken tool reporting 0 findings would auto-lower the baseline to 0, destroying the signal. Baselines move only via explicit human commit with a one-line why.                                                                             |
+| UserPromptSubmit hook for overdue-audit reminders      | Token spend + latency on every prompt; a 2 AM prod bug doesn't need schema-drift reasoning competing for context.                                                                                                                                     |
+| Monthly maintenance PR (auto-opened)                   | Solo-dev PR queues become graveyards; by day 20 you force-push without reading. The CI age-gate is the same forcing function with less ceremony.                                                                                                      |
+| Discord bot as notification channel                    | The bot IS the system under audit — when it's down (exactly when alerts matter), the channel is dead. Out-of-band webhook from the Action instead.                                                                                                    |
+| Escalation ladder (post → DM → CI block)               | DEFERRED, not rejected: solo dev has no audience to perform urgency for, and loud failure trains muting. Re-evaluate at month 3 only if attention is genuinely the bottleneck. Month 3: not re-evaluated; the bottleneck was delivery, not attention. |
+| Activity-based invalidation (file-hash only)           | Collapses the "assure me nothing bitrotted in 3 idle months" case. Adopted as an overlay: time cadence default, file-hash early-trigger.                                                                                                              |
+| Smart orchestrator (run only "due" audits)             | With ~5s total runtime, conditional execution is premature optimization. The dumb run-everything aggregator is debuggable half-asleep.                                                                                                                |
 
-**Month-3 evaluation questions** (tracked as TASK-201, due ~2026-10): (1) are the weekly Discord summaries being read — if not, delete the system rather than add pressure; (2) which tools surfaced real findings vs. always-green noise (prune the roster); (3) actual configHash-mismatch frequency (threshold sanity); (4) did any canary catch a real breakage; (5) did the deferred auto-fix-branch idea become relevant.
+**Month-3 evaluation questions**: (1) are the weekly Discord summaries being read — if not, delete the system rather than add pressure; (2) which tools surfaced real findings vs. always-green noise (prune the roster); (3) actual configHash-mismatch frequency (threshold sanity); (4) did any canary catch a real breakage; (5) did the deferred auto-fix-branch idea become relevant.
+
+### Month-3 evaluation outcome
+
+- Evidence window: 25 runs 07-03..11-28 on schedule with no missed Saturday; logs retained for 16 (07-03, then 09-05 onward; the runs between return HTTP 410).
+- Verdict propagation was broken from the start: `$?` after `| tee` recorded tee's status, so every run concluded success, including five FAIL reports. Fixed (PIPESTATUS).
+- Delivery: the webhook returned 404 from 10-24 onward; continue-on-error hid it. Now a named failing step. Readership (question 1) cannot be judged from a channel that received nothing for six weeks; re-asked of the owner after delivery is restored.
+- Roster (question 2): the three pruned tools above, with the reason. The live findings were real: dev:stale-debug (a deliberately-kept TASK-705 probe) and a commands:audit naming warning.
+- Questions 3-5 (configHash mismatches, canary catches, auto-fix branch): no evidence in the retained logs; not answered by this pass.
+- Timeout: per-tool budget 5 min → 2 min; a test pins roster × budget inside the job timeout.
 
 ## What's NOT yet shipped
 
 - **Layer 4 — Markdown baselines**: the proposal originally drafted converting baselines from JSON to markdown for diff-readability. Deferred — JSON + meta block delivers the drift-detection invariant; the markdown migration is independent and probably skippable.
-- **The 45-day CI age-gate + month-3 evaluation**: enforcement that the weekly audit actually keeps running (age from the GitHub Actions run history, not a file), and the pruning pass over always-green roster tools. Both deliberately wait on a few months of weekly runs to evaluate against.
+- **The 45-day CI age-gate**: ruled out. In five months the schedule never missed a week, while both real failures (swallowed verdict, dead webhook) happened inside runs that DID fire, which a run-age gate passes straight through; the propagation and delivery steps above cover that failure class. The month-3 evaluation is done (see the outcome section).
 
-If you're working on either, this doc (including the design-rationale section) is the starting context.
+If you're working on Layer 4, this doc (including the design-rationale section) is the starting context.
