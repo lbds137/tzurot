@@ -509,8 +509,8 @@ describe('runHealthWebhookPost', () => {
     expect(process.exitCode).toBeUndefined();
   });
 
-  it.each(['abc', '123'])(
-    'exits 1 without fetching when DISCORD_AUDIT_THREAD_ID is not a snowflake (%s)',
+  it.each(['abc', '123', '123456789012345678\n', ' 123456789012345678', '123456789012345678 '])(
+    'exits 1 without fetching when DISCORD_AUDIT_THREAD_ID is not a snowflake (%j)',
     async value => {
       process.env.DISCORD_AUDIT_THREAD_ID = value;
       vi.mocked(readFileSync).mockReturnValue('## Audit health\nsome content');
