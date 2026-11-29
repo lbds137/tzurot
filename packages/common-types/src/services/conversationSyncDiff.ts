@@ -8,6 +8,7 @@
  * only the snapshot bot-client POSTs.
  */
 
+import { isValidDiscordId } from '../constants/discord.js';
 import { createLogger } from '../utils/logger.js';
 import { normalizeMessageForContext } from '../utils/discord.js';
 
@@ -130,4 +131,87 @@ export function getOldestObservedTimestamp(messages: ObservedSyncMessage[]): Dat
     }
   }
   return oldest;
+}
+
+/** Discord epoch (2015-01-01T00:00:00Z) in ms; the origin of a snowflake's timestamp bits. */
+const DISCORD_EPOCH_MS = 1420070400000n;
+
+/**
+ * The smallest Discord snowflake whose embedded timestamp is the given Unix
+ * millisecond (worker, process and sequence bits all zero). Every snowflake
+ * created at or after that millisecond compares greater than or equal to it.
+ * Pinned by conversationSyncDiff.test.ts 'snowflakeAtTimestamp'.
+ */
+export function snowflakeAtTimestamp(ms: number): string {
+  return ((BigInt(ms) - DISCORD_EPOCH_MS) << 22n).toString();
+}
+
+/**
+ * Get the largest observed Discord snowflake, compared numerically (BigInt).
+ *
+ * Snowflakes are time-ordered, so this marks the newest point in the
+ * channel's history that a snapshot could contain. Ids that are not valid
+ * snowflakes are ignored; returns null when no id parses.
+ */
+export function getNewestObservedSnowflake(messages: ObservedSyncMessage[]): bigint | null {
+  let newest: bigint | null = null;
+  for (const msg of messages) {
+    if (!isValidDiscordId(msg.id)) {
+      continue;
+    }
+    const value = BigInt(msg.id);
+    if (newest === null || value > newest) {
+      newest = value;
+    }
+  }
+  return newest;
+}
+
+/**
+ * Get the smallest observed Discord snowflake, compared numerically (BigInt).
+ *
+ * Marks the oldest point in the channel's history that a snapshot could
+ * contain. Ids that are not valid snowflakes are ignored; returns null when no
+ * id parses.
+ */
+export function getOldestObservedSnowflake(messages: ObservedSyncMessage[]): bigint | null {
+  let oldest: bigint | null = null;
+  for (const msg of messages) {
+    if (!isValidDiscordId(msg.id)) {
+      continue;
+    }
+    const value = BigInt(msg.id);
+    if (oldest === null || value < oldest) {
+      oldest = value;
+    }
+  }
+  return oldest;
+}
+
+/**
+ * Whether a DB row falls inside the span a snapshot can speak for: true iff at
+ * least one of its Discord ids is a valid snowflake with
+ * `span.lower <= id <= span.upper` (both inclusive; the same id must satisfy
+ * both edges).
+ *
+ * Snowflakes are time-ordered by the moment Discord created the message, so
+ * this holds exactly even when a row's createdAt differs from its Discord post
+ * time (pinned by the conversation-history component tests 'a reply stamped
+ * before its own post survives a snapshot that ends before the post',
+ * 'soft-deletes a deleted row whose createdAt trails its own post' and 'a row
+ * posted just before the snapshot oldest survives although its createdAt
+ * trails its post').
+ * Unparseable ids never count, so a row with no parseable id is not judged.
+ */
+export function isWithinObservedSpan(
+  discordMessageIds: readonly string[],
+  span: { lower: bigint; upper: bigint }
+): boolean {
+  return discordMessageIds.some(id => {
+    if (!isValidDiscordId(id)) {
+      return false;
+    }
+    const value = BigInt(id);
+    return value >= span.lower && value <= span.upper;
+  });
 }

@@ -1307,7 +1307,27 @@ describe('DiscordChannelFetcher', () => {
       expect(executeDatabaseSync).toHaveBeenCalledWith(
         discordMessages,
         'channel123',
-        'personality123'
+        'personality123',
+        undefined
+      );
+    });
+
+    it('forwards observedBefore to executeDatabaseSync as the fourth argument', async () => {
+      vi.mocked(executeDatabaseSync).mockResolvedValueOnce({ updated: 0, deleted: 0 });
+      const discordMessages = new Collection<string, Message>();
+
+      await fetcher.syncWithDatabase(
+        discordMessages,
+        'channel123',
+        'personality123',
+        '222222222222222222'
+      );
+
+      expect(executeDatabaseSync).toHaveBeenCalledWith(
+        discordMessages,
+        'channel123',
+        'personality123',
+        '222222222222222222'
       );
     });
   });

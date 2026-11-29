@@ -6,7 +6,9 @@
  */
 
 import { MESSAGE_LIMITS } from '@tzurot/common-types/constants/message';
+import { SYNC_LIMITS } from '@tzurot/common-types/constants/timing';
 import { type ConversationMessage } from '@tzurot/common-types/types/conversationMessage';
+import { snowflakeAtTimestamp } from '@tzurot/common-types/services/conversationSyncDiff';
 import { isTypingChannel } from '@tzurot/common-types/types/discord-types';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { createLogger } from '@tzurot/common-types/utils/logger';
@@ -191,15 +193,26 @@ export class MessageContextBuilder {
       'Fetching extended context from Discord'
     );
 
+    // Chat mode anchors on the user's NEW message and reads the history
+    // BEFORE it. Weigh-in ("read the room") anchors on the latest existing
+    // message, which IS part of the room — so it must be INCLUDED, not
+    // excluded. Omitting `before` fetches the most recent N (anchor and all).
+    const fetchBefore = options.isWeighInMode === true ? undefined : message.id;
+    // Exclusive upper bound of what this fetch can speak for, so the sync's
+    // delete pass never judges messages created at or after it: the fetch's own
+    // `before` when bounded, else a synthetic snowflake generated BEFORE the
+    // fetch (backed off by a clock-skew margin) so a message created during the
+    // fetch sorts after it — which holds only while the host clock is not fast
+    // by more than the margin (unverified; see
+    // SYNC_LIMITS.OBSERVED_BEFORE_CLOCK_MARGIN_MS).
+    const observedBefore =
+      fetchBefore ?? snowflakeAtTimestamp(Date.now() - SYNC_LIMITS.OBSERVED_BEFORE_CLOCK_MARGIN_MS);
+
     const liveFetch = await this.channelFetcher.fetchRecentMessages(
       message.channel as FetchableChannel,
       {
         limit: options.extendedContext.maxMessages,
-        // Chat mode anchors on the user's NEW message and reads the history
-        // BEFORE it. Weigh-in ("read the room") anchors on the latest existing
-        // message, which IS part of the room — so it must be INCLUDED, not
-        // excluded. Omitting `before` fetches the most recent N (anchor and all).
-        before: options.isWeighInMode === true ? undefined : message.id,
+        before: fetchBefore,
         botUserId: options.botUserId,
         botSuffix: this.getBotSuffix(message),
         personalityName: personality.displayName,
@@ -255,7 +268,12 @@ export class MessageContextBuilder {
     // - Deletes use soft-delete with timestamps (concurrent deletes are harmless)
     if (fetchResult.rawMessages) {
       this.channelFetcher
-        .syncWithDatabase(fetchResult.rawMessages, message.channel.id, personality.id)
+        .syncWithDatabase(
+          fetchResult.rawMessages,
+          message.channel.id,
+          personality.id,
+          observedBefore
+        )
         .catch(err => {
           logger.warn(
             { err, channelId: message.channel.id },

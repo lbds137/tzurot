@@ -16,6 +16,7 @@ import {
   persistUserMessageViaGateway,
   syncConversationViaGateway,
 } from './gatewayWriteHelpers.js';
+import { SYNC_LIMITS } from '@tzurot/common-types/constants/timing';
 import { makeErr } from '../test/gatewayClientStubs.js';
 
 const ok = <T>(data: T): { ok: true; data: T } => ({ ok: true, data });
@@ -174,6 +175,62 @@ describe('syncConversationViaGateway', () => {
           createdAt: '2026-06-04T12:00:00.000Z',
         },
       ],
+    });
+  });
+
+  it('puts observedBefore on the payload when provided', async () => {
+    mockServiceClient.syncConversation.mockResolvedValue(ok({ updated: 0, deleted: 0 }));
+
+    await syncConversationViaGateway('chan-1', 'pers-1', OBSERVED, '222222222222222222');
+
+    const payload = mockServiceClient.syncConversation.mock.calls.at(-1)?.[0];
+    expect(payload).toHaveProperty('observedBefore', '222222222222222222');
+  });
+
+  it('omits the observedBefore key from the payload when not provided', async () => {
+    mockServiceClient.syncConversation.mockResolvedValue(ok({ updated: 0, deleted: 0 }));
+
+    await syncConversationViaGateway('chan-1', 'pers-1', OBSERVED);
+
+    const payload = mockServiceClient.syncConversation.mock.calls.at(-1)?.[0];
+    expect(payload).not.toHaveProperty('observedBefore');
+  });
+
+  describe('wire-cap truncation', () => {
+    const many = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        id: String(100000000000000000n + BigInt(i)),
+        content: `m${i}`,
+        createdAt: new Date('2026-06-04T12:00:00Z'),
+      }));
+
+    it('omits observedBefore when the snapshot is truncated', async () => {
+      mockServiceClient.syncConversation.mockResolvedValue(ok({ updated: 0, deleted: 0 }));
+
+      await syncConversationViaGateway(
+        'chan-1',
+        'pers-1',
+        many(SYNC_LIMITS.MAX_DISCORD_ID_LOOKUP + 1),
+        '222222222222222222'
+      );
+
+      const payload = mockServiceClient.syncConversation.mock.calls.at(-1)?.[0];
+      expect(payload.observedMessages).toHaveLength(SYNC_LIMITS.MAX_DISCORD_ID_LOOKUP);
+      expect(payload).not.toHaveProperty('observedBefore');
+    });
+
+    it('keeps observedBefore when the snapshot exactly fits the cap', async () => {
+      mockServiceClient.syncConversation.mockResolvedValue(ok({ updated: 0, deleted: 0 }));
+
+      await syncConversationViaGateway(
+        'chan-1',
+        'pers-1',
+        many(SYNC_LIMITS.MAX_DISCORD_ID_LOOKUP),
+        '222222222222222222'
+      );
+
+      const payload = mockServiceClient.syncConversation.mock.calls.at(-1)?.[0];
+      expect(payload).toHaveProperty('observedBefore', '222222222222222222');
     });
   });
 

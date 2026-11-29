@@ -18,6 +18,8 @@ import type {
   User,
 } from 'discord.js';
 import { MessageRole } from '@tzurot/common-types/constants/message';
+import { SYNC_LIMITS } from '@tzurot/common-types/constants/timing';
+import { snowflakeAtTimestamp } from '@tzurot/common-types/services/conversationSyncDiff';
 import type { ReferencedMessage } from '@tzurot/common-types/types/schemas/message';
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 
@@ -107,11 +109,13 @@ vi.mock('./contextBuilder/index.js', async importOriginal => {
 // Mock for DiscordChannelFetcher
 const mockFetchRecentMessages = vi.fn();
 const mockMergeWithHistory = vi.fn();
+const mockSyncWithDatabase = vi.fn();
 
 vi.mock('./DiscordChannelFetcher.js', () => ({
   DiscordChannelFetcher: class {
     fetchRecentMessages = mockFetchRecentMessages;
     mergeWithHistory = mockMergeWithHistory;
+    syncWithDatabase = mockSyncWithDatabase;
   },
 }));
 
@@ -1234,6 +1238,86 @@ describe('MessageContextBuilder', () => {
         m => m.content
       );
       expect(rawContents).toEqual(['newer', 'older']);
+    });
+
+    describe('opportunistic sync anchor (observedBefore)', () => {
+      const runWithRawMessages = async (isWeighInMode: boolean): Promise<void> => {
+        const rawMessages = new Collection<string, never>();
+        mockFetchRecentMessages.mockResolvedValue({
+          messages: [
+            {
+              id: 'row-1',
+              role: 'user' as const,
+              content: 'hi',
+              createdAt: new Date('2026-01-01T00:00:00.000Z'),
+              personaId: 'persona-1',
+              discordMessageId: ['m-1'],
+            },
+          ],
+          fetchedCount: 1,
+          keptCount: 1,
+          rawMessages,
+        });
+        mockMergeWithHistory.mockReturnValue([]);
+        mockSyncWithDatabase.mockResolvedValue({ updated: 0, deleted: 0 });
+        mockExtractReferencesWithReplacement.mockResolvedValue({
+          rawReferences: [],
+          updatedContent: 'hi',
+        });
+        mockResolveAllMentions.mockReturnValue({
+          processedContent: 'hi',
+          mentionedUsers: [],
+          mentionedChannels: [],
+          mentionedRoles: [],
+        });
+
+        await builder.buildContext(mockMessage, mockPersonality, 'hi', {
+          extendedContext: {
+            maxMessages: 20,
+            maxAge: null,
+            maxImages: 0,
+            sources: {
+              maxMessages: 'personality',
+              maxAge: 'personality',
+              maxImages: 'personality',
+            },
+          },
+          botUserId: 'bot-123',
+          isWeighInMode,
+        });
+      };
+
+      it('passes the trigger message id as the anchor in bounded (chat) mode', async () => {
+        await runWithRawMessages(false);
+
+        expect(mockSyncWithDatabase).toHaveBeenCalledWith(
+          expect.any(Collection),
+          mockMessage.channel.id,
+          mockPersonality.id,
+          mockMessage.id
+        );
+      });
+
+      it('passes a synthetic snowflake just before the fetch moment (clock margin) as the anchor in weigh-in mode', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        try {
+          const fetchMoment = new Date('2026-06-04T12:00:00.000Z');
+          vi.setSystemTime(fetchMoment);
+
+          await runWithRawMessages(true);
+
+          expect(mockSyncWithDatabase).toHaveBeenCalledWith(
+            expect.any(Collection),
+            mockMessage.channel.id,
+            mockPersonality.id,
+            snowflakeAtTimestamp(
+              fetchMoment.getTime() - SYNC_LIMITS.OBSERVED_BEFORE_CLOCK_MARGIN_MS
+            )
+          );
+        } finally {
+          vi.useRealTimers();
+        }
+      });
     });
 
     it('caches botSuffix on first call and ignores subsequent client.user.tag changes', async () => {

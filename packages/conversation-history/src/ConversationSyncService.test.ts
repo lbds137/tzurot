@@ -331,6 +331,60 @@ describe('ConversationSyncService', () => {
 
       expect(result).toEqual([]);
     });
+
+    describe('with an observed snowflake span', () => {
+      const since = new Date('2025-01-01T00:00:00Z');
+      const inSpan = {
+        id: 'msg-in',
+        discordMessageId: ['100000000000000000'],
+        createdAt: new Date('2025-01-02'),
+      };
+      const beyondSpan = {
+        id: 'msg-out',
+        discordMessageId: ['300000000000000000'],
+        createdAt: new Date('2025-01-03'),
+      };
+
+      const belowSpan = {
+        id: 'msg-below',
+        discordMessageId: ['50000000000000000'],
+        createdAt: new Date('2025-01-02'),
+      };
+
+      it('queries with the same where as without the span and drops rows outside it', async () => {
+        mockPrismaClient.conversationHistory.findMany.mockResolvedValue([
+          belowSpan,
+          inSpan,
+          beyondSpan,
+        ]);
+
+        const result = await service.getMessagesInTimeWindow(
+          'channel-123',
+          'personality-456',
+          since,
+          200,
+          { lower: 100000000000000000n, upper: 200000000000000000n }
+        );
+
+        const args = mockPrismaClient.conversationHistory.findMany.mock.calls[0][0];
+        expect(args.where.createdAt).toEqual({ gte: since });
+        expect(result.map(r => r.id)).toEqual(['msg-in']);
+      });
+
+      it('returns nothing when the span is null (no placeable observed id)', async () => {
+        mockPrismaClient.conversationHistory.findMany.mockResolvedValue([inSpan, beyondSpan]);
+
+        const result = await service.getMessagesInTimeWindow(
+          'channel-123',
+          'personality-456',
+          since,
+          200,
+          null
+        );
+
+        expect(result).toEqual([]);
+      });
+    });
   });
 
   describe('runSync', () => {
@@ -355,6 +409,56 @@ describe('ConversationSyncService', () => {
 
       expect(result).toEqual({ updated: 0, deleted: 0 });
       expect(spy).not.toHaveBeenCalled();
+    });
+
+    it('passes the oldest observed time and the observed snowflake span to the window query', async () => {
+      vi.spyOn(service, 'getMessagesByDiscordIds').mockResolvedValue(new Map());
+      const windowSpy = vi.spyOn(service, 'getMessagesInTimeWindow').mockResolvedValue([]);
+
+      await service.runSync('ch-1', 'p-1', [
+        observed('200000000000000000', 'b', '2026-06-02T00:00:00Z'),
+        observed('100000000000000000', 'a', '2026-06-01T00:00:00Z'),
+        observed('99999999999999999', 'c', '2026-06-03T00:00:00Z'),
+      ]);
+
+      expect(windowSpy).toHaveBeenCalledWith('ch-1', 'p-1', new Date('2026-06-01T00:00:00Z'), 200, {
+        lower: 99999999999999999n,
+        upper: 200000000000000000n,
+      });
+    });
+
+    it('bounds the delete window just below observedBefore', async () => {
+      vi.spyOn(service, 'getMessagesByDiscordIds').mockResolvedValue(new Map());
+      const windowSpy = vi.spyOn(service, 'getMessagesInTimeWindow').mockResolvedValue([]);
+
+      await service.runSync(
+        'ch-1',
+        'p-1',
+        [observed('100000000000000000', 'a', '2026-06-01T00:00:00Z')],
+        '300000000000000000'
+      );
+
+      expect(windowSpy).toHaveBeenCalledWith('ch-1', 'p-1', new Date('2026-06-01T00:00:00Z'), 200, {
+        lower: 100000000000000000n,
+        upper: 299999999999999999n,
+      });
+    });
+
+    it('falls back to the newest observed snowflake when observedBefore is not a snowflake', async () => {
+      vi.spyOn(service, 'getMessagesByDiscordIds').mockResolvedValue(new Map());
+      const windowSpy = vi.spyOn(service, 'getMessagesInTimeWindow').mockResolvedValue([]);
+
+      await service.runSync(
+        'ch-1',
+        'p-1',
+        [observed('100000000000000000', 'a', '2026-06-01T00:00:00Z')],
+        'abc'
+      );
+
+      expect(windowSpy).toHaveBeenCalledWith('ch-1', 'p-1', new Date('2026-06-01T00:00:00Z'), 200, {
+        lower: 100000000000000000n,
+        upper: 100000000000000000n,
+      });
     });
 
     it('returns zero counts when no DB messages match', async () => {

@@ -521,8 +521,9 @@ export class DiscordChannelFetcher {
   async syncWithDatabase(
     discordMessages: Collection<string, Message>,
     channelId: string,
-    personalityId: string
+    personalityId: string,
+    observedBefore?: string
   ): Promise<SyncResult> {
-    return executeDatabaseSync(discordMessages, channelId, personalityId);
+    return executeDatabaseSync(discordMessages, channelId, personalityId, observedBefore);
   }
 }

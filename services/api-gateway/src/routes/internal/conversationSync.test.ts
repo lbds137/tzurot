@@ -66,13 +66,41 @@ describe('POST /api/internal/conversation/sync', () => {
 
     expect(response.status).toBe(200);
     expect(response.body).toEqual({ updated: 0, deleted: 0 });
-    expect(runSyncSpy).toHaveBeenCalledWith(VALID_BODY.channelId, VALID_BODY.personalityId, [
-      {
-        id: '111111111111111111',
-        content: 'observed content',
-        createdAt: new Date('2026-06-04T12:00:00.000Z'),
-      },
-    ]);
+    expect(runSyncSpy).toHaveBeenCalledWith(
+      VALID_BODY.channelId,
+      VALID_BODY.personalityId,
+      [
+        {
+          id: '111111111111111111',
+          content: 'observed content',
+          createdAt: new Date('2026-06-04T12:00:00.000Z'),
+        },
+      ],
+      undefined
+    );
+  });
+
+  it('forwards observedBefore to runSync as the fourth argument', async () => {
+    const response = await request(app)
+      .post('/internal/conversation/sync')
+      .send({ ...VALID_BODY, observedBefore: '222222222222222222' });
+
+    expect(response.status).toBe(200);
+    expect(runSyncSpy).toHaveBeenCalledWith(
+      VALID_BODY.channelId,
+      VALID_BODY.personalityId,
+      expect.any(Array),
+      '222222222222222222'
+    );
+  });
+
+  it('rejects a non-snowflake observedBefore with 400', async () => {
+    const response = await request(app)
+      .post('/internal/conversation/sync')
+      .send({ ...VALID_BODY, observedBefore: 'abc' });
+
+    expect(response.status).toBe(400);
+    expect(runSyncSpy).not.toHaveBeenCalled();
   });
 
   it('passes through nonzero sync results', async () => {
