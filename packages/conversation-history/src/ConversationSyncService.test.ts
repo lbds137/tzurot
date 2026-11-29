@@ -274,26 +274,127 @@ describe('ConversationSyncService', () => {
       createdAt: new Date('2025-01-02'),
     });
 
-    it('warns that the window may be truncated when the query returns exactly the limit', async () => {
+    it('warns when the query returns more than the limit', async () => {
       mockPrismaClient.conversationHistory.findMany.mockResolvedValue([
         windowRow(1),
         windowRow(2),
         windowRow(3),
+        windowRow(4),
       ]);
 
-      await service.getMessagesInTimeWindow(
+      const result = await service.getMessagesInTimeWindow(
         'channel-123',
         'personality-456',
         new Date('2025-01-01'),
         3
       );
 
+      expect(result).toHaveLength(3);
       expect(mockLoggerWarn).toHaveBeenCalledWith(
         expect.objectContaining({
           channelId: 'channel-123',
           personalityId: 'personality-456',
           limit: 3,
+          judgedCount: 3,
         }),
+        expect.stringContaining('row limit')
+      );
+    });
+
+    it('does not warn when the query returns exactly the limit', async () => {
+      mockPrismaClient.conversationHistory.findMany.mockResolvedValue([
+        windowRow(1),
+        windowRow(2),
+        windowRow(3),
+      ]);
+
+      const result = await service.getMessagesInTimeWindow(
+        'channel-123',
+        'personality-456',
+        new Date('2025-01-01'),
+        3
+      );
+
+      expect(result).toHaveLength(3);
+      expect(mockLoggerWarn).not.toHaveBeenCalled();
+    });
+
+    it('skips the query on a null span', async () => {
+      const result = await service.getMessagesInTimeWindow(
+        'channel-123',
+        'personality-456',
+        new Date('2025-01-01'),
+        3,
+        null
+      );
+
+      expect(result).toEqual([]);
+      expect(mockPrismaClient.conversationHistory.findMany).not.toHaveBeenCalled();
+      expect(mockLoggerWarn).not.toHaveBeenCalled();
+    });
+
+    it('reports judgedCount and outsideSpanCount on truncation', async () => {
+      const spanRow = (n: number, discordId: string) => ({
+        id: `msg-${n}`,
+        discordMessageId: [discordId],
+        createdAt: new Date('2025-01-02'),
+      });
+      mockPrismaClient.conversationHistory.findMany.mockResolvedValue([
+        spanRow(1, '100000000000000000'),
+        spanRow(2, '300000000000000000'),
+        spanRow(3, '400000000000000000'),
+        spanRow(4, '150000000000000000'),
+      ]);
+
+      // 4 rows, limit 3 -> kept = rows 1-3; span [1e17, 2e17] keeps only row 1
+      // (judgedCount 1); rows 2 and 3 are kept but outside it (outsideSpanCount 2).
+      // The first cut row (row 4, 1.5e17) is inside the span, so it stays warn.
+      const result = await service.getMessagesInTimeWindow(
+        'channel-123',
+        'personality-456',
+        new Date('2025-01-01'),
+        3,
+        { lower: 100000000000000000n, upper: 200000000000000000n }
+      );
+
+      expect(result.map(r => r.id)).toEqual(['msg-1']);
+      expect(mockLoggerWarn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          limit: 3,
+          judgedCount: 1,
+          outsideSpanCount: 2,
+          boundaryInSpan: true,
+        }),
+        expect.stringContaining('row limit')
+      );
+    });
+
+    it('logs at info when the first cut row is outside the span', async () => {
+      const spanRow = (n: number, discordId: string) => ({
+        id: `msg-${n}`,
+        discordMessageId: [discordId],
+        createdAt: new Date('2025-01-02'),
+      });
+      mockPrismaClient.conversationHistory.findMany.mockResolvedValue([
+        spanRow(1, '100000000000000000'),
+        spanRow(2, '300000000000000000'),
+        spanRow(3, '400000000000000000'),
+        spanRow(4, '500000000000000000'),
+      ]);
+
+      // Same shape as above, but the first cut row (row 4) is outside the span,
+      // so the cut costs no judgment and the log is info, not warn.
+      await service.getMessagesInTimeWindow(
+        'channel-123',
+        'personality-456',
+        new Date('2025-01-01'),
+        3,
+        { lower: 100000000000000000n, upper: 200000000000000000n }
+      );
+
+      expect(mockLoggerWarn).not.toHaveBeenCalled();
+      expect(mockLoggerInfo).toHaveBeenCalledWith(
+        expect.objectContaining({ boundaryInSpan: false }),
         expect.stringContaining('row limit')
       );
     });
@@ -348,7 +449,7 @@ describe('ConversationSyncService', () => {
           createdAt: true,
         },
         orderBy: { createdAt: 'asc' },
-        take: 200,
+        take: 201,
       });
     });
 
@@ -360,7 +461,7 @@ describe('ConversationSyncService', () => {
 
       expect(mockPrismaClient.conversationHistory.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          take: 50,
+          take: 51,
         })
       );
     });

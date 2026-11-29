@@ -175,15 +175,17 @@ export class ConversationSyncService {
    * soft-delete them (the updated_at bump propagates the deletion via db-sync).
    *
    * The window is [oldest observed snowflake, upper snowflake bound], both
-   * inclusive and judged by snowflake order (the createdAt prefilter starts at
-   * the oldest observed time but is not the lower edge: a row posted just before
-   * the snapshot's oldest message may carry a later createdAt, and must survive;
+   * inclusive and judged by snowflake order (the createdAt prefilter starts
+   * SYNC_CREATED_AT_LEAD_BUDGET_MS before the oldest observed time but is not
+   * the lower edge: a row posted just before the snapshot's oldest message may
+   * carry a later createdAt, and must survive;
    * pinned by the component test 'a row posted just before the snapshot oldest
    * survives although its createdAt trails its post'). The upper bound: when
    * `observedBefore` is a valid Discord id the bound is `observedBefore - 1`
-   * (inclusive), so a row is judged only if some id is strictly below the
-   * anchor: a message deleted between the snapshot's newest message and the
-   * anchor is soft-deleted that turn, while the anchor itself and anything
+   * (inclusive), so a row is judged only when it has no id at or after
+   * the anchor (upper = anchor - 1) and some id inside the span: a message
+   * deleted between the snapshot's newest message and the anchor is
+   * soft-deleted that turn, while the anchor itself and anything
    * after it (the trigger, its reply) are never judged. Pinned by the component
    * tests 'a before-bounded snapshot (triggered reroll) leaves the trigger and
    * reply rows live' and 'soft-deletes a message deleted between the snapshot
@@ -448,15 +450,29 @@ export class ConversationSyncService {
    * @param channelId Channel ID
    * @param personalityId Personality ID
    * @param since Only get messages after this timestamp
-   * @param limit Maximum number of messages to return (default SYNC_LIMITS.DEFAULT_TIME_WINDOW_LIMIT, bounded for safety)
-   * @param snowflakeSpan Inclusive span by Discord snowflake order. Omitted: no snowflake
-   *   filter. An object: only rows with at least one id inside `[lower, upper]` are
-   *   returned. null: the snapshot has no placeable bound, so nothing is returned. The `take` bound
-   *   applies before this filter (results ordered createdAt asc). Cap math:
-   *   bot-client snapshots hold at most MESSAGE_LIMITS.MAX_EXTENDED_CONTEXT (100)
-   *   messages while `take` defaults to SYNC_LIMITS.DEFAULT_TIME_WINDOW_LIMIT (200),
-   *   so headroom is about 100 rows for rows outside the snowflake span (e.g. rows
-   *   whose createdAt precedes their Discord post). Hitting the limit logs a warning.
+   * @param limit Maximum number of messages to return (default
+   *   SYNC_LIMITS.DEFAULT_TIME_WINDOW_LIMIT, bounded for safety)
+   * @param snowflakeSpan Inclusive span by Discord snowflake order. Omitted: no
+   *   snowflake filter. An object: only rows with no parseable id above `upper`
+   *   and at least one parseable id inside `[lower, upper]` are returned. null:
+   *   the snapshot has no placeable bound, so nothing is returned without
+   *   querying and no truncation warning is logged. The `take` bound applies
+   *   before this filter: rows are ordered createdAt asc, and the lead-budget
+   *   window's rows count against `take` whether or not they fall inside the
+   *   span. Cap math:
+   *   bot-client snapshots hold at most `MESSAGE_LIMITS.MAX_EXTENDED_CONTEXT`
+   *   messages while `take` defaults to `SYNC_LIMITS.DEFAULT_TIME_WINDOW_LIMIT`,
+   *   so the chat path has headroom of
+   *   `SYNC_LIMITS.DEFAULT_TIME_WINDOW_LIMIT - MESSAGE_LIMITS.MAX_EXTENDED_CONTEXT`
+   *   rows for rows outside the snowflake span (e.g. rows whose createdAt
+   *   precedes their Discord post). A reroll anchored far back in history can
+   *   fill `take` with rows past the anchor; those rows are outside the span, so
+   *   the cut costs no judgments. The log fires only when the query returned
+   *   more than `limit` rows (real truncation), never on a null span: at `warn`
+   *   when the first cut row (`rows[limit]`) is inside the span or there is no
+   *   span filter, and at `info` when it is outside, since that cut most likely
+   *   cost no judgment. Only the first cut row is checked; rows are ordered by
+   *   createdAt, not snowflake, so later cut rows are not checked.
    * @returns Array of messages with their Discord IDs
    */
   async getMessagesInTimeWindow(
@@ -473,6 +489,9 @@ export class ConversationSyncService {
     }[]
   > {
     try {
+      if (snowflakeSpan === null) {
+        return [];
+      }
       const rows = await this.prisma.conversationHistory.findMany({
         where: {
           channelId,
@@ -487,23 +506,41 @@ export class ConversationSyncService {
           createdAt: true,
         },
         orderBy: { createdAt: 'asc' },
-        take: limit, // Bounded query to prevent OOM
+        // Bounded query to prevent OOM; one extra row detects truncation
+        take: limit + 1,
       });
-      if (rows.length === limit) {
+      const truncated = rows.length > limit;
+      const kept = truncated ? rows.slice(0, limit) : rows;
+      const result =
+        snowflakeSpan === undefined
+          ? kept
+          : kept.filter(row => isWithinObservedSpan(row.discordMessageId, snowflakeSpan));
+      if (truncated) {
         // Fail-safe: rows past the `take` are never judged, so they are never
-        // wrongly deleted; the warning surfaces that the newest rows were cut.
-        logger.warn(
-          { channelId, personalityId, limit },
-          'Sync time window hit its row limit; the newest rows may be unjudged this pass'
-        );
+        // wrongly deleted; the log surfaces that rows past the limit were
+        // not judged this pass. The first cut row decides the level: outside
+        // the span it would not have been judged anyway, so cutting it cost no
+        // judgment and the log is info. Later cut rows are not checked.
+        const boundaryRow = rows[limit];
+        const boundaryInSpan =
+          snowflakeSpan === undefined ||
+          isWithinObservedSpan(boundaryRow.discordMessageId, snowflakeSpan);
+        const fields = {
+          channelId,
+          personalityId,
+          limit,
+          judgedCount: result.length,
+          outsideSpanCount: kept.length - result.length,
+          boundaryInSpan,
+        };
+        const message = 'Sync window hit its row limit; rows past it were not judged this pass';
+        if (boundaryInSpan) {
+          logger.warn(fields, message);
+        } else {
+          logger.info(fields, message);
+        }
       }
-      if (snowflakeSpan === undefined) {
-        return rows;
-      }
-      if (snowflakeSpan === null) {
-        return [];
-      }
-      return rows.filter(row => isWithinObservedSpan(row.discordMessageId, snowflakeSpan));
+      return result;
     } catch (error) {
       logger.error({ err: error }, `Failed to get messages in time window`);
       return [];
