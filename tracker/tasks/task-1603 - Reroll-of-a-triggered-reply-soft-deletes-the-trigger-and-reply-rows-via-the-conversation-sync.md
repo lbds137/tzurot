@@ -26,3 +26,7 @@ What: bound applyDeletes at the newest observed timestamp (createdAt <= newest) 
 
 Acceptance: component test where a DB row newer than every observed message survives sync; a triggered reroll in dev keeps its trigger and old row until commit. Testing gap to close in the same PR: the reroll tests mocked the Discord fetch and the sync separately, so no test ever fed a before-bounded snapshot into applyDeletes; add a wiring test that passes the reroll's real fetch window to the sync with only Discord and Prisma faked.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Notes
+
+- 2026-11-29 01:2x EST (Lila present, her yes via AUQ): restored the two prod rows. 2ace7438 (user trigger, created_at 23:27:37.281 = its snowflake time) and 2770e54b (assistant reply, created_at 23:27:37.389 while its Discord message 1576379110064787498 is 23:27:47.547). Count-guarded transaction, deleted_at cleared on both, verified by a follow-up SELECT. Evidence for the fix: assistant rows are stamped before their own Discord post, so a createdAt upper bound is inexact for them; a snowflake bound is exact.
