@@ -6,9 +6,9 @@
 
 ## 🧪 beta.253 smoke (shipped to main 2026-11-28 21:16Z; tiers per /tzurot-testing)
 
-- **(needs-smoke, owner, after deploy) Edit Response (#2833):** right-click a character's reply → **Apps → Edit Response**, change the text, then submit. The Discord message shows the new text, and the character's next turn reflects it. Confidence: medium (component tests pin the routes, but the live modal flow is unverified). Status: not run.
-- **(needs-smoke, owner, after deploy) Reroll (#2834):** right-click the latest reply → **Apps → Reroll**. The message is replaced in place with a fresh reply and the usual footer. On a voiced reply, the audio attachment is gone (regeneration is TASK-1585). Status: not run.
-- **(optional, owner) Edit after a reroll:** reroll a reply, then use Edit Response on it. The edit should apply over the rerolled text. The known race in TASK-1600 needs the modal open WHILE the reroll runs. Status: not run.
+- **(needs-smoke, owner, after deploy) Edit Response (#2833):** right-click a character's reply → **Apps → Edit Response**, change the text, then submit. The Discord message shows the new text, and the character's next turn reflects it. Confidence: medium (component tests pin the routes, but the live modal flow is unverified). Status: PASSED 11-28 (Lila). It passed as an incognito edit after a reroll, and as a non-incognito edit at 00:06Z that logged `memory="synced"` with no errors. A pasted footer doubles: TASK-1602.
+- **(needs-smoke, owner, after deploy) Reroll (#2834):** right-click the latest reply → **Apps → Reroll**. The message is replaced in place with a fresh reply and the usual footer. On a voiced reply, the audio attachment is gone (regeneration is TASK-1585). Status: FAILED 11-28 (Lila). The chime-in reroll replaced the reply in place but saw later messages (TASK-1601). The triggered reroll at 23:28Z aborted and soft-deleted 2 history rows (TASK-1603, prod hotfix). Re-smoke after TASK-1603 ships.
+- **(optional, owner) Edit after a reroll:** reroll a reply, then use Edit Response on it. The edit should apply over the rerolled text. The known race in TASK-1600 needs the modal open WHILE the reroll runs. Status: PASSED mechanically 11-28 (incognito chime-in).
 - **Watch, agent-checkable from logs:** bot-client logs show no recurring `reroll` recovery warnings (refused aborts, leftover in-flight records) after the first rerolls.
 
 ## 🧪 beta.252 smoke (shipped to main 2026-11-28 01:07Z; tiers per /tzurot-testing)
