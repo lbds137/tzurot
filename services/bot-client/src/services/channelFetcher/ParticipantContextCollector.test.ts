@@ -252,6 +252,30 @@ describe('ParticipantContextCollector', () => {
 
       expect(result).toEqual({ roles: [], displayColor: undefined, joinedAt: undefined });
     });
+
+    it('falls back and warns when reading the member throws', () => {
+      const member = {
+        id: 'member-123',
+        roles: {
+          cache: {
+            values: () => {
+              throw new Error('role cache unavailable');
+            },
+          },
+        },
+        displayHexColor: '#000000',
+        joinedAt: JOINED,
+        guild: { id: GUILD_ID },
+      } as unknown as GuildMember;
+
+      const result = extractGuildInfoFromMember(member);
+
+      expect(result).toEqual({ roles: [] });
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({ err: expect.any(Error), memberId: 'member-123' }),
+        expect.any(String)
+      );
+    });
   });
 
   describe('limitParticipants', () => {
