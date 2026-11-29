@@ -32,10 +32,11 @@ export function toObservedSyncMessages(
 export function executeDatabaseSync(
   discordMessages: Collection<string, Message>,
   channelId: string,
-  personalityId: string
+  personalityId: string,
+  observedBefore?: string
 ): Promise<SyncResult> {
   const observed = toObservedSyncMessages(discordMessages);
   // The gateway endpoint IS the sync path: never throws, zero counts on
   // failure — opportunistic, same contract as the old local runSync.
-  return syncConversationViaGateway(channelId, personalityId, observed);
+  return syncConversationViaGateway(channelId, personalityId, observed, observedBefore);
 }

@@ -53,8 +53,27 @@ describe('executeDatabaseSync', () => {
     const result = await executeDatabaseSync(messages, 'ch-1', 'p-1');
 
     expect(result).toEqual({ updated: 3, deleted: 1 });
-    expect(syncConversationViaGateway).toHaveBeenCalledWith('ch-1', 'p-1', [
-      { id: 'd1', content: 'hello', createdAt },
-    ]);
+    expect(syncConversationViaGateway).toHaveBeenCalledWith(
+      'ch-1',
+      'p-1',
+      [{ id: 'd1', content: 'hello', createdAt }],
+      undefined
+    );
+  });
+
+  it('forwards observedBefore to the gateway sync as the fourth argument', async () => {
+    vi.mocked(syncConversationViaGateway).mockResolvedValueOnce({ updated: 0, deleted: 0 });
+    const createdAt = new Date('2026-06-01T00:00:00Z');
+    const messages = new Collection<string, Message>();
+    messages.set('d1', createMockMessage('d1', 'hello', createdAt));
+
+    await executeDatabaseSync(messages, 'ch-1', 'p-1', '222222222222222222');
+
+    expect(syncConversationViaGateway).toHaveBeenCalledWith(
+      'ch-1',
+      'p-1',
+      [{ id: 'd1', content: 'hello', createdAt }],
+      '222222222222222222'
+    );
   });
 });

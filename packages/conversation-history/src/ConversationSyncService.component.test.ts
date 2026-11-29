@@ -23,6 +23,7 @@ import { ConversationSyncService } from './ConversationSyncService.js';
 import { ConversationHistoryService } from './ConversationHistoryService.js';
 import { MessageRole } from '@tzurot/common-types/constants/message';
 import { PrismaClient } from '@tzurot/common-types/services/prisma';
+import { snowflakeAtTimestamp } from '@tzurot/common-types/services/conversationSyncDiff';
 import { fetchHistory } from './test/componentTestHelpers.js';
 
 describe('ConversationSyncService Integration Test', () => {
@@ -598,6 +599,178 @@ describe('ConversationSyncService Integration Test', () => {
       );
 
       expect(result).toHaveLength(0);
+    });
+  });
+
+  describe('runSync delete window (snapshot span)', () => {
+    /** A synthetic Discord snowflake whose embedded timestamp is `at`. */
+    const snowflakeAt = (at: Date): string => snowflakeAtTimestamp(at.getTime());
+    const plusMs = (at: Date, ms: number): Date => new Date(at.getTime() + ms);
+
+    const seedRow = async (
+      content: string,
+      timestamp: Date,
+      discordId: string,
+      role: MessageRole = MessageRole.User
+    ): Promise<void> => {
+      await historyService.addMessage({
+        channelId: testChannelId,
+        personalityId: testPersonalityId,
+        personaId: testPersonaId,
+        role,
+        content,
+        guildId: testGuildId,
+        discordMessageId: discordId,
+        timestamp,
+      });
+    };
+
+    /** An observed message whose content equals the stored row content (no edit). */
+    const observedFor = (id: string, content: string, createdAt: Date) => ({
+      id,
+      content,
+      createdAt,
+    });
+
+    /** deleted_at state keyed by each row's first Discord id. */
+    const deletedAtByDiscordId = async (): Promise<Map<string, Date | null>> => {
+      const rows = await prisma.conversationHistory.findMany({
+        where: { channelId: testChannelId },
+        select: { discordMessageId: true, deletedAt: true },
+        take: 100,
+      });
+      return new Map(rows.map(r => [r.discordMessageId[0], r.deletedAt]));
+    };
+
+    const sync = (observed: ReturnType<typeof observedFor>[], observedBefore?: string) =>
+      new ConversationSyncService(prisma).runSync(
+        testChannelId,
+        testPersonalityId,
+        observed,
+        observedBefore
+      );
+
+    it('soft-deletes a message deleted strictly inside the snapshot span', async () => {
+      const [t0, t1, t2] = [seededTimestamp(0), seededTimestamp(1), seededTimestamp(2)];
+      const [a, b, c] = [snowflakeAt(t0), snowflakeAt(t1), snowflakeAt(t2)];
+      await seedRow('A', t0, a);
+      await seedRow('B', t1, b);
+      await seedRow('C', t2, c);
+
+      const result = await sync([observedFor(a, 'A', t0), observedFor(c, 'C', t2)]);
+
+      expect(result.deleted).toBe(1);
+      const state = await deletedAtByDiscordId();
+      expect(state.get(b)).not.toBeNull();
+      expect(state.get(a)).toBeNull();
+      expect(state.get(c)).toBeNull();
+    });
+
+    it('a before-bounded snapshot (triggered reroll) leaves the trigger and reply rows live', async () => {
+      const [t0, t1, t3] = [seededTimestamp(0), seededTimestamp(1), seededTimestamp(3)];
+      const [a, b, trigger] = [snowflakeAt(t0), snowflakeAt(t1), snowflakeAt(t3)];
+      // The reply row is stamped just after the trigger but posts ~10s later.
+      const reply = snowflakeAt(plusMs(t3, 10_000));
+      await seedRow('A', t0, a);
+      await seedRow('B', t1, b);
+      await seedRow('T', t3, trigger);
+      await seedRow('R', plusMs(t3, 1), reply, MessageRole.Assistant);
+
+      // The trigger is the fetch anchor and is absent from the snapshot.
+      const result = await sync([observedFor(a, 'A', t0), observedFor(b, 'B', t1)], trigger);
+
+      expect(result.deleted).toBe(0);
+      const state = await deletedAtByDiscordId();
+      expect(state.get(trigger)).toBeNull();
+      expect(state.get(reply)).toBeNull();
+    });
+
+    it('a reply stamped before its own post survives a snapshot that ends before the post', async () => {
+      const [t0, t3] = [seededTimestamp(0), seededTimestamp(3)];
+      const [m1, x] = [snowflakeAt(t0), snowflakeAt(t3)];
+      const reply = snowflakeAt(plusMs(t0, 10_000));
+      await seedRow('M1', t0, m1);
+      await seedRow('R1', plusMs(t0, 1), reply, MessageRole.Assistant);
+      await seedRow('X', t3, x);
+
+      const result = await sync([observedFor(m1, 'M1', t0), observedFor(x, 'X', t3)]);
+
+      expect(result.deleted).toBe(0);
+      expect((await deletedAtByDiscordId()).get(reply)).toBeNull();
+    });
+
+    it('soft-deletes a deleted row whose createdAt trails its own post', async () => {
+      const [t0, t1, t2] = [seededTimestamp(0), seededTimestamp(1), seededTimestamp(2)];
+      const [a, b, c] = [snowflakeAt(t0), snowflakeAt(t1), snowflakeAt(t2)];
+      await seedRow('A', t0, a);
+      await seedRow('B', plusMs(t2, 500), b);
+      await seedRow('C', t2, c);
+
+      const result = await sync([observedFor(a, 'A', t0), observedFor(c, 'C', t2)]);
+
+      expect(result.deleted).toBe(1);
+      expect((await deletedAtByDiscordId()).get(b)).not.toBeNull();
+    });
+
+    it('a row posted just before the snapshot oldest survives although its createdAt trails its post', async () => {
+      const ts = [0, 1, 2].map(seededTimestamp);
+      const [x, b, c] = ts.map(snowflakeAt);
+      // X is posted before the snapshot's oldest message B (snowflake strictly
+      // below it) but its createdAt lands after B's, so the createdAt prefilter
+      // passes it; only the snowflake lower edge keeps it out of judgment.
+      await seedRow('X', plusMs(ts[1], 500), x);
+      await seedRow('B', ts[1], b);
+      await seedRow('C', ts[2], c);
+
+      const result = await sync([observedFor(b, 'B', ts[1]), observedFor(c, 'C', ts[2])]);
+
+      expect(result.deleted).toBe(0);
+      expect((await deletedAtByDiscordId()).get(x)).toBeNull();
+    });
+
+    it('soft-deletes a message deleted between the snapshot newest and the anchor', async () => {
+      const ts = [0, 1, 2, 3].map(seededTimestamp);
+      const [a, b, d, trigger] = ts.map(snowflakeAt);
+      await seedRow('A', ts[0], a);
+      await seedRow('B', ts[1], b);
+      await seedRow('D', ts[2], d);
+      await seedRow('T', ts[3], trigger);
+
+      // D sits after the snapshot's newest message (B) but before the anchor T,
+      // which is absent from the snapshot.
+      const result = await sync([observedFor(a, 'A', ts[0]), observedFor(b, 'B', ts[1])], trigger);
+
+      expect(result.deleted).toBe(1);
+      const state = await deletedAtByDiscordId();
+      expect(state.get(d)).not.toBeNull();
+      expect(state.get(a)).toBeNull();
+      expect(state.get(b)).toBeNull();
+      expect(state.get(trigger)).toBeNull();
+    });
+
+    it('without an anchor, a message deleted after the snapshot newest is judged by a later snapshot that spans it', async () => {
+      const ts = [0, 1, 2, 3].map(seededTimestamp);
+      const [a, b, d, e] = ts.map(snowflakeAt);
+      await seedRow('A', ts[0], a);
+      await seedRow('B', ts[1], b);
+      await seedRow('D', ts[2], d);
+      await seedRow('E', ts[3], e);
+
+      const first = await sync([observedFor(a, 'A', ts[0]), observedFor(b, 'B', ts[1])]);
+      expect(first.deleted).toBe(0);
+      const afterFirst = await deletedAtByDiscordId();
+      expect(afterFirst.get(d)).toBeNull();
+      expect(afterFirst.get(e)).toBeNull();
+
+      const second = await sync([
+        observedFor(a, 'A', ts[0]),
+        observedFor(b, 'B', ts[1]),
+        observedFor(e, 'E', ts[3]),
+      ]);
+      expect(second.deleted).toBe(1);
+      const afterSecond = await deletedAtByDiscordId();
+      expect(afterSecond.get(d)).not.toBeNull();
+      expect(afterSecond.get(e)).toBeNull();
     });
   });
 });

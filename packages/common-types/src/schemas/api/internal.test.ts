@@ -722,6 +722,28 @@ describe('ConversationSyncRequestSchema', () => {
       }).success
     ).toBe(false);
   });
+
+  it('accepts a snowflake observedBefore', () => {
+    expect(
+      ConversationSyncRequestSchema.safeParse({
+        ...VALID_SYNC_REQUEST,
+        observedBefore: '222222222222222222',
+      }).success
+    ).toBe(true);
+  });
+
+  it('accepts a request without observedBefore', () => {
+    const parsed = ConversationSyncRequestSchema.safeParse(VALID_SYNC_REQUEST);
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.observedBefore).toBeUndefined();
+  });
+
+  it('rejects a non-snowflake observedBefore', () => {
+    expect(
+      ConversationSyncRequestSchema.safeParse({ ...VALID_SYNC_REQUEST, observedBefore: 'abc' })
+        .success
+    ).toBe(false);
+  });
 });
 
 describe('ConversationSyncResponseSchema', () => {
