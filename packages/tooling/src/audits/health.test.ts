@@ -45,6 +45,7 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../
 // Job minutes NOT available to the aggregator. Must absorb install + prisma
 // generate + build, the jscpd step (`pnpm cpd`), and the aggregator's
 // report-only extras (gh API calls with no per-call timeout).
+// Measured across the last 8 weekly runs: setup before the aggregator step took 48–69 s and the whole job 67–92 s, so 10 minutes is roughly an 8x margin.
 const SETUP_RESERVE_MINUTES = 10;
 
 describe('HEALTH_TOOLS roster integrity', () => {

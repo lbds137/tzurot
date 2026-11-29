@@ -130,6 +130,11 @@ jobs:
           DISCORD_AUDIT_THREAD_ID: ${{ vars.DISCORD_AUDIT_THREAD_ID }}
         run: pnpm ops health:post-webhook
 
+      # The verdict is reported before the delivery checks, so a missing secret cannot hide a FAIL.
+      - name: Propagate aggregator exit code
+        if: ${{ always() && steps.health.outcome == 'success' && steps.health.outputs.exit_code != '0' }}
+        run: exit 1
+
       # The post step degrades to log-only when the secret is unset (exit 0), so
       # nothing else fails a scheduled run that is missing its webhook. Manual
       # runs keep the log-only degrade; a scheduled run must not go silent.
@@ -139,10 +144,6 @@ jobs:
           DISCORD_AUDIT_WEBHOOK_URL: ${{ secrets.DISCORD_AUDIT_WEBHOOK_URL }}
         run: |
           if [ -z "$DISCORD_AUDIT_WEBHOOK_URL" ]; then echo "::error::DISCORD_AUDIT_WEBHOOK_URL is unset on a scheduled run; the report cannot be delivered."; exit 1; fi
-
-      - name: Propagate aggregator exit code
-        if: ${{ steps.health.outputs.exit_code != '0' }}
-        run: exit 1
 
       - name: Fail on undelivered report
         if: ${{ always() && steps.post.outcome == 'failure' }}
