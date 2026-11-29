@@ -50,6 +50,20 @@ describe('runWithFakeTimers', () => {
     expect(vi.isFakeTimers()).toBe(false);
   });
 
+  it('leaves fake timers active when the caller was already on fake timers', async () => {
+    vi.useFakeTimers();
+    try {
+      const result = await runWithFakeTimers(
+        () => new Promise<string>(resolve => setTimeout(() => resolve('nested'), SHORT_DELAY_MS))
+      );
+
+      expect(result).toBe('nested');
+      expect(vi.isFakeTimers()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('propagates a synchronous throw from start and restores real timers', async () => {
     await expect(
       runWithFakeTimers((): Promise<void> => {

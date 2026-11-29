@@ -1,8 +1,10 @@
 import { vi } from 'vitest';
 
 /**
- * Runs `start` under fake timers and drains the retry backoff timers before the
- * returned promise is awaited. Real timers are restored even when `start` throws.
+ * Runs `start` under fake timers and drains all pending timers (e.g. retry
+ * backoff) before the returned promise is awaited. Real timers are restored
+ * even when `start` throws, unless the caller was already on fake timers: a
+ * caller already on fake timers stays on fake timers.
  *
  * The drain uses `vi.runAllTimersAsync()`, so it fires every pending timer, not
  * only backoff waits. `start` must not leave recurring or never-cleared timers:
@@ -11,14 +13,20 @@ import { vi } from 'vitest';
  * use `vi.advanceTimersByTimeAsync(ms)` directly.
  */
 export async function runWithFakeTimers<T>(start: () => Promise<T>): Promise<T> {
-  vi.useFakeTimers();
+  const wasFake = vi.isFakeTimers();
+  if (!wasFake) {
+    vi.useFakeTimers();
+  }
   try {
     const promise = start();
-    // Handled before draining timers so an expected rejection is not reported as unhandled.
+    // Handled before draining timers so an expected rejection is not reported as unhandled;
+    // removing this line makes vitest fail the run with an unhandled rejection.
     promise.catch(() => undefined);
     await vi.runAllTimersAsync();
     return await promise;
   } finally {
-    vi.useRealTimers();
+    if (!wasFake) {
+      vi.useRealTimers();
+    }
   }
 }
