@@ -84,13 +84,11 @@ export async function recordGuildMemberInfos(
         // Per-field write-back semantics differ on purpose. `roles` and
         // `displayColor` always write: an empty role list or an absent color
         // on an otherwise non-empty observation is a real state a member can
-        // be in (role-less, colorless), so the new value wins. Not verified:
-        // whether a partial member fetch can carry `joinedAt` while its role
-        // cache is unresolved — if that shape exists at runtime, `roles`
-        // inherits the same quality-vs-state ambiguity fixed for `joinedAt`
-        // below, and this write needs the same treatment. A capture exists in
-        // bot-client's ParticipantContextCollector (tag `guildInfoAmbiguousRoles`);
-        // the fix decision waits on its prod evidence. `joinedAt`
+        // be in (role-less, colorless), so the new value wins. A week of prod
+        // capture in bot-client saw no member carrying `joinedAt` with an absent
+        // or empty role cache, so `roles` keeps always-write. If that shape ever
+        // appears, `roles` inherits the quality-vs-state ambiguity fixed for
+        // `joinedAt` below and this write needs the same treatment. `joinedAt`
         // writes ONLY when the observation carries it: a join date can become
         // unknown only through observation quality (the uncached-member edge
         // the schema comment names), never through a state change — so
