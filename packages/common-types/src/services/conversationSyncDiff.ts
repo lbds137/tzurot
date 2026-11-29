@@ -133,85 +133,76 @@ export function getOldestObservedTimestamp(messages: ObservedSyncMessage[]): Dat
   return oldest;
 }
 
-/** Discord epoch (2015-01-01T00:00:00Z) in ms; the origin of a snowflake's timestamp bits. */
-const DISCORD_EPOCH_MS = 1420070400000n;
-
 /**
- * The smallest Discord snowflake whose embedded timestamp is the given Unix
- * millisecond (worker, process and sequence bits all zero). Every snowflake
- * created at or after that millisecond compares greater than or equal to it.
- * Pinned by conversationSyncDiff.test.ts 'snowflakeAtTimestamp'.
- */
-export function snowflakeAtTimestamp(ms: number): string {
-  return ((BigInt(ms) - DISCORD_EPOCH_MS) << 22n).toString();
-}
-
-/**
- * Get the largest observed Discord snowflake, compared numerically (BigInt).
+ * Get the lowest and highest observed Discord snowflakes, compared
+ * numerically (BigInt).
  *
- * Snowflakes are time-ordered, so this marks the newest point in the
- * channel's history that a snapshot could contain. Ids that are not valid
- * snowflakes are ignored; returns null when no id parses.
+ * Snowflakes are time-ordered, so `lowest` and `highest` mark the oldest and
+ * newest points in channel history that a snapshot could contain. Ids that are
+ * not valid snowflakes are ignored; returns null when no id parses (including
+ * an empty list).
  */
-export function getNewestObservedSnowflake(messages: ObservedSyncMessage[]): bigint | null {
-  let newest: bigint | null = null;
+export function getObservedSnowflakeBounds(
+  messages: ObservedSyncMessage[]
+): { lowest: bigint; highest: bigint } | null {
+  let lowest: bigint | null = null;
+  let highest: bigint | null = null;
   for (const msg of messages) {
     if (!isValidDiscordId(msg.id)) {
       continue;
     }
     const value = BigInt(msg.id);
-    if (newest === null || value > newest) {
-      newest = value;
+    if (lowest === null || value < lowest) {
+      lowest = value;
+    }
+    if (highest === null || value > highest) {
+      highest = value;
     }
   }
-  return newest;
+  return lowest === null || highest === null ? null : { lowest, highest };
 }
 
 /**
- * Get the smallest observed Discord snowflake, compared numerically (BigInt).
+ * Whether a DB row falls inside the span a snapshot can speak for. A row is
+ * judged iff at least one of its ids is a valid snowflake, NO valid id is
+ * above `span.upper`, and at least one valid id lies in
+ * `span.lower <= id <= span.upper` (both inclusive).
  *
- * Marks the oldest point in the channel's history that a snapshot could
- * contain. Ids that are not valid snowflakes are ignored; returns null when no
- * id parses.
- */
-export function getOldestObservedSnowflake(messages: ObservedSyncMessage[]): bigint | null {
-  let oldest: bigint | null = null;
-  for (const msg of messages) {
-    if (!isValidDiscordId(msg.id)) {
-      continue;
-    }
-    const value = BigInt(msg.id);
-    if (oldest === null || value < oldest) {
-      oldest = value;
-    }
-  }
-  return oldest;
-}
-
-/**
- * Whether a DB row falls inside the span a snapshot can speak for: true iff at
- * least one of its Discord ids is a valid snowflake with
- * `span.lower <= id <= span.upper` (both inclusive; the same id must satisfy
- * both edges).
+ * Upper edge: a row with any id above the upper bound is not judged this
+ * pass. A multi-chunk reply whose later chunk is newer than the snapshot (a
+ * reroll, for example) is deferred to a later snapshot that spans it, rather
+ * than judged on its older chunk.
+ *
+ * Lower edge: deliberately `some`-shaped. A row with one id below the lower
+ * bound and another inside the span is judged; requiring every id in span
+ * would leave lower-edge straddlers unjudged forever as the window moves
+ * forward. The delete pass still requires all of the row's ids to be absent
+ * from the snapshot.
+ *
+ * Unparseable ids never count either way, so a row with no parseable id is
+ * not judged.
  *
  * Snowflakes are time-ordered by the moment Discord created the message, so
  * this holds exactly even when a row's createdAt differs from its Discord post
  * time (pinned by the conversation-history component tests 'a reply stamped
  * before its own post survives a snapshot that ends before the post',
- * 'soft-deletes a deleted row whose createdAt trails its own post' and 'a row
+ * 'soft-deletes a deleted row whose createdAt trails its own post', 'a row
  * posted just before the snapshot oldest survives although its createdAt
- * trails its post').
- * Unparseable ids never count, so a row with no parseable id is not judged.
+ * trails its post', 'a multi-chunk row with a chunk above the anchor survives
+ * an anchored sync' and 'a multi-chunk row with a chunk above the newest
+ * observed survives an unanchored sync'; unit tests under
+ * 'isWithinObservedSpan' in conversationSyncDiff.test.ts).
  */
 export function isWithinObservedSpan(
   discordMessageIds: readonly string[],
   span: { lower: bigint; upper: bigint }
 ): boolean {
-  return discordMessageIds.some(id => {
-    if (!isValidDiscordId(id)) {
-      return false;
-    }
-    const value = BigInt(id);
-    return value >= span.lower && value <= span.upper;
-  });
+  const values = discordMessageIds.filter(id => isValidDiscordId(id)).map(id => BigInt(id));
+  if (values.length === 0) {
+    return false;
+  }
+  if (values.some(value => value > span.upper)) {
+    return false;
+  }
+  return values.some(value => value >= span.lower);
 }

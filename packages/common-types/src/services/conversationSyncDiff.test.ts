@@ -2,35 +2,11 @@ import { describe, it, expect } from 'vitest';
 import {
   collateChunksForSync,
   contentsDiffer,
-  getNewestObservedSnowflake,
-  getOldestObservedSnowflake,
+  getObservedSnowflakeBounds,
   getOldestObservedTimestamp,
   isWithinObservedSpan,
-  snowflakeAtTimestamp,
   type ObservedSyncMessage,
 } from './conversationSyncDiff.js';
-
-describe('snowflakeAtTimestamp', () => {
-  it('round-trips: the embedded timestamp equals the input millisecond', () => {
-    const ms = Date.UTC(2026, 5, 4, 12, 0, 0, 123);
-    const id = snowflakeAtTimestamp(ms);
-    expect((BigInt(id) >> 22n) + 1420070400000n).toBe(BigInt(ms));
-  });
-
-  it('returns the Discord epoch as zero', () => {
-    expect(snowflakeAtTimestamp(1420070400000)).toBe('0');
-  });
-
-  it('matches a known value (one ms after the epoch is 1 << 22)', () => {
-    expect(snowflakeAtTimestamp(1420070400001)).toBe('4194304');
-  });
-
-  it('orders by time', () => {
-    expect(BigInt(snowflakeAtTimestamp(1_800_000_000_001))).toBeGreaterThan(
-      BigInt(snowflakeAtTimestamp(1_800_000_000_000))
-    );
-  });
-});
 
 describe('collateChunksForSync', () => {
   const dbMsg = { discordMessageId: ['d1', 'd2'], content: 'part one part two' };
@@ -121,76 +97,41 @@ describe('getOldestObservedTimestamp', () => {
   });
 });
 
-describe('getNewestObservedSnowflake', () => {
+describe('getObservedSnowflakeBounds', () => {
   const msg = (id: string): ObservedSyncMessage => ({
     id,
     content: '',
     createdAt: new Date('2026-06-01T00:00:00Z'),
   });
 
-  it('returns the largest observed snowflake', () => {
-    const newest = getNewestObservedSnowflake([
-      msg('111111111111111111'),
-      msg('333333333333333333'),
+  it('returns the lowest and highest observed snowflakes', () => {
+    const bounds = getObservedSnowflakeBounds([
       msg('222222222222222222'),
+      msg('333333333333333333'),
+      msg('111111111111111111'),
     ]);
-    expect(newest).toBe(333333333333333333n);
+    expect(bounds).toEqual({ lowest: 111111111111111111n, highest: 333333333333333333n });
   });
 
   it('compares numerically, not lexically', () => {
-    const newest = getNewestObservedSnowflake([
+    const bounds = getObservedSnowflakeBounds([
       msg('99999999999999999'),
       msg('100000000000000000'),
     ]);
-    expect(newest).toBe(100000000000000000n);
+    expect(bounds).toEqual({ lowest: 99999999999999999n, highest: 100000000000000000n });
   });
 
   it('ignores ids that are not snowflakes', () => {
-    const newest = getNewestObservedSnowflake([msg('not-an-id'), msg('111111111111111111')]);
-    expect(newest).toBe(111111111111111111n);
+    const bounds = getObservedSnowflakeBounds([msg('not-an-id'), msg('111111111111111111')]);
+    expect(bounds).toEqual({ lowest: 111111111111111111n, highest: 111111111111111111n });
   });
 
   it('returns null for an empty list', () => {
-    expect(getNewestObservedSnowflake([])).toBeNull();
+    expect(getObservedSnowflakeBounds([])).toBeNull();
   });
 
   it('returns null when no id parses', () => {
-    expect(getNewestObservedSnowflake([msg('abc'), msg('12')])).toBeNull();
-  });
-});
-
-describe('getOldestObservedSnowflake', () => {
-  const msg = (id: string): ObservedSyncMessage => ({
-    id,
-    content: '',
-    createdAt: new Date('2026-06-01T00:00:00Z'),
-  });
-
-  it('returns the smallest observed snowflake', () => {
-    const oldest = getOldestObservedSnowflake([
-      msg('333333333333333333'),
-      msg('111111111111111111'),
-      msg('222222222222222222'),
-    ]);
-    expect(oldest).toBe(111111111111111111n);
-  });
-
-  it('compares numerically, not lexically', () => {
-    const oldest = getOldestObservedSnowflake([
-      msg('100000000000000000'),
-      msg('99999999999999999'),
-    ]);
-    expect(oldest).toBe(99999999999999999n);
-  });
-
-  it('ignores ids that are not snowflakes', () => {
-    const oldest = getOldestObservedSnowflake([msg('not-an-id'), msg('111111111111111111')]);
-    expect(oldest).toBe(111111111111111111n);
-  });
-
-  it('returns null for an empty list or when no id parses', () => {
-    expect(getOldestObservedSnowflake([])).toBeNull();
-    expect(getOldestObservedSnowflake([msg('abc'), msg('12')])).toBeNull();
+    expect(getObservedSnowflakeBounds([msg('abc'), msg('12')])).toBeNull();
   });
 });
 
@@ -208,10 +149,22 @@ describe('isWithinObservedSpan', () => {
     expect(isWithinObservedSpan(['200000000000000001'], span)).toBe(false);
   });
 
-  it('is true when only one of several ids is within the span', () => {
+  it('is false when a row has an id above the upper bound, even with another id inside the span', () => {
     expect(isWithinObservedSpan(['300000000000000000', '100000000000000000'], upperOnly)).toBe(
-      true
+      false
     );
+  });
+
+  it('is false for a row with no parseable id', () => {
+    expect(isWithinObservedSpan(['abc', 'not-a-snowflake'], span)).toBe(false);
+  });
+
+  it('is true for an id equal to the upper bound beside another inside the span (upper edge inclusive)', () => {
+    expect(isWithinObservedSpan(['200000000000000000', '150000000000000000'], span)).toBe(true);
+  });
+
+  it('ignores an unparseable id beside an in-span id', () => {
+    expect(isWithinObservedSpan(['abc', '150000000000000000'], span)).toBe(true);
   });
 
   it('is true for an id equal to the oldest observed (lower edge inclusive)', () => {

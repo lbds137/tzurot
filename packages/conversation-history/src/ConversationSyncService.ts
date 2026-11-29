@@ -15,8 +15,7 @@ import { SYNC_LIMITS } from '@tzurot/common-types/constants/timing';
 import {
   collateChunksForSync,
   contentsDiffer,
-  getNewestObservedSnowflake,
-  getOldestObservedSnowflake,
+  getObservedSnowflakeBounds,
   getOldestObservedTimestamp,
   isWithinObservedSpan,
   type ObservedSyncMessage,
@@ -88,8 +87,8 @@ export class ConversationSyncService {
    * the surrounding flow.
    *
    * @param observedBefore Exclusive upper bound of the snapshot (the fetch's
-   *   `before` id, or a synthetic snowflake just before the fetch moment). Bounds the
-   *   delete window; see applyDeletes.
+   *   `before` id; omitted for an unbounded fetch, when the bound falls back to the
+   *   newest observed id). Bounds the delete window; see applyDeletes.
    */
   async runSync(
     channelId: string,
@@ -198,11 +197,18 @@ export class ConversationSyncService {
    * pass. That direction fails safe (no live row is deleted); it is not
    * covered by a test.
    *
-   * A multi-chunk row is judged when any one of its ids lies in the span
-   * (`isWithinObservedSpan` uses `some`) and none is in the snapshot, so a row
-   * whose chunks straddle the lower bound, with every in-span chunk deleted,
-   * is soft-deleted even if its older chunks still exist on Discord (code-read,
-   * not pinned by a test).
+   * A multi-chunk row is judged by `isWithinObservedSpan` per edge. Upper: any
+   * id above the bound defers the whole row to a later snapshot that spans it
+   * (a reroll whose later chunk is newer than the snapshot is not judged on its
+   * older chunk). Lower: one in-span id suffices, so a row whose chunks
+   * straddle the lower bound is judged, and it is soft-deleted only when all
+   * of its ids are absent from the snapshot. Pinned by the component tests 'a
+   * multi-chunk row with a chunk above the anchor survives an anchored sync'
+   * and 'a multi-chunk row with a chunk above the newest observed survives an
+   * unanchored sync', and the unit tests under 'isWithinObservedSpan' ('is
+   * false when a row has an id above the upper bound, even with another id
+   * inside the span', 'is true when one id is below the span and another is
+   * inside it').
    *
    * Without a usable anchor the bound falls back to the newest observed
    * snowflake (inclusive): a message deleted after it is left for a later
@@ -225,11 +231,12 @@ export class ConversationSyncService {
       return 0;
     }
 
+    const bounds = getObservedSnowflakeBounds(observedMessages);
     const upperSnowflakeBound =
       observedBefore !== undefined && isValidDiscordId(observedBefore)
         ? BigInt(observedBefore) - 1n
-        : getNewestObservedSnowflake(observedMessages);
-    const lowerSnowflakeBound = getOldestObservedSnowflake(observedMessages);
+        : (bounds?.highest ?? null);
+    const lowerSnowflakeBound = bounds?.lowest ?? null;
     const snowflakeSpan =
       lowerSnowflakeBound !== null && upperSnowflakeBound !== null
         ? { lower: lowerSnowflakeBound, upper: upperSnowflakeBound }
@@ -445,9 +452,11 @@ export class ConversationSyncService {
    * @param snowflakeSpan Inclusive span by Discord snowflake order. Omitted: no snowflake
    *   filter. An object: only rows with at least one id inside `[lower, upper]` are
    *   returned. null: the snapshot has no placeable bound, so nothing is returned. The `take` bound
-   *   applies before this filter (results ordered createdAt asc). Not verified: rows
-   *   beyond the snapshot usually sort late, but rows whose createdAt precedes their
-   *   Discord post can interleave with in-window rows and count against `take`.
+   *   applies before this filter (results ordered createdAt asc). Cap math:
+   *   bot-client snapshots hold at most MESSAGE_LIMITS.MAX_EXTENDED_CONTEXT (100)
+   *   messages while `take` defaults to SYNC_LIMITS.DEFAULT_TIME_WINDOW_LIMIT (200),
+   *   so headroom is about 100 rows for rows outside the snowflake span (e.g. rows
+   *   whose createdAt precedes their Discord post). Hitting the limit logs a warning.
    * @returns Array of messages with their Discord IDs
    */
   async getMessagesInTimeWindow(
@@ -480,6 +489,14 @@ export class ConversationSyncService {
         orderBy: { createdAt: 'asc' },
         take: limit, // Bounded query to prevent OOM
       });
+      if (rows.length === limit) {
+        // Fail-safe: rows past the `take` are never judged, so they are never
+        // wrongly deleted; the warning surfaces that the newest rows were cut.
+        logger.warn(
+          { channelId, personalityId, limit },
+          'Sync time window hit its row limit; the newest rows may be unjudged this pass'
+        );
+      }
       if (snowflakeSpan === undefined) {
         return rows;
       }
