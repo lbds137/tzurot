@@ -7,7 +7,7 @@
   },
   "totals": {
     "entries": 3177,
-    "sites": 7327
+    "sites": 7321
   },
   "entries": [
     {
@@ -8054,7 +8054,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/channelFetcher/ParticipantContextCollector.ts",
       "symbol": "cache",
-      "count": 2
+      "count": 1
     },
     {
       "category": "client-methods",
@@ -8066,13 +8066,13 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/channelFetcher/ParticipantContextCollector.ts",
       "symbol": "guild",
-      "count": 2
+      "count": 1
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/services/channelFetcher/ParticipantContextCollector.ts",
       "symbol": "id",
-      "count": 5
+      "count": 3
     },
     {
       "category": "client-methods",
@@ -8102,7 +8102,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/channelFetcher/ParticipantContextCollector.ts",
       "symbol": "roles",
-      "count": 4
+      "count": 2
     },
     {
       "category": "client-methods",
