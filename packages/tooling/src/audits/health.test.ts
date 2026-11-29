@@ -42,6 +42,11 @@ import { AUDIT_TOOL_REGISTRY } from './audit-tool-registry.js';
 // src/audits/ -> repo root is four levels up.
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 
+// Job minutes NOT available to the aggregator. Must absorb install + prisma
+// generate + build, the jscpd step (`pnpm cpd`), and the aggregator's
+// report-only extras (gh API calls with no per-call timeout).
+const SETUP_RESERVE_MINUTES = 10;
+
 describe('HEALTH_TOOLS roster integrity', () => {
   it('every roster entry is a registered audit tool', () => {
     // Guards against roster rot: renaming/removing a registered command
@@ -65,11 +70,11 @@ describe('HEALTH_TOOLS roster integrity', () => {
     ) as { jobs: { 'audit-health': { 'timeout-minutes': number } } };
     const timeoutMinutes = workflow.jobs['audit-health']['timeout-minutes'];
     const worstCaseMs = HEALTH_TOOLS.length * TOOL_TIMEOUT_MS;
-    const budgetMs = (timeoutMinutes - 10) * 60_000; // 10 min reserved for install/build
+    const budgetMs = (timeoutMinutes - SETUP_RESERVE_MINUTES) * 60_000;
     expect(
       worstCaseMs,
       `roster worst case ${HEALTH_TOOLS.length} tools x ${TOOL_TIMEOUT_MS}ms = ${worstCaseMs}ms exceeds ` +
-        `the job budget ${budgetMs}ms (weekly-audit timeout-minutes ${timeoutMinutes} minus 10 min setup)`
+        `the job budget ${budgetMs}ms (weekly-audit timeout-minutes ${timeoutMinutes} minus ${SETUP_RESERVE_MINUTES} min setup)`
     ).toBeLessThanOrEqual(budgetMs);
   });
 });

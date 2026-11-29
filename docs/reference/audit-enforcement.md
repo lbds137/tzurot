@@ -156,7 +156,7 @@ silent tool rot is the failure mode the system exists to catch.
 the default branch — scheduled workflows only fire there) and posts the report
 to Discord via the out-of-band `DISCORD_AUDIT_WEBHOOK_URL` secret — never
 through the bot, which is itself the system under audit. Missing secret
-degrades to log-only; the audit never skips. The job fails on an aggregator
+degrades to log-only; the audit never skips. An optional `DISCORD_AUDIT_THREAD_ID` repo variable posts into a thread in that channel instead. The job fails on an aggregator
 FAIL verdict (exit code via `PIPESTATUS[0]`), and fails in its own named step
 when the report is not delivered to Discord.
 
@@ -169,7 +169,7 @@ From the council pass that produced this system. The core insight: on a solo pro
 | Centralized audit ledger (`.tzurot/audit-ledger.json`) | Branches + concurrent runs = JSON merge conflicts on timestamps. Git history IS the ledger (Actions API for run times, git log for baseline ages).                                                                                                    |
 | Auto-ratchet on improvements                           | A silently-broken tool reporting 0 findings would auto-lower the baseline to 0, destroying the signal. Baselines move only via explicit human commit with a one-line why.                                                                             |
 | UserPromptSubmit hook for overdue-audit reminders      | Token spend + latency on every prompt; a 2 AM prod bug doesn't need schema-drift reasoning competing for context.                                                                                                                                     |
-| Monthly maintenance PR (auto-opened)                   | Solo-dev PR queues become graveyards; by day 20 you force-push without reading. The CI age-gate is the same forcing function with less ceremony.                                                                                                      |
+| Monthly maintenance PR (auto-opened)                   | Solo-dev PR queues become graveyards; by day 20 you force-push without reading. A red weekly job (FAIL verdict or undelivered report) is the same forcing function with less ceremony.                                                                |
 | Discord bot as notification channel                    | The bot IS the system under audit — when it's down (exactly when alerts matter), the channel is dead. Out-of-band webhook from the Action instead.                                                                                                    |
 | Escalation ladder (post → DM → CI block)               | DEFERRED, not rejected: solo dev has no audience to perform urgency for, and loud failure trains muting. Re-evaluate at month 3 only if attention is genuinely the bottleneck. Month 3: not re-evaluated; the bottleneck was delivery, not attention. |
 | Activity-based invalidation (file-hash only)           | Collapses the "assure me nothing bitrotted in 3 idle months" case. Adopted as an overlay: time cadence default, file-hash early-trigger.                                                                                                              |
