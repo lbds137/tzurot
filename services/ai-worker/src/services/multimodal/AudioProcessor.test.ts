@@ -85,6 +85,23 @@ vi.mock('../voice/audioNormalizer.js', () => ({
 // Mock fetch
 global.fetch = vi.fn();
 
+/**
+ * Runs `start` under fake timers and drains the retry backoff timers before the
+ * returned promise is awaited. Real timers are restored even when `start` throws.
+ */
+async function runWithFakeTimers<T>(start: () => Promise<T>): Promise<T> {
+  vi.useFakeTimers();
+  try {
+    const promise = start();
+    // Handled before draining timers so an expected rejection is not reported as unhandled.
+    promise.catch(() => undefined);
+    await vi.runAllTimersAsync();
+    return await promise;
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
 describe('AudioProcessor', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -633,7 +650,9 @@ describe('AudioProcessor', () => {
           .mockRejectedValueOnce(fetchError)
           .mockResolvedValueOnce({ text: 'Transcribed after retry' });
 
-        const result = await transcribeAudio(retryAttachment, { provider: 'voice-engine' });
+        const result = await runWithFakeTimers(() =>
+          transcribeAudio(retryAttachment, { provider: 'voice-engine' })
+        );
 
         expect(result.text).toBe('Transcribed after retry');
         expect(mockVoiceEngineTranscribe).toHaveBeenCalledTimes(2);
@@ -645,7 +664,7 @@ describe('AudioProcessor', () => {
         mockVoiceEngineTranscribe.mockRejectedValue(fetchError);
 
         await expect(
-          transcribeAudio(retryAttachment, { provider: 'voice-engine' })
+          runWithFakeTimers(() => transcribeAudio(retryAttachment, { provider: 'voice-engine' }))
         ).rejects.toThrow('No STT provider available');
         // 2 attempts (MAX_ATTEMPTS = 2)
         expect(mockVoiceEngineTranscribe).toHaveBeenCalledTimes(2);
@@ -784,10 +803,12 @@ describe('AudioProcessor', () => {
           .mockRejectedValueOnce(new ElevenLabsApiError(429, 'Rate limited'))
           .mockResolvedValueOnce({ text: 'Retry succeeded' });
 
-        const result = await transcribeAudio(audioAttachment, {
-          provider: 'elevenlabs',
-          apiKey: 'sk_el_test',
-        });
+        const result = await runWithFakeTimers(() =>
+          transcribeAudio(audioAttachment, {
+            provider: 'elevenlabs',
+            apiKey: 'sk_el_test',
+          })
+        );
 
         expect(result.text).toBe('Retry succeeded');
         expect(mockElevenLabsSTT).toHaveBeenCalledTimes(2);
@@ -800,10 +821,12 @@ describe('AudioProcessor', () => {
         mockVoiceEngineClient = { transcribe: mockVoiceEngineTranscribe, getHealth: mockGetHealth };
         mockVoiceEngineTranscribe.mockResolvedValue({ text: 'Fallback result' });
 
-        const result = await transcribeAudio(audioAttachment, {
-          provider: 'elevenlabs',
-          apiKey: 'sk_el_test',
-        });
+        const result = await runWithFakeTimers(() =>
+          transcribeAudio(audioAttachment, {
+            provider: 'elevenlabs',
+            apiKey: 'sk_el_test',
+          })
+        );
 
         expect(result.text).toBe('Fallback result');
         // 2 attempts before fallback
@@ -1102,10 +1125,12 @@ describe('AudioProcessor', () => {
         mockVoiceEngineClient = { transcribe: mockVoiceEngineTranscribe, getHealth: mockGetHealth };
         mockVoiceEngineTranscribe.mockResolvedValue({ text: 'self-hosted fallback' });
 
-        const result = await transcribeAudio(audioAttachment, {
-          provider: 'mistral',
-          apiKey: 'sk_mi_test',
-        });
+        const result = await runWithFakeTimers(() =>
+          transcribeAudio(audioAttachment, {
+            provider: 'mistral',
+            apiKey: 'sk_mi_test',
+          })
+        );
 
         expect(result.text).toBe('self-hosted fallback');
         expect(result.actualProvider).toBe('voice-engine');

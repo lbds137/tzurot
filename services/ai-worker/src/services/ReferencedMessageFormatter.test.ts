@@ -97,6 +97,23 @@ vi.mock('@tzurot/common-types/utils/dateFormatting', async () => {
   };
 });
 
+/**
+ * Runs `start` under fake timers and drains the retry backoff timers before the
+ * returned promise is awaited. Real timers are restored even when `start` throws.
+ */
+async function runWithFakeTimers<T>(start: () => Promise<T>): Promise<T> {
+  vi.useFakeTimers();
+  try {
+    const promise = start();
+    // Handled before draining timers so an expected rejection is not reported as unhandled.
+    promise.catch(() => undefined);
+    await vi.runAllTimersAsync();
+    return await promise;
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
 describe('ReferencedMessageFormatter', () => {
   let formatter: ReferencedMessageFormatter;
   let mockPersonality: LoadedPersonality;
@@ -1095,9 +1112,8 @@ describe('ReferencedMessageFormatter', () => {
         },
       ];
 
-      const { formatted: result } = await formatter.formatReferencedMessages(
-        references,
-        mockPersonality
+      const { formatted: result } = await runWithFakeTimers(() =>
+        formatter.formatReferencedMessages(references, mockPersonality)
       );
 
       expect(result).toContain(
@@ -1157,9 +1173,8 @@ describe('ReferencedMessageFormatter', () => {
         },
       ];
 
-      const { formatted: result } = await formatter.formatReferencedMessages(
-        references,
-        mockPersonality
+      const { formatted: result } = await runWithFakeTimers(() =>
+        formatter.formatReferencedMessages(references, mockPersonality)
       );
 
       expect(result).toContain(
@@ -1388,9 +1403,8 @@ describe('ReferencedMessageFormatter', () => {
         },
       ];
 
-      const { formatted: result } = await formatter.formatReferencedMessages(
-        references,
-        mockPersonality
+      const { formatted: result } = await runWithFakeTimers(() =>
+        formatter.formatReferencedMessages(references, mockPersonality)
       );
 
       expect(result).toContain(
