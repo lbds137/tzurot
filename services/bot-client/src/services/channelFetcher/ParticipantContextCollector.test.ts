@@ -202,7 +202,7 @@ describe('ParticipantContextCollector', () => {
     });
   });
 
-  describe('extractGuildInfoFromMember empty-roles shapes', () => {
+  describe('extractGuildInfoFromMember role/joinedAt shapes and fallback', () => {
     const JOINED = new Date('2024-06-15T14:30:00Z');
 
     function memberWith(roles: Role[], joinedAt: Date | null): GuildMember {
