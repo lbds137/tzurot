@@ -6,10 +6,11 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-29T19:48:00Z'
+updated_date: '2026-11-29T22:42:00Z'
 labels:
   - area:tooling
   - size:M
-  - state:dependent
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 1598000
