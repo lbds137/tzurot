@@ -190,12 +190,12 @@ export class ConversationSyncService {
    * newest and the anchor', and by the unit test 'bounds the delete window just
    * below observedBefore'.
    *
-   * The createdAt prefilter can also hide a row that sits inside the snowflake
-   * span: a row stamped before its own post (assistant rows have been seen
-   * about 10 s early) whose createdAt is below the oldest observed time never
-   * reaches the span filter, so a real deletion of it goes undetected that
-   * pass. That direction fails safe (no live row is deleted); it is not
-   * covered by a test.
+   * The createdAt prefilter reaches SYNC_CREATED_AT_LEAD_BUDGET_MS before the
+   * oldest observed createdAt, so a row stamped up to that much before its
+   * post is still judged (pinned by the component test 'soft-deletes a deleted
+   * row stamped before the snapshot oldest when its snowflake is inside the
+   * span'); a larger lead leaves the row unjudged that pass, which fails safe
+   * (no live row is deleted).
    *
    * A multi-chunk row is judged by `isWithinObservedSpan` per edge. Upper: any
    * id above the bound defers the whole row to a later snapshot that spans it
@@ -245,7 +245,7 @@ export class ConversationSyncService {
     const dbMessagesInWindow = await this.getMessagesInTimeWindow(
       channelId,
       personalityId,
-      oldestObservedTime,
+      new Date(oldestObservedTime.getTime() - SYNC_LIMITS.SYNC_CREATED_AT_LEAD_BUDGET_MS),
       SYNC_LIMITS.DEFAULT_TIME_WINDOW_LIMIT,
       snowflakeSpan
     );
