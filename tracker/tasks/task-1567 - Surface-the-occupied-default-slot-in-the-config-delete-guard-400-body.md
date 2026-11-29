@@ -1,11 +1,10 @@
 ---
 id: TASK-1567
 title: Surface the occupied default slot in the config delete-guard 400 body
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-11-27T05:33:00Z'
-updated_date: '2026-11-29T17:20:00Z'
+updated_date: '2026-11-29T18:33:00Z'
 labels:
   - area:api-gateway
   - size:S
