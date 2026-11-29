@@ -1141,7 +1141,7 @@ describe('Admin LLM Config Routes', () => {
     });
 
     it('allows deletion when AdminSettings has no singleton row yet (fresh install)', async () => {
-      // settings === null → the isPointedAt guard short-circuits false → deletion is
+      // settings === null → the guard finds no occupied slots → deletion is
       // allowed. A brand-new DB has no AdminSettings row, so nothing is pinned. (The
       // default mock returns an all-null-pointers object; this exercises the distinct
       // null-row branch.)
