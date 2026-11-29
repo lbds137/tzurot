@@ -3,9 +3,10 @@ id: TASK-1603
 title: >-
   Reroll of a triggered reply soft-deletes the trigger and reply rows via the
   conversation sync
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-28T23:30:00Z'
+updated_date: '2026-11-29T16:49:00Z'
 labels:
   - area:conversation-history
   - size:S
@@ -30,3 +31,4 @@ Acceptance: component test where a DB row newer than every observed message surv
 ## Notes
 
 - 2026-11-29 01:2x EST (Lila present, her yes via AUQ): restored the two prod rows. 2ace7438 (user trigger, created_at 23:27:37.281 = its snowflake time) and 2770e54b (assistant reply, created_at 23:27:37.389 while its Discord message 1576379110064787498 is 23:27:47.547). Count-guarded transaction, deleted_at cleared on both, verified by a follow-up SELECT. Evidence for the fix: assistant rows are stamped before their own Discord post, so a createdAt upper bound is inexact for them; a snowflake bound is exact.
+- 2026-11-29: SHIPPED in beta.254 (fix #2837, release PR 2838; prod deploy success 16:48Z). Deviations recorded at ship: the normal-turn exposure (coalesced survivor, persist-trigger race, slash-turn echo) is code-read only, never runtime-confirmed; rows whose ids are not parseable snowflakes are never judged; during a mixed-version deploy, an old gateway ignores the anchor for one turn; a multi-chunk reply straddling the anchor is still exposed (TASK-1606 item 1). Owner smoke for the reroll is pending in CURRENT.md § beta.254 smoke. The weigh-in anchor is TASK-1605.
