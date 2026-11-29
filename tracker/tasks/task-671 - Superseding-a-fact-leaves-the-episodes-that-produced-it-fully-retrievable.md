@@ -121,3 +121,5 @@ Post-step-0 sighting: owner report 2026-11-23, superseded things still recalled.
 <!-- COMMENTS:END -->
 
 Relabelled state:observable to state:ready (owner decision 2026-11-24): the 11-23 owner report is the observation this task waited for. Next: run the read-only prod probe, then design the retrieval-side fix (mark or down-weight episodes behind superseded facts, never delete) and show it to the owner before building.
+
+Prod probe result (11-29, Lila ran docs/local/supersession-probe.ts read-only; exited clean): extractionEnabled=true, factsInPromptEnabled=true. memory_facts: total 27004, superseded 2962, forgotten 6, active 24036; last superseded 2026-11-27T04:48Z, last created 2026-11-29T17:00Z; 7-day: 121 created, 8 superseded. So supersession runs in prod (about 11% of facts superseded overall, about 7% of the last week's churn). The stale-recirculation path is the episodes behind those 2962 facts. Next: design the retrieval-side fix and show it to the owner before building.
