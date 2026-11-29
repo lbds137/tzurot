@@ -1,9 +1,10 @@
 ---
 id: TASK-1606
 title: Sync delete window follow-ups from PR 2837 review rounds 2-3
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-29T10:15:00Z'
+updated_date: '2026-11-29T23:22:00Z'
 labels:
   - area:conversation-history
   - size:M
