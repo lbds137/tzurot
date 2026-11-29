@@ -23,7 +23,6 @@ import { ConversationSyncService } from './ConversationSyncService.js';
 import { ConversationHistoryService } from './ConversationHistoryService.js';
 import { MessageRole } from '@tzurot/common-types/constants/message';
 import { PrismaClient } from '@tzurot/common-types/services/prisma';
-import { snowflakeAtTimestamp } from '@tzurot/common-types/services/conversationSyncDiff';
 import { fetchHistory } from './test/componentTestHelpers.js';
 
 describe('ConversationSyncService Integration Test', () => {
@@ -603,14 +602,15 @@ describe('ConversationSyncService Integration Test', () => {
   });
 
   describe('runSync delete window (snapshot span)', () => {
-    /** A synthetic Discord snowflake whose embedded timestamp is `at`. */
-    const snowflakeAt = (at: Date): string => snowflakeAtTimestamp(at.getTime());
+    /** A synthetic Discord snowflake whose embedded timestamp is `at` (Discord epoch 2015-01-01T00:00:00Z; worker/process/sequence bits zero). */
+    const snowflakeAt = (at: Date): string =>
+      ((BigInt(at.getTime()) - 1420070400000n) << 22n).toString();
     const plusMs = (at: Date, ms: number): Date => new Date(at.getTime() + ms);
 
     const seedRow = async (
       content: string,
       timestamp: Date,
-      discordId: string,
+      discordId: string | string[],
       role: MessageRole = MessageRole.User
     ): Promise<void> => {
       await historyService.addMessage({
@@ -771,6 +771,77 @@ describe('ConversationSyncService Integration Test', () => {
       const afterSecond = await deletedAtByDiscordId();
       expect(afterSecond.get(d)).not.toBeNull();
       expect(afterSecond.get(e)).toBeNull();
+    });
+
+    it('a multi-chunk row with a chunk above the anchor survives an anchored sync', async () => {
+      const ts = [0, 1, 2, 3].map(seededTimestamp);
+      const x = snowflakeAt(ts[0]);
+      const rFirst = snowflakeAt(ts[1]);
+      // Models a rerolled reply whose extra chunk is newer than the window; the
+      // in-span chunk is absent from the snapshot.
+      const rLate = snowflakeAt(plusMs(ts[3], 20_000));
+      const y = snowflakeAt(ts[2]);
+      const trigger = snowflakeAt(ts[3]);
+      await seedRow('X', ts[0], x);
+      await seedRow('R', ts[1], [rFirst, rLate], MessageRole.Assistant);
+      await seedRow('Y', ts[2], y);
+      await seedRow('T', ts[3], trigger);
+
+      const result = await sync([observedFor(x, 'X', ts[0]), observedFor(y, 'Y', ts[2])], trigger);
+
+      expect(result.deleted).toBe(0);
+      expect((await deletedAtByDiscordId()).get(rFirst)).toBeNull();
+    });
+
+    it('a multi-chunk row with a chunk above the newest observed survives an unanchored sync', async () => {
+      const ts = [0, 1, 2].map(seededTimestamp);
+      const x = snowflakeAt(ts[0]);
+      const rFirst = snowflakeAt(ts[1]);
+      // A later chunk newer than the snapshot newest; the in-span chunk is absent.
+      const rLate = snowflakeAt(plusMs(ts[2], 20_000));
+      const y = snowflakeAt(ts[2]);
+      await seedRow('X', ts[0], x);
+      await seedRow('R', ts[1], [rFirst, rLate], MessageRole.Assistant);
+      await seedRow('Y', ts[2], y);
+
+      const result = await sync([observedFor(x, 'X', ts[0]), observedFor(y, 'Y', ts[2])]);
+
+      expect(result.deleted).toBe(0);
+      expect((await deletedAtByDiscordId()).get(rFirst)).toBeNull();
+    });
+
+    it('a single-chunk row inside the span and absent from the snapshot is soft-deleted (straddle positive control)', async () => {
+      const ts = [0, 1, 2, 3].map(seededTimestamp);
+      const x = snowflakeAt(ts[0]);
+      const r = snowflakeAt(ts[1]);
+      const y = snowflakeAt(ts[2]);
+      const trigger = snowflakeAt(ts[3]);
+      await seedRow('X', ts[0], x);
+      await seedRow('R', ts[1], r, MessageRole.Assistant);
+      await seedRow('Y', ts[2], y);
+      await seedRow('T', ts[3], trigger);
+
+      const result = await sync([observedFor(x, 'X', ts[0]), observedFor(y, 'Y', ts[2])], trigger);
+
+      expect(result.deleted).toBe(1);
+      expect((await deletedAtByDiscordId()).get(r)).not.toBeNull();
+    });
+
+    it('a live row newer than the snapshot newest survives a no-anchor (weigh-in) sync', async () => {
+      const ts = [0, 1, 2].map(seededTimestamp);
+      const [a, b, l] = ts.map(snowflakeAt);
+      await seedRow('A', ts[0], a);
+      await seedRow('B', ts[1], b);
+      // L is live on Discord but newer than the snapshot's newest message.
+      await seedRow('L', ts[2], l);
+
+      const result = await sync([observedFor(a, 'A', ts[0]), observedFor(b, 'B', ts[1])]);
+
+      expect(result.deleted).toBe(0);
+      const state = await deletedAtByDiscordId();
+      expect(state.get(l)).toBeNull();
+      expect(state.get(a)).toBeNull();
+      expect(state.get(b)).toBeNull();
     });
   });
 });

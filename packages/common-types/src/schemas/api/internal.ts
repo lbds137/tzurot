@@ -325,11 +325,12 @@ export const ConversationSyncRequestSchema = z.object({
     .min(1)
     .max(SYNC_LIMITS.MAX_DISCORD_ID_LOOKUP),
   /**
-   * Exclusive upper bound of the snapshot: the fetch's `before` id, or a
-   * synthetic snowflake just before the fetch-issue moment when the fetch was
-   * unbounded. Rows at or after it are never judged deleted. Optional so
-   * mixed-version deploys stay safe (absent: the gateway falls back to the
-   * newest observed id).
+   * Exclusive upper bound of the snapshot: the fetch's `before` id (chat
+   * mode). An unbounded (weigh-in) fetch omits it, and so may an older client;
+   * absent, the gateway falls back to the newest observed id. Rows at or after
+   * the bound are never judged deleted. This schema's 400 on a non-snowflake
+   * value is the authoritative check: bot-client sends only a Discord message
+   * id or nothing, so applyDeletes' non-snowflake fallback is defensive only.
    */
   observedBefore: DiscordSnowflakeSchema.optional(),
 });

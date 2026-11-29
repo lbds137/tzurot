@@ -8,10 +8,11 @@ import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 
 // Hoisted so several branches below — reachable only through their log line,
 // since the return value is identical either way — can be asserted on.
-const { mockLoggerInfo, mockLoggerDebug, mockLoggerError } = vi.hoisted(() => ({
+const { mockLoggerInfo, mockLoggerDebug, mockLoggerError, mockLoggerWarn } = vi.hoisted(() => ({
   mockLoggerInfo: vi.fn(),
   mockLoggerDebug: vi.fn(),
   mockLoggerError: vi.fn(),
+  mockLoggerWarn: vi.fn(),
 }));
 vi.mock('@tzurot/common-types/utils/logger', async importOriginal => {
   const actual = await importOriginal<typeof import('@tzurot/common-types/utils/logger')>();
@@ -20,7 +21,7 @@ vi.mock('@tzurot/common-types/utils/logger', async importOriginal => {
     createLogger: () => ({
       debug: mockLoggerDebug,
       info: mockLoggerInfo,
-      warn: vi.fn(),
+      warn: mockLoggerWarn,
       error: mockLoggerError,
     }),
   };
@@ -266,6 +267,49 @@ describe('ConversationSyncService', () => {
   });
 
   describe('getMessagesInTimeWindow', () => {
+    const windowRow = (n: number) => ({
+      id: `msg-${n}`,
+      discordMessageId: [`discord-${n}`],
+      createdAt: new Date('2025-01-02'),
+    });
+
+    it('warns that the window may be truncated when the query returns exactly the limit', async () => {
+      mockPrismaClient.conversationHistory.findMany.mockResolvedValue([
+        windowRow(1),
+        windowRow(2),
+        windowRow(3),
+      ]);
+
+      await service.getMessagesInTimeWindow(
+        'channel-123',
+        'personality-456',
+        new Date('2025-01-01'),
+        3
+      );
+
+      expect(mockLoggerWarn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          channelId: 'channel-123',
+          personalityId: 'personality-456',
+          limit: 3,
+        }),
+        expect.stringContaining('row limit')
+      );
+    });
+
+    it('does not warn below the limit', async () => {
+      mockPrismaClient.conversationHistory.findMany.mockResolvedValue([windowRow(1), windowRow(2)]);
+
+      await service.getMessagesInTimeWindow(
+        'channel-123',
+        'personality-456',
+        new Date('2025-01-01'),
+        3
+      );
+
+      expect(mockLoggerWarn).not.toHaveBeenCalled();
+    });
+
     it('should return messages in time window with Discord IDs', async () => {
       const since = new Date('2025-01-01');
       const mockMessages = [

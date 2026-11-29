@@ -270,8 +270,6 @@ export const SYNC_LIMITS = {
   MAX_PERSONALITY_CATALOG: 1000,
   /** Maximum search results for personality lookup */
   MAX_PERSONALITY_SEARCH: 100,
-  /** How far before the local clock an unbounded fetch's synthetic sync anchor sits, so a host clock running fast by less than the margin cannot future-date it. Assumes host clock skew under 5 s (not verified). A margin smaller than the real skew lets a fast host clock future-date the anchor, so a message created during the fetch whose row already exists can be judged deleted while still live; a larger margin only defers judgments to a later snapshot */
-  OBSERVED_BEFORE_CLOCK_MARGIN_MS: 5_000,
 } as const;
 
 /**
