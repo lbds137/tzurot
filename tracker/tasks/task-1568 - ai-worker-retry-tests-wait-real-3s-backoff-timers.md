@@ -1,9 +1,11 @@
 ---
 id: TASK-1568
 title: ai-worker retry tests wait real 3s backoff timers
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot-b
 created_date: '2026-11-27T04:57:00Z'
+updated_date: '2026-11-29T22:14:00Z'
 labels:
   - area:ai-worker
   - size:M
