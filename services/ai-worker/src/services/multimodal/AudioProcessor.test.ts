@@ -5,6 +5,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { transcribeAudio } from './AudioProcessor.js';
 import { VoiceEngineError } from '../voice/VoiceEngineClient.js';
+import { runWithFakeTimers } from '../../test/fakeTimers.js';
 import { CONTENT_TYPES } from '@tzurot/common-types/constants/media';
 import { TIMEOUTS } from '@tzurot/common-types/constants/timing';
 import { type AttachmentMetadata } from '@tzurot/common-types/types/schemas/discord';
@@ -84,23 +85,6 @@ vi.mock('../voice/audioNormalizer.js', () => ({
 
 // Mock fetch
 global.fetch = vi.fn();
-
-/**
- * Runs `start` under fake timers and drains the retry backoff timers before the
- * returned promise is awaited. Real timers are restored even when `start` throws.
- */
-async function runWithFakeTimers<T>(start: () => Promise<T>): Promise<T> {
-  vi.useFakeTimers();
-  try {
-    const promise = start();
-    // Handled before draining timers so an expected rejection is not reported as unhandled.
-    promise.catch(() => undefined);
-    await vi.runAllTimersAsync();
-    return await promise;
-  } finally {
-    vi.useRealTimers();
-  }
-}
 
 describe('AudioProcessor', () => {
   beforeEach(() => {
