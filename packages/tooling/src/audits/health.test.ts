@@ -23,9 +23,14 @@ vi.mock('./advisories.js', () => ({
 }));
 
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parse as parseYaml } from 'yaml';
 import { collectOpenAdvisories, formatAdvisoriesReport } from './advisories.js';
 import {
   HEALTH_TOOLS,
+  TOOL_TIMEOUT_MS,
   extractSummaryLine,
   aggregateHealth,
   formatHealthReport,
@@ -33,6 +38,9 @@ import {
   type ToolHealth,
 } from './health.js';
 import { AUDIT_TOOL_REGISTRY } from './audit-tool-registry.js';
+
+// src/audits/ -> repo root is four levels up.
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 
 describe('HEALTH_TOOLS roster integrity', () => {
   it('every roster entry is a registered audit tool', () => {
@@ -47,6 +55,22 @@ describe('HEALTH_TOOLS roster integrity', () => {
         tool
       );
     }
+  });
+
+  it('roster worst case fits inside the weekly-audit job timeout with setup room', () => {
+    // A roster that grows past the job budget would be killed mid-run by the
+    // workflow timeout, with no report: pin the arithmetic against the real yml.
+    const workflow = parseYaml(
+      readFileSync(path.join(repoRoot, '.github', 'workflows', 'weekly-audit.yml'), 'utf-8')
+    ) as { jobs: { 'audit-health': { 'timeout-minutes': number } } };
+    const timeoutMinutes = workflow.jobs['audit-health']['timeout-minutes'];
+    const worstCaseMs = HEALTH_TOOLS.length * TOOL_TIMEOUT_MS;
+    const budgetMs = (timeoutMinutes - 10) * 60_000; // 10 min reserved for install/build
+    expect(
+      worstCaseMs,
+      `roster worst case ${HEALTH_TOOLS.length} tools x ${TOOL_TIMEOUT_MS}ms = ${worstCaseMs}ms exceeds ` +
+        `the job budget ${budgetMs}ms (weekly-audit timeout-minutes ${timeoutMinutes} minus 10 min setup)`
+    ).toBeLessThanOrEqual(budgetMs);
   });
 });
 
