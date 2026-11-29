@@ -9,8 +9,10 @@
 #
 # Setup: create a webhook in the target Discord channel (Channel Settings →
 # Integrations → Webhooks) and store it: `gh secret set DISCORD_AUDIT_WEBHOOK_URL`.
-# Without the secret, the run still executes and the report lives in the
-# Actions log — delivery degrades, the audit itself never skips.
+# Without the secret, a manual/local run still executes and the report lives
+# in the Actions log (delivery degrades to log-only). On scheduled runs a
+# missing secret fails the job (see "Fail on missing webhook secret"); the
+# audit itself never skips.
 # Optional repo variable DISCORD_AUDIT_THREAD_ID (`gh variable set
 # DISCORD_AUDIT_THREAD_ID --body <thread id>`) posts into that thread instead of
 # the channel. The thread must be in the webhook's channel, and a value that is
@@ -103,6 +105,8 @@ jobs:
 
       - name: Run audit-health aggregator
         id: health
+        # PIPESTATUS (below) is bash-only; pin the shell rather than rely on the runner default.
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.WEEKLY_AUDIT_GH_TOKEN || github.token }}
         # Capture the report for the Discord step; the aggregator's exit code
@@ -126,6 +130,16 @@ jobs:
           DISCORD_AUDIT_THREAD_ID: ${{ vars.DISCORD_AUDIT_THREAD_ID }}
         run: pnpm ops health:post-webhook
 
+      # The post step degrades to log-only when the secret is unset (exit 0), so
+      # nothing else fails a scheduled run that is missing its webhook. Manual
+      # runs keep the log-only degrade; a scheduled run must not go silent.
+      - name: Fail on missing webhook secret (scheduled runs)
+        if: ${{ always() && github.event_name == 'schedule' }}
+        env:
+          DISCORD_AUDIT_WEBHOOK_URL: ${{ secrets.DISCORD_AUDIT_WEBHOOK_URL }}
+        run: |
+          if [ -z "$DISCORD_AUDIT_WEBHOOK_URL" ]; then echo "::error::DISCORD_AUDIT_WEBHOOK_URL is unset on a scheduled run; the report cannot be delivered."; exit 1; fi
+
       - name: Propagate aggregator exit code
         if: ${{ steps.health.outputs.exit_code != '0' }}
         run: exit 1
@@ -133,5 +147,5 @@ jobs:
       - name: Fail on undelivered report
         if: ${{ always() && steps.post.outcome == 'failure' }}
         run: |
-          echo "::error::Discord delivery step failed or could not run; the report was not delivered. An undelivered report is silent tool rot."
+          echo "::error::Discord delivery step failed (including a crash before any POST); the report was not delivered. An undelivered report is silent tool rot."
           exit 1

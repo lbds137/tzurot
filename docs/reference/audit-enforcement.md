@@ -155,10 +155,12 @@ silent tool rot is the failure mode the system exists to catch.
 `.github/workflows/weekly-audit.yml` runs it every Saturday 09:00 UTC (from
 the default branch — scheduled workflows only fire there) and posts the report
 to Discord via the out-of-band `DISCORD_AUDIT_WEBHOOK_URL` secret — never
-through the bot, which is itself the system under audit. Missing secret
-degrades to log-only; the audit never skips. An optional `DISCORD_AUDIT_THREAD_ID` repo variable posts into a thread in that channel instead. The job fails on an aggregator
-FAIL verdict (exit code via `PIPESTATUS[0]`), and fails in its own named step
-when the report is not delivered to Discord.
+through the bot, which is itself the system under audit. A missing secret
+fails scheduled runs in their own named step; manual runs degrade to
+log-only. The audit never skips. An optional `DISCORD_AUDIT_THREAD_ID` repo
+variable posts into a thread in that channel instead. The job fails on an
+aggregator FAIL verdict (exit code via `PIPESTATUS[0]`), and fails in its own
+named step when the report is not delivered to Discord.
 
 ## Design rationale — rejected alternatives (don't re-litigate)
 
@@ -179,7 +181,7 @@ From the council pass that produced this system. The core insight: on a solo pro
 
 ### Month-3 evaluation outcome
 
-- Evidence window: 25 runs 07-03..11-28 on schedule with no missed Saturday; logs retained for 16 (07-03, then 09-05 onward; the runs between return HTTP 410).
+- Evidence window: 25 runs 07-03..11-28, 22 scheduled (every Saturday 07-04..11-28, none missed) plus 3 manual dispatches (07-03, 09-13 twice); logs retained for 16 (07-03, then 09-05 onward; the runs between return HTTP 410).
 - Verdict propagation was broken from the start: `$?` after `| tee` recorded tee's status, so every run concluded success, including five FAIL reports. Fixed (PIPESTATUS).
 - Delivery: the webhook returned 404 from 10-24 onward; continue-on-error hid it. Now a named failing step. Readership (question 1) cannot be judged from a channel that received nothing for six weeks; re-asked of the owner after delivery is restored.
 - Roster (question 2): the three pruned tools above, with the reason. The live findings were real: dev:stale-debug (a deliberately-kept TASK-705 probe) and a commands:audit naming warning.
@@ -189,6 +191,6 @@ From the council pass that produced this system. The core insight: on a solo pro
 ## What's NOT yet shipped
 
 - **Layer 4 — Markdown baselines**: the proposal originally drafted converting baselines from JSON to markdown for diff-readability. Deferred — JSON + meta block delivers the drift-detection invariant; the markdown migration is independent and probably skippable.
-- **The 45-day CI age-gate**: ruled out. In five months the schedule never missed a week, while both real failures (swallowed verdict, dead webhook) happened inside runs that DID fire, which a run-age gate passes straight through; the propagation and delivery steps above cover that failure class. The month-3 evaluation is done (see the outcome section).
+- **The 45-day CI age-gate**: ruled out. Across 22 Saturdays the schedule never missed a week, while both real failures (swallowed verdict, dead webhook) happened inside runs that DID fire, which a run-age gate passes straight through; the propagation and delivery steps above cover that failure class. The month-3 evaluation is done (see the outcome section).
 
 If you're working on Layer 4, this doc (including the design-rationale section) is the starting context.
