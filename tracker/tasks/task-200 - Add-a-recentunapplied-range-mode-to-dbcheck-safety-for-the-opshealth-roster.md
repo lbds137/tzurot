@@ -27,4 +27,6 @@ Add db:check-safety back to the ops:health roster
 Remaining action is roster-only: add `db:check-safety` to HEALTH_TOOLS in packages/tooling/src/audits/health.ts. It already emits the standardized JSONL summary (emitSummary with tool db:check-safety, baseline 0), so no summary-contract work is needed.
 
 Acceptance: db:check-safety appears in HEALTH_TOOLS; `pnpm ops health` runs it and reports ok; the roster test covers the added entry.
+
+**Reversed by TASK-201 (PR #2840):** db:check-safety was pruned from HEALTH_TOOLS again, this time on merit rather than noise. It is a hard gate in ci.yml's lint job and in `pnpm quality`. It also reads only prisma/migrations, which is never a board-only path, so the full-history scan already runs on every PR that could change a migration. A weekly row can never be first to red. Reasoning: docs/reference/audit-enforcement.md § Month-3 evaluation outcome.
 <!-- SECTION:DESCRIPTION:END -->

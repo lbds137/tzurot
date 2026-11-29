@@ -1,11 +1,10 @@
 ---
 id: TASK-201
 title: Month-3 eval of the weekly audit + 45-day age-gate decision
-status: In Progress
-assignee:
-  - tzurot-B
+status: Done
+assignee: []
 created_date: 2026-07-03 00:00
-updated_date: '2026-11-29T18:43:00Z'
+updated_date: '2026-11-29T22:05:00Z'
 labels:
   - area:process
   - size:S
