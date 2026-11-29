@@ -68,7 +68,7 @@
 - **#2629 reasoning traces:** the first new prod memory written with a trace shows the 🧠 Reasoning button in `/memory` detail; dev/prod sync must not null a backfilled trace (`keepNonNullColumns`).
 - **#2626 prompt v2 (NOW LIVE ON PROD):** watch ai-worker `overflow`/`dead` and `lengthState`/`regenerated` rates (safety keep-list vs the length caps — overflow/dead is the path that loses the summary). Dev rehearsal baseline: 206 hot rows → 201 done@v2, 4 overflow strike-1, 1 re-dead `no_template`, 0 overflow deaths. Expect auto-promotion to report every candidate `notReady` until the release-day sweep re-covers (expected, no demotion). Release-day data point (10-17 backfill, 1,534 rows): zero overflow deaths, overflow-failed ~2.5% ≈ dev's 1.9%, first-person/parse pools collapsed (21→6, 19→10 incl. v1 leftovers).
 - **#2622 render fallback:** `excerptNotes` share in the render telemetry vs the ~13% no-summary share — the character side should now be present on every parseable, non-chunk, non-empty own-note render (chunk rows, unparseable rows and empty or quote-only assistant halves get no excerpt by design).
-- **Carried from beta.236:** #2592's job time budget — the first real trigger logs `LLM job budget exhausted before …` in ai-worker (silence = no job reached the 720s budget); #2601's debug capture — grep prod bot-client logs for `guildInfoAmbiguousRoles`, unblocks TASK-705 phase 2 + the `debug:` cleanup PR.
+- **Carried from beta.236:** #2592's job time budget — the first real trigger logs `LLM job budget exhausted before …` in ai-worker (silence = no job reached the 720s budget).
 
 ## 🧪 beta.235 smoke (owner, carried — tiers per /tzurot-testing)
 
