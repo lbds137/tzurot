@@ -21,6 +21,7 @@ import {
 } from '@tzurot/test-utils';
 import { ConversationSyncService } from './ConversationSyncService.js';
 import { ConversationHistoryService } from './ConversationHistoryService.js';
+import { SYNC_LIMITS } from '@tzurot/common-types/constants/timing';
 import { MessageRole } from '@tzurot/common-types/constants/message';
 import { PrismaClient } from '@tzurot/common-types/services/prisma';
 import { fetchHistory } from './test/componentTestHelpers.js';
@@ -603,8 +604,9 @@ describe('ConversationSyncService Integration Test', () => {
 
   describe('runSync delete window (snapshot span)', () => {
     /** A synthetic Discord snowflake whose embedded timestamp is `at` (Discord epoch 2015-01-01T00:00:00Z; worker/process/sequence bits zero). */
+    const DISCORD_EPOCH_MS = 1420070400000n;
     const snowflakeAt = (at: Date): string =>
-      ((BigInt(at.getTime()) - 1420070400000n) << 22n).toString();
+      ((BigInt(at.getTime()) - DISCORD_EPOCH_MS) << 22n).toString();
     const plusMs = (at: Date, ms: number): Date => new Date(at.getTime() + ms);
 
     const seedRow = async (
@@ -743,6 +745,58 @@ describe('ConversationSyncService Integration Test', () => {
       expect(result.deleted).toBe(1);
       const state = await deletedAtByDiscordId();
       expect(state.get(r)).not.toBeNull();
+      expect(state.get(x)).toBeNull();
+      expect(state.get(y)).toBeNull();
+    });
+
+    it('a lead-budget straddler with a deleted in-span chunk is soft-deleted and its live twin survives', async () => {
+      const [tsX, tsY, tsTrigger] = [20, 22, 23].map(seededTimestamp);
+      const [x, y, trigger] = [tsX, tsY, tsTrigger].map(snowflakeAt);
+      // S and L are two-chunk messages stamped 10 s before the snapshot oldest
+      // (inside the lead budget). Each has one chunk below X and one strictly
+      // between X and Y; only L's in-span chunk is in the snapshot.
+      const sBelow = snowflakeAt(plusMs(tsX, -5_000));
+      const sIn = snowflakeAt(plusMs(tsX, 1000));
+      const lBelow = snowflakeAt(plusMs(tsX, -6_000));
+      const lIn = snowflakeAt(plusMs(tsX, 1500));
+      await seedRow('X', tsX, x);
+      await seedRow('S', plusMs(tsX, -10_000), [sBelow, sIn]);
+      // createdAt seeds the row id, so L gets its own ms within the same band.
+      await seedRow('L', plusMs(tsX, -9_000), [lBelow, lIn]);
+      await seedRow('Y', tsY, y);
+
+      const result = await sync(
+        [
+          observedFor(x, 'X', tsX),
+          observedFor(lIn, 'L', plusMs(tsX, 1500)),
+          observedFor(y, 'Y', tsY),
+        ],
+        trigger
+      );
+
+      expect(result.deleted).toBe(1);
+      const state = await deletedAtByDiscordId();
+      expect(state.get(sBelow)).not.toBeNull();
+      expect(state.get(lBelow)).toBeNull();
+      expect(state.get(x)).toBeNull();
+      expect(state.get(y)).toBeNull();
+    });
+
+    it('a deleted row stamped beyond the lead budget before the snapshot oldest is left unjudged', async () => {
+      const [tsX, tsY, tsTrigger] = [20, 22, 23].map(seededTimestamp);
+      const [x, y, trigger] = [tsX, tsY, tsTrigger].map(snowflakeAt);
+      // R's snowflake lies strictly between X and Y, but its createdAt trails the
+      // snapshot's oldest by more than the prefilter's lead budget.
+      const r = snowflakeAt(plusMs(tsX, 1000));
+      await seedRow('X', tsX, x);
+      await seedRow('R', plusMs(tsX, -(SYNC_LIMITS.SYNC_CREATED_AT_LEAD_BUDGET_MS + 1_000)), r);
+      await seedRow('Y', tsY, y);
+
+      const result = await sync([observedFor(x, 'X', tsX), observedFor(y, 'Y', tsY)], trigger);
+
+      expect(result.deleted).toBe(0);
+      const state = await deletedAtByDiscordId();
+      expect(state.get(r)).toBeNull();
       expect(state.get(x)).toBeNull();
       expect(state.get(y)).toBeNull();
     });
