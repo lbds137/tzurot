@@ -42,16 +42,23 @@ import { describeMeasuredRef, formatMeasuredRef } from './measured-ref.js';
  *   fixture. Both need closing before it can gate weekly.
  * A perma-red row is alert-fatigue poison — the weekly report only earns
  * trust if red means "act now."
+ *
+ * - Hard-gated per-PR on every path they read (pruned from the roster, so the
+ *   weekly row can never be first to red): `guard:audit-tool-docs`,
+ *   `guard:claude-content-refs`, `db:check-safety`. Each is a hard gate in
+ *   ci.yml's lint job AND `pnpm quality`, and none reads tracker/, backlog/
+ *   or CURRENT.md, the only paths a develop push skips CI for (ci.yml
+ *   `board_only`). They stayed green in every retained weekly log that ran them.
+ * - Kept, deliberately: `guard:proposal-links` reads backlog/, tracker/docs
+ *   and CURRENT.md, which board-only pushes change without CI. Do not prune
+ *   it on the same reasoning.
  */
 export const HEALTH_TOOLS = [
   'guard:proposal-links',
   'guard:boundaries',
-  'guard:audit-tool-docs',
-  'guard:claude-content-refs',
   'guard:openrouter-routing',
   'commands:audit',
   'dev:stale-debug',
-  'db:check-safety',
 ] as const;
 
 export interface ToolHealth {
@@ -120,8 +127,14 @@ function describeBrokenTool(error: unknown): string {
  * Per-tool subprocess budget. A hung tool (deadlock, infinite loop) must
  * fail fast into the BROKEN state the aggregator exists to report — not
  * block the sequential loop until the workflow-level timeout.
+ *
+ * Budget constraint: the roster's worst case (HEALTH_TOOLS.length ×
+ * TOOL_TIMEOUT_MS) must stay inside the weekly-audit workflow's
+ * `timeout-minutes`, with setup room left over (install and build). The
+ * measured per-tool max is ~5.5s (dev:stale-debug), so 2 minutes is ample.
+ * The test in health.test.ts pins this against the workflow's timeout.
  */
-const TOOL_TIMEOUT_MS = 5 * 60 * 1000;
+export const TOOL_TIMEOUT_MS = 2 * 60 * 1000;
 
 /** Run one tool as a real subprocess; never throws (captures exit + output). */
 function runTool(tool: string): ToolHealth {

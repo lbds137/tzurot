@@ -1,5 +1,5 @@
 # Weekly audit-health cron (Layer 6 of the periodic-audit-enforcement
-# architecture — docs/proposals/backlog/periodic-audit-enforcement.md).
+# architecture — docs/reference/audit-enforcement.md).
 #
 # Runs `pnpm ops health` (the Layer-5 aggregator) every Saturday morning and
 # posts the consolidated report to Discord via an OUT-OF-BAND webhook — not
@@ -40,7 +40,7 @@ permissions:
 jobs:
   audit-health:
     runs-on: ubuntu-latest
-    # The aggregator already budgets 5 min per tool; a stuck job should die
+    # The aggregator already budgets 2 min per tool; a stuck job should die
     # visibly rather than inherit GitHub's 360-minute default.
     timeout-minutes: 30
     steps:
@@ -106,13 +106,16 @@ jobs:
         run: |
           set +e
           pnpm ops health | tee health-report.txt
-          echo "exit_code=$?" >> "$GITHUB_OUTPUT"
+          # $? after a pipe is tee's status, not the aggregator's; PIPESTATUS[0] is the aggregator's.
+          echo "exit_code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
 
       - name: Post report to Discord (out-of-band webhook)
+        id: post
         if: ${{ always() }}
-        # Delivery failure must never be conflated with audit failure — a
-        # Discord outage or webhook misconfig is not a red audit. The real
-        # verdict propagates via the aggregator exit-code step below.
+        # Delivery failure is still never conflated with the AUDIT verdict: the
+        # report header carries that. It now fails the JOB in its own named step
+        # (see "Fail on undelivered report" below), because a continue-on-error-only
+        # delivery let a 404 webhook go unnoticed for weeks.
         continue-on-error: true
         env:
           DISCORD_AUDIT_WEBHOOK_URL: ${{ secrets.DISCORD_AUDIT_WEBHOOK_URL }}
@@ -121,3 +124,9 @@ jobs:
       - name: Propagate aggregator exit code
         if: ${{ steps.health.outputs.exit_code != '0' }}
         run: exit 1
+
+      - name: Fail on undelivered report
+        if: ${{ always() && steps.post.outcome == 'failure' }}
+        run: |
+          echo "::error::The health report was not delivered to Discord (see the Post step log). An undelivered report is silent tool rot."
+          exit 1
