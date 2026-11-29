@@ -18,8 +18,6 @@ import type {
   User,
 } from 'discord.js';
 import { MessageRole } from '@tzurot/common-types/constants/message';
-import { SYNC_LIMITS } from '@tzurot/common-types/constants/timing';
-import { snowflakeAtTimestamp } from '@tzurot/common-types/services/conversationSyncDiff';
 import type { ReferencedMessage } from '@tzurot/common-types/types/schemas/message';
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 
@@ -1298,25 +1296,15 @@ describe('MessageContextBuilder', () => {
         );
       });
 
-      it('passes a synthetic snowflake just before the fetch moment (clock margin) as the anchor in weigh-in mode', async () => {
-        vi.useFakeTimers({ toFake: ['Date'] });
-        try {
-          const fetchMoment = new Date('2026-06-04T12:00:00.000Z');
-          vi.setSystemTime(fetchMoment);
+      it('passes no anchor in weigh-in mode (the gateway falls back to the newest observed id)', async () => {
+        await runWithRawMessages(true);
 
-          await runWithRawMessages(true);
-
-          expect(mockSyncWithDatabase).toHaveBeenCalledWith(
-            expect.any(Collection),
-            mockMessage.channel.id,
-            mockPersonality.id,
-            snowflakeAtTimestamp(
-              fetchMoment.getTime() - SYNC_LIMITS.OBSERVED_BEFORE_CLOCK_MARGIN_MS
-            )
-          );
-        } finally {
-          vi.useRealTimers();
-        }
+        expect(mockSyncWithDatabase).toHaveBeenCalledWith(
+          expect.any(Collection),
+          mockMessage.channel.id,
+          mockPersonality.id,
+          undefined
+        );
       });
     });
 
