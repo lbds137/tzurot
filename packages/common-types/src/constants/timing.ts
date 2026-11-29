@@ -270,6 +270,8 @@ export const SYNC_LIMITS = {
   MAX_PERSONALITY_CATALOG: 1000,
   /** Maximum search results for personality lookup */
   MAX_PERSONALITY_SEARCH: 100,
+  /** How far before the snapshot's oldest createdAt the delete pass's createdAt prefilter reaches: rows have been seen stamped about 10 s before their own Discord post (one observation, not a measured distribution); the snowflake span stays the exact judge, so widening only adds candidates, and a lead beyond the budget leaves that row unjudged for the pass (fails safe) */
+  SYNC_CREATED_AT_LEAD_BUDGET_MS: 60_000,
 } as const;
 
 /**

@@ -5,6 +5,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ConversationSyncService } from './ConversationSyncService.js';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
+import { SYNC_LIMITS } from '@tzurot/common-types/constants/timing';
 
 // Hoisted so several branches below — reachable only through their log line,
 // since the return value is identical either way — can be asserted on.
@@ -432,6 +433,10 @@ describe('ConversationSyncService', () => {
   });
 
   describe('runSync', () => {
+    /** The delete pass's createdAt lower edge: the fixtures' oldest observed time less the lead budget. */
+    const oldestLessLead = new Date(
+      Date.parse('2026-06-01T00:00:00Z') - SYNC_LIMITS.SYNC_CREATED_AT_LEAD_BUDGET_MS
+    );
     const observed = (id: string, content: string, iso = '2026-06-01T00:00:00Z') => ({
       id,
       content,
@@ -455,7 +460,7 @@ describe('ConversationSyncService', () => {
       expect(spy).not.toHaveBeenCalled();
     });
 
-    it('passes the oldest observed time and the observed snowflake span to the window query', async () => {
+    it('passes the oldest observed time less the lead budget and the observed snowflake span to the window query', async () => {
       vi.spyOn(service, 'getMessagesByDiscordIds').mockResolvedValue(new Map());
       const windowSpy = vi.spyOn(service, 'getMessagesInTimeWindow').mockResolvedValue([]);
 
@@ -465,7 +470,7 @@ describe('ConversationSyncService', () => {
         observed('99999999999999999', 'c', '2026-06-03T00:00:00Z'),
       ]);
 
-      expect(windowSpy).toHaveBeenCalledWith('ch-1', 'p-1', new Date('2026-06-01T00:00:00Z'), 200, {
+      expect(windowSpy).toHaveBeenCalledWith('ch-1', 'p-1', oldestLessLead, 200, {
         lower: 99999999999999999n,
         upper: 200000000000000000n,
       });
@@ -482,7 +487,7 @@ describe('ConversationSyncService', () => {
         '300000000000000000'
       );
 
-      expect(windowSpy).toHaveBeenCalledWith('ch-1', 'p-1', new Date('2026-06-01T00:00:00Z'), 200, {
+      expect(windowSpy).toHaveBeenCalledWith('ch-1', 'p-1', oldestLessLead, 200, {
         lower: 100000000000000000n,
         upper: 299999999999999999n,
       });
@@ -499,7 +504,7 @@ describe('ConversationSyncService', () => {
         'abc'
       );
 
-      expect(windowSpy).toHaveBeenCalledWith('ch-1', 'p-1', new Date('2026-06-01T00:00:00Z'), 200, {
+      expect(windowSpy).toHaveBeenCalledWith('ch-1', 'p-1', oldestLessLead, 200, {
         lower: 100000000000000000n,
         upper: 100000000000000000n,
       });

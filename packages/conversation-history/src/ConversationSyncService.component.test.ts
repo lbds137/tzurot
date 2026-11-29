@@ -728,6 +728,25 @@ describe('ConversationSyncService Integration Test', () => {
       expect((await deletedAtByDiscordId()).get(x)).toBeNull();
     });
 
+    it('soft-deletes a deleted row stamped before the snapshot oldest when its snowflake is inside the span', async () => {
+      const [tsX, tsY, tsTrigger] = [20, 22, 23].map(seededTimestamp);
+      const [x, y, trigger] = [tsX, tsY, tsTrigger].map(snowflakeAt);
+      // R was stamped 10 s before its own post: its createdAt trails the
+      // snapshot's oldest (X) while its snowflake lies strictly between X and Y.
+      const r = snowflakeAt(plusMs(tsX, 1000));
+      await seedRow('X', tsX, x);
+      await seedRow('R', plusMs(tsX, -10_000), r);
+      await seedRow('Y', tsY, y);
+
+      const result = await sync([observedFor(x, 'X', tsX), observedFor(y, 'Y', tsY)], trigger);
+
+      expect(result.deleted).toBe(1);
+      const state = await deletedAtByDiscordId();
+      expect(state.get(r)).not.toBeNull();
+      expect(state.get(x)).toBeNull();
+      expect(state.get(y)).toBeNull();
+    });
+
     it('soft-deletes a message deleted between the snapshot newest and the anchor', async () => {
       const ts = [0, 1, 2, 3].map(seededTimestamp);
       const [a, b, d, trigger] = ts.map(snowflakeAt);
