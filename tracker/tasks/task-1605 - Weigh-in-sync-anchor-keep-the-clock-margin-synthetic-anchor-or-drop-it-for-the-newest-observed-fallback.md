@@ -3,10 +3,10 @@ id: TASK-1605
 title: >-
   Weigh-in sync anchor: keep the clock-margin synthetic anchor or drop it for
   the newest-observed fallback
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-29T09:48:00Z'
-updated_date: '2026-11-29T09:52:00Z'
+updated_date: '2026-11-29T23:22:00Z'
 labels:
   - area:conversation-history
   - size:S
