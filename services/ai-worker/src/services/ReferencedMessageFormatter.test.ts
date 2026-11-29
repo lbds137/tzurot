@@ -10,6 +10,7 @@ import { type ReferencedMessage } from '@tzurot/common-types/types/schemas/messa
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { type ProcessedAttachment } from './MultimodalProcessor.js';
 import { enrichmentKey } from './prompt/QuoteFormatter.js';
+import { runWithFakeTimers } from '../test/fakeTimers.js';
 import { type ResolvedPersona } from './reference/UserReferencePatterns.js';
 import { OWN_VOICE_DESCRIPTION } from './voice/ownVoiceGuard.js';
 import {
@@ -96,23 +97,6 @@ vi.mock('@tzurot/common-types/utils/dateFormatting', async () => {
     formatPromptTimestamp: mockFormatPromptTimestamp,
   };
 });
-
-/**
- * Runs `start` under fake timers and drains the retry backoff timers before the
- * returned promise is awaited. Real timers are restored even when `start` throws.
- */
-async function runWithFakeTimers<T>(start: () => Promise<T>): Promise<T> {
-  vi.useFakeTimers();
-  try {
-    const promise = start();
-    // Handled before draining timers so an expected rejection is not reported as unhandled.
-    promise.catch(() => undefined);
-    await vi.runAllTimersAsync();
-    return await promise;
-  } finally {
-    vi.useRealTimers();
-  }
-}
 
 describe('ReferencedMessageFormatter', () => {
   let formatter: ReferencedMessageFormatter;
