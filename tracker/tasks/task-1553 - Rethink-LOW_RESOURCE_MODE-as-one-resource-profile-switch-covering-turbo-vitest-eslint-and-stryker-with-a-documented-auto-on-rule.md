@@ -3,11 +3,10 @@ id: TASK-1553
 title: >-
   Rethink LOW_RESOURCE_MODE as one resource-profile switch covering turbo,
   vitest, eslint and stryker, with a documented auto-on rule
-status: In Progress
-assignee:
-  - tzurot-a
+status: To Do
+assignee: []
 created_date: '2026-11-25T19:18:00Z'
-updated_date: '2026-11-25T20:42:00Z'
+updated_date: '2026-11-29T17:48:00Z'
 labels:
   - area:tooling
   - size:L
@@ -49,4 +48,5 @@ Second, larger finding (runtime-verified, turbo 2.11.13): turbo runs in STRICT e
 - Round 3 trap: `.husky/pre-push` exports `CI=true` before its turbo run, and the resolver's auto rule checks `CI` first, so an unflagged hook run resolves `full` (3 vitest workers) today. Slice 2 resolves the profile BEFORE that export, or keeps `CI` out of the resolver's input, and its probe covers a hook run with no `.env` flag.
 - Round 5 carries (low/nit, ride slice 2): (a) `TURBO_CONCURRENCY=50%` (turbo accepts it) throws `UsageError` in `profile.ts` `parsePositiveIntKnob`; pass `N%` through, or name percentages in the error and `resource-profiles.md`, with one `profile.test.ts` case. (b) `commands/resource.ts` header says the pre-dotenv snapshot holds "the two profile keys" (it holds the five `PROFILE_ENV_KEYS`), and `profile.ts` `ProfileInput.envFileValues` doc lists two of its four producers (exec.ts, resource command; also vitestProfile.ts, spawnEnv.ts). (c) `envFile.ts` `readEnvFileKey` strips ` #` comments before unquoting, so `"low # x"` mis-parses; fix the order once the hook stops being a second reader.
 - Round 6 carry (nit): `profile.ts` `ProfileInput.envFileValues` restates `EnvFileValues` inline; use `import type { EnvFileValues } from './envFile.js'` (type-only, keeps profile.ts I/O-free) so a third .env key cannot drift between the two. Slice 1 shipped as PR #2815 (merged 2026-11-26).
+- 11-29 claim released (stale tzurot-a assignee): slices 2-3 wait their turn in the Tzurot queue, behind the TASK-1605/1606 PR, the cloud-guard vendor PR and the beta.255 cut.
 <!-- SECTION:DESCRIPTION:END -->
