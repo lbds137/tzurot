@@ -15,7 +15,7 @@ describe('runWithFakeTimers', () => {
     );
 
     expect(result).toBe('done');
-    expect(Date.now() - realStart).toBeLessThan(LONG_DELAY_MS - 1000);
+    expect(Date.now() - realStart).toBeLessThan(SHORT_DELAY_MS * 10);
   });
 
   it('propagates a rejection raised inside a timer', async () => {

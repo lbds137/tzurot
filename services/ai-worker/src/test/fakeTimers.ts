@@ -10,7 +10,10 @@ import { vi } from 'vitest';
  * only backoff waits. `start` must not leave recurring or never-cleared timers:
  * a recurring timer makes `runAllTimersAsync` throw at its loop limit, and an
  * uncleared timeout would fire silently. Callers needing a bounded drain should
- * use `vi.advanceTimersByTimeAsync(ms)` directly.
+ * use `vi.advanceTimersByTimeAsync(ms)` directly. `start` must also reach its
+ * timers through promise chains only, not real I/O: otherwise the drain may
+ * finish before the first timer is scheduled and the test hangs (not verified
+ * by a dedicated test).
  */
 export async function runWithFakeTimers<T>(start: () => Promise<T>): Promise<T> {
   const wasFake = vi.isFakeTimers();
