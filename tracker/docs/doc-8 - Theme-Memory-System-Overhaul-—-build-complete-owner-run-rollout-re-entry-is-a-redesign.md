@@ -143,3 +143,7 @@ Two-part direction. (1) Shared memory: she wants to choose whether characters jo
 ## Superseded tasks (2026-09-04 pass)
 
 TASK-211, TASK-217, TASK-227, TASK-254, TASK-536
+
+## Design input (2026-11-28, Lila after the beta.253 smoke) — revised episodes and their derived facts
+
+Edit Response rewrites an exchange memory in place and leaves the facts extracted from its old text untouched (owner ruling 4 on TASK-1582). Reroll soft-deletes the old memory, and `propagateDeletionToFacts` retires its facts unless they are locked or in the `corrected` tier. A fact the edit contradicts therefore survives. Lila reads this as a serious limitation, but chose not to fix the single case ahead of the re-entry design: when the source record changes, how far a change should spread through the derived layer is part of the episode / fact / knowledge boundary question above. She also asked whether upkeep should be done by a system-run maintenance agent, separate from the character and working out of its sight, the way a person's memory upkeep is mostly unconscious. That fits Phase 5 (consolidation) and connects to the model-driven retrieval direction of 2026-11-04 (TASK-1347). The re-entry pass must answer it, including what happens to derived facts when their source episode is edited.
