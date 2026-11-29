@@ -523,6 +523,34 @@ describe('runHealthWebhookPost', () => {
     }
   );
 
+  it.each(['1234567890123456', '123456789012345678901'])(
+    'exits 1 without fetching when DISCORD_AUDIT_THREAD_ID is just outside the 17-20 digit range (%s)',
+    async value => {
+      process.env.DISCORD_AUDIT_THREAD_ID = value;
+      vi.mocked(readFileSync).mockReturnValue('## Audit health\nsome content');
+
+      await runHealthWebhookPost();
+
+      expect(mockFetch).not.toHaveBeenCalled();
+      expect(process.exitCode).toBe(1);
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('not a Discord snowflake'));
+    }
+  );
+
+  it.each(['12345678901234567', '12345678901234567890'])(
+    'accepts a snowflake at the 17-20 digit boundary and sends it as thread_id (%s)',
+    async value => {
+      process.env.DISCORD_AUDIT_THREAD_ID = value;
+      vi.mocked(readFileSync).mockReturnValue('## Audit health\nsome content');
+
+      await runHealthWebhookPost();
+
+      const [url] = mockFetch.mock.calls[0] as [string, RequestInit];
+      expect(new URL(url).searchParams.get('thread_id')).toBe(value);
+      expect(process.exitCode).toBeUndefined();
+    }
+  );
+
   it('lets DISCORD_AUDIT_THREAD_ID override a thread_id already in the webhook URL', async () => {
     const envThreadId = '223456789012345678';
     process.env.DISCORD_AUDIT_WEBHOOK_URL = `${WEBHOOK_URL}?thread_id=111111111111111111`;
