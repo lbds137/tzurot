@@ -1203,6 +1203,9 @@ describe('Admin LLM Config Routes', () => {
 
       expect(response.status).toBe(400);
       expect(response.body.message).toMatch(/global or free-tier default/i);
+      expect(response.body.message).toBe(
+        'Cannot delete a config that is set as a global or free-tier default (config config-id occupies: global chat default). Point that default at another config first.'
+      );
       expect(prisma.llmConfig.delete).not.toHaveBeenCalled();
     });
 
@@ -1224,6 +1227,31 @@ describe('Admin LLM Config Routes', () => {
 
       expect(response.status).toBe(400);
       expect(response.body.message).toMatch(/global or free-tier default/i);
+      expect(response.body.message).toBe(
+        'Cannot delete a config that is set as a global or free-tier default (config config-id occupies: free-tier vision default). Point that default at another config first.'
+      );
+      expect(prisma.llmConfig.delete).not.toHaveBeenCalled();
+    });
+
+    it('rejects deleting a config that occupies two default slots and names both', async () => {
+      prisma.llmConfig.findUnique.mockResolvedValue({
+        id: 'config-id',
+        name: 'Two Slot Default',
+        isGlobal: true,
+      });
+      prisma.adminSettings.findUnique.mockResolvedValue({
+        globalDefaultLlmConfigId: null,
+        globalDefaultVisionConfigId: 'config-id',
+        freeDefaultLlmConfigId: 'config-id',
+        freeDefaultVisionConfigId: null,
+      });
+
+      const response = await request(app).delete('/admin/llm-config/config-id');
+
+      expect(response.status).toBe(400);
+      expect(response.body.message).toBe(
+        'Cannot delete a config that is set as a global or free-tier default (config config-id occupies: global vision default, free-tier chat default). Point those defaults at another config first.'
+      );
       expect(prisma.llmConfig.delete).not.toHaveBeenCalled();
     });
 

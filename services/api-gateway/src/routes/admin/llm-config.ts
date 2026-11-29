@@ -57,6 +57,13 @@ const logger = createLogger('admin-llm-config');
 const CONFIG_RESOURCE = 'Config';
 /** Plural label used in the isGlobal-guard messages. */
 const CONFIG_LABEL = 'configs';
+/** Human label for each AdminSettings default pointer, named in the delete-guard message. */
+const DEFAULT_SLOT_LABELS = {
+  globalDefaultLlmConfigId: 'global chat default',
+  globalDefaultVisionConfigId: 'global vision default',
+  freeDefaultLlmConfigId: 'free-tier chat default',
+  freeDefaultVisionConfigId: 'free-tier vision default',
+} as const;
 
 // --- Handler Factories ---
 
@@ -367,8 +374,9 @@ function createDeleteConfigHandler(service: LlmConfigService, prisma: PrismaClie
     // AdminSettings singleton. The FK is `onDelete: SetNull`, so a delete wouldn't
     // error — it would silently null the pointer and drop that default to the
     // hardcoded floor (e.g. breaking the guest free-tier LLM). Force the admin to
-    // repoint the slot first. Replaces the old per-kind isDefault/isFreeDefault
-    // flag guards now that defaults live on the pointers.
+    // repoint the slot first. The 400 message names every occupied slot.
+    // Replaces the old per-kind isDefault/isFreeDefault flag guards now that
+    // defaults live on the pointers.
     const settings = await prisma.adminSettings.findUnique({
       where: { id: ADMIN_SETTINGS_SINGLETON_ID },
       select: {
@@ -378,19 +386,17 @@ function createDeleteConfigHandler(service: LlmConfigService, prisma: PrismaClie
         freeDefaultVisionConfigId: true,
       },
     });
-    const isPointedAt =
-      settings !== null &&
-      [
-        settings.globalDefaultLlmConfigId,
-        settings.globalDefaultVisionConfigId,
-        settings.freeDefaultLlmConfigId,
-        settings.freeDefaultVisionConfigId,
-      ].includes(configId);
-    if (isPointedAt) {
+    const occupiedSlots =
+      settings === null
+        ? []
+        : (Object.keys(DEFAULT_SLOT_LABELS) as (keyof typeof DEFAULT_SLOT_LABELS)[])
+            .filter(field => settings[field] === configId)
+            .map(field => DEFAULT_SLOT_LABELS[field]);
+    if (occupiedSlots.length > 0) {
       return sendError(
         res,
         ErrorResponses.validationError(
-          'Cannot delete a config that is set as a global or free-tier default. Point the default at another config first.'
+          `Cannot delete a config that is set as a global or free-tier default (config ${configId} occupies: ${occupiedSlots.join(', ')}). Point ${occupiedSlots.length === 1 ? 'that default' : 'those defaults'} at another config first.`
         )
       );
     }
