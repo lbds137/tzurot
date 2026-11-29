@@ -36,7 +36,7 @@ export const handleSyncConversation = (deps: RouteDeps): RequestHandler => {
       sendZodError(res, parseResult.error);
       return;
     }
-    const { channelId, personalityId, observedMessages } = parseResult.data;
+    const { channelId, personalityId, observedMessages, observedBefore } = parseResult.data;
 
     // runSync logs nonzero results itself ('Opportunistic sync completed',
     // with channelId + personalityId) — no handler-side log needed.
@@ -47,7 +47,8 @@ export const handleSyncConversation = (deps: RouteDeps): RequestHandler => {
         id: m.discordMessageId,
         content: m.content,
         createdAt: new Date(m.createdAt),
-      }))
+      })),
+      observedBefore
     );
 
     sendContractSuccess(

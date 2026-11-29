@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { Collection, type Message } from 'discord.js';
 import type { ConversationMessage } from '@tzurot/common-types/types/conversationMessage';
 import type { FetchResult } from '../channelFetcher/types.js';
 import { excludeFetchedMessages } from './excludeFetchedMessages.js';
@@ -27,6 +28,19 @@ describe('excludeFetchedMessages', () => {
 
     expect(result.messages).toEqual([newest, oldest]);
     expect(result.keptCount).toBe(2);
+  });
+
+  it('keeps rawMessages untouched so the sync snapshot still observes excluded messages', () => {
+    const rawMessages = new Collection<string, Message>();
+    const input: FetchResult = {
+      ...fetchResult([message(['m2']), message(['m1'])]),
+      rawMessages,
+    };
+
+    const result = excludeFetchedMessages(input, ['m2']);
+
+    expect(result.messages).toHaveLength(1);
+    expect(result.rawMessages).toBe(rawMessages);
   });
 
   it('returns the same object when nothing matches', () => {

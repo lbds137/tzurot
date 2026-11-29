@@ -4,8 +4,12 @@
  * A reroll replaces a reply that still exists on Discord while the new one is
  * generated, so a weigh-in fetch (which reads the room including its latest
  * message) would hand the old reply to the model as context. The exclusion
- * happens on the fetch result itself, before the raw snapshot is captured and
- * before the merge, so every downstream consumer sees the same filtered set.
+ * filters `messages` (and `keptCount`) before the raw envelope snapshot for the
+ * worker is captured and before the merge, so those consumers see the same
+ * filtered set. `rawMessages` is deliberately left untouched: it feeds the
+ * opportunistic sync, which must still observe the excluded reply so it is
+ * never judged deleted (pinned by excludeFetchedMessages.test.ts 'keeps
+ * rawMessages untouched so the sync snapshot still observes excluded messages').
  */
 
 import type { FetchResult } from '../channelFetcher/types.js';

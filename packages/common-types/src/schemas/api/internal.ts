@@ -324,6 +324,14 @@ export const ConversationSyncRequestSchema = z.object({
     )
     .min(1)
     .max(SYNC_LIMITS.MAX_DISCORD_ID_LOOKUP),
+  /**
+   * Exclusive upper bound of the snapshot: the fetch's `before` id, or a
+   * synthetic snowflake just before the fetch-issue moment when the fetch was
+   * unbounded. Rows at or after it are never judged deleted. Optional so
+   * mixed-version deploys stay safe (absent: the gateway falls back to the
+   * newest observed id).
+   */
+  observedBefore: DiscordSnowflakeSchema.optional(),
 });
 
 export const ConversationSyncResponseSchema = z.object({

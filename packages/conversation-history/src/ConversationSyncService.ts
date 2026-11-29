@@ -10,11 +10,15 @@
  * last-write-wins column; hard deletes via the sync_tombstone AFTER DELETE trigger.
  */
 
+import { isValidDiscordId } from '@tzurot/common-types/constants/discord';
 import { SYNC_LIMITS } from '@tzurot/common-types/constants/timing';
 import {
   collateChunksForSync,
   contentsDiffer,
+  getNewestObservedSnowflake,
+  getOldestObservedSnowflake,
   getOldestObservedTimestamp,
+  isWithinObservedSpan,
   type ObservedSyncMessage,
 } from '@tzurot/common-types/services/conversationSyncDiff';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
@@ -82,11 +86,16 @@ export class ConversationSyncService {
    * Errors are swallowed into logs (matching the defensive style of the
    * individual operations below) — sync is opportunistic and must never fail
    * the surrounding flow.
+   *
+   * @param observedBefore Exclusive upper bound of the snapshot (the fetch's
+   *   `before` id, or a synthetic snowflake just before the fetch moment). Bounds the
+   *   delete window; see applyDeletes.
    */
   async runSync(
     channelId: string,
     personalityId: string,
-    observedMessages: ObservedSyncMessage[]
+    observedMessages: ObservedSyncMessage[],
+    observedBefore?: string
   ): Promise<ConversationSyncResult> {
     const result: ConversationSyncResult = { updated: 0, deleted: 0 };
 
@@ -96,7 +105,12 @@ export class ConversationSyncService {
       }
 
       result.updated = await this.applyEdits(channelId, personalityId, observedMessages);
-      result.deleted = await this.applyDeletes(channelId, personalityId, observedMessages);
+      result.deleted = await this.applyDeletes(
+        channelId,
+        personalityId,
+        observedMessages,
+        observedBefore
+      );
 
       if (result.updated > 0 || result.deleted > 0) {
         logger.info(
@@ -157,14 +171,51 @@ export class ConversationSyncService {
   }
 
   /**
-   * Delete-detection pass: DB rows inside the observed time window whose
-   * Discord IDs are all absent from the snapshot were deleted on Discord —
+   * Delete-detection pass: DB rows inside the observed window whose Discord
+   * IDs are all absent from the snapshot were deleted on Discord —
    * soft-delete them (the updated_at bump propagates the deletion via db-sync).
+   *
+   * The window is [oldest observed snowflake, upper snowflake bound], both
+   * inclusive and judged by snowflake order (the createdAt prefilter starts at
+   * the oldest observed time but is not the lower edge: a row posted just before
+   * the snapshot's oldest message may carry a later createdAt, and must survive;
+   * pinned by the component test 'a row posted just before the snapshot oldest
+   * survives although its createdAt trails its post'). The upper bound: when
+   * `observedBefore` is a valid Discord id the bound is `observedBefore - 1`
+   * (inclusive), so a row is judged only if some id is strictly below the
+   * anchor: a message deleted between the snapshot's newest message and the
+   * anchor is soft-deleted that turn, while the anchor itself and anything
+   * after it (the trigger, its reply) are never judged. Pinned by the component
+   * tests 'a before-bounded snapshot (triggered reroll) leaves the trigger and
+   * reply rows live' and 'soft-deletes a message deleted between the snapshot
+   * newest and the anchor', and by the unit test 'bounds the delete window just
+   * below observedBefore'.
+   *
+   * The createdAt prefilter can also hide a row that sits inside the snowflake
+   * span: a row stamped before its own post (assistant rows have been seen
+   * about 10 s early) whose createdAt is below the oldest observed time never
+   * reaches the span filter, so a real deletion of it goes undetected that
+   * pass. That direction fails safe (no live row is deleted); it is not
+   * covered by a test.
+   *
+   * A multi-chunk row is judged when any one of its ids lies in the span
+   * (`isWithinObservedSpan` uses `some`) and none is in the snapshot, so a row
+   * whose chunks straddle the lower bound, with every in-span chunk deleted,
+   * is soft-deleted even if its older chunks still exist on Discord (code-read,
+   * not pinned by a test).
+   *
+   * Without a usable anchor the bound falls back to the newest observed
+   * snowflake (inclusive): a message deleted after it is left for a later
+   * snapshot that spans it. Pinned by the component test 'without an anchor, a
+   * message deleted after the snapshot newest is judged by a later snapshot
+   * that spans it' and the unit test 'falls back to the newest observed
+   * snowflake when observedBefore is not a snowflake'.
    */
   private async applyDeletes(
     channelId: string,
     personalityId: string,
-    observedMessages: ObservedSyncMessage[]
+    observedMessages: ObservedSyncMessage[],
+    observedBefore?: string
   ): Promise<number> {
     const oldestObservedTime = getOldestObservedTimestamp(observedMessages);
     // Unreachable via runSync (it returns early on an empty snapshot) — kept
@@ -174,10 +225,22 @@ export class ConversationSyncService {
       return 0;
     }
 
+    const upperSnowflakeBound =
+      observedBefore !== undefined && isValidDiscordId(observedBefore)
+        ? BigInt(observedBefore) - 1n
+        : getNewestObservedSnowflake(observedMessages);
+    const lowerSnowflakeBound = getOldestObservedSnowflake(observedMessages);
+    const snowflakeSpan =
+      lowerSnowflakeBound !== null && upperSnowflakeBound !== null
+        ? { lower: lowerSnowflakeBound, upper: upperSnowflakeBound }
+        : null;
+
     const dbMessagesInWindow = await this.getMessagesInTimeWindow(
       channelId,
       personalityId,
-      oldestObservedTime
+      oldestObservedTime,
+      SYNC_LIMITS.DEFAULT_TIME_WINDOW_LIMIT,
+      snowflakeSpan
     );
 
     const observedIdSet = new Set(observedMessages.map(m => m.id));
@@ -379,13 +442,20 @@ export class ConversationSyncService {
    * @param personalityId Personality ID
    * @param since Only get messages after this timestamp
    * @param limit Maximum number of messages to return (default SYNC_LIMITS.DEFAULT_TIME_WINDOW_LIMIT, bounded for safety)
+   * @param snowflakeSpan Inclusive span by Discord snowflake order. Omitted: no snowflake
+   *   filter. An object: only rows with at least one id inside `[lower, upper]` are
+   *   returned. null: the snapshot has no placeable bound, so nothing is returned. The `take` bound
+   *   applies before this filter (results ordered createdAt asc). Not verified: rows
+   *   beyond the snapshot usually sort late, but rows whose createdAt precedes their
+   *   Discord post can interleave with in-window rows and count against `take`.
    * @returns Array of messages with their Discord IDs
    */
   async getMessagesInTimeWindow(
     channelId: string,
     personalityId: string,
     since: Date,
-    limit: number = SYNC_LIMITS.DEFAULT_TIME_WINDOW_LIMIT
+    limit: number = SYNC_LIMITS.DEFAULT_TIME_WINDOW_LIMIT,
+    snowflakeSpan?: { lower: bigint; upper: bigint } | null
   ): Promise<
     {
       id: string;
@@ -394,7 +464,7 @@ export class ConversationSyncService {
     }[]
   > {
     try {
-      return await this.prisma.conversationHistory.findMany({
+      const rows = await this.prisma.conversationHistory.findMany({
         where: {
           channelId,
           personalityId,
@@ -410,6 +480,13 @@ export class ConversationSyncService {
         orderBy: { createdAt: 'asc' },
         take: limit, // Bounded query to prevent OOM
       });
+      if (snowflakeSpan === undefined) {
+        return rows;
+      }
+      if (snowflakeSpan === null) {
+        return [];
+      }
+      return rows.filter(row => isWithinObservedSpan(row.discordMessageId, snowflakeSpan));
     } catch (error) {
       logger.error({ err: error }, `Failed to get messages in time window`);
       return [];

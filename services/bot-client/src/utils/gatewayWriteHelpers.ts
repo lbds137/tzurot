@@ -192,21 +192,36 @@ function buildAssistantMessagePayload(params: AssistantMessageWriteParams): {
  * Map an observed snapshot to the wire shape, capped at the schema's
  * MAX_DISCORD_ID_LOOKUP bound. A truncated snapshot makes the gateway's
  * delete pass see fewer messages than were actually observed — false-positive
- * deletions/divergence — so the cap warns loudly if it ever fires.
+ * deletions/divergence — so the cap warns loudly if it ever fires. A truncated
+ * snapshot also drops `observedBefore`: with an explicit anchor the gateway
+ * would judge the cut messages (they sit inside the anchor's window) as deleted,
+ * whereas without it the gateway bounds the window by the sent set's own
+ * newest/oldest snowflakes, which stays inside what was actually sent whichever
+ * end the slice cut, provided the collection is in snowflake order so the
+ * slice keeps a contiguous snowflake run. That ordering is not enforced here;
+ * the truncation path is unreachable today because MAX_EXTENDED_CONTEXT (100)
+ * is below MAX_DISCORD_ID_LOOKUP (500).
  */
 function buildSyncSnapshotPayload(
   channelId: string,
   personalityId: string,
-  observedMessages: ObservedSyncSnapshotMessage[]
+  observedMessages: ObservedSyncSnapshotMessage[],
+  observedBefore?: string
 ): {
   channelId: string;
   personalityId: string;
   observedMessages: { discordMessageId: string; content: string; createdAt: string }[];
+  observedBefore?: string;
 } {
   const dropped = observedMessages.length - SYNC_LIMITS.MAX_DISCORD_ID_LOOKUP;
   if (dropped > 0) {
     logger.warn(
-      { channelId, dropped, sent: SYNC_LIMITS.MAX_DISCORD_ID_LOOKUP },
+      {
+        channelId,
+        dropped,
+        sent: SYNC_LIMITS.MAX_DISCORD_ID_LOOKUP,
+        anchorDropped: observedBefore !== undefined,
+      },
       'Conversation-sync snapshot truncated to wire cap; delete detection unreliable for this pass'
     );
   }
@@ -218,6 +233,7 @@ function buildSyncSnapshotPayload(
       content: m.content,
       createdAt: m.createdAt.toISOString(),
     })),
+    ...(observedBefore !== undefined && dropped <= 0 ? { observedBefore } : {}),
   };
 }
 
@@ -277,14 +293,15 @@ export async function persistAssistantMessageViaGateway(
 export async function syncConversationViaGateway(
   channelId: string,
   personalityId: string,
-  observedMessages: ObservedSyncSnapshotMessage[]
+  observedMessages: ObservedSyncSnapshotMessage[],
+  observedBefore?: string
 ): Promise<{ updated: number; deleted: number }> {
   if (observedMessages.length === 0) {
     return { updated: 0, deleted: 0 };
   }
   try {
     const result = await getServiceClient().syncConversation(
-      buildSyncSnapshotPayload(channelId, personalityId, observedMessages)
+      buildSyncSnapshotPayload(channelId, personalityId, observedMessages, observedBefore)
     );
     if (!result.ok) {
       logger.warn({ status: result.status, channelId }, 'Conversation sync via gateway failed');
