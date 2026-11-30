@@ -998,10 +998,11 @@ describe('Edit Response — submit', () => {
     // Seam assertion: the call carries the acting user, the message id and the
     // reply's channel (the channel-scoped voice override keys on it) — no text.
     expect(regenMock).toHaveBeenCalledTimes(1);
-    expect(regenMock).toHaveBeenCalledWith(interaction.user, {
-      messageId: 'm1',
-      channelId: 'chan-1',
-    });
+    expect(regenMock).toHaveBeenCalledWith(
+      interaction.user,
+      { messageId: 'm1', channelId: 'chan-1' },
+      expect.any(String)
+    );
     expect(wh.editMessage).toHaveBeenCalledWith('m1', expect.objectContaining({ attachments: [] }));
   });
 

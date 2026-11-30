@@ -91,6 +91,7 @@ describe('Contract producer: tts-regenerate job (real route output)', () => {
       {
         userId: CALLER_DISCORD_ID,
         body: { messageId: MESSAGE_ID, channelId: CHANNEL_ID },
+        headers: {},
       } as never,
       res as never,
       vi.fn()
