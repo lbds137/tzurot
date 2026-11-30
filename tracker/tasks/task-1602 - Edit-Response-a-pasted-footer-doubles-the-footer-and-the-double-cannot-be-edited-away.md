@@ -3,9 +3,11 @@ id: TASK-1602
 title: >-
   Edit Response: a pasted footer doubles the footer, and the double cannot be
   edited away
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot
 created_date: '2026-11-28T23:25:00Z'
+updated_date: '2026-11-30T08:56:00Z'
 labels:
   - area:bot-client
   - size:S
