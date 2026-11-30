@@ -51,6 +51,7 @@ cat >"$STUB_DIR/pnpm" <<'STUB'
 #!/bin/sh
 echo "$*" >>"$PNPM_STUB_LOG"
 echo "LRM=${LOW_RESOURCE_MODE:-}" >>"$PNPM_STUB_LOG"
+case "$*" in *"${PNPM_STUB_FAIL:-@none@}"*) exit 1 ;; esac
 exit 0
 STUB
 chmod +x "$STUB_DIR/pnpm"
@@ -256,6 +257,64 @@ check_cloud() {
         fail=1
     fi
 }
+
+# check_cloud_edge LABEL MODE WANT_RC WANT_LOG [WANT_ABSENT]
+#   A stamped code push (valid stamp row for HEAD's tree) with one twist MODE:
+#   plain | wfsync-fails (pnpm stub exits 1 on guard:workflow-sync) |
+#   bad-branch (branch renamed to one the name check rejects) |
+#   verdict-missing (cloud-stamp-push-gate.sh deleted from the fixture) |
+#   verdict-fails (that script replaced by `exit 1`).
+#   WANT_RC: expected exit code. WANT_LOG: a fixed string that must appear in
+#   the pnpm/uv stub log (empty = no check); WANT_ABSENT (optional): one that
+#   must not appear.
+check_cloud_edge() {
+    local label="$1" mode="$2" want_rc="$3" want_log="$4" want_absent="${5:-}"
+    n=$((n + 1))
+    local repo="$TMPDIR_PROBE/case-$n"
+    local log="$TMPDIR_PROBE/case-$n.pnpm.log"
+    local out="$TMPDIR_PROBE/case-$n.out"
+    local sf="$TMPDIR_PROBE/case-$n.stamp.tsv"
+    build_repo "$repo" "services/x/src/a.ts"
+    local head tree
+    head=$(git -C "$repo" rev-parse HEAD)
+    tree=$(git -C "$repo" rev-parse 'HEAD^{tree}')
+    printf '%s\t%s\t%s\t%s\n' "$tree" "case-$n" run-1 2026-11-29T01:02:03Z >"$sf"
+    case "$mode" in
+        bad-branch) git -C "$repo" branch -m badname ;;
+        verdict-missing) rm "$repo/.claude/hooks/cloud-stamp-push-gate.sh" ;;
+        verdict-fails) printf '#!/bin/sh\nexit 1\n' >"$repo/.claude/hooks/cloud-stamp-push-gate.sh" ;;
+    esac
+    local fail_match=""
+    [ "$mode" != wfsync-fails ] || fail_match="guard:workflow-sync"
+
+    local rc=0
+    (cd "$repo" && printf 'refs/heads/x %s refs/heads/fix/probe 0000000000000000000000000000000000000000\n' "$head" \
+        | CLOUD_TEST_STAMP_FILE="$sf" PNPM_STUB_FAIL="$fail_match" PATH="$STUB_DIR:$PATH" PNPM_STUB_LOG="$log" sh .husky/pre-push) >"$out" 2>&1 || rc=$?
+    touch "$log"
+
+    local ok=1
+    if [ -n "$want_log" ] && ! grep -qF -- "$want_log" "$log"; then ok=0; fi
+    if [ -n "$want_absent" ] && grep -qF -- "$want_absent" "$log"; then ok=0; fi
+    if [ "$rc" = "$want_rc" ] && [ "$ok" = 1 ]; then
+        echo "ok: $label"
+    else
+        echo "FAIL [exit=$rc want=$want_rc | log has '$want_log' / lacks '$want_absent' ok=$ok]: $label"
+        sed 's/^/     log: /' "$log"
+        sed 's/^/     out: /' "$out"
+        fail=1
+    fi
+}
+
+check_cloud_edge "a stamped push runs workflow-sync locally and skips turbo" \
+    plain 0 "ops guard:workflow-sync" "turbo run build lint test"
+check_cloud_edge "a failing workflow-sync fails a stamped push" \
+    wfsync-fails 1 "ops guard:workflow-sync" "ruff check"
+check_cloud_edge "a stamped push on a bad branch name still exits 1" \
+    bad-branch 1 "" "ops guard:workflow-sync"
+check_cloud_edge "a missing verdict script falls to the full gate" \
+    verdict-missing 0 "ops guard:duplicate-exports"
+check_cloud_edge "a failing verdict script falls to the full gate" \
+    verdict-fails 0 "ops guard:duplicate-exports"
 
 check_cloud "a cloud-test scratch push skips every check" \
     "services/x/src/a.ts" no scratch skipall
