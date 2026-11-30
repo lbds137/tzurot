@@ -65,7 +65,12 @@ check "scratch ref only" scratch "" "$(ref "$SHA1" refs/heads/cloud-test/a)"$'\n
 check "scratch ref with an unstamped tree is still scratch" scratch "" "$(ref "$SHA2" refs/heads/cloud-test/deep/b)"$'\n'
 check "bare cloud-test/ with no name is not scratch" none "" "$(ref "$SHA1" refs/heads/cloud-test/)"$'\n'
 check "cloud-test-lookalike branch is not scratch" none "" "$(ref "$SHA1" refs/heads/cloud-test-x)"$'\n'
-check "scratch plus delete line is scratch" scratch "" "$(ref "$ZERO" refs/heads/gone)"$'\n'"$(ref "$SHA1" refs/heads/cloud-test/a)"$'\n'
+check "scratch plus delete of a non-scratch ref is none" none "" "$(ref "$ZERO" refs/heads/gone)"$'\n'"$(ref "$SHA1" refs/heads/cloud-test/a)"$'\n'
+check "scratch plus delete of a scratch ref is scratch" scratch "" "$(ref "$ZERO" refs/heads/cloud-test/gone)"$'\n'"$(ref "$SHA1" refs/heads/cloud-test/a)"$'\n'
+check "deleting a cloud-test ref alone is scratch" scratch "" "$(ref "$ZERO" refs/heads/cloud-test/x)"$'\n'
+check "deleting develop alone is none" none "" "$(ref "$ZERO" refs/heads/develop)"$'\n'
+check "deleting develop beside a scratch push is none" none "" "$(ref "$ZERO" refs/heads/develop)"$'\n'"$(ref "$SHA1" refs/heads/cloud-test/a)"$'\n'
+check "deleting a non-scratch ref beside a stamped push is none" none "$GOOD1" "$(ref "$ZERO" refs/heads/gone)"$'\n'"$(ref "$SHA1" refs/heads/feat/a)"$'\n'
 check "mix of scratch and non-scratch is none" none "" "$(ref "$SHA1" refs/heads/cloud-test/a)"$'\n'"$(ref "$SHA2" refs/heads/feat/x)"$'\n'
 check "mix of scratch and stamped is none" none "$GOOD1" "$(ref "$SHA1" refs/heads/cloud-test/a)"$'\n'"$(ref "$SHA1" refs/heads/feat/x)"$'\n'
 
@@ -74,7 +79,6 @@ check "stamped tree among other rows" stamped "$GOOD2$GOOD1" "$(ref "$SHA1" refs
 check "stamp row without trailing newline" stamped "${GOOD1%$'\n'}" "$(ref "$SHA1" refs/heads/feat/x)"$'\n'
 check "two refs both stamped" stamped "$GOOD1$GOOD2" "$(ref "$SHA1" refs/heads/feat/a)"$'\n'"$(ref "$SHA2" refs/heads/feat/b)"$'\n'
 check "two refs, one stamped one not" none "$GOOD1" "$(ref "$SHA1" refs/heads/feat/a)"$'\n'"$(ref "$SHA2" refs/heads/feat/b)"$'\n'
-check "stamped plus delete line is stamped" stamped "$GOOD1" "$(ref "$ZERO" refs/heads/gone)"$'\n'"$(ref "$SHA1" refs/heads/feat/a)"$'\n'
 check "unstamped tree is none" none "$GOOD1" "$(ref "$SHA2" refs/heads/feat/x)"$'\n'
 
 check "empty stdin is none" none "$GOOD1" ""
@@ -94,5 +98,30 @@ check "truncated row (three columns) is none" none "$TREE1${T}probe-repo${T}$TS"
 check "truncated row (tree only) is none" none "$TREE1"$'\n' "$(ref "$SHA1" refs/heads/feat/x)"$'\n'
 check "extra fifth column is none" none "$TREE1${T}probe-repo${T}run-1${T}$TS${T}extra"$'\n' "$(ref "$SHA1" refs/heads/feat/x)"$'\n'
 check "a bad row does not hide a later good row" stamped "$TREE1${T}other-repo${T}run-0${T}$TS"$'\n'"$GOOD1" "$(ref "$SHA1" refs/heads/feat/x)"$'\n'
+check "a row with a trailing tab is none" none "$TREE1${T}probe-repo${T}run-1${T}$TS${T}"$'\n' "$(ref "$SHA1" refs/heads/feat/x)"$'\n'
+check "a commit sha in the tree column is none" none "$SHA1${T}probe-repo${T}run-1${T}$TS"$'\n' "$(ref "$SHA1" refs/heads/feat/x)"$'\n'
+
+# Annotated tag: the pushed sha is the tag object; its tree still resolves.
+git -C "$REPO" tag -a -m probe v-probe "$SHA1"
+TAGSHA=$(git -C "$REPO" rev-parse v-probe)
+check "annotated tag push of a stamped tree is stamped" stamped "$GOOD1" "$(ref "$TAGSHA" refs/tags/v-probe)"$'\n'
+
+# check_env LABEL WANT ENV...: no CLOUD_TEST_STAMP_FILE; HOME, XDG_STATE_HOME
+# are cleared, then set from the ENV args (fake paths under the probe tmp dir).
+check_env() {
+    local label=$1 want=$2 got; shift 2
+    n=$((n + 1))
+    got=$(cd "$REPO" && printf '%s\n' "$(ref "$SHA1" refs/heads/feat/x)" \
+        | env -u CLOUD_TEST_STAMP_FILE -u XDG_STATE_HOME -u HOME "$@" "$HOOK" 2>/dev/null)
+    if [ "$got" = "$want" ]; then echo "ok: $label"; else echo "FAIL [want=$want got=${got:-<empty>}]: $label"; fail=1; fi
+}
+XDG_DIR="$TMPDIR_PROBE/xdg"; mkdir -p "$XDG_DIR/cloud-test"
+printf '%s' "$GOOD1" >"$XDG_DIR/cloud-test/green-trees.tsv"
+HOME_DIR="$TMPDIR_PROBE/home"; mkdir -p "$HOME_DIR/.local/state/cloud-test"
+printf '%s' "$GOOD1" >"$HOME_DIR/.local/state/cloud-test/green-trees.tsv"
+check_env "default path: XDG_STATE_HOME stamp is stamped" stamped "XDG_STATE_HOME=$XDG_DIR"
+check_env "default path: HOME/.local/state stamp is stamped" stamped "HOME=$HOME_DIR"
+check_env "all stamp env unset is none (no /tmp fallback)" none
+check_env "empty HOME and XDG_STATE_HOME is none" none HOME= XDG_STATE_HOME=
 
 exit $fail

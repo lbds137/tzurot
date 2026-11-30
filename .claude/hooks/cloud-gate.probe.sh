@@ -1,5 +1,6 @@
 #!/bin/bash
-# Fixture check for cloud-gate.sh (the cloud session's usage gate) and that settings.json registers no cloud-gate SessionStart line — run
+# Fixture check for cloud-gate.sh (the cloud session's usage gate) and that
+# settings.json registers no cloud-gate SessionStart line — run
 # after ANY edit to either. A local bare repo stands in for GitHub: each case writes a usage.json onto its
 # usage-meter branch, or hands the gate a file with --file. Never touches the network or the real branch.
 #
