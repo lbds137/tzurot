@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { Redis } from 'ioredis';
 import { GATEWAY_TIMEOUTS } from '@tzurot/common-types/constants/discord';
+import { createStatefulRerollRedis } from '../../test/mocks/rerollRedis.mock.js';
 import {
   REROLL_BOOT_ID,
   REROLL_INFLIGHT_MIN_AGE_MS,
@@ -14,44 +15,6 @@ import {
   writeInflight,
   type RerollInflightRecord,
 } from './rerollInflight.js';
-
-/** A Redis whose MULTI runs its queued commands against one shared map, like the real one, plus SCAN. */
-function statefulRedis(initial: Record<string, string> = {}, scanPageSize = 100) {
-  const store = new Map(Object.entries(initial));
-  const redis = {
-    set: vi.fn(async (key: string, value: string, ..._flags: unknown[]) => {
-      store.set(key, value);
-      return 'OK';
-    }),
-    get: vi.fn(async (key: string) => store.get(key) ?? null),
-    del: vi.fn(async (key: string) => (store.delete(key) ? 1 : 0)),
-    keys: vi.fn(),
-    scan: vi.fn(async (cursor: string, _match: string, pattern: string) => {
-      const prefix = pattern.replaceAll('*', '');
-      const all = [...store.keys()].filter(key => key.startsWith(prefix));
-      const start = Number(cursor);
-      const page = all.slice(start, start + scanPageSize);
-      const next = start + scanPageSize >= all.length ? '0' : String(start + scanPageSize);
-      return [next, page];
-    }),
-    multi: vi.fn(() => {
-      const queued: Array<() => unknown> = [];
-      const chain = {
-        get: (key: string) => {
-          queued.push(() => store.get(key) ?? null);
-          return chain;
-        },
-        del: (key: string) => {
-          queued.push(() => (store.delete(key) ? 1 : 0));
-          return chain;
-        },
-        exec: async () => queued.map(run => [null, run()]),
-      };
-      return chain;
-    }),
-  };
-  return { redis: redis as unknown as Redis, store, mocks: redis };
-}
 
 const record: RerollInflightRecord = {
   jobId: 'job-1',
@@ -137,7 +100,7 @@ describe('buildInflightRecord', () => {
 
 describe('writeInflight / appendInflightExtra / deleteInflight', () => {
   it('stores the record under reroll:inflight:<jobId> with the TTL, stamping writtenAt', async () => {
-    const { redis, mocks, store } = statefulRedis();
+    const { redis, mocks, store } = createStatefulRerollRedis();
     const fresh = { ...record, createdAt: Date.now(), writtenAt: 0 };
 
     await expect(writeInflight(redis, fresh)).resolves.toBe(true);
@@ -156,7 +119,7 @@ describe('writeInflight / appendInflightExtra / deleteInflight', () => {
   });
 
   it('counts the TTL from createdAt, so a write-back never extends it', async () => {
-    const { redis, mocks } = statefulRedis();
+    const { redis, mocks } = createStatefulRerollRedis();
     const hourOld = { ...record, createdAt: Date.now() - 60 * 60 * 1000 };
 
     await writeInflight(redis, hourOld);
@@ -167,7 +130,7 @@ describe('writeInflight / appendInflightExtra / deleteInflight', () => {
   });
 
   it('writes nothing for a record past its original expiry', async () => {
-    const { redis, mocks, store } = statefulRedis();
+    const { redis, mocks, store } = createStatefulRerollRedis();
 
     await expect(
       writeInflight(redis, { ...record, createdAt: Date.now() - REROLL_INFLIGHT_TTL_MS - 1000 })
@@ -178,7 +141,7 @@ describe('writeInflight / appendInflightExtra / deleteInflight', () => {
   });
 
   it('peeks a record without claiming it, and answers null for none or for garbage', async () => {
-    const { redis, store } = statefulRedis({
+    const { redis, store } = createStatefulRerollRedis({
       'reroll:inflight:job-1': JSON.stringify(record),
       'reroll:inflight:bad': '{not json',
     });
@@ -190,7 +153,7 @@ describe('writeInflight / appendInflightExtra / deleteInflight', () => {
   });
 
   it('rewrites the record with each extra id, in order, and mutates the caller copy', async () => {
-    const { redis, store } = statefulRedis();
+    const { redis, store } = createStatefulRerollRedis();
     const live = { ...record, extraIds: [] as string[] };
 
     await appendInflightExtra(redis, live, 'x1');
@@ -201,7 +164,9 @@ describe('writeInflight / appendInflightExtra / deleteInflight', () => {
   });
 
   it('deletes the record', async () => {
-    const { redis, store } = statefulRedis({ 'reroll:inflight:job-1': JSON.stringify(record) });
+    const { redis, store } = createStatefulRerollRedis({
+      'reroll:inflight:job-1': JSON.stringify(record),
+    });
 
     await deleteInflight(redis, 'job-1');
 
@@ -222,7 +187,7 @@ describe('writeInflight / appendInflightExtra / deleteInflight', () => {
 
 describe('scanInflightJobIds', () => {
   it('walks every SCAN page and never calls KEYS; ignores other key families', async () => {
-    const { redis, mocks } = statefulRedis(
+    const { redis, mocks } = createStatefulRerollRedis(
       {
         'reroll:inflight:a': '1',
         'reroll:inflight:b': '1',
@@ -251,7 +216,7 @@ describe('claimInflight', () => {
   const key = 'reroll:inflight:job-1';
 
   it('claims and deletes a record the predicate accepts', async () => {
-    const { redis, store } = statefulRedis({ [key]: JSON.stringify(record) });
+    const { redis, store } = createStatefulRerollRedis({ [key]: JSON.stringify(record) });
 
     await expect(claimInflight(redis, 'job-1', r => r.bootId !== 'boot-new')).resolves.toEqual(
       record
@@ -261,7 +226,7 @@ describe('claimInflight', () => {
 
   it('leaves a record the predicate refuses where it is (this process boot id)', async () => {
     const own = { ...record, bootId: REROLL_BOOT_ID };
-    const { redis, store } = statefulRedis({ [key]: JSON.stringify(own) });
+    const { redis, store } = createStatefulRerollRedis({ [key]: JSON.stringify(own) });
 
     await expect(
       claimInflight(redis, 'job-1', r => r.bootId !== REROLL_BOOT_ID)
@@ -270,7 +235,7 @@ describe('claimInflight', () => {
   });
 
   it('hands the record to exactly one of two concurrent claimers', async () => {
-    const { redis } = statefulRedis({ [key]: JSON.stringify(record) });
+    const { redis } = createStatefulRerollRedis({ [key]: JSON.stringify(record) });
 
     const claims = await Promise.all([
       claimInflight(redis, 'job-1', () => true),
@@ -282,7 +247,7 @@ describe('claimInflight', () => {
 
   it('puts a record back when the claimed value is not acceptable after all (replaced between peek and claim)', async () => {
     const own = { ...record, bootId: REROLL_BOOT_ID };
-    const { redis, store, mocks } = statefulRedis({ [key]: JSON.stringify(record) });
+    const { redis, store, mocks } = createStatefulRerollRedis({ [key]: JSON.stringify(record) });
     // The peek sees a foreign record; before the claim lands, a live handler of
     // this process rewrites the key.
     mocks.get.mockImplementationOnce(async () => {
@@ -297,12 +262,14 @@ describe('claimInflight', () => {
   });
 
   it('returns null for a missing, malformed or wrong-shaped record, and never throws', async () => {
-    await expect(claimInflight(statefulRedis().redis, 'job-1', () => true)).resolves.toBeNull();
     await expect(
-      claimInflight(statefulRedis({ [key]: '{not json' }).redis, 'job-1', () => true)
+      claimInflight(createStatefulRerollRedis().redis, 'job-1', () => true)
     ).resolves.toBeNull();
     await expect(
-      claimInflight(statefulRedis({ [key]: '{"rowId":1}' }).redis, 'job-1', () => true)
+      claimInflight(createStatefulRerollRedis({ [key]: '{not json' }).redis, 'job-1', () => true)
+    ).resolves.toBeNull();
+    await expect(
+      claimInflight(createStatefulRerollRedis({ [key]: '{"rowId":1}' }).redis, 'job-1', () => true)
     ).resolves.toBeNull();
     const down = {
       get: vi.fn().mockRejectedValue(new Error('down')),

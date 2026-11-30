@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { Redis } from 'ioredis';
 import { TRACKED_JOB_MAX_LIFETIME_MS } from '../JobTracker.js';
+import { createStatefulRerollRedis } from '../../test/mocks/rerollRedis.mock.js';
 import { REROLL_BOOT_ID } from './rerollInflight.js';
 import {
   REROLL_JOB_RECORD_TTL_MS,
@@ -13,40 +14,6 @@ import {
   rememberRerollJob,
   takeRerollJob,
 } from './rerollGuard.js';
-
-/**
- * A Redis whose MULTI runs its queued commands against one shared map with no
- * interleaving, like the real one: the shape the atomic take depends on.
- */
-function statefulRedis(initial: Record<string, string>): Redis {
-  const store = new Map(Object.entries(initial));
-  return {
-    set: vi.fn(async (key: string, value: string, ...flags: unknown[]) => {
-      if (flags.includes('NX') && store.has(key)) {
-        return null;
-      }
-      store.set(key, value);
-      return 'OK';
-    }),
-    get: vi.fn(async (key: string) => store.get(key) ?? null),
-    del: vi.fn(async (key: string) => (store.delete(key) ? 1 : 0)),
-    multi: vi.fn(() => {
-      const queued: Array<() => unknown> = [];
-      const chain = {
-        get: (key: string) => {
-          queued.push(() => store.get(key) ?? null);
-          return chain;
-        },
-        del: (key: string) => {
-          queued.push(() => (store.delete(key) ? 1 : 0));
-          return chain;
-        },
-        exec: async () => queued.map(run => [null, run()]),
-      };
-      return chain;
-    }),
-  } as unknown as Redis;
-}
 
 function fakeRedis(
   overrides: Partial<Record<'set' | 'get' | 'del' | 'multi', unknown>> = {}
@@ -114,7 +81,7 @@ describe('releaseRerollGuard', () => {
 
 describe('handled marker', () => {
   it('marks a job handled for the record lifetime with this boot id and the time, and reads both back', async () => {
-    const redis = statefulRedis({});
+    const { redis } = createStatefulRerollRedis();
     const before = Date.now();
 
     await expect(rerollJobHandledBy(redis, 'job-1')).resolves.toBeNull();
@@ -134,7 +101,7 @@ describe('handled marker', () => {
   });
 
   it('reads another process marker back as it is written', async () => {
-    const redis = statefulRedis({
+    const { redis } = createStatefulRerollRedis({
       'reroll:handled:job-1': JSON.stringify({ bootId: 'boot-other', markedAt: 1234 }),
     });
 
@@ -145,7 +112,7 @@ describe('handled marker', () => {
   });
 
   it('reads a value that is not a marker as an unreadable boot from long ago, never as absent', async () => {
-    const redis = statefulRedis({ 'reroll:handled:job-1': 'boot-plain-string' });
+    const { redis } = createStatefulRerollRedis({ 'reroll:handled:job-1': 'boot-plain-string' });
 
     await expect(rerollJobHandledBy(redis, 'job-1')).resolves.toEqual({
       bootId: 'unreadable',
@@ -166,20 +133,20 @@ describe('handled marker', () => {
 
 describe('claimRerollGuardFor', () => {
   it('takes a free lock for the attempt and says it acquired it', async () => {
-    const redis = statefulRedis({});
+    const { redis } = createStatefulRerollRedis();
 
     await expect(claimRerollGuardFor(redis, 'row-1', 'attempt-1')).resolves.toBe('acquired');
     await expect(redis.get('reroll:lock:row-1')).resolves.toBe('attempt-1');
   });
 
   it('counts a lock the attempt already holds as taken, but says it was already ours', async () => {
-    const redis = statefulRedis({ 'reroll:lock:row-1': 'attempt-1' });
+    const { redis } = createStatefulRerollRedis({ 'reroll:lock:row-1': 'attempt-1' });
 
     await expect(claimRerollGuardFor(redis, 'row-1', 'attempt-1')).resolves.toBe('alreadyOurs');
   });
 
   it('refuses a lock another attempt holds, leaving it alone', async () => {
-    const redis = statefulRedis({ 'reroll:lock:row-1': 'attempt-2' });
+    const { redis } = createStatefulRerollRedis({ 'reroll:lock:row-1': 'attempt-2' });
 
     await expect(claimRerollGuardFor(redis, 'row-1', 'attempt-1')).resolves.toBe('held');
     await expect(redis.get('reroll:lock:row-1')).resolves.toBe('attempt-2');
@@ -188,7 +155,7 @@ describe('claimRerollGuardFor', () => {
 
 describe('deleteRerollJob', () => {
   it('deletes the job record without reading it', async () => {
-    const redis = statefulRedis({ 'reroll:job:job-1': '{}' });
+    const { redis } = createStatefulRerollRedis({ 'reroll:job:job-1': '{}' });
 
     await deleteRerollJob(redis, 'job-1');
 
@@ -229,7 +196,7 @@ describe('reroll job record', () => {
   });
 
   it('takes the record back out and deletes it in one MULTI', async () => {
-    const redis = statefulRedis({ 'reroll:job:job-1': JSON.stringify(record) });
+    const { redis } = createStatefulRerollRedis({ 'reroll:job:job-1': JSON.stringify(record) });
 
     await expect(takeRerollJob(redis, 'job-1')).resolves.toEqual(record);
     expect(redis.multi).toHaveBeenCalledTimes(1);
@@ -238,7 +205,7 @@ describe('reroll job record', () => {
   });
 
   it('hands the record to exactly one of two concurrent takers', async () => {
-    const redis = statefulRedis({ 'reroll:job:job-1': JSON.stringify(record) });
+    const { redis } = createStatefulRerollRedis({ 'reroll:job:job-1': JSON.stringify(record) });
 
     const taken = await Promise.all([takeRerollJob(redis, 'job-1'), takeRerollJob(redis, 'job-1')]);
 
@@ -248,10 +215,10 @@ describe('reroll job record', () => {
   it('returns null for a missing, malformed or wrong-shaped record', async () => {
     await expect(takeRerollJob(fakeRedis(), 'job-1')).resolves.toBeNull();
     await expect(
-      takeRerollJob(statefulRedis({ 'reroll:job:job-1': '{not json' }), 'job-1')
+      takeRerollJob(createStatefulRerollRedis({ 'reroll:job:job-1': '{not json' }).redis, 'job-1')
     ).resolves.toBeNull();
     await expect(
-      takeRerollJob(statefulRedis({ 'reroll:job:job-1': '{"rowId":1}' }), 'job-1')
+      takeRerollJob(createStatefulRerollRedis({ 'reroll:job:job-1': '{"rowId":1}' }).redis, 'job-1')
     ).resolves.toBeNull();
   });
 

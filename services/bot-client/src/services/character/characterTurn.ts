@@ -151,7 +151,8 @@ async function getAnchorMessage(
  */
 export function createSyntheticWeighInAnchor(channel: TypingChannel): Message {
   return {
-    // Never sent to Discord (weigh-in omits `before`, so the id is unused); a
+    // Never sent to Discord (a weigh-in sends either no `before` or a reroll's
+    // `liveFetchBefore`, never this id); a
     // readable placeholder keeps any incidental debug log clear rather than ''.
     id: 'synthetic-weigh-in-anchor',
     channel,
