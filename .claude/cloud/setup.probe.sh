@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Fixture check for the refusal guards in .claude/cloud/setup.sh — run after ANY edit to the script.
 #
-# Runs a COPY of setup.sh inside a throwaway git repo. Pins, in order: no CLOUD_SETUP_VM refuses
-# (rc=2); an existing .env without setup's first-line marker (a plain file or a symlink) refuses
-# and is left byte-identical; a marker-first .env or no .env passes both of those guards.
+# Runs a COPY of setup.sh inside a throwaway git repo. Pins the refusal order (all rc=2):
+# no CLOUD_SETUP_VM; any symlinked .env (even to a marked file); an unmarked .env; the local
+# hostname. Refused files are left byte-identical; a marker-first .env or no .env passes the
+# first three guards.
 #
 # Safe to run anywhere: EVERY case sets CLOUD_SETUP_LOCAL_HOST to this machine's own hostname, so
 # the hostname refusal is a safety net that stops the body (sudo installs, Postgres superuser,
@@ -55,6 +56,7 @@ check() {
 
 VMMSG="refusing: CLOUD_SETUP_VM=1 is not set"
 ENVMSG="refusing: .env exists and was not written by this script"
+SYMMSG="refusing: .env is a symlink"
 HOSTMSG="refusing on the Deck"
 
 reset_env() { rm -f "$REPO/.env" "$TMPDIR_PROBE/target"; }
@@ -78,8 +80,17 @@ printf 'DISCORD_TOKEN=real-secret-value\n' >"$TMPDIR_PROBE/target"
 cp "$TMPDIR_PROBE/target" "$TMPDIR_PROBE/target.saved"
 ln -s "$TMPDIR_PROBE/target" "$REPO/.env"
 run_case 1
-check c "$ENVMSG"
+check c "$SYMMSG"
 expect "c: symlink target unchanged" cmp -s "$TMPDIR_PROBE/target" "$TMPDIR_PROBE/target.saved"
+
+# Case f: VM flag, .env is a symlink to a MARKED file -> still refused (the write would follow the link).
+reset_env
+printf '%s\nDISCORD_TOKEN=x\n' "$MARKER" >"$TMPDIR_PROBE/target"
+cp "$TMPDIR_PROBE/target" "$TMPDIR_PROBE/target.saved"
+ln -s "$TMPDIR_PROBE/target" "$REPO/.env"
+run_case 1
+check f "$SYMMSG"
+expect "f: symlink target unchanged" cmp -s "$TMPDIR_PROBE/target" "$TMPDIR_PROBE/target.saved"
 
 # Case d: VM flag, .env whose first line is the marker -> passes both guards, the net stops it.
 reset_env
