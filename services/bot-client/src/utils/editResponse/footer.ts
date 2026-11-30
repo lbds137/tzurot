@@ -8,21 +8,50 @@
 
 import { BOT_FOOTER_PATTERNS } from '@tzurot/common-types/constants/discord';
 
+type FooterKey = keyof typeof BOT_FOOTER_PATTERNS;
+
 /**
- * Whole-line matchers built from `BOT_FOOTER_PATTERNS`. The shared patterns are
- * global (`/g`), so calling `.test` on them directly mutates `lastIndex`; these
- * are fresh non-global copies, anchored so a line only counts when the entire
- * line is a footer. Matching runs against the line with trailing whitespace
- * removed, so a pasted footer line ending in a space or a carriage return
- * still counts.
+ * Whole-line matchers built from `BOT_FOOTER_PATTERNS`, with their keys. The
+ * shared patterns are global (`/g`), so calling `.test` on them directly
+ * mutates `lastIndex`; these are fresh non-global copies, anchored so a line
+ * only counts when the entire line is a footer. Matching runs against the line
+ * with trailing whitespace removed, so a pasted footer line ending in a space
+ * or a carriage return still counts.
  */
-const FOOTER_LINE_MATCHERS: readonly RegExp[] = Object.values(BOT_FOOTER_PATTERNS).map(
-  pattern => new RegExp(`^(?:${pattern.source})$`, pattern.flags.replace('g', ''))
-);
+const FOOTER_KINDS: readonly { key: FooterKey; matcher: RegExp }[] = (
+  Object.entries(BOT_FOOTER_PATTERNS) as [FooterKey, RegExp][]
+).map(([key, pattern]) => ({
+  key,
+  matcher: new RegExp(`^(?:${pattern.source})$`, pattern.flags.replace('g', '')),
+}));
+
+/**
+ * Position of each footer kind in the footer the sender emits
+ * (`buildResponseFooter` in `services/responseFooter.ts`): the model line or,
+ * when there is none, the auto-response line; then the piggyback note, guest,
+ * fresh and incognito lines. The record type makes a new `BOT_FOOTER_PATTERNS`
+ * key fail to compile until it is ranked here.
+ *
+ * Kinds the sender never emits as a footer line (the pre-rename focus-mode
+ * line and the transcription attribution) rank last.
+ */
+const SENDER_RANK: Record<FooterKey, number> = {
+  MODEL: 0,
+  AUTO_RESPONSE: 1,
+  PIGGYBACK_NOTE: 2,
+  GUEST_MODE: 3,
+  FRESH_MODE: 4,
+  INCOGNITO_MODE: 5,
+  LEGACY_FOCUS_MODE: 6,
+  TRANSCRIBED: 7,
+};
+
+function matchesFooter(matcher: RegExp, line: string): boolean {
+  return matcher.test(line.trimEnd());
+}
 
 function isFooterLine(line: string): boolean {
-  const trimmed = line.trimEnd();
-  return FOOTER_LINE_MATCHERS.some(matcher => matcher.test(trimmed));
+  return FOOTER_KINDS.some(({ matcher }) => matchesFooter(matcher, line));
 }
 
 /**
@@ -74,38 +103,34 @@ function contentEnd(lines: readonly string[]): number {
 }
 
 /**
- * Index into `FOOTER_LINE_MATCHERS` of the first matcher that accepts `line`;
- * `-1` when none does. Two footer lines of the same kind share an index.
+ * Index into `FOOTER_KINDS` of the first kind that accepts `line`; `-1` when
+ * none does. Two footer lines of the same kind share an index.
  */
 function footerKind(line: string): number {
-  return FOOTER_LINE_MATCHERS.findIndex(matcher => matcher.test(line.trimEnd()));
+  return FOOTER_KINDS.findIndex(({ matcher }) => matchesFooter(matcher, line));
 }
 
 /**
- * Keeps one line per footer kind: the content of a kind's last copy, at the
- * position of its first appearance. A whole block pasted twice collapses to
- * the block, and a partial re-paste (`A B` then a new `A`) yields `A B` with
- * the re-pasted line's content — the pasted-over kind wins its content while
- * the original layout keeps its order.
+ * Keeps one line per footer kind, with the content of the kind's last copy,
+ * ordered by the sender's own order (`SENDER_RANK`). The sender's block is
+ * always the suffix of the live run, in that order, so ranking restores it
+ * when an earlier partial paste precedes it: a pasted `F` followed by the
+ * sender's `M F` yields `M F`. A whole block pasted twice collapses to the
+ * block, and a partial re-paste (`A B` then a new `A`) yields `A B` with the
+ * re-pasted line's content.
  *
  * Assumes a legitimate footer carries at most one line per footer kind (one
  * line per `BOT_FOOTER_PATTERNS` entry); a sender layout with two lines of one
  * kind would lose the earlier one.
  */
-function keepLastCopyOfEachKind(lines: readonly string[]): string[] {
-  const kinds = lines.map(footerKind);
-  const lastCopyAt = new Map<number, number>();
-  kinds.forEach((kind, index) => lastCopyAt.set(kind, index));
-  const emittedKinds = new Set<number>();
-  const kept: string[] = [];
-  kinds.forEach((kind, index) => {
-    if (emittedKinds.has(kind)) {
-      return;
-    }
-    emittedKinds.add(kind);
-    kept.push(lines[lastCopyAt.get(kind) ?? index]);
-  });
-  return kept;
+function dedupeFooterKinds(lines: readonly string[]): string[] {
+  const lastCopyOfKind = new Map<number, string>();
+  lines.forEach(line => lastCopyOfKind.set(footerKind(line), line));
+  const rankOf = (kind: number): number =>
+    kind === -1 ? Number.POSITIVE_INFINITY : SENDER_RANK[FOOTER_KINDS[kind].key];
+  return [...lastCopyOfKind.entries()]
+    .sort(([kindA], [kindB]) => rankOf(kindA) - rankOf(kindB))
+    .map(([, line]) => line);
 }
 
 /**
@@ -133,7 +158,7 @@ export function extractTrailingFooter(content: string): string {
     .slice(start, end)
     .filter(line => !isTtsNoticeLine(line))
     .map(line => line.trimEnd());
-  const kept = keepLastCopyOfEachKind(block);
+  const kept = dedupeFooterKinds(block);
   return kept.length === 0 ? '' : `\n${kept.join('\n')}`;
 }
 
@@ -168,7 +193,13 @@ function stripTrailingFooterRun(text: string): string {
  * lines all go.
  *
  * Only the blank lines between the reply and the footer are dropped. Whitespace
- * on the reply's last real line is kept, because text is stored as typed.
+ * on the reply's last real line is kept, because text is stored as typed; the
+ * one exception is a CRLF separator's `\r` at the cut, which is dropped.
+ *
+ * Known limit: a last block of only notice lines below a blank line stops the
+ * strip (`Reply\n<model>\n\n-# ⚠️ notice` is returned unchanged, and
+ * `endsInFooter` is false), because a run with no real footer line is reply
+ * text.
  */
 export function stripTrailingFooter(text: string): string {
   let current = text;
