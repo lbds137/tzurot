@@ -7,13 +7,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('node:fs', () => ({
   readFileSync: vi.fn(),
+  statSync: vi.fn(),
 }));
 
 vi.mock('chalk', () => ({
   default: { red: (s: string) => s, green: (s: string) => s },
 }));
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import {
   formatAuditPointer,
   formatNoReportPointer,
@@ -56,8 +57,21 @@ function summaryOf(overrides: Partial<HealthSummaryJson> = {}): HealthSummaryJso
   };
 }
 
-/** Routes `readFileSync` by path: a string is the content, an Error is thrown. */
+/**
+ * Routes `readFileSync` by path: a string is the content, an Error is thrown.
+ * `statSync` (the report existence probe) follows the same table.
+ */
 function mockFiles(files: Record<string, string | Error>): void {
+  vi.mocked(statSync).mockImplementation(((p: string) => {
+    const entry = files[p];
+    if (entry === undefined) {
+      throw Object.assign(new Error(`ENOENT: ${p}`), { code: 'ENOENT' });
+    }
+    if (entry instanceof Error) {
+      throw entry;
+    }
+    return {};
+  }) as unknown as typeof statSync);
   vi.mocked(readFileSync).mockImplementation(((p: string) => {
     const entry = files[p];
     if (entry === undefined) {
