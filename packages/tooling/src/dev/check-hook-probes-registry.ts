@@ -59,6 +59,10 @@ export const HOOK_PROBES: HookProbeEntry[] = [
     probe: '.claude/hooks/cloud-gate.probe.sh',
   },
   {
+    hook: '.claude/hooks/cloud-guard.sh',
+    probe: '.claude/hooks/cloud-guard.probe.sh',
+  },
+  {
     hook: '.claude/hooks/cwd-drift-guard.sh',
     probe: '.claude/hooks/cwd-drift-guard.probe.sh',
   },

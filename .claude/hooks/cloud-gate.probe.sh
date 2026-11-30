@@ -171,5 +171,49 @@ out=$(cd / && CLAUDE_CODE_REMOTE=true CLAUDE_PROJECT_DIR=$t/proj bash -c "$hookc
 [ $rc = 0 ] && grep -q "no usage reading" <<<"$out" && grep -q "USAGE GATE STOP" <<<"$out" \
   && ok "the hook line stops a VM session with no reading (from any cwd)" || bad "hook line VM (rc $rc: $out)"
 
+# --class: usage errors, then test-only (the cloud-test exemption). test-only judges week_pct against the week hard
+# stop (CLOUD_GATE_WEEK_STOP, else 98): never the reading's verdict, never its stop_pct (the posture soft stop).
+# The age tiers and the malformed-reading checks still apply.
+"$GATE" --class bogus >/dev/null 2>&1; [ $? = 2 ] && ok "an unknown --class exits 2" || bad "unknown class"
+"$GATE" --class >/dev/null 2>&1; [ $? = 2 ] && ok "--class with no value exits 2" || bad "class no value"
+tce() { # ENV AGE VERDICT WEEK EXTRA_JSON -> cloud-gate --file j --class test-only
+  local envv=$1 age=$2 verdict=$3 week=$4 extra=$5
+  printf '{"as_of":%s,"verdict":"%s","week_pct":%s,"wind_down_pct":75%s}\n' \
+    "$(($(date +%s) - age))" "$verdict" "$week" "$extra" >"$j"
+  env "$envv" "$GATE" --file "$j" --class test-only 2>&1
+}
+out=$(tce X=1 60 stop 90 ''); rc=$?; [ $rc = 0 ] && grep -q "go week=90% stop 98%, test-only" <<<"$out" \
+  && ok "test-only passes at week 90 on the default stop (98) despite a stop verdict" || bad "test-only 90 (rc $rc: $out)"
+out=$(tce X=1 60 stop 99 ''); rc=$?; [ $rc = 1 ] && grep -q "stop: week=99% stop 98%, test-only" <<<"$out" \
+  && ok "test-only refuses at week 99" || bad "test-only 99 (rc $rc: $out)"
+out=$(tce X=1 60 go 99 ''); rc=$?; [ $rc = 1 ] && grep -q "stop: week=99% stop 98%, test-only" <<<"$out" \
+  && ok "test-only refuses over the stop even on a go verdict" || bad "test-only go 99 (rc $rc: $out)"
+out=$(tce X=1 60 stop 95 ',"stop_pct":90'); rc=$?; [ $rc = 0 ] && grep -q "go week=95% stop 98%, test-only" <<<"$out" \
+  && ok "a real reading's soft stop_pct (90) does not judge test-only (the hard stop 98 does)" || bad "reading soft stop ignored (rc $rc: $out)"
+out=$(tce X=1 60 stop 90 ',"stop_pct":95'); rc=$?; [ $rc = 0 ] && grep -q "go week=90% stop 98%, test-only" <<<"$out" \
+  && ok "a reading carrying stop_pct still judges 98" || bad "reading stop_pct fig (rc $rc: $out)"
+out=$(tce X=1 60 go 98 ',"stop_pct":99'); rc=$?; [ $rc = 1 ] && grep -q "stop: week=98% stop 98%, test-only" <<<"$out" \
+  && ok "a stop_pct over 98 cannot loosen the hard stop (refuse at week 98)" || bad "stop_pct refuse side (rc $rc: $out)"
+out=$(tce CLOUD_GATE_WEEK_STOP=85 60 stop 90 ''); rc=$?; [ $rc = 1 ] && grep -q "stop: week=90% stop 85%, test-only" <<<"$out" \
+  && ok "CLOUD_GATE_WEEK_STOP overrides the default (refuse side)" || bad "seam 85 (rc $rc: $out)"
+out=$(tce CLOUD_GATE_WEEK_STOP=95 60 stop 90 ''); rc=$?; [ $rc = 0 ] && grep -q "go week=90% stop 95%" <<<"$out" \
+  && ok "CLOUD_GATE_WEEK_STOP overrides the default (pass side)" || bad "seam 95 (rc $rc: $out)"
+out=$(tce CLOUD_GATE_WEEK_STOP=85 60 stop 90 ',"stop_pct":95'); rc=$?; [ $rc = 1 ] && grep -q "stop: week=90% stop 85%, test-only" <<<"$out" \
+  && ok "the seam overrides a reading that carries stop_pct (tighten)" || bad "seam-over-reading tighten (rc $rc: $out)"
+out=$(tce CLOUD_GATE_WEEK_STOP=99 60 stop 90 ',"stop_pct":80'); rc=$?; [ $rc = 0 ] && grep -q "go week=90% stop 99%, test-only" <<<"$out" \
+  && ok "the seam overrides a reading that carries stop_pct (loosen)" || bad "seam-over-reading loosen (rc $rc: $out)"
+out=$(tce X=1 60 stop 98 ''); rc=$?; [ $rc = 1 ] && grep -q "stop: week=98% stop 98%, test-only" <<<"$out" \
+  && ok "the boundary is inclusive: week == stop refuses" || bad "boundary == (rc $rc: $out)"
+out=$(tce X=1 3000 stop 90 ''); rc=$?; [ $rc = 0 ] && grep -q "meter stale" <<<"$out" \
+  && ok "test-only's warn band passes under the stop despite a stop verdict" || bad "test-only stale 90 (rc $rc: $out)"
+out=$(tce X=1 3000 stop 99 ''); rc=$?; [ $rc = 1 ] && grep -q "is over the test-only stop 98%" <<<"$out" \
+  && ok "test-only's warn band refuses over the stop" || bad "test-only stale 99 (rc $rc: $out)"
+out=$(tce X=1 8000 stop 90 ''); rc=$?; [ $rc = 1 ] && grep -q "past the 120 min limit" <<<"$out" \
+  && ok "test-only keeps the 2 h staleness tier" || bad "test-only 2h (rc $rc: $out)"
+for v in x 0 100; do
+  out=$(CLOUD_GATE_WEEK_STOP=$v "$GATE" --file "$j" --class test-only 2>&1); rc=$?
+  [ $rc = 2 ] && ok "CLOUD_GATE_WEEK_STOP='$v' exits 2 under test-only" || bad "week stop seam '$v' (rc $rc: $out)"
+done
+
 [ $fail = 0 ] && echo "cloud-gate.probe: all passed" || echo "cloud-gate.probe: FAILURES"
 exit $fail
