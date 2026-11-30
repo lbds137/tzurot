@@ -107,6 +107,17 @@ git -C "$REPO" tag -a -m probe v-probe "$SHA1"
 TAGSHA=$(git -C "$REPO" rev-parse v-probe)
 check "annotated tag push of a stamped tree is stamped" stamped "$GOOD1" "$(ref "$TAGSHA" refs/tags/v-probe)"$'\n'
 
+# Linked worktree: the repo column must still be the main repo's name, not the
+# worktree folder's. The folder name differs from probe-repo on purpose, so a
+# gate that reads the toplevel basename fails here. Removed with the temp dir.
+WT="$TMPDIR_PROBE/linked-checkout"
+git -C "$REPO" worktree add -q --detach "$WT" "$SHA1"
+n=$((n + 1))
+WT_STAMP="$TMPDIR_PROBE/stamp-wt.tsv"
+printf '%s' "$GOOD1" >"$WT_STAMP"
+got=$(cd "$WT" && printf '%s\n' "$(ref "$SHA1" refs/heads/feat/x)" | CLOUD_TEST_STAMP_FILE="$WT_STAMP" "$HOOK" 2>/dev/null)
+if [ "$got" = stamped ]; then echo "ok: linked worktree with a stamped tree is stamped"; else echo "FAIL [want=stamped got=${got:-<empty>}]: linked worktree with a stamped tree is stamped"; fail=1; fi
+
 # check_env LABEL WANT ENV...: no CLOUD_TEST_STAMP_FILE; HOME, XDG_STATE_HOME
 # are cleared, then set from the ENV args (fake paths under the probe tmp dir).
 check_env() {

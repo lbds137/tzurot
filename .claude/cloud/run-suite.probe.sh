@@ -44,6 +44,7 @@ case "$*" in
   *) tier=other ;;
 esac
 if [ "$tier" = component ] && [ -n "${STUB_RM_RC:-}" ]; then rm -f "$STUB_OUT/tiers/$STUB_RM_RC.rc"; fi
+if [ -n "${STUB_DIRTY:-}" ] && [ "$tier" = "$STUB_DIRTY" ]; then echo dirty >>a; fi
 if [ "$tier" = "${STUB_FAIL:-}" ]; then echo "stub: $tier failing"; exit 1; fi
 echo "stub: $tier ok"
 exit 0
@@ -53,14 +54,15 @@ chmod +x "$TMPDIR_PROBE/bin/pnpm"
 fail=0
 n=0
 
-# run_case LABEL STUB_FAIL STUB_RM_RC -> sets DIR to the case's output dir
+# run_case LABEL STUB_FAIL STUB_RM_RC [STUB_DIRTY] [ENV_FILE] -> sets DIR to the case's output dir and RUN_EXIT to run-suite's exit status
 run_case() {
     n=$((n + 1))
     DIR="$TMPDIR_PROBE/out-$n"
     mkdir -p "$DIR"
     (cd "$REPO" && PATH="$TMPDIR_PROBE/bin:$PATH" CLOUD_SUITE_DIR="$DIR" \
-        CLOUD_ENV_FILE="$TMPDIR_PROBE/cloud-env.sh" STUB_FAIL="$2" STUB_RM_RC="$3" \
-        STUB_OUT="$DIR" bash "$REPO/.claude/cloud/run-suite.sh" >"$DIR/run.log" 2>&1)
+        CLOUD_ENV_FILE="${5:-$TMPDIR_PROBE/cloud-env.sh}" STUB_FAIL="$2" STUB_RM_RC="$3" \
+        STUB_DIRTY="${4:-}" STUB_OUT="$DIR" bash "$REPO/.claude/cloud/run-suite.sh" >"$DIR/run.log" 2>&1)
+    RUN_EXIT=$?
 }
 
 # expect LABEL WANT_CMD... : ok when the command succeeds
@@ -84,6 +86,18 @@ expect "unit fails: later tiers still ran" [ -f "$DIR/tiers/integration.rc" ]
 run_case rc-missing "" quality
 expect "rc missing: suite.rc is rc=1" [ "$(cat "$DIR/suite.rc" 2>/dev/null)" = rc=1 ]
 expect "rc missing: quality.rc really absent" [ ! -e "$DIR/tiers/quality.rc" ]
+
+# Case d: the unit tier modifies a tracked file; clean-tree must go red.
+run_case dirty-tree "" "" unit
+expect "dirty tree: clean-tree tier rc nonzero" [ "$(cat "$DIR/tiers/clean-tree.rc" 2>/dev/null)" = rc=1 ]
+expect "dirty tree: suite.rc is rc=1" [ "$(cat "$DIR/suite.rc" 2>/dev/null)" = rc=1 ]
+printf 'tracked\n' >"$REPO/a"  # restore the committed content so later cases start clean
+
+# Case e: CLOUD_ENV_FILE does not exist; run-suite must stop before any tier runs.
+run_case env-missing "" "" "" "$TMPDIR_PROBE/no-such-env.sh"
+expect "env missing: suite.rc is rc=1" [ "$(cat "$DIR/suite.rc" 2>/dev/null)" = rc=1 ]
+expect "env missing: run-suite exits nonzero" [ "$RUN_EXIT" -ne 0 ]
+expect "env missing: no build tier ran" [ ! -e "$DIR/tiers/build.rc" ]
 
 if [ "$fail" = 0 ]; then echo "run-suite probe: all ok"; else echo "run-suite probe: FAILURES"; fi
 exit "$fail"
