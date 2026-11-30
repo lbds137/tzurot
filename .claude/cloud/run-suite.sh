@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs Tzurot's cloud test tiers sequentially, continuing past failures; suite.md starts it in the background.
-# Tiers: unit (pnpm test), quality (pnpm quality), component (pnpm test:component), integration
+# Tiers: build (turbo run build: every package and service, since turbo test/lint depend only on ^build), unit (pnpm test), quality (pnpm quality), component (pnpm test:component), integration
 # (pnpm test:integration, which includes the contract tier), clean-tree (no tracked file modified by the run).
 # Voice-engine Python is deliberately not a tier: the pre-push hook keeps its Python arm local.
 # Outputs: /tmp/tiers/<tier>.out and <tier>.rc (`rc=N`), then /tmp/suite.out, and LAST /tmp/suite.rc
@@ -22,6 +22,7 @@ run_tier() {   # run_tier NAME TIMEOUT_S CMD...
   tiers+=("$name"); walls+=("$(( $(date +%s) - start ))")
 }
 
+run_tier build 1500 pnpm exec turbo run build
 run_tier unit 2700 pnpm test
 run_tier quality 2700 pnpm quality
 run_tier component 1500 pnpm test:component

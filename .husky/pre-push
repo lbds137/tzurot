@@ -12,7 +12,7 @@ echo "Running pre-push checks..."
 # <remote sha>" line per ref on stdin; capture it once and let the hook script
 # classify it as scratch | stamped | none. A missing or failing script means
 # none: fall toward the full local gate, never toward skipping it.
-PUSH_REFS=$(cat)
+if [ -t 0 ]; then PUSH_REFS=''; else PUSH_REFS=$(cat); fi
 CLOUD_VERDICT=$(printf '%s\n' "$PUSH_REFS" | .claude/hooks/cloud-stamp-push-gate.sh 2>/dev/null) || CLOUD_VERDICT=none
 case "$CLOUD_VERDICT" in scratch | stamped) ;; *) CLOUD_VERDICT=none ;; esac
 
@@ -161,12 +161,21 @@ run_python_checks() {
 }
 
 # 3b. A green cloud suite run covered this exact tree (stamped verdict): its
-# `pnpm test` + `pnpm quality` cover steps 4-11 (the JS build, lint, test,
-# typecheck:spec, cpd, guards, knip:dead, surface, ratchets, depcruise). The
-# cloud suite does not run voice-engine ruff/mypy/pytest, so the Python arm
-# stays local.
+# build tier (turbo run build, every package and service) + `pnpm test` +
+# `pnpm quality` cover steps 4-11 (the JS build, lint, test, typecheck:spec,
+# cpd, guards, knip:dead, surface, ratchets, depcruise). Two arms stay local:
+# the cloud suite does not run voice-engine ruff/mypy/pytest, and
+# guard:workflow-sync decides from the merge target rather than the tree and
+# fails open on the cloud VM (packages/tooling/src/dev/check-workflow-sync.ts),
+# so a cloud stamp cannot vouch for it.
 if [ "$CLOUD_VERDICT" = stamped ]; then
     echo "${GREEN}A green cloud suite run covered this exact tree - skipping build, lint, test and guard steps${NC}"
+    echo "Running workflow-sync guard..."
+    if ! pnpm ops guard:workflow-sync; then
+        echo "${RED}Workflow-sync guard failed!${NC}"
+        echo "Route .github/workflows/ changes through a main-cut PR (see tzurot-git-workflow skill)"
+        exit 1
+    fi
     run_python_checks || exit 1
     echo "${GREEN}All pre-push checks passed!${NC}"
     exit 0
