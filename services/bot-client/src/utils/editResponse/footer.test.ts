@@ -82,6 +82,14 @@ describe('extractTrailingFooter', () => {
     expect(extractTrailingFooter(`Reply\n${block}\n${block}`)).toBe(`\n${block}`);
   });
 
+  it('keeps only the last copy of each footer kind on a partial re-paste (A B then A yields B A)', () => {
+    const freshLine = `-# ${BOT_FOOTER_TEXT.FRESH_MODE}`;
+
+    expect(extractTrailingFooter(`Reply\n${MODEL_LINE}\n${freshLine}\n${MODEL_LINE}`)).toBe(
+      `\n${freshLine}\n${MODEL_LINE}`
+    );
+  });
+
   it('returns the maximal footer unchanged: auto-badged model line plus every mode line', () => {
     // Pins one-line-per-kind: the largest footer the sender emits must survive
     // the kind-dedupe intact, so a future kind collision fails here.

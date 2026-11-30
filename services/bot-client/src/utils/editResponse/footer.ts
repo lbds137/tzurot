@@ -61,7 +61,7 @@ function trailingFooterRunStart(lines: readonly string[], end: number): number {
   return end;
 }
 
-/** Index just past the last non-blank line; `lines.length` when none is blank. */
+/** Index just past the last non-blank line (0 when every line is blank). */
 function contentEnd(lines: readonly string[]): number {
   let end = lines.length;
   while (end > 0 && lines[end - 1].trim() === '') {
