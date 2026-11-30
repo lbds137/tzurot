@@ -77,7 +77,11 @@ function earliestSnowflake(ids: readonly string[]): string | null {
  * replaces. A triggered reroll cuts the worker's history read at the trigger
  * (its live fetch is already bounded by the trigger anchor). A weigh-in reroll
  * cuts both the live fetch and the history read at the old reply's earliest
- * chunk; with no valid reply id it stays unbounded and says so.
+ * chunk; with no valid reply id it stays unbounded and says so. The history
+ * cut is approximate: it compares row `createdAt`, and an assistant row is
+ * stamped from its trigger's time, not from when it posted. A weigh-in cut sits
+ * at the reply's post time, not its request time, so messages posted while the
+ * original was generating are visible to the reroll but were not to the original.
  */
 function rerollBounds(preflight: RerollPreflight): {
   fetch: { liveFetchBefore?: string };
