@@ -16,7 +16,12 @@ export type HealthToolStatus = 'ok' | 'warn' | 'fail' | 'broken';
 /** Sidecar shape: the verdict, the measured ref, and one row per roster tool. */
 export interface HealthSummaryJson {
   overall: HealthOverall;
-  /** The `_Measured: …_` annotation line, or null when none was produced. */
+  /**
+   * The `_Measured: …_` annotation line, or null. `buildHealthSummary` passes
+   * its argument through unchanged, and null is a valid input (pinned by the
+   * null-passes-through test in health-report-file.test.ts); the production
+   * caller (`runHealth`, via `formatMeasuredRef`) always supplies a string.
+   */
   measuredRef: string | null;
   tools: { tool: string; status: HealthToolStatus; findings: number | null }[];
 }

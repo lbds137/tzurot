@@ -345,7 +345,9 @@ describe('runHealth', () => {
       advisories: [{}, {}] as never,
     });
 
-    runHealth({ noFail: true });
+    // publicLog: false keeps the detail expectation independent of the CI
+    // environment the suite happens to run in (the default resolves from env).
+    runHealth({ noFail: true, publicLog: false });
 
     const output = vi
       .mocked(console.log)
@@ -362,6 +364,113 @@ describe('runHealth', () => {
     expect(alertsCountCalls).toHaveLength(0);
     // With advisories present, the actionable detail block is rendered.
     expect(formatAdvisoriesReport).toHaveBeenCalled();
+  });
+
+  describe('advisory detail redaction (publicLog)', () => {
+    // The mocked formatter's return value stands in for the real per-advisory
+    // detail (package name + GHSA id); these tests assert it never reaches a
+    // public destination.
+    const SENTINEL = 'SENTINEL-PKG GHSA-sentinel-0000';
+    const WITHHELD =
+      'Advisory detail withheld from this public log; run `pnpm ops security:advisories` locally.';
+
+    let scratch: string;
+
+    beforeEach(() => {
+      scratch = mkdtempSync(path.join(tmpdir(), 'health-redaction-'));
+      vi.mocked(collectOpenAdvisories).mockReturnValue({
+        available: true,
+        advisories: [{}, {}] as never,
+      });
+      vi.mocked(formatAdvisoriesReport).mockReturnValue(SENTINEL);
+      vi.mocked(execFileSync).mockImplementation((cmd, args) => {
+        if (cmd === 'gh') {
+          return (args as string[])[0] === 'pr' ? '0\n' : '1\n';
+        }
+        return summaryLine((args as string[])[1], 'ok');
+      });
+    });
+
+    afterEach(() => {
+      rmSync(scratch, { recursive: true, force: true });
+      vi.unstubAllEnvs();
+    });
+
+    function consoleOutput(): string {
+      return vi
+        .mocked(console.log)
+        .mock.calls.flat()
+        .map(arg => String(arg))
+        .join('\n');
+    }
+
+    it('publicLog: true — formatter skipped, sentinel absent from log and report, withheld line in both', () => {
+      const reportFile = path.join(scratch, 'public.md');
+
+      runHealth({ noFail: true, publicLog: true, reportFile });
+
+      expect(formatAdvisoriesReport).not.toHaveBeenCalled();
+      const output = consoleOutput();
+      expect(output).not.toContain(SENTINEL);
+      expect(output).toContain(WITHHELD);
+      // The open count stays public even though the detail does not.
+      expect(output).toContain('- Dependabot alerts open: 2');
+      const markdown = readFileSync(reportFile, 'utf-8');
+      expect(markdown).not.toContain(SENTINEL);
+      expect(markdown).toContain(WITHHELD);
+    });
+
+    it('publicLog: false — formatter runs, sentinel in log and report, no withheld line', () => {
+      const reportFile = path.join(scratch, 'private.md');
+
+      runHealth({ noFail: true, publicLog: false, reportFile });
+
+      expect(formatAdvisoriesReport).toHaveBeenCalledTimes(1);
+      const output = consoleOutput();
+      expect(output).toContain(SENTINEL);
+      expect(output).not.toContain(WITHHELD);
+      expect(readFileSync(reportFile, 'utf-8')).toContain(SENTINEL);
+    });
+
+    it('defaults to withholding when GITHUB_ACTIONS=true', () => {
+      vi.stubEnv('GITHUB_ACTIONS', 'true');
+      vi.stubEnv('CI', undefined);
+
+      runHealth({ noFail: true });
+
+      expect(formatAdvisoriesReport).not.toHaveBeenCalled();
+      expect(consoleOutput()).toContain(WITHHELD);
+    });
+
+    it('defaults to withholding when only CI is set', () => {
+      vi.stubEnv('GITHUB_ACTIONS', undefined);
+      vi.stubEnv('CI', 'true');
+
+      runHealth({ noFail: true });
+
+      expect(formatAdvisoriesReport).not.toHaveBeenCalled();
+      expect(consoleOutput()).toContain(WITHHELD);
+    });
+
+    it('defaults to withholding when CI is a non-true truthy literal (1)', () => {
+      vi.stubEnv('GITHUB_ACTIONS', undefined);
+      vi.stubEnv('CI', '1');
+
+      runHealth({ noFail: true });
+
+      expect(formatAdvisoriesReport).not.toHaveBeenCalled();
+      expect(consoleOutput()).toContain(WITHHELD);
+    });
+
+    it('defaults to detail when neither CI variable is set', () => {
+      vi.stubEnv('GITHUB_ACTIONS', undefined);
+      vi.stubEnv('CI', undefined);
+
+      runHealth({ noFail: true });
+
+      expect(formatAdvisoriesReport).toHaveBeenCalledTimes(1);
+      expect(consoleOutput()).toContain(SENTINEL);
+    });
   });
 
   describe('--report-file', () => {

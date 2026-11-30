@@ -10,6 +10,11 @@
 # when an audit alert matters), the bot notification channel is broken with it.
 # A plain Discord webhook URL has no such dependency.
 #
+# This repo is public, so the step log and the artifact are public too: in CI
+# the report carries the open Dependabot alert COUNT only, never per-advisory
+# detail (Dependabot alerts are maintainer-only). Read the detail locally with
+# `pnpm ops security:advisories`.
+#
 # Setup: create a webhook in the target Discord channel (Channel Settings →
 # Integrations → Webhooks) and store it: `gh secret set DISCORD_AUDIT_WEBHOOK_URL`.
 # Without the secret, a manual/local run still executes and the report lives

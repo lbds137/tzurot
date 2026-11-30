@@ -20,6 +20,8 @@ import {
   formatNoReportPointer,
   formatUnknownPointer,
   runHealthWebhookPost,
+  truncateWithEllipsis,
+  MAX_MEASURED_REF_CHARS,
 } from './health-webhook-post.js';
 import type { HealthSummaryJson } from './health-report-file.js';
 
@@ -91,6 +93,17 @@ function mockHealthyFiles(summary: HealthSummaryJson = summaryOf()): void {
     'health-report.md.json': JSON.stringify(summary),
   });
 }
+
+describe('truncateWithEllipsis', () => {
+  it('returns input at or under max unchanged, and appends the ellipsis only past max', () => {
+    expect(truncateWithEllipsis('short', 10)).toBe('short');
+    expect(truncateWithEllipsis('exactlyten', 10)).toBe('exactlyten');
+
+    const truncated = truncateWithEllipsis('elevenchars', 10);
+    expect(truncated.length).toBe(10);
+    expect(truncated.endsWith('…')).toBe(true);
+  });
+});
 
 describe('formatAuditPointer', () => {
   it('is one verdict line plus one link line, with every URL wrapped in <>', () => {
@@ -166,6 +179,134 @@ describe('formatAuditPointer', () => {
     ).split('\n')[0];
 
     expect(first).toBe('Audit health: 💥 FAIL — 1 of 1 tools not ok: commands:audit (broken)');
+  });
+
+  /** A high surrogate not followed by its low half: a surrogate pair split by a code-unit cut. */
+  const NO_LONE_HIGH_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/;
+
+  /**
+   * An italic-wrapped ref whose 🔥's high surrogate lands at `emojiIndex`, so a
+   * code-unit cut can fall between the emoji's two halves.
+   */
+  function refWithEmojiAt(emojiIndex: number): string {
+    return `_Measured: ${'a'.repeat(emojiIndex - 11)}🔥${'b'.repeat(30)}_`;
+  }
+
+  it('truncates an over-long measuredRef, keeping the whole pointer within Discord limits', () => {
+    // ~200 remote refs on one commit is the unbounded shape formatMeasuredRef
+    // can produce (it joins every ref without a cap of its own).
+    const longRef = `_Measured: ${Array.from({ length: 200 }, (_, i) => `origin/release-branch-${i}`).join(', ')} @ deadbee_`;
+    const text = formatAuditPointer(summaryOf({ measuredRef: longRef }), {
+      reportUrl: REPORT_URL,
+      runUrl: RUN_URL,
+    });
+
+    expect(text.length).toBeLessThanOrEqual(2000);
+    // The truncation lands in the measured ref, never the links.
+    expect(text).toContain(`report: <${REPORT_URL}> · run: <${RUN_URL}>`);
+    expect(text).toContain('…');
+    expect(text).not.toContain(longRef);
+    expect(text.split('\n')[0]).toBe('Audit health: ✅ OK — 0 of 2 tools not ok');
+    // The italic wrap survives truncation: the segment re-closes with `_`.
+    const refSegment = text.split('\n')[1].split(' · ')[0];
+    expect(refSegment.endsWith('…_')).toBe(true);
+    expect(refSegment.length).toBeLessThanOrEqual(MAX_MEASURED_REF_CHARS);
+  });
+
+  it('caps the whole pointer at 2000 characters as the final guard', () => {
+    // A pathological first line (absurd tool name) is the one shape the
+    // measured-ref cap cannot prevent. The guard cuts the verdict line, so
+    // the second line — the measured ref and both links — survives intact.
+    const tools = [{ tool: 't'.repeat(3000), status: 'fail' as const, findings: 1 }];
+    const text = formatAuditPointer(summaryOf({ overall: 'fail', tools }), {
+      reportUrl: REPORT_URL,
+      runUrl: RUN_URL,
+    });
+
+    expect(text.length).toBe(2000);
+    const [first, second] = text.split('\n');
+    expect(first.endsWith('…')).toBe(true);
+    expect(second).toBe(
+      `_Measured: origin/develop @ deadbee_ · report: <${REPORT_URL}> · run: <${RUN_URL}>`
+    );
+  });
+
+  it('returns a 2000-character pointer unchanged and truncates a 2001-character one to exactly 2000 ending in …', () => {
+    // A single-line pointer (measuredRef null, no links) drives the final
+    // guard's whole-body fallback; the tool name pads the body to the exact
+    // boundary, with the lengths computed rather than hardcoded.
+    const pointerOf = (pad: number): string =>
+      formatAuditPointer(
+        summaryOf({
+          overall: 'fail',
+          measuredRef: null,
+          tools: [{ tool: `tool-${'x'.repeat(pad)}`, status: 'fail', findings: 1 }],
+        }),
+        {}
+      );
+    const padToLimit = 2000 - pointerOf(0).length;
+
+    const atLimit = pointerOf(padToLimit);
+    expect(atLimit.length).toBe(2000);
+    expect(atLimit.endsWith('(fail)')).toBe(true);
+
+    const oneOver = pointerOf(padToLimit + 1);
+    expect(oneOver.length).toBe(2000);
+    expect(oneOver.endsWith('…')).toBe(true);
+  });
+
+  it('never leaves a lone high surrogate when the measuredRef cut splits an emoji', () => {
+    // The emoji sits just OUTSIDE the cut window: the cut reads index
+    // MAX_MEASURED_REF_CHARS - 3 while the emoji's high surrogate sits at
+    // MAX_MEASURED_REF_CHARS - 2, so both halves drop whole even without the back-off.
+    const ref = refWithEmojiAt(MAX_MEASURED_REF_CHARS - 2);
+    const text = formatAuditPointer(summaryOf({ measuredRef: ref }), {
+      reportUrl: REPORT_URL,
+      runUrl: RUN_URL,
+    });
+
+    expect(ref.length).toBe(MAX_MEASURED_REF_CHARS + 31);
+    expect(text).not.toContain(ref);
+    expect(NO_LONE_HIGH_SURROGATE.test(text)).toBe(false);
+    expect(text.split('\n')[1].split(' · ')[0].length).toBeLessThanOrEqual(MAX_MEASURED_REF_CHARS);
+  });
+
+  it('backs the cut off one code unit when the emoji sits just inside it', () => {
+    // One position earlier, the emoji's high surrogate is the last unit the
+    // default cut would keep — exactly the split the back-off exists for.
+    const ref = refWithEmojiAt(MAX_MEASURED_REF_CHARS - 3);
+    const text = formatAuditPointer(summaryOf({ measuredRef: ref }), {});
+
+    expect(NO_LONE_HIGH_SURROGATE.test(text)).toBe(false);
+    expect(text.split('\n')[1].endsWith('…_')).toBe(true);
+  });
+
+  it('truncates an over-long measuredRef that does not end in _ and leaves the ellipsis bare', () => {
+    // The re-closed `_` exists to restore the italic wrap; a ref that did not
+    // end in `_` before the cut would gain a stray italic close if one were
+    // appended.
+    const longRef = `_Measured: ${'origin/release'.repeat(30)} @ deadbee`;
+    const text = formatAuditPointer(summaryOf({ measuredRef: longRef }), {});
+
+    expect(longRef.length).toBeGreaterThan(MAX_MEASURED_REF_CHARS);
+    const refSegment = text.split('\n')[1].split(' · ')[0];
+    expect(refSegment.length).toBeLessThanOrEqual(MAX_MEASURED_REF_CHARS);
+    expect(refSegment.endsWith('…')).toBe(true);
+    expect(refSegment.endsWith('…_')).toBe(false);
+  });
+
+  it('falls back to the whole-body cut when the second line cannot fit beside the verdict', () => {
+    // A report URL long enough that the ref-and-links line alone exceeds the
+    // room under a one-character verdict line — above MAX - 2 — leaves no
+    // keep-the-tail option, so the guard cuts the whole body from the tail
+    // instead.
+    const longReportUrl = `https://hub.example.test/${'a'.repeat(2000)}`;
+    const text = formatAuditPointer(summaryOf(), { reportUrl: longReportUrl });
+
+    expect(text.length).toBe(2000);
+    expect(text.endsWith('…')).toBe(true);
+    expect(text.split('\n')[0]).toBe('Audit health: ✅ OK — 0 of 2 tools not ok');
+    expect(text).not.toContain(longReportUrl);
   });
 
   it('renders the fail verdict with the fail icon', () => {
@@ -454,6 +595,23 @@ describe('runHealthWebhookPost', () => {
     expect(mockFetch).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(1);
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('Failed to read'));
+  });
+
+  it('surfaces a NON-missing report read error as a real failure (exit 1, no post)', async () => {
+    // The sidecar read misses (ENOENT) and the report existence probe itself
+    // fails with a real error — the report-statSync arm of readSummary's
+    // second catch.
+    mockFiles({
+      'health-report.md': Object.assign(new Error('EACCES: denied'), { code: 'EACCES' }),
+    });
+
+    await runHealthWebhookPost();
+
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining('Failed to read health-report.md')
+    );
   });
 
   it('reads the sidecar beside the file named by the --file option', async () => {
