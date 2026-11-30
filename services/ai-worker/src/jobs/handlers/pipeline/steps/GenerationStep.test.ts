@@ -175,6 +175,7 @@ describe('GenerationStep', () => {
       apiKey: 'sk-test-key',
       provider: AIProvider.OpenRouter,
       isGuestMode: false,
+      providerRoutingOptOut: false,
       keyProvenance: 'user',
       effectiveTier: 'paid',
       audioProviderKeys: new Map(),
@@ -349,6 +350,31 @@ describe('GenerationStep', () => {
       const firstCallOpts = vi.mocked(mockRAGService.generateResponse).mock.calls[0]?.[3] as
         { llmDeadline?: number } | undefined;
       expect(firstCallOpts?.llmDeadline).toBe(now + TIMEOUTS.LLM_JOB_BUDGET);
+    });
+
+    it('forwards auth.providerRoutingOptOut into the attempt opts the RAG service receives', async () => {
+      vi.mocked(mockRAGService.generateResponse).mockResolvedValue({
+        content: 'ok',
+        retrievedMemories: 0,
+        tokensIn: 1,
+        tokensOut: 1,
+        modelUsed: 'anthropic/claude-sonnet-4',
+      });
+
+      await step.process({
+        job: createMockJob(),
+        startTime: Date.now(),
+        config: baseConfig,
+        auth: { ...baseAuth, providerRoutingOptOut: true },
+        preparedContext: basePreparedContext,
+      });
+
+      expect(mockRAGService.generateResponse).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        expect.anything(),
+        expect.objectContaining({ providerRoutingOptOut: true, keyProvenance: 'user' })
+      );
     });
 
     describe('free-tier quota (guest pre-flight, site 1)', () => {
@@ -544,6 +570,7 @@ describe('GenerationStep', () => {
           apiKey: undefined,
           provider: AIProvider.OpenRouter,
           isGuestMode: true,
+          providerRoutingOptOut: false,
           keyProvenance: 'none',
           effectiveTier: 'free',
           audioProviderKeys: new Map(),
@@ -1095,6 +1122,7 @@ describe('GenerationStep', () => {
           apiKey: 'key',
           provider: AIProvider.ZaiCoding,
           isGuestMode: false,
+          providerRoutingOptOut: false,
           keyProvenance: 'user',
           effectiveTier: 'paid',
           audioProviderKeys: new Map(),
@@ -2305,6 +2333,7 @@ describe('GenerationStep', () => {
         apiKey: 'sk-test-key',
         provider: AIProvider.OpenRouter,
         isGuestMode: false,
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
         audioProviderKeys: new Map(),
@@ -2586,6 +2615,7 @@ describe('GenerationStep', () => {
         apiKey: 'zai-user-key',
         provider: AIProvider.ZaiCoding,
         isGuestMode: false,
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
         audioProviderKeys: new Map(),
@@ -2743,6 +2773,7 @@ describe('GenerationStep', () => {
           apiKey: 'sk-or-key',
           provider: AIProvider.OpenRouter,
           isGuestMode: false,
+          providerRoutingOptOut: false,
           keyProvenance: 'user',
           effectiveTier: 'paid',
           audioProviderKeys: new Map(),
@@ -2814,6 +2845,7 @@ describe('GenerationStep', () => {
             apiKey: 'sk-or-key',
             provider: AIProvider.OpenRouter,
             isGuestMode: false,
+            providerRoutingOptOut: false,
             keyProvenance: 'user',
             effectiveTier: 'paid',
             audioProviderKeys: new Map(),

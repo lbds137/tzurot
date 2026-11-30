@@ -109,6 +109,7 @@ import { handleGetNsfwStatus, handleVerifyNsfw } from '../user/nsfw.js';
 import { handleListWalletKeys } from '../wallet/listKeys.js';
 import { handleSetWalletKey } from '../wallet/setKey.js';
 import { handleRemoveWalletKey } from '../wallet/removeKey.js';
+import { handleSetWalletKeyRouting } from '../wallet/setRouting.js';
 import { handleTestWalletKey } from '../wallet/testKey.js';
 import { handleGetVoiceResolution } from '../user/voice-resolution.js';
 import { handleListVoices, handleListVoiceModels, handleClearVoices, handleDeleteVoice } from '../user/voices.js';
@@ -319,6 +320,7 @@ export function mountUserRoutes(app: Express, deps: RouteDeps): void {
   app.post('/api/user/history/message/:messageId/reroll', requireUserAuth(), requireProvisionedUser(deps.prisma), handleRerollAssistantMessage(deps));
   app.post('/api/user/history/message/:messageId/reroll-abort', requireUserAuth(), requireProvisionedUser(deps.prisma), handleAbortRerollAssistantMessage(deps));
   app.delete('/api/user/wallet/:provider', requireUserAuth(), requireProvisionedUser(deps.prisma), handleRemoveWalletKey(deps));
+  app.patch('/api/user/wallet/:provider/routing', requireUserAuth(), requireProvisionedUser(deps.prisma), handleSetWalletKeyRouting(deps));
   app.get('/api/user/memory/:id', requireUserAuth(), requireProvisionedUser(deps.prisma), handleGetMemory(deps));
   app.patch('/api/user/memory/:id', requireUserAuth(), requireProvisionedUser(deps.prisma), handleUpdateMemory(deps));
   app.delete('/api/user/memory/:id', requireUserAuth(), requireProvisionedUser(deps.prisma), handleDeleteMemory(deps));

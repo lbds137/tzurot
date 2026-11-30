@@ -137,6 +137,7 @@ function createMockPrisma(): PrismaClient {
 
 function createMockProviderRouter(fallthroughTriggered: boolean): ProviderRouter {
   const route: ResolvedRoute = {
+    providerRoutingOptOut: false,
     effectiveProvider: AIProvider.OpenRouter,
     effectiveModel: FALLTHROUGH_MODEL,
     apiKey: FIXTURE_OR_USER_KEY,

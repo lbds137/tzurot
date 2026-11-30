@@ -51,8 +51,9 @@ export interface OpenRouterExtraParams {
    * Provider routing object sent as the request root's `provider` field — the
    * host eligibility rules (ignore table / measured pin, `data_collection:
    * 'deny'`) every OpenRouter chat call carries. Resolved per model id by
-   * `resolveOpenRouterProviderRouting` and set unconditionally in
-   * `buildOpenRouterExtraParams`; the wire field names live on the type.
+   * `resolveOpenRouterProviderRouting` and set in `buildOpenRouterExtraParams`
+   * unless the config opts out (`skipProviderRouting`); the wire field names
+   * live on the type.
    */
   provider?: OpenRouterProviderRouting;
   /**

@@ -37,6 +37,7 @@ function createBaseWalletKey(overrides?: DeepPartial<WalletKey>): WalletKey {
     isActive: true,
     createdAt: now,
     lastValidatedAt: null,
+    providerRoutingOptOut: false,
   };
   return deepMerge(base, overrides);
 }

@@ -48,6 +48,7 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
 describe('ProviderRouter', () => {
   let mockResolveApiKey: ReturnType<typeof vi.fn>;
   let mockTryResolveUserKey: ReturnType<typeof vi.fn>;
+  let mockResolveRoutingOptOut: ReturnType<typeof vi.fn>;
   let mockApiKeyResolver: ApiKeyResolver;
   let router: ProviderRouter;
 
@@ -57,11 +58,62 @@ describe('ProviderRouter', () => {
     mockLoggerWarn.mockClear();
     mockResolveApiKey = vi.fn();
     mockTryResolveUserKey = vi.fn();
+    mockResolveRoutingOptOut = vi.fn().mockResolvedValue(false);
     mockApiKeyResolver = {
       resolveApiKey: mockResolveApiKey,
       tryResolveUserKey: mockTryResolveUserKey,
+      resolveProviderRoutingOptOut: mockResolveRoutingOptOut,
     } as unknown as ApiKeyResolver;
     router = new ProviderRouter(mockApiKeyResolver);
+  });
+
+  describe('providerRoutingOptOut on the resolved route', () => {
+    beforeEach(() => {
+      mockResolveApiKey.mockResolvedValue({
+        apiKey: 'sk-or-user-key',
+        source: 'user',
+        provider: AIProvider.OpenRouter,
+        userId: 'user-123',
+        isGuestMode: false,
+      } satisfies ApiKeyResolutionResult);
+    });
+
+    it('carries the resolver opt-out onto the route, asking once for the user', async () => {
+      mockResolveRoutingOptOut.mockResolvedValue(true);
+
+      const route = await router.resolveRoute(
+        AIProvider.OpenRouter,
+        'anthropic/claude-sonnet-4.5',
+        'user-123'
+      );
+
+      expect(route.providerRoutingOptOut).toBe(true);
+      expect(mockResolveRoutingOptOut).toHaveBeenCalledTimes(1);
+      expect(mockResolveRoutingOptOut).toHaveBeenCalledWith('user-123');
+    });
+
+    it('is false when the user has not opted out', async () => {
+      mockResolveRoutingOptOut.mockResolvedValue(false);
+
+      const route = await router.resolveRoute(
+        AIProvider.OpenRouter,
+        'anthropic/claude-sonnet-4.5',
+        'user-123'
+      );
+
+      expect(route.providerRoutingOptOut).toBe(false);
+    });
+
+    it('is false without calling the resolver when there is no userId', async () => {
+      const route = await router.resolveRoute(
+        AIProvider.OpenRouter,
+        'anthropic/claude-sonnet-4.5',
+        undefined
+      );
+
+      expect(route.providerRoutingOptOut).toBe(false);
+      expect(mockResolveRoutingOptOut).not.toHaveBeenCalled();
+    });
   });
 
   describe('non-zai-coding providers (passthrough)', () => {
@@ -87,6 +139,7 @@ describe('ProviderRouter', () => {
       // before the key lookup, so tryResolveUserKey is not called.
       expect(mockTryResolveUserKey).not.toHaveBeenCalled();
       expect(route).toEqual({
+        providerRoutingOptOut: false,
         effectiveProvider: AIProvider.OpenRouter,
         effectiveModel: 'anthropic/claude-sonnet-4.5',
         apiKey: 'sk-or-user-key',
@@ -126,6 +179,7 @@ describe('ProviderRouter', () => {
       expect(mockTryResolveUserKey).toHaveBeenCalledWith('user-123', AIProvider.ZaiCoding);
       expect(mockResolveApiKey).not.toHaveBeenCalled(); // No fallthrough
       expect(route).toEqual({
+        providerRoutingOptOut: false,
         effectiveProvider: AIProvider.ZaiCoding,
         effectiveModel: 'glm-4.7',
         apiKey: 'zai-user-key',
@@ -200,6 +254,7 @@ describe('ProviderRouter', () => {
       expect(mockTryResolveUserKey).toHaveBeenCalledWith('user-123', AIProvider.ZaiCoding);
       expect(mockResolveApiKey).toHaveBeenCalledWith('user-123', AIProvider.OpenRouter);
       expect(route).toEqual({
+        providerRoutingOptOut: false,
         effectiveProvider: AIProvider.OpenRouter,
         effectiveModel: 'z-ai/glm-4.7',
         apiKey: 'sk-or-user-key',
@@ -334,6 +389,7 @@ describe('ProviderRouter', () => {
 
       expect(mockResolveApiKey).toHaveBeenCalledWith('user-123', AIProvider.OpenRouter);
       expect(route).toEqual({
+        providerRoutingOptOut: false,
         effectiveProvider: AIProvider.OpenRouter,
         effectiveModel: 'z-ai/glm-5.1',
         apiKey: 'sk-or-user-key',
@@ -397,6 +453,7 @@ describe('ProviderRouter', () => {
         isGuestMode: false,
         fallthroughTriggered: false,
         wasAutoPromoted: false,
+        providerRoutingOptOut: false,
       } satisfies typeof route);
       expect(mockLoggerWarn).toHaveBeenCalledWith(
         {
@@ -484,6 +541,7 @@ describe('ProviderRouter', () => {
           model: 'z-ai/glm-5.1', // original namespaced form preserved for retry
           isGuestMode: false,
         },
+        providerRoutingOptOut: false,
       } satisfies typeof route);
     });
 
@@ -511,6 +569,7 @@ describe('ProviderRouter', () => {
         isGuestMode: false,
         fallthroughTriggered: false,
         wasAutoPromoted: false,
+        providerRoutingOptOut: false,
       } satisfies typeof route);
     });
 
@@ -699,6 +758,7 @@ describe('ProviderRouter', () => {
       expect(probe).toHaveBeenCalledWith('z-ai/glm-5.4');
       expect(mockResolveApiKey).not.toHaveBeenCalled();
       expect(route).toEqual({
+        providerRoutingOptOut: false,
         effectiveProvider: AIProvider.ZaiCoding,
         effectiveModel: 'glm-5.4',
         apiKey: 'fixture-zai-user-key',

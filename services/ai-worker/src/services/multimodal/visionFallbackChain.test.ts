@@ -169,6 +169,7 @@ describe('vision fallback chain (wiring / seam test)', () => {
   let mockApiKeyResolver: {
     resolveApiKey: ReturnType<typeof vi.fn>;
     tryResolveUserKey: ReturnType<typeof vi.fn>;
+    resolveProviderRoutingOptOut: ReturnType<typeof vi.fn>;
   };
 
   function buildVisionAuth(): ResolveVisionConfigOptions {
@@ -222,6 +223,7 @@ describe('vision fallback chain (wiring / seam test)', () => {
       // Authenticated user HAS a key for the vision provider → each tier resolves to their
       // own key against its own model. This is the seam the BYOK-key-resolution regression lived in.
       tryResolveUserKey: vi.fn().mockResolvedValue('user-vision-key'),
+      resolveProviderRoutingOptOut: vi.fn().mockResolvedValue(false),
     };
 
     // Cache: total miss, no cached failures. Quota: available. Vision support: irrelevant

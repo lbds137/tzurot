@@ -95,6 +95,29 @@ export interface VisionConfig {
    * "using the system key."
    */
   isGuestMode: boolean;
+  /**
+   * The user's OpenRouter provider-routing opt-out, resolved with the key.
+   * `true` only when `source` is `'user'` and the user's own OpenRouter key
+   * carries the flag; always `false` for system-key configs. The request
+   * builder still gates it on the call's provider (`shouldSkipProviderRouting`),
+   * so a z.ai config carrying `true` stays pinned.
+   */
+  providerRoutingOptOut: boolean;
+}
+
+/**
+ * The opt-out that travels with a resolved key: only a user-sourced key can
+ * carry the user's flag, so a system key never reads it.
+ */
+async function routingOptOutFor(
+  source: 'user' | 'system',
+  apiKeyResolver: ApiKeyResolver,
+  userId: string | undefined
+): Promise<boolean> {
+  if (source !== 'user' || userId === undefined) {
+    return false;
+  }
+  return apiKeyResolver.resolveProviderRoutingOptOut(userId);
 }
 
 /**
@@ -299,6 +322,8 @@ async function resolveOwnZaiPlanVision(
       model: ZAI_FREE_TIER_MODEL,
       source: 'user',
       isGuestMode: false,
+      // z.ai-direct carries no OpenRouter routing block.
+      providerRoutingOptOut: false,
     },
   };
 }
@@ -385,6 +410,7 @@ async function resolveBroadFreeFallback(
       source: sys.source,
       // NOT a guest — they're authenticated, only the vision model is downgraded.
       isGuestMode: false,
+      providerRoutingOptOut: await routingOptOutFor(sys.source, apiKeyResolver, userId),
     },
   };
 }
@@ -454,6 +480,7 @@ async function resolveZaiPiggybackVision(
       model: ZAI_FREE_TIER_MODEL,
       source: 'system',
       isGuestMode: true,
+      providerRoutingOptOut: false,
     },
   };
 }
@@ -604,14 +631,16 @@ export async function resolveVisionAuth(
       { userId, visionProvider, isGuestMode },
       'Vision config same-provider fast path — reusing main-model key'
     );
+    const fastPathSource = isGuestMode ? 'system' : 'user';
     return {
       kind: 'resolved',
       config: {
         apiKey: mainApiKey,
         provider: visionProvider,
         model: targetModel,
-        source: isGuestMode ? 'system' : 'user',
+        source: fastPathSource,
         isGuestMode,
+        providerRoutingOptOut: await routingOptOutFor(fastPathSource, apiKeyResolver, userId),
       },
     };
   }
@@ -672,6 +701,7 @@ export async function resolveVisionAuth(
           model: guestModel,
           source: result.source,
           isGuestMode: result.isGuestMode,
+          providerRoutingOptOut: await routingOptOutFor(result.source, apiKeyResolver, userId),
         },
       };
     }
@@ -691,6 +721,7 @@ export async function resolveVisionAuth(
           model: targetModel,
           source: 'user',
           isGuestMode: false,
+          providerRoutingOptOut: await routingOptOutFor('user', apiKeyResolver, userId),
         },
       };
     }

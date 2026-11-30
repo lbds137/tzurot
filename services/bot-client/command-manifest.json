@@ -2477,6 +2477,19 @@
                     "required": true
                   }
                 ]
+              },
+              {
+                "type": 1,
+                "name": "routing",
+                "description": "Let your own OpenRouter settings pick hosts and data collection",
+                "options": [
+                  {
+                    "name": "open",
+                    "description": "True: use your OpenRouter settings. False: Tzurot pins hosts.",
+                    "required": true,
+                    "type": 5
+                  }
+                ]
               }
             ]
           },

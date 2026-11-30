@@ -3127,6 +3127,23 @@ exports[`CommandHandler (component) > command structure snapshots > has a stable
         ],
         "type": 1,
       },
+      {
+        "description": "Let your own OpenRouter settings pick hosts and data collection",
+        "description_localizations": undefined,
+        "name": "routing",
+        "name_localizations": undefined,
+        "options": [
+          {
+            "description": "True: use your OpenRouter settings. False: Tzurot pins hosts.",
+            "description_localizations": undefined,
+            "name": "open",
+            "name_localizations": undefined,
+            "required": true,
+            "type": 5,
+          },
+        ],
+        "type": 1,
+      },
     ],
     "type": 2,
   },

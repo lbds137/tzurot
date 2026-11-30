@@ -14,6 +14,15 @@ export function isPrismaUniqueConstraintError(error: unknown): error is { code: 
 }
 
 /**
+ * Check if an error is a Prisma P2025 "record not found" (an `update`/`delete`
+ * whose target row was removed between lookup and write). Duck-typed on `code`
+ * like its siblings, so it holds across module/mock boundaries.
+ */
+export function isPrismaRecordNotFound(error: unknown): error is { code: 'P2025' } {
+  return error !== null && typeof error === 'object' && 'code' in error && error.code === 'P2025';
+}
+
+/**
  * Check if an error is a Prisma P2002 unique constraint violation **and**
  * the violated index targets every column in `columns`.
  *

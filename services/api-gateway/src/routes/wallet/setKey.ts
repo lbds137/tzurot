@@ -92,6 +92,8 @@ export const handleSetWalletKey = (deps: WalletSetDeps): RequestHandler => {
         tag: encrypted.tag,
         isActive: true,
         lastValidatedAt: now,
+        // A replaced key goes back to pinned routing; the opt-out is a per-key choice.
+        providerRoutingOptOut: false,
       },
       create: {
         id: generateUserApiKeyUuid(userId, provider),

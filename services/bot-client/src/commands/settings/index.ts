@@ -4,7 +4,7 @@
  * Consolidates user settings in one place:
  *
  * - /settings timezone view|set - Manage timezone
- * - /settings apikey set|browse|remove|test - Manage API keys (BYOK)
+ * - /settings apikey set|browse|remove|test|routing - Manage API keys (BYOK)
  * - /settings defaults edit - Manage global default settings (config cascade)
  * - /settings data export|delete - Export all account data, or delete the account
  *
@@ -36,6 +36,7 @@ import { handleSetKey } from './apikey/set.js';
 import { handleBrowse as handleWalletBrowse } from './apikey/browse.js';
 import { handleRemoveKey } from './apikey/remove.js';
 import { handleTestKey } from './apikey/test.js';
+import { handleRoutingKey } from './apikey/routing.js';
 import { handleApikeyModalSubmit } from './apikey/modal.js';
 import { ApikeyCustomIds, DestructiveCustomIds } from '../../utils/customIds.js';
 
@@ -86,6 +87,7 @@ const apikeyRouter = createMixedModeSubcommandRouter(
       browse: handleWalletBrowse,
       remove: handleRemoveKey,
       test: handleTestKey,
+      routing: handleRoutingKey,
     },
     modal: {
       set: handleSetKey,
@@ -275,6 +277,17 @@ export default defineCommand({
                 .setDescription('AI provider to test')
                 .setRequired(true)
                 .addChoices(...DISCORD_PROVIDER_CHOICES)
+            )
+        )
+        .addSubcommand(subcommand =>
+          subcommand
+            .setName('routing')
+            .setDescription('Let your own OpenRouter settings pick hosts and data collection')
+            .addBooleanOption(option =>
+              option
+                .setName('open')
+                .setDescription('True: use your OpenRouter settings. False: Tzurot pins hosts.')
+                .setRequired(true)
             )
         )
     )

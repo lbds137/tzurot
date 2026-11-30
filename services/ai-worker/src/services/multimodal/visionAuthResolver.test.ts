@@ -122,16 +122,20 @@ const personality: LoadedPersonality = {
 
 const mockResolveApiKey = vi.fn();
 const mockTryResolveUserKey = vi.fn();
+const mockResolveRoutingOptOut = vi.fn();
 
 const mockResolver: ApiKeyResolver = {
   resolveApiKey: mockResolveApiKey,
   tryResolveUserKey: mockTryResolveUserKey,
+  resolveProviderRoutingOptOut: mockResolveRoutingOptOut,
 } as unknown as ApiKeyResolver;
 
 beforeEach(() => {
   vi.clearAllMocks();
   // Default: under the daily fallback cap. Over-cap tests override per-case.
   mockTryConsume.mockResolvedValue(true);
+  // Default: the user's key carries no routing opt-out (pinned routing).
+  mockResolveRoutingOptOut.mockResolvedValue(false);
   // Default: piggyback admission denied, no system key — existing (non-piggyback)
   // tests must be unaffected by the new tier's presence.
   mockZaiAdmit.mockResolvedValue({ admitted: false, reason: 'disabled' });
@@ -156,6 +160,7 @@ describe('resolveVisionConfig', () => {
       expect(result).toEqual({
         kind: 'resolved',
         config: {
+          providerRoutingOptOut: false,
           apiKey: 'main-or-key',
           provider: AIProvider.OpenRouter,
           model: 'qwen/qwen3.5-397b-a17b',
@@ -250,6 +255,7 @@ describe('resolveVisionConfig', () => {
       expect(result).toEqual({
         kind: 'resolved',
         config: {
+          providerRoutingOptOut: false,
           apiKey: 'system-or-key',
           provider: AIProvider.OpenRouter,
           model: FREE_ROUTER_MODEL,
@@ -299,6 +305,84 @@ describe('resolveVisionConfig', () => {
     });
   });
 
+  describe('provider routing opt-out propagation', () => {
+    it('carries the opt-out for a vision tier served on the user own OpenRouter key', async () => {
+      mockSelectVisionModel.mockResolvedValue('qwen/qwen3.5-397b-a17b');
+      mockTryResolveUserKey.mockResolvedValue('user-or-key');
+      mockResolveRoutingOptOut.mockResolvedValue(true);
+
+      const result = await resolveVisionConfig({
+        personality,
+        mainProvider: AIProvider.ZaiCoding,
+        mainApiKey: 'user-zai-key',
+        isGuestMode: false,
+        userId: 'user-1',
+        apiKeyResolver: mockResolver,
+      });
+
+      expect(result.kind).toBe('resolved');
+      if (result.kind === 'resolved') {
+        expect(result.config.source).toBe('user');
+        expect(result.config.providerRoutingOptOut).toBe(true);
+      }
+      expect(mockResolveRoutingOptOut).toHaveBeenCalledWith('user-1');
+    });
+
+    it('stays false on the guest/system path whatever the resolver would say', async () => {
+      mockResolveRoutingOptOut.mockResolvedValue(true);
+      mockSelectVisionModel.mockResolvedValue('qwen/qwen3.5-397b-a17b');
+      mockResolveApiKey.mockResolvedValue({
+        apiKey: 'system-or-key',
+        source: 'system',
+        provider: AIProvider.OpenRouter,
+        isGuestMode: true,
+      });
+
+      const result = await resolveVisionConfig({
+        personality,
+        mainProvider: undefined,
+        mainApiKey: undefined,
+        isGuestMode: true,
+        userId: 'user-1',
+        apiKeyResolver: mockResolver,
+      });
+
+      expect(result.kind).toBe('resolved');
+      if (result.kind === 'resolved') {
+        expect(result.config.source).toBe('system');
+        expect(result.config.providerRoutingOptOut).toBe(false);
+      }
+    });
+
+    it('stays false for the user own z.ai coding-plan vision arm', async () => {
+      mockResolveRoutingOptOut.mockResolvedValue(true);
+      mockSelectVisionModel.mockResolvedValue('qwen/qwen3.5-397b-a17b');
+      mockTryResolveUserKey.mockImplementation(async (_userId: string, provider: AIProvider) =>
+        provider === AIProvider.ZaiCoding ? 'user-zai-key' : null
+      );
+
+      const result = await resolveVisionAuth(
+        'qwen/qwen3.5-397b-a17b',
+        {
+          personality,
+          mainProvider: AIProvider.ZaiCoding,
+          mainApiKey: 'user-zai-key',
+          isGuestMode: false,
+          userId: 'user-1',
+          apiKeyResolver: mockResolver,
+        },
+        createVisionQuotaTracker('user-1'),
+        false
+      );
+
+      expect(result.kind).toBe('resolved');
+      if (result.kind === 'resolved') {
+        expect(result.config.provider).toBe(AIProvider.ZaiCoding);
+        expect(result.config.providerRoutingOptOut).toBe(false);
+      }
+    });
+  });
+
   describe('authenticated user with vision-provider key', () => {
     it('returns user key + natural model when the user has the vision-provider key', async () => {
       mockSelectVisionModel.mockResolvedValue('qwen/qwen3.5-397b-a17b'); // OpenRouter
@@ -316,6 +400,7 @@ describe('resolveVisionConfig', () => {
       expect(result).toEqual({
         kind: 'resolved',
         config: {
+          providerRoutingOptOut: false,
           apiKey: 'user-or-key',
           provider: AIProvider.OpenRouter,
           model: 'qwen/qwen3.5-397b-a17b',
@@ -357,6 +442,7 @@ describe('resolveVisionConfig', () => {
       expect(result).toEqual({
         kind: 'resolved',
         config: {
+          providerRoutingOptOut: false,
           apiKey: 'user-zai-key',
           provider: AIProvider.ZaiCoding,
           model: 'glm-5.3-flash',
@@ -386,6 +472,7 @@ describe('resolveVisionConfig', () => {
       expect(result).toEqual({
         kind: 'resolved',
         config: {
+          providerRoutingOptOut: false,
           apiKey: 'user-or-key',
           provider: AIProvider.OpenRouter,
           model: 'qwen/qwen3.5-397b-a17b',
@@ -421,6 +508,7 @@ describe('resolveVisionConfig', () => {
       expect(result).toEqual({
         kind: 'resolved',
         config: {
+          providerRoutingOptOut: false,
           apiKey: 'system-or-key',
           provider: AIProvider.OpenRouter,
           model: FREE_ROUTER_MODEL,
@@ -462,6 +550,7 @@ describe('resolveVisionConfig', () => {
       expect(result).toEqual({
         kind: 'resolved',
         config: {
+          providerRoutingOptOut: false,
           apiKey: 'system-or-key',
           provider: AIProvider.OpenRouter,
           model: FREE_ROUTER_MODEL,
@@ -501,6 +590,7 @@ describe('resolveVisionConfig', () => {
       expect(result).toEqual({
         kind: 'resolved',
         config: {
+          providerRoutingOptOut: false,
           apiKey: 'system-or-key',
           provider: AIProvider.OpenRouter,
           model: FREE_ROUTER_MODEL,
@@ -546,6 +636,7 @@ describe('resolveVisionConfig', () => {
       const expectedBroadFree = {
         kind: 'resolved',
         config: {
+          providerRoutingOptOut: false,
           apiKey: 'system-or-key',
           provider: AIProvider.OpenRouter,
           model: FREE_ROUTER_MODEL,
@@ -585,6 +676,7 @@ describe('resolveVisionConfig', () => {
       expect(result).toEqual({
         kind: 'resolved',
         config: {
+          providerRoutingOptOut: false,
           apiKey: 'system-or-key',
           provider: AIProvider.OpenRouter,
           model: FREE_ROUTER_MODEL,
@@ -696,6 +788,7 @@ describe('resolveVisionConfig', () => {
       expect(result).toEqual({
         kind: 'resolved',
         config: {
+          providerRoutingOptOut: false,
           apiKey: 'system-or-key',
           provider: AIProvider.OpenRouter,
           model: FREE_ROUTER_MODEL,
@@ -738,6 +831,7 @@ describe('resolveVisionConfig', () => {
       expect(result).toEqual({
         kind: 'resolved',
         config: {
+          providerRoutingOptOut: false,
           apiKey: 'system-or-key',
           provider: AIProvider.OpenRouter,
           model: FREE_ROUTER_MODEL,
@@ -955,6 +1049,7 @@ describe('resolveVisionConfig', () => {
       expect(result).toEqual({
         kind: 'resolved',
         config: {
+          providerRoutingOptOut: false,
           apiKey: 'user-zai-key',
           provider: AIProvider.ZaiCoding,
           model: 'glm-5.3-flash',
@@ -996,6 +1091,7 @@ describe('resolveVisionConfig', () => {
       expect(result).toEqual({
         kind: 'resolved',
         config: {
+          providerRoutingOptOut: false,
           apiKey: 'system-or-key',
           provider: AIProvider.OpenRouter,
           model: FREE_ROUTER_MODEL,
@@ -1044,6 +1140,7 @@ describe('resolveVisionConfig', () => {
     const freeOnSystemKey = {
       kind: 'resolved',
       config: {
+        providerRoutingOptOut: false,
         apiKey: 'system-or-key',
         provider: AIProvider.OpenRouter,
         model: FREE_ROUTER_MODEL,
@@ -1115,6 +1212,7 @@ describe('resolveVisionConfig', () => {
       expect(result).toEqual({
         kind: 'resolved',
         config: {
+          providerRoutingOptOut: false,
           apiKey: 'system-or-key',
           provider: AIProvider.OpenRouter,
           model: FREE_ROUTER_MODEL,
@@ -1214,6 +1312,7 @@ describe('resolveVisionAuth (direct, model-parameterized)', () => {
     expect(result).toEqual({
       kind: 'resolved',
       config: {
+        providerRoutingOptOut: false,
         apiKey: 'main-or-key',
         provider: AIProvider.OpenRouter,
         model: 'fallback/tier-model',

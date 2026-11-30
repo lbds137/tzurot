@@ -334,6 +334,7 @@ const PATH_MAP: Readonly<Record<string, string>> = {
   listWalletKeys: '../wallet/listKeys.js',
   removeWalletKey: '../wallet/removeKey.js',
   setWalletKey: '../wallet/setKey.js',
+  setWalletKeyRouting: '../wallet/setRouting.js',
   testWalletKey: '../wallet/testKey.js',
 };
 

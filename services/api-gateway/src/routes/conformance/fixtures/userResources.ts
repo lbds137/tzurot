@@ -346,6 +346,22 @@ export const userResourceFixtures: Record<string, ConformanceEntry> = {
     skip: 'The set handler validates the key against the live provider before storing — no success path without a third-party API.',
   },
 
+  setWalletKeyRouting: {
+    seed: async ctx => {
+      // (user, provider) is unique and listWalletKeys seeds the same openrouter
+      // key for the shared harness user; seed only when it is not already there.
+      const existing = await ctx.prisma.userApiKey.findFirst({
+        where: { userId: ctx.actorUserId, provider: 'openrouter' },
+        select: { id: true },
+      });
+      if (existing === null) {
+        await seedWalletKey(ctx, '4a110000-0000-4000-8000-000000000003', 'openrouter');
+      }
+    },
+    params: { provider: 'openrouter' },
+    body: { optOut: true },
+  },
+
   removeWalletKey: {
     seed: async ctx => {
       await seedWalletKey(ctx, '4a110000-0000-4000-8000-000000000002', 'elevenlabs');

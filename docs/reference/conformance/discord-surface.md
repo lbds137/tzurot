@@ -796,6 +796,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/settings/apikey/remove.ts | setFooter | 1 |
 | services/bot-client/src/commands/settings/apikey/remove.ts | setTimestamp | 1 |
 | services/bot-client/src/commands/settings/apikey/remove.ts | setTitle | 1 |
+| services/bot-client/src/commands/settings/apikey/routing.ts | id | 1 |
 | services/bot-client/src/commands/settings/apikey/set.ts | id | 1 |
 | services/bot-client/src/commands/settings/apikey/test.ts | addFields | 6 |
 | services/bot-client/src/commands/settings/apikey/test.ts | id | 1 |
@@ -824,9 +825,9 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/settings/index.ts | getFocused | 1 |
 | services/bot-client/src/commands/settings/index.ts | name | 1 |
 | services/bot-client/src/commands/settings/index.ts | options | 1 |
-| services/bot-client/src/commands/settings/index.ts | setDescription | 18 |
-| services/bot-client/src/commands/settings/index.ts | setName | 18 |
-| services/bot-client/src/commands/settings/index.ts | setRequired | 4 |
+| services/bot-client/src/commands/settings/index.ts | setDescription | 20 |
+| services/bot-client/src/commands/settings/index.ts | setName | 20 |
+| services/bot-client/src/commands/settings/index.ts | setRequired | 5 |
 | services/bot-client/src/commands/settings/index.ts | value | 1 |
 | services/bot-client/src/commands/settings/timezone/set.ts | addFields | 1 |
 | services/bot-client/src/commands/settings/timezone/set.ts | id | 1 |
@@ -2133,8 +2134,9 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/random/index.ts | setAutocomplete | 1 |
 | services/bot-client/src/commands/rerollMessage.ts | ContextMenuCommandBuilder | 1 |
 | services/bot-client/src/commands/settings/index.ts | SlashCommandBuilder | 1 |
+| services/bot-client/src/commands/settings/index.ts | addBooleanOption | 1 |
 | services/bot-client/src/commands/settings/index.ts | addStringOption | 4 |
-| services/bot-client/src/commands/settings/index.ts | addSubcommand | 9 |
+| services/bot-client/src/commands/settings/index.ts | addSubcommand | 10 |
 | services/bot-client/src/commands/settings/index.ts | addSubcommandGroup | 4 |
 | services/bot-client/src/commands/settings/index.ts | setAutocomplete | 1 |
 | services/bot-client/src/commands/shapes/index.ts | SlashCommandBuilder | 1 |
@@ -3247,4 +3249,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/discordEdit.ts | threadId | 3 |
 | services/bot-client/src/utils/editResponse/discordEdit.ts | username | 1 |
 
-Total: 3177 entries across 7321 sites.
+Total: 3179 entries across 7329 sites.

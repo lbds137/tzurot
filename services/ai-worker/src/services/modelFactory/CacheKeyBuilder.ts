@@ -83,5 +83,9 @@ export function getModelCacheKey(modelConfig: ModelConfig): string {
     cacheVal(modelConfig.route),
   ].join(':');
 
-  return `${provider}-${modelName}-${apiKeyDigest}-${paramsKey}`;
+  // The suffix appears only when routing is skipped, so every existing key stays
+  // byte-identical. The flag changes the fetch closure the factory bakes in.
+  const routingSuffix = modelConfig.skipProviderRouting === true ? '-noroute' : '';
+
+  return `${provider}-${modelName}-${apiKeyDigest}-${paramsKey}${routingSuffix}`;
 }

@@ -2550,6 +2550,20 @@
       ]
     },
     {
+      "id": "client:api-gateway:setWalletKeyRouting",
+      "kind": "http-route",
+      "producer": "client",
+      "consumer": "api-gateway",
+      "schemaRef": "PATCH /wallet/:provider/routing",
+      "mechanism": "route-conformance",
+      "requiredTiers": [
+        "component"
+      ],
+      "actualTiers": [
+        "component"
+      ]
+    },
+    {
       "id": "client:api-gateway:stampUserActivity",
       "kind": "http-route",
       "producer": "client",

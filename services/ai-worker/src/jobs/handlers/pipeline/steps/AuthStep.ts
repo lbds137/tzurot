@@ -434,6 +434,7 @@ export class AuthStep implements IPipelineStep {
         isGuestMode: false,
         keyProvenance: 'none',
         effectiveTier: resolveEffectiveTier({ keyProvenance: 'none' }),
+        providerRoutingOptOut: false,
         effectivePersonality,
       };
     }

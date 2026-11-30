@@ -60,6 +60,8 @@ export interface GenerateAttemptOpts {
   isGuestMode: boolean;
   keyProvenance: KeyProvenance;
   effectiveTier: EffectiveTier;
+  /** The user's OpenRouter opt-out; applied per attempt only when `keyProvenance` is `'user'` and the provider is OpenRouter. */
+  providerRoutingOptOut: boolean;
   jobId: string | undefined;
   diagnosticCollector?: DiagnosticCollector;
   configOverrides?: ResolvedConfigOverrides;

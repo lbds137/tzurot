@@ -42,6 +42,7 @@ function baseOpts(recentAssistantMessages: string[] = []) {
     isGuestMode: false,
     keyProvenance: 'user' as const,
     effectiveTier: 'paid' as const,
+    providerRoutingOptOut: false,
     jobId: 'job-1',
   };
 }
@@ -125,6 +126,21 @@ describe('generateWithDuplicateRetry', () => {
     for (const call of calls) {
       expect(call[0]).toMatchObject({ id: 'p1', model: 'some/model' });
       expect(call[3]).toMatchObject({ userApiKey: 'sk-key' });
+    }
+  });
+
+  it('forwards providerRoutingOptOut across the RAG seam on every attempt', async () => {
+    const ragService = ragServiceReturning(ragResponse(''), ragResponse('ok'));
+
+    await generateWithDuplicateRetry(ragService, undefined, {
+      ...baseOpts(),
+      providerRoutingOptOut: true,
+    });
+
+    const calls = vi.mocked(ragService.generateResponse).mock.calls;
+    expect(calls).toHaveLength(2);
+    for (const call of calls) {
+      expect(call[3]).toEqual(expect.objectContaining({ providerRoutingOptOut: true }));
     }
   });
 

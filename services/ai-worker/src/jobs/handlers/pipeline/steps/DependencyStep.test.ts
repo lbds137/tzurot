@@ -680,6 +680,7 @@ describe('DependencyStep', () => {
         auth: {
           apiKey: 'user-test-key-12345',
           isGuestMode: false,
+          providerRoutingOptOut: false,
           keyProvenance: 'user',
           effectiveTier: 'paid',
           provider: AIProvider.OpenRouter,
@@ -748,6 +749,7 @@ describe('DependencyStep', () => {
         auth: {
           apiKey: 'system-openrouter-key', // System key used for guests
           isGuestMode: true,
+          providerRoutingOptOut: false,
           keyProvenance: 'system',
           effectiveTier: 'free',
           provider: AIProvider.OpenRouter,
@@ -1022,6 +1024,7 @@ describe('DependencyStep', () => {
         auth: {
           apiKey: 'user-zai-key',
           isGuestMode,
+          providerRoutingOptOut: false,
           keyProvenance: isGuestMode ? 'system' : 'user',
           effectiveTier: isGuestMode ? 'free' : 'paid',
           provider: AIProvider.ZaiCoding,

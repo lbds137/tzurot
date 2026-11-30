@@ -9,7 +9,7 @@
  * for accurate, dynamic capability checking rather than hardcoded model lists.
  */
 
-import { HumanMessage, SystemMessage } from '@langchain/core/messages';
+import { HumanMessage, SystemMessage, type ContentBlock } from '@langchain/core/messages';
 import { AI_DEFAULTS, isFreeModel, type AIProvider } from '@tzurot/common-types/constants/ai';
 import { ERROR_MESSAGES, ApiErrorCategory } from '@tzurot/common-types/constants/error';
 import { TIMEOUTS } from '@tzurot/common-types/constants/timing';
@@ -24,6 +24,8 @@ import { createLogger } from '@tzurot/common-types/utils/logger';
 import { getSystemSetting } from '@tzurot/common-types/services/SystemSettingsService';
 import { getFreeVisionFloor } from '../freeFloors.js';
 import { createChatModel } from '../ModelFactory.js';
+import type { KeyProvenance } from '../effectiveTier.js';
+import { providerRoutingFields } from '../modelFactory/providerRoutingOptOut.js';
 import { extractAndPopulateOpenRouterReasoning } from '../modelFactory/extractOpenRouterReasoning.js';
 import { detectVisionProvider } from '../ProviderRouter.js';
 import { warnRoutingExhaustedIfNeeded } from '../quotaFallback.js';
@@ -142,6 +144,16 @@ export interface DescribeImageOptions {
    * through the chain is never invoked.
    */
   onAttribution?: (attribution: AttachmentDescriptionAttribution) => void;
+  /**
+   * Origin of the key carrying this call. Omitted → `'system'`, so a caller
+   * that never resolved a user key keeps the pinned routing.
+   */
+  keyProvenance?: KeyProvenance;
+  /**
+   * The user's OpenRouter provider-routing opt-out for this key. Omitted →
+   * `false` (pinned). Only honored for a user-sourced OpenRouter call.
+   */
+  providerRoutingOptOut?: boolean;
 }
 
 /**
@@ -208,6 +220,10 @@ interface InvokeVisionModelOptions {
   personalityName: string;
   /** Forwarded from `DescribeImageOptions.onAttribution` — see there. */
   onAttribution?: (attribution: AttachmentDescriptionAttribution) => void;
+  /** Origin of the key carrying this call (`describeImage` defaults it to `'system'`). */
+  keyProvenance: KeyProvenance;
+  /** The user's routing opt-out (`describeImage` defaults it to `false`). */
+  providerRoutingOptOut: boolean;
 }
 
 /**
@@ -230,6 +246,22 @@ function warnIfLengthTruncated(
       'Vision description stopped on length; the stored description may be truncated'
     );
   }
+}
+
+/** The user-turn content parts: the image, then the captioning instruction. */
+function buildVisionMessageContent(imageUrl: string): ContentBlock[] {
+  return [
+    {
+      type: 'image_url',
+      image_url: {
+        url: imageUrl,
+      },
+    },
+    {
+      type: 'text',
+      text: 'Provide a detailed, objective description of this image for archival purposes. Focus on visual details without making value judgments. Describe what you see clearly and thoroughly.',
+    },
+  ];
 }
 
 /**
@@ -256,6 +288,8 @@ async function invokeVisionModel(
     modelName,
     apiKey: userApiKey,
     provider,
+    // A call whose provider is undefined stays pinned: the skip requires provider === OpenRouter explicitly.
+    ...providerRoutingFields(options),
     ...visionParams,
     temperature: visionParams?.temperature ?? AI_DEFAULTS.VISION_TEMPERATURE,
     maxTokens: visionParams?.maxTokens ?? AI_DEFAULTS.VISION_MAX_TOKENS,
@@ -309,22 +343,7 @@ async function invokeVisionModel(
 
   logger.info({ urlShape: logUrl, modelName }, 'Invoking vision model');
 
-  messages.push(
-    new HumanMessage({
-      content: [
-        {
-          type: 'image_url',
-          image_url: {
-            url: imageUrl,
-          },
-        },
-        {
-          type: 'text',
-          text: 'Provide a detailed, objective description of this image for archival purposes. Focus on visual details without making value judgments. Describe what you see clearly and thoroughly.',
-        },
-      ],
-    })
-  );
+  messages.push(new HumanMessage({ content: buildVisionMessageContent(imageUrl) }));
 
   // Hoisted so the catch below can name it too: an empty-content response is
   // the prod failure shape this is here to attribute, and it throws from inside
@@ -661,6 +680,8 @@ export async function describeImage(
         // every tier ITS OWN config's params.
         visionParams: personality.visionConfigParams?.[usedModel],
         onAttribution: options.onAttribution,
+        keyProvenance: options.keyProvenance ?? 'system',
+        providerRoutingOptOut: options.providerRoutingOptOut ?? false,
       },
       options.throwOnFailure === true
     );

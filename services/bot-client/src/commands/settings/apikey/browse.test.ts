@@ -191,6 +191,92 @@ describe('handleBrowse', () => {
     expect(embedData.footer.text).toContain('Active ✅');
   });
 
+  it('shows open routing in place of the Added date when the OpenRouter key opted out', async () => {
+    stub.listWalletKeys.mockResolvedValue(
+      makeOk(
+        mockListWalletKeysResponse([
+          {
+            provider: AIProvider.OpenRouter,
+            providerRoutingOptOut: true,
+            createdAt: '2025-01-01T00:00:00Z',
+            lastValidatedAt: '2025-01-15T12:00:00Z',
+          },
+        ])
+      )
+    );
+
+    await handleBrowse(createMockContext());
+
+    const embedData = mockEditReply.mock.calls[0][0].embeds[0].data;
+    expect(embedData.description).toContain('Routing: open');
+    expect(embedData.description).not.toContain('Added');
+  });
+
+  it('does not truncate the opted-out metadata line', async () => {
+    stub.listWalletKeys.mockResolvedValue(
+      makeOk(
+        mockListWalletKeysResponse([
+          {
+            provider: AIProvider.OpenRouter,
+            providerRoutingOptOut: true,
+            createdAt: '2025-01-01T00:00:00Z',
+            lastValidatedAt: '2025-01-15T12:00:00Z',
+          },
+        ])
+      )
+    );
+
+    await handleBrowse(createMockContext());
+
+    const embedData = mockEditReply.mock.calls[0][0].embeds[0].data;
+    const metadataLine = (embedData.description as string)
+      .split('\n')
+      .find((line: string) => line.includes('Routing: open'));
+    expect(metadataLine).toBeDefined();
+    expect(metadataLine?.endsWith('Routing: open')).toBe(true);
+    expect(metadataLine?.endsWith('…')).toBe(false);
+  });
+
+  it('shows the Added date and no routing text on a default OpenRouter row', async () => {
+    stub.listWalletKeys.mockResolvedValue(
+      makeOk(
+        mockListWalletKeysResponse([
+          {
+            provider: AIProvider.OpenRouter,
+            providerRoutingOptOut: false,
+            createdAt: '2025-01-01T00:00:00Z',
+          },
+        ])
+      )
+    );
+
+    await handleBrowse(createMockContext());
+
+    const embedData = mockEditReply.mock.calls[0][0].embeds[0].data;
+    expect(embedData.description).toContain('Added');
+    expect(embedData.description).not.toContain('Routing');
+  });
+
+  it('ignores providerRoutingOptOut on a non-OpenRouter row', async () => {
+    stub.listWalletKeys.mockResolvedValue(
+      makeOk(
+        mockListWalletKeysResponse([
+          {
+            provider: AIProvider.ZaiCoding,
+            providerRoutingOptOut: true,
+            createdAt: '2025-01-01T00:00:00Z',
+          },
+        ])
+      )
+    );
+
+    await handleBrowse(createMockContext());
+
+    const embedData = mockEditReply.mock.calls[0][0].embeds[0].data;
+    expect(embedData.description).toContain('Added');
+    expect(embedData.description).not.toContain('Routing');
+  });
+
   it('renders a populated lastValidatedAt as a relative Discord timestamp', async () => {
     stub.listWalletKeys.mockResolvedValue(
       makeOk(
