@@ -75,8 +75,10 @@ describe('extractTrailingFooter', () => {
     expect(extractTrailingFooter(`Reply\n${MODEL_LINE}\r`)).toBe(`\n${MODEL_LINE}`);
   });
 
-  it('extracts footer copies split by a blank line as one footer', () => {
-    expect(extractTrailingFooter(`Reply\n${MODEL_LINE}\n\n${MODEL_LINE}`)).toBe(`\n${MODEL_LINE}`);
+  it('ignores an earlier footer copy above a blank line', () => {
+    const freshLine = `-# ${BOT_FOOTER_TEXT.FRESH_MODE}`;
+
+    expect(extractTrailingFooter(`Reply\n${freshLine}\n\n${MODEL_LINE}`)).toBe(`\n${MODEL_LINE}`);
   });
 
   it('carries a reply whose own last line matches a footer pattern as footer', () => {
@@ -107,6 +109,14 @@ describe('extractTrailingFooter', () => {
     const freshLine = `-# ${BOT_FOOTER_TEXT.FRESH_MODE}`;
 
     expect(extractTrailingFooter(`Reply\n${MODEL_LINE}\n${freshLine}\n${MODEL_LINE}`)).toBe(
+      `\n${MODEL_LINE}\n${freshLine}`
+    );
+  });
+
+  it('orders a partial paste of a later kind before the sender block by sender rank (F then M F yields M F)', () => {
+    const freshLine = `-# ${BOT_FOOTER_TEXT.FRESH_MODE}`;
+
+    expect(extractTrailingFooter(`Reply\n${freshLine}\n${MODEL_LINE}\n${freshLine}`)).toBe(
       `\n${MODEL_LINE}\n${freshLine}`
     );
   });
@@ -218,6 +228,15 @@ describe('stripTrailingFooter', () => {
 
   it('strips footer copies split by a blank line', () => {
     expect(stripTrailingFooter(`Reply\n${MODEL_LINE}\n\n${MODEL_LINE}`)).toBe('Reply');
+  });
+});
+
+describe('stripTrailingFooter known limit', () => {
+  it('stops at a notice-only last block below a blank line (known limit)', () => {
+    const text = `Reply\n${MODEL_LINE}\n\n-# ⚠️ notice`;
+
+    expect(stripTrailingFooter(text)).toBe(text);
+    expect(endsInFooter(text)).toBe(false);
   });
 });
 
