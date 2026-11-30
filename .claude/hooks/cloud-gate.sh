@@ -9,6 +9,8 @@
 # Age is measured from the reading's as_of (when the meter was read), not the commit time.
 # --class implementation (the default) judges the published verdict; --class test-only judges week_pct against
 # the week hard stop (CLOUD_GATE_WEEK_STOP, else 98). cloud-guard.sh beside this script runs the gate per session.
+# A malformed CLOUD_GATE_WEEK_STOP or reading stop_pct refuses either class (fail closed). This repo registers no
+# SessionStart line for this script: it runs only through cloud-guard.sh.
 # Role on this repo: the judge, not the first gate. Deck-side cloud-launch gates every launch and pins this body's
 # digest; on the VM, cloud-guard.sh enforces this gate's verdict by denying every tool call of a refused session,
 # and passes --class from the launch prompt's `Launch class:` line.

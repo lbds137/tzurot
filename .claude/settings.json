@@ -92,11 +92,6 @@
           },
           {
             "type": "command",
-            "command": "[ \"${CLAUDE_CODE_REMOTE:-}\" = true ] || exit 0; cd \"${CLAUDE_PROJECT_DIR:-.}\" 2>/dev/null && [ -r .claude/hooks/cloud-gate.sh ] && bash .claude/hooks/cloud-gate.sh --session-start || true",
-            "timeout": 60
-          },
-          {
-            "type": "command",
             "command": "[ \"${CLAUDE_CODE_REMOTE:-}\" = true ] || exit 0; f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/cloud-guard.sh\"; [ -r \"$f\" ] || f=\"${CLOUD_GUARD_STATE:-/tmp/cloud-guard}/cloud-guard\"; [ -r \"$f\" ] && bash \"$f\" --session-start || true",
             "timeout": 30
           }
