@@ -26,7 +26,7 @@
     "@tzurot/cache-invalidation": "workspace:*",
     "@tzurot/clients": "workspace:*",
     "@tzurot/common-types": "workspace:*",
-    "bullmq": "^5.81.5",
+    "bullmq": "^5.81.6",
     "discord.js": "^14.28.1",
     "fflate": "^0.8.3",
     "ioredis": "^5.11.1",
