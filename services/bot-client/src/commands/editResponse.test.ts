@@ -473,6 +473,23 @@ describe('Edit Response — submit', () => {
     expect(mocks.editAssistantMessage).not.toHaveBeenCalled();
   });
 
+  it('repairs a stored reply that has a pasted footer when the user deletes the footer line', async () => {
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    const stored = `old\n${MODEL_LINE}`;
+    mocks.checkEditAssistantMessage.mockResolvedValue(okLookup(['m1'], undefined, stored));
+    const { interaction } = modalInteraction('old', [chunk('m1', stored)]);
+
+    await handleModal(interaction as never);
+
+    expect(mocks.checkEditAssistantMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.checkEditAssistantMessage).toHaveBeenCalledWith('m1', { content: 'old' });
+    expect(mocks.editAssistantMessage).toHaveBeenCalledWith('m1', {
+      content: 'old',
+      discordMessageIds: ['m1'],
+    });
+  });
+
   it('treats a submit whose only change is a pasted footer as unchanged', async () => {
     const wh = webhookStub();
     mocks.getWebhook.mockResolvedValue(wh);
