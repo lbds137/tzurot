@@ -1,9 +1,11 @@
 ---
 id: TASK-1601
 title: Reroll of a weigh-in reply sees messages posted after the original reply
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot
 created_date: '2026-11-28T23:22:00Z'
+updated_date: '2026-11-30T06:04:00Z'
 labels:
   - area:bot-client
   - size:M
