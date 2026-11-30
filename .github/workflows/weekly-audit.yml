@@ -123,14 +123,16 @@ jobs:
           # $? after a pipe is tee's status, not the aggregator's; PIPESTATUS[0] is the aggregator's.
           echo "exit_code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
 
-      # always(): a failed audit step still leaves a report worth keeping.
-      # This step is skipped when health-report.md is absent. When the report
-      # exists but the glob matches nothing, if-no-files-found: error fails THIS
-      # step, which the named step below turns into a job failure. A missing
-      # sidecar alone is caught by the post step's verdict-unknown exit.
+      # Runs whenever health-report.md exists (always(), so FAIL verdicts upload too);
+      # skipped when no report was written (the post step then posts "no report produced").
+      # An upload failure (e.g. artifact-service error) is isolated by continue-on-error and
+      # turned into the job failure by the named step below. A missing sidecar alone uploads a
+      # one-file artifact and is caught by the post step's verdict-unknown exit;
+      # if-no-files-found: error is defensive only, since the hashFiles gate guarantees a match.
       - name: Upload report artifact
         id: upload
         if: ${{ always() && hashFiles('health-report.md') != '' }}
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: weekly-audit-report
