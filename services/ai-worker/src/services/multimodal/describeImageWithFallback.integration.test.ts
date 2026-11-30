@@ -126,6 +126,7 @@ function makeAuthOptions(personality: LoadedPersonality): ResolveVisionConfigOpt
     apiKeyResolver: {
       resolveApiKey: vi.fn().mockResolvedValue({ apiKey: 'sk-integration', isGuestMode: false }),
       tryResolveUserKey: vi.fn().mockResolvedValue('sk-integration'),
+      resolveProviderRoutingOptOut: vi.fn().mockResolvedValue(false),
     } as unknown as ResolveVisionConfigOptions['apiKeyResolver'],
   };
 }
