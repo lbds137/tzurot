@@ -33,7 +33,7 @@ import { showModalWithTimeoutCatch } from '../utils/dashboard/showModalWithTimeo
 import { NOT_A_CHARACTER_MESSAGE } from '../utils/messageCharacterLookup.js';
 import { buildEditedChunks } from '../utils/editResponse/chunkPlan.js';
 import { applyEditedChunks } from '../utils/editResponse/discordEdit.js';
-import { extractTrailingFooter } from '../utils/editResponse/footer.js';
+import { extractTrailingFooter, stripTrailingFooter } from '../utils/editResponse/footer.js';
 import { fetchLiveChunks, resolveTarget } from '../utils/editResponse/liveTarget.js';
 import { memoryPreflightMessage } from '../utils/editResponse/memoryPreflight.js';
 import { CATALOG } from '../ux/catalog/catalog.js';
@@ -97,7 +97,9 @@ async function handleSubmit(interaction: ModalSubmitInteraction): Promise<void> 
   }
   const { channelId, messageId } = parsed;
 
-  const newText = interaction.fields.getTextInputValue(CONTENT_INPUT_ID);
+  // A footer pasted from the live message is not reply text: strip it before any
+  // check, so the save and the unchanged-compare both see the reply alone.
+  const newText = stripTrailingFooter(interaction.fields.getTextInputValue(CONTENT_INPUT_ID));
   if (newText.trim().length === 0) {
     await replySpec(interaction, CATALOG.error.validation(EMPTY_MESSAGE));
     return;

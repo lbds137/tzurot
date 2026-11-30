@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { BOT_FOOTER_TEXT, buildModelFooterText } from '@tzurot/common-types/constants/discord';
-import { extractTrailingFooter } from './footer.js';
+import { extractTrailingFooter, stripTrailingFooter } from './footer.js';
 
 const MODEL_LINE = `-# ${buildModelFooterText('anthropic/claude-x', 'https://openrouter.ai/anthropic/claude-x', {})}`;
 
@@ -70,5 +70,45 @@ describe('extractTrailingFooter', () => {
     const content = `Reply\n${MODEL_LINE}`;
 
     expect(extractTrailingFooter(content)).toBe(extractTrailingFooter(content));
+  });
+
+  it('collapses a doubled footer block to one copy, keeping the last', () => {
+    const block = `${MODEL_LINE}\n-# ${BOT_FOOTER_TEXT.INCOGNITO_MODE}`;
+
+    expect(extractTrailingFooter(`Reply\n${block}\n${block}`)).toBe(`\n${block}`);
+  });
+});
+
+describe('stripTrailingFooter', () => {
+  const INCOGNITO_LINE = `-# ${BOT_FOOTER_TEXT.INCOGNITO_MODE}`;
+
+  it('removes a pasted model footer, leaving the reply text only', () => {
+    expect(stripTrailingFooter(`Reply text\n${MODEL_LINE}`)).toBe('Reply text');
+  });
+
+  it('removes a pasted footer and a trailing newline', () => {
+    expect(stripTrailingFooter(`Reply text\n${MODEL_LINE}\n`)).toBe('Reply text');
+  });
+
+  it('returns text with no trailing footer identical, trailing newline included', () => {
+    const text = 'Reply with no footer.\n';
+
+    expect(stripTrailingFooter(text)).toBe(text);
+  });
+
+  it('returns an empty string for a footer-only submission', () => {
+    expect(stripTrailingFooter(`${MODEL_LINE}\n${INCOGNITO_LINE}`)).toBe('');
+  });
+
+  it('leaves a footer-looking line in the middle of the text alone', () => {
+    const text = `${INCOGNITO_LINE}\nmore text after it`;
+
+    expect(stripTrailingFooter(text)).toBe(text);
+  });
+
+  it('strips a doubled pasted footer block wholly', () => {
+    const block = `${MODEL_LINE}\n${INCOGNITO_LINE}`;
+
+    expect(stripTrailingFooter(`Reply text\n${block}\n${block}`)).toBe('Reply text');
   });
 });
