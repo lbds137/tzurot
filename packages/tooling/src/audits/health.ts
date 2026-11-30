@@ -188,7 +188,8 @@ const STATUS_ICON = { ok: '✅', warn: '⚠️', fail: '❌' } as const;
 /**
  * Render the consolidated report. Markdown-flavored plain text — readable in
  * a terminal AND saved as the `--report-file` run artifact by the weekly
- * workflow (Discord gets only a one-line pointer built from the sidecar).
+ * workflow (Discord gets only a short pointer, one message of at most two
+ * lines, built from the sidecar).
  */
 export function formatHealthReport(report: HealthReport, measuredRef?: string): string {
   const lines: string[] = [];
