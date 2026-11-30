@@ -167,7 +167,9 @@ run_python_checks() {
 # the cloud suite does not run voice-engine ruff/mypy/pytest, and
 # guard:workflow-sync decides from the merge target rather than the tree and
 # fails open on the cloud VM (packages/tooling/src/dev/check-workflow-sync.ts),
-# so a cloud stamp cannot vouch for it.
+# so a cloud stamp cannot vouch for it. A new blocking check added to steps 4-11
+# must also run under `scripts.quality` or `pnpm test`, or be added to the stamped
+# arm, or a stamped push skips it silently.
 if [ "$CLOUD_VERDICT" = stamped ]; then
     echo "${GREEN}A green cloud suite run covered this exact tree - skipping build, lint, test and guard steps${NC}"
     echo "Running workflow-sync guard..."

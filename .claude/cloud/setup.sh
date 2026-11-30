@@ -14,11 +14,22 @@
 # Exit 0 = the env file was written (everything after it is best effort and reported);
 # 1 = setup could not reach the env-file step (cwd, node provision, pnpm activation,
 # temp file or write failure);
-# 2 = refused (the local host's hostname). Every failure inside exit 0 prints a line
+# 2 = refused (CLOUD_SETUP_VM unset, an existing .env this script did not write, or the
+# local host's hostname). Every failure inside exit 0 prints a line
 # the report must carry: MISSING / STILL MISSING, install FAILED, git FAILED.
 set -u
 cd -- "$(dirname -- "$0")/../.." || { echo "cloud setup: can't reach the repo root from $0" >&2; exit 1; }
 envf=${CLOUD_ENV_FILE:-/tmp/cloud-env.sh}
+# Refusals, in order. Setup sudo-installs packages, creates a Postgres superuser and writes .env, so it
+# runs only where the VM flag is set, and (like the node prefix, which setup only replaces when its marker
+# is present) only replaces a .env it wrote itself: a developer's real .env carries no marker.
+envmarker='# written by .claude/cloud/setup.sh for a cloud VM'
+if [ "${CLOUD_SETUP_VM:-}" != 1 ]; then
+  echo "cloud setup: refusing: CLOUD_SETUP_VM=1 is not set (step0.md sets it on the cloud VM)" >&2; exit 2
+fi
+if { [ -e .env ] || [ -L .env ]; } && [ "$(head -n 1 .env 2>/dev/null)" != "$envmarker" ]; then
+  echo "cloud setup: refusing: .env exists and was not written by this script (it would be overwritten)" >&2; exit 2
+fi
 local_host=${CLOUD_SETUP_LOCAL_HOST:-steamdeck}   # set it to this machine's name to run the body elsewhere
 case "$(uname -n)" in "$local_host") echo "cloud setup: refusing on the Deck ($(uname -n))" >&2; exit 2 ;; esac
 
@@ -207,7 +218,7 @@ echo "== .env"
 if git check-ignore -q .env; then
   # DATABASE_URL and REDIS_URL are pinned in .env too, so the tooling resolves the VM's values whichever
   # of the process env or .env it reads first (not verified which wins).
-  if cp .env.example .env \
+  if { printf '%s\n' "$envmarker"; cat .env.example; } > .env \
     && sed -i -E 's/^(BOT_OWNER_ID|DISCORD_CLIENT_ID|GUILD_ID)=.*/\1=100000000000000000/' .env \
     && sed -i -E "s|^DATABASE_URL=.*|DATABASE_URL=$db_url|; s|^REDIS_URL=.*|REDIS_URL=redis://localhost:6379|" .env; then
     grep -q '^REDIS_IP_FAMILY=' .env || echo 'REDIS_IP_FAMILY=4' >> .env
