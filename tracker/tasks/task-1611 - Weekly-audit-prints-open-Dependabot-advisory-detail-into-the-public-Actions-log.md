@@ -3,11 +3,10 @@ id: TASK-1611
 title: >-
   Weekly audit prints open Dependabot advisory detail into the public Actions
   log
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-11-30T00:15:00Z'
-updated_date: '2026-11-30T16:16:00Z'
+updated_date: '2026-11-30T21:03:00Z'
 labels:
   - area:ci
   - size:S
