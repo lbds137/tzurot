@@ -3,14 +3,14 @@ id: TASK-504
 title: >-
   health:post-webhook: inter-chunk pacing / 429 handling if the report outgrows
   a few chunks
-status: To Do
+status: Done
 assignee: []
-created_date: '2026-08-10 11:30'
-updated_date: '2026-09-04 19:39'
+created_date: 2026-08-10 11:30
+updated_date: '2026-11-30T00:46:00Z'
 labels:
-  - 'area:tooling'
-  - 'size:S'
-  - 'state:observable'
+  - area:tooling
+  - size:S
+  - state:observable
 dependencies: []
 priority: low
 ordinal: 504000

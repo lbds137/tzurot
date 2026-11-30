@@ -481,6 +481,67 @@ describe('runHealthWebhookPost', () => {
     expect(new URL(url).searchParams.getAll('thread_id')).toEqual([envThreadId]);
   });
 
+  it('passes an AbortSignal to fetch so a request can be bounded', async () => {
+    await runHealthWebhookPost();
+
+    const [, init] = mockFetch.mock.calls[0] as [string, RequestInit];
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+    expect(init.signal?.aborted).toBe(false);
+  });
+
+  describe('request timeout', () => {
+    // Mirrors REQUEST_TIMEOUT_MS in the module (private there).
+    const REQUEST_TIMEOUT_MS = 15_000;
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** A fetch that never answers and rejects with the signal's reason when it aborts. */
+    function hangUntilAborted(_url: string, init?: RequestInit): Promise<Response> {
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+      });
+    }
+
+    it('fails with exit 1 and a failure log when the POST hangs past the timeout', async () => {
+      mockFetch.mockImplementation(hangUntilAborted);
+
+      const run = runHealthWebhookPost();
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS - 1);
+      expect(process.exitCode).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      await run;
+
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(process.exitCode).toBe(1);
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringContaining('Failed to post health pointer to Discord')
+      );
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('timed out'));
+    });
+
+    it('gives each 429 retry attempt its own fresh signal', async () => {
+      mockFetch.mockResolvedValueOnce(jsonResponse(429, { 'Retry-After': '1' }));
+      mockFetch.mockImplementationOnce(hangUntilAborted);
+
+      const run = runHealthWebhookPost();
+      // 1s retry wait, then the second attempt hangs for its own full timeout.
+      await vi.advanceTimersByTimeAsync(1000 + REQUEST_TIMEOUT_MS);
+      await run;
+
+      const signals = mockFetch.mock.calls.map(call => (call[1] as RequestInit).signal);
+      expect(signals).toHaveLength(2);
+      expect(signals[0]).not.toBe(signals[1]);
+      expect(process.exitCode).toBe(1);
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('timed out'));
+    });
+  });
+
   /**
    * Fake timers are scoped to this block only: the retry path is the only one
    * that waits, and converting the whole file would put every other case on a
