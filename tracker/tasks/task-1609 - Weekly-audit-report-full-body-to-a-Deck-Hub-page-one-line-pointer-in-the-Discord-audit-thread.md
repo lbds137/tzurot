@@ -3,10 +3,11 @@ id: TASK-1609
 title: >-
   Weekly audit report: full body to a Deck Hub page, one-line pointer in the
   Discord audit thread
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot-b
 created_date: '2026-11-29T19:48:00Z'
-updated_date: '2026-11-29T22:42:00Z'
+updated_date: '2026-11-30T00:11:00Z'
 labels:
   - area:tooling
   - size:M
