@@ -81,7 +81,8 @@ export function parseHealthSummary(raw: string): HealthSummaryJson | null {
   if (candidate.measuredRef !== null && typeof candidate.measuredRef !== 'string') {
     return null;
   }
-  if (!Array.isArray(candidate.tools)) {
+  // A run always has tools, so an empty roster is a malformed (hollow) sidecar.
+  if (!Array.isArray(candidate.tools) || candidate.tools.length === 0) {
     return null;
   }
   for (const row of candidate.tools as unknown[]) {

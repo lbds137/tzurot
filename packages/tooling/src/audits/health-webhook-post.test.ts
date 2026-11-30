@@ -16,6 +16,7 @@ vi.mock('chalk', () => ({
 import { readFileSync } from 'node:fs';
 import {
   formatAuditPointer,
+  formatNoReportPointer,
   formatUnknownPointer,
   runHealthWebhookPost,
 } from './health-webhook-post.js';
@@ -175,6 +176,14 @@ describe('formatUnknownPointer', () => {
   });
 });
 
+describe('formatNoReportPointer', () => {
+  it('is a single line naming the missing report, with the run link wrapped in <>', () => {
+    expect(formatNoReportPointer(RUN_URL)).toBe(
+      `Audit health: ❓ no report produced (the audit step failed before writing it) · run: <${RUN_URL}>`
+    );
+  });
+});
+
 describe('runHealthWebhookPost', () => {
   let mockFetch: ReturnType<typeof vi.fn>;
   let logSpy: ReturnType<typeof vi.spyOn>;
@@ -267,25 +276,78 @@ describe('runHealthWebhookPost', () => {
   });
 
   it.each(['not-a-url', 'http://hub.example.test/audit'])(
-    'exits 1 without posting when DISCORD_AUDIT_REPORT_URL is not an https URL (%s)',
+    'posts the pointer without a report link, then exits 1, when DISCORD_AUDIT_REPORT_URL is not an https URL (%s)',
     async value => {
       process.env.DISCORD_AUDIT_REPORT_URL = value;
 
       await runHealthWebhookPost();
 
-      expect(mockFetch).not.toHaveBeenCalled();
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      const { content } = bodyOf(mockFetch.mock.calls[0]);
+      expect(content).toContain('Audit health: ✅ OK');
+      expect(content).not.toContain('report:');
       expect(process.exitCode).toBe(1);
       expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('DISCORD_AUDIT_REPORT_URL'));
     }
   );
 
-  it('never logs the report URL value', async () => {
+  it('never logs an invalid report URL value', async () => {
     process.env.DISCORD_AUDIT_REPORT_URL = 'http://secret-host.example.test/x';
 
     await runHealthWebhookPost();
 
     const logged = [...logSpy.mock.calls, ...errorSpy.mock.calls].flat().join('\n');
     expect(logged).not.toContain('secret-host');
+  });
+
+  describe('a valid report URL never reaches the logs', () => {
+    const SECRET_HOST = 'secret-hub.example.test';
+
+    function loggedText(): string {
+      return [...logSpy.mock.calls, ...errorSpy.mock.calls].flat().join('\n');
+    }
+
+    beforeEach(() => {
+      process.env.DISCORD_AUDIT_REPORT_URL = `https://${SECRET_HOST}/x`;
+    });
+
+    it('on a successful post', async () => {
+      await runHealthWebhookPost();
+
+      expect(bodyOf(mockFetch.mock.calls[0]).content).toContain(SECRET_HOST);
+      expect(loggedText()).not.toContain(SECRET_HOST);
+    });
+
+    it('on a 500 response', async () => {
+      mockFetch.mockResolvedValue(jsonResponse(500));
+
+      await runHealthWebhookPost();
+
+      expect(process.exitCode).toBe(1);
+      expect(loggedText()).not.toContain(SECRET_HOST);
+    });
+
+    it('on a timeout', async () => {
+      vi.useFakeTimers();
+      try {
+        mockFetch.mockImplementation(
+          (_url: string, init?: RequestInit) =>
+            new Promise((_resolve, reject) => {
+              init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+            })
+        );
+
+        const run = runHealthWebhookPost();
+        await vi.advanceTimersByTimeAsync(15_000);
+        await run;
+
+        expect(process.exitCode).toBe(1);
+        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('timed out'));
+        expect(loggedText()).not.toContain(SECRET_HOST);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   it('does not fetch when DISCORD_AUDIT_WEBHOOK_URL is unset (exit-0 degrade)', async () => {
@@ -298,7 +360,7 @@ describe('runHealthWebhookPost', () => {
     expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('not configured'));
   });
 
-  it('is an exit-0 no-op when both the report and its sidecar are missing', async () => {
+  it('is an exit-0 no-op when both the report and its sidecar are missing outside a run', async () => {
     mockFiles({});
 
     await runHealthWebhookPost();
@@ -306,6 +368,32 @@ describe('runHealthWebhookPost', () => {
     expect(mockFetch).not.toHaveBeenCalled();
     expect(process.exitCode).toBeUndefined();
     expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('nothing to post'));
+  });
+
+  it('posts a "no report produced" line and exits 1 when both files are missing inside a run', async () => {
+    mockFiles({});
+    setRunEnv();
+
+    await runHealthWebhookPost();
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    const { content } = bodyOf(mockFetch.mock.calls[0]);
+    expect(content).toContain('no report produced');
+    expect(content).toContain(`<${RUN_URL}>`);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('posts "verdict unknown" and exits 1 when the sidecar has an empty tools list', async () => {
+    mockFiles({
+      'health-report.md': '## Audit health\n',
+      'health-report.md.json': JSON.stringify(summaryOf({ tools: [] })),
+    });
+
+    await runHealthWebhookPost();
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(bodyOf(mockFetch.mock.calls[0]).content).toContain('verdict unknown');
+    expect(process.exitCode).toBe(1);
   });
 
   it('posts "verdict unknown" and exits 1 when the sidecar is missing but the report exists', async () => {
