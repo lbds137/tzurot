@@ -3,11 +3,10 @@ id: TASK-1607
 title: >-
   Adopt cloud tests: write .claude/cloud/suite.md and get the Tzurot suite 100%
   green on the cloud VM
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-11-29T17:52:00Z'
-updated_date: '2026-11-30T02:29:00Z'
+updated_date: '2026-11-30T05:52:00Z'
 labels:
   - area:tooling
   - size:L
