@@ -107,6 +107,31 @@ describe('processTtsRegenerateJob', () => {
     expect(mockSynthesize).not.toHaveBeenCalled();
   });
 
+  it('skips when no cascade resolver is configured (fails closed)', async () => {
+    const deps = { ...makeDeps(), cascadeResolver: undefined };
+
+    const result = await processTtsRegenerateJob(makeJob(), deps);
+
+    expect(result).toEqual({ requestId: 'req-regen-1', success: true, status: 'skipped' });
+    expect(mockSynthesize).not.toHaveBeenCalled();
+  });
+
+  it('does not block regeneration when Voice Response Mode is voice-only', async () => {
+    const deps = makeDeps({ voiceResponseMode: 'voice-only' });
+    mockSynthesize.mockResolvedValue({
+      key: 'tts-audio:tts-regenerate-job-1',
+      audioSize: 1,
+      contentType: 'audio/ogg',
+      providerUsed: 'mistral',
+      usedFallback: false,
+    });
+
+    const result = await processTtsRegenerateJob(makeJob(), deps);
+
+    expect(result.status).toBe('regenerated');
+    expect(mockSynthesize).toHaveBeenCalledTimes(1);
+  });
+
   it('passes the job channelId to the cascade and skips on a channel-scoped never', async () => {
     const deps = makeDeps();
     const resolveOverrides = (

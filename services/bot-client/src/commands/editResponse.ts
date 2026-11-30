@@ -46,9 +46,9 @@ import {
   type RegenTarget,
 } from '../utils/editResponse/ttsRegen.js';
 import { CATALOG } from '../ux/catalog/catalog.js';
+import type { MessageSpec } from '../ux/catalog/types.js';
 import { classifyGatewayFailure } from '../ux/catalog/classify.js';
 import { replySpec, replySpecSafe } from '../ux/render/reply.js';
-import type { MessageSpec } from '../ux/catalog/types.js';
 
 const logger = createLogger('edit-response');
 

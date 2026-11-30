@@ -162,7 +162,7 @@ export const GATEWAY_TIMEOUTS = {
    *  outwaits the gateway instead of aborting while it's still succeeding. Pair
    *  with a route's `externalCallBudgetMs`; the manifest test enforces the gap. */
   EXTERNAL_PROVIDER: 40_000,
-  /** Bot-client wall for the Edit Response TTS-regeneration long-poll. The
+  /** Bot-client wall for the Edit Response / reroll TTS-regeneration long-poll. The
    *  gateway handler waits on the TTS BullMQ job for up to TIMEOUTS.JOB_WAIT
    *  (600s, common-types/constants/timing); TTS's own worst case is
    *  TTS_MAX_TOTAL_MS (300s) plus queue wait, so the client budget sits well
