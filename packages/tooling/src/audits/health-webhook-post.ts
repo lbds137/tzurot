@@ -12,7 +12,7 @@
  * not a bash one-liner.
  */
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import chalk from 'chalk';
 import { parseHealthSummary, type HealthSummaryJson } from './health-report-file.js';
 
@@ -230,7 +230,7 @@ function readSummary(filePath: string): SummaryRead {
     }
   }
   try {
-    readFileSync(filePath, 'utf-8');
+    statSync(filePath);
     return { kind: 'unknown' };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
