@@ -11,7 +11,10 @@
 # the last of a repeated key wins and a trailing CR, an inline comment,
 # surrounding whitespace and one layer of surrounding quotes are stripped from
 # the .env value, and whether an on-value reaches child processes normalised to 1
-# (an off-value must leave none exported). `pnpm` and `uv`
+# (an off-value must leave none exported), and what the cloud-suite verdict
+# (cloud-stamp-push-gate.sh, fed git's stdin ref lines) skips: everything for a
+# cloud-test/* scratch push, steps 4-11 for a stamped tree (the Python arm
+# still runs), nothing for an unstamped tree. `pnpm` and `uv`
 # are stubbed to log their arguments, so the probe does not run the real gates
 # and cannot tell whether build, lint, test, ruff, mypy or pytest pass. `nproc`
 # is stubbed too (prints 8) in the shared stub dir, so in EVERY case the
@@ -36,6 +39,7 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd "$SCRIPT_DIR/../.." && pwd)
 HOOK_SRC="$REPO_ROOT/.husky/pre-push"
 TRACKER_SRC="$REPO_ROOT/.claude/hooks/tracker-dirty-push-gate.sh"
+CLOUD_SRC="$REPO_ROOT/.claude/hooks/cloud-stamp-push-gate.sh"
 
 TMPDIR_PROBE=$(mktemp -d)
 cleanup() { rm -rf "$TMPDIR_PROBE"; }
@@ -71,6 +75,7 @@ build_repo() {
     mkdir -p "$repo/.husky" "$repo/.claude/hooks"
     cp "$HOOK_SRC" "$repo/.husky/pre-push"
     cp "$TRACKER_SRC" "$repo/.claude/hooks/tracker-dirty-push-gate.sh"
+    cp "$CLOUD_SRC" "$repo/.claude/hooks/cloud-stamp-push-gate.sh"
     git -C "$repo" init -q
     git -C "$repo" config user.email probe@example.invalid
     git -C "$repo" config user.name probe
@@ -101,7 +106,7 @@ check() {
     build_repo "$repo" "$file"
 
     local rc=0
-    (cd "$repo" && PATH="$STUB_DIR:$PATH" PNPM_STUB_LOG="$log" sh .husky/pre-push) >"$out" 2>&1 || rc=$?
+    (cd "$repo" && PATH="$STUB_DIR:$PATH" PNPM_STUB_LOG="$log" sh .husky/pre-push </dev/null) >"$out" 2>&1 || rc=$?
     touch "$log"
 
     local turbo_line
@@ -174,7 +179,7 @@ check_worktree_env() {
     local rc=0
     local env_arg=(-u LOW_RESOURCE_MODE)
     [ -z "$env_value" ] || env_arg=("LOW_RESOURCE_MODE=$env_value")
-    (cd "$wt" && env "${env_arg[@]}" PATH="$STUB_DIR:$PATH" PNPM_STUB_LOG="$log" sh .husky/pre-push) >"$out" 2>&1 || rc=$?
+    (cd "$wt" && env "${env_arg[@]}" PATH="$STUB_DIR:$PATH" PNPM_STUB_LOG="$log" sh .husky/pre-push </dev/null) >"$out" 2>&1 || rc=$?
     touch "$log"
 
     local turbo_line
@@ -201,6 +206,67 @@ check_worktree_env() {
         fail=1
     fi
 }
+
+# check_cloud LABEL FILE STAMP REFTYPE WANT
+#   Pushes HEAD of a fixture whose one change is FILE, feeding git's pre-push
+#   stdin line for REFTYPE: scratch (remote ref refs/heads/cloud-test/probe) or
+#   branch (refs/heads/fix/probe). STAMP: yes (a valid stamp row for HEAD's
+#   tree, repo name = the fixture dir's basename) | no (a row for another tree).
+#   WANT: skipall (exit 0, the pnpm/uv stub never called) | pyonly (no turbo,
+#   env-example guard and ruff ran) | jsskip (no turbo, no ruff; env-example
+#   guard ran) | full (turbo ran).
+check_cloud() {
+    local label="$1" file="$2" stamp="$3" reftype="$4" want="$5"
+    n=$((n + 1))
+    local repo="$TMPDIR_PROBE/case-$n"
+    local log="$TMPDIR_PROBE/case-$n.pnpm.log"
+    local out="$TMPDIR_PROBE/case-$n.out"
+    local sf="$TMPDIR_PROBE/case-$n.stamp.tsv"
+    build_repo "$repo" "$file"
+    local head tree rref
+    head=$(git -C "$repo" rev-parse HEAD)
+    tree=$(git -C "$repo" rev-parse 'HEAD^{tree}')
+    if [ "$stamp" = yes ]; then
+        printf '%s\t%s\t%s\t%s\n' "$tree" "case-$n" run-1 2026-11-29T01:02:03Z >"$sf"
+    else
+        printf '%s\t%s\t%s\t%s\n' "$(git -C "$repo" rev-parse 'HEAD~1^{tree}')" "case-$n" run-1 2026-11-29T01:02:03Z >"$sf"
+    fi
+    if [ "$reftype" = scratch ]; then rref=refs/heads/cloud-test/probe; else rref=refs/heads/fix/probe; fi
+
+    local rc=0
+    (cd "$repo" && printf 'refs/heads/fix/probe %s %s 0000000000000000000000000000000000000000\n' "$head" "$rref" \
+        | CLOUD_TEST_STAMP_FILE="$sf" PATH="$STUB_DIR:$PATH" PNPM_STUB_LOG="$log" sh .husky/pre-push) >"$out" 2>&1 || rc=$?
+    touch "$log"
+
+    local ok=0
+    case "$want" in
+        skipall) [ ! -s "$log" ] && ok=1 ;;
+        pyonly) ! grep -q turbo "$log" && grep -q 'ops guard:env-example' "$log" && grep -q 'ruff check' "$log" && ok=1 ;;
+        jsskip) ! grep -q turbo "$log" && ! grep -q 'knip:dead' "$log" && ! grep -q depcruise "$log" \
+            && ! grep -q 'ruff check' "$log" && grep -q 'ops guard:env-example' "$log" && ok=1 ;;
+        full) grep -qF 'turbo run build lint test' "$log" && grep -q depcruise "$log" && ok=1 ;;
+    esac
+
+    if [ "$rc" = 0 ] && [ "$ok" = 1 ]; then
+        echo "ok: $label"
+    else
+        echo "FAIL [exit=$rc want=0 | want=$want ok=$ok]: $label"
+        sed 's/^/     log: /' "$log"
+        sed 's/^/     out: /' "$out"
+        fail=1
+    fi
+}
+
+check_cloud "a cloud-test scratch push skips every check" \
+    "services/x/src/a.ts" no scratch skipall
+check_cloud "a stamped code push skips the JS gates but keeps the 1c guard" \
+    "services/x/src/a.ts" yes branch jsskip
+check_cloud "a stamped Python push still runs the Python checks, no turbo" \
+    "services/voice-engine/server.py" yes branch pyonly
+check_cloud "an unstamped code push runs the full gate" \
+    "services/x/src/a.ts" no branch full
+check_cloud "an unstamped Python push runs the full gate" \
+    "services/voice-engine/server.py" no branch full
 
 check "package tsconfig takes the code path, filtered" \
     "packages/x/tsconfig.json" full filter

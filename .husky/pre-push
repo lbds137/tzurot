@@ -8,6 +8,22 @@ NC='\033[0m'
 
 echo "Running pre-push checks..."
 
+# 0. Cloud-suite verdict. git feeds one "<local ref> <local sha> <remote ref>
+# <remote sha>" line per ref on stdin; capture it once and let the hook script
+# classify it as scratch | stamped | none. A missing or failing script means
+# none: fall toward the full local gate, never toward skipping it.
+PUSH_REFS=$(cat)
+CLOUD_VERDICT=$(printf '%s\n' "$PUSH_REFS" | .claude/hooks/cloud-stamp-push-gate.sh 2>/dev/null) || CLOUD_VERDICT=none
+case "$CLOUD_VERDICT" in scratch | stamped) ;; *) CLOUD_VERDICT=none ;; esac
+
+# An untested push is allowed only to cloud-test/* scratch refs, where a cloud
+# VM runs the suite (TASK-1607). Before the branch-name check: cloud-test/ is
+# not a valid branch prefix there.
+if [ "$CLOUD_VERDICT" = scratch ]; then
+    echo "${YELLOW}Push targets cloud-test/* scratch refs only - the cloud VM runs the suite, skipping all checks${NC}"
+    exit 0
+fi
+
 # 1. Validate branch name (skip for main/develop/scratch)
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
 if [ "$BRANCH" != "develop" ] && [ "$BRANCH" != "main" ]; then
@@ -114,6 +130,45 @@ elif [ -z "$CODE_FILES" ] && [ -z "$PYTHON_FILES" ]; then
         exit 1
     fi
     echo "${GREEN}Only documentation/config files changed - skipping build and tests${NC}"
+    exit 0
+fi
+
+# Python quality checks (step 12). Defined here so the stamped path below and
+# step 12 share one body; reads PYTHON_FILES at call time. Returns non-zero on
+# the first failing check.
+run_python_checks() {
+    [ -n "$PYTHON_FILES" ] || return 0
+    if ! command -v uv >/dev/null 2>&1; then
+        echo "${RED}uv not found on PATH — install it via mise (mise use -g uv) before pushing.${NC}"
+        return 1
+    fi
+    echo "Running Python quality checks (ruff + mypy + pytest)..."
+    UV_RUN="uv run --no-project --with-requirements requirements-dev.txt --"
+    if ! (cd services/voice-engine && $UV_RUN ruff check .); then
+        echo "${RED}Python linting (ruff) failed!${NC}"
+        return 1
+    fi
+    if ! (cd services/voice-engine && $UV_RUN mypy --strict server.py tests/); then
+        echo "${RED}Python type checking (mypy) failed!${NC}"
+        return 1
+    fi
+    # Pytest runs here, not only in CI, so a test that leans on a host binary
+    # (ffmpeg, say) fails before the push rather than after it.
+    if ! (cd services/voice-engine && $UV_RUN python3 -m pytest tests/ -q); then
+        echo "${RED}Python tests (pytest) failed!${NC}"
+        return 1
+    fi
+}
+
+# 3b. A green cloud suite run covered this exact tree (stamped verdict): its
+# `pnpm test` + `pnpm quality` cover steps 4-11 (the JS build, lint, test,
+# typecheck:spec, cpd, guards, knip:dead, surface, ratchets, depcruise). The
+# cloud suite does not run voice-engine ruff/mypy/pytest, so the Python arm
+# stays local.
+if [ "$CLOUD_VERDICT" = stamped ]; then
+    echo "${GREEN}A green cloud suite run covered this exact tree - skipping build, lint, test and guard steps${NC}"
+    run_python_checks || exit 1
+    echo "${GREEN}All pre-push checks passed!${NC}"
     exit 0
 fi
 
@@ -372,27 +427,6 @@ if ! pnpm depcruise; then
 fi
 
 # 12. Run Python quality checks if Python files changed
-if [ -n "$PYTHON_FILES" ]; then
-    if ! command -v uv >/dev/null 2>&1; then
-        echo "${RED}uv not found on PATH — install it via mise (mise use -g uv) before pushing.${NC}"
-        exit 1
-    fi
-    echo "Running Python quality checks (ruff + mypy + pytest)..."
-    UV_RUN="uv run --no-project --with-requirements requirements-dev.txt --"
-    if ! (cd services/voice-engine && $UV_RUN ruff check .); then
-        echo "${RED}Python linting (ruff) failed!${NC}"
-        exit 1
-    fi
-    if ! (cd services/voice-engine && $UV_RUN mypy --strict server.py tests/); then
-        echo "${RED}Python type checking (mypy) failed!${NC}"
-        exit 1
-    fi
-    # Pytest runs here, not only in CI, so a test that leans on a host binary
-    # (ffmpeg, say) fails before the push rather than after it.
-    if ! (cd services/voice-engine && $UV_RUN python3 -m pytest tests/ -q); then
-        echo "${RED}Python tests (pytest) failed!${NC}"
-        exit 1
-    fi
-fi
+run_python_checks || exit 1
 
 echo "${GREEN}All pre-push checks passed!${NC}"
