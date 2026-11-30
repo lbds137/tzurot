@@ -114,6 +114,12 @@ export const HOOK_PROBES: HookProbeEntry[] = [
     probe: '.claude/hooks/tracker-dirty-push-gate.probe.sh',
   },
   {
+    // Pre-push cloud-suite verdict (scratch | stamped | none); like the tracker
+    // gate above, the decision logic lives here so .husky/pre-push stays a composer.
+    hook: '.claude/hooks/cloud-stamp-push-gate.sh',
+    probe: '.claude/hooks/cloud-stamp-push-gate.probe.sh',
+  },
+  {
     hook: '.claude/hooks/session-start.sh',
     probe: '.claude/hooks/session-start.probe.sh',
   },
