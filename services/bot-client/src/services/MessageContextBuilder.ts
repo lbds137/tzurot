@@ -191,11 +191,14 @@ export class MessageContextBuilder {
       'Fetching extended context from Discord'
     );
 
-    // Chat mode anchors on the user's NEW message and reads the history
-    // BEFORE it. Weigh-in ("read the room") anchors on the latest existing
-    // message, which IS part of the room — so it must be INCLUDED, not
-    // excluded. Omitting `before` fetches the most recent N (anchor and all).
-    const fetchBefore = options.isWeighInMode === true ? undefined : message.id;
+    // Three cases. Chat anchors on the user's NEW message and reads BEFORE it
+    // (`before = message.id`). A plain weigh-in ("read the room") anchors on the
+    // latest existing message, which IS part of the room, so it is included:
+    // no `before`, the most recent N. A weigh-in reroll reads BEFORE the old
+    // reply's earliest chunk (`liveFetchBefore`), so the room is as it stood
+    // when that reply was posted. `liveFetchBefore` is honoured only in weigh-in
+    // mode; chat always anchors on the trigger message.
+    const fetchBefore = options.isWeighInMode === true ? options.liveFetchBefore : message.id;
 
     const liveFetch = await this.channelFetcher.fetchRecentMessages(
       message.channel as FetchableChannel,
@@ -217,9 +220,9 @@ export class MessageContextBuilder {
       }
     );
 
-    // A weigh-in fetch includes the room's latest message; a reroll names the
-    // reply it replaces so the model never reads it. Triggered rerolls need no
-    // exclusion here because `before: message.id` already cuts the old reply.
+    // The exclusion list is belt-and-braces for a weigh-in reroll, whose
+    // `liveFetchBefore` already cuts the old reply. Triggered rerolls need none
+    // because `before: message.id` cuts it.
     const fetchResult = excludeFetchedMessages(liveFetch, options.excludeDiscordMessageIds);
 
     // Capture the raw envelope snapshot of the fetched messages for the worker
@@ -262,8 +265,9 @@ export class MessageContextBuilder {
           message.channel.id,
           personality.id,
           // The sync's delete window is bounded by the fetch's own `before` id
-          // in chat mode. A weigh-in fetch is unbounded and sends no anchor, so
-          // the gateway bounds the window at the newest observed message
+          // (chat: the anchor; weigh-in reroll: the old reply's earliest chunk).
+          // A plain weigh-in fetch is unbounded and sends no anchor, so the
+          // gateway bounds the window at the newest observed message
           // (applyDeletes' newest-observed fallback): a message deleted after
           // the snapshot's newest message is caught by a later snapshot that
           // spans it, with no clock dependency.

@@ -11,6 +11,7 @@ import {
   type RerollRecoveryDeps,
 } from './rerollRecovery.js';
 import { sha256Hex } from '@tzurot/common-types/utils/sha256Hex';
+import { createStatefulRerollRedis } from '../../test/mocks/rerollRedis.mock.js';
 import {
   REROLL_INFLIGHT_MIN_AGE_MS,
   REROLL_INFLIGHT_TTL_MS,
@@ -50,42 +51,6 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
     }),
   };
 });
-
-/** Redis with MULTI over one shared map (no interleaving, like the real one) and SCAN. */
-function statefulRedis(): { redis: Redis; store: Map<string, string> } {
-  const store = new Map<string, string>();
-  const redis = {
-    set: vi.fn(async (key: string, value: string, ...flags: unknown[]) => {
-      if (flags.includes('NX') && store.has(key)) {
-        return null;
-      }
-      store.set(key, value);
-      return 'OK';
-    }),
-    get: vi.fn(async (key: string) => store.get(key) ?? null),
-    del: vi.fn(async (key: string) => (store.delete(key) ? 1 : 0)),
-    scan: vi.fn(async (_cursor: string, _match: string, pattern: string) => [
-      '0',
-      [...store.keys()].filter(key => key.startsWith(pattern.replaceAll('*', ''))),
-    ]),
-    multi: vi.fn(() => {
-      const queued: Array<() => unknown> = [];
-      const chain = {
-        get: (key: string) => {
-          queued.push(() => store.get(key) ?? null);
-          return chain;
-        },
-        del: (key: string) => {
-          queued.push(() => (store.delete(key) ? 1 : 0));
-          return chain;
-        },
-        exec: async () => queued.map(run => [null, run()]),
-      };
-      return chain;
-    }),
-  };
-  return { redis: redis as unknown as Redis, store };
-}
 
 function apiError(code: number): DiscordAPIError {
   return new DiscordAPIError({ code, message: 'x' }, code, 404, 'GET', 'url', {});
@@ -152,7 +117,7 @@ describe('runRerollRecovery', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    ({ redis, store } = statefulRedis());
+    ({ redis, store } = createStatefulRerollRedis());
     store.set(KEY, JSON.stringify(record));
     discord = {
       a: dmMessage('a', 'NEW a'),
