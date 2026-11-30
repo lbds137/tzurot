@@ -1,6 +1,6 @@
 /**
  * Tests for `pnpm ops health:post-webhook`. Mocks the two seams the command
- * crosses: `node:fs` (report file read) and global `fetch` (Discord POST).
+ * crosses: `node:fs` (report + sidecar reads) and global `fetch` (Discord POST).
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -14,13 +14,17 @@ vi.mock('chalk', () => ({
 }));
 
 import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { runHealthWebhookPost } from './health-webhook-post.js';
+import {
+  formatAuditPointer,
+  formatUnknownPointer,
+  runHealthWebhookPost,
+} from './health-webhook-post.js';
+import type { HealthSummaryJson } from './health-report-file.js';
 
 const WEBHOOK_URL = 'https://discord.example.com/webhook';
-/** What the command actually POSTs to: the configured webhook plus `?wait=true`. */
-const POST_URL = `${WEBHOOK_URL}?wait=true`;
+const REPORT_URL = 'https://hub.example.test/audit/latest';
+const RUN_URL = 'https://github.example.test/org/repo/actions/runs/42';
+const SNOWFLAKE = '123456789012345678';
 
 function jsonResponse(status: number, headers: Record<string, string> = {}): Response {
   return {
@@ -39,160 +43,135 @@ function bodyOf(call: unknown): { content: string; allowed_mentions?: { parse: s
   };
 }
 
-/** A literal triple-backtick would make a future fence grep hit this test file itself. */
-const CODE_FENCE = '`'.repeat(3);
-
-/**
- * Every relative import specifier (`from './x.js'` / `from '../dir/x.js'`),
- * captured across a line break between `from` and the string so a wrapped
- * import statement is not missed.
- */
-const RELATIVE_IMPORT = /from\s+['"](\.\.?\/[^'"]+)['"]/g;
-
-/**
- * Strips both block (`/* ... *\/`) and `//` line comments before the import
- * scan runs, so a comment that happens to mention a relative specifier in
- * prose (e.g. documenting a past import path, or a JSDoc `@example`) is not
- * mistaken for a real import. Block comments are stripped first, non-greedy
- * and across newlines, so a multi-line JSDoc block is removed as one unit
- * before the line-comment pass runs. This is a plain regex strip, not a
- * parser — it does not special-case string literals, so a `//` or `/*`
- * embedded inside a string would also be stripped. That's harmless here: an
- * import specifier string (the thing this scan is looking for) never
- * contains either sequence.
- */
-function stripComments(source: string): string {
-  const withoutBlockComments = source.replace(/\/\*[\s\S]*?\*\//g, '');
-  return withoutBlockComments
-    .split('\n')
-    .map(line => line.replace(/\/\/.*/, ''))
-    .join('\n');
+function summaryOf(overrides: Partial<HealthSummaryJson> = {}): HealthSummaryJson {
+  return {
+    overall: 'ok',
+    measuredRef: '_Measured: origin/develop @ deadbee_',
+    tools: [
+      { tool: 'guard:boundaries', status: 'ok', findings: 0 },
+      { tool: 'commands:audit', status: 'ok', findings: 3 },
+    ],
+    ...overrides,
+  };
 }
 
-/**
- * Derives the `.ts` source files that compose `health.ts`'s stdout: starting
- * from `health.ts`, walks every relative import TRANSITIVELY — each resolved
- * module's own relative imports are read and followed in turn — resolving
- * each specifier next to its importer with the source tree's `.js`-specifier
- * convention swapped back to `.ts`. Kept a pure-ish helper (`readSource` /
- * `exists` injected) so the set is DERIVED from the current import graph
- * rather than hand-maintained — a hardcoded list is exactly what let a fifth
- * contributor (`measured-ref.ts`) go unnoticed, and a depth-1-only walk is
- * exactly what would miss a module reachable only through an intermediate
- * file like `health-extras.ts`. A specifier that resolves to a path with no
- * file on disk is still returned rather than dropped, so the "every derived
- * path exists" assertion below reports it instead of silently skipping it.
- */
-function deriveReportSourceFiles(
-  entryPath: string,
-  readSource: (path: string) => string,
-  exists: (path: string) => boolean
-): string[] {
-  const visited: string[] = [];
-  const queue = [entryPath];
-  const seen = new Set<string>();
-
-  while (queue.length > 0) {
-    const current = queue.shift() as string;
-    if (seen.has(current)) continue;
-    seen.add(current);
-    visited.push(current);
-
-    if (!exists(current)) continue;
-
-    const source = stripComments(readSource(current));
-    const dir = path.dirname(current);
-    const specifiers = [...source.matchAll(RELATIVE_IMPORT)].map(match => match[1]);
-    for (const specifier of specifiers) {
-      const tsSpecifier = specifier.endsWith('.js') ? `${specifier.slice(0, -3)}.ts` : specifier;
-      const resolved = path.resolve(dir, tsSpecifier);
-      if (!seen.has(resolved)) queue.push(resolved);
+/** Routes `readFileSync` by path: a string is the content, an Error is thrown. */
+function mockFiles(files: Record<string, string | Error>): void {
+  vi.mocked(readFileSync).mockImplementation(((p: string) => {
+    const entry = files[p];
+    if (entry === undefined) {
+      throw Object.assign(new Error(`ENOENT: ${p}`), { code: 'ENOENT' });
     }
-  }
-
-  return visited;
+    if (entry instanceof Error) {
+      throw entry;
+    }
+    return entry;
+  }) as unknown as typeof readFileSync);
 }
 
-describe('the weekly health report carries no code fence', () => {
-  it('derives every module health.ts pulls text from and finds each one fence-free', async () => {
-    // Bypasses this file's top-level `node:fs` mock — this test reads real
-    // source files on disk, not the report file the mock stands in for.
-    const actualFs = await vi.importActual<typeof import('node:fs')>('node:fs');
-    const auditsDir = fileURLToPath(new URL('.', import.meta.url));
-    const healthPath = path.join(auditsDir, 'health.ts');
+/** Report + sidecar both present, the sidecar carrying `summary`. */
+function mockHealthyFiles(summary: HealthSummaryJson = summaryOf()): void {
+  mockFiles({
+    'health-report.md': '## Audit health: ✅ OK\n',
+    'health-report.md.json': JSON.stringify(summary),
+  });
+}
 
-    const derivedFiles = deriveReportSourceFiles(
-      healthPath,
-      p => actualFs.readFileSync(p, 'utf-8'),
-      p => actualFs.existsSync(p)
+describe('formatAuditPointer', () => {
+  it('is one verdict line plus one link line, with every URL wrapped in <>', () => {
+    const text = formatAuditPointer(summaryOf(), { reportUrl: REPORT_URL, runUrl: RUN_URL });
+
+    expect(text.split('\n')).toEqual([
+      'Audit health: ✅ OK — 0 of 2 tools not ok',
+      `_Measured: origin/develop @ deadbee_ · report: <${REPORT_URL}> · run: <${RUN_URL}>`,
+    ]);
+  });
+
+  it('never carries report body content', () => {
+    const text = formatAuditPointer(summaryOf(), { reportUrl: REPORT_URL, runUrl: RUN_URL });
+
+    expect(text).not.toContain('##');
+    expect(text.split('\n').length).toBeLessThanOrEqual(2);
+  });
+
+  it('counts tools that are not ok, not summed findings (baselined findings on an ok tool)', () => {
+    const text = formatAuditPointer(
+      summaryOf({
+        tools: [
+          { tool: 'guard:boundaries', status: 'ok', findings: 40 },
+          { tool: 'commands:audit', status: 'ok', findings: 12 },
+          { tool: 'dev:stale-debug', status: 'warn', findings: 1 },
+        ],
+        overall: 'warn',
+      }),
+      {}
     );
 
-    // Positive controls: the derivation must not silently return a short
-    // list. These seven are every module known (as of this test's authoring)
-    // to print text health.ts relays to stdout — a fifth, measured-ref.ts,
-    // was missed by a hand-enumerated list before this test existed. The
-    // sixth, lines-check.ts, is reachable only THROUGH health-extras.ts (it
-    // is not among health.ts's own direct imports) — it proves the walk
-    // goes transitive rather than stopping one level deep. The seventh,
-    // summary.ts, is a direct import of health.ts.
-    const expectedMembers = [
-      path.join(auditsDir, 'health.ts'),
-      path.join(auditsDir, 'health-extras.ts'),
-      path.join(auditsDir, 'advisories.ts'),
-      path.join(auditsDir, '..', 'dev', 'check-repo-settings.ts'),
-      path.join(auditsDir, 'measured-ref.ts'),
-      path.join(auditsDir, 'lines-check.ts'),
-      path.join(auditsDir, 'summary.ts'),
-    ];
-    for (const expected of expectedMembers) {
-      expect(
-        derivedFiles,
-        `deriveReportSourceFiles did not find ${expected} among health.ts's relative imports`
-      ).toContain(expected);
-    }
-
-    for (const file of derivedFiles) {
-      expect(actualFs.existsSync(file), `${file} does not exist on disk`).toBe(true);
-    }
-
-    const offenders = derivedFiles.filter(file =>
-      actualFs.readFileSync(file, 'utf-8').includes(CODE_FENCE)
+    expect(text.split('\n')[0]).toBe(
+      'Audit health: ⚠️ WARN — 1 of 3 tools not ok: dev:stale-debug (warn)'
     );
+  });
 
-    expect(
-      offenders,
-      `${offenders.join(', ') || '(none)'} — splitMessageByLines does not rebalance code ` +
-        'fences across chunk boundaries, so a fence split across two Discord chunks renders ' +
-        'as broken markdown in the health channel. Remove the fence from the offending ' +
-        'file(s), or route that content through a chunker that is fence-aware.'
-    ).toEqual([]);
+  it('omits the report: part when no report URL is given', () => {
+    const text = formatAuditPointer(summaryOf(), { runUrl: RUN_URL });
+
+    expect(text.split('\n')[1]).toBe(`_Measured: origin/develop @ deadbee_ · run: <${RUN_URL}>`);
+    expect(text).not.toContain('report:');
+  });
+
+  it('omits the run: part when no run URL is given, and line 2 entirely when nothing is left', () => {
+    expect(formatAuditPointer(summaryOf(), { reportUrl: REPORT_URL })).not.toContain('run:');
+    expect(formatAuditPointer(summaryOf({ measuredRef: null }), {})).toBe(
+      'Audit health: ✅ OK — 0 of 2 tools not ok'
+    );
+  });
+
+  it('lists at most 5 not-ok tools and counts the rest', () => {
+    const tools = Array.from({ length: 7 }, (_, index) => ({
+      tool: `tool-${index}`,
+      status: 'fail' as const,
+      findings: 1,
+    }));
+
+    const first = formatAuditPointer(summaryOf({ overall: 'fail', tools }), {}).split('\n')[0];
+
+    expect(first).toContain('7 of 7 tools not ok');
+    expect(first).toContain('tool-4 (fail)');
+    expect(first).not.toContain('tool-5');
+    expect(first).toContain('+2 more');
+  });
+
+  it('uses the broken icon when any tool is broken, and names it with its status', () => {
+    const first = formatAuditPointer(
+      summaryOf({
+        overall: 'fail',
+        tools: [{ tool: 'commands:audit', status: 'broken', findings: null }],
+      }),
+      {}
+    ).split('\n')[0];
+
+    expect(first).toBe('Audit health: 💥 FAIL — 1 of 1 tools not ok: commands:audit (broken)');
+  });
+
+  it('renders the fail verdict with the fail icon', () => {
+    const first = formatAuditPointer(
+      summaryOf({
+        overall: 'fail',
+        tools: [{ tool: 'guard:boundaries', status: 'fail', findings: 2 }],
+      }),
+      {}
+    ).split('\n')[0];
+
+    expect(first).toBe('Audit health: ❌ FAIL — 1 of 1 tools not ok: guard:boundaries (fail)');
   });
 });
 
-describe('deriveReportSourceFiles comment stripping', () => {
-  it('excludes a relative specifier mentioned only inside a comment, real or phantom exists on disk', () => {
-    const entryPath = '/fake/audits/entry.ts';
-    const realPath = path.resolve('/fake/audits', './real.ts');
-    const phantomLinePath = path.resolve('/fake/audits', './phantom-line.ts');
-    const phantomBlockPath = path.resolve('/fake/audits', './phantom-block.ts');
-
-    const entrySource = [
-      "import { a } from './real.js';",
-      "// from './phantom-line.js'",
-      "/** import x from './phantom-block.js'; */",
-    ].join('\n');
-
-    const readSource = (p: string): string => (p === entryPath ? entrySource : '');
-    // Every path — including the phantoms — exists on disk, so the
-    // exists-on-disk assertion elsewhere in this file cannot be what
-    // excludes them: only the comment strip does.
-    const exists = (): boolean => true;
-
-    const derived = deriveReportSourceFiles(entryPath, readSource, exists);
-
-    expect(derived).toContain(realPath);
-    expect(derived).not.toContain(phantomLinePath);
-    expect(derived).not.toContain(phantomBlockPath);
+describe('formatUnknownPointer', () => {
+  it('is a single line with the run link, or bare without one', () => {
+    expect(formatUnknownPointer({ runUrl: RUN_URL })).toBe(
+      `Audit health: ❓ verdict unknown (no report summary) · run: <${RUN_URL}>`
+    );
+    expect(formatUnknownPointer({})).toBe('Audit health: ❓ verdict unknown (no report summary)');
   });
 });
 
@@ -207,7 +186,13 @@ describe('runHealthWebhookPost', () => {
     logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     process.env.DISCORD_AUDIT_WEBHOOK_URL = WEBHOOK_URL;
+    delete process.env.DISCORD_AUDIT_THREAD_ID;
+    delete process.env.DISCORD_AUDIT_REPORT_URL;
+    delete process.env.GITHUB_SERVER_URL;
+    delete process.env.GITHUB_REPOSITORY;
+    delete process.env.GITHUB_RUN_ID;
     process.exitCode = undefined;
+    mockHealthyFiles();
   });
 
   afterEach(() => {
@@ -215,85 +200,92 @@ describe('runHealthWebhookPost', () => {
     vi.restoreAllMocks();
     delete process.env.DISCORD_AUDIT_WEBHOOK_URL;
     delete process.env.DISCORD_AUDIT_THREAD_ID;
+    delete process.env.DISCORD_AUDIT_REPORT_URL;
+    delete process.env.GITHUB_SERVER_URL;
+    delete process.env.GITHUB_REPOSITORY;
+    delete process.env.GITHUB_RUN_ID;
     process.exitCode = undefined;
   });
 
-  it('posts the whole report in one message when under the 2000-char cap', async () => {
-    const report = '## Audit health\nAll green.';
-    vi.mocked(readFileSync).mockReturnValue(report);
+  function setRunEnv(): void {
+    process.env.GITHUB_SERVER_URL = 'https://github.example.test';
+    process.env.GITHUB_REPOSITORY = 'org/repo';
+    process.env.GITHUB_RUN_ID = '42';
+  }
+
+  it('posts exactly ONE message built from the sidecar, with report and run links', async () => {
+    process.env.DISCORD_AUDIT_REPORT_URL = REPORT_URL;
+    setRunEnv();
 
     await runHealthWebhookPost();
 
     expect(mockFetch).toHaveBeenCalledTimes(1);
-    const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe(POST_URL);
-    const body = JSON.parse(init.body as string) as { content: string };
-    expect(body.content).toBe(report);
+    expect(bodyOf(mockFetch.mock.calls[0]).content).toBe(
+      [
+        'Audit health: ✅ OK — 0 of 2 tools not ok',
+        `_Measured: origin/develop @ deadbee_ · report: <${REPORT_URL}> · run: <${RUN_URL}>`,
+      ].join('\n')
+    );
     expect(process.exitCode).toBeUndefined();
   });
 
-  it('chunks a report over 2000 chars into multiple sequential in-order POSTs, never splitting mid-word', async () => {
-    // Build a report whose body is space-separated distinct tokens, long enough
-    // to force at least two chunks under splitMessage's 2000-char boundary logic.
-    const tokens = Array.from({ length: 500 }, (_, i) => `token${i}`);
-    const body = tokens.join(' ');
-    const report = `## Audit health\n${body}`;
-    vi.mocked(readFileSync).mockReturnValue(report);
+  it('keeps the post a single message however large the Markdown report is', async () => {
+    mockFiles({
+      'health-report.md': `## Audit health\n${'- a very long line\n'.repeat(5000)}`,
+      'health-report.md.json': JSON.stringify(summaryOf()),
+    });
 
     await runHealthWebhookPost();
 
-    expect(mockFetch.mock.calls.length).toBeGreaterThan(1);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(bodyOf(mockFetch.mock.calls[0]).content.length).toBeLessThan(2000);
+  });
 
-    const postedBodies: string[] = [];
-    for (const call of mockFetch.mock.calls) {
-      const [url, init] = call as [string, RequestInit];
-      expect(url).toBe(POST_URL);
-      const parsed = JSON.parse(init.body as string) as { content: string };
-      expect(parsed.content.length).toBeLessThanOrEqual(2000);
-      postedBodies.push(parsed.content);
-    }
-
-    // Order preserved + every token survives across the chunk boundaries.
-    const reassembled = postedBodies.join(' ');
-    for (const token of tokens) {
-      expect(reassembled).toContain(token);
-    }
-
-    // No chunk boundary lands mid-token: every token-bearing chunk starts and
-    // ends on a token boundary. The header line is its own chunk here — the
-    // line-aware chunker flushes it before force-splitting the one over-cap
-    // body line — so it is exempt from the token checks.
-    const tokenChunks = postedBodies.filter(chunk => chunk.includes('token'));
-    expect(tokenChunks.length).toBeGreaterThan(1);
-    for (const [index, chunk] of tokenChunks.entries()) {
-      expect(chunk.startsWith('token')).toBe(true);
-      if (index < tokenChunks.length - 1) {
-        expect(/token\d+$/.test(chunk.trimEnd())).toBe(true);
+  it('omits the report link when DISCORD_AUDIT_REPORT_URL is unset or empty', async () => {
+    for (const value of [undefined, '']) {
+      mockFetch.mockClear();
+      if (value === undefined) {
+        delete process.env.DISCORD_AUDIT_REPORT_URL;
+      } else {
+        process.env.DISCORD_AUDIT_REPORT_URL = value;
       }
+
+      await runHealthWebhookPost();
+
+      expect(bodyOf(mockFetch.mock.calls[0]).content).not.toContain('report:');
+      expect(process.exitCode).toBeUndefined();
     }
   });
 
-  it('drops the preamble before "## Audit health" and keeps the header in the first chunk', async () => {
-    const report = 'progress noise\nmore noise\n## Audit health\nverdict: pass';
-    vi.mocked(readFileSync).mockReturnValue(report);
+  it('omits the run link unless all three GitHub env vars are set', async () => {
+    process.env.GITHUB_SERVER_URL = 'https://github.example.test';
+    process.env.GITHUB_REPOSITORY = 'org/repo';
 
     await runHealthWebhookPost();
 
-    const [, init] = mockFetch.mock.calls[0] as [string, RequestInit];
-    const body = JSON.parse(init.body as string) as { content: string };
-    expect(body.content).not.toContain('progress noise');
-    expect(body.content).toContain('## Audit health');
+    expect(bodyOf(mockFetch.mock.calls[0]).content).not.toContain('run:');
   });
 
-  it('posts the whole file when the header is not found (fail-open)', async () => {
-    const report = 'no header here, just a raw report body';
-    vi.mocked(readFileSync).mockReturnValue(report);
+  it.each(['not-a-url', 'http://hub.example.test/audit'])(
+    'exits 1 without posting when DISCORD_AUDIT_REPORT_URL is not an https URL (%s)',
+    async value => {
+      process.env.DISCORD_AUDIT_REPORT_URL = value;
+
+      await runHealthWebhookPost();
+
+      expect(mockFetch).not.toHaveBeenCalled();
+      expect(process.exitCode).toBe(1);
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('DISCORD_AUDIT_REPORT_URL'));
+    }
+  );
+
+  it('never logs the report URL value', async () => {
+    process.env.DISCORD_AUDIT_REPORT_URL = 'http://secret-host.example.test/x';
 
     await runHealthWebhookPost();
 
-    const [, init] = mockFetch.mock.calls[0] as [string, RequestInit];
-    const body = JSON.parse(init.body as string) as { content: string };
-    expect(body.content).toBe(report);
+    const logged = [...logSpy.mock.calls, ...errorSpy.mock.calls].flat().join('\n');
+    expect(logged).not.toContain('secret-host');
   });
 
   it('does not fetch when DISCORD_AUDIT_WEBHOOK_URL is unset (exit-0 degrade)', async () => {
@@ -306,12 +298,8 @@ describe('runHealthWebhookPost', () => {
     expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('not configured'));
   });
 
-  it('does not fetch when the report file is missing (exit-0 degrade)', async () => {
-    vi.mocked(readFileSync).mockImplementation(() => {
-      const err = new Error('ENOENT: no such file') as NodeJS.ErrnoException;
-      err.code = 'ENOENT';
-      throw err;
-    });
+  it('is an exit-0 no-op when both the report and its sidecar are missing', async () => {
+    mockFiles({});
 
     await runHealthWebhookPost();
 
@@ -320,11 +308,40 @@ describe('runHealthWebhookPost', () => {
     expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('nothing to post'));
   });
 
-  it('surfaces a NON-missing read error as a real failure (exit 1), not "nothing to post"', async () => {
-    vi.mocked(readFileSync).mockImplementation(() => {
-      const err = new Error('EACCES: permission denied') as NodeJS.ErrnoException;
-      err.code = 'EACCES';
-      throw err;
+  it('posts "verdict unknown" and exits 1 when the sidecar is missing but the report exists', async () => {
+    mockFiles({ 'health-report.md': '## Audit health\n' });
+    setRunEnv();
+
+    await runHealthWebhookPost();
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(bodyOf(mockFetch.mock.calls[0]).content).toBe(
+      `Audit health: ❓ verdict unknown (no report summary) · run: <${RUN_URL}>`
+    );
+    expect(process.exitCode).toBe(1);
+  });
+
+  it.each([
+    '{not json',
+    '[]',
+    '{"overall":"great","measuredRef":null,"tools":[]}',
+    '{"overall":"ok"}',
+  ])(
+    'posts "verdict unknown" and exits 1 when the sidecar is unparseable or malformed (%s)',
+    async raw => {
+      mockFiles({ 'health-report.md': '## Audit health\n', 'health-report.md.json': raw });
+
+      await runHealthWebhookPost();
+
+      expect(bodyOf(mockFetch.mock.calls[0]).content).toContain('verdict unknown');
+      expect(process.exitCode).toBe(1);
+    }
+  );
+
+  it('surfaces a NON-missing sidecar read error as a real failure (exit 1, no post)', async () => {
+    mockFiles({
+      'health-report.md': '## Audit health\n',
+      'health-report.md.json': Object.assign(new Error('EACCES: denied'), { code: 'EACCES' }),
     });
 
     await runHealthWebhookPost();
@@ -332,135 +349,44 @@ describe('runHealthWebhookPost', () => {
     expect(mockFetch).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(1);
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('Failed to read'));
-    expect(logSpy).not.toHaveBeenCalledWith(expect.stringContaining('nothing to post'));
   });
 
-  it('reads the file named by the --file option instead of the default', async () => {
-    vi.mocked(readFileSync).mockReturnValue('## Audit health\ncustom-file content');
+  it('reads the sidecar beside the file named by the --file option', async () => {
+    mockFiles({ 'other.md.json': JSON.stringify(summaryOf()), 'other.md': 'x' });
 
-    await runHealthWebhookPost({ file: 'custom-report.txt' });
+    await runHealthWebhookPost({ file: 'other.md' });
 
-    expect(vi.mocked(readFileSync)).toHaveBeenCalledWith('custom-report.txt', 'utf-8');
+    expect(vi.mocked(readFileSync)).toHaveBeenCalledWith('other.md.json', 'utf-8');
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
-  it('treats a header-less whitespace-only report like an empty one (no posts, exit 0)', async () => {
-    // sliceFromHealthHeader fails open, so a header-less file reaches the
-    // chunker whole. splitMessageByLines preserves blank lines rather than
-    // collapsing them the way splitMessage does, so without a trimmed filter
-    // this would POST whitespace-only content instead of degrading quietly.
-    vi.mocked(readFileSync).mockReturnValue('\n\n   \n\t\n');
-
-    await runHealthWebhookPost();
-
-    expect(mockFetch).not.toHaveBeenCalled();
-    expect(process.exitCode).toBeUndefined();
-    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('nothing to post'));
-  });
-
-  it('treats an empty-but-present report like a missing one (no posts, exit 0)', async () => {
-    vi.mocked(readFileSync).mockReturnValue('');
-
-    await runHealthWebhookPost();
-
-    expect(mockFetch).not.toHaveBeenCalled();
-    expect(process.exitCode).toBeUndefined();
-    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('nothing to post'));
-  });
-
-  it('posts an INCOMPLETE warning trailer and exits 1 when a mid-sequence chunk fails', async () => {
-    // Two content chunks; the second POST fails, the trailer POST succeeds.
-    const tokens = Array.from({ length: 500 }, (_, i) => `token${i}`);
-    vi.mocked(readFileSync).mockReturnValue(`## Audit health\n${tokens.join(' ')}`);
-    mockFetch
-      .mockResolvedValueOnce(jsonResponse(200))
-      .mockResolvedValueOnce(jsonResponse(500))
-      .mockResolvedValue(jsonResponse(200));
-
-    await runHealthWebhookPost();
-
-    expect(process.exitCode).toBe(1);
-    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('chunk 2/'));
-    // The last POST is the trailer, marking the partial report as incomplete.
-    const lastCall = mockFetch.mock.calls.at(-1) as [string, RequestInit];
-    const trailerBody = JSON.parse(lastCall[1].body as string) as { content: string };
-    expect(trailerBody.content).toContain('INCOMPLETE');
-    expect(trailerBody.content).toContain('chunk 2 of');
-  });
-
-  it('surfaces a nonzero exit code when the webhook responds with an error status', async () => {
-    vi.mocked(readFileSync).mockReturnValue('## Audit health\nsome content');
+  it('exits 1 when the webhook responds with an error status', async () => {
     mockFetch.mockResolvedValue(jsonResponse(500));
 
     await runHealthWebhookPost();
 
+    expect(mockFetch).toHaveBeenCalledTimes(1);
     expect(process.exitCode).toBe(1);
-    expect(errorSpy).toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('500'));
   });
 
-  it('keeps every newline of an oversized newline-bearing report across the chunks', async () => {
-    // The real report shape, matching what the aggregator emits: the header,
-    // the blank line `formatHealthReport` always inserts after it, an
-    // unbroken run of tool bullets, then the blank-line-separated extras
-    // sections `formatHealthExtras` appends. The bullet RUNS are what carry
-    // the defect — each is one `splitMessage` "paragraph" — so the fixture
-    // has to contain both the runs and the blank lines between sections.
-    const bullets = Array.from(
-      { length: 120 },
-      (_, i) => `- ✅ **audit-tool-${i}** — ${i} finding(s) (baseline ${i})`
-    );
-    const extras = Array.from({ length: 20 }, (_, i) => `- margin-${i}: within baseline`);
-    const report = [
-      '## Audit health',
-      '',
-      ...bullets,
-      '',
-      '### Ratchet margins',
-      '',
-      ...extras,
-    ].join('\n');
-    expect(report.length).toBeGreaterThan(2000);
-    vi.mocked(readFileSync).mockReturnValue(report);
+  it('sets allowed_mentions.parse to [] on the POST', async () => {
+    mockHealthyFiles(summaryOf({ measuredRef: '@everyone' }));
 
     await runHealthWebhookPost();
 
-    expect(mockFetch.mock.calls.length).toBeGreaterThan(1);
-    const posted = mockFetch.mock.calls.map(call => bodyOf(call).content);
-    posted.forEach(content => {
-      expect(content.length).toBeLessThanOrEqual(2000);
-    });
-    // Every source line arrives as its own line — none joined to a neighbour.
-    expect(posted.flatMap(content => content.split('\n'))).toEqual(report.split('\n'));
-  });
-
-  it('sets allowed_mentions.parse to [] on every POST, trailer included', async () => {
-    vi.mocked(readFileSync).mockReturnValue('## Audit health\n@everyone see the report');
-    mockFetch.mockResolvedValueOnce(jsonResponse(500)).mockResolvedValue(jsonResponse(200));
-
-    await runHealthWebhookPost();
-
-    expect(mockFetch.mock.calls.length).toBeGreaterThan(1);
-    for (const call of mockFetch.mock.calls) {
-      expect(bodyOf(call).allowed_mentions).toEqual({ parse: [] });
-    }
-    // The last POST is the trailer — proving the guard is not content-only.
-    expect(bodyOf(mockFetch.mock.calls.at(-1)).content).toContain('delivery failed');
+    expect(bodyOf(mockFetch.mock.calls[0]).allowed_mentions).toEqual({ parse: [] });
   });
 
   it('posts to the webhook with wait=true so Discord confirms persistence', async () => {
-    vi.mocked(readFileSync).mockReturnValue('## Audit health\nsome content');
-
     await runHealthWebhookPost();
 
-    for (const call of mockFetch.mock.calls) {
-      const [url] = call as [string, RequestInit];
-      expect(new URL(url).searchParams.get('wait')).toBe('true');
-    }
+    const [url] = mockFetch.mock.calls[0] as [string, RequestInit];
+    expect(new URL(url).searchParams.get('wait')).toBe('true');
   });
 
   it('preserves an existing query string when adding wait=true', async () => {
     process.env.DISCORD_AUDIT_WEBHOOK_URL = `${WEBHOOK_URL}?thread_id=42`;
-    vi.mocked(readFileSync).mockReturnValue('## Audit health\nsome content');
 
     await runHealthWebhookPost();
 
@@ -472,7 +398,6 @@ describe('runHealthWebhookPost', () => {
 
   it('exits 1 without fetching when the webhook URL is malformed', async () => {
     process.env.DISCORD_AUDIT_WEBHOOK_URL = 'not-a-url';
-    vi.mocked(readFileSync).mockReturnValue('## Audit health\nsome content');
 
     await runHealthWebhookPost();
 
@@ -482,15 +407,13 @@ describe('runHealthWebhookPost', () => {
   });
 
   it('adds thread_id from DISCORD_AUDIT_THREAD_ID and keeps wait=true', async () => {
-    const threadId = '123456789012345678';
-    process.env.DISCORD_AUDIT_THREAD_ID = threadId;
-    vi.mocked(readFileSync).mockReturnValue('## Audit health\nsome content');
+    process.env.DISCORD_AUDIT_THREAD_ID = SNOWFLAKE;
 
     await runHealthWebhookPost();
 
     const [url] = mockFetch.mock.calls[0] as [string, RequestInit];
     const parsed = new URL(url);
-    expect(parsed.searchParams.get('thread_id')).toBe(threadId);
+    expect(parsed.searchParams.get('thread_id')).toBe(SNOWFLAKE);
     expect(parsed.searchParams.get('wait')).toBe('true');
   });
 
@@ -500,7 +423,6 @@ describe('runHealthWebhookPost', () => {
     } else {
       process.env.DISCORD_AUDIT_THREAD_ID = value;
     }
-    vi.mocked(readFileSync).mockReturnValue('## Audit health\nsome content');
 
     await runHealthWebhookPost();
 
@@ -513,7 +435,6 @@ describe('runHealthWebhookPost', () => {
     'exits 1 without fetching when DISCORD_AUDIT_THREAD_ID is not a snowflake (%j)',
     async value => {
       process.env.DISCORD_AUDIT_THREAD_ID = value;
-      vi.mocked(readFileSync).mockReturnValue('## Audit health\nsome content');
 
       await runHealthWebhookPost();
 
@@ -527,7 +448,6 @@ describe('runHealthWebhookPost', () => {
     'exits 1 without fetching when DISCORD_AUDIT_THREAD_ID is just outside the 17-20 digit range (%s)',
     async value => {
       process.env.DISCORD_AUDIT_THREAD_ID = value;
-      vi.mocked(readFileSync).mockReturnValue('## Audit health\nsome content');
 
       await runHealthWebhookPost();
 
@@ -541,7 +461,6 @@ describe('runHealthWebhookPost', () => {
     'accepts a snowflake at the 17-20 digit boundary and sends it as thread_id (%s)',
     async value => {
       process.env.DISCORD_AUDIT_THREAD_ID = value;
-      vi.mocked(readFileSync).mockReturnValue('## Audit health\nsome content');
 
       await runHealthWebhookPost();
 
@@ -555,28 +474,11 @@ describe('runHealthWebhookPost', () => {
     const envThreadId = '223456789012345678';
     process.env.DISCORD_AUDIT_WEBHOOK_URL = `${WEBHOOK_URL}?thread_id=111111111111111111`;
     process.env.DISCORD_AUDIT_THREAD_ID = envThreadId;
-    vi.mocked(readFileSync).mockReturnValue('## Audit health\nsome content');
 
     await runHealthWebhookPost();
 
     const [url] = mockFetch.mock.calls[0] as [string, RequestInit];
     expect(new URL(url).searchParams.getAll('thread_id')).toEqual([envThreadId]);
-  });
-
-  it('uses "NO report chunks were delivered" trailer wording when the FIRST chunk fails', async () => {
-    // A single-chunk report whose only POST fails: nothing landed in the
-    // channel, so "the report above is INCOMPLETE" would describe a report
-    // that is not there.
-    vi.mocked(readFileSync).mockReturnValue('## Audit health\nsome content');
-    mockFetch.mockResolvedValueOnce(jsonResponse(500)).mockResolvedValue(jsonResponse(200));
-
-    await runHealthWebhookPost();
-
-    expect(process.exitCode).toBe(1);
-    const lastCall = mockFetch.mock.calls.at(-1) as [string, RequestInit];
-    const trailerBody = JSON.parse(lastCall[1].body as string) as { content: string };
-    expect(trailerBody.content).toContain('NO report chunks were delivered');
-    expect(trailerBody.content).not.toContain('INCOMPLETE (failed at chunk');
   });
 
   /**
@@ -594,7 +496,6 @@ describe('runHealthWebhookPost', () => {
     });
 
     it('retries once after a 429 and succeeds, leaving the exit code clean', async () => {
-      vi.mocked(readFileSync).mockReturnValue('## Audit health\nsome content');
       mockFetch
         .mockResolvedValueOnce(jsonResponse(429, { 'Retry-After': '0.5' }))
         .mockResolvedValue(jsonResponse(200));
@@ -610,7 +511,6 @@ describe('runHealthWebhookPost', () => {
     });
 
     it('retries a 429 that carries no Retry-After header, after the default delay', async () => {
-      vi.mocked(readFileSync).mockReturnValue('## Audit health\nsome content');
       mockFetch.mockResolvedValueOnce(jsonResponse(429)).mockResolvedValue(jsonResponse(200));
 
       const run = runHealthWebhookPost();
@@ -624,17 +524,15 @@ describe('runHealthWebhookPost', () => {
       expect(process.exitCode).toBeUndefined();
     });
 
-    it('gives up after the retry budget and falls back to the failure path', async () => {
-      vi.mocked(readFileSync).mockReturnValue('## Audit health\nsome content');
+    it('gives up after the retry budget and exits 1', async () => {
       mockFetch.mockResolvedValue(jsonResponse(429, { 'Retry-After': '0.1' }));
 
       const run = runHealthWebhookPost();
       await vi.runAllTimersAsync();
       await run;
 
-      // 3 attempts on the content chunk (1 + 2 retries), then 3 more on the
-      // best-effort trailer, which the same 429 also rejects.
-      expect(mockFetch).toHaveBeenCalledTimes(6);
+      // 1 attempt + 2 retries, then the failure path.
+      expect(mockFetch).toHaveBeenCalledTimes(3);
       expect(process.exitCode).toBe(1);
       expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('429'));
     });
@@ -643,7 +541,6 @@ describe('runHealthWebhookPost', () => {
       // A proxy emitting a garbage value, or a comma-joined duplicate header,
       // must not produce a NaN wait. parseFloat yields NaN, which fails the
       // isFinite guard and takes the same path as an absent header.
-      vi.mocked(readFileSync).mockReturnValue('## Audit health\nsome content');
       mockFetch
         .mockResolvedValueOnce(jsonResponse(429, { 'Retry-After': 'banana' }))
         .mockResolvedValue(jsonResponse(200));
@@ -662,7 +559,6 @@ describe('runHealthWebhookPost', () => {
       // The two remaining numeric edges. `0` is finite and not negative, so it
       // passes through as a 0ms wait; a negative value fails the guard and
       // takes the default. Neither should reach setTimeout with NaN.
-      vi.mocked(readFileSync).mockReturnValue('## Audit health\nsome content');
       mockFetch
         .mockResolvedValueOnce(jsonResponse(429, { 'Retry-After': '0' }))
         .mockResolvedValue(jsonResponse(200));
@@ -689,7 +585,6 @@ describe('runHealthWebhookPost', () => {
     });
 
     it('clamps an absurd Retry-After so a garbled header cannot hang the run', async () => {
-      vi.mocked(readFileSync).mockReturnValue('## Audit health\nsome content');
       mockFetch
         .mockResolvedValueOnce(jsonResponse(429, { 'Retry-After': '99999' }))
         .mockResolvedValue(jsonResponse(200));
@@ -705,15 +600,13 @@ describe('runHealthWebhookPost', () => {
     });
 
     it('does NOT retry a non-429 error status', async () => {
-      vi.mocked(readFileSync).mockReturnValue('## Audit health\nsome content');
       mockFetch.mockResolvedValue(jsonResponse(500));
 
       const run = runHealthWebhookPost();
       await vi.runAllTimersAsync();
       await run;
 
-      // One content attempt, one trailer attempt — no retries on either.
-      expect(mockFetch).toHaveBeenCalledTimes(2);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
       expect(process.exitCode).toBe(1);
     });
   });

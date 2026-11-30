@@ -1,23 +1,24 @@
 /**
- * `pnpm ops health:post-webhook` — chunks the weekly `pnpm ops health` report
- * and posts it to the audit-health Discord webhook as N sequential messages,
- * replacing the shell truncation in `.github/workflows/weekly-audit.yml`
- * (which sliced the report to a fixed byte count and silently dropped the
- * tail — including warnings — once the report grew past Discord's cap).
+ * `pnpm ops health:post-webhook` — posts a ONE-message pointer to the weekly
+ * `pnpm ops health` result into the audit-health Discord webhook: a verdict
+ * line, then the measured ref with links to the full report and the run. The
+ * full report is the `weekly-audit-report` run artifact, not chat content.
+ *
+ * The verdict comes from the JSON sidecar (`<file>.json`) that
+ * `pnpm ops health --report-file <file>` writes next to the Markdown report.
  *
  * Kept as a real ops command rather than workflow shell per the "no
- * standalone scripts" rule: chunking needs unit-testable string handling
- * (`splitMessageByLines`), not a bash one-liner.
+ * standalone scripts" rule: the pointer needs unit-testable string handling,
+ * not a bash one-liner.
  */
 
 import { readFileSync } from 'node:fs';
 import chalk from 'chalk';
-import { splitMessageByLines } from '@tzurot/common-types/utils/discord';
+import { parseHealthSummary, type HealthSummaryJson } from './health-report-file.js';
 
-const AUDIT_HEALTH_HEADER = '## Audit health';
-const DEFAULT_REPORT_FILE = 'health-report.txt';
+const DEFAULT_REPORT_FILE = 'health-report.md';
 
-/** Retry budget for a 429'd chunk: the first attempt plus this many retries. */
+/** Retry budget for a 429'd POST: the first attempt plus this many retries. */
 const MAX_RETRIES = 2;
 /** Wait applied when Discord sends no usable `Retry-After` header. */
 const DEFAULT_RETRY_DELAY_MS = 1_000;
@@ -25,35 +26,86 @@ const DEFAULT_RETRY_DELAY_MS = 1_000;
 const MAX_RETRY_DELAY_MS = 60_000;
 /** Discord snowflake: a 64-bit id rendered as 17 to 20 decimal digits. */
 const DISCORD_SNOWFLAKE = /^\d{17,20}$/;
+/** Most not-ok tool names listed on the pointer's first line. */
+const MAX_LISTED_TOOLS = 5;
 
 interface PostWebhookOptions {
-  /** Report file to read. Defaults to `health-report.txt` (the aggregator's output). */
+  /** Markdown report path; its sidecar is `<file>.json`. Defaults to `health-report.md`. */
   file?: string;
 }
 
+/** Links the pointer may carry; each is omitted when absent. */
+export interface AuditPointerLinks {
+  reportUrl?: string;
+  runUrl?: string;
+}
+
+const OVERALL_ICON = { ok: '✅', warn: '⚠️', fail: '❌' } as const;
+
 /**
- * Slices the report from the `## Audit health` header onward, dropping the
- * aggregator's progress preamble. Fails open toward more information: if the
- * header is not found, the whole file is returned rather than posting
- * nothing.
+ * Pure: the at-most-two-line pointer. Line 1 is the verdict and the count of
+ * tools whose status is not ok (NOT summed findings: findings on an ok tool
+ * are baselined). Line 2 is the measured ref and the links, every URL wrapped
+ * in `<…>` so Discord renders no embed. A broken tool turns the icon to 💥.
  */
-function sliceFromHealthHeader(report: string): string {
-  const headerIndex = report.indexOf(AUDIT_HEALTH_HEADER);
-  if (headerIndex === -1) {
-    return report;
+export function formatAuditPointer(summary: HealthSummaryJson, links: AuditPointerLinks): string {
+  const notOk = summary.tools.filter(entry => entry.status !== 'ok');
+  const icon = summary.tools.some(entry => entry.status === 'broken')
+    ? '💥'
+    : OVERALL_ICON[summary.overall];
+  let first = `Audit health: ${icon} ${summary.overall.toUpperCase()} — ${notOk.length} of ${summary.tools.length} tools not ok`;
+  if (notOk.length > 0) {
+    const listed = notOk
+      .slice(0, MAX_LISTED_TOOLS)
+      .map(entry => `${entry.tool} (${entry.status})`)
+      .join(', ');
+    const extra = notOk.length - MAX_LISTED_TOOLS;
+    first += `: ${listed}${extra > 0 ? `, +${extra} more` : ''}`;
   }
-  return report.slice(headerIndex);
+  const parts = [
+    ...(summary.measuredRef !== null ? [summary.measuredRef] : []),
+    ...(links.reportUrl !== undefined ? [`report: <${links.reportUrl}>`] : []),
+    ...(links.runUrl !== undefined ? [`run: <${links.runUrl}>`] : []),
+  ];
+  return parts.length === 0 ? first : `${first}\n${parts.join(' · ')}`;
+}
+
+/** Pure: the single-line pointer posted when the verdict summary cannot be read. */
+export function formatUnknownPointer(links: AuditPointerLinks): string {
+  const base = 'Audit health: ❓ verdict unknown (no report summary)';
+  return links.runUrl === undefined ? base : `${base} · run: <${links.runUrl}>`;
+}
+
+/** The Actions run URL when GitHub's default env describes a run; otherwise undefined. */
+function resolveRunUrl(env: NodeJS.ProcessEnv): string | undefined {
+  const { GITHUB_SERVER_URL: server, GITHUB_REPOSITORY: repo, GITHUB_RUN_ID: runId } = env;
+  if (!server || !repo || !runId) {
+    return undefined;
+  }
+  return `${server}/${repo}/actions/runs/${runId}`;
+}
+
+/** Parses the optional report URL; null means set but not an https URL. */
+function resolveReportUrl(raw: string | undefined): string | undefined | null {
+  if (raw === undefined || raw === '') {
+    return undefined;
+  }
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'https:' ? url.toString() : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
  * Resolves the POST target: the configured webhook plus `?wait=true`. Per
  * Discord's webhook-execute documentation the flag makes the response wait on
- * server-side confirmation of the send rather than returning 204 immediately,
- * which is what gives the sequential loop below its ordering guarantee — not
- * probed against the live API here, so treat the ordering claim as documented
- * rather than verified. Built through `URL` rather than string concatenation
- * because the configured webhook may already carry a query string. Returns
- * null when the configured value is not a parseable absolute URL.
+ * server-side confirmation of the send rather than returning 204 immediately —
+ * not probed against the live API here, so treat that as documented rather
+ * than verified. Built through `URL` rather than string concatenation because
+ * the configured webhook may already carry a query string. Returns null when
+ * the configured value is not a parseable absolute URL.
  *
  * When `threadId` is a non-empty string, `thread_id` is set on the URL so the
  * message lands in that thread instead of the webhook's channel. Discord
@@ -95,20 +147,20 @@ function sleep(ms: number): Promise<void> {
 }
 
 /**
- * POSTs one chunk. A 429 is retried up to `MAX_RETRIES` times after the
+ * POSTs one message. A 429 is retried up to `MAX_RETRIES` times after the
  * header-derived wait; every other non-ok status is terminal on the first
  * response. Exhausting the retries throws the same error shape as any other
- * failure, so the caller's INCOMPLETE-trailer path is unchanged.
+ * failure.
  */
-async function postChunk(postUrl: string, chunk: string): Promise<void> {
+async function postMessage(postUrl: string, content: string): Promise<void> {
   for (let attempt = 0; ; attempt++) {
     const response = await fetch(postUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       // The bot's own Discord client sets `allowedMentions` globally; this raw
-      // fetch inherits nothing, so a report body containing @everyone or a role
+      // fetch inherits nothing, so content containing @everyone or a role
       // mention would ping the channel without this.
-      body: JSON.stringify({ content: chunk, allowed_mentions: { parse: [] } }),
+      body: JSON.stringify({ content, allowed_mentions: { parse: [] } }),
     });
     if (response.ok) {
       return;
@@ -121,14 +173,47 @@ async function postChunk(postUrl: string, chunk: string): Promise<void> {
   }
 }
 
+type SummaryRead =
+  | { kind: 'ok'; summary: HealthSummaryJson }
+  | { kind: 'unknown' }
+  | { kind: 'absent' }
+  | { kind: 'error'; message: string };
+
 /**
- * Reads the report, chunks it under Discord's message cap, and posts each
- * chunk sequentially. A MISSING file (ENOENT) / unset webhook URL / empty
- * report are documented degrades (exit 0, matching the shell guard this
- * replaces) — any other read error and any delivery failure exit nonzero.
- * The workflow step's `continue-on-error: true` isolates that exit from the
- * aggregator's own audit verdict, and the workflow's separate "Fail on
- * undelivered report" step fails the job when the post step fails.
+ * Reads the sidecar. Missing or unparseable sidecar with a report present is
+ * "unknown"; both missing is "absent" (an earlier step failed before the
+ * audit ran — the documented no-op); any other read error is a real failure.
+ */
+function readSummary(filePath: string): SummaryRead {
+  const sidecarPath = `${filePath}.json`;
+  try {
+    const summary = parseHealthSummary(readFileSync(sidecarPath, 'utf-8'));
+    return summary === null ? { kind: 'unknown' } : { kind: 'ok', summary };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      const message = error instanceof Error ? error.message : String(error);
+      return { kind: 'error', message: `Failed to read ${sidecarPath}: ${message}` };
+    }
+  }
+  try {
+    readFileSync(filePath, 'utf-8');
+    return { kind: 'unknown' };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return { kind: 'absent' };
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    return { kind: 'error', message: `Failed to read ${filePath}: ${message}` };
+  }
+}
+
+/**
+ * Posts the one-message pointer. Unset webhook URL and a missing report (both
+ * report and sidecar ENOENT) are documented degrades (exit 0); an unreadable
+ * summary posts a "verdict unknown" line and exits 1, and so does any config
+ * or delivery failure. The workflow step's `continue-on-error: true` isolates
+ * that exit from the aggregator's own audit verdict, and the workflow's
+ * separate "Fail on undelivered report" step fails the job when it fails.
  */
 export async function runHealthWebhookPost(options: PostWebhookOptions = {}): Promise<void> {
   const filePath = options.file ?? DEFAULT_REPORT_FILE;
@@ -160,104 +245,43 @@ export async function runHealthWebhookPost(options: PostWebhookOptions = {}): Pr
     return;
   }
 
-  let report: string;
+  // The report URL is a secret (a private host), so its value is never logged.
+  const reportUrl = resolveReportUrl(process.env.DISCORD_AUDIT_REPORT_URL);
+  if (reportUrl === null) {
+    console.error(
+      chalk.red('DISCORD_AUDIT_REPORT_URL is not a valid https URL — nothing was posted.')
+    );
+    process.exitCode = 1;
+    return;
+  }
+  const links: AuditPointerLinks = { reportUrl, runUrl: resolveRunUrl(process.env) };
+
+  const read = readSummary(filePath);
+  if (read.kind === 'absent') {
+    console.log(`No ${filePath} (an earlier step failed before the audit ran) — nothing to post.`);
+    return;
+  }
+  if (read.kind === 'error') {
+    console.error(chalk.red(read.message));
+    process.exitCode = 1;
+    return;
+  }
+
+  const content =
+    read.kind === 'ok' ? formatAuditPointer(read.summary, links) : formatUnknownPointer(links);
+  // An unreadable summary is a failure even when the pointer is delivered.
+  if (read.kind === 'unknown') {
+    console.error(chalk.red(`${filePath}.json is missing or unparseable — verdict unknown.`));
+    process.exitCode = 1;
+  }
+
   try {
-    report = readFileSync(filePath, 'utf-8');
+    await postMessage(postUrl, content);
   } catch (error) {
-    // Only a MISSING file is the intentional no-op (an earlier step failed
-    // before the audit ran). Any other read error is a real failure —
-    // mislabeling it "nothing to post" would swallow it behind exit 0.
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      console.log(
-        `No ${filePath} (an earlier step failed before the audit ran) — nothing to post.`
-      );
-      return;
-    }
     const message = error instanceof Error ? error.message : String(error);
-    console.error(chalk.red(`Failed to read ${filePath}: ${message}`));
+    console.error(chalk.red(`Failed to post health pointer to Discord: ${message}`));
     process.exitCode = 1;
     return;
   }
-
-  const sliced = sliceFromHealthHeader(report);
-  // Line-aware, not `splitMessage`: the report is blank-line-separated
-  // sections whose bodies are unbroken runs of markdown bullets. Any one of
-  // those runs over the cap is a single `splitMessage` "paragraph", which it
-  // re-joins with spaces at every internal newline. Code-fence preservation
-  // is not in play — the report's source modules are asserted fence-free by
-  // the derived-file-set test in `health-webhook-post.test.ts`, which follows
-  // `health.ts`'s relative imports transitively (a triple-backtick fence
-  // split across two chunks would render as broken markdown in the health
-  // channel). Two cases that test cannot see: a fence arriving at runtime
-  // from external data relayed into the report, such as a `gh` error body
-  // surfaced through `describeGhFailure` — not verified — and a module
-  // reached only through a dynamic `import()`, which is outside the walk.
-  // Trimmed emptiness, not just zero length. Two shapes reach here with
-  // nothing to say: an empty chunk, which splitMessageByLines emits when a
-  // blank source line lands alone at a forced boundary (it preserves the line
-  // rather than dropping it, and leaves this decision to the caller), and a
-  // whitespace-only chunk, where splitMessageByLines and splitMessage
-  // deliberately differ — splitMessage returns [] for all-blank input while
-  // this one returns the blank lines intact. Neither is transmittable, and a
-  // blank line's fidelity does not survive a chat render anyway, so both
-  // degrade through the same `chunks.length === 0` gate below rather than
-  // POSTing content Discord would reject.
-  const chunks = splitMessageByLines(sliced).filter(chunk => chunk.trim().length > 0);
-
-  if (chunks.length === 0) {
-    // splitMessageByLines returns [] for empty content — an empty-but-present report
-    // gets the same degrade messaging as a missing one, not "Posted 0 chunks".
-    console.log(`Empty report in ${filePath} — nothing to post.`);
-    return;
-  }
-
-  const deliveredAll = await postAllChunks(postUrl, chunks);
-  if (!deliveredAll) {
-    process.exitCode = 1;
-    return;
-  }
-
-  console.log(
-    chalk.green(`Posted ${chunks.length} chunk(s) to Discord (${sliced.length} chars total).`)
-  );
-}
-
-/**
- * Posts chunks in order; on the first failure, posts a best-effort INCOMPLETE
- * trailer so the partial report in the channel does not read as complete —
- * the exact symptom this command exists to prevent. Returns whether every
- * content chunk was delivered.
- */
-async function postAllChunks(postUrl: string, chunks: string[]): Promise<boolean> {
-  for (const [index, chunk] of chunks.entries()) {
-    try {
-      // Sequential by design: chunks must post in order, not race.
-      await postChunk(postUrl, chunk);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      console.error(
-        chalk.red(
-          `Failed to post health report to Discord at chunk ${index + 1}/${chunks.length}: ${message}`
-        )
-      );
-      // "The report above" only exists when at least one chunk landed — a
-      // first-chunk failure needs different wording or the trailer describes
-      // a report that is not there.
-      const situation =
-        index === 0
-          ? 'NO report chunks were delivered'
-          : `the report above is INCOMPLETE (failed at chunk ${index + 1} of ${chunks.length})`;
-      try {
-        await postChunk(
-          postUrl,
-          `⚠️ Health report delivery failed — ${situation}. See the weekly-audit workflow log for the full report.`
-        );
-      } catch {
-        // The trailer is best-effort by definition; the caller's nonzero exit
-        // is the durable failure signal either way.
-      }
-      return false;
-    }
-  }
-  return true;
+  console.log(chalk.green('Posted the audit pointer to Discord.'));
 }

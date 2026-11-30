@@ -30,6 +30,11 @@ import { collectHealthExtras, formatHealthExtras, type SecurityCount } from './h
 import { collectOpenAdvisories, formatAdvisoriesReport } from './advisories.js';
 import { collectRepoSettings, formatRepoSettingsReport } from '../dev/check-repo-settings.js';
 import { describeMeasuredRef, formatMeasuredRef } from './measured-ref.js';
+import {
+  buildHealthReportText,
+  buildHealthSummary,
+  writeHealthReportFiles,
+} from './health-report-file.js';
 
 /**
  * The static tool roster. Add a tool when it gains `--summary` support AND
@@ -40,18 +45,20 @@ import { describeMeasuredRef, formatMeasuredRef } from './measured-ref.js';
  *   which leaves empty stdout and surfaces as a JSON parse error rather than
  *   as a memory failure. It also scans the deliberately-broken audit-canary
  *   fixture. Both need closing before it can gate weekly.
+ *
  * A perma-red row is alert-fatigue poison — the weekly report only earns
  * trust if red means "act now."
  *
- * - Hard-gated per-PR on every path they read (pruned from the roster, so the
- *   weekly row can never be first to red): `guard:audit-tool-docs`,
- *   `guard:claude-content-refs`, `db:check-safety`. Each is a hard gate in
- *   ci.yml's lint job AND `pnpm quality`, and none reads tracker/, backlog/
- *   or CURRENT.md, the only paths a develop push skips CI for (ci.yml
- *   `board_only`). They stayed green in every retained weekly log that ran them.
- * - Kept, deliberately: `guard:proposal-links` reads backlog/, tracker/docs
- *   and CURRENT.md, which board-only pushes change without CI. Do not prune
- *   it on the same reasoning.
+ * Pruned (hard-gated per-PR on every path they read), so the weekly row can
+ * never be first to red: `guard:audit-tool-docs`, `guard:claude-content-refs`,
+ * `db:check-safety`. Each is a hard gate in ci.yml's lint job AND
+ * `pnpm quality`, and none reads tracker/, backlog/ or CURRENT.md, the only
+ * paths a develop push skips CI for (ci.yml `board_only`). They stayed green
+ * in every retained weekly log that ran them.
+ *
+ * Kept, deliberately: `guard:proposal-links` reads backlog/, tracker/docs and
+ * CURRENT.md, which board-only pushes change without CI. Do not prune it on
+ * the same reasoning.
  */
 export const HEALTH_TOOLS = [
   'guard:proposal-links',
@@ -110,7 +117,7 @@ export function aggregateHealth(results: ToolHealth[]): HealthReport {
 
 /**
  * Compose the BROKEN reason from the exec error, preferring the tool's own
- * stderr diagnostics — the weekly Discord report is often the only place a
+ * stderr diagnostics — the weekly report artifact is often the only place a
  * broken tool gets debugged from.
  */
 function describeBrokenTool(error: unknown): string {
@@ -180,17 +187,16 @@ const STATUS_ICON = { ok: '✅', warn: '⚠️', fail: '❌' } as const;
 
 /**
  * Render the consolidated report. Markdown-flavored plain text — readable in
- * a terminal AND postable to Discord verbatim by the weekly workflow.
+ * a terminal AND saved as the `--report-file` run artifact by the weekly
+ * workflow (Discord gets only a one-line pointer built from the sidecar).
  */
 export function formatHealthReport(report: HealthReport, measuredRef?: string): string {
   const lines: string[] = [];
   lines.push(`## Audit health: ${STATUS_ICON[report.overall]} ${report.overall.toUpperCase()}`);
-  // Directly under the header, so it survives the webhook poster's
-  // slice-from-the-header (`sliceFromHealthHeader`, which keeps everything at
-  // and after `## Audit health`); the tail is chunked across messages rather
-  // than truncated, so position no longer decides survival. Every number
-  // below is measured against THIS tree; the scheduled run's trigger ref
-  // (always the default branch) says nothing about which tree that is.
+  // Directly under the header, where a reader of the report sees it first.
+  // Every number below is measured against THIS tree; the scheduled run's
+  // trigger ref (always the default branch) says nothing about which tree
+  // that is.
   if (measuredRef !== undefined) {
     lines.push(measuredRef);
   }
@@ -208,8 +214,14 @@ export function formatHealthReport(report: HealthReport, measuredRef?: string): 
   return lines.join('\n');
 }
 
-/** CLI shell for `pnpm ops health`. */
-export function runHealth(options: { noFail?: boolean; rootDir?: string } = {}): HealthReport {
+/**
+ * CLI shell for `pnpm ops health`. With `reportFile`, the sections printed from
+ * the `## Audit health` header onward are ALSO written there as Markdown, plus
+ * a JSON verdict sidecar at `<reportFile>.json`; stdout is unchanged.
+ */
+export function runHealth(
+  options: { noFail?: boolean; rootDir?: string; reportFile?: string } = {}
+): HealthReport {
   console.log(chalk.dim(`Running ${HEALTH_TOOLS.length} audit tools…`));
   const results: ToolHealth[] = [];
   for (const tool of HEALTH_TOOLS) {
@@ -219,14 +231,23 @@ export function runHealth(options: { noFail?: boolean; rootDir?: string } = {}):
 
   const rootDir = options.rootDir ?? process.cwd();
 
+  // Every string printed from the header onward is also collected here, so the
+  // report file is the printed text itself — nothing is re-run or re-rendered.
+  const sections: string[] = [];
+  const emit = (text: string): void => {
+    console.log(text);
+    sections.push(text);
+  };
+
   const report = aggregateHealth(results);
+  const measuredRef = formatMeasuredRef(describeMeasuredRef(rootDir));
   console.log('');
-  console.log(formatHealthReport(report, formatMeasuredRef(describeMeasuredRef(rootDir))));
+  emit(formatHealthReport(report, measuredRef));
 
   // Report-only context sections (security surface, ratchet margins, docs
   // orphans) — printed after the tool bullets, NEVER part of the verdict or
   // the exit code. Every collector degrades in place rather than throwing.
-  console.log('');
+  emit('');
 
   // Fetch the full advisory list ONCE and derive the alerts-count bullet from
   // it, rather than paying a second live call to the same endpoint.
@@ -234,14 +255,14 @@ export function runHealth(options: { noFail?: boolean; rootDir?: string } = {}):
   const alertsCount: SecurityCount = advisorySurface.available
     ? { available: true, count: advisorySurface.advisories.length }
     : { available: false, reason: advisorySurface.reason };
-  console.log(formatHealthExtras(collectHealthExtras(rootDir, alertsCount)));
+  emit(formatHealthExtras(collectHealthExtras(rootDir, alertsCount)));
 
   // Actionable advisory detail (below the bare alert count). Printed only when
   // there's something to act on — the alerts API is unreadable in CI, and a
   // clean/unavailable state is already conveyed by the count bullet above.
   if (advisorySurface.available && advisorySurface.advisories.length > 0) {
-    console.log('');
-    console.log(formatAdvisoriesReport(advisorySurface));
+    emit('');
+    emit(formatAdvisoriesReport(advisorySurface));
   }
 
   // Repo deletion-safety (guard:repo-settings). Report-only here, like the
@@ -250,9 +271,17 @@ export function runHealth(options: { noFail?: boolean; rootDir?: string } = {}):
   // rather than only when someone runs the guard. It is NOT a HEALTH_TOOLS
   // entry — that roster is summary-capable audit-class tools, and this is a
   // binary sync-check with no --summary line.
-  console.log('');
-  console.log('### Repo deletion safety (report-only)');
-  console.log(formatRepoSettingsReport(collectRepoSettings()));
+  emit('');
+  emit('### Repo deletion safety (report-only)');
+  emit(formatRepoSettingsReport(collectRepoSettings()));
+
+  if (options.reportFile !== undefined) {
+    writeHealthReportFiles(
+      options.reportFile,
+      buildHealthReportText(sections),
+      buildHealthSummary(report, measuredRef)
+    );
+  }
 
   if (report.overall === 'fail' && options.noFail !== true) {
     process.exitCode = 1;
