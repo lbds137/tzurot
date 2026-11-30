@@ -7,32 +7,52 @@
 #   30 min to 2 h      warn "meter stale since HH:MM", fail only if the last verdict was stop;
 #   over 2 h, missing  refuse (fail closed); so does a reading dated more than 5 min in the future.
 # Age is measured from the reading's as_of (when the meter was read), not the commit time.
+# --class implementation (the default) judges the published verdict; --class test-only judges week_pct against
+# the week hard stop (CLOUD_GATE_WEEK_STOP, else 98). cloud-guard.sh beside this script runs the gate per session.
+# Role on this repo: best-effort context on the VM, never the control. Enforcement is deck-side (deck-platform's
+# cloud-launch gates every launch and pins this body's digest); the test-only exemption lives at the launcher and
+# this gate, never at a VM hook.
 # VENDORED: the body below the header matches deck-platform's bin/cloud-gate; change it there first.
-# body-sha256: 0bf9e89f0ac48f0f (first 16 hex of sha256 over every line after this one; the probe checks it)
+# body-sha256: 78ef44b1974c194e (first 16 hex of sha256 over every line after this one; the probe checks it)
 set -u
 
 usage() {
 	cat <<'EOF'
-usage: cloud-gate [--file PATH] [--quiet] [--session-start]
+usage: cloud-gate [--file PATH] [--class implementation|test-only] [--quiet] [--session-start]
   Exit 0 go, 1 stop (over the gate, stale past 2 h, no reading or a malformed one), 2 usage error: the same exits
   as claude-usage --ok.
   --file PATH  judge this usage.json instead of fetching origin's usage-meter branch (tests, local checks).
+  --class      the launch class being judged (default implementation). implementation: the verdict tiers,
+               unchanged. test-only: judges week_pct against the week hard stop (see CLOUD_GATE_WEEK_STOP
+               below) and ignores the verdict, which is the implementation class's own judgment; the age
+               tiers and the malformed-reading checks still apply.
   --quiet      no stdout on pass.
   --session-start  the repo SessionStart hook: does nothing unless CLAUDE_CODE_REMOTE=true, or when the hook input
                on stdin names a continuing session (source compact, resume or clear); otherwise it runs the gate and
                prints its line, plus on stop an instruction to start no work; always exits 0.
   CLOUD_GATE_WARN_S (default 1800) and CLOUD_GATE_MAX_S (default 7200) move the two age tiers; WARN may not
   exceed MAX. CLOUD_GATE_FETCH_S (default 20, 1 to 40) bounds the git fetch: a stalled fetch stops rather than hangs.
+  CLOUD_GATE_WEEK_STOP (integer 1-99) overrides the week hard stop judged by --class test-only; without
+  it 98 — the fleet week hard stop — judges. The reading's stop_pct (the posture soft stop) never
+  judges test-only.
 EOF
 }
 
 file=
 quiet=0
 hook=0
+class=implementation
 while [ $# -gt 0 ]; do
 	case $1 in
 	-h | --help) usage; exit 0 ;;
 	--file) [ $# -ge 2 ] && [ -n "$2" ] || { usage >&2; exit 2; }; file=$2; shift ;;
+	--class)
+		[ $# -ge 2 ] && [ -n "$2" ] || { usage >&2; exit 2; }
+		case $2 in
+		implementation | test-only) class=$2 ;;
+		*) echo "cloud-gate: --class must be implementation or test-only, got '$2'" >&2; exit 2 ;;
+		esac
+		shift ;;
 	--quiet) quiet=1 ;;
 	--session-start) hook=1 ;;
 	*) echo "cloud-gate: unknown argument $1" >&2; usage >&2; exit 2 ;;
@@ -57,8 +77,8 @@ except Exception:
 print(s if isinstance(s, str) else "")' "$input" 2>/dev/null)
 	fi
 	case $src in compact | resume | clear) exit 0 ;; esac
-	args=()
-	[ -n "$file" ] && args=(--file "$file")
+	args=(--class "$class")
+	[ -n "$file" ] && args+=(--file "$file")
 	line=$(bash "$0" ${args[@]+"${args[@]}"} 2>&1 </dev/null)
 	rc=$?
 	printf '%s\n' "$line"
@@ -80,6 +100,14 @@ case "$max" in '' | *[!0-9]*) echo "cloud-gate: CLOUD_GATE_MAX_S must be an inte
 # other zero spellings are refused, since `timeout 0` means no timeout at all.
 fetch_s=${CLOUD_GATE_FETCH_S-20}
 case "$fetch_s" in [1-9] | [1-3][0-9] | 40) ;; *) echo "cloud-gate: CLOUD_GATE_FETCH_S must be 1 to 40 (seconds)" >&2; exit 2 ;; esac
+# The week hard stop for --class test-only (see the header): the seam, when set, overrides; else the
+# fleet hard stop 98. Unset stays empty (no validation), and the reading's stop_pct — the posture
+# soft stop — is not consulted on this path at all.
+week_stop=${CLOUD_GATE_WEEK_STOP-}
+if [ -n "${CLOUD_GATE_WEEK_STOP+x}" ]; then
+	case "$week_stop" in '' | *[!0-9]*) echo "cloud-gate: CLOUD_GATE_WEEK_STOP must be an integer" >&2; exit 2 ;; esac
+	[ "$week_stop" -ge 1 ] && [ "$week_stop" -le 99 ] || { echo "cloud-gate: CLOUD_GATE_WEEK_STOP ($week_stop) must be 1 to 99" >&2; exit 2; }
+fi
 
 if [ -n "$file" ]; then
 	reading=$(cat -- "$file" 2>&1) || { echo "cloud-gate: stop: cannot read $file"; exit 1; }
@@ -98,9 +126,11 @@ else
 	reading=$(git show "$ref:usage.json" 2>/dev/null) || { echo "cloud-gate: stop: usage-meter has no usage.json"; exit 1; }
 fi
 
-python3 -I - "$reading" "$(date +%s)" "$warn" "$max" "$quiet" <<'PY'
+python3 -I - "$reading" "$(date +%s)" "$warn" "$max" "$quiet" "$class" "$week_stop" <<'PY'
 import json, sys, time
-raw, now, warn, mx, quiet = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), sys.argv[5] == "1"
+raw, now, warn, mx, quiet, cls, week_stop = (
+    sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), sys.argv[5] == "1",
+    sys.argv[6], int(sys.argv[7]) if sys.argv[7] else None)
 SKEW = 300
 def out(rc, msg):
     if rc or not quiet:
@@ -122,12 +152,35 @@ if (verdict not in ("go", "stop") or not num(as_of) or not 1 <= as_of < 1e11
 as_of = int(as_of)
 age = now - as_of
 since = time.strftime("%H:%M %Z", time.localtime(as_of))
-fig = f"week={week}%" + (f" gate {wind}%" if wind is not None else "")
+# stop_pct: the posture SOFT stop published with the reading; null in a reading whose posture line
+# did not parse. Validated below for reading integrity, but it judges nothing in test-only:
+# test-only judges week_pct against CLOUD_GATE_WEEK_STOP (the seam, when set) > 98 — never against
+# this field (the posture soft stop, 80 on a standing week) and never against the verdict, which is
+# the implementation class's own judgment (the wind-down tiers); importing either here would hollow
+# the exemption (every fresh reading at week >= wind-down is stop).
+rsp = r.get("stop_pct")
+if rsp is not None and (not num(rsp) or not 0 <= rsp <= 100):
+    out(1, "stop: the usage reading is malformed")
+if cls == "test-only":
+    eff = week_stop if week_stop is not None else 98
+    fig = f"week={week}% stop {eff}%, test-only"
+else:
+    fig = f"week={week}%" + (f" gate {wind}%" if wind is not None else "")
 if age < -SKEW:
     out(1, f"stop: the usage reading is dated {-age // 60} min in the future ({since}); clock skew or a bad reading")
 age = max(age, 0)
 if age > mx:
     out(1, f"stop: meter stale since {since} ({age // 60} min, past the {mx // 60} min limit); {fig} not trusted")
+if cls == "test-only":
+    over = week >= eff
+    if age > warn:
+        if over:
+            out(1, f"stop: meter stale since {since} ({age // 60} min) and week={week}% is over the test-only stop {eff}% ({fig})")
+        print(f"cloud-gate: warning: meter stale since {since} ({age // 60} min); week under the test-only stop ({fig})", file=sys.stderr)
+        out(0, f"go (stale) {fig}")
+    if over:
+        out(1, f"stop: {fig} (reading {age // 60} min old)")
+    out(0, f"go {fig} (reading {age // 60} min old)")
 if age > warn:
     if verdict == "stop":
         out(1, f"stop: meter stale since {since} ({age // 60} min) and its last verdict was stop ({fig})")
