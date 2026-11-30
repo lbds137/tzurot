@@ -2,17 +2,23 @@
 # architecture — docs/reference/audit-enforcement.md).
 #
 # Runs `pnpm ops health` (the Layer-5 aggregator) every Saturday morning and
-# posts the consolidated report to Discord via an OUT-OF-BAND webhook — not
-# through the bot, because the bot IS the system being audited: when it's
-# broken (exactly when an audit alert matters), the bot notification channel
-# is broken with it. A plain Discord webhook URL has no such dependency.
+# uploads the full report as the `weekly-audit-report` run artifact
+# (health-report.md plus its JSON verdict sidecar; the Deck pulls it onto a
+# Hub page) and posts a ONE-line pointer to Discord (verdict, measured ref,
+# links) via an OUT-OF-BAND webhook — not through the bot, because the bot IS
+# the system being audited: when it's broken (exactly when an audit alert
+# matters), the bot notification channel is broken with it. A plain Discord
+# webhook URL has no such dependency.
 #
 # Setup: create a webhook in the target Discord channel (Channel Settings →
 # Integrations → Webhooks) and store it: `gh secret set DISCORD_AUDIT_WEBHOOK_URL`.
 # Without the secret, a manual/local run still executes and the report lives
-# in the Actions log (delivery degrades to log-only). On scheduled runs a
-# missing secret fails the job (see "Fail on missing webhook secret"); the
-# audit itself never skips.
+# in the Actions log and artifact (delivery degrades to log-only). On
+# scheduled runs a missing secret fails the job (see "Fail on missing webhook
+# secret"); the audit itself never skips.
+# Optional secret DISCORD_AUDIT_REPORT_URL (`gh secret set
+# DISCORD_AUDIT_REPORT_URL`, an https URL) adds the Hub report link to the
+# pointer; unset, the pointer simply omits it.
 # Optional repo variable DISCORD_AUDIT_THREAD_ID (`gh variable set
 # DISCORD_AUDIT_THREAD_ID --body <thread id>`) posts into that thread instead of
 # the channel. The thread must be in the webhook's channel, and a value that is
@@ -113,11 +119,26 @@ jobs:
         # still fails the job so a red run is visible in the Actions UI.
         run: |
           set +e
-          pnpm ops health | tee health-report.txt
+          pnpm ops health --report-file health-report.md | tee health-report.txt
           # $? after a pipe is tee's status, not the aggregator's; PIPESTATUS[0] is the aggregator's.
           echo "exit_code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
 
-      - name: Post report to Discord (out-of-band webhook)
+      # always(): a failed audit step still leaves a report worth keeping.
+      # if-no-files-found: error makes a missing report fail THIS step, which
+      # the named step below turns into a job failure.
+      - name: Upload report artifact
+        id: upload
+        if: ${{ always() && hashFiles('health-report.md') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: weekly-audit-report
+          path: |
+            health-report.md
+            health-report.md.json
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Post report pointer to Discord (out-of-band webhook)
         id: post
         if: ${{ always() }}
         # Delivery failure is still never conflated with the AUDIT verdict: the
@@ -128,6 +149,10 @@ jobs:
         env:
           DISCORD_AUDIT_WEBHOOK_URL: ${{ secrets.DISCORD_AUDIT_WEBHOOK_URL }}
           DISCORD_AUDIT_THREAD_ID: ${{ vars.DISCORD_AUDIT_THREAD_ID }}
+          DISCORD_AUDIT_REPORT_URL: ${{ secrets.DISCORD_AUDIT_REPORT_URL }}
+          # The run link reads GITHUB_SERVER_URL, GITHUB_REPOSITORY and
+          # GITHUB_RUN_ID, which the runner sets on every step; GITHUB_* names
+          # are reserved, so they are deliberately not declared here.
         run: pnpm ops health:post-webhook
 
       # The verdict is reported before the delivery checks, so a missing secret cannot hide a FAIL.
@@ -148,5 +173,16 @@ jobs:
       - name: Fail on undelivered report
         if: ${{ always() && steps.post.outcome == 'failure' }}
         run: |
-          echo "::error::Discord delivery step failed (including a crash before any POST); the report was not delivered. An undelivered report is silent tool rot."
+          echo "::error::Discord delivery step failed (including a crash before any POST); the pointer was not delivered. An undelivered report is silent tool rot."
+          exit 1
+
+      # No artifact means the Hub page has nothing to pull. This catches an
+      # upload that ran and failed (action or service error); a skipped upload
+      # (no health-report.md at all, so an earlier step died before the
+      # aggregator wrote it) is already a red run from that earlier step. A
+      # missing sidecar alone is caught by the post step's "verdict unknown" exit.
+      - name: Fail on missing report artifact
+        if: ${{ always() && steps.upload.outcome == 'failure' }}
+        run: |
+          echo "::error::The weekly-audit-report artifact was not uploaded; the full report is not retrievable from this run."
           exit 1

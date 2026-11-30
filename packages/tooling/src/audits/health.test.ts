@@ -4,7 +4,7 @@
  * exercised with a mocked subprocess seam, asserting the args that cross it.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('node:child_process', () => ({
   execFileSync: vi.fn(),
@@ -23,7 +23,8 @@ vi.mock('./advisories.js', () => ({
 }));
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
@@ -205,9 +206,8 @@ describe('runHealth', () => {
       .mock.calls.map(call => String(call[0]))
       .find(text => text.startsWith('## Audit health:'));
     expect(headerBlock).toBeDefined();
-    // Adjacency is load-bearing, not cosmetic: the Discord step slices from
-    // the header and truncates the TAIL, so a line that drifts down the
-    // report can be cut from the posted message.
+    // Adjacency is load-bearing, not cosmetic: a reader of the report sees
+    // which tree the numbers describe before any of the numbers.
     expect(headerBlock?.split('\n')[1]).toBe('_Measured: origin/develop @ deadbee_');
   });
 
@@ -362,6 +362,64 @@ describe('runHealth', () => {
     expect(alertsCountCalls).toHaveLength(0);
     // With advisories present, the actionable detail block is rendered.
     expect(formatAdvisoriesReport).toHaveBeenCalled();
+  });
+
+  describe('--report-file', () => {
+    let scratch: string;
+
+    beforeEach(() => {
+      scratch = mkdtempSync(path.join(tmpdir(), 'health-report-file-'));
+    });
+
+    afterEach(() => {
+      rmSync(scratch, { recursive: true, force: true });
+    });
+
+    it('writes the printed report from the header onward, plus a JSON verdict sidecar', () => {
+      vi.mocked(execFileSync).mockImplementation((cmd, args) => {
+        const argv = args as string[];
+        if (cmd === 'git') {
+          return argv[0] === 'rev-parse' ? 'deadbee\n' : 'origin/develop\n';
+        }
+        if (argv[1] === 'guard:boundaries') {
+          const error = new Error('Command failed') as Error & { stdout: string };
+          error.stdout = summaryLine('guard:boundaries', 'fail', 2);
+          throw error;
+        }
+        return summaryLine(argv[1], 'ok');
+      });
+      const reportFile = path.join(scratch, 'health-report.md');
+
+      runHealth({ noFail: true, reportFile });
+
+      const markdown = readFileSync(reportFile, 'utf-8');
+      expect(
+        markdown.startsWith('## Audit health: ❌ FAIL\n_Measured: origin/develop @ deadbee_')
+      ).toBe(true);
+      expect(markdown).toContain('### Repo deletion safety (report-only)');
+      // The progress preamble is stdout-only; the file starts at the header.
+      expect(markdown).not.toContain('Running');
+      // The file is the printed text itself, not a re-render.
+      const printed = vi
+        .mocked(console.log)
+        .mock.calls.map(call => String(call[0]))
+        .join('\n');
+      expect(printed).toContain(markdown.trimEnd().split('\n')[0]);
+
+      const sidecar = JSON.parse(readFileSync(`${reportFile}.json`, 'utf-8')) as {
+        overall: string;
+        measuredRef: string | null;
+        tools: { tool: string; status: string; findings: number | null }[];
+      };
+      expect(sidecar.overall).toBe('fail');
+      expect(sidecar.measuredRef).toBe('_Measured: origin/develop @ deadbee_');
+      expect(sidecar.tools).toHaveLength(HEALTH_TOOLS.length);
+      expect(sidecar.tools).toContainEqual({
+        tool: 'guard:boundaries',
+        status: 'fail',
+        findings: 2,
+      });
+    });
   });
 
   it('extras degradation never affects the verdict or exit code', () => {

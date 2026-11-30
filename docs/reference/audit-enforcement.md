@@ -153,14 +153,21 @@ a tool emitting no parseable line is BROKEN and fails the aggregate loudly —
 silent tool rot is the failure mode the system exists to catch.
 
 `.github/workflows/weekly-audit.yml` runs it every Saturday 09:00 UTC (from
-the default branch — scheduled workflows only fire there) and posts the report
-to Discord via the out-of-band `DISCORD_AUDIT_WEBHOOK_URL` secret — never
-through the bot, which is itself the system under audit. A missing secret
-fails scheduled runs in their own named step; manual runs degrade to
-log-only. The audit never skips. An optional `DISCORD_AUDIT_THREAD_ID` repo
-variable posts into a thread in that channel instead. The job fails on an
-aggregator FAIL verdict (exit code via `PIPESTATUS[0]`), and fails in its own
-named step when the report is not delivered to Discord.
+the default branch — scheduled workflows only fire there). The full report
+(`health-report.md` plus its `health-report.md.json` verdict sidecar, written by
+`pnpm ops health --report-file`) is uploaded as the `weekly-audit-report` run
+artifact, retained 90 days; a missing artifact fails the job in its own named
+step. Discord gets a one-line pointer (verdict, measured ref, report and run
+links; at most two lines) via the out-of-band `DISCORD_AUDIT_WEBHOOK_URL`
+secret — never through the bot, which is itself the system under audit. The
+optional `DISCORD_AUDIT_REPORT_URL` secret is the Hub page link the Deck
+publishes from the artifact; when unset the pointer omits it. A missing
+webhook secret fails scheduled runs in their own named step; manual runs
+degrade to log-only. The audit never skips. An optional
+`DISCORD_AUDIT_THREAD_ID` repo variable posts into a thread in that channel
+instead. The job fails on an aggregator FAIL verdict (exit code via
+`PIPESTATUS[0]`), and fails in its own named step when the pointer is not
+delivered to Discord.
 
 ## Design rationale — rejected alternatives (don't re-litigate)
 
@@ -177,7 +184,7 @@ From the council pass that produced this system. The core insight: on a solo pro
 | Activity-based invalidation (file-hash only)           | Collapses the "assure me nothing bitrotted in 3 idle months" case. Adopted as an overlay: time cadence default, file-hash early-trigger.                                                                                                              |
 | Smart orchestrator (run only "due" audits)             | With ~5s total runtime, conditional execution is premature optimization. The dumb run-everything aggregator is debuggable half-asleep.                                                                                                                |
 
-**Month-3 evaluation questions**: (1) are the weekly Discord summaries being read — if not, delete the system rather than add pressure; (2) which tools surfaced real findings vs. always-green noise (prune the roster); (3) actual configHash-mismatch frequency (threshold sanity); (4) did any canary catch a real breakage; (5) did the deferred auto-fix-branch idea become relevant.
+**Month-3 evaluation questions**: (1) are the weekly Discord pointers (and the reports behind them) being read — if not, delete the system rather than add pressure; (2) which tools surfaced real findings vs. always-green noise (prune the roster); (3) actual configHash-mismatch frequency (threshold sanity); (4) did any canary catch a real breakage; (5) did the deferred auto-fix-branch idea become relevant.
 
 ### Month-3 evaluation outcome
 
