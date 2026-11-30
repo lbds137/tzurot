@@ -23,4 +23,6 @@ Why: review of the TASK-1601 fix. A reroll bounds the ai-worker DB history read 
 What: bound the history read by Discord message id where the row has one (exclude rows whose first discord id is >= the bound snowflake), keeping createdAt for rows without ids.
 
 Acceptance: a component test where a sibling reply triggered before and posted after the rerolled reply is absent from the hydrated window; the existing createdBefore tests stay green.
+
+Same seam, second member (claude-review on #2847, finding 3): `DiscordChannelFetcher.ts` computes the live fetch's `maxAge` cutoff (`computeHistoryCutoff`) from NOW, not from the reroll bound. A bounded reroll clicked hours after the original reply gets a narrower window than the original turn had, and none at all when the gap since the bound exceeds `maxAge`. This applies to both reroll kinds. Fix shape: compute the cutoff relative to the bound when one is set. Acceptance: a test where a bounded fetch's cutoff is measured from the bound time.
 <!-- SECTION:DESCRIPTION:END -->
