@@ -249,7 +249,7 @@ function readSummary(filePath: string): SummaryRead {
  * line and exits 1; an invalid report URL posts the pointer without the link
  * and exits 1; so does any other config or delivery failure. The workflow
  * step's `continue-on-error: true` isolates that exit from the aggregator's
- * own audit verdict, and the workflow's separate "Fail on undelivered report"
+ * own audit verdict, and the workflow's separate "Fail on post-webhook error"
  * step fails the job when it fails.
  */
 export async function runHealthWebhookPost(options: PostWebhookOptions = {}): Promise<void> {
