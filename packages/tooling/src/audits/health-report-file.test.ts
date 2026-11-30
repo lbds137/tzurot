@@ -64,6 +64,7 @@ describe('parseHealthSummary', () => {
     ['null', 'null'],
     ['an unknown overall', JSON.stringify({ ...SUMMARY, overall: 'great' })],
     ['a missing tools list', JSON.stringify({ overall: 'ok', measuredRef: null })],
+    ['an empty tools list', JSON.stringify({ ...SUMMARY, tools: [] })],
     ['a non-string measuredRef', JSON.stringify({ ...SUMMARY, measuredRef: 3 })],
     [
       'an unknown tool status',

@@ -124,8 +124,10 @@ jobs:
           echo "exit_code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
 
       # always(): a failed audit step still leaves a report worth keeping.
-      # if-no-files-found: error makes a missing report fail THIS step, which
-      # the named step below turns into a job failure.
+      # This step is skipped when health-report.md is absent. When the report
+      # exists but the glob matches nothing, if-no-files-found: error fails THIS
+      # step, which the named step below turns into a job failure. A missing
+      # sidecar alone is caught by the post step's verdict-unknown exit.
       - name: Upload report artifact
         id: upload
         if: ${{ always() && hashFiles('health-report.md') != '' }}
