@@ -70,6 +70,9 @@ describe('Contract producer: tts-regenerate job (real route output)', () => {
             createdAt: new Date('2026-01-01T00:00:00.000Z'),
           }),
         },
+        persona: {
+          findFirst: vi.fn().mockResolvedValue({ owner: { discordId: CALLER_DISCORD_ID } }),
+        },
         personality: {
           findFirst: vi
             .fn()
