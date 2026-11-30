@@ -99,6 +99,7 @@ check "truncated row (tree only) is none" none "$TREE1"$'\n' "$(ref "$SHA1" refs
 check "extra fifth column is none" none "$TREE1${T}probe-repo${T}run-1${T}$TS${T}extra"$'\n' "$(ref "$SHA1" refs/heads/feat/x)"$'\n'
 check "a bad row does not hide a later good row" stamped "$TREE1${T}other-repo${T}run-0${T}$TS"$'\n'"$GOOD1" "$(ref "$SHA1" refs/heads/feat/x)"$'\n'
 check "a row with a trailing tab is none" none "$TREE1${T}probe-repo${T}run-1${T}$TS${T}"$'\n' "$(ref "$SHA1" refs/heads/feat/x)"$'\n'
+check "a 41-hex tree column is none" none "${TREE1}0${T}probe-repo${T}run-1${T}$TS"$'\n' "$(ref "$SHA1" refs/heads/feat/x)"$'\n'
 check "a commit sha in the tree column is none" none "$SHA1${T}probe-repo${T}run-1${T}$TS"$'\n' "$(ref "$SHA1" refs/heads/feat/x)"$'\n'
 
 # Annotated tag: the pushed sha is the tag object; its tree still resolves.

@@ -66,7 +66,7 @@ stamp_pass() {
         [ -n "$t" ] && [ -n "$r" ] && [ -n "$runid" ] && [ -n "$ts" ] || continue
         [[ $ts != *$'\t'* ]] || continue
         [[ $ts =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || continue
-        [[ $t =~ ^[0-9a-f]{40,64}$ ]] || continue
+        [[ $t =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || continue
         [ "$r" = "$repo_name" ] || continue
         [ "$t" = "$want" ] && return 0
     done <"$stamp_file"

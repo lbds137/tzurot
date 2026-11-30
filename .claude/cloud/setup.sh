@@ -3,6 +3,8 @@
 # Ported from leket's .claude/cloud/setup.sh. Verified as root on the Default cloud image by a
 # full cloud run with no FAILED/MISSING lines; the non-root (sudo) paths are unverified. The Postgres major is the installed server's
 # (/usr/lib/postgresql); 16 is the pgvector pin only when no server is installed before the install step.
+# Postgres: setup starts the image's own cluster (pg_ctlcluster) and installs only pgvector; it never
+# installs a Postgres server, and prints "install FAILED: postgres" when the image has none.
 #
 # Node: the cloud Default environment's setup installs node 24 at /opt/node24; when
 # that is present and reports v24.x it is used as-is. Otherwise setup provisions a
@@ -14,8 +16,8 @@
 # Exit 0 = the env file was written (everything after it is best effort and reported);
 # 1 = setup could not reach the env-file step (cwd, node provision, pnpm activation,
 # temp file or write failure);
-# 2 = refused (CLOUD_SETUP_VM unset, an existing .env this script did not write, or the
-# local host's hostname). Every failure inside exit 0 prints a line
+# 2 = refused (CLOUD_SETUP_VM unset, a symlinked .env, an existing .env this script did not
+# write, or the local host's hostname). Every failure inside exit 0 prints a line
 # the report must carry: MISSING / STILL MISSING, install FAILED, git FAILED.
 set -u
 cd -- "$(dirname -- "$0")/../.." || { echo "cloud setup: can't reach the repo root from $0" >&2; exit 1; }
@@ -27,7 +29,10 @@ envmarker='# written by .claude/cloud/setup.sh for a cloud VM'
 if [ "${CLOUD_SETUP_VM:-}" != 1 ]; then
   echo "cloud setup: refusing: CLOUD_SETUP_VM=1 is not set (step0.md sets it on the cloud VM)" >&2; exit 2
 fi
-if { [ -e .env ] || [ -L .env ]; } && [ "$(head -n 1 .env 2>/dev/null)" != "$envmarker" ]; then
+if [ -L .env ]; then
+  echo "cloud setup: refusing: .env is a symlink (setup never writes one; the write would follow it)" >&2; exit 2
+fi
+if [ -e .env ] && [ "$(head -n 1 .env 2>/dev/null)" != "$envmarker" ]; then
   echo "cloud setup: refusing: .env exists and was not written by this script (it would be overwritten)" >&2; exit 2
 fi
 local_host=${CLOUD_SETUP_LOCAL_HOST:-steamdeck}   # set it to this machine's name to run the body elsewhere
@@ -176,7 +181,7 @@ apt_get() {
 command -v redis-server >/dev/null || apt_get redis-server
 # pgvector's control file is the extension-availability probe (the Default env's setup normally installs it).
 pgmajor=$(ls /usr/lib/postgresql 2>/dev/null | sort -n | tail -n 1); pgmajor=${pgmajor:-16}   # pre-install pin
-ls /usr/share/postgresql/*/extension/vector.control >/dev/null 2>&1 || apt_get "postgresql-$pgmajor-pgvector"
+ls "/usr/share/postgresql/$pgmajor/extension/vector.control" >/dev/null 2>&1 || apt_get "postgresql-$pgmajor-pgvector"
 [ "$alog" = /dev/null ] || rm -f "$alog"
 
 echo "== redis"
@@ -212,6 +217,8 @@ if command -v pg_ctlcluster >/dev/null; then
         || echo "install FAILED: postgres extensions vector/citext"
     fi
   fi
+else
+  echo "install FAILED: postgres (pg_ctlcluster missing: the image has no Postgres; setup installs only pgvector)"
 fi
 
 echo "== .env"
