@@ -43,14 +43,18 @@ if [ -z "$stamp_file" ]; then
     fi
 fi
 zeros_re='^0+$'
+# Computed once; an empty repo_name (rev-parse failed) makes stamp_pass fail closed for every ref.
+repo_name=
+if common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
+    repo_name=$(basename "$(dirname -- "$common")")
+fi
 
 # stamp_pass SHA -> 0 iff a valid stamp row names SHA's tree in this repo.
 stamp_pass() {
-    local sha=$1 line tabs t r runid ts rem want common repo_name
+    local sha=$1 line tabs t r runid ts rem want
     [ -r "$stamp_file" ] || return 1
     want=$(git rev-parse -q --verify "$sha^{tree}" 2>/dev/null) || return 1
-    common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
-    repo_name=$(basename "$(dirname -- "$common")")
+    [ -n "$repo_name" ] || return 1
     while IFS= read -r line || [ -n "$line" ]; do
         # Exactly three tabs (four columns): fewer is a truncated row, more is
         # an extra or trailing column.
