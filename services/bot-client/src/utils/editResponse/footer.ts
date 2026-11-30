@@ -34,6 +34,35 @@ function isTtsNoticeLine(line: string): boolean {
 }
 
 /**
+ * Index of the first line of the run of footer and TTS notice lines that ends
+ * `lines`; `lines.length` when the last line is neither.
+ */
+function trailingFooterRunStart(lines: readonly string[]): number {
+  let start = lines.length;
+  while (start > 0 && (isFooterLine(lines[start - 1]) || isTtsNoticeLine(lines[start - 1]))) {
+    start--;
+  }
+  return start;
+}
+
+/**
+ * Index into `FOOTER_LINE_MATCHERS` of the first matcher that accepts `line`;
+ * `-1` when none does. Two footer lines of the same kind share an index.
+ */
+function footerKind(line: string): number {
+  return FOOTER_LINE_MATCHERS.findIndex(matcher => matcher.test(line));
+}
+
+/**
+ * Keeps a line only when no later line has the same kind, so a block that was
+ * pasted twice collapses to its last copy while order is preserved.
+ */
+function keepLastCopyOfEachKind(lines: readonly string[]): string[] {
+  const kinds = lines.map(footerKind);
+  return lines.filter((_, index) => !kinds.slice(index + 1).includes(kinds[index]));
+}
+
+/**
  * The trailing block of footer lines of a live message, including the leading
  * newline the sender puts before it; `''` when the message ends in no footer.
  *
@@ -42,14 +71,31 @@ function isTtsNoticeLine(line: string): boolean {
  * result can be re-appended to any text the same way.
  *
  * TTS notice lines are walked past but dropped from the result: they describe
- * the audio of the original send, and an edit removes that audio.
+ * the audio of the original send, and an edit removes that audio. A repeated
+ * footer block (a pasted copy that was stored as reply text) collapses to its
+ * last copy, so each kind of footer line appears once.
  */
 export function extractTrailingFooter(content: string): string {
   const lines = content.split('\n');
-  let start = lines.length;
-  while (start > 0 && (isFooterLine(lines[start - 1]) || isTtsNoticeLine(lines[start - 1]))) {
-    start--;
-  }
-  const kept = lines.slice(start).filter(line => !isTtsNoticeLine(line));
+  const start = trailingFooterRunStart(lines);
+  const kept = keepLastCopyOfEachKind(lines.slice(start).filter(line => !isTtsNoticeLine(line)));
   return kept.length === 0 ? '' : `\n${kept.join('\n')}`;
+}
+
+/**
+ * Removes the footer block a sender appended, so a footer pasted into the Edit
+ * Response modal is not stored as reply text (the save re-appends the footer
+ * from the live message). Text with no trailing footer run is returned as-is.
+ */
+export function stripTrailingFooter(text: string): string {
+  const lines = text.split('\n');
+  let end = lines.length;
+  while (end > 0 && lines[end - 1].trim() === '') {
+    end--;
+  }
+  const start = trailingFooterRunStart(lines.slice(0, end));
+  if (start === end) {
+    return text;
+  }
+  return lines.slice(0, start).join('\n').trimEnd();
 }
