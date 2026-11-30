@@ -66,12 +66,10 @@ jobs:
       # the resolved ref, so a future change here — or a failure to check out
       # what was intended — self-reports either way.
       #
-      # Full history (fetch-depth: 0) because a roster tool now needs it:
-      # dev:stale-debug audits git history via log/blame and THROWS on a
-      # shallow clone by design (it refuses to false-green against truncated
-      # history). This flipped the previous shallow-on-purpose default the
-      # moment a history-reading tool joined HEALTH_TOOLS — exactly the
-      # trigger the old comment named.
+      # Full history (fetch-depth: 0) because dev:stale-debug audits git history
+      # via log/blame and THROWS on a shallow clone by design (it refuses to
+      # false-green against truncated history). Any history-reading tool in
+      # HEALTH_TOOLS needs the same.
       #
       # A manual run keeps the ref selected in the UI, because the only reason
       # to dispatch this by hand is to preview one branch's margins before
@@ -111,17 +109,17 @@ jobs:
 
       - name: Run audit-health aggregator
         id: health
-        # PIPESTATUS (below) is bash-only; pin the shell rather than rely on the runner default.
+        # Pin bash so set +e and $? behave as written, not the runner default.
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.WEEKLY_AUDIT_GH_TOKEN || github.token }}
-        # Capture the report for the Discord step; the aggregator's exit code
-        # still fails the job so a red run is visible in the Actions UI.
+        # Stdout goes to this step's log; the report file goes to the upload step.
+        # set +e lets the step record the aggregator's exit code, which a later
+        # step uses to fail the job so a red run shows in the Actions UI.
         run: |
           set +e
-          pnpm ops health --report-file health-report.md | tee health-report.txt
-          # $? after a pipe is tee's status, not the aggregator's; PIPESTATUS[0] is the aggregator's.
-          echo "exit_code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+          pnpm ops health --report-file health-report.md
+          echo "exit_code=$?" >> "$GITHUB_OUTPUT"
 
       # Runs whenever health-report.md exists (always(), so FAIL verdicts upload too);
       # skipped when no report was written (the post step then posts "no report produced").
@@ -145,10 +143,9 @@ jobs:
       - name: Post report pointer to Discord (out-of-band webhook)
         id: post
         if: ${{ always() }}
-        # Delivery failure is still never conflated with the AUDIT verdict: the
-        # report header carries that. It now fails the JOB in its own named step
-        # (see "Fail on undelivered report" below), because a continue-on-error-only
-        # delivery let a 404 webhook go unnoticed for weeks.
+        # Delivery failure is never conflated with the AUDIT verdict (the report
+        # header carries that). An undelivered pointer still fails the job, in its
+        # own named step ("Fail on undelivered report" below), so it is never silent.
         continue-on-error: true
         env:
           DISCORD_AUDIT_WEBHOOK_URL: ${{ secrets.DISCORD_AUDIT_WEBHOOK_URL }}
