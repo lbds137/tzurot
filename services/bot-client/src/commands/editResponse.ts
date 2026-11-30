@@ -33,12 +33,7 @@ import { showModalWithTimeoutCatch } from '../utils/dashboard/showModalWithTimeo
 import { NOT_A_CHARACTER_MESSAGE } from '../utils/messageCharacterLookup.js';
 import { buildEditedChunks } from '../utils/editResponse/chunkPlan.js';
 import { applyEditedChunks } from '../utils/editResponse/discordEdit.js';
-import {
-  endsInTtsNoticeShapedRun,
-  extractTrailingFooter,
-  stripTrailingBotFooterLines,
-  stripTrailingFooter,
-} from '../utils/editResponse/footer.js';
+import { extractTrailingFooter, stripTrailingFooter } from '../utils/editResponse/footer.js';
 import { fetchLiveChunks, resolveTarget } from '../utils/editResponse/liveTarget.js';
 import { memoryPreflightMessage } from '../utils/editResponse/memoryPreflight.js';
 import { CATALOG } from '../ux/catalog/catalog.js';
@@ -92,56 +87,6 @@ function buildEditModal(channelId: string, messageId: string, content: string): 
   });
 }
 
-type UserClient = ReturnType<typeof clientsFor>['userClient'];
-type EditCheckLookup = Awaited<ReturnType<UserClient['checkEditAssistantMessage']>>;
-
-/**
- * Checks the submit against the stored reply and settles which text is saved.
- *
- * The first check carries `newText`, the submission with a pasted footer
- * stripped. When the stored reply ends in a `-# ⚠️ ` TTS-notice-shaped line, that
- * line may be model-written reply text, so the strip is ambiguous. The fallback
- * then strips only the real footer lines (`stripTrailingBotFooterLines`), which
- * keeps the user's `-# ⚠️ ` lines and still drops footer lines pasted after
- * them, and checks that text again. If the fallback equals the stored text, the
- * first lookup is returned and the handler reports no changes. The returned
- * lookup is the one the save is planned on.
- */
-async function settleSubmittedText(
-  userClient: UserClient,
-  messageId: string,
-  raw: string,
-  newText: string
-): Promise<{ text: string; lookup: EditCheckLookup }> {
-  // Authoritative auth AND the memory check, in one gateway call before any
-  // Discord mutation: the gateway plans against the real stored texts and the
-  // new reply.
-  const first = await userClient.checkEditAssistantMessage(messageId, { content: newText });
-  if (!first.ok) {
-    return { text: newText, lookup: first };
-  }
-  const stored = first.data.content;
-  // An untouched submit, or one whose only change is a pasted footer, is not an edit.
-  if (raw === stored || newText === stored) {
-    return { text: newText, lookup: first };
-  }
-  // Cheap check first: the strip is only ambiguous when the stored reply ends in
-  // a TTS-notice-shaped run and the submission changed the text around it.
-  if (newText === raw || !endsInTtsNoticeShapedRun(stored)) {
-    return { text: newText, lookup: first };
-  }
-  const fallbackText = stripTrailingBotFooterLines(raw);
-  if (fallbackText === stored) {
-    return { text: fallbackText, lookup: first };
-  }
-  // Safe to repeat: the edit-check route only reads (`safeRead`). If that route
-  // ever writes, this becomes a double write.
-  return {
-    text: fallbackText,
-    lookup: await userClient.checkEditAssistantMessage(messageId, { content: fallbackText }),
-  };
-}
-
 async function handleSubmit(interaction: ModalSubmitInteraction): Promise<void> {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
@@ -163,12 +108,10 @@ async function handleSubmit(interaction: ModalSubmitInteraction): Promise<void> 
 
   const { userClient } = clientsFor(interaction);
 
-  const { text: savedText, lookup } = await settleSubmittedText(
-    userClient,
-    messageId,
-    raw,
-    newText
-  );
+  // Authoritative auth AND the memory check, in one gateway call before any
+  // Discord mutation: the gateway plans against the real stored texts and the
+  // new reply.
+  const lookup = await userClient.checkEditAssistantMessage(messageId, { content: newText });
   if (!lookup.ok) {
     await replySpec(interaction, readFailureSpec(lookup));
     return;
@@ -179,8 +122,9 @@ async function handleSubmit(interaction: ModalSubmitInteraction): Promise<void> 
   // An unchanged submit is not an edit and must not rewrite the Discord message,
   // which would drop attachments such as the TTS audio.
   // The `raw` half catches an untouched resubmit of a stored reply that itself
-  // ends in footer-shaped lines, where `savedText` is the stripped text.
-  if (raw === lookup.data.content || savedText === lookup.data.content) {
+  // ends in a real footer line: `newText` is then the stripped text, which
+  // differs from what is stored.
+  if (raw === lookup.data.content || newText === lookup.data.content) {
     await replySpec(interaction, CATALOG.error.validation(NO_CHANGES_MESSAGE));
     return;
   }
@@ -205,7 +149,7 @@ async function handleSubmit(interaction: ModalSubmitInteraction): Promise<void> 
   }
 
   const footer = extractTrailingFooter(live.chunks[live.chunks.length - 1].content);
-  const newChunks = buildEditedChunks(savedText, resolved.dmPrefix, footer);
+  const newChunks = buildEditedChunks(newText, resolved.dmPrefix, footer);
 
   const applied = await applyEditedChunks(resolved.target, live.chunks, newChunks);
   if (!applied.ok) {
@@ -216,7 +160,7 @@ async function handleSubmit(interaction: ModalSubmitInteraction): Promise<void> 
 
   // The first stored chunk is never deleted, so it stays a valid route key.
   const saved = await userClient.editAssistantMessage(discordMessageIds[0], {
-    content: savedText,
+    content: newText,
     discordMessageIds: applied.messageIds,
   });
   if (!saved.ok) {
