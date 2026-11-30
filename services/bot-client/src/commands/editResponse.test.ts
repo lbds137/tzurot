@@ -458,6 +458,21 @@ describe('Edit Response — submit', () => {
     expect(mocks.editAssistantMessage).not.toHaveBeenCalled();
   });
 
+  it('treats an identical resubmit of a stored reply ending in a real footer as unchanged', async () => {
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    const stored = `old\n${MODEL_LINE}`;
+    mocks.checkEditAssistantMessage.mockResolvedValue(okLookup(['m1'], undefined, stored));
+    const { interaction, channel } = modalInteraction(stored, [chunk('m1', stored)]);
+
+    await handleModal(interaction as never);
+
+    expect(lastReply(interaction)).toContain('No changes to save.');
+    expect(channel.messages.fetch).not.toHaveBeenCalled();
+    expect(wh.editMessage).not.toHaveBeenCalled();
+    expect(mocks.editAssistantMessage).not.toHaveBeenCalled();
+  });
+
   it('treats a submit whose only change is a pasted footer as unchanged', async () => {
     const wh = webhookStub();
     mocks.getWebhook.mockResolvedValue(wh);
@@ -484,12 +499,43 @@ describe('Edit Response — submit', () => {
 
     await handleModal(interaction as never);
 
-    expect(mocks.checkEditAssistantMessage).toHaveBeenNthCalledWith(1, 'm1', {
-      content: 'Changed',
-    });
-    expect(mocks.checkEditAssistantMessage).toHaveBeenNthCalledWith(2, 'm1', {
+    expect(mocks.checkEditAssistantMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.checkEditAssistantMessage).toHaveBeenCalledWith('m1', { content: submitted });
+    expect(mocks.editAssistantMessage).toHaveBeenCalledWith('m1', {
       content: submitted,
+      discordMessageIds: ['m1'],
     });
+  });
+
+  it('saves a typed footer-shaped line added to a plain stored reply as typed', async () => {
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    const submitted = 'Reply\n-# ⚠️ new line';
+    mocks.checkEditAssistantMessage.mockResolvedValue(okLookup(['m1'], undefined, 'Reply'));
+    const { interaction } = modalInteraction(submitted, [chunk('m1', 'Reply')]);
+
+    await handleModal(interaction as never);
+
+    expect(mocks.checkEditAssistantMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.checkEditAssistantMessage).toHaveBeenCalledWith('m1', { content: submitted });
+    expect(mocks.editAssistantMessage).toHaveBeenCalledWith('m1', {
+      content: submitted,
+      discordMessageIds: ['m1'],
+    });
+  });
+
+  it('saves a reply made only of TTS-notice-shaped lines, not an empty reply', async () => {
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    const stored = '-# ⚠️ only';
+    const submitted = '-# ⚠️ changed';
+    mocks.checkEditAssistantMessage.mockResolvedValue(okLookup(['m1'], undefined, stored));
+    const { interaction } = modalInteraction(submitted, [chunk('m1', stored)]);
+
+    await handleModal(interaction as never);
+
+    expect(mocks.checkEditAssistantMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.checkEditAssistantMessage).toHaveBeenCalledWith('m1', { content: submitted });
     expect(mocks.editAssistantMessage).toHaveBeenCalledWith('m1', {
       content: submitted,
       discordMessageIds: ['m1'],
@@ -515,28 +561,7 @@ describe('Edit Response — submit', () => {
     expect(countOccurrences(rendered, MODEL_LINE)).toBe(1);
   });
 
-  it('saves nothing and replies with a failure when the fallback re-check fails', async () => {
-    const wh = webhookStub();
-    mocks.getWebhook.mockResolvedValue(wh);
-    const stored = 'Reply\n-# ⚠️ model text';
-    mocks.checkEditAssistantMessage
-      .mockResolvedValueOnce(okLookup(['m1'], undefined, stored))
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 503,
-        error: 'upstream unavailable',
-        kind: 'http',
-      });
-    const { interaction } = modalInteraction(`Changed\n-# ⚠️ model text`, [chunk('m1', stored)]);
-
-    await handleModal(interaction as never);
-
-    expect(wh.editMessage).not.toHaveBeenCalled();
-    expect(mocks.editAssistantMessage).not.toHaveBeenCalled();
-    expect(lastReply(interaction)).toContain('upstream unavailable');
-  });
-
-  it('re-checks the footer-stripped text when a pasted footer follows a kept TTS notice line', async () => {
+  it('strips a pasted footer that follows a kept TTS-notice-shaped line, in one check', async () => {
     const wh = webhookStub();
     mocks.getWebhook.mockResolvedValue(wh);
     const stored = 'Reply\n-# ⚠️ model text';
@@ -547,7 +572,8 @@ describe('Edit Response — submit', () => {
 
     await handleModal(interaction as never);
 
-    expect(mocks.checkEditAssistantMessage).toHaveBeenNthCalledWith(2, 'm1', {
+    expect(mocks.checkEditAssistantMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.checkEditAssistantMessage).toHaveBeenCalledWith('m1', {
       content: expected,
     });
     expect(mocks.editAssistantMessage).toHaveBeenCalledWith('m1', {
