@@ -1018,6 +1018,25 @@ describe('Edit Response — submit', () => {
     expect(regenMock).not.toHaveBeenCalled();
   });
 
+  it('does not re-voice a partial edit even when the reply carried audio', async () => {
+    const regenMock = stubRegenCall({ status: 'skipped' });
+    const wh = webhookStub();
+    wh.deleteMessage.mockRejectedValueOnce(new Error('nope'));
+    mocks.getWebhook.mockResolvedValue(wh);
+    mocks.checkEditAssistantMessage.mockResolvedValue(okLookup(['m1', 'm2']));
+    const { interaction } = modalInteraction('short', [
+      voiceChunk('m1', 'old one'),
+      voiceChunk('m2', 'old two'),
+    ]);
+
+    await handleModal(interaction as never);
+
+    expect(lastReply(interaction)).toBe(
+      "✅ Response edited, but part of it couldn't be updated on Discord."
+    );
+    expect(regenMock).not.toHaveBeenCalled();
+  });
+
   it('demotes a regeneration failure to an ephemeral warning after the success reply', async () => {
     mocks.requestTtsRegeneration.mockRejectedValue(new Error('network down'));
     const wh = webhookStub();
