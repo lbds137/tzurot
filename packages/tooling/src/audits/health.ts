@@ -216,12 +216,31 @@ export function formatHealthReport(report: HealthReport, measuredRef?: string): 
 }
 
 /**
+ * Printed in place of the per-advisory detail when the report's destinations
+ * are public (see `runHealth`'s `publicLog`). Pinned verbatim by the
+ * redaction tests in health.test.ts.
+ */
+const ADVISORY_DETAIL_WITHHELD_NOTICE =
+  'Advisory detail withheld from this public log; run `pnpm ops security:advisories` locally.';
+
+/**
  * CLI shell for `pnpm ops health`. With `reportFile`, the sections printed from
  * the `## Audit health` header onward are ALSO written there as Markdown, plus
  * a JSON verdict sidecar at `<reportFile>.json`; stdout is unchanged.
  */
 export function runHealth(
-  options: { noFail?: boolean; rootDir?: string; reportFile?: string } = {}
+  options: {
+    noFail?: boolean;
+    rootDir?: string;
+    reportFile?: string;
+    /**
+     * True when both output destinations (the step log and the report
+     * artifact) are public: the per-advisory detail block is withheld.
+     * Defaults from the CI environment (`GITHUB_ACTIONS`/`CI`), resolved here
+     * so tests can pin either side without mutating `process.env`.
+     */
+    publicLog?: boolean;
+  } = {}
 ): HealthReport {
   console.log(chalk.dim(`Running ${HEALTH_TOOLS.length} audit tools…`));
   const results: ToolHealth[] = [];
@@ -259,11 +278,29 @@ export function runHealth(
   emit(formatHealthExtras(collectHealthExtras(rootDir, alertsCount)));
 
   // Actionable advisory detail (below the bare alert count). Printed only when
-  // there's something to act on — the alerts API is unreadable in CI, and a
-  // clean/unavailable state is already conveyed by the count bullet above.
+  // there's something to act on — a clean/unavailable state is already conveyed
+  // by the count bullet above. This repo is public and both the CI log and the
+  // report artifact are public, while Dependabot alerts are maintainer-only, so
+  // a public destination gets the withheld notice instead of per-advisory
+  // detail (package names, GHSA ids, vulnerable ranges); the count above stays
+  // public. Both sides of the gate are pinned in health.test.ts.
+  // GITHUB_ACTIONS is exact-match 'true'; CI vendors disagree on the truthy
+  // literal ('1', 'TRUE', …), so any non-empty CI value except the exact
+  // strings 'false' and '0' (case-sensitive) counts as a public log.
+  const publicLog =
+    options.publicLog ??
+    (process.env.GITHUB_ACTIONS === 'true' ||
+      (process.env.CI !== undefined &&
+        process.env.CI !== '' &&
+        process.env.CI !== 'false' &&
+        process.env.CI !== '0'));
   if (advisorySurface.available && advisorySurface.advisories.length > 0) {
     emit('');
-    emit(formatAdvisoriesReport(advisorySurface));
+    if (publicLog) {
+      emit(ADVISORY_DETAIL_WITHHELD_NOTICE);
+    } else {
+      emit(formatAdvisoriesReport(advisorySurface));
+    }
   }
 
   // Repo deletion-safety (guard:repo-settings). Report-only here, like the

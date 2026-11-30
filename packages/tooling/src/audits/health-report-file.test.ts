@@ -66,6 +66,9 @@ describe('parseHealthSummary', () => {
     ['a missing tools list', JSON.stringify({ overall: 'ok', measuredRef: null })],
     ['an empty tools list', JSON.stringify({ ...SUMMARY, tools: [] })],
     ['a non-string measuredRef', JSON.stringify({ ...SUMMARY, measuredRef: 3 })],
+    // JSON.stringify drops the undefined value, so the key is absent entirely
+    // (undefined is neither null nor string — rejected like any other type).
+    ['a missing measuredRef key', JSON.stringify({ ...SUMMARY, measuredRef: undefined })],
     [
       'an unknown tool status',
       JSON.stringify({ ...SUMMARY, tools: [{ tool: 'a', status: 'meh', findings: 0 }] }),

@@ -30,6 +30,13 @@ const REQUEST_TIMEOUT_MS = 15_000;
 const DISCORD_SNOWFLAKE = /^\d{17,20}$/;
 /** Most not-ok tool names listed on the pointer's first line. */
 const MAX_LISTED_TOOLS = 5;
+/**
+ * Ceiling on the `_Measured: …_` segment, so one bloated annotation (many
+ * remote refs on one commit) cannot crowd the links out of the content limit.
+ */
+export const MAX_MEASURED_REF_CHARS = 300;
+/** Discord rejects any message content longer than this many characters. */
+const MAX_DISCORD_CONTENT_CHARS = 2000;
 
 interface PostWebhookOptions {
   /** Markdown report path; its sidecar is `<file>.json`. Defaults to `health-report.md`. */
@@ -45,10 +52,68 @@ export interface AuditPointerLinks {
 const OVERALL_ICON = { ok: '✅', warn: '⚠️', fail: '❌' } as const;
 
 /**
+ * Truncate to `max` characters with a trailing `…` when over (the ellipsis
+ * counts toward `max`, so the result never exceeds it). The cut is
+ * surrogate-safe: it backs off one code unit rather than splitting a surrogate
+ * pair (an emoji at the boundary). Pinned by the truncation tests in
+ * health-webhook-post.test.ts.
+ */
+export function truncateWithEllipsis(text: string, max: number): string {
+  if (text.length <= max) {
+    return text;
+  }
+  const lastKept = text.charCodeAt(max - 2);
+  const cut = lastKept >= 0xd800 && lastKept <= 0xdbff ? max - 2 : max - 1;
+  return `${text.slice(0, cut)}…`;
+}
+
+/**
+ * The measured ref is the `_Measured: …_` italic segment, so a truncated ref
+ * re-closes with `_` (the reserved code unit keeps the segment within
+ * `MAX_MEASURED_REF_CHARS`). Pinned by the measuredRef truncation tests in
+ * health-webhook-post.test.ts.
+ */
+function truncateMeasuredRef(ref: string): string {
+  if (ref.length <= MAX_MEASURED_REF_CHARS) {
+    return ref;
+  }
+  const truncated = truncateWithEllipsis(ref, MAX_MEASURED_REF_CHARS - 1);
+  return ref.endsWith('_') ? `${truncated}_` : truncated;
+}
+
+/**
+ * The final guard on Discord's content limit. An over-limit pointer is cut in
+ * the verdict line rather than from the tail: the line after it carries the
+ * measured ref and the links, which a tail cut would drop first. The
+ * whole-body tail cut stays as the fallback for a single-line body, and for a
+ * second line too long to keep beside even a one-character verdict line.
+ * Pinned by 'caps the whole pointer at 2000 characters as the final guard' and
+ * the boundary test in health-webhook-post.test.ts.
+ */
+function capPointerAtDiscordLimit(body: string): string {
+  if (body.length <= MAX_DISCORD_CONTENT_CHARS) {
+    return body;
+  }
+  const newlineAt = body.indexOf('\n');
+  const tail = newlineAt === -1 ? '' : body.slice(newlineAt + 1);
+  // +1 reserves the joining newline: above MAX - 2 the tail leaves no room
+  // for even one verdict character beside it, so the tail-cut fallback applies.
+  if (tail === '' || tail.length > MAX_DISCORD_CONTENT_CHARS - 2) {
+    return truncateWithEllipsis(body, MAX_DISCORD_CONTENT_CHARS);
+  }
+  const verdictBudget = MAX_DISCORD_CONTENT_CHARS - tail.length - 1;
+  return `${truncateWithEllipsis(body.slice(0, newlineAt), verdictBudget)}\n${tail}`;
+}
+
+/**
  * Pure: the at-most-two-line pointer. Line 1 is the verdict and the count of
  * tools whose status is not ok (NOT summed findings: findings on an ok tool
  * are baselined). Line 2 is the measured ref and the links, every URL wrapped
  * in `<…>` so Discord renders no embed. A broken tool turns the icon to 💥.
+ * The whole pointer stays within Discord's content limit: an over-long
+ * measured ref is truncated first with its italic re-closed, and the final
+ * guard cuts the verdict line before the tail so the ref-and-links line
+ * survives.
  */
 export function formatAuditPointer(summary: HealthSummaryJson, links: AuditPointerLinks): string {
   const notOk = summary.tools.filter(entry => entry.status !== 'ok');
@@ -65,11 +130,12 @@ export function formatAuditPointer(summary: HealthSummaryJson, links: AuditPoint
     first += `: ${listed}${extra > 0 ? `, +${extra} more` : ''}`;
   }
   const parts = [
-    ...(summary.measuredRef !== null ? [summary.measuredRef] : []),
+    ...(summary.measuredRef !== null ? [truncateMeasuredRef(summary.measuredRef)] : []),
     ...(links.reportUrl !== undefined ? [`report: <${links.reportUrl}>`] : []),
     ...(links.runUrl !== undefined ? [`run: <${links.runUrl}>`] : []),
   ];
-  return parts.length === 0 ? first : `${first}\n${parts.join(' · ')}`;
+  const body = parts.length === 0 ? first : `${first}\n${parts.join(' · ')}`;
+  return capPointerAtDiscordLimit(body);
 }
 
 /** Pure: the single-line pointer posted when the verdict summary cannot be read. */
