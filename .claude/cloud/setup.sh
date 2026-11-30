@@ -207,10 +207,10 @@ if command -v pg_ctlcluster >/dev/null; then
     done
     if [ -z "$pgok" ]; then echo "install FAILED: postgres (cluster $pgmajor/main not accepting connections)"
     else
-      as_postgres "psql -tAc \"select 1 from pg_roles where rolname='tzurot'\"" | grep -q 1 \
+      as_postgres "psql -tAc \"select 1 from pg_roles where rolname='tzurot'\"" | grep -qx 1 \
         || as_postgres "psql -c \"CREATE ROLE tzurot LOGIN SUPERUSER PASSWORD 'tzurot'\"" \
         || echo "install FAILED: postgres role tzurot"
-      as_postgres "psql -tAc \"select 1 from pg_database where datname='tzurot_integration_test'\"" | grep -q 1 \
+      as_postgres "psql -tAc \"select 1 from pg_database where datname='tzurot_integration_test'\"" | grep -qx 1 \
         || as_postgres "createdb -O tzurot tzurot_integration_test" \
         || echo "install FAILED: postgres database tzurot_integration_test"
       as_postgres "psql -d tzurot_integration_test -c 'CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS citext'" \

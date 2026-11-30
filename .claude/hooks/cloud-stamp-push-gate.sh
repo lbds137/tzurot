@@ -64,7 +64,6 @@ stamp_pass() {
         r=${rem%%$'\t'*}; rem=${rem#*$'\t'}
         runid=${rem%%$'\t'*}; ts=${rem#*$'\t'}
         [ -n "$t" ] && [ -n "$r" ] && [ -n "$runid" ] && [ -n "$ts" ] || continue
-        [[ $ts != *$'\t'* ]] || continue
         [[ $ts =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || continue
         [[ $t =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || continue
         [ "$r" = "$repo_name" ] || continue
