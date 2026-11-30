@@ -1,9 +1,10 @@
 ---
 id: TASK-1618
 title: 'Edit Response: hint the footer-delete repair in the no-changes reply'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-30T15:16:00Z'
+updated_date: '2026-11-30T17:54:00Z'
 labels:
   - area:bot-client
   - size:S
