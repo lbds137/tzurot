@@ -15,6 +15,7 @@
  * stateless `getServiceClient()` factory.
  */
 
+import { randomUUID } from 'crypto';
 import { getConfig } from '@tzurot/common-types/config/config';
 import { fetch as undiciFetch, Agent } from 'undici';
 import { CONTENT_TYPES } from '@tzurot/common-types/constants/media';
@@ -620,6 +621,7 @@ export async function requestTtsRegeneration(
     headers: {
       'Content-Type': CONTENT_TYPES.JSON,
       'X-Service-Auth': getValidatedServiceSecret(),
+      'X-Request-ID': randomUUID(),
       'X-User-Id': user.id,
       'X-User-Username': encodeURIComponent(user.username),
       'X-User-DisplayName': encodeURIComponent(user.displayName),

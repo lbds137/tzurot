@@ -1,7 +1,7 @@
 /**
- * TTS regeneration for Edit Response (TASK-1585's flow tail).
+ * TTS regeneration for Edit Response and reroll (TASK-1585's flow tail).
  *
- * After a successful edit of a reply that carried voice audio, this re-asks
+ * After a successful edit or reroll of a reply that carried voice audio, this re-asks
  * the gateway to synthesize the NEW stored text and reattaches the fresh
  * clip to the last chunk. Fire-and-forget by contract: the text edit has
  * already landed and been confirmed to the user, so a regeneration failure
@@ -15,6 +15,13 @@
  * followUp. Retrying would re-enqueue (and potentially re-bill) a TTS
  * synthesis whose first attempt may already be running — the spend-idempotent
  * posture forbids that for a best-effort flourish.
+ *
+ * Known, unguarded race: two quick edits each fire their own regeneration; if
+ * the older one finishes last, its audio replaces the newer one's (cosmetic).
+ *
+ * `lastChunkHasVoiceAudio` relies on the invariant documented in
+ * `discordEdit.ts` that a reply's only attachment is the TTS audio, and the
+ * reattach's `attachments: []` replaces ALL of a message's attachments.
  */
 
 import {

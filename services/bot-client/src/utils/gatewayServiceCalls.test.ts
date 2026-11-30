@@ -627,6 +627,7 @@ describe('requestTtsRegeneration', () => {
     expect(JSON.parse(init.body)).toEqual(REQUEST);
     expect(init.headers).toMatchObject({
       'X-Service-Auth': 'test-secret',
+      'X-Request-ID': expect.stringMatching(/^[0-9a-f-]{36}$/),
       'X-User-Id': USER.id,
       'X-User-Username': encodeURIComponent(USER.username),
       'X-User-DisplayName': encodeURIComponent(USER.displayName),

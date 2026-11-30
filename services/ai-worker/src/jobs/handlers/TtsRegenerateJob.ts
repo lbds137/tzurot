@@ -69,7 +69,8 @@ export async function processTtsRegenerateJob(
       ? deps.cascadeResolver.resolveOverrides(userId, personalityId, channelId)
       : Promise.resolve(undefined),
   ]);
-  if (personality?.voiceEnabled !== true || overrides?.voiceResponseMode === 'never') {
+  // Fail closed like TTSStep.shouldRunTTS: no resolver (or no mode) means skip.
+  if (personality?.voiceEnabled !== true || (overrides?.voiceResponseMode ?? 'never') === 'never') {
     logger.info(
       { jobId: job.id, personalityId, voiceEnabled: personality?.voiceEnabled === true },
       'TTS regenerate skipped: voice turned off'

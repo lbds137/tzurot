@@ -39,9 +39,11 @@ const UNVOICED_REPLY_ID = '444444444444444472';
 const VOICED_ROW = '8d4f2a88-0000-4000-8000-00000000f111';
 const UNVOICED_ROW = '8d4f2a88-0000-4000-8000-00000000f112';
 
-const { mockAddValidatedJob, mockResolveOverrides } = vi.hoisted(() => ({
+const { mockAddValidatedJob, mockResolveOverrides, mockBotOwnerIds } = vi.hoisted(() => ({
   mockAddValidatedJob: vi.fn(),
   mockResolveOverrides: vi.fn(),
+  // Discord ids treated as the bot owner; empty by default (per-test opt-in).
+  mockBotOwnerIds: new Set<string>(),
 }));
 
 vi.mock('../../utils/validatedQueue.js', async () => {
@@ -55,7 +57,7 @@ vi.mock('@tzurot/common-types/utils/ownerMiddleware', async () => {
   const actual = await vi.importActual<typeof import('@tzurot/common-types/utils/ownerMiddleware')>(
     '@tzurot/common-types/utils/ownerMiddleware'
   );
-  return { ...actual, isBotOwner: () => false };
+  return { ...actual, isBotOwner: (id: string) => mockBotOwnerIds.has(id) };
 });
 
 vi.mock('@tzurot/common-types/utils/logger', async () => {
@@ -123,6 +125,7 @@ describe('tts-regenerate route (component, PGLite)', () => {
   beforeEach(async () => {
     await prisma.$executeRaw`DELETE FROM conversation_history`;
     mockAddValidatedJob.mockReset();
+    mockBotOwnerIds.clear();
     mockResolveOverrides.mockReset().mockResolvedValue({
       voiceResponseMode: 'always',
       sources: { voiceResponseMode: 'hardcoded' },
@@ -151,10 +154,13 @@ describe('tts-regenerate route (component, PGLite)', () => {
     });
   });
 
+  // One queue instance so the seam assertion can check identity, not shape.
+  const fakeAiQueue = { name: 'ai-fake' };
+
   function deps(): RouteDeps {
     return {
       prisma,
-      aiQueue: { name: 'ai-fake' },
+      aiQueue: fakeAiQueue,
       queueEvents: { name: 'ai-fake-events' },
       cascadeResolver: { resolveOverrides: mockResolveOverrides },
     } as unknown as RouteDeps;
@@ -233,7 +239,7 @@ describe('tts-regenerate route (component, PGLite)', () => {
     // Seam assertion: the exact payload crossing the BullMQ boundary.
     expect(mockAddValidatedJob).toHaveBeenCalledTimes(1);
     const [queue, jobType, jobData, opts] = mockAddValidatedJob.mock.calls[0];
-    expect(queue).toBe(deps().aiQueue);
+    expect(queue).toBe(fakeAiQueue);
     expect(jobType).toBe(JobType.TtsRegenerate);
     expect(jobData.text).toBe('The edited voiced reply.');
     expect(jobData.userId).toBe(OWNER_DISCORD);
@@ -252,6 +258,62 @@ describe('tts-regenerate route (component, PGLite)', () => {
       providerUsed: 'mistral',
       usedFallback: false,
     });
+  });
+
+  it("bot owner regenerating another user's reply uses the AUTHOR's discord id", async () => {
+    const OTHERS_REPLY_ID = '444444444444444473';
+    mockBotOwnerIds.add(OWNER_DISCORD);
+    await prisma.conversationHistory.create({
+      data: {
+        id: '8d4f2a88-0000-4000-8000-00000000f113',
+        channelId: '123456789012345673',
+        personalityId: PERSONALITY_VOICED,
+        personaId: OTHER_PERSONA,
+        role: 'assistant',
+        content: "Another user's reply.",
+        discordMessageId: [OTHERS_REPLY_ID],
+      },
+    });
+    mockAddValidatedJob.mockResolvedValue(
+      fakeJob({
+        requestId: 'req-author',
+        success: true,
+        status: 'regenerated',
+        key: 'tts-audio:tts-regenerate-test-author',
+        contentType: 'audio/ogg',
+      })
+    );
+
+    const { status } = await call(OWNER_DISCORD, OTHERS_REPLY_ID);
+
+    expect(status).toHaveBeenCalledWith(200);
+    expect(mockResolveOverrides).toHaveBeenCalledWith(
+      OTHER_DISCORD,
+      PERSONALITY_VOICED,
+      CHANNEL_ID
+    );
+    expect(mockAddValidatedJob.mock.calls[0][2].userId).toBe(OTHER_DISCORD);
+  });
+
+  it('does not block regeneration when the cascade mode is voice-only', async () => {
+    mockResolveOverrides.mockResolvedValue({
+      voiceResponseMode: 'voice-only',
+      sources: { voiceResponseMode: 'user' },
+    });
+    mockAddValidatedJob.mockResolvedValue(
+      fakeJob({
+        requestId: 'req-vo',
+        success: true,
+        status: 'regenerated',
+        key: 'tts-audio:tts-regenerate-test-vo',
+        contentType: 'audio/ogg',
+      })
+    );
+
+    const { status } = await call(OWNER_DISCORD, VOICED_REPLY_ID);
+
+    expect(mockAddValidatedJob).toHaveBeenCalledTimes(1);
+    expect(status).toHaveBeenCalledWith(200);
   });
 
   it('maps a job-level skip to a 200 skipped response', async () => {
