@@ -15,7 +15,6 @@
  * stateless `getServiceClient()` factory.
  */
 
-import { randomUUID } from 'crypto';
 import { getConfig } from '@tzurot/common-types/config/config';
 import { fetch as undiciFetch, Agent } from 'undici';
 import { CONTENT_TYPES } from '@tzurot/common-types/constants/media';
@@ -612,7 +611,9 @@ interface ForwardedUser {
  */
 export async function requestTtsRegeneration(
   user: ForwardedUser,
-  request: TtsRegenerateRequest
+  request: TtsRegenerateRequest,
+  /** Correlation id the caller minted and logs; sent as `X-Request-ID`. */
+  requestId: string
 ): Promise<TtsRegenerateResponse> {
   // raw-fetch-allowed: synchronous TTS job-wait (up to JOB_WAIT = 600s) exceeds
   // the typed client's 60s timeoutMs cap — long-poll job pattern, not RPC.
@@ -621,7 +622,7 @@ export async function requestTtsRegeneration(
     headers: {
       'Content-Type': CONTENT_TYPES.JSON,
       'X-Service-Auth': getValidatedServiceSecret(),
-      'X-Request-ID': randomUUID(),
+      'X-Request-ID': requestId,
       'X-User-Id': user.id,
       'X-User-Username': encodeURIComponent(user.username),
       'X-User-DisplayName': encodeURIComponent(user.displayName),

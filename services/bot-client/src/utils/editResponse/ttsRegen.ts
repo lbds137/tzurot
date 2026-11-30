@@ -24,6 +24,7 @@
  * reattach's `attachments: []` replaces ALL of a message's attachments.
  */
 
+import { randomUUID } from 'crypto';
 import {
   type Client,
   type ModalSubmitInteraction,
@@ -43,7 +44,7 @@ const logger = createLogger('edit-response-tts-regen');
 
 /** Ephemeral warning when the voice reattach fails after a successful edit. */
 export const REGEN_FAILED_MESSAGE =
-  "The text was edited, but the voice clip couldn't be regenerated. The saved text stands.";
+  "The reply was updated, but the voice clip couldn't be regenerated. The new text stands.";
 
 /** True when a reply's last chunk carries the TTS audio attachment. */
 export function lastChunkHasVoiceAudio(chunks: readonly Message[]): boolean {
@@ -116,15 +117,22 @@ export async function regenerateTtsAudio(
   interaction: RegenInteraction,
   context: RegenContext
 ): Promise<'regenerated' | 'skipped' | 'failed'> {
+  // Minted here so this side's log lines and the gateway's job share one id
+  // (sent as X-Request-ID, adopted as the job's requestId).
+  const requestId = randomUUID();
   try {
-    const result = await requestTtsRegeneration(interaction.user, {
-      messageId: context.messageId,
-      channelId: context.channelId,
-    });
+    const result = await requestTtsRegeneration(
+      interaction.user,
+      { messageId: context.messageId, channelId: context.channelId },
+      requestId
+    );
     if (result.status === 'skipped') {
       // Voice was turned off between the reply and this edit: silent skip —
       // no bill was run and no audio is expected.
-      logger.info({ messageId: context.messageId }, 'TTS regeneration skipped (voice off)');
+      logger.info(
+        { requestId, messageId: context.messageId },
+        'TTS regeneration skipped (voice off)'
+      );
       return 'skipped';
     }
 
@@ -132,7 +140,7 @@ export async function regenerateTtsAudio(
     if (audioBuffer === null) {
       // TTL is 30 minutes and this runs seconds after synthesis — a miss here
       // means a Redis incident. Same honest warning as any other regen failure.
-      logger.warn({ key: result.key }, 'Regenerated TTS audio expired before reattach');
+      logger.warn({ requestId, key: result.key }, 'Regenerated TTS audio expired before reattach');
       return 'failed';
     }
 
@@ -145,6 +153,7 @@ export async function regenerateTtsAudio(
     await reattachAudio(interaction, context.target, context.lastChunkId, files);
     logger.info(
       {
+        requestId,
         messageId: context.messageId,
         providerUsed: result.providerUsed,
         usedFallback: result.usedFallback,
@@ -153,7 +162,7 @@ export async function regenerateTtsAudio(
     );
     return 'regenerated';
   } catch (error) {
-    logger.warn({ err: error, messageId: context.messageId }, 'TTS regeneration failed');
+    logger.warn({ err: error, requestId, messageId: context.messageId }, 'TTS regeneration failed');
     return 'failed';
   }
 }

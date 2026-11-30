@@ -75,7 +75,8 @@ describe('startRerollVoiceRegen', () => {
     });
     expect(mocks.requestTtsRegeneration).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'clicker' }),
-      { messageId: ROUTE_KEY, channelId: 'chan-1' }
+      { messageId: ROUTE_KEY, channelId: 'chan-1' },
+      expect.any(String)
     );
   });
 
@@ -102,7 +103,7 @@ describe('startRerollVoiceRegen', () => {
       expect(mocks.replySpecSafe).toHaveBeenCalledTimes(1);
     });
     expect(JSON.stringify(mocks.replySpecSafe.mock.calls[0]?.[1])).toContain(
-      "couldn't be regenerated"
+      "The reply was updated, but the voice clip couldn't be regenerated. The new text stands."
     );
   });
 
