@@ -352,20 +352,28 @@ function registerMetaGuards(cli: CAC): void {
 function registerHealthCommand(cli: CAC): void {
   cli
     .command('health', 'Run all summary-capable audit tools and aggregate one health report')
+    .option(
+      '--report-file <path>',
+      'Also write the Markdown report here, plus a JSON verdict sidecar at <path>.json'
+    )
     .example('ops health')
-    .action(async () => {
+    .example('ops health --report-file health-report.md')
+    .action(async (options: { reportFile?: string }) => {
       const { runHealth } = await import('../audits/health.js');
-      runHealth();
+      runHealth({ reportFile: options.reportFile });
     });
 
   cli
     .command(
       'health:post-webhook',
-      'Chunk a health report and post it to the audit-health Discord webhook'
+      'Post a one-line audit-health pointer (verdict, measured ref, links) to the Discord webhook'
     )
-    .option('--file <path>', 'Report file to post (default: health-report.txt)')
+    .option(
+      '--file <path>',
+      'Markdown report whose <path>.json sidecar is read (default: health-report.md)'
+    )
     .example('ops health:post-webhook')
-    .example('ops health:post-webhook --file health-report.txt')
+    .example('ops health:post-webhook --file health-report.md')
     .action(async (options: { file?: string }) => {
       const { runHealthWebhookPost } = await import('../audits/health-webhook-post.js');
       await runHealthWebhookPost(options);
