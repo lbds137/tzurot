@@ -56,10 +56,14 @@ function footerKind(line: string): number {
 /**
  * Keeps a line only when no later line has the same kind, so a block that was
  * pasted twice collapses to its last copy while order is preserved.
+ *
+ * Assumes a legitimate footer carries at most one line per footer kind (one
+ * line per `BOT_FOOTER_PATTERNS` entry); a sender layout with two lines of one
+ * kind would lose the earlier one.
  */
 function keepLastCopyOfEachKind(lines: readonly string[]): string[] {
   const kinds = lines.map(footerKind);
-  return lines.filter((_, index) => !kinds.slice(index + 1).includes(kinds[index]));
+  return lines.filter((_, index) => kinds.lastIndexOf(kinds[index]) === index);
 }
 
 /**
@@ -86,6 +90,9 @@ export function extractTrailingFooter(content: string): string {
  * Removes the footer block a sender appended, so a footer pasted into the Edit
  * Response modal is not stored as reply text (the save re-appends the footer
  * from the live message). Text with no trailing footer run is returned as-is.
+ *
+ * Only the blank lines between the reply and the footer are dropped. Whitespace
+ * on the reply's last real line is kept, because text is stored as typed.
  */
 export function stripTrailingFooter(text: string): string {
   const lines = text.split('\n');
@@ -97,5 +104,9 @@ export function stripTrailingFooter(text: string): string {
   if (start === end) {
     return text;
   }
-  return lines.slice(0, start).join('\n').trimEnd();
+  let keep = start;
+  while (keep > 0 && lines[keep - 1].trim() === '') {
+    keep--;
+  }
+  return lines.slice(0, keep).join('\n');
 }
