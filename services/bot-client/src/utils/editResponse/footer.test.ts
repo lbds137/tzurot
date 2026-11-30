@@ -77,6 +77,23 @@ describe('extractTrailingFooter', () => {
 
     expect(extractTrailingFooter(`Reply\n${block}\n${block}`)).toBe(`\n${block}`);
   });
+
+  it('returns the maximal footer unchanged: auto-badged model line plus every mode line', () => {
+    // Pins one-line-per-kind: the largest footer the sender emits must survive
+    // the kind-dedupe intact, so a future kind collision fails here.
+    const autoModelLine = `-# ${buildModelFooterText(
+      'anthropic/claude-x',
+      'https://openrouter.ai/anthropic/claude-x',
+      { withAutoBadge: true }
+    )}`;
+    const maximal = [
+      autoModelLine,
+      `-# ${BOT_FOOTER_TEXT.FRESH_MODE}`,
+      `-# ${BOT_FOOTER_TEXT.INCOGNITO_MODE}`,
+    ].join('\n');
+
+    expect(extractTrailingFooter(`Reply\n${maximal}`)).toBe(`\n${maximal}`);
+  });
 });
 
 describe('stripTrailingFooter', () => {
@@ -110,5 +127,17 @@ describe('stripTrailingFooter', () => {
     const block = `${MODEL_LINE}\n${INCOGNITO_LINE}`;
 
     expect(stripTrailingFooter(`Reply text\n${block}\n${block}`)).toBe('Reply text');
+  });
+
+  it('strips a footer run that ends in a TTS notice line', () => {
+    expect(stripTrailingFooter(`Reply\n${MODEL_LINE}\n-# ⚠️ notice`)).toBe('Reply');
+  });
+
+  it('keeps whitespace on the last real reply line', () => {
+    expect(stripTrailingFooter('Reply  \n' + MODEL_LINE)).toBe('Reply  ');
+  });
+
+  it('drops blank lines between the reply and the footer', () => {
+    expect(stripTrailingFooter(`Reply\n\n${MODEL_LINE}`)).toBe('Reply');
   });
 });
