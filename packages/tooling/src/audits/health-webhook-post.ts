@@ -78,6 +78,15 @@ export function formatUnknownPointer(links: AuditPointerLinks): string {
   return links.runUrl === undefined ? base : `${base} · run: <${links.runUrl}>`;
 }
 
+/**
+ * Pure: the single-line pointer posted when a run produced no report at all
+ * (the audit step failed before writing it). Only meaningful inside a run, so
+ * the run link is required.
+ */
+export function formatNoReportPointer(runUrl: string): string {
+  return `Audit health: ❓ no report produced (the audit step failed before writing it) · run: <${runUrl}>`;
+}
+
 /** The Actions run URL when GitHub's default env describes a run; otherwise undefined. */
 function resolveRunUrl(env: NodeJS.ProcessEnv): string | undefined {
   const { GITHUB_SERVER_URL: server, GITHUB_REPOSITORY: repo, GITHUB_RUN_ID: runId } = env;
@@ -233,12 +242,15 @@ function readSummary(filePath: string): SummaryRead {
 }
 
 /**
- * Posts the one-message pointer. Unset webhook URL and a missing report (both
- * report and sidecar ENOENT) are documented degrades (exit 0); an unreadable
- * summary posts a "verdict unknown" line and exits 1, and so does any config
- * or delivery failure. The workflow step's `continue-on-error: true` isolates
- * that exit from the aggregator's own audit verdict, and the workflow's
- * separate "Fail on undelivered report" step fails the job when it fails.
+ * Posts the one-message pointer. An unset webhook URL, and a missing report
+ * (both report and sidecar ENOENT) outside an Actions run, are documented
+ * degrades (exit 0). Inside a run a missing report posts a "no report
+ * produced" line and exits 1; an unreadable summary posts a "verdict unknown"
+ * line and exits 1; an invalid report URL posts the pointer without the link
+ * and exits 1; so does any other config or delivery failure. The workflow
+ * step's `continue-on-error: true` isolates that exit from the aggregator's
+ * own audit verdict, and the workflow's separate "Fail on undelivered report"
+ * step fails the job when it fails.
  */
 export async function runHealthWebhookPost(options: PostWebhookOptions = {}): Promise<void> {
   const filePath = options.file ?? DEFAULT_REPORT_FILE;
@@ -271,18 +283,22 @@ export async function runHealthWebhookPost(options: PostWebhookOptions = {}): Pr
   }
 
   // The report URL is a secret (a private host), so its value is never logged.
-  const reportUrl = resolveReportUrl(process.env.DISCORD_AUDIT_REPORT_URL);
-  if (reportUrl === null) {
+  // An invalid value drops only the link: the verdict is still delivered, and
+  // the exit code still reddens the step so the misconfiguration is seen.
+  const resolvedReportUrl = resolveReportUrl(process.env.DISCORD_AUDIT_REPORT_URL);
+  if (resolvedReportUrl === null) {
     console.error(
-      chalk.red('DISCORD_AUDIT_REPORT_URL is not a valid https URL — nothing was posted.')
+      chalk.red(
+        'DISCORD_AUDIT_REPORT_URL is not a valid https URL — posting the pointer without the report link.'
+      )
     );
     process.exitCode = 1;
-    return;
   }
-  const links: AuditPointerLinks = { reportUrl, runUrl: resolveRunUrl(process.env) };
+  const runUrl = resolveRunUrl(process.env);
+  const links: AuditPointerLinks = { reportUrl: resolvedReportUrl ?? undefined, runUrl };
 
   const read = readSummary(filePath);
-  if (read.kind === 'absent') {
+  if (read.kind === 'absent' && runUrl === undefined) {
     console.log(`No ${filePath} (an earlier step failed before the audit ran) — nothing to post.`);
     return;
   }
@@ -292,8 +308,17 @@ export async function runHealthWebhookPost(options: PostWebhookOptions = {}): Pr
     return;
   }
 
-  const content =
-    read.kind === 'ok' ? formatAuditPointer(read.summary, links) : formatUnknownPointer(links);
+  let content: string;
+  if (read.kind === 'ok') {
+    content = formatAuditPointer(read.summary, links);
+  } else if (read.kind === 'unknown') {
+    content = formatUnknownPointer(links);
+  } else {
+    // Absent inside a run (runUrl is defined: the no-run case returned above).
+    content = formatNoReportPointer(runUrl ?? '');
+    console.error(chalk.red(`No ${filePath} — the audit step failed before writing it.`));
+    process.exitCode = 1;
+  }
   // An unreadable summary is a failure even when the pointer is delivered.
   if (read.kind === 'unknown') {
     console.error(chalk.red(`${filePath}.json is missing or unparseable — verdict unknown.`));
