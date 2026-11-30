@@ -1,6 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { BOT_FOOTER_TEXT, buildModelFooterText } from '@tzurot/common-types/constants/discord';
-import { extractTrailingFooter, stripTrailingFooter } from './footer.js';
+import {
+  endsInTtsNoticeShapedRun,
+  extractTrailingFooter,
+  stripTrailingBotFooterLines,
+  stripTrailingFooter,
+} from './footer.js';
 
 const MODEL_LINE = `-# ${buildModelFooterText('anthropic/claude-x', 'https://openrouter.ai/anthropic/claude-x', {})}`;
 
@@ -139,5 +144,43 @@ describe('stripTrailingFooter', () => {
 
   it('drops blank lines between the reply and the footer', () => {
     expect(stripTrailingFooter(`Reply\n\n${MODEL_LINE}`)).toBe('Reply');
+  });
+});
+
+describe('stripTrailingBotFooterLines', () => {
+  it('removes a trailing real footer line', () => {
+    expect(stripTrailingBotFooterLines(`Reply\n${MODEL_LINE}`)).toBe('Reply');
+  });
+
+  it('keeps a trailing TTS notice line, which may be reply text', () => {
+    expect(stripTrailingBotFooterLines('Reply\n-# ⚠️ x')).toBe('Reply\n-# ⚠️ x');
+  });
+
+  it('drops the footer after a kept TTS notice line and keeps the notice', () => {
+    expect(stripTrailingBotFooterLines(`Reply\n-# ⚠️ x\n${MODEL_LINE}`)).toBe('Reply\n-# ⚠️ x');
+  });
+
+  it('returns text with no footer run identical', () => {
+    const text = 'Reply with no footer.\n';
+
+    expect(stripTrailingBotFooterLines(text)).toBe(text);
+  });
+});
+
+describe('endsInTtsNoticeShapedRun', () => {
+  it('is true when the trailing footer run contains a TTS notice line', () => {
+    expect(endsInTtsNoticeShapedRun('Reply\n-# ⚠️ x')).toBe(true);
+  });
+
+  it('is true for a footer run that mixes a model line and a TTS notice line', () => {
+    expect(endsInTtsNoticeShapedRun(`Reply\n${MODEL_LINE}\n-# ⚠️ x`)).toBe(true);
+  });
+
+  it('is false for a trailing model footer with no TTS notice line', () => {
+    expect(endsInTtsNoticeShapedRun(`Reply\n${MODEL_LINE}`)).toBe(false);
+  });
+
+  it('is false for text with no footer run', () => {
+    expect(endsInTtsNoticeShapedRun('Reply')).toBe(false);
   });
 });

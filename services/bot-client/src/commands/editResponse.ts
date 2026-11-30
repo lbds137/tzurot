@@ -33,7 +33,12 @@ import { showModalWithTimeoutCatch } from '../utils/dashboard/showModalWithTimeo
 import { NOT_A_CHARACTER_MESSAGE } from '../utils/messageCharacterLookup.js';
 import { buildEditedChunks } from '../utils/editResponse/chunkPlan.js';
 import { applyEditedChunks } from '../utils/editResponse/discordEdit.js';
-import { extractTrailingFooter, stripTrailingFooter } from '../utils/editResponse/footer.js';
+import {
+  endsInTtsNoticeShapedRun,
+  extractTrailingFooter,
+  stripTrailingBotFooterLines,
+  stripTrailingFooter,
+} from '../utils/editResponse/footer.js';
 import { fetchLiveChunks, resolveTarget } from '../utils/editResponse/liveTarget.js';
 import { memoryPreflightMessage } from '../utils/editResponse/memoryPreflight.js';
 import { CATALOG } from '../ux/catalog/catalog.js';
@@ -94,9 +99,12 @@ type EditCheckLookup = Awaited<ReturnType<UserClient['checkEditAssistantMessage'
  * Checks the submit against the stored reply and settles which text is saved.
  *
  * The first check carries `newText`, the submission with a pasted footer
- * stripped. When the stored reply itself ends in footer-shaped lines (a
- * model-written `-# ⚠️` line), the strip cannot tell a paste from reply text,
- * so the raw submission is checked again and saved as typed. The returned
+ * stripped. When the stored reply ends in a `-# ⚠️ ` TTS-notice-shaped line, that
+ * line may be model-written reply text, so the strip is ambiguous. The fallback
+ * then strips only the real footer lines (`stripTrailingBotFooterLines`), which
+ * keeps the user's `-# ⚠️ ` lines and still drops footer lines pasted after
+ * them, and checks that text again. If the fallback equals the stored text, the
+ * first lookup is returned and the handler reports no changes. The returned
  * lookup is the one the save is planned on.
  */
 async function settleSubmittedText(
@@ -117,14 +125,20 @@ async function settleSubmittedText(
   if (raw === stored || newText === stored) {
     return { text: newText, lookup: first };
   }
-  // The strip is only ambiguous when the stored reply ends in footer-shaped lines
-  // and the submission changed the text around them.
-  if (stripTrailingFooter(stored) === stored || newText === raw) {
+  // Cheap check first: the strip is only ambiguous when the stored reply ends in
+  // a TTS-notice-shaped run and the submission changed the text around it.
+  if (newText === raw || !endsInTtsNoticeShapedRun(stored)) {
     return { text: newText, lookup: first };
   }
+  const fallbackText = stripTrailingBotFooterLines(raw);
+  if (fallbackText === stored) {
+    return { text: fallbackText, lookup: first };
+  }
+  // Safe to repeat: the edit-check route only reads (`safeRead`). If that route
+  // ever writes, this becomes a double write.
   return {
-    text: raw,
-    lookup: await userClient.checkEditAssistantMessage(messageId, { content: raw }),
+    text: fallbackText,
+    lookup: await userClient.checkEditAssistantMessage(messageId, { content: fallbackText }),
   };
 }
 
@@ -164,6 +178,8 @@ async function handleSubmit(interaction: ModalSubmitInteraction): Promise<void> 
   // Exact compare: text is stored as typed, so a whitespace-only change is an edit.
   // An unchanged submit is not an edit and must not rewrite the Discord message,
   // which would drop attachments such as the TTS audio.
+  // The `raw` half catches an untouched resubmit of a stored reply that itself
+  // ends in footer-shaped lines, where `savedText` is the stripped text.
   if (raw === lookup.data.content || savedText === lookup.data.content) {
     await replySpec(interaction, CATALOG.error.validation(NO_CHANGES_MESSAGE));
     return;

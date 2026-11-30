@@ -496,6 +496,66 @@ describe('Edit Response — submit', () => {
     });
   });
 
+  it('saves an edit of a stored reply ending in a model footer without doubling the footer', async () => {
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    const stored = `old\n${MODEL_LINE}`;
+    mocks.checkEditAssistantMessage.mockResolvedValue(okLookup(['m1'], undefined, stored));
+    const { interaction } = modalInteraction(`new\n${MODEL_LINE}`, [chunk('m1', stored)]);
+
+    await handleModal(interaction as never);
+
+    expect(mocks.checkEditAssistantMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.checkEditAssistantMessage).toHaveBeenCalledWith('m1', { content: 'new' });
+    expect(mocks.editAssistantMessage).toHaveBeenCalledWith('m1', {
+      content: 'new',
+      discordMessageIds: ['m1'],
+    });
+    const rendered = wh.editMessage.mock.calls[0][1].content as string;
+    expect(countOccurrences(rendered, MODEL_LINE)).toBe(1);
+  });
+
+  it('saves nothing and replies with a failure when the fallback re-check fails', async () => {
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    const stored = 'Reply\n-# ⚠️ model text';
+    mocks.checkEditAssistantMessage
+      .mockResolvedValueOnce(okLookup(['m1'], undefined, stored))
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        error: 'upstream unavailable',
+        kind: 'http',
+      });
+    const { interaction } = modalInteraction(`Changed\n-# ⚠️ model text`, [chunk('m1', stored)]);
+
+    await handleModal(interaction as never);
+
+    expect(wh.editMessage).not.toHaveBeenCalled();
+    expect(mocks.editAssistantMessage).not.toHaveBeenCalled();
+    expect(lastReply(interaction)).toContain('upstream unavailable');
+  });
+
+  it('re-checks the footer-stripped text when a pasted footer follows a kept TTS notice line', async () => {
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    const stored = 'Reply\n-# ⚠️ model text';
+    const submitted = `Changed\n-# ⚠️ model text\n${MODEL_LINE}`;
+    const expected = 'Changed\n-# ⚠️ model text';
+    mocks.checkEditAssistantMessage.mockResolvedValue(okLookup(['m1'], undefined, stored));
+    const { interaction } = modalInteraction(submitted, [chunk('m1', stored)]);
+
+    await handleModal(interaction as never);
+
+    expect(mocks.checkEditAssistantMessage).toHaveBeenNthCalledWith(2, 'm1', {
+      content: expected,
+    });
+    expect(mocks.editAssistantMessage).toHaveBeenCalledWith('m1', {
+      content: expected,
+      discordMessageIds: ['m1'],
+    });
+  });
+
   it('treats a whitespace-only difference as an edit (text is stored as typed)', async () => {
     const wh = webhookStub();
     mocks.getWebhook.mockResolvedValue(wh);
