@@ -1,6 +1,6 @@
 #!/bin/bash
-# Fixture check for cloud-gate.sh (the cloud session's usage gate) and its SessionStart hook line — run after
-# ANY edit to either. A local bare repo stands in for GitHub: each case writes a usage.json onto its
+# Fixture check for cloud-gate.sh (the cloud session's usage gate) and that settings.json registers no cloud-gate SessionStart line — run
+# after ANY edit to either. A local bare repo stands in for GitHub: each case writes a usage.json onto its
 # usage-meter branch, or hands the gate a file with --file. Never touches the network or the real branch.
 #
 # Usage: .claude/hooks/cloud-gate.probe.sh   (from anywhere)
@@ -138,38 +138,15 @@ out=$(CLAUDE_CODE_REMOTE=true bash "$t/cg-noexec" --session-start --file "$j" 2>
 [ $rc = 0 ] && grep -q "cloud-gate: go" <<<"$out" && ! grep -q "USAGE GATE STOP" <<<"$out" \
   && ok "--session-start works from a copy without the exec bit (the hook runs bash FILE)" || bad "session-start noexec (rc $rc: $out)"
 
-# The hook line itself, read from settings.json: no process and no output off the VM, exit 0 on the VM even
-# when the script is missing (an older checkout), and a STOP on the VM with no reading.
-# One pass: the command on the first line, its timeout on the second.
-hookentry=$(python3 -I -c '
+# The gate has no SessionStart registration of its own: cloud-guard.sh runs it per session and passes --class from
+# the launch prompt. A registration here would judge every launch as implementation, before the class is known.
+python3 -I -c '
 import json, sys
 for group in json.load(open(sys.argv[1]))["hooks"]["SessionStart"]:
     for h in group["hooks"]:
         if "cloud-gate" in h["command"]:
-            print(h["command"]); print(h.get("timeout", ""))
-' "$SETTINGS")
-hookcmd=$(sed -n 1p <<<"$hookentry")
-hookto=$(sed -n 2p <<<"$hookentry")
-# Exactly one entry with a one-line command, or the split above misreads it.
-[ "$(wc -l <<<"$hookentry")" = 2 ] || bad "expected one cloud-gate hook with a one-line command, got: $hookentry"
-[ -n "$hookcmd" ] && ok "settings.json has a SessionStart cloud-gate hook" || bad "no SessionStart cloud-gate hook in settings.json"
-# Its timeout must outlast the gate's longest fetch (40 s plus the 5 s kill grace).
-case "$hookto" in '' | *[!0-9]*) hookto=0 ;; esac
-[ "$hookto" -gt 45 ] && ok "the hook's timeout ($hookto s) outlasts the longest fetch" || bad "hook timeout '$hookto' (need > 45)"
-# Off the VM, against a project whose gate is a canary: the line's own CLAUDE_CODE_REMOTE check must stop it
-# before any script starts (the gate's internal check would hide a missing one, so it isn't the real gate).
-mkdir -p "$t/canary/.claude/hooks" && printf '#!/bin/bash\necho spawned\nexit 1\n' >"$t/canary/.claude/hooks/cloud-gate.sh"
-out=$(cd / && env -u CLAUDE_CODE_REMOTE CLAUDE_PROJECT_DIR=$t/canary bash -c "$hookcmd" 2>&1); rc=$?
-[ $rc = 0 ] && [ -z "$out" ] && ok "the hook line starts no script off the VM" || bad "hook line local (rc $rc: $out)"
-out=$(cd / && CLAUDE_CODE_REMOTE=true CLAUDE_PROJECT_DIR=$t/nowhere bash -c "$hookcmd" 2>&1); rc=$?
-[ $rc = 0 ] && [ -z "$out" ] && ok "the hook line exits 0 on the VM when the project dir is missing" || bad "hook line bad cd (rc $rc: $out)"
-mkdir -p "$t/nogate"
-out=$(cd / && CLAUDE_CODE_REMOTE=true CLAUDE_PROJECT_DIR=$t/nogate bash -c "$hookcmd" 2>&1); rc=$?
-[ $rc = 0 ] && [ -z "$out" ] && ok "the hook line exits 0 silently on the VM when cloud-gate.sh is missing" || bad "hook line missing gate (rc $rc: $out)"
-mkdir -p "$t/proj/.claude/hooks" && cp "$GATE" "$t/proj/.claude/hooks/" && git init -q "$t/proj" && git -C "$t/proj" remote add origin "$t/none.git"
-out=$(cd / && CLAUDE_CODE_REMOTE=true CLAUDE_PROJECT_DIR=$t/proj bash -c "$hookcmd" 2>&1); rc=$?
-[ $rc = 0 ] && grep -q "no usage reading" <<<"$out" && grep -q "USAGE GATE STOP" <<<"$out" \
-  && ok "the hook line stops a VM session with no reading (from any cwd)" || bad "hook line VM (rc $rc: $out)"
+            sys.exit(1)
+' "$SETTINGS" && ok "settings.json SessionStart has no cloud-gate command (cloud-guard runs the gate)" || bad "settings.json SessionStart carries a cloud-gate command"
 
 # --class: usage errors, then test-only (the cloud-test exemption). test-only judges week_pct against the week hard
 # stop (CLOUD_GATE_WEEK_STOP, else 98): never the reading's verdict, never its stop_pct (the posture soft stop).
@@ -214,6 +191,28 @@ for v in x 0 100; do
   out=$(CLOUD_GATE_WEEK_STOP=$v "$GATE" --file "$j" --class test-only 2>&1); rc=$?
   [ $rc = 2 ] && ok "CLOUD_GATE_WEEK_STOP='$v' exits 2 under test-only" || bad "week stop seam '$v' (rc $rc: $out)"
 done
+
+# A malformed stop_pct refuses either class (the validation runs before the class branch).
+for cls in test-only implementation; do
+  for sp in '"x"' 150; do
+    printf '{"as_of":%s,"verdict":"go","week_pct":40,"wind_down_pct":75,"stop_pct":%s}\n' "$(($(date +%s) - 60))" "$sp" >"$j"
+    out=$("$GATE" --file "$j" --class "$cls" 2>&1); rc=$?
+    [ $rc = 1 ] && grep -q "malformed" <<<"$out" && ok "stop_pct $sp fails closed as malformed under $cls" || bad "stop_pct $sp $cls (rc $rc: $out)"
+  done
+done
+# --session-start --class test-only judges test-only: week 90 on a stop verdict passes with no STOP instruction.
+reading stop 60 90 >"$j"
+out=$(CLAUDE_CODE_REMOTE=true "$GATE" --session-start --class test-only --file "$j" 2>&1); rc=$?
+[ $rc = 0 ] && grep -q "cloud-gate: go week=90% stop 98%, test-only" <<<"$out" && ! grep -q "USAGE GATE STOP" <<<"$out" \
+  && ok "--session-start --class test-only passes week 90 on a stop verdict, no STOP" || bad "session-start test-only (rc $rc: $out)"
+out=$(CLAUDE_CODE_REMOTE=true "$GATE" --session-start --file "$j" 2>&1); rc=$?
+[ $rc = 0 ] && grep -q "USAGE GATE STOP" <<<"$out" && ok "--session-start on the default class still stops week 90 on a stop verdict" || bad "session-start default (rc $rc: $out)"
+# The week-stop seam is validated before the class branch: empty exits 2 under test-only, and a bad value
+# exits 2 under the default class too.
+out=$(CLOUD_GATE_WEEK_STOP= "$GATE" --file "$j" --class test-only 2>&1); rc=$?
+[ $rc = 2 ] && ok "an empty CLOUD_GATE_WEEK_STOP exits 2 under test-only" || bad "empty week stop (rc $rc: $out)"
+out=$(CLOUD_GATE_WEEK_STOP=x "$GATE" --file "$j" 2>&1); rc=$?
+[ $rc = 2 ] && grep -q "must be an integer" <<<"$out" && ok "CLOUD_GATE_WEEK_STOP=x exits 2 under the default class too" || bad "week stop x default (rc $rc: $out)"
 
 [ $fail = 0 ] && echo "cloud-gate.probe: all passed" || echo "cloud-gate.probe: FAILURES"
 exit $fail
