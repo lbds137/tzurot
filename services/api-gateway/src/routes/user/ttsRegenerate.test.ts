@@ -40,6 +40,9 @@ const ROW = {
 function makeDeps(overrides: { aiQueue?: object; queueEvents?: object } = {}) {
   return {
     prisma: {
+      persona: {
+        findFirst: vi.fn().mockResolvedValue({ owner: { discordId: 'user-1' } }),
+      },
       personality: {
         findFirst: vi.fn().mockResolvedValue({ id: 'pers-1', voiceEnabled: true, slug: 'r-voice' }),
       },
@@ -182,7 +185,11 @@ describe('handleTtsRegenerate', () => {
         channelId: CHANNEL_ID,
         responseDestination: { type: 'api' },
       }),
-      expect.objectContaining({ jobId: expect.stringMatching(/^tts-regenerate-/) })
+      expect.objectContaining({
+        jobId: expect.stringMatching(/^tts-regenerate-/),
+        // Seam: a retry would re-bill the synthesis and outlive the long-poll.
+        attempts: 1,
+      })
     );
     expect(job.waitUntilFinished).toHaveBeenCalledWith({}, TIMEOUTS.JOB_WAIT);
     expect(mocks.sendContractSuccess).toHaveBeenCalledWith(
@@ -195,6 +202,54 @@ describe('handleTtsRegenerate', () => {
         personalitySlug: 'r-voice',
       })
     );
+  });
+
+  it("uses the reply AUTHOR's id (not the caller's) for the cascade and the job userId", async () => {
+    const deps = makeDeps();
+    (deps.prisma.persona.findFirst as ReturnType<typeof vi.fn>).mockResolvedValue({
+      owner: { discordId: 'author-9' },
+    });
+    const resolveOverrides = (
+      deps.cascadeResolver as unknown as { resolveOverrides: ReturnType<typeof vi.fn> }
+    ).resolveOverrides;
+    mocks.addValidatedJob.mockResolvedValue(
+      makeJob({ status: 'regenerated', key: 'k', contentType: 'audio/ogg' })
+    );
+
+    await handleTtsRegenerate(deps)(USER_REQ, {} as never, vi.fn());
+
+    expect(deps.prisma.persona.findFirst).toHaveBeenCalledWith({
+      where: { id: ROW.personaId },
+      select: { owner: { select: { discordId: true } } },
+    });
+    expect(resolveOverrides).toHaveBeenCalledWith('author-9', 'pers-1', CHANNEL_ID);
+    expect(mocks.addValidatedJob.mock.calls[0][2].userId).toBe('author-9');
+  });
+
+  it('404s without enqueueing when the reply author persona cannot be resolved', async () => {
+    const deps = makeDeps();
+    (deps.prisma.persona.findFirst as ReturnType<typeof vi.fn>).mockResolvedValue(null);
+
+    await handleTtsRegenerate(deps)(USER_REQ, {} as never, vi.fn());
+
+    expect(mocks.sendError).toHaveBeenCalledTimes(1);
+    expect(mocks.sendError.mock.calls[0][1]).toMatchObject({ error: ErrorCode.NOT_FOUND });
+    expect(mocks.addValidatedJob).not.toHaveBeenCalled();
+  });
+
+  it('does not block regeneration when Voice Response Mode is voice-only', async () => {
+    const deps = makeDeps();
+    (
+      (deps.cascadeResolver as unknown as { resolveOverrides: ReturnType<typeof vi.fn> })
+        .resolveOverrides as ReturnType<typeof vi.fn>
+    ).mockResolvedValue({ voiceResponseMode: 'voice-only' });
+    mocks.addValidatedJob.mockResolvedValue(
+      makeJob({ status: 'regenerated', key: 'k', contentType: 'audio/ogg' })
+    );
+
+    await handleTtsRegenerate(deps)(USER_REQ, {} as never, vi.fn());
+
+    expect(mocks.addValidatedJob).toHaveBeenCalledTimes(1);
   });
 
   it('maps a job-level skip to a 200 skipped (the defensive re-check lost the race)', async () => {

@@ -2,8 +2,8 @@
  * POST /api/user/history/tts-regenerate
  *
  * Regenerates a character reply's TTS voice audio from the stored (i.e.
- * already edited) text, after a successful Edit Response. The caller
- * (bot-client's edit-response submit path) sends ONLY the primary stored
+ * already edited) text, after a successful Edit Response or reroll. The caller
+ * (bot-client's edit-response submit path and reroll result handler) sends ONLY the primary stored
  * Discord message id plus the reply's channel id (for the channel-scoped
  * voice override) — the route derives the owner scope, the personality
  * and the stored text server-side. No client-sent text.
@@ -12,6 +12,11 @@
  * any reply; everyone else only rows whose persona they own. The predicate is
  * in the WHERE clause, so a row the caller cannot regenerate is
  * indistinguishable from a missing one (404, not 403).
+ *
+ * **Whose config**: the TTS config and BYOK keys (and the voice cascade
+ * overrides) are the reply AUTHOR's — the persona owner's Discord id — not the
+ * caller's. An owner regenerating someone else's reply therefore reproduces the
+ * original voice and bills the author's keys, as the original synthesis did.
  *
  * Semantics:
  * - Voice off (personality flag or Voice Response Mode `never`) →
@@ -50,6 +55,23 @@ const logger = createLogger('user-tts-regenerate');
 /** Same not-found resource wording as the sibling edit routes (404-hiding). */
 const NOT_FOUND_RESOURCE = 'Conversation history row for this message';
 
+/**
+ * The reply AUTHOR's Discord id (the persona owner's). The TTS config, BYOK
+ * keys and voice overrides are the author's, not the caller's: an owner
+ * regenerating someone else's reply reproduces the original voice. Non-owner
+ * callers only reach their own personas, so author === caller there.
+ */
+async function findAuthorDiscordId(
+  prisma: RouteDeps['prisma'],
+  personaId: string
+): Promise<string | null> {
+  const author = await prisma.persona.findFirst({
+    where: { id: personaId },
+    select: { owner: { select: { discordId: true } } },
+  });
+  return author?.owner.discordId ?? null;
+}
+
 export const handleTtsRegenerate = (deps: RouteDeps): RequestHandler => {
   const { prisma, aiQueue, queueEvents, cascadeResolver } = deps;
   if (aiQueue === undefined || queueEvents === undefined) {
@@ -79,6 +101,12 @@ export const handleTtsRegenerate = (deps: RouteDeps): RequestHandler => {
       return;
     }
 
+    const authorDiscordId = await findAuthorDiscordId(prisma, row.personaId);
+    if (authorDiscordId === null) {
+      sendError(res, ErrorResponses.notFound(NOT_FOUND_RESOURCE));
+      return;
+    }
+
     // Voice gate, mirroring voice-resolution.ts's derivation: `voiceEnabled`
     // comes from the personality row, `voiceResponseMode` from the same
     // cascade resolver, called with the same (userId, personalityId, channelId)
@@ -89,7 +117,7 @@ export const handleTtsRegenerate = (deps: RouteDeps): RequestHandler => {
         where: { id: row.personalityId },
         select: { id: true, voiceEnabled: true, slug: true },
       }),
-      cascadeResolver.resolveOverrides(req.userId, row.personalityId, channelId),
+      cascadeResolver.resolveOverrides(authorDiscordId, row.personalityId, channelId),
     ]);
     if (personality?.voiceEnabled !== true || overrides.voiceResponseMode === 'never') {
       // Voice turned off: silent skip — the reply is now an ordinary
@@ -106,7 +134,7 @@ export const handleTtsRegenerate = (deps: RouteDeps): RequestHandler => {
       // The stored text is the EDITED text: the save (PATCH
       // /history/message/:messageId) landed before this route is called.
       text: row.content,
-      userId: req.userId,
+      userId: authorDiscordId,
       personalityId: row.personalityId,
       channelId,
     };
@@ -115,6 +143,10 @@ export const handleTtsRegenerate = (deps: RouteDeps): RequestHandler => {
     // Throws on validation failure (caught by asyncHandler).
     const job = await addValidatedJob(aiQueue, JobType.TtsRegenerate, jobData, {
       jobId: `${JOB_PREFIXES.TTS_REGENERATE}${requestId}`,
+      // The caller's long-poll is the retry boundary and a retry re-bills the
+      // synthesis (01-architecture.md § Spend-Idempotent Retries); the queue
+      // default of 3 attempts would also run past JOB_WAIT.
+      attempts: 1,
     });
     logger.info(
       {

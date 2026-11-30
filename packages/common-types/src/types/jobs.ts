@@ -222,7 +222,7 @@ export interface LLMGenerationJobData extends BaseJobData {
  * Union type for all job data types
  */
 /**
- * TTS audio-regeneration job data (Edit Response's voice reattach).
+ * TTS audio-regeneration job data (the voice reattach after Edit Response or reroll).
  *
  * The gateway route derives every field server-side from the owner-scoped
  * history lookup: the caller sends only the primary stored Discord message id,
