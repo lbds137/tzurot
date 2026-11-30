@@ -6,7 +6,7 @@ The tiers, run sequentially by `.claude/cloud/run-suite.sh`, each continuing pas
 
 1. After Step 0, start the run at once in one Bash call:
 
-   `rm -f /tmp/suite.rc && . /tmp/cloud-env.sh && nohup bash .claude/cloud/run-suite.sh >/tmp/run-suite.log 2>&1 &`
+   `rm -f /tmp/suite.rc; nohup bash .claude/cloud/run-suite.sh >/tmp/run-suite.log 2>&1 &`
 
 2. Poll. In each Bash call (timeout 600000 ms) run:
 
