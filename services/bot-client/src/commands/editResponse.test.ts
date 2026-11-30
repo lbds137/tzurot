@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ChannelType, DiscordAPIError, MessageFlags, RESTJSONErrorCodes } from 'discord.js';
 import {
+  BOT_FOOTER_TEXT,
   EDIT_RESPONSE_MAX_CONTENT_LENGTH,
   buildModelFooterText,
 } from '@tzurot/common-types/constants/discord';
@@ -31,6 +32,11 @@ vi.mock('../redis.js', () => ({
 }));
 
 const MODEL_LINE = `-# ${buildModelFooterText('x/y', 'https://openrouter.ai/x/y', {})}`;
+const INCOGNITO_LINE = `-# ${BOT_FOOTER_TEXT.INCOGNITO_MODE}`;
+
+function countOccurrences(text: string, needle: string): number {
+  return text.split(needle).length - 1;
+}
 
 interface FakeChunk {
   id: string;
@@ -341,6 +347,53 @@ describe('Edit Response — submit', () => {
     await handleModal(interaction as never);
 
     expect(mocks.checkEditAssistantMessage).not.toHaveBeenCalled();
+    expect(lastReply(interaction)).toContain('cannot be empty');
+  });
+
+  it('strips a footer pasted into the modal before saving, leaving one footer on Discord', async () => {
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    mocks.checkEditAssistantMessage.mockResolvedValue(okLookup(['m1']));
+    const { interaction } = modalInteraction(`new text\n${MODEL_LINE}`, [
+      chunk('m1', `old\n${MODEL_LINE}`),
+    ]);
+
+    await handleModal(interaction as never);
+
+    expect(mocks.checkEditAssistantMessage).toHaveBeenCalledWith('m1', { content: 'new text' });
+    expect(mocks.editAssistantMessage).toHaveBeenCalledWith('m1', {
+      content: 'new text',
+      discordMessageIds: ['m1'],
+    });
+    const rendered = wh.editMessage.mock.calls[0][1].content as string;
+    expect(rendered).toBe(`new text\n${MODEL_LINE}`);
+    expect(countOccurrences(rendered, MODEL_LINE)).toBe(1);
+  });
+
+  it('collapses a doubled live footer to one footer when the text changes', async () => {
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    mocks.checkEditAssistantMessage.mockResolvedValue(okLookup(['m1']));
+    const doubled = `old\n${MODEL_LINE}\n${INCOGNITO_LINE}\n${MODEL_LINE}\n${INCOGNITO_LINE}`;
+    const { interaction } = modalInteraction('new text', [chunk('m1', doubled)]);
+
+    await handleModal(interaction as never);
+
+    const rendered = wh.editMessage.mock.calls[0][1].content as string;
+    expect(rendered).toBe(`new text\n${MODEL_LINE}\n${INCOGNITO_LINE}`);
+    expect(countOccurrences(rendered, MODEL_LINE)).toBe(1);
+    expect(countOccurrences(rendered, INCOGNITO_LINE)).toBe(1);
+  });
+
+  it('replies with the empty validation and skips the gateway for a footer-only submission', async () => {
+    const { interaction } = modalInteraction(`${MODEL_LINE}\n${INCOGNITO_LINE}`, [
+      chunk('m1', 'old'),
+    ]);
+
+    await handleModal(interaction as never);
+
+    expect(mocks.checkEditAssistantMessage).not.toHaveBeenCalled();
+    expect(mocks.editAssistantMessage).not.toHaveBeenCalled();
     expect(lastReply(interaction)).toContain('cannot be empty');
   });
 
