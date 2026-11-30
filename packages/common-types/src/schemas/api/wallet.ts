@@ -25,6 +25,8 @@ export const WalletKeySchema = z.object({
   isActive: z.boolean(),
   createdAt: z.string(), // ISO date string
   lastValidatedAt: z.string().nullable(), // ISO date string or null
+  /** True when the user opted this key out of Tzurot's pinned OpenRouter provider routing */
+  providerRoutingOptOut: z.boolean(),
 });
 
 export type WalletKey = z.infer<typeof WalletKeySchema>;
@@ -100,6 +102,15 @@ export const SetWalletKeyResponseSchema = z.object({
 });
 
 // ============================================================================
+// PATCH /wallet/:provider/routing — toggle the provider-routing opt-out
+// ============================================================================
+
+export const SetWalletKeyRoutingResponseSchema = z.object({
+  provider: AIProviderSchema,
+  providerRoutingOptOut: z.boolean(),
+});
+
+// ============================================================================
 // Input Schemas (request body validation)
 // ============================================================================
 
@@ -120,3 +131,13 @@ export const SetWalletKeySchema = z.object({
 export const TestWalletKeySchema = z.object({
   provider: AIProviderSchema,
 });
+
+/**
+ * Schema for toggling a key's provider-routing opt-out. Strict so a stray
+ * key in the body is rejected rather than silently ignored.
+ */
+export const SetWalletKeyRoutingSchema = z
+  .object({
+    optOut: z.boolean(),
+  })
+  .strict();

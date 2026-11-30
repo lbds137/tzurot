@@ -74,6 +74,11 @@ export async function resolveRagVisionAuth(
         userApiKey: result.config.apiKey,
         visionProvider: result.config.provider,
         model: result.config.model,
+        // Provenance travels only with an opt-out: absent fields mean the pinned
+        // block, which is also what every non-opted-out request must keep.
+        ...(result.config.providerRoutingOptOut
+          ? { source: result.config.source, providerRoutingOptOut: true }
+          : {}),
       };
     }
     logger.warn(
@@ -124,6 +129,8 @@ export async function enrichRagHistory(opts: EnrichRagHistoryOptions): Promise<v
         sttDispatch,
         visionProvider: visionAuth.visionProvider,
         model: visionAuth.model,
+        keyProvenance: visionAuth.source,
+        providerRoutingOptOut: visionAuth.providerRoutingOptOut,
         loggingContext: visionLoggingContext,
       })
   );

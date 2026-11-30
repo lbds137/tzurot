@@ -3,7 +3,30 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { isPrismaUniqueConstraintError, isPrismaUniqueConstraintErrorOn } from './prismaErrors.js';
+import {
+  isPrismaRecordNotFound,
+  isPrismaUniqueConstraintError,
+  isPrismaUniqueConstraintErrorOn,
+} from './prismaErrors.js';
+
+describe('isPrismaRecordNotFound', () => {
+  it('returns true for an error carrying code P2025', () => {
+    const error = Object.assign(new Error('Record to update not found'), { code: 'P2025' });
+    expect(isPrismaRecordNotFound(error)).toBe(true);
+  });
+
+  it('returns false for a different Prisma code', () => {
+    expect(isPrismaRecordNotFound({ code: 'P2002' })).toBe(false);
+  });
+
+  it('returns false for an object without a code', () => {
+    expect(isPrismaRecordNotFound(new Error('boom'))).toBe(false);
+  });
+
+  it.each([null, undefined, 'P2025', 2025, true])('returns false for non-object %p', value => {
+    expect(isPrismaRecordNotFound(value)).toBe(false);
+  });
+});
 
 describe('isPrismaUniqueConstraintError', () => {
   it('should return true for P2002 error objects', () => {

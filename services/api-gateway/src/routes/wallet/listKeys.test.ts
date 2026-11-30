@@ -100,6 +100,7 @@ describe('GET /api/user/wallet/list', () => {
           isActive: true,
           createdAt: true,
           lastValidatedAt: true,
+          providerRoutingOptOut: true,
         },
         orderBy: { createdAt: 'desc' },
         take: 100,
@@ -131,6 +132,7 @@ describe('GET /api/user/wallet/list', () => {
           isActive: true,
           createdAt,
           lastValidatedAt,
+          providerRoutingOptOut: true,
         },
       ]);
 
@@ -146,6 +148,7 @@ describe('GET /api/user/wallet/list', () => {
               isActive: true,
               createdAt: createdAt.toISOString(),
               lastValidatedAt: lastValidatedAt.toISOString(),
+              providerRoutingOptOut: true,
             },
           ],
         })
@@ -161,6 +164,7 @@ describe('GET /api/user/wallet/list', () => {
           isActive: true,
           createdAt,
           lastValidatedAt: null,
+          providerRoutingOptOut: false,
         },
       ]);
 
@@ -176,6 +180,7 @@ describe('GET /api/user/wallet/list', () => {
               isActive: true,
               createdAt: createdAt.toISOString(),
               lastValidatedAt: null,
+              providerRoutingOptOut: false,
             },
           ],
         })
@@ -192,12 +197,14 @@ describe('GET /api/user/wallet/list', () => {
           isActive: true,
           createdAt: date1,
           lastValidatedAt: null,
+          providerRoutingOptOut: false,
         },
         {
           provider: AIProvider.OpenRouter,
           isActive: false,
           createdAt: date2,
           lastValidatedAt: null,
+          providerRoutingOptOut: false,
         },
       ]);
 
@@ -236,6 +243,7 @@ describe('GET /api/user/wallet/list', () => {
           isActive: true,
           createdAt: new Date(),
           lastValidatedAt: null,
+          providerRoutingOptOut: false,
           // These should NOT be included in select, but verify response doesn't have them
           iv: 'should-not-appear',
           content: 'should-not-appear',

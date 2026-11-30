@@ -157,6 +157,7 @@ describe('invokeModelAndClean', () => {
       userMessage: 'the current turn',
       realMessagesEnabled: false,
       context,
+      providerRoutingOptOut: false,
       keyProvenance: 'user',
       effectiveTier: 'paid',
     };
@@ -220,6 +221,56 @@ describe('invokeModelAndClean', () => {
     // the caching flag, so dropping it silently disables prompt caching in
     // prod while every mock-return-value test stays green.
     expect(mockGetModel).toHaveBeenCalledWith(expect.objectContaining({ promptCaching: true }));
+  });
+
+  describe('provider routing opt-out at the getModel seam', () => {
+    it('sets skipProviderRouting for a user key with the opt-out on an OpenRouter personality', async () => {
+      await invokeModelAndClean(deps, {
+        ...baseOpts,
+        personality: { ...baseOpts.personality, provider: 'openrouter' },
+        providerRoutingOptOut: true,
+        keyProvenance: 'user',
+      });
+
+      expect(mockGetModel).toHaveBeenCalledWith(
+        expect.objectContaining({ skipProviderRouting: true })
+      );
+    });
+
+    it('leaves skipProviderRouting off when the opt-out is off', async () => {
+      await invokeModelAndClean(deps, {
+        ...baseOpts,
+        personality: { ...baseOpts.personality, provider: 'openrouter' },
+        providerRoutingOptOut: false,
+      });
+
+      const config = mockGetModel.mock.calls[0]?.[0] as Record<string, unknown>;
+      expect(config).not.toHaveProperty('skipProviderRouting');
+    });
+
+    it('leaves skipProviderRouting off on a system key even with the opt-out on', async () => {
+      await invokeModelAndClean(deps, {
+        ...baseOpts,
+        personality: { ...baseOpts.personality, provider: 'openrouter' },
+        providerRoutingOptOut: true,
+        keyProvenance: 'system',
+      });
+
+      const config = mockGetModel.mock.calls[0]?.[0] as Record<string, unknown>;
+      expect(config).not.toHaveProperty('skipProviderRouting');
+    });
+
+    it('leaves skipProviderRouting off on a z.ai route even with the opt-out and a user key', async () => {
+      await invokeModelAndClean(deps, {
+        ...baseOpts,
+        personality: { ...baseOpts.personality, provider: 'zai-coding' },
+        providerRoutingOptOut: true,
+        keyProvenance: 'user',
+      });
+
+      const config = mockGetModel.mock.calls[0]?.[0] as Record<string, unknown>;
+      expect(config).not.toHaveProperty('skipProviderRouting');
+    });
   });
 
   it('threads the conversation-scoped sessionId (contentDigest of the channel id) into the getModel config', async () => {

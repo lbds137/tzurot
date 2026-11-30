@@ -99,6 +99,9 @@ async function runVisionTier(
         ...describeOptions,
         model: config.model,
         provider: config.provider,
+        // Per-tier key origin + opt-out: a fallback tier on the system key stays pinned.
+        keyProvenance: config.source,
+        providerRoutingOptOut: config.providerRoutingOptOut,
         // Retry-loop semantics: honor only ATTACHMENT-BOUND cached failures (a model
         // genuinely dead for this image); let transient cached failures re-attempt.
         skipNegativeCache: true,

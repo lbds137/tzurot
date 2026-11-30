@@ -70,6 +70,8 @@ function resolveVisionApiKey(): VisionConfigResult {
       model: '',
       source: 'system',
       isGuestMode: false,
+      // Legacy system-key arm: no user key, so no per-key opt-out to carry.
+      providerRoutingOptOut: false,
     },
   };
 }

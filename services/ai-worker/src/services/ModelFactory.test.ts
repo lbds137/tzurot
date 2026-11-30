@@ -705,6 +705,32 @@ describe('ModelFactory', () => {
       expect(provider.ignore).toBeUndefined();
     });
 
+    it('omits the provider block entirely when skipProviderRouting is set, for a pinned id (real fetch chain)', async () => {
+      const parsed = await captureInjectedBody({
+        modelName: 'z-ai/glm-5.3-flash',
+        skipProviderRouting: true,
+      });
+      expect(parsed).not.toHaveProperty('provider');
+    });
+
+    it('omits provider but still injects the other tuning params when skipProviderRouting is set', async () => {
+      const parsed = await captureInjectedBody({
+        modelName: 'anthropic/claude-haiku-4.5',
+        skipProviderRouting: true,
+        transforms: ['middle-out'],
+      });
+      expect(parsed).not.toHaveProperty('provider');
+      expect(parsed.transforms).toEqual(['middle-out']);
+    });
+
+    it('keeps the provider block when skipProviderRouting is explicitly false', async () => {
+      const parsed = await captureInjectedBody({
+        modelName: 'z-ai/glm-5.3-flash',
+        skipProviderRouting: false,
+      });
+      expect(parsed.provider).toBeDefined();
+    });
+
     it('sends the ignore shape (data_collection deny, no only-list) for an unpinned id (real fetch chain)', async () => {
       const parsed = await captureInjectedBody({ modelName: 'anthropic/claude-haiku-4.5' });
       const provider = parsed.provider as Record<string, unknown>;

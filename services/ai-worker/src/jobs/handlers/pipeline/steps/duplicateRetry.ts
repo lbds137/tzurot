@@ -138,6 +138,7 @@ export async function generateWithDuplicateRetry(
         isGuestMode,
         keyProvenance: opts.keyProvenance,
         effectiveTier: opts.effectiveTier,
+        providerRoutingOptOut: opts.providerRoutingOptOut,
         retryConfig: { attempt, ...retryConfig },
         skipMemoryStorage: true,
         diagnosticCollector,

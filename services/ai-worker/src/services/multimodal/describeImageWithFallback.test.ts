@@ -154,6 +154,7 @@ function resolvedFor(model: string): VisionConfigResult {
   return {
     kind: 'resolved',
     config: {
+      providerRoutingOptOut: false,
       apiKey: 'k',
       provider: AIProvider.OpenRouter,
       model,
@@ -1449,6 +1450,7 @@ describe('z.ai piggyback vision tier (walkFallbackChain)', () => {
     return {
       kind: 'resolved',
       config: {
+        providerRoutingOptOut: false,
         apiKey: 'zai-key',
         provider: AIProvider.ZaiCoding,
         model: ZAI_FREE_TIER_MODEL,

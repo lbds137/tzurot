@@ -137,6 +137,7 @@ describe('ApiKeyResolver', () => {
           iv: true,
           content: true,
           tag: true,
+          providerRoutingOptOut: true,
         },
       });
 
@@ -502,6 +503,138 @@ describe('ApiKeyResolver', () => {
 
       const secondResult = await resolver.tryResolveUserKey('user-123', AIProvider.ZaiCoding);
       expect(secondResult).toBeNull();
+      expect(mockPrisma.userApiKey.findFirst).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('resolveProviderRoutingOptOut', () => {
+    const row = (providerRoutingOptOut: boolean) => ({
+      iv: 'iv',
+      content: 'content',
+      tag: 'tag',
+      providerRoutingOptOut,
+    });
+
+    it('returns true for an active OpenRouter row with the flag set', async () => {
+      mockPrisma.userApiKey.findFirst.mockResolvedValue(row(true));
+      mockDecryptApiKey.mockReturnValue('user-or-key');
+
+      expect(await resolver.resolveProviderRoutingOptOut('user-123')).toBe(true);
+    });
+
+    it('returns false for a row with the flag unset', async () => {
+      mockPrisma.userApiKey.findFirst.mockResolvedValue(row(false));
+      mockDecryptApiKey.mockReturnValue('user-or-key');
+
+      expect(await resolver.resolveProviderRoutingOptOut('user-123')).toBe(false);
+    });
+
+    it('returns false when the user has no row', async () => {
+      mockPrisma.userApiKey.findFirst.mockResolvedValue(null);
+
+      expect(await resolver.resolveProviderRoutingOptOut('user-123')).toBe(false);
+    });
+
+    it('asks for active OpenRouter rows only, so an inactive row reads as no row', async () => {
+      mockPrisma.userApiKey.findFirst.mockResolvedValue(null);
+
+      await resolver.resolveProviderRoutingOptOut('user-123');
+
+      expect(mockPrisma.userApiKey.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            user: { discordId: 'user-123' },
+            provider: AIProvider.OpenRouter,
+            isActive: true,
+          },
+        })
+      );
+    });
+
+    it('costs one DB read when resolveApiKey ran first', async () => {
+      mockPrisma.userApiKey.findFirst.mockResolvedValue(row(true));
+      mockDecryptApiKey.mockReturnValue('user-or-key');
+
+      await resolver.resolveApiKey('user-123', AIProvider.OpenRouter);
+      const optOut = await resolver.resolveProviderRoutingOptOut('user-123');
+
+      expect(optOut).toBe(true);
+      expect(mockPrisma.userApiKey.findFirst).toHaveBeenCalledTimes(1);
+    });
+
+    it('costs one DB read when tryResolveUserKey ran first', async () => {
+      mockPrisma.userApiKey.findFirst.mockResolvedValue(row(true));
+      mockDecryptApiKey.mockReturnValue('user-or-key');
+
+      await resolver.tryResolveUserKey('user-123', AIProvider.OpenRouter);
+      const optOut = await resolver.resolveProviderRoutingOptOut('user-123');
+
+      expect(optOut).toBe(true);
+      expect(mockPrisma.userApiKey.findFirst).toHaveBeenCalledTimes(1);
+    });
+
+    it('populates the shared entry so a later resolveApiKey costs no extra read', async () => {
+      mockPrisma.userApiKey.findFirst.mockResolvedValue(row(true));
+      mockDecryptApiKey.mockReturnValue('user-or-key');
+
+      await resolver.resolveProviderRoutingOptOut('user-123');
+      await resolver.resolveApiKey('user-123', AIProvider.OpenRouter);
+
+      expect(mockPrisma.userApiKey.findFirst).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns false with zero DB reads when a system-source entry is cached', async () => {
+      mockPrisma.userApiKey.findFirst.mockResolvedValue(null);
+      await resolver.resolveApiKey('user-123', AIProvider.OpenRouter);
+      mockPrisma.userApiKey.findFirst.mockClear();
+
+      expect(await resolver.resolveProviderRoutingOptOut('user-123')).toBe(false);
+      expect(mockPrisma.userApiKey.findFirst).not.toHaveBeenCalled();
+    });
+
+    it('returns false (does not throw) when the DB read fails', async () => {
+      mockPrisma.userApiKey.findFirst.mockRejectedValue(new Error('db blip'));
+
+      await expect(resolver.resolveProviderRoutingOptOut('user-123')).resolves.toBe(false);
+      expect(mockLogger.warn).toHaveBeenCalled();
+    });
+
+    it('returns false (does not throw) when the stored key will not decrypt', async () => {
+      mockPrisma.userApiKey.findFirst.mockResolvedValue(row(true));
+      mockDecryptApiKey.mockImplementation(() => {
+        throw new Error('bad tag');
+      });
+
+      await expect(resolver.resolveProviderRoutingOptOut('user-123')).resolves.toBe(false);
+    });
+
+    it('does not warn a second time for an undecryptable key (the read already warned)', async () => {
+      mockPrisma.userApiKey.findFirst.mockResolvedValue(row(true));
+      mockDecryptApiKey.mockImplementation(() => {
+        throw new Error('bad tag');
+      });
+
+      await expect(resolver.resolveProviderRoutingOptOut('user-123')).resolves.toBe(false);
+
+      const optOutWarns = mockLogger.warn.mock.calls.filter(
+        call => call[1] === 'Provider routing opt-out lookup failed; treating as off'
+      );
+      expect(optOutWarns).toHaveLength(0);
+      expect(mockLogger.debug).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: 'user-123' }),
+        'Provider routing opt-out lookup failed; treating as off'
+      );
+    });
+
+    it('re-reads after invalidateUserCache', async () => {
+      mockPrisma.userApiKey.findFirst.mockResolvedValue(row(false));
+      mockDecryptApiKey.mockReturnValue('user-or-key');
+      expect(await resolver.resolveProviderRoutingOptOut('user-123')).toBe(false);
+
+      mockPrisma.userApiKey.findFirst.mockResolvedValue(row(true));
+      resolver.invalidateUserCache('user-123');
+
+      expect(await resolver.resolveProviderRoutingOptOut('user-123')).toBe(true);
       expect(mockPrisma.userApiKey.findFirst).toHaveBeenCalledTimes(2);
     });
   });

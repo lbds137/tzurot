@@ -15,7 +15,19 @@ import type { ConvertedLlmParams } from '@tzurot/common-types/schemas/llmAdvance
  */
 export interface ModelConfig extends ConvertedLlmParams {
   modelName?: string;
-  apiKey?: string; // User-provided key (BYOK)
+  /**
+   * Key for the endpoint: a user-provided key (BYOK) or an operator system key
+   * a caller resolved; absent falls back to the env-level key. Which one it is
+   * is the caller's `keyProvenance`, not something this field says.
+   */
+  apiKey?: string;
+  /**
+   * When `true`, the OpenRouter request carries no `provider` routing block
+   * (the user's per-key opt-out). Set only through `providerRoutingFields`
+   * (user key + OpenRouter attempts); absent keeps the pinned routing. Part of
+   * the model cache key only when `true`.
+   */
+  skipProviderRouting?: boolean;
   /**
    * Per-request provider override. When set, ModelFactory uses this provider
    * instead of the env-level `config.AI_PROVIDER` default. Required to route

@@ -13,6 +13,7 @@
  */
 
 import type { EmbedBuilder } from 'discord.js';
+import { AIProvider } from '@tzurot/common-types/constants/ai';
 import { type WalletKey } from '@tzurot/common-types/schemas/api/wallet';
 import { AUTOCOMPLETE_BADGES } from '@tzurot/common-types/utils/autocompleteFormat';
 import {
@@ -57,7 +58,11 @@ function buildBrowseEmbed(keys: WalletKey[]): EmbedBuilder {
             ? formatDiscordTimestamp(key.lastValidatedAt, 'R')
             : UX_SENTINELS.NEVER
         }`,
-        `Added ${formatDiscordTimestamp(key.createdAt, 'D')}`,
+        // An opted-out OpenRouter key shows its routing state in place of the Added
+        // date, because the metadata line is length-capped; the default pinned state shows nothing extra.
+        key.provider === AIProvider.OpenRouter && key.providerRoutingOptOut
+          ? 'Routing: open'
+          : `Added ${formatDiscordTimestamp(key.createdAt, 'D')}`,
       ],
     }),
     empty: {

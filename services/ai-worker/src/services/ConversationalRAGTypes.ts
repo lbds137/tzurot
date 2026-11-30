@@ -42,6 +42,17 @@ export interface ResolvedVisionAuth {
   userApiKey?: string;
   visionProvider?: AIProvider;
   model?: string;
+  /**
+   * Origin of `userApiKey` (`resolveVisionConfig`'s `config.source`). Carried
+   * only alongside an opt-out; absent means "not a user key", so the pinned
+   * provider block stays. Never default a missing value to `'user'`.
+   */
+  source?: 'user' | 'system';
+  /**
+   * The user's OpenRouter provider-routing opt-out. Honored by `describeImage`
+   * only when `source === 'user'` (`shouldSkipProviderRouting`); absent means pinned.
+   */
+  providerRoutingOptOut?: boolean;
 }
 
 /**
@@ -631,6 +642,8 @@ export interface ModelInvocationOptions {
   keyProvenance: KeyProvenance;
   /** Effective capability/routing tier ('paid' | 'free') from the effectiveTier seam. */
   effectiveTier: EffectiveTier;
+  /** The user's OpenRouter provider-routing opt-out (user-level fact; gated per attempt on keyProvenance + provider). */
+  providerRoutingOptOut: boolean;
   /** Retry configuration for escalating duplicate detection retries */
   retryConfig?: DuplicateRetryConfig;
   /** Diagnostic collector for the "flight recorder" system */
@@ -684,6 +697,8 @@ export interface GenerateResponseOptions {
   keyProvenance: KeyProvenance;
   /** Effective capability/routing tier ('paid' | 'free') from the effectiveTier seam. */
   effectiveTier: EffectiveTier;
+  /** The user's OpenRouter provider-routing opt-out (user-level fact; gated per attempt on keyProvenance + provider). */
+  providerRoutingOptOut: boolean;
   /** Retry configuration for duplicate detection retries */
   retryConfig?: DuplicateRetryConfig;
   /**

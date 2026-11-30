@@ -239,10 +239,10 @@ function buildModelKwargs(modelConfig: ModelConfig, provider: AIProvider): Recor
  * `modelName` is the RESOLVED id (the one `createChatModel` dispatches on and
  * sends on the wire), not the raw config value — an absent config id falls
  * back to the `fallbackTextModel` setting, and the routing must pin the id
- * that actually ships. Provider routing is set UNCONDITIONALLY: every
- * OpenRouter chat call carries the host eligibility rules, which also makes
- * `extraParams` non-empty for every config (the fetch's injection gate can
- * never skip a request-side injection on this route again).
+ * that actually ships. Provider routing is set for every config EXCEPT one
+ * carrying `skipProviderRouting` (the user's per-key opt-out): those omit the
+ * `provider` block, and `extraParams` may then be empty (the fetch's
+ * tuning-only path covers it).
  */
 function buildOpenRouterExtraParams(
   modelConfig: ModelConfig,
@@ -250,7 +250,9 @@ function buildOpenRouterExtraParams(
 ): OpenRouterExtraParams {
   const params: OpenRouterExtraParams = {};
 
-  params.provider = resolveOpenRouterProviderRouting(modelName);
+  if (modelConfig.skipProviderRouting !== true) {
+    params.provider = resolveOpenRouterProviderRouting(modelName);
+  }
 
   if (modelConfig.transforms !== undefined && modelConfig.transforms.length > 0) {
     params.transforms = modelConfig.transforms;
@@ -310,10 +312,10 @@ function getEffectiveMaxTokens(
  * carrying request-side extras: its response-side recovery (400-content
  * recovery, 200-with-error-body surfacing) applies to every OpenRouter call,
  * including vision calls that never carry transforms/route/verbosity or a
- * reasoning config — but every OpenRouter call from this factory carries
- * `provider` routing (`buildOpenRouterExtraParams` sets it unconditionally),
- * so request-side param injection runs on every call. The fetch's
- * empty-`extraParams` no-op remains only for a caller passing empty params.
+ * reasoning config. Every OpenRouter call carries `provider` routing
+ * (`buildOpenRouterExtraParams`) unless its config set `skipProviderRouting`;
+ * such a call with no other tuning params has empty `extraParams`, and the
+ * fetch's empty-`extraParams` no-op leaves its request body untouched.
  */
 function buildOpenRouterClientConfig(
   extraParams: OpenRouterExtraParams,

@@ -283,6 +283,29 @@ describe('getModelCacheKey', () => {
     expect(getModelCacheKey(config1)).not.toBe(getModelCacheKey(config2));
   });
 
+  describe('skipProviderRouting', () => {
+    const base: ModelConfig = {
+      modelName: 'model-1',
+      temperature: 0.7,
+      transforms: ['middle-out'],
+    };
+
+    it('leaves an existing key byte-identical when the flag is absent or false', () => {
+      const expected = 'openrouter-model-1-env-0.7:-:-:-:-:-:-:-:-:-:-:-:-:false:-:middle-out:-';
+
+      expect(getModelCacheKey(base)).toBe(expected);
+      expect(getModelCacheKey({ ...base, skipProviderRouting: false })).toBe(expected);
+    });
+
+    it('keys a routing-skipped config apart from the pinned one, with a -noroute suffix', () => {
+      const pinned = getModelCacheKey(base);
+      const skipped = getModelCacheKey({ ...base, skipProviderRouting: true });
+
+      expect(skipped).not.toBe(pinned);
+      expect(skipped).toBe(`${pinned}-noroute`);
+    });
+  });
+
   it('should fall back to env-level AI_PROVIDER when no override is set', () => {
     // When modelConfig.provider is undefined, env-level config.AI_PROVIDER
     // (mocked as 'openrouter') is used. Two configs that both omit provider

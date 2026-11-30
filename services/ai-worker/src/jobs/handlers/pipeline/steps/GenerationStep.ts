@@ -290,6 +290,7 @@ export class GenerationStep implements IPipelineStep {
         isGuestMode,
         keyProvenance,
         effectiveTier,
+        providerRoutingOptOut: auth.providerRoutingOptOut,
         jobId: job.id,
         diagnosticCollector,
         configOverrides: context.configOverrides,

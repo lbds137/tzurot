@@ -65,6 +65,8 @@ import {
   ListWalletKeysResponseSchema,
   RemoveWalletKeyResponseSchema,
   SetWalletKeyResponseSchema,
+  SetWalletKeyRoutingResponseSchema,
+  SetWalletKeyRoutingSchema,
   SetWalletKeySchema,
   TestWalletKeyResponseSchema,
   TestWalletKeySchema,
@@ -392,6 +394,17 @@ export const userResourceRoutes = {
     id: 'removeWalletKey',
     params: { provider: z.string() },
     output: RemoveWalletKeyResponseSchema,
+    requiresProvisionedUser: true,
+  },
+
+  setWalletKeyRouting: {
+    audience: 'user',
+    method: 'patch',
+    path: '/wallet/:provider/routing',
+    id: 'setWalletKeyRouting',
+    params: { provider: z.string() },
+    input: SetWalletKeyRoutingSchema,
+    output: SetWalletKeyRoutingResponseSchema,
     requiresProvisionedUser: true,
   },
 

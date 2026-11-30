@@ -113,6 +113,7 @@ describe('composeGenerationFailureResult', () => {
           apiKey: 'fixture-or-key',
           provider: 'openrouter' as GenerationFailureOptions['provider'],
           isGuestMode: false,
+          providerRoutingOptOut: false,
           keyProvenance: 'user',
           effectiveTier: 'paid',
           audioProviderKeys: new Map(),

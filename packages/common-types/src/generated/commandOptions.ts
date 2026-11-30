@@ -614,6 +614,13 @@ export const settingsApikeyTestOptions = defineTypedOptions({
   provider: { type: 'string', required: true },
 });
 
+/**
+ * /settings apikey routing <open>
+ */
+export const settingsApikeyRoutingOptions = defineTypedOptions({
+  open: { type: 'boolean', required: true },
+});
+
 // =============================================================================
 // SHAPES COMMAND
 // =============================================================================
