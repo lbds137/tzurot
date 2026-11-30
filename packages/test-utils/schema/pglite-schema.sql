@@ -113,6 +113,7 @@ CREATE TABLE "user_api_keys" (
     "content" TEXT NOT NULL,
     "tag" VARCHAR(32) NOT NULL,
     "is_active" BOOLEAN NOT NULL DEFAULT true,
+    "provider_routing_opt_out" BOOLEAN NOT NULL DEFAULT false,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP(3) NOT NULL,
     "last_validated_at" TIMESTAMP(3),

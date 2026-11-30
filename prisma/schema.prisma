@@ -299,6 +299,13 @@ model UserApiKey {
   content         String    @db.Text
   tag             String    @db.VarChar(32)
   isActive        Boolean   @default(true) @map("is_active")
+  /// Owner opt-out from the pinned OpenRouter provider routing block.
+  /// Honored only for the openrouter row: when true, requests billed to THIS key
+  /// send no `provider` block, so the user's own OpenRouter account
+  /// settings govern host choice and data collection. System-key and
+  /// guest requests ignore it. Dies with the key (row delete), and resets to
+  /// false when the key is replaced via wallet/setKey.
+  providerRoutingOptOut Boolean @default(false) @map("provider_routing_opt_out")
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
   /// Stamped by both validation paths: wallet/setKey (validated at set) and
