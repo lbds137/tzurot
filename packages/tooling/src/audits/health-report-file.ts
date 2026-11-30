@@ -1,7 +1,8 @@
 /**
  * The `--report-file` artifact of `pnpm ops health`: the Markdown report plus
  * a JSON sidecar (`<path>.json`) carrying the verdict summary that
- * `health:post-webhook` turns into its one-line Discord pointer.
+ * `health:post-webhook` turns into its one-message (at most two lines) Discord
+ * pointer.
  *
  * Kept apart from `health.ts` so the aggregator stays under its size budget
  * and the sidecar contract has one definition shared by writer and reader.

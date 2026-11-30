@@ -4,11 +4,11 @@
 # Runs `pnpm ops health` (the Layer-5 aggregator) every Saturday morning and
 # uploads the full report as the `weekly-audit-report` run artifact
 # (health-report.md plus its JSON verdict sidecar; the Deck pulls it onto a
-# Hub page) and posts a ONE-line pointer to Discord (verdict, measured ref,
-# links) via an OUT-OF-BAND webhook — not through the bot, because the bot IS
-# the system being audited: when it's broken (exactly when an audit alert
-# matters), the bot notification channel is broken with it. A plain Discord
-# webhook URL has no such dependency.
+# Hub page) and posts a ONE-message pointer (at most two lines) to Discord
+# (verdict, measured ref, links) via an OUT-OF-BAND webhook — not through the
+# bot, because the bot IS the system being audited: when it's broken (exactly
+# when an audit alert matters), the bot notification channel is broken with it.
+# A plain Discord webhook URL has no such dependency.
 #
 # Setup: create a webhook in the target Discord channel (Channel Settings →
 # Integrations → Webhooks) and store it: `gh secret set DISCORD_AUDIT_WEBHOOK_URL`.
@@ -144,8 +144,9 @@ jobs:
         id: post
         if: ${{ always() }}
         # Delivery failure is never conflated with the AUDIT verdict (the report
-        # header carries that). An undelivered pointer still fails the job, in its
-        # own named step ("Fail on undelivered report" below), so it is never silent.
+        # header carries that). Any non-zero exit (delivery failure, unreadable
+        # verdict, missing report, invalid report URL) fails the job in its own
+        # named step ("Fail on post-webhook error" below), so none is silent.
         continue-on-error: true
         env:
           DISCORD_AUDIT_WEBHOOK_URL: ${{ secrets.DISCORD_AUDIT_WEBHOOK_URL }}
@@ -171,10 +172,10 @@ jobs:
         run: |
           if [ -z "$DISCORD_AUDIT_WEBHOOK_URL" ]; then echo "::error::DISCORD_AUDIT_WEBHOOK_URL is unset on a scheduled run; the report cannot be delivered."; exit 1; fi
 
-      - name: Fail on undelivered report
+      - name: Fail on post-webhook error
         if: ${{ always() && steps.post.outcome == 'failure' }}
         run: |
-          echo "::error::Discord delivery step failed (including a crash before any POST); the pointer was not delivered. An undelivered report is silent tool rot."
+          echo "::error::health:post-webhook exited non-zero (delivery failure, unreadable verdict, missing report, or invalid report URL); its step log says which."
           exit 1
 
       # No artifact means the Hub page has nothing to pull. This catches an

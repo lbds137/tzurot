@@ -366,7 +366,7 @@ function registerHealthCommand(cli: CAC): void {
   cli
     .command(
       'health:post-webhook',
-      'Post a one-line audit-health pointer (verdict, measured ref, links) to the Discord webhook'
+      'Post a one-message audit-health pointer (verdict, measured ref, links) to the Discord webhook'
     )
     .option(
       '--file <path>',
