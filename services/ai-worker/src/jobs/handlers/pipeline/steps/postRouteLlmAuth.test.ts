@@ -38,6 +38,7 @@ describe('buildPostRouteLlmAuth', () => {
       isGuestMode: false,
       fallthroughTriggered: true,
       wasAutoPromoted: false,
+      providerRoutingOptOut: false,
     } satisfies ResolvedRoute;
 
     const llmAuth = buildPostRouteLlmAuth(route, BASE_PERSONALITY);
@@ -58,6 +59,7 @@ describe('buildPostRouteLlmAuth', () => {
       isGuestMode: true,
       fallthroughTriggered: true,
       wasAutoPromoted: false,
+      providerRoutingOptOut: false,
     } satisfies ResolvedRoute;
     const upgradedPersonality = {
       ...BASE_PERSONALITY,
@@ -86,6 +88,7 @@ describe('buildPostRouteLlmAuth', () => {
       isGuestMode: false,
       fallthroughTriggered: false,
       wasAutoPromoted: false,
+      providerRoutingOptOut: false,
     } satisfies ResolvedRoute;
 
     const llmAuth = buildPostRouteLlmAuth(route, BASE_PERSONALITY);
@@ -104,6 +107,7 @@ describe('buildPostRouteLlmAuth', () => {
       isGuestMode: false,
       fallthroughTriggered: false,
       wasAutoPromoted: false,
+      providerRoutingOptOut: false,
     } satisfies ResolvedRoute;
     const FREE_PERSONALITY = {
       ...BASE_PERSONALITY,
@@ -282,6 +286,7 @@ describe('toResolvedAuth', () => {
       keyProvenance: 'user',
       effectiveTier: 'paid',
       effectivePersonality: BASE_PERSONALITY,
+      providerRoutingOptOut: false,
     } satisfies ResolvedLlmAuth;
 
     const withFallthrough = toResolvedAuth(

@@ -321,6 +321,22 @@ describe('POST /api/user/wallet/set', () => {
       );
     });
 
+    it('resets providerRoutingOptOut to pinned on the update branch when a key is replaced', async () => {
+      const { req, res } = createMockReqRes({
+        provider: AIProvider.OpenRouter,
+        apiKey: 'sk-valid-key',
+      });
+
+      await callHandler(mockPrisma, req, res);
+
+      const upsertCall = mockPrisma.userApiKey.upsert.mock.calls[0][0] as {
+        update: Record<string, unknown>;
+        create: Record<string, unknown>;
+      };
+      expect(upsertCall.update.providerRoutingOptOut).toBe(false);
+      expect(upsertCall.create).not.toHaveProperty('providerRoutingOptOut');
+    });
+
     it('stamps lastValidatedAt on both upsert branches (the key was just validated)', async () => {
       const { req, res } = createMockReqRes({
         provider: AIProvider.OpenRouter,

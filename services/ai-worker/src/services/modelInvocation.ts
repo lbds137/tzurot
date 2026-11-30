@@ -25,6 +25,7 @@ import {
 import { checkModelReasoningSupport } from '../redis.js';
 import { authCacheKeyId } from './effectiveTier.js';
 import { promptCacheGateFires } from './modelFactory/promptCacheGate.js';
+import { providerRoutingFields } from './modelFactory/providerRoutingOptOut.js';
 import { resolveModelName, resolveProvider } from './modelFactory/modelResolution.js';
 import { interveningShippedText, logGeneratedResponse } from './cacheObservability.js';
 import { exclamationsPer1kChars } from './registerMetrics.js';
@@ -128,8 +129,21 @@ export async function invokeModelAndClean(
   // premium — ModelFactory injects `cache_control` only when
   // `promptCacheGateFires` holds (OpenRouter, the flag, an anthropic-family id). The spread
   // keeps this config a distinct object from anything a one-shot caller could build.
+  const samplingConfig = buildModelSamplingConfig({
+    personality,
+    userApiKey,
+    retryConfig,
+    supportsReasoning,
+  });
   const modelCallConfig = {
-    ...buildModelSamplingConfig({ personality, userApiKey, retryConfig, supportsReasoning }),
+    ...samplingConfig,
+    // The opt-out is decided per attempt from the BUILT provider (a fallback
+    // hop can change it) and this attempt's key provenance.
+    ...providerRoutingFields({
+      providerRoutingOptOut: opts.providerRoutingOptOut,
+      keyProvenance: opts.keyProvenance,
+      provider: samplingConfig.provider,
+    }),
     promptCaching: true,
     // Conversation-scoped stickiness id for OpenRouter prompt caching
     // (request-root `session_id` when the ModelFactory caching gate fires).

@@ -266,6 +266,7 @@ describe('ConversationalRAGService', () => {
 
       await serviceWithResolver.generateResponse(personality, 'Hi', context, {
         userApiKey: 'main-model-key', // z.ai main key — must NOT leak to the OpenRouter vision call
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
         effectiveProvider: AIProvider.ZaiCoding,
@@ -290,6 +291,7 @@ describe('ConversationalRAGService', () => {
       // `service` (from beforeEach) is constructed without an apiKeyResolver.
       await service.generateResponse(personality, 'Hi', context, {
         userApiKey: 'main-model-key',
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
         effectiveProvider: AIProvider.ZaiCoding,
@@ -305,6 +307,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       const result = await service.generateResponse(personality, 'Hello', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -344,7 +347,7 @@ describe('ConversationalRAGService', () => {
             },
           ],
         },
-        { keyProvenance: 'user', effectiveTier: 'paid' }
+        { keyProvenance: 'user', effectiveTier: 'paid', providerRoutingOptOut: false }
       );
 
       expect(mockPersistBuiltReferences).toHaveBeenCalledWith(
@@ -406,6 +409,7 @@ describe('ConversationalRAGService', () => {
       });
 
       await service.generateResponse(personality, 'what breed is that', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -422,6 +426,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       await service.generateResponse(personality, 'Test message', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -437,6 +442,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       await service.generateResponse(personality, 'Test message', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -477,6 +483,7 @@ describe('ConversationalRAGService', () => {
       );
 
       await service.generateResponse(personality, 'Test message', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -489,6 +496,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       await service.generateResponse(personality, 'Test message', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -506,6 +514,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       await service.generateResponse(personality, 'Test message', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -522,6 +531,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       await service.generateResponse(personality, 'Test message', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -540,6 +550,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       const result = await service.generateResponse(personality, 'Test', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -558,6 +569,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       const result = await service.generateResponse(personality, 'Test', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -579,6 +591,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       const result = await service.generateResponse(personality, 'Test', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -623,6 +636,7 @@ describe('ConversationalRAGService', () => {
       getSystemSettingSpy.mockClear();
 
       await service.generateResponse(personality, 'Hello', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -641,6 +655,7 @@ describe('ConversationalRAGService', () => {
       getSystemSettingSpy.mockClear();
 
       await service.generateResponse(personality, 'Hello', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -658,6 +673,7 @@ describe('ConversationalRAGService', () => {
       getSystemSettingSpy.mockClear();
 
       await service.generateResponse(personality, 'Hello', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -675,6 +691,7 @@ describe('ConversationalRAGService', () => {
       getSystemSettingSpy.mockClear();
 
       await service.generateResponse(personality, 'Hello', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -690,6 +707,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       await service.generateResponse(personality, 'Test message', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -734,6 +752,7 @@ describe('ConversationalRAGService', () => {
       });
 
       await service.generateResponse(personality, 'Test message', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -788,6 +807,7 @@ describe('ConversationalRAGService', () => {
       });
 
       await service.generateResponse(personality, 'Test message', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -824,6 +844,7 @@ describe('ConversationalRAGService', () => {
       });
 
       await service.generateResponse(personality, 'Test message', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -850,6 +871,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       await service.generateResponse(personality, 'Test', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -869,6 +891,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       await service.generateResponse(personality, 'Test', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -887,6 +910,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       await service.generateResponse(personality, 'Test', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -915,6 +939,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       const result = await service.generateResponse(personality, 'Recall something', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -943,6 +968,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       await service.generateResponse(personality, 'what am i allergic to?', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -979,6 +1005,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       await service.generateResponse(personality, 'Hello', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -1032,6 +1059,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       await service.generateResponse(personality, 'Hello', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -1066,6 +1094,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       const result = await service.generateResponse(personality, 'New topic', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -1086,6 +1115,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       await service.generateResponse(personality, 'Remember this', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -1116,6 +1146,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       await service.generateResponse(personality, 'Remember this', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -1132,6 +1163,7 @@ describe('ConversationalRAGService', () => {
       );
 
       const deferredResult = await service.generateResponse(personality, 'Remember this', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
         skipMemoryStorage: true,
@@ -1146,6 +1178,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       await service.generateResponse(personality, 'Test', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -1163,6 +1196,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       await service.generateResponse(personality, 'Test', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -1184,6 +1218,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       const result = await service.generateResponse(personality, 'Test', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -1205,6 +1240,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       const result = await service.generateResponse(personality, 'Test', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -1219,7 +1255,11 @@ describe('ConversationalRAGService', () => {
     });
 
     describe('incognitoKind', () => {
-      const options = { keyProvenance: 'user', effectiveTier: 'paid' } as const;
+      const options = {
+        keyProvenance: 'user',
+        effectiveTier: 'paid',
+        providerRoutingOptOut: false,
+      } as const;
 
       async function withSession(active: boolean) {
         const { redisService } = await import('../redis.js');
@@ -1293,6 +1333,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       const result = await service.generateResponse(personality, 'Test', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -1310,6 +1351,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       const result = await service.generateResponse(personality, 'Test', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
         skipMemoryStorage: true,
@@ -1335,6 +1377,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       const result = await service.generateResponse(personality, 'Test', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
         skipMemoryStorage: false,
@@ -1352,6 +1395,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext({ summonAnonymity: { kind: 'incognito' } });
 
       const result = await service.generateResponse(personality, 'Test', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -1372,6 +1416,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext({ summonAnonymity: { kind: 'incognito' } });
 
       const result = await service.generateResponse(personality, 'Test', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
         skipMemoryStorage: true,
@@ -1395,6 +1440,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       const result = await service.generateResponse(personality, 'Test', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
         skipMemoryStorage: true,
@@ -1415,6 +1461,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       const result = await service.generateResponse(personality, 'Test', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
         skipMemoryStorage: true,
@@ -1459,6 +1506,7 @@ describe('ConversationalRAGService', () => {
       });
 
       const result = await service.generateResponse(personality, 'Survivor message', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
         skipMemoryStorage: true,
@@ -1530,6 +1578,7 @@ describe('ConversationalRAGService', () => {
       });
 
       const result = await service.generateResponse(personality, 'Survivor text', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
         skipMemoryStorage: true,
@@ -1595,6 +1644,7 @@ describe('ConversationalRAGService', () => {
       });
 
       const result = await service.generateResponse(personality, 'Survivor text', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
         skipMemoryStorage: true,
@@ -1676,6 +1726,7 @@ describe('ConversationalRAGService', () => {
       });
 
       const result = await service.generateResponse(personality, 'Survivor text', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
         skipMemoryStorage: true,
@@ -1771,6 +1822,7 @@ describe('ConversationalRAGService', () => {
       const personality = createMockPersonality();
 
       await service.generateResponse(personality, 'Reply to this', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -1806,6 +1858,7 @@ describe('ConversationalRAGService', () => {
       const personality = createMockPersonality();
 
       await service.generateResponse(personality, 'Follow up', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -1836,6 +1889,7 @@ describe('ConversationalRAGService', () => {
       const personality = createMockPersonality();
 
       await service.generateResponse(personality, 'Respond to Dave', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -1854,6 +1908,7 @@ describe('ConversationalRAGService', () => {
       const personality = createMockPersonality();
 
       await service.generateResponse(personality, 'Hello', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -1866,6 +1921,7 @@ describe('ConversationalRAGService', () => {
       const personality = createMockPersonality();
 
       await service.generateResponse(personality, 'Hello', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -1888,6 +1944,7 @@ describe('ConversationalRAGService', () => {
       const personality = createMockPersonality();
 
       await service.generateResponse(personality, 'What is this?', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -1920,6 +1977,7 @@ describe('ConversationalRAGService', () => {
       const personality = createMockPersonality();
 
       await service.generateResponse(personality, '', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -1956,6 +2014,7 @@ describe('ConversationalRAGService', () => {
       const personality = createMockPersonality();
 
       await service.generateResponse(personality, 'What do you see?', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -1997,6 +2056,7 @@ describe('ConversationalRAGService', () => {
       const personality = createMockPersonality();
 
       await service.generateResponse(personality, '', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -2037,6 +2097,7 @@ describe('ConversationalRAGService', () => {
       const personality = createMockPersonality();
 
       const result = await service.generateResponse(personality, 'Describe', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -2050,6 +2111,7 @@ describe('ConversationalRAGService', () => {
       const personality = createMockPersonality();
 
       await service.generateResponse(personality, 'No attachments', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -2062,6 +2124,7 @@ describe('ConversationalRAGService', () => {
       const personality = createMockPersonality();
 
       await service.generateResponse(personality, 'Empty attachments', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -2098,6 +2161,7 @@ describe('ConversationalRAGService', () => {
       const personality = createMockPersonality();
 
       await service.generateResponse(personality, 'Check this image', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -2147,7 +2211,7 @@ describe('ConversationalRAGService', () => {
         personality,
         'What images did you see?',
         context,
-        { keyProvenance: 'user', effectiveTier: 'paid' }
+        { keyProvenance: 'user', effectiveTier: 'paid', providerRoutingOptOut: false }
       );
 
       expect(result.content).toBe('AI response');
@@ -2160,6 +2224,7 @@ describe('ConversationalRAGService', () => {
       const personality = createMockPersonality();
 
       const result = await service.generateResponse(personality, 'No images', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -2174,6 +2239,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       await service.generateResponse(personality, 'Test', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -2186,6 +2252,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       await service.generateResponse(personality, 'Test', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -2199,6 +2266,37 @@ describe('ConversationalRAGService', () => {
       );
     });
 
+    it('forwards providerRoutingOptOut through invokeModelAndClean into the getModel config (user key, OpenRouter)', async () => {
+      const personality = createMockPersonality({ provider: 'openrouter' });
+      const context = createMockContext();
+
+      await service.generateResponse(personality, 'Test', context, {
+        userApiKey: 'user-api-key-123',
+        providerRoutingOptOut: true,
+        keyProvenance: 'user',
+        effectiveTier: 'paid',
+      });
+
+      expect(getLLMInvokerMock().getModel).toHaveBeenCalledWith(
+        expect.objectContaining({ skipProviderRouting: true })
+      );
+    });
+
+    it('keeps routing pinned at the getModel config when the opt-out is off', async () => {
+      const personality = createMockPersonality({ provider: 'openrouter' });
+      const context = createMockContext();
+
+      await service.generateResponse(personality, 'Test', context, {
+        userApiKey: 'user-api-key-123',
+        providerRoutingOptOut: false,
+        keyProvenance: 'user',
+        effectiveTier: 'paid',
+      });
+
+      const config = getLLMInvokerMock().getModel.mock.calls[0]?.[0] as Record<string, unknown>;
+      expect(config).not.toHaveProperty('skipProviderRouting');
+    });
+
     it('should pass user API key when provided', async () => {
       const personality = createMockPersonality();
       const context = createMockContext();
@@ -2206,6 +2304,7 @@ describe('ConversationalRAGService', () => {
 
       await service.generateResponse(personality, 'Test', context, {
         userApiKey,
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -2234,6 +2333,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       await service.generateResponse(personality, 'Test', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -2263,6 +2363,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       await service.generateResponse(personality, 'Test', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -2286,6 +2387,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       await service.generateResponse(personality, 'Test', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -2309,6 +2411,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       await service.generateResponse(personality, 'Test', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -2349,6 +2452,7 @@ describe('ConversationalRAGService', () => {
       const personality = createMockPersonality();
 
       await service.generateResponse(personality, '', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -2388,6 +2492,7 @@ describe('ConversationalRAGService', () => {
       await service.generateResponse(personality, 'Test', context, {
         userApiKey: 'sk-or-system-key-passed-as-string',
         isGuestMode: true,
+        providerRoutingOptOut: false,
         keyProvenance: 'system',
         effectiveTier: 'free',
       });
@@ -2404,6 +2509,7 @@ describe('ConversationalRAGService', () => {
       await service.generateResponse(personality, 'Test', context, {
         userApiKey: 'sk-or-users-own-key',
         isGuestMode: false,
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -2421,6 +2527,7 @@ describe('ConversationalRAGService', () => {
 
       await expect(
         service.generateResponse(personality, 'Test', context, {
+          providerRoutingOptOut: false,
           keyProvenance: 'user',
           effectiveTier: 'paid',
         })
@@ -2438,6 +2545,7 @@ describe('ConversationalRAGService', () => {
       });
 
       await service.generateResponse(personality, 'Hello', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -2459,6 +2567,7 @@ describe('ConversationalRAGService', () => {
       });
 
       await service.generateResponse(personality, 'Hello', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -2480,6 +2589,7 @@ describe('ConversationalRAGService', () => {
       });
 
       await service.generateResponse(personality, 'Hello', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -2499,6 +2609,7 @@ describe('ConversationalRAGService', () => {
       });
 
       await service.generateResponse(personality, 'Hello', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -2530,6 +2641,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       const result = await service.generateResponse(personality, 'Hi alice', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -2559,6 +2671,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       const result = await service.generateResponse(personality, 'Hello both', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -2586,6 +2699,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       await service.generateResponse(personality, 'Tell alice something', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -2619,6 +2733,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       const result = await service.generateResponse(personality, 'Hello', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -2638,6 +2753,7 @@ describe('ConversationalRAGService', () => {
 
       await expect(
         service.generateResponse(personality, 'Test', context, {
+          providerRoutingOptOut: false,
           keyProvenance: 'user',
           effectiveTier: 'paid',
         })
@@ -2660,6 +2776,7 @@ describe('ConversationalRAGService', () => {
 
       await expect(
         service.generateResponse(personality, 'Test', context, {
+          providerRoutingOptOut: false,
           keyProvenance: 'user',
           effectiveTier: 'paid',
         })
@@ -2711,6 +2828,7 @@ describe('ConversationalRAGService', () => {
       });
 
       await service.generateResponse(personality, 'What do you see?', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -2774,6 +2892,7 @@ describe('ConversationalRAGService', () => {
       });
 
       await service.generateResponse(personality, 'Describe the photos', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -2826,6 +2945,7 @@ describe('ConversationalRAGService', () => {
       });
 
       await service.generateResponse(personality, 'Test', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -2853,6 +2973,7 @@ describe('ConversationalRAGService', () => {
       });
 
       await service.generateResponse(personality, 'Test', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -2880,6 +3001,7 @@ describe('ConversationalRAGService', () => {
       });
 
       await service.generateResponse(personality, 'Test', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -2922,6 +3044,7 @@ describe('ConversationalRAGService', () => {
       });
 
       await service.generateResponse(personality, 'Test', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -2956,7 +3079,7 @@ describe('ConversationalRAGService', () => {
         personality,
         'What is the meaning of life?',
         context,
-        { keyProvenance: 'user', effectiveTier: 'paid' }
+        { keyProvenance: 'user', effectiveTier: 'paid', providerRoutingOptOut: false }
       );
 
       // The thinkingContent should contain the extracted reasoning
@@ -2989,6 +3112,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       const result = await service.generateResponse(personality, 'Verify this', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -3019,6 +3143,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       const result = await service.generateResponse(personality, 'Combine thinking', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -3050,6 +3175,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       const result = await service.generateResponse(personality, 'Priority test', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -3077,6 +3203,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       const result = await service.generateResponse(personality, 'Hide thinking', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -3106,6 +3233,7 @@ describe('ConversationalRAGService', () => {
       const context = createMockContext();
 
       const result = await service.generateResponse(personality, 'Test message', context, {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -3197,7 +3325,7 @@ describe('ConversationalRAGService', () => {
             { role: 'assistant', content: 'second', createdAt: newest },
           ],
         }),
-        { keyProvenance: 'user', effectiveTier: 'paid' }
+        { keyProvenance: 'user', effectiveTier: 'paid', providerRoutingOptOut: false }
       );
 
       const logged = generatedResponseLog();
@@ -3217,6 +3345,7 @@ describe('ConversationalRAGService', () => {
       primeBudget(`${ENTRY_OLD}\n${ENTRY_NEW}`);
 
       await service.generateResponse(createMockPersonality(), 'Test message', createMockContext(), {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -3233,7 +3362,7 @@ describe('ConversationalRAGService', () => {
         createMockPersonality(),
         'Test message',
         createMockContext({ rawConversationHistory: [] }),
-        { keyProvenance: 'user', effectiveTier: 'paid' }
+        { keyProvenance: 'user', effectiveTier: 'paid', providerRoutingOptOut: false }
       );
 
       const logged = generatedResponseLog();
@@ -3252,7 +3381,7 @@ describe('ConversationalRAGService', () => {
         createMockPersonality({ model: 'anthropic/claude-sonnet-4' }),
         'Test message',
         createMockContext(),
-        { keyProvenance: 'user', effectiveTier: 'paid' }
+        { keyProvenance: 'user', effectiveTier: 'paid', providerRoutingOptOut: false }
       );
 
       expect(generatedResponseLog()?.promptCacheGate).toBe(true);
@@ -3262,6 +3391,7 @@ describe('ConversationalRAGService', () => {
       primeBudget(`${ENTRY_OLD}\n${ENTRY_NEW}`);
 
       await service.generateResponse(createMockPersonality(), 'Test message', createMockContext(), {
+        providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
       });
@@ -3280,7 +3410,7 @@ describe('ConversationalRAGService', () => {
         }),
         'Test message',
         createMockContext(),
-        { keyProvenance: 'user', effectiveTier: 'paid' }
+        { keyProvenance: 'user', effectiveTier: 'paid', providerRoutingOptOut: false }
       );
 
       expect(generatedResponseLog()?.promptCacheGate).toBe(false);

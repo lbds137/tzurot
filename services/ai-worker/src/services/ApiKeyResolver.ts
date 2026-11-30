@@ -48,6 +48,18 @@ export interface ApiKeyResolutionResult {
   userId?: string;
   /** Whether this user is in guest mode (no API key, free models only) */
   isGuestMode: boolean;
+  /**
+   * The stored row's provider-routing opt-out. Set on user-source entries
+   * only; read through {@link ApiKeyResolver.resolveProviderRoutingOptOut},
+   * which treats an absent value as "not opted out".
+   */
+  providerRoutingOptOut?: boolean;
+}
+
+/** A decrypted user key together with the per-key settings read in the same row. */
+interface UserKeyRecord {
+  apiKey: string;
+  providerRoutingOptOut: boolean;
 }
 
 /**
@@ -196,11 +208,12 @@ export class ApiKeyResolver {
       const userKey = await this.getUserApiKey(userId, provider);
       if (userKey !== null) {
         const result: ApiKeyResolutionResult = {
-          apiKey: userKey,
+          apiKey: userKey.apiKey,
           source: 'user',
           provider,
           userId,
           isGuestMode: false,
+          providerRoutingOptOut: userKey.providerRoutingOptOut,
         };
         this.cacheResult(cacheKey, result);
         logger.debug({ userId, provider, source: 'user' }, 'API key resolved from user wallet');
@@ -268,6 +281,50 @@ export class ApiKeyResolver {
   }
 
   /**
+   * Whether the user opted their OpenRouter key out of Tzurot's pinned
+   * provider routing. True only for an active, decryptable user-source
+   * OpenRouter key whose stored flag is true; false in every other case,
+   * including any resolution failure (logged, never thrown): a lookup that
+   * cannot be answered must not change how a request is routed.
+   *
+   * Shares the `${userId}-openrouter` cache entry with {@link resolveApiKey}
+   * and {@link tryResolveUserKey}, so a user WITH an OpenRouter key costs one
+   * DB read per TTL and the invalidation service covers a toggle. A user with
+   * no OpenRouter key and no cached entry re-reads on every call (a null
+   * result is not cached).
+   */
+  async resolveProviderRoutingOptOut(userId: string): Promise<boolean> {
+    try {
+      const cacheKey = `${userId}-${AIProvider.OpenRouter}`;
+      let entry = this.cache.get(cacheKey);
+      if (entry === null) {
+        const key = await this.tryResolveUserKey(userId, AIProvider.OpenRouter);
+        if (key === null) {
+          logger.debug({ userId }, 'No OpenRouter key; provider routing opt-out is off');
+          return false;
+        }
+        entry = this.cache.get(cacheKey);
+      }
+      return entry?.source === 'user' && entry.providerRoutingOptOut === true;
+    } catch (error) {
+      // An undecryptable key is already warned by getUserApiKey and reported by route
+      // resolution, so a second warn here would only duplicate it.
+      if (error instanceof UndecryptableApiKeyError) {
+        logger.debug(
+          { err: error, userId },
+          'Provider routing opt-out lookup failed; treating as off'
+        );
+      } else {
+        logger.warn(
+          { err: error, userId },
+          'Provider routing opt-out lookup failed; treating as off'
+        );
+      }
+      return false;
+    }
+  }
+
+  /**
    * Look up and decrypt a user's BYOK API key without falling back to the
    * system key. Returns `null` only if the user has no key for the requested
    * provider; the lookup always runs, whether or not an encryption key is set.
@@ -308,19 +365,21 @@ export class ApiKeyResolver {
       return null;
     }
 
-    const userKey = await this.getUserApiKey(userId, provider);
-    if (userKey !== null) {
+    const userKeyRecord = await this.getUserApiKey(userId, provider);
+    const userKey = userKeyRecord?.apiKey ?? null;
+    if (userKeyRecord !== null) {
       // Cache write for direct-route users — without this, requests that always
       // route via tryResolveUserKey (e.g., a user who only ever hits z.ai-coding
       // direct) would never populate the cache and DB-read on every request.
       // Mirror the cacheResult shape from resolveApiKey() so subsequent reads
       // through either entry-point hit the cache.
       this.cacheResult(`${userId}-${provider}`, {
-        apiKey: userKey,
+        apiKey: userKeyRecord.apiKey,
         source: 'user',
         provider,
         userId,
         isGuestMode: false,
+        providerRoutingOptOut: userKeyRecord.providerRoutingOptOut,
       });
     }
     // Accepted overhead: when userKey is null (the auto-fallthrough path), we
@@ -346,7 +405,7 @@ export class ApiKeyResolver {
    * error and log only at warn/debug, so this line is the one trace that carries
    * the Prisma error. Callers that fail the job log it at error themselves.
    */
-  private async getUserApiKey(userId: string, provider: AIProvider): Promise<string | null> {
+  private async getUserApiKey(userId: string, provider: AIProvider): Promise<UserKeyRecord | null> {
     let userApiKey;
     try {
       userApiKey = await this.prisma.userApiKey.findFirst({
@@ -359,6 +418,7 @@ export class ApiKeyResolver {
           iv: true,
           content: true,
           tag: true,
+          providerRoutingOptOut: true,
         },
       });
     } catch (error) {
@@ -372,11 +432,12 @@ export class ApiKeyResolver {
 
     try {
       // Decrypt the key (uses encryption key from environment via getEncryptionKey())
-      return decryptApiKey({
+      const apiKey = decryptApiKey({
         iv: userApiKey.iv,
         content: userApiKey.content,
         tag: userApiKey.tag,
       });
+      return { apiKey, providerRoutingOptOut: userApiKey.providerRoutingOptOut };
     } catch (error) {
       // Decryption reads process.env, so the same env check decides the error class.
       if (!isEncryptionConfigured()) {

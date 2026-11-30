@@ -41,6 +41,7 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
 });
 
 const baseOpts: GenerateAttemptOpts = {
+  providerRoutingOptOut: false,
   personality: {
     id: 'p',
     name: 'Test',

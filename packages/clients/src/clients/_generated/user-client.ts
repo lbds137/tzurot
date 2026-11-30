@@ -1720,6 +1720,24 @@ export class UserClient {
     });
   }
 
+  async setWalletKeyRouting(provider: string, input: z.input<typeof ROUTE_MANIFEST.setWalletKeyRouting.input>): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.setWalletKeyRouting.output>>> {
+    const fullPath = `/api/user/wallet/${encodeURIComponent(provider)}/routing`;
+    return callGateway({
+      baseUrl: this.baseUrl,
+      serviceSecret: this.serviceSecret,
+      method: 'PATCH',
+      path: fullPath,
+      headers: {
+        'X-User-Id': this.actor,
+        'X-User-Username': encodeURIComponent(this.user.username),
+        'X-User-DisplayName': encodeURIComponent(this.user.displayName),
+        'X-User-Is-Bot': String(this.user.isBot),
+      },
+      body: input,
+      outputSchema: ROUTE_MANIFEST.setWalletKeyRouting.output,
+    });
+  }
+
   async testWalletKey(input: z.input<typeof ROUTE_MANIFEST.testWalletKey.input>): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.testWalletKey.output>>> {
     const fullPath = '/api/user/wallet/test';
     return callGateway({

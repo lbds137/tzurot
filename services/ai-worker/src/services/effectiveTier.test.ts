@@ -564,6 +564,7 @@ describe('effectiveTier seam matrix', () => {
 
       if (path === 'chat-route') {
         const route: ResolvedRoute = {
+          providerRoutingOptOut: false,
           effectiveProvider: AIProvider.OpenRouter,
           effectiveModel: 'deepseek/deepseek-v3.2',
           apiKey: resolvedApiKey ?? '',
@@ -631,6 +632,7 @@ describe('effectiveTier seam matrix', () => {
         effectiveTier = resolveEffectiveTier({ keyProvenance, keyState });
         cacheKeyId = authCacheKeyId({ keyProvenance }, resolvedApiKey, DISCORD_USER_ID);
         const attemptOpts: GenerateAttemptOpts = {
+          providerRoutingOptOut: false,
           personality: BASE_PERSONALITY,
           message: 'hello',
           conversationContext: { userId: DISCORD_USER_ID },
@@ -650,6 +652,7 @@ describe('effectiveTier seam matrix', () => {
         floorTarget = floor?.config.model;
       } else if (path === 'vision-selection') {
         const route: ResolvedRoute = {
+          providerRoutingOptOut: false,
           effectiveProvider: AIProvider.OpenRouter,
           effectiveModel: 'deepseek/deepseek-v3.2',
           apiKey: resolvedApiKey ?? '',

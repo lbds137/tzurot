@@ -53,6 +53,7 @@ import { handleRemoveWalletKey } from './removeKey.js';
 import { AIProvider } from '@tzurot/common-types/constants/ai';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { asRouteHandler } from '../../test/shared-route-test-utils.js';
+import type { RouteDeps } from '../routeDeps.js';
 
 // Helper to create mock request/response
 function createMockReqRes(provider: string) {
@@ -155,6 +156,36 @@ describe('DELETE /api/user/wallet/:provider', () => {
       expect(mockPrisma.userApiKey.delete).toHaveBeenCalledWith({
         where: { id: 'key-uuid-456' },
       });
+    });
+
+    it('returns 404 and skips invalidation when the key is deleted between lookup and delete (P2025)', async () => {
+      const invalidation = { invalidateUserApiKeys: vi.fn().mockResolvedValue(undefined) };
+      mockPrisma.userApiKey.delete.mockRejectedValue(
+        Object.assign(new Error('Record to delete does not exist'), { code: 'P2025' })
+      );
+      const { req, res } = createMockReqRes(AIProvider.OpenRouter);
+      const handler = asRouteHandler(
+        handleRemoveWalletKey({
+          prisma: mockPrisma as unknown as PrismaClient,
+          apiKeyCacheInvalidation: invalidation as unknown as RouteDeps['apiKeyCacheInvalidation'],
+        })
+      );
+
+      await handler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: 'NOT_FOUND' }));
+      expect(invalidation.invalidateUserApiKeys).not.toHaveBeenCalled();
+    });
+
+    it('propagates a non-P2025 delete failure instead of answering 404', async () => {
+      const failure = Object.assign(new Error('connection lost'), { code: 'P1001' });
+      mockPrisma.userApiKey.delete.mockRejectedValue(failure);
+      const { req, res } = createMockReqRes(AIProvider.OpenRouter);
+
+      await expect(callHandler(mockPrisma, req, res)).rejects.toBe(failure);
+
+      expect(res.status).not.toHaveBeenCalledWith(404);
     });
 
     it('should return success response after deletion', async () => {

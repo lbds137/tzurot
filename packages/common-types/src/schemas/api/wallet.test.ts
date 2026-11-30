@@ -14,6 +14,8 @@ import {
   SetWalletKeySchema,
   TestWalletKeySchema,
   WalletKeyValidationErrorCodeSchema,
+  SetWalletKeyRoutingSchema,
+  SetWalletKeyRoutingResponseSchema,
 } from './wallet.js';
 
 /** Helper to create valid wallet key data */
@@ -23,6 +25,7 @@ function createValidWalletKey(overrides = {}) {
     isActive: true,
     createdAt: '2025-01-15T12:00:00.000Z',
     lastValidatedAt: '2025-01-20T15:30:00.000Z',
+    providerRoutingOptOut: false,
     ...overrides,
   };
 }
@@ -336,6 +339,47 @@ describe('Wallet API Contract Tests', () => {
         timestamp: '2026-05-25T00:00:00.000Z',
       });
       expect(result.success).toBe(false);
+    });
+  });
+
+  describe('provider-routing schemas', () => {
+    it('WalletKeySchema requires providerRoutingOptOut', () => {
+      const base = {
+        provider: 'openrouter',
+        isActive: true,
+        createdAt: '2025-01-15T12:00:00.000Z',
+        lastValidatedAt: null,
+      };
+      expect(WalletKeySchema.safeParse(base).success).toBe(false);
+      expect(WalletKeySchema.safeParse({ ...base, providerRoutingOptOut: true }).success).toBe(
+        true
+      );
+      expect(WalletKeySchema.safeParse({ ...base, providerRoutingOptOut: 'yes' }).success).toBe(
+        false
+      );
+    });
+
+    it('SetWalletKeyRoutingSchema accepts a boolean optOut', () => {
+      expect(SetWalletKeyRoutingSchema.safeParse({ optOut: true }).success).toBe(true);
+      expect(SetWalletKeyRoutingSchema.safeParse({ optOut: false }).success).toBe(true);
+    });
+
+    it('SetWalletKeyRoutingSchema rejects a missing, non-boolean, or extra key', () => {
+      expect(SetWalletKeyRoutingSchema.safeParse({}).success).toBe(false);
+      expect(SetWalletKeyRoutingSchema.safeParse({ optOut: 'true' }).success).toBe(false);
+      expect(SetWalletKeyRoutingSchema.safeParse({ optOut: true, extra: 1 }).success).toBe(false);
+    });
+
+    it('SetWalletKeyRoutingResponseSchema requires provider and flag', () => {
+      expect(
+        SetWalletKeyRoutingResponseSchema.safeParse({
+          provider: 'openrouter',
+          providerRoutingOptOut: true,
+        }).success
+      ).toBe(true);
+      expect(SetWalletKeyRoutingResponseSchema.safeParse({ provider: 'openrouter' }).success).toBe(
+        false
+      );
     });
   });
 });

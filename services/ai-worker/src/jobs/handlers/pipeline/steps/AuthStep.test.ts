@@ -108,6 +108,7 @@ function createMockApiKeyResolver(): ApiKeyResolver {
   return {
     resolveApiKey: vi.fn(),
     tryResolveUserKey: vi.fn(),
+    resolveProviderRoutingOptOut: vi.fn().mockResolvedValue(false),
     invalidateUserCache: vi.fn(),
     clearCache: vi.fn(),
     // Never-throwing convenience helpers used by the quota-fallback paths.
@@ -215,6 +216,27 @@ describe('AuthStep', () => {
       expect(result.auth?.isGuestMode).toBe(false);
     });
 
+    it('should carry the resolver opt-out onto context.auth for a BYOK key', async () => {
+      vi.mocked(mockApiKeyResolver.resolveApiKey).mockResolvedValue({
+        apiKey: 'sk-test-key',
+        provider: AIProvider.OpenRouter,
+        source: 'user',
+        isGuestMode: false,
+      });
+      vi.mocked(mockApiKeyResolver.resolveProviderRoutingOptOut).mockResolvedValue(true);
+      step = new AuthStep(mockApiKeyResolver);
+
+      const result = await step.process({
+        job: createMockJob(),
+        startTime: Date.now(),
+        config: { effectivePersonality: TEST_PERSONALITY, configSource: 'personality' },
+      });
+
+      expect(result.auth).toEqual(
+        expect.objectContaining({ keyProvenance: 'user', providerRoutingOptOut: true })
+      );
+    });
+
     it('should enter guest mode when resolver indicates guest mode', async () => {
       const keyResult: ApiKeyResolutionResult = {
         apiKey: 'system-key',
@@ -242,6 +264,8 @@ describe('AuthStep', () => {
       const result = await step.process(context);
 
       expect(result.auth?.isGuestMode).toBe(true);
+      // Guest never carries the opt-out, whatever the resolver would say.
+      expect(result.auth?.providerRoutingOptOut).toBe(false);
       // Should override model to guest default
       expect(result.config?.effectivePersonality.model).toBe(FREE_ROUTER_MODEL);
     });

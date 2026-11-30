@@ -140,7 +140,19 @@ export interface ResolvedRoute {
    * request, which is cheap (cached after first hit per user).
    */
   fallback?: FallbackRoute;
+
+  /**
+   * The user's provider-routing opt-out for their own OpenRouter key: a
+   * user-level fact, resolved once per route and independent of which key this
+   * route landed on (a z.ai-promoted primary can later hop onto the user's
+   * OpenRouter key). Consumers must gate on the per-attempt key provenance
+   * rather than reading this alone. `false` when `userId` is unknown.
+   */
+  providerRoutingOptOut: boolean;
 }
+
+/** A routing decision before the user-level opt-out is attached by `resolveRoute`. */
+type RouteDecision = Omit<ResolvedRoute, 'providerRoutingOptOut'>;
 
 export class ProviderRouter {
   constructor(
@@ -163,6 +175,21 @@ export class ProviderRouter {
     configuredModel: string,
     userId: string | undefined
   ): Promise<ResolvedRoute> {
+    const decision = await this.resolveRouteDecision(configuredProvider, configuredModel, userId);
+    return {
+      ...decision,
+      providerRoutingOptOut:
+        userId === undefined
+          ? false
+          : await this.apiKeyResolver.resolveProviderRoutingOptOut(userId),
+    };
+  }
+
+  private async resolveRouteDecision(
+    configuredProvider: string,
+    configuredModel: string,
+    userId: string | undefined
+  ): Promise<RouteDecision> {
     // The `as string` cast on enum compares is required by
     // @typescript-eslint/no-unsafe-enum-comparison: configuredProvider is
     // typed as string (DB column carries free-form values that may exceed the
@@ -266,7 +293,7 @@ export class ProviderRouter {
   private async tryAutoPromoteToZai(
     configuredModel: string,
     userId: string | undefined
-  ): Promise<ResolvedRoute | null> {
+  ): Promise<RouteDecision | null> {
     if (!configuredModel.startsWith(ZAI_MODEL_PREFIX)) {
       return null;
     }
@@ -335,7 +362,7 @@ export class ProviderRouter {
     // Failure of the fallback resolution must NOT kill the promotion: the
     // z.ai route is independently viable (we already have userZaiKey), so
     // we proceed with promotion sans-fallback rather than throwing.
-    const promotedRoute: ResolvedRoute = {
+    const promotedRoute: RouteDecision = {
       effectiveProvider: AIProvider.ZaiCoding,
       effectiveModel: bareModel,
       apiKey: userZaiKey,
@@ -369,7 +396,7 @@ export class ProviderRouter {
    * (today's behaviour before this probe existed).
    */
   private async attachPromotedFallback(
-    promotedRoute: ResolvedRoute,
+    promotedRoute: RouteDecision,
     configuredModel: string,
     userId: string | undefined
   ): Promise<void> {
@@ -432,7 +459,7 @@ export class ProviderRouter {
    * helper means a violation throws immediately rather than producing a malformed
    * route that downstream consumers misinterpret.
    */
-  private assertResolvedRouteInvariant(route: ResolvedRoute): ResolvedRoute {
+  private assertResolvedRouteInvariant(route: RouteDecision): RouteDecision {
     if (route.fallthroughTriggered && route.wasAutoPromoted) {
       throw new Error(
         'Invariant violation: ResolvedRoute cannot have both fallthroughTriggered and wasAutoPromoted set'

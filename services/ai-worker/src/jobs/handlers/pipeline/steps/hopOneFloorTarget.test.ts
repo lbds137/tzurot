@@ -55,6 +55,7 @@ function buildOpts(): GenerateAttemptOpts {
     apiKey: 'sk-user-key',
     sttDispatch: undefined,
     isGuestMode: false,
+    providerRoutingOptOut: false,
     keyProvenance: 'user',
     effectiveTier: 'paid',
     jobId: 'job-1',

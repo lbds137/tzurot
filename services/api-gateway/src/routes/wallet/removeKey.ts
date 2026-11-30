@@ -7,6 +7,7 @@ import { type Response, type RequestHandler } from 'express';
 import { AIProvider } from '@tzurot/common-types/constants/ai';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { asyncHandler } from '../../utils/asyncHandler.js';
+import { isPrismaRecordNotFound } from '../../utils/prismaErrors.js';
 import { resolveProvisionedUserId } from '../../utils/resolveProvisionedUserId.js';
 import { sendCustomSuccess, sendError } from '../../utils/responseHelpers.js';
 import { ErrorResponses } from '../../utils/errorResponses.js';
@@ -45,9 +46,18 @@ export const handleRemoveWalletKey = (deps: WalletRemoveDeps): RequestHandler =>
       return;
     }
 
-    await prisma.userApiKey.delete({
-      where: { id: existingKey.id },
-    });
+    try {
+      await prisma.userApiKey.delete({
+        where: { id: existingKey.id },
+      });
+    } catch (error) {
+      // The key was deleted between the lookup and the delete (Prisma P2025: record not found).
+      if (isPrismaRecordNotFound(error)) {
+        sendError(res, ErrorResponses.notFound(`API key for ${provider}`));
+        return;
+      }
+      throw error;
+    }
 
     logger.info({ provider, discordUserId }, 'API key removed');
 

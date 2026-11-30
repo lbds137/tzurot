@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3177,
-    "sites": 7321
+    "entries": 3179,
+    "sites": 7329
   },
   "entries": [
     {
@@ -4698,6 +4698,12 @@
     },
     {
       "category": "client-methods",
+      "file": "services/bot-client/src/commands/settings/apikey/routing.ts",
+      "symbol": "id",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
       "file": "services/bot-client/src/commands/settings/apikey/set.ts",
       "symbol": "id",
       "count": 1
@@ -4868,19 +4874,19 @@
       "category": "client-methods",
       "file": "services/bot-client/src/commands/settings/index.ts",
       "symbol": "setDescription",
-      "count": 18
+      "count": 20
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/settings/index.ts",
       "symbol": "setName",
-      "count": 18
+      "count": 20
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/settings/index.ts",
       "symbol": "setRequired",
-      "count": 4
+      "count": 5
     },
     {
       "category": "client-methods",
@@ -12691,6 +12697,12 @@
     {
       "category": "command-options",
       "file": "services/bot-client/src/commands/settings/index.ts",
+      "symbol": "addBooleanOption",
+      "count": 1
+    },
+    {
+      "category": "command-options",
+      "file": "services/bot-client/src/commands/settings/index.ts",
       "symbol": "addStringOption",
       "count": 4
     },
@@ -12698,7 +12710,7 @@
       "category": "command-options",
       "file": "services/bot-client/src/commands/settings/index.ts",
       "symbol": "addSubcommand",
-      "count": 9
+      "count": 10
     },
     {
       "category": "command-options",

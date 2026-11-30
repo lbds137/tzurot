@@ -226,7 +226,7 @@ describe('ApiKeyResolver — env has no encryption key', () => {
     expect(findFirst).toHaveBeenCalledTimes(2);
     expect(findFirst).toHaveBeenCalledWith({
       where: { user: { discordId: 'user-1' }, provider: AIProvider.OpenRouter, isActive: true },
-      select: { iv: true, content: true, tag: true },
+      select: { iv: true, content: true, tag: true, providerRoutingOptOut: true },
     });
   });
 

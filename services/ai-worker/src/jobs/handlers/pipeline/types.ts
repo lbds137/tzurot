@@ -101,6 +101,14 @@ export interface ResolvedAuth {
   /** Effective capability/routing tier ('paid' | 'free'), computed once at the AuthStep seam via resolveEffectiveTier. */
   effectiveTier: EffectiveTier;
   /**
+   * The user's provider-routing opt-out for their own OpenRouter key. A
+   * user-level fact resolved once per job, NOT tied to the key currently
+   * resolved here: a fallback hop can swap the key, so the request builder
+   * applies it only when the attempt's `keyProvenance` is `'user'` and the
+   * provider is OpenRouter. `false` for guest-mode and no-user jobs.
+   */
+  providerRoutingOptOut: boolean;
+  /**
    * Audio-provider credentials keyed by provider id. One key authorizes ALL
    * of that provider's audio endpoints (TTS + STT + cloning) — Mistral's
    * `/v1/audio/speech` and `/v1/audio/transcriptions` use the same key, as

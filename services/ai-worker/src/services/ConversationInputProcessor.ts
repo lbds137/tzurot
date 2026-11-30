@@ -37,6 +37,20 @@ import type {
 const logger = createLogger('ConversationInputProcessor');
 
 /**
+ * The key provenance + routing opt-out `describeImage` gates on, taken from the
+ * resolved vision auth. Absent auth yields undefined fields (pinned routing).
+ */
+function visionRoutingFields(visionAuth: ResolvedVisionAuth | undefined): {
+  keyProvenance: ResolvedVisionAuth['source'];
+  providerRoutingOptOut: boolean | undefined;
+} {
+  return {
+    keyProvenance: visionAuth?.source,
+    providerRoutingOptOut: visionAuth?.providerRoutingOptOut,
+  };
+}
+
+/**
  * What `<chat_log>` will already render for each DEDUPED reference, keyed by
  * Discord message id — the subtraction set the stub renderer cannot derive.
  *
@@ -168,6 +182,7 @@ export class ConversationInputProcessor {
         sttDispatch,
         visionProvider,
         model: visionModel,
+        ...visionRoutingFields(visionAuth),
         loggingContext: {
           userId: context.userId,
           apiKeySource: deriveApiKeySource(isGuestMode, visionApiKey),

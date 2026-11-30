@@ -40,6 +40,8 @@ export interface ResolvedLlmAuth {
   isGuestMode: boolean;
   keyProvenance: KeyProvenance;
   effectiveTier: EffectiveTier;
+  /** The user-level opt-out (see `ResolvedAuth.providerRoutingOptOut`); copied from the route, never recomputed per hop. */
+  providerRoutingOptOut: boolean;
   effectivePersonality: EffectivePersonality;
   wasAutoPromoted?: boolean;
   fallthroughTriggered?: boolean;
@@ -136,6 +138,7 @@ export function buildPostRouteLlmAuth(
       isGuestMode: true,
       keyProvenance,
       effectiveTier: resolveEffectiveTier({ keyProvenance }),
+      providerRoutingOptOut: route.providerRoutingOptOut,
       effectivePersonality,
       wasAutoPromoted: route.wasAutoPromoted,
       fallthroughTriggered: route.fallthroughTriggered,
@@ -176,6 +179,7 @@ export function buildPostRouteLlmAuth(
       isGuestMode: true,
       keyProvenance: demotedProvenance,
       effectiveTier: resolveEffectiveTier({ keyProvenance: demotedProvenance }),
+      providerRoutingOptOut: route.providerRoutingOptOut,
       effectivePersonality,
       fallthroughTriggered: route.fallthroughTriggered,
       ...announceFields(demotionAnnounce(keyState, effectivePersonality.model, guest)),
@@ -189,6 +193,7 @@ export function buildPostRouteLlmAuth(
     isGuestMode: route.isGuestMode,
     keyProvenance,
     effectiveTier: resolveEffectiveTier({ keyProvenance, keyState }),
+    providerRoutingOptOut: route.providerRoutingOptOut,
     effectivePersonality,
     wasAutoPromoted: route.wasAutoPromoted,
     fallthroughTriggered: route.fallthroughTriggered,
@@ -210,6 +215,7 @@ export function buildGuestFallbackLlmAuth(guest: GuestOverrideResult): ResolvedL
     isGuestMode: true,
     keyProvenance,
     effectiveTier: resolveEffectiveTier({ keyProvenance }),
+    providerRoutingOptOut: false,
     effectivePersonality: guest.personality,
     ...(guest.quotaFallback !== undefined ? { quotaFallback: guest.quotaFallback } : {}),
     ...piggybackFields(guest),
@@ -231,6 +237,7 @@ export function toResolvedAuth(
     isGuestMode,
     keyProvenance,
     effectiveTier,
+    providerRoutingOptOut,
     wasAutoPromoted,
     fallthroughTriggered,
     fallback,
@@ -246,6 +253,7 @@ export function toResolvedAuth(
     isGuestMode,
     keyProvenance,
     effectiveTier,
+    providerRoutingOptOut,
     audioProviderKeys,
     sttDispatch,
     // wasAutoPromoted usually arrives with a fallback, but

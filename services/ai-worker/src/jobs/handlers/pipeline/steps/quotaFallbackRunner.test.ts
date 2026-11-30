@@ -4,6 +4,7 @@ import { ApiErrorCategory, ApiErrorType } from '@tzurot/common-types/constants/e
 import { TIMEOUTS } from '@tzurot/common-types/constants/timing';
 import { TimeoutError } from '@tzurot/common-types/utils/errors';
 import { ApiError } from '../../../../utils/apiErrorParser.js';
+import { shouldSkipProviderRouting } from '../../../../services/modelFactory/providerRoutingOptOut.js';
 import { stampLlmDeadline } from './llmBudget.js';
 import { getFallbackFailureSummary, type GenerateAttemptOpts } from './autoPromotionFallback.js';
 import {
@@ -77,6 +78,7 @@ function buildOpts(overrides?: Partial<GenerateAttemptOpts>): GenerateAttemptOpt
   const keyProvenance = overrides?.keyProvenance ?? (isGuestMode ? 'system' : 'user');
   const effectiveTier = overrides?.effectiveTier ?? (keyProvenance === 'user' ? 'paid' : 'free');
   return {
+    providerRoutingOptOut: false,
     personality: {
       id: 'p1',
       name: 'Testy',
@@ -408,6 +410,35 @@ describe('runWithQuotaFallback', () => {
     // usage row's byok column derives from effectiveIsGuestMode, and the stale
     // pre-retarget value would record this system-key rescue as BYOK spend.
     expect(result.effectiveIsGuestMode).toBe(true);
+  });
+
+  it('a retarget that lands on the SYSTEM key keeps the flag on opts but the per-attempt predicate declines to skip routing', async () => {
+    const primary = vi.fn().mockRejectedValue(quotaError(ApiErrorCategory.CREDIT_EXHAUSTION));
+    const retry = vi.fn().mockResolvedValue(okResult);
+
+    await runWithQuotaFallback({
+      primary,
+      retry,
+      opts: { ...buildOpts(), providerRoutingOptOut: true },
+      userId: '123',
+      requestId: 'req-1',
+      deps: buildDeps({ free: { model: 'freebie/model:free' }, systemKey: 'sk-system-key' }),
+    });
+
+    const retryOpts = retry.mock.calls[0]?.[0] as {
+      keyProvenance: string;
+      providerRoutingOptOut: boolean;
+    };
+    expect(retryOpts.keyProvenance).toBe('system');
+    expect(retryOpts.providerRoutingOptOut).toBe(true);
+    // The system-key hop must still pin hosts: provenance, not the flag, gates it.
+    expect(
+      shouldSkipProviderRouting({
+        providerRoutingOptOut: retryOpts.providerRoutingOptOut,
+        keyProvenance: retryOpts.keyProvenance as GenerateAttemptOpts['keyProvenance'],
+        provider: AIProvider.OpenRouter,
+      })
+    ).toBe(false);
   });
 
   it('same-key retargets report the unchanged guest-mode as effective (no false swap)', async () => {

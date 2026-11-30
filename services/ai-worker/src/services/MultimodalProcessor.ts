@@ -28,6 +28,7 @@ import { shouldRetryError, parseApiError } from '../utils/apiErrorParser.js';
 import { describeImage, type VisionLoggingContext } from './multimodal/VisionProcessor.js';
 import { describeImageWithFallback } from './multimodal/describeImageWithFallback.js';
 import type { ResolveVisionConfigOptions } from './multimodal/visionAuthResolver.js';
+import type { KeyProvenance } from './effectiveTier.js';
 import { transcribeAudio } from './multimodal/AudioProcessor.js';
 import { VISION_ATTACHMENT_CONCURRENCY } from './multimodal/constants.js';
 import { isDeterministicSttRejection } from './multimodal/sttRejection.js';
@@ -93,6 +94,13 @@ export interface ProcessAttachmentOptions {
    */
   model?: string;
   /**
+   * Origin of `userApiKey` for the legacy single-model `describeImage` branch.
+   * Omitted → `describeImage` treats it as `'system'` (pinned routing).
+   */
+  keyProvenance?: KeyProvenance;
+  /** The user's OpenRouter routing opt-out; honored only when `keyProvenance` is `'user'`. */
+  providerRoutingOptOut?: boolean;
+  /**
    * Phase-4 vision fallback: the auth INPUTS (not a pre-resolved config). When present,
    * image attachments route through `describeImageWithFallback`, which resolves auth
    * per fallback tier and retries down the chain on a retryable failure. When absent
@@ -101,6 +109,18 @@ export interface ProcessAttachmentOptions {
    */
   visionAuth?: ResolveVisionConfigOptions;
 }
+
+/**
+ * The legacy single-model `describeImage` dispatch inputs. Both the caller-supplied
+ * branch and the shared-asset branch are checked against this one shape.
+ */
+type LegacyDescribeDispatch = Pick<
+  ProcessAttachmentOptions,
+  'isGuestMode' | 'userApiKey' | 'keyProvenance' | 'providerRoutingOptOut'
+> & {
+  provider: AIProvider | undefined;
+  model: string | undefined;
+};
 
 /**
  * Re-shape vision auth so the call is funded and configured by the INSTANCE
@@ -206,6 +226,8 @@ async function processSingleAttachment(
     visionProvider,
     model,
     visionAuth,
+    keyProvenance,
+    providerRoutingOptOut,
   } = options;
   // The gateway's classifier: audio-or-voice first, then image, else file.
   const kind = classifyForPreprocessing(attachment);
@@ -226,7 +248,7 @@ async function processSingleAttachment(
     // misroutes to a 401, and a stale key or tier silently un-does the
     // instance-funding rule. Keeping them adjacent is what makes a future
     // addition visibly belong here too.
-    const dispatch = isSharedAsset
+    const dispatch: LegacyDescribeDispatch = isSharedAsset
       ? {
           isGuestMode: true,
           userApiKey: undefined,
@@ -237,8 +259,18 @@ async function processSingleAttachment(
           // sets `isGuestMode`, which doubles as a tier selector, so without an
           // explicit model the description lands on the free floor forever.
           model: sharedAssetVisionModel(),
+          // Instance-funded: never a user key, so the pinned routing stays.
+          keyProvenance: 'system',
+          providerRoutingOptOut: false,
         }
-      : { isGuestMode, userApiKey, provider: visionProvider, model };
+      : {
+          isGuestMode,
+          userApiKey,
+          provider: visionProvider,
+          model,
+          keyProvenance,
+          providerRoutingOptOut,
+        };
 
     // Phase-4 path: when the caller supplied auth inputs, retry down the fallback chain
     // (the wrapper resolves per-tier auth + never throws). Otherwise fall back to the
@@ -265,6 +297,8 @@ async function processSingleAttachment(
           loggingContext,
           provider: dispatch.provider,
           model: dispatch.model,
+          keyProvenance: dispatch.keyProvenance,
+          providerRoutingOptOut: dispatch.providerRoutingOptOut,
           onAttribution: a => {
             attribution = a;
           },
@@ -330,6 +364,8 @@ export async function processAttachments(
     visionProvider,
     model,
     visionAuth,
+    keyProvenance,
+    providerRoutingOptOut,
   } = options;
   logger.info(
     {
@@ -368,6 +404,8 @@ export async function processAttachments(
         visionProvider,
         model,
         visionAuth,
+        keyProvenance,
+        providerRoutingOptOut,
       }),
     {
       maxAttempts: RETRY_CONFIG.MAX_ATTEMPTS,

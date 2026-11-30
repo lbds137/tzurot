@@ -94,6 +94,7 @@ describe('resolveVisionAuth — undecryptable OpenRouter row, real ApiKeyResolve
     expect(result).toEqual({
       kind: 'resolved',
       config: {
+        providerRoutingOptOut: false,
         apiKey: 'system-openrouter-key',
         provider: AIProvider.OpenRouter,
         model: FREE_ROUTER_MODEL,

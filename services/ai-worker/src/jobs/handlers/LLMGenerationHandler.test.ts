@@ -138,6 +138,7 @@ const mockPrisma = {} as unknown as PrismaClient;
 function createMockApiKeyResolver() {
   return {
     resolveApiKey: vi.fn(),
+    resolveProviderRoutingOptOut: vi.fn().mockResolvedValue(false),
     invalidateUserCache: vi.fn(),
     clearCache: vi.fn(),
   } as unknown as ApiKeyResolver;

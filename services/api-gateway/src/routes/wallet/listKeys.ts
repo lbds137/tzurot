@@ -4,7 +4,7 @@
  *
  * Security:
  * - Never returns actual API keys
- * - Only returns metadata (provider, isActive, dates)
+ * - Only returns metadata (provider, isActive, dates, routing opt-out flag)
  */
 
 import { type Response, type RequestHandler } from 'express';
@@ -36,6 +36,7 @@ export const handleListWalletKeys = (deps: WalletListDeps): RequestHandler => {
         isActive: true,
         createdAt: true,
         lastValidatedAt: true,
+        providerRoutingOptOut: true,
       },
       orderBy: { createdAt: 'desc' },
       take: 100, // User-scoped ceiling; provider count is bounded by a small handful
@@ -55,6 +56,7 @@ export const handleListWalletKeys = (deps: WalletListDeps): RequestHandler => {
         isActive: key.isActive,
         createdAt: key.createdAt.toISOString(),
         lastValidatedAt: key.lastValidatedAt?.toISOString() ?? null,
+        providerRoutingOptOut: key.providerRoutingOptOut,
       })),
       timestamp: new Date().toISOString(),
     });

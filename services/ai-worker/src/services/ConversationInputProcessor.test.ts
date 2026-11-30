@@ -221,6 +221,47 @@ describe('ConversationInputProcessor', () => {
       );
     });
 
+    it('threads the vision key provenance + routing opt-out into the inline-fallback vision call', async () => {
+      const attachments = [{ url: 'http://example.com/cat.jpg', contentType: 'image/jpeg' }];
+      mockProcessAttachments.mockResolvedValue([]);
+      const context = createMockContext({ attachments });
+
+      await processor.processInputs(mockPersonality, mockMessage, context, {
+        realMessagesEnabled: false,
+        isGuestMode: false,
+        userApiKey: 'main-model-key',
+        visionAuth: {
+          userApiKey: 'vision-provider-key',
+          visionProvider: AIProvider.OpenRouter,
+          model: 'google/gemma-4-31b-it',
+          source: 'user',
+          providerRoutingOptOut: true,
+        },
+      });
+
+      expect(mockProcessAttachments).toHaveBeenCalledWith(
+        attachments,
+        mockPersonality,
+        expect.objectContaining({ keyProvenance: 'user', providerRoutingOptOut: true })
+      );
+    });
+
+    it('passes no provenance or opt-out to the inline-fallback call when visionAuth carries none', async () => {
+      const attachments = [{ url: 'http://example.com/cat.jpg', contentType: 'image/jpeg' }];
+      mockProcessAttachments.mockResolvedValue([]);
+      const context = createMockContext({ attachments });
+
+      await processor.processInputs(mockPersonality, mockMessage, context, {
+        realMessagesEnabled: false,
+        isGuestMode: false,
+        userApiKey: 'main-model-key',
+      });
+
+      const options = mockProcessAttachments.mock.calls[0]?.[2] as Record<string, unknown>;
+      expect(options.keyProvenance).toBeUndefined();
+      expect(options.providerRoutingOptOut).toBeUndefined();
+    });
+
     it('threads resolved visionAuth into formatReferencedMessages', async () => {
       const referencedMessages: ReferencedMessage[] = [
         {

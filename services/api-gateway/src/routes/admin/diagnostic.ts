@@ -30,6 +30,7 @@ import { asyncHandler } from '../../utils/asyncHandler.js';
 import { withManifestInput } from '../../utils/manifestInput.js';
 import { sendError, sendCustomSuccess } from '../../utils/responseHelpers.js';
 import { ErrorResponses } from '../../utils/errorResponses.js';
+import { isPrismaRecordNotFound } from '../../utils/prismaErrors.js';
 import { getParam } from '../../utils/requestParams.js';
 import { sendZodError } from '../../utils/zodHelpers.js';
 import { estimateDiagnosticCost } from '../../services/diagnosticCost.js';
@@ -459,7 +460,7 @@ export const handleUpdateDiagnosticResponseIds = (deps: DiagnosticDeps): Request
       sendCustomSuccess(res, { success: true }, StatusCodes.OK);
     } catch (error) {
       // Handle not found case (Prisma throws if record doesn't exist)
-      if ((error as { code?: string }).code === 'P2025') {
+      if (isPrismaRecordNotFound(error)) {
         sendError(res, ErrorResponses.notFound('Diagnostic log (may have expired - 7d retention)'));
         return;
       }
