@@ -305,9 +305,13 @@ describe('Edit Response — open', () => {
 });
 
 describe('Edit Response — submit', () => {
-  const okLookup = (ids: string[], memorySync: Record<string, string> = { kind: 'sync' }) => ({
+  const okLookup = (
+    ids: string[],
+    memorySync: Record<string, string> = { kind: 'sync' },
+    content = 'old'
+  ) => ({
     ok: true,
-    data: { content: 'old', discordMessageIds: ids, personalityId: 'p1', memorySync },
+    data: { content, discordMessageIds: ids, personalityId: 'p1', memorySync },
   });
 
   beforeEach(() => {
@@ -437,6 +441,59 @@ describe('Edit Response — submit', () => {
     expect(wh.send).not.toHaveBeenCalled();
     expect(wh.deleteMessage).not.toHaveBeenCalled();
     expect(mocks.editAssistantMessage).not.toHaveBeenCalled();
+  });
+
+  it('treats an identical resubmit of a footer-shaped stored reply as unchanged', async () => {
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    const stored = 'Reply\n-# ⚠️ model text';
+    mocks.checkEditAssistantMessage.mockResolvedValue(okLookup(['m1'], undefined, stored));
+    const { interaction, channel } = modalInteraction(stored, [chunk('m1', stored)]);
+
+    await handleModal(interaction as never);
+
+    expect(lastReply(interaction)).toContain('No changes to save.');
+    expect(channel.messages.fetch).not.toHaveBeenCalled();
+    expect(wh.editMessage).not.toHaveBeenCalled();
+    expect(mocks.editAssistantMessage).not.toHaveBeenCalled();
+  });
+
+  it('treats a submit whose only change is a pasted footer as unchanged', async () => {
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    mocks.checkEditAssistantMessage.mockResolvedValue(okLookup(['m1'], undefined, 'stored text'));
+    const { interaction, channel } = modalInteraction(`stored text\n${MODEL_LINE}`, [
+      chunk('m1', `stored text\n${MODEL_LINE}`),
+    ]);
+
+    await handleModal(interaction as never);
+
+    expect(lastReply(interaction)).toContain('No changes to save.');
+    expect(channel.messages.fetch).not.toHaveBeenCalled();
+    expect(wh.editMessage).not.toHaveBeenCalled();
+    expect(mocks.editAssistantMessage).not.toHaveBeenCalled();
+  });
+
+  it('saves a footer-shaped line the user typed when the stored reply ends in one', async () => {
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    const stored = 'Reply\n-# ⚠️ model text';
+    const submitted = 'Changed\n-# ⚠️ model text';
+    mocks.checkEditAssistantMessage.mockResolvedValue(okLookup(['m1'], undefined, stored));
+    const { interaction } = modalInteraction(submitted, [chunk('m1', stored)]);
+
+    await handleModal(interaction as never);
+
+    expect(mocks.checkEditAssistantMessage).toHaveBeenNthCalledWith(1, 'm1', {
+      content: 'Changed',
+    });
+    expect(mocks.checkEditAssistantMessage).toHaveBeenNthCalledWith(2, 'm1', {
+      content: submitted,
+    });
+    expect(mocks.editAssistantMessage).toHaveBeenCalledWith('m1', {
+      content: submitted,
+      discordMessageIds: ['m1'],
+    });
   });
 
   it('treats a whitespace-only difference as an edit (text is stored as typed)', async () => {

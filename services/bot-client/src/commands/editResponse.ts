@@ -87,6 +87,47 @@ function buildEditModal(channelId: string, messageId: string, content: string): 
   });
 }
 
+type UserClient = ReturnType<typeof clientsFor>['userClient'];
+type EditCheckLookup = Awaited<ReturnType<UserClient['checkEditAssistantMessage']>>;
+
+/**
+ * Checks the submit against the stored reply and settles which text is saved.
+ *
+ * The first check carries `newText`, the submission with a pasted footer
+ * stripped. When the stored reply itself ends in footer-shaped lines (a
+ * model-written `-# ⚠️` line), the strip cannot tell a paste from reply text,
+ * so the raw submission is checked again and saved as typed. The returned
+ * lookup is the one the save is planned on.
+ */
+async function settleSubmittedText(
+  userClient: UserClient,
+  messageId: string,
+  raw: string,
+  newText: string
+): Promise<{ text: string; lookup: EditCheckLookup }> {
+  // Authoritative auth AND the memory check, in one gateway call before any
+  // Discord mutation: the gateway plans against the real stored texts and the
+  // new reply.
+  const first = await userClient.checkEditAssistantMessage(messageId, { content: newText });
+  if (!first.ok) {
+    return { text: newText, lookup: first };
+  }
+  const stored = first.data.content;
+  // An untouched submit, or one whose only change is a pasted footer, is not an edit.
+  if (raw === stored || newText === stored) {
+    return { text: newText, lookup: first };
+  }
+  // The strip is only ambiguous when the stored reply ends in footer-shaped lines
+  // and the submission changed the text around them.
+  if (stripTrailingFooter(stored) === stored || newText === raw) {
+    return { text: newText, lookup: first };
+  }
+  return {
+    text: raw,
+    lookup: await userClient.checkEditAssistantMessage(messageId, { content: raw }),
+  };
+}
+
 async function handleSubmit(interaction: ModalSubmitInteraction): Promise<void> {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
@@ -97,9 +138,10 @@ async function handleSubmit(interaction: ModalSubmitInteraction): Promise<void> 
   }
   const { channelId, messageId } = parsed;
 
-  // A footer pasted from the live message is not reply text: strip it before any
-  // check, so the save and the unchanged-compare both see the reply alone.
-  const newText = stripTrailingFooter(interaction.fields.getTextInputValue(CONTENT_INPUT_ID));
+  // A footer pasted from the live message is not reply text: strip it before the
+  // empty check, so a footer-only submission counts as empty.
+  const raw = interaction.fields.getTextInputValue(CONTENT_INPUT_ID);
+  const newText = stripTrailingFooter(raw);
   if (newText.trim().length === 0) {
     await replySpec(interaction, CATALOG.error.validation(EMPTY_MESSAGE));
     return;
@@ -107,10 +149,12 @@ async function handleSubmit(interaction: ModalSubmitInteraction): Promise<void> 
 
   const { userClient } = clientsFor(interaction);
 
-  // Authoritative auth AND the memory check, in one gateway call before any
-  // Discord mutation: the gateway plans against the real stored texts and the
-  // new reply.
-  const lookup = await userClient.checkEditAssistantMessage(messageId, { content: newText });
+  const { text: savedText, lookup } = await settleSubmittedText(
+    userClient,
+    messageId,
+    raw,
+    newText
+  );
   if (!lookup.ok) {
     await replySpec(interaction, readFailureSpec(lookup));
     return;
@@ -120,7 +164,7 @@ async function handleSubmit(interaction: ModalSubmitInteraction): Promise<void> 
   // Exact compare: text is stored as typed, so a whitespace-only change is an edit.
   // An unchanged submit is not an edit and must not rewrite the Discord message,
   // which would drop attachments such as the TTS audio.
-  if (newText === lookup.data.content) {
+  if (raw === lookup.data.content || savedText === lookup.data.content) {
     await replySpec(interaction, CATALOG.error.validation(NO_CHANGES_MESSAGE));
     return;
   }
@@ -145,7 +189,7 @@ async function handleSubmit(interaction: ModalSubmitInteraction): Promise<void> 
   }
 
   const footer = extractTrailingFooter(live.chunks[live.chunks.length - 1].content);
-  const newChunks = buildEditedChunks(newText, resolved.dmPrefix, footer);
+  const newChunks = buildEditedChunks(savedText, resolved.dmPrefix, footer);
 
   const applied = await applyEditedChunks(resolved.target, live.chunks, newChunks);
   if (!applied.ok) {
@@ -156,7 +200,7 @@ async function handleSubmit(interaction: ModalSubmitInteraction): Promise<void> 
 
   // The first stored chunk is never deleted, so it stays a valid route key.
   const saved = await userClient.editAssistantMessage(discordMessageIds[0], {
-    content: newText,
+    content: savedText,
     discordMessageIds: applied.messageIds,
   });
   if (!saved.ok) {
