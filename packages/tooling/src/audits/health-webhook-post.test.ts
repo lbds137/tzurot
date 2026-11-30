@@ -262,6 +262,9 @@ describe('runHealthWebhookPost', () => {
 
     expect(mockFetch).toHaveBeenCalledTimes(1);
     expect(bodyOf(mockFetch.mock.calls[0]).content.length).toBeLessThan(2000);
+    const { content } = bodyOf(mockFetch.mock.calls[0]);
+    expect(content).not.toContain('- a very long line');
+    expect(content.length).toBeLessThanOrEqual(500);
   });
 
   it('omits the report link when DISCORD_AUDIT_REPORT_URL is unset or empty', async () => {
