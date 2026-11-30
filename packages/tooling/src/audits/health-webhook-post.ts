@@ -24,6 +24,8 @@ const MAX_RETRIES = 2;
 const DEFAULT_RETRY_DELAY_MS = 1_000;
 /** Ceiling on any honored `Retry-After`, so a garbled header cannot hang the workflow. */
 const MAX_RETRY_DELAY_MS = 60_000;
+/** Per-attempt ceiling on one webhook POST, so a hung request fails fast instead of stalling the job. */
+const REQUEST_TIMEOUT_MS = 15_000;
 /** Discord snowflake: a 64-bit id rendered as 17 to 20 decimal digits. */
 const DISCORD_SNOWFLAKE = /^\d{17,20}$/;
 /** Most not-ok tool names listed on the pointer's first line. */
@@ -147,21 +149,44 @@ function sleep(ms: number): Promise<void> {
 }
 
 /**
+ * An AbortSignal that aborts after `ms`, plus a `cancel` that disarms the
+ * timer. Built on `AbortController` + `setTimeout` rather than
+ * `AbortSignal.timeout` because Node's built-in timer does not follow vitest
+ * fake timers (probed: still un-aborted after advancing the mocked clock past
+ * the delay), and cancelling lets a finished attempt release the event loop.
+ */
+function createTimeoutSignal(ms: number): { signal: AbortSignal; cancel: () => void } {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort(new Error(`Discord webhook request timed out after ${ms}ms`));
+  }, ms);
+  return { signal: controller.signal, cancel: () => clearTimeout(timer) };
+}
+
+/**
  * POSTs one message. A 429 is retried up to `MAX_RETRIES` times after the
  * header-derived wait; every other non-ok status is terminal on the first
  * response. Exhausting the retries throws the same error shape as any other
- * failure.
+ * failure. Each attempt gets its own `REQUEST_TIMEOUT_MS` signal; a timed-out
+ * attempt rejects and is not retried.
  */
 async function postMessage(postUrl: string, content: string): Promise<void> {
   for (let attempt = 0; ; attempt++) {
-    const response = await fetch(postUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      // The bot's own Discord client sets `allowedMentions` globally; this raw
-      // fetch inherits nothing, so content containing @everyone or a role
-      // mention would ping the channel without this.
-      body: JSON.stringify({ content, allowed_mentions: { parse: [] } }),
-    });
+    const timeout = createTimeoutSignal(REQUEST_TIMEOUT_MS);
+    let response: Response;
+    try {
+      response = await fetch(postUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        // The bot's own Discord client sets `allowedMentions` globally; this raw
+        // fetch inherits nothing, so content containing @everyone or a role
+        // mention would ping the channel without this.
+        body: JSON.stringify({ content, allowed_mentions: { parse: [] } }),
+        signal: timeout.signal,
+      });
+    } finally {
+      timeout.cancel();
+    }
     if (response.ok) {
       return;
     }
