@@ -16,13 +16,20 @@
  */
 
 import { getConfig } from '@tzurot/common-types/config/config';
+import { fetch as undiciFetch, Agent } from 'undici';
 import { CONTENT_TYPES } from '@tzurot/common-types/constants/media';
+import { GATEWAY_TIMEOUTS } from '@tzurot/common-types/constants/discord';
 import { MULTI_TAG } from '@tzurot/common-types/constants/message';
 import { JobStatus } from '@tzurot/common-types/constants/queue';
 import { TIMEOUTS } from '@tzurot/common-types/constants/timing';
 import { type GetAdminSettingsResponse } from '@tzurot/common-types/schemas/api/adminSettings';
 import { SystemSettingsSchema } from '@tzurot/common-types/schemas/api/systemSettings';
 import { type GetChannelSettingsResponse } from '@tzurot/common-types/schemas/api/channel';
+import {
+  TtsRegenerateResponseSchema,
+  type TtsRegenerateRequest,
+  type TtsRegenerateResponse,
+} from '@tzurot/common-types/schemas/api/tts-regenerate';
 import { type SttProvider } from '@tzurot/common-types/types/sttProvider';
 import {
   TimeoutError,
@@ -370,16 +377,18 @@ export async function filterPendingDeliveries(
 // its line budget; same typed-client pattern as everything here.
 
 // ---------------------------------------------------------------------------
-// Raw-fetch helpers (the two sanctioned exceptions to typed-client usage).
+// Raw-fetch helpers (the three sanctioned exceptions to typed-client usage).
 //
 //   transcribe — a synchronous job-wait (`?wait=true`) that can legitimately
 //     run up to STT_GATEWAY (240s), exceeding the route-manifest's 60s
 //     timeoutMs cap. It's a long-poll job pattern, not RPC, so it stays a raw
 //     call with its own timeout + transient-network retry.
+//   requestTtsRegeneration — the same long-poll shape (TTS job-wait up to
+//     JOB_WAIT = 600s), via undici with a raised headers/body timeout.
 //   healthCheck — `/health` is a public root-level liveness probe, not part of
 //     the gateway's typed `/api/*` contract.
 //
-// Both are allow-listed in gatewayFetchGuard.test.ts via the
+// All are allow-listed in gatewayFetchGuard.test.ts via the
 // `raw-fetch-allowed:` marker on their fetch lines.
 // ---------------------------------------------------------------------------
 
@@ -556,4 +565,81 @@ export async function healthCheck(): Promise<boolean> {
     logger.error({ err: error }, 'Health check failed');
     return false;
   }
+}
+
+// ---------------------------------------------------------------------------
+// TTS regeneration (long-poll, USER-audience route)
+// ---------------------------------------------------------------------------
+
+/**
+ * Socket-level ceiling for the TTS-regeneration long-poll: the request's own
+ * abort budget plus a margin, so the AbortSignal is always the timer that
+ * fires first (and reports a clean TimeoutError) rather than undici's.
+ */
+const TTS_REGEN_SOCKET_TIMEOUT_MS = GATEWAY_TIMEOUTS.TTS_REGENERATE + 30_000;
+
+/**
+ * Dispatcher for the long-poll. Node's fetch (undici) applies a 300s
+ * headersTimeout and bodyTimeout by default (undici `lib/dispatcher/client.js`),
+ * and the gateway sends no response headers until the TTS job finishes, so
+ * without raising both a long synthesis would die at 300s regardless of the
+ * request's AbortSignal. Pinned by the `dispatcher` assertion in
+ * gatewayServiceCalls.test.ts.
+ */
+const ttsRegenDispatcher = new Agent({
+  headersTimeout: TTS_REGEN_SOCKET_TIMEOUT_MS,
+  bodyTimeout: TTS_REGEN_SOCKET_TIMEOUT_MS,
+});
+
+/** The Discord user a forwarded-identity request acts as. */
+interface ForwardedUser {
+  id: string;
+  username: string;
+  displayName: string;
+  bot: boolean | null | undefined;
+}
+
+/**
+ * POST /api/user/history/tts-regenerate, parsed against the route contract.
+ *
+ * A synchronous long-poll (the gateway waits on the BullMQ TTS job for up to
+ * JOB_WAIT = 600s), far past the route manifest's 60s `timeoutMs` cap, so the
+ * typed client cannot carry it; it carries the same forwarded-identity headers
+ * the generated user client sends. No retry: re-sending would re-enqueue (and
+ * potentially re-bill) a synthesis whose first attempt may still be running.
+ * Throws on any non-2xx, timeout or contract mismatch.
+ */
+export async function requestTtsRegeneration(
+  user: ForwardedUser,
+  request: TtsRegenerateRequest
+): Promise<TtsRegenerateResponse> {
+  // raw-fetch-allowed: synchronous TTS job-wait (up to JOB_WAIT = 600s) exceeds
+  // the typed client's 60s timeoutMs cap — long-poll job pattern, not RPC.
+  const response = await undiciFetch(`${getConfig().GATEWAY_URL}/api/user/history/tts-regenerate`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': CONTENT_TYPES.JSON,
+      'X-Service-Auth': getValidatedServiceSecret(),
+      'X-User-Id': user.id,
+      'X-User-Username': encodeURIComponent(user.username),
+      'X-User-DisplayName': encodeURIComponent(user.displayName),
+      'X-User-Is-Bot': String(user.bot),
+    },
+    body: JSON.stringify(request),
+    signal: AbortSignal.timeout(GATEWAY_TIMEOUTS.TTS_REGENERATE),
+    dispatcher: ttsRegenDispatcher,
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(
+      `TTS regeneration request failed: ${response.status} (${errorText.length} chars)`
+    );
+  }
+  const data: unknown = await response.json();
+  const parsed = TtsRegenerateResponseSchema.safeParse(data);
+  if (!parsed.success) {
+    throw new Error('TTS regeneration response did not match its contract');
+  }
+  return parsed.data;
 }

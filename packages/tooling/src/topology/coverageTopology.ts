@@ -145,6 +145,15 @@ const JOB_SCHEMA_BY_TYPE: Record<JobType, { schemaRef: string; consumer: string 
     schemaRef: 'catalogDriftAlertJobDataSchema',
     consumer: BOT_CLIENT,
   },
+  // Cross-service: api-gateway's tts-regenerate route produces the synthesis
+  // job (text resolved server-side from the owner-scoped history row);
+  // ai-worker's TtsRegenerateJob consumes it and stores the audio in Redis —
+  // the Redis key in the RESULT is what bot-client reads back, so the payload
+  // schema is the producer↔consumer contract for the enqueue half.
+  [JobType.TtsRegenerate]: {
+    schemaRef: 'ttsRegenerateJobDataSchema',
+    consumer: 'ai-worker',
+  },
 };
 
 /** The payload-bearing subset (non-null entries) — one BullMQ-contract surface each. */
@@ -179,6 +188,8 @@ const RETENTION_NOTIFY_PRODUCER_TEST =
   'services/api-gateway/src/services/retention/RetentionNotifyContract.producer.test.ts';
 const CATALOG_DRIFT_PRODUCER_TEST =
   'services/api-gateway/src/services/CatalogDriftContract.producer.test.ts';
+const TTS_REGENERATE_PRODUCER_TEST =
+  'services/api-gateway/src/routes/user/TtsRegenerateContract.producer.test.ts';
 const BULLMQ_CONTRACT_DIR = 'tests/e2e/contracts';
 const VOICE_ENGINE_CONSUMER_TEST =
   'services/ai-worker/src/services/voice/VoiceEngineContract.consumer.contract.test.ts';
@@ -260,6 +271,16 @@ const REAL_IMPORTS = {
     from: '/CatalogDriftChecker.',
   },
   /**
+   * The tts-regenerate job is enqueued by its own route handler (not the
+   * job-chain orchestrator), so its surface keys off a producer test that runs
+   * the real `handleTtsRegenerate` and captures its `queue.add` payload.
+   */
+  ttsRegenerateProducer: {
+    file: TTS_REGENERATE_PRODUCER_TEST,
+    symbol: 'handleTtsRegenerate',
+    from: '/ttsRegenerate.',
+  },
+  /**
    * The voice-engine JSON contract is cross-LANGUAGE: the PRODUCER is the Python
    * service, enforced by the `voice-engine-tests` CI job (a pytest asserts each real
    * endpoint's output equals the committed fixture) — NOT topology-visible (this
@@ -286,6 +307,8 @@ interface MechanismPresence {
   retentionNotifyProducerImportsReal: boolean;
   /** The catalog-drift producer test imports the real `CatalogDriftChecker`. */
   catalogDriftProducerImportsReal: boolean;
+  /** The tts-regenerate producer test imports the real `handleTtsRegenerate` route. */
+  ttsRegenerateProducerImportsReal: boolean;
   /** The voice-engine consumer test imports the real response Zod schemas (TS half; Python half is CI-enforced). */
   voiceEngineImportsReal: boolean;
   /** Job schema names referenced by a `.safeParse(`/`.parse(` call in a BullMQ contract test. */
@@ -321,6 +344,7 @@ function buildMechanismPresence(projectRoot: string): MechanismPresence {
     broadcastProducerImportsReal: imports(REAL_IMPORTS.broadcastProducer),
     retentionNotifyProducerImportsReal: imports(REAL_IMPORTS.retentionNotifyProducer),
     catalogDriftProducerImportsReal: imports(REAL_IMPORTS.catalogDriftProducer),
+    ttsRegenerateProducerImportsReal: imports(REAL_IMPORTS.ttsRegenerateProducer),
     voiceEngineImportsReal: imports(REAL_IMPORTS.voiceEngineConsumer),
     bullmqSchemas,
   };
@@ -348,7 +372,9 @@ const MECHANISM_PRESENT: Record<
         ? presence.retentionNotifyProducerImportsReal
         : seed.schemaRef === 'catalogDriftAlertJobDataSchema'
           ? presence.catalogDriftProducerImportsReal
-          : presence.bullmqProducerImportsReal),
+          : seed.schemaRef === 'ttsRegenerateJobDataSchema'
+            ? presence.ttsRegenerateProducerImportsReal
+            : presence.bullmqProducerImportsReal),
   'voice-engine-contract': (_seed, presence) => presence.voiceEngineImportsReal,
 };
 

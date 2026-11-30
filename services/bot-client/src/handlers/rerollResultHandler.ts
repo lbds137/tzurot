@@ -67,18 +67,15 @@ import {
 import { fetchLiveChunks, resolveTarget } from '../utils/editResponse/liveTarget.js';
 import { rerollPreflightMessage } from '../utils/editResponse/rerollPreflight.js';
 import { clientsForUser } from '../utils/gatewayClients.js';
-import { updateDiagnosticResponseIds } from '../utils/gatewayServiceCalls.js';
 import { buildResultMetadataPassthrough } from '../utils/resultMetadataPassthrough.js';
 import { CATALOG } from '../ux/catalog/catalog.js';
 import { replySpecSafe } from '../ux/render/reply.js';
 import { buildCommitBody, reportedMemory } from './rerollCommitBody.js';
+import { deliverRerollSuccess } from './rerollSuccess.js';
+import { rerollVoiceInput, type RerollVoiceInput } from './rerollVoiceRegen.js';
 
 const logger = createLogger('reroll-result-handler');
 
-// The catalog's success severity prepends the check mark.
-export const REROLLED_MESSAGE = 'Response rerolled.';
-export const PARTIAL_REROLLED_MESSAGE =
-  "Response rerolled, but part of it couldn't be updated on Discord.";
 export const NOT_LATEST_MESSAGE = "This reply is no longer the latest, so it can't be rerolled.";
 export const GENERIC_FAILURE_MESSAGE = 'Something went wrong rerolling the response.';
 export const TOO_LONG_MESSAGE = 'The new reply is too long to post, so the reroll was cancelled.';
@@ -115,6 +112,8 @@ type EditOutcome =
       ok: true;
       current: RerollPreflight;
       applied: BegunEdit;
+      /** Read from the live chunks BEFORE the edit: voice audio presence and the reattach target. */
+      voice: RerollVoiceInput;
       /** Put the pre-edit text back and delete the extras sent. Never throws; false when a step failed. */
       restore: (deferRecordDelete?: boolean) => Promise<boolean>;
       /** Delete the in-flight record: for a caller that restored with the delete deferred until its abort answered. */
@@ -261,7 +260,8 @@ async function editInPlace(args: EditInPlaceArgs): Promise<EditOutcome> {
       );
     }
   };
-  return { ok: true, current, applied, restore, dropRecord, finish, keep };
+  const voice = rerollVoiceInput(live.chunks, resolved.target, ctx.channel.id);
+  return { ok: true, current, applied, voice, restore, dropRecord, finish, keep };
 }
 
 /**
@@ -495,23 +495,19 @@ export async function handleRerollJobResult(
     await finish();
 
     // 6. Success.
-    void updateDiagnosticResponseIds(result.requestId, applied.messageIds).catch(err => {
-      logger.warn({ err }, 'Failed to update diagnostic response IDs (reroll)');
-    });
-    logger.info(
-      {
-        jobId,
-        rowId,
-        chunks: applied.messageIds.length,
-        partial: applied.partial,
+    await deliverRerollSuccess(interaction, {
+      requestId: result.requestId,
+      jobId,
+      rowId,
+      routeKey,
+      channelId: ctx.channel.id,
+      applied,
+      voice: edited.voice,
+      committed: {
+        ok: committed.ok,
         removedMemories: committed.ok ? committed.data.removedMemories : undefined,
       },
-      'Reroll delivered'
-    );
-    await replySpecSafe(
-      interaction,
-      CATALOG.success.done(applied.partial ? PARTIAL_REROLLED_MESSAGE : REROLLED_MESSAGE)
-    );
+    });
   } catch (err) {
     logger.error({ err, jobId, rowId }, 'Reroll delivery failed');
     await settleThrown(await abort(), pending);

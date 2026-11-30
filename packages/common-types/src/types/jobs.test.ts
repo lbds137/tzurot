@@ -31,6 +31,8 @@ import {
   archiveSummaryJobDataSchema,
   type ArchiveSummaryJobData,
   buildArchiveSummaryJobData,
+  ttsRegenerateJobDataSchema,
+  type TtsRegenerateJobData,
 } from './jobs.js';
 import {
   shapesImportJobDataSchema,
@@ -1608,6 +1610,51 @@ describe('BullMQ Job Contract Tests', () => {
     });
   });
 
+  describe('TTS Regenerate Job Contract', () => {
+    const validPayload: TtsRegenerateJobData = {
+      requestId: 'req-tts-regen-1',
+      jobType: JobType.TtsRegenerate,
+      responseDestination: { type: 'api' },
+      text: 'The edited reply text.',
+      userId: '900000000000000001',
+      personalityId: '8d4f2a88-0000-4000-8000-00000000f003',
+      channelId: '123456789012345671',
+    };
+
+    it('rejects a missing channelId (the channel-scoped voice gate needs it)', () => {
+      const { channelId: _omitted, ...withoutChannel } = validPayload;
+      expect(ttsRegenerateJobDataSchema.safeParse(withoutChannel).success).toBe(false);
+    });
+
+    it('accepts a valid TTS regenerate payload', () => {
+      const result = ttsRegenerateJobDataSchema.safeParse(validPayload);
+      expect(result.success).toBe(true);
+    });
+
+    it('rejects an empty text (the gateway derives it server-side, never empty)', () => {
+      const result = ttsRegenerateJobDataSchema.safeParse({ ...validPayload, text: '' });
+      expect(result.success).toBe(false);
+    });
+
+    it('rejects an empty userId', () => {
+      const result = ttsRegenerateJobDataSchema.safeParse({ ...validPayload, userId: '' });
+      expect(result.success).toBe(false);
+    });
+
+    it('rejects an empty personalityId', () => {
+      const result = ttsRegenerateJobDataSchema.safeParse({ ...validPayload, personalityId: '' });
+      expect(result.success).toBe(false);
+    });
+
+    it('rejects the wrong jobType literal', () => {
+      const result = ttsRegenerateJobDataSchema.safeParse({
+        ...validPayload,
+        jobType: JobType.AudioTranscription,
+      });
+      expect(result.success).toBe(false);
+    });
+  });
+
   describe('Job Schema Coverage Enforcement', () => {
     /**
      * ENFORCEMENT: Every JobType enum value MUST have a corresponding Zod schema.
@@ -1630,6 +1677,7 @@ describe('BullMQ Job Contract Tests', () => {
       [JobType.RetentionNotifyDm]: retentionNotifyDmJobDataSchema,
       [JobType.CatalogDriftAlert]: catalogDriftAlertJobDataSchema,
       [JobType.ArchiveSummary]: archiveSummaryJobDataSchema,
+      [JobType.TtsRegenerate]: ttsRegenerateJobDataSchema,
     };
 
     it('should have a Zod data schema for every JobType enum value', () => {

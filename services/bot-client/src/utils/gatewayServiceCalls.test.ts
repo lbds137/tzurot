@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { MULTI_TAG } from '@tzurot/common-types/constants/message';
+import { GATEWAY_TIMEOUTS } from '@tzurot/common-types/constants/discord';
 import { JobStatus } from '@tzurot/common-types/constants/queue';
 import {
   TimeoutError,
@@ -27,6 +28,21 @@ vi.mock('./gatewayClients.js', () => ({
   getServiceClient: () => mockServiceClient,
 }));
 
+const undiciMocks = vi.hoisted(() => ({
+  fetch: vi.fn(),
+  agentOptions: [] as unknown[],
+}));
+
+vi.mock('undici', () => ({
+  fetch: undiciMocks.fetch,
+  // Records the constructor options so the long-poll dispatcher's timeouts can be asserted.
+  Agent: class {
+    constructor(options: unknown) {
+      undiciMocks.agentOptions.push(options);
+    }
+  },
+}));
+
 vi.mock('../startup.js', () => ({
   getValidatedServiceSecret: () => 'test-secret',
 }));
@@ -38,6 +54,7 @@ import {
   setDmSessionPersonality,
   lookupPersonalityFromMessage,
   updateDiagnosticResponseIds,
+  requestTtsRegeneration,
   stampUserActivity,
   generate,
   confirmDelivery,
@@ -577,5 +594,106 @@ describe('transcribe — transient-network retry', () => {
     await assertion;
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('requestTtsRegeneration', () => {
+  const USER = { id: '900000000000000001', username: 'Lila Ü', displayName: 'Lila ✨', bot: false };
+  const REQUEST = { messageId: '444444444444444444', channelId: '123456789012345671' };
+  // Captured at import time: the module builds its dispatcher once.
+  const dispatcherOptions = undiciMocks.agentOptions[0] as {
+    headersTimeout: number;
+    bodyTimeout: number;
+  };
+
+  function respond(init: { ok: boolean; status?: number; body?: unknown; text?: string }): void {
+    undiciMocks.fetch.mockResolvedValue({
+      ok: init.ok,
+      status: init.status ?? (init.ok ? 200 : 502),
+      json: vi.fn().mockResolvedValue(init.body),
+      text: vi.fn().mockResolvedValue(init.text ?? ''),
+    });
+  }
+
+  it('posts the request body with forwarded-identity headers to the regen route', async () => {
+    respond({ ok: true, body: { status: 'skipped' } });
+
+    await expect(requestTtsRegeneration(USER, REQUEST)).resolves.toEqual({ status: 'skipped' });
+
+    expect(undiciMocks.fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = undiciMocks.fetch.mock.calls[0];
+    expect(String(url)).toMatch(/\/api\/user\/history\/tts-regenerate$/);
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toEqual(REQUEST);
+    expect(init.headers).toMatchObject({
+      'X-Service-Auth': 'test-secret',
+      'X-User-Id': USER.id,
+      'X-User-Username': encodeURIComponent(USER.username),
+      'X-User-DisplayName': encodeURIComponent(USER.displayName),
+      'X-User-Is-Bot': 'false',
+    });
+  });
+
+  it('returns a regenerated result that matches the contract', async () => {
+    const body = {
+      status: 'regenerated',
+      key: 'tts-audio:job-1',
+      contentType: 'audio/ogg',
+      personalitySlug: 'my-char',
+    };
+    respond({ ok: true, body });
+
+    await expect(requestTtsRegeneration(USER, REQUEST)).resolves.toEqual(body);
+  });
+
+  it('throws on a non-2xx without echoing the response body', async () => {
+    respond({ ok: false, status: 504, text: 'secret upstream detail' });
+
+    const error = await requestTtsRegeneration(USER, REQUEST).catch((e: Error) => e);
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain('504');
+    expect((error as Error).message).not.toContain('secret upstream detail');
+  });
+
+  it('throws when the response does not match the contract', async () => {
+    respond({ ok: true, body: { status: 'regenerated' } });
+
+    await expect(requestTtsRegeneration(USER, REQUEST)).rejects.toThrow(
+      'did not match its contract'
+    );
+  });
+
+  describe('long-poll timeout seam', () => {
+    it('carries an AbortSignal created with the TTS_REGENERATE budget', async () => {
+      // AbortSignal.timeout runs on an internal timer that fake timers do not
+      // drive, so the budget is pinned through the argument it is created with.
+      const realSignal = AbortSignal.timeout(GATEWAY_TIMEOUTS.TTS_REGENERATE);
+      const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(realSignal);
+      respond({ ok: true, body: { status: 'skipped' } });
+
+      await requestTtsRegeneration(USER, REQUEST);
+
+      expect(timeoutSpy).toHaveBeenCalledWith(GATEWAY_TIMEOUTS.TTS_REGENERATE);
+      const signal = undiciMocks.fetch.mock.calls[0][1].signal as AbortSignal;
+      expect(signal).toBe(realSignal);
+      expect(signal.aborted).toBe(false);
+      timeoutSpy.mockRestore();
+    });
+
+    it('passes a dispatcher whose socket timeouts outlast the abort budget', async () => {
+      respond({ ok: true, body: { status: 'skipped' } });
+
+      await requestTtsRegeneration(USER, REQUEST);
+
+      const init = undiciMocks.fetch.mock.calls[0][1];
+      // The dispatcher in the call is the one built with the raised timeouts.
+      expect(init.dispatcher).toBeDefined();
+      expect(undiciMocks.agentOptions).toHaveLength(1);
+      expect(dispatcherOptions.headersTimeout).toBeGreaterThan(GATEWAY_TIMEOUTS.TTS_REGENERATE);
+      expect(dispatcherOptions.bodyTimeout).toBeGreaterThan(GATEWAY_TIMEOUTS.TTS_REGENERATE);
+      // undici's defaults (300s) would kill a long synthesis; ours must exceed them.
+      expect(dispatcherOptions.headersTimeout).toBeGreaterThan(300_000);
+    });
   });
 });

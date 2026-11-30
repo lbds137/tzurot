@@ -73,7 +73,7 @@ export type ApplyResult =
   | { ok: true; messageIds: string[]; partial: boolean }
   | { ok: false; reason: 'uneditable' | 'error' };
 
-const NO_MENTIONS = { parse: [] as never[] };
+export const NO_MENTIONS = { parse: [] as never[] };
 
 /**
  * How an edit treats a chunk's attachments. A reply's only attachment is the

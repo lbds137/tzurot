@@ -33,7 +33,7 @@ describe('generateCoverageTopology', () => {
     expect(routeSurfaces.every(s => s.consumer === 'api-gateway')).toBe(true);
   });
 
-  it('enumerates the six payload-bearing BullMQ jobs (bullmq-contract)', () => {
+  it('enumerates the seven payload-bearing BullMQ jobs (bullmq-contract)', () => {
     const jobSurfaces = topology.surfaces.filter(s => s.kind === 'bullmq-job');
     // Build expected ids from the enum so a JobType value rename is caught.
     const expected = [
@@ -43,6 +43,7 @@ describe('generateCoverageTopology', () => {
       `api-gateway:bot-client:${JobType.ReleaseBroadcastDm}`,
       `api-gateway:bot-client:${JobType.RetentionNotifyDm}`,
       `api-gateway:bot-client:${JobType.CatalogDriftAlert}`,
+      `api-gateway:ai-worker:${JobType.TtsRegenerate}`,
     ].sort();
     expect(jobSurfaces.map(s => s.id).sort()).toEqual(expected);
     expect(jobSurfaces.every(s => s.mechanism === 'bullmq-contract')).toBe(true);
@@ -113,7 +114,8 @@ describe('generateCoverageTopology', () => {
           'llmGenerationJobDataSchema.parse(x);\n' +
           'releaseBroadcastDmJobDataSchema.safeParse(x);\n' +
           'retentionNotifyDmJobDataSchema.safeParse(x);\n' +
-          'catalogDriftAlertJobDataSchema.safeParse(x);\n'
+          'catalogDriftAlertJobDataSchema.safeParse(x);\n' +
+          'ttsRegenerateJobDataSchema.safeParse(x);\n'
       );
       mkdirSync(dirname(producerPath), { recursive: true });
       // The broadcast surface keys off ITS OWN producer test — keep it REAL in
@@ -148,6 +150,17 @@ describe('generateCoverageTopology', () => {
         "import { CatalogDriftChecker } from './CatalogDriftChecker.js';\nnew CatalogDriftChecker();\n"
       );
 
+      // The tts-regenerate surface keys off ITS OWN producer test (the real route).
+      const ttsProducerPath = join(
+        tmpRoot,
+        'services/api-gateway/src/routes/user/TtsRegenerateContract.producer.test.ts'
+      );
+      mkdirSync(dirname(ttsProducerPath), { recursive: true });
+      writeFileSync(
+        ttsProducerPath,
+        "import { handleTtsRegenerate } from './ttsRegenerate.js';\nhandleTtsRegenerate();\n"
+      );
+
       // Circular: the producer hand-rolls a payload, importing the SCHEMA but never
       // the real createJobChain. All three job surfaces must still gap.
       writeFileSync(
@@ -155,11 +168,27 @@ describe('generateCoverageTopology', () => {
         "import { llmGenerationJobDataSchema } from '@tzurot/common-types';\n"
       );
       const jobChainSurfaces = (root: string) =>
-        bullmqJobs(root).filter(s => s.consumer === 'ai-worker');
+        bullmqJobs(root).filter(
+          s => s.consumer === 'ai-worker' && s.schemaRef !== 'ttsRegenerateJobDataSchema'
+        );
       expect(jobChainSurfaces(tmpRoot).every(s => surfaceGap(s).length === 1)).toBe(true);
       // The broadcast surface (own real producer) stays covered throughout.
       expect(bullmqJobs(tmpRoot).find(s => s.consumer === 'bot-client')?.actualTiers).toHaveLength(
         1
+      );
+
+      // The tts-regenerate surface gaps on its OWN circular producer (schema import,
+      // no real route) even while the job-chain producer is real.
+      const ttsSurface = (root: string) =>
+        bullmqJobs(root).find(s => s.schemaRef === 'ttsRegenerateJobDataSchema');
+      expect(ttsSurface(tmpRoot)?.actualTiers).toHaveLength(1);
+      clearFileImportCache();
+      writeFileSync(ttsProducerPath, "import { x } from './somethingElse.js';\n");
+      expect(ttsSurface(tmpRoot)?.actualTiers).toHaveLength(0);
+      clearFileImportCache();
+      writeFileSync(
+        ttsProducerPath,
+        "import { handleTtsRegenerate } from './ttsRegenerate.js';\nhandleTtsRegenerate();\n"
       );
 
       // Contrast: import the real producer → the jobs are now covered. (Clear the

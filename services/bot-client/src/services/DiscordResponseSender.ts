@@ -6,7 +6,6 @@
  */
 
 import { type DMChannel, NewsChannel, TextChannel, ThreadChannel } from 'discord.js';
-import { DISCORD_LIMITS } from '@tzurot/common-types/constants/discord';
 import { type TypingChannel } from '@tzurot/common-types/types/discord-types';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { splitMessage } from '@tzurot/common-types/utils/discord';
@@ -14,11 +13,11 @@ import { createLogger } from '@tzurot/common-types/utils/logger';
 import { type WebhookManager } from '../utils/WebhookManager.js';
 import { redisService } from '../redis.js';
 import { appendFooterToChunks } from '../utils/appendFooterToChunks.js';
-import { buildBotAudioFilename } from '../utils/botAudioClassifier.js';
 import { classifyDmError, dmErrorCode } from '../utils/dmErrorClassifier.js';
 import { reportPersonaDmUndeliverable } from '../utils/retentionGatewayCalls.js';
 import { stripDmPrefix, toSendFailure } from './partialDelivery.js';
 import { buildResponseFooter, type ResponseFooterOptions } from './responseFooter.js';
+import { buildTtsAttachmentFile } from './ttsAttachment.js';
 
 const logger = createLogger('DiscordResponseSender');
 
@@ -229,18 +228,10 @@ export class DiscordResponseSender {
     }
   }
 
-  /** Fetch TTS audio files from Redis, if a key is provided.
-   *
-   * When the audio exceeds Discord's 8 MiB attachment limit, returns a tiny text
-   * attachment in its place so the user has a visible signal that voice was
-   * attempted but couldn't be delivered — rather than a silent drop where the
-   * text arrives without audio and the user assumes the bot is broken.
-   *
-   * The audio attachment filename encodes the bot's clientId and personality
-   * slug (`{clientId}-{slug}-{timestamp}.{ext}`) so the receive-side STT path
-   * can recognize forwards of our own TTS output and skip transcription —
-   * Discord's `MessageSnapshot` strips author metadata from forwards, but
-   * preserves attachment names. See `botAudioClassifier.ts` for full rationale.
+  /** Fetch TTS audio files from Redis, if a key is provided. Sizing,
+   *  over-size substitution and naming live in the shared
+   *  `buildTtsAttachmentFile` (ttsAttachment.ts) — the reattach path for
+   *  regenerated audio must produce byte-identical filename shapes.
    */
   private async fetchTTSFiles(
     ttsAudioKey: string | undefined,
@@ -256,44 +247,7 @@ export class DiscordResponseSender {
       logger.warn({ ttsAudioKey }, 'TTS audio expired or not found');
       return undefined;
     }
-    // Discord non-Nitro servers have an 8 MiB file upload limit. In the common case
-    // this never fires post-transcode (Opus at 64 kbps = ~17 min of speech under 8 MiB).
-    // The fallback attachment is for residual cases: transcoding disabled / failed,
-    // or text long enough to exceed the limit even compressed.
-    if (audioBuffer.length > DISCORD_LIMITS.FILE_UPLOAD_MAX_BYTES) {
-      const audioMb = (audioBuffer.length / (1024 * 1024)).toFixed(2);
-      logger.warn(
-        {
-          ttsAudioKey,
-          audioSize: audioBuffer.length,
-          audioMb,
-          limit: DISCORD_LIMITS.FILE_UPLOAD_MAX_BYTES,
-          contentType,
-        },
-        'TTS audio exceeds Discord file size limit, attaching over-size notice instead'
-      );
-      const notice = Buffer.from(
-        `Voice response was too long to attach (${audioMb} MB, Discord limit 8 MB).\n` +
-          `The text response was delivered successfully.`,
-        'utf-8'
-      );
-      return [{ attachment: notice, name: 'voice_omitted_too_long.txt' }];
-    }
     logger.debug({ ttsAudioKey, audioSize: audioBuffer.length, contentType }, 'TTS audio fetched');
-    // Determine file extension from content type. Voice-engine now returns Opus-in-Ogg
-    // (audio/ogg) by default; ElevenLabs returns MP3; both are compressed and typically
-    // fit well under 8 MiB. WAV fallback remains for the multi-chunk synthesis path.
-    const extension =
-      contentType === 'audio/mpeg' ? 'mp3' : contentType === 'audio/ogg' ? 'ogg' : 'wav';
-    // When the client identity isn't available (shouldn't happen post-login,
-    // but typed as optional on discord.js), fall back to the legacy `voice.{ext}`
-    // shape. The receive-side classifier won't recognize it, so a forward of
-    // such a message would re-transcribe — strictly safer than blocking the
-    // upload.
-    const name =
-      clientId !== undefined
-        ? buildBotAudioFilename({ clientId, personalitySlug, extension })
-        : `voice.${extension}`;
-    return [{ attachment: audioBuffer, name }];
+    return buildTtsAttachmentFile({ audioBuffer, contentType, personalitySlug, clientId });
   }
 }

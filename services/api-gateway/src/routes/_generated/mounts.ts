@@ -105,6 +105,7 @@ import { handleClearHistory, handleUndoHistory, handleGetHistoryStats, handleHar
 import { handleGetMessageReasoning } from '../user/historyReasoning.js';
 import { handleGetEditableMessage, handleCheckEditAssistantMessage, handleEditAssistantMessage } from '../user/historyEdit.js';
 import { handleCheckRerollAssistantMessage, handleRerollAssistantMessage, handleAbortRerollAssistantMessage } from '../user/historyReroll.js';
+import { handleTtsRegenerate } from '../user/ttsRegenerate.js';
 import { handleGetNsfwStatus, handleVerifyNsfw } from '../user/nsfw.js';
 import { handleListWalletKeys } from '../wallet/listKeys.js';
 import { handleSetWalletKey } from '../wallet/setKey.js';
@@ -247,6 +248,7 @@ export function mountUserRoutes(app: Express, deps: RouteDeps): void {
   app.post('/api/user/history/undo', requireUserAuth(), requireProvisionedUser(deps.prisma), handleUndoHistory(deps));
   app.get('/api/user/history/stats', requireUserAuth(), requireProvisionedUser(deps.prisma), handleGetHistoryStats(deps));
   app.delete('/api/user/history/hard-delete', requireUserAuth(), requireProvisionedUser(deps.prisma), handleHardDeleteHistory(deps));
+  app.post('/api/user/history/tts-regenerate', requireUserAuth(), requireProvisionedUser(deps.prisma), handleTtsRegenerate(deps));
   app.get('/api/user/nsfw', requireUserAuth(), requireProvisionedUser(deps.prisma), handleGetNsfwStatus(deps));
   app.post('/api/user/nsfw/verify', requireUserAuth(), requireProvisionedUser(deps.prisma), handleVerifyNsfw(deps));
   app.get('/api/user/wallet/list', requireUserAuth(), requireProvisionedUser(deps.prisma), handleListWalletKeys(deps));

@@ -44,6 +44,20 @@
       ]
     },
     {
+      "id": "api-gateway:ai-worker:tts-regenerate",
+      "kind": "bullmq-job",
+      "producer": "api-gateway",
+      "consumer": "ai-worker",
+      "schemaRef": "ttsRegenerateJobDataSchema",
+      "mechanism": "bullmq-contract",
+      "requiredTiers": [
+        "contract"
+      ],
+      "actualTiers": [
+        "contract"
+      ]
+    },
+    {
       "id": "api-gateway:bot-client:catalog-drift-alert",
       "kind": "bullmq-job",
       "producer": "api-gateway",
@@ -2695,6 +2709,20 @@
       "producer": "client",
       "consumer": "api-gateway",
       "schemaRef": "POST /wallet/test",
+      "mechanism": "route-conformance",
+      "requiredTiers": [
+        "component"
+      ],
+      "actualTiers": [
+        "component"
+      ]
+    },
+    {
+      "id": "client:api-gateway:ttsRegenerate",
+      "kind": "http-route",
+      "producer": "client",
+      "consumer": "api-gateway",
+      "schemaRef": "POST /history/tts-regenerate",
       "mechanism": "route-conformance",
       "requiredTiers": [
         "component"
