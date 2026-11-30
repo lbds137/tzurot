@@ -170,6 +170,9 @@ run_python_checks() {
 # so a cloud stamp cannot vouch for it. A new blocking check added to steps 4-11
 # must also run under `scripts.quality` or `pnpm test`, or be added to the stamped
 # arm, or a stamped push skips it silently.
+# The stamp is checked per pushed ref, but the file lists that decide the Python arm
+# (CHANGED_FILES, PYTHON_FILES) are diffed from HEAD, as in the full gate; pushing a ref
+# other than HEAD checks HEAD's changes.
 if [ "$CLOUD_VERDICT" = stamped ]; then
     echo "${GREEN}A green cloud suite run covered this exact tree - skipping build, lint, test and guard steps${NC}"
     echo "Running workflow-sync guard..."
