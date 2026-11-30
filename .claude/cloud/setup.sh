@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Cloud VM setup for Tzurot's test suite, run once by .claude/cloud/step0.md.
-# Ported from leket's .claude/cloud/setup.sh; the on-VM behavior of the Postgres,
-# Redis and apt steps below is not verified until the first cloud run.
+# Ported from leket's .claude/cloud/setup.sh. Verified as root on the Default cloud image by a
+# full cloud run with no FAILED/MISSING lines; the non-root (sudo) paths are unverified. The Postgres major is the installed server's
+# (/usr/lib/postgresql); 16 is the pgvector pin only when no server is installed before the install step.
 #
 # Node: the cloud Default environment's setup installs node 24 at /opt/node24; when
 # that is present and reports v24.x it is used as-is. Otherwise setup provisions a
@@ -114,7 +115,7 @@ echo "pnpm: $(pnpm --version 2>&1) (want ${pnpm_want%%+*})"
 
 # ---- env file -------------------------------------------------------------------------
 db_url=postgresql://tzurot:tzurot@localhost:5432/tzurot_integration_test   # the lane-a integration DB name
-tmp=$(mktemp "$envf.XXXXXX") || { echo "cloud setup: can't create a temp file beside $envf" >&2; exit 1; }
+tmp=$(mktemp "$envf.XXXXXX") || { rm -f "$envf"; echo "cloud setup: can't create a temp file beside $envf" >&2; exit 1; }
 { echo "# written by .claude/cloud/setup.sh; source before running repo tools"
   [ "$nodepathline" = : ] || echo "$nodepathline"
   echo "export LC_ALL=C.UTF-8"
@@ -123,7 +124,7 @@ tmp=$(mktemp "$envf.XXXXXX") || { echo "cloud setup: can't create a temp file be
   echo "export DATABASE_URL=$db_url"
   echo "export REDIS_URL=redis://localhost:6379"
   echo "export REDIS_IP_FAMILY=4"   # the VM has no IPv6
-} > "$tmp" && mv -f "$tmp" "$envf" || { rm -f "$tmp"; echo "cloud setup: can't write $envf" >&2; exit 1; }
+} > "$tmp" && mv -f "$tmp" "$envf" || { rm -f "$tmp" "$envf"; echo "cloud setup: can't write $envf" >&2; exit 1; }
 echo "user $(id -un) (uid $(id -u))"
 echo "== env file $envf"; cat "$envf"
 
@@ -163,7 +164,8 @@ apt_get() {
 }
 command -v redis-server >/dev/null || apt_get redis-server
 # pgvector's control file is the extension-availability probe (the Default env's setup normally installs it).
-ls /usr/share/postgresql/*/extension/vector.control >/dev/null 2>&1 || apt_get postgresql-16-pgvector
+pgmajor=$(ls /usr/lib/postgresql 2>/dev/null | sort -n | tail -n 1); pgmajor=${pgmajor:-16}   # pre-install pin
+ls /usr/share/postgresql/*/extension/vector.control >/dev/null 2>&1 || apt_get "postgresql-$pgmajor-pgvector"
 [ "$alog" = /dev/null ] || rm -f "$alog"
 
 echo "== redis"
@@ -174,22 +176,30 @@ if command -v redis-server >/dev/null; then
 fi
 
 echo "== postgres"
+# Postgres commands run as the postgres user: sudo -u when this is not root; su at root (sudo not needed there).
+as_postgres() {
+  if [ -n "$sudo" ]; then $sudo -u postgres sh -c "$1"; else su postgres -c "$1"; fi
+}
 if command -v pg_ctlcluster >/dev/null; then
-  pg_ctlcluster 16 main start 2>&1 || true   # already-running is not an error here; readiness is checked below
-  pgok=
-  for _ in 1 2 3 4 5 6 7 8 9 10; do
-    if su postgres -c "psql -tAc 'select 1'" >/dev/null 2>&1; then pgok=1; break; fi; sleep 1
-  done
-  if [ -z "$pgok" ]; then echo "install FAILED: postgres (cluster 16/main not accepting connections)"
+  pgmajor=$(ls /usr/lib/postgresql 2>/dev/null | sort -n | tail -n 1)
+  if [ -z "$pgmajor" ]; then echo "install FAILED: postgres (no server major under /usr/lib/postgresql)"
   else
-    su postgres -c "psql -tAc \"select 1 from pg_roles where rolname='tzurot'\"" | grep -q 1 \
-      || su postgres -c "psql -c \"CREATE ROLE tzurot LOGIN SUPERUSER PASSWORD 'tzurot'\"" \
-      || echo "install FAILED: postgres role tzurot"
-    su postgres -c "psql -tAc \"select 1 from pg_database where datname='tzurot_integration_test'\"" | grep -q 1 \
-      || su postgres -c "createdb -O tzurot tzurot_integration_test" \
-      || echo "install FAILED: postgres database tzurot_integration_test"
-    su postgres -c "psql -d tzurot_integration_test -c 'CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS citext'" \
-      || echo "install FAILED: postgres extensions vector/citext"
+    $sudo pg_ctlcluster "$pgmajor" main start 2>&1 || true   # already-running is not an error here; readiness is checked below
+    pgok=
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      if as_postgres "psql -tAc 'select 1'" >/dev/null 2>&1; then pgok=1; break; fi; sleep 1
+    done
+    if [ -z "$pgok" ]; then echo "install FAILED: postgres (cluster $pgmajor/main not accepting connections)"
+    else
+      as_postgres "psql -tAc \"select 1 from pg_roles where rolname='tzurot'\"" | grep -q 1 \
+        || as_postgres "psql -c \"CREATE ROLE tzurot LOGIN SUPERUSER PASSWORD 'tzurot'\"" \
+        || echo "install FAILED: postgres role tzurot"
+      as_postgres "psql -tAc \"select 1 from pg_database where datname='tzurot_integration_test'\"" | grep -q 1 \
+        || as_postgres "createdb -O tzurot tzurot_integration_test" \
+        || echo "install FAILED: postgres database tzurot_integration_test"
+      as_postgres "psql -d tzurot_integration_test -c 'CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS citext'" \
+        || echo "install FAILED: postgres extensions vector/citext"
+    fi
   fi
 fi
 
