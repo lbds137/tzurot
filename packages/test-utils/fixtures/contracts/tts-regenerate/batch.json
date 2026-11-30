@@ -1,0 +1,17 @@
+{
+  "name": "tts-regenerate",
+  "data": {
+    "requestId": "00000000-0000-4000-8000-000000000001",
+    "jobType": "tts-regenerate",
+    "responseDestination": {
+      "type": "api"
+    },
+    "text": "The edited voiced reply.",
+    "userId": "900000000000000091",
+    "personalityId": "8d4f2a88-0000-4000-8000-00000000f003",
+    "channelId": "123456789012345671"
+  },
+  "opts": {
+    "jobId": "tts-regenerate-00000000-0000-4000-8000-000000000001"
+  }
+}

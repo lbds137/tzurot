@@ -23,6 +23,8 @@ const EDITABLE_MESSAGE_ID = '800000000000000032';
 const EDITABLE_ROW_ID = '5c110000-0000-4000-8000-000000000002';
 const EDIT_MESSAGE_ID = '800000000000000033';
 const EDIT_ROW_ID = '5c110000-0000-4000-8000-000000000003';
+const TTS_REGEN_MESSAGE_ID = '800000000000000038';
+const TTS_REGEN_ROW_ID = '5c110000-0000-4000-8000-000000000008';
 const EDIT_CHECK_MESSAGE_ID = '800000000000000034';
 const EDIT_CHECK_ROW_ID = '5c110000-0000-4000-8000-000000000004';
 const REROLL_CHECK_MESSAGE_ID = '800000000000000035';
@@ -280,6 +282,30 @@ export const userResourceFixtures: Record<string, ConformanceEntry> = {
       content: 'Edited by the conformance harness.',
       discordMessageIds: [EDIT_MESSAGE_ID],
     },
+  },
+
+  ttsRegenerate: {
+    // Voice-DISABLED personality on purpose: the route's voice gate answers
+    // `{ status: 'skipped' }` BEFORE enqueueing, so the replay never touches
+    // the BullMQ wait (the harness's fake queue has no waitUntilFinished) and
+    // the response still parses through TtsRegenerateResponseSchema. The
+    // voice-ON path is covered by the route's unit/component tests.
+    seed: async ctx => {
+      const { id: personalityId } = await createPersonality(ctx, 'conf-history-tts-regen');
+      await ctx.prisma.conversationHistory.create({
+        data: {
+          id: TTS_REGEN_ROW_ID,
+          channelId: CHANNEL_SNOWFLAKE,
+          guildId: GUILD_SNOWFLAKE,
+          personalityId,
+          personaId: ctx.actorPersonaId,
+          role: 'assistant',
+          content: 'A conformance assistant turn to re-voice.',
+          discordMessageId: [TTS_REGEN_MESSAGE_ID],
+        },
+      });
+    },
+    body: { messageId: TTS_REGEN_MESSAGE_ID, channelId: CHANNEL_SNOWFLAKE },
   },
 
   checkRerollAssistantMessage: {

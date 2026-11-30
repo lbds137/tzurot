@@ -28,8 +28,8 @@ describe('no-tier-flag-branching', () => {
         code: 'if (isGuestMode) { useGuestRoute(); }',
       },
       {
-        // Allowlisted auth step
-        filename: 'services/ai-worker/src/jobs/handlers/pipeline/steps/AuthStep.ts',
+        // Allowlisted audio-provider key walk
+        filename: 'services/ai-worker/src/services/voice/audioProviderKeys.ts',
         code: 'const flag = route.isGuestMode ? "guest" : "member";',
       },
       {

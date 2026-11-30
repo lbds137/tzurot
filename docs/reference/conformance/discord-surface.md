@@ -1125,7 +1125,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/handlers/references/strategies/ReplyReferenceStrategy.ts | type | 2 |
 | services/bot-client/src/handlers/rerollResultHandler.ts | client | 2 |
 | services/bot-client/src/handlers/rerollResultHandler.ts | fetch | 1 |
-| services/bot-client/src/handlers/rerollResultHandler.ts | id | 4 |
+| services/bot-client/src/handlers/rerollResultHandler.ts | id | 6 |
 | services/bot-client/src/handlers/rerollResultHandler.ts | user | 3 |
 | services/bot-client/src/handlers/rerollResultHandler.ts | users | 1 |
 | services/bot-client/src/index.ts | author | 2 |
@@ -1844,6 +1844,15 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/liveTarget.ts | messages | 1 |
 | services/bot-client/src/utils/editResponse/liveTarget.ts | username | 1 |
 | services/bot-client/src/utils/editResponse/liveTarget.ts | webhookId | 2 |
+| services/bot-client/src/utils/editResponse/ttsRegen.ts | attachments | 1 |
+| services/bot-client/src/utils/editResponse/ttsRegen.ts | channels | 1 |
+| services/bot-client/src/utils/editResponse/ttsRegen.ts | edit | 1 |
+| services/bot-client/src/utils/editResponse/ttsRegen.ts | editMessage | 1 |
+| services/bot-client/src/utils/editResponse/ttsRegen.ts | fetch | 2 |
+| services/bot-client/src/utils/editResponse/ttsRegen.ts | id | 1 |
+| services/bot-client/src/utils/editResponse/ttsRegen.ts | messages | 1 |
+| services/bot-client/src/utils/editResponse/ttsRegen.ts | type | 1 |
+| services/bot-client/src/utils/editResponse/ttsRegen.ts | user | 1 |
 | services/bot-client/src/utils/embedComponents.ts | color | 1 |
 | services/bot-client/src/utils/embedImageExtractor.ts | image | 2 |
 | services/bot-client/src/utils/embedImageExtractor.ts | proxyURL | 2 |
@@ -2394,6 +2403,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/liveTarget.ts | ChannelType.GuildText | 1 |
 | services/bot-client/src/utils/editResponse/liveTarget.ts | ChannelType.PrivateThread | 1 |
 | services/bot-client/src/utils/editResponse/liveTarget.ts | ChannelType.PublicThread | 1 |
+| services/bot-client/src/utils/editResponse/ttsRegen.ts | ChannelType.DM | 1 |
 | services/bot-client/src/utils/embedComponents.ts | ComponentType.Container | 1 |
 | services/bot-client/src/utils/embedComponents.ts | ComponentType.MediaGallery | 1 |
 | services/bot-client/src/utils/embedComponents.ts | ComponentType.Section | 1 |
@@ -3150,6 +3160,8 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/dashboard/truncationGate/entityEditFlow.ts | flags | 2 |
 | services/bot-client/src/utils/editResponse/discordEdit.ts | allowedMentions | 3 |
 | services/bot-client/src/utils/editResponse/discordEdit.ts | content | 2 |
+| services/bot-client/src/utils/editResponse/ttsRegen.ts | allowedMentions | 1 |
+| services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/maintenanceResponses.ts | content | 1 |
 | services/bot-client/src/utils/maintenanceResponses.ts | flags | 1 |
 | services/bot-client/src/utils/messageCharacterLookup.ts | content | 1 |
@@ -3219,6 +3231,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/deployCommands.ts | body | 2 |
 | services/bot-client/src/utils/editResponse/discordEdit.ts | * | 1 |
 | services/bot-client/src/utils/editResponse/discordEdit.ts | attachments | 1 |
+| services/bot-client/src/utils/editResponse/ttsRegen.ts | attachments | 1 |
 | services/bot-client/src/utils/modal/toolkit.ts | CheckboxBuilder | 1 |
 | services/bot-client/src/utils/modal/toolkit.ts | CheckboxGroupBuilder | 1 |
 | services/bot-client/src/utils/modal/toolkit.ts | CheckboxGroupOptionBuilder | 1 |
@@ -3248,5 +3261,9 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/discordEdit.ts | content | 2 |
 | services/bot-client/src/utils/editResponse/discordEdit.ts | threadId | 3 |
 | services/bot-client/src/utils/editResponse/discordEdit.ts | username | 1 |
+| services/bot-client/src/utils/editResponse/ttsRegen.ts | allowedMentions | 1 |
+| services/bot-client/src/utils/editResponse/ttsRegen.ts | attachments | 1 |
+| services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
+| services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3179 entries across 7329 sites.
+Total: 3196 entries across 7349 sites.

@@ -5,8 +5,8 @@ import type { Rule } from 'eslint';
  * conditional expressions (single-sourced here; `eslint.config.js` enables
  * `@tzurot/no-tier-flag-branching` across every .ts file under
  * services/ai-worker/src/ and delegates per-file exemptions to this list):
- * - Auth resolution & tier seam entry points (`ProviderRouter`, `AuthStep`)
- * - Non-tier UI / telemetry / audio-key plumbing (`AIJobProcessor`, `describeImageWithFallback`)
+ * - Auth resolution & tier seam entry points (`ProviderRouter`)
+ * - Non-tier UI / telemetry / audio-key plumbing (`AIJobProcessor`, `audioProviderKeys`, `describeImageWithFallback`)
  * - Tier-keyed vision selection & cross-provider vision auth (`VisionProcessor`, `visionAuthResolver` — pipeline callers pass `effectiveTier === 'free'`, so degraded-to-system BYOK and `'none'` routes select free vision)
  *
  * Known syntactic limitation: aliasing (`const flag = opts.isGuestMode; if (flag) ...`
@@ -17,7 +17,7 @@ import type { Rule } from 'eslint';
  */
 export const DEFAULT_TIER_FLAG_ALLOWLIST: readonly string[] = [
   'services/ai-worker/src/services/ProviderRouter.ts', // -- upstream route resolution produces isGuestMode before the effectiveTier seam runs
-  'services/ai-worker/src/jobs/handlers/pipeline/steps/AuthStep.ts', // -- audio-provider BYOK admission guard (!result.isGuestMode on ElevenLabs/Mistral lookups, independent of LLM tier)
+  'services/ai-worker/src/services/voice/audioProviderKeys.ts', // -- audio-provider BYOK admission guard (!result.isGuestMode on ElevenLabs/Mistral lookups, independent of LLM tier)
   'services/ai-worker/src/jobs/AIJobProcessor.ts', // -- usage-row byok telemetry column derivation (deriveByok) and audio-job key guard, not model/floor tiering
   'services/ai-worker/src/services/multimodal/VisionProcessor.ts', // -- tier-keyed vision model selection (selectVisionModel) and error-message copy discriminator (deriveApiKeySource); pipeline callers pass effectiveTier === 'free'
   'services/ai-worker/src/services/multimodal/describeImageWithFallback.ts', // -- vision fallback walk receives effectiveTier === 'free' from pipeline callers and checks VisionConfig.isGuestMode for piggyback reactor

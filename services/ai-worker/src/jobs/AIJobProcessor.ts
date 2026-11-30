@@ -22,6 +22,7 @@ import {
   type LLMGenerationJobData,
   type AudioTranscriptionResult,
   type ImageDescriptionResult,
+  type TtsRegenerateJobData,
 } from '@tzurot/common-types/types/jobs';
 import { type LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
 import {
@@ -48,6 +49,7 @@ import { redisService, shapesFetchGate } from '../redis.js';
 import { cleanupOldJobResults } from './CleanupJobResults.js';
 import { processAudioTranscriptionJob } from './AudioTranscriptionJob.js';
 import { processImageDescriptionJob } from './ImageDescriptionJob.js';
+import { processTtsRegenerateJob } from './handlers/TtsRegenerateJob.js';
 import { LLMGenerationHandler } from './handlers/LLMGenerationHandler.js';
 import { processShapesImportJob } from './ShapesImportJob.js';
 import { processShapesExportJob } from './ShapesExportJob.js';
@@ -116,6 +118,7 @@ export class AIJobProcessor {
   private configResolver: LlmConfigResolver;
   private ttsConfigResolver: TtsConfigResolver;
   private sttResolver: SttResolver;
+  private cascadeResolver?: ConfigCascadeResolver;
 
   constructor(options: AIJobProcessorOptions) {
     const {
@@ -165,6 +168,10 @@ export class AIJobProcessor {
     // config provider directly — no cross-resolver dependency required.
     this.sttResolver = sttResolver ?? new SttResolver(prisma);
 
+    // Kept on the processor so the TTS-regenerate wrapper can hand the job the
+    // same cascade the generation pipeline resolved its overrides with.
+    this.cascadeResolver = cascadeResolver;
+
     this.llmGenerationHandler = new LLMGenerationHandler(
       this.ragService,
       prisma,
@@ -210,6 +217,13 @@ export class AIJobProcessor {
       return this.processAudioTranscriptionJobWrapper(job as Job<AudioTranscriptionJobData>);
     } else if ((jobType as string) === 'image-description') {
       return this.processImageDescriptionJobWrapper(job as Job<ImageDescriptionJobData>);
+    } else if ((jobType as string) === 'tts-regenerate') {
+      return processTtsRegenerateJob(job as Job<TtsRegenerateJobData>, {
+        prisma: this.prisma,
+        ttsConfigResolver: this.ttsConfigResolver,
+        apiKeyResolver: this.apiKeyResolver,
+        cascadeResolver: this.cascadeResolver,
+      });
     } else if ((jobType as string) === 'llm-generation') {
       return this.processLLMGenerationJob(job as Job<LLMGenerationJobData>);
     } else {

@@ -54,6 +54,10 @@ import {
   VerifyNsfwResponseSchema,
 } from '@tzurot/common-types/schemas/api/nsfw';
 import { UsagePeriodSchema, UsageStatsSchema } from '@tzurot/common-types/schemas/api/usage';
+import {
+  TtsRegenerateRequestSchema,
+  TtsRegenerateResponseSchema,
+} from '@tzurot/common-types/schemas/api/tts-regenerate';
 import { GetVoiceResolutionResponseSchema } from '@tzurot/common-types/schemas/api/voice-resolution';
 import {
   ClearVoicesResponseSchema,
@@ -334,6 +338,26 @@ export const userResourceRoutes = {
     id: 'hardDeleteHistory',
     input: HardDeleteHistorySchema,
     output: HardDeleteHistoryResponseSchema,
+    requiresProvisionedUser: true,
+  },
+
+  // Regenerates a character reply's TTS voice audio from the stored (edited)
+  // text after an Edit Response or Reroll. The caller sends the primary stored
+  // Discord message id plus the reply's channel id (channel-scoped voice mode);
+  // the gateway derives owner scope, personality, and the
+  // stored text server-side. Voice-off → `{ status: 'skipped' }`, no bill.
+  // Deliberately NO route-level timeoutMs: the handler long-polls a BullMQ
+  // TTS job (TTS's worst case ~300s), far past the manifest's 60s timeoutMs
+  // cap — the caller (bot-client's requestTtsRegeneration) reaches it via a
+  // raw-fetch helper carrying GATEWAY_TIMEOUTS.TTS_REGENERATE, the same
+  // sanctioned long-poll shape as the internal transcribe route.
+  ttsRegenerate: {
+    audience: 'user',
+    method: 'post',
+    path: '/history/tts-regenerate',
+    id: 'ttsRegenerate',
+    input: TtsRegenerateRequestSchema,
+    output: TtsRegenerateResponseSchema,
     requiresProvisionedUser: true,
   },
 
