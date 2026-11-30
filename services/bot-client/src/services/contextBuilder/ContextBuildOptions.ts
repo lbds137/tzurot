@@ -45,8 +45,17 @@ export interface ContextBuildOptions {
   /**
    * Discord message ids to drop from the live extended-context fetch (weigh-in
    * reroll: the reply being replaced still exists on Discord while the new one
-   * is generated). A triggered fetch needs none: its `before` cut already
-   * excludes the old reply.
+   * is generated). Belt-and-braces for a weigh-in reroll: its `liveFetchBefore`
+   * cut already excludes the reply being replaced. A triggered fetch needs
+   * none: its `before` cut excludes the old reply too.
    */
   excludeDiscordMessageIds?: string[];
+  /**
+   * Discord message id the live extended-context fetch reads BEFORE, applied
+   * only when `isWeighInMode` is true (weigh-in reroll: its old reply's earliest
+   * chunk, so nothing posted after that reply reaches the model; plain weigh-in
+   * without it: unbounded). Chat mode ignores this field and always reads before
+   * the trigger message. The same id bounds the opportunistic sync.
+   */
+  liveFetchBefore?: string;
 }

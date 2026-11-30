@@ -8,15 +8,18 @@
  *   message fetched from Discord, with the trigger ROW's stored content as the
  *   turn text. The trigger is never re-persisted.
  * - **No trigger** (a weigh-in reply): the same synthetic anchor a weigh-in
- *   uses, plus the old reply's Discord ids so the live fetch does not hand the
- *   reply being replaced to the model.
+ *   uses, with the live fetch and the worker's history read bounded before the
+ *   old reply's earliest chunk, so the reroll sees the channel as it stood when
+ *   that reply was posted (the old reply's ids are still excluded as
+ *   belt-and-braces).
  *
  * Both run as the persona owner (`resolveRerollTurnUser`) so billing and persona
  * resolution follow the turn owner even when the bot owner clicks. The shared
  * characterTurn helpers are reused as-is; this module only orchestrates.
  */
 
-import type { MessageContextMenuCommandInteraction, User } from 'discord.js';
+import { SnowflakeUtil, type MessageContextMenuCommandInteraction, type User } from 'discord.js';
+import { filterValidDiscordIds } from '@tzurot/common-types/constants/discord';
 import { isTypingChannel, type TypingChannel } from '@tzurot/common-types/types/discord-types';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { createLogger } from '@tzurot/common-types/utils/logger';
@@ -54,6 +57,48 @@ export type RerollTurnOutcome =
 
 function refused(message: string | null): RerollTurnOutcome {
   return { kind: 'refused', message };
+}
+
+/**
+ * The old reply's earliest chunk: the numerically smallest valid snowflake.
+ * Index 0 is not assumed earliest, since a prior reroll can append chunks.
+ * Null when no id is a valid snowflake.
+ */
+function earliestSnowflake(ids: readonly string[]): string | null {
+  const valid = filterValidDiscordIds([...ids]);
+  if (valid.length === 0) {
+    return null;
+  }
+  return valid.reduce((min, id) => (BigInt(id) < BigInt(min) ? id : min));
+}
+
+/**
+ * The cut that keeps a reroll from reading anything newer than the reply it
+ * replaces. A triggered reroll cuts the worker's history read at the trigger
+ * (its live fetch is already bounded by the trigger anchor). A weigh-in reroll
+ * cuts both the live fetch and the history read at the old reply's earliest
+ * chunk; with no valid reply id it stays unbounded and says so.
+ */
+function rerollBounds(preflight: RerollPreflight): {
+  fetch: { liveFetchBefore?: string };
+  history: { historyBefore?: string };
+} {
+  const { trigger } = preflight;
+  if (trigger !== null) {
+    return { fetch: {}, history: { historyBefore: trigger.createdAt } };
+  }
+  const replyBefore = earliestSnowflake(preflight.discordMessageIds);
+  if (replyBefore === null) {
+    logger.warn(
+      { rowId: preflight.rowId },
+      'Weigh-in reroll has no valid reply id; context is unbounded'
+    );
+    return { fetch: {}, history: {} };
+  }
+  return {
+    fetch: { liveFetchBefore: replyBefore },
+    history: { historyBefore: new Date(SnowflakeUtil.timestampFrom(replyBefore)).toISOString() },
+  };
 }
 
 /**
@@ -149,6 +194,7 @@ export async function submitRerollTurn(input: {
   }
 
   const isWeighInMode = trigger === null;
+  const bounds = rerollBounds(preflight);
   // A personal turn that ran under the requester's `/memory incognito` session
   // keeps its persona and only skips the memory write; every other incognito
   // reply (an anonymous summon, or a row with no recorded kind) reruns
@@ -164,7 +210,11 @@ export async function submitRerollTurn(input: {
       botUserId,
       overrideUser: turnUser,
       ...(isWeighInMode
-        ? { isWeighInMode: true, excludeDiscordMessageIds: preflight.discordMessageIds }
+        ? {
+            isWeighInMode: true,
+            excludeDiscordMessageIds: preflight.discordMessageIds,
+            ...bounds.fetch,
+          }
         : {}),
       incognito: anonymous,
     }
@@ -184,7 +234,7 @@ export async function submitRerollTurn(input: {
   context.reroll = {
     rowId: preflight.rowId,
     attemptId,
-    ...(trigger !== null ? { historyBefore: trigger.createdAt } : {}),
+    ...bounds.history,
     ...(sessionIncognito ? { skipMemoryWrite: true } : {}),
   };
 

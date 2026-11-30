@@ -87,6 +87,11 @@ function makePreflight(overrides: Partial<RerollPreflight> = {}): RerollPrefligh
   } satisfies RerollPreflight;
 }
 
+/** Snowflake creation time, derived by hand (Discord epoch + id >> 22) so it is independent of discord.js. */
+function snowflakeIso(id: string): string {
+  return new Date(Number((BigInt(id) >> 22n) + 1420070400000n)).toISOString();
+}
+
 type SubmitArgs = Omit<Parameters<typeof submitRerollTurn>[0], 'incognito'> & {
   incognito?: boolean;
 };
@@ -173,6 +178,7 @@ describe('submitRerollTurn', () => {
     const options = mocks.buildContext.mock.calls[0][3] as Record<string, unknown>;
     expect(options.isWeighInMode).toBeUndefined();
     expect(options.excludeDiscordMessageIds).toBeUndefined();
+    expect(options).not.toHaveProperty('liveFetchBefore');
   });
 
   it('seam: the job context is what buildContext returned plus only reroll, trigger id and incognito', async () => {
@@ -372,7 +378,7 @@ describe('submitRerollTurn', () => {
     );
   });
 
-  it('weigh-in reroll: synthetic anchor, owner identity, excludes the old reply ids, no historyBefore', async () => {
+  it('weigh-in reroll: synthetic anchor, owner identity, excludes the old reply ids, bounds history at the old reply', async () => {
     const fetch = vi.fn();
     const preflight = makePreflight({ trigger: null, incognito: true });
 
@@ -395,8 +401,69 @@ describe('submitRerollTurn', () => {
       })
     );
     const submitted = mocks.generate.mock.calls[0][1] as { reroll: unknown; isWeighIn: boolean };
-    expect(submitted.reroll).toEqual({ rowId: 'row-1', attemptId: 'attempt-2' });
+    expect(submitted.reroll).toEqual({
+      rowId: 'row-1',
+      attemptId: 'attempt-2',
+      historyBefore: snowflakeIso('222222222222222222'),
+    });
     expect(submitted.isWeighIn).toBe(true);
+  });
+
+  it('weigh-in reroll passes the old reply earliest chunk as liveFetchBefore', async () => {
+    await submit({
+      interaction: makeInteraction(makeChannel(vi.fn())),
+      preflight: makePreflight({ trigger: null }),
+      personality,
+      attemptId: 'attempt-2',
+    });
+
+    expect(mocks.buildContext.mock.calls[0][3]).toEqual(
+      expect.objectContaining({ liveFetchBefore: '222222222222222222' })
+    );
+  });
+
+  it('weigh-in reroll sets context.reroll.historyBefore to the old reply snowflake time', async () => {
+    await submit({
+      interaction: makeInteraction(makeChannel(vi.fn())),
+      preflight: makePreflight({ trigger: null }),
+      personality,
+      attemptId: 'attempt-2',
+    });
+
+    const submitted = mocks.generate.mock.calls[0][1] as { reroll: { historyBefore?: string } };
+    expect(submitted.reroll.historyBefore).toBe(snowflakeIso('222222222222222222'));
+  });
+
+  it('weigh-in reroll takes the numerically smallest id, not index 0', async () => {
+    await submit({
+      interaction: makeInteraction(makeChannel(vi.fn())),
+      preflight: makePreflight({
+        trigger: null,
+        discordMessageIds: ['333333333333333333', '222222222222222222'],
+      }),
+      personality,
+      attemptId: 'attempt-2',
+    });
+
+    expect(mocks.buildContext.mock.calls[0][3]).toEqual(
+      expect.objectContaining({ liveFetchBefore: '222222222222222222' })
+    );
+    const submitted = mocks.generate.mock.calls[0][1] as { reroll: { historyBefore?: string } };
+    expect(submitted.reroll.historyBefore).toBe(snowflakeIso('222222222222222222'));
+  });
+
+  it('weigh-in reroll with no valid reply id stays unbounded but still submits', async () => {
+    const outcome = await submit({
+      interaction: makeInteraction(makeChannel(vi.fn())),
+      preflight: makePreflight({ trigger: null, discordMessageIds: ['not-a-snowflake'] }),
+      personality,
+      attemptId: 'attempt-2',
+    });
+
+    expect(outcome).toEqual({ kind: 'submitted', attemptId: 'attempt-2' });
+    expect(mocks.buildContext.mock.calls[0][3]).not.toHaveProperty('liveFetchBefore');
+    const submitted = mocks.generate.mock.calls[0][1] as { reroll: object };
+    expect(submitted.reroll).not.toHaveProperty('historyBefore');
   });
 
   it('tracks the job as a reroll with the attempt, row and preflight', async () => {

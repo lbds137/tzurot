@@ -1122,6 +1122,79 @@ describe('MessageContextBuilder', () => {
       );
     });
 
+    it('weigh-in with liveFetchBefore reads before that id (reroll bound)', async () => {
+      mockFetchRecentMessages.mockResolvedValue({
+        messages: [],
+        fetchedCount: 0,
+        keptCount: 0,
+      });
+      mockExtractReferencesWithReplacement.mockResolvedValue({
+        rawReferences: [],
+        updatedContent: 'hi',
+      });
+      mockResolveAllMentions.mockReturnValue({
+        processedContent: 'hi',
+        mentionedUsers: [],
+        mentionedChannels: [],
+        mentionedRoles: [],
+      });
+
+      await builder.buildContext(mockMessage, mockPersonality, 'hi', {
+        extendedContext: {
+          maxMessages: 20,
+          maxAge: null,
+          maxImages: 0,
+          sources: { maxMessages: 'personality', maxAge: 'personality', maxImages: 'personality' },
+        },
+        botUserId: 'bot-123',
+        isWeighInMode: true,
+        liveFetchBefore: '222222222222222222',
+      });
+
+      expect(mockFetchRecentMessages).toHaveBeenCalledWith(
+        mockMessage.channel,
+        expect.objectContaining({ before: '222222222222222222' })
+      );
+    });
+
+    it('chat mode ignores liveFetchBefore: fetch and sync both anchor on the trigger message', async () => {
+      mockFetchRecentMessages.mockResolvedValue({
+        messages: [],
+        fetchedCount: 0,
+        keptCount: 0,
+      });
+      mockExtractReferencesWithReplacement.mockResolvedValue({
+        rawReferences: [],
+        updatedContent: 'hi',
+      });
+      mockResolveAllMentions.mockReturnValue({
+        processedContent: 'hi',
+        mentionedUsers: [],
+        mentionedChannels: [],
+        mentionedRoles: [],
+      });
+
+      await builder.buildContext(mockMessage, mockPersonality, 'hi', {
+        extendedContext: {
+          maxMessages: 20,
+          maxAge: null,
+          maxImages: 0,
+          sources: { maxMessages: 'personality', maxAge: 'personality', maxImages: 'personality' },
+        },
+        botUserId: 'bot-123',
+        liveFetchBefore: '222222222222222222',
+      });
+
+      expect(mockFetchRecentMessages).toHaveBeenCalledWith(
+        mockMessage.channel,
+        expect.objectContaining({ before: mockMessage.id })
+      );
+      expect(mockFetchRecentMessages).not.toHaveBeenCalledWith(
+        mockMessage.channel,
+        expect.objectContaining({ before: '222222222222222222' })
+      );
+    });
+
     it('builds a usable context from a field-only anchor (empty-channel weigh-in synthetic)', async () => {
       // Locks the `createSyntheticWeighInAnchor` (chat.ts) field-only contract:
       // buildContext must work given an anchor that exposes only FIELDS (no
@@ -1239,7 +1312,10 @@ describe('MessageContextBuilder', () => {
     });
 
     describe('opportunistic sync anchor (observedBefore)', () => {
-      const runWithRawMessages = async (isWeighInMode: boolean): Promise<void> => {
+      const runWithRawMessages = async (
+        isWeighInMode: boolean,
+        liveFetchBefore?: string
+      ): Promise<void> => {
         const rawMessages = new Collection<string, never>();
         mockFetchRecentMessages.mockResolvedValue({
           messages: [
@@ -1282,8 +1358,20 @@ describe('MessageContextBuilder', () => {
           },
           botUserId: 'bot-123',
           isWeighInMode,
+          ...(liveFetchBefore !== undefined ? { liveFetchBefore } : {}),
         });
       };
+
+      it('chat mode ignores liveFetchBefore for the sync anchor too', async () => {
+        await runWithRawMessages(false, '222222222222222222');
+
+        expect(mockSyncWithDatabase).toHaveBeenCalledWith(
+          expect.any(Collection),
+          mockMessage.channel.id,
+          mockPersonality.id,
+          mockMessage.id
+        );
+      });
 
       it('passes the trigger message id as the anchor in bounded (chat) mode', async () => {
         await runWithRawMessages(false);
@@ -1304,6 +1392,17 @@ describe('MessageContextBuilder', () => {
           mockMessage.channel.id,
           mockPersonality.id,
           undefined
+        );
+      });
+
+      it('passes the reroll bound as the anchor in weigh-in reroll mode', async () => {
+        await runWithRawMessages(true, '222222222222222222');
+
+        expect(mockSyncWithDatabase).toHaveBeenCalledWith(
+          expect.any(Collection),
+          mockMessage.channel.id,
+          mockPersonality.id,
+          '222222222222222222'
         );
       });
     });
