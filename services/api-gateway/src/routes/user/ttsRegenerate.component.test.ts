@@ -171,6 +171,7 @@ describe('tts-regenerate route (component, PGLite)', () => {
       userId,
       // No path params: the route is POST /history/tts-regenerate, id + channel ride the body.
       body: { messageId, channelId: CHANNEL_ID },
+      headers: {},
       query: {},
     } as unknown as AuthenticatedRequest;
     const json = vi.fn().mockReturnThis();

@@ -600,6 +600,7 @@ describe('transcribe — transient-network retry', () => {
 describe('requestTtsRegeneration', () => {
   const USER = { id: '900000000000000001', username: 'Lila Ü', displayName: 'Lila ✨', bot: false };
   const REQUEST = { messageId: '444444444444444444', channelId: '123456789012345671' };
+  const REQUEST_ID = '5b1c0f7e-3a52-4d0e-9a39-0d2f6c1b7a10';
   // Captured at import time: the module builds its dispatcher once.
   const dispatcherOptions = undiciMocks.agentOptions[0] as {
     headersTimeout: number;
@@ -618,7 +619,9 @@ describe('requestTtsRegeneration', () => {
   it('posts the request body with forwarded-identity headers to the regen route', async () => {
     respond({ ok: true, body: { status: 'skipped' } });
 
-    await expect(requestTtsRegeneration(USER, REQUEST)).resolves.toEqual({ status: 'skipped' });
+    await expect(requestTtsRegeneration(USER, REQUEST, REQUEST_ID)).resolves.toEqual({
+      status: 'skipped',
+    });
 
     expect(undiciMocks.fetch).toHaveBeenCalledTimes(1);
     const [url, init] = undiciMocks.fetch.mock.calls[0];
@@ -627,7 +630,7 @@ describe('requestTtsRegeneration', () => {
     expect(JSON.parse(init.body)).toEqual(REQUEST);
     expect(init.headers).toMatchObject({
       'X-Service-Auth': 'test-secret',
-      'X-Request-ID': expect.stringMatching(/^[0-9a-f-]{36}$/),
+      'X-Request-ID': REQUEST_ID,
       'X-User-Id': USER.id,
       'X-User-Username': encodeURIComponent(USER.username),
       'X-User-DisplayName': encodeURIComponent(USER.displayName),
@@ -644,13 +647,13 @@ describe('requestTtsRegeneration', () => {
     };
     respond({ ok: true, body });
 
-    await expect(requestTtsRegeneration(USER, REQUEST)).resolves.toEqual(body);
+    await expect(requestTtsRegeneration(USER, REQUEST, REQUEST_ID)).resolves.toEqual(body);
   });
 
   it('throws on a non-2xx without echoing the response body', async () => {
     respond({ ok: false, status: 504, text: 'secret upstream detail' });
 
-    const error = await requestTtsRegeneration(USER, REQUEST).catch((e: Error) => e);
+    const error = await requestTtsRegeneration(USER, REQUEST, REQUEST_ID).catch((e: Error) => e);
 
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).message).toContain('504');
@@ -660,7 +663,7 @@ describe('requestTtsRegeneration', () => {
   it('throws when the response does not match the contract', async () => {
     respond({ ok: true, body: { status: 'regenerated' } });
 
-    await expect(requestTtsRegeneration(USER, REQUEST)).rejects.toThrow(
+    await expect(requestTtsRegeneration(USER, REQUEST, REQUEST_ID)).rejects.toThrow(
       'did not match its contract'
     );
   });
@@ -673,7 +676,7 @@ describe('requestTtsRegeneration', () => {
       const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(realSignal);
       respond({ ok: true, body: { status: 'skipped' } });
 
-      await requestTtsRegeneration(USER, REQUEST);
+      await requestTtsRegeneration(USER, REQUEST, REQUEST_ID);
 
       expect(timeoutSpy).toHaveBeenCalledWith(GATEWAY_TIMEOUTS.TTS_REGENERATE);
       const signal = undiciMocks.fetch.mock.calls[0][1].signal as AbortSignal;
@@ -685,7 +688,7 @@ describe('requestTtsRegeneration', () => {
     it('passes a dispatcher whose socket timeouts outlast the abort budget', async () => {
       respond({ ok: true, body: { status: 'skipped' } });
 
-      await requestTtsRegeneration(USER, REQUEST);
+      await requestTtsRegeneration(USER, REQUEST, REQUEST_ID);
 
       const init = undiciMocks.fetch.mock.calls[0][1];
       // The dispatcher in the call is the one built with the raised timeouts.

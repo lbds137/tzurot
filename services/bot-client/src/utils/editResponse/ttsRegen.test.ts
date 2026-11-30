@@ -14,6 +14,18 @@ import { ChannelType, type ModalSubmitInteraction } from 'discord.js';
 const mockRequestTtsRegeneration = vi.hoisted(() => vi.fn());
 const mockGetTTSAudio = vi.hoisted(() => vi.fn());
 const mockReplySpec = vi.hoisted(() => vi.fn());
+const mockLoggerInfo = vi.hoisted(() => vi.fn());
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+vi.mock('@tzurot/common-types/utils/logger', async () => {
+  const actual = await vi.importActual<typeof import('@tzurot/common-types/utils/logger')>(
+    '@tzurot/common-types/utils/logger'
+  );
+  return {
+    ...actual,
+    createLogger: () => ({ debug: vi.fn(), info: mockLoggerInfo, warn: vi.fn(), error: vi.fn() }),
+  };
+});
 
 vi.mock('../gatewayServiceCalls.js', () => ({
   requestTtsRegeneration: mockRequestTtsRegeneration,
@@ -108,10 +120,35 @@ describe('regenerateTtsForEditedReply', () => {
     await regenerateTtsForEditedReply(makeInteraction(), CONTEXT);
 
     expect(mockRequestTtsRegeneration).toHaveBeenCalledTimes(1);
-    expect(mockRequestTtsRegeneration).toHaveBeenCalledWith(USER, {
-      messageId: '444444444444444444',
-      channelId: '123456789012345671',
-    });
+    expect(mockRequestTtsRegeneration).toHaveBeenCalledWith(
+      USER,
+      { messageId: '444444444444444444', channelId: '123456789012345671' },
+      expect.stringMatching(UUID_RE)
+    );
+  });
+
+  it('passes the SAME minted request id to the gateway call and its log lines', async () => {
+    mockRequestTtsRegeneration.mockResolvedValue({ status: 'skipped' });
+
+    await regenerateTtsForEditedReply(makeInteraction(), CONTEXT);
+
+    const sentId = mockRequestTtsRegeneration.mock.calls[0][2] as string;
+    expect(sentId).toMatch(UUID_RE);
+    expect(mockLoggerInfo).toHaveBeenCalledWith(
+      expect.objectContaining({ requestId: sentId }),
+      'TTS regeneration skipped (voice off)'
+    );
+  });
+
+  it('mints a fresh request id per regeneration', async () => {
+    mockRequestTtsRegeneration.mockResolvedValue({ status: 'skipped' });
+
+    await regenerateTtsForEditedReply(makeInteraction(), CONTEXT);
+    await regenerateTtsForEditedReply(makeInteraction(), CONTEXT);
+
+    expect(mockRequestTtsRegeneration.mock.calls[0][2]).not.toBe(
+      mockRequestTtsRegeneration.mock.calls[1][2]
+    );
   });
 
   it('resolves silently on skipped (no reply, no redis read)', async () => {

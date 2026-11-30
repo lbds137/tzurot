@@ -76,6 +76,7 @@ describe('handleTtsRegenerate', () => {
   const USER_REQ = {
     userId: 'user-1',
     body: { messageId: 'msg-1', channelId: CHANNEL_ID },
+    headers: {},
   } as never;
 
   it('answers serviceUnavailable when the BullMQ queue is not wired', async () => {
@@ -152,7 +153,7 @@ describe('handleTtsRegenerate', () => {
   });
 
   it('rejects a body without a valid channelId before any lookup or enqueue', async () => {
-    const req = { userId: 'user-1', body: { messageId: 'msg-1' } } as never;
+    const req = { userId: 'user-1', headers: {}, body: { messageId: 'msg-1' } } as never;
 
     await handleTtsRegenerate(makeDeps())(req, {} as never, vi.fn());
 
@@ -224,6 +225,42 @@ describe('handleTtsRegenerate', () => {
     });
     expect(resolveOverrides).toHaveBeenCalledWith('author-9', 'pers-1', CHANNEL_ID);
     expect(mocks.addValidatedJob.mock.calls[0][2].userId).toBe('author-9');
+  });
+
+  describe('X-Request-ID correlation', () => {
+    const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+    const SUPPLIED = '5b1c0f7e-3a52-4d0e-9a39-0d2f6c1b7a10';
+
+    async function enqueueWithHeader(header: unknown) {
+      mocks.addValidatedJob.mockResolvedValue(
+        makeJob({ status: 'regenerated', key: 'k', contentType: 'audio/ogg' })
+      );
+      const req = {
+        userId: 'user-1',
+        headers: { 'x-request-id': header },
+        body: { messageId: 'msg-1', channelId: CHANNEL_ID },
+      } as never;
+      await handleTtsRegenerate(makeDeps())(req, {} as never, vi.fn());
+      const [, , jobData, opts] = mocks.addValidatedJob.mock.calls[0];
+      return { jobData, opts };
+    }
+
+    it('adopts a valid UUID header as the job requestId and the jobId suffix', async () => {
+      const { jobData, opts } = await enqueueWithHeader(SUPPLIED);
+
+      expect(jobData.requestId).toBe(SUPPLIED);
+      expect(opts.jobId).toBe(`tts-regenerate-${SUPPLIED}`);
+    });
+
+    it.each([['not-a-uuid'], [undefined], [['a', 'b']]])(
+      'falls back to a fresh UUID for an invalid or missing header (%j)',
+      async header => {
+        const { jobData, opts } = await enqueueWithHeader(header);
+
+        expect(jobData.requestId).toMatch(UUID_RE);
+        expect(opts.jobId).toBe(`tts-regenerate-${jobData.requestId}`);
+      }
+    );
   });
 
   it('404s without enqueueing when the reply author persona cannot be resolved', async () => {

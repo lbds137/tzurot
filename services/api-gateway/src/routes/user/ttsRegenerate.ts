@@ -33,6 +33,7 @@
 
 import { randomUUID } from 'crypto';
 import { type Response, type RequestHandler } from 'express';
+import { z } from 'zod';
 import { JobType, JOB_PREFIXES } from '@tzurot/common-types/constants/queue';
 import { TIMEOUTS } from '@tzurot/common-types/constants/timing';
 import {
@@ -70,6 +71,18 @@ async function findAuthorDiscordId(
     select: { owner: { select: { discordId: true } } },
   });
   return author?.owner.discordId ?? null;
+}
+
+const RequestIdSchema = z.string().uuid();
+
+/**
+ * The job's requestId: the caller's `X-Request-ID` when it is a valid UUID (so
+ * bot-client's logs and the job's share one id), else a fresh one. An
+ * untrusted header never reaches the jobId unvalidated.
+ */
+function resolveJobRequestId(req: AuthenticatedRequest): string {
+  const supplied = RequestIdSchema.safeParse(req.headers['x-request-id']);
+  return supplied.success ? supplied.data : randomUUID();
 }
 
 export const handleTtsRegenerate = (deps: RouteDeps): RequestHandler => {
@@ -126,7 +139,7 @@ export const handleTtsRegenerate = (deps: RouteDeps): RequestHandler => {
       return;
     }
 
-    const requestId = randomUUID();
+    const requestId = resolveJobRequestId(req);
     const jobData = {
       requestId,
       jobType: JobType.TtsRegenerate,
