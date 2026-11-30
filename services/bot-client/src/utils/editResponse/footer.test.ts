@@ -1,11 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { BOT_FOOTER_TEXT, buildModelFooterText } from '@tzurot/common-types/constants/discord';
-import {
-  endsInTtsNoticeShapedRun,
-  extractTrailingFooter,
-  stripTrailingBotFooterLines,
-  stripTrailingFooter,
-} from './footer.js';
+import { extractTrailingFooter, stripTrailingFooter } from './footer.js';
 
 const MODEL_LINE = `-# ${buildModelFooterText('anthropic/claude-x', 'https://openrouter.ai/anthropic/claude-x', {})}`;
 
@@ -69,6 +64,10 @@ describe('extractTrailingFooter', () => {
     expect(extractTrailingFooter(`Reply\n-# ${BOT_FOOTER_TEXT.FRESH_MODE}`)).toBe(
       `\n-# ${BOT_FOOTER_TEXT.FRESH_MODE}`
     );
+  });
+
+  it('returns no footer for a TTS-notice-shaped line above no real footer line', () => {
+    expect(extractTrailingFooter('Reply\n-# ⚠️ model text')).toBe('');
   });
 
   it('gives the same answer on repeated calls (no shared global-regex state)', () => {
@@ -145,42 +144,22 @@ describe('stripTrailingFooter', () => {
   it('drops blank lines between the reply and the footer', () => {
     expect(stripTrailingFooter(`Reply\n\n${MODEL_LINE}`)).toBe('Reply');
   });
-});
 
-describe('stripTrailingBotFooterLines', () => {
-  it('removes a trailing real footer line', () => {
-    expect(stripTrailingBotFooterLines(`Reply\n${MODEL_LINE}`)).toBe('Reply');
+  it('keeps a model-written TTS-notice-shaped line above the first real footer line', () => {
+    const text = 'Reply\n-# ⚠️ model text';
+
+    expect(stripTrailingFooter(text)).toBe(text);
   });
 
-  it('keeps a trailing TTS notice line, which may be reply text', () => {
-    expect(stripTrailingBotFooterLines('Reply\n-# ⚠️ x')).toBe('Reply\n-# ⚠️ x');
+  it('strips the footer from the first real footer line, keeping the notice-shaped line above it', () => {
+    expect(stripTrailingFooter(`Reply\n-# ⚠️ model text\n${MODEL_LINE}\n-# ⚠️ notice`)).toBe(
+      'Reply\n-# ⚠️ model text'
+    );
   });
 
-  it('drops the footer after a kept TTS notice line and keeps the notice', () => {
-    expect(stripTrailingBotFooterLines(`Reply\n-# ⚠️ x\n${MODEL_LINE}`)).toBe('Reply\n-# ⚠️ x');
-  });
+  it('treats a run of only TTS-notice-shaped lines as reply text', () => {
+    const text = '-# ⚠️ a\n-# ⚠️ b';
 
-  it('returns text with no footer run identical', () => {
-    const text = 'Reply with no footer.\n';
-
-    expect(stripTrailingBotFooterLines(text)).toBe(text);
-  });
-});
-
-describe('endsInTtsNoticeShapedRun', () => {
-  it('is true when the trailing footer run contains a TTS notice line', () => {
-    expect(endsInTtsNoticeShapedRun('Reply\n-# ⚠️ x')).toBe(true);
-  });
-
-  it('is true for a footer run that mixes a model line and a TTS notice line', () => {
-    expect(endsInTtsNoticeShapedRun(`Reply\n${MODEL_LINE}\n-# ⚠️ x`)).toBe(true);
-  });
-
-  it('is false for a trailing model footer with no TTS notice line', () => {
-    expect(endsInTtsNoticeShapedRun(`Reply\n${MODEL_LINE}`)).toBe(false);
-  });
-
-  it('is false for text with no footer run', () => {
-    expect(endsInTtsNoticeShapedRun('Reply')).toBe(false);
+    expect(stripTrailingFooter(text)).toBe(text);
   });
 });
