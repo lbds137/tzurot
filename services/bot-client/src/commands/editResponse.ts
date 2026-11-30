@@ -33,7 +33,11 @@ import { showModalWithTimeoutCatch } from '../utils/dashboard/showModalWithTimeo
 import { NOT_A_CHARACTER_MESSAGE } from '../utils/messageCharacterLookup.js';
 import { buildEditedChunks } from '../utils/editResponse/chunkPlan.js';
 import { applyEditedChunks } from '../utils/editResponse/discordEdit.js';
-import { extractTrailingFooter, stripTrailingFooter } from '../utils/editResponse/footer.js';
+import {
+  endsInFooter,
+  extractTrailingFooter,
+  stripTrailingFooter,
+} from '../utils/editResponse/footer.js';
 import { fetchLiveChunks, resolveTarget } from '../utils/editResponse/liveTarget.js';
 import { memoryPreflightMessage } from '../utils/editResponse/memoryPreflight.js';
 import { CATALOG } from '../ux/catalog/catalog.js';
@@ -51,6 +55,8 @@ const TOO_LONG_MESSAGE = 'This response is too long to edit here.';
 const CANT_EDIT_MESSAGE = "I can't edit this message anymore.";
 const EMPTY_MESSAGE = 'The response cannot be empty.';
 const NO_CHANGES_MESSAGE = 'No changes to save.';
+const FOOTER_HINT_MESSAGE =
+  'Your saved response ends in a copy of the footer; delete it and submit again to fix a doubled footer.';
 const DONE_MESSAGE = 'Response edited.';
 const PARTIAL_DONE_MESSAGE = "Response edited, but part of it couldn't be updated on Discord.";
 const GENERIC_FAILURE_MESSAGE = 'Something went wrong editing the response.';
@@ -67,6 +73,17 @@ function readFailureSpec(result: { status?: number }): MessageSpec {
     return CATALOG.error.validation(NOT_YOURS_MESSAGE);
   }
   return classifyGatewayFailure(result, 'response', { operation: 'read' });
+}
+
+/**
+ * The no-changes reply: the plain message, plus the footer-repair hint when the
+ * stored reply itself ends in a real footer line (a run of only `-# ⚠️ ` notice
+ * lines is not a footer and gets no hint).
+ */
+function noChangesReply(storedContent: string): string {
+  return endsInFooter(storedContent)
+    ? `${NO_CHANGES_MESSAGE} ${FOOTER_HINT_MESSAGE}`
+    : NO_CHANGES_MESSAGE;
 }
 
 function buildEditModal(channelId: string, messageId: string, content: string): ModalBuilder {
@@ -125,7 +142,7 @@ async function handleSubmit(interaction: ModalSubmitInteraction): Promise<void> 
   // ends in a real footer line: `newText` is then the stripped text, which
   // differs from what is stored.
   if (raw === lookup.data.content || newText === lookup.data.content) {
-    await replySpec(interaction, CATALOG.error.validation(NO_CHANGES_MESSAGE));
+    await replySpec(interaction, CATALOG.error.validation(noChangesReply(lookup.data.content)));
     return;
   }
 

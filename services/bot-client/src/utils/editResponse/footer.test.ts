@@ -1,6 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { BOT_FOOTER_TEXT, buildModelFooterText } from '@tzurot/common-types/constants/discord';
-import { extractTrailingFooter, stripTrailingFooter } from './footer.js';
+import { GUEST_MODE } from '@tzurot/common-types/constants/ai';
+import {
+  BOT_FOOTER_TEXT,
+  buildModelFooterText,
+  buildPiggybackNoteLine,
+} from '@tzurot/common-types/constants/discord';
+import { endsInFooter, extractTrailingFooter, stripTrailingFooter } from './footer.js';
 
 const MODEL_LINE = `-# ${buildModelFooterText('anthropic/claude-x', 'https://openrouter.ai/anthropic/claude-x', {})}`;
 
@@ -58,6 +63,22 @@ describe('extractTrailingFooter', () => {
     expect(extractTrailingFooter(MODEL_LINE)).toBe(`\n${MODEL_LINE}`);
   });
 
+  it('finds the footer past trailing blank lines', () => {
+    expect(extractTrailingFooter(`Reply\n\n${MODEL_LINE}\n\n`)).toBe(`\n${MODEL_LINE}`);
+  });
+
+  it('recognises a footer line that ends in a trailing space', () => {
+    expect(extractTrailingFooter(`Reply\n${MODEL_LINE} `)).toBe(`\n${MODEL_LINE}`);
+  });
+
+  it('recognises a footer line that ends in a carriage return', () => {
+    expect(extractTrailingFooter(`Reply\n${MODEL_LINE}\r`)).toBe(`\n${MODEL_LINE}`);
+  });
+
+  it('extracts footer copies split by a blank line as one footer', () => {
+    expect(extractTrailingFooter(`Reply\n${MODEL_LINE}\n\n${MODEL_LINE}`)).toBe(`\n${MODEL_LINE}`);
+  });
+
   it('carries a reply whose own last line matches a footer pattern as footer', () => {
     // Pins current behaviour: the extractor cannot tell a model-written footer-shaped
     // last line from the bot's, so it is preserved as footer rather than edited.
@@ -82,24 +103,29 @@ describe('extractTrailingFooter', () => {
     expect(extractTrailingFooter(`Reply\n${block}\n${block}`)).toBe(`\n${block}`);
   });
 
-  it('keeps only the last copy of each footer kind on a partial re-paste (A B then A yields B A)', () => {
+  it('keeps the sender order on a partial re-paste (A B then A yields A B)', () => {
     const freshLine = `-# ${BOT_FOOTER_TEXT.FRESH_MODE}`;
 
     expect(extractTrailingFooter(`Reply\n${MODEL_LINE}\n${freshLine}\n${MODEL_LINE}`)).toBe(
-      `\n${freshLine}\n${MODEL_LINE}`
+      `\n${MODEL_LINE}\n${freshLine}`
     );
   });
 
   it('returns the maximal footer unchanged: auto-badged model line plus every mode line', () => {
     // Pins one-line-per-kind: the largest footer the sender emits must survive
-    // the kind-dedupe intact, so a future kind collision fails here.
+    // the kind-dedupe intact, so a future kind collision fails here. Line order
+    // mirrors buildResponseFooter: model line, piggyback note, guest, fresh,
+    // incognito.
     const autoModelLine = `-# ${buildModelFooterText(
       'anthropic/claude-x',
       'https://openrouter.ai/anthropic/claude-x',
       { withAutoBadge: true }
     )}`;
+    const piggybackLine = buildPiggybackNoteLine('z.ai/glm-5.3-flash').slice(1);
     const maximal = [
       autoModelLine,
+      piggybackLine,
+      `-# ${GUEST_MODE.FOOTER_MESSAGE}`,
       `-# ${BOT_FOOTER_TEXT.FRESH_MODE}`,
       `-# ${BOT_FOOTER_TEXT.INCOGNITO_MODE}`,
     ].join('\n');
@@ -169,5 +195,46 @@ describe('stripTrailingFooter', () => {
     const text = '-# ⚠️ a\n-# ⚠️ b';
 
     expect(stripTrailingFooter(text)).toBe(text);
+  });
+
+  it('keeps a pasted owner-only TTS notice with no footer line above it as reply text (known limit)', () => {
+    const text = 'Reply\n-# ⚠️ Mistral skipped: reference audio too long';
+
+    expect(stripTrailingFooter(text)).toBe(text);
+    expect(extractTrailingFooter(text)).toBe('');
+  });
+
+  it('strips a footer line that ends in a trailing space', () => {
+    expect(stripTrailingFooter(`Reply\n${MODEL_LINE} `)).toBe('Reply');
+  });
+
+  it('strips a footer line that ends in a carriage return', () => {
+    expect(stripTrailingFooter(`Reply\n${MODEL_LINE}\r`)).toBe('Reply');
+  });
+
+  it('strips a CRLF footer without leaving the separator carriage return on the reply', () => {
+    expect(stripTrailingFooter(`Line one\r\nReply\r\n${MODEL_LINE}\r\n`)).toBe('Line one\r\nReply');
+  });
+
+  it('strips footer copies split by a blank line', () => {
+    expect(stripTrailingFooter(`Reply\n${MODEL_LINE}\n\n${MODEL_LINE}`)).toBe('Reply');
+  });
+});
+
+describe('endsInFooter', () => {
+  it('is true when the text ends in a real footer line', () => {
+    expect(endsInFooter(`Reply\n${MODEL_LINE}`)).toBe(true);
+  });
+
+  it('is true for footer copies split by blank lines', () => {
+    expect(endsInFooter(`Reply\n${MODEL_LINE}\n\n${MODEL_LINE}`)).toBe(true);
+  });
+
+  it('is false for plain reply text', () => {
+    expect(endsInFooter('Just a reply.\nSecond line.')).toBe(false);
+  });
+
+  it('is false when the only trailing lines are TTS notices', () => {
+    expect(endsInFooter('Reply\n-# ⚠️ a notice')).toBe(false);
   });
 });
