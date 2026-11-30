@@ -12,14 +12,17 @@ import { BOT_FOOTER_PATTERNS } from '@tzurot/common-types/constants/discord';
  * Whole-line matchers built from `BOT_FOOTER_PATTERNS`. The shared patterns are
  * global (`/g`), so calling `.test` on them directly mutates `lastIndex`; these
  * are fresh non-global copies, anchored so a line only counts when the entire
- * line is a footer.
+ * line is a footer. Matching runs against the line with trailing whitespace
+ * removed, so a pasted footer line ending in a space or a carriage return
+ * still counts.
  */
 const FOOTER_LINE_MATCHERS: readonly RegExp[] = Object.values(BOT_FOOTER_PATTERNS).map(
   pattern => new RegExp(`^(?:${pattern.source})$`, pattern.flags.replace('g', ''))
 );
 
 function isFooterLine(line: string): boolean {
-  return FOOTER_LINE_MATCHERS.some(matcher => matcher.test(line));
+  const trimmed = line.trimEnd();
+  return FOOTER_LINE_MATCHERS.some(matcher => matcher.test(trimmed));
 }
 
 /**
@@ -75,13 +78,15 @@ function contentEnd(lines: readonly string[]): number {
  * `-1` when none does. Two footer lines of the same kind share an index.
  */
 function footerKind(line: string): number {
-  return FOOTER_LINE_MATCHERS.findIndex(matcher => matcher.test(line));
+  return FOOTER_LINE_MATCHERS.findIndex(matcher => matcher.test(line.trimEnd()));
 }
 
 /**
- * Keeps a line only when no later line has the same kind, so a block that was
- * pasted twice collapses to its last copy. Only whole-block repeats keep their
- * order: a partial re-paste (`A B` then `A`) yields `B A`.
+ * Keeps one line per footer kind: the content of a kind's last copy, at the
+ * position of its first appearance. A whole block pasted twice collapses to
+ * the block, and a partial re-paste (`A B` then a new `A`) yields `A B` with
+ * the re-pasted line's content — the pasted-over kind wins its content while
+ * the original layout keeps its order.
  *
  * Assumes a legitimate footer carries at most one line per footer kind (one
  * line per `BOT_FOOTER_PATTERNS` entry); a sender layout with two lines of one
@@ -89,12 +94,27 @@ function footerKind(line: string): number {
  */
 function keepLastCopyOfEachKind(lines: readonly string[]): string[] {
   const kinds = lines.map(footerKind);
-  return lines.filter((_, index) => kinds.lastIndexOf(kinds[index]) === index);
+  const lastCopyAt = new Map<number, number>();
+  kinds.forEach((kind, index) => lastCopyAt.set(kind, index));
+  const emittedKinds = new Set<number>();
+  const kept: string[] = [];
+  kinds.forEach((kind, index) => {
+    if (emittedKinds.has(kind)) {
+      return;
+    }
+    emittedKinds.add(kind);
+    kept.push(lines[lastCopyAt.get(kind) ?? index]);
+  });
+  return kept;
 }
 
 /**
  * The trailing block of footer lines of a live message, including the leading
  * newline the sender puts before it; `''` when the message ends in no footer.
+ *
+ * Trailing blank lines on the live content do not hide the footer, and emitted
+ * lines carry no trailing whitespace, so a pasted line ending in a space or a
+ * carriage return comes back clean.
  *
  * A footer-only message (the sender emits one when the footer overflowed the
  * last chunk) yields the whole message with a leading newline added, so the
@@ -102,30 +122,23 @@ function keepLastCopyOfEachKind(lines: readonly string[]): string[] {
  *
  * TTS notice lines are dropped from the result: they describe the audio of the
  * original send, and an edit removes that audio. A repeated footer block (a
- * pasted copy that was stored as reply text) collapses to its last copy, so each
- * kind of footer line appears once.
+ * pasted copy that was stored as reply text) collapses to one line per kind,
+ * so each kind of footer line appears once.
  */
 export function extractTrailingFooter(content: string): string {
   const lines = content.split('\n');
-  const start = trailingFooterRunStart(lines, lines.length);
-  const kept = keepLastCopyOfEachKind(lines.slice(start).filter(line => !isTtsNoticeLine(line)));
+  const end = contentEnd(lines);
+  const start = trailingFooterRunStart(lines, end);
+  const block = lines
+    .slice(start, end)
+    .filter(line => !isTtsNoticeLine(line))
+    .map(line => line.trimEnd());
+  const kept = keepLastCopyOfEachKind(block);
   return kept.length === 0 ? '' : `\n${kept.join('\n')}`;
 }
 
-/**
- * Removes the footer block a sender appended, so a footer pasted into the Edit
- * Response modal is not stored as reply text (the save re-appends the footer
- * from the live message). Text with no trailing footer run is returned as-is.
- *
- * The run is the trailing footer and TTS-notice lines (trailing blank lines
- * skipped), counted as footer only from its first real footer line onward. So
- * `-# ⚠️ ` lines above the first real footer line are reply text and kept, and
- * a run with no real footer line at all is reply text entirely.
- *
- * Only the blank lines between the reply and the footer are dropped. Whitespace
- * on the reply's last real line is kept, because text is stored as typed.
- */
-export function stripTrailingFooter(text: string): string {
+/** One strip pass: removes the single trailing footer run, if any. */
+function stripTrailingFooterRun(text: string): string {
   const lines = text.split('\n');
   const end = contentEnd(lines);
   const start = trailingFooterRunStart(lines, end);
@@ -136,5 +149,42 @@ export function stripTrailingFooter(text: string): string {
   while (keep > 0 && lines[keep - 1].trim() === '') {
     keep--;
   }
-  return lines.slice(0, keep).join('\n');
+  // A CRLF separator at the cut leaves its `\r` on the kept last line; drop it.
+  const kept = lines.slice(0, keep).join('\n');
+  return kept.endsWith('\r') ? kept.slice(0, -1) : kept;
+}
+
+/**
+ * Removes the footer blocks a sender appended, so a footer pasted into the
+ * Edit Response modal is not stored as reply text (the save re-appends the
+ * footer from the live message). Text with no trailing footer run is returned
+ * as-is.
+ *
+ * Each run is the trailing footer and TTS-notice lines (trailing blank lines
+ * skipped), counted as footer only from its first real footer line onward. So
+ * `-# ⚠️ ` lines above the first real footer line are reply text and kept, and
+ * a run with no real footer line at all is reply text entirely. The strip
+ * repeats while the result keeps changing, so footer copies split by blank
+ * lines all go.
+ *
+ * Only the blank lines between the reply and the footer are dropped. Whitespace
+ * on the reply's last real line is kept, because text is stored as typed.
+ */
+export function stripTrailingFooter(text: string): string {
+  let current = text;
+  let next = stripTrailingFooterRun(current);
+  while (next !== current) {
+    current = next;
+    next = stripTrailingFooterRun(current);
+  }
+  return current;
+}
+
+/**
+ * True when `stripTrailingFooter` would change the text, i.e. the text ends in
+ * a footer run containing at least one real footer line. A run of only `-# ⚠️ `
+ * notice lines does not count.
+ */
+export function endsInFooter(text: string): boolean {
+  return stripTrailingFooter(text) !== text;
 }

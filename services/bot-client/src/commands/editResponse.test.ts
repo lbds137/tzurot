@@ -473,6 +473,34 @@ describe('Edit Response — submit', () => {
     expect(mocks.editAssistantMessage).not.toHaveBeenCalled();
   });
 
+  it('replies with the footer-repair hint on an untouched resubmit of a reply stored with a footer', async () => {
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    const stored = `old\n${MODEL_LINE}`;
+    mocks.checkEditAssistantMessage.mockResolvedValue(okLookup(['m1'], undefined, stored));
+    const { interaction, channel } = modalInteraction(stored, [chunk('m1', stored)]);
+
+    await handleModal(interaction as never);
+
+    expect(lastReply(interaction)).toBe(
+      '❌ No changes to save. Your saved response ends in a copy of the footer; delete it and submit again to fix a doubled footer.'
+    );
+    expect(channel.messages.fetch).not.toHaveBeenCalled();
+    expect(wh.editMessage).not.toHaveBeenCalled();
+    expect(mocks.editAssistantMessage).not.toHaveBeenCalled();
+  });
+
+  it('replies exactly No changes to save, with no hint, for a plain stored reply', async () => {
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    mocks.checkEditAssistantMessage.mockResolvedValue(okLookup(['m1'], undefined, 'stored text'));
+    const { interaction } = modalInteraction('stored text', [chunk('m1', 'stored text')]);
+
+    await handleModal(interaction as never);
+
+    expect(lastReply(interaction)).toBe('❌ No changes to save.');
+  });
+
   it('repairs a stored reply that has a pasted footer when the user deletes the footer line', async () => {
     const wh = webhookStub();
     mocks.getWebhook.mockResolvedValue(wh);
