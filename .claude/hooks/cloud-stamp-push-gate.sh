@@ -27,6 +27,9 @@
 # there is no stamp file (stamped is impossible); there is no /tmp fallback.
 # Not verified here: that the cloud suite's scope equals the local gate's (the
 # Python arm stays local).
+# A stamp is tree-only and never expires: it vouches for the tree, not the host
+# environment (the VM's PG/Redis versions, .env built from .env.example, CI=true);
+# tests that branch on those can pass on the VM and fail locally.
 
 set -uo pipefail
 export GIT_OPTIONAL_LOCKS=0

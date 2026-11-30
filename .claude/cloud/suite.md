@@ -2,7 +2,7 @@ Run this repo's full test tiers once on this VM and return the complete output t
 
 All paths are relative to the checkout root, and every step runs from there.
 
-The tiers, run sequentially by `.claude/cloud/run-suite.sh`, each continuing past the previous one's failure: `unit` (`pnpm test`), `quality` (`pnpm quality`), `component` (`pnpm test:component`), `integration` (`pnpm test:integration`, which includes the contract tier), and `clean-tree` (no tracked file modified by the run). Voice-engine Python is not a tier; the pre-push hook keeps it local. Together the tiers exceed the 10-minute Bash cap, so they run in the background.
+The tiers, run sequentially by `.claude/cloud/run-suite.sh`, each continuing past the previous one's failure: `build` (`pnpm exec turbo run build`, every package and service), `unit` (`pnpm test`), `quality` (`pnpm quality`), `component` (`pnpm test:component`), `integration` (`pnpm test:integration`, which includes the contract tier), and `clean-tree` (no tracked file modified by the run). Voice-engine Python is not a tier; the pre-push hook keeps it local. Together the tiers exceed the 10-minute Bash cap, so they run in the background.
 
 1. After Step 0, start the run at once in one Bash call:
 

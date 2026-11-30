@@ -108,14 +108,14 @@ export const HOOK_PROBES: HookProbeEntry[] = [
     probe: '.claude/hooks/self-matching-pattern-guard.probe.sh',
   },
   {
-    // Decision logic for the pre-push tracker gate lives here (probeable)
+    // Decision logic for the pre-push tracker gate lives in the hook script (probeable)
     // rather than inline in .husky/pre-push, which stays a composer.
     hook: '.claude/hooks/tracker-dirty-push-gate.sh',
     probe: '.claude/hooks/tracker-dirty-push-gate.probe.sh',
   },
   {
     // Pre-push cloud-suite verdict (scratch | stamped | none); like the tracker
-    // gate above, the decision logic lives here so .husky/pre-push stays a composer.
+    // gate above, the decision logic lives in the hook script so .husky/pre-push stays a composer.
     hook: '.claude/hooks/cloud-stamp-push-gate.sh',
     probe: '.claude/hooks/cloud-stamp-push-gate.probe.sh',
   },
