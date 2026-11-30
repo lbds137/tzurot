@@ -1,11 +1,10 @@
 ---
 id: TASK-1550
 title: BYOK opt-out from pinned OpenRouter provider routing
-status: In Progress
-assignee:
-  - Tzurot B
+status: Done
+assignee: []
 created_date: '2026-11-25T18:16:00Z'
-updated_date: '2026-11-30T04:02:00Z'
+updated_date: '2026-11-30T15:48:00Z'
 labels:
   - area:ai-worker
   - size:M
