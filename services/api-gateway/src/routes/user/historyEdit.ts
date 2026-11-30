@@ -55,7 +55,7 @@ interface EditableRow {
  * The editable assistant row for a Discord message id, scoped by `ownerScope`.
  * Soft-deleted rows are excluded: they are gone from the user's view.
  */
-async function findEditableRow(
+export async function findEditableRow(
   prisma: RouteDeps['prisma'],
   discordMessageId: string,
   ownerScope: Prisma.ConversationHistoryWhereInput
@@ -83,7 +83,9 @@ async function findEditableRow(
 /** Resolve the caller and message id; sends the error and returns null on failure. */
 export function resolveRequest(
   req: AuthenticatedRequest,
-  res: Response
+  res: Response,
+  /** For routes that carry the message id in the body rather than the path. */
+  messageIdOverride?: string
 ): {
   messageId: string;
   ownerScope: Prisma.ConversationHistoryWhereInput;
@@ -96,7 +98,7 @@ export function resolveRequest(
   }
   const ownerAccess = isBotOwner(callerUserId);
 
-  const messageId = getParam(req.params.messageId);
+  const messageId = messageIdOverride ?? getParam(req.params.messageId);
   if (messageId === undefined || messageId === '') {
     sendError(res, ErrorResponses.validationError('Message ID is required'));
     return null;

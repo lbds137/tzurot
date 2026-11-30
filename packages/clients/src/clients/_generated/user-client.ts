@@ -1626,6 +1626,24 @@ export class UserClient {
     });
   }
 
+  async ttsRegenerate(input: z.input<typeof ROUTE_MANIFEST.ttsRegenerate.input>): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.ttsRegenerate.output>>> {
+    const fullPath = '/api/user/history/tts-regenerate';
+    return callGateway({
+      baseUrl: this.baseUrl,
+      serviceSecret: this.serviceSecret,
+      method: 'POST',
+      path: fullPath,
+      headers: {
+        'X-User-Id': this.actor,
+        'X-User-Username': encodeURIComponent(this.user.username),
+        'X-User-DisplayName': encodeURIComponent(this.user.displayName),
+        'X-User-Is-Bot': String(this.user.isBot),
+      },
+      body: input,
+      outputSchema: ROUTE_MANIFEST.ttsRegenerate.output,
+    });
+  }
+
   /**
    * @safeRead Server-side has no observable mutation — safe to cache client-side.
    */

@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   editAssistantMessage: vi.fn(),
   getWebhook: vi.fn(),
   storeWebhookMessage: vi.fn(),
+  getTTSAudio: vi.fn(),
+  requestTtsRegeneration: vi.fn(),
 }));
 
 vi.mock('../utils/gatewayClients.js', () => ({
@@ -28,7 +30,17 @@ vi.mock('../services/serviceRegistry.js', () => ({
   getWebhookManager: () => ({ getWebhook: mocks.getWebhook }),
 }));
 vi.mock('../redis.js', () => ({
-  redisService: { storeWebhookMessage: mocks.storeWebhookMessage },
+  redisService: { storeWebhookMessage: mocks.storeWebhookMessage, getTTSAudio: mocks.getTTSAudio },
+}));
+
+vi.mock('../utils/gatewayServiceCalls.js', async importOriginal => ({
+  // Only the long-poll regen call is faked; the rest of the module stays real.
+  ...(await importOriginal<typeof import('../utils/gatewayServiceCalls.js')>()),
+  requestTtsRegeneration: mocks.requestTtsRegeneration,
+}));
+
+vi.mock('../startup.js', () => ({
+  getValidatedServiceSecret: () => 'test-service-secret',
 }));
 
 const MODEL_LINE = `-# ${buildModelFooterText('x/y', 'https://openrouter.ai/x/y', {})}`;
@@ -79,7 +91,7 @@ function modalInteraction(text: string, chunks: FakeChunk[], channelOverrides = 
   };
   const interaction = {
     customId: 'edit-response::submit::chan-1::m1',
-    user: { id: 'u1' },
+    user: { id: 'u1', username: 'lila', displayName: 'Lila', bot: false },
     deferred: false,
     replied: false,
     ephemeral: true,
@@ -90,7 +102,10 @@ function modalInteraction(text: string, chunks: FakeChunk[], channelOverrides = 
     followUp: vi.fn(),
     reply: vi.fn(),
     fields: { getTextInputValue: vi.fn().mockReturnValue(text) },
-    client: { channels: { fetch: vi.fn().mockResolvedValue(channel) } },
+    client: {
+      user: { id: 'bot-client-id' },
+      channels: { fetch: vi.fn().mockResolvedValue(channel) },
+    },
   };
   return { channel, interaction };
 }
@@ -953,4 +968,98 @@ describe('Edit Response — submit', () => {
       );
     }
   );
+
+  // ---- TTS regeneration wiring (TASK-1585) --------------------------------
+
+  function voiceChunk(
+    id: string,
+    content: string
+  ): FakeChunk & { attachments: Map<string, unknown> } {
+    return {
+      ...chunk(id, content),
+      attachments: new Map([['att-1', { id: 'att-1', name: 'bot-slug-x.mp3' }]]),
+    };
+  }
+
+  function stubRegenCall(response: unknown): ReturnType<typeof vi.fn> {
+    return mocks.requestTtsRegeneration.mockResolvedValue(response);
+  }
+
+  it('re-voices a reply that carried audio: calls the regen route after the success reply', async () => {
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    mocks.checkEditAssistantMessage.mockResolvedValue(okLookup(['m1']));
+    const regenMock = stubRegenCall({ status: 'skipped' });
+    const { interaction } = modalInteraction('new', [voiceChunk('m1', 'old')]);
+
+    await handleModal(interaction as never);
+
+    expect(lastReply(interaction)).toBe('✅ Response edited.');
+    // Seam assertion: the call carries the acting user, the message id and the
+    // reply's channel (the channel-scoped voice override keys on it) — no text.
+    expect(regenMock).toHaveBeenCalledTimes(1);
+    expect(regenMock).toHaveBeenCalledWith(interaction.user, {
+      messageId: 'm1',
+      channelId: 'chan-1',
+    });
+    expect(wh.editMessage).toHaveBeenCalledWith('m1', expect.objectContaining({ attachments: [] }));
+  });
+
+  it('does not re-voice when the reply carried no audio attachment', async () => {
+    const regenMock = stubRegenCall({ status: 'skipped' });
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    mocks.checkEditAssistantMessage.mockResolvedValue(okLookup(['m1']));
+    const { interaction } = modalInteraction('new', [chunk('m1', 'old')]);
+
+    await handleModal(interaction as never);
+
+    expect(lastReply(interaction)).toBe('✅ Response edited.');
+    expect(regenMock).not.toHaveBeenCalled();
+  });
+
+  it('demotes a regeneration failure to an ephemeral warning after the success reply', async () => {
+    mocks.requestTtsRegeneration.mockRejectedValue(new Error('network down'));
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    mocks.checkEditAssistantMessage.mockResolvedValue(okLookup(['m1']));
+    const { interaction } = modalInteraction('new', [voiceChunk('m1', 'old')]);
+
+    await handleModal(interaction as never);
+
+    // The stub interaction never flips `replied` (Discord does on delivery),
+    // so replySpec's ack matrix routes the regen warning through editReply; in
+    // production it leaves as an ephemeral followUp. Fire-and-forget: the
+    // warning lands on a later tick than the submit, so poll for it.
+    await vi.waitFor(() => {
+      expect(lastReply(interaction)).toContain("couldn't be regenerated");
+    });
+  });
+
+  it('reattaches the regenerated audio to the last chunk', async () => {
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    mocks.checkEditAssistantMessage.mockResolvedValue(okLookup(['m1']));
+    stubRegenCall({
+      status: 'regenerated',
+      key: 'tts-audio:job-1',
+      contentType: 'audio/ogg',
+      personalitySlug: 'lilith',
+    });
+    mocks.getTTSAudio.mockResolvedValue(Buffer.from('ogg-bytes'));
+    const { interaction } = modalInteraction('new', [voiceChunk('m1', 'old')]);
+
+    await handleModal(interaction as never);
+
+    await vi.waitFor(() => {
+      expect(wh.editMessage).toHaveBeenCalledWith(
+        'm1',
+        expect.objectContaining({
+          files: [expect.objectContaining({ name: expect.stringMatching(/\.ogg$/) })],
+          threadId: undefined,
+        })
+      );
+    });
+    expect(mocks.getTTSAudio).toHaveBeenCalledWith('tts-audio:job-1');
+  });
 });

@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3179,
-    "sites": 7329
+    "entries": 3196,
+    "sites": 7349
   },
   "entries": [
     {
@@ -6674,7 +6674,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/handlers/rerollResultHandler.ts",
       "symbol": "id",
-      "count": 4
+      "count": 6
     },
     {
       "category": "client-methods",
@@ -10986,6 +10986,60 @@
     },
     {
       "category": "client-methods",
+      "file": "services/bot-client/src/utils/editResponse/ttsRegen.ts",
+      "symbol": "attachments",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/editResponse/ttsRegen.ts",
+      "symbol": "channels",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/editResponse/ttsRegen.ts",
+      "symbol": "edit",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/editResponse/ttsRegen.ts",
+      "symbol": "editMessage",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/editResponse/ttsRegen.ts",
+      "symbol": "fetch",
+      "count": 2
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/editResponse/ttsRegen.ts",
+      "symbol": "id",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/editResponse/ttsRegen.ts",
+      "symbol": "messages",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/editResponse/ttsRegen.ts",
+      "symbol": "type",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/editResponse/ttsRegen.ts",
+      "symbol": "user",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
       "file": "services/bot-client/src/utils/embedComponents.ts",
       "symbol": "color",
       "count": 1
@@ -14192,6 +14246,12 @@
       "category": "discord-enums",
       "file": "services/bot-client/src/utils/editResponse/liveTarget.ts",
       "symbol": "ChannelType.PublicThread",
+      "count": 1
+    },
+    {
+      "category": "discord-enums",
+      "file": "services/bot-client/src/utils/editResponse/ttsRegen.ts",
+      "symbol": "ChannelType.DM",
       "count": 1
     },
     {
@@ -18582,6 +18642,18 @@
     },
     {
       "category": "message-options",
+      "file": "services/bot-client/src/utils/editResponse/ttsRegen.ts",
+      "symbol": "allowedMentions",
+      "count": 1
+    },
+    {
+      "category": "message-options",
+      "file": "services/bot-client/src/utils/editResponse/ttsRegen.ts",
+      "symbol": "files",
+      "count": 1
+    },
+    {
+      "category": "message-options",
       "file": "services/bot-client/src/utils/maintenanceResponses.ts",
       "symbol": "content",
       "count": 1
@@ -18942,6 +19014,12 @@
     },
     {
       "category": "unclassified",
+      "file": "services/bot-client/src/utils/editResponse/ttsRegen.ts",
+      "symbol": "attachments",
+      "count": 1
+    },
+    {
+      "category": "unclassified",
       "file": "services/bot-client/src/utils/modal/toolkit.ts",
       "symbol": "CheckboxBuilder",
       "count": 1
@@ -19082,6 +19160,30 @@
       "category": "webhook-options",
       "file": "services/bot-client/src/utils/editResponse/discordEdit.ts",
       "symbol": "username",
+      "count": 1
+    },
+    {
+      "category": "webhook-options",
+      "file": "services/bot-client/src/utils/editResponse/ttsRegen.ts",
+      "symbol": "allowedMentions",
+      "count": 1
+    },
+    {
+      "category": "webhook-options",
+      "file": "services/bot-client/src/utils/editResponse/ttsRegen.ts",
+      "symbol": "attachments",
+      "count": 1
+    },
+    {
+      "category": "webhook-options",
+      "file": "services/bot-client/src/utils/editResponse/ttsRegen.ts",
+      "symbol": "files",
+      "count": 1
+    },
+    {
+      "category": "webhook-options",
+      "file": "services/bot-client/src/utils/editResponse/ttsRegen.ts",
+      "symbol": "threadId",
       "count": 1
     }
   ]

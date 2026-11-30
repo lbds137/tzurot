@@ -87,6 +87,8 @@ export const JOB_PREFIXES = {
   SHAPES_EXPORT: 'shapes-export-',
   /** Prefix for full-account export jobs */
   ACCOUNT_EXPORT: 'account-export-',
+  /** Prefix for TTS audio-regeneration jobs (Edit Response's voice reattach) */
+  TTS_REGENERATE: 'tts-regenerate-',
 } as const;
 
 /**
@@ -294,4 +296,6 @@ export enum JobType {
   CatalogDriftAlert = 'catalog-drift-alert',
   /** Asynchronous memory-archive summarization of one stored episode. */
   ArchiveSummary = 'archive-summary',
+  /** TTS audio regeneration for an edited reply (Edit Response's voice reattach) */
+  TtsRegenerate = 'tts-regenerate',
 }

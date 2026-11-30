@@ -221,7 +221,28 @@ export interface LLMGenerationJobData extends BaseJobData {
 /**
  * Union type for all job data types
  */
-export type AnyJobData = AudioTranscriptionJobData | ImageDescriptionJobData | LLMGenerationJobData;
+/**
+ * TTS audio-regeneration job data (Edit Response's voice reattach).
+ *
+ * The gateway route derives every field server-side from the owner-scoped
+ * history lookup: the caller sends only the primary stored Discord message id,
+ * never text. `text` is the STORED (i.e. already edited) reply text; `userId`
+ * is the caller's Discord snowflake (the TTS/BYOK resolution key).
+ */
+export interface TtsRegenerateJobData extends BaseJobData {
+  jobType: JobType.TtsRegenerate;
+  /** The stored (edited) reply text to synthesize. */
+  text: string;
+  /** Caller's Discord snowflake — resolves the TTS config + BYOK audio keys. */
+  userId: string;
+  /** Personality the reply belongs to (the per-personality TTS tier). */
+  personalityId: string;
+  /** Discord channel of the reply — keys the channel-scoped voice override. */
+  channelId: string;
+}
+
+export type AnyJobData =
+  AudioTranscriptionJobData | ImageDescriptionJobData | LLMGenerationJobData | TtsRegenerateJobData;
 
 /**
  * Why an audio transcription failed. Carried across the BullMQ/Redis job boundary
@@ -313,7 +334,39 @@ export interface ImageDescriptionResult {
 /**
  * Union type for all job results
  */
-export type AnyJobResult = AudioTranscriptionResult | ImageDescriptionResult | LLMGenerationResult;
+/**
+ * TTS audio-regeneration result.
+ *
+ * `skipped` means voice was turned off between the edit and the job's
+ * execution (route pre-gate or the job's defensive re-check) — no synthesis,
+ * no bill. `regenerated` carries the Redis key + content type the gateway
+ * returns to bot-client, which reads the buffer back and reattaches the file.
+ * A synthesis failure THROWS (BullMQ failure), so the gateway's
+ * `waitUntilFinished` rejects and the route maps it to a failure response —
+ * there is no failed-but-resolved shape on this result.
+ */
+export interface TtsRegenerateResult {
+  requestId: string;
+  /**
+   * True whenever the job did what it was asked: `regenerated`, and also the
+   * deliberate voice-off `skipped` (nothing was owed). A synthesis failure
+   * throws instead, so a resolved result never carries `false`; the field
+   * exists so the result joins the `success`-bearing job-result union.
+   */
+  success: true;
+  status: 'regenerated' | 'skipped';
+  /** Redis key of the stored audio buffer (`tts-audio:{jobId}`); set on `regenerated`. */
+  key?: string;
+  /** HTTP content type of the stored audio (e.g. 'audio/ogg'); set on `regenerated`. */
+  contentType?: string;
+  /** Provider that actually produced the audio (post-fallback walk). */
+  providerUsed?: string;
+  /** Whether `providerUsed` differed from the user's configured provider. */
+  usedFallback?: boolean;
+}
+
+export type AnyJobResult =
+  AudioTranscriptionResult | ImageDescriptionResult | LLMGenerationResult | TtsRegenerateResult;
 
 // ============================================================================
 // ZOD SCHEMAS FOR CONTRACT TESTING
@@ -554,6 +607,26 @@ export const archiveSummaryJobDataSchema = baseJobDataSchema.extend({
 export type ArchiveSummaryJobData = z.infer<typeof archiveSummaryJobDataSchema>;
 
 /**
+ * TTS Regenerate Job Data Schema
+ * SINGLE SOURCE OF TRUTH for TTS audio-regeneration job payloads.
+ *
+ * Produced by api-gateway's tts-regenerate route (text resolved server-side
+ * from the owner-scoped history row); consumed by ai-worker's
+ * TtsRegenerateJob.
+ */
+export const ttsRegenerateJobDataSchema = baseJobDataSchema.extend({
+  jobType: z.literal(JobType.TtsRegenerate),
+  /** The stored (edited) reply text to synthesize. */
+  text: z.string().min(1),
+  /** Caller's Discord snowflake — resolves the TTS config + BYOK audio keys. */
+  userId: z.string().min(1),
+  /** Personality the reply belongs to (the per-personality TTS tier). */
+  personalityId: z.string().min(1),
+  /** Discord channel of the reply — keys the channel-scoped voice override. */
+  channelId: z.string().min(1),
+});
+
+/**
  * Build one archive-summary job payload.
  *
  * The single constructor for this payload: ai-worker's write/retrieval
@@ -699,4 +772,5 @@ export const anyJobDataSchema = z.discriminatedUnion('jobType', [
   retentionNotifyDmJobDataSchema,
   catalogDriftAlertJobDataSchema,
   archiveSummaryJobDataSchema,
+  ttsRegenerateJobDataSchema,
 ]);

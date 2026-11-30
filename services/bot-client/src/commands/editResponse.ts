@@ -32,7 +32,7 @@ import { buildToolkitModal } from '../utils/modal/toolkit.js';
 import { showModalWithTimeoutCatch } from '../utils/dashboard/showModalWithTimeoutCatch.js';
 import { NOT_A_CHARACTER_MESSAGE } from '../utils/messageCharacterLookup.js';
 import { buildEditedChunks } from '../utils/editResponse/chunkPlan.js';
-import { applyEditedChunks } from '../utils/editResponse/discordEdit.js';
+import { applyEditedChunks, type EditTarget } from '../utils/editResponse/discordEdit.js';
 import {
   endsInFooter,
   extractTrailingFooter,
@@ -40,10 +40,15 @@ import {
 } from '../utils/editResponse/footer.js';
 import { fetchLiveChunks, resolveTarget } from '../utils/editResponse/liveTarget.js';
 import { memoryPreflightMessage } from '../utils/editResponse/memoryPreflight.js';
+import {
+  lastChunkHasVoiceAudio,
+  regenerateTtsForEditedReply,
+  type RegenTarget,
+} from '../utils/editResponse/ttsRegen.js';
 import { CATALOG } from '../ux/catalog/catalog.js';
-import type { MessageSpec } from '../ux/catalog/types.js';
 import { classifyGatewayFailure } from '../ux/catalog/classify.js';
 import { replySpec, replySpecSafe } from '../ux/render/reply.js';
+import type { MessageSpec } from '../ux/catalog/types.js';
 
 const logger = createLogger('edit-response');
 
@@ -104,6 +109,15 @@ function buildEditModal(channelId: string, messageId: string, content: string): 
   });
 }
 
+/** The final ephemeral reply: a warning when memory is out of sync, else success. */
+function outcomeSpec(memoryKind: string, partial: boolean): MessageSpec {
+  const memoryOutOfSync = memoryKind === 'failed' || memoryKind === 'blocked';
+  if (memoryOutOfSync) {
+    return CATALOG.info.warning(partial ? PARTIAL_MEMORY_FAILED_MESSAGE : MEMORY_FAILED_MESSAGE);
+  }
+  return CATALOG.success.done(partial ? PARTIAL_DONE_MESSAGE : DONE_MESSAGE);
+}
+
 async function handleSubmit(interaction: ModalSubmitInteraction): Promise<void> {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
@@ -159,6 +173,10 @@ async function handleSubmit(interaction: ModalSubmitInteraction): Promise<void> 
     return;
   }
 
+  // Read BEFORE the edit clears the attachment (discordEdit's `clear` mode):
+  // a voice reply's audio lives on its last chunk.
+  const hadVoice = lastChunkHasVoiceAudio(live.chunks);
+
   const resolved = await resolveTarget(live.channel, live.chunks, personalityId, channelId);
   if (resolved === null) {
     await replySpec(interaction, CATALOG.error.validation(CANT_EDIT_MESSAGE));
@@ -199,19 +217,55 @@ async function handleSubmit(interaction: ModalSubmitInteraction): Promise<void> 
     'Response edited'
   );
   // `blocked` here is the race: the memory changed after the preflight.
-  const memoryOutOfSync =
-    saved.data.memory.kind === 'failed' || saved.data.memory.kind === 'blocked';
-  if (memoryOutOfSync) {
-    await replySpec(
-      interaction,
-      CATALOG.info.warning(applied.partial ? PARTIAL_MEMORY_FAILED_MESSAGE : MEMORY_FAILED_MESSAGE)
-    );
+  await replySpec(interaction, outcomeSpec(saved.data.memory.kind, applied.partial));
+  // Both outcomes (memory in sync or not) re-synthesize after the reply.
+  void regenerateVoiceIfApplicable(interaction, {
+    hadVoice,
+    partial: applied.partial,
+    messageId,
+    lastChunkId: applied.messageIds[applied.messageIds.length - 1],
+    target: resolved.target,
+    channelId,
+  });
+}
+
+/**
+ * A voice reply's audio speaks the OLD text once the edit lands (discordEdit
+ * clears it with the text edit), so a successful edit of a reply that carried
+ * audio re-synthesizes the NEW stored text and reattaches the fresh clip.
+ * Fire-and-forget AFTER the final confirmation reply: a failure only demotes
+ * to an ephemeral warning followUp and never rewrites the edit's outcome.
+ * Voice-off resolves as a silent skip inside the helper; the partial arm is
+ * excluded because a missing chunk has no stable last-chunk id to reattach to.
+ */
+async function regenerateVoiceIfApplicable(
+  interaction: ModalSubmitInteraction,
+  input: {
+    hadVoice: boolean;
+    partial: boolean;
+    messageId: string;
+    lastChunkId: string | undefined;
+    target: Extract<EditTarget, { kind: 'webhook' | 'dm' }>;
+    channelId: string;
+  }
+): Promise<void> {
+  if (!input.hadVoice || input.partial || input.lastChunkId === undefined) {
     return;
   }
-  await replySpec(
-    interaction,
-    CATALOG.success.done(applied.partial ? PARTIAL_DONE_MESSAGE : DONE_MESSAGE)
-  );
+  const target: RegenTarget =
+    input.target.kind === 'webhook'
+      ? {
+          kind: 'webhook',
+          webhook: input.target.webhook,
+          threadId: input.target.threadId,
+        }
+      : { kind: 'dm', channelId: input.channelId };
+  await regenerateTtsForEditedReply(interaction, {
+    messageId: input.messageId,
+    channelId: input.channelId,
+    lastChunkId: input.lastChunkId,
+    target,
+  });
 }
 
 export default defineContextMenuCommand({

@@ -1,0 +1,235 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { JobType } from '@tzurot/common-types/constants/queue';
+import { TIMEOUTS } from '@tzurot/common-types/constants/timing';
+import { ErrorCode } from '../../types.js';
+import { handleTtsRegenerate } from './ttsRegenerate.js';
+import type { RouteDeps } from '../routeDeps.js';
+
+const mocks = vi.hoisted(() => ({
+  resolveRequest: vi.fn(),
+  findEditableRow: vi.fn(),
+  addValidatedJob: vi.fn(),
+  sendError: vi.fn(),
+  sendContractSuccess: vi.fn(),
+  sendZodError: vi.fn(),
+}));
+
+vi.mock('./historyEdit.js', () => ({
+  resolveRequest: mocks.resolveRequest,
+  findEditableRow: mocks.findEditableRow,
+}));
+vi.mock('../../utils/zodHelpers.js', () => ({ sendZodError: mocks.sendZodError }));
+vi.mock('../../utils/validatedQueue.js', () => ({ addValidatedJob: mocks.addValidatedJob }));
+vi.mock('../../utils/responseHelpers.js', () => ({
+  sendError: mocks.sendError,
+  sendContractSuccess: mocks.sendContractSuccess,
+}));
+
+const CHANNEL_ID = '123456789012345671';
+const RESOLVED = { messageId: 'msg-1', ownerScope: {}, ownerAccess: false };
+const ROW = {
+  id: 'row-1',
+  content: 'the edited voiced reply.',
+  discordMessageId: ['msg-1'],
+  personaId: 'persona-1',
+  personalityId: 'pers-1',
+  channelId: 'chan-1',
+  createdAt: new Date('2026-01-01T00:00:00Z'),
+};
+
+function makeDeps(overrides: { aiQueue?: object; queueEvents?: object } = {}) {
+  return {
+    prisma: {
+      personality: {
+        findFirst: vi.fn().mockResolvedValue({ id: 'pers-1', voiceEnabled: true, slug: 'r-voice' }),
+      },
+    },
+    aiQueue: { add: vi.fn() },
+    queueEvents: {},
+    cascadeResolver: {
+      resolveOverrides: vi.fn().mockResolvedValue({ voiceResponseMode: 'always' }),
+    },
+    ...overrides,
+  } as unknown as RouteDeps;
+}
+
+function makeJob(result: unknown, waitError?: Error) {
+  const waitUntilFinished = vi.fn(async () => {
+    if (waitError !== undefined) {
+      throw waitError;
+    }
+    return result;
+  });
+  return { id: 'tts-regenerate-job-1', waitUntilFinished };
+}
+
+describe('handleTtsRegenerate', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.resolveRequest.mockReturnValue(RESOLVED);
+    mocks.findEditableRow.mockResolvedValue(ROW);
+  });
+
+  const USER_REQ = {
+    userId: 'user-1',
+    body: { messageId: 'msg-1', channelId: CHANNEL_ID },
+  } as never;
+
+  it('answers serviceUnavailable when the BullMQ queue is not wired', async () => {
+    const handler = handleTtsRegenerate({
+      ...makeDeps(),
+      aiQueue: undefined,
+    } as unknown as RouteDeps);
+
+    await handler(USER_REQ, {} as never, vi.fn());
+
+    expect(mocks.sendError).toHaveBeenCalledTimes(1);
+    expect(mocks.sendError.mock.calls[0][1]).toMatchObject({
+      error: ErrorCode.SERVICE_UNAVAILABLE,
+    });
+  });
+
+  it('404s when the owner-scoped lookup finds no row', async () => {
+    mocks.findEditableRow.mockResolvedValue(null);
+
+    await handleTtsRegenerate(makeDeps())(USER_REQ, {} as never, vi.fn());
+
+    expect(mocks.sendError).toHaveBeenCalledTimes(1);
+    expect(mocks.sendError.mock.calls[0][1]).toMatchObject({ error: ErrorCode.NOT_FOUND });
+  });
+
+  it('skips without enqueueing (no bill) when the personality is voice-disabled', async () => {
+    const deps = makeDeps();
+    (deps.prisma.personality.findFirst as ReturnType<typeof vi.fn>).mockResolvedValue({
+      id: 'pers-1',
+      voiceEnabled: false,
+      slug: 'r-voice',
+    });
+
+    await handleTtsRegenerate(deps)(USER_REQ, {} as never, vi.fn());
+
+    expect(mocks.sendContractSuccess).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
+      status: 'skipped',
+    });
+    expect(mocks.addValidatedJob).not.toHaveBeenCalled();
+  });
+
+  it('skips when the cascade resolves Voice Response Mode to never', async () => {
+    const deps = makeDeps();
+    (
+      (deps.cascadeResolver as unknown as { resolveOverrides: ReturnType<typeof vi.fn> })
+        .resolveOverrides as ReturnType<typeof vi.fn>
+    ).mockResolvedValue({ voiceResponseMode: 'never' });
+
+    await handleTtsRegenerate(deps)(USER_REQ, {} as never, vi.fn());
+
+    expect(mocks.sendContractSuccess).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
+      status: 'skipped',
+    });
+    expect(mocks.addValidatedJob).not.toHaveBeenCalled();
+  });
+
+  it('skips without enqueueing when never is set on the request channel only', async () => {
+    const deps = makeDeps();
+    const resolveOverrides = (
+      deps.cascadeResolver as unknown as { resolveOverrides: ReturnType<typeof vi.fn> }
+    ).resolveOverrides;
+    // A call that omits the channel resolves to the always-on baseline.
+    resolveOverrides.mockImplementation(async (_user: string, _pers: string, channel?: string) => ({
+      voiceResponseMode: channel === CHANNEL_ID ? 'never' : 'always',
+    }));
+
+    await handleTtsRegenerate(deps)(USER_REQ, {} as never, vi.fn());
+
+    expect(resolveOverrides).toHaveBeenCalledWith('user-1', 'pers-1', CHANNEL_ID);
+    expect(mocks.sendContractSuccess).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
+      status: 'skipped',
+    });
+    expect(mocks.addValidatedJob).not.toHaveBeenCalled();
+  });
+
+  it('rejects a body without a valid channelId before any lookup or enqueue', async () => {
+    const req = { userId: 'user-1', body: { messageId: 'msg-1' } } as never;
+
+    await handleTtsRegenerate(makeDeps())(req, {} as never, vi.fn());
+
+    expect(mocks.sendZodError).toHaveBeenCalledTimes(1);
+    expect(mocks.findEditableRow).not.toHaveBeenCalled();
+    expect(mocks.addValidatedJob).not.toHaveBeenCalled();
+  });
+
+  it('reads the message id from the body (the route has no path param)', async () => {
+    await handleTtsRegenerate(makeDeps())(USER_REQ, {} as never, vi.fn());
+
+    expect(mocks.resolveRequest).toHaveBeenCalledWith(USER_REQ, expect.anything(), 'msg-1');
+  });
+
+  it('enqueues the TtsRegenerate job with the stored text and long-polls its completion', async () => {
+    const deps = makeDeps();
+    const job = makeJob({ status: 'regenerated', key: 'k', contentType: 'audio/ogg' });
+    mocks.addValidatedJob.mockResolvedValue(job);
+
+    await handleTtsRegenerate(deps)(USER_REQ, {} as never, vi.fn());
+
+    expect(mocks.addValidatedJob).toHaveBeenCalledWith(
+      deps.aiQueue,
+      JobType.TtsRegenerate,
+      expect.objectContaining({
+        jobType: JobType.TtsRegenerate,
+        text: ROW.content,
+        userId: 'user-1',
+        personalityId: 'pers-1',
+        channelId: CHANNEL_ID,
+        responseDestination: { type: 'api' },
+      }),
+      expect.objectContaining({ jobId: expect.stringMatching(/^tts-regenerate-/) })
+    );
+    expect(job.waitUntilFinished).toHaveBeenCalledWith({}, TIMEOUTS.JOB_WAIT);
+    expect(mocks.sendContractSuccess).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({
+        status: 'regenerated',
+        key: 'k',
+        contentType: 'audio/ogg',
+        personalitySlug: 'r-voice',
+      })
+    );
+  });
+
+  it('maps a job-level skip to a 200 skipped (the defensive re-check lost the race)', async () => {
+    const deps = makeDeps();
+    mocks.addValidatedJob.mockResolvedValue(makeJob({ status: 'skipped' }));
+
+    await handleTtsRegenerate(deps)(USER_REQ, {} as never, vi.fn());
+
+    expect(mocks.sendContractSuccess).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
+      status: 'skipped',
+    });
+  });
+
+  it('fails the request when a regenerated result carries no storage key', async () => {
+    const deps = makeDeps();
+    mocks.addValidatedJob.mockResolvedValue(
+      makeJob({ status: 'regenerated', contentType: 'audio/ogg' })
+    );
+
+    await handleTtsRegenerate(deps)(USER_REQ, {} as never, vi.fn());
+
+    expect(mocks.sendError).toHaveBeenCalledTimes(1);
+    expect(mocks.sendError.mock.calls[0][1]).toMatchObject({ error: ErrorCode.JOB_FAILED });
+  });
+
+  it('maps a rejected wait (job failure or timeout) to jobFailed with the error message', async () => {
+    const deps = makeDeps();
+    mocks.addValidatedJob.mockResolvedValue(
+      makeJob(undefined, new Error('TTS regeneration timed out'))
+    );
+
+    await handleTtsRegenerate(deps)(USER_REQ, {} as never, vi.fn());
+
+    expect(mocks.sendError).toHaveBeenCalledTimes(1);
+    const call = JSON.stringify(mocks.sendError.mock.calls[0]);
+    expect(call).toContain('TTS regeneration timed out');
+  });
+});

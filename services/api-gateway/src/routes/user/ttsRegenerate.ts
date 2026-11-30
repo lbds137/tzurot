@@ -1,0 +1,172 @@
+/**
+ * POST /api/user/history/tts-regenerate
+ *
+ * Regenerates a character reply's TTS voice audio from the stored (i.e.
+ * already edited) text, after a successful Edit Response. The caller
+ * (bot-client's edit-response submit path) sends ONLY the primary stored
+ * Discord message id plus the reply's channel id (for the channel-scoped
+ * voice override) — the route derives the owner scope, the personality
+ * and the stored text server-side. No client-sent text.
+ *
+ * **Access control** mirrors `historyEdit.ts`: the bot owner may regenerate
+ * any reply; everyone else only rows whose persona they own. The predicate is
+ * in the WHERE clause, so a row the caller cannot regenerate is
+ * indistinguishable from a missing one (404, not 403).
+ *
+ * Semantics:
+ * - Voice off (personality flag or Voice Response Mode `never`) →
+ *   `{ status: 'skipped' }` without enqueueing — no bill. `voice-only` does
+ *   NOT block: the reply already carried audio.
+ * - Otherwise one `TtsRegenerate` job runs the normal per-user TTS path (same
+ *   billing and BYOK rules as a generation) and this handler long-polls its
+ *   completion (the same synchronous job-wait shape as
+ *   `routes/ai/transcribe.ts`'s `?wait=true` branch — hence the caller's
+ *   long client budget; the route-level `timeoutMs` cap cannot carry it).
+ * - A synthesis failure rejects the wait and maps to a failure response; the
+ *   text edit is already saved and stands regardless.
+ */
+
+import { randomUUID } from 'crypto';
+import { type Response, type RequestHandler } from 'express';
+import { JobType, JOB_PREFIXES } from '@tzurot/common-types/constants/queue';
+import { TIMEOUTS } from '@tzurot/common-types/constants/timing';
+import {
+  TtsRegenerateRequestSchema,
+  TtsRegenerateResponseSchema,
+} from '@tzurot/common-types/schemas/api/tts-regenerate';
+import { type TtsRegenerateResult } from '@tzurot/common-types/types/jobs';
+import { createLogger } from '@tzurot/common-types/utils/logger';
+import type { AuthenticatedRequest } from '../../types.js';
+import { asyncHandler } from '../../utils/asyncHandler.js';
+import { sendError, sendContractSuccess } from '../../utils/responseHelpers.js';
+import { ErrorResponses } from '../../utils/errorResponses.js';
+import { sendZodError } from '../../utils/zodHelpers.js';
+import { addValidatedJob } from '../../utils/validatedQueue.js';
+import type { RouteDeps } from '../routeDeps.js';
+import { findEditableRow, resolveRequest } from './historyEdit.js';
+
+const logger = createLogger('user-tts-regenerate');
+
+/** Same not-found resource wording as the sibling edit routes (404-hiding). */
+const NOT_FOUND_RESOURCE = 'Conversation history row for this message';
+
+export const handleTtsRegenerate = (deps: RouteDeps): RequestHandler => {
+  const { prisma, aiQueue, queueEvents, cascadeResolver } = deps;
+  if (aiQueue === undefined || queueEvents === undefined) {
+    return (_req, res) => {
+      sendError(res, ErrorResponses.serviceUnavailable('BullMQ queue not configured'));
+    };
+  }
+  // The effective TTS config (provider, voice, keys) is resolved by the JOB at
+  // execution time via TtsConfigResolver — the same seam voice-resolution.ts
+  // consumes. This route only derives the voice-ON/OFF gate.
+  return asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    // The route has no `:messageId` path param: the id and channel ride the body.
+    const parsed = TtsRegenerateRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendZodError(res, parsed.error);
+      return;
+    }
+    const { messageId, channelId } = parsed.data;
+    const resolved = resolveRequest(req, res, messageId);
+    if (resolved === null) {
+      return;
+    }
+
+    const row = await findEditableRow(prisma, resolved.messageId, resolved.ownerScope);
+    if (row === null) {
+      sendError(res, ErrorResponses.notFound(NOT_FOUND_RESOURCE));
+      return;
+    }
+
+    // Voice gate, mirroring voice-resolution.ts's derivation: `voiceEnabled`
+    // comes from the personality row, `voiceResponseMode` from the same
+    // cascade resolver, called with the same (userId, personalityId, channelId)
+    // triple ConfigStep passes for a generation, so a channel-scoped `never`
+    // skips here too. The hardcoded baseline is `always`.
+    const [personality, overrides] = await Promise.all([
+      prisma.personality.findFirst({
+        where: { id: row.personalityId },
+        select: { id: true, voiceEnabled: true, slug: true },
+      }),
+      cascadeResolver.resolveOverrides(req.userId, row.personalityId, channelId),
+    ]);
+    if (personality?.voiceEnabled !== true || overrides.voiceResponseMode === 'never') {
+      // Voice turned off: silent skip — the reply is now an ordinary
+      // unvoiced reply. No enqueue, no bill.
+      sendContractSuccess(res, TtsRegenerateResponseSchema, { status: 'skipped' });
+      return;
+    }
+
+    const requestId = randomUUID();
+    const jobData = {
+      requestId,
+      jobType: JobType.TtsRegenerate,
+      responseDestination: { type: 'api' as const },
+      // The stored text is the EDITED text: the save (PATCH
+      // /history/message/:messageId) landed before this route is called.
+      text: row.content,
+      userId: req.userId,
+      personalityId: row.personalityId,
+      channelId,
+    };
+
+    // Add job to queue with automatic validation.
+    // Throws on validation failure (caught by asyncHandler).
+    const job = await addValidatedJob(aiQueue, JobType.TtsRegenerate, jobData, {
+      jobId: `${JOB_PREFIXES.TTS_REGENERATE}${requestId}`,
+    });
+    logger.info(
+      {
+        jobId: job.id,
+        messageId: resolved.messageId,
+        personalityId: row.personalityId,
+        ownerAccess: resolved.ownerAccess,
+      },
+      'Created TTS regenerate job'
+    );
+
+    try {
+      const result = (await job.waitUntilFinished(
+        queueEvents,
+        TIMEOUTS.JOB_WAIT
+      )) as TtsRegenerateResult;
+
+      if (result.status === 'skipped') {
+        // The job's defensive re-check lost the race with a voice-off flip.
+        sendContractSuccess(res, TtsRegenerateResponseSchema, { status: 'skipped' });
+        return;
+      }
+      if (result.key === undefined || result.contentType === undefined) {
+        // A regenerated result without its storage key cannot be reattached —
+        // fail loudly rather than send a shape the client would reject.
+        logger.error({ jobId: job.id }, 'TTS regenerate result missing key/contentType');
+        sendError(res, ErrorResponses.jobFailed('TTS regeneration produced no audio key'));
+        return;
+      }
+
+      logger.info(
+        { jobId: job.id, messageId: resolved.messageId, providerUsed: result.providerUsed },
+        'TTS regeneration completed'
+      );
+      sendContractSuccess(res, TtsRegenerateResponseSchema, {
+        status: 'regenerated',
+        key: result.key,
+        contentType: result.contentType,
+        // Route-side fact (from the personality row above), not a job field —
+        // bot-client needs it for the attachment filename's classifier shape.
+        personalitySlug: personality.slug,
+        ...(result.providerUsed !== undefined && { providerUsed: result.providerUsed }),
+        ...(result.usedFallback !== undefined && { usedFallback: result.usedFallback }),
+      });
+    } catch (error) {
+      logger.error({ err: error, jobId: job.id }, `TTS regenerate job ${String(job.id)} failed`);
+      sendError(
+        res,
+        ErrorResponses.jobFailed(
+          error instanceof Error ? error.message : 'TTS regeneration failed or timed out'
+        )
+      );
+    }
+  });
+};

@@ -361,8 +361,8 @@ export async function synthesizeWithChunking(
   const pcmBuffers = results.map(r => extractPcmData(r.audioBuffer));
   const totalPcmLength = pcmBuffers.reduce((sum, buf) => sum + buf.length, 0);
 
-  // Build combined WAV. Downstream `TTSStep.storeTTSResult` runs the
-  // unified loudnorm + Opus pipeline on this buffer, so we don't need a
+  // Build combined WAV. Downstream `storeTtsAudio` (ttsSynthesisRunner.ts)
+  // runs the unified loudnorm + Opus pipeline on this buffer, so we don't need a
   // separate Opus encode here. Returning WAV keeps the multi-chunk path
   // symmetric with the single-chunk and BYOK paths — every path produces
   // some audio buffer, and the audioNormalizer transcodes them all.

@@ -64,6 +64,7 @@ const USER_STT_OVERRIDE = '../user/stt-override.js';
 const USER_TIMEZONE = '../user/timezone.js';
 const USER_TTS_CONFIG = '../user/tts-config.js';
 const USER_TTS_OVERRIDE = '../user/tts-override.js';
+const USER_TTS_REGENERATE = '../user/ttsRegenerate.js';
 const USER_VOICES = '../user/voices.js';
 
 const PERSONALITY_ALIASES_PATH = '../user/personality/aliases.js';
@@ -256,6 +257,7 @@ const PATH_MAP: Readonly<Record<string, string>> = {
   checkRerollAssistantMessage: USER_HISTORY_REROLL,
   rerollAssistantMessage: USER_HISTORY_REROLL,
   abortRerollAssistantMessage: USER_HISTORY_REROLL,
+  ttsRegenerate: USER_TTS_REGENERATE,
 
   // User voices
   listVoices: USER_VOICES,

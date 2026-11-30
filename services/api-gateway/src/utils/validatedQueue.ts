@@ -26,6 +26,7 @@ import {
   retentionNotifyDmJobDataSchema,
   catalogDriftAlertJobDataSchema,
   archiveSummaryJobDataSchema,
+  ttsRegenerateJobDataSchema,
 } from '@tzurot/common-types/types/jobs';
 import {
   shapesImportJobDataSchema,
@@ -56,6 +57,7 @@ const SCHEMA_MAP: Record<JobType, ZodSchema> = {
   // not through this api-gateway helper — registered here anyway because the
   // map is typed Record<JobType, ZodSchema>, so every job type needs an entry.
   [JobType.ArchiveSummary]: archiveSummaryJobDataSchema,
+  [JobType.TtsRegenerate]: ttsRegenerateJobDataSchema,
 };
 
 /**
