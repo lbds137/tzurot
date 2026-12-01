@@ -1,11 +1,10 @@
 ---
 id: TASK-1585
 title: 'Edit Response: regenerate TTS audio for the edited text'
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-11-28T04:52:00Z'
-updated_date: '2026-11-30T18:25:00Z'
+updated_date: '2026-12-01T02:25:00Z'
 labels:
   - area:bot-client
   - size:M
