@@ -343,7 +343,8 @@ export const userResourceRoutes = {
 
   // Regenerates a character reply's TTS voice audio from the stored (edited)
   // text after an Edit Response or Reroll. The caller sends the primary stored
-  // Discord message id plus the reply's channel id (channel-scoped voice mode);
+  // Discord message id plus the reply's channel id (validated; the gateway
+  // reads the stored row's channel for the channel-scoped voice mode);
   // the gateway derives owner scope, personality, and the
   // stored text server-side. Voice-off → `{ status: 'skipped' }`, no bill.
   // Deliberately NO route-level timeoutMs: the handler long-polls a BullMQ

@@ -29,6 +29,14 @@ describe('TtsRegenerateRequestSchema', () => {
     expect(result.success).toBe(false);
   });
 
+  it('rejects a messageId that is not a Discord snowflake', () => {
+    const result = TtsRegenerateRequestSchema.safeParse({
+      messageId: 'msg-1',
+      channelId: CHANNEL_ID,
+    });
+    expect(result.success).toBe(false);
+  });
+
   it('rejects a missing channelId', () => {
     const result = TtsRegenerateRequestSchema.safeParse({ messageId: '123456789012345678' });
     expect(result.success).toBe(false);

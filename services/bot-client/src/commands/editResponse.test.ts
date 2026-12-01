@@ -1006,6 +1006,28 @@ describe('Edit Response — submit', () => {
     expect(wh.editMessage).toHaveBeenCalledWith('m1', expect.objectContaining({ attachments: [] }));
   });
 
+  it('keys the regen call by the first stored chunk, not the right-clicked one a shrink deleted', async () => {
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    mocks.checkEditAssistantMessage.mockResolvedValue(okLookup(['m1', 'm2', 'm3']));
+    const regenMock = stubRegenCall({ status: 'skipped' });
+    const { interaction } = modalInteraction('short', [
+      chunk('m1', 'old one'),
+      chunk('m2', 'old two'),
+      voiceChunk('m3', 'old three'),
+    ]);
+    interaction.customId = 'edit-response::submit::chan-1::m3';
+
+    await handleModal(interaction as never);
+
+    expect(wh.deleteMessage).toHaveBeenCalledWith('m3', undefined);
+    expect(regenMock).toHaveBeenCalledWith(
+      interaction.user,
+      { messageId: 'm1', channelId: 'chan-1' },
+      expect.any(String)
+    );
+  });
+
   it('does not re-voice when the reply carried no audio attachment', async () => {
     const regenMock = stubRegenCall({ status: 'skipped' });
     const wh = webhookStub();

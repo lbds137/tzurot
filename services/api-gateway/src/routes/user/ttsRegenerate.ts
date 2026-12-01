@@ -4,9 +4,10 @@
  * Regenerates a character reply's TTS voice audio from the stored (i.e.
  * already edited) text, after a successful Edit Response or reroll. The caller
  * (bot-client's edit-response submit path and reroll result handler) sends ONLY the primary stored
- * Discord message id plus the reply's channel id (for the channel-scoped
- * voice override) — the route derives the owner scope, the personality
- * and the stored text server-side. No client-sent text.
+ * Discord message id plus the reply's channel id (validated, but not trusted
+ * for the voice gate) — the route derives the owner scope, the personality,
+ * the channel (the stored row's, the same `message.channel.id` a generation's
+ * job context carries) and the stored text server-side. No client-sent text.
  *
  * **Access control** mirrors `historyEdit.ts`: the bot owner may regenerate
  * any reply; everyone else only rows whose persona they own. The predicate is
@@ -85,8 +86,76 @@ function resolveJobRequestId(req: AuthenticatedRequest): string {
   return supplied.success ? supplied.data : randomUUID();
 }
 
+/**
+ * The caller hung up before the response: a job that has not started yet is
+ * removed so it never bills. An active job is left to finish (its spend has
+ * begun). Never throws — it runs from an event listener.
+ */
+async function removeUnstartedJob(job: {
+  id?: string;
+  getState: () => Promise<string>;
+  remove: () => Promise<void>;
+}): Promise<void> {
+  try {
+    const state = await job.getState();
+    if (state === 'waiting' || state === 'delayed') {
+      await job.remove();
+      logger.info(
+        { jobId: job.id, state },
+        'Removed unstarted TTS regenerate job after disconnect'
+      );
+    }
+  } catch (err) {
+    logger.warn({ err, jobId: job.id }, 'Could not remove TTS regenerate job after disconnect');
+  }
+}
+
+/**
+ * Watch for the caller hanging up before the response is sent; returns the
+ * detach function (called once the handler is done, so a later close is no
+ * abandon).
+ */
+function watchDisconnect(res: Response, job: Parameters<typeof removeUnstartedJob>[0]): () => void {
+  const onClose = (): void => {
+    if (!res.writableEnded) {
+      void removeUnstartedJob(job);
+    }
+  };
+  res.once('close', onClose);
+  return () => {
+    res.off('close', onClose);
+  };
+}
+
+/**
+ * The voice gate, mirroring voice-resolution.ts's derivation: `voiceEnabled`
+ * comes from the personality row, `voiceResponseMode` from the same cascade
+ * resolver, called with the same (userId, personalityId, channelId) triple
+ * ConfigStep passes for a generation (its channelId is the triggering
+ * message's `channel.id`, which is what the history row stores), so a
+ * channel-scoped `never` skips here too. The hardcoded baseline is `always`.
+ * Returns the personality when voice is on, else null.
+ */
+async function findVoicedPersonality(
+  deps: RouteDeps,
+  row: { personalityId: string; channelId: string },
+  authorDiscordId: string
+): Promise<{ id: string; slug: string } | null> {
+  const [personality, overrides] = await Promise.all([
+    deps.prisma.personality.findFirst({
+      where: { id: row.personalityId },
+      select: { id: true, voiceEnabled: true, slug: true },
+    }),
+    deps.cascadeResolver.resolveOverrides(authorDiscordId, row.personalityId, row.channelId),
+  ]);
+  if (personality?.voiceEnabled !== true || overrides.voiceResponseMode === 'never') {
+    return null;
+  }
+  return personality;
+}
+
 export const handleTtsRegenerate = (deps: RouteDeps): RequestHandler => {
-  const { prisma, aiQueue, queueEvents, cascadeResolver } = deps;
+  const { prisma, aiQueue, queueEvents } = deps;
   if (aiQueue === undefined || queueEvents === undefined) {
     return (_req, res) => {
       sendError(res, ErrorResponses.serviceUnavailable('BullMQ queue not configured'));
@@ -102,7 +171,7 @@ export const handleTtsRegenerate = (deps: RouteDeps): RequestHandler => {
       sendZodError(res, parsed.error);
       return;
     }
-    const { messageId, channelId } = parsed.data;
+    const { messageId } = parsed.data;
     const resolved = resolveRequest(req, res, messageId);
     if (resolved === null) {
       return;
@@ -120,19 +189,8 @@ export const handleTtsRegenerate = (deps: RouteDeps): RequestHandler => {
       return;
     }
 
-    // Voice gate, mirroring voice-resolution.ts's derivation: `voiceEnabled`
-    // comes from the personality row, `voiceResponseMode` from the same
-    // cascade resolver, called with the same (userId, personalityId, channelId)
-    // triple ConfigStep passes for a generation, so a channel-scoped `never`
-    // skips here too. The hardcoded baseline is `always`.
-    const [personality, overrides] = await Promise.all([
-      prisma.personality.findFirst({
-        where: { id: row.personalityId },
-        select: { id: true, voiceEnabled: true, slug: true },
-      }),
-      cascadeResolver.resolveOverrides(authorDiscordId, row.personalityId, channelId),
-    ]);
-    if (personality?.voiceEnabled !== true || overrides.voiceResponseMode === 'never') {
+    const personality = await findVoicedPersonality(deps, row, authorDiscordId);
+    if (personality === null) {
       // Voice turned off: silent skip — the reply is now an ordinary
       // unvoiced reply. No enqueue, no bill.
       sendContractSuccess(res, TtsRegenerateResponseSchema, { status: 'skipped' });
@@ -149,7 +207,7 @@ export const handleTtsRegenerate = (deps: RouteDeps): RequestHandler => {
       text: row.content,
       userId: authorDiscordId,
       personalityId: row.personalityId,
-      channelId,
+      channelId: row.channelId,
     };
 
     // Add job to queue with automatic validation.
@@ -165,6 +223,7 @@ export const handleTtsRegenerate = (deps: RouteDeps): RequestHandler => {
       // after a crash or deploy mid-synthesis.
       attempts: 1,
     });
+    const stopWatching = watchDisconnect(res, job);
     logger.info(
       {
         requestId,
@@ -217,6 +276,9 @@ export const handleTtsRegenerate = (deps: RouteDeps): RequestHandler => {
           error instanceof Error ? error.message : 'TTS regeneration failed or timed out'
         )
       );
+    } finally {
+      // The response is out (or the wait failed): a later close is no abandon.
+      stopWatching();
     }
   });
 };

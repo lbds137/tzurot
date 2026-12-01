@@ -26,6 +26,8 @@ vi.mock('../../utils/responseHelpers.js', () => ({
 }));
 
 const CHANNEL_ID = '123456789012345671';
+const MESSAGE_ID = '123456789012345678';
+const ROW_CHANNEL_ID = '123456789012345699';
 const RESOLVED = { messageId: 'msg-1', ownerScope: {}, ownerAccess: false };
 const ROW = {
   id: 'row-1',
@@ -33,7 +35,7 @@ const ROW = {
   discordMessageId: ['msg-1'],
   personaId: 'persona-1',
   personalityId: 'pers-1',
-  channelId: 'chan-1',
+  channelId: ROW_CHANNEL_ID,
   createdAt: new Date('2026-01-01T00:00:00Z'),
 };
 
@@ -56,6 +58,21 @@ function makeDeps(overrides: { aiQueue?: object; queueEvents?: object } = {}) {
   } as unknown as RouteDeps;
 }
 
+/** A response double that records `once` listeners so a test can fire `close`. */
+function makeRes(writableEnded = false) {
+  const listeners = new Map<string, () => void>();
+  return {
+    writableEnded,
+    once: vi.fn((event: string, cb: () => void) => {
+      listeners.set(event, cb);
+    }),
+    off: vi.fn((event: string) => {
+      listeners.delete(event);
+    }),
+    emit: (event: string) => listeners.get(event)?.(),
+  };
+}
+
 function makeJob(result: unknown, waitError?: Error) {
   const waitUntilFinished = vi.fn(async () => {
     if (waitError !== undefined) {
@@ -63,7 +80,12 @@ function makeJob(result: unknown, waitError?: Error) {
     }
     return result;
   });
-  return { id: 'tts-regenerate-job-1', waitUntilFinished };
+  return {
+    id: 'tts-regenerate-job-1',
+    waitUntilFinished,
+    getState: vi.fn().mockResolvedValue('waiting'),
+    remove: vi.fn().mockResolvedValue(undefined),
+  };
 }
 
 describe('handleTtsRegenerate', () => {
@@ -75,7 +97,7 @@ describe('handleTtsRegenerate', () => {
 
   const USER_REQ = {
     userId: 'user-1',
-    body: { messageId: 'msg-1', channelId: CHANNEL_ID },
+    body: { messageId: MESSAGE_ID, channelId: CHANNEL_ID },
     headers: {},
   } as never;
 
@@ -85,7 +107,7 @@ describe('handleTtsRegenerate', () => {
       aiQueue: undefined,
     } as unknown as RouteDeps);
 
-    await handler(USER_REQ, {} as never, vi.fn());
+    await handler(USER_REQ, makeRes() as never, vi.fn());
 
     expect(mocks.sendError).toHaveBeenCalledTimes(1);
     expect(mocks.sendError.mock.calls[0][1]).toMatchObject({
@@ -96,7 +118,7 @@ describe('handleTtsRegenerate', () => {
   it('404s when the owner-scoped lookup finds no row', async () => {
     mocks.findEditableRow.mockResolvedValue(null);
 
-    await handleTtsRegenerate(makeDeps())(USER_REQ, {} as never, vi.fn());
+    await handleTtsRegenerate(makeDeps())(USER_REQ, makeRes() as never, vi.fn());
 
     expect(mocks.sendError).toHaveBeenCalledTimes(1);
     expect(mocks.sendError.mock.calls[0][1]).toMatchObject({ error: ErrorCode.NOT_FOUND });
@@ -110,7 +132,7 @@ describe('handleTtsRegenerate', () => {
       slug: 'r-voice',
     });
 
-    await handleTtsRegenerate(deps)(USER_REQ, {} as never, vi.fn());
+    await handleTtsRegenerate(deps)(USER_REQ, makeRes() as never, vi.fn());
 
     expect(mocks.sendContractSuccess).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
       status: 'skipped',
@@ -125,7 +147,7 @@ describe('handleTtsRegenerate', () => {
         .resolveOverrides as ReturnType<typeof vi.fn>
     ).mockResolvedValue({ voiceResponseMode: 'never' });
 
-    await handleTtsRegenerate(deps)(USER_REQ, {} as never, vi.fn());
+    await handleTtsRegenerate(deps)(USER_REQ, makeRes() as never, vi.fn());
 
     expect(mocks.sendContractSuccess).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
       status: 'skipped',
@@ -133,19 +155,19 @@ describe('handleTtsRegenerate', () => {
     expect(mocks.addValidatedJob).not.toHaveBeenCalled();
   });
 
-  it('skips without enqueueing when never is set on the request channel only', async () => {
+  it('skips without enqueueing when never is set on the stored row channel only, not the body channel', async () => {
     const deps = makeDeps();
     const resolveOverrides = (
       deps.cascadeResolver as unknown as { resolveOverrides: ReturnType<typeof vi.fn> }
     ).resolveOverrides;
     // A call that omits the channel resolves to the always-on baseline.
     resolveOverrides.mockImplementation(async (_user: string, _pers: string, channel?: string) => ({
-      voiceResponseMode: channel === CHANNEL_ID ? 'never' : 'always',
+      voiceResponseMode: channel === ROW_CHANNEL_ID ? 'never' : 'always',
     }));
 
-    await handleTtsRegenerate(deps)(USER_REQ, {} as never, vi.fn());
+    await handleTtsRegenerate(deps)(USER_REQ, makeRes() as never, vi.fn());
 
-    expect(resolveOverrides).toHaveBeenCalledWith('user-1', 'pers-1', CHANNEL_ID);
+    expect(resolveOverrides).toHaveBeenCalledWith('user-1', 'pers-1', ROW_CHANNEL_ID);
     expect(mocks.sendContractSuccess).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
       status: 'skipped',
     });
@@ -153,9 +175,9 @@ describe('handleTtsRegenerate', () => {
   });
 
   it('rejects a body without a valid channelId before any lookup or enqueue', async () => {
-    const req = { userId: 'user-1', headers: {}, body: { messageId: 'msg-1' } } as never;
+    const req = { userId: 'user-1', headers: {}, body: { messageId: MESSAGE_ID } } as never;
 
-    await handleTtsRegenerate(makeDeps())(req, {} as never, vi.fn());
+    await handleTtsRegenerate(makeDeps())(req, makeRes() as never, vi.fn());
 
     expect(mocks.sendZodError).toHaveBeenCalledTimes(1);
     expect(mocks.findEditableRow).not.toHaveBeenCalled();
@@ -163,9 +185,9 @@ describe('handleTtsRegenerate', () => {
   });
 
   it('reads the message id from the body (the route has no path param)', async () => {
-    await handleTtsRegenerate(makeDeps())(USER_REQ, {} as never, vi.fn());
+    await handleTtsRegenerate(makeDeps())(USER_REQ, makeRes() as never, vi.fn());
 
-    expect(mocks.resolveRequest).toHaveBeenCalledWith(USER_REQ, expect.anything(), 'msg-1');
+    expect(mocks.resolveRequest).toHaveBeenCalledWith(USER_REQ, expect.anything(), MESSAGE_ID);
   });
 
   it('enqueues the TtsRegenerate job with the stored text and long-polls its completion', async () => {
@@ -173,7 +195,7 @@ describe('handleTtsRegenerate', () => {
     const job = makeJob({ status: 'regenerated', key: 'k', contentType: 'audio/ogg' });
     mocks.addValidatedJob.mockResolvedValue(job);
 
-    await handleTtsRegenerate(deps)(USER_REQ, {} as never, vi.fn());
+    await handleTtsRegenerate(deps)(USER_REQ, makeRes() as never, vi.fn());
 
     expect(mocks.addValidatedJob).toHaveBeenCalledWith(
       deps.aiQueue,
@@ -183,7 +205,7 @@ describe('handleTtsRegenerate', () => {
         text: ROW.content,
         userId: 'user-1',
         personalityId: 'pers-1',
-        channelId: CHANNEL_ID,
+        channelId: ROW_CHANNEL_ID,
         responseDestination: { type: 'api' },
       }),
       expect.objectContaining({
@@ -217,13 +239,13 @@ describe('handleTtsRegenerate', () => {
       makeJob({ status: 'regenerated', key: 'k', contentType: 'audio/ogg' })
     );
 
-    await handleTtsRegenerate(deps)(USER_REQ, {} as never, vi.fn());
+    await handleTtsRegenerate(deps)(USER_REQ, makeRes() as never, vi.fn());
 
     expect(deps.prisma.persona.findFirst).toHaveBeenCalledWith({
       where: { id: ROW.personaId },
       select: { owner: { select: { discordId: true } } },
     });
-    expect(resolveOverrides).toHaveBeenCalledWith('author-9', 'pers-1', CHANNEL_ID);
+    expect(resolveOverrides).toHaveBeenCalledWith('author-9', 'pers-1', ROW_CHANNEL_ID);
     expect(mocks.addValidatedJob.mock.calls[0][2].userId).toBe('author-9');
   });
 
@@ -238,9 +260,9 @@ describe('handleTtsRegenerate', () => {
       const req = {
         userId: 'user-1',
         headers: { 'x-request-id': header },
-        body: { messageId: 'msg-1', channelId: CHANNEL_ID },
+        body: { messageId: MESSAGE_ID, channelId: CHANNEL_ID },
       } as never;
-      await handleTtsRegenerate(makeDeps())(req, {} as never, vi.fn());
+      await handleTtsRegenerate(makeDeps())(req, makeRes() as never, vi.fn());
       const [, , jobData, opts] = mocks.addValidatedJob.mock.calls[0];
       return { jobData, opts };
     }
@@ -265,11 +287,94 @@ describe('handleTtsRegenerate', () => {
     );
   });
 
+  it('uses the stored row channel, not the body channel, for the cascade and the job', async () => {
+    const deps = makeDeps();
+    mocks.addValidatedJob.mockResolvedValue(makeJob({ status: 'skipped' }));
+
+    await handleTtsRegenerate(deps)(USER_REQ, makeRes() as never, vi.fn());
+
+    expect(
+      (deps.cascadeResolver as unknown as { resolveOverrides: ReturnType<typeof vi.fn> })
+        .resolveOverrides
+    ).toHaveBeenCalledWith('user-1', 'pers-1', ROW_CHANNEL_ID);
+    expect(mocks.addValidatedJob.mock.calls[0][2].channelId).toBe(ROW_CHANNEL_ID);
+  });
+
+  describe('client disconnect', () => {
+    /** Park the handler in its long-poll, fire `close`, then let the wait finish. */
+    async function disconnect(state: string, writableEnded: boolean) {
+      const job = makeJob({ status: 'skipped' });
+      job.getState.mockResolvedValue(state);
+      let release: (value: unknown) => void = () => undefined;
+      job.waitUntilFinished.mockImplementation(() => new Promise(resolve => (release = resolve)));
+      mocks.addValidatedJob.mockResolvedValue(job);
+      const res = makeRes(writableEnded);
+
+      const done = handleTtsRegenerate(makeDeps())(USER_REQ, res as never, vi.fn());
+      await vi.waitFor(() => {
+        expect(res.once).toHaveBeenCalledWith('close', expect.any(Function));
+      });
+      res.emit('close');
+      // Let the listener's async state read and removal settle.
+      await new Promise(resolve => setImmediate(resolve));
+      release({ status: 'skipped' });
+      await done;
+      return job;
+    }
+
+    it.each([['waiting'], ['delayed']])('removes a %s job so it never bills', async state => {
+      const job = await disconnect(state, false);
+
+      expect(job.remove).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves an active job alone (its spend has begun)', async () => {
+      const job = await disconnect('active', false);
+
+      expect(job.getState).toHaveBeenCalledTimes(1);
+      expect(job.remove).not.toHaveBeenCalled();
+    });
+
+    it('does nothing when the response was already sent', async () => {
+      const job = await disconnect('waiting', true);
+
+      expect(job.getState).not.toHaveBeenCalled();
+      expect(job.remove).not.toHaveBeenCalled();
+    });
+
+    it('swallows a failed state read (the listener never throws)', async () => {
+      const job = makeJob({ status: 'skipped' });
+      job.getState.mockRejectedValue(new Error('redis down'));
+      job.waitUntilFinished.mockImplementation(() => new Promise(() => undefined));
+      mocks.addValidatedJob.mockResolvedValue(job);
+      const res = makeRes();
+
+      void handleTtsRegenerate(makeDeps())(USER_REQ, res as never, vi.fn());
+      await vi.waitFor(() => {
+        expect(res.once).toHaveBeenCalled();
+      });
+      res.emit('close');
+      await new Promise(resolve => setImmediate(resolve));
+
+      expect(job.getState).toHaveBeenCalledTimes(1);
+      expect(job.remove).not.toHaveBeenCalled();
+    });
+
+    it('detaches the listener once the handler finishes', async () => {
+      mocks.addValidatedJob.mockResolvedValue(makeJob({ status: 'skipped' }));
+      const res = makeRes();
+
+      await handleTtsRegenerate(makeDeps())(USER_REQ, res as never, vi.fn());
+
+      expect(res.off).toHaveBeenCalledWith('close', expect.any(Function));
+    });
+  });
+
   it('404s without enqueueing when the reply author persona cannot be resolved', async () => {
     const deps = makeDeps();
     (deps.prisma.persona.findFirst as ReturnType<typeof vi.fn>).mockResolvedValue(null);
 
-    await handleTtsRegenerate(deps)(USER_REQ, {} as never, vi.fn());
+    await handleTtsRegenerate(deps)(USER_REQ, makeRes() as never, vi.fn());
 
     expect(mocks.sendError).toHaveBeenCalledTimes(1);
     expect(mocks.sendError.mock.calls[0][1]).toMatchObject({ error: ErrorCode.NOT_FOUND });
@@ -286,7 +391,7 @@ describe('handleTtsRegenerate', () => {
       makeJob({ status: 'regenerated', key: 'k', contentType: 'audio/ogg' })
     );
 
-    await handleTtsRegenerate(deps)(USER_REQ, {} as never, vi.fn());
+    await handleTtsRegenerate(deps)(USER_REQ, makeRes() as never, vi.fn());
 
     expect(mocks.addValidatedJob).toHaveBeenCalledTimes(1);
   });
@@ -295,7 +400,7 @@ describe('handleTtsRegenerate', () => {
     const deps = makeDeps();
     mocks.addValidatedJob.mockResolvedValue(makeJob({ status: 'skipped' }));
 
-    await handleTtsRegenerate(deps)(USER_REQ, {} as never, vi.fn());
+    await handleTtsRegenerate(deps)(USER_REQ, makeRes() as never, vi.fn());
 
     expect(mocks.sendContractSuccess).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
       status: 'skipped',
@@ -308,7 +413,7 @@ describe('handleTtsRegenerate', () => {
       makeJob({ status: 'regenerated', contentType: 'audio/ogg' })
     );
 
-    await handleTtsRegenerate(deps)(USER_REQ, {} as never, vi.fn());
+    await handleTtsRegenerate(deps)(USER_REQ, makeRes() as never, vi.fn());
 
     expect(mocks.sendError).toHaveBeenCalledTimes(1);
     expect(mocks.sendError.mock.calls[0][1]).toMatchObject({ error: ErrorCode.JOB_FAILED });
@@ -320,7 +425,7 @@ describe('handleTtsRegenerate', () => {
       makeJob(undefined, new Error('TTS regeneration timed out'))
     );
 
-    await handleTtsRegenerate(deps)(USER_REQ, {} as never, vi.fn());
+    await handleTtsRegenerate(deps)(USER_REQ, makeRes() as never, vi.fn());
 
     expect(mocks.sendError).toHaveBeenCalledTimes(1);
     const call = JSON.stringify(mocks.sendError.mock.calls[0]);
