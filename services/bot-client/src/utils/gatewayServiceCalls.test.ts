@@ -599,7 +599,7 @@ describe('transcribe — transient-network retry', () => {
 
 describe('requestTtsRegeneration', () => {
   const USER = { id: '900000000000000001', username: 'Lila Ü', displayName: 'Lila ✨', bot: false };
-  const REQUEST = { messageId: '444444444444444444', channelId: '123456789012345671' };
+  const REQUEST = { messageId: '444444444444444444' };
   const REQUEST_ID = '5b1c0f7e-3a52-4d0e-9a39-0d2f6c1b7a10';
   // Captured at import time: the module builds its dispatcher once.
   const dispatcherOptions = undiciMocks.agentOptions[0] as {

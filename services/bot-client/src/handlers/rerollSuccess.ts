@@ -25,7 +25,6 @@ export interface RerollSuccessArgs {
   rowId: string;
   /** The stored message id the gateway routes by (the never-deleted first chunk). */
   routeKey: string;
-  channelId: string;
   applied: BegunEdit;
   voice: RerollVoiceInput;
   /** The gateway commit's outcome: ok plus the removed-memory count it reported. */
@@ -60,7 +59,6 @@ export async function deliverRerollSuccess(
     partial: applied.partial,
     committed: committed.ok,
     routeKey: args.routeKey,
-    channelId: args.channelId,
     lastChunkId: applied.messageIds[applied.messageIds.length - 1],
     jobId,
     rowId,

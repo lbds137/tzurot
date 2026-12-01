@@ -2,8 +2,8 @@
  * Zod schemas for /user/history/tts-regenerate endpoint
  *
  * Validates the request body for regenerating a character reply's TTS voice
- * audio after an Edit Response or Reroll. The caller sends the primary stored
- * Discord message id plus the reply's channel id; the gateway derives the owner
+ * audio after an Edit Response or Reroll. The caller sends only the primary stored
+ * Discord message id; the gateway derives the owner
  * scope, the personality and the stored (edited) text server-side — no
  * client-sent text.
  */
@@ -13,9 +13,6 @@ import { DiscordSnowflakeSchema } from './internal.js';
 
 export const TtsRegenerateRequestSchema = z.object({
   messageId: DiscordSnowflakeSchema,
-  /** The reply message's own channel id (as the normal path's message.channel.id): keys the
-   *  channel-scoped Voice Response Mode override, as a generation's channelId does. */
-  channelId: DiscordSnowflakeSchema,
 });
 
 export const TtsRegenerateResponseSchema = z.discriminatedUnion('status', [

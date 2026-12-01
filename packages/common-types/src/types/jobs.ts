@@ -227,13 +227,14 @@ export interface LLMGenerationJobData extends BaseJobData {
  * The gateway route derives every field server-side from the owner-scoped
  * history lookup: the caller sends only the primary stored Discord message id,
  * never text. `text` is the STORED (i.e. already edited) reply text; `userId`
- * is the caller's Discord snowflake (the TTS/BYOK resolution key).
+ * is the reply author's (persona owner's) Discord snowflake (the TTS/BYOK resolution key)
+ * and differs from the caller when the bot owner edits or rerolls someone else's reply.
  */
 export interface TtsRegenerateJobData extends BaseJobData {
   jobType: JobType.TtsRegenerate;
   /** The stored (edited) reply text to synthesize. */
   text: string;
-  /** Caller's Discord snowflake — resolves the TTS config + BYOK audio keys. */
+  /** Reply author's (persona owner's) Discord snowflake — resolves the TTS config + BYOK audio keys; differs from the caller when the bot owner edits/rerolls someone else's reply. */
   userId: string;
   /** Personality the reply belongs to (the per-personality TTS tier). */
   personalityId: string;
@@ -618,7 +619,7 @@ export const ttsRegenerateJobDataSchema = baseJobDataSchema.extend({
   jobType: z.literal(JobType.TtsRegenerate),
   /** The stored (edited) reply text to synthesize. */
   text: z.string().min(1),
-  /** Caller's Discord snowflake — resolves the TTS config + BYOK audio keys. */
+  /** Reply author's (persona owner's) Discord snowflake — resolves the TTS config + BYOK audio keys; differs from the caller when the bot owner edits/rerolls someone else's reply. */
   userId: z.string().min(1),
   /** Personality the reply belongs to (the per-personality TTS tier). */
   personalityId: z.string().min(1),

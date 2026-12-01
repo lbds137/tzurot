@@ -51,7 +51,6 @@ function makeArgs(overrides: Partial<RerollVoiceRegenArgs> = {}): RerollVoiceReg
     partial: false,
     committed: true,
     routeKey: ROUTE_KEY,
-    channelId: 'chan-1',
     lastChunkId: LAST_CHUNK,
     jobId: 'job-1',
     rowId: 'row-1',
@@ -75,7 +74,7 @@ describe('startRerollVoiceRegen', () => {
     });
     expect(mocks.requestTtsRegeneration).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'clicker' }),
-      { messageId: ROUTE_KEY, channelId: 'chan-1' },
+      { messageId: ROUTE_KEY },
       expect.any(String)
     );
   });

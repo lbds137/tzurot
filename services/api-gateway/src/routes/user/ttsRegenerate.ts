@@ -3,11 +3,11 @@
  *
  * Regenerates a character reply's TTS voice audio from the stored (i.e.
  * already edited) text, after a successful Edit Response or reroll. The caller
- * (bot-client's edit-response submit path and reroll result handler) sends ONLY the primary stored
- * Discord message id plus the reply's channel id (validated, but not trusted
- * for the voice gate) — the route derives the owner scope, the personality,
- * the channel (the stored row's, the same `message.channel.id` a generation's
- * job context carries) and the stored text server-side. No client-sent text.
+ * (bot-client's edit-response submit path and reroll result handler) sends ONLY the
+ * primary stored Discord message id — the route derives the owner scope, the
+ * personality, the channel (the stored row's, the same `message.channel.id` a
+ * generation's job context carries) and the stored text server-side. No
+ * client-sent text.
  *
  * **Access control** mirrors `historyEdit.ts`: the bot owner may regenerate
  * any reply; everyone else only rows whose persona they own. The predicate is
@@ -165,7 +165,7 @@ export const handleTtsRegenerate = (deps: RouteDeps): RequestHandler => {
   // execution time via TtsConfigResolver — the same seam voice-resolution.ts
   // consumes. This route only derives the voice-ON/OFF gate.
   return asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
-    // The route has no `:messageId` path param: the id and channel ride the body.
+    // The route has no `:messageId` path param: the id rides the body.
     const parsed = TtsRegenerateRequestSchema.safeParse(req.body);
     if (!parsed.success) {
       sendZodError(res, parsed.error);
