@@ -1,9 +1,11 @@
 ---
 id: TASK-1596
 title: 'Reroll: unknown abort before the in-flight record leaks the attempt memories'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-11-28T20:34:00Z'
+updated_date: '2026-12-01T19:42:02Z'
 labels:
   - area:bot-client
   - size:M
