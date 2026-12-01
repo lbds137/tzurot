@@ -28,7 +28,7 @@ Shape options, not decided:
 - reuse the existing preset browser (shared component, or extend it), adding an admin-only "purge unresolved" button when the bot owner opens it.
 Check the preset browser's browse/pagination code before choosing (see TASK-190 on its pagination cost).
 
-Required (Lila 2026-12-01): the purge also clears every user override that points at a purged preset (per-character overrides and user default presets), so those users fall back to the global defaults. Check the cascade for every place a preset id is stored (see doc-15 Theme-Preset-Cascade) so nothing is left pointing at a deleted preset; the confirm should say how many overrides it will clear.
+Required (Lila 2026-12-01): the purge also clears every user override that points at a purged preset (per-character overrides and user default presets), so those users fall back to the global defaults. Character settings that point at a purged preset are reset too (Lila 2026-12-01: they also override the global defaults), so those characters fall back to the global defaults as well. Check the cascade for every place a preset id is stored (see doc-15 Theme-Preset-Cascade) so nothing is left pointing at a deleted preset; the confirm should say how many overrides and character settings it will clear.
 
-Open questions for design: which presets are in scope (global only, or user presets too, which belong to other users); characters whose own config points at a purged preset; reuse TASK-1182's resolver so "unresolved" means the same thing in the alert and the list, and a catalog outage never reads as "all unresolved".
+Open questions for design: which presets are in scope (global only, or user presets too, which belong to other users); reuse TASK-1182's resolver so "unresolved" means the same thing in the alert and the list, and a catalog outage never reads as "all unresolved".
 <!-- SECTION:DESCRIPTION:END -->
