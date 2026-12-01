@@ -89,13 +89,14 @@ function resolveJobRequestId(req: AuthenticatedRequest): string {
 /**
  * The caller hung up before the response: a job that has not started yet is
  * removed so it never bills. An active job is left to finish (its spend has
- * begun). Never throws — it runs from an event listener.
+ * begun). Resolves true when it removed the job. Never throws — it runs from
+ * an event listener.
  */
 async function removeUnstartedJob(job: {
   id?: string;
   getState: () => Promise<string>;
   remove: () => Promise<void>;
-}): Promise<void> {
+}): Promise<boolean> {
   try {
     const state = await job.getState();
     if (state === 'waiting' || state === 'delayed') {
@@ -104,27 +105,59 @@ async function removeUnstartedJob(job: {
         { jobId: job.id, state },
         'Removed unstarted TTS regenerate job after disconnect'
       );
+      return true;
     }
   } catch (err) {
     logger.warn({ err, jobId: job.id }, 'Could not remove TTS regenerate job after disconnect');
   }
+  return false;
 }
 
 /**
- * Watch for the caller hanging up before the response is sent; returns the
- * detach function (called once the handler is done, so a later close is no
- * abandon).
+ * Watch for the caller hanging up before the response is sent. `stop` detaches
+ * the listener (called once the handler is done, so a later close is no
+ * abandon); `wasRemoved` reports whether a disconnect removed the job, whose
+ * wait then never resolves and must not be logged as a job failure.
  */
-function watchDisconnect(res: Response, job: Parameters<typeof removeUnstartedJob>[0]): () => void {
+function watchDisconnect(
+  res: Response,
+  job: Parameters<typeof removeUnstartedJob>[0]
+): { stop: () => void; wasRemoved: () => boolean } {
+  let removed = false;
   const onClose = (): void => {
     if (!res.writableEnded) {
-      void removeUnstartedJob(job);
+      void removeUnstartedJob(job).then(didRemove => {
+        removed = didRemove;
+      });
     }
   };
   res.once('close', onClose);
-  return () => {
-    res.off('close', onClose);
+  return {
+    stop: () => {
+      res.off('close', onClose);
+    },
+    wasRemoved: () => removed,
   };
+}
+
+/** Answer a rejected wait; a job removed on disconnect has no connection left to answer. */
+function answerFailedWait(
+  res: Response,
+  jobId: string | undefined,
+  error: unknown,
+  removed: boolean
+): void {
+  if (removed) {
+    logger.info({ jobId }, 'TTS regenerate job removed after caller disconnect');
+    return;
+  }
+  logger.error({ err: error, jobId }, `TTS regenerate job ${String(jobId)} failed`);
+  sendError(
+    res,
+    ErrorResponses.jobFailed(
+      error instanceof Error ? error.message : 'TTS regeneration failed or timed out'
+    )
+  );
 }
 
 /**
@@ -133,7 +166,8 @@ function watchDisconnect(res: Response, job: Parameters<typeof removeUnstartedJo
  * resolver, called with the same (userId, personalityId, channelId) triple
  * ConfigStep passes for a generation (its channelId is the triggering
  * message's `channel.id`, which is what the history row stores), so a
- * channel-scoped `never` skips here too. The hardcoded baseline is `always`.
+ * channel-scoped `never` skips here too. Fails closed like the job's gate: an
+ * undefined mode counts as `never`.
  * Returns the personality when voice is on, else null.
  */
 async function findVoicedPersonality(
@@ -148,7 +182,7 @@ async function findVoicedPersonality(
     }),
     deps.cascadeResolver.resolveOverrides(authorDiscordId, row.personalityId, row.channelId),
   ]);
-  if (personality?.voiceEnabled !== true || overrides.voiceResponseMode === 'never') {
+  if (personality?.voiceEnabled !== true || (overrides.voiceResponseMode ?? 'never') === 'never') {
     return null;
   }
   return personality;
@@ -224,7 +258,7 @@ export const handleTtsRegenerate = (deps: RouteDeps): RequestHandler => {
       // after a crash or deploy mid-synthesis.
       attempts: 1,
     });
-    const stopWatching = watchDisconnect(res, job);
+    const disconnect = watchDisconnect(res, job);
     logger.info(
       {
         requestId,
@@ -270,16 +304,10 @@ export const handleTtsRegenerate = (deps: RouteDeps): RequestHandler => {
         ...(result.usedFallback !== undefined && { usedFallback: result.usedFallback }),
       });
     } catch (error) {
-      logger.error({ err: error, jobId: job.id }, `TTS regenerate job ${String(job.id)} failed`);
-      sendError(
-        res,
-        ErrorResponses.jobFailed(
-          error instanceof Error ? error.message : 'TTS regeneration failed or timed out'
-        )
-      );
+      answerFailedWait(res, job.id, error, disconnect.wasRemoved());
     } finally {
       // The response is out (or the wait failed): a later close is no abandon.
-      stopWatching();
+      disconnect.stop();
     }
   });
 };

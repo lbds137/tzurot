@@ -27,8 +27,12 @@ export interface RerollSuccessArgs {
   routeKey: string;
   applied: BegunEdit;
   voice: RerollVoiceInput;
-  /** The gateway commit's outcome: ok plus the removed-memory count it reported. */
-  committed: { ok: boolean; removedMemories: number | undefined };
+  /**
+   * The removed-memory count the gateway commit reported; undefined when the
+   * commit's response was not an ok one (the landing was settled by an abort).
+   * Delivery only runs once the commit has landed.
+   */
+  removedMemories: number | undefined;
 }
 
 /** Report the delivered reroll and start the voice follow-up. */
@@ -36,7 +40,7 @@ export async function deliverRerollSuccess(
   interaction: RerollJobContext['interaction'],
   args: RerollSuccessArgs
 ): Promise<void> {
-  const { requestId, jobId, rowId, applied, committed } = args;
+  const { requestId, jobId, rowId, applied } = args;
   void updateDiagnosticResponseIds(requestId, applied.messageIds).catch(err => {
     logger.warn({ err }, 'Failed to update diagnostic response IDs (reroll)');
   });
@@ -46,7 +50,7 @@ export async function deliverRerollSuccess(
       rowId,
       chunks: applied.messageIds.length,
       partial: applied.partial,
-      removedMemories: committed.removedMemories,
+      removedMemories: args.removedMemories,
     },
     'Reroll delivered'
   );
@@ -57,7 +61,6 @@ export async function deliverRerollSuccess(
   startRerollVoiceRegen(interaction, {
     voice: args.voice,
     partial: applied.partial,
-    committed: committed.ok,
     routeKey: args.routeKey,
     lastChunkId: applied.messageIds[applied.messageIds.length - 1],
     jobId,

@@ -204,7 +204,7 @@ describe('tts-regenerate route (component, PGLite)', () => {
     expect(mockAddValidatedJob).not.toHaveBeenCalled();
   });
 
-  it('answers skipped when never is set on the request channel only, without enqueueing', async () => {
+  it('answers skipped when never is set on the stored row channel, without enqueueing', async () => {
     mockResolveOverrides.mockImplementation(
       async (_user: string, _pers: string, channel?: string) => ({
         voiceResponseMode: channel === CHANNEL_ID ? 'never' : 'always',
