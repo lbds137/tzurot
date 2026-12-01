@@ -33,6 +33,7 @@ import { CATALOG } from '../ux/catalog/catalog.js';
 import { replySpecSafe } from '../ux/render/reply.js';
 import { reportedMemory } from './rerollCommitBody.js';
 
+// Deliberately shared with rerollResultHandler.ts so log queries stay continuous across the split.
 const logger = createLogger('reroll-result-handler');
 
 /** Planned memory ids from a preflight that an abort must leave intact. */
@@ -69,7 +70,7 @@ export async function handOffAbortOnly(args: AbortOnlyHandoffArgs): Promise<void
 
 export interface FailedEditSettlement {
   dropRecord?: () => Promise<void>;
-  keep?: () => void;
+  keep?: () => void | Promise<void>;
 }
 
 export interface TrackedAbortHelpersArgs {
@@ -193,7 +194,7 @@ export interface SettleCommitArgs {
   restore: (deferRecordDelete?: boolean) => Promise<boolean>;
   dropRecord: () => Promise<void>;
   /** Hand the kept record to recovery when the abort could not settle the commit. */
-  keep: () => void;
+  keep: () => void | Promise<void>;
   interaction: RerollJobContext['interaction'];
   saveFailedMessage: string;
   restoredMessage: string;
@@ -223,7 +224,7 @@ export async function settleFailedCommit(args: SettleCommitArgs): Promise<boolea
     return true;
   }
   if (outcome === 'unknown') {
-    keep();
+    await keep();
     await replySpecSafe(interaction, CATALOG.error.validation(saveFailedMessage));
     return false;
   }
@@ -233,7 +234,7 @@ export async function settleFailedCommit(args: SettleCommitArgs): Promise<boolea
   if (definite) {
     const abortOutcome = await abort();
     if (restored && abortOutcome === 'unknown') {
-      keep();
+      await keep();
     } else if (restored) {
       await dropRecord();
     }
@@ -248,7 +249,7 @@ export async function settleFailedCommit(args: SettleCommitArgs): Promise<boolea
 export interface PendingEditSettlement {
   restore: (deferRecordDelete?: boolean) => Promise<boolean>;
   finish: () => Promise<void>;
-  keep: () => void;
+  keep: () => void | Promise<void>;
 }
 
 export interface SettleThrownArgs {
@@ -276,6 +277,6 @@ export async function settleThrown(args: SettleThrownArgs): Promise<void> {
   } else if (outcome === 'committed') {
     await pending.finish();
   } else {
-    pending.keep();
+    await pending.keep();
   }
 }
