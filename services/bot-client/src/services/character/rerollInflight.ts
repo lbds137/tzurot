@@ -180,7 +180,7 @@ function parseRecord(raw: unknown): RerollInflightRecord | null {
   }
   try {
     const parsed: unknown = JSON.parse(raw);
-    // Records without `kind` default to `repair` so records written prior to the discriminant parse cleanly.
+    // A record with no `kind` is a repair record (the only shape that predates the field).
     const candidate =
       typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) && !('kind' in parsed)
         ? { kind: 'repair', ...parsed }
@@ -197,22 +197,32 @@ export function inflightRemainingMs(record: RerollInflightRecord, now = Date.now
   return record.createdAt + REROLL_INFLIGHT_TTL_MS - now;
 }
 
-/**
- * Write (or overwrite) the record, stamping `writtenAt` on it. The key expires
- * on the record's ORIGINAL schedule (`createdAt` + TTL), never a fresh TTL: a
- * record rewritten across restarts must not outlive the reroll it describes. A
- * record already past that point is not written. Never throws: a lost record
- * costs the restart repair, not the reroll. True when the record was stored.
- */
-export async function writeInflight(redis: Redis, record: RerollInflightRecord): Promise<boolean> {
+async function storeInflight(
+  redis: Redis,
+  record: RerollInflightRecord,
+  ifAbsent: boolean
+): Promise<boolean> {
   const now = Date.now();
   const ttl = inflightRemainingMs(record, now);
   if (ttl <= 0) {
     return false;
   }
   record.writtenAt = now;
+  const key = keyFor(record.jobId);
+  const payload = JSON.stringify(record);
   try {
-    await redis.set(keyFor(record.jobId), JSON.stringify(record), 'PX', ttl);
+    if (ifAbsent) {
+      const result = await redis.set(key, payload, 'PX', ttl, 'NX');
+      if (result !== 'OK') {
+        logger.info(
+          { jobId: record.jobId },
+          'Skipped writing reroll in-flight record; an existing record already owns recovery'
+        );
+        return false;
+      }
+      return true;
+    }
+    await redis.set(key, payload, 'PX', ttl);
     return true;
   } catch (err) {
     logger.warn(
@@ -223,14 +233,39 @@ export async function writeInflight(redis: Redis, record: RerollInflightRecord):
   }
 }
 
-/** Add a sent extra chunk to the record (and to `record`, the caller's live copy). Never throws. */
+/**
+ * Write (or overwrite) the record, stamping `writtenAt` on it. The key expires
+ * on the record's ORIGINAL schedule (`createdAt` + TTL), never a fresh TTL: a
+ * record rewritten across restarts must not outlive the reroll it describes. A
+ * record already past that point is not written. Never throws: a lost record
+ * costs the restart repair, not the reroll. True when the record was stored.
+ */
+export async function writeInflight(redis: Redis, record: RerollInflightRecord): Promise<boolean> {
+  return storeInflight(redis, record, false);
+}
+
+/**
+ * Write the record only when no record exists at the key (`SET PX NX`),
+ * stamping `writtenAt` on it and keeping the original TTL schedule. Never
+ * throws. True only when the SET returned `'OK'`; false when a record already
+ * exists (logged at info), the record is expired, or Redis fails (logged at
+ * warn).
+ */
+export async function writeInflightIfAbsent(
+  redis: Redis,
+  record: RerollInflightRecord
+): Promise<boolean> {
+  return storeInflight(redis, record, true);
+}
+
+/** Add a sent extra chunk to the record (and to `record`, the caller's live copy). Never throws. True when the record was stored. */
 export async function appendInflightExtra(
   redis: Redis,
   record: RepairInflightRecord,
   messageId: string
-): Promise<void> {
+): Promise<boolean> {
   record.extraIds.push(messageId);
-  await writeInflight(redis, record);
+  return writeInflight(redis, record);
 }
 
 /** Remove the record once its reroll is settled. Never throws. */

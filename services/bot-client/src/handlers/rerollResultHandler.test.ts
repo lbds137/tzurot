@@ -42,6 +42,7 @@ const mocks = vi.hoisted(() => ({
   replySpecSafe: vi.fn(),
   updateDiagnosticResponseIds: vi.fn(),
   writeInflight: vi.fn(),
+  writeInflightIfAbsent: vi.fn(),
   appendInflightExtra: vi.fn(),
   deleteInflight: vi.fn(),
   startVoiceRegen: vi.fn(),
@@ -61,6 +62,7 @@ vi.mock('../services/character/rerollInflight.js', async () => {
   return {
     ...actual,
     writeInflight: mocks.writeInflight,
+    writeInflightIfAbsent: mocks.writeInflightIfAbsent,
     appendInflightExtra: mocks.appendInflightExtra,
     deleteInflight: mocks.deleteInflight,
     peekInflight: mocks.peekInflight,
@@ -161,8 +163,9 @@ beforeEach(() => {
     ],
   });
   mocks.writeInflight.mockResolvedValue(true);
+  mocks.writeInflightIfAbsent.mockResolvedValue(true);
   mocks.deleteJob.mockResolvedValue(undefined);
-  mocks.appendInflightExtra.mockResolvedValue(undefined);
+  mocks.appendInflightExtra.mockResolvedValue(true);
   mocks.deleteInflight.mockResolvedValue(undefined);
   mocks.resolveTarget.mockResolvedValue({ target: {}, dmPrefix: '' });
   mocks.beginEdit.mockResolvedValue({ ok: true, messageIds: OLD_IDS, partial: false });
@@ -1222,7 +1225,7 @@ describe('handleUnknownRerollResult', () => {
       true
     );
 
-    expect(mocks.writeInflight).toHaveBeenCalledWith(redis, {
+    expect(mocks.writeInflightIfAbsent).toHaveBeenCalledWith(redis, {
       kind: 'abort-only',
       jobId: 'job-1',
       rowId: 'row-1',
@@ -1246,8 +1249,8 @@ describe('handleUnknownRerollResult', () => {
       true
     );
 
-    expect(mocks.writeInflight).toHaveBeenCalledTimes(1);
-    expect(mocks.writeInflight).toHaveBeenCalledWith(redis, {
+    expect(mocks.writeInflightIfAbsent).toHaveBeenCalledTimes(1);
+    expect(mocks.writeInflightIfAbsent).toHaveBeenCalledWith(redis, {
       kind: 'abort-only',
       jobId: 'job-1',
       rowId: 'row-1',
@@ -1270,6 +1273,7 @@ describe('handleUnknownRerollResult', () => {
     );
 
     expect(mocks.writeInflight).not.toHaveBeenCalled();
+    expect(mocks.writeInflightIfAbsent).not.toHaveBeenCalled();
     expect(mocks.handOff).not.toHaveBeenCalled();
   });
 });
@@ -1341,8 +1345,8 @@ describe('abort-only recovery handoff on pre-writeInflight unknown abort', () =>
 
     await handleRerollJobResult('job-1', makeInput(), makeCtx(), { redis });
 
-    expect(mocks.writeInflight).toHaveBeenCalledTimes(1);
-    expect(mocks.writeInflight).toHaveBeenCalledWith(redis, expectedAbortOnly);
+    expect(mocks.writeInflightIfAbsent).toHaveBeenCalledTimes(1);
+    expect(mocks.writeInflightIfAbsent).toHaveBeenCalledWith(redis, expectedAbortOnly);
     expect(mocks.handOff).toHaveBeenCalledTimes(1);
     expect(mocks.handOff).toHaveBeenCalledWith({ client: {}, redis }, 'job-1');
   });
@@ -1354,16 +1358,17 @@ describe('abort-only recovery handoff on pre-writeInflight unknown abort', () =>
 
     expect(mocks.abort).not.toHaveBeenCalled();
     expect(mocks.writeInflight).not.toHaveBeenCalled();
+    expect(mocks.writeInflightIfAbsent).not.toHaveBeenCalled();
     expect(mocks.handOff).not.toHaveBeenCalled();
   });
 
-  it('does not hand off to recovery when writeInflight returns false on pre-writeInflight unknown abort', async () => {
-    mocks.writeInflight.mockResolvedValue(false);
+  it('does not hand off to recovery when writeInflightIfAbsent returns false on pre-writeInflight unknown abort', async () => {
+    mocks.writeInflightIfAbsent.mockResolvedValue(false);
     mocks.check.mockResolvedValue({ ok: false, status: 500, error: 'x', kind: 'http' });
 
     await handleRerollJobResult('job-1', makeResult(), makeCtx(), { redis });
 
-    expect(mocks.writeInflight).toHaveBeenCalledTimes(1);
+    expect(mocks.writeInflightIfAbsent).toHaveBeenCalledTimes(1);
     expect(mocks.handOff).not.toHaveBeenCalled();
   });
 
@@ -1375,46 +1380,49 @@ describe('abort-only recovery handoff on pre-writeInflight unknown abort', () =>
     expect(mocks.writeInflight).toHaveBeenCalledTimes(1);
     expect(mocks.writeInflight.mock.calls[0][1].kind).toBe('repair');
     expect(mocks.writeInflight.mock.calls[0][1].chunks).toHaveLength(2);
+    expect(mocks.writeInflightIfAbsent).not.toHaveBeenCalled();
     expect(mocks.handOff).toHaveBeenCalledTimes(1);
     expect(mocks.handOff).toHaveBeenCalledWith({ client: {}, redis }, 'job-1');
   });
 
-  it('when writeInflight returns false, beginEditedChunks returns error, and abort returns 500: retries writeInflight with abort-only record and hands off once', async () => {
-    let writes = 0;
-    mocks.writeInflight.mockImplementation(async () => ++writes > 1);
+  it('when writeInflight returns false, beginEditedChunks returns error, and abort returns 500: writes abort-only record via writeInflightIfAbsent and hands off once', async () => {
+    mocks.writeInflight.mockResolvedValue(false);
     mocks.beginEdit.mockResolvedValue({ ok: false, reason: 'error' });
 
     await handleRerollJobResult('job-1', makeResult(), makeCtx(), { redis });
 
-    expect(mocks.writeInflight).toHaveBeenCalledTimes(2);
+    expect(mocks.writeInflight).toHaveBeenCalledTimes(1);
     expect(mocks.writeInflight.mock.calls[0][1].kind).toBe('repair');
-    expect(mocks.writeInflight.mock.calls[1]).toEqual([redis, expectedAbortOnly]);
+    expect(mocks.writeInflightIfAbsent).toHaveBeenCalledTimes(1);
+    expect(mocks.writeInflightIfAbsent).toHaveBeenCalledWith(redis, expectedAbortOnly);
     expect(mocks.deleteInflight).not.toHaveBeenCalled();
     expect(mocks.handOff).toHaveBeenCalledTimes(1);
     expect(mocks.handOff).toHaveBeenCalledWith({ client: {}, redis }, 'job-1');
   });
 
   it('when writeInflight returns false, beginEditedChunks throws, and abort returns 500: persists abort-only record and hands off once without duplicate timers', async () => {
-    let writes = 0;
-    mocks.writeInflight.mockImplementation(async () => ++writes > 1);
-    mocks.beginEdit.mockRejectedValue(new Error('discord blew up'));
-
-    await handleRerollJobResult('job-1', makeResult(), makeCtx(), { redis });
-
-    expect(mocks.writeInflight).toHaveBeenCalledTimes(2);
-    expect(mocks.writeInflight.mock.calls[0][1].kind).toBe('repair');
-    expect(mocks.writeInflight.mock.calls[1]).toEqual([redis, expectedAbortOnly]);
-    expect(mocks.handOff).toHaveBeenCalledTimes(1);
-    expect(mocks.handOff).toHaveBeenCalledWith({ client: {}, redis }, 'job-1');
-  });
-
-  it('when writeInflight returns false on both initial write and fallback after beginEditedChunks throws: does not hand off', async () => {
     mocks.writeInflight.mockResolvedValue(false);
     mocks.beginEdit.mockRejectedValue(new Error('discord blew up'));
 
     await handleRerollJobResult('job-1', makeResult(), makeCtx(), { redis });
 
-    expect(mocks.writeInflight).toHaveBeenCalledTimes(2);
+    expect(mocks.writeInflight).toHaveBeenCalledTimes(1);
+    expect(mocks.writeInflight.mock.calls[0][1].kind).toBe('repair');
+    expect(mocks.writeInflightIfAbsent).toHaveBeenCalledTimes(1);
+    expect(mocks.writeInflightIfAbsent).toHaveBeenCalledWith(redis, expectedAbortOnly);
+    expect(mocks.handOff).toHaveBeenCalledTimes(1);
+    expect(mocks.handOff).toHaveBeenCalledWith({ client: {}, redis }, 'job-1');
+  });
+
+  it('when writeInflight returns false on initial write and abort-only fallback after beginEditedChunks throws: does not hand off', async () => {
+    mocks.writeInflight.mockResolvedValue(false);
+    mocks.writeInflightIfAbsent.mockResolvedValue(false);
+    mocks.beginEdit.mockRejectedValue(new Error('discord blew up'));
+
+    await handleRerollJobResult('job-1', makeResult(), makeCtx(), { redis });
+
+    expect(mocks.writeInflight).toHaveBeenCalledTimes(1);
+    expect(mocks.writeInflightIfAbsent).toHaveBeenCalledTimes(1);
     expect(mocks.handOff).not.toHaveBeenCalled();
   });
 
@@ -1437,18 +1445,88 @@ describe('abort-only recovery handoff on pre-writeInflight unknown abort', () =>
         ],
       })
     );
+    expect(mocks.writeInflightIfAbsent).not.toHaveBeenCalled();
     expect(mocks.deleteInflight).not.toHaveBeenCalled();
     expect(mocks.handOff).toHaveBeenCalledTimes(1);
     expect(mocks.handOff).toHaveBeenCalledWith({ client: {}, redis }, 'job-1');
   });
 
-  it('when writeInflight returns false on both initial write and keep retry after commit timeout + abort 500: does not hand off', async () => {
+  it('when writeInflight returns false on initial write and keep retry after commit timeout + abort 500: falls back to abort-only handoff', async () => {
     mocks.writeInflight.mockResolvedValue(false);
     mocks.commit.mockResolvedValue({ ok: false, status: 0, error: 'timeout', kind: 'timeout' });
 
     await handleRerollJobResult('job-1', makeResult(), makeCtx(), { redis });
 
     expect(mocks.writeInflight).toHaveBeenCalledTimes(2);
+    expect(mocks.writeInflightIfAbsent).toHaveBeenCalledTimes(1);
+    expect(mocks.writeInflightIfAbsent).toHaveBeenCalledWith(redis, expectedAbortOnly);
+    expect(mocks.handOff).toHaveBeenCalledTimes(1);
+    expect(mocks.handOff).toHaveBeenCalledWith({ client: {}, redis }, 'job-1');
+  });
+
+  it('when writeInflight and abort-only fallback both fail in keep after commit timeout + abort 500: does not hand off', async () => {
+    mocks.writeInflight.mockResolvedValue(false);
+    mocks.writeInflightIfAbsent.mockResolvedValue(false);
+    mocks.commit.mockResolvedValue({ ok: false, status: 0, error: 'timeout', kind: 'timeout' });
+
+    await handleRerollJobResult('job-1', makeResult(), makeCtx(), { redis });
+
+    expect(mocks.writeInflight).toHaveBeenCalledTimes(2);
+    expect(mocks.writeInflightIfAbsent).toHaveBeenCalledTimes(1);
     expect(mocks.handOff).not.toHaveBeenCalled();
+  });
+
+  it('when initial writeInflight returns false, appendInflightExtra succeeds, then beginEditedChunks throws and abort returns 500: hands off repair record once, skips abort-only, and deletes job after append', async () => {
+    const order: string[] = [];
+    mocks.writeInflight.mockResolvedValue(false);
+    mocks.appendInflightExtra.mockImplementation(async () => {
+      order.push('append');
+      return true;
+    });
+    mocks.deleteJob.mockImplementation(async () => {
+      order.push('deleteJob');
+    });
+    mocks.beginEdit.mockImplementation(
+      async (
+        _target: unknown,
+        _live: unknown,
+        _next: unknown,
+        _mode: unknown,
+        onExtraSent?: (id: string) => Promise<void>
+      ) => {
+        await onExtraSent?.('extra-1');
+        order.push('throw');
+        throw new Error('discord blew up');
+      }
+    );
+
+    await handleRerollJobResult('job-1', makeResult(), makeCtx(), { redis });
+
+    expect(order.slice(0, 3)).toEqual(['append', 'deleteJob', 'throw']);
+    expect(mocks.handOff).toHaveBeenCalledTimes(1);
+    expect(mocks.handOff).toHaveBeenCalledWith({ client: {}, redis }, 'job-1');
+    expect(mocks.writeInflightIfAbsent).not.toHaveBeenCalled();
+  });
+
+  it('when initial writeInflight returns false, appendInflightExtra succeeds, edit applies and commit lands: finish deletes the in-flight record', async () => {
+    mocks.writeInflight.mockResolvedValue(false);
+    mocks.appendInflightExtra.mockResolvedValue(true);
+    mocks.beginEdit.mockImplementation(
+      async (
+        _target: unknown,
+        _live: unknown,
+        _next: unknown,
+        _mode: unknown,
+        onExtraSent?: (id: string) => Promise<void>
+      ) => {
+        await onExtraSent?.('extra-1');
+        return { ok: true, messageIds: [...OLD_IDS, 'extra-1'], partial: false };
+      }
+    );
+
+    await handleRerollJobResult('job-1', makeResult(), makeCtx(), { redis });
+
+    expect(mocks.deleteInflight).toHaveBeenCalledWith(redis, 'job-1');
+    expect(mocks.writeInflightIfAbsent).not.toHaveBeenCalled();
   });
 });
