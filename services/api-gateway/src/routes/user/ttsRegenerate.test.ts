@@ -25,7 +25,6 @@ vi.mock('../../utils/responseHelpers.js', () => ({
   sendContractSuccess: mocks.sendContractSuccess,
 }));
 
-const CHANNEL_ID = '123456789012345671';
 const MESSAGE_ID = '123456789012345678';
 const ROW_CHANNEL_ID = '123456789012345699';
 const RESOLVED = { messageId: 'msg-1', ownerScope: {}, ownerAccess: false };
@@ -97,7 +96,7 @@ describe('handleTtsRegenerate', () => {
 
   const USER_REQ = {
     userId: 'user-1',
-    body: { messageId: MESSAGE_ID, channelId: CHANNEL_ID },
+    body: { messageId: MESSAGE_ID },
     headers: {},
   } as never;
 
@@ -155,12 +154,12 @@ describe('handleTtsRegenerate', () => {
     expect(mocks.addValidatedJob).not.toHaveBeenCalled();
   });
 
-  it('skips without enqueueing when never is set on the stored row channel only, not the body channel', async () => {
+  it('skips without enqueueing when never is set on the stored row channel', async () => {
     const deps = makeDeps();
     const resolveOverrides = (
       deps.cascadeResolver as unknown as { resolveOverrides: ReturnType<typeof vi.fn> }
     ).resolveOverrides;
-    // A call that omits the channel resolves to the always-on baseline.
+    // A call with any other channel resolves to the always-on baseline.
     resolveOverrides.mockImplementation(async (_user: string, _pers: string, channel?: string) => ({
       voiceResponseMode: channel === ROW_CHANNEL_ID ? 'never' : 'always',
     }));
@@ -174,8 +173,8 @@ describe('handleTtsRegenerate', () => {
     expect(mocks.addValidatedJob).not.toHaveBeenCalled();
   });
 
-  it('rejects a body without a valid channelId before any lookup or enqueue', async () => {
-    const req = { userId: 'user-1', headers: {}, body: { messageId: MESSAGE_ID } } as never;
+  it('rejects a body without a valid messageId before any lookup or enqueue', async () => {
+    const req = { userId: 'user-1', headers: {}, body: { messageId: 'msg-1' } } as never;
 
     await handleTtsRegenerate(makeDeps())(req, makeRes() as never, vi.fn());
 
@@ -260,7 +259,7 @@ describe('handleTtsRegenerate', () => {
       const req = {
         userId: 'user-1',
         headers: { 'x-request-id': header },
-        body: { messageId: MESSAGE_ID, channelId: CHANNEL_ID },
+        body: { messageId: MESSAGE_ID },
       } as never;
       await handleTtsRegenerate(makeDeps())(req, makeRes() as never, vi.fn());
       const [, , jobData, opts] = mocks.addValidatedJob.mock.calls[0];
@@ -287,7 +286,7 @@ describe('handleTtsRegenerate', () => {
     );
   });
 
-  it('uses the stored row channel, not the body channel, for the cascade and the job', async () => {
+  it('uses the stored row channel for the cascade and the job', async () => {
     const deps = makeDeps();
     mocks.addValidatedJob.mockResolvedValue(makeJob({ status: 'skipped' }));
 

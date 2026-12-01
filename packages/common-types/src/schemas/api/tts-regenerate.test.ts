@@ -9,43 +9,26 @@ import { describe, it, expect } from 'vitest';
 import { TtsRegenerateRequestSchema, TtsRegenerateResponseSchema } from './tts-regenerate.js';
 
 describe('TtsRegenerateRequestSchema', () => {
-  const CHANNEL_ID = '123456789012345671';
-
-  it('accepts a valid messageId and channelId', () => {
+  it('accepts a valid messageId', () => {
     const result = TtsRegenerateRequestSchema.safeParse({
       messageId: '123456789012345678',
-      channelId: CHANNEL_ID,
     });
     expect(result.success).toBe(true);
   });
 
   it('rejects a missing messageId', () => {
-    const result = TtsRegenerateRequestSchema.safeParse({ channelId: CHANNEL_ID });
+    const result = TtsRegenerateRequestSchema.safeParse({});
     expect(result.success).toBe(false);
   });
 
   it('rejects an empty messageId', () => {
-    const result = TtsRegenerateRequestSchema.safeParse({ messageId: '', channelId: CHANNEL_ID });
+    const result = TtsRegenerateRequestSchema.safeParse({ messageId: '' });
     expect(result.success).toBe(false);
   });
 
   it('rejects a messageId that is not a Discord snowflake', () => {
     const result = TtsRegenerateRequestSchema.safeParse({
       messageId: 'msg-1',
-      channelId: CHANNEL_ID,
-    });
-    expect(result.success).toBe(false);
-  });
-
-  it('rejects a missing channelId', () => {
-    const result = TtsRegenerateRequestSchema.safeParse({ messageId: '123456789012345678' });
-    expect(result.success).toBe(false);
-  });
-
-  it('rejects a channelId that is not a Discord snowflake', () => {
-    const result = TtsRegenerateRequestSchema.safeParse({
-      messageId: '123456789012345678',
-      channelId: 'general',
     });
     expect(result.success).toBe(false);
   });

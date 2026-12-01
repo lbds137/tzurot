@@ -170,7 +170,7 @@ describe('tts-regenerate route (component, PGLite)', () => {
     const req = {
       userId,
       // No path params: the route is POST /history/tts-regenerate, id + channel ride the body.
-      body: { messageId, channelId: CHANNEL_ID },
+      body: { messageId },
       headers: {},
       query: {},
     } as unknown as AuthenticatedRequest;

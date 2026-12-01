@@ -82,7 +82,6 @@ const WEBHOOK_TARGET: RegenTarget = {
 
 const CONTEXT = {
   messageId: '444444444444444444',
-  channelId: '123456789012345671',
   lastChunkId: '444444444444444445',
   target: WEBHOOK_TARGET,
 };
@@ -92,6 +91,13 @@ describe('lastChunkHasVoiceAudio', () => {
     const chunks = [
       { attachments: new Map() },
       { attachments: new Map([['a', { id: 'att-1' }]]) },
+    ] as never[];
+    expect(lastChunkHasVoiceAudio(chunks)).toBe(true);
+  });
+
+  it('counts the over-size notice file as voice (an attempted clip the edit must re-voice)', () => {
+    const chunks = [
+      { attachments: new Map([['a', { id: 'att-1', name: 'voice_omitted_too_long.txt' }]]) },
     ] as never[];
     expect(lastChunkHasVoiceAudio(chunks)).toBe(true);
   });
@@ -122,7 +128,7 @@ describe('regenerateTtsForEditedReply', () => {
     expect(mockRequestTtsRegeneration).toHaveBeenCalledTimes(1);
     expect(mockRequestTtsRegeneration).toHaveBeenCalledWith(
       USER,
-      { messageId: '444444444444444444', channelId: '123456789012345671' },
+      { messageId: '444444444444444444' },
       expect.stringMatching(UUID_RE)
     );
   });

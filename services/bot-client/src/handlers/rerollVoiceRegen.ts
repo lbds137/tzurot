@@ -63,7 +63,6 @@ export interface RerollVoiceRegenArgs {
   committed: boolean;
   /** The never-deleted first chunk id the route keys the message by. */
   routeKey: string;
-  channelId: string;
   /** The last chunk that survives `finish` (undefined when none is known). */
   lastChunkId: string | undefined;
   jobId: string;
@@ -80,7 +79,6 @@ export function startRerollVoiceRegen(
   }
   void regenerateTtsAudio(interaction, {
     messageId: args.routeKey,
-    channelId: args.channelId,
     lastChunkId: args.lastChunkId,
     target: args.voice.target,
   })

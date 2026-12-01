@@ -60,8 +60,6 @@ export type RegenTarget =
 export interface RegenContext {
   /** The primary stored message id (the gateway's owner-scoped route key). */
   messageId: string;
-  /** Channel (or thread) the reply lives in — keys the channel-scoped voice override. */
-  channelId: string;
   /** Discord id of the LAST chunk after the edit — where audio reattaches. */
   lastChunkId: string;
   target: RegenTarget;
@@ -123,7 +121,7 @@ export async function regenerateTtsAudio(
   try {
     const result = await requestTtsRegeneration(
       interaction.user,
-      { messageId: context.messageId, channelId: context.channelId },
+      { messageId: context.messageId },
       requestId
     );
     if (result.status === 'skipped') {

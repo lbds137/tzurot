@@ -96,7 +96,7 @@ describe('Contract producer: tts-regenerate job (real route output)', () => {
     await handleTtsRegenerate(deps)(
       {
         userId: CALLER_DISCORD_ID,
-        body: { messageId: MESSAGE_ID, channelId: CHANNEL_ID },
+        body: { messageId: MESSAGE_ID },
         headers: {},
       } as never,
       res as never,
