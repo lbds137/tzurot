@@ -87,6 +87,7 @@ describe('startRerollVoiceRegen', () => {
     ],
     ['the reroll was partial', { partial: true }],
     ['the commit did not land', { committed: false }],
+    ['there is no surviving last chunk id', { lastChunkId: undefined }],
   ])('does nothing when %s', async (_label, override) => {
     startRerollVoiceRegen(interaction, makeArgs(override));
     await Promise.resolve();

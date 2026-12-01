@@ -136,7 +136,9 @@ export class TTSStep implements IPipelineStep {
 
     // A reroll swaps the text of an existing reply in place; it never produces
     // new audio, so synthesis would only bill a TTS call whose output nothing
-    // attaches.
+    // attaches. The voice clip of a voiced reroll is regenerated afterward by
+    // bot-client's tts-regenerate call from the committed text, so skipping
+    // here is intentional.
     if (context.job.data.context.reroll !== undefined) {
       return false;
     }

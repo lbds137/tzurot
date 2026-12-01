@@ -8,7 +8,9 @@
  * (BegunEdit's doc), all of which survive `finish`; `finish` deletes only
  * `begun.surplus`, which is never in `messageIds`. A partial reroll has no
  * stable last id — skip silently, same rule as the edit path. Failures warn
- * best-effort and never rewrite the delivered reroll outcome.
+ * best-effort and never rewrite the delivered reroll outcome. The warning is
+ * lost if the button interaction's 15-minute token has expired (`replySpecSafe`
+ * swallows that failure).
  */
 
 import type { Message } from 'discord.js';
@@ -62,8 +64,8 @@ export interface RerollVoiceRegenArgs {
   /** The never-deleted first chunk id the route keys the message by. */
   routeKey: string;
   channelId: string;
-  /** The last chunk that survives `finish`. */
-  lastChunkId: string;
+  /** The last chunk that survives `finish` (undefined when none is known). */
+  lastChunkId: string | undefined;
   jobId: string;
   rowId: string;
 }
@@ -73,7 +75,7 @@ export function startRerollVoiceRegen(
   interaction: RerollJobContext['interaction'],
   args: RerollVoiceRegenArgs
 ): void {
-  if (!args.voice.hadVoice || args.partial || !args.committed) {
+  if (!args.voice.hadVoice || args.partial || !args.committed || args.lastChunkId === undefined) {
     return;
   }
   void regenerateTtsAudio(interaction, {

@@ -107,6 +107,19 @@ describe('processTtsRegenerateJob', () => {
     expect(mockSynthesize).not.toHaveBeenCalled();
   });
 
+  it.each([[''], ['   \n\t']])(
+    'returns skipped before key resolution or synthesis for empty text (%j)',
+    async text => {
+      const deps = makeDeps();
+
+      const result = await processTtsRegenerateJob(makeJob({ text }), deps);
+
+      expect(result).toEqual({ requestId: 'req-regen-1', success: true, status: 'skipped' });
+      expect(mockResolveKeys).not.toHaveBeenCalled();
+      expect(mockSynthesize).not.toHaveBeenCalled();
+    }
+  );
+
   it('skips when no cascade resolver is configured (fails closed)', async () => {
     const deps = { ...makeDeps(), cascadeResolver: undefined };
 
