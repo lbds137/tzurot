@@ -14,10 +14,11 @@ import {
   peekInflight,
   scanInflightJobIds,
   writeInflight,
-  type RerollInflightRecord,
+  type RepairInflightRecord,
 } from './rerollInflight.js';
 
-const record: RerollInflightRecord = {
+const record: RepairInflightRecord = {
+  kind: 'repair',
   jobId: 'job-1',
   rowId: 'row-1',
   attemptId: 'attempt-1',
@@ -75,6 +76,7 @@ describe('buildInflightRecord', () => {
   it('stamps this process, keeps every live chunk with its pre-edit text and starts with no extras', () => {
     const built = buildInflightRecord({ ...input, newChunkCount: 3 });
 
+    expect(built.kind).toBe('repair');
     expect(built.bootId).toBe(REROLL_BOOT_ID);
     expect(built.chunks).toEqual([
       { id: '222', before: 'old chunk 1' },
@@ -100,7 +102,7 @@ describe('buildInflightRecord', () => {
 });
 
 describe('buildAbortOnlyInflightRecord', () => {
-  it('builds a minimal record with empty Discord fields, this process boot id, and preserved memory ids', () => {
+  it('builds a minimal abort-only record with base fields only, this process boot id, and preserved memory ids', () => {
     const built = buildAbortOnlyInflightRecord({
       jobId: 'job-1',
       rowId: 'row-1',
@@ -113,6 +115,7 @@ describe('buildAbortOnlyInflightRecord', () => {
     });
 
     expect(built).toEqual({
+      kind: 'abort-only',
       jobId: 'job-1',
       rowId: 'row-1',
       attemptId: 'attempt-1',
@@ -122,15 +125,15 @@ describe('buildAbortOnlyInflightRecord', () => {
       keepMemoryIds: ['old-mem'],
       newMemoryIds: ['new-mem'],
       newPendingIds: ['new-pend'],
-      channelId: '',
-      personalityId: '',
-      rowContent: '',
-      chunks: [],
-      editedCount: 0,
-      extraIds: [],
       createdAt: expect.any(Number),
       writtenAt: expect.any(Number),
     });
+    expect('channelId' in built).toBe(false);
+    expect('personalityId' in built).toBe(false);
+    expect('rowContent' in built).toBe(false);
+    expect('chunks' in built).toBe(false);
+    expect('editedCount' in built).toBe(false);
+    expect('extraIds' in built).toBe(false);
     expect(built.createdAt).toBe(built.writtenAt);
     expect(built.createdAt).toBeGreaterThan(0);
   });
@@ -349,21 +352,27 @@ describe('claimInflight', () => {
     expect(store.size).toBe(0);
   });
 
+  it('parses a legacy JSON record with no kind field as kind: repair via peekInflight and claimInflight', async () => {
+    const legacy = Object.fromEntries(Object.entries(record).filter(([k]) => k !== 'kind'));
+    const { redis, store } = createStatefulRerollRedis({ [key]: JSON.stringify(legacy) });
+
+    await expect(peekInflight(redis, 'job-1')).resolves.toEqual(record);
+    await expect(claimInflight(redis, 'job-1', () => true)).resolves.toEqual(record);
+    expect(store.size).toBe(0);
+  });
+
   it.each([
-    ['non-empty chunks with empty channelId', { ...record, channelId: '' }],
-    ['non-empty chunks with empty personalityId', { ...record, personalityId: '' }],
+    ['repair record with empty chunks', { ...record, chunks: [] }],
+    ['repair record with empty channelId', { ...record, channelId: '' }],
+    ['repair record with empty personalityId', { ...record, personalityId: '' }],
     [
-      'non-empty extraIds with empty channelId',
-      { ...record, chunks: [], editedCount: 0, extraIds: ['x1'], channelId: '' },
+      'legacy record without kind and with empty chunks',
+      {
+        ...Object.fromEntries(Object.entries(record).filter(([k]) => k !== 'kind')),
+        chunks: [],
+      },
     ],
-    [
-      'non-empty extraIds with empty personalityId',
-      { ...record, chunks: [], editedCount: 0, extraIds: ['x1'], personalityId: '' },
-    ],
-    [
-      'empty chunks and extraIds with non-zero editedCount',
-      { ...record, channelId: '', personalityId: '', chunks: [], editedCount: 1, extraIds: [] },
-    ],
+    ['unknown kind', { ...record, kind: 'other' }],
   ])('rejects an invalid record with %s', async (_name, invalid) => {
     const { redis } = createStatefulRerollRedis({ [key]: JSON.stringify(invalid) });
 

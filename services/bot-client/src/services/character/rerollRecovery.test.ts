@@ -15,7 +15,8 @@ import { createStatefulRerollRedis } from '../../test/mocks/rerollRedis.mock.js'
 import {
   REROLL_INFLIGHT_MIN_AGE_MS,
   REROLL_INFLIGHT_TTL_MS,
-  type RerollInflightRecord,
+  type AbortOnlyInflightRecord,
+  type RepairInflightRecord,
 } from './rerollInflight.js';
 
 const mocks = vi.hoisted(() => ({
@@ -68,7 +69,8 @@ function dmMessage(id: string, content: string) {
   };
 }
 
-const record: RerollInflightRecord = {
+const record: RepairInflightRecord = {
+  kind: 'repair',
   jobId: 'job-1',
   rowId: 'row-1',
   attemptId: 'attempt-1',
@@ -646,15 +648,20 @@ describe('runRerollRecovery', () => {
     expect(schedule).toHaveBeenCalledTimes(1);
   });
 
-  describe('abort-only records (empty chunks and extraIds)', () => {
-    const abortOnlyRecord: RerollInflightRecord = {
-      ...record,
-      channelId: '',
-      personalityId: '',
-      rowContent: '',
-      chunks: [],
-      editedCount: 0,
-      extraIds: [],
+  describe('abort-only records', () => {
+    const abortOnlyRecord: AbortOnlyInflightRecord = {
+      kind: 'abort-only',
+      jobId: 'job-1',
+      rowId: 'row-1',
+      attemptId: 'attempt-1',
+      bootId: 'boot-old',
+      actorId: 'clicker',
+      routeKey: 'a',
+      keepMemoryIds: ['old-mem'],
+      newMemoryIds: ['new-mem'],
+      newPendingIds: ['new-pend'],
+      createdAt: record.createdAt,
+      writtenAt: record.writtenAt,
     };
 
     beforeEach(() => {
@@ -678,7 +685,7 @@ describe('runRerollRecovery', () => {
       ['aborted (committed: false)', false],
       ['committed (committed: true)', true],
     ])(
-      'when abort returns 200 %s: settles, deletes record, releases guard, and never fetches Discord channels',
+      'when abort returns 200 %s and guard is held by attempt-1: settles, deletes record, releases attempt-1 guard, and never fetches Discord channels',
       async (_label, committed) => {
         store.set(GUARD_KEY, 'attempt-1');
         mocks.abort.mockResolvedValue(abortAnswer(committed));
@@ -700,6 +707,39 @@ describe('runRerollRecovery', () => {
         expect(stats).toEqual(expect.objectContaining({ claimed: 1, settled: 1 }));
       }
     );
+
+    it('when row guard is held by another attempt (attempt-2): abort still runs immediately, settles, deletes inflight record, and leaves attempt-2 guard intact', async () => {
+      store.set(GUARD_KEY, 'attempt-2');
+      mocks.abort.mockResolvedValue(abortAnswer(false));
+
+      const stats = await runRerollRecovery(deps);
+
+      expect(mocks.abort).toHaveBeenCalledTimes(1);
+      expect(store.has(KEY)).toBe(false);
+      expect(store.get(GUARD_KEY)).toBe('attempt-2');
+      expect(schedule).not.toHaveBeenCalled();
+      expect(channelsFetch).not.toHaveBeenCalled();
+      expect(stats).toEqual(expect.objectContaining({ claimed: 1, settled: 1 }));
+    });
+
+    it('when row guard is free: never sets or acquires the row guard during abortRerollDetailed', async () => {
+      const seenDuringAbort: Array<string | undefined> = [];
+      mocks.abort.mockImplementation(async () => {
+        seenDuringAbort.push(store.get(GUARD_KEY));
+        return abortAnswer(false);
+      });
+
+      const stats = await runRerollRecovery(deps);
+
+      expect(seenDuringAbort).toEqual([undefined]);
+      const guardSetCalls = (redis.set as ReturnType<typeof vi.fn>).mock.calls.filter(
+        call => call[0] === GUARD_KEY
+      );
+      expect(guardSetCalls).toHaveLength(0);
+      expect(store.has(GUARD_KEY)).toBe(false);
+      expect(store.has(KEY)).toBe(false);
+      expect(stats).toEqual(expect.objectContaining({ claimed: 1, settled: 1 }));
+    });
 
     it('when abort returns 404 (refused): drops record, releases guard, does not retry, and never fetches Discord channels', async () => {
       store.set(GUARD_KEY, 'attempt-1');

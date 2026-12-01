@@ -45,6 +45,7 @@ import {
   deleteInflight,
   peekInflight,
   writeInflight,
+  type RepairInflightRecord,
 } from '../services/character/rerollInflight.js';
 import { defaultSchedule, handOffToRecovery } from '../services/character/rerollRecovery.js';
 import { CANT_REROLL_MESSAGE, type RerollPreflight } from '../services/character/rerollTurn.js';
@@ -57,6 +58,7 @@ import {
   finishEditedChunks,
   restoreEditedChunks,
   type BegunEdit,
+  type EditTarget,
 } from '../utils/editResponse/discordEdit.js';
 import { fetchLiveChunks, resolveTarget } from '../utils/editResponse/liveTarget.js';
 import { rerollPreflightMessage } from '../utils/editResponse/rerollPreflight.js';
@@ -119,7 +121,7 @@ type EditOutcome =
       /** After a landed commit: delete surplus chunks, clear stale attachments. Never throws. */
       finish: () => Promise<void>;
       /** The record stays (the run could not settle Discord): hand it to the recovery retry timer. */
-      keep: () => void;
+      keep: () => void | Promise<void>;
     }
   | {
       ok: false;
@@ -127,8 +129,72 @@ type EditOutcome =
       /** Present when an in-flight record exists: delete it only after the abort the caller still owes has answered. */
       dropRecord?: () => Promise<void>;
       /** Present with `dropRecord`: the record stays when the owed abort comes back `unknown`; hand it to the recovery retry timer. */
-      keep?: () => void;
+      keep?: () => void | Promise<void>;
     };
+
+interface AppliedEditSettlementArgs {
+  jobId: string;
+  rowId: string;
+  redis: Redis;
+  target: EditTarget;
+  applied: BegunEdit;
+  inflight: RepairInflightRecord;
+  stored: boolean;
+  onInflightWritten: () => void;
+  handOff: () => void;
+}
+
+/**
+ * Settlement callbacks for a succeeded Discord edit: the record goes once the
+ * repair it describes has run, and when the initial write failed `keep` retries
+ * persisting the full repair record before scheduling recovery.
+ */
+function buildAppliedEditSettlement(
+  args: AppliedEditSettlementArgs
+): Pick<Extract<EditOutcome, { ok: true }>, 'restore' | 'dropRecord' | 'finish' | 'keep'> {
+  const { jobId, rowId, redis, target, applied, inflight, onInflightWritten, handOff } = args;
+  let stored = args.stored;
+  const keep = async (): Promise<void> => {
+    if (stored) {
+      handOff();
+      return;
+    }
+    if (await writeInflight(redis, inflight)) {
+      stored = true;
+      onInflightWritten();
+      handOff();
+    }
+  };
+  const dropRecord = async (): Promise<void> => {
+    if (stored) {
+      await deleteInflight(redis, jobId);
+    }
+  };
+  const restore = async (deferRecordDelete = false): Promise<boolean> => {
+    const restored = await restoreEditedChunks(target, applied);
+    if (!restored) {
+      await keep();
+    } else if (stored && !deferRecordDelete) {
+      await dropRecord();
+    }
+    return restored;
+  };
+  const finish = async (): Promise<void> => {
+    const finished = await finishEditedChunks(target, applied);
+    if (stored) {
+      await deleteInflight(redis, jobId);
+    }
+    if (!finished.ok) {
+      // A surplus chunk that could not be deleted still exists on Discord but is
+      // not in the committed row's ids; no gateway route appends ids to a row.
+      logger.warn(
+        { rowId, survivorIds: finished.survivorIds },
+        'Reroll left chunks behind after the commit (surplus delete or attachment clear failed)'
+      );
+    }
+  };
+  return { restore, dropRecord, finish, keep };
+}
 
 interface EditInPlaceArgs {
   jobId: string;
@@ -216,9 +282,12 @@ async function editInPlace(args: EditInPlaceArgs): Promise<EditOutcome> {
       appendInflightExtra(redis, inflight, messageId)
     );
   } catch (err) {
-    // A record may exist and the caller has no edit to repair from (`pending` is
-    // still null there), so recovery's retry timer takes it.
-    handOff();
+    // Only hand off when the repair record was stored; when the initial write
+    // failed, rethrow so the outer catch can persist an abort-only record on an
+    // `unknown` abort without scheduling a duplicate retry timer.
+    if (stored) {
+      handOff();
+    }
     throw err;
   }
   if (!applied.ok) {
@@ -232,35 +301,19 @@ async function editInPlace(args: EditInPlaceArgs): Promise<EditOutcome> {
       ...(stored ? { dropRecord: () => deleteInflight(redis, args.jobId), keep: handOff } : {}),
     };
   }
-  const { target } = resolved;
-  // The record goes once the repair it describes has run: a restore that
-  // failed leaves it for the next boot, and so does a run that never reaches
-  // either phase (an abort that could not say whether the commit landed).
-  const keep = handOff;
-  const dropRecord = (): Promise<void> => deleteInflight(redis, args.jobId);
-  const restore = async (deferRecordDelete = false): Promise<boolean> => {
-    const restored = await restoreEditedChunks(target, applied);
-    if (!restored) {
-      keep();
-    } else if (!deferRecordDelete) {
-      await dropRecord();
-    }
-    return restored;
-  };
-  const finish = async (): Promise<void> => {
-    const finished = await finishEditedChunks(target, applied);
-    await deleteInflight(redis, args.jobId);
-    if (!finished.ok) {
-      // A surplus chunk that could not be deleted still exists on Discord but is
-      // not in the committed row's ids; no gateway route appends ids to a row.
-      logger.warn(
-        { rowId, survivorIds: finished.survivorIds },
-        'Reroll left chunks behind after the commit (surplus delete or attachment clear failed)'
-      );
-    }
-  };
+  const settlement = buildAppliedEditSettlement({
+    jobId: args.jobId,
+    rowId,
+    redis,
+    target: resolved.target,
+    applied,
+    inflight,
+    stored,
+    onInflightWritten: args.onInflightWritten,
+    handOff,
+  });
   const voice = rerollVoiceInput(live.chunks, resolved.target, ctx.channel.id);
-  return { ok: true, current, applied, voice, restore, dropRecord, finish, keep };
+  return { ok: true, current, applied, voice, ...settlement };
 }
 
 /**

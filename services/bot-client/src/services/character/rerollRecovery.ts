@@ -16,9 +16,10 @@
  *    must not be touched);
  *  - `unknown` (or a repair that failed): write the record back under this
  *    process and retry on a bounded backoff, then leave it to its TTL;
- *  - abort-only records (empty `chunks` and `extraIds`, written when an abort
- *    returned `unknown` before Discord was touched): once the gateway answers
- *    `aborted` or `committed`, settle immediately without fetching Discord.
+ *  - abort-only records (`kind: 'abort-only'`, written when an abort returned
+ *    `unknown` on a pre-edit exit, unknown-job path, or unhandled throw after a
+ *    failed repair-record write): run without taking the row guard and settle
+ *    immediately on `aborted` or `committed` without fetching Discord.
  *
  * Both repairs are idempotent (a chunk already gone or already restored is
  * skipped). Logs carry ids only, never reply text.
@@ -37,7 +38,7 @@ import {
 } from '../../utils/editResponse/discordEdit.js';
 import { resolveTarget } from '../../utils/editResponse/liveTarget.js';
 import { clientsForUser } from '../../utils/gatewayClients.js';
-import { abortRerollDetailed } from './rerollAbort.js';
+import { abortRerollDetailed, type AbortDetail } from './rerollAbort.js';
 import { claimRerollGuardFor, releaseRerollGuard } from './rerollGuard.js';
 import {
   REROLL_BOOT_ID,
@@ -47,6 +48,7 @@ import {
   peekInflight,
   scanInflightJobIds,
   writeInflight,
+  type RepairInflightRecord,
   type RerollInflightRecord,
 } from './rerollInflight.js';
 
@@ -121,7 +123,7 @@ type DiscordState =
  */
 async function loadDiscordState(
   client: Client,
-  record: RerollInflightRecord
+  record: RepairInflightRecord
 ): Promise<DiscordState> {
   let channel;
   try {
@@ -201,13 +203,13 @@ async function loadDiscordState(
  */
 function oldRowRestorable(
   detail: { oldRowLive: boolean; oldRowContentDigest: string | null },
-  record: RerollInflightRecord
+  record: RepairInflightRecord
 ): boolean {
   return detail.oldRowLive && detail.oldRowContentDigest === sha256Hex(record.rowContent);
 }
 
 /** Delete the extras the attempt sent: no row owns them once the attempt can never land. A gone message is done. */
-async function deleteExtras(client: Client, record: RerollInflightRecord): Promise<void> {
+async function deleteExtras(client: Client, record: RepairInflightRecord): Promise<void> {
   if (record.extraIds.length === 0) {
     return;
   }
@@ -235,9 +237,49 @@ async function deleteExtras(client: Client, record: RerollInflightRecord): Promi
   }
 }
 
+/** Repair Discord messages for a `kind: 'repair'` record once the gateway answered `committed` or `aborted`. */
+async function repairDiscord(
+  record: RepairInflightRecord,
+  detail: Extract<AbortDetail, { kind: 'committed' | 'aborted' }>,
+  client: Client
+): Promise<Verdict> {
+  const { jobId, rowId } = record;
+  if (detail.kind === 'aborted' && !oldRowRestorable(detail, record)) {
+    // The old row is gone, replaced or edited since the record was written: the
+    // original messages are not this attempt's to touch, but the extras it sent
+    // belong to no row.
+    await deleteExtras(client, record);
+    logger.warn(
+      { jobId, rowId },
+      'Reroll recovery dropped a record: the old row changed since it was written, original messages left untouched'
+    );
+    return 'dropped';
+  }
+  const state = await loadDiscordState(client, record);
+  if (state.kind === 'unresolvable') {
+    // Possibly a transient webhook failure: the attempt is already tombstoned, so
+    // settling here would leave the new text on Discord against the old history.
+    logger.warn({ jobId, rowId }, 'Reroll recovery could not resolve an edit target; will retry');
+    return 'retry';
+  }
+  if (state.kind !== 'ready') {
+    logger.warn(
+      { jobId, rowId },
+      'Reroll recovery found no Discord message left to repair; nothing to do'
+    );
+    return 'settled';
+  }
+  if (detail.kind === 'committed') {
+    const finished = await finishEditedChunks(state.target, state.begun);
+    return finished.ok ? 'settled' : 'retry';
+  }
+  return (await restoreEditedChunks(state.target, state.begun)) ? 'settled' : 'retry';
+}
+
 /**
- * One settlement attempt under the row's guard. Throws only on an unexpected
- * Discord failure (the caller retries).
+ * One settlement attempt (under the row's guard for repair records; abort-only
+ * records skip the guard). Throws only on an unexpected Discord failure (the
+ * caller retries).
  */
 async function attempt(
   record: RerollInflightRecord,
@@ -245,14 +287,16 @@ async function attempt(
   guard: GuardState
 ): Promise<Verdict> {
   const { jobId, rowId } = record;
-  // Restore and finish write the row's Discord messages; a newer attempt on the
-  // row (guard held by someone else) must not race them.
-  const claim = await claimRerollGuardFor(deps.redis, rowId, record.attemptId);
-  if (claim === 'held') {
-    logger.warn({ jobId, rowId }, 'Reroll recovery found the row guard held by another attempt');
-    return 'held';
+  if (record.kind === 'repair') {
+    // Restore and finish write the row's Discord messages; a newer attempt on
+    // the row (guard held by someone else) must not race them.
+    const claim = await claimRerollGuardFor(deps.redis, rowId, record.attemptId);
+    if (claim === 'held') {
+      logger.warn({ jobId, rowId }, 'Reroll recovery found the row guard held by another attempt');
+      return 'held';
+    }
+    guard.acquired = claim === 'acquired';
   }
-  guard.acquired = claim === 'acquired';
   const actor = await deps.client.users.fetch(record.actorId).catch((err: unknown) => {
     logger.warn({ err, jobId, rowId }, 'Reroll recovery could not fetch the actor');
     return null;
@@ -280,48 +324,24 @@ async function attempt(
     // A refusal carries no answer about whether the commit landed (the extras may
     // belong to a committed reply), so nothing on Discord is touched.
     logger.warn(
-      { jobId, rowId, status: detail.status, extraIds: record.extraIds },
+      {
+        jobId,
+        rowId,
+        status: detail.status,
+        extraIds: record.kind === 'repair' ? record.extraIds : [],
+      },
       'Reroll recovery dropped a record: the gateway refuses its abort for good; extra messages left untouched'
     );
     return 'dropped';
   }
-  if (record.chunks.length === 0 && record.extraIds.length === 0) {
+  if (record.kind === 'abort-only') {
     logger.info(
       { jobId, rowId, outcome: detail.kind },
       'Reroll recovery settled an abort-only record; no Discord messages to repair'
     );
     return 'settled';
   }
-  if (detail.kind === 'aborted' && !oldRowRestorable(detail, record)) {
-    // The old row is gone, replaced or edited since the record was written: the
-    // original messages are not this attempt's to touch, but the extras it sent
-    // belong to no row.
-    await deleteExtras(deps.client, record);
-    logger.warn(
-      { jobId, rowId },
-      'Reroll recovery dropped a record: the old row changed since it was written, original messages left untouched'
-    );
-    return 'dropped';
-  }
-  const state = await loadDiscordState(deps.client, record);
-  if (state.kind === 'unresolvable') {
-    // Possibly a transient webhook failure: the attempt is already tombstoned, so
-    // settling here would leave the new text on Discord against the old history.
-    logger.warn({ jobId, rowId }, 'Reroll recovery could not resolve an edit target; will retry');
-    return 'retry';
-  }
-  if (state.kind !== 'ready') {
-    logger.warn(
-      { jobId, rowId },
-      'Reroll recovery found no Discord message left to repair; nothing to do'
-    );
-    return 'settled';
-  }
-  if (detail.kind === 'committed') {
-    const finished = await finishEditedChunks(state.target, state.begun);
-    return finished.ok ? 'settled' : 'retry';
-  }
-  return (await restoreEditedChunks(state.target, state.begun)) ? 'settled' : 'retry';
+  return repairDiscord(record, detail, deps.client);
 }
 
 async function settle(
