@@ -30,5 +30,7 @@ Check the preset browser's browse/pagination code before choosing (see TASK-190 
 
 Required (Lila 2026-12-01): the purge also clears every user override that points at a purged preset (per-character overrides and user default presets), so those users fall back to the global defaults. Character settings that point at a purged preset are reset too (Lila 2026-12-01: they also override the global defaults), so those characters fall back to the global defaults as well. Check the cascade for every place a preset id is stored (see doc-15 Theme-Preset-Cascade) so nothing is left pointing at a deleted preset; the confirm should say how many overrides and character settings it will clear.
 
-Open questions for design: which presets are in scope (global only, or user presets too, which belong to other users); reuse TASK-1182's resolver so "unresolved" means the same thing in the alert and the list, and a catalog outage never reads as "all unresolved".
+Scope (Lila 2026-12-01): ALL presets, global and user-owned alike. TASK-1182's check covered admin-default, free-default and global presets only, so the list needs the same resolver run over user presets too. The list should show each preset's owner.
+
+Design note: reuse TASK-1182's resolver so "unresolved" means the same thing in the alert and the list, and a catalog outage never reads as "all unresolved".
 <!-- SECTION:DESCRIPTION:END -->
