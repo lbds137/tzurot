@@ -1125,7 +1125,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/handlers/references/strategies/ReplyReferenceStrategy.ts | type | 2 |
 | services/bot-client/src/handlers/rerollResultHandler.ts | client | 2 |
 | services/bot-client/src/handlers/rerollResultHandler.ts | fetch | 1 |
-| services/bot-client/src/handlers/rerollResultHandler.ts | id | 6 |
+| services/bot-client/src/handlers/rerollResultHandler.ts | id | 5 |
 | services/bot-client/src/handlers/rerollResultHandler.ts | user | 3 |
 | services/bot-client/src/handlers/rerollResultHandler.ts | users | 1 |
 | services/bot-client/src/index.ts | author | 2 |
@@ -3266,4 +3266,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3196 entries across 7349 sites.
+Total: 3196 entries across 7348 sites.

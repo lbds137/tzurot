@@ -7,7 +7,7 @@
   },
   "totals": {
     "entries": 3196,
-    "sites": 7349
+    "sites": 7348
   },
   "entries": [
     {
@@ -6674,7 +6674,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/handlers/rerollResultHandler.ts",
       "symbol": "id",
-      "count": 6
+      "count": 5
     },
     {
       "category": "client-methods",
