@@ -14,6 +14,7 @@ import {
   peekInflight,
   scanInflightJobIds,
   writeInflight,
+  writeInflightIfAbsent,
   type RepairInflightRecord,
 } from './rerollInflight.js';
 
@@ -193,15 +194,30 @@ describe('writeInflight / appendInflightExtra / deleteInflight', () => {
     expect(await peekInflight(redis, 'none')).toBeNull();
   });
 
-  it('rewrites the record with each extra id, in order, and mutates the caller copy', async () => {
+  it('rewrites the record with each extra id, in order, mutates the caller copy, and returns true when stored', async () => {
     const { redis, store } = createStatefulRerollRedis();
     const live = { ...record, extraIds: [] as string[] };
 
-    await appendInflightExtra(redis, live, 'x1');
-    await appendInflightExtra(redis, live, 'x2');
+    await expect(appendInflightExtra(redis, live, 'x1')).resolves.toBe(true);
+    await expect(appendInflightExtra(redis, live, 'x2')).resolves.toBe(true);
 
     expect(live.extraIds).toEqual(['x1', 'x2']);
     expect(JSON.parse(store.get('reroll:inflight:job-1') as string).extraIds).toEqual(['x1', 'x2']);
+  });
+
+  it('appendInflightExtra returns false when the record is expired and writes nothing', async () => {
+    const { redis, mocks, store } = createStatefulRerollRedis();
+    const expired = {
+      ...record,
+      createdAt: Date.now() - REROLL_INFLIGHT_TTL_MS - 1000,
+      extraIds: [] as string[],
+    };
+
+    await expect(appendInflightExtra(redis, expired, 'x1')).resolves.toBe(false);
+
+    expect(expired.extraIds).toEqual(['x1']);
+    expect(mocks.set).not.toHaveBeenCalled();
+    expect(store.size).toBe(0);
   });
 
   it('deletes the record', async () => {
@@ -221,8 +237,71 @@ describe('writeInflight / appendInflightExtra / deleteInflight', () => {
     } as unknown as Redis;
 
     await expect(writeInflight(down, record)).resolves.toBe(false);
-    await expect(appendInflightExtra(down, { ...record }, 'x')).resolves.toBeUndefined();
+    await expect(writeInflightIfAbsent(down, record)).resolves.toBe(false);
+    await expect(appendInflightExtra(down, { ...record, extraIds: [] }, 'x')).resolves.toBe(false);
     await expect(deleteInflight(down, 'job-1')).resolves.toBeUndefined();
+  });
+});
+
+describe('writeInflightIfAbsent', () => {
+  it('writes with PX NX and returns true when no record exists at the key', async () => {
+    const { redis, mocks, store } = createStatefulRerollRedis();
+    const fresh = { ...record, createdAt: Date.now(), writtenAt: 0 };
+
+    await expect(writeInflightIfAbsent(redis, fresh)).resolves.toBe(true);
+
+    expect(mocks.set).toHaveBeenCalledWith(
+      'reroll:inflight:job-1',
+      JSON.stringify(fresh),
+      'PX',
+      expect.any(Number),
+      'NX'
+    );
+    expect(fresh.writtenAt).toBeGreaterThan(0);
+    expect(store.get('reroll:inflight:job-1')).toBe(JSON.stringify(fresh));
+  });
+
+  it('returns false and leaves the existing record untouched when the key already exists', async () => {
+    const existingRaw = JSON.stringify(record);
+    const { redis, store } = createStatefulRerollRedis({
+      'reroll:inflight:job-1': existingRaw,
+    });
+    const abortOnly = buildAbortOnlyInflightRecord({
+      jobId: 'job-1',
+      rowId: 'row-1',
+      attemptId: 'attempt-1',
+      actorId: 'clicker',
+      routeKey: '222',
+      keepMemoryIds: ['old-mem'],
+      newMemoryIds: ['new-mem'],
+      newPendingIds: ['new-pend'],
+    });
+
+    await expect(writeInflightIfAbsent(redis, abortOnly)).resolves.toBe(false);
+
+    expect(store.get('reroll:inflight:job-1')).toBe(existingRaw);
+  });
+
+  it('returns false without calling Redis when ttl <= 0', async () => {
+    const { redis, mocks, store } = createStatefulRerollRedis();
+
+    await expect(
+      writeInflightIfAbsent(redis, {
+        ...record,
+        createdAt: Date.now() - REROLL_INFLIGHT_TTL_MS - 1000,
+      })
+    ).resolves.toBe(false);
+
+    expect(mocks.set).not.toHaveBeenCalled();
+    expect(store.size).toBe(0);
+  });
+
+  it('returns false and never throws on a Redis error', async () => {
+    const down = {
+      set: vi.fn().mockRejectedValue(new Error('down')),
+    } as unknown as Redis;
+
+    await expect(writeInflightIfAbsent(down, { ...record })).resolves.toBe(false);
   });
 });
 

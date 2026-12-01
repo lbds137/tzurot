@@ -45,7 +45,6 @@ import {
   deleteInflight,
   peekInflight,
   writeInflight,
-  type RepairInflightRecord,
 } from '../services/character/rerollInflight.js';
 import { defaultSchedule, handOffToRecovery } from '../services/character/rerollRecovery.js';
 import { CANT_REROLL_MESSAGE, type RerollPreflight } from '../services/character/rerollTurn.js';
@@ -53,13 +52,7 @@ import type { RerollJobContext } from '../services/JobTracker.js';
 import { buildResponseFooter } from '../services/responseFooter.js';
 import { buildErrorContent } from '../utils/buildErrorContent.js';
 import { buildEditedChunks } from '../utils/editResponse/chunkPlan.js';
-import {
-  beginEditedChunks,
-  finishEditedChunks,
-  restoreEditedChunks,
-  type BegunEdit,
-  type EditTarget,
-} from '../utils/editResponse/discordEdit.js';
+import { beginEditedChunks, type BegunEdit } from '../utils/editResponse/discordEdit.js';
 import { fetchLiveChunks, resolveTarget } from '../utils/editResponse/liveTarget.js';
 import { rerollPreflightMessage } from '../utils/editResponse/rerollPreflight.js';
 import { clientsForUser } from '../utils/gatewayClients.js';
@@ -68,6 +61,7 @@ import { CATALOG } from '../ux/catalog/catalog.js';
 import { replySpecSafe } from '../ux/render/reply.js';
 import { buildCommitBody, reportedMemory } from './rerollCommitBody.js';
 import {
+  buildAppliedEditSettlement,
   buildRecoveryDeps,
   createTrackedAbortHelpers,
   plannedMemoryIds,
@@ -132,70 +126,6 @@ type EditOutcome =
       keep?: () => void | Promise<void>;
     };
 
-interface AppliedEditSettlementArgs {
-  jobId: string;
-  rowId: string;
-  redis: Redis;
-  target: EditTarget;
-  applied: BegunEdit;
-  inflight: RepairInflightRecord;
-  stored: boolean;
-  onInflightWritten: () => void;
-  handOff: () => void;
-}
-
-/**
- * Settlement callbacks for a succeeded Discord edit: the record goes once the
- * repair it describes has run, and when the initial write failed `keep` retries
- * persisting the full repair record before scheduling recovery.
- */
-function buildAppliedEditSettlement(
-  args: AppliedEditSettlementArgs
-): Pick<Extract<EditOutcome, { ok: true }>, 'restore' | 'dropRecord' | 'finish' | 'keep'> {
-  const { jobId, rowId, redis, target, applied, inflight, onInflightWritten, handOff } = args;
-  let stored = args.stored;
-  const keep = async (): Promise<void> => {
-    if (stored) {
-      handOff();
-      return;
-    }
-    if (await writeInflight(redis, inflight)) {
-      stored = true;
-      onInflightWritten();
-      handOff();
-    }
-  };
-  const dropRecord = async (): Promise<void> => {
-    if (stored) {
-      await deleteInflight(redis, jobId);
-    }
-  };
-  const restore = async (deferRecordDelete = false): Promise<boolean> => {
-    const restored = await restoreEditedChunks(target, applied);
-    if (!restored) {
-      await keep();
-    } else if (stored && !deferRecordDelete) {
-      await dropRecord();
-    }
-    return restored;
-  };
-  const finish = async (): Promise<void> => {
-    const finished = await finishEditedChunks(target, applied);
-    if (stored) {
-      await deleteInflight(redis, jobId);
-    }
-    if (!finished.ok) {
-      // A surplus chunk that could not be deleted still exists on Discord but is
-      // not in the committed row's ids; no gateway route appends ids to a row.
-      logger.warn(
-        { rowId, survivorIds: finished.survivorIds },
-        'Reroll left chunks behind after the commit (surplus delete or attachment clear failed)'
-      );
-    }
-  };
-  return { restore, dropRecord, finish, keep };
-}
-
 interface EditInPlaceArgs {
   jobId: string;
   deps: RerollResultDeps;
@@ -203,17 +133,31 @@ interface EditInPlaceArgs {
   result: LLMGenerationResult;
   content: string;
   onInflightWritten: () => void;
+  persistAbortOnly: () => Promise<void>;
 }
 
+type PreparedEdit =
+  | {
+      ok: true;
+      current: RerollPreflight;
+      live: NonNullable<Awaited<ReturnType<typeof fetchLiveChunks>>>;
+      resolved: NonNullable<Awaited<ReturnType<typeof resolveTarget>>>;
+      newChunks: string[];
+      newMemoryIds: string[];
+      newPendingIds: string[];
+    }
+  | { ok: false; message: string };
+
 /**
- * Steps 2-4: the world may have moved while the model ran, so re-run the
- * preflight with the new reply's memories excluded (so they are not read as the
- * old reply's), re-fetch the live chunks, then edit them. The footer describes
- * the NEW generation, so it is rebuilt from the result's metadata rather than
- * carried over from the old message.
+ * Steps 2-3: re-run preflight excluding the new reply's memories, re-fetch live
+ * chunks, resolve the edit target, and rebuild the edited chunks with the new
+ * footer.
  */
-async function editInPlace(args: EditInPlaceArgs): Promise<EditOutcome> {
-  const { ctx, result, content } = args;
+async function prepareEditedChunks(
+  ctx: RerollJobContext,
+  result: LLMGenerationResult,
+  content: string
+): Promise<PreparedEdit> {
   const { newMemoryIds, newPendingIds } = reportedMemory(result);
   const { interaction, preflight, rowId } = ctx;
   const { userClient } = clientsForUser(interaction.user);
@@ -248,6 +192,24 @@ async function editInPlace(args: EditInPlaceArgs): Promise<EditOutcome> {
   if (newChunks.length > MAX_REPLY_CHUNKS) {
     return { ok: false, message: TOO_LONG_MESSAGE };
   }
+  return { ok: true, current, live, resolved, newChunks, newMemoryIds, newPendingIds };
+}
+
+/**
+ * Steps 2-4: the world may have moved while the model ran, so re-run the
+ * preflight with the new reply's memories excluded (so they are not read as the
+ * old reply's), re-fetch the live chunks, then edit them. The footer describes
+ * the NEW generation, so it is rebuilt from the result's metadata rather than
+ * carried over from the old message.
+ */
+async function editInPlace(args: EditInPlaceArgs): Promise<EditOutcome> {
+  const { ctx, result, content } = args;
+  const { interaction, preflight, rowId } = ctx;
+  const prepared = await prepareEditedChunks(ctx, result, content);
+  if (!prepared.ok) {
+    return prepared;
+  }
+  const { current, live, resolved, newChunks, newMemoryIds, newPendingIds } = prepared;
   // The record a restart settles, written before the first byte changes on
   // Discord and kept current as extras are sent.
   const inflight = buildInflightRecord({
@@ -268,23 +230,38 @@ async function editInPlace(args: EditInPlaceArgs): Promise<EditOutcome> {
   const { redis, schedule } = args.deps;
   const handOff = (): void =>
     handOffToRecovery(buildRecoveryDeps(interaction.client, redis, schedule), args.jobId);
-  const stored = await writeInflight(redis, inflight);
-  if (stored) {
+  let stored = false;
+  const markStored = async (): Promise<void> => {
+    if (stored) {
+      return;
+    }
+    stored = true;
     args.onInflightWritten();
     // The in-flight record now carries the repair, so the job record (what a
     // redelivery after a crash aborts from) is no longer needed. Before this
     // point it stays, so a crash in the earlier span is still aborted.
     await deleteRerollJob(redis, args.jobId);
+  };
+  if (await writeInflight(redis, inflight)) {
+    await markStored();
   }
   let applied: Awaited<ReturnType<typeof beginEditedChunks>>;
   try {
-    applied = await beginEditedChunks(resolved.target, live.chunks, newChunks, 'keep', messageId =>
-      appendInflightExtra(redis, inflight, messageId)
+    applied = await beginEditedChunks(
+      resolved.target,
+      live.chunks,
+      newChunks,
+      'keep',
+      async messageId => {
+        if (await appendInflightExtra(redis, inflight, messageId)) {
+          await markStored();
+        }
+      }
     );
   } catch (err) {
-    // Only hand off when the repair record was stored; when the initial write
-    // failed, rethrow so the outer catch can persist an abort-only record on an
-    // `unknown` abort without scheduling a duplicate retry timer.
+    // Only hand off when a repair record was stored (initial write or append);
+    // otherwise rethrow so the outer catch can persist an abort-only record on
+    // an `unknown` abort without scheduling a duplicate retry timer.
     if (stored) {
       handOff();
     }
@@ -311,6 +288,7 @@ async function editInPlace(args: EditInPlaceArgs): Promise<EditOutcome> {
     stored,
     onInflightWritten: args.onInflightWritten,
     handOff,
+    persistAbortOnly: args.persistAbortOnly,
   });
   const voice = rerollVoiceInput(live.chunks, resolved.target, ctx.channel.id);
   return { ok: true, current, applied, voice, ...settlement };
@@ -439,6 +417,7 @@ export async function handleRerollJobResult(
       onInflightWritten: () => {
         inflightWritten = true;
       },
+      persistAbortOnly,
     });
     if (!edited.ok) {
       await abortAndReply(edited.message, edited);

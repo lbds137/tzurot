@@ -4,7 +4,8 @@ import type { Redis } from 'ioredis';
 import type { LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
 import type { RerollPreflight } from '../services/character/rerollTurn.js';
 import type { RerollJobContext } from '../services/JobTracker.js';
-import { REROLL_BOOT_ID } from '../services/character/rerollInflight.js';
+import { REROLL_BOOT_ID, buildInflightRecord } from '../services/character/rerollInflight.js';
+import { createStatefulRerollRedis } from '../test/mocks/rerollRedis.mock.js';
 import {
   buildRecoveryDeps,
   createTrackedAbortHelpers,
@@ -16,7 +17,7 @@ import {
 } from './rerollSettle.js';
 
 const mocks = vi.hoisted(() => ({
-  writeInflight: vi.fn(),
+  writeInflightIfAbsent: vi.fn(),
   handOffToRecovery: vi.fn(),
   replySpecSafe: vi.fn(),
   abortRerollAssistantMessage: vi.fn(),
@@ -28,7 +29,7 @@ vi.mock('../services/character/rerollInflight.js', async () => {
   );
   return {
     ...actual,
-    writeInflight: mocks.writeInflight,
+    writeInflightIfAbsent: mocks.writeInflightIfAbsent,
   };
 });
 vi.mock('../services/character/rerollRecovery.js', () => ({
@@ -74,13 +75,13 @@ describe('handOffAbortOnly', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.writeInflight.mockResolvedValue(true);
+    mocks.writeInflightIfAbsent.mockResolvedValue(true);
   });
 
-  it('writes an abort-only record and hands off to recovery when writeInflight succeeds', async () => {
+  it('writes an abort-only record with writeInflightIfAbsent and hands off to recovery when stored', async () => {
     await handOffAbortOnly({ redis, client, record });
 
-    expect(mocks.writeInflight).toHaveBeenCalledWith(redis, {
+    expect(mocks.writeInflightIfAbsent).toHaveBeenCalledWith(redis, {
       ...record,
       kind: 'abort-only',
       bootId: REROLL_BOOT_ID,
@@ -98,11 +99,36 @@ describe('handOffAbortOnly', () => {
     expect(mocks.handOffToRecovery).toHaveBeenCalledWith({ client, redis, schedule }, 'job-1');
   });
 
-  it('does not hand off to recovery when writeInflight returns false', async () => {
-    mocks.writeInflight.mockResolvedValue(false);
+  it('does not hand off to recovery when writeInflightIfAbsent returns false', async () => {
+    mocks.writeInflightIfAbsent.mockResolvedValue(false);
 
     await handOffAbortOnly({ redis, client, record });
 
+    expect(mocks.handOffToRecovery).not.toHaveBeenCalled();
+  });
+
+  it('leaves an existing record at the key unchanged and schedules no recovery handoff', async () => {
+    const { writeInflightIfAbsent: realWriteInflightIfAbsent } = await vi.importActual<
+      typeof import('../services/character/rerollInflight.js')
+    >('../services/character/rerollInflight.js');
+    mocks.writeInflightIfAbsent.mockImplementationOnce(realWriteInflightIfAbsent);
+
+    const existing = buildInflightRecord({
+      ...record,
+      channelId: 'chan-1',
+      personalityId: 'pers-1',
+      rowContent: 'OLD REPLY',
+      liveChunks: [{ id: '222', content: 'old chunk 1' }],
+      newChunkCount: 1,
+    });
+    const existingRaw = JSON.stringify(existing);
+    const stateful = createStatefulRerollRedis({
+      'reroll:inflight:job-1': existingRaw,
+    });
+
+    await handOffAbortOnly({ redis: stateful.redis, client, record });
+
+    expect(stateful.store.get('reroll:inflight:job-1')).toBe(existingRaw);
     expect(mocks.handOffToRecovery).not.toHaveBeenCalled();
   });
 });
@@ -334,7 +360,7 @@ describe('plannedMemoryIds', () => {
 describe('createTrackedAbortHelpers', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.writeInflight.mockResolvedValue(true);
+    mocks.writeInflightIfAbsent.mockResolvedValue(true);
     mocks.abortRerollAssistantMessage.mockResolvedValue({
       ok: true,
       data: { removedMemories: 1, committed: false },
@@ -377,11 +403,11 @@ describe('createTrackedAbortHelpers', () => {
     });
 
     await helpers.persistAbortOnly();
-    expect(mocks.writeInflight).toHaveBeenCalledTimes(1);
+    expect(mocks.writeInflightIfAbsent).toHaveBeenCalledTimes(1);
     expect(mocks.handOffToRecovery).toHaveBeenCalledWith({ client, redis }, 'job-1');
 
     vi.clearAllMocks();
-    mocks.writeInflight.mockResolvedValue(true);
+    mocks.writeInflightIfAbsent.mockResolvedValue(true);
     mocks.abortRerollAssistantMessage.mockResolvedValue({
       ok: false,
       status: 500,
@@ -389,7 +415,7 @@ describe('createTrackedAbortHelpers', () => {
       kind: 'http',
     });
     await helpers.abortAndReply('failed');
-    expect(mocks.writeInflight).toHaveBeenCalledTimes(1);
+    expect(mocks.writeInflightIfAbsent).toHaveBeenCalledTimes(1);
     expect(mocks.handOffToRecovery).toHaveBeenCalledWith({ client, redis }, 'job-1');
     expect(mocks.replySpecSafe).toHaveBeenCalledTimes(1);
   });
@@ -409,7 +435,7 @@ describe('settleUnknownRerollJob', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.writeInflight.mockResolvedValue(true);
+    mocks.writeInflightIfAbsent.mockResolvedValue(true);
     mocks.abortRerollAssistantMessage.mockResolvedValue({
       ok: true,
       data: { removedMemories: 1, committed: false },
@@ -430,7 +456,7 @@ describe('settleUnknownRerollJob', () => {
     });
 
     expect(mocks.abortRerollAssistantMessage).toHaveBeenCalledTimes(1);
-    expect(mocks.writeInflight).not.toHaveBeenCalled();
+    expect(mocks.writeInflightIfAbsent).not.toHaveBeenCalled();
     expect(mocks.handOffToRecovery).not.toHaveBeenCalled();
   });
 
@@ -448,11 +474,11 @@ describe('settleUnknownRerollJob', () => {
     });
 
     expect(mocks.abortRerollAssistantMessage).not.toHaveBeenCalled();
-    expect(mocks.writeInflight).toHaveBeenCalledTimes(1);
+    expect(mocks.writeInflightIfAbsent).toHaveBeenCalledTimes(1);
     expect(mocks.handOffToRecovery).toHaveBeenCalledWith({ client: failingClient, redis }, 'job-1');
 
     vi.clearAllMocks();
-    mocks.writeInflight.mockResolvedValue(true);
+    mocks.writeInflightIfAbsent.mockResolvedValue(true);
     mocks.abortRerollAssistantMessage.mockResolvedValue({
       ok: false,
       status: 500,
@@ -471,7 +497,7 @@ describe('settleUnknownRerollJob', () => {
       redis,
     });
 
-    expect(mocks.writeInflight).toHaveBeenCalledTimes(1);
+    expect(mocks.writeInflightIfAbsent).toHaveBeenCalledTimes(1);
     expect(mocks.handOffToRecovery).toHaveBeenCalledWith({ client: okClient, redis }, 'job-1');
   });
 });

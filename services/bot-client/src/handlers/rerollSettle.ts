@@ -19,8 +19,11 @@ import {
 import type { RerollJobRecord } from '../services/character/rerollGuard.js';
 import {
   buildAbortOnlyInflightRecord,
+  deleteInflight,
   writeInflight,
+  writeInflightIfAbsent,
   type AbortOnlyInflightInput,
+  type RepairInflightRecord,
 } from '../services/character/rerollInflight.js';
 import {
   handOffToRecovery,
@@ -28,6 +31,12 @@ import {
 } from '../services/character/rerollRecovery.js';
 import type { RerollPreflight } from '../services/character/rerollTurn.js';
 import type { RerollJobContext } from '../services/JobTracker.js';
+import {
+  finishEditedChunks,
+  restoreEditedChunks,
+  type BegunEdit,
+  type EditTarget,
+} from '../utils/editResponse/discordEdit.js';
 import { clientsForUser } from '../utils/gatewayClients.js';
 import { CATALOG } from '../ux/catalog/catalog.js';
 import { replySpecSafe } from '../ux/render/reply.js';
@@ -58,12 +67,15 @@ export interface AbortOnlyHandoffArgs {
 }
 
 /**
- * Persist a minimal abort-only in-flight record and schedule recovery retry
- * when the write succeeds.
+ * Persist a minimal abort-only in-flight record only when no record exists at
+ * the key (`SET NX`), and schedule recovery retry when stored. When a record
+ * already exists, leaves it intact and skips scheduling recovery: its writer
+ * (or the rescan) owns it. NX does not exclude a claim in progress, which holds
+ * the key deleted; recovery's write-back then overwrites the extra record.
  */
 export async function handOffAbortOnly(args: AbortOnlyHandoffArgs): Promise<void> {
   const inflight = buildAbortOnlyInflightRecord(args.record);
-  if (await writeInflight(args.redis, inflight)) {
+  if (await writeInflightIfAbsent(args.redis, inflight)) {
     handOffToRecovery(buildRecoveryDeps(args.client, args.redis, args.schedule), args.record.jobId);
   }
 }
@@ -250,6 +262,87 @@ export interface PendingEditSettlement {
   restore: (deferRecordDelete?: boolean) => Promise<boolean>;
   finish: () => Promise<void>;
   keep: () => void | Promise<void>;
+}
+
+export interface AppliedEditSettlement extends PendingEditSettlement {
+  dropRecord: () => Promise<void>;
+}
+
+export interface AppliedEditSettlementArgs {
+  jobId: string;
+  rowId: string;
+  redis: Redis;
+  target: EditTarget;
+  applied: BegunEdit;
+  inflight: RepairInflightRecord;
+  stored: boolean;
+  onInflightWritten: () => void;
+  handOff: () => void;
+  persistAbortOnly: () => Promise<void>;
+}
+
+/**
+ * Settlement callbacks for a succeeded Discord edit: the record goes once the
+ * repair it describes has run, and when no repair record was stored `keep`
+ * retries persisting the full repair record before falling back to abort-only.
+ */
+export function buildAppliedEditSettlement(args: AppliedEditSettlementArgs): AppliedEditSettlement {
+  const {
+    jobId,
+    rowId,
+    redis,
+    target,
+    applied,
+    inflight,
+    onInflightWritten,
+    handOff,
+    persistAbortOnly,
+  } = args;
+  let stored = args.stored;
+  const keep = async (): Promise<void> => {
+    if (stored) {
+      handOff();
+      return;
+    }
+    // Full repair record first (strictly better: repairs Discord too); abort-only
+    // second so recovery still retries memory cleanup if the repair write fails.
+    if (await writeInflight(redis, inflight)) {
+      stored = true;
+      onInflightWritten();
+      handOff();
+      return;
+    }
+    await persistAbortOnly();
+  };
+  const dropRecord = async (): Promise<void> => {
+    if (stored) {
+      await deleteInflight(redis, jobId);
+    }
+  };
+  const restore = async (deferRecordDelete = false): Promise<boolean> => {
+    const restored = await restoreEditedChunks(target, applied);
+    if (!restored) {
+      await keep();
+    } else if (stored && !deferRecordDelete) {
+      await dropRecord();
+    }
+    return restored;
+  };
+  const finish = async (): Promise<void> => {
+    const finished = await finishEditedChunks(target, applied);
+    if (stored) {
+      await deleteInflight(redis, jobId);
+    }
+    if (!finished.ok) {
+      // A surplus chunk that could not be deleted still exists on Discord but is
+      // not in the committed row's ids; no gateway route appends ids to a row.
+      logger.warn(
+        { rowId, survivorIds: finished.survivorIds },
+        'Reroll left chunks behind after the commit (surplus delete or attachment clear failed)'
+      );
+    }
+  };
+  return { restore, dropRecord, finish, keep };
 }
 
 export interface SettleThrownArgs {
