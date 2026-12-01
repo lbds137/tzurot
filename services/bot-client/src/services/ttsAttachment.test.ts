@@ -11,6 +11,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { DISCORD_LIMITS } from '@tzurot/common-types/constants/discord';
 import { buildTtsAttachmentFile } from './ttsAttachment.js';
 
+const { mockLogger } = vi.hoisted(() => ({
+  mockLogger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}));
+
+vi.mock('@tzurot/common-types/utils/logger', async importOriginal => {
+  const actual = await importOriginal<typeof import('@tzurot/common-types/utils/logger')>();
+  return { ...actual, createLogger: () => mockLogger };
+});
+
 vi.mock('../utils/botAudioClassifier.js', async () => {
   const actual = await vi.importActual<typeof import('../utils/botAudioClassifier.js')>(
     '../utils/botAudioClassifier.js'
@@ -78,6 +87,20 @@ describe('buildTtsAttachmentFile', () => {
     expect(files[0].name).toBe('voice_omitted_too_long.txt');
     expect(files[0].attachment.toString('utf-8')).toContain('too long to attach');
     expect(files[0].attachment.toString('utf-8')).toContain('The text response was delivered');
+  });
+
+  it('includes the ttsAudioKey in the over-size warning', () => {
+    buildTtsAttachmentFile({
+      audioBuffer: Buffer.alloc(DISCORD_LIMITS.FILE_UPLOAD_MAX_BYTES + 1),
+      contentType: 'audio/ogg',
+      personalitySlug: 'my-char',
+      clientId: 'client-1',
+      ttsAudioKey: 'tts:key-1',
+    });
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ ttsAudioKey: 'tts:key-1' }),
+      expect.stringContaining('exceeds Discord file size limit')
+    );
   });
 
   it('keeps audio exactly at the 8 MiB limit', () => {

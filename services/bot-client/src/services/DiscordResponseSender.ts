@@ -248,6 +248,12 @@ export class DiscordResponseSender {
       return undefined;
     }
     logger.debug({ ttsAudioKey, audioSize: audioBuffer.length, contentType }, 'TTS audio fetched');
-    return buildTtsAttachmentFile({ audioBuffer, contentType, personalitySlug, clientId });
+    return buildTtsAttachmentFile({
+      audioBuffer,
+      contentType,
+      personalitySlug,
+      clientId,
+      ttsAudioKey,
+    });
   }
 }

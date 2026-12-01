@@ -173,6 +173,24 @@ describe('handleTtsRegenerate', () => {
     expect(mocks.addValidatedJob).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['empty', ''],
+    ['whitespace-only', ' \n\t '],
+  ])('skips without enqueueing when the stored reply is %s', async (_label, content) => {
+    mocks.findEditableRow.mockResolvedValue({ ...ROW, content });
+    const deps = makeDeps();
+
+    await handleTtsRegenerate(deps)(USER_REQ, makeRes() as never, vi.fn());
+
+    expect(mocks.sendContractSuccess).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
+      status: 'skipped',
+    });
+    expect(mocks.addValidatedJob).not.toHaveBeenCalled();
+    expect(
+      (deps.aiQueue as unknown as { add: ReturnType<typeof vi.fn> }).add
+    ).not.toHaveBeenCalled();
+  });
+
   it('rejects a body without a valid messageId before any lookup or enqueue', async () => {
     const req = { userId: 'user-1', headers: {}, body: { messageId: 'msg-1' } } as never;
 
