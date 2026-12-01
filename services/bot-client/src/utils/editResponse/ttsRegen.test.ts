@@ -1,8 +1,7 @@
 /**
  * ttsRegen unit tests.
  *
- * Pins what crosses the gateway-call seam (the user, the message id and the
- * channel id), the reattach edit (replace-not-append), the skip/failure/
+ * Pins what crosses the gateway-call seam (the user and the message id), the reattach edit (replace-not-append), the skip/failure/
  * success outcomes, and the fire-and-forget contract: a regeneration failure
  * NEVER throws. The raw long-poll request itself is tested beside its
  * implementation in gatewayServiceCalls.test.ts.
@@ -120,7 +119,7 @@ describe('regenerateTtsForEditedReply', () => {
     webhookEditMessage.mockReset().mockResolvedValue(undefined);
   });
 
-  it('sends the acting user, message id and channel id across the gateway-call seam', async () => {
+  it('sends the acting user and message id across the gateway-call seam', async () => {
     mockRequestTtsRegeneration.mockResolvedValue({ status: 'skipped' });
 
     await regenerateTtsForEditedReply(makeInteraction(), CONTEXT);

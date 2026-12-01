@@ -147,6 +147,7 @@ export async function regenerateTtsAudio(
       contentType: result.contentType,
       personalitySlug: result.personalitySlug,
       clientId: interaction.client.user?.id,
+      ttsAudioKey: result.key,
     });
     await reattachAudio(interaction, context.target, context.lastChunkId, files);
     logger.info(
