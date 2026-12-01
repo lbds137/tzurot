@@ -3,11 +3,10 @@ id: TASK-1609
 title: >-
   Weekly audit report: full body to a Deck Hub page, one-line pointer in the
   Discord audit thread
-status: In Progress
-assignee:
-  - tzurot-b
+status: To Do
+assignee: []
 created_date: '2026-11-29T19:48:00Z'
-updated_date: '2026-11-30T00:11:00Z'
+updated_date: '2026-12-01T21:30:51Z'
 labels:
   - area:tooling
   - size:M
@@ -26,3 +25,5 @@ What: the weekly-audit workflow publishes its report to the Hub (machine-local d
 
 Acceptance: a weekly audit run posts at most ~2 lines to the thread, the full report is viewable on the Hub, and short event posts (syncs, releases, errors) are unchanged. Depends on #2840 merging.
 <!-- SECTION:DESCRIPTION:END -->
+
+<!-- 2026-12-01: released stale tzurot-b claim (B parked 11-30); queued behind TASK-1596 -> beta.255 cut -> TASK-671 design -->
