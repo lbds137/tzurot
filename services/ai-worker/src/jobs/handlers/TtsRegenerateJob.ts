@@ -58,6 +58,13 @@ export async function processTtsRegenerateJob(
 ): Promise<TtsRegenerateResult> {
   const { text, userId, personalityId, channelId, requestId } = job.data;
 
+  // Nothing to speak (the stored reply is empty): same skip shape as voice-off,
+  // before any key resolution or synthesis.
+  if (text.trim() === '') {
+    logger.info({ jobId: job.id, personalityId }, 'TTS regenerate skipped: empty text');
+    return { requestId, success: true, status: 'skipped' };
+  }
+
   // Defensive voice-off re-check (mirrors the route's pre-gate). `voice-only`
   // does NOT block: the reply being regenerated already carried audio.
   const [personality, overrides] = await Promise.all([

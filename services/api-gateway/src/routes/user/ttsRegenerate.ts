@@ -77,8 +77,8 @@ const RequestIdSchema = z.string().uuid();
 
 /**
  * The job's requestId: the caller's `X-Request-ID` when it is a valid UUID (so
- * bot-client's logs and the job's share one id), else a fresh one. An
- * untrusted header never reaches the jobId unvalidated.
+ * bot-client's logs and the job's share one id), else a fresh one. Log
+ * correlation only: the BullMQ jobId is minted separately.
  */
 function resolveJobRequestId(req: AuthenticatedRequest): string {
   const supplied = RequestIdSchema.safeParse(req.headers['x-request-id']);
@@ -155,14 +155,19 @@ export const handleTtsRegenerate = (deps: RouteDeps): RequestHandler => {
     // Add job to queue with automatic validation.
     // Throws on validation failure (caught by asyncHandler).
     const job = await addValidatedJob(aiQueue, JobType.TtsRegenerate, jobData, {
-      jobId: `${JOB_PREFIXES.TTS_REGENERATE}${requestId}`,
+      // Server-minted, never derived from the caller's header: a reused id
+      // would make queue.add return the OLD job and its stale result.
+      jobId: `${JOB_PREFIXES.TTS_REGENERATE}${randomUUID()}`,
       // The caller's long-poll is the retry boundary and a retry re-bills the
       // synthesis (01-architecture.md § Spend-Idempotent Retries); the queue
-      // default of 3 attempts would also run past JOB_WAIT.
+      // default of 3 attempts would also run past JOB_WAIT. Stall recovery
+      // (ai-worker Worker maxStalledCount: 1) can still re-run a job once
+      // after a crash or deploy mid-synthesis.
       attempts: 1,
     });
     logger.info(
       {
+        requestId,
         jobId: job.id,
         messageId: resolved.messageId,
         personalityId: row.personalityId,
