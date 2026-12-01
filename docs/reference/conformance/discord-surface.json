@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3196,
-    "sites": 7348
+    "entries": 3199,
+    "sites": 7351
   },
   "entries": [
     {
@@ -6667,12 +6667,6 @@
     {
       "category": "client-methods",
       "file": "services/bot-client/src/handlers/rerollResultHandler.ts",
-      "symbol": "fetch",
-      "count": 1
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/handlers/rerollResultHandler.ts",
       "symbol": "id",
       "count": 5
     },
@@ -6684,7 +6678,31 @@
     },
     {
       "category": "client-methods",
-      "file": "services/bot-client/src/handlers/rerollResultHandler.ts",
+      "file": "services/bot-client/src/handlers/rerollSettle.ts",
+      "symbol": "client",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/handlers/rerollSettle.ts",
+      "symbol": "fetch",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/handlers/rerollSettle.ts",
+      "symbol": "id",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/handlers/rerollSettle.ts",
+      "symbol": "user",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/handlers/rerollSettle.ts",
       "symbol": "users",
       "count": 1
     },

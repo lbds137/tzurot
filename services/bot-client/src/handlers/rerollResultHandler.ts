@@ -38,12 +38,6 @@ import {
   type RerollJobRecord,
 } from '../services/character/rerollGuard.js';
 import {
-  abortReroll,
-  abortThenDrop,
-  isDefiniteRefusal,
-  type AbortOutcome,
-} from '../services/character/rerollAbort.js';
-import {
   REROLL_BOOT_ID,
   REROLL_INFLIGHT_MIN_AGE_MS,
   appendInflightExtra,
@@ -71,6 +65,14 @@ import { buildResultMetadataPassthrough } from '../utils/resultMetadataPassthrou
 import { CATALOG } from '../ux/catalog/catalog.js';
 import { replySpecSafe } from '../ux/render/reply.js';
 import { buildCommitBody, reportedMemory } from './rerollCommitBody.js';
+import {
+  buildRecoveryDeps,
+  createTrackedAbortHelpers,
+  plannedMemoryIds,
+  settleFailedCommit,
+  settleThrown,
+  settleUnknownRerollJob,
+} from './rerollSettle.js';
 import { deliverRerollSuccess } from './rerollSuccess.js';
 import { rerollVoiceInput, type RerollVoiceInput } from './rerollVoiceRegen.js';
 
@@ -103,10 +105,6 @@ function recheckFailureMessage(status: number, code: string | undefined): string
   return CANT_REROLL_MESSAGE;
 }
 
-function plannedMemoryIds(preflight: RerollPreflight): string[] {
-  return preflight.memoryPlan.kind === 'remove' ? preflight.memoryPlan.memoryIds : [];
-}
-
 type EditOutcome =
   | {
       ok: true;
@@ -132,14 +130,13 @@ type EditOutcome =
       keep?: () => void;
     };
 
-type FailedEdit = Extract<EditOutcome, { ok: false }>;
-
 interface EditInPlaceArgs {
   jobId: string;
-  redis: Redis;
+  deps: RerollResultDeps;
   ctx: RerollJobContext;
   result: LLMGenerationResult;
   content: string;
+  onInflightWritten: () => void;
 }
 
 /**
@@ -202,18 +199,21 @@ async function editInPlace(args: EditInPlaceArgs): Promise<EditOutcome> {
     liveChunks: live.chunks,
     newChunkCount: newChunks.length,
   });
+  const { redis, schedule } = args.deps;
   const handOff = (): void =>
-    handOffToRecovery({ client: interaction.client, redis: args.redis }, args.jobId);
-  if (await writeInflight(args.redis, inflight)) {
+    handOffToRecovery(buildRecoveryDeps(interaction.client, redis, schedule), args.jobId);
+  const stored = await writeInflight(redis, inflight);
+  if (stored) {
+    args.onInflightWritten();
     // The in-flight record now carries the repair, so the job record (what a
     // redelivery after a crash aborts from) is no longer needed. Before this
     // point it stays, so a crash in the earlier span is still aborted.
-    await deleteRerollJob(args.redis, args.jobId);
+    await deleteRerollJob(redis, args.jobId);
   }
   let applied: Awaited<ReturnType<typeof beginEditedChunks>>;
   try {
     applied = await beginEditedChunks(resolved.target, live.chunks, newChunks, 'keep', messageId =>
-      appendInflightExtra(args.redis, inflight, messageId)
+      appendInflightExtra(redis, inflight, messageId)
     );
   } catch (err) {
     // A record may exist and the caller has no edit to repair from (`pending` is
@@ -229,8 +229,7 @@ async function editInPlace(args: EditInPlaceArgs): Promise<EditOutcome> {
     return {
       ok: false,
       message: applied.reason === 'uneditable' ? CANT_REROLL_MESSAGE : GENERIC_FAILURE_MESSAGE,
-      dropRecord: () => deleteInflight(args.redis, args.jobId),
-      keep: handOff,
+      ...(stored ? { dropRecord: () => deleteInflight(redis, args.jobId), keep: handOff } : {}),
     };
   }
   const { target } = resolved;
@@ -238,7 +237,7 @@ async function editInPlace(args: EditInPlaceArgs): Promise<EditOutcome> {
   // failed leaves it for the next boot, and so does a run that never reaches
   // either phase (an abort that could not say whether the commit landed).
   const keep = handOff;
-  const dropRecord = (): Promise<void> => deleteInflight(args.redis, args.jobId);
+  const dropRecord = (): Promise<void> => deleteInflight(redis, args.jobId);
   const restore = async (deferRecordDelete = false): Promise<boolean> => {
     const restored = await restoreEditedChunks(target, applied);
     if (!restored) {
@@ -250,7 +249,7 @@ async function editInPlace(args: EditInPlaceArgs): Promise<EditOutcome> {
   };
   const finish = async (): Promise<void> => {
     const finished = await finishEditedChunks(target, applied);
-    await deleteInflight(args.redis, args.jobId);
+    await deleteInflight(redis, args.jobId);
     if (!finished.ok) {
       // A surplus chunk that could not be deleted still exists on Discord but is
       // not in the committed row's ids; no gateway route appends ids to a row.
@@ -316,92 +315,19 @@ export async function handleUnknownRerollResult(
     return handledBy !== null;
   }
   try {
-    const { newMemoryIds, newPendingIds } = reportedMemory(result);
-    const actor = await client.users.fetch(record.actorId).catch((err: unknown) => {
-      logger.warn({ err, jobId, rowId: record.rowId }, 'Reroll actor could not be fetched');
-      return null;
+    await settleUnknownRerollJob({
+      jobId,
+      record,
+      result,
+      client,
+      redis: deps.redis,
+      schedule: deps.schedule,
     });
-    if (actor !== null) {
-      await abortReroll({
-        jobId,
-        userClient: clientsForUser(actor).userClient,
-        routeKey: record.routeKey,
-        rowId: record.rowId,
-        attemptId: record.attemptId,
-        keepMemoryIds: record.keepMemoryIds,
-        newMemoryIds,
-        newPendingIds,
-      });
-    }
     logger.warn({ jobId, rowId: record.rowId }, 'Reroll result arrived for an untracked job');
   } finally {
     await releaseRerollGuard(deps.redis, record.rowId, record.attemptId);
   }
   return true;
-}
-
-interface SettleArgs {
-  status: number;
-  abort: () => Promise<AbortOutcome>;
-  restore: (deferRecordDelete?: boolean) => Promise<boolean>;
-  dropRecord: () => Promise<void>;
-  /** Hand the kept record to recovery (the abort could not say whether the commit landed). */
-  keep: () => void;
-  interaction: RerollJobContext['interaction'];
-}
-
-/**
- * After a failed commit: true when the commit turns out to have landed (the
- * caller carries on to phase 2 and the success reply), false when the failure
- * was settled here with a reply. A definite refusal cannot land, so the old
- * text is restored first and the abort follows; anything else may have landed,
- * and the abort (which locks the row against the commit) says which.
- */
-async function settleFailedCommit(args: SettleArgs): Promise<boolean> {
-  const { status, abort, restore, dropRecord, keep, interaction } = args;
-  const definite = isDefiniteRefusal(status);
-  const outcome: AbortOutcome = definite ? 'aborted' : await abort();
-  if (outcome === 'committed') {
-    return true;
-  }
-  if (outcome === 'unknown') {
-    keep();
-    await replySpecSafe(interaction, failure(SAVE_FAILED_MESSAGE));
-    return false;
-  }
-  // The commit can never land, so Discord must not keep text the history refused.
-  // A definite refusal still owes its abort: the record outlives it, so a crash
-  // between the restore and the abort leaves recovery to run it.
-  const restored = await restore(definite);
-  if (definite) {
-    const abortOutcome = await abort();
-    // An abort that did not answer leaves the record for boot or rescan
-    // recovery to retry it from, so it stays and goes to recovery.
-    if (restored && abortOutcome === 'unknown') {
-      keep();
-    } else if (restored) {
-      await dropRecord();
-    }
-  }
-  await replySpecSafe(interaction, failure(restored ? RESTORED_MESSAGE : SAVE_FAILED_MESSAGE));
-  return false;
-}
-
-/** After a throw mid-delivery: put Discord in line with what the abort learned. */
-async function settleThrown(
-  outcome: AbortOutcome,
-  pending: Extract<EditOutcome, { ok: true }> | null
-): Promise<void> {
-  if (pending === null) {
-    return;
-  }
-  if (outcome === 'aborted') {
-    await pending.restore();
-  } else if (outcome === 'committed') {
-    await pending.finish();
-  } else {
-    pending.keep();
-  }
 }
 
 /**
@@ -417,25 +343,13 @@ export async function handleRerollJobResult(
   const { interaction, preflight, rowId, attemptId } = ctx;
   const routeKey = preflight.discordMessageIds[0];
   const { userClient } = clientsForUser(interaction.user);
-  const { newMemoryIds, newPendingIds } = reportedMemory(result);
-
-  const abort = (): Promise<AbortOutcome> =>
-    abortReroll({
-      jobId,
-      userClient,
-      routeKey,
-      rowId,
-      attemptId,
-      keepMemoryIds: plannedMemoryIds(preflight),
-      newMemoryIds,
-      newPendingIds,
-    });
-
-  /** Abort the attempt, then tell the user why. */
-  const abortAndReply = async (message: string, record?: FailedEdit): Promise<void> => {
-    await abortThenDrop(abort, record?.dropRecord, record?.keep);
-    await replySpecSafe(interaction, failure(message));
-  };
+  const { hasReportedMemory, abort, persistAbortOnly, abortAndReply } = createTrackedAbortHelpers({
+    jobId,
+    ctx,
+    result,
+    userClient,
+    deps,
+  });
 
   // Mark the job handled before any gateway call: a same-boot duplicate
   // delivery of this result finds the marker and can neither abort the attempt
@@ -444,14 +358,15 @@ export async function handleRerollJobResult(
   // when this run ends, so a crash before then is still aborted on redelivery.
   await markRerollJobHandled(deps.redis, jobId);
   let pending: Extract<EditOutcome, { ok: true }> | null = null;
+  let inflightWritten = false;
 
   try {
     // 1. A failed or empty generation: no Discord change, no commit.
     const content = result.content;
     if (result.success === false || typeof content !== 'string' || content.length === 0) {
       logger.error({ jobId, rowId, error: result.error }, 'Reroll generation failed');
-      if (newMemoryIds.length > 0 || newPendingIds.length > 0) {
-        await abort();
+      if (hasReportedMemory && (await abort()) === 'unknown') {
+        await persistAbortOnly();
       }
       await replySpecSafe(interaction, failure(buildErrorContent(result)));
       return;
@@ -462,7 +377,16 @@ export async function handleRerollJobResult(
     }
 
     // 2-4. Re-check, then rewrite the Discord chunks in place.
-    const edited = await editInPlace({ jobId, redis: deps.redis, ctx, result, content });
+    const edited = await editInPlace({
+      jobId,
+      deps,
+      ctx,
+      result,
+      content,
+      onInflightWritten: () => {
+        inflightWritten = true;
+      },
+    });
     if (!edited.ok) {
       await abortAndReply(edited.message, edited);
       return;
@@ -487,6 +411,8 @@ export async function handleRerollJobResult(
         dropRecord,
         keep,
         interaction,
+        saveFailedMessage: SAVE_FAILED_MESSAGE,
+        restoredMessage: RESTORED_MESSAGE,
       });
       if (!landed) {
         return;
@@ -507,7 +433,12 @@ export async function handleRerollJobResult(
     });
   } catch (err) {
     logger.error({ err, jobId, rowId }, 'Reroll delivery failed');
-    await settleThrown(await abort(), pending);
+    await settleThrown({
+      outcome: await abort(),
+      pending,
+      inflightWritten,
+      onPreInflightUnknown: persistAbortOnly,
+    });
     await replySpecSafe(interaction, failure(GENERIC_FAILURE_MESSAGE));
   } finally {
     // Every exit ends the attempt here (a failed or too-long result, an early

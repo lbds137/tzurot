@@ -89,10 +89,10 @@ export async function abortRerollDetailed(args: AbortArgs): Promise<AbortDetail>
 export async function abortThenDrop(
   abort: () => Promise<AbortOutcome>,
   dropRecord: (() => Promise<void>) | undefined,
-  keep?: () => void
+  keep?: () => void | Promise<void>
 ): Promise<void> {
   if ((await abort()) === 'unknown') {
-    keep?.();
+    await keep?.();
   } else {
     await dropRecord?.();
   }

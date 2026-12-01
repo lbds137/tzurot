@@ -1213,4 +1213,179 @@ describe('handleUnknownRerollResult', () => {
     expect(mocks.abort).not.toHaveBeenCalled();
     expect(mocks.releaseRerollGuard).toHaveBeenCalledWith(redis, 'row-1', 'attempt-1');
   });
+
+  it('writes an abort-only record and hands off to recovery when abort returns 500 (unknown)', async () => {
+    mocks.abort.mockResolvedValue({ ok: false, status: 500, error: 'x', kind: 'http' });
+
+    await expect(handleUnknownRerollResult('job-1', makeResult(), client, { redis })).resolves.toBe(
+      true
+    );
+
+    expect(mocks.writeInflight).toHaveBeenCalledWith(redis, {
+      jobId: 'job-1',
+      rowId: 'row-1',
+      attemptId: 'attempt-1',
+      bootId: REROLL_BOOT_ID,
+      actorId: 'clicker',
+      routeKey: OLD_IDS[0],
+      keepMemoryIds: ['old-mem'],
+      newMemoryIds: ['new-mem'],
+      newPendingIds: ['new-pending'],
+      channelId: '',
+      personalityId: '',
+      rowContent: '',
+      chunks: [],
+      editedCount: 0,
+      extraIds: [],
+      createdAt: expect.any(Number),
+      writtenAt: expect.any(Number),
+    });
+    expect(mocks.handOff).toHaveBeenCalledWith({ client, redis }, 'job-1');
+  });
+
+  it('writes an abort-only record and hands off to recovery when users.fetch fails', async () => {
+    mocks.fetchUser.mockRejectedValue(new Error('discord down'));
+
+    await expect(handleUnknownRerollResult('job-1', makeResult(), client, { redis })).resolves.toBe(
+      true
+    );
+
+    expect(mocks.writeInflight).toHaveBeenCalledTimes(1);
+    expect(mocks.writeInflight).toHaveBeenCalledWith(
+      redis,
+      expect.objectContaining({
+        jobId: 'job-1',
+        rowId: 'row-1',
+        attemptId: 'attempt-1',
+        actorId: 'clicker',
+        routeKey: OLD_IDS[0],
+        keepMemoryIds: ['old-mem'],
+        newMemoryIds: ['new-mem'],
+        newPendingIds: ['new-pending'],
+        chunks: [],
+        editedCount: 0,
+        extraIds: [],
+      })
+    );
+    expect(mocks.handOff).toHaveBeenCalledWith({ client, redis }, 'job-1');
+  });
+
+  it('does not write inflight or hand off when abort succeeds', async () => {
+    await expect(handleUnknownRerollResult('job-1', makeResult(), client, { redis })).resolves.toBe(
+      true
+    );
+
+    expect(mocks.writeInflight).not.toHaveBeenCalled();
+    expect(mocks.handOff).not.toHaveBeenCalled();
+  });
+});
+
+describe('abort-only recovery handoff on pre-writeInflight unknown abort', () => {
+  const expectedAbortOnly = {
+    jobId: 'job-1',
+    rowId: 'row-1',
+    attemptId: 'attempt-1',
+    bootId: REROLL_BOOT_ID,
+    actorId: 'clicker',
+    routeKey: OLD_IDS[0],
+    keepMemoryIds: ['old-mem'],
+    newMemoryIds: ['new-mem'],
+    newPendingIds: ['new-pending'],
+    channelId: '',
+    personalityId: '',
+    rowContent: '',
+    chunks: [],
+    editedCount: 0,
+    extraIds: [],
+    createdAt: expect.any(Number),
+    writtenAt: expect.any(Number),
+  };
+
+  beforeEach(() => {
+    mocks.abort.mockResolvedValue({ ok: false, status: 500, error: 'x', kind: 'http' });
+  });
+
+  it.each([
+    [
+      'failed generation with memories',
+      () => makeResult({ success: false, content: '', error: 'boom' }),
+      () => undefined,
+    ],
+    [
+      'too-long content',
+      () => makeResult({ content: 'x'.repeat(REROLL_MAX_CONTENT_LENGTH + 1) }),
+      () => undefined,
+    ],
+    [
+      'recheck 500',
+      () => makeResult(),
+      () => mocks.check.mockResolvedValue({ ok: false, status: 500, error: 'x', kind: 'http' }),
+    ],
+    [
+      'rowId mismatch',
+      () => makeResult(),
+      () => mocks.check.mockResolvedValue({ ok: true, data: { ...preflight, rowId: 'row-other' } }),
+    ],
+    [
+      'preflight refusal',
+      () => makeResult(),
+      () =>
+        mocks.check.mockResolvedValue({
+          ok: true,
+          data: { ...preflight, memoryPlan: { kind: 'blocked', reason: 'locked' } },
+        }),
+    ],
+    ['live chunks null', () => makeResult(), () => mocks.fetchLiveChunks.mockResolvedValue(null)],
+    ['resolveTarget null', () => makeResult(), () => mocks.resolveTarget.mockResolvedValue(null)],
+    [
+      'newChunks.length > MAX_REPLY_CHUNKS',
+      () => makeResult({ content: 'a'.repeat(REROLL_MAX_CONTENT_LENGTH) }),
+      () => mocks.resolveTarget.mockResolvedValue({ target: {}, dmPrefix: 'p'.repeat(6_000) }),
+    ],
+    [
+      'throw before writeInflight',
+      () => makeResult(),
+      () => mocks.check.mockRejectedValue(new Error('gateway down')),
+    ],
+  ])('persists abort-only record and hands off on %s', async (_label, makeInput, arrange) => {
+    arrange();
+
+    await handleRerollJobResult('job-1', makeInput(), makeCtx(), { redis });
+
+    expect(mocks.writeInflight).toHaveBeenCalledTimes(1);
+    expect(mocks.writeInflight).toHaveBeenCalledWith(redis, expectedAbortOnly);
+    expect(mocks.handOff).toHaveBeenCalledTimes(1);
+    expect(mocks.handOff).toHaveBeenCalledWith({ client: {}, redis }, 'job-1');
+  });
+
+  it('does not call abort or write inflight for a failed generation with no memories reported', async () => {
+    const failed = makeResult({ success: false, content: '', metadata: {} } as never);
+
+    await handleRerollJobResult('job-1', failed, makeCtx(), { redis });
+
+    expect(mocks.abort).not.toHaveBeenCalled();
+    expect(mocks.writeInflight).not.toHaveBeenCalled();
+    expect(mocks.handOff).not.toHaveBeenCalled();
+  });
+
+  it('does not hand off to recovery when writeInflight returns false on pre-writeInflight unknown abort', async () => {
+    mocks.writeInflight.mockResolvedValue(false);
+    mocks.check.mockResolvedValue({ ok: false, status: 500, error: 'x', kind: 'http' });
+
+    await handleRerollJobResult('job-1', makeResult(), makeCtx(), { redis });
+
+    expect(mocks.writeInflight).toHaveBeenCalledTimes(1);
+    expect(mocks.handOff).not.toHaveBeenCalled();
+  });
+
+  it('does not overwrite the full record or hand off twice when beginEditedChunks throws after writeInflight and abort returns 500', async () => {
+    mocks.beginEdit.mockRejectedValue(new Error('discord blew up'));
+
+    await handleRerollJobResult('job-1', makeResult(), makeCtx(), { redis });
+
+    expect(mocks.writeInflight).toHaveBeenCalledTimes(1);
+    expect(mocks.writeInflight.mock.calls[0][1].chunks).toHaveLength(2);
+    expect(mocks.handOff).toHaveBeenCalledTimes(1);
+    expect(mocks.handOff).toHaveBeenCalledWith({ client: {}, redis }, 'job-1');
+  });
 });
