@@ -245,11 +245,12 @@ describe('handleTtsRegenerate', () => {
       return { jobData, opts };
     }
 
-    it('adopts a valid UUID header as the job requestId and the jobId suffix', async () => {
+    it('adopts a valid UUID header as the job requestId but mints the jobId server-side', async () => {
       const { jobData, opts } = await enqueueWithHeader(SUPPLIED);
 
       expect(jobData.requestId).toBe(SUPPLIED);
-      expect(opts.jobId).toBe(`tts-regenerate-${SUPPLIED}`);
+      expect(opts.jobId).toMatch(new RegExp(`^tts-regenerate-${UUID_RE.source.slice(1)}`));
+      expect(opts.jobId).not.toContain(SUPPLIED);
     });
 
     it.each([['not-a-uuid'], [undefined], [['a', 'b']]])(
@@ -258,7 +259,8 @@ describe('handleTtsRegenerate', () => {
         const { jobData, opts } = await enqueueWithHeader(header);
 
         expect(jobData.requestId).toMatch(UUID_RE);
-        expect(opts.jobId).toBe(`tts-regenerate-${jobData.requestId}`);
+        expect(opts.jobId).toMatch(new RegExp(`^tts-regenerate-${UUID_RE.source.slice(1)}`));
+        expect(opts.jobId).not.toContain(jobData.requestId);
       }
     );
   });
