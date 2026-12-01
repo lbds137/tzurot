@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { DiscordSnowflakeSchema } from './internal.js';
 
 export const TtsRegenerateRequestSchema = z.object({
-  messageId: z.string().min(1, 'messageId is required'),
+  messageId: DiscordSnowflakeSchema,
   /** The reply message's own channel id (as the normal path's message.channel.id): keys the
    *  channel-scoped Voice Response Mode override, as a generation's channelId does. */
   channelId: DiscordSnowflakeSchema,

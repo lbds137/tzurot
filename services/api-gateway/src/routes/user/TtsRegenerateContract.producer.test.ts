@@ -86,7 +86,13 @@ describe('Contract producer: tts-regenerate job (real route output)', () => {
       },
     } as unknown as RouteDeps;
 
-    const res = { status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis() };
+    const res = {
+      status: vi.fn().mockReturnThis(),
+      json: vi.fn().mockReturnThis(),
+      once: vi.fn(),
+      off: vi.fn(),
+      writableEnded: false,
+    };
     await handleTtsRegenerate(deps)(
       {
         userId: CALLER_DISCORD_ID,

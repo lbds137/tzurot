@@ -178,7 +178,7 @@ describe('tts-regenerate route (component, PGLite)', () => {
     const status = vi.fn().mockReturnThis();
     await handleTtsRegenerate(deps())(
       req,
-      { status, json } as unknown as Response,
+      { status, json, once: vi.fn(), off: vi.fn(), writableEnded: false } as unknown as Response,
       () => undefined
     );
     return { json, status };
@@ -291,7 +291,7 @@ describe('tts-regenerate route (component, PGLite)', () => {
     expect(mockResolveOverrides).toHaveBeenCalledWith(
       OTHER_DISCORD,
       PERSONALITY_VOICED,
-      CHANNEL_ID
+      '123456789012345673'
     );
     expect(mockAddValidatedJob.mock.calls[0][2].userId).toBe(OTHER_DISCORD);
   });

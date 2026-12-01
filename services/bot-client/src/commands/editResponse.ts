@@ -222,7 +222,9 @@ async function handleSubmit(interaction: ModalSubmitInteraction): Promise<void> 
   void regenerateVoiceIfApplicable(interaction, {
     hadVoice,
     partial: applied.partial,
-    messageId,
+    // The never-deleted first chunk: the right-clicked one may be a chunk this edit
+    // just deleted, which the route would 404.
+    messageId: discordMessageIds[0],
     lastChunkId: applied.messageIds[applied.messageIds.length - 1],
     target: resolved.target,
     channelId,
