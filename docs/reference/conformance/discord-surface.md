@@ -1124,10 +1124,13 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/handlers/references/strategies/ReplyReferenceStrategy.ts | reference | 6 |
 | services/bot-client/src/handlers/references/strategies/ReplyReferenceStrategy.ts | type | 2 |
 | services/bot-client/src/handlers/rerollResultHandler.ts | client | 2 |
-| services/bot-client/src/handlers/rerollResultHandler.ts | fetch | 1 |
 | services/bot-client/src/handlers/rerollResultHandler.ts | id | 5 |
 | services/bot-client/src/handlers/rerollResultHandler.ts | user | 3 |
-| services/bot-client/src/handlers/rerollResultHandler.ts | users | 1 |
+| services/bot-client/src/handlers/rerollSettle.ts | client | 1 |
+| services/bot-client/src/handlers/rerollSettle.ts | fetch | 1 |
+| services/bot-client/src/handlers/rerollSettle.ts | id | 1 |
+| services/bot-client/src/handlers/rerollSettle.ts | user | 1 |
+| services/bot-client/src/handlers/rerollSettle.ts | users | 1 |
 | services/bot-client/src/index.ts | author | 2 |
 | services/bot-client/src/index.ts | bot | 1 |
 | services/bot-client/src/index.ts | cache | 1 |
@@ -3266,4 +3269,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3196 entries across 7348 sites.
+Total: 3199 entries across 7351 sites.

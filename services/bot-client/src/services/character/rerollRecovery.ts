@@ -15,7 +15,10 @@
  *    Response or a later reroll may have moved on, and the Discord message then
  *    must not be touched);
  *  - `unknown` (or a repair that failed): write the record back under this
- *    process and retry on a bounded backoff, then leave it to its TTL.
+ *    process and retry on a bounded backoff, then leave it to its TTL;
+ *  - abort-only records (empty `chunks` and `extraIds`, written when an abort
+ *    returned `unknown` before Discord was touched): once the gateway answers
+ *    `aborted` or `committed`, settle immediately without fetching Discord.
  *
  * Both repairs are idempotent (a chunk already gone or already restored is
  * skipped). Logs carry ids only, never reply text.
@@ -281,6 +284,13 @@ async function attempt(
       'Reroll recovery dropped a record: the gateway refuses its abort for good; extra messages left untouched'
     );
     return 'dropped';
+  }
+  if (record.chunks.length === 0 && record.extraIds.length === 0) {
+    logger.info(
+      { jobId, rowId, outcome: detail.kind },
+      'Reroll recovery settled an abort-only record; no Discord messages to repair'
+    );
+    return 'settled';
   }
   if (detail.kind === 'aborted' && !oldRowRestorable(detail, record)) {
     // The old row is gone, replaced or edited since the record was written: the

@@ -7,6 +7,7 @@ import {
   REROLL_INFLIGHT_MIN_AGE_MS,
   REROLL_INFLIGHT_TTL_MS,
   appendInflightExtra,
+  buildAbortOnlyInflightRecord,
   buildInflightRecord,
   claimInflight,
   deleteInflight,
@@ -95,6 +96,43 @@ describe('buildInflightRecord', () => {
     [5, 3],
   ])('a new reply of %i chunks overwrites %i of the 3 live ones', (newChunkCount, edited) => {
     expect(buildInflightRecord({ ...input, newChunkCount }).editedCount).toBe(edited);
+  });
+});
+
+describe('buildAbortOnlyInflightRecord', () => {
+  it('builds a minimal record with empty Discord fields, this process boot id, and preserved memory ids', () => {
+    const built = buildAbortOnlyInflightRecord({
+      jobId: 'job-1',
+      rowId: 'row-1',
+      attemptId: 'attempt-1',
+      actorId: 'clicker',
+      routeKey: '222',
+      keepMemoryIds: ['old-mem'],
+      newMemoryIds: ['new-mem'],
+      newPendingIds: ['new-pend'],
+    });
+
+    expect(built).toEqual({
+      jobId: 'job-1',
+      rowId: 'row-1',
+      attemptId: 'attempt-1',
+      bootId: REROLL_BOOT_ID,
+      actorId: 'clicker',
+      routeKey: '222',
+      keepMemoryIds: ['old-mem'],
+      newMemoryIds: ['new-mem'],
+      newPendingIds: ['new-pend'],
+      channelId: '',
+      personalityId: '',
+      rowContent: '',
+      chunks: [],
+      editedCount: 0,
+      extraIds: [],
+      createdAt: expect.any(Number),
+      writtenAt: expect.any(Number),
+    });
+    expect(built.createdAt).toBe(built.writtenAt);
+    expect(built.createdAt).toBeGreaterThan(0);
   });
 });
 
@@ -210,6 +248,19 @@ describe('scanInflightJobIds', () => {
 
     await expect(scanInflightJobIds(failing)).resolves.toEqual([]);
   });
+
+  it('matches only exact keys when SCAN pattern contains no glob', async () => {
+    const { redis } = createStatefulRerollRedis({
+      'reroll:inflight:job-1': '1',
+      'reroll:inflight:job-10': '1',
+      'reroll:inflight:job-1-extra': '1',
+    });
+
+    const [cursor, keys] = await redis.scan('0', 'MATCH', 'reroll:inflight:job-1', 'COUNT', 100);
+
+    expect(cursor).toBe('0');
+    expect(keys).toEqual(['reroll:inflight:job-1']);
+  });
 });
 
 describe('claimInflight', () => {
@@ -278,5 +329,45 @@ describe('claimInflight', () => {
       }),
     } as unknown as Redis;
     await expect(claimInflight(down, 'job-1', () => true)).resolves.toBeNull();
+  });
+
+  it('accepts a stored abort-only record in peekInflight and claimInflight', async () => {
+    const abortOnly = buildAbortOnlyInflightRecord({
+      jobId: 'job-1',
+      rowId: 'row-1',
+      attemptId: 'attempt-1',
+      actorId: 'clicker',
+      routeKey: '222',
+      keepMemoryIds: ['old-mem'],
+      newMemoryIds: ['new-mem'],
+      newPendingIds: ['new-pend'],
+    });
+    const { redis, store } = createStatefulRerollRedis({ [key]: JSON.stringify(abortOnly) });
+
+    await expect(peekInflight(redis, 'job-1')).resolves.toEqual(abortOnly);
+    await expect(claimInflight(redis, 'job-1', () => true)).resolves.toEqual(abortOnly);
+    expect(store.size).toBe(0);
+  });
+
+  it.each([
+    ['non-empty chunks with empty channelId', { ...record, channelId: '' }],
+    ['non-empty chunks with empty personalityId', { ...record, personalityId: '' }],
+    [
+      'non-empty extraIds with empty channelId',
+      { ...record, chunks: [], editedCount: 0, extraIds: ['x1'], channelId: '' },
+    ],
+    [
+      'non-empty extraIds with empty personalityId',
+      { ...record, chunks: [], editedCount: 0, extraIds: ['x1'], personalityId: '' },
+    ],
+    [
+      'empty chunks and extraIds with non-zero editedCount',
+      { ...record, channelId: '', personalityId: '', chunks: [], editedCount: 1, extraIds: [] },
+    ],
+  ])('rejects an invalid record with %s', async (_name, invalid) => {
+    const { redis } = createStatefulRerollRedis({ [key]: JSON.stringify(invalid) });
+
+    await expect(peekInflight(redis, 'job-1')).resolves.toBeNull();
+    await expect(claimInflight(redis, 'job-1', () => true)).resolves.toBeNull();
   });
 });

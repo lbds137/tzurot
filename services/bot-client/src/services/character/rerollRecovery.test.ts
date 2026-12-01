@@ -645,4 +645,73 @@ describe('runRerollRecovery', () => {
     expect(store.has(KEY)).toBe(true);
     expect(schedule).toHaveBeenCalledTimes(1);
   });
+
+  describe('abort-only records (empty chunks and extraIds)', () => {
+    const abortOnlyRecord: RerollInflightRecord = {
+      ...record,
+      channelId: '',
+      personalityId: '',
+      rowContent: '',
+      chunks: [],
+      editedCount: 0,
+      extraIds: [],
+    };
+
+    beforeEach(() => {
+      store.set(KEY, JSON.stringify(abortOnlyRecord));
+    });
+
+    it('when abort returns 500 (unknown): writes record back, schedules retry, and never touches Discord', async () => {
+      mocks.abort.mockResolvedValue({ ok: false, status: 500, error: 'x', kind: 'http' });
+
+      const stats = await runRerollRecovery(deps);
+
+      expect(mocks.abort).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(store.get(KEY) as string).bootId).toBe('boot-new');
+      expect(schedule).toHaveBeenCalledTimes(1);
+      expect(schedule).toHaveBeenCalledWith(expect.any(Function), RECOVERY_RETRY_DELAYS_MS[0]);
+      expect(channelsFetch).not.toHaveBeenCalled();
+      expect(stats).toEqual(expect.objectContaining({ claimed: 1, retrying: 1 }));
+    });
+
+    it.each([
+      ['aborted (committed: false)', false],
+      ['committed (committed: true)', true],
+    ])(
+      'when abort returns 200 %s: settles, deletes record, releases guard, and never fetches Discord channels',
+      async (_label, committed) => {
+        store.set(GUARD_KEY, 'attempt-1');
+        mocks.abort.mockResolvedValue(abortAnswer(committed));
+
+        const stats = await runRerollRecovery(deps);
+
+        expect(mocks.abort).toHaveBeenCalledWith('a', {
+          rowId: 'row-1',
+          attemptId: 'attempt-1',
+          jobId: 'job-1',
+          newMemoryIds: ['new-mem'],
+          newPendingIds: ['new-pend'],
+          keepMemoryIds: ['old-mem'],
+        });
+        expect(store.has(KEY)).toBe(false);
+        expect(store.has(GUARD_KEY)).toBe(false);
+        expect(schedule).not.toHaveBeenCalled();
+        expect(channelsFetch).not.toHaveBeenCalled();
+        expect(stats).toEqual(expect.objectContaining({ claimed: 1, settled: 1 }));
+      }
+    );
+
+    it('when abort returns 404 (refused): drops record, releases guard, does not retry, and never fetches Discord channels', async () => {
+      store.set(GUARD_KEY, 'attempt-1');
+      mocks.abort.mockResolvedValue({ ok: false, status: 404, error: 'x', kind: 'http' });
+
+      const stats = await runRerollRecovery(deps);
+
+      expect(store.has(KEY)).toBe(false);
+      expect(store.has(GUARD_KEY)).toBe(false);
+      expect(schedule).not.toHaveBeenCalled();
+      expect(channelsFetch).not.toHaveBeenCalled();
+      expect(stats).toEqual(expect.objectContaining({ claimed: 1, dropped: 1, retrying: 0 }));
+    });
+  });
 });
