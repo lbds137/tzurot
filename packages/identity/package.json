@@ -28,7 +28,7 @@
     "@stryker-mutator/api": "^10.1.1",
     "@stryker-mutator/core": "^10.1.1",
     "@stryker-mutator/vitest-runner": "^10.1.1",
-    "@types/node": "^24.19.2",
+    "@types/node": "^24.19.4",
     "@tzurot/test-utils": "workspace:*"
   }
 }
