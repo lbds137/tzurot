@@ -6,6 +6,8 @@ import { handleTtsRegenerate } from './ttsRegenerate.js';
 import type { RouteDeps } from '../routeDeps.js';
 
 const mocks = vi.hoisted(() => ({
+  logInfo: vi.fn(),
+  logError: vi.fn(),
   resolveRequest: vi.fn(),
   findEditableRow: vi.fn(),
   addValidatedJob: vi.fn(),
@@ -14,6 +16,14 @@ const mocks = vi.hoisted(() => ({
   sendZodError: vi.fn(),
 }));
 
+vi.mock('@tzurot/common-types/utils/logger', () => ({
+  createLogger: () => ({
+    info: mocks.logInfo,
+    error: mocks.logError,
+    warn: vi.fn(),
+    debug: vi.fn(),
+  }),
+}));
 vi.mock('./historyEdit.js', () => ({
   resolveRequest: mocks.resolveRequest,
   findEditableRow: mocks.findEditableRow,
@@ -145,6 +155,20 @@ describe('handleTtsRegenerate', () => {
       (deps.cascadeResolver as unknown as { resolveOverrides: ReturnType<typeof vi.fn> })
         .resolveOverrides as ReturnType<typeof vi.fn>
     ).mockResolvedValue({ voiceResponseMode: 'never' });
+
+    await handleTtsRegenerate(deps)(USER_REQ, makeRes() as never, vi.fn());
+
+    expect(mocks.sendContractSuccess).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
+      status: 'skipped',
+    });
+    expect(mocks.addValidatedJob).not.toHaveBeenCalled();
+  });
+
+  it('fails closed: skips when the cascade resolves no Voice Response Mode', async () => {
+    const deps = makeDeps();
+    (
+      deps.cascadeResolver as unknown as { resolveOverrides: ReturnType<typeof vi.fn> }
+    ).resolveOverrides.mockResolvedValue({});
 
     await handleTtsRegenerate(deps)(USER_REQ, makeRes() as never, vi.fn());
 
@@ -343,6 +367,33 @@ describe('handleTtsRegenerate', () => {
       const job = await disconnect(state, false);
 
       expect(job.remove).toHaveBeenCalledTimes(1);
+    });
+
+    it('logs a removed job whose wait then rejects at info, not error, and sends nothing', async () => {
+      const job = makeJob(undefined);
+      let reject: (err: Error) => void = () => undefined;
+      job.waitUntilFinished.mockImplementation(
+        () => new Promise((_resolve, rej) => (reject = rej))
+      );
+      mocks.addValidatedJob.mockResolvedValue(job);
+      const res = makeRes();
+
+      const done = handleTtsRegenerate(makeDeps())(USER_REQ, res as never, vi.fn());
+      await vi.waitFor(() => {
+        expect(res.once).toHaveBeenCalled();
+      });
+      res.emit('close');
+      await new Promise(resolve => setImmediate(resolve));
+      reject(new Error('job removed'));
+      await done;
+
+      expect(job.remove).toHaveBeenCalledTimes(1);
+      expect(mocks.logInfo).toHaveBeenCalledWith(
+        { jobId: 'tts-regenerate-job-1' },
+        'TTS regenerate job removed after caller disconnect'
+      );
+      expect(mocks.logError).not.toHaveBeenCalled();
+      expect(mocks.sendError).not.toHaveBeenCalled();
     });
 
     it('leaves an active job alone (its spend has begun)', async () => {

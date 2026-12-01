@@ -1085,7 +1085,7 @@ describe('the restart record (reroll:inflight)', () => {
 });
 
 describe('voice regeneration wiring', () => {
-  it('hands the follow-up the committed outcome, route key, channel, last chunk and target', async () => {
+  it('hands the follow-up the route key, channel, last chunk and target', async () => {
     mocks.fetchLiveChunks.mockResolvedValue({
       channel: {},
       chunks: [
@@ -1106,12 +1106,37 @@ describe('voice regeneration wiring', () => {
     expect(mocks.startVoiceRegen).toHaveBeenCalledWith(ctx.interaction, {
       voice: { hadVoice: true, target: { kind: 'webhook', webhook, threadId: 'thread-9' } },
       partial: false,
-      committed: true,
       routeKey: OLD_IDS[0],
       lastChunkId: OLD_IDS[1],
       jobId: 'job-1',
       rowId: 'row-1',
     });
+  });
+
+  it('starts the follow-up when the commit response failed but the abort settled it as committed', async () => {
+    mocks.commit.mockResolvedValue({ ok: false, status: 0, error: 'timeout', kind: 'timeout' });
+    mocks.abort.mockResolvedValue({ ok: true, data: { removedMemories: 0, committed: true } });
+    mocks.fetchLiveChunks.mockResolvedValue({
+      channel: {},
+      chunks: [
+        { id: OLD_IDS[0], content: 'old chunk 1' },
+        { id: OLD_IDS[1], content: 'old chunk 2', attachments: new Map([['a', { id: 'att-1' }]]) },
+      ],
+    });
+    const ctx = makeCtx();
+
+    await handleRerollJobResult('job-1', makeResult(), ctx, { redis });
+
+    expect(mocks.startVoiceRegen).toHaveBeenCalledTimes(1);
+    expect(mocks.startVoiceRegen).toHaveBeenCalledWith(
+      ctx.interaction,
+      expect.objectContaining({
+        voice: expect.objectContaining({ hadVoice: true }),
+        partial: false,
+        routeKey: OLD_IDS[0],
+        lastChunkId: OLD_IDS[1],
+      })
+    );
   });
 
   it('reports a reply without audio and a partial edit as such (the follow-up decides to skip)', async () => {
@@ -1124,7 +1149,6 @@ describe('voice regeneration wiring', () => {
       expect.objectContaining({
         voice: expect.objectContaining({ hadVoice: false }),
         partial: true,
-        committed: true,
       })
     );
   });
