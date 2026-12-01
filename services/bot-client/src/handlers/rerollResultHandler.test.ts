@@ -1108,7 +1108,6 @@ describe('voice regeneration wiring', () => {
       partial: false,
       committed: true,
       routeKey: OLD_IDS[0],
-      channelId: 'chan-1',
       lastChunkId: OLD_IDS[1],
       jobId: 'job-1',
       rowId: 'row-1',

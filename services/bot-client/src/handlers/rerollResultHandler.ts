@@ -500,7 +500,6 @@ export async function handleRerollJobResult(
       jobId,
       rowId,
       routeKey,
-      channelId: ctx.channel.id,
       applied,
       voice: edited.voice,
       committed: {

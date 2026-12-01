@@ -1000,7 +1000,7 @@ describe('Edit Response — submit', () => {
     expect(regenMock).toHaveBeenCalledTimes(1);
     expect(regenMock).toHaveBeenCalledWith(
       interaction.user,
-      { messageId: 'm1', channelId: 'chan-1' },
+      { messageId: 'm1' },
       expect.any(String)
     );
     expect(wh.editMessage).toHaveBeenCalledWith('m1', expect.objectContaining({ attachments: [] }));
@@ -1023,7 +1023,7 @@ describe('Edit Response — submit', () => {
     expect(wh.deleteMessage).toHaveBeenCalledWith('m3', undefined);
     expect(regenMock).toHaveBeenCalledWith(
       interaction.user,
-      { messageId: 'm1', channelId: 'chan-1' },
+      { messageId: 'm1' },
       expect.any(String)
     );
   });

@@ -264,7 +264,6 @@ async function regenerateVoiceIfApplicable(
       : { kind: 'dm', channelId: input.channelId };
   await regenerateTtsForEditedReply(interaction, {
     messageId: input.messageId,
-    channelId: input.channelId,
     lastChunkId: input.lastChunkId,
     target,
   });
