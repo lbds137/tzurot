@@ -51,7 +51,7 @@ function makeArgs(overrides: Partial<RerollSuccessArgs> = {}): RerollSuccessArgs
     routeKey: OLD_IDS[0],
     applied: makeApplied(),
     voice: { hadVoice: true, target: { kind: 'dm', channelId: 'chan-1' } },
-    committed: { ok: true, removedMemories: 2 },
+    removedMemories: 2,
     ...overrides,
   };
 }
@@ -105,7 +105,7 @@ describe('deliverRerollSuccess', () => {
       interaction,
       makeArgs({
         applied: makeApplied({ partial: true }),
-        committed: { ok: true, removedMemories: 5 },
+        removedMemories: 5,
       })
     );
 
@@ -121,14 +121,13 @@ describe('deliverRerollSuccess', () => {
     );
   });
 
-  it('starts the voice follow-up with the committed flags and the last chunk id', async () => {
+  it('starts the voice follow-up with the partial flag and the last chunk id', async () => {
     await deliverRerollSuccess(interaction, makeArgs());
 
     expect(mocks.startRerollVoiceRegen).toHaveBeenCalledTimes(1);
     expect(mocks.startRerollVoiceRegen).toHaveBeenCalledWith(interaction, {
       voice: { hadVoice: true, target: { kind: 'dm', channelId: 'chan-1' } },
       partial: false,
-      committed: true,
       routeKey: OLD_IDS[0],
       lastChunkId: OLD_IDS[OLD_IDS.length - 1],
       jobId: 'job-1',
@@ -136,18 +135,15 @@ describe('deliverRerollSuccess', () => {
     });
   });
 
-  it('still starts the voice follow-up on a partial, uncommitted delivery (gating lives in startRerollVoiceRegen)', async () => {
+  it('still starts the voice follow-up on a partial delivery (gating lives in startRerollVoiceRegen)', async () => {
     await deliverRerollSuccess(
       interaction,
-      makeArgs({
-        applied: makeApplied({ partial: true }),
-        committed: { ok: false, removedMemories: undefined },
-      })
+      makeArgs({ applied: makeApplied({ partial: true }), removedMemories: undefined })
     );
 
     expect(mocks.startRerollVoiceRegen).toHaveBeenCalledWith(
       interaction,
-      expect.objectContaining({ partial: true, committed: false })
+      expect.objectContaining({ partial: true })
     );
   });
 

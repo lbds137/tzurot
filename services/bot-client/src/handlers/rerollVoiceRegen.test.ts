@@ -49,7 +49,6 @@ function makeArgs(overrides: Partial<RerollVoiceRegenArgs> = {}): RerollVoiceReg
   return {
     voice: { hadVoice: true, target: { kind: 'dm', channelId: 'chan-1' } },
     partial: false,
-    committed: true,
     routeKey: ROUTE_KEY,
     lastChunkId: LAST_CHUNK,
     jobId: 'job-1',
@@ -85,7 +84,6 @@ describe('startRerollVoiceRegen', () => {
       { voice: { hadVoice: false, target: { kind: 'dm', channelId: 'chan-1' } } },
     ],
     ['the reroll was partial', { partial: true }],
-    ['the commit did not land', { committed: false }],
     ['there is no surviving last chunk id', { lastChunkId: undefined }],
   ])('does nothing when %s', async (_label, override) => {
     startRerollVoiceRegen(interaction, makeArgs(override));

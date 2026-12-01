@@ -502,10 +502,8 @@ export async function handleRerollJobResult(
       routeKey,
       applied,
       voice: edited.voice,
-      committed: {
-        ok: committed.ok,
-        removedMemories: committed.ok ? committed.data.removedMemories : undefined,
-      },
+      // Every path here has a landed commit; only an ok response carries the count.
+      removedMemories: committed.ok ? committed.data.removedMemories : undefined,
     });
   } catch (err) {
     logger.error({ err, jobId, rowId }, 'Reroll delivery failed');

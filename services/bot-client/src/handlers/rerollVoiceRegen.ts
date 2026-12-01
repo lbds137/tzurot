@@ -1,8 +1,9 @@
 /**
  * Voice re-synthesis after a delivered reroll.
  *
- * Fire-and-forget, after the success reply and only on a landed commit (the
- * route reads the COMMITTED text): the rerolled audio speaks the old text once
+ * Fire-and-forget, after the success reply. Delivery runs only once the commit
+ * has landed (an ok response, or a failed one an abort settled as committed),
+ * so the route reads the COMMITTED text: the rerolled audio speaks the old text once
  * `finish` cleared the stale attachments. The reattach goes to the last chunk
  * that stays — `applied.messageIds` is the edited overlap plus the sent extras
  * (BegunEdit's doc), all of which survive `finish`; `finish` deletes only
@@ -59,8 +60,6 @@ export interface RerollVoiceRegenArgs {
   voice: RerollVoiceInput;
   /** The edit applied only part of the reply (no stable last chunk id). */
   partial: boolean;
-  /** The gateway commit landed. */
-  committed: boolean;
   /** The never-deleted first chunk id the route keys the message by. */
   routeKey: string;
   /** The last chunk that survives `finish` (undefined when none is known). */
@@ -74,7 +73,7 @@ export function startRerollVoiceRegen(
   interaction: RerollJobContext['interaction'],
   args: RerollVoiceRegenArgs
 ): void {
-  if (!args.voice.hadVoice || args.partial || !args.committed || args.lastChunkId === undefined) {
+  if (!args.voice.hadVoice || args.partial || args.lastChunkId === undefined) {
     return;
   }
   void regenerateTtsAudio(interaction, {
