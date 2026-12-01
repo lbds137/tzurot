@@ -1,0 +1,32 @@
+---
+id: TASK-1624
+title: Admin purge of presets whose model left the OpenRouter catalog
+status: To Do
+assignee: []
+created_date: '2026-12-01T16:58:00Z'
+labels:
+  - area:bot-client
+  - size:M
+  - state:ready
+dependencies:
+  - TASK-1182
+priority: low
+ordinal: 1609000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Idea from Lila (2026-12-01, via Deck; priority "low or medium", she picked neither, filed low; design to be figured out later).
+
+Why: TASK-1182's catalog check now alerts in the owner log when a configured model id no longer resolves (2026-12-01 11:48 ET: "Gemini 2.5 Pro (global preset)", `google/gemini-2.5-pro`). Turns using it fall to the fallback chain until someone re-points it, and there is no bulk way for the admin to clear out dead presets.
+
+What: an admin-only way to see every preset whose model no longer resolves against the OpenRouter catalog, as a paginated browse list, with a button to purge them all (behind a destructive confirm).
+
+Shape options, not decided:
+- a new `/admin` slash command that opens the list; or
+- reuse the existing preset browser (shared component, or extend it), adding an admin-only "purge unresolved" button when the bot owner opens it.
+Check the preset browser's browse/pagination code before choosing (see TASK-190 on its pagination cost).
+
+Open questions for design: which presets are in scope (global only, or user presets too, which belong to other users); what happens to characters/overrides pointing at a purged preset; reuse TASK-1182's resolver so "unresolved" means the same thing in the alert and the list, and a catalog outage never reads as "all unresolved".
+<!-- SECTION:DESCRIPTION:END -->
