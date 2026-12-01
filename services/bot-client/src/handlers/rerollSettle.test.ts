@@ -82,13 +82,8 @@ describe('handOffAbortOnly', () => {
 
     expect(mocks.writeInflight).toHaveBeenCalledWith(redis, {
       ...record,
+      kind: 'abort-only',
       bootId: REROLL_BOOT_ID,
-      channelId: '',
-      personalityId: '',
-      rowContent: '',
-      chunks: [],
-      editedCount: 0,
-      extraIds: [],
       createdAt: expect.any(Number),
       writtenAt: expect.any(Number),
     });
@@ -200,6 +195,38 @@ describe('settleFailedCommit', () => {
     expect(keep).toHaveBeenCalledTimes(1);
     expect(dropRecord).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['ambiguous commit unknown abort', 503],
+    ['definite refusal owed-abort unknown', 409],
+  ])('awaits an async keep callback before replying (%s)', async (_label, status) => {
+    let releaseKeep: () => void = () => undefined;
+    const keep = vi.fn(
+      () =>
+        new Promise<void>(resolve => {
+          releaseKeep = resolve;
+        })
+    );
+
+    const run = settleFailedCommit({
+      status,
+      abort: vi.fn().mockResolvedValue('unknown'),
+      restore: vi.fn().mockResolvedValue(true),
+      dropRecord: vi.fn(),
+      keep,
+      interaction,
+      saveFailedMessage: 'save failed',
+      restoredMessage: 'restored',
+    });
+
+    await vi.waitFor(() => expect(keep).toHaveBeenCalledTimes(1));
+    expect(mocks.replySpecSafe).not.toHaveBeenCalled();
+
+    releaseKeep();
+    await run;
+
+    expect(mocks.replySpecSafe).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('settleThrown', () => {
@@ -253,6 +280,39 @@ describe('settleThrown', () => {
 
     expect(pending[expected]).toHaveBeenCalledTimes(1);
     expect(onPreInflightUnknown).not.toHaveBeenCalled();
+  });
+
+  it('awaits an async pending.keep callback before resolving', async () => {
+    let releaseKeep: () => void = () => undefined;
+    const pending = {
+      restore: vi.fn().mockResolvedValue(true),
+      finish: vi.fn().mockResolvedValue(undefined),
+      keep: vi.fn(
+        () =>
+          new Promise<void>(resolve => {
+            releaseKeep = resolve;
+          })
+      ),
+    };
+    let done = false;
+
+    const run = settleThrown({
+      outcome: 'unknown',
+      pending,
+      inflightWritten: false,
+      onPreInflightUnknown: vi.fn().mockResolvedValue(undefined),
+    }).then(() => {
+      done = true;
+    });
+
+    await vi.waitFor(() => expect(pending.keep).toHaveBeenCalledTimes(1));
+    await Promise.resolve();
+    expect(done).toBe(false);
+
+    releaseKeep();
+    await run;
+
+    expect(done).toBe(true);
   });
 });
 

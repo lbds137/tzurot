@@ -1,13 +1,15 @@
 /**
  * The durable record of an unsettled reroll.
  *
- * Two shapes live under the same key family:
- *  - Discord-repair records, written before the first Discord edit and updated
- *    as extra chunks are sent. Without one, a restart between the first Discord
- *    edit and the end of the commit leaves the new text on Discord and the old
- *    text in history. The handler deletes it once finish or restore finishes.
- *  - Abort-only records (empty `chunks`, `editedCount: 0`, empty `extraIds`),
- *    written when a pre-edit exit or unknown-job handler could not get an abort
+ * Two shapes live under the same key family (discriminated by `kind`):
+ *  - Discord-repair records (`kind: 'repair'`), written before the first
+ *    Discord edit and updated as extra chunks are sent. Without one, a restart
+ *    between the first Discord edit and the end of the commit leaves the new
+ *    text on Discord and the old text in history. The handler deletes it once
+ *    finish or restore finishes.
+ *  - Abort-only records (`kind: 'abort-only'`), carrying only the base abort
+ *    fields. Written when a pre-edit exit, an unknown-job handler, or an
+ *    unhandled throw after a failed repair-record write could not get an abort
  *    answer from the gateway, so recovery retries the abort without touching
  *    Discord.
  *
@@ -60,51 +62,54 @@ export const REROLL_INFLIGHT_MIN_AGE_MS = 3 * GATEWAY_TIMEOUTS.WRITE + 2 * DISCO
 /** Identifies this process; a record carrying it belongs to a live handler here. */
 export const REROLL_BOOT_ID: string = randomUUID();
 
-const recordSchema = z
-  .object({
-    jobId: z.string().min(1),
-    rowId: z.string().min(1),
-    attemptId: z.string().min(1),
-    /** Boot id of the process that last wrote the record. */
-    bootId: z.string().min(1),
-    /** Discord id the gateway calls act as (the clicker). */
-    actorId: z.string().min(1),
-    /** First stored Discord chunk id: the gateway's route key for the row. */
-    routeKey: z.string().min(1),
-    /** The old reply's planned memory ids, which an abort must not touch. */
-    keepMemoryIds: z.array(z.string()),
-    /** Channel or thread the chunks live in (empty for abort-only records). */
-    channelId: z.string(),
-    /** Personality id for Discord target resolution (empty for abort-only records). */
-    personalityId: z.string(),
-    /** The old row's content when the record was written: recovery refuses to restore over a row that changed. */
-    rowContent: z.string(),
-    /** Live chunks of the old reply with pre-edit text; empty for abort-only records. */
-    chunks: z.array(z.object({ id: z.string().min(1), before: z.string() })),
-    /** How many leading chunks the edit overwrites; the rest are surplus a commit deletes. */
-    editedCount: z.number().int().nonnegative(),
-    /** Extra chunks sent so far (updated after each send); an undo deletes them. */
-    extraIds: z.array(z.string()),
-    /** The memory and pending ids the attempt reported: the abort's fallback when `job_results` has no row. */
-    newMemoryIds: z.array(z.string()),
-    newPendingIds: z.array(z.string()),
-    /** When the record was first written (ms epoch): write-backs keep it, so the TTL is counted from here. */
-    createdAt: z.number().int().nonnegative(),
-    /** When the record was last written (ms epoch); recovery leaves a record younger than the minimum age alone. */
-    writtenAt: z.number().int().nonnegative(),
-  })
-  .refine(
-    r =>
-      r.chunks.length === 0 && r.extraIds.length === 0
-        ? r.editedCount === 0
-        : r.channelId.length > 0 && r.personalityId.length > 0,
-    {
-      message:
-        'abort-only records require editedCount 0; Discord-repair records require channelId and personalityId',
-    }
-  );
+const baseRecordFields = {
+  jobId: z.string().min(1),
+  rowId: z.string().min(1),
+  attemptId: z.string().min(1),
+  /** Boot id of the process that last wrote the record. */
+  bootId: z.string().min(1),
+  /** Discord id the gateway calls act as (the clicker). */
+  actorId: z.string().min(1),
+  /** First stored Discord chunk id: the gateway's route key for the row. */
+  routeKey: z.string().min(1),
+  /** The old reply's planned memory ids, which an abort must not touch. */
+  keepMemoryIds: z.array(z.string()),
+  /** The memory and pending ids the attempt reported: the abort's fallback when `job_results` has no row. */
+  newMemoryIds: z.array(z.string()),
+  newPendingIds: z.array(z.string()),
+  /** When the record was first written (ms epoch): write-backs keep it, so the TTL is counted from here. */
+  createdAt: z.number().int().nonnegative(),
+  /** When the record was last written (ms epoch); recovery leaves a record younger than the minimum age alone. */
+  writtenAt: z.number().int().nonnegative(),
+};
 
-export type RerollInflightRecord = z.infer<typeof recordSchema>;
+const repairRecordSchema = z.object({
+  ...baseRecordFields,
+  kind: z.literal('repair'),
+  /** Channel or thread the chunks live in. */
+  channelId: z.string().min(1),
+  /** Personality id for Discord target resolution. */
+  personalityId: z.string().min(1),
+  /** The old row's content when the record was written: recovery refuses to restore over a row that changed. */
+  rowContent: z.string(),
+  /** Live chunks of the old reply with pre-edit text. */
+  chunks: z.array(z.object({ id: z.string().min(1), before: z.string() })).min(1),
+  /** How many leading chunks the edit overwrites; the rest are surplus a commit deletes. */
+  editedCount: z.number().int().nonnegative(),
+  /** Extra chunks sent so far (updated after each send); an undo deletes them. */
+  extraIds: z.array(z.string()),
+});
+
+const abortOnlyRecordSchema = z.object({
+  ...baseRecordFields,
+  kind: z.literal('abort-only'),
+});
+
+const recordSchema = z.discriminatedUnion('kind', [repairRecordSchema, abortOnlyRecordSchema]);
+
+export type RepairInflightRecord = z.infer<typeof repairRecordSchema>;
+export type AbortOnlyInflightRecord = z.infer<typeof abortOnlyRecordSchema>;
+export type RerollInflightRecord = RepairInflightRecord | AbortOnlyInflightRecord;
 
 export interface InflightRecordInput {
   jobId: string;
@@ -135,29 +140,27 @@ export interface AbortOnlyInflightInput {
   newPendingIds: string[];
 }
 
-/** A minimal record for retrying an unsettled abort when Discord was not modified. */
-export function buildAbortOnlyInflightRecord(input: AbortOnlyInflightInput): RerollInflightRecord {
+/** A minimal record for retrying an unsettled abort without touching Discord. */
+export function buildAbortOnlyInflightRecord(
+  input: AbortOnlyInflightInput
+): AbortOnlyInflightRecord {
   const now = Date.now();
   return {
     ...input,
+    kind: 'abort-only',
     bootId: REROLL_BOOT_ID,
-    channelId: '',
-    personalityId: '',
-    rowContent: '',
-    chunks: [],
-    editedCount: 0,
-    extraIds: [],
     createdAt: now,
     writtenAt: now,
   };
 }
 
 /** The record for an edit about to begin, owned by this process. */
-export function buildInflightRecord(input: InflightRecordInput): RerollInflightRecord {
+export function buildInflightRecord(input: InflightRecordInput): RepairInflightRecord {
   const { liveChunks, newChunkCount, ...rest } = input;
   const now = Date.now();
   return {
     ...rest,
+    kind: 'repair',
     bootId: REROLL_BOOT_ID,
     createdAt: now,
     writtenAt: now,
@@ -176,8 +179,14 @@ function parseRecord(raw: unknown): RerollInflightRecord | null {
     return null;
   }
   try {
-    const parsed = recordSchema.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : null;
+    const parsed: unknown = JSON.parse(raw);
+    // Records without `kind` default to `repair` so records written prior to the discriminant parse cleanly.
+    const candidate =
+      typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) && !('kind' in parsed)
+        ? { kind: 'repair', ...parsed }
+        : parsed;
+    const result = recordSchema.safeParse(candidate);
+    return result.success ? result.data : null;
   } catch {
     return null;
   }
@@ -217,7 +226,7 @@ export async function writeInflight(redis: Redis, record: RerollInflightRecord):
 /** Add a sent extra chunk to the record (and to `record`, the caller's live copy). Never throws. */
 export async function appendInflightExtra(
   redis: Redis,
-  record: RerollInflightRecord,
+  record: RepairInflightRecord,
   messageId: string
 ): Promise<void> {
   record.extraIds.push(messageId);

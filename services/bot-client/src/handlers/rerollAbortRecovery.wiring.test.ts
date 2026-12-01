@@ -127,24 +127,23 @@ describe('reroll abort-only recovery wiring', () => {
 
     expect(store.has(INFLIGHT_KEY)).toBe(true);
     const stored = JSON.parse(store.get(INFLIGHT_KEY) as string) as RerollInflightRecord;
-    expect(stored).toEqual(
-      expect.objectContaining({
-        jobId: 'job-1',
-        rowId: 'row-1',
-        attemptId: 'attempt-1',
-        actorId: 'clicker',
-        routeKey: ROUTE_KEY,
-        keepMemoryIds: ['old-mem'],
-        newMemoryIds: ['new-mem'],
-        newPendingIds: ['new-pend'],
-        channelId: '',
-        personalityId: '',
-        rowContent: '',
-        chunks: [],
-        editedCount: 0,
-        extraIds: [],
-      })
-    );
+    expect(stored).toEqual({
+      kind: 'abort-only',
+      jobId: 'job-1',
+      rowId: 'row-1',
+      attemptId: 'attempt-1',
+      bootId: expect.any(String),
+      actorId: 'clicker',
+      routeKey: ROUTE_KEY,
+      keepMemoryIds: ['old-mem'],
+      newMemoryIds: ['new-mem'],
+      newPendingIds: ['new-pend'],
+      createdAt: expect.any(Number),
+      writtenAt: expect.any(Number),
+    });
+    expect('chunks' in stored).toBe(false);
+    expect('channelId' in stored).toBe(false);
+    expect('extraIds' in stored).toBe(false);
     expect(store.has(JOB_KEY)).toBe(false);
     expect(store.has(LOCK_KEY)).toBe(false);
     expect(schedule).toHaveBeenCalledTimes(1);
