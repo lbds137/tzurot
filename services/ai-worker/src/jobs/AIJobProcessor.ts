@@ -217,7 +217,7 @@ export class AIJobProcessor {
       return this.processAudioTranscriptionJobWrapper(job as Job<AudioTranscriptionJobData>);
     } else if ((jobType as string) === 'image-description') {
       return this.processImageDescriptionJobWrapper(job as Job<ImageDescriptionJobData>);
-    } else if ((jobType as string) === 'tts-regenerate') {
+    } else if ((jobType as string) === (JobType.TtsRegenerate as string)) {
       return processTtsRegenerateJob(job as Job<TtsRegenerateJobData>, {
         prisma: this.prisma,
         ttsConfigResolver: this.ttsConfigResolver,

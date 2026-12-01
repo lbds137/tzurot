@@ -190,9 +190,10 @@ export const handleTtsRegenerate = (deps: RouteDeps): RequestHandler => {
     }
 
     const personality = await findVoicedPersonality(deps, row, authorDiscordId);
-    if (personality === null) {
-      // Voice turned off: silent skip — the reply is now an ordinary
-      // unvoiced reply. No enqueue, no bill.
+    if (personality === null || row.content.trim() === '') {
+      // Voice turned off, or nothing to speak (the job schema requires
+      // non-empty text, so enqueueing would 500): silent skip — the reply is
+      // an ordinary unvoiced reply. No enqueue, no bill.
       sendContractSuccess(res, TtsRegenerateResponseSchema, { status: 'skipped' });
       return;
     }

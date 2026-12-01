@@ -20,6 +20,8 @@ export interface TtsAttachmentInput {
   contentType: string | undefined;
   personalitySlug: string;
   clientId: string | undefined;
+  /** Redis key of the stored audio; carried into the over-size warning for log correlation. */
+  ttsAudioKey?: string;
 }
 
 /**
@@ -41,6 +43,7 @@ export function buildTtsAttachmentFile({
   contentType,
   personalitySlug,
   clientId,
+  ttsAudioKey,
 }: TtsAttachmentInput): { attachment: Buffer; name: string }[] {
   // Discord non-Nitro servers have an 8 MiB file upload limit. In the common case
   // this never fires post-transcode (Opus at 64 kbps = ~17 min of speech under 8 MiB).
@@ -50,6 +53,7 @@ export function buildTtsAttachmentFile({
     const audioMb = (audioBuffer.length / (1024 * 1024)).toFixed(2);
     logger.warn(
       {
+        ttsAudioKey,
         audioSize: audioBuffer.length,
         audioMb,
         limit: DISCORD_LIMITS.FILE_UPLOAD_MAX_BYTES,
