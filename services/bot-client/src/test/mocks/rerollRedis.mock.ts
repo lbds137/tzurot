@@ -41,8 +41,9 @@ export function createStatefulRerollRedis(
     keys: vi.fn(),
     scan: vi.fn((cursor: string, _match: string, pattern: string) => {
       const star = pattern.indexOf('*');
-      const prefix = star === -1 ? pattern : pattern.slice(0, star);
-      const all = [...store.keys()].filter(key => key.startsWith(prefix));
+      const all = [...store.keys()].filter(key =>
+        star === -1 ? key === pattern : key.startsWith(pattern.slice(0, star))
+      );
       const start = Number(cursor);
       const page = all.slice(start, start + scanPageSize);
       const next = start + scanPageSize >= all.length ? '0' : String(start + scanPageSize);

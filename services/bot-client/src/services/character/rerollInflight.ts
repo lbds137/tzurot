@@ -1,17 +1,21 @@
 /**
- * The durable record of a reroll that has begun editing Discord.
+ * The durable record of an unsettled reroll.
  *
- * The in-memory handler that runs begin → commit → finish/restore dies with the
- * process. Without a record, a restart between the first Discord edit and the
- * end of the commit leaves the new text on Discord and the old text in history
- * (and, once the job record was deleted, nothing that would notice). The handler
- * writes this record BEFORE it edits anything, keeps its extra-message list
- * current, and deletes it once finish or restore has completed. Startup recovery
- * (`rerollRecovery.ts`) settles whatever a dead process left.
+ * Two shapes live under the same key family:
+ *  - Discord-repair records, written before the first Discord edit and updated
+ *    as extra chunks are sent. Without one, a restart between the first Discord
+ *    edit and the end of the commit leaves the new text on Discord and the old
+ *    text in history. The handler deletes it once finish or restore finishes.
+ *  - Abort-only records (empty `chunks`, `editedCount: 0`, empty `extraIds`),
+ *    written when a pre-edit exit or unknown-job handler could not get an abort
+ *    answer from the gateway, so recovery retries the abort without touching
+ *    Discord.
  *
- * Every record carries the boot id of the process that wrote it, so recovery can
- * skip the records of live handlers in its own process. The record holds the
- * pre-edit chunk text (needed to put it back), never logged: log ids only.
+ * Startup recovery (`rerollRecovery.ts`) settles whatever a dead process left,
+ * and `handOffToRecovery` retries records kept by a live handler. Every record
+ * carries the boot id of the process that wrote it, so startup recovery skips
+ * records of live handlers in its own process. Discord-repair records hold the
+ * pre-edit chunk text (needed to put it back), which is not logged: log ids only.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -56,37 +60,49 @@ export const REROLL_INFLIGHT_MIN_AGE_MS = 3 * GATEWAY_TIMEOUTS.WRITE + 2 * DISCO
 /** Identifies this process; a record carrying it belongs to a live handler here. */
 export const REROLL_BOOT_ID: string = randomUUID();
 
-const recordSchema = z.object({
-  jobId: z.string().min(1),
-  rowId: z.string().min(1),
-  attemptId: z.string().min(1),
-  /** Boot id of the process that last wrote the record. */
-  bootId: z.string().min(1),
-  /** Discord id the gateway calls act as (the clicker). */
-  actorId: z.string().min(1),
-  /** First stored Discord chunk id: the gateway's route key for the row. */
-  routeKey: z.string().min(1),
-  /** The old reply's planned memory ids, which an abort must not touch. */
-  keepMemoryIds: z.array(z.string()),
-  /** Channel or thread the chunks live in. */
-  channelId: z.string().min(1),
-  personalityId: z.string().min(1),
-  /** The old row's content when the record was written: recovery refuses to restore over a row that changed. */
-  rowContent: z.string(),
-  /** Every live chunk of the old reply, in order, with the text it held before the edit. */
-  chunks: z.array(z.object({ id: z.string().min(1), before: z.string() })).min(1),
-  /** How many leading chunks the edit overwrites; the rest are surplus a commit deletes. */
-  editedCount: z.number().int().nonnegative(),
-  /** Extra chunks sent so far (updated after each send); an undo deletes them. */
-  extraIds: z.array(z.string()),
-  /** The memory and pending ids the attempt reported: the abort's fallback when `job_results` has no row. */
-  newMemoryIds: z.array(z.string()),
-  newPendingIds: z.array(z.string()),
-  /** When the record was first written (ms epoch): write-backs keep it, so the TTL is counted from here. */
-  createdAt: z.number().int().nonnegative(),
-  /** When the record was last written (ms epoch); recovery leaves a record younger than the minimum age alone. */
-  writtenAt: z.number().int().nonnegative(),
-});
+const recordSchema = z
+  .object({
+    jobId: z.string().min(1),
+    rowId: z.string().min(1),
+    attemptId: z.string().min(1),
+    /** Boot id of the process that last wrote the record. */
+    bootId: z.string().min(1),
+    /** Discord id the gateway calls act as (the clicker). */
+    actorId: z.string().min(1),
+    /** First stored Discord chunk id: the gateway's route key for the row. */
+    routeKey: z.string().min(1),
+    /** The old reply's planned memory ids, which an abort must not touch. */
+    keepMemoryIds: z.array(z.string()),
+    /** Channel or thread the chunks live in (empty for abort-only records). */
+    channelId: z.string(),
+    /** Personality id for Discord target resolution (empty for abort-only records). */
+    personalityId: z.string(),
+    /** The old row's content when the record was written: recovery refuses to restore over a row that changed. */
+    rowContent: z.string(),
+    /** Live chunks of the old reply with pre-edit text; empty for abort-only records. */
+    chunks: z.array(z.object({ id: z.string().min(1), before: z.string() })),
+    /** How many leading chunks the edit overwrites; the rest are surplus a commit deletes. */
+    editedCount: z.number().int().nonnegative(),
+    /** Extra chunks sent so far (updated after each send); an undo deletes them. */
+    extraIds: z.array(z.string()),
+    /** The memory and pending ids the attempt reported: the abort's fallback when `job_results` has no row. */
+    newMemoryIds: z.array(z.string()),
+    newPendingIds: z.array(z.string()),
+    /** When the record was first written (ms epoch): write-backs keep it, so the TTL is counted from here. */
+    createdAt: z.number().int().nonnegative(),
+    /** When the record was last written (ms epoch); recovery leaves a record younger than the minimum age alone. */
+    writtenAt: z.number().int().nonnegative(),
+  })
+  .refine(
+    r =>
+      r.chunks.length === 0 && r.extraIds.length === 0
+        ? r.editedCount === 0
+        : r.channelId.length > 0 && r.personalityId.length > 0,
+    {
+      message:
+        'abort-only records require editedCount 0; Discord-repair records require channelId and personalityId',
+    }
+  );
 
 export type RerollInflightRecord = z.infer<typeof recordSchema>;
 
@@ -106,6 +122,34 @@ export interface InflightRecordInput {
   liveChunks: readonly { id: string; content: string }[];
   /** How many chunks the new reply needs; the overlap with `liveChunks` is overwritten. */
   newChunkCount: number;
+}
+
+export interface AbortOnlyInflightInput {
+  jobId: string;
+  rowId: string;
+  attemptId: string;
+  actorId: string;
+  routeKey: string;
+  keepMemoryIds: string[];
+  newMemoryIds: string[];
+  newPendingIds: string[];
+}
+
+/** A minimal record for retrying an unsettled abort when Discord was not modified. */
+export function buildAbortOnlyInflightRecord(input: AbortOnlyInflightInput): RerollInflightRecord {
+  const now = Date.now();
+  return {
+    ...input,
+    bootId: REROLL_BOOT_ID,
+    channelId: '',
+    personalityId: '',
+    rowContent: '',
+    chunks: [],
+    editedCount: 0,
+    extraIds: [],
+    createdAt: now,
+    writtenAt: now,
+  };
 }
 
 /** The record for an edit about to begin, owned by this process. */
