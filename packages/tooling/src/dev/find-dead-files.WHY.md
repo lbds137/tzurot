@@ -5,7 +5,7 @@
 Detects production source files that are only referenced by their own colocated tests — the kind of dead code that `pnpm knip` misses because test-file imports count as "usage." Two-pass approach:
 
 1. Run `knip --production --include files` for candidate-unused files
-2. Filter out known false positives (test utils, command submodules dynamically loaded, root config files)
+2. Filter out known false positives (test utils, command submodules dynamically loaded, root config files, the script-referenced resource wrapper)
 3. Grep-verify remaining candidates have no non-test importers
 
 Reports each survivor as a file safe to delete. The aliased shortcut is `pnpm knip:dead`.
@@ -16,7 +16,7 @@ Reports each survivor as a file safe to delete. The aliased shortcut is `pnpm kn
 
 The two-pass design was needed because:
 
-1. `knip --production` correctly excludes test files from the usage graph but is too eager — flags command submodules, root config files, and dynamic-import targets that knip can't statically resolve.
+1. `knip --production` correctly excludes test files from the usage graph but is too eager — flags command submodules, root config files, dynamic-import targets, and files referenced only from package.json scripts (script references don't count as usage in production mode) that knip can't statically resolve.
 2. The grep-verify pass confirms knip's claim by checking the actual production import graph, which catches both knip false positives and knip false negatives.
 
 The `EXCLUDE_PATTERNS` list at the top of `find-dead-files.ts` is the accumulated allowlist of patterns where knip is unreliable. New patterns get added when a new false-positive class is identified.
