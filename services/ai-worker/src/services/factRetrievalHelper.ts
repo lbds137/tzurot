@@ -21,6 +21,7 @@ import type { ArchiveSummaryTrigger } from './archiveSummary/ArchiveSummaryTrigg
 import {
   applyEpisodeSupersessions,
   computeOverfetchLimit,
+  groupChunkSiblingsContiguous,
   mergeSurfacedReplacements,
   resolveMemoryRetrievalParams,
   trimMemoriesToLimit,
@@ -42,18 +43,27 @@ export function createFactRetriever(
   return new FactRetriever(new FactStore(prisma, memoryManager.getEmbeddingService()));
 }
 
+interface RetrieveFactsParams {
+  personalityId: string;
+  personaId: string | undefined;
+  searchQuery: string;
+  shareLtmAcrossPersonalities: boolean;
+  /** The kill switch, already captured once for the whole turn by the caller. */
+  factsInPromptEnabled: boolean;
+}
+
 async function retrieveFactsWithReservedCount(
   factRetriever: FactRetriever | undefined,
-  personalityId: string,
-  personaId: string | undefined,
-  searchQuery: string,
-  shareLtmAcrossPersonalities: boolean
+  params: RetrieveFactsParams
 ): Promise<{ facts: FactForPrompt[]; reservedCount: number }> {
-  if (
-    factRetriever === undefined ||
-    personaId === undefined ||
-    !getSystemSetting('factsInPromptEnabled')
-  ) {
+  const {
+    personalityId,
+    personaId,
+    searchQuery,
+    shareLtmAcrossPersonalities,
+    factsInPromptEnabled,
+  } = params;
+  if (factRetriever === undefined || personaId === undefined || !factsInPromptEnabled) {
     return { facts: [], reservedCount: 0 };
   }
   const rawFacts = await factRetriever.retrieveFacts(
@@ -106,13 +116,16 @@ export async function retrieveFactsForPrompt(
   searchQuery: string,
   shareLtmAcrossPersonalities: boolean
 ): Promise<FactForPrompt[]> {
-  const { facts } = await retrieveFactsWithReservedCount(
-    factRetriever,
+  // Single flag read for this entry point — threaded down so the kill switch
+  // cannot flip mid-turn between the gate and the retrieval.
+  const factsInPromptEnabled = getSystemSetting('factsInPromptEnabled');
+  const { facts } = await retrieveFactsWithReservedCount(factRetriever, {
     personalityId,
     personaId,
     searchQuery,
-    shareLtmAcrossPersonalities
-  );
+    shareLtmAcrossPersonalities,
+    factsInPromptEnabled,
+  });
   return facts;
 }
 
@@ -331,7 +344,10 @@ async function applySupersessionFiltering(
   } = params;
 
   if (retrieval.personaId === undefined) {
-    retrieval.memories = trimMemoriesToLimit(retrieval.memories, effectiveMemoryLimit);
+    retrieval.memories = trimMemoriesToLimit(
+      groupChunkSiblingsContiguous(retrieval.memories),
+      effectiveMemoryLimit
+    );
     opts.memoryRetriever.stampRetrievedMemories(retrieval.memories);
     return [];
   }
@@ -424,15 +440,20 @@ export async function retrieveMemoriesAndFacts(
           opts.configOverrides
         );
 
-  const surfacedReplacements =
-    activeFactRetriever !== undefined
-      ? await applySupersessionFiltering(retrieval, activeFactRetriever, opts, {
-          effectiveMemoryLimit,
-          effectiveScoreThreshold,
-          shareLtmAcrossPersonalities,
-          factsInPromptEnabled,
-        })
-      : [];
+  let surfacedReplacements: FactForPrompt[] = [];
+  if (activeFactRetriever !== undefined) {
+    surfacedReplacements = await applySupersessionFiltering(retrieval, activeFactRetriever, opts, {
+      effectiveMemoryLimit,
+      effectiveScoreThreshold,
+      shareLtmAcrossPersonalities,
+      factsInPromptEnabled,
+    });
+  } else {
+    // No fact retriever this turn, so no supersession pass ran — apply the
+    // sibling-placement normalization directly. No trim: this arm did no
+    // over-fetch.
+    retrieval.memories = groupChunkSiblingsContiguous(retrieval.memories);
+  }
 
   await stampArchiveRenderMode(
     retrieval.memories,
@@ -444,10 +465,13 @@ export async function retrieveMemoriesAndFacts(
 
   const { facts: retrievedFacts, reservedCount } = await retrieveFactsWithReservedCount(
     opts.factRetriever,
-    opts.personality.id,
-    retrieval.personaId,
-    searchQuery,
-    shareLtmAcrossPersonalities
+    {
+      personalityId: opts.personality.id,
+      personaId: retrieval.personaId,
+      searchQuery,
+      shareLtmAcrossPersonalities,
+      factsInPromptEnabled,
+    }
   );
 
   const facts =
