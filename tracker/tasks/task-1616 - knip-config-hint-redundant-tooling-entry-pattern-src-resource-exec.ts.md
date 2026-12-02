@@ -1,9 +1,11 @@
 ---
 id: TASK-1616
 title: 'knip config hint: redundant tooling entry pattern src/resource/exec.ts'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot-b
 created_date: '2026-11-30T07:50:00Z'
+updated_date: '2026-12-02T17:07:57Z'
 labels:
   - area:tooling
   - size:S
