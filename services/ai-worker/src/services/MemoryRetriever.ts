@@ -9,6 +9,7 @@
 
 import { type PgvectorMemoryAdapter } from './PgvectorMemoryAdapter.js';
 import { type MemoryQueryOptions } from './PgvectorTypes.js';
+import { resolveMemoryRetrievalParams } from './episodeSupersession.js';
 import { AI_DEFAULTS } from '@tzurot/common-types/constants/ai';
 import { type ResolvedConfigOverrides } from '@tzurot/common-types/schemas/api/configOverrides';
 import {
@@ -321,19 +322,13 @@ export class MemoryRetriever {
 
     const { personaId } = personaResult;
 
-    // Read shareLtmAcrossPersonalities from cascade (fully resolved, always boolean).
-    // configOverrides is always provided when cascade is active; fallback for legacy/test callers.
-    const shareLtmAcrossPersonalities = configOverrides?.shareLtmAcrossPersonalities ?? false;
-
     // Memory retrieval params come from the config cascade, which resolves from
     // a hardcoded 0.5/20 baseline (HARDCODED_CONFIG_DEFAULTS) so a value is
     // ALWAYS present whenever the cascade is active — i.e. every production
     // request. AI_DEFAULTS (the same 0.5/20) is the fallback only for
-    // cascade-inactive callers (tests/legacy). The old per-LlmConfig-column
-    // tier was dead in prod (tier 1 always won) and has been removed.
-    const effectiveMemoryLimit = configOverrides?.memoryLimit ?? AI_DEFAULTS.MEMORY_LIMIT;
-    const effectiveScoreThreshold =
-      configOverrides?.memoryScoreThreshold ?? AI_DEFAULTS.MEMORY_SCORE_THRESHOLD;
+    // cascade-inactive callers (tests/legacy).
+    const { effectiveMemoryLimit, effectiveScoreThreshold, shareLtmAcrossPersonalities } =
+      resolveMemoryRetrievalParams(configOverrides);
 
     // memoryLimit: 0 means "LTM retrieval disabled" (the schema documents it;
     // same off-semantics as maxImages: 0). Return here rather than passing
@@ -366,6 +361,16 @@ export class MemoryRetriever {
     // Add channel IDs for scoped retrieval if user referenced channels
     if (context.referencedChannels && context.referencedChannels.length > 0) {
       memoryQueryOptions.channelIds = context.referencedChannels.map(c => c.channelId);
+      if (
+        retrievalOptions?.limitOverride !== undefined &&
+        retrievalOptions.limitOverride > effectiveMemoryLimit
+      ) {
+        const baseChannelBudget = Math.max(
+          1,
+          Math.floor(effectiveMemoryLimit * AI_DEFAULTS.CHANNEL_MEMORY_BUDGET_RATIO)
+        );
+        memoryQueryOptions.channelBudgetOverride = baseChannelBudget;
+      }
       logger.debug(
         {
           channelCount: memoryQueryOptions.channelIds.length,

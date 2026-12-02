@@ -5,7 +5,6 @@
  * directly-testable function (and to keep the orchestrator under its line cap).
  */
 
-import { AI_DEFAULTS } from '@tzurot/common-types/constants/ai';
 import { contentPreview } from '@tzurot/common-types/utils/logContentPreview';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { getSystemSetting } from '@tzurot/common-types/services/SystemSettingsService';
@@ -22,10 +21,13 @@ import {
   applyEpisodeSupersessions,
   computeOverfetchLimit,
   mergeSurfacedReplacements,
+  resolveMemoryRetrievalParams,
   trimMemoriesToLimit,
 } from './episodeSupersession.js';
 
 const logger = createLogger('FactRetrieval');
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Build the generation-side fact retriever, reusing the adapter's shared
@@ -302,9 +304,17 @@ async function applySupersessionFiltering(
     return [];
   }
 
-  const memoryIds = retrieval.memories
+  const rawMemoryIds = retrieval.memories
     .map(doc => doc.metadata?.id)
     .filter((id): id is string => typeof id === 'string' && id.length > 0);
+  const memoryIds = rawMemoryIds.filter(id => UUID_PATTERN.test(id));
+  const skippedNonUuidCount = rawMemoryIds.length - memoryIds.length;
+  if (skippedNonUuidCount > 0) {
+    logger.warn(
+      { personalityId: opts.personality.id, skippedNonUuidCount },
+      'Skipping non-UUID memory IDs in supersession lookup'
+    );
+  }
   const matches =
     memoryIds.length > 0
       ? await opts.factRetriever.retrieveEpisodeSupersessions(
@@ -356,10 +366,8 @@ export async function retrieveMemoriesAndFacts(
     'Memory search query'
   );
 
-  const effectiveMemoryLimit = opts.configOverrides?.memoryLimit ?? AI_DEFAULTS.MEMORY_LIMIT;
-  const effectiveScoreThreshold =
-    opts.configOverrides?.memoryScoreThreshold ?? AI_DEFAULTS.MEMORY_SCORE_THRESHOLD;
-  const shareLtmAcrossPersonalities = opts.configOverrides?.shareLtmAcrossPersonalities ?? false;
+  const { effectiveMemoryLimit, effectiveScoreThreshold, shareLtmAcrossPersonalities } =
+    resolveMemoryRetrievalParams(opts.configOverrides);
 
   opts.diagnosticCollector?.markMemoryRetrievalStart();
   const shouldOverfetch = opts.factRetriever !== undefined && effectiveMemoryLimit > 0;

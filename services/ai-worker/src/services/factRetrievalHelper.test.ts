@@ -4,7 +4,12 @@ import {
   resetSystemSettingsRegistration,
   type SystemSettingsService,
 } from '@tzurot/common-types/services/SystemSettingsService';
-import type { MemoryRetriever } from './MemoryRetriever.js';
+import { MemoryRetriever } from './MemoryRetriever.js';
+import type { PgvectorMemoryAdapter } from './PgvectorMemoryAdapter.js';
+import { waterfallMemoryQuery } from './PgvectorChannelScoping.js';
+import type { MemoryQueryOptions } from './PgvectorTypes.js';
+import type { PrismaClient } from '@tzurot/common-types/services/prisma';
+import type { PersonaResolver } from '@tzurot/identity';
 import type { DiagnosticCollector } from './DiagnosticCollector.js';
 import { retrieveMemoriesAndFacts, retrieveFactsForPrompt } from './factRetrievalHelper.js';
 import type { FactRetriever } from './FactRetriever.js';
@@ -51,6 +56,7 @@ afterEach(() => resetSystemSettingsRegistration());
 
 beforeEach(() => {
   mockLogger.info.mockClear();
+  mockLogger.warn.mockClear();
   mockConfig.NODE_ENV = 'test';
   mockConfig.LOG_CONTENT_PREVIEWS = false;
 });
@@ -992,28 +998,34 @@ describe('retrieveMemoriesAndFacts — cross-personality shared-LTM notes (MEM-A
 });
 
 describe('retrieveMemoriesAndFacts — episode supersession filtering', () => {
+  const MEM_FORGOTTEN = '11111111-1111-4111-8111-111111111101';
+  const MEM_DROPPED = '11111111-1111-4111-8111-111111111102';
+  const MEM_CLEAN_1 = '11111111-1111-4111-8111-111111111103';
+  const MEM_CLEAN_2 = '11111111-1111-4111-8111-111111111104';
+  const MEM_TAIL = '11111111-1111-4111-8111-111111111105';
+
   it('over-fetches with deferred stamp, excludes forgotten, drops/backfills superseded, stamps only surviving IDs, and skips archive stamping on dropped rows', async () => {
     setFlag(true, ['nova']);
     const memories = [
       {
         pageContent: 'secret forgotten memory',
-        metadata: { id: 'mem-forgotten', score: 0.92, summaryRefreshEligible: true },
+        metadata: { id: MEM_FORGOTTEN, score: 0.92, summaryRefreshEligible: true },
       },
       {
         pageContent: 'old Monster drink episode',
-        metadata: { id: 'mem-dropped', score: 0.64, summaryRefreshEligible: true }, // 0.64 - 0.20 = 0.44 < 0.50 -> dropped
+        metadata: { id: MEM_DROPPED, score: 0.64, summaryRefreshEligible: true }, // 0.64 - 0.20 = 0.44 < 0.50 -> dropped
       },
       {
         pageContent: 'clean memory 1',
-        metadata: { id: 'mem-clean-1', score: 0.62, summaryRefreshEligible: true },
+        metadata: { id: MEM_CLEAN_1, score: 0.62, summaryRefreshEligible: true },
       },
       {
         pageContent: 'clean backfill memory 2',
-        metadata: { id: 'mem-clean-2', score: 0.58, summaryRefreshEligible: true },
+        metadata: { id: MEM_CLEAN_2, score: 0.58, summaryRefreshEligible: true },
       },
       {
         pageContent: 'over-fetch tail memory',
-        metadata: { id: 'mem-tail', score: 0.55, summaryRefreshEligible: true },
+        metadata: { id: MEM_TAIL, score: 0.55, summaryRefreshEligible: true },
       },
     ];
     const memoryRetriever = {
@@ -1026,13 +1038,13 @@ describe('retrieveMemoriesAndFacts — episode supersession filtering', () => {
     } as unknown as MemoryRetriever;
     const matches: EpisodeSupersessionMatch[] = [
       {
-        memoryId: 'mem-forgotten',
+        memoryId: MEM_FORGOTTEN,
         status: 'forgotten',
         matchSimilarity: 0.85,
         activeReplacement: null,
       },
       {
-        memoryId: 'mem-dropped',
+        memoryId: MEM_DROPPED,
         status: 'superseded',
         matchSimilarity: 0.78,
         activeReplacement: {
@@ -1081,29 +1093,29 @@ describe('retrieveMemoriesAndFacts — episode supersession filtering', () => {
       { limitOverride: 3, recordRetrieval: false }
     );
     expect(factRetriever.retrieveEpisodeSupersessions).toHaveBeenCalledWith(
-      ['mem-forgotten', 'mem-dropped', 'mem-clean-1', 'mem-clean-2', 'mem-tail'],
+      [MEM_FORGOTTEN, MEM_DROPPED, MEM_CLEAN_1, MEM_CLEAN_2, MEM_TAIL],
       'persona-1',
       'personality-1'
     );
 
     // Only surviving clean memories remain, stamped once post-trim
-    expect(result.memories.map(m => m.metadata?.id)).toEqual(['mem-clean-1', 'mem-clean-2']);
+    expect(result.memories.map(m => m.metadata?.id)).toEqual([MEM_CLEAN_1, MEM_CLEAN_2]);
     expect(memoryRetriever.stampRetrievedMemories).toHaveBeenCalledTimes(1);
     expect(memoryRetriever.stampRetrievedMemories).toHaveBeenCalledWith(result.memories);
 
     // stampArchiveRenderMode only saw surviving memories (forgotten/dropped/tail never queried or enqueued)
     expect(factRetriever.retrieveLinkedFacts).toHaveBeenCalledWith(
-      ['mem-clean-1', 'mem-clean-2'],
+      [MEM_CLEAN_1, MEM_CLEAN_2],
       'personality-1'
     );
     expect(trigger.enqueue).toHaveBeenCalledTimes(2);
     expect(trigger.enqueue).toHaveBeenCalledWith({
-      memoryId: 'mem-clean-1',
+      memoryId: MEM_CLEAN_1,
       personalityId: 'personality-1',
       reason: 'retrieval',
     });
     expect(trigger.enqueue).toHaveBeenCalledWith({
-      memoryId: 'mem-clean-2',
+      memoryId: MEM_CLEAN_2,
       personalityId: 'personality-1',
       reason: 'retrieval',
     });
@@ -1120,9 +1132,9 @@ describe('retrieveMemoriesAndFacts — episode supersession filtering', () => {
   it('trims back to effectiveMemoryLimit and stamps even when supersession lookup returns [] (fail-soft)', async () => {
     setFlag(true);
     const memories = [
-      { pageContent: 'm1', metadata: { id: 'mem-1', score: 0.9 } },
-      { pageContent: 'm2', metadata: { id: 'mem-2', score: 0.8 } },
-      { pageContent: 'm3', metadata: { id: 'mem-3', score: 0.7 } },
+      { pageContent: 'm1', metadata: { id: MEM_CLEAN_1, score: 0.9 } },
+      { pageContent: 'm2', metadata: { id: MEM_CLEAN_2, score: 0.8 } },
+      { pageContent: 'm3', metadata: { id: MEM_TAIL, score: 0.7 } },
     ];
     const memoryRetriever = {
       retrieveRelevantMemories: vi.fn().mockResolvedValue({
@@ -1146,7 +1158,7 @@ describe('retrieveMemoriesAndFacts — episode supersession filtering', () => {
       configOverrides: { memoryLimit: 2 } as never,
     });
 
-    expect(result.memories.map(m => m.metadata?.id)).toEqual(['mem-1', 'mem-2']);
+    expect(result.memories.map(m => m.metadata?.id)).toEqual([MEM_CLEAN_1, MEM_CLEAN_2]);
     expect(memoryRetriever.stampRetrievedMemories).toHaveBeenCalledWith(result.memories);
   });
 
@@ -1154,7 +1166,7 @@ describe('retrieveMemoriesAndFacts — episode supersession filtering', () => {
     setFlag(false);
     const memoryRetriever = {
       retrieveRelevantMemories: vi.fn().mockResolvedValue({
-        memories: [{ pageContent: 'old note', metadata: { id: 'mem-1', score: 0.85 } }],
+        memories: [{ pageContent: 'old note', metadata: { id: MEM_CLEAN_1, score: 0.85 } }],
         freshModeEnabled: false,
         personaId: 'persona-1',
       }),
@@ -1164,7 +1176,7 @@ describe('retrieveMemoriesAndFacts — episode supersession filtering', () => {
       retrieveFacts: vi.fn(),
       retrieveEpisodeSupersessions: vi.fn().mockResolvedValue([
         {
-          memoryId: 'mem-1',
+          memoryId: MEM_CLEAN_1,
           status: 'superseded',
           matchSimilarity: 0.75,
           activeReplacement: {
@@ -1194,7 +1206,7 @@ describe('retrieveMemoriesAndFacts — episode supersession filtering', () => {
     setFlag(true);
     const memoryRetriever = {
       retrieveRelevantMemories: vi.fn().mockResolvedValue({
-        memories: [{ pageContent: 'm1', metadata: { id: 'mem-1', score: 0.9 } }],
+        memories: [{ pageContent: 'm1', metadata: { id: MEM_CLEAN_1, score: 0.9 } }],
         freshModeEnabled: false,
         personaId: 'persona-1',
       }),
@@ -1215,10 +1227,151 @@ describe('retrieveMemoriesAndFacts — episode supersession filtering', () => {
     });
 
     expect(factRetriever.retrieveEpisodeSupersessions).toHaveBeenCalledWith(
-      ['mem-1'],
+      [MEM_CLEAN_1],
       'persona-1',
       null
     );
+  });
+
+  it('pre-filters non-UUID memory IDs before supersession lookup and logs a counts-only warning', async () => {
+    setFlag(true);
+    const memoryRetriever = {
+      retrieveRelevantMemories: vi.fn().mockResolvedValue({
+        memories: [
+          { pageContent: 'valid', metadata: { id: MEM_CLEAN_1, score: 0.9 } },
+          { pageContent: 'bad-1', metadata: { id: 'not-a-uuid-secret-token', score: 0.85 } },
+          { pageContent: 'bad-2', metadata: { id: 'legacy-123', score: 0.8 } },
+        ],
+        freshModeEnabled: false,
+        personaId: 'persona-1',
+      }),
+      stampRetrievedMemories: vi.fn(),
+    } as unknown as MemoryRetriever;
+    const factRetriever = {
+      retrieveFacts: vi.fn().mockResolvedValue([]),
+      retrieveEpisodeSupersessions: vi.fn().mockResolvedValue([]),
+    };
+
+    await retrieveMemoriesAndFacts({
+      memoryRetriever,
+      factRetriever: factRetriever as never,
+      personality: { id: 'personality-1', slug: 'nova' } as never,
+      searchQuery: 'q',
+      context: {} as never,
+      configOverrides: { memoryLimit: 5 } as never,
+    });
+
+    expect(factRetriever.retrieveEpisodeSupersessions).toHaveBeenCalledWith(
+      [MEM_CLEAN_1],
+      'persona-1',
+      'personality-1'
+    );
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      { personalityId: 'personality-1', skippedNonUuidCount: 2 },
+      'Skipping non-UUID memory IDs in supersession lookup'
+    );
+    const serializedWarns = JSON.stringify(mockLogger.warn.mock.calls);
+    expect(serializedWarns).not.toContain('not-a-uuid-secret-token');
+    expect(serializedWarns).not.toContain('legacy-123');
+  });
+
+  it('skips retrieveEpisodeSupersessions entirely when all retrieved memory IDs are non-UUID', async () => {
+    setFlag(true);
+    const memoryRetriever = {
+      retrieveRelevantMemories: vi.fn().mockResolvedValue({
+        memories: [{ pageContent: 'bad', metadata: { id: 'synthetic-1', score: 0.9 } }],
+        freshModeEnabled: false,
+        personaId: 'persona-1',
+      }),
+      stampRetrievedMemories: vi.fn(),
+    } as unknown as MemoryRetriever;
+    const factRetriever = {
+      retrieveFacts: vi.fn().mockResolvedValue([]),
+      retrieveEpisodeSupersessions: vi.fn().mockResolvedValue([]),
+    };
+
+    await retrieveMemoriesAndFacts({
+      memoryRetriever,
+      factRetriever: factRetriever as never,
+      personality: { id: 'personality-1', slug: 'nova' } as never,
+      searchQuery: 'q',
+      context: {} as never,
+      configOverrides: { memoryLimit: 5 } as never,
+    });
+
+    expect(factRetriever.retrieveEpisodeSupersessions).not.toHaveBeenCalled();
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      { personalityId: 'personality-1', skippedNonUuidCount: 1 },
+      'Skipping non-UUID memory IDs in supersession lookup'
+    );
+  });
+
+  it('preserves the exact 5:5 channel:global waterfall split on zero-match clean turns despite over-fetch', async () => {
+    setFlag(true);
+    const channelId = '123456789012345678';
+    const makeChannelUuid = (i: number): string =>
+      `22222222-2222-4222-8222-2222222222${String(i).padStart(2, '0')}`;
+    const makeGlobalUuid = (i: number): string =>
+      `33333333-3333-4333-8333-3333333333${String(i).padStart(2, '0')}`;
+
+    const mockQueryFn = vi.fn(async (_q: string, options: MemoryQueryOptions) => {
+      const limit = options.limit ?? 10;
+      if (options.channelIds !== undefined && options.channelIds.length > 0) {
+        return Array.from({ length: limit }, (_, i) => ({
+          pageContent: `channel-${i}`,
+          metadata: { id: makeChannelUuid(i), score: 0.7 - i * 0.01 },
+        }));
+      }
+      return Array.from({ length: limit }, (_, i) => ({
+        pageContent: `global-${i}`,
+        metadata: { id: makeGlobalUuid(i), score: 0.9 - i * 0.01 },
+      }));
+    });
+    const memoryManager = {
+      queryMemories: mockQueryFn,
+      queryMemoriesWithChannelScoping: vi.fn((q: string, o: MemoryQueryOptions) =>
+        waterfallMemoryQuery(mockQueryFn, q, o)
+      ),
+      stampRetrievedMemories: vi.fn(),
+    } as unknown as PgvectorMemoryAdapter;
+    const personaResolver = {
+      resolveForMemory: vi.fn().mockResolvedValue({ personaId: 'persona-1' }),
+    } as unknown as PersonaResolver;
+    const realMemoryRetriever = new MemoryRetriever(
+      {} as PrismaClient,
+      memoryManager,
+      personaResolver
+    );
+    const factRetriever = {
+      retrieveFacts: vi.fn().mockResolvedValue([]),
+      retrieveEpisodeSupersessions: vi.fn().mockResolvedValue([]),
+    };
+
+    const result = await retrieveMemoriesAndFacts({
+      memoryRetriever: realMemoryRetriever,
+      factRetriever: factRetriever as never,
+      personality: { id: 'personality-1', name: 'Nova', slug: 'nova' } as never,
+      searchQuery: 'what happened in #general?',
+      context: {
+        userId: 'discord-user-1',
+        referencedChannels: [{ channelId, channelName: '#general' }],
+      } as never,
+      configOverrides: { memoryLimit: 10, memoryScoreThreshold: 0.5 } as never,
+    });
+
+    expect(result.memories).toHaveLength(10);
+    expect(result.memories.map(m => m.pageContent)).toEqual([
+      'channel-0',
+      'channel-1',
+      'channel-2',
+      'channel-3',
+      'channel-4',
+      'global-0',
+      'global-1',
+      'global-2',
+      'global-3',
+      'global-4',
+    ]);
   });
 
   it('calls retrieveRelevantMemories with 4 args (no over-fetch) when factRetriever is undefined', async () => {

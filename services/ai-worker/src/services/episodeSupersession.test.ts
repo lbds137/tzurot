@@ -1,9 +1,13 @@
 import { describe, it, expect } from 'vitest';
+import { AI_DEFAULTS } from '@tzurot/common-types/constants/ai';
+import type { ResolvedConfigOverrides } from '@tzurot/common-types/schemas/api/configOverrides';
 import {
   EPISODE_FACT_MATCH_THRESHOLD,
   SUPERSEDED_SCORE_PENALTY,
   SUPERSESSION_CHAIN_MAX_DEPTH,
   SUPERSESSION_OVERFETCH_FACTOR,
+  MAX_SURFACED_REPLACEMENTS,
+  resolveMemoryRetrievalParams,
   computeOverfetchLimit,
   trimMemoriesToLimit,
   applyEpisodeSupersessions,
@@ -43,6 +47,31 @@ describe('episodeSupersession', () => {
     expect(SUPERSEDED_SCORE_PENALTY).toBe(0.2);
     expect(SUPERSESSION_CHAIN_MAX_DEPTH).toBe(20);
     expect(SUPERSESSION_OVERFETCH_FACTOR).toBe(1.5);
+    expect(MAX_SURFACED_REPLACEMENTS).toBe(10);
+  });
+
+  describe('resolveMemoryRetrievalParams', () => {
+    it('falls back to AI_DEFAULTS and false sharing when configOverrides is undefined', () => {
+      expect(resolveMemoryRetrievalParams(undefined)).toEqual({
+        effectiveMemoryLimit: AI_DEFAULTS.MEMORY_LIMIT,
+        effectiveScoreThreshold: AI_DEFAULTS.MEMORY_SCORE_THRESHOLD,
+        shareLtmAcrossPersonalities: false,
+      });
+    });
+
+    it('honors explicit cascade overrides including memoryLimit: 0', () => {
+      const overrides = {
+        memoryLimit: 0,
+        memoryScoreThreshold: 0.72,
+        shareLtmAcrossPersonalities: true,
+      } as ResolvedConfigOverrides;
+
+      expect(resolveMemoryRetrievalParams(overrides)).toEqual({
+        effectiveMemoryLimit: 0,
+        effectiveScoreThreshold: 0.72,
+        shareLtmAcrossPersonalities: true,
+      });
+    });
   });
 
   describe('computeOverfetchLimit', () => {
@@ -214,7 +243,7 @@ describe('episodeSupersession', () => {
       expect(result.surfacedReplacements).toEqual([repHigh, repLow]);
     });
 
-    it('propagates superseded status and merged distinct replacements across a chunk group', () => {
+    it('propagates superseded status across a chunk group while attaching replacements only to the head chunk', () => {
       const rep1 = makeReplacement('f-1', '{user} switched to tea');
       const rep2 = makeReplacement('f-2', '{user} avoids caffeine after noon');
       const docs = [
@@ -239,13 +268,16 @@ describe('episodeSupersession', () => {
       const result = applyEpisodeSupersessions(docs, matches, { scoreThreshold: 0.5, limit: 2 });
 
       expect(result.memories).toHaveLength(2);
-      for (const doc of result.memories) {
-        expect(doc.metadata?.score).toBeCloseTo(0.62, 5);
-        expect(doc.metadata?.supersession).toEqual({
-          superseded: true,
-          replacements: [rep2, rep1],
-        });
-      }
+      expect(result.memories[0]?.metadata?.score).toBeCloseTo(0.62, 5);
+      expect(result.memories[0]?.metadata?.supersession).toEqual({
+        superseded: true,
+        replacements: [rep2, rep1],
+      });
+      expect(result.memories[1]?.metadata?.score).toBeCloseTo(0.62, 5);
+      expect(result.memories[1]?.metadata?.supersession).toEqual({
+        superseded: true,
+        replacements: [],
+      });
     });
 
     it('surfaces replacements only from pre-penalty top-limit episodes, never from the over-fetch tail', () => {
@@ -387,6 +419,48 @@ describe('episodeSupersession', () => {
       const result = applyEpisodeSupersessions(docs, matches, { scoreThreshold: 0.5, limit: 5 });
 
       expect(result.memories.map(d => d.metadata?.id)).toEqual(['chan-1', 'glob-1', 'sup-1']);
+    });
+
+    it('never lets a demoted unit outrank or evict a higher-scoring clean memory behind a lower-scoring channel head (suffix-max merge)', () => {
+      // sup-1 penalized score (0.65) > chan-1 (0.62), but < glob-1 (0.91).
+      // Comparing only against cleanUnits[ci] would emit [sup-1, chan-1, glob-1]
+      // and evict glob-1 at limit: 2. Suffix-max keeps [chan-1, glob-1, sup-1].
+      const docs = [makeDoc('chan-1', 0.62), makeDoc('sup-1', 0.85), makeDoc('glob-1', 0.91)];
+      const matches: EpisodeSupersessionMatch[] = [
+        {
+          memoryId: 'sup-1',
+          status: 'superseded',
+          matchSimilarity: 0.75,
+          activeReplacement: null,
+        },
+      ];
+
+      const trimmed = applyEpisodeSupersessions(docs, matches, { scoreThreshold: 0.5, limit: 2 });
+      expect(trimmed.memories.map(d => d.metadata?.id)).toEqual(['chan-1', 'glob-1']);
+
+      const full = applyEpisodeSupersessions(docs, matches, { scoreThreshold: 0.5, limit: 3 });
+      expect(full.memories.map(d => d.metadata?.id)).toEqual(['chan-1', 'glob-1', 'sup-1']);
+    });
+
+    it('caps surfacedReplacements at MAX_SURFACED_REPLACEMENTS', () => {
+      const total = MAX_SURFACED_REPLACEMENTS + 3;
+      const docs = Array.from({ length: total }, (_, i) => makeDoc(`m-${i}`, 0.9 - i * 0.01));
+      const matches: EpisodeSupersessionMatch[] = docs.map((doc, i) => ({
+        memoryId: doc.metadata?.id as string,
+        status: 'superseded',
+        matchSimilarity: 0.8,
+        activeReplacement: makeReplacement(`rep-${i}`, `statement ${i}`),
+      }));
+
+      const result = applyEpisodeSupersessions(docs, matches, {
+        scoreThreshold: 0.5,
+        limit: total,
+      });
+
+      expect(result.surfacedReplacements).toHaveLength(MAX_SURFACED_REPLACEMENTS);
+      expect(result.surfacedReplacements.map(r => r.id)).toEqual(
+        Array.from({ length: MAX_SURFACED_REPLACEMENTS }, (_, i) => `rep-${i}`)
+      );
     });
   });
 

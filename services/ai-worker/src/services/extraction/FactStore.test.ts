@@ -259,16 +259,19 @@ describe('FactStore', () => {
       expect(queryRawMock).toHaveBeenCalledTimes(1);
       const sqlArg = queryRawMock.mock.calls[0][0] as { strings: string[]; values: unknown[] };
       const joinedSql = sqlArg.strings.join(' ');
+      const matchedFactsSql = joinedSql.slice(0, joinedSql.indexOf('walk AS ('));
       expect(joinedSql).toContain('WITH RECURSIVE matched_facts AS');
-      expect(joinedSql).toContain('f.persona_id =');
-      expect(joinedSql).not.toContain('IS NOT DISTINCT FROM');
+      expect(matchedFactsSql).toContain('f.persona_id =');
+      expect(matchedFactsSql).not.toContain('IS NOT DISTINCT FROM');
       expect(joinedSql).toContain('NOT (w.next_id = ANY(w.path))');
-      expect(joinedSql).toContain('CASE');
+      expect(joinedSql).toContain('is_active_replacement');
+      expect(joinedSql).toContain('t.curr_persona_id IS NOT DISTINCT FROM mf.root_persona_id');
       expect(joinedSql).toContain('COALESCE(t.curr_forgotten, false)');
       expect(sqlArg.values).toContain(PERSONA);
       expect(sqlArg.values).toContain(PERSONALITY);
       expect(sqlArg.values).toContain(EPISODE_FACT_MATCH_THRESHOLD);
       expect(sqlArg.values).toContain(SUPERSESSION_CHAIN_MAX_DEPTH);
+      expect(sqlArg.values).toContain(EPISODE_SUPERSESSION_QUERY_CAP + 1);
 
       expect(result).toEqual([
         {
@@ -295,8 +298,9 @@ describe('FactStore', () => {
 
       const sqlArg = queryRawMock.mock.calls[0][0] as { strings: string[]; values: unknown[] };
       const joinedSql = sqlArg.strings.join(' ');
-      expect(joinedSql).toContain('f.persona_id IS NULL');
-      expect(joinedSql).not.toContain('IS NOT DISTINCT FROM');
+      const matchedFactsSql = joinedSql.slice(0, joinedSql.indexOf('walk AS ('));
+      expect(matchedFactsSql).toContain('f.persona_id IS NULL');
+      expect(matchedFactsSql).not.toContain('IS NOT DISTINCT FROM');
       expect(sqlArg.values).toContain(null);
       expect(sqlArg.values).toContain(0.65);
     });
@@ -349,10 +353,31 @@ describe('FactStore', () => {
       expect(mockLoggerWarn).not.toHaveBeenCalled();
     });
 
-    it('logs a warning without PII when the query hits EPISODE_SUPERSESSION_QUERY_CAP', async () => {
+    it('does not warn when the query returns exactly EPISODE_SUPERSESSION_QUERY_CAP rows', async () => {
       const m = makePrisma();
       const queryRawMock = m.prisma.$queryRaw as unknown as ReturnType<typeof vi.fn>;
-      const cappedRows = Array.from({ length: EPISODE_SUPERSESSION_QUERY_CAP }, (_, i) => ({
+      const exactRows = Array.from({ length: EPISODE_SUPERSESSION_QUERY_CAP }, (_, i) => ({
+        memory_id: MEM_1,
+        match_similarity: 0.75,
+        effective_status: 'superseded' as const,
+        replacement_id: `fact-${i}`,
+        replacement_statement: 'statement',
+        replacement_personality_id: PERSONALITY,
+        replacement_personality_name: 'Nova',
+      }));
+      queryRawMock.mockResolvedValue(exactRows);
+      const store = new FactStore(m.prisma, makeEmbeddingService());
+
+      const result = await store.findEpisodeSupersessions([MEM_1], PERSONA, PERSONALITY);
+
+      expect(result).toHaveLength(EPISODE_SUPERSESSION_QUERY_CAP);
+      expect(mockLoggerWarn).not.toHaveBeenCalled();
+    });
+
+    it('logs a warning without PII and slices to CAP when the query returns EPISODE_SUPERSESSION_QUERY_CAP + 1 rows', async () => {
+      const m = makePrisma();
+      const queryRawMock = m.prisma.$queryRaw as unknown as ReturnType<typeof vi.fn>;
+      const overflowRows = Array.from({ length: EPISODE_SUPERSESSION_QUERY_CAP + 1 }, (_, i) => ({
         memory_id: MEM_1,
         match_similarity: 0.75,
         effective_status: 'superseded' as const,
@@ -361,12 +386,15 @@ describe('FactStore', () => {
         replacement_personality_id: PERSONALITY,
         replacement_personality_name: 'Nova',
       }));
-      queryRawMock.mockResolvedValue(cappedRows);
+      queryRawMock.mockResolvedValue(overflowRows);
       const store = new FactStore(m.prisma, makeEmbeddingService());
 
       const result = await store.findEpisodeSupersessions([MEM_1], PERSONA, PERSONALITY);
 
       expect(result).toHaveLength(EPISODE_SUPERSESSION_QUERY_CAP);
+      expect(result[EPISODE_SUPERSESSION_QUERY_CAP - 1]?.activeReplacement?.id).toBe(
+        `fact-${EPISODE_SUPERSESSION_QUERY_CAP - 1}`
+      );
       expect(mockLoggerWarn).toHaveBeenCalledTimes(1);
       expect(mockLoggerWarn).toHaveBeenCalledWith(
         {
@@ -374,7 +402,7 @@ describe('FactStore', () => {
           memoryCount: 1,
           personalityId: PERSONALITY,
         },
-        'Episode supersession query hit row cap; results may be truncated'
+        'Episode supersession query truncated at row cap'
       );
       const loggedPayload = JSON.stringify(mockLoggerWarn.mock.calls[0]);
       expect(loggedPayload).not.toContain('private user statement');

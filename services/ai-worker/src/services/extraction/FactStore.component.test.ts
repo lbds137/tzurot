@@ -1337,5 +1337,136 @@ describe('FactStore (component, PGLite)', () => {
         },
       });
     });
+
+    it('9. blocks cross-persona and cross-personality terminal replacements (defense-in-depth scope check)', async () => {
+      // Cross-persona successor: root is PERSONA/PERSONALITY, terminal is OTHER_PERSONA/PERSONALITY
+      const memCrossPersona = await seedMemory({
+        vector: BASIS_VECTOR,
+        personaId: PERSONA,
+        personalityId: PERSONALITY,
+      });
+      const otherPersonaReplacement = await seedFactWithVector({
+        statement: 'secret fact owned by OTHER_PERSONA',
+        vector: BASIS_VECTOR,
+        personaId: OTHER_PERSONA,
+        personalityId: PERSONALITY,
+      });
+      await seedFactWithVector({
+        statement: 'superseded root pointing cross-persona',
+        vector: BASIS_VECTOR,
+        personaId: PERSONA,
+        personalityId: PERSONALITY,
+        supersededAt: '2026-05-01T00:00:00Z',
+        supersededById: otherPersonaReplacement,
+        sourceMemoryIds: [memCrossPersona],
+      });
+
+      // Cross-personality successor: root is PERSONA/PERSONALITY, terminal is PERSONA/PERSONALITY_B
+      const memCrossPersonality = await seedMemory({
+        vector: BASIS_VECTOR,
+        personaId: PERSONA,
+        personalityId: PERSONALITY,
+      });
+      const otherPersonalityReplacement = await seedFactWithVector({
+        statement: 'secret fact authored by PERSONALITY_B',
+        vector: BASIS_VECTOR,
+        personaId: PERSONA,
+        personalityId: PERSONALITY_B,
+      });
+      await seedFactWithVector({
+        statement: 'superseded root pointing cross-personality',
+        vector: BASIS_VECTOR,
+        personaId: PERSONA,
+        personalityId: PERSONALITY,
+        supersededAt: '2026-05-01T00:00:00Z',
+        supersededById: otherPersonalityReplacement,
+        sourceMemoryIds: [memCrossPersonality],
+      });
+
+      const scopedMatches = await factStore.findEpisodeSupersessions(
+        [memCrossPersona, memCrossPersonality],
+        PERSONA,
+        PERSONALITY
+      );
+      expect(scopedMatches).toHaveLength(2);
+      expect(scopedMatches.find(m => m.memoryId === memCrossPersona)).toEqual({
+        memoryId: memCrossPersona,
+        status: 'superseded',
+        matchSimilarity: expect.closeTo(1, 5),
+        activeReplacement: null,
+      });
+      expect(scopedMatches.find(m => m.memoryId === memCrossPersonality)).toEqual({
+        memoryId: memCrossPersonality,
+        status: 'superseded',
+        matchSimilarity: expect.closeTo(1, 5),
+        activeReplacement: null,
+      });
+
+      // Even under shared-LTM (personalityId: null), a cross-personality
+      // successor must not leak as the root fact's replacement.
+      const sharedLtmMatches = await factStore.findEpisodeSupersessions(
+        [memCrossPersona, memCrossPersonality],
+        PERSONA,
+        null
+      );
+      expect(sharedLtmMatches).toHaveLength(2);
+      expect(sharedLtmMatches.every(m => m.activeReplacement === null)).toBe(true);
+
+      // World/canon (personaId: null) still matches a NULL-persona terminal,
+      // while blocking a concrete-persona terminal.
+      const memWorldOk = await seedMemory({
+        vector: BASIS_VECTOR,
+        personaId: null,
+        personalityId: PERSONALITY,
+      });
+      const memWorldLeak = await seedMemory({
+        vector: BASIS_VECTOR,
+        personaId: null,
+        personalityId: PERSONALITY,
+      });
+      const worldReplacement = await seedFactWithVector({
+        statement: 'active world replacement',
+        vector: BASIS_VECTOR,
+        personaId: null,
+        personalityId: PERSONALITY,
+      });
+      const privateReplacement = await seedFactWithVector({
+        statement: 'private persona replacement must not leak into world',
+        vector: BASIS_VECTOR,
+        personaId: PERSONA,
+        personalityId: PERSONALITY,
+      });
+      await seedFactWithVector({
+        statement: 'world superseded -> world active',
+        vector: BASIS_VECTOR,
+        personaId: null,
+        personalityId: PERSONALITY,
+        supersededAt: '2026-05-01T00:00:00Z',
+        supersededById: worldReplacement,
+        sourceMemoryIds: [memWorldOk],
+      });
+      await seedFactWithVector({
+        statement: 'world superseded -> private persona active',
+        vector: BASIS_VECTOR,
+        personaId: null,
+        personalityId: PERSONALITY,
+        supersededAt: '2026-05-01T00:00:00Z',
+        supersededById: privateReplacement,
+        sourceMemoryIds: [memWorldLeak],
+      });
+
+      const worldMatches = await factStore.findEpisodeSupersessions(
+        [memWorldOk, memWorldLeak],
+        null,
+        PERSONALITY
+      );
+      expect(worldMatches.find(m => m.memoryId === memWorldOk)?.activeReplacement).toEqual({
+        id: worldReplacement,
+        statement: 'active world replacement',
+        personalityId: PERSONALITY,
+        personalityName: 'Q Bot',
+      });
+      expect(worldMatches.find(m => m.memoryId === memWorldLeak)?.activeReplacement).toBeNull();
+    });
   });
 });
