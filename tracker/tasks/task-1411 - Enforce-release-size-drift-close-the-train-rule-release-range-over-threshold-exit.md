@@ -3,9 +3,11 @@ id: TASK-1411
 title: >-
   Enforce release-size drift: close-the-train rule + release:range
   over-threshold exit
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot-b
 created_date: '2026-11-12T22:06:00Z'
+updated_date: '2026-12-02T21:45:23Z'
 labels:
   - area:tooling
   - size:M

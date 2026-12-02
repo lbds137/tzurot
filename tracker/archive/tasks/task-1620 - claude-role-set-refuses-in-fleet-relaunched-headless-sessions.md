@@ -29,6 +29,6 @@ Recovered the 11-30 incident from this project's session log (3e5c80f9, 18:17Z) 
 - Neither the 11-30 tool version (5d98f88) nor today's has any headless check in the --set path (SYG_ROLE_HEADLESS appears only in hook mode).
 - Probes today, both exit 0 with correct status/updated/status_at stamps: `SYG_ROLE_HEADLESS=1 claude-role --set status=…` (resolvable role file) and `SYG_ROLE_HEADLESS=1 claude-role --set status=… --file <path>` (flag AFTER the verb; before the verb it hits the main dispatch as unknown argument). --file exists since 11-17 (0.3.176), i.e. it predated the incident.
 - Acceptance ("--set succeeds from a SYG_ROLE_HEADLESS=1 session with no hand edit") is already met by the tool as-is → obsolete, no mechanism to build. Archive with this evidence.
-- Real residual class filed separately: a lossy pipe on a state-changing non-git command hid its error and triggered the hand edit (see the lossy-pipe-guard widening task).
+- Real residual class filed separately: a lossy pipe on a state-changing non-git command hid its error and triggered the hand edit (filed 12-02 as seyag backlog TASK-328).
 - Note: today's relaunch does NOT set SYG_ROLE_HEADLESS on role sessions (printenv rc=1 in a relaunched session); the 11-30 source of the inherited var was not chased further — moot once the refusal premise fell.
 <!-- SECTION:DESCRIPTION:END -->
