@@ -410,7 +410,7 @@ anywhere else.
 
 ### 3. Create Release PR
 
-**Close the train first** — once release notes are drafted (step 2), the release PR goes up in the same session; PRs merged onto `develop` after the notes are drafted wait for the next train unless the owner explicitly waves one on. `pnpm ops release:range` is the machine check: exit 3 past either backstop (~10 runtime PRs, ~250 files).
+**Close the train** — once release notes are drafted (step 2), the release PR goes up in the same session; PRs merged onto `develop` after the notes are drafted wait for the next train unless the owner explicitly waves one on. `pnpm ops release:range` is the machine check: exit 3 past either backstop (~10 runtime PRs, ~250 files). Exit 3 is the cut signal, not a tool failure — the report above it is complete.
 
 **Security preflight first** — a fixable vuln is cheaper to ride along than to hotfix after:
 

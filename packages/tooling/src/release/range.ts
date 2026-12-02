@@ -139,7 +139,7 @@ const GITHUB_DIFF_FILE_CEILING = 300;
 const REVIEW_CAPACITY_FILE_ADVISORY = 250;
 
 /** Exit code `release:range` sets when a cut backstop is crossed — close the train. */
-export const RELEASE_RANGE_EXIT_OVER_THRESHOLD = 3 as const;
+export const RELEASE_RANGE_EXIT_OVER_THRESHOLD = 3;
 
 /** The cut-backstop verdict for a merged-PR range, and the exit code it maps to. */
 export interface RangeCutSignal {
@@ -154,8 +154,9 @@ export interface RangeCutSignal {
 /**
  * The machine-readable cut signal behind the report's advisory lines. Pure —
  * takes the already-fetched PR list so it's testable without mocking
- * child_process. Reuses the same constants and `>=` direction the advisory
- * print lines use, so print and exit can never disagree. An unmeasured diff
+ * child_process. The single site computing both threshold comparisons:
+ * formatRangeReport consumes this function's flags for its advisory lines,
+ * so print and exit share one comparison site. An unmeasured diff
  * (`changedFiles === undefined`) SKIPS the file check (`overFiles` false) —
  * it is not a pass; the runtime check still applies on its own.
  *
@@ -217,13 +218,16 @@ export function formatRangeReport(prs: MergedPr[], options: RangeReportOptions):
     );
   }
 
-  if (runtimeCount >= RUNTIME_CUT_THRESHOLD) {
+  // The advisory flags come from the same rangeCutSignal the exit maps to,
+  // so the threshold comparisons live in exactly one place.
+  const signal = rangeCutSignal(prs, options.changedFiles);
+  if (signal.overRuntime) {
     lines.push(
       `Runtime count at release-cadence threshold (~${RUNTIME_CUT_THRESHOLD}) — consider proposing a cut (.claude/rules/10-working-posture.md § Ship in bounded units).`
     );
   }
 
-  if (options.changedFiles !== undefined && options.changedFiles >= REVIEW_CAPACITY_FILE_ADVISORY) {
+  if (signal.overFiles) {
     lines.push(
       `Diff size at review-capacity threshold (~${REVIEW_CAPACITY_FILE_ADVISORY} files) — consider proposing a cut even if the runtime count is low; the release reviewer reads non-runtime files too (.claude/rules/10-working-posture.md § Ship in bounded units).`
     );
@@ -238,10 +242,12 @@ export function formatRangeReport(prs: MergedPr[], options: RangeReportOptions):
  *
  * Exit contract: sets `process.exitCode` to
  * `RELEASE_RANGE_EXIT_OVER_THRESHOLD` (3) when either cut backstop is
- * crossed — the machine-readable close-the-train flag; the advisory prose
- * still prints, and the exit code is set only AFTER the report is written
- * so stdout flushes. Exit 0 = under both backstops (or an unmeasured file
- * count with the runtime count low); exit 1 remains operational failure.
+ * crossed — the machine-readable close-the-train flag. `process.exitCode`
+ * is used rather than `process.exit()` so the process exits naturally and
+ * pending stdout writes (the report included) drain; `process.exit()`
+ * risks truncating pending output (per the Node docs). Exit 0 = under both
+ * backstops (or an unmeasured file count with the runtime count low); exit
+ * 1 remains operational failure.
  */
 export function releaseRange(options: RangeOptions): void {
   const fromTag = options.from ?? discoverPrevTag();
@@ -270,8 +276,9 @@ export function releaseRange(options: RangeOptions): void {
 
   const signal = rangeCutSignal(prs, changedFiles);
   if (signal.exit !== 0) {
-    // Set only after the report is written (stdout must flush, and the
-    // advisory prose must still print on a tripped exit).
+    // process.exitCode rather than process.exit(): the process exits
+    // naturally, so pending stdout writes (the report included) drain —
+    // process.exit() risks truncating pending output (per the Node docs).
     process.exitCode = signal.exit;
   }
 }

@@ -281,6 +281,16 @@ describe('rangeCutSignal', () => {
     expect(rangeCutSignal([], undefined).exit).toBe(0);
     expect(rangeCutSignal([], 0).exit).toBe(0);
   });
+
+  it('exits 3 at the runtime boundary alone — 10 runtime PRs, 0 files (runtime axis isolated)', () => {
+    // changedFiles 0 keeps the file axis measured-and-under, so only the
+    // runtime count can trip the exit — pinning the exact 10 boundary the
+    // claims C (9-under) and D (11-over) tests bracket around.
+    const signal = rangeCutSignal(prsOf(10), 0);
+    expect(signal.overRuntime).toBe(true);
+    expect(signal.overFiles).toBe(false);
+    expect(signal.exit).toBe(RELEASE_RANGE_EXIT_OVER_THRESHOLD);
+  });
 });
 
 describe('releaseRange', () => {
