@@ -353,8 +353,7 @@ describe('stripErrorSpoiler', () => {
     expect(stripErrorSpoiler(input)).toBe('Error message');
   });
 
-  it('should strip spoiler with technicalMessage', () => {
-    // Covers legacy persisted spoilers from before the category+ref slim (still parsed by ERROR_SPOILER_PATTERN).
+  it('should strip a legacy spoiler carrying technical detail', () => {
     const input = 'Oops! ||*(error: quota exceeded — "402 Payment Required"; ref: abc123)*||';
     expect(stripErrorSpoiler(input)).toBe('Oops!');
   });
