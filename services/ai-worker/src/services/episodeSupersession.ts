@@ -367,6 +367,18 @@ function mergeCleanAndDemotedUnits(
 }
 
 /**
+ * Regroup `memories` so every chunk group's members sit contiguously at their
+ * group's first-occurrence position (the same placement `buildLogicalUnits`
+ * gives a matched turn). Sibling expansion appends fetched siblings at the
+ * list tail, so without this a clean turn leaves a group's head at its rank
+ * and its siblings stranded at the end — and note ORDER would then flip
+ * depending on whether some OTHER memory happened to match a superseded fact.
+ */
+export function groupChunkSiblingsContiguous(memories: MemoryDocument[]): MemoryDocument[] {
+  return buildLogicalUnits(memories).flatMap(unit => unit.docs);
+}
+
+/**
  * Apply forgotten exclusion, superseded score demotion, annotation stamping,
  * clean-episode backfill re-sorting, limit trimming, and replacement surfacing.
  */
@@ -377,7 +389,7 @@ export function applyEpisodeSupersessions(
 ): ApplyEpisodeSupersessionsResult {
   if (matches.length === 0) {
     return {
-      memories: trimMemoriesToLimit(memories, options.limit),
+      memories: trimMemoriesToLimit(groupChunkSiblingsContiguous(memories), options.limit),
       surfacedReplacements: [],
       excludedForgottenCount: 0,
       demotedCount: 0,
@@ -459,7 +471,6 @@ export function mergeSurfacedReplacements(
   if (surfacedReplacements.length === 0) {
     return facts;
   }
-
   const splitAt = Math.max(0, Math.min(facts.length, insertAfterIndex));
   const reservedPrefix = facts.slice(0, splitAt);
   const similarityTail = facts.slice(splitAt);

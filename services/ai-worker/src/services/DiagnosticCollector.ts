@@ -159,12 +159,20 @@ export class DiagnosticCollector {
   ): DiagnosticMemoryEntry {
     const content = memory.pageContent;
     const preview = this.buildPreview(content);
+    // Superseded episodes carry the pre-penalty score on their stamped metadata;
+    // surfacing both keeps later penalty/threshold re-calibration from reading
+    // demoted scores as raw similarities. Absent on clean entries.
+    const supersession = memory.metadata?.supersession;
 
     return {
       id: memory.metadata?.id ?? 'unknown',
       score: memory.metadata?.score ?? 0,
       preview,
       includedInPrompt: selectedIds.has(memory.metadata?.id),
+      ...(supersession?.originalScore !== undefined
+        ? { originalScore: supersession.originalScore }
+        : {}),
+      ...(supersession?.superseded === true ? { superseded: true } : {}),
     };
   }
 

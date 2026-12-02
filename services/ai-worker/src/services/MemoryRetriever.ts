@@ -10,6 +10,7 @@
 import { type PgvectorMemoryAdapter } from './PgvectorMemoryAdapter.js';
 import { type MemoryQueryOptions } from './PgvectorTypes.js';
 import { resolveMemoryRetrievalParams } from './episodeSupersession.js';
+import { channelBudgetBaseLimit } from './PgvectorChannelScoping.js';
 import { AI_DEFAULTS } from '@tzurot/common-types/constants/ai';
 import { type ResolvedConfigOverrides } from '@tzurot/common-types/schemas/api/configOverrides';
 import {
@@ -227,7 +228,11 @@ export class MemoryRetriever {
   }
 
   /**
-   * Log retrieved memories with ID, score, timestamp, and truncated content
+   * Log retrieved memory CANDIDATES with ID, score, timestamp, and truncated
+   * content. This list is the PRE-FILTER over-fetch set: it runs before
+   * supersession filtering and budget selection, so rows here can be dropped
+   * from the prompt afterwards — the CANDIDATES label keeps a debug reader
+   * from mistaking it for the shipped memory set.
    */
   private logRetrievedMemories(memories: MemoryDocument[], personalityName: string): void {
     if (memories.length === 0) {
@@ -238,7 +243,10 @@ export class MemoryRetriever {
       return;
     }
 
-    logger.info({ count: memories.length, personalityName }, 'Retrieved relevant memories');
+    logger.info(
+      { candidateCount: memories.length, personalityName },
+      'Retrieved memory CANDIDATES (pre-filter over-fetch set)'
+    );
 
     memories.forEach((doc, idx) => {
       const id = typeof doc.metadata?.id === 'string' ? doc.metadata.id : 'unknown';
@@ -256,7 +264,7 @@ export class MemoryRetriever {
           contentPreview: contentPreview(doc.pageContent, 120),
           contentLength: doc.pageContent.length,
         },
-        'Memory retrieved'
+        'Memory CANDIDATE (pre-filter)'
       );
     });
   }
@@ -365,11 +373,9 @@ export class MemoryRetriever {
         retrievalOptions?.limitOverride !== undefined &&
         retrievalOptions.limitOverride > effectiveMemoryLimit
       ) {
-        const baseChannelBudget = Math.max(
-          1,
-          Math.floor(effectiveMemoryLimit * AI_DEFAULTS.CHANNEL_MEMORY_BUDGET_RATIO)
-        );
-        memoryQueryOptions.channelBudgetOverride = baseChannelBudget;
+        // Over-fetch: fix the channel pass at the BASE limit's budget (the
+        // waterfall's own formula) so the extra slots all go to global backfill.
+        memoryQueryOptions.channelBudgetOverride = channelBudgetBaseLimit(effectiveMemoryLimit);
       }
       logger.debug(
         {

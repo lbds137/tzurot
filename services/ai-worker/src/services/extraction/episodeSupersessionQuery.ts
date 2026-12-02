@@ -96,6 +96,10 @@ export function buildEpisodeSupersessionQuery(
   // Split the world/canon arm (`personaId === null`) from the concrete-persona
   // arm instead of using `IS NOT DISTINCT FROM`, so `f.persona_id` stays
   // btree-indexable when `personalityId` is null (shared-LTM widening).
+  // The null arm has NO caller in the live retrieval path today
+  // (`applySupersessionFiltering` returns early when no persona resolved and
+  // otherwise passes a string); it is kept for the world/canon fact pool, whose
+  // retrieval path is the natural future caller and shares this query.
   const personaPredicate =
     personaId === null
       ? Prisma.sql`f.persona_id IS NULL`
@@ -159,6 +163,13 @@ export function buildEpisodeSupersessionQuery(
         COALESCE(n.superseded_by_id = ANY(w.path || n.id), false) AS is_cycle
       FROM walk w
       JOIN memory_facts n ON n.id = w.next_id
+      -- Deliberate asymmetry: this join has NO visibility filter, so a soft-deleted
+      -- (visibility != 'normal') INTERMEDIATE node IS walked past — only the
+      -- terminal's visibility is checked in is_active_replacement. Cascade-deleting
+      -- B's source memory says nothing about the truth of C further down the chain,
+      -- while forgetting B is an explicit user retraction of everything B represented.
+      -- Pinned by the soft-deleted-intermediate case in
+      -- episodeSupersessionQuery.component.test.ts.
       WHERE w.next_id IS NOT NULL
         AND NOT w.is_cycle
         -- Terminal stop on any forgotten node so a forgotten intermediate fact is never walked past.

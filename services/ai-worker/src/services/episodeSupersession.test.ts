@@ -134,6 +134,45 @@ describe('episodeSupersession', () => {
       expect(result.droppedByPenaltyCount).toBe(0);
     });
 
+    it('places chunk-group siblings next to their head on clean turns too — same placement as a matched turn', () => {
+      // Sibling expansion appends fetched siblings at the list tail, so the
+      // raw input has grp-1's members non-contiguous. A matched turn groups
+      // them via buildLogicalUnits; a clean turn must not order notes based on
+      // whether some OTHER memory happened to match a superseded fact.
+      const cleanDocs = [
+        makeDoc('c1', 0.9, { chunkGroupId: 'grp-1' }),
+        makeDoc('m2', 0.85),
+        makeDoc('c2', 0.8, { chunkGroupId: 'grp-1' }),
+      ];
+      const matchedDocs = [
+        makeDoc('c1', 0.9, { chunkGroupId: 'grp-1' }),
+        makeDoc('m-sup', 0.88),
+        makeDoc('m2', 0.85),
+        makeDoc('c2', 0.8, { chunkGroupId: 'grp-1' }),
+      ];
+
+      const clean = applyEpisodeSupersessions(cleanDocs, [], { scoreThreshold: 0.5, limit: 5 });
+      const matched = applyEpisodeSupersessions(
+        matchedDocs,
+        [
+          {
+            memoryId: 'm-sup',
+            status: 'superseded',
+            matchSimilarity: 0.75,
+            activeReplacement: null,
+          },
+        ],
+        { scoreThreshold: 0.5, limit: 5 }
+      );
+
+      // Clean turn: the group is contiguous at its head's position, and the
+      // same note SET survives as before (only placement normalizes).
+      expect(clean.memories.map(d => d.metadata?.id)).toEqual(['c1', 'c2', 'm2']);
+      // Matched turn: identical placement for the untouched group (m-sup
+      // demotes to 0.68 and sinks below m2's 0.85).
+      expect(matched.memories.map(d => d.metadata?.id)).toEqual(['c1', 'c2', 'm2', 'm-sup']);
+    });
+
     it('excludes forgotten episodes directly and propagates forgotten across a chunk group', () => {
       const docs = [
         makeDoc('m-forgotten', 0.95),

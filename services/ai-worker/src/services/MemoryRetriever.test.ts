@@ -1294,6 +1294,63 @@ describe('MemoryRetriever', () => {
         );
       });
 
+      it('applyRetrievalOptions arm: recordRetrieval alone forwards the flag and leaves the limit untouched', async () => {
+        mockPersonaResolver.resolveForMemory.mockResolvedValue({
+          personaId: 'persona-123',
+        });
+
+        await retriever.retrieveRelevantMemories(
+          mockPersonality,
+          'test query',
+          context,
+          cascadeOverrides,
+          {
+            recordRetrieval: false,
+          }
+        );
+
+        expect(mockMemoryManager.queryMemories).toHaveBeenCalledWith(
+          'test query',
+          expect.objectContaining({
+            limit: 10, // cascade memoryLimit — no limitOverride key was provided
+            scoreThreshold: 0.8,
+            recordRetrieval: false,
+          })
+        );
+        const passedOptions = (mockMemoryManager.queryMemories as ReturnType<typeof vi.fn>).mock
+          .calls[0]?.[1] as Record<string, unknown>;
+        expect(passedOptions.limit).toBe(10);
+      });
+
+      it('applyRetrievalOptions arm: limitOverride alone overrides the limit without inventing a recordRetrieval key', async () => {
+        mockPersonaResolver.resolveForMemory.mockResolvedValue({
+          personaId: 'persona-123',
+        });
+
+        await retriever.retrieveRelevantMemories(
+          mockPersonality,
+          'test query',
+          context,
+          cascadeOverrides,
+          {
+            limitOverride: 12,
+          }
+        );
+
+        expect(mockMemoryManager.queryMemories).toHaveBeenCalledWith(
+          'test query',
+          expect.objectContaining({
+            limit: 12,
+            scoreThreshold: 0.8,
+          })
+        );
+        // No recordRetrieval key: the adapter's `!== false` default (stamp)
+        // must stay selected by the CALLER's silence, not by an injected false.
+        const passedOptions = (mockMemoryManager.queryMemories as ReturnType<typeof vi.fn>).mock
+          .calls[0]?.[1] as Record<string, unknown>;
+        expect(passedOptions.recordRetrieval).toBeUndefined();
+      });
+
       it('forwards channelBudgetOverride based on effectiveMemoryLimit when limitOverride exceeds it with referencedChannels', async () => {
         mockPersonaResolver.resolveForMemory.mockResolvedValue({
           personaId: 'persona-123',
@@ -1425,7 +1482,9 @@ describe('MemoryRetriever', () => {
       });
 
       function memoryRetrievedFields(): Record<string, unknown> {
-        const call = mockLogger.info.mock.calls.find(call => call[1] === 'Memory retrieved');
+        const call = mockLogger.info.mock.calls.find(
+          call => call[1] === 'Memory CANDIDATE (pre-filter)'
+        );
         expect(call).toBeDefined();
         return call?.[0] as Record<string, unknown>;
       }

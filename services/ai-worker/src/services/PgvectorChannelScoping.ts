@@ -43,6 +43,18 @@ function dedupeById(documents: PgvectorMemoryDocument[]): PgvectorMemoryDocument
 }
 
 /**
+ * Base channel-pass budget for a total retrieval limit: `floor(totalLimit * ratio)`,
+ * floored at 1 so a small limit with a fractional ratio still yields one
+ * channel-scoped slot. Single source of the formula for both the waterfall's
+ * own ratio path and callers computing a `channelBudgetOverride` from the BASE
+ * limit while over-fetching (MemoryRetriever) — the caller passes an
+ * already-clamped ratio when it has one.
+ */
+export function channelBudgetBaseLimit(totalLimit: number, ratio?: number): number {
+  return Math.max(1, Math.floor(totalLimit * (ratio ?? AI_DEFAULTS.CHANNEL_MEMORY_BUDGET_RATIO)));
+}
+
+/**
  * Query memories with channel scoping using the "waterfall" method
  *
  * When channelIds are provided, this method:
@@ -103,7 +115,7 @@ export async function waterfallMemoryQuery(
   const channelBudget =
     options.channelBudgetOverride !== undefined
       ? Math.max(1, Math.min(totalLimit, options.channelBudgetOverride))
-      : Math.max(1, Math.floor(totalLimit * channelBudgetRatio));
+      : channelBudgetBaseLimit(totalLimit, channelBudgetRatio);
 
   logger.debug(
     {
