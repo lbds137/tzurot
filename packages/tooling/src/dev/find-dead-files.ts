@@ -30,6 +30,11 @@ const EXCLUDE_PATTERNS = [
   // loaded by tooling via dynamic import or external runners; static analysis
   // can't see those entry points.
   /^[^/]+\.config\.ts$/,
+  // Root package.json scripts run this wrapper directly via `tsx`.
+  // The gate's `knip --production --include files` invocation reports it as
+  // unused without an explicit Knip entry. Remove this exemption when the last
+  // root script stops invoking the wrapper.
+  /^packages\/tooling\/src\/resource\/exec\.ts$/,
 ];
 
 /**
