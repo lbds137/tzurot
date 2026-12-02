@@ -286,6 +286,21 @@ export interface AppliedEditSettlementArgs {
   persistAbortOnly: () => Promise<void>;
 }
 
+/** Downgrade a stored repair record to abort-only (preserving `createdAt`) before handing off to recovery. */
+export async function downgradeAndHandOff(
+  redis: Redis,
+  inflight: RepairInflightRecord,
+  handOff: () => void
+): Promise<void> {
+  if (!(await writeInflight(redis, toAbortOnlyInflightRecord(inflight)))) {
+    logger.warn(
+      { jobId: inflight.jobId, rowId: inflight.rowId },
+      'Could not downgrade reroll repair record to abort-only; leaving repair record for recovery'
+    );
+  }
+  handOff();
+}
+
 /**
  * Settlement callbacks for a succeeded Discord edit: the record goes once the
  * repair it describes has run, and when no repair record was stored `keep`
@@ -325,8 +340,7 @@ export function buildAppliedEditSettlement(args: AppliedEditSettlementArgs): App
   };
   const keepAbortOnly = async (): Promise<void> => {
     if (stored) {
-      await writeInflight(redis, toAbortOnlyInflightRecord(inflight));
-      handOff();
+      await downgradeAndHandOff(redis, inflight, handOff);
       return;
     }
     await persistAbortOnly();
@@ -348,7 +362,16 @@ export function buildAppliedEditSettlement(args: AppliedEditSettlementArgs): App
   const finish = async (): Promise<void> => {
     const finished = await finishEditedChunks(target, applied);
     if (stored) {
-      await deleteInflight(redis, jobId);
+      const deleted = await deleteInflight(redis, jobId);
+      if (!deleted) {
+        const downgraded = await writeInflight(redis, toAbortOnlyInflightRecord(inflight));
+        if (!downgraded) {
+          logger.warn(
+            { jobId, rowId },
+            'Could not delete or downgrade reroll repair record after finish; next-boot recovery may re-run finish and TTS'
+          );
+        }
+      }
     }
     if (!finished.ok) {
       // A surplus chunk that could not be deleted still exists on Discord but is

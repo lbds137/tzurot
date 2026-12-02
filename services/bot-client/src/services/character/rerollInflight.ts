@@ -102,6 +102,8 @@ const repairRecordSchema = z.object({
   extraIds: z.array(z.string()),
   /** Whether the pre-edit reply carried voice audio (optional for pre-existing Redis records). */
   hadVoice: z.boolean().optional(),
+  /** True when phase 1 only applied part of the reply; recovery then skips TTS regeneration. */
+  partial: z.boolean().optional(),
 });
 
 const ABORT_ONLY_KIND = 'abort-only' as const;
@@ -302,12 +304,14 @@ export async function appendInflightExtra(
   return writeInflight(redis, record);
 }
 
-/** Remove the record once its reroll is settled. Never throws. */
-export async function deleteInflight(redis: Redis, jobId: string): Promise<void> {
+/** Remove the record once its reroll is settled. Never throws. True when the delete succeeded; false on a Redis failure. */
+export async function deleteInflight(redis: Redis, jobId: string): Promise<boolean> {
   try {
     await redis.del(keyFor(jobId));
+    return true;
   } catch (err) {
     logger.warn({ err, jobId }, 'Could not delete the reroll in-flight record; its TTL will');
+    return false;
   }
 }
 

@@ -203,7 +203,15 @@ export async function repairDiscord(
       return 'retry';
     }
     const lastChunkId = state.begun.messageIds[state.begun.messageIds.length - 1];
-    if ((record.hadVoice ?? state.preFinishHadVoice) && lastChunkId !== undefined) {
+    // Run regeneration only after `finished.ok` so retries do not double-bill,
+    // and skip `partial` edits to match the live path. A double Redis failure
+    // (failed DEL and failed abort-only downgrade) in live `finish()` remains a
+    // narrow window where next-boot recovery can re-run finish and TTS.
+    if (
+      (record.hadVoice ?? state.preFinishHadVoice) &&
+      record.partial !== true &&
+      lastChunkId !== undefined
+    ) {
       void regenerateTtsAudio(
         { user: actor, client },
         {

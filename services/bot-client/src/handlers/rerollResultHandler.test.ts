@@ -166,7 +166,7 @@ beforeEach(() => {
   mocks.writeInflightIfAbsent.mockResolvedValue(true);
   mocks.deleteJob.mockResolvedValue(undefined);
   mocks.appendInflightExtra.mockResolvedValue(true);
-  mocks.deleteInflight.mockResolvedValue(undefined);
+  mocks.deleteInflight.mockResolvedValue(true);
   mocks.resolveTarget.mockResolvedValue({ target: {}, dmPrefix: '' });
   mocks.beginEdit.mockResolvedValue({ ok: true, messageIds: OLD_IDS, partial: false });
   mocks.finishEdit.mockResolvedValue({ ok: true, survivorIds: [] });
@@ -407,6 +407,7 @@ describe('commit refusals, restore and the post-commit phase', () => {
       });
       mocks.deleteInflight.mockImplementation(async () => {
         order.push('delete');
+        return true;
       });
 
       await handleRerollJobResult('job-1', makeResult(), makeCtx(), { redis });
@@ -1016,6 +1017,37 @@ describe('the restart record (reroll:inflight)', () => {
     );
   });
 
+  it('sets partial: true on the repair record and rewrites it via writeInflight before committing when beginEditedChunks reports a partial edit', async () => {
+    const order: string[] = [];
+    const writtenSnapshots: Array<Record<string, unknown>> = [];
+    mocks.writeInflight.mockImplementation(async (_r: unknown, rec: Record<string, unknown>) => {
+      order.push(`write:${String(rec.partial)}`);
+      writtenSnapshots.push({ ...rec });
+      return true;
+    });
+    mocks.beginEdit.mockImplementation(async () => {
+      order.push('begin');
+      return { ok: true, messageIds: OLD_IDS, partial: true };
+    });
+    mocks.commit.mockImplementation(async () => {
+      order.push('commit');
+      return { ok: true, data: { id: 'row-1', removedMemories: 1 } };
+    });
+
+    await handleRerollJobResult('job-1', makeResult(), makeCtx(), { redis });
+
+    expect(order).toEqual(['write:undefined', 'begin', 'write:true', 'commit']);
+    expect(mocks.writeInflight).toHaveBeenCalledTimes(2);
+    expect(writtenSnapshots[0].partial).toBeUndefined();
+    expect(writtenSnapshots[1]).toEqual(
+      expect.objectContaining({
+        kind: 'repair',
+        jobId: 'job-1',
+        partial: true,
+      })
+    );
+  });
+
   it('is kept current: begin gets a callback that appends each extra chunk id to the same record', async () => {
     await handleRerollJobResult('job-1', makeResult(), makeCtx(), { redis });
 
@@ -1034,6 +1066,7 @@ describe('the restart record (reroll:inflight)', () => {
     });
     mocks.deleteInflight.mockImplementation(async () => {
       order.push('delete');
+      return true;
     });
 
     await handleRerollJobResult('job-1', makeResult(), makeCtx(), { redis });
@@ -1051,6 +1084,7 @@ describe('the restart record (reroll:inflight)', () => {
     });
     mocks.deleteInflight.mockImplementation(async () => {
       order.push('delete');
+      return true;
     });
 
     await handleRerollJobResult('job-1', makeResult(), makeCtx(), { redis });
@@ -1139,6 +1173,7 @@ describe('the restart record (reroll:inflight)', () => {
     });
     mocks.deleteInflight.mockImplementation(async () => {
       order.push('delete');
+      return true;
     });
 
     await handleRerollJobResult('job-1', makeResult(), makeCtx(), { redis });

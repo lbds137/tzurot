@@ -44,7 +44,6 @@ import {
   buildInflightRecord,
   deleteInflight,
   peekInflight,
-  toAbortOnlyInflightRecord,
   writeInflight,
 } from '../services/character/rerollInflight.js';
 import { defaultSchedule, handOffToRecovery } from '../services/character/rerollRecovery.js';
@@ -65,6 +64,7 @@ import {
   buildAppliedEditSettlement,
   buildRecoveryDeps,
   createTrackedAbortHelpers,
+  downgradeAndHandOff,
   plannedMemoryIds,
   settleFailedCommit,
   settleThrown,
@@ -285,14 +285,19 @@ async function editInPlace(args: EditInPlaceArgs): Promise<EditOutcome> {
       message: applied.reason === 'uneditable' ? CANT_REROLL_MESSAGE : GENERIC_FAILURE_MESSAGE,
       ...(stored
         ? {
-            dropRecord: () => deleteInflight(redis, args.jobId),
-            keep: async (): Promise<void> => {
-              await writeInflight(redis, toAbortOnlyInflightRecord(inflight));
-              handOff();
+            dropRecord: async () => {
+              await deleteInflight(redis, args.jobId);
             },
+            keep: () => downgradeAndHandOff(redis, inflight, handOff),
           }
         : {}),
     };
+  }
+  if (applied.partial) {
+    inflight.partial = true;
+    if (stored) {
+      await writeInflight(redis, inflight);
+    }
   }
   const settlement = buildAppliedEditSettlement({
     jobId: args.jobId,
