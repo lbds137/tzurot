@@ -13,8 +13,9 @@ const { mockLogger } = vi.hoisted(() => ({
 }));
 vi.mock('@tzurot/common-types/utils/logger', () => ({ createLogger: () => mockLogger }));
 import { type ReferencedMessage } from '@tzurot/common-types/types/schemas/message';
-import { formatPromptTimestamp } from '@tzurot/common-types/utils/dateFormatting';
+import { formatAbsoluteTimestamp } from '@tzurot/common-types/utils/dateFormatting';
 import { type BuiltAttachment } from './QuoteFormatter.js';
+import { renderReference } from './RenderableReference.js';
 import {
   buildStoredAttachments,
   fromStoredReference,
@@ -539,8 +540,8 @@ describe('fromStoredReference', () => {
   it('threads the caller timezone into the rendered quote time', () => {
     // Fixture validity: were these two renderings equal, the assertions below
     // would pass with the threading deleted.
-    expect(formatPromptTimestamp(ZONED_TIMESTAMP, 'Europe/London')).not.toBe(
-      formatPromptTimestamp(ZONED_TIMESTAMP, 'America/New_York')
+    expect(formatAbsoluteTimestamp(ZONED_TIMESTAMP, 'Europe/London')).not.toBe(
+      formatAbsoluteTimestamp(ZONED_TIMESTAMP, 'America/New_York')
     );
 
     const renderable = fromStoredReference({
@@ -549,9 +550,9 @@ describe('fromStoredReference', () => {
       timezone: 'Europe/London',
     });
 
-    expect(renderable.time).toBe(formatPromptTimestamp(ZONED_TIMESTAMP, 'Europe/London'));
+    expect(renderable.time).toBe(formatAbsoluteTimestamp(ZONED_TIMESTAMP, 'Europe/London'));
     // The shared fallback zone, which the threaded value must beat.
-    expect(renderable.time).not.toBe(formatPromptTimestamp(ZONED_TIMESTAMP, 'America/New_York'));
+    expect(renderable.time).not.toBe(formatAbsoluteTimestamp(ZONED_TIMESTAMP, 'America/New_York'));
   });
 
   it('leaves an absent timezone absent rather than defaulting it locally', () => {
@@ -560,9 +561,43 @@ describe('fromStoredReference', () => {
       personalityName: 'Ref Bot',
     });
 
-    // Identical to a bare call: the absent zone reaches `formatPromptTimestamp`
+    // Identical to a bare call: the absent zone reaches `formatAbsoluteTimestamp`
     // still absent, and only that shared resolution supplies a default.
-    expect(renderable.time).toBe(formatPromptTimestamp(ZONED_TIMESTAMP));
-    expect(renderable.time).not.toBe(formatPromptTimestamp(ZONED_TIMESTAMP, 'Europe/London'));
+    expect(renderable.time).toBe(formatAbsoluteTimestamp(ZONED_TIMESTAMP));
+    expect(renderable.time).not.toBe(formatAbsoluteTimestamp(ZONED_TIMESTAMP, 'Europe/London'));
+  });
+
+  it('renders byte-stable quote bytes across an advancing wall clock', () => {
+    // History-tier premise, pinned at the tier boundary (TASK-1560 Cause B):
+    // a replayed quote renders inside <chat_log> / <prior_conversations>, the
+    // FROZEN prefix of the prompt. Two renders of the same row minutes apart
+    // must be byte-identical, or every passing minute busts the provider
+    // prompt cache. The relative form (promptTime) fails exactly this — the
+    // mutation check is reverting `storedReference.ts` to `promptTime`.
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-02T12:00:00Z'));
+      const renderable = fromStoredReference({
+        ref: { ...stored, timestamp: '2026-12-01T12:00:00.000Z' },
+        personalityName: 'Ref Bot',
+      });
+      const first = renderReference(renderable);
+
+      vi.setSystemTime(new Date('2026-12-02T12:05:00Z'));
+      const second = renderReference(
+        fromStoredReference({
+          ref: { ...stored, timestamp: '2026-12-01T12:00:00.000Z' },
+          personalityName: 'Ref Bot',
+        })
+      );
+
+      expect(second).toBe(first);
+      // The absolute shape reached the attribute — no relative clause, and the
+      // fixture's date is in the bytes.
+      expect(first).toMatch(/t="2026-12-01 \([A-Za-z]{3}\) \d{2}:\d{2}"/);
+      expect(first).not.toMatch(/ ago/);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

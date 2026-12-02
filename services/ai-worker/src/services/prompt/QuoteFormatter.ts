@@ -279,9 +279,13 @@ export interface QuoteElementOptions {
   /** Speaker role: assistant (the responding persona's own line), character (a sibling persona), user (a person), or bot (other automation) */
   role?: RenderedQuoteRole;
   /**
-   * Pre-formatted timestamp for the `t=""` attribute — always via
-   * `formatPromptTimestamp` (quotes are volatile-tier content and keep the
-   * relative form; `<chat_log>` messages use `formatAbsoluteTimestamp`).
+   * Pre-formatted timestamp for the `t=""` attribute. The format is chosen by
+   * the CALLER, by tier — this slot renders whatever string it is handed and
+   * formats nothing itself: live references pass `promptTime` (relative form;
+   * volatile-tier content rebuilt each turn), history-tier quotes — replayed
+   * stored references and forwarded quotes inside `<chat_log>` /
+   * `<prior_conversations>` — pass `absolutePromptTime` (frozen prompt-prefix
+   * bytes that must serialize identically on every render).
    *
    * There used to be a second slot here (a `{absolute, relative}` pair rendered
    * as a `<time/>` child) that only the live paths filled, so the same quote
@@ -583,7 +587,8 @@ export interface ForwardedMessageContent {
   /** Discord id of the original author — a webhook id for a character. */
   fromId?: string;
   /**
-   * Pre-formatted `t=""` value for the ORIGINAL post time, via `promptTime`.
+   * Pre-formatted `t=""` value for the ORIGINAL post time, via
+   * `absolutePromptTime` (history-tier; must be byte-stable).
    * Comes from the snapshot, which does carry a timestamp even though it
    * carries no author, so this can be present when `from` is not.
    */

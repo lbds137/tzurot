@@ -84,8 +84,11 @@ interface ReferenceRenderContext {
   requestId?: string;
   /**
    * This turn's user timezone, threaded unchanged into every reference
-   * timestamp. `undefined` stays `undefined` — only `promptTime` resolves
-   * the shared `APP_SETTINGS.TIMEZONE` fallback.
+   * timestamp. `undefined` stays `undefined` — the timestamp helpers
+   * (`promptTime` and `absolutePromptTime`) each resolve the same shared
+   * `APP_SETTINGS.TIMEZONE` fallback internally, so an absent zone reaches
+   * the same resolution here (promptTime is the only one this module uses)
+   * as everywhere else in the render path.
    */
   timezone?: string;
   /**
@@ -484,6 +487,12 @@ export class ReferencedMessageFormatter {
         fromId: referenceFromId(role, ref.authorPersonalityId, persona?.personaId),
         username: ref.authorUsername,
         role,
+        // Deliberately the RELATIVE form: live <contextual_references> are
+        // volatile-tier content rebuilt fresh each turn, so the per-minute
+        // delta `promptTime` appends is useful here — never churn — while the
+        // history-tier paths use `absolutePromptTime` for frozen-prefix
+        // byte-stability (see the canaries in storedReference.test.ts /
+        // conversationUtils.test.ts, which pin the opposite direction).
         time: promptTime(ref.timestamp, renderContext?.timezone),
         content: ref.content,
         locationContext: ref.locationContext,

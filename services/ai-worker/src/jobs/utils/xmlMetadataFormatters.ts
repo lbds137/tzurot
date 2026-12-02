@@ -53,8 +53,10 @@ export interface QuotedSectionInput {
   realMessagesEnabled: boolean;
   /**
    * This turn's user timezone, threaded unchanged into every quote's
-   * timestamp. `undefined` stays `undefined` — only `promptTime` resolves
-   * the shared `APP_SETTINGS.TIMEZONE` fallback.
+   * timestamp. `undefined` stays `undefined` — both timestamp helpers
+   * (`promptTime` and `absolutePromptTime`) resolve the same shared
+   * `APP_SETTINGS.TIMEZONE` fallback internally, so an absent zone reaches
+   * the same resolution here as everywhere else in the render path.
    */
   timezone?: string;
 }

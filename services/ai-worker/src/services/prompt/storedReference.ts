@@ -29,7 +29,11 @@ import {
   type BuiltAttachment,
   type RenderableAttachment,
 } from './QuoteFormatter.js';
-import { promptTime, referenceFromId, type RenderableReference } from './RenderableReference.js';
+import {
+  absolutePromptTime,
+  referenceFromId,
+  type RenderableReference,
+} from './RenderableReference.js';
 import { deriveRefRole } from './referenceRole.js';
 import { redactOwnVoiceTranscript } from '../voice/ownVoiceGuard.js';
 import { isOwnPersonaVoice } from '@tzurot/common-types/utils/ownVoice';
@@ -186,11 +190,12 @@ export interface FromStoredReferenceOptions {
   /** The responding personality's id, for the self-vs-sibling role decision. */
   responderPersonalityId?: string;
   /**
-   * This turn's user timezone, threaded unchanged into `promptTime`.
+   * This turn's user timezone, threaded unchanged into `absolutePromptTime`.
    * `undefined` is a valid value — every formatter that resolves a quote
-   * timestamp falls back to the same shared `APP_SETTINGS.TIMEZONE` default,
-   * so an absent zone here reaches the same resolution as an absent zone
-   * anywhere else in the render path.
+   * timestamp falls back to the same shared `APP_SETTINGS.TIMEZONE` default
+   * (pinned by `RenderableReference.test.ts` § `absolutePromptTime`), so an
+   * absent zone here reaches the same resolution as an absent zone anywhere
+   * else in the render path.
    */
   timezone?: string;
 }
@@ -228,7 +233,7 @@ export function fromStoredReference(options: FromStoredReferenceOptions): Render
     fromId: referenceFromId(role, ref.authorPersonalityId, ref.resolvedPersonaId),
     username: ref.authorUsername,
     role,
-    time: promptTime(ref.timestamp, timezone),
+    time: absolutePromptTime(ref.timestamp, timezone),
     content: ref.content,
     locationContext: usableLocationContext(ref.locationContext),
     embedsXml: ref.embeds !== undefined && ref.embeds.length > 0 ? [ref.embeds] : undefined,

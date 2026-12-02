@@ -295,17 +295,18 @@ export function formatRelativeTimeDelta(timestamp: Date | string | number): stri
 }
 
 /**
- * Format a timestamp ABSOLUTELY for frozen prompt content (chat_log).
+ * Format a timestamp ABSOLUTELY for frozen prompt content (chat_log,
+ * replayed stored references, forwarded history quotes).
  *
  * Format: "YYYY-MM-DD (Day) HH:MM" — always, with no relative suffix and no
  * age-dependent branching. Both of {@link formatPromptTimestamp}'s dynamic
  * parts re-render differently as time passes ("2h ago" → "3h ago"; the time
  * component drops at the 7-day boundary), which mutates FROZEN history bytes
  * between requests and silently breaks the provider prompt-cache prefix at
- * the oldest drifted message. Chat-log entries must serialize identically on
- * every render; volatile-tier content (memory archive, references) keeps the
- * relative form — it re-renders per request anyway and recency phrasing is
- * genuinely useful there.
+ * the oldest drifted message. Frozen prompt content must serialize identically
+ * on every render; volatile-tier content (memory archive, live references)
+ * keeps the relative form — it re-renders per request anyway and recency
+ * phrasing is genuinely useful there.
  *
  * @param timestamp - Timestamp to format
  * @param timezone - Optional IANA timezone. Defaults to APP_SETTINGS.TIMEZONE
@@ -342,10 +343,11 @@ export function formatAbsoluteTimestamp(
  * Example: "2025-11-15 (Fri) • 2 months ago"
  *
  * Used for VOLATILE-tier prompt content that re-renders per request:
- * - Referenced message timestamps
+ * - Live referenced message timestamps (`<contextual_references>`)
  * - Memory timestamps in memory_archive
- * (chat_log uses {@link formatAbsoluteTimestamp} — frozen history must not
- * carry time-drifting text.)
+ * (chat_log, replayed stored references, and forwarded history quotes use
+ * {@link formatAbsoluteTimestamp} — frozen prompt content must not carry
+ * time-drifting text.)
  *
  * @param timestamp - Timestamp to format
  * @param timezone - Optional IANA timezone. Defaults to APP_SETTINGS.TIMEZONE

@@ -538,17 +538,19 @@ describe('Conversation Utilities', () => {
     describe('one zone per prompt: the turn header beside a replayed quote', () => {
       // A turn header and the quote replayed inside it are two timestamps the
       // model reads side by side in ONE rendered element, so a zone that
-      // reaches only one of them is a visible contradiction. The header half is
-      // asserted at the mocked `formatAbsoluteTimestamp` seam (it is stubbed to
-      // a fixed string file-wide, which strips the zone from its output); the
-      // quote half renders through the real `formatPromptTimestamp` and is
-      // asserted on its rendered text.
+      // reaches only one of them is a visible contradiction. Both halves are
+      // asserted at the mocked `formatAbsoluteTimestamp` seam: the quote now
+      // renders byte-stable through `absolutePromptTime` →
+      // `formatAbsoluteTimestamp` (history-tier content), and the mock's fixed
+      // string strips the zone from its output — the rendered absolute TEXT is
+      // covered with the real formatter in `storedReference.test.ts` and
+      // `RenderableReference.test.ts`.
 
       // 02:00Z on the 15th is still the 14th in America/New_York and already
       // the 15th in Europe/London, so DATE and weekday move with the zone.
-      // That matters because a quote older than seven days renders without a
-      // clock at all — a fixture separated only by the hour would render
-      // identically in both zones and pass with the threading deleted.
+      // `formatPromptTimestamp` is REAL in this file (only formatRelativeTime
+      // and formatAbsoluteTimestamp are stubbed); it formats the same instant,
+      // so it pins the fixture's zone-sensitivity.
       const REF_TIMESTAMP = '2026-01-15T02:00:00.000Z';
       const ENTRY_CREATED_AT = '2026-01-15T02:05:00.000Z';
 
@@ -571,21 +573,27 @@ describe('Conversation Utilities', () => {
         } as StructuredHistoryEntry;
       };
 
+      const zonesSeenForQuote = (): Array<string | undefined> =>
+        vi
+          .mocked(formatAbsoluteTimestamp)
+          .mock.calls.filter(call => call[0] === REF_TIMESTAMP)
+          .map(call => call[1]);
+
       it('renders the replayed quote in the threaded zone, not the shared fallback', () => {
-        // Fixture validity: were these two renderings equal, every assertion
-        // below would pass with the threading deleted.
+        // Fixture validity: were the two zones equivalent for this instant,
+        // every assertion below would pass with the threading deleted.
         expect(formatPromptTimestamp(REF_TIMESTAMP, 'Europe/London')).not.toBe(
           formatPromptTimestamp(REF_TIMESTAMP, 'America/New_York')
         );
 
-        const rendered = formatSingleHistoryEntryAsXml(entryWithQuote(), 'TestBot', {
+        formatSingleHistoryEntryAsXml(entryWithQuote(), 'TestBot', {
           realMessagesEnabled: false,
           timezone: 'Europe/London',
         });
 
-        expect(rendered).toContain(formatPromptTimestamp(REF_TIMESTAMP, 'Europe/London'));
-        expect(rendered).not.toContain(formatPromptTimestamp(REF_TIMESTAMP, 'America/New_York'));
-        // The same render's header hop, at the seam — one zone, both halves.
+        // The quote's timestamp reached the formatter with the THREADED zone —
+        // the same zone the header hop received — and no fallback zone.
+        expect(zonesSeenForQuote()).toEqual(['Europe/London']);
         expect(vi.mocked(formatAbsoluteTimestamp)).toHaveBeenCalledWith(
           ENTRY_CREATED_AT,
           'Europe/London'
@@ -593,19 +601,15 @@ describe('Conversation Utilities', () => {
       });
 
       it('leaves an omitted zone on the shared fallback rather than coalescing mid-chain', () => {
-        const rendered = formatSingleHistoryEntryAsXml(entryWithQuote(), 'TestBot', {
+        formatSingleHistoryEntryAsXml(entryWithQuote(), 'TestBot', {
           realMessagesEnabled: false,
         });
 
-        // `APP_SETTINGS.TIMEZONE` is America/New_York, which puts this quote on
-        // the 14th; a `?? 'UTC'` inserted at any intermediate hop would render
-        // the 15th instead. The first assertion pins that equivalence rather
-        // than assuming it.
-        expect(formatPromptTimestamp(REF_TIMESTAMP, undefined)).toBe(
-          formatPromptTimestamp(REF_TIMESTAMP, 'America/New_York')
-        );
-        expect(rendered).toContain(formatPromptTimestamp(REF_TIMESTAMP, undefined));
-        expect(rendered).not.toContain(formatPromptTimestamp(REF_TIMESTAMP, 'Europe/London'));
+        // A `?? 'UTC'` inserted at any intermediate hop would surface here as
+        // 'UTC' where `undefined` must arrive — resolution belongs to the
+        // formatter (the shared APP_SETTINGS.TIMEZONE fallback), not the
+        // threading.
+        expect(zonesSeenForQuote()).toEqual([undefined]);
         expect(vi.mocked(formatAbsoluteTimestamp)).toHaveBeenCalledWith(
           ENTRY_CREATED_AT,
           undefined
@@ -873,6 +877,57 @@ describe('Conversation Utilities', () => {
       expect(quoteTag).not.toContain('1472768398135001108');
       expect(quoteTag).toContain('t="');
       expect(result).toContain('from="Lila"');
+    });
+
+    it('renders byte-stable forwarded-quote bytes across an advancing wall clock', () => {
+      // History-tier premise, pinned at the tier boundary (TASK-1560 Cause B):
+      // a forwarded quote replays inside <chat_log> / <prior_conversations>,
+      // the FROZEN prefix of the prompt. Two renders minutes apart must be
+      // byte-identical, or every passing minute busts the provider prompt
+      // cache. The mutation check is reverting `conversationUtils.ts` to
+      // `promptTime` — the relative form fails exactly this.
+      vi.useFakeTimers();
+      try {
+        vi.setSystemTime(new Date('2026-12-02T12:00:00Z'));
+        const history: StructuredHistoryEntry[] = [
+          {
+            role: 'user',
+            content: 'Originally written by someone else',
+            isForwarded: true,
+            personaName: 'Lila',
+            personaId: 'uuid-lila',
+            messageMetadata: {
+              forwardedFrom: {
+                authorName: 'COLD',
+                timestamp: '2026-12-02T11:55:00.000Z',
+              },
+            },
+          },
+        ];
+
+        const firstTag =
+          /<quote type="forward"[^>]*>/.exec(
+            formatConversationHistoryAsXml(history, 'TestBot')
+          )?.[0] ?? '';
+
+        vi.setSystemTime(new Date('2026-12-02T12:05:00Z'));
+        const secondTag =
+          /<quote type="forward"[^>]*>/.exec(
+            formatConversationHistoryAsXml(history, 'TestBot')
+          )?.[0] ?? '';
+
+        expect(firstTag).toContain('t="');
+        expect(secondTag).toBe(firstTag);
+        // Seam: the absolute timestamp reaches the quote through
+        // formatAbsoluteTimestamp. A revert to promptTime would stop this call
+        // AND put a relative delta back into the bytes.
+        expect(vi.mocked(formatAbsoluteTimestamp)).toHaveBeenCalledWith(
+          '2026-12-02T11:55:00.000Z',
+          undefined
+        );
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('carries the recovered origin channel name onto the inner quote', () => {
