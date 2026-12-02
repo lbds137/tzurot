@@ -67,6 +67,8 @@ export function registerReleaseCommands(cli: CAC): void {
   // Deterministic ship-inventory: PRs merged since the previous tag,
   // classified runtime vs. non-runtime. Reuses the same enumeration as
   // release:draft-notes so the two can never disagree on the PR list.
+  // Exit contract (full text: the rangeCutSignal JSDoc in release/range.ts):
+  // exit 3 = a cut backstop is crossed — close the train.
   cli
     .command(
       'release:range',

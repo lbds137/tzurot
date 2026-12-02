@@ -8,7 +8,14 @@ vi.mock('./github-prs.js', () => ({
   DEFAULT_BASE_BRANCH: 'develop',
 }));
 
-import { releaseRange, formatRangeReport, classifyPr, isNonRuntimeFile } from './range.js';
+import {
+  releaseRange,
+  formatRangeReport,
+  classifyPr,
+  isNonRuntimeFile,
+  rangeCutSignal,
+  RELEASE_RANGE_EXIT_OVER_THRESHOLD,
+} from './range.js';
 import {
   discoverPrevTag,
   tagTimestamp,
@@ -21,6 +28,18 @@ const mockedDiscoverPrevTag = vi.mocked(discoverPrevTag);
 const mockedTagTimestamp = vi.mocked(tagTimestamp);
 const mockedListMergedPrsSince = vi.mocked(listMergedPrsSince);
 const mockedCountRangeChangedFiles = vi.mocked(countRangeChangedFiles);
+
+const RUNTIME_FILE = 'services/bot-client/src/index.ts';
+
+/** Build `n` runtime-classified PRs with distinct numbers, titles and merge times. */
+function prsOf(n: number): MergedPr[] {
+  return Array.from({ length: n }, (_, i) => ({
+    number: i + 1,
+    title: `feat: pr ${i + 1}`,
+    mergedAt: new Date(Date.UTC(2026, 3, 22) + i * 60_000).toISOString(),
+    files: [RUNTIME_FILE],
+  }));
+}
 
 describe('isNonRuntimeFile', () => {
   it('excludes files under the tooling/test-support packages', () => {
@@ -116,7 +135,7 @@ describe('formatRangeReport', () => {
       },
     ];
 
-    const report = formatRangeReport(prs, baseOptions);
+    const { report } = formatRangeReport(prs, baseOptions);
     const lines = report.split('\n');
 
     expect(lines[0]).toBe('Range: v3.0.0-beta.103 (2026-04-22T10:00:00Z) → develop');
@@ -130,7 +149,7 @@ describe('formatRangeReport', () => {
   });
 
   it('renders an empty-range report with zero counts and no PR lines', () => {
-    const report = formatRangeReport([], baseOptions);
+    const { report } = formatRangeReport([], baseOptions);
     const lines = report.split('\n');
     expect(lines[0]).toBe('Range: v3.0.0-beta.103 (2026-04-22T10:00:00Z) → develop');
     expect(lines.some(l => l.startsWith('#'))).toBe(false);
@@ -138,10 +157,10 @@ describe('formatRangeReport', () => {
   });
 
   it('uses the singular noun for a one-PR range', () => {
-    const report = formatRangeReport(
-      [{ number: 1, title: 'feat: x', mergedAt: '2026-04-22T11:00:00Z', files: ['services/a.ts'] }],
-      baseOptions
-    );
+    const prs: MergedPr[] = [
+      { number: 1, title: 'feat: x', mergedAt: '2026-04-22T11:00:00Z', files: ['services/a.ts'] },
+    ];
+    const { report } = formatRangeReport(prs, baseOptions);
     expect(report).toContain('Total: 1 PR — 1 runtime, 0 non-runtime');
   });
 
@@ -153,7 +172,7 @@ describe('formatRangeReport', () => {
       files: ['services/bot-client/src/index.ts'],
     }));
 
-    const report = formatRangeReport(prs, baseOptions);
+    const { report } = formatRangeReport(prs, baseOptions);
     expect(report).toContain('Total: 10 PRs — 10 runtime, 0 non-runtime');
     expect(report).toContain('Runtime count at release-cadence threshold (~10)');
     expect(report).toContain('10-working-posture.md § Ship in bounded units');
@@ -167,7 +186,7 @@ describe('formatRangeReport', () => {
       files: ['services/bot-client/src/index.ts'],
     }));
 
-    const report = formatRangeReport(prs, baseOptions);
+    const { report } = formatRangeReport(prs, baseOptions);
     expect(report).not.toContain('release-cadence threshold');
   });
   it('reports diff size, the axis the runtime count does not measure', () => {
@@ -178,7 +197,7 @@ describe('formatRangeReport', () => {
       { number: 1, title: 'docs: a', mergedAt: '2026-04-22T11:00:00Z', files: ['docs/a.md'] },
     ];
 
-    const report = formatRangeReport(prs, { ...baseOptions, changedFiles: 175 });
+    const { report } = formatRangeReport(prs, { ...baseOptions, changedFiles: 175 });
 
     expect(report).toContain(
       'Diff size: 175 files changed (GitHub stops rendering a diff at 300).'
@@ -194,7 +213,7 @@ describe('formatRangeReport', () => {
       { number: 1, title: 'docs: a', mergedAt: '2026-04-22T11:00:00Z', files: ['docs/a.md'] },
     ];
 
-    const report = formatRangeReport(prs, { ...baseOptions, changedFiles: 250 });
+    const { report } = formatRangeReport(prs, { ...baseOptions, changedFiles: 250 });
 
     expect(report).toContain('review-capacity threshold');
     expect(report).not.toContain('Runtime count at release-cadence threshold');
@@ -204,7 +223,7 @@ describe('formatRangeReport', () => {
     const prs: MergedPr[] = [
       { number: 1, title: 'docs: a', mergedAt: '2026-04-22T11:00:00Z', files: ['docs/a.md'] },
     ];
-    const report = formatRangeReport(prs, { ...baseOptions, changedFiles: 249 });
+    const { report } = formatRangeReport(prs, { ...baseOptions, changedFiles: 249 });
     expect(report).toContain('Diff size: 249 files changed');
     expect(report).not.toContain('review-capacity threshold');
   });
@@ -216,15 +235,78 @@ describe('formatRangeReport', () => {
       { number: 1, title: 'docs: a', mergedAt: '2026-04-22T11:00:00Z', files: ['docs/a.md'] },
     ];
 
-    const report = formatRangeReport(prs, baseOptions);
+    const { report } = formatRangeReport(prs, baseOptions);
 
     expect(report).not.toContain('Diff size:');
     expect(report).not.toContain('review-capacity threshold');
   });
 
   it('prints a zero diff size rather than omitting it — 0 is an answer, undefined is not', () => {
-    const report = formatRangeReport([], { ...baseOptions, changedFiles: 0 });
+    const { report } = formatRangeReport([], { ...baseOptions, changedFiles: 0 });
     expect(report).toContain('Diff size: 0 files changed');
+  });
+});
+
+describe('rangeCutSignal', () => {
+  it('exits 3 with 10 runtime PRs — both backstops at threshold (claim A)', () => {
+    const signal = rangeCutSignal(prsOf(10), 250);
+    expect(signal.overRuntime).toBe(true);
+    expect(signal.overFiles).toBe(true);
+    expect(signal.exit).toBe(RELEASE_RANGE_EXIT_OVER_THRESHOLD);
+  });
+
+  it('exits 3 on the file backstop alone — 2 runtime PRs, 250 files (claim B)', () => {
+    const signal = rangeCutSignal(prsOf(2), 250);
+    expect(signal.overRuntime).toBe(false);
+    expect(signal.overFiles).toBe(true);
+    expect(signal.exit).toBe(RELEASE_RANGE_EXIT_OVER_THRESHOLD);
+  });
+
+  it('exits 0 with 9 runtime PRs and 249 files — both under (claim C)', () => {
+    const signal = rangeCutSignal(prsOf(9), 249);
+    expect(signal.overRuntime).toBe(false);
+    expect(signal.overFiles).toBe(false);
+    expect(signal.exit).toBe(0);
+  });
+
+  it('unmeasured diff skips the file check, not the runtime one (claim D)', () => {
+    const under = rangeCutSignal(prsOf(2), undefined);
+    expect(under.overFiles).toBe(false);
+    expect(under.exit).toBe(0);
+
+    const over = rangeCutSignal(prsOf(11), undefined);
+    expect(over.overRuntime).toBe(true);
+    expect(over.exit).toBe(RELEASE_RANGE_EXIT_OVER_THRESHOLD);
+  });
+
+  it('exits 0 for an empty range (claim E)', () => {
+    expect(rangeCutSignal([], undefined).exit).toBe(0);
+    expect(rangeCutSignal([], 0).exit).toBe(0);
+  });
+
+  it('exits 3 at the runtime boundary alone — 10 runtime PRs, 0 files (runtime axis isolated)', () => {
+    // changedFiles 0 keeps the file axis measured-and-under, so only the
+    // runtime count can trip the exit — pinning the exact 10 boundary the
+    // claims C (9-under) and D (11-over) tests bracket around.
+    const signal = rangeCutSignal(prsOf(10), 0);
+    expect(signal.overRuntime).toBe(true);
+    expect(signal.overFiles).toBe(false);
+    expect(signal.exit).toBe(RELEASE_RANGE_EXIT_OVER_THRESHOLD);
+  });
+
+  it('counts classified runtime PRs only — 9 runtime + 1 docs at 249 files exits 0', () => {
+    // A prs.length comparison would read 10 here and trip the runtime
+    // backstop on a docs-only PR; only the classified runtime count may
+    // drive the signal.
+    const prs: MergedPr[] = [
+      ...prsOf(9),
+      { number: 10, title: 'docs: x', mergedAt: '2026-04-22T23:00:00Z', files: ['docs/x.md'] },
+    ];
+    const signal = rangeCutSignal(prs, 249);
+    expect(signal.exit).toBe(0);
+    expect(signal.runtimeCount).toBe(9);
+    expect(signal.overRuntime).toBe(false);
+    expect(signal.overFiles).toBe(false);
   });
 });
 
@@ -347,5 +429,48 @@ describe('releaseRange', () => {
 
     expect(stderr).toContain('No PRs merged');
     expect(stdout).toContain('Total: 0 PRs — 0 runtime, 0 non-runtime');
+  });
+
+  it('sets exit code 3 past a backstop, with the report already printed', () => {
+    const exitCodeBefore = process.exitCode;
+    try {
+      mockedDiscoverPrevTag.mockReturnValueOnce('v3.0.0-beta.103');
+      mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
+      mockedListMergedPrsSince.mockReturnValueOnce(prsOf(10));
+      mockedCountRangeChangedFiles.mockReturnValueOnce(250);
+
+      releaseRange({});
+
+      // The report still reaches stdout on a tripped exit. Literal 3 pins
+      // the machine-readable contract itself, not just the constant's identity.
+      expect(stdout).toContain('Total: 10 PRs — 10 runtime, 0 non-runtime');
+      expect(stdout).toContain('Runtime count at release-cadence threshold');
+      expect(process.exitCode).toBe(3);
+    } finally {
+      process.exitCode = exitCodeBefore;
+    }
+  });
+
+  it('leaves the exit code untouched under both backstops', () => {
+    const exitCodeBefore = process.exitCode;
+    try {
+      mockedDiscoverPrevTag.mockReturnValueOnce('v3.0.0-beta.103');
+      mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
+      mockedListMergedPrsSince.mockReturnValueOnce([
+        {
+          number: 1,
+          title: 'feat: x',
+          mergedAt: '2026-04-22T11:00:00Z',
+          files: ['services/a.ts'],
+        },
+      ]);
+      mockedCountRangeChangedFiles.mockReturnValueOnce(12);
+
+      releaseRange({});
+
+      expect(process.exitCode).toBe(exitCodeBefore);
+    } finally {
+      process.exitCode = exitCodeBefore;
+    }
   });
 });

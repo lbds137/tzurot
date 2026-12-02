@@ -200,7 +200,7 @@ markdown files (`CURRENT.md`, `README.md`, ...)** — stated as an
 exclusion because most workspace packages are runtime `dependencies` of a
 deployed service, so an allowlist under-counts by default and a new package
 joins the wrong side silently. `pnpm ops release:range` derives the count
-mechanically from this list. A tooling- or docs-only batch dilutes nothing — the second look
+mechanically from this list (exit 3 = a trigger fired). A tooling- or docs-only batch dilutes nothing — the second look
 earns its keep on runtime risk headed for prod — so cut those at convenience.
 The same instinct applies down-stack: one package per rollout PR, one campaign
 slice per PR, fix-forward for a release review's non-blocking finding rather
