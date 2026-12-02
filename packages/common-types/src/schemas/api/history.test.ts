@@ -431,8 +431,9 @@ describe('History API Input Schema Tests', () => {
       expect(result.success).toBe(true);
     });
 
-    it('rejects a missing rowId', () => {
+    it.each([undefined, ''])('rejects missing or empty rowId %j', rowId => {
       const result = EditableMessageResponseSchema.safeParse({
+        rowId,
         content: 'Hello',
         discordMessageIds: ['1'],
         personalityId: 'p-1',

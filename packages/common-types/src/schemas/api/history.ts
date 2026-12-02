@@ -156,7 +156,8 @@ export const MemorySyncBlockReasonSchema = z.enum([
  * deliberately hidden, as with the reasoning lookup).
  */
 export const EditableMessageResponseSchema = z.object({
-  rowId: z.string(),
+  /** History row id; echoed back on edit-check and PATCH as an optimistic-concurrency token. */
+  rowId: z.string().min(1),
   /** The stored reply text, without bot-added footers or DM prefixes. */
   content: z.string(),
   /** Every Discord message id the reply was delivered as, in send order. */

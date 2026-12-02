@@ -1,16 +1,21 @@
 /**
- * Per-row double-click guard for Reroll.
+ * Shared per-row guard for Reroll and Edit Response.
  *
- * One reroll of a given history row at a time: the first click takes a Redis
- * `SET NX` lock keyed by the row, a second click while it is held is refused.
- * The value is the attempt id, so a release only deletes a lock that is still
- * this attempt's own (a lock that expired and was re-taken by a newer attempt
- * is left alone). The TTL matches the longest a tracked job can live, so a
- * lock orphaned by a restart frees itself.
+ * One reroll or edit of a given history row at a time: the caller takes a Redis
+ * `SET NX` lock keyed by the row, and a concurrent reroll or edit while it is
+ * held is refused. The value is the holder token (a reroll attempt id, or an
+ * `EDIT_LOCK_PREFIX`-prefixed token for edits), so a release only deletes a
+ * lock that is still this caller's own (a lock that expired and was re-taken
+ * by a newer holder is left alone). The default TTL matches the longest a
+ * tracked reroll job can live so an orphaned lock frees itself; Edit Response
+ * passes a shorter TTL.
  *
  * Release is read-then-delete, not atomic: a lock that expires between the two
- * calls could delete a newer attempt's lock. That window is the TTL boundary
- * only, and the cost is a missed double-click refusal; not verified under load.
+ * calls could delete a newer holder's lock. Edit Response's shorter TTL makes
+ * that boundary more reachable (e.g. slow multi-chunk Discord edits under rate
+ * limits); the gateway's `rowId` check and conditional
+ * `updateMany({ id, deletedAt: null })` bound the consequence. Not verified
+ * under load.
  */
 
 import type { Redis } from 'ioredis';
@@ -18,6 +23,12 @@ import { TRACKED_JOB_MAX_LIFETIME_MS } from '../JobTracker.js';
 import { REROLL_BOOT_ID } from './rerollInflight.js';
 
 const LOCK_KEY_PREFIX = 'reroll:lock:';
+
+/** Prefix on lock values held by Edit Response so callers can distinguish edits from rerolls. */
+export const EDIT_LOCK_PREFIX = 'edit:';
+
+/** Which command holds a row's guard lock. */
+export type RerollGuardHolder = 'reroll' | 'edit';
 
 function lockKey(rowId: string): string {
   return `${LOCK_KEY_PREFIX}${rowId}`;
@@ -34,9 +45,16 @@ export async function acquireRerollGuard(
   return result === 'OK';
 }
 
-/** True while the row's guard lock is held by an in-flight reroll or edit. */
-export async function isRerollGuardHeld(redis: Redis, rowId: string): Promise<boolean> {
-  return (await redis.get(lockKey(rowId))) !== null;
+/** Who currently holds the row's guard lock, or null when the lock is free. */
+export async function getRerollGuardHolder(
+  redis: Redis,
+  rowId: string
+): Promise<RerollGuardHolder | null> {
+  const holder = await redis.get(lockKey(rowId));
+  if (holder === null) {
+    return null;
+  }
+  return holder.startsWith(EDIT_LOCK_PREFIX) ? 'edit' : 'reroll';
 }
 
 /** How a claim on the row's lock for an attempt came out. */
@@ -81,8 +99,8 @@ export async function releaseRerollGuard(
       await redis.del(lockKey(rowId));
     }
   } catch {
-    // A release that fails leaves the lock to its TTL; the reroll outcome is
-    // already decided, so it must not surface as a second failure.
+    // A release that fails leaves the lock to its TTL; the reroll or edit outcome
+    // is already decided, so it must not surface as a second failure.
   }
 }
 

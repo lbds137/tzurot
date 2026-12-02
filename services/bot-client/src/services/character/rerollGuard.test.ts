@@ -4,13 +4,14 @@ import { TRACKED_JOB_MAX_LIFETIME_MS } from '../JobTracker.js';
 import { createStatefulRerollRedis } from '../../test/mocks/rerollRedis.mock.js';
 import { REROLL_BOOT_ID } from './rerollInflight.js';
 import {
+  EDIT_LOCK_PREFIX,
   REROLL_JOB_RECORD_TTL_MS,
   claimRerollGuardFor,
   deleteRerollJob,
+  getRerollGuardHolder,
   rerollJobHandledBy,
   markRerollJobHandled,
   acquireRerollGuard,
-  isRerollGuardHeld,
   releaseRerollGuard,
   rememberRerollJob,
   takeRerollJob,
@@ -63,14 +64,16 @@ describe('acquireRerollGuard', () => {
   });
 });
 
-describe('isRerollGuardHeld', () => {
-  it('returns true when the lock key exists and false when absent', async () => {
-    const held = fakeRedis({ get: vi.fn().mockResolvedValue('attempt-1') });
+describe('getRerollGuardHolder', () => {
+  it('distinguishes a reroll holder, an edit holder, and an absent lock', async () => {
+    const rerollHeld = fakeRedis({ get: vi.fn().mockResolvedValue('attempt-1') });
+    const editHeld = fakeRedis({ get: vi.fn().mockResolvedValue(`${EDIT_LOCK_PREFIX}1`) });
     const free = fakeRedis({ get: vi.fn().mockResolvedValue(null) });
 
-    await expect(isRerollGuardHeld(held, 'row-1')).resolves.toBe(true);
-    expect(held.get).toHaveBeenCalledWith('reroll:lock:row-1');
-    await expect(isRerollGuardHeld(free, 'row-1')).resolves.toBe(false);
+    await expect(getRerollGuardHolder(rerollHeld, 'row-1')).resolves.toBe('reroll');
+    expect(rerollHeld.get).toHaveBeenCalledWith('reroll:lock:row-1');
+    await expect(getRerollGuardHolder(editHeld, 'row-1')).resolves.toBe('edit');
+    await expect(getRerollGuardHolder(free, 'row-1')).resolves.toBeNull();
   });
 });
 

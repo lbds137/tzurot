@@ -450,6 +450,7 @@ const rowIdSegment = seg.codec('rowId', {
       const hex = value.replaceAll('-', '');
       return `~${Buffer.from(hex, 'hex').toString('base64url')}`;
     }
+    // Non-UUID ids pass through raw (test fixtures); defineCustomIdFamily enforces the 100-char ceiling.
     return value;
   },
   decode(raw: string): string | undefined {

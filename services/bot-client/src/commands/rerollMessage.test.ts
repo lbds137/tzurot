@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   check: vi.fn(),
   resolveMessageCharacterOrReply: vi.fn(),
   acquireRerollGuard: vi.fn(),
+  getRerollGuardHolder: vi.fn(),
   releaseRerollGuard: vi.fn(),
   submitRerollTurn: vi.fn(),
   loadPersonalityStrict: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock('../utils/gatewayClients.js', () => ({
 }));
 vi.mock('../services/character/rerollGuard.js', () => ({
   acquireRerollGuard: mocks.acquireRerollGuard,
+  getRerollGuardHolder: mocks.getRerollGuardHolder,
   releaseRerollGuard: mocks.releaseRerollGuard,
 }));
 vi.mock('../services/character/rerollTurn.js', () => ({
@@ -66,6 +68,7 @@ beforeEach(() => {
   });
   mocks.check.mockResolvedValue({ ok: true, data: preflight });
   mocks.acquireRerollGuard.mockResolvedValue(true);
+  mocks.getRerollGuardHolder.mockResolvedValue('reroll');
   mocks.loadPersonalityStrict.mockResolvedValue({ id: 'pers-1' });
   mocks.submitRerollTurn.mockResolvedValue({ kind: 'submitted', attemptId: 'x' });
 });
@@ -105,6 +108,18 @@ describe('Reroll context-menu command', () => {
     await rerollMessageCommand.execute(makeInteraction());
 
     expect(lastReply()).toContain('already being rerolled');
+    expect(mocks.submitRerollTurn).not.toHaveBeenCalled();
+    expect(mocks.releaseRerollGuard).not.toHaveBeenCalled();
+  });
+
+  it('refuses with the currently-editing message when an edit holds the guard', async () => {
+    mocks.acquireRerollGuard.mockResolvedValue(false);
+    mocks.getRerollGuardHolder.mockResolvedValue('edit');
+
+    await rerollMessageCommand.execute(makeInteraction());
+
+    expect(mocks.getRerollGuardHolder).toHaveBeenCalledWith({ tag: 'redis' }, 'row-1');
+    expect(lastReply()).toContain('currently being edited');
     expect(mocks.submitRerollTurn).not.toHaveBeenCalled();
     expect(mocks.releaseRerollGuard).not.toHaveBeenCalled();
   });

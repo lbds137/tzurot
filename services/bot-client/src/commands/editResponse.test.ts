@@ -342,6 +342,55 @@ describe('Edit Response — open', () => {
     );
   });
 
+  it('refuses to open the modal with the already-editing message when an edit holds the row lock', async () => {
+    lockStore.set('reroll:lock:row-1', 'edit:attempt-1');
+    mocks.getEditableMessage.mockResolvedValue({
+      ok: true,
+      data: {
+        rowId: 'row-1',
+        content: 'stored reply',
+        discordMessageIds: ['m1'],
+        personalityId: 'p1',
+        memorySync: { kind: 'sync' },
+      },
+    });
+    const interaction = openInteraction({});
+
+    await editResponse.execute(interaction as never);
+
+    expect(interaction.showModal).not.toHaveBeenCalled();
+    expect(interaction.reply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: expect.stringContaining('already being edited'),
+        flags: MessageFlags.Ephemeral,
+      })
+    );
+  });
+
+  it('fails closed with the lock-unavailable message when Redis throws on modal open', async () => {
+    mocks.getEditableMessage.mockResolvedValue({
+      ok: true,
+      data: {
+        rowId: 'row-1',
+        content: 'stored reply',
+        discordMessageIds: ['m1'],
+        personalityId: 'p1',
+        memorySync: { kind: 'sync' },
+      },
+    });
+    mocks.redisGet.mockRejectedValueOnce(new Error('redis down'));
+    const interaction = openInteraction({});
+
+    await editResponse.execute(interaction as never);
+
+    expect(interaction.showModal).not.toHaveBeenCalled();
+    const { content } = interaction.reply.mock.calls[0][0] as { content: string };
+    expect(content).toContain(
+      "Couldn't check whether this reply is currently being updated. Please try again in a moment."
+    );
+    expect(content).not.toContain("Couldn't load the response");
+  });
+
   it('replies with a classified failure and no modal when the lookup throws', async () => {
     mocks.getEditableMessage.mockRejectedValue(new Error('gateway down'));
     const interaction = openInteraction({});
@@ -972,6 +1021,19 @@ describe('Edit Response — submit', () => {
     expect(lastReply(interaction)).toContain('Something went wrong editing the response.');
   });
 
+  it('tells the user to reopen the editor for a legacy 2-segment submit custom id', async () => {
+    const { interaction } = modalInteraction('new', [chunk('m1', 'old')]);
+    interaction.customId = 'edit-response::submit::chan-1::m1';
+
+    await handleModal(interaction as never);
+
+    expect(mocks.checkEditAssistantMessage).not.toHaveBeenCalled();
+    expect(mocks.editAssistantMessage).not.toHaveBeenCalled();
+    expect(lastReply(interaction)).toContain(
+      'This edit dialog is out of date. Open Edit Response again to edit the reply.'
+    );
+  });
+
   it('refuses without creating a webhook when the channel is not webhook-capable', async () => {
     mocks.checkEditAssistantMessage.mockResolvedValue(okLookup(['m1']));
     const { interaction } = modalInteraction('new', [chunk('m1', 'old')], {
@@ -1241,6 +1303,56 @@ describe('Edit Response — submit', () => {
     expect(lockStore.get('reroll:lock:row-1')).toBe('reroll-attempt-1');
   });
 
+  it('refuses submit with the already-editing message when another edit holds the row lock', async () => {
+    lockStore.set('reroll:lock:row-1', 'edit:other-attempt');
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    const { interaction, channel } = modalInteraction('new', [chunk('m1', 'old')]);
+
+    await handleModal(interaction as never);
+
+    expect(lastReply(interaction)).toContain('already being edited');
+    expect(mocks.checkEditAssistantMessage).not.toHaveBeenCalled();
+    expect(channel.messages.fetch).not.toHaveBeenCalled();
+    expect(wh.editMessage).not.toHaveBeenCalled();
+    expect(mocks.editAssistantMessage).not.toHaveBeenCalled();
+    expect(lockStore.get('reroll:lock:row-1')).toBe('edit:other-attempt');
+  });
+
+  it('falls back to the generic busy message when the lock expires between SET NX and GET', async () => {
+    mocks.redisSet.mockResolvedValueOnce(null);
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    const { interaction, channel } = modalInteraction('new', [chunk('m1', 'old')]);
+
+    await handleModal(interaction as never);
+
+    expect(lastReply(interaction)).toContain(
+      'This reply is currently being updated. Try again in a moment.'
+    );
+    expect(mocks.checkEditAssistantMessage).not.toHaveBeenCalled();
+    expect(channel.messages.fetch).not.toHaveBeenCalled();
+    expect(wh.editMessage).not.toHaveBeenCalled();
+    expect(mocks.editAssistantMessage).not.toHaveBeenCalled();
+  });
+
+  it('fails closed with the lock-unavailable message when Redis throws on submit', async () => {
+    mocks.redisSet.mockRejectedValueOnce(new Error('redis down'));
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    const { interaction, channel } = modalInteraction('new', [chunk('m1', 'old')]);
+
+    await handleModal(interaction as never);
+
+    expect(lastReply(interaction)).toContain(
+      "Couldn't check whether this reply is currently being updated. Please try again in a moment."
+    );
+    expect(mocks.checkEditAssistantMessage).not.toHaveBeenCalled();
+    expect(channel.messages.fetch).not.toHaveBeenCalled();
+    expect(wh.editMessage).not.toHaveBeenCalled();
+    expect(mocks.editAssistantMessage).not.toHaveBeenCalled();
+  });
+
   it('does not acquire the row lock on a blank submission', async () => {
     const { interaction } = modalInteraction('   ', [chunk('m1', 'old')]);
 
@@ -1289,6 +1401,7 @@ describe('Edit Response — submit', () => {
     expect(lastReply(interaction)).toContain(
       "the reply had already changed, so your edit couldn't be saved"
     );
+    expect(lastReply(interaction)).toContain('Open Edit Response again');
     expect(regenMock).not.toHaveBeenCalled();
     expect(lockStore.has('reroll:lock:row-1')).toBe(false);
   });
