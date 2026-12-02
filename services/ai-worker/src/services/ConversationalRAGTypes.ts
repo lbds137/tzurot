@@ -124,6 +124,8 @@ export interface MemoryDocument {
      *  lines in `MemoryFormatter`. */
     supersession?: {
       superseded: true;
+      /** Pre-penalty head-chunk similarity score preserved for diagnostics and penalty calibration. */
+      originalScore?: number;
       replacements: {
         id: string;
         statement: string;

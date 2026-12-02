@@ -17,6 +17,8 @@ import type { SimilarFact, LinkedFact } from './extraction/FactStore.js';
 import type { EpisodeSupersessionMatch } from './episodeSupersession.js';
 import { mapQueryResultToDocument } from '../utils/memoryUtils.js';
 import { renderSplitNoteBody } from './prompt/MemoryNoteSplitRender.js';
+import { FACT_BUDGET_MAX_FRACTION, selectFacts } from './factBudget.js';
+import { formatSingleFact, getFactsWrapperOverheadText } from './prompt/MemoryFormatter.js';
 
 const { mockLogger } = vi.hoisted(() => ({
   mockLogger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -1266,6 +1268,7 @@ describe('retrieveMemoriesAndFacts — episode supersession filtering', () => {
     expect(result.memories[1]?.metadata?.score).toBeCloseTo(0.65, 5);
     expect(result.memories[1]?.metadata?.supersession).toEqual({
       superseded: true,
+      originalScore: 0.85,
       replacements: [],
     });
   });
@@ -1469,5 +1472,84 @@ describe('retrieveMemoriesAndFacts — episode supersession filtering', () => {
       { memoryLimit: 5 }
     );
     expect(memoryRetriever.stampRetrievedMemories).not.toHaveBeenCalled();
+  });
+
+  it('places surfaced replacements immediately after reserved facts and ahead of non-reserved similarity facts so a tight selectFacts budget retains them', async () => {
+    setFlag(true);
+    const memoryRetriever = {
+      retrieveRelevantMemories: vi.fn().mockResolvedValue({
+        memories: [
+          { pageContent: 'old Monster episode', metadata: { id: MEM_DROPPED, score: 0.64 } },
+          { pageContent: 'clean memory', metadata: { id: MEM_CLEAN_1, score: 0.62 } },
+        ],
+        freshModeEnabled: false,
+        personaId: 'persona-1',
+      }),
+      stampRetrievedMemories: vi.fn(),
+    } as unknown as MemoryRetriever;
+    const surfacedReplacement = {
+      id: 'fact-quit-monster',
+      statement: '{user} quit drinking Monster energy drinks',
+      personalityId: 'personality-1',
+      personalityName: 'Nova',
+    };
+    const reservedFact: SimilarFact = {
+      id: 'fact-reserved',
+      statement: '{user} prefers herbal tea in the evening',
+      entityTags: [],
+      similarity: 0,
+      isLocked: true,
+      tier: 'observed',
+      reserved: true,
+      personalityId: 'personality-1',
+      personalityName: 'Nova',
+    };
+    const similarityFacts: SimilarFact[] = Array.from({ length: 8 }, (_, i) => ({
+      id: `fact-sim-${i}`,
+      statement: `{user} enjoys hiking trail number ${i + 1} on sunny weekends`,
+      entityTags: [],
+      similarity: 0.85 - i * 0.02,
+      isLocked: false,
+      tier: 'observed',
+      personalityId: 'personality-1',
+      personalityName: 'Nova',
+    }));
+    const factRetriever = {
+      retrieveFacts: vi.fn().mockResolvedValue([reservedFact, ...similarityFacts]),
+      retrieveEpisodeSupersessions: vi.fn().mockResolvedValue([
+        {
+          memoryId: MEM_DROPPED,
+          status: 'superseded',
+          matchSimilarity: 0.78,
+          activeReplacement: surfacedReplacement,
+        },
+      ]),
+    };
+
+    const result = await retrieveMemoriesAndFacts({
+      memoryRetriever,
+      factRetriever: factRetriever as never,
+      personality: { id: 'personality-1', slug: 'nova' } as never,
+      searchQuery: 'energy drinks',
+      context: {} as never,
+      configOverrides: { memoryLimit: 2, memoryScoreThreshold: 0.5 } as never,
+    });
+
+    expect(result.facts.map(f => f.id)).toEqual([
+      'fact-reserved',
+      'fact-quit-monster',
+      ...similarityFacts.map(f => f.id),
+    ]);
+
+    const names = { subjectName: 'Alice', personalityName: 'Nova' };
+    const countTokens = (text: string): number => Math.ceil(text.length / 4);
+    const twoFactTokens =
+      countTokens(getFactsWrapperOverheadText(names.subjectName)) +
+      countTokens(formatSingleFact(result.facts[0]!, names)) +
+      countTokens(formatSingleFact(result.facts[1]!, names));
+    const tightMemoryBudget = Math.ceil((twoFactTokens + 1) / FACT_BUDGET_MAX_FRACTION);
+
+    const { selectedFacts } = selectFacts(result.facts, tightMemoryBudget, countTokens, names);
+    expect(selectedFacts.map(f => f.id)).toEqual(['fact-reserved', 'fact-quit-monster']);
   });
 });
