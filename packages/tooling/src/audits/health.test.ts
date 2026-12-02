@@ -521,8 +521,12 @@ describe('runHealth', () => {
 
     let scratch: string;
 
-    beforeEach(() => {
-      scratch = mkdtempSync(path.join(tmpdir(), 'health-deletion-redaction-'));
+    /**
+     * The whole fixture chain behind the redaction tests, parameterized only by
+     * the ruleset detail payload — the MEDIUM-arm test swaps in a detail that
+     * carries a bypass actor, everything else is identical.
+     */
+    function installSubprocessMock(rulesetDetail: string): void {
       vi.mocked(execFileSync).mockImplementation((cmd, args) => {
         const argv = args as string[];
         if (cmd === 'git') {
@@ -536,15 +540,21 @@ describe('runHealth', () => {
             return JSON.stringify({ data: { repository: { deleteBranchOnMerge: true } } });
           }
           if (argv[1] === 'repos/{owner}/{repo}/rulesets') return '1\n';
-          if (argv[1] === 'repos/{owner}/{repo}/rulesets/1') return DELETION_RULESET_DETAIL;
+          if (argv[1] === 'repos/{owner}/{repo}/rulesets/1') return rulesetDetail;
           return '1\n';
         }
         return summaryLine(argv[1], 'ok');
       });
+    }
+
+    beforeEach(() => {
+      scratch = mkdtempSync(path.join(tmpdir(), 'health-deletion-redaction-'));
+      installSubprocessMock(DELETION_RULESET_DETAIL);
     });
 
     afterEach(() => {
       rmSync(scratch, { recursive: true, force: true });
+      vi.unstubAllEnvs();
     });
 
     function consoleOutput(): string {
@@ -583,9 +593,54 @@ describe('runHealth', () => {
       const output = consoleOutput();
       expect(output).toContain('delete_branch_on_merge: true');
       expect(output).not.toContain(BOOL_WITHHELD);
+      // The finding messages render unredacted on a private destination too —
+      // a regression that always redacts reddens here, not only on the
+      // publicLog: true arm.
+      expect(output).toContain(CRITICAL_FRAGMENT);
+      expect(output).toContain(HIGH_FRAGMENT);
       const markdown = readFileSync(reportFile, 'utf-8');
       expect(markdown).toContain('delete_branch_on_merge: true');
       expect(markdown).not.toContain(BOOL_WITHHELD);
+    });
+
+    it('pins the env fallback wiring: no options.publicLog + GITHUB_ACTIONS=true resolves public and the notice renders', () => {
+      // The option is deliberately ABSENT — this pins the
+      // `options.publicLog ?? resolvePublicLog(process.env)` wiring at the
+      // runHealth tier, not the formatter's own gate (pinned above).
+      vi.stubEnv('GITHUB_ACTIONS', 'true');
+
+      runHealth({ noFail: true });
+
+      const output = consoleOutput();
+      expect(output).toContain(BOOL_WITHHELD);
+      expect(output).not.toContain('delete_branch_on_merge: true');
+    });
+
+    it('publicLog: true — a MEDIUM finding (main carries a bypass actor) keeps its severity public but its message withheld', () => {
+      // Same fixture chain, but the ruleset covering main now lists a bypass
+      // actor: main becomes fully-bypassable-with-bypass-actors, so
+      // evaluateRepoSettings adds the MEDIUM finding beside CRITICAL and HIGH.
+      installSubprocessMock(
+        JSON.stringify({
+          id: 1,
+          enforcement: 'active',
+          target: 'branch',
+          conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } },
+          rules: [{ type: 'deletion' }],
+          bypass_actors: [{ actor_id: 7, actor_type: 'Team', bypass_mode: 'always' }],
+        })
+      );
+
+      runHealth({ noFail: true, publicLog: true });
+
+      const output = consoleOutput();
+      // The severity word is public; the MEDIUM message is maintainer-only.
+      expect(output).toContain('MEDIUM');
+      expect(output).not.toContain('an admin-privileged delete passes straight through it');
+      // The per-branch line for main still renders (public ruleset facts).
+      expect(output).toContain(
+        'main: deletion rule present but fully bypassable (ruleset has bypass actors)'
+      );
     });
   });
 

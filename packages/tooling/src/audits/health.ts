@@ -321,6 +321,8 @@ export function runHealth(
   // (REST withholds the field unauthenticated; ruleset facts ARE public —
   // probed for TASK-1621), so on a public log the formatter replaces them with
   // the withheld notice — the same `publicLog` gate as the advisory block.
+  // The severities stay public, so the bool is inferable whenever a branch is
+  // deletion-reachable — accepted deliberately, alarm over secrecy.
   emit('');
   emit('### Repo deletion safety (report-only)');
   emit(formatRepoSettingsReport(collectRepoSettings(), publicLog));

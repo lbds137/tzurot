@@ -614,9 +614,16 @@ function requiredChecksLines(surface: RequiredChecksSurface): string[] {
  * value and the deletion-safety finding messages — is replaced with the
  * withheld notice, while the ruleset-derived facts (per-branch state lines,
  * required-check contexts) stay public.
+ *
+ * The redaction is INFERABLE, not complete: a public `🚨 CRITICAL` severity
+ * plus the public per-branch lines determine `delete_branch_on_merge` whenever
+ * a branch is deletion-reachable. Accepted deliberately (owner ruling) so the
+ * alarm survives — the ruling's date lives in the commit/PR record.
  */
 export function formatRepoSettingsReport(surface: RepoSettingsSurface, publicLog = false): string {
   if (!surface.available) {
+    // The reason is gh's own FIRST stderr line (auth/rate-limit hints), assumed
+    // non-sensitive; revisit if describeGhFailure ever includes repo data.
     return `⚠️  Repo deletion-safety settings: unavailable (${surface.reason})`;
   }
 
@@ -662,6 +669,9 @@ export function formatRepoSettingsReport(surface: RepoSettingsSurface, publicLog
     '',
     // Severity + count stay public; the message itself is maintainer-only
     // detail (the CRITICAL message asserts the withheld boolean's value).
+    // Redacting ALL finding messages — not only the bool-dependent CRITICAL
+    // one — is DELIBERATE: per-message severity classification would be a
+    // maintenance trap, and the HIGH/MEDIUM content is public-derived anyway.
     ...surface.findings.map(f =>
       publicLog
         ? `  ${SEVERITY_ICON[f.severity]} ${f.severity}: ${WITHHELD_ON_PUBLIC_LOG}`
