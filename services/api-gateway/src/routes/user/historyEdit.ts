@@ -14,6 +14,7 @@
 import { type Response, type RequestHandler } from 'express';
 import type { z } from 'zod';
 import type { Prisma } from '@tzurot/common-types/services/prisma';
+import { API_ERROR_SUBCODE } from '@tzurot/common-types/constants/error';
 import { MessageRole } from '@tzurot/common-types/constants/message';
 import {
   EditableMessageResponseSchema,
@@ -108,6 +109,14 @@ export function resolveRequest(
   return { messageId, ownerScope, ownerAccess };
 }
 
+/** A 409 carrying the machine-readable subcode the bot branches on when the row moved on. */
+function sendRowChangedConflict(res: Response): void {
+  sendError(res, {
+    ...ErrorResponses.conflict('The reply changed since the edit began'),
+    code: API_ERROR_SUBCODE.ROW_CHANGED,
+  });
+}
+
 /**
  * The editable payload for `row`, with the memory plan made against the real
  * stored texts (and `newReply` when given).
@@ -119,10 +128,11 @@ async function buildEditablePayload(
 ): Promise<z.infer<typeof EditableMessageResponseSchema>> {
   const plan = await planExchangeMemorySync(prisma, row, newReply);
   return {
+    rowId: row.id,
     content: row.content,
     discordMessageIds: row.discordMessageId,
     personalityId: row.personalityId,
-    // Row ids stay server-side: only the kind (and block reason) cross the wire.
+    // Memory row ids stay server-side: only the kind (and block reason) cross the wire.
     memorySync: plan.kind === 'blocked' ? plan : { kind: plan.kind },
   };
 }
@@ -172,6 +182,10 @@ export const handleCheckEditAssistantMessage = (deps: RouteDeps): RequestHandler
       sendError(res, ErrorResponses.notFound(NOT_FOUND_RESOURCE));
       return;
     }
+    if (row.id !== parsed.data.rowId) {
+      sendRowChangedConflict(res);
+      return;
+    }
 
     sendContractSuccess(
       res,
@@ -195,12 +209,16 @@ export const handleEditAssistantMessage = (deps: RouteDeps): RequestHandler => {
       sendZodError(res, parsed.error);
       return;
     }
-    const { content, discordMessageIds } = parsed.data;
+    const { content, discordMessageIds, rowId: expectedRowId } = parsed.data;
 
     // Authorization is re-checked here, not inherited from an earlier GET.
     const row = await findEditableRow(prisma, resolved.messageId, resolved.ownerScope);
     if (row === null) {
       sendError(res, ErrorResponses.notFound(NOT_FOUND_RESOURCE));
+      return;
+    }
+    if (row.id !== expectedRowId) {
+      sendRowChangedConflict(res);
       return;
     }
 
@@ -214,10 +232,10 @@ export const handleEditAssistantMessage = (deps: RouteDeps): RequestHandler => {
       return;
     }
 
-    // Same semantics as ConversationSyncService.updateMessageContent, plus the
-    // chunk-id list, which may have grown or shrunk with the edit.
-    await prisma.conversationHistory.update({
-      where: { id: row.id },
+    // Conditional on the row still being live: a concurrent reroll commit that
+    // soft-deleted it leaves count 0 and returns ROW_CHANGED without syncing memory.
+    const updated = await prisma.conversationHistory.updateMany({
+      where: { id: row.id, deletedAt: null },
       data: {
         content,
         tokenCount: countTextTokens(content),
@@ -225,6 +243,10 @@ export const handleEditAssistantMessage = (deps: RouteDeps): RequestHandler => {
         discordMessageId: discordMessageIds,
       },
     });
+    if (updated.count !== 1) {
+      sendRowChangedConflict(res);
+      return;
+    }
 
     // The history row is the source of truth and is already saved; a memory
     // failure must not turn a completed edit into an error.

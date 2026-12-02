@@ -121,6 +121,15 @@ describe('extractTrailingFooter', () => {
     );
   });
 
+  it('drops a TTS notice line even when its body overlaps the piggyback note pattern', () => {
+    const overlappingNotice =
+      '-# ⚠️ z.ai/glm-5.3-flash is temporarily unavailable, so a fallback free model answered.';
+
+    expect(extractTrailingFooter(`Reply\n${MODEL_LINE}\n${overlappingNotice}`)).toBe(
+      `\n${MODEL_LINE}`
+    );
+  });
+
   it('returns the maximal footer unchanged: auto-badged model line plus every mode line', () => {
     // Pins one-line-per-kind: the largest footer the sender emits must survive
     // the kind-dedupe intact, so a future kind collision fails here. Line order
@@ -237,6 +246,13 @@ describe('stripTrailingFooter known limit', () => {
 
     expect(stripTrailingFooter(text)).toBe(text);
     expect(endsInFooter(text)).toBe(false);
+  });
+
+  it('stops at a notice-only block separated by blank lines between footer copies (known limit)', () => {
+    const text = `Reply\n${MODEL_LINE}\n\n-# ⚠️ notice\n\n${MODEL_LINE}`;
+
+    expect(stripTrailingFooter(text)).toBe(`Reply\n${MODEL_LINE}\n\n-# ⚠️ notice`);
+    expect(endsInFooter(text)).toBe(true);
   });
 });
 

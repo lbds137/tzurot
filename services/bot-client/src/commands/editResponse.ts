@@ -16,6 +16,7 @@
  * and acks through `showModalWithTimeoutCatch`. The submit defers first.
  */
 
+import { randomUUID } from 'node:crypto';
 import {
   ApplicationCommandType,
   ContextMenuCommandBuilder,
@@ -24,7 +25,14 @@ import {
   type ModalSubmitInteraction,
 } from 'discord.js';
 import { EDIT_RESPONSE_MAX_CONTENT_LENGTH } from '@tzurot/common-types/constants/discord';
+import { API_ERROR_SUBCODE } from '@tzurot/common-types/constants/error';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { redis } from '../redis.js';
+import {
+  acquireRerollGuard,
+  isRerollGuardHeld,
+  releaseRerollGuard,
+} from '../services/character/rerollGuard.js';
 import { defineContextMenuCommand } from '../utils/defineCommand.js';
 import { clientsFor } from '../utils/gatewayClients.js';
 import { EditResponseCustomIds } from '../utils/customIds.js';
@@ -54,6 +62,8 @@ const logger = createLogger('edit-response');
 
 const MODAL_PREFIX = 'edit-response';
 const CONTENT_INPUT_ID = 'content';
+/** Short self-healing TTL for the per-row lock held during an edit submit. */
+const EDIT_LOCK_TTL_MS = 60_000;
 
 const NOT_YOURS_MESSAGE = "This isn't one of your character replies.";
 const TOO_LONG_MESSAGE = 'This response is too long to edit here.';
@@ -62,20 +72,28 @@ const EMPTY_MESSAGE = 'The response cannot be empty.';
 const NO_CHANGES_MESSAGE = 'No changes to save.';
 const FOOTER_HINT_MESSAGE =
   'Your saved response ends in a copy of the footer; delete it and submit again to fix a doubled footer.';
+const REROLLING_NOW_MESSAGE = 'This reply is being rerolled right now. Try again once it finishes.';
+const ROW_CHANGED_MESSAGE =
+  'This reply was rerolled or changed while you were editing it. Open Edit Response again to edit the current text.';
 const DONE_MESSAGE = 'Response edited.';
 const PARTIAL_DONE_MESSAGE = "Response edited, but part of it couldn't be updated on Discord.";
 const GENERIC_FAILURE_MESSAGE = 'Something went wrong editing the response.';
 const SAVE_FAILED_MESSAGE =
   "The message was edited on Discord, but the change couldn't be saved, so the character may not remember it.";
+const ROW_CHANGED_SAVE_FAILED_MESSAGE =
+  "The message was edited on Discord, but the reply had already changed, so your edit couldn't be saved.";
 const MEMORY_FAILED_MESSAGE =
   "The message was edited, but the character's memory couldn't be updated to match.";
 const PARTIAL_MEMORY_FAILED_MESSAGE =
   "The message was edited, but part of it couldn't be updated on Discord, and the character's memory couldn't be updated to match.";
 
 /** Failure arm of a gateway result, rendered as the honest user-facing spec. */
-function readFailureSpec(result: { status?: number }): MessageSpec {
+function readFailureSpec(result: { status?: number; code?: string }): MessageSpec {
   if (result.status === 404) {
     return CATALOG.error.validation(NOT_YOURS_MESSAGE);
+  }
+  if (result.status === 409 && result.code === API_ERROR_SUBCODE.ROW_CHANGED) {
+    return CATALOG.error.validation(ROW_CHANGED_MESSAGE);
   }
   return classifyGatewayFailure(result, 'response', { operation: 'read' });
 }
@@ -91,9 +109,14 @@ function noChangesReply(storedContent: string): string {
     : NO_CHANGES_MESSAGE;
 }
 
-function buildEditModal(channelId: string, messageId: string, content: string): ModalBuilder {
+function buildEditModal(
+  channelId: string,
+  messageId: string,
+  rowId: string,
+  content: string
+): ModalBuilder {
   return buildToolkitModal({
-    customId: EditResponseCustomIds.submit(channelId, messageId),
+    customId: EditResponseCustomIds.submit(channelId, messageId, rowId),
     title: 'Edit Response',
     items: [
       {
@@ -118,34 +141,42 @@ function outcomeSpec(memoryKind: string, partial: boolean): MessageSpec {
   return CATALOG.success.done(partial ? PARTIAL_DONE_MESSAGE : DONE_MESSAGE);
 }
 
-async function handleSubmit(interaction: ModalSubmitInteraction): Promise<void> {
-  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+interface VoiceRegenPayload {
+  hadVoice: boolean;
+  partial: boolean;
+  messageId: string;
+  lastChunkId: string | undefined;
+  target: Extract<EditTarget, { kind: 'webhook' | 'dm' }>;
+  channelId: string;
+}
 
-  const parsed = EditResponseCustomIds.parse(interaction.customId);
-  if (parsed?.action !== 'submit') {
-    await replySpecSafe(interaction, CATALOG.error.validation(GENERIC_FAILURE_MESSAGE));
-    return;
+/**
+ * Runs the check → Discord edit → history PATCH sequence while the caller holds
+ * `reroll:lock:<rowId>`. Returns the voice-regen payload on success so the
+ * caller can fire regen AFTER releasing the row lock.
+ */
+async function submitLockedEdit(
+  interaction: ModalSubmitInteraction,
+  input: {
+    channelId: string;
+    messageId: string;
+    rowId: string;
+    raw: string;
+    newText: string;
   }
-  const { channelId, messageId } = parsed;
-
-  // A footer pasted from the live message is not reply text: strip it before the
-  // empty check, so a footer-only submission counts as empty.
-  const raw = interaction.fields.getTextInputValue(CONTENT_INPUT_ID);
-  const newText = stripTrailingFooter(raw);
-  if (newText.trim().length === 0) {
-    await replySpec(interaction, CATALOG.error.validation(EMPTY_MESSAGE));
-    return;
-  }
-
+): Promise<VoiceRegenPayload | null> {
+  const { channelId, messageId, rowId, raw, newText } = input;
   const { userClient } = clientsFor(interaction);
 
-  // Authoritative auth AND the memory check, in one gateway call before any
-  // Discord mutation: the gateway plans against the real stored texts and the
-  // new reply.
-  const lookup = await userClient.checkEditAssistantMessage(messageId, { content: newText });
+  // Authoritative auth, row-version check, AND memory check in one gateway call
+  // before any Discord mutation.
+  const lookup = await userClient.checkEditAssistantMessage(messageId, {
+    content: newText,
+    rowId,
+  });
   if (!lookup.ok) {
     await replySpec(interaction, readFailureSpec(lookup));
-    return;
+    return null;
   }
   const { discordMessageIds, personalityId, memorySync } = lookup.data;
 
@@ -157,20 +188,20 @@ async function handleSubmit(interaction: ModalSubmitInteraction): Promise<void> 
   // differs from what is stored.
   if (raw === lookup.data.content || newText === lookup.data.content) {
     await replySpec(interaction, CATALOG.error.validation(noChangesReply(lookup.data.content)));
-    return;
+    return null;
   }
 
   // Memory must be able to follow the edit; refuse before Discord is touched.
   const refusal = memoryPreflightMessage(memorySync);
   if (refusal !== null) {
     await replySpec(interaction, CATALOG.error.validation(refusal));
-    return;
+    return null;
   }
 
   const live = await fetchLiveChunks(interaction.client, channelId, discordMessageIds);
   if (live === null) {
     await replySpec(interaction, CATALOG.error.validation(CANT_EDIT_MESSAGE));
-    return;
+    return null;
   }
 
   // Read BEFORE the edit clears the attachment (discordEdit's `clear` mode):
@@ -180,7 +211,7 @@ async function handleSubmit(interaction: ModalSubmitInteraction): Promise<void> 
   const resolved = await resolveTarget(live.channel, live.chunks, personalityId, channelId);
   if (resolved === null) {
     await replySpec(interaction, CATALOG.error.validation(CANT_EDIT_MESSAGE));
-    return;
+    return null;
   }
 
   const footer = extractTrailingFooter(live.chunks[live.chunks.length - 1].content);
@@ -190,26 +221,32 @@ async function handleSubmit(interaction: ModalSubmitInteraction): Promise<void> 
   if (!applied.ok) {
     const message = applied.reason === 'uneditable' ? CANT_EDIT_MESSAGE : GENERIC_FAILURE_MESSAGE;
     await replySpec(interaction, CATALOG.error.validation(message));
-    return;
+    return null;
   }
 
   // The first stored chunk is never deleted, so it stays a valid route key.
   const saved = await userClient.editAssistantMessage(discordMessageIds[0], {
     content: newText,
     discordMessageIds: applied.messageIds,
+    rowId,
   });
   if (!saved.ok) {
     logger.warn(
-      { messageId, status: saved.status },
+      { messageId, rowId, status: saved.status, code: saved.code },
       'Discord edited but the history update failed'
     );
-    await replySpec(interaction, CATALOG.error.validation(SAVE_FAILED_MESSAGE));
-    return;
+    const saveErrorMessage =
+      saved.status === 409 && saved.code === API_ERROR_SUBCODE.ROW_CHANGED
+        ? ROW_CHANGED_SAVE_FAILED_MESSAGE
+        : SAVE_FAILED_MESSAGE;
+    await replySpec(interaction, CATALOG.error.validation(saveErrorMessage));
+    return null;
   }
 
   logger.info(
     {
       messageId,
+      rowId,
       chunks: applied.messageIds.length,
       partial: applied.partial,
       memory: saved.data.memory.kind,
@@ -218,8 +255,7 @@ async function handleSubmit(interaction: ModalSubmitInteraction): Promise<void> 
   );
   // `blocked` here is the race: the memory changed after the preflight.
   await replySpec(interaction, outcomeSpec(saved.data.memory.kind, applied.partial));
-  // Both outcomes (memory in sync or not) re-synthesize after the reply.
-  void regenerateVoiceIfApplicable(interaction, {
+  return {
     hadVoice,
     partial: applied.partial,
     // The never-deleted first chunk: the right-clicked one may be a chunk this edit
@@ -228,7 +264,52 @@ async function handleSubmit(interaction: ModalSubmitInteraction): Promise<void> 
     lastChunkId: applied.messageIds[applied.messageIds.length - 1],
     target: resolved.target,
     channelId,
-  });
+  };
+}
+
+async function handleSubmit(interaction: ModalSubmitInteraction): Promise<void> {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  const parsed = EditResponseCustomIds.parse(interaction.customId);
+  if (parsed?.action !== 'submit') {
+    await replySpecSafe(interaction, CATALOG.error.validation(GENERIC_FAILURE_MESSAGE));
+    return;
+  }
+  const { channelId, messageId, rowId } = parsed;
+
+  // A footer pasted from the live message is not reply text: strip it before the
+  // empty check, so a footer-only submission counts as empty.
+  const raw = interaction.fields.getTextInputValue(CONTENT_INPUT_ID);
+  const newText = stripTrailingFooter(raw);
+  if (newText.trim().length === 0) {
+    await replySpec(interaction, CATALOG.error.validation(EMPTY_MESSAGE));
+    return;
+  }
+
+  const lockToken = `edit:${randomUUID()}`;
+  if (!(await acquireRerollGuard(redis, rowId, lockToken, EDIT_LOCK_TTL_MS))) {
+    await replySpec(interaction, CATALOG.error.validation(REROLLING_NOW_MESSAGE));
+    return;
+  }
+
+  let voiceRegen: VoiceRegenPayload | null;
+  try {
+    voiceRegen = await submitLockedEdit(interaction, {
+      channelId,
+      messageId,
+      rowId,
+      raw,
+      newText,
+    });
+  } finally {
+    await releaseRerollGuard(redis, rowId, lockToken);
+  }
+
+  // Both outcomes (memory in sync or not) re-synthesize after the reply and
+  // after releasing the row lock so long TTS regen never blocks later actions.
+  if (voiceRegen !== null) {
+    void regenerateVoiceIfApplicable(interaction, voiceRegen);
+  }
 }
 
 /**
@@ -300,10 +381,14 @@ export default defineContextMenuCommand({
         await replySpec(interaction, CATALOG.error.validation(TOO_LONG_MESSAGE));
         return;
       }
+      if (await isRerollGuardHeld(redis, lookup.data.rowId)) {
+        await replySpec(interaction, CATALOG.error.validation(REROLLING_NOW_MESSAGE));
+        return;
+      }
 
       await showModalWithTimeoutCatch(
         interaction,
-        buildEditModal(interaction.channelId, target.id, lookup.data.content),
+        buildEditModal(interaction.channelId, target.id, lookup.data.rowId, lookup.data.content),
         {
           source: 'editResponse',
           userId: interaction.user.id,

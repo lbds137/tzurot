@@ -4,6 +4,10 @@
 
 > **Version**: v3.0.0-beta.255 — "message-action follow-through" — SHIPPED 2026-12-02 02:20Z (PR 2859). 18 PRs (13 runtime, 5 non-runtime) / 253 files; additive migration `20261130044407_byok_provider_routing_opt_out` premigrated before merge; develop == main at `5ffb373c0`. **Previous**: v3.0.0-beta.254 — "reroll history hotfix" (2026-11-29 16:48Z; PR 2838) · v3.0.0-beta.253 — "Edit Response + Reroll" (2026-11-28 21:16Z; PR 2835) · v3.0.0-beta.252 — "message actions + per-key demotion + routing pins" (2026-11-28 01:07Z; PR 2832) · v3.0.0-beta.251 (2026-11-26) · v3.0.0-beta.250 (2026-11-24) · v3.0.0-beta.249 (2026-11-24) · v3.0.0-beta.248 (2026-11-22) · v3.0.0-beta.247 (2026-11-20) · v3.0.0-beta.246 (2026-11-18).
 
+## 🧪 beta.256 smoke (pending release)
+
+- **(needs-smoke, owner, after deploy) Edit-vs-Reroll conflict & edit-after-reroll (TASK-1600):** open Edit Response on a character's latest reply, Reroll that same reply while the modal is open, then submit the stale modal → refused with the row-changed message and the rerolled text stays intact; then open Edit Response again on the rerolled reply and edit it → succeeds cleanly (edit-after-reroll). Confidence: medium (unit/component tests pin rowId conflict, Redis lock exclusion, and edit-after-reroll; live Discord modal/reroll overlap unrun). Status: not run.
+
 ## 🧪 beta.255 smoke (shipped to main 2026-12-02 02:20Z, PR 2859; tiers per /tzurot-testing)
 
 - **(needs-smoke, owner, dev pre-cut or prod post-deploy) TTS regenerate on Edit Response & Reroll (#2856, TASK-1585):** edit a voiced reply AND reroll a voiced reply — verify the reattached audio speaks the new text; include **one long voiced reply (300s+ long-poll end to end through Railway's proxy)** to confirm the proxy does not drop the regeneration request; confirm an unvoiced reply stays unvoiced. Confidence: medium (unit/component tests pin route, reattach, and timeouts; live Discord + Railway proxy long-poll unrun). Status: not run.

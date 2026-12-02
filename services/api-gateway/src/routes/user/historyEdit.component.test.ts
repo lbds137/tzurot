@@ -218,6 +218,7 @@ describe('edit assistant reply (component, PGLite)', () => {
 
   it('404s a non-owner and leaves the row unchanged', async () => {
     const { status } = await patch(OTHER_DISCORD, REPLY_A_DISCORD_ID, {
+      rowId: REPLY_A_ROW,
       content: 'HACKED',
       discordMessageIds: [REPLY_A_DISCORD_ID],
     });
@@ -229,6 +230,7 @@ describe('edit assistant reply (component, PGLite)', () => {
 
   it('updates the row for the persona owner', async () => {
     const { json } = await patch(OWNER_DISCORD, REPLY_A_DISCORD_ID, {
+      rowId: REPLY_A_ROW,
       content: 'NEW-A',
       discordMessageIds: [REPLY_A_DISCORD_ID, '444444444444444449'],
     });
@@ -246,6 +248,7 @@ describe('edit assistant reply (component, PGLite)', () => {
 
   it('rewrites only the edited personality memory when two share a trigger', async () => {
     await patch(OWNER_DISCORD, REPLY_A_DISCORD_ID, {
+      rowId: REPLY_A_ROW,
       content: 'NEW-A',
       discordMessageIds: [REPLY_A_DISCORD_ID],
     });
@@ -281,6 +284,7 @@ describe('edit assistant reply (component, PGLite)', () => {
     await seedPending(PENDING_UNRELATED, PERSONALITY_A, ['555555555555555555']);
 
     const { json } = await patch(OWNER_DISCORD, REPLY_A_DISCORD_ID, {
+      rowId: REPLY_A_ROW,
       content: 'NEW-A',
       discordMessageIds: [REPLY_A_DISCORD_ID],
     });
@@ -298,7 +302,7 @@ describe('edit assistant reply (component, PGLite)', () => {
     const checkReq = {
       userId: OWNER_DISCORD,
       params: { messageId: REPLY_A_DISCORD_ID },
-      body: { content: reply },
+      body: { rowId: REPLY_A_ROW, content: reply },
       query: {},
     } as unknown as AuthenticatedRequest;
     const checkJson = vi.fn().mockReturnThis();
@@ -308,10 +312,11 @@ describe('edit assistant reply (component, PGLite)', () => {
       () => undefined
     );
     expect(checkJson).toHaveBeenCalledWith(
-      expect.objectContaining({ memorySync: { kind: 'sync' } })
+      expect.objectContaining({ rowId: REPLY_A_ROW, memorySync: { kind: 'sync' } })
     );
 
     const { json } = await patch(OWNER_DISCORD, REPLY_A_DISCORD_ID, {
+      rowId: REPLY_A_ROW,
       content: reply,
       discordMessageIds: [REPLY_A_DISCORD_ID],
     });
@@ -360,7 +365,7 @@ describe('edit assistant reply (component, PGLite)', () => {
         {
           userId: OWNER_DISCORD,
           params: { messageId: REPLY_A_DISCORD_ID },
-          body: { content: reply },
+          body: { rowId: REPLY_A_ROW, content: reply },
           query: {},
         } as unknown as AuthenticatedRequest,
         { status: vi.fn().mockReturnThis(), json } as unknown as Response,
@@ -381,6 +386,7 @@ describe('edit assistant reply (component, PGLite)', () => {
       });
 
       const { json } = await patch(OWNER_DISCORD, REPLY_A_DISCORD_ID, {
+        rowId: REPLY_A_ROW,
         content: 'NEW-A',
         discordMessageIds: [REPLY_A_DISCORD_ID],
       });
@@ -425,6 +431,7 @@ describe('edit assistant reply (component, PGLite)', () => {
 
       it('rewrites the memory keyed on the earlier trigger as well as the primary one', async () => {
         const { json } = await patch(OWNER_DISCORD, REPLY_A_DISCORD_ID, {
+          rowId: REPLY_A_ROW,
           content: 'NEW-A',
           discordMessageIds: [REPLY_A_DISCORD_ID],
         });
@@ -468,6 +475,7 @@ describe('edit assistant reply (component, PGLite)', () => {
       expect(json).toHaveBeenCalledWith(expect.objectContaining({ memorySync: { kind: 'sync' } }));
 
       await patch(OWNER_DISCORD, REPLY_A_DISCORD_ID, {
+        rowId: REPLY_A_ROW,
         content: 'NEW-A',
         discordMessageIds: [REPLY_A_DISCORD_ID],
       });
@@ -495,6 +503,7 @@ describe('edit assistant reply (component, PGLite)', () => {
 
       expect(json).toHaveBeenCalledWith(expect.objectContaining({ memorySync: { kind: 'sync' } }));
       await patch(OWNER_DISCORD, REPLY_A_DISCORD_ID, {
+        rowId: REPLY_A_ROW,
         content: 'NEW-A',
         discordMessageIds: [REPLY_A_DISCORD_ID],
       });
@@ -516,6 +525,7 @@ describe('edit assistant reply (component, PGLite)', () => {
     });
 
     const { json } = await patch(OWNER_DISCORD, REPLY_A_DISCORD_ID, {
+      rowId: REPLY_A_ROW,
       content: 'NEW-A',
       discordMessageIds: [REPLY_A_DISCORD_ID],
     });
@@ -523,5 +533,77 @@ describe('edit assistant reply (component, PGLite)', () => {
     expect(json).toHaveBeenCalledWith({ edited: true, memory: { kind: 'synced' } });
     expect(await content('memories', MEMORY_A)).toBe('{user}: hi\n{assistant}: NEW-A');
     expect(await content('memories', KNOWLEDGE_A)).toBe('{user}: hi\n{assistant}: KNOWLEDGE');
+  });
+
+  it('refuses stale edit-check and PATCH after a reroll commits, while allowing edit-after-reroll on the new row', async () => {
+    const REROLLED_ROW = '8d4f2a88-0000-4000-8000-00000000f199';
+    const REROLLED_MEMORY = '8d4f2a88-0000-4000-8000-00000000f299';
+    // Simulate a reroll commit replacing REPLY_A_ROW on the same Discord message id.
+    await prisma.conversationHistory.update({
+      where: { id: REPLY_A_ROW },
+      data: { deletedAt: new Date('2026-06-04T12:01:00.000Z') },
+    });
+    await prisma.conversationHistory.create({
+      data: {
+        id: REROLLED_ROW,
+        channelId: CHANNEL,
+        personalityId: PERSONALITY_A,
+        personaId: OWNER_PERSONA,
+        role: 'assistant',
+        content: 'REROLLED-A',
+        discordMessageId: [REPLY_A_DISCORD_ID],
+        createdAt: REPLY_A_TIME,
+      },
+    });
+    await prisma.memory.delete({ where: { id: MEMORY_A } });
+    await prisma.memory.create({
+      data: {
+        id: REROLLED_MEMORY,
+        personaId: OWNER_PERSONA,
+        personalityId: PERSONALITY_A,
+        content: '{user}: hi\n{assistant}: REROLLED-A',
+        messageIds: [TRIGGER_DISCORD_ID],
+        senders: ['edituser'],
+      },
+    });
+
+    // Stale edit-check with the pre-reroll rowId is refused with 409 ROW_CHANGED.
+    const checkStatus = vi.fn().mockReturnThis();
+    const checkJson = vi.fn().mockReturnThis();
+    await handleCheckEditAssistantMessage(deps())(
+      {
+        userId: OWNER_DISCORD,
+        params: { messageId: REPLY_A_DISCORD_ID },
+        body: { rowId: REPLY_A_ROW, content: 'STALE-EDIT' },
+        query: {},
+      } as unknown as AuthenticatedRequest,
+      { status: checkStatus, json: checkJson } as unknown as Response,
+      () => undefined
+    );
+    expect(checkStatus).toHaveBeenCalledWith(409);
+    expect(checkJson).toHaveBeenCalledWith(expect.objectContaining({ code: 'ROW_CHANGED' }));
+
+    // Stale PATCH with the pre-reroll rowId is refused and leaves the rerolled row & memory intact.
+    const stalePatch = await patch(OWNER_DISCORD, REPLY_A_DISCORD_ID, {
+      rowId: REPLY_A_ROW,
+      content: 'STALE-EDIT',
+      discordMessageIds: [REPLY_A_DISCORD_ID],
+    });
+    expect(stalePatch.status).toHaveBeenCalledWith(409);
+    expect(stalePatch.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'ROW_CHANGED' }));
+    expect(await content('conversation_history', REROLLED_ROW)).toBe('REROLLED-A');
+    expect(await content('memories', REROLLED_MEMORY)).toBe('{user}: hi\n{assistant}: REROLLED-A');
+
+    // Fresh edit-after-reroll carrying the replacement rowId succeeds cleanly.
+    const freshPatch = await patch(OWNER_DISCORD, REPLY_A_DISCORD_ID, {
+      rowId: REROLLED_ROW,
+      content: 'EDITED-AFTER-REROLL',
+      discordMessageIds: [REPLY_A_DISCORD_ID],
+    });
+    expect(freshPatch.json).toHaveBeenCalledWith({ edited: true, memory: { kind: 'synced' } });
+    expect(await content('conversation_history', REROLLED_ROW)).toBe('EDITED-AFTER-REROLL');
+    expect(await content('memories', REROLLED_MEMORY)).toBe(
+      '{user}: hi\n{assistant}: EDITED-AFTER-REROLL'
+    );
   });
 });

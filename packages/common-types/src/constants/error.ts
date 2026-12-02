@@ -584,7 +584,7 @@ export const API_ERROR_SUBCODE = {
   EXPORT_SMOKE_RECENT_COMPLETION: 'EXPORT_SMOKE_RECENT_COMPLETION',
   /** A reroll was refused: the row is no longer the character's latest reply in the channel. */
   NOT_LATEST: 'NOT_LATEST',
-  /** A reroll commit was refused: the row was deleted or replaced since the preflight. */
+  /** A reroll commit or reply edit was refused: the row was deleted or replaced since the preflight. */
   ROW_CHANGED: 'ROW_CHANGED',
   /** A reroll commit was refused: a memory of the old reply can no longer be removed. */
   MEMORY_BLOCKED: 'MEMORY_BLOCKED',

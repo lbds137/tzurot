@@ -10,6 +10,7 @@ import {
   rerollJobHandledBy,
   markRerollJobHandled,
   acquireRerollGuard,
+  isRerollGuardHeld,
   releaseRerollGuard,
   rememberRerollJob,
   takeRerollJob,
@@ -48,10 +49,28 @@ describe('acquireRerollGuard', () => {
     );
   });
 
+  it('uses a caller-supplied TTL when provided', async () => {
+    const redis = fakeRedis();
+
+    await expect(acquireRerollGuard(redis, 'row-1', 'edit:1', 60_000)).resolves.toBe(true);
+    expect(redis.set).toHaveBeenCalledWith('reroll:lock:row-1', 'edit:1', 'PX', 60_000, 'NX');
+  });
+
   it('refuses when the lock is already held', async () => {
     const redis = fakeRedis({ set: vi.fn().mockResolvedValue(null) });
 
     await expect(acquireRerollGuard(redis, 'row-1', 'attempt-2')).resolves.toBe(false);
+  });
+});
+
+describe('isRerollGuardHeld', () => {
+  it('returns true when the lock key exists and false when absent', async () => {
+    const held = fakeRedis({ get: vi.fn().mockResolvedValue('attempt-1') });
+    const free = fakeRedis({ get: vi.fn().mockResolvedValue(null) });
+
+    await expect(isRerollGuardHeld(held, 'row-1')).resolves.toBe(true);
+    expect(held.get).toHaveBeenCalledWith('reroll:lock:row-1');
+    await expect(isRerollGuardHeld(free, 'row-1')).resolves.toBe(false);
   });
 });
 

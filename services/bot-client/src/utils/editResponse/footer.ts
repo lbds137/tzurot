@@ -103,11 +103,11 @@ function contentEnd(lines: readonly string[]): number {
 }
 
 /**
- * Index into `FOOTER_KINDS` of the first kind that accepts `line`; `-1` when
- * none does. Two footer lines of the same kind share an index.
+ * Key in `BOT_FOOTER_PATTERNS` of the first kind that accepts `line`, or `null`
+ * when none does.
  */
-function footerKind(line: string): number {
-  return FOOTER_KINDS.findIndex(({ matcher }) => matchesFooter(matcher, line));
+function footerKind(line: string): FooterKey | null {
+  return FOOTER_KINDS.find(({ matcher }) => matchesFooter(matcher, line))?.key ?? null;
 }
 
 /**
@@ -123,13 +123,13 @@ function footerKind(line: string): number {
  * line per `BOT_FOOTER_PATTERNS` entry); a sender layout with two lines of one
  * kind would lose the earlier one.
  */
-function dedupeFooterKinds(lines: readonly string[]): string[] {
-  const lastCopyOfKind = new Map<number, string>();
-  lines.forEach(line => lastCopyOfKind.set(footerKind(line), line));
-  const rankOf = (kind: number): number =>
-    kind === -1 ? Number.POSITIVE_INFINITY : SENDER_RANK[FOOTER_KINDS[kind].key];
+function dedupeFooterKinds(entries: readonly (readonly [FooterKey, string])[]): string[] {
+  const lastCopyOfKind = new Map<FooterKey, string>();
+  for (const [kind, line] of entries) {
+    lastCopyOfKind.set(kind, line);
+  }
   return [...lastCopyOfKind.entries()]
-    .sort(([kindA], [kindB]) => rankOf(kindA) - rankOf(kindB))
+    .sort(([kindA], [kindB]) => SENDER_RANK[kindA] - SENDER_RANK[kindB])
     .map(([, line]) => line);
 }
 
@@ -154,11 +154,19 @@ export function extractTrailingFooter(content: string): string {
   const lines = content.split('\n');
   const end = contentEnd(lines);
   const start = trailingFooterRunStart(lines, end);
-  const block = lines
-    .slice(start, end)
-    .filter(line => !isTtsNoticeLine(line))
-    .map(line => line.trimEnd());
-  const kept = dedupeFooterKinds(block);
+  const entries: [FooterKey, string][] = [];
+  for (const rawLine of lines.slice(start, end)) {
+    // Check TTS notice before footerKind: PIGGYBACK_NOTE can overlap `-# ⚠️ `.
+    if (isTtsNoticeLine(rawLine)) {
+      continue;
+    }
+    const line = rawLine.trimEnd();
+    const kind = footerKind(line);
+    if (kind !== null) {
+      entries.push([kind, line]);
+    }
+  }
+  const kept = dedupeFooterKinds(entries);
   return kept.length === 0 ? '' : `\n${kept.join('\n')}`;
 }
 
@@ -196,10 +204,10 @@ function stripTrailingFooterRun(text: string): string {
  * on the reply's last real line is kept, because text is stored as typed; the
  * one exception is a CRLF separator's `\r` at the cut, which is dropped.
  *
- * Known limit: a last block of only notice lines below a blank line stops the
- * strip (`Reply\n<model>\n\n-# ⚠️ notice` is returned unchanged, and
- * `endsInFooter` is false), because a run with no real footer line is reply
- * text.
+ * Known limit: a notice-only block separated by blank lines — whether at the
+ * end or between footer copies (`Reply\n<model>\n\n-# ⚠️ notice` or
+ * `Reply\n<model>\n\n-# ⚠️ notice\n\n<model>`) — stops the strip at that block,
+ * because a run with no real footer line is reply text.
  */
 export function stripTrailingFooter(text: string): string {
   let current = text;

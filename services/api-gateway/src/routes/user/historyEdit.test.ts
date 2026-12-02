@@ -58,18 +58,20 @@ const ROW = {
 
 describe('history edit handlers', () => {
   const findFirst = vi.fn();
-  const update = vi.fn();
+  const updateMany = vi.fn();
 
   beforeEach(() => {
     vi.clearAllMocks();
     mockIsBotOwner.mockReturnValue(false);
     mockPlan.mockResolvedValue({ kind: 'sync', memoryIds: ['mem-1'], pendingIds: ['pend-1'] });
     mockApply.mockResolvedValue(true);
-    update.mockResolvedValue({});
+    updateMany.mockResolvedValue({ count: 1 });
   });
 
   function deps(): RouteDeps {
-    return { prisma: { conversationHistory: { findFirst, update } } } as unknown as RouteDeps;
+    return {
+      prisma: { conversationHistory: { findFirst, updateMany } },
+    } as unknown as RouteDeps;
   }
 
   function reqRes(userId: string | undefined, body: unknown = {}) {
@@ -84,16 +86,17 @@ describe('history edit handlers', () => {
     return { req, res: { status, json } as unknown as Response, json, status };
   }
 
-  const validBody = { content: 'New reply', discordMessageIds: [MESSAGE_ID] };
+  const validBody = { rowId: ROW.id, content: 'New reply', discordMessageIds: [MESSAGE_ID] };
 
   describe('GET', () => {
-    it('returns content, chunk ids and personality for the owner', async () => {
+    it('returns rowId, content, chunk ids and personality for the owner', async () => {
       findFirst.mockResolvedValue(ROW);
       const { req, res, json } = reqRes(CALLER);
 
       await handleGetEditableMessage(deps())(req, res, () => undefined);
 
       expect(json).toHaveBeenCalledWith({
+        rowId: 'row-1',
         content: 'Stored reply',
         discordMessageIds: ROW.discordMessageId,
         personalityId: 'personality-1',
@@ -158,24 +161,37 @@ describe('history edit handlers', () => {
     it('plans against the stored row AND the new content', async () => {
       findFirst.mockResolvedValue(ROW);
       mockPlan.mockResolvedValue({ kind: 'blocked', reason: 'reply-off-template' });
-      const { req, res, json } = reqRes(CALLER, { content: 'New reply' });
+      const { req, res, json } = reqRes(CALLER, { rowId: ROW.id, content: 'New reply' });
 
       await handleCheckEditAssistantMessage(deps())(req, res, () => undefined);
 
       expect(mockPlan).toHaveBeenCalledWith(expect.anything(), ROW, 'New reply');
       expect(json).toHaveBeenCalledWith({
+        rowId: 'row-1',
         content: 'Stored reply',
         discordMessageIds: ROW.discordMessageId,
         personalityId: 'personality-1',
         memorySync: { kind: 'blocked', reason: 'reply-off-template' },
       });
-      expect(update).not.toHaveBeenCalled();
+      expect(updateMany).not.toHaveBeenCalled();
       expect(mockApply).not.toHaveBeenCalled();
     });
 
-    it('404s a non-owner, scoped by the owner WHERE', async () => {
+    it('409s ROW_CHANGED when the live row id no longer matches the modal row id', async () => {
+      findFirst.mockResolvedValue({ ...ROW, id: 'row-rerolled' });
+      const { req, res, status, json } = reqRes(CALLER, { rowId: ROW.id, content: 'New reply' });
+
+      await handleCheckEditAssistantMessage(deps())(req, res, () => undefined);
+
+      expect(status).toHaveBeenCalledWith(409);
+      expect(json).toHaveBeenCalledWith(expect.objectContaining({ code: 'ROW_CHANGED' }));
+      expect(mockPlan).not.toHaveBeenCalled();
+      expect(updateMany).not.toHaveBeenCalled();
+    });
+
+    it('404s a non-owner, scoped by the owner WHERE (even with a mismatched rowId)', async () => {
       findFirst.mockResolvedValue(null);
-      const { req, res, status } = reqRes(CALLER, { content: 'New reply' });
+      const { req, res, status } = reqRes(CALLER, { rowId: 'other-row', content: 'New reply' });
 
       await handleCheckEditAssistantMessage(deps())(req, res, () => undefined);
 
@@ -188,17 +204,19 @@ describe('history edit handlers', () => {
       );
     });
 
-    it('400s a blank body before any query', async () => {
-      const { req, res, status } = reqRes(CALLER, { content: '   ' });
+    it('400s a blank body or missing rowId before any query', async () => {
+      for (const body of [{ rowId: ROW.id, content: '   ' }, { content: 'New reply' }]) {
+        const { req, res, status } = reqRes(CALLER, body);
 
-      await handleCheckEditAssistantMessage(deps())(req, res, () => undefined);
+        await handleCheckEditAssistantMessage(deps())(req, res, () => undefined);
 
-      expect(status).toHaveBeenCalledWith(400);
-      expect(findFirst).not.toHaveBeenCalled();
+        expect(status).toHaveBeenCalledWith(400);
+        expect(findFirst).not.toHaveBeenCalled();
+      }
     });
 
     it('500s without a caller identity', async () => {
-      const { req, res, status } = reqRes(undefined, { content: 'New reply' });
+      const { req, res, status } = reqRes(undefined, { rowId: ROW.id, content: 'New reply' });
 
       await handleCheckEditAssistantMessage(deps())(req, res, () => undefined);
 
@@ -208,14 +226,14 @@ describe('history edit handlers', () => {
   });
 
   describe('PATCH', () => {
-    it('updates content, tokenCount, editedAt and the chunk ids', async () => {
+    it('updates content, tokenCount, editedAt and the chunk ids when the row is still live', async () => {
       findFirst.mockResolvedValue(ROW);
       const { req, res, json } = reqRes(CALLER, validBody);
 
       await handleEditAssistantMessage(deps())(req, res, () => undefined);
 
-      expect(update).toHaveBeenCalledWith({
-        where: { id: 'row-1' },
+      expect(updateMany).toHaveBeenCalledWith({
+        where: { id: 'row-1', deletedAt: null },
         data: {
           content: 'New reply',
           tokenCount: expect.any(Number),
@@ -232,6 +250,32 @@ describe('history edit handlers', () => {
       expect(json).toHaveBeenCalledWith({ edited: true, memory: { kind: 'synced' } });
     });
 
+    it('409s ROW_CHANGED when the live row id no longer matches, without updating or syncing memory', async () => {
+      findFirst.mockResolvedValue({ ...ROW, id: 'row-rerolled' });
+      const { req, res, status, json } = reqRes(CALLER, validBody);
+
+      await handleEditAssistantMessage(deps())(req, res, () => undefined);
+
+      expect(status).toHaveBeenCalledWith(409);
+      expect(json).toHaveBeenCalledWith(expect.objectContaining({ code: 'ROW_CHANGED' }));
+      expect(updateMany).not.toHaveBeenCalled();
+      expect(mockPlan).not.toHaveBeenCalled();
+      expect(mockApply).not.toHaveBeenCalled();
+    });
+
+    it('409s ROW_CHANGED when a concurrent soft-delete leaves updateMany count 0', async () => {
+      findFirst.mockResolvedValue(ROW);
+      updateMany.mockResolvedValue({ count: 0 });
+      const { req, res, status, json } = reqRes(CALLER, validBody);
+
+      await handleEditAssistantMessage(deps())(req, res, () => undefined);
+
+      expect(status).toHaveBeenCalledWith(409);
+      expect(json).toHaveBeenCalledWith(expect.objectContaining({ code: 'ROW_CHANGED' }));
+      expect(mockPlan).not.toHaveBeenCalled();
+      expect(mockApply).not.toHaveBeenCalled();
+    });
+
     it('404s a non-owner without updating, scoped by the owner WHERE', async () => {
       findFirst.mockResolvedValue(null);
       const { req, res, status } = reqRes(CALLER, validBody);
@@ -239,7 +283,7 @@ describe('history edit handlers', () => {
       await handleEditAssistantMessage(deps())(req, res, () => undefined);
 
       expect(status).toHaveBeenCalledWith(404);
-      expect(update).not.toHaveBeenCalled();
+      expect(updateMany).not.toHaveBeenCalled();
       expect(mockApply).not.toHaveBeenCalled();
       expect(findFirst).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -257,12 +301,13 @@ describe('history edit handlers', () => {
 
       const where = findFirst.mock.calls[0][0].where as Record<string, unknown>;
       expect(where.persona).toBeUndefined();
-      expect(update).toHaveBeenCalled();
+      expect(updateMany).toHaveBeenCalled();
     });
 
     it('400s when the first chunk id differs from the stored first id, without updating', async () => {
       findFirst.mockResolvedValue(ROW);
       const { req, res, status } = reqRes(CALLER, {
+        rowId: ROW.id,
         content: 'New reply',
         discordMessageIds: ['222222222222222223'],
       });
@@ -270,18 +315,22 @@ describe('history edit handlers', () => {
       await handleEditAssistantMessage(deps())(req, res, () => undefined);
 
       expect(status).toHaveBeenCalledWith(400);
-      expect(update).not.toHaveBeenCalled();
+      expect(updateMany).not.toHaveBeenCalled();
       expect(mockApply).not.toHaveBeenCalled();
     });
 
     it('400s an invalid body before any query', async () => {
-      const { req, res, status } = reqRes(CALLER, { content: '', discordMessageIds: [] });
+      const { req, res, status } = reqRes(CALLER, {
+        rowId: ROW.id,
+        content: '',
+        discordMessageIds: [],
+      });
 
       await handleEditAssistantMessage(deps())(req, res, () => undefined);
 
       expect(status).toHaveBeenCalledWith(400);
       expect(findFirst).not.toHaveBeenCalled();
-      expect(update).not.toHaveBeenCalled();
+      expect(updateMany).not.toHaveBeenCalled();
     });
 
     it('still succeeds with a failed outcome when the memory sync throws', async () => {
@@ -291,7 +340,7 @@ describe('history edit handlers', () => {
 
       await handleEditAssistantMessage(deps())(req, res, () => undefined);
 
-      expect(update).toHaveBeenCalled();
+      expect(updateMany).toHaveBeenCalled();
       expect(status).toHaveBeenCalledWith(200);
       expect(json).toHaveBeenCalledWith({ edited: true, memory: { kind: 'failed' } });
     });
@@ -303,7 +352,7 @@ describe('history edit handlers', () => {
 
       await handleEditAssistantMessage(deps())(req, res, () => undefined);
 
-      expect(update).toHaveBeenCalled();
+      expect(updateMany).toHaveBeenCalled();
       expect(json).toHaveBeenCalledWith({ edited: true, memory: { kind: 'failed' } });
     });
 
@@ -314,7 +363,7 @@ describe('history edit handlers', () => {
 
       await handleEditAssistantMessage(deps())(req, res, () => undefined);
 
-      expect(update).toHaveBeenCalled();
+      expect(updateMany).toHaveBeenCalled();
       expect(mockApply).not.toHaveBeenCalled();
       expect(json).toHaveBeenCalledWith({
         edited: true,

@@ -18,18 +18,66 @@ import {
 import { buildDashboardCustomId } from './dashboard/types.js';
 
 describe('EditResponseCustomIds', () => {
-  it('builds edit-response::submit::<channelId>::<messageId>', () => {
-    expect(EditResponseCustomIds.submit('123', '456')).toBe('edit-response::submit::123::456');
+  it('builds edit-response::submit::<channelId>::<messageId>::<rowId> for non-UUID ids', () => {
+    expect(EditResponseCustomIds.submit('123', '456', 'row-1')).toBe(
+      'edit-response::submit::123::456::row-1'
+    );
   });
 
-  it('round-trips the channel and message ids', () => {
-    const parsed = EditResponseCustomIds.parse(EditResponseCustomIds.submit('123', '456'));
+  it('round-trips the channel, message and non-UUID row ids', () => {
+    const parsed = EditResponseCustomIds.parse(EditResponseCustomIds.submit('123', '456', 'row-1'));
 
-    expect(parsed).toEqual({ action: 'submit', channelId: '123', messageId: '456' });
+    expect(parsed).toEqual({
+      action: 'submit',
+      channelId: '123',
+      messageId: '456',
+      rowId: 'row-1',
+    });
+  });
+
+  it('compacts a canonical UUID under Discord 100-char ceiling with 20-digit snowflakes and round-trips losslessly', () => {
+    const uuid = 'a1b2c3d4-e5f6-4789-abcd-ef0123456789';
+    const built = EditResponseCustomIds.submit('1'.repeat(20), '2'.repeat(20), uuid);
+
+    expect(built.length).toBeLessThanOrEqual(100);
+    expect(built.length).toBe(90);
+    expect(EditResponseCustomIds.parse(built)).toEqual({
+      action: 'submit',
+      channelId: '1'.repeat(20),
+      messageId: '2'.repeat(20),
+      rowId: uuid,
+    });
+  });
+
+  it('normalizes uppercase canonical UUIDs to lowercase on decode', () => {
+    const upper = 'A1B2C3D4-E5F6-4789-ABCD-EF0123456789';
+    const built = EditResponseCustomIds.submit('123', '456', upper);
+
+    expect(EditResponseCustomIds.parse(built)).toEqual({
+      action: 'submit',
+      channelId: '123',
+      messageId: '456',
+      rowId: upper.toLowerCase(),
+    });
+  });
+
+  it('rejects empty or tilde-prefixed rowId on build', () => {
+    expect(() => EditResponseCustomIds.submit('123', '456', '')).toThrow();
+    expect(() => EditResponseCustomIds.submit('123', '456', '~not-allowed')).toThrow();
+  });
+
+  it('rejects legacy 2-segment submit ids and malformed compact UUID payloads on parse', () => {
+    expect(EditResponseCustomIds.parse('edit-response::submit::123::456')).toBeNull();
+    expect(EditResponseCustomIds.parse('edit-response::submit::123::456::')).toBeNull();
+    expect(EditResponseCustomIds.parse('edit-response::submit::123::456::~short')).toBeNull();
+    // 22 chars of base64url whose last char sets non-zero trailing bits ('B' = 1 -> 0b000001).
+    expect(
+      EditResponseCustomIds.parse('edit-response::submit::123::456::~AAAAAAAAAAAAAAAAAAAAAB')
+    ).toBeNull();
   });
 
   it('resolves to the edit-response command prefix', () => {
-    expect(getCommandFromCustomId(EditResponseCustomIds.submit('123', '456'))).toBe(
+    expect(getCommandFromCustomId(EditResponseCustomIds.submit('123', '456', 'row-1'))).toBe(
       'edit-response'
     );
   });
