@@ -5,6 +5,7 @@
 
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { idPrefix } from '@tzurot/common-types/utils/logContentPreview';
 import {
   mapQueryResultToDocument,
   extractChunkGroups,
@@ -14,43 +15,15 @@ import type { MemoryQueryResult, PgvectorMemoryDocument } from './PgvectorTypes.
 
 const logger = createLogger('PgvectorSiblingExpander');
 
-/**
- * Fetch all chunks in a chunk group, ordered by chunkIndex
- * @internal Exported for testing
- */
-export async function fetchChunkSiblings(
-  prisma: PrismaClient,
-  chunkGroupId: string,
-  personaId: string
-): Promise<PgvectorMemoryDocument[]> {
-  const memories = await prisma.$queryRaw<MemoryQueryResult[]>`
-    SELECT m.id, m.content, m.persona_id, m.personality_id, m.session_id,
-           m.canon_scope, m.summary_type, m.channel_id, m.guild_id,
-           m.message_ids, m.senders, m.created_at,
-           m.chunk_group_id, m.chunk_index, m.total_chunks,
-           m.assistant_summary, m.summary_status, m.summary_prompt_version,
-           0::float8 as distance,
-           COALESCE(persona.preferred_name, persona.name) as persona_name,
-           owner.username as owner_username,
-           COALESCE(personality.display_name, personality.name) as personality_name
-    FROM memories m
-    JOIN personas persona ON m.persona_id = persona.id
-    JOIN users owner ON persona.owner_id = owner.id
-    JOIN personalities personality ON m.personality_id = personality.id
-    WHERE m.persona_id = ${personaId}::uuid
-      AND m.chunk_group_id = ${chunkGroupId}::uuid
-      AND m.visibility = 'normal'
-    ORDER BY m.chunk_index ASC
-  `;
-
-  // SQL sets distance=0 for siblings, mapQueryResultToDocument handles score calculation
-  return memories.map(mapQueryResultToDocument);
-}
+/** Cap on group-id prefixes carried by the batched-fetch failure log. */
+const MAX_LOGGED_GROUP_IDS = 5;
 
 /**
- * Fetch all chunks across MULTIPLE chunk groups in one round trip, ordered for
- * deterministic grouping (chunk_group_id, then chunk_index ASC within a group).
- * Batched form of {@link fetchChunkSiblings}: the over-fetching retrieval path
+ * Fetch all chunks across MULTIPLE chunk groups in one round trip. The SQL's
+ * chunk_group_id (then chunk_index ASC) sort key only keeps the raw result
+ * deterministic — merge order is decided by the caller, which re-splits the
+ * rows through the per-group map and merges groups in first-occurrence order
+ * of the matched heads (`chunkGroups`). The over-fetching retrieval path
  * used to pay one sequential query per group — including groups whose only
  * members were over-fetch tail candidates that downstream trimming discards —
  * so every group now shares a single `chunk_group_id = ANY(...)` fetch.
@@ -114,7 +87,7 @@ export async function expandWithSiblings(
     // group's siblings in chunk_index order.
     const siblingsByGroup = new Map<string, PgvectorMemoryDocument[]>();
     for (const sibling of siblings) {
-      const groupId = sibling.metadata?.chunkGroupId as string | null | undefined;
+      const groupId = sibling.metadata?.chunkGroupId;
       if (typeof groupId !== 'string') {
         continue;
       }
@@ -130,7 +103,14 @@ export async function expandWithSiblings(
     }
   } catch (error) {
     logger.error(
-      { err: error, chunkGroupCount: chunkGroups.size },
+      {
+        err: error,
+        chunkGroupCount: chunkGroups.size,
+        // A malformed group id can fail the whole batched ::uuid[] cast
+        // (code-read; not separately tested), so the log names the first few
+        // groups to keep the failure attributable.
+        chunkGroupIds: [...chunkGroups].slice(0, MAX_LOGGED_GROUP_IDS).map(id => idPrefix(id)),
+      },
       'Failed to fetch chunk siblings'
     );
   }

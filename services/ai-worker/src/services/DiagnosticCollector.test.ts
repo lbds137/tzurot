@@ -282,7 +282,7 @@ describe('DiagnosticCollector', () => {
       expect(payload.memoryRetrieval.memoriesFound[1].includedInPrompt).toBe(false);
     });
 
-    it('carries originalScore and the superseded marker on demoted episodes, and neither on clean ones', () => {
+    it('carries originalScore and the superseded marker on demoted episodes, and neither KEY on clean ones', () => {
       collector.recordMemoryRetrieval({
         retrievedMemories: [
           {
@@ -308,17 +308,20 @@ describe('DiagnosticCollector', () => {
 
       const entries = collector.finalize().memoryRetrieval.memoriesFound;
 
-      // The demoted entry shows BOTH scores so calibration reads stay separable.
+      // The demoted entry shows BOTH scores so calibration reads stay separable —
+      // the stamp's pair (`superseded: true` + numeric `originalScore`) travels
+      // together, since the writer emits both and recalibration reads both.
       expect(entries[0]).toMatchObject({
         id: 'mem-sup',
         score: 0.62,
         originalScore: 0.82,
         superseded: true,
       });
-      // The clean entry carries NEITHER marker — absence is what says "raw score".
+      // The clean entry carries NEITHER marker — key ABSENCE (not merely an
+      // undefined value) is what says "raw score".
       expect(entries[1]).toMatchObject({ id: 'mem-clean', score: 0.75 });
-      expect(entries[1].originalScore).toBeUndefined();
-      expect(entries[1].superseded).toBeUndefined();
+      expect('originalScore' in entries[1]).toBe(false);
+      expect('superseded' in entries[1]).toBe(false);
     });
 
     it('should track fresh mode status', () => {
