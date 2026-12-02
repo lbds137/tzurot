@@ -35,6 +35,7 @@ import {
   extractSummaryLine,
   aggregateHealth,
   formatHealthReport,
+  resolvePublicLog,
   runHealth,
   type ToolHealth,
 } from './health.js';
@@ -88,6 +89,28 @@ function summaryLine(tool: string, status: 'ok' | 'warn' | 'fail', findings = 0)
 function healthy(tool: string): ToolHealth {
   return { tool, summary: { tool, status: 'ok', findings: 0, baseline: 0 } };
 }
+
+describe('resolvePublicLog', () => {
+  // Every arm of the gate, table-pinned: GITHUB_ACTIONS is exact-match 'true'
+  // and wins over CI; CI truthiness is any non-empty value except the exact
+  // strings 'false' and '0' (case-sensitive).
+  const cases: { env: { CI?: string; GITHUB_ACTIONS?: string }; expected: boolean }[] = [
+    { env: { GITHUB_ACTIONS: 'true' }, expected: true },
+    { env: { GITHUB_ACTIONS: 'true', CI: 'false' }, expected: true },
+    { env: { CI: '1' }, expected: true },
+    { env: { CI: 'TRUE' }, expected: true },
+    { env: { CI: '0' }, expected: false },
+    { env: { CI: 'false' }, expected: false },
+    { env: { CI: '' }, expected: false },
+    { env: {}, expected: false },
+    { env: { GITHUB_ACTIONS: '1', CI: '1' }, expected: true },
+    { env: { GITHUB_ACTIONS: '1' }, expected: false },
+  ];
+
+  it.each(cases)('resolves $env to $expected', ({ env, expected }) => {
+    expect(resolvePublicLog(env)).toBe(expected);
+  });
+});
 
 describe('extractSummaryLine', () => {
   it('takes the last valid JSONL line, tolerating report noise', () => {
@@ -470,6 +493,99 @@ describe('runHealth', () => {
 
       expect(formatAdvisoriesReport).toHaveBeenCalledTimes(1);
       expect(consoleOutput()).toContain(SENTINEL);
+    });
+  });
+
+  describe('repo deletion-safety redaction (publicLog)', () => {
+    // Drives the REAL chain (formatRepoSettingsReport over collectRepoSettings)
+    // with only the gh/git subprocess seam mocked, mirroring the advisory
+    // redaction describe above. The fixture re-arms auto-delete
+    // (deleteBranchOnMerge: true) with develop carrying no deletion rule, so
+    // the CRITICAL/HIGH finding messages exist and must be withheld on a
+    // public log alongside the boolean value; the per-branch state lines and
+    // required-check contexts are public ruleset data and must survive.
+    const MINIMAL_MAIN_WORKFLOW = 'jobs:\n  build: {}\n';
+    const DELETION_RULESET_DETAIL = JSON.stringify({
+      id: 1,
+      enforcement: 'active',
+      target: 'branch',
+      conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } },
+      rules: [{ type: 'deletion' }],
+      bypass_actors: [],
+    });
+    const BOOL_WITHHELD =
+      'withheld from this public log (maintainer-only repo data; run `pnpm ops guard:repo-settings` locally)';
+    // Message fragments unique to the CRITICAL/HIGH finding messages.
+    const CRITICAL_FRAGMENT = 'delete_branch_on_merge is enabled';
+    const HIGH_FRAGMENT = 'no active branch ruleset carrying a deletion rule';
+
+    let scratch: string;
+
+    beforeEach(() => {
+      scratch = mkdtempSync(path.join(tmpdir(), 'health-deletion-redaction-'));
+      vi.mocked(execFileSync).mockImplementation((cmd, args) => {
+        const argv = args as string[];
+        if (cmd === 'git') {
+          if (argv[0] === 'rev-parse') return 'deadbee\n';
+          if (argv[0] === 'fetch') return '';
+          return MINIMAL_MAIN_WORKFLOW; // git show origin/main:.github/workflows/ci.yml
+        }
+        if (cmd === 'gh') {
+          if (argv[0] === 'pr') return '0\n';
+          if (argv[1] === 'graphql') {
+            return JSON.stringify({ data: { repository: { deleteBranchOnMerge: true } } });
+          }
+          if (argv[1] === 'repos/{owner}/{repo}/rulesets') return '1\n';
+          if (argv[1] === 'repos/{owner}/{repo}/rulesets/1') return DELETION_RULESET_DETAIL;
+          return '1\n';
+        }
+        return summaryLine(argv[1], 'ok');
+      });
+    });
+
+    afterEach(() => {
+      rmSync(scratch, { recursive: true, force: true });
+    });
+
+    function consoleOutput(): string {
+      return vi
+        .mocked(console.log)
+        .mock.calls.flat()
+        .map(arg => String(arg))
+        .join('\n');
+    }
+
+    it('publicLog: true — the delete_branch_on_merge value and finding messages never reach log or report', () => {
+      const reportFile = path.join(scratch, 'public.md');
+
+      runHealth({ noFail: true, publicLog: true, reportFile });
+
+      const output = consoleOutput();
+      const markdown = readFileSync(reportFile, 'utf-8');
+      for (const destination of [output, markdown]) {
+        expect(destination).not.toContain('delete_branch_on_merge: true');
+        expect(destination).not.toContain(CRITICAL_FRAGMENT);
+        expect(destination).not.toContain(HIGH_FRAGMENT);
+        expect(destination).toContain(BOOL_WITHHELD);
+        // The public-data half: ruleset facts are NOT redacted.
+        expect(destination).toContain('main: deletion rule present, not bypassable');
+        expect(destination).toContain('develop: no deletion rule');
+      }
+      // Severities and the finding count stay public even when messages do not.
+      expect(output).toContain('2 repo deletion-safety findings:');
+    });
+
+    it('publicLog: false — value renders', () => {
+      const reportFile = path.join(scratch, 'private.md');
+
+      runHealth({ noFail: true, publicLog: false, reportFile });
+
+      const output = consoleOutput();
+      expect(output).toContain('delete_branch_on_merge: true');
+      expect(output).not.toContain(BOOL_WITHHELD);
+      const markdown = readFileSync(reportFile, 'utf-8');
+      expect(markdown).toContain('delete_branch_on_merge: true');
+      expect(markdown).not.toContain(BOOL_WITHHELD);
     });
   });
 

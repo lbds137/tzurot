@@ -1052,6 +1052,79 @@ describe('formatRepoSettingsReport', () => {
       "main-required-checks: unavailable — fatal: invalid object name 'origin/main'"
     );
   });
+
+  it('publicLog: true — withholds the bool value on the clean path, keeping the per-branch state', () => {
+    const text = formatRepoSettingsReport(
+      {
+        available: true,
+        deleteBranchOnMerge: true,
+        branches: [state({ branch: 'main' }), state({ branch: 'develop' })],
+        findings: [],
+        requiredChecks: { available: true, findings: [], warnings: [] },
+      },
+      true
+    );
+
+    expect(text).toContain('delete_branch_on_merge: withheld from this public log');
+    expect(text).not.toContain('delete_branch_on_merge: true');
+    // The public-data half: per-branch state lines survive.
+    expect(text).toContain('main: deletion rule present, not bypassable');
+  });
+
+  it('publicLog: true — keeps severities, withholds finding messages and the bool value', () => {
+    const text = formatRepoSettingsReport(
+      {
+        available: true,
+        deleteBranchOnMerge: true,
+        branches: [state({ branch: 'main' }), state({ branch: 'develop', hasDeletionRule: false })],
+        findings: [
+          {
+            severity: 'CRITICAL',
+            message: 'delete_branch_on_merge is enabled AND deletion is reachable for: develop',
+          },
+          {
+            severity: 'HIGH',
+            message: 'develop has no active branch ruleset carrying a deletion rule',
+          },
+        ],
+        requiredChecks: { available: true, findings: [], warnings: [] },
+      },
+      true
+    );
+
+    // Severity + count stay public.
+    expect(text).toContain('2 repo deletion-safety findings:');
+    expect(text).toContain('CRITICAL:');
+    expect(text).toContain('HIGH:');
+    // Messages are detail — both withheld.
+    expect(text).not.toContain('delete_branch_on_merge is enabled');
+    expect(text).not.toContain('no active branch ruleset carrying');
+    // Two finding lines carry the notice, plus the withheld bool line: three
+    // occurrences total, two of them on severity lines.
+    const noticeLines = text.split('\n').filter(l => l.includes('withheld from this public log'));
+    expect(noticeLines).toHaveLength(3);
+    expect(noticeLines.filter(l => l.includes('CRITICAL:') || l.includes('HIGH:'))).toHaveLength(2);
+    expect(text).not.toContain('delete_branch_on_merge: true');
+    // Per-branch state lines survive.
+    expect(text).toContain('main: deletion rule present, not bypassable');
+    expect(text).toContain('develop: no deletion rule');
+  });
+
+  it('publicLog: false — renders the bool value with no withheld notice', () => {
+    const text = formatRepoSettingsReport(
+      {
+        available: true,
+        deleteBranchOnMerge: true,
+        branches: [state({ branch: 'main' }), state({ branch: 'develop' })],
+        findings: [],
+        requiredChecks: { available: true, findings: [], warnings: [] },
+      },
+      false
+    );
+
+    expect(text).toContain('delete_branch_on_merge: true');
+    expect(text).not.toContain('withheld from this public log');
+  });
 });
 
 describe('checkRepoSettings', () => {
