@@ -1,11 +1,12 @@
 # Current
 
-> **NEXT (2026-12-01)**: `v3.0.0-beta.255` SHIPPED (below). Next: **TASK-671 DESIGN ONLY → AUQ** (memory recirculates stale facts), then drain/follow-ups (incl. `cross-spawn` override `GHSA-ghv9-86vm-4v8m`, TASK-1600, TASK-1560). Waiting on Lila: TASK-1400 blind packet (`docs/local/task-1400-eval/blind-packet.md`); `beta.255` prod smoke below.
+> **NEXT (2026-12-02)**: `v3.0.0-beta.255` SHIPPED (below). Next: **TASK-671 DESIGN ONLY → AUQ** (memory recirculates stale facts), then drain/follow-ups (incl. `cross-spawn` override `GHSA-ghv9-86vm-4v8m`, TASK-1600; TASK-1560 fix MERGED as PR 2866 — its post-deploy <2m reading closes it). Waiting on Lila: TASK-1400 blind packet (`docs/local/task-1400-eval/blind-packet.md`); `beta.255` prod smoke below.
 
 > **Version**: v3.0.0-beta.255 — "message-action follow-through" — SHIPPED 2026-12-02 02:20Z (PR 2859). 18 PRs (13 runtime, 5 non-runtime) / 253 files; additive migration `20261130044407_byok_provider_routing_opt_out` premigrated before merge; develop == main at `5ffb373c0`. **Previous**: v3.0.0-beta.254 — "reroll history hotfix" (2026-11-29 16:48Z; PR 2838) · v3.0.0-beta.253 — "Edit Response + Reroll" (2026-11-28 21:16Z; PR 2835) · v3.0.0-beta.252 — "message actions + per-key demotion + routing pins" (2026-11-28 01:07Z; PR 2832) · v3.0.0-beta.251 (2026-11-26) · v3.0.0-beta.250 (2026-11-24) · v3.0.0-beta.249 (2026-11-24) · v3.0.0-beta.248 (2026-11-22) · v3.0.0-beta.247 (2026-11-20) · v3.0.0-beta.246 (2026-11-18).
 
 ## 🧪 beta.256 smoke (pending release)
 
+- **Release note for the cut: PR 2866 (TASK-1560 Cause B)** — replayed and forwarded quotes now render absolute timestamps (no "• N ago"; >7d quotes gain `HH:MM`), matching `<chat_log>` headers; model-visible. Post-deploy <2m cache-bucket reading closes TASK-1560.
 - **(needs-smoke, owner, after deploy) Edit-vs-Reroll conflict & edit-after-reroll (TASK-1600):** open Edit Response on a character's latest reply, Reroll that same reply while the modal is open, then submit the stale modal → refused with the row-changed message and the rerolled text stays intact; then open Edit Response again on the rerolled reply and edit it → succeeds cleanly (edit-after-reroll). Confidence: medium (unit/component tests pin rowId conflict, Redis lock exclusion, and edit-after-reroll; live Discord modal/reroll overlap unrun). Status: not run.
 
 ## 🧪 beta.255 smoke (shipped to main 2026-12-02 02:20Z, PR 2859; tiers per /tzurot-testing)
