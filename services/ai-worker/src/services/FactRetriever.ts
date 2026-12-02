@@ -33,6 +33,7 @@
 
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import type { FactStore, SimilarFact, LinkedFact } from './extraction/FactStore.js';
+import type { EpisodeSupersessionMatch } from './episodeSupersession.js';
 
 const logger = createLogger('FactRetriever');
 
@@ -144,6 +145,30 @@ export class FactRetriever {
       logger.warn(
         { err: error, personalityId },
         'Linked-facts retrieval failed — split render proceeds with no facts'
+      );
+      return [];
+    }
+  }
+
+  /**
+   * Look up superseded or forgotten facts closely matching any of `memoryIds`.
+   * Fail-soft: on error logs a warning and returns `[]` so generation proceeds
+   * without supersession demotion rather than failing the reply.
+   */
+  async retrieveEpisodeSupersessions(
+    memoryIds: string[],
+    personaId: string | null,
+    personalityId: string | null
+  ): Promise<EpisodeSupersessionMatch[]> {
+    if (memoryIds.length === 0) {
+      return [];
+    }
+    try {
+      return await this.factStore.findEpisodeSupersessions(memoryIds, personaId, personalityId);
+    } catch (error) {
+      logger.warn(
+        { err: error, personalityId },
+        'Episode supersession lookup failed — proceeding without supersession demotion'
       );
       return [];
     }

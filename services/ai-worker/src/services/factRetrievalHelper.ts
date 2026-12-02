@@ -5,6 +5,7 @@
  * directly-testable function (and to keep the orchestrator under its line cap).
  */
 
+import { AI_DEFAULTS } from '@tzurot/common-types/constants/ai';
 import { contentPreview } from '@tzurot/common-types/utils/logContentPreview';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { getSystemSetting } from '@tzurot/common-types/services/SystemSettingsService';
@@ -17,6 +18,12 @@ import type { FactForPrompt } from './ConversationalRAGTypes.js';
 import type { MemoryRetriever, MemoryRetrievalResult } from './MemoryRetriever.js';
 import type { DiagnosticCollector } from './DiagnosticCollector.js';
 import type { ArchiveSummaryTrigger } from './archiveSummary/ArchiveSummaryTrigger.js';
+import {
+  applyEpisodeSupersessions,
+  computeOverfetchLimit,
+  mergeSurfacedReplacements,
+  trimMemoriesToLimit,
+} from './episodeSupersession.js';
 
 const logger = createLogger('FactRetrieval');
 
@@ -274,6 +281,64 @@ async function stampArchiveRenderMode(
 }
 
 /**
+ * Filter, demote, trim, and stamp over-fetched episode candidates against
+ * superseded/forgotten facts, returning active replacement facts surfaced from
+ * the pre-penalty top-limit window.
+ */
+async function applySupersessionFiltering(
+  retrieval: MemoryRetrievalResult,
+  opts: MemoriesAndFactsOptions,
+  effectiveMemoryLimit: number,
+  effectiveScoreThreshold: number,
+  shareLtmAcrossPersonalities: boolean
+): Promise<FactForPrompt[]> {
+  if (opts.factRetriever === undefined || retrieval.memories.length === 0) {
+    return [];
+  }
+
+  if (retrieval.personaId === undefined) {
+    retrieval.memories = trimMemoriesToLimit(retrieval.memories, effectiveMemoryLimit);
+    opts.memoryRetriever.stampRetrievedMemories(retrieval.memories);
+    return [];
+  }
+
+  const memoryIds = retrieval.memories
+    .map(doc => doc.metadata?.id)
+    .filter((id): id is string => typeof id === 'string' && id.length > 0);
+  const matches =
+    memoryIds.length > 0
+      ? await opts.factRetriever.retrieveEpisodeSupersessions(
+          memoryIds,
+          retrieval.personaId,
+          shareLtmAcrossPersonalities ? null : opts.personality.id
+        )
+      : [];
+
+  const processed = applyEpisodeSupersessions(retrieval.memories, matches, {
+    scoreThreshold: effectiveScoreThreshold,
+    limit: effectiveMemoryLimit,
+  });
+  retrieval.memories = processed.memories;
+
+  if (processed.excludedForgottenCount > 0 || processed.demotedCount > 0) {
+    logger.info(
+      {
+        personalityId: opts.personality.id,
+        excludedForgottenCount: processed.excludedForgottenCount,
+        demotedCount: processed.demotedCount,
+        droppedByPenaltyCount: processed.droppedByPenaltyCount,
+        surfacedReplacementCount: processed.surfacedReplacements.length,
+        survivingCount: processed.memories.length,
+      },
+      'Episode supersession filtering applied'
+    );
+  }
+
+  opts.memoryRetriever.stampRetrievedMemories(processed.memories);
+  return processed.surfacedReplacements;
+}
+
+/**
  * Retrieve episodic memories and distilled facts for one generation turn —
  * facts inherit the episode retriever's scope decisions via `personaId`
  * (see {@link retrieveFactsForPrompt} for the gate semantics).
@@ -291,13 +356,40 @@ export async function retrieveMemoriesAndFacts(
     'Memory search query'
   );
 
+  const effectiveMemoryLimit = opts.configOverrides?.memoryLimit ?? AI_DEFAULTS.MEMORY_LIMIT;
+  const effectiveScoreThreshold =
+    opts.configOverrides?.memoryScoreThreshold ?? AI_DEFAULTS.MEMORY_SCORE_THRESHOLD;
+  const shareLtmAcrossPersonalities = opts.configOverrides?.shareLtmAcrossPersonalities ?? false;
+
   opts.diagnosticCollector?.markMemoryRetrievalStart();
-  const retrieval = await opts.memoryRetriever.retrieveRelevantMemories(
-    opts.personality,
-    searchQuery,
-    opts.context,
-    opts.configOverrides
-  );
+  const shouldOverfetch = opts.factRetriever !== undefined && effectiveMemoryLimit > 0;
+  const retrieval = shouldOverfetch
+    ? await opts.memoryRetriever.retrieveRelevantMemories(
+        opts.personality,
+        searchQuery,
+        opts.context,
+        opts.configOverrides,
+        {
+          limitOverride: computeOverfetchLimit(effectiveMemoryLimit),
+          recordRetrieval: false,
+        }
+      )
+    : await opts.memoryRetriever.retrieveRelevantMemories(
+        opts.personality,
+        searchQuery,
+        opts.context,
+        opts.configOverrides
+      );
+
+  const surfacedReplacements = shouldOverfetch
+    ? await applySupersessionFiltering(
+        retrieval,
+        opts,
+        effectiveMemoryLimit,
+        effectiveScoreThreshold,
+        shareLtmAcrossPersonalities
+      )
+    : [];
 
   await stampArchiveRenderMode(
     retrieval.memories,
@@ -307,13 +399,20 @@ export async function retrieveMemoriesAndFacts(
     opts.archiveSummaryTrigger
   );
 
-  const facts = await retrieveFactsForPrompt(
+  const retrievedFacts = await retrieveFactsForPrompt(
     opts.factRetriever,
     opts.personality.id,
     retrieval.personaId,
     searchQuery,
-    opts.configOverrides?.shareLtmAcrossPersonalities ?? false
+    shareLtmAcrossPersonalities
   );
+
+  const facts =
+    surfacedReplacements.length > 0 &&
+    getSystemSetting('factsInPromptEnabled') &&
+    retrieval.personaId !== undefined
+      ? mergeSurfacedReplacements(retrievedFacts, surfacedReplacements)
+      : retrievedFacts;
 
   return { ...retrieval, facts };
 }

@@ -496,6 +496,14 @@ export class PgvectorMemoryAdapter {
   }
 
   /**
+   * Stamp retrieved memories after post-retrieval filtering and trimming.
+   * Used when the caller defers stamping via `recordRetrieval: false`.
+   */
+  stampRetrievedMemories(documents: PgvectorMemoryDocument[]): void {
+    this.stampRetrieval(this.collectRetrievalIds(documents));
+  }
+
+  /**
    * Health check
    */
   async healthCheck(): Promise<boolean> {

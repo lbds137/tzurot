@@ -217,7 +217,10 @@ describe('MemoryBudgetManager', () => {
 
         manager.selectMemoriesWithinBudget(memories, 10000);
 
-        expect(getMemoryWrapperOverheadText).toHaveBeenCalledWith('split', { foreign: false });
+        expect(getMemoryWrapperOverheadText).toHaveBeenCalledWith('split', {
+          foreign: false,
+          superseded: false,
+        });
       });
 
       it('MEM-ARCH-031: sizes the wrapper with foreign:true when any candidate is foreign', () => {
@@ -235,7 +238,39 @@ describe('MemoryBudgetManager', () => {
 
         manager.selectMemoriesWithinBudget(memories, 10000);
 
-        expect(getMemoryWrapperOverheadText).toHaveBeenCalledWith('split', { foreign: true });
+        expect(getMemoryWrapperOverheadText).toHaveBeenCalledWith('split', {
+          foreign: true,
+          superseded: false,
+        });
+      });
+
+      it('sizes the wrapper with superseded:true when any renderable candidate is superseded', () => {
+        const memories: MemoryDocument[] = [
+          {
+            pageContent: 'Superseded verbatim note',
+            metadata: {
+              score: 0.65,
+              supersession: {
+                superseded: true,
+                replacements: [
+                  {
+                    id: 'f-1',
+                    statement: '{user} quit Monster',
+                    personalityId: 'p-1',
+                    personalityName: 'Nova',
+                  },
+                ],
+              },
+            },
+          },
+        ];
+
+        manager.selectMemoriesWithinBudget(memories, 10000);
+
+        expect(getMemoryWrapperOverheadText).toHaveBeenCalledWith(undefined, {
+          foreign: false,
+          superseded: true,
+        });
       });
     });
   });

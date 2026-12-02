@@ -118,6 +118,19 @@ export interface MemoryDocument {
        *  sentence in the block instruction. */
       foreign?: true;
     };
+    /** Present ONLY when episode supersession filtering matched this doc to a superseded
+     *  fact and the doc survived score demotion. Never written as `false` — absence means
+     *  not superseded. Drives `superseded="true"` and inline `[Updated since this note: ...]`
+     *  lines in `MemoryFormatter`. */
+    supersession?: {
+      superseded: true;
+      replacements: {
+        id: string;
+        statement: string;
+        personalityId: string;
+        personalityName: string;
+      }[];
+    };
   };
 }
 

@@ -1,0 +1,351 @@
+import { describe, it, expect } from 'vitest';
+import {
+  EPISODE_FACT_MATCH_THRESHOLD,
+  SUPERSEDED_SCORE_PENALTY,
+  SUPERSESSION_CHAIN_MAX_DEPTH,
+  SUPERSESSION_OVERFETCH_FACTOR,
+  computeOverfetchLimit,
+  trimMemoriesToLimit,
+  applyEpisodeSupersessions,
+  mergeSurfacedReplacements,
+  type EpisodeSupersessionMatch,
+  type EpisodeSupersessionReplacement,
+} from './episodeSupersession.js';
+import type { FactForPrompt, MemoryDocument } from './ConversationalRAGTypes.js';
+
+function makeDoc(
+  id: string,
+  score: number,
+  overrides: Partial<NonNullable<MemoryDocument['metadata']>> = {}
+): MemoryDocument {
+  return {
+    pageContent: `content-${id}`,
+    metadata: {
+      id,
+      score,
+      ...overrides,
+    },
+  };
+}
+
+function makeReplacement(
+  id: string,
+  statement: string,
+  personalityId = 'pers-1',
+  personalityName = 'Nova'
+): EpisodeSupersessionReplacement {
+  return { id, statement, personalityId, personalityName };
+}
+
+describe('episodeSupersession', () => {
+  it('exports the calibrated retrieval constants', () => {
+    expect(EPISODE_FACT_MATCH_THRESHOLD).toBe(0.58);
+    expect(SUPERSEDED_SCORE_PENALTY).toBe(0.2);
+    expect(SUPERSESSION_CHAIN_MAX_DEPTH).toBe(20);
+    expect(SUPERSESSION_OVERFETCH_FACTOR).toBe(1.5);
+  });
+
+  describe('computeOverfetchLimit', () => {
+    it('returns 0 for non-positive limits', () => {
+      expect(computeOverfetchLimit(0)).toBe(0);
+      expect(computeOverfetchLimit(-5)).toBe(0);
+    });
+
+    it('rounds up by SUPERSESSION_OVERFETCH_FACTOR', () => {
+      expect(computeOverfetchLimit(1)).toBe(2);
+      expect(computeOverfetchLimit(5)).toBe(8);
+      expect(computeOverfetchLimit(20)).toBe(30);
+    });
+  });
+
+  describe('trimMemoriesToLimit', () => {
+    it('returns empty array for non-positive limit', () => {
+      expect(trimMemoriesToLimit([makeDoc('m1', 0.9)], 0)).toEqual([]);
+      expect(trimMemoriesToLimit([makeDoc('m1', 0.9)], -1)).toEqual([]);
+    });
+
+    it('keeps sibling chunks of a kept chunkGroupId together without counting siblings as extra slots', () => {
+      const docs = [
+        makeDoc('c1', 0.9, { chunkGroupId: 'grp-1' }),
+        makeDoc('c2', 0.9, { chunkGroupId: 'grp-1' }),
+        makeDoc('m2', 0.8),
+        makeDoc('m3', 0.7),
+      ];
+
+      const trimmed = trimMemoriesToLimit(docs, 2);
+      expect(trimmed.map(d => d.metadata?.id)).toEqual(['c1', 'c2', 'm2']);
+    });
+
+    it('preserves non-contiguous sibling chunks of an already-kept chunkGroupId', () => {
+      const docs = [
+        makeDoc('c1', 0.9, { chunkGroupId: 'grp-1' }),
+        makeDoc('m2', 0.85),
+        makeDoc('c2', 0.8, { chunkGroupId: 'grp-1' }),
+        makeDoc('m3', 0.7),
+      ];
+
+      const trimmed = trimMemoriesToLimit(docs, 2);
+      expect(trimmed.map(d => d.metadata?.id)).toEqual(['c1', 'm2', 'c2']);
+    });
+  });
+
+  describe('applyEpisodeSupersessions', () => {
+    it('preserves exact input order without re-sorting on clean turns when matches is empty', () => {
+      // Deliberately out-of-score order (mirrors channel-scoped waterfall output).
+      const docs = [makeDoc('chan-1', 0.62), makeDoc('glob-1', 0.91), makeDoc('glob-2', 0.85)];
+
+      const result = applyEpisodeSupersessions(docs, [], { scoreThreshold: 0.5, limit: 2 });
+
+      expect(result.memories.map(d => d.metadata?.id)).toEqual(['chan-1', 'glob-1']);
+      expect(result.surfacedReplacements).toEqual([]);
+      expect(result.excludedForgottenCount).toBe(0);
+      expect(result.demotedCount).toBe(0);
+      expect(result.droppedByPenaltyCount).toBe(0);
+    });
+
+    it('excludes forgotten episodes directly and propagates forgotten across a chunk group', () => {
+      const docs = [
+        makeDoc('m-forgotten', 0.95),
+        makeDoc('chunk-0', 0.9, { chunkGroupId: 'grp-f' }),
+        makeDoc('chunk-1', 0.9, { chunkGroupId: 'grp-f' }),
+        makeDoc('m-clean', 0.75),
+      ];
+      const matches: EpisodeSupersessionMatch[] = [
+        {
+          memoryId: 'm-forgotten',
+          status: 'forgotten',
+          matchSimilarity: 0.82,
+          activeReplacement: null,
+        },
+        // Even if one chunk is superseded and a sibling is forgotten, forgotten wins for the whole group.
+        {
+          memoryId: 'chunk-0',
+          status: 'superseded',
+          matchSimilarity: 0.7,
+          activeReplacement: makeReplacement('r-1', 'should never surface'),
+        },
+        {
+          memoryId: 'chunk-1',
+          status: 'forgotten',
+          matchSimilarity: 0.65,
+          activeReplacement: null,
+        },
+      ];
+
+      const result = applyEpisodeSupersessions(docs, matches, { scoreThreshold: 0.5, limit: 5 });
+
+      expect(result.memories.map(d => d.metadata?.id)).toEqual(['m-clean']);
+      expect(result.excludedForgottenCount).toBe(3);
+      expect(result.demotedCount).toBe(0);
+      expect(result.surfacedReplacements).toEqual([]);
+    });
+
+    it('drops superseded episodes whose penalized score falls below threshold and backfills clean over-fetch episodes', () => {
+      const replacement = makeReplacement('f-new', '{user} quit drinking Monster energy drinks');
+      const docs = [
+        makeDoc('m-stale', 0.65), // 0.65 - 0.20 = 0.45 < 0.50 -> dropped
+        makeDoc('m-clean-1', 0.64),
+        makeDoc('m-clean-backfill', 0.61), // over-fetch slot #3 backfills slot #2
+      ];
+      const matches: EpisodeSupersessionMatch[] = [
+        {
+          memoryId: 'm-stale',
+          status: 'superseded',
+          matchSimilarity: 0.72,
+          activeReplacement: replacement,
+        },
+      ];
+
+      const result = applyEpisodeSupersessions(docs, matches, { scoreThreshold: 0.5, limit: 2 });
+
+      expect(result.memories.map(d => d.metadata?.id)).toEqual(['m-clean-1', 'm-clean-backfill']);
+      expect(result.demotedCount).toBe(1);
+      expect(result.droppedByPenaltyCount).toBe(1);
+      expect(result.excludedForgottenCount).toBe(0);
+      // Dropped episode was in pre-penalty top-limit, so its replacement STILL surfaces into <facts>.
+      expect(result.surfacedReplacements).toEqual([replacement]);
+    });
+
+    it('demotes surviving superseded episodes, re-sorts below higher-scoring clean episodes, and stamps supersession metadata', () => {
+      const repHigh = makeReplacement('f-high', '{user} lives in Denver');
+      const repLow = makeReplacement('f-low', '{user} works remotely');
+      const docs = [
+        makeDoc('m-superseded', 0.8), // 0.80 - 0.20 = 0.60 >= 0.50 -> survives, drops below 0.72 & 0.68
+        makeDoc('m-clean-a', 0.72),
+        makeDoc('m-clean-b', 0.68),
+      ];
+      const matches: EpisodeSupersessionMatch[] = [
+        {
+          memoryId: 'm-superseded',
+          status: 'superseded',
+          matchSimilarity: 0.64,
+          activeReplacement: repLow,
+        },
+        {
+          memoryId: 'm-superseded',
+          status: 'superseded',
+          matchSimilarity: 0.88,
+          activeReplacement: repHigh,
+        },
+        // Duplicate replacement id at lower similarity should be deduped.
+        {
+          memoryId: 'm-superseded',
+          status: 'superseded',
+          matchSimilarity: 0.6,
+          activeReplacement: repHigh,
+        },
+      ];
+
+      const result = applyEpisodeSupersessions(docs, matches, { scoreThreshold: 0.5, limit: 3 });
+
+      expect(result.memories.map(d => d.metadata?.id)).toEqual([
+        'm-clean-a',
+        'm-clean-b',
+        'm-superseded',
+      ]);
+      const demoted = result.memories[2];
+      expect(demoted?.metadata?.score).toBeCloseTo(0.6, 5);
+      expect(demoted?.metadata?.supersession).toEqual({
+        superseded: true,
+        replacements: [repHigh, repLow],
+      });
+      expect(result.demotedCount).toBe(1);
+      expect(result.droppedByPenaltyCount).toBe(0);
+      expect(result.surfacedReplacements).toEqual([repHigh, repLow]);
+    });
+
+    it('propagates superseded status and merged distinct replacements across a chunk group', () => {
+      const rep1 = makeReplacement('f-1', '{user} switched to tea');
+      const rep2 = makeReplacement('f-2', '{user} avoids caffeine after noon');
+      const docs = [
+        makeDoc('c0', 0.82, { chunkGroupId: 'grp-s' }),
+        makeDoc('c1', 0.82, { chunkGroupId: 'grp-s' }),
+      ];
+      const matches: EpisodeSupersessionMatch[] = [
+        {
+          memoryId: 'c0',
+          status: 'superseded',
+          matchSimilarity: 0.75,
+          activeReplacement: rep1,
+        },
+        {
+          memoryId: 'c1',
+          status: 'superseded',
+          matchSimilarity: 0.9,
+          activeReplacement: rep2,
+        },
+      ];
+
+      const result = applyEpisodeSupersessions(docs, matches, { scoreThreshold: 0.5, limit: 2 });
+
+      expect(result.memories).toHaveLength(2);
+      for (const doc of result.memories) {
+        expect(doc.metadata?.score).toBeCloseTo(0.62, 5);
+        expect(doc.metadata?.supersession).toEqual({
+          superseded: true,
+          replacements: [rep2, rep1],
+        });
+      }
+    });
+
+    it('surfaces replacements only from pre-penalty top-limit episodes, never from the over-fetch tail', () => {
+      const repTop = makeReplacement('f-top', '{user} quit soda');
+      const repTail = makeReplacement('f-tail', '{user} irrelevant tail replacement');
+      const docs = [
+        makeDoc('m-top-dropped', 0.65), // slot 1 (in pre-penalty top-2), dropped by penalty
+        makeDoc('m-clean', 0.64), // slot 2 (in pre-penalty top-2)
+        makeDoc('m-tail-superseded', 0.6), // slot 3 (over-fetch tail, outside pre-penalty top-2)
+      ];
+      const matches: EpisodeSupersessionMatch[] = [
+        {
+          memoryId: 'm-top-dropped',
+          status: 'superseded',
+          matchSimilarity: 0.8,
+          activeReplacement: repTop,
+        },
+        {
+          memoryId: 'm-tail-superseded',
+          status: 'superseded',
+          matchSimilarity: 0.85,
+          activeReplacement: repTail,
+        },
+      ];
+
+      const result = applyEpisodeSupersessions(docs, matches, { scoreThreshold: 0.5, limit: 2 });
+
+      expect(result.surfacedReplacements).toEqual([repTop]);
+    });
+
+    it('annotates a surviving superseded episode with empty replacements when no active replacement exists (dangling/cycle/deleted)', () => {
+      const docs = [makeDoc('m-dangling', 0.85)];
+      const matches: EpisodeSupersessionMatch[] = [
+        {
+          memoryId: 'm-dangling',
+          status: 'superseded',
+          matchSimilarity: 0.7,
+          activeReplacement: null,
+        },
+      ];
+
+      const result = applyEpisodeSupersessions(docs, matches, { scoreThreshold: 0.5, limit: 5 });
+
+      expect(result.memories).toHaveLength(1);
+      expect(result.memories[0]?.metadata?.supersession).toEqual({
+        superseded: true,
+        replacements: [],
+      });
+      expect(result.surfacedReplacements).toEqual([]);
+    });
+
+    it('clamps penalized score at 0 and honors a custom penalty override', () => {
+      const docs = [makeDoc('m-low', 0.1)];
+      const matches: EpisodeSupersessionMatch[] = [
+        {
+          memoryId: 'm-low',
+          status: 'superseded',
+          matchSimilarity: 0.7,
+          activeReplacement: null,
+        },
+      ];
+
+      const result = applyEpisodeSupersessions(docs, matches, {
+        scoreThreshold: 0,
+        limit: 5,
+        penalty: 0.5,
+      });
+
+      expect(result.memories[0]?.metadata?.score).toBe(0);
+    });
+  });
+
+  describe('mergeSurfacedReplacements', () => {
+    it('returns the original facts reference when surfacedReplacements is empty', () => {
+      const facts: FactForPrompt[] = [{ id: 'f-1', statement: 'reserved fact' }];
+      expect(mergeSurfacedReplacements(facts, [])).toBe(facts);
+    });
+
+    it('appends only unseen replacement ids while preserving reserved-first order', () => {
+      const facts: FactForPrompt[] = [
+        { id: 'f-reserved', statement: 'reserved identity fact' },
+        { id: 'f-existing', statement: 'existing similarity fact' },
+      ];
+      const surfaced: FactForPrompt[] = [
+        { id: 'f-existing', statement: 'duplicate should be skipped' },
+        { id: 'f-new', statement: 'surfaced active replacement' },
+        { id: 'f-new', statement: 'duplicate inside surfaced' },
+      ];
+
+      const merged = mergeSurfacedReplacements(facts, surfaced);
+
+      expect(merged.map(f => f.id)).toEqual(['f-reserved', 'f-existing', 'f-new']);
+      expect(merged[1]?.statement).toBe('existing similarity fact');
+    });
+
+    it('returns the original facts reference when all surfaced replacements are already present', () => {
+      const facts: FactForPrompt[] = [{ id: 'f-1', statement: 'already there' }];
+      const surfaced: FactForPrompt[] = [{ id: 'f-1', statement: 'already there' }];
+
+      expect(mergeSurfacedReplacements(facts, surfaced)).toBe(facts);
+    });
+  });
+});

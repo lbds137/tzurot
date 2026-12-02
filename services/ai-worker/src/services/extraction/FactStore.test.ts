@@ -2,6 +2,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import type { LocalEmbeddingService } from '@tzurot/embeddings';
 import { FactStore, type NewFact } from './FactStore.js';
+import {
+  EPISODE_FACT_MATCH_THRESHOLD,
+  SUPERSESSION_CHAIN_MAX_DEPTH,
+} from '../episodeSupersession.js';
 import { generateMemoryFactUuid } from '@tzurot/common-types/utils/deterministicUuid';
 
 const PERSONALITY = '4f9b0f66-0000-4000-8000-0000000000aa';
@@ -200,6 +204,130 @@ describe('FactStore', () => {
       const limitIndex = joined.indexOf('LIMIT');
       expect(orderByIndex).toBeGreaterThanOrEqual(0);
       expect(orderByIndex).toBeLessThan(limitIndex);
+    });
+  });
+
+  describe('findEpisodeSupersessions', () => {
+    const MEM_1 = '4f9b0f66-0000-4000-8000-000000000001';
+
+    it('returns [] immediately without querying when memoryIds is empty', async () => {
+      const m = makePrisma();
+      const store = new FactStore(m.prisma, makeEmbeddingService());
+
+      const result = await store.findEpisodeSupersessions([], PERSONA, PERSONALITY);
+
+      expect(result).toEqual([]);
+      expect(m.prisma.$queryRaw).not.toHaveBeenCalled();
+    });
+
+    it('sends persona UUID, personality UUID, default matchThreshold, depth cap, and cycle guard to $queryRaw', async () => {
+      const m = makePrisma();
+      const queryRawMock = m.prisma.$queryRaw as unknown as ReturnType<typeof vi.fn>;
+      queryRawMock.mockResolvedValue([
+        {
+          memory_id: MEM_1,
+          match_similarity: 0.72,
+          effective_status: 'superseded',
+          replacement_id: 'fact-active-1',
+          replacement_statement: '{user} quit Monster energy drinks',
+          replacement_personality_id: PERSONALITY,
+          replacement_personality_name: 'Nova',
+        },
+      ]);
+      const store = new FactStore(m.prisma, makeEmbeddingService());
+
+      const result = await store.findEpisodeSupersessions([MEM_1], PERSONA, PERSONALITY);
+
+      expect(queryRawMock).toHaveBeenCalledTimes(1);
+      const sqlArg = queryRawMock.mock.calls[0][0] as { strings: string[]; values: unknown[] };
+      const joinedSql = sqlArg.strings.join(' ');
+      expect(joinedSql).toContain('WITH RECURSIVE matched_facts AS');
+      expect(joinedSql).toContain('f.persona_id =');
+      expect(joinedSql).not.toContain('IS NOT DISTINCT FROM');
+      expect(joinedSql).toContain('NOT (w.next_id = ANY(w.path))');
+      expect(joinedSql).toContain('CASE');
+      expect(joinedSql).toContain('COALESCE(t.curr_forgotten, false)');
+      expect(sqlArg.values).toContain(PERSONA);
+      expect(sqlArg.values).toContain(PERSONALITY);
+      expect(sqlArg.values).toContain(EPISODE_FACT_MATCH_THRESHOLD);
+      expect(sqlArg.values).toContain(SUPERSESSION_CHAIN_MAX_DEPTH);
+
+      expect(result).toEqual([
+        {
+          memoryId: MEM_1,
+          status: 'superseded',
+          matchSimilarity: 0.72,
+          activeReplacement: {
+            id: 'fact-active-1',
+            statement: '{user} quit Monster energy drinks',
+            personalityId: PERSONALITY,
+            personalityName: 'Nova',
+          },
+        },
+      ]);
+    });
+
+    it('supports null personaId and null personalityId (shared LTM) with custom matchThreshold', async () => {
+      const m = makePrisma();
+      const queryRawMock = m.prisma.$queryRaw as unknown as ReturnType<typeof vi.fn>;
+      queryRawMock.mockResolvedValue([]);
+      const store = new FactStore(m.prisma, makeEmbeddingService());
+
+      await store.findEpisodeSupersessions([MEM_1], null, null, 0.65);
+
+      const sqlArg = queryRawMock.mock.calls[0][0] as { strings: string[]; values: unknown[] };
+      const joinedSql = sqlArg.strings.join(' ');
+      expect(joinedSql).toContain('f.persona_id IS NULL');
+      expect(joinedSql).not.toContain('IS NOT DISTINCT FROM');
+      expect(sqlArg.values).toContain(null);
+      expect(sqlArg.values).toContain(0.65);
+    });
+
+    it('maps forgotten-terminal rows to status forgotten and dangling/cycle/deleted terminals to superseded with null replacement', async () => {
+      const m = makePrisma();
+      const queryRawMock = m.prisma.$queryRaw as unknown as ReturnType<typeof vi.fn>;
+      queryRawMock.mockResolvedValue([
+        {
+          memory_id: MEM_1,
+          match_similarity: 0.8,
+          effective_status: 'forgotten',
+          replacement_id: null,
+          replacement_statement: null,
+          replacement_personality_id: null,
+          replacement_personality_name: null,
+        },
+        {
+          memory_id: '4f9b0f66-0000-4000-8000-000000000002',
+          match_similarity: 0.66,
+          effective_status: 'superseded',
+          replacement_id: null,
+          replacement_statement: null,
+          replacement_personality_id: null,
+          replacement_personality_name: null,
+        },
+      ]);
+      const store = new FactStore(m.prisma, makeEmbeddingService());
+
+      const result = await store.findEpisodeSupersessions(
+        [MEM_1, '4f9b0f66-0000-4000-8000-000000000002'],
+        PERSONA,
+        PERSONALITY
+      );
+
+      expect(result).toEqual([
+        {
+          memoryId: MEM_1,
+          status: 'forgotten',
+          matchSimilarity: 0.8,
+          activeReplacement: null,
+        },
+        {
+          memoryId: '4f9b0f66-0000-4000-8000-000000000002',
+          status: 'superseded',
+          matchSimilarity: 0.66,
+          activeReplacement: null,
+        },
+      ]);
     });
   });
 });

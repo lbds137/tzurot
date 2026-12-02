@@ -18,6 +18,15 @@ import { LOCAL_EMBEDDING_DIMENSIONS, type IEmbeddingService } from '@tzurot/embe
 import { generateMemoryFactUuid } from '@tzurot/common-types/utils/deterministicUuid';
 import { countTextTokens } from '@tzurot/common-types/utils/tokenCounter';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import {
+  EPISODE_FACT_MATCH_THRESHOLD,
+  type EpisodeSupersessionMatch,
+} from '../episodeSupersession.js';
+import {
+  buildEpisodeSupersessionQuery,
+  mapEpisodeSupersessionRow,
+  type EpisodeSupersessionRow,
+} from './episodeSupersessionQuery.js';
 
 const logger = createLogger('FactStore');
 
@@ -331,6 +340,31 @@ export class FactStore {
       salience: r.salience,
       sourceMemoryIds: r.source_memory_ids,
     }));
+  }
+
+  /**
+   * Match retrieved episode IDs to superseded or forgotten facts derived from
+   * them (using the GIN index on `source_memory_ids` and cosine similarity
+   * `>= matchThreshold`), resolving supersession chains to their terminal
+   * active replacement or terminal forgotten state.
+   */
+  async findEpisodeSupersessions(
+    memoryIds: string[],
+    personaId: string | null,
+    personalityId: string | null,
+    matchThreshold: number = EPISODE_FACT_MATCH_THRESHOLD
+  ): Promise<EpisodeSupersessionMatch[]> {
+    if (memoryIds.length === 0) {
+      return [];
+    }
+    const query = buildEpisodeSupersessionQuery(
+      memoryIds,
+      personaId,
+      personalityId,
+      matchThreshold
+    );
+    const rows = await this.prisma.$queryRaw<EpisodeSupersessionRow[]>(query);
+    return rows.map(mapEpisodeSupersessionRow);
   }
 
   /**
