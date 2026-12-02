@@ -6,7 +6,24 @@ import {
   EPISODE_FACT_MATCH_THRESHOLD,
   SUPERSESSION_CHAIN_MAX_DEPTH,
 } from '../episodeSupersession.js';
+import { EPISODE_SUPERSESSION_QUERY_CAP } from './episodeSupersessionQuery.js';
 import { generateMemoryFactUuid } from '@tzurot/common-types/utils/deterministicUuid';
+
+const { mockLoggerWarn } = vi.hoisted(() => ({ mockLoggerWarn: vi.fn() }));
+vi.mock('@tzurot/common-types/utils/logger', async () => {
+  const actual = await vi.importActual<typeof import('@tzurot/common-types/utils/logger')>(
+    '@tzurot/common-types/utils/logger'
+  );
+  return {
+    ...actual,
+    createLogger: () => ({
+      info: vi.fn(),
+      warn: mockLoggerWarn,
+      error: vi.fn(),
+      debug: vi.fn(),
+    }),
+  };
+});
 
 const PERSONALITY = '4f9b0f66-0000-4000-8000-0000000000aa';
 const PERSONA = '4f9b0f66-0000-4000-8000-0000000000bb';
@@ -61,6 +78,7 @@ describe('FactStore', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-07-06T12:00:00.000Z'));
+    mockLoggerWarn.mockClear();
   });
 
   afterEach(() => {
@@ -328,6 +346,38 @@ describe('FactStore', () => {
           activeReplacement: null,
         },
       ]);
+      expect(mockLoggerWarn).not.toHaveBeenCalled();
+    });
+
+    it('logs a warning without PII when the query hits EPISODE_SUPERSESSION_QUERY_CAP', async () => {
+      const m = makePrisma();
+      const queryRawMock = m.prisma.$queryRaw as unknown as ReturnType<typeof vi.fn>;
+      const cappedRows = Array.from({ length: EPISODE_SUPERSESSION_QUERY_CAP }, (_, i) => ({
+        memory_id: MEM_1,
+        match_similarity: 0.75,
+        effective_status: 'superseded' as const,
+        replacement_id: `fact-${i}`,
+        replacement_statement: 'private user statement that must not be logged',
+        replacement_personality_id: PERSONALITY,
+        replacement_personality_name: 'Nova',
+      }));
+      queryRawMock.mockResolvedValue(cappedRows);
+      const store = new FactStore(m.prisma, makeEmbeddingService());
+
+      const result = await store.findEpisodeSupersessions([MEM_1], PERSONA, PERSONALITY);
+
+      expect(result).toHaveLength(EPISODE_SUPERSESSION_QUERY_CAP);
+      expect(mockLoggerWarn).toHaveBeenCalledTimes(1);
+      expect(mockLoggerWarn).toHaveBeenCalledWith(
+        {
+          cap: EPISODE_SUPERSESSION_QUERY_CAP,
+          memoryCount: 1,
+          personalityId: PERSONALITY,
+        },
+        'Episode supersession query hit row cap; results may be truncated'
+      );
+      const loggedPayload = JSON.stringify(mockLoggerWarn.mock.calls[0]);
+      expect(loggedPayload).not.toContain('private user statement');
     });
   });
 });

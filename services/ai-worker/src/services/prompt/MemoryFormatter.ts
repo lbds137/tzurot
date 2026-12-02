@@ -207,12 +207,8 @@ export function isUnrenderableForeignNote(doc: MemoryDocument): boolean {
 }
 
 /**
- * Render one memory doc to its XML AND capture the split-render stats behind
- * it, in a single pass — the shared kernel behind {@link formatSingleMemory}
- * (XML only) and {@link formatMemoriesContextWithStats} (XML + telemetry), so
- * a split-mode note is never rendered twice to get both. `stats` is the
- * {@link SplitNoteBody} the split renderer produced when the doc is in split
- * mode; `null` in verbatim mode, which never calls the split renderer.
+ * Append XML-escaped `[Updated since this note: ...]` lines to a superseded
+ * note's body when active replacement facts are attached.
  */
 function appendSupersessionUpdates(
   baseContent: string,
@@ -230,6 +226,14 @@ function appendSupersessionUpdates(
   return `${baseContent}\n${lines.join('\n')}`;
 }
 
+/**
+ * Render one memory doc to its XML AND capture the split-render stats behind
+ * it, in a single pass — the shared kernel behind {@link formatSingleMemory}
+ * (XML only) and {@link formatMemoriesContextWithStats} (XML + telemetry), so
+ * a split-mode note is never rendered twice to get both. `stats` is the
+ * {@link SplitNoteBody} the split renderer produced when the doc is in split
+ * mode; `null` in verbatim mode, which never calls the split renderer.
+ */
 function renderSingleMemory(
   doc: MemoryDocument,
   timezone?: string,
@@ -543,16 +547,9 @@ function resolveFactAssistantName(
 }
 
 /**
- * Format a single fact as `<fact>statement</fact>` (content escaped for
- * injection safety). Extraction episodes are `{user}`/`{assistant}`-templated
- * (LongTermMemoryService), so extracted statements can carry those literal
- * placeholders — resolve them to real names exactly like the episode render
- * path does (`mapQueryResultToDocument`), so a fact reads "Lila is a pastor",
- * never "{user} is a pastor". No names → statement passes through unchanged
- * (raw placeholders are still better escaped than substituted wrongly). A
- * fact authored by a DIFFERENT personality than the responder resolves
- * `{assistant}` to that author's name (or `another character`), so another
- * character's commitment never reads as the responder's own.
+ * Resolve `{user}`/`{assistant}` placeholders in a fact statement for prompt
+ * rendering using the responder/author names, or return the statement unchanged
+ * when names are absent.
  */
 function resolveFactStatementForPrompt(fact: FactForPrompt, names?: FactRenderNames): string {
   const assistantName = resolveFactAssistantName(fact, names);
@@ -569,6 +566,18 @@ function resolveFactStatementForPrompt(fact: FactForPrompt, names?: FactRenderNa
     : fact.statement;
 }
 
+/**
+ * Format a single fact as `<fact>statement</fact>` (content escaped for
+ * injection safety). Extraction episodes are `{user}`/`{assistant}`-templated
+ * (LongTermMemoryService), so extracted statements can carry those literal
+ * placeholders — resolve them to real names exactly like the episode render
+ * path does (`mapQueryResultToDocument`), so a fact reads "Lila is a pastor",
+ * never "{user} is a pastor". No names → statement passes through unchanged
+ * (raw placeholders are still better escaped than substituted wrongly). A
+ * fact authored by a DIFFERENT personality than the responder resolves
+ * `{assistant}` to that author's name (or `another character`), so another
+ * character's commitment never reads as the responder's own.
+ */
 export function formatSingleFact(fact: FactForPrompt, names?: FactRenderNames): string {
   return `<fact>${escapeXmlContent(resolveFactStatementForPrompt(fact, names))}</fact>`;
 }

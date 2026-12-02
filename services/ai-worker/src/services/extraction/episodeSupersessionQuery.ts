@@ -89,7 +89,10 @@ const TERMINAL_PROJECTION_SQL = Prisma.sql`
     FROM matched_facts mf
     LEFT JOIN terminal t ON t.root_fact_id = mf.fact_id
     LEFT JOIN personalities p ON p.id = t.curr_personality_id
-    ORDER BY mf.memory_id, mf.match_similarity DESC
+    ORDER BY
+      CASE WHEN mf.is_forgotten OR COALESCE(t.curr_forgotten, false) THEN 0 ELSE 1 END ASC,
+      mf.match_similarity DESC,
+      mf.memory_id ASC
     LIMIT ${EPISODE_SUPERSESSION_QUERY_CAP}
 `;
 

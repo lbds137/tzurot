@@ -23,9 +23,13 @@ import { type PGlite } from '@electric-sql/pglite';
 import { PrismaPGlite } from 'pglite-prisma-adapter';
 import { PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createTestPGlite, loadPGliteSchema, seedUserWithPersona } from '@tzurot/test-utils';
-import { LocalEmbeddingService } from '@tzurot/embeddings';
+import { LOCAL_EMBEDDING_DIMENSIONS, LocalEmbeddingService } from '@tzurot/embeddings';
 import { FactStore } from './FactStore.js';
 import { FactRetriever } from '../FactRetriever.js';
+import {
+  EPISODE_FACT_MATCH_THRESHOLD,
+  SUPERSESSION_CHAIN_MAX_DEPTH,
+} from '../episodeSupersession.js';
 
 const USER = '5a1c0f66-0000-4000-8000-00000000c001';
 const PERSONA = '5a1c0f66-0000-4000-8000-00000000c002';
@@ -103,6 +107,7 @@ describe('FactStore (component, PGLite)', () => {
 
   beforeEach(async () => {
     await prisma.$executeRaw`DELETE FROM memory_facts`;
+    await prisma.$executeRaw`DELETE FROM memories`;
   });
 
   interface SeedOpts {
@@ -867,6 +872,470 @@ describe('FactStore (component, PGLite)', () => {
       const rowC = reservedRows.find(f => f.statement === statementC);
       expect(rowA).toMatchObject({ personalityId: PERSONALITY, personalityName: 'Q Bot' });
       expect(rowC).toMatchObject({ personalityId: PERSONALITY_C, personalityName: 'QBotC' });
+    });
+  });
+
+  describe('findEpisodeSupersessions (PGLite component)', () => {
+    let supersessionSeq = 0;
+    const nextSupersessionId = (): string =>
+      `5a1c0f66-0000-4000-8000-00000001${(supersessionSeq++).toString(16).padStart(4, '0')}`;
+
+    /** Deterministic 384-dim unit vector with exact cosine similarity `cosine` to the basis vector e0. */
+    function unitVectorWithCosine(cosine: number): number[] {
+      const vec = new Array<number>(LOCAL_EMBEDDING_DIMENSIONS).fill(0);
+      vec[0] = cosine;
+      vec[1] = Math.sqrt(Math.max(0, 1 - cosine * cosine));
+      return vec;
+    }
+
+    const BASIS_VECTOR = unitVectorWithCosine(1);
+
+    interface SeedMemoryOpts {
+      content?: string;
+      vector: number[];
+      personaId?: string | null;
+      personalityId?: string;
+      visibility?: string;
+    }
+
+    async function seedMemory(opts: SeedMemoryOpts): Promise<string> {
+      const id = nextSupersessionId();
+      const personaId = opts.personaId === undefined ? PERSONA : opts.personaId;
+      const vecSql = `'[${opts.vector.join(',')}]'::vector`;
+      await prisma.$executeRawUnsafe(
+        `INSERT INTO memories
+           (id, persona_id, personality_id, content, embedding, visibility, created_at, updated_at)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4, ${vecSql}, $5, NOW(), NOW())`,
+        id,
+        personaId,
+        opts.personalityId ?? PERSONALITY,
+        opts.content ?? `episode-${id}`,
+        opts.visibility ?? 'normal'
+      );
+      return id;
+    }
+
+    interface SeedVectorFactOpts {
+      statement: string;
+      vector: number[];
+      personaId?: string | null;
+      personalityId?: string;
+      supersededAt?: string | null;
+      supersededById?: string | null;
+      forgotten?: boolean;
+      visibility?: string;
+      sourceMemoryIds?: string[];
+    }
+
+    async function seedFactWithVector(opts: SeedVectorFactOpts): Promise<string> {
+      const id = nextSupersessionId();
+      const personaId = opts.personaId === undefined ? PERSONA : opts.personaId;
+      const vecSql = `'[${opts.vector.join(',')}]'::vector`;
+      await prisma.$executeRawUnsafe(
+        `INSERT INTO memory_facts
+           (id, personality_id, persona_id, statement, embedding, salience, valid_from,
+            superseded_at, superseded_by_id, forgotten, visibility, is_locked, tier,
+            source_memory_ids, entity_tags, created_at, updated_at)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4, ${vecSql}, 0.5, '2026-01-01T00:00:00Z'::timestamptz,
+            $5::timestamptz, $6::uuid, $7, $8, false, 'observed',
+            $9::text[], ARRAY[]::text[], NOW(), NOW())`,
+        id,
+        opts.personalityId ?? PERSONALITY,
+        personaId,
+        opts.statement,
+        opts.supersededAt ?? null,
+        opts.supersededById ?? null,
+        opts.forgotten ?? false,
+        opts.visibility ?? 'normal',
+        opts.sourceMemoryIds ?? []
+      );
+      return id;
+    }
+
+    it('1. returns status forgotten with null activeReplacement for a direct forgotten fact', async () => {
+      const memId = await seedMemory({ vector: BASIS_VECTOR });
+      await seedFactWithVector({
+        statement: 'forgotten fact',
+        vector: BASIS_VECTOR,
+        forgotten: true,
+        supersededAt: '2026-05-01T00:00:00Z',
+        sourceMemoryIds: [memId],
+      });
+
+      const matches = await factStore.findEpisodeSupersessions([memId], PERSONA, PERSONALITY);
+
+      expect(matches).toHaveLength(1);
+      expect(matches[0]).toEqual({
+        memoryId: memId,
+        status: 'forgotten',
+        matchSimilarity: expect.closeTo(1, 5),
+        activeReplacement: null,
+      });
+    });
+
+    it('2. walks a multi-hop chain (A -> B -> C) to the active terminal and COALESCEs display_name/name on PERSONALITY_C', async () => {
+      const memId = await seedMemory({ vector: BASIS_VECTOR, personalityId: PERSONALITY_C });
+      const factC = await seedFactWithVector({
+        statement: 'C is the active replacement',
+        vector: BASIS_VECTOR,
+        personalityId: PERSONALITY_C,
+      });
+      const factB = await seedFactWithVector({
+        statement: 'B is intermediate',
+        vector: BASIS_VECTOR,
+        personalityId: PERSONALITY_C,
+        supersededAt: '2026-05-02T00:00:00Z',
+        supersededById: factC,
+      });
+      await seedFactWithVector({
+        statement: 'A is original',
+        vector: BASIS_VECTOR,
+        personalityId: PERSONALITY_C,
+        supersededAt: '2026-05-01T00:00:00Z',
+        supersededById: factB,
+        sourceMemoryIds: [memId],
+      });
+
+      const matches = await factStore.findEpisodeSupersessions([memId], PERSONA, PERSONALITY_C);
+
+      expect(matches).toHaveLength(1);
+      expect(matches[0]).toEqual({
+        memoryId: memId,
+        status: 'superseded',
+        matchSimilarity: expect.closeTo(1, 5),
+        activeReplacement: {
+          id: factC,
+          statement: 'C is the active replacement',
+          personalityId: PERSONALITY_C,
+          personalityName: 'QBotC',
+        },
+      });
+    });
+
+    it('3. terminates cleanly on a cycle (A -> B -> A) with status superseded and null activeReplacement', async () => {
+      const memId = await seedMemory({ vector: BASIS_VECTOR });
+      const factB = await seedFactWithVector({
+        statement: 'cycle B',
+        vector: BASIS_VECTOR,
+        supersededAt: '2026-05-02T00:00:00Z',
+      });
+      const factA = await seedFactWithVector({
+        statement: 'cycle A',
+        vector: BASIS_VECTOR,
+        supersededAt: '2026-05-01T00:00:00Z',
+        supersededById: factB,
+        sourceMemoryIds: [memId],
+      });
+      await prisma.$executeRaw`
+        UPDATE memory_facts SET superseded_by_id = ${factA}::uuid WHERE id = ${factB}::uuid
+      `;
+
+      const matches = await factStore.findEpisodeSupersessions([memId], PERSONA, PERSONALITY);
+
+      expect(matches).toHaveLength(1);
+      expect(matches[0]).toEqual({
+        memoryId: memId,
+        status: 'superseded',
+        matchSimilarity: expect.closeTo(1, 5),
+        activeReplacement: null,
+      });
+    });
+
+    it('4. returns status superseded with null activeReplacement for dangling and deleted-terminal chains', async () => {
+      const memDangling = await seedMemory({ vector: BASIS_VECTOR });
+      const memDeletedTerminal = await seedMemory({ vector: BASIS_VECTOR });
+
+      await seedFactWithVector({
+        statement: 'dangling superseded fact',
+        vector: BASIS_VECTOR,
+        supersededAt: '2026-05-01T00:00:00Z',
+        supersededById: null,
+        sourceMemoryIds: [memDangling],
+      });
+
+      const deletedTerminal = await seedFactWithVector({
+        statement: 'soft-deleted replacement',
+        vector: BASIS_VECTOR,
+        visibility: 'deleted',
+      });
+      await seedFactWithVector({
+        statement: 'fact pointing to deleted terminal',
+        vector: BASIS_VECTOR,
+        supersededAt: '2026-05-01T00:00:00Z',
+        supersededById: deletedTerminal,
+        sourceMemoryIds: [memDeletedTerminal],
+      });
+
+      const matches = await factStore.findEpisodeSupersessions(
+        [memDangling, memDeletedTerminal],
+        PERSONA,
+        PERSONALITY
+      );
+
+      expect(matches).toHaveLength(2);
+      expect(matches.find(m => m.memoryId === memDangling)).toEqual({
+        memoryId: memDangling,
+        status: 'superseded',
+        matchSimilarity: expect.closeTo(1, 5),
+        activeReplacement: null,
+      });
+      expect(matches.find(m => m.memoryId === memDeletedTerminal)).toEqual({
+        memoryId: memDeletedTerminal,
+        status: 'superseded',
+        matchSimilarity: expect.closeTo(1, 5),
+        activeReplacement: null,
+      });
+    });
+
+    it('5. promotes a chain terminating in a forgotten fact (A -> B(forgotten)) to status forgotten with null replacement', async () => {
+      const memId = await seedMemory({ vector: BASIS_VECTOR });
+      const forgottenTerminal = await seedFactWithVector({
+        statement: 'B forgotten terminal',
+        vector: BASIS_VECTOR,
+        forgotten: true,
+        supersededAt: '2026-05-02T00:00:00Z',
+      });
+      await seedFactWithVector({
+        statement: 'A superseded by forgotten B',
+        vector: BASIS_VECTOR,
+        supersededAt: '2026-05-01T00:00:00Z',
+        supersededById: forgottenTerminal,
+        sourceMemoryIds: [memId],
+      });
+
+      const matches = await factStore.findEpisodeSupersessions([memId], PERSONA, PERSONALITY);
+
+      expect(matches).toHaveLength(1);
+      expect(matches[0]).toEqual({
+        memoryId: memId,
+        status: 'forgotten',
+        matchSimilarity: expect.closeTo(1, 5),
+        activeReplacement: null,
+      });
+    });
+
+    it('6. honors SUPERSESSION_CHAIN_MAX_DEPTH: reaches active terminal at 20 hops, returns null at 21 hops', async () => {
+      async function seedChain(hops: number, memId: string, label: string): Promise<string> {
+        const terminalId = await seedFactWithVector({
+          statement: `${label} terminal`,
+          vector: BASIS_VECTOR,
+        });
+        let nextTargetId = terminalId;
+        for (let step = hops - 1; step >= 0; step -= 1) {
+          nextTargetId = await seedFactWithVector({
+            statement: `${label} hop ${step}`,
+            vector: BASIS_VECTOR,
+            supersededAt: '2026-05-01T00:00:00Z',
+            supersededById: nextTargetId,
+            sourceMemoryIds: step === 0 ? [memId] : [],
+          });
+        }
+        return terminalId;
+      }
+
+      const memAtCap = await seedMemory({ vector: BASIS_VECTOR });
+      const memPastCap = await seedMemory({ vector: BASIS_VECTOR });
+      const terminalAtCap = await seedChain(SUPERSESSION_CHAIN_MAX_DEPTH, memAtCap, 'cap-20');
+      await seedChain(SUPERSESSION_CHAIN_MAX_DEPTH + 1, memPastCap, 'cap-21');
+
+      const matches = await factStore.findEpisodeSupersessions(
+        [memAtCap, memPastCap],
+        PERSONA,
+        PERSONALITY
+      );
+
+      expect(matches).toHaveLength(2);
+      expect(matches.find(m => m.memoryId === memAtCap)).toEqual({
+        memoryId: memAtCap,
+        status: 'superseded',
+        matchSimilarity: expect.closeTo(1, 5),
+        activeReplacement: {
+          id: terminalAtCap,
+          statement: 'cap-20 terminal',
+          personalityId: PERSONALITY,
+          personalityName: 'Q Bot',
+        },
+      });
+      expect(matches.find(m => m.memoryId === memPastCap)).toEqual({
+        memoryId: memPastCap,
+        status: 'superseded',
+        matchSimilarity: expect.closeTo(1, 5),
+        activeReplacement: null,
+      });
+    });
+
+    it('7. isolates batch-mates at EPISODE_FACT_MATCH_THRESHOLD (0.65 matches, 0.50 is excluded)', async () => {
+      const memMatch = await seedMemory({ vector: unitVectorWithCosine(0.65) });
+      const memBelow = await seedMemory({ vector: unitVectorWithCosine(0.5) });
+      const replacementId = await seedFactWithVector({
+        statement: 'active replacement for threshold test',
+        vector: BASIS_VECTOR,
+      });
+      await seedFactWithVector({
+        statement: 'superseded batch fact',
+        vector: BASIS_VECTOR,
+        supersededAt: '2026-05-01T00:00:00Z',
+        supersededById: replacementId,
+        sourceMemoryIds: [memMatch, memBelow],
+      });
+
+      const matches = await factStore.findEpisodeSupersessions(
+        [memMatch, memBelow],
+        PERSONA,
+        PERSONALITY,
+        EPISODE_FACT_MATCH_THRESHOLD
+      );
+
+      expect(matches).toHaveLength(1);
+      expect(matches[0]).toEqual({
+        memoryId: memMatch,
+        status: 'superseded',
+        matchSimilarity: expect.closeTo(0.65, 4),
+        activeReplacement: {
+          id: replacementId,
+          statement: 'active replacement for threshold test',
+          personalityId: PERSONALITY,
+          personalityName: 'Q Bot',
+        },
+      });
+    });
+
+    it('8. enforces personaId isolation (PERSONA vs OTHER_PERSONA vs null world) and shared-LTM personality authoring parity', async () => {
+      // Persona scope isolation
+      const memMain = await seedMemory({ vector: BASIS_VECTOR, personaId: PERSONA });
+      const memOther = await seedMemory({ vector: BASIS_VECTOR, personaId: OTHER_PERSONA });
+      const memWorld = await seedMemory({ vector: BASIS_VECTOR, personaId: null });
+
+      await seedFactWithVector({
+        statement: 'main persona superseded',
+        vector: BASIS_VECTOR,
+        personaId: PERSONA,
+        supersededAt: '2026-05-01T00:00:00Z',
+        sourceMemoryIds: [memMain],
+      });
+      await seedFactWithVector({
+        statement: 'other persona superseded',
+        vector: BASIS_VECTOR,
+        personaId: OTHER_PERSONA,
+        supersededAt: '2026-05-01T00:00:00Z',
+        sourceMemoryIds: [memOther],
+      });
+      await seedFactWithVector({
+        statement: 'world canon superseded',
+        vector: BASIS_VECTOR,
+        personaId: null,
+        supersededAt: '2026-05-01T00:00:00Z',
+        sourceMemoryIds: [memWorld],
+      });
+
+      const mainHits = await factStore.findEpisodeSupersessions(
+        [memMain, memOther, memWorld],
+        PERSONA,
+        PERSONALITY
+      );
+      expect(mainHits.map(m => m.memoryId)).toEqual([memMain]);
+
+      const otherHits = await factStore.findEpisodeSupersessions(
+        [memMain, memOther, memWorld],
+        OTHER_PERSONA,
+        PERSONALITY
+      );
+      expect(otherHits.map(m => m.memoryId)).toEqual([memOther]);
+
+      const worldHits = await factStore.findEpisodeSupersessions(
+        [memMain, memOther, memWorld],
+        null,
+        PERSONALITY
+      );
+      expect(worldHits.map(m => m.memoryId)).toEqual([memWorld]);
+
+      // Personality scope & shared-LTM authoring parity
+      const memA = await seedMemory({
+        vector: BASIS_VECTOR,
+        personaId: PERSONA,
+        personalityId: PERSONALITY,
+      });
+      const memB = await seedMemory({
+        vector: BASIS_VECTOR,
+        personaId: PERSONA,
+        personalityId: PERSONALITY_B,
+      });
+      const repA = await seedFactWithVector({
+        statement: 'replacement authored by A',
+        vector: BASIS_VECTOR,
+        personaId: PERSONA,
+        personalityId: PERSONALITY,
+      });
+      const repB = await seedFactWithVector({
+        statement: 'replacement authored by B',
+        vector: BASIS_VECTOR,
+        personaId: PERSONA,
+        personalityId: PERSONALITY_B,
+      });
+      // Deliberately list memB in PERSONALITY's source_memory_ids to prove
+      // f.personality_id = m.personality_id prevents cross-personality matching.
+      await seedFactWithVector({
+        statement: 'superseded fact authored by A',
+        vector: BASIS_VECTOR,
+        personaId: PERSONA,
+        personalityId: PERSONALITY,
+        supersededAt: '2026-05-01T00:00:00Z',
+        supersededById: repA,
+        sourceMemoryIds: [memA, memB],
+      });
+      await seedFactWithVector({
+        statement: 'superseded fact authored by B',
+        vector: BASIS_VECTOR,
+        personaId: PERSONA,
+        personalityId: PERSONALITY_B,
+        supersededAt: '2026-05-01T00:00:00Z',
+        supersededById: repB,
+        sourceMemoryIds: [memB],
+      });
+
+      const scopedHits = await factStore.findEpisodeSupersessions(
+        [memA, memB],
+        PERSONA,
+        PERSONALITY
+      );
+      expect(scopedHits).toEqual([
+        {
+          memoryId: memA,
+          status: 'superseded',
+          matchSimilarity: expect.closeTo(1, 5),
+          activeReplacement: {
+            id: repA,
+            statement: 'replacement authored by A',
+            personalityId: PERSONALITY,
+            personalityName: 'Q Bot',
+          },
+        },
+      ]);
+
+      const widenedHits = await factStore.findEpisodeSupersessions([memA, memB], PERSONA, null);
+      expect(widenedHits).toHaveLength(2);
+      expect(widenedHits.find(m => m.memoryId === memA)).toEqual({
+        memoryId: memA,
+        status: 'superseded',
+        matchSimilarity: expect.closeTo(1, 5),
+        activeReplacement: {
+          id: repA,
+          statement: 'replacement authored by A',
+          personalityId: PERSONALITY,
+          personalityName: 'Q Bot',
+        },
+      });
+      expect(widenedHits.find(m => m.memoryId === memB)).toEqual({
+        memoryId: memB,
+        status: 'superseded',
+        matchSimilarity: expect.closeTo(1, 5),
+        activeReplacement: {
+          id: repB,
+          statement: 'replacement authored by B',
+          personalityId: PERSONALITY_B,
+          personalityName: 'Q Bot B',
+        },
+      });
     });
   });
 });

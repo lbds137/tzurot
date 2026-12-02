@@ -316,6 +316,78 @@ describe('episodeSupersession', () => {
 
       expect(result.memories[0]?.metadata?.score).toBe(0);
     });
+
+    it('drops an entire superseded chunk group all-or-nothing using the head chunk anchor score even when siblings carry score 1.0', () => {
+      const replacement = makeReplacement('f-rep', '{user} now works in Austin');
+      const docs = [
+        makeDoc('head', 0.55, { chunkGroupId: 'grp-drop' }),
+        makeDoc('sibling', 1.0, { chunkGroupId: 'grp-drop' }),
+      ];
+      const matches: EpisodeSupersessionMatch[] = [
+        {
+          memoryId: 'head',
+          status: 'superseded',
+          matchSimilarity: 0.78,
+          activeReplacement: replacement,
+        },
+      ];
+
+      const result = applyEpisodeSupersessions(docs, matches, { scoreThreshold: 0.5, limit: 5 });
+
+      expect(result.memories).toEqual([]);
+      expect(result.demotedCount).toBe(2);
+      expect(result.droppedByPenaltyCount).toBe(2);
+      expect(result.surfacedReplacements).toEqual([replacement]);
+    });
+
+    it('anchors a clean chunk group at its head score so a score-1.0 sibling does not jump ahead of higher-scoring memories', () => {
+      const docs = [
+        makeDoc('m-sup', 0.88), // 0.88 - 0.20 = 0.68 -> survives below m-top, above clean group (0.65)
+        makeDoc('m-top', 0.85),
+        makeDoc('head', 0.65, { chunkGroupId: 'grp-clean' }),
+        makeDoc('sibling', 1.0, { chunkGroupId: 'grp-clean' }),
+      ];
+      const matches: EpisodeSupersessionMatch[] = [
+        {
+          memoryId: 'm-sup',
+          status: 'superseded',
+          matchSimilarity: 0.72,
+          activeReplacement: null,
+        },
+      ];
+
+      const result = applyEpisodeSupersessions(docs, matches, { scoreThreshold: 0.5, limit: 5 });
+
+      expect(result.memories.map(d => d.metadata?.id)).toEqual([
+        'm-top',
+        'm-sup',
+        'head',
+        'sibling',
+      ]);
+      // Clean group docs keep their untouched original scores.
+      expect(result.memories[2]?.metadata?.score).toBe(0.65);
+      expect(result.memories[3]?.metadata?.score).toBe(1.0);
+    });
+
+    it('preserves channel-first waterfall order among clean memories when a demoted memory sinks behind them', () => {
+      const docs = [
+        makeDoc('chan-1', 0.62),
+        makeDoc('sup-1', 0.8), // 0.80 - 0.20 = 0.60 -> sinks below chan-1 (0.62) and glob-1 (0.91)
+        makeDoc('glob-1', 0.91),
+      ];
+      const matches: EpisodeSupersessionMatch[] = [
+        {
+          memoryId: 'sup-1',
+          status: 'superseded',
+          matchSimilarity: 0.75,
+          activeReplacement: null,
+        },
+      ];
+
+      const result = applyEpisodeSupersessions(docs, matches, { scoreThreshold: 0.5, limit: 5 });
+
+      expect(result.memories.map(d => d.metadata?.id)).toEqual(['chan-1', 'glob-1', 'sup-1']);
+    });
   });
 
   describe('mergeSurfacedReplacements', () => {
