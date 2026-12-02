@@ -1,7 +1,7 @@
 ---
 name: tzurot-git-workflow
 description: 'Git workflow procedures. Invoke with /tzurot-git-workflow for commit, PR, and release procedures.'
-lastUpdated: '2026-11-26'
+lastUpdated: '2026-12-02'
 ---
 
 # Git Workflow Procedures
@@ -409,6 +409,8 @@ delta is already enumerated, so the sweep is nearly free here and expensive
 anywhere else.
 
 ### 3. Create Release PR
+
+**Close the train first** — once release notes are drafted (step 2), the release PR goes up in the same session; PRs merged onto `develop` after the notes are drafted wait for the next train unless the owner explicitly waves one on. `pnpm ops release:range` is the machine check: exit 3 past either backstop (~10 runtime PRs, ~250 files).
 
 **Security preflight first** — a fixable vuln is cheaper to ride along than to hotfix after:
 

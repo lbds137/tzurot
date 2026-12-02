@@ -138,6 +138,43 @@ const GITHUB_DIFF_FILE_CEILING = 300;
  */
 const REVIEW_CAPACITY_FILE_ADVISORY = 250;
 
+/** Exit code `release:range` sets when a cut backstop is crossed — close the train. */
+export const RELEASE_RANGE_EXIT_OVER_THRESHOLD = 3 as const;
+
+/** The cut-backstop verdict for a merged-PR range, and the exit code it maps to. */
+export interface RangeCutSignal {
+  /** Runtime-PR count at or past `RUNTIME_CUT_THRESHOLD`. */
+  overRuntime: boolean;
+  /** Measured diff size at or past `REVIEW_CAPACITY_FILE_ADVISORY`; false when unmeasured. */
+  overFiles: boolean;
+  /** `RELEASE_RANGE_EXIT_OVER_THRESHOLD` when either flag is true, else 0. */
+  exit: 0 | typeof RELEASE_RANGE_EXIT_OVER_THRESHOLD;
+}
+
+/**
+ * The machine-readable cut signal behind the report's advisory lines. Pure —
+ * takes the already-fetched PR list so it's testable without mocking
+ * child_process. Reuses the same constants and `>=` direction the advisory
+ * print lines use, so print and exit can never disagree. An unmeasured diff
+ * (`changedFiles === undefined`) SKIPS the file check (`overFiles` false) —
+ * it is not a pass; the runtime check still applies on its own.
+ *
+ * Exit contract: exit 3 = a cut backstop is crossed and the release train
+ * must close (`/tzurot-git-workflow` § Release Procedure step 3); exit 0 =
+ * under both backstops (or unmeasured file count with the runtime count
+ * low). Exit 1 remains operational failure (`bump-version.ts` precedent).
+ */
+export function rangeCutSignal(prs: MergedPr[], changedFiles?: number): RangeCutSignal {
+  const runtimeCount = prs.filter(pr => classifyPr(pr.files) === 'runtime').length;
+  const overRuntime = runtimeCount >= RUNTIME_CUT_THRESHOLD;
+  const overFiles = changedFiles !== undefined && changedFiles >= REVIEW_CAPACITY_FILE_ADVISORY;
+  return {
+    overRuntime,
+    overFiles,
+    exit: overRuntime || overFiles ? RELEASE_RANGE_EXIT_OVER_THRESHOLD : 0,
+  };
+}
+
 /**
  * Render the deterministic ship-inventory report. Pure function — takes
  * the already-fetched PR list so it's testable without mocking
@@ -198,6 +235,13 @@ export function formatRangeReport(prs: MergedPr[], options: RangeReportOptions):
 /**
  * Fetch the merged-PR range via the shared `github-prs.ts` helpers and
  * print the ship-inventory report to stdout.
+ *
+ * Exit contract: sets `process.exitCode` to
+ * `RELEASE_RANGE_EXIT_OVER_THRESHOLD` (3) when either cut backstop is
+ * crossed — the machine-readable close-the-train flag; the advisory prose
+ * still prints, and the exit code is set only AFTER the report is written
+ * so stdout flushes. Exit 0 = under both backstops (or an unmeasured file
+ * count with the runtime count low); exit 1 remains operational failure.
  */
 export function releaseRange(options: RangeOptions): void {
   const fromTag = options.from ?? discoverPrevTag();
@@ -223,4 +267,11 @@ export function releaseRange(options: RangeOptions): void {
   const report = formatRangeReport(prs, { fromTag, fromTimestamp, base, changedFiles });
   process.stdout.write(report);
   process.stdout.write('\n');
+
+  const signal = rangeCutSignal(prs, changedFiles);
+  if (signal.exit !== 0) {
+    // Set only after the report is written (stdout must flush, and the
+    // advisory prose must still print on a tripped exit).
+    process.exitCode = signal.exit;
+  }
 }

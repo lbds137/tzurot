@@ -8,7 +8,14 @@ vi.mock('./github-prs.js', () => ({
   DEFAULT_BASE_BRANCH: 'develop',
 }));
 
-import { releaseRange, formatRangeReport, classifyPr, isNonRuntimeFile } from './range.js';
+import {
+  releaseRange,
+  formatRangeReport,
+  classifyPr,
+  isNonRuntimeFile,
+  rangeCutSignal,
+  RELEASE_RANGE_EXIT_OVER_THRESHOLD,
+} from './range.js';
 import {
   discoverPrevTag,
   tagTimestamp,
@@ -228,6 +235,54 @@ describe('formatRangeReport', () => {
   });
 });
 
+describe('rangeCutSignal', () => {
+  const RUNTIME_FILE = 'services/bot-client/src/index.ts';
+
+  function prsOf(n: number): MergedPr[] {
+    return Array.from({ length: n }, (_, i) => ({
+      number: i + 1,
+      title: `feat: pr ${i + 1}`,
+      mergedAt: `2026-04-22T${String(i).padStart(2, '0')}:00:00Z`,
+      files: [RUNTIME_FILE],
+    }));
+  }
+
+  it('exits 3 with 10 runtime PRs — runtime backstop at threshold (claim A)', () => {
+    const signal = rangeCutSignal(prsOf(10), 250);
+    expect(signal.overRuntime).toBe(true);
+    expect(signal.exit).toBe(RELEASE_RANGE_EXIT_OVER_THRESHOLD);
+  });
+
+  it('exits 3 on the file backstop alone — 2 runtime PRs, 250 files (claim B)', () => {
+    const signal = rangeCutSignal(prsOf(2), 250);
+    expect(signal.overRuntime).toBe(false);
+    expect(signal.overFiles).toBe(true);
+    expect(signal.exit).toBe(RELEASE_RANGE_EXIT_OVER_THRESHOLD);
+  });
+
+  it('exits 0 with 9 runtime PRs and 249 files — both under (claim C)', () => {
+    const signal = rangeCutSignal(prsOf(9), 249);
+    expect(signal.overRuntime).toBe(false);
+    expect(signal.overFiles).toBe(false);
+    expect(signal.exit).toBe(0);
+  });
+
+  it('unmeasured diff skips the file check, not the runtime one (claim D)', () => {
+    const under = rangeCutSignal(prsOf(2), undefined);
+    expect(under.overFiles).toBe(false);
+    expect(under.exit).toBe(0);
+
+    const over = rangeCutSignal(prsOf(11), undefined);
+    expect(over.overRuntime).toBe(true);
+    expect(over.exit).toBe(RELEASE_RANGE_EXIT_OVER_THRESHOLD);
+  });
+
+  it('exits 0 for an empty range (claim E)', () => {
+    expect(rangeCutSignal([], undefined).exit).toBe(0);
+    expect(rangeCutSignal([], 0).exit).toBe(0);
+  });
+});
+
 describe('releaseRange', () => {
   let stdout: string;
   let stderr: string;
@@ -347,5 +402,56 @@ describe('releaseRange', () => {
 
     expect(stderr).toContain('No PRs merged');
     expect(stdout).toContain('Total: 0 PRs — 0 runtime, 0 non-runtime');
+  });
+
+  it('sets exit code 3 past a backstop, with the report already printed', () => {
+    const exitCodeBefore = process.exitCode;
+    try {
+      mockedDiscoverPrevTag.mockReturnValueOnce('v3.0.0-beta.103');
+      mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
+      mockedListMergedPrsSince.mockReturnValueOnce(
+        Array.from({ length: 10 }, (_, i) => ({
+          number: i + 1,
+          title: `feat: pr ${i + 1}`,
+          mergedAt: `2026-04-22T${String(i).padStart(2, '0')}:00:00Z`,
+          files: ['services/bot-client/src/index.ts'],
+        }))
+      );
+      mockedCountRangeChangedFiles.mockReturnValueOnce(250);
+
+      releaseRange({});
+
+      // The report prints BEFORE the exit code is set — the advisory prose
+      // still reaches stdout on a tripped exit. Literal 3 pins the
+      // machine-readable contract itself, not just the constant's identity.
+      expect(stdout).toContain('Total: 10 PRs — 10 runtime, 0 non-runtime');
+      expect(stdout).toContain('Runtime count at release-cadence threshold');
+      expect(process.exitCode).toBe(3);
+    } finally {
+      process.exitCode = exitCodeBefore;
+    }
+  });
+
+  it('leaves the exit code untouched under both backstops', () => {
+    const exitCodeBefore = process.exitCode;
+    try {
+      mockedDiscoverPrevTag.mockReturnValueOnce('v3.0.0-beta.103');
+      mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
+      mockedListMergedPrsSince.mockReturnValueOnce([
+        {
+          number: 1,
+          title: 'feat: x',
+          mergedAt: '2026-04-22T11:00:00Z',
+          files: ['services/a.ts'],
+        },
+      ]);
+      mockedCountRangeChangedFiles.mockReturnValueOnce(12);
+
+      releaseRange({});
+
+      expect(process.exitCode).toBe(exitCodeBefore);
+    } finally {
+      process.exitCode = exitCodeBefore;
+    }
   });
 });

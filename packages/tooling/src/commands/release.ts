@@ -67,6 +67,10 @@ export function registerReleaseCommands(cli: CAC): void {
   // Deterministic ship-inventory: PRs merged since the previous tag,
   // classified runtime vs. non-runtime. Reuses the same enumeration as
   // release:draft-notes so the two can never disagree on the PR list.
+  // Exit contract: exit 3 (RELEASE_RANGE_EXIT_OVER_THRESHOLD) when either
+  // cut backstop is crossed — the machine-readable close-the-train flag
+  // (/tzurot-git-workflow § Release Procedure step 3); exit 0 under both;
+  // exit 1 stays operational failure.
   cli
     .command(
       'release:range',
