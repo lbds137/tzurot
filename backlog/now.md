@@ -10,24 +10,21 @@ _Active bugs observed in production. Fix before new features. Cleared issues are
 
 _Recently resolved items move to the GitHub release notes at ship time — this section stays empty between incidents (history: git + releases)._
 
-- 🐛 **TASK-1603 (beta.253):** every Reroll of a triggered reply fails AND soft-deletes the trigger and reply history rows (conversation sync delete window has no upper bound; reroll fetches before the trigger). Observed 11-28 23:28Z in #tzurot. Avoid Reroll on triggered replies until fixed.
-
 - **Runtime-unverified fixes and parked incidents live as `state:observable` tracker tasks**: TASK-937 (#2399 vision refusal advance, shipped beta.223; closes on a prod log of a qwen call after an auto-router `content_policy` advance) · TASK-952 (#2253 single-job restart recovery) · TASK-953 (#2155 guest floor hop-1 promotion) · TASK-954 (PARKED reply-ping toggle; branch `fix/reply-ping-gate` stays, never merge on the code read) · TASK-955 (#2220 GLM catalog-veto rescue) · TASK-956 (the 2026-07-12 Postgres lock-timeout window; probe DURING the next one) · TASK-1522 (#2809 vision paid floor past the tier cap, ships beta.251; closes on a prod image walk reaching the floor instead of a placeholder). Each carries its watch signal; close the task on the observation.
 
 ---
 
 ### 🚢 Next Release — beta.255 (theme: message-action follow-through)
 
-_beta.254 (reroll history hotfix, TASK-1603 via #2837) shipped 2026-11-29 (PR 2838), so this plan moved from beta.254 to beta.255. Its smoke list is in CURRENT.md § beta.254 smoke. beta.253 (Edit Response + Reroll) shipped 2026-11-28 (PR 2835)._
+_beta.254 (reroll history hotfix, TASK-1603 via #2837) shipped 2026-11-29 (PR 2838) and passed prod smoke 11-29. All beta.255 gate tasks are merged on `develop` (18 PRs / 13 runtime / 252 files)._
 
-- **In already**: nothing yet.
-- **Planned**: TASK-1585, TTS regenerate on edit/reroll (Lila 11-28: first after the reset) · TASK-1596 (high: an unknown abort before the in-flight record leaks attempt memories), in its own reviewed PR (Lila 11-28) · TASK-1601 (high: a weigh-in reroll sees messages posted after the original reply; Lila's prod smoke 11-28) · TASK-1602 (a pasted footer doubles and then can't be edited away; same smoke) · TASK-1600, the Edit Response vs Reroll seam (from the release review) · TASK-1597..1599 reroll nits if they fit · TASK-1560 z.ai cache regression (carried from beta.252's plan) · drain items (1513, 1500–1508).
+- **In already (18 PRs)**: #2856 (TASK-1585 TTS regenerate on edit/reroll) · #2857 (TASK-1596 pre-inflight reroll abort handoff) · #2847 (TASK-1601 weigh-in reroll boundary) · #2849 + #2853 (TASK-1602 pasted-footer strip/repair) · #2841 (TASK-1605/1606 sync window follow-ups) · #2848 (TASK-1550 BYOK OpenRouter provider routing opt-out) · #2839 (config delete-guard 400 slots) · #2842 (remove TASK-705 debug capture) · #2843 (ai-worker retry fake timers) · #2840/#2845/#2854 (weekly audit thread/artifact/TASK-1611 advisory withholding) · #2844/#2846 (cloud-guard + cloud-test) · #2850/#2855 (dep groups) · #2858 (`minimatch` GHSA-cf2h-pxjq-68xw override).
+- **Deferred to beta.256**: TASK-1600 (Edit-vs-Reroll seam) · TASK-1597..1599 · TASK-1560 (z.ai cache regression) · drain items (1513, 1500–1508).
 - **Waiting on**: nothing. Lila's TASK-1400 verdict (`docs/local/task-1400-eval/blind-packet.md`) would add the Claude character route.
 - **Explicitly NOT in**: TASK-1356 (BYOK rotation redesign: design first, security-critical) · TASK-1347/1174 (design- or ops-sized, scheduled separately).
-- **Deploy notes**: if TASK-1550 (#2848, BYOK routing opt-out) is in the range, `release:premigrate` MUST apply `20261130044407_byok_provider_routing_opt_out` before the release PR merges. The ai-worker key read selects the new column, so without it every BYOK key resolution fails. The migration is additive.
-- **Cut when**: TASK-1585, TASK-1596, TASK-1601 and TASK-1602 merge (1601 and 1602 gate the cut, Lila 11-28). Backstops: ~10 runtime PRs or ~250 files (`pnpm ops release:range`). The release PR merge needs her explicit yes.
-- **Also before the cut**: the TASK-1605 + TASK-1606 sync follow-up PR (Lila 11-29).
-- **vNext+1 sketch (beta.256)**: Machloket e2e (`doc-114`) · TASK-1416/1415/1411/1412.
+- **Deploy notes**: `release:premigrate` MUST apply `20261130044407_byok_provider_routing_opt_out` (#2848, additive) before the release PR merges — ai-worker selects the new column on BYOK key reads, and premigrate also clears the 12-01 nightly `db-sync` schema-version mismatch. After merge to `main`, run `pnpm ops security:advisories` to confirm Dependabot alert #206 (`minimatch` `GHSA-cf2h-pxjq-68xw`, fixed in #2858) closes.
+- **Cut when**: READY — all gates Done and both backstops triggered (13/10 runtime PRs, 252/250 files). Pending Lila's cut approval + premigrate.
+- **vNext+1 sketch (beta.256)**: TASK-671 design · Machloket e2e (`doc-114`) · TASK-1600 · TASK-1560 · TASK-1416/1415/1411/1412.
 
 ### 🎯 Current Focus (max 3)
 
