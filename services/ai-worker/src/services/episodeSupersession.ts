@@ -9,6 +9,8 @@
  * replacement facts for episodes that appeared in the pre-penalty top-limit.
  */
 
+import { AI_DEFAULTS } from '@tzurot/common-types/constants/ai';
+import type { ResolvedConfigOverrides } from '@tzurot/common-types/schemas/api/configOverrides';
 import type { FactForPrompt, MemoryDocument } from './ConversationalRAGTypes.js';
 
 /** Minimum cosine similarity between an episode and its superseded/forgotten fact to match. */
@@ -22,6 +24,31 @@ export const SUPERSESSION_CHAIN_MAX_DEPTH = 20;
 
 /** Multiplier applied to `memoryLimit` when over-fetching candidates for backfill. */
 export const SUPERSESSION_OVERFETCH_FACTOR = 1.5;
+
+/** Maximum distinct active replacement facts surfaced into `<facts>` per turn. */
+export const MAX_SURFACED_REPLACEMENTS = 10;
+
+/** Resolved per-turn memory retrieval parameters shared by MemoryRetriever and factRetrievalHelper. */
+export interface MemoryRetrievalParams {
+  effectiveMemoryLimit: number;
+  effectiveScoreThreshold: number;
+  shareLtmAcrossPersonalities: boolean;
+}
+
+/**
+ * Resolve memory limit, score threshold, and cross-personality sharing flag
+ * from cascade `configOverrides` with `AI_DEFAULTS` fallback.
+ */
+export function resolveMemoryRetrievalParams(
+  configOverrides?: ResolvedConfigOverrides
+): MemoryRetrievalParams {
+  return {
+    effectiveMemoryLimit: configOverrides?.memoryLimit ?? AI_DEFAULTS.MEMORY_LIMIT,
+    effectiveScoreThreshold:
+      configOverrides?.memoryScoreThreshold ?? AI_DEFAULTS.MEMORY_SCORE_THRESHOLD,
+    shareLtmAcrossPersonalities: configOverrides?.shareLtmAcrossPersonalities ?? false,
+  };
+}
 
 /** Active replacement fact reached at the terminal end of a supersession chain. */
 export interface EpisodeSupersessionReplacement {
@@ -207,10 +234,15 @@ function buildStatusResolver(
 }
 
 /**
- * Collect distinct active replacement facts from superseded (never forgotten)
- * episodes within the pre-penalty top-`limit` window, so both surviving and
- * penalty-dropped episodes surface their current replacement into `<facts>`
- * while low-ranked over-fetch tail candidates do not.
+ * Collect up to {@link MAX_SURFACED_REPLACEMENTS} distinct active replacement
+ * facts from superseded (non-forgotten) episodes within the pre-penalty
+ * top-`limit` window, so both surviving and penalty-dropped episodes surface
+ * their current replacement into `<facts>` while low-ranked over-fetch tail
+ * candidates do not.
+ *
+ * Pairing replacements into `<facts>` alongside surviving inline annotations
+ * is intentional: `<facts>` is framed as current background knowledge and
+ * stays consistent with annotated archive notes.
  */
 function collectSurfacedReplacements(
   prePenaltyTop: MemoryDocument[],
@@ -220,11 +252,17 @@ function collectSurfacedReplacements(
   const seenIds = new Set<string>();
 
   for (const doc of prePenaltyTop) {
+    if (surfaced.length >= MAX_SURFACED_REPLACEMENTS) {
+      break;
+    }
     const status = resolveStatus(doc);
     if (status.kind !== 'superseded') {
       continue;
     }
     for (const rep of status.replacements) {
+      if (surfaced.length >= MAX_SURFACED_REPLACEMENTS) {
+        break;
+      }
       if (seenIds.has(rep.id)) {
         continue;
       }
@@ -280,7 +318,10 @@ function buildLogicalUnits(memories: MemoryDocument[]): LogicalMemoryUnit[] {
 /**
  * Merge surviving clean units (kept in their exact original relative order so
  * channel-first waterfall ordering is preserved) with surviving demoted units
- * (sorted descending by penalized score). Clean units win score ties.
+ * (sorted descending by penalized score). Comparing against the suffix maximum
+ * of remaining clean units ensures a demoted unit does not rank ahead of or
+ * evict a higher-scoring clean unit behind a lower-scoring channel-scoped head
+ * (pinned in `episodeSupersession.test.ts`). Clean units win score ties.
  */
 function mergeCleanAndDemotedUnits(
   cleanUnits: ScoredMemoryUnit[],
@@ -291,12 +332,20 @@ function mergeCleanAndDemotedUnits(
   }
 
   const sortedDemoted = [...demotedUnits].sort((a, b) => b.effectiveScore - a.effectiveScore);
+  const suffixMax = new Array<number>(cleanUnits.length);
+  for (let i = cleanUnits.length - 1; i >= 0; i -= 1) {
+    suffixMax[i] =
+      i === cleanUnits.length - 1
+        ? cleanUnits[i].effectiveScore
+        : Math.max(cleanUnits[i].effectiveScore, suffixMax[i + 1]);
+  }
+
   const merged: MemoryDocument[] = [];
   let ci = 0;
   let di = 0;
 
   while (ci < cleanUnits.length && di < sortedDemoted.length) {
-    if (cleanUnits[ci].effectiveScore >= sortedDemoted[di].effectiveScore) {
+    if (suffixMax[ci] >= sortedDemoted[di].effectiveScore) {
       merged.push(...cleanUnits[ci].docs);
       ci += 1;
     } else {
@@ -360,14 +409,16 @@ export function applyEpisodeSupersessions(
         droppedByPenaltyCount += unit.docs.length;
         continue;
       }
-      const stampedDocs = unit.docs.map(doc => ({
+      // Keep `superseded: true` on every chunk, but attach `replacements` only
+      // to the head chunk so inline update annotations render once per group.
+      const stampedDocs = unit.docs.map((doc, idx) => ({
         ...doc,
         metadata: {
           ...doc.metadata,
           score: penalizedAnchorScore,
           supersession: {
             superseded: true as const,
-            replacements: status.replacements,
+            replacements: idx === 0 ? status.replacements : [],
           },
         },
       }));
@@ -391,7 +442,9 @@ export function applyEpisodeSupersessions(
 /**
  * Append surfaced active replacement facts to retrieved `<facts>` without
  * duplicating any fact id already present, preserving existing order (including
- * reserved facts placed at the front).
+ * reserved facts placed at the front). Pairing replacements into `<facts>`
+ * alongside surviving inline annotations is intentional so `<facts>` stays
+ * consistent with annotated archive notes.
  */
 export function mergeSurfacedReplacements(
   facts: FactForPrompt[],

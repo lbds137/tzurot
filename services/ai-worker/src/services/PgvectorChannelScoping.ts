@@ -97,8 +97,13 @@ export async function waterfallMemoryQuery(
   }
 
   // Ensure at least 1 channel-scoped memory when channels are specified
-  // (prevents edge case where totalLimit=1, ratio=0.5 → channelBudget=0)
-  const channelBudget = Math.max(1, Math.floor(totalLimit * channelBudgetRatio));
+  // (prevents edge case where totalLimit=1, ratio=0.5 → channelBudget=0).
+  // When channelBudgetOverride is provided (caller over-fetched for backfill),
+  // fix the channel pass at that cap so extra slots go to global backfill.
+  const channelBudget =
+    options.channelBudgetOverride !== undefined
+      ? Math.max(1, Math.min(totalLimit, options.channelBudgetOverride))
+      : Math.max(1, Math.floor(totalLimit * channelBudgetRatio));
 
   logger.debug(
     {

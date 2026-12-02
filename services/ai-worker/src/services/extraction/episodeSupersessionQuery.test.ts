@@ -24,27 +24,34 @@ describe('episodeSupersessionQuery', () => {
         EPISODE_FACT_MATCH_THRESHOLD
       );
       const sql = query.strings.join('?');
+      const matchedFactsSql = sql.slice(0, sql.indexOf('walk AS ('));
 
       expect(sql).toContain('WITH RECURSIVE matched_facts AS');
       expect(sql).toContain('f.source_memory_ids &&');
       expect(sql).toContain('f.personality_id = m.personality_id');
-      expect(sql).toContain('f.persona_id =');
-      expect(sql).not.toContain('IS NOT DISTINCT FROM');
+      expect(sql).toContain('f.persona_id AS root_persona_id');
+      expect(sql).toContain('f.personality_id AS root_personality_id');
+      expect(matchedFactsSql).toContain('f.persona_id =');
+      expect(matchedFactsSql).not.toContain('IS NOT DISTINCT FROM');
       expect(sql).toContain('NOT (w.next_id = ANY(w.path))');
       expect(sql).toContain('NOT w.is_cycle');
       expect(sql).toContain('COALESCE(n.superseded_by_id = ANY(w.path || n.id), false)');
       expect(sql).toContain('w.depth <');
-      expect(sql).toContain(
-        'CASE WHEN mf.is_forgotten OR COALESCE(t.curr_forgotten, false) THEN 0 ELSE 1 END ASC'
-      );
-      expect(sql).toContain('mf.match_similarity DESC');
-      expect(sql).toContain('mf.memory_id ASC');
-      const orderByIdx = sql.indexOf('ORDER BY');
+      expect(sql).toContain('resolved AS (');
+      expect(sql).toContain('AS is_active_replacement');
+      expect(sql).toContain('t.curr_persona_id IS NOT DISTINCT FROM mf.root_persona_id');
+      expect(sql).toContain('t.curr_personality_id = mf.root_personality_id');
+      expect(sql).toContain('CASE WHEN r.is_active_replacement THEN r.curr_id::text ELSE NULL END');
+      expect(sql).toContain("CASE WHEN r.effective_status = 'forgotten' THEN 0 ELSE 1 END ASC");
+      expect(sql).toContain('r.match_similarity DESC');
+      expect(sql).toContain('r.memory_id ASC');
+      const orderByIdx = sql.lastIndexOf('ORDER BY');
       const forgottenCaseIdx = sql.indexOf(
-        'CASE WHEN mf.is_forgotten OR COALESCE(t.curr_forgotten, false) THEN 0 ELSE 1 END ASC'
+        "CASE WHEN r.effective_status = 'forgotten' THEN 0 ELSE 1 END ASC",
+        orderByIdx
       );
-      const similarityIdx = sql.indexOf('mf.match_similarity DESC', orderByIdx);
-      const memoryIdIdx = sql.indexOf('mf.memory_id ASC', orderByIdx);
+      const similarityIdx = sql.indexOf('r.match_similarity DESC', orderByIdx);
+      const memoryIdIdx = sql.indexOf('r.memory_id ASC', orderByIdx);
       const limitIdx = sql.indexOf('LIMIT', orderByIdx);
       expect(orderByIdx).toBeGreaterThan(-1);
       expect(orderByIdx).toBeLessThan(forgottenCaseIdx);
@@ -56,15 +63,17 @@ describe('episodeSupersessionQuery', () => {
       expect(query.values).toContain(PERSONALITY);
       expect(query.values).toContain(EPISODE_FACT_MATCH_THRESHOLD);
       expect(query.values).toContain(SUPERSESSION_CHAIN_MAX_DEPTH);
-      expect(query.values).toContain(EPISODE_SUPERSESSION_QUERY_CAP);
+      expect(query.values).toContain(EPISODE_SUPERSESSION_QUERY_CAP + 1);
     });
 
-    it('uses f.persona_id IS NULL when personaId is null (never IS NOT DISTINCT FROM)', () => {
+    it('uses f.persona_id IS NULL in matched_facts when personaId is null (never IS NOT DISTINCT FROM on index predicate)', () => {
       const query = buildEpisodeSupersessionQuery([MEM_1], null, null, 0.6);
       const sql = query.strings.join('?');
+      const matchedFactsSql = sql.slice(0, sql.indexOf('walk AS ('));
 
-      expect(sql).toContain('f.persona_id IS NULL');
-      expect(sql).not.toContain('IS NOT DISTINCT FROM');
+      expect(matchedFactsSql).toContain('f.persona_id IS NULL');
+      expect(matchedFactsSql).not.toContain('IS NOT DISTINCT FROM');
+      expect(sql).toContain('t.curr_persona_id IS NOT DISTINCT FROM mf.root_persona_id');
       expect(query.values).toContain(null);
       expect(query.values).toContain(0.6);
     });

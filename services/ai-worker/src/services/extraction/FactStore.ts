@@ -365,13 +365,16 @@ export class FactStore {
       matchThreshold
     );
     const rows = await this.prisma.$queryRaw<EpisodeSupersessionRow[]>(query);
-    if (rows.length >= EPISODE_SUPERSESSION_QUERY_CAP) {
+    const truncated = rows.length > EPISODE_SUPERSESSION_QUERY_CAP;
+    if (truncated) {
       logger.warn(
         { cap: EPISODE_SUPERSESSION_QUERY_CAP, memoryCount: memoryIds.length, personalityId },
-        'Episode supersession query hit row cap; results may be truncated'
+        'Episode supersession query truncated at row cap'
       );
     }
-    return rows.map(mapEpisodeSupersessionRow);
+    return (truncated ? rows.slice(0, EPISODE_SUPERSESSION_QUERY_CAP) : rows).map(
+      mapEpisodeSupersessionRow
+    );
   }
 
   /**

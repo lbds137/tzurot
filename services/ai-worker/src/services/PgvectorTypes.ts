@@ -39,6 +39,13 @@ export interface MemoryQueryOptions {
    */
   channelBudgetRatio?: number;
   /**
+   * Explicit cap for the channel-scoped pass in waterfall retrieval.
+   * Used when the caller over-fetches `limit` for post-retrieval backfill so
+   * the extra slots go to global backfill rather than inflating the channel
+   * share when trimmed back to the base limit.
+   */
+  channelBudgetOverride?: number;
+  /**
    * Memory IDs to exclude from results (used for deduplication in waterfall queries)
    */
   excludeIds?: string[];

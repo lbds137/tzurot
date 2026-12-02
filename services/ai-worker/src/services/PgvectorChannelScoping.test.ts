@@ -174,6 +174,81 @@ describe('waterfallMemoryQuery', () => {
     });
   });
 
+  it('should honor channelBudgetOverride so over-fetching allocates extra slots to global backfill', async () => {
+    const channelResults: PgvectorMemoryDocument[] = Array.from({ length: 5 }, (_, i) => ({
+      pageContent: `channel memory ${i}`,
+      metadata: { id: `ch-${i}` },
+    }));
+    const globalResults: PgvectorMemoryDocument[] = Array.from({ length: 10 }, (_, i) => ({
+      pageContent: `global memory ${i}`,
+      metadata: { id: `gl-${i}` },
+    }));
+
+    mockQueryFn.mockResolvedValueOnce(channelResults).mockResolvedValueOnce(globalResults);
+
+    const options: MemoryQueryOptions = {
+      ...baseOptions,
+      limit: 15,
+      channelBudgetOverride: 5,
+      channelIds: [VALID_CHANNEL_ID_1],
+    };
+    const result = await waterfallMemoryQuery(mockQueryFn, 'test query', options);
+
+    expect(result).toHaveLength(15);
+    expect(result.slice(0, 10).map(r => r.metadata?.id)).toEqual([
+      'ch-0',
+      'ch-1',
+      'ch-2',
+      'ch-3',
+      'ch-4',
+      'gl-0',
+      'gl-1',
+      'gl-2',
+      'gl-3',
+      'gl-4',
+    ]);
+
+    expect(mockQueryFn).toHaveBeenNthCalledWith(1, 'test query', {
+      ...options,
+      limit: 5,
+    });
+    expect(mockQueryFn).toHaveBeenNthCalledWith(2, 'test query', {
+      ...options,
+      channelIds: undefined,
+      limit: 10,
+      excludeIds: ['ch-0', 'ch-1', 'ch-2', 'ch-3', 'ch-4'],
+    });
+  });
+
+  it('should clamp channelBudgetOverride between 1 and totalLimit', async () => {
+    mockQueryFn.mockResolvedValue([]);
+
+    await waterfallMemoryQuery(mockQueryFn, 'test query', {
+      ...baseOptions,
+      limit: 10,
+      channelBudgetOverride: 0,
+      channelIds: [VALID_CHANNEL_ID_1],
+    });
+    expect(mockQueryFn).toHaveBeenNthCalledWith(
+      1,
+      'test query',
+      expect.objectContaining({ limit: 1 })
+    );
+
+    mockQueryFn.mockClear();
+    await waterfallMemoryQuery(mockQueryFn, 'test query', {
+      ...baseOptions,
+      limit: 10,
+      channelBudgetOverride: 25,
+      channelIds: [VALID_CHANNEL_ID_1],
+    });
+    expect(mockQueryFn).toHaveBeenNthCalledWith(
+      1,
+      'test query',
+      expect.objectContaining({ limit: 10 })
+    );
+  });
+
   it('should skip global backfill when channel results fill the budget', async () => {
     // Channel-scoped returns exactly the full limit worth
     const channelResults: PgvectorMemoryDocument[] = Array.from({ length: 10 }, (_, i) => ({

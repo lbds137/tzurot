@@ -1294,6 +1294,59 @@ describe('MemoryRetriever', () => {
         );
       });
 
+      it('forwards channelBudgetOverride based on effectiveMemoryLimit when limitOverride exceeds it with referencedChannels', async () => {
+        mockPersonaResolver.resolveForMemory.mockResolvedValue({
+          personaId: 'persona-123',
+        });
+
+        const contextWithChannels: ConversationContext = {
+          ...context,
+          referencedChannels: [{ channelId: 'channel-1', channelName: '#general' }],
+        };
+
+        await retriever.retrieveRelevantMemories(
+          mockPersonality,
+          'test query',
+          contextWithChannels,
+          cascadeOverrides, // memoryLimit: 10
+          { limitOverride: 15, recordRetrieval: false }
+        );
+
+        expect(mockMemoryManager.queryMemoriesWithChannelScoping).toHaveBeenCalledWith(
+          'test query',
+          expect.objectContaining({
+            limit: 15,
+            channelIds: ['channel-1'],
+            channelBudgetOverride: 5, // floor(10 * 0.5)
+            recordRetrieval: false,
+          })
+        );
+      });
+
+      it('does not set channelBudgetOverride when limitOverride does not exceed effectiveMemoryLimit', async () => {
+        mockPersonaResolver.resolveForMemory.mockResolvedValue({
+          personaId: 'persona-123',
+        });
+
+        const contextWithChannels: ConversationContext = {
+          ...context,
+          referencedChannels: [{ channelId: 'channel-1', channelName: '#general' }],
+        };
+
+        await retriever.retrieveRelevantMemories(
+          mockPersonality,
+          'test query',
+          contextWithChannels,
+          cascadeOverrides, // memoryLimit: 10
+          { limitOverride: 10, recordRetrieval: false }
+        );
+
+        const passedOptions = (
+          mockMemoryManager.queryMemoriesWithChannelScoping as ReturnType<typeof vi.fn>
+        ).mock.calls[0]?.[1] as Record<string, unknown>;
+        expect(passedOptions.channelBudgetOverride).toBeUndefined();
+      });
+
       it('still skips retrieval when memoryLimit is 0 even if retrievalOptions provides limitOverride', async () => {
         mockPersonaResolver.resolveForMemory.mockResolvedValue({
           personaId: 'persona-123',
