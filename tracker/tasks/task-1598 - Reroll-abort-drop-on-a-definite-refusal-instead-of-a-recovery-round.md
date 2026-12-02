@@ -1,9 +1,11 @@
 ---
 id: TASK-1598
 title: 'Reroll abort: drop on a definite refusal instead of a recovery round'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot
 created_date: '2026-11-28T20:34:00Z'
+updated_date: '2026-12-02T15:09:21Z'
 labels:
   - area:bot-client
   - size:S

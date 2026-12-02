@@ -3,9 +3,11 @@ id: TASK-1599
 title: >-
   Reroll commit: scope or comment unvouched body ids in plan exclusions and
   sweep keep-list
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot
 created_date: '2026-11-28T20:34:00Z'
+updated_date: '2026-12-02T15:09:25Z'
 labels:
   - area:api-gateway
   - size:S

@@ -1,9 +1,11 @@
 ---
 id: TASK-1597
 title: 'Reroll revive owner scope: add a PGLite component pin'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot
 created_date: '2026-11-28T20:34:00Z'
+updated_date: '2026-12-02T15:09:17Z'
 labels:
   - area:api-gateway
   - size:S
