@@ -385,6 +385,26 @@ describe('repairDiscord', () => {
     expect(mocks.regenerateTtsAudio).not.toHaveBeenCalled();
   });
 
+  it('committed + hadVoice: true + partial: true settles after finishEditedChunks and does NOT call regenerateTtsAudio', async () => {
+    const messages = {
+      a: makeMessage('a', 'NEW a', { hasAttachment: true }),
+      b: makeMessage('b', 'old b'),
+    };
+    const client = makeDmClient(messages);
+
+    const verdict = await repairDiscord(
+      makeRecord({ hadVoice: true, partial: true, editedCount: 1, extraIds: [] }),
+      committedDetail,
+      client,
+      actor
+    );
+
+    expect(verdict).toBe('settled');
+    expect(messages.b.delete).toHaveBeenCalledTimes(1);
+    expect(messages.a.edit).toHaveBeenCalledWith(expect.objectContaining({ attachments: [] }));
+    expect(mocks.regenerateTtsAudio).not.toHaveBeenCalled();
+  });
+
   it('committed + legacy hadVoice: undefined falls back to preFinishHadVoice (triggers when last original chunk has attachment, skips when not)', async () => {
     const voicedMessages = {
       a: makeMessage('a', 'NEW a'),

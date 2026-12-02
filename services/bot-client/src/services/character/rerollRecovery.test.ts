@@ -301,6 +301,17 @@ describe('runRerollRecovery', () => {
       expect(mocks.regenerateTtsAudio).not.toHaveBeenCalled();
     });
 
+    it('does not trigger regenerateTtsAudio for a committed voiced repair with partial: true', async () => {
+      store.set(KEY, JSON.stringify({ ...record, hadVoice: true, partial: true }));
+      mocks.abort.mockResolvedValue(abortAnswer(true));
+
+      const stats = await runRerollRecovery(deps);
+
+      expect(stats).toEqual(expect.objectContaining({ claimed: 1, settled: 1 }));
+      expect(discord.b.delete).toHaveBeenCalledTimes(1);
+      expect(mocks.regenerateTtsAudio).not.toHaveBeenCalled();
+    });
+
     it('does not trigger regenerateTtsAudio for an aborted voiced repair', async () => {
       store.set(KEY, JSON.stringify({ ...record, hadVoice: true }));
       mocks.abort.mockResolvedValue(abortAnswer(false));

@@ -274,7 +274,7 @@ describe('writeInflight / appendInflightExtra / deleteInflight', () => {
       'reroll:inflight:job-1': JSON.stringify(record),
     });
 
-    await deleteInflight(redis, 'job-1');
+    await expect(deleteInflight(redis, 'job-1')).resolves.toBe(true);
 
     expect(store.size).toBe(0);
   });
@@ -288,7 +288,7 @@ describe('writeInflight / appendInflightExtra / deleteInflight', () => {
     await expect(writeInflight(down, record)).resolves.toBe(false);
     await expect(writeInflightIfAbsent(down, record)).resolves.toBe(false);
     await expect(appendInflightExtra(down, { ...record, extraIds: [] }, 'x')).resolves.toBe(false);
-    await expect(deleteInflight(down, 'job-1')).resolves.toBeUndefined();
+    await expect(deleteInflight(down, 'job-1')).resolves.toBe(false);
   });
 });
 
@@ -506,6 +506,21 @@ describe('claimInflight', () => {
     await expect(claimInflight(unvoicedRedis.redis, 'job-1', () => true)).resolves.toEqual(
       unvoiced
     );
+  });
+
+  it('parses repair records with partial: true as well as omitting partial', async () => {
+    const withoutPartial = { ...record };
+    const withPartial = { ...record, partial: true };
+
+    const omittedRedis = createStatefulRerollRedis({ [key]: JSON.stringify(withoutPartial) });
+    const parsedOmitted = await peekInflight(omittedRedis.redis, 'job-1');
+    expect(parsedOmitted).toEqual(withoutPartial);
+    expect(parsedOmitted?.kind === 'repair' ? parsedOmitted.partial : null).toBeUndefined();
+
+    const partialRedis = createStatefulRerollRedis({ [key]: JSON.stringify(withPartial) });
+    const parsedPartial = await peekInflight(partialRedis.redis, 'job-1');
+    expect(parsedPartial).toEqual(withPartial);
+    expect(parsedPartial?.kind === 'repair' ? parsedPartial.partial : null).toBe(true);
   });
 
   it.each([

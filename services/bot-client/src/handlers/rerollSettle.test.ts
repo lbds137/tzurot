@@ -11,6 +11,7 @@ import {
   buildAppliedEditSettlement,
   buildRecoveryDeps,
   createTrackedAbortHelpers,
+  downgradeAndHandOff,
   handOffAbortOnly,
   plannedMemoryIds,
   settleFailedCommit,
@@ -360,7 +361,7 @@ describe('buildAppliedEditSettlement', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.writeInflight.mockResolvedValue(true);
-    mocks.deleteInflight.mockResolvedValue(undefined);
+    mocks.deleteInflight.mockResolvedValue(true);
     mocks.finishEditedChunks.mockResolvedValue({ ok: true, survivorIds: [] });
     mocks.restoreEditedChunks.mockResolvedValue(true);
   });
@@ -579,6 +580,135 @@ describe('buildAppliedEditSettlement', () => {
 
     expect(mocks.deleteInflight).not.toHaveBeenCalled();
     expect(mocks.warn).not.toHaveBeenCalled();
+  });
+
+  it('finish downgrades to abort-only without warning or handOff when deleteInflight returns false and downgrade succeeds', async () => {
+    const inflight = makeInflight();
+    const handOff = vi.fn();
+    mocks.deleteInflight.mockResolvedValue(false);
+
+    await buildAppliedEditSettlement({
+      jobId: 'job-1',
+      rowId: 'row-1',
+      redis,
+      target,
+      applied,
+      inflight,
+      stored: true,
+      onInflightWritten: vi.fn(),
+      handOff,
+      persistAbortOnly: vi.fn().mockResolvedValue(undefined),
+    }).finish();
+
+    expect(mocks.deleteInflight).toHaveBeenCalledWith(redis, 'job-1');
+    expect(mocks.writeInflight).toHaveBeenCalledWith(redis, {
+      kind: 'abort-only',
+      jobId: 'job-1',
+      rowId: 'row-1',
+      attemptId: 'attempt-1',
+      bootId: REROLL_BOOT_ID,
+      actorId: 'clicker',
+      routeKey: '222',
+      keepMemoryIds: ['old-mem'],
+      newMemoryIds: ['new-mem'],
+      newPendingIds: ['new-pend'],
+      createdAt: inflight.createdAt,
+      writtenAt: expect.any(Number),
+    });
+    expect(handOff).not.toHaveBeenCalled();
+    expect(mocks.warn).not.toHaveBeenCalled();
+  });
+
+  it('finish warns with ids when both deleteInflight and the abort-only downgrade return false', async () => {
+    const inflight = makeInflight();
+    const handOff = vi.fn();
+    mocks.deleteInflight.mockResolvedValue(false);
+    mocks.writeInflight.mockResolvedValue(false);
+
+    await buildAppliedEditSettlement({
+      jobId: 'job-1',
+      rowId: 'row-1',
+      redis,
+      target,
+      applied,
+      inflight,
+      stored: true,
+      onInflightWritten: vi.fn(),
+      handOff,
+      persistAbortOnly: vi.fn().mockResolvedValue(undefined),
+    }).finish();
+
+    expect(mocks.deleteInflight).toHaveBeenCalledWith(redis, 'job-1');
+    expect(mocks.writeInflight).toHaveBeenCalledTimes(1);
+    expect(mocks.warn).toHaveBeenCalledWith(
+      { jobId: 'job-1', rowId: 'row-1' },
+      'Could not delete or downgrade reroll repair record after finish; next-boot recovery may re-run finish and TTS'
+    );
+    expect(handOff).not.toHaveBeenCalled();
+  });
+});
+
+describe('downgradeAndHandOff', () => {
+  function makeInflight() {
+    return buildInflightRecord({
+      jobId: 'job-1',
+      rowId: 'row-1',
+      attemptId: 'attempt-1',
+      actorId: 'clicker',
+      routeKey: '222',
+      keepMemoryIds: ['old-mem'],
+      newMemoryIds: ['new-mem'],
+      newPendingIds: ['new-pend'],
+      channelId: 'chan-1',
+      personalityId: 'pers-1',
+      rowContent: 'OLD REPLY',
+      liveChunks: [{ id: '222', content: 'old chunk 1' }],
+      newChunkCount: 1,
+      hadVoice: true,
+    });
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.writeInflight.mockResolvedValue(true);
+  });
+
+  it('writes an abort-only record preserving createdAt and hands off without warning when writeInflight returns true', async () => {
+    const inflight = makeInflight();
+    const handOff = vi.fn();
+
+    await downgradeAndHandOff(redis, inflight, handOff);
+
+    expect(mocks.writeInflight).toHaveBeenCalledWith(redis, {
+      kind: 'abort-only',
+      jobId: 'job-1',
+      rowId: 'row-1',
+      attemptId: 'attempt-1',
+      bootId: REROLL_BOOT_ID,
+      actorId: 'clicker',
+      routeKey: '222',
+      keepMemoryIds: ['old-mem'],
+      newMemoryIds: ['new-mem'],
+      newPendingIds: ['new-pend'],
+      createdAt: inflight.createdAt,
+      writtenAt: expect.any(Number),
+    });
+    expect(handOff).toHaveBeenCalledTimes(1);
+    expect(mocks.warn).not.toHaveBeenCalled();
+  });
+
+  it('warns with jobId and rowId and still hands off when writeInflight returns false', async () => {
+    const inflight = makeInflight();
+    const handOff = vi.fn();
+    mocks.writeInflight.mockResolvedValue(false);
+
+    await downgradeAndHandOff(redis, inflight, handOff);
+
+    expect(mocks.warn).toHaveBeenCalledWith(
+      { jobId: 'job-1', rowId: 'row-1' },
+      'Could not downgrade reroll repair record to abort-only; leaving repair record for recovery'
+    );
+    expect(handOff).toHaveBeenCalledTimes(1);
   });
 });
 
