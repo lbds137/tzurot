@@ -37,6 +37,22 @@ import {
 } from './health-report-file.js';
 
 /**
+ * The public-log test, pure for testability: true when stdout is a public
+ * destination (a CI step log or a report artifact). `GITHUB_ACTIONS` is
+ * exact-match `'true'`; CI vendors disagree on the truthy literal, so any
+ * non-empty `CI` value except the exact strings `'false'` and `'0'`
+ * (case-sensitive) counts as a public log.
+ */
+export function resolvePublicLog(
+  env: Partial<Pick<NodeJS.ProcessEnv, 'CI' | 'GITHUB_ACTIONS'>>
+): boolean {
+  return (
+    env.GITHUB_ACTIONS === 'true' ||
+    (env.CI !== undefined && env.CI !== '' && env.CI !== 'false' && env.CI !== '0')
+  );
+}
+
+/**
  * The static tool roster. Add a tool when it gains `--summary` support AND
  * its bare (argument-less) run is meaningful as a recurring health signal.
  *
@@ -283,17 +299,9 @@ export function runHealth(
   // report artifact are public, while Dependabot alerts are maintainer-only, so
   // a public destination gets the withheld notice instead of per-advisory
   // detail (package names, GHSA ids, vulnerable ranges); the count above stays
-  // public. Both sides of the gate are pinned in health.test.ts.
-  // GITHUB_ACTIONS is exact-match 'true'; CI vendors disagree on the truthy
-  // literal ('1', 'TRUE', …), so any non-empty CI value except the exact
-  // strings 'false' and '0' (case-sensitive) counts as a public log.
-  const publicLog =
-    options.publicLog ??
-    (process.env.GITHUB_ACTIONS === 'true' ||
-      (process.env.CI !== undefined &&
-        process.env.CI !== '' &&
-        process.env.CI !== 'false' &&
-        process.env.CI !== '0'));
+  // public. Both sides of the gate are pinned in health.test.ts; the env
+  // semantics live in resolvePublicLog's JSDoc.
+  const publicLog = options.publicLog ?? resolvePublicLog(process.env);
   if (advisorySurface.available && advisorySurface.advisories.length > 0) {
     emit('');
     if (publicLog) {
@@ -308,10 +316,14 @@ export function runHealth(
   // weekly report carries it so a re-armed auto-delete surfaces on cadence
   // rather than only when someone runs the guard. It is NOT a HEALTH_TOOLS
   // entry — that roster is summary-capable audit-class tools, and this is a
-  // binary sync-check with no --summary line.
+  // binary sync-check with no --summary line. The `delete_branch_on_merge`
+  // value and finding messages are maintainer-only on a public destination
+  // (REST withholds the field unauthenticated; ruleset facts ARE public —
+  // probed for TASK-1621), so on a public log the formatter replaces them with
+  // the withheld notice — the same `publicLog` gate as the advisory block.
   emit('');
   emit('### Repo deletion safety (report-only)');
-  emit(formatRepoSettingsReport(collectRepoSettings()));
+  emit(formatRepoSettingsReport(collectRepoSettings(), publicLog));
 
   if (options.reportFile !== undefined) {
     writeHealthReportFiles(

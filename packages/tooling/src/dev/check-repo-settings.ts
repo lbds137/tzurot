@@ -59,6 +59,14 @@ const ALL_BRANCHES_REF = '~ALL';
 /** Ref-name token meaning the repository's default branch. */
 const DEFAULT_BRANCH_REF = '~DEFAULT_BRANCH';
 
+/**
+ * Replaces maintainer-only repo data (the `delete_branch_on_merge` value,
+ * finding messages) when the report's destination is public. Pinned verbatim
+ * by the redaction tests.
+ */
+const WITHHELD_ON_PUBLIC_LOG =
+  'withheld from this public log (maintainer-only repo data; run `pnpm ops guard:repo-settings` locally)';
+
 /** Per-branch protection state, derived from the active branch rulesets. */
 export interface BranchDeletionState {
   branch: string;
@@ -598,8 +606,16 @@ function requiredChecksLines(surface: RequiredChecksSurface): string[] {
   ];
 }
 
-/** Render the human-readable report (degradation-aware). */
-export function formatRepoSettingsReport(surface: RepoSettingsSurface): string {
+/**
+ * Render the human-readable report (degradation-aware).
+ *
+ * `publicLog` is true when stdout is a public destination (a CI step log or a
+ * report artifact): maintainer-only repo data — the `delete_branch_on_merge`
+ * value and the deletion-safety finding messages — is replaced with the
+ * withheld notice, while the ruleset-derived facts (per-branch state lines,
+ * required-check contexts) stay public.
+ */
+export function formatRepoSettingsReport(surface: RepoSettingsSurface, publicLog = false): string {
   if (!surface.available) {
     return `⚠️  Repo deletion-safety settings: unavailable (${surface.reason})`;
   }
@@ -612,6 +628,12 @@ export function formatRepoSettingsReport(surface: RepoSettingsSurface): string {
       : 'no deletion rule';
     return `  ${b.branch}: ${rule}${b.hasBypassActors ? ' (ruleset has bypass actors)' : ''}`;
   });
+
+  // The `delete_branch_on_merge` value is maintainer-only; both render paths
+  // replace it with the withheld notice on a public log.
+  const boolLine = `  delete_branch_on_merge: ${
+    publicLog ? WITHHELD_ON_PUBLIC_LOG : String(surface.deleteBranchOnMerge)
+  }`;
 
   if (surface.findings.length === 0) {
     // The headline claims only what zero DELETION findings establish — it says nothing about
@@ -628,7 +650,7 @@ export function formatRepoSettingsReport(surface: RepoSettingsSurface): string {
         'to hold against the admin-privileged path; a fully bypassable rule carries no ' +
         'such guarantee. Still CONFIGURATION, not a proof of sufficiency — ' +
         'delete_branch_on_merge below is the protection that assumes nothing.',
-      `  delete_branch_on_merge: ${String(surface.deleteBranchOnMerge)}`,
+      boolLine,
       ...stateLines,
       ...requiredChecksLines(surface.requiredChecks),
     ].join('\n');
@@ -638,9 +660,15 @@ export function formatRepoSettingsReport(surface: RepoSettingsSurface): string {
   const lines = [
     `❌ ${count} repo deletion-safety finding${count === 1 ? '' : 's'}:`,
     '',
-    ...surface.findings.map(f => `  ${SEVERITY_ICON[f.severity]} ${f.severity}: ${f.message}`),
+    // Severity + count stay public; the message itself is maintainer-only
+    // detail (the CRITICAL message asserts the withheld boolean's value).
+    ...surface.findings.map(f =>
+      publicLog
+        ? `  ${SEVERITY_ICON[f.severity]} ${f.severity}: ${WITHHELD_ON_PUBLIC_LOG}`
+        : `  ${SEVERITY_ICON[f.severity]} ${f.severity}: ${f.message}`
+    ),
     '',
-    `  delete_branch_on_merge: ${String(surface.deleteBranchOnMerge)}`,
+    boolLine,
     ...stateLines,
     ...requiredChecksLines(surface.requiredChecks),
   ];
