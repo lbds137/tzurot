@@ -29,9 +29,11 @@ import { API_ERROR_SUBCODE } from '@tzurot/common-types/constants/error';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { redis } from '../redis.js';
 import {
+  EDIT_LOCK_PREFIX,
   acquireRerollGuard,
-  isRerollGuardHeld,
+  getRerollGuardHolder,
   releaseRerollGuard,
+  type RerollGuardHolder,
 } from '../services/character/rerollGuard.js';
 import { defineContextMenuCommand } from '../utils/defineCommand.js';
 import { clientsFor } from '../utils/gatewayClients.js';
@@ -62,7 +64,13 @@ const logger = createLogger('edit-response');
 
 const MODAL_PREFIX = 'edit-response';
 const CONTENT_INPUT_ID = 'content';
-/** Short self-healing TTL for the per-row lock held during an edit submit. */
+/**
+ * Self-healing TTL for the per-row lock held during an edit submit.
+ * 60 s covers typical multi-chunk Discord edits while bounding crash-orphaned
+ * locks; if a slow rate-limited edit outlives the TTL, the gateway's `rowId`
+ * check and conditional `updateMany({ id, deletedAt: null })` remain the
+ * authoritative backstop against writing over a replaced row.
+ */
 const EDIT_LOCK_TTL_MS = 60_000;
 
 const NOT_YOURS_MESSAGE = "This isn't one of your character replies.";
@@ -73,6 +81,12 @@ const NO_CHANGES_MESSAGE = 'No changes to save.';
 const FOOTER_HINT_MESSAGE =
   'Your saved response ends in a copy of the footer; delete it and submit again to fix a doubled footer.';
 const REROLLING_NOW_MESSAGE = 'This reply is being rerolled right now. Try again once it finishes.';
+const ALREADY_EDITING_MESSAGE = 'This reply is already being edited. Try again in a moment.';
+const BUSY_NOW_MESSAGE = 'This reply is currently being updated. Try again in a moment.';
+const LOCK_UNAVAILABLE_MESSAGE =
+  "Couldn't check whether this reply is currently being updated. Please try again in a moment.";
+const STALE_MODAL_MESSAGE =
+  'This edit dialog is out of date. Open Edit Response again to edit the reply.';
 const ROW_CHANGED_MESSAGE =
   'This reply was rerolled or changed while you were editing it. Open Edit Response again to edit the current text.';
 const DONE_MESSAGE = 'Response edited.';
@@ -81,11 +95,22 @@ const GENERIC_FAILURE_MESSAGE = 'Something went wrong editing the response.';
 const SAVE_FAILED_MESSAGE =
   "The message was edited on Discord, but the change couldn't be saved, so the character may not remember it.";
 const ROW_CHANGED_SAVE_FAILED_MESSAGE =
-  "The message was edited on Discord, but the reply had already changed, so your edit couldn't be saved.";
+  "The message was edited on Discord, but the reply had already changed, so your edit couldn't be saved. Open Edit Response again to see the current stored text.";
 const MEMORY_FAILED_MESSAGE =
   "The message was edited, but the character's memory couldn't be updated to match.";
 const PARTIAL_MEMORY_FAILED_MESSAGE =
   "The message was edited, but part of it couldn't be updated on Discord, and the character's memory couldn't be updated to match.";
+
+/** Honest refusal copy matching whoever currently holds the row lock. */
+function lockHeldMessage(holder: RerollGuardHolder | null): string {
+  if (holder === 'edit') {
+    return ALREADY_EDITING_MESSAGE;
+  }
+  if (holder === 'reroll') {
+    return REROLLING_NOW_MESSAGE;
+  }
+  return BUSY_NOW_MESSAGE;
+}
 
 /** Failure arm of a gateway result, rendered as the honest user-facing spec. */
 function readFailureSpec(result: { status?: number; code?: string }): MessageSpec {
@@ -272,7 +297,10 @@ async function handleSubmit(interaction: ModalSubmitInteraction): Promise<void> 
 
   const parsed = EditResponseCustomIds.parse(interaction.customId);
   if (parsed?.action !== 'submit') {
-    await replySpecSafe(interaction, CATALOG.error.validation(GENERIC_FAILURE_MESSAGE));
+    const message = interaction.customId.startsWith(`${MODAL_PREFIX}::submit::`)
+      ? STALE_MODAL_MESSAGE
+      : GENERIC_FAILURE_MESSAGE;
+    await replySpecSafe(interaction, CATALOG.error.validation(message));
     return;
   }
   const { channelId, messageId, rowId } = parsed;
@@ -286,9 +314,18 @@ async function handleSubmit(interaction: ModalSubmitInteraction): Promise<void> 
     return;
   }
 
-  const lockToken = `edit:${randomUUID()}`;
-  if (!(await acquireRerollGuard(redis, rowId, lockToken, EDIT_LOCK_TTL_MS))) {
-    await replySpec(interaction, CATALOG.error.validation(REROLLING_NOW_MESSAGE));
+  const lockToken = `${EDIT_LOCK_PREFIX}${randomUUID()}`;
+  let acquired: boolean;
+  try {
+    acquired = await acquireRerollGuard(redis, rowId, lockToken, EDIT_LOCK_TTL_MS);
+  } catch (err) {
+    logger.error({ err, messageId, rowId }, 'Failed to acquire edit/reroll row lock');
+    await replySpec(interaction, CATALOG.error.validation(LOCK_UNAVAILABLE_MESSAGE));
+    return;
+  }
+  if (!acquired) {
+    const holder = await getRerollGuardHolder(redis, rowId).catch(() => null);
+    await replySpec(interaction, CATALOG.error.validation(lockHeldMessage(holder)));
     return;
   }
 
@@ -381,8 +418,19 @@ export default defineContextMenuCommand({
         await replySpec(interaction, CATALOG.error.validation(TOO_LONG_MESSAGE));
         return;
       }
-      if (await isRerollGuardHeld(redis, lookup.data.rowId)) {
-        await replySpec(interaction, CATALOG.error.validation(REROLLING_NOW_MESSAGE));
+      let holder: RerollGuardHolder | null;
+      try {
+        holder = await getRerollGuardHolder(redis, lookup.data.rowId);
+      } catch (err) {
+        logger.error(
+          { err, messageId: target.id, rowId: lookup.data.rowId },
+          'Failed to check edit/reroll row lock'
+        );
+        await replySpec(interaction, CATALOG.error.validation(LOCK_UNAVAILABLE_MESSAGE));
+        return;
+      }
+      if (holder !== null) {
+        await replySpec(interaction, CATALOG.error.validation(lockHeldMessage(holder)));
         return;
       }
 

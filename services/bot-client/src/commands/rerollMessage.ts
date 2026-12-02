@@ -25,7 +25,11 @@ import type { UserClient } from '@tzurot/clients';
 import { API_ERROR_SUBCODE } from '@tzurot/common-types/constants/error';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { redis } from '../redis.js';
-import { acquireRerollGuard, releaseRerollGuard } from '../services/character/rerollGuard.js';
+import {
+  acquireRerollGuard,
+  getRerollGuardHolder,
+  releaseRerollGuard,
+} from '../services/character/rerollGuard.js';
 import { submitRerollTurn } from '../services/character/rerollTurn.js';
 import { getPersonalityLoader } from '../services/serviceRegistry.js';
 import { defineContextMenuCommand } from '../utils/defineCommand.js';
@@ -41,6 +45,7 @@ const logger = createLogger('reroll-message');
 const NOT_YOURS_MESSAGE = "This isn't one of your character replies.";
 const NOT_LATEST_MESSAGE = 'Only the latest reply from a character can be rerolled.';
 const ALREADY_REROLLING_MESSAGE = 'This reply is already being rerolled.';
+const CURRENTLY_EDITING_MESSAGE = 'This reply is currently being edited. Try again in a moment.';
 
 type CheckFailure = Extract<
   Awaited<ReturnType<UserClient['checkRerollAssistantMessage']>>,
@@ -82,7 +87,10 @@ export default defineContextMenuCommand({
       }
 
       if (!(await acquireRerollGuard(redis, first.data.rowId, attemptId))) {
-        await replySpec(interaction, CATALOG.error.validation(ALREADY_REROLLING_MESSAGE));
+        const holder = await getRerollGuardHolder(redis, first.data.rowId).catch(() => null);
+        const busyMessage =
+          holder === 'edit' ? CURRENTLY_EDITING_MESSAGE : ALREADY_REROLLING_MESSAGE;
+        await replySpec(interaction, CATALOG.error.validation(busyMessage));
         return;
       }
       heldRowId = first.data.rowId;

@@ -7,7 +7,7 @@
   },
   "totals": {
     "entries": 3201,
-    "sites": 7353
+    "sites": 7355
   },
   "entries": [
     {
@@ -2108,7 +2108,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/commands/editResponse.ts",
       "symbol": "customId",
-      "count": 2
+      "count": 3
     },
     {
       "category": "client-methods",
@@ -2126,7 +2126,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/commands/editResponse.ts",
       "symbol": "id",
-      "count": 7
+      "count": 8
     },
     {
       "category": "client-methods",
