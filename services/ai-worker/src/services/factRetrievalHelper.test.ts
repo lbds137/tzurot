@@ -262,6 +262,88 @@ describe('retrieveMemoriesAndFacts (Step-3 wiring)', () => {
     expect(result.facts).toEqual([]);
   });
 
+  it('reads the factsInPromptEnabled kill switch exactly ONCE per turn', async () => {
+    // The flag is captured once at the top of the turn and threaded to both
+    // retrieval paths — if a path re-reads the registry, a mid-turn setting
+    // flip could make the gate disagree with the retrieval it gated.
+    let flagReads = 0;
+    registerSystemSettings({
+      get: (key: string) => {
+        if (key === 'factsInPromptEnabled') {
+          flagReads += 1;
+          return true;
+        }
+        if (key === 'archiveSplitRenderPersonalities') {
+          return [];
+        }
+        return undefined;
+      },
+    } as unknown as SystemSettingsService);
+    const memoryRetriever = {
+      retrieveRelevantMemories: vi.fn().mockResolvedValue({
+        memories: [{ pageContent: 'm1', metadata: {} }],
+        freshModeEnabled: false,
+        personaId: 'persona-7',
+      }),
+      stampRetrievedMemories: vi.fn(),
+    } as unknown as MemoryRetriever;
+    const factRetriever = {
+      retrieveFacts: vi.fn().mockResolvedValue([{ statement: 'likes tea' }]),
+      retrieveEpisodeSupersessions: vi.fn().mockResolvedValue([]),
+    };
+
+    const result = await retrieveMemoriesAndFacts({
+      memoryRetriever,
+      factRetriever: factRetriever as never,
+      personality: { id: 'personality-1' } as never,
+      searchQuery: 'q',
+      context: { userId: 'u1' } as never,
+      configOverrides: undefined,
+      diagnosticCollector: undefined,
+    });
+
+    expect(result.facts).toEqual([{ statement: 'likes tea' }]);
+    expect(flagReads).toBe(1);
+  });
+
+  it('places chunk-group siblings next to their head on the no-fact-retriever path too (memoryLimit 0)', async () => {
+    setFlag(true);
+    // Sibling expansion appends fetched siblings at the list tail; without the
+    // supersession pass (inactive here) nothing else normalizes placement.
+    const memoryRetriever = {
+      retrieveRelevantMemories: vi.fn().mockResolvedValue({
+        memories: [
+          { pageContent: 'c1', metadata: { id: 'c1', chunkGroupId: 'grp-1' } },
+          { pageContent: 'm2', metadata: { id: 'm2' } },
+          { pageContent: 'c2', metadata: { id: 'c2', chunkGroupId: 'grp-1' } },
+        ],
+        freshModeEnabled: false,
+        personaId: 'persona-7',
+      }),
+      stampRetrievedMemories: vi.fn(),
+    } as unknown as MemoryRetriever;
+    const factRetriever = {
+      retrieveFacts: vi.fn().mockResolvedValue([]),
+      retrieveEpisodeSupersessions: vi.fn().mockResolvedValue([]),
+    };
+
+    // memoryLimit 0 deactivates the fact retriever for the turn — the shape
+    // mirrored from the clean-turn placement test in episodeSupersession.test.ts.
+    const result = await retrieveMemoriesAndFacts({
+      memoryRetriever,
+      factRetriever: factRetriever as never,
+      personality: { id: 'personality-1' } as never,
+      searchQuery: 'q',
+      context: { userId: 'u1' } as never,
+      configOverrides: { memoryLimit: 0 } as never,
+    });
+
+    expect(factRetriever.retrieveEpisodeSupersessions).not.toHaveBeenCalled();
+    // The same note set survives (no trim — this path did no over-fetch), but
+    // grp-1's sibling lands next to its head instead of stranded at the tail.
+    expect(result.memories.map(d => d.metadata?.id)).toEqual(['c1', 'c2', 'm2']);
+  });
+
   describe('Memory search query logging', () => {
     const searchQuery = 'a distinctive search query for the log-preview pin';
 

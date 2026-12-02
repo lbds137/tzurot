@@ -15,6 +15,24 @@ import { countTextTokens } from '@tzurot/common-types/utils/tokenCounter';
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import type { MemoryDocument } from '../ConversationalRAGTypes.js';
 
+/** Shared fixture personality for the buildVolatilePrefix seam tests. */
+const seamPersonality = {
+  id: 'pers-nova',
+  name: 'Nova',
+  displayName: 'Nova',
+  slug: 'nova',
+  ownerId: 'owner-1',
+  systemPrompt: 'You are Nova.',
+  model: 'test-model',
+  provider: 'openrouter',
+  temperature: 0.7,
+  maxTokens: 1024,
+  contextWindowTokens: 32000,
+  characterInfo: '',
+  personalityTraits: '',
+  voiceEnabled: false,
+} as LoadedPersonality;
+
 // @spec MEM-ARCH-012 — the budget sizes split notes at their rendered size
 describe('MemoryBudgetManager × real MemoryFormatter — split-mode sizing (A4 wiring seam)', () => {
   it('MEM-ARCH-012: counts a split-mode note at its SPLIT body size, not its verbatim pageContent size', () => {
@@ -340,22 +358,7 @@ describe('MemoryBudgetManager × real MemoryFormatter — split-mode sizing (A4 
       // ...yet the replacement still reaches the prompt through <facts>.
       const mergedFacts = mergeSurfacedReplacements([], processed.surfacedReplacements);
       const builder = new PromptBuilder();
-      const personality = {
-        id: 'pers-nova',
-        name: 'Nova',
-        displayName: 'Nova',
-        slug: 'nova',
-        ownerId: 'owner-1',
-        systemPrompt: 'You are Nova.',
-        model: 'test-model',
-        provider: 'openrouter',
-        temperature: 0.7,
-        maxTokens: 1024,
-        contextWindowTokens: 32000,
-        characterInfo: '',
-        personalityTraits: '',
-        voiceEnabled: false,
-      } as LoadedPersonality;
+      const personality = seamPersonality;
       const prefix = builder.buildVolatilePrefix({
         personality,
         context: { userId: 'user-1', activePersonaName: 'Alice' },
@@ -408,22 +411,7 @@ describe('MemoryBudgetManager × real MemoryFormatter — split-mode sizing (A4 
       // matters, because the facts channel was assembled before the budget.
       const mergedFacts = mergeSurfacedReplacements([], processed.surfacedReplacements);
       const builder = new PromptBuilder();
-      const personality = {
-        id: 'pers-nova',
-        name: 'Nova',
-        displayName: 'Nova',
-        slug: 'nova',
-        ownerId: 'owner-1',
-        systemPrompt: 'You are Nova.',
-        model: 'test-model',
-        provider: 'openrouter',
-        temperature: 0.7,
-        maxTokens: 1024,
-        contextWindowTokens: 32000,
-        characterInfo: '',
-        personalityTraits: '',
-        voiceEnabled: false,
-      } as LoadedPersonality;
+      const personality = seamPersonality;
       const prefix = builder.buildVolatilePrefix({
         personality,
         context: { userId: 'user-1', activePersonaName: 'Alice' },
@@ -487,22 +475,7 @@ describe('MemoryBudgetManager × real MemoryFormatter — split-mode sizing (A4 
     ]);
 
     const builder = new PromptBuilder();
-    const personality = {
-      id: 'pers-nova',
-      name: 'Nova',
-      displayName: 'Nova',
-      slug: 'nova',
-      ownerId: 'owner-1',
-      systemPrompt: 'You are Nova.',
-      model: 'test-model',
-      provider: 'openrouter',
-      temperature: 0.7,
-      maxTokens: 1024,
-      contextWindowTokens: 32000,
-      characterInfo: '',
-      personalityTraits: '',
-      voiceEnabled: false,
-    } as LoadedPersonality;
+    const personality = seamPersonality;
 
     const prefix = builder.buildVolatilePrefix({
       personality,
