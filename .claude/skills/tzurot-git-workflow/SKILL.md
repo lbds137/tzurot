@@ -1,7 +1,7 @@
 ---
 name: tzurot-git-workflow
 description: 'Git workflow procedures. Invoke with /tzurot-git-workflow for commit, PR, and release procedures.'
-lastUpdated: '2026-11-26'
+lastUpdated: '2026-12-02'
 ---
 
 # Git Workflow Procedures
@@ -358,7 +358,8 @@ never a hand-rolled `gh pr list`/date-window query. It classifies each PR
 runtime/non-runtime and prints both cut triggers (runtime-PR count ~10, range
 diff size ~250 files); read both, per `10-working-posture.md` § Ship in bounded
 units. If the size cannot be measured the command says so on stderr; a SKIPPED
-check is not a passing one.
+check is not a passing one. Past a backstop the command exits 3 (the cut
+signal), the report still prints, and the non-zero exit is not a tool failure.
 
 **Backlog sweep — same pass, same commit as the notes.** The release range
 enumerates every shipped PR anyway, which is the one deterministic moment the
@@ -409,6 +410,8 @@ delta is already enumerated, so the sweep is nearly free here and expensive
 anywhere else.
 
 ### 3. Create Release PR
+
+**Close the train** — once release notes are drafted (step 2), the release PR goes up in the same session and `develop` is frozen until it merges: no PR merges onto `develop` in that window unless the owner explicitly waves it on, and a waved-on PR means the notes are extended or re-drafted — `release:verify-notes` requires every merged PR in the range exactly once, so anything that lands after the draft without a re-draft turns the gate red. `pnpm ops release:range` is the machine signal that a cut is due: exit 3 past either backstop (~10 runtime PRs, ~250 files). Exit 3 is the cut signal, not a tool failure — the report above it is complete; under pnpm the tripped exit also surfaces as an `ELIFECYCLE` failure banner after the report, and it stops any `&&` chain there (by design — a tripped backstop should stop a blind chain). The exit code signals the cut; the `develop` freeze is a separate rule whose backstop is `release:verify-notes` going red, not the exit code. Exit 0 also covers an unmeasured diff — when the stderr SKIPPED warning fires, read it: a skipped check is not a pass.
 
 **Security preflight first** — a fixable vuln is cheaper to ride along than to hotfix after:
 
@@ -597,7 +600,8 @@ and summarizes the list; the drafting semantics live here:
   decisions that must survive until cut time (the durable home;
   CURRENT.md is session state).
 - **Cut when** — the criterion plus the standing backstops (~10 runtime
-  PRs / ~250 files) with current values from `release:range`.
+  PRs / ~250 files) with current values from `release:range` (exit 3 = a
+  trigger fired).
 - **vNext+1 sketch** — one line, so the horizon extends past a single
   train.
 
