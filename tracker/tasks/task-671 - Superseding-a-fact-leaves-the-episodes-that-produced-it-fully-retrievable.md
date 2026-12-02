@@ -1,10 +1,11 @@
 ---
 id: TASK-671
 title: Superseding a fact leaves the episodes that produced it fully retrievable
-status: To Do
-assignee: []
-created_date: 2026-08-19 02:09
-updated_date: '2026-11-03T20:58:00Z'
+status: In Progress
+assignee:
+  - tzurot
+created_date: '2026-08-19T02:09:00Z'
+updated_date: '2026-12-02T04:29:44Z'
 labels:
   - area:ai-worker
   - size:L
@@ -132,3 +133,10 @@ Approved design (2026-12-01, Lila AUQ):
   2. **Successor chain resolution:** One fail-soft post-retrieval query in `FactStore.ts` (called from `factRetrievalHelper.ts`, scoped by `persona_id` and authoring `personality_id` under `shareLtmAcrossPersonalities`), walking `superseded_by_id` via a cycle-guarded bounded `WITH RECURSIVE` CTE (max depth 10, `NOT (next.id = ANY(path))` because revival can form cycles) to the current active replacement fact (if any).
   3. **Score penalty & exclusion:** Apply penalty against `memoryScoreThreshold` (so indirect cues like "tired" / weekday drop below threshold, while direct cues like "remember Monster?" survive); over-fetch slightly before trimming back to `limit` and before `stampRetrieval` so clean episodes backfill dropped slots. Exclude closely-matched `forgotten=true` episodes (no active successor) without deleting DB rows.
   4. **Render & facts pairing:** Surviving superseded episodes render in both verbatim and split modes (`MemoryFormatter.ts`, `MemoryNoteSplitRender.ts`) with `superseded="true"` and an inline `[Updated since this note: <current active fact>]` line (with `{user}`/`{assistant}` placeholders resolved under authoring personality parity `@spec MEM-ARCH-032`). Append a conditional instruction sentence (mirroring `MEMORY_ARCHIVE_FOREIGN_NOTE_SENTENCE` so normal turns stay byte-identical, sized in `MemoryBudgetManager.ts`). Also surface the active replacement fact into `<facts>` when not already present/D10-covered so indirect/direct turns never lack the current truth.
+
+Calibration probe result (2026-12-01, read-only aggregates via `docs/local/task-671-calibration-probe.ts --env prod`):
+- **Batch structure:** 2,962 superseded facts + 6 forgotten facts (0 null embeddings, 0 empty `source_memory_ids`, p25=p50=p75=p90=max = 6 episodes/batch; 10 single-source superseded).
+- **`EPISODE_FACT_MATCH_THRESHOLD = 0.58`:** single-source median `0.641` (p25 `0.587`), multi-batch rank-1 median `0.656` (p25 `0.595`), rank-4+ batch-mates median `0.518`. At `0.58`: `79.9%` fact recall (`80.0%` multi rank-1; hits forgotten rank-1 median `0.588`) while filtering `77.2%` of rank-4+ batch-mates (`12.0%` of 47,918 corpus memories).
+- **`SUPERSEDED_SCORE_PENALTY = 0.20`:** 7-day prod `llm_diagnostic_logs` (n=3,000 retrieved memories; 207 superseded-matched at 0.60) show BGE scores cluster in `0.66–0.80` (`p25=0.659`, `p50=0.704`, superseded `p50=0.711`). Penalty `-0.15` still lets `75.8%` survive `0.50`; `-0.20` drops `44%` (indirect/weak cues `<0.70`) while letting direct cues (`>=0.70`, `56%`) survive below clean memories (`0.50..0.685`) and render annotated.
+- **`SUPERSESSION_CHAIN_MAX_DEPTH = 20`:** 2,801 resolve to active successors (max depth **13**, `d4plus=121`), **60 real cycles** (cycle guard load-bearing), 91 dangling superseded, 6 deleted-terminal, 4 forgotten-terminal (excluded like direct forgotten), 0 cross-personality.
+- **`SUPERSESSION_OVERFETCH_FACTOR = 1.5`:** superseded hits are ~7–8% of retrieved memories; 1.5x over-fetch (30 for default limit 20) backfills dropped slots before trim and `stampRetrieval`.
