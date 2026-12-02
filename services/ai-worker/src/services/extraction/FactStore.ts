@@ -23,6 +23,7 @@ import {
   type EpisodeSupersessionMatch,
 } from '../episodeSupersession.js';
 import {
+  EPISODE_SUPERSESSION_QUERY_CAP,
   buildEpisodeSupersessionQuery,
   mapEpisodeSupersessionRow,
   type EpisodeSupersessionRow,
@@ -364,6 +365,12 @@ export class FactStore {
       matchThreshold
     );
     const rows = await this.prisma.$queryRaw<EpisodeSupersessionRow[]>(query);
+    if (rows.length >= EPISODE_SUPERSESSION_QUERY_CAP) {
+      logger.warn(
+        { cap: EPISODE_SUPERSESSION_QUERY_CAP, memoryCount: memoryIds.length, personalityId },
+        'Episode supersession query hit row cap; results may be truncated'
+      );
+    }
     return rows.map(mapEpisodeSupersessionRow);
   }
 

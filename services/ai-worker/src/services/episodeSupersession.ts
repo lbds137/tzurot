@@ -60,6 +60,16 @@ type ResolvedDocStatus =
   | { kind: 'forgotten' }
   | { kind: 'superseded'; replacements: EpisodeSupersessionReplacement[] };
 
+interface LogicalMemoryUnit {
+  docs: MemoryDocument[];
+  anchorScore: number;
+}
+
+interface ScoredMemoryUnit {
+  docs: MemoryDocument[];
+  effectiveScore: number;
+}
+
 /**
  * Compute the over-fetch candidate limit for supersession backfill.
  * Returns `0` for non-positive limits.
@@ -232,6 +242,81 @@ function collectSurfacedReplacements(
 }
 
 /**
+ * Group `memories` into logical units anchored at each unit's first occurrence.
+ * Docs sharing a non-empty `chunkGroupId` form one unit preserving relative
+ * chunk order, with `anchorScore` taken from the first (vector-matched head)
+ * chunk so `score = 1.0` siblings from `PgvectorSiblingExpander` do not
+ * override the group's score during threshold checks or ranking.
+ */
+function buildLogicalUnits(memories: MemoryDocument[]): LogicalMemoryUnit[] {
+  const units: LogicalMemoryUnit[] = [];
+  const unitByChunkGroup = new Map<string, LogicalMemoryUnit>();
+
+  for (const doc of memories) {
+    const groupId = doc.metadata?.chunkGroupId;
+    if (typeof groupId === 'string' && groupId.length > 0) {
+      const existing = unitByChunkGroup.get(groupId);
+      if (existing !== undefined) {
+        existing.docs.push(doc);
+      } else {
+        const unit: LogicalMemoryUnit = {
+          docs: [doc],
+          anchorScore: doc.metadata?.score ?? 0,
+        };
+        unitByChunkGroup.set(groupId, unit);
+        units.push(unit);
+      }
+    } else {
+      units.push({
+        docs: [doc],
+        anchorScore: doc.metadata?.score ?? 0,
+      });
+    }
+  }
+
+  return units;
+}
+
+/**
+ * Merge surviving clean units (kept in their exact original relative order so
+ * channel-first waterfall ordering is preserved) with surviving demoted units
+ * (sorted descending by penalized score). Clean units win score ties.
+ */
+function mergeCleanAndDemotedUnits(
+  cleanUnits: ScoredMemoryUnit[],
+  demotedUnits: ScoredMemoryUnit[]
+): MemoryDocument[] {
+  if (demotedUnits.length === 0) {
+    return cleanUnits.flatMap(unit => unit.docs);
+  }
+
+  const sortedDemoted = [...demotedUnits].sort((a, b) => b.effectiveScore - a.effectiveScore);
+  const merged: MemoryDocument[] = [];
+  let ci = 0;
+  let di = 0;
+
+  while (ci < cleanUnits.length && di < sortedDemoted.length) {
+    if (cleanUnits[ci].effectiveScore >= sortedDemoted[di].effectiveScore) {
+      merged.push(...cleanUnits[ci].docs);
+      ci += 1;
+    } else {
+      merged.push(...sortedDemoted[di].docs);
+      di += 1;
+    }
+  }
+  while (ci < cleanUnits.length) {
+    merged.push(...cleanUnits[ci].docs);
+    ci += 1;
+  }
+  while (di < sortedDemoted.length) {
+    merged.push(...sortedDemoted[di].docs);
+    di += 1;
+  }
+
+  return merged;
+}
+
+/**
  * Apply forgotten exclusion, superseded score demotion, annotation stamping,
  * clean-episode backfill re-sorting, limit trimming, and replacement surfacing.
  */
@@ -255,48 +340,47 @@ export function applyEpisodeSupersessions(
   const prePenaltyTop = trimMemoriesToLimit(memories, options.limit);
   const surfacedReplacements = collectSurfacedReplacements(prePenaltyTop, resolveStatus);
 
-  const surviving: MemoryDocument[] = [];
+  const units = buildLogicalUnits(memories);
+  const cleanUnits: ScoredMemoryUnit[] = [];
+  const demotedUnits: ScoredMemoryUnit[] = [];
   let excludedForgottenCount = 0;
   let demotedCount = 0;
   let droppedByPenaltyCount = 0;
-  let survivingDemotedCount = 0;
 
-  for (const doc of memories) {
-    const status = resolveStatus(doc);
+  for (const unit of units) {
+    const status = resolveStatus(unit.docs[0]);
     if (status.kind === 'forgotten') {
-      excludedForgottenCount += 1;
+      excludedForgottenCount += unit.docs.length;
       continue;
     }
     if (status.kind === 'superseded') {
-      const penalizedScore = Math.max(0, (doc.metadata?.score ?? 0) - penalty);
-      demotedCount += 1;
-      if (penalizedScore < options.scoreThreshold) {
-        droppedByPenaltyCount += 1;
+      const penalizedAnchorScore = Math.max(0, unit.anchorScore - penalty);
+      demotedCount += unit.docs.length;
+      if (penalizedAnchorScore < options.scoreThreshold) {
+        droppedByPenaltyCount += unit.docs.length;
         continue;
       }
-      survivingDemotedCount += 1;
-      surviving.push({
+      const stampedDocs = unit.docs.map(doc => ({
         ...doc,
         metadata: {
           ...doc.metadata,
-          score: penalizedScore,
+          score: penalizedAnchorScore,
           supersession: {
             superseded: true as const,
             replacements: status.replacements,
           },
         },
-      });
+      }));
+      demotedUnits.push({ docs: stampedDocs, effectiveScore: penalizedAnchorScore });
       continue;
     }
-    surviving.push(doc);
+    cleanUnits.push({ docs: unit.docs, effectiveScore: unit.anchorScore });
   }
 
-  if (survivingDemotedCount > 0) {
-    surviving.sort((a, b) => (b.metadata?.score ?? 0) - (a.metadata?.score ?? 0));
-  }
+  const mergedDocs = mergeCleanAndDemotedUnits(cleanUnits, demotedUnits);
 
   return {
-    memories: trimMemoriesToLimit(surviving, options.limit),
+    memories: trimMemoriesToLimit(mergedDocs, options.limit),
     surfacedReplacements,
     excludedForgottenCount,
     demotedCount,

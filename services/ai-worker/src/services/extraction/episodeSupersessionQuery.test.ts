@@ -34,8 +34,23 @@ describe('episodeSupersessionQuery', () => {
       expect(sql).toContain('NOT w.is_cycle');
       expect(sql).toContain('COALESCE(n.superseded_by_id = ANY(w.path || n.id), false)');
       expect(sql).toContain('w.depth <');
-      expect(sql).toContain('ORDER BY mf.memory_id, mf.match_similarity DESC');
-      expect(sql).toContain('LIMIT');
+      expect(sql).toContain(
+        'CASE WHEN mf.is_forgotten OR COALESCE(t.curr_forgotten, false) THEN 0 ELSE 1 END ASC'
+      );
+      expect(sql).toContain('mf.match_similarity DESC');
+      expect(sql).toContain('mf.memory_id ASC');
+      const orderByIdx = sql.indexOf('ORDER BY');
+      const forgottenCaseIdx = sql.indexOf(
+        'CASE WHEN mf.is_forgotten OR COALESCE(t.curr_forgotten, false) THEN 0 ELSE 1 END ASC'
+      );
+      const similarityIdx = sql.indexOf('mf.match_similarity DESC', orderByIdx);
+      const memoryIdIdx = sql.indexOf('mf.memory_id ASC', orderByIdx);
+      const limitIdx = sql.indexOf('LIMIT', orderByIdx);
+      expect(orderByIdx).toBeGreaterThan(-1);
+      expect(orderByIdx).toBeLessThan(forgottenCaseIdx);
+      expect(forgottenCaseIdx).toBeLessThan(similarityIdx);
+      expect(similarityIdx).toBeLessThan(memoryIdIdx);
+      expect(memoryIdIdx).toBeLessThan(limitIdx);
 
       expect(query.values).toContain(PERSONA);
       expect(query.values).toContain(PERSONALITY);
