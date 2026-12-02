@@ -16,6 +16,8 @@ import {
   type EpisodeSupersessionReplacement,
 } from './episodeSupersession.js';
 import type { FactForPrompt, MemoryDocument } from './ConversationalRAGTypes.js';
+import { FACT_BUDGET_MAX_FRACTION, selectFacts } from './factBudget.js';
+import { formatSingleFact, getFactsWrapperOverheadText } from './prompt/MemoryFormatter.js';
 
 function makeDoc(
   id: string,
@@ -236,6 +238,7 @@ describe('episodeSupersession', () => {
       expect(demoted?.metadata?.score).toBeCloseTo(0.6, 5);
       expect(demoted?.metadata?.supersession).toEqual({
         superseded: true,
+        originalScore: 0.8,
         replacements: [repHigh, repLow],
       });
       expect(result.demotedCount).toBe(1);
@@ -271,11 +274,13 @@ describe('episodeSupersession', () => {
       expect(result.memories[0]?.metadata?.score).toBeCloseTo(0.62, 5);
       expect(result.memories[0]?.metadata?.supersession).toEqual({
         superseded: true,
+        originalScore: 0.82,
         replacements: [rep2, rep1],
       });
       expect(result.memories[1]?.metadata?.score).toBeCloseTo(0.62, 5);
       expect(result.memories[1]?.metadata?.supersession).toEqual({
         superseded: true,
+        originalScore: 0.82,
         replacements: [],
       });
     });
@@ -324,6 +329,7 @@ describe('episodeSupersession', () => {
       expect(result.memories).toHaveLength(1);
       expect(result.memories[0]?.metadata?.supersession).toEqual({
         superseded: true,
+        originalScore: 0.85,
         replacements: [],
       });
       expect(result.surfacedReplacements).toEqual([]);
@@ -512,10 +518,44 @@ describe('episodeSupersession', () => {
       expect(result.memories[1]?.metadata?.score).toBeCloseTo(0.65, 5);
       expect(result.memories[1]?.metadata?.supersession).toEqual({
         superseded: true,
+        originalScore: 0.85,
         replacements: [],
       });
       expect(result.memories[2]?.metadata?.supersession).toEqual({
         superseded: true,
+        originalScore: 0.85,
+        replacements: [],
+      });
+    });
+
+    it('records originalScore from the head chunk anchor score on surviving superseded docs even when siblings carry score 1.0', () => {
+      const rep = makeReplacement('f-tea', '{user} switched to green tea');
+      const docs = [
+        makeDoc('head', 0.82, { chunkGroupId: 'grp-orig' }),
+        makeDoc('sibling', 1.0, { chunkGroupId: 'grp-orig' }),
+      ];
+      const matches: EpisodeSupersessionMatch[] = [
+        {
+          memoryId: 'head',
+          status: 'superseded',
+          matchSimilarity: 0.78,
+          activeReplacement: rep,
+        },
+      ];
+
+      const result = applyEpisodeSupersessions(docs, matches, { scoreThreshold: 0.5, limit: 5 });
+
+      expect(result.memories).toHaveLength(2);
+      expect(result.memories[0]?.metadata?.score).toBeCloseTo(0.62, 5);
+      expect(result.memories[0]?.metadata?.supersession).toEqual({
+        superseded: true,
+        originalScore: 0.82,
+        replacements: [rep],
+      });
+      expect(result.memories[1]?.metadata?.score).toBeCloseTo(0.62, 5);
+      expect(result.memories[1]?.metadata?.supersession).toEqual({
+        superseded: true,
+        originalScore: 0.82,
         replacements: [],
       });
     });
@@ -527,28 +567,120 @@ describe('episodeSupersession', () => {
       expect(mergeSurfacedReplacements(facts, [])).toBe(facts);
     });
 
-    it('appends only unseen replacement ids while preserving reserved-first order', () => {
+    it('inserts surfaced replacements immediately after insertAfterIndex, promotes duplicates out of the similarity tail, and keeps remaining similarity facts after them', () => {
       const facts: FactForPrompt[] = [
         { id: 'f-reserved', statement: 'reserved identity fact' },
-        { id: 'f-existing', statement: 'existing similarity fact' },
+        { id: 'f-sim-1', statement: 'first similarity fact' },
+        { id: 'f-sim-promoted', statement: 'tail similarity fact that is also a replacement' },
+        { id: 'f-sim-2', statement: 'second similarity fact' },
       ];
       const surfaced: FactForPrompt[] = [
-        { id: 'f-existing', statement: 'duplicate should be skipped' },
+        { id: 'f-reserved', statement: 'already reserved — must be skipped' },
+        { id: 'f-sim-promoted', statement: 'promoted active replacement' },
         { id: 'f-new', statement: 'surfaced active replacement' },
         { id: 'f-new', statement: 'duplicate inside surfaced' },
       ];
 
-      const merged = mergeSurfacedReplacements(facts, surfaced);
+      const merged = mergeSurfacedReplacements(facts, surfaced, 1);
 
-      expect(merged.map(f => f.id)).toEqual(['f-reserved', 'f-existing', 'f-new']);
-      expect(merged[1]?.statement).toBe('existing similarity fact');
+      expect(merged.map(f => f.id)).toEqual([
+        'f-reserved',
+        'f-sim-promoted',
+        'f-new',
+        'f-sim-1',
+        'f-sim-2',
+      ]);
+      expect(merged[0]?.statement).toBe('reserved identity fact');
     });
 
-    it('returns the original facts reference when all surfaced replacements are already present', () => {
-      const facts: FactForPrompt[] = [{ id: 'f-1', statement: 'already there' }];
-      const surfaced: FactForPrompt[] = [{ id: 'f-1', statement: 'already there' }];
+    it('returns the original facts reference when all surfaced replacements are already present in the reserved prefix', () => {
+      const facts: FactForPrompt[] = [
+        { id: 'f-1', statement: 'already reserved' },
+        { id: 'f-2', statement: 'similarity tail fact' },
+      ];
+      const surfaced: FactForPrompt[] = [{ id: 'f-1', statement: 'already reserved' }];
 
-      expect(mergeSurfacedReplacements(facts, surfaced)).toBe(facts);
+      expect(mergeSurfacedReplacements(facts, surfaced, 1)).toBe(facts);
+    });
+
+    it('defaults insertAfterIndex to 0 and clamps out-of-range insertAfterIndex values', () => {
+      const facts: FactForPrompt[] = [
+        { id: 'f-a', statement: 'fact a' },
+        { id: 'f-b', statement: 'fact b' },
+      ];
+      const surfaced: FactForPrompt[] = [{ id: 'f-rep', statement: 'replacement' }];
+
+      expect(mergeSurfacedReplacements(facts, surfaced).map(f => f.id)).toEqual([
+        'f-rep',
+        'f-a',
+        'f-b',
+      ]);
+      expect(mergeSurfacedReplacements(facts, surfaced, -5).map(f => f.id)).toEqual([
+        'f-rep',
+        'f-a',
+        'f-b',
+      ]);
+      expect(mergeSurfacedReplacements(facts, surfaced, 99).map(f => f.id)).toEqual([
+        'f-a',
+        'f-b',
+        'f-rep',
+      ]);
+    });
+
+    it('wiring: applyEpisodeSupersessions + mergeSurfacedReplacements + selectFacts preserves reserved and penalty-dropped replacement under a tight fact budget', () => {
+      const replacement = makeReplacement(
+        'f-quit-monster',
+        '{user} quit drinking Monster energy drinks'
+      );
+      const docs = [
+        makeDoc('m-stale', 0.65), // 0.65 - 0.20 = 0.45 < 0.50 -> dropped by penalty
+        makeDoc('m-clean', 0.64),
+      ];
+      const matches: EpisodeSupersessionMatch[] = [
+        {
+          memoryId: 'm-stale',
+          status: 'superseded',
+          matchSimilarity: 0.78,
+          activeReplacement: replacement,
+        },
+      ];
+
+      const processed = applyEpisodeSupersessions(docs, matches, {
+        scoreThreshold: 0.5,
+        limit: 2,
+      });
+      expect(processed.memories.map(d => d.metadata?.id)).toEqual(['m-clean']);
+      expect(processed.droppedByPenaltyCount).toBe(1);
+      expect(processed.surfacedReplacements).toHaveLength(1);
+
+      const reservedFact: FactForPrompt = {
+        id: 'f-reserved-0',
+        statement: '{user} prefers herbal tea in the evening',
+      };
+      const tailFacts: FactForPrompt[] = Array.from({ length: 9 }, (_, i) => ({
+        id: `f-tail-${i}`,
+        statement: `{user} enjoys hiking trail number ${i + 1} on sunny weekends`,
+      }));
+      const retrievedFacts: FactForPrompt[] = [reservedFact, ...tailFacts];
+
+      const mergedFacts = mergeSurfacedReplacements(
+        retrievedFacts,
+        processed.surfacedReplacements,
+        1
+      );
+      expect(mergedFacts).toHaveLength(11);
+
+      const names = { subjectName: 'Alice', personalityName: 'Nova' };
+      const countTokens = (text: string): number => Math.ceil(text.length / 4);
+      const twoFactTokens =
+        countTokens(getFactsWrapperOverheadText(names.subjectName)) +
+        countTokens(formatSingleFact(reservedFact, names)) +
+        countTokens(formatSingleFact(processed.surfacedReplacements[0]!, names));
+      const tightMemoryBudget = Math.ceil((twoFactTokens + 1) / FACT_BUDGET_MAX_FRACTION);
+
+      const { selectedFacts } = selectFacts(mergedFacts, tightMemoryBudget, countTokens, names);
+
+      expect(selectedFacts.map(f => f.id)).toEqual(['f-reserved-0', 'f-quit-monster']);
     });
   });
 });

@@ -5,6 +5,7 @@
  * directly-testable function (and to keep the orchestrator under its line cap).
  */
 
+import { isUuidFormat } from '@tzurot/common-types/utils/deterministicUuid';
 import { contentPreview } from '@tzurot/common-types/utils/logContentPreview';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { getSystemSetting } from '@tzurot/common-types/services/SystemSettingsService';
@@ -27,8 +28,6 @@ import {
 
 const logger = createLogger('FactRetrieval');
 
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /**
  * Build the generation-side fact retriever, reusing the adapter's shared
  * embedder. Undefined when there's no memory manager (facts need embeddings).
@@ -41,6 +40,52 @@ export function createFactRetriever(
     return undefined;
   }
   return new FactRetriever(new FactStore(prisma, memoryManager.getEmbeddingService()));
+}
+
+async function retrieveFactsWithReservedCount(
+  factRetriever: FactRetriever | undefined,
+  personalityId: string,
+  personaId: string | undefined,
+  searchQuery: string,
+  shareLtmAcrossPersonalities: boolean
+): Promise<{ facts: FactForPrompt[]; reservedCount: number }> {
+  if (
+    factRetriever === undefined ||
+    personaId === undefined ||
+    !getSystemSetting('factsInPromptEnabled')
+  ) {
+    return { facts: [], reservedCount: 0 };
+  }
+  const rawFacts = await factRetriever.retrieveFacts(
+    searchQuery,
+    shareLtmAcrossPersonalities ? null : personalityId,
+    personaId
+  );
+  const reservedCount = rawFacts.filter(f => f.reserved === true).length;
+  if (rawFacts.length > 0) {
+    logger.info(
+      {
+        personalityId,
+        factCount: rawFacts.length,
+        sharedScope: shareLtmAcrossPersonalities,
+        reservedFactCount: reservedCount,
+      },
+      'Facts retrieved for prompt injection'
+    );
+  }
+  // @spec MEM-ARCH-032 — narrow to FactForPrompt explicitly: the store's
+  // retrieval-layer fields (entityTags/similarity/isLocked/tier/reserved) have
+  // no consumer on the prompt path, and the declared return type said so long
+  // before the code did.
+  return {
+    facts: rawFacts.map(f => ({
+      id: f.id,
+      statement: f.statement,
+      personalityId: f.personalityId,
+      personalityName: f.personalityName,
+    })),
+    reservedCount,
+  };
 }
 
 /**
@@ -61,40 +106,14 @@ export async function retrieveFactsForPrompt(
   searchQuery: string,
   shareLtmAcrossPersonalities: boolean
 ): Promise<FactForPrompt[]> {
-  if (
-    factRetriever === undefined ||
-    personaId === undefined ||
-    !getSystemSetting('factsInPromptEnabled')
-  ) {
-    return [];
-  }
-  const facts = await factRetriever.retrieveFacts(
+  const { facts } = await retrieveFactsWithReservedCount(
+    factRetriever,
+    personalityId,
+    personaId,
     searchQuery,
-    shareLtmAcrossPersonalities ? null : personalityId,
-    personaId
+    shareLtmAcrossPersonalities
   );
-  if (facts.length > 0) {
-    const reservedFactCount = facts.filter(f => f.reserved === true).length;
-    logger.info(
-      {
-        personalityId,
-        factCount: facts.length,
-        sharedScope: shareLtmAcrossPersonalities,
-        reservedFactCount,
-      },
-      'Facts retrieved for prompt injection'
-    );
-  }
-  // @spec MEM-ARCH-032 — narrow to FactForPrompt explicitly: the store's
-  // retrieval-layer fields (entityTags/similarity/isLocked/tier/reserved) have
-  // no consumer on the prompt path, and the declared return type said so long
-  // before the code did.
-  return facts.map(f => ({
-    id: f.id,
-    statement: f.statement,
-    personalityId: f.personalityId,
-    personalityName: f.personalityName,
-  }));
+  return facts;
 }
 
 /** Options for {@link retrieveMemoriesAndFacts} — the orchestrator's Step 3. */
@@ -320,7 +339,7 @@ async function applySupersessionFiltering(
   const rawMemoryIds = retrieval.memories
     .map(doc => doc.metadata?.id)
     .filter((id): id is string => typeof id === 'string' && id.length > 0);
-  const memoryIds = rawMemoryIds.filter(id => UUID_PATTERN.test(id));
+  const memoryIds = rawMemoryIds.filter(isUuidFormat);
   const skippedNonUuidCount = rawMemoryIds.length - memoryIds.length;
   if (skippedNonUuidCount > 0) {
     logger.warn(
@@ -385,29 +404,29 @@ export async function retrieveMemoriesAndFacts(
   const factsInPromptEnabled = getSystemSetting('factsInPromptEnabled');
 
   opts.diagnosticCollector?.markMemoryRetrievalStart();
-  const { factRetriever } = opts;
-  const shouldOverfetch = factRetriever !== undefined && effectiveMemoryLimit > 0;
-  const retrieval = shouldOverfetch
-    ? await opts.memoryRetriever.retrieveRelevantMemories(
-        opts.personality,
-        searchQuery,
-        opts.context,
-        opts.configOverrides,
-        {
-          limitOverride: computeOverfetchLimit(effectiveMemoryLimit),
-          recordRetrieval: false,
-        }
-      )
-    : await opts.memoryRetriever.retrieveRelevantMemories(
-        opts.personality,
-        searchQuery,
-        opts.context,
-        opts.configOverrides
-      );
+  const activeFactRetriever = effectiveMemoryLimit > 0 ? opts.factRetriever : undefined;
+  const retrieval =
+    activeFactRetriever !== undefined
+      ? await opts.memoryRetriever.retrieveRelevantMemories(
+          opts.personality,
+          searchQuery,
+          opts.context,
+          opts.configOverrides,
+          {
+            limitOverride: computeOverfetchLimit(effectiveMemoryLimit),
+            recordRetrieval: false,
+          }
+        )
+      : await opts.memoryRetriever.retrieveRelevantMemories(
+          opts.personality,
+          searchQuery,
+          opts.context,
+          opts.configOverrides
+        );
 
   const surfacedReplacements =
-    factRetriever !== undefined && effectiveMemoryLimit > 0
-      ? await applySupersessionFiltering(retrieval, factRetriever, opts, {
+    activeFactRetriever !== undefined
+      ? await applySupersessionFiltering(retrieval, activeFactRetriever, opts, {
           effectiveMemoryLimit,
           effectiveScoreThreshold,
           shareLtmAcrossPersonalities,
@@ -419,12 +438,12 @@ export async function retrieveMemoriesAndFacts(
     retrieval.memories,
     opts.personality.slug,
     opts.personality.id,
-    factRetriever,
+    opts.factRetriever,
     opts.archiveSummaryTrigger
   );
 
-  const retrievedFacts = await retrieveFactsForPrompt(
-    factRetriever,
+  const { facts: retrievedFacts, reservedCount } = await retrieveFactsWithReservedCount(
+    opts.factRetriever,
     opts.personality.id,
     retrieval.personaId,
     searchQuery,
@@ -433,7 +452,7 @@ export async function retrieveMemoriesAndFacts(
 
   const facts =
     surfacedReplacements.length > 0 && factsInPromptEnabled && retrieval.personaId !== undefined
-      ? mergeSurfacedReplacements(retrievedFacts, surfacedReplacements)
+      ? mergeSurfacedReplacements(retrievedFacts, surfacedReplacements, reservedCount)
       : retrievedFacts;
 
   return { ...retrieval, facts };

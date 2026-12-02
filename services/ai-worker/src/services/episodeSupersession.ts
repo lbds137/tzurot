@@ -421,6 +421,7 @@ export function applyEpisodeSupersessions(
           score: penalizedAnchorScore,
           supersession: {
             superseded: true as const,
+            originalScore: unit.anchorScore,
             replacements: includeReplacementAnnotations && idx === 0 ? status.replacements : [],
           },
         },
@@ -443,38 +444,49 @@ export function applyEpisodeSupersessions(
 }
 
 /**
- * Append surfaced active replacement facts to retrieved `<facts>` without
- * duplicating any fact id already present, preserving existing order (including
- * reserved facts placed at the front). Pairing replacements into `<facts>`
- * alongside surviving inline annotations is intentional so `<facts>` stays
- * consistent with annotated archive notes.
+ * Insert surfaced active replacement facts immediately after the reserved-fact
+ * prefix (`insertAfterIndex`), ahead of similarity-ranked tail facts, so a
+ * tight `selectFacts` budget preserves replacements for penalty-dropped
+ * episodes. Skips ids already present in the reserved prefix, deduplicates
+ * within `surfacedReplacements`, and promotes any matching fact out of the
+ * similarity tail without duplication.
  */
 export function mergeSurfacedReplacements(
   facts: FactForPrompt[],
-  surfacedReplacements: FactForPrompt[]
+  surfacedReplacements: FactForPrompt[],
+  insertAfterIndex = 0
 ): FactForPrompt[] {
   if (surfacedReplacements.length === 0) {
     return facts;
   }
 
-  const seenIds = new Set<string>(
-    facts.map(f => f.id).filter((id): id is string => id !== undefined)
+  const splitAt = Math.max(0, Math.min(facts.length, insertAfterIndex));
+  const reservedPrefix = facts.slice(0, splitAt);
+  const similarityTail = facts.slice(splitAt);
+
+  const reservedIds = new Set<string>(
+    reservedPrefix.map(f => f.id).filter((id): id is string => id !== undefined)
   );
-  const toAppend: FactForPrompt[] = [];
+  const seenSurfacedIds = new Set<string>();
+  const toInsert: FactForPrompt[] = [];
 
   for (const replacement of surfacedReplacements) {
     if (replacement.id !== undefined) {
-      if (seenIds.has(replacement.id)) {
+      if (reservedIds.has(replacement.id) || seenSurfacedIds.has(replacement.id)) {
         continue;
       }
-      seenIds.add(replacement.id);
+      seenSurfacedIds.add(replacement.id);
     }
-    toAppend.push(replacement);
+    toInsert.push(replacement);
   }
 
-  if (toAppend.length === 0) {
+  if (toInsert.length === 0) {
     return facts;
   }
 
-  return [...facts, ...toAppend];
+  const remainingTail = similarityTail.filter(
+    f => f.id === undefined || !seenSurfacedIds.has(f.id)
+  );
+
+  return [...reservedPrefix, ...toInsert, ...remainingTail];
 }

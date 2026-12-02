@@ -306,8 +306,8 @@ describe('MemoryBudgetManager × real MemoryFormatter — split-mode sizing (A4 
 
     // D10 dedup keeps the surfaced replacement because it is NOT in archiveRender.linkedFacts
     expect(dropFactsCoveredByArchive(mergedFacts, processed.memories).map(f => f.id)).toEqual([
-      'fact-other',
       'fact-quit-monster',
+      'fact-other',
     ]);
 
     const builder = new PromptBuilder();
