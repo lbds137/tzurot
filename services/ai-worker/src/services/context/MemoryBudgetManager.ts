@@ -111,7 +111,12 @@ export class MemoryBudgetManager {
       ? 'split'
       : undefined;
     const foreign = renderableCandidates.some(m => m.metadata?.archiveRender?.foreign === true);
-    const wrapperOverhead = countTextTokens(getMemoryWrapperOverheadText(mode, { foreign }));
+    const superseded = renderableCandidates.some(
+      m => m.metadata?.supersession?.superseded === true
+    );
+    const wrapperOverhead = countTextTokens(
+      getMemoryWrapperOverheadText(mode, { foreign, superseded })
+    );
     const budgetRemaining = tokenBudget - wrapperOverhead;
 
     if (budgetRemaining <= 0) {

@@ -1005,4 +1005,40 @@ describe('PgvectorMemoryAdapter', () => {
       expect([...idsArg].sort()).toEqual(['mem-a', 'mem-b']);
     });
   });
+
+  describe('stampRetrievedMemories', () => {
+    it('stamps deduplicated document IDs via raw SQL update', () => {
+      const executeRawMock = vi.fn().mockResolvedValue(undefined);
+      const mockPrisma = {
+        $queryRaw: vi.fn().mockResolvedValue([]),
+        $executeRaw: executeRawMock,
+      };
+      const adapter = new PgvectorMemoryAdapter(mockPrisma as never, createMockEmbeddingService());
+
+      adapter.stampRetrievedMemories([
+        { pageContent: 'a', metadata: { id: 'mem-1' } },
+        { pageContent: 'a dup', metadata: { id: 'mem-1' } },
+        { pageContent: 'b', metadata: { id: 'mem-2' } },
+        { pageContent: 'no id', metadata: {} },
+      ]);
+
+      expect(executeRawMock).toHaveBeenCalledTimes(1);
+      const [, idsArg] = executeRawMock.mock.calls[0] as [TemplateStringsArray, string[]];
+      expect([...idsArg].sort()).toEqual(['mem-1', 'mem-2']);
+    });
+
+    it('does nothing when given an empty list or docs without IDs', () => {
+      const executeRawMock = vi.fn().mockResolvedValue(undefined);
+      const mockPrisma = {
+        $queryRaw: vi.fn().mockResolvedValue([]),
+        $executeRaw: executeRawMock,
+      };
+      const adapter = new PgvectorMemoryAdapter(mockPrisma as never, createMockEmbeddingService());
+
+      adapter.stampRetrievedMemories([]);
+      adapter.stampRetrievedMemories([{ pageContent: 'no id', metadata: {} }]);
+
+      expect(executeRawMock).not.toHaveBeenCalled();
+    });
+  });
 });

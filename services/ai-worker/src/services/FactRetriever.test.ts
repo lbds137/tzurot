@@ -1,6 +1,17 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { FactRetriever, FACT_RETRIEVAL_LIMIT, RESERVED_FACT_SLOTS } from './FactRetriever.js';
 import type { FactStore, SimilarFact } from './extraction/FactStore.js';
+import type { EpisodeSupersessionMatch } from './episodeSupersession.js';
+
+const { mockLogger } = vi.hoisted(() => ({
+  mockLogger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+vi.mock('@tzurot/common-types/utils/logger', async () => {
+  const actual = await vi.importActual<typeof import('@tzurot/common-types/utils/logger')>(
+    '@tzurot/common-types/utils/logger'
+  );
+  return { ...actual, createLogger: () => mockLogger };
+});
 
 const EMBEDDING = [0.1, 0.2, 0.3];
 
@@ -24,7 +35,8 @@ function makeFactStore(
       | 'embedStatement'
       | 'findSimilarActiveFacts'
       | 'findReservedActiveFacts'
-      | 'findActiveFactsBySourceMemoryIds',
+      | 'findActiveFactsBySourceMemoryIds'
+      | 'findEpisodeSupersessions',
       ReturnType<typeof vi.fn>
     >
   > = {}
@@ -34,6 +46,7 @@ function makeFactStore(
   findSimilarActiveFacts: ReturnType<typeof vi.fn>;
   findReservedActiveFacts: ReturnType<typeof vi.fn>;
   findActiveFactsBySourceMemoryIds: ReturnType<typeof vi.fn>;
+  findEpisodeSupersessions: ReturnType<typeof vi.fn>;
 } {
   const embedStatement = overrides.embedStatement ?? vi.fn().mockResolvedValue(EMBEDDING);
   const findSimilarActiveFacts =
@@ -42,21 +55,28 @@ function makeFactStore(
     overrides.findReservedActiveFacts ?? vi.fn().mockResolvedValue([]);
   const findActiveFactsBySourceMemoryIds =
     overrides.findActiveFactsBySourceMemoryIds ?? vi.fn().mockResolvedValue([]);
+  const findEpisodeSupersessions =
+    overrides.findEpisodeSupersessions ?? vi.fn().mockResolvedValue([]);
   return {
     factStore: {
       embedStatement,
       findSimilarActiveFacts,
       findReservedActiveFacts,
       findActiveFactsBySourceMemoryIds,
+      findEpisodeSupersessions,
     } as unknown as FactStore,
     embedStatement,
     findSimilarActiveFacts,
     findReservedActiveFacts,
     findActiveFactsBySourceMemoryIds,
+    findEpisodeSupersessions,
   };
 }
 
 describe('FactRetriever', () => {
+  beforeEach(() => {
+    mockLogger.warn.mockClear();
+  });
   it('embeds the query and queries facts scoped to persona×personality', async () => {
     const { factStore, embedStatement, findSimilarActiveFacts } = makeFactStore();
     const retriever = new FactRetriever(factStore);
@@ -347,6 +367,66 @@ describe('FactRetriever', () => {
       const retriever = new FactRetriever(factStore);
 
       expect(await retriever.retrieveLinkedFacts(['m-1'], 'pers-1')).toEqual([]);
+    });
+  });
+
+  describe('retrieveEpisodeSupersessions', () => {
+    it('forwards memoryIds, personaId, and personalityId to FactStore.findEpisodeSupersessions', async () => {
+      const matches: EpisodeSupersessionMatch[] = [
+        {
+          memoryId: 'm-1',
+          status: 'superseded',
+          matchSimilarity: 0.72,
+          activeReplacement: {
+            id: 'f-2',
+            statement: '{user} quit energy drinks',
+            personalityId: 'pers-1',
+            personalityName: 'Nova',
+          },
+        },
+      ];
+      const { factStore, findEpisodeSupersessions } = makeFactStore({
+        findEpisodeSupersessions: vi.fn().mockResolvedValue(matches),
+      });
+      const retriever = new FactRetriever(factStore);
+
+      const result = await retriever.retrieveEpisodeSupersessions(['m-1'], 'persona-1', 'pers-1');
+
+      expect(findEpisodeSupersessions).toHaveBeenCalledWith(['m-1'], 'persona-1', 'pers-1');
+      expect(result).toEqual(matches);
+    });
+
+    it('forwards null personalityId when shared LTM is active', async () => {
+      const { factStore, findEpisodeSupersessions } = makeFactStore();
+      const retriever = new FactRetriever(factStore);
+
+      await retriever.retrieveEpisodeSupersessions(['m-1'], 'persona-1', null);
+
+      expect(findEpisodeSupersessions).toHaveBeenCalledWith(['m-1'], 'persona-1', null);
+    });
+
+    it('returns [] without calling FactStore when memoryIds is empty', async () => {
+      const { factStore, findEpisodeSupersessions } = makeFactStore();
+      const retriever = new FactRetriever(factStore);
+
+      expect(await retriever.retrieveEpisodeSupersessions([], 'persona-1', 'pers-1')).toEqual([]);
+      expect(findEpisodeSupersessions).not.toHaveBeenCalled();
+    });
+
+    it('fails soft — logs a warning and returns [] when the query throws', async () => {
+      const error = new Error('db down');
+      const { factStore } = makeFactStore({
+        findEpisodeSupersessions: vi.fn().mockRejectedValue(error),
+      });
+      const retriever = new FactRetriever(factStore);
+
+      expect(await retriever.retrieveEpisodeSupersessions(['m-1'], 'persona-1', 'pers-1')).toEqual(
+        []
+      );
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        { err: error, personalityId: 'pers-1' },
+        'Episode supersession lookup failed — proceeding without supersession demotion'
+      );
     });
   });
 });

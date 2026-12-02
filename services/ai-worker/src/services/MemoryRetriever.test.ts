@@ -104,6 +104,7 @@ describe('MemoryRetriever', () => {
       queryMemories: vi.fn().mockResolvedValue([]),
       queryMemoriesWithChannelScoping: vi.fn().mockResolvedValue([]),
       addMemory: vi.fn().mockResolvedValue(undefined),
+      stampRetrievedMemories: vi.fn(),
     } as any;
 
     // Inject mock PersonaResolver via constructor
@@ -1268,6 +1269,69 @@ describe('MemoryRetriever', () => {
             scoreThreshold: 0.5, // AI_DEFAULTS.MEMORY_SCORE_THRESHOLD
           })
         );
+      });
+
+      it('forwards limitOverride and recordRetrieval: false when retrievalOptions is provided', async () => {
+        mockPersonaResolver.resolveForMemory.mockResolvedValue({
+          personaId: 'persona-123',
+        });
+
+        await retriever.retrieveRelevantMemories(
+          mockPersonality,
+          'test query',
+          context,
+          cascadeOverrides,
+          { limitOverride: 15, recordRetrieval: false }
+        );
+
+        expect(mockMemoryManager.queryMemories).toHaveBeenCalledWith(
+          'test query',
+          expect.objectContaining({
+            limit: 15,
+            scoreThreshold: 0.8,
+            recordRetrieval: false,
+          })
+        );
+      });
+
+      it('still skips retrieval when memoryLimit is 0 even if retrievalOptions provides limitOverride', async () => {
+        mockPersonaResolver.resolveForMemory.mockResolvedValue({
+          personaId: 'persona-123',
+        });
+
+        const result = await retriever.retrieveRelevantMemories(
+          mockPersonality,
+          'test query',
+          context,
+          { ...cascadeOverrides, memoryLimit: 0 },
+          { limitOverride: 15, recordRetrieval: false }
+        );
+
+        expect(result).toEqual({ memories: [], freshModeEnabled: false });
+        expect(result.personaId).toBeUndefined();
+        expect(mockMemoryManager.queryMemories).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('stampRetrievedMemories', () => {
+      it('delegates to memoryManager.stampRetrievedMemories', () => {
+        const docs = [{ pageContent: 'm1', metadata: { id: 'mem-1' } }];
+        retriever.stampRetrievedMemories(docs);
+
+        expect(mockMemoryManager.stampRetrievedMemories).toHaveBeenCalledWith(docs);
+      });
+
+      it('is a safe no-op when no memoryManager is configured', () => {
+        const noManagerRetriever = new MemoryRetriever(
+          mockPrismaClient,
+          undefined,
+          mockPersonaResolver as unknown as PersonaResolver
+        );
+        expect(() =>
+          noManagerRetriever.stampRetrievedMemories([
+            { pageContent: 'm1', metadata: { id: 'mem-1' } },
+          ])
+        ).not.toThrow();
       });
     });
 

@@ -8,7 +8,11 @@
 import { describe, it, expect } from 'vitest';
 import { MemoryBudgetManager } from './MemoryBudgetManager.js';
 import { formatSingleMemory, getMemoryWrapperOverheadText } from '../prompt/MemoryFormatter.js';
+import { applyEpisodeSupersessions, mergeSurfacedReplacements } from '../episodeSupersession.js';
+import { dropFactsCoveredByArchive } from '../prompt/dropFactsCoveredByArchive.js';
+import { PromptBuilder } from '../PromptBuilder.js';
 import { countTextTokens } from '@tzurot/common-types/utils/tokenCounter';
+import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import type { MemoryDocument } from '../ConversationalRAGTypes.js';
 
 // @spec MEM-ARCH-012 — the budget sizes split notes at their rendered size
@@ -208,5 +212,137 @@ describe('MemoryBudgetManager × real MemoryFormatter — split-mode sizing (A4 
     expect(result.selectedMemories).toEqual([]);
     expect(result.tokensUsed).toBe(0);
     expect(result.memoriesDropped).toBe(1);
+  });
+
+  it('sizes a superseded="true" note including its inline update line and conditional superseded instruction sentence', () => {
+    const names = {
+      subjectName: 'Alice',
+      personalityName: 'Nova',
+      personalityId: 'pers-nova',
+    };
+    const supersededDoc: MemoryDocument = {
+      pageContent: '{user}: I drink Monster every morning\n{assistant}: Sounds energizing',
+      metadata: {
+        id: 'mem-sup',
+        score: 0.65,
+        userTurn: 'I drink Monster every morning',
+        subjectName: 'Alice',
+        personalityName: 'Nova',
+        archiveRender: { mode: 'split', linkedFacts: [] },
+        supersession: {
+          superseded: true,
+          replacements: [
+            {
+              id: 'fact-quit-monster',
+              statement: '{user} quit drinking Monster energy drinks and now drinks herbal tea',
+              personalityId: 'pers-nova',
+              personalityName: 'Nova',
+            },
+          ],
+        },
+      },
+    };
+
+    const manager = new MemoryBudgetManager();
+    const result = manager.selectMemoriesWithinBudget([supersededDoc], 5000, undefined, names);
+
+    expect(result.selectedMemories).toHaveLength(1);
+    const renderedNote = formatSingleMemory(supersededDoc, undefined, names);
+    expect(renderedNote).toContain('superseded="true"');
+    expect(renderedNote).toContain(
+      '[Updated since this note: Alice quit drinking Monster energy drinks and now drinks herbal tea]'
+    );
+
+    const wrapperWithSuperseded = countTextTokens(
+      getMemoryWrapperOverheadText('split', { foreign: false, superseded: true })
+    );
+    const wrapperWithoutSuperseded = countTextTokens(getMemoryWrapperOverheadText('split'));
+    expect(wrapperWithSuperseded).toBeGreaterThan(wrapperWithoutSuperseded);
+    expect(result.tokensUsed).toBe(countTextTokens(renderedNote) + wrapperWithSuperseded);
+  });
+
+  it('wiring: PromptBuilder.buildVolatilePrefix + dropFactsCoveredByArchive renders surfaced replacement in <facts> and inline update on surviving superseded note', () => {
+    const rawDocs: MemoryDocument[] = [
+      {
+        pageContent: '{user}: I love Monster energy drinks\n{assistant}: Nice!',
+        metadata: {
+          id: 'mem-old',
+          score: 0.85,
+          userTurn: 'I love Monster energy drinks',
+          subjectName: 'Alice',
+          personalityName: 'Nova',
+          archiveRender: { mode: 'split', linkedFacts: [] },
+        },
+      },
+    ];
+    const processed = applyEpisodeSupersessions(
+      rawDocs,
+      [
+        {
+          memoryId: 'mem-old',
+          status: 'superseded',
+          matchSimilarity: 0.78,
+          activeReplacement: {
+            id: 'fact-quit-monster',
+            statement: '{user} quit drinking Monster energy drinks',
+            personalityId: 'pers-nova',
+            personalityName: 'Nova',
+          },
+        },
+      ],
+      { scoreThreshold: 0.5, limit: 5 }
+    );
+    const mergedFacts = mergeSurfacedReplacements(
+      [
+        {
+          id: 'fact-other',
+          statement: '{user} has a cat named Miso',
+          personalityId: 'pers-nova',
+          personalityName: 'Nova',
+        },
+      ],
+      processed.surfacedReplacements
+    );
+
+    // D10 dedup keeps the surfaced replacement because it is NOT in archiveRender.linkedFacts
+    expect(dropFactsCoveredByArchive(mergedFacts, processed.memories).map(f => f.id)).toEqual([
+      'fact-other',
+      'fact-quit-monster',
+    ]);
+
+    const builder = new PromptBuilder();
+    const personality = {
+      id: 'pers-nova',
+      name: 'Nova',
+      displayName: 'Nova',
+      slug: 'nova',
+      ownerId: 'owner-1',
+      systemPrompt: 'You are Nova.',
+      model: 'test-model',
+      provider: 'openrouter',
+      temperature: 0.7,
+      maxTokens: 1024,
+      contextWindowTokens: 32000,
+      characterInfo: '',
+      personalityTraits: '',
+      voiceEnabled: false,
+    } as LoadedPersonality;
+
+    const prefix = builder.buildVolatilePrefix({
+      personality,
+      context: {
+        userId: 'user-1',
+        activePersonaName: 'Alice',
+      },
+      relevantMemories: processed.memories,
+      facts: mergedFacts,
+    });
+
+    expect(prefix).toContain('<fact>Alice quit drinking Monster energy drinks</fact>');
+    expect(prefix).toContain('<historical_note superseded="true">');
+    expect(prefix).toContain(
+      '[Updated since this note: Alice quit drinking Monster energy drinks]'
+    );
+    expect(prefix).toContain('A note carrying superseded="true"');
   });
 });

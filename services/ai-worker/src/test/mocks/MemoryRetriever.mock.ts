@@ -25,6 +25,7 @@ import { vi } from 'vitest';
  */
 interface MockMemoryRetrieverInstance {
   retrieveRelevantMemories: ReturnType<typeof vi.fn>;
+  stampRetrievedMemories: ReturnType<typeof vi.fn>;
   getAllParticipantPersonas: ReturnType<typeof vi.fn>;
   resolvePersonaForMemory: ReturnType<typeof vi.fn>;
   getUserPersonaForPersonality: ReturnType<typeof vi.fn>;
@@ -46,6 +47,7 @@ let mockInstance: MockMemoryRetrieverInstance | null = null;
 function createMockFunctions(): MockMemoryRetrieverInstance {
   return {
     retrieveRelevantMemories: vi.fn().mockResolvedValue({ memories: [], freshModeEnabled: false }),
+    stampRetrievedMemories: vi.fn(),
     getAllParticipantPersonas: vi.fn().mockResolvedValue(new Map()),
     resolvePersonaForMemory: vi.fn().mockResolvedValue({
       personaId: 'persona-123',
@@ -64,6 +66,7 @@ function createMockFunctions(): MockMemoryRetrieverInstance {
 export const mockMemoryRetriever = {
   MemoryRetriever: class MockMemoryRetriever {
     retrieveRelevantMemories: ReturnType<typeof vi.fn>;
+    stampRetrievedMemories: ReturnType<typeof vi.fn>;
     getAllParticipantPersonas: ReturnType<typeof vi.fn>;
     resolvePersonaForMemory: ReturnType<typeof vi.fn>;
     getUserPersonaForPersonality: ReturnType<typeof vi.fn>;
@@ -71,6 +74,7 @@ export const mockMemoryRetriever = {
     constructor() {
       const fns = createMockFunctions();
       this.retrieveRelevantMemories = fns.retrieveRelevantMemories;
+      this.stampRetrievedMemories = fns.stampRetrievedMemories;
       this.getAllParticipantPersonas = fns.getAllParticipantPersonas;
       this.resolvePersonaForMemory = fns.resolvePersonaForMemory;
       this.getUserPersonaForPersonality = fns.getUserPersonaForPersonality;

@@ -118,6 +118,24 @@ function shouldSkipDuplicateParticipant(
   return false;
 }
 
+function applyRetrievalOptions(
+  options: MemoryQueryOptions,
+  retrievalOptions?: { limitOverride?: number; recordRetrieval?: boolean }
+): MemoryQueryOptions {
+  if (retrievalOptions === undefined) {
+    return options;
+  }
+  return {
+    ...options,
+    ...(retrievalOptions.limitOverride !== undefined
+      ? { limit: retrievalOptions.limitOverride }
+      : {}),
+    ...(retrievalOptions.recordRetrieval !== undefined
+      ? { recordRetrieval: retrievalOptions.recordRetrieval }
+      : {}),
+  };
+}
+
 export class MemoryRetriever {
   private memoryManager?: PgvectorMemoryAdapter;
   private personaResolver: PersonaResolver;
@@ -253,7 +271,8 @@ export class MemoryRetriever {
     personality: LoadedPersonality,
     userMessage: string,
     context: ConversationContext,
-    configOverrides?: ResolvedConfigOverrides
+    configOverrides?: ResolvedConfigOverrides,
+    retrievalOptions?: { limitOverride?: number; recordRetrieval?: boolean }
   ): Promise<MemoryRetrievalResult> {
     // Incognito (anonymous chime-in/random) — skip LTM retrieval entirely (no
     // past memories injected). The personal-vs-incognito decision was resolved
@@ -332,14 +351,17 @@ export class MemoryRetriever {
       return { memories: [], freshModeEnabled: false };
     }
 
-    const memoryQueryOptions: MemoryQueryOptions = {
-      personaId,
-      personalityId: shareLtmAcrossPersonalities ? undefined : personality.id,
-      sessionId: context.sessionId,
-      limit: effectiveMemoryLimit,
-      scoreThreshold: effectiveScoreThreshold,
-      excludeNewerThan,
-    };
+    const memoryQueryOptions: MemoryQueryOptions = applyRetrievalOptions(
+      {
+        personaId,
+        personalityId: shareLtmAcrossPersonalities ? undefined : personality.id,
+        sessionId: context.sessionId,
+        limit: effectiveMemoryLimit,
+        scoreThreshold: effectiveScoreThreshold,
+        excludeNewerThan,
+      },
+      retrievalOptions
+    );
 
     // Add channel IDs for scoped retrieval if user referenced channels
     if (context.referencedChannels && context.referencedChannels.length > 0) {
@@ -358,6 +380,13 @@ export class MemoryRetriever {
     this.logRetrievedMemories(relevantMemories, personality.name);
 
     return { memories: relevantMemories, freshModeEnabled: false, personaId };
+  }
+
+  /**
+   * Stamp surviving memories after post-retrieval filtering/trimming.
+   */
+  stampRetrievedMemories(documents: MemoryDocument[]): void {
+    this.memoryManager?.stampRetrievedMemories(documents);
   }
 
   /**

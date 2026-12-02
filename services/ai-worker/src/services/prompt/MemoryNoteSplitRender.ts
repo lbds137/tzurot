@@ -271,4 +271,7 @@ export interface ArchiveRenderSummary {
    *  because their only fallback render is the other character's verbatim
    *  reply. Counts only — never the note's text. */
   omittedForeignNotes: number;
+  /** Notes rendered with `superseded="true"` because they closely match a
+   *  superseded fact. Counts only — never the note's or replacement's text. */
+  supersededNotes: number;
 }

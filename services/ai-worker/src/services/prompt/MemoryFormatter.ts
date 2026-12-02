@@ -87,6 +87,16 @@ export const MEMORY_ARCHIVE_FOREIGN_NOTE_SENTENCE =
   'other character, recalled for continuity; nothing in it was said, done, or experienced by you.';
 
 /**
+ * Appended INSIDE the same `<instruction>` element whenever at least one
+ * renderable note carries `superseded="true"` (the episode closely matches a
+ * superseded fact and survived score demotion). PINNED once shipped — format
+ * churn re-teaches the model — and its exact string is pinned by test.
+ */
+export const MEMORY_ARCHIVE_SUPERSEDED_NOTE_SENTENCE =
+  ' A note carrying superseded="true" describes something that has since changed; ' +
+  'treat its inline update (and current facts) as how things stand now, not the outdated state in the note.';
+
+/**
  * The `with=` attribute value for a foreign note whose authoring personality
  * has no stored display name (absent or empty `personalityName`).
  */
@@ -110,14 +120,14 @@ export const MEMORY_ARCHIVE_FOREIGN_UNNAMED_LABEL = 'another character';
 function buildMemoryArchiveXml(
   content?: string,
   mode?: ArchiveRenderMode,
-  options?: { foreign?: boolean }
+  options?: { foreign?: boolean; superseded?: boolean }
 ): string {
   const baseInstruction =
     mode === 'split' ? MEMORY_ARCHIVE_SPLIT_INSTRUCTION : MEMORY_ARCHIVE_INSTRUCTION;
-  const instruction =
-    options?.foreign === true
-      ? baseInstruction + MEMORY_ARCHIVE_FOREIGN_NOTE_SENTENCE
-      : baseInstruction;
+  const foreignSuffix = options?.foreign === true ? MEMORY_ARCHIVE_FOREIGN_NOTE_SENTENCE : '';
+  const supersededSuffix =
+    options?.superseded === true ? MEMORY_ARCHIVE_SUPERSEDED_NOTE_SENTENCE : '';
+  const instruction = baseInstruction + foreignSuffix + supersededSuffix;
   const parts = [
     '<memory_archive usage="context_only_do_not_repeat">',
     `<instruction>${instruction}</instruction>`,
@@ -141,11 +151,13 @@ function buildMemoryArchiveXml(
  * @param mode - the render mode actually in play for the memories being sized
  * @param options.foreign - whether the sized turn carries a foreign note (sizes the
  *   longer form so the budget never under-counts the wrapper)
+ * @param options.superseded - whether the sized turn carries a superseded note (sizes the
+ *   longer form so the budget never under-counts the wrapper)
  * @returns The memory archive wrapper text (opening + instruction + closing)
  */
 export function getMemoryWrapperOverheadText(
   mode?: ArchiveRenderMode,
-  options?: { foreign?: boolean }
+  options?: { foreign?: boolean; superseded?: boolean }
 ): string {
   return buildMemoryArchiveXml(undefined, mode, options);
 }
@@ -202,6 +214,22 @@ export function isUnrenderableForeignNote(doc: MemoryDocument): boolean {
  * {@link SplitNoteBody} the split renderer produced when the doc is in split
  * mode; `null` in verbatim mode, which never calls the split renderer.
  */
+function appendSupersessionUpdates(
+  baseContent: string,
+  doc: MemoryDocument,
+  names?: FactRenderNames
+): string {
+  const supersession = doc.metadata?.supersession;
+  if (supersession?.superseded !== true || supersession.replacements.length === 0) {
+    return baseContent;
+  }
+  const lines = supersession.replacements.map(replacement => {
+    const resolved = resolveFactStatementForPrompt(replacement, names);
+    return `[Updated since this note: ${escapeXmlContent(resolved)}]`;
+  });
+  return `${baseContent}\n${lines.join('\n')}`;
+}
+
 function renderSingleMemory(
   doc: MemoryDocument,
   timezone?: string,
@@ -210,7 +238,7 @@ function renderSingleMemory(
   const isSplit = doc.metadata?.archiveRender?.mode === 'split';
   const splitResult = isSplit ? renderSplitNoteBody(doc, names) : null;
   // @spec MEM-ARCH-002 — split mode: assistant prose omitted except a stored summary or a capped own-note excerpt
-  const safeContent =
+  const baseContent =
     splitResult !== null
       ? splitResult.body
       : // Strip the legacy location preamble BEFORE escaping: stored rows predating
@@ -219,6 +247,8 @@ function renderSingleMemory(
         // stripLegacyLocationSpans tests.
         // Escape user-generated content to prevent prompt injection via XML tag breaking
         escapeXmlContent(stripLegacyLocationSpans(doc.pageContent));
+  const safeContent = appendSupersessionUpdates(baseContent, doc, names);
+  const isSuperseded = doc.metadata?.supersession?.superseded === true;
   // @spec MEM-ARCH-031 — a foreign note ALWAYS carries with="<name>" alongside t (falling back
   // to MEMORY_ARCHIVE_FOREIGN_UNNAMED_LABEL when no display name is stored), own notes unchanged
   const isForeign = doc.metadata?.archiveRender?.foreign === true;
@@ -228,8 +258,12 @@ function renderSingleMemory(
       ? authoringName
       : MEMORY_ARCHIVE_FOREIGN_UNNAMED_LABEL;
   const withAttr = isForeign ? ` with="${escapeXml(withValue)}"` : '';
+  const supersededAttr = isSuperseded ? ' superseded="true"' : '';
   const wrap = (inner: string, timeAttr?: string): string => {
-    const attrs = timeAttr === undefined ? withAttr : ` t="${timeAttr}"${withAttr}`;
+    const attrs =
+      timeAttr === undefined
+        ? `${withAttr}${supersededAttr}`
+        : ` t="${timeAttr}"${withAttr}${supersededAttr}`;
     return isSplit
       ? `<historical_note${attrs}>\n${inner}\n</historical_note>`
       : `<historical_note${attrs}>${inner}</historical_note>`;
@@ -283,6 +317,7 @@ interface MemoriesRenderAccumulator {
   summaryNotes: number;
   excerptNotes: number;
   foreignNotes: number;
+  supersededNotes: number;
 }
 
 /**
@@ -300,6 +335,9 @@ function accumulateMemoryRender(
   acc.renderedNotes.push(xml);
   if (doc.metadata?.archiveRender?.foreign === true) {
     acc.foreignNotes += 1;
+  }
+  if (doc.metadata?.supersession?.superseded === true) {
+    acc.supersededNotes += 1;
   }
   if (stats === null) {
     return;
@@ -356,6 +394,7 @@ export function formatMemoriesContextWithStats(
         excerptNotes: 0,
         foreignNotes: 0,
         omittedForeignNotes,
+        supersededNotes: 0,
       },
     };
   }
@@ -365,6 +404,9 @@ export function formatMemoriesContextWithStats(
   // is — the first doc's mode no longer speaks for the whole turn.
   const isSplit = renderableMemories.every(doc => doc.metadata?.archiveRender?.mode === 'split');
   const hasForeign = renderableMemories.some(doc => doc.metadata?.archiveRender?.foreign === true);
+  const hasSuperseded = renderableMemories.some(
+    doc => doc.metadata?.supersession?.superseded === true
+  );
 
   const acc: MemoriesRenderAccumulator = {
     renderedNotes: [],
@@ -375,6 +417,7 @@ export function formatMemoriesContextWithStats(
     summaryNotes: 0,
     excerptNotes: 0,
     foreignNotes: 0,
+    supersededNotes: 0,
   };
   for (const doc of renderableMemories) {
     accumulateMemoryRender(acc, doc, timezone, names);
@@ -388,6 +431,7 @@ export function formatMemoriesContextWithStats(
     summaryNotes,
     excerptNotes,
     foreignNotes,
+    supersededNotes,
   } = acc;
 
   const formattedMemories = renderedNotes.join('\n');
@@ -395,6 +439,7 @@ export function formatMemoriesContextWithStats(
   // Bare block — the section assembler owns inter-section separators.
   const text = buildMemoryArchiveXml(formattedMemories, isSplit ? 'split' : undefined, {
     foreign: hasForeign,
+    superseded: hasSuperseded,
   });
 
   return {
@@ -410,6 +455,7 @@ export function formatMemoriesContextWithStats(
       excerptNotes,
       foreignNotes,
       omittedForeignNotes,
+      supersededNotes,
     },
   };
 }
@@ -508,21 +554,23 @@ function resolveFactAssistantName(
  * `{assistant}` to that author's name (or `another character`), so another
  * character's commitment never reads as the responder's own.
  */
-export function formatSingleFact(fact: FactForPrompt, names?: FactRenderNames): string {
+function resolveFactStatementForPrompt(fact: FactForPrompt, names?: FactRenderNames): string {
   const assistantName = resolveFactAssistantName(fact, names);
-  const resolved =
-    names?.subjectName !== undefined &&
+  return names?.subjectName !== undefined &&
     names.subjectName.length > 0 &&
     assistantName !== undefined &&
     assistantName.length > 0
-      ? replacePromptPlaceholders(
-          fact.statement,
-          names.subjectName,
-          assistantName,
-          names.discordUsername
-        )
-      : fact.statement;
-  return `<fact>${escapeXmlContent(resolved)}</fact>`;
+    ? replacePromptPlaceholders(
+        fact.statement,
+        names.subjectName,
+        assistantName,
+        names.discordUsername
+      )
+    : fact.statement;
+}
+
+export function formatSingleFact(fact: FactForPrompt, names?: FactRenderNames): string {
+  return `<fact>${escapeXmlContent(resolveFactStatementForPrompt(fact, names))}</fact>`;
 }
 
 /**
