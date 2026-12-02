@@ -433,9 +433,48 @@ export const PersonaCustomIds = {
 // EDIT RESPONSE (message context menu)
 // ============================================================================
 
+const CANONICAL_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const COMPACT_UUID_RE = /^~[A-Za-z0-9_-]{22}$/;
+
+/**
+ * Losslessly compacts canonical UUIDs to `~<22-char base64url>` so
+ * `edit-response::submit::<channelId>::<messageId>::<rowId>` stays under
+ * Discord's 100-char customId ceiling even with 20-digit snowflakes (max 90).
+ */
+const rowIdSegment = seg.codec('rowId', {
+  encode(value: string): string {
+    if (value === '' || value.startsWith('~')) {
+      throw new Error('Edit response rowId must be non-empty and must not start with "~"');
+    }
+    if (CANONICAL_UUID_RE.test(value)) {
+      const hex = value.replaceAll('-', '');
+      return `~${Buffer.from(hex, 'hex').toString('base64url')}`;
+    }
+    return value;
+  },
+  decode(raw: string): string | undefined {
+    if (raw === '') {
+      return undefined;
+    }
+    if (raw.startsWith('~')) {
+      if (!COMPACT_UUID_RE.test(raw)) {
+        return undefined;
+      }
+      const payload = raw.slice(1);
+      const buf = Buffer.from(payload, 'base64url');
+      if (buf.length !== 16 || buf.toString('base64url') !== payload) {
+        return undefined;
+      }
+      const hex = buf.toString('hex');
+      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    }
+    return raw;
+  },
+});
+
 const editResponseFamily = defineCustomIdFamily('edit-response', {
-  /** Modal submit; carries only the channel and the clicked message id. */
-  submit: [seg.str('channelId'), seg.str('messageId')],
+  /** Modal submit; carries the channel id, clicked message id, and compact history row id. */
+  submit: [seg.str('channelId'), seg.str('messageId'), rowIdSegment],
 });
 
 export const EditResponseCustomIds = {

@@ -27,16 +27,16 @@ function lockKey(rowId: string): string {
 export async function acquireRerollGuard(
   redis: Redis,
   rowId: string,
-  attemptId: string
+  attemptId: string,
+  ttlMs: number = TRACKED_JOB_MAX_LIFETIME_MS
 ): Promise<boolean> {
-  const result = await redis.set(
-    lockKey(rowId),
-    attemptId,
-    'PX',
-    TRACKED_JOB_MAX_LIFETIME_MS,
-    'NX'
-  );
+  const result = await redis.set(lockKey(rowId), attemptId, 'PX', ttlMs, 'NX');
   return result === 'OK';
+}
+
+/** True while the row's guard lock is held by an in-flight reroll or edit. */
+export async function isRerollGuardHeld(redis: Redis, rowId: string): Promise<boolean> {
+  return (await redis.get(lockKey(rowId))) !== null;
 }
 
 /** How a claim on the row's lock for an attempt came out. */

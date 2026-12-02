@@ -420,8 +420,9 @@ describe('History API Input Schema Tests', () => {
   });
 
   describe('EditableMessageResponseSchema', () => {
-    it('accepts content with a chunk list and personality id', () => {
+    it('accepts rowId, content, a chunk list and personality id', () => {
       const result = EditableMessageResponseSchema.safeParse({
+        rowId: 'row-1',
         content: 'Hello',
         discordMessageIds: ['1', '2'],
         personalityId: 'p-1',
@@ -430,8 +431,19 @@ describe('History API Input Schema Tests', () => {
       expect(result.success).toBe(true);
     });
 
+    it('rejects a missing rowId', () => {
+      const result = EditableMessageResponseSchema.safeParse({
+        content: 'Hello',
+        discordMessageIds: ['1'],
+        personalityId: 'p-1',
+        memorySync: { kind: 'none' },
+      });
+      expect(result.success).toBe(false);
+    });
+
     it('rejects an empty chunk list', () => {
       const result = EditableMessageResponseSchema.safeParse({
+        rowId: 'row-1',
         content: 'Hello',
         discordMessageIds: [],
         personalityId: 'p-1',
@@ -442,6 +454,7 @@ describe('History API Input Schema Tests', () => {
 
     it('rejects a missing personalityId', () => {
       const result = EditableMessageResponseSchema.safeParse({
+        rowId: 'row-1',
         content: 'Hello',
         discordMessageIds: ['1'],
         memorySync: { kind: 'none' },
@@ -451,6 +464,7 @@ describe('History API Input Schema Tests', () => {
 
     it('accepts a blocked memory state with a reason', () => {
       const result = EditableMessageResponseSchema.safeParse({
+        rowId: 'row-1',
         content: 'Hello',
         discordMessageIds: ['1'],
         personalityId: 'p-1',
@@ -462,6 +476,7 @@ describe('History API Input Schema Tests', () => {
     it('rejects a missing memorySync and a blocked state without a reason', () => {
       for (const memorySync of [undefined, { kind: 'blocked' }]) {
         const result = EditableMessageResponseSchema.safeParse({
+          rowId: 'row-1',
           content: 'Hello',
           discordMessageIds: ['1'],
           personalityId: 'p-1',
@@ -475,14 +490,25 @@ describe('History API Input Schema Tests', () => {
   describe('EditAssistantMessageRequestSchema', () => {
     it('accepts content at exactly the limit', () => {
       const result = EditAssistantMessageRequestSchema.safeParse({
+        rowId: 'row-1',
         content: 'x'.repeat(EDIT_RESPONSE_MAX_CONTENT_LENGTH),
         discordMessageIds: ['111111111111111111'],
       });
       expect(result.success).toBe(true);
     });
 
+    it.each([undefined, ''])('rejects missing or empty rowId %j', rowId => {
+      const result = EditAssistantMessageRequestSchema.safeParse({
+        rowId,
+        content: 'ok',
+        discordMessageIds: ['111111111111111111'],
+      });
+      expect(result.success).toBe(false);
+    });
+
     it('rejects content one past the limit', () => {
       const result = EditAssistantMessageRequestSchema.safeParse({
+        rowId: 'row-1',
         content: 'x'.repeat(EDIT_RESPONSE_MAX_CONTENT_LENGTH + 1),
         discordMessageIds: ['111111111111111111'],
       });
@@ -491,6 +517,7 @@ describe('History API Input Schema Tests', () => {
 
     it('rejects empty content', () => {
       const result = EditAssistantMessageRequestSchema.safeParse({
+        rowId: 'row-1',
         content: '',
         discordMessageIds: ['111111111111111111'],
       });
@@ -499,6 +526,7 @@ describe('History API Input Schema Tests', () => {
 
     it('rejects an empty chunk list', () => {
       const result = EditAssistantMessageRequestSchema.safeParse({
+        rowId: 'row-1',
         content: 'ok',
         discordMessageIds: [],
       });
@@ -507,6 +535,7 @@ describe('History API Input Schema Tests', () => {
 
     it('rejects an empty-string chunk id', () => {
       const result = EditAssistantMessageRequestSchema.safeParse({
+        rowId: 'row-1',
         content: 'ok',
         discordMessageIds: [''],
       });
@@ -515,6 +544,7 @@ describe('History API Input Schema Tests', () => {
 
     it('rejects more than 20 chunk ids', () => {
       const result = EditAssistantMessageRequestSchema.safeParse({
+        rowId: 'row-1',
         content: 'ok',
         discordMessageIds: Array.from({ length: 21 }, (_, i) =>
           String(111111111111111111n + BigInt(i))
@@ -526,6 +556,7 @@ describe('History API Input Schema Tests', () => {
     it('rejects a chunk id that is not a snowflake', () => {
       for (const id of ['1', 'abc', '1'.repeat(16), '1'.repeat(21), '12345678901234567x']) {
         const result = EditAssistantMessageRequestSchema.safeParse({
+          rowId: 'row-1',
           content: 'ok',
           discordMessageIds: [id],
         });
@@ -535,6 +566,7 @@ describe('History API Input Schema Tests', () => {
 
     it('accepts snowflakes of 17 and 20 digits', () => {
       const result = EditAssistantMessageRequestSchema.safeParse({
+        rowId: 'row-1',
         content: 'ok',
         discordMessageIds: ['1'.repeat(17), '1'.repeat(20)],
       });
@@ -543,6 +575,7 @@ describe('History API Input Schema Tests', () => {
 
     it('rejects whitespace-only content', () => {
       const result = EditAssistantMessageRequestSchema.safeParse({
+        rowId: 'row-1',
         content: ' \n\t ',
         discordMessageIds: ['111111111111111111'],
       });
@@ -551,6 +584,7 @@ describe('History API Input Schema Tests', () => {
 
     it('rejects duplicate chunk ids', () => {
       const result = EditAssistantMessageRequestSchema.safeParse({
+        rowId: 'row-1',
         content: 'ok',
         discordMessageIds: ['111111111111111111', '222222222222222222', '111111111111111111'],
       });
@@ -559,17 +593,23 @@ describe('History API Input Schema Tests', () => {
   });
 
   describe('EditCheckRequestSchema', () => {
-    it('accepts non-blank content', () => {
-      expect(EditCheckRequestSchema.safeParse({ content: 'New reply' }).success).toBe(true);
+    it('accepts rowId and non-blank content', () => {
+      expect(
+        EditCheckRequestSchema.safeParse({ rowId: 'row-1', content: 'New reply' }).success
+      ).toBe(true);
+    });
+
+    it.each([undefined, ''])('rejects missing or empty rowId %j', rowId => {
+      expect(EditCheckRequestSchema.safeParse({ rowId, content: 'New reply' }).success).toBe(false);
     });
 
     it.each(['', '   '])('rejects blank content %j', content => {
-      expect(EditCheckRequestSchema.safeParse({ content }).success).toBe(false);
+      expect(EditCheckRequestSchema.safeParse({ rowId: 'row-1', content }).success).toBe(false);
     });
 
     it('rejects content over the edit limit', () => {
       const content = 'a'.repeat(EDIT_RESPONSE_MAX_CONTENT_LENGTH + 1);
-      expect(EditCheckRequestSchema.safeParse({ content }).success).toBe(false);
+      expect(EditCheckRequestSchema.safeParse({ rowId: 'row-1', content }).success).toBe(false);
     });
   });
 

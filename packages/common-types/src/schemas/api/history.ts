@@ -156,6 +156,7 @@ export const MemorySyncBlockReasonSchema = z.enum([
  * deliberately hidden, as with the reasoning lookup).
  */
 export const EditableMessageResponseSchema = z.object({
+  rowId: z.string(),
   /** The stored reply text, without bot-added footers or DM prefixes. */
   content: z.string(),
   /** Every Discord message id the reply was delivered as, in send order. */
@@ -191,6 +192,7 @@ const RerollContentSchema = z
  * planned against the real stored texts and the new content.
  */
 export const EditCheckRequestSchema = z.object({
+  rowId: z.string().min(1),
   content: EditContentSchema,
 });
 
@@ -202,6 +204,7 @@ export const EditCheckRequestSchema = z.object({
  * the edit (chunks may have been added or removed).
  */
 export const EditAssistantMessageRequestSchema = z.object({
+  rowId: z.string().min(1),
   content: EditContentSchema,
   discordMessageIds: z
     .array(z.string().regex(/^\d{17,20}$/, 'Must be a Discord snowflake'))

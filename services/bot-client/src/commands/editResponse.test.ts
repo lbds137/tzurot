@@ -5,7 +5,11 @@ import {
   EDIT_RESPONSE_MAX_CONTENT_LENGTH,
   buildModelFooterText,
 } from '@tzurot/common-types/constants/discord';
+import { API_ERROR_SUBCODE } from '@tzurot/common-types/constants/error';
+import { EditResponseCustomIds } from '../utils/customIds.js';
 import editResponse from './editResponse.js';
+
+const lockStore = new Map<string, string>();
 
 const mocks = vi.hoisted(() => ({
   getEditableMessage: vi.fn(),
@@ -15,6 +19,9 @@ const mocks = vi.hoisted(() => ({
   storeWebhookMessage: vi.fn(),
   getTTSAudio: vi.fn(),
   requestTtsRegeneration: vi.fn(),
+  redisGet: vi.fn(),
+  redisSet: vi.fn(),
+  redisDel: vi.fn(),
 }));
 
 vi.mock('../utils/gatewayClients.js', () => ({
@@ -30,6 +37,11 @@ vi.mock('../services/serviceRegistry.js', () => ({
   getWebhookManager: () => ({ getWebhook: mocks.getWebhook }),
 }));
 vi.mock('../redis.js', () => ({
+  redis: {
+    get: mocks.redisGet,
+    set: mocks.redisSet,
+    del: mocks.redisDel,
+  },
   redisService: { storeWebhookMessage: mocks.storeWebhookMessage, getTTSAudio: mocks.getTTSAudio },
 }));
 
@@ -70,7 +82,27 @@ function chunk(id: string, content: string, webhookId: string | null = 'wh-1'): 
   };
 }
 
-function modalInteraction(text: string, chunks: FakeChunk[], channelOverrides = {}) {
+function resetRedisLocks(): void {
+  lockStore.clear();
+  mocks.redisGet.mockImplementation(async (key: string) => lockStore.get(key) ?? null);
+  mocks.redisSet.mockImplementation(
+    async (key: string, value: string, _px?: string, _ttl?: number, nx?: string) => {
+      if (nx === 'NX' && lockStore.has(key)) {
+        return null;
+      }
+      lockStore.set(key, value);
+      return 'OK';
+    }
+  );
+  mocks.redisDel.mockImplementation(async (key: string) => (lockStore.delete(key) ? 1 : 0));
+}
+
+function modalInteraction(
+  text: string,
+  chunks: FakeChunk[],
+  channelOverrides = {},
+  rowId = 'row-1'
+) {
   const channel = {
     type: ChannelType.GuildText,
     id: 'chan-1',
@@ -90,7 +122,7 @@ function modalInteraction(text: string, chunks: FakeChunk[], channelOverrides = 
     ...channelOverrides,
   };
   const interaction = {
-    customId: 'edit-response::submit::chan-1::m1',
+    customId: EditResponseCustomIds.submit('chan-1', 'm1', rowId),
     user: { id: 'u1', username: 'lila', displayName: 'Lila', bot: false },
     deferred: false,
     replied: false,
@@ -151,6 +183,7 @@ describe('Edit Response — open', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    resetRedisLocks();
   });
 
   it('replies ephemerally and skips the gateway for a non-character message', async () => {
@@ -225,6 +258,7 @@ describe('Edit Response — open', () => {
     mocks.getEditableMessage.mockResolvedValue({
       ok: true,
       data: {
+        rowId: 'row-1',
         content: 'a'.repeat(EDIT_RESPONSE_MAX_CONTENT_LENGTH + 1),
         discordMessageIds: ['m1'],
         personalityId: 'p1',
@@ -245,6 +279,7 @@ describe('Edit Response — open', () => {
     mocks.getEditableMessage.mockResolvedValue({
       ok: true,
       data: {
+        rowId: 'row-1',
         content: 'stored reply',
         discordMessageIds: ['m1'],
         personalityId: 'p1',
@@ -265,6 +300,7 @@ describe('Edit Response — open', () => {
     mocks.getEditableMessage.mockResolvedValue({
       ok: true,
       data: {
+        rowId: 'row-1',
         content: 'stored reply',
         discordMessageIds: ['m1'],
         personalityId: 'p1',
@@ -281,6 +317,31 @@ describe('Edit Response — open', () => {
     );
   });
 
+  it('refuses to open the modal while a reroll holds the row lock', async () => {
+    lockStore.set('reroll:lock:row-1', 'attempt-1');
+    mocks.getEditableMessage.mockResolvedValue({
+      ok: true,
+      data: {
+        rowId: 'row-1',
+        content: 'stored reply',
+        discordMessageIds: ['m1'],
+        personalityId: 'p1',
+        memorySync: { kind: 'sync' },
+      },
+    });
+    const interaction = openInteraction({});
+
+    await editResponse.execute(interaction as never);
+
+    expect(interaction.showModal).not.toHaveBeenCalled();
+    expect(interaction.reply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: expect.stringContaining('being rerolled right now'),
+        flags: MessageFlags.Ephemeral,
+      })
+    );
+  });
+
   it('replies with a classified failure and no modal when the lookup throws', async () => {
     mocks.getEditableMessage.mockRejectedValue(new Error('gateway down'));
     const interaction = openInteraction({});
@@ -293,10 +354,12 @@ describe('Edit Response — open', () => {
     );
   });
 
-  it('shows the modal prefilled with the stored text', async () => {
+  it('shows the modal prefilled with the stored text and carries the row id', async () => {
+    const uuid = 'a1b2c3d4-e5f6-4789-abcd-ef0123456789';
     mocks.getEditableMessage.mockResolvedValue({
       ok: true,
       data: {
+        rowId: uuid,
         content: 'stored reply',
         discordMessageIds: ['m1'],
         personalityId: 'p1',
@@ -309,7 +372,13 @@ describe('Edit Response — open', () => {
 
     expect(mocks.getEditableMessage).toHaveBeenCalledWith('m1');
     const modal = interaction.showModal.mock.calls[0][0].toJSON();
-    expect(modal.custom_id).toBe('edit-response::submit::chan-1::m1');
+    expect(modal.custom_id.length).toBeLessThanOrEqual(100);
+    expect(EditResponseCustomIds.parse(modal.custom_id)).toEqual({
+      action: 'submit',
+      channelId: 'chan-1',
+      messageId: 'm1',
+      rowId: uuid,
+    });
     expect(modal.title).toBe('Edit Response');
     expect(modal.components[0].component).toMatchObject({
       value: 'stored reply',
@@ -323,14 +392,16 @@ describe('Edit Response — submit', () => {
   const okLookup = (
     ids: string[],
     memorySync: Record<string, string> = { kind: 'sync' },
-    content = 'old'
+    content = 'old',
+    rowId = 'row-1'
   ) => ({
     ok: true,
-    data: { content, discordMessageIds: ids, personalityId: 'p1', memorySync },
+    data: { rowId, content, discordMessageIds: ids, personalityId: 'p1', memorySync },
   });
 
   beforeEach(() => {
     vi.clearAllMocks();
+    resetRedisLocks();
     mocks.editAssistantMessage.mockResolvedValue({
       ok: true,
       data: { edited: true, memory: { kind: 'synced' } },
@@ -379,10 +450,14 @@ describe('Edit Response — submit', () => {
 
     await handleModal(interaction as never);
 
-    expect(mocks.checkEditAssistantMessage).toHaveBeenCalledWith('m1', { content: 'new text' });
+    expect(mocks.checkEditAssistantMessage).toHaveBeenCalledWith('m1', {
+      content: 'new text',
+      rowId: 'row-1',
+    });
     expect(mocks.editAssistantMessage).toHaveBeenCalledWith('m1', {
       content: 'new text',
       discordMessageIds: ['m1'],
+      rowId: 'row-1',
     });
     const rendered = wh.editMessage.mock.calls[0][1].content as string;
     expect(rendered).toBe(`new text\n${MODEL_LINE}`);
@@ -516,6 +591,19 @@ describe('Edit Response — submit', () => {
     expect(lastReply(interaction)).toBe('❌ No changes to save.');
   });
 
+  it('replies exactly No changes to save, with no hint, on untouched resubmit of a TTS-notice-only reply', async () => {
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    const stored = '-# ⚠️ only';
+    mocks.checkEditAssistantMessage.mockResolvedValue(okLookup(['m1'], undefined, stored));
+    const { interaction } = modalInteraction(stored, [chunk('m1', stored)]);
+
+    await handleModal(interaction as never);
+
+    expect(lastReply(interaction)).toBe('❌ No changes to save.');
+    expect(mocks.editAssistantMessage).not.toHaveBeenCalled();
+  });
+
   it('repairs a stored reply that has a pasted footer when the user deletes the footer line', async () => {
     const wh = webhookStub();
     mocks.getWebhook.mockResolvedValue(wh);
@@ -526,10 +614,14 @@ describe('Edit Response — submit', () => {
     await handleModal(interaction as never);
 
     expect(mocks.checkEditAssistantMessage).toHaveBeenCalledTimes(1);
-    expect(mocks.checkEditAssistantMessage).toHaveBeenCalledWith('m1', { content: 'old' });
+    expect(mocks.checkEditAssistantMessage).toHaveBeenCalledWith('m1', {
+      content: 'old',
+      rowId: 'row-1',
+    });
     expect(mocks.editAssistantMessage).toHaveBeenCalledWith('m1', {
       content: 'old',
       discordMessageIds: ['m1'],
+      rowId: 'row-1',
     });
   });
 
@@ -560,10 +652,14 @@ describe('Edit Response — submit', () => {
     await handleModal(interaction as never);
 
     expect(mocks.checkEditAssistantMessage).toHaveBeenCalledTimes(1);
-    expect(mocks.checkEditAssistantMessage).toHaveBeenCalledWith('m1', { content: submitted });
+    expect(mocks.checkEditAssistantMessage).toHaveBeenCalledWith('m1', {
+      content: submitted,
+      rowId: 'row-1',
+    });
     expect(mocks.editAssistantMessage).toHaveBeenCalledWith('m1', {
       content: submitted,
       discordMessageIds: ['m1'],
+      rowId: 'row-1',
     });
   });
 
@@ -577,10 +673,14 @@ describe('Edit Response — submit', () => {
     await handleModal(interaction as never);
 
     expect(mocks.checkEditAssistantMessage).toHaveBeenCalledTimes(1);
-    expect(mocks.checkEditAssistantMessage).toHaveBeenCalledWith('m1', { content: submitted });
+    expect(mocks.checkEditAssistantMessage).toHaveBeenCalledWith('m1', {
+      content: submitted,
+      rowId: 'row-1',
+    });
     expect(mocks.editAssistantMessage).toHaveBeenCalledWith('m1', {
       content: submitted,
       discordMessageIds: ['m1'],
+      rowId: 'row-1',
     });
   });
 
@@ -595,10 +695,14 @@ describe('Edit Response — submit', () => {
     await handleModal(interaction as never);
 
     expect(mocks.checkEditAssistantMessage).toHaveBeenCalledTimes(1);
-    expect(mocks.checkEditAssistantMessage).toHaveBeenCalledWith('m1', { content: submitted });
+    expect(mocks.checkEditAssistantMessage).toHaveBeenCalledWith('m1', {
+      content: submitted,
+      rowId: 'row-1',
+    });
     expect(mocks.editAssistantMessage).toHaveBeenCalledWith('m1', {
       content: submitted,
       discordMessageIds: ['m1'],
+      rowId: 'row-1',
     });
   });
 
@@ -612,10 +716,14 @@ describe('Edit Response — submit', () => {
     await handleModal(interaction as never);
 
     expect(mocks.checkEditAssistantMessage).toHaveBeenCalledTimes(1);
-    expect(mocks.checkEditAssistantMessage).toHaveBeenCalledWith('m1', { content: 'new' });
+    expect(mocks.checkEditAssistantMessage).toHaveBeenCalledWith('m1', {
+      content: 'new',
+      rowId: 'row-1',
+    });
     expect(mocks.editAssistantMessage).toHaveBeenCalledWith('m1', {
       content: 'new',
       discordMessageIds: ['m1'],
+      rowId: 'row-1',
     });
     const rendered = wh.editMessage.mock.calls[0][1].content as string;
     expect(countOccurrences(rendered, MODEL_LINE)).toBe(1);
@@ -635,10 +743,12 @@ describe('Edit Response — submit', () => {
     expect(mocks.checkEditAssistantMessage).toHaveBeenCalledTimes(1);
     expect(mocks.checkEditAssistantMessage).toHaveBeenCalledWith('m1', {
       content: expected,
+      rowId: 'row-1',
     });
     expect(mocks.editAssistantMessage).toHaveBeenCalledWith('m1', {
       content: expected,
       discordMessageIds: ['m1'],
+      rowId: 'row-1',
     });
   });
 
@@ -654,6 +764,7 @@ describe('Edit Response — submit', () => {
     expect(mocks.editAssistantMessage).toHaveBeenCalledWith('m1', {
       content: 'old ',
       discordMessageIds: ['m1'],
+      rowId: 'row-1',
     });
   });
 
@@ -677,6 +788,7 @@ describe('Edit Response — submit', () => {
     expect(mocks.editAssistantMessage).toHaveBeenCalledWith('m1', {
       content: 'new text',
       discordMessageIds: ['m1'],
+      rowId: 'row-1',
     });
     expect(lastReply(interaction)).toBe('✅ Response edited.');
   });
@@ -697,6 +809,7 @@ describe('Edit Response — submit', () => {
     expect(mocks.editAssistantMessage).toHaveBeenCalledWith('m1', {
       content: long,
       discordMessageIds: ['m1', 'new-1'],
+      rowId: 'row-1',
     });
   });
 
@@ -715,6 +828,7 @@ describe('Edit Response — submit', () => {
     expect(mocks.editAssistantMessage).toHaveBeenCalledWith('m1', {
       content: 'short',
       discordMessageIds: ['m1'],
+      rowId: 'row-1',
     });
   });
 
@@ -733,6 +847,7 @@ describe('Edit Response — submit', () => {
     expect(mocks.editAssistantMessage).toHaveBeenCalledWith('m1', {
       content: 'short',
       discordMessageIds: ['m1', 'm2'],
+      rowId: 'row-1',
     });
     expect(lastReply(interaction)).toBe(
       "✅ Response edited, but part of it couldn't be updated on Discord."
@@ -758,6 +873,7 @@ describe('Edit Response — submit', () => {
     expect(mocks.editAssistantMessage).toHaveBeenCalledWith('m1', {
       content: 'new',
       discordMessageIds: ['m1'],
+      rowId: 'row-1',
     });
   });
 
@@ -821,6 +937,7 @@ describe('Edit Response — submit', () => {
 
     expect(mocks.checkEditAssistantMessage).toHaveBeenCalledWith('m1', {
       content: 'a\n{assistant}: b',
+      rowId: 'row-1',
     });
     expect(mocks.getEditableMessage).not.toHaveBeenCalled();
     expect(mocks.editAssistantMessage).toHaveBeenCalled();
@@ -1016,7 +1133,7 @@ describe('Edit Response — submit', () => {
       chunk('m2', 'old two'),
       voiceChunk('m3', 'old three'),
     ]);
-    interaction.customId = 'edit-response::submit::chan-1::m3';
+    interaction.customId = EditResponseCustomIds.submit('chan-1', 'm3', 'row-1');
 
     await handleModal(interaction as never);
 
@@ -1103,5 +1220,109 @@ describe('Edit Response — submit', () => {
       );
     });
     expect(mocks.getTTSAudio).toHaveBeenCalledWith('tts-audio:job-1');
+  });
+
+  // ---- Edit-vs-Reroll seam coordination -----------------------------------
+
+  it('refuses submit while a reroll holds the row lock, with zero gateway or Discord calls', async () => {
+    lockStore.set('reroll:lock:row-1', 'reroll-attempt-1');
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    const { interaction, channel } = modalInteraction('new', [chunk('m1', 'old')]);
+
+    await handleModal(interaction as never);
+
+    expect(lastReply(interaction)).toContain('being rerolled right now');
+    expect(mocks.checkEditAssistantMessage).not.toHaveBeenCalled();
+    expect(channel.messages.fetch).not.toHaveBeenCalled();
+    expect(wh.editMessage).not.toHaveBeenCalled();
+    expect(mocks.editAssistantMessage).not.toHaveBeenCalled();
+    // Leaves the reroll's own lock untouched.
+    expect(lockStore.get('reroll:lock:row-1')).toBe('reroll-attempt-1');
+  });
+
+  it('does not acquire the row lock on a blank submission', async () => {
+    const { interaction } = modalInteraction('   ', [chunk('m1', 'old')]);
+
+    await handleModal(interaction as never);
+
+    expect(mocks.redisSet).not.toHaveBeenCalled();
+  });
+
+  it('refuses submit with the row-changed message when edit-check 409s ROW_CHANGED, and releases the lock', async () => {
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    mocks.checkEditAssistantMessage.mockResolvedValue({
+      ok: false,
+      status: 409,
+      code: API_ERROR_SUBCODE.ROW_CHANGED,
+      error: 'conflict',
+      kind: 'http',
+    });
+    const { interaction, channel } = modalInteraction('new', [chunk('m1', 'old')]);
+
+    await handleModal(interaction as never);
+
+    expect(lastReply(interaction)).toContain('rerolled or changed while you were editing it');
+    expect(channel.messages.fetch).not.toHaveBeenCalled();
+    expect(wh.editMessage).not.toHaveBeenCalled();
+    expect(mocks.editAssistantMessage).not.toHaveBeenCalled();
+    expect(lockStore.has('reroll:lock:row-1')).toBe(false);
+  });
+
+  it('reports the row-changed save failure and skips TTS regen when PATCH 409s ROW_CHANGED', async () => {
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    mocks.checkEditAssistantMessage.mockResolvedValue(okLookup(['m1']));
+    mocks.editAssistantMessage.mockResolvedValue({
+      ok: false,
+      status: 409,
+      code: API_ERROR_SUBCODE.ROW_CHANGED,
+      error: 'conflict',
+      kind: 'http',
+    });
+    const regenMock = stubRegenCall({ status: 'skipped' });
+    const { interaction } = modalInteraction('new', [voiceChunk('m1', 'old')]);
+
+    await handleModal(interaction as never);
+
+    expect(lastReply(interaction)).toContain(
+      "the reply had already changed, so your edit couldn't be saved"
+    );
+    expect(regenMock).not.toHaveBeenCalled();
+    expect(lockStore.has('reroll:lock:row-1')).toBe(false);
+  });
+
+  it('acquires the row lock with a 60s TTL and releases it BEFORE firing TTS regeneration', async () => {
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    mocks.checkEditAssistantMessage.mockResolvedValue(okLookup(['m1']));
+    let lockHeldDuringRegen: boolean | null = null;
+    mocks.requestTtsRegeneration.mockImplementation(async () => {
+      lockHeldDuringRegen = lockStore.has('reroll:lock:row-1');
+      return { status: 'skipped' };
+    });
+    const { interaction } = modalInteraction('new', [voiceChunk('m1', 'old')]);
+
+    await handleModal(interaction as never);
+
+    expect(mocks.redisSet).toHaveBeenCalledWith(
+      'reroll:lock:row-1',
+      expect.stringMatching(/^edit:/),
+      'PX',
+      60_000,
+      'NX'
+    );
+    expect(lockHeldDuringRegen).toBe(false);
+    expect(lockStore.has('reroll:lock:row-1')).toBe(false);
+  });
+
+  it('releases the row lock when checkEditAssistantMessage throws', async () => {
+    mocks.checkEditAssistantMessage.mockRejectedValue(new Error('boom'));
+    const { interaction } = modalInteraction('new', [chunk('m1', 'old')]);
+
+    await handleModal(interaction as never);
+
+    expect(lockStore.has('reroll:lock:row-1')).toBe(false);
   });
 });

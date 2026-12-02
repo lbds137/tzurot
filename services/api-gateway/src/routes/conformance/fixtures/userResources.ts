@@ -258,7 +258,7 @@ export const userResourceFixtures: Record<string, ConformanceEntry> = {
       });
     },
     params: { messageId: EDIT_CHECK_MESSAGE_ID },
-    body: { content: 'Checked by the conformance harness.' },
+    body: { content: 'Checked by the conformance harness.', rowId: EDIT_CHECK_ROW_ID },
   },
 
   editAssistantMessage: {
@@ -281,6 +281,7 @@ export const userResourceFixtures: Record<string, ConformanceEntry> = {
     body: {
       content: 'Edited by the conformance harness.',
       discordMessageIds: [EDIT_MESSAGE_ID],
+      rowId: EDIT_ROW_ID,
     },
   },
 
