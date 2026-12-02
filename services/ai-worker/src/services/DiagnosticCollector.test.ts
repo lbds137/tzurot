@@ -282,6 +282,45 @@ describe('DiagnosticCollector', () => {
       expect(payload.memoryRetrieval.memoriesFound[1].includedInPrompt).toBe(false);
     });
 
+    it('carries originalScore and the superseded marker on demoted episodes, and neither on clean ones', () => {
+      collector.recordMemoryRetrieval({
+        retrievedMemories: [
+          {
+            pageContent: 'Stale episode about Monster energy drinks',
+            metadata: {
+              id: 'mem-sup',
+              score: 0.62, // post-penalty (0.82 - 0.20)
+              supersession: {
+                superseded: true,
+                originalScore: 0.82,
+                replacements: [],
+              },
+            },
+          },
+          {
+            pageContent: 'Clean episode',
+            metadata: { id: 'mem-clean', score: 0.75 },
+          },
+        ],
+        selectedMemories: [],
+        freshModeEnabled: false,
+      });
+
+      const entries = collector.finalize().memoryRetrieval.memoriesFound;
+
+      // The demoted entry shows BOTH scores so calibration reads stay separable.
+      expect(entries[0]).toMatchObject({
+        id: 'mem-sup',
+        score: 0.62,
+        originalScore: 0.82,
+        superseded: true,
+      });
+      // The clean entry carries NEITHER marker — absence is what says "raw score".
+      expect(entries[1]).toMatchObject({ id: 'mem-clean', score: 0.75 });
+      expect(entries[1].originalScore).toBeUndefined();
+      expect(entries[1].superseded).toBeUndefined();
+    });
+
     it('should track fresh mode status', () => {
       collector.recordMemoryRetrieval({
         retrievedMemories: [],

@@ -149,8 +149,20 @@ export interface DiagnosticMemoryRetrieval {
 export interface DiagnosticMemoryEntry {
   /** Memory UUID */
   id: string;
-  /** Similarity score (0-1) */
+  /**
+   * Similarity score (0-1). On a superseded episode this is the POST-PENALTY
+   * score; pair it with {@link originalScore} to recover the raw similarity.
+   */
   score: number;
+  /**
+   * Pre-penalty similarity score of a superseded episode's head chunk. Present
+   * only when the episode matched a superseded fact and survived demotion —
+   * absence means the score is a raw (undemoted) similarity, so re-calibration
+   * reads never mix the two without a marker.
+   */
+  originalScore?: number;
+  /** True only on episodes stamped by episode-supersession filtering (post-penalty `score`). */
+  superseded?: true;
   /** Preview: first 100 + last 100 chars */
   preview: string;
   /** Whether this memory was included in the final prompt */

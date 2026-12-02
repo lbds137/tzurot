@@ -261,6 +261,182 @@ describe('MemoryBudgetManager × real MemoryFormatter — split-mode sizing (A4 
     expect(result.tokensUsed).toBe(countTextTokens(renderedNote) + wrapperWithSuperseded);
   });
 
+  // Tight-budget seam (episode supersession × MemoryBudgetManager): the facts
+  // channel is assembled BEFORE the memory budget runs (Step 3 retrieval vs
+  // Step 4 allocation in ConversationalRAGService), and surfaced replacements
+  // ride it — so a budget drop of a superseded unit's head cannot orphan the
+  // replacement. These tests pin that invariant at the seam.
+  describe('tight budget × superseded replacement surfacing', () => {
+    const names = { subjectName: 'Alice', personalityName: 'Nova' };
+    const replacement = {
+      id: 'fact-quit-monster',
+      statement: '{user} quit drinking Monster energy drinks',
+      personalityId: 'pers-nova',
+      personalityName: 'Nova',
+    };
+
+    /** Two-chunk superseded group: a long head (carrying the update line) and a short sibling. */
+    function buildSupersededGroup(): { head: MemoryDocument; sibling: MemoryDocument } {
+      const head: MemoryDocument = {
+        pageContent:
+          '{user}: I love Monster energy drinks so much I drink one every single morning without fail\n{assistant}: Noted!',
+        metadata: {
+          id: 'grp-head',
+          score: 0.85,
+          chunkGroupId: 'grp-monster',
+          userTurn:
+            'I love Monster energy drinks so much I drink one every single morning without fail',
+          subjectName: 'Alice',
+          personalityName: 'Nova',
+          archiveRender: { mode: 'split', linkedFacts: [] },
+          supersession: { superseded: true, originalScore: 0.85, replacements: [replacement] },
+        },
+      };
+      const sibling: MemoryDocument = {
+        pageContent: '{user}: and in the afternoon too\n{assistant}: Sure',
+        metadata: {
+          id: 'grp-sibling',
+          score: 0.85,
+          chunkGroupId: 'grp-monster',
+          userTurn: 'and in the afternoon too',
+          subjectName: 'Alice',
+          personalityName: 'Nova',
+          archiveRender: { mode: 'split', linkedFacts: [] },
+          supersession: { superseded: true, originalScore: 0.85, replacements: [] },
+        },
+      };
+      return { head, sibling };
+    }
+
+    it('a budget that drops the superseded group entirely still surfaces its replacement in <facts>', () => {
+      const { head, sibling } = buildSupersededGroup();
+      const processed = applyEpisodeSupersessions(
+        [head, sibling],
+        [
+          {
+            memoryId: 'grp-head',
+            status: 'superseded',
+            matchSimilarity: 0.78,
+            activeReplacement: replacement,
+          },
+        ],
+        { scoreThreshold: 0.5, limit: 5 }
+      );
+      expect(processed.surfacedReplacements).toEqual([replacement]);
+
+      // Budget too small for either chunk: nothing is selected...
+      const wrapperOverhead = countTextTokens(
+        getMemoryWrapperOverheadText('split', { superseded: true })
+      );
+      const manager = new MemoryBudgetManager();
+      const selection = manager.selectMemoriesWithinBudget(
+        processed.memories,
+        wrapperOverhead,
+        undefined,
+        names
+      );
+      expect(selection.selectedMemories).toEqual([]);
+
+      // ...yet the replacement still reaches the prompt through <facts>.
+      const mergedFacts = mergeSurfacedReplacements([], processed.surfacedReplacements);
+      const builder = new PromptBuilder();
+      const personality = {
+        id: 'pers-nova',
+        name: 'Nova',
+        displayName: 'Nova',
+        slug: 'nova',
+        ownerId: 'owner-1',
+        systemPrompt: 'You are Nova.',
+        model: 'test-model',
+        provider: 'openrouter',
+        temperature: 0.7,
+        maxTokens: 1024,
+        contextWindowTokens: 32000,
+        characterInfo: '',
+        personalityTraits: '',
+        voiceEnabled: false,
+      } as LoadedPersonality;
+      const prefix = builder.buildVolatilePrefix({
+        personality,
+        context: { userId: 'user-1', activePersonaName: 'Alice' },
+        relevantMemories: selection.selectedMemories,
+        facts: mergedFacts,
+      });
+
+      expect(prefix).toContain('<fact>Alice quit drinking Monster energy drinks</fact>');
+      expect(prefix).not.toContain('[Updated since this note:');
+    });
+
+    it('a budget that drops only the HEAD of the superseded group (split unit) still surfaces its replacement in <facts>', () => {
+      const { head, sibling } = buildSupersededGroup();
+      const processed = applyEpisodeSupersessions(
+        [head, sibling],
+        [
+          {
+            memoryId: 'grp-head',
+            status: 'superseded',
+            matchSimilarity: 0.78,
+            activeReplacement: replacement,
+          },
+        ],
+        { scoreThreshold: 0.5, limit: 5 }
+      );
+
+      // Size the budget so the SHORT sibling fits exactly and the long head
+      // (which also carries the update line) does not — the per-doc greedy
+      // split the review flagged.
+      const wrapperOverhead = countTextTokens(
+        getMemoryWrapperOverheadText('split', { superseded: true })
+      );
+      const siblingTokens = countTextTokens(formatSingleMemory(sibling, undefined, names));
+      const headTokens = countTextTokens(formatSingleMemory(head, undefined, names));
+      expect(headTokens).toBeGreaterThan(siblingTokens); // precondition: the split is reachable
+
+      const manager = new MemoryBudgetManager();
+      const selection = manager.selectMemoriesWithinBudget(
+        processed.memories,
+        wrapperOverhead + siblingTokens,
+        undefined,
+        names
+      );
+
+      // Current per-doc behavior, pinned as-is: the unit splits — the sibling
+      // ships flagged superseded="true" with no inline update line.
+      expect(selection.selectedMemories.map(m => m.metadata?.id)).toEqual(['grp-sibling']);
+
+      // The replacement still surfaces through <facts> — the invariant that
+      // matters, because the facts channel was assembled before the budget.
+      const mergedFacts = mergeSurfacedReplacements([], processed.surfacedReplacements);
+      const builder = new PromptBuilder();
+      const personality = {
+        id: 'pers-nova',
+        name: 'Nova',
+        displayName: 'Nova',
+        slug: 'nova',
+        ownerId: 'owner-1',
+        systemPrompt: 'You are Nova.',
+        model: 'test-model',
+        provider: 'openrouter',
+        temperature: 0.7,
+        maxTokens: 1024,
+        contextWindowTokens: 32000,
+        characterInfo: '',
+        personalityTraits: '',
+        voiceEnabled: false,
+      } as LoadedPersonality;
+      const prefix = builder.buildVolatilePrefix({
+        personality,
+        context: { userId: 'user-1', activePersonaName: 'Alice' },
+        relevantMemories: selection.selectedMemories,
+        facts: mergedFacts,
+      });
+
+      expect(prefix).toContain('<fact>Alice quit drinking Monster energy drinks</fact>');
+      expect(prefix).toContain('superseded="true"');
+      expect(prefix).not.toContain('[Updated since this note:');
+    });
+  });
+
   it('wiring: PromptBuilder.buildVolatilePrefix + dropFactsCoveredByArchive renders surfaced replacement in <facts> and inline update on surviving superseded note', () => {
     const rawDocs: MemoryDocument[] = [
       {

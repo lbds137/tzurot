@@ -344,6 +344,64 @@ describe('PgvectorSiblingExpander', () => {
       expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
     });
 
+    it('batches every chunk group into ONE sibling query (over-fetch tail rows stop paying per-group round trips)', async () => {
+      // Two distinct groups among the vector-matched rows — the pre-batch
+      // implementation issued one sequential fetchChunkSiblings per group.
+      const initialResults: PgvectorMemoryDocument[] = [
+        {
+          pageContent: 'Group A head',
+          metadata: { id: 'a-0', chunkGroupId: 'group-a', chunkIndex: 0 },
+        },
+        {
+          pageContent: 'Group B head',
+          metadata: { id: 'b-0', chunkGroupId: 'group-b', chunkIndex: 0 },
+        },
+      ];
+      const row = (id: string, groupId: string, chunkIndex: number) => ({
+        id,
+        content: `${groupId} chunk ${chunkIndex}`,
+        chunk_group_id: groupId,
+        chunk_index: chunkIndex,
+        total_chunks: 2,
+        persona_id: 'persona-123',
+        personality_id: 'personality-456',
+        session_id: null,
+        canon_scope: null,
+        summary_type: null,
+        channel_id: null,
+        guild_id: null,
+        message_ids: null,
+        senders: null,
+        created_at: new Date(),
+        distance: 0,
+        persona_name: 'Test',
+        owner_username: 'test',
+        personality_name: 'Test',
+      });
+      mockPrisma.$queryRaw.mockResolvedValue([
+        row('a-0', 'group-a', 0),
+        row('a-1', 'group-a', 1),
+        row('b-0', 'group-b', 0),
+        row('b-1', 'group-b', 1),
+      ]);
+
+      const expanded = await expandWithSiblings(mockPrisma as never, initialResults, 'persona-123');
+
+      // ONE round trip total, however many groups the (possibly over-fetched)
+      // candidate list carries.
+      expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(1);
+      // The IN-list covers every requested group.
+      const [strings, , groupIdsArg] = mockPrisma.$queryRaw.mock.calls[0] as [
+        readonly string[],
+        unknown,
+        unknown[],
+      ];
+      expect(strings.join('')).toContain('m.chunk_group_id = ANY(');
+      expect(groupIdsArg).toEqual(['group-a', 'group-b']);
+      // Both groups fully expanded, deduped against the seen head chunks.
+      expect(expanded.map(doc => doc.metadata?.id)).toEqual(['a-0', 'b-0', 'a-1', 'b-1']);
+    });
+
     it('should handle null chunkGroupId from database (PostgreSQL null vs undefined)', async () => {
       // Documents with explicit null chunkGroupId (as PostgreSQL would return)
       const documents: PgvectorMemoryDocument[] = [

@@ -6,7 +6,11 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { waterfallMemoryQuery, type QueryMemoriesFn } from './PgvectorChannelScoping.js';
+import {
+  waterfallMemoryQuery,
+  channelBudgetBaseLimit,
+  type QueryMemoriesFn,
+} from './PgvectorChannelScoping.js';
 import type { PgvectorMemoryDocument, MemoryQueryOptions } from './PgvectorTypes.js';
 
 // Valid Discord snowflake IDs for testing (17-19 digit numeric strings)
@@ -48,6 +52,38 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
       error: vi.fn(),
     }),
   };
+});
+
+describe('channelBudgetBaseLimit', () => {
+  it('floors totalLimit * ratio and defaults the ratio to CHANNEL_MEMORY_BUDGET_RATIO', () => {
+    // Default ratio (mocked AI_DEFAULTS: 0.5)
+    expect(channelBudgetBaseLimit(10)).toBe(5);
+    expect(channelBudgetBaseLimit(11)).toBe(5); // floor, not round
+    // Explicit ratio
+    expect(channelBudgetBaseLimit(10, 0.3)).toBe(3);
+    expect(channelBudgetBaseLimit(7, 0.5)).toBe(3);
+  });
+
+  it('never returns 0 — a fractional budget still yields one channel slot', () => {
+    expect(channelBudgetBaseLimit(1, 0.5)).toBe(1);
+    expect(channelBudgetBaseLimit(1)).toBe(1);
+    expect(channelBudgetBaseLimit(0, 0.5)).toBe(1);
+  });
+
+  it('is the formula the waterfall itself uses for the ratio path', async () => {
+    const mockQueryFn = vi.fn<QueryMemoriesFn>().mockResolvedValue([]);
+    const totalLimit = 9;
+    const ratio = 0.3;
+    await waterfallMemoryQuery(mockQueryFn, 'q', {
+      personaId: 'p',
+      limit: totalLimit,
+      channelIds: [VALID_CHANNEL_ID_1],
+      channelBudgetRatio: ratio,
+    });
+    // The channel pass ran at exactly the seam's value for the same inputs.
+    const channelPassLimit = (mockQueryFn.mock.calls[0]?.[1] as { limit?: number }).limit;
+    expect(channelPassLimit).toBe(channelBudgetBaseLimit(totalLimit, ratio));
+  });
 });
 
 describe('waterfallMemoryQuery', () => {
