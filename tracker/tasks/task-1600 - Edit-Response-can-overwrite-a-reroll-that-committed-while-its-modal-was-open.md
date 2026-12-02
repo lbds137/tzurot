@@ -1,11 +1,10 @@
 ---
 id: TASK-1600
 title: Edit Response can overwrite a reroll that committed while its modal was open
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-11-28T21:00:00Z'
-updated_date: '2026-12-02T12:04:20Z'
+updated_date: '2026-12-02T14:55:19Z'
 labels:
   - area:bot-client
   - size:M
