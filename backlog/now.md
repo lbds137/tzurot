@@ -18,8 +18,8 @@ _Recently resolved items move to the GitHub release notes at ship time — this 
 
 _beta.255 ("message-action follow-through", 18 PRs / 13 runtime / 253 files) shipped 2026-12-02 02:20Z (PR 2859, `5ffb373c0`; additive migration `20261130044407_byok_provider_routing_opt_out` premigrated). Its smoke list is in CURRENT.md § beta.255 smoke._
 
-- **In already**: nothing yet.
-- **Planned**: TASK-671 (memory recirculates stale facts — DESIGN ONLY → AUQ first) · `cross-spawn` `GHSA-ghv9-86vm-4v8m` transitive override · TASK-1600 (Edit-vs-Reroll seam) · TASK-1597..1599 · TASK-1560 (z.ai cache regression) · Machloket e2e (`doc-114`) · drain items (1513, 1500–1508, 1416/1415/1411/1412).
+- **In already**: PR #2860 (TASK-671 — retrieval-side episode supersession demotion/annotation + forgotten exclusion).
+- **Planned**: `TASK-1627` (`cross-spawn` `GHSA-ghv9-86vm-4v8m` transitive override `>=7.1.0`) · `TASK-1626` (reroll crash recovery TTS regen seam) · TASK-1600 (Edit-vs-Reroll seam) · TASK-1597..1599 · TASK-1560 (z.ai cache regression) · Machloket e2e (`doc-114`) · drain items (1513, 1500–1508, 1416/1415/1411/1412) · `TASK-1628` (PR #2860 follow-up polish).
 - **Waiting on**: nothing. Lila's TASK-1400 verdict (`docs/local/task-1400-eval/blind-packet.md`) would add the Claude character route.
 - **Explicitly NOT in**: TASK-1356 (BYOK rotation redesign: design first, security-critical) · TASK-1347/1174 (design- or ops-sized, scheduled separately).
 - **Cut when**: next theme or backstop (~10 runtime PRs or ~250 files via `pnpm ops release:range`). Release PR merge needs Lila's explicit yes.

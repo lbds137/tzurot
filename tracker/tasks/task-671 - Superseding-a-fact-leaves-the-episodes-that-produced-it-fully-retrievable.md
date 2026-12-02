@@ -1,11 +1,10 @@
 ---
 id: TASK-671
 title: Superseding a fact leaves the episodes that produced it fully retrievable
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-08-19T02:09:00Z'
-updated_date: '2026-12-02T04:29:44Z'
+updated_date: '2026-12-02T08:45:59Z'
 labels:
   - area:ai-worker
   - size:L
