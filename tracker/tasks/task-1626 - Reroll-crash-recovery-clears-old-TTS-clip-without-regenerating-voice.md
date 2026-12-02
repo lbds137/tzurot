@@ -1,9 +1,10 @@
 ---
 id: TASK-1626
 title: Reroll crash recovery clears old TTS clip without regenerating voice
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-02T02:21:23Z'
+updated_date: '2026-12-02T11:50:55Z'
 labels:
   - area:bot-client
   - size:S
