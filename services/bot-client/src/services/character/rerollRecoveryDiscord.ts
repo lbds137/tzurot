@@ -103,6 +103,7 @@ export async function loadDiscordState(
       surplus.push(message);
     }
   });
+  // Legacy-record fallback for in-flight records written before `hadVoice` was stored.
   const lastOriginal = live[live.length - 1];
   const preFinishHadVoice =
     lastOriginal !== null && lastOriginal !== undefined && lastChunkHasVoiceAudio([lastOriginal]);
@@ -204,9 +205,13 @@ export async function repairDiscord(
     }
     const lastChunkId = state.begun.messageIds[state.begun.messageIds.length - 1];
     // Run regeneration only after `finished.ok` so retries do not double-bill,
-    // and skip `partial` edits to match the live path. A double Redis failure
-    // (failed DEL and failed abort-only downgrade) in live `finish()` remains a
-    // narrow window where next-boot recovery can re-run finish and TTS.
+    // and skip `partial` edits to match the live path. Two narrow residual
+    // windows remain where recovery can still trigger TTS: (1) a double Redis
+    // failure (failed DEL and failed abort-only downgrade) in live `finish()`
+    // can let next-boot recovery re-run finish and TTS; (2) if live
+    // `editInPlace`'s post-partial `writeInflight` fails and the process crashes
+    // before commit finishes, recovery sees a record without `partial: true` and
+    // may still trigger TTS.
     if (
       (record.hadVoice ?? state.preFinishHadVoice) &&
       record.partial !== true &&
@@ -223,13 +228,16 @@ export async function repairDiscord(
         .then(outcome => {
           if (outcome === 'failed') {
             logger.warn(
-              { jobId, rowId },
+              { jobId, rowId, source: 'recovery' },
               'Reroll recovery TTS regeneration failed; new text stands'
             );
           }
         })
         .catch((err: unknown) => {
-          logger.warn({ err, jobId, rowId }, 'Reroll recovery TTS regeneration follow-up failed');
+          logger.warn(
+            { err, jobId, rowId, source: 'recovery' },
+            'Reroll recovery TTS regeneration follow-up failed'
+          );
         });
     }
     return 'settled';

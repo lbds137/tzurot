@@ -278,4 +278,56 @@ describe('reroll abort-only recovery wiring', () => {
     expect(store.size).toBe(0);
     expect(channelsFetch).not.toHaveBeenCalled();
   });
+
+  it('recheck 500 + abort 404 drops directly without persisting an abort-only record or scheduling recovery', async () => {
+    const { redis, store } = createStatefulRerollRedis();
+    await rememberRerollJob(redis, 'job-1', jobRecord);
+    await acquireRerollGuard(redis, 'row-1', 'attempt-1');
+
+    mocks.check.mockResolvedValue({ ok: false, status: 500, error: 'gateway down', kind: 'http' });
+    mocks.abort.mockResolvedValue({ ok: false, status: 404, error: 'gone', kind: 'http' });
+
+    const ctx = {
+      kind: 'reroll',
+      interaction: { user: { id: 'clicker' }, client },
+      channel: { id: 'chan-1' },
+      rowId: 'row-1',
+      attemptId: 'attempt-1',
+      preflight,
+    } as unknown as RerollJobContext;
+
+    await handleRerollJobResult('job-1', makeResult(), ctx, {
+      redis,
+      schedule: schedule as unknown as (fn: () => Promise<void>, delayMs: number) => void,
+    });
+
+    expect(store.has(INFLIGHT_KEY)).toBe(false);
+    expect(store.has(JOB_KEY)).toBe(false);
+    expect(store.has(LOCK_KEY)).toBe(false);
+    expect(schedule).not.toHaveBeenCalled();
+  });
+
+  it('handleUnknownRerollResult with abort 404 does not persist an abort-only record or schedule recovery', async () => {
+    const { redis, store } = createStatefulRerollRedis();
+    await rememberRerollJob(redis, 'job-1', jobRecord);
+    await acquireRerollGuard(redis, 'row-1', 'attempt-1');
+
+    mocks.abort.mockResolvedValueOnce({
+      ok: false,
+      status: 404,
+      error: 'gone',
+      kind: 'http',
+    });
+
+    const handled = await handleUnknownRerollResult('job-1', makeResult(), client, {
+      redis,
+      schedule: schedule as unknown as (fn: () => Promise<void>, delayMs: number) => void,
+    });
+
+    expect(handled).toBe(true);
+    expect(store.has(INFLIGHT_KEY)).toBe(false);
+    expect(store.has(JOB_KEY)).toBe(false);
+    expect(store.has(LOCK_KEY)).toBe(false);
+    expect(schedule).not.toHaveBeenCalled();
+  });
 });

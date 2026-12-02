@@ -69,6 +69,7 @@ import {
   settleFailedCommit,
   settleThrown,
   settleUnknownRerollJob,
+  type AppliedEditSettlement,
 } from './rerollSettle.js';
 import { deliverRerollSuccess } from './rerollSuccess.js';
 import { rerollVoiceInput, type RerollVoiceInput } from './rerollVoiceRegen.js';
@@ -103,23 +104,13 @@ function recheckFailureMessage(status: number, code: string | undefined): string
 }
 
 type EditOutcome =
-  | {
+  | (AppliedEditSettlement & {
       ok: true;
       current: RerollPreflight;
       applied: BegunEdit;
       /** Read from the live chunks BEFORE the edit: voice audio presence and the reattach target. */
       voice: RerollVoiceInput;
-      /** Put the pre-edit text back and delete the extras sent. Never throws; false when a step failed. */
-      restore: (deferRecordDelete?: boolean) => Promise<boolean>;
-      /** Delete the in-flight record: for a caller that restored with the delete deferred until its abort answered. */
-      dropRecord: () => Promise<void>;
-      /** After a landed commit: delete surplus chunks, clear stale attachments. Never throws. */
-      finish: () => Promise<void>;
-      /** The record stays (the run could not settle Discord): hand it to the recovery retry timer. */
-      keep: () => void | Promise<void>;
-      /** Discord no longer needs repair; downgrade a stored record to abort-only (or persist one) and hand off. */
-      keepAbortOnly: () => Promise<void>;
-    }
+    })
   | {
       ok: false;
       message: string;
@@ -276,10 +267,10 @@ async function editInPlace(args: EditInPlaceArgs): Promise<EditOutcome> {
   if (!applied.ok) {
     // Nothing changed on Discord, so there is nothing for a restart to undo; the
     // record still goes only once the abort the caller owes has answered
-    // (`aborted` or `committed`). A crash in between, or an abort that comes
-    // back `unknown`, downgrades it to abort-only so recovery retries without
-    // touching Discord (if the overwrite fails, the repair record stays and
-    // handOff still settles it).
+    // (`aborted`, `committed`, or `refused`). A crash in between, or an abort
+    // that comes back `unknown`, downgrades it to abort-only so recovery retries
+    // without touching Discord (if the overwrite fails, the repair record stays
+    // and handOff still settles it).
     return {
       ok: false,
       message: applied.reason === 'uneditable' ? CANT_REROLL_MESSAGE : GENERIC_FAILURE_MESSAGE,
@@ -394,13 +385,7 @@ export async function handleRerollJobResult(
   const { interaction, preflight, rowId, attemptId } = ctx;
   const routeKey = preflight.discordMessageIds[0];
   const { userClient } = clientsForUser(interaction.user);
-  const { hasReportedMemory, abort, persistAbortOnly, abortAndReply } = createTrackedAbortHelpers({
-    jobId,
-    ctx,
-    result,
-    userClient,
-    deps,
-  });
+  const helpers = createTrackedAbortHelpers({ jobId, ctx, result, userClient, deps });
 
   // Mark the job handled before any gateway call: a same-boot duplicate
   // delivery of this result finds the marker and can neither abort the attempt
@@ -416,14 +401,14 @@ export async function handleRerollJobResult(
     const content = result.content;
     if (result.success === false || typeof content !== 'string' || content.length === 0) {
       logger.error({ jobId, rowId, error: result.error }, 'Reroll generation failed');
-      if (hasReportedMemory && (await abort()) === 'unknown') {
-        await persistAbortOnly();
+      if (helpers.hasReportedMemory && (await helpers.abort()).kind === 'unknown') {
+        await helpers.persistAbortOnly();
       }
       await replySpecSafe(interaction, failure(buildErrorContent(result)));
       return;
     }
     if (content.length > REROLL_MAX_CONTENT_LENGTH) {
-      await abortAndReply(TOO_LONG_MESSAGE);
+      await helpers.abortAndReply(TOO_LONG_MESSAGE);
       return;
     }
 
@@ -437,14 +422,14 @@ export async function handleRerollJobResult(
       onInflightWritten: () => {
         inflightWritten = true;
       },
-      persistAbortOnly,
+      persistAbortOnly: helpers.persistAbortOnly,
     });
     if (!edited.ok) {
-      await abortAndReply(edited.message, edited);
+      await helpers.abortAndReply(edited.message, edited);
       return;
     }
     pending = edited;
-    const { current, applied, restore, dropRecord, finish, keep, keepAbortOnly } = edited;
+    const { current, applied, extraIds, restore, dropRecord, finish, keep, keepAbortOnly } = edited;
 
     // 5. Commit: the first stored chunk is never deleted, so it stays a valid route key.
     const committed = await userClient.rerollAssistantMessage(
@@ -457,8 +442,11 @@ export async function handleRerollJobResult(
         'Discord rerolled but the history commit failed'
       );
       const landed = await settleFailedCommit({
+        jobId,
+        rowId,
+        extraIds,
         status: committed.status,
-        abort,
+        abort: helpers.abort,
         restore,
         dropRecord,
         keep,
@@ -487,10 +475,12 @@ export async function handleRerollJobResult(
   } catch (err) {
     logger.error({ err, jobId, rowId }, 'Reroll delivery failed');
     await settleThrown({
-      outcome: await abort(),
+      jobId,
+      rowId,
+      detail: await helpers.abort(),
       pending,
       inflightWritten,
-      onPreInflightUnknown: persistAbortOnly,
+      onPreInflightUnknown: helpers.persistAbortOnly,
     });
     await replySpecSafe(interaction, failure(GENERIC_FAILURE_MESSAGE));
   } finally {

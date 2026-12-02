@@ -262,6 +262,12 @@ async function planCommit(
   });
   const attemptMemoryIds = recorded?.memoryIds ?? body.newMemoryIds;
   const attemptPendingIds = recorded?.pendingIds ?? body.newPendingIds;
+  // Unvouched fallback body ids still feed the exclusion lists: they only
+  // subtract ids from this row's already-scoped removal plan without reading
+  // or mutating unrelated memories, so at worst a crafted fallback body leaves
+  // this row's own old memory live, whereas omitting them breaks identical-text
+  // dedupe when `job_results` is missing. Only the revive UPDATE requires
+  // `reviveOwnerId` scoping.
   const plan = await planRerollMemoryRemoval(prisma, row, {
     excludeMemoryIds: attemptMemoryIds,
     excludePendingIds: attemptPendingIds,

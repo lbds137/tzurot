@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Client } from 'discord.js';
 import type { Redis } from 'ioredis';
 import type { LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
+import type { AbortDetail } from '../services/character/rerollAbort.js';
 import type { RerollPreflight } from '../services/character/rerollTurn.js';
 import type { RerollJobContext } from '../services/JobTracker.js';
 import { REROLL_BOOT_ID, buildInflightRecord } from '../services/character/rerollInflight.js';
@@ -162,6 +163,12 @@ describe('handOffAbortOnly', () => {
 });
 
 describe('settleFailedCommit', () => {
+  const abortedDetail: AbortDetail = {
+    kind: 'aborted',
+    oldRowLive: true,
+    oldRowContentDigest: null,
+  };
+
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.replySpecSafe.mockResolvedValue(undefined);
@@ -174,8 +181,11 @@ describe('settleFailedCommit', () => {
     const dropRecord = vi.fn();
 
     const landed = await settleFailedCommit({
+      jobId: 'job-1',
+      rowId: 'row-1',
+      extraIds: [],
       status: 503,
-      abort: vi.fn().mockResolvedValue('committed'),
+      abort: vi.fn().mockResolvedValue({ kind: 'committed' } satisfies AbortDetail),
       restore,
       dropRecord,
       keep,
@@ -197,8 +207,11 @@ describe('settleFailedCommit', () => {
     const keepAbortOnly = vi.fn();
 
     const landed = await settleFailedCommit({
+      jobId: 'job-1',
+      rowId: 'row-1',
+      extraIds: [],
       status: 503,
-      abort: vi.fn().mockResolvedValue('unknown'),
+      abort: vi.fn().mockResolvedValue({ kind: 'unknown' } satisfies AbortDetail),
       restore: vi.fn(),
       dropRecord: vi.fn(),
       keep,
@@ -214,6 +227,39 @@ describe('settleFailedCommit', () => {
     expect(JSON.stringify(mocks.replySpecSafe.mock.calls[0][1])).toContain('save failed');
   });
 
+  it('drops the record directly and warns with extraIds on ambiguous commit + refused 404 abort', async () => {
+    const keep = vi.fn();
+    const keepAbortOnly = vi.fn();
+    const restore = vi.fn();
+    const dropRecord = vi.fn().mockResolvedValue(undefined);
+
+    const landed = await settleFailedCommit({
+      jobId: 'job-1',
+      rowId: 'row-1',
+      extraIds: ['extra-1'],
+      status: 503,
+      abort: vi.fn().mockResolvedValue({ kind: 'refused', status: 404 } satisfies AbortDetail),
+      restore,
+      dropRecord,
+      keep,
+      keepAbortOnly,
+      interaction,
+      saveFailedMessage: 'save failed',
+      restoredMessage: 'restored',
+    });
+
+    expect(landed).toBe(false);
+    expect(restore).not.toHaveBeenCalled();
+    expect(keep).not.toHaveBeenCalled();
+    expect(keepAbortOnly).not.toHaveBeenCalled();
+    expect(dropRecord).toHaveBeenCalledTimes(1);
+    expect(mocks.warn).toHaveBeenCalledWith(
+      { jobId: 'job-1', rowId: 'row-1', status: 404, extraIds: ['extra-1'] },
+      'Reroll dropped a record: the gateway refuses its abort for good; extra messages left untouched'
+    );
+    expect(JSON.stringify(mocks.replySpecSafe.mock.calls[0][1])).toContain('save failed');
+  });
+
   it('defers record deletion across the owed abort on a definite refusal', async () => {
     const restore = vi.fn().mockResolvedValue(true);
     const dropRecord = vi.fn().mockResolvedValue(undefined);
@@ -221,8 +267,11 @@ describe('settleFailedCommit', () => {
     const keepAbortOnly = vi.fn();
 
     const landed = await settleFailedCommit({
+      jobId: 'job-1',
+      rowId: 'row-1',
+      extraIds: [],
       status: 409,
-      abort: vi.fn().mockResolvedValue('aborted'),
+      abort: vi.fn().mockResolvedValue(abortedDetail),
       restore,
       dropRecord,
       keep,
@@ -240,14 +289,82 @@ describe('settleFailedCommit', () => {
     expect(JSON.stringify(mocks.replySpecSafe.mock.calls[0][1])).toContain('restored');
   });
 
+  it('drops the record and logs empty extraIds on definite refusal + restored + refused 404 abort', async () => {
+    const restore = vi.fn().mockResolvedValue(true);
+    const dropRecord = vi.fn().mockResolvedValue(undefined);
+    const keep = vi.fn();
+    const keepAbortOnly = vi.fn();
+
+    const landed = await settleFailedCommit({
+      jobId: 'job-1',
+      rowId: 'row-1',
+      extraIds: ['extra-1'],
+      status: 409,
+      abort: vi.fn().mockResolvedValue({ kind: 'refused', status: 404 } satisfies AbortDetail),
+      restore,
+      dropRecord,
+      keep,
+      keepAbortOnly,
+      interaction,
+      saveFailedMessage: 'save failed',
+      restoredMessage: 'restored',
+    });
+
+    expect(landed).toBe(false);
+    expect(restore).toHaveBeenCalledWith(true);
+    expect(dropRecord).toHaveBeenCalledTimes(1);
+    expect(keep).not.toHaveBeenCalled();
+    expect(keepAbortOnly).not.toHaveBeenCalled();
+    expect(mocks.warn).toHaveBeenCalledWith(
+      { jobId: 'job-1', rowId: 'row-1', status: 404, extraIds: [] },
+      'Reroll dropped a record: the gateway refuses its abort for good; extra messages left untouched'
+    );
+    expect(JSON.stringify(mocks.replySpecSafe.mock.calls[0][1])).toContain('restored');
+  });
+
+  it('drops the record and logs extraIds on definite refusal + restore failed + refused 404 abort', async () => {
+    const restore = vi.fn().mockResolvedValue(false);
+    const dropRecord = vi.fn().mockResolvedValue(undefined);
+    const keep = vi.fn();
+    const keepAbortOnly = vi.fn();
+
+    const landed = await settleFailedCommit({
+      jobId: 'job-1',
+      rowId: 'row-1',
+      extraIds: ['extra-1'],
+      status: 409,
+      abort: vi.fn().mockResolvedValue({ kind: 'refused', status: 404 } satisfies AbortDetail),
+      restore,
+      dropRecord,
+      keep,
+      keepAbortOnly,
+      interaction,
+      saveFailedMessage: 'save failed',
+      restoredMessage: 'restored',
+    });
+
+    expect(landed).toBe(false);
+    expect(restore).toHaveBeenCalledWith(true);
+    expect(dropRecord).toHaveBeenCalledTimes(1);
+    expect(keepAbortOnly).not.toHaveBeenCalled();
+    expect(mocks.warn).toHaveBeenCalledWith(
+      { jobId: 'job-1', rowId: 'row-1', status: 404, extraIds: ['extra-1'] },
+      'Reroll dropped a record: the gateway refuses its abort for good; extra messages left untouched'
+    );
+    expect(JSON.stringify(mocks.replySpecSafe.mock.calls[0][1])).toContain('save failed');
+  });
+
   it('calls keepAbortOnly (not keep) when the abort after a definite-refusal restore answers unknown', async () => {
     const keep = vi.fn();
     const keepAbortOnly = vi.fn();
     const dropRecord = vi.fn();
 
     await settleFailedCommit({
+      jobId: 'job-1',
+      rowId: 'row-1',
+      extraIds: [],
       status: 409,
-      abort: vi.fn().mockResolvedValue('unknown'),
+      abort: vi.fn().mockResolvedValue({ kind: 'unknown' } satisfies AbortDetail),
       restore: vi.fn().mockResolvedValue(true),
       dropRecord,
       keep,
@@ -273,8 +390,11 @@ describe('settleFailedCommit', () => {
     const keepAbortOnly = vi.fn();
 
     const run = settleFailedCommit({
+      jobId: 'job-1',
+      rowId: 'row-1',
+      extraIds: [],
       status: 503,
-      abort: vi.fn().mockResolvedValue('unknown'),
+      abort: vi.fn().mockResolvedValue({ kind: 'unknown' } satisfies AbortDetail),
       restore: vi.fn().mockResolvedValue(true),
       dropRecord: vi.fn(),
       keep,
@@ -305,8 +425,11 @@ describe('settleFailedCommit', () => {
     );
 
     const run = settleFailedCommit({
+      jobId: 'job-1',
+      rowId: 'row-1',
+      extraIds: [],
       status: 409,
-      abort: vi.fn().mockResolvedValue('unknown'),
+      abort: vi.fn().mockResolvedValue({ kind: 'unknown' } satisfies AbortDetail),
       restore: vi.fn().mockResolvedValue(true),
       dropRecord: vi.fn(),
       keep,
@@ -646,6 +769,26 @@ describe('buildAppliedEditSettlement', () => {
     );
     expect(handOff).not.toHaveBeenCalled();
   });
+
+  it('exposes extraIds mapped from applied.extras', () => {
+    const settlement = buildAppliedEditSettlement({
+      jobId: 'job-1',
+      rowId: 'row-1',
+      redis,
+      target,
+      applied: {
+        ...applied,
+        extras: [{ id: 'x1' }, { id: 'x2' }] as unknown as BegunEdit['extras'],
+      },
+      inflight: makeInflight(),
+      stored: true,
+      onInflightWritten: vi.fn(),
+      handOff: vi.fn(),
+      persistAbortOnly: vi.fn().mockResolvedValue(undefined),
+    });
+
+    expect(settlement.extraIds).toEqual(['x1', 'x2']);
+  });
 });
 
 describe('downgradeAndHandOff', () => {
@@ -713,11 +856,17 @@ describe('downgradeAndHandOff', () => {
 });
 
 describe('settleThrown', () => {
-  it('calls onPreInflightUnknown only when pending is null, inflightWritten is false, and outcome is unknown', async () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('calls onPreInflightUnknown only when pending is null, inflightWritten is false, and detail is unknown', async () => {
     const onPreInflightUnknown = vi.fn().mockResolvedValue(undefined);
 
     await settleThrown({
-      outcome: 'unknown',
+      jobId: 'job-1',
+      rowId: 'row-1',
+      detail: { kind: 'unknown' },
       pending: null,
       inflightWritten: false,
       onPreInflightUnknown,
@@ -726,7 +875,9 @@ describe('settleThrown', () => {
 
     onPreInflightUnknown.mockClear();
     await settleThrown({
-      outcome: 'unknown',
+      jobId: 'job-1',
+      rowId: 'row-1',
+      detail: { kind: 'unknown' },
       pending: null,
       inflightWritten: true,
       onPreInflightUnknown,
@@ -734,7 +885,19 @@ describe('settleThrown', () => {
     expect(onPreInflightUnknown).not.toHaveBeenCalled();
 
     await settleThrown({
-      outcome: 'aborted',
+      jobId: 'job-1',
+      rowId: 'row-1',
+      detail: { kind: 'aborted', oldRowLive: true, oldRowContentDigest: null },
+      pending: null,
+      inflightWritten: false,
+      onPreInflightUnknown,
+    });
+    expect(onPreInflightUnknown).not.toHaveBeenCalled();
+
+    await settleThrown({
+      jobId: 'job-1',
+      rowId: 'row-1',
+      detail: { kind: 'refused', status: 404 },
       pending: null,
       inflightWritten: false,
       onPreInflightUnknown,
@@ -743,32 +906,71 @@ describe('settleThrown', () => {
   });
 
   it.each([
-    ['aborted', 'restore'],
-    ['committed', 'finish'],
-    ['unknown', 'keep'],
-  ] as const)('when pending is present and outcome is %s, runs %s', async (outcome, expected) => {
+    ['aborted', { kind: 'aborted', oldRowLive: true, oldRowContentDigest: null }, 'restore'],
+    ['committed', { kind: 'committed' }, 'finish'],
+    ['unknown', { kind: 'unknown' }, 'keep'],
+  ] as [string, AbortDetail, 'restore' | 'finish' | 'keep'][])(
+    'when pending is present and detail is %s, runs %s',
+    async (_label, detail, expected) => {
+      const pending = {
+        restore: vi.fn().mockResolvedValue(true),
+        dropRecord: vi.fn().mockResolvedValue(undefined),
+        finish: vi.fn().mockResolvedValue(undefined),
+        keep: vi.fn(),
+        extraIds: [],
+      };
+      const onPreInflightUnknown = vi.fn().mockResolvedValue(undefined);
+
+      await settleThrown({
+        jobId: 'job-1',
+        rowId: 'row-1',
+        detail,
+        pending,
+        inflightWritten: true,
+        onPreInflightUnknown,
+      });
+
+      expect(pending[expected]).toHaveBeenCalledTimes(1);
+      expect(pending.dropRecord).not.toHaveBeenCalled();
+      expect(onPreInflightUnknown).not.toHaveBeenCalled();
+    }
+  );
+
+  it('when pending is present and detail is refused 404, warns with extraIds and drops record directly', async () => {
     const pending = {
       restore: vi.fn().mockResolvedValue(true),
+      dropRecord: vi.fn().mockResolvedValue(undefined),
       finish: vi.fn().mockResolvedValue(undefined),
       keep: vi.fn(),
+      extraIds: ['extra-1'],
     };
     const onPreInflightUnknown = vi.fn().mockResolvedValue(undefined);
 
     await settleThrown({
-      outcome,
+      jobId: 'job-1',
+      rowId: 'row-1',
+      detail: { kind: 'refused', status: 404 },
       pending,
       inflightWritten: true,
       onPreInflightUnknown,
     });
 
-    expect(pending[expected]).toHaveBeenCalledTimes(1);
+    expect(pending.dropRecord).toHaveBeenCalledTimes(1);
+    expect(pending.restore).not.toHaveBeenCalled();
+    expect(pending.finish).not.toHaveBeenCalled();
+    expect(pending.keep).not.toHaveBeenCalled();
     expect(onPreInflightUnknown).not.toHaveBeenCalled();
+    expect(mocks.warn).toHaveBeenCalledWith(
+      { jobId: 'job-1', rowId: 'row-1', status: 404, extraIds: ['extra-1'] },
+      'Reroll dropped a record: the gateway refuses its abort for good; extra messages left untouched'
+    );
   });
 
   it('awaits an async pending.keep callback before resolving', async () => {
     let releaseKeep: () => void = () => undefined;
     const pending = {
       restore: vi.fn().mockResolvedValue(true),
+      dropRecord: vi.fn().mockResolvedValue(undefined),
       finish: vi.fn().mockResolvedValue(undefined),
       keep: vi.fn(
         () =>
@@ -776,11 +978,14 @@ describe('settleThrown', () => {
             releaseKeep = resolve;
           })
       ),
+      extraIds: [],
     };
     let done = false;
 
     const run = settleThrown({
-      outcome: 'unknown',
+      jobId: 'job-1',
+      rowId: 'row-1',
+      detail: { kind: 'unknown' },
       pending,
       inflightWritten: false,
       onPreInflightUnknown: vi.fn().mockResolvedValue(undefined),
@@ -820,7 +1025,7 @@ describe('createTrackedAbortHelpers', () => {
     mocks.writeInflightIfAbsent.mockResolvedValue(true);
     mocks.abortRerollAssistantMessage.mockResolvedValue({
       ok: true,
-      data: { removedMemories: 1, committed: false },
+      data: { removedMemories: 1, committed: false, oldRowLive: true, oldRowContentDigest: null },
     });
   });
 
@@ -849,7 +1054,11 @@ describe('createTrackedAbortHelpers', () => {
     });
 
     expect(helpers.hasReportedMemory).toBe(true);
-    await expect(helpers.abort()).resolves.toBe('aborted');
+    await expect(helpers.abort()).resolves.toEqual({
+      kind: 'aborted',
+      oldRowLive: true,
+      oldRowContentDigest: null,
+    });
     expect(mocks.abortRerollAssistantMessage).toHaveBeenCalledWith('222', {
       rowId: 'row-1',
       attemptId: 'attempt-1',
@@ -874,6 +1083,50 @@ describe('createTrackedAbortHelpers', () => {
     await helpers.abortAndReply('failed');
     expect(mocks.writeInflightIfAbsent).toHaveBeenCalledTimes(1);
     expect(mocks.handOffToRecovery).toHaveBeenCalledWith({ client, redis }, 'job-1');
+    expect(mocks.replySpecSafe).toHaveBeenCalledTimes(1);
+  });
+
+  it('abortAndReply drops directly and logs warning without handing off to recovery when abort returns 404', async () => {
+    const ctx = {
+      kind: 'reroll',
+      interaction: { user: { id: 'clicker' }, client },
+      channel: { id: 'chan-1' },
+      rowId: 'row-1',
+      attemptId: 'attempt-1',
+      preflight: {
+        discordMessageIds: ['222'],
+        memoryPlan: { kind: 'remove', memoryIds: ['old-mem'], pendingIds: [] },
+      },
+    } as unknown as RerollJobContext;
+    const result = {
+      metadata: { rerollMemory: { memoryIds: ['new-mem'], pendingIds: ['new-pend'] } },
+    } as unknown as LLMGenerationResult;
+    const helpers = createTrackedAbortHelpers({
+      jobId: 'job-1',
+      ctx,
+      result,
+      userClient: { abortRerollAssistantMessage: mocks.abortRerollAssistantMessage } as never,
+      deps: { redis },
+    });
+    mocks.abortRerollAssistantMessage.mockResolvedValue({
+      ok: false,
+      status: 404,
+      error: 'gone',
+      kind: 'http',
+    });
+    const dropRecord = vi.fn().mockResolvedValue(undefined);
+    const keep = vi.fn();
+
+    await helpers.abortAndReply('failed', { dropRecord, keep });
+
+    expect(dropRecord).toHaveBeenCalledTimes(1);
+    expect(keep).not.toHaveBeenCalled();
+    expect(mocks.writeInflightIfAbsent).not.toHaveBeenCalled();
+    expect(mocks.handOffToRecovery).not.toHaveBeenCalled();
+    expect(mocks.warn).toHaveBeenCalledWith(
+      { jobId: 'job-1', rowId: 'row-1', status: 404, extraIds: [] },
+      'Reroll dropped a record: the gateway refuses its abort for good; extra messages left untouched'
+    );
     expect(mocks.replySpecSafe).toHaveBeenCalledTimes(1);
   });
 });
@@ -956,5 +1209,28 @@ describe('settleUnknownRerollJob', () => {
 
     expect(mocks.writeInflightIfAbsent).toHaveBeenCalledTimes(1);
     expect(mocks.handOffToRecovery).toHaveBeenCalledWith({ client: okClient, redis }, 'job-1');
+  });
+
+  it('does not persist an abort-only record or hand off to recovery when abort returns 404', async () => {
+    mocks.abortRerollAssistantMessage.mockResolvedValue({
+      ok: false,
+      status: 404,
+      error: 'gone',
+      kind: 'http',
+    });
+    const okClient = {
+      users: { fetch: vi.fn().mockResolvedValue({ id: 'clicker' }) },
+    } as unknown as Client;
+
+    await settleUnknownRerollJob({
+      jobId: 'job-1',
+      record: jobRecord,
+      result,
+      client: okClient,
+      redis,
+    });
+
+    expect(mocks.writeInflightIfAbsent).not.toHaveBeenCalled();
+    expect(mocks.handOffToRecovery).not.toHaveBeenCalled();
   });
 });

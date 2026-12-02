@@ -701,6 +701,108 @@ describe('reroll assistant reply (component, PGLite)', () => {
       expect(status).toHaveBeenCalledWith(409);
       expect(await snapshot()).toEqual(before);
     });
+
+    describe('revive owner scope on body-ids fallback', () => {
+      const ownerDeletedId = '7c1e9b55-0000-4000-8000-00000000a211';
+      const otherDeletedId = '7c1e9b55-0000-4000-8000-00000000a212';
+      const nullPersonaDeletedId = '7c1e9b55-0000-4000-8000-00000000a213';
+
+      it('unvouched body-ids fallback revives only the owner persona memory, leaving other-owner and null-persona memories deleted', async () => {
+        await prisma.memory.createMany({
+          data: [
+            {
+              id: ownerDeletedId,
+              personaId: OWNER_PERSONA,
+              personalityId: PERSONALITY_A,
+              content: '{user}: hi\n{assistant}: NEW-OWNER',
+              messageIds: [TRIGGER_DISCORD_ID],
+              senders: ['rerolluser'],
+              visibility: 'deleted',
+            },
+            {
+              id: otherDeletedId,
+              personaId: OTHER_PERSONA,
+              personalityId: PERSONALITY_A,
+              content: '{user}: hi\n{assistant}: NEW-OTHER',
+              messageIds: [TRIGGER_DISCORD_ID],
+              senders: ['otherroll'],
+              visibility: 'deleted',
+            },
+            {
+              id: nullPersonaDeletedId,
+              personaId: null,
+              personalityId: PERSONALITY_A,
+              content: '{user}: hi\n{assistant}: NEW-NULL',
+              messageIds: [TRIGGER_DISCORD_ID],
+              senders: ['system'],
+              visibility: 'deleted',
+            },
+          ],
+        });
+
+        const { status } = await commit(
+          commitBody({ newMemoryIds: [ownerDeletedId, otherDeletedId, nullPersonaDeletedId] })
+        );
+
+        expect(status).not.toHaveBeenCalledWith(409);
+        expect(await visibility(ownerDeletedId)).toBe('normal');
+        expect(await visibility(otherDeletedId)).toBe('deleted');
+        expect(await visibility(nullPersonaDeletedId)).toBe('deleted');
+        expect(await visibility(MEMORY_A)).toBe('deleted');
+      });
+
+      it('vouched job_results revives both owner and other-owner deleted memories on the same personality', async () => {
+        await prisma.memory.createMany({
+          data: [
+            {
+              id: ownerDeletedId,
+              personaId: OWNER_PERSONA,
+              personalityId: PERSONALITY_A,
+              content: '{user}: hi\n{assistant}: NEW-OWNER',
+              messageIds: [TRIGGER_DISCORD_ID],
+              senders: ['rerolluser'],
+              visibility: 'deleted',
+            },
+            {
+              id: otherDeletedId,
+              personaId: OTHER_PERSONA,
+              personalityId: PERSONALITY_A,
+              content: '{user}: hi\n{assistant}: NEW-OTHER',
+              messageIds: [TRIGGER_DISCORD_ID],
+              senders: ['otherroll'],
+              visibility: 'deleted',
+            },
+          ],
+        });
+        await prisma.jobResult.create({
+          data: {
+            jobId: 'job-1',
+            requestId: 'req-job-1',
+            status: 'PENDING_DELIVERY',
+            completedAt: new Date(),
+            result: {
+              requestId: 'req-job-1',
+              success: true,
+              metadata: {
+                rerollMemory: {
+                  rowId: REPLY_A_ROW,
+                  attemptId: 'attempt-1',
+                  memoryIds: [ownerDeletedId, otherDeletedId],
+                  pendingIds: [],
+                },
+              },
+            },
+          },
+        });
+
+        const { status } = await commit(commitBody());
+
+        expect(status).not.toHaveBeenCalledWith(409);
+        expect(await visibility(ownerDeletedId)).toBe('normal');
+        expect(await visibility(otherDeletedId)).toBe('normal');
+        expect(await visibility(MEMORY_A)).toBe('deleted');
+      });
+    });
   });
 
   describe('reroll abort', () => {

@@ -168,7 +168,7 @@ beforeEach(() => {
   mocks.appendInflightExtra.mockResolvedValue(true);
   mocks.deleteInflight.mockResolvedValue(true);
   mocks.resolveTarget.mockResolvedValue({ target: {}, dmPrefix: '' });
-  mocks.beginEdit.mockResolvedValue({ ok: true, messageIds: OLD_IDS, partial: false });
+  mocks.beginEdit.mockResolvedValue({ ok: true, messageIds: OLD_IDS, partial: false, extras: [] });
   mocks.finishEdit.mockResolvedValue({ ok: true, survivorIds: [] });
   mocks.restoreEdit.mockResolvedValue(true);
   mocks.takeRerollJob.mockResolvedValue(null);
@@ -212,7 +212,7 @@ describe('handleRerollJobResult', () => {
   });
 
   it('replies with the partial variant when some chunks could not be updated', async () => {
-    mocks.beginEdit.mockResolvedValue({ ok: true, messageIds: OLD_IDS, partial: true });
+    mocks.beginEdit.mockResolvedValue({ ok: true, messageIds: OLD_IDS, partial: true, extras: [] });
 
     await handleRerollJobResult('job-1', makeResult(), makeCtx(), { redis });
 
@@ -884,7 +884,7 @@ describe('commit refusals, restore and the post-commit phase', () => {
         });
         mocks.beginEdit.mockImplementation(async () => {
           order.push('begin');
-          return { ok: true, messageIds: OLD_IDS, partial: false };
+          return { ok: true, messageIds: OLD_IDS, partial: false, extras: [] };
         });
 
         await handleRerollJobResult('job-1', makeResult(), makeCtx(), { redis });
@@ -943,7 +943,7 @@ describe('commit refusals, restore and the post-commit phase', () => {
         const seen: number[] = [];
         mocks.beginEdit.mockImplementation(async () => {
           seen.push(mocks.deleteJob.mock.calls.length);
-          return { ok: true, messageIds: OLD_IDS, partial: false };
+          return { ok: true, messageIds: OLD_IDS, partial: false, extras: [] };
         });
 
         await handleRerollJobResult('job-1', makeResult(), makeCtx(), { redis });
@@ -965,7 +965,7 @@ describe('the restart record (reroll:inflight)', () => {
     });
     mocks.beginEdit.mockImplementation(async () => {
       order.push('begin');
-      return { ok: true, messageIds: OLD_IDS, partial: false };
+      return { ok: true, messageIds: OLD_IDS, partial: false, extras: [] };
     });
 
     await handleRerollJobResult('job-1', makeResult(), makeCtx(), { redis });
@@ -1027,7 +1027,7 @@ describe('the restart record (reroll:inflight)', () => {
     });
     mocks.beginEdit.mockImplementation(async () => {
       order.push('begin');
-      return { ok: true, messageIds: OLD_IDS, partial: true };
+      return { ok: true, messageIds: OLD_IDS, partial: true, extras: [] };
     });
     mocks.commit.mockImplementation(async () => {
       order.push('commit');
@@ -1250,7 +1250,7 @@ describe('voice regeneration wiring', () => {
   });
 
   it('reports a reply without audio and a partial edit as such (the follow-up decides to skip)', async () => {
-    mocks.beginEdit.mockResolvedValue({ ok: true, messageIds: OLD_IDS, partial: true });
+    mocks.beginEdit.mockResolvedValue({ ok: true, messageIds: OLD_IDS, partial: true, extras: [] });
 
     await handleRerollJobResult('job-1', makeResult(), makeCtx(), { redis });
 
@@ -1626,7 +1626,12 @@ describe('abort-only recovery handoff on pre-writeInflight unknown abort', () =>
         onExtraSent?: (id: string) => Promise<void>
       ) => {
         await onExtraSent?.('extra-1');
-        return { ok: true, messageIds: [...OLD_IDS, 'extra-1'], partial: false };
+        return {
+          ok: true,
+          messageIds: [...OLD_IDS, 'extra-1'],
+          partial: false,
+          extras: [{ id: 'extra-1' }],
+        };
       }
     );
 
@@ -1634,5 +1639,49 @@ describe('abort-only recovery handoff on pre-writeInflight unknown abort', () =>
 
     expect(mocks.deleteInflight).toHaveBeenCalledWith(redis, 'job-1');
     expect(mocks.writeInflightIfAbsent).not.toHaveBeenCalled();
+  });
+
+  it('failed commit (503) + 404 abort drops the in-flight Redis record and never calls handOffToRecovery', async () => {
+    mocks.commit.mockResolvedValue({ ok: false, status: 503, error: 'down', kind: 'http' });
+    mocks.abort.mockResolvedValue({ ok: false, status: 404, error: 'gone', kind: 'http' });
+
+    await handleRerollJobResult('job-1', makeResult(), makeCtx(), { redis });
+
+    expect(mocks.deleteInflight).toHaveBeenCalledWith(redis, 'job-1');
+    expect(mocks.handOff).not.toHaveBeenCalled();
+    expect(mocks.writeInflightIfAbsent).not.toHaveBeenCalled();
+    expect(mocks.restoreEdit).not.toHaveBeenCalled();
+    expect(mocks.finishEdit).not.toHaveBeenCalled();
+    expect(lastReplyText()).toContain(SAVE_FAILED_MESSAGE);
+    expect(mocks.releaseRerollGuard).toHaveBeenCalledWith(redis, 'row-1', 'attempt-1');
+  });
+
+  it('definite commit refusal (409) + restored + 404 abort drops the in-flight Redis record and never calls handOffToRecovery', async () => {
+    mocks.commit.mockResolvedValue({
+      ok: false,
+      status: 409,
+      error: 'conflict',
+      kind: 'http',
+      code: API_ERROR_SUBCODE.ROW_CHANGED,
+    });
+    mocks.restoreEdit.mockResolvedValue(true);
+    mocks.abort.mockResolvedValue({ ok: false, status: 404, error: 'gone', kind: 'http' });
+
+    await handleRerollJobResult('job-1', makeResult(), makeCtx(), { redis });
+
+    expect(mocks.deleteInflight).toHaveBeenCalledWith(redis, 'job-1');
+    expect(mocks.handOff).not.toHaveBeenCalled();
+    expect(lastReplyText()).toContain(RESTORED_MESSAGE);
+  });
+
+  it('failed generation with reported memory + 404 abort never writes abort-only or hands off to recovery', async () => {
+    const failed = makeResult({ success: false, content: '', error: 'boom' } as never);
+    mocks.abort.mockResolvedValue({ ok: false, status: 404, error: 'gone', kind: 'http' });
+
+    await handleRerollJobResult('job-1', failed, makeCtx(), { redis });
+
+    expect(mocks.abort).toHaveBeenCalledTimes(1);
+    expect(mocks.writeInflightIfAbsent).not.toHaveBeenCalled();
+    expect(mocks.handOff).not.toHaveBeenCalled();
   });
 });

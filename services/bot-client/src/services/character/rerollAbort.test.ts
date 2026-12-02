@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
-  abortReroll,
   abortRerollDetailed,
   abortThenDrop,
   isDefiniteRefusal,
   type AbortArgs,
+  type AbortDetail,
 } from './rerollAbort.js';
 
 const mocks = vi.hoisted(() => ({ abort: vi.fn(), warn: vi.fn() }));
@@ -30,15 +30,18 @@ const args = {
   newPendingIds: ['new-pending'],
 } as unknown as AbortArgs;
 
-describe('abortReroll', () => {
+describe('abortRerollDetailed', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
   it('sends the job id beside the attempt and the fallback ids, keyed by the route key', async () => {
-    mocks.abort.mockResolvedValue({ ok: true, data: { removedMemories: 1, committed: false } });
+    mocks.abort.mockResolvedValue({
+      ok: true,
+      data: { removedMemories: 1, committed: false, oldRowLive: true, oldRowContentDigest: null },
+    });
 
-    await abortReroll(args);
+    await abortRerollDetailed(args);
 
     expect(mocks.abort).toHaveBeenCalledWith('222', {
       rowId: 'row-1',
@@ -48,43 +51,6 @@ describe('abortReroll', () => {
       newPendingIds: ['new-pending'],
       keepMemoryIds: ['old-mem'],
     });
-  });
-
-  it.each([
-    [true, 'committed'],
-    [false, 'aborted'],
-  ])('answers %s from the gateway as %s', async (committed, outcome) => {
-    mocks.abort.mockResolvedValue({ ok: true, data: { removedMemories: 0, committed } });
-
-    await expect(abortReroll(args)).resolves.toBe(outcome);
-  });
-
-  it('answers unknown, logging ids only, when the gateway refuses', async () => {
-    mocks.abort.mockResolvedValue({ ok: false, status: 503, error: 'x', kind: 'http' });
-
-    await expect(abortReroll(args)).resolves.toBe('unknown');
-    expect(mocks.warn).toHaveBeenCalledWith(
-      { jobId: 'job-1', rowId: 'row-1', status: 503 },
-      expect.any(String)
-    );
-  });
-
-  it('answers unknown, never throwing, when the call itself fails', async () => {
-    mocks.abort.mockRejectedValue(new Error('down'));
-
-    await expect(abortReroll(args)).resolves.toBe('unknown');
-  });
-
-  it('answers unknown to the live handlers for a definite refusal too (only recovery tells them apart)', async () => {
-    mocks.abort.mockResolvedValue({ ok: false, status: 404, error: 'x', kind: 'http' });
-
-    await expect(abortReroll(args)).resolves.toBe('unknown');
-  });
-});
-
-describe('abortRerollDetailed', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
   });
 
   it('carries the old row state the gateway reported with an aborted answer', async () => {
@@ -118,10 +84,24 @@ describe('abortRerollDetailed', () => {
     mocks.abort.mockResolvedValue({ ok: false, status, error: 'x', kind: 'http' });
 
     await expect(abortRerollDetailed(args)).resolves.toEqual({ kind: 'refused', status });
+    expect(mocks.warn).toHaveBeenCalledWith(
+      { jobId: 'job-1', rowId: 'row-1', status },
+      expect.any(String)
+    );
   });
 
   it.each([408, 429, 500, 503])('answers unknown for a possibly transient %i', async status => {
     mocks.abort.mockResolvedValue({ ok: false, status, error: 'x', kind: 'http' });
+
+    await expect(abortRerollDetailed(args)).resolves.toEqual({ kind: 'unknown' });
+    expect(mocks.warn).toHaveBeenCalledWith(
+      { jobId: 'job-1', rowId: 'row-1', status },
+      expect.any(String)
+    );
+  });
+
+  it('answers unknown, never throwing, when the call itself fails', async () => {
+    mocks.abort.mockRejectedValue(new Error('down'));
 
     await expect(abortRerollDetailed(args)).resolves.toEqual({ kind: 'unknown' });
   });
@@ -142,32 +122,52 @@ describe('isDefiniteRefusal', () => {
 });
 
 describe('abortThenDrop', () => {
-  it.each([['aborted'], ['committed']] as const)(
+  it.each([
+    ['aborted', { kind: 'aborted', oldRowLive: true, oldRowContentDigest: null }],
+    ['committed', { kind: 'committed' }],
+  ] as [string, AbortDetail][])(
     'drops the record after an abort that answered %s',
-    async outcome => {
+    async (_label, detail) => {
       const drop = vi.fn().mockResolvedValue(undefined);
-
       const keep = vi.fn();
+      const onRefused = vi.fn();
 
-      await abortThenDrop(async () => outcome, drop, keep);
+      await abortThenDrop(async () => detail, drop, keep, onRefused);
 
       expect(drop).toHaveBeenCalledTimes(1);
       expect(keep).not.toHaveBeenCalled();
+      expect(onRefused).not.toHaveBeenCalled();
     }
   );
 
   it('keeps the record, handed to recovery, when the abort could not answer', async () => {
     const drop = vi.fn().mockResolvedValue(undefined);
     const keep = vi.fn();
+    const onRefused = vi.fn();
 
-    await abortThenDrop(async () => 'unknown', drop, keep);
+    await abortThenDrop(async () => ({ kind: 'unknown' }), drop, keep, onRefused);
 
     expect(drop).not.toHaveBeenCalled();
     expect(keep).toHaveBeenCalledTimes(1);
+    expect(onRefused).not.toHaveBeenCalled();
+  });
+
+  it('invokes onRefused and drops the record directly without handing to recovery on a definite refusal', async () => {
+    const drop = vi.fn().mockResolvedValue(undefined);
+    const keep = vi.fn();
+    const onRefused = vi.fn();
+
+    await abortThenDrop(async () => ({ kind: 'refused', status: 404 }), drop, keep, onRefused);
+
+    expect(onRefused).toHaveBeenCalledWith(404);
+    expect(drop).toHaveBeenCalledTimes(1);
+    expect(keep).not.toHaveBeenCalled();
   });
 
   it('runs the abort when there is no record to drop', async () => {
-    const abort = vi.fn().mockResolvedValue('aborted');
+    const abort = vi
+      .fn()
+      .mockResolvedValue({ kind: 'aborted', oldRowLive: true, oldRowContentDigest: null });
 
     await abortThenDrop(abort, undefined);
 
