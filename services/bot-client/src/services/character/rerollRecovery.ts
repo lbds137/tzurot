@@ -35,7 +35,7 @@ import type { Redis } from 'ioredis';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { clientsForUser } from '../../utils/gatewayClients.js';
 import { abortRerollDetailed } from './rerollAbort.js';
-import { claimRerollGuardFor, releaseRerollGuard } from './rerollGuard.js';
+import { claimRerollGuardFor, getRerollGuardHolder, releaseRerollGuard } from './rerollGuard.js';
 import {
   REROLL_BOOT_ID,
   REROLL_INFLIGHT_MIN_AGE_MS,
@@ -122,7 +122,11 @@ async function attempt(
     // the row (guard held by someone else) must not race them.
     const claim = await claimRerollGuardFor(deps.redis, rowId, record.attemptId);
     if (claim === 'held') {
-      logger.warn({ jobId, rowId }, 'Reroll recovery found the row guard held by another attempt');
+      const holder = await getRerollGuardHolder(deps.redis, rowId).catch(() => null);
+      logger.warn(
+        { jobId, rowId, holder },
+        'Reroll recovery found the row guard held by another attempt'
+      );
       return 'held';
     }
     guard.acquired = claim === 'acquired';

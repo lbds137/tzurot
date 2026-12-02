@@ -499,7 +499,7 @@ describe('repairDiscord', () => {
     expect(verdict).toBe('settled');
     await vi.waitFor(() => {
       expect(mocks.warn).toHaveBeenCalledWith(
-        { jobId: 'job-1', rowId: 'row-1' },
+        { jobId: 'job-1', rowId: 'row-1', source: 'recovery' },
         'Reroll recovery TTS regeneration failed; new text stands'
       );
     });
@@ -521,7 +521,7 @@ describe('repairDiscord', () => {
     expect(verdict).toBe('settled');
     await vi.waitFor(() => {
       expect(mocks.warn).toHaveBeenCalledWith(
-        { err: expect.any(Error), jobId: 'job-1', rowId: 'row-1' },
+        { err: expect.any(Error), jobId: 'job-1', rowId: 'row-1', source: 'recovery' },
         'Reroll recovery TTS regeneration follow-up failed'
       );
     });

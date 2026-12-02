@@ -11,10 +11,10 @@ import type { Redis } from 'ioredis';
 import type { LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import {
-  abortReroll,
+  abortRerollDetailed,
   abortThenDrop,
   isDefiniteRefusal,
-  type AbortOutcome,
+  type AbortDetail,
 } from '../services/character/rerollAbort.js';
 import type { RerollJobRecord } from '../services/character/rerollGuard.js';
 import {
@@ -45,6 +45,18 @@ import { reportedMemory } from './rerollCommitBody.js';
 
 // Deliberately shared with rerollResultHandler.ts so log queries stay continuous across the split.
 const logger = createLogger('reroll-result-handler');
+
+function logRefusedAbortDrop(
+  jobId: string,
+  rowId: string,
+  status: number,
+  extraIds: string[]
+): void {
+  logger.warn(
+    { jobId, rowId, status, extraIds },
+    'Reroll dropped a record: the gateway refuses its abort for good; extra messages left untouched'
+  );
+}
 
 /** Planned memory ids from a preflight that an abort must leave intact. */
 export function plannedMemoryIds(preflight: RerollPreflight): string[] {
@@ -96,7 +108,7 @@ export interface TrackedAbortHelpersArgs {
 
 export interface TrackedAbortHelpers {
   hasReportedMemory: boolean;
-  abort: () => Promise<AbortOutcome>;
+  abort: () => Promise<AbortDetail>;
   persistAbortOnly: () => Promise<void>;
   abortAndReply: (message: string, record?: FailedEditSettlement) => Promise<void>;
 }
@@ -109,8 +121,8 @@ export function createTrackedAbortHelpers(args: TrackedAbortHelpersArgs): Tracke
   const keepMemoryIds = plannedMemoryIds(preflight);
   const { newMemoryIds, newPendingIds } = reportedMemory(result);
 
-  const abort = (): Promise<AbortOutcome> =>
-    abortReroll({
+  const abort = (): Promise<AbortDetail> =>
+    abortRerollDetailed({
       jobId,
       userClient,
       routeKey,
@@ -143,7 +155,9 @@ export function createTrackedAbortHelpers(args: TrackedAbortHelpersArgs): Tracke
     abort,
     persistAbortOnly,
     abortAndReply: async (message: string, record?: FailedEditSettlement): Promise<void> => {
-      await abortThenDrop(abort, record?.dropRecord, record?.keep ?? persistAbortOnly);
+      await abortThenDrop(abort, record?.dropRecord, record?.keep ?? persistAbortOnly, status =>
+        logRefusedAbortDrop(jobId, rowId, status, [])
+      );
       await replySpecSafe(interaction, CATALOG.error.validation(message));
     },
   };
@@ -160,7 +174,8 @@ export interface SettleUnknownJobArgs {
 
 /**
  * Abort an untracked reroll job's memories; if the actor cannot be fetched or
- * the abort answers `unknown`, hand an abort-only record to recovery.
+ * the abort answers `unknown`, hand an abort-only record to recovery. A
+ * definite refusal (`refused`) is not handed off.
  */
 export async function settleUnknownRerollJob(args: SettleUnknownJobArgs): Promise<void> {
   const { jobId, record, result, client, redis, schedule } = args;
@@ -169,10 +184,10 @@ export async function settleUnknownRerollJob(args: SettleUnknownJobArgs): Promis
     logger.warn({ err, jobId, rowId: record.rowId }, 'Reroll actor could not be fetched');
     return null;
   });
-  const outcome: AbortOutcome =
+  const detail: AbortDetail =
     actor === null
-      ? 'unknown'
-      : await abortReroll({
+      ? { kind: 'unknown' }
+      : await abortRerollDetailed({
           jobId,
           userClient: clientsForUser(actor).userClient,
           routeKey: record.routeKey,
@@ -182,7 +197,7 @@ export async function settleUnknownRerollJob(args: SettleUnknownJobArgs): Promis
           newMemoryIds,
           newPendingIds,
         });
-  if (outcome === 'unknown') {
+  if (detail.kind === 'unknown') {
     await handOffAbortOnly({
       redis,
       client,
@@ -202,8 +217,11 @@ export async function settleUnknownRerollJob(args: SettleUnknownJobArgs): Promis
 }
 
 export interface SettleCommitArgs {
+  jobId: string;
+  rowId: string;
+  extraIds: string[];
   status: number;
-  abort: () => Promise<AbortOutcome>;
+  abort: () => Promise<AbortDetail>;
   restore: (deferRecordDelete?: boolean) => Promise<boolean>;
   dropRecord: () => Promise<void>;
   /** Hand the kept record to recovery when the abort could not settle the commit. */
@@ -215,61 +233,73 @@ export interface SettleCommitArgs {
   restoredMessage: string;
 }
 
+async function settleAmbiguousCommit(args: SettleCommitArgs): Promise<boolean> {
+  const { jobId, rowId, extraIds, abort, restore, dropRecord, keep, interaction } = args;
+  const detail = await abort();
+  if (detail.kind === 'committed') {
+    return true;
+  }
+  if (detail.kind === 'unknown') {
+    await keep();
+    await replySpecSafe(interaction, CATALOG.error.validation(args.saveFailedMessage));
+    return false;
+  }
+  if (detail.kind === 'refused') {
+    logRefusedAbortDrop(jobId, rowId, detail.status, extraIds);
+    await dropRecord();
+    await replySpecSafe(interaction, CATALOG.error.validation(args.saveFailedMessage));
+    return false;
+  }
+  const restored = await restore(false);
+  await replySpecSafe(
+    interaction,
+    CATALOG.error.validation(restored ? args.restoredMessage : args.saveFailedMessage)
+  );
+  return false;
+}
+
 /**
  * After a failed commit: true when the commit turns out to have landed (the
  * caller carries on to phase 2 and the success reply), false when the failure
  * was settled here with a reply. A definite refusal is treated as unlanded, so
  * the old text is restored first and the abort follows; anything else may have
- * landed, and the abort (which locks the row against the commit) says which.
+ * landed, and the abort (which locks the row against the commit) says which. A
+ * definite refusal on the abort drops the record directly instead of handing it
+ * to recovery.
  */
 export async function settleFailedCommit(args: SettleCommitArgs): Promise<boolean> {
-  const {
-    status,
-    abort,
-    restore,
-    dropRecord,
-    keep,
-    keepAbortOnly,
-    interaction,
-    saveFailedMessage,
-    restoredMessage,
-  } = args;
-  const definite = isDefiniteRefusal(status);
-  const outcome: AbortOutcome = definite ? 'aborted' : await abort();
-  if (outcome === 'committed') {
-    return true;
+  if (!isDefiniteRefusal(args.status)) {
+    return settleAmbiguousCommit(args);
   }
-  if (outcome === 'unknown') {
-    await keep();
-    await replySpecSafe(interaction, CATALOG.error.validation(saveFailedMessage));
-    return false;
-  }
+  const { jobId, rowId, extraIds, abort, restore, dropRecord, keepAbortOnly, interaction } = args;
   // A definite refusal still owes its abort: the record outlives restore so a
   // crash between restore and abort leaves recovery to run the abort.
-  const restored = await restore(definite);
-  if (definite) {
-    const abortOutcome = await abort();
-    if (restored && abortOutcome === 'unknown') {
-      await keepAbortOnly();
-    } else if (restored) {
-      await dropRecord();
-    }
+  const restored = await restore(true);
+  const abortDetail = await abort();
+  if (abortDetail.kind === 'refused') {
+    logRefusedAbortDrop(jobId, rowId, abortDetail.status, restored ? [] : extraIds);
+    await dropRecord();
+  } else if (restored && abortDetail.kind === 'unknown') {
+    await keepAbortOnly();
+  } else if (restored) {
+    await dropRecord();
   }
   await replySpecSafe(
     interaction,
-    CATALOG.error.validation(restored ? restoredMessage : saveFailedMessage)
+    CATALOG.error.validation(restored ? args.restoredMessage : args.saveFailedMessage)
   );
   return false;
 }
 
 export interface PendingEditSettlement {
   restore: (deferRecordDelete?: boolean) => Promise<boolean>;
+  dropRecord: () => Promise<void>;
   finish: () => Promise<void>;
   keep: () => void | Promise<void>;
+  extraIds: string[];
 }
 
 export interface AppliedEditSettlement extends PendingEditSettlement {
-  dropRecord: () => Promise<void>;
   keepAbortOnly: () => Promise<void>;
 }
 
@@ -364,6 +394,9 @@ export function buildAppliedEditSettlement(args: AppliedEditSettlementArgs): App
     if (stored) {
       const deleted = await deleteInflight(redis, jobId);
       if (!deleted) {
+        // Acts as a tombstone with no live consumer until the next boot: this
+        // boot's periodic rescan skips its own `bootId` and no `handOff` is
+        // scheduled here.
         const downgraded = await writeInflight(redis, toAbortOnlyInflightRecord(inflight));
         if (!downgraded) {
           logger.warn(
@@ -382,33 +415,45 @@ export function buildAppliedEditSettlement(args: AppliedEditSettlementArgs): App
       );
     }
   };
-  return { restore, dropRecord, finish, keep, keepAbortOnly };
+  return {
+    restore,
+    dropRecord,
+    finish,
+    keep,
+    keepAbortOnly,
+    extraIds: applied.extras.map(m => m.id),
+  };
 }
 
 export interface SettleThrownArgs {
-  outcome: AbortOutcome;
+  jobId: string;
+  rowId: string;
+  detail: AbortDetail;
   pending: PendingEditSettlement | null;
   inflightWritten: boolean;
   onPreInflightUnknown: () => Promise<void>;
 }
 
 /**
- * After a throw mid-delivery: reconcile Discord when an edit completed, or
- * persist an abort-only record when no full in-flight record was stored and
- * the abort answered `unknown`.
+ * After a throw mid-delivery: reconcile Discord when an edit completed, drop
+ * directly on a definite abort refusal, or persist an abort-only record when no
+ * full in-flight record was stored and the abort answered `unknown`.
  */
 export async function settleThrown(args: SettleThrownArgs): Promise<void> {
-  const { outcome, pending, inflightWritten, onPreInflightUnknown } = args;
+  const { jobId, rowId, detail, pending, inflightWritten, onPreInflightUnknown } = args;
   if (pending === null) {
-    if (!inflightWritten && outcome === 'unknown') {
+    if (!inflightWritten && detail.kind === 'unknown') {
       await onPreInflightUnknown();
     }
     return;
   }
-  if (outcome === 'aborted') {
+  if (detail.kind === 'aborted') {
     await pending.restore();
-  } else if (outcome === 'committed') {
+  } else if (detail.kind === 'committed') {
     await pending.finish();
+  } else if (detail.kind === 'refused') {
+    logRefusedAbortDrop(jobId, rowId, detail.status, pending.extraIds);
+    await pending.dropRecord();
   } else {
     await pending.keep();
   }

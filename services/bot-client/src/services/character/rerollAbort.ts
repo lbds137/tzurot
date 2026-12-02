@@ -11,9 +11,6 @@ import type { clientsForUser } from '../../utils/gatewayClients.js';
 
 const logger = createLogger('reroll-abort');
 
-/** What an abort learned: the commit landed, the attempt can never land, or the abort itself failed. */
-export type AbortOutcome = 'committed' | 'aborted' | 'unknown';
-
 export interface AbortArgs {
   jobId: string;
   userClient: ReturnType<typeof clientsForUser>['userClient'];
@@ -23,18 +20,6 @@ export interface AbortArgs {
   keepMemoryIds: string[];
   newMemoryIds: string[];
   newPendingIds: string[];
-}
-
-/**
- * Ask the gateway to remove the memories the new reply wrote. Never throws.
- * `committed` when the gateway reports this attempt had already landed (the
- * commit succeeded though its response was lost); `aborted` when it now can
- * never land (the gateway tombstoned it); `unknown` when the abort did not
- * get an answer, so nothing is known about the commit.
- */
-export async function abortReroll(args: AbortArgs): Promise<AbortOutcome> {
-  const detail = await abortRerollDetailed(args);
-  return detail.kind === 'refused' ? 'unknown' : detail.kind;
 }
 
 /**
@@ -54,7 +39,14 @@ export type AbortDetail =
   /** A definite 4xx: retrying cannot change the answer. */
   | { kind: 'refused'; status: number };
 
-/** `abortReroll` with the gateway's whole answer (recovery needs the old row's state and the refusal class). Never throws. */
+/**
+ * Ask the gateway to remove the memories the new reply wrote. Never throws.
+ * `committed` when the gateway reports this attempt had already landed (the
+ * commit succeeded though its response was lost); `aborted` when it can no
+ * longer land (the gateway tombstoned it, carrying the old row's state as read
+ * under its lock); `refused` on a definite 4xx where retrying cannot change the
+ * answer; `unknown` when the abort did not get a definite answer.
+ */
 export async function abortRerollDetailed(args: AbortArgs): Promise<AbortDetail> {
   const { jobId, userClient, routeKey, rowId, attemptId } = args;
   try {
@@ -81,19 +73,26 @@ export async function abortRerollDetailed(args: AbortArgs): Promise<AbortDetail>
 }
 
 /**
- * Abort the attempt, then drop its in-flight record. An abort that could not
- * answer (`unknown`) keeps the record and calls `keep`, which hands it to the
- * recovery retry timer: the periodic rescan skips records this boot wrote, so
- * a kept record that is not handed off would wait for the next restart.
+ * Abort the attempt, then drop its in-flight record. Only an abort that could
+ * not answer (`unknown`) keeps the record and calls `keep`, which hands it to
+ * the recovery retry timer (the periodic rescan skips records this boot wrote,
+ * so a kept record that is not handed off would wait for the next restart). A
+ * definite refusal (`refused`) calls `onRefused` and drops the record directly
+ * without handing off to recovery.
  */
 export async function abortThenDrop(
-  abort: () => Promise<AbortOutcome>,
+  abort: () => Promise<AbortDetail>,
   dropRecord: (() => Promise<void>) | undefined,
-  keep?: () => void | Promise<void>
+  keep?: () => void | Promise<void>,
+  onRefused?: (status: number) => void
 ): Promise<void> {
-  if ((await abort()) === 'unknown') {
+  const detail = await abort();
+  if (detail.kind === 'unknown') {
     await keep?.();
   } else {
+    if (detail.kind === 'refused') {
+      onRefused?.(detail.status);
+    }
     await dropRecord?.();
   }
 }

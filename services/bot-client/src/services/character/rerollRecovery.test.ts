@@ -450,16 +450,35 @@ describe('runRerollRecovery', () => {
   });
 
   describe('the per-row guard', () => {
-    it('held by another attempt: no gateway or Discord call, the record is written back and retried', async () => {
+    it('held by another attempt: no gateway or Discord call, logs holder kind reroll, the record is written back and retried', async () => {
       store.set(GUARD_KEY, 'attempt-2');
 
       const stats = await runRerollRecovery(deps);
 
       expect(mocks.abort).not.toHaveBeenCalled();
       expect(channelsFetch).not.toHaveBeenCalled();
+      expect(mocks.warn).toHaveBeenCalledWith(
+        { jobId: 'job-1', rowId: 'row-1', holder: 'reroll' },
+        'Reroll recovery found the row guard held by another attempt'
+      );
       expect(JSON.parse(store.get(KEY) as string).bootId).toBe('boot-new');
       expect(schedule).toHaveBeenCalledWith(expect.any(Function), RECOVERY_RETRY_DELAYS_MS[0]);
       expect(store.get(GUARD_KEY)).toBe('attempt-2');
+      expect(stats).toEqual(expect.objectContaining({ retrying: 1 }));
+    });
+
+    it('held by an edit lock: logs holder kind edit, writes the record back and retries', async () => {
+      store.set(GUARD_KEY, 'edit:edit-1');
+
+      const stats = await runRerollRecovery(deps);
+
+      expect(mocks.abort).not.toHaveBeenCalled();
+      expect(channelsFetch).not.toHaveBeenCalled();
+      expect(mocks.warn).toHaveBeenCalledWith(
+        { jobId: 'job-1', rowId: 'row-1', holder: 'edit' },
+        'Reroll recovery found the row guard held by another attempt'
+      );
+      expect(store.get(GUARD_KEY)).toBe('edit:edit-1');
       expect(stats).toEqual(expect.objectContaining({ retrying: 1 }));
     });
 

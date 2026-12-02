@@ -170,6 +170,12 @@ export async function commitReroll(args: CommitArgs): Promise<number> {
 export async function sweepAfterCommit(args: CommitArgs): Promise<void> {
   const { prisma, row, body } = args;
   try {
+    // Unvouched fallback `attemptMemoryIds` / `attemptPendingIds` still feed
+    // the keep-lists: `sweepAbandonedAttempts` only deletes memories recorded
+    // in `job_results` for this exact `row.id` on `row.personalityId`, so an
+    // unvouched keep-list can at worst leave an abandoned attempt's memory on
+    // this row live, whereas omitting it on fallback would delete the
+    // committing attempt's deduped memory.
     const swept = await prisma.$transaction(
       tx =>
         sweepAbandonedAttempts(tx, {
