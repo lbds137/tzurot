@@ -192,7 +192,7 @@ counterpart to B1's write side. No processor changes; B1's job flow, gates,
 and raw-SQL write rule are untouched.
 
 **The three joined columns.** `buildSimilaritySearchQuery`
-(`PgvectorQueryBuilder.ts`) and `fetchChunkSiblings`
+(`PgvectorQueryBuilder.ts`) and `fetchChunkSiblingsBatched`
 (`PgvectorSiblingExpander.ts`) both add `assistant_summary`, `summary_status`,
 `summary_prompt_version` to their SELECT lists — two independent hand-written
 queries, so each is pinned by its own SQL-text test rather than sharing a
