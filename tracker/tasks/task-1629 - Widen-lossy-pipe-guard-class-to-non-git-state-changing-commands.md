@@ -4,11 +4,13 @@ title: Widen lossy-pipe-guard class to non-git state-changing commands
 status: To Do
 assignee: []
 created_date: '2026-12-02T17:10:36Z'
+updated_date: '2026-12-02T17:18:37Z'
 labels:
   - area:seyag
   - size:S
   - state:ready
 dependencies: []
+priority: medium
 ordinal: 1614000
 ---
 
