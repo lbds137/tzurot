@@ -1468,5 +1468,37 @@ describe('FactStore (component, PGLite)', () => {
       });
       expect(worldMatches.find(m => m.memoryId === memWorldLeak)?.activeReplacement).toBeNull();
     });
+
+    it('10. stops walking at a forgotten intermediate fact (A -> B(forgotten) -> C(active)) and returns status forgotten with null replacement', async () => {
+      const memId = await seedMemory({ vector: BASIS_VECTOR });
+      const factC = await seedFactWithVector({
+        statement: 'C is active after forgotten intermediate B',
+        vector: BASIS_VECTOR,
+      });
+      const factB = await seedFactWithVector({
+        statement: 'B is forgotten intermediate',
+        vector: BASIS_VECTOR,
+        forgotten: true,
+        supersededAt: '2026-05-02T00:00:00Z',
+        supersededById: factC,
+      });
+      await seedFactWithVector({
+        statement: 'A superseded by forgotten intermediate B',
+        vector: BASIS_VECTOR,
+        supersededAt: '2026-05-01T00:00:00Z',
+        supersededById: factB,
+        sourceMemoryIds: [memId],
+      });
+
+      const matches = await factStore.findEpisodeSupersessions([memId], PERSONA, PERSONALITY);
+
+      expect(matches).toHaveLength(1);
+      expect(matches[0]).toEqual({
+        memoryId: memId,
+        status: 'forgotten',
+        matchSimilarity: expect.closeTo(1, 5),
+        activeReplacement: null,
+      });
+    });
   });
 });

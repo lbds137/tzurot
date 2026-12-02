@@ -77,6 +77,19 @@ describe('episodeSupersessionQuery', () => {
       expect(query.values).toContain(null);
       expect(query.values).toContain(0.6);
     });
+
+    it('stops the recursive walk on any forgotten intermediate node (AND NOT w.curr_forgotten)', () => {
+      const query = buildEpisodeSupersessionQuery(
+        [MEM_1],
+        PERSONA,
+        PERSONALITY,
+        EPISODE_FACT_MATCH_THRESHOLD
+      );
+      const sql = query.strings.join('?');
+      const walkSql = sql.slice(sql.indexOf('walk AS ('), sql.indexOf('terminal AS ('));
+
+      expect(walkSql).toContain('AND NOT w.curr_forgotten');
+    });
   });
 
   describe('mapEpisodeSupersessionRow', () => {
