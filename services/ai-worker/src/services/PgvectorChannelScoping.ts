@@ -50,7 +50,7 @@ function dedupeById(documents: PgvectorMemoryDocument[]): PgvectorMemoryDocument
  * limit while over-fetching (MemoryRetriever) — the caller passes an
  * already-clamped ratio when it has one.
  */
-export function channelBudgetBaseLimit(totalLimit: number, ratio?: number): number {
+export function channelBudgetForLimit(totalLimit: number, ratio?: number): number {
   return Math.max(1, Math.floor(totalLimit * (ratio ?? AI_DEFAULTS.CHANNEL_MEMORY_BUDGET_RATIO)));
 }
 
@@ -115,7 +115,7 @@ export async function waterfallMemoryQuery(
   const channelBudget =
     options.channelBudgetOverride !== undefined
       ? Math.max(1, Math.min(totalLimit, options.channelBudgetOverride))
-      : channelBudgetBaseLimit(totalLimit, channelBudgetRatio);
+      : channelBudgetForLimit(totalLimit, channelBudgetRatio);
 
   logger.debug(
     {

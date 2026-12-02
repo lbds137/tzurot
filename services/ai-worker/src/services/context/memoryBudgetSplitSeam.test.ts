@@ -15,6 +15,24 @@ import { countTextTokens } from '@tzurot/common-types/utils/tokenCounter';
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import type { MemoryDocument } from '../ConversationalRAGTypes.js';
 
+/** Shared fixture personality for the buildVolatilePrefix seam tests. */
+const seamPersonality = {
+  id: 'pers-nova',
+  name: 'Nova',
+  displayName: 'Nova',
+  slug: 'nova',
+  ownerId: 'owner-1',
+  systemPrompt: 'You are Nova.',
+  model: 'test-model',
+  provider: 'openrouter',
+  temperature: 0.7,
+  maxTokens: 1024,
+  contextWindowTokens: 32000,
+  characterInfo: '',
+  personalityTraits: '',
+  voiceEnabled: false,
+} as LoadedPersonality;
+
 // @spec MEM-ARCH-012 — the budget sizes split notes at their rendered size
 describe('MemoryBudgetManager × real MemoryFormatter — split-mode sizing (A4 wiring seam)', () => {
   it('MEM-ARCH-012: counts a split-mode note at its SPLIT body size, not its verbatim pageContent size', () => {
@@ -340,22 +358,7 @@ describe('MemoryBudgetManager × real MemoryFormatter — split-mode sizing (A4 
       // ...yet the replacement still reaches the prompt through <facts>.
       const mergedFacts = mergeSurfacedReplacements([], processed.surfacedReplacements);
       const builder = new PromptBuilder();
-      const personality = {
-        id: 'pers-nova',
-        name: 'Nova',
-        displayName: 'Nova',
-        slug: 'nova',
-        ownerId: 'owner-1',
-        systemPrompt: 'You are Nova.',
-        model: 'test-model',
-        provider: 'openrouter',
-        temperature: 0.7,
-        maxTokens: 1024,
-        contextWindowTokens: 32000,
-        characterInfo: '',
-        personalityTraits: '',
-        voiceEnabled: false,
-      } as LoadedPersonality;
+      const personality = seamPersonality;
       const prefix = builder.buildVolatilePrefix({
         personality,
         context: { userId: 'user-1', activePersonaName: 'Alice' },
@@ -408,22 +411,7 @@ describe('MemoryBudgetManager × real MemoryFormatter — split-mode sizing (A4 
       // matters, because the facts channel was assembled before the budget.
       const mergedFacts = mergeSurfacedReplacements([], processed.surfacedReplacements);
       const builder = new PromptBuilder();
-      const personality = {
-        id: 'pers-nova',
-        name: 'Nova',
-        displayName: 'Nova',
-        slug: 'nova',
-        ownerId: 'owner-1',
-        systemPrompt: 'You are Nova.',
-        model: 'test-model',
-        provider: 'openrouter',
-        temperature: 0.7,
-        maxTokens: 1024,
-        contextWindowTokens: 32000,
-        characterInfo: '',
-        personalityTraits: '',
-        voiceEnabled: false,
-      } as LoadedPersonality;
+      const personality = seamPersonality;
       const prefix = builder.buildVolatilePrefix({
         personality,
         context: { userId: 'user-1', activePersonaName: 'Alice' },
@@ -434,6 +422,129 @@ describe('MemoryBudgetManager × real MemoryFormatter — split-mode sizing (A4 
       expect(prefix).toContain('<fact>Alice quit drinking Monster energy drinks</fact>');
       expect(prefix).toContain('superseded="true"');
       expect(prefix).not.toContain('[Updated since this note:');
+    });
+  });
+
+  // Clean-turn pin for the sibling-placement regroup × the budget's greedy
+  // list order: on a turn with NO supersession matches the regroup still runs
+  // (the matches-empty branch of applyEpisodeSupersessions), moving the
+  // fetched siblings up beside their head BEFORE the budget fills. The
+  // pre-regroup contrast is deliberate: without the regroup the siblings sat
+  // at the list tail and the directly-matched fragments won the budget — a
+  // reviewer-flagged clean-turn prompt-content change that this test
+  // documents as intended (a coherent episode beats scattered fragments).
+  describe('clean turn (no supersession matches) × tight budget', () => {
+    const names = { subjectName: 'Alice', personalityName: 'Nova' };
+
+    /** One matched head + its two fetched siblings, and two unrelated matched fragments. */
+    function buildCleanTurnFixture(): {
+      docs: MemoryDocument[];
+      head: MemoryDocument;
+      sibA: MemoryDocument;
+      sibB: MemoryDocument;
+      m2: MemoryDocument;
+      m3: MemoryDocument;
+    } {
+      const head: MemoryDocument = {
+        pageContent:
+          '{user}: I love Monster energy drinks so much I drink one every single morning without fail\n{assistant}: Noted!',
+        metadata: {
+          id: 'grp-head',
+          score: 0.85,
+          chunkGroupId: 'grp-monster',
+          userTurn:
+            'I love Monster energy drinks so much I drink one every single morning without fail',
+          subjectName: 'Alice',
+          personalityName: 'Nova',
+          archiveRender: { mode: 'split', linkedFacts: [] },
+        },
+      };
+      const sibA: MemoryDocument = {
+        pageContent:
+          '{user}: honestly the taste is the best part of waking up for me every single day\n{assistant}: Understood',
+        metadata: {
+          id: 'grp-sib-a',
+          score: 1.0,
+          chunkGroupId: 'grp-monster',
+          userTurn: 'honestly the taste is the best part of waking up for me every single day',
+          subjectName: 'Alice',
+          personalityName: 'Nova',
+          archiveRender: { mode: 'split', linkedFacts: [] },
+        },
+      };
+      const sibB: MemoryDocument = {
+        pageContent:
+          '{user}: I even keep a backup stash of cans in the fridge for the weekend\n{assistant}: Sure',
+        metadata: {
+          id: 'grp-sib-b',
+          score: 1.0,
+          chunkGroupId: 'grp-monster',
+          userTurn: 'I even keep a backup stash of cans in the fridge for the weekend',
+          subjectName: 'Alice',
+          personalityName: 'Nova',
+          archiveRender: { mode: 'split', linkedFacts: [] },
+        },
+      };
+      const m2: MemoryDocument = {
+        pageContent: '{user}: I have a cat named Miso\n{assistant}: Cute',
+        metadata: {
+          id: 'mem-miso',
+          score: 0.8,
+          userTurn: 'I have a cat named Miso',
+          subjectName: 'Alice',
+          personalityName: 'Nova',
+          archiveRender: { mode: 'split', linkedFacts: [] },
+        },
+      };
+      const m3: MemoryDocument = {
+        pageContent: '{user}: The weather is lovely today\n{assistant}: Nice',
+        metadata: {
+          id: 'mem-weather',
+          score: 0.75,
+          userTurn: 'The weather is lovely today',
+          subjectName: 'Alice',
+          personalityName: 'Nova',
+          archiveRender: { mode: 'split', linkedFacts: [] },
+        },
+      };
+      return { docs: [head, m2, m3, sibA, sibB], head, sibA, sibB, m2, m3 };
+    }
+
+    it('a tight budget keeps the whole chunk-group episode and drops the directly-matched fragments when no supersession matches ran', () => {
+      const { docs, head, sibA, sibB, m2, m3 } = buildCleanTurnFixture();
+
+      // CLEAN turn: the supersession lookup returns nothing, so the
+      // matches-empty branch runs the sibling-placement regroup — the head and
+      // both siblings leave the input tail and sit together at the group's
+      // first-occurrence position before the budget fills.
+      const processed = applyEpisodeSupersessions(docs, [], { scoreThreshold: 0.5, limit: 5 });
+
+      // Budget sized so the head + BOTH siblings fit exactly and the first
+      // unrelated fragment does not — list position, not score, decides.
+      const wrapperOverhead = countTextTokens(getMemoryWrapperOverheadText('split'));
+      const sizeOf = (doc: MemoryDocument): number =>
+        countTextTokens(formatSingleMemory(doc, undefined, names));
+      const groupTokens = sizeOf(head) + sizeOf(sibA) + sizeOf(sibB);
+      // Precondition for the contrast: the two fragments together are smaller
+      // than the two siblings, so under the pre-regroup tail order they DO fit
+      // after the head — only the regroup flips the trade.
+      expect(sizeOf(m2) + sizeOf(m3)).toBeLessThan(sizeOf(sibA) + sizeOf(sibB));
+
+      const manager = new MemoryBudgetManager();
+      const selection = manager.selectMemoriesWithinBudget(
+        processed.memories,
+        wrapperOverhead + groupTokens,
+        undefined,
+        names
+      );
+
+      // The whole episode rides together; the directly-matched fragments are
+      // dropped — the intended trade, not an accident of the input order.
+      expect(selection.selectedMemories.map(m => m.metadata?.id)).toEqual([
+        'grp-head',
+        'grp-sib-a',
+        'grp-sib-b',
+      ]);
     });
   });
 
@@ -487,22 +598,7 @@ describe('MemoryBudgetManager × real MemoryFormatter — split-mode sizing (A4 
     ]);
 
     const builder = new PromptBuilder();
-    const personality = {
-      id: 'pers-nova',
-      name: 'Nova',
-      displayName: 'Nova',
-      slug: 'nova',
-      ownerId: 'owner-1',
-      systemPrompt: 'You are Nova.',
-      model: 'test-model',
-      provider: 'openrouter',
-      temperature: 0.7,
-      maxTokens: 1024,
-      contextWindowTokens: 32000,
-      characterInfo: '',
-      personalityTraits: '',
-      voiceEnabled: false,
-    } as LoadedPersonality;
+    const personality = seamPersonality;
 
     const prefix = builder.buildVolatilePrefix({
       personality,

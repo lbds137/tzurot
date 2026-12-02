@@ -10,7 +10,7 @@
 import { type PgvectorMemoryAdapter } from './PgvectorMemoryAdapter.js';
 import { type MemoryQueryOptions } from './PgvectorTypes.js';
 import { resolveMemoryRetrievalParams } from './episodeSupersession.js';
-import { channelBudgetBaseLimit } from './PgvectorChannelScoping.js';
+import { channelBudgetForLimit } from './PgvectorChannelScoping.js';
 import { AI_DEFAULTS } from '@tzurot/common-types/constants/ai';
 import { type ResolvedConfigOverrides } from '@tzurot/common-types/schemas/api/configOverrides';
 import {
@@ -375,7 +375,7 @@ export class MemoryRetriever {
       ) {
         // Over-fetch: fix the channel pass at the BASE limit's budget (the
         // waterfall's own formula) so the extra slots all go to global backfill.
-        memoryQueryOptions.channelBudgetOverride = channelBudgetBaseLimit(effectiveMemoryLimit);
+        memoryQueryOptions.channelBudgetOverride = channelBudgetForLimit(effectiveMemoryLimit);
       }
       logger.debug(
         {
