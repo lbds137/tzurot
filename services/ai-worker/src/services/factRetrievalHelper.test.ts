@@ -262,6 +262,50 @@ describe('retrieveMemoriesAndFacts (Step-3 wiring)', () => {
     expect(result.facts).toEqual([]);
   });
 
+  it('reads the factsInPromptEnabled kill switch exactly ONCE per turn', async () => {
+    // The flag is captured once at the top of the turn and threaded to both
+    // retrieval paths — if a path re-reads the registry, a mid-turn setting
+    // flip could make the gate disagree with the retrieval it gated.
+    let flagReads = 0;
+    registerSystemSettings({
+      get: (key: string) => {
+        if (key === 'factsInPromptEnabled') {
+          flagReads += 1;
+          return true;
+        }
+        if (key === 'archiveSplitRenderPersonalities') {
+          return [];
+        }
+        return undefined;
+      },
+    } as unknown as SystemSettingsService);
+    const memoryRetriever = {
+      retrieveRelevantMemories: vi.fn().mockResolvedValue({
+        memories: [{ pageContent: 'm1', metadata: {} }],
+        freshModeEnabled: false,
+        personaId: 'persona-7',
+      }),
+      stampRetrievedMemories: vi.fn(),
+    } as unknown as MemoryRetriever;
+    const factRetriever = {
+      retrieveFacts: vi.fn().mockResolvedValue([{ statement: 'likes tea' }]),
+      retrieveEpisodeSupersessions: vi.fn().mockResolvedValue([]),
+    };
+
+    const result = await retrieveMemoriesAndFacts({
+      memoryRetriever,
+      factRetriever: factRetriever as never,
+      personality: { id: 'personality-1' } as never,
+      searchQuery: 'q',
+      context: { userId: 'u1' } as never,
+      configOverrides: undefined,
+      diagnosticCollector: undefined,
+    });
+
+    expect(result.facts).toEqual([{ statement: 'likes tea' }]);
+    expect(flagReads).toBe(1);
+  });
+
   describe('Memory search query logging', () => {
     const searchQuery = 'a distinctive search query for the log-preview pin';
 
