@@ -282,6 +282,13 @@ async function stampArchiveRenderMode(
   enqueueSummaryRefreshes(ownDocs, personalityId, archiveSummaryTrigger);
 }
 
+interface SupersessionFilterParams {
+  effectiveMemoryLimit: number;
+  effectiveScoreThreshold: number;
+  shareLtmAcrossPersonalities: boolean;
+  factsInPromptEnabled: boolean;
+}
+
 /**
  * Filter, demote, trim, and stamp over-fetched episode candidates against
  * superseded/forgotten facts, returning active replacement facts surfaced from
@@ -289,14 +296,20 @@ async function stampArchiveRenderMode(
  */
 async function applySupersessionFiltering(
   retrieval: MemoryRetrievalResult,
+  factRetriever: FactRetriever,
   opts: MemoriesAndFactsOptions,
-  effectiveMemoryLimit: number,
-  effectiveScoreThreshold: number,
-  shareLtmAcrossPersonalities: boolean
+  params: SupersessionFilterParams
 ): Promise<FactForPrompt[]> {
-  if (opts.factRetriever === undefined || retrieval.memories.length === 0) {
+  if (retrieval.memories.length === 0) {
     return [];
   }
+
+  const {
+    effectiveMemoryLimit,
+    effectiveScoreThreshold,
+    shareLtmAcrossPersonalities,
+    factsInPromptEnabled,
+  } = params;
 
   if (retrieval.personaId === undefined) {
     retrieval.memories = trimMemoriesToLimit(retrieval.memories, effectiveMemoryLimit);
@@ -317,7 +330,7 @@ async function applySupersessionFiltering(
   }
   const matches =
     memoryIds.length > 0
-      ? await opts.factRetriever.retrieveEpisodeSupersessions(
+      ? await factRetriever.retrieveEpisodeSupersessions(
           memoryIds,
           retrieval.personaId,
           shareLtmAcrossPersonalities ? null : opts.personality.id
@@ -327,6 +340,7 @@ async function applySupersessionFiltering(
   const processed = applyEpisodeSupersessions(retrieval.memories, matches, {
     scoreThreshold: effectiveScoreThreshold,
     limit: effectiveMemoryLimit,
+    includeReplacementAnnotations: factsInPromptEnabled,
   });
   retrieval.memories = processed.memories;
 
@@ -368,9 +382,11 @@ export async function retrieveMemoriesAndFacts(
 
   const { effectiveMemoryLimit, effectiveScoreThreshold, shareLtmAcrossPersonalities } =
     resolveMemoryRetrievalParams(opts.configOverrides);
+  const factsInPromptEnabled = getSystemSetting('factsInPromptEnabled');
 
   opts.diagnosticCollector?.markMemoryRetrievalStart();
-  const shouldOverfetch = opts.factRetriever !== undefined && effectiveMemoryLimit > 0;
+  const { factRetriever } = opts;
+  const shouldOverfetch = factRetriever !== undefined && effectiveMemoryLimit > 0;
   const retrieval = shouldOverfetch
     ? await opts.memoryRetriever.retrieveRelevantMemories(
         opts.personality,
@@ -389,26 +405,26 @@ export async function retrieveMemoriesAndFacts(
         opts.configOverrides
       );
 
-  const surfacedReplacements = shouldOverfetch
-    ? await applySupersessionFiltering(
-        retrieval,
-        opts,
-        effectiveMemoryLimit,
-        effectiveScoreThreshold,
-        shareLtmAcrossPersonalities
-      )
-    : [];
+  const surfacedReplacements =
+    factRetriever !== undefined && effectiveMemoryLimit > 0
+      ? await applySupersessionFiltering(retrieval, factRetriever, opts, {
+          effectiveMemoryLimit,
+          effectiveScoreThreshold,
+          shareLtmAcrossPersonalities,
+          factsInPromptEnabled,
+        })
+      : [];
 
   await stampArchiveRenderMode(
     retrieval.memories,
     opts.personality.slug,
     opts.personality.id,
-    opts.factRetriever,
+    factRetriever,
     opts.archiveSummaryTrigger
   );
 
   const retrievedFacts = await retrieveFactsForPrompt(
-    opts.factRetriever,
+    factRetriever,
     opts.personality.id,
     retrieval.personaId,
     searchQuery,
@@ -416,9 +432,7 @@ export async function retrieveMemoriesAndFacts(
   );
 
   const facts =
-    surfacedReplacements.length > 0 &&
-    getSystemSetting('factsInPromptEnabled') &&
-    retrieval.personaId !== undefined
+    surfacedReplacements.length > 0 && factsInPromptEnabled && retrieval.personaId !== undefined
       ? mergeSurfacedReplacements(retrievedFacts, surfacedReplacements)
       : retrievedFacts;
 

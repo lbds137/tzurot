@@ -462,6 +462,63 @@ describe('episodeSupersession', () => {
         Array.from({ length: MAX_SURFACED_REPLACEMENTS }, (_, i) => `rep-${i}`)
       );
     });
+
+    it('omits inline replacements and surfacedReplacements when includeReplacementAnnotations is false while keeping forgotten exclusion, demotion, and superseded stamping', () => {
+      const repDropped = makeReplacement('f-dropped', '{user} quit soda');
+      const repSurviving = makeReplacement('f-surviving', '{user} lives in Denver');
+      const docs = [
+        makeDoc('m-forgotten', 0.95),
+        makeDoc('m-dropped', 0.64), // 0.64 - 0.20 = 0.44 < 0.50 -> dropped
+        makeDoc('m-surviving-0', 0.85, { chunkGroupId: 'grp-s' }), // 0.85 - 0.20 = 0.65 >= 0.50 -> survives below m-clean
+        makeDoc('m-surviving-1', 0.85, { chunkGroupId: 'grp-s' }),
+        makeDoc('m-clean', 0.75),
+      ];
+      const matches: EpisodeSupersessionMatch[] = [
+        {
+          memoryId: 'm-forgotten',
+          status: 'forgotten',
+          matchSimilarity: 0.9,
+          activeReplacement: null,
+        },
+        {
+          memoryId: 'm-dropped',
+          status: 'superseded',
+          matchSimilarity: 0.8,
+          activeReplacement: repDropped,
+        },
+        {
+          memoryId: 'm-surviving-0',
+          status: 'superseded',
+          matchSimilarity: 0.82,
+          activeReplacement: repSurviving,
+        },
+      ];
+
+      const result = applyEpisodeSupersessions(docs, matches, {
+        scoreThreshold: 0.5,
+        limit: 5,
+        includeReplacementAnnotations: false,
+      });
+
+      expect(result.memories.map(d => d.metadata?.id)).toEqual([
+        'm-clean',
+        'm-surviving-0',
+        'm-surviving-1',
+      ]);
+      expect(result.excludedForgottenCount).toBe(1);
+      expect(result.demotedCount).toBe(3);
+      expect(result.droppedByPenaltyCount).toBe(1);
+      expect(result.surfacedReplacements).toEqual([]);
+      expect(result.memories[1]?.metadata?.score).toBeCloseTo(0.65, 5);
+      expect(result.memories[1]?.metadata?.supersession).toEqual({
+        superseded: true,
+        replacements: [],
+      });
+      expect(result.memories[2]?.metadata?.supersession).toEqual({
+        superseded: true,
+        replacements: [],
+      });
+    });
   });
 
   describe('mergeSurfacedReplacements', () => {

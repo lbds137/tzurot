@@ -161,6 +161,8 @@ export function buildEpisodeSupersessionQuery(
       JOIN memory_facts n ON n.id = w.next_id
       WHERE w.next_id IS NOT NULL
         AND NOT w.is_cycle
+        -- Terminal stop on any forgotten node so a forgotten intermediate fact is never walked past.
+        AND NOT w.curr_forgotten
         -- Belt-and-braces cycle safety alongside NOT w.is_cycle above.
         AND NOT (w.next_id = ANY(w.path))
         AND w.depth < ${SUPERSESSION_CHAIN_MAX_DEPTH}

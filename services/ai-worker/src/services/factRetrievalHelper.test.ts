@@ -1202,6 +1202,74 @@ describe('retrieveMemoriesAndFacts — episode supersession filtering', () => {
     expect(result.memories[0]?.metadata?.supersession?.superseded).toBe(true);
   });
 
+  it('excludes forgotten and demotes superseded episodes with replacements: [] and no merged facts when factsInPromptEnabled is false', async () => {
+    setFlag(false);
+    const memoryRetriever = {
+      retrieveRelevantMemories: vi.fn().mockResolvedValue({
+        memories: [
+          { pageContent: 'forgotten note', metadata: { id: MEM_FORGOTTEN, score: 0.95 } },
+          { pageContent: 'dropped note', metadata: { id: MEM_DROPPED, score: 0.64 } },
+          { pageContent: 'surviving stale note', metadata: { id: MEM_CLEAN_1, score: 0.85 } },
+          { pageContent: 'clean note', metadata: { id: MEM_CLEAN_2, score: 0.72 } },
+        ],
+        freshModeEnabled: false,
+        personaId: 'persona-1',
+      }),
+      stampRetrievedMemories: vi.fn(),
+    } as unknown as MemoryRetriever;
+    const factRetriever = {
+      retrieveFacts: vi.fn(),
+      retrieveEpisodeSupersessions: vi.fn().mockResolvedValue([
+        {
+          memoryId: MEM_FORGOTTEN,
+          status: 'forgotten',
+          matchSimilarity: 0.9,
+          activeReplacement: null,
+        },
+        {
+          memoryId: MEM_DROPPED,
+          status: 'superseded',
+          matchSimilarity: 0.8,
+          activeReplacement: {
+            id: 'fact-dropped-rep',
+            statement: '{user} quit soda',
+            personalityId: 'personality-1',
+            personalityName: 'Nova',
+          },
+        },
+        {
+          memoryId: MEM_CLEAN_1,
+          status: 'superseded',
+          matchSimilarity: 0.75,
+          activeReplacement: {
+            id: 'fact-surviving-rep',
+            statement: '{user} moved to Denver',
+            personalityId: 'personality-1',
+            personalityName: 'Nova',
+          },
+        },
+      ]),
+    };
+
+    const result = await retrieveMemoriesAndFacts({
+      memoryRetriever,
+      factRetriever: factRetriever as never,
+      personality: { id: 'personality-1', slug: 'nova' } as never,
+      searchQuery: 'q',
+      context: {} as never,
+      configOverrides: { memoryLimit: 5, memoryScoreThreshold: 0.5 } as never,
+    });
+
+    expect(result.facts).toEqual([]);
+    expect(factRetriever.retrieveFacts).not.toHaveBeenCalled();
+    expect(result.memories.map(m => m.metadata?.id)).toEqual([MEM_CLEAN_2, MEM_CLEAN_1]);
+    expect(result.memories[1]?.metadata?.score).toBeCloseTo(0.65, 5);
+    expect(result.memories[1]?.metadata?.supersession).toEqual({
+      superseded: true,
+      replacements: [],
+    });
+  });
+
   it('passes null personalityId to retrieveEpisodeSupersessions when shareLtmAcrossPersonalities is true', async () => {
     setFlag(true);
     const memoryRetriever = {

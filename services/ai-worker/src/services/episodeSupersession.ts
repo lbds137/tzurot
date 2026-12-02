@@ -71,6 +71,7 @@ export interface ApplyEpisodeSupersessionsOptions {
   scoreThreshold: number;
   limit: number;
   penalty?: number;
+  includeReplacementAnnotations?: boolean;
 }
 
 /** Result of {@link applyEpisodeSupersessions}. */
@@ -385,9 +386,11 @@ export function applyEpisodeSupersessions(
   }
 
   const penalty = options.penalty ?? SUPERSEDED_SCORE_PENALTY;
+  const includeReplacementAnnotations = options.includeReplacementAnnotations ?? true;
   const resolveStatus = buildStatusResolver(memories, matches);
-  const prePenaltyTop = trimMemoriesToLimit(memories, options.limit);
-  const surfacedReplacements = collectSurfacedReplacements(prePenaltyTop, resolveStatus);
+  const surfacedReplacements = includeReplacementAnnotations
+    ? collectSurfacedReplacements(trimMemoriesToLimit(memories, options.limit), resolveStatus)
+    : [];
 
   const units = buildLogicalUnits(memories);
   const cleanUnits: ScoredMemoryUnit[] = [];
@@ -410,7 +413,7 @@ export function applyEpisodeSupersessions(
         continue;
       }
       // Keep `superseded: true` on every chunk, but attach `replacements` only
-      // to the head chunk so inline update annotations render once per group.
+      // to the head chunk when inline replacement annotations are enabled.
       const stampedDocs = unit.docs.map((doc, idx) => ({
         ...doc,
         metadata: {
@@ -418,7 +421,7 @@ export function applyEpisodeSupersessions(
           score: penalizedAnchorScore,
           supersession: {
             superseded: true as const,
-            replacements: idx === 0 ? status.replacements : [],
+            replacements: includeReplacementAnnotations && idx === 0 ? status.replacements : [],
           },
         },
       }));
