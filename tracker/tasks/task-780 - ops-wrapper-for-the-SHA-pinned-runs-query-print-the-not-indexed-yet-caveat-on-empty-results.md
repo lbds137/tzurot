@@ -5,14 +5,14 @@ title: >-
   on empty results
 status: To Do
 assignee: []
-created_date: '2026-08-27 01:20'
-updated_date: '2026-09-04 19:38'
+created_date: '2026-08-27T01:20:00Z'
+updated_date: '2026-12-02T17:41:54Z'
 labels:
-  - 'area:tooling'
-  - 'size:S'
-  - 'state:ready'
+  - area:tooling
+  - size:S
+  - state:ready
 dependencies: []
-priority: low
+priority: medium
 ordinal: 780000
 ---
 
@@ -33,5 +33,12 @@ author: digest-pass
 created: 2026-09-04 19:38
 ---
 Pass 2026-09-04 (TASK-888 half 1, priority-low digest): KEEP. Confirmed no such wrapper exists yet — the exact failure mode it would prevent (an empty `actions/runs?head_sha=...` result misread as "review workflow never dispatched") is documented as having recurred once already after the doc-only fix, costing two CI cycles and an owner escalation. Evidence: `git grep -n "runs-for-sha" packages/tooling/src` → 0 matches.
+---
+author: tzurot-b
+created: 2026-12-02 17:50
+---
+Observation falsifies the freshness-window half of the rule. 2026-12-02, PR #2865: the CI run on head SHA e7aa9e7e was created 17:26:04 and completed success, yet at ~17:36-17:40 (10-14 min after run creation — past the ~10-min window this task's rule treats as "old commit = empty is real absence") `gh api "…/actions/runs?head_sha=e7aa9e7e…"` returned `total_count: 0`, while `?head_branch=fix/knip-redundant-tooling-entry` and `gh run view <id>` both returned the same byte-identical full SHA with the run present. So `head_sha` can hold a PERMANENT false absence, not just not-indexed-yet; an empty result after the freshness window is no longer evidence of absence either. Same probe, wider blast radius: `gh:ci-gate 2865 --sha <sha>` polled the same query shape, printed "10m — no runs registered yet" while all 22 checks were green, and the monitor had to be stopped by hand. Also measured today: appending `event=pull_request` to the query makes GitHub IGNORE the whole param set (returned the repo-wide 2500-run total against a one-branch filter) — the wrapper must not accept that param.
+
+Amended fix shape: keep the freshness caveat, and add the cross-check fallback — when the head_sha query returns empty, re-query by head_branch (or `gh pr checks`) filtered to the same SHA; if runs appear, print the contradiction and treat head_sha as unreliable instead of printing bare absence. Priority low → medium: the cost is measured (one false alarm, one hand-stopped monitor, ~20 min misdirected watch on PR #2865), not hypothesized.
 ---
 <!-- COMMENTS:END -->
