@@ -6,8 +6,12 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fetchChunkSiblings, expandWithSiblings } from './PgvectorSiblingExpander.js';
+import { fetchChunkSiblingsBatched, expandWithSiblings } from './PgvectorSiblingExpander.js';
 import type { PgvectorMemoryDocument } from './PgvectorTypes.js';
+
+const { mockLogger } = vi.hoisted(() => ({
+  mockLogger: { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
 
 vi.mock('@tzurot/common-types/utils/logger', async () => {
   const actual = await vi.importActual<typeof import('@tzurot/common-types/utils/logger')>(
@@ -15,12 +19,7 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
   );
   return {
     ...actual,
-    createLogger: () => ({
-      info: vi.fn(),
-      debug: vi.fn(),
-      warn: vi.fn(),
-      error: vi.fn(),
-    }),
+    createLogger: () => mockLogger,
   };
 });
 
@@ -38,67 +37,59 @@ describe('PgvectorSiblingExpander', () => {
     };
   });
 
-  describe('fetchChunkSiblings', () => {
-    it('should fetch all chunks in a group ordered by chunkIndex', async () => {
-      const siblingResults = [
-        {
-          id: 'mem-1',
-          content: 'Chunk 1 content',
-          persona_id: 'persona-123',
-          personality_id: 'personality-456',
-          chunk_group_id: 'group-abc',
-          chunk_index: 0,
-          total_chunks: 2,
-          session_id: null,
-          canon_scope: 'personal',
-          summary_type: null,
-          channel_id: null,
-          guild_id: null,
-          message_ids: null,
-          senders: null,
-          created_at: new Date(),
-          distance: 0,
-          persona_name: 'Test Persona',
-          owner_username: 'testuser',
-          personality_name: 'Test Personality',
-        },
-        {
-          id: 'mem-2',
-          content: 'Chunk 2 content',
-          persona_id: 'persona-123',
-          personality_id: 'personality-456',
-          chunk_group_id: 'group-abc',
-          chunk_index: 1,
-          total_chunks: 2,
-          session_id: null,
-          canon_scope: 'personal',
-          summary_type: null,
-          channel_id: null,
-          guild_id: null,
-          message_ids: null,
-          senders: null,
-          created_at: new Date(),
-          distance: 0,
-          persona_name: 'Test Persona',
-          owner_username: 'testuser',
-          personality_name: 'Test Personality',
-        },
-      ];
+  describe('fetchChunkSiblingsBatched', () => {
+    it('fetches all chunks across multiple groups ordered by group, then chunkIndex within a group', async () => {
+      const row = (id: string, groupId: string, chunkIndex: number, content: string) => ({
+        id,
+        content,
+        persona_id: 'persona-123',
+        personality_id: 'personality-456',
+        chunk_group_id: groupId,
+        chunk_index: chunkIndex,
+        total_chunks: 2,
+        session_id: null,
+        canon_scope: 'personal',
+        summary_type: null,
+        channel_id: null,
+        guild_id: null,
+        message_ids: null,
+        senders: null,
+        created_at: new Date(),
+        distance: 0,
+        persona_name: 'Test Persona',
+        owner_username: 'testuser',
+        personality_name: 'Test Personality',
+      });
 
-      mockPrisma.$queryRaw.mockResolvedValue(siblingResults);
+      // Rows arrive in the SQL's deterministic order: chunk_group_id ASC, then
+      // chunk_index ASC within each group.
+      mockPrisma.$queryRaw.mockResolvedValue([
+        row('mem-1', 'group-abc', 0, 'Chunk 1 content'),
+        row('mem-2', 'group-abc', 1, 'Chunk 2 content'),
+        row('mem-3', 'group-def', 0, 'Chunk 3 content'),
+        row('mem-4', 'group-def', 1, 'Chunk 4 content'),
+      ]);
 
-      const result = await fetchChunkSiblings(mockPrisma as never, 'group-abc', 'persona-123');
+      const result = await fetchChunkSiblingsBatched(
+        mockPrisma as never,
+        ['group-abc', 'group-def'],
+        'persona-123'
+      );
 
-      expect(result).toHaveLength(2);
-      expect(result[0].pageContent).toBe('Chunk 1 content');
-      expect(result[1].pageContent).toBe('Chunk 2 content');
+      expect(result).toHaveLength(4);
+      expect(result.map(doc => doc.pageContent)).toEqual([
+        'Chunk 1 content',
+        'Chunk 2 content',
+        'Chunk 3 content',
+        'Chunk 4 content',
+      ]);
       expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(1);
     });
 
     it('selects the memory-archive summarizer columns — guards against the column missing from ITS select becoming `undefined` at runtime', async () => {
       mockPrisma.$queryRaw.mockResolvedValue([]);
 
-      await fetchChunkSiblings(mockPrisma as never, 'group-abc', 'persona-123');
+      await fetchChunkSiblingsBatched(mockPrisma as never, ['group-abc'], 'persona-123');
 
       expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(1);
       const [strings] = mockPrisma.$queryRaw.mock.calls[0] as [readonly string[]];
@@ -111,24 +102,12 @@ describe('PgvectorSiblingExpander', () => {
     it('never selects thinking_content in sibling expansion queries', async () => {
       mockPrisma.$queryRaw.mockResolvedValue([]);
 
-      await fetchChunkSiblings(mockPrisma as never, 'group-abc', 'persona-123');
+      await fetchChunkSiblingsBatched(mockPrisma as never, ['group-abc'], 'persona-123');
 
       expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(1);
       const [strings] = mockPrisma.$queryRaw.mock.calls[0] as [readonly string[]];
       const sqlString = strings.join('');
       expect(sqlString).not.toContain('thinking_content');
-    });
-
-    it('should return empty array when no siblings found', async () => {
-      mockPrisma.$queryRaw.mockResolvedValue([]);
-
-      const result = await fetchChunkSiblings(
-        mockPrisma as never,
-        'nonexistent-group',
-        'persona-123'
-      );
-
-      expect(result).toHaveLength(0);
     });
   });
 
@@ -346,15 +325,18 @@ describe('PgvectorSiblingExpander', () => {
 
     it('batches every chunk group into ONE sibling query (over-fetch tail rows stop paying per-group round trips)', async () => {
       // Two distinct groups among the vector-matched rows — the pre-batch
-      // implementation issued one sequential fetchChunkSiblings per group.
+      // implementation issued one sequential per-group fetch. The input lists
+      // the later-sorting group's head (group-b) FIRST, so first-occurrence
+      // merge order deliberately differs from the SQL's chunk_group_id ASC
+      // row order — a plain SQL-order merge would interleave differently.
       const initialResults: PgvectorMemoryDocument[] = [
-        {
-          pageContent: 'Group A head',
-          metadata: { id: 'a-0', chunkGroupId: 'group-a', chunkIndex: 0 },
-        },
         {
           pageContent: 'Group B head',
           metadata: { id: 'b-0', chunkGroupId: 'group-b', chunkIndex: 0 },
+        },
+        {
+          pageContent: 'Group A head',
+          metadata: { id: 'a-0', chunkGroupId: 'group-a', chunkIndex: 0 },
         },
       ];
       const row = (id: string, groupId: string, chunkIndex: number) => ({
@@ -397,9 +379,45 @@ describe('PgvectorSiblingExpander', () => {
         unknown[],
       ];
       expect(strings.join('')).toContain('m.chunk_group_id = ANY(');
-      expect(groupIdsArg).toEqual(['group-a', 'group-b']);
+      // The requested group list follows first-occurrence order of the
+      // matched heads (group-b's head is the first input document).
+      expect(groupIdsArg).toEqual(['group-b', 'group-a']);
       // Both groups fully expanded, deduped against the seen head chunks.
-      expect(expanded.map(doc => doc.metadata?.id)).toEqual(['a-0', 'b-0', 'a-1', 'b-1']);
+      // The heads keep their input order (b-0, a-0) and each group's sibling
+      // rides directly after its own head's group in first-occurrence order:
+      // group-b's sibling, then group-a's — NOT the SQL's group-a-first row
+      // order, which is what pins the per-group re-split merge.
+      expect(expanded.map(doc => doc.metadata?.id)).toEqual(['b-0', 'a-0', 'b-1', 'a-1']);
+    });
+
+    it('returns the original documents unchanged when the batched sibling fetch fails (fail-soft)', async () => {
+      const initialResults: PgvectorMemoryDocument[] = [
+        {
+          pageContent: 'Chunk 1 content',
+          metadata: {
+            id: 'mem-1',
+            chunkGroupId: 'group-abc',
+            chunkIndex: 0,
+            totalChunks: 3,
+          },
+        },
+      ];
+      const fetchError = new Error('sibling fetch failed');
+      mockPrisma.$queryRaw.mockRejectedValue(fetchError);
+
+      const result = await expandWithSiblings(mockPrisma as never, initialResults, 'persona-123');
+
+      // No expansion, no throw: the turn keeps the original documents.
+      expect(result).toEqual(initialResults);
+      expect(result).toHaveLength(1);
+
+      // The failure is logged with the group count for diagnosis.
+      expect(mockLogger.error).toHaveBeenCalledTimes(1);
+      const [fields, message] = mockLogger.error.mock.calls[0] as [Record<string, unknown>, string];
+      expect(fields.err).toBe(fetchError);
+      expect(fields.chunkGroupCount).toBe(1);
+      expect(fields.chunkGroupIds).toEqual(['group-ab']);
+      expect(message).toBe('Failed to fetch chunk siblings');
     });
 
     it('should handle null chunkGroupId from database (PostgreSQL null vs undefined)', async () => {

@@ -471,6 +471,7 @@ export function mergeSurfacedReplacements(
   if (surfacedReplacements.length === 0) {
     return facts;
   }
+
   const splitAt = Math.max(0, Math.min(facts.length, insertAfterIndex));
   const reservedPrefix = facts.slice(0, splitAt);
   const similarityTail = facts.slice(splitAt);

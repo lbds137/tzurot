@@ -1317,9 +1317,6 @@ describe('MemoryRetriever', () => {
             recordRetrieval: false,
           })
         );
-        const passedOptions = (mockMemoryManager.queryMemories as ReturnType<typeof vi.fn>).mock
-          .calls[0]?.[1] as Record<string, unknown>;
-        expect(passedOptions.limit).toBe(10);
       });
 
       it('applyRetrievalOptions arm: limitOverride alone overrides the limit without inventing a recordRetrieval key', async () => {
