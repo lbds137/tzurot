@@ -1413,12 +1413,14 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/character/chimeInTag.ts | id | 5 |
 | services/bot-client/src/services/character/randomPick.ts | escapeMarkdown | 1 |
 | services/bot-client/src/services/character/randomPick.ts | id | 1 |
-| services/bot-client/src/services/character/rerollRecovery.ts | channels | 2 |
-| services/bot-client/src/services/character/rerollRecovery.ts | delete | 1 |
-| services/bot-client/src/services/character/rerollRecovery.ts | fetch | 5 |
-| services/bot-client/src/services/character/rerollRecovery.ts | isTextBased | 2 |
-| services/bot-client/src/services/character/rerollRecovery.ts | messages | 2 |
+| services/bot-client/src/services/character/rerollRecovery.ts | fetch | 1 |
 | services/bot-client/src/services/character/rerollRecovery.ts | users | 1 |
+| services/bot-client/src/services/character/rerollRecoveryDiscord.ts | channels | 2 |
+| services/bot-client/src/services/character/rerollRecoveryDiscord.ts | delete | 1 |
+| services/bot-client/src/services/character/rerollRecoveryDiscord.ts | fetch | 4 |
+| services/bot-client/src/services/character/rerollRecoveryDiscord.ts | id | 2 |
+| services/bot-client/src/services/character/rerollRecoveryDiscord.ts | isTextBased | 2 |
+| services/bot-client/src/services/character/rerollRecoveryDiscord.ts | messages | 2 |
 | services/bot-client/src/services/character/rerollTurn.ts | channel | 1 |
 | services/bot-client/src/services/character/rerollTurn.ts | client | 2 |
 | services/bot-client/src/services/character/rerollTurn.ts | fetch | 1 |
@@ -3269,4 +3271,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3199 entries across 7351 sites.
+Total: 3201 entries across 7353 sites.

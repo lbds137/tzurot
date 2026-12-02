@@ -6,7 +6,9 @@ import type { RerollPreflight } from '../services/character/rerollTurn.js';
 import type { RerollJobContext } from '../services/JobTracker.js';
 import { REROLL_BOOT_ID, buildInflightRecord } from '../services/character/rerollInflight.js';
 import { createStatefulRerollRedis } from '../test/mocks/rerollRedis.mock.js';
+import type { BegunEdit, EditTarget } from '../utils/editResponse/discordEdit.js';
 import {
+  buildAppliedEditSettlement,
   buildRecoveryDeps,
   createTrackedAbortHelpers,
   handOffAbortOnly,
@@ -17,10 +19,15 @@ import {
 } from './rerollSettle.js';
 
 const mocks = vi.hoisted(() => ({
+  writeInflight: vi.fn(),
   writeInflightIfAbsent: vi.fn(),
+  deleteInflight: vi.fn(),
   handOffToRecovery: vi.fn(),
   replySpecSafe: vi.fn(),
   abortRerollAssistantMessage: vi.fn(),
+  finishEditedChunks: vi.fn(),
+  restoreEditedChunks: vi.fn(),
+  warn: vi.fn(),
 }));
 
 vi.mock('../services/character/rerollInflight.js', async () => {
@@ -29,12 +36,32 @@ vi.mock('../services/character/rerollInflight.js', async () => {
   );
   return {
     ...actual,
+    writeInflight: mocks.writeInflight,
     writeInflightIfAbsent: mocks.writeInflightIfAbsent,
+    deleteInflight: mocks.deleteInflight,
   };
 });
 vi.mock('../services/character/rerollRecovery.js', () => ({
   handOffToRecovery: mocks.handOffToRecovery,
 }));
+vi.mock('../utils/editResponse/discordEdit.js', () => ({
+  finishEditedChunks: mocks.finishEditedChunks,
+  restoreEditedChunks: mocks.restoreEditedChunks,
+}));
+vi.mock('@tzurot/common-types/utils/logger', async () => {
+  const actual = await vi.importActual<typeof import('@tzurot/common-types/utils/logger')>(
+    '@tzurot/common-types/utils/logger'
+  );
+  return {
+    ...actual,
+    createLogger: () => ({
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: mocks.warn,
+      error: vi.fn(),
+    }),
+  };
+});
 vi.mock('../utils/gatewayClients.js', () => ({
   clientsForUser: () => ({
     userClient: {
@@ -141,6 +168,7 @@ describe('settleFailedCommit', () => {
 
   it('returns true without replying when an ambiguous commit settles as committed', async () => {
     const keep = vi.fn();
+    const keepAbortOnly = vi.fn();
     const restore = vi.fn();
     const dropRecord = vi.fn();
 
@@ -150,6 +178,7 @@ describe('settleFailedCommit', () => {
       restore,
       dropRecord,
       keep,
+      keepAbortOnly,
       interaction,
       saveFailedMessage: 'save failed',
       restoredMessage: 'restored',
@@ -158,11 +187,13 @@ describe('settleFailedCommit', () => {
     expect(landed).toBe(true);
     expect(restore).not.toHaveBeenCalled();
     expect(keep).not.toHaveBeenCalled();
+    expect(keepAbortOnly).not.toHaveBeenCalled();
     expect(mocks.replySpecSafe).not.toHaveBeenCalled();
   });
 
   it('keeps the record and replies saveFailedMessage when abort answers unknown', async () => {
     const keep = vi.fn();
+    const keepAbortOnly = vi.fn();
 
     const landed = await settleFailedCommit({
       status: 503,
@@ -170,6 +201,7 @@ describe('settleFailedCommit', () => {
       restore: vi.fn(),
       dropRecord: vi.fn(),
       keep,
+      keepAbortOnly,
       interaction,
       saveFailedMessage: 'save failed',
       restoredMessage: 'restored',
@@ -177,6 +209,7 @@ describe('settleFailedCommit', () => {
 
     expect(landed).toBe(false);
     expect(keep).toHaveBeenCalledTimes(1);
+    expect(keepAbortOnly).not.toHaveBeenCalled();
     expect(JSON.stringify(mocks.replySpecSafe.mock.calls[0][1])).toContain('save failed');
   });
 
@@ -184,6 +217,7 @@ describe('settleFailedCommit', () => {
     const restore = vi.fn().mockResolvedValue(true);
     const dropRecord = vi.fn().mockResolvedValue(undefined);
     const keep = vi.fn();
+    const keepAbortOnly = vi.fn();
 
     const landed = await settleFailedCommit({
       status: 409,
@@ -191,6 +225,7 @@ describe('settleFailedCommit', () => {
       restore,
       dropRecord,
       keep,
+      keepAbortOnly,
       interaction,
       saveFailedMessage: 'save failed',
       restoredMessage: 'restored',
@@ -200,11 +235,13 @@ describe('settleFailedCommit', () => {
     expect(restore).toHaveBeenCalledWith(true);
     expect(dropRecord).toHaveBeenCalledTimes(1);
     expect(keep).not.toHaveBeenCalled();
+    expect(keepAbortOnly).not.toHaveBeenCalled();
     expect(JSON.stringify(mocks.replySpecSafe.mock.calls[0][1])).toContain('restored');
   });
 
-  it('keeps the record when the abort after a definite-refusal restore answers unknown', async () => {
+  it('calls keepAbortOnly (not keep) when the abort after a definite-refusal restore answers unknown', async () => {
     const keep = vi.fn();
+    const keepAbortOnly = vi.fn();
     const dropRecord = vi.fn();
 
     await settleFailedCommit({
@@ -213,19 +250,18 @@ describe('settleFailedCommit', () => {
       restore: vi.fn().mockResolvedValue(true),
       dropRecord,
       keep,
+      keepAbortOnly,
       interaction,
       saveFailedMessage: 'save failed',
       restoredMessage: 'restored',
     });
 
-    expect(keep).toHaveBeenCalledTimes(1);
+    expect(keepAbortOnly).toHaveBeenCalledTimes(1);
+    expect(keep).not.toHaveBeenCalled();
     expect(dropRecord).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['ambiguous commit unknown abort', 503],
-    ['definite refusal owed-abort unknown', 409],
-  ])('awaits an async keep callback before replying (%s)', async (_label, status) => {
+  it('awaits an async keep callback before replying on an ambiguous commit unknown abort', async () => {
     let releaseKeep: () => void = () => undefined;
     const keep = vi.fn(
       () =>
@@ -233,25 +269,316 @@ describe('settleFailedCommit', () => {
           releaseKeep = resolve;
         })
     );
+    const keepAbortOnly = vi.fn();
 
     const run = settleFailedCommit({
-      status,
+      status: 503,
       abort: vi.fn().mockResolvedValue('unknown'),
       restore: vi.fn().mockResolvedValue(true),
       dropRecord: vi.fn(),
       keep,
+      keepAbortOnly,
       interaction,
       saveFailedMessage: 'save failed',
       restoredMessage: 'restored',
     });
 
     await vi.waitFor(() => expect(keep).toHaveBeenCalledTimes(1));
+    expect(keepAbortOnly).not.toHaveBeenCalled();
     expect(mocks.replySpecSafe).not.toHaveBeenCalled();
 
     releaseKeep();
     await run;
 
     expect(mocks.replySpecSafe).toHaveBeenCalledTimes(1);
+  });
+
+  it('awaits an async keepAbortOnly callback before replying on a definite refusal owed-abort unknown', async () => {
+    let releaseKeepAbortOnly: () => void = () => undefined;
+    const keep = vi.fn();
+    const keepAbortOnly = vi.fn(
+      () =>
+        new Promise<void>(resolve => {
+          releaseKeepAbortOnly = resolve;
+        })
+    );
+
+    const run = settleFailedCommit({
+      status: 409,
+      abort: vi.fn().mockResolvedValue('unknown'),
+      restore: vi.fn().mockResolvedValue(true),
+      dropRecord: vi.fn(),
+      keep,
+      keepAbortOnly,
+      interaction,
+      saveFailedMessage: 'save failed',
+      restoredMessage: 'restored',
+    });
+
+    await vi.waitFor(() => expect(keepAbortOnly).toHaveBeenCalledTimes(1));
+    expect(keep).not.toHaveBeenCalled();
+    expect(mocks.replySpecSafe).not.toHaveBeenCalled();
+
+    releaseKeepAbortOnly();
+    await run;
+
+    expect(mocks.replySpecSafe).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('buildAppliedEditSettlement', () => {
+  const target = { kind: 'dm', channel: { send: vi.fn() }, personalityId: 'pers-1' } as EditTarget;
+  const applied = {
+    ok: true,
+    messageIds: ['222'],
+    partial: false,
+    edited: [],
+    extras: [],
+    surplus: [],
+    attachmentsCleared: false,
+  } as BegunEdit;
+
+  function makeInflight() {
+    return buildInflightRecord({
+      jobId: 'job-1',
+      rowId: 'row-1',
+      attemptId: 'attempt-1',
+      actorId: 'clicker',
+      routeKey: '222',
+      keepMemoryIds: ['old-mem'],
+      newMemoryIds: ['new-mem'],
+      newPendingIds: ['new-pend'],
+      channelId: 'chan-1',
+      personalityId: 'pers-1',
+      rowContent: 'OLD REPLY',
+      liveChunks: [{ id: '222', content: 'old chunk 1' }],
+      newChunkCount: 1,
+      hadVoice: true,
+    });
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.writeInflight.mockResolvedValue(true);
+    mocks.deleteInflight.mockResolvedValue(undefined);
+    mocks.finishEditedChunks.mockResolvedValue({ ok: true, survivorIds: [] });
+    mocks.restoreEditedChunks.mockResolvedValue(true);
+  });
+
+  it('restore failure with stored: false retries full repair write, flips stored, notifies onInflightWritten, and hands off', async () => {
+    mocks.restoreEditedChunks.mockResolvedValue(false);
+    const inflight = makeInflight();
+    const onInflightWritten = vi.fn();
+    const handOff = vi.fn();
+    const persistAbortOnly = vi.fn().mockResolvedValue(undefined);
+    const settlement = buildAppliedEditSettlement({
+      jobId: 'job-1',
+      rowId: 'row-1',
+      redis,
+      target,
+      applied,
+      inflight,
+      stored: false,
+      onInflightWritten,
+      handOff,
+      persistAbortOnly,
+    });
+
+    await expect(settlement.restore()).resolves.toBe(false);
+
+    expect(mocks.writeInflight).toHaveBeenCalledWith(redis, inflight);
+    expect(onInflightWritten).toHaveBeenCalledTimes(1);
+    expect(handOff).toHaveBeenCalledTimes(1);
+    expect(persistAbortOnly).not.toHaveBeenCalled();
+    expect(mocks.warn).not.toHaveBeenCalled();
+
+    // Since stored flipped to true, dropRecord now deletes the stored record.
+    await settlement.dropRecord();
+    expect(mocks.deleteInflight).toHaveBeenCalledWith(redis, 'job-1');
+  });
+
+  it('restore failure with stored: false logs a warning and falls back to persistAbortOnly when retry write fails', async () => {
+    mocks.restoreEditedChunks.mockResolvedValue(false);
+    mocks.writeInflight.mockResolvedValue(false);
+    const inflight = makeInflight();
+    const onInflightWritten = vi.fn();
+    const handOff = vi.fn();
+    const persistAbortOnly = vi.fn().mockResolvedValue(undefined);
+    const settlement = buildAppliedEditSettlement({
+      jobId: 'job-1',
+      rowId: 'row-1',
+      redis,
+      target,
+      applied,
+      inflight,
+      stored: false,
+      onInflightWritten,
+      handOff,
+      persistAbortOnly,
+    });
+
+    await expect(settlement.restore()).resolves.toBe(false);
+
+    expect(mocks.writeInflight).toHaveBeenCalledWith(redis, inflight);
+    expect(mocks.warn).toHaveBeenCalledWith(
+      { jobId: 'job-1', rowId: 'row-1' },
+      'Could not persist reroll repair record; falling back to abort-only recovery (Discord messages may diverge from history)'
+    );
+    expect(persistAbortOnly).toHaveBeenCalledTimes(1);
+    expect(onInflightWritten).not.toHaveBeenCalled();
+    expect(handOff).not.toHaveBeenCalled();
+  });
+
+  it('dropRecord deletes inflight only when stored is true', async () => {
+    const inflight = makeInflight();
+    const notStored = buildAppliedEditSettlement({
+      jobId: 'job-1',
+      rowId: 'row-1',
+      redis,
+      target,
+      applied,
+      inflight,
+      stored: false,
+      onInflightWritten: vi.fn(),
+      handOff: vi.fn(),
+      persistAbortOnly: vi.fn().mockResolvedValue(undefined),
+    });
+    await notStored.dropRecord();
+    expect(mocks.deleteInflight).not.toHaveBeenCalled();
+
+    const wasStored = buildAppliedEditSettlement({
+      jobId: 'job-1',
+      rowId: 'row-1',
+      redis,
+      target,
+      applied,
+      inflight,
+      stored: true,
+      onInflightWritten: vi.fn(),
+      handOff: vi.fn(),
+      persistAbortOnly: vi.fn().mockResolvedValue(undefined),
+    });
+    await wasStored.dropRecord();
+    expect(mocks.deleteInflight).toHaveBeenCalledWith(redis, 'job-1');
+  });
+
+  it('keepAbortOnly overwrites a stored repair record with abort-only (preserving createdAt) and calls handOff', async () => {
+    const inflight = makeInflight();
+    const handOff = vi.fn();
+    const persistAbortOnly = vi.fn().mockResolvedValue(undefined);
+    const settlement = buildAppliedEditSettlement({
+      jobId: 'job-1',
+      rowId: 'row-1',
+      redis,
+      target,
+      applied,
+      inflight,
+      stored: true,
+      onInflightWritten: vi.fn(),
+      handOff,
+      persistAbortOnly,
+    });
+
+    await settlement.keepAbortOnly();
+
+    expect(mocks.writeInflight).toHaveBeenCalledWith(redis, {
+      kind: 'abort-only',
+      jobId: 'job-1',
+      rowId: 'row-1',
+      attemptId: 'attempt-1',
+      bootId: REROLL_BOOT_ID,
+      actorId: 'clicker',
+      routeKey: '222',
+      keepMemoryIds: ['old-mem'],
+      newMemoryIds: ['new-mem'],
+      newPendingIds: ['new-pend'],
+      createdAt: inflight.createdAt,
+      writtenAt: expect.any(Number),
+    });
+    expect(handOff).toHaveBeenCalledTimes(1);
+    expect(persistAbortOnly).not.toHaveBeenCalled();
+  });
+
+  it('keepAbortOnly still hands off if the downgrade overwrite returns false, and calls persistAbortOnly when stored is false', async () => {
+    mocks.writeInflight.mockResolvedValue(false);
+    const inflight = makeInflight();
+    const handOffStored = vi.fn();
+    const persistStored = vi.fn().mockResolvedValue(undefined);
+    await buildAppliedEditSettlement({
+      jobId: 'job-1',
+      rowId: 'row-1',
+      redis,
+      target,
+      applied,
+      inflight,
+      stored: true,
+      onInflightWritten: vi.fn(),
+      handOff: handOffStored,
+      persistAbortOnly: persistStored,
+    }).keepAbortOnly();
+    expect(handOffStored).toHaveBeenCalledTimes(1);
+    expect(persistStored).not.toHaveBeenCalled();
+
+    mocks.writeInflight.mockClear();
+    const handOffUnstored = vi.fn();
+    const persistUnstored = vi.fn().mockResolvedValue(undefined);
+    await buildAppliedEditSettlement({
+      jobId: 'job-1',
+      rowId: 'row-1',
+      redis,
+      target,
+      applied,
+      inflight,
+      stored: false,
+      onInflightWritten: vi.fn(),
+      handOff: handOffUnstored,
+      persistAbortOnly: persistUnstored,
+    }).keepAbortOnly();
+    expect(mocks.writeInflight).not.toHaveBeenCalled();
+    expect(handOffUnstored).not.toHaveBeenCalled();
+    expect(persistUnstored).toHaveBeenCalledTimes(1);
+  });
+
+  it('finish deletes inflight when stored, skips delete when unstored, and warns with survivorIds when finishEditedChunks is not ok', async () => {
+    const inflight = makeInflight();
+    mocks.finishEditedChunks.mockResolvedValueOnce({ ok: false, survivorIds: ['333'] });
+    await buildAppliedEditSettlement({
+      jobId: 'job-1',
+      rowId: 'row-1',
+      redis,
+      target,
+      applied,
+      inflight,
+      stored: true,
+      onInflightWritten: vi.fn(),
+      handOff: vi.fn(),
+      persistAbortOnly: vi.fn().mockResolvedValue(undefined),
+    }).finish();
+
+    expect(mocks.finishEditedChunks).toHaveBeenCalledWith(target, applied);
+    expect(mocks.deleteInflight).toHaveBeenCalledWith(redis, 'job-1');
+    expect(mocks.warn).toHaveBeenCalledWith(
+      { rowId: 'row-1', survivorIds: ['333'] },
+      'Reroll left chunks behind after the commit (surplus delete or attachment clear failed)'
+    );
+
+    vi.clearAllMocks();
+    mocks.finishEditedChunks.mockResolvedValueOnce({ ok: true, survivorIds: [] });
+    await buildAppliedEditSettlement({
+      jobId: 'job-1',
+      rowId: 'row-1',
+      redis,
+      target,
+      applied,
+      inflight,
+      stored: false,
+      onInflightWritten: vi.fn(),
+      handOff: vi.fn(),
+      persistAbortOnly: vi.fn().mockResolvedValue(undefined),
+    }).finish();
+
+    expect(mocks.deleteInflight).not.toHaveBeenCalled();
+    expect(mocks.warn).not.toHaveBeenCalled();
   });
 });
 

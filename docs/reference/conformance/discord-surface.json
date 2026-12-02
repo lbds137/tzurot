@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3199,
-    "sites": 7351
+    "entries": 3201,
+    "sites": 7353
   },
   "entries": [
     {
@@ -8401,38 +8401,50 @@
     {
       "category": "client-methods",
       "file": "services/bot-client/src/services/character/rerollRecovery.ts",
-      "symbol": "channels",
-      "count": 2
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/services/character/rerollRecovery.ts",
-      "symbol": "delete",
-      "count": 1
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/services/character/rerollRecovery.ts",
       "symbol": "fetch",
-      "count": 5
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/services/character/rerollRecovery.ts",
-      "symbol": "isTextBased",
-      "count": 2
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/services/character/rerollRecovery.ts",
-      "symbol": "messages",
-      "count": 2
+      "count": 1
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/services/character/rerollRecovery.ts",
       "symbol": "users",
       "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/character/rerollRecoveryDiscord.ts",
+      "symbol": "channels",
+      "count": 2
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/character/rerollRecoveryDiscord.ts",
+      "symbol": "delete",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/character/rerollRecoveryDiscord.ts",
+      "symbol": "fetch",
+      "count": 4
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/character/rerollRecoveryDiscord.ts",
+      "symbol": "id",
+      "count": 2
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/character/rerollRecoveryDiscord.ts",
+      "symbol": "isTextBased",
+      "count": 2
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/character/rerollRecoveryDiscord.ts",
+      "symbol": "messages",
+      "count": 2
     },
     {
       "category": "client-methods",

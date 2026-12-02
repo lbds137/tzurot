@@ -44,6 +44,7 @@ import {
   buildInflightRecord,
   deleteInflight,
   peekInflight,
+  toAbortOnlyInflightRecord,
   writeInflight,
 } from '../services/character/rerollInflight.js';
 import { defaultSchedule, handOffToRecovery } from '../services/character/rerollRecovery.js';
@@ -116,6 +117,8 @@ type EditOutcome =
       finish: () => Promise<void>;
       /** The record stays (the run could not settle Discord): hand it to the recovery retry timer. */
       keep: () => void | Promise<void>;
+      /** Discord no longer needs repair; downgrade a stored record to abort-only (or persist one) and hand off. */
+      keepAbortOnly: () => Promise<void>;
     }
   | {
       ok: false;
@@ -210,6 +213,7 @@ async function editInPlace(args: EditInPlaceArgs): Promise<EditOutcome> {
     return prepared;
   }
   const { current, live, resolved, newChunks, newMemoryIds, newPendingIds } = prepared;
+  const voice = rerollVoiceInput(live.chunks, resolved.target, ctx.channel.id);
   // The record a restart settles, written before the first byte changes on
   // Discord and kept current as extras are sent.
   const inflight = buildInflightRecord({
@@ -226,6 +230,7 @@ async function editInPlace(args: EditInPlaceArgs): Promise<EditOutcome> {
     rowContent: current.content,
     liveChunks: live.chunks,
     newChunkCount: newChunks.length,
+    hadVoice: voice.hadVoice,
   });
   const { redis, schedule } = args.deps;
   const handOff = (): void =>
@@ -259,9 +264,10 @@ async function editInPlace(args: EditInPlaceArgs): Promise<EditOutcome> {
       }
     );
   } catch (err) {
-    // Only hand off when a repair record was stored (initial write or append);
-    // otherwise rethrow so the outer catch can persist an abort-only record on
-    // an `unknown` abort without scheduling a duplicate retry timer.
+    // Defensive beyond beginEditedChunks's internal per-chunk catches: only hand
+    // off when a repair record was stored (initial write or append); otherwise
+    // rethrow so the outer catch can persist an abort-only record on an
+    // `unknown` abort without scheduling a duplicate retry timer.
     if (stored) {
       handOff();
     }
@@ -271,11 +277,21 @@ async function editInPlace(args: EditInPlaceArgs): Promise<EditOutcome> {
     // Nothing changed on Discord, so there is nothing for a restart to undo; the
     // record still goes only once the abort the caller owes has answered
     // (`aborted` or `committed`). A crash in between, or an abort that comes
-    // back `unknown`, leaves it for recovery, whose abort cleans the memories.
+    // back `unknown`, downgrades it to abort-only so recovery retries without
+    // touching Discord (if the overwrite fails, the repair record stays and
+    // handOff still settles it).
     return {
       ok: false,
       message: applied.reason === 'uneditable' ? CANT_REROLL_MESSAGE : GENERIC_FAILURE_MESSAGE,
-      ...(stored ? { dropRecord: () => deleteInflight(redis, args.jobId), keep: handOff } : {}),
+      ...(stored
+        ? {
+            dropRecord: () => deleteInflight(redis, args.jobId),
+            keep: async (): Promise<void> => {
+              await writeInflight(redis, toAbortOnlyInflightRecord(inflight));
+              handOff();
+            },
+          }
+        : {}),
     };
   }
   const settlement = buildAppliedEditSettlement({
@@ -290,7 +306,6 @@ async function editInPlace(args: EditInPlaceArgs): Promise<EditOutcome> {
     handOff,
     persistAbortOnly: args.persistAbortOnly,
   });
-  const voice = rerollVoiceInput(live.chunks, resolved.target, ctx.channel.id);
   return { ok: true, current, applied, voice, ...settlement };
 }
 
@@ -424,7 +439,7 @@ export async function handleRerollJobResult(
       return;
     }
     pending = edited;
-    const { current, applied, restore, dropRecord, finish, keep } = edited;
+    const { current, applied, restore, dropRecord, finish, keep, keepAbortOnly } = edited;
 
     // 5. Commit: the first stored chunk is never deleted, so it stays a valid route key.
     const committed = await userClient.rerollAssistantMessage(
@@ -442,6 +457,7 @@ export async function handleRerollJobResult(
         restore,
         dropRecord,
         keep,
+        keepAbortOnly,
         interaction,
         saveFailedMessage: SAVE_FAILED_MESSAGE,
         restoredMessage: RESTORED_MESSAGE,

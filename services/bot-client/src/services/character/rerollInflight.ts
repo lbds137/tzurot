@@ -8,10 +8,12 @@
  *    text on Discord and the old text in history. The handler deletes it once
  *    finish or restore finishes.
  *  - Abort-only records (`kind: 'abort-only'`), carrying only the base abort
- *    fields. Written when a pre-edit exit, an unknown-job handler, or an
- *    unhandled throw after a failed repair-record write could not get an abort
- *    answer from the gateway, so recovery retries the abort without touching
- *    Discord.
+ *    fields. Written when a pre-edit exit, an unknown-job handler, an
+ *    unhandled throw after a failed repair-record write, or an applied-edit
+ *    `keep()` fallback could not get an abort answer from the gateway, and on
+ *    downgraded post-restore or failed-first-edit paths where Discord no
+ *    longer needs repair, so recovery retries the abort without fetching any
+ *    Discord channel or message (`users.fetch` still runs for `actorId`).
  *
  * Startup recovery (`rerollRecovery.ts`) settles whatever a dead process left,
  * and `handOffToRecovery` retries records kept by a live handler. Every record
@@ -98,11 +100,15 @@ const repairRecordSchema = z.object({
   editedCount: z.number().int().nonnegative(),
   /** Extra chunks sent so far (updated after each send); an undo deletes them. */
   extraIds: z.array(z.string()),
+  /** Whether the pre-edit reply carried voice audio (optional for pre-existing Redis records). */
+  hadVoice: z.boolean().optional(),
 });
+
+const ABORT_ONLY_KIND = 'abort-only' as const;
 
 const abortOnlyRecordSchema = z.object({
   ...baseRecordFields,
-  kind: z.literal('abort-only'),
+  kind: z.literal(ABORT_ONLY_KIND),
 });
 
 const recordSchema = z.discriminatedUnion('kind', [repairRecordSchema, abortOnlyRecordSchema]);
@@ -127,6 +133,8 @@ export interface InflightRecordInput {
   liveChunks: readonly { id: string; content: string }[];
   /** How many chunks the new reply needs; the overlap with `liveChunks` is overwritten. */
   newChunkCount: number;
+  /** Whether the pre-edit reply carried voice audio. */
+  hadVoice?: boolean;
 }
 
 export interface AbortOnlyInflightInput {
@@ -147,10 +155,31 @@ export function buildAbortOnlyInflightRecord(
   const now = Date.now();
   return {
     ...input,
-    kind: 'abort-only',
+    kind: ABORT_ONLY_KIND,
     bootId: REROLL_BOOT_ID,
     createdAt: now,
     writtenAt: now,
+  };
+}
+
+/**
+ * Downgrade a repair record to abort-only once Discord no longer needs repair,
+ * preserving the original `createdAt` TTL window.
+ */
+export function toAbortOnlyInflightRecord(record: RepairInflightRecord): AbortOnlyInflightRecord {
+  return {
+    kind: ABORT_ONLY_KIND,
+    jobId: record.jobId,
+    rowId: record.rowId,
+    attemptId: record.attemptId,
+    bootId: REROLL_BOOT_ID,
+    actorId: record.actorId,
+    routeKey: record.routeKey,
+    keepMemoryIds: record.keepMemoryIds,
+    newMemoryIds: record.newMemoryIds,
+    newPendingIds: record.newPendingIds,
+    createdAt: record.createdAt,
+    writtenAt: Date.now(),
   };
 }
 
@@ -239,6 +268,11 @@ async function storeInflight(
  * record rewritten across restarts must not outlive the reroll it describes. A
  * record already past that point is not written. Never throws: a lost record
  * costs the restart repair, not the reroll. True when the record was stored.
+ *
+ * A Redis client timeout can return `false` (`stored = false`) even if the
+ * `SET` landed server-side; this process's own rescan skips records carrying
+ * its `bootId`, so the next boot's recovery claims it once it ages past
+ * `REROLL_INFLIGHT_MIN_AGE_MS`.
  */
 export async function writeInflight(redis: Redis, record: RerollInflightRecord): Promise<boolean> {
   return storeInflight(redis, record, false);
