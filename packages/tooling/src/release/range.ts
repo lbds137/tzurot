@@ -143,6 +143,8 @@ export const RELEASE_RANGE_EXIT_OVER_THRESHOLD = 3;
 
 /** The cut-backstop verdict for a merged-PR range, and the exit code it maps to. */
 export interface RangeCutSignal {
+  /** The classified runtime-PR count the `overRuntime` flag derives from. */
+  runtimeCount: number;
   /** Runtime-PR count at or past `RUNTIME_CUT_THRESHOLD`. */
   overRuntime: boolean;
   /** Measured diff size at or past `REVIEW_CAPACITY_FILE_ADVISORY`; false when unmeasured. */
@@ -163,13 +165,15 @@ export interface RangeCutSignal {
  * Exit contract: exit 3 = a cut backstop is crossed and the release train
  * must close (`/tzurot-git-workflow` § Release Procedure step 3); exit 0 =
  * under both backstops (or unmeasured file count with the runtime count
- * low). Exit 1 remains operational failure (`bump-version.ts` precedent).
+ * low). Exit 1 = an uncaught error or a usage error, per cli.ts's dispatch
+ * (`bump-version.ts` precedent).
  */
 export function rangeCutSignal(prs: MergedPr[], changedFiles?: number): RangeCutSignal {
   const runtimeCount = prs.filter(pr => classifyPr(pr.files) === 'runtime').length;
   const overRuntime = runtimeCount >= RUNTIME_CUT_THRESHOLD;
   const overFiles = changedFiles !== undefined && changedFiles >= REVIEW_CAPACITY_FILE_ADVISORY;
   return {
+    runtimeCount,
     overRuntime,
     overFiles,
     exit: overRuntime || overFiles ? RELEASE_RANGE_EXIT_OVER_THRESHOLD : 0,
@@ -178,14 +182,21 @@ export function rangeCutSignal(prs: MergedPr[], changedFiles?: number): RangeCut
 
 /**
  * Render the deterministic ship-inventory report. Pure function — takes
- * the already-fetched PR list so it's testable without mocking
- * child_process (mirrors `notes-format.ts`'s split from `github-prs.ts`).
+ * the already-fetched PR list and the caller's precomputed `rangeCutSignal`
+ * so it's testable without mocking child_process (mirrors
+ * `notes-format.ts`'s split from `github-prs.ts`), and the Total line and
+ * the advisory flags derive from that ONE signal's classification rather
+ * than re-classifying here.
  *
  * Sorts by `mergedAt` ascending itself (rather than trusting the caller to
  * have pre-sorted) so the "ordered by mergedAt ascending" output guarantee
  * holds regardless of what order the PR list arrives in.
  */
-export function formatRangeReport(prs: MergedPr[], options: RangeReportOptions): string {
+export function formatRangeReport(
+  prs: MergedPr[],
+  options: RangeReportOptions,
+  signal: RangeCutSignal
+): string {
   const lines: string[] = [];
 
   lines.push(`Range: ${options.fromTag} (${options.fromTimestamp}) → ${options.base}`);
@@ -195,21 +206,17 @@ export function formatRangeReport(prs: MergedPr[], options: RangeReportOptions):
     (a, b) => new Date(a.mergedAt).getTime() - new Date(b.mergedAt).getTime()
   );
 
-  let runtimeCount = 0;
   for (const pr of sorted) {
     const classification = classifyPr(pr.files);
-    if (classification === 'runtime') {
-      runtimeCount += 1;
-    }
     const date = pr.mergedAt.slice(0, 10);
     lines.push(`#${pr.number}  ${date}  [${classification}]  ${pr.title}`);
   }
 
-  const nonRuntimeCount = prs.length - runtimeCount;
+  const nonRuntimeCount = prs.length - signal.runtimeCount;
   lines.push('');
   const prNoun = prs.length === 1 ? 'PR' : 'PRs';
   lines.push(
-    `Total: ${prs.length} ${prNoun} — ${runtimeCount} runtime, ${nonRuntimeCount} non-runtime`
+    `Total: ${prs.length} ${prNoun} — ${signal.runtimeCount} runtime, ${nonRuntimeCount} non-runtime`
   );
 
   if (options.changedFiles !== undefined) {
@@ -218,9 +225,6 @@ export function formatRangeReport(prs: MergedPr[], options: RangeReportOptions):
     );
   }
 
-  // The advisory flags come from the same rangeCutSignal the exit maps to,
-  // so the threshold comparisons live in exactly one place.
-  const signal = rangeCutSignal(prs, options.changedFiles);
   if (signal.overRuntime) {
     lines.push(
       `Runtime count at release-cadence threshold (~${RUNTIME_CUT_THRESHOLD}) — consider proposing a cut (.claude/rules/10-working-posture.md § Ship in bounded units).`
@@ -247,7 +251,7 @@ export function formatRangeReport(prs: MergedPr[], options: RangeReportOptions):
  * pending stdout writes (the report included) drain; `process.exit()`
  * risks truncating pending output (per the Node docs). Exit 0 = under both
  * backstops (or an unmeasured file count with the runtime count low); exit
- * 1 remains operational failure.
+ * 1 = an uncaught error or a usage error, per cli.ts's dispatch.
  */
 export function releaseRange(options: RangeOptions): void {
   const fromTag = options.from ?? discoverPrevTag();
@@ -270,11 +274,11 @@ export function releaseRange(options: RangeOptions): void {
       )
     );
   }
-  const report = formatRangeReport(prs, { fromTag, fromTimestamp, base, changedFiles });
+  const signal = rangeCutSignal(prs, changedFiles);
+  const report = formatRangeReport(prs, { fromTag, fromTimestamp, base, changedFiles }, signal);
   process.stdout.write(report);
   process.stdout.write('\n');
 
-  const signal = rangeCutSignal(prs, changedFiles);
   if (signal.exit !== 0) {
     // process.exitCode rather than process.exit(): the process exits
     // naturally, so pending stdout writes (the report included) drain —

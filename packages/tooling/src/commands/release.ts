@@ -70,7 +70,7 @@ export function registerReleaseCommands(cli: CAC): void {
   // Exit contract: exit 3 (RELEASE_RANGE_EXIT_OVER_THRESHOLD) when either
   // cut backstop is crossed — the machine-readable close-the-train flag
   // (/tzurot-git-workflow § Release Procedure step 3); exit 0 under both;
-  // exit 1 stays operational failure.
+  // exit 1 = an uncaught error or a usage error, per cli.ts's dispatch.
   cli
     .command(
       'release:range',

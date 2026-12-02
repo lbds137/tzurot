@@ -29,6 +29,18 @@ const mockedTagTimestamp = vi.mocked(tagTimestamp);
 const mockedListMergedPrsSince = vi.mocked(listMergedPrsSince);
 const mockedCountRangeChangedFiles = vi.mocked(countRangeChangedFiles);
 
+const RUNTIME_FILE = 'services/bot-client/src/index.ts';
+
+/** Build `n` runtime-classified PRs with distinct numbers, titles and merge times. */
+function prsOf(n: number): MergedPr[] {
+  return Array.from({ length: n }, (_, i) => ({
+    number: i + 1,
+    title: `feat: pr ${i + 1}`,
+    mergedAt: `2026-04-22T${String(i).padStart(2, '0')}:00:00Z`,
+    files: [RUNTIME_FILE],
+  }));
+}
+
 describe('isNonRuntimeFile', () => {
   it('excludes files under the tooling/test-support packages', () => {
     expect(isNonRuntimeFile('packages/tooling/src/release/range.ts')).toBe(true);
@@ -123,7 +135,7 @@ describe('formatRangeReport', () => {
       },
     ];
 
-    const report = formatRangeReport(prs, baseOptions);
+    const report = formatRangeReport(prs, baseOptions, rangeCutSignal(prs, undefined));
     const lines = report.split('\n');
 
     expect(lines[0]).toBe('Range: v3.0.0-beta.103 (2026-04-22T10:00:00Z) → develop');
@@ -137,7 +149,7 @@ describe('formatRangeReport', () => {
   });
 
   it('renders an empty-range report with zero counts and no PR lines', () => {
-    const report = formatRangeReport([], baseOptions);
+    const report = formatRangeReport([], baseOptions, rangeCutSignal([], undefined));
     const lines = report.split('\n');
     expect(lines[0]).toBe('Range: v3.0.0-beta.103 (2026-04-22T10:00:00Z) → develop');
     expect(lines.some(l => l.startsWith('#'))).toBe(false);
@@ -145,10 +157,10 @@ describe('formatRangeReport', () => {
   });
 
   it('uses the singular noun for a one-PR range', () => {
-    const report = formatRangeReport(
-      [{ number: 1, title: 'feat: x', mergedAt: '2026-04-22T11:00:00Z', files: ['services/a.ts'] }],
-      baseOptions
-    );
+    const prs: MergedPr[] = [
+      { number: 1, title: 'feat: x', mergedAt: '2026-04-22T11:00:00Z', files: ['services/a.ts'] },
+    ];
+    const report = formatRangeReport(prs, baseOptions, rangeCutSignal(prs, undefined));
     expect(report).toContain('Total: 1 PR — 1 runtime, 0 non-runtime');
   });
 
@@ -160,7 +172,7 @@ describe('formatRangeReport', () => {
       files: ['services/bot-client/src/index.ts'],
     }));
 
-    const report = formatRangeReport(prs, baseOptions);
+    const report = formatRangeReport(prs, baseOptions, rangeCutSignal(prs, undefined));
     expect(report).toContain('Total: 10 PRs — 10 runtime, 0 non-runtime');
     expect(report).toContain('Runtime count at release-cadence threshold (~10)');
     expect(report).toContain('10-working-posture.md § Ship in bounded units');
@@ -174,7 +186,7 @@ describe('formatRangeReport', () => {
       files: ['services/bot-client/src/index.ts'],
     }));
 
-    const report = formatRangeReport(prs, baseOptions);
+    const report = formatRangeReport(prs, baseOptions, rangeCutSignal(prs, undefined));
     expect(report).not.toContain('release-cadence threshold');
   });
   it('reports diff size, the axis the runtime count does not measure', () => {
@@ -185,7 +197,11 @@ describe('formatRangeReport', () => {
       { number: 1, title: 'docs: a', mergedAt: '2026-04-22T11:00:00Z', files: ['docs/a.md'] },
     ];
 
-    const report = formatRangeReport(prs, { ...baseOptions, changedFiles: 175 });
+    const report = formatRangeReport(
+      prs,
+      { ...baseOptions, changedFiles: 175 },
+      rangeCutSignal(prs, 175)
+    );
 
     expect(report).toContain(
       'Diff size: 175 files changed (GitHub stops rendering a diff at 300).'
@@ -201,7 +217,11 @@ describe('formatRangeReport', () => {
       { number: 1, title: 'docs: a', mergedAt: '2026-04-22T11:00:00Z', files: ['docs/a.md'] },
     ];
 
-    const report = formatRangeReport(prs, { ...baseOptions, changedFiles: 250 });
+    const report = formatRangeReport(
+      prs,
+      { ...baseOptions, changedFiles: 250 },
+      rangeCutSignal(prs, 250)
+    );
 
     expect(report).toContain('review-capacity threshold');
     expect(report).not.toContain('Runtime count at release-cadence threshold');
@@ -211,7 +231,11 @@ describe('formatRangeReport', () => {
     const prs: MergedPr[] = [
       { number: 1, title: 'docs: a', mergedAt: '2026-04-22T11:00:00Z', files: ['docs/a.md'] },
     ];
-    const report = formatRangeReport(prs, { ...baseOptions, changedFiles: 249 });
+    const report = formatRangeReport(
+      prs,
+      { ...baseOptions, changedFiles: 249 },
+      rangeCutSignal(prs, 249)
+    );
     expect(report).toContain('Diff size: 249 files changed');
     expect(report).not.toContain('review-capacity threshold');
   });
@@ -223,30 +247,23 @@ describe('formatRangeReport', () => {
       { number: 1, title: 'docs: a', mergedAt: '2026-04-22T11:00:00Z', files: ['docs/a.md'] },
     ];
 
-    const report = formatRangeReport(prs, baseOptions);
+    const report = formatRangeReport(prs, baseOptions, rangeCutSignal(prs, undefined));
 
     expect(report).not.toContain('Diff size:');
     expect(report).not.toContain('review-capacity threshold');
   });
 
   it('prints a zero diff size rather than omitting it — 0 is an answer, undefined is not', () => {
-    const report = formatRangeReport([], { ...baseOptions, changedFiles: 0 });
+    const report = formatRangeReport(
+      [],
+      { ...baseOptions, changedFiles: 0 },
+      rangeCutSignal([], 0)
+    );
     expect(report).toContain('Diff size: 0 files changed');
   });
 });
 
 describe('rangeCutSignal', () => {
-  const RUNTIME_FILE = 'services/bot-client/src/index.ts';
-
-  function prsOf(n: number): MergedPr[] {
-    return Array.from({ length: n }, (_, i) => ({
-      number: i + 1,
-      title: `feat: pr ${i + 1}`,
-      mergedAt: `2026-04-22T${String(i).padStart(2, '0')}:00:00Z`,
-      files: [RUNTIME_FILE],
-    }));
-  }
-
   it('exits 3 with 10 runtime PRs — runtime backstop at threshold (claim A)', () => {
     const signal = rangeCutSignal(prsOf(10), 250);
     expect(signal.overRuntime).toBe(true);
@@ -419,14 +436,7 @@ describe('releaseRange', () => {
     try {
       mockedDiscoverPrevTag.mockReturnValueOnce('v3.0.0-beta.103');
       mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
-      mockedListMergedPrsSince.mockReturnValueOnce(
-        Array.from({ length: 10 }, (_, i) => ({
-          number: i + 1,
-          title: `feat: pr ${i + 1}`,
-          mergedAt: `2026-04-22T${String(i).padStart(2, '0')}:00:00Z`,
-          files: ['services/bot-client/src/index.ts'],
-        }))
-      );
+      mockedListMergedPrsSince.mockReturnValueOnce(prsOf(10));
       mockedCountRangeChangedFiles.mockReturnValueOnce(250);
 
       releaseRange({});
