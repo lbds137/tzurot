@@ -484,6 +484,12 @@ export class ReferencedMessageFormatter {
         fromId: referenceFromId(role, ref.authorPersonalityId, persona?.personaId),
         username: ref.authorUsername,
         role,
+        // Deliberately the RELATIVE form: live <contextual_references> are
+        // volatile-tier content rebuilt fresh each turn, so the per-minute
+        // delta `promptTime` appends is useful here — never churn — while the
+        // history-tier paths use `absolutePromptTime` for frozen-prefix
+        // byte-stability (see the canaries in storedReference.test.ts /
+        // conversationUtils.test.ts, which pin the opposite direction).
         time: promptTime(ref.timestamp, renderContext?.timezone),
         content: ref.content,
         locationContext: ref.locationContext,

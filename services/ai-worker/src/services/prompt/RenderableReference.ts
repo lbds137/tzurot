@@ -23,7 +23,10 @@
  */
 
 import { TEXT_LIMITS } from '@tzurot/common-types/constants/discord';
-import { formatPromptTimestamp } from '@tzurot/common-types/utils/dateFormatting';
+import {
+  formatAbsoluteTimestamp,
+  formatPromptTimestamp,
+} from '@tzurot/common-types/utils/dateFormatting';
 import {
   attachmentEnrichment,
   enrichmentKey,
@@ -70,7 +73,14 @@ export interface RenderableReference {
   /** Discord username. Emitted only when it differs from `from` (see `renderReference`). */
   username?: string;
   role: RenderedQuoteRole;
-  /** Pre-formatted timestamp — build it with `promptTime` so every path agrees. */
+  /**
+   * Pre-formatted timestamp. Build it with the helper that matches the quote's
+   * tier, so every path in a tier agrees: `absolutePromptTime` for quotes that
+   * replay inside history or `<prior_conversations>` (frozen prompt-prefix
+   * bytes — must serialize identically on every render), `promptTime` for live
+   * `<contextual_references>` (volatile-tier content, rebuilt each turn, where
+   * the relative delta is genuinely useful).
+   */
   time?: string;
   content: string;
   /** Pre-formatted `<location>` XML (trusted internal source). */
@@ -113,17 +123,55 @@ export function referenceFromId(
 }
 
 /**
- * Format a reference's timestamp for the `t=""` attribute, or undefined when
- * there isn't a usable one.
+ * Format a live reference's timestamp for the `t=""` attribute, or undefined
+ * when there isn't a usable one.
  *
- * The single entry point on purpose: `formatPromptTimestamp` returns `''` for an
- * unparseable date, which would otherwise render an empty `t=""`.
+ * The volatile-tier entry point: `formatPromptTimestamp` appends a relative
+ * delta ("• 5 minutes ago") that re-renders differently every minute, so this
+ * form is only safe on content rebuilt fresh each turn — live
+ * `<contextual_references>`. History-tier quotes (replayed references, and
+ * forwarded quotes inside `<chat_log>` / `<prior_conversations>`) must use
+ * `absolutePromptTime` instead, or every passing minute mutates frozen
+ * prompt-prefix bytes and busts the provider prompt cache (the churn the two
+ * byte-stability canaries in `storedReference.test.ts` and
+ * `conversationUtils.test.ts` pin, in opposite directions).
+ *
+ * Both helpers guard `''` away for the same reason: an unparseable date would
+ * otherwise render an empty `t=""`.
  */
 export function promptTime(timestamp: string | undefined, timezone?: string): string | undefined {
   if (timestamp === undefined || timestamp.length === 0) {
     return undefined;
   }
   const formatted = formatPromptTimestamp(timestamp, timezone);
+  return formatted.length > 0 ? formatted : undefined;
+}
+
+/**
+ * Format a history-tier reference's timestamp for the `t=""` attribute — the
+ * frozen-prefix counterpart of `promptTime`.
+ *
+ * `formatAbsoluteTimestamp` emits "YYYY-MM-DD (Tue) HH:MM" with no relative
+ * suffix and no age-dependent branching, so the rendered bytes survive any
+ * wall clock — the property `promptTime` deliberately does not have, and the
+ * reason the two entry points exist rather than one. Reserved for content that
+ * replays verbatim across turns: `fromStoredReference` (replayed `<quote>`
+ * elements) and the forwarded-quote path in `conversationUtils.ts`. Live
+ * `<contextual_references>` stay on `promptTime`.
+ *
+ * Same guard shape as `promptTime`: `undefined`/empty in, `undefined` out; and
+ * `formatAbsoluteTimestamp` returns `''` for an unparseable date (and resolves
+ * an omitted timezone to the shared `APP_SETTINGS.TIMEZONE` default), which
+ * becomes `undefined` here — never an empty `t=""`.
+ */
+export function absolutePromptTime(
+  timestamp: string | undefined,
+  timezone?: string
+): string | undefined {
+  if (timestamp === undefined || timestamp.length === 0) {
+    return undefined;
+  }
+  const formatted = formatAbsoluteTimestamp(timestamp, timezone);
   return formatted.length > 0 ? formatted : undefined;
 }
 

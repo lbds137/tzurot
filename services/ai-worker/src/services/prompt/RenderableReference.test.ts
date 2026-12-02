@@ -2,10 +2,11 @@
  * Tests for the canonical reference shape, its renderer, and the dedup projection.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { TEXT_LIMITS } from '@tzurot/common-types/constants/discord';
 import { enrichmentKey } from './QuoteFormatter.js';
 import {
+  absolutePromptTime,
   dedupeReference,
   promptTime,
   referenceFromId,
@@ -126,6 +127,75 @@ describe('promptTime', () => {
     // still resolve to this zone, never 'UTC'.
     expect(defaultResult).toContain(clockIn('America/New_York'));
     expect(laResult).not.toBe(defaultResult);
+  });
+
+  it('mutates across the clock — live volatile-tier content keeps the relative form', () => {
+    // The OPPOSITE of absolutePromptTime's property, pinned on purpose: the
+    // relative delta formatPromptTimestamp appends re-renders differently as
+    // the wall clock advances, which is correct for live
+    // <contextual_references> (rebuilt fresh each turn — the delta is useful
+    // there) and is exactly why history-tier quotes must NOT use this helper.
+    // ReferencedMessageFormatter.ts passes live references through promptTime
+    // by deliberate choice.
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-02T12:00:00Z'));
+      const ts = '2026-12-02T11:55:00.000Z';
+      const first = promptTime(ts);
+      vi.setSystemTime(new Date('2026-12-02T12:05:00Z'));
+      const second = promptTime(ts);
+
+      expect(first).toBeDefined();
+      expect(second).not.toBe(first);
+      expect(first).toMatch(/\d+ minutes? ago$/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('absolutePromptTime', () => {
+  it('renders the absolute shape "YYYY-MM-DD (Day) HH:MM" with no relative clause', () => {
+    const rendered = absolutePromptTime('2026-12-01T12:00:00.000Z');
+
+    expect(rendered).toMatch(/^\d{4}-\d{2}-\d{2} \([A-Za-z]{3}\) \d{2}:\d{2}$/);
+    expect(rendered).not.toMatch(/ago/);
+  });
+
+  it('returns undefined for absent, empty, and unparseable timestamps', () => {
+    expect(absolutePromptTime(undefined)).toBeUndefined();
+    expect(absolutePromptTime('')).toBeUndefined();
+    expect(absolutePromptTime('not a date')).toBeUndefined();
+  });
+
+  it('renders an omitted timezone identically to the explicit default zone', () => {
+    // L3's fallback claim, probed rather than re-read: formatAbsoluteTimestamp
+    // resolves an absent zone to APP_SETTINGS.TIMEZONE internally, so the two
+    // calls must produce byte-identical output — never a 'UTC' guess.
+    const ts = '2026-01-15T02:00:00.000Z';
+
+    expect(absolutePromptTime(ts)).toBe(absolutePromptTime(ts, 'America/New_York'));
+    expect(absolutePromptTime(ts)).toMatch(/^\d{4}-\d{2}-\d{2} \([A-Za-z]{3}\) \d{2}:\d{2}$/);
+  });
+
+  it('is byte-stable across an advancing wall clock', () => {
+    // The property that makes this helper the history-tier entry point: frozen
+    // prompt-prefix bytes must serialize identically no matter how much time
+    // passes between renders (the provider prompt-cache premise). promptTime's
+    // test above pins the opposite direction for the volatile tier.
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-02T12:00:00Z'));
+      const ts = '2026-12-01T12:00:00.000Z';
+      const first = absolutePromptTime(ts);
+      vi.setSystemTime(new Date('2026-12-02T12:05:00Z'));
+      const second = absolutePromptTime(ts);
+
+      expect(first).toBeDefined();
+      expect(second).toBe(first);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

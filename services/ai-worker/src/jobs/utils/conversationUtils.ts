@@ -26,7 +26,7 @@ import {
   formatForwardedQuote,
   type RenderableAttachment,
 } from '../../services/prompt/QuoteFormatter.js';
-import { promptTime } from '../../services/prompt/RenderableReference.js';
+import { absolutePromptTime } from '../../services/prompt/RenderableReference.js';
 
 // Re-export from extracted modules
 export { extractParticipants } from './participantUtils.js';
@@ -215,7 +215,12 @@ export function renderHistoryEntryBody(
       // is told to match against the <participants> roster, so a Discord
       // snowflake there is an identity token that can never resolve.
       fromId: forwardedFrom?.authorPersonalityId,
-      timeFormatted: promptTime(forwardedFrom?.timestamp, opts.timezone),
+      // History-tier content: the forwarded quote replays inside <chat_log> /
+      // <prior_conversations>, so its t= bytes must survive any wall clock —
+      // the relative form here would churn frozen prompt-prefix bytes every
+      // minute (pinned by the forwarded-quote byte-stability canary in
+      // `conversationUtils.test.ts`).
+      timeFormatted: absolutePromptTime(forwardedFrom?.timestamp, opts.timezone),
       channel: forwardedFrom?.channelName,
       textContent: msg.content,
       embedsXml: msg.messageMetadata?.embedsXml,
