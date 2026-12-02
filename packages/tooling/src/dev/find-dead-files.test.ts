@@ -138,6 +138,48 @@ describe('find-dead-files', () => {
       ]);
     });
 
+    it('should filter the resource-profile exec wrapper (run via root scripts)', async () => {
+      const { filterFalsePositives } = await import('./find-dead-files.js');
+      expect(filterFalsePositives(['packages/tooling/src/resource/exec.ts'])).toEqual([]);
+    });
+
+    it('should NOT filter sibling resource files beside the exec wrapper', async () => {
+      // Only exec.ts is script-referenced; a sibling must stay a candidate.
+      const { filterFalsePositives } = await import('./find-dead-files.js');
+      expect(filterFalsePositives(['packages/tooling/src/resource/profile.ts'])).toEqual([
+        'packages/tooling/src/resource/profile.ts',
+      ]);
+    });
+
+    it('should NOT filter a .tsx suffix beside the exec wrapper', async () => {
+      // The `$` anchor: only the exact wrapper path is exempt, not its suffixes.
+      const { filterFalsePositives } = await import('./find-dead-files.js');
+      expect(filterFalsePositives(['packages/tooling/src/resource/exec.tsx'])).toEqual([
+        'packages/tooling/src/resource/exec.tsx',
+      ]);
+    });
+
+    it('should NOT filter a prefixed path ending in the exec wrapper', async () => {
+      // The `^` anchor: the exemption binds to the exact path, not a suffix match.
+      const { filterFalsePositives } = await import('./find-dead-files.js');
+      expect(filterFalsePositives(['other/packages/tooling/src/resource/exec.ts'])).toEqual([
+        'other/packages/tooling/src/resource/exec.ts',
+      ]);
+    });
+
+    it('keeps the exec.ts exemption load-bearing: a root script still invokes the wrapper', async () => {
+      // The exemption comment says to remove it "when the last root script stops
+      // invoking the wrapper" — this test is that condition, checked.
+      const { readFileSync } = await import('node:fs');
+      const pkg = JSON.parse(
+        readFileSync(new URL('../../../../package.json', import.meta.url), 'utf8')
+      ) as { scripts?: Record<string, string> };
+      const referencing = Object.values(pkg.scripts ?? {}).filter(script =>
+        script.includes('packages/tooling/src/resource/exec.ts')
+      );
+      expect(referencing.length).toBeGreaterThan(0);
+    });
+
     it('should keep genuinely suspicious files', async () => {
       const { filterFalsePositives } = await import('./find-dead-files.js');
 
