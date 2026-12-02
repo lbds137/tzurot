@@ -419,24 +419,74 @@ describe('commit refusals, restore and the post-commit phase', () => {
     }
   );
 
-  it('keeps the in-flight record, handed to recovery, when the abort after a definite refusal comes back unknown', async () => {
+  it('downgrades the in-flight record to abort-only before handoff when the abort after a definite refusal comes back unknown', async () => {
+    const order: string[] = [];
     mocks.commit.mockResolvedValue(refusal(409, API_ERROR_SUBCODE.NOT_LATEST));
     mocks.restoreEdit.mockResolvedValue(true);
     mocks.abort.mockResolvedValue({ ok: false, status: 500, error: 'x', kind: 'http' });
+    mocks.writeInflight.mockImplementation(async () => {
+      order.push('write');
+      return true;
+    });
+    mocks.handOff.mockImplementation(() => {
+      order.push('handOff');
+    });
 
     await handleRerollJobResult('job-1', makeResult(), makeCtx(), { redis });
 
     expect(mocks.deleteInflight).not.toHaveBeenCalled();
+    expect(mocks.writeInflight).toHaveBeenCalledTimes(2);
+    const initial = mocks.writeInflight.mock.calls[0][1];
+    expect(mocks.writeInflight).toHaveBeenNthCalledWith(2, redis, {
+      kind: 'abort-only',
+      jobId: 'job-1',
+      rowId: 'row-1',
+      attemptId: 'attempt-1',
+      bootId: REROLL_BOOT_ID,
+      actorId: 'clicker',
+      routeKey: OLD_IDS[0],
+      keepMemoryIds: ['old-mem'],
+      newMemoryIds: ['new-mem'],
+      newPendingIds: ['new-pending'],
+      createdAt: initial.createdAt,
+      writtenAt: expect.any(Number),
+    });
+    expect(order).toEqual(['write', 'write', 'handOff']);
     expect(mocks.handOff).toHaveBeenCalledWith({ client: {}, redis }, 'job-1');
   });
 
-  it('keeps the in-flight record when the abort owed by a failed Discord edit comes back unknown', async () => {
+  it('downgrades the in-flight record to abort-only before handoff when the abort owed by a failed Discord edit comes back unknown', async () => {
+    const order: string[] = [];
     mocks.beginEdit.mockResolvedValue({ ok: false, reason: 'error' });
     mocks.abort.mockResolvedValue({ ok: false, status: 500, error: 'x', kind: 'http' });
+    mocks.writeInflight.mockImplementation(async () => {
+      order.push('write');
+      return true;
+    });
+    mocks.handOff.mockImplementation(() => {
+      order.push('handOff');
+    });
 
     await handleRerollJobResult('job-1', makeResult(), makeCtx(), { redis });
 
     expect(mocks.deleteInflight).not.toHaveBeenCalled();
+    expect(mocks.writeInflight).toHaveBeenCalledTimes(2);
+    const initial = mocks.writeInflight.mock.calls[0][1];
+    expect(mocks.writeInflight).toHaveBeenNthCalledWith(2, redis, {
+      kind: 'abort-only',
+      jobId: 'job-1',
+      rowId: 'row-1',
+      attemptId: 'attempt-1',
+      bootId: REROLL_BOOT_ID,
+      actorId: 'clicker',
+      routeKey: OLD_IDS[0],
+      keepMemoryIds: ['old-mem'],
+      newMemoryIds: ['new-mem'],
+      newPendingIds: ['new-pending'],
+      createdAt: initial.createdAt,
+      writtenAt: expect.any(Number),
+    });
+    expect(order).toEqual(['write', 'write', 'handOff']);
     expect(mocks.handOff).toHaveBeenCalledWith({ client: {}, redis }, 'job-1');
   });
 
@@ -938,11 +988,32 @@ describe('the restart record (reroll:inflight)', () => {
       ],
       editedCount: 1,
       extraIds: [],
+      hadVoice: false,
       newMemoryIds: ['new-mem'],
       newPendingIds: ['new-pending'],
       createdAt: expect.any(Number),
       writtenAt: expect.any(Number),
     });
+  });
+
+  it('persists hadVoice: true in the in-flight repair record when the pre-edit reply carried voice audio', async () => {
+    mocks.fetchLiveChunks.mockResolvedValue({
+      channel: {},
+      chunks: [
+        { id: OLD_IDS[0], content: 'old chunk 1' },
+        { id: OLD_IDS[1], content: 'old chunk 2', attachments: new Map([['a', { id: 'att-1' }]]) },
+      ],
+    });
+
+    await handleRerollJobResult('job-1', makeResult(), makeCtx(), { redis });
+
+    expect(mocks.writeInflight).toHaveBeenCalledWith(
+      redis,
+      expect.objectContaining({
+        kind: 'repair',
+        hadVoice: true,
+      })
+    );
   });
 
   it('is kept current: begin gets a callback that appends each extra chunk id to the same record', async () => {

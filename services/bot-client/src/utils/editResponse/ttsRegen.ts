@@ -38,7 +38,7 @@ import { buildTtsAttachmentFile } from '../../services/ttsAttachment.js';
 import { CATALOG } from '../../ux/catalog/catalog.js';
 import { replySpec } from '../../ux/render/reply.js';
 import { requestTtsRegeneration } from '../gatewayServiceCalls.js';
-import { NO_MENTIONS } from './discordEdit.js';
+import { NO_MENTIONS, type EditTarget } from './discordEdit.js';
 
 const logger = createLogger('edit-response-tts-regen');
 
@@ -56,6 +56,13 @@ export function lastChunkHasVoiceAudio(chunks: readonly Message[]): boolean {
 export type RegenTarget =
   | { kind: 'webhook'; webhook: Webhook; threadId: string | undefined }
   | { kind: 'dm'; channelId: string };
+
+/** Map a resolved edit target to the regen reattach target. */
+export function toRegenTarget(resolved: EditTarget, channelId: string): RegenTarget {
+  return resolved.kind === 'webhook'
+    ? { kind: 'webhook', webhook: resolved.webhook, threadId: resolved.threadId }
+    : { kind: 'dm', channelId };
+}
 
 export interface RegenContext {
   /** The primary stored message id (the gateway's owner-scoped route key). */

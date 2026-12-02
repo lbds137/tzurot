@@ -22,6 +22,7 @@ import {
   lastChunkHasVoiceAudio,
   REGEN_FAILED_MESSAGE,
   regenerateTtsAudio,
+  toRegenTarget,
   type RegenTarget,
 } from '../utils/editResponse/ttsRegen.js';
 import { CATALOG } from '../ux/catalog/catalog.js';
@@ -49,10 +50,7 @@ export function rerollVoiceInput(
 ): RerollVoiceInput {
   return {
     hadVoice: lastChunkHasVoiceAudio(chunks),
-    target:
-      resolved.kind === 'webhook'
-        ? { kind: 'webhook', webhook: resolved.webhook, threadId: resolved.threadId }
-        : { kind: 'dm', channelId },
+    target: toRegenTarget(resolved, channelId),
   };
 }
 

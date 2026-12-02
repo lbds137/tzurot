@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Client } from 'discord.js';
-import { DiscordAPIError, RESTJSONErrorCodes } from 'discord.js';
+import { ChannelType, DiscordAPIError, RESTJSONErrorCodes } from 'discord.js';
 import type { Redis } from 'ioredis';
 import {
   RECOVERY_RETRY_DELAYS_MS,
@@ -22,6 +22,8 @@ import {
 const mocks = vi.hoisted(() => ({
   abort: vi.fn(),
   check: vi.fn(),
+  regenerateTtsAudio: vi.fn(),
+  getWebhook: vi.fn(),
   warn: vi.fn(),
   error: vi.fn(),
 }));
@@ -30,6 +32,20 @@ vi.mock('../../redis.js', () => ({
   redis: {},
   redisService: { storeWebhookMessage: vi.fn() },
 }));
+vi.mock('../serviceRegistry.js', () => ({
+  getWebhookManager: () => ({
+    getWebhook: mocks.getWebhook,
+  }),
+}));
+vi.mock('../../utils/editResponse/ttsRegen.js', async () => {
+  const actual = await vi.importActual<typeof import('../../utils/editResponse/ttsRegen.js')>(
+    '../../utils/editResponse/ttsRegen.js'
+  );
+  return {
+    ...actual,
+    regenerateTtsAudio: mocks.regenerateTtsAudio,
+  };
+});
 vi.mock('../../utils/gatewayClients.js', () => ({
   clientsForUser: () => ({
     userClient: {
@@ -142,7 +158,14 @@ describe('runRerollRecovery', () => {
     schedule = vi.fn();
     deps = {
       client: {
-        users: { fetch: vi.fn().mockResolvedValue({ id: 'clicker' }) },
+        users: {
+          fetch: vi.fn().mockResolvedValue({
+            id: 'clicker',
+            username: 'lila',
+            displayName: 'Lila',
+            bot: false,
+          }),
+        },
         channels: { fetch: channelsFetch },
       } as unknown as Client,
       redis,
@@ -150,6 +173,7 @@ describe('runRerollRecovery', () => {
       bootId: 'boot-new',
     };
     mocks.abort.mockResolvedValue(abortAnswer(false));
+    mocks.regenerateTtsAudio.mockResolvedValue('regenerated');
   });
 
   it('a record left after begin, abort says aborted: the originals are edited back and the recorded extras deleted', async () => {
@@ -183,7 +207,115 @@ describe('runRerollRecovery', () => {
     expect(discord.a.edit).not.toHaveBeenCalled();
     expect(discord.x1.delete).not.toHaveBeenCalled();
     expect(mocks.check).not.toHaveBeenCalled();
+    expect(mocks.regenerateTtsAudio).not.toHaveBeenCalled();
     expect(store.has(KEY)).toBe(false);
+  });
+
+  describe('committed voiced repair TTS regeneration', () => {
+    it('triggers regenerateTtsAudio with fetched actor, client, routeKey, surviving lastChunkId, and DM target', async () => {
+      store.set(KEY, JSON.stringify({ ...record, hadVoice: true }));
+      mocks.abort.mockResolvedValue(abortAnswer(true));
+
+      const stats = await runRerollRecovery(deps);
+
+      expect(stats).toEqual(expect.objectContaining({ claimed: 1, settled: 1 }));
+      expect(mocks.regenerateTtsAudio).toHaveBeenCalledTimes(1);
+      expect(mocks.regenerateTtsAudio).toHaveBeenCalledWith(
+        {
+          user: { id: 'clicker', username: 'lila', displayName: 'Lila', bot: false },
+          client: deps.client,
+        },
+        {
+          messageId: 'a',
+          lastChunkId: 'x1',
+          target: { kind: 'dm', channelId: 'chan-1' },
+        }
+      );
+    });
+
+    it('triggers regenerateTtsAudio with webhook target and threadId on a guild thread repair', async () => {
+      const webhook = {
+        id: 'wh-1',
+        editMessage: vi.fn().mockResolvedValue(undefined),
+        deleteMessage: vi.fn().mockResolvedValue(undefined),
+        send: vi.fn(),
+      };
+      mocks.getWebhook.mockResolvedValue(webhook);
+      const webhookMessages: Record<string, unknown> = {
+        a: {
+          ...dmMessage('a', 'NEW a'),
+          webhookId: 'wh-1',
+          author: { username: 'Aria', displayAvatarURL: () => 'https://example.com/a.png' },
+        },
+        b: {
+          ...dmMessage('b', 'old b'),
+          webhookId: 'wh-1',
+          author: { username: 'Aria', displayAvatarURL: () => 'https://example.com/a.png' },
+        },
+        x1: {
+          ...dmMessage('x1', 'NEW x1'),
+          webhookId: 'wh-1',
+          author: { username: 'Aria', displayAvatarURL: () => 'https://example.com/a.png' },
+        },
+      };
+      channelsFetch.mockResolvedValue({
+        id: 'thread-9',
+        type: ChannelType.PublicThread,
+        isTextBased: () => true,
+        isDMBased: () => false,
+        isThread: () => true,
+        messages: {
+          fetch: vi.fn(async (id: string) => {
+            const found = webhookMessages[id];
+            if (found === undefined) {
+              throw apiError(RESTJSONErrorCodes.UnknownMessage);
+            }
+            return found;
+          }),
+        },
+      });
+      store.set(KEY, JSON.stringify({ ...record, channelId: 'thread-9', hadVoice: true }));
+      mocks.abort.mockResolvedValue(abortAnswer(true));
+
+      const stats = await runRerollRecovery(deps);
+
+      expect(stats).toEqual(expect.objectContaining({ claimed: 1, settled: 1 }));
+      expect(mocks.regenerateTtsAudio).toHaveBeenCalledTimes(1);
+      expect(mocks.regenerateTtsAudio).toHaveBeenCalledWith(
+        {
+          user: { id: 'clicker', username: 'lila', displayName: 'Lila', bot: false },
+          client: deps.client,
+        },
+        {
+          messageId: 'a',
+          lastChunkId: 'x1',
+          target: { kind: 'webhook', webhook, threadId: 'thread-9' },
+        }
+      );
+    });
+
+    it('does not trigger regenerateTtsAudio for an unvoiced committed repair', async () => {
+      store.set(KEY, JSON.stringify({ ...record, hadVoice: false }));
+      mocks.abort.mockResolvedValue(abortAnswer(true));
+      await runRerollRecovery(deps);
+      expect(mocks.regenerateTtsAudio).not.toHaveBeenCalled();
+    });
+
+    it('does not trigger regenerateTtsAudio for an aborted voiced repair', async () => {
+      store.set(KEY, JSON.stringify({ ...record, hadVoice: true }));
+      mocks.abort.mockResolvedValue(abortAnswer(false));
+      await runRerollRecovery(deps);
+      expect(mocks.regenerateTtsAudio).not.toHaveBeenCalled();
+    });
+
+    it('does not trigger regenerateTtsAudio when finish fails and recovery schedules a retry', async () => {
+      store.set(KEY, JSON.stringify({ ...record, hadVoice: true }));
+      mocks.abort.mockResolvedValue(abortAnswer(true));
+      discord.b.delete.mockRejectedValue(apiError(RESTJSONErrorCodes.MissingPermissions));
+      const retryStats = await runRerollRecovery(deps);
+      expect(retryStats).toEqual(expect.objectContaining({ retrying: 1 }));
+      expect(mocks.regenerateTtsAudio).not.toHaveBeenCalled();
+    });
   });
 
   it.each([

@@ -20,6 +20,7 @@ import type { RerollJobRecord } from '../services/character/rerollGuard.js';
 import {
   buildAbortOnlyInflightRecord,
   deleteInflight,
+  toAbortOnlyInflightRecord,
   writeInflight,
   writeInflightIfAbsent,
   type AbortOnlyInflightInput,
@@ -207,6 +208,8 @@ export interface SettleCommitArgs {
   dropRecord: () => Promise<void>;
   /** Hand the kept record to recovery when the abort could not settle the commit. */
   keep: () => void | Promise<void>;
+  /** Downgrade a stored repair record to abort-only (or persist abort-only) and hand off to recovery. */
+  keepAbortOnly: () => void | Promise<void>;
   interaction: RerollJobContext['interaction'];
   saveFailedMessage: string;
   restoredMessage: string;
@@ -226,6 +229,7 @@ export async function settleFailedCommit(args: SettleCommitArgs): Promise<boolea
     restore,
     dropRecord,
     keep,
+    keepAbortOnly,
     interaction,
     saveFailedMessage,
     restoredMessage,
@@ -246,7 +250,7 @@ export async function settleFailedCommit(args: SettleCommitArgs): Promise<boolea
   if (definite) {
     const abortOutcome = await abort();
     if (restored && abortOutcome === 'unknown') {
-      await keep();
+      await keepAbortOnly();
     } else if (restored) {
       await dropRecord();
     }
@@ -266,6 +270,7 @@ export interface PendingEditSettlement {
 
 export interface AppliedEditSettlement extends PendingEditSettlement {
   dropRecord: () => Promise<void>;
+  keepAbortOnly: () => Promise<void>;
 }
 
 export interface AppliedEditSettlementArgs {
@@ -312,6 +317,18 @@ export function buildAppliedEditSettlement(args: AppliedEditSettlementArgs): App
       handOff();
       return;
     }
+    logger.warn(
+      { jobId, rowId },
+      'Could not persist reroll repair record; falling back to abort-only recovery (Discord messages may diverge from history)'
+    );
+    await persistAbortOnly();
+  };
+  const keepAbortOnly = async (): Promise<void> => {
+    if (stored) {
+      await writeInflight(redis, toAbortOnlyInflightRecord(inflight));
+      handOff();
+      return;
+    }
     await persistAbortOnly();
   };
   const dropRecord = async (): Promise<void> => {
@@ -342,7 +359,7 @@ export function buildAppliedEditSettlement(args: AppliedEditSettlementArgs): App
       );
     }
   };
-  return { restore, dropRecord, finish, keep };
+  return { restore, dropRecord, finish, keep, keepAbortOnly };
 }
 
 export interface SettleThrownArgs {

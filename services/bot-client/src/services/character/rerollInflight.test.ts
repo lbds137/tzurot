@@ -13,6 +13,7 @@ import {
   deleteInflight,
   peekInflight,
   scanInflightJobIds,
+  toAbortOnlyInflightRecord,
   writeInflight,
   writeInflightIfAbsent,
   type RepairInflightRecord,
@@ -99,6 +100,54 @@ describe('buildInflightRecord', () => {
     [5, 3],
   ])('a new reply of %i chunks overwrites %i of the 3 live ones', (newChunkCount, edited) => {
     expect(buildInflightRecord({ ...input, newChunkCount }).editedCount).toBe(edited);
+  });
+
+  it('preserves hadVoice when provided as true or false and leaves it undefined when omitted', () => {
+    expect(buildInflightRecord({ ...input, newChunkCount: 2, hadVoice: true }).hadVoice).toBe(true);
+    expect(buildInflightRecord({ ...input, newChunkCount: 2, hadVoice: false }).hadVoice).toBe(
+      false
+    );
+    expect(buildInflightRecord({ ...input, newChunkCount: 2 }).hadVoice).toBeUndefined();
+  });
+});
+
+describe('toAbortOnlyInflightRecord', () => {
+  it('strips repair fields, sets kind abort-only, preserves createdAt, and stamps bootId and writtenAt', () => {
+    const createdAt = Date.now() - 60_000;
+    const writtenAt = Date.now() - 30_000;
+    const repair: RepairInflightRecord = {
+      ...record,
+      bootId: 'boot-other',
+      hadVoice: true,
+      extraIds: ['x1'],
+      createdAt,
+      writtenAt,
+    };
+
+    const downgraded = toAbortOnlyInflightRecord(repair);
+
+    expect(downgraded).toEqual({
+      kind: 'abort-only',
+      jobId: 'job-1',
+      rowId: 'row-1',
+      attemptId: 'attempt-1',
+      bootId: REROLL_BOOT_ID,
+      actorId: 'clicker',
+      routeKey: '222',
+      keepMemoryIds: ['old-mem'],
+      newMemoryIds: ['new-mem'],
+      newPendingIds: ['new-pend'],
+      createdAt,
+      writtenAt: expect.any(Number),
+    });
+    expect(downgraded.writtenAt).toBeGreaterThanOrEqual(writtenAt);
+    expect('channelId' in downgraded).toBe(false);
+    expect('personalityId' in downgraded).toBe(false);
+    expect('rowContent' in downgraded).toBe(false);
+    expect('chunks' in downgraded).toBe(false);
+    expect('editedCount' in downgraded).toBe(false);
+    expect('extraIds' in downgraded).toBe(false);
+    expect('hadVoice' in downgraded).toBe(false);
   });
 });
 
@@ -438,6 +487,25 @@ describe('claimInflight', () => {
     await expect(peekInflight(redis, 'job-1')).resolves.toEqual(record);
     await expect(claimInflight(redis, 'job-1', () => true)).resolves.toEqual(record);
     expect(store.size).toBe(0);
+  });
+
+  it('parses repair records with hadVoice omitted (legacy), true, or false', async () => {
+    const withoutHadVoice = { ...record };
+    const voiced = { ...record, hadVoice: true };
+    const unvoiced = { ...record, hadVoice: false };
+
+    const legacyRedis = createStatefulRerollRedis({ [key]: JSON.stringify(withoutHadVoice) });
+    const parsedLegacy = await peekInflight(legacyRedis.redis, 'job-1');
+    expect(parsedLegacy).toEqual(withoutHadVoice);
+    expect(parsedLegacy?.kind === 'repair' ? parsedLegacy.hadVoice : null).toBeUndefined();
+
+    const voicedRedis = createStatefulRerollRedis({ [key]: JSON.stringify(voiced) });
+    await expect(claimInflight(voicedRedis.redis, 'job-1', () => true)).resolves.toEqual(voiced);
+
+    const unvoicedRedis = createStatefulRerollRedis({ [key]: JSON.stringify(unvoiced) });
+    await expect(claimInflight(unvoicedRedis.redis, 'job-1', () => true)).resolves.toEqual(
+      unvoiced
+    );
   });
 
   it.each([

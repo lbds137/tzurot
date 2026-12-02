@@ -8,7 +8,9 @@
  * place that knows whether the commit landed:
  *
  *  - `committed`: the history row already holds the new reply, so run phase 2
- *    (delete surplus chunks, clear stale attachments);
+ *    (delete surplus chunks, clear stale attachments) and trigger best-effort
+ *    fire-and-forget TTS regeneration onto the last surviving chunk for voiced
+ *    replies;
  *  - `aborted`: the attempt can never land, so put the old text back and delete
  *    the extras it sent, but only after the gateway confirms the old row is
  *    still the live row and unchanged since the record was written (an Edit
@@ -17,28 +19,22 @@
  *  - `unknown` (or a repair that failed): write the record back under this
  *    process and retry on a bounded backoff, then leave it to its TTL;
  *  - abort-only records (`kind: 'abort-only'`, written when an abort returned
- *    `unknown` on a pre-edit exit, unknown-job path, or unhandled throw after a
- *    failed repair-record write): run without taking the row guard and settle
- *    immediately on `aborted` or `committed` without fetching Discord.
+ *    `unknown` on a pre-edit exit, unknown-job path, unhandled throw after a
+ *    failed repair-record write, or applied-edit `keep()` fallback, and on
+ *    downgraded post-restore or failed-first-edit paths): run without taking
+ *    the row guard and settle immediately on `aborted` or `committed` without
+ *    fetching any Discord channel or message (`users.fetch` still runs for
+ *    `actorId`).
  *
  * Both repairs are idempotent (a chunk already gone or already restored is
  * skipped). Logs carry ids only, never reply text.
  */
 
-import type { Client, Message } from 'discord.js';
+import type { Client } from 'discord.js';
 import type { Redis } from 'ioredis';
 import { createLogger } from '@tzurot/common-types/utils/logger';
-import { sha256Hex } from '@tzurot/common-types/utils/sha256Hex';
-import {
-  finishEditedChunks,
-  isGoneError,
-  restoreEditedChunks,
-  type BegunEdit,
-  type EditTarget,
-} from '../../utils/editResponse/discordEdit.js';
-import { resolveTarget } from '../../utils/editResponse/liveTarget.js';
 import { clientsForUser } from '../../utils/gatewayClients.js';
-import { abortRerollDetailed, type AbortDetail } from './rerollAbort.js';
+import { abortRerollDetailed } from './rerollAbort.js';
 import { claimRerollGuardFor, releaseRerollGuard } from './rerollGuard.js';
 import {
   REROLL_BOOT_ID,
@@ -48,9 +44,9 @@ import {
   peekInflight,
   scanInflightJobIds,
   writeInflight,
-  type RepairInflightRecord,
   type RerollInflightRecord,
 } from './rerollInflight.js';
+import { repairDiscord } from './rerollRecoveryDiscord.js';
 
 const logger = createLogger('reroll-recovery');
 
@@ -108,172 +104,6 @@ export function defaultSchedule(fn: () => Promise<void>, delayMs: number): void 
   setTimeout(() => {
     void fn();
   }, delayMs).unref();
-}
-
-type DiscordState =
-  | { kind: 'ready'; target: EditTarget; begun: BegunEdit }
-  | { kind: 'gone' }
-  | { kind: 'unresolvable' };
-
-/**
- * Rebuild what the phase functions need from the record: the live chunks that
- * still exist (a gone one is skipped), the sent extras that still exist, and
- * the edit target. A Discord failure other than "gone" throws, so the caller
- * retries.
- */
-async function loadDiscordState(
-  client: Client,
-  record: RepairInflightRecord
-): Promise<DiscordState> {
-  let channel;
-  try {
-    channel = await client.channels.fetch(record.channelId);
-  } catch (error) {
-    if (isGoneError(error)) {
-      return { kind: 'gone' };
-    }
-    throw error;
-  }
-  if (channel?.isTextBased() !== true) {
-    return { kind: 'gone' };
-  }
-  const textChannel = channel;
-  const fetchLive = async (id: string): Promise<Message | null> => {
-    try {
-      return await textChannel.messages.fetch(id);
-    } catch (error) {
-      if (isGoneError(error)) {
-        return null;
-      }
-      throw error;
-    }
-  };
-  const live: (Message | null)[] = [];
-  for (const chunk of record.chunks) {
-    live.push(await fetchLive(chunk.id));
-  }
-  const extras: Message[] = [];
-  for (const id of record.extraIds) {
-    const found = await fetchLive(id);
-    if (found !== null) {
-      extras.push(found);
-    }
-  }
-  const present = [...live.filter((m): m is Message => m !== null), ...extras];
-  if (present.length === 0) {
-    return { kind: 'gone' };
-  }
-  const resolved = await resolveTarget(channel, present, record.personalityId, record.channelId);
-  if (resolved === null) {
-    return { kind: 'unresolvable' };
-  }
-  const edited: BegunEdit['edited'] = [];
-  const surplus: Message[] = [];
-  record.chunks.forEach((chunk, index) => {
-    const message = live[index];
-    if (message === null) {
-      return;
-    }
-    if (index < record.editedCount) {
-      edited.push({ live: message, before: chunk.before });
-    } else {
-      surplus.push(message);
-    }
-  });
-  return {
-    kind: 'ready',
-    target: resolved.target,
-    begun: {
-      ok: true,
-      messageIds: [],
-      partial: false,
-      edited,
-      extras,
-      surplus,
-      attachmentsCleared: false,
-    },
-  };
-}
-
-/**
- * Whether the abort's report says the old row is still live with the content
- * the record holds. The digest is computed with the same `sha256Hex` the
- * gateway used; a newer message in the channel is no reason to skip a restore
- * (the live handler restores on a NOT_LATEST refusal too).
- */
-function oldRowRestorable(
-  detail: { oldRowLive: boolean; oldRowContentDigest: string | null },
-  record: RepairInflightRecord
-): boolean {
-  return detail.oldRowLive && detail.oldRowContentDigest === sha256Hex(record.rowContent);
-}
-
-/** Delete the extras the attempt sent: no row owns them once the attempt can never land. A gone message is done. */
-async function deleteExtras(client: Client, record: RepairInflightRecord): Promise<void> {
-  if (record.extraIds.length === 0) {
-    return;
-  }
-  let channel;
-  try {
-    channel = await client.channels.fetch(record.channelId);
-  } catch (error) {
-    if (isGoneError(error)) {
-      return;
-    }
-    throw error;
-  }
-  if (channel?.isTextBased() !== true) {
-    return;
-  }
-  for (const id of record.extraIds) {
-    try {
-      const message = await channel.messages.fetch(id);
-      await message.delete();
-    } catch (error) {
-      if (!isGoneError(error)) {
-        throw error;
-      }
-    }
-  }
-}
-
-/** Repair Discord messages for a `kind: 'repair'` record once the gateway answered `committed` or `aborted`. */
-async function repairDiscord(
-  record: RepairInflightRecord,
-  detail: Extract<AbortDetail, { kind: 'committed' | 'aborted' }>,
-  client: Client
-): Promise<Verdict> {
-  const { jobId, rowId } = record;
-  if (detail.kind === 'aborted' && !oldRowRestorable(detail, record)) {
-    // The old row is gone, replaced or edited since the record was written: the
-    // original messages are not this attempt's to touch, but the extras it sent
-    // belong to no row.
-    await deleteExtras(client, record);
-    logger.warn(
-      { jobId, rowId },
-      'Reroll recovery dropped a record: the old row changed since it was written, original messages left untouched'
-    );
-    return 'dropped';
-  }
-  const state = await loadDiscordState(client, record);
-  if (state.kind === 'unresolvable') {
-    // Possibly a transient webhook failure: the attempt is already tombstoned, so
-    // settling here would leave the new text on Discord against the old history.
-    logger.warn({ jobId, rowId }, 'Reroll recovery could not resolve an edit target; will retry');
-    return 'retry';
-  }
-  if (state.kind !== 'ready') {
-    logger.warn(
-      { jobId, rowId },
-      'Reroll recovery found no Discord message left to repair; nothing to do'
-    );
-    return 'settled';
-  }
-  if (detail.kind === 'committed') {
-    const finished = await finishEditedChunks(state.target, state.begun);
-    return finished.ok ? 'settled' : 'retry';
-  }
-  return (await restoreEditedChunks(state.target, state.begun)) ? 'settled' : 'retry';
 }
 
 /**
@@ -341,7 +171,7 @@ async function attempt(
     );
     return 'settled';
   }
-  return repairDiscord(record, detail, deps.client);
+  return repairDiscord(record, detail, deps.client, actor);
 }
 
 async function settle(
