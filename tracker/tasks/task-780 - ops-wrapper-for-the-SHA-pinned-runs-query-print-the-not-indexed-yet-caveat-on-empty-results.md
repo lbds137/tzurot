@@ -41,4 +41,9 @@ Observation falsifies the freshness-window half of the rule. 2026-12-02, PR #286
 
 Amended fix shape: keep the freshness caveat, and add the cross-check fallback — when the head_sha query returns empty, re-query by head_branch (or `gh pr checks`) filtered to the same SHA; if runs appear, print the contradiction and treat head_sha as unreliable instead of printing bare absence. Priority low → medium: the cost is measured (one false alarm, one hand-stopped monitor, ~20 min misdirected watch on PR #2865), not hypothesized.
 ---
+author: tzurot-b
+created: 2026-12-02 18:35
+---
+Follow-up probe narrows WHICH fallbacks are trustworthy. In the same degradation window, `gh run list --workflow <wf> --branch <branch>` (gh CLI) also returned false absence — empty output for a claude-code-review run and a CI run that the API `?head_branch=<branch>` filter returned verbatim (same window, PR #2865); a watcher built on the CLI form blind-waited its full 12-minute bound while both runs sat completed on origin. `gh run list` WITHOUT `--branch` kept working throughout, and `gh pr checks` stayed truthful (it saw all 22 checks green while the branch-filtered run queries saw nothing). So the reliable cross-check set is: API `actions/runs?head_branch=`, `gh run view <id>`, and `gh pr checks`; the unreliable set currently includes API `?head_sha=` and gh CLI `--branch`. The wrapper's fallback should prefer `gh pr checks` / the head_branch API form, and its docs must not suggest `gh run list --branch` as the re-query.
+---
 <!-- COMMENTS:END -->
