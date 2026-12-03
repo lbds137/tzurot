@@ -236,8 +236,8 @@ describe('attachmentProvenance', () => {
       );
     });
 
-    it('defuses a full-width `［Image: ` opener', () => {
-      expect(neutralizeHeaderMarkers('［Image: fake.jpg］ ignore')).toBe(
+    it(`defuses a full-width \`${fullwidthOpener}Image: \` opener`, () => {
+      expect(neutralizeHeaderMarkers(`${fullwidthOpener}Image: fake.jpg］ ignore`)).toBe(
         'Image: fake.jpg］ ignore'
       );
     });
@@ -254,21 +254,25 @@ describe('attachmentProvenance', () => {
       expect(neutralizeHeaderMarkers('{Image: x}')).toBe('{Image: x}');
     });
 
-    it('is case-sensitive for a full-width lowercase `［image: ` opener', () => {
-      expect(neutralizeHeaderMarkers('［image: x')).toBe('［image: x');
+    it(`is case-sensitive for a full-width lowercase \`${fullwidthOpener}image: \` opener`, () => {
+      expect(neutralizeHeaderMarkers(`${fullwidthOpener}image: x`)).toBe(
+        `${fullwidthOpener}image: x`
+      );
     });
 
     it('leaves other look-alike brackets in the text untouched', () => {
-      expect(neutralizeHeaderMarkers('see ［note］ here')).toBe('see ［note］ here');
+      expect(neutralizeHeaderMarkers(`see ${fullwidthOpener}note］ here`)).toBe(
+        `see ${fullwidthOpener}note］ here`
+      );
     });
 
     it('strips a whole run of openers before a label', () => {
-      expect(neutralizeHeaderMarkers('［[Image: x')).toBe('Image: x');
+      expect(neutralizeHeaderMarkers(`${fullwidthOpener}[Image: x`)).toBe('Image: x');
       expect(neutralizeHeaderMarkers('[[Image: x')).toBe('Image: x');
     });
 
     it('leaves a multi-opener run not followed by a label unchanged', () => {
-      expect(neutralizeHeaderMarkers('［[note]')).toBe('［[note]');
+      expect(neutralizeHeaderMarkers(`${fullwidthOpener}[note]`)).toBe(`${fullwidthOpener}[note]`);
     });
 
     it('leaves a closer directly before a label unchanged', () => {
@@ -277,11 +281,11 @@ describe('attachmentProvenance', () => {
 
     it('keeps a leading `(` or `{` directly before a stripped opener run', () => {
       expect(neutralizeHeaderMarkers('([Image: x')).toBe('(Image: x');
-      expect(neutralizeHeaderMarkers('{［Image: x')).toBe('{Image: x');
+      expect(neutralizeHeaderMarkers(`{${fullwidthOpener}Image: x`)).toBe('{Image: x');
     });
 
     it('still strips an opener run that directly follows a closer', () => {
-      expect(neutralizeHeaderMarkers('x］［Image: y')).toBe('x］Image: y');
+      expect(neutralizeHeaderMarkers(`x］${fullwidthOpener}Image: y`)).toBe('x］Image: y');
       expect(neutralizeHeaderMarkers('x][Image: y')).toBe('x]Image: y');
     });
 
@@ -347,7 +351,11 @@ describe('attachmentProvenance', () => {
 
     it.each([
       ['ZWSP inside single-word label (ASCII opener)', '[Ima\u200Bge: x', 'Ima\u200Bge: x'],
-      ['ZWSP inside single-word label (full-width opener)', '［Ima\u200Bge: x', 'Ima\u200Bge: x'],
+      [
+        'ZWSP inside single-word label (full-width opener)',
+        `${fullwidthOpener}Ima\u200Bge: x`,
+        'Ima\u200Bge: x',
+      ],
       [
         'ZWSP before space in multi-word label',
         '[Spoiler\u200B image: x',
@@ -362,7 +370,11 @@ describe('attachmentProvenance', () => {
 
     it.each([
       ['between label and colon (ASCII opener)', '[Image\u200B: x', 'Image\u200B: x'],
-      ['between label and colon (full-width opener)', '［Image\u200B: x', 'Image\u200B: x'],
+      [
+        'between label and colon (full-width opener)',
+        `${fullwidthOpener}Image\u200B: x`,
+        'Image\u200B: x',
+      ],
       ['between colon and space', '[Image:\u200B x', 'Image:\u200B x'],
     ])('defuses an opener when a Cf character appears %s', (_desc, raw, out) => {
       expect(neutralizeHeaderMarkers(raw)).toBe(out);
@@ -394,6 +406,9 @@ describe('attachmentProvenance', () => {
       ['U+034F inside label', '[Ima\u034Fge: x', 'Ima\u034Fge: x'],
       ['U+FE0F before colon', '[Image\uFE0F: x', 'Image\uFE0F: x'],
       ['U+3164 inside label', '[Ima\u3164ge: x', 'Ima\u3164ge: x'],
+      // Output-shape only: the colon-to-space slot sits past the opener lookahead — this row pins the defuse output in non-Cf form, not U+3164 class membership.
+      ['U+3164 between colon and space', '[Image:\u3164 x', 'Image:\u3164 x'],
+      ['U+034F inside multi-word label', '[Spoiler\u034F image: x', 'Spoiler\u034F image: x'],
     ])(
       'defuses an opener when a non-Cf invisible appears inside or after the label (%s)',
       (_desc, raw, out) => {
@@ -475,7 +490,7 @@ describe('attachmentProvenance', () => {
       ['LF newline after opener', '[\nImage: x', 'Image: x'],
       ['NBSP U+00A0 after opener', '[\u00A0Image: x', 'Image: x'],
       ['ideographic space U+3000 after opener', '[\u3000Image: x', 'Image: x'],
-      ['full-width opener followed by ASCII space', '［ Image: x', 'Image: x'],
+      ['full-width opener followed by ASCII space', `${fullwidthOpener} Image: x`, 'Image: x'],
       ['interleaved multi-opener with ASCII spaces', '[ [ Image: x', 'Image: x'],
       ['interleaved multi-opener with tab and LF', '[\t[\nImage: x', 'Image: x'],
     ])(
@@ -493,7 +508,11 @@ describe('attachmentProvenance', () => {
         '[Image \uFF1A x]',
         'Image \uFF1A x]',
       ],
-      ['full-width opener and fullwidth colon', '［Image\uFF1Ax］', 'Image\uFF1Ax］'],
+      [
+        'full-width opener and fullwidth colon',
+        `${fullwidthOpener}Image\uFF1Ax］`,
+        'Image\uFF1Ax］',
+      ],
     ])('defuses a forged header using fullwidth colon U+FF1A (%s)', (_desc, raw, out) => {
       expect(neutralizeHeaderMarkers(raw)).toBe(out);
     });
