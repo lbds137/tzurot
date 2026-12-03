@@ -86,6 +86,10 @@ export const GetVoiceResolutionResponseSchema = z.object({
   voiceResponseMode: VoiceResponseModeViewSchema,
   tts: ResolvedTtsViewSchema,
   stt: ResolvedSttViewSchema,
+  /** Cloned-voice summary. When the request passes skipVoices=true the route
+   *  skips the cloned-voice reads and returns the empty placeholder summary
+   *  (all-zero counts, empty previewSlugs). The same placeholder is returned
+   *  when the user has no audio provider keys. */
   voices: ClonedVoicesSummarySchema,
 });
 
