@@ -4,11 +4,11 @@ title: Exit code 4 for unmeasured file count (release:range)
 status: To Do
 assignee: []
 created_date: '2026-12-03T00:46:17Z'
-updated_date: '2026-12-03T00:46:51Z'
+updated_date: '2026-12-03T02:58:30Z'
 labels:
   - area:tooling
   - size:M
-  - state:observable
+  - state:ready
 dependencies: []
 priority: low
 ordinal: 1616000
