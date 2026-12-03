@@ -1,9 +1,11 @@
 ---
 id: TASK-1500
 title: Coalescing hold drain follow-ups from PR 2780 round-2 review
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-11-21T21:56:00Z'
+updated_date: '2026-12-03T03:18:06Z'
 labels:
   - area:bot-client
   - size:S
