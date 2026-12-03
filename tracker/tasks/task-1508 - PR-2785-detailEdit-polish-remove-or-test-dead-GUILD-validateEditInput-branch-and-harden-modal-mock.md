@@ -3,9 +3,11 @@ id: TASK-1508
 title: >-
   PR 2785 detailEdit polish: remove or test dead GUILD validateEditInput branch
   and harden modal mock
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot-a
 created_date: '2026-11-22T07:39:00Z'
+updated_date: '2026-12-03T14:38:03Z'
 labels:
   - area:bot-client
   - size:S
