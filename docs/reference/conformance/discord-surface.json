@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3201,
-    "sites": 7356
+    "entries": 3200,
+    "sites": 7353
   },
   "entries": [
     {
@@ -1917,12 +1917,6 @@
       "file": "services/bot-client/src/commands/deny/detail.ts",
       "symbol": "user",
       "count": 4
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/commands/deny/detailEdit.ts",
-      "symbol": "fields",
-      "count": 3
     },
     {
       "category": "client-methods",

@@ -333,7 +333,6 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/deny/detail.ts | customId | 2 |
 | services/bot-client/src/commands/deny/detail.ts | id | 4 |
 | services/bot-client/src/commands/deny/detail.ts | user | 4 |
-| services/bot-client/src/commands/deny/detailEdit.ts | fields | 3 |
 | services/bot-client/src/commands/deny/detailEdit.ts | getTextInputValue | 3 |
 | services/bot-client/src/commands/deny/detailEdit.ts | id | 5 |
 | services/bot-client/src/commands/deny/detailEdit.ts | user | 5 |
@@ -3271,4 +3270,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3201 entries across 7356 sites.
+Total: 3200 entries across 7353 sites.
