@@ -126,6 +126,7 @@
       "AskUserQuestion",
       "mcp__ide__getDiagnostics",
       "mcp__council__*",
+      "mcp__etzah__*",
       "WebFetch(domain:blog.platformatic.dev)",
       "WebFetch(domain:docs.github.com)",
       "WebFetch(domain:api.github.com)",
