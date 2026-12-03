@@ -255,9 +255,18 @@ the 180-day reminder with no rotation having happened.
 
 - **Split-brain guard**: every stage first asserts that api-gateway and ai-worker
   agree on `CURRENT` and `PREVIOUS` (and, for stages 2 and 3, `NEXT`), and
-  aborts otherwise. If a previous variable write
-  partially failed, re-set the variable on the lagging service (Railway's
-  dashboard history holds the values) and re-run the stage.
+  aborts otherwise. The refusal's repair advice depends on the shape of the
+  split (neither variant prints the key value):
+  - If exactly one service's `API_KEY_ENCRYPTION_KEY_NEXT` differs from its own
+    `API_KEY_ENCRYPTION_KEY` and that NEXT equals the other service's
+    `API_KEY_ENCRYPTION_KEY` (the partial-write shape — the leading service just
+    promoted that value to `CURRENT`), the refusal names the lagging service and
+    advises re-setting its `API_KEY_ENCRYPTION_KEY` to that service's own
+    `API_KEY_ENCRYPTION_KEY_NEXT` value.
+  - Any other split (NEXT unset everywhere, a differing NEXT on both sides, a
+    leftover or unrelated NEXT, a hand edit) keeps the generic advice: re-set
+    `API_KEY_ENCRYPTION_KEY` on the lagging service from Railway dashboard
+    history.
 - **Optimistic concurrency**: the re-encrypt write matches the full snapshot
   ciphertext, not just the row id, so a concurrent user write is never clobbered.
 - **Secret values never reach stdout or argv** — writes travel in the Railway
