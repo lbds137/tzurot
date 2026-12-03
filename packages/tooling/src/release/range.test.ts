@@ -135,7 +135,7 @@ describe('formatRangeReport', () => {
       },
     ];
 
-    const report = formatRangeReport(prs, baseOptions, rangeCutSignal(prs, undefined));
+    const { report } = formatRangeReport(prs, baseOptions);
     const lines = report.split('\n');
 
     expect(lines[0]).toBe('Range: v3.0.0-beta.103 (2026-04-22T10:00:00Z) → develop');
@@ -149,7 +149,7 @@ describe('formatRangeReport', () => {
   });
 
   it('renders an empty-range report with zero counts and no PR lines', () => {
-    const report = formatRangeReport([], baseOptions, rangeCutSignal([], undefined));
+    const { report } = formatRangeReport([], baseOptions);
     const lines = report.split('\n');
     expect(lines[0]).toBe('Range: v3.0.0-beta.103 (2026-04-22T10:00:00Z) → develop');
     expect(lines.some(l => l.startsWith('#'))).toBe(false);
@@ -160,7 +160,7 @@ describe('formatRangeReport', () => {
     const prs: MergedPr[] = [
       { number: 1, title: 'feat: x', mergedAt: '2026-04-22T11:00:00Z', files: ['services/a.ts'] },
     ];
-    const report = formatRangeReport(prs, baseOptions, rangeCutSignal(prs, undefined));
+    const { report } = formatRangeReport(prs, baseOptions);
     expect(report).toContain('Total: 1 PR — 1 runtime, 0 non-runtime');
   });
 
@@ -172,7 +172,7 @@ describe('formatRangeReport', () => {
       files: ['services/bot-client/src/index.ts'],
     }));
 
-    const report = formatRangeReport(prs, baseOptions, rangeCutSignal(prs, undefined));
+    const { report } = formatRangeReport(prs, baseOptions);
     expect(report).toContain('Total: 10 PRs — 10 runtime, 0 non-runtime');
     expect(report).toContain('Runtime count at release-cadence threshold (~10)');
     expect(report).toContain('10-working-posture.md § Ship in bounded units');
@@ -186,7 +186,7 @@ describe('formatRangeReport', () => {
       files: ['services/bot-client/src/index.ts'],
     }));
 
-    const report = formatRangeReport(prs, baseOptions, rangeCutSignal(prs, undefined));
+    const { report } = formatRangeReport(prs, baseOptions);
     expect(report).not.toContain('release-cadence threshold');
   });
   it('reports diff size, the axis the runtime count does not measure', () => {
@@ -197,11 +197,7 @@ describe('formatRangeReport', () => {
       { number: 1, title: 'docs: a', mergedAt: '2026-04-22T11:00:00Z', files: ['docs/a.md'] },
     ];
 
-    const report = formatRangeReport(
-      prs,
-      { ...baseOptions, changedFiles: 175 },
-      rangeCutSignal(prs, 175)
-    );
+    const { report } = formatRangeReport(prs, { ...baseOptions, changedFiles: 175 });
 
     expect(report).toContain(
       'Diff size: 175 files changed (GitHub stops rendering a diff at 300).'
@@ -217,11 +213,7 @@ describe('formatRangeReport', () => {
       { number: 1, title: 'docs: a', mergedAt: '2026-04-22T11:00:00Z', files: ['docs/a.md'] },
     ];
 
-    const report = formatRangeReport(
-      prs,
-      { ...baseOptions, changedFiles: 250 },
-      rangeCutSignal(prs, 250)
-    );
+    const { report } = formatRangeReport(prs, { ...baseOptions, changedFiles: 250 });
 
     expect(report).toContain('review-capacity threshold');
     expect(report).not.toContain('Runtime count at release-cadence threshold');
@@ -231,11 +223,7 @@ describe('formatRangeReport', () => {
     const prs: MergedPr[] = [
       { number: 1, title: 'docs: a', mergedAt: '2026-04-22T11:00:00Z', files: ['docs/a.md'] },
     ];
-    const report = formatRangeReport(
-      prs,
-      { ...baseOptions, changedFiles: 249 },
-      rangeCutSignal(prs, 249)
-    );
+    const { report } = formatRangeReport(prs, { ...baseOptions, changedFiles: 249 });
     expect(report).toContain('Diff size: 249 files changed');
     expect(report).not.toContain('review-capacity threshold');
   });
@@ -247,26 +235,23 @@ describe('formatRangeReport', () => {
       { number: 1, title: 'docs: a', mergedAt: '2026-04-22T11:00:00Z', files: ['docs/a.md'] },
     ];
 
-    const report = formatRangeReport(prs, baseOptions, rangeCutSignal(prs, undefined));
+    const { report } = formatRangeReport(prs, baseOptions);
 
     expect(report).not.toContain('Diff size:');
     expect(report).not.toContain('review-capacity threshold');
   });
 
   it('prints a zero diff size rather than omitting it — 0 is an answer, undefined is not', () => {
-    const report = formatRangeReport(
-      [],
-      { ...baseOptions, changedFiles: 0 },
-      rangeCutSignal([], 0)
-    );
+    const { report } = formatRangeReport([], { ...baseOptions, changedFiles: 0 });
     expect(report).toContain('Diff size: 0 files changed');
   });
 });
 
 describe('rangeCutSignal', () => {
-  it('exits 3 with 10 runtime PRs — runtime backstop at threshold (claim A)', () => {
+  it('exits 3 with 10 runtime PRs — both backstops at threshold (claim A)', () => {
     const signal = rangeCutSignal(prsOf(10), 250);
     expect(signal.overRuntime).toBe(true);
+    expect(signal.overFiles).toBe(true);
     expect(signal.exit).toBe(RELEASE_RANGE_EXIT_OVER_THRESHOLD);
   });
 
@@ -307,6 +292,21 @@ describe('rangeCutSignal', () => {
     expect(signal.overRuntime).toBe(true);
     expect(signal.overFiles).toBe(false);
     expect(signal.exit).toBe(RELEASE_RANGE_EXIT_OVER_THRESHOLD);
+  });
+
+  it('counts classified runtime PRs only — 9 runtime + 1 docs at 249 files exits 0', () => {
+    // A prs.length comparison would read 10 here and trip the runtime
+    // backstop on a docs-only PR; only the classified runtime count may
+    // drive the signal.
+    const prs: MergedPr[] = [
+      ...prsOf(9),
+      { number: 10, title: 'docs: x', mergedAt: '2026-04-22T23:00:00Z', files: ['docs/x.md'] },
+    ];
+    const signal = rangeCutSignal(prs, 249);
+    expect(signal.exit).toBe(0);
+    expect(signal.runtimeCount).toBe(9);
+    expect(signal.overRuntime).toBe(false);
+    expect(signal.overFiles).toBe(false);
   });
 });
 

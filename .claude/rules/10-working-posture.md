@@ -210,7 +210,7 @@ than holding the train.
 The release PR renders the whole range's diff, non-runtime files included, and
 GitHub stops rendering a diff at **300 files**. `release:range` prints the
 range's file count and flags ~250; treat that as a cut trigger on its own,
-even at a low runtime count.
+even at a low runtime count (exit 3 = a trigger fired).
 
 ## SKILL CHECK reminders are binding
 

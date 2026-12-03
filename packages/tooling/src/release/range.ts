@@ -182,11 +182,16 @@ export function rangeCutSignal(prs: MergedPr[], changedFiles?: number): RangeCut
 
 /**
  * Render the deterministic ship-inventory report. Pure function — takes
- * the already-fetched PR list and the caller's precomputed `rangeCutSignal`
- * so it's testable without mocking child_process (mirrors
- * `notes-format.ts`'s split from `github-prs.ts`), and the Total line and
- * the advisory flags derive from that ONE signal's classification rather
- * than re-classifying here.
+ * the already-fetched PR list so it's testable without mocking
+ * child_process (mirrors `notes-format.ts`'s split from `github-prs.ts`).
+ *
+ * It computes the cut signal itself via `rangeCutSignal`, from `prs` and
+ * `options.changedFiles`, and returns `{ report, signal }`; the caller
+ * maps `signal.exit` to the process exit code. Computing both from ONE
+ * call means the Total line, the advisory flags and the exit code cannot
+ * be handed a signal inconsistent with `prs`/`options.changedFiles`. The
+ * per-PR `[runtime]`/`[non-runtime]` tags keep their own `classifyPr`
+ * pass over the same list.
  *
  * Sorts by `mergedAt` ascending itself (rather than trusting the caller to
  * have pre-sorted) so the "ordered by mergedAt ascending" output guarantee
@@ -194,9 +199,9 @@ export function rangeCutSignal(prs: MergedPr[], changedFiles?: number): RangeCut
  */
 export function formatRangeReport(
   prs: MergedPr[],
-  options: RangeReportOptions,
-  signal: RangeCutSignal
-): string {
+  options: RangeReportOptions
+): { report: string; signal: RangeCutSignal } {
+  const signal = rangeCutSignal(prs, options.changedFiles);
   const lines: string[] = [];
 
   lines.push(`Range: ${options.fromTag} (${options.fromTimestamp}) → ${options.base}`);
@@ -237,7 +242,7 @@ export function formatRangeReport(
     );
   }
 
-  return lines.join('\n');
+  return { report: lines.join('\n'), signal };
 }
 
 /**
@@ -274,8 +279,12 @@ export function releaseRange(options: RangeOptions): void {
       )
     );
   }
-  const signal = rangeCutSignal(prs, changedFiles);
-  const report = formatRangeReport(prs, { fromTag, fromTimestamp, base, changedFiles }, signal);
+  const { report, signal } = formatRangeReport(prs, {
+    fromTag,
+    fromTimestamp,
+    base,
+    changedFiles,
+  });
   process.stdout.write(report);
   process.stdout.write('\n');
 
