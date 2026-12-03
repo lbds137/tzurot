@@ -412,7 +412,6 @@ export async function stageByokWindow(deps: StageByokWindowDeps): Promise<void> 
   const {
     env,
     getServiceVariable,
-    getServiceVariableOrEmpty,
     resolveByokIds,
     assertServiceDeploymentReady,
     redeployServices,
@@ -427,9 +426,12 @@ export async function stageByokWindow(deps: StageByokWindowDeps): Promise<void> 
   // writing PREVIOUS on both services and before writing a new CURRENT (a
   // degenerate window), so stage 1 proceeds; pinned in rotation.test.ts.
   const current = getServiceVariable(env, GATEWAY_SERVICE, CURRENT_VAR);
-  // The gateway-only read is enough: assertByokServicesConsistent has already refused a normalised PREVIOUS mismatch between the services.
-  const previous = getServiceVariableOrEmpty(env, GATEWAY_SERVICE, PREVIOUS_VAR);
+  // One gateway PREVIOUS fetch feeds both the open-window check and the
+  // unchanged-keys snapshot: assertByokServicesConsistent has already refused a
+  // normalised PREVIOUS mismatch between the services, so the gateway's value
+  // is the deciding one.
   const previousByService = snapshotPrevious(deps);
+  const previous = previousByService[GATEWAY_SERVICE];
   if (previous !== '' && previous !== current) {
     throw new Error(
       'A rotation window is already open (PREVIOUS is set) — run stage 2 then stage 3 to close it before starting a new rotation.' +

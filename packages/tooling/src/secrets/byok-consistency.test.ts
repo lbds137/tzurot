@@ -37,7 +37,7 @@ describe('assertByokServicesConsistent', () => {
     const vars = both({ API_KEY_ENCRYPTION_KEY: CUR }, { API_KEY_ENCRYPTION_KEY: OLD });
 
     expect(() => assertByokServicesConsistent('dev', reader(vars), { compareNext: true })).toThrow(
-      'API_KEY_ENCRYPTION_KEY DIFFERS between api-gateway and ai-worker (dev) — a previous variable write partially failed. Re-set it on the lagging service (Railway dashboard history has the values), then re-run.'
+      "API_KEY_ENCRYPTION_KEY DIFFERS between api-gateway and ai-worker (dev) — a previous variable write partially failed. Re-set API_KEY_ENCRYPTION_KEY on the lagging service to that service's own API_KEY_ENCRYPTION_KEY_NEXT value (never print the value), then re-run."
     );
   });
 

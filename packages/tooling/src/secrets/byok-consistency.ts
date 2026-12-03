@@ -89,7 +89,7 @@ export function assertByokServicesConsistent(
   const secondCurrent = read(env, second, CURRENT_VAR);
   if (firstCurrent !== secondCurrent) {
     throw new Error(
-      `${CURRENT_VAR} DIFFERS between ${first} and ${second} (${env}) — a previous variable write partially failed. Re-set it on the lagging service (Railway dashboard history has the values), then re-run.`
+      `${CURRENT_VAR} DIFFERS between ${first} and ${second} (${env}) — a previous variable write partially failed. Re-set ${CURRENT_VAR} on the lagging service to that service's own ${NEXT_VAR} value (never print the value), then re-run.`
     );
   }
 
