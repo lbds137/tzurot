@@ -39,6 +39,7 @@ overrides:
   body-parser@>=2.0.0 <2.4.0: '>=2.4.0 <3.0.0'
   launch-editor@>=2.0.0 <2.14.2: '>=2.14.2 <3.0.0'
   cross-spawn@>=7.0.0 <7.1.0: '>=7.1.0 <8.0.0'
+  cross-spawn@7.0.6: '>=7.1.0 <8.0.0'
 
 packageExtensionsChecksum: sha256-QRbB427jafr2uug/EWFsqEu7c3tQtQOSJcLU8vaXoEA=
 
