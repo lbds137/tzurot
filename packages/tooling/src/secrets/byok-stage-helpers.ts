@@ -53,7 +53,7 @@ export function stageUpsertFailureError(args: {
   }
 
   return new Error(
-    `Failed to upsert ${CURRENT_VAR} on ${failedService} (${env}); it may or may not have applied. Re-run stage 1, then follow what it reports: if it completes, nothing more to do; if it reports ${CURRENT_VAR} DIFFERS, copy ${CURRENT_VAR} from api-gateway to ai-worker in the Railway dashboard, then run stage 2, which redeploys both services itself and waits for each to reach SUCCESS; if it reports a rotation window is already open, every write landed: run stage 2, which redeploys both services itself.${suffix}`
+    `Failed to upsert ${CURRENT_VAR} on ${failedService} (${env}); it may or may not have applied. Re-run stage 1, then follow what it reports: if it completes, nothing more to do; if it reports ${CURRENT_VAR} DIFFERS, apply the repair it names (never print the value), then re-run stage 1; if it reports a rotation window is already open, every write landed: run stage 2, which redeploys both services itself.${suffix}`
   );
 }
 

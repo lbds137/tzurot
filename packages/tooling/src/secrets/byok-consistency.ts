@@ -66,6 +66,37 @@ export function assertNoPendingNext(args: {
 }
 
 /**
+ * The lagging service when exactly one side has a NEXT differing from its own
+ * CURRENT and that NEXT equals the other side's CURRENT: variant 1 ("set
+ * CURRENT to the lagging service's own NEXT") is correct only when the NEXT is
+ * exactly the value the leading service just promoted to CURRENT. The stage-1
+ * partial write leaves exactly that shape — the leading service's NEXT equals
+ * its freshly written CURRENT and counts as unset. A gateway-lagging instance
+ * (the `first` arm) arises only from a hand edit: stage 1's writes and NEXT
+ * deletes iterate BYOK_SERVICES with the gateway first, so a partial stage-1
+ * write always leaves the worker lagging. A mismatching NEXT (a hand edit or
+ * leftover NEXT) would seed a third key, so — with every other split — it
+ * returns '' and the caller keeps the dashboard-history fallback.
+ */
+function laggingService(args: {
+  first: string;
+  second: string;
+  firstCurrent: string;
+  secondCurrent: string;
+  firstNext: string;
+  secondNext: string;
+}): string {
+  const { first, second, firstCurrent, secondCurrent, firstNext, secondNext } = args;
+  if (firstNext !== '' && secondNext === '' && firstNext === secondCurrent) {
+    return first;
+  }
+  if (secondNext !== '' && firstNext === '' && secondNext === firstCurrent) {
+    return second;
+  }
+  return '';
+}
+
+/**
  * Refuse to operate while the two BYOK services disagree on key variables —
  * the partial-failure detector for the stage-1/stage-3 write loop (e.g. the
  * api-gateway set succeeded but the ai-worker set threw). Without this, a
@@ -88,8 +119,27 @@ export function assertByokServicesConsistent(
   const firstCurrent = read(env, first, CURRENT_VAR);
   const secondCurrent = read(env, second, CURRENT_VAR);
   if (firstCurrent !== secondCurrent) {
+    // The message names the lagging service only when its NEXT is exactly the
+    // value the leading side just promoted to CURRENT (see `laggingService`);
+    // any other split — no NEXT anywhere, a differing NEXT on both sides, a
+    // hand edit or leftover NEXT with an unrelated value — keeps the
+    // dashboard-history fallback.
+    const firstNext = effectiveNext(firstCurrent, read(env, first, NEXT_VAR));
+    const secondNext = effectiveNext(secondCurrent, read(env, second, NEXT_VAR));
+    const lagging = laggingService({
+      first,
+      second,
+      firstCurrent,
+      secondCurrent,
+      firstNext,
+      secondNext,
+    });
+    const repair =
+      lagging !== ''
+        ? `Re-set ${CURRENT_VAR} on ${lagging} to that service's own ${NEXT_VAR} value (never print the value), then re-run.`
+        : `Re-set ${CURRENT_VAR} on the lagging service from Railway dashboard history (never print the value), then re-run.`;
     throw new Error(
-      `${CURRENT_VAR} DIFFERS between ${first} and ${second} (${env}) — a previous variable write partially failed. Re-set it on the lagging service (Railway dashboard history has the values), then re-run.`
+      `${CURRENT_VAR} DIFFERS between ${first} and ${second} (${env}) — a previous variable write partially failed. ${repair}`
     );
   }
 

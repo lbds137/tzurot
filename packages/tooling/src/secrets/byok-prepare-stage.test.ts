@@ -298,6 +298,56 @@ describe('stageByokWindow', () => {
     expect(deps.redeployServices).not.toHaveBeenCalled();
   });
 
+  it('reads the gateway PREVIOUS exactly once on the refusal path, feeding both the open-window check and the unchanged-keys snapshot', async () => {
+    const { deps } = makeHarness({
+      vars: sameVars({
+        API_KEY_ENCRYPTION_KEY: KEY_A_HEX,
+        API_KEY_ENCRYPTION_KEY_PREVIOUS: KEY_C_HEX,
+      }),
+    });
+    const reader = vi.fn(deps.getServiceVariableOrEmpty);
+    deps.getServiceVariableOrEmpty = reader;
+
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      await expect(stageByokWindow(deps)).rejects.toThrow(/A rotation window is already open/);
+    } finally {
+      logSpy.mockRestore();
+    }
+
+    // snapshotPrevious also reads ai-worker; only the gateway read is pinned to one call.
+    const gatewayPreviousCalls = reader.mock.calls.filter(
+      call => call[1] === 'api-gateway' && call[2] === 'API_KEY_ENCRYPTION_KEY_PREVIOUS'
+    );
+    expect(gatewayPreviousCalls).toHaveLength(1);
+    expect(gatewayPreviousCalls[0]).toEqual([
+      'dev',
+      'api-gateway',
+      'API_KEY_ENCRYPTION_KEY_PREVIOUS',
+    ]);
+  });
+
+  it('reads the gateway PREVIOUS exactly twice on the happy path, once in the preamble snapshot and once in the unchanged-keys check after the waits', async () => {
+    const { deps } = makeHarness();
+    const reader = vi.fn(deps.getServiceVariableOrEmpty);
+    deps.getServiceVariableOrEmpty = reader;
+
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      await stageByokWindow(deps);
+    } finally {
+      logSpy.mockRestore();
+    }
+
+    const gatewayPreviousCalls = reader.mock.calls.filter(
+      call => call[1] === 'api-gateway' && call[2] === 'API_KEY_ENCRYPTION_KEY_PREVIOUS'
+    );
+    expect(gatewayPreviousCalls).toHaveLength(2);
+    for (const call of gatewayPreviousCalls) {
+      expect(call).toEqual(['dev', 'api-gateway', 'API_KEY_ENCRYPTION_KEY_PREVIOUS']);
+    }
+  });
+
   describe('ordering (the purpose: the new key is decrypt-live everywhere before anyone encrypts with it)', () => {
     it('runs NEXT x2, then per service redeploy, new SUCCESS, old REMOVED, then PREVIOUS x2, CURRENT x2, delete NEXT x2, then the final redeploys', async () => {
       const { deps, events } = makeHarness();
