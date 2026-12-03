@@ -10,13 +10,13 @@ labels:
   - size:S
   - state:ready
 dependencies: []
-priority: low
+priority: medium
 ordinal: 1619000
 ---
 
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Why: the suite flow keeps cloud-results/<run>/ on cloud-test/* branches (never PR'd); nothing mechanical rejects it elsewhere, so a regression that commits it to a feature branch would reach develop unnoticed (round-3 review finding on PR #2879). The sibling-ref report path (tzurot-orchestration § Cloud dispatch) makes the case unreachable by construction, so this is defense in depth, not the primary fix.
-What: a cheap pre-push or CI check failing when a push's diff touches cloud-results/ on a branch not matching cloud-test/*.
+Why: the suite flow keeps cloud-results/<run>/ on cloud-test/* branches (never PR'd); nothing mechanical rejects it elsewhere, so a regression that commits it to a feature branch would reach develop unnoticed (round-3 review finding on PR #2879). The sibling-ref report path itself pushes `cloud-results/<unit-name>/r<N>` sibling refs, so the guard's allowed set must be `cloud-test/*` AND `cloud-results/*` — as originally specified it would have blocked the delivery path it backs up (PR #2879 round 4). The CI-burn half is a live recurring cost, not a hypothesis: ci.yml triggers on every branch push, so each report push runs the full suite.
+What: three pieces: (1) the pre-push/CI guard failing when a push's diff touches cloud-results/ on a ref outside cloud-test/* and cloud-results/*; (2) ci.yml branches-ignore for cloud-results/**; (3) a pre-push skip keyed on the pushed remote ref, the way cloud-test/* is skipped today.
 <!-- SECTION:DESCRIPTION:END -->
