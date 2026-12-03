@@ -9,6 +9,7 @@ import {
   headerDisplayName,
   neutralizeHeaderMarkers,
   HEADER_LABELS,
+  NFKC_SWEPT_RANGES,
 } from './attachmentProvenance.js';
 
 describe('attachmentProvenance', () => {
@@ -415,6 +416,7 @@ describe('attachmentProvenance', () => {
     it.each([
       ['U+034F inside label', '[Ima\u034Fge: x', 'Ima\u034Fge: x'],
       ['U+FE0F before colon', '[Image\uFE0F: x', 'Image\uFE0F: x'],
+      ['U+FE0F inside label', '[Ima\uFE0Fge: x', 'Ima\uFE0Fge: x'],
       ['U+3164 inside label', '[Ima\u3164ge: x', 'Ima\u3164ge: x'],
       // Output-shape only: the colon-to-space slot sits past the opener lookahead —
       // this row pins the defuse output in non-Cf form, not U+3164 class membership.
@@ -550,6 +552,11 @@ describe('attachmentProvenance', () => {
       ['Braille Pattern Blank U+2800 after opener', '[\u2800Image: x', 'Image: x'],
       ['Braille Pattern Blank U+2800 before colon', '[Image\u2800: x', 'Image\u2800: x'],
       ['Braille Pattern Blank U+2800 inside label', '[Ima\u2800ge: x', 'Ima\u2800ge: x'],
+      [
+        'Braille Pattern Blank U+2800 between multi-word label words',
+        '[Spoiler\u2800image: x',
+        'Spoiler\u2800image: x',
+      ],
       ['Khmer inherent vowel U+17B4 after opener', '[\u17B4Image: x', 'Image: x'],
       ['Khmer inherent vowel U+17B5 before colon', '[Image\u17B5: x', 'Image\u17B5: x'],
       ['combining grave U+0300 after opener', '[\u0300Image: x', 'Image: x'],
@@ -619,6 +626,52 @@ describe('attachmentProvenance', () => {
         '[\u0405poiler \u03B9\u03BCage: x',
         '\u0405poiler \u03B9\u03BCage: x',
       ],
+      [
+        'math-script letters in every foldable slot of the Image head',
+        '[\u2110\u{1D4C2}\u{1D4B6}\u210A\u212F: x',
+        '\u2110\u{1D4C2}\u{1D4B6}\u210A\u212F: x',
+      ],
+      [
+        'Fraktur letters mixed with Letterlike Symbols in the Image head',
+        '[\u2111\u{1D52A}\u{1D51E}\u{1D524}\u{1D522}: x',
+        '\u2111\u{1D52A}\u{1D51E}\u{1D524}\u{1D522}: x',
+      ],
+      [
+        'Roman numeral capital V in the Voice head',
+        '[\u2164oice message: x',
+        '\u2164oice message: x',
+      ],
+      ['Roman numeral capital L in the Link head', '[\u216Cink preview: x', '\u216Cink preview: x'],
+      ['superscript n in the Link head', '[Li\u207Fk preview: x', 'Li\u207Fk preview: x'],
+      ['superscript i in a multi-word label', '[Spoiler \u2071mage: x', 'Spoiler \u2071mage: x'],
+      ['modifier capital I opening the Image head', '[\u1D35mage: x', '\u1D35mage: x'],
+      ['modifier small a in the Image head', '[Im\u1D43ge: x', 'Im\u1D43ge: x'],
+      ['modifier r in the Spoiler head', '[Spoile\u02B3 image: x', 'Spoile\u02B3 image: x'],
+      ['modifier s in the Voice head', '[Voice me\u02E2\u02E2age: x', 'Voice me\u02E2\u02E2age: x'],
+      ['feminine ordinal a in the Image head', '[Im\u00AAge: x', 'Im\u00AAge: x'],
+      ['masculine ordinal o ending the Audio head', '[Audi\u00BA: x', 'Audi\u00BA: x'],
+      [
+        'Latin Extended-F capital S opening the Spoiler head',
+        '[\uA7F1poiler file: x',
+        '\uA7F1poiler file: x',
+      ],
+      ['Latin Extended-F capital F opening the File head', '[\uA7F3ile: x', '\uA7F3ile: x'],
+      [
+        'modifier capital V opening the Voice head',
+        '[\u2C7Doice message: x',
+        '\u2C7Doice message: x',
+      ],
+      [
+        'small roman numeral l (folded \u2014 swept range 2160\u2013217F)',
+        '[Fi\u217Ce: x',
+        'Fi\u217Ce: x',
+      ],
+      ['modifier small c in the Voice head', '[Voi\u{1D9C}e message: x', 'Voi\u{1D9C}e message: x'],
+      [
+        'modifier small f in the Spoiler file head',
+        '[Spoiler \u{1DA0}ile: x',
+        'Spoiler \u{1DA0}ile: x',
+      ],
     ])('defuses a forged label written with confusable letters (%s)', (_desc, raw, out) => {
       expect(neutralizeHeaderMarkers(raw)).toBe(out);
     });
@@ -627,10 +680,10 @@ describe('attachmentProvenance', () => {
     // label gets that single letter swapped for the entry's codepoint at the
     // entry's own case, the opener strips, and the swapped label text stays.
     // Keep this list in step with the hand table — a src-side entry without a
-    // row here is a coverage gap, and a row without a src entry goes red. The
-    // uppercase E/O/P/T rows pin the case-exact negative instead: no real
-    // label carries those uppercase letters, so the swap lands in a lowercase
-    // slot and must not match.
+    // row here is a coverage gap. The uppercase Cyrillic/Greek rows at the end
+    // are deliberate case-exactness pins with no src entry: no label carries
+    // uppercase E/O/P/T, so the swap lands in a lowercase slot and must not
+    // match.
     it.each([
       ['Cyrillic I U+0406 for I', '[\u{406}mage: x', '\u{406}mage: x'],
       ['Greek Iota U+0399 for I', '[\u{399}mage: x', '\u{399}mage: x'],
@@ -707,8 +760,7 @@ describe('attachmentProvenance', () => {
 
     it.each([
       ['precomposed accented I-grave (NFKC-stable)', '[\u00CCmage: x'],
-      ['circled capital I (outside the two folded blocks)', '[\u24BEmage: x'],
-      ['small roman numeral l (outside the two folded blocks)', '[Fi\u217Ce: x'],
+      ['circled capital I (enclosed forms stay unswept)', '[\u24BEmage: x'],
       ['math bold digit one (NFKC-folds to a digit, never a letter)', '[\u{1D7CF}mage: x'],
       ['math bold Greek Alpha (NFKC-folds to Greek, not ASCII)', '[\u{1D6A8}udio: x'],
     ])('leaves a ruled-out look-alike %s untouched', (_desc, raw) => {
@@ -836,6 +888,46 @@ describe('attachmentProvenance', () => {
         expect(neutralizeHeaderMarkers('[' + suffix)).toBe(suffix);
         expect(performance.now() - start).toBeLessThan(1000);
       });
+    });
+  });
+
+  describe('NFKC sweep coverage', () => {
+    it('defuses every codepoint in NFKC_SWEPT_RANGES whose NFKC fold is exactly one label letter', () => {
+      const labelLetters = new Set([...new Set(HEADER_LABELS.join('').replaceAll(' ', ''))]);
+      let swept = 0;
+      for (const [start, end] of NFKC_SWEPT_RANGES) {
+        for (let cp = start; cp <= end; cp++) {
+          const folded = String.fromCodePoint(cp).normalize('NFKC');
+          if (folded.length !== 1 || !labelLetters.has(folded)) {
+            continue;
+          }
+          swept++;
+          const swapped = String.fromCodePoint(cp);
+          if (folded >= 'A' && folded <= 'Z') {
+            // Capital slot: swap the first letter of every label that starts
+            // with the folded letter.
+            for (const label of HEADER_LABELS) {
+              if (label[0] !== folded) {
+                continue;
+              }
+              const forged = `[${swapped}${label.slice(1)}: x`;
+              expect(neutralizeHeaderMarkers(forged)).toBe(`${swapped}${label.slice(1)}: x`);
+            }
+          } else {
+            // Lowercase slot: swap the first occurrence in the first label
+            // containing the folded letter.
+            const label = HEADER_LABELS.find(l => l.includes(folded));
+            if (label === undefined) {
+              throw new Error(`no label carries lowercase ${folded}`);
+            }
+            const idx = label.indexOf(folded);
+            const word = label.slice(0, idx) + swapped + label.slice(idx + 1);
+            const forged = `[${word}: x`;
+            expect(neutralizeHeaderMarkers(forged)).toBe(`${word}: x`);
+          }
+        }
+      }
+      expect(swept).toBeGreaterThan(0);
     });
   });
 

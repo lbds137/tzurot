@@ -189,15 +189,20 @@ const BRACKET_CLASS_GLOBAL = new RegExp(HEADER_BRACKET_CLASS_SOURCE, 'gu');
  * source of truth. Pinned by the widened invisible-class rows in this module's
  * colocated test file.
  *
- * Accepted false-positive trade-off: several members of the class (the
- * variation selectors U+FE00–U+FE0F and U+E0100–U+E01EF, the Hangul fillers,
- * and Cf characters such as ZWJ, soft hyphen and the bidi marks) are
- * legitimate in real text (emoji presentation, archaic conjoining Hangul,
- * emoji ZWJ sequences, bidi text), so benign text shaped as an opener, then a
- * label with one of them before, inside, or after it, then a colon, loses
- * its opening bracket. Accepted because benign text in that exact shape is
- * very unlikely, and the only effect is a dropped opener run (interleaved
- * openers, spaces, and noise go with it).
+ * Accepted false-positive trade-off: several members of the class (every
+ * `Mn` combining mark — real combining text such as Devanagari and Arabic
+ * diacritics and NFD-decomposed accents — the variation selectors U+FE00–
+ * U+FE0F and U+E0100–U+E01EF, the Hangul fillers, and Cf characters such as
+ * ZWJ, soft hyphen and the bidi marks) are legitimate in real text (emoji
+ * presentation, archaic conjoining Hangul, emoji ZWJ sequences, bidi text),
+ * so benign text shaped as an opener, then a label with one of them before,
+ * inside, or after it, then a colon, loses its opening bracket. The widened
+ * NFKC sweep (`NFKC_SWEPT_RANGES`) adds superscript, subscript, ordinal and
+ * modifier-letter forms to the same false-positive surface: benign text in
+ * header shape with one of those letterforms swapped into a label word also
+ * strips. Accepted because benign text in that exact shape is very unlikely,
+ * and the only effect is a dropped opener run (interleaved openers, spaces,
+ * and noise go with it).
  */
 const HEADER_INVISIBLE_CHARS = '\\p{Cf}\\p{Mn}\\u115F\\u1160\\u3164\\uFFA0\\u2800';
 
@@ -224,20 +229,45 @@ const HEADER_INVISIBLE_SOURCE = `[${HEADER_INVISIBLE_CHARS}]`;
 const HEADER_NOISE_SOURCE = `[\\p{White_Space}${HEADER_INVISIBLE_CHARS}]`;
 
 /**
+ * The ranges the NFKC sweep folds through: every codepoint inside them whose
+ * `normalize('NFKC')` fold is exactly one `HEADER_LABELS` letter joins that
+ * letter's class. Bare-letter folds are swept — a bare letterform that
+ * canonically folds to a label letter is what fancy-text generators emit
+ * word-internally. Framed glyphs stay unswept: circled, squared and enclosed
+ * letters (U+24B6–U+24E9, U+1F100–U+1F1FF, and the U+1CC00-block enclosed
+ * forms) carry framing ink around the letter, so they read as symbols rather
+ * than word letters. Exported for the colocated swept-ranges coverage test.
+ */
+export const NFKC_SWEPT_RANGES: readonly (readonly [number, number])[] = [
+  [0x00aa, 0x00aa], // ª → a
+  [0x00ba, 0x00ba], // º → o
+  [0x017f, 0x017f], // ſ → s
+  [0x02b0, 0x02ff], // modifier letters (ʳ ˡ ˢ …)
+  [0x2070, 0x209f], // superscripts ⁱ ⁿ, subscripts ₐ–ₜ
+  [0x2100, 0x214f], // Letterlike Symbols (ℐ ℑ ℊ ℯ ℴ ℱ ℒ ℓ ℹ ⅆ ⅇ ⅈ …)
+  [0x2160, 0x217f], // Roman numerals (Ⅰ Ⅴ Ⅼ ⅰ ⅴ ⅼ ⅽ …)
+  [0x1d00, 0x1d7f], // phonetic extensions (small caps ᴀ ᴵ ᴸ, modifiers ᵃ–ᵛ …)
+  [0x1d80, 0x1dbf], // phonetic extensions supplement (modifier letters ᶜ ᶠ …)
+  [0x2c7d, 0x2c7d], // bare letterform folding to V
+  [0xa7f0, 0xa7ff], // Latin Extended-F (folds include S, F)
+  [0x1d400, 0x1d7ff], // Mathematical Alphanumeric Symbols
+  [0xff21, 0xff5a], // fullwidth Latin
+];
+
+/**
  * Per-letter confusable character classes for every letter appearing in
  * `HEADER_LABELS`, built once at module init. Each entry is a FLAT class
  * `[<letter><confusables>]` — one character wide, no quantifiers — so joining
  * them into label words adds no new quantifier shapes. Both sources are
  * case-exact (no `i` flag, no case folding anywhere in this module):
  *
- * - An NFKC sweep over the Mathematical Alphanumeric Symbols block
- *   (U+1D400–U+1D7FF) and the fullwidth Latin range (U+FF21–U+FF5A): a
- *   codepoint joins letter L's class iff it NFKC-folds to exactly L. The
- *   exact-equality test is what keeps math digits and Greek math letters out
- *   (they fold to digits and Greek, never to an ASCII label letter); pinned
- *   by the math-bold-digit-one and math-bold-Greek-Alpha negative cases in
- *   this module's colocated test file. Costs ~1.1k `normalize()` calls, once
- *   per process.
+ * - An NFKC sweep over `NFKC_SWEPT_RANGES` (above): a codepoint joins letter
+ *   L's class iff it NFKC-folds to exactly L. The exact-equality test is what
+ *   keeps math digits and Greek math letters out (they fold to digits and
+ *   Greek, never to an ASCII label letter); pinned by the math-bold-digit-one
+ *   and math-bold-Greek-Alpha negative cases in this module's colocated test
+ *   file, with the ranges themselves pinned end to end by the swept-ranges
+ *   coverage test there. Costs ~1.6k `normalize()` calls, once per process.
  * - A hand table of look-alike letters, case-exact, restricted to
  *   HEADER_LABELS' letters, selected in two halves: file-backed entries,
  *   where Unicode's confusables.txt (UTS #39) maps a codepoint to exactly
@@ -260,11 +290,7 @@ function buildHeaderLetterConfusables(): ReadonlyMap<string, string> {
     ['I', 0x0406, 0x0399],
     ['S', 0x0405],
     ['A', 0x0410, 0x0391],
-    ['E', 0x0415, 0x0395],
     ['F', 0x03dc],
-    ['O', 0x041e, 0x039f],
-    ['P', 0x0420],
-    ['T', 0x0422],
     ['V', 0x0474],
     ['m', 0x03bc, 0x00b5],
     ['a', 0x0430, 0x03b1],
@@ -289,13 +315,16 @@ function buildHeaderLetterConfusables(): ReadonlyMap<string, string> {
     [...new Set(HEADER_LABELS.join('').replaceAll(' ', ''))].map(l => [l, []])
   );
   for (const [letter, ...codePoints] of handTable) {
-    byLetter.get(letter)?.push(...codePoints);
+    const bucket = byLetter.get(letter);
+    if (bucket === undefined) {
+      throw new Error(`hand-table letter ${letter} is not a label letter`);
+    }
+    bucket.push(...codePoints);
   }
-  for (let cp = 0x1d400; cp <= 0x1d7ff; cp++) {
-    byLetter.get(String.fromCodePoint(cp).normalize('NFKC'))?.push(cp);
-  }
-  for (let cp = 0xff21; cp <= 0xff5a; cp++) {
-    byLetter.get(String.fromCodePoint(cp).normalize('NFKC'))?.push(cp);
+  for (const [start, end] of NFKC_SWEPT_RANGES) {
+    for (let cp = start; cp <= end; cp++) {
+      byLetter.get(String.fromCodePoint(cp).normalize('NFKC'))?.push(cp);
+    }
   }
   const classes = new Map<string, string>();
   for (const [letter, codePoints] of byLetter) {
@@ -462,8 +491,10 @@ export function headerDisplayName(name: string | undefined): string {
  * - Precomposed accented letters (I-grave, E-acute, O-tilde…): NFKC-stable,
  *   and NFD-style decomposition is outside the folding strategy here; their
  *   DECOMPOSED forms are caught by the `Mn` arm of `HEADER_INVISIBLE_CHARS`.
- * - Circled letters and roman numerals — NFKC-foldable letters outside the
- *   two swept blocks: outside the named folding scope.
+ * - Circled, squared and enclosed letters (U+24B6–U+24E9, U+1F100–U+1F1FF,
+ *   and the U+1CC00-block enclosed forms) — NFKC-foldable to label letters:
+ *   the framing ink (circle, square, box) around the letter reads as a
+ *   symbol, not a word letter, so their folds stay unswept.
  * - Digits (0 vs O, 1 vs I/l): case-exact digits are common in real
  *   filenames; even math digits inside the swept block fold to digits, never
  *   to letters.
