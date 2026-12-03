@@ -165,7 +165,7 @@ const EXCLUDE_PATTERNS = [
   /packages\/tooling\/src\/xray\/formatters\//,
   // Pure generated data (the confusables hand-table constants, no logic).
   // Its entire surface — every row and the merged total — is pinned by the
-  // count assertions + per-row fixtures in attachmentProvenance.test.ts.
+  // content-equality tie + per-row fixtures in attachmentProvenance.test.ts.
   /packages\/common-types\/src\/utils\/attachmentProvenanceConfusables\.ts$/,
 ];
 
