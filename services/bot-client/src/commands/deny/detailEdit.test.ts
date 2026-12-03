@@ -139,7 +139,12 @@ function createMockModalInteraction(
     reply: vi.fn(),
     followUp: vi.fn().mockResolvedValue(undefined),
     fields: {
-      getTextInputValue: vi.fn((name: string) => fields[name] ?? ''),
+      getTextInputValue: vi.fn((name: string) => {
+        if (!(name in fields)) {
+          throw new TypeError(`Field "${name}" is not present on the submitted modal`);
+        }
+        return fields[name] as string;
+      }),
     },
   } as unknown as ModalSubmitInteraction;
 }
@@ -381,12 +386,6 @@ describe('handleEditModal', () => {
     const interaction = createMockModalInteraction('deny::modal::entry-uuid-1234::edit', {
       reason: 'New reason',
     });
-    vi.mocked(interaction.fields.getTextInputValue).mockImplementation((name: string) => {
-      if (name === 'scope' || name === 'scopeId') {
-        throw new TypeError(`Field "${name}" is not present on GUILD edit modal`);
-      }
-      return name === 'reason' ? 'New reason' : '';
-    });
 
     await handleEditModal(interaction, 'entry-uuid-1234');
 
@@ -407,12 +406,6 @@ describe('handleEditModal', () => {
     const longReason = 'x'.repeat(501);
     const interaction = createMockModalInteraction('deny::modal::entry-uuid-1234::edit', {
       reason: longReason,
-    });
-    vi.mocked(interaction.fields.getTextInputValue).mockImplementation((name: string) => {
-      if (name === 'scope' || name === 'scopeId') {
-        throw new TypeError(`Field "${name}" is not present on GUILD edit modal`);
-      }
-      return name === 'reason' ? longReason : '';
     });
 
     await handleEditModal(interaction, 'entry-uuid-1234');
