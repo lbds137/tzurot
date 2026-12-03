@@ -197,12 +197,16 @@ const BRACKET_CLASS_GLOBAL = new RegExp(HEADER_BRACKET_CLASS_SOURCE, 'gu');
  * presentation, archaic conjoining Hangul, emoji ZWJ sequences, bidi text),
  * so benign text shaped as an opener, then a label with one of them before,
  * inside, or after it, then a colon, loses its opening bracket. The widened
- * NFKC sweep (`NFKC_SWEPT_RANGES`) adds superscript, subscript, ordinal and
- * modifier-letter forms to the same false-positive surface: benign text in
+ * NFKC sweep (`NFKC_SWEPT_RANGES` — that constant is the full list, so this
+ * paragraph cannot go stale when a range is added) adds superscript,
+ * subscript, ordinal, modifier-letter, Roman-numeral, Letterlike-Symbols and
+ * Latin-Extended-F forms to the same false-positive surface: benign text in
  * header shape with one of those letterforms swapped into a label word also
- * strips. Accepted because benign text in that exact shape is very unlikely,
- * and the only effect is a dropped opener run (interleaved openers, spaces,
- * and noise go with it).
+ * strips. The generated half of the hand table (`FILE_BACKED_CONFUSABLES`)
+ * adds other scripts' letter look-alikes to the same surface, with the same
+ * accepted bias. Accepted because benign text in that exact shape is very
+ * unlikely, and the only effect is a dropped opener run (interleaved openers,
+ * spaces, and noise go with it).
  */
 const HEADER_INVISIBLE_CHARS = '\\p{Cf}\\p{Mn}\\u115F\\u1160\\u3164\\uFFA0\\u2800';
 
@@ -255,6 +259,282 @@ export const NFKC_SWEPT_RANGES: readonly (readonly [number, number])[] = [
 ];
 
 /**
+ * The file-backed half of the hand table: every confusables.txt (UTS #39)
+ * single-codepoint mapping whose target is exactly a `HEADER_LABELS` letter,
+ * same case, where the source is letter-shaped (`/\p{L}/u`) and does not
+ * already NFKC-fold to that letter — those the NFKC sweep covers. Any script.
+ * Sorted per letter; 291 entries across 21 letters. The selection rule, its
+ * per-glyph reason, and the non-letter-shaped exclusions are documented on
+ * `buildHeaderLetterConfusables`.
+ */
+const FILE_BACKED_CONFUSABLES: readonly (readonly [string, ...number[]])[] = [
+  [
+    'A',
+    0x391,
+    0x410,
+    0x13aa,
+    0x15c5,
+    0xa4ee,
+    0x102a0,
+    0x16f40,
+    0x1d6a8,
+    0x1d6e2,
+    0x1d71c,
+    0x1d756,
+    0x1d790,
+  ],
+  ['F', 0x3dc, 0x7d3, 0x15b4, 0xa4dd, 0xa798, 0x10287, 0x102a5, 0x10525, 0x118a2, 0x118c2, 0x1d7ca],
+  ['L', 0x13de, 0x14aa, 0x2cd0, 0xa4e1, 0x1041b, 0x10526, 0x118a3, 0x118b2, 0x16f16],
+  [
+    'S',
+    0x405,
+    0x54f,
+    0x10bd,
+    0x10fd,
+    0x13d5,
+    0x13da,
+    0x1cbd,
+    0xa4e2,
+    0xa576,
+    0x10296,
+    0x10420,
+    0x16ad6,
+    0x16f3a,
+  ],
+  ['V', 0x474, 0x13d9, 0x142f, 0x2d38, 0xa4e6, 0xa6df, 0x1051d, 0x10c1f, 0x118a0, 0x16f08],
+  ['a', 0x251, 0x3b1, 0x430, 0xab64, 0x1d6c2, 0x1d6fc, 0x1d736, 0x1d770, 0x1d7aa],
+  ['c', 0x3f2, 0x441, 0x1004, 0x105a, 0x1c83, 0x1d04, 0x2ca5, 0xabaf, 0x1043d],
+  ['d', 0x501, 0x13e7, 0x146f, 0xa4d2],
+  ['e', 0x435, 0x4bd, 0xab32],
+  ['f', 0x17f, 0x192, 0x284, 0x584, 0x1e9d, 0xa799, 0xab35],
+  ['g', 0x18d, 0x261, 0x581, 0x1d83],
+  [
+    'i',
+    0x131,
+    0x269,
+    0x26a,
+    0x3b9,
+    0x456,
+    0x582,
+    0x13a5,
+    0x2c93,
+    0xa647,
+    0xab75,
+    0x118c3,
+    0x1d6a4,
+    0x1d6ca,
+    0x1d704,
+    0x1d73e,
+    0x1d778,
+    0x1d7b2,
+  ],
+  [
+    'l',
+    0x49,
+    0x196,
+    0x1c0,
+    0x399,
+    0x406,
+    0x4c0,
+    0x4cf,
+    0x5d5,
+    0x5df,
+    0x627,
+    0x7ca,
+    0x16c1,
+    0x16d0,
+    0x2110,
+    0x2111,
+    0x2c92,
+    0x2d4a,
+    0x2d4f,
+    0xa4f2,
+    0xa56f,
+    0xa781,
+    0xa7ae,
+    0xa7fe,
+    0xfe8d,
+    0xfe8e,
+    0xff29,
+    0x1028a,
+    0x10309,
+    0x1050e,
+    0x10926,
+    0x10c3e,
+    0x10ca5,
+    0x11dda,
+    0x16d63,
+    0x16eaa,
+    0x16f28,
+    0x1d408,
+    0x1d43c,
+    0x1d470,
+    0x1d4d8,
+    0x1d540,
+    0x1d574,
+    0x1d5a8,
+    0x1d5dc,
+    0x1d610,
+    0x1d644,
+    0x1d678,
+    0x1d6b0,
+    0x1d6ea,
+    0x1d724,
+    0x1d75e,
+    0x1d798,
+    0x1ee00,
+    0x1ee80,
+  ],
+  ['n', 0x578, 0x57c],
+  [
+    'o',
+    0x3bf,
+    0x3c3,
+    0x3ed,
+    0x43e,
+    0x585,
+    0x5e1,
+    0x647,
+    0x6be,
+    0x6c1,
+    0x6d5,
+    0x7cb,
+    0x840,
+    0xd20,
+    0x101d,
+    0x10ff,
+    0x110b,
+    0x11bc,
+    0x1a45,
+    0x1c82,
+    0x1d0f,
+    0x1d11,
+    0x2c9f,
+    0x3147,
+    0xab3d,
+    0xfba6,
+    0xfba7,
+    0xfba8,
+    0xfba9,
+    0xfbaa,
+    0xfbab,
+    0xfbac,
+    0xfbad,
+    0xfee9,
+    0xfeea,
+    0xfeeb,
+    0xfeec,
+    0xffb7,
+    0x1042c,
+    0x104ea,
+    0x1092c,
+    0x10d07,
+    0x11124,
+    0x118c8,
+    0x118d7,
+    0x1d6d0,
+    0x1d6d4,
+    0x1d70a,
+    0x1d70e,
+    0x1d744,
+    0x1d748,
+    0x1d77e,
+    0x1d782,
+    0x1d7b8,
+    0x1d7bc,
+    0x1ee24,
+    0x1ee84,
+  ],
+  [
+    'p',
+    0xfe,
+    0x1bf,
+    0x3c1,
+    0x3f1,
+    0x3f8,
+    0x440,
+    0x2ca3,
+    0x2ccf,
+    0x1d6d2,
+    0x1d6e0,
+    0x1d70c,
+    0x1d71a,
+    0x1d746,
+    0x1d754,
+    0x1d780,
+    0x1d78e,
+    0x1d7ba,
+    0x1d7c8,
+  ],
+  ['r', 0x433, 0x1d26, 0x2c85, 0xab47, 0xab48, 0xab81, 0x16a19],
+  ['s', 0x1bd, 0x455, 0xd1f, 0xa731, 0xabaa, 0x10448, 0x118c1],
+  [
+    'u',
+    0x28b,
+    0x3c5,
+    0x57d,
+    0x1d1c,
+    0xa79f,
+    0xab4e,
+    0xab52,
+    0x104f6,
+    0x118d8,
+    0x1d6d6,
+    0x1d710,
+    0x1d74a,
+    0x1d784,
+    0x1d7be,
+  ],
+  [
+    'v',
+    0x3bd,
+    0x475,
+    0x5d8,
+    0x1d20,
+    0xaba9,
+    0x11706,
+    0x118c0,
+    0x1d6ce,
+    0x1d708,
+    0x1d742,
+    0x1d77c,
+    0x1d7b6,
+  ],
+  [
+    'w',
+    0x26f,
+    0x448,
+    0x461,
+    0x51d,
+    0x561,
+    0x1d21,
+    0x2cbd,
+    0xa7fa,
+    0xab83,
+    0xaba4,
+    0x1170a,
+    0x1170e,
+    0x1170f,
+  ],
+];
+
+/**
+ * The eye half of the hand table: deliberate divergences from
+ * confusables.txt, each still a glyph that reads as its letter. 10 codepoints
+ * across 7 letters; what the file maps each codepoint to instead (when it
+ * lists it at all) is documented on `buildHeaderLetterConfusables`.
+ */
+const EYE_CONFUSABLES: readonly (readonly [string, ...number[]])[] = [
+  ['I', 0x406, 0x399], // file maps both to l
+  ['k', 0x43a, 0x3ba], // file maps both to ĸ U+0138
+  ['m', 0x3bc, 0xb5], // file maps µ to μ, μ unlisted
+  ['n', 0x43d], // file maps to ʜ U+029C
+  ['t', 0x442], // file maps to ᴛ U+1D1B
+  ['w', 0x3c9], // unlisted in the file
+  ['e', 0x3b5], // file maps to ꞓ U+A793
+];
+
+/**
  * Per-letter confusable character classes for every letter appearing in
  * `HEADER_LABELS`, built once at module init. Each entry is a FLAT class
  * `[<letter><confusables>]` — one character wide, no quantifiers — so joining
@@ -263,63 +543,58 @@ export const NFKC_SWEPT_RANGES: readonly (readonly [number, number])[] = [
  *
  * - An NFKC sweep over `NFKC_SWEPT_RANGES` (above): a codepoint joins letter
  *   L's class iff it NFKC-folds to exactly L. The exact-equality test is what
- *   keeps math digits and Greek math letters out (they fold to digits and
- *   Greek, never to an ASCII label letter); pinned by the math-bold-digit-one
- *   and math-bold-Greek-Alpha negative cases in this module's colocated test
- *   file, with the ranges themselves pinned end to end by the swept-ranges
- *   coverage test there. Costs ~1.6k `normalize()` calls, once per process.
- * - A hand table of look-alike letters, case-exact, restricted to
- *   HEADER_LABELS' letters, selected in two halves: file-backed entries,
- *   where Unicode's confusables.txt (UTS #39) maps a codepoint to exactly
- *   that letter, same case (ԁ→d, ɡ→g, ӏ→l, Ѵ→V, ѵ→v, ԝ→w, Ϝ→F, г→r, and the
- *   other file-backed rows below); and deliberate eye rows, where the file
- *   maps elsewhere or not at all but the glyph still reads as the letter —
- *   µ/μ→m (00B5 maps to 03BC only, 03BC unlisted), ω→w (unlisted), І/Ι→I
- *   (both map to l), α→a (maps to A793, not 0061), н→n (maps to 029C), т→t
- *   (maps to 1D1B), к/κ→k (both map to 0138). confusables.txt is evidence
- *   here, not authority: the threat is a model's reading, not the skeleton
- *   algorithm, so the file's verdict does not overrule the eye.
- *   L gets no hand entry and matches only through the NFKC sweep or its own
- *   literal.
+ *   keeps math digits and math-Greek letters out of the sweep (they fold to
+ *   digits and Greek letters, never to an ASCII label letter — the
+ *   math-Greek variants targeting a label letter are file-backed hand
+ *   entries instead, which is what catches `[𝚨udio:`); pinned by the
+ *   math-bold-digit-one negative case in this module's colocated test file,
+ *   with the ranges themselves pinned end to end — at least one swept
+ *   codepoint per range — by the swept-ranges coverage test there. Costs
+ *   1,534 `normalize()` calls, once per process.
+ * - A hand table in two blocks, case-exact, restricted to HEADER_LABELS'
+ *   letters:
+ *   1. `FILE_BACKED_CONFUSABLES` — every confusables.txt single-codepoint
+ *      mapping whose target is exactly that letter, same case, where the
+ *      source is letter-shaped (`/\p{L}/u`) and does not already NFKC-fold to
+ *      that same letter (those the sweep covers). Any script: the threat is
+ *      per-GLYPH — a forger needs any ONE unfused look-alike, so coverage
+ *      from one script is not coverage. This supersedes the earlier
+ *      script-scope ruling ("Armenian o/u add no incremental threat"), which
+ *      is false per-glyph: օ U+0585 maps to o in the file and NFKC does not
+ *      fold it, so `[Vօice message:` forges without the entry. The same
+ *      letter-shaped filter also excludes the punctuation- and digit-shaped
+ *      sources the file maps to label letters — e.g. bars (007C, 2502, 2503,
+ *      FF5C), danda (0964, 104A), digit ones (0031, 0661, 06F1, FF11), APL
+ *      iota 2373, inverted exclamation 00A1 — because non-letter shapes read
+ *      as punctuation or digits, not word letters; the digits ruling below
+ *      is this same filter at work (Nd sources are not L).
+ *   2. `EYE_CONFUSABLES` — deliberate divergences from the file (see its
+ *      per-row comments). confusables.txt is evidence here, not authority:
+ *      the threat is a model's reading, not the skeleton algorithm, so the
+ *      file's verdict does not overrule the eye.
  *
- * Pinned by the confusable-letter rows in this module's colocated test file.
+ * The letters whose only hand entries come from the eye block are I, k, m
+ * and t — the generated block covers none of them; every other letter's hand
+ * entries are file-backed.
+ *
+ * Pinned by the confusable-letter rows in this module's colocated test file:
+ * one positive row per hand-table entry, generated and eye alike.
  */
 function buildHeaderLetterConfusables(): ReadonlyMap<string, string> {
-  // Look-alike letters, case-exact; see the selection rule in the JSDoc above.
-  const handTable: readonly (readonly [string, ...number[]])[] = [
-    ['I', 0x0406, 0x0399],
-    ['S', 0x0405],
-    ['A', 0x0410, 0x0391],
-    ['F', 0x03dc],
-    ['V', 0x0474],
-    ['m', 0x03bc, 0x00b5],
-    ['a', 0x0430, 0x03b1],
-    ['e', 0x0435, 0x03b5],
-    ['p', 0x0440, 0x03c1],
-    ['o', 0x043e, 0x03bf],
-    ['i', 0x0456, 0x03b9],
-    ['c', 0x0441, 0x03f2],
-    ['s', 0x0455],
-    ['t', 0x0442],
-    ['k', 0x043a, 0x03ba],
-    ['n', 0x043d],
-    ['v', 0x03bd, 0x0475],
-    ['w', 0x03c9, 0x051d],
-    ['u', 0x03c5],
-    ['d', 0x0501],
-    ['g', 0x0261],
-    ['l', 0x04cf],
-    ['r', 0x0433],
-  ];
   const byLetter = new Map<string, number[]>(
     [...new Set(HEADER_LABELS.join('').replaceAll(' ', ''))].map(l => [l, []])
   );
-  for (const [letter, ...codePoints] of handTable) {
-    const bucket = byLetter.get(letter);
-    if (bucket === undefined) {
-      throw new Error(`hand-table letter ${letter} is not a label letter`);
+  for (const table of [FILE_BACKED_CONFUSABLES, EYE_CONFUSABLES]) {
+    for (const [letter, ...codePoints] of table) {
+      const bucket = byLetter.get(letter);
+      if (bucket === undefined) {
+        // Deliberate fail-fast, mirroring `headerLetterClass` below: this
+        // fires at module init, so a table/labels drift fails a test, not a
+        // service.
+        throw new Error(`hand-table letter ${letter} is not a label letter`);
+      }
+      bucket.push(...codePoints);
     }
-    bucket.push(...codePoints);
   }
   for (const [start, end] of NFKC_SWEPT_RANGES) {
     for (let cp = start; cp <= end; cp++) {
