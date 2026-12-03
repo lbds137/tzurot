@@ -7,10 +7,7 @@
  */
 
 import { MessageFlags, type ButtonInteraction, type ModalSubmitInteraction } from 'discord.js';
-import {
-  type DenylistEntityType,
-  type DenylistScope,
-} from '@tzurot/common-types/schemas/api/denylist';
+import { type DenylistScope } from '@tzurot/common-types/schemas/api/denylist';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { buildToolkitModal } from '../../utils/modal/toolkit.js';
 import type { ModalItem } from '../../utils/modal/types.js';
@@ -82,8 +79,9 @@ export async function handleEdit(interaction: ButtonInteraction, entryId: string
 
   const data = session.data;
   const scopeItems: ModalItem[] =
-    data.type !== 'GUILD'
-      ? [
+    data.type === 'GUILD'
+      ? []
+      : [
           {
             kind: 'text',
             id: 'scope',
@@ -104,8 +102,7 @@ export async function handleEdit(interaction: ButtonInteraction, entryId: string
             required: true,
             initialValue: data.scopeId,
           },
-        ]
-      : [];
+        ];
   const modal = buildToolkitModal({
     customId: `deny::modal::${entryId}::edit`,
     title: 'Edit Denylist Entry',
@@ -147,15 +144,15 @@ type EditValidationResult = { ok: true; scope: DenylistScope } | { ok: false; me
  * name or its display label (case-insensitive) so the friendly placeholder
  * copy doesn't lie about what the field accepts.
  *
- * Also enforces the gateway's scope-combination rules: a GUILD-type entry (a
- * server denial) only supports BOT scope, BOT scope requires the `*` scope ID,
- * and a non-BOT scope requires a specific one.
+ * Also enforces the gateway's scope-combination rules: BOT scope requires the
+ * `*` scope ID, and a non-BOT scope requires a specific one. GUILD submissions
+ * are coerced to BOT/`*` by handleEditModal before validation, so no GUILD
+ * branch is needed here.
  */
 function validateEditInput(
   scope: string,
   scopeId: string,
-  reason: string | null,
-  entityType: DenylistEntityType
+  reason: string | null
 ): EditValidationResult {
   const parsedScope = parseScopeInput(scope);
   if (parsedScope === null) {
@@ -168,12 +165,6 @@ function validateEditInput(
     return {
       ok: false,
       message: `❌ ${SCOPE_LABELS.BOT} scope requires scope ID to be \`*\`.`,
-    };
-  }
-  if (entityType === 'GUILD' && parsedScope !== 'BOT') {
-    return {
-      ok: false,
-      message: `❌ Server denials are only supported at ${SCOPE_LABELS.BOT} scope.`,
     };
   }
   if (parsedScope !== 'BOT' && scopeId === '*') {
@@ -247,13 +238,13 @@ export async function handleEditModal(
   }
 
   const data = session.data;
-  const newScopeRaw =
-    data.type === 'GUILD' ? 'BOT' : interaction.fields.getTextInputValue('scope').trim();
-  const newScopeId =
-    data.type === 'GUILD' ? '*' : interaction.fields.getTextInputValue('scopeId').trim();
-  const newReason = interaction.fields.getTextInputValue('reason').trim() || null;
+  const isServerDenial = data.type === 'GUILD';
+  const { fields } = interaction;
+  const newScopeRaw = isServerDenial ? 'BOT' : fields.getTextInputValue('scope').trim();
+  const newScopeId = isServerDenial ? '*' : fields.getTextInputValue('scopeId').trim();
+  const newReason = fields.getTextInputValue('reason').trim() || null;
 
-  const validation = validateEditInput(newScopeRaw, newScopeId, newReason, data.type);
+  const validation = validateEditInput(newScopeRaw, newScopeId, newReason);
   if (!validation.ok) {
     // Ephemeral followUp keeps the detail view and session intact so the user can re-edit.
     await interaction.followUp({
