@@ -3,11 +3,11 @@ id: TASK-1505
 title: >-
   PR 2782 voice-resolution polish: bot-owner test, scoped docstring, skipVoices
   JSDoc
-status: In Progress
+status: Done
 assignee:
   - tzurot-a
 created_date: '2026-11-22T04:53:00Z'
-updated_date: '2026-12-03T13:42:07Z'
+updated_date: '2026-12-03T15:51:28Z'
 labels:
   - area:api-gateway
   - size:S

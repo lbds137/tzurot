@@ -3,11 +3,11 @@ id: TASK-1507
 title: >-
   PR 2783 polish: derive Chat slot label from MODEL_SLOT_LABELS.text and
   document retryWithChatHint
-status: In Progress
+status: Done
 assignee:
   - tzurot-a
 created_date: '2026-11-22T05:14:00Z'
-updated_date: '2026-12-03T14:14:38Z'
+updated_date: '2026-12-03T15:51:33Z'
 labels:
   - area:api-gateway
   - size:S
