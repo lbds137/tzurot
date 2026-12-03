@@ -5,6 +5,12 @@ type: other
 created_date: '2026-09-23 22:58'
 ---
 
+**Superseded launch mechanics:** the `script -qfec` / RemoteTrigger
+`get_run_log` launch path described below was superseded by Deck Platform's
+`cloud-launch` (TASK-1556, tzurot PR #2879); read § Cloud dispatch of
+`.claude/skills/tzurot-orchestration/SKILL.md` for the current path. The
+mode's rationale, routing rules and pilot history below still stand.
+
 Status: proposed 2026-09-23 (owner request relayed by a sibling session). **Owner approved a pilot the same day** ("piloting makes sense … the essentially single threaded development model slows down work a lot"). Pilot unit: TASK-1059. **Owner ruling 2026-09-24 (AskUserQuestion, "Fix, then adopt"):** the routine pilot passed.
 1. Fix TASK-1073 first (husky hooks under `sh`/dash).
 2. Then fold the routine-based cloud mode into `/tzurot-orchestration` as a third dispatch mode. It allows at most one cloud unit alongside one local unit, and only for units that need no `.env` or local DB.
@@ -51,7 +57,7 @@ Owner steer: the pilot must exercise the REAL path, a local session spawning clo
 - **The CLI spawn path is closed to an agent.** From the Bash tool, `claude --cloud "<task>"` exits 1: "--cloud requires an interactive terminal. Non-interactive invocations (piped stdout, --init-only, --sdk-url) run locally and would silently ignore --cloud." It refuses rather than falling back.
 - **ListAgents showed no cloud section** with zero cloud sessions running. That empty result cannot tell "no cloud access" from "none running".
 - **Why (a) fails: remote isolation is absent from the build, not gated per account.** In the 2.1.281 binary the only functional `isolation==="remote"` check is in the Workflow tool, and it throws "agent({isolation:'remote'}) is not available in this build". The Agent tool has no remote branch, so the value falls through to a local worktree (the other matches are progress/UI rendering, including a `remote ${remoteSessionId}` label for a future build). No account setting can enable it; only a later release can. The docs (code.claude.com sub-agents page) list only `worktree`.
-- **RemoteTrigger is a working programmatic spawn path WITH a return channel.** Actions `create` + `run` start a routine run now; `list_runs` + `get_run_log` let the local driver read the run's log and final result, which is better than SendMessage to a cloud session (one-way: cloud sessions cannot message back, per the cross-session messaging docs).
+- **RemoteTrigger is a working programmatic spawn path WITH a return channel (historical).** Actions `create` + `run` start a routine run now; `list_runs` + `get_run_log` let the local driver read the run's log and final result, which is better than SendMessage to a cloud session (one-way: cloud sessions cannot message back, per the cross-session messaging docs).
 - Remaining programmatic spawn path: routines (`/schedule`, the RemoteTrigger tool), which the $250 credit does not cover. So they bill the plan, the same budget a local nested dispatch already bills. Remaining semi-manual path: the owner opens an idle cloud session in a real terminal or the web, and the local driver dispatches to it with SendMessage; results come back as a pushed branch, since cloud sessions cannot message back.
 
 ## Routine pilot 2026-09-23 (owner: "probe, then one unit", plan-billed)

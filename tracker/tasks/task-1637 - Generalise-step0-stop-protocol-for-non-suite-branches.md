@@ -18,5 +18,5 @@ ordinal: 1618000
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
 Why: step0.md item 3 (the setup_rc=1 stop) assumes the started branch is cloud-test/<run> and derives the results directory from that name; implementation units launch on --branch <type/description> (PR #2879), where the protocol produces a nonsense <run> and would commit cloud-results/ onto a would-be-PR branch. Premise cite: .claude/cloud/step0.md item 3.
-What: generalise the stop protocol - either a generic results path keyed on the branch name, or a documented implementation-unit variant (stop reason rides the final message, push nothing).
+What: generalise the stop protocol - either a generic results path keyed on the branch name, or a documented implementation-unit variant (push a stop report to the round's sibling ref cloud-results/<unit-name>/r<N>, SETUP STOP first line, stop reason beneath; the feature branch is not pushed on a setup stop). The success-path report-commit case is handled by the sibling-ref report path (the unit pushes reports to per-round refs cloud-results/<unit-name>/r<N> (report file cloud-results/<unit-name>/report.md), never onto the PR branch) in the tzurot-orchestration skill, so this task stays scoped to the stop path.
 <!-- SECTION:DESCRIPTION:END -->

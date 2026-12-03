@@ -1,7 +1,7 @@
 ---
 name: tzurot-orchestration
 description: 'Orchestrator mode: when to delegate implementation to a worker agent, the spec template every worker gets, and the full-diff review gate before any commit; and the cloud dispatch mode (one cloud unit beside one local unit). Invoke with /tzurot-orchestration at the start of any implementation unit run in orchestrator mode — the moment a task fix shape is known, before the first src Edit/Write.'
-lastUpdated: '2026-11-25'
+lastUpdated: '2026-12-03'
 ---
 
 # Orchestrator Mode
@@ -227,52 +227,129 @@ dev or prod. Everything else is eligible: the component tier, `pnpm quality`,
 migration AUTHORING against the VM's own Postgres, and the integration tier —
 the Deck runs out of memory on it; the VM is the only place outside CI that can.
 
-**Launch (driver).** `claude --cloud "<prompt>"` refuses a non-TTY call
-("--cloud requires an interactive terminal"), so write the spec to a prompt
-file, write a two-line launcher file, and run the launcher under `script`:
+**Launch (driver): `cloud-launch`.** Deck Platform's launcher assembles the
+whole prompt and records every attempt — do not hand-roll `claude --cloud`:
 
 ```bash
-cd <repo>
-exec claude --cloud "$(cat <prompt file>)"
+cloud-launch --repo <repo> --name <unit-name> --title "<title>" \
+  --spec <spec file> --branch <type/description> --base <pushed base ref> \
+  --class implementation --model opus --permission-mode auto
+# --permission-mode auto passes through cloud-launch; honoured by
+# --cloud unverified until TASK-1109
+# --model opus is an explicit pin (opus is the default): a future
+# launcher-default change cannot silently alter the launch tier
+# not yet exercised end-to-end - TASK-1556 acceptance pending
 ```
 
-`script -qfec 'sh <launcher file>' /dev/null` prints "Created cloud session"
-and a `claude --teleport <id>` line; `<id>` is the session id. The Agent
+Its prompt carries, in order: the launch-class line, the placement guard and
+base check (it checks out BRANCH at REF's sha; REF must already be on origin —
+exit 3 otherwise), the usage gate (`claude-usage --ok` then the repo's
+`cloud-gate`, fail closed, applied for either `--class` value — `implementation` here,
+`test-only` for suite runs), seyag `rules/core.md`
+§ Safety verbatim, `.claude/cloud/step0.md` as step 0, the spec as `## Task`,
+and the Delivery contract (push the branch, open no PR, write the report to
+`/tmp/report.md` in Bash calls of at most 350 characters, ~3-line final
+message). It strips the session's `ANTHROPIC_*` model mapping from the launch
+child, so the VM always reaches Anthropic as the account even from a
+z.ai-routed driver; `--model` defaults to opus and never to the driver's own
+model (a non-Anthropic id is refused). `bypassPermissions` is refused.
+Success is parsed, never assumed: exit 0 + "Created cloud session" + exactly
+one `claude --teleport session_…` line; anything else is UNKNOWN — read the
+attempt's `launch.log` and the claude.ai sessions list before launching
+again; nothing retries on its own. Attempts are recorded under the launcher's
+state dir: `cloud-launch --list` (add `--ids` for session ids). The Agent
 tool's `isolation: "remote"` is NOT a cloud path: it silently runs in a local
-worktree. Routines (RemoteTrigger) work and bill the plan like cloud sessions now do;
-they are the fallback only. **Environment**: `claude
---cloud` from the Deck lands in **Default (Full)**, whose setup script
-(doc-108) installs Node 24 into `/opt/node24` and `postgresql-16-pgvector`,
-cached for about 7 days. Processes are not cached, so every cloud spec opens
-with this step 0. The VM's auto-mode classifier
-reverts a `~/.bashrc` PATH edit as persistence, so every Bash call repeats
-the `export` line itself:
+worktree. Routines (RemoteTrigger) work and bill the plan like cloud sessions
+now do; they are the fallback only.
 
-```bash
-case "$(hostname) $(pwd)" in steamdeck*|*/home/deck*) { echo 'ON THE DECK: STOP'; exit 1; };; esac
-export LC_ALL=C.UTF-8 COREPACK_ENABLE_DOWNLOAD_PROMPT=0 PATH=/opt/node24/bin:$PATH   # every call
-[ -x /opt/node24/bin/node ] || { curl -fsSL https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz | tar -xJ -C /opt && ln -sfn /opt/node-v24.21.0-linux-x64 /opt/node24; }
-redis-server --daemonize yes --dir /tmp && redis-cli ping   # --dir keeps dump.rdb out of the repo
-pg_ctlcluster 16 main start
-git fetch origin main:main develop <pushed base branch>   # local main: pnpm quality's workflow-sync guard; develop and the base: the VM clones and checks out main, and a review-round unit's base is the pushed feature branch
-git checkout -B <type/description> origin/<pushed base branch>   # pre-push enforces the name shape; for a review-round unit, <type/description> IS the existing PR branch and the base is that same branch
-cp .env.example .env && sed -i -E 's/^(BOT_OWNER_ID|DISCORD_CLIENT_ID|GUILD_ID)=.*/\1=100000000000000000/' .env
-pnpm install --frozen-lockfile && pnpm --filter "./packages/**" build
-su postgres -c "psql -c \"CREATE ROLE tzurot LOGIN SUPERUSER PASSWORD 'tzurot'\""   # this line on: Postgres units only
-su postgres -c "createdb -O tzurot tzurot_integration_test"   # lane a's exact integration DB; the lane guard refuses any other name
-su postgres -c "psql -d tzurot_integration_test -c 'CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS citext'"
-export DATABASE_URL=postgresql://tzurot:tzurot@localhost:5432/tzurot_integration_test
-pnpm ops db:migrate && REDIS_IP_FAMILY=4 pnpm test:integration   # never raw prisma migrate (03-database.md); the VM has no IPv6
-```
+**Step 0 lives in `.claude/cloud/step0.md`** — the launcher injects it
+automatically; don't restate it in a spec. It delegates VM provisioning to
+`CLOUD_SETUP_VM=1 bash .claude/cloud/setup.sh` (Node 24, pnpm, Redis, the
+Postgres cluster, the `.env` fixture) and carries the env-sourcing,
+report-obligation, cloud-results stop-protocol and cloud-guard rules.
+The database (the `tzurot` role, the `tzurot_integration_test` database, the
+vector/citext extensions), the `.env`, the installs and the migrations
+(`pnpm ops db:deploy`) all come from step 0 (`setup.sh`); every
+implementation spec's `## Task` section adds three things:
 
-**Record the id at once:** append the `session_…` id to `docs/local/dispatch/cloud-sessions.md` the moment the launcher prints it; the ledger is the only place it survives a `/clear`. Read the id from the `script` output, never from a TUI. Never pipe into `claude --cloud` to fake a TTY: a piped invocation runs LOCALLY and silently ignores `--cloud`. The driver runs the launcher itself (owner-authorized); don't hand the owner a `!` line for it.
+1. the unit's own command or suite invocation, every Bash call that runs a
+   repo tool prefixed `. /tmp/cloud-env.sh && ` from the checkout root
+   (step0.md item 1 — Bash keeps no exports between calls);
+2. the report path: keep `cloud-results/**` OFF the feature branch
+   entirely — finish the work, push the feature branch, then
+   `git switch -c scratch/report-<unit-name>-r<N>`, commit the report to
+   `cloud-results/<unit-name>/report.md` on the temp branch,
+   `git push origin scratch/report-<unit-name>-r<N>:refs/heads/cloud-results/<unit-name>/r<N>`
+   (round N — ref creation, no fast-forward requirement, ever),
+   `git switch -`, then `git branch -D scratch/report-<unit-name>-r<N>`
+   (safe: its commit is on the remote ref). The `scratch/` prefix is
+   `.husky/pre-push`'s sanctioned skip class for WIP/throwaway pushes
+   (the hook's "Scratch branch detected - skipping all checks" branch) —
+   a report-only temp branch pushing a non-consumed ref is that class,
+   and the ref's own CI run (ci.yml triggers on `branches: ['**']`)
+   still covers the tree, so the skip costs no coverage. The feature
+   branch is never rewritten locally or
+   remotely, and no command in the spec is on `00-critical.md`
+   § Destructive Commands' ask-first list. The SAME report content goes
+   to `/tmp/report.md` (the Delivery contract) and the committed copy —
+   the driver reads the sibling ref
+   (`git fetch origin cloud-results/<unit-name>/r<N>` then
+   `git show FETCH_HEAD:cloud-results/<unit-name>/report.md`);
+   `/tmp/report.md` itself is never committed (gap confirmed upstream by
+   Deck Platform at `bin/cloud-launch:253-254`, fix filed with them; this
+   spec-side path sweeps when their fix lands). The driver picks a unique
+   unit name per launch — the ref key depends on it;
+3. the `setup_rc=1` override: on a setup stop, push a stop report to the
+   round's sibling ref — same `scratch/report-<unit-name>-r<N>` temp
+   branch, same `refs/heads/cloud-results/<unit-name>/r<N>` push — with
+   `SETUP STOP` as the report's first line, the `setup_rc=` value and the
+   stop reason beneath. The feature branch is not pushed on this path
+   (nothing passed setup). The push needs no node/pnpm either way: before
+   the installs step husky is not yet installed (`git push` runs
+   hookless); after it, the `scratch/` skip fires. This replaces the
+   earlier "report the stop reason in the final message and push
+   nothing": no harness carries `get_run_log`, so the final message is
+   unreadable to the driver, and a missing ref was indistinguishable
+   from a round that never ran (step0.md item 3's results-dir protocol
+   is written for `cloud-test/*` suite branches), until TASK-1637 lands.
+
+**Record the id at once:** append the `session_…` id to `docs/local/dispatch/cloud-sessions.md` the moment the launcher prints it; the ledger is the driver-side record across a `/clear` (machine-local — session links are secrets; `cloud-launch --list --ids` re-reads the launcher's own recorded ids). The driver runs `cloud-launch` itself (owner-authorized); don't hand the owner a `!` line for it.
 
 **Contract points that differ from § Nested dispatch.** The base must be
-PUSHED: the VM clones GitHub, so a local-only commit is not a valid base. The
+PUSHED — the launcher enforces it (REF must be contained in an origin ref, or
+it refuses with exit 3), because the VM clones GitHub: a local-only commit is
+not a valid base. The
 deliverable is a pushed branch and no PR (no `gh` in the VM); the driver opens
 it with the canonical PR-create command from `/tzurot-git-workflow` § Create
 PR, plus `--head <branch>` (the repo's default branch is `main`, so `--base
-develop` stays explicit). The main tree is not on the pushed branch, so the
+develop` stays explicit). The driver opens the PR from the feature branch
+as-is — no report is ever on it, so no drop step and no history rewrite
+exists. The driver reads the round-N report from
+`cloud-results/<unit-name>/r<N>` (`git fetch origin
+cloud-results/<unit-name>/r<N>` then
+`git show FETCH_HEAD:cloud-results/<unit-name>/report.md` — a bare
+`git show` reads the checkout's HEAD, not the fetched report); the
+movement signal for
+review round N is that exact ref existing (`git ls-remote origin
+refs/heads/cloud-results/<unit-name>/r<N>` — non-empty means the round
+ran). The initial launch writes `r1`; the spec's `## Task` section
+names the unit's round number N explicitly, and each review-round
+resume of the unit bumps N — the driver supplies it, so a resumed
+session never guesses. The CI cost is real: each report push starts a CI run (ci.yml
+triggers on every branch push) and re-runs the VM pre-push gate; what the
+design guarantees is that the PR branch's own tip never moves on a
+report-only round, so the PR's CI checks and review state are untouched
+and nothing re-reviews the PR. After the PR merges, closes, or is
+abandoned, the driver deletes the unit's sibling refs in ONE command
+(`git ls-remote origin 'refs/heads/cloud-results/<unit-name>/*'`, then
+`git push origin --delete refs/heads/cloud-results/<unit-name>/r1 refs/heads/cloud-results/<unit-name>/r2 …` — the delete push runs the local pre-push hook once; from a synced
+develop checkout it exits at the empty-changed-files step before any
+gate (executed against origin in PR #2879 round 6 with a throwaway ref,
+so run the cleanup from a synced develop; TASK-1638 piece 3 would also
+classify `cloud-results/*` deletes as scratch)) — leftover sibling refs
+surface as dangling branches in the session-start sweep, so the deletion
+is part of the unit's lifecycle. The main tree
+is not on the pushed branch, so the
 driver arms the standard CI monitor with the SHA substitution pointed at the
 fetched remote branch instead of `HEAD`: `git fetch origin <branch>`, then
 `--sha $(git rev-parse origin/<branch>)`. The
@@ -283,30 +360,50 @@ worker, and always carries the spec template's **Fallback worker contract**
 clauses — plugin load on the VM is unverified, so the worker may be
 `general-purpose` with no contract of its own. Observed behavior: units
 have ignored that and split their edits into five-line pieces instead,
-which is correct but slow. The VM never loads harness `core.md`, so every
-cloud spec pastes that file's § Safety section verbatim under a
-`## Harness safety rules` heading (the seyag plugin's `rules/core.md` on
-the driver's machine), refreshed at each launch; without it a cloud unit
-has no written ask-first list at all.
+which is correct but slow. The VM never loads harness `core.md`; the
+launcher injects that file's § Safety section verbatim into every prompt
+(`CLOUD_LAUNCH_CORE`, default the seyag plugin's `rules/core.md` on the
+driver's machine) — don't paste it into the spec.
 
-**Reading the result.** RemoteTrigger `get_run_log` with the session id,
-paging with its cursor. `get_run_log` cuts each log entry at roughly 400
-characters (marked `… [+N chars]`), so the spec makes the unit write its
-report to `/tmp/report.md` and print it in Bash calls of at most 350
-characters each, and keep its final message to about three lines. The
-driver's full-diff read (`git fetch`, then `git diff
-origin/<pushed base branch>...origin/<branch>`) stays the review gate, as in § When the
+**Reading the result.** Read the pushed branch: `git fetch`, then `git diff
+origin/<pushed base branch>...origin/<branch>` — the deliverable is the
+branch. RemoteTrigger `get_run_log` would page
+the live session log, but no harness installed here carries that tool
+(`cloud-launch -h` documents the probe); the report-shape contract
+(`/tmp/report.md`, printed in ≤350-character Bash calls, ~3-line final
+message) still holds. The ≤350-character prints are the launcher's own
+Delivery requirement, and their stated reader is the attempt log (`launch.log` — the
+log-reader claim rests on `cloud-launch -h` wording and is unverified
+until the first real launch, on TASK-1556's acceptance sweep list; it
+sits under the launcher's state dir, the UNKNOWN-outcome diagnostic),
+which cuts entries at ~400 characters. The copy the
+driver reads is the unit's report on the sibling ref —
+`cloud-results/<unit-name>/report.md` on ref `r<N>`; the two copies
+(`/tmp/report.md`, committed) carry the same content. The driver's
+full-diff read stays the review gate, as in § When the
 worker reports. Relay the session link to the owner in chat only, never in a
 commit, PR body, or doc (`00-critical.md` § Claude Session URLs Are Secrets).
 **Review rounds**: prefer resuming the unit's own cloud session with
 `SendMessage` (its name is in `ListAgents`), per `/tzurot-review-response`
 § 3a — a finished session re-allocates its sandbox with the existing clone
-and cached setup, acts on the message, and its reply lands in its own run
-log, readable only via `get_run_log` (a cloud session cannot message back;
-probed with an echo round-trip). A cloud session in a different permission
-mode may hold the message for owner approval in its own UI, and nothing
-reports that back: if the run log shows no new turn, fall back to a fresh
-cloud unit on the pushed branch.
+and cached setup, acts on the message, and cannot message back. No harness
+here carries `get_run_log`, so there is no live run log to watch: the
+round's report push to `cloud-results/<unit-name>/r<N>` IS the movement
+signal — instruct resumed sessions to always push it, even for a no-op
+round or a setup stop, with the report saying which, so round N's ref
+not existing reliably
+means the round never ran (by construction of ref creation; the full sequence — temp branch,
+commit, ref push, `FETCH_HEAD:` read, batched delete — executed
+end-to-end against origin in PR #2879 round 6 with a throwaway unit
+name, though not yet from a VM unit). A cloud session in
+a different permission mode may hold the message for owner approval in its
+own UI, and nothing reports that back: if round N's ref does not exist,
+fall back to a fresh cloud unit on the pushed branch — it gets its OWN
+unit name (a fresh ref namespace, so a stalled predecessor's refs cannot
+collide with it). A ref that DOES exist whose report leads with
+`SETUP STOP` is a failed round: read the stop reason from the report and
+diagnose before any relaunch — never relaunch the same spec into the
+same broken setup.
 
 ## The spec template
 
