@@ -1,9 +1,10 @@
 ---
 id: TASK-1416
 title: Consolidate anthropic-family OpenRouter id detection into common-types
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-13T01:48:00Z'
+updated_date: '2026-12-03T16:37:27Z'
 labels:
   - area:common-types
   - state:ready
