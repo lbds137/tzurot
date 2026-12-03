@@ -685,7 +685,7 @@ describe('attachmentProvenance', () => {
     // label gets that letter slot swapped for the codepoint, the opener
     // strips, and the swapped label text stays. Keep this list in step with
     // both blocks — a src-side codepoint without a row here is a coverage
-    // gap; the hand-table count assertions pin the totals.
+    // gap; the content-equality tie pins the totals.
     const HAND_TABLE_FORGE_ROWS = [
       ['U+0391 for A', '[\u{391}udio: x', '\u{391}udio: x'],
       ['U+0410 for A', '[\u{410}udio: x', '\u{410}udio: x'],
@@ -1115,19 +1115,26 @@ describe('attachmentProvenance', () => {
     // vice versa — array equality over the sorted keys catches a missing
     // entry, an extra one, a substitution, AND a duplicated entry (each row
     // and each table entry contributes one key, so multiplicity matters).
-    // Counted per letter: one codepoint may confound two label letters (I and
-    // l share the whole l-skeleton set), so each (letter, codepoint) entry is
-    // the grain one row covers.
+    // Both halves are checked: each row's key is parsed from its descriptor,
+    // and each descriptor's codepoint must also appear in that row's raw
+    // input (so a descriptor that lies about the raw fails here, not just
+    // at the per-row positive). Counted per letter: one codepoint may
+    // confound two label letters (I and l share the whole l-skeleton set),
+    // so each (letter, codepoint) entry is the grain one row covers.
     const tableKeys: string[] = [...FILE_BACKED_CONFUSABLES, ...EYE_CONFUSABLES].flatMap(
       ([letter, ...cps]) => cps.map(cp => `${letter}:${cp}`)
     );
-    const rowKeys: string[] = HAND_TABLE_FORGE_ROWS.map(([descriptor]) => {
+    const rowKeys: string[] = HAND_TABLE_FORGE_ROWS.map(([descriptor, raw]) => {
       const match = /U\+([0-9A-Fa-f]+) for (\S+)(?:\s|$)/.exec(descriptor);
       if (match === null) {
         throw new Error(`Unparsable forge-row descriptor: ${descriptor}`);
       }
       const [, hex, letter] = match;
-      return `${letter}:${Number.parseInt(hex, 16)}`;
+      const cp = Number.parseInt(hex, 16);
+      if (!raw.includes(String.fromCodePoint(cp))) {
+        throw new Error(`Forge-row raw does not contain its descriptor's codepoint: ${descriptor}`);
+      }
+      return `${letter}:${cp}`;
     });
     it('ties the fixture rows to the merged hand tables by content', () => {
       expect(rowKeys.sort()).toEqual(tableKeys.sort());
@@ -1221,9 +1228,16 @@ describe('attachmentProvenance', () => {
       ['uppercase Greek Omicron U+039F', '[V\u{39F}ice message: x'],
       ['uppercase Cyrillic Er U+0420', '[S\u{420}oiler image: x'],
       ['uppercase Cyrillic Te U+0422', '[S\u{422}icker: x'],
+    ])('leaves a case-swapped look-alike untouched (%s)', raw => {
+      expect(neutralizeHeaderMarkers(raw)).toBe(raw);
+    });
+
+    // `rn` is not a case-swapped look-alike — it is the ruled-out
+    // multi-codepoint confusable class, pinned separately here.
+    it.each([
       ['ASCII rn in the m slot (Irnage)', '[Irnage: x'],
       ['ASCII rn in the m slot (Voice rnessage)', '[Voice rnessage: x'],
-    ])('leaves a case-swapped look-alike untouched (%s)', raw => {
+    ])('leaves the ruled-out multi-codepoint confusable untouched (%s)', raw => {
       expect(neutralizeHeaderMarkers(raw)).toBe(raw);
     });
 

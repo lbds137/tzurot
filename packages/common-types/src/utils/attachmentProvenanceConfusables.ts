@@ -5,8 +5,9 @@
  * its UTS #39 skeleton equals X's skeleton, is letter-shaped, and does not
  * NFKC-fold to X. The full ruling — per-glyph reasons, the eye block's
  * authority over the file, and the non-letter-shaped exclusions — lives on
- * `buildHeaderLetterConfusables`; the consumer test's count assertions pin
- * this module's entire surface.
+ * `buildHeaderLetterConfusables`; the consumer test ties every row to a
+ * (letter, codepoint) key in these arrays and vice versa, so a substitution
+ * or duplication on either side fails.
  */
 
 /**
