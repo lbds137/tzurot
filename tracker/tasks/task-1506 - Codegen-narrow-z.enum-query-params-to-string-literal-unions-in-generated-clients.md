@@ -3,11 +3,10 @@ id: TASK-1506
 title: >-
   Codegen: narrow z.enum query params to string literal unions in generated
   clients
-status: In Progress
-assignee:
-  - Tzurot B
+status: Done
+assignee: []
 created_date: '2026-11-22T04:53:00Z'
-updated_date: '2026-12-03T13:48:07Z'
+updated_date: '2026-12-03T14:52:09Z'
 labels:
   - area:tooling
   - size:S
