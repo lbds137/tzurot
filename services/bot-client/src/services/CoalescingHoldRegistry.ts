@@ -45,7 +45,6 @@ import {
   isHoldableActivationSlot,
   mergeLostPayloads,
   recordHeldTriggerInEntry,
-  startBoundedPendingSaveDrain,
   type BeginSurvivorCycleOpts,
   type CoalescingHoldEntry,
   type CoalescingReleaseReason,
@@ -53,6 +52,7 @@ import {
   type LostSkippedPayload,
   type PendingSurvivorRelease,
 } from './coalescingHoldability.js';
+import { startBoundedPendingSaveDrain, teardownFailedDrainCycle } from './coalescingSaveDrain.js';
 import type { RuntimeEntry, StartFanOutInput } from './multiTagCoordinatorHelpers.js';
 import type { ResolvedSlot } from './SlotResolver.js';
 
@@ -359,6 +359,10 @@ export class CoalescingHoldRegistry {
    * Synchronous state transition (entry swap + handoff write), returning a
    * resolved promise: the survivor fan-out is detached, so awaiting this only
    * yields once the state is durable — never for the submission itself.
+   * Two-phase: when `entry.pendingSaves` is empty the release finalizes the
+   * cycle immediately; when saves are pending it enters
+   * `startBoundedPendingSaveDrain` — bounded by `DEFAULT_SAVE_DRAIN_TIMEOUT_MS`
+   * as a single cutoff — and finalizes at settle-or-cutoff.
    * `lost` carries the failed survivor's skipped payload (counts for the warn,
    * full contexts for promotion); absent on completion/deadline paths.
    */
@@ -406,19 +410,13 @@ export class CoalescingHoldRegistry {
             current.pendingReleaseLost
           ),
         onError: (err, failedEntry) => {
-          logger.error(
-            { err, channelId: failedEntry.channelId, personalityId: failedEntry.personalityId },
-            'Coalescing pending-save drain threw unexpectedly'
-          );
-          clearEntryTimers(failedEntry);
-          const active = this.entries.get(key);
-          if (active !== undefined) {
-            clearEntryTimers(active);
-            if (this.pendingReleases.get(key)?.cycleId === active.cycleId) {
-              this.pendingReleases.delete(key);
-            }
-            this.entries.delete(key);
-          }
+          teardownFailedDrainCycle({
+            entries: this.entries,
+            pendingReleases: this.pendingReleases,
+            key,
+            err,
+            failedEntry,
+          });
         },
       });
       return Promise.resolve();
