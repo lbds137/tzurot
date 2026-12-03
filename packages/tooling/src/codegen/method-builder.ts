@@ -52,15 +52,26 @@ function unwrapZodModifiers(schema: z.ZodTypeAny): z.ZodTypeAny {
 /**
  * The client-facing TypeScript type for one query param.
  *
- * Query values are strings on the wire, so `string` is the base. A param whose
- * schema is number-typed (`z.coerce.number()`) also accepts `number`, because
- * the server narrows it to a number and callers naturally hold one — without
- * the union every numeric call site has to write `String(n)`, which is the
- * wire encoding leaking upward. `buildQueryString` stringifies, so both arms
- * serialize identically.
+ * Three routes by the unwrapped schema:
+ *
+ * - `z.enum(...)`: the quoted literal union (`"a" | "b"`) — callers hold the
+ *   literal values the gateway validates against, so widening them to
+ *   `string` pushes the enum membership check onto every call site.
+ * - number-typed (`z.coerce.number()`): `number | string` — the server narrows
+ *   it to a number and callers naturally hold one; without the union every
+ *   numeric call site has to write `String(n)`, which is the wire encoding
+ *   leaking upward.
+ * - everything else: `string` — query values are strings on the wire.
+ *
+ * `buildQueryString` stringifies every arm, so all three serialize
+ * identically.
  */
-function queryFieldType(schema: z.ZodTypeAny): string {
-  return unwrapZodModifiers(schema) instanceof z.ZodNumber ? 'number | string' : 'string';
+export function queryFieldType(schema: z.ZodTypeAny): string {
+  const unwrapped = unwrapZodModifiers(schema);
+  if (unwrapped instanceof z.ZodEnum) {
+    return unwrapped.options.map(v => JSON.stringify(v)).join(' | ');
+  }
+  return unwrapped instanceof z.ZodNumber ? 'number | string' : 'string';
 }
 
 /**

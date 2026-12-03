@@ -301,7 +301,7 @@ export class ServiceClient {
   /**
    * @safeRead Server-side has no observable mutation — safe to cache client-side.
    */
-  async getModels(options: { inputModality?: string; outputModality?: string; search?: string; limit?: number | string } = {}): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.getModels.output>>> {
+  async getModels(options: { inputModality?: "text" | "image" | "audio" | "video" | "file"; outputModality?: "text" | "image" | "audio" | "video" | "file"; search?: string; limit?: number | string } = {}): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.getModels.output>>> {
     const fullPath = '/api/internal/models' + buildQueryString([['inputModality', options.inputModality], ['outputModality', options.outputModality], ['search', options.search], ['limit', options.limit]]);
     return callGateway({
       baseUrl: this.baseUrl,
