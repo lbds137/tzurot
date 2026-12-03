@@ -204,6 +204,30 @@ describe('Encryption Utilities', () => {
         /API_KEY_ENCRYPTION_KEY must contain only hexadecimal/
       );
     });
+
+    it('stops at the first successful key: a malformed NEXT is never consulted when CURRENT decrypts the row', () => {
+      const encrypted = encryptApiKey(TEST_API_KEY); // under CURRENT
+      vi.stubEnv('API_KEY_ENCRYPTION_KEY_NEXT', 'not-hex-and-wrong-length');
+
+      // If the fallback keys were resolved eagerly, the malformed NEXT would
+      // throw a config error before the CURRENT attempt ever succeeded.
+      expect(decryptApiKey(encrypted)).toBe(TEST_API_KEY);
+    });
+
+    it('surfaces the NEXT config error when NEXT is malformed and neither CURRENT nor PREVIOUS decrypts the row', () => {
+      const UNRELATED_KEY = 'd'.repeat(64);
+      vi.stubEnv('API_KEY_ENCRYPTION_KEY', OLD_KEY);
+      const encrypted = encryptApiKey(TEST_API_KEY); // on OLD_KEY
+      vi.stubEnv('API_KEY_ENCRYPTION_KEY', VALID_MASTER_KEY); // wrong key for the row
+      vi.stubEnv('API_KEY_ENCRYPTION_KEY_PREVIOUS', UNRELATED_KEY); // valid, also wrong
+      vi.stubEnv('API_KEY_ENCRYPTION_KEY_NEXT', 'not-hex-and-wrong-length');
+
+      // The final fallback's own config error wins over the wrong-key decrypt
+      // errors from the earlier attempts.
+      expect(() => decryptApiKey(encrypted)).toThrow(
+        /API_KEY_ENCRYPTION_KEY_NEXT must be 64 hex characters/
+      );
+    });
   });
 
   describe('explicit-key variants (rotation tooling)', () => {

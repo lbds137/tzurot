@@ -66,6 +66,28 @@ export function assertNoPendingNext(args: {
 }
 
 /**
+ * The lagging service when exactly one of the two has a NEXT differing from its
+ * own CURRENT — the stage-1 partial-write shape, where the leading service's
+ * NEXT equals its freshly written CURRENT and counts as unset. Any other split
+ * — no NEXT anywhere, a differing NEXT on both sides, a hand edit — returns ''.
+ */
+function laggingService(args: {
+  first: string;
+  second: string;
+  firstNext: string;
+  secondNext: string;
+}): string {
+  const { first, second, firstNext, secondNext } = args;
+  if (firstNext !== '' && secondNext === '') {
+    return first;
+  }
+  if (secondNext !== '' && firstNext === '') {
+    return second;
+  }
+  return '';
+}
+
+/**
  * Refuse to operate while the two BYOK services disagree on key variables —
  * the partial-failure detector for the stage-1/stage-3 write loop (e.g. the
  * api-gateway set succeeded but the ai-worker set threw). Without this, a
@@ -88,8 +110,19 @@ export function assertByokServicesConsistent(
   const firstCurrent = read(env, first, CURRENT_VAR);
   const secondCurrent = read(env, second, CURRENT_VAR);
   if (firstCurrent !== secondCurrent) {
+    // With exactly one service whose own NEXT still differs from its own
+    // CURRENT the message can name it; any other split — no NEXT anywhere, a
+    // differing NEXT on both sides, a hand edit — cannot, so it keeps the
+    // dashboard-history fallback.
+    const firstNext = effectiveNext(firstCurrent, read(env, first, NEXT_VAR));
+    const secondNext = effectiveNext(secondCurrent, read(env, second, NEXT_VAR));
+    const lagging = laggingService({ first, second, firstNext, secondNext });
+    const repair =
+      lagging !== ''
+        ? `Re-set ${CURRENT_VAR} on ${lagging} to that service's own ${NEXT_VAR} value (never print the value), then re-run.`
+        : `Re-set ${CURRENT_VAR} on the lagging service to that service's own ${NEXT_VAR} value, or — if ${NEXT_VAR} is unset — from Railway dashboard history (never print the value), then re-run.`;
     throw new Error(
-      `${CURRENT_VAR} DIFFERS between ${first} and ${second} (${env}) — a previous variable write partially failed. Re-set it on the lagging service (Railway dashboard history has the values), then re-run.`
+      `${CURRENT_VAR} DIFFERS between ${first} and ${second} (${env}) — a previous variable write partially failed. ${repair}`
     );
   }
 

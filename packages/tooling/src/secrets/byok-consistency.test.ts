@@ -33,11 +33,48 @@ describe('effectiveNext', () => {
 });
 
 describe('assertByokServicesConsistent', () => {
-  it('throws the byte-identical CURRENT message when CURRENT differs', () => {
+  it('with no NEXT anywhere, keeps the dashboard-history fallback when CURRENT differs', () => {
     const vars = both({ API_KEY_ENCRYPTION_KEY: CUR }, { API_KEY_ENCRYPTION_KEY: OLD });
 
     expect(() => assertByokServicesConsistent('dev', reader(vars), { compareNext: true })).toThrow(
-      'API_KEY_ENCRYPTION_KEY DIFFERS between api-gateway and ai-worker (dev) — a previous variable write partially failed. Re-set it on the lagging service (Railway dashboard history has the values), then re-run.'
+      "API_KEY_ENCRYPTION_KEY DIFFERS between api-gateway and ai-worker (dev) — a previous variable write partially failed. Re-set API_KEY_ENCRYPTION_KEY on the lagging service to that service's own API_KEY_ENCRYPTION_KEY_NEXT value, or — if API_KEY_ENCRYPTION_KEY_NEXT is unset — from Railway dashboard history (never print the value), then re-run."
+    );
+  });
+
+  it('names the lagging service when exactly one has a NEXT differing from its own CURRENT', () => {
+    // Stage-1 partial write: the gateway already holds CURRENT = NEXT; the worker does not.
+    const promoted = both(
+      { API_KEY_ENCRYPTION_KEY: NXT, API_KEY_ENCRYPTION_KEY_NEXT: NXT },
+      { API_KEY_ENCRYPTION_KEY: CUR, API_KEY_ENCRYPTION_KEY_NEXT: NXT }
+    );
+
+    expect(() =>
+      assertByokServicesConsistent('dev', reader(promoted), { compareNext: true })
+    ).toThrow(
+      "API_KEY_ENCRYPTION_KEY DIFFERS between api-gateway and ai-worker (dev) — a previous variable write partially failed. Re-set API_KEY_ENCRYPTION_KEY on ai-worker to that service's own API_KEY_ENCRYPTION_KEY_NEXT value (never print the value), then re-run."
+    );
+
+    // NEXT left on only the stale service is the same determinable split.
+    const oneSided = both(
+      { API_KEY_ENCRYPTION_KEY: NXT },
+      { API_KEY_ENCRYPTION_KEY: CUR, API_KEY_ENCRYPTION_KEY_NEXT: NXT }
+    );
+
+    expect(() =>
+      assertByokServicesConsistent('dev', reader(oneSided), { compareNext: true })
+    ).toThrow(
+      /Re-set API_KEY_ENCRYPTION_KEY on ai-worker to that service's own API_KEY_ENCRYPTION_KEY_NEXT value \(never print the value\), then re-run\.$/
+    );
+  });
+
+  it('keeps the fallback when NEXT differs from CURRENT on both services', () => {
+    const vars = both(
+      { API_KEY_ENCRYPTION_KEY: CUR, API_KEY_ENCRYPTION_KEY_NEXT: NXT },
+      { API_KEY_ENCRYPTION_KEY: OLD, API_KEY_ENCRYPTION_KEY_NEXT: NXT2 }
+    );
+
+    expect(() => assertByokServicesConsistent('dev', reader(vars), { compareNext: true })).toThrow(
+      /from Railway dashboard history \(never print the value\), then re-run\.$/
     );
   });
 
