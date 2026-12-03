@@ -9,6 +9,8 @@ updated_date: '2026-10-13 00:52'
 ---
 ### Theme: Platform-Portable UX Layer (Discord Design System) — DEMOTED 2026-10-12 (Phase 3 waves 4–6 remain)
 
+> **Status 2026-12-03: REOPENED (owner, via Deck)** — "it is kind of a thorn in my side and I keep seeing little inconsistencies in random places." Enforcement moves NOW as the Tzurot B theme (TASK-1643 — extend what `commands:audit` + the existing ESLint rules do NOT cover); the waves PR-7/8/9-10 are slotted 2026-12-20 → 2027-01-03 on the two banked Fable resets (TASK-1644; PR-6a/6b shipped 2026-09-24, so the remainder starts at PR-7). Boards: `backlog/active-epic.md` § ACTIVE THEME. The demotion note below is history.
+
 > **Status 2026-10-12: DEMOTED (owner ruling)** — out of the Active Epic slot after stalling; waves 4–6 plan unchanged, `doc-27` parity builds still gated on it (`backlog/active-epic.md`). Earlier status follows.
 >
 > **Status 2026-09-24:** ACTIVE EPIC from 2026-09-24 (owner ruling; `backlog/active-epic.md`). Waves 4–6 remain; built on the cloud lane by shape (`doc-108`). The 2026-07-23 park note below is historical. (The file name still carries the old PARKED title; `doc-14` is the stable reference.)

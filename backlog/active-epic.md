@@ -4,13 +4,19 @@ _Owner call 2026-12-03 (AskUserQuestion via Deck management): the main feature s
 
 ---
 
+## 🛰️ ACTIVE THEME (Tzurot B lane): Platform-Portable UX enforcement — `doc-14` REOPENED 2026-12-03 (owner, via Deck management)
+
+_The owner reopened `doc-14` — "it is kind of a thorn in my side and I keep seeing little inconsistencies in random places" — and slotted it ALONGSIDE stability with **enforcement first** (AskUserQuestion pick). Two slices: **NOW — enforcement (TASK-1643, the Tzurot B theme next to the doc-11 stability epic)**: ESLint rules + literal-adoption ratchet per [`platform-portable-ux-design.md`](../docs/proposals/backlog/platform-portable-ux-design.md) §1 move 3 / §4.5, extending what is NOT already enforced — `ops commands:audit` (in CI) covers the command-grammar slice (categories, descriptions, subcommand naming, option drift, component-handler completeness), and ESLint already carries no-raw-content-literals (PR-3/#1745), the ModalBuilder ban + danger-button order (PR-0/#1740), and the selector-description invariant test (PR-5/#1748); the uncovered class is vocabulary-registry adoption (emojis/badges/legends), raw customId splits, list-grammar/timestamps. **2026-12-20 → 2027-01-03 — the waves (TASK-1644)**: the Phase 3 remainder PR-7 (/deny redesign, doc-87 direction 2) → PR-8 (picker hygiene) → PR-9/10 (factory sweep + router adoption), on the two banked Fable resets (`deck-platform lanes/anthropic-resets.toml [fable]`), Fable on design and review. PR-6a/6b already SHIPPED (#2520/#2526, 2026-09-24), so the remainder starts at PR-7. Production issues preempt throughout; if stability work holds the lanes at window open, the owner decides the swap._
+
+---
+
 ## 🛰️ ACTIVE THEME (local design lane): Transport Parity — Tzurot outside Discord (`doc-109`) — OPENED 2026-09-30
 
 _Kickoff Lila via Deck management 2026-09-30; deputy driver `dev-docs-66` while she is away. Fleet: this session (Tzurot requirements, joint boot, conformance tooling) · Spacebar server fork session (server side) · Machloket client session (client side). Requirements artifact: `pnpm tracker doc view doc-109` (TR-1..TR-9 + Appendix A surface inventory). Lane reconciliation (no theme shelved): this theme takes the LOCAL design-unit lane per the owner-agreed 2026-09-28 priority rule; `doc-8` is owner-run rollout (no build slots from us); `doc-14` UX waves keep the cloud lane; production issues still preempt. Tzurot-side units in order: doc-109 + Appendix A → TASK-1137 joint boot (Deck-local, DB `tzurot_spacebar` + Redis `/1`) → TASK-1145 conformance command + snapshot._
 
 ---
 
-## ⏸ DEMOTED 2026-10-12: Platform-Portable UX Layer, Phase 3 waves 4–6 (`doc-14`) — Active Epic slot now OPEN
+## ⏸ DEMOTED 2026-10-12 → 🔓 REOPENED 2026-12-03: Platform-Portable UX Layer (`doc-14`) — enforcement is B's theme NOW (TASK-1643), waves PR-7/8/9-10 in the Fable weeks (TASK-1644); detail in the ACTIVE THEME section above
 
 _**Owner ruling 2026-10-12 (AskUserQuestion, after the backlog review):** demoted out of the Active Epic slot because it had stalled since its 2026-09-24 promotion. It returns to `cold/queue.md` Phase B with its plan intact, and resuming it starts from the "Remaining" list below. The next theme is the owner's pick. `doc-27` parity builds stay gated on these waves; `doc-11` no longer queues behind it. History follows._
 
