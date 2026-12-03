@@ -676,50 +676,353 @@ describe('attachmentProvenance', () => {
       expect(neutralizeHeaderMarkers(raw)).toBe(out);
     });
 
-    // One row per hand-table entry in `buildHeaderLetterConfusables`: the
-    // label gets that single letter swapped for the entry's codepoint at the
-    // entry's own case, the opener strips, and the swapped label text stays.
-    // Keep this list in step with the hand table — a src-side entry without a
-    // row here is a coverage gap. The uppercase Cyrillic/Greek rows at the end
-    // are deliberate case-exactness pins with no src entry: no label carries
-    // uppercase E/O/P/T, so the swap lands in a lowercase slot and must not
-    // match.
+    // One row per hand-table entry in `buildHeaderLetterConfusables` — the
+    // FILE-BACKED block (every confusables.txt single-codepoint mapping to a
+    // label letter whose source is letter-shaped and not already NFKC-folded
+    // to the target) and the EYE block (deliberate divergences, marked in the
+    // description). The label gets that single letter swapped for the entry's
+    // codepoint at the entry's own case, the opener strips, and the swapped
+    // label text stays. Keep this list in step with both blocks — a src-side
+    // entry without a row here is a coverage gap. The uppercase Cyrillic/Greek
+    // rows at the end are deliberate case-exactness pins with no src entry: no
+    // label carries uppercase E/O/P/T, so the swap lands in a lowercase slot
+    // and must not match.
     it.each([
-      ['Cyrillic I U+0406 for I', '[\u{406}mage: x', '\u{406}mage: x'],
-      ['Greek Iota U+0399 for I', '[\u{399}mage: x', '\u{399}mage: x'],
-      ['Cyrillic Dze U+0405 for S', '[\u{405}ticker: x', '\u{405}ticker: x'],
-      ['Cyrillic A U+0410 for A', '[\u{410}udio: x', '\u{410}udio: x'],
-      ['Greek Alpha U+0391 for A', '[\u{391}udio: x', '\u{391}udio: x'],
-      ['Cyrillic Izhitsa U+0474 for V', '[\u{474}oice message: x', '\u{474}oice message: x'],
-      ['Greek Digamma U+03DC for F', '[\u{3DC}ile: x', '\u{3DC}ile: x'],
-      ['Greek Mu U+03BC for m', '[I\u{3BC}age: x', 'I\u{3BC}age: x'],
-      ['Micro Sign U+00B5 for m', '[I\u{B5}age: x', 'I\u{B5}age: x'],
-      ['Cyrillic A U+0430 for a', '[Im\u{430}ge: x', 'Im\u{430}ge: x'],
-      ['Greek Alpha U+03B1 for a', '[Im\u{3B1}ge: x', 'Im\u{3B1}ge: x'],
-      ['Cyrillic Ie U+0435 for e', '[Imag\u{435}: x', 'Imag\u{435}: x'],
-      ['Greek Epsilon U+03B5 for e', '[Imag\u{3B5}: x', 'Imag\u{3B5}: x'],
-      ['Script G U+0261 for g', '[Ima\u{261}e: x', 'Ima\u{261}e: x'],
-      ['Cyrillic Er U+0440 for p', '[S\u{440}oiler image: x', 'S\u{440}oiler image: x'],
-      ['Greek Rho U+03C1 for p', '[S\u{3C1}oiler image: x', 'S\u{3C1}oiler image: x'],
-      ['Cyrillic O U+043E for o', '[V\u{43E}ice message: x', 'V\u{43E}ice message: x'],
-      ['Greek Omicron U+03BF for o', '[V\u{3BF}ice message: x', 'V\u{3BF}ice message: x'],
-      ['Cyrillic I U+0456 for i', '[F\u{456}le: x', 'F\u{456}le: x'],
-      ['Greek Iota U+03B9 for i', '[F\u{3B9}le: x', 'F\u{3B9}le: x'],
-      ['Cyrillic Es U+0441 for c', '[Voi\u{441}e message: x', 'Voi\u{441}e message: x'],
-      ['Greek Lunate Sigma U+03F2 for c', '[Voi\u{3F2}e message: x', 'Voi\u{3F2}e message: x'],
-      ['Cyrillic Dze U+0455 for s', '[Voice me\u{455}sage: x', 'Voice me\u{455}sage: x'],
-      ['Cyrillic Te U+0442 for t', '[S\u{442}icker: x', 'S\u{442}icker: x'],
-      ['Cyrillic Ka U+043A for k', '[Lin\u{43A} preview: x', 'Lin\u{43A} preview: x'],
-      ['Greek Kappa U+03BA for k', '[Lin\u{3BA} preview: x', 'Lin\u{3BA} preview: x'],
-      ['Cyrillic En U+043D for n', '[Li\u{43D}k preview: x', 'Li\u{43D}k preview: x'],
-      ['Cyrillic Palochka U+04CF for l', '[Spoi\u{4CF}er image: x', 'Spoi\u{4CF}er image: x'],
-      ['Greek Nu U+03BD for v', '[Link pre\u{3BD}iew: x', 'Link pre\u{3BD}iew: x'],
-      ['Cyrillic Izhitsa U+0475 for v', '[Link pre\u{475}iew: x', 'Link pre\u{475}iew: x'],
-      ['Greek Omega U+03C9 for w', '[Link previe\u{3C9}: x', 'Link previe\u{3C9}: x'],
-      ['Cyrillic We U+051D for w', '[Link previe\u{51D}: x', 'Link previe\u{51D}: x'],
-      ['Greek Upsilon U+03C5 for u', '[A\u{3C5}dio: x', 'A\u{3C5}dio: x'],
-      ['Komi De U+0501 for d', '[Au\u{501}io: x', 'Au\u{501}io: x'],
-      ['Cyrillic Ghe U+0433 for r', '[Link p\u{433}eview: x', 'Link p\u{433}eview: x'],
+      ['U+0391 for A', '[\u{391}udio: x', '\u{391}udio: x'],
+      ['U+0410 for A', '[\u{410}udio: x', '\u{410}udio: x'],
+      ['U+13AA for A', '[\u{13aa}udio: x', '\u{13aa}udio: x'],
+      ['U+15C5 for A', '[\u{15c5}udio: x', '\u{15c5}udio: x'],
+      ['U+A4EE for A', '[\u{a4ee}udio: x', '\u{a4ee}udio: x'],
+      ['U+102A0 for A', '[\u{102a0}udio: x', '\u{102a0}udio: x'],
+      ['U+16F40 for A', '[\u{16f40}udio: x', '\u{16f40}udio: x'],
+      ['U+1D6A8 for A', '[\u{1d6a8}udio: x', '\u{1d6a8}udio: x'],
+      ['U+1D6E2 for A', '[\u{1d6e2}udio: x', '\u{1d6e2}udio: x'],
+      ['U+1D71C for A', '[\u{1d71c}udio: x', '\u{1d71c}udio: x'],
+      ['U+1D756 for A', '[\u{1d756}udio: x', '\u{1d756}udio: x'],
+      ['U+1D790 for A', '[\u{1d790}udio: x', '\u{1d790}udio: x'],
+      ['U+03DC for F', '[\u{3dc}ile: x', '\u{3dc}ile: x'],
+      ['U+07D3 for F', '[\u{7d3}ile: x', '\u{7d3}ile: x'],
+      ['U+15B4 for F', '[\u{15b4}ile: x', '\u{15b4}ile: x'],
+      ['U+A4DD for F', '[\u{a4dd}ile: x', '\u{a4dd}ile: x'],
+      ['U+A798 for F', '[\u{a798}ile: x', '\u{a798}ile: x'],
+      ['U+10287 for F', '[\u{10287}ile: x', '\u{10287}ile: x'],
+      ['U+102A5 for F', '[\u{102a5}ile: x', '\u{102a5}ile: x'],
+      ['U+10525 for F', '[\u{10525}ile: x', '\u{10525}ile: x'],
+      ['U+118A2 for F', '[\u{118a2}ile: x', '\u{118a2}ile: x'],
+      ['U+118C2 for F', '[\u{118c2}ile: x', '\u{118c2}ile: x'],
+      ['U+1D7CA for F', '[\u{1d7ca}ile: x', '\u{1d7ca}ile: x'],
+      ['U+13DE for L', '[\u{13de}ink preview: x', '\u{13de}ink preview: x'],
+      ['U+14AA for L', '[\u{14aa}ink preview: x', '\u{14aa}ink preview: x'],
+      ['U+2CD0 for L', '[\u{2cd0}ink preview: x', '\u{2cd0}ink preview: x'],
+      ['U+A4E1 for L', '[\u{a4e1}ink preview: x', '\u{a4e1}ink preview: x'],
+      ['U+1041B for L', '[\u{1041b}ink preview: x', '\u{1041b}ink preview: x'],
+      ['U+10526 for L', '[\u{10526}ink preview: x', '\u{10526}ink preview: x'],
+      ['U+118A3 for L', '[\u{118a3}ink preview: x', '\u{118a3}ink preview: x'],
+      ['U+118B2 for L', '[\u{118b2}ink preview: x', '\u{118b2}ink preview: x'],
+      ['U+16F16 for L', '[\u{16f16}ink preview: x', '\u{16f16}ink preview: x'],
+      ['U+0405 for S', '[\u{405}ticker: x', '\u{405}ticker: x'],
+      ['U+054F for S', '[\u{54f}ticker: x', '\u{54f}ticker: x'],
+      ['U+10BD for S', '[\u{10bd}ticker: x', '\u{10bd}ticker: x'],
+      ['U+10FD for S', '[\u{10fd}ticker: x', '\u{10fd}ticker: x'],
+      ['U+13D5 for S', '[\u{13d5}ticker: x', '\u{13d5}ticker: x'],
+      ['U+13DA for S', '[\u{13da}ticker: x', '\u{13da}ticker: x'],
+      ['U+1CBD for S', '[\u{1cbd}ticker: x', '\u{1cbd}ticker: x'],
+      ['U+A4E2 for S', '[\u{a4e2}ticker: x', '\u{a4e2}ticker: x'],
+      ['U+A576 for S', '[\u{a576}ticker: x', '\u{a576}ticker: x'],
+      ['U+10296 for S', '[\u{10296}ticker: x', '\u{10296}ticker: x'],
+      ['U+10420 for S', '[\u{10420}ticker: x', '\u{10420}ticker: x'],
+      ['U+16AD6 for S', '[\u{16ad6}ticker: x', '\u{16ad6}ticker: x'],
+      ['U+16F3A for S', '[\u{16f3a}ticker: x', '\u{16f3a}ticker: x'],
+      ['U+0474 for V', '[\u{474}oice message: x', '\u{474}oice message: x'],
+      ['U+13D9 for V', '[\u{13d9}oice message: x', '\u{13d9}oice message: x'],
+      ['U+142F for V', '[\u{142f}oice message: x', '\u{142f}oice message: x'],
+      ['U+2D38 for V', '[\u{2d38}oice message: x', '\u{2d38}oice message: x'],
+      ['U+A4E6 for V', '[\u{a4e6}oice message: x', '\u{a4e6}oice message: x'],
+      ['U+A6DF for V', '[\u{a6df}oice message: x', '\u{a6df}oice message: x'],
+      ['U+1051D for V', '[\u{1051d}oice message: x', '\u{1051d}oice message: x'],
+      ['U+10C1F for V', '[\u{10c1f}oice message: x', '\u{10c1f}oice message: x'],
+      ['U+118A0 for V', '[\u{118a0}oice message: x', '\u{118a0}oice message: x'],
+      ['U+16F08 for V', '[\u{16f08}oice message: x', '\u{16f08}oice message: x'],
+      ['U+0251 for a', '[Im\u{251}ge: x', 'Im\u{251}ge: x'],
+      ['U+03B1 for a', '[Im\u{3b1}ge: x', 'Im\u{3b1}ge: x'],
+      ['U+0430 for a', '[Im\u{430}ge: x', 'Im\u{430}ge: x'],
+      ['U+AB64 for a', '[Im\u{ab64}ge: x', 'Im\u{ab64}ge: x'],
+      ['U+1D6C2 for a', '[Im\u{1d6c2}ge: x', 'Im\u{1d6c2}ge: x'],
+      ['U+1D6FC for a', '[Im\u{1d6fc}ge: x', 'Im\u{1d6fc}ge: x'],
+      ['U+1D736 for a', '[Im\u{1d736}ge: x', 'Im\u{1d736}ge: x'],
+      ['U+1D770 for a', '[Im\u{1d770}ge: x', 'Im\u{1d770}ge: x'],
+      ['U+1D7AA for a', '[Im\u{1d7aa}ge: x', 'Im\u{1d7aa}ge: x'],
+      ['U+03F2 for c', '[Voi\u{3f2}e message: x', 'Voi\u{3f2}e message: x'],
+      ['U+0441 for c', '[Voi\u{441}e message: x', 'Voi\u{441}e message: x'],
+      ['U+1004 for c', '[Voi\u{1004}e message: x', 'Voi\u{1004}e message: x'],
+      ['U+105A for c', '[Voi\u{105a}e message: x', 'Voi\u{105a}e message: x'],
+      ['U+1C83 for c', '[Voi\u{1c83}e message: x', 'Voi\u{1c83}e message: x'],
+      ['U+1D04 for c', '[Voi\u{1d04}e message: x', 'Voi\u{1d04}e message: x'],
+      ['U+2CA5 for c', '[Voi\u{2ca5}e message: x', 'Voi\u{2ca5}e message: x'],
+      ['U+ABAF for c', '[Voi\u{abaf}e message: x', 'Voi\u{abaf}e message: x'],
+      ['U+1043D for c', '[Voi\u{1043d}e message: x', 'Voi\u{1043d}e message: x'],
+      ['U+0501 for d', '[Au\u{501}io: x', 'Au\u{501}io: x'],
+      ['U+13E7 for d', '[Au\u{13e7}io: x', 'Au\u{13e7}io: x'],
+      ['U+146F for d', '[Au\u{146f}io: x', 'Au\u{146f}io: x'],
+      ['U+A4D2 for d', '[Au\u{a4d2}io: x', 'Au\u{a4d2}io: x'],
+      ['U+0435 for e', '[Imag\u{435}: x', 'Imag\u{435}: x'],
+      ['U+04BD for e', '[Imag\u{4bd}: x', 'Imag\u{4bd}: x'],
+      ['U+AB32 for e', '[Imag\u{ab32}: x', 'Imag\u{ab32}: x'],
+      ['U+017F for f', '[Spoiler \u{17f}ile: x', 'Spoiler \u{17f}ile: x'],
+      ['U+0192 for f', '[Spoiler \u{192}ile: x', 'Spoiler \u{192}ile: x'],
+      ['U+0284 for f', '[Spoiler \u{284}ile: x', 'Spoiler \u{284}ile: x'],
+      ['U+0584 for f', '[Spoiler \u{584}ile: x', 'Spoiler \u{584}ile: x'],
+      ['U+1E9D for f', '[Spoiler \u{1e9d}ile: x', 'Spoiler \u{1e9d}ile: x'],
+      ['U+A799 for f', '[Spoiler \u{a799}ile: x', 'Spoiler \u{a799}ile: x'],
+      ['U+AB35 for f', '[Spoiler \u{ab35}ile: x', 'Spoiler \u{ab35}ile: x'],
+      ['U+018D for g', '[Ima\u{18d}e: x', 'Ima\u{18d}e: x'],
+      ['U+0261 for g', '[Ima\u{261}e: x', 'Ima\u{261}e: x'],
+      ['U+0581 for g', '[Ima\u{581}e: x', 'Ima\u{581}e: x'],
+      ['U+1D83 for g', '[Ima\u{1d83}e: x', 'Ima\u{1d83}e: x'],
+      ['U+0131 for i', '[F\u{131}le: x', 'F\u{131}le: x'],
+      ['U+0269 for i', '[F\u{269}le: x', 'F\u{269}le: x'],
+      ['U+026A for i', '[F\u{26a}le: x', 'F\u{26a}le: x'],
+      ['U+03B9 for i', '[F\u{3b9}le: x', 'F\u{3b9}le: x'],
+      ['U+0456 for i', '[F\u{456}le: x', 'F\u{456}le: x'],
+      ['U+0582 for i', '[F\u{582}le: x', 'F\u{582}le: x'],
+      ['U+13A5 for i', '[F\u{13a5}le: x', 'F\u{13a5}le: x'],
+      ['U+2C93 for i', '[F\u{2c93}le: x', 'F\u{2c93}le: x'],
+      ['U+A647 for i', '[F\u{a647}le: x', 'F\u{a647}le: x'],
+      ['U+AB75 for i', '[F\u{ab75}le: x', 'F\u{ab75}le: x'],
+      ['U+118C3 for i', '[F\u{118c3}le: x', 'F\u{118c3}le: x'],
+      ['U+1D6A4 for i', '[F\u{1d6a4}le: x', 'F\u{1d6a4}le: x'],
+      ['U+1D6CA for i', '[F\u{1d6ca}le: x', 'F\u{1d6ca}le: x'],
+      ['U+1D704 for i', '[F\u{1d704}le: x', 'F\u{1d704}le: x'],
+      ['U+1D73E for i', '[F\u{1d73e}le: x', 'F\u{1d73e}le: x'],
+      ['U+1D778 for i', '[F\u{1d778}le: x', 'F\u{1d778}le: x'],
+      ['U+1D7B2 for i', '[F\u{1d7b2}le: x', 'F\u{1d7b2}le: x'],
+      ['U+0049 for l', '[Spoi\u{49}er image: x', 'Spoi\u{49}er image: x'],
+      ['U+0196 for l', '[Spoi\u{196}er image: x', 'Spoi\u{196}er image: x'],
+      ['U+01C0 for l', '[Spoi\u{1c0}er image: x', 'Spoi\u{1c0}er image: x'],
+      ['U+0399 for l', '[Spoi\u{399}er image: x', 'Spoi\u{399}er image: x'],
+      ['U+0406 for l', '[Spoi\u{406}er image: x', 'Spoi\u{406}er image: x'],
+      ['U+04C0 for l', '[Spoi\u{4c0}er image: x', 'Spoi\u{4c0}er image: x'],
+      ['U+04CF for l', '[Spoi\u{4cf}er image: x', 'Spoi\u{4cf}er image: x'],
+      ['U+05D5 for l', '[Spoi\u{5d5}er image: x', 'Spoi\u{5d5}er image: x'],
+      ['U+05DF for l', '[Spoi\u{5df}er image: x', 'Spoi\u{5df}er image: x'],
+      ['U+0627 for l', '[Spoi\u{627}er image: x', 'Spoi\u{627}er image: x'],
+      ['U+07CA for l', '[Spoi\u{7ca}er image: x', 'Spoi\u{7ca}er image: x'],
+      ['U+16C1 for l', '[Spoi\u{16c1}er image: x', 'Spoi\u{16c1}er image: x'],
+      ['U+16D0 for l', '[Spoi\u{16d0}er image: x', 'Spoi\u{16d0}er image: x'],
+      ['U+2110 for l', '[Spoi\u{2110}er image: x', 'Spoi\u{2110}er image: x'],
+      ['U+2111 for l', '[Spoi\u{2111}er image: x', 'Spoi\u{2111}er image: x'],
+      ['U+2C92 for l', '[Spoi\u{2c92}er image: x', 'Spoi\u{2c92}er image: x'],
+      ['U+2D4A for l', '[Spoi\u{2d4a}er image: x', 'Spoi\u{2d4a}er image: x'],
+      ['U+2D4F for l', '[Spoi\u{2d4f}er image: x', 'Spoi\u{2d4f}er image: x'],
+      ['U+A4F2 for l', '[Spoi\u{a4f2}er image: x', 'Spoi\u{a4f2}er image: x'],
+      ['U+A56F for l', '[Spoi\u{a56f}er image: x', 'Spoi\u{a56f}er image: x'],
+      ['U+A781 for l', '[Spoi\u{a781}er image: x', 'Spoi\u{a781}er image: x'],
+      ['U+A7AE for l', '[Spoi\u{a7ae}er image: x', 'Spoi\u{a7ae}er image: x'],
+      ['U+A7FE for l', '[Spoi\u{a7fe}er image: x', 'Spoi\u{a7fe}er image: x'],
+      ['U+FE8D for l', '[Spoi\u{fe8d}er image: x', 'Spoi\u{fe8d}er image: x'],
+      ['U+FE8E for l', '[Spoi\u{fe8e}er image: x', 'Spoi\u{fe8e}er image: x'],
+      ['U+FF29 for l', '[Spoi\u{ff29}er image: x', 'Spoi\u{ff29}er image: x'],
+      ['U+1028A for l', '[Spoi\u{1028a}er image: x', 'Spoi\u{1028a}er image: x'],
+      ['U+10309 for l', '[Spoi\u{10309}er image: x', 'Spoi\u{10309}er image: x'],
+      ['U+1050E for l', '[Spoi\u{1050e}er image: x', 'Spoi\u{1050e}er image: x'],
+      ['U+10926 for l', '[Spoi\u{10926}er image: x', 'Spoi\u{10926}er image: x'],
+      ['U+10C3E for l', '[Spoi\u{10c3e}er image: x', 'Spoi\u{10c3e}er image: x'],
+      ['U+10CA5 for l', '[Spoi\u{10ca5}er image: x', 'Spoi\u{10ca5}er image: x'],
+      ['U+11DDA for l', '[Spoi\u{11dda}er image: x', 'Spoi\u{11dda}er image: x'],
+      ['U+16D63 for l', '[Spoi\u{16d63}er image: x', 'Spoi\u{16d63}er image: x'],
+      ['U+16EAA for l', '[Spoi\u{16eaa}er image: x', 'Spoi\u{16eaa}er image: x'],
+      ['U+16F28 for l', '[Spoi\u{16f28}er image: x', 'Spoi\u{16f28}er image: x'],
+      ['U+1D408 for l', '[Spoi\u{1d408}er image: x', 'Spoi\u{1d408}er image: x'],
+      ['U+1D43C for l', '[Spoi\u{1d43c}er image: x', 'Spoi\u{1d43c}er image: x'],
+      ['U+1D470 for l', '[Spoi\u{1d470}er image: x', 'Spoi\u{1d470}er image: x'],
+      ['U+1D4D8 for l', '[Spoi\u{1d4d8}er image: x', 'Spoi\u{1d4d8}er image: x'],
+      ['U+1D540 for l', '[Spoi\u{1d540}er image: x', 'Spoi\u{1d540}er image: x'],
+      ['U+1D574 for l', '[Spoi\u{1d574}er image: x', 'Spoi\u{1d574}er image: x'],
+      ['U+1D5A8 for l', '[Spoi\u{1d5a8}er image: x', 'Spoi\u{1d5a8}er image: x'],
+      ['U+1D5DC for l', '[Spoi\u{1d5dc}er image: x', 'Spoi\u{1d5dc}er image: x'],
+      ['U+1D610 for l', '[Spoi\u{1d610}er image: x', 'Spoi\u{1d610}er image: x'],
+      ['U+1D644 for l', '[Spoi\u{1d644}er image: x', 'Spoi\u{1d644}er image: x'],
+      ['U+1D678 for l', '[Spoi\u{1d678}er image: x', 'Spoi\u{1d678}er image: x'],
+      ['U+1D6B0 for l', '[Spoi\u{1d6b0}er image: x', 'Spoi\u{1d6b0}er image: x'],
+      ['U+1D6EA for l', '[Spoi\u{1d6ea}er image: x', 'Spoi\u{1d6ea}er image: x'],
+      ['U+1D724 for l', '[Spoi\u{1d724}er image: x', 'Spoi\u{1d724}er image: x'],
+      ['U+1D75E for l', '[Spoi\u{1d75e}er image: x', 'Spoi\u{1d75e}er image: x'],
+      ['U+1D798 for l', '[Spoi\u{1d798}er image: x', 'Spoi\u{1d798}er image: x'],
+      ['U+1EE00 for l', '[Spoi\u{1ee00}er image: x', 'Spoi\u{1ee00}er image: x'],
+      ['U+1EE80 for l', '[Spoi\u{1ee80}er image: x', 'Spoi\u{1ee80}er image: x'],
+      ['U+0578 for n', '[Li\u{578}k preview: x', 'Li\u{578}k preview: x'],
+      ['U+057C for n', '[Li\u{57c}k preview: x', 'Li\u{57c}k preview: x'],
+      ['U+03BF for o', '[V\u{3bf}ice message: x', 'V\u{3bf}ice message: x'],
+      ['U+03C3 for o', '[V\u{3c3}ice message: x', 'V\u{3c3}ice message: x'],
+      ['U+03ED for o', '[V\u{3ed}ice message: x', 'V\u{3ed}ice message: x'],
+      ['U+043E for o', '[V\u{43e}ice message: x', 'V\u{43e}ice message: x'],
+      ['U+0585 for o', '[V\u{585}ice message: x', 'V\u{585}ice message: x'],
+      ['U+05E1 for o', '[V\u{5e1}ice message: x', 'V\u{5e1}ice message: x'],
+      ['U+0647 for o', '[V\u{647}ice message: x', 'V\u{647}ice message: x'],
+      ['U+06BE for o', '[V\u{6be}ice message: x', 'V\u{6be}ice message: x'],
+      ['U+06C1 for o', '[V\u{6c1}ice message: x', 'V\u{6c1}ice message: x'],
+      ['U+06D5 for o', '[V\u{6d5}ice message: x', 'V\u{6d5}ice message: x'],
+      ['U+07CB for o', '[V\u{7cb}ice message: x', 'V\u{7cb}ice message: x'],
+      ['U+0840 for o', '[V\u{840}ice message: x', 'V\u{840}ice message: x'],
+      ['U+0D20 for o', '[V\u{d20}ice message: x', 'V\u{d20}ice message: x'],
+      ['U+101D for o', '[V\u{101d}ice message: x', 'V\u{101d}ice message: x'],
+      ['U+10FF for o', '[V\u{10ff}ice message: x', 'V\u{10ff}ice message: x'],
+      ['U+110B for o', '[V\u{110b}ice message: x', 'V\u{110b}ice message: x'],
+      ['U+11BC for o', '[V\u{11bc}ice message: x', 'V\u{11bc}ice message: x'],
+      ['U+1A45 for o', '[V\u{1a45}ice message: x', 'V\u{1a45}ice message: x'],
+      ['U+1C82 for o', '[V\u{1c82}ice message: x', 'V\u{1c82}ice message: x'],
+      ['U+1D0F for o', '[V\u{1d0f}ice message: x', 'V\u{1d0f}ice message: x'],
+      ['U+1D11 for o', '[V\u{1d11}ice message: x', 'V\u{1d11}ice message: x'],
+      ['U+2C9F for o', '[V\u{2c9f}ice message: x', 'V\u{2c9f}ice message: x'],
+      ['U+3147 for o', '[V\u{3147}ice message: x', 'V\u{3147}ice message: x'],
+      ['U+AB3D for o', '[V\u{ab3d}ice message: x', 'V\u{ab3d}ice message: x'],
+      ['U+FBA6 for o', '[V\u{fba6}ice message: x', 'V\u{fba6}ice message: x'],
+      ['U+FBA7 for o', '[V\u{fba7}ice message: x', 'V\u{fba7}ice message: x'],
+      ['U+FBA8 for o', '[V\u{fba8}ice message: x', 'V\u{fba8}ice message: x'],
+      ['U+FBA9 for o', '[V\u{fba9}ice message: x', 'V\u{fba9}ice message: x'],
+      ['U+FBAA for o', '[V\u{fbaa}ice message: x', 'V\u{fbaa}ice message: x'],
+      ['U+FBAB for o', '[V\u{fbab}ice message: x', 'V\u{fbab}ice message: x'],
+      ['U+FBAC for o', '[V\u{fbac}ice message: x', 'V\u{fbac}ice message: x'],
+      ['U+FBAD for o', '[V\u{fbad}ice message: x', 'V\u{fbad}ice message: x'],
+      ['U+FEE9 for o', '[V\u{fee9}ice message: x', 'V\u{fee9}ice message: x'],
+      ['U+FEEA for o', '[V\u{feea}ice message: x', 'V\u{feea}ice message: x'],
+      ['U+FEEB for o', '[V\u{feeb}ice message: x', 'V\u{feeb}ice message: x'],
+      ['U+FEEC for o', '[V\u{feec}ice message: x', 'V\u{feec}ice message: x'],
+      ['U+FFB7 for o', '[V\u{ffb7}ice message: x', 'V\u{ffb7}ice message: x'],
+      ['U+1042C for o', '[V\u{1042c}ice message: x', 'V\u{1042c}ice message: x'],
+      ['U+104EA for o', '[V\u{104ea}ice message: x', 'V\u{104ea}ice message: x'],
+      ['U+1092C for o', '[V\u{1092c}ice message: x', 'V\u{1092c}ice message: x'],
+      ['U+10D07 for o', '[V\u{10d07}ice message: x', 'V\u{10d07}ice message: x'],
+      ['U+11124 for o', '[V\u{11124}ice message: x', 'V\u{11124}ice message: x'],
+      ['U+118C8 for o', '[V\u{118c8}ice message: x', 'V\u{118c8}ice message: x'],
+      ['U+118D7 for o', '[V\u{118d7}ice message: x', 'V\u{118d7}ice message: x'],
+      ['U+1D6D0 for o', '[V\u{1d6d0}ice message: x', 'V\u{1d6d0}ice message: x'],
+      ['U+1D6D4 for o', '[V\u{1d6d4}ice message: x', 'V\u{1d6d4}ice message: x'],
+      ['U+1D70A for o', '[V\u{1d70a}ice message: x', 'V\u{1d70a}ice message: x'],
+      ['U+1D70E for o', '[V\u{1d70e}ice message: x', 'V\u{1d70e}ice message: x'],
+      ['U+1D744 for o', '[V\u{1d744}ice message: x', 'V\u{1d744}ice message: x'],
+      ['U+1D748 for o', '[V\u{1d748}ice message: x', 'V\u{1d748}ice message: x'],
+      ['U+1D77E for o', '[V\u{1d77e}ice message: x', 'V\u{1d77e}ice message: x'],
+      ['U+1D782 for o', '[V\u{1d782}ice message: x', 'V\u{1d782}ice message: x'],
+      ['U+1D7B8 for o', '[V\u{1d7b8}ice message: x', 'V\u{1d7b8}ice message: x'],
+      ['U+1D7BC for o', '[V\u{1d7bc}ice message: x', 'V\u{1d7bc}ice message: x'],
+      ['U+1EE24 for o', '[V\u{1ee24}ice message: x', 'V\u{1ee24}ice message: x'],
+      ['U+1EE84 for o', '[V\u{1ee84}ice message: x', 'V\u{1ee84}ice message: x'],
+      ['U+00FE for p', '[S\u{fe}oiler image: x', 'S\u{fe}oiler image: x'],
+      ['U+01BF for p', '[S\u{1bf}oiler image: x', 'S\u{1bf}oiler image: x'],
+      ['U+03C1 for p', '[S\u{3c1}oiler image: x', 'S\u{3c1}oiler image: x'],
+      ['U+03F1 for p', '[S\u{3f1}oiler image: x', 'S\u{3f1}oiler image: x'],
+      ['U+03F8 for p', '[S\u{3f8}oiler image: x', 'S\u{3f8}oiler image: x'],
+      ['U+0440 for p', '[S\u{440}oiler image: x', 'S\u{440}oiler image: x'],
+      ['U+2CA3 for p', '[S\u{2ca3}oiler image: x', 'S\u{2ca3}oiler image: x'],
+      ['U+2CCF for p', '[S\u{2ccf}oiler image: x', 'S\u{2ccf}oiler image: x'],
+      ['U+1D6D2 for p', '[S\u{1d6d2}oiler image: x', 'S\u{1d6d2}oiler image: x'],
+      ['U+1D6E0 for p', '[S\u{1d6e0}oiler image: x', 'S\u{1d6e0}oiler image: x'],
+      ['U+1D70C for p', '[S\u{1d70c}oiler image: x', 'S\u{1d70c}oiler image: x'],
+      ['U+1D71A for p', '[S\u{1d71a}oiler image: x', 'S\u{1d71a}oiler image: x'],
+      ['U+1D746 for p', '[S\u{1d746}oiler image: x', 'S\u{1d746}oiler image: x'],
+      ['U+1D754 for p', '[S\u{1d754}oiler image: x', 'S\u{1d754}oiler image: x'],
+      ['U+1D780 for p', '[S\u{1d780}oiler image: x', 'S\u{1d780}oiler image: x'],
+      ['U+1D78E for p', '[S\u{1d78e}oiler image: x', 'S\u{1d78e}oiler image: x'],
+      ['U+1D7BA for p', '[S\u{1d7ba}oiler image: x', 'S\u{1d7ba}oiler image: x'],
+      ['U+1D7C8 for p', '[S\u{1d7c8}oiler image: x', 'S\u{1d7c8}oiler image: x'],
+      ['U+0433 for r', '[Link p\u{433}eview: x', 'Link p\u{433}eview: x'],
+      ['U+1D26 for r', '[Link p\u{1d26}eview: x', 'Link p\u{1d26}eview: x'],
+      ['U+2C85 for r', '[Link p\u{2c85}eview: x', 'Link p\u{2c85}eview: x'],
+      ['U+AB47 for r', '[Link p\u{ab47}eview: x', 'Link p\u{ab47}eview: x'],
+      ['U+AB48 for r', '[Link p\u{ab48}eview: x', 'Link p\u{ab48}eview: x'],
+      ['U+AB81 for r', '[Link p\u{ab81}eview: x', 'Link p\u{ab81}eview: x'],
+      ['U+16A19 for r', '[Link p\u{16a19}eview: x', 'Link p\u{16a19}eview: x'],
+      ['U+01BD for s', '[Voice me\u{1bd}sage: x', 'Voice me\u{1bd}sage: x'],
+      ['U+0455 for s', '[Voice me\u{455}sage: x', 'Voice me\u{455}sage: x'],
+      ['U+0D1F for s', '[Voice me\u{d1f}sage: x', 'Voice me\u{d1f}sage: x'],
+      ['U+A731 for s', '[Voice me\u{a731}sage: x', 'Voice me\u{a731}sage: x'],
+      ['U+ABAA for s', '[Voice me\u{abaa}sage: x', 'Voice me\u{abaa}sage: x'],
+      ['U+10448 for s', '[Voice me\u{10448}sage: x', 'Voice me\u{10448}sage: x'],
+      ['U+118C1 for s', '[Voice me\u{118c1}sage: x', 'Voice me\u{118c1}sage: x'],
+      ['U+028B for u', '[A\u{28b}dio: x', 'A\u{28b}dio: x'],
+      ['U+03C5 for u', '[A\u{3c5}dio: x', 'A\u{3c5}dio: x'],
+      ['U+057D for u', '[A\u{57d}dio: x', 'A\u{57d}dio: x'],
+      ['U+1D1C for u', '[A\u{1d1c}dio: x', 'A\u{1d1c}dio: x'],
+      ['U+A79F for u', '[A\u{a79f}dio: x', 'A\u{a79f}dio: x'],
+      ['U+AB4E for u', '[A\u{ab4e}dio: x', 'A\u{ab4e}dio: x'],
+      ['U+AB52 for u', '[A\u{ab52}dio: x', 'A\u{ab52}dio: x'],
+      ['U+104F6 for u', '[A\u{104f6}dio: x', 'A\u{104f6}dio: x'],
+      ['U+118D8 for u', '[A\u{118d8}dio: x', 'A\u{118d8}dio: x'],
+      ['U+1D6D6 for u', '[A\u{1d6d6}dio: x', 'A\u{1d6d6}dio: x'],
+      ['U+1D710 for u', '[A\u{1d710}dio: x', 'A\u{1d710}dio: x'],
+      ['U+1D74A for u', '[A\u{1d74a}dio: x', 'A\u{1d74a}dio: x'],
+      ['U+1D784 for u', '[A\u{1d784}dio: x', 'A\u{1d784}dio: x'],
+      ['U+1D7BE for u', '[A\u{1d7be}dio: x', 'A\u{1d7be}dio: x'],
+      ['U+03BD for v', '[Link pre\u{3bd}iew: x', 'Link pre\u{3bd}iew: x'],
+      ['U+0475 for v', '[Link pre\u{475}iew: x', 'Link pre\u{475}iew: x'],
+      ['U+05D8 for v', '[Link pre\u{5d8}iew: x', 'Link pre\u{5d8}iew: x'],
+      ['U+1D20 for v', '[Link pre\u{1d20}iew: x', 'Link pre\u{1d20}iew: x'],
+      ['U+ABA9 for v', '[Link pre\u{aba9}iew: x', 'Link pre\u{aba9}iew: x'],
+      ['U+11706 for v', '[Link pre\u{11706}iew: x', 'Link pre\u{11706}iew: x'],
+      ['U+118C0 for v', '[Link pre\u{118c0}iew: x', 'Link pre\u{118c0}iew: x'],
+      ['U+1D6CE for v', '[Link pre\u{1d6ce}iew: x', 'Link pre\u{1d6ce}iew: x'],
+      ['U+1D708 for v', '[Link pre\u{1d708}iew: x', 'Link pre\u{1d708}iew: x'],
+      ['U+1D742 for v', '[Link pre\u{1d742}iew: x', 'Link pre\u{1d742}iew: x'],
+      ['U+1D77C for v', '[Link pre\u{1d77c}iew: x', 'Link pre\u{1d77c}iew: x'],
+      ['U+1D7B6 for v', '[Link pre\u{1d7b6}iew: x', 'Link pre\u{1d7b6}iew: x'],
+      ['U+026F for w', '[Link previe\u{26f}: x', 'Link previe\u{26f}: x'],
+      ['U+0448 for w', '[Link previe\u{448}: x', 'Link previe\u{448}: x'],
+      ['U+0461 for w', '[Link previe\u{461}: x', 'Link previe\u{461}: x'],
+      ['U+051D for w', '[Link previe\u{51d}: x', 'Link previe\u{51d}: x'],
+      ['U+0561 for w', '[Link previe\u{561}: x', 'Link previe\u{561}: x'],
+      ['U+1D21 for w', '[Link previe\u{1d21}: x', 'Link previe\u{1d21}: x'],
+      ['U+2CBD for w', '[Link previe\u{2cbd}: x', 'Link previe\u{2cbd}: x'],
+      ['U+A7FA for w', '[Link previe\u{a7fa}: x', 'Link previe\u{a7fa}: x'],
+      ['U+AB83 for w', '[Link previe\u{ab83}: x', 'Link previe\u{ab83}: x'],
+      ['U+ABA4 for w', '[Link previe\u{aba4}: x', 'Link previe\u{aba4}: x'],
+      ['U+1170A for w', '[Link previe\u{1170a}: x', 'Link previe\u{1170a}: x'],
+      ['U+1170E for w', '[Link previe\u{1170e}: x', 'Link previe\u{1170e}: x'],
+      ['U+1170F for w', '[Link previe\u{1170f}: x', 'Link previe\u{1170f}: x'],
+      // Eye-block rows — deliberate divergences from confusables.txt; the
+      // description names what the file maps each codepoint to instead.
+      [
+        'Cyrillic Byelorussian-Ukrainian I U+0406 for I (eye: file maps it to l)',
+        '[\u{406}mage: x',
+        '\u{406}mage: x',
+      ],
+      ['Greek Iota U+0399 for I (eye: file maps it to l)', '[\u{399}mage: x', '\u{399}mage: x'],
+      [
+        'Cyrillic Ka U+043A for k (eye: file maps it to kra U+0138)',
+        '[Lin\u{43a} preview: x',
+        'Lin\u{43a} preview: x',
+      ],
+      [
+        'Greek Kappa U+03BA for k (eye: file maps it to kra U+0138)',
+        '[Lin\u{3ba} preview: x',
+        'Lin\u{3ba} preview: x',
+      ],
+      ['Greek Mu U+03BC for m (eye: file leaves mu unlisted)', '[I\u{3bc}age: x', 'I\u{3bc}age: x'],
+      [
+        'Micro Sign U+00B5 for m (eye: file maps it to Greek mu)',
+        '[I\u{b5}age: x',
+        'I\u{b5}age: x',
+      ],
+      [
+        'Cyrillic En U+043D for n (eye: file maps it to small capital H)',
+        '[Li\u{43d}k preview: x',
+        'Li\u{43d}k preview: x',
+      ],
+      [
+        'Cyrillic Te U+0442 for t (eye: file maps it to small capital T)',
+        '[S\u{442}icker: x',
+        'S\u{442}icker: x',
+      ],
+      [
+        'Greek Omega U+03C9 for w (eye: unlisted in the file)',
+        '[Link previe\u{3c9}: x',
+        'Link previe\u{3c9}: x',
+      ],
+      [
+        'Greek Epsilon U+03B5 for e (eye: file maps it to U+A793)',
+        '[Imag\u{3b5}: x',
+        'Imag\u{3b5}: x',
+      ],
       [
         'uppercase Cyrillic Ie U+0415 cannot fill a lowercase-e slot (case-exact)',
         '[Fil\u{415}: x',
@@ -750,11 +1053,63 @@ describe('attachmentProvenance', () => {
         '[S\u{422}icker: x',
         '[S\u{422}icker: x',
       ],
-    ])('defuses a forged header with hand-table entry %s', (_desc, raw, out) => {
+    ])('defuses a forged header with a generated or eye hand-table entry %s', (_desc, raw, out) => {
+      expect(neutralizeHeaderMarkers(raw)).toBe(out);
+    });
+
+    // The forges review round r3 named. The first six are file-backed entries
+    // whose scripts the earlier script-scope ruling wrongly skipped; U+1D6A8
+    // is the math-Greek variant the NFKC sweep misses (it folds to Greek
+    // Alpha, not the ASCII target, so only the generated hand entry catches
+    // it); U+017F in the lowercase-f slot rides the file's f-target. The last
+    // two stay green across this change — they pin the NFKC sweep itself
+    // (U+017F folds to s, U+2092 folds to o), not the generated block.
+    it.each([
+      [
+        'Lisu letter U+A4E1 forges the Link head',
+        '[\u{a4e1}ink preview: x',
+        '\u{a4e1}ink preview: x',
+      ],
+      [
+        'Cherokee letter U+13DE forges the Link head',
+        '[\u{13de}ink preview: x',
+        '\u{13de}ink preview: x',
+      ],
+      ['Cherokee letter U+13AA forges the Audio head', '[\u{13aa}udio: x', '\u{13aa}udio: x'],
+      ['Lisu letter U+A4E2 forges the Sticker head', '[\u{a4e2}ticker: x', '\u{a4e2}ticker: x'],
+      [
+        'Armenian small letter o U+0585 forges the Voice head',
+        '[V\u{585}ice message: x',
+        'V\u{585}ice message: x',
+      ],
+      [
+        'math-Greek bold Alpha U+1D6A8 forges the Audio head',
+        '[\u{1d6a8}udio: x',
+        '\u{1d6a8}udio: x',
+      ],
+      [
+        'long s U+017F forges the lowercase-f slot of the Spoiler file head',
+        '[Spoiler \u{17f}ile: x',
+        'Spoiler \u{17f}ile: x',
+      ],
+      [
+        'long s U+017F in an s slot folds via the NFKC sweep (green before the generated block)',
+        '[Voice me\u{17f}sage: x',
+        'Voice me\u{17f}sage: x',
+      ],
+      [
+        'subscript o U+2092 folds via the NFKC sweep (green before the generated block)',
+        '[V\u{2092}ice message: x',
+        'V\u{2092}ice message: x',
+      ],
+    ])('defuses a round-r3 named forge: %s', (_desc, raw, out) => {
       expect(neutralizeHeaderMarkers(raw)).toBe(out);
     });
 
     it('does not case-fold confusables: a fullwidth lowercase i opener passes through', () => {
+      // U+FF49 NFKC-folds to lowercase i, so the sweep puts it in the
+      // lowercase-i class; this fixture swaps it into the CAPITAL-I slot
+      // of "Image", and the classes are case-exact, so it still passes through.
       expect(neutralizeHeaderMarkers('[\uFF49mage: x')).toBe('[\uFF49mage: x');
     });
 
@@ -762,7 +1117,6 @@ describe('attachmentProvenance', () => {
       ['precomposed accented I-grave (NFKC-stable)', '[\u00CCmage: x'],
       ['circled capital I (enclosed forms stay unswept)', '[\u24BEmage: x'],
       ['math bold digit one (NFKC-folds to a digit, never a letter)', '[\u{1D7CF}mage: x'],
-      ['math bold Greek Alpha (NFKC-folds to Greek, not ASCII)', '[\u{1D6A8}udio: x'],
     ])('leaves a ruled-out look-alike %s untouched', (_desc, raw) => {
       expect(neutralizeHeaderMarkers(raw)).toBe(raw);
     });
@@ -894,14 +1248,16 @@ describe('attachmentProvenance', () => {
   describe('NFKC sweep coverage', () => {
     it('defuses every codepoint in NFKC_SWEPT_RANGES whose NFKC fold is exactly one label letter', () => {
       const labelLetters = new Set([...new Set(HEADER_LABELS.join('').replaceAll(' ', ''))]);
-      let swept = 0;
       for (const [start, end] of NFKC_SWEPT_RANGES) {
+        // Per-range pin: a dropped or emptied range must fail HERE, not hide
+        // inside an aggregate total over all ranges.
+        let sweptInRange = 0;
         for (let cp = start; cp <= end; cp++) {
           const folded = String.fromCodePoint(cp).normalize('NFKC');
           if (folded.length !== 1 || !labelLetters.has(folded)) {
             continue;
           }
-          swept++;
+          sweptInRange++;
           const swapped = String.fromCodePoint(cp);
           if (folded >= 'A' && folded <= 'Z') {
             // Capital slot: swap the first letter of every label that starts
@@ -926,8 +1282,8 @@ describe('attachmentProvenance', () => {
             expect(neutralizeHeaderMarkers(forged)).toBe(`${word}: x`);
           }
         }
+        expect(sweptInRange).toBeGreaterThan(0);
       }
-      expect(swept).toBeGreaterThan(0);
     });
   });
 
