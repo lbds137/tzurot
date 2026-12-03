@@ -183,6 +183,8 @@ const BRACKET_CLASS_GLOBAL = new RegExp(HEADER_BRACKET_CLASS_SOURCE, 'gu');
  * are caught here rather than in the letter classes) — the Hangul fillers
  * U+115F, U+1160, U+3164, U+FFA0 (category `Lo`, not `Mn`, so enumerated), and
  * U+2800 Braille Pattern Blank (category `So`: visible width, blank glyph).
+ * U+2800 is accepted mid-word on purpose: it renders as a blank Braille cell
+ * with no ink, so it does not read as a word break the way a space does.
  * Factored so `HEADER_INVISIBLE_SOURCE` and `HEADER_NOISE_SOURCE` share one
  * source of truth. Pinned by the widened invisible-class rows in this module's
  * colocated test file.
@@ -236,23 +238,34 @@ const HEADER_NOISE_SOURCE = `[\\p{White_Space}${HEADER_INVISIBLE_CHARS}]`;
  *   by the math-bold-digit-one and math-bold-Greek-Alpha negative cases in
  *   this module's colocated test file. Costs ~1.1k `normalize()` calls, once
  *   per process.
- * - A hand table of UTS #39 confusables for the label letters that have
- *   case-exact look-alikes (Cyrillic, Greek, and µ/micro). Letters with no
- *   case-exact confusable in scope (L, F, V, l, r, g, d) get no hand entries
- *   and match only through the NFKC sweep or their own literal.
+ * - A hand table of look-alike letters, case-exact, restricted to
+ *   HEADER_LABELS' letters, selected in two halves: file-backed entries,
+ *   where Unicode's confusables.txt (UTS #39) maps a codepoint to exactly
+ *   that letter, same case (ԁ→d, ɡ→g, ӏ→l, Ѵ→V, ѵ→v, ԝ→w, Ϝ→F, г→r, and the
+ *   other file-backed rows below); and deliberate eye rows, where the file
+ *   maps elsewhere or not at all but the glyph still reads as the letter —
+ *   µ/μ→m (00B5 maps to 03BC only, 03BC unlisted), ω→w (unlisted), І/Ι→I
+ *   (both map to l), α→a (maps to A793, not 0061), н→n (maps to 029C), т→t
+ *   (maps to 1D1B), к/κ→k (both map to 0138). confusables.txt is evidence
+ *   here, not authority: the threat is a model's reading, not the skeleton
+ *   algorithm, so the file's verdict does not overrule the eye.
+ *   L gets no hand entry and matches only through the NFKC sweep or its own
+ *   literal.
  *
  * Pinned by the confusable-letter rows in this module's colocated test file.
  */
 function buildHeaderLetterConfusables(): ReadonlyMap<string, string> {
-  // UTS #39 confusables, case-exact, restricted to HEADER_LABELS' letters.
+  // Look-alike letters, case-exact; see the selection rule in the JSDoc above.
   const handTable: readonly (readonly [string, ...number[]])[] = [
     ['I', 0x0406, 0x0399],
     ['S', 0x0405],
     ['A', 0x0410, 0x0391],
     ['E', 0x0415, 0x0395],
+    ['F', 0x03dc],
     ['O', 0x041e, 0x039f],
     ['P', 0x0420],
     ['T', 0x0422],
+    ['V', 0x0474],
     ['m', 0x03bc, 0x00b5],
     ['a', 0x0430, 0x03b1],
     ['e', 0x0435, 0x03b5],
@@ -264,12 +277,16 @@ function buildHeaderLetterConfusables(): ReadonlyMap<string, string> {
     ['t', 0x0442],
     ['k', 0x043a, 0x03ba],
     ['n', 0x043d],
-    ['v', 0x03bd],
-    ['w', 0x03c9],
+    ['v', 0x03bd, 0x0475],
+    ['w', 0x03c9, 0x051d],
     ['u', 0x03c5],
+    ['d', 0x0501],
+    ['g', 0x0261],
+    ['l', 0x04cf],
+    ['r', 0x0433],
   ];
   const byLetter = new Map<string, number[]>(
-    [...new Set(HEADER_LABELS.join(''))].map(l => [l, []])
+    [...new Set(HEADER_LABELS.join('').replaceAll(' ', ''))].map(l => [l, []])
   );
   for (const [letter, ...codePoints] of handTable) {
     byLetter.get(letter)?.push(...codePoints);
@@ -292,6 +309,20 @@ function buildHeaderLetterConfusables(): ReadonlyMap<string, string> {
 }
 
 const HEADER_LETTER_CONFUSABLES = buildHeaderLetterConfusables();
+
+/**
+ * The per-letter class for one letter of a label word. The class map is
+ * seeded from HEADER_LABELS, so every label letter has a key by construction;
+ * the throw is a tripwire for that construction drifting, not a reachable
+ * branch.
+ */
+function headerLetterClass(letter: string): string {
+  const cls = HEADER_LETTER_CONFUSABLES.get(letter);
+  if (cls === undefined) {
+    throw new Error(`no confusable class for label letter ${letter}`);
+  }
+  return cls;
+}
 
 /**
  * Regex source for the `u`-flag colon class ending the opener lookahead: the
@@ -341,9 +372,7 @@ const HEADER_OPENER_RUN = new RegExp(
       label
         .split(' ')
         .map(word =>
-          [...word]
-            .map(letter => HEADER_LETTER_CONFUSABLES.get(letter) ?? `[${letter}]`)
-            .join(`${HEADER_INVISIBLE_SOURCE}*`)
+          [...word].map(letter => headerLetterClass(letter)).join(`${HEADER_INVISIBLE_SOURCE}*`)
         )
         .join(`${HEADER_NOISE_SOURCE}+`) + `${HEADER_NOISE_SOURCE}*`
   ).join('|')})${HEADER_COLON_CLASS})`,
