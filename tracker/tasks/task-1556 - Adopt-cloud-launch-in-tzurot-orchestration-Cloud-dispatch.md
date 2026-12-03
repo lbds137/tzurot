@@ -3,9 +3,9 @@ id: TASK-1556
 title: Adopt cloud-launch in tzurot-orchestration Cloud dispatch
 status: In Progress
 assignee:
-  - tzurot-a
+  - tzurot
 created_date: '2026-11-25T22:56:00Z'
-updated_date: '2026-12-03T16:38:11Z'
+updated_date: '2026-12-03T18:34:56Z'
 labels:
   - area:tooling
   - size:S
