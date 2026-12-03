@@ -1,11 +1,10 @@
 ---
 id: TASK-1412
 title: Fix scoped-vitest guidance for per-package runs
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-11-12T23:14:00Z'
-updated_date: '2026-12-03T05:44:55Z'
+updated_date: '2026-12-03T06:41:44Z'
 labels:
   - area:testing
   - size:S
