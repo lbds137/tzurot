@@ -1493,14 +1493,28 @@ describe('CoalescingHoldRegistry', () => {
       nsfwGate
     );
     await throwingRegistry.release('channel-1', 'pers-1', 'job-1-m1');
+    // Pin the seam: failedCycleId is the DRAINING entry's cycle. The fixture
+    // must keep a successor entry live at teardown (beginSurvivorCycle swaps
+    // it in before the throwing fan-out), or this pin could not catch a
+    // failedEntry-vs-dropped wiring swap in teardownFailedDrainCycle.
+    const failedCycleId = throwingRegistry.getEntry('channel-1', 'pers-1')!.cycleId;
     resolveSave2({ kind: 'saved' });
     expect(await hold2).toEqual({ kind: 'held' });
     await flushDetachedFanOut();
 
     expect(loggerMocks.error).toHaveBeenCalledWith(
-      expect.objectContaining({ channelId: 'channel-1', personalityId: 'pers-1' }),
+      expect.objectContaining({
+        channelId: 'channel-1',
+        personalityId: 'pers-1',
+        failedCycleId,
+        droppedCycleId: expect.any(Number),
+      }),
       'Coalescing pending-save drain threw unexpectedly'
     );
+    const logged = loggerMocks.error.mock.calls.find(
+      c => c[1] === 'Coalescing pending-save drain threw unexpectedly'
+    )?.[0] as { failedCycleId: number; droppedCycleId: number };
+    expect(logged.droppedCycleId).not.toBe(logged.failedCycleId);
     expect(throwingRegistry.getEntry('channel-1', 'pers-1')).toBeUndefined();
 
     // 2. Cutoff timer path (try/catch -> onError)
@@ -1522,11 +1536,17 @@ describe('CoalescingHoldRegistry', () => {
       nsfwGate
     );
     await throwingRegistry.release('channel-1', 'pers-1', 'job-2-m3');
+    const cutoffFailedCycleId = throwingRegistry.getEntry('channel-1', 'pers-1')!.cycleId;
     await vi.advanceTimersByTimeAsync(5_000);
     await flushDetachedFanOut();
 
     expect(loggerMocks.error).toHaveBeenCalledWith(
-      expect.objectContaining({ channelId: 'channel-1', personalityId: 'pers-1' }),
+      expect.objectContaining({
+        channelId: 'channel-1',
+        personalityId: 'pers-1',
+        failedCycleId: cutoffFailedCycleId,
+        droppedCycleId: expect.any(Number),
+      }),
       'Coalescing pending-save drain threw unexpectedly'
     );
     expect(throwingRegistry.getEntry('channel-1', 'pers-1')).toBeUndefined();
