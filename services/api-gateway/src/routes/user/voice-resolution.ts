@@ -48,9 +48,10 @@ const MAX_PREVIEW_SLUGS = 5;
  * (channel-scoped when channelId is given), TTS, STT, and cloned-voices summary
  * (empty when skipVoices=true).
  *
- * Per-process resolver instances. Cache lifetime ~5 min; mutating endpoints
- * publish invalidation events but the gateway doesn't subscribe to them
- * here, so cache lifetime is the TTL.
+ * The ttsResolver/sttResolver instances constructed below are per-process
+ * caches with a ~5 min TTL; mutating endpoints publish invalidation events
+ * but the gateway doesn't subscribe to them here, so cache lifetime is the
+ * TTL. cascadeResolver is exempt — it is pub/sub-invalidated upstream.
  */
 export const handleGetVoiceResolution = (deps: RouteDeps): RequestHandler => {
   const { prisma, cascadeResolver } = deps;

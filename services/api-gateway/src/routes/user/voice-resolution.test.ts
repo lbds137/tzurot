@@ -31,6 +31,14 @@ vi.mock('./voices.js', () => ({
   fetchAllTzurotVoices: (...args: unknown[]) => mockFetchAllTzurotVoices(...args),
 }));
 
+const mockIsBotOwner = vi.hoisted(() => vi.fn());
+vi.mock('@tzurot/common-types/utils/ownerMiddleware', async () => {
+  const actual = await vi.importActual<typeof import('@tzurot/common-types/utils/ownerMiddleware')>(
+    '@tzurot/common-types/utils/ownerMiddleware'
+  );
+  return { ...actual, isBotOwner: mockIsBotOwner };
+});
+
 const mockResolveConfig = vi.fn();
 const mockResolveStt = vi.fn();
 const mockResolveOverrides = vi.fn();
@@ -101,6 +109,7 @@ function buildHandler(handler: (deps: RouteDeps) => RequestHandler) {
 describe('user/voice-resolution route', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockIsBotOwner.mockReturnValue(false);
     mockPrisma.personalityOwner.findUnique.mockResolvedValue(null);
     // Default cascade resolution: hardcoded tier supplies the voice mode.
     mockResolveOverrides.mockResolvedValue({
@@ -316,6 +325,46 @@ describe('user/voice-resolution route', () => {
     expect(mockResolveStt).not.toHaveBeenCalled();
     expect(mockResolveAudioProviderKeys).not.toHaveBeenCalled();
     expect(mockFetchAllTzurotVoices).not.toHaveBeenCalled();
+  });
+
+  it('bypasses the visibility check for the bot owner (no co-owner lookup)', async () => {
+    mockPrisma.personality.findFirst.mockResolvedValue({
+      id: VALID_PERSONALITY_ID,
+      name: 'SecretAlice',
+      voiceEnabled: true,
+      isPublic: false,
+      ownerId: 'other-user-uuid',
+    });
+    mockPrisma.user.findUnique.mockResolvedValue({ id: 'user-uuid-1' });
+    mockPrisma.personalityOwner.findUnique.mockResolvedValue(null);
+    mockIsBotOwner.mockReturnValue(true);
+    mockResolveConfig.mockResolvedValue({
+      config: { provider: 'mistral' },
+      source: 'user-default',
+      configName: 'mistral-default',
+    });
+    mockResolveStt.mockResolvedValue({ provider: 'mistral', source: 'tts-derived' });
+    mockResolveAudioProviderKeys.mockResolvedValue({ keys: new Map() });
+
+    const { handler } = buildHandler(handleGetVoiceResolution);
+    const { res, json, status } = makeMockRes();
+
+    await handler(makeMockReq({ personalityId: VALID_PERSONALITY_ID }), res);
+
+    expect(status).toHaveBeenCalledWith(StatusCodes.OK);
+    // The owner bypass returns before the co-owner lookup — that is what
+    // distinguishes the owner path from the co-owner path.
+    expect(mockPrisma.personalityOwner.findUnique).not.toHaveBeenCalled();
+    expect(json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        personalityName: 'SecretAlice',
+        voiceEnabled: true,
+        voiceResponseMode: { value: 'always', source: 'hardcoded' },
+        tts: expect.objectContaining({ provider: 'mistral', source: 'user-default' }),
+        stt: expect.objectContaining({ provider: 'mistral', source: 'tts-derived' }),
+        voices: expect.any(Object),
+      })
+    );
   });
 
   it('returns 200 when personality is private and owned directly by the caller', async () => {
