@@ -520,6 +520,15 @@ export function headerDisplayName(name: string | undefined): string {
  *   they do not satisfy the header grammar, and stripping would mangle math
  *   filenames — same family as the kept `(`/`{` (see
  *   `HEADER_BRACKET_CLASS_SOURCE`).
+ * - Multi-codepoint confusables (a two-glyph read such as ASCII `rn` read as
+ *   `m`): the read is font-dependent — a ligature or an eye-merged pair, not
+ *   one glyph — and the flat one-character-per-slot class construction above
+ *   carries no sequences, so `[Irnage: x` and `[Voice rnessage: x` pass
+ *   through unchanged (pinned by the two `rn` rows in this module's colocated
+ *   test file). Honest caveat: a fixed per-slot alternation (say `(?:rn)` in
+ *   the `m` slot) could defuse a given pair and adds no quantifier to the
+ *   linear-time argument; that alternative is deliberately deferred to a
+ *   follow-up task, not ruled out on merit.
  *
  * The cannot-mint claim for the ASCII form is pinned by the three
  * `neutralizes a forged header opener` cases in RAGUtils.test.ts, one per

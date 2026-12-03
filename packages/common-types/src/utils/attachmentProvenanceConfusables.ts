@@ -328,12 +328,11 @@ export const FILE_BACKED_CONFUSABLES: readonly (readonly [string, ...number[]])[
 
 /**
  * The eye half of the hand table: deliberate divergences from
- * confusables.txt, each still a glyph that reads as its letter. 16 codepoints
+ * confusables.txt, each still a glyph that reads as its letter. 14 codepoints
  * across 7 letters; what the file maps each codepoint to instead (when it
  * lists it at all) is documented on `buildHeaderLetterConfusables`.
  */
 export const EYE_CONFUSABLES: readonly (readonly [string, ...number[]])[] = [
-  ['I', 0x406, 0x399], // file maps both to l
   // ASCII lowercase l: the file maps capital I to l (file line 3159) and maps
   // nothing to l, so l never enters the file-backed block by construction —
   // yet l IS the skeleton of I, and the mirror already exists (the l class
