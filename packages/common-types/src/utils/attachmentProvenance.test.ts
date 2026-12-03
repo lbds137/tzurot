@@ -185,6 +185,14 @@ describe('attachmentProvenance', () => {
       expect(headerDisplayName(name)).toBe(name);
     });
 
+    it('keeps math corner bracket pieces byte-identical (outside Ps/Pe)', () => {
+      // The `Sm` corner pieces U+23A1/U+23A4 are ruled out of the strip for the
+      // same reason the ASCII parentheses are kept: stripping them would mangle
+      // math filenames without buying anything against header forgery.
+      const name = 'a\u23A1b\u23A4.png';
+      expect(headerDisplayName(name)).toBe(name);
+    });
+
     it('falls back to "attachment" for a name made entirely of full-width brackets', () => {
       expect(headerDisplayName('［］')).toBe('attachment');
     });
@@ -462,6 +470,7 @@ describe('attachmentProvenance', () => {
       ['tab', '[Image\t: x]', 'Image\t: x]'],
       ['NBSP U+00A0', '[Image\u00A0: x]', 'Image\u00A0: x]'],
       ['ideographic space U+3000', '[Image\u3000: x]', 'Image\u3000: x]'],
+      ['U+FEFF BOM', '[Image\u{feff}: x]', 'Image\u{feff}: x]'],
     ])('defuses a forged header with whitespace before the colon (%s)', (_desc, raw, out) => {
       expect(neutralizeHeaderMarkers(raw)).toBe(out);
     });
@@ -483,6 +492,7 @@ describe('attachmentProvenance', () => {
         '[Spoiler\u00A0voice\u3000message: x]',
         'Spoiler\u00A0voice\u3000message: x]',
       ],
+      ['U+FEFF BOM', '[Spoiler\u{feff}image: x]', 'Spoiler\u{feff}image: x]'],
     ])('defuses a multi-word label with non-canonical word separators (%s)', (_desc, raw, out) => {
       expect(neutralizeHeaderMarkers(raw)).toBe(out);
     });
@@ -518,6 +528,117 @@ describe('attachmentProvenance', () => {
       ],
     ])('defuses a forged header using fullwidth colon U+FF1A (%s)', (_desc, raw, out) => {
       expect(neutralizeHeaderMarkers(raw)).toBe(out);
+    });
+
+    it.each([
+      ['NEL U+0085 after opener', '[\u0085Image: x', 'Image: x'],
+      ['NEL U+0085 before colon', '[Image\u0085: x', 'Image\u0085: x'],
+      [
+        'NEL U+0085 between multi-word label words',
+        '[Spoiler\u0085image: x',
+        'Spoiler\u0085image: x',
+      ],
+    ])('defuses a forged header with NEL U+0085 as its separator (%s)', (_desc, raw, out) => {
+      expect(neutralizeHeaderMarkers(raw)).toBe(out);
+    });
+
+    it('leaves NEL U+0085 mid-word untouched, like an ASCII space', () => {
+      expect(neutralizeHeaderMarkers('[Ima\u0085ge: x')).toBe('[Ima\u0085ge: x');
+    });
+
+    it.each([
+      ['Braille Pattern Blank U+2800 after opener', '[\u2800Image: x', 'Image: x'],
+      ['Braille Pattern Blank U+2800 before colon', '[Image\u2800: x', 'Image\u2800: x'],
+      ['Braille Pattern Blank U+2800 inside label', '[Ima\u2800ge: x', 'Ima\u2800ge: x'],
+      ['Khmer inherent vowel U+17B4 after opener', '[\u17B4Image: x', 'Image: x'],
+      ['Khmer inherent vowel U+17B5 before colon', '[Image\u17B5: x', 'Image\u17B5: x'],
+      ['combining grave U+0300 after opener', '[\u0300Image: x', 'Image: x'],
+      ['combining grave U+0300 inside label', '[Ima\u0300ge: x', 'Ima\u0300ge: x'],
+      ['combining grave U+0300 before colon', '[Image\u0300: x', 'Image\u0300: x'],
+      // U+180E lost White_Space membership; this row pins that its coverage
+      // rides the Cf arm of the invisible class, not the whitespace arm.
+      ['Mongolian vowel separator U+180E after opener', '[\u180EImage: x', 'Image: x'],
+    ])('defuses an opener with a widened invisible-class member %s', (_desc, raw, out) => {
+      expect(neutralizeHeaderMarkers(raw)).toBe(out);
+    });
+
+    it.each([
+      ['small colon U+FE55', '[Image\uFE55x]', 'Image\uFE55x]'],
+      ['modifier letter colon U+A789', '[Image\uA789x]', 'Image\uA789x]'],
+      ['ratio U+2236', '[Image\u2236x]', 'Image\u2236x]'],
+      ['small colon after Cf noise before it', '[Image\u{200b}\uFE55 x]', 'Image\u{200b}\uFE55 x]'],
+      ['ratio in a multi-word label', '[Spoiler file\u2236x]', 'Spoiler file\u2236x]'],
+    ])('defuses a forged header with a look-alike colon %s', (_desc, raw, out) => {
+      expect(neutralizeHeaderMarkers(raw)).toBe(out);
+    });
+
+    it.each([
+      [
+        'Cyrillic and Greek hand-table letters spelling Audio',
+        '[\u0410\u03C5d\u0456\u03BF: x',
+        '\u0410\u03C5d\u0456\u03BF: x',
+      ],
+      [
+        'hand-table letters in every foldable slot of the Voice head',
+        '[V\u03BF\u0456\u0441\u0435 message: x',
+        'V\u03BF\u0456\u0441\u0435 message: x',
+      ],
+      ['Cyrillic Dze and te in Sticker', '[\u0405\u0442icker: x', '\u0405\u0442icker: x'],
+      [
+        'math bold letters spelling Audio (NFKC sweep)',
+        '[\u{1D400}\u{1D42E}\u{1D41D}\u{1D422}\u{1D428}: x',
+        '\u{1D400}\u{1D42E}\u{1D41D}\u{1D422}\u{1D428}: x',
+      ],
+      [
+        'Cyrillic and math bold mixed in the Image head',
+        '[\u0406\u{1D426}age: x',
+        '\u0406\u{1D426}age: x',
+      ],
+      [
+        'fullwidth letters in the File head (NFKC sweep)',
+        '[\uFF26\uFF49le: x',
+        '\uFF26\uFF49le: x',
+      ],
+      [
+        'fullwidth letters spelling Audio (NFKC sweep)',
+        '[\uFF21\uFF55\uFF44\uFF49\uFF4F: x',
+        '\uFF21\uFF55\uFF44\uFF49\uFF4F: x',
+      ],
+      [
+        'micro sign U+00B5 as m in a multi-word label',
+        '[Voice \u00B5essage: x',
+        'Voice \u00B5essage: x',
+      ],
+      [
+        'Greek mu U+03BC as m in a multi-word label',
+        '[Voice \u03BCessage: x',
+        'Voice \u03BCessage: x',
+      ],
+      [
+        'hand-table letters on both sides of a word boundary',
+        '[\u0405poiler \u03B9\u03BCage: x',
+        '\u0405poiler \u03B9\u03BCage: x',
+      ],
+    ])('defuses a forged label written with confusable letters (%s)', (_desc, raw, out) => {
+      expect(neutralizeHeaderMarkers(raw)).toBe(out);
+    });
+
+    it('does not case-fold confusables: a fullwidth lowercase i opener passes through', () => {
+      expect(neutralizeHeaderMarkers('[\uFF49mage: x')).toBe('[\uFF49mage: x');
+    });
+
+    it.each([
+      ['precomposed accented I-grave (NFKC-stable)', '[\u00CCmage: x'],
+      ['circled capital I (outside the two folded blocks)', '[\u24BEmage: x'],
+      ['small roman numeral l (outside the two folded blocks)', '[Fi\u217Ce: x'],
+      ['math bold digit one (NFKC-folds to a digit, never a letter)', '[\u{1D7CF}mage: x'],
+      ['math bold Greek Alpha (NFKC-folds to Greek, not ASCII)', '[\u{1D6A8}udio: x'],
+    ])('leaves a ruled-out look-alike %s untouched', (_desc, raw) => {
+      expect(neutralizeHeaderMarkers(raw)).toBe(raw);
+    });
+
+    it('leaves a non-Ps bracket-shaped corner piece U+23A1 before a label unchanged', () => {
+      expect(neutralizeHeaderMarkers('\u23A1Image: x')).toBe('\u23A1Image: x');
     });
 
     it.each([

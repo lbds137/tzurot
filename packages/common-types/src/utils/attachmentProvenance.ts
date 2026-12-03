@@ -9,8 +9,6 @@
  * sanitizing it lives in one place both services import.
  */
 
-import { escapeRegExpLiteral } from './regexLiteral.js';
-
 /**
  * Where an image on the image path actually came from, when it was not a
  * file someone chose to upload. Absent is the ordinary case: a real upload.
@@ -156,9 +154,12 @@ const KEPT_CHARACTER_CLASS = '[(){}\\u201A\\u201E\\u301D\\u301E\\u301F]';
  * any Unicode `Ps`/`Pe` character except the kept set (`KEPT_CHARACTER_CLASS`:
  * ASCII `(` `)` `{` `}` and five quotation marks).
  *
- * Unpinned limit: bracket-shaped characters outside `Ps`/`Pe`, e.g. the math
+ * Ruled out: bracket-shaped characters outside `Ps`/`Pe`, e.g. the math
  * bracket pieces U+23A1 to U+23A6 (category `Sm`), pass through both
- * sanitizers; this case is neither handled nor tested.
+ * sanitizers. They cannot open or close a `[ ]` header the consumer parses,
+ * and stripping them would mangle math filenames for nothing — the same
+ * reasoning that keeps `(` and `{`. Pinned green by the corner-piece cases in
+ * this module's colocated test file.
  */
 const HEADER_BRACKET_CLASS_SOURCE = `(?!${KEPT_CHARACTER_CLASS})[\\p{Ps}\\p{Pe}]`;
 
@@ -175,11 +176,16 @@ const BRACKET_CLASS_GLOBAL = new RegExp(HEADER_BRACKET_CLASS_SOURCE, 'gu');
  * Character-class body (for a `u`-flag pattern) matching one bounded invisible
  * character that could disguise a forged provenance header without changing how
  * a model reads it: Unicode `Cf` format characters (zero-width space, word
- * joiner, BOM, ZWJ, soft hyphen, bidi controls, …) plus named invisible
- * `Mn`/`Lo` fillers — U+034F (Combining Grapheme Joiner), U+FE00–U+FE0F and
- * U+E0100–U+E01EF (Variation Selectors), and U+115F, U+1160, U+3164, U+FFA0
- * (Hangul fillers). Factored so `HEADER_INVISIBLE_SOURCE` and
- * `HEADER_NOISE_SOURCE` share one source of truth.
+ * joiner, BOM, ZWJ, soft hyphen, bidi controls, …), every Unicode `Mn`
+ * combining mark — U+034F (Combining Grapheme Joiner), the Variation Selectors
+ * U+FE00–U+FE0F and U+E0100–U+E01EF, the Khmer inherent vowels U+17B4/U+17B5,
+ * and general marks such as U+0300 (decomposed look-alikes of label letters
+ * are caught here rather than in the letter classes) — the Hangul fillers
+ * U+115F, U+1160, U+3164, U+FFA0 (category `Lo`, not `Mn`, so enumerated), and
+ * U+2800 Braille Pattern Blank (category `So`: visible width, blank glyph).
+ * Factored so `HEADER_INVISIBLE_SOURCE` and `HEADER_NOISE_SOURCE` share one
+ * source of truth. Pinned by the widened invisible-class rows in this module's
+ * colocated test file.
  *
  * Accepted false-positive trade-off: several members of the class (the
  * variation selectors U+FE00–U+FE0F and U+E0100–U+E01EF, the Hangul fillers,
@@ -191,8 +197,7 @@ const BRACKET_CLASS_GLOBAL = new RegExp(HEADER_BRACKET_CLASS_SOURCE, 'gu');
  * very unlikely, and the only effect is a dropped opener run (interleaved
  * openers, spaces, and noise go with it).
  */
-const HEADER_INVISIBLE_CHARS =
-  '\\p{Cf}\\u034F\\u115F\\u1160\\u3164\\uFE00-\\uFE0F\\uFFA0\\u{E0100}-\\u{E01EF}';
+const HEADER_INVISIBLE_CHARS = '\\p{Cf}\\p{Mn}\\u115F\\u1160\\u3164\\uFFA0\\u2800';
 
 /**
  * Regex character-class source (for a `u`-flag pattern) matching one invisible
@@ -203,53 +208,145 @@ const HEADER_INVISIBLE_SOURCE = `[${HEADER_INVISIBLE_CHARS}]`;
 
 /**
  * Regex character-class source (for a `u`-flag pattern) matching one separator
- * or invisible noise character (`\s` — ASCII whitespace, NBSP U+00A0,
- * ideographic space U+3000, BOM U+FEFF, and the rest of Unicode `White_Space` —
- * or `HEADER_INVISIBLE_CHARS`). Used as a single unified class per separator
- * slot (after openers, between multi-word label words, and before the colon) so
- * overlapping characters such as U+FEFF (`\s ∩ \p{Cf}`) are matched by one
- * quantifier rather than two adjacent ones.
+ * or invisible noise character: Unicode `White_Space` (ASCII whitespace, NBSP
+ * U+00A0, NEL U+0085, ideographic space U+3000, …) or `HEADER_INVISIBLE_CHARS`.
+ * `White_Space`, not JS `\s`: the two disagree at the edges — `\s` misses NEL
+ * U+0085, and `\s` admits BOM U+FEFF, which `White_Space` does not. U+FEFF and
+ * the former-whitespace U+180E stay covered through the `\p{Cf}` arm of
+ * `HEADER_INVISIBLE_CHARS`. Pinned by the NEL rows in this module's colocated
+ * test file. Used as a single unified class per separator slot (after openers,
+ * between multi-word label words, and before the colon) so characters sitting
+ * in more than one member class (such as U+FEFF, `Cf` and formerly `\s`) are
+ * matched by one quantifier rather than two adjacent ones.
  */
-const HEADER_NOISE_SOURCE = `[\\s${HEADER_INVISIBLE_CHARS}]`;
+const HEADER_NOISE_SOURCE = `[\\p{White_Space}${HEADER_INVISIBLE_CHARS}]`;
+
+/**
+ * Per-letter confusable character classes for every letter appearing in
+ * `HEADER_LABELS`, built once at module init. Each entry is a FLAT class
+ * `[<letter><confusables>]` — one character wide, no quantifiers — so joining
+ * them into label words adds no new quantifier shapes. Both sources are
+ * case-exact (no `i` flag, no case folding anywhere in this module):
+ *
+ * - An NFKC sweep over the Mathematical Alphanumeric Symbols block
+ *   (U+1D400–U+1D7FF) and the fullwidth Latin range (U+FF21–U+FF5A): a
+ *   codepoint joins letter L's class iff it NFKC-folds to exactly L. The
+ *   exact-equality test is what keeps math digits and Greek math letters out
+ *   (they fold to digits and Greek, never to an ASCII label letter); pinned
+ *   by the math-bold-digit-one and math-bold-Greek-Alpha negative cases in
+ *   this module's colocated test file. Costs ~1.1k `normalize()` calls, once
+ *   per process.
+ * - A hand table of UTS #39 confusables for the label letters that have
+ *   case-exact look-alikes (Cyrillic, Greek, and µ/micro). Letters with no
+ *   case-exact confusable in scope (L, F, V, l, r, g, d) get no hand entries
+ *   and match only through the NFKC sweep or their own literal.
+ *
+ * Pinned by the confusable-letter rows in this module's colocated test file.
+ */
+function buildHeaderLetterConfusables(): ReadonlyMap<string, string> {
+  // UTS #39 confusables, case-exact, restricted to HEADER_LABELS' letters.
+  const handTable: readonly (readonly [string, ...number[]])[] = [
+    ['I', 0x0406, 0x0399],
+    ['S', 0x0405],
+    ['A', 0x0410, 0x0391],
+    ['E', 0x0415, 0x0395],
+    ['O', 0x041e, 0x039f],
+    ['P', 0x0420],
+    ['T', 0x0422],
+    ['m', 0x03bc, 0x00b5],
+    ['a', 0x0430, 0x03b1],
+    ['e', 0x0435, 0x03b5],
+    ['p', 0x0440, 0x03c1],
+    ['o', 0x043e, 0x03bf],
+    ['i', 0x0456, 0x03b9],
+    ['c', 0x0441, 0x03f2],
+    ['s', 0x0455],
+    ['t', 0x0442],
+    ['k', 0x043a, 0x03ba],
+    ['n', 0x043d],
+    ['v', 0x03bd],
+    ['w', 0x03c9],
+    ['u', 0x03c5],
+  ];
+  const byLetter = new Map<string, number[]>(
+    [...new Set(HEADER_LABELS.join(''))].map(l => [l, []])
+  );
+  for (const [letter, ...codePoints] of handTable) {
+    byLetter.get(letter)?.push(...codePoints);
+  }
+  for (let cp = 0x1d400; cp <= 0x1d7ff; cp++) {
+    byLetter.get(String.fromCodePoint(cp).normalize('NFKC'))?.push(cp);
+  }
+  for (let cp = 0xff21; cp <= 0xff5a; cp++) {
+    byLetter.get(String.fromCodePoint(cp).normalize('NFKC'))?.push(cp);
+  }
+  const classes = new Map<string, string>();
+  for (const [letter, codePoints] of byLetter) {
+    const members = [...new Set(codePoints)]
+      .sort((a, b) => a - b)
+      .map(cp => `\\u{${cp.toString(16).toUpperCase()}}`)
+      .join('');
+    classes.set(letter, `[${letter}${members}]`);
+  }
+  return classes;
+}
+
+const HEADER_LETTER_CONFUSABLES = buildHeaderLetterConfusables();
+
+/**
+ * Regex source for the `u`-flag colon class ending the opener lookahead: the
+ * ASCII colon, the fullwidth colon U+FF1A, the small colon U+FE55, the
+ * modifier letter colon U+A789, and the ratio sign U+2236. Pinned by the
+ * look-alike-colon rows in this module's colocated test file.
+ */
+const HEADER_COLON_CLASS = '[:\\uFF1A\\uFE55\\uA789\\u2236]';
 
 /**
  * A run of openers, each optionally followed by characters from
- * `HEADER_NOISE_SOURCE` (whitespace and invisibles), before `<Label>` and an
- * ASCII or fullwidth colon (`[:\uFF1A]`). Within each word of `<Label>`,
- * optional `HEADER_INVISIBLE_SOURCE` characters are tolerated between letters
- * (not whitespace, so `[Ima ge: x` stays untouched); between words of a
- * multi-word label, `HEADER_NOISE_SOURCE+` requires one or more whitespace or
- * invisible characters; and after the final word, `HEADER_NOISE_SOURCE*`
- * tolerates optional whitespace or invisibles before `[:\uFF1A]`. Noise inside
- * or directly after the opener run is consumed with the run, while the label
- * text and colon in the lookahead stay untouched.
+ * `HEADER_NOISE_SOURCE` (whitespace and invisibles), before `<Label>` and a
+ * colon from `HEADER_COLON_CLASS`. Each label letter matches its flat class
+ * from `HEADER_LETTER_CONFUSABLES` (the literal letter plus its confusables —
+ * one character wide, so the linear-time argument below is unchanged). Within
+ * each word of `<Label>`, optional `HEADER_INVISIBLE_SOURCE` characters are
+ * tolerated between letters (not whitespace, so `[Ima ge: x` stays untouched);
+ * between words of a multi-word label, `HEADER_NOISE_SOURCE+` requires one or
+ * more whitespace or invisible characters; and after the final word,
+ * `HEADER_NOISE_SOURCE*` tolerates optional whitespace or invisibles before
+ * the colon. Noise inside or directly after the opener run is consumed with
+ * the run, while the label text and colon in the lookahead stay untouched.
  *
  * The leading lookbehind (an opener plus any `HEADER_NOISE_SOURCE` characters)
  * anchors the match at the start of a run, which keeps a long opener/noise run
  * from being retried from every position. The opener lookahead in front of it
  * confines that variable-length backward scan to opener positions. Every
  * quantifier (`HEADER_NOISE_SOURCE*`, `HEADER_NOISE_SOURCE+`, and
- * `HEADER_INVISIBLE_SOURCE*`) is separated from the next by a concrete ASCII
- * label letter, an opener, or `[:\uFF1A]` — no two quantifiers sit adjacent, so
- * characters in `\s ∩ \p{Cf}` (U+FEFF) match one class per slot and scanning
- * costs linear time; pinned by the linear-time cases in this module's colocated
- * test file (long `Cf`, non-`Cf`, whitespace, and U+FEFF runs with or without
- * openers, alternating openers and invisibles/spaces, long runs inside or after
+ * `HEADER_INVISIBLE_SOURCE*`) is separated from the next by a concrete
+ * label-letter class, an opener, or `HEADER_COLON_CLASS` — no two quantifiers
+ * sit adjacent, so characters in more than one member class (such as U+FEFF,
+ * `Cf` and formerly `\s`) match one class per slot and scanning costs linear
+ * time; pinned by the linear-time cases in this module's colocated test file
+ * (long `Cf`, non-`Cf`, whitespace, and U+FEFF runs with or without openers,
+ * alternating openers and invisibles/spaces, long runs inside or after
  * matching or failing labels, and a 200k plain bracket run).
  *
- * The lookahead ends at `[:\uFF1A]` (requiring nothing after the colon, so
- * `[Image:x]`, `[Image: x]`, `[Image:\tx]`, `[Image:\nx]`, `[Image:]`, and
- * end-of-string `[Image:` all defuse), and label order is irrelevant because
- * `[:\uFF1A]` immediately follows the label and optional `HEADER_NOISE_SOURCE*`.
+ * The lookahead ends at `HEADER_COLON_CLASS` (requiring nothing after the
+ * colon, so `[Image:x]`, `[Image: x]`, `[Image:\tx]`, `[Image:\nx]`,
+ * `[Image:]`, and end-of-string `[Image:` all defuse), and label order is
+ * irrelevant because `HEADER_COLON_CLASS` immediately follows the label and
+ * optional `HEADER_NOISE_SOURCE*`.
  */
 const HEADER_OPENER_RUN = new RegExp(
   `(?=${HEADER_OPENER_SOURCE})(?<!${HEADER_OPENER_SOURCE}${HEADER_NOISE_SOURCE}*)(?:${HEADER_OPENER_SOURCE}${HEADER_NOISE_SOURCE}*)+(?=(?:${HEADER_LABELS.map(
     label =>
       label
         .split(' ')
-        .map(word => [...word].map(escapeRegExpLiteral).join(`${HEADER_INVISIBLE_SOURCE}*`))
+        .map(word =>
+          [...word]
+            .map(letter => HEADER_LETTER_CONFUSABLES.get(letter) ?? `[${letter}]`)
+            .join(`${HEADER_INVISIBLE_SOURCE}*`)
+        )
         .join(`${HEADER_NOISE_SOURCE}+`) + `${HEADER_NOISE_SOURCE}*`
-  ).join('|')})[:\\uFF1A])`,
+  ).join('|')})${HEADER_COLON_CLASS})`,
   'gu'
 );
 
@@ -297,7 +394,9 @@ export function headerDisplayName(name: string | undefined): string {
  * could forge structure, leave every other bracket in the text untouched.
  * Match is case-SENSITIVE: a lowercase `[image: x` or `[image:x` passes
  * through, which is acceptable only because the constraint keys on the
- * exact-case form too.
+ * exact-case form too; confusable folding is likewise case-exact (a fullwidth
+ * lowercase i does not fold into capital `I`), pinned by the case-fold
+ * negative case in this module's colocated test file.
  *
  * An opener is any Unicode `Ps` character except the kept ASCII `(` `{` and
  * the kept quotation marks U+201A, U+201E, U+301D (so `[`, the fullwidth `［`,
@@ -305,33 +404,44 @@ export function headerDisplayName(name: string | undefined): string {
  * half. A RUN of openers (including any interleaved or trailing
  * `HEADER_NOISE_SOURCE` whitespace or invisibles) before `<Label>:` is removed
  * whole, so `［[Image: x`, `[[Image: x`, `[ Image: x`, and `[ [ Image: x` all
- * become `Image: x` rather than leaving a residual forge. Pinned by the
+ * become `Image: x` rather than leaving a residual forge. The noise is
+ * removed WITH the opener run, not left behind: an opener-only strip would
+ * leave whitespace-shaped residue a later splice could re-arm. Pinned by the
  * look-alike, `(`/`{`, kept-quote, lowercase, untouched-bracket and run-strip
  * cases in this module's colocated test file.
  *
- * Whitespace and invisible characters (`HEADER_NOISE_SOURCE`: ASCII and Unicode
- * `\s` whitespace including space, tab, LF newline, NBSP U+00A0, and
- * ideographic space U+3000, plus `HEADER_INVISIBLE_SOURCE` — Unicode `Cf`
- * format characters such as U+200B, U+2060, U+FEFF and named `Mn`/`Lo` fillers
- * U+034F, U+FE00–U+FE0F, U+E0100–U+E01EF, U+115F, U+1160, U+3164, U+FFA0)
+ * Whitespace and invisible characters (`HEADER_NOISE_SOURCE`: Unicode
+ * `White_Space` — ASCII whitespace including space, tab, LF newline, NBSP
+ * U+00A0, NEL U+0085, and ideographic space U+3000 — plus
+ * `HEADER_INVISIBLE_SOURCE`: Unicode `Cf` format characters such as U+200B,
+ * U+2060, U+FEFF, every `Mn` combining mark, the Hangul fillers
+ * U+115F/U+1160/U+3164/U+FFA0, and Braille Pattern Blank U+2800)
  * inside or between the opener run and the label are removed with the opener
  * run. The lookahead also tolerates `HEADER_INVISIBLE_SOURCE` between letters
  * within a label word, one or more `HEADER_NOISE_SOURCE` characters between
  * words of a multi-word label, optional `HEADER_NOISE_SOURCE` characters before
- * the colon, an ASCII `:` or fullwidth U+FF1A colon, and anything or nothing
- * after the colon (`[Image:x]`, `[Image: x]`, `[Image:\tx]`, `[Image:\nx]`,
- * `[Image:\u00A0x]`, `[Image:]`, `[Image:`), while leaving the label text and
- * colon untouched; pinned by the separator, fullwidth-colon, format-character,
- * and non-`Cf` invisible cases in this module's colocated test file.
+ * the colon, a colon from `HEADER_COLON_CLASS` (ASCII `:`, fullwidth U+FF1A,
+ * small colon U+FE55, modifier letter colon U+A789, ratio U+2236), and
+ * anything or nothing after the colon — deliberately wide, so `[File:///…`-
+ * and `[Image:thumb]`-shaped fragments defuse too — while leaving the label
+ * text and colon untouched; pinned by the separator, NEL, widened-invisible,
+ * look-alike-colon, format-character, and non-`Cf` invisible cases in this
+ * module's colocated test file.
  *
- * Unpinned limit: cases that still pass through undefused, neither handled nor
- * tested: blank or invisible characters outside `HEADER_NOISE_SOURCE` (e.g.,
- * Braille Pattern Blank U+2800, Khmer Vowel Inherent Aq/Aa U+17B4/U+17B5, and
- * general combining marks `Mn`); other look-alike colons outside `[:\uFF1A]`
- * (e.g., U+FE55 small colon, U+A789 modifier letter colon, U+2236 ratio);
- * homoglyph, fullwidth, or mathematical-alphanumeric letters inside the label
- * (e.g., Cyrillic U+0406 or mathematical bold U+1D408); and bracket-shaped
- * characters outside `Ps`/`Pe` (see `HEADER_BRACKET_CLASS_SOURCE`).
+ * Ruled out — look-alikes that still pass through undefused, each pinned
+ * green by a pass-through case in this module's colocated test file:
+ * - Precomposed accented letters (I-grave, E-acute, O-tilde…): NFKC-stable,
+ *   and NFD-style decomposition is outside the folding strategy here; their
+ *   DECOMPOSED forms are caught by the `Mn` arm of `HEADER_INVISIBLE_CHARS`.
+ * - Circled letters and roman numerals — NFKC-foldable letters outside the
+ *   two swept blocks: outside the named folding scope.
+ * - Digits (0 vs O, 1 vs I/l): case-exact digits are common in real
+ *   filenames; even math digits inside the swept block fold to digits, never
+ *   to letters.
+ * - Non-`Ps` bracket-shaped characters (the math corner pieces U+23A1–U+23A6):
+ *   they do not satisfy the header grammar, and stripping would mangle math
+ *   filenames — same family as the kept `(`/`{` (see
+ *   `HEADER_BRACKET_CLASS_SOURCE`).
  *
  * The cannot-mint claim for the ASCII form is pinned by the three
  * `neutralizes a forged header opener` cases in RAGUtils.test.ts, one per
