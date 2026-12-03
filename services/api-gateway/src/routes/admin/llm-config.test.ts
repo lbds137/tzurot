@@ -14,6 +14,7 @@ import {
   handleSetGlobalLlmConfigFreeDefault,
   handleUpdateGlobalLlmConfig,
 } from './llm-config.js';
+import { MODEL_SLOT_LABELS } from '@tzurot/common-types/constants/ai';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import type { LlmConfigCacheInvalidationService } from '@tzurot/cache-invalidation';
 import { stubRouteResolvers } from '../../test/shared-route-test-utils.js';
@@ -912,7 +913,7 @@ describe('Admin LLM Config Routes', () => {
       );
 
       expect(response.status).toBe(400);
-      expect(response.body.message).not.toContain('retry with slot Chat');
+      expect(response.body.message).not.toContain(`retry with slot ${MODEL_SLOT_LABELS.text}`);
       expect(prisma.adminSettings.upsert).not.toHaveBeenCalled();
     });
 
@@ -975,7 +976,7 @@ describe('Admin LLM Config Routes', () => {
       // clear refusal and neither pointer moves.
       expect(response.status).toBe(400);
       expect(response.body.message).toMatch(/vision/i);
-      expect(response.body.message).toContain('retry with slot Chat');
+      expect(response.body.message).toContain(`retry with slot ${MODEL_SLOT_LABELS.text}`);
       expect(prisma.adminSettings.upsert).not.toHaveBeenCalled();
     });
   });
@@ -1033,7 +1034,7 @@ describe('Admin LLM Config Routes', () => {
       );
 
       expect(response.status).toBe(400);
-      expect(response.body.message).not.toContain('retry with slot Chat');
+      expect(response.body.message).not.toContain(`retry with slot ${MODEL_SLOT_LABELS.text}`);
       expect(prisma.adminSettings.upsert).not.toHaveBeenCalled();
     });
 
@@ -1076,7 +1077,7 @@ describe('Admin LLM Config Routes', () => {
       );
 
       expect(response.status).toBe(400);
-      expect(response.body.message).toContain('retry with slot Chat');
+      expect(response.body.message).toContain(`retry with slot ${MODEL_SLOT_LABELS.text}`);
       expect(prisma.adminSettings.upsert).not.toHaveBeenCalled();
     });
 

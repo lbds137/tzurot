@@ -94,6 +94,7 @@ import {
   handleSetModelOverride,
   slotFkData,
 } from './model-override.js';
+import { MODEL_SLOT_LABELS } from '@tzurot/common-types/constants/ai';
 import { ADMIN_SETTINGS_SINGLETON_ID } from '@tzurot/common-types/schemas/api/adminSettings';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import {
@@ -539,7 +540,7 @@ describe('/user/model-override routes', () => {
       );
       expect(res.json).not.toHaveBeenCalledWith(
         expect.objectContaining({
-          message: expect.stringContaining('retry with slot Chat'),
+          message: expect.stringContaining(`retry with slot ${MODEL_SLOT_LABELS.text}`),
         })
       );
       // No write happens when the capability gate rejects.
@@ -767,7 +768,7 @@ describe('/user/model-override routes', () => {
       );
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
-          message: expect.stringContaining('retry with slot Chat'),
+          message: expect.stringContaining(`retry with slot ${MODEL_SLOT_LABELS.text}`),
         })
       );
       expect(mockPrisma.userPersonalityConfig.upsert).not.toHaveBeenCalled();
@@ -1220,7 +1221,7 @@ describe('/user/model-override routes', () => {
       );
       expect(res.json).not.toHaveBeenCalledWith(
         expect.objectContaining({
-          message: expect.stringContaining('retry with slot Chat'),
+          message: expect.stringContaining(`retry with slot ${MODEL_SLOT_LABELS.text}`),
         })
       );
       expect(mockPrisma.user.update).not.toHaveBeenCalled();
@@ -1339,7 +1340,7 @@ describe('/user/model-override routes', () => {
       );
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
-          message: expect.stringContaining('retry with slot Chat'),
+          message: expect.stringContaining(`retry with slot ${MODEL_SLOT_LABELS.text}`),
         })
       );
       expect(mockPrisma.user.update).not.toHaveBeenCalled();

@@ -7,6 +7,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { MODEL_SLOT_LABELS } from '@tzurot/common-types/constants/ai';
 import { ensureVisionCapableModel, validateLlmConfigModelFields } from './llmConfigValidation.js';
 import type { OpenRouterModelCache } from '../services/OpenRouterModelCache.js';
 import type { LlmConfigService } from '../services/LlmConfigService.js';
@@ -131,7 +132,7 @@ describe('ensureVisionCapableModel', () => {
 
     expect(mockSendError).toHaveBeenCalledTimes(4);
     for (const [, body] of mockSendError.mock.calls as [unknown, { message: string }][]) {
-      expect(body.message).not.toContain('retry with slot Chat');
+      expect(body.message).not.toContain(`retry with slot ${MODEL_SLOT_LABELS.text}`);
     }
   });
 
@@ -167,10 +168,10 @@ describe('ensureVisionCapableModel', () => {
     const [, nullBranchBody] = mockSendError.mock.calls[0] as [unknown, { message: string }];
     const [, textOnlyBranchBody] = mockSendError.mock.calls[1] as [unknown, { message: string }];
     expect(nullBranchBody.message).toContain(
-      'To pin this preset for chat only, retry with slot Chat.'
+      `To pin this preset for chat only, retry with slot ${MODEL_SLOT_LABELS.text}.`
     );
     expect(textOnlyBranchBody.message).toContain(
-      'To pin this preset for chat only, retry with slot Chat.'
+      `To pin this preset for chat only, retry with slot ${MODEL_SLOT_LABELS.text}.`
     );
   });
 });
