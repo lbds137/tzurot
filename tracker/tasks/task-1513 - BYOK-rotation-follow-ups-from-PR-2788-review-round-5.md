@@ -1,11 +1,10 @@
 ---
 id: TASK-1513
 title: BYOK rotation follow-ups from PR 2788 review round 5
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-11-23T02:02:00Z'
-updated_date: '2026-12-03T02:44:17Z'
+updated_date: '2026-12-03T13:18:19Z'
 labels:
   - area:tooling
   - size:S
