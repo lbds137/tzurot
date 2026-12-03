@@ -1,11 +1,10 @@
 ---
 id: TASK-1628
 title: Episode supersession retrieval follow-up polish (PR 2860)
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-02T08:44:46Z'
-updated_date: '2026-12-02T20:27:09Z'
+updated_date: '2026-12-03T02:37:21Z'
 labels:
   - area:ai-worker
   - size:S
