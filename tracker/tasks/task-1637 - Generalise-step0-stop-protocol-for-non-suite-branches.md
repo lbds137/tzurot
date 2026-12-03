@@ -1,0 +1,22 @@
+---
+id: TASK-1637
+title: Generalise .claude/cloud/step0.md stop protocol for non-suite branches
+status: To Do
+assignee: []
+created_date: '2026-12-03T16:59:30Z'
+updated_date: '2026-12-03T16:59:30Z'
+labels:
+  - area:tooling
+  - size:S
+  - state:ready
+dependencies: []
+priority: low
+ordinal: 1618000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Why: step0.md item 3 (the setup_rc=1 stop) assumes the started branch is cloud-test/<run> and derives the results directory from that name; implementation units launch on --branch <type/description> (PR #2879), where the protocol produces a nonsense <run> and would commit cloud-results/ onto a would-be-PR branch. Premise cite: .claude/cloud/step0.md item 3.
+What: generalise the stop protocol - either a generic results path keyed on the branch name, or a documented implementation-unit variant (stop reason rides the final message, push nothing).
+<!-- SECTION:DESCRIPTION:END -->
