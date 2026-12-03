@@ -1,7 +1,7 @@
 ---
 name: tzurot-testing
 description: 'Testing procedures. Invoke with /tzurot-testing for test execution, coverage audits, and debugging test failures.'
-lastUpdated: '2026-11-02'
+lastUpdated: '2026-12-03'
 ---
 
 # Testing Procedures
@@ -19,9 +19,11 @@ pnpm test
 # Run specific service
 pnpm --filter @tzurot/ai-worker test
 
-# Run specific file — never `test -- <file>`: pnpm forwards the literal `--` and
-# vitest drops everything after it (full suite); a value-less flag such as `-u`
-# goes AFTER the file or it swallows the path
+# Run specific file — verified on both `test` script shapes (probe below); never
+# `test -- <file>`: pnpm forwards the literal `--` and vitest drops everything
+# after it, so the WHOLE package suite runs (measured on common-types and
+# tooling); a value-less flag such as `-u` goes AFTER the file or it swallows
+# the path
 pnpm --filter @tzurot/ai-worker test --run src/services/MyService.test.ts
 
 # Run the component tier (PGLite) — NOT included in `pnpm test`
@@ -37,7 +39,25 @@ pnpm test:coverage
 pnpm focus:test
 ```
 
-**Always invoke through the package's own config.** A root-invoked `npx vitest run <pkg path>` resolves the ROOT config, which has no `setupFiles` — the package's setup (dotenv, the global `afterEach(vi.clearAllMocks)`) never loads, hoisted-mock call history accumulates across tests in a file, and `expect(mock).not.toHaveBeenCalled()` fails on calls leaked from earlier tests. It masquerades as flaky or pre-existing breakage; it is an invocation artifact. Use `pnpm --filter @tzurot/<pkg> test`, or `cd services/<pkg> && npx vitest run <relative-path>` — and never diagnose "pre-existing failures" from a root-invoked run.
+**Always invoke through the package's own config.** A root-invoked `npx vitest run <pkg path>` resolves the ROOT config, which has no `setupFiles` — the package's setup (dotenv, the global `afterEach(vi.clearAllMocks)`) never loads, hoisted-mock call history accumulates across tests in a file, and `expect(mock).not.toHaveBeenCalled()` fails on calls leaked from earlier tests. It masquerades as flaky or pre-existing breakage; it is an invocation artifact. Use `pnpm --filter @tzurot/<pkg> test`, or `cd <package dir> && npx vitest run <relative-path>` — and never diagnose "pre-existing failures" from a root-invoked run.
+
+**Scoped-run probe** — re-run before trusting any scoped form; the oracle is
+`Test Files  1 passed`. The filter form resolves through the package's own
+`test` script (`"test": "vitest"` → `vitest --run F`; `"test": "vitest run"` →
+`vitest run --run F`), verified on five packages, covering both `test` script
+shapes (`vitest` / `vitest run`) used across the repo. The `pnpm --filter`
+probes exercise pnpm's argument forwarding — the exact link that drops
+`--`-forms — while the direct `npx vitest` lines bypass pnpm and hand the
+path straight to vitest, isolating whether a failure is pnpm forwarding or
+vitest itself.
+
+```bash
+(pnpm --filter @tzurot/tooling test --run src/release/range.test.ts)
+(pnpm --filter @tzurot/common-types test --run src/structure.test.ts)
+(pnpm --filter @tzurot/bot-client test --run src/handlers/commandManifest.test.ts)
+(cd packages/tooling && npx vitest run --run src/release/range.test.ts)    # fallback: bypasses pnpm forwarding; `run --run` is redundant, intentional
+(cd packages/common-types && npx vitest --run src/structure.test.ts)
+```
 
 ## Coverage Audit Procedure
 
