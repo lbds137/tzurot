@@ -16,6 +16,7 @@
  */
 
 import type { Response } from 'express';
+import { MODEL_SLOT_LABELS } from '@tzurot/common-types/constants/ai';
 import {
   safeValidateAdvancedParams,
   type ThinkingLevel,
@@ -131,7 +132,7 @@ async function resolveEffectiveFields(
   };
 }
 
-const BOTH_SLOT_CHAT_HINT = ' To pin this preset for chat only, retry with slot Chat.';
+const BOTH_SLOT_CHAT_HINT = ` To pin this preset for chat only, retry with slot ${MODEL_SLOT_LABELS.text}.`;
 
 /**
  * Vision capability gate — fail closed. A vision-slot model MUST be confirmed
@@ -144,6 +145,10 @@ const BOTH_SLOT_CHAT_HINT = ' To pin this preset for chat only, retry with slot 
  * overrides, admin default pointers) runs this same capability check — a config's
  * model must be confirmed vision-capable before it can occupy a vision slot,
  * regardless of which endpoint does the slotting.
+ *
+ * Callers pass `retryWithChatHint` on both-slot saves (`slot === 'both'`), where a
+ * vision-slot rejection may be a chat intent — the 400 then suggests retrying with
+ * the chat slot; omit it where only the vision slot is in play.
  */
 export async function ensureVisionCapableModel(
   res: Response,
