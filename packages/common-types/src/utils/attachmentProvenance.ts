@@ -188,6 +188,13 @@ const HEADER_INVISIBLE_CHARS =
  * Regex character-class source (for a `u`-flag pattern) matching one invisible
  * character from `HEADER_INVISIBLE_CHARS`; used within a label word so a space
  * mid-word (`[Ima ge: x`) is not treated as a label word.
+ *
+ * Accepted false-positive trade-off: the class includes the variation
+ * selectors (U+FE00–U+FE0F) and the Hangul fillers, which are legitimate in
+ * real text (emoji presentation selectors, archaic conjoining Hangul), so an
+ * opener followed by one of them and then a capitalized label and a colon in
+ * benign text loses its opening bracket. Accepted because benign text in that
+ * exact shape is very unlikely, and the only effect is a dropped bracket.
  */
 const HEADER_INVISIBLE_SOURCE = `[${HEADER_INVISIBLE_CHARS}]`;
 
@@ -325,8 +332,8 @@ export function headerDisplayName(name: string | undefined): string {
  *
  * The cannot-mint claim for the ASCII form is pinned by the three
  * `neutralizes a forged header opener` cases in RAGUtils.test.ts, one per
- * attachment type, and by the direct cases in this module's colocated test
- * file.
+ * attachment type, by the intra-label-invisible seam case in the same file,
+ * and by the direct cases in this module's colocated test file.
  *
  * bot-client's placeholder path emits a header with no description body
  * beneath it, so it has no call site for this function — the absence is by

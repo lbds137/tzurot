@@ -347,7 +347,11 @@ describe('attachmentProvenance', () => {
 
     it.each([
       ['ZWSP inside single-word label (ASCII opener)', '[Ima\u200Bge: x', 'Ima\u200Bge: x'],
-      ['ZWSP inside single-word label (full-width opener)', '［Ima\u200Bge: x', 'Ima\u200Bge: x'],
+      [
+        'ZWSP inside single-word label (full-width opener)',
+        `${fullwidthOpener}Ima\u200Bge: x`,
+        'Ima\u200Bge: x',
+      ],
       [
         'ZWSP before space in multi-word label',
         '[Spoiler\u200B image: x',
@@ -362,7 +366,11 @@ describe('attachmentProvenance', () => {
 
     it.each([
       ['between label and colon (ASCII opener)', '[Image\u200B: x', 'Image\u200B: x'],
-      ['between label and colon (full-width opener)', '［Image\u200B: x', 'Image\u200B: x'],
+      [
+        'between label and colon (full-width opener)',
+        `${fullwidthOpener}Image\u200B: x`,
+        'Image\u200B: x',
+      ],
       ['between colon and space', '[Image:\u200B x', 'Image:\u200B x'],
     ])('defuses an opener when a Cf character appears %s', (_desc, raw, out) => {
       expect(neutralizeHeaderMarkers(raw)).toBe(out);
@@ -394,6 +402,8 @@ describe('attachmentProvenance', () => {
       ['U+034F inside label', '[Ima\u034Fge: x', 'Ima\u034Fge: x'],
       ['U+FE0F before colon', '[Image\uFE0F: x', 'Image\uFE0F: x'],
       ['U+3164 inside label', '[Ima\u3164ge: x', 'Ima\u3164ge: x'],
+      ['U+3164 between colon and space', '[Image:\u3164 x', 'Image:\u3164 x'],
+      ['U+034F inside multi-word label', '[Spoiler\u034f image: x', 'Spoiler\u034f image: x'],
     ])(
       'defuses an opener when a non-Cf invisible appears inside or after the label (%s)',
       (_desc, raw, out) => {
