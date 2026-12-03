@@ -712,6 +712,8 @@ describe('attachmentProvenance', () => {
       ['U+1D7CA for F', '[\u{1d7ca}ile: x', '\u{1d7ca}ile: x'],
       ['U+0196 for I', '[\u{196}mage: x', '\u{196}mage: x'],
       ['U+01C0 for I', '[\u{1c0}mage: x', '\u{1c0}mage: x'],
+      ['U+0399 for I', '[\u{399}mage: x', '\u{399}mage: x'],
+      ['U+0406 for I', '[\u{406}mage: x', '\u{406}mage: x'],
       ['U+04C0 for I', '[\u{4c0}mage: x', '\u{4c0}mage: x'],
       ['U+04CF for I', '[\u{4cf}mage: x', '\u{4cf}mage: x'],
       ['U+05D5 for I', '[\u{5d5}mage: x', '\u{5d5}mage: x'],
@@ -1035,12 +1037,6 @@ describe('attachmentProvenance', () => {
       // Eye-block rows — deliberate divergences from confusables.txt; the
       // description names what the file maps each codepoint to instead.
       [
-        'Cyrillic Byelorussian-Ukrainian I U+0406 for I (eye: file maps it to l)',
-        '[\u{406}mage: x',
-        '\u{406}mage: x',
-      ],
-      ['Greek Iota U+0399 for I (eye: file maps it to l)', '[\u{399}mage: x', '\u{399}mage: x'],
-      [
         'ASCII lowercase l U+006C for I (eye: file maps I to l, file line 3159, and nothing to l)',
         '[\u{6c}mage: x',
         '\u{6c}mage: x',
@@ -1114,30 +1110,27 @@ describe('attachmentProvenance', () => {
       }
     );
 
-    // Count assertions: the merged hand tables hold exactly one codepoint per
-    // full-table row above — a src-side entry without a row, or a row without
-    // a src-side entry, fails here rather than hiding in the per-row pass.
+    // Content-equality assertion: every fixture row above corresponds to
+    // exactly one (letter, codepoint) entry in the merged hand tables, and
+    // vice versa — array equality over the sorted keys catches a missing
+    // entry, an extra one, a substitution, AND a duplicated entry (each row
+    // and each table entry contributes one key, so multiplicity matters).
     // Counted per letter: one codepoint may confound two label letters (I and
     // l share the whole l-skeleton set), so each (letter, codepoint) entry is
     // the grain one row covers.
-    const fullTableRowCount = HAND_TABLE_FORGE_ROWS.length;
-    const mergedCps = (
-      fileBacked: typeof FILE_BACKED_CONFUSABLES,
-      eye: typeof EYE_CONFUSABLES
-    ): number => {
-      const perLetter = new Map<string, Set<number>>();
-      for (const [letter, ...cps] of [...fileBacked, ...eye]) {
-        const set = perLetter.get(letter) ?? new Set<number>();
-        for (const cp of cps) {
-          set.add(cp);
-        }
-        perLetter.set(letter, set);
+    const tableKeys: string[] = [...FILE_BACKED_CONFUSABLES, ...EYE_CONFUSABLES].flatMap(
+      ([letter, ...cps]) => cps.map(cp => `${letter}:${cp}`)
+    );
+    const rowKeys: string[] = HAND_TABLE_FORGE_ROWS.map(([descriptor]) => {
+      const match = /U\+([0-9A-Fa-f]+) for (\S+)(?:\s|$)/.exec(descriptor);
+      if (match === null) {
+        throw new Error(`Unparsable forge-row descriptor: ${descriptor}`);
       }
-      return [...perLetter.values()].reduce((total, set) => total + set.size, 0);
-    };
-    it('ties the merged hand tables to the full-table row count', () => {
-      expect(mergedCps(FILE_BACKED_CONFUSABLES, EYE_CONFUSABLES)).toBe(361);
-      expect(fullTableRowCount).toBe(361);
+      const [, hex, letter] = match;
+      return `${letter}:${Number.parseInt(hex, 16)}`;
+    });
+    it('ties the fixture rows to the merged hand tables by content', () => {
+      expect(rowKeys.sort()).toEqual(tableKeys.sort());
     });
 
     // The forges review round r3 named. The first six are file-backed entries
@@ -1228,6 +1221,8 @@ describe('attachmentProvenance', () => {
       ['uppercase Greek Omicron U+039F', '[V\u{39F}ice message: x'],
       ['uppercase Cyrillic Er U+0420', '[S\u{420}oiler image: x'],
       ['uppercase Cyrillic Te U+0422', '[S\u{422}icker: x'],
+      ['ASCII rn in the m slot (Irnage)', '[Irnage: x'],
+      ['ASCII rn in the m slot (Voice rnessage)', '[Voice rnessage: x'],
     ])('leaves a case-swapped look-alike untouched (%s)', raw => {
       expect(neutralizeHeaderMarkers(raw)).toBe(raw);
     });
