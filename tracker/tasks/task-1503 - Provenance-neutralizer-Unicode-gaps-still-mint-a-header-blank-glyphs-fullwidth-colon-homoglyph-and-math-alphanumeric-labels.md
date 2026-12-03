@@ -3,10 +3,11 @@ id: TASK-1503
 title: >-
   Provenance neutralizer: Unicode gaps still mint a header (blank glyphs, NEL,
   homoglyph and math-alphanumeric labels)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot B
 created_date: '2026-11-22T04:51:00Z'
-updated_date: '2026-11-22T07:09:00Z'
+updated_date: '2026-12-03T07:57:05Z'
 labels:
   - area:common-types
   - size:M
