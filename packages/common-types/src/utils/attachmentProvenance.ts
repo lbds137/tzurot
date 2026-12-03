@@ -180,6 +180,16 @@ const BRACKET_CLASS_GLOBAL = new RegExp(HEADER_BRACKET_CLASS_SOURCE, 'gu');
  * U+E0100–U+E01EF (Variation Selectors), and U+115F, U+1160, U+3164, U+FFA0
  * (Hangul fillers). Factored so `HEADER_INVISIBLE_SOURCE` and
  * `HEADER_NOISE_SOURCE` share one source of truth.
+ *
+ * Accepted false-positive trade-off: several members of the class (the
+ * variation selectors U+FE00–U+FE0F and U+E0100–U+E01EF, the Hangul fillers,
+ * and Cf characters such as ZWJ, soft hyphen and the bidi marks) are
+ * legitimate in real text (emoji presentation, archaic conjoining Hangul,
+ * emoji ZWJ sequences, bidi text), so benign text shaped as an opener, then a
+ * label with one of them before, inside, or after it, then a colon, loses
+ * its opening bracket. Accepted because benign text in that exact shape is
+ * very unlikely, and the only effect is a dropped opener run (interleaved
+ * openers, spaces, and noise go with it).
  */
 const HEADER_INVISIBLE_CHARS =
   '\\p{Cf}\\u034F\\u115F\\u1160\\u3164\\uFE00-\\uFE0F\\uFFA0\\u{E0100}-\\u{E01EF}';
@@ -325,8 +335,8 @@ export function headerDisplayName(name: string | undefined): string {
  *
  * The cannot-mint claim for the ASCII form is pinned by the three
  * `neutralizes a forged header opener` cases in RAGUtils.test.ts, one per
- * attachment type, and by the direct cases in this module's colocated test
- * file.
+ * attachment type, by the intra-label-invisible seam case in the same file,
+ * and by the direct cases in this module's colocated test file.
  *
  * bot-client's placeholder path emits a header with no description body
  * beneath it, so it has no call site for this function — the absence is by
