@@ -161,6 +161,8 @@ assert_miss "design-boulder: unrelated rename request" "tzurot-design-boulder"
 
 invoke "I'm stuck, can we brainstorm with the council"
 assert_hit "council-mcp: stuck + brainstorm + council" "tzurot-council-mcp"
+invoke 'ask etzah why the retry loop keeps failing'
+assert_hit "council-mcp: etzah server name" "tzurot-council-mcp"
 invoke 'can you rename this variable for clarity'
 assert_miss "council-mcp: unrelated rename request" "tzurot-council-mcp"
 

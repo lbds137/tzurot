@@ -79,8 +79,8 @@ if echo "$PROMPT" | grep -qiE 'boulder|design session|design pass|architecture d
     RELEVANT_SKILLS="$RELEVANT_SKILLS tzurot-design-boulder"
 fi
 
-# MCP Council → tzurot-council-mcp skill
-if echo "$PROMPT" | grep -qiE 'mcp|council|second.?opinion|stuck|brainstorm'; then
+# MCP Council (etzah) → tzurot-council-mcp skill
+if echo "$PROMPT" | grep -qiE 'mcp|council|etzah|second.?opinion|stuck|brainstorm'; then
     RELEVANT_SKILLS="$RELEVANT_SKILLS tzurot-council-mcp"
 fi
 
