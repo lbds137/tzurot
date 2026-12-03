@@ -1,9 +1,11 @@
 ---
 id: TASK-1501
 title: 'PR 2781 provenance test polish: RAGUtils seam case and non-Cf slot coverage'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot-b
 created_date: '2026-11-22T03:25:00Z'
+updated_date: '2026-12-03T03:10:54Z'
 labels:
   - area:common-types
   - size:S
