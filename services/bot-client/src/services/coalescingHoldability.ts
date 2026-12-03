@@ -1,9 +1,13 @@
 /**
- * Holdability predicates and skipped-list helpers for the coalescing hold:
- * what makes an activation trigger eligible to be held (plain text or voice)
- * vs. submitted immediately (image, file/document, or non-voice audio), plus
- * the capped skipped-list push and merge-on-survivor-failure helpers.
- * Extracted from CoalescingHoldRegistry so both files stay under `max-lines`.
+ * Coalescing-hold helpers extracted from CoalescingHoldRegistry so both files
+ * stay under `max-lines`:
+ * - holdability predicates — what makes an activation trigger eligible to be
+ *   held (plain text or voice) vs. submitted immediately (image, file/document,
+ *   or non-voice audio);
+ * - the capped skipped-list push/merge, held-trigger recording, and
+ *   lost-payload merging behind survivor-failure handling;
+ * - release-cycle planning (release/promote/idle), hold-entry construction,
+ *   and the `submitChatJob` payload builder.
  */
 
 import type { Message } from 'discord.js';
@@ -46,7 +50,11 @@ export interface LostSkippedPayload {
  * in `@tzurot/common-types/constants/timing` so typical saves settle before the
  * cutoff; Discord refetches carry no local timeout, so this bounds a stalled
  * save to a single drain cutoff (timed-out markers are cleared at cutoff and
- * are not carried to charge successor cycles again).
+ * are not carried to charge successor cycles again). Saves denied or errored
+ * during the drain re-enter the wait under the SAME cutoff, so a burst of
+ * denied saves makes the release wait out the full cutoff window even though
+ * no denied save can ever settle — the bound is the price of not extending
+ * cycles indefinitely.
  */
 export const DEFAULT_SAVE_DRAIN_TIMEOUT_MS = 15_000;
 
@@ -69,6 +77,16 @@ export interface CoalescingHoldEntry {
   deadlineTimer: NodeJS.Timeout;
   /** Bounded cutoff timer armed while `drainingRelease` is true. */
   drainTimer?: NodeJS.Timeout;
+  /**
+   * Settles the pending-save drain's cutoff (settled flag + resolve in one
+   * call); armed by `startBoundedPendingSaveDrain` with its `settleCutoff`
+   * and fired by `clearEntryTimers`, so a cancelled drain (supersession,
+   * teardown, shutdown) releases the race closure a never-settling save would
+   * otherwise retain — through the same settled-flag early-return branch the
+   * drain timer uses, so a still-current entry cannot re-drain on a settled
+   * cutoff. Settling an already-settled cutoff is a no-op.
+   */
+  drainCutoffResolve?: () => void;
   cycleId: number;
   /**
    * In-flight hold-time `saveUserMessage` operations that arrived while this
@@ -424,12 +442,16 @@ export function buildReleaseCyclePlan(
 
 /** Clear both the hold deadline timer and any active save-drain cutoff timer. */
 export function clearEntryTimers(
-  entry: Pick<CoalescingHoldEntry, 'deadlineTimer' | 'drainTimer'>
+  entry: Pick<CoalescingHoldEntry, 'deadlineTimer' | 'drainTimer' | 'drainCutoffResolve'>
 ): void {
   clearTimeout(entry.deadlineTimer);
   if (entry.drainTimer !== undefined) {
     clearTimeout(entry.drainTimer);
     entry.drainTimer = undefined;
+  }
+  if (entry.drainCutoffResolve !== undefined) {
+    entry.drainCutoffResolve();
+    entry.drainCutoffResolve = undefined;
   }
 }
 
@@ -476,86 +498,4 @@ export function buildSubmitChatJobInput(
     ...(extra?.skipUserMessageSave === true ? { skipUserMessageSave: true } : {}),
     ...(nonEmptySkipped !== undefined ? { skippedMessages: nonEmptySkipped } : {}),
   };
-}
-
-/**
- * Arm a single bounded drain cutoff and wait for `entry.pendingSaves` to settle
- * before invoking `onFinalize`. If every snapshot save was denied/errored while
- * newer saves arrived during the drain, re-drains under the SAME `drainTimer`
- * cutoff so continuous denied traffic cannot extend the cycle indefinitely.
- */
-export function startBoundedPendingSaveDrain(opts: {
-  entry: CoalescingHoldEntry;
-  saveDrainTimeoutMs: number;
-  getCurrent: () => CoalescingHoldEntry | undefined;
-  onFinalize: (current: CoalescingHoldEntry) => void;
-  onError: (err: unknown, entry: CoalescingHoldEntry) => void;
-}): void {
-  const { entry, saveDrainTimeoutMs, getCurrent, onFinalize, onError } = opts;
-  const drainStartedAt = Date.now();
-
-  const finalizeIfCurrent = (): void => {
-    const current = getCurrent();
-    if (current?.cycleId !== entry.cycleId) {
-      return;
-    }
-    if (current.drainTimer !== undefined) {
-      clearTimeout(current.drainTimer);
-      current.drainTimer = undefined;
-    }
-    onFinalize(current);
-  };
-
-  entry.drainTimer = setTimeout(() => {
-    entry.drainTimer = undefined;
-    try {
-      const current = getCurrent();
-      if (current?.cycleId !== entry.cycleId) {
-        return;
-      }
-      const stillPending = current.pendingSaves.size;
-      // Give each stalled save at most one drain's worth of patience: clearing
-      // the timed-out markers prevents beginSurvivorCycle from carrying them
-      // onto successor cycles and charging every later release another cutoff.
-      current.pendingSaves.clear();
-      logger.warn(
-        {
-          channelId: current.channelId,
-          personalityId: current.personalityId,
-          stillPending,
-          reason: current.pendingReleaseReason ?? 'completion',
-          drainDurationMs: Date.now() - drainStartedAt,
-        },
-        'Coalescing pending-save drain reached cutoff; finalizing release'
-      );
-      finalizeIfCurrent();
-    } catch (err: unknown) {
-      onError(err, entry);
-    }
-  }, saveDrainTimeoutMs);
-
-  const waitSnapshot = (target: CoalescingHoldEntry): void => {
-    const snapshot = Array.from(target.pendingSaves);
-    void Promise.all(snapshot)
-      .then(() => {
-        const current = getCurrent();
-        if (current?.cycleId !== entry.cycleId) {
-          return;
-        }
-        if (
-          current.newest === null &&
-          (current.pendingReleaseLost?.skippedContexts.length ?? 0) === 0 &&
-          current.pendingSaves.size > 0
-        ) {
-          waitSnapshot(current);
-          return;
-        }
-        finalizeIfCurrent();
-      })
-      .catch((err: unknown) => {
-        onError(err, entry);
-      });
-  };
-
-  waitSnapshot(entry);
 }
