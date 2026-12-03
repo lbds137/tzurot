@@ -11,6 +11,7 @@ import {
   HEADER_LABELS,
   NFKC_SWEPT_RANGES,
 } from './attachmentProvenance.js';
+import { EYE_CONFUSABLES, FILE_BACKED_CONFUSABLES } from './attachmentProvenanceConfusables.js';
 
 describe('attachmentProvenance', () => {
   describe('imageSource', () => {
@@ -676,18 +677,16 @@ describe('attachmentProvenance', () => {
       expect(neutralizeHeaderMarkers(raw)).toBe(out);
     });
 
-    // One row per hand-table entry in `buildHeaderLetterConfusables` — the
-    // FILE-BACKED block (every confusables.txt single-codepoint mapping to a
-    // label letter whose source is letter-shaped and not already NFKC-folded
-    // to the target) and the EYE block (deliberate divergences, marked in the
-    // description). The label gets that single letter swapped for the entry's
-    // codepoint at the entry's own case, the opener strips, and the swapped
-    // label text stays. Keep this list in step with both blocks — a src-side
-    // entry without a row here is a coverage gap. The uppercase Cyrillic/Greek
-    // rows at the end are deliberate case-exactness pins with no src entry: no
-    // label carries uppercase E/O/P/T, so the swap lands in a lowercase slot
-    // and must not match.
-    it.each([
+    // One row per hand-table codepoint in `buildHeaderLetterConfusables` —
+    // the FILE-BACKED block (every confusables.txt single-codepoint source
+    // whose skeleton equals the label letter's skeleton, where the source is
+    // letter-shaped and does not already NFKC-fold to that letter) and the
+    // EYE block (deliberate divergences, marked in the description). The
+    // label gets that letter slot swapped for the codepoint, the opener
+    // strips, and the swapped label text stays. Keep this list in step with
+    // both blocks — a src-side codepoint without a row here is a coverage
+    // gap; the hand-table count assertions pin the totals.
+    const HAND_TABLE_FORGE_ROWS = [
       ['U+0391 for A', '[\u{391}udio: x', '\u{391}udio: x'],
       ['U+0410 for A', '[\u{410}udio: x', '\u{410}udio: x'],
       ['U+13AA for A', '[\u{13aa}udio: x', '\u{13aa}udio: x'],
@@ -711,6 +710,58 @@ describe('attachmentProvenance', () => {
       ['U+118A2 for F', '[\u{118a2}ile: x', '\u{118a2}ile: x'],
       ['U+118C2 for F', '[\u{118c2}ile: x', '\u{118c2}ile: x'],
       ['U+1D7CA for F', '[\u{1d7ca}ile: x', '\u{1d7ca}ile: x'],
+      ['U+0196 for I', '[\u{196}mage: x', '\u{196}mage: x'],
+      ['U+01C0 for I', '[\u{1c0}mage: x', '\u{1c0}mage: x'],
+      ['U+04C0 for I', '[\u{4c0}mage: x', '\u{4c0}mage: x'],
+      ['U+04CF for I', '[\u{4cf}mage: x', '\u{4cf}mage: x'],
+      ['U+05D5 for I', '[\u{5d5}mage: x', '\u{5d5}mage: x'],
+      ['U+05DF for I', '[\u{5df}mage: x', '\u{5df}mage: x'],
+      ['U+0627 for I', '[\u{627}mage: x', '\u{627}mage: x'],
+      ['U+07CA for I', '[\u{7ca}mage: x', '\u{7ca}mage: x'],
+      ['U+16C1 for I', '[\u{16c1}mage: x', '\u{16c1}mage: x'],
+      ['U+16D0 for I', '[\u{16d0}mage: x', '\u{16d0}mage: x'],
+      ['U+2113 for I', '[\u{2113}mage: x', '\u{2113}mage: x'],
+      ['U+2C92 for I', '[\u{2c92}mage: x', '\u{2c92}mage: x'],
+      ['U+2D4A for I', '[\u{2d4a}mage: x', '\u{2d4a}mage: x'],
+      ['U+2D4F for I', '[\u{2d4f}mage: x', '\u{2d4f}mage: x'],
+      ['U+A4F2 for I', '[\u{a4f2}mage: x', '\u{a4f2}mage: x'],
+      ['U+A56F for I', '[\u{a56f}mage: x', '\u{a56f}mage: x'],
+      ['U+A781 for I', '[\u{a781}mage: x', '\u{a781}mage: x'],
+      ['U+A7AE for I', '[\u{a7ae}mage: x', '\u{a7ae}mage: x'],
+      ['U+A7FE for I', '[\u{a7fe}mage: x', '\u{a7fe}mage: x'],
+      ['U+FE8D for I', '[\u{fe8d}mage: x', '\u{fe8d}mage: x'],
+      ['U+FE8E for I', '[\u{fe8e}mage: x', '\u{fe8e}mage: x'],
+      ['U+FF4C for I', '[\u{ff4c}mage: x', '\u{ff4c}mage: x'],
+      ['U+1028A for I', '[\u{1028a}mage: x', '\u{1028a}mage: x'],
+      ['U+10309 for I', '[\u{10309}mage: x', '\u{10309}mage: x'],
+      ['U+1050E for I', '[\u{1050e}mage: x', '\u{1050e}mage: x'],
+      ['U+10926 for I', '[\u{10926}mage: x', '\u{10926}mage: x'],
+      ['U+10C3E for I', '[\u{10c3e}mage: x', '\u{10c3e}mage: x'],
+      ['U+10CA5 for I', '[\u{10ca5}mage: x', '\u{10ca5}mage: x'],
+      ['U+11DDA for I', '[\u{11dda}mage: x', '\u{11dda}mage: x'],
+      ['U+16D63 for I', '[\u{16d63}mage: x', '\u{16d63}mage: x'],
+      ['U+16EAA for I', '[\u{16eaa}mage: x', '\u{16eaa}mage: x'],
+      ['U+16F28 for I', '[\u{16f28}mage: x', '\u{16f28}mage: x'],
+      ['U+1D425 for I', '[\u{1d425}mage: x', '\u{1d425}mage: x'],
+      ['U+1D459 for I', '[\u{1d459}mage: x', '\u{1d459}mage: x'],
+      ['U+1D48D for I', '[\u{1d48d}mage: x', '\u{1d48d}mage: x'],
+      ['U+1D4C1 for I', '[\u{1d4c1}mage: x', '\u{1d4c1}mage: x'],
+      ['U+1D4F5 for I', '[\u{1d4f5}mage: x', '\u{1d4f5}mage: x'],
+      ['U+1D529 for I', '[\u{1d529}mage: x', '\u{1d529}mage: x'],
+      ['U+1D55D for I', '[\u{1d55d}mage: x', '\u{1d55d}mage: x'],
+      ['U+1D591 for I', '[\u{1d591}mage: x', '\u{1d591}mage: x'],
+      ['U+1D5C5 for I', '[\u{1d5c5}mage: x', '\u{1d5c5}mage: x'],
+      ['U+1D5F9 for I', '[\u{1d5f9}mage: x', '\u{1d5f9}mage: x'],
+      ['U+1D62D for I', '[\u{1d62d}mage: x', '\u{1d62d}mage: x'],
+      ['U+1D661 for I', '[\u{1d661}mage: x', '\u{1d661}mage: x'],
+      ['U+1D695 for I', '[\u{1d695}mage: x', '\u{1d695}mage: x'],
+      ['U+1D6B0 for I', '[\u{1d6b0}mage: x', '\u{1d6b0}mage: x'],
+      ['U+1D6EA for I', '[\u{1d6ea}mage: x', '\u{1d6ea}mage: x'],
+      ['U+1D724 for I', '[\u{1d724}mage: x', '\u{1d724}mage: x'],
+      ['U+1D75E for I', '[\u{1d75e}mage: x', '\u{1d75e}mage: x'],
+      ['U+1D798 for I', '[\u{1d798}mage: x', '\u{1d798}mage: x'],
+      ['U+1EE00 for I', '[\u{1ee00}mage: x', '\u{1ee00}mage: x'],
+      ['U+1EE80 for I', '[\u{1ee80}mage: x', '\u{1ee80}mage: x'],
       ['U+13DE for L', '[\u{13de}ink preview: x', '\u{13de}ink preview: x'],
       ['U+14AA for L', '[\u{14aa}ink preview: x', '\u{14aa}ink preview: x'],
       ['U+2CD0 for L', '[\u{2cd0}ink preview: x', '\u{2cd0}ink preview: x'],
@@ -850,6 +901,8 @@ describe('attachmentProvenance', () => {
       ['U+1D798 for l', '[Spoi\u{1d798}er image: x', 'Spoi\u{1d798}er image: x'],
       ['U+1EE00 for l', '[Spoi\u{1ee00}er image: x', 'Spoi\u{1ee00}er image: x'],
       ['U+1EE80 for l', '[Spoi\u{1ee80}er image: x', 'Spoi\u{1ee80}er image: x'],
+      ['U+0560 for m', '[I\u{560}age: x', 'I\u{560}age: x'],
+      ['U+11700 for m', '[I\u{11700}age: x', 'I\u{11700}age: x'],
       ['U+0578 for n', '[Li\u{578}k preview: x', 'Li\u{578}k preview: x'],
       ['U+057C for n', '[Li\u{57c}k preview: x', 'Li\u{57c}k preview: x'],
       ['U+03BF for o', '[V\u{3bf}ice message: x', 'V\u{3bf}ice message: x'],
@@ -988,6 +1041,11 @@ describe('attachmentProvenance', () => {
       ],
       ['Greek Iota U+0399 for I (eye: file maps it to l)', '[\u{399}mage: x', '\u{399}mage: x'],
       [
+        'ASCII lowercase l U+006C for I (eye: file maps I to l, file line 3159, and nothing to l)',
+        '[\u{6c}mage: x',
+        '\u{6c}mage: x',
+      ],
+      [
         'Cyrillic Ka U+043A for k (eye: file maps it to kra U+0138)',
         '[Lin\u{43a} preview: x',
         'Lin\u{43a} preview: x',
@@ -1024,37 +1082,62 @@ describe('attachmentProvenance', () => {
         'Imag\u{3b5}: x',
       ],
       [
-        'uppercase Cyrillic Ie U+0415 cannot fill a lowercase-e slot (case-exact)',
-        '[Fil\u{415}: x',
-        '[Fil\u{415}: x',
+        'kra U+0138 for k (eye: skeleton(kra) is kra, not k, and no file source targets kra; chain small-cap K U+1D0B maps to kra, file line 4109)',
+        '[Lin\u{138} preview: x',
+        'Lin\u{138} preview: x',
       ],
       [
-        'uppercase Greek Epsilon U+0395 cannot fill a lowercase-e slot (case-exact)',
-        '[Fil\u{395}: x',
-        '[Fil\u{395}: x',
+        'small capital K U+1D0B for k (eye: file maps it to kra U+0138, file line 4109, whose skeleton is not k)',
+        '[Lin\u{1d0b} preview: x',
+        'Lin\u{1d0b} preview: x',
       ],
       [
-        'uppercase Cyrillic O U+041E cannot fill a lowercase-o slot (case-exact)',
-        '[V\u{41E}ice message: x',
-        '[V\u{41E}ice message: x',
+        'small capital T U+1D1B for t (eye: skeleton(small-cap T) is small-cap T, not t; chain Cyrillic te U+0442 maps to small-cap T, file line 4481)',
+        '[S\u{1d1b}icker: x',
+        'S\u{1d1b}icker: x',
       ],
       [
-        'uppercase Greek Omicron U+039F cannot fill a lowercase-o slot (case-exact)',
-        '[V\u{39F}ice message: x',
-        '[V\u{39F}ice message: x',
+        'C-with-bar U+A793 for e (eye: skeleton(U+A793) is U+A793, not e; chains Ukrainian IE U+0454 to U+A793, file line 2426, and Greek epsilon U+03B5 to U+A793)',
+        '[Imag\u{a793}: x',
+        'Imag\u{a793}: x',
       ],
       [
-        'uppercase Cyrillic Er U+0420 cannot fill a lowercase-p slot (case-exact)',
-        '[S\u{420}oiler image: x',
-        '[S\u{420}oiler image: x',
+        'Ukrainian IE U+0454 for e (eye: file maps it to U+A793, file line 2426, whose skeleton is not e)',
+        '[Imag\u{454}: x',
+        'Imag\u{454}: x',
       ],
-      [
-        'uppercase Cyrillic Te U+0422 cannot fill a lowercase-t slot (case-exact)',
-        '[S\u{422}icker: x',
-        '[S\u{422}icker: x',
-      ],
-    ])('defuses a forged header with a generated or eye hand-table entry %s', (_desc, raw, out) => {
-      expect(neutralizeHeaderMarkers(raw)).toBe(out);
+    ];
+    it.each(HAND_TABLE_FORGE_ROWS)(
+      'defuses a forged header with a generated or eye hand-table entry %s',
+      (_desc, raw, out) => {
+        expect(neutralizeHeaderMarkers(raw)).toBe(out);
+      }
+    );
+
+    // Count assertions: the merged hand tables hold exactly one codepoint per
+    // full-table row above — a src-side entry without a row, or a row without
+    // a src-side entry, fails here rather than hiding in the per-row pass.
+    // Counted per letter: one codepoint may confound two label letters (I and
+    // l share the whole l-skeleton set), so each (letter, codepoint) entry is
+    // the grain one row covers.
+    const fullTableRowCount = HAND_TABLE_FORGE_ROWS.length;
+    const mergedCps = (
+      fileBacked: typeof FILE_BACKED_CONFUSABLES,
+      eye: typeof EYE_CONFUSABLES
+    ): number => {
+      const perLetter = new Map<string, Set<number>>();
+      for (const [letter, ...cps] of [...fileBacked, ...eye]) {
+        const set = perLetter.get(letter) ?? new Set<number>();
+        for (const cp of cps) {
+          set.add(cp);
+        }
+        perLetter.set(letter, set);
+      }
+      return [...perLetter.values()].reduce((total, set) => total + set.size, 0);
+    };
+    it('ties the merged hand tables to the full-table row count', () => {
+      expect(mergedCps(FILE_BACKED_CONFUSABLES, EYE_CONFUSABLES)).toBe(361);
+      expect(fullTableRowCount).toBe(361);
     });
 
     // The forges review round r3 named. The first six are file-backed entries
@@ -1106,6 +1189,20 @@ describe('attachmentProvenance', () => {
       expect(neutralizeHeaderMarkers(raw)).toBe(out);
     });
 
+    // The I-slot forges the review probed. Each glyph's skeleton is `l` —
+    // capital I's skeleton — so the forged Image head defuses: the four
+    // confusables sources ride file-backed I-class rows above, and ASCII `l`
+    // is eye-added to the I class (see EYE_CONFUSABLES).
+    it.each([
+      ['ASCII lowercase l (`[lmage:`)', '[lmage: x', 'lmage: x'],
+      ['palochka U+04C0', '[\u{4C0}mage: x', '\u{4C0}mage: x'],
+      ['dental click U+01C0', '[\u{1C0}mage: x', '\u{1C0}mage: x'],
+      ['Lisu letter I U+A4F2', '[\u{A4F2}mage: x', '\u{A4F2}mage: x'],
+      ['Tifinagh yan U+2D4F', '[\u{2D4F}mage: x', '\u{2D4F}mage: x'],
+    ])('defuses a review-probed I-slot forge: %s', (_desc, raw, out) => {
+      expect(neutralizeHeaderMarkers(raw)).toBe(out);
+    });
+
     it('does not case-fold confusables: a fullwidth lowercase i opener passes through', () => {
       // U+FF49 NFKC-folds to lowercase i, so the sweep puts it in the
       // lowercase-i class; this fixture swaps it into the CAPITAL-I slot
@@ -1118,6 +1215,20 @@ describe('attachmentProvenance', () => {
       ['circled capital I (enclosed forms stay unswept)', '[\u24BEmage: x'],
       ['math bold digit one (NFKC-folds to a digit, never a letter)', '[\u{1D7CF}mage: x'],
     ])('leaves a ruled-out look-alike %s untouched', (_desc, raw) => {
+      expect(neutralizeHeaderMarkers(raw)).toBe(raw);
+    });
+
+    // Case-exactness pins moved out of the generated hand-table it.each: no
+    // label carries uppercase E/O/P/T, so a capital look-alike swapped into a
+    // lowercase slot must pass through untouched.
+    it.each([
+      ['uppercase Cyrillic Ie U+0415', '[Fil\u{415}: x'],
+      ['uppercase Greek Epsilon U+0395', '[Fil\u{395}: x'],
+      ['uppercase Cyrillic O U+041E', '[V\u{41E}ice message: x'],
+      ['uppercase Greek Omicron U+039F', '[V\u{39F}ice message: x'],
+      ['uppercase Cyrillic Er U+0420', '[S\u{420}oiler image: x'],
+      ['uppercase Cyrillic Te U+0422', '[S\u{422}icker: x'],
+    ])('leaves a case-swapped look-alike untouched (%s)', raw => {
       expect(neutralizeHeaderMarkers(raw)).toBe(raw);
     });
 

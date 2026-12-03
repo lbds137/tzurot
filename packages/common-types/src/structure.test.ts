@@ -163,6 +163,10 @@ const EXCLUDE_PATTERNS = [
   /packages\/tooling\/src\/inspect\//,
   // Xray formatters (thin presentation wrappers: JSON.stringify, chalk, markdown)
   /packages\/tooling\/src\/xray\/formatters\//,
+  // Pure generated data (the confusables hand-table constants, no logic).
+  // Its entire surface — every row and the merged total — is pinned by the
+  // count assertions + per-row fixtures in attachmentProvenance.test.ts.
+  /packages\/common-types\/src\/utils\/attachmentProvenanceConfusables\.ts$/,
 ];
 
 function shouldExclude(filePath: string): boolean {
