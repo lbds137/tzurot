@@ -163,7 +163,7 @@ export class OwnerClient {
   /**
    * @safeRead Server-side has no observable mutation — safe to cache client-side.
    */
-  async listDenylistEntries(options: { type?: string } = {}): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.listDenylistEntries.output>>> {
+  async listDenylistEntries(options: { type?: "USER" | "GUILD" } = {}): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.listDenylistEntries.output>>> {
     const fullPath = '/api/admin/denylist' + buildQueryString([['type', options.type]]);
     return callGateway({
       baseUrl: this.baseUrl,
@@ -264,7 +264,7 @@ export class OwnerClient {
   /**
    * @idempotent Replaying the exact same request lands the same final state — safe to retry on network failure.
    */
-  async setGlobalLlmConfigDefault(id: string, options: { slot?: string } = {}): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.setGlobalLlmConfigDefault.output>>> {
+  async setGlobalLlmConfigDefault(id: string, options: { slot?: "text" | "vision" | "both" } = {}): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.setGlobalLlmConfigDefault.output>>> {
     const fullPath = `/api/admin/llm-config/${encodeURIComponent(id)}/set-default` + buildQueryString([['slot', options.slot]]);
     return callGateway({
       baseUrl: this.baseUrl,
@@ -281,7 +281,7 @@ export class OwnerClient {
   /**
    * @idempotent Replaying the exact same request lands the same final state — safe to retry on network failure.
    */
-  async setGlobalLlmConfigFreeDefault(id: string, options: { slot?: string } = {}): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.setGlobalLlmConfigFreeDefault.output>>> {
+  async setGlobalLlmConfigFreeDefault(id: string, options: { slot?: "text" | "vision" | "both" } = {}): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.setGlobalLlmConfigFreeDefault.output>>> {
     const fullPath = `/api/admin/llm-config/${encodeURIComponent(id)}/set-free-default` + buildQueryString([['slot', options.slot]]);
     return callGateway({
       baseUrl: this.baseUrl,

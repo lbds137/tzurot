@@ -10,7 +10,12 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { RouteDef } from '@tzurot/clients';
-import { buildMethod, extractPathParams, pathPrefixForAudience } from './method-builder.js';
+import {
+  buildMethod,
+  extractPathParams,
+  pathPrefixForAudience,
+  queryFieldType,
+} from './method-builder.js';
 
 const baseRoute: RouteDef = {
   audience: 'user',
@@ -286,9 +291,10 @@ describe('buildMethod — user flavor', () => {
     const out = buildMethod(route, { flavor: 'user', pathPrefix: '/api/user' });
     // Required `personalityId` forces the options bag to be required;
     // optional limit/sort get `?` markers. `limit` is number-typed, so it also
-    // accepts a number (see the numeric-widening block below).
+    // accepts a number (see the numeric-widening block below). `sort` is an
+    // enum, so it narrows to its literal union.
     expect(out).toContain(
-      `options: { limit?: number | string; sort?: string; personalityId: string }`
+      `options: { limit?: number | string; sort?: "createdAt" | "updatedAt"; personalityId: string }`
     );
     expect(out).toContain(`['limit', options.limit]`);
     expect(out).toContain(`['personalityId', options.personalityId]`);
@@ -345,14 +351,44 @@ describe('buildMethod — numeric query params', () => {
   });
 
   it('leaves non-numeric query params as plain string', () => {
-    // Guards against the widening being applied to every param — an enum or a
-    // string must NOT gain a `number` arm.
+    // Guards against the widening being applied to every param — a string must
+    // NOT gain a `number` arm; an enum gets its literal union (see the enum
+    // block below), never a `number` arm either.
     const route: RouteDef = {
       ...baseRoute,
       query: { sort: z.enum(['asc', 'desc']).optional(), search: z.string().optional() },
     };
     const out = buildMethod(route, { flavor: 'user', pathPrefix: '/api/user' });
-    expect(out).toContain(`options: { sort?: string; search?: string } = {}`);
+    expect(out).toContain(`options: { sort?: "asc" | "desc"; search?: string } = {}`);
     expect(out).not.toContain('number');
+  });
+});
+
+describe('queryFieldType — enum query params', () => {
+  it('maps a bare ZodEnum to its quoted literal union', () => {
+    expect(queryFieldType(z.enum(['text', 'speech', 'both']))).toBe(`"text" | "speech" | "both"`);
+  });
+
+  it('sees through .optional() to the enum union', () => {
+    expect(queryFieldType(z.enum(['text', 'speech', 'both']).optional())).toBe(
+      `"text" | "speech" | "both"`
+    );
+  });
+
+  it('keeps the numeric widening for ZodNumber', () => {
+    expect(queryFieldType(z.coerce.number())).toBe('number | string');
+  });
+
+  it('keeps plain string for z.string()', () => {
+    expect(queryFieldType(z.string())).toBe('string');
+  });
+
+  it('emits the literal union in the generated method signature', () => {
+    const route: RouteDef = {
+      ...baseRoute,
+      query: { slot: z.enum(['text', 'speech', 'both']).optional() },
+    };
+    const out = buildMethod(route, { flavor: 'user', pathPrefix: '/api/user' });
+    expect(out).toContain(`slot?: "text" | "speech" | "both"`);
   });
 });

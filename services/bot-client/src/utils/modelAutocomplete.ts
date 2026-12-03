@@ -5,7 +5,7 @@
  * Used by autocomplete handlers for model selection in /llm-config and /model commands.
  */
 
-import { type ModelAutocompleteOption } from '@tzurot/common-types/types/ai';
+import { type ModelAutocompleteOption, type ModelModality } from '@tzurot/common-types/types/ai';
 import {
   AUTOCOMPLETE_BADGES,
   formatAutocompleteOption,
@@ -55,9 +55,13 @@ interface FetchModelsOptions {
 export async function fetchModels(
   options: FetchModelsOptions = {}
 ): Promise<ModelAutocompleteOption[]> {
+  // The modality fields carry ModelModality, the same union the /models
+  // route's query enum (MODEL_MODALITIES) validates against — the generated
+  // client's narrowed signature is what forces this local type, so a stray
+  // modality literal fails here at compile time instead of as a gateway 400.
   const query: {
-    inputModality?: string;
-    outputModality?: string;
+    inputModality?: ModelModality;
+    outputModality?: ModelModality;
     search?: string;
     limit?: number;
   } = {};

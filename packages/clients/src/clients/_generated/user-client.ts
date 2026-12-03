@@ -678,7 +678,7 @@ export class UserClient {
   /**
    * @safeRead Server-side has no observable mutation — safe to cache client-side.
    */
-  async listModelOverrides(options: { slot?: string } = {}): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.listModelOverrides.output>>> {
+  async listModelOverrides(options: { slot?: "text" | "vision" | "all" } = {}): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.listModelOverrides.output>>> {
     const fullPath = '/api/user/model-override' + buildQueryString([['slot', options.slot]]);
     return callGateway({
       baseUrl: this.baseUrl,
@@ -699,7 +699,7 @@ export class UserClient {
   /**
    * @idempotent Replaying the exact same request lands the same final state — safe to retry on network failure.
    */
-  async setModelOverride(input: z.input<typeof ROUTE_MANIFEST.setModelOverride.input>, options: { slot?: string } = {}): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.setModelOverride.output>>> {
+  async setModelOverride(input: z.input<typeof ROUTE_MANIFEST.setModelOverride.input>, options: { slot?: "text" | "vision" | "both" } = {}): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.setModelOverride.output>>> {
     const fullPath = '/api/user/model-override' + buildQueryString([['slot', options.slot]]);
     return callGateway({
       baseUrl: this.baseUrl,
@@ -717,7 +717,7 @@ export class UserClient {
     });
   }
 
-  async deleteModelOverride(personalityId: string, options: { slot?: string } = {}): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.deleteModelOverride.output>>> {
+  async deleteModelOverride(personalityId: string, options: { slot?: "text" | "vision" | "all" } = {}): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.deleteModelOverride.output>>> {
     const fullPath = `/api/user/model-override/${encodeURIComponent(personalityId)}` + buildQueryString([['slot', options.slot]]);
     return callGateway({
       baseUrl: this.baseUrl,
@@ -737,7 +737,7 @@ export class UserClient {
   /**
    * @safeRead Server-side has no observable mutation — safe to cache client-side.
    */
-  async getDefaultModelConfig(options: { slot?: string } = {}): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.getDefaultModelConfig.output>>> {
+  async getDefaultModelConfig(options: { slot?: "text" | "vision" } = {}): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.getDefaultModelConfig.output>>> {
     const fullPath = '/api/user/model-override/default' + buildQueryString([['slot', options.slot]]);
     return callGateway({
       baseUrl: this.baseUrl,
@@ -758,7 +758,7 @@ export class UserClient {
   /**
    * @idempotent Replaying the exact same request lands the same final state — safe to retry on network failure.
    */
-  async setDefaultModelConfig(input: z.input<typeof ROUTE_MANIFEST.setDefaultModelConfig.input>, options: { slot?: string } = {}): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.setDefaultModelConfig.output>>> {
+  async setDefaultModelConfig(input: z.input<typeof ROUTE_MANIFEST.setDefaultModelConfig.input>, options: { slot?: "text" | "vision" | "both" } = {}): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.setDefaultModelConfig.output>>> {
     const fullPath = '/api/user/model-override/default' + buildQueryString([['slot', options.slot]]);
     return callGateway({
       baseUrl: this.baseUrl,
@@ -776,7 +776,7 @@ export class UserClient {
     });
   }
 
-  async clearDefaultModelConfig(options: { slot?: string } = {}): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.clearDefaultModelConfig.output>>> {
+  async clearDefaultModelConfig(options: { slot?: "text" | "vision" | "all" } = {}): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.clearDefaultModelConfig.output>>> {
     const fullPath = '/api/user/model-override/default' + buildQueryString([['slot', options.slot]]);
     return callGateway({
       baseUrl: this.baseUrl,
@@ -912,7 +912,7 @@ export class UserClient {
   /**
    * @idempotent Replaying the exact same request lands the same final state — safe to retry on network failure.
    */
-  async setPersonalityDefaultConfig(slug: string, input: z.input<typeof ROUTE_MANIFEST.setPersonalityDefaultConfig.input>, options: { slot?: string } = {}): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.setPersonalityDefaultConfig.output>>> {
+  async setPersonalityDefaultConfig(slug: string, input: z.input<typeof ROUTE_MANIFEST.setPersonalityDefaultConfig.input>, options: { slot?: "text" | "vision" } = {}): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.setPersonalityDefaultConfig.output>>> {
     const fullPath = `/api/user/personality/${encodeURIComponent(slug)}/default-config` + buildQueryString([['slot', options.slot]]);
     return callGateway({
       baseUrl: this.baseUrl,
@@ -933,7 +933,7 @@ export class UserClient {
   /**
    * @idempotent Replaying the exact same request lands the same final state — safe to retry on network failure.
    */
-  async clearPersonalityDefaultConfig(slug: string, options: { slot?: string } = {}): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.clearPersonalityDefaultConfig.output>>> {
+  async clearPersonalityDefaultConfig(slug: string, options: { slot?: "text" | "vision" } = {}): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.clearPersonalityDefaultConfig.output>>> {
     const fullPath = `/api/user/personality/${encodeURIComponent(slug)}/default-config` + buildQueryString([['slot', options.slot]]);
     return callGateway({
       baseUrl: this.baseUrl,
@@ -1399,7 +1399,7 @@ export class UserClient {
   /**
    * @safeRead Server-side has no observable mutation — safe to cache client-side.
    */
-  async getUserUsage(options: { period?: string } = {}): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.getUserUsage.output>>> {
+  async getUserUsage(options: { period?: "day" | "week" | "month" | "all" } = {}): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.getUserUsage.output>>> {
     const fullPath = '/api/user/usage' + buildQueryString([['period', options.period]]);
     return callGateway({
       baseUrl: this.baseUrl,
@@ -1778,7 +1778,7 @@ export class UserClient {
   /**
    * @safeRead Server-side has no observable mutation — safe to cache client-side.
    */
-  async getVoiceResolution(options: { personalityId: string; channelId?: string; skipVoices?: string }): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.getVoiceResolution.output>>> {
+  async getVoiceResolution(options: { personalityId: string; channelId?: string; skipVoices?: "true" | "false" }): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.getVoiceResolution.output>>> {
     const fullPath = '/api/user/voice-resolution' + buildQueryString([['personalityId', options.personalityId], ['channelId', options.channelId], ['skipVoices', options.skipVoices]]);
     return callGateway({
       baseUrl: this.baseUrl,
