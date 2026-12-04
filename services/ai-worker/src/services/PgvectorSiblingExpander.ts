@@ -106,9 +106,8 @@ export async function expandWithSiblings(
       {
         err: error,
         chunkGroupCount: chunkGroups.size,
-        // A malformed group id can fail the whole batched ::uuid[] cast
-        // (code-read; not separately tested), so the log names the first few
-        // groups to keep the failure attributable.
+        // The batch fails as a unit, so the log names the first few groups
+        // for attribution.
         chunkGroupIds: [...chunkGroups].slice(0, MAX_LOGGED_GROUP_IDS).map(id => idPrefix(id)),
       },
       'Failed to fetch chunk siblings'
