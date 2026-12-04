@@ -1,11 +1,10 @@
 ---
 id: TASK-1572
 title: Refresh vendored cloud-gate hook to deck-platform canonical body
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-11-27T15:52:00Z'
-updated_date: '2026-12-04T14:33:54Z'
+updated_date: '2026-12-04T15:43:40Z'
 labels:
   - area:ci
   - size:S
