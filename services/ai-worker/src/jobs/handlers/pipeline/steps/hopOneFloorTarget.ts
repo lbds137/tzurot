@@ -1,7 +1,10 @@
 /**
  * Hop-1 floor promotion for the reactive quota-fallback runner.
  *
- * Picks the configured floor as the first retarget when no tier-aware target exists.
+ * Picks the configured floor as the first retarget when no tier-aware target
+ * exists, keyed on the turn's effective tier (which floor) and key provenance
+ * (which doom-cache bucket), plus the retry-credential helpers the runner uses
+ * to carry that provenance into the retry.
  */
 
 import { AIProvider } from '@tzurot/common-types/constants/ai';
@@ -61,34 +64,63 @@ export function credentialsFromAuth(auth: {
 
 /**
  * The floor promoted to HOP 1, for the turns that have no tier-aware retarget
- * at all: a guest already running the free default, or a user whose global
- * default is the failing model or a route this job already attempted (the
- * tiered selection excludes those). Invariant — such a turn can never produce a
- * hop-1 target, so without this the floor is unreachable and the turn is
- * terminal. The returned target flows through the SAME downstream path a
- * normal hop-1 target takes (credential resolution, metering, the audit line,
- * the retry); `attemptFloorHop` then self-excludes because hop 2's
- * `excludeModels` already carries this model as `info.toModel`. Pinned by
- * `quotaFallbackRunner.test.ts` › "hop-1 floor promotion".
+ * at all: `quotaFallbackRunner` calls this only when `selectQuotaFallbackTarget`
+ * returned null — the failing model IS the tier's own default (a free-tier turn
+ * already on the free default, or a user whose global default is the failing
+ * model), or that default is a route this job already attempted. Such a turn
+ * can never produce a hop-1 target, so without this the floor is unreachable
+ * and the turn is terminal. The returned target flows through the SAME
+ * downstream path a normal hop-1 target takes (credential resolution,
+ * metering, the audit line, the retry); `attemptFloorHop` then self-excludes
+ * because hop 2's `excludeModels` already carries this model as
+ * `info.toModel`. Pinned by `quotaFallbackRunner.test.ts` › "hop-1 floor
+ * promotion".
+ *
+ * Routing keys on the turn's key provenance and effective tier, never on
+ * `isGuestMode` (which only labels the log lines):
+ * - **Which floor** — `opts.effectiveTier`: `'free'` selects the free floor,
+ *   `'paid'` the `fallbackTextModel` floor (`selectFloorTarget`). Pinned by
+ *   `hopOneFloorTarget.test.ts` › "returns the paid floor when nothing
+ *   excludes it" and › "D10 firewall".
+ * - **Which doom-cache bucket** — `opts.keyProvenance` via `authCacheKeyId`:
+ *   any provenance other than `'user'` is checked under the system bucket, a
+ *   `'user'` key under its own `user:<id>` bucket (for a present key) —
+ *   the same identity
+ *   `quotaFallbackRunner` hands `selectQuotaFallbackTarget`. Pinned by
+ *   `hopOneFloorTarget.test.ts` › "D10 firewall" (system provenance with
+ *   `isGuestMode` both true and false), `quotaFallbackRunner.test.ts` ›
+ *   "the floor viability check for a guest runs under the SYSTEM bucket",
+ *   and the `'user'` routing by `quotaFallbackRunner.test.ts` › "a NON-guest
+ *   whose global default is the failing model rescues to the paid floor on
+ *   their own key".
+ *   The demoted-BYOK combination (`'user'` provenance on the `'free'` tier,
+ *   so the free floor under the user's own bucket) follows from the two keys
+ *   above but is not verified by a floor-specific test.
  *
  * Category-agnostic on purpose: ANY retargetable category that dead-ends on
  * a same-model tiered selection gets the floor (a dead end is a dead end,
- * whatever produced it) — with one carve-out.
+ * whatever produced it) — pinned by `quotaFallbackRunner.test.ts` › "promotes
+ * the floor for a non-rate-limit category too (SERVER_ERROR)" — with one
+ * carve-out.
  *
  * Deliberately NOT extended to CREDIT_EXHAUSTION, whose terminal selection is
- * a policy, not an oversight: for a guest the system key itself is broke and
- * no different billing entity exists, and a BYOK user's floor would run on
- * that same broke account. Whether OpenRouter still serves `:free` routes on
- * a credit-exhausted key is an unverified external claim, so this arm stays
- * exactly as terminal as it is today.
+ * a policy, not an oversight: on a system-provenance turn the system key
+ * itself is broke and no different billing entity exists, and a BYOK user's
+ * floor would run on that same broke account. The early return is gated on
+ * the category alone, not on provenance — pinned by
+ * `hopOneFloorTarget.test.ts` › "is terminal on credit exhaustion" and
+ * `quotaFallbackRunner.test.ts` › "NON-guest CREDIT_EXHAUSTION stays terminal
+ * too". Whether OpenRouter still serves `:free` routes on a credit-exhausted
+ * key is an unverified external claim, so this arm stays terminal.
  *
  * Routes the primary already attempted (`excludeRoutes`) are excluded, so the
- * floor never re-runs a route that already failed this job.
+ * floor does not re-run a route that already failed this job — pinned by
+ * `hopOneFloorTarget.test.ts` › "returns null and names the cause when the
+ * floor is an OpenRouter route already attempted".
  *
- * Viability identity mirrors `selectQuotaFallbackTarget`: guest semantics
- * execute on the system key, so they are checked under the system bucket;
- * everyone else under their own. Never throws — a floor-selection failure
- * degrades to null and the pristine original propagates.
+ * A floor-selection failure degrades to null (logged as a warning) and the
+ * pristine original propagates — pinned by `hopOneFloorTarget.test.ts` ›
+ * "degrades to null and warns when floor selection throws, never rejecting".
  */
 export async function selectHopOneFloorTarget(params: {
   category: NonNullable<ReturnType<typeof classifyQuotaFailure>>;
