@@ -37,6 +37,20 @@ describe('renderResourceEnv', () => {
     expect(text).toContain("export NODE_OPTIONS='--max-old-space-size=3072'");
   });
 
+  it('every non-comment sh line is a single-quoted export of an upper-case key', () => {
+    // The hook evals this output verbatim; the regex pins only that every
+    // non-comment line carries the single-quoted-export shape it evals — a
+    // line with an interior unescaped quote would also match. Injection
+    // safety comes from `shSingleQuote` at the value level (resource.ts),
+    // outside this test's scope.
+    const text = renderResourceEnv('sh', input());
+    const exportLines = text.split('\n').filter(line => !line.startsWith('#'));
+    expect(exportLines.length).toBeGreaterThan(0);
+    for (const line of exportLines) {
+      expect(line).toMatch(/^export [A-Z_]+='.*'$/);
+    }
+  });
+
   it('json output carries profile, trigger, knobs and env', () => {
     const parsed = JSON.parse(renderResourceEnv('json', input())) as Record<string, unknown>;
     expect(parsed.profile).toBe('low');
