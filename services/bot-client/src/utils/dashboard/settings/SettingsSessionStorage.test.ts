@@ -63,10 +63,10 @@ describe('SettingsSessionStorage', () => {
         source: 'hardcoded',
         parentValue: false,
       },
-      showModelFooter: {
+      footerStyle: {
         localValue: null,
         hasLocalOverride: false,
-        effectiveValue: true,
+        effectiveValue: 'compact',
         source: 'hardcoded',
         parentValue: true,
       },

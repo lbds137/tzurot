@@ -95,10 +95,10 @@ const createTestData = (): SettingsData => ({
     source: 'hardcoded',
     parentValue: 20,
   },
-  showModelFooter: {
+  footerStyle: {
     localValue: null,
     hasLocalOverride: false,
-    effectiveValue: true,
+    effectiveValue: 'compact',
     source: 'hardcoded',
     parentValue: true,
   },
@@ -413,10 +413,10 @@ describe('SettingsDashboardHandler', () => {
           source: 'hardcoded',
           parentValue: 20,
         },
-        showModelFooter: {
+        footerStyle: {
           localValue: null,
           hasLocalOverride: false,
-          effectiveValue: true,
+          effectiveValue: 'compact',
           source: 'hardcoded',
           parentValue: true,
         },
@@ -500,10 +500,10 @@ describe('SettingsDashboardHandler', () => {
           source: 'hardcoded',
           parentValue: 20,
         },
-        showModelFooter: {
+        footerStyle: {
           localValue: null,
           hasLocalOverride: false,
-          effectiveValue: true,
+          effectiveValue: 'compact',
           source: 'hardcoded',
           parentValue: true,
         },

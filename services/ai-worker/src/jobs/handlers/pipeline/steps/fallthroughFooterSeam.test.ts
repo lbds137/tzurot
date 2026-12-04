@@ -6,20 +6,20 @@
  * delivery tests feed hand-built metadata. This file runs the REAL steps in
  * order to prove `route.fallthroughTriggered` survives the whole
  * ProviderRouter → AuthStep → toResolvedAuth → GenerationStep →
- * llmGenerationResultSchema → buildModelFooterText chain.
+ * llmGenerationResultSchema → buildFooterLines chain.
  *
  * External boundaries ONLY are substituted: ProviderRouter, the API-key/config
  * resolvers, the RAG service, and Prisma. `buildResultMetadataPassthrough`
  * lives in `services/bot-client` (unreachable across the `no-cross-service-imports`
  * boundary), so this test mirrors `piggybackFooterSeam.test.ts` by reading the
  * schema-parsed `LLMGenerationResult.metadata` directly at the service seam
- * and feeding it into `buildModelFooterText` (shared in `@tzurot/common-types`).
+ * and feeding it into `buildFooterLines` (shared in `@tzurot/common-types`).
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Job } from 'bullmq';
-import { AIProvider, buildModelInfoUrl } from '@tzurot/common-types/constants/ai';
-import { buildModelFooterText } from '@tzurot/common-types/constants/discord';
+import { AIProvider } from '@tzurot/common-types/constants/ai';
+import { buildFooterLines } from '@tzurot/common-types/constants/footerLines';
 import { JobType } from '@tzurot/common-types/constants/queue';
 import { type LLMGenerationJobData } from '@tzurot/common-types/types/jobs';
 import { llmGenerationResultSchema } from '@tzurot/common-types/types/schemas/generation';
@@ -181,7 +181,7 @@ describe('coding-plan → OpenRouter fallthrough → footer metadata (AuthStep �
     return generationStep.process(afterAuth);
   }
 
-  it('a fallthrough route carries fallthroughTriggered through AuthStep, GenerationStep, and schema parse into the model footer', async () => {
+  it('a fallthrough route carries fallthroughTriggered through AuthStep, GenerationStep, and schema parse; the footer omits it', async () => {
     const router = createMockProviderRouter(true);
     const context = await runChain(router);
 
@@ -195,20 +195,18 @@ describe('coding-plan → OpenRouter fallthrough → footer metadata (AuthStep �
     const parsed = llmGenerationResultSchema.parse(context.result);
     expect(parsed.metadata?.fallthroughTriggered).toBe(true);
 
-    const modelUsed = parsed.metadata?.modelUsed ?? '';
-    const modelUrl = buildModelInfoUrl(modelUsed, parsed.metadata?.providerUsed);
-    const footer = buildModelFooterText(modelUsed, modelUrl, {
-      provider: parsed.metadata?.providerUsed,
-      fallthroughTriggered: parsed.metadata?.fallthroughTriggered,
+    // The fallthrough no longer renders in the footer: `via OpenRouter` is the
+    // norm and is cut, and the missing coding-plan key is named on the model
+    // card instead. The flag still survives the chain for diagnostics.
+    const footer = buildFooterLines({
+      modelUsed: parsed.metadata?.modelUsed,
+      providerUsed: parsed.metadata?.providerUsed,
     });
 
-    expect(footer).toContain('• via OpenRouter (no coding plan key)');
-    expect(footer).toBe(
-      'Model: [z-ai/glm-4.7](<https://openrouter.ai/z-ai/glm-4.7>) • via OpenRouter (no coding plan key)'
-    );
+    expect(footer).toEqual(['Model: [glm-4.7](<https://openrouter.ai/z-ai/glm-4.7>)']);
   });
 
-  it('a non-fallthrough OpenRouter route leaves fallthroughTriggered absent and ends the footer with plain via OpenRouter', async () => {
+  it('a non-fallthrough OpenRouter route leaves fallthroughTriggered absent and renders the same plain model line', async () => {
     const router = createMockProviderRouter(false);
     const context = await runChain(router);
 
@@ -220,17 +218,11 @@ describe('coding-plan → OpenRouter fallthrough → footer metadata (AuthStep �
     const parsed = llmGenerationResultSchema.parse(context.result);
     expect(parsed.metadata?.fallthroughTriggered).toBeUndefined();
 
-    const modelUsed = parsed.metadata?.modelUsed ?? '';
-    const modelUrl = buildModelInfoUrl(modelUsed, parsed.metadata?.providerUsed);
-    const footer = buildModelFooterText(modelUsed, modelUrl, {
-      provider: parsed.metadata?.providerUsed,
-      fallthroughTriggered: parsed.metadata?.fallthroughTriggered,
+    const footer = buildFooterLines({
+      modelUsed: parsed.metadata?.modelUsed,
+      providerUsed: parsed.metadata?.providerUsed,
     });
 
-    expect(footer.endsWith('• via OpenRouter')).toBe(true);
-    expect(footer).not.toContain('(no coding plan key)');
-    expect(footer).toBe(
-      'Model: [z-ai/glm-4.7](<https://openrouter.ai/z-ai/glm-4.7>) • via OpenRouter'
-    );
+    expect(footer).toEqual(['Model: [glm-4.7](<https://openrouter.ai/z-ai/glm-4.7>)']);
   });
 });

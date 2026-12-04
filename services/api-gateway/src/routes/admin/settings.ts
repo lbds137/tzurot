@@ -25,6 +25,7 @@ import {
   ADMIN_SETTINGS_SINGLETON_ID,
 } from '@tzurot/common-types/schemas/api/adminSettings';
 import { type PrismaClient, Prisma } from '@tzurot/common-types/services/prisma';
+import { normalizeLegacyConfigOverrides } from '@tzurot/common-types/schemas/api/configOverrides';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { type ConfigCascadeCacheInvalidationService } from '@tzurot/cache-invalidation';
 import { asyncHandler } from '../../utils/asyncHandler.js';
@@ -85,7 +86,10 @@ function buildResponse(settings: Prisma.AdminSettingsGetPayload<object>): GetAdm
   return {
     id: settings.id,
     updatedBy: settings.updatedBy,
-    configDefaults: settings.configDefaults as Record<string, unknown> | null,
+    configDefaults: normalizeLegacyConfigOverrides(settings.configDefaults) as Record<
+      string,
+      unknown
+    > | null,
     systemSettings: settings.systemSettings as Record<string, unknown> | null,
     createdAt: settings.createdAt.toISOString(),
     updatedAt: settings.updatedAt.toISOString(),

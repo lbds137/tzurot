@@ -183,9 +183,9 @@ describe('recoverLateResult', () => {
     expect(mockFetchTypingChannel).toHaveBeenCalledWith(client, 'channel-late');
     expect(responseSender.sendResponse).toHaveBeenCalledTimes(1);
     const opts = responseSender.sendResponse.mock.calls[0][0];
-    expect(opts.content.endsWith('The real reply that arrived late')).toBe(true);
-    expect(opts.content.startsWith('-# ')).toBe(true);
-    expect(opts.content).toContain('took longer than expected');
+    // The reply text is sent unprefixed; the footer's late tag explains it.
+    expect(opts.content).toBe('The real reply that arrived late');
+    expect(opts.isLateReply).toBe(true);
     expect(opts.personality).toBe(personality);
     expect(opts.channel).toBe(channel);
     expect(opts.guildId).toBe('guild-1');

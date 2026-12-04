@@ -30,7 +30,7 @@ describe('buildResultMetadataPassthrough', () => {
         freshModeEnabled: false,
         incognitoModeActive: false,
         thinkingContent: 'thoughts',
-        showModelFooter: true,
+        footerStyle: 'compact',
         ttsAudioKey: 'tts-audio:job-1',
         ttsAudioContentType: 'audio/wav',
         ttsNotices: ['notice'],
@@ -94,7 +94,7 @@ describe('buildErrorResultMetadataPassthrough', () => {
         freshModeEnabled: false,
         incognitoModeActive: false,
         thinkingContent: 'thoughts',
-        showModelFooter: true,
+        footerStyle: 'compact',
         ttsAudioKey: 'tts-audio:job-1',
         ttsAudioContentType: 'audio/wav',
         ttsNotices: ['notice'],
@@ -115,7 +115,7 @@ describe('buildErrorResultMetadataPassthrough', () => {
     expect(passthrough.isGuestMode).toBe(true);
     expect(passthrough.freshModeEnabled).toBe(false);
     expect(passthrough.incognitoModeActive).toBe(false);
-    expect(passthrough.showModelFooter).toBe(true);
+    expect(passthrough.footerStyle).toBe('compact');
 
     // Pinned narrowing: the error subset inherits exactly what the error
     // delivery sites already forwarded before this builder existed. Widening
@@ -151,7 +151,7 @@ describe('buildErrorResultMetadataPassthrough', () => {
         freshModeEnabled: false,
         incognitoModeActive: false,
         thinkingContent: 'thoughts',
-        showModelFooter: true,
+        footerStyle: 'compact',
         ttsAudioKey: 'tts-audio:job-1',
         ttsAudioContentType: 'audio/wav',
         ttsNotices: ['notice'],
@@ -168,5 +168,34 @@ describe('buildErrorResultMetadataPassthrough', () => {
     delete expected.ttsNotices;
 
     expect(buildErrorResultMetadataPassthrough(result)).toEqual(expected);
+  });
+});
+
+describe('buildErrorResultMetadataPassthrough — failure', () => {
+  it('carries the error category and reference id for the footer Failed line', () => {
+    const result = {
+      requestId: 'r1',
+      success: false,
+      errorInfo: {
+        type: 'permanent',
+        category: 'credit_exhaustion',
+        userMessage: 'x',
+        technicalMessage: 'y',
+        referenceId: 'a1b2c3',
+        shouldRetry: false,
+      },
+      metadata: { modelUsed: 'free/model' },
+    } as unknown as LLMGenerationResult;
+
+    expect(buildErrorResultMetadataPassthrough(result).failure).toEqual({
+      category: 'credit_exhaustion',
+      referenceId: 'a1b2c3',
+    });
+  });
+
+  it('sets no failure without errorInfo, and the success builder never sets one', () => {
+    const result = { requestId: 'r1', success: false } as unknown as LLMGenerationResult;
+    expect(buildErrorResultMetadataPassthrough(result)).not.toHaveProperty('failure');
+    expect(buildResultMetadataPassthrough(result)).not.toHaveProperty('failure');
   });
 });

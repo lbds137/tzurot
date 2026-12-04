@@ -425,7 +425,7 @@ export class GenerationStep implements IPipelineStep {
               isGuestMode: effectiveIsGuestMode ?? isGuestMode,
               // Include thinking content so it can be shown even on failure
               thinkingContent: response.thinkingContent,
-              showModelFooter: context.configOverrides?.showModelFooter,
+              footerStyle: context.configOverrides?.footerStyle,
               // A retarget may have fired even though the new model then
               // produced only empty responses — the swap still happened and
               // must still be announced (never silent).
@@ -499,7 +499,7 @@ export class GenerationStep implements IPipelineStep {
               : {}),
             ...(rerollMemory !== undefined ? { rerollMemory } : {}),
             thinkingContent: response.thinkingContent,
-            showModelFooter: context.configOverrides?.showModelFooter,
+            footerStyle: context.configOverrides?.footerStyle,
             // Tier-aware quota retarget (proactive from AuthStep or reactive
             // from the wrapper above) — the footer announces it, never silent.
             quotaFallback: quotaFallbackInfo,

@@ -16,6 +16,7 @@ import type {
   MessageContextMenuCommandInteraction,
 } from 'discord.js';
 import { BOT_FOOTER_PATTERNS } from '@tzurot/common-types/constants/discord';
+import { footerHasModeTag } from '@tzurot/common-types/constants/footerLines';
 import { MessageRole } from '@tzurot/common-types/constants/message';
 import { CATALOG } from '../ux/catalog/catalog.js';
 import { renderSpec } from '../ux/render/render.js';
@@ -34,12 +35,17 @@ export interface ResolvedMessageCharacter {
 
 /**
  * Check whether a Discord message's rendered content carries the incognito
- * footer line. Uses a fresh non-global `RegExp` built from
+ * marker: the `incognito` / 👻 tag on the model or mode line, or the legacy
+ * standalone incognito line older replies carry. The legacy check uses a fresh
+ * non-global `RegExp` built from
  * `BOT_FOOTER_PATTERNS.INCOGNITO_MODE.source` so the shared `/g` regex's
  * `lastIndex` state is neither read nor mutated.
  */
 export function footerIsIncognito(content: string): boolean {
-  return new RegExp(BOT_FOOTER_PATTERNS.INCOGNITO_MODE.source).test(content);
+  return (
+    footerHasModeTag(content, 'incognito') ||
+    new RegExp(BOT_FOOTER_PATTERNS.INCOGNITO_MODE.source).test(content)
+  );
 }
 
 /**

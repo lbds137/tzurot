@@ -4,8 +4,17 @@
  * Discord API limits, colors, and text truncation limits.
  */
 
-import { AIProvider, isChatCapableProvider, isRouterAliasModel, stripZaiPrefix } from './ai.js';
-import { GUEST_MODE_CATEGORY, type QuotaFallbackCategoryValue } from './error.js';
+import {
+  FOOTER_BOTH_ROUTES_SUFFIX,
+  FOOTER_LABELS,
+  FOOTER_MODE_TAGS,
+  FOOTER_MODE_TAG_ORDER,
+  FOOTER_SEPARATOR,
+  FOOTER_UNAVAILABLE,
+  FOOTER_ZAI_ROUTE_PREFIX,
+  escapeFooterRegex,
+  footerReasonPhrases,
+} from './footerVocabulary.js';
 
 /**
  * Text truncation and preview limits
@@ -312,194 +321,6 @@ export const DISCORD_PROVIDER_CHOICES = [
 ] as const;
 
 /**
- * Bot-added footer text constants.
- *
- * Single source of truth for footer strings used in Discord messages.
- * Used by DiscordResponseSender and character/chat.ts for generation,
- * and by BOT_FOOTER_PATTERNS for stripping from conversation context.
- *
- * IMPORTANT: When adding new footer types, add both the text constant
- * here AND the corresponding regex pattern in BOT_FOOTER_PATTERNS below.
- */
-export const BOT_FOOTER_TEXT = {
-  /** Auto-response badge (compact, appended to model footer line) */
-  AUTO_BADGE_COMPACT: ' • 📍 auto',
-  /** Auto-response indicator (standalone, when no model shown) */
-  AUTO_RESPONSE: '📍 auto-response',
-  /** Fresh mode indicator (LTM retrieval disabled; memories kept) */
-  FRESH_MODE: '🌱 Fresh Mode • Memories not being used',
-  /** Incognito mode indicator (memories not saved) */
-  INCOGNITO_MODE: '👻 Incognito Mode • Memories not being saved',
-  /**
-   * Suffix appended to the OpenRouter provider attribution (`• via OpenRouter`)
-   * when a `zai-coding` preset fell through to OpenRouter upfront because the
-   * user has no coding-plan key.
-   */
-  NO_CODING_PLAN_KEY_SUFFIX: ' (no coding plan key)',
-} as const;
-
-/**
- * Provider values that serve LLM (text) generation — the ONLY ones eligible for the
- * model footer's "via <label>". `DISCORD_PROVIDER_CHOICES` deliberately mixes LLM
- * (openrouter, zai-coding) and voice (elevenlabs, mistral) providers; only LLM providers
- * ever populate the model footer's `providerUsed`, so this allowlist makes that
- * constraint STRUCTURAL — a voice provider can never surface as "• via ElevenLabs (Voice)"
- * on an LLM response even if a future change wired one into the LLM `providerUsed` path.
- *
- * The allowlist is `isChatCapableProvider` — the single classification of which
- * providers serve LLM generation, shared with the guest-mode predicates — so the
- * footer and the UI can never disagree about what counts as an LLM provider.
- *
- * Provider value → human-readable footer label, derived from the slash-command
- * choices so the two never drift. Used to make the served-by provider explicit in
- * the model footer (e.g. "via Z.AI Coding Plan" vs "via OpenRouter") rather than
- * leaving users to infer it from the `z-ai/` vendor-prefix.
- */
-const PROVIDER_FOOTER_LABEL: Readonly<Record<string, string>> = Object.fromEntries(
-  DISCORD_PROVIDER_CHOICES.filter(choice => isChatCapableProvider(choice.value)).map(choice => [
-    choice.value,
-    choice.name,
-  ])
-);
-
-/** Options for {@link buildModelFooterText}. */
-export interface ModelFooterOptions {
-  /**
-   * Provider that actually served the request (the EFFECTIVE provider after any
-   * auto-promotion fallback). Rendered as "• via <label>" when it maps to a
-   * known label; omitted otherwise.
-   */
-  provider?: string;
-  /**
-   * Provider of the auto-promotion fallback route that was attempted and ALSO
-   * failed — set only on a both-routes-failed error. When both providers map
-   * to known labels, the attribution renders as a route chain
-   * ("• via <primary> → <fallback> (both routes failed)") so the footer names
-   * every route that was tried, not just the primary.
-   */
-  fallbackProviderAttempted?: string;
-  /**
-   * The configured (or auto-promoted) provider a SERVED fallback swap routed
-   * away from — `provider` above is then the route that actually served the
-   * response. Renders the attribution as a route chain so a same-model swap
-   * (z.ai coding plan → OpenRouter, where only the model's namespace
-   * spelling changes) is still visibly a fallback rather than reading as the
-   * configured destination. Ignored when it equals `provider` or maps to no
-   * known label; `fallbackProviderAttempted` takes precedence, and the two
-   * never arrive together.
-   */
-  fallbackFromProvider?: string;
-  /**
-   * `true` when a `zai-coding` preset fell through to OpenRouter upfront
-   * because the user had no coding-plan key. Appends `(no coding plan key)`
-   * to the plain OpenRouter attribution (`• via OpenRouter (no coding plan key)`).
-   * Silent when `provider` is not `'openrouter'` (e.g. a guest turn upgraded
-   * onto the system coding-plan key after the fallthrough) or when a route
-   * chain (`fallbackProviderAttempted` / `fallbackFromProvider`) takes
-   * precedence.
-   */
-  fallthroughTriggered?: boolean;
-  /** Include the auto-response badge on the same line. */
-  withAutoBadge?: boolean;
-  /**
-   * Tier-aware quota fallback that fired for this turn. For every category
-   * EXCEPT the guest-mode admission-time substitution, renders the swap as
-   * the model line itself — "Model: <from> → [<to>](<url>) (<per-category
-   * reason>)" — see QUOTA_FALLBACK_REASON; a model swap for a genuine
-   * failure is never silent (an unexplained voice shift reads as a bug, and
-   * "why did I get the free model" must be answerable from the reply
-   * itself). `modelUsed` already IS the target model; this names where the
-   * request started.
-   *
-   * When `fromModel` and `modelUsed` name the SAME model (see
-   * {@link namesSameModel} — the `z-ai/`-prefixed and bare spellings of the
-   * piggyback are one model on two routes), the chain collapses to
-   * "Model: [<to>](<url>) (<reason>)": the reason still explains the
-   * substitution, but nothing pretends the model changed.
-   *
-   * The guest-mode category (`GUEST_MODE_CATEGORY`) is a carve-out from
-   * both of the above: it renders bare — "Model: [<to>](<url>)" — with no
-   * arrow and no parenthetical, as if `quotaFallback` were absent. A free
-   * user's configured paid model was never going to be served; the
-   * substitution happens every turn and is not news the way a genuine
-   * failure-driven swap is.
-   */
-  quotaFallback?: {
-    fromModel: string;
-    category: QuotaFallbackCategoryValue;
-  };
-  /**
-   * The model id the provider reported serving. Populated on essentially
-   * every response, not only routed ones — so its mere presence, or its
-   * difference from `modelUsed`, is not by itself evidence that routing
-   * happened (a directly-requested concrete model can come back under a
-   * cosmetically different spelling). The routing arm below only renders
-   * an arrow when `modelUsed` is itself a known router alias, so passing
-   * this field on an ordinary non-aliased turn is harmless.
-   */
-  routedModel?: string;
-  /**
-   * Pre-built info URL for {@link routedModel}, mirroring how `modelUrl`
-   * already arrives pre-built for `modelUsed`. Both `routedModel` and
-   * `routedModelUrl` must be present for the routing arm to render.
-   */
-  routedModelUrl?: string;
-}
-
-/**
- * Shared wording for the refusal class — a model-emitted refusal, a forbidden
- * request, and a provider input-filter rejection all read the same to a user.
- */
-const REFUSAL_REASON = 'model refused';
-
-/**
- * Footer wording per announceable swap reason (D12 descent included, plus the
- * non-failure guest-mode substitution).
- */
-const QUOTA_FALLBACK_REASON: Record<QuotaFallbackCategoryValue, string> = {
-  quota_exceeded: 'rate limited',
-  rate_limit: 'rate limited',
-  credit_exhaustion: 'out of credit',
-  model_not_found: 'model unavailable',
-  routing_exhausted: 'provider error',
-  server_error: 'provider error',
-  timeout: 'timed out',
-  network: 'network error',
-  empty_response: 'empty response',
-  censored: REFUSAL_REASON,
-  content_policy: REFUSAL_REASON,
-  provider_content_refused: REFUSAL_REASON,
-  guest_mode: 'guest mode',
-  key_invalid: 'OpenRouter key rejected',
-};
-
-/**
- * Do these two ids name the same model, allowing for the routing-prefix
- * duality? The piggyback model is `z-ai/glm-5.3-flash` when routed through
- * OpenRouter and bare `glm-5.3-flash` when served z.ai-direct, so a
- * substitution between the two forms changes the ROUTE, not the model — and
- * the route is already named by the ` • via <label>` attribution. Rendering
- * `Model: z-ai/glm-5.3-flash → glm-5.3-flash` for it reads as a model swap
- * that did not happen.
- *
- * Deliberately narrow: only the `z-ai/` prefix is stripped, because that is
- * the one prefix this codebase writes and drops for the SAME model as it
- * changes route (`ProviderRouter` bares the id for the z.ai-direct call).
- * A general "strip any `<vendor>/`" rule would collapse genuinely different
- * models whose ids happen to share a tail — `expensive/primary` → `primary`
- * is a real swap, and the arrow has to survive it.
- *
- * bot-client's `isSameModel` (commands/inspect/embed.ts) is the
- * near-identically-named counterpart and is NOT interchangeable: it strips
- * ANY vendor prefix and also ignores a `-<digits>` version stamp. That suits
- * a diagnostic view, and would collapse exactly the swaps this function has
- * to keep reporting.
- */
-function namesSameModel(a: string, b: string): boolean {
-  return stripZaiPrefix(a) === stripZaiPrefix(b);
-}
-
-/**
  * Strip the delimiters that build a markdown link or an angle-bracket URL.
  *
  * Model and provider ids look catalog-derived but are NOT: both are free-text
@@ -548,12 +369,6 @@ export function sanitizeModelIdForDisplay(value: string): string {
   return result;
 }
 
-/** A model id as footer text. The footer pattern needs a non-empty label, or the footer would not be stripped from history. */
-function modelLinkLabel(modelId: string): string {
-  const sanitized = sanitizeModelIdForDisplay(modelId);
-  return sanitized.length > 0 ? sanitized : 'unknown';
-}
-
 /**
  * Wrap free text in an inline code span so it renders inert on Discord.
  *
@@ -594,181 +409,44 @@ export function toInertCodeSpan(value: string): string {
   return `\`${value.replace(/`/g, '').replace(/\r\n|\r|\n/g, ' ')}\``;
 }
 
-/**
- * Build the trailing provider-attribution segment (`• via …`) for the model
- * footer. Extracted so {@link buildModelFooterText} stays within the
- * per-function complexity ceiling.
- *
- * An unknown PRIMARY label suppresses attribution entirely: a chain whose
- * hops cannot all be named would be more confusing than nothing.
- *
- * `reasonRendered` says whether the model line already printed a quota
- * reason. When it did, the served-swap chain drops its own "(fallback)"
- * suffix — the reason already explains the swap, and "(out of credit)
- * (fallback)" reads as two separate events.
- *
- * `fallthroughTriggered` is the third attribution signal (upfront `zai-coding`
- * → OpenRouter routing when the user has no coding-plan key). It appends
- * {@link BOT_FOOTER_TEXT.NO_CODING_PLAN_KEY_SUFFIX} only on the plain
- * OpenRouter arm (`provider === AIProvider.OpenRouter` with no attempted- or
- * served-fallback chain); it is silent when another provider served the turn
- * (such as a guest upgrade onto the system coding-plan key) or when a route
- * chain renders instead.
- */
-function buildProviderAttribution(args: {
-  provider?: string;
-  fallbackProviderAttempted?: string;
-  fallbackFromProvider?: string;
-  fallthroughTriggered?: boolean;
-  reasonRendered: boolean;
-}): string {
-  const {
-    provider,
-    fallbackProviderAttempted,
-    fallbackFromProvider,
-    fallthroughTriggered,
-    reasonRendered,
-  } = args;
-  const providerLabel = provider !== undefined ? PROVIDER_FOOTER_LABEL[provider] : undefined;
-  if (providerLabel === undefined) {
-    return '';
-  }
-  const attemptedLabel =
-    fallbackProviderAttempted !== undefined
-      ? PROVIDER_FOOTER_LABEL[fallbackProviderAttempted]
-      : undefined;
-  if (attemptedLabel !== undefined) {
-    return ` • via ${providerLabel} → ${attemptedLabel} (both routes failed)`;
-  }
-  const fromLabel =
-    fallbackFromProvider !== undefined && fallbackFromProvider !== provider
-      ? PROVIDER_FOOTER_LABEL[fallbackFromProvider]
-      : undefined;
-  if (fromLabel === undefined) {
-    const suffix =
-      fallthroughTriggered === true && provider === (AIProvider.OpenRouter as string)
-        ? BOT_FOOTER_TEXT.NO_CODING_PLAN_KEY_SUFFIX
-        : '';
-    return ` • via ${providerLabel}${suffix}`;
-  }
-  return reasonRendered
-    ? ` • via ${fromLabel} → ${providerLabel}`
-    : ` • via ${fromLabel} → ${providerLabel} (fallback)`;
-}
+/** Every mode tag as a regex alternation, word and emoji forms. */
+const MODE_TAG_ALTERNATION = FOOTER_MODE_TAG_ORDER.flatMap(tag => [
+  FOOTER_MODE_TAGS[tag].word,
+  FOOTER_MODE_TAGS[tag].emoji,
+])
+  .map(escapeFooterRegex)
+  .join('|');
 
-/**
- * The piggyback-unavailable note as its own `-#` subtext line (leading newline
- * included), or `''` when the sanitized model id is empty. Exported so a
- * caller can render the note independently of the model footer line.
- */
-export function buildPiggybackNoteLine(piggybackModel: string): string {
-  // The delimiter strip plus a code span. Stripping alone leaves a bare URL that
-  // Discord auto-links, so the span is what keeps it inert. The post-strip value
-  // can be empty — skip then.
-  const sanitizedPiggyback = stripMarkdownDelimiters(piggybackModel);
-  return sanitizedPiggyback.length > 0
-    ? `\n-# ${toInertCodeSpan(sanitizedPiggyback)} is temporarily unavailable, so a fallback free model answered.`
-    : '';
-}
+/** Every reason phrase as a regex alternation, longest first. */
+const REASON_ALTERNATION = footerReasonPhrases().map(escapeFooterRegex).join('|');
 
-/**
- * Build a model footer line for Discord messages.
- *
- * @param modelUsed - Model name to display
- * @param modelUrl - Full URL to the model card
- * @param options - Provider attribution + auto-badge modifiers
- * @returns Footer line WITHOUT leading newline (caller adds `-# ` prefix)
- */
-export function buildModelFooterText(
-  modelUsed: string,
-  modelUrl: string,
-  options: ModelFooterOptions = {}
-): string {
-  const {
-    provider,
-    fallbackProviderAttempted,
-    fallbackFromProvider,
-    fallthroughTriggered,
-    withAutoBadge = false,
-    quotaFallback,
-    routedModel,
-    routedModelUrl,
-  } = options;
-  const sanitizedModel = modelLinkLabel(modelUsed);
-  // The link rides the RESOLVED model wherever it ends up, so that model is
-  // named exactly once. On a swap it is the arrow's target — the chain reads
-  // `<from> → <to> (<reason>)` and the old leading mention is gone; the swap
-  // footer used to print the resolved name twice, once linked at the front and
-  // again as the target. With no swap there is nothing to point at and the
-  // line is byte-identical to what it always was.
-  const modelLink = `[${sanitizedModel}](<${modelUrl}>)`;
-  let text: string;
-  // Also drives the provider chain's suffix below: a rendered reason already
-  // explains the swap, so the chain must not repeat it as "(fallback)".
-  const quotaReasonRendered =
-    quotaFallback !== undefined && quotaFallback.category !== GUEST_MODE_CATEGORY;
-  if (quotaReasonRendered && quotaFallback !== undefined) {
-    const sanitizedFrom = modelLinkLabel(quotaFallback.fromModel);
-    const reason = QUOTA_FALLBACK_REASON[quotaFallback.category];
-    // A route-only swap keeps the reason — it still explains why this model
-    // is serving — and drops the chain, which would otherwise name the same
-    // model twice with an arrow between the two spellings.
-    text = namesSameModel(quotaFallback.fromModel, modelUsed)
-      ? `Model: ${modelLink} (${reason})`
-      : `Model: ${sanitizedFrom} → ${modelLink} (${reason})`;
-  } else if (
-    quotaFallback === undefined &&
-    isRouterAliasModel(modelUsed) &&
-    routedModel !== undefined &&
-    routedModel.length > 0 &&
-    routedModelUrl !== undefined &&
-    routedModelUrl.length > 0 &&
-    !namesSameModel(routedModel, modelUsed)
-  ) {
-    // Routing renders only when there is NO quota fallback: a genuine
-    // fallback and a guest-mode substitution each already own the model
-    // line, and both of those renderings are approved as-is. Full
-    // Requested/Served/Routed attribution for the overlapping case already
-    // exists on `/inspect`.
-    //
-    // The provider-reported served id is populated on essentially every
-    // response, so an inequality between it and the requested id is not by
-    // itself evidence that routing happened: a directly-requested concrete
-    // model is routinely echoed back under a different spelling (a dropped
-    // vendor prefix), and an inequality-only test would render a routing
-    // arrow for a turn where no routing occurred. What actually means
-    // routing happened is the requested model being a known router alias —
-    // gate on that, and keep the inequality check only to suppress an
-    // alias that happened to resolve to itself.
-    text = `Model: ${sanitizedModel} → [${modelLinkLabel(routedModel)}](<${routedModelUrl}>) (routed)`;
-  } else {
-    // No quota fallback, no applicable routing, OR a guest-mode substitution:
-    // guest mode renders bare, exactly as if quotaFallback were absent — see
-    // the JSDoc above; the routing arm above did not apply either.
-    text = `Model: ${modelLink}`;
-  }
-  text += buildProviderAttribution({
-    provider,
-    fallbackProviderAttempted,
-    fallbackFromProvider,
-    fallthroughTriggered,
-    reasonRendered: quotaReasonRendered,
-  });
-  if (withAutoBadge) {
-    text += BOT_FOOTER_TEXT.AUTO_BADGE_COMPACT;
-  }
-  return text;
-}
+/** A footer line ends at a newline (CR tolerated) or the end of the text. */
+const LINE_END = '(?=\\r?\\n|$)';
+
+/** One mode tag, then more joined by the separator or (compact emoji) a space. */
+const MODE_TAG_RUN = `(?:${MODE_TAG_ALTERNATION})(?:(?:${escapeFooterRegex(FOOTER_SEPARATOR)}| )(?:${MODE_TAG_ALTERNATION}))*`;
 
 /**
  * Bot-added footer patterns for Discord messages.
  *
- * The bot appends footer lines to Discord messages (model indicator,
- * auto-response badge, guest mode notice). These are for display only
- * and should NOT be stored in the database.
+ * The bot appends footer lines to Discord messages (model line, mode line,
+ * fallback / failure notices). These are for display only and should NOT be
+ * stored in the database.
  *
  * IMPORTANT: These patterns must match ONLY our bot-added footers, not
  * user content. Users can legitimately use `-#` for small text formatting.
+ * The current-format patterns (MODE, FALLBACK, FAILED) are generated from the
+ * closed vocabulary in `footerVocabulary.ts` — the same tables the builder in
+ * `footerLines.ts` composes from — so a user's own `-# Mode: whatever` line
+ * survives, and a footer word cannot be added to the builder without the
+ * pattern learning it. Bounded caveat: a user line built entirely from
+ * vocabulary words (`-# Mode: free`, `-# Mode: late · fresh`) does strip —
+ * the same accepted-widening class as MODEL/FALLBACK, and the cost when it
+ * fires is the author's own text, not a cross-user effect.
+ *
+ * Patterns for formats the bot no longer writes are KEPT: channel history
+ * still holds them, and a stale pattern does not fail loudly — it silently
+ * leaves footers in the history fed back to the model.
  *
  * Patterns use (?:^|\n) to match:
  * - Inline footers: "content\n-# Model:..." (newline before footer)
@@ -784,48 +462,75 @@ export function buildModelFooterText(
  * - SnapshotFormatter.formatSnapshot (bot-client): calls stripBotFooters
  *   DIRECTLY rather than via the accessor above — it runs once per snapshot,
  *   while the accessor reads only the first
+ * - bot-client editResponse/footer.ts: derives whole-line matchers from this
+ *   table to carry a footer across an edit
  *
- * NOTE: Keep these patterns in sync with BOT_FOOTER_TEXT constants above.
+ * Owner-only `-# Voice:` TTS notice lines are matched only in their FIXED
+ * shape — the collapsed multi-notice count (`VOICE_NOTICES`); the single-notice
+ * line's text is free-form and stays deliberately absent, as is the `-# ⚠️`
+ * notice line: the edit flow recognizes those by prefix.
  */
 export const BOT_FOOTER_PATTERNS = {
   /**
-   * Model indicator, plus any same-line ` • …` tail (provider attribution
-   * "• via <provider>" and/or the "• 📍 auto" badge). The tail is bounded to
-   * the footer line (`[^\n]+`), so it strips the whole indicator without
-   * over-reaching into following content.
-   *
-   * Two link POSITIONS must match, because {@link buildModelFooterText} moved
-   * the link onto the swap chain's target and channel history still holds
-   * messages written before that:
-   * - current: `Model: [<model>](<url>)` — and on a swap
-   *   `Model: <from> → [<to>](<url>) (<reason>)`, hence the optional
-   *   `<from> → ` prefix (which excludes `[` so it can never swallow the
-   *   link itself) and the optional ` (<reason>)` that follows it.
-   * - pre-move: `Model: [<to>](<url>) • <from> → <to> (<reason>)`, still
-   *   covered by the base shape plus the ` • …` tail.
-   *
-   * Both are exercised by the round-trip tests in `discord.test.ts`; a stale
-   * pattern here does not fail loudly — it silently leaves footers in the
-   * history fed back to the model, and in the text `stripBotFooters` feeds to
-   * duplicate- and cross-turn detection.
+   * Model line, plus any same-line tail. The current line is
+   * `Model: [<served>](<url>) · <tags>`; older lines used ` • ` before their
+   * tail and could carry a `<from> → ` swap prefix or a ` (<reason>)` after the
+   * link. The tail is bounded to the footer line (`[^\n]+`).
    *
    * ACCEPTED WIDENING, against this block's "match ONLY our bot-added footers"
-   * rule above: the optional prefix is generic (`[^\n[]*→ `) rather than an
-   * alternation over the exact builder outputs, so a user line shaped like
-   * `-# Model: foo → [bar](<https://x>)` now strips where it previously
-   * survived. Deliberate — it needs a literal `→` AND a well-formed
+   * rule above: the optional prefix is generic (`[^\n[]*→ `) and the tail is
+   * any text after ` · ` or ` • `, so a user line shaped like
+   * `-# Model: [bar](<https://x>) · note` strips too. It needs a well-formed
    * `[text](<url>)` immediately after `-# Model: `, and the cost when it does
    * fire is the author's own quoted text missing from what is fed back to the
-   * model, not any cross-user effect. The alternation would have to be
-   * rewritten for every future footer shape, which is the maintenance failure
-   * this pattern already had once.
+   * model, not any cross-user effect.
    */
-  MODEL: /(?:^|\n)-# Model: (?:[^\n[]*→ )?\[[^\]]+\]\(<[^>]+>\)(?: \([^()\n]*\))?(?: • [^\n]+)?/g,
-  /** Guest mode notice - uses GUEST_MODE.FOOTER_MESSAGE from ai.ts */
+  MODEL:
+    /(?:^|\n)-# Model: (?:[^\n[]*→ )?\[[^\]]+\]\(<[^>]+>\)(?: \([^()\n]*\))?(?:(?: • | · )[^\n]+)?/g,
+  /** Mode-only line, shown when the model line is hidden: `Mode: 🌱 👻` / `Mode: fresh · incognito`. */
+  MODE: new RegExp(`(?:^|\\n)-# ${FOOTER_LABELS.mode}: ${MODE_TAG_RUN}${LINE_END}`, 'g'),
+  /**
+   * Swap notice: `Fallback: [z.ai ]<reason>`, or `Fallback: <model> unavailable`
+   * where the model segment is a sanitized id (the `sanitizeModelIdForDisplay`
+   * alphabet, so never a link).
+   *
+   * ACCEPTED WIDENING, same class as MODEL: the sanitized-id alphabet includes
+   * the space (real footers carry spaced model names — `sanitizeModelIdForDisplay`
+   * keeps them), so a user-authored small-text line shaped like
+   * `-# Fallback: the plan B route is unavailable` strips too — the whole line
+   * matches the `<model> unavailable` arm. Dropping the space from the class
+   * would leave real spaced model names in the history fed back to the model,
+   * so the borrowed-prose cost is taken deliberately.
+   */
+  FALLBACK: new RegExp(
+    `(?:^|\\n)-# ${FOOTER_LABELS.fallback}: (?:(?:${escapeFooterRegex(FOOTER_ZAI_ROUTE_PREFIX)})?(?:${REASON_ALTERNATION})|[A-Za-z0-9 /._:~@+-]+ ${FOOTER_UNAVAILABLE})${LINE_END}`,
+    'g'
+  ),
+  /** Failure notice: `Failed: <reason>[, both routes][ · ref <id>]`. */
+  FAILED: new RegExp(
+    `(?:^|\\n)-# ${FOOTER_LABELS.failed}: (?:${REASON_ALTERNATION})(?:${escapeFooterRegex(FOOTER_BOTH_ROUTES_SUFFIX)})?(?:${escapeFooterRegex(FOOTER_SEPARATOR)}ref [A-Za-z0-9_-]+)?${LINE_END}`,
+    'g'
+  ),
+  /** Transcription attribution: `Transcript: [<provider>](<url>)` (bot-client VoiceTranscriptionService). */
+  TRANSCRIPT: new RegExp(
+    `(?:^|\\n)-# ${FOOTER_LABELS.transcript}: \\[[^\\]]+\\]\\(<[^>]+>\\)`,
+    'g'
+  ),
+  /** Legacy guest mode notice (replaced by the `free` tag). */
   GUEST_MODE: /(?:^|\n)-# 🆓 Using free model \(no API key required\)/g,
-  /** Auto-response indicator (standalone) */
+  /**
+   * Owner-only collapsed voice notice: `Voice: <N> notices · /inspect`
+   * (bot-client `responseFooter.ts` `buildOwnerOnlyVoiceLine`). The single-
+   * notice line's text is free-form and stays deliberately unmatched — see the
+   * block note below.
+   */
+  VOICE_NOTICES: new RegExp(
+    `(?:^|\\n)-# ${FOOTER_LABELS.voice}: \\d+ notices(?:${escapeFooterRegex(FOOTER_SEPARATOR)}/inspect)?${LINE_END}`,
+    'g'
+  ),
+  /** Legacy standalone auto-response indicator (replaced by the `auto-reply` tag). */
   AUTO_RESPONSE: /(?:^|\n)-# 📍 auto-response/g,
-  /** Fresh mode indicator (LTM retrieval disabled; memories kept) */
+  /** Legacy fresh mode indicator (replaced by the `fresh` tag). */
   FRESH_MODE: /(?:^|\n)-# 🌱 Fresh Mode • Memories not being used/g,
   /**
    * Pre-rename fresh-mode indicator ("Focus Mode"). Messages sent before the
@@ -833,26 +538,23 @@ export const BOT_FOOTER_PATTERNS = {
    * stripped when history is fed back to the model.
    */
   LEGACY_FOCUS_MODE: /(?:^|\n)-# 🔒 Focus Mode • LTM retrieval disabled/g,
-  /** Incognito mode indicator (memories not saved) */
+  /** Legacy incognito mode indicator (replaced by the `incognito` tag). */
   INCOGNITO_MODE: /(?:^|\n)-# 👻 Incognito Mode • Memories not being saved/g,
-  /**
-   * Transcription attribution (dynamic provider name + URL). Mirrors the
-   * builder in bot-client `VoiceTranscriptionService.buildTranscriptionFooter`
-   * (`-# Transcribed by [${name}](<${url}>)`) — keep the two in sync. The
-   * `[..]` / `<..>` captures absorb the dynamic provider name and link.
-   */
+  /** Legacy transcription attribution (`Transcribed by [<name>](<url>)`, replaced by TRANSCRIPT). */
   TRANSCRIBED: /(?:^|\n)-# Transcribed by \[[^\]]+\]\(<[^>]+>\)/g,
   /**
-   * Piggyback unavailability note from {@link buildPiggybackNoteLine}. The model segment is a post-`stripMarkdownDelimiters`
-   * id rendered through `toInertCodeSpan` (a code span, so no live link is
-   * possible), and holds no `[ ] ( ) < >` — the charset bound that keeps the
-   * match from swallowing a markdown link. Backticks are admitted by that
-   * charset. ACCEPTED WIDENING, same class as MODEL: a
-   * user-authored small-text line ending with the exact fixed suffix also
-   * strips, bounded to the author's own quoted text.
+   * Legacy piggyback unavailability sentence (replaced by FALLBACK's
+   * `<model> unavailable` form). The model segment holds no `[ ] ( ) < >`.
+   * ACCEPTED WIDENING, same class as MODEL: a user-authored small-text line
+   * ending with the exact fixed suffix also strips.
    */
   PIGGYBACK_NOTE:
     /(?:^|\n)-# [^\n[\]()<>]* is temporarily unavailable, so a fallback free model answered\./g,
+  /**
+   * Legacy late-reply notice, which was PREPENDED to the reply text (replaced
+   * by the `late` tag). Strips with the blank line that followed it.
+   */
+  LEGACY_LATE_NOTICE: /(?:^|\n)-# ⏰ This reply took longer than expected to generate\.(?:\n\n)?/g,
 } as const;
 
 /**

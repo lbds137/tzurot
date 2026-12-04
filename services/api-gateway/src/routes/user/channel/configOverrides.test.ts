@@ -86,6 +86,20 @@ describe('Channel Config Overrides Routes', () => {
       expect(response.status).toBe(200);
       expect(response.body.configOverrides).toEqual(overrides);
     });
+
+    it('normalizes a stored legacy showModelFooter false to footerStyle off', async () => {
+      // The GET side normalizes the raw JSONB read, so the dashboard never
+      // sees the retired boolean.
+      mockPrisma.channelSettings.findUnique.mockResolvedValue({
+        configOverrides: { showModelFooter: false },
+      });
+
+      const response = await request(app).get(`/user/channel/${CHANNEL_ID}/config-overrides`);
+
+      expect(response.status).toBe(200);
+      expect(response.body.configOverrides).toEqual({ footerStyle: 'off' });
+      expect(response.body.configOverrides).not.toHaveProperty('showModelFooter');
+    });
   });
 
   describe('PATCH /api/user/channel/:channelId/config-overrides', () => {

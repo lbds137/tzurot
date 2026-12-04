@@ -7,7 +7,8 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { buildErrorContent } from './buildErrorContent.js';
+import { buildErrorContent, stripFooterCarriedSpoiler } from './buildErrorContent.js';
+import { buildFooterLines } from '@tzurot/common-types/constants/footerLines';
 import { AIProvider } from '@tzurot/common-types/constants/ai';
 import {
   ApiErrorCategory,
@@ -213,5 +214,49 @@ describe('buildErrorContent', () => {
         'Sorry, I encountered an error generating a response. Please try again later.'
       );
     });
+  });
+});
+
+describe('stripFooterCarriedSpoiler', () => {
+  const failed = (referenceId: string): LLMGenerationResult =>
+    ({
+      requestId: 'r',
+      success: false,
+      personalityErrorMessage: 'Oops ||*(my own spoiler)*||',
+      errorInfo: {
+        type: ApiErrorType.PERMANENT,
+        category: ApiErrorCategory.CREDIT_EXHAUSTION,
+        userMessage: 'u',
+        technicalMessage: 't',
+        referenceId,
+        shouldRetry: false,
+      },
+    }) as LLMGenerationResult;
+
+  it('removes the appended spoiler exactly, keeping a spoiler the personality wrote', () => {
+    const result = failed('a1b2c3');
+    const content = buildErrorContent(result);
+    expect(content).toContain(formatErrorSpoiler(ApiErrorCategory.CREDIT_EXHAUSTION, 'a1b2c3'));
+    expect(stripFooterCarriedSpoiler(content, result)).toBe('Oops ||*(my own spoiler)*||');
+  });
+
+  it('leaves the text alone when there is no reference id to carry', () => {
+    const result = failed('');
+    expect(stripFooterCarriedSpoiler('Oops', result)).toBe('Oops');
+  });
+
+  it('keeps the spoiler when the ref would not render in the footer (sanitized empty)', () => {
+    // `///` sanitizes to nothing, so the footer's Failed line drops the ref
+    // part entirely — the strip follows that rule and leaves the spoiler,
+    // which carries the intact id, in place.
+    const result = failed('///');
+    const content = buildErrorContent(result);
+    expect(content).toContain(formatErrorSpoiler(ApiErrorCategory.CREDIT_EXHAUSTION, '///'));
+    expect(
+      buildFooterLines({
+        failure: { category: ApiErrorCategory.CREDIT_EXHAUSTION, referenceId: '///' },
+      })
+    ).toEqual(['Failed: out of credit']);
+    expect(stripFooterCarriedSpoiler(content, result)).toBe(content);
   });
 });

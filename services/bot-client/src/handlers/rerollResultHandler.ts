@@ -181,6 +181,9 @@ async function prepareEditedChunks(
     return { ok: false, message: CANT_REROLL_MESSAGE };
   }
 
+  // Deliberate: a reroll re-render never carries ⏰ late — isLateReply is set
+  // only by lateResultRecovery.ts, and the rerolled generation is a fresh turn,
+  // not the late-delivered original.
   const footer = buildResponseFooter(buildResultMetadataPassthrough(result));
   const newChunks = buildEditedChunks(content, resolved.dmPrefix, footer);
   if (newChunks.length > MAX_REPLY_CHUNKS) {

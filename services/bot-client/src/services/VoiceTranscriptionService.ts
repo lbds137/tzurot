@@ -8,6 +8,7 @@
 import type { Message, MessageFlagsBitField, MessageMentionOptions } from 'discord.js';
 import { transcribe } from '../utils/gatewayServiceCalls.js';
 import { DISCORD_LIMITS } from '@tzurot/common-types/constants/discord';
+import { FOOTER_LABELS, type FooterStyle } from '@tzurot/common-types/constants/footerVocabulary';
 import { CONTENT_TYPES } from '@tzurot/common-types/constants/media';
 import {
   sttProviderDisplayName,
@@ -150,28 +151,28 @@ class TakingLongerNotice {
  * Uses Discord `-#` subtext so the line renders small+muted under the transcript.
  *
  * Mirrors the LLM model footer's `Model: [name](<url>)` clickable-link shape from
- * `buildModelFooterText` in `@tzurot/common-types/constants/discord` — readers
+ * `buildFooterLines` in `@tzurot/common-types/constants/footerLines` — readers
  * can click through to the upstream model card to learn what produced the text.
  *
- * Gated on the user's `showModelFooter` preference (resolved server-side and
+ * Gated on the user's `footerStyle` preference (resolved server-side and
  * piggybacked on the transcribe response). `undefined` preserves the legacy
  * behavior of always showing the footer when a provider is known — keeps
  * old api-gateway versions from silently dropping the footer during a
  * deploy-window mismatch.
  */
-function formatProviderAttribution(
+export function formatProviderAttribution(
   provider: SttProvider | undefined,
-  showModelFooter: boolean | undefined
+  footerStyle: FooterStyle | undefined
 ): string | null {
   if (provider === undefined) {
     return null;
   }
-  if (showModelFooter === false) {
+  if (footerStyle === 'off') {
     return null;
   }
   const name = sttProviderDisplayName(provider);
   const url = sttProviderInfoUrl(provider);
-  return `-# Transcribed by [${name}](<${url}>)`;
+  return `-# ${FOOTER_LABELS.transcript}: [${name}](<${url}>)`;
 }
 
 /** Inlines attribution on the last chunk; spills to a follow-up reply when inlining would exceed Discord's per-message length limit. */
@@ -410,11 +411,11 @@ export class VoiceTranscriptionService {
       // Send chunks + the attribution suffix to Discord as message replies.
       // These appear BEFORE the personality webhook response so the user
       // sees their transcript first. Footer is suppressed when the user
-      // has set `showModelFooter: false` (resolved server-side).
+      // has set `footerStyle: 'off'` (resolved server-side).
       await sendTranscriptChunks(
         message,
         chunks,
-        formatProviderAttribution(response.provider, response.showModelFooter)
+        formatProviderAttribution(response.provider, response.footerStyle)
       );
 
       // Determine if we should continue to personality handler

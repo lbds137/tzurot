@@ -83,7 +83,7 @@ describe('ConfigCascadeResolver', () => {
       expect(result.shareLtmAcrossPersonalities).toBe(
         HARDCODED_CONFIG_DEFAULTS.shareLtmAcrossPersonalities
       );
-      expect(result.showModelFooter).toBe(HARDCODED_CONFIG_DEFAULTS.showModelFooter);
+      expect(result.footerStyle).toBe(HARDCODED_CONFIG_DEFAULTS.footerStyle);
       expect(result.shareHistoryAcrossPersonalities).toBe(
         HARDCODED_CONFIG_DEFAULTS.shareHistoryAcrossPersonalities
       );
@@ -266,7 +266,20 @@ describe('ConfigCascadeResolver', () => {
       expect(result.sources.memoryLimit).toBe('admin');
     });
 
-    it('should apply showModelFooter override from user-default tier', async () => {
+    it('should apply footerStyle override from user-default tier', async () => {
+      mockPrisma.user.findFirst.mockResolvedValue({
+        id: 'internal-id',
+        configDefaults: { footerStyle: 'words' },
+        personalityConfigs: [],
+      });
+
+      const result = await resolver.resolveOverrides('user-123', 'personality-456');
+
+      expect(result.footerStyle).toBe('words');
+      expect(result.sources.footerStyle).toBe('user-default');
+    });
+
+    it('migrates a stored legacy showModelFooter false to footerStyle off', async () => {
       mockPrisma.user.findFirst.mockResolvedValue({
         id: 'internal-id',
         configDefaults: { showModelFooter: false },
@@ -275,8 +288,41 @@ describe('ConfigCascadeResolver', () => {
 
       const result = await resolver.resolveOverrides('user-123', 'personality-456');
 
-      expect(result.showModelFooter).toBe(false);
-      expect(result.sources.showModelFooter).toBe('user-default');
+      expect(result.footerStyle).toBe('off');
+      expect(result.sources.footerStyle).toBe('user-default');
+    });
+
+    it('cascade: an explicit legacy true on the user tier overrides a lower tier footerStyle off', async () => {
+      // The normalizer maps a stored legacy boolean per tier BEFORE the
+      // cascade merge, so an explicit `showModelFooter: true` becomes
+      // footerStyle 'compact' and still wins over the admin tier's 'off',
+      // exactly as the pre-migration boolean did.
+      mockPrisma.adminSettings.findUnique.mockResolvedValue({
+        configDefaults: { footerStyle: 'off' },
+      });
+      mockPrisma.user.findFirst.mockResolvedValue({
+        id: 'internal-id',
+        configDefaults: { showModelFooter: true },
+        personalityConfigs: [],
+      });
+
+      const result = await resolver.resolveOverrides('user-123', 'personality-456');
+
+      expect(result.footerStyle).toBe('compact');
+      expect(result.sources.footerStyle).toBe('user-default');
+    });
+
+    it('resolves footerStyle per character: user-personality wins over user-default', async () => {
+      mockPrisma.user.findFirst.mockResolvedValue({
+        id: 'internal-id',
+        configDefaults: { footerStyle: 'off' },
+        personalityConfigs: [{ configOverrides: { footerStyle: 'words' } }],
+      });
+
+      const result = await resolver.resolveOverrides('user-123', 'personality-456');
+
+      expect(result.footerStyle).toBe('words');
+      expect(result.sources.footerStyle).toBe('user-personality');
     });
 
     it('should handle DB error gracefully (channel tier)', async () => {

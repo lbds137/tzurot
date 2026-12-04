@@ -16,6 +16,7 @@
  */
 
 import { type QuotaFallbackCategoryValue } from '@tzurot/common-types/constants/error';
+import { type FooterStyle } from '@tzurot/common-types/constants/footerVocabulary';
 import { type LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
 
 export interface ResultMetadataPassthrough {
@@ -36,7 +37,9 @@ export interface ResultMetadataPassthrough {
   isGuestMode?: boolean;
   freshModeEnabled?: boolean;
   incognitoModeActive?: boolean;
-  showModelFooter?: boolean;
+  footerStyle?: FooterStyle;
+  /** Error turns only: the failure the footer's `Failed:` line names. */
+  failure?: { category: string; referenceId?: string };
   ttsAudioKey?: string;
   ttsAudioContentType?: string;
   ttsNotices?: string[];
@@ -58,7 +61,7 @@ export function buildResultMetadataPassthrough(
     isGuestMode: result.metadata?.isGuestMode,
     freshModeEnabled: result.metadata?.freshModeEnabled,
     incognitoModeActive: result.metadata?.incognitoModeActive,
-    showModelFooter: result.metadata?.showModelFooter,
+    footerStyle: result.metadata?.footerStyle,
     ttsAudioKey: result.metadata?.ttsAudioKey,
     ttsAudioContentType: result.metadata?.ttsAudioContentType,
     ttsNotices: result.metadata?.ttsNotices,
@@ -70,6 +73,11 @@ export type ErrorResultMetadataPassthrough = Omit<
   'routedModel' | 'ttsAudioKey' | 'ttsAudioContentType' | 'ttsNotices'
 >;
 
+/**
+ * The error-path subset, plus `failure` from the result's `errorInfo`, which
+ * the footer renders as `Failed: <reason> · ref <id>`. Only this builder sets
+ * `failure`: a success result has no error to name.
+ */
 export function buildErrorResultMetadataPassthrough(
   result: LLMGenerationResult
 ): ErrorResultMetadataPassthrough {
@@ -80,5 +88,8 @@ export function buildErrorResultMetadataPassthrough(
     ttsNotices: _ttsNotices,
     ...rest
   } = buildResultMetadataPassthrough(result);
-  return rest;
+  const errorInfo = result.errorInfo;
+  return errorInfo === undefined
+    ? rest
+    : { ...rest, failure: { category: errorInfo.category, referenceId: errorInfo.referenceId } };
 }

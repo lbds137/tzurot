@@ -22,6 +22,7 @@ import { INTERVALS } from '@tzurot/common-types/constants/timing';
 import { ADMIN_SETTINGS_SINGLETON_ID } from '@tzurot/common-types/schemas/api/adminSettings';
 import {
   ConfigOverridesSchema,
+  normalizeLegacyConfigOverrides,
   HARDCODED_CONFIG_DEFAULTS,
   type ConfigOverrides,
   type ConfigOverrideSource,
@@ -230,7 +231,8 @@ export class ConfigCascadeResolver {
    * Returns parsed config or null if invalid.
    */
   private validateJsonb(value: unknown, tierName: string): ConfigOverrides | null {
-    const result = ConfigOverridesSchema.safeParse(value);
+    // Map the retired showModelFooter boolean before the parse strips it.
+    const result = ConfigOverridesSchema.safeParse(normalizeLegacyConfigOverrides(value));
     if (!result.success) {
       logger.warn(
         { tier: tierName, errors: result.error.issues },
@@ -287,7 +289,7 @@ export class ConfigCascadeResolver {
         values.sameChannelRenderMode as ResolvedConfigOverrides['sameChannelRenderMode'],
       sameChannelVerbatimExchanges: values.sameChannelVerbatimExchanges as number,
       shareLtmAcrossPersonalities: values.shareLtmAcrossPersonalities as boolean,
-      showModelFooter: values.showModelFooter as boolean,
+      footerStyle: values.footerStyle as ResolvedConfigOverrides['footerStyle'],
       voiceResponseMode: values.voiceResponseMode as 'always' | 'voice-only' | 'never',
       voiceTranscriptionEnabled: values.voiceTranscriptionEnabled as boolean,
       shareHistoryAcrossPersonalities:

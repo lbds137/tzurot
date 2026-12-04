@@ -54,7 +54,7 @@ describe('mapSettingToApiUpdate', () => {
   });
 
   describe('crossChannelHistoryEnabled', () => {
-    it('should map boolean value', () => {
+    it('should map an enum value', () => {
       expect(mapSettingToApiUpdate('crossChannelHistoryEnabled', true)).toEqual({
         crossChannelHistoryEnabled: true,
       });
@@ -96,7 +96,7 @@ describe('mapSettingToApiUpdate', () => {
   });
 
   describe('shareLtmAcrossPersonalities', () => {
-    it('should map boolean value', () => {
+    it('should map an enum value', () => {
       expect(mapSettingToApiUpdate('shareLtmAcrossPersonalities', false)).toEqual({
         shareLtmAcrossPersonalities: false,
       });
@@ -131,16 +131,16 @@ describe('mapSettingToApiUpdate', () => {
     });
   });
 
-  describe('showModelFooter', () => {
-    it('should map boolean value', () => {
-      expect(mapSettingToApiUpdate('showModelFooter', false)).toEqual({
-        showModelFooter: false,
+  describe('footerStyle', () => {
+    it('should map an enum value', () => {
+      expect(mapSettingToApiUpdate('footerStyle', 'off')).toEqual({
+        footerStyle: 'off',
       });
     });
 
     it('should map null (auto/clear)', () => {
-      expect(mapSettingToApiUpdate('showModelFooter', null)).toEqual({
-        showModelFooter: null,
+      expect(mapSettingToApiUpdate('footerStyle', null)).toEqual({
+        footerStyle: null,
       });
     });
   });
@@ -163,10 +163,10 @@ describe('mapSettingToApiUpdate', () => {
 
 describe('buildClearBody', () => {
   it('merges each setting id its own null mapping into one body', () => {
-    expect(buildClearBody(['maxMessages', 'maxAge', 'showModelFooter'])).toEqual({
+    expect(buildClearBody(['maxMessages', 'maxAge', 'footerStyle'])).toEqual({
       maxMessages: null,
       maxAge: null,
-      showModelFooter: null,
+      footerStyle: null,
     });
   });
 

@@ -11,7 +11,6 @@ import {
   isFreeModel,
   isFreeModelForUser,
   isRouterAliasModel,
-  GUEST_MODE,
   buildModelInfoUrl,
   isZaiCodingPlanModel,
   isAnthropicFamilyModelId,
@@ -93,12 +92,6 @@ describe('MODEL_SLOT_LABELS', () => {
       expect(typeof label).toBe('string');
       expect(label.length).toBeGreaterThan(0);
     }
-  });
-});
-
-describe('GUEST_MODE', () => {
-  it('should have a footer message', () => {
-    expect(GUEST_MODE.FOOTER_MESSAGE).toContain('free');
   });
 });
 

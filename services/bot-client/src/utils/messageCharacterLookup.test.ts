@@ -5,7 +5,6 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { MessageContextMenuCommandInteraction } from 'discord.js';
-import { BOT_FOOTER_TEXT } from '@tzurot/common-types/constants/discord';
 import { CATALOG } from '../ux/catalog/catalog.js';
 import { renderSpec } from '../ux/render/render.js';
 import type { lookupPersonalityFromMessage } from './gatewayServiceCalls.js';
@@ -29,10 +28,22 @@ beforeEach(() => {
 
 describe('footerIsIncognito', () => {
   it('returns true when the message content carries the incognito footer line', () => {
-    const content = `Hello there!\n-# ${BOT_FOOTER_TEXT.INCOGNITO_MODE}`;
+    const content = `Hello there!\n-# 👻 Incognito Mode • Memories not being saved`;
     expect(footerIsIncognito(content)).toBe(true);
     // Second consecutive call pins that /g lastIndex state is not shared.
     expect(footerIsIncognito(content)).toBe(true);
+  });
+
+  it.each([
+    ['compact model line', '-# Model: [claude-haiku-4.5](<https://x.example/m>) · 🌱 👻'],
+    ['words model line', '-# Model: [claude-haiku-4.5](<https://x.example/m>) · incognito'],
+    ['mode-only line', '-# Mode: 👻'],
+  ])('returns true for the incognito tag on a %s', (_label, footer) => {
+    expect(footerIsIncognito(`Hello there!\n${footer}`)).toBe(true);
+  });
+
+  it('returns false for a current footer without the incognito tag', () => {
+    expect(footerIsIncognito('Hello there!\n-# Mode: 🌱 📍')).toBe(false);
   });
 
   it('returns false when the message content has no incognito footer', () => {
@@ -123,7 +134,7 @@ describe('resolveMessageCharacter', () => {
 
     const result = await resolveMessageCharacter({
       id: '123456789012345678',
-      content: `Legacy reply\n-# ${BOT_FOOTER_TEXT.INCOGNITO_MODE}`,
+      content: `Legacy reply\n-# 👻 Incognito Mode • Memories not being saved`,
     });
 
     expect(result).toEqual({
@@ -145,7 +156,7 @@ describe('resolveMessageCharacter', () => {
 
     const result = await resolveMessageCharacter({
       id: '123456789012345678',
-      content: `Quoted footer\n-# ${BOT_FOOTER_TEXT.INCOGNITO_MODE}`,
+      content: `Quoted footer\n-# 👻 Incognito Mode • Memories not being saved`,
     });
 
     expect(result).toEqual({

@@ -6,6 +6,7 @@
 
 import { z } from 'zod';
 import { incognitoKindSchema } from './message.js';
+import { FOOTER_STYLES } from '../../constants/footerVocabulary.js';
 import {
   ApiErrorType,
   ApiErrorCategory,
@@ -185,8 +186,8 @@ const generationPayloadSchema = z.object({
       rerollMemory: rerollMemoryReportSchema.optional(),
       /** Reason processing was skipped (e.g., 'idempotency_check_failed') */
       skipReason: z.string().optional(),
-      /** Whether to show the model footer on the response (from config cascade) */
-      showModelFooter: z.boolean().optional(),
+      /** Resolved response footer style (from config cascade) */
+      footerStyle: z.enum(FOOTER_STYLES).optional(),
       /** Redis key for TTS audio buffer (format: tts-audio:{jobId}) */
       ttsAudioKey: z.string().optional(),
       /** MIME type of TTS audio — determines Discord file extension (.wav or .mp3).

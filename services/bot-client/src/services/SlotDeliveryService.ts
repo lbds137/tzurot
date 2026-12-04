@@ -35,6 +35,7 @@ import { createLogger } from '@tzurot/common-types/utils/logger';
 import type { DiscordResponseSender } from './DiscordResponseSender.js';
 import type { ConversationPersistence } from './ConversationPersistence.js';
 import { updateDiagnosticResponseIds } from '../utils/gatewayServiceCalls.js';
+import { stripFooterCarriedSpoiler } from '../utils/buildErrorContent.js';
 import {
   settleErrorPathTurn,
   type PartialDeliveryError,
@@ -351,7 +352,8 @@ export class SlotDeliveryService {
   ): Promise<string[] | null> {
     try {
       const sendResult = await this.responseSender.sendResponse({
-        content: errorContent,
+        // The footer's Failed line carries the reference id.
+        content: stripFooterCarriedSpoiler(errorContent, result),
         personality: slot.personality,
         channel: slot.channel,
         guildId: slot.guildId,

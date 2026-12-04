@@ -96,10 +96,10 @@ const createTestSession = (
       source: 'hardcoded',
       parentValue: 20,
     },
-    showModelFooter: {
+    footerStyle: {
       localValue: null,
       hasLocalOverride: false,
-      effectiveValue: true,
+      effectiveValue: 'compact',
       source: 'hardcoded',
       parentValue: true,
     },

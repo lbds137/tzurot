@@ -1,7 +1,7 @@
 ---
 name: tzurot-testing
 description: 'Testing procedures. Invoke with /tzurot-testing for test execution, coverage audits, and debugging test failures.'
-lastUpdated: '2026-12-03'
+lastUpdated: '2026-12-04'
 ---
 
 # Testing Procedures
@@ -324,7 +324,7 @@ complete, self-contained instruction with all five parts:
    new path). Name the reset step if one is needed.
 4. **Expected observable** — exactly what the user should see if it works, and
    what failure looks like. Verify the expectation against the CODE
-   (`buildModelFooterText`, not a persona's in-character explanation) before
+   (`buildFooterLines`, not a persona's in-character explanation) before
    stating it.
 5. **How to report** — screenshot, paste, or a simple pass/fail.
 

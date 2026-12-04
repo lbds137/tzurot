@@ -913,11 +913,6 @@ export const GUEST_MODE = {
    * Models ending with this suffix are free to use
    */
   FREE_MODEL_SUFFIX: ':free',
-
-  /**
-   * Message footer for guest mode responses
-   */
-  FOOTER_MESSAGE: '🆓 Using free model (no API key required)',
 } as const;
 
 /**

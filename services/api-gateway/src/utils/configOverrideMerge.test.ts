@@ -2,6 +2,19 @@ import { describe, it, expect } from 'vitest';
 import { mergeConfigOverrides } from './configOverrideMerge.js';
 
 describe('mergeConfigOverrides', () => {
+  it('migrates a stored legacy showModelFooter onto footerStyle on write', () => {
+    expect(mergeConfigOverrides({ showModelFooter: false }, { maxMessages: 5 })).toEqual({
+      footerStyle: 'off',
+      maxMessages: 5,
+    });
+  });
+
+  it('clearing footerStyle does not resurrect a stored legacy off', () => {
+    expect(
+      mergeConfigOverrides({ showModelFooter: false, footerStyle: 'words' }, { footerStyle: null })
+    ).toBeNull();
+  });
+
   it('should merge valid input with empty existing', () => {
     const result = mergeConfigOverrides(null, { maxMessages: 25 });
     expect(result).toEqual({ maxMessages: 25 });

@@ -12,7 +12,7 @@ import { stripErrorSpoiler } from '@tzurot/common-types/constants/error';
 import { type MaintenanceFlag } from '@tzurot/common-types/services/MaintenanceFlag';
 import { type LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
 import { createLogger } from '@tzurot/common-types/utils/logger';
-import { buildErrorContent } from '../utils/buildErrorContent.js';
+import { buildErrorContent, stripFooterCarriedSpoiler } from '../utils/buildErrorContent.js';
 import {
   reportDeliveryFailure,
   reportJobError,
@@ -475,7 +475,8 @@ export class MessageHandler {
     let errorChunkIds: string[] | null = null;
     try {
       ({ chunkMessageIds: errorChunkIds } = await this.responseSender.sendResponse({
-        content: errorContent,
+        // The footer's Failed line carries the reference id.
+        content: stripFooterCarriedSpoiler(errorContent, result),
         personality,
         channel,
         guildId,

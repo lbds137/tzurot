@@ -303,6 +303,36 @@ describe('SlotDeliveryService', () => {
       expect(persistence.saveAssistantMessage).toHaveBeenCalled();
     });
 
+    it('moves the reference id from the body spoiler into the footer failure', async () => {
+      const failResult = {
+        requestId: 'req-1',
+        success: false,
+        errorInfo: {
+          type: 'permanent',
+          category: 'credit_exhaustion',
+          userMessage: 'u',
+          technicalMessage: 't',
+          referenceId: 'a1b2c3',
+          shouldRetry: false,
+        },
+        metadata: { modelUsed: 'glm-4.7' },
+      } as LLMGenerationResult;
+      const slot = buildSlotContext();
+
+      await service.deliverError(
+        'Out of credit. ||*(error: credit exhaustion; ref: a1b2c3)*||',
+        failResult,
+        slot
+      );
+
+      expect(responseSender.sendResponse).toHaveBeenCalledWith(
+        expect.objectContaining({
+          content: 'Out of credit.',
+          failure: { category: 'credit_exhaustion', referenceId: 'a1b2c3' },
+        })
+      );
+    });
+
     it('forwards a served provider swap on the error path so the footer renders the route chain', async () => {
       const failResult = {
         requestId: 'req-1',

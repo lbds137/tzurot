@@ -11,10 +11,14 @@
 import { z } from 'zod';
 import { AI_DEFAULTS } from '../../constants/ai.js';
 import { VOICE_RESPONSE_MODES, type VoiceResponseMode } from '../../constants/voice.js';
+import { FOOTER_STYLES, type FooterStyle } from '../../constants/footerVocabulary.js';
 
 // ============================================================================
 // Config Overrides Schema (JSONB column shape)
 // ============================================================================
+
+/** One footer style value, validated. */
+export const FooterStyleSchema = z.enum(FOOTER_STYLES);
 
 /**
  * Schema for JSONB config override columns.
@@ -66,8 +70,10 @@ export const ConfigOverridesSchema = z
     sameChannelVerbatimExchanges: z.number().int().min(1).max(50).optional(),
     /** Share long-term memories across all personalities (migrated from Persona column) */
     shareLtmAcrossPersonalities: z.boolean().optional(),
-    /** Whether to show the model indicator footer on AI responses */
-    showModelFooter: z.boolean().optional(),
+    /** Response footer style: 'compact' (default; mode tags as emoji), 'words' (every tag
+     * spelled out), 'off' (model line hidden; fallback/failure/mode notices still shown).
+     * Replaces the stored legacy boolean `showModelFooter` — see normalizeLegacyConfigOverrides. */
+    footerStyle: FooterStyleSchema.optional(),
     /** Voice response mode: 'always' = every response, 'voice-only' = when user sends voice, 'never' = disabled */
     voiceResponseMode: z.enum(VOICE_RESPONSE_MODES).optional(),
     /** Whether to auto-transcribe voice messages (runtime control; VOICE_ENGINE_URL remains infrastructure config) */
@@ -85,6 +91,40 @@ export const ConfigOverridesSchema = z
   .strip();
 
 export type ConfigOverrides = z.infer<typeof ConfigOverridesSchema>;
+
+/** The stored key `footerStyle` replaced. Read only by {@link normalizeLegacyConfigOverrides}. */
+const LEGACY_SHOW_MODEL_FOOTER_KEY = 'showModelFooter';
+
+/**
+ * Map the retired `showModelFooter` boolean in a stored tier onto
+ * `footerStyle`, BEFORE the value is parsed: `ConfigOverridesSchema` strips
+ * unknown keys, so a stored legacy boolean would otherwise vanish at the
+ * parse and silently fall through to the default.
+ *
+ * Per tier: `false` → `'off'`, `true` → `'compact'` (an explicit legacy
+ * `true` still overrides a lower tier's `false`, as it did), absent → absent
+ * (inherit). A `footerStyle` already on the tier wins over the legacy key.
+ * The legacy key is always removed from the result. Non-object input is
+ * returned unchanged so the caller's own validation judges it.
+ *
+ * Call it on every raw JSONB read of a cascade tier: the cascade resolver,
+ * the gateway's tier parsers, the merge's `existing` side (so a write
+ * migrates the stored row), and the transcribe route's direct read.
+ */
+export function normalizeLegacyConfigOverrides(raw: unknown): unknown {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    return raw;
+  }
+  const record = raw as Record<string, unknown>;
+  if (!(LEGACY_SHOW_MODEL_FOOTER_KEY in record)) {
+    return raw;
+  }
+  const { [LEGACY_SHOW_MODEL_FOOTER_KEY]: legacy, ...rest } = record;
+  if (rest.footerStyle === undefined && typeof legacy === 'boolean') {
+    rest.footerStyle = legacy ? 'compact' : 'off';
+  }
+  return rest;
+}
 
 /** The `shareHistoryAcrossPersonalities` enum values, as a standalone type. */
 export type ShareHistoryAcrossPersonalitiesMode = NonNullable<
@@ -191,7 +231,7 @@ export const HARDCODED_CONFIG_DEFAULTS: {
   readonly sameChannelRenderMode: 'both';
   readonly sameChannelVerbatimExchanges: 10;
   readonly shareLtmAcrossPersonalities: false;
-  readonly showModelFooter: true;
+  readonly footerStyle: 'compact';
   readonly voiceResponseMode: 'always';
   readonly voiceTranscriptionEnabled: true;
   readonly shareHistoryAcrossPersonalities: 'always';
@@ -207,7 +247,7 @@ export const HARDCODED_CONFIG_DEFAULTS: {
   sameChannelRenderMode: 'both',
   sameChannelVerbatimExchanges: 10,
   shareLtmAcrossPersonalities: false,
-  showModelFooter: true,
+  footerStyle: 'compact',
   voiceResponseMode: 'always',
   voiceTranscriptionEnabled: true,
   shareHistoryAcrossPersonalities: 'always',
@@ -244,7 +284,7 @@ export interface ResolvedConfigOverrides {
   sameChannelRenderMode: SameChannelRenderMode;
   sameChannelVerbatimExchanges: number;
   shareLtmAcrossPersonalities: boolean;
-  showModelFooter: boolean;
+  footerStyle: FooterStyle;
   voiceResponseMode: VoiceResponseMode;
   voiceTranscriptionEnabled: boolean;
   shareHistoryAcrossPersonalities: ShareHistoryAcrossPersonalitiesMode;
@@ -290,7 +330,7 @@ export const CONFIG_OVERRIDES_KEYS = [
   'sameChannelRenderMode',
   'sameChannelVerbatimExchanges',
   'shareLtmAcrossPersonalities',
-  'showModelFooter',
+  'footerStyle',
   'voiceResponseMode',
   'voiceTranscriptionEnabled',
   'shareHistoryAcrossPersonalities',

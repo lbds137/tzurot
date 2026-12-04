@@ -210,14 +210,20 @@ export const MEMORY_SETTINGS: SettingDefinition[] = [
  */
 export const DISPLAY_SETTINGS: SettingDefinition[] = [
   {
-    id: 'showModelFooter',
-    label: 'Model Footer',
+    id: 'footerStyle',
+    label: 'Footer Style',
     emoji: '🏷️',
     description:
-      'Show the model indicator line (e.g., "Model: [claude-sonnet-4](…)") at the bottom of AI responses. ' +
-      'Disabling hides the model line but other indicators (guest mode, fresh mode, incognito) still appear.',
-    type: SettingType.TRI_STATE,
-    helpText: 'When disabled, the model name is hidden from responses',
+      'How the footer under AI responses reads. "Compact" shows the model with modes as emoji ' +
+      '(🌱 fresh, 👻 incognito, 📍 auto-reply, 🆓 free, ⏰ late), "Words" spells every tag out, ' +
+      '"Off" hides the model line; the transcript attribution on voice messages drops only when Off is your default. ' +
+      'Fallback and failure notices show in every style.',
+    type: SettingType.ENUM,
+    choices: [
+      { value: 'compact', label: 'Compact', emoji: '🔣' },
+      { value: 'words', label: 'Words', emoji: '🔤' },
+      { value: 'off', label: 'Off', emoji: '🚫' },
+    ],
   },
 ];
 

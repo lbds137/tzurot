@@ -17,7 +17,7 @@ const { mockResolveOverrides, mockResolveConfig } = vi.hoisted(() => ({
     memoryLimit: 20,
     crossChannelHistoryEnabled: false,
     shareLtmAcrossPersonalities: false,
-    showModelFooter: true,
+    footerStyle: 'compact',
     sources: {
       maxMessages: 'hardcoded' as const,
       maxAge: 'hardcoded' as const,
@@ -26,7 +26,7 @@ const { mockResolveOverrides, mockResolveConfig } = vi.hoisted(() => ({
       memoryLimit: 'hardcoded' as const,
       crossChannelHistoryEnabled: 'hardcoded' as const,
       shareLtmAcrossPersonalities: 'hardcoded' as const,
-      showModelFooter: 'hardcoded' as const,
+      footerStyle: 'hardcoded' as const,
     },
   }),
   mockResolveConfig: vi.fn().mockResolvedValue({

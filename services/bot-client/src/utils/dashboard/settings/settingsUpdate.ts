@@ -41,7 +41,7 @@ const SETTING_FIELDS = [
   'shareHistoryAcrossPersonalities',
   'memoryScoreThreshold',
   'memoryLimit',
-  'showModelFooter',
+  'footerStyle',
   'voiceResponseMode',
   'voiceTranscriptionEnabled',
 ] as const;

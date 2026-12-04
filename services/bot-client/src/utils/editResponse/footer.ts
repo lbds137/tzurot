@@ -7,6 +7,7 @@
  */
 
 import { BOT_FOOTER_PATTERNS } from '@tzurot/common-types/constants/discord';
+import { FOOTER_LABELS } from '@tzurot/common-types/constants/footerVocabulary';
 
 type FooterKey = keyof typeof BOT_FOOTER_PATTERNS;
 
@@ -28,22 +29,32 @@ const FOOTER_KINDS: readonly { key: FooterKey; matcher: RegExp }[] = (
 /**
  * Position of each footer kind in the footer the sender emits
  * (`buildResponseFooter` in `services/responseFooter.ts`): the model line or,
- * when there is none, the auto-response line; then the piggyback note, guest,
- * fresh and incognito lines. The record type makes a new `BOT_FOOTER_PATTERNS`
- * key fail to compile until it is ranked here.
+ * when it is hidden, the mode line; then the one notice line (fallback or
+ * failure); then the owner-only collapsed voice notice. The record type makes
+ * a new `BOT_FOOTER_PATTERNS` key fail to compile until it is ranked here.
  *
- * Kinds the sender never emits as a footer line (the pre-rename focus-mode
- * line and the transcription attribution) rank last.
+ * The collapsed voice notice is normally intercepted by the TTS-notice prefix
+ * check before any kind lookup, so its rank is compile-completeness only.
+ *
+ * Kinds the sender no longer emits (the legacy line formats channel history
+ * still holds, and the transcription attributions) rank after, in their old
+ * sender order, so an edit of an old reply keeps its footer as it was.
  */
 const SENDER_RANK: Record<FooterKey, number> = {
   MODEL: 0,
-  AUTO_RESPONSE: 1,
-  PIGGYBACK_NOTE: 2,
-  GUEST_MODE: 3,
-  FRESH_MODE: 4,
-  INCOGNITO_MODE: 5,
-  LEGACY_FOCUS_MODE: 6,
-  TRANSCRIBED: 7,
+  MODE: 1,
+  FALLBACK: 2,
+  FAILED: 3,
+  VOICE_NOTICES: 4,
+  AUTO_RESPONSE: 5,
+  PIGGYBACK_NOTE: 6,
+  GUEST_MODE: 7,
+  FRESH_MODE: 8,
+  INCOGNITO_MODE: 9,
+  LEGACY_FOCUS_MODE: 10,
+  LEGACY_LATE_NOTICE: 11,
+  TRANSCRIPT: 12,
+  TRANSCRIBED: 13,
 };
 
 function matchesFooter(matcher: RegExp, line: string): boolean {
@@ -55,17 +66,34 @@ function isFooterLine(line: string): boolean {
 }
 
 /**
- * Prefix of the owner-only TTS notice lines the sender appends after the footer
- * (`buildOwnerOnlyTtsNoticeLines` in `services/responseFooter.ts`). The notice
- * text is free-form, so only the prefix identifies it. The sender does not
- * guarantee a footer line above a notice (a reply with no model line and no mode
- * badges emits notices alone), so a `-# ⚠️ ` line is footer only from the first
- * real footer line of its run onward (see `trailingFooterRunStart`).
+ * Prefix of the current owner-only voice notice the sender appends after the
+ * footer (`buildOwnerOnlyVoiceLine` in `services/responseFooter.ts`). The
+ * notice text is free-form, so only the prefix identifies it.
  */
-const TTS_NOTICE_PREFIX = '-# ⚠️ ';
+const VOICE_NOTICE_PREFIX = `-# ${FOOTER_LABELS.voice}: `;
+
+/**
+ * Prefixes of the owner-only TTS notice lines the sender appends after the
+ * footer: the current `-# Voice: ` line and the older `-# ⚠️ ` line still in
+ * history. The sender does not guarantee a footer line above a notice (a reply
+ * with no model line and no mode tags emits the notice alone). A legacy `-# ⚠️ `
+ * line is footer only from the first real footer line of its run onward; a
+ * `-# Voice: ` line anchors a run on its own, like the collapsed count does
+ * (see `trailingFooterRunStart`).
+ */
+const TTS_NOTICE_PREFIXES: readonly string[] = [VOICE_NOTICE_PREFIX, '-# ⚠️ '];
 
 function isTtsNoticeLine(line: string): boolean {
-  return line.startsWith(TTS_NOTICE_PREFIX);
+  return TTS_NOTICE_PREFIXES.some(prefix => line.startsWith(prefix));
+}
+
+/**
+ * Any current-format `-# Voice: ` line — a single free-form notice counts as a
+ * footer line exactly like the collapsed `-# Voice: N notices · /inspect` one,
+ * so both strip out of an edited reply instead of re-sending as reply text.
+ */
+function isVoiceNoticeLine(line: string): boolean {
+  return line.startsWith(VOICE_NOTICE_PREFIX);
 }
 
 function isFooterOrTtsNoticeLine(line: string): boolean {
@@ -76,9 +104,10 @@ function isFooterOrTtsNoticeLine(line: string): boolean {
  * Index of the first line of the trailing footer run that ends at `end` (exclusive).
  *
  * The run is the maximal block of footer or TTS-notice lines walking back from
- * `end`, then advanced to its first real footer line: `-# ⚠️ ` lines before that
- * line are reply text (model-written), not footer. A run with no real footer
- * line returns `end`, meaning there is no footer.
+ * `end`, then advanced to its first real footer line — any footer kind, or a
+ * `-# Voice: ` notice line, which anchors the run on its own. Legacy `-# ⚠️ `
+ * notice lines before that line are reply text (model-written), not footer. A
+ * run with no real footer line returns `end`, meaning there is no footer.
  */
 function trailingFooterRunStart(lines: readonly string[], end: number): number {
   let start = end;
@@ -86,7 +115,7 @@ function trailingFooterRunStart(lines: readonly string[], end: number): number {
     start--;
   }
   for (let index = start; index < end; index++) {
-    if (isFooterLine(lines[index])) {
+    if (isFooterLine(lines[index]) || isVoiceNoticeLine(lines[index])) {
       return index;
     }
   }
@@ -194,20 +223,24 @@ function stripTrailingFooterRun(text: string): string {
  * as-is.
  *
  * Each run is the trailing footer and TTS-notice lines (trailing blank lines
- * skipped), counted as footer only from its first real footer line onward. So
- * `-# ⚠️ ` lines above the first real footer line are reply text and kept, and
- * a run with no real footer line at all is reply text entirely. The strip
- * repeats while the result keeps changing, so footer copies split by blank
- * lines all go.
+ * skipped), counted as footer from its first real footer line onward — any
+ * footer kind, or a `-# Voice: ` notice line, which anchors the run on its
+ * own. So legacy `-# ⚠️ ` notice lines above the first real footer line are
+ * reply text and kept, and a run with only `-# ⚠️ ` lines is reply text
+ * entirely. The strip repeats while the result keeps changing, so footer
+ * copies split by blank lines all go.
  *
  * Only the blank lines between the reply and the footer are dropped. Whitespace
  * on the reply's last real line is kept, because text is stored as typed; the
  * one exception is a CRLF separator's `\r` at the cut, which is dropped.
  *
- * Known limit: a notice-only block separated by blank lines — whether at the
+ * Known limit: a `-# ⚠️ `-only block separated by blank lines — whether at the
  * end or between footer copies (`Reply\n<model>\n\n-# ⚠️ notice` or
  * `Reply\n<model>\n\n-# ⚠️ notice\n\n<model>`) — stops the strip at that block,
- * because a run with no real footer line is reply text.
+ * because a run with no real footer line is reply text. The deliberate
+ * asymmetry: a model-written `-# Voice: …` line does NOT share this limit — it
+ * anchors a footer run on its own (like the collapsed count), so a reply that
+ * legitimately ends with one loses it on the edit.
  */
 export function stripTrailingFooter(text: string): string {
   let current = text;
@@ -221,8 +254,8 @@ export function stripTrailingFooter(text: string): string {
 
 /**
  * True when `stripTrailingFooter` would change the text, i.e. the text ends in
- * a footer run containing at least one real footer line. A run of only `-# ⚠️ `
- * notice lines does not count.
+ * a footer run containing at least one real footer line (a `-# Voice: ` notice
+ * line counts). A run of only legacy `-# ⚠️ ` notice lines does not count.
  */
 export function endsInFooter(text: string): boolean {
   return stripTrailingFooter(text) !== text;

@@ -920,8 +920,8 @@ describe('MessageHandler', () => {
       expect(disposition).toBe('delivered');
       expect(mockResponseSender.sendResponse).toHaveBeenCalledTimes(1);
       const opts = mockResponseSender.sendResponse.mock.calls[0][0];
-      expect(opts.content).toContain('took longer than expected');
-      expect(opts.content).toContain('The real reply that arrived late');
+      expect(opts.isLateReply).toBe(true);
+      expect(opts.content).toBe('The real reply that arrived late');
       expect(opts.personality.slug).toBe('lila');
       // Handler no longer confirms; only deliverJobResult does, on 'delivered'.
       expect(mockGatewayClient.confirmDelivery).not.toHaveBeenCalled();
