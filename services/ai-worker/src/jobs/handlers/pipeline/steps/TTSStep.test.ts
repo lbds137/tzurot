@@ -124,7 +124,7 @@ function createContext(overrides?: Partial<GenerationContext>): GenerationContex
     configOverrides: {
       voiceResponseMode: 'always',
       voiceTranscriptionEnabled: true,
-      showModelFooter: true,
+      footerStyle: 'compact',
       shareLtmAcrossPersonalities: false,
     } as GenerationContext['configOverrides'],
     auth: {

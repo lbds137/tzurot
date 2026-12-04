@@ -1,0 +1,314 @@
+/**
+ * Response footer builder.
+ *
+ * Composes the `-#` subtext lines under a character reply from the reply's
+ * result metadata and the user's footer style. Two kinds of line:
+ *
+ * - **Line 1** — `Model: [<served>](<url>) · <tags>`, or `Mode: <tags>` when
+ *   the model line is hidden (`off`, or no model known). The served model is
+ *   the one the provider reported, so a router alias names what it picked and
+ *   carries a `free router` / `auto router` tag instead.
+ * - **Line 2** — one notice: `Failed: <reason> · ref <id>` on an error turn,
+ *   else `Fallback: <reason>` on a swap, else `Fallback: <model> unavailable`
+ *   on a denied piggyback. Notices render in every style, `off` included.
+ *
+ * Every word comes from `footerVocabulary.ts`, the same tables the strip
+ * patterns in `discord.ts` are generated from.
+ */
+
+import {
+  AIProvider,
+  FREE_ROUTER_MODEL,
+  buildModelInfoUrl,
+  isFreeModel,
+  isRouterAliasModel,
+} from './ai.js';
+import { BOT_FOOTER_PATTERNS, sanitizeModelIdForDisplay } from './discord.js';
+import { type QuotaFallbackCategoryValue } from './error.js';
+import {
+  DEFAULT_FOOTER_STYLE,
+  FOOTER_BOTH_ROUTES_SUFFIX,
+  FOOTER_FAILURE_ONLY_REASON,
+  FOOTER_FALLBACK_REASON,
+  FOOTER_LABELS,
+  FOOTER_MODE_TAGS,
+  FOOTER_MODE_TAG_ORDER,
+  FOOTER_ROUTE_TAGS,
+  FOOTER_SEPARATOR,
+  FOOTER_UNAVAILABLE,
+  FOOTER_ZAI_ROUTE_PREFIX,
+  type FooterModeTag,
+  type FooterStyle,
+} from './footerVocabulary.js';
+
+/** Longest visible model name in the compact style before it is cut with `…`. */
+export const COMPACT_MODEL_NAME_MAX = 24;
+
+/** Visible-character budget for the words-style model line before tags drop. */
+export const WORDS_LINE_BUDGET = 60;
+
+/** The metadata the footer is built from. Every field is optional. */
+export interface FooterInput {
+  /** The user's resolved footer style; absent means the default. */
+  style?: FooterStyle;
+  /** Requested model (a router alias when a router picked the served model). */
+  modelUsed?: string;
+  /** Model the provider reported serving. */
+  routedModel?: string;
+  /** Provider that served the turn. */
+  providerUsed?: string;
+  /** Route a served swap left (a z.ai → OpenRouter swap carries `zai-coding`). */
+  fallbackFromProvider?: string;
+  /** Second route tried on a both-routes failure. */
+  fallbackProviderAttempted?: string;
+  /** A model swap this turn. */
+  quotaFallback?: { fromModel: string; category: QuotaFallbackCategoryValue };
+  /** The z.ai piggyback admission denied this guest turn. */
+  piggybackSkipped?: boolean;
+  /** The denied piggyback model id. */
+  piggybackModel?: string;
+  /** The turn failed: the error category and its reference id. */
+  failure?: { category: string; referenceId?: string };
+  isGuestMode?: boolean;
+  isAutoResponse?: boolean;
+  freshModeEnabled?: boolean;
+  incognitoModeActive?: boolean;
+  /** The reply was delivered after its turn had timed out. */
+  isLateReply?: boolean;
+}
+
+/** A model id as shown: sanitized, vendor prefix and `:free` suffix dropped. */
+export function footerModelName(modelId: string, style: FooterStyle): string {
+  const sanitized = sanitizeModelIdForDisplay(modelId);
+  const slash = sanitized.lastIndexOf('/');
+  let name = (slash >= 0 ? sanitized.slice(slash + 1) : sanitized).replace(/:free$/, '');
+  if (name.length === 0) {
+    name = sanitized.length > 0 ? sanitized : 'unknown';
+  }
+  if (style !== 'words' && name.length > COMPACT_MODEL_NAME_MAX) {
+    return `${name.slice(0, COMPACT_MODEL_NAME_MAX)}…`;
+  }
+  return name;
+}
+
+/** Served model and the router tag that picked it, if any. */
+function resolveServed(
+  modelUsed: string,
+  routedModel: string | undefined
+): { served: string; routerTag?: string } {
+  if (!isRouterAliasModel(modelUsed)) {
+    return { served: modelUsed };
+  }
+  if (routedModel === undefined || routedModel.length === 0 || routedModel === modelUsed) {
+    // The router's pick is unknown: name the alias itself, with no router tag.
+    return { served: modelUsed };
+  }
+  const routerTag =
+    modelUsed === FREE_ROUTER_MODEL ? FOOTER_ROUTE_TAGS.freeRouter : FOOTER_ROUTE_TAGS.autoRouter;
+  return { served: routedModel, routerTag };
+}
+
+/** The mode tags this turn carries, in render order. */
+function activeModeTags(
+  input: FooterInput,
+  served: string | undefined,
+  routerTag?: string
+): FooterModeTag[] {
+  const freeModel = served !== undefined && isFreeModel(served);
+  const freeAlias = isFreeModel(input.modelUsed ?? '');
+  const flags: Record<FooterModeTag, boolean> = {
+    // `free router` already says free; the free ROUTE discloses, but `off` hides the model line so its route tag cannot render — a free alias under the configured model keeps the tag even when the routed id is not free-suffixed.
+    free:
+      routerTag !== FOOTER_ROUTE_TAGS.freeRouter &&
+      (input.isGuestMode === true || freeModel || freeAlias),
+    fresh: input.freshModeEnabled === true,
+    incognito: input.incognitoModeActive === true,
+    late: input.isLateReply === true,
+    autoReply: input.isAutoResponse === true,
+  };
+  return FOOTER_MODE_TAG_ORDER.filter(tag => flags[tag]);
+}
+
+/** Mode tags as one segment (compact: emoji, space-joined) or segments (words). */
+function modeSegments(tags: readonly FooterModeTag[], style: FooterStyle): string[] {
+  if (tags.length === 0) {
+    return [];
+  }
+  if (style === 'words') {
+    return tags.map(tag => FOOTER_MODE_TAGS[tag].word);
+  }
+  return [tags.map(tag => FOOTER_MODE_TAGS[tag].emoji).join(' ')];
+}
+
+/** Length of a line as Discord shows it: the link markup counts only its label. */
+export function visibleFooterLength(line: string): number {
+  return line.replace(/\[([^[\]]*)\]\(<[^>]*>\)/g, '$1').length;
+}
+
+/** Words-style overflow: drop auto-reply, then late, then via z.ai, until the line fits. */
+function fitWordsLine(head: string, route: string[], tags: FooterModeTag[]): string {
+  const compose = (r: string[], t: FooterModeTag[]): string =>
+    [head, ...r, ...modeSegments(t, 'words')].join(FOOTER_SEPARATOR);
+  let currentRoute = [...route];
+  let currentTags = [...tags];
+  const drops: (() => void)[] = [
+    () => (currentTags = currentTags.filter(tag => tag !== 'autoReply')),
+    () => (currentTags = currentTags.filter(tag => tag !== 'late')),
+    () => (currentRoute = currentRoute.filter(seg => seg !== FOOTER_ROUTE_TAGS.viaZai)),
+  ];
+  let line = compose(currentRoute, currentTags);
+  for (const drop of drops) {
+    if (visibleFooterLength(line) <= WORDS_LINE_BUDGET) {
+      break;
+    }
+    drop();
+    line = compose(currentRoute, currentTags);
+  }
+  return line;
+}
+
+/** Line 1: the model line, the mode-only line, or nothing. */
+function buildFirstLine(input: FooterInput, style: FooterStyle): string | null {
+  const modelUsed = input.modelUsed;
+  const hasModel = modelUsed !== undefined && modelUsed.length > 0;
+  // The `free` tag keys off the SERVED model, so resolve it before the
+  // hidden-model branch: an `off` turn served by a `:free` model keeps the
+  // free tag on its Mode line (demotion disclosure rides the footer).
+  const resolved = hasModel ? resolveServed(modelUsed, input.routedModel) : undefined;
+  if (style === 'off' || resolved === undefined) {
+    const tags = activeModeTags(input, resolved?.served);
+    // A hidden model line renders its modes in the compact form unless words was chosen.
+    const modeStyle: FooterStyle = style === 'words' ? 'words' : 'compact';
+    return tags.length === 0
+      ? null
+      : `${FOOTER_LABELS.mode}: ${modeSegments(tags, modeStyle).join(FOOTER_SEPARATOR)}`;
+  }
+  const { served, routerTag } = resolved;
+  const url = buildModelInfoUrl(served, input.providerUsed);
+  const head = `${FOOTER_LABELS.model}: [${footerModelName(served, style)}](<${url}>)`;
+  const route: string[] = [];
+  if (input.providerUsed === (AIProvider.ZaiCoding as string)) {
+    route.push(FOOTER_ROUTE_TAGS.viaZai);
+  }
+  if (routerTag !== undefined) {
+    route.push(routerTag);
+  }
+  const tags = activeModeTags(input, served, routerTag);
+  if (style === 'words') {
+    return fitWordsLine(head, route, tags);
+  }
+  return [head, ...route, ...modeSegments(tags, style)].join(FOOTER_SEPARATOR);
+}
+
+/** Footer wording for a failure category, swap categories included. */
+export function footerFailureReason(category: string): string {
+  // Bracket lookup on these tables would resolve Object.prototype members
+  // (`'constructor'` → a function), so each table is read only through its
+  // hasOwn-checked key; anything else stays unknown.
+  const swapTable = FOOTER_FALLBACK_REASON as Record<string, string | null | undefined>;
+  const swap = Object.hasOwn(swapTable, category) ? swapTable[category] : undefined;
+  if (typeof swap === 'string') {
+    return swap;
+  }
+  const onlyTable = FOOTER_FAILURE_ONLY_REASON as Record<string, string | undefined>;
+  const only = Object.hasOwn(onlyTable, category) ? onlyTable[category] : undefined;
+  return only ?? FOOTER_FAILURE_ONLY_REASON.unknown;
+}
+
+/** Characters a reference id may carry in the footer. */
+const REF_ID_DISALLOWED = /[^A-Za-z0-9_-]/g;
+
+/**
+ * A reference id as the footer renders it: every character outside the ref
+ * alphabet removed. Empty when nothing survives. Callers rendering the ref
+ * skip it in that case, and a consumer deciding whether the footer carries
+ * the id must ask this, not the raw id (bot-client's
+ * `stripFooterCarriedSpoiler` follows the same rule).
+ */
+export function sanitizeFooterRefId(referenceId: string): string {
+  return referenceId.replace(REF_ID_DISALLOWED, '');
+}
+
+/** Line 2: one notice, or nothing. */
+function buildNoticeLine(input: FooterInput): string | null {
+  if (input.failure !== undefined) {
+    const both =
+      input.fallbackProviderAttempted !== undefined && input.fallbackProviderAttempted.length > 0
+        ? FOOTER_BOTH_ROUTES_SUFFIX
+        : '';
+    const ref = sanitizeFooterRefId(input.failure.referenceId ?? '');
+    const refPart = ref.length > 0 ? `${FOOTER_SEPARATOR}ref ${ref}` : '';
+    return `${FOOTER_LABELS.failed}: ${footerFailureReason(input.failure.category)}${both}${refPart}`;
+  }
+  const leftZai = input.fallbackFromProvider === (AIProvider.ZaiCoding as string);
+  const routePrefix = leftZai ? FOOTER_ZAI_ROUTE_PREFIX : '';
+  const reason =
+    input.quotaFallback !== undefined ? FOOTER_FALLBACK_REASON[input.quotaFallback.category] : null;
+  if (reason !== null) {
+    return `${FOOTER_LABELS.fallback}: ${routePrefix}${reason}`;
+  }
+  if (input.piggybackSkipped === true && typeof input.piggybackModel === 'string') {
+    // Notices are never truncated: the name is the news. An id that sanitizes
+    // to nothing has no news — render no line rather than `unknown unavailable`.
+    if (sanitizeModelIdForDisplay(input.piggybackModel) === '') {
+      return null;
+    }
+    return `${FOOTER_LABELS.fallback}: ${footerModelName(input.piggybackModel, 'words')} ${FOOTER_UNAVAILABLE}`;
+  }
+  if (
+    leftZai &&
+    input.quotaFallback === undefined &&
+    input.providerUsed !== undefined &&
+    input.providerUsed !== input.fallbackFromProvider
+  ) {
+    // The arm names the route left only when no reason rendered AND the
+    // served provider is known; guest_mode renders none by the settled
+    // TASK-817/826 composition.
+    return `${FOOTER_LABELS.fallback}: ${routePrefix}${FOOTER_UNAVAILABLE}`;
+  }
+  return null;
+}
+
+/**
+ * The footer lines for a reply, each WITHOUT the `-# ` prefix, in render
+ * order. Empty when nothing applies.
+ */
+export function buildFooterLines(input: FooterInput): string[] {
+  const style = input.style ?? DEFAULT_FOOTER_STYLE;
+  return [buildFirstLine(input, style), buildNoticeLine(input)].filter(
+    (line): line is string => line !== null
+  );
+}
+
+/** Whole-line, non-global copies of the two lines that carry mode tags. */
+const MODE_TAG_LINE_MATCHERS: readonly RegExp[] = [
+  BOT_FOOTER_PATTERNS.MODEL,
+  BOT_FOOTER_PATTERNS.MODE,
+].map(pattern => new RegExp(`^(?:${pattern.source})$`));
+
+/** The label and (for a model line) the link, leaving the tag tail. */
+const TAG_LINE_HEAD = /^-# [^:]+: (?:[^\n[]*→ )?(?:\[[^\]]*\]\(<[^>]*>\))?/;
+
+/**
+ * Does a rendered message's footer carry this mode tag, in either style? Reads
+ * the model line or the mode-only line; the legacy standalone mode lines
+ * (`-# 👻 Incognito Mode • …`) are the caller's to check.
+ *
+ * Route-tag values (`via z.ai`, `free router`, `auto router`) are removed
+ * before the token split, so their words never read as mode words (pinned by
+ * the route-tag negative case in the `footerHasModeTag` tests).
+ */
+export function footerHasModeTag(content: string, tag: FooterModeTag): boolean {
+  const { word, emoji } = FOOTER_MODE_TAGS[tag];
+  return content.split('\n').some(raw => {
+    const line = raw.trimEnd();
+    if (!MODE_TAG_LINE_MATCHERS.some(matcher => matcher.test(line))) {
+      return false;
+    }
+    let tail = line.replace(TAG_LINE_HEAD, '');
+    for (const routeTag of Object.values(FOOTER_ROUTE_TAGS)) {
+      tail = tail.replaceAll(routeTag, '');
+    }
+    return tail.split(/ · | /).some(token => token === word || token === emoji);
+  });
+}

@@ -180,7 +180,7 @@ describe('POST /api/internal/ai/transcribe', () => {
     );
   });
 
-  describe('?wait=true → showModelFooter resolution', () => {
+  describe('?wait=true → footerStyle resolution', () => {
     const audioAttachments = [
       { url: 'https://example.com/audio.ogg', contentType: 'audio/ogg', name: 'audio.ogg' },
     ];
@@ -201,10 +201,10 @@ describe('POST /api/internal/ai/transcribe', () => {
       return job;
     };
 
-    it('returns showModelFooter=true when the user opted in (or default)', async () => {
+    it('returns the stored footerStyle for the user', async () => {
       buildJob();
       (prisma.user.findFirst as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
-        configDefaults: { showModelFooter: true },
+        configDefaults: { footerStyle: 'words' },
       });
 
       const response = await request(app)
@@ -212,14 +212,14 @@ describe('POST /api/internal/ai/transcribe', () => {
         .send({ attachments: audioAttachments, userId: '111222333' });
 
       expect(response.status).toBe(200);
-      expect(response.body.result.showModelFooter).toBe(true);
+      expect(response.body.result.footerStyle).toBe('words');
       expect(prisma.user.findFirst).toHaveBeenCalledWith({
         where: { discordId: '111222333' },
         select: { configDefaults: true },
       });
     });
 
-    it('returns showModelFooter=false when the user explicitly opted out', async () => {
+    it('maps a stored legacy showModelFooter false to footerStyle off', async () => {
       buildJob();
       (prisma.user.findFirst as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
         configDefaults: { showModelFooter: false },
@@ -229,10 +229,10 @@ describe('POST /api/internal/ai/transcribe', () => {
         .post('/transcribe?wait=true')
         .send({ attachments: audioAttachments, userId: '111222333' });
 
-      expect(response.body.result.showModelFooter).toBe(false);
+      expect(response.body.result.footerStyle).toBe('off');
     });
 
-    it('returns showModelFooter=true when no user row matches the Discord ID (hardcoded fallback)', async () => {
+    it('returns the default footerStyle when no user row matches the Discord ID (hardcoded fallback)', async () => {
       buildJob();
       // findFirst returning null → no user row found; falls back to default (true)
       (prisma.user.findFirst as ReturnType<typeof vi.fn>).mockResolvedValueOnce(null);
@@ -241,21 +241,21 @@ describe('POST /api/internal/ai/transcribe', () => {
         .post('/transcribe?wait=true')
         .send({ attachments: audioAttachments, userId: '111222333' });
 
-      expect(response.body.result.showModelFooter).toBe(true);
+      expect(response.body.result.footerStyle).toBe('compact');
     });
 
-    it('returns showModelFooter=true for system userId without touching Prisma', async () => {
+    it('returns the default footerStyle for system userId without touching Prisma', async () => {
       buildJob();
 
       const response = await request(app)
         .post('/transcribe?wait=true')
         .send({ attachments: audioAttachments }); // no userId → defaults to 'system'
 
-      expect(response.body.result.showModelFooter).toBe(true);
+      expect(response.body.result.footerStyle).toBe('compact');
       expect(prisma.user.findFirst).not.toHaveBeenCalled();
     });
 
-    it('fails open with showModelFooter=true on DB error (preserves footer rendering)', async () => {
+    it('fails open to the default footerStyle on DB error (preserves footer rendering)', async () => {
       buildJob();
       (prisma.user.findFirst as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
         new Error('connection refused')
@@ -265,13 +265,13 @@ describe('POST /api/internal/ai/transcribe', () => {
         .post('/transcribe?wait=true')
         .send({ attachments: audioAttachments, userId: '111222333' });
 
-      expect(response.body.result.showModelFooter).toBe(true);
+      expect(response.body.result.footerStyle).toBe('compact');
     });
 
-    it('does NOT resolve showModelFooter on the async-polling path (?wait=false)', async () => {
+    it('does NOT resolve footerStyle on the async-polling path (?wait=false)', async () => {
       // The non-wait branch returns the job ID for later polling and skips
       // the user-preference resolution. A polling caller receives no
-      // showModelFooter field on the result; bot-client (the sole caller
+      // footerStyle field on the result; bot-client (the sole caller
       // today) always uses ?wait=true, but pinning this contract prevents
       // a future refactor from silently making the toggle inconsistent
       // across the two response shapes.
@@ -286,7 +286,7 @@ describe('POST /api/internal/ai/transcribe', () => {
       expect(response.body.result).toBeUndefined();
       // Critically: Prisma is never consulted on this path. Pinning the
       // specific `findFirst` call shape because that's what
-      // resolveShowModelFooter uses today — if the implementation switches
+      // resolveFooterStyle uses today — if the implementation switches
       // to a different lookup (e.g., findUnique), this assertion needs to
       // follow.
       expect(prisma.user.findFirst).not.toHaveBeenCalled();

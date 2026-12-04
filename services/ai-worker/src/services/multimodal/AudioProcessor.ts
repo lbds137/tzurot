@@ -536,7 +536,7 @@ export async function transcribeAudio(
   if (cached !== null) {
     // Cache stores text only — original provider isn't recorded, so omit
     // attribution rather than re-claim it as the currently-resolved provider.
-    // Telling the user "Transcribed by [Mistral]" over a cached voice-engine
+    // Naming Mistral in the transcript attribution over a cached voice-engine
     // transcript would be the exact misattribution this fix is designed to
     // prevent.
     return { text: cached };

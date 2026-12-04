@@ -7,6 +7,7 @@ import { AI_DEFAULTS } from '../../constants/ai.js';
 import {
   ConfigOverridesSchema,
   ConfigOverrideSourceSchema,
+  FooterStyleSchema,
   HARDCODED_CONFIG_DEFAULTS,
   type ConfigOverrides,
   ResolvedConfigOverridesSchema,
@@ -25,6 +26,7 @@ import {
   isNullTerminalField,
   CONFIG_WIRE_OFF,
   shouldScopeHistoryToPersonality,
+  normalizeLegacyConfigOverrides,
   type ShareHistoryAcrossPersonalitiesMode,
 } from './configOverrides.js';
 
@@ -50,16 +52,17 @@ describe('ConfigOverridesSchema', () => {
         memoryScoreThreshold: 0.8,
         memoryLimit: 10,
         crossChannelHistoryEnabled: true,
-        showModelFooter: false,
+        footerStyle: 'off',
       };
       const result = ConfigOverridesSchema.safeParse(full);
       expect(result.success).toBe(true);
       expect(result.data).toEqual(full);
     });
 
-    it('should accept showModelFooter as boolean', () => {
-      expect(ConfigOverridesSchema.safeParse({ showModelFooter: true }).success).toBe(true);
-      expect(ConfigOverridesSchema.safeParse({ showModelFooter: false }).success).toBe(true);
+    it('should accept every footerStyle value', () => {
+      for (const footerStyle of ['compact', 'words', 'off']) {
+        expect(ConfigOverridesSchema.safeParse({ footerStyle }).success).toBe(true);
+      }
     });
 
     it('should accept voiceResponseMode enum values', () => {
@@ -169,8 +172,8 @@ describe('ConfigOverridesSchema', () => {
       expect(result.success).toBe(false);
     });
 
-    it('should reject non-boolean showModelFooter', () => {
-      const result = ConfigOverridesSchema.safeParse({ showModelFooter: 'yes' });
+    it('should reject an unknown footerStyle', () => {
+      const result = ConfigOverridesSchema.safeParse({ footerStyle: 'emoji' });
       expect(result.success).toBe(false);
     });
 
@@ -252,6 +255,29 @@ describe('ConfigOverridesSchema', () => {
   });
 });
 
+describe('FooterStyleSchema', () => {
+  it('parses each style value and preserves it', () => {
+    for (const style of ['compact', 'words', 'off'] as const) {
+      const result = FooterStyleSchema.safeParse(style);
+      expect(result.success, style).toBe(true);
+      expect(result.success && result.data, style).toBe(style);
+    }
+  });
+
+  it.each(['verbose', true, false, null])('rejects %p', value => {
+    expect(FooterStyleSchema.safeParse(value).success).toBe(false);
+  });
+
+  it('an object without footerStyle parses, and the same shape with a bad value fails', () => {
+    // Seam on the containing schema (`footerStyle: FooterStyleSchema.optional()`):
+    // the minimal object ConfigOverridesSchema accepts is `{}` (every field is
+    // optional and unknown keys strip), so absence parses and a present-but-
+    // invalid footerStyle must fail the whole override, not just the field.
+    expect(ConfigOverridesSchema.safeParse({}).success).toBe(true);
+    expect(ConfigOverridesSchema.safeParse({ footerStyle: 'verbose' }).success).toBe(false);
+  });
+});
+
 describe('HARDCODED_CONFIG_DEFAULTS', () => {
   it('should have all required fields defined', () => {
     expect(HARDCODED_CONFIG_DEFAULTS.maxMessages).toBe(50);
@@ -262,7 +288,7 @@ describe('HARDCODED_CONFIG_DEFAULTS', () => {
     expect(HARDCODED_CONFIG_DEFAULTS.crossChannelHistoryEnabled).toBe(false);
     expect(HARDCODED_CONFIG_DEFAULTS.crossChannelRenderMode).toBe('both');
     expect(HARDCODED_CONFIG_DEFAULTS.crossChannelMaxMessages).toBeNull();
-    expect(HARDCODED_CONFIG_DEFAULTS.showModelFooter).toBe(true);
+    expect(HARDCODED_CONFIG_DEFAULTS.footerStyle).toBe('compact');
     expect(HARDCODED_CONFIG_DEFAULTS.voiceResponseMode).toBe('always');
     expect(HARDCODED_CONFIG_DEFAULTS.voiceTranscriptionEnabled).toBe(true);
     expect(HARDCODED_CONFIG_DEFAULTS.shareHistoryAcrossPersonalities).toBe('always');
@@ -593,5 +619,47 @@ describe('ConfigOverrideSourceSchema', () => {
 
   it.each(['tts-derived', 'admin-default', ''])('rejects unknown source %j', source => {
     expect(ConfigOverrideSourceSchema.safeParse(source).success).toBe(false);
+  });
+});
+
+describe('normalizeLegacyConfigOverrides', () => {
+  it('maps a stored legacy false to off and drops the legacy key', () => {
+    expect(normalizeLegacyConfigOverrides({ showModelFooter: false, maxMessages: 5 })).toEqual({
+      footerStyle: 'off',
+      maxMessages: 5,
+    });
+  });
+
+  it('maps a stored legacy true to compact, so it still overrides a lower tier', () => {
+    expect(normalizeLegacyConfigOverrides({ showModelFooter: true })).toEqual({
+      footerStyle: 'compact',
+    });
+  });
+
+  it('lets an explicit footerStyle win over the legacy key', () => {
+    expect(
+      normalizeLegacyConfigOverrides({ showModelFooter: false, footerStyle: 'words' })
+    ).toEqual({ footerStyle: 'words' });
+  });
+
+  it('leaves a tier with no legacy key untouched (inherit stays inherit)', () => {
+    const tier = { maxMessages: 5 };
+    expect(normalizeLegacyConfigOverrides(tier)).toBe(tier);
+  });
+
+  it('drops a non-boolean legacy value without inventing a style', () => {
+    expect(normalizeLegacyConfigOverrides({ showModelFooter: 'yes' })).toEqual({});
+  });
+
+  it('returns non-object input unchanged', () => {
+    expect(normalizeLegacyConfigOverrides(null)).toBeNull();
+    expect(normalizeLegacyConfigOverrides([1])).toEqual([1]);
+  });
+
+  it('survives the strip: the normalized legacy false parses to off', () => {
+    const parsed = ConfigOverridesSchema.parse(
+      normalizeLegacyConfigOverrides({ showModelFooter: false })
+    );
+    expect(parsed.footerStyle).toBe('off');
   });
 });

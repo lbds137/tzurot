@@ -6,6 +6,7 @@
 import {
   ConfigOverridesSchema,
   isNullTerminalField,
+  normalizeLegacyConfigOverrides,
   CONFIG_WIRE_OFF,
 } from '@tzurot/common-types/schemas/api/configOverrides';
 
@@ -53,9 +54,14 @@ export function mergeConfigOverrides(
     return 'invalid';
   }
 
+  // A stored legacy showModelFooter becomes footerStyle here, so a write
+  // migrates the row instead of resurrecting the legacy value later.
+  const normalizedExisting = normalizeLegacyConfigOverrides(existing);
   const existingObj =
-    existing !== null && typeof existing === 'object' && !Array.isArray(existing)
-      ? (existing as Record<string, unknown>)
+    normalizedExisting !== null &&
+    typeof normalizedExisting === 'object' &&
+    !Array.isArray(normalizedExisting)
+      ? (normalizedExisting as Record<string, unknown>)
       : {};
   const merged: Record<string, unknown> = { ...existingObj, ...parseResult.data };
 

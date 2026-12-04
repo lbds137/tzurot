@@ -44,14 +44,14 @@ every key you store appears to be ignored.
 
 Read this once; the passes below refer back to it.
 
-| Masking state                 | Effect                                                                                                    | Reset                                                          |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| **Wallet write rate limit**   | `set` / `test` / `remove` share **10 operations per 15 minutes** per user. Exhausting it returns a 429.   | Wait. There is no bypass — budget your steps.                  |
-| **ai-worker key cache**       | Resolved keys are cached **10 seconds** per (user, provider), with Redis pub/sub invalidation on change.  | Wait ~10s, or rely on the invalidation (Pass F tests it).      |
-| **`/models browse` cache**    | Your key providers and the global-preset model set are cached **30 seconds** in bot-client.               | Wait 30s before re-checking a usability badge.                 |
-| **`showModelFooter`**         | Defaults to `true`. If you turned it off in `/settings defaults edit`, the `Model:` footer never renders. | Re-enable it — several steps read that footer.                 |
-| **Existing keys**             | Guest-mode observables only appear when you have **no active key for any provider**.                      | `/settings apikey browse` first; Pass A assumes an empty list. |
-| **Existing presets/defaults** | A leftover default preset or per-character override changes which model answers.                          | `/preset default clear` and `/preset override browse`.         |
+| Masking state                 | Effect                                                                                                                   | Reset                                                               |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
+| **Wallet write rate limit**   | `set` / `test` / `remove` share **10 operations per 15 minutes** per user. Exhausting it returns a 429.                  | Wait. There is no bypass — budget your steps.                       |
+| **ai-worker key cache**       | Resolved keys are cached **10 seconds** per (user, provider), with Redis pub/sub invalidation on change.                 | Wait ~10s, or rely on the invalidation (Pass F tests it).           |
+| **`/models browse` cache**    | Your key providers and the global-preset model set are cached **30 seconds** in bot-client.                              | Wait 30s before re-checking a usability badge.                      |
+| **`footerStyle`**             | Defaults to `compact`. If set to `off` in `/settings defaults edit`, the `Model:` line never renders (notices still do). | Set it back to `compact` or `words` — several steps read that line. |
+| **Existing keys**             | Guest-mode observables only appear when you have **no active key for any provider**.                                     | `/settings apikey browse` first; Pass A assumes an empty list.      |
+| **Existing presets/defaults** | A leftover default preset or per-character override changes which model answers.                                         | `/preset default clear` and `/preset override browse`.              |
 
 ### 0.3 Providers
 
@@ -127,7 +127,7 @@ first and come back.
 | A.2  | `/preset browse`                                                  | Preamble line: “⚠️ **Guest Mode** - Limited to free models (🆓). Use `/settings apikey set` for full access.” Paid presets render ~~struck through~~; free ones carry 🆓.                            |
 | A.3  | `/models browse`                                                  | Free models carry 🆓; paid models carry 🔑 (needs a key). If you instead see ❔ on everything plus “Couldn't verify your API keys right now”, the wallet read failed — retry, don't record a result. |
 | A.4  | `/models view` on a paid model (e.g. an Anthropic one)            | Card status line: “🔑 **Needs an OpenRouter key** — add one with `/settings apikey set`”, and the **Access** field reads `OpenRouter key`.                                                           |
-| A.5  | Message a character (`@character hi`, any channel)                | It responds. Footer carries **two** lines: `Model: …` and `🆓 Using free model (no API key required)`.                                                                                               |
+| A.5  | Message a character (`@character hi`, any channel)                | It responds. Footer reads `Model: … · 🆓` (the free tag; `· free router` instead when the free router picked the model).                                                                             |
 | A.6  | `/preset override set` → focus the `preset` option                | The autocomplete list ends with an entry **✨ Unlock All Models…** (`/preset default set` shares this autocomplete — either command proves it).                                                      |
 | A.7  | Pick **✨ Unlock All Models…** and submit                         | Embed **✨ Unlock All Models** explaining Guest Mode and the three-step key setup. Nothing is written.                                                                                               |
 | A.8  | `/preset override set` character:`<any>` preset:`<a paid preset>` | Embed **❌ Premium Model Not Available** naming the preset, telling you to use `/settings apikey set`. The override is **not** set.                                                                  |
@@ -168,7 +168,7 @@ run C.1 within seconds of B.2, wait and re-run before recording a failure.
 | C.2  | `/models view` on the same paid model as A.4   | Status line is now “✅ **You can use this**” and **Access** reads `Ready`.                                                                                                         |
 | C.3  | `/preset browse`                               | The ⚠️ Guest Mode preamble is **gone**; no preset is struck through.                                                                                                               |
 | C.4  | `/preset override set` → focus `preset`        | **✨ Unlock All Models…** is no longer offered.                                                                                                                                    |
-| C.5  | Message a character again                      | Footer has the `Model: …` line **only** — the `🆓 Using free model (no API key required)` line is gone.                                                                            |
+| C.5  | Message a character again                      | Footer `Model: …` line carries **no** `🆓` / `free` tag.                                                                                                                           |
 | C.6  | Check ai-worker logs (see “Watching the logs”) | `API key resolved from user wallet` with `source: "user"`. Before Pass B the same field read `source: "system"` alongside “Using system API key in Guest Mode (free models only)”. |
 
 _C.5 is the load-bearing one: it is the only step that proves the key reached
@@ -230,7 +230,7 @@ is decided by whether you hold an active **chat-capable** key (OpenRouter, or a
 z.ai Coding Plan key); ElevenLabs and Mistral are voice-only. So with only an
 ElevenLabs or Mistral key stored, the UI and the generation path line up:
 `/preset browse` shows the Guest Mode preamble **and** a chat response carries
-the `🆓 Using free model` footer. To check that combination, remove the
+the `🆓` free tag in the footer. To check that combination, remove the
 OpenRouter key first (Pass F), store only a voice key, and record both
 observables.
 
@@ -249,13 +249,13 @@ invalidation, not just the 10-second cache expiry).
 
 **Rate-limit budget**: 1–2 writes.
 
-| Step | Action                                            | Expected                                                                                                                                                                                                  |
-| ---- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| F.1  | Message a character; note the footer              | `Model: …` only, no guest line (you still hold the key).                                                                                                                                                  |
-| F.2  | `/settings apikey remove` provider:**OpenRouter** | Embed **🗑️ API Key Removed**, footer “Use /settings apikey set to configure a new key”.                                                                                                                   |
-| F.3  | **Immediately** message a character again         | The footer gains the `🆓 Using free model (no API key required)` line and the model is a free one. A stale paid model here means invalidation did not propagate — record it as a fail with the timestamp. |
-| F.4  | `/settings apikey browse`                         | Back to the empty-state text from A.1.                                                                                                                                                                    |
-| F.5  | `/models browse` (wait ~30 s first, per §0.2)     | Paid models are 🔑 again.                                                                                                                                                                                 |
+| Step | Action                                            | Expected                                                                                                                                                                          |
+| ---- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F.1  | Message a character; note the footer              | `Model: …` only, no guest line (you still hold the key).                                                                                                                          |
+| F.2  | `/settings apikey remove` provider:**OpenRouter** | Embed **🗑️ API Key Removed**, footer “Use /settings apikey set to configure a new key”.                                                                                           |
+| F.3  | **Immediately** message a character again         | The footer model line gains the `🆓` free tag and the model is a free one. A stale paid model here means invalidation did not propagate — record it as a fail with the timestamp. |
+| F.4  | `/settings apikey browse`                         | Back to the empty-state text from A.1.                                                                                                                                            |
+| F.5  | `/models browse` (wait ~30 s first, per §0.2)     | Paid models are 🔑 again.                                                                                                                                                         |
 
 ---
 
@@ -293,7 +293,7 @@ the bot owner; every command here refuses other users.
 | H.1  | `/preset global default` preset:`<a global preset>`                 | Embed **System Default Preset Updated** — “**\<name\>** is now the system default preset. Characters without a specific config will use this default.”              |
 | H.2  | With no personal default and no override, message a character       | The footer names H.1's model (tier 4 applies).                                                                                                                      |
 | H.3  | `/preset global free-default` preset:`<a free-model global preset>` | Embed **Free Tier Default Preset Updated** — “**\<name\>** is now the free tier default preset. Guest users without API keys will use this model for AI responses.” |
-| H.4  | As a user with **no** key, message a character                      | The footer names H.3's model, plus the `🆓 Using free model` line.                                                                                                  |
+| H.4  | As a user with **no** key, message a character                      | The footer names H.3's model, with the `🆓` free tag.                                                                                                               |
 | H.5  | `/preset global default` slot:**Vision** preset:`<a vision preset>` | Same **System Default Preset Updated** embed; the chat default is untouched.                                                                                        |
 | H.6  | `/admin usage`                                                      | The global usage embed (all users). Optional `timeframe`: Last 24 hours / 7 days / 30 days; default 7d.                                                             |
 | H.7  | Run `/preset global default` as a **non-owner**                     | `❌ Owner-only command. This command is restricted to the bot owner.` — nothing is changed.                                                                         |
@@ -360,7 +360,7 @@ The exact lines to look for:
 
 ## Troubleshooting
 
-**“My key is stored but responses still say 🆓 Using free model.”**
+**“My key is stored but responses still carry the 🆓 free tag.”**
 The guest-mode decision reads your **OpenRouter** key. A key for ElevenLabs or
 Mistral does not change it, and a Z.AI Coding Plan key changes it only when the
 resolved preset targets a `z-ai/<model>` on the coding-plan catalog (§0.3).

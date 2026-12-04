@@ -21,6 +21,7 @@ import { ADMIN_SETTINGS_SINGLETON_ID } from '@tzurot/common-types/schemas/api/ad
 import {
   HARDCODED_CONFIG_DEFAULTS,
   ConfigOverridesSchema,
+  normalizeLegacyConfigOverrides,
   type ConfigOverrideSource,
 } from '@tzurot/common-types/schemas/api/configOverrides';
 import { Prisma } from '@tzurot/common-types/services/prisma';
@@ -51,7 +52,7 @@ function parseConfigTier(raw: unknown): Record<string, unknown> | null {
   if (raw === null || raw === undefined || typeof raw !== 'object') {
     return null;
   }
-  const result = ConfigOverridesSchema.partial().safeParse(raw);
+  const result = ConfigOverridesSchema.partial().safeParse(normalizeLegacyConfigOverrides(raw));
   if (!result.success) {
     logger.warn({ errors: result.error.issues }, 'Config tier JSONB failed validation');
     return null;
@@ -154,7 +155,13 @@ export const handleGetUserDefaults = (deps: RouteDeps): RequestHandler => {
 
     sendCustomSuccess(
       res,
-      { configDefaults: (user?.configDefaults as Record<string, unknown> | null) ?? null },
+      {
+        configDefaults:
+          (normalizeLegacyConfigOverrides(user?.configDefaults) as Record<
+            string,
+            unknown
+          > | null) ?? null,
+      },
       StatusCodes.OK
     );
   });

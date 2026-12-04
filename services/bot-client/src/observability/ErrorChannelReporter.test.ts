@@ -644,7 +644,7 @@ describe('ErrorChannelReporter', () => {
       // Both are `/preset` modal fields validated for length only, so a chosen
       // id like `[Free Nitro](http://evil)` would render as a live masked link
       // in the owner's alert channel. Model and Provider both take
-      // `sanitizeModelIdForDisplay`, the same sanitizer buildModelFooterText uses.
+      // `sanitizeModelIdForDisplay`, the same sanitizer the response footer uses.
       initErrorChannelReporter(fakeClient());
       reportJobError(
         {

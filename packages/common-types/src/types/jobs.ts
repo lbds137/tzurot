@@ -40,6 +40,7 @@ import { COALESCING } from '../constants/message.js';
 import { JobType, JobStatus } from '../constants/queue.js';
 import { DiscordSnowflakeSchema, RetentionNoticeKindSchema } from '../schemas/api/internal.js';
 import type { SttProvider } from './sttProvider.js';
+import type { FooterStyle } from '../constants/footerVocabulary.js';
 
 /**
  * Job dependency - represents a preprocessing job that must complete first
@@ -282,13 +283,17 @@ export interface AudioTranscriptionResult {
   /** Which STT provider produced the transcript; surfaced as user-visible attribution. */
   provider?: SttProvider;
   /**
-   * User's resolved `showModelFooter` user-default. When `false`, bot-client
-   * suppresses the `-# Transcribed by X` attribution line beneath voice
+   * User's resolved `footerStyle` user-default. When `'off'`, bot-client
+   * suppresses the `-# Transcript: X` attribution line beneath voice
    * transcripts. Optional for backward compatibility: `undefined` preserves
    * the legacy behavior of always showing the footer when a provider is
-   * known. Resolved server-side via `ConfigCascadeResolver` at the
-   * user-default tier so the bot-client doesn't need to fetch user
-   * preferences separately for every voice message.
+   * known. Resolved server-side by the transcribe route's own inline read
+   * (`resolveFooterStyle` in `services/api-gateway/src/routes/ai/transcribe.ts`):
+   * a direct user lookup of `configDefaults.footerStyle`, failing open to the
+   * default — deliberately NOT the full `ConfigCascadeResolver`, so the
+   * admin-default tier is not consulted here (that gap is TASK-1659). This
+   * keeps bot-client from fetching user preferences separately for every
+   * voice message.
    *
    * **Populated only on the synchronous `?wait=true` path** of the
    * api-gateway transcribe route. Asynchronous-polling callers receive
@@ -296,7 +301,7 @@ export interface AudioTranscriptionResult {
    * sole caller, bot-client, always uses `?wait=true`, so this matters
    * only if a future caller adopts polling.
    */
-  showModelFooter?: boolean;
+  footerStyle?: FooterStyle;
   metadata?: {
     processingTimeMs?: number;
     duration?: number;

@@ -11,8 +11,8 @@ type AttachmentEntry = DiagnosticInputProcessing['attachmentDescriptions'][numbe
 
 /**
  * Format one attachment's numbered description, plus a second `Model:` line
- * when attribution is known. Mirrors `buildModelFooterText`'s `Model:`
- * prefix and ` → ` routing arrow vocabulary, in plain text (no markdown
+ * when attribution is known. Uses the response footer's `Model:` label
+ * with a ` → ` routing arrow, in plain text (no markdown
  * links — this renders into a fenced/text surface).
  */
 export function formatAttachmentEntry(entry: AttachmentEntry | string, index: number): string {

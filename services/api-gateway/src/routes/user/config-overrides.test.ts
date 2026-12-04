@@ -26,7 +26,7 @@ const { mockGetOrCreateUser, mockGetOrCreateUserShell, mockResolveOverrides } = 
     memoryLimit: 20,
     crossChannelHistoryEnabled: false,
     shareLtmAcrossPersonalities: false,
-    showModelFooter: true,
+    footerStyle: 'compact',
     sources: {
       maxMessages: 'hardcoded',
       maxAge: 'hardcoded',
@@ -35,7 +35,7 @@ const { mockGetOrCreateUser, mockGetOrCreateUserShell, mockResolveOverrides } = 
       memoryLimit: 'hardcoded',
       crossChannelHistoryEnabled: 'hardcoded',
       shareLtmAcrossPersonalities: 'hardcoded',
-      showModelFooter: 'hardcoded',
+      footerStyle: 'hardcoded',
     },
   }),
 }));
@@ -354,6 +354,30 @@ describe('/user/config-overrides routes', () => {
         })
       );
     });
+
+    it('normalizes a stored legacy showModelFooter false to footerStyle off on resolve', async () => {
+      // parseConfigTier normalizes each tier before the flat merge, so the
+      // retired boolean resolves to footerStyle 'off' — without it the schema
+      // would strip the unknown key and silently fall back to 'compact'.
+      mockPrisma.user.findUnique.mockResolvedValue({
+        configDefaults: { showModelFooter: false },
+      });
+
+      const handler = buildHandler(handleResolveUserDefaults, mockDeps);
+      const { req, res } = createMockReqRes();
+
+      await handler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          footerStyle: 'off',
+          sources: expect.objectContaining({ footerStyle: 'user-default' }),
+          // The parsed tier carries the mapped key, never the legacy one.
+          userOverrides: { footerStyle: 'off' },
+        })
+      );
+    });
   });
 
   describe('GET /api/user/config-overrides/defaults', () => {
@@ -381,6 +405,24 @@ describe('/user/config-overrides routes', () => {
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
           configDefaults: { maxMessages: 30, maxImages: 5 },
+        })
+      );
+    });
+
+    it('normalizes a stored legacy showModelFooter false to footerStyle off on the raw read', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        configDefaults: { showModelFooter: false },
+      });
+
+      const handler = buildHandler(handleGetUserDefaults, mockDeps);
+      const { req, res } = createMockReqRes();
+
+      await handler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          configDefaults: { footerStyle: 'off' },
         })
       );
     });

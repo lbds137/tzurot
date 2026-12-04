@@ -106,10 +106,10 @@ const createTestSession = (
       source: 'hardcoded',
       parentValue: 20,
     },
-    showModelFooter: {
+    footerStyle: {
       localValue: null,
       hasLocalOverride: false,
-      effectiveValue: true,
+      effectiveValue: 'compact',
       source: 'hardcoded',
       parentValue: true,
     },
@@ -984,10 +984,10 @@ describe('SettingsDashboardBuilder', () => {
     });
 
     it('should find display settings', () => {
-      expect(getSettingById(fullConfig, 'showModelFooter')).toBeDefined();
+      expect(getSettingById(fullConfig, 'footerStyle')).toBeDefined();
 
-      const showModelFooter = getSettingById(fullConfig, 'showModelFooter');
-      expect(showModelFooter?.type).toBe(SettingType.TRI_STATE);
+      const footerStyle = getSettingById(fullConfig, 'footerStyle');
+      expect(footerStyle?.type).toBe(SettingType.ENUM);
     });
 
     it('should find voice settings', () => {

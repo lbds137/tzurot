@@ -15,6 +15,7 @@ import {
   type ResolvedConfigOverrides,
 } from '@tzurot/common-types/schemas/api/configOverrides';
 import type { SettingsData, SettingValue } from './types.js';
+import { type FooterStyle } from '@tzurot/common-types/constants/footerVocabulary';
 
 /** All ConfigOverrides field names */
 const CONFIG_FIELDS = Object.keys(HARDCODED_CONFIG_DEFAULTS) as (keyof ConfigOverrides)[];
@@ -86,7 +87,7 @@ export interface ResolveDefaultsResponse {
   shareLtmAcrossPersonalities: boolean;
   memoryScoreThreshold: number;
   memoryLimit: number;
-  showModelFooter: boolean;
+  footerStyle: FooterStyle;
   voiceResponseMode: 'always' | 'voice-only' | 'never';
   voiceTranscriptionEnabled: boolean;
   shareHistoryAcrossPersonalities: 'always' | 'guilds-only' | 'dms-only' | 'never';
@@ -116,7 +117,7 @@ export function convertResolveDefaultsResponse(response: ResolveDefaultsResponse
     shareLtmAcrossPersonalities: response.shareLtmAcrossPersonalities,
     memoryScoreThreshold: response.memoryScoreThreshold,
     memoryLimit: response.memoryLimit,
-    showModelFooter: response.showModelFooter,
+    footerStyle: response.footerStyle,
     voiceResponseMode: response.voiceResponseMode,
     voiceTranscriptionEnabled: response.voiceTranscriptionEnabled,
     shareHistoryAcrossPersonalities: response.shareHistoryAcrossPersonalities,

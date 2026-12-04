@@ -10,6 +10,7 @@ import {
   formatErrorSpoiler,
   USER_ERROR_MESSAGES,
 } from '@tzurot/common-types/constants/error';
+import { sanitizeFooterRefId } from '@tzurot/common-types/constants/footerLines';
 import { type LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
 
 const DEFAULT_ERROR =
@@ -74,4 +75,29 @@ export function buildErrorContent(result: LLMGenerationResult): string {
 
   // No error info available - fall back to basic error message
   return result.personalityErrorMessage ?? DEFAULT_ERROR;
+}
+
+/**
+ * The error text for a delivery whose footer carries the reference id
+ * (`Failed: <reason> · ref <id>`): the spoiler `buildErrorContent` appended is
+ * removed, so the id is not shown twice. The strip follows the footer's own
+ * rendering: the footer shows the ref only when its sanitized form
+ * (`sanitizeFooterRefId`) is non-empty, so when the id would not render there,
+ * the spoiler — which carries the intact id — stays. Only that exact spoiler is
+ * removed — a spoiler the personality's own message carries survives.
+ * Deliveries with no footer (a plain-reply fallback) keep the
+ * `buildErrorContent` text. Deliberate asymmetry: the strip runs on the
+ * webhook send only, so any persistence that records the error content keeps
+ * the `||*(error: <category>; ref: <id>)*||` spoiler while the live message
+ * moves the ref into the `Failed:` footer — no current reader compares the two.
+ */
+export function stripFooterCarriedSpoiler(content: string, result: LLMGenerationResult): string {
+  const info = result.errorInfo;
+  if (info?.referenceId === undefined || info.referenceId.length === 0) {
+    return content;
+  }
+  if (sanitizeFooterRefId(info.referenceId) === '') {
+    return content;
+  }
+  return content.replace(` ${formatErrorSpoiler(info.category, info.referenceId)}`, '');
 }

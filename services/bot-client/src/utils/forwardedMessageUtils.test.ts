@@ -30,6 +30,8 @@ import {
   resolveForwardedOrigin,
 } from './forwardedMessageUtils.js';
 import { SnapshotFormatter } from '../handlers/references/SnapshotFormatter.js';
+import { stripBotFooters } from '@tzurot/common-types/utils/discord';
+import { formatProviderAttribution } from '../services/VoiceTranscriptionService.js';
 
 /**
  * Create a mock Discord message for testing
@@ -350,6 +352,38 @@ describe('forwardedMessageUtils', () => {
       });
 
       expect(extractForwardedContentForPrompt(message)).toBe('Secret plans.');
+    });
+
+    it('strips a borrowed-prose Fallback line matching the sanitized-model arm (accepted widening)', () => {
+      // The `<model> unavailable` arm's alphabet includes the space, so prose
+      // shaped like this strips too — pinned as the ACCEPTED WIDENING the
+      // FALLBACK pattern's JSDoc documents.
+      const message = createMockMessage({
+        referenceType: MessageReferenceType.Forward,
+        snapshots: [
+          {
+            content: 'Body text.\n-# Fallback: the plan B route is unavailable',
+          },
+        ],
+      });
+
+      expect(extractForwardedContentForPrompt(message)).toBe('Body text.');
+    });
+
+    it('strips the owner collapsed voice notice, with and without the /inspect tail', () => {
+      // The voice line is footer-style independent (owner-gated, appended after
+      // the styled lines), so one round-trip shape covers every style.
+      const tailed = createMockMessage({
+        referenceType: MessageReferenceType.Forward,
+        snapshots: [{ content: 'Reply text.\n-# Voice: 3 notices · /inspect' }],
+      });
+      expect(extractForwardedContentForPrompt(tailed)).toBe('Reply text.');
+
+      const bare = createMockMessage({
+        referenceType: MessageReferenceType.Forward,
+        snapshots: [{ content: 'Reply text.\n-# Voice: 2 notices' }],
+      });
+      expect(extractForwardedContentForPrompt(bare)).toBe('Reply text.');
     });
 
     it('preserves a forwarded human message opening with a bold Name: prefix', () => {
@@ -1460,5 +1494,21 @@ describe('forwardedMessageUtils', () => {
       expect(origin?.channelName).toBe('private-planning');
       expect(marker).toBe('(forwarded from #private-planning)');
     });
+  });
+});
+
+describe('transcript attribution strip round trip', () => {
+  // The transcription reply is posted into the channel, so its attribution line
+  // is history fed back to the model — pin that the CURRENT format
+  // (`-# Transcript: [name](<url>)`, produced by VoiceTranscriptionService's
+  // formatProviderAttribution) strips clean, like the legacy
+  // `Transcribed by` line already does.
+  const BODY = 'Here is what was said.\nSecond line.';
+
+  it('strips the current-format transcript line that formatProviderAttribution produces', () => {
+    const transcriptLine = formatProviderAttribution('mistral', 'compact');
+
+    expect(transcriptLine).not.toBeNull();
+    expect(stripBotFooters(`${BODY}\n${transcriptLine}`)).toBe(BODY);
   });
 });

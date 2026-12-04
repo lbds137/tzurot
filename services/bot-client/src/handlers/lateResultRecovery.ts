@@ -21,9 +21,6 @@ import type { MultiTagCoordinator } from '../services/MultiTagCoordinator.js';
 import type { IPersonalityLoader } from '../types/IPersonalityLoader.js';
 import type { JobResultDisposition } from '../services/deliverJobResult.js';
 
-/** Notice prepended to a late-recovered reply so the user knows why it's late. */
-const LATE_RECOVERY_NOTICE = '-# ⏰ This reply took longer than expected to generate.\n\n';
-
 const logger = createLogger('lateResultRecovery');
 
 /** Collaborators `recoverLateResult` needs; the same instances MessageHandler holds. */
@@ -55,8 +52,8 @@ export interface LateResultRecoveryDeps {
  * so this trades a small row leak for a visible loss signal, the same trade
  * the unknown-job drop makes.
  *
- * A successful result is re-sent as a personality follow-up (prefixed with
- * a "took longer than expected" notice).
+ * A successful result is re-sent as a personality follow-up (its footer
+ * carries the `late` tag).
  *
  * Note: the follow-up is NOT persisted to conversation history — the marker
  * deliberately carries minimal context (no personaId/userMessageTime) and
@@ -119,13 +116,15 @@ export async function recoverLateResult(
 
     try {
       await deps.responseSender.sendResponse({
-        content: LATE_RECOVERY_NOTICE + result.content,
+        content: result.content,
         personality,
         channel,
         guildId: ctx.guildId,
         clientId: ctx.clientId,
         recipientUserId: ctx.recipientUserId,
         isAutoResponse: ctx.isAutoResponse,
+        // The footer's `late` tag tells the user why the reply is late.
+        isLateReply: true,
         ...buildResultMetadataPassthrough(result),
       });
       logger.info(

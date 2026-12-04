@@ -4,7 +4,6 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ApplicationCommandType, type MessageContextMenuCommandInteraction } from 'discord.js';
-import { BOT_FOOTER_TEXT } from '@tzurot/common-types/constants/discord';
 import chimeInMessageCommand from './chimeInMessage.js';
 
 const lookupMock = vi.hoisted(() => vi.fn());
@@ -110,7 +109,7 @@ describe('Chime In context-menu command', () => {
       triggerMemoryExists: true,
     });
     const interaction = makeInteraction({
-      content: `Old incognito reply\n-# ${BOT_FOOTER_TEXT.INCOGNITO_MODE}`,
+      content: `Old incognito reply\n-# 👻 Incognito Mode • Memories not being saved`,
     });
 
     await chimeInMessageCommand.execute(interaction);

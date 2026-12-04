@@ -154,7 +154,7 @@ export function composeGenerationFailureResult(
         ...(piggybackSkipped !== undefined ? { piggybackSkipped, piggybackModel } : {}),
         configSource,
         isGuestMode,
-        showModelFooter: context.configOverrides?.showModelFooter,
+        footerStyle: context.configOverrides?.footerStyle,
       },
     },
   };

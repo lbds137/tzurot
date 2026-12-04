@@ -21,6 +21,7 @@ import { StatusCodes } from 'http-status-codes';
 import { isValidDiscordId } from '@tzurot/common-types/constants/discord';
 import { Prisma } from '@tzurot/common-types/services/prisma';
 import { generateChannelSettingsUuid } from '@tzurot/common-types/utils/deterministicUuid';
+import { normalizeLegacyConfigOverrides } from '@tzurot/common-types/schemas/api/configOverrides';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { asyncHandler } from '../../../utils/asyncHandler.js';
 import {
@@ -60,7 +61,13 @@ export const handleGetChannelConfigOverrides = (deps: RouteDeps): RequestHandler
 
     sendCustomSuccess(
       res,
-      { configOverrides: (settings?.configOverrides as Record<string, unknown> | null) ?? null },
+      {
+        configOverrides:
+          (normalizeLegacyConfigOverrides(settings?.configOverrides) as Record<
+            string,
+            unknown
+          > | null) ?? null,
+      },
       StatusCodes.OK
     );
   });

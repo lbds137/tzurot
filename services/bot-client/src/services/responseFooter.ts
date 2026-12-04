@@ -1,52 +1,51 @@
 /**
  * Response footer
  *
- * Builds the `-#` subtext footer appended to a character reply (model
- * indicator, mode badges, bot-owner TTS notices). Pure, so both the first send
- * (`DiscordResponseSender`) and an in-place rewrite of an existing reply
- * (reroll) render the footer from the same rules.
+ * Builds the `-#` subtext footer appended to a character reply: the model line
+ * (or a mode-only line), one fallback/failure notice, and bot-owner TTS
+ * notices. Pure, so both the first send (`DiscordResponseSender`) and an
+ * in-place rewrite of an existing reply (reroll) render the footer from the
+ * same rules. The line composition itself is shared in
+ * `@tzurot/common-types/constants/footerLines`.
  */
 
 import { escapeMarkdown } from 'discord.js';
-import { GUEST_MODE, buildModelInfoUrl } from '@tzurot/common-types/constants/ai';
+import { buildFooterLines } from '@tzurot/common-types/constants/footerLines';
 import {
-  BOT_FOOTER_TEXT,
-  buildModelFooterText,
-  buildPiggybackNoteLine,
-} from '@tzurot/common-types/constants/discord';
+  FOOTER_LABELS,
+  FOOTER_SEPARATOR,
+  type FooterStyle,
+} from '@tzurot/common-types/constants/footerVocabulary';
 import { type QuotaFallbackCategoryValue } from '@tzurot/common-types/constants/error';
 import { isBotOwner } from '@tzurot/common-types/utils/ownerMiddleware';
 
 /** The response options that decide what the footer says. */
 export interface ResponseFooterOptions {
-  /** Model name used for generation (optional, adds indicator) */
+  /** Model requested for generation (a router alias when a router picked the served model). */
   modelUsed?: string;
   /**
    * Effective provider that served the request (e.g., 'openrouter', 'zai-coding').
-   * Used to pick the right model-info URL for the footer link. When undefined,
-   * the footer link falls back to OpenRouter's model card page.
+   * Picks the model-info URL and the `via z.ai` tag.
    */
   providerUsed?: string;
   /**
    * Provider of the auto-promotion fallback attempt that ALSO failed — set
-   * only on a both-routes-failed error result. Renders the footer attribution
-   * as a route chain ("via Z.AI Coding Plan → OpenRouter (both routes failed)").
+   * only on a both-routes-failed error result. Renders `, both routes` on the
+   * `Failed:` line.
    */
   fallbackProviderAttempted?: string;
   /**
    * The configured (or auto-promoted) provider a SERVED fallback swap routed
    * away from — `providerUsed` is then the route that served the response.
-   * Renders the footer attribution as a route chain so a same-model swap is
-   * visibly a fallback. Set whenever a served swap preceded the result,
-   * including the empty-response failure result; the both-routes-failed
-   * error carries `fallbackProviderAttempted` instead.
+   * A swap away from z.ai names it on the `Fallback:` line (`z.ai rate limited`).
    */
   fallbackFromProvider?: string;
   /**
-   * `true` when the request was configured for `zai-coding` and ProviderRouter
-   * redirected it to OpenRouter upfront because the user had no coding-plan
-   * key. Forwarded to `buildModelFooterText` to annotate the via-OpenRouter
-   * attribution (`• via OpenRouter (no coding plan key)`).
+   * `true` when a `zai-coding` preset fell through to OpenRouter upfront
+   * because the user had no coding-plan key. Not rendered in the footer (the
+   * model card names the missing key) and not forwarded by
+   * `buildResponseFooter` — its real reader is the worker metadata passthrough
+   * (`utils/resultMetadataPassthrough.ts`), which carries it for /inspect.
    */
   fallthroughTriggered?: boolean;
   /**
@@ -59,21 +58,19 @@ export interface ResponseFooterOptions {
   };
   /**
    * Set when the z.ai free-tier piggyback admission denied this guest request
-   * (worker metadata passthrough) — renders one footer subtext line naming the
-   * skipped piggyback model; the deny reason itself never reaches the client.
+   * (worker metadata passthrough) — renders `Fallback: <model> unavailable`;
+   * the deny reason itself never reaches the client.
    */
   piggybackSkipped?: boolean;
   /** The denied piggyback model id, meaningful only alongside `piggybackSkipped`. */
   piggybackModel?: string;
   /**
-   * The model id the provider reported serving. Populated on essentially
-   * every response, not only routed ones — it differs from the requested
-   * model both when a router alias genuinely resolved and when the provider
-   * echoes a cosmetically different spelling of the same directly-requested
-   * model, so mere inequality is not evidence of routing. Absent only when
-   * the response carried no reported model id at all.
+   * The model id the provider reported serving. When `modelUsed` is a router
+   * alias, this is the model the footer names.
    */
   routedModel?: string;
+  /** The turn failed: its error category and reference id (`Failed: … · ref …`). */
+  failure?: { category: string; referenceId?: string };
   /** Whether response was generated in guest mode (free model, no API key) */
   isGuestMode?: boolean;
   /** Whether this is an auto-response from channel activation (not @mention) */
@@ -82,11 +79,13 @@ export interface ResponseFooterOptions {
   freshModeEnabled?: boolean;
   /** Whether incognito mode was active (LTM storage skipped) */
   incognitoModeActive?: boolean;
-  /** Whether to show the model indicator footer (from config cascade) */
-  showModelFooter?: boolean;
+  /** Whether the reply arrived after its turn had timed out (`late` tag). */
+  isLateReply?: boolean;
+  /** The user's resolved footer style (config cascade); absent means the default. */
+  footerStyle?: FooterStyle;
   /**
    * Bot-owner-visible TTS dispatch notices (e.g., "Mistral skipped because
-   * reference audio >30s"). Surfaced as a `-#` subtext only when the user
+   * reference audio >30s"). Surfaced as a `-# Voice:` line only when the user
    * receiving the response IS the bot owner; silent for everyone else (the
    * audio still plays via fallback, no UX disruption for normal users).
    */
@@ -101,12 +100,12 @@ export interface ResponseFooterOptions {
 }
 
 /**
- * TTS dispatch notices (e.g., "Mistral skipped because reference audio >30s")
- * are bot-owner-visible only — silent for everyone else so a personality with
- * a too-long voice ref doesn't leak diagnostic noise to its users. The audio
- * still plays via fallback regardless of who's receiving the response.
+ * The owner-only voice line: one notice spelled out, several collapsed to a
+ * count that points at `/inspect`. Silent for everyone but the bot owner, so
+ * a personality with a too-long voice ref doesn't leak diagnostic noise to
+ * its users. The audio still plays via fallback regardless.
  */
-function buildOwnerOnlyTtsNoticeLines(options: ResponseFooterOptions): string {
+function buildOwnerOnlyVoiceLine(options: ResponseFooterOptions): string {
   const { ttsNotices, recipientUserId } = options;
   if (
     ttsNotices === undefined ||
@@ -116,63 +115,32 @@ function buildOwnerOnlyTtsNoticeLines(options: ResponseFooterOptions): string {
   ) {
     return '';
   }
+  if (ttsNotices.length > 1) {
+    return `\n-# ${FOOTER_LABELS.voice}: ${ttsNotices.length} notices${FOOTER_SEPARATOR}/inspect`;
+  }
   // Escape markdown because the notice embeds user-controllable strings
-  // (personality slug). Bot-owner-only scope keeps the impact cosmetic, but
-  // an unescaped `]` or `(` could break the embedded `-# ⚠️` rendering.
-  return ttsNotices.map(notice => `\n-# ⚠️ ${escapeMarkdown(notice)}`).join('');
+  // (personality slug). Bot-owner-only scope keeps the impact cosmetic.
+  return `\n-# ${FOOTER_LABELS.voice}: ${escapeMarkdown(ttsNotices[0])}`;
 }
 
-/** Build the footer string from response options (model indicator, mode badges) */
+/** Build the footer string from response options, each line prefixed `\n-# `. */
 export function buildResponseFooter(options: ResponseFooterOptions): string {
-  const {
-    modelUsed,
-    providerUsed,
-    fallbackProviderAttempted,
-    fallbackFromProvider,
-    fallthroughTriggered,
-    quotaFallback,
-    piggybackSkipped,
-    piggybackModel,
-    routedModel,
-    isGuestMode,
-    isAutoResponse,
-    freshModeEnabled,
-    incognitoModeActive,
-    showModelFooter,
-  } = options;
-  let footer = '';
-  if (showModelFooter !== false && modelUsed !== undefined && modelUsed.length > 0) {
-    const modelUrl = buildModelInfoUrl(modelUsed, providerUsed);
-    footer += `\n-# ${buildModelFooterText(modelUsed, modelUrl, {
-      provider: providerUsed,
-      fallbackProviderAttempted,
-      fallbackFromProvider,
-      fallthroughTriggered,
-      quotaFallback,
-      withAutoBadge: isAutoResponse === true,
-      routedModel,
-      routedModelUrl:
-        routedModel !== undefined && routedModel.length > 0
-          ? buildModelInfoUrl(routedModel, providerUsed)
-          : undefined,
-    })}`;
-  } else if (isAutoResponse === true) {
-    footer += `\n-# ${BOT_FOOTER_TEXT.AUTO_RESPONSE}`;
-  }
-  // Outside the model-footer gate, like the guest notices: a guest who hid
-  // the model line still needs to know why a fallback model answered.
-  if (piggybackSkipped === true && typeof piggybackModel === 'string') {
-    footer += buildPiggybackNoteLine(piggybackModel);
-  }
-  if (isGuestMode === true) {
-    footer += `\n-# ${GUEST_MODE.FOOTER_MESSAGE}`;
-  }
-  if (freshModeEnabled === true) {
-    footer += `\n-# ${BOT_FOOTER_TEXT.FRESH_MODE}`;
-  }
-  if (incognitoModeActive === true) {
-    footer += `\n-# ${BOT_FOOTER_TEXT.INCOGNITO_MODE}`;
-  }
-  footer += buildOwnerOnlyTtsNoticeLines(options);
-  return footer;
+  const lines = buildFooterLines({
+    style: options.footerStyle,
+    modelUsed: options.modelUsed,
+    routedModel: options.routedModel,
+    providerUsed: options.providerUsed,
+    fallbackFromProvider: options.fallbackFromProvider,
+    fallbackProviderAttempted: options.fallbackProviderAttempted,
+    quotaFallback: options.quotaFallback,
+    piggybackSkipped: options.piggybackSkipped,
+    piggybackModel: options.piggybackModel,
+    failure: options.failure,
+    isGuestMode: options.isGuestMode,
+    isAutoResponse: options.isAutoResponse,
+    freshModeEnabled: options.freshModeEnabled,
+    incognitoModeActive: options.incognitoModeActive,
+    isLateReply: options.isLateReply,
+  });
+  return lines.map(line => `\n-# ${line}`).join('') + buildOwnerOnlyVoiceLine(options);
 }

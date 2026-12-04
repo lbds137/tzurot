@@ -4,8 +4,6 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { DiscordResponseSender } from './DiscordResponseSender.js';
-import { GUEST_MODE } from '@tzurot/common-types/constants/ai';
-import { buildModelFooterText } from '@tzurot/common-types/constants/discord';
 import type { TypingChannel } from '@tzurot/common-types/types/discord-types';
 import type { LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
@@ -66,15 +64,17 @@ vi.mock('@tzurot/common-types/utils/ownerMiddleware', async () => {
   };
 });
 
-vi.mock('@tzurot/common-types/constants/discord', async () => {
-  const actual = await vi.importActual<typeof import('@tzurot/common-types/constants/discord')>(
-    '@tzurot/common-types/constants/discord'
-  );
-  return {
-    ...actual,
-    buildModelFooterText: vi.fn(actual.buildModelFooterText),
-  };
-});
+// Model-info link targets the footer renders. The visible name drops the
+// vendor prefix and `:free`; the link keeps the full (encoded) id.
+const SONNET_URL = 'https://openrouter.ai/anthropic/claude-sonnet-4.5';
+const TEST_MODEL_URL = 'https://openrouter.ai/test-model';
+const GROK_FREE_URL = 'https://openrouter.ai/x-ai/grok-4.1-fast%3Afree';
+const GEMMA_FREE = 'google/gemma-3-27b:free';
+const GEMMA_FREE_URL = 'https://openrouter.ai/google/gemma-3-27b%3Afree';
+const GLM_47_DOCS_URL = 'https://docs.z.ai/guides/llm/glm-4.7';
+const GLM_52_OPENROUTER_URL = 'https://openrouter.ai/z-ai/glm-5.2';
+
+type SendOptions = Parameters<DiscordResponseSender['sendResponse']>[0];
 
 describe('DiscordResponseSender', () => {
   let sender: DiscordResponseSender;
@@ -107,6 +107,19 @@ describe('DiscordResponseSender', () => {
   });
 
   describe('sendResponse - Webhook Channel', () => {
+    /** Send through a guild webhook channel and return the content sent. */
+    async function sendWebhookWith(extra: Partial<SendOptions>): Promise<string> {
+      const mockChannel = createMockTextChannel('channel-123');
+      const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
+      await sender.sendResponse({
+        content: 'Response content',
+        personality: mockPersonality,
+        ...senderTargetFrom(mockMessage),
+        ...extra,
+      });
+      return mockWebhookManager.sendAsPersonality.mock.calls[0][2] as string;
+    }
+
     it('should send response via webhook in guild channel', async () => {
       const mockChannel = createMockTextChannel('channel-123');
       const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
@@ -128,88 +141,38 @@ describe('DiscordResponseSender', () => {
     });
 
     it('should add model indicator when modelUsed is provided', async () => {
-      const mockChannel = createMockTextChannel('channel-123');
-      const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
-
-      await sender.sendResponse({
-        content: 'Response content',
-        personality: mockPersonality,
-        ...senderTargetFrom(mockMessage),
-        modelUsed: 'anthropic/claude-sonnet-4.5',
-      });
-
-      const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-      expect(calledContent).toContain('Response content');
-
-      // Verify exact format: Model: [model-name](<url>) without backticks
-      expect(calledContent).toMatch(
-        /\n-# Model: \[anthropic\/claude-sonnet-4\.5\]\(<https:\/\/openrouter\.ai\/[^>]+>\)$/
+      // The vendor prefix drops from the visible name; the link keeps the full id.
+      expect(await sendWebhookWith({ modelUsed: 'anthropic/claude-sonnet-4.5' })).toBe(
+        'Response content' + `\n-# Model: [claude-sonnet-4.5](<${SONNET_URL}>)`
       );
     });
 
-    it('should render the routed-model arm when modelUsed is a router alias', async () => {
-      const mockChannel = createMockTextChannel('channel-123');
-      const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
-
-      await sender.sendResponse({
-        content: 'Response content',
-        personality: mockPersonality,
-        ...senderTargetFrom(mockMessage),
-        modelUsed: 'openrouter/auto',
-        routedModel: 'anthropic/claude-x',
-      });
-
-      const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-      expect(calledContent).toContain('→');
-      expect(calledContent).toContain('(routed)');
+    it('should name the routed model with an auto router tag when modelUsed is a router alias', async () => {
+      expect(
+        await sendWebhookWith({ modelUsed: 'openrouter/auto', routedModel: 'anthropic/claude-x' })
+      ).toBe(
+        'Response content' +
+          '\n-# Model: [claude-x](<https://openrouter.ai/anthropic/claude-x>) · auto router'
+      );
     });
 
-    it('should link to z.ai blog for zai-coding direct routes', async () => {
-      const mockChannel = createMockTextChannel('channel-123');
-      const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
-
-      await sender.sendResponse({
-        content: 'Response content',
-        personality: mockPersonality,
-        ...senderTargetFrom(mockMessage),
-        modelUsed: 'glm-4.7',
-        providerUsed: 'zai-coding',
-      });
-
-      const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-      expect(calledContent).toContain('[glm-4.7]');
-      expect(calledContent).toContain('docs.z.ai/guides/llm/glm-4.7');
-      // Provider is named explicitly, not left to the vendor-prefix to imply.
-      expect(calledContent).toContain('• via Z.AI Coding Plan');
+    it('should link to z.ai docs and tag via z.ai for zai-coding direct routes', async () => {
+      expect(await sendWebhookWith({ modelUsed: 'glm-4.7', providerUsed: 'zai-coding' })).toBe(
+        'Response content' + `\n-# Model: [glm-4.7](<${GLM_47_DOCS_URL}>) · via z.ai`
+      );
     });
 
-    it('should link to OpenRouter for post-fallthrough z-ai/-prefixed openrouter route', async () => {
+    it('should link to OpenRouter with no z.ai tag for a post-fallthrough z-ai/-prefixed openrouter route', async () => {
       // When ProviderRouter fallthrough fires, providerUsed is 'openrouter'
       // and modelUsed is 'z-ai/<model>' — the request hit OpenRouter, so the
-      // footer must link to OpenRouter (not z.ai).
-      const mockChannel = createMockTextChannel('channel-123');
-      const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
-
-      await sender.sendResponse({
-        content: 'Response content',
-        personality: mockPersonality,
-        ...senderTargetFrom(mockMessage),
-        modelUsed: 'z-ai/glm-4.7',
-        providerUsed: 'openrouter',
-      });
-
-      const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-      expect(calledContent).toContain('[z-ai/glm-4.7]');
-      expect(calledContent).toContain('openrouter.ai/z-ai/glm-4.7');
-      // The fallthrough is now obvious from the footer text itself.
-      expect(calledContent).toContain('• via OpenRouter');
+      // footer links to OpenRouter and carries no `via z.ai` tag.
+      expect(await sendWebhookWith({ modelUsed: 'z-ai/glm-4.7', providerUsed: 'openrouter' })).toBe(
+        'Response content' + '\n-# Model: [glm-4.7](<https://openrouter.ai/z-ai/glm-4.7>)'
+      );
     });
 
-    it('forwards fallthroughTriggered from resultMetadataPassthrough into buildModelFooterText options and renders the suffix', async () => {
-      const mockChannel = createMockTextChannel('channel-123');
-      const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
-      vi.mocked(buildModelFooterText).mockClear();
-
+    it('carries fallthroughTriggered through resultMetadataPassthrough without rendering a footer suffix', async () => {
+      // The missing coding-plan key is the model card's to name, not the footer's.
       const generationResult = {
         requestId: 'req-fallthrough-1',
         success: true,
@@ -224,450 +187,285 @@ describe('DiscordResponseSender', () => {
       const passthrough = buildResultMetadataPassthrough(generationResult);
       expect(passthrough.fallthroughTriggered).toBe(true);
 
-      await sender.sendResponse({
-        content: 'Response content',
-        personality: mockPersonality,
-        ...senderTargetFrom(mockMessage),
-        ...passthrough,
-      });
-
-      expect(buildModelFooterText).toHaveBeenCalledWith(
-        'z-ai/glm-4.7',
-        'https://openrouter.ai/z-ai/glm-4.7',
-        expect.objectContaining({
-          provider: 'openrouter',
-          fallthroughTriggered: true,
-        })
+      expect(await sendWebhookWith({ ...passthrough })).toBe(
+        'Response content' + '\n-# Model: [glm-4.7](<https://openrouter.ai/z-ai/glm-4.7>)'
       );
-      const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-      expect(calledContent).toContain('• via OpenRouter (no coding plan key)');
     });
 
-    it('should render the route chain on a both-routes-failed error result', async () => {
+    it('should render a both-routes Failed line on a both-routes-failed error result', async () => {
       // Promoted z.ai call failed AND the OpenRouter fallback failed — the
-      // footer names both attempts so neither route is mis-attributed as the
-      // only one tried.
-      const mockChannel = createMockTextChannel('channel-123');
-      const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
-
-      await sender.sendResponse({
-        content: 'Persona-voiced error content',
-        personality: mockPersonality,
-        ...senderTargetFrom(mockMessage),
-        modelUsed: 'glm-4.7',
-        providerUsed: 'zai-coding',
-        fallbackProviderAttempted: 'openrouter',
-      });
-
-      const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-      expect(calledContent).toContain('• via Z.AI Coding Plan → OpenRouter (both routes failed)');
+      // failure line says both routes were tried, so neither route is
+      // mis-attributed as the only one tried.
+      expect(
+        await sendWebhookWith({
+          content: 'Persona-voiced error content',
+          modelUsed: 'glm-4.7',
+          providerUsed: 'zai-coding',
+          fallbackProviderAttempted: 'openrouter',
+          failure: { category: 'server_error', referenceId: 'abc123' },
+        })
+      ).toBe(
+        'Persona-voiced error content' +
+          `\n-# Model: [glm-4.7](<${GLM_47_DOCS_URL}>) · via z.ai` +
+          '\n-# Failed: provider error, both routes · ref abc123'
+      );
     });
 
-    it('should render the fallback chain when a swap served the response', async () => {
+    it('should render a single-route Failed line with its reference id', async () => {
+      expect(
+        await sendWebhookWith({
+          modelUsed: 'anthropic/claude-sonnet-4.5',
+          failure: { category: 'credit_exhaustion', referenceId: 'abc123' },
+        })
+      ).toBe(
+        'Response content' +
+          `\n-# Model: [claude-sonnet-4.5](<${SONNET_URL}>)` +
+          '\n-# Failed: out of credit · ref abc123'
+      );
+    });
+
+    it('should name the z.ai route it left when a reasonless swap served the response', async () => {
       // Same model, different route: the z.ai coding plan failed and
-      // OpenRouter served it. Only the provider chain says so.
-      const mockChannel = createMockTextChannel('channel-123');
-      const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
-
-      await sender.sendResponse({
-        content: 'Response content',
-        personality: mockPersonality,
-        ...senderTargetFrom(mockMessage),
-        modelUsed: 'z-ai/glm-5.2',
-        providerUsed: 'openrouter',
-        fallbackFromProvider: 'zai-coding',
-      });
-
-      const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-      expect(calledContent).toContain('• via Z.AI Coding Plan → OpenRouter (fallback)');
-    });
-
-    it('should add guest mode footer when isGuestMode is true', async () => {
-      const mockChannel = createMockTextChannel('channel-123');
-      const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
-
-      await sender.sendResponse({
-        content: 'Response content',
-        personality: mockPersonality,
-        ...senderTargetFrom(mockMessage),
-        isGuestMode: true,
-      });
-
-      const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-      expect(calledContent).toContain('Response content');
-      expect(calledContent).toContain('🆓 Using free model (no API key required)');
-    });
-
-    it('should add both model indicator and guest mode footer', async () => {
-      const mockChannel = createMockTextChannel('channel-123');
-      const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
-
-      await sender.sendResponse({
-        content: 'Response content',
-        personality: mockPersonality,
-        ...senderTargetFrom(mockMessage),
-        modelUsed: 'x-ai/grok-4.1-fast:free',
-        isGuestMode: true,
-      });
-
-      const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-      expect(calledContent).toContain('Response content');
-      expect(calledContent).toContain('Model: [x-ai/grok-4.1-fast:free]');
-      expect(calledContent).toContain('🆓 Using free model (no API key required)');
-    });
-
-    it('should render the piggyback-skipped note when the flag and model arrive', async () => {
-      const mockChannel = createMockTextChannel('channel-123');
-      const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
-
-      await sender.sendResponse({
-        content: 'Response content',
-        personality: mockPersonality,
-        ...senderTargetFrom(mockMessage),
-        modelUsed: 'openrouter/free',
-        piggybackSkipped: true,
-        piggybackModel: 'z-ai/glm-5.3-flash',
-      });
-
-      const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-      expect(calledContent).toContain('Response content');
-      expect(calledContent).toContain(
-        '\n-# `z-ai/glm-5.3-flash` is temporarily unavailable, so a fallback free model answered.'
+      // OpenRouter served it. With no swap reason on the wire, the notice
+      // names the route that was left.
+      expect(
+        await sendWebhookWith({
+          modelUsed: 'z-ai/glm-5.2',
+          providerUsed: 'openrouter',
+          fallbackFromProvider: 'zai-coding',
+        })
+      ).toBe(
+        'Response content' +
+          `\n-# Model: [glm-5.2](<${GLM_52_OPENROUTER_URL}>)` +
+          '\n-# Fallback: z.ai unavailable'
       );
     });
 
-    it('should render no piggyback note without the flag', async () => {
-      const mockChannel = createMockTextChannel('channel-123');
-      const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
-
-      await sender.sendResponse({
-        content: 'Response content',
-        personality: mockPersonality,
-        ...senderTargetFrom(mockMessage),
-        modelUsed: 'openrouter/free',
-        piggybackModel: 'z-ai/glm-5.3-flash',
-      });
-
-      const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-      expect(calledContent).toContain('Model: [openrouter/free]');
-      expect(calledContent).not.toContain('temporarily unavailable');
-    });
-
-    it('should render the piggyback note but not the model line when showModelFooter is false', async () => {
-      const mockChannel = createMockTextChannel('channel-123');
-      const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
-
-      await sender.sendResponse({
-        content: 'Response content',
-        personality: mockPersonality,
-        ...senderTargetFrom(mockMessage),
-        modelUsed: 'openrouter/free',
-        piggybackSkipped: true,
-        piggybackModel: 'z-ai/glm-5.3-flash',
-        showModelFooter: false,
-      });
-
-      const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-      expect(calledContent).not.toContain('Model:');
-      expect(calledContent).toContain(
-        '\n-# `z-ai/glm-5.3-flash` is temporarily unavailable, so a fallback free model answered.'
+    it('should name the z.ai route and the reason when a rate-limited swap served the response', async () => {
+      expect(
+        await sendWebhookWith({
+          modelUsed: 'z-ai/glm-5.2',
+          providerUsed: 'openrouter',
+          fallbackFromProvider: 'zai-coding',
+          quotaFallback: { fromModel: 'glm-5.2', category: 'rate_limit' },
+        })
+      ).toBe(
+        'Response content' +
+          `\n-# Model: [glm-5.2](<${GLM_52_OPENROUTER_URL}>)` +
+          '\n-# Fallback: z.ai rate limited'
       );
     });
 
-    it('should compose the model line, piggyback note, and guest footer in order', async () => {
-      const mockChannel = createMockTextChannel('channel-123');
-      const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
-      await sender.sendResponse({
-        content: 'Response content',
-        personality: mockPersonality,
-        ...senderTargetFrom(mockMessage),
-        modelUsed: 'openrouter/free',
-        isGuestMode: true,
-        piggybackSkipped: true,
-        piggybackModel: 'z-ai/glm-5.3-flash',
-      });
+    it('should render no fallback line for the guest-mode substitution', async () => {
+      // The guest swap happens every guest turn; the free tag already says it.
+      expect(
+        await sendWebhookWith({
+          modelUsed: 'x-ai/grok-4.1-fast:free',
+          isGuestMode: true,
+          quotaFallback: { fromModel: 'anthropic/claude-sonnet-4.5', category: 'guest_mode' },
+        })
+      ).toBe('Response content' + `\n-# Model: [grok-4.1-fast](<${GROK_FREE_URL}>) · 🆓`);
+    });
 
-      const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-      const modelIdx = calledContent.indexOf('Model: [openrouter/free]');
-      const noteIdx = calledContent.indexOf(
-        '-# `z-ai/glm-5.3-flash` is temporarily unavailable, so a fallback free model answered.'
+    it('should add the free tag on a Mode line when isGuestMode is true without a model', async () => {
+      expect(await sendWebhookWith({ isGuestMode: true })).toBe(
+        'Response content' + '\n-# Mode: 🆓'
       );
-      const guestIdx = calledContent.indexOf(GUEST_MODE.FOOTER_MESSAGE);
-      expect(modelIdx).toBeGreaterThanOrEqual(0);
-      expect(noteIdx).toBeGreaterThan(modelIdx);
-      expect(guestIdx).toBeGreaterThan(noteIdx);
     });
 
-    it('should not add guest mode footer when isGuestMode is false', async () => {
-      const mockChannel = createMockTextChannel('channel-123');
-      const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
-
-      await sender.sendResponse({
-        content: 'Response content',
-        personality: mockPersonality,
-        ...senderTargetFrom(mockMessage),
-        isGuestMode: false,
-      });
-
-      const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-      expect(calledContent).toContain('Response content');
-      expect(calledContent).not.toContain('🆓');
+    it('should add the free tag to the model line in guest mode', async () => {
+      // `:free` drops from the visible name; the link keeps the full id.
+      expect(
+        await sendWebhookWith({ modelUsed: 'x-ai/grok-4.1-fast:free', isGuestMode: true })
+      ).toBe('Response content' + `\n-# Model: [grok-4.1-fast](<${GROK_FREE_URL}>) · 🆓`);
     });
 
-    it('should add auto-response indicator when isAutoResponse is true with model', async () => {
-      const mockChannel = createMockTextChannel('channel-123');
-      const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
-
-      await sender.sendResponse({
-        content: 'Response content',
-        personality: mockPersonality,
-        ...senderTargetFrom(mockMessage),
-        modelUsed: 'anthropic/claude-sonnet-4.5',
-        isAutoResponse: true,
-      });
-
-      const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-      expect(calledContent).toContain('Response content');
-      // Model line should include auto indicator on same line (compact format)
-      expect(calledContent).toContain('Model: [anthropic/claude-sonnet-4.5]');
-      expect(calledContent).toContain(' • 📍 auto');
+    it('should render the piggyback-skipped notice when the flag and model arrive', async () => {
+      expect(
+        await sendWebhookWith({
+          modelUsed: 'openrouter/free',
+          routedModel: GEMMA_FREE,
+          piggybackSkipped: true,
+          piggybackModel: 'z-ai/glm-5.3-flash',
+        })
+      ).toBe(
+        'Response content' +
+          `\n-# Model: [gemma-3-27b](<${GEMMA_FREE_URL}>) · free router` +
+          '\n-# Fallback: glm-5.3-flash unavailable'
+      );
     });
 
-    it('should add standalone auto-response indicator when isAutoResponse is true without model', async () => {
-      const mockChannel = createMockTextChannel('channel-123');
-      const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
-
-      await sender.sendResponse({
-        content: 'Response content',
-        personality: mockPersonality,
-        ...senderTargetFrom(mockMessage),
-        isAutoResponse: true,
-      });
-
-      const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-      expect(calledContent).toContain('Response content');
-      expect(calledContent).toContain('📍 auto-response');
+    it('should render no piggyback notice without the flag', async () => {
+      // With no routed model reported, the bare `openrouter/free` alias is
+      // named as-is (vendor prefix dropped) and carries the free tag.
+      expect(
+        await sendWebhookWith({
+          modelUsed: 'openrouter/free',
+          piggybackModel: 'z-ai/glm-5.3-flash',
+        })
+      ).toBe(
+        'Response content' + '\n-# Model: [free](<https://openrouter.ai/openrouter/free>) · 🆓'
+      );
     });
 
-    it('should add all three indicators: model, auto-response, and guest mode', async () => {
-      const mockChannel = createMockTextChannel('channel-123');
-      const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
-
-      await sender.sendResponse({
-        content: 'Response content',
-        personality: mockPersonality,
-        ...senderTargetFrom(mockMessage),
-        modelUsed: 'x-ai/grok-4.1-fast:free',
-        isGuestMode: true,
-        isAutoResponse: true,
-      });
-
-      const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-      expect(calledContent).toContain('Response content');
-      // Model and auto on same line
-      expect(calledContent).toContain('Model: [x-ai/grok-4.1-fast:free]');
-      expect(calledContent).toContain(' • 📍 auto');
-      // Guest mode on separate line
-      expect(calledContent).toContain('🆓 Using free model (no API key required)');
+    it("should render the piggyback notice but not the model line when footerStyle is 'off'", async () => {
+      // The model line is hidden, but the Mode line still carries the mode
+      // tags: the free tag keys off the SERVED model (demotion disclosure
+      // rides the footer), so a non-guest :free serve keeps 🆓 under `off`.
+      expect(
+        await sendWebhookWith({
+          modelUsed: 'openrouter/free',
+          routedModel: GEMMA_FREE,
+          piggybackSkipped: true,
+          piggybackModel: 'z-ai/glm-5.3-flash',
+          footerStyle: 'off',
+        })
+      ).toBe('Response content' + '\n-# Mode: 🆓' + '\n-# Fallback: glm-5.3-flash unavailable');
     });
 
-    it('should add fresh mode indicator when freshModeEnabled is true', async () => {
-      const mockChannel = createMockTextChannel('channel-123');
-      const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
-
-      await sender.sendResponse({
-        content: 'Response content',
-        personality: mockPersonality,
-        ...senderTargetFrom(mockMessage),
-        modelUsed: 'test-model',
-        freshModeEnabled: true,
-      });
-
-      const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-      expect(calledContent).toContain('Response content');
-      expect(calledContent).toContain('🌱 Fresh Mode • Memories not being used');
+    it('should compose the model line (with its modes) before the piggyback notice', async () => {
+      // `free router` already says free, so guest mode adds no 🆓 beside it.
+      expect(
+        await sendWebhookWith({
+          modelUsed: 'openrouter/free',
+          routedModel: GEMMA_FREE,
+          isGuestMode: true,
+          freshModeEnabled: true,
+          piggybackSkipped: true,
+          piggybackModel: 'z-ai/glm-5.3-flash',
+        })
+      ).toBe(
+        'Response content' +
+          `\n-# Model: [gemma-3-27b](<${GEMMA_FREE_URL}>) · free router · 🌱` +
+          '\n-# Fallback: glm-5.3-flash unavailable'
+      );
     });
 
-    it('should not add fresh mode indicator when freshModeEnabled is false', async () => {
-      const mockChannel = createMockTextChannel('channel-123');
-      const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
-
-      await sender.sendResponse({
-        content: 'Response content',
-        personality: mockPersonality,
-        ...senderTargetFrom(mockMessage),
-        modelUsed: 'test-model',
-        freshModeEnabled: false,
-      });
-
-      const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-      expect(calledContent).toContain('Response content');
-      expect(calledContent).not.toContain('🌱');
-      expect(calledContent).not.toContain('Fresh Mode');
+    it('should not add a footer when isGuestMode is false and nothing else applies', async () => {
+      expect(await sendWebhookWith({ isGuestMode: false })).toBe('Response content');
     });
 
-    it('should add all four indicators: model, auto-response, guest mode, and fresh mode', async () => {
-      const mockChannel = createMockTextChannel('channel-123');
-      const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
-
-      await sender.sendResponse({
-        content: 'Response content',
-        personality: mockPersonality,
-        ...senderTargetFrom(mockMessage),
-        modelUsed: 'x-ai/grok-4.1-fast:free',
-        isGuestMode: true,
-        isAutoResponse: true,
-        freshModeEnabled: true,
-      });
-
-      const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-      expect(calledContent).toContain('Response content');
-      // Model and auto on same line
-      expect(calledContent).toContain('Model: [x-ai/grok-4.1-fast:free]');
-      expect(calledContent).toContain(' • 📍 auto');
-      // Guest mode on separate line
-      expect(calledContent).toContain('🆓 Using free model (no API key required)');
-      // Focus mode on separate line
-      expect(calledContent).toContain('🌱 Fresh Mode • Memories not being used');
+    it('should add the auto-reply tag to the model line when isAutoResponse is true with model', async () => {
+      expect(
+        await sendWebhookWith({ modelUsed: 'anthropic/claude-sonnet-4.5', isAutoResponse: true })
+      ).toBe('Response content' + `\n-# Model: [claude-sonnet-4.5](<${SONNET_URL}>) · 📍`);
     });
 
-    it('should add incognito mode indicator when incognitoModeActive is true', async () => {
-      const mockChannel = createMockTextChannel('channel-123');
-      const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
-
-      await sender.sendResponse({
-        content: 'Response content',
-        personality: mockPersonality,
-        ...senderTargetFrom(mockMessage),
-        modelUsed: 'test-model',
-        incognitoModeActive: true,
-      });
-
-      const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-      expect(calledContent).toContain('Response content');
-      expect(calledContent).toContain('👻 Incognito Mode • Memories not being saved');
+    it('should add the auto-reply tag on a Mode line when isAutoResponse is true without model', async () => {
+      expect(await sendWebhookWith({ isAutoResponse: true })).toBe(
+        'Response content' + '\n-# Mode: 📍'
+      );
     });
 
-    it('should not add incognito mode indicator when incognitoModeActive is false', async () => {
-      const mockChannel = createMockTextChannel('channel-123');
-      const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
-
-      await sender.sendResponse({
-        content: 'Response content',
-        personality: mockPersonality,
-        ...senderTargetFrom(mockMessage),
-        modelUsed: 'test-model',
-        incognitoModeActive: false,
-      });
-
-      const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-      expect(calledContent).toContain('Response content');
-      expect(calledContent).not.toContain('👻');
-      expect(calledContent).not.toContain('Incognito Mode');
+    it('should add model, free and auto-reply on one line', async () => {
+      expect(
+        await sendWebhookWith({
+          modelUsed: 'x-ai/grok-4.1-fast:free',
+          isGuestMode: true,
+          isAutoResponse: true,
+        })
+      ).toBe('Response content' + `\n-# Model: [grok-4.1-fast](<${GROK_FREE_URL}>) · 🆓 📍`);
     });
 
-    it('should add all five indicators: model, auto-response, guest mode, fresh mode, and incognito', async () => {
-      const mockChannel = createMockTextChannel('channel-123');
-      const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
-
-      await sender.sendResponse({
-        content: 'Response content',
-        personality: mockPersonality,
-        ...senderTargetFrom(mockMessage),
-        modelUsed: 'x-ai/grok-4.1-fast:free',
-        isGuestMode: true,
-        isAutoResponse: true,
-        freshModeEnabled: true,
-        incognitoModeActive: true,
-      });
-
-      const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-      expect(calledContent).toContain('Response content');
-      // Model and auto on same line
-      expect(calledContent).toContain('Model: [x-ai/grok-4.1-fast:free]');
-      expect(calledContent).toContain(' • 📍 auto');
-      // Guest mode on separate line
-      expect(calledContent).toContain('🆓 Using free model (no API key required)');
-      // Focus mode on separate line
-      expect(calledContent).toContain('🌱 Fresh Mode • Memories not being used');
-      // Incognito mode on separate line
-      expect(calledContent).toContain('👻 Incognito Mode • Memories not being saved');
+    it('should add the fresh tag when freshModeEnabled is true', async () => {
+      expect(await sendWebhookWith({ modelUsed: 'test-model', freshModeEnabled: true })).toBe(
+        'Response content' + `\n-# Model: [test-model](<${TEST_MODEL_URL}>) · 🌱`
+      );
     });
 
-    it('should hide model footer when showModelFooter is false', async () => {
-      const mockChannel = createMockTextChannel('channel-123');
-      const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
-
-      await sender.sendResponse({
-        content: 'Response content',
-        personality: mockPersonality,
-        ...senderTargetFrom(mockMessage),
-        modelUsed: 'anthropic/claude-sonnet-4.5',
-        showModelFooter: false,
-      });
-
-      const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-      expect(calledContent).toContain('Response content');
-      expect(calledContent).not.toContain('Model:');
+    it('should not add the fresh tag when freshModeEnabled is false', async () => {
+      expect(await sendWebhookWith({ modelUsed: 'test-model', freshModeEnabled: false })).toBe(
+        'Response content' + `\n-# Model: [test-model](<${TEST_MODEL_URL}>)`
+      );
     });
 
-    it('should show standalone auto-response indicator when showModelFooter is false and isAutoResponse is true', async () => {
-      const mockChannel = createMockTextChannel('channel-123');
-      const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
-
-      await sender.sendResponse({
-        content: 'Response content',
-        personality: mockPersonality,
-        ...senderTargetFrom(mockMessage),
-        modelUsed: 'anthropic/claude-sonnet-4.5',
-        isAutoResponse: true,
-        showModelFooter: false,
-      });
-
-      const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-      expect(calledContent).toContain('Response content');
-      expect(calledContent).not.toContain('Model:');
-      expect(calledContent).toContain('📍 auto-response');
+    it('should add model, free, fresh and auto-reply on one line', async () => {
+      expect(
+        await sendWebhookWith({
+          modelUsed: 'x-ai/grok-4.1-fast:free',
+          isGuestMode: true,
+          isAutoResponse: true,
+          freshModeEnabled: true,
+        })
+      ).toBe('Response content' + `\n-# Model: [grok-4.1-fast](<${GROK_FREE_URL}>) · 🆓 🌱 📍`);
     });
 
-    it('should still show other footers when showModelFooter is false', async () => {
-      const mockChannel = createMockTextChannel('channel-123');
-      const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
-
-      await sender.sendResponse({
-        content: 'Response content',
-        personality: mockPersonality,
-        ...senderTargetFrom(mockMessage),
-        modelUsed: 'test-model',
-        isGuestMode: true,
-        freshModeEnabled: true,
-        incognitoModeActive: true,
-        showModelFooter: false,
-      });
-
-      const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-      expect(calledContent).not.toContain('Model:');
-      expect(calledContent).toContain('🆓 Using free model');
-      expect(calledContent).toContain('🌱 Fresh Mode');
-      expect(calledContent).toContain('👻 Incognito Mode');
+    it('should add the incognito tag when incognitoModeActive is true', async () => {
+      expect(await sendWebhookWith({ modelUsed: 'test-model', incognitoModeActive: true })).toBe(
+        'Response content' + `\n-# Model: [test-model](<${TEST_MODEL_URL}>) · 👻`
+      );
     });
 
-    it('should not add auto-response indicator when isAutoResponse is false', async () => {
-      const mockChannel = createMockTextChannel('channel-123');
-      const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
+    it('should not add the incognito tag when incognitoModeActive is false', async () => {
+      expect(await sendWebhookWith({ modelUsed: 'test-model', incognitoModeActive: false })).toBe(
+        'Response content' + `\n-# Model: [test-model](<${TEST_MODEL_URL}>)`
+      );
+    });
 
-      await sender.sendResponse({
-        content: 'Response content',
-        personality: mockPersonality,
-        ...senderTargetFrom(mockMessage),
-        modelUsed: 'test-model',
-        isAutoResponse: false,
-      });
+    it('should add model, free, fresh, incognito and auto-reply on one line', async () => {
+      expect(
+        await sendWebhookWith({
+          modelUsed: 'x-ai/grok-4.1-fast:free',
+          isGuestMode: true,
+          isAutoResponse: true,
+          freshModeEnabled: true,
+          incognitoModeActive: true,
+        })
+      ).toBe('Response content' + `\n-# Model: [grok-4.1-fast](<${GROK_FREE_URL}>) · 🆓 🌱 👻 📍`);
+    });
 
-      const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-      expect(calledContent).toContain('Response content');
-      expect(calledContent).toContain('Model: [test-model]');
-      expect(calledContent).not.toContain('📍');
+    it('should add the late tag when isLateReply is true', async () => {
+      expect(await sendWebhookWith({ modelUsed: 'test-model', isLateReply: true })).toBe(
+        'Response content' + `\n-# Model: [test-model](<${TEST_MODEL_URL}>) · ⏰`
+      );
+    });
+
+    it("should spell tags out when footerStyle is 'words'", async () => {
+      expect(
+        await sendWebhookWith({
+          modelUsed: 'test-model',
+          footerStyle: 'words',
+          freshModeEnabled: true,
+          isAutoResponse: true,
+        })
+      ).toBe(
+        'Response content' + `\n-# Model: [test-model](<${TEST_MODEL_URL}>) · fresh · auto-reply`
+      );
+    });
+
+    it("should hide the model line when footerStyle is 'off'", async () => {
+      expect(
+        await sendWebhookWith({ modelUsed: 'anthropic/claude-sonnet-4.5', footerStyle: 'off' })
+      ).toBe('Response content');
+    });
+
+    it("should show the auto-reply tag on a Mode line when footerStyle is 'off' and isAutoResponse is true", async () => {
+      expect(
+        await sendWebhookWith({
+          modelUsed: 'anthropic/claude-sonnet-4.5',
+          isAutoResponse: true,
+          footerStyle: 'off',
+        })
+      ).toBe('Response content' + '\n-# Mode: 📍');
+    });
+
+    it("should keep the mode tags and the fallback notice when footerStyle is 'off'", async () => {
+      expect(
+        await sendWebhookWith({
+          modelUsed: 'test-model',
+          isGuestMode: true,
+          freshModeEnabled: true,
+          incognitoModeActive: true,
+          quotaFallback: { fromModel: 'anthropic/claude-sonnet-4.5', category: 'quota_exceeded' },
+          footerStyle: 'off',
+        })
+      ).toBe('Response content' + '\n-# Mode: 🆓 🌱 👻' + '\n-# Fallback: usage limit reached');
+    });
+
+    it('should not add the auto-reply tag when isAutoResponse is false', async () => {
+      expect(await sendWebhookWith({ modelUsed: 'test-model', isAutoResponse: false })).toBe(
+        'Response content' + `\n-# Model: [test-model](<${TEST_MODEL_URL}>)`
+      );
     });
 
     it('should handle chunked messages', async () => {
@@ -1117,7 +915,9 @@ describe('DiscordResponseSender', () => {
    * - Line 4: 👻 Incognito Mode • Memories not being saved (if incognito mode)
    */
   describe('sendResponse - Indicator Combinations (systematic)', () => {
-    // Define all 16 combinations with expected indicators
+    // All 16 flag combinations. `tags` is the compact tag segment each one
+    // renders on the model line: emoji in the fixed order 🆓 🌱 👻 📍,
+    // space-joined, '' when no mode is active.
     const combinations = [
       // No incognito (8 combinations)
       {
@@ -1128,7 +928,7 @@ describe('DiscordResponseSender', () => {
           freshModeEnabled: false,
           incognitoModeActive: false,
         },
-        expected: { model: true, auto: false, guest: false, focus: false, incognito: false },
+        tags: '',
       },
       {
         name: 'model + auto',
@@ -1138,7 +938,7 @@ describe('DiscordResponseSender', () => {
           freshModeEnabled: false,
           incognitoModeActive: false,
         },
-        expected: { model: true, auto: true, guest: false, focus: false, incognito: false },
+        tags: '📍',
       },
       {
         name: 'model + guest',
@@ -1148,7 +948,7 @@ describe('DiscordResponseSender', () => {
           freshModeEnabled: false,
           incognitoModeActive: false,
         },
-        expected: { model: true, auto: false, guest: true, focus: false, incognito: false },
+        tags: '🆓',
       },
       {
         name: 'model + fresh',
@@ -1158,7 +958,7 @@ describe('DiscordResponseSender', () => {
           freshModeEnabled: true,
           incognitoModeActive: false,
         },
-        expected: { model: true, auto: false, guest: false, focus: true, incognito: false },
+        tags: '🌱',
       },
       {
         name: 'model + auto + guest',
@@ -1168,7 +968,7 @@ describe('DiscordResponseSender', () => {
           freshModeEnabled: false,
           incognitoModeActive: false,
         },
-        expected: { model: true, auto: true, guest: true, focus: false, incognito: false },
+        tags: '🆓 📍',
       },
       {
         name: 'model + auto + fresh',
@@ -1178,7 +978,7 @@ describe('DiscordResponseSender', () => {
           freshModeEnabled: true,
           incognitoModeActive: false,
         },
-        expected: { model: true, auto: true, guest: false, focus: true, incognito: false },
+        tags: '🌱 📍',
       },
       {
         name: 'model + guest + fresh',
@@ -1188,7 +988,7 @@ describe('DiscordResponseSender', () => {
           freshModeEnabled: true,
           incognitoModeActive: false,
         },
-        expected: { model: true, auto: false, guest: true, focus: true, incognito: false },
+        tags: '🆓 🌱',
       },
       {
         name: 'model + auto + guest + fresh',
@@ -1198,7 +998,7 @@ describe('DiscordResponseSender', () => {
           freshModeEnabled: true,
           incognitoModeActive: false,
         },
-        expected: { model: true, auto: true, guest: true, focus: true, incognito: false },
+        tags: '🆓 🌱 📍',
       },
       // With incognito (8 combinations)
       {
@@ -1209,7 +1009,7 @@ describe('DiscordResponseSender', () => {
           freshModeEnabled: false,
           incognitoModeActive: true,
         },
-        expected: { model: true, auto: false, guest: false, focus: false, incognito: true },
+        tags: '👻',
       },
       {
         name: 'model + auto + incognito',
@@ -1219,7 +1019,7 @@ describe('DiscordResponseSender', () => {
           freshModeEnabled: false,
           incognitoModeActive: true,
         },
-        expected: { model: true, auto: true, guest: false, focus: false, incognito: true },
+        tags: '👻 📍',
       },
       {
         name: 'model + guest + incognito',
@@ -1229,7 +1029,7 @@ describe('DiscordResponseSender', () => {
           freshModeEnabled: false,
           incognitoModeActive: true,
         },
-        expected: { model: true, auto: false, guest: true, focus: false, incognito: true },
+        tags: '🆓 👻',
       },
       {
         name: 'model + fresh + incognito (both privacy modes)',
@@ -1239,7 +1039,7 @@ describe('DiscordResponseSender', () => {
           freshModeEnabled: true,
           incognitoModeActive: true,
         },
-        expected: { model: true, auto: false, guest: false, focus: true, incognito: true },
+        tags: '🌱 👻',
       },
       {
         name: 'model + auto + guest + incognito',
@@ -1249,7 +1049,7 @@ describe('DiscordResponseSender', () => {
           freshModeEnabled: false,
           incognitoModeActive: true,
         },
-        expected: { model: true, auto: true, guest: true, focus: false, incognito: true },
+        tags: '🆓 👻 📍',
       },
       {
         name: 'model + auto + fresh + incognito',
@@ -1259,7 +1059,7 @@ describe('DiscordResponseSender', () => {
           freshModeEnabled: true,
           incognitoModeActive: true,
         },
-        expected: { model: true, auto: true, guest: false, focus: true, incognito: true },
+        tags: '🌱 👻 📍',
       },
       {
         name: 'model + guest + fresh + incognito',
@@ -1269,7 +1069,7 @@ describe('DiscordResponseSender', () => {
           freshModeEnabled: true,
           incognitoModeActive: true,
         },
-        expected: { model: true, auto: false, guest: true, focus: true, incognito: true },
+        tags: '🆓 🌱 👻',
       },
       {
         name: 'all five indicators',
@@ -1279,13 +1079,13 @@ describe('DiscordResponseSender', () => {
           freshModeEnabled: true,
           incognitoModeActive: true,
         },
-        expected: { model: true, auto: true, guest: true, focus: true, incognito: true },
+        tags: '🆓 🌱 👻 📍',
       },
     ];
 
     it.each(combinations)(
       'should render correct indicators for: $name',
-      async ({ flags, expected }) => {
+      async ({ flags, tags }) => {
         const mockChannel = createMockTextChannel('channel-123');
         const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
 
@@ -1298,46 +1098,12 @@ describe('DiscordResponseSender', () => {
         });
 
         const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-
-        // Always expect content
-        expect(calledContent).toContain('Test response');
-
-        // Model indicator (always present in these tests)
-        if (expected.model) {
-          expect(calledContent).toContain('Model: [test-model]');
-        }
-
-        // Auto indicator (on same line as model)
-        if (expected.auto) {
-          expect(calledContent).toContain(' • 📍 auto');
-        } else {
-          expect(calledContent).not.toContain('📍');
-        }
-
-        // Guest mode indicator
-        if (expected.guest) {
-          expect(calledContent).toContain('🆓 Using free model');
-        } else {
-          expect(calledContent).not.toContain('🆓');
-        }
-
-        // Focus mode indicator
-        if (expected.focus) {
-          expect(calledContent).toContain('🌱 Fresh Mode');
-        } else {
-          expect(calledContent).not.toContain('🌱');
-        }
-
-        // Incognito mode indicator
-        if (expected.incognito) {
-          expect(calledContent).toContain('👻 Incognito Mode');
-        } else {
-          expect(calledContent).not.toContain('👻');
-        }
+        const modelLine = `\n-# Model: [test-model](<${TEST_MODEL_URL}>)`;
+        expect(calledContent).toBe('Test response' + modelLine + (tags === '' ? '' : ` · ${tags}`));
       }
     );
 
-    it('should render indicators in correct order (model+auto, guest, fresh, incognito)', async () => {
+    it('should render every tag on the model line in order (free, fresh, incognito, auto-reply)', async () => {
       const mockChannel = createMockTextChannel('channel-123');
       const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
 
@@ -1353,22 +1119,24 @@ describe('DiscordResponseSender', () => {
       });
 
       const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2] as string;
+      const footerLines = calledContent.split('\n').filter(line => line.startsWith('-#'));
+      expect(footerLines).toHaveLength(1);
+      const line = footerLines[0];
 
-      // Find positions of each indicator
-      const modelPos = calledContent.indexOf('Model:');
-      const autoPos = calledContent.indexOf('📍 auto');
-      const guestPos = calledContent.indexOf('🆓');
-      const focusPos = calledContent.indexOf('🌱');
-      const incognitoPos = calledContent.indexOf('👻');
+      const modelPos = line.indexOf('Model:');
+      const guestPos = line.indexOf('🆓');
+      const freshPos = line.indexOf('🌱');
+      const incognitoPos = line.indexOf('👻');
+      const autoPos = line.indexOf('📍');
 
-      // Verify order: model < auto (same line), then guest, then focus, then incognito
-      expect(modelPos).toBeLessThan(autoPos);
-      expect(autoPos).toBeLessThan(guestPos);
-      expect(guestPos).toBeLessThan(focusPos);
-      expect(focusPos).toBeLessThan(incognitoPos);
+      expect(modelPos).toBeGreaterThanOrEqual(0);
+      expect(modelPos).toBeLessThan(guestPos);
+      expect(guestPos).toBeLessThan(freshPos);
+      expect(freshPos).toBeLessThan(incognitoPos);
+      expect(incognitoPos).toBeLessThan(autoPos);
     });
 
-    it('should keep footer reasonably sized with all indicators', async () => {
+    it('should keep the footer to one line with all indicators', async () => {
       const mockChannel = createMockTextChannel('channel-123');
       const mockMessage = createMockMessage(mockChannel, { id: 'guild-123' });
 
@@ -1384,12 +1152,9 @@ describe('DiscordResponseSender', () => {
       });
 
       const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2] as string;
-
-      // Count footer lines (lines starting with -#)
-      const footerLines = calledContent.split('\n').filter(line => line.startsWith('-#'));
-
-      // Should have 4 footer lines max: model+auto, guest, fresh, incognito
-      expect(footerLines.length).toBeLessThanOrEqual(4);
+      expect(calledContent).toBe(
+        'Response' + `\n-# Model: [claude-sonnet-4.5](<${SONNET_URL}>) · 🆓 🌱 👻 📍`
+      );
     });
   });
 
@@ -1636,7 +1401,7 @@ describe('DiscordResponseSender', () => {
       });
 
       const sentContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2] as string;
-      expect(sentContent).toContain(`-# ⚠️ ${noticeText}`);
+      expect(sentContent).toBe(`Hello.\n-# Voice: ${noticeText}`);
     });
 
     it('omits the notice when recipient is not the bot owner', async () => {
@@ -1653,8 +1418,7 @@ describe('DiscordResponseSender', () => {
       });
 
       const sentContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2] as string;
-      expect(sentContent).not.toContain('⚠️');
-      expect(sentContent).not.toContain(noticeText);
+      expect(sentContent).toBe('Hello.');
     });
 
     it('omits the notice when recipientUserId is missing (fail-closed)', async () => {
@@ -1671,14 +1435,14 @@ describe('DiscordResponseSender', () => {
       });
 
       const sentContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2] as string;
-      expect(sentContent).not.toContain('⚠️');
+      expect(sentContent).toBe('Hello.');
       expect(mockIsBotOwner).not.toHaveBeenCalled();
     });
 
     it('omits the notice when the array is empty (defensive guard)', async () => {
       // Distinct from `ttsNotices: undefined` — verifies the explicit `length === 0`
-      // branch in `buildOwnerOnlyTtsNoticeLines`. An owner sending a response with
-      // an empty notice array should see no warning lines AND no isBotOwner check.
+      // branch in `buildOwnerOnlyVoiceLine`. An owner sending a response with
+      // an empty notice array should see no Voice line AND no isBotOwner check.
       mockIsBotOwner.mockImplementation(() => true);
       const mockChannel = createMockTextChannel('channel-empty');
       const mockMessage = createMockMessage(mockChannel, { id: 'guild-empty' });
@@ -1692,7 +1456,7 @@ describe('DiscordResponseSender', () => {
       });
 
       const sentContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2] as string;
-      expect(sentContent).not.toContain('⚠️');
+      expect(sentContent).toBe('Hello.');
       expect(mockIsBotOwner).not.toHaveBeenCalled();
     });
 
@@ -1721,7 +1485,7 @@ describe('DiscordResponseSender', () => {
       expect(sentContent).not.toContain('*evil_slug*');
     });
 
-    it('renders multiple notices on separate lines', async () => {
+    it('collapses multiple notices to a count pointing at /inspect', async () => {
       mockIsBotOwner.mockImplementation((id: string) => id === 'owner-id');
       const mockChannel = createMockTextChannel('channel-4');
       const mockMessage = createMockMessage(mockChannel, { id: 'guild-4' });
@@ -1735,8 +1499,7 @@ describe('DiscordResponseSender', () => {
       });
 
       const sentContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2] as string;
-      expect(sentContent).toContain('-# ⚠️ First notice.');
-      expect(sentContent).toContain('-# ⚠️ Second notice.');
+      expect(sentContent).toBe('Hello.\n-# Voice: 2 notices · /inspect');
     });
   });
 });

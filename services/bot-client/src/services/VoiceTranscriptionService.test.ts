@@ -484,7 +484,7 @@ describe('VoiceTranscriptionService', () => {
 
       // Single chunk → attribution appended to the only reply
       expect(message.reply).toHaveBeenCalledWith({
-        content: 'Hello there\n-# Transcribed by [Mistral](<https://mistral.ai/news/voxtral>)',
+        content: 'Hello there\n-# Transcript: [Mistral](<https://mistral.ai/news/voxtral>)',
         allowedMentions: { parse: [], repliedUser: false },
       });
     });
@@ -514,7 +514,7 @@ describe('VoiceTranscriptionService', () => {
       });
     });
 
-    it('omits attribution when showModelFooter=false (user opted out)', async () => {
+    it('omits attribution when footerStyle=off (user opted out)', async () => {
       const message = createMockMessage({
         attachments: [
           {
@@ -529,7 +529,7 @@ describe('VoiceTranscriptionService', () => {
       vi.mocked(transcribe).mockResolvedValue({
         content: 'Hello there',
         provider: 'mistral',
-        showModelFooter: false, // explicit user-default opt-out
+        footerStyle: 'off', // explicit user-default opt-out
       });
 
       await service.transcribe(message, false, false);
@@ -540,7 +540,7 @@ describe('VoiceTranscriptionService', () => {
       });
     });
 
-    it('renders attribution when showModelFooter=true (explicit opt-in)', async () => {
+    it('renders attribution when footerStyle=compact (explicit)', async () => {
       const message = createMockMessage({
         attachments: [
           {
@@ -555,20 +555,20 @@ describe('VoiceTranscriptionService', () => {
       vi.mocked(transcribe).mockResolvedValue({
         content: 'Hello there',
         provider: 'mistral',
-        showModelFooter: true,
+        footerStyle: 'compact',
       });
 
       await service.transcribe(message, false, false);
 
       expect(message.reply).toHaveBeenCalledWith({
-        content: 'Hello there\n-# Transcribed by [Mistral](<https://mistral.ai/news/voxtral>)',
+        content: 'Hello there\n-# Transcript: [Mistral](<https://mistral.ai/news/voxtral>)',
         allowedMentions: { parse: [], repliedUser: false },
       });
     });
 
-    it('renders attribution when showModelFooter is undefined (legacy back-compat)', async () => {
+    it('renders attribution when footerStyle is undefined (deploy-window back-compat)', async () => {
       // During a deploy-window mismatch where api-gateway hasn't deployed yet,
-      // the bot-client may see responses without the showModelFooter field.
+      // the bot-client may see responses without the footerStyle field.
       // Footer should keep rendering — preserving the pre-toggle behavior.
       const message = createMockMessage({
         attachments: [
@@ -584,13 +584,13 @@ describe('VoiceTranscriptionService', () => {
       vi.mocked(transcribe).mockResolvedValue({
         content: 'Hello there',
         provider: 'mistral',
-        // showModelFooter intentionally omitted
+        // footerStyle intentionally omitted
       });
 
       await service.transcribe(message, false, false);
 
       expect(message.reply).toHaveBeenCalledWith({
-        content: 'Hello there\n-# Transcribed by [Mistral](<https://mistral.ai/news/voxtral>)',
+        content: 'Hello there\n-# Transcript: [Mistral](<https://mistral.ai/news/voxtral>)',
         allowedMentions: { parse: [], repliedUser: false },
       });
     });
@@ -696,9 +696,9 @@ describe('VoiceTranscriptionService', () => {
       const calls = (message.reply as ReturnType<typeof vi.fn>).mock.calls;
       expect(calls[0][0].content).toBe('x'.repeat(2000));
       expect(calls[1][0].content).toBe('x'.repeat(2000));
-      expect(calls[1][0].content).not.toContain('-# Transcribed by');
+      expect(calls[1][0].content).not.toContain('-# Transcript:');
       expect(calls[2][0].content).toBe(
-        '-# Transcribed by [Self-hosted (Parakeet TDT)](<https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2>)'
+        '-# Transcript: [Self-hosted (Parakeet TDT)](<https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2>)'
       );
     });
 
@@ -732,11 +732,11 @@ describe('VoiceTranscriptionService', () => {
 
       // First chunk: raw, no attribution
       expect(calls[0][0].content).toBe('x'.repeat(2000));
-      expect(calls[0][0].content).not.toContain('-# Transcribed by');
+      expect(calls[0][0].content).not.toContain('-# Transcript:');
 
       // Last chunk: ends with the attribution line
       expect(calls[1][0].content).toBe(
-        `${'x'.repeat(1000)}\n-# Transcribed by [Mistral](<https://mistral.ai/news/voxtral>)`
+        `${'x'.repeat(1000)}\n-# Transcript: [Mistral](<https://mistral.ai/news/voxtral>)`
       );
     });
 

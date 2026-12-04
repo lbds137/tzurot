@@ -12,27 +12,69 @@ describe('buildResponseFooter', () => {
     expect(buildResponseFooter({})).toBe('');
   });
 
-  it('renders the model indicator from modelUsed', () => {
-    const footer = buildResponseFooter({ modelUsed: 'model-b' });
-    expect(footer).toContain('-# ');
-    expect(footer).toContain('model-b');
+  it('renders the model line from modelUsed', () => {
+    expect(buildResponseFooter({ modelUsed: 'vendor/model-b' })).toBe(
+      '\n-# Model: [model-b](<https://openrouter.ai/vendor/model-b>)'
+    );
   });
 
-  it('omits the model indicator when showModelFooter is false', () => {
-    expect(buildResponseFooter({ modelUsed: 'model-b', showModelFooter: false })).toBe('');
+  it("omits the model line when footerStyle is 'off' and nothing else applies", () => {
+    expect(buildResponseFooter({ modelUsed: 'model-b', footerStyle: 'off' })).toBe('');
   });
 
-  it('adds the incognito badge', () => {
-    expect(buildResponseFooter({ incognitoModeActive: true })).toContain('-# ');
+  it("keeps a Mode line and a Fallback line when footerStyle is 'off'", () => {
+    expect(
+      buildResponseFooter({
+        modelUsed: 'model-b',
+        footerStyle: 'off',
+        incognitoModeActive: true,
+        isLateReply: true,
+        quotaFallback: { fromModel: 'vendor/model-a', category: 'credit_exhaustion' },
+      })
+    ).toBe('\n-# Mode: 👻 ⏰\n-# Fallback: out of credit');
   });
 
-  it('shows owner-only TTS notices to the bot owner only', () => {
+  it('adds the incognito tag on a Mode line when no model is known', () => {
+    expect(buildResponseFooter({ incognitoModeActive: true })).toBe('\n-# Mode: 👻');
+  });
+
+  it('renders a failure as a Failed line with its reference id', () => {
+    expect(
+      buildResponseFooter({
+        modelUsed: 'vendor/model-b',
+        failure: { category: 'credit_exhaustion', referenceId: 'abc123' },
+      })
+    ).toBe(
+      '\n-# Model: [model-b](<https://openrouter.ai/vendor/model-b>)' +
+        '\n-# Failed: out of credit · ref abc123'
+    );
+  });
+
+  it('shows a single owner-only TTS notice to the bot owner only', () => {
     mockIsBotOwner.mockReturnValue(true);
-    expect(buildResponseFooter({ ttsNotices: ['skipped'], recipientUserId: 'owner' })).toContain(
-      'skipped'
+    expect(buildResponseFooter({ ttsNotices: ['skipped'], recipientUserId: 'owner' })).toBe(
+      '\n-# Voice: skipped'
     );
     mockIsBotOwner.mockReturnValue(false);
     expect(buildResponseFooter({ ttsNotices: ['skipped'], recipientUserId: 'other' })).toBe('');
+  });
+
+  it('collapses several TTS notices to a count pointing at /inspect for the bot owner', () => {
+    mockIsBotOwner.mockReturnValue(true);
+    expect(buildResponseFooter({ ttsNotices: ['first', 'second'], recipientUserId: 'owner' })).toBe(
+      '\n-# Voice: 2 notices · /inspect'
+    );
+  });
+
+  it('never shows a Voice line to a non-owner, even beside other footer lines', () => {
+    mockIsBotOwner.mockReturnValue(false);
+    const footer = buildResponseFooter({
+      modelUsed: 'vendor/model-b',
+      ttsNotices: ['first', 'second'],
+      recipientUserId: 'other',
+    });
+    expect(footer).toBe('\n-# Model: [model-b](<https://openrouter.ai/vendor/model-b>)');
+    expect(mockIsBotOwner).toHaveBeenCalledWith('other');
   });
 
   it('drops TTS notices when there is no recipient (fail closed)', () => {

@@ -19,6 +19,7 @@ import { getConfig } from '@tzurot/common-types/config/config';
 import { fetch as undiciFetch, Agent } from 'undici';
 import { CONTENT_TYPES } from '@tzurot/common-types/constants/media';
 import { GATEWAY_TIMEOUTS } from '@tzurot/common-types/constants/discord';
+import { type FooterStyle } from '@tzurot/common-types/constants/footerVocabulary';
 import { MULTI_TAG } from '@tzurot/common-types/constants/message';
 import { JobStatus } from '@tzurot/common-types/constants/queue';
 import { TIMEOUTS } from '@tzurot/common-types/constants/timing';
@@ -456,10 +457,10 @@ interface TranscribeResult {
   /** Which STT provider produced the transcript; surfaced as user-visible attribution. */
   provider?: SttProvider;
   /**
-   * User's resolved `showModelFooter` default. `false` ⇒ suppress the
-   * `-# Transcribed by X` footer; `undefined`/`true` ⇒ render it.
+   * User's resolved `footerStyle` default. `'off'` ⇒ suppress the
+   * `-# Transcript: X` footer; any other value or `undefined` ⇒ render it.
    */
-  showModelFooter?: boolean;
+  footerStyle?: FooterStyle;
   metadata?: { processingTimeMs?: number };
 }
 
@@ -531,7 +532,7 @@ async function transcribeOnce(
   return {
     content: data.result.content,
     provider: data.result.provider,
-    showModelFooter: data.result.showModelFooter,
+    footerStyle: data.result.footerStyle,
     metadata: data.result.metadata,
   };
 }

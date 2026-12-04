@@ -224,6 +224,21 @@ describe('Admin Settings Routes (Singleton)', () => {
       expect(response.status).toBe(200);
       expect(response.body.systemSettings).toBeNull();
     });
+
+    it('normalizes a stored legacy showModelFooter false to footerStyle off in configDefaults', async () => {
+      // buildResponse normalizes on the GET side: the retired boolean must not
+      // reach the bot-client cache as an unknown key (the response schema would
+      // strip it and the setting would silently fall back to the default).
+      mockPrisma.adminSettings.upsert.mockResolvedValue(
+        createDefaultSettings({ configDefaults: { showModelFooter: false } })
+      );
+
+      const response = await request(app).get('/admin/settings');
+
+      expect(response.status).toBe(200);
+      expect(response.body.configDefaults).toEqual({ footerStyle: 'off' });
+      expect(response.body.configDefaults).not.toHaveProperty('showModelFooter');
+    });
   });
 
   /**

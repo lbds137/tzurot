@@ -1,13 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { GUEST_MODE } from '@tzurot/common-types/constants/ai';
-import {
-  BOT_FOOTER_TEXT,
-  buildModelFooterText,
-  buildPiggybackNoteLine,
-} from '@tzurot/common-types/constants/discord';
+import { buildFooterLines } from '@tzurot/common-types/constants/footerLines';
 import { endsInFooter, extractTrailingFooter, stripTrailingFooter } from './footer.js';
 
-const MODEL_LINE = `-# ${buildModelFooterText('anthropic/claude-x', 'https://openrouter.ai/anthropic/claude-x', {})}`;
+const MODEL_LINE = `-# ${buildFooterLines({ modelUsed: 'anthropic/claude-x' })[0]}`;
+
+/** Footer lines older replies carry; an edit of such a reply must still carry them. */
+const LEGACY_FRESH = '-# 🌱 Fresh Mode • Memories not being used';
+const LEGACY_INCOGNITO = '-# 👻 Incognito Mode • Memories not being saved';
+const LEGACY_GUEST = '-# 🆓 Using free model (no API key required)';
 
 describe('extractTrailingFooter', () => {
   it('returns an empty string when the message ends in no footer', () => {
@@ -19,19 +19,19 @@ describe('extractTrailingFooter', () => {
   });
 
   it('returns a multi-line footer block in order', () => {
-    const block = `${MODEL_LINE}\n-# ${BOT_FOOTER_TEXT.FRESH_MODE}\n-# ${BOT_FOOTER_TEXT.INCOGNITO_MODE}`;
+    const block = `${MODEL_LINE}\n${LEGACY_FRESH}\n${LEGACY_INCOGNITO}`;
 
     expect(extractTrailingFooter(`Reply\n${block}`)).toBe(`\n${block}`);
   });
 
   it('stops at the first non-footer line walking up from the end', () => {
-    const content = `Reply\n-# ${BOT_FOOTER_TEXT.FRESH_MODE}\nmiddle prose\n-# ${BOT_FOOTER_TEXT.INCOGNITO_MODE}`;
+    const content = `Reply\n${LEGACY_FRESH}\nmiddle prose\n${LEGACY_INCOGNITO}`;
 
-    expect(extractTrailingFooter(content)).toBe(`\n-# ${BOT_FOOTER_TEXT.INCOGNITO_MODE}`);
+    expect(extractTrailingFooter(content)).toBe(`\n${LEGACY_INCOGNITO}`);
   });
 
   it('leaves a footer-looking line in the middle of the text alone', () => {
-    expect(extractTrailingFooter(`-# ${BOT_FOOTER_TEXT.FRESH_MODE}\nmore text`)).toBe('');
+    expect(extractTrailingFooter(`${LEGACY_FRESH}\nmore text`)).toBe('');
   });
 
   it('does not treat a user small-text line as a footer', () => {
@@ -39,11 +39,9 @@ describe('extractTrailingFooter', () => {
   });
 
   it('walks past a trailing TTS notice line and drops it from the footer', () => {
-    const content = `Reply\n${MODEL_LINE}\n-# ${BOT_FOOTER_TEXT.FRESH_MODE}\n-# ⚠️ Mistral skipped: reference audio too long`;
+    const content = `Reply\n${MODEL_LINE}\n${LEGACY_FRESH}\n-# ⚠️ Mistral skipped: reference audio too long`;
 
-    expect(extractTrailingFooter(content)).toBe(
-      `\n${MODEL_LINE}\n-# ${BOT_FOOTER_TEXT.FRESH_MODE}`
-    );
+    expect(extractTrailingFooter(content)).toBe(`\n${MODEL_LINE}\n${LEGACY_FRESH}`);
   });
 
   it('returns no footer when the only trailing lines are TTS notices', () => {
@@ -76,7 +74,7 @@ describe('extractTrailingFooter', () => {
   });
 
   it('ignores an earlier footer copy above a blank line', () => {
-    const freshLine = `-# ${BOT_FOOTER_TEXT.FRESH_MODE}`;
+    const freshLine = `${LEGACY_FRESH}`;
 
     expect(extractTrailingFooter(`Reply\n${freshLine}\n\n${MODEL_LINE}`)).toBe(`\n${MODEL_LINE}`);
   });
@@ -84,9 +82,7 @@ describe('extractTrailingFooter', () => {
   it('carries a reply whose own last line matches a footer pattern as footer', () => {
     // Pins current behaviour: the extractor cannot tell a model-written footer-shaped
     // last line from the bot's, so it is preserved as footer rather than edited.
-    expect(extractTrailingFooter(`Reply\n-# ${BOT_FOOTER_TEXT.FRESH_MODE}`)).toBe(
-      `\n-# ${BOT_FOOTER_TEXT.FRESH_MODE}`
-    );
+    expect(extractTrailingFooter(`Reply\n${LEGACY_FRESH}`)).toBe(`\n${LEGACY_FRESH}`);
   });
 
   it('returns no footer for a TTS-notice-shaped line above no real footer line', () => {
@@ -100,13 +96,13 @@ describe('extractTrailingFooter', () => {
   });
 
   it('collapses a doubled footer block to one copy, keeping the last', () => {
-    const block = `${MODEL_LINE}\n-# ${BOT_FOOTER_TEXT.INCOGNITO_MODE}`;
+    const block = `${MODEL_LINE}\n${LEGACY_INCOGNITO}`;
 
     expect(extractTrailingFooter(`Reply\n${block}\n${block}`)).toBe(`\n${block}`);
   });
 
   it('keeps the sender order on a partial re-paste (A B then A yields A B)', () => {
-    const freshLine = `-# ${BOT_FOOTER_TEXT.FRESH_MODE}`;
+    const freshLine = `${LEGACY_FRESH}`;
 
     expect(extractTrailingFooter(`Reply\n${MODEL_LINE}\n${freshLine}\n${MODEL_LINE}`)).toBe(
       `\n${MODEL_LINE}\n${freshLine}`
@@ -114,7 +110,7 @@ describe('extractTrailingFooter', () => {
   });
 
   it('orders a partial paste of a later kind before the sender block by sender rank (F then M F yields M F)', () => {
-    const freshLine = `-# ${BOT_FOOTER_TEXT.FRESH_MODE}`;
+    const freshLine = `${LEGACY_FRESH}`;
 
     expect(extractTrailingFooter(`Reply\n${freshLine}\n${MODEL_LINE}\n${freshLine}`)).toBe(
       `\n${MODEL_LINE}\n${freshLine}`
@@ -130,23 +126,65 @@ describe('extractTrailingFooter', () => {
     );
   });
 
-  it('returns the maximal footer unchanged: auto-badged model line plus every mode line', () => {
+  it('returns the maximal current footer unchanged: model line with every tag plus a notice', () => {
     // Pins one-line-per-kind: the largest footer the sender emits must survive
-    // the kind-dedupe intact, so a future kind collision fails here. Line order
-    // mirrors buildResponseFooter: model line, piggyback note, guest, fresh,
-    // incognito.
-    const autoModelLine = `-# ${buildModelFooterText(
-      'anthropic/claude-x',
-      'https://openrouter.ai/anthropic/claude-x',
-      { withAutoBadge: true }
-    )}`;
-    const piggybackLine = buildPiggybackNoteLine('z.ai/glm-5.3-flash').slice(1);
+    // the kind-dedupe intact, so a future kind collision fails here.
+    for (const style of ['compact', 'words'] as const) {
+      const maximal = buildFooterLines({
+        style,
+        modelUsed: 'openrouter/free',
+        routedModel: 'google/gemma-3-27b:free',
+        isGuestMode: true,
+        freshModeEnabled: true,
+        incognitoModeActive: true,
+        isLateReply: true,
+        isAutoResponse: true,
+        piggybackSkipped: true,
+        piggybackModel: 'z-ai/glm-5.3-flash',
+      })
+        .map(line => `-# ${line}`)
+        .join('\n');
+      expect(maximal.split('\n')).toHaveLength(2);
+      expect(extractTrailingFooter(`Reply\n${maximal}`)).toBe(`\n${maximal}`);
+    }
+  });
+
+  it('carries a mode-only line and a failure notice (footer style off)', () => {
+    const block = buildFooterLines({
+      style: 'off',
+      modelUsed: 'x/y',
+      freshModeEnabled: true,
+      failure: { category: 'credit_exhaustion', referenceId: 'a1b2c3' },
+    })
+      .map(line => `-# ${line}`)
+      .join('\n');
+    expect(block).toBe('-# Mode: 🌱\n-# Failed: out of credit · ref a1b2c3');
+    expect(extractTrailingFooter(`Reply\n${block}`)).toBe(`\n${block}`);
+  });
+
+  it('drops the owner-only Voice line, as it did the older ⚠️ notice', () => {
+    expect(extractTrailingFooter(`Reply\n${MODEL_LINE}\n-# Voice: 2 notices · /inspect`)).toBe(
+      `\n${MODEL_LINE}`
+    );
+  });
+
+  it('treats a single free-form `-# Voice:` notice like the collapsed count: a run of only it is no footer', () => {
+    expect(extractTrailingFooter('Reply\n-# Voice: Mistral spoke this reply')).toBe('');
+  });
+
+  it('drops a single free-form `-# Voice:` notice below a real footer, as it does the collapsed count', () => {
+    expect(extractTrailingFooter(`Reply\n${MODEL_LINE}\n-# Voice: Mistral spoke this reply`)).toBe(
+      `\n${MODEL_LINE}`
+    );
+  });
+
+  it('returns the maximal LEGACY footer unchanged, so an old reply keeps its footer on edit', () => {
     const maximal = [
-      autoModelLine,
-      piggybackLine,
-      `-# ${GUEST_MODE.FOOTER_MESSAGE}`,
-      `-# ${BOT_FOOTER_TEXT.FRESH_MODE}`,
-      `-# ${BOT_FOOTER_TEXT.INCOGNITO_MODE}`,
+      '-# Model: [claude-x](<https://openrouter.ai/anthropic/claude-x>) • via OpenRouter • 📍 auto',
+      '-# `glm-5.3-flash` is temporarily unavailable, so a fallback free model answered.',
+      LEGACY_GUEST,
+      LEGACY_FRESH,
+      LEGACY_INCOGNITO,
     ].join('\n');
 
     expect(extractTrailingFooter(`Reply\n${maximal}`)).toBe(`\n${maximal}`);
@@ -154,7 +192,7 @@ describe('extractTrailingFooter', () => {
 });
 
 describe('stripTrailingFooter', () => {
-  const INCOGNITO_LINE = `-# ${BOT_FOOTER_TEXT.INCOGNITO_MODE}`;
+  const INCOGNITO_LINE = `${LEGACY_INCOGNITO}`;
 
   it('removes a pasted model footer, leaving the reply text only', () => {
     expect(stripTrailingFooter(`Reply text\n${MODEL_LINE}`)).toBe('Reply text');
@@ -188,6 +226,17 @@ describe('stripTrailingFooter', () => {
 
   it('strips a footer run that ends in a TTS notice line', () => {
     expect(stripTrailingFooter(`Reply\n${MODEL_LINE}\n-# ⚠️ notice`)).toBe('Reply');
+  });
+
+  it('strips a single free-form `-# Voice:` notice as a footer run (like the collapsed count)', () => {
+    expect(stripTrailingFooter('Reply\n-# Voice: Mistral spoke this reply')).toBe('Reply');
+  });
+
+  it('strips a model-written `-# Voice:` line as the cost of the free-form anchor (deliberate asymmetry)', () => {
+    // The asymmetry stripTrailingFooter's JSDoc documents: a model-written
+    // free-form Voice line is indistinguishable from the owner notice, so it
+    // leaves the editable body even with no real footer lines anywhere.
+    expect(stripTrailingFooter('Reply text\n-# Voice: whisper')).toBe('Reply text');
   });
 
   it('keeps whitespace on the last real reply line', () => {
@@ -271,5 +320,9 @@ describe('endsInFooter', () => {
 
   it('is false when the only trailing lines are TTS notices', () => {
     expect(endsInFooter('Reply\n-# ⚠️ a notice')).toBe(false);
+  });
+
+  it('is true for a single free-form `-# Voice:` notice (it anchors the run like the collapsed count)', () => {
+    expect(endsInFooter('Reply\n-# Voice: Mistral spoke this reply')).toBe(true);
   });
 });

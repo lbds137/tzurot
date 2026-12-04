@@ -88,7 +88,7 @@ describe('User Default Settings Dashboard', () => {
       shareLtmAcrossPersonalities: HARDCODED_CONFIG_DEFAULTS.shareLtmAcrossPersonalities,
       memoryScoreThreshold: HARDCODED_CONFIG_DEFAULTS.memoryScoreThreshold,
       memoryLimit: HARDCODED_CONFIG_DEFAULTS.memoryLimit,
-      showModelFooter: HARDCODED_CONFIG_DEFAULTS.showModelFooter,
+      footerStyle: HARDCODED_CONFIG_DEFAULTS.footerStyle,
       voiceResponseMode: HARDCODED_CONFIG_DEFAULTS.voiceResponseMode,
       voiceTranscriptionEnabled: HARDCODED_CONFIG_DEFAULTS.voiceTranscriptionEnabled,
       shareHistoryAcrossPersonalities: HARDCODED_CONFIG_DEFAULTS.shareHistoryAcrossPersonalities,

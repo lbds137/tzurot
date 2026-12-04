@@ -21,7 +21,7 @@ const { mockGetOrCreateUser, mockGetOrCreateUserShell, mockResolveOverrides } = 
     memoryLimit: 20,
     crossChannelHistoryEnabled: false,
     shareLtmAcrossPersonalities: false,
-    showModelFooter: true,
+    footerStyle: 'compact',
     sources: {
       maxMessages: 'hardcoded',
       maxAge: 'hardcoded',
@@ -30,7 +30,7 @@ const { mockGetOrCreateUser, mockGetOrCreateUserShell, mockResolveOverrides } = 
       memoryLimit: 'hardcoded',
       crossChannelHistoryEnabled: 'hardcoded',
       shareLtmAcrossPersonalities: 'hardcoded',
-      showModelFooter: 'hardcoded',
+      footerStyle: 'hardcoded',
     },
   }),
 }));

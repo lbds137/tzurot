@@ -1,0 +1,150 @@
+/**
+ * Response footer vocabulary.
+ *
+ * The closed set of words, emoji and reasons the response footer may render,
+ * kept apart from the builder (`footerLines.ts`) so the strip patterns in
+ * `discord.ts` can be generated from the SAME tables the builder composes
+ * from. A footer word added here reaches both the builder and the strip
+ * patterns at once; a word the builder renders but the patterns do not know
+ * would silently leave footer text in the history fed back to the model.
+ *
+ * This module imports nothing from `discord.ts`, so `discord.ts` can import it
+ * without a cycle.
+ */
+
+import { type QuotaFallbackCategoryValue } from './error.js';
+
+/**
+ * The per-user / per-character footer style setting values.
+ * - `compact` (default): mode tags render as emoji, the model name is
+ *   truncated, reasons stay words.
+ * - `words`: every tag spelled out; the accessible form.
+ * - `off`: the model line is suppressed; notice lines (fallback, failure,
+ *   modes) still render, in the compact form.
+ */
+export const FOOTER_STYLES = ['compact', 'words', 'off'] as const;
+
+/** One footer style value. */
+export type FooterStyle = (typeof FOOTER_STYLES)[number];
+
+/** The footer style a user gets with no setting at any cascade tier. */
+export const DEFAULT_FOOTER_STYLE: FooterStyle = 'compact';
+
+/** Separator between footer segments. */
+export const FOOTER_SEPARATOR = ' · ';
+
+/**
+ * Mode tags — the per-turn modes a reply ran under. Rendered as words in the
+ * `words` style and as the emoji in the `compact` style, in this order.
+ */
+export const FOOTER_MODE_TAGS = {
+  /** A free model served the turn (guest mode, or a `:free` model). */
+  free: { word: 'free', emoji: '🆓' },
+  /** Fresh mode: long-term memory retrieval skipped. */
+  fresh: { word: 'fresh', emoji: '🌱' },
+  /** Incognito mode: no long-term memory written. */
+  incognito: { word: 'incognito', emoji: '👻' },
+  /** The reply arrived after the turn had already timed out. */
+  late: { word: 'late', emoji: '⏰' },
+  /** Channel auto-response rather than a direct mention. */
+  autoReply: { word: 'auto-reply', emoji: '📍' },
+} as const;
+
+/** One mode tag key, in render order. */
+export type FooterModeTag = keyof typeof FOOTER_MODE_TAGS;
+
+/** Mode tags in render order. */
+export const FOOTER_MODE_TAG_ORDER: readonly FooterModeTag[] = [
+  'free',
+  'fresh',
+  'incognito',
+  'late',
+  'autoReply',
+];
+
+/** Route tags — always words, in every style. */
+export const FOOTER_ROUTE_TAGS = {
+  /** The z.ai coding-plan route served the turn. */
+  viaZai: 'via z.ai',
+  /** `openrouter/free` picked the served model. */
+  freeRouter: 'free router',
+  /** `openrouter/auto` picked the served model. */
+  autoRouter: 'auto router',
+} as const;
+
+const MODEL_REFUSED = 'model refused';
+
+/**
+ * Footer wording per announceable swap reason. `guest_mode` maps to `null`:
+ * the substitution happens every guest turn and the `free` tag already says
+ * it, so it renders no fallback line.
+ */
+export const FOOTER_FALLBACK_REASON: Record<QuotaFallbackCategoryValue, string | null> = {
+  quota_exceeded: 'usage limit reached',
+  rate_limit: 'rate limited',
+  credit_exhaustion: 'out of credit',
+  key_invalid: 'key rejected',
+  model_not_found: 'model unavailable',
+  server_error: 'provider error',
+  routing_exhausted: 'provider error',
+  timeout: 'timed out',
+  network: 'network error',
+  empty_response: 'empty reply',
+  censored: MODEL_REFUSED,
+  content_policy: MODEL_REFUSED,
+  provider_content_refused: MODEL_REFUSED,
+  guest_mode: null,
+};
+
+/**
+ * Footer wording for failure categories outside the swap map (an
+ * `ApiErrorCategory` that ends a turn without being retargetable). These
+ * wordings were chosen in the implementation, not by the owner's reason map.
+ */
+export const FOOTER_FAILURE_ONLY_REASON = {
+  authentication: 'key rejected',
+  free_tier_quota: 'free limit reached',
+  bad_request: 'request rejected',
+  media_not_found: 'attachment unavailable',
+  voice_not_found: 'voice unavailable',
+  cloning_failed: 'voice clone failed',
+  unknown: 'unknown error',
+} as const;
+
+/** Word for a denied piggyback model, as in `Fallback: glm-5.3-flash unavailable`. */
+export const FOOTER_UNAVAILABLE = 'unavailable';
+
+/** Prefix naming the z.ai route when a swap left it (`Fallback: z.ai rate limited`). */
+export const FOOTER_ZAI_ROUTE_PREFIX = 'z.ai ';
+
+/** Suffix on a failure where both routes were tried (`Failed: provider error, both routes`). */
+export const FOOTER_BOTH_ROUTES_SUFFIX = ', both routes';
+
+/** Line labels. */
+export const FOOTER_LABELS = {
+  model: 'Model',
+  mode: 'Mode',
+  fallback: 'Fallback',
+  failed: 'Failed',
+  voice: 'Voice',
+  transcript: 'Transcript',
+} as const;
+
+/** Every distinct reason phrase the footer can render, longest first (regex alternation order). */
+export function footerReasonPhrases(): string[] {
+  const phrases = new Set<string>();
+  for (const value of Object.values(FOOTER_FALLBACK_REASON)) {
+    if (value !== null) {
+      phrases.add(value);
+    }
+  }
+  for (const value of Object.values(FOOTER_FAILURE_ONLY_REASON)) {
+    phrases.add(value);
+  }
+  return [...phrases].sort((a, b) => b.length - a.length);
+}
+
+/** Escape a literal for use inside a RegExp source. */
+export function escapeFooterRegex(literal: string): string {
+  return literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}

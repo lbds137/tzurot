@@ -1,11 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ChannelType, DiscordAPIError, MessageFlags, RESTJSONErrorCodes } from 'discord.js';
-import {
-  BOT_FOOTER_TEXT,
-  EDIT_RESPONSE_MAX_CONTENT_LENGTH,
-  buildModelFooterText,
-} from '@tzurot/common-types/constants/discord';
+import { EDIT_RESPONSE_MAX_CONTENT_LENGTH } from '@tzurot/common-types/constants/discord';
 import { API_ERROR_SUBCODE } from '@tzurot/common-types/constants/error';
+import { buildFooterLines } from '@tzurot/common-types/constants/footerLines';
 import { EditResponseCustomIds } from '../utils/customIds.js';
 import editResponse from './editResponse.js';
 
@@ -55,8 +52,9 @@ vi.mock('../startup.js', () => ({
   getValidatedServiceSecret: () => 'test-service-secret',
 }));
 
-const MODEL_LINE = `-# ${buildModelFooterText('x/y', 'https://openrouter.ai/x/y', {})}`;
-const INCOGNITO_LINE = `-# ${BOT_FOOTER_TEXT.INCOGNITO_MODE}`;
+const MODEL_LINE = `-# ${buildFooterLines({ modelUsed: 'x/y' })[0]}`;
+/** A legacy standalone incognito line, as older replies carry it. */
+const INCOGNITO_LINE = '-# 👻 Incognito Mode • Memories not being saved';
 
 function countOccurrences(text: string, needle: string): number {
   return text.split(needle).length - 1;

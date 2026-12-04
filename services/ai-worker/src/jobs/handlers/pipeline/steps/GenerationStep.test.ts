@@ -1135,7 +1135,7 @@ describe('GenerationStep', () => {
       expect(result.result?.metadata?.providerUsed).toBe(AIProvider.ZaiCoding);
     });
 
-    describe('showModelFooter propagation', () => {
+    describe('footerStyle propagation', () => {
       const configOverridesWithFooterHidden: ResolvedConfigOverrides = {
         maxMessages: 50,
         maxAge: null,
@@ -1148,7 +1148,7 @@ describe('GenerationStep', () => {
         sameChannelRenderMode: 'both',
         sameChannelVerbatimExchanges: 10,
         shareLtmAcrossPersonalities: false,
-        showModelFooter: false,
+        footerStyle: 'off',
         voiceResponseMode: 'always' as const,
         voiceTranscriptionEnabled: true,
         shareHistoryAcrossPersonalities: 'always' as const,
@@ -1164,7 +1164,7 @@ describe('GenerationStep', () => {
           sameChannelRenderMode: 'hardcoded' as const,
           sameChannelVerbatimExchanges: 'hardcoded' as const,
           shareLtmAcrossPersonalities: 'hardcoded' as const,
-          showModelFooter: 'user-default' as const,
+          footerStyle: 'user-default' as const,
           voiceResponseMode: 'hardcoded' as const,
           voiceTranscriptionEnabled: 'hardcoded' as const,
           shareHistoryAcrossPersonalities: 'hardcoded' as const,
@@ -1181,14 +1181,14 @@ describe('GenerationStep', () => {
           sameChannelRenderMode: 'both',
           sameChannelVerbatimExchanges: 10,
           shareLtmAcrossPersonalities: false,
-          showModelFooter: true,
+          footerStyle: 'compact',
           voiceResponseMode: 'always',
           voiceTranscriptionEnabled: true,
           shareHistoryAcrossPersonalities: 'always',
         },
       };
 
-      it('should propagate showModelFooter=false in success metadata', async () => {
+      it('should propagate footerStyle=off in success metadata', async () => {
         const ragResponse: RAGResponse = {
           content: 'Response',
           retrievedMemories: 0,
@@ -1209,10 +1209,10 @@ describe('GenerationStep', () => {
         const result = await step.process(context);
 
         expect(result.result?.success).toBe(true);
-        expect(result.result?.metadata?.showModelFooter).toBe(false);
+        expect(result.result?.metadata?.footerStyle).toBe('off');
       });
 
-      it('should propagate showModelFooter=false in error metadata', async () => {
+      it('should propagate footerStyle=off in error metadata', async () => {
         vi.mocked(mockRAGService.generateResponse).mockRejectedValue(new Error('API error'));
 
         const context: GenerationContext = {
@@ -1227,10 +1227,10 @@ describe('GenerationStep', () => {
         const result = await step.process(context);
 
         expect(result.result?.success).toBe(false);
-        expect(result.result?.metadata?.showModelFooter).toBe(false);
+        expect(result.result?.metadata?.footerStyle).toBe('off');
       });
 
-      it('should propagate showModelFooter=false in empty response metadata', async () => {
+      it('should propagate footerStyle=off in empty response metadata', async () => {
         const ragResponse: RAGResponse = {
           content: '',
           retrievedMemories: 0,
@@ -1251,7 +1251,7 @@ describe('GenerationStep', () => {
         const result = await step.process(context);
 
         expect(result.result?.success).toBe(false);
-        expect(result.result?.metadata?.showModelFooter).toBe(false);
+        expect(result.result?.metadata?.footerStyle).toBe('off');
       });
     });
 

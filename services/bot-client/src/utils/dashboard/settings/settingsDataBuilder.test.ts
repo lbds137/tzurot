@@ -31,7 +31,7 @@ describe('buildCascadeSettingsData', () => {
       sameChannelRenderMode: 'both' as const,
       sameChannelVerbatimExchanges: 10,
       shareLtmAcrossPersonalities: false,
-      showModelFooter: true,
+      footerStyle: 'compact',
       voiceResponseMode: 'always' as const,
       voiceTranscriptionEnabled: true,
       shareHistoryAcrossPersonalities: 'always' as const,
@@ -47,7 +47,7 @@ describe('buildCascadeSettingsData', () => {
         sameChannelRenderMode: 'hardcoded',
         sameChannelVerbatimExchanges: 'hardcoded',
         shareLtmAcrossPersonalities: 'hardcoded',
-        showModelFooter: 'hardcoded',
+        footerStyle: 'hardcoded',
         voiceResponseMode: 'hardcoded' as const,
         voiceTranscriptionEnabled: 'hardcoded' as const,
         shareHistoryAcrossPersonalities: 'hardcoded' as const,
@@ -78,7 +78,7 @@ describe('buildCascadeSettingsData', () => {
       sameChannelRenderMode: 'both' as const,
       sameChannelVerbatimExchanges: 10,
       shareLtmAcrossPersonalities: false,
-      showModelFooter: true,
+      footerStyle: 'compact',
       voiceResponseMode: 'always' as const,
       voiceTranscriptionEnabled: true,
       shareHistoryAcrossPersonalities: 'always' as const,
@@ -94,7 +94,7 @@ describe('buildCascadeSettingsData', () => {
         sameChannelRenderMode: 'hardcoded',
         sameChannelVerbatimExchanges: 'hardcoded',
         shareLtmAcrossPersonalities: 'hardcoded',
-        showModelFooter: 'hardcoded',
+        footerStyle: 'hardcoded',
         voiceResponseMode: 'hardcoded' as const,
         voiceTranscriptionEnabled: 'hardcoded' as const,
         shareHistoryAcrossPersonalities: 'hardcoded' as const,
@@ -155,7 +155,7 @@ describe('buildCascadeSettingsData', () => {
       sameChannelRenderMode: 'both' as const,
       sameChannelVerbatimExchanges: 10,
       shareLtmAcrossPersonalities: false,
-      showModelFooter: true,
+      footerStyle: 'compact',
       voiceResponseMode: 'always' as const,
       voiceTranscriptionEnabled: true,
       shareHistoryAcrossPersonalities: 'always' as const,
@@ -171,7 +171,7 @@ describe('buildCascadeSettingsData', () => {
         sameChannelRenderMode: 'hardcoded',
         sameChannelVerbatimExchanges: 'hardcoded',
         shareLtmAcrossPersonalities: 'hardcoded',
-        showModelFooter: 'hardcoded',
+        footerStyle: 'hardcoded',
         voiceResponseMode: 'hardcoded' as const,
         voiceTranscriptionEnabled: 'hardcoded' as const,
         shareHistoryAcrossPersonalities: 'hardcoded' as const,
@@ -208,7 +208,7 @@ describe('buildCascadeSettingsData', () => {
       'sameChannelRenderMode',
       'sameChannelVerbatimExchanges',
       'shareLtmAcrossPersonalities',
-      'showModelFooter',
+      'footerStyle',
       'voiceResponseMode',
       'voiceTranscriptionEnabled',
       'shareHistoryAcrossPersonalities',
@@ -247,7 +247,7 @@ describe('buildCascadeSettingsData parentValue (3-branch rule)', () => {
         sameChannelRenderMode: 'hardcoded',
         sameChannelVerbatimExchanges: 'hardcoded',
         shareLtmAcrossPersonalities: 'hardcoded',
-        showModelFooter: 'hardcoded',
+        footerStyle: 'hardcoded',
         voiceResponseMode: 'hardcoded',
         voiceTranscriptionEnabled: 'hardcoded',
         shareHistoryAcrossPersonalities: 'hardcoded',
@@ -281,7 +281,7 @@ describe('buildCascadeSettingsData parentValue (3-branch rule)', () => {
         sameChannelRenderMode: 'hardcoded',
         sameChannelVerbatimExchanges: 'hardcoded',
         shareLtmAcrossPersonalities: 'hardcoded',
-        showModelFooter: 'hardcoded',
+        footerStyle: 'hardcoded',
         voiceResponseMode: 'hardcoded',
         voiceTranscriptionEnabled: 'hardcoded',
         shareHistoryAcrossPersonalities: 'hardcoded',
@@ -313,7 +313,7 @@ describe('convertResolveDefaultsResponse', () => {
       shareLtmAcrossPersonalities: false,
       memoryScoreThreshold: 0.5,
       memoryLimit: 20,
-      showModelFooter: true,
+      footerStyle: 'compact',
       voiceResponseMode: 'always' as const,
       voiceTranscriptionEnabled: true,
       shareHistoryAcrossPersonalities: 'always' as const,
@@ -329,7 +329,7 @@ describe('convertResolveDefaultsResponse', () => {
         shareLtmAcrossPersonalities: 'hardcoded',
         memoryScoreThreshold: 'hardcoded',
         memoryLimit: 'hardcoded',
-        showModelFooter: 'hardcoded',
+        footerStyle: 'hardcoded',
         voiceResponseMode: 'hardcoded' as const,
         voiceTranscriptionEnabled: 'hardcoded' as const,
       },
@@ -360,7 +360,7 @@ describe('convertResolveDefaultsResponse', () => {
       shareLtmAcrossPersonalities: false,
       memoryScoreThreshold: 0.5,
       memoryLimit: 20,
-      showModelFooter: true,
+      footerStyle: 'compact',
       voiceResponseMode: 'always' as const,
       voiceTranscriptionEnabled: true,
       shareHistoryAcrossPersonalities: 'always' as const,
@@ -376,7 +376,7 @@ describe('convertResolveDefaultsResponse', () => {
         shareLtmAcrossPersonalities: 'hardcoded',
         memoryScoreThreshold: 'hardcoded',
         memoryLimit: 'hardcoded',
-        showModelFooter: 'hardcoded',
+        footerStyle: 'hardcoded',
         voiceResponseMode: 'hardcoded' as const,
         voiceTranscriptionEnabled: 'hardcoded' as const,
       },
@@ -407,7 +407,7 @@ describe('buildFallbackSettingsData', () => {
     expect(result.shareLtmAcrossPersonalities.effectiveValue).toBe(false);
     expect(result.memoryScoreThreshold.effectiveValue).toBe(0.5);
     expect(result.memoryLimit.effectiveValue).toBe(20);
-    expect(result.showModelFooter.effectiveValue).toBe(true);
+    expect(result.footerStyle.effectiveValue).toBe('compact');
   });
 
   it('carries the hardcoded default as parentValue for every field', () => {
@@ -430,7 +430,7 @@ describe('buildFallbackSettingsData', () => {
     expect(result.shareLtmAcrossPersonalities.localValue).toBeNull();
     expect(result.memoryScoreThreshold.localValue).toBeNull();
     expect(result.memoryLimit.localValue).toBeNull();
-    expect(result.showModelFooter.localValue).toBeNull();
+    expect(result.footerStyle.localValue).toBeNull();
   });
 });
 
