@@ -3,11 +3,10 @@ id: TASK-1653
 title: >-
   Free-router turns hide the routed model in the footer - quotaFallback
   suppression beats the routing arm
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-04T01:19:17Z'
-updated_date: '2026-12-04T14:38:01Z'
+updated_date: '2026-12-04T23:44:45Z'
 labels:
   - area:bot-client
   - size:S
