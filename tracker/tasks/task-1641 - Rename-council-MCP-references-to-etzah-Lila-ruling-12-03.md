@@ -1,11 +1,10 @@
 ---
 id: TASK-1641
 title: Rename council MCP references to etzah (Lila ruling 12-03)
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-03T22:05:43Z'
-updated_date: '2026-12-03T23:01:46Z'
+updated_date: '2026-12-04T00:12:30Z'
 labels:
   - area:tooling
   - size:S

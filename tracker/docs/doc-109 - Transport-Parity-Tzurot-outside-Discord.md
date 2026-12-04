@@ -119,7 +119,13 @@ discord-api-types 0.38.55).
   fork-verified 2026-09-30** (log entry ~09:00). Related watch (resolved to gateway redelivery,
   log ~09:35): **double interaction delivery** observed bot-side (first defer
   OK, second got 40060 on the same token, ~3 ms apart; client double-POST vs gateway redelivery
-  unclassified — Machloket instrumenting interaction ids).
+  unclassified — Machloket instrumenting interaction ids). **2026-12-03 client audit (code-reading
+  level, runtime naming still at the round-2 window):** client-side double-POST ruled out — DOM
+  handlers are single-assignment, each submit mints a fresh nonce (a real double-click yields two
+  different-token interactions, never a same-token 40060), and the only same-body re-POST is the
+  429 retry of an attempt the server never processed. The face is consistent with gateway
+  redelivery of one dispatch; residual client-side suspect if a double-reply-without-40060 face
+  appears: a FancySelect onSubmit double-fire.
 
 ## TR-3 — REST surface, webhooks, rate limits
 
