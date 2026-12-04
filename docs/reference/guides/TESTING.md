@@ -880,6 +880,10 @@ Set a hard memory limit to crash gracefully instead of freezing:
 NODE_OPTIONS="--max-old-space-size=4096" pnpm test
 ```
 
+The explicit 4096 flag is deliberate (larger than the low profile's 3072):
+the resource-profile resolver defers to an existing `--max-old-space-size` in
+NODE_OPTIONS and leaves the heap alone.
+
 Or add `--logHeapUsage` to Vitest to identify memory-heavy test files.
 
 #### 3. Forks Pool (Better Isolation)
