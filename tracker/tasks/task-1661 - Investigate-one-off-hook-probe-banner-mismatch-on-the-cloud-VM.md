@@ -4,11 +4,13 @@ title: Investigate one-off hook-probe banner mismatch on the cloud VM
 status: To Do
 assignee: []
 created_date: '2026-12-04T21:21:53Z'
+updated_date: '2026-12-04T22:06:35Z'
 labels:
   - area:ci
   - size:S
   - state:observable
 dependencies: []
+priority: low
 ordinal: 1634000
 ---
 
