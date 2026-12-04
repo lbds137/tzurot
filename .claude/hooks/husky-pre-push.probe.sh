@@ -3,22 +3,26 @@
 #
 # PARTIAL BY DESIGN. The probe pins three decisions the hook makes for a push:
 # which path it takes (docs-only early exit or the code path), what it asks
-# turbo to run (whether --filter scopes it to changed packages), and whether a
-# push from a linked worktree inherits the main checkout's .env low-resource
-# setting per key (the worktree's own .env value wins when it has one; a
-# worktree .env without the key still falls back to the main checkout's),
-# whether a push from the main checkout itself honours its own .env, whether
-# the last of a repeated key wins and a trailing CR, an inline comment,
-# surrounding whitespace and one layer of surrounding quotes are stripped from
-# the .env value, and whether an on-value reaches child processes normalised to 1
-# (an off-value must leave none exported), and what the cloud-suite verdict
+# turbo to run (whether --filter scopes it to changed packages), and how the
+# resource profile reaches the turbo run: the hook evals `pnpm ops
+# resource:env --format sh` BEFORE its own `export CI=true`, applies the
+# eval'd exports (throttle knobs reach the turbo line; the resolver's profile
+# line is echoed), and adds `--concurrency=$TURBO_CONCURRENCY` when the
+# resolver exported one. The pnpm stub answers `resource:env` from its own
+# invocation env (CI-reactive, plus an explicit RESOURCE_PROFILE=full from the
+# env or the cwd .env), so the ordering is pinned: a hook that evals after its
+# own `export CI=true` receives full-profile exports and fails the
+# low-exports assertions. The stub also logs the RESOURCE_PROFILE /
+# NODE_OPTIONS each later pnpm call sees, so the eval'd exports are asserted,
+# not assumed; a failing resource:env must fail the push. The .env VALUE
+# parsing itself (quotes, comments, CR, last-line-wins) and the
+# main-checkout fallback live in packages/tooling's envFile reader now —
+# pinned by its TS tests, not here. What the cloud-suite verdict
 # (cloud-stamp-push-gate.sh, fed git's stdin ref lines) skips: everything for a
 # cloud-test/* scratch push, steps 4-11 for a stamped tree (the Python arm
 # still runs), nothing for an unstamped tree. `pnpm` and `uv`
 # are stubbed to log their arguments, so the probe does not run the real gates
-# and cannot tell whether build, lint, test, ruff, mypy or pytest pass. `nproc`
-# is stubbed too (prints 8) in the shared stub dir, so in EVERY case the
-# core-count auto-detect never fires, on any host.
+# and cannot tell whether build, lint, test, ruff, mypy or pytest pass.
 #
 # Every case builds a THROWAWAY git repo under a mktemp dir, copies the real
 # hook in, makes one commit that changes one file, and runs the hook copy with
@@ -34,6 +38,11 @@
 set -uo pipefail
 # An inherited GIT_DIR would point the fixture's git calls at another repo.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+# An inherited CI would flip the resource:env stub to full-profile exports and
+# an inherited NODE_OPTIONS or profile key would leak into the eval'd state;
+# the ordering under test is the hook's OWN `export CI=true`, which only fires
+# after the eval when the eval sits in the wrong place.
+unset CI NODE_OPTIONS RESOURCE_PROFILE LOW_RESOURCE_MODE TURBO_CONCURRENCY VITEST_MAX_WORKERS
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd "$SCRIPT_DIR/../.." && pwd)
@@ -50,8 +59,43 @@ mkdir -p "$STUB_DIR"
 cat >"$STUB_DIR/pnpm" <<'STUB'
 #!/bin/sh
 echo "$*" >>"$PNPM_STUB_LOG"
-echo "LRM=${LOW_RESOURCE_MODE:-}" >>"$PNPM_STUB_LOG"
 case "$*" in *"${PNPM_STUB_FAIL:-@none@}"*) exit 1 ;; esac
+# The hook evals `pnpm ops resource:env --format sh`; answer with canned
+# exports derived from THIS stub's own invocation env, so the hook's eval
+# ordering stays testable: a truthy CI resolves full (a hook that evals after
+# its own `export CI=true` receives these and fails the low-exports
+# assertions), an explicit RESOURCE_PROFILE=full (env or the cwd .env) also
+# resolves full with no throttle knobs, and everything else resolves low with
+# the low profile's knobs.
+case "$*" in
+    *"resource:env"*)
+        profile="${RESOURCE_PROFILE:-}"
+        if [ -z "$profile" ] && [ -f .env ]; then
+            profile=$(grep -E '^RESOURCE_PROFILE=' .env | tail -n 1 | cut -d '=' -f2- | tr -d '\r')
+        fi
+        if [ -n "$CI" ] || [ "$profile" = full ]; then
+            if [ "$profile" = full ]; then
+                trigger=RESOURCE_PROFILE
+            else
+                trigger=CI
+            fi
+            printf '%s\n' \
+                "# resource profile: full ($trigger) - turbo default, vitest 3" \
+                "export RESOURCE_PROFILE='full'" \
+                "export VITEST_MAX_WORKERS='3'"
+        else
+            printf '%s\n' \
+                "# resource profile: low (auto: 14.5 GiB total memory) - turbo 1, vitest 2, heap 3072 MB" \
+                "export RESOURCE_PROFILE='low'" \
+                "export VITEST_MAX_WORKERS='2'" \
+                "export TURBO_CONCURRENCY='1'" \
+                "export NODE_OPTIONS='--max-old-space-size=3072'"
+        fi
+        exit 0
+        ;;
+esac
+echo "RP=${RESOURCE_PROFILE:-}" >>"$PNPM_STUB_LOG"
+echo "NO=${NODE_OPTIONS:-}" >>"$PNPM_STUB_LOG"
 exit 0
 STUB
 chmod +x "$STUB_DIR/pnpm"
@@ -61,11 +105,6 @@ echo "$*" >>"$PNPM_STUB_LOG"
 exit 0
 STUB
 chmod +x "$STUB_DIR/uv"
-cat >"$STUB_DIR/nproc" <<'STUB'
-#!/bin/sh
-echo 8
-STUB
-chmod +x "$STUB_DIR/nproc"
 
 fail=0
 n=0
@@ -143,21 +182,26 @@ check() {
     fi
 }
 
-# check_worktree_env LABEL MAIN_ENV WT_ENV WANT
+# check_profile_env LABEL MAIN_ENV WT_ENV WANT [PROFILE_ENV_VALUE]
 #   MAIN_ENV / WT_ENV: the .env file body for the main checkout / the linked
 #   worktree, or "-" for no .env file. WANT: throttled | unthrottled.
-#   Pushes from a linked worktree (or, when WT_ENV is the sentinel "@main",
-#   from the main checkout itself, with no worktree created) with
-#   LOW_RESOURCE_MODE unset and nproc stubbed to 8; asserts on --concurrency=1
-#   in the turbo line, and for throttled also on the hook's "Low-resource mode
-#   enabled (LOW_RESOURCE_MODE set)" message and on the pnpm stub having seen
-#   LOW_RESOURCE_MODE=1 (the normalised value). For unthrottled, no pnpm stub
-#   line from the turbo run onward may carry a non-empty LOW_RESOURCE_MODE
-#   (earlier pnpm calls precede step 4 and still see an inherited value).
-#   Optional $5: a LOW_RESOURCE_MODE value to set in the environment (default:
-#   unset).
-check_worktree_env() {
-    local label="$1" main_env="$2" wt_env="$3" want="$4" env_value="${5:-}"
+#   The hook resolves its profile through the CI-reactive resource:env stub
+#   (which also honours an explicit RESOURCE_PROFILE=full from its env or the
+#   cwd .env); the probe strips inherited CI/NODE_OPTIONS/profile keys, so a
+#   case with no flags resolves the stub's low answer. Pushes run from a
+#   linked worktree (or, when WT_ENV is the sentinel "@main", from the main
+#   checkout itself, with no worktree created). throttled asserts
+#   --concurrency=1 in the turbo line, the resolver's profile line echoed in
+#   the hook output, and the stub log carrying RP=low and the heap cap (the
+#   eval'd exports, as later pnpm calls see them). unthrottled asserts no
+#   --concurrency in the turbo line, no heap cap anywhere in the log, and
+#   RP=full present (the stub answered full and the hook eval'd it).
+#   Optional $5: a RESOURCE_PROFILE value exported into the hook's
+#   environment (default: unset). Optional $6: the expected full-profile
+#   trigger the stub names in its echoed profile line (e.g. RESOURCE_PROFILE);
+#   when set, the hook output must carry "full (<$6>)".
+check_profile_env() {
+    local label="$1" main_env="$2" wt_env="$3" want="$4" env_value="${5:-}" want_trigger="${6:-}"
     n=$((n + 1))
     local repo="$TMPDIR_PROBE/case-$n"
     local wt="$TMPDIR_PROBE/case-$n-wt"
@@ -178,8 +222,8 @@ check_worktree_env() {
     { [ "$wt_env" = "-" ] || [ "$wt_env" = "@main" ]; } || printf '%s\n' "$wt_env" >"$wt/.env"
 
     local rc=0
-    local env_arg=(-u LOW_RESOURCE_MODE)
-    [ -z "$env_value" ] || env_arg=("LOW_RESOURCE_MODE=$env_value")
+    local env_arg=(-u RESOURCE_PROFILE)
+    [ -z "$env_value" ] || env_arg=("RESOURCE_PROFILE=$env_value")
     (cd "$wt" && env "${env_arg[@]}" PATH="$STUB_DIR:$PATH" PNPM_STUB_LOG="$log" sh .husky/pre-push </dev/null) >"$out" 2>&1 || rc=$?
     touch "$log"
 
@@ -190,19 +234,50 @@ check_worktree_env() {
     if [ -n "$turbo_line" ]; then
         if [ "$want" = throttled ]; then
             [[ "$turbo_line" == *"--concurrency=1"* ]] \
-                && grep -qF 'Low-resource mode enabled (LOW_RESOURCE_MODE set)' "$out" \
-                && grep -qx 'LRM=1' "$log" && ok=1
+                && grep -qF 'resource profile: low' "$out" \
+                && grep -qx 'RP=low' "$log" \
+                && grep -qx 'NO=--max-old-space-size=3072' "$log" && ok=1
         else
-            [[ "$turbo_line" != *"--concurrency=1"* ]] \
-                && ! awk '/^turbo run build lint test/ {s=1} s && /^LRM=./ {f=1} END {exit !f}' "$log" \
-                && ok=1
+            [[ "$turbo_line" != *"--concurrency"* ]] \
+                && ! grep -q 'max-old-space-size' "$log" \
+                && grep -qx 'RP=full' "$log" && ok=1
         fi
     fi
 
-    if [ "$rc" = 0 ] && [ "$ok" = 1 ]; then
+    if [ "$rc" = 0 ] && [ "$ok" = 1 ] \
+        && { [ -z "$want_trigger" ] || grep -qF "full ($want_trigger)" "$out"; }; then
         echo "ok: $label"
     else
-        echo "FAIL [exit=$rc want=0 | want=$want ok=$ok | turbo: ${turbo_line:-<none>}]: $label"
+        echo "FAIL [exit=$rc want=0 | want=$want ok=$ok | trigger=${want_trigger:-<none>} | turbo: ${turbo_line:-<none>}]: $label"
+        sed 's/^/     out: /' "$out"
+        fail=1
+    fi
+}
+
+# check_resource_fail SHELL LABEL
+#   A resource:env stub failure (an invalid profile value in the real
+#   resolver) must fail the push: the hook exits 1 with its resolution-error
+#   message instead of running unthrottled. SHELL is the shell invocation the
+#   hook runs under ("sh" plain; husky's real invocation is `sh -e`, pinned by
+#   this helper's second call below).
+check_resource_fail() {
+    local shell="$1" label="$2"
+    n=$((n + 1))
+    local repo="$TMPDIR_PROBE/case-$n"
+    local log="$TMPDIR_PROBE/case-$n.pnpm.log"
+    local out="$TMPDIR_PROBE/case-$n.out"
+    build_repo "$repo" "services/x/src/a.ts"
+
+    local rc=0
+    # $shell is unquoted on purpose: it carries an invocation like "sh -e",
+    # which must word-split into the shell and its flag.
+    (cd "$repo" && PATH="$STUB_DIR:$PATH" PNPM_STUB_LOG="$log" PNPM_STUB_FAIL='resource:env' $shell .husky/pre-push </dev/null) >"$out" 2>&1 || rc=$?
+    touch "$log"
+
+    if [ "$rc" = 1 ] && grep -qF 'Resource profile resolution failed' "$out"; then
+        echo "ok: $label"
+    else
+        echo "FAIL [exit=$rc want=1 | message ok=$(grep -qF 'Resource profile resolution failed' "$out" && echo 1 || echo 0)]: $label"
         sed 's/^/     out: /' "$out"
         fail=1
     fi
@@ -384,33 +459,27 @@ check "pnpm-lock.yaml takes the code path, filtered" \
 check "dependency-cruiser config takes the code path, filtered" \
     ".dependency-cruiser.cjs" full filter
 
-check_worktree_env "worktree with no .env inherits the main checkout's low-resource mode" \
-    "LOW_RESOURCE_MODE=1" "-" throttled
-check_worktree_env "no .env anywhere stays unthrottled" \
-    "-" "-" unthrottled
-check_worktree_env "the worktree's own .env wins over the main checkout's" \
-    "LOW_RESOURCE_MODE=1" "LOW_RESOURCE_MODE=0" unthrottled
-check_worktree_env "a worktree .env without the key still falls back to the main checkout's" \
-    "LOW_RESOURCE_MODE=1" "DATABASE_URL=x" throttled
-check_worktree_env "an explicit environment value wins over the main checkout's .env" \
-    "LOW_RESOURCE_MODE=1" "-" unthrottled 0
-check_worktree_env "an on-value like true is exported to children as 1" \
-    "LOW_RESOURCE_MODE=true" "-" throttled
-check_worktree_env "a main-checkout push is throttled by its own .env" \
-    "LOW_RESOURCE_MODE=1" "@main" throttled
-check_worktree_env "a main-checkout .env off-value stays unthrottled" \
-    "LOW_RESOURCE_MODE=0" "@main" unthrottled
-check_worktree_env "a quoted off-value opts out" \
-    'LOW_RESOURCE_MODE="0"' "@main" unthrottled
-check_worktree_env "a single-quoted on-value throttles" \
-    "LOW_RESOURCE_MODE='1'" "@main" throttled
-check_worktree_env "a CRLF off-value opts out" \
-    $'LOW_RESOURCE_MODE=0\r' "@main" unthrottled
-check_worktree_env "a repeated key resolves to its last value" \
-    $'LOW_RESOURCE_MODE=1\nLOW_RESOURCE_MODE=0' "@main" unthrottled
-check_worktree_env "an off-value with an inline comment opts out" \
-    'LOW_RESOURCE_MODE=0 # off' "@main" unthrottled
-check_worktree_env "an off-value with trailing whitespace opts out" \
-    'LOW_RESOURCE_MODE=0 ' "@main" unthrottled
+# Profile resolution: the CI-reactive resource:env stub + the hook's eval.
+# The no-flag case pins the eval ordering: the stub only answers low while CI
+# is empty at eval time, so moving the eval after the hook's own
+# `export CI=true` reddens every throttled assertion here.
+check_profile_env "no-flag auto resolves low and applies the throttle knobs" \
+    "-" "-" throttled
+check_profile_env "the hook's eval applies a full-profile answer the stub sourced from the main checkout .env" \
+    "RESOURCE_PROFILE=full" "@main" unthrottled "" "RESOURCE_PROFILE"
+check_profile_env "an explicit RESOURCE_PROFILE=full in the environment stays unthrottled" \
+    "-" "-" unthrottled full
+check_profile_env "the hook's eval path applies a resolver-provided low profile when run from the main checkout" \
+    "RESOURCE_PROFILE=low" "@main" throttled
+check_profile_env "the hook's eval applies a full-profile answer the stub sourced from a worktree .env" \
+    "-" "RESOURCE_PROFILE=full" unthrottled
+# The resource:env failure cases run through the shared check_resource_fail
+# helper. The `sh -e` one pins husky's real invocation: the hook's
+# `if ! ASSIGN=$(...)` form is errexit-exempt, so the script still reaches its
+# resolution-error banner and exits 1. With the old "[ "$?" -ne 0 ]" form
+# restored, the script dies at the assignment before the banner and this case
+# reddens.
+check_resource_fail "sh" "a failing resource:env fails the push"
+check_resource_fail "sh -e" "resource:env failure fails the push with the banner under husky's sh -e"
 
 exit $fail

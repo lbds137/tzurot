@@ -46,7 +46,7 @@ describe('readEnvFileValues', () => {
     expect(readEnvFileValues(dir)).toEqual({ RESOURCE_PROFILE: 'low', LOW_RESOURCE_MODE: '1' });
   });
 
-  it('strips every CR like the shell reader, including mid-value and repeated ones', () => {
+  it('strips every CR, including mid-value and repeated ones', () => {
     const dir = makeDir();
     writeFileSync(join(dir, '.env'), 'RESOURCE_PROFILE=lo\rw\r\nLOW_RESOURCE_MODE=1\r\r\n');
     expect(readEnvFileValues(dir)).toEqual({ RESOURCE_PROFILE: 'low', LOW_RESOURCE_MODE: '1' });
@@ -56,6 +56,36 @@ describe('readEnvFileValues', () => {
     const dir = makeDir();
     writeFileSync(join(dir, '.env'), 'RESOURCE_PROFILE=low#nospace\nLOW_RESOURCE_MODE=   \n');
     expect(readEnvFileValues(dir)).toEqual({ RESOURCE_PROFILE: 'low#nospace' });
+  });
+
+  it('keeps a ` #` inside a quoted value: strip runs before unquote, quote-aware', () => {
+    const dir = makeDir();
+    writeFileSync(join(dir, '.env'), 'RESOURCE_PROFILE="low # x"\n');
+    expect(readEnvFileValues(dir)).toEqual({ RESOURCE_PROFILE: 'low # x' });
+  });
+
+  it('strips an unquoted trailing comment after a bare value', () => {
+    const dir = makeDir();
+    writeFileSync(join(dir, '.env'), 'RESOURCE_PROFILE=low # c\n');
+    expect(readEnvFileValues(dir)).toEqual({ RESOURCE_PROFILE: 'low' });
+  });
+
+  it('strips a comment after a closed quote: ` #` truncates once the quote closes', () => {
+    const dir = makeDir();
+    writeFileSync(join(dir, '.env'), 'RESOURCE_PROFILE="low" # comment\n');
+    expect(readEnvFileValues(dir)).toEqual({ RESOURCE_PROFILE: 'low' });
+  });
+
+  it('keeps the whole raw string when the opening quote never closes', () => {
+    const dir = makeDir();
+    writeFileSync(join(dir, '.env'), 'RESOURCE_PROFILE="low # c\n');
+    expect(readEnvFileValues(dir)).toEqual({ RESOURCE_PROFILE: '"low # c' });
+  });
+
+  it('truncates at ` #` when a quote sits mid-value instead of leading', () => {
+    const dir = makeDir();
+    writeFileSync(join(dir, '.env'), 'RESOURCE_PROFILE=lo"w # c\n');
+    expect(readEnvFileValues(dir)).toEqual({ RESOURCE_PROFILE: 'lo"w' });
   });
 
   it('falls back per key to the main checkout .env', () => {
