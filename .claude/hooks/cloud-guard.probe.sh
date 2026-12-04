@@ -191,6 +191,38 @@ sleep 1
 printf '{"session_id":"c5","source":"compact"}' | CLAUDE_CODE_REMOTE=true bash "$G" --session-start 2>/dev/null; rc=$?
 kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
 check "SessionStart with the session lock held: exit 2, nothing recorded" '[ $rc -eq 2 ] && [ ! -e "$CLOUD_GUARD_STATE/c5.decision" ]'
+# A pending /clear mark counts as a record that stands: a compact onto a mark with NO record must
+# not grant the exempt continuing-session allow into the mark's gap.
+fresh
+mkdir -p "$CLOUD_GUARD_STATE"; :>"$CLOUD_GUARD_STATE/cp1.pending"
+printf '{"session_id":"cp1","source":"compact"}' | CLAUDE_CODE_REMOTE=true bash "$G" --session-start >/dev/null; rc=$?
+check "SessionStart compact past a pending mark with no record: no allow recorded, the mark stands" \
+  '[ $rc -eq 0 ] && [ ! -e "$CLOUD_GUARD_STATE/cp1.decision" ] && [ -e "$CLOUD_GUARD_STATE/cp1.pending" ] && [ "$(calls)" = 0 ]'
+
+# --- SessionStart clear: a /clear starts a new unit on the cloud too — the sentinel is recorded, the
+# --- launch class resets with it, and the session's next tool call judges afresh
+fresh
+printf '{"session_id":"clr1","prompt":"Launch class: test-only"}' | CLAUDE_CODE_REMOTE=true bash "$G" --user-prompt-submit >/dev/null
+printf '{"session_id":"clr1","source":"clear"}' | CLAUDE_CODE_REMOTE=true bash "$G" --session-start >/dev/null; rc=$?
+check "SessionStart clear: sentinel recorded, stale launch class reset" \
+  '[ $rc -eq 0 ] && grep -q "^needs-judgment	" "$CLOUD_GUARD_STATE/clr1.decision" && [ ! -e "$CLOUD_GUARD_STATE/clr1.class" ] && [ ! -e "$CLOUD_GUARD_STATE/clr1.pending" ]'
+pre clr1 >/dev/null
+check "the next tool call after the clear judges implementation" '[ "$(tail -n1 "$GATE_LOG")" = "--class implementation" ] && grep -q "^allow	" "$CLOUD_GUARD_STATE/clr1.decision"'
+
+# --- SessionStart clear with the session lock held: the re-judgment mark is written BEFORE the
+# --- lock, so even a clear that can't take it exits 2 with the mark standing — the lock must not
+# --- swallow the pending state, and the next tool call still judges afresh.
+fresh
+printf '{"session_id":"clr2","prompt":"Launch class: test-only"}' | CLAUDE_CODE_REMOTE=true bash "$G" --user-prompt-submit >/dev/null
+mkdir -p "$CLOUD_GUARD_STATE"; flock "$CLOUD_GUARD_STATE/clr2.lock" sleep 12 & holder=$!
+sleep 1
+printf '{"session_id":"clr2","source":"clear"}' | CLAUDE_CODE_REMOTE=true bash "$G" --session-start >/dev/null 2>&1; rc=$?
+kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
+check "SessionStart clear with the lock held: exit 2, the re-judgment mark stands" \
+  '[ $rc -eq 2 ] && [ -e "$CLOUD_GUARD_STATE/clr2.pending" ]'
+pre clr2 >/dev/null
+check "after a lock-blocked clear, the next tool call still judges afresh (implementation)" \
+  '[ "$(tail -n1 "$GATE_LOG")" = "--class implementation" ] && grep -q "^allow	" "$CLOUD_GUARD_STATE/clr2.decision"'
 
 # --- --status (run by the launcher prompt as an ordinary command)
 fresh

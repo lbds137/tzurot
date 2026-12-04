@@ -74,12 +74,29 @@ el=$(($(date +%s) - s0))
 j=$t/u.json
 tier() { reading "$1" "$2" >"$j"; "$GATE" --file "$j" 2>&1; }
 out=$(tier go 60); rc=$?; [ $rc = 0 ] && ok "fresh go passes" || bad "fresh go (rc $rc: $out)"
-out=$(tier stop 60); rc=$?; [ $rc = 1 ] && grep -q "stop: week=44% gate 75%" <<<"$out" && ok "fresh stop fails" || bad "fresh stop (rc $rc: $out)"
-out=$(tier go 3000); rc=$?; [ $rc = 0 ] && grep -q "meter stale since" <<<"$out" && ok "30 min-2 h go passes with a stale warning" || bad "stale go (rc $rc: $out)"
-out=$(tier stop 3000); rc=$?; [ $rc = 1 ] && grep -q "its last verdict was stop" <<<"$out" && ok "30 min-2 h stop fails" || bad "stale stop (rc $rc: $out)"
+out=$(tier stop 60); rc=$?; [ $rc = 1 ] && grep -q "the published verdict was stop (week=44% gate 75%" <<<"$out" && ok "fresh stop fails" || bad "fresh stop (rc $rc: $out)"
+# The implementation class judges fresh-only: past the 30 min bound refuses whatever the verdict says.
+out=$(tier go 3000); rc=$?; [ $rc = 1 ] && grep -q "past the 30 min implementation bound" <<<"$out" && ok "past 30 min refuses even on go (fresh-only)" || bad "stale go (rc $rc: $out)"
+out=$(tier stop 3000); rc=$?; [ $rc = 1 ] && grep -q "past the 30 min implementation bound" <<<"$out" && ok "past 30 min refuses a stop the same way (staleness judged first)" || bad "stale stop (rc $rc: $out)"
 out=$(tier go 8000); rc=$?; [ $rc = 1 ] && grep -q "past the 120 min limit" <<<"$out" && ok "over 2 h refuses even on go" || bad "over 2 h (rc $rc: $out)"
 out=$(tier go -120); rc=$?; [ $rc = 0 ] && ok "a reading 2 min in the future (skew) passes" || bad "small skew (rc $rc: $out)"
 out=$(tier go -86400); rc=$?; [ $rc = 1 ] && grep -q "in the future" <<<"$out" && ok "a reading a day in the future fails closed" || bad "future (rc $rc: $out)"
+# Implementation re-derives the gate from the reading's own wind_down_pct: a go verdict can't wave a
+# week through at or over that gate; a reading with no gate judges by the verdict alone.
+printf '{"as_of":%s,"verdict":"go","week_pct":63,"wind_down_pct":61}' "$(($(date +%s) - 60))" >"$j"
+out=$("$GATE" --file "$j" 2>&1); rc=$?
+[ $rc = 1 ] && grep -q "week=63% over the published gate 61%" <<<"$out" && ok "a fresh go over the reading's own gate still refuses" || bad "impl gate seam (rc $rc: $out)"
+# The published gate is inclusive (the code compares week >= wind): equality refuses, on the same
+# "over" wording the comparison produces.
+printf '{"as_of":%s,"verdict":"go","week_pct":61,"wind_down_pct":61}' "$(($(date +%s) - 60))" >"$j"
+out=$("$GATE" --file "$j" 2>&1); rc=$?
+[ $rc = 1 ] && grep -q "week=61% over the published gate 61%" <<<"$out" && ok "the published gate is inclusive: week == gate refuses" || bad "impl gate == (rc $rc: $out)"
+printf '{"as_of":%s,"verdict":"go","week_pct":44,"wind_down_pct":75}' "$(($(date +%s) - 60))" >"$j"
+out=$("$GATE" --file "$j" 2>&1); rc=$?
+[ $rc = 0 ] && grep -q "go week=44%" <<<"$out" && ok "a fresh go under the reading's own gate passes" || bad "impl under gate (rc $rc: $out)"
+printf '{"as_of":%s,"verdict":"go","week_pct":63,"wind_down_pct":null}' "$(($(date +%s) - 60))" >"$j"
+out=$("$GATE" --file "$j" 2>&1); rc=$?
+[ $rc = 0 ] && grep -q "go week=63%" <<<"$out" && ok "a reading with no gate judges by the verdict alone" || bad "impl null wind (rc $rc: $out)"
 reading go 60 >"$j"; out=$("$GATE" --quiet --file "$j" 2>&1); rc=$?
 [ $rc = 0 ] && [ -z "$out" ] && ok "--quiet prints nothing on go" || bad "--quiet (rc $rc: $out)"
 now=$(date +%s)
@@ -119,11 +136,15 @@ out=$(env -u CLAUDE_CODE_REMOTE "$GATE" --session-start --file "$j" 2>&1); rc=$?
 [ $rc = 0 ] && [ -z "$out" ] && ok "--session-start is silent without CLAUDE_CODE_REMOTE" || bad "session-start local (rc $rc: $out)"
 out=$(CLAUDE_CODE_REMOTE=true "$GATE" --session-start --file "$j" 2>&1); rc=$?
 [ $rc = 0 ] && grep -q "USAGE GATE STOP" <<<"$out" && ok "--session-start on the VM tells a stopped session not to start" || bad "session-start remote stop (rc $rc: $out)"
-# The hook input's source: a continuing session (compact, resume, clear) is not judged; a startup, an unknown
-# source or unreadable input is (fail closed).
-for src in compact resume clear; do
+# The hook input's source: a continuing session (compact, resume) is not judged; a startup, a clear (a
+# clear starts a new unit), an unknown source or unreadable input is (fail closed).
+for src in compact resume; do
   out=$(printf '{"hook_event_name":"SessionStart","source":"%s"}' "$src" | CLAUDE_CODE_REMOTE=true "$GATE" --session-start --file "$j" 2>&1); rc=$?
   [ $rc = 0 ] && [ -z "$out" ] && ok "--session-start skips a '$src' session" || bad "session-start source $src (rc $rc: $out)"
+done
+for src in clear; do
+  out=$(printf '{"hook_event_name":"SessionStart","source":"%s"}' "$src" | CLAUDE_CODE_REMOTE=true "$GATE" --session-start --file "$j" 2>&1); rc=$?
+  [ $rc = 0 ] && grep -q "USAGE GATE STOP" <<<"$out" && ok "--session-start judges a '$src' session (a clear starts a new unit)" || bad "session-start source $src (rc $rc: $out)"
 done
 for in_ in '{"source":"startup"}' '{"source":"something-new"}' '{"source":7}' 'not json' ''; do
   out=$(printf '%s' "$in_" | CLAUDE_CODE_REMOTE=true "$GATE" --session-start --file "$j" 2>&1); rc=$?
@@ -184,6 +205,10 @@ out=$(tce X=1 60 stop 98 ''); rc=$?; [ $rc = 1 ] && grep -q "stop: week=98% stop
   && ok "the boundary is inclusive: week == stop refuses" || bad "boundary == (rc $rc: $out)"
 out=$(tce X=1 3000 stop 90 ''); rc=$?; [ $rc = 0 ] && grep -q "meter stale" <<<"$out" \
   && ok "test-only's warn band passes under the stop despite a stop verdict" || bad "test-only stale 90 (rc $rc: $out)"
+# The stale pass under the stop is a WARNING, not a judged stop: pin the warning prefix and the
+# go (stale) line, so a regression to a stop exit or a stop-shaped message reddens this case.
+out=$(tce X=1 3000 stop 90 ''); rc=$?; [ $rc = 0 ] && grep -q "warning: meter stale since" <<<"$out" && grep -q "go (stale)" <<<"$out" \
+  && ok "test-only: stale + STOP verdict + week under the stop warns and passes (no failure)" || bad "test-only stale warn not failure (rc $rc: $out)"
 out=$(tce X=1 3000 stop 99 ''); rc=$?; [ $rc = 1 ] && grep -q "is over the test-only stop 98%" <<<"$out" \
   && ok "test-only's warn band refuses over the stop" || bad "test-only stale 99 (rc $rc: $out)"
 out=$(tce X=1 8000 stop 90 ''); rc=$?; [ $rc = 1 ] && grep -q "past the 120 min limit" <<<"$out" \

@@ -17,13 +17,19 @@ usage: cloud-guard --pre-tool-use | --user-prompt-submit | --session-start | --s
   --pre-tool-use        deny the call until the session's usage decision is allow; the first call makes the
                         decision (cloud-gate --class CLASS), recorded per session_id, so later calls reuse it.
   --user-prompt-submit  record the launch class from a line `Launch class: test-only|implementation` in the
-                        prompt (first prompt only; no line = implementation, the strict class). Never blocks.
-  --session-start       a continuing session (source compact, resume or clear) with no decision on this VM is
-                        recorded allow: a unit already running carries on past the wind-down line. A record that
-                        exists (a deny included) stands.
+                        prompt (a unit's first prompt only; no line = implementation, the strict class). A
+                        /clear resets the launch class with the unit: the new unit's own line registers, else
+                        implementation. Never blocks.
+  --session-start       a continuing session (source compact or resume) with no decision on this VM is
+                        recorded allow: a unit already running carries on past the wind-down line, and its
+                        existing record (a deny included) stands. /clear ends the unit: the decision record
+                        becomes a needs-judgment sentinel and the session's first tool call judges afresh —
+                        a compact or resume after the clear cannot grant the allow. The re-judgment mark is
+                        written before the session lock, so even a clear that fails leaves the next tool
+                        call judging.
   --status              print the decision record touched in the last CLOUD_GUARD_FRESH_S (default 60) seconds
                         (every allowed tool call touches its record, so this is the calling session's); exit 0 if
-                        it is allow, 1 otherwise (deny, none, or stale). The launcher prompt runs this so a session
+                        it is allow, 1 otherwise (deny, needs-judgment, none, stale, or a pending /clear). The launcher prompt runs this so a session
                         booted on a tree without the guard registered takes the stop protocol.
   CLOUD_GUARD_STATE (default /tmp/cloud-guard) holds the records. CLOUD_GUARD_GATE_S (default 60) bounds the
   gate run (a timeout is a deny). CLOUD_GUARD_GATE_CMD replaces the gate command (tests).
@@ -61,6 +67,12 @@ if [ "$mode" = --status ]; then
 	newest=$(find "$state" -maxdepth 1 -type f -name '*.decision' -mmin "-$(( (fresh + 59) / 60 ))" -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)
 	if [ -z "$newest" ]; then
 		echo "cloud-guard: no decision record in the last $fresh s (the guard did not run in this session: is it registered on the tree the session booted?)"
+		exit 1
+	fi
+	# A /clear mark newer than the newest record outranks it: the unit was cleared after that judgment.
+	pendnew=$(find "$state" -maxdepth 1 -type f -name '*.pending' -newer "$newest" -print -quit 2>/dev/null)
+	if [ -n "$pendnew" ]; then
+		echo "cloud-guard: a /clear is pending re-judgment (newer than the newest decision record)"
 		exit 1
 	fi
 	now=$(date +%s); mt=$(stat -c %Y "$newest") || { echo "cloud-guard: can't read $newest"; exit 1; }
@@ -120,17 +132,27 @@ for b in cloud-gate cloud-guard; do
 done
 rec=$state/$sid.decision
 clsf=$state/$sid.class
+pend=$state/$sid.pending   # a /clear's re-judgment mark: existence is the signal, content never read
 
 record() { # decision, line: written whole, then renamed, so a reader never sees half a record
 	local tmp; tmp=$(mktemp "$state/.rec.XXXXXX") || return 1
 	printf '%s\t%s\t%s\n' "$1" "$(date +%s)" "$2" >"$tmp" && mv -f "$tmp" "$rec" || { rm -f "$tmp"; return 1; }
 }
 
+needs_judging() { # no record, a pending /clear mark, or the clear sentinel: the gate must run
+	[ -e "$pend" ] && return 0
+	[ -f "$rec" ] || return 0
+	IFS=$'\t' read -r d _ <"$rec" 2>/dev/null || return 0
+	[ "$d" = needs-judgment ]
+}
+
 case $mode in
 --user-prompt-submit)
-	# Never block a prompt (the settings command maps any exit to 0). Only the first class wins, only before
-	# any decision, and it is written whole then renamed, so the judging call never reads half a class.
-	if [ ! -e "$rec" ] && [ ! -e "$clsf" ] && [ -n "$pcls" ]; then
+	# Never block a prompt (the settings command maps any exit to 0). Only a unit's first class wins — no
+	# decision, no pending /clear mark — and it is written whole then renamed, so the judging call never
+	# reads half a class. A clear resets the class with the unit (needs_judging covers the mark), so the
+	# new unit's own line registers and a stale test-only class cannot loosen a later unit.
+	if needs_judging && [ ! -e "$clsf" ] && [ -n "$pcls" ]; then
 		tmpk=$(mktemp "$state/.cls.XXXXXX") && printf '%s\n' "$pcls" >"$tmpk" && mv -f "$tmpk" "$clsf" \
 			|| rm -f "${tmpk:-}"
 	fi
@@ -140,14 +162,41 @@ case $mode in
 	# wind-down line, so a continuing session is not re-judged (a stop after a mid-unit compaction would throw
 	# away paid-for work). An existing record stands, so a deny on this VM stays a deny. Granting an allow to a
 	# continuing session with no record (a resume onto fresh state) is deliberate: only a person starts a resume,
-	# and a denied session has no tool that could start one, so the model can't reach this path.
+	# and a denied session has no tool that could start one, so the model can't reach this path. /clear ends the
+	# unit AND its decision (TASK-514, seyag #462 finding 3, council review): the launch class goes with it, and
+	# the record is replaced with a needs-judgment sentinel under the session lock, whichever way it went, so the
+	# first tool call judges the new unit afresh — the same-session-id allow a clear must not inherit. The
+	# re-judgment mark is written BEFORE the lock: it alone is the reset the tool path observes, so even a clear
+	# that can't take the lock (or can't write the sentinel) leaves the next tool call judging — exit 2 reports
+	# the failure, the mark does the revoking. The sentinel is a record, not an absence, so a compact or resume
+	# right after the clear cannot grant the continuing-session allow into the gap; nor can it grant past a mark.
+	# Local deck-gate judges every new unit; this is that rule.
 	# Under the session lock, like the first tool call's judgment, so it can never overwrite a deny that call
-	# published; a lock it can't get writes nothing, and the next tool call judges.
+	# published.
 	case $src in
-	compact | resume | clear)
+	compact | resume)
 		exec 9>"$state/$sid.lock" || die2 "can't open the lock $state/$sid.lock"
 		flock -w 5 9 || die2 "can't take the session lock: nothing recorded, the next tool call judges"
-		[ -e "$rec" ] || record allow "continuing session ($src): not re-judged" || die2 "can't write $rec" ;;
+		# A pending mark counts as a record that stands: no exempt allow into its gap.
+		if [ ! -e "$rec" ] && [ ! -e "$pend" ]; then
+			record allow "continuing session ($src): not re-judged" || die2 "can't write $rec"
+		fi ;;
+	clear)
+		# The mark first — always rewritten, never left in place: each /clear's mark is a fresh file, so
+		# a judgment can tell (by inode+mtime identity, captured below) which clear it started with and
+		# consume only that one; a mark merely kept would let a judgment that started under an OLDER
+		# clear's mark consume a later clear's re-judgment right. And the launch class reset with the
+		# unit: the new unit's own prompt line registers, else it judges implementation, the strict
+		# class — a stale test-only class must not loosen the new unit's judgment (the TASK-514
+		# motivating failure ran on the wrong class's gate).
+		rm -f "$pend" 2>/dev/null
+		: >"$pend" 2>/dev/null || die2 "can't write the re-judgment mark $pend"
+		rm -f "$clsf" 2>/dev/null
+		exec 9>"$state/$sid.lock" || die2 "can't open the lock $state/$sid.lock"
+		flock -w 5 9 || die2 "can't take the session lock: the re-judgment mark stands, the session's next tool call judges"
+		record needs-judgment "unit cleared (/clear): the session's next tool call judges afresh" \
+			|| die2 "can't write the sentinel: the re-judgment mark stands, the session's next tool call judges"
+		rm -f "$pend" ;;
 	esac
 	exit 0 ;;
 esac
@@ -160,11 +209,18 @@ deny() {
 	exit 2
 }
 
-if [ ! -e "$rec" ]; then
+if needs_judging; then
 	exec 9>"$state/$sid.lock" || die2 "can't open the lock $state/$sid.lock"
 	# Parallel tool calls each run this hook: one judges, the rest wait and reuse its record.
 	flock -w 80 9 || die2 "timed out waiting for the session's usage decision"
-	if [ ! -e "$rec" ]; then
+	if needs_judging; then
+		# A mark this judgment STARTED with is its own: its identity (inode + mtime) is captured before
+		# the gate runs, and only that exact mark is consumed at the end. A /clear that writes its mark
+		# while the gate is in flight — its 5 s lock wait lost to a slow fetch — keeps it; because each
+		# clear REWRITES the mark, a second clear mid-judgment changes the identity, and this judgment
+		# consumes neither. An empty capture (no mark yet) matches nothing.
+		mark_id=
+		[ -e "$pend" ] && mark_id=$(stat -c '%i %.9Y' "$pend" 2>/dev/null)
 		cls=implementation
 		if [ -e "$clsf" ]; then
 			IFS= read -r c <"$clsf" || c=
@@ -193,10 +249,16 @@ if [ ! -e "$rec" ]; then
 		else
 			record deny "${line:-cloud-gate printed nothing}${err:+ [stderr: $err]} (exit $rc)" || die2 "can't write $rec"
 		fi
+		# Only the exact mark the judgment started with is consumed (the capture above): one rewritten
+		# mid-flight — a second /clear — survives for the next call. A vanished mark reads as empty and
+		# matches nothing, so the rm stays off.
+		[ -n "$mark_id" ] && [ "$(stat -c '%i %.9Y' "$pend" 2>/dev/null)" = "$mark_id" ] && rm -f "$pend"
 	fi
 	exec 9>&-
 fi
 
+# A /clear that lands between the unlocked needs_judging above and this read swaps the record to the
+# sentinel here: the backstop below denies the call (fail closed), and the session's next call judges.
 IFS=$'\t' read -r dec _ line <"$rec" || die2 "unreadable decision record $rec"
 case $dec in
 allow)
@@ -205,5 +267,14 @@ allow)
 	touch "$rec" 2>/dev/null
 	exit 0 ;;   # no output: the call goes on through the normal permission flow
 deny) deny "$line" ;;
+needs-judgment)
+	# Reachable through the TOCTOU the comment above names — the unlocked check saw a decision and a
+	# /clear swapped in the sentinel before this read — and also when a /clear took the lock the
+	# moment this call's own judgment released it, recording after this read. Deny the call (fail
+	# closed) in words that say what happened, not the corruption-shaped backstop.
+	# Unprobed: no case in cloud-guard.probe.sh drives this arm — the racing window (a /clear
+	# landing between the unlocked needs_judging and this read) is not reproducible in the
+	# sequential probe, so the deny wording here is unverified by any probe.
+	die2 "a /clear landed during this call: it is blocked, and the session's next tool call judges afresh" ;;
 *) die2 "bad decision record $rec ('$dec')" ;;
 esac
