@@ -186,111 +186,38 @@ if [ "$CLOUD_VERDICT" = stamped ]; then
     exit 0
 fi
 
-# 4. Detect resource-constrained environment
-# Three triggers set LOW_RESOURCE_MODE: the LOW_RESOURCE_MODE=1 env var
-# (e.g., for Steam Deck), a LOW_RESOURCE_MODE= line in .env (the checkout's
-# own file, or the main checkout's when the worktree's has no value for it),
-# or this step's own auto-detect of a low core count (e.g., a small cloud VM).
-# Set LOW_RESOURCE_MODE to 0, false, off, or no (any case) to opt out and skip
-# auto-detect. The Node heap cap follows the explicit variable or a small total
-# memory reading, not the core-count trigger — a low core count alone throttles
-# concurrency but does not shrink the heap on a host with plenty of RAM.
+# 4. Resolve the resource profile through the shared resolver (pnpm ops
+# resource:env), so an unflagged hook run resolves exactly what a bare
+# `pnpm test` resolves (docs/reference/tooling/resource-profiles.md). The eval
+# MUST stay before the `export CI=true` below: a truthy CI resolves full, so
+# exporting it first would disable the throttle on every local push.
+# The shellcheck sh-dialect job rejects the "[ "$?" -ne 0 ]" form (SC2181).
+# The direct form is semantically identical (assignment status = command
+# substitution status), and inside an `if` a failure is errexit-exempt, so
+# under husky's real `sh -e` invocation it reaches the message below
+# (pinned by the probe's sh -e failure case) instead of dying at the
+# assignment.
+if ! PROFILE_ENV=$(pnpm --silent ops resource:env --format sh) || [ -z "$PROFILE_ENV" ]; then
+    echo "${RED}Resource profile resolution failed - fix the invalid profile value before pushing${NC}"
+    exit 1
+fi
+# The output is the resolver's eval-able export lines (resource-profiles.md
+# § Commands); the first line names the resolved profile. An explicit
+# RESOURCE_PROFILE=full (env or .env) resolves full and exports no
+# turbo-concurrency or heap knob (vitest stays at the full table value) — that
+# is the opt-out. The --silent above is load-bearing: without it
+# pnpm's script banner lands in the capture, and eval'ing that banner line
+# redirects stdout into a junk file and then fails on bare `ops` (127).
+eval "$PROFILE_ENV"
+PROFILE_LINE=$(printf '%s\n' "$PROFILE_ENV" | head -n 1)
+echo "${YELLOW}${PROFILE_LINE#\# }${NC}"
+
 TURBO_ARGS="--output-logs=errors-only"
-
-# Print LOW_RESOURCE_MODE from the .env file $1 (key-scoped; the file is never
-# sourced). The last matching line wins (dotenv semantics); then a CR is
-# removed, an inline comment (whitespace followed by #, to end of line) is
-# dropped, leading and trailing whitespace is trimmed, and one layer of
-# matching surrounding double or single quotes is stripped; a lone or
-# mismatched quote is kept.
-read_env_lrm() {
-    grep -E '^LOW_RESOURCE_MODE=' "$1" | tail -n 1 | cut -d '=' -f2- | tr -d '\r' \
-        | sed -e 's/[[:space:]][[:space:]]*#.*$//' \
-              -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
-              -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/"
-}
-
-# Source LOW_RESOURCE_MODE from .env if not already set
-if [ -z "$LOW_RESOURCE_MODE" ]; then
-    if [ -f ".env" ]; then
-        LOW_RESOURCE_MODE=$(read_env_lrm ".env")
-    fi
-    # Per key: a linked worktree's .env is gitignored and often absent, or
-    # present without this key. Fall back to the main checkout's .env, the
-    # parent of the common git dir. Assumes a non-bare main checkout and
-    # git >= 2.31 (--path-format). Before 2.31, rev-parse is expected to echo
-    # the unrecognised flag (not verified on old git); the case guard blanks
-    # any output that is not an absolute path, so there is no fallback.
-    # A bare-repo layout resolves the parent of the bare dir.
-    if [ -z "$LOW_RESOURCE_MODE" ]; then
-        GIT_COMMON=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
-        case "$GIT_COMMON" in /*) ;; *) GIT_COMMON="" ;; esac
-        if [ -n "$GIT_COMMON" ] && [ -f "$(dirname "$GIT_COMMON")/.env" ]; then
-            LOW_RESOURCE_MODE=$(read_env_lrm "$(dirname "$GIT_COMMON")/.env")
-        fi
-    fi
-fi
-
-# An explicit off value, in any letter case, opts out of auto-detect entirely.
-LOW_RESOURCE_OPT_OUT=""
-case "$(printf '%s' "$LOW_RESOURCE_MODE" | tr '[:upper:]' '[:lower:]')" in
-    0|false|off|no)
-        LOW_RESOURCE_MODE=""
-        LOW_RESOURCE_OPT_OUT=1
-        ;;
-esac
-
-# Auto-detect a low core count when LOW_RESOURCE_MODE is still unset. An
-# empty or non-numeric core count is treated as unknown and does not throttle.
-LOW_RESOURCE_TRIGGER="LOW_RESOURCE_MODE set"
-if [ -z "$LOW_RESOURCE_MODE" ] && [ -z "$LOW_RESOURCE_OPT_OUT" ]; then
-    CPU_COUNT=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null)
-    case "$CPU_COUNT" in
-        ''|*[!0-9]*) ;;
-        *)
-            if [ "$CPU_COUNT" -le 4 ]; then
-                LOW_RESOURCE_MODE=1
-                LOW_RESOURCE_TRIGGER="$CPU_COUNT cores detected"
-            fi
-            ;;
-    esac
-fi
-
-if [ -n "$LOW_RESOURCE_MODE" ]; then
-    echo "${YELLOW}Low-resource mode enabled ($LOW_RESOURCE_TRIGGER) - throttling builds${NC}"
-    # Limit to 1 concurrent task to prevent memory explosion
-    TURBO_ARGS="$TURBO_ARGS --concurrency=1"
-    # Cap Node.js memory to 2GB per process when the trigger was the explicit
-    # variable, or when total memory is small enough that the cap is safe —
-    # a low core count alone (e.g. a beefy cloud VM with few vCPUs) should not
-    # shrink the heap.
-    if [ "$LOW_RESOURCE_TRIGGER" = "LOW_RESOURCE_MODE set" ]; then
-        export NODE_OPTIONS="--max-old-space-size=2048"
-    else
-        MEM_TOTAL_KB=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null)
-        case "$MEM_TOTAL_KB" in
-            ''|*[!0-9]*)
-                echo "memory not capped: total memory unknown"
-                ;;
-            *)
-                MEM_TOTAL_GIB=$((MEM_TOTAL_KB / 1048576))
-                if [ "$MEM_TOTAL_GIB" -le 16 ]; then
-                    export NODE_OPTIONS="--max-old-space-size=2048"
-                    echo "capping Node heap at 2 GB (${MEM_TOTAL_GIB} GiB total)"
-                else
-                    echo "memory not capped: ${MEM_TOTAL_GIB} GiB total"
-                fi
-                ;;
-        esac
-    fi
-    # Export the flag itself so the vitest subprocess (turbo → pnpm → vitest)
-    # sees it and drops maxWorkers to 1 (see vitest.config.ts). Sourced from
-    # .env above as a local shell var; without this export child processes
-    # never see it and the intra-package thread count stays at 3. The value is
-    # normalised to 1 because vitest.config.ts compares against the string '1'
-    # (true/yes/on would otherwise leave the throttle off).
-    LOW_RESOURCE_MODE=1
-    export LOW_RESOURCE_MODE
+# TURBO_CONCURRENCY here is the resolver's own export (turbo also reads the
+# key natively), present whenever a concurrency applies — the profile table
+# value or an explicit operator override, percentage form included.
+if [ -n "$TURBO_CONCURRENCY" ]; then
+    TURBO_ARGS="$TURBO_ARGS --concurrency=$TURBO_CONCURRENCY"
 fi
 
 # 5. Determine filter scope for Turbo
