@@ -69,14 +69,6 @@ function wireSessionId(channelId: string | undefined): string | undefined {
   return channelId !== undefined ? contentDigest(channelId) : undefined;
 }
 
-function resolveInvocationCacheKeyId(opts: ModelInvocationOptions): string {
-  return authCacheKeyId(
-    { keyProvenance: opts.keyProvenance },
-    opts.userApiKey,
-    opts.context.userId
-  );
-}
-
 /** Invoke the model and clean up the response */
 // eslint-disable-next-line max-lines-per-function -- Core orchestration method with diagnostic logging
 export async function invokeModelAndClean(
@@ -184,7 +176,11 @@ export async function invokeModelAndClean(
   // routes (including quota retargets, which pass the system key as a
   // string with keyProvenance='system') must scope as 'system', or the user's
   // own cached 402 vetoes the fallback that was chosen to dodge it.
-  const cacheKeyId = resolveInvocationCacheKeyId(opts);
+  const cacheKeyId = authCacheKeyId(
+    { keyProvenance: opts.keyProvenance },
+    opts.userApiKey,
+    opts.context.userId
+  );
   const response = await deps.llmInvoker.invokeWithRetry({
     model,
     messages,
