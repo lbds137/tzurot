@@ -146,8 +146,8 @@ exporting it first would disable the throttle on every local push. The eval'd
 exports become the hook's env (child vitest runs under turbo resolve
 identically), the resolver's profile line is echoed, and `--concurrency` is
 passed to turbo from the eval'd `TURBO_CONCURRENCY` when one applies. An
-explicit `RESOURCE_PROFILE=full` (env or `.env`) exports no throttle knobs —
-that is the opt-out.
+explicit `RESOURCE_PROFILE=full` (env or `.env`) exports no turbo-concurrency
+or heap knob (vitest stays at the full table value) — that is the opt-out.
 
 ## Later slices
 

@@ -15,7 +15,7 @@ import type { EnvFileValues } from './envFile.js';
 export type ResourceProfile = 'low' | 'cloud' | 'full';
 
 export interface ProfileKnobs {
-  /** `turbo --concurrency`; absent = turbo default (all cores). Turbo's percentage form (`\d+%`, e.g. `50%`) passes through verbatim. */
+  /** `turbo --concurrency`; absent = turbo default (all cores). Turbo's percentage form (`[1-9]\d*%`, e.g. `50%`) passes through verbatim. */
   turboConcurrency?: number | `${number}%`;
   /** vitest `maxWorkers` for the merged root config. */
   vitestMaxWorkers: number;
@@ -103,7 +103,7 @@ function parsePositiveIntKnob(name: string, value: string | undefined): number |
  */
 function parseTurboConcurrencyKnob(value: string | undefined): number | `${number}%` | undefined {
   if (value === undefined || value === '') return undefined;
-  if (/^\d+%$/.test(value)) return value as `${number}%`;
+  if (/^[1-9]\d*%$/.test(value)) return value as `${number}%`;
   return parsePositiveIntKnob('TURBO_CONCURRENCY', value);
 }
 

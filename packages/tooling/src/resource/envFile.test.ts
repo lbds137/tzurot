@@ -70,6 +70,24 @@ describe('readEnvFileValues', () => {
     expect(readEnvFileValues(dir)).toEqual({ RESOURCE_PROFILE: 'low' });
   });
 
+  it('strips a comment after a closed quote: ` #` truncates once the quote closes', () => {
+    const dir = makeDir();
+    writeFileSync(join(dir, '.env'), 'RESOURCE_PROFILE="low" # comment\n');
+    expect(readEnvFileValues(dir)).toEqual({ RESOURCE_PROFILE: 'low' });
+  });
+
+  it('keeps the whole raw string when the opening quote never closes', () => {
+    const dir = makeDir();
+    writeFileSync(join(dir, '.env'), 'RESOURCE_PROFILE="low # c\n');
+    expect(readEnvFileValues(dir)).toEqual({ RESOURCE_PROFILE: '"low # c' });
+  });
+
+  it('truncates at ` #` when a quote sits mid-value instead of leading', () => {
+    const dir = makeDir();
+    writeFileSync(join(dir, '.env'), 'RESOURCE_PROFILE=lo"w # c\n');
+    expect(readEnvFileValues(dir)).toEqual({ RESOURCE_PROFILE: 'lo"w' });
+  });
+
   it('falls back per key to the main checkout .env', () => {
     const repo = makeDir();
     const sub = join(repo, 'pkg');

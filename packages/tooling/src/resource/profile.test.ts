@@ -176,13 +176,20 @@ describe('knob overrides', () => {
     expect(resolved.knobs).toEqual({ turboConcurrency: 4, vitestMaxWorkers: 2, nodeHeapMb: 3072 });
   });
 
-  it.each(['0', '-1', 'abc', '2.5'])('rejects non-positive-integer knob value %s', value => {
+  it.each(['0', '0%', '-1', 'abc', '2.5'])('rejects non-positive-integer knob value %s', value => {
     expect(() => resolveResourceProfile(input({ env: { TURBO_CONCURRENCY: value } }))).toThrow(
       UsageError
     );
     expect(() => resolveResourceProfile(input({ env: { VITEST_MAX_WORKERS: value } }))).toThrow(
       UsageError
     );
+  });
+
+  it('an unbalanced quote keeps the raw .env string, which fails as an invalid profile', () => {
+    const attempt = () =>
+      resolveResourceProfile(input({ envFileValues: { RESOURCE_PROFILE: '"low # c' } }));
+    expect(attempt).toThrow(UsageError);
+    expect(attempt).toThrow(/low, cloud, full/);
   });
 
   it('TURBO_CONCURRENCY=50% resolves to the percentage knob and exports it verbatim', () => {

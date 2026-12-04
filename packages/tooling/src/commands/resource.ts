@@ -9,10 +9,10 @@
  * cli.ts has already merged .env into process.env by the time this runs, so
  * the resolver is fed `profileEnvView(process.env)` (the five profile and
  * knob keys as the shell held them before dotenv) plus the key-scoped
- * `readEnvFileValues`,
- * which keeps the documented order: shell env above `.env`, and the worktree
- * fallback for keys the local .env does not carry. The output carries profile
- * knob values only — the reader never loads other .env keys.
+ * `readEnvFileValues`, which keeps the documented order: shell env above
+ * `.env`, and the worktree fallback for keys the local .env does not carry.
+ * The output carries profile knob values only — the reader never loads other
+ * .env keys.
  */
 import type { CAC } from 'cac';
 

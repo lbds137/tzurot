@@ -80,15 +80,21 @@ function readEnvFileKey(path: string, key: string): string | undefined {
  * bare ` # x` to the strip. Scanning the quote state up to the first
  * outside-comment start handles both, and an unquoted trailing comment
  * (`low # c`) still truncates; a ` #` with no preceding whitespace is part of
- * the value (`low#nospace`).
+ * the value (`low#nospace`). A quote OPENS quoting state only when it is the
+ * value's first non-whitespace character: a mid-value quote (`lo"w # c`) is
+ * part of the value, so the ` #` after it truncates normally.
  */
 function stripInlineComment(value: string): string {
   let quote: string | undefined = undefined;
+  let firstValueIndex = 0;
+  while (firstValueIndex < value.length && /\s/.test(value.charAt(firstValueIndex))) {
+    firstValueIndex++;
+  }
   for (let i = 0; i < value.length; i++) {
     const ch = value.charAt(i);
     if (quote !== undefined) {
       if (ch === quote) quote = undefined;
-    } else if (ch === '"' || ch === "'") {
+    } else if ((ch === '"' || ch === "'") && i === firstValueIndex) {
       quote = ch;
     } else if (ch === '#' && i > 0 && /\s/.test(value.charAt(i - 1))) {
       return value.slice(0, i);

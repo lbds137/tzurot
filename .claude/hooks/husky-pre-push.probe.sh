@@ -457,10 +457,38 @@ check_profile_env "RESOURCE_PROFILE=full in the main checkout .env stays unthrot
     "RESOURCE_PROFILE=full" "@main" unthrottled
 check_profile_env "an explicit RESOURCE_PROFILE=full in the environment stays unthrottled" \
     "-" "-" unthrottled full
-check_profile_env "a main-checkout .env low profile throttles a push from the checkout itself" \
+check_profile_env "the hook's eval path applies a resolver-provided low profile when run from the main checkout" \
     "RESOURCE_PROFILE=low" "@main" throttled
 check_profile_env "a worktree .env full profile keeps a worktree push unthrottled" \
     "-" "RESOURCE_PROFILE=full" unthrottled
+# check_resource_fail_sh_e LABEL
+#   The same resource:env stub failure under husky's real `sh -e` invocation
+#   (every other case here runs plain `sh`): the hook's `if ! ASSIGN=$(...)`
+#   form is errexit-exempt, so the script still reaches its resolution-error
+#   banner and exits 1. With the old "[ "$?" -ne 0 ]" form restored, the
+#   script dies at the assignment before the banner and this case reddens.
+check_resource_fail_sh_e() {
+    local label="$1"
+    n=$((n + 1))
+    local repo="$TMPDIR_PROBE/case-$n"
+    local log="$TMPDIR_PROBE/case-$n.pnpm.log"
+    local out="$TMPDIR_PROBE/case-$n.out"
+    build_repo "$repo" "services/x/src/a.ts"
+
+    local rc=0
+    (cd "$repo" && PATH="$STUB_DIR:$PATH" PNPM_STUB_LOG="$log" PNPM_STUB_FAIL='resource:env' sh -e .husky/pre-push </dev/null) >"$out" 2>&1 || rc=$?
+    touch "$log"
+
+    if [ "$rc" = 1 ] && grep -qF 'Resource profile resolution failed' "$out"; then
+        echo "ok: $label"
+    else
+        echo "FAIL [exit=$rc want=1 | message ok=$(grep -qF 'Resource profile resolution failed' "$out" && echo 1 || echo 0)]: $label"
+        sed 's/^/     out: /' "$out"
+        fail=1
+    fi
+}
+
 check_resource_fail "a failing resource:env fails the push"
+check_resource_fail_sh_e "resource:env failure fails the push with the banner under husky's sh -e"
 
 exit $fail

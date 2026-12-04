@@ -191,15 +191,21 @@ fi
 # `pnpm test` resolves (docs/reference/tooling/resource-profiles.md). The eval
 # MUST stay before the `export CI=true` below: a truthy CI resolves full, so
 # exporting it first would disable the throttle on every local push.
-PROFILE_ENV=$(pnpm --silent ops resource:env --format sh)
-if [ "$?" -ne 0 ] || [ -z "$PROFILE_ENV" ]; then
+# The shellcheck sh-dialect job rejects the "[ "$?" -ne 0 ]" form (SC2181).
+# The direct form is semantically identical (assignment status = command
+# substitution status), and inside an `if` a failure is errexit-exempt, so
+# under husky's real `sh -e` invocation it reaches the message below
+# (pinned by the probe's sh -e failure case) instead of dying at the
+# assignment.
+if ! PROFILE_ENV=$(pnpm --silent ops resource:env --format sh) || [ -z "$PROFILE_ENV" ]; then
     echo "${RED}Resource profile resolution failed - fix the invalid profile value before pushing${NC}"
     exit 1
 fi
 # The output is the resolver's eval-able export lines (resource-profiles.md
 # § Commands); the first line names the resolved profile. An explicit
-# RESOURCE_PROFILE=full (env or .env) resolves full and exports no throttle
-# knobs — that is the opt-out. The --silent above is load-bearing: without it
+# RESOURCE_PROFILE=full (env or .env) resolves full and exports no
+# turbo-concurrency or heap knob (vitest stays at the full table value) — that
+# is the opt-out. The --silent above is load-bearing: without it
 # pnpm's script banner lands in the capture, and eval'ing that banner line
 # redirects stdout into a junk file and then fails on bare `ops` (127).
 eval "$PROFILE_ENV"
