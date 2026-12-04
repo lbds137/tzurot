@@ -19,9 +19,11 @@ depending on a hand-exported flag. Implementation:
 3. The same two keys from the `.env` layer, same parsing. `readEnvFileValues`
    reads ONLY these keys (never the whole file into the environment) and
    falls back per key to the main checkout's `.env` for linked worktrees.
-   Parsing mirrors `.husky/pre-push`'s shell reader: last line wins, CR
-   stripped, inline ` #` comment and whitespace trimmed, one quote layer
-   removed, empty reads as unset.
+   This reader is the canonical parser of the two keys (the pre-push hook
+   resolves through `pnpm ops resource:env`, which reads `.env` here): last
+   line wins, CR stripped, an inline ` #` comment outside a quoting state
+   truncated (a ` #` inside a quoted value stays), whitespace trimmed, one
+   quote layer removed, empty reads as unset.
 4. The auto rule — `CI` truthy (non-empty, not `false`/`0`) -> full,
    trigger `CI`; `<= 16 GiB` total memory -> low (checked BEFORE the cpu
    count, so a 4-cpu/8 GiB machine is low, not cloud); else `<= 4` cpus ->
@@ -71,9 +73,10 @@ to each `worker_threads` isolate, so the worst case is ~2 × the per-isolate
 limit plus the main thread), and the suite stays an order of magnitude under
 the Deck's envelope.
 
-Explicit per-knob env (`TURBO_CONCURRENCY`, `VITEST_MAX_WORKERS`, positive integers)
-wins over the table. An existing `--max-old-space-size` inside NODE_OPTIONS
-wins over the heap knob, which is then not exported.
+Explicit per-knob env wins over the table: `TURBO_CONCURRENCY` accepts a
+positive integer or turbo's percentage form (`50%` passes through verbatim);
+`VITEST_MAX_WORKERS` is integer-only. An existing `--max-old-space-size`
+inside NODE_OPTIONS wins over the heap knob, which is then not exported.
 
 ## Exported env
 
@@ -134,21 +137,18 @@ a pre-dotenv snapshot of the profile and knob keys (`RESOURCE_PROFILE`,
 in § Input precedence. The wrapper reads only the two profile keys from `.env`.
 
 An unrecognised `LOW_RESOURCE_MODE` or `RESOURCE_PROFILE` value is a
-`UsageError` at vitest config load (every vitest run), whereas
-`.husky/pre-push`'s shell reader still treats any non-empty, non-off value as
-on until slice 2 moves the hook onto the resolver.
+`UsageError` at vitest config load (every vitest run) and, on a push, from the
+hook's resolver call.
+
+`.husky/pre-push` evals `pnpm ops resource:env --format sh` BEFORE its own
+`export CI=true` — ordering is the contract: a truthy CI resolves full, so
+exporting it first would disable the throttle on every local push. The eval'd
+exports become the hook's env (child vitest runs under turbo resolve
+identically), the resolver's profile line is echoed, and `--concurrency` is
+passed to turbo from the eval'd `TURBO_CONCURRENCY` when one applies. An
+explicit `RESOURCE_PROFILE=full` (env or `.env`) exports no turbo-concurrency
+or heap knob (vitest stays at the full table value) — that is the opt-out.
 
 ## Later slices
 
-Stryker concurrency and the pre-push migration to the wrapper are later
-slices of TASK-1553; this PR ships the resolver, the wrapper and the turbo
-pass-through.
-
-Until the pre-push migrates, `.husky/pre-push` reads only `LOW_RESOURCE_MODE`
-and auto-throttles at <= 4 cpus. So on a <= 4-cpu machine with more than
-16 GiB the hook resolves low while a bare `pnpm test` resolves cloud, and
-`RESOURCE_PROFILE` in `.env` does not affect the hook.
-
-`.husky/pre-push` also exports `CI=true` before its turbo run, so an unflagged
-hook run resolves `full` in the vitest config today. Slice 2 must resolve the
-profile before that export (or keep `CI` out of the resolver's input).
+Stryker concurrency is the remaining slice of TASK-1553.
