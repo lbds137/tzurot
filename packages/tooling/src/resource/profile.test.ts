@@ -185,6 +185,20 @@ describe('knob overrides', () => {
     );
   });
 
+  it('TURBO_CONCURRENCY=50% resolves to the percentage knob and exports it verbatim', () => {
+    const resolved = resolveResourceProfile(input({ env: { TURBO_CONCURRENCY: '50%' } }));
+    expect(resolved.knobs.turboConcurrency).toBe('50%');
+    const additions = buildProfileEnv(resolved, {});
+    expect(additions.TURBO_CONCURRENCY).toBe('50%');
+    expect(formatProfileLine(resolved)).toContain('turbo 50%');
+  });
+
+  it.each(['50%', '2.5'])('VITEST_MAX_WORKERS stays integer-only, rejecting %s', value => {
+    expect(() => resolveResourceProfile(input({ env: { VITEST_MAX_WORKERS: value } }))).toThrow(
+      UsageError
+    );
+  });
+
   it('an existing heap cap in NODE_OPTIONS suppresses the heap knob', () => {
     const capped = resolveResourceProfile(
       input({ env: { NODE_OPTIONS: '--require hooks.cjs --max-old-space-size=4096' } })
