@@ -10,12 +10,13 @@
  * exported env names — lives in docs/reference/tooling/resource-profiles.md.
  */
 import { UsageError } from '../utils/errors.js';
+import type { EnvFileValues } from './envFile.js';
 
 export type ResourceProfile = 'low' | 'cloud' | 'full';
 
 export interface ProfileKnobs {
-  /** `turbo --concurrency`; absent = turbo default (all cores). */
-  turboConcurrency?: number;
+  /** `turbo --concurrency`; absent = turbo default (all cores). Turbo's percentage form (`[1-9]\d*%`, e.g. `50%`) passes through verbatim. */
+  turboConcurrency?: number | `${number}%`;
   /** vitest `maxWorkers` for the merged root config. */
   vitestMaxWorkers: number;
   /** `--max-old-space-size` MB cap; absent = no heap flag is injected. */
@@ -32,8 +33,8 @@ export interface ResolvedProfile {
 export interface ProfileInput {
   /** Process environment (or any merged env view) — the highest layer. */
   env: Record<string, string | undefined>;
-  /** Values read key-scoped from .env files by `readEnvFileValues` (exec.ts / resource command). */
-  envFileValues?: { RESOURCE_PROFILE?: string; LOW_RESOURCE_MODE?: string };
+  /** Values read key-scoped from .env files by `readEnvFileValues` (exec.ts, the resource command, vitestProfile.ts, spawnEnv.ts). */
+  envFileValues?: EnvFileValues;
   cpus: number;
   memTotalBytes: number;
 }
@@ -95,6 +96,17 @@ function parsePositiveIntKnob(name: string, value: string | undefined): number |
   return parsed;
 }
 
+/**
+ * Turbo's `--concurrency` also accepts a percentage of the available cores
+ * (`50%`); such a value passes through verbatim for turbo to parse.
+ * `VITEST_MAX_WORKERS` stays integer-only (parsePositiveIntKnob).
+ */
+function parseTurboConcurrencyKnob(value: string | undefined): number | `${number}%` | undefined {
+  if (value === undefined || value === '') return undefined;
+  if (/^[1-9]\d*%$/.test(value)) return value as `${number}%`;
+  return parsePositiveIntKnob('TURBO_CONCURRENCY', value);
+}
+
 function formatGiB(bytes: number): string {
   return (bytes / 1024 ** 3).toFixed(1);
 }
@@ -128,7 +140,7 @@ function resolveKnobs(
   env: Record<string, string | undefined>
 ): ProfileKnobs {
   const knobs = { ...PROFILE_KNOBS[profile] };
-  const turbo = parsePositiveIntKnob('TURBO_CONCURRENCY', env.TURBO_CONCURRENCY);
+  const turbo = parseTurboConcurrencyKnob(env.TURBO_CONCURRENCY);
   const workers = parsePositiveIntKnob('VITEST_MAX_WORKERS', env.VITEST_MAX_WORKERS);
   if (turbo !== undefined) knobs.turboConcurrency = turbo;
   if (workers !== undefined) knobs.vitestMaxWorkers = workers;
