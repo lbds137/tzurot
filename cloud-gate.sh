@@ -10,9 +10,9 @@ usage: cloud-gate [--file PATH] [--class implementation|test-only] [--quiet] [--
                as claude-usage --ok — the verdict and week_pct against the reading's wind_down_pct — on a
                reading up to 30 min old; an older one refuses, because the reserve moves under the meter
                (TASK-514). test-only: judges week_pct against the week hard stop (see CLOUD_GATE_WEEK_STOP
-               below) — fresh, the verdict is ignored (it is the implementation class's own judgment); in the
-               30 min-2 h warn tier a published stop verdict refuses too, and week over the stop refuses at
-               either age. The age tiers and the malformed-reading checks still apply to both.
+               below) — fresh, the verdict is ignored (it is the implementation class's own judgment);
+               week at or over the stop refuses at either age. The age tiers and the malformed-reading
+               checks still apply to both.
   --quiet      no stdout on pass.
   --session-start  the repo SessionStart hook: does nothing unless CLAUDE_CODE_REMOTE=true, or when the hook input
                on stdin names a continuing session (source compact or resume); otherwise it runs the gate and
@@ -166,7 +166,7 @@ if cls == "test-only":
     over = week >= eff
     if age > warn:
         if over:
-            out(1, f"stop: meter stale since {since} ({age // 60} min) and week={week}% is over the test-only stop {eff}% ({fig})")
+            out(1, f"stop: meter stale since {since} ({age // 60} min) and week={week}% is at or over the test-only stop {eff}% ({fig})")
         print(f"cloud-gate: warning: meter stale since {since} ({age // 60} min); week under the test-only stop ({fig})", file=sys.stderr)
         out(0, f"go (stale) {fig}")
     if over:
@@ -183,6 +183,6 @@ if age > warn:
 if verdict == "stop":
     out(1, f"stop: the published verdict was stop ({fig}; reading {age // 60} min old)")
 if wind is not None and week >= wind:
-    out(1, f"stop: week={week}% over the published gate {wind}% (reading {age // 60} min old)")
+    out(1, f"stop: week={week}% at or over the published gate {wind}% (reading {age // 60} min old)")
 out(0, f"go {fig} (reading {age // 60} min old)")
 PY
