@@ -3,9 +3,10 @@ id: TASK-1573
 title: >-
   Sweep two carried ai-worker r4 nits (hopOneFloorTarget JSDoc +
   resolveInvocationCacheKeyId inline)
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-27T19:16:00Z'
+updated_date: '2026-12-04T15:26:40Z'
 labels:
   - area:ai-worker
   - size:S

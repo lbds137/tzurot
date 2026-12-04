@@ -23,6 +23,7 @@ _beta.255 ("message-action follow-through", 18 PRs / 13 runtime / 253 files) shi
 - **Waiting on**: nothing. Lila's TASK-1400 verdict (`docs/local/task-1400-eval/blind-packet.md`) would add the Claude character route.
 - **Explicitly NOT in**: TASK-1356 (BYOK rotation redesign: design first, security-critical) · TASK-1347/1174 (design- or ops-sized, scheduled separately).
 - **Cut when**: next theme or backstop (~10 runtime PRs or ~250 files via `pnpm ops release:range`). Release PR merge needs Lila's explicit yes.
+- **Deploy notes**: cloud-gate vends the deck-platform TASK-514 body (PR #2883): the implementation class now **refuses** a meter reading 30 min–2 h old even on a `go` verdict (was: warn + pass); the publisher runs every 10 min, so an owner-machine outage ≳30 min blocks new cloud implementation units until the reading freshens. Test-only keeps its warn band. No DB migration.
 
 ### 🎯 Current Focus (max 3)
 
@@ -42,8 +43,6 @@ _Small tasks that can be done between major features. Good for momentum._
 ### 📥 Untriaged (max 10)
 
 _New items land here for same-session capture. Route each to its home — a tracker task (`pnpm tracker task create`, terse one-liner), a tracker idea doc (`pnpm tracker doc create`, speculative feature), a theme doc + `cold/queue.md` bullet (multi-phase epic), or Current Focus / Quick Wins — when you get to it. An empty Untriaged is the goal._
-
-- **Re-vendor the cloud pair from the canonical upstream** (deck-platform changed 2026-12-03, commit 4e9210fb and the review follow-up on top): `bin/cloud-gate`'s implementation class now judges fresh readings only (≤30 min) and re-derives the week gate from the reading's own `wind_down_pct` (a go verdict can't wave a week through); `/clear` is judged (a sentinel + launch-class reset) instead of skipping with compact/resume; the vendored guard's clear-mark race is fixed upstream (a judgment removes only a mark it started with). Re-copy the body into `.claude/hooks/cloud-gate.sh` (keep the header, bump its `# body-sha256:` marker to `e8c39f09cdb4cf01` — the probe validates the marker against the body itself) and re-copy `bin/cloud-guard` → `.claude/hooks/cloud-guard.sh` wholesale. The vendored `--session-start` judging /clear as implementation (classless, fail-closed) is the aligned behavior; the probe's staleness-tier cases need the fresh-only message rewrites, mirroring seyag's re-vendor PR of the same day.
 
 ### 📌 Standing notes
 
