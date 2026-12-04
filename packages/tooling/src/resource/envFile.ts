@@ -9,10 +9,12 @@
  * Per key, when the working directory's .env does not carry the key, it falls
  * back to the main checkout's .env (the parent of the common git dir) — a
  * linked worktree's .env is gitignored and often absent or missing these keys.
- * Value parsing mirrors .husky/pre-push's shell reader so the shell layer and
- * this one agree: last matching line wins, every CR stripped, an inline ` #` comment
- * and surrounding whitespace trimmed, one layer of matching quotes removed,
- * and an empty value reads as unset (which enables the per-key fallback).
+ * This module is now the canonical parser of the two keys (the pre-push hook
+ * resolves through `pnpm ops resource:env`, which reads .env here): last
+ * matching line wins, every CR stripped, an inline ` #` comment outside a
+ * quoting state truncated, surrounding whitespace trimmed, one layer of
+ * matching quotes removed, and an empty value reads as unset (which enables
+ * the per-key fallback).
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -56,7 +58,8 @@ function readEnvFileKey(path: string, key: string): string | undefined {
   const keyPattern = new RegExp(`^${key}=(.*)$`);
   let found: string | undefined = undefined;
   for (const rawLine of readFileSync(path, 'utf-8').split('\n')) {
-    // Every CR, not just a trailing one: the shell reader runs `tr -d '\r'`.
+    // Every CR, not just a trailing one: a CRLF-authored file must read the
+    // same as an LF one (pinned by envFile.test.ts's CR case).
     const line = rawLine.replaceAll('\r', '');
     const match = keyPattern.exec(line);
     if (match !== null) {
@@ -64,12 +67,37 @@ function readEnvFileKey(path: string, key: string): string | undefined {
     }
   }
   if (found === undefined) return undefined;
-  const trimmed = found.replace(/\s#.*$/, '').trim();
+  const trimmed = stripInlineComment(found).trim();
   const unquoted = unquoteValue(trimmed);
   return unquoted === '' ? undefined : unquoted;
 }
 
-/** Strip one layer of fully-wrapping matching quotes, mirroring the shell reader's sed pair. */
+/**
+ * Truncate at the first inline ` #` comment that lies OUTSIDE a quoting
+ * state. Neither simple order handles both shapes: strip-then-unquote cuts a
+ * ` #` inside a quoted value (`"low # x"` loses ` # x`), and
+ * unquote-then-strip cuts the same quoted value after unquoting exposes the
+ * bare ` # x` to the strip. Scanning the quote state up to the first
+ * outside-comment start handles both, and an unquoted trailing comment
+ * (`low # c`) still truncates; a ` #` with no preceding whitespace is part of
+ * the value (`low#nospace`).
+ */
+function stripInlineComment(value: string): string {
+  let quote: string | undefined = undefined;
+  for (let i = 0; i < value.length; i++) {
+    const ch = value.charAt(i);
+    if (quote !== undefined) {
+      if (ch === quote) quote = undefined;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '#' && i > 0 && /\s/.test(value.charAt(i - 1))) {
+      return value.slice(0, i);
+    }
+  }
+  return value;
+}
+
+/** Strip one layer of fully-wrapping matching quotes. */
 function unquoteValue(value: string): string {
   const first = value.charAt(0);
   const last = value.charAt(value.length - 1);
