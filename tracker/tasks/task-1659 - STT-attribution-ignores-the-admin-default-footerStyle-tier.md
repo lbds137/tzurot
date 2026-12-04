@@ -4,6 +4,7 @@ title: STT attribution ignores the admin-default footerStyle tier
 status: To Do
 assignee: []
 created_date: '2026-12-04T20:49:32Z'
+updated_date: '2026-12-04T22:03:05Z'
 labels:
   - area:voice
   - size:S
@@ -16,5 +17,5 @@ ordinal: 1635000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Why: transcribe.ts resolveFooterStyle reads only User.configDefaults, so an admin-default footerStyle off is honored for reply footers (full cascade) but not for the Transcript line, while both surfaces share one setting name and one dashboard control (PR 2884 review round 2, 15:19 body finding 4). Fix: resolve the admin tier in transcribe.ts the same way, or document the divergence in the setting description — pick one, do not leave both surfaces diverging silently. Acceptance: the Transcript line honors the same footerStyle resolution the reply footer does, or the setting description states the exception.
+Why: transcribe.ts resolveFooterStyle reads only User.configDefaults, so admin-default, character-tier and channel-tier footerStyle values never reach the Transcript line, while reply footers honor the full cascade and the dashboard shows this setting on every tier (PR 2884 round-2 finding 4, widened by round 4 finding 1). Fix: resolve footerStyle for transcripts through the same cascade path the reply footer uses, or scope the transcript side to the tier it actually reads and say so on every dashboard that shows the setting — pick one, do not leave both surfaces diverging silently. Acceptance: the Transcript line honors the same footerStyle resolution the reply footer does for every tier the dashboards expose, or the setting descriptions state the exception.
 <!-- SECTION:DESCRIPTION:END -->
