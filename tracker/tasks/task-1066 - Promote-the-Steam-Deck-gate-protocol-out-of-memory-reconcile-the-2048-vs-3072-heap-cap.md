@@ -3,13 +3,14 @@ id: TASK-1066
 title: >-
   Promote the Steam Deck gate protocol out of memory; reconcile the 2048 vs 3072
   heap cap
-status: To Do
+status: Done
 assignee: []
-created_date: '2026-09-23 23:58'
+created_date: '2026-09-23T23:58:00Z'
+updated_date: '2026-12-05T03:10:38Z'
 labels:
-  - 'area:tooling'
-  - 'size:S'
-  - 'state:ready'
+  - area:tooling
+  - size:S
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 1060000
