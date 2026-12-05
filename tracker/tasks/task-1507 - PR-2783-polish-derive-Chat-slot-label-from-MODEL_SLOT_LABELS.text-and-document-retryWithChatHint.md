@@ -4,10 +4,9 @@ title: >-
   PR 2783 polish: derive Chat slot label from MODEL_SLOT_LABELS.text and
   document retryWithChatHint
 status: Done
-assignee:
-  - tzurot-a
+assignee: []
 created_date: '2026-11-22T05:14:00Z'
-updated_date: '2026-12-03T15:51:33Z'
+updated_date: '2026-12-05T02:57:21Z'
 labels:
   - area:api-gateway
   - size:S
