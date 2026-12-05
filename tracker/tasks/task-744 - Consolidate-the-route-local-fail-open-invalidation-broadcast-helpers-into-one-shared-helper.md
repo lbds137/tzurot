@@ -5,14 +5,14 @@ title: >-
   tryInvalidateCache
 status: To Do
 assignee: []
-created_date: '2026-08-23 12:28'
-updated_date: '2026-10-12 22:51'
+created_date: '2026-08-23T12:28:00Z'
+updated_date: '2026-12-05T17:10:48Z'
 labels:
-  - 'area:api-gateway'
-  - 'size:S'
-  - 'state:ready'
+  - area:api-gateway
+  - size:S
+  - state:ready
 dependencies: []
-priority: low
+priority: medium
 ordinal: 744000
 ---
 
@@ -32,7 +32,6 @@ time is ~10 sites across persona/{crud,override,default}.ts,
 channel/{activate,deactivate}.ts, admin/dbSync.ts, and the older inline
 stt/tts/model-override + AccountEraserService copies. Re-derive the count by
 grep before claiming it.
-
 
 Status 2026-10-12 (backlog review Batch A): retitled, size S (the label was already size:S). `tryInvalidateCache(fn, context?)` already exists in services/api-gateway/src/utils/configOverrideHelpers.ts (colocated test pins fail-open both ways) and is wired across channel/configOverrides.ts, config-overrides.ts, model-override.ts, personality-config-overrides.ts, personality/default-config.ts, stt-override.ts, tts-override.ts and services/archivePromotion.ts. No new helper is needed. Verified with `git grep` on 2026-10-12, the remaining sites to convert are:
 - named per-file copies: routes/user/channel/activate.ts:33 and routes/user/channel/deactivate.ts:29 (`broadcastChannelActivationInvalidation`); routes/user/persona/crud.ts:40 and routes/user/persona/override.ts:44 (`broadcastPersonaInvalidation`);
@@ -76,6 +75,8 @@ Not batched into drain batch 3: the grounding pass confirmed zero file
 overlap with TASK-743 (that unit touches the gateway bootstrap and two
 resolver construction sites; this one touches ~10 route files), so riding it
 along would have roughly tripled the diff for a low-priority consolidation.
+
+Member addition from ultrareview 2026-12-05 (raises this to medium: user-visible): services/api-gateway/src/routes/wallet/setKey.ts:116-117 and wallet/removeKey.ts:66 await the cache-invalidation publish with no fail-open wrapper; BaseCacheInvalidationService.publish rethrows (BaseCacheInvalidationService.ts:367-370), so a Redis publish failure after the DB write committed returns 500 (setKey also skips the notify opt-in stamp; removeKey retries then 404). Convert both onto tryInvalidateCache. Code-read only, not runtime-confirmed.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
