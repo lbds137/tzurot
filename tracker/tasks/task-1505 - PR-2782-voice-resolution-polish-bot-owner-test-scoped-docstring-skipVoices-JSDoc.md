@@ -4,10 +4,9 @@ title: >-
   PR 2782 voice-resolution polish: bot-owner test, scoped docstring, skipVoices
   JSDoc
 status: Done
-assignee:
-  - tzurot-a
+assignee: []
 created_date: '2026-11-22T04:53:00Z'
-updated_date: '2026-12-03T15:51:28Z'
+updated_date: '2026-12-05T02:57:18Z'
 labels:
   - area:api-gateway
   - size:S
