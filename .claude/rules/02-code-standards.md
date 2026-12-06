@@ -100,8 +100,8 @@ whom, where it persists, or what a reconcile pass may delete; a
 presentation-only flag that no stage's reads or writes depend on is not one.
 
 - **Mode contract** — the spec and the PR body (under a `## Mode contract`
-  heading) carry a table with one row per
-  mode-sensitive input the pipeline reads or side effect it has (fetch
+  heading) carry a table with one row per mode-sensitive input the pipeline
+  reads or side effect it has (fetch
   windows, DB hydration, sync / reconcile / delete passes, memory, cache,
   usage rows), including stages the diff leaves unchanged. Columns:
   `Input or effect`, `Required semantics in the new mode`, `Pinning test`. A
@@ -113,13 +113,14 @@ presentation-only flag that no stage's reads or writes depend on is not one.
   with only external boundaries faked (Discord, the model client; Prisma via
   PGLite, or real Postgres when the invariant depends on production SQL,
   constraints or transactions; Redis real or an in-process double, never a
-  `vi.mock` of the cache or dedup module whose row the test pins). It goes red at the assertion guarding a
-  mutated row, not at setup, and green after the revert, with the mutation
-  recorded in the PR (Core Principle 9). The default mode stays pinned.
+  `vi.mock` of the cache or dedup module whose row the test pins). It goes
+  red at the assertion guarding a mutated row, not at setup, and green after
+  the revert, with the mutation recorded in the PR (Core Principle 9). The
+  default mode stays pinned.
 - **Reviewing** — no table, or a mode-sensitive input or side effect with no
   row (touched by the diff or not), is a finding.
 
-Canonical form: `seyag:testing-discipline` §5.
+General form: `seyag:testing-discipline` §5; this rule governs in this repo.
 
 ## TypeScript Strict Rules
 
