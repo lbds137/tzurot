@@ -171,3 +171,10 @@ the root config's worker count does not multiply inside a Stryker run. The heap
 knob is NOT applied to Stryker runs, since nothing exports `NODE_OPTIONS` on
 that path. `pnpm ops test:mutation-scoped` inherits the resolution because its
 generated config spreads the package config.
+
+Loading a stryker config throws `UsageError` on an invalid `RESOURCE_PROFILE` or
+`STRYKER_CONCURRENCY`; knip's Stryker plugin loads these configs, so the same bad
+value also fails `pnpm knip` and `pnpm quality`, as the root `vitest.config.ts`
+already does. `pnpm ops test:mutation-scoped` hands Stryker the profile keys with
+their pre-dotenv (shell) values, so a `.env` knob value is ignored there as it is
+for the other wrapped commands.
