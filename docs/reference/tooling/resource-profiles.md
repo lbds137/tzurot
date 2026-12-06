@@ -76,9 +76,12 @@ the Deck's envelope.
 
 Explicit per-knob env wins over the table: `TURBO_CONCURRENCY` accepts a
 positive integer or turbo's percentage form (`50%` passes through verbatim);
-`VITEST_MAX_WORKERS` and `STRYKER_CONCURRENCY` are integer-only. An existing
-`--max-old-space-size` inside NODE_OPTIONS wins over the heap knob, which is
-then not exported.
+`VITEST_MAX_WORKERS` and `STRYKER_CONCURRENCY` take a positive integer. The
+integer forms (those two knobs, and turbo's integer form) accept plain decimal
+digits only, leading zeros included (`05` is 5). Whitespace-padded, hex (`0x4`),
+exponent (`1e1`) and above-`Number.MAX_SAFE_INTEGER` values are rejected. An
+existing `--max-old-space-size` inside NODE_OPTIONS wins over the heap knob,
+which is then not exported.
 
 ## Exported env
 

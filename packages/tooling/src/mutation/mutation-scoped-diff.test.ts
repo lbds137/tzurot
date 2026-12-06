@@ -230,10 +230,22 @@ describe('stryker config negation drift guard', () => {
     'src/clients/_generated/**': 'src/clients/_generated/user-client.ts',
   };
 
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it('isMutationTarget excludes an example file for every negation in every real package config', async () => {
     // The file's module-level node:fs mock is for resolveOwningPackage; the
     // drift guard reads the REAL configs, so it uses the real fs and imports
-    // each config by absolute URL (the configs import cleanly from node).
+    // each config by absolute URL. Importing a config resolves the resource
+    // profile, so the test pins a known profile rather than whatever valid one
+    // the shell chose. A malformed shell knob is not covered here: vitest's
+    // own config resolves the profile first and aborts the run before this test.
+    vi.stubEnv('RESOURCE_PROFILE', 'full');
+    vi.stubEnv('LOW_RESOURCE_MODE', undefined);
+    vi.stubEnv('TURBO_CONCURRENCY', undefined);
+    vi.stubEnv('VITEST_MAX_WORKERS', undefined);
+    vi.stubEnv('STRYKER_CONCURRENCY', undefined);
     const realFs = await vi.importActual<typeof import('node:fs')>('node:fs');
     const packagesDir = path.resolve(__dirname, '../../..');
     const configPaths = realFs
