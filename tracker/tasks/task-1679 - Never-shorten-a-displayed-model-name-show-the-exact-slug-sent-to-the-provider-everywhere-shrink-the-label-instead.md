@@ -23,5 +23,6 @@ Reverses: Fable footer spec ~/Projects/deck/fable-tzurot-footer-2026-12-03.md li
 What: show the slug actually USED (after fallbacks/demotion) at every display site - footer, transcript, usage tables, preset browse + autocomplete, /inspect, model cards (shortModelName lives at packages/common-types/src/utils/modelNames.ts:14 per Deck; the footer strips elsewhere - find it). Save footer width by shrinking the Model: LABEL (glyph or no label). Re-check the footer length budget tests.
 OWNER RULING 2026-12-06 (AUQ): no label - the footer shows the bare linked slug (e.g. "-# z-ai/glm-5.3-flash · 🎲 reroll"); "Model:" is dropped.
 Source: docs/local/deck-findings-1205-pm.md section 4; docs/local/deck-free-tier-findings-1205.md item 6.
+Related: TASK-1702 (transcript line becomes "via Mistral") also edits footerVocabulary.ts FOOTER_LABELS and the generated strip patterns; land the two together or back to back, and keep legacy "Model:" lines stripping from history.
 Acceptance: no display site shortens a slug; footer budget tests updated and green; no "Model:" label (her 12-06 pick).
 <!-- SECTION:DESCRIPTION:END -->
