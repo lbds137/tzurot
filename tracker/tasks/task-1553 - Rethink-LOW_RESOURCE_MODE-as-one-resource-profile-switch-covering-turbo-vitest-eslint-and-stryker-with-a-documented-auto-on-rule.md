@@ -3,11 +3,10 @@ id: TASK-1553
 title: >-
   Rethink LOW_RESOURCE_MODE as one resource-profile switch covering turbo,
   vitest, eslint and stryker, with a documented auto-on rule
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-11-25T19:18:00Z'
-updated_date: '2026-12-06T09:46:48Z'
+updated_date: '2026-12-06T14:56:48Z'
 labels:
   - area:tooling
   - size:L
@@ -51,4 +50,5 @@ Second, larger finding (runtime-verified, turbo 2.11.13): turbo runs in STRICT e
 - Round 6 carry (nit): `profile.ts` `ProfileInput.envFileValues` restates `EnvFileValues` inline; use `import type { EnvFileValues } from './envFile.js'` (type-only, keeps profile.ts I/O-free) so a third .env key cannot drift between the two. Slice 1 shipped as PR #2815 (merged 2026-11-26).
 - 11-29 claim released (stale tzurot-a assignee): slices 2-3 wait their turn in the Tzurot queue, behind the TASK-1605/1606 PR, the cloud-guard vendor PR and the beta.255 cut.
 - 12-05 claim released by Deck (fleet CLAIM-STALE: tzurot-b claim idle 24h, no B session; z.ai lane at its stop). Slice 2 (pre-push via the resolver) shipped as PR #2885, merged 2026-12-05T03:09Z; TASK-1066 closed with it (d14dcb66c). Remaining: whatever of slice 3 (cloud profile, auto-on rule doc, fleet contract) and the round 5/6 carries #2885 didn't take; re-check against #2885's diff before claiming.
+- 12-06 CLOSED at ship of slice 3 (PR #2887, merged 2026-12-06T14:55Z: Stryker concurrency is a profile knob, low 2 / cloud 2 / full 4, explicit STRYKER_CONCURRENCY wins). Acceptance walk: one switch deriving turbo concurrency, vitest workers, heap and stryker concurrency (`profile.ts` PROFILE_KNOBS); eslint fan-out is capped through turbo lint concurrency, since root `lint`/`test`/`typecheck` run through `resource/exec.ts` (package.json:15,24,27); auto rule (CI, then <=16 GiB low, <=4 CPUs cloud, else full) is named in 05-tooling.md and documented in resource-profiles.md, which is the fleet-reusable contract; cloud profile exists. Runtime evidence: pnpm test caps observed in #2815 (all 14 vitest tasks printed the low profile with 1 worker and the 3072 heap); pre-push resolution probed live in #2885; Stryker runner count probed in #2887 (`stryker run --dryRunOnly` in packages/identity: 2 runners on low, 3 with STRYKER_CONCURRENCY=3). The pnpm lint / pnpm quality process caps are code-read only (resolver gives turbo concurrency 1 on low); the ps-observed check stays with TASK-829 (state:observable). Carries: (a) and (c) and round 6 shipped in #2885; (b)'s header now names the keys but miscounts them (five, six since #2887) and is carried in the owner-local carried-lows file with the #2887 r3/r4 lows for the next resource-profile PR.
 <!-- SECTION:DESCRIPTION:END -->
