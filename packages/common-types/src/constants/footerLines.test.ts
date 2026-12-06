@@ -6,7 +6,6 @@
 
 import { describe, it, expect } from 'vitest';
 import {
-  COMPACT_MODEL_NAME_MAX,
   buildFooterLines,
   footerFailureReason,
   footerHasModeTag,
@@ -44,20 +43,20 @@ describe('buildFooterLines — design matrix', () => {
   it('row 1: BYOK normal', () => {
     for (const style of ['compact', 'words'] as const) {
       expect(visible({ style, modelUsed: HAIKU, providerUsed: AIProvider.OpenRouter })).toEqual([
-        'Model: claude-haiku-4.5',
+        HAIKU,
       ]);
     }
   });
 
-  it('row 1: the link keeps the full model id and renders as a masked link', () => {
+  it('row 1: the link keeps the full model id and renders as a bare masked link', () => {
     expect(buildFooterLines({ modelUsed: HAIKU, providerUsed: AIProvider.OpenRouter })).toEqual([
-      'Model: [claude-haiku-4.5](<https://openrouter.ai/anthropic/claude-haiku-4.5>)',
+      '[anthropic/claude-haiku-4.5](<https://openrouter.ai/anthropic/claude-haiku-4.5>)',
     ]);
   });
 
   it('row 2: BYOK z.ai', () => {
     expect(visible({ modelUsed: 'glm-5.2', providerUsed: AIProvider.ZaiCoding })).toEqual([
-      'Model: glm-5.2 · via z.ai',
+      'glm-5.2 · via z.ai',
     ]);
   });
 
@@ -68,38 +67,36 @@ describe('buildFooterLines — design matrix', () => {
         routedModel: 'anthropic/claude-sonnet-4.5',
         providerUsed: AIProvider.OpenRouter,
       })
-    ).toEqual(['Model: claude-sonnet-4.5 · auto router']);
+    ).toEqual(['anthropic/claude-sonnet-4.5 · auto router']);
   });
 
-  it('row 3 sibling: the free alias with no routedModel renders the alias short label (deliberate pin)', () => {
-    // Deliberate pin: the alias-unknown fallback names the alias itself, so
-    // footerModelName renders the short label `free` — the `free · 🆓`
-    // redundancy is accepted.
+  it('row 3 sibling: the free alias with no routedModel renders the exact alias slug (deliberate pin)', () => {
+    // Deliberate pin: the alias-unknown fallback names the alias itself verbatim
+    // (`openrouter/free`), alongside the free tag.
     expect(
       buildFooterLines({ modelUsed: FREE_ROUTER_MODEL, providerUsed: AIProvider.OpenRouter })
-    ).toEqual(['Model: [free](<https://openrouter.ai/openrouter/free>) · 🆓']);
+    ).toEqual(['[openrouter/free](<https://openrouter.ai/openrouter/free>) · 🆓']);
   });
 
-  it('row 3 sibling: the auto alias with no routedModel renders the alias short label (deliberate pin)', () => {
-    // Deliberate pin: the alias-unknown fallback names the alias itself, so
-    // footerModelName renders the short label `auto`; no router tag renders
-    // because the served model is unknown.
+  it('row 3 sibling: the auto alias with no routedModel renders the exact alias slug (deliberate pin)', () => {
+    // Deliberate pin: the alias-unknown fallback names the alias itself verbatim
+    // (`openrouter/auto`); no router tag renders because the served model is unknown.
     expect(
       buildFooterLines({ modelUsed: AUTO_ROUTER_MODEL, providerUsed: AIProvider.OpenRouter })
-    ).toEqual(['Model: [auto](<https://openrouter.ai/openrouter/auto>)']);
+    ).toEqual(['[openrouter/auto](<https://openrouter.ai/openrouter/auto>)']);
   });
 
   it('row 4: guest free model', () => {
     const input: FooterInput = { modelUsed: 'meta-llama/llama-3.3-70b:free', isGuestMode: true };
-    expect(visible({ ...input, style: 'words' })).toEqual(['Model: llama-3.3-70b · free']);
-    expect(visible({ ...input, style: 'compact' })).toEqual(['Model: llama-3.3-70b · 🆓']);
+    expect(visible({ ...input, style: 'words' })).toEqual(['meta-llama/llama-3.3-70b:free · free']);
+    expect(visible({ ...input, style: 'compact' })).toEqual(['meta-llama/llama-3.3-70b:free · 🆓']);
   });
 
   it('row 5 (ask 2): a guest free-router turn names the routed model despite the guest substitution', () => {
     for (const style of ['compact', 'words'] as const) {
       const lines = visible({ ...GUEST_ROUTER, style });
-      expect(lines).toEqual(['Model: gemma-3-27b · free router']);
-      expect(lines[0]).toHaveLength(32);
+      expect(lines).toEqual(['google/gemma-3-27b:free · free router']);
+      expect(lines[0]).toHaveLength(37);
     }
   });
 
@@ -109,12 +106,8 @@ describe('buildFooterLines — design matrix', () => {
       providerUsed: AIProvider.ZaiCoding,
       isGuestMode: true,
     };
-    expect(visible({ ...input, style: 'words' })).toEqual([
-      'Model: glm-5.3-flash · via z.ai · free',
-    ]);
-    expect(visible({ ...input, style: 'compact' })).toEqual([
-      'Model: glm-5.3-flash · via z.ai · 🆓',
-    ]);
+    expect(visible({ ...input, style: 'words' })).toEqual(['glm-5.3-flash · via z.ai · free']);
+    expect(visible({ ...input, style: 'compact' })).toEqual(['glm-5.3-flash · via z.ai · 🆓']);
   });
 
   it('row 7 (ask 3): piggyback denied names the unavailable model on line 2', () => {
@@ -124,17 +117,17 @@ describe('buildFooterLines — design matrix', () => {
       piggybackModel: 'z-ai/glm-5.3-flash',
     });
     expect(lines).toEqual([
-      'Model: gemma-3-27b · free router',
-      'Fallback: glm-5.3-flash unavailable',
+      'google/gemma-3-27b:free · free router',
+      'Fallback: z-ai/glm-5.3-flash unavailable',
     ]);
-    expect(lines.map(line => line.length)).toEqual([32, 35]);
+    expect(lines.map(line => line.length)).toEqual([37, 40]);
   });
 
   it('row 7 sibling: a piggyback model that sanitizes to nothing renders no Fallback line', () => {
     // `()` strips to nothing, so there is no name to give the notice — it is
     // skipped entirely rather than reading `unknown unavailable`.
     const lines = visible({ ...GUEST_ROUTER, piggybackSkipped: true, piggybackModel: '()' });
-    expect(lines).toEqual(['Model: gemma-3-27b · free router']);
+    expect(lines).toEqual(['google/gemma-3-27b:free · free router']);
   });
 
   it('row 8: fallback for lack of credit', () => {
@@ -142,7 +135,7 @@ describe('buildFooterLines — design matrix', () => {
       ...GUEST_ROUTER,
       quotaFallback: { fromModel: HAIKU, category: 'credit_exhaustion' },
     });
-    expect(lines).toEqual(['Model: gemma-3-27b · free router', 'Fallback: out of credit']);
+    expect(lines).toEqual(['google/gemma-3-27b:free · free router', 'Fallback: out of credit']);
   });
 
   it('row 9: a route swap names the route it left', () => {
@@ -153,7 +146,7 @@ describe('buildFooterLines — design matrix', () => {
         fallbackFromProvider: AIProvider.ZaiCoding,
         quotaFallback: { fromModel: 'glm-5.2', category: 'rate_limit' },
       })
-    ).toEqual(['Model: glm-5.2', 'Fallback: z.ai rate limited']);
+    ).toEqual(['z-ai/glm-5.2', 'Fallback: z.ai rate limited']);
   });
 
   it('row 10: failed on one route carries the reference id', () => {
@@ -162,7 +155,7 @@ describe('buildFooterLines — design matrix', () => {
         modelUsed: HAIKU,
         failure: { category: ApiErrorCategory.CREDIT_EXHAUSTION, referenceId: 'a1b2c3' },
       })
-    ).toEqual(['Model: claude-haiku-4.5', 'Failed: out of credit · ref a1b2c3']);
+    ).toEqual([HAIKU, 'Failed: out of credit · ref a1b2c3']);
   });
 
   it('row 11: both routes failed', () => {
@@ -186,32 +179,32 @@ describe('buildFooterLines — design matrix', () => {
         quotaFallback: { fromModel: 'glm-5.2', category: 'rate_limit' },
         failure: { category: ApiErrorCategory.SERVER_ERROR, referenceId: 'a1b2c3' },
       })
-    ).toEqual(['Model: claude-haiku-4.5', 'Failed: provider error · ref a1b2c3']);
+    ).toEqual([HAIKU, 'Failed: provider error · ref a1b2c3']);
   });
 
   it('row 12: all modes on — the row that decides the default', () => {
     const input: FooterInput = { modelUsed: HAIKU, ...ALL_MODES };
     const words = visible({ ...input, style: 'words' });
     const compact = visible({ ...input, style: 'compact' });
-    expect(words).toEqual(['Model: claude-haiku-4.5 · fresh · incognito · auto-reply']);
-    expect(words[0]).toHaveLength(56);
-    expect(compact).toEqual(['Model: claude-haiku-4.5 · 🌱 👻 📍']);
+    expect(words).toEqual(['anthropic/claude-haiku-4.5 · fresh · incognito · auto-reply']);
+    expect(words[0]).toHaveLength(59);
+    expect(compact).toEqual(['anthropic/claude-haiku-4.5 · 🌱 👻 📍']);
   });
 
   it('row 13: guest router plus all modes — words drops auto-reply to fit its budget', () => {
     const input: FooterInput = { ...GUEST_ROUTER, ...ALL_MODES };
     const words = visible({ ...input, style: 'words' });
-    expect(words).toEqual(['Model: gemma-3-27b · free router · fresh · incognito']);
-    expect(words[0]).toHaveLength(52);
+    expect(words).toEqual(['google/gemma-3-27b:free · free router · fresh · incognito']);
+    expect(words[0]).toHaveLength(57);
     expect(visible({ ...input, style: 'compact' })).toEqual([
-      'Model: gemma-3-27b · free router · 🌱 👻 📍',
+      'google/gemma-3-27b:free · free router · 🌱 👻 📍',
     ]);
   });
 
   it('row 14: late reply', () => {
     const input: FooterInput = { modelUsed: HAIKU, isLateReply: true };
-    expect(visible({ ...input, style: 'words' })).toEqual(['Model: claude-haiku-4.5 · late']);
-    expect(visible({ ...input, style: 'compact' })).toEqual(['Model: claude-haiku-4.5 · ⏰']);
+    expect(visible({ ...input, style: 'words' })).toEqual(['anthropic/claude-haiku-4.5 · late']);
+    expect(visible({ ...input, style: 'compact' })).toEqual(['anthropic/claude-haiku-4.5 · ⏰']);
   });
 
   it('row 15: model hidden keeps the modes on a Mode line', () => {
@@ -284,7 +277,7 @@ describe('buildFooterLines — design matrix', () => {
         fallbackFromProvider: AIProvider.ZaiCoding,
         quotaFallback: { fromModel: 'x', category: GUEST_MODE_CATEGORY },
       })
-    ).toEqual(['Model: glm-5.2']);
+    ).toEqual(['z-ai/glm-5.2']);
   });
 
   it('a guest_mode swap with an unknown served provider renders no route-left notice either', () => {
@@ -294,33 +287,32 @@ describe('buildFooterLines — design matrix', () => {
         fallbackFromProvider: AIProvider.ZaiCoding,
         quotaFallback: { fromModel: 'x', category: GUEST_MODE_CATEGORY },
       })
-    ).toEqual(['Model: glm-5.2']);
+    ).toEqual(['z-ai/glm-5.2']);
   });
 
   it('the default style is compact', () => {
     expect(visible({ modelUsed: HAIKU, freshModeEnabled: true })).toEqual([
-      'Model: claude-haiku-4.5 · 🌱',
+      'anthropic/claude-haiku-4.5 · 🌱',
     ]);
   });
 });
 
 describe('footerModelName', () => {
-  it('truncates a long name in compact only, keeping words whole', () => {
+  it('keeps vendor prefix, :free suffix, and full length without truncating', () => {
     const long = 'vendor/an-extremely-long-model-name-that-overflows';
-    const compact = footerModelName(long, 'compact');
-    expect(compact).toBe(
-      `${'an-extremely-long-model-name-that-overflows'.slice(0, COMPACT_MODEL_NAME_MAX)}…`
-    );
-    expect(footerModelName(long, 'words')).toBe('an-extremely-long-model-name-that-overflows');
+    expect(footerModelName(long)).toBe(long);
+    expect(footerModelName('z-ai/glm-5.3-flash')).toBe('z-ai/glm-5.3-flash');
+    expect(footerModelName('google/gemma-3-27b:free')).toBe('google/gemma-3-27b:free');
+    expect(footerModelName('glm-5.3-flash')).toBe('glm-5.3-flash');
   });
 
-  it('keeps a full id when dropping the vendor prefix would leave nothing', () => {
-    expect(footerModelName('trailing/', 'words')).toBe('trailing/');
-    expect(footerModelName('[]()', 'words')).toBe('unknown');
+  it('keeps a trailing-slash id and falls back to unknown when sanitization empties the id', () => {
+    expect(footerModelName('trailing/')).toBe('trailing/');
+    expect(footerModelName('[]()')).toBe('unknown');
   });
 
   it('sanitizes a link-shaped id', () => {
-    expect(footerModelName('[Free Nitro](http://evil.example)', 'words')).toBe(
+    expect(footerModelName('[Free Nitro](http://evil.example)')).toBe(
       'Free Nitrohttp:evil.example'
     );
   });
@@ -358,7 +350,7 @@ describe('footerFailureReason', () => {
 });
 
 describe('fitWordsLine drop order (words budget)', () => {
-  const LONG_NAME = 'a'.repeat(50); // head `Model: <name>` alone is 57 ≤ 60
+  const LONG_NAME = 'a'.repeat(50); // head `<name>` alone is 50 ≤ 60
   const OVERFLOWING = {
     style: 'words',
     modelUsed: LONG_NAME,
@@ -368,15 +360,15 @@ describe('fitWordsLine drop order (words budget)', () => {
   } satisfies FooterInput;
 
   it('a line over budget after every smaller drop drops auto-reply, then late, then via z.ai', () => {
-    // 57 + via z.ai (11) + late (7) + auto-reply (13) = 88: dropping auto-reply
-    // (75) and late (68) still leaves the line over 60, so the via-z.ai route
+    // 50 + via z.ai (11) + late (7) + auto-reply (13) = 81: dropping auto-reply
+    // (68) and late (61) still leaves the line over 60, so the via-z.ai route
     // tag goes too and only the head survives.
-    expect(visible(OVERFLOWING)).toEqual([`Model: ${LONG_NAME}`]);
+    expect(visible(OVERFLOWING)).toEqual([LONG_NAME]);
   });
 
   it('a head alone past the budget renders as-is after every drop', () => {
-    const headOnly = `Model: ${'b'.repeat(70)}`; // 77 > 60 with nothing left to drop
-    const lines = visible({ ...OVERFLOWING, modelUsed: 'b'.repeat(70) });
+    const headOnly = 'b'.repeat(70); // 70 > 60 with nothing left to drop
+    const lines = visible({ ...OVERFLOWING, modelUsed: headOnly });
     expect(lines).toEqual([headOnly]);
     expect(visibleFooterLength(lines[0])).toBeGreaterThan(60);
   });
@@ -384,7 +376,7 @@ describe('fitWordsLine drop order (words budget)', () => {
 
 describe('visibleFooterLength', () => {
   it('counts a masked link as its label only', () => {
-    expect(visibleFooterLength('Model: [abc](<https://x.example/abc>)')).toBe(10);
+    expect(visibleFooterLength('[abc](<https://x.example/abc>)')).toBe(3);
   });
 });
 
@@ -469,5 +461,25 @@ describe('footerHasModeTag', () => {
       expect(footer).toContain('free router');
       expect(footerHasModeTag(footer, 'free')).toBe(false);
     }
+  });
+
+  it('finds mode tags on a bare-link footer whose model slug contains a colon (:free)', () => {
+    const footer = buildFooterLines({ style: 'compact', modelUsed: GEMMA_FREE })
+      .map(line => `-# ${line}`)
+      .join('\n');
+    expect(footerHasModeTag(`Reply\n${footer}`, 'free')).toBe(true);
+    expect(footerHasModeTag(`Reply\n${footer}`, 'incognito')).toBe(false);
+  });
+
+  it('still finds mode tags on legacy Model: footer lines', () => {
+    const legacy = 'Reply\n-# Model: [claude-haiku-4.5](<https://x.example/m>) · 👻';
+    expect(footerHasModeTag(legacy, 'incognito')).toBe(true);
+    expect(footerHasModeTag(legacy, 'fresh')).toBe(false);
+  });
+
+  it('does not match a mode word inside the model slug itself', () => {
+    const line = '-# [vendor/incognito](<https://x.example/m>) · 🌱';
+    expect(footerHasModeTag(line, 'incognito')).toBe(false);
+    expect(footerHasModeTag(line, 'fresh')).toBe(true);
   });
 });

@@ -1500,9 +1500,9 @@ describe('forwardedMessageUtils', () => {
 describe('transcript attribution strip round trip', () => {
   // The transcription reply is posted into the channel, so its attribution line
   // is history fed back to the model — pin that the CURRENT format
-  // (`-# Transcript: [name](<url>)`, produced by VoiceTranscriptionService's
+  // (`-# via [name](<url>)`, produced by VoiceTranscriptionService's
   // formatProviderAttribution) strips clean, like the legacy
-  // `Transcribed by` line already does.
+  // `Transcript:` and `Transcribed by` lines already do.
   const BODY = 'Here is what was said.\nSecond line.';
 
   it('strips the current-format transcript line that formatProviderAttribution produces', () => {
@@ -1510,5 +1510,11 @@ describe('transcript attribution strip round trip', () => {
 
     expect(transcriptLine).not.toBeNull();
     expect(stripBotFooters(`${BODY}\n${transcriptLine}`)).toBe(BODY);
+  });
+
+  it('still strips the legacy Transcript: attribution line', () => {
+    const legacyLine = '-# Transcript: [Mistral](<https://mistral.ai/news/voxtral>)';
+
+    expect(stripBotFooters(`${BODY}\n${legacyLine}`)).toBe(BODY);
   });
 });

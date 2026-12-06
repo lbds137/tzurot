@@ -4,7 +4,7 @@
  * Composes the `-#` subtext lines under a character reply from the reply's
  * result metadata and the user's footer style. Two kinds of line:
  *
- * - **Line 1** — `Model: [<served>](<url>) · <tags>`, or `Mode: <tags>` when
+ * - **Line 1** — `[<served>](<url>) · <tags>`, or `Mode: <tags>` when
  *   the model line is hidden (`off`, or no model known). The served model is
  *   the one the provider reported, so a router alias names what it picked and
  *   carries a `free router` / `auto router` tag instead.
@@ -41,9 +41,6 @@ import {
   type FooterStyle,
 } from './footerVocabulary.js';
 
-/** Longest visible model name in the compact style before it is cut with `…`. */
-export const COMPACT_MODEL_NAME_MAX = 24;
-
 /** Visible-character budget for the words-style model line before tags drop. */
 export const WORDS_LINE_BUDGET = 60;
 
@@ -77,18 +74,10 @@ export interface FooterInput {
   isLateReply?: boolean;
 }
 
-/** A model id as shown: sanitized, vendor prefix and `:free` suffix dropped. */
-export function footerModelName(modelId: string, style: FooterStyle): string {
+/** A model id as shown: exact provider slug sanitized for link text, never truncated. */
+export function footerModelName(modelId: string): string {
   const sanitized = sanitizeModelIdForDisplay(modelId);
-  const slash = sanitized.lastIndexOf('/');
-  let name = (slash >= 0 ? sanitized.slice(slash + 1) : sanitized).replace(/:free$/, '');
-  if (name.length === 0) {
-    name = sanitized.length > 0 ? sanitized : 'unknown';
-  }
-  if (style !== 'words' && name.length > COMPACT_MODEL_NAME_MAX) {
-    return `${name.slice(0, COMPACT_MODEL_NAME_MAX)}…`;
-  }
-  return name;
+  return sanitized.length > 0 ? sanitized : 'unknown';
 }
 
 /** Served model and the router tag that picked it, if any. */
@@ -185,7 +174,7 @@ function buildFirstLine(input: FooterInput, style: FooterStyle): string | null {
   }
   const { served, routerTag } = resolved;
   const url = buildModelInfoUrl(served, input.providerUsed);
-  const head = `${FOOTER_LABELS.model}: [${footerModelName(served, style)}](<${url}>)`;
+  const head = `[${footerModelName(served)}](<${url}>)`;
   const route: string[] = [];
   if (input.providerUsed === (AIProvider.ZaiCoding as string)) {
     route.push(FOOTER_ROUTE_TAGS.viaZai);
@@ -222,8 +211,9 @@ const REF_ID_DISALLOWED = /[^A-Za-z0-9_-]/g;
  * A reference id as the footer renders it: every character outside the ref
  * alphabet removed. Empty when nothing survives. Callers rendering the ref
  * skip it in that case, and a consumer deciding whether the footer carries
- * the id must ask this, not the raw id (bot-client's
- * `stripFooterCarriedSpoiler` follows the same rule).
+ * the exact id compares this against the raw id (bot-client's
+ * `stripFooterCarriedSpoiler` strips the spoiler only when sanitization leaves
+ * the id unchanged).
  */
 export function sanitizeFooterRefId(referenceId: string): string {
   return referenceId.replace(REF_ID_DISALLOWED, '');
@@ -248,12 +238,12 @@ function buildNoticeLine(input: FooterInput): string | null {
     return `${FOOTER_LABELS.fallback}: ${routePrefix}${reason}`;
   }
   if (input.piggybackSkipped === true && typeof input.piggybackModel === 'string') {
-    // Notices are never truncated: the name is the news. An id that sanitizes
-    // to nothing has no news — render no line rather than `unknown unavailable`.
+    // An id that sanitizes to nothing has no news — render no line rather than
+    // `unknown unavailable`.
     if (sanitizeModelIdForDisplay(input.piggybackModel) === '') {
       return null;
     }
-    return `${FOOTER_LABELS.fallback}: ${footerModelName(input.piggybackModel, 'words')} ${FOOTER_UNAVAILABLE}`;
+    return `${FOOTER_LABELS.fallback}: ${footerModelName(input.piggybackModel)} ${FOOTER_UNAVAILABLE}`;
   }
   if (
     leftZai &&
@@ -286,8 +276,8 @@ const MODE_TAG_LINE_MATCHERS: readonly RegExp[] = [
   BOT_FOOTER_PATTERNS.MODE,
 ].map(pattern => new RegExp(`^(?:${pattern.source})$`));
 
-/** The label and (for a model line) the link, leaving the tag tail. */
-const TAG_LINE_HEAD = /^-# [^:]+: (?:[^\n[]*→ )?(?:\[[^\]]*\]\(<[^>]*>\))?/;
+/** The optional label/swap prefix and (for a model line) the link, leaving the tag tail. */
+const TAG_LINE_HEAD = /^-# (?:[^:[\n]+: )?(?:[^\n[]*→ )?(?:\[[^\]]*\]\(<[^>]*>\))?/;
 
 /**
  * Does a rendered message's footer carry this mode tag, in either style? Reads

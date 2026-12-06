@@ -14,7 +14,6 @@ import {
 } from '@tzurot/common-types/utils/autocompleteFormat';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { TTLCache } from '@tzurot/common-types/utils/TTLCache';
-import { shortModelName } from '@tzurot/common-types/utils/modelNames';
 import { clientsFor } from '../../utils/gatewayClients.js';
 import { respondWithCatalogAutocomplete } from '../../utils/modelCatalogAutocomplete.js';
 
@@ -190,8 +189,8 @@ async function handlePresetAutocomplete(
       scopeBadge: subcommand === 'edit' ? getPresetScopeBadge(c.isGlobal) : undefined,
       // 👁 for vision-capable models (capability-driven)
       statusBadges: c.supportsVision ? [AUTOCOMPLETE_BADGES.VISION] : undefined,
-      // Show model short name as metadata
-      metadata: shortModelName(c.model),
+      // Show exact model slug as metadata
+      metadata: c.model,
     });
   });
 
@@ -299,7 +298,7 @@ async function handleGlobalConfigAutocomplete(
         value: c.id,
         scopeBadge: AUTOCOMPLETE_BADGES.GLOBAL,
         statusBadges: statusBadges.length > 0 ? statusBadges : undefined,
-        metadata: shortModelName(c.model),
+        metadata: c.model,
       });
     });
 

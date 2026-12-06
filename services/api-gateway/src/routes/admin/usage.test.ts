@@ -269,22 +269,22 @@ describe('Admin Usage Routes', () => {
       });
     });
 
-    it('merges the same model reached via different providers into one row', async () => {
-      // The owner-reported duplicate: z-ai/glm-5.2 (zai-coding) and glm-5.2
-      // (openrouter) are the same model — one Top Models row, summed.
+    it('keeps exact provider slugs distinct across OpenRouter and z.ai-direct rows', async () => {
+      // OpenRouter slugs carry the vendor prefix (z-ai/glm-5.3-flash) while
+      // z.ai-direct slugs are bare (glm-5.3-flash) — keep each exact slug separate.
       mockPrisma.usageLog.findMany.mockResolvedValue([
         {
           userId: 'user-1',
-          model: 'z-ai/glm-5.2',
-          provider: 'zai-coding',
+          model: 'z-ai/glm-5.3-flash',
+          provider: 'openrouter',
           tokensIn: 100,
           tokensOut: 50,
           requestType: 'chat',
         },
         {
           userId: 'user-1',
-          model: 'glm-5.2',
-          provider: 'openrouter',
+          model: 'glm-5.3-flash',
+          provider: 'zai-coding',
           tokensIn: 200,
           tokensOut: 100,
           requestType: 'chat',
@@ -294,12 +294,16 @@ describe('Admin Usage Routes', () => {
 
       const response = await request(app).get('/admin/usage');
 
-      expect(response.body.byModel['glm-5.2']).toEqual({
-        requests: 2,
-        tokensIn: 300,
-        tokensOut: 150,
+      expect(response.body.byModel['z-ai/glm-5.3-flash']).toEqual({
+        requests: 1,
+        tokensIn: 100,
+        tokensOut: 50,
       });
-      expect(response.body.byModel['z-ai/glm-5.2']).toBeUndefined();
+      expect(response.body.byModel['glm-5.3-flash']).toEqual({
+        requests: 1,
+        tokensIn: 200,
+        tokensOut: 100,
+      });
     });
 
     it('should aggregate by request type', async () => {

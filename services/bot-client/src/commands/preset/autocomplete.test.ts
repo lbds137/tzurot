@@ -127,7 +127,10 @@ describe('handleAutocomplete', () => {
       expect(stub.listUserLlmConfigs).toHaveBeenCalledWith();
       // Should only return owned presets
       expect(mockInteraction.respond).toHaveBeenCalledWith([
-        { name: 'My Preset · claude-sonnet-4', value: '00000000-0000-4000-8000-0000000000c1' },
+        {
+          name: 'My Preset · anthropic/claude-sonnet-4',
+          value: '00000000-0000-4000-8000-0000000000c1',
+        },
       ]);
     });
 
@@ -195,7 +198,10 @@ describe('handleAutocomplete', () => {
       await handleAutocomplete(mockInteraction);
 
       expect(mockInteraction.respond).toHaveBeenCalledWith([
-        { name: 'Fast Preset · claude-sonnet-4', value: '00000000-0000-4000-8000-0000000000c1' },
+        {
+          name: 'Fast Preset · anthropic/claude-sonnet-4',
+          value: '00000000-0000-4000-8000-0000000000c1',
+        },
       ]);
     });
 
@@ -230,7 +236,7 @@ describe('handleAutocomplete', () => {
       await handleAutocomplete(mockInteraction);
 
       expect(mockInteraction.respond).toHaveBeenCalledWith([
-        { name: 'GPT Preset · gpt-4', value: '00000000-0000-4000-8000-0000000000c2' },
+        { name: 'GPT Preset · openai/gpt-4', value: '00000000-0000-4000-8000-0000000000c2' },
       ]);
     });
 
@@ -267,7 +273,10 @@ describe('handleAutocomplete', () => {
       await handleAutocomplete(mockInteraction);
 
       expect(mockInteraction.respond).toHaveBeenCalledWith([
-        { name: 'Preset A · claude-sonnet-4', value: '00000000-0000-4000-8000-0000000000c1' },
+        {
+          name: 'Preset A · anthropic/claude-sonnet-4',
+          value: '00000000-0000-4000-8000-0000000000c1',
+        },
       ]);
     });
 
@@ -484,7 +493,8 @@ describe('handleAutocomplete', () => {
         expect.objectContaining({
           value: 'g-claude',
           // Owner-only autocomplete attaches scope (🌐) + default (⭐) badges
-          name: expect.stringContaining('Global Claude'),
+          // and keeps the exact provider slug in metadata.
+          name: expect.stringContaining('Global Claude · anthropic/claude-sonnet-4'),
         }),
       ]);
     });

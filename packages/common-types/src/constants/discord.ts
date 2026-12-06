@@ -449,8 +449,8 @@ const MODE_TAG_RUN = `(?:${MODE_TAG_ALTERNATION})(?:(?:${escapeFooterRegex(FOOTE
  * leaves footers in the history fed back to the model.
  *
  * Patterns use (?:^|\n) to match:
- * - Inline footers: "content\n-# Model:..." (newline before footer)
- * - Standalone footers: "-# Model:..." (entire message is footer)
+ * - Inline footers: "content\n-# [model](<url>)" (newline before footer)
+ * - Standalone footers: "-# [model](<url>)" (entire message is footer)
  *
  * Used by:
  * - stripBotFooters (utils/discord.ts): Utility function to remove footers
@@ -473,20 +473,23 @@ const MODE_TAG_RUN = `(?:${MODE_TAG_ALTERNATION})(?:(?:${escapeFooterRegex(FOOTE
 export const BOT_FOOTER_PATTERNS = {
   /**
    * Model line, plus any same-line tail. The current line is
-   * `Model: [<served>](<url>) · <tags>`; older lines used ` • ` before their
-   * tail and could carry a `<from> → ` swap prefix or a ` (<reason>)` after the
-   * link. The tail is bounded to the footer line (`[^\n]+`).
+   * `[<served>](<url>) · <tags>`; legacy lines carried a `Model: ` label,
+   * used ` • ` before their tail, and could carry a `<from> → ` swap prefix
+   * or a ` (<reason>)` after the link. The tail is bounded to the footer line
+   * (`[^\n]+`).
    *
    * ACCEPTED WIDENING, against this block's "match ONLY our bot-added footers"
-   * rule above: the optional prefix is generic (`[^\n[]*→ `) and the tail is
-   * any text after ` · ` or ` • `, so a user line shaped like
-   * `-# Model: [bar](<https://x>) · note` strips too. It needs a well-formed
-   * `[text](<url>)` immediately after `-# Model: `, and the cost when it does
-   * fire is the author's own quoted text missing from what is fed back to the
-   * model, not any cross-user effect.
+   * rule above: the bare-link current shape has no `Model: ` label, the
+   * optional legacy swap prefix is generic (`[^\n[]*→ `), and the tail is any
+   * text after ` · ` or ` • `, so a user line shaped like
+   * `-# [bar](<https://x>) · note` strips too. It still requires a Discord
+   * subtext prefix (`-# `) immediately followed by a well-formed angle-bracket
+   * markdown link `[text](<url>)` (or legacy `Model: ` + link), and the cost
+   * when it does fire is the author's own quoted text missing from what is fed
+   * back to the model, not any cross-user effect.
    */
   MODEL:
-    /(?:^|\n)-# Model: (?:[^\n[]*→ )?\[[^\]]+\]\(<[^>]+>\)(?: \([^()\n]*\))?(?:(?: • | · )[^\n]+)?/g,
+    /(?:^|\n)-# (?:Model: (?:[^\n[]*→ )?)?\[[^\]]+\]\(<[^>]+>\)(?: \([^()\n]*\))?(?:(?: • | · )[^\n]+)?/g,
   /** Mode-only line, shown when the model line is hidden: `Mode: 🌱 👻` / `Mode: fresh · incognito`. */
   MODE: new RegExp(`(?:^|\\n)-# ${FOOTER_LABELS.mode}: ${MODE_TAG_RUN}${LINE_END}`, 'g'),
   /**
@@ -511,11 +514,8 @@ export const BOT_FOOTER_PATTERNS = {
     `(?:^|\\n)-# ${FOOTER_LABELS.failed}: (?:${REASON_ALTERNATION})(?:${escapeFooterRegex(FOOTER_BOTH_ROUTES_SUFFIX)})?(?:${escapeFooterRegex(FOOTER_SEPARATOR)}ref [A-Za-z0-9_-]+)?${LINE_END}`,
     'g'
   ),
-  /** Transcription attribution: `Transcript: [<provider>](<url>)` (bot-client VoiceTranscriptionService). */
-  TRANSCRIPT: new RegExp(
-    `(?:^|\\n)-# ${FOOTER_LABELS.transcript}: \\[[^\\]]+\\]\\(<[^>]+>\\)`,
-    'g'
-  ),
+  /** Transcription attribution: `via [<provider>](<url>)` (bot-client VoiceTranscriptionService). */
+  TRANSCRIPT: new RegExp(`(?:^|\\n)-# ${FOOTER_LABELS.transcript} \\[[^\\]]+\\]\\(<[^>]+>\\)`, 'g'),
   /** Legacy guest mode notice (replaced by the `free` tag). */
   GUEST_MODE: /(?:^|\n)-# 🆓 Using free model \(no API key required\)/g,
   /**
@@ -540,7 +540,9 @@ export const BOT_FOOTER_PATTERNS = {
   LEGACY_FOCUS_MODE: /(?:^|\n)-# 🔒 Focus Mode • LTM retrieval disabled/g,
   /** Legacy incognito mode indicator (replaced by the `incognito` tag). */
   INCOGNITO_MODE: /(?:^|\n)-# 👻 Incognito Mode • Memories not being saved/g,
-  /** Legacy transcription attribution (`Transcribed by [<name>](<url>)`, replaced by TRANSCRIPT). */
+  /** Legacy transcription attribution (`Transcript: [<name>](<url>)`, replaced by `via [<name>](<url>)`). */
+  LEGACY_TRANSCRIPT: /(?:^|\n)-# Transcript: \[[^\]]+\]\(<[^>]+>\)/g,
+  /** Legacy transcription attribution (`Transcribed by [<name>](<url>)`, replaced by `via [<name>](<url>)`). */
   TRANSCRIBED: /(?:^|\n)-# Transcribed by \[[^\]]+\]\(<[^>]+>\)/g,
   /**
    * Legacy piggyback unavailability sentence (replaced by FALLBACK's

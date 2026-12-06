@@ -117,7 +117,7 @@ export function sttProviderDisplayName(provider: SttProvider): string {
 /**
  * Canonical project / vendor page for an STT provider's transcription model.
  * Used to render the transcript attribution as a clickable Discord link, mirroring
- * the LLM model footer's `Model: [name](<url>)` shape.
+ * the LLM model footer's `[name](<url>)` shape.
  */
 export function sttProviderInfoUrl(provider: SttProvider): string {
   return STT_PROVIDER_METADATA[provider].infoUrl;

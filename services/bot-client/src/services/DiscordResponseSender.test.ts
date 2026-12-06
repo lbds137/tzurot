@@ -141,9 +141,9 @@ describe('DiscordResponseSender', () => {
     });
 
     it('should add model indicator when modelUsed is provided', async () => {
-      // The vendor prefix drops from the visible name; the link keeps the full id.
+      // Exact provider slug renders verbatim as the bare link label.
       expect(await sendWebhookWith({ modelUsed: 'anthropic/claude-sonnet-4.5' })).toBe(
-        'Response content' + `\n-# Model: [claude-sonnet-4.5](<${SONNET_URL}>)`
+        'Response content' + `\n-# [anthropic/claude-sonnet-4.5](<${SONNET_URL}>)`
       );
     });
 
@@ -152,13 +152,13 @@ describe('DiscordResponseSender', () => {
         await sendWebhookWith({ modelUsed: 'openrouter/auto', routedModel: 'anthropic/claude-x' })
       ).toBe(
         'Response content' +
-          '\n-# Model: [claude-x](<https://openrouter.ai/anthropic/claude-x>) · auto router'
+          '\n-# [anthropic/claude-x](<https://openrouter.ai/anthropic/claude-x>) · auto router'
       );
     });
 
     it('should link to z.ai docs and tag via z.ai for zai-coding direct routes', async () => {
       expect(await sendWebhookWith({ modelUsed: 'glm-4.7', providerUsed: 'zai-coding' })).toBe(
-        'Response content' + `\n-# Model: [glm-4.7](<${GLM_47_DOCS_URL}>) · via z.ai`
+        'Response content' + `\n-# [glm-4.7](<${GLM_47_DOCS_URL}>) · via z.ai`
       );
     });
 
@@ -167,7 +167,7 @@ describe('DiscordResponseSender', () => {
       // and modelUsed is 'z-ai/<model>' — the request hit OpenRouter, so the
       // footer links to OpenRouter and carries no `via z.ai` tag.
       expect(await sendWebhookWith({ modelUsed: 'z-ai/glm-4.7', providerUsed: 'openrouter' })).toBe(
-        'Response content' + '\n-# Model: [glm-4.7](<https://openrouter.ai/z-ai/glm-4.7>)'
+        'Response content' + '\n-# [z-ai/glm-4.7](<https://openrouter.ai/z-ai/glm-4.7>)'
       );
     });
 
@@ -188,7 +188,7 @@ describe('DiscordResponseSender', () => {
       expect(passthrough.fallthroughTriggered).toBe(true);
 
       expect(await sendWebhookWith({ ...passthrough })).toBe(
-        'Response content' + '\n-# Model: [glm-4.7](<https://openrouter.ai/z-ai/glm-4.7>)'
+        'Response content' + '\n-# [z-ai/glm-4.7](<https://openrouter.ai/z-ai/glm-4.7>)'
       );
     });
 
@@ -206,7 +206,7 @@ describe('DiscordResponseSender', () => {
         })
       ).toBe(
         'Persona-voiced error content' +
-          `\n-# Model: [glm-4.7](<${GLM_47_DOCS_URL}>) · via z.ai` +
+          `\n-# [glm-4.7](<${GLM_47_DOCS_URL}>) · via z.ai` +
           '\n-# Failed: provider error, both routes · ref abc123'
       );
     });
@@ -219,7 +219,7 @@ describe('DiscordResponseSender', () => {
         })
       ).toBe(
         'Response content' +
-          `\n-# Model: [claude-sonnet-4.5](<${SONNET_URL}>)` +
+          `\n-# [anthropic/claude-sonnet-4.5](<${SONNET_URL}>)` +
           '\n-# Failed: out of credit · ref abc123'
       );
     });
@@ -236,7 +236,7 @@ describe('DiscordResponseSender', () => {
         })
       ).toBe(
         'Response content' +
-          `\n-# Model: [glm-5.2](<${GLM_52_OPENROUTER_URL}>)` +
+          `\n-# [z-ai/glm-5.2](<${GLM_52_OPENROUTER_URL}>)` +
           '\n-# Fallback: z.ai unavailable'
       );
     });
@@ -251,7 +251,7 @@ describe('DiscordResponseSender', () => {
         })
       ).toBe(
         'Response content' +
-          `\n-# Model: [glm-5.2](<${GLM_52_OPENROUTER_URL}>)` +
+          `\n-# [z-ai/glm-5.2](<${GLM_52_OPENROUTER_URL}>)` +
           '\n-# Fallback: z.ai rate limited'
       );
     });
@@ -264,7 +264,7 @@ describe('DiscordResponseSender', () => {
           isGuestMode: true,
           quotaFallback: { fromModel: 'anthropic/claude-sonnet-4.5', category: 'guest_mode' },
         })
-      ).toBe('Response content' + `\n-# Model: [grok-4.1-fast](<${GROK_FREE_URL}>) · 🆓`);
+      ).toBe('Response content' + `\n-# [x-ai/grok-4.1-fast:free](<${GROK_FREE_URL}>) · 🆓`);
     });
 
     it('should add the free tag on a Mode line when isGuestMode is true without a model', async () => {
@@ -274,10 +274,10 @@ describe('DiscordResponseSender', () => {
     });
 
     it('should add the free tag to the model line in guest mode', async () => {
-      // `:free` drops from the visible name; the link keeps the full id.
+      // Exact provider slug (including vendor prefix and `:free`) renders verbatim.
       expect(
         await sendWebhookWith({ modelUsed: 'x-ai/grok-4.1-fast:free', isGuestMode: true })
-      ).toBe('Response content' + `\n-# Model: [grok-4.1-fast](<${GROK_FREE_URL}>) · 🆓`);
+      ).toBe('Response content' + `\n-# [x-ai/grok-4.1-fast:free](<${GROK_FREE_URL}>) · 🆓`);
     });
 
     it('should render the piggyback-skipped notice when the flag and model arrive', async () => {
@@ -290,21 +290,21 @@ describe('DiscordResponseSender', () => {
         })
       ).toBe(
         'Response content' +
-          `\n-# Model: [gemma-3-27b](<${GEMMA_FREE_URL}>) · free router` +
-          '\n-# Fallback: glm-5.3-flash unavailable'
+          `\n-# [${GEMMA_FREE}](<${GEMMA_FREE_URL}>) · free router` +
+          '\n-# Fallback: z-ai/glm-5.3-flash unavailable'
       );
     });
 
     it('should render no piggyback notice without the flag', async () => {
-      // With no routed model reported, the bare `openrouter/free` alias is
-      // named as-is (vendor prefix dropped) and carries the free tag.
+      // With no routed model reported, the `openrouter/free` alias is
+      // named verbatim and carries the free tag.
       expect(
         await sendWebhookWith({
           modelUsed: 'openrouter/free',
           piggybackModel: 'z-ai/glm-5.3-flash',
         })
       ).toBe(
-        'Response content' + '\n-# Model: [free](<https://openrouter.ai/openrouter/free>) · 🆓'
+        'Response content' + '\n-# [openrouter/free](<https://openrouter.ai/openrouter/free>) · 🆓'
       );
     });
 
@@ -320,7 +320,9 @@ describe('DiscordResponseSender', () => {
           piggybackModel: 'z-ai/glm-5.3-flash',
           footerStyle: 'off',
         })
-      ).toBe('Response content' + '\n-# Mode: 🆓' + '\n-# Fallback: glm-5.3-flash unavailable');
+      ).toBe(
+        'Response content' + '\n-# Mode: 🆓' + '\n-# Fallback: z-ai/glm-5.3-flash unavailable'
+      );
     });
 
     it('should compose the model line (with its modes) before the piggyback notice', async () => {
@@ -336,8 +338,8 @@ describe('DiscordResponseSender', () => {
         })
       ).toBe(
         'Response content' +
-          `\n-# Model: [gemma-3-27b](<${GEMMA_FREE_URL}>) · free router · 🌱` +
-          '\n-# Fallback: glm-5.3-flash unavailable'
+          `\n-# [${GEMMA_FREE}](<${GEMMA_FREE_URL}>) · free router · 🌱` +
+          '\n-# Fallback: z-ai/glm-5.3-flash unavailable'
       );
     });
 
@@ -348,7 +350,7 @@ describe('DiscordResponseSender', () => {
     it('should add the auto-reply tag to the model line when isAutoResponse is true with model', async () => {
       expect(
         await sendWebhookWith({ modelUsed: 'anthropic/claude-sonnet-4.5', isAutoResponse: true })
-      ).toBe('Response content' + `\n-# Model: [claude-sonnet-4.5](<${SONNET_URL}>) · 📍`);
+      ).toBe('Response content' + `\n-# [anthropic/claude-sonnet-4.5](<${SONNET_URL}>) · 📍`);
     });
 
     it('should add the auto-reply tag on a Mode line when isAutoResponse is true without model', async () => {
@@ -364,18 +366,18 @@ describe('DiscordResponseSender', () => {
           isGuestMode: true,
           isAutoResponse: true,
         })
-      ).toBe('Response content' + `\n-# Model: [grok-4.1-fast](<${GROK_FREE_URL}>) · 🆓 📍`);
+      ).toBe('Response content' + `\n-# [x-ai/grok-4.1-fast:free](<${GROK_FREE_URL}>) · 🆓 📍`);
     });
 
     it('should add the fresh tag when freshModeEnabled is true', async () => {
       expect(await sendWebhookWith({ modelUsed: 'test-model', freshModeEnabled: true })).toBe(
-        'Response content' + `\n-# Model: [test-model](<${TEST_MODEL_URL}>) · 🌱`
+        'Response content' + `\n-# [test-model](<${TEST_MODEL_URL}>) · 🌱`
       );
     });
 
     it('should not add the fresh tag when freshModeEnabled is false', async () => {
       expect(await sendWebhookWith({ modelUsed: 'test-model', freshModeEnabled: false })).toBe(
-        'Response content' + `\n-# Model: [test-model](<${TEST_MODEL_URL}>)`
+        'Response content' + `\n-# [test-model](<${TEST_MODEL_URL}>)`
       );
     });
 
@@ -387,18 +389,18 @@ describe('DiscordResponseSender', () => {
           isAutoResponse: true,
           freshModeEnabled: true,
         })
-      ).toBe('Response content' + `\n-# Model: [grok-4.1-fast](<${GROK_FREE_URL}>) · 🆓 🌱 📍`);
+      ).toBe('Response content' + `\n-# [x-ai/grok-4.1-fast:free](<${GROK_FREE_URL}>) · 🆓 🌱 📍`);
     });
 
     it('should add the incognito tag when incognitoModeActive is true', async () => {
       expect(await sendWebhookWith({ modelUsed: 'test-model', incognitoModeActive: true })).toBe(
-        'Response content' + `\n-# Model: [test-model](<${TEST_MODEL_URL}>) · 👻`
+        'Response content' + `\n-# [test-model](<${TEST_MODEL_URL}>) · 👻`
       );
     });
 
     it('should not add the incognito tag when incognitoModeActive is false', async () => {
       expect(await sendWebhookWith({ modelUsed: 'test-model', incognitoModeActive: false })).toBe(
-        'Response content' + `\n-# Model: [test-model](<${TEST_MODEL_URL}>)`
+        'Response content' + `\n-# [test-model](<${TEST_MODEL_URL}>)`
       );
     });
 
@@ -411,12 +413,14 @@ describe('DiscordResponseSender', () => {
           freshModeEnabled: true,
           incognitoModeActive: true,
         })
-      ).toBe('Response content' + `\n-# Model: [grok-4.1-fast](<${GROK_FREE_URL}>) · 🆓 🌱 👻 📍`);
+      ).toBe(
+        'Response content' + `\n-# [x-ai/grok-4.1-fast:free](<${GROK_FREE_URL}>) · 🆓 🌱 👻 📍`
+      );
     });
 
     it('should add the late tag when isLateReply is true', async () => {
       expect(await sendWebhookWith({ modelUsed: 'test-model', isLateReply: true })).toBe(
-        'Response content' + `\n-# Model: [test-model](<${TEST_MODEL_URL}>) · ⏰`
+        'Response content' + `\n-# [test-model](<${TEST_MODEL_URL}>) · ⏰`
       );
     });
 
@@ -428,9 +432,7 @@ describe('DiscordResponseSender', () => {
           freshModeEnabled: true,
           isAutoResponse: true,
         })
-      ).toBe(
-        'Response content' + `\n-# Model: [test-model](<${TEST_MODEL_URL}>) · fresh · auto-reply`
-      );
+      ).toBe('Response content' + `\n-# [test-model](<${TEST_MODEL_URL}>) · fresh · auto-reply`);
     });
 
     it("should hide the model line when footerStyle is 'off'", async () => {
@@ -464,7 +466,7 @@ describe('DiscordResponseSender', () => {
 
     it('should not add the auto-reply tag when isAutoResponse is false', async () => {
       expect(await sendWebhookWith({ modelUsed: 'test-model', isAutoResponse: false })).toBe(
-        'Response content' + `\n-# Model: [test-model](<${TEST_MODEL_URL}>)`
+        'Response content' + `\n-# [test-model](<${TEST_MODEL_URL}>)`
       );
     });
 
@@ -510,11 +512,11 @@ describe('DiscordResponseSender', () => {
 
       // First chunk should NOT have model indicator
       const firstChunk = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-      expect(firstChunk).not.toContain('-# Model:');
+      expect(firstChunk).not.toContain('-# [test-model]');
 
       // Last chunk SHOULD have model indicator with newline preserved
       const lastChunk = mockWebhookManager.sendAsPersonality.mock.calls[1][2];
-      expect(lastChunk).toMatch(/\n-# Model: \[test-model\]/);
+      expect(lastChunk).toMatch(/\n-# \[test-model\]/);
     });
 
     it('propagates a webhook send failure instead of returning a short id list', async () => {
@@ -596,11 +598,11 @@ describe('DiscordResponseSender', () => {
       expect(mockWebhookManager.sendAsPersonality).toHaveBeenCalledTimes(3);
       // Fixture self-check: the footer really did land as its own chunk.
       const thirdChunk = mockWebhookManager.sendAsPersonality.mock.calls[2][2] as string;
-      expect(thirdChunk.startsWith('-# Model:')).toBe(true);
+      expect(thirdChunk.startsWith('-# [test-model]')).toBe(true);
       expect(caught).toBeInstanceOf(PartialDeliveryError);
       expect(caught.chunkMessageIds).toEqual(['msg-1', 'msg-2']);
       expect(caught.deliveredContent).toBe('a'.repeat(2000) + '\n' + 'b'.repeat(1990));
-      expect(caught.deliveredContent).not.toContain('-# Model');
+      expect(caught.deliveredContent).not.toContain('-# [test-model]');
       expect(caught.message).toContain('2 of 3 chunks');
     });
 
@@ -909,10 +911,7 @@ describe('DiscordResponseSender', () => {
    * give 2^4 = 16 combinations.
    *
    * Expected footer format:
-   * - Line 1: Model: [name](url) [• 📍 auto] (auto appended to same line if present)
-   * - Line 2: 🆓 Using free model... (if guest mode)
-   * - Line 3: 🌱 Fresh Mode • Memories not being used (if fresh mode)
-   * - Line 4: 👻 Incognito Mode • Memories not being saved (if incognito mode)
+   * - Line 1: [name](<url>) [· <mode emoji>]
    */
   describe('sendResponse - Indicator Combinations (systematic)', () => {
     // All 16 flag combinations. `tags` is the compact tag segment each one
@@ -1098,7 +1097,7 @@ describe('DiscordResponseSender', () => {
         });
 
         const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2];
-        const modelLine = `\n-# Model: [test-model](<${TEST_MODEL_URL}>)`;
+        const modelLine = `\n-# [test-model](<${TEST_MODEL_URL}>)`;
         expect(calledContent).toBe('Test response' + modelLine + (tags === '' ? '' : ` · ${tags}`));
       }
     );
@@ -1123,7 +1122,7 @@ describe('DiscordResponseSender', () => {
       expect(footerLines).toHaveLength(1);
       const line = footerLines[0];
 
-      const modelPos = line.indexOf('Model:');
+      const modelPos = line.indexOf('[test-model]');
       const guestPos = line.indexOf('🆓');
       const freshPos = line.indexOf('🌱');
       const incognitoPos = line.indexOf('👻');
@@ -1153,7 +1152,7 @@ describe('DiscordResponseSender', () => {
 
       const calledContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2] as string;
       expect(calledContent).toBe(
-        'Response' + `\n-# Model: [claude-sonnet-4.5](<${SONNET_URL}>) · 🆓 🌱 👻 📍`
+        'Response' + `\n-# [anthropic/claude-sonnet-4.5](<${SONNET_URL}>) · 🆓 🌱 👻 📍`
       );
     });
   });

@@ -245,7 +245,7 @@ describe('stripFooterCarriedSpoiler', () => {
     expect(stripFooterCarriedSpoiler('Oops', result)).toBe('Oops');
   });
 
-  it('keeps the spoiler when the ref would not render in the footer (sanitized empty)', () => {
+  it('keeps the spoiler when the ref would not render intact in the footer (sanitized empty)', () => {
     // `///` sanitizes to nothing, so the footer's Failed line drops the ref
     // part entirely — the strip follows that rule and leaves the spoiler,
     // which carries the intact id, in place.
@@ -257,6 +257,20 @@ describe('stripFooterCarriedSpoiler', () => {
         failure: { category: ApiErrorCategory.CREDIT_EXHAUSTION, referenceId: '///' },
       })
     ).toEqual(['Failed: out of credit']);
+    expect(stripFooterCarriedSpoiler(content, result)).toBe(content);
+  });
+
+  it('keeps the spoiler when the ref would be partially altered by footer sanitization', () => {
+    // `abc/123` sanitizes to `abc123` in the footer rather than rendering
+    // verbatim, so the spoiler — which carries the intact id — stays.
+    const result = failed('abc/123');
+    const content = buildErrorContent(result);
+    expect(content).toContain(formatErrorSpoiler(ApiErrorCategory.CREDIT_EXHAUSTION, 'abc/123'));
+    expect(
+      buildFooterLines({
+        failure: { category: ApiErrorCategory.CREDIT_EXHAUSTION, referenceId: 'abc/123' },
+      })
+    ).toEqual(['Failed: out of credit · ref abc123']);
     expect(stripFooterCarriedSpoiler(content, result)).toBe(content);
   });
 });

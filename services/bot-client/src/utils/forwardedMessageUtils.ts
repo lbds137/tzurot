@@ -175,12 +175,13 @@ export function extractForwardedContent(message: Message): string {
  * need what the forwarder's snapshot actually contains, footer and all. This
  * accessor exists for the narrower prompt-bound path, where a forwarded
  * snapshot of one of OUR OWN character replies would otherwise carry our
- * `-# Model: …` / incognito / auto-response markup into the model's context.
+ * `-# [<model>](<url>)` / incognito / auto-response markup into the model's context.
  *
  * The strip is unconditional — no authorship or origin check — because it is
  * scoped to OUR markup: `stripBotFooters`'s patterns each require a
- * distinctive emoji plus an exact phrase, or `-# Model: ` / `-# Transcribed
- * by ` followed by a well-formed `[text](<url>)` link. It is our own text to
+ * distinctive emoji plus an exact phrase, or `-# ` / `-# via ` / legacy
+ * `-# Model: ` / `-# Transcript: ` / `-# Transcribed by ` followed by a
+ * well-formed `[text](<url>)` link. It is our own text to
  * remove, not the forwarder's. The one place that reaches past our exact
  * output is the `MODEL` pattern's documented ACCEPTED WIDENING
  * (`BOT_FOOTER_PATTERNS` in common-types), whose stated cost — the author's

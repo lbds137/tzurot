@@ -54,7 +54,8 @@ const SENDER_RANK: Record<FooterKey, number> = {
   LEGACY_FOCUS_MODE: 10,
   LEGACY_LATE_NOTICE: 11,
   TRANSCRIPT: 12,
-  TRANSCRIBED: 13,
+  LEGACY_TRANSCRIPT: 13,
+  TRANSCRIBED: 14,
 };
 
 function matchesFooter(matcher: RegExp, line: string): boolean {

@@ -81,9 +81,9 @@ export function buildErrorContent(result: LLMGenerationResult): string {
  * The error text for a delivery whose footer carries the reference id
  * (`Failed: <reason> · ref <id>`): the spoiler `buildErrorContent` appended is
  * removed, so the id is not shown twice. The strip follows the footer's own
- * rendering: the footer shows the ref only when its sanitized form
- * (`sanitizeFooterRefId`) is non-empty, so when the id would not render there,
- * the spoiler — which carries the intact id — stays. Only that exact spoiler is
+ * rendering: the footer shows the exact ref only when `sanitizeFooterRefId`
+ * leaves `referenceId` unchanged, so when any character would be stripped in
+ * the footer, the spoiler — which carries the intact id — stays. Only that exact spoiler is
  * removed — a spoiler the personality's own message carries survives.
  * Deliveries with no footer (a plain-reply fallback) keep the
  * `buildErrorContent` text. Deliberate asymmetry: the strip runs on the
@@ -96,7 +96,7 @@ export function stripFooterCarriedSpoiler(content: string, result: LLMGeneration
   if (info?.referenceId === undefined || info.referenceId.length === 0) {
     return content;
   }
-  if (sanitizeFooterRefId(info.referenceId) === '') {
+  if (sanitizeFooterRefId(info.referenceId) !== info.referenceId) {
     return content;
   }
   return content.replace(` ${formatErrorSpoiler(info.category, info.referenceId)}`, '');

@@ -14,7 +14,7 @@ describe('buildResponseFooter', () => {
 
   it('renders the model line from modelUsed', () => {
     expect(buildResponseFooter({ modelUsed: 'vendor/model-b' })).toBe(
-      '\n-# Model: [model-b](<https://openrouter.ai/vendor/model-b>)'
+      '\n-# [vendor/model-b](<https://openrouter.ai/vendor/model-b>)'
     );
   });
 
@@ -45,7 +45,7 @@ describe('buildResponseFooter', () => {
         failure: { category: 'credit_exhaustion', referenceId: 'abc123' },
       })
     ).toBe(
-      '\n-# Model: [model-b](<https://openrouter.ai/vendor/model-b>)' +
+      '\n-# [vendor/model-b](<https://openrouter.ai/vendor/model-b>)' +
         '\n-# Failed: out of credit · ref abc123'
     );
   });
@@ -73,7 +73,7 @@ describe('buildResponseFooter', () => {
       ttsNotices: ['first', 'second'],
       recipientUserId: 'other',
     });
-    expect(footer).toBe('\n-# Model: [model-b](<https://openrouter.ai/vendor/model-b>)');
+    expect(footer).toBe('\n-# [vendor/model-b](<https://openrouter.ai/vendor/model-b>)');
     expect(mockIsBotOwner).toHaveBeenCalledWith('other');
   });
 

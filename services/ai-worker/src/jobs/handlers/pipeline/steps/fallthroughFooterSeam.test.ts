@@ -203,7 +203,7 @@ describe('coding-plan → OpenRouter fallthrough → footer metadata (AuthStep �
       providerUsed: parsed.metadata?.providerUsed,
     });
 
-    expect(footer).toEqual(['Model: [glm-4.7](<https://openrouter.ai/z-ai/glm-4.7>)']);
+    expect(footer).toEqual(['[z-ai/glm-4.7](<https://openrouter.ai/z-ai/glm-4.7>)']);
   });
 
   it('a non-fallthrough OpenRouter route leaves fallthroughTriggered absent and renders the same plain model line', async () => {
@@ -223,6 +223,6 @@ describe('coding-plan → OpenRouter fallthrough → footer metadata (AuthStep �
       providerUsed: parsed.metadata?.providerUsed,
     });
 
-    expect(footer).toEqual(['Model: [glm-4.7](<https://openrouter.ai/z-ai/glm-4.7>)']);
+    expect(footer).toEqual(['[z-ai/glm-4.7](<https://openrouter.ai/z-ai/glm-4.7>)']);
   });
 });

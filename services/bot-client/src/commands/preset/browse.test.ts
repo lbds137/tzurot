@@ -158,17 +158,19 @@ describe('handleBrowse', () => {
 
     const payload = mockEditReply.mock.calls[0][0] as {
       embeds: { data: { description?: string } }[];
-      components: { components: { data: { options?: { description?: string }[] } }[] }[];
+      components: { toJSON: () => { components: { options?: { description?: string }[] }[] } }[];
     };
     const description = payload.embeds[0].data.description ?? '';
     expect(description).toContain('**GLM 5.3 Flash**');
     expect(description).not.toContain('~~GLM 5.3 Flash~~');
+    expect(description).toContain('`z-ai/glm-5.3-flash`');
     // Guest-aware 🆓: the piggyback model IS the guest's free experience
     expect(description).toContain('🆓');
     const selectOptions = payload.components
-      .flatMap(row => row.components)
-      .flatMap(c => c.data.options ?? []);
-    const piggybackOption = selectOptions.find(o => o.description?.includes('glm-5.3-flash'));
+      .flatMap(row => row.toJSON().components)
+      .flatMap(c => c.options ?? []);
+    const piggybackOption = selectOptions.find(o => o.description?.includes('z-ai/glm-5.3-flash'));
+    expect(piggybackOption?.description).toBe('z-ai/glm-5.3-flash');
     expect(piggybackOption?.description ?? '').not.toContain('requires API key');
   });
 
