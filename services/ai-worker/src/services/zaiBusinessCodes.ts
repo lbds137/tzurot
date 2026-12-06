@@ -21,10 +21,13 @@
  *
  * Every candidate business code a link carries (its `code`, its `error.code`,
  * and `"code":` tokens in its message) is collected per link, and only
- * exactly four-digit candidates count. The most severe class wins within a
- * link and across the walked chain: account-problem > window-exhausted > busy >
- * content-refused. Whether z.ai's body reaches the SDK in that shape, or only
- * folded into the message, is unverified; see the classifier's JSDoc.
+ * exactly four-digit candidates count. The account-problem class is read only
+ * from a structured field (`code` or `error.code`), never from message or string
+ * text: its kill switch has no TTL, so it must not trip on text that could embed
+ * an unrelated body. The most severe class wins within a link and across the
+ * walked chain: account-problem > window-exhausted > busy > content-refused.
+ * Whether z.ai's body reaches the SDK in that shape, or only folded into the
+ * message, is unverified; see the classifier's JSDoc.
  */
 
 import type { Redis } from 'ioredis';
@@ -93,29 +96,40 @@ function fourDigitCode(value: unknown): number | null {
   return /^\d{4}$/.test(text) ? Number(text) : null;
 }
 
+/** A four-digit business code and whether it was read from a structured field. */
+interface LinkCodeCandidate {
+  code: number;
+  /**
+   * True for `code` or `error.code` (a structured field); false for a token read
+   * out of message or string text. Only a field may yield account-problem.
+   */
+  fromField: boolean;
+}
+
 /**
- * Candidate codes per link. Sources read: `code`, `error.code`, and message
- * `"code":` tokens when the link is an Error or a string. Only exactly
- * four-digit candidates are kept. Precedence: see classifyLink. These reads
- * apply to any object link, so the classifier assumes it is only called on
- * z.ai free-tier failures (a non-z.ai 4-digit numeric `code` would be read).
+ * Candidate codes per link. Sources read: `code`, `error.code` (both
+ * `fromField: true`), and message `"code":` tokens when the link is an Error or
+ * a string (`fromField: false`). Only exactly four-digit candidates are kept.
+ * Precedence and the field-only account-problem rule: see classifyLink. These
+ * reads apply to any object link, so the classifier assumes it is only called
+ * on z.ai free-tier failures (a non-z.ai 4-digit numeric `code` would be read).
  */
-function codesOfLink(link: unknown): number[] {
+function codesOfLink(link: unknown): LinkCodeCandidate[] {
   if (typeof link === 'string') {
     return codesFromMessage(link);
   }
   if (!isRecord(link)) {
     return [];
   }
-  const candidates: number[] = [];
+  const candidates: LinkCodeCandidate[] = [];
   const direct = fourDigitCode(link.code);
   if (direct !== null) {
-    candidates.push(direct);
+    candidates.push({ code: direct, fromField: true });
   }
   const body = link.error;
   const nested = fourDigitCode(isRecord(body) ? body.code : undefined);
   if (nested !== null) {
-    candidates.push(nested);
+    candidates.push({ code: nested, fromField: true });
   }
   const messageCodes = link instanceof Error ? codesFromMessage(link.message) : [];
   return [...candidates, ...messageCodes];
@@ -126,8 +140,11 @@ function codesOfLink(link: unknown): number[] {
  * numbers can't false-match; the digit boundary means a longer code yields
  * no candidate (no reaction) rather than its 4-digit prefix.
  */
-function codesFromMessage(message: string): number[] {
-  return Array.from(message.matchAll(/"code"\s*:\s*"?(\d{4})(?!\d)"?/g), match => Number(match[1]));
+function codesFromMessage(message: string): LinkCodeCandidate[] {
+  return Array.from(message.matchAll(/"code"\s*:\s*"?(\d{4})(?!\d)"?/g), match => ({
+    code: Number(match[1]),
+    fromField: false,
+  }));
 }
 
 /**
@@ -165,12 +182,19 @@ function higherRankedClass(
  * The most severe class among one link's candidates (see codesOfLink), by
  * CLASS_RANK. Every candidate is classified: a candidate that maps to no class
  * is skipped, and an earlier lower-ranked candidate does not hide a later
- * higher-ranked one. Null if no candidate classifies.
+ * higher-ranked one. An account-problem candidate counts only when it came from
+ * a structured field; one found in message or string text is skipped exactly
+ * like an unmapped code, because the kill switch has no TTL. Null if no
+ * candidate classifies.
  */
 function classifyLink(link: unknown): ZaiBusinessClass | null {
   let best: ZaiBusinessClass | null = null;
-  for (const code of codesOfLink(link)) {
-    best = higherRankedClass(best, classifyCode(code));
+  for (const candidate of codesOfLink(link)) {
+    const businessClass = classifyCode(candidate.code);
+    if (businessClass === ACCOUNT_PROBLEM_CLASS && !candidate.fromField) {
+      continue;
+    }
+    best = higherRankedClass(best, businessClass);
   }
   return best;
 }
@@ -189,7 +213,10 @@ function classifyLink(link: unknown): ZaiBusinessClass | null {
  * link classifies.
  *
  * Ranking is by severity, not by position, so an outer wrapper's transient code
- * cannot hide an inner durable plan-state code.
+ * cannot hide an inner durable plan-state code. account-problem is recognised
+ * only from a structured field (`code` or `error.code`) on a link; a 1113/1309
+ * token in message or string text yields no class, because the kill switch it
+ * trips has no TTL and must not fire on text that could embed an unrelated body.
  *
  * The exact wire framing of z.ai's error body is unverified (see
  * apiErrorParser.ts): the field reads follow the openai SDK's APIError shape
@@ -227,14 +254,20 @@ function classifyCode(code: number): ZaiBusinessClass | null {
 }
 
 /** Shape of a failure's business `code`, for the unclassified-failure log only. */
-type ZaiCodeKind = 'four-digit' | 'other-string' | 'other-number' | 'none';
+type ZaiCodeKind = 'four-digit' | 'other-string' | 'other-number' | 'other' | 'none';
 
 function codeShape(value: unknown): Exclude<ZaiCodeKind, 'none'> {
   if (fourDigitCode(value) !== null) {
     return 'four-digit';
   }
-  // Any other non-number value (a string, or an object that slipped through) reads as 'other-string'.
-  return typeof value === 'number' ? 'other-number' : 'other-string';
+  if (typeof value === 'string') {
+    return 'other-string';
+  }
+  if (typeof value === 'number') {
+    return 'other-number';
+  }
+  // Booleans, objects and the like: a shape with no string or number value to report.
+  return 'other';
 }
 
 /** A link's business code: its `code`, else its `error.code`; undefined if neither is set (null counts as unset). */
@@ -299,10 +332,15 @@ export async function reactToZaiFreeTierFailure(
   try {
     if (businessClass === ACCOUNT_PROBLEM_CLASS) {
       await redis.set(ZAI_FREE_TIER_KILL_SWITCH_KEY, new Date().toISOString());
+      // Shape-only, like the no-business-code line: the error object itself is never logged.
       logger.error(
-        { err: error },
+        { class: businessClass, ...describeFailureChain(error) },
         'z.ai account problem (arrears/disabled) — free-tier KILL SWITCH set; fix the plan then DEL zaifreeq:killswitch'
       );
+      return;
+    }
+    if (businessClass === BUSY_CLASS) {
+      logger.debug({ class: BUSY_CLASS }, 'z.ai busy — no free-tier reaction');
       return;
     }
     if (businessClass !== WINDOW_EXHAUSTED_CLASS) {

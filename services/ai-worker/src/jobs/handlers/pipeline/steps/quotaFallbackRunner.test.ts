@@ -582,7 +582,7 @@ describe('runWithQuotaFallback', () => {
     expect(retry).toHaveBeenCalled(); // a throwing reactor must never block the degrade
   });
 
-  it('fires the z.ai failure reactor with the SAME RetryError-wrapped SDK 1308 before any retarget', async () => {
+  it('passes the identical RetryError-wrapped 429 to the z.ai failure reactor before the retry', async () => {
     // SDK-shaped 1308: `code` and `error.code` both set, as the openai SDK's APIError does.
     const sdkError = Object.assign(new Error('429 Usage limit reached'), {
       status: 429,

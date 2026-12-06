@@ -73,8 +73,37 @@ describe('classifyZaiBusinessError', () => {
     }
   );
 
-  it.each([1113, 1309])('classifies %i as account-problem', code => {
-    expect(classifyZaiBusinessError(zaiError(code))).toBe('account-problem');
+  it.each([1113, 1309])(
+    'yields no class for a %i message token (account-problem is read from a field only)',
+    code => {
+      expect(classifyZaiBusinessError(zaiError(code))).toBeNull();
+    }
+  );
+
+  it.each([1113, 1309])('classifies a %i from the .code field as account-problem', code => {
+    expect(classifyZaiBusinessError(sdkRateLimitError(code))).toBe('account-problem');
+  });
+
+  it('yields no class for an account code in a message with no code field', () => {
+    expect(classifyZaiBusinessError(new Error('{"code":1113} arrears'))).toBeNull();
+    expect(classifyZaiBusinessError(new Error('{"code":1309} disabled'))).toBeNull();
+  });
+
+  it('yields no class for an account code in a plain string link', () => {
+    expect(classifyZaiBusinessError('{"code":1309}')).toBeNull();
+    expect(classifyZaiBusinessError('{"code":1113}')).toBeNull();
+  });
+
+  it('reads an account code from .error.code (1309) as account-problem', () => {
+    const err = Object.assign(new Error('429 Account disabled'), { error: { code: 1309 } });
+    expect(classifyZaiBusinessError(err)).toBe('account-problem');
+  });
+
+  it('a message-token account code does not mask a window-exhausted field code on the same link', () => {
+    const err = Object.assign(new Error('429 {"code":"1113"} Usage limit reached'), {
+      error: { code: 1308 },
+    });
+    expect(classifyZaiBusinessError(err)).toBe('window-exhausted');
   });
 
   it('handles an unquoted numeric code field', () => {
@@ -124,6 +153,11 @@ describe('classifyZaiBusinessError', () => {
     ).toBe('window-exhausted');
     expect(
       classifyZaiBusinessError(new RetryError('failed after 3 attempts', 3, zaiError(1113)))
+    ).toBeNull();
+    expect(
+      classifyZaiBusinessError(
+        new RetryError('failed after 3 attempts', 3, sdkRateLimitError(1113))
+      )
     ).toBe('account-problem');
   });
 
@@ -313,7 +347,22 @@ describe('reactToZaiFreeTierFailure', () => {
     );
   });
 
-  it('RetryError wrapping an account-problem body trips the kill switch', async () => {
+  it('RetryError wrapping an account-problem field body trips the kill switch', async () => {
+    const redis = redisStub();
+
+    await reactToZaiFreeTierFailure(
+      redis,
+      meterWithReset(null),
+      new RetryError('failed', 3, sdkRateLimitError(1113))
+    );
+
+    expect(vi.mocked(redis.set)).toHaveBeenCalledWith(
+      ZAI_FREE_TIER_KILL_SWITCH_KEY,
+      expect.any(String)
+    );
+  });
+
+  it('RetryError wrapping a message-token account-problem body sets no kill switch', async () => {
     const redis = redisStub();
 
     await reactToZaiFreeTierFailure(
@@ -322,10 +371,33 @@ describe('reactToZaiFreeTierFailure', () => {
       new RetryError('failed', 3, zaiError(1113))
     );
 
-    expect(vi.mocked(redis.set)).toHaveBeenCalledWith(
+    expect(vi.mocked(redis.set)).not.toHaveBeenCalled();
+  });
+
+  it('a message-only 1113/1309 sets NO kill-switch key', async () => {
+    const redis = redisStub();
+
+    await reactToZaiFreeTierFailure(redis, meterWithReset(null), zaiError(1113));
+    await reactToZaiFreeTierFailure(redis, meterWithReset(null), zaiError(1309));
+    await reactToZaiFreeTierFailure(redis, meterWithReset(null), '{"code":1309}');
+
+    expect(vi.mocked(redis.set)).not.toHaveBeenCalledWith(
       ZAI_FREE_TIER_KILL_SWITCH_KEY,
-      expect.any(String)
+      expect.anything()
     );
+    expect(vi.mocked(redis.set)).not.toHaveBeenCalled();
+  });
+
+  it('a busy code logs one debug line with the class and makes no redis call', async () => {
+    const redis = redisStub();
+
+    await reactToZaiFreeTierFailure(redis, meterWithReset(null), sdkRateLimitError(1302));
+
+    expect(mockLogger.debug).toHaveBeenCalledWith(
+      { class: 'busy' },
+      'z.ai busy — no free-tier reaction'
+    );
+    expect(vi.mocked(redis.set)).not.toHaveBeenCalled();
   });
 
   it('RetryError wrapping an SDK-shape 1308 sets the exhausted key', async () => {
@@ -349,12 +421,24 @@ describe('reactToZaiFreeTierFailure', () => {
   it('account-problem trips the kill switch with NO TTL (manual reset only)', async () => {
     const redis = redisStub();
 
-    await reactToZaiFreeTierFailure(redis, meterWithReset(null), zaiError(1113));
+    await reactToZaiFreeTierFailure(redis, meterWithReset(null), sdkRateLimitError(1113));
 
     expect(vi.mocked(redis.set)).toHaveBeenCalledWith(
       ZAI_FREE_TIER_KILL_SWITCH_KEY,
       expect.any(String)
     );
+  });
+
+  it('kill-switch log is shape-only: class, status and codeKind, no err key', async () => {
+    const redis = redisStub();
+    const arrears = Object.assign(sdkRateLimitError(1113, 'Account in arrears'), { status: 429 });
+
+    await reactToZaiFreeTierFailure(redis, meterWithReset(null), arrears);
+
+    expect(mockLogger.error).toHaveBeenCalledTimes(1);
+    const [fields] = mockLogger.error.mock.calls[0] as [Record<string, unknown>, string];
+    expect(fields).toEqual({ class: 'account-problem', status: 429, codeKind: 'four-digit' });
+    expect(fields).not.toHaveProperty('err');
   });
 
   it('window exhaustion sets the cooldown until the plan window resets', async () => {
@@ -433,6 +517,8 @@ describe('reactToZaiFreeTierFailure', () => {
     ['rate_limit_exceeded', 'other-string'],
     [1999, 'four-digit'],
     [42, 'other-number'],
+    [true, 'other'],
+    [{}, 'other'],
     [null, 'none'],
   ])('logs codeKind for a non-classified code %j as %s', async (code, codeKind) => {
     await reactToZaiFreeTierFailure(
@@ -457,7 +543,7 @@ describe('reactToZaiFreeTierFailure', () => {
     const redis = { set: vi.fn().mockRejectedValue(new Error('down')) } as unknown as Redis;
 
     await expect(
-      reactToZaiFreeTierFailure(redis, meterWithReset(null), zaiError(1113))
+      reactToZaiFreeTierFailure(redis, meterWithReset(null), sdkRateLimitError(1113))
     ).resolves.toBeUndefined();
   });
 });
