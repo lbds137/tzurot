@@ -219,6 +219,21 @@ describe('extractTrailingFooter', () => {
     );
     expect(stripTrailingFooter(withModelFooter)).toBe('Here is the answer.');
   });
+
+  it('keeps a character-authored trailing via link to a non-STT URL in the editable body', () => {
+    const content =
+      'Here is the quote.\n-# via [Wikipedia](<https://en.wikipedia.org/wiki/Example>)';
+
+    expect(extractTrailingFooter(content)).toBe('');
+    expect(stripTrailingFooter(content)).toBe(content);
+
+    const withTranscriptFooter =
+      'Here is the quote.\n-# via [Mistral](<https://mistral.ai/news/voxtral>)';
+    expect(extractTrailingFooter(withTranscriptFooter)).toBe(
+      '\n-# via [Mistral](<https://mistral.ai/news/voxtral>)'
+    );
+    expect(stripTrailingFooter(withTranscriptFooter)).toBe('Here is the quote.');
+  });
 });
 
 describe('stripTrailingFooter', () => {
