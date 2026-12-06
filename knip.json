@@ -47,7 +47,11 @@
       "includeEntryExports": true
     },
     "packages/tooling": {
-      "entry": ["src/**/*.test.ts", "src/resource/vitestProfile.ts!"],
+      "entry": [
+        "src/**/*.test.ts",
+        "src/resource/vitestProfile.ts!",
+        "src/resource/strykerProfile.ts!"
+      ],
       "ignoreDependencies": ["eslint"]
     },
     "packages/embeddings": {
