@@ -532,6 +532,22 @@ Another paragraph here with more content.`;
       expect(stripBotFooters(content)).toBe('');
     });
 
+    it('should strip bare-link model footer', () => {
+      const content =
+        'Hello world!\n-# [z-ai/glm-5.3-flash](<https://openrouter.ai/z-ai/glm-5.3-flash>) · 🆓';
+      expect(stripBotFooters(content)).toBe('Hello world!');
+    });
+
+    it('should strip via transcription attribution footer', () => {
+      const content = 'Hello world!\n-# via [Mistral](<https://mistral.ai/news/voxtral>)';
+      expect(stripBotFooters(content)).toBe('Hello world!');
+    });
+
+    it('should strip legacy Transcript: attribution footer', () => {
+      const content = 'Hello world!\n-# Transcript: [Mistral](<https://mistral.ai/news/voxtral>)';
+      expect(stripBotFooters(content)).toBe('Hello world!');
+    });
+
     it('should strip all footer types combined', () => {
       const content =
         'Hello world!\n-# Model: [gpt-4](<https://example.com>) • 📍 auto\n-# 🆓 Using free model (no API key required)\n-# 🔒 Focus Mode • LTM retrieval disabled\n-# 👻 Incognito Mode • Memories not being saved\n-# Transcribed by [Mistral](<https://example.com/stt>)';

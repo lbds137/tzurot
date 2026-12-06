@@ -7,9 +7,9 @@ import { type Response, type RequestHandler } from 'express';
 import { StatusCodes } from 'http-status-codes';
 import { Duration, DurationParseError } from '@tzurot/common-types/utils/Duration';
 import { createLogger } from '@tzurot/common-types/utils/logger';
-import { shortModelName } from '@tzurot/common-types/utils/modelNames';
 import { adminRoutes } from '@tzurot/clients';
 import { withManifestInput } from '../../utils/manifestInput.js';
+import { accumulateUsageLog } from '../../utils/usageAggregation.js';
 import { ZAI_PLAN_METER_SNAPSHOT_KEY } from '@tzurot/common-types/constants/redis-keys';
 import { sendCustomSuccess } from '../../utils/responseHelpers.js';
 import type { RouteDeps } from '../routeDeps.js';
@@ -161,39 +161,13 @@ export const handleGetAdminUsageStats = (deps: RouteDeps): RequestHandler => {
       const userUsage = new Map<string, { requests: number; tokens: number }>();
 
       for (const log of usageLogs) {
-        const tokens = log.tokensIn + log.tokensOut;
-
-        // Totals
-        stats.totalTokensIn += log.tokensIn;
-        stats.totalTokensOut += log.tokensOut;
-        stats.totalTokens += tokens;
-
-        // By provider
-        stats.byProvider[log.provider] ??= { requests: 0, tokensIn: 0, tokensOut: 0 };
-        stats.byProvider[log.provider].requests++;
-        stats.byProvider[log.provider].tokensIn += log.tokensIn;
-        stats.byProvider[log.provider].tokensOut += log.tokensOut;
-
-        // By model — keyed by the SHORT name so the same model reached via two
-        // providers (z-ai/glm-5.2 vs openrouter's glm-5.2) aggregates into one
-        // row; the per-provider split has its own section.
-        const modelKey = shortModelName(log.model);
-        stats.byModel[modelKey] ??= { requests: 0, tokensIn: 0, tokensOut: 0 };
-        stats.byModel[modelKey].requests++;
-        stats.byModel[modelKey].tokensIn += log.tokensIn;
-        stats.byModel[modelKey].tokensOut += log.tokensOut;
-
-        // By request type
-        stats.byRequestType[log.requestType] ??= { requests: 0, tokensIn: 0, tokensOut: 0 };
-        stats.byRequestType[log.requestType].requests++;
-        stats.byRequestType[log.requestType].tokensIn += log.tokensIn;
-        stats.byRequestType[log.requestType].tokensOut += log.tokensOut;
+        accumulateUsageLog(stats, log);
 
         // Per-user tracking
         const discordId = userIdToDiscordId.get(log.userId) ?? log.userId;
         const existing = userUsage.get(discordId) ?? { requests: 0, tokens: 0 };
         existing.requests++;
-        existing.tokens += tokens;
+        existing.tokens += log.tokensIn + log.tokensOut;
         userUsage.set(discordId, existing);
       }
 

@@ -71,7 +71,7 @@ describe('buildAdminUsageEmbed — z.ai plan section', () => {
 });
 
 describe('buildAdminUsageEmbed — top models rendering', () => {
-  it('sanitizes a byModel key before it renders in bold', () => {
+  it('sanitizes a byModel key and preserves its vendor prefix before rendering in bold', () => {
     const embed = buildAdminUsageEmbed({
       ...baseStats(),
       totalRequests: 1,
@@ -79,7 +79,7 @@ describe('buildAdminUsageEmbed — top models rendering', () => {
     });
 
     const field = (embed.data.fields ?? []).find(f => f.name === 'Top Models');
-    expect(field?.value).toContain('**abc**');
+    expect(field?.value).toContain('**vendor/abc**');
     expect(field?.value).not.toContain('[');
   });
 });

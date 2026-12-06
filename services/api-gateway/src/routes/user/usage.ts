@@ -7,10 +7,10 @@ import { type Response, type RequestHandler } from 'express';
 import { StatusCodes } from 'http-status-codes';
 import { type UsagePeriod, type UsageStats } from '@tzurot/common-types/schemas/api/usage';
 import { createLogger } from '@tzurot/common-types/utils/logger';
-import { shortModelName } from '@tzurot/common-types/utils/modelNames';
 import { userRoutes } from '@tzurot/clients';
 import { withManifestInput } from '../../utils/manifestInput.js';
 import { resolveProvisionedUserId } from '../../utils/resolveProvisionedUserId.js';
+import { accumulateUsageLog } from '../../utils/usageAggregation.js';
 import { sendCustomSuccess } from '../../utils/responseHelpers.js';
 import type { ProvisionedRequest } from '../../types.js';
 import type { RouteDeps } from '../routeDeps.js';
@@ -98,31 +98,7 @@ export const handleGetUserUsage = (deps: RouteDeps): RequestHandler => {
       };
 
       for (const log of usageLogs) {
-        // Totals
-        stats.totalTokensIn += log.tokensIn;
-        stats.totalTokensOut += log.tokensOut;
-        stats.totalTokens += log.tokensIn + log.tokensOut;
-
-        // By provider
-        stats.byProvider[log.provider] ??= { requests: 0, tokensIn: 0, tokensOut: 0 };
-        stats.byProvider[log.provider].requests++;
-        stats.byProvider[log.provider].tokensIn += log.tokensIn;
-        stats.byProvider[log.provider].tokensOut += log.tokensOut;
-
-        // By model — keyed by the SHORT name so the same model reached via two
-        // providers (z-ai/glm-5.2 vs openrouter's glm-5.2) aggregates into one
-        // row; the per-provider split has its own section.
-        const modelKey = shortModelName(log.model);
-        stats.byModel[modelKey] ??= { requests: 0, tokensIn: 0, tokensOut: 0 };
-        stats.byModel[modelKey].requests++;
-        stats.byModel[modelKey].tokensIn += log.tokensIn;
-        stats.byModel[modelKey].tokensOut += log.tokensOut;
-
-        // By request type
-        stats.byRequestType[log.requestType] ??= { requests: 0, tokensIn: 0, tokensOut: 0 };
-        stats.byRequestType[log.requestType].requests++;
-        stats.byRequestType[log.requestType].tokensIn += log.tokensIn;
-        stats.byRequestType[log.requestType].tokensOut += log.tokensOut;
+        accumulateUsageLog(stats, log);
       }
 
       logger.info(

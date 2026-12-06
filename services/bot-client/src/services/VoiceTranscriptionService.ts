@@ -150,7 +150,7 @@ class TakingLongerNotice {
 /**
  * Uses Discord `-#` subtext so the line renders small+muted under the transcript.
  *
- * Mirrors the LLM model footer's `Model: [name](<url>)` clickable-link shape from
+ * Mirrors the LLM model footer's `[name](<url>)` clickable-link shape from
  * `buildFooterLines` in `@tzurot/common-types/constants/footerLines` — readers
  * can click through to the upstream model card to learn what produced the text.
  *
@@ -172,7 +172,7 @@ export function formatProviderAttribution(
   }
   const name = sttProviderDisplayName(provider);
   const url = sttProviderInfoUrl(provider);
-  return `-# ${FOOTER_LABELS.transcript}: [${name}](<${url}>)`;
+  return `-# ${FOOTER_LABELS.transcript} [${name}](<${url}>)`;
 }
 
 /** Inlines attribution on the last chunk; spills to a follow-up reply when inlining would exceed Discord's per-message length limit. */

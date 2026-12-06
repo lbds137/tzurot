@@ -284,7 +284,7 @@ export interface AudioTranscriptionResult {
   provider?: SttProvider;
   /**
    * User's resolved `footerStyle` user-default. When `'off'`, bot-client
-   * suppresses the `-# Transcript: X` attribution line beneath voice
+   * suppresses the `-# via X` attribution line beneath voice
    * transcripts. Optional for backward compatibility: `undefined` preserves
    * the legacy behavior of always showing the footer when a provider is
    * known. Resolved server-side by the transcribe route's own inline read
