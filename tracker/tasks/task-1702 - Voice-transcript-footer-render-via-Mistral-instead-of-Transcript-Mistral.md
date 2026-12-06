@@ -1,11 +1,10 @@
 ---
 id: TASK-1702
 title: 'Voice transcript footer: render "via Mistral" instead of "Transcript: Mistral"'
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-06T15:34:55Z'
-updated_date: '2026-12-06T16:53:32Z'
+updated_date: '2026-12-06T23:37:36Z'
 labels:
   - area:bot-client
   - size:S
