@@ -3,11 +3,10 @@ id: TASK-1553
 title: >-
   Rethink LOW_RESOURCE_MODE as one resource-profile switch covering turbo,
   vitest, eslint and stryker, with a documented auto-on rule
-status: In Progress
-assignee:
-  - tzurot-b
+status: To Do
+assignee: []
 created_date: '2026-11-25T19:18:00Z'
-updated_date: '2026-12-04T16:54:06Z'
+updated_date: '2026-12-06T03:19:27Z'
 labels:
   - area:tooling
   - size:L
@@ -50,4 +49,5 @@ Second, larger finding (runtime-verified, turbo 2.11.13): turbo runs in STRICT e
 - Round 5 carries (low/nit, ride slice 2): (a) `TURBO_CONCURRENCY=50%` (turbo accepts it) throws `UsageError` in `profile.ts` `parsePositiveIntKnob`; pass `N%` through, or name percentages in the error and `resource-profiles.md`, with one `profile.test.ts` case. (b) `commands/resource.ts` header says the pre-dotenv snapshot holds "the two profile keys" (it holds the five `PROFILE_ENV_KEYS`), and `profile.ts` `ProfileInput.envFileValues` doc lists two of its four producers (exec.ts, resource command; also vitestProfile.ts, spawnEnv.ts). (c) `envFile.ts` `readEnvFileKey` strips ` #` comments before unquoting, so `"low # x"` mis-parses; fix the order once the hook stops being a second reader.
 - Round 6 carry (nit): `profile.ts` `ProfileInput.envFileValues` restates `EnvFileValues` inline; use `import type { EnvFileValues } from './envFile.js'` (type-only, keeps profile.ts I/O-free) so a third .env key cannot drift between the two. Slice 1 shipped as PR #2815 (merged 2026-11-26).
 - 11-29 claim released (stale tzurot-a assignee): slices 2-3 wait their turn in the Tzurot queue, behind the TASK-1605/1606 PR, the cloud-guard vendor PR and the beta.255 cut.
+- 12-05 claim released by Deck (fleet CLAIM-STALE: tzurot-b claim idle 24h, no B session; z.ai lane at its stop). Slice 2 (pre-push via the resolver) shipped as PR #2885, merged 2026-12-05T03:09Z; TASK-1066 closed with it (d14dcb66c). Remaining: whatever of slice 3 (cloud profile, auto-on rule doc, fleet contract) and the round 5/6 carries #2885 didn't take; re-check against #2885's diff before claiming.
 <!-- SECTION:DESCRIPTION:END -->
