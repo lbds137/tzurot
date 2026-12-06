@@ -17,6 +17,7 @@ import {
   escapeFooterRegex,
   footerReasonPhrases,
 } from './footerVocabulary.js';
+import { STT_PROVIDERS, sttProviderInfoUrl } from '../types/sttProvider.js';
 
 /**
  * Text truncation and preview limits
@@ -431,6 +432,11 @@ const MODE_TAG_RUN = `(?:${MODE_TAG_ALTERNATION})(?:(?:${escapeFooterRegex(FOOTE
 /** Known model-info URL origins for the bare-link arm of `BOT_FOOTER_PATTERNS.MODEL`. */
 const MODEL_URL_ORIGINS = FOOTER_MODEL_URL_ORIGINS.map(escapeFooterRegex).join('|');
 
+/** Canonical info URLs for every STT provider, bounding `BOT_FOOTER_PATTERNS.TRANSCRIPT`. */
+const TRANSCRIPT_INFO_URLS = STT_PROVIDERS.map(p => escapeFooterRegex(sttProviderInfoUrl(p))).join(
+  '|'
+);
+
 /**
  * Bot-added footer patterns for Discord messages.
  *
@@ -523,8 +529,17 @@ export const BOT_FOOTER_PATTERNS = {
     `(?:^|\\n)-# ${FOOTER_LABELS.failed}: (?:${REASON_ALTERNATION})(?:${escapeFooterRegex(FOOTER_BOTH_ROUTES_SUFFIX)})?(?:${escapeFooterRegex(FOOTER_SEPARATOR)}ref [A-Za-z0-9_-]+)?${LINE_END}`,
     'g'
   ),
-  /** Transcription attribution: `via [<provider>](<url>)` (bot-client VoiceTranscriptionService). */
-  TRANSCRIPT: new RegExp(`(?:^|\\n)-# ${FOOTER_TRANSCRIPT_PREFIX} \\[[^\\]]+\\]\\(<[^>]+>\\)`, 'g'),
+  /**
+   * Transcription attribution: `via [<provider>](<url>)` (bot-client
+   * VoiceTranscriptionService). Scoped to canonical STT provider info URLs
+   * from `STT_PROVIDERS` so character-authored trailing citations like
+   * `-# via [Wikipedia](<https://en.wikipedia.org/...>)` stay intact in both
+   * prompt history and Edit Response / Reroll.
+   */
+  TRANSCRIPT: new RegExp(
+    `(?:^|\\n)-# ${FOOTER_TRANSCRIPT_PREFIX} \\[[^\\]]+\\]\\(<(?:${TRANSCRIPT_INFO_URLS})>\\)`,
+    'g'
+  ),
   /** Legacy guest mode notice (replaced by the `free` tag). */
   GUEST_MODE: /(?:^|\n)-# 🆓 Using free model \(no API key required\)/g,
   /**

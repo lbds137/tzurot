@@ -14,6 +14,7 @@ import {
   DISCORD_PROVIDER_CHOICES,
 } from './discord.js';
 import { AIProvider, buildModelInfoUrl, listZaiCodingPlanModels } from './ai.js';
+import { STT_PROVIDERS, sttProviderDisplayName, sttProviderInfoUrl } from '../types/sttProvider.js';
 import { stripBotFooters } from '../utils/discord.js';
 
 /** Hostile model-id inputs and the exact text each must render as. */
@@ -194,6 +195,22 @@ describe('BOT_FOOTER_PATTERNS — legacy shapes still strip', () => {
   it('does not match or strip a bare subtext link to an unrelated host', () => {
     const citation = '-# [source](<https://example.com/wiki>)';
     const matcher = new RegExp(`^(?:${BOT_FOOTER_PATTERNS.MODEL.source})$`);
+    expect(matcher.test(citation)).toBe(false);
+    expect(stripBotFooters(`Hello world!\n${citation}`)).toBe(`Hello world!\n${citation}`);
+  });
+
+  it('matches and strips every canonical STT provider attribution line', () => {
+    const matcher = new RegExp(`^(?:${BOT_FOOTER_PATTERNS.TRANSCRIPT.source})$`);
+    for (const provider of STT_PROVIDERS) {
+      const line = `-# via [${sttProviderDisplayName(provider)}](<${sttProviderInfoUrl(provider)}>)`;
+      expect(matcher.test(line), `${provider} -> ${line}`).toBe(true);
+      expect(stripBotFooters(`Hello world!\n${line}`)).toBe('Hello world!');
+    }
+  });
+
+  it('does not match or strip a via subtext link to an unrelated host', () => {
+    const citation = '-# via [Wikipedia](<https://en.wikipedia.org/wiki/Example>)';
+    const matcher = new RegExp(`^(?:${BOT_FOOTER_PATTERNS.TRANSCRIPT.source})$`);
     expect(matcher.test(citation)).toBe(false);
     expect(stripBotFooters(`Hello world!\n${citation}`)).toBe(`Hello world!\n${citation}`);
   });
