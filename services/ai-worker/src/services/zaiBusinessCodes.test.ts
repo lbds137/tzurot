@@ -4,6 +4,7 @@ import {
   ZAI_FREE_TIER_KILL_SWITCH_KEY,
   ZAI_FREE_TIER_EXHAUSTED_KEY,
 } from '@tzurot/common-types/constants/redis-keys';
+import { RetryError } from '../utils/retry.js';
 import { classifyZaiBusinessError, reactToZaiFreeTierFailure } from './zaiBusinessCodes.js';
 import type { ZaiPlanMeter } from './ZaiPlanMeter.js';
 
@@ -65,6 +66,36 @@ describe('classifyZaiBusinessError', () => {
   it('ignores a longer code rather than misreading its 4-digit prefix', () => {
     expect(classifyZaiBusinessError(zaiError(13080))).toBeNull();
   });
+
+  it('classifies 1301 as content-refused (bare and RetryError-wrapped)', () => {
+    expect(classifyZaiBusinessError(zaiError(1301))).toBe('content-refused');
+    expect(classifyZaiBusinessError(new RetryError('failed', 2, zaiError(1301)))).toBe(
+      'content-refused'
+    );
+  });
+
+  it('unwraps a RetryError to classify the body in lastError', () => {
+    expect(
+      classifyZaiBusinessError(new RetryError('failed after 3 attempts', 3, zaiError(1308)))
+    ).toBe('window-exhausted');
+    expect(
+      classifyZaiBusinessError(new RetryError('failed after 3 attempts', 3, zaiError(1113)))
+    ).toBe('account-problem');
+  });
+
+  it('unwraps an Error.cause chain to classify the body', () => {
+    const wrapper = new Error('upstream call failed');
+    wrapper.cause = zaiError(1310);
+    expect(classifyZaiBusinessError(wrapper)).toBe('window-exhausted');
+  });
+
+  it('terminates on a cyclic cause chain and returns null', () => {
+    const first = new Error('first');
+    const second = new Error('second');
+    first.cause = second;
+    second.cause = first;
+    expect(classifyZaiBusinessError(first)).toBeNull();
+  });
 });
 
 describe('reactToZaiFreeTierFailure', () => {
@@ -83,6 +114,52 @@ describe('reactToZaiFreeTierFailure', () => {
     await reactToZaiFreeTierFailure(redis, meterWithReset(null), new Error('boring'));
 
     expect(vi.mocked(redis.set)).not.toHaveBeenCalled();
+  });
+
+  it('content-refused (1301) is a no-op: no redis calls, bare or wrapped', async () => {
+    const redis = redisStub();
+
+    await reactToZaiFreeTierFailure(redis, meterWithReset(null), zaiError(1301));
+    await reactToZaiFreeTierFailure(
+      redis,
+      meterWithReset(null),
+      new RetryError('failed', 2, zaiError(1301))
+    );
+
+    expect(vi.mocked(redis.set)).not.toHaveBeenCalled();
+  });
+
+  it('RetryError wrapping a window-exhaustion body sets the exhausted key', async () => {
+    const redis = redisStub();
+    const resetAt = new Date('2026-07-11T13:00:00Z');
+
+    await reactToZaiFreeTierFailure(
+      redis,
+      meterWithReset(resetAt),
+      new RetryError('failed', 3, zaiError(1308))
+    );
+
+    expect(vi.mocked(redis.set)).toHaveBeenCalledWith(
+      ZAI_FREE_TIER_EXHAUSTED_KEY,
+      expect.any(String),
+      'EX',
+      3600
+    );
+  });
+
+  it('RetryError wrapping an account-problem body trips the kill switch', async () => {
+    const redis = redisStub();
+
+    await reactToZaiFreeTierFailure(
+      redis,
+      meterWithReset(null),
+      new RetryError('failed', 3, zaiError(1113))
+    );
+
+    expect(vi.mocked(redis.set)).toHaveBeenCalledWith(
+      ZAI_FREE_TIER_KILL_SWITCH_KEY,
+      expect.any(String)
+    );
   });
 
   it('account-problem trips the kill switch with NO TTL (manual reset only)', async () => {
