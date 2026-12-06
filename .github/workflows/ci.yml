@@ -510,8 +510,10 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.board_only != 'true' }}
     runs-on: ubuntu-latest
     env:
-      # The per-package stryker configs resolve concurrency from the resource
-      # profile (CI → full → 4). The explicit value here pins it regardless.
+      # The pin DELIBERATELY decouples CI's mutation parallelism from the
+      # resource-profile table: the per-package stryker configs would resolve
+      # CI → full → 4 on their own, but a later change to the table's `full`
+      # row must not move CI, so this value stays fixed here.
       # The knob is not part of the baseline fingerprint — it changes speed,
       # not what the score measures.
       STRYKER_CONCURRENCY: '4'

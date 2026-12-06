@@ -175,6 +175,11 @@ generated config spreads the package config.
 Loading a stryker config throws `UsageError` on an invalid `RESOURCE_PROFILE` or
 `STRYKER_CONCURRENCY`; knip's Stryker plugin loads these configs, so the same bad
 value also fails `pnpm knip` and `pnpm quality`, as the root `vitest.config.ts`
-already does. `pnpm ops test:mutation-scoped` hands Stryker the profile keys with
+already does. Because knip's Stryker plugin loads the configs, `pnpm knip` and
+`pnpm quality` also print one `resource profile: …` stderr line per config; those
+lines are informational, not knip findings. When the local `.env` lacks either
+profile key, each config load may also spawn `git rev-parse` to find the main
+checkout's `.env` (`readEnvFileValues` in `envFile.ts`; skipped when both keys
+are found locally). `pnpm ops test:mutation-scoped` hands Stryker the profile keys with
 their pre-dotenv (shell) values, so a `.env` knob value is ignored there as it is
 for the other wrapped commands.

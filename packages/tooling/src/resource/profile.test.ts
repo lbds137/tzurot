@@ -245,6 +245,33 @@ describe('knob overrides', () => {
     );
   });
 
+  it.each(['0x4', '1e1', ' 3 ', '00'])(
+    'VITEST_MAX_WORKERS rejects non-decimal or zero-only value %j',
+    value => {
+      expect(() => resolveResourceProfile(input({ env: { VITEST_MAX_WORKERS: value } }))).toThrow(
+        UsageError
+      );
+    }
+  );
+
+  it.each(['0x4', '1e1', ' 3 ', '00'])(
+    'STRYKER_CONCURRENCY rejects non-decimal or zero-only value %j',
+    value => {
+      expect(() => resolveResourceProfile(input({ env: { STRYKER_CONCURRENCY: value } }))).toThrow(
+        UsageError
+      );
+    }
+  );
+
+  it.each(['0x4', '1e1', ' 3 '])(
+    'TURBO_CONCURRENCY rejects non-decimal value %j via the integer branch',
+    value => {
+      expect(() => resolveResourceProfile(input({ env: { TURBO_CONCURRENCY: value } }))).toThrow(
+        /TURBO_CONCURRENCY must be a positive integer/
+      );
+    }
+  );
+
   it('an existing heap cap in NODE_OPTIONS suppresses the heap knob', () => {
     const capped = resolveResourceProfile(
       input({ env: { NODE_OPTIONS: '--require hooks.cjs --max-old-space-size=4096' } })
