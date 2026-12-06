@@ -17,9 +17,19 @@
  *
  * Run from this package: `pnpm test:mutation`. The vitest runner resolves this
  * package's own vitest.config.ts by cwd, same as `pnpm test` does — and that
- * config merges the repo-root one, including its LOW_RESOURCE_MODE worker
- * throttle.
+ * config merges the repo-root one. @stryker-mutator/vitest-runner forces one
+ * vitest worker per test runner (per its 10.1.1 source, `vitest-test-runner.js`
+ * `maxWorkers: 1`; not runtime-probed), so the root config's worker count does
+ * not multiply here and Stryker's `concurrency` is the parallelism knob.
  */
+
+import { fileURLToPath } from 'node:url';
+import { tsImport } from 'tsx/esm/api';
+
+const { liveStrykerConcurrency } = await tsImport(
+  '../tooling/src/resource/strykerProfile.ts',
+  import.meta.url
+);
 
 /** @type {import('@stryker-mutator/core').PartialStrykerOptions} */
 export default {
@@ -49,11 +59,8 @@ export default {
   // Advisory coloring for the clear-text/html reports only — no `break`
   // threshold in the pilot, so a low score reports rather than fails.
   thresholds: { high: 80, low: 60 },
-  // Two concurrent test runners by default: mutation runs are memory-
-  // multiplicative (each runner is a full vitest process) and the Steam Deck
-  // dev machine OOMs under default all-cores concurrency. CI runners have
-  // more headroom — the workflow raises this via STRYKER_CONCURRENCY.
-  concurrency:
-    process.env.STRYKER_CONCURRENCY !== undefined ? Number(process.env.STRYKER_CONCURRENCY) : 2,
+  // Test-runner parallelism comes from the resource profile (contract:
+  // docs/reference/tooling/resource-profiles.md; an explicit STRYKER_CONCURRENCY wins).
+  concurrency: liveStrykerConcurrency(fileURLToPath(new URL('../..', import.meta.url))),
   tempDirName: '.stryker-tmp',
 };
