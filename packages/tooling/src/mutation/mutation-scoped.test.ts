@@ -260,6 +260,30 @@ describe('runMutationScoped', () => {
     }
   });
 
+  it('keeps a shell-exported STRYKER_CONCURRENCY in the Stryker child env when dotenv overwrote it', () => {
+    // Snapshot taken before "dotenv": the shell exported STRYKER_CONCURRENCY=3.
+    recordPreDotenvProfileEnv({ STRYKER_CONCURRENCY: '3' });
+    // Simulate the ops CLI's .env load overwriting the shell value afterwards.
+    vi.stubEnv('STRYKER_CONCURRENCY', '8');
+    try {
+      stubExec(DIFF_SAMPLE);
+      stubFs({
+        ...FS_STUB,
+        [IDENTITY_REPORT_PATH]: IDENTITY_REPORT,
+      });
+
+      runMutationScoped({ base: 'origin/develop' });
+
+      const pnpmCall = mockExec.mock.calls.find(call => call[0] === 'pnpm');
+      const options = pnpmCall?.[2] as { env?: NodeJS.ProcessEnv } | undefined;
+      expect(options?.env).toBeDefined();
+      expect(options?.env).toHaveProperty('STRYKER_CONCURRENCY', '3');
+    } finally {
+      resetPreDotenvProfileEnv();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('plans a top-level src file (no directory under src) — the :(glob) pathspec case', () => {
     const topLevelDiff = [
       'diff --git a/packages/identity/src/PersonalityLoader.ts b/packages/identity/src/PersonalityLoader.ts',
