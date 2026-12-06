@@ -13,8 +13,29 @@ vi.mock('@tzurot/common-types/utils/logger', () => ({
 }));
 
 function zaiError(code: number): Error {
-  // The OpenAI client folds the JSON body into the error message.
+  // Message-shape fallback: the body folded into the message text (unverified as a real z.ai framing).
   return new Error(`429 {"error":{"code":"${code}","message":"limit"}}`);
+}
+
+/**
+ * Mirrors the openai SDK's APIError (core/error.js): `message` is
+ * `${status} ${body.message}` with the body NOT folded in, and `code` /
+ * `error` come from the parsed body. The real class is not importable here
+ * because `openai` is not a direct dependency of @tzurot/ai-worker.
+ */
+class SdkShapeApiError extends Error {
+  readonly code: unknown;
+  readonly error: unknown;
+
+  constructor(status: number, body: { code?: unknown; message: string }) {
+    super(`${status} ${body.message}`);
+    this.code = body.code;
+    this.error = body;
+  }
+}
+
+function sdkRateLimitError(code: unknown, message = 'Usage limit reached'): SdkShapeApiError {
+  return new SdkShapeApiError(429, { code, message });
 }
 
 function redisStub(): Redis {
@@ -98,6 +119,83 @@ describe('classifyZaiBusinessError', () => {
   });
 });
 
+describe('classifyZaiBusinessError on SDK-shaped errors', () => {
+  it('(a) reads the code from .code on a bare SDK-shape error with no code in the message', () => {
+    const err = sdkRateLimitError(1308);
+    expect(err.message).not.toContain('"code":');
+    expect(classifyZaiBusinessError(err)).toBe('window-exhausted');
+  });
+
+  it('(b) classifies the same SDK-shape error wrapped in a RetryError', () => {
+    const wrapped = new RetryError('op failed after 3 attempts', 3, sdkRateLimitError(1308));
+    expect(classifyZaiBusinessError(wrapped)).toBe('window-exhausted');
+  });
+
+  it('(c) reads a numeric code from .error.code when the top-level code is absent', () => {
+    const err = Object.assign(new Error('429 Account in arrears'), { error: { code: 1113 } });
+    expect(classifyZaiBusinessError(err)).toBe('account-problem');
+  });
+
+  it('(c) reads a numeric code 1113 from the SDK shape', () => {
+    expect(classifyZaiBusinessError(sdkRateLimitError(1113, 'Account in arrears'))).toBe(
+      'account-problem'
+    );
+  });
+
+  it('(d) an outer message code that maps to null does not shadow the inner SDK code', () => {
+    const outer = new Error('upstream failed {"code":9999}');
+    outer.cause = sdkRateLimitError(1308);
+    expect(classifyZaiBusinessError(outer)).toBe('window-exhausted');
+  });
+
+  it('(e) a 5-digit code field yields null and is not read by its prefix', () => {
+    const err = Object.assign(new Error('429 Usage limit reached'), { code: '13080' });
+    expect(classifyZaiBusinessError(err)).toBeNull();
+  });
+
+  it('an unclassified 4-digit code does not shadow a classifiable error.code on the same link', () => {
+    const err = Object.assign(new Error('429 Usage limit reached'), {
+      code: 9999,
+      error: { code: 1308 },
+    });
+    expect(classifyZaiBusinessError(err)).toBe('window-exhausted');
+  });
+
+  it('a non-4-digit string code does not hide a classifiable error.code (SDK-shape rate_limit_exceeded)', () => {
+    const err = Object.assign(new Error('429 Usage limit reached'), {
+      code: 'rate_limit_exceeded',
+      error: { code: 1308 },
+    });
+    expect(classifyZaiBusinessError(err)).toBe('window-exhausted');
+  });
+
+  it('reads the message fallback when .code is undefined and .error is a plain string', () => {
+    const err = Object.assign(new Error('429 {"code":"1308","message":"limit"}'), {
+      error: 'limit',
+    });
+    expect(classifyZaiBusinessError(err)).toBe('window-exhausted');
+  });
+
+  it('bounds the walk to MAX_UNWRAP_HOPS links', () => {
+    // Five links are read (the 5th carries the code); a 6th-link code is not reached.
+    let fifth: Error = sdkRateLimitError(1308);
+    for (let i = 0; i < 4; i++) {
+      const wrapper = new Error(`wrap ${i}`);
+      wrapper.cause = fifth;
+      fifth = wrapper;
+    }
+    expect(classifyZaiBusinessError(fifth)).toBe('window-exhausted');
+
+    let sixth: Error = sdkRateLimitError(1308);
+    for (let i = 0; i < 5; i++) {
+      const wrapper = new Error(`wrap ${i}`);
+      wrapper.cause = sixth;
+      sixth = wrapper;
+    }
+    expect(classifyZaiBusinessError(sixth)).toBeNull();
+  });
+});
+
 describe('reactToZaiFreeTierFailure', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -159,6 +257,24 @@ describe('reactToZaiFreeTierFailure', () => {
     expect(vi.mocked(redis.set)).toHaveBeenCalledWith(
       ZAI_FREE_TIER_KILL_SWITCH_KEY,
       expect.any(String)
+    );
+  });
+
+  it('RetryError wrapping an SDK-shape 1308 sets the exhausted key', async () => {
+    const redis = redisStub();
+    const resetAt = new Date('2026-07-11T13:00:00Z');
+
+    await reactToZaiFreeTierFailure(
+      redis,
+      meterWithReset(resetAt),
+      new RetryError('op failed after 3 attempts', 3, sdkRateLimitError(1308))
+    );
+
+    expect(vi.mocked(redis.set)).toHaveBeenCalledWith(
+      ZAI_FREE_TIER_EXHAUSTED_KEY,
+      expect.any(String),
+      'EX',
+      3600
     );
   });
 

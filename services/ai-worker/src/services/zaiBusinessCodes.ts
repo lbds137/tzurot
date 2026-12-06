@@ -15,7 +15,15 @@
  * all of these as BUSY). This module adds the free-tier REACTIONS on top:
  * window exhaustion closes admission until the window resets, and account
  * problems trip the kill switch so guest traffic stops hammering a broken
- * plan. Both are read by `ZaiFreeTierAdmission`.
+ * plan. Both are read by `ZaiFreeTierAdmission`. content-refused (1301) is
+ * classified so its no-reaction is explicit (one debug line), not an
+ * unknown-code accident.
+ *
+ * The code is read field-first from each error link (`code`, then
+ * `error.code` on the openai SDK's APIError shape), falling back to a
+ * `"code":` token in the message. Whether z.ai's body reaches the SDK in
+ * that shape, or only folded into the message, is unverified; see the
+ * classifier's JSDoc.
  */
 
 import type { Redis } from 'ioredis';
@@ -30,6 +38,8 @@ import type { ZaiPlanMeter } from './ZaiPlanMeter.js';
 const logger = createLogger('ZaiBusinessCodes');
 
 export type ZaiBusinessClass = 'busy' | 'window-exhausted' | 'account-problem' | 'content-refused';
+
+const CONTENT_REFUSED_CLASS: ZaiBusinessClass = 'content-refused';
 
 const BUSY_CODES = new Set([1302, 1305, 1313]);
 const WINDOW_EXHAUSTED_CODES = new Set([1308, 1310, 1316, 1317, 1318, 1319, 1320, 1321]);
@@ -58,46 +68,102 @@ function unwrapOnce(error: unknown): unknown {
   return undefined;
 }
 
-/**
- * Message of each link in the error's wrapper chain, outermost first. Walks
- * at most MAX_UNWRAP_HOPS links; the Set guards against a cyclic `cause`.
- */
-function chainMessages(error: unknown): string[] {
-  const messages: string[] = [];
-  const seen = new Set<unknown>();
-  let current: unknown = error;
-  while (
-    current !== undefined &&
-    current !== null &&
-    !seen.has(current) &&
-    messages.length < MAX_UNWRAP_HOPS
-  ) {
-    seen.add(current);
-    if (current instanceof Error) {
-      messages.push(current.message);
-    } else if (typeof current === 'string') {
-      messages.push(current);
-    }
-    current = unwrapOnce(current);
-  }
-  return messages;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
 }
 
 /**
- * Extract z.ai's business `code` from an error whose message carries the
- * response body (the LangChain/OpenAI client folds the JSON body into the
- * error message). Unwraps RetryError.lastError and the Error.cause chain,
- * trying each link's message outermost first; the first code match decides.
- * Anchored to the `"code":` field shape so unrelated numbers can't
- * false-match, with a digit boundary so a future longer code is IGNORED
- * (null → no reaction) rather than misread by its 4-digit prefix.
+ * Accept a business code only when it is exactly four digits. Numbers are
+ * stringified (safe: `value` is narrowed to number); objects never reach
+ * String(), so an object-valued field can't produce a misleading match.
+ */
+function fourDigitCode(value: unknown): number | null {
+  let text: string;
+  if (typeof value === 'string') {
+    text = value;
+  } else if (typeof value === 'number') {
+    text = String(value);
+  } else {
+    return null;
+  }
+  return /^\d{4}$/.test(text) ? Number(text) : null;
+}
+
+/**
+ * The 4-digit business-code candidates one link carries, in read order: the
+ * SDK's own `code` property, then `error.code` (the parsed body the SDK keeps
+ * on `.error`), then each `"code":` token in the message. Only candidates
+ * that are exactly four digits are kept, so a 5-digit `code` falls through to
+ * the next source instead of being misread. The list may hold codes that map
+ * to no class; the caller picks the first that does.
+ */
+function codesOfLink(link: unknown): number[] {
+  if (typeof link === 'string') {
+    return codesFromMessage(link);
+  }
+  if (!(link instanceof Error)) {
+    return [];
+  }
+  const candidates: number[] = [];
+  const direct = fourDigitCode(isRecord(link) ? link.code : undefined);
+  if (direct !== null) {
+    candidates.push(direct);
+  }
+  const body: unknown = isRecord(link) ? link.error : undefined;
+  const nested = fourDigitCode(isRecord(body) ? body.code : undefined);
+  if (nested !== null) {
+    candidates.push(nested);
+  }
+  return [...candidates, ...codesFromMessage(link.message)];
+}
+
+/**
+ * Message-shape fallback. Anchored to the `"code":` field so unrelated
+ * numbers can't false-match; the digit boundary means a longer code yields
+ * no candidate (no reaction) rather than its 4-digit prefix.
+ */
+function codesFromMessage(message: string): number[] {
+  return Array.from(message.matchAll(/"code"\s*:\s*"?(\d{4})(?!\d)"?/g), match => Number(match[1]));
+}
+
+/**
+ * The first class one link's candidates classify to, in read order. A
+ * candidate that maps to no class does not end the search: the next candidate
+ * of the same link is tried before the walk moves on.
+ */
+function classifyLink(link: unknown): ZaiBusinessClass | null {
+  for (const code of codesOfLink(link)) {
+    const businessClass = classifyCode(code);
+    if (businessClass !== null) {
+      return businessClass;
+    }
+  }
+  return null;
+}
+
+/**
+ * Classify a z.ai failure by its business code. Walks the wrapper chain
+ * outermost first (RetryError.lastError, else Error.cause), at most
+ * MAX_UNWRAP_HOPS links; that hop cap also bounds a cyclic `cause` chain. Each
+ * link yields its candidate codes field-first (see codesOfLink), and the first
+ * candidate that classifies wins for that link. A link with no classifiable
+ * candidate does NOT end the walk: the next link is read, so an outer wrapper
+ * carrying an unrelated code cannot shadow an inner SDK error's real code. The
+ * first non-null class wins; null if no candidate on any link classifies.
+ *
+ * The exact wire framing of z.ai's error body is unverified (see
+ * apiErrorParser.ts): the field reads follow the openai SDK's APIError shape
+ * (`code`, `error.code`), and the message fallback covers bodies folded into
+ * the message text.
  */
 export function classifyZaiBusinessError(error: unknown): ZaiBusinessClass | null {
-  for (const message of chainMessages(error)) {
-    const match = /"code"\s*:\s*"?(\d{4})(?!\d)"?/.exec(message);
-    if (match !== null) {
-      return classifyCode(Number(match[1]));
+  let current: unknown = error;
+  for (let hop = 0; hop < MAX_UNWRAP_HOPS && current !== undefined && current !== null; hop++) {
+    const businessClass = classifyLink(current);
+    if (businessClass !== null) {
+      return businessClass;
     }
+    current = unwrapOnce(current);
   }
   return null;
 }
@@ -113,7 +179,7 @@ function classifyCode(code: number): ZaiBusinessClass | null {
     return 'account-problem';
   }
   if (CONTENT_REFUSED_CODES.has(code)) {
-    return 'content-refused';
+    return CONTENT_REFUSED_CLASS;
   }
   return null;
 }
@@ -132,8 +198,9 @@ export async function reactToZaiFreeTierFailure(
   error: unknown
 ): Promise<void> {
   const businessClass = classifyZaiBusinessError(error);
-  if (businessClass === null || businessClass === 'busy' || businessClass === 'content-refused') {
-    return;
+  if (businessClass === CONTENT_REFUSED_CLASS) {
+    // Deliberate no-op: a per-request safety refusal says nothing about the plan.
+    logger.debug({ class: CONTENT_REFUSED_CLASS }, 'z.ai content refusal — no free-tier reaction');
   }
   try {
     if (businessClass === 'account-problem') {
@@ -142,6 +209,9 @@ export async function reactToZaiFreeTierFailure(
         { err: error },
         'z.ai account problem (arrears/disabled) — free-tier KILL SWITCH set; fix the plan then DEL zaifreeq:killswitch'
       );
+      return;
+    }
+    if (businessClass !== 'window-exhausted') {
       return;
     }
 
