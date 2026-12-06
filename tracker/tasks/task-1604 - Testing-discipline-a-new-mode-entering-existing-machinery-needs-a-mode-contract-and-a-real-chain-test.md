@@ -48,7 +48,60 @@ Acceptance: the Seyag skill and review check ship (Seyag's PR); Tzurot's spec te
   - TASK-1700: real-chain test per mode, plus the smaller unpinned rows.
 - The shared shape across all four flows: the tests that pin each mode mock the seam the mode crosses.
 
-Acceptance clause "the TASK-1603 fix PR is the first to carry a mode contract" cannot be met as written. The 1603 fix (26d14bad8) shipped inside release PR #2838 as a hotfix. The adjacent feature PR #2837 carries a sync-anchor table, not a §5 mode contract. The Reroll retro table (above, filed as TASK-1698/1699/1700) stands in as the first full contract. The next PR that adds a mode is the first to carry one under the new rule.
+Retro mode contracts (code-read, 0e75f7655):
+
+Reroll
+
+| Input or effect | Required semantics in the new mode | Pinning test |
+| --- | --- | --- |
+| Live Discord fetch window | as of the original reply (createdBefore bound) | `MessageContextBuilder.test.ts:1125` and `DiscordChannelFetcher.test.ts:1016` (unit tests with the seam mocked; no createdBefore test exists in the fetcher test file) |
+| Sync delete pass | bounded by the anchor; absence beyond the window is not delete evidence | `ConversationSyncService.component.test.ts:671` |
+| Max-age cutoff | anchored to the original reply | GAP (TASK-1698) |
+| STM context epoch | the epoch in force at the original reply | GAP (TASK-1698) |
+| LTM retrieval | upper bound at the original reply | GAP (TASK-1698) |
+| Cross-channel history | createdBefore the original reply | GAP (TASK-1698) |
+| Trigger-row writers | not re-persisted | GAP (TASK-1699) |
+| Turn text answered | the stored trigger content | GAP (TASK-1699) |
+| Memory createdAt | consistent with the committed row createdAt | GAP (TASK-1700) |
+| Sync edit pass under reroll | does not rewrite the new reply | GAP (TASK-1700) |
+| Duplicate detection and usage rows | owner product call | GAP (TASK-1700) |
+
+Edit Response
+
+| Input or effect | Required semantics in the new mode | Pinning test |
+| --- | --- | --- |
+| Sync collation of an edited multi-chunk reply | round-trips losslessly | GAP (TASK-1695) |
+| Memory after an edit | resynced or explicitly left | GAP (TASK-1695) |
+| editedAt | written once, by the PATCH | GAP (TASK-1700) |
+| allowedMentions on edit calls | NO_MENTIONS | GAP (TASK-1700) |
+| thinkingContent | cleared or kept deliberately | GAP (TASK-1700) |
+| Footer stripping | user text, not model output (TASK-1602) | `editResponse.test.ts:490` |
+
+Chime In
+
+| Input or effect | Required semantics in the new mode | Pinning test |
+| --- | --- | --- |
+| LTM user message | not the weigh-in sentinel | GAP (TASK-1696) |
+| Persisted personaId when incognito | not the invoker's persona | GAP (TASK-1697) |
+| Dedup key | distinguishes incognito | GAP (TASK-1700) |
+| STM epoch with incognito:false | retained | GAP (TASK-1700) |
+| Unanchored delete pass | bounded | GAP (TASK-1700) |
+| Tag fan-out | owner product call | GAP (TASK-1700) |
+
+Edit Character
+
+| Input or effect | Required semantics in the new mode | Pinning test |
+| --- | --- | --- |
+| Personality cache on text edit | invalidated | GAP (TASK-1693) |
+| Personality cache on visibility change | invalidated | GAP (TASK-1692) |
+| Dashboard session vs out-of-band writes | not replayed over them | GAP (TASK-1694) |
+| Session key after slug rename | follows the new slug | GAP (TASK-1694) |
+| Slug uniqueness race | 409, not 500 | GAP (TASK-1700) |
+| Cleared required field | rejected, not silently ignored | GAP (TASK-1700) |
+| displayName when omitted | unchanged, not overwritten with name | GAP (TASK-1700) |
+| isPublic in the update schema | applied or rejected, not dropped | GAP (TASK-1700) |
+
+Acceptance clause "the TASK-1603 fix PR is the first to carry a mode contract" cannot be met as written. The 1603 fix (26d14bad8) shipped inside release PR #2838 as a hotfix. The adjacent feature PR #2837 carries a sync-anchor table, not a §5 mode contract. The Reroll table below stands in as the first full contract. The next PR that adds a mode is the first to carry one under the new rule.
 
 Item 5 (doc-114 e2e backstop) is deferred. The handler-level e2e for these four flows is a "Later unit" in doc-114. It is blocked on the https-only origin check in getConfig (discordInstanceOrigin.ts) against the http harness. DB side effects remain unverified, because that tier observes the Discord API surface only. Promote when: doc-114 schedules its handler-level unit. That unit then needs a DB observation path for a 1603-shaped check.
 
