@@ -1,7 +1,7 @@
 ---
 name: tzurot-orchestration
 description: 'Orchestrator mode: when to delegate implementation to a worker agent, the spec template every worker gets, and the full-diff review gate before any commit; and the cloud dispatch mode (one cloud unit beside one local unit). Invoke with /tzurot-orchestration at the start of any implementation unit run in orchestrator mode — the moment a task fix shape is known, before the first src Edit/Write.'
-lastUpdated: '2026-12-03'
+lastUpdated: '2026-12-06'
 ---
 
 # Orchestrator Mode
@@ -538,6 +538,8 @@ a gap the worker will fill by guessing.
 
    A file-scoped test list is systematically narrower than CI. Name individual files only IN ADDITION, as a canary.
    **The canary set opens with the unit's PURPOSE** — one sentence under its own `## Purpose` heading, placed as the first entry of this item, saying what the unit exists to make true — and the canary that falsifies THAT sentence is named and run FIRST. Read its failure COUNT, not just that it is non-zero: a claim-derived canary reddens its own test by construction, but a purpose canary reddens however much of the suite genuinely depends on the purpose, so a count low against the code paths the purpose spans is a coverage gap to close before proceeding. A spec with no purpose canary is a spec defect; the orchestrator says so rather than proceeding. Canaries here follow the same rule as the nested-dispatch contract, whichever driver dispatches: derived from the claims the PR body will make, one falsifying mutation per claim, each scoped to the case it runs, and cut strictly inside the fixture rather than on the boundary under test (§ Nested dispatch).
+
+   **A unit that adds a mode, flag or entry point to an existing pipeline carries the mode-contract table** (`02-code-standards.md` § A New Mode Into an Existing Pipeline Needs a Mode Contract) in this item, its rows filled from the grounding read, each naming its pinning test or `GAP`; the real-chain test's mutation joins the canary set.
 
 8. **Branch setup** — as a separate first step. The develop-code-commit-guard
    evaluates the current branch before compound commands run, so branch
