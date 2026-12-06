@@ -54,7 +54,7 @@ Reroll
 
 | Input or effect | Required semantics in the new mode | Pinning test |
 | --- | --- | --- |
-| Live Discord fetch window | as of the original reply (createdBefore bound) | `MessageContextBuilder.test.ts:1125` and `DiscordChannelFetcher.test.ts:1016` (unit tests with the seam mocked; no createdBefore test exists in the fetcher test file) |
+| Live Discord fetch window | as of the original reply (createdBefore bound) | `MessageContextBuilder.test.ts:1125` and `DiscordChannelFetcher.test.ts:1016` pin the `before` id bound only, as unit tests with the seam mocked; the createdBefore time bound is unpinned; real-chain: GAP (TASK-1700) |
 | Sync delete pass | bounded by the anchor; absence beyond the window is not delete evidence | `ConversationSyncService.component.test.ts:671` |
 | Max-age cutoff | anchored to the original reply | GAP (TASK-1698) |
 | STM context epoch | the epoch in force at the original reply | GAP (TASK-1698) |
@@ -64,7 +64,7 @@ Reroll
 | Turn text answered | the stored trigger content | GAP (TASK-1699) |
 | Memory createdAt | consistent with the committed row createdAt | GAP (TASK-1700) |
 | Sync edit pass under reroll | does not rewrite the new reply | GAP (TASK-1700) |
-| Duplicate detection and usage rows | owner product call | GAP (TASK-1700) |
+| Duplicate detection and usage rows | owner product call | GAP (TASK-1704) |
 
 Edit Response
 
@@ -86,7 +86,7 @@ Chime In
 | Dedup key | distinguishes incognito | GAP (TASK-1700) |
 | STM epoch with incognito:false | retained | GAP (TASK-1700) |
 | Unanchored delete pass | bounded | GAP (TASK-1700) |
-| Tag fan-out | owner product call | GAP (TASK-1700) |
+| Tag fan-out | owner product call | GAP (TASK-1703) |
 
 Edit Character
 
@@ -101,7 +101,7 @@ Edit Character
 | displayName when omitted | unchanged, not overwritten with name | GAP (TASK-1700) |
 | isPublic in the update schema | applied or rejected, not dropped | GAP (TASK-1700) |
 
-Acceptance clause "the TASK-1603 fix PR is the first to carry a mode contract" cannot be met as written. The 1603 fix (26d14bad8) shipped inside release PR #2838 as a hotfix. The adjacent feature PR #2837 carries a sync-anchor table, not a §5 mode contract. The Reroll table below stands in as the first full contract. The next PR that adds a mode is the first to carry one under the new rule.
+Acceptance clause "the TASK-1603 fix PR is the first to carry a mode contract" cannot be met as written. The 1603 fix (26d14bad8) shipped inside release PR #2838 as a hotfix. The adjacent feature PR #2837 carries a sync-anchor table, not a §5 mode contract. The Reroll retro table above stands in as the first full contract. The next PR that adds a mode is the first to carry one under the new rule.
 
 Item 5 (doc-114 e2e backstop) is deferred. The handler-level e2e for these four flows is a "Later unit" in doc-114. It is blocked on the https-only origin check in getConfig (discordInstanceOrigin.ts) against the http harness. DB side effects remain unverified, because that tier observes the Discord API surface only. Promote when: doc-114 schedules its handler-level unit. That unit then needs a DB observation path for a 1603-shaped check.
 
