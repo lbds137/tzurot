@@ -1,7 +1,7 @@
 ---
 name: tzurot-git-workflow
 description: 'Git workflow procedures. Invoke with /tzurot-git-workflow for commit, PR, and release procedures.'
-lastUpdated: '2026-12-02'
+lastUpdated: '2026-12-06'
 ---
 
 # Git Workflow Procedures
@@ -85,6 +85,11 @@ Every unit's PR records its lane, dispatch or inline (`/tzurot-orchestration`
 § Dispatch lane): the PR body's Verification section carries the durable lane
 line — which lane the unit's edits took, the one-line reason, and which
 fallback or exception applied.
+
+A PR that adds a mode, flag or entry point to an existing pipeline carries a
+`## Mode contract` section: the table from `02-code-standards.md` § A New Mode
+Into an Existing Pipeline Needs a Mode Contract, every row with its pinning
+test or named as a gap.
 
 Every count or enumeration in a PR or commit body is derived from the final head, against the ref, right before `gh pr create` or `pnpm ops gh:pr-edit`.
 The PR body is a file written with Write and changed with Edit, then passed with `--body-file`, so a later round edits the same text rather than retyping it.
