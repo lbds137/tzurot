@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -70,5 +70,18 @@ describe('liveStrykerConcurrency', () => {
     expect(log).toHaveBeenCalledTimes(1);
     expect(log.mock.calls[0]?.[0]).toContain('stryker');
     expect(concurrency).toBe(4);
+  });
+
+  it('reads the .env layer from the rootDir argument, not the process cwd', () => {
+    const dir = makeDir();
+    writeFileSync(join(dir, '.env'), 'RESOURCE_PROFILE=full\n');
+    vi.stubEnv('RESOURCE_PROFILE', undefined);
+    vi.stubEnv('LOW_RESOURCE_MODE', undefined);
+    vi.stubEnv('CI', undefined);
+    vi.stubEnv('STRYKER_CONCURRENCY', undefined);
+    const log = vi.fn<(line: string) => void>();
+    const concurrency = liveStrykerConcurrency(dir, log);
+    expect(concurrency).toBe(4);
+    expect(log.mock.calls[0]?.[0]).toContain('full');
   });
 });
