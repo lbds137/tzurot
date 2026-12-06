@@ -99,14 +99,22 @@ cannot see a stage running under the wrong one.
 - **Mode contract** — the spec and the PR body carry a table with one row per
   mode-sensitive input the pipeline reads or side effect it has (fetch
   windows, DB hydration, sync / reconcile / delete passes, memory, cache,
-  usage rows): `Input or effect | Required semantics in the new mode |
-Pinning test`. A reconcile or delete pass always gets a row; a row with no
-  test is a known gap the PR names.
+  usage rows), including stages the diff leaves unchanged. Columns:
+  `Input or effect`, `Required semantics in the new mode`, `Pinning test`. A
+  reconcile or delete pass always gets a row: absence from a read is evidence
+  for a delete only when that read is complete and authoritative for the
+  scope. A row with no test is marked `GAP`, filed in the tracker, and named
+  in the PR.
 - **Real-chain test** — at least one per new mode, running the real stages
   with only external boundaries faked (Discord, the model client; Prisma via
-  PGLite), shown red under a recorded mutation (Core Principle 9).
+  PGLite, or real Postgres when the invariant depends on production SQL,
+  constraints or transactions). It goes red at the assertion guarding a
+  mutated row, not at setup, and green after the revert, with the mutation
+  recorded in the PR (Core Principle 9). The default mode stays pinned.
+- **Reviewing** — no table, or a mode-sensitive input or side effect with no
+  row (touched by the diff or not), is a finding.
 
-Canonical form, including the reviewer check: `seyag:testing-discipline` §5.
+Canonical form: `seyag:testing-discipline` §5.
 
 ## TypeScript Strict Rules
 
