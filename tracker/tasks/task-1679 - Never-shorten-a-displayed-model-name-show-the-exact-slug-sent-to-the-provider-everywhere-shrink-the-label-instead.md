@@ -3,11 +3,10 @@ id: TASK-1679
 title: >-
   Never shorten a displayed model name: show the exact slug sent to the provider
   everywhere, shrink the label instead
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-06T09:49:15Z'
-updated_date: '2026-12-06T16:53:28Z'
+updated_date: '2026-12-06T23:37:34Z'
 labels:
   - area:bot-client
   - size:M
