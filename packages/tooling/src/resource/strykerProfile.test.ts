@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { UsageError } from '../utils/errors.js';
 import { liveStrykerConcurrency, resolveStrykerConcurrency } from './strykerProfile.js';
@@ -83,5 +84,49 @@ describe('liveStrykerConcurrency', () => {
     const concurrency = liveStrykerConcurrency(dir, log);
     expect(concurrency).toBe(4);
     expect(log.mock.calls[0]?.[0]).toContain('full');
+  });
+});
+
+describe('liveStrykerConcurrency default log', () => {
+  it('writes one profile line to process.stderr when no log is passed', () => {
+    vi.stubEnv('RESOURCE_PROFILE', 'full');
+    vi.stubEnv('STRYKER_CONCURRENCY', undefined);
+    const write = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      liveStrykerConcurrency(makeDir());
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(String(write.mock.calls[0]?.[0])).toMatch(/^resource profile: /);
+    } finally {
+      write.mockRestore();
+    }
+  });
+});
+
+describe('stryker config guard', () => {
+  const REPO_ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
+
+  function strykerConfigs(): string[] {
+    const found: string[] = [];
+    for (const top of ['packages', 'services']) {
+      const dir = join(REPO_ROOT, top);
+      if (!existsSync(dir)) continue;
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        const config = join(dir, entry.name, 'stryker.config.mjs');
+        if (existsSync(config)) found.push(config);
+      }
+    }
+    return found;
+  }
+
+  it('every stryker config routes its concurrency through liveStrykerConcurrency', () => {
+    const configs = strykerConfigs();
+    // Positive control: the glob must find the configs, or the empty offender
+    // list below would pass vacuously.
+    expect(configs.length).toBeGreaterThan(0);
+    const offenders = configs
+      .filter(config => !readFileSync(config, 'utf-8').includes('liveStrykerConcurrency('))
+      .map(config => relative(REPO_ROOT, config));
+    expect(offenders).toEqual([]);
   });
 });
