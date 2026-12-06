@@ -8,9 +8,16 @@
  * default) that exceed what the model can actually hold.
  */
 
-import { getZaiCodingPlanContextLength, AIProvider } from '@tzurot/common-types/constants/ai';
+import {
+  AI_DEFAULTS,
+  getZaiCodingPlanContextLength,
+  AIProvider,
+} from '@tzurot/common-types/constants/ai';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
-import { clampContextWindow } from '@tzurot/common-types/utils/contextWindowCap';
+import {
+  clampContextWindow,
+  isUsableContextWindow,
+} from '@tzurot/common-types/utils/contextWindowCap';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { checkModelContextLength } from '../redis.js';
 
@@ -72,14 +79,39 @@ export async function resolveEffectiveContextWindow(
   personality: LoadedPersonality,
   effectiveProvider?: AIProvider
 ): Promise<number> {
-  const configured = personality.contextWindowTokens;
+  const rawConfigured = personality.contextWindowTokens;
+  // A missing or invalid window would otherwise reach clampContextWindow and
+  // produce NaN (Math.min with undefined), zeroing the memory budget. Fall back
+  // to the system default and still clamp it against the model's limit below.
+  if (!isUsableContextWindow(rawConfigured)) {
+    logger.warn(
+      {
+        personalityId: personality.id,
+        model: personality.model,
+        configured: rawConfigured,
+        defaultContextWindowTokens: AI_DEFAULTS.CONTEXT_WINDOW_TOKENS,
+        effectiveProvider,
+      },
+      'Context window missing or invalid; using default'
+    );
+  }
+  const configured = isUsableContextWindow(rawConfigured)
+    ? rawConfigured
+    : AI_DEFAULTS.CONTEXT_WINDOW_TOKENS;
   const modelContextLength = await resolveModelContextLength(personality.model, effectiveProvider);
   const effective = clampContextWindow(configured, modelContextLength);
   if (effective < configured) {
     // warn, not info: this fires on every generation until the stored config
     // is corrected — it's a persistent misconfiguration signal, not routine flow
     logger.warn(
-      { model: personality.model, configured, modelContextLength, effective, effectiveProvider },
+      {
+        personalityId: personality.id,
+        model: personality.model,
+        configured,
+        modelContextLength,
+        effective,
+        effectiveProvider,
+      },
       'Clamped context window to model limit'
     );
   }

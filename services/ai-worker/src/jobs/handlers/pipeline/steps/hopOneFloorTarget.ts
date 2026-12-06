@@ -83,9 +83,10 @@ export function credentialsFromAuth(auth: {
  *   `hopOneFloorTarget.test.ts` › "returns the paid floor when nothing
  *   excludes it" and › "D10 firewall".
  * - **Which doom-cache bucket** — `opts.keyProvenance` via `authCacheKeyId`:
- *   any provenance other than `'user'` is checked under the system bucket, a
- *   `'user'` key under its own `user:<id>` bucket (for a present key) —
- *   the same identity
+ *   any provenance other than `'user'` is checked under the system bucket. A
+ *   `'user'` key is checked under its own `user:<id>` bucket, but an absent or
+ *   empty key falls back to the system bucket, and an empty `userId` (with a
+ *   present key) yields `''`. This is the same identity
  *   `quotaFallbackRunner` hands `selectQuotaFallbackTarget`. Pinned by
  *   `hopOneFloorTarget.test.ts` › "D10 firewall" (system provenance with
  *   `isGuestMode` both true and false), `quotaFallbackRunner.test.ts` ›
