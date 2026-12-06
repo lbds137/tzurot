@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AI_DEFAULTS, AIProvider } from '@tzurot/common-types/constants/ai';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { resolveEffectiveContextWindow } from './contextWindowResolver.js';
+import { applyConfigToPersonality } from './quotaFallback.js';
 import { checkModelContextLength } from '../redis.js';
 
 vi.mock('../redis.js', () => ({
@@ -132,6 +133,38 @@ describe('resolveEffectiveContextWindow', () => {
     const result = await resolveEffectiveContextWindow(
       personality({ contextWindowTokens: undefined })
     );
+
+    expect(result).toBe(AI_DEFAULTS.CONTEXT_WINDOW_TOKENS);
+  });
+
+  it('warns with the personality id when the configured window is clamped to the model limit', async () => {
+    vi.mocked(checkModelContextLength).mockResolvedValue(32768); // cap = 24576
+
+    await resolveEffectiveContextWindow(personality({ contextWindowTokens: 32768 }));
+
+    expect(mockLoggerWarn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        personalityId: 'test-personality-id',
+        model: 'test/model',
+        configured: 32768,
+        modelContextLength: 32768,
+        effective: 24576,
+      }),
+      'Clamped context window to model limit'
+    );
+  });
+
+  it('caps a floor retarget with no window at the default, even when the preset window is 200000', async () => {
+    // The floor config carries no window and the catalog has no cap for the
+    // target, so the window the resolver sees is the one applyConfigToPersonality
+    // hands it. Without that cap the 200000 preset would reach the resolver raw.
+    vi.mocked(checkModelContextLength).mockResolvedValue(null);
+
+    const retargeted = applyConfigToPersonality(
+      personality({ model: 'test/preset', contextWindowTokens: 200000 }),
+      { model: 'floor/model:free' }
+    );
+    const result = await resolveEffectiveContextWindow(retargeted);
 
     expect(result).toBe(AI_DEFAULTS.CONTEXT_WINDOW_TOKENS);
   });

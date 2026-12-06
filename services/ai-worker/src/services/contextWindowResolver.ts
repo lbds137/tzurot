@@ -104,7 +104,14 @@ export async function resolveEffectiveContextWindow(
     // warn, not info: this fires on every generation until the stored config
     // is corrected — it's a persistent misconfiguration signal, not routine flow
     logger.warn(
-      { model: personality.model, configured, modelContextLength, effective, effectiveProvider },
+      {
+        personalityId: personality.id,
+        model: personality.model,
+        configured,
+        modelContextLength,
+        effective,
+        effectiveProvider,
+      },
       'Clamped context window to model limit'
     );
   }

@@ -465,9 +465,14 @@ type LlmOverrideSource = Readonly<Partial<Record<LlmConfigOverrideKey, unknown>>
  *   key absent from `primary` CLEARS `target`'s value (quota fallback: the
  *   fallback config replaces the preset wholesale; the preset's sampling
  *   params must not survive onto the fallback model). The exception is
- *   `contextWindowTokens`: it is the required input budget, not a sampling
- *   param, so an unusable or absent value keeps `target`'s window. Clearing
- *   it left the window undefined and made the memory budget NaN.
+ *   `contextWindowTokens`: an absent or unusable value keeps `target`'s window.
+ *   It is the one required key whose absence is not a valid "use the provider
+ *   default" (other required keys such as `temperature` are cleared to
+ *   `undefined`, and consumers fall back to provider defaults). Clearing it
+ *   left the window undefined and made the memory budget NaN. Callers that
+ *   retarget the model apply their own window cap afterwards (`applyConfigToPersonality`
+ *   in `quotaFallback.ts`), so "keeps `target`'s window" is not the final value
+ *   on a floor retarget.
  *
  * Mutates and returns `target` (every call site builds `target` fresh).
  */
