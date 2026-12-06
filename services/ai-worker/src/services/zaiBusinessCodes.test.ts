@@ -8,13 +8,43 @@ import { RetryError } from '../utils/retry.js';
 import { classifyZaiBusinessError, reactToZaiFreeTierFailure } from './zaiBusinessCodes.js';
 import type { ZaiPlanMeter } from './ZaiPlanMeter.js';
 
+const mockLogger = vi.hoisted(() => ({
+  info: vi.fn(),
+  debug: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
+}));
+
 vi.mock('@tzurot/common-types/utils/logger', () => ({
-  createLogger: () => ({ info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() }),
+  createLogger: () => mockLogger,
 }));
 
 function zaiError(code: number): Error {
-  // The OpenAI client folds the JSON body into the error message.
+  // Message-shape fallback: the body folded into the message text (unverified as a real z.ai framing).
   return new Error(`429 {"error":{"code":"${code}","message":"limit"}}`);
+}
+
+/**
+ * Mirrors the openai SDK's APIError (core/error.js, openai 7.62.0). `body` is
+ * the response's inner `error` object, which is what `generate()` passes in:
+ * `.error` holds that object, and `.code` is set from its `code` field. The
+ * message is `${status} ${body.message}` when the inner object has a string
+ * `message`; the full body is not folded in. The real class is not importable
+ * here because `openai` is not a direct dependency of @tzurot/ai-worker.
+ */
+class SdkShapeApiError extends Error {
+  readonly code: unknown;
+  readonly error: unknown;
+
+  constructor(status: number, body: { code?: unknown; message: string }) {
+    super(`${status} ${body.message}`);
+    this.code = body.code;
+    this.error = body;
+  }
+}
+
+function sdkRateLimitError(code: unknown, message = 'Usage limit reached'): SdkShapeApiError {
+  return new SdkShapeApiError(429, { code, message });
 }
 
 function redisStub(): Redis {
@@ -59,6 +89,20 @@ describe('classifyZaiBusinessError', () => {
     expect(classifyZaiBusinessError('not even an error')).toBeNull();
   });
 
+  it.each([
+    ['a Node-style Error code', Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })],
+    [
+      'a Node-style Error code wrapped as RetryError lastError',
+      new RetryError(
+        'failed',
+        3,
+        Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })
+      ),
+    ],
+  ])('returns null for %s', (_label, error) => {
+    expect(classifyZaiBusinessError(error)).toBeNull();
+  });
+
   it('does not false-match bare numbers outside a code field', () => {
     expect(classifyZaiBusinessError(new Error('took 1308 ms and failed'))).toBeNull();
   });
@@ -96,12 +140,128 @@ describe('classifyZaiBusinessError', () => {
     second.cause = first;
     expect(classifyZaiBusinessError(first)).toBeNull();
   });
+
+  it('precedence: an outer busy code does not hide an inner window-exhausted code', () => {
+    const outer = new Error('{"code":"1302"}');
+    outer.cause = sdkRateLimitError(1308);
+    expect(classifyZaiBusinessError(outer)).toBe('window-exhausted');
+  });
+
+  it('precedence: an outer window-exhausted code does not hide an inner account-problem code', () => {
+    const outer = new Error('{"code":"1308"}');
+    outer.cause = sdkRateLimitError(1113);
+    expect(classifyZaiBusinessError(outer)).toBe('account-problem');
+  });
+
+  it('same-link precedence: a busy message code does not hide a window-exhausted code later in the same message', () => {
+    expect(classifyZaiBusinessError(new Error('{"code":"1302"} ... {"code":"1308"}'))).toBe(
+      'window-exhausted'
+    );
+  });
+
+  it('classifies a plain object carrying a numeric code (not an Error)', () => {
+    expect(classifyZaiBusinessError({ code: 1308 })).toBe('window-exhausted');
+  });
+
+  it('classifies a RetryError whose lastError is a string body', () => {
+    expect(classifyZaiBusinessError(new RetryError('x', 3, '429 {"code":"1308"}'))).toBe(
+      'window-exhausted'
+    );
+  });
+});
+
+describe('classifyZaiBusinessError on SDK-shaped errors', () => {
+  it('(a) reads the code from .code on a bare SDK-shape error with no code in the message', () => {
+    const err = sdkRateLimitError(1308);
+    expect(err.message).not.toContain('"code":');
+    expect(classifyZaiBusinessError(err)).toBe('window-exhausted');
+  });
+
+  it('(b) classifies the same SDK-shape error wrapped in a RetryError', () => {
+    const wrapped = new RetryError('op failed after 3 attempts', 3, sdkRateLimitError(1308));
+    expect(classifyZaiBusinessError(wrapped)).toBe('window-exhausted');
+  });
+
+  it('(c) reads a numeric code from .error.code when the top-level code is absent', () => {
+    const err = Object.assign(new Error('429 Account in arrears'), { error: { code: 1113 } });
+    expect(classifyZaiBusinessError(err)).toBe('account-problem');
+  });
+
+  it('(c) reads a numeric code 1113 from the SDK shape', () => {
+    expect(classifyZaiBusinessError(sdkRateLimitError(1113, 'Account in arrears'))).toBe(
+      'account-problem'
+    );
+  });
+
+  it('same-link precedence: a busy .code does not hide a window-exhausted .error.code on the same error', () => {
+    const err = Object.assign(new Error('429 Usage limit reached'), {
+      code: 1302,
+      error: { code: 1308 },
+    });
+    expect(classifyZaiBusinessError(err)).toBe('window-exhausted');
+  });
+
+  it('(d) an outer message code that maps to null does not shadow the inner SDK code', () => {
+    const outer = new Error('upstream failed {"code":9999}');
+    outer.cause = sdkRateLimitError(1308);
+    expect(classifyZaiBusinessError(outer)).toBe('window-exhausted');
+  });
+
+  it('(e) a 5-digit code field yields null and is not read by its prefix', () => {
+    const err = Object.assign(new Error('429 Usage limit reached'), { code: '13080' });
+    expect(classifyZaiBusinessError(err)).toBeNull();
+  });
+
+  it('an unclassified 4-digit code does not shadow a classifiable error.code on the same link', () => {
+    const err = Object.assign(new Error('429 Usage limit reached'), {
+      code: 9999,
+      error: { code: 1308 },
+    });
+    expect(classifyZaiBusinessError(err)).toBe('window-exhausted');
+  });
+
+  it('a non-4-digit string code does not hide a classifiable error.code (SDK-shape rate_limit_exceeded)', () => {
+    const err = Object.assign(new Error('429 Usage limit reached'), {
+      code: 'rate_limit_exceeded',
+      error: { code: 1308 },
+    });
+    expect(classifyZaiBusinessError(err)).toBe('window-exhausted');
+  });
+
+  it('reads the message fallback when .code is undefined and .error is a plain string', () => {
+    const err = Object.assign(new Error('429 {"code":"1308","message":"limit"}'), {
+      error: 'limit',
+    });
+    expect(classifyZaiBusinessError(err)).toBe('window-exhausted');
+  });
+
+  it('bounds the walk to MAX_UNWRAP_HOPS links', () => {
+    // Five links are read (the 5th carries the code); a 6th-link code is not reached.
+    let fifth: Error = sdkRateLimitError(1308);
+    for (let i = 0; i < 4; i++) {
+      const wrapper = new Error(`wrap ${i}`);
+      wrapper.cause = fifth;
+      fifth = wrapper;
+    }
+    expect(classifyZaiBusinessError(fifth)).toBe('window-exhausted');
+
+    let sixth: Error = sdkRateLimitError(1308);
+    for (let i = 0; i < 5; i++) {
+      const wrapper = new Error(`wrap ${i}`);
+      wrapper.cause = sixth;
+      sixth = wrapper;
+    }
+    expect(classifyZaiBusinessError(sixth)).toBeNull();
+  });
 });
 
 describe('reactToZaiFreeTierFailure', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-07-11T12:00:00Z'));
+    for (const logFn of Object.values(mockLogger)) {
+      logFn.mockClear();
+    }
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -116,16 +276,22 @@ describe('reactToZaiFreeTierFailure', () => {
     expect(vi.mocked(redis.set)).not.toHaveBeenCalled();
   });
 
-  it('content-refused (1301) is a no-op: no redis calls, bare or wrapped', async () => {
+  it('content-refused (1301) is a no-op: debug line only, no redis calls, bare or wrapped', async () => {
     const redis = redisStub();
 
     await reactToZaiFreeTierFailure(redis, meterWithReset(null), zaiError(1301));
+    expect(mockLogger.debug).toHaveBeenCalledWith(
+      { class: 'content-refused' },
+      'z.ai content refusal — no free-tier reaction'
+    );
+
     await reactToZaiFreeTierFailure(
       redis,
       meterWithReset(null),
       new RetryError('failed', 2, zaiError(1301))
     );
 
+    expect(mockLogger.debug).toHaveBeenCalledTimes(2);
     expect(vi.mocked(redis.set)).not.toHaveBeenCalled();
   });
 
@@ -159,6 +325,24 @@ describe('reactToZaiFreeTierFailure', () => {
     expect(vi.mocked(redis.set)).toHaveBeenCalledWith(
       ZAI_FREE_TIER_KILL_SWITCH_KEY,
       expect.any(String)
+    );
+  });
+
+  it('RetryError wrapping an SDK-shape 1308 sets the exhausted key', async () => {
+    const redis = redisStub();
+    const resetAt = new Date('2026-07-11T13:00:00Z');
+
+    await reactToZaiFreeTierFailure(
+      redis,
+      meterWithReset(resetAt),
+      new RetryError('op failed after 3 attempts', 3, sdkRateLimitError(1308))
+    );
+
+    expect(vi.mocked(redis.set)).toHaveBeenCalledWith(
+      ZAI_FREE_TIER_EXHAUSTED_KEY,
+      expect.any(String),
+      'EX',
+      3600
     );
   });
 
@@ -212,6 +396,61 @@ describe('reactToZaiFreeTierFailure', () => {
       'EX',
       8 * 60 * 60
     );
+  });
+
+  it('logs one structured info line for an unclassifiable failure (status + codeKind only)', async () => {
+    const redis = redisStub();
+    const unclassified = Object.assign(new Error('socket hang up with secret detail'), {
+      status: 503,
+      code: 'ECONNRESET',
+    });
+
+    await reactToZaiFreeTierFailure(redis, meterWithReset(null), unclassified);
+
+    expect(mockLogger.info).toHaveBeenCalledTimes(1);
+    expect(mockLogger.info).toHaveBeenCalledWith(
+      { status: 503, codeKind: 'other-string' },
+      'z.ai free-tier failure carried no business code'
+    );
+    expect(vi.mocked(redis.set)).not.toHaveBeenCalled();
+  });
+
+  it('logs codeKind none and the wrapped status when no link exposes a code field', async () => {
+    await reactToZaiFreeTierFailure(
+      redisStub(),
+      meterWithReset(null),
+      new RetryError('failed', 3, Object.assign(new Error('boom'), { status: 500 }))
+    );
+
+    expect(mockLogger.info).toHaveBeenCalledWith(
+      { status: 500, codeKind: 'none' },
+      'z.ai free-tier failure carried no business code'
+    );
+  });
+
+  it.each([
+    ['ECONNRESET', 'other-string'],
+    ['rate_limit_exceeded', 'other-string'],
+    [1999, 'four-digit'],
+    [42, 'other-number'],
+    [null, 'none'],
+  ])('logs codeKind for a non-classified code %j as %s', async (code, codeKind) => {
+    await reactToZaiFreeTierFailure(
+      redisStub(),
+      meterWithReset(null),
+      Object.assign(new Error('boom'), { code })
+    );
+
+    expect(mockLogger.info).toHaveBeenCalledWith(
+      { status: undefined, codeKind },
+      'z.ai free-tier failure carried no business code'
+    );
+  });
+
+  it('does not emit the no-business-code info line for a classified 1308', async () => {
+    await reactToZaiFreeTierFailure(redisStub(), meterWithReset(null), sdkRateLimitError(1308));
+
+    expect(mockLogger.info).not.toHaveBeenCalled();
   });
 
   it('fails soft when Redis is down (the degrade path is not disturbed)', async () => {
