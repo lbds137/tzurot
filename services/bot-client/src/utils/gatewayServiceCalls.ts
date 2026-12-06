@@ -458,7 +458,7 @@ interface TranscribeResult {
   provider?: SttProvider;
   /**
    * User's resolved `footerStyle` default. `'off'` ⇒ suppress the
-   * `-# Transcript: X` footer; any other value or `undefined` ⇒ render it.
+   * `-# via X` footer; any other value or `undefined` ⇒ render it.
    */
   footerStyle?: FooterStyle;
   metadata?: { processingTimeMs?: number };

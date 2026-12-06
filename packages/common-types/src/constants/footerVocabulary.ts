@@ -16,8 +16,7 @@ import { type QuotaFallbackCategoryValue } from './error.js';
 
 /**
  * The per-user / per-character footer style setting values.
- * - `compact` (default): mode tags render as emoji, the model name is
- *   truncated, reasons stay words.
+ * - `compact` (default): mode tags render as emoji, reasons stay words.
  * - `words`: every tag spelled out; the accessible form.
  * - `off`: the model line is suppressed; notice lines (fallback, failure,
  *   modes) still render, in the compact form.
@@ -111,7 +110,7 @@ export const FOOTER_FAILURE_ONLY_REASON = {
   unknown: 'unknown error',
 } as const;
 
-/** Word for a denied piggyback model, as in `Fallback: glm-5.3-flash unavailable`. */
+/** Word for a denied piggyback model, as in `Fallback: z-ai/glm-5.3-flash unavailable`. */
 export const FOOTER_UNAVAILABLE = 'unavailable';
 
 /** Prefix naming the z.ai route when a swap left it (`Fallback: z.ai rate limited`). */
@@ -122,12 +121,11 @@ export const FOOTER_BOTH_ROUTES_SUFFIX = ', both routes';
 
 /** Line labels. */
 export const FOOTER_LABELS = {
-  model: 'Model',
   mode: 'Mode',
   fallback: 'Fallback',
   failed: 'Failed',
   voice: 'Voice',
-  transcript: 'Transcript',
+  transcript: 'via',
 } as const;
 
 /** Every distinct reason phrase the footer can render, longest first (regex alternation order). */

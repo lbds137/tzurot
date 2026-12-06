@@ -484,7 +484,7 @@ describe('VoiceTranscriptionService', () => {
 
       // Single chunk → attribution appended to the only reply
       expect(message.reply).toHaveBeenCalledWith({
-        content: 'Hello there\n-# Transcript: [Mistral](<https://mistral.ai/news/voxtral>)',
+        content: 'Hello there\n-# via [Mistral](<https://mistral.ai/news/voxtral>)',
         allowedMentions: { parse: [], repliedUser: false },
       });
     });
@@ -561,7 +561,7 @@ describe('VoiceTranscriptionService', () => {
       await service.transcribe(message, false, false);
 
       expect(message.reply).toHaveBeenCalledWith({
-        content: 'Hello there\n-# Transcript: [Mistral](<https://mistral.ai/news/voxtral>)',
+        content: 'Hello there\n-# via [Mistral](<https://mistral.ai/news/voxtral>)',
         allowedMentions: { parse: [], repliedUser: false },
       });
     });
@@ -590,7 +590,7 @@ describe('VoiceTranscriptionService', () => {
       await service.transcribe(message, false, false);
 
       expect(message.reply).toHaveBeenCalledWith({
-        content: 'Hello there\n-# Transcript: [Mistral](<https://mistral.ai/news/voxtral>)',
+        content: 'Hello there\n-# via [Mistral](<https://mistral.ai/news/voxtral>)',
         allowedMentions: { parse: [], repliedUser: false },
       });
     });
@@ -696,9 +696,9 @@ describe('VoiceTranscriptionService', () => {
       const calls = (message.reply as ReturnType<typeof vi.fn>).mock.calls;
       expect(calls[0][0].content).toBe('x'.repeat(2000));
       expect(calls[1][0].content).toBe('x'.repeat(2000));
-      expect(calls[1][0].content).not.toContain('-# Transcript:');
+      expect(calls[1][0].content).not.toContain('-# via ');
       expect(calls[2][0].content).toBe(
-        '-# Transcript: [Self-hosted (Parakeet TDT)](<https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2>)'
+        '-# via [Self-hosted (Parakeet TDT)](<https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2>)'
       );
     });
 
@@ -732,11 +732,11 @@ describe('VoiceTranscriptionService', () => {
 
       // First chunk: raw, no attribution
       expect(calls[0][0].content).toBe('x'.repeat(2000));
-      expect(calls[0][0].content).not.toContain('-# Transcript:');
+      expect(calls[0][0].content).not.toContain('-# via ');
 
       // Last chunk: ends with the attribution line
       expect(calls[1][0].content).toBe(
-        `${'x'.repeat(1000)}\n-# Transcript: [Mistral](<https://mistral.ai/news/voxtral>)`
+        `${'x'.repeat(1000)}\n-# via [Mistral](<https://mistral.ai/news/voxtral>)`
       );
     });
 

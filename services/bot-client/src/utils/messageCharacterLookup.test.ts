@@ -35,8 +35,17 @@ describe('footerIsIncognito', () => {
   });
 
   it.each([
-    ['compact model line', '-# Model: [claude-haiku-4.5](<https://x.example/m>) · 🌱 👻'],
-    ['words model line', '-# Model: [claude-haiku-4.5](<https://x.example/m>) · incognito'],
+    [
+      'bare-link compact model line',
+      '-# [anthropic/claude-haiku-4.5](<https://x.example/m>) · 🌱 👻',
+    ],
+    [
+      'bare-link words model line',
+      '-# [anthropic/claude-haiku-4.5](<https://x.example/m>) · incognito',
+    ],
+    ['bare-link :free model line', '-# [google/gemma-3-27b:free](<https://x.example/m>) · 🆓 👻'],
+    ['legacy compact model line', '-# Model: [claude-haiku-4.5](<https://x.example/m>) · 🌱 👻'],
+    ['legacy words model line', '-# Model: [claude-haiku-4.5](<https://x.example/m>) · incognito'],
     ['mode-only line', '-# Mode: 👻'],
   ])('returns true for the incognito tag on a %s', (_label, footer) => {
     expect(footerIsIncognito(`Hello there!\n${footer}`)).toBe(true);

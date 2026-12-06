@@ -160,7 +160,7 @@ export class SnapshotFormatter {
       // `extractForwardedContentForPrompt`: that accessor reads only the FIRST
       // snapshot, while this runs once per snapshot in a multi-snapshot
       // forward. Same reason as every other prompt-bound site — a forward of
-      // one of our own replies would otherwise carry our `-# Model: …` markup
+      // one of our own replies would otherwise carry our `-# [<model>](<url>)` markup
       // into a `<quote type="forward">`.
       content: withSnapshotStickerDescriptions(snapshot, stripBotFooters(snapshot.content || '')),
       embeds: embedString,

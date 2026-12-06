@@ -145,16 +145,25 @@ describe('BOT_FOOTER_PATTERNS — legacy shapes still strip', () => {
     '-# Model: glm-5.4 → [z-ai/glm-5.3-flash](<https://example.com/m>) (rate limited) • via Z.AI Coding Plan → OpenRouter',
     '-# Model: openrouter/auto → [anthropic/claude-x](<https://example.com/r>) (routed) • via OpenRouter',
     '-# Model: [gpt-4](<https://example.com/m>) • via OpenRouter (no coding plan key)',
+    '-# Model: [claude-haiku-4.5](<https://openrouter.ai/anthropic/claude-haiku-4.5>) · 🆓',
     '-# 🆓 Using free model (no API key required)',
     '-# 📍 auto-response',
     '-# 🌱 Fresh Mode • Memories not being used',
     '-# 🔒 Focus Mode • LTM retrieval disabled',
     '-# 👻 Incognito Mode • Memories not being saved',
+    '-# Transcript: [Mistral](<https://mistral.ai/news/voxtral>)',
     '-# Transcribed by [Voxtral](<https://example.com/v>)',
     '-# `glm-5.3-flash` is temporarily unavailable, so a fallback free model answered.',
   ];
 
   it.each(LEGACY_LINES)('strips %s from the end of a reply', line => {
+    expect(stripBotFooters(`Hello world!\n${line}`)).toBe('Hello world!');
+  });
+
+  it.each([
+    '-# [z-ai/glm-5.3-flash](<https://openrouter.ai/z-ai/glm-5.3-flash>) · 🆓',
+    '-# via [Mistral](<https://mistral.ai/news/voxtral>)',
+  ])('strips current footer shape %s from the end of a reply', line => {
     expect(stripBotFooters(`Hello world!\n${line}`)).toBe('Hello world!');
   });
 

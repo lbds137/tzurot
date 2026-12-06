@@ -189,6 +189,22 @@ describe('extractTrailingFooter', () => {
 
     expect(extractTrailingFooter(`Reply\n${maximal}`)).toBe(`\n${maximal}`);
   });
+
+  it.each([
+    [
+      'bare-link model line',
+      '-# [anthropic/claude-haiku-4.5](<https://openrouter.ai/anthropic/claude-haiku-4.5>) · 🆓',
+    ],
+    [
+      'legacy Model: line',
+      '-# Model: [claude-haiku-4.5](<https://openrouter.ai/anthropic/claude-haiku-4.5>) · 🆓',
+    ],
+    ['current via transcript line', '-# via [Mistral](<https://mistral.ai/news/voxtral>)'],
+    ['legacy Transcript: line', '-# Transcript: [Mistral](<https://mistral.ai/news/voxtral>)'],
+  ])('extracts and strips %s', (_label, line) => {
+    expect(extractTrailingFooter(`Reply\n${line}`)).toBe(`\n${line}`);
+    expect(stripTrailingFooter(`Reply\n${line}`)).toBe('Reply');
+  });
 });
 
 describe('stripTrailingFooter', () => {

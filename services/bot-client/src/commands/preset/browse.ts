@@ -27,7 +27,6 @@ import { toInertCodeSpan } from '@tzurot/common-types/constants/discord';
 import { presetBrowseOptions } from '@tzurot/common-types/generated/commandOptions';
 import { type LlmConfigSummary } from '@tzurot/common-types/schemas/api/llm-config';
 import { createLogger } from '@tzurot/common-types/utils/logger';
-import { shortModelName } from '@tzurot/common-types/utils/modelNames';
 import type { DeferredCommandContext } from '../../utils/commandContext/types.js';
 import type { UserClient } from '@tzurot/clients';
 import { clientsFor } from '../../utils/gatewayClients.js';
@@ -131,11 +130,11 @@ function buildPresetBadges(preset: LlmConfigSummary, isGuestMode: boolean): stri
 
 /**
  * Build the description for a preset's select menu option.
- * Shows the short model name plus an "(requires API key)" hint when
+ * Shows the exact model slug plus an "(requires API key)" hint when
  * the user is in guest mode and the model isn't free.
  */
 function buildPresetDescription(preset: LlmConfigSummary, isGuestMode: boolean): string {
-  let description = shortModelName(preset.model);
+  let description = preset.model;
   if (isGuestMode && !isFreeTierEligibleModel(preset.model)) {
     description += ' (requires API key)';
   }
@@ -235,7 +234,7 @@ function buildBrowsePage(
           // Guest-mode dims paid presets — the one styling exception (§2.4).
           nameMarkup: dimmed ? `~~${safeName}~~` : undefined,
           // Preset ids are detail-view territory, not typed anywhere — no techId.
-          metadata: [toInertCodeSpan(shortModelName(preset.model))],
+          metadata: [toInertCodeSpan(preset.model)],
         };
       },
       empty: {

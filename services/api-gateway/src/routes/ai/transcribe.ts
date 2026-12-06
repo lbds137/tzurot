@@ -153,7 +153,7 @@ export const handleAiTranscribe = (deps: RouteDeps): RequestHandler => {
         );
 
         // Inject the user-default `footerStyle` into the result so the
-        // bot-client can gate the `-# Transcript: X` attribution line
+        // bot-client can gate the `-# via X` attribution line
         // without a separate roundtrip. Resolution runs in parallel with
         // the transcription job, so this adds zero latency on the hot path.
         const enrichedResult: AudioTranscriptionResult = {

@@ -307,7 +307,7 @@ describe('handleAutocomplete', () => {
       expect(stub.listUserLlmConfigs).toHaveBeenCalledWith();
       expect(mockInteraction.respond).toHaveBeenCalledWith([
         {
-          name: '🌐⭐ Claude Config · claude-sonnet-4',
+          name: '🌐⭐ Claude Config · anthropic/claude-sonnet-4',
           value: '00000000-0000-4000-8000-0000000000c1',
         },
       ]);
@@ -376,7 +376,7 @@ describe('handleAutocomplete', () => {
       await handleAutocomplete(mockInteraction);
 
       expect(mockInteraction.respond).toHaveBeenCalledWith([
-        { name: '🌐⭐ GPT Config · gpt-4', value: '00000000-0000-4000-8000-0000000000c2' },
+        { name: '🌐⭐ GPT Config · openai/gpt-4', value: '00000000-0000-4000-8000-0000000000c2' },
       ]);
     });
 
@@ -413,7 +413,7 @@ describe('handleAutocomplete', () => {
 
       expect(mockInteraction.respond).toHaveBeenCalledWith([
         {
-          name: '🌐⭐ Claude Config · claude-sonnet-4',
+          name: '🌐⭐ Claude Config · anthropic/claude-sonnet-4',
           value: '00000000-0000-4000-8000-0000000000c1',
         },
       ]);
@@ -472,7 +472,7 @@ describe('handleAutocomplete', () => {
       // New standardized format: [scopeBadge][statusBadges] name · metadata
       // Factory defaults isDefault to true, so we get the ⭐ badge
       expect(choices[0]).toEqual({
-        name: '🌐🆓⭐ Grok Free · grok-4.1-fast:free',
+        name: '🌐🆓⭐ Grok Free · x-ai/grok-4.1-fast:free',
         value: '00000000-0000-4000-8000-0000000000c2',
       });
       expect(choices[1]).toEqual({ name: '✨ Unlock All Models...', value: UNLOCK_MODELS_VALUE });
@@ -509,7 +509,7 @@ describe('handleAutocomplete', () => {
       // The piggyback preset + the upsell option
       expect(choices).toHaveLength(2);
       expect(choices[0].value).toBe('00000000-0000-4000-8000-0000000000c3');
-      expect(choices[0].name).toContain('GLM 5.3 Flash');
+      expect(choices[0].name).toContain('GLM 5.3 Flash · z-ai/glm-5.3-flash');
     });
 
     it('free-filters and upsells for a voice-ONLY (ElevenLabs) wallet', async () => {
