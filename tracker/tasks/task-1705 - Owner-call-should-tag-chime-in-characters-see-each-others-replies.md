@@ -1,5 +1,5 @@
 ---
-id: TASK-1703
+id: TASK-1705
 title: 'Owner call: should tag chime-in characters see each others replies'
 status: To Do
 assignee: []
@@ -10,7 +10,7 @@ labels:
   - state:owner
 dependencies: []
 priority: low
-ordinal: 1675000
+ordinal: 1677000
 ---
 
 ## Description
