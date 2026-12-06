@@ -62,6 +62,8 @@ jobs:
 
             Report every issue you find — do not pre-filter by severity; label severity instead and let the reader triage. Keep the review proportional to its findings (no padding), and if you write a summary or actionable-items section, it must enumerate EVERY actionable item from the body — a finding that appears only mid-body and not in the summary is a defect of the review.
 
+            If the PR adds a mode, flag or entry point to an existing pipeline, check for the mode-contract table (seyag:testing-discipline §5; repo rule: `.claude/rules/02-code-standards.md` § A New Mode Into an Existing Pipeline Needs a Mode Contract): no table, or a mode-sensitive input or side effect with no row, is a finding.
+
             Tests, lint, and type checks are verified by CI on this PR. Do NOT run `pnpm test`, `pnpm lint`, or any package script: those commands are outside your tool allowlist, and every attempt is a denied turn that should have gone into reading the diff and the test files. Assess test coverage by reading the tests, not by running them.
 
             Use `gh pr comment` with your Bash tool to leave your review as a comment on the PR.
