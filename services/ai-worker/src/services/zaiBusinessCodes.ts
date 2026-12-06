@@ -8,6 +8,7 @@
  *   exhausted 1308/1310/1316–1321   — the 5h or weekly window is spent;
  *                                     retrying before its reset is futile
  *   account   1113/1309             — arrears/disabled; NEVER retry into it
+ *   content-refused 1301 — per-request content-safety refusal; no free-tier reaction
  *
  * The generic `parseApiError` HTTP-status classification stays authoritative
  * for retry/fallback semantics (extraction's delay path deliberately treats
@@ -23,15 +24,20 @@ import {
   ZAI_FREE_TIER_EXHAUSTED_KEY,
 } from '@tzurot/common-types/constants/redis-keys';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { RetryError } from '../utils/retry.js';
 import type { ZaiPlanMeter } from './ZaiPlanMeter.js';
 
 const logger = createLogger('ZaiBusinessCodes');
 
-export type ZaiBusinessClass = 'busy' | 'window-exhausted' | 'account-problem';
+export type ZaiBusinessClass = 'busy' | 'window-exhausted' | 'account-problem' | 'content-refused';
 
 const BUSY_CODES = new Set([1302, 1305, 1313]);
 const WINDOW_EXHAUSTED_CODES = new Set([1308, 1310, 1316, 1317, 1318, 1319, 1320, 1321]);
 const ACCOUNT_PROBLEM_CODES = new Set([1113, 1309]);
+const CONTENT_REFUSED_CODES = new Set([1301]);
+
+/** Bound on how many links of the wrapper chain the classifier will read. */
+const MAX_UNWRAP_HOPS = 5;
 
 /** Fallback cooldown when neither the error nor the meter names a reset time. */
 const DEFAULT_EXHAUSTED_COOLDOWN_SECONDS = 30 * 60;
@@ -39,19 +45,64 @@ const DEFAULT_EXHAUSTED_COOLDOWN_SECONDS = 30 * 60;
 const MAX_EXHAUSTED_COOLDOWN_SECONDS = 8 * 60 * 60;
 
 /**
+ * The next link beneath an error: a RetryError's `lastError` (production
+ * errors arrive wrapped), otherwise an Error's standard `cause`.
+ */
+function unwrapOnce(error: unknown): unknown {
+  if (error instanceof RetryError) {
+    return error.lastError;
+  }
+  if (error instanceof Error) {
+    return error.cause;
+  }
+  return undefined;
+}
+
+/**
+ * Message of each link in the error's wrapper chain, outermost first. Walks
+ * at most MAX_UNWRAP_HOPS links; the Set guards against a cyclic `cause`.
+ */
+function chainMessages(error: unknown): string[] {
+  const messages: string[] = [];
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  while (
+    current !== undefined &&
+    current !== null &&
+    !seen.has(current) &&
+    messages.length < MAX_UNWRAP_HOPS
+  ) {
+    seen.add(current);
+    if (current instanceof Error) {
+      messages.push(current.message);
+    } else if (typeof current === 'string') {
+      messages.push(current);
+    }
+    current = unwrapOnce(current);
+  }
+  return messages;
+}
+
+/**
  * Extract z.ai's business `code` from an error whose message carries the
  * response body (the LangChain/OpenAI client folds the JSON body into the
- * error message). Anchored to the `"code":` field shape so unrelated numbers
- * can't false-match, with a digit boundary so a future longer code is
- * IGNORED (null → no reaction) rather than misread by its 4-digit prefix.
+ * error message). Unwraps RetryError.lastError and the Error.cause chain,
+ * trying each link's message outermost first; the first code match decides.
+ * Anchored to the `"code":` field shape so unrelated numbers can't
+ * false-match, with a digit boundary so a future longer code is IGNORED
+ * (null → no reaction) rather than misread by its 4-digit prefix.
  */
 export function classifyZaiBusinessError(error: unknown): ZaiBusinessClass | null {
-  const message = error instanceof Error ? error.message : String(error);
-  const match = /"code"\s*:\s*"?(\d{4})(?!\d)"?/.exec(message);
-  if (match === null) {
-    return null;
+  for (const message of chainMessages(error)) {
+    const match = /"code"\s*:\s*"?(\d{4})(?!\d)"?/.exec(message);
+    if (match !== null) {
+      return classifyCode(Number(match[1]));
+    }
   }
-  const code = Number(match[1]);
+  return null;
+}
+
+function classifyCode(code: number): ZaiBusinessClass | null {
   if (BUSY_CODES.has(code)) {
     return 'busy';
   }
@@ -60,6 +111,9 @@ export function classifyZaiBusinessError(error: unknown): ZaiBusinessClass | nul
   }
   if (ACCOUNT_PROBLEM_CODES.has(code)) {
     return 'account-problem';
+  }
+  if (CONTENT_REFUSED_CODES.has(code)) {
+    return 'content-refused';
   }
   return null;
 }
@@ -78,7 +132,7 @@ export async function reactToZaiFreeTierFailure(
   error: unknown
 ): Promise<void> {
   const businessClass = classifyZaiBusinessError(error);
-  if (businessClass === null || businessClass === 'busy') {
+  if (businessClass === null || businessClass === 'busy' || businessClass === 'content-refused') {
     return;
   }
   try {
