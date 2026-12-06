@@ -89,6 +89,20 @@ describe('classifyZaiBusinessError', () => {
     expect(classifyZaiBusinessError('not even an error')).toBeNull();
   });
 
+  it.each([
+    ['a Node-style Error code', Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })],
+    [
+      'a Node-style Error code wrapped as RetryError lastError',
+      new RetryError(
+        'failed',
+        3,
+        Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })
+      ),
+    ],
+  ])('returns null for %s', (_label, error) => {
+    expect(classifyZaiBusinessError(error)).toBeNull();
+  });
+
   it('does not false-match bare numbers outside a code field', () => {
     expect(classifyZaiBusinessError(new Error('took 1308 ms and failed'))).toBeNull();
   });
@@ -382,6 +396,42 @@ describe('reactToZaiFreeTierFailure', () => {
       'EX',
       8 * 60 * 60
     );
+  });
+
+  it('logs one structured info line for an unclassifiable failure (status + hasCode only)', async () => {
+    const redis = redisStub();
+    const unclassified = Object.assign(new Error('socket hang up with secret detail'), {
+      status: 503,
+      code: 'ECONNRESET',
+    });
+
+    await reactToZaiFreeTierFailure(redis, meterWithReset(null), unclassified);
+
+    expect(mockLogger.info).toHaveBeenCalledTimes(1);
+    expect(mockLogger.info).toHaveBeenCalledWith(
+      { status: 503, hasCode: true },
+      'z.ai free-tier failure carried no business code'
+    );
+    expect(vi.mocked(redis.set)).not.toHaveBeenCalled();
+  });
+
+  it('logs hasCode false when no link exposes a code field', async () => {
+    await reactToZaiFreeTierFailure(
+      redisStub(),
+      meterWithReset(null),
+      new RetryError('failed', 3, Object.assign(new Error('boom'), { status: 500 }))
+    );
+
+    expect(mockLogger.info).toHaveBeenCalledWith(
+      { status: undefined, hasCode: false },
+      'z.ai free-tier failure carried no business code'
+    );
+  });
+
+  it('does not emit the no-business-code info line for a classified 1308', async () => {
+    await reactToZaiFreeTierFailure(redisStub(), meterWithReset(null), sdkRateLimitError(1308));
+
+    expect(mockLogger.info).not.toHaveBeenCalled();
   });
 
   it('fails soft when Redis is down (the degrade path is not disturbed)', async () => {
