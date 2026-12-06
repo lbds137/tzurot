@@ -8,6 +8,16 @@ vi.mock('../redis.js', () => ({
   checkModelContextLength: vi.fn().mockResolvedValue(null),
 }));
 
+const { mockLoggerWarn } = vi.hoisted(() => ({ mockLoggerWarn: vi.fn() }));
+vi.mock('@tzurot/common-types/utils/logger', () => ({
+  createLogger: () => ({
+    info: vi.fn(),
+    warn: mockLoggerWarn,
+    error: vi.fn(),
+    debug: vi.fn(),
+  }),
+}));
+
 const personality = (overrides?: Partial<LoadedPersonality>): LoadedPersonality =>
   ({
     model: 'test/model',
@@ -43,6 +53,24 @@ describe('resolveEffectiveContextWindow', () => {
     const result = await resolveEffectiveContextWindow(personality());
 
     expect(result).toBe(32768);
+  });
+
+  it('falls back to the default window when contextWindowTokens is missing, clamped to the model', async () => {
+    // AI_DEFAULTS.CONTEXT_WINDOW_TOKENS = 131072; a 200000 model caps at 50%.
+    vi.mocked(checkModelContextLength).mockResolvedValue(200000);
+    mockLoggerWarn.mockClear();
+
+    const result = await resolveEffectiveContextWindow(
+      personality({ contextWindowTokens: undefined })
+    );
+
+    expect(Number.isFinite(result)).toBe(true);
+    expect(result).toBeGreaterThan(0);
+    expect(result).toBe(100000);
+    expect(mockLoggerWarn).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'test/model', defaultContextWindowTokens: 131072 }),
+      'Context window missing or invalid; using default'
+    );
   });
 
   it('looks up the personality model id', async () => {

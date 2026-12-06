@@ -624,6 +624,39 @@ describe('applyConfigToPersonality', () => {
 
     expect(result.provider).toBe('openrouter');
   });
+
+  it('keeps the preset context window when the floor config does not set one', () => {
+    // The floor/retarget configs are synthesized with only {model, provider}.
+    // Clearing contextWindowTokens here left it undefined, which the later clamp
+    // turned into NaN and zeroed the memory budget.
+    const personality = {
+      id: 'p1',
+      name: 'Testy',
+      model: 'expensive/primary',
+      contextWindowTokens: 131072,
+    } as unknown as LoadedPersonality;
+
+    const result = applyConfigToPersonality(personality, { model: 'floor/model:free' });
+
+    expect(result.model).toBe('floor/model:free');
+    expect(result.contextWindowTokens).toBe(131072);
+  });
+
+  it('overrides the preset context window when the target config sets one', () => {
+    const personality = {
+      id: 'p1',
+      name: 'Testy',
+      model: 'expensive/primary',
+      contextWindowTokens: 131072,
+    } as unknown as LoadedPersonality;
+
+    const result = applyConfigToPersonality(personality, {
+      model: 'floor/model:free',
+      contextWindowTokens: 8192,
+    });
+
+    expect(result.contextWindowTokens).toBe(8192);
+  });
 });
 
 describe('classifyQuotaFailure', () => {

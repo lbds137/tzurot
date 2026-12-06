@@ -538,7 +538,7 @@ export function applyConfigToPersonality(
   // clearAbsent: the fallback config REPLACES the preset wholesale — a key it
   // doesn't set must clear the personality's value, not inherit it (the
   // preset's sampling params must not survive onto the fallback model).
-  return applyLlmOverrideParams(
+  const retargeted = applyLlmOverrideParams(
     {
       ...personality,
       model: config.model,
@@ -547,6 +547,15 @@ export function applyConfigToPersonality(
     config,
     { clearAbsent: true }
   );
+  // Exception to clearAbsent: contextWindowTokens is the input budget, not a
+  // sampling param, and the floor/retarget configs are synthesized with only
+  // {model, provider}. Clearing it leaves the window undefined, which
+  // clampContextWindow then turns into NaN. Keep the preset's window; the
+  // generation-time clamp caps it to the new model's limit.
+  if (typeof config.contextWindowTokens !== 'number') {
+    retargeted.contextWindowTokens = personality.contextWindowTokens;
+  }
+  return retargeted;
 }
 
 /** One structured audit line per fire — "why did I get this model" answerable from logs. */
