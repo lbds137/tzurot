@@ -100,7 +100,9 @@ function fourDigitCode(value: unknown): number | null {
  * for other errors that keep the raw inner object on `.error`. Only candidates
  * that are exactly four digits are kept, so a 5-digit `code` falls through to
  * the next source instead of being misread. The list may hold codes that map
- * to no class; the caller picks the first that does.
+ * to no class; those are skipped. The class is the highest-ranked (CLASS_RANK)
+ * among the codes that do classify, the same rule applied across links in
+ * classifyZaiBusinessError.
  */
 function codesOfLink(link: unknown): number[] {
   if (typeof link === 'string') {
@@ -133,21 +135,6 @@ function codesFromMessage(message: string): number[] {
 }
 
 /**
- * The first class one link's candidates classify to, in read order. A
- * candidate that maps to no class does not end the search: the next candidate
- * of the same link is tried before the walk moves on.
- */
-function classifyLink(link: unknown): ZaiBusinessClass | null {
-  for (const code of codesOfLink(link)) {
-    const businessClass = classifyCode(code);
-    if (businessClass !== null) {
-      return businessClass;
-    }
-  }
-  return null;
-}
-
-/**
  * Severity rank across classes. Durable plan-state signals (account problems,
  * window exhaustion) must outrank transient ones: a busy code on an outer
  * wrapper must not hide the exhausted or arrears code of the SDK error beneath
@@ -161,15 +148,49 @@ const CLASS_RANK: Record<ZaiBusinessClass, number> = {
 };
 
 /**
+ * The more severe (CLASS_RANK) of two classes; a null side yields the other.
+ * The one precedence rule, used within a link (classifyLink) and across links
+ * (classifyZaiBusinessError).
+ */
+function higherRankedClass(
+  a: ZaiBusinessClass | null,
+  b: ZaiBusinessClass | null
+): ZaiBusinessClass | null {
+  if (a === null) {
+    return b;
+  }
+  if (b === null) {
+    return a;
+  }
+  return CLASS_RANK[b] > CLASS_RANK[a] ? b : a;
+}
+
+/**
+ * The most severe class among one link's candidates (see codesOfLink), by
+ * CLASS_RANK. Every candidate is classified: a candidate that maps to no class
+ * is skipped, and an earlier lower-ranked candidate does not hide a later
+ * higher-ranked one. Null if no candidate classifies.
+ */
+function classifyLink(link: unknown): ZaiBusinessClass | null {
+  let best: ZaiBusinessClass | null = null;
+  for (const code of codesOfLink(link)) {
+    best = higherRankedClass(best, classifyCode(code));
+  }
+  return best;
+}
+
+/**
  * Classify a z.ai failure by its business code. Walks the wrapper chain
  * outermost first (RetryError.lastError, else Error.cause), at most
  * MAX_UNWRAP_HOPS links; that hop cap also bounds a cyclic `cause` chain. Each
- * link yields its candidate codes field-first (see codesOfLink), and the first
- * candidate that classifies is that link's class. Every link is read, and the
- * highest-ranked class found wins: account-problem > window-exhausted > busy >
- * content-refused (CLASS_RANK). The walk returns early only on account-problem,
- * since nothing outranks it. A link with no classifiable candidate does not end
- * the walk. Null if no candidate on any link classifies.
+ * link yields its candidate codes field-first (see codesOfLink), and the most
+ * severe class among them is that link's class (see classifyLink). Every link
+ * is read, and the highest-ranked class found wins: account-problem >
+ * window-exhausted > busy > content-refused (CLASS_RANK). The same
+ * higherRankedClass rule applies within a link and across links. The walk
+ * returns early only on account-problem, since nothing outranks it. A link with
+ * no classifiable candidate does not end the walk. Null if no candidate on any
+ * link classifies.
  *
  * Ranking is by severity, not by position, so an outer wrapper's transient code
  * cannot hide an inner durable plan-state code.
@@ -187,9 +208,7 @@ export function classifyZaiBusinessError(error: unknown): ZaiBusinessClass | nul
     if (businessClass === ACCOUNT_PROBLEM_CLASS) {
       return businessClass;
     }
-    if (businessClass !== null && (best === null || CLASS_RANK[businessClass] > CLASS_RANK[best])) {
-      best = businessClass;
-    }
+    best = higherRankedClass(best, businessClass);
     current = unwrapOnce(current);
   }
   return best;

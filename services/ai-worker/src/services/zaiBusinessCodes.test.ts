@@ -139,6 +139,12 @@ describe('classifyZaiBusinessError', () => {
     expect(classifyZaiBusinessError(outer)).toBe('account-problem');
   });
 
+  it('same-link precedence: a busy message code does not hide a window-exhausted code later in the same message', () => {
+    expect(classifyZaiBusinessError(new Error('{"code":"1302"} ... {"code":"1308"}'))).toBe(
+      'window-exhausted'
+    );
+  });
+
   it('classifies a plain object carrying a numeric code (not an Error)', () => {
     expect(classifyZaiBusinessError({ code: 1308 })).toBe('window-exhausted');
   });
@@ -171,6 +177,14 @@ describe('classifyZaiBusinessError on SDK-shaped errors', () => {
     expect(classifyZaiBusinessError(sdkRateLimitError(1113, 'Account in arrears'))).toBe(
       'account-problem'
     );
+  });
+
+  it('same-link precedence: a busy .code does not hide a window-exhausted .error.code on the same error', () => {
+    const err = Object.assign(new Error('429 Usage limit reached'), {
+      code: 1302,
+      error: { code: 1308 },
+    });
+    expect(classifyZaiBusinessError(err)).toBe('window-exhausted');
   });
 
   it('(d) an outer message code that maps to null does not shadow the inner SDK code', () => {
@@ -231,7 +245,9 @@ describe('reactToZaiFreeTierFailure', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-07-11T12:00:00Z'));
-    mockLogger.debug.mockClear();
+    for (const logFn of Object.values(mockLogger)) {
+      logFn.mockClear();
+    }
   });
   afterEach(() => {
     vi.useRealTimers();
