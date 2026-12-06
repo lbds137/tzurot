@@ -20,6 +20,7 @@ vi.mock('@tzurot/common-types/utils/logger', () => ({
 
 const personality = (overrides?: Partial<LoadedPersonality>): LoadedPersonality =>
   ({
+    id: 'test-personality-id',
     model: 'test/model',
     contextWindowTokens: 32768,
     ...overrides,
@@ -69,6 +70,7 @@ describe('resolveEffectiveContextWindow', () => {
     expect(result).toBe(100000);
     expect(mockLoggerWarn).toHaveBeenCalledWith(
       expect.objectContaining({
+        personalityId: 'test-personality-id',
         model: 'test/model',
         defaultContextWindowTokens: AI_DEFAULTS.CONTEXT_WINDOW_TOKENS,
       }),
@@ -91,6 +93,7 @@ describe('resolveEffectiveContextWindow', () => {
     expect(result).toBe(100000);
     expect(mockLoggerWarn).toHaveBeenCalledWith(
       expect.objectContaining({
+        personalityId: 'test-personality-id',
         model: 'test/model',
         defaultContextWindowTokens: AI_DEFAULTS.CONTEXT_WINDOW_TOKENS,
       }),

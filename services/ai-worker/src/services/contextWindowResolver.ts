@@ -14,7 +14,10 @@ import {
   AIProvider,
 } from '@tzurot/common-types/constants/ai';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
-import { clampContextWindow } from '@tzurot/common-types/utils/contextWindowCap';
+import {
+  clampContextWindow,
+  isUsableContextWindow,
+} from '@tzurot/common-types/utils/contextWindowCap';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { checkModelContextLength } from '../redis.js';
 
@@ -77,14 +80,13 @@ export async function resolveEffectiveContextWindow(
   effectiveProvider?: AIProvider
 ): Promise<number> {
   const rawConfigured = personality.contextWindowTokens;
-  const hasUsableConfigured =
-    typeof rawConfigured === 'number' && Number.isFinite(rawConfigured) && rawConfigured > 0;
   // A missing or invalid window would otherwise reach clampContextWindow and
   // produce NaN (Math.min with undefined), zeroing the memory budget. Fall back
   // to the system default and still clamp it against the model's limit below.
-  if (!hasUsableConfigured) {
+  if (!isUsableContextWindow(rawConfigured)) {
     logger.warn(
       {
+        personalityId: personality.id,
         model: personality.model,
         configured: rawConfigured,
         defaultContextWindowTokens: AI_DEFAULTS.CONTEXT_WINDOW_TOKENS,
@@ -93,7 +95,9 @@ export async function resolveEffectiveContextWindow(
       'Context window missing or invalid; using default'
     );
   }
-  const configured = hasUsableConfigured ? rawConfigured : AI_DEFAULTS.CONTEXT_WINDOW_TOKENS;
+  const configured = isUsableContextWindow(rawConfigured)
+    ? rawConfigured
+    : AI_DEFAULTS.CONTEXT_WINDOW_TOKENS;
   const modelContextLength = await resolveModelContextLength(personality.model, effectiveProvider);
   const effective = clampContextWindow(configured, modelContextLength);
   if (effective < configured) {

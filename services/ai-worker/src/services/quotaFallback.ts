@@ -25,7 +25,12 @@
  * model and must not leak onto the fallback.
  */
 
-import { AIProvider, isFreeModel, stripZaiPrefix } from '@tzurot/common-types/constants/ai';
+import {
+  AI_DEFAULTS,
+  AIProvider,
+  isFreeModel,
+  stripZaiPrefix,
+} from '@tzurot/common-types/constants/ai';
 import { getSystemSetting } from '@tzurot/common-types/services/SystemSettingsService';
 import { getFreeTextFloor } from './freeFloors.js';
 import {
@@ -34,6 +39,7 @@ import {
   type KEY_INVALID_CATEGORY,
 } from '@tzurot/common-types/constants/error';
 import { applyLlmOverrideParams } from '@tzurot/common-types/schemas/llmAdvancedParams';
+import { isUsableContextWindow } from '@tzurot/common-types/utils/contextWindowCap';
 import { type ResolvedLlmConfig } from '@tzurot/common-types/types/configResolution';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { createLogger } from '@tzurot/common-types/utils/logger';
@@ -551,19 +557,15 @@ export function applyConfigToPersonality(
     config,
     { clearAbsent: true }
   );
-  // Exception to clearAbsent: contextWindowTokens is the input budget, not a
-  // sampling param, and the floor/retarget configs are synthesized with only
-  // {model, provider}. Clearing it leaves the window undefined, which
-  // clampContextWindow then turns into NaN. Keep the preset's window unless the
-  // target sets a usable one (the same predicate resolveEffectiveContextWindow
-  // applies). The generation-time clamp caps it when the catalog reports a
-  // context length; for a model with no catalog length it is used as-is.
-  const hasUsableWindow =
-    typeof config.contextWindowTokens === 'number' &&
-    Number.isFinite(config.contextWindowTokens) &&
-    config.contextWindowTokens > 0;
-  if (!hasUsableWindow) {
-    retargeted.contextWindowTokens = personality.contextWindowTokens;
+  // contextWindowTokens is the input budget, not a sampling param, so
+  // clearAbsent keeps the preset's window whenever the target has no usable one
+  // (see applyLlmOverrideParams). The preset's window was tuned for the primary
+  // model, so a retarget with no window of its own is capped at the schema
+  // default rather than carried over unclamped; a target window is used as-is.
+  if (!isUsableContextWindow(config.contextWindowTokens)) {
+    retargeted.contextWindowTokens = isUsableContextWindow(personality.contextWindowTokens)
+      ? Math.min(personality.contextWindowTokens, AI_DEFAULTS.CONTEXT_WINDOW_TOKENS)
+      : AI_DEFAULTS.CONTEXT_WINDOW_TOKENS;
   }
   return retargeted;
 }
