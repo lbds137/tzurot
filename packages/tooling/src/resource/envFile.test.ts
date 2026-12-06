@@ -111,6 +111,16 @@ describe('readEnvFileValues', () => {
     expect(readEnvFileValues(sub)).toEqual({ RESOURCE_PROFILE: 'low', LOW_RESOURCE_MODE: '1' });
   });
 
+  it('a value that is only a comment reads as unset and falls back per key', () => {
+    const repo = makeDir();
+    const sub = join(repo, 'pkg');
+    mkdirSync(sub);
+    execFileSync('git', ['init', '--quiet', repo], { stdio: 'ignore' });
+    writeFileSync(join(repo, '.env'), 'RESOURCE_PROFILE=full\nLOW_RESOURCE_MODE=1\n');
+    writeFileSync(join(sub, '.env'), 'RESOURCE_PROFILE=  # c\n');
+    expect(readEnvFileValues(sub)).toEqual({ RESOURCE_PROFILE: 'full', LOW_RESOURCE_MODE: '1' });
+  });
+
   it('falls back per key when the local .env exists but carries the keys absent or empty', () => {
     const repo = makeDir();
     const sub = join(repo, 'pkg');
