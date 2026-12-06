@@ -478,7 +478,7 @@ describe('footerHasModeTag', () => {
   });
 
   it('does not match a mode word inside the model slug itself', () => {
-    const line = '-# [vendor/incognito](<https://x.example/m>) · 🌱';
+    const line = '-# [vendor/incognito](<https://openrouter.ai/vendor/incognito>) · 🌱';
     expect(footerHasModeTag(line, 'incognito')).toBe(false);
     expect(footerHasModeTag(line, 'fresh')).toBe(true);
   });

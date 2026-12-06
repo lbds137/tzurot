@@ -205,6 +205,20 @@ describe('extractTrailingFooter', () => {
     expect(extractTrailingFooter(`Reply\n${line}`)).toBe(`\n${line}`);
     expect(stripTrailingFooter(`Reply\n${line}`)).toBe('Reply');
   });
+
+  it('keeps a character-authored trailing subtext link to a non-model URL in the editable body', () => {
+    const content = 'Here is the answer.\n-# [source](<https://en.wikipedia.org/wiki/Example>)';
+
+    expect(extractTrailingFooter(content)).toBe('');
+    expect(stripTrailingFooter(content)).toBe(content);
+
+    const withModelFooter =
+      'Here is the answer.\n-# [anthropic/claude-haiku-4.5](<https://openrouter.ai/anthropic/claude-haiku-4.5>)';
+    expect(extractTrailingFooter(withModelFooter)).toBe(
+      '\n-# [anthropic/claude-haiku-4.5](<https://openrouter.ai/anthropic/claude-haiku-4.5>)'
+    );
+    expect(stripTrailingFooter(withModelFooter)).toBe('Here is the answer.');
+  });
 });
 
 describe('stripTrailingFooter', () => {

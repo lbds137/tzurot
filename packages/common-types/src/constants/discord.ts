@@ -7,9 +7,11 @@
 import {
   FOOTER_BOTH_ROUTES_SUFFIX,
   FOOTER_LABELS,
+  FOOTER_MODEL_URL_ORIGINS,
   FOOTER_MODE_TAGS,
   FOOTER_MODE_TAG_ORDER,
   FOOTER_SEPARATOR,
+  FOOTER_TRANSCRIPT_PREFIX,
   FOOTER_UNAVAILABLE,
   FOOTER_ZAI_ROUTE_PREFIX,
   escapeFooterRegex,
@@ -426,6 +428,9 @@ const LINE_END = '(?=\\r?\\n|$)';
 /** One mode tag, then more joined by the separator or (compact emoji) a space. */
 const MODE_TAG_RUN = `(?:${MODE_TAG_ALTERNATION})(?:(?:${escapeFooterRegex(FOOTER_SEPARATOR)}| )(?:${MODE_TAG_ALTERNATION}))*`;
 
+/** Known model-info URL origins for the bare-link arm of `BOT_FOOTER_PATTERNS.MODEL`. */
+const MODEL_URL_ORIGINS = FOOTER_MODEL_URL_ORIGINS.map(escapeFooterRegex).join('|');
+
 /**
  * Bot-added footer patterns for Discord messages.
  *
@@ -473,23 +478,27 @@ const MODE_TAG_RUN = `(?:${MODE_TAG_ALTERNATION})(?:(?:${escapeFooterRegex(FOOTE
 export const BOT_FOOTER_PATTERNS = {
   /**
    * Model line, plus any same-line tail. The current line is
-   * `[<served>](<url>) · <tags>`; legacy lines carried a `Model: ` label,
-   * used ` • ` before their tail, and could carry a `<from> → ` swap prefix
-   * or a ` (<reason>)` after the link. The tail is bounded to the footer line
-   * (`[^\n]+`).
+   * `[<served>](<url>) · <tags>` where `<url>` starts with one of
+   * {@link FOOTER_MODEL_URL_ORIGINS}; legacy lines carried a `Model: ` label
+   * (matching any URL), used ` • ` before their tail, and could carry a
+   * `<from> → ` swap prefix or a ` (<reason>)` after the link. The tail is
+   * bounded to the footer line (`[^\n]+`).
    *
    * ACCEPTED WIDENING, against this block's "match ONLY our bot-added footers"
-   * rule above: the bare-link current shape has no `Model: ` label, the
-   * optional legacy swap prefix is generic (`[^\n[]*→ `), and the tail is any
-   * text after ` · ` or ` • `, so a user line shaped like
-   * `-# [bar](<https://x>) · note` strips too. It still requires a Discord
-   * subtext prefix (`-# `) immediately followed by a well-formed angle-bracket
-   * markdown link `[text](<url>)` (or legacy `Model: ` + link), and the cost
-   * when it does fire is the author's own quoted text missing from what is fed
-   * back to the model, not any cross-user effect.
+   * rule above: both prompt-history stripping (`stripBotFooters`) AND Edit
+   * Response / Reroll footer splitting (`editResponse/footer.ts`) consume this
+   * pattern. Scoping the bare-link arm to {@link FOOTER_MODEL_URL_ORIGINS} keeps
+   * character-authored trailing subtext citations to unrelated hosts intact in
+   * both history and editable replies. The remaining widening is the generic tail
+   * after ` · ` or ` • `, the optional legacy swap prefix (`[^\n[]*→ `), and a
+   * user- or character-authored subtext link pointing at one of
+   * {@link FOOTER_MODEL_URL_ORIGINS} — the cost when it fires is the author's
+   * own line, not any cross-user effect.
    */
-  MODEL:
-    /(?:^|\n)-# (?:Model: (?:[^\n[]*→ )?)?\[[^\]]+\]\(<[^>]+>\)(?: \([^()\n]*\))?(?:(?: • | · )[^\n]+)?/g,
+  MODEL: new RegExp(
+    `(?:^|\\n)-# (?:Model: (?:[^\\n[]*→ )?\\[[^\\]]+\\]\\(<[^>]+>\\)|\\[[^\\]]+\\]\\(<(?:${MODEL_URL_ORIGINS})[^>]+>\\))(?: \\([^()\\n]*\\))?(?:(?: • | · )[^\\n]+)?`,
+    'g'
+  ),
   /** Mode-only line, shown when the model line is hidden: `Mode: 🌱 👻` / `Mode: fresh · incognito`. */
   MODE: new RegExp(`(?:^|\\n)-# ${FOOTER_LABELS.mode}: ${MODE_TAG_RUN}${LINE_END}`, 'g'),
   /**
@@ -515,7 +524,7 @@ export const BOT_FOOTER_PATTERNS = {
     'g'
   ),
   /** Transcription attribution: `via [<provider>](<url>)` (bot-client VoiceTranscriptionService). */
-  TRANSCRIPT: new RegExp(`(?:^|\\n)-# ${FOOTER_LABELS.transcript} \\[[^\\]]+\\]\\(<[^>]+>\\)`, 'g'),
+  TRANSCRIPT: new RegExp(`(?:^|\\n)-# ${FOOTER_TRANSCRIPT_PREFIX} \\[[^\\]]+\\]\\(<[^>]+>\\)`, 'g'),
   /** Legacy guest mode notice (replaced by the `free` tag). */
   GUEST_MODE: /(?:^|\n)-# 🆓 Using free model \(no API key required\)/g,
   /**

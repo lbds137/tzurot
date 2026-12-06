@@ -17,6 +17,7 @@ import {
   FOOTER_MODE_TAG_ORDER,
   FOOTER_MODE_TAGS,
   FOOTER_STYLES,
+  FOOTER_TRANSCRIPT_PREFIX,
   FOOTER_UNAVAILABLE,
   escapeFooterRegex,
   footerReasonPhrases,
@@ -50,12 +51,17 @@ describe('mode-tag tokens hold no whitespace', () => {
 });
 
 describe('raw-interpolated values are regex/line safe', () => {
-  // discord.ts interpolates ONLY the FOOTER_LABELS values and FOOTER_UNAVAILABLE
-  // raw into its strip-pattern RegExp sources; every other vocabulary value
-  // (mode words/emojis, reason phrases, separator, z.ai prefix, both-routes
-  // suffix) passes through escapeFooterRegex before joining, and
-  // FOOTER_ROUTE_TAGS never reaches a regex anywhere.
-  const RAW_VALUES = [...Object.values(FOOTER_LABELS), FOOTER_UNAVAILABLE];
+  // discord.ts interpolates ONLY the FOOTER_LABELS values,
+  // FOOTER_TRANSCRIPT_PREFIX, and FOOTER_UNAVAILABLE raw into its strip-pattern
+  // RegExp sources; every other vocabulary value (mode words/emojis, reason
+  // phrases, separator, z.ai prefix, both-routes suffix, model URL origins)
+  // passes through escapeFooterRegex before joining, and FOOTER_ROUTE_TAGS
+  // never reaches a regex anywhere.
+  const RAW_VALUES = [
+    ...Object.values(FOOTER_LABELS),
+    FOOTER_TRANSCRIPT_PREFIX,
+    FOOTER_UNAVAILABLE,
+  ];
 
   it('holds no regex metacharacter', () => {
     for (const value of RAW_VALUES) {

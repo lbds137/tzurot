@@ -314,6 +314,39 @@ describe('handleAutocomplete', () => {
       const respondCall = vi.mocked(mockInteraction.respond).mock.calls[0][0];
       expect(respondCall).toHaveLength(25);
     });
+
+    it('truncates an over-long preset name to stay within Discord 100-char limit while keeping the full model slug', async () => {
+      vi.mocked(mockInteraction.options.getFocused).mockReturnValue({
+        name: 'preset',
+        value: '',
+      } as unknown as string);
+      const longName = 'A'.repeat(80);
+      const longSlug = 'meta-llama/llama-3.3-70b-instruct:free';
+      stub.listUserLlmConfigs.mockResolvedValue(
+        makeOk(
+          mockListLlmConfigsResponse([
+            mockLlmConfigSummary({
+              id: '00000000-0000-4000-8000-0000000000e1',
+              name: longName,
+              model: longSlug,
+              provider: 'openrouter',
+              isGlobal: false,
+              isOwned: true,
+            }),
+          ])
+        )
+      );
+
+      await handleAutocomplete(mockInteraction);
+
+      const choices = vi.mocked(mockInteraction.respond).mock.calls[0][0] as {
+        name: string;
+        value: string;
+      }[];
+      expect(choices).toHaveLength(1);
+      expect(choices[0].name.length).toBeLessThanOrEqual(100);
+      expect(choices[0].name).toContain(longSlug);
+    });
   });
 
   describe('model autocomplete', () => {
