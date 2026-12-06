@@ -609,6 +609,9 @@ describe('runWithQuotaFallback', () => {
 
     expect(onZaiFreeTierFailure).toHaveBeenCalledTimes(1);
     expect(onZaiFreeTierFailure.mock.calls[0][0]).toBe(wrapped);
+    expect(onZaiFreeTierFailure.mock.invocationCallOrder[0]).toBeLessThan(
+      retry.mock.invocationCallOrder[0]
+    );
     expect(retry).toHaveBeenCalledTimes(1);
   });
 

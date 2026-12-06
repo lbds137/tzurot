@@ -226,27 +226,49 @@ function classifyCode(code: number): ZaiBusinessClass | null {
   return null;
 }
 
-/** The top-level error's numeric HTTP `status`, when it carries one. */
-function topLevelStatus(error: unknown): number | undefined {
-  return isRecord(error) && typeof error.status === 'number' ? error.status : undefined;
+/** Shape of a failure's business `code`, for the unclassified-failure log only. */
+type ZaiCodeKind = 'four-digit' | 'other-string' | 'other-number' | 'none';
+
+function codeShape(value: unknown): Exclude<ZaiCodeKind, 'none'> {
+  if (fourDigitCode(value) !== null) {
+    return 'four-digit';
+  }
+  // Any other non-number value (a string, or an object that slipped through) reads as 'other-string'.
+  return typeof value === 'number' ? 'other-number' : 'other-string';
+}
+
+/** A link's business code: its `code`, else its `error.code`; undefined if neither is set (null counts as unset). */
+function firstLinkCode(link: Record<string, unknown>): unknown {
+  if (link.code !== undefined && link.code !== null) {
+    return link.code;
+  }
+  return isRecord(link.error) ? (link.error.code ?? undefined) : undefined;
 }
 
 /**
- * Whether any link in the walked chain exposes a `code` or `error.code` field
- * (any value, not just a 4-digit one), for the unclassified-failure log.
+ * What the walked chain exposes for the unclassified-failure log: the first
+ * numeric HTTP `status` on any link, and the shape of the first defined `code`
+ * (see firstLinkCode) on any link. Same walk as classifyZaiBusinessError.
+ * Returns shapes only, never the values.
  */
-function exposesBusinessCodeField(error: unknown): boolean {
+function describeFailureChain(error: unknown): {
+  status: number | undefined;
+  codeKind: ZaiCodeKind;
+} {
+  let status: number | undefined;
+  let codeKind: ZaiCodeKind | undefined;
   let current: unknown = error;
   for (let hop = 0; hop < MAX_UNWRAP_HOPS && isRecord(current); hop++) {
-    if (
-      current.code !== undefined ||
-      (isRecord(current.error) && current.error.code !== undefined)
-    ) {
-      return true;
+    if (status === undefined && typeof current.status === 'number') {
+      status = current.status;
+    }
+    const linkCode = codeKind === undefined ? firstLinkCode(current) : undefined;
+    if (linkCode !== undefined) {
+      codeKind = codeShape(linkCode);
     }
     current = unwrapOnce(current);
   }
-  return false;
+  return { status, codeKind: codeKind ?? 'none' };
 }
 
 /**
@@ -265,10 +287,8 @@ export async function reactToZaiFreeTierFailure(
   const businessClass = classifyZaiBusinessError(error);
   if (businessClass === null) {
     // Structured fields only: no error object or message text (no raw content in logs).
-    logger.info(
-      { status: topLevelStatus(error), hasCode: exposesBusinessCodeField(error) },
-      'z.ai free-tier failure carried no business code'
-    );
+    const { status, codeKind } = describeFailureChain(error);
+    logger.info({ status, codeKind }, 'z.ai free-tier failure carried no business code');
     return;
   }
   if (businessClass === CONTENT_REFUSED_CLASS) {

@@ -398,7 +398,7 @@ describe('reactToZaiFreeTierFailure', () => {
     );
   });
 
-  it('logs one structured info line for an unclassifiable failure (status + hasCode only)', async () => {
+  it('logs one structured info line for an unclassifiable failure (status + codeKind only)', async () => {
     const redis = redisStub();
     const unclassified = Object.assign(new Error('socket hang up with secret detail'), {
       status: 503,
@@ -409,13 +409,13 @@ describe('reactToZaiFreeTierFailure', () => {
 
     expect(mockLogger.info).toHaveBeenCalledTimes(1);
     expect(mockLogger.info).toHaveBeenCalledWith(
-      { status: 503, hasCode: true },
+      { status: 503, codeKind: 'other-string' },
       'z.ai free-tier failure carried no business code'
     );
     expect(vi.mocked(redis.set)).not.toHaveBeenCalled();
   });
 
-  it('logs hasCode false when no link exposes a code field', async () => {
+  it('logs codeKind none and the wrapped status when no link exposes a code field', async () => {
     await reactToZaiFreeTierFailure(
       redisStub(),
       meterWithReset(null),
@@ -423,7 +423,26 @@ describe('reactToZaiFreeTierFailure', () => {
     );
 
     expect(mockLogger.info).toHaveBeenCalledWith(
-      { status: undefined, hasCode: false },
+      { status: 500, codeKind: 'none' },
+      'z.ai free-tier failure carried no business code'
+    );
+  });
+
+  it.each([
+    ['ECONNRESET', 'other-string'],
+    ['rate_limit_exceeded', 'other-string'],
+    [1999, 'four-digit'],
+    [42, 'other-number'],
+    [null, 'none'],
+  ])('logs codeKind for a non-classified code %j as %s', async (code, codeKind) => {
+    await reactToZaiFreeTierFailure(
+      redisStub(),
+      meterWithReset(null),
+      Object.assign(new Error('boom'), { code })
+    );
+
+    expect(mockLogger.info).toHaveBeenCalledWith(
+      { status: undefined, codeKind },
       'z.ai free-tier failure carried no business code'
     );
   });
