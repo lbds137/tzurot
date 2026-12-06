@@ -1,10 +1,11 @@
 ---
 id: TASK-1662
 title: Classify z.ai business code 1301 — one prod capture, no classifier set
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-05T00:46:07Z'
-updated_date: '2026-12-05T01:43:53Z'
+updated_date: '2026-12-06T12:31:53Z'
 labels:
   - area:ai-worker
   - size:S
