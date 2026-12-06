@@ -1,6 +1,6 @@
 /**
  * Pre-dotenv snapshot of the env keys the profile resolver reads from env
- * (the two profile keys plus the three knob overrides).
+ * (the two profile keys plus the four knob overrides).
  *
  * `loadEnv.ts` merges the checkout `.env` into process.env, after which a
  * `.env` value is indistinguishable from a shell-exported one. The documented
@@ -8,7 +8,8 @@
  * above `.env`, so the ops runners resolve against `profileEnvView`, which
  * swaps these keys back to what the process env held before dotenv. The knob
  * overrides are included so a `.env` TURBO_CONCURRENCY / VITEST_MAX_WORKERS /
- * NODE_OPTIONS cannot silently beat the profile the shell chose.
+ * STRYKER_CONCURRENCY / NODE_OPTIONS cannot silently beat the profile the
+ * shell chose.
  *
  * Side-effect free on purpose: resource/exec.ts must not import loadEnv.ts
  * (that would load the whole `.env` into every wrapped child), and it does not
@@ -17,13 +18,15 @@
 
 // Exactly the env keys profile.ts reads: resolveResourceProfile/pickLayer
 // (RESOURCE_PROFILE, LOW_RESOURCE_MODE) and resolveKnobs (TURBO_CONCURRENCY,
-// VITEST_MAX_WORKERS, NODE_OPTIONS). It also reads CI for the auto rule; CI is
-// left out because the ops runners are not given a dotenv-set CI to undo.
+// VITEST_MAX_WORKERS, STRYKER_CONCURRENCY, NODE_OPTIONS). It also reads CI for
+// the auto rule; CI is left out because the ops runners are not given a
+// dotenv-set CI to undo.
 const PROFILE_ENV_KEYS = [
   'RESOURCE_PROFILE',
   'LOW_RESOURCE_MODE',
   'TURBO_CONCURRENCY',
   'VITEST_MAX_WORKERS',
+  'STRYKER_CONCURRENCY',
   'NODE_OPTIONS',
 ] as const;
 

@@ -21,6 +21,8 @@ export interface ProfileKnobs {
   vitestMaxWorkers: number;
   /** `--max-old-space-size` MB cap; absent = no heap flag is injected. */
   nodeHeapMb?: number;
+  /** Stryker `concurrency` = number of parallel test-runner processes. Per the vitest-runner source (not runtime-probed) each runner forces one vitest worker, so this is the whole mutation-run parallelism. */
+  strykerConcurrency: number;
 }
 
 export interface ResolvedProfile {
@@ -41,9 +43,9 @@ export interface ProfileInput {
 
 /** Knob table — the single source the doc and the tests read. */
 export const PROFILE_KNOBS: Record<ResourceProfile, ProfileKnobs> = {
-  low: { turboConcurrency: 1, vitestMaxWorkers: 2, nodeHeapMb: 3072 },
-  cloud: { turboConcurrency: 2, vitestMaxWorkers: 2 },
-  full: { vitestMaxWorkers: 3 },
+  low: { turboConcurrency: 1, vitestMaxWorkers: 2, nodeHeapMb: 3072, strykerConcurrency: 2 },
+  cloud: { turboConcurrency: 2, vitestMaxWorkers: 2, strykerConcurrency: 2 },
+  full: { vitestMaxWorkers: 3, strykerConcurrency: 4 },
 };
 
 /** Auto rule: at most this many cores resolves `cloud`. */
@@ -142,8 +144,10 @@ function resolveKnobs(
   const knobs = { ...PROFILE_KNOBS[profile] };
   const turbo = parseTurboConcurrencyKnob(env.TURBO_CONCURRENCY);
   const workers = parsePositiveIntKnob('VITEST_MAX_WORKERS', env.VITEST_MAX_WORKERS);
+  const stryker = parsePositiveIntKnob('STRYKER_CONCURRENCY', env.STRYKER_CONCURRENCY);
   if (turbo !== undefined) knobs.turboConcurrency = turbo;
   if (workers !== undefined) knobs.vitestMaxWorkers = workers;
+  if (stryker !== undefined) knobs.strykerConcurrency = stryker;
   // An existing heap cap in NODE_OPTIONS wins over the table value.
   if (knobs.nodeHeapMb !== undefined && hasHeapCap(env.NODE_OPTIONS)) {
     delete knobs.nodeHeapMb;
@@ -215,6 +219,7 @@ export function buildProfileEnv(
   const additions: Record<string, string> = {
     RESOURCE_PROFILE: resolved.profile,
     VITEST_MAX_WORKERS: String(resolved.knobs.vitestMaxWorkers),
+    STRYKER_CONCURRENCY: String(resolved.knobs.strykerConcurrency),
   };
   if (resolved.knobs.turboConcurrency !== undefined) {
     additions.TURBO_CONCURRENCY = String(resolved.knobs.turboConcurrency);
@@ -229,7 +234,7 @@ export function buildProfileEnv(
   return additions;
 }
 
-/** One human line: `resource profile: low (auto: 14.5 GiB total memory) - turbo 1, vitest 2, heap 3072 MB`. */
+/** One human line: `resource profile: low (auto: 14.5 GiB total memory) - turbo 1, vitest 2, heap 3072 MB, stryker 2`. */
 export function formatProfileLine(resolved: ResolvedProfile): string {
   const turbo =
     resolved.knobs.turboConcurrency !== undefined
@@ -237,5 +242,5 @@ export function formatProfileLine(resolved: ResolvedProfile): string {
       : 'turbo default';
   const heap =
     resolved.knobs.nodeHeapMb !== undefined ? `, heap ${resolved.knobs.nodeHeapMb} MB` : '';
-  return `resource profile: ${resolved.profile} (${resolved.trigger}) - ${turbo}, vitest ${resolved.knobs.vitestMaxWorkers}${heap}`;
+  return `resource profile: ${resolved.profile} (${resolved.trigger}) - ${turbo}, vitest ${resolved.knobs.vitestMaxWorkers}${heap}, stryker ${resolved.knobs.strykerConcurrency}`;
 }
