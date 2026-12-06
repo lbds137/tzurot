@@ -599,7 +599,7 @@ Q2 in the original open-questions list is obsolete.)
   one ack) and the DM-close vanish FIXED (root cause: DM-close/kick/relationship-remove
   cancelling the bot's user-pipe listener while the client stayed READY — the server-side
   tear my retro-test pointed at). (This retraction was itself reversed at ~16:40: G13b is
-  real. Current status is in the 2026-10-04 entry at the end of this log.) ~~G13b cross-app delivery~~ **RETRACTED by the fork
+  real. Current status is in the 2026-12-06 entry at the end of this log: RETRACTED.) ~~G13b cross-app delivery~~ **RETRACTED by the fork
   (~15:0x)**: their canary was mis-sedded — the script silently targeted TzurotProbeB, so
   every "foreign acker" was the twin receiving its OWN interaction (DB-proven via the host
   message's author); my zero-post-fix-hits answer was the truth — **no cross-app delivery
@@ -805,6 +805,20 @@ Q2 in the original open-questions list is obsolete.)
   lines name the carrying subscription. Same sweep (GLM-week audit): TR-2.6, TR-3.6, TR-7.2,
   TR-9.2, Q8 and roadmap item 2 rows brought up to date; one copy-paste duplicate removed from
   the ~18:50 entry.
+- **2026-12-06 — G13b RETRACTED (status of record; supersedes the 2026-10-04 entry and the
+  ~16:40 un-retraction).** Per the Machloket Server session (fork TASK-383, PR #340; write-up in
+  its gaps file, G13b line): (1) the nonce-pinned reply row of 2026-09-30T13:44:57Z (nonce
+  726197207) is authored by TzurotBot, the ADDRESSED app, not TzurotProbeB; all 8 "No characters
+  carry the tag" rows are TzurotBot's. (2) The 09-30 callback writes author_id = the
+  interaction's registered application, and the invoke route has refused command/application
+  mismatches since 09-25, so the "twin-authored row" behind the ~16:40 entry could not have
+  existed — inferred misread of the near-identical ids 15547213… vs 15547214…. (3) Live probe at
+  fork main 9aca0c16c: two bot apps in one channel, 5 invocations each, 10/10 delivered only to
+  the addressed session, a mixed body returned 404/10063 with nothing delivered. Not proven:
+  which process answered on 09-30 (the callback authenticates by interaction token alone; the
+  09-30 build was not re-run). Consequence: the foreignInteraction guard is defense-in-depth
+  again, not load-bearing; attribution-sensitive runs are off hold on the fork side. The
+  source-comment correction is TASK-1688.
 
 ## Appendix A — discord.js surface inventory (v1, manual pass, 2026-09-30)
 
