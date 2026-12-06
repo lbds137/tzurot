@@ -10,7 +10,7 @@ updated_date: '2026-08-30 16:01'
 labels:
   - 'area:tooling'
   - 'size:M'
-  - 'state:ready'
+  - 'state:observable'
 dependencies: []
 priority: medium
 ordinal: 829000
@@ -52,4 +52,6 @@ First step: decide whether one value should govern both or document why they dif
 Added 2026-11-10 (Fable perf review, item P7): nothing serialises heavy suites ACROSS sessions. `.husky/pre-push:150-176` throttles one push to concurrency 1, but two sessions pushing at once still overlap; 4 pre-push failures in 7 days, and on 11-10 a push took 3m47s clean vs 8m57s and 22m45s failed under another session load. Candidate fix to land with this task: wrap pre-push steps 6-7 (and `pnpm quality` / `pnpm test`) in `flock` on one machine-wide lock file. Does not help when the load comes from another project.
 
 Added 2026-11-25 (lane B): the same seam reaches `pnpm quality` through lint. `scripts.quality` starts with `pnpm lint`, and the root `lint` script is a bare `turbo run lint` (package.json:24), so LOW_RESOURCE_MODE=1 and the heap cap do not limit its fan-out: a backgrounded quality piece ran five eslint processes at 1.0-1.4 GB each (about 6 GB), and the machine's memory reaper killed another session's job. Fix shape: the lint step honours the low-resource cap (e.g. `--concurrency=1` under LOW_RESOURCE_MODE). Until then, warm lint with `npx turbo run lint --concurrency=1` first (05-tooling § Resource Constraints) and run heavy pieces in the foreground or under a machine-wide memory gate.
+
+Added 2026-12-06 (lane B, at the TASK-1553 close): the code fix landed. The root `test`, `lint` and `typecheck` scripts run through `tsx packages/tooling/src/resource/exec.ts` (package.json:15,24,27), which resolves the resource profile (low on the Deck) and caps turbo concurrency, vitest workers and the heap (TASK-1553 slices 1-3, PRs #2815, #2885, #2887). Relabelled state:observable, not Done: the acceptance is runtime (one green `pnpm test` pass on the Deck, and `ps` showing at most one eslint during `pnpm quality`), observed the next time either runs locally; the lint cap is code-read only so far. The heap-cap question above is answered by the profile table (low = 3072 for pre-push, test:low-mem and quality alike; TASK-1066 closed with #2885). The 11-10 flock idea moved to its own task, TASK-1691.
 <!-- SECTION:DESCRIPTION:END -->
