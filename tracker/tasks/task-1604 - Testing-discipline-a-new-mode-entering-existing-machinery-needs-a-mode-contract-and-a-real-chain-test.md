@@ -54,7 +54,7 @@ Reroll
 
 | Input or effect | Required semantics in the new mode | Pinning test |
 | --- | --- | --- |
-| Live Discord fetch window | as of the original reply (createdBefore bound) | `MessageContextBuilder.test.ts:1125` and `DiscordChannelFetcher.test.ts:1016` pin the `before` id bound only, as unit tests with the seam mocked; the createdBefore time bound is unpinned; real-chain: GAP (TASK-1700) |
+| Live Discord fetch window | as of the original reply (createdBefore bound) | `MessageContextBuilder.test.ts:1125` pins the weigh-in `before` id bound only, as a unit test with the seam mocked (`DiscordChannelFetcher.test.ts:1016` is the generic before-parameter test, not reroll-specific); the createdBefore time bound is unpinned; real-chain: GAP (TASK-1700) |
 | Sync delete pass | bounded by the anchor; absence beyond the window is not delete evidence | `ConversationSyncService.component.test.ts:671` |
 | Max-age cutoff | anchored to the original reply | GAP (TASK-1698) |
 | STM context epoch | the epoch in force at the original reply | GAP (TASK-1698) |
