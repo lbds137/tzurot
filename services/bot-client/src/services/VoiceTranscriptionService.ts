@@ -8,7 +8,10 @@
 import type { Message, MessageFlagsBitField, MessageMentionOptions } from 'discord.js';
 import { transcribe } from '../utils/gatewayServiceCalls.js';
 import { DISCORD_LIMITS } from '@tzurot/common-types/constants/discord';
-import { FOOTER_LABELS, type FooterStyle } from '@tzurot/common-types/constants/footerVocabulary';
+import {
+  FOOTER_TRANSCRIPT_PREFIX,
+  type FooterStyle,
+} from '@tzurot/common-types/constants/footerVocabulary';
 import { CONTENT_TYPES } from '@tzurot/common-types/constants/media';
 import {
   sttProviderDisplayName,
@@ -172,7 +175,7 @@ export function formatProviderAttribution(
   }
   const name = sttProviderDisplayName(provider);
   const url = sttProviderInfoUrl(provider);
-  return `-# ${FOOTER_LABELS.transcript} [${name}](<${url}>)`;
+  return `-# ${FOOTER_TRANSCRIPT_PREFIX} [${name}](<${url}>)`;
 }
 
 /** Inlines attribution on the last chunk; spills to a follow-up reply when inlining would exceed Discord's per-message length limit. */

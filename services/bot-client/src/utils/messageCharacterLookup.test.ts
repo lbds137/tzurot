@@ -37,13 +37,16 @@ describe('footerIsIncognito', () => {
   it.each([
     [
       'bare-link compact model line',
-      '-# [anthropic/claude-haiku-4.5](<https://x.example/m>) · 🌱 👻',
+      '-# [anthropic/claude-haiku-4.5](<https://openrouter.ai/anthropic/claude-haiku-4.5>) · 🌱 👻',
     ],
     [
       'bare-link words model line',
-      '-# [anthropic/claude-haiku-4.5](<https://x.example/m>) · incognito',
+      '-# [anthropic/claude-haiku-4.5](<https://openrouter.ai/anthropic/claude-haiku-4.5>) · incognito',
     ],
-    ['bare-link :free model line', '-# [google/gemma-3-27b:free](<https://x.example/m>) · 🆓 👻'],
+    [
+      'bare-link :free model line',
+      '-# [google/gemma-3-27b:free](<https://openrouter.ai/google/gemma-3-27b:free>) · 🆓 👻',
+    ],
     ['legacy compact model line', '-# Model: [claude-haiku-4.5](<https://x.example/m>) · 🌱 👻'],
     ['legacy words model line', '-# Model: [claude-haiku-4.5](<https://x.example/m>) · incognito'],
     ['mode-only line', '-# Mode: 👻'],

@@ -4,6 +4,7 @@
 
 import { describe, it, expect } from 'vitest';
 import {
+  BOT_FOOTER_PATTERNS,
   DISCORD_SNOWFLAKE,
   isValidDiscordId,
   filterValidDiscordIds,
@@ -12,7 +13,7 @@ import {
   toInertCodeSpan,
   DISCORD_PROVIDER_CHOICES,
 } from './discord.js';
-import { AIProvider } from './ai.js';
+import { AIProvider, buildModelInfoUrl, listZaiCodingPlanModels } from './ai.js';
 import { stripBotFooters } from '../utils/discord.js';
 
 /** Hostile model-id inputs and the exact text each must render as. */
@@ -171,6 +172,30 @@ describe('BOT_FOOTER_PATTERNS — legacy shapes still strip', () => {
     expect(
       stripBotFooters('-# ⏰ This reply took longer than expected to generate.\n\nHello world!')
     ).toBe('Hello world!');
+  });
+
+  it('matches every URL emitted by buildModelInfoUrl across OpenRouter and the z.ai catalog', () => {
+    const cases: ReadonlyArray<readonly [string, AIProvider | undefined]> = [
+      ['anthropic/claude-haiku-4.5', AIProvider.OpenRouter],
+      ['google/gemma-3-27b:free', AIProvider.OpenRouter],
+      ['openrouter/free', undefined],
+      ...listZaiCodingPlanModels().map(({ model }) => [model, AIProvider.ZaiCoding] as const),
+      ['glm-unknown-future', AIProvider.ZaiCoding],
+    ];
+
+    for (const [slug, provider] of cases) {
+      const line = `-# [${slug}](<${buildModelInfoUrl(slug, provider)}>)`;
+      const matcher = new RegExp(`^(?:${BOT_FOOTER_PATTERNS.MODEL.source})$`);
+      expect(matcher.test(line), `${slug} (${String(provider)}) -> ${line}`).toBe(true);
+      expect(stripBotFooters(`Hello world!\n${line}`)).toBe('Hello world!');
+    }
+  });
+
+  it('does not match or strip a bare subtext link to an unrelated host', () => {
+    const citation = '-# [source](<https://example.com/wiki>)';
+    const matcher = new RegExp(`^(?:${BOT_FOOTER_PATTERNS.MODEL.source})$`);
+    expect(matcher.test(citation)).toBe(false);
+    expect(stripBotFooters(`Hello world!\n${citation}`)).toBe(`Hello world!\n${citation}`);
   });
 });
 
