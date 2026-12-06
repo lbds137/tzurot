@@ -1,15 +1,27 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { AIProvider } from '@tzurot/common-types/constants/ai';
+import { AI_DEFAULTS, AIProvider } from '@tzurot/common-types/constants/ai';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { resolveEffectiveContextWindow } from './contextWindowResolver.js';
+import { applyConfigToPersonality } from './quotaFallback.js';
 import { checkModelContextLength } from '../redis.js';
 
 vi.mock('../redis.js', () => ({
   checkModelContextLength: vi.fn().mockResolvedValue(null),
 }));
 
+const { mockLoggerWarn } = vi.hoisted(() => ({ mockLoggerWarn: vi.fn() }));
+vi.mock('@tzurot/common-types/utils/logger', () => ({
+  createLogger: () => ({
+    info: vi.fn(),
+    warn: mockLoggerWarn,
+    error: vi.fn(),
+    debug: vi.fn(),
+  }),
+}));
+
 const personality = (overrides?: Partial<LoadedPersonality>): LoadedPersonality =>
   ({
+    id: 'test-personality-id',
     model: 'test/model',
     contextWindowTokens: 32768,
     ...overrides,
@@ -18,6 +30,7 @@ const personality = (overrides?: Partial<LoadedPersonality>): LoadedPersonality 
 describe('resolveEffectiveContextWindow', () => {
   beforeEach(() => {
     vi.mocked(checkModelContextLength).mockResolvedValue(null);
+    mockLoggerWarn.mockClear();
   });
 
   it('clamps a configured value above the model cap', async () => {
@@ -43,6 +56,117 @@ describe('resolveEffectiveContextWindow', () => {
     const result = await resolveEffectiveContextWindow(personality());
 
     expect(result).toBe(32768);
+  });
+
+  it('falls back to the default window when contextWindowTokens is missing, clamped to the model', async () => {
+    // AI_DEFAULTS.CONTEXT_WINDOW_TOKENS = 131072; a 200000 model caps at 50%.
+    vi.mocked(checkModelContextLength).mockResolvedValue(200000);
+
+    const result = await resolveEffectiveContextWindow(
+      personality({ contextWindowTokens: undefined })
+    );
+
+    expect(Number.isFinite(result)).toBe(true);
+    expect(result).toBeGreaterThan(0);
+    expect(result).toBe(100000);
+    expect(mockLoggerWarn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        personalityId: 'test-personality-id',
+        model: 'test/model',
+        defaultContextWindowTokens: AI_DEFAULTS.CONTEXT_WINDOW_TOKENS,
+      }),
+      'Context window missing or invalid; using default'
+    );
+  });
+
+  it.each([
+    ['NaN', Number.NaN],
+    ['Infinity', Number.POSITIVE_INFINITY],
+    ['0', 0],
+    ['a negative value', -5],
+  ])('falls back to the default window when contextWindowTokens is %s', async (_label, value) => {
+    // Catalog cap of 200000 → 50% = 100000, below the 131072 default, so the
+    // fallback is clamped to 100000 exactly as the missing-value case is.
+    vi.mocked(checkModelContextLength).mockResolvedValue(200000);
+
+    const result = await resolveEffectiveContextWindow(personality({ contextWindowTokens: value }));
+
+    expect(result).toBe(100000);
+    expect(mockLoggerWarn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        personalityId: 'test-personality-id',
+        model: 'test/model',
+        defaultContextWindowTokens: AI_DEFAULTS.CONTEXT_WINDOW_TOKENS,
+      }),
+      'Context window missing or invalid; using default'
+    );
+  });
+
+  it('treats an Infinity window as invalid even when the catalog has no cap', async () => {
+    // With a catalog cap, clampContextWindow masks Infinity (min(Infinity, cap)
+    // = cap). With no cap it would pass through unchanged, so pin it here.
+    vi.mocked(checkModelContextLength).mockResolvedValue(null);
+
+    const result = await resolveEffectiveContextWindow(
+      personality({ contextWindowTokens: Number.POSITIVE_INFINITY })
+    );
+
+    expect(result).toBe(AI_DEFAULTS.CONTEXT_WINDOW_TOKENS);
+    expect(mockLoggerWarn).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'test/model' }),
+      'Context window missing or invalid; using default'
+    );
+  });
+
+  it('does not warn when contextWindowTokens is valid', async () => {
+    vi.mocked(checkModelContextLength).mockResolvedValue(null);
+
+    const result = await resolveEffectiveContextWindow(personality({ contextWindowTokens: 32768 }));
+
+    expect(result).toBe(32768);
+    expect(mockLoggerWarn).not.toHaveBeenCalled();
+  });
+
+  it('uses the system default unclamped when the catalog has no cap and the window is undefined', async () => {
+    vi.mocked(checkModelContextLength).mockResolvedValue(null);
+
+    const result = await resolveEffectiveContextWindow(
+      personality({ contextWindowTokens: undefined })
+    );
+
+    expect(result).toBe(AI_DEFAULTS.CONTEXT_WINDOW_TOKENS);
+  });
+
+  it('warns with the personality id when the configured window is clamped to the model limit', async () => {
+    vi.mocked(checkModelContextLength).mockResolvedValue(32768); // cap = 24576
+
+    await resolveEffectiveContextWindow(personality({ contextWindowTokens: 32768 }));
+
+    expect(mockLoggerWarn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        personalityId: 'test-personality-id',
+        model: 'test/model',
+        configured: 32768,
+        modelContextLength: 32768,
+        effective: 24576,
+      }),
+      'Clamped context window to model limit'
+    );
+  });
+
+  it('caps a floor retarget with no window at the default, even when the preset window is 200000', async () => {
+    // The floor config carries no window and the catalog has no cap for the
+    // target, so the window the resolver sees is the one applyConfigToPersonality
+    // hands it. Without that cap the 200000 preset would reach the resolver raw.
+    vi.mocked(checkModelContextLength).mockResolvedValue(null);
+
+    const retargeted = applyConfigToPersonality(
+      personality({ model: 'test/preset', contextWindowTokens: 200000 }),
+      { model: 'floor/model:free' }
+    );
+    const result = await resolveEffectiveContextWindow(retargeted);
+
+    expect(result).toBe(AI_DEFAULTS.CONTEXT_WINDOW_TOKENS);
   });
 
   it('looks up the personality model id', async () => {

@@ -4,7 +4,7 @@ import {
   resetSystemSettingsRegistration,
   type SystemSettingsService,
 } from '@tzurot/common-types/services/SystemSettingsService';
-import { AIProvider, stripZaiPrefix } from '@tzurot/common-types/constants/ai';
+import { AI_DEFAULTS, AIProvider, stripZaiPrefix } from '@tzurot/common-types/constants/ai';
 import { ApiErrorCategory, ApiErrorType } from '@tzurot/common-types/constants/error';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 const { mockLoggerWarn } = vi.hoisted(() => ({ mockLoggerWarn: vi.fn() }));
@@ -623,6 +623,107 @@ describe('applyConfigToPersonality', () => {
     });
 
     expect(result.provider).toBe('openrouter');
+  });
+
+  it('keeps the preset context window when the floor config does not set one', () => {
+    // The floor/retarget configs are synthesized with only {model, provider}.
+    // Clearing contextWindowTokens here left it undefined, which the later clamp
+    // turned into NaN and zeroed the memory budget. Sampling params on the same
+    // preset are still cleared in this call (clearAbsent), so the window is the
+    // only key that survives.
+    const personality = {
+      id: 'p1',
+      name: 'Testy',
+      model: 'expensive/primary',
+      contextWindowTokens: 131072,
+      temperature: 0.9,
+      topP: 0.5,
+    } as unknown as LoadedPersonality;
+
+    const result = applyConfigToPersonality(personality, { model: 'floor/model:free' });
+
+    expect(result.model).toBe('floor/model:free');
+    expect(result.contextWindowTokens).toBe(131072);
+    expect(result.temperature).toBeUndefined();
+    expect(result.topP).toBeUndefined();
+  });
+
+  it.each([
+    ['0', 0],
+    ['NaN', Number.NaN],
+    ['Infinity', Number.POSITIVE_INFINITY],
+    ['-5', -5],
+  ])(
+    'keeps the preset context window when the target config sets an unusable window (%s)',
+    (_label, value) => {
+      const personality = {
+        id: 'p1',
+        name: 'Testy',
+        model: 'expensive/primary',
+        contextWindowTokens: 131072,
+      } as unknown as LoadedPersonality;
+
+      const result = applyConfigToPersonality(personality, {
+        model: 'floor/model:free',
+        contextWindowTokens: value,
+      });
+
+      expect(result.contextWindowTokens).toBe(131072);
+    }
+  );
+
+  it('overrides the preset context window when the target config sets one', () => {
+    const personality = {
+      id: 'p1',
+      name: 'Testy',
+      model: 'expensive/primary',
+      contextWindowTokens: 131072,
+    } as unknown as LoadedPersonality;
+
+    const result = applyConfigToPersonality(personality, {
+      model: 'floor/model:free',
+      contextWindowTokens: 8192,
+    });
+
+    expect(result.contextWindowTokens).toBe(8192);
+  });
+
+  describe('retarget window cap when the target has no usable window', () => {
+    const retarget = (contextWindowTokens: unknown) =>
+      applyConfigToPersonality(
+        {
+          id: 'p1',
+          name: 'Testy',
+          model: 'expensive/primary',
+          contextWindowTokens,
+        } as unknown as LoadedPersonality,
+        { model: 'floor/model:free' }
+      );
+
+    it('caps a preset window above the schema default at the default', () => {
+      expect(retarget(200000).contextWindowTokens).toBe(AI_DEFAULTS.CONTEXT_WINDOW_TOKENS);
+    });
+
+    it('keeps a preset window at or below the schema default', () => {
+      expect(retarget(65536).contextWindowTokens).toBe(65536);
+    });
+
+    it('falls back to the schema default when the preset window is unusable', () => {
+      expect(retarget(Number.NaN).contextWindowTokens).toBe(AI_DEFAULTS.CONTEXT_WINDOW_TOKENS);
+    });
+
+    it('uses the target window when it is usable', () => {
+      const result = applyConfigToPersonality(
+        {
+          id: 'p1',
+          name: 'Testy',
+          model: 'expensive/primary',
+          contextWindowTokens: 131072,
+        } as unknown as LoadedPersonality,
+        { model: 'floor/model:free', contextWindowTokens: 32768 }
+      );
+      expect(result.contextWindowTokens).toBe(32768);
+    });
   });
 });
 

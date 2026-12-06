@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   computeContextCap,
   clampContextWindow,
+  isUsableContextWindow,
   SMALL_CONTEXT_THRESHOLD,
 } from './contextWindowCap.js';
 
@@ -58,5 +59,15 @@ describe('clampContextWindow', () => {
     // A preset created without contextWindowTokens gets the DB default 131072;
     // the clamp must protect a small model from it.
     expect(clampContextWindow(131072, 32768)).toBe(24576);
+  });
+});
+
+describe('isUsableContextWindow', () => {
+  it.each([1, 131072])('accepts the finite positive number %s', value => {
+    expect(isUsableContextWindow(value)).toBe(true);
+  });
+
+  it.each([0, -5, NaN, Infinity, undefined, null, '4096'])('rejects %s', value => {
+    expect(isUsableContextWindow(value)).toBe(false);
   });
 });

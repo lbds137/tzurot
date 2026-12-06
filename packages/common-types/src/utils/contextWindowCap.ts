@@ -65,3 +65,12 @@ export function clampContextWindow(configured: number, modelContextLength: numbe
   }
   return Math.min(configured, computeContextCap(modelContextLength));
 }
+
+/**
+ * Whether a value is a usable contextWindowTokens: a finite number above zero.
+ * Anything else (missing, non-numeric, NaN, Infinity, zero or negative) would
+ * poison the memory budget, so callers fall back to a default or keep a prior value.
+ */
+export function isUsableContextWindow(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}

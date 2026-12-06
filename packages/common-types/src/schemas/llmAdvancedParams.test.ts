@@ -650,6 +650,45 @@ describe('LLM Advanced Params Schema', () => {
       expect(result.temperature).toBeUndefined();
     });
 
+    describe('clearAbsent and contextWindowTokens', () => {
+      it('keeps the target window when the primary lacks one', () => {
+        const result = applyLlmOverrideParams(
+          { model: 'fallback-model', contextWindowTokens: 131072 },
+          { temperature: 0.3 },
+          { clearAbsent: true }
+        );
+        expect(result.contextWindowTokens).toBe(131072);
+      });
+
+      it.each([0, NaN])('keeps the target window when the primary window is %s', value => {
+        const result = applyLlmOverrideParams(
+          { model: 'fallback-model', contextWindowTokens: 131072 },
+          { contextWindowTokens: value },
+          { clearAbsent: true }
+        );
+        expect(result.contextWindowTokens).toBe(131072);
+      });
+
+      it('takes the primary window when it is usable', () => {
+        const result = applyLlmOverrideParams(
+          { model: 'fallback-model', contextWindowTokens: 131072 },
+          { contextWindowTokens: 32768 },
+          { clearAbsent: true }
+        );
+        expect(result.contextWindowTokens).toBe(32768);
+      });
+
+      it('still clears an absent sampling key while keeping the window', () => {
+        const result = applyLlmOverrideParams(
+          { model: 'fallback-model', temperature: 0.9, contextWindowTokens: 131072 },
+          { contextWindowTokens: 32768 },
+          { clearAbsent: true }
+        );
+        expect(result.temperature).toBeUndefined();
+        expect(result.contextWindowTokens).toBe(32768);
+      });
+    });
+
     it('never touches keys outside LLM_CONFIG_OVERRIDE_KEYS', () => {
       const target = { model: 'keep-me', unrelated: 'keep-me-too' };
       applyLlmOverrideParams(

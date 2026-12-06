@@ -25,7 +25,12 @@
  * model and must not leak onto the fallback.
  */
 
-import { AIProvider, isFreeModel, stripZaiPrefix } from '@tzurot/common-types/constants/ai';
+import {
+  AI_DEFAULTS,
+  AIProvider,
+  isFreeModel,
+  stripZaiPrefix,
+} from '@tzurot/common-types/constants/ai';
 import { getSystemSetting } from '@tzurot/common-types/services/SystemSettingsService';
 import { getFreeTextFloor } from './freeFloors.js';
 import {
@@ -34,6 +39,7 @@ import {
   type KEY_INVALID_CATEGORY,
 } from '@tzurot/common-types/constants/error';
 import { applyLlmOverrideParams } from '@tzurot/common-types/schemas/llmAdvancedParams';
+import { isUsableContextWindow } from '@tzurot/common-types/utils/contextWindowCap';
 import { type ResolvedLlmConfig } from '@tzurot/common-types/types/configResolution';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { createLogger } from '@tzurot/common-types/utils/logger';
@@ -522,7 +528,11 @@ export async function selectQuotaFallbackTarget(options: {
  * model, its provider, and its FULL parameter set. A key the target config
  * leaves unset is explicitly cleared (provider-default semantics for the new
  * model), never inherited from the primary preset — those params were tuned
- * for a different model.
+ * for a different model. The one exception is `contextWindowTokens`: it is the
+ * input-token budget, not a sampling knob, and the floor/retarget configs are
+ * synthesized with only {model, provider}. Clearing it would leave the window
+ * undefined, so the preset's window is kept unless the target config sets a
+ * finite number > 0; the resolver clamps it to the new model.
  *
  * The provider rewrite is load-bearing: a personality auto-promoted to
  * z.ai-direct carries provider='zai-coding', and a model string is only
@@ -538,7 +548,7 @@ export function applyConfigToPersonality(
   // clearAbsent: the fallback config REPLACES the preset wholesale — a key it
   // doesn't set must clear the personality's value, not inherit it (the
   // preset's sampling params must not survive onto the fallback model).
-  return applyLlmOverrideParams(
+  const retargeted = applyLlmOverrideParams(
     {
       ...personality,
       model: config.model,
@@ -547,6 +557,17 @@ export function applyConfigToPersonality(
     config,
     { clearAbsent: true }
   );
+  // contextWindowTokens is the input budget, not a sampling param, so
+  // clearAbsent keeps the preset's window whenever the target has no usable one
+  // (see applyLlmOverrideParams). The preset's window was tuned for the primary
+  // model, so a retarget with no window of its own is capped at the schema
+  // default rather than carried over unclamped; a target window is used as-is.
+  if (!isUsableContextWindow(config.contextWindowTokens)) {
+    retargeted.contextWindowTokens = isUsableContextWindow(personality.contextWindowTokens)
+      ? Math.min(personality.contextWindowTokens, AI_DEFAULTS.CONTEXT_WINDOW_TOKENS)
+      : AI_DEFAULTS.CONTEXT_WINDOW_TOKENS;
+  }
+  return retargeted;
 }
 
 /** One structured audit line per fire — "why did I get this model" answerable from logs. */
