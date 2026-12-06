@@ -8,8 +8,15 @@ import { RetryError } from '../utils/retry.js';
 import { classifyZaiBusinessError, reactToZaiFreeTierFailure } from './zaiBusinessCodes.js';
 import type { ZaiPlanMeter } from './ZaiPlanMeter.js';
 
+const mockLogger = vi.hoisted(() => ({
+  info: vi.fn(),
+  debug: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
+}));
+
 vi.mock('@tzurot/common-types/utils/logger', () => ({
-  createLogger: () => ({ info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() }),
+  createLogger: () => mockLogger,
 }));
 
 function zaiError(code: number): Error {
@@ -18,10 +25,12 @@ function zaiError(code: number): Error {
 }
 
 /**
- * Mirrors the openai SDK's APIError (core/error.js): `message` is
- * `${status} ${body.message}` with the body NOT folded in, and `code` /
- * `error` come from the parsed body. The real class is not importable here
- * because `openai` is not a direct dependency of @tzurot/ai-worker.
+ * Mirrors the openai SDK's APIError (core/error.js, openai 7.62.0). `body` is
+ * the response's inner `error` object, which is what `generate()` passes in:
+ * `.error` holds that object, and `.code` is set from its `code` field. The
+ * message is `${status} ${body.message}` when the inner object has a string
+ * `message`; the full body is not folded in. The real class is not importable
+ * here because `openai` is not a direct dependency of @tzurot/ai-worker.
  */
 class SdkShapeApiError extends Error {
   readonly code: unknown;
@@ -117,6 +126,28 @@ describe('classifyZaiBusinessError', () => {
     second.cause = first;
     expect(classifyZaiBusinessError(first)).toBeNull();
   });
+
+  it('precedence: an outer busy code does not hide an inner window-exhausted code', () => {
+    const outer = new Error('{"code":"1302"}');
+    outer.cause = sdkRateLimitError(1308);
+    expect(classifyZaiBusinessError(outer)).toBe('window-exhausted');
+  });
+
+  it('precedence: an outer window-exhausted code does not hide an inner account-problem code', () => {
+    const outer = new Error('{"code":"1308"}');
+    outer.cause = sdkRateLimitError(1113);
+    expect(classifyZaiBusinessError(outer)).toBe('account-problem');
+  });
+
+  it('classifies a plain object carrying a numeric code (not an Error)', () => {
+    expect(classifyZaiBusinessError({ code: 1308 })).toBe('window-exhausted');
+  });
+
+  it('classifies a RetryError whose lastError is a string body', () => {
+    expect(classifyZaiBusinessError(new RetryError('x', 3, '429 {"code":"1308"}'))).toBe(
+      'window-exhausted'
+    );
+  });
 });
 
 describe('classifyZaiBusinessError on SDK-shaped errors', () => {
@@ -200,6 +231,7 @@ describe('reactToZaiFreeTierFailure', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-07-11T12:00:00Z'));
+    mockLogger.debug.mockClear();
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -214,16 +246,22 @@ describe('reactToZaiFreeTierFailure', () => {
     expect(vi.mocked(redis.set)).not.toHaveBeenCalled();
   });
 
-  it('content-refused (1301) is a no-op: no redis calls, bare or wrapped', async () => {
+  it('content-refused (1301) is a no-op: debug line only, no redis calls, bare or wrapped', async () => {
     const redis = redisStub();
 
     await reactToZaiFreeTierFailure(redis, meterWithReset(null), zaiError(1301));
+    expect(mockLogger.debug).toHaveBeenCalledWith(
+      { class: 'content-refused' },
+      'z.ai content refusal — no free-tier reaction'
+    );
+
     await reactToZaiFreeTierFailure(
       redis,
       meterWithReset(null),
       new RetryError('failed', 2, zaiError(1301))
     );
 
+    expect(mockLogger.debug).toHaveBeenCalledTimes(2);
     expect(vi.mocked(redis.set)).not.toHaveBeenCalled();
   });
 
