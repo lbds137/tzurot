@@ -37,6 +37,7 @@ import {
   type MutationSummary,
 } from './mutation-scoped-report.js';
 import { DEFAULT_BASE } from './mutation-scoped-shared.js';
+import { profileEnvView } from '../resource/preDotenvEnv.js';
 
 /** Per-package Stryker outcome. */
 export interface PackageResult extends MutationSummary {
@@ -215,6 +216,8 @@ function runPackagePlan(repoRoot: string, plan: PackagePlan): PackageResult {
       {
         encoding: 'utf-8',
         cwd: repoRoot,
+        // The ops CLI has loaded .env; profile keys must reach the Stryker config with their shell values.
+        env: profileEnvView(process.env),
         maxBuffer: SHELL_OUT_MAX_BUFFER_BYTES,
         stdio: ['ignore', 'pipe', 'inherit'],
       }

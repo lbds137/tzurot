@@ -3,6 +3,7 @@ import type { PathLike, PathOrFileDescriptor } from 'node:fs';
 import { runMutationScoped } from './mutation-scoped.js';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { recordPreDotenvProfileEnv, resetPreDotenvProfileEnv } from '../resource/preDotenvEnv.js';
 
 vi.mock('node:child_process', () => ({ execFileSync: vi.fn() }));
 vi.mock('node:fs', () => ({
@@ -233,6 +234,30 @@ describe('runMutationScoped', () => {
     expect(vi.mocked(console.log)).toHaveBeenCalledWith(
       expect.stringContaining('packages/identity/src/personality/PersonalityLoader.ts:3')
     );
+  });
+
+  it('hands the Stryker child the pre-dotenv profile env, not the .env-loaded value', () => {
+    // Snapshot taken before "dotenv": STRYKER_CONCURRENCY was unset in the shell.
+    recordPreDotenvProfileEnv({});
+    // Simulate the ops CLI's .env load setting the profile knob afterwards.
+    vi.stubEnv('STRYKER_CONCURRENCY', '8');
+    try {
+      stubExec(DIFF_SAMPLE);
+      stubFs({
+        ...FS_STUB,
+        [IDENTITY_REPORT_PATH]: IDENTITY_REPORT,
+      });
+
+      runMutationScoped({ base: 'origin/develop' });
+
+      const pnpmCall = mockExec.mock.calls.find(call => call[0] === 'pnpm');
+      const options = pnpmCall?.[2] as { env?: NodeJS.ProcessEnv } | undefined;
+      expect(options?.env).toBeDefined();
+      expect(options?.env).not.toHaveProperty('STRYKER_CONCURRENCY');
+    } finally {
+      resetPreDotenvProfileEnv();
+      vi.unstubAllEnvs();
+    }
   });
 
   it('plans a top-level src file (no directory under src) — the :(glob) pathspec case', () => {
