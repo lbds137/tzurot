@@ -119,14 +119,26 @@ export const FOOTER_ZAI_ROUTE_PREFIX = 'z.ai ';
 /** Suffix on a failure where both routes were tried (`Failed: provider error, both routes`). */
 export const FOOTER_BOTH_ROUTES_SUFFIX = ', both routes';
 
-/** Line labels. */
+/** Colon-terminated line labels (`<Label>: …`). */
 export const FOOTER_LABELS = {
   mode: 'Mode',
   fallback: 'Fallback',
   failed: 'Failed',
   voice: 'Voice',
-  transcript: 'via',
 } as const;
+
+/**
+ * Space-separated transcription attribution prefix (`-# via [<provider>](<url>)`),
+ * distinct from the colon-terminated labels in {@link FOOTER_LABELS}.
+ */
+export const FOOTER_TRANSCRIPT_PREFIX = 'via';
+
+/**
+ * URL origins emitted by `buildModelInfoUrl` in `ai.ts`. Scopes the bare-link
+ * arm of `BOT_FOOTER_PATTERNS.MODEL` so character-authored subtext links to
+ * unrelated hosts are not stripped; pinned by `discord.test.ts`.
+ */
+export const FOOTER_MODEL_URL_ORIGINS = ['https://openrouter.ai/', 'https://docs.z.ai/'] as const;
 
 /** Every distinct reason phrase the footer can render, longest first (regex alternation order). */
 export function footerReasonPhrases(): string[] {
