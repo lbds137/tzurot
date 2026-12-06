@@ -15,7 +15,16 @@
  * all of these as BUSY). This module adds the free-tier REACTIONS on top:
  * window exhaustion closes admission until the window resets, and account
  * problems trip the kill switch so guest traffic stops hammering a broken
- * plan. Both are read by `ZaiFreeTierAdmission`.
+ * plan. Both are read by `ZaiFreeTierAdmission`. content-refused (1301) is
+ * classified so its no-reaction is explicit (one debug line), not an
+ * unknown-code accident.
+ *
+ * Every candidate business code a link carries (its `code`, its `error.code`,
+ * and `"code":` tokens in its message) is collected per link, and only
+ * exactly four-digit candidates count. The most severe class wins within a
+ * link and across the walked chain: account-problem > window-exhausted > busy >
+ * content-refused. Whether z.ai's body reaches the SDK in that shape, or only
+ * folded into the message, is unverified; see the classifier's JSDoc.
  */
 
 import type { Redis } from 'ioredis';
@@ -30,6 +39,11 @@ import type { ZaiPlanMeter } from './ZaiPlanMeter.js';
 const logger = createLogger('ZaiBusinessCodes');
 
 export type ZaiBusinessClass = 'busy' | 'window-exhausted' | 'account-problem' | 'content-refused';
+
+const BUSY_CLASS = 'busy' as const;
+const WINDOW_EXHAUSTED_CLASS = 'window-exhausted' as const;
+const CONTENT_REFUSED_CLASS = 'content-refused' as const;
+const ACCOUNT_PROBLEM_CLASS = 'account-problem' as const;
 
 const BUSY_CODES = new Set([1302, 1305, 1313]);
 const WINDOW_EXHAUSTED_CODES = new Set([1308, 1310, 1316, 1317, 1318, 1319, 1320, 1321]);
@@ -58,64 +72,181 @@ function unwrapOnce(error: unknown): unknown {
   return undefined;
 }
 
-/**
- * Message of each link in the error's wrapper chain, outermost first. Walks
- * at most MAX_UNWRAP_HOPS links; the Set guards against a cyclic `cause`.
- */
-function chainMessages(error: unknown): string[] {
-  const messages: string[] = [];
-  const seen = new Set<unknown>();
-  let current: unknown = error;
-  while (
-    current !== undefined &&
-    current !== null &&
-    !seen.has(current) &&
-    messages.length < MAX_UNWRAP_HOPS
-  ) {
-    seen.add(current);
-    if (current instanceof Error) {
-      messages.push(current.message);
-    } else if (typeof current === 'string') {
-      messages.push(current);
-    }
-    current = unwrapOnce(current);
-  }
-  return messages;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
 }
 
 /**
- * Extract z.ai's business `code` from an error whose message carries the
- * response body (the LangChain/OpenAI client folds the JSON body into the
- * error message). Unwraps RetryError.lastError and the Error.cause chain,
- * trying each link's message outermost first; the first code match decides.
- * Anchored to the `"code":` field shape so unrelated numbers can't
- * false-match, with a digit boundary so a future longer code is IGNORED
- * (null → no reaction) rather than misread by its 4-digit prefix.
+ * Accept a business code only when it is exactly four digits. Numbers are
+ * stringified (safe: `value` is narrowed to number); objects never reach
+ * String(), so an object-valued field can't produce a misleading match.
+ */
+function fourDigitCode(value: unknown): number | null {
+  let text: string;
+  if (typeof value === 'string') {
+    text = value;
+  } else if (typeof value === 'number') {
+    text = String(value);
+  } else {
+    return null;
+  }
+  return /^\d{4}$/.test(text) ? Number(text) : null;
+}
+
+/**
+ * Candidate codes per link. Sources read: `code`, `error.code`, and message
+ * `"code":` tokens when the link is an Error or a string. Only exactly
+ * four-digit candidates are kept. Precedence: see classifyLink. These reads
+ * apply to any object link, so the classifier assumes it is only called on
+ * z.ai free-tier failures (a non-z.ai 4-digit numeric `code` would be read).
+ */
+function codesOfLink(link: unknown): number[] {
+  if (typeof link === 'string') {
+    return codesFromMessage(link);
+  }
+  if (!isRecord(link)) {
+    return [];
+  }
+  const candidates: number[] = [];
+  const direct = fourDigitCode(link.code);
+  if (direct !== null) {
+    candidates.push(direct);
+  }
+  const body = link.error;
+  const nested = fourDigitCode(isRecord(body) ? body.code : undefined);
+  if (nested !== null) {
+    candidates.push(nested);
+  }
+  const messageCodes = link instanceof Error ? codesFromMessage(link.message) : [];
+  return [...candidates, ...messageCodes];
+}
+
+/**
+ * Message-shape fallback. Anchored to the `"code":` field so unrelated
+ * numbers can't false-match; the digit boundary means a longer code yields
+ * no candidate (no reaction) rather than its 4-digit prefix.
+ */
+function codesFromMessage(message: string): number[] {
+  return Array.from(message.matchAll(/"code"\s*:\s*"?(\d{4})(?!\d)"?/g), match => Number(match[1]));
+}
+
+/**
+ * Severity rank across classes. Durable plan-state signals (account problems,
+ * window exhaustion) must outrank transient ones: a busy code on an outer
+ * wrapper must not hide the exhausted or arrears code of the SDK error beneath
+ * it, or the free tier keeps retrying into a closed window.
+ */
+const CLASS_RANK: Record<ZaiBusinessClass, number> = {
+  [CONTENT_REFUSED_CLASS]: 0,
+  [BUSY_CLASS]: 1,
+  [WINDOW_EXHAUSTED_CLASS]: 2,
+  [ACCOUNT_PROBLEM_CLASS]: 3,
+};
+
+/**
+ * The more severe (CLASS_RANK) of two classes; a null side yields the other.
+ * The one precedence rule, used within a link (classifyLink) and across links
+ * (classifyZaiBusinessError).
+ */
+function higherRankedClass(
+  a: ZaiBusinessClass | null,
+  b: ZaiBusinessClass | null
+): ZaiBusinessClass | null {
+  if (a === null) {
+    return b;
+  }
+  if (b === null) {
+    return a;
+  }
+  return CLASS_RANK[b] > CLASS_RANK[a] ? b : a;
+}
+
+/**
+ * The most severe class among one link's candidates (see codesOfLink), by
+ * CLASS_RANK. Every candidate is classified: a candidate that maps to no class
+ * is skipped, and an earlier lower-ranked candidate does not hide a later
+ * higher-ranked one. Null if no candidate classifies.
+ */
+function classifyLink(link: unknown): ZaiBusinessClass | null {
+  let best: ZaiBusinessClass | null = null;
+  for (const code of codesOfLink(link)) {
+    best = higherRankedClass(best, classifyCode(code));
+  }
+  return best;
+}
+
+/**
+ * Classify a z.ai failure by its business code. Walks the wrapper chain
+ * outermost first (RetryError.lastError, else Error.cause), at most
+ * MAX_UNWRAP_HOPS links; that hop cap also bounds a cyclic `cause` chain. Each
+ * link yields its candidate codes field-first (see codesOfLink), and the most
+ * severe class among them is that link's class (see classifyLink). Every link
+ * is read, and the highest-ranked class found wins: account-problem >
+ * window-exhausted > busy > content-refused (CLASS_RANK). The same
+ * higherRankedClass rule applies within a link and across links. The walk
+ * returns early only on account-problem, since nothing outranks it. A link with
+ * no classifiable candidate does not end the walk. Null if no candidate on any
+ * link classifies.
+ *
+ * Ranking is by severity, not by position, so an outer wrapper's transient code
+ * cannot hide an inner durable plan-state code.
+ *
+ * The exact wire framing of z.ai's error body is unverified (see
+ * apiErrorParser.ts): the field reads follow the openai SDK's APIError shape
+ * (`code`, `error.code`), and the message fallback covers bodies folded into
+ * the message text.
  */
 export function classifyZaiBusinessError(error: unknown): ZaiBusinessClass | null {
-  for (const message of chainMessages(error)) {
-    const match = /"code"\s*:\s*"?(\d{4})(?!\d)"?/.exec(message);
-    if (match !== null) {
-      return classifyCode(Number(match[1]));
+  let best: ZaiBusinessClass | null = null;
+  let current: unknown = error;
+  for (let hop = 0; hop < MAX_UNWRAP_HOPS && current !== undefined && current !== null; hop++) {
+    const businessClass = classifyLink(current);
+    if (businessClass === ACCOUNT_PROBLEM_CLASS) {
+      return businessClass;
     }
+    best = higherRankedClass(best, businessClass);
+    current = unwrapOnce(current);
   }
-  return null;
+  return best;
 }
 
 function classifyCode(code: number): ZaiBusinessClass | null {
   if (BUSY_CODES.has(code)) {
-    return 'busy';
+    return BUSY_CLASS;
   }
   if (WINDOW_EXHAUSTED_CODES.has(code)) {
-    return 'window-exhausted';
+    return WINDOW_EXHAUSTED_CLASS;
   }
   if (ACCOUNT_PROBLEM_CODES.has(code)) {
-    return 'account-problem';
+    return ACCOUNT_PROBLEM_CLASS;
   }
   if (CONTENT_REFUSED_CODES.has(code)) {
-    return 'content-refused';
+    return CONTENT_REFUSED_CLASS;
   }
   return null;
+}
+
+/** The top-level error's numeric HTTP `status`, when it carries one. */
+function topLevelStatus(error: unknown): number | undefined {
+  return isRecord(error) && typeof error.status === 'number' ? error.status : undefined;
+}
+
+/**
+ * Whether any link in the walked chain exposes a `code` or `error.code` field
+ * (any value, not just a 4-digit one), for the unclassified-failure log.
+ */
+function exposesBusinessCodeField(error: unknown): boolean {
+  let current: unknown = error;
+  for (let hop = 0; hop < MAX_UNWRAP_HOPS && isRecord(current); hop++) {
+    if (
+      current.code !== undefined ||
+      (isRecord(current.error) && current.error.code !== undefined)
+    ) {
+      return true;
+    }
+    current = unwrapOnce(current);
+  }
+  return false;
 }
 
 /**
@@ -132,16 +263,29 @@ export async function reactToZaiFreeTierFailure(
   error: unknown
 ): Promise<void> {
   const businessClass = classifyZaiBusinessError(error);
-  if (businessClass === null || businessClass === 'busy' || businessClass === 'content-refused') {
+  if (businessClass === null) {
+    // Structured fields only: no error object or message text (no raw content in logs).
+    logger.info(
+      { status: topLevelStatus(error), hasCode: exposesBusinessCodeField(error) },
+      'z.ai free-tier failure carried no business code'
+    );
+    return;
+  }
+  if (businessClass === CONTENT_REFUSED_CLASS) {
+    // Deliberate no-op: a per-request safety refusal says nothing about the plan.
+    logger.debug({ class: CONTENT_REFUSED_CLASS }, 'z.ai content refusal — no free-tier reaction');
     return;
   }
   try {
-    if (businessClass === 'account-problem') {
+    if (businessClass === ACCOUNT_PROBLEM_CLASS) {
       await redis.set(ZAI_FREE_TIER_KILL_SWITCH_KEY, new Date().toISOString());
       logger.error(
         { err: error },
         'z.ai account problem (arrears/disabled) — free-tier KILL SWITCH set; fix the plan then DEL zaifreeq:killswitch'
       );
+      return;
+    }
+    if (businessClass !== WINDOW_EXHAUSTED_CLASS) {
       return;
     }
 
