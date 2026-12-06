@@ -295,6 +295,30 @@ describe('buildFooterLines — design matrix', () => {
       'anthropic/claude-haiku-4.5 · 🌱',
     ]);
   });
+
+  it('compact keeps a 60+ char slug untruncated alongside all compact emoji tags on one line', () => {
+    const longSlug = 'openrouter-vendor-example/very-long-model-name-with-version-2026:free';
+    expect(longSlug.length).toBeGreaterThan(60);
+
+    const lines = buildFooterLines({
+      style: 'compact',
+      modelUsed: longSlug,
+      providerUsed: AIProvider.OpenRouter,
+      freshModeEnabled: true,
+      incognitoModeActive: true,
+    });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(`[${longSlug}]`);
+    expect(
+      visible({
+        style: 'compact',
+        modelUsed: longSlug,
+        providerUsed: AIProvider.OpenRouter,
+        freshModeEnabled: true,
+        incognitoModeActive: true,
+      })
+    ).toEqual([`${longSlug} · 🆓 🌱 👻`]);
+  });
 });
 
 describe('footerModelName', () => {
