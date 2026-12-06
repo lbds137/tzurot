@@ -86,7 +86,7 @@ Chime In
 | Dedup key | distinguishes incognito | GAP (TASK-1700) |
 | STM epoch with incognito:false | retained | GAP (TASK-1700) |
 | Unanchored delete pass | bounded | GAP (TASK-1700) |
-| Tag fan-out | owner product call | GAP (TASK-1703) |
+| Tag fan-out | owner product call | GAP (TASK-1705) |
 
 Edit Character
 
