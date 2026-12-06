@@ -6,7 +6,8 @@ depending on a hand-exported flag. Implementation:
 `packages/tooling/src/resource/profile.ts` (pure) + `envFile.ts` (key-scoped
 .env read) + `exec.ts` (the wrapper the root scripts call) + `spawnEnv.ts`
 (the shared resolve-and-layer step the wrapper and the ops runners use) and
-`vitestProfile.ts` (the root vitest config's entry).
+`vitestProfile.ts` (the root vitest config's entry) and `strykerProfile.ts`
+(the per-package Stryker configs' entry).
 
 ## Input precedence (first match wins)
 
@@ -56,11 +57,11 @@ the ops runners (`dev:focus` and its shortcuts, `dev:test-summary`) let it reach
 
 Exported as `PROFILE_KNOBS` in profile.ts — the single source:
 
-| Profile | TURBO_CONCURRENCY       | VITEST_MAX_WORKERS | NODE_OPTIONS heap           |
-| ------- | ----------------------- | ------------------ | --------------------------- |
-| low     | 1                       | 2                  | `--max-old-space-size=3072` |
-| cloud   | 2                       | 2                  | (none)                      |
-| full    | (unset = turbo default) | 3                  | (none)                      |
+| Profile | TURBO_CONCURRENCY       | VITEST_MAX_WORKERS | STRYKER_CONCURRENCY | NODE_OPTIONS heap           |
+| ------- | ----------------------- | ------------------ | ------------------- | --------------------------- |
+| low     | 1                       | 2                  | 2                   | `--max-old-space-size=3072` |
+| cloud   | 2                       | 2                  | 2                   | (none)                      |
+| full    | (unset = turbo default) | 3                  | 4                   | (none)                      |
 
 Measured on the Deck (2026-11-27, PR 2823): low `vitest 1 → 2` cut the full
 suite 1254.7 s → 845.5 s. Memory under the shipped 2-worker profile, measured
@@ -75,14 +76,15 @@ the Deck's envelope.
 
 Explicit per-knob env wins over the table: `TURBO_CONCURRENCY` accepts a
 positive integer or turbo's percentage form (`50%` passes through verbatim);
-`VITEST_MAX_WORKERS` is integer-only. An existing `--max-old-space-size`
+`VITEST_MAX_WORKERS` and `STRYKER_CONCURRENCY` are integer-only. An existing `--max-old-space-size`
 inside NODE_OPTIONS wins over the heap knob, which is then not exported.
 
 ## Exported env
 
 `buildProfileEnv` returns the additions the wrapper exports on top of the
 inherited environment: `RESOURCE_PROFILE=<resolved>` (children resolve identically
-without re-reading .env), `VITEST_MAX_WORKERS=<n>`, `TURBO_CONCURRENCY=<n>` when the
+without re-reading .env), `VITEST_MAX_WORKERS=<n>`, `STRYKER_CONCURRENCY=<n>`
+(always, like `VITEST_MAX_WORKERS`), `TURBO_CONCURRENCY=<n>` when the
 profile sets one (turbo also reads it natively as `--concurrency`), and
 `NODE_OPTIONS="<existing> --max-old-space-size=<n>"` when the low profile's
 heap applies and no cap is present yet.
@@ -108,12 +110,13 @@ which doubles as a positive control that the key is live.
 ## CI behaviour
 
 CI sets `CI=true`, so the auto rule resolves full and the wrapper exports
-`VITEST_MAX_WORKERS=3` with no concurrency/heap additions — CI behaviour is
-unchanged. CI's coverage step runs `pnpm turbo run test:coverage` unwrapped and
-still resolves full: `CI` reaches the vitest process under an unwrapped turbo
-run (driver-probed), and the root config resolves from it.
-`STRYKER_CONCURRENCY` is not a profile knob and is never touched. Different CI
-numbers: export the explicit knob env, which wins over the table.
+`VITEST_MAX_WORKERS=3` and `STRYKER_CONCURRENCY=4` with no turbo-concurrency or
+heap additions — CI's vitest behaviour is unchanged. CI's coverage step runs
+`pnpm turbo run test:coverage` unwrapped and still resolves full: `CI` reaches
+the vitest process under an unwrapped turbo run (driver-probed), and the root
+config resolves from it. CI's mutation job pins `STRYKER_CONCURRENCY: '4'`
+explicitly, which wins over the table. Different CI numbers: export the
+explicit knob env, which wins over the table.
 
 ## Commands
 
@@ -132,7 +135,7 @@ its persistent tasks must all run at once, so a concurrency cap below their
 count is wrong for it. `pnpm ops resource:env` and those ops runners run after
 `cli.ts` has loaded the whole `.env` into process.env, so they resolve against
 a pre-dotenv snapshot of the profile and knob keys (`RESOURCE_PROFILE`,
-`LOW_RESOURCE_MODE`, `TURBO_CONCURRENCY`, `VITEST_MAX_WORKERS`, `NODE_OPTIONS`;
+`LOW_RESOURCE_MODE`, `TURBO_CONCURRENCY`, `VITEST_MAX_WORKERS`, `STRYKER_CONCURRENCY`, `NODE_OPTIONS`;
 `resource/preDotenvEnv.ts`): a shell-exported value still outranks `.env`, as
 in § Input precedence. The wrapper reads only the two profile keys from `.env`.
 
@@ -149,6 +152,22 @@ passed to turbo from the eval'd `TURBO_CONCURRENCY` when one applies. An
 explicit `RESOURCE_PROFILE=full` (env or `.env`) exports no turbo-concurrency
 or heap knob (vitest stays at the full table value) — that is the opt-out.
 
-## Later slices
+## Stryker
 
-Stryker concurrency is the remaining slice of TASK-1553.
+The per-package `stryker.config.mjs` files resolve `concurrency` through
+`strykerProfile.ts`, the same way the root vitest config resolves
+`maxWorkers`. A `.mjs` config is plain Node ESM and cannot import the `.js`-specifier
+TypeScript sources, so each config loads that module with `tsImport` from
+`tsx/esm/api`, and the repo root is derived from the config file's own
+location, never `process.cwd()`. The `.env` layer applies (key-scoped read,
+per-key fallback to the main checkout), and an explicit `STRYKER_CONCURRENCY`
+wins over the table. Each config logs one profile line to stderr when it
+loads.
+
+Stryker's `concurrency` is the whole mutation-run parallelism: the
+`@stryker-mutator/vitest-runner` forces one vitest worker per test runner
+(read from its 10.1.1 source, `maxWorkers: 1`; not runtime-probed), so
+the root config's worker count does not multiply inside a Stryker run. The heap
+knob is NOT applied to Stryker runs, since nothing exports `NODE_OPTIONS` on
+that path. `pnpm ops test:mutation-scoped` inherits the resolution because its
+generated config spreads the package config.
