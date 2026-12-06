@@ -245,7 +245,7 @@ describe('knob overrides', () => {
     );
   });
 
-  it.each(['0x4', '1e1', ' 3 ', '00'])(
+  it.each(['0x4', '1e1', ' 3 ', '00', '99999999999999999999'])(
     'VITEST_MAX_WORKERS rejects non-decimal or zero-only value %j',
     value => {
       expect(() => resolveResourceProfile(input({ env: { VITEST_MAX_WORKERS: value } }))).toThrow(
@@ -254,7 +254,7 @@ describe('knob overrides', () => {
     }
   );
 
-  it.each(['0x4', '1e1', ' 3 ', '00'])(
+  it.each(['0x4', '1e1', ' 3 ', '00', '99999999999999999999'])(
     'STRYKER_CONCURRENCY rejects non-decimal or zero-only value %j',
     value => {
       expect(() => resolveResourceProfile(input({ env: { STRYKER_CONCURRENCY: value } }))).toThrow(
@@ -263,7 +263,7 @@ describe('knob overrides', () => {
     }
   );
 
-  it.each(['0x4', '1e1', ' 3 '])(
+  it.each(['0x4', '1e1', ' 3 ', '99999999999999999999'])(
     'TURBO_CONCURRENCY rejects non-decimal value %j via the integer branch',
     value => {
       expect(() => resolveResourceProfile(input({ env: { TURBO_CONCURRENCY: value } }))).toThrow(

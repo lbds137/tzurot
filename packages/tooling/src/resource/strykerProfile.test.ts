@@ -39,6 +39,18 @@ describe('resolveStrykerConcurrency', () => {
     ).toBe(4);
   });
 
+  it('resolves cloud (2) on a 4-CPU, 32-GiB machine with no env', () => {
+    expect(
+      resolveStrykerConcurrency({ env: {}, rootDir: makeDir(), cpus: 4, memTotalBytes: 32 * GIB })
+    ).toBe(2);
+  });
+
+  it('resolves full (4) on an 8-CPU, 32-GiB non-CI machine', () => {
+    expect(
+      resolveStrykerConcurrency({ env: {}, rootDir: makeDir(), cpus: 8, memTotalBytes: 32 * GIB })
+    ).toBe(4);
+  });
+
   it('an explicit STRYKER_CONCURRENCY overrides the table', () => {
     expect(
       resolveStrykerConcurrency({
