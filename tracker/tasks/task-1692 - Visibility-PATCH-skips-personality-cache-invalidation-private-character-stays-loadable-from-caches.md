@@ -3,9 +3,11 @@ id: TASK-1692
 title: >-
   Visibility PATCH skips personality cache invalidation (private character stays
   loadable from caches)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-06T15:16:21Z'
+updated_date: '2026-12-06T23:49:12Z'
 labels:
   - area:api-gateway
   - size:S
