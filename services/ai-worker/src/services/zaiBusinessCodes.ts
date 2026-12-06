@@ -16,6 +16,12 @@
  * window exhaustion closes admission until the window resets, and account
  * problems trip the kill switch so guest traffic stops hammering a broken
  * plan. Both are read by `ZaiFreeTierAdmission`.
+ *
+ * The code is read field-first from each error link (`code`, then
+ * `error.code` on the openai SDK's APIError shape), falling back to a
+ * `"code":` token in the message. Whether z.ai's body reaches the SDK in
+ * that shape, or only folded into the message, is unverified; see the
+ * classifier's JSDoc.
  */
 
 import type { Redis } from 'ioredis';
@@ -58,46 +64,92 @@ function unwrapOnce(error: unknown): unknown {
   return undefined;
 }
 
-/**
- * Message of each link in the error's wrapper chain, outermost first. Walks
- * at most MAX_UNWRAP_HOPS links; the Set guards against a cyclic `cause`.
- */
-function chainMessages(error: unknown): string[] {
-  const messages: string[] = [];
-  const seen = new Set<unknown>();
-  let current: unknown = error;
-  while (
-    current !== undefined &&
-    current !== null &&
-    !seen.has(current) &&
-    messages.length < MAX_UNWRAP_HOPS
-  ) {
-    seen.add(current);
-    if (current instanceof Error) {
-      messages.push(current.message);
-    } else if (typeof current === 'string') {
-      messages.push(current);
-    }
-    current = unwrapOnce(current);
-  }
-  return messages;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
 }
 
 /**
- * Extract z.ai's business `code` from an error whose message carries the
- * response body (the LangChain/OpenAI client folds the JSON body into the
- * error message). Unwraps RetryError.lastError and the Error.cause chain,
- * trying each link's message outermost first; the first code match decides.
- * Anchored to the `"code":` field shape so unrelated numbers can't
- * false-match, with a digit boundary so a future longer code is IGNORED
- * (null → no reaction) rather than misread by its 4-digit prefix.
+ * Accept a business code only when it is exactly four digits. Numbers are
+ * stringified (safe: `value` is narrowed to number); objects never reach
+ * String(), so an object-valued field can't produce a misleading match.
+ */
+function fourDigitCode(value: unknown): number | null {
+  let text: string;
+  if (typeof value === 'string') {
+    text = value;
+  } else if (typeof value === 'number') {
+    text = String(value);
+  } else {
+    return null;
+  }
+  return /^\d{4}$/.test(text) ? Number(text) : null;
+}
+
+/**
+ * The business code one link carries, read field-first: the SDK's own
+ * `code` property, then `error.code` (the parsed body the SDK keeps on
+ * `.error`), then the `"code":` token in the message as a last resort.
+ * Each candidate counts only when it is exactly four digits, so a 5-digit
+ * `code` falls through to the next source instead of being misread.
+ */
+function codeOfLink(link: unknown): number | null {
+  if (typeof link === 'string') {
+    return codeFromMessage(link);
+  }
+  if (!(link instanceof Error)) {
+    return null;
+  }
+  const direct = fourDigitCode(isRecord(link) ? link.code : undefined);
+  if (direct !== null) {
+    return direct;
+  }
+  const body: unknown = isRecord(link) ? link.error : undefined;
+  const nested = fourDigitCode(isRecord(body) ? body.code : undefined);
+  if (nested !== null) {
+    return nested;
+  }
+  return codeFromMessage(link.message);
+}
+
+/**
+ * Message-shape fallback. Anchored to the `"code":` field so unrelated
+ * numbers can't false-match; the digit boundary means a longer code yields
+ * no match (null → no reaction) rather than its 4-digit prefix.
+ */
+function codeFromMessage(message: string): number | null {
+  const match = /"code"\s*:\s*"?(\d{4})(?!\d)"?/.exec(message);
+  return match === null ? null : Number(match[1]);
+}
+
+/**
+ * Classify a z.ai failure by its business code. Walks the wrapper chain
+ * outermost first (RetryError.lastError, else Error.cause), at most
+ * MAX_UNWRAP_HOPS links; the Set guards against a cyclic `cause`. Each link
+ * is read field-first (see codeOfLink). A link whose code maps to no class
+ * does NOT end the walk: the next link is read, so an outer wrapper carrying
+ * an unrelated code cannot shadow an inner SDK error's real code. The first
+ * non-null class wins; null if no link yields one.
+ *
+ * The exact wire framing of z.ai's error body is unverified (see
+ * apiErrorParser.ts): the field reads follow the openai SDK's APIError shape
+ * (`code`, `error.code`), and the message fallback covers bodies folded into
+ * the message text.
  */
 export function classifyZaiBusinessError(error: unknown): ZaiBusinessClass | null {
-  for (const message of chainMessages(error)) {
-    const match = /"code"\s*:\s*"?(\d{4})(?!\d)"?/.exec(message);
-    if (match !== null) {
-      return classifyCode(Number(match[1]));
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  for (
+    let hop = 0;
+    hop < MAX_UNWRAP_HOPS && current !== undefined && current !== null && !seen.has(current);
+    hop++
+  ) {
+    seen.add(current);
+    const code = codeOfLink(current);
+    const businessClass = code === null ? null : classifyCode(code);
+    if (businessClass !== null) {
+      return businessClass;
     }
+    current = unwrapOnce(current);
   }
   return null;
 }
@@ -142,6 +194,9 @@ export async function reactToZaiFreeTierFailure(
         { err: error },
         'z.ai account problem (arrears/disabled) — free-tier KILL SWITCH set; fix the plan then DEL zaifreeq:killswitch'
       );
+      return;
+    }
+    if (businessClass !== 'window-exhausted') {
       return;
     }
 
