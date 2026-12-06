@@ -522,7 +522,11 @@ export async function selectQuotaFallbackTarget(options: {
  * model, its provider, and its FULL parameter set. A key the target config
  * leaves unset is explicitly cleared (provider-default semantics for the new
  * model), never inherited from the primary preset — those params were tuned
- * for a different model.
+ * for a different model. The one exception is `contextWindowTokens`: it is the
+ * input-token budget, not a sampling knob, and the floor/retarget configs are
+ * synthesized with only {model, provider}. Clearing it would leave the window
+ * undefined, so the preset's window is kept unless the target config sets a
+ * finite number > 0; the resolver clamps it to the new model.
  *
  * The provider rewrite is load-bearing: a personality auto-promoted to
  * z.ai-direct carries provider='zai-coding', and a model string is only
@@ -538,7 +542,7 @@ export function applyConfigToPersonality(
   // clearAbsent: the fallback config REPLACES the preset wholesale — a key it
   // doesn't set must clear the personality's value, not inherit it (the
   // preset's sampling params must not survive onto the fallback model).
-  return applyLlmOverrideParams(
+  const retargeted = applyLlmOverrideParams(
     {
       ...personality,
       model: config.model,
@@ -547,6 +551,21 @@ export function applyConfigToPersonality(
     config,
     { clearAbsent: true }
   );
+  // Exception to clearAbsent: contextWindowTokens is the input budget, not a
+  // sampling param, and the floor/retarget configs are synthesized with only
+  // {model, provider}. Clearing it leaves the window undefined, which
+  // clampContextWindow then turns into NaN. Keep the preset's window unless the
+  // target sets a usable one (the same predicate resolveEffectiveContextWindow
+  // applies). The generation-time clamp caps it when the catalog reports a
+  // context length; for a model with no catalog length it is used as-is.
+  const hasUsableWindow =
+    typeof config.contextWindowTokens === 'number' &&
+    Number.isFinite(config.contextWindowTokens) &&
+    config.contextWindowTokens > 0;
+  if (!hasUsableWindow) {
+    retargeted.contextWindowTokens = personality.contextWindowTokens;
+  }
+  return retargeted;
 }
 
 /** One structured audit line per fire — "why did I get this model" answerable from logs. */
