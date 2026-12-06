@@ -3,11 +3,10 @@ id: TASK-1680
 title: >-
   openrouter/free resolves a null context window, so guest turns on the floor
   keep 0 of 20 memories
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-06T09:50:00Z'
-updated_date: '2026-12-06T14:15:14Z'
+updated_date: '2026-12-06T16:36:07Z'
 labels:
   - area:ai-worker
   - size:S

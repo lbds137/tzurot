@@ -3,11 +3,10 @@ id: TASK-1668
 title: >-
   classifyZaiBusinessError never unwraps RetryError, so the z.ai free-tier kill
   switch and exhaustion cooldown never fire for guest text turns
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-05T17:07:23Z'
-updated_date: '2026-12-06T12:31:49Z'
+updated_date: '2026-12-06T16:36:01Z'
 labels:
   - area:ai-worker
   - size:S
