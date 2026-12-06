@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -87,6 +88,8 @@ describe('liveStrykerConcurrency', () => {
 
   it('reads the .env layer from the rootDir argument, not the process cwd', () => {
     const dir = makeDir();
+    // A git repo keeps readEnvFileValues' main-checkout fallback inside this temp dir.
+    execFileSync('git', ['init', '--quiet', dir], { stdio: 'ignore' });
     writeFileSync(join(dir, '.env'), 'RESOURCE_PROFILE=full\n');
     vi.stubEnv('RESOURCE_PROFILE', undefined);
     vi.stubEnv('LOW_RESOURCE_MODE', undefined);
@@ -96,6 +99,20 @@ describe('liveStrykerConcurrency', () => {
     const concurrency = liveStrykerConcurrency(dir, log);
     expect(concurrency).toBe(4);
     expect(log.mock.calls[0]?.[0]).toContain('full');
+  });
+
+  it('an explicit STRYKER_CONCURRENCY in process.env wins over the table', () => {
+    vi.stubEnv('RESOURCE_PROFILE', 'full');
+    vi.stubEnv('STRYKER_CONCURRENCY', '3');
+    const log = vi.fn<(line: string) => void>();
+    expect(liveStrykerConcurrency(makeDir(), log)).toBe(3);
+  });
+
+  it('an invalid STRYKER_CONCURRENCY in process.env throws UsageError', () => {
+    vi.stubEnv('RESOURCE_PROFILE', 'full');
+    vi.stubEnv('STRYKER_CONCURRENCY', 'abc');
+    const log = vi.fn<(line: string) => void>();
+    expect(() => liveStrykerConcurrency(makeDir(), log)).toThrow(UsageError);
   });
 });
 
