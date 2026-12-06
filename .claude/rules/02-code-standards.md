@@ -94,9 +94,13 @@ Trigger, at AUTHORING time: a spec or PR adds a mode, flag, or entry point
 (reroll, weigh-in, edit, chime-in) to a pipeline whose default mode already
 works. The existing stages assume the default mode's semantics ("as of now",
 "this text is model output"), and per-module tests with neighbours mocked
-cannot see a stage running under the wrong one.
+cannot see a stage running under the wrong one. The trigger is a mode that
+changes what an existing stage reads as of, whose text it treats as authored by
+whom, where it persists, or what a reconcile pass may delete; a
+presentation-only flag that no stage's reads or writes depend on is not one.
 
-- **Mode contract** — the spec and the PR body carry a table with one row per
+- **Mode contract** — the spec and the PR body (under a `## Mode contract`
+  heading) carry a table with one row per
   mode-sensitive input the pipeline reads or side effect it has (fetch
   windows, DB hydration, sync / reconcile / delete passes, memory, cache,
   usage rows), including stages the diff leaves unchanged. Columns:
@@ -108,7 +112,8 @@ cannot see a stage running under the wrong one.
 - **Real-chain test** — at least one per new mode, running the real stages
   with only external boundaries faked (Discord, the model client; Prisma via
   PGLite, or real Postgres when the invariant depends on production SQL,
-  constraints or transactions). It goes red at the assertion guarding a
+  constraints or transactions; Redis real or an in-process double, never a
+  `vi.mock` of the cache or dedup module whose row the test pins). It goes red at the assertion guarding a
   mutated row, not at setup, and green after the revert, with the mutation
   recorded in the PR (Core Principle 9). The default mode stays pinned.
 - **Reviewing** — no table, or a mode-sensitive input or side effect with no
@@ -135,7 +140,7 @@ Tzurot uses Toby Clemson's 5-tier model. **The canonical definitions live in one
 1. Test behavior, not implementation
 2. Colocated tests - `MyService.test.ts` next to `MyService.ts`
 3. **When extracting code to a new file, extract/create the `.test.ts` file too** - Do NOT add `structure.test.ts` exclusions for modules with logic
-4. Mock all external dependencies - Discord, Redis, Prisma, AI
+4. Mock all external dependencies - Discord, Redis, Prisma, AI (exception: the real-chain test of § A New Mode Into an Existing Pipeline Needs a Mode Contract)
 5. Use fake timers - No real delays in tests
 6. **Tests must be self-contained** - Each `it()` block sets up its own data; never depend on side effects from prior tests. Use `beforeAll`/`beforeEach` in a sub-describe for shared fixtures.
 7. **Assert what crosses a mocked seam** - When you `vi.mock` a downstream module/collaborator, at least one test MUST assert the arguments that cross that seam (`expect(mockX).toHaveBeenCalledWith(...)`), not only the orchestrator's return value. A test that mocks the seam it's meant to verify **cannot catch a wiring bug at that seam** — the mocked collaborator returns the same thing whether the caller forwarded the right data or silently dropped it. For a multi-module flow (A → B → C where each is unit-tested with the next mocked), also keep ONE **wiring/seam test** that runs the real chain end-to-end and mocks ONLY the external boundary (network/DB/Redis/model client). Reference: `services/ai-worker/src/services/multimodal/visionFallbackChain.test.ts`. General form: `seyag:testing-discipline` §4. Elaborations (render-mode coverage, shared-mutable-context seams, the RESPONSE Zod-strip seam): `/tzurot-testing` § Seam-assertion elaborations.

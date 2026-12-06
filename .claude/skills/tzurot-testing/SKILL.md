@@ -209,9 +209,10 @@ untested; a feature flag can no-op silently under a fully green suite.
 ## Seam-assertion elaborations (Core Principles 7-8)
 
 **Cover every render MODE, not just the default one** (`seyag:testing-discipline`
-§4; a new mode entering a pipeline also needs the mode contract, §5):
-enumerate a branching renderer's modes (full vs. deduped, live vs. stored) and
-assert the seam in each. When the forwarded value **cost money** (vision,
+§4; a new mode entering a pipeline also needs the mode contract, §5): a
+branching renderer (full vs. deduped, live vs. stored, enabled vs. disabled)
+leaves its non-default arms as untested forwarding paths — enumerate the modes
+and assert the seam in each. When the forwarded value **cost money** (vision,
 transcription, an external fetch), mock the paid boundary to return a
 sentinel and assert the sentinel reaches the final output — a field-parity
 allowlist only catches the field you already know about. Reference: the
@@ -219,9 +220,12 @@ allowlist only catches the field you already know about. Reference: the
 `services/ai-worker/src/services/ReferencedMessageFormatter.test.ts`.
 
 **A shared mutable context is a seam too, with no mock to assert across**
-(`seyag:testing-discipline` §4, the in-order test): whenever a step writes a
-field on a shared object (`job.data.context`, `req`, an accumulating result)
-that a later step reads, keep ONE test that runs those steps **in order**.
+(`seyag:testing-discipline` §4, the in-order test): pipeline steps, middleware,
+and anything handing data to a later stage by writing a field on a shared
+object (`job.data.context`, `req`, an accumulating result) each have unit
+tests that construct that object themselves, so neither can observe what the
+other produced. Whenever a step writes a field a later step reads, keep ONE
+test that runs those steps **in order**.
 
 **The specific tell is a default-coalescing write-back**: `x = ctx.field ??
 []`, `?? {}`, `|| fallback` written BACK onto the shared object erases the
