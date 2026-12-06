@@ -16,6 +16,7 @@
 
 import { z } from 'zod';
 import { createLogger } from '../utils/logger.js';
+import { isUsableContextWindow } from '../utils/contextWindowCap.js';
 
 const logger = createLogger('llmAdvancedParams');
 
@@ -463,7 +464,15 @@ type LlmOverrideSource = Readonly<Partial<Record<LlmConfigOverrideKey, unknown>>
  * - **clearAbsent**: assign `primary[key] ?? undefined` unconditionally — a
  *   key absent from `primary` CLEARS `target`'s value (quota fallback: the
  *   fallback config replaces the preset wholesale; the preset's sampling
- *   params must not survive onto the fallback model).
+ *   params must not survive onto the fallback model). The exception is
+ *   `contextWindowTokens`: an absent or unusable value keeps `target`'s window.
+ *   It is the one required key whose absence is not a valid "use the provider
+ *   default" (other required keys such as `temperature` are cleared to
+ *   `undefined`, and consumers fall back to provider defaults). Clearing it
+ *   left the window undefined and made the memory budget NaN. Callers that
+ *   retarget the model apply their own window cap afterwards (`applyConfigToPersonality`
+ *   in `quotaFallback.ts`), so "keeps `target`'s window" is not the final value
+ *   on a floor retarget.
  *
  * Mutates and returns `target` (every call site builds `target` fresh).
  */
@@ -475,6 +484,12 @@ export function applyLlmOverrideParams<T extends object>(
   const sink = target as Record<LlmConfigOverrideKey, unknown>;
   for (const key of LLM_CONFIG_OVERRIDE_KEYS) {
     if (options?.clearAbsent === true) {
+      if (key === 'contextWindowTokens') {
+        if (isUsableContextWindow(primary[key])) {
+          sink[key] = primary[key];
+        }
+        continue;
+      }
       sink[key] = primary[key] ?? undefined;
       continue;
     }
