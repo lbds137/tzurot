@@ -21,7 +21,11 @@ export interface ProfileKnobs {
   vitestMaxWorkers: number;
   /** `--max-old-space-size` MB cap; absent = no heap flag is injected. */
   nodeHeapMb?: number;
-  /** Stryker `concurrency` = number of parallel test-runner processes. Per the vitest-runner source (not runtime-probed) each runner forces one vitest worker, so this is the whole mutation-run parallelism. */
+  /**
+   * Stryker `concurrency` = number of parallel test-runner processes. Per the
+   * vitest-runner source (not runtime-probed) each runner forces one vitest
+   * worker, so this is the whole mutation-run parallelism.
+   */
   strykerConcurrency: number;
 }
 
@@ -91,8 +95,12 @@ function isCiTruthy(value: string | undefined): boolean {
 
 function parsePositiveIntKnob(name: string, value: string | undefined): number | undefined {
   if (value === undefined || value === '') return undefined;
+  // Only plain decimal digits (leading zeros allowed: '05' is 5). Hex, exponent
+  // and whitespace forms ('0x4', '1e1', ' 3 ') are rejected; Number() alone would accept them.
+  // All-digit values beyond Number.MAX_SAFE_INTEGER are rejected too: Number() would
+  // round them to an imprecise integer ('99999999999999999999' is 1e20).
   const parsed = Number(value);
-  if (!Number.isInteger(parsed) || parsed < 1) {
+  if (!/^0*[1-9]\d*$/.test(value) || !Number.isSafeInteger(parsed)) {
     return fail(`${name} must be a positive integer, got '${value}'`);
   }
   return parsed;
@@ -101,7 +109,7 @@ function parsePositiveIntKnob(name: string, value: string | undefined): number |
 /**
  * Turbo's `--concurrency` also accepts a percentage of the available cores
  * (`50%`); such a value passes through verbatim for turbo to parse.
- * `VITEST_MAX_WORKERS` stays integer-only (parsePositiveIntKnob).
+ * `VITEST_MAX_WORKERS` and `STRYKER_CONCURRENCY` stay integer-only (parsePositiveIntKnob).
  */
 function parseTurboConcurrencyKnob(value: string | undefined): number | `${number}%` | undefined {
   if (value === undefined || value === '') return undefined;

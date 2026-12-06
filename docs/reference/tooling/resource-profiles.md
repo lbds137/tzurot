@@ -76,8 +76,9 @@ the Deck's envelope.
 
 Explicit per-knob env wins over the table: `TURBO_CONCURRENCY` accepts a
 positive integer or turbo's percentage form (`50%` passes through verbatim);
-`VITEST_MAX_WORKERS` and `STRYKER_CONCURRENCY` are integer-only. An existing `--max-old-space-size`
-inside NODE_OPTIONS wins over the heap knob, which is then not exported.
+`VITEST_MAX_WORKERS` and `STRYKER_CONCURRENCY` are integer-only. An existing
+`--max-old-space-size` inside NODE_OPTIONS wins over the heap knob, which is
+then not exported.
 
 ## Exported env
 
@@ -130,12 +131,14 @@ heap is the low profile's 3072 — one value, per TASK-1066. The `focus:*`
 scripts (`dev:lint`, `dev:test`, `dev:focus build`, `dev:typecheck`, all through
 focus-runner.ts) and `test:summary` (`dev:test-summary`) resolve the profile
 in-process, with the same inputs as the wrapper (including the key-scoped .env
-read), and hand the additions to their turbo spawn. `dev` stays unwrapped on purpose:
+read), and hand the additions to their turbo spawn. `dev` stays unwrapped on
+purpose:
 its persistent tasks must all run at once, so a concurrency cap below their
 count is wrong for it. `pnpm ops resource:env` and those ops runners run after
 `cli.ts` has loaded the whole `.env` into process.env, so they resolve against
 a pre-dotenv snapshot of the profile and knob keys (`RESOURCE_PROFILE`,
-`LOW_RESOURCE_MODE`, `TURBO_CONCURRENCY`, `VITEST_MAX_WORKERS`, `STRYKER_CONCURRENCY`, `NODE_OPTIONS`;
+`LOW_RESOURCE_MODE`, `TURBO_CONCURRENCY`, `VITEST_MAX_WORKERS`,
+`STRYKER_CONCURRENCY`, `NODE_OPTIONS`;
 `resource/preDotenvEnv.ts`): a shell-exported value still outranks `.env`, as
 in § Input precedence. The wrapper reads only the two profile keys from `.env`.
 
@@ -164,6 +167,13 @@ per-key fallback to the main checkout), and an explicit `STRYKER_CONCURRENCY`
 wins over the table. Each config logs one profile line to stderr when it
 loads.
 
+The five package configs import `tsx/esm/api` resolved from the root
+`node_modules` (only the root `package.json` declares `tsx`) and reach
+`strykerProfile.ts` through a relative `../tooling/src/…` path, so neither
+dependency appears in the package manifests, and by a read of
+`.dependency-cruiser.cjs` and `turbo.json` (not runtime-probed) neither appears
+in depcruise or turbo's task graph.
+
 Stryker's `concurrency` is the whole mutation-run parallelism: the
 `@stryker-mutator/vitest-runner` forces one vitest worker per test runner
 (read from its 10.1.1 source, `maxWorkers: 1`; not runtime-probed), so
@@ -173,8 +183,14 @@ that path. `pnpm ops test:mutation-scoped` inherits the resolution because its
 generated config spreads the package config.
 
 Loading a stryker config throws `UsageError` on an invalid `RESOURCE_PROFILE` or
-`STRYKER_CONCURRENCY`; knip's Stryker plugin loads these configs, so the same bad
-value also fails `pnpm knip` and `pnpm quality`, as the root `vitest.config.ts`
-already does. `pnpm ops test:mutation-scoped` hands Stryker the profile keys with
-their pre-dotenv (shell) values, so a `.env` knob value is ignored there as it is
-for the other wrapped commands.
+`STRYKER_CONCURRENCY`; knip's Stryker plugin loads these configs, so the same
+bad value also fails `pnpm knip` and `pnpm quality`, as the root
+`vitest.config.ts` already does. Because knip's Stryker plugin loads the
+configs, `pnpm knip` and `pnpm quality` also print one `resource profile: …`
+stderr line per config; those lines are informational, not knip findings. When
+the local `.env` lacks either profile key, each config load may also spawn
+`git rev-parse` to find the main checkout's `.env` (`readEnvFileValues` in
+`envFile.ts`; skipped when both keys are found locally).
+`pnpm ops test:mutation-scoped` hands Stryker the profile keys with their
+pre-dotenv (shell) values, so a `.env` knob value is ignored there as it is for
+the other wrapped commands.
