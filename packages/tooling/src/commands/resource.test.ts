@@ -23,9 +23,10 @@ describe('renderResourceEnv', () => {
     const text = renderResourceEnv('sh', input());
     const lines = text.split('\n');
     expect(lines[0]).toBe(
-      '# resource profile: low (auto: 14.5 GiB total memory) - turbo 1, vitest 2, heap 3072 MB'
+      '# resource profile: low (auto: 14.5 GiB total memory) - turbo 1, vitest 2, heap 3072 MB, stryker 2'
     );
     expect(lines.slice(1).map(line => line.startsWith('export '))).toEqual([
+      true,
       true,
       true,
       true,
@@ -33,6 +34,7 @@ describe('renderResourceEnv', () => {
     ]);
     expect(text).toContain("export RESOURCE_PROFILE='low'");
     expect(text).toContain("export VITEST_MAX_WORKERS='2'");
+    expect(text).toContain("export STRYKER_CONCURRENCY='2'");
     expect(text).toContain("export TURBO_CONCURRENCY='1'");
     expect(text).toContain("export NODE_OPTIONS='--max-old-space-size=3072'");
   });
@@ -55,19 +57,26 @@ describe('renderResourceEnv', () => {
     const parsed = JSON.parse(renderResourceEnv('json', input())) as Record<string, unknown>;
     expect(parsed.profile).toBe('low');
     expect(parsed.trigger).toBe('auto: 14.5 GiB total memory');
-    expect(parsed.knobs).toEqual({ turboConcurrency: 1, vitestMaxWorkers: 2, nodeHeapMb: 3072 });
+    expect(parsed.knobs).toEqual({
+      turboConcurrency: 1,
+      vitestMaxWorkers: 2,
+      nodeHeapMb: 3072,
+      strykerConcurrency: 2,
+    });
     expect(parsed.env).toEqual({
       RESOURCE_PROFILE: 'low',
       VITEST_MAX_WORKERS: '2',
       TURBO_CONCURRENCY: '1',
+      STRYKER_CONCURRENCY: '2',
       NODE_OPTIONS: '--max-old-space-size=3072',
     });
   });
 
-  it('full profile exports only the two keys', () => {
+  it('full profile exports the profile, vitest and stryker keys, with no turbo or heap key', () => {
     const text = renderResourceEnv('sh', input({ CI: 'true' }));
     expect(text).toContain("export RESOURCE_PROFILE='full'");
     expect(text).toContain("export VITEST_MAX_WORKERS='3'");
+    expect(text).toContain("export STRYKER_CONCURRENCY='4'");
     expect(text).not.toContain('TURBO_CONCURRENCY');
     expect(text).not.toContain('NODE_OPTIONS');
   });

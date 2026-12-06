@@ -67,7 +67,7 @@ describe('runWrapped', () => {
     const err = collect();
     await runWrapped([process.execPath, '-e', 'process.exit(0)'], lowInput, { stderr: err.stream });
     expect(err.text()).toBe(
-      'resource profile: low (auto: 14.5 GiB total memory) - turbo 1, vitest 2, heap 3072 MB\n'
+      'resource profile: low (auto: 14.5 GiB total memory) - turbo 1, vitest 2, heap 3072 MB, stryker 2\n'
     );
   });
 

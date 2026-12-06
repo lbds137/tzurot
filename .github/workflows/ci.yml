@@ -510,10 +510,10 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.board_only != 'true' }}
     runs-on: ubuntu-latest
     env:
-      # The per-package stryker configs default to concurrency 2 (dev-machine
-      # memory ceiling); CI runners have 4 vCPUs, so run wider here. The knob
-      # is not part of the baseline fingerprint — it changes speed, not what
-      # the score measures.
+      # The per-package stryker configs resolve concurrency from the resource
+      # profile (CI → full → 4). The explicit value here pins it regardless.
+      # The knob is not part of the baseline fingerprint — it changes speed,
+      # not what the score measures.
       STRYKER_CONCURRENCY: '4'
     steps:
       - uses: actions/checkout@v7

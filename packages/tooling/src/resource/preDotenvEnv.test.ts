@@ -43,6 +43,14 @@ describe('profileEnvView', () => {
     expect(profileEnvView({ NODE_OPTIONS: '--max-old-space-size=9999' })).toEqual({});
   });
 
+  it('restores a STRYKER_CONCURRENCY that dotenv overwrote and deletes one it added', () => {
+    recordPreDotenvProfileEnv({ STRYKER_CONCURRENCY: '3' });
+    expect(profileEnvView({ STRYKER_CONCURRENCY: '8' })).toEqual({ STRYKER_CONCURRENCY: '3' });
+    resetPreDotenvProfileEnv();
+    recordPreDotenvProfileEnv({});
+    expect(profileEnvView({ STRYKER_CONCURRENCY: '8' })).toEqual({});
+  });
+
   it('never mutates the env it is given', () => {
     recordPreDotenvProfileEnv({});
     const env = { RESOURCE_PROFILE: 'cloud' };

@@ -24,7 +24,12 @@ describe('auto rule', () => {
     const resolved = resolveResourceProfile(input());
     expect(resolved.profile).toBe('low');
     expect(resolved.trigger).toBe('auto: 14.5 GiB total memory');
-    expect(resolved.knobs).toEqual({ turboConcurrency: 1, vitestMaxWorkers: 2, nodeHeapMb: 3072 });
+    expect(resolved.knobs).toEqual({
+      turboConcurrency: 1,
+      vitestMaxWorkers: 2,
+      nodeHeapMb: 3072,
+      strykerConcurrency: 2,
+    });
   });
 
   it('resolves low on a 4-cpu 8-GiB machine: memory is checked before cpus', () => {
@@ -43,14 +48,18 @@ describe('auto rule', () => {
     const resolved = resolveResourceProfile(input({ cpus: 4, memTotalBytes: 64 * GIB }));
     expect(resolved.profile).toBe('cloud');
     expect(resolved.trigger).toBe('auto: 4 cpus');
-    expect(resolved.knobs).toEqual({ turboConcurrency: 2, vitestMaxWorkers: 2 });
+    expect(resolved.knobs).toEqual({
+      turboConcurrency: 2,
+      vitestMaxWorkers: 2,
+      strykerConcurrency: 2,
+    });
     expect(resolved.knobs.nodeHeapMb).toBeUndefined();
   });
 
   it('resolves full on a big machine', () => {
     const resolved = resolveResourceProfile(input({ cpus: 8, memTotalBytes: 32 * GIB }));
     expect(resolved.profile).toBe('full');
-    expect(resolved.knobs).toEqual({ vitestMaxWorkers: 3 });
+    expect(resolved.knobs).toEqual({ vitestMaxWorkers: 3, strykerConcurrency: 4 });
     expect(resolved.trigger).toBe('auto: 8 cpus, 32.0 GiB total memory');
   });
 
@@ -58,7 +67,7 @@ describe('auto rule', () => {
     const resolved = resolveResourceProfile(input({ env: { CI: 'true' }, cpus: 4 }));
     expect(resolved.profile).toBe('full');
     expect(resolved.trigger).toBe('CI');
-    expect(resolved.knobs).toEqual({ vitestMaxWorkers: 3 });
+    expect(resolved.knobs).toEqual({ vitestMaxWorkers: 3, strykerConcurrency: 4 });
     expect(resolved.knobs.turboConcurrency).toBeUndefined();
   });
 
@@ -93,7 +102,11 @@ describe('explicit layers', () => {
     const resolved = resolveResourceProfile(input({ env: { RESOURCE_PROFILE: 'Cloud' } }));
     expect(resolved.profile).toBe('cloud');
     expect(resolved.trigger).toBe('RESOURCE_PROFILE=Cloud');
-    expect(resolved.knobs).toEqual({ turboConcurrency: 2, vitestMaxWorkers: 2 });
+    expect(resolved.knobs).toEqual({
+      turboConcurrency: 2,
+      vitestMaxWorkers: 2,
+      strykerConcurrency: 2,
+    });
   });
 
   it('auto and empty continue to lower layers', () => {
@@ -169,11 +182,18 @@ describe('explicit layers', () => {
 });
 
 describe('knob overrides', () => {
-  it('explicit knob env wins over the table', () => {
+  it('explicit knob env wins over the table for every knob, where the table values differ', () => {
     const resolved = resolveResourceProfile(
-      input({ env: { TURBO_CONCURRENCY: '4', VITEST_MAX_WORKERS: '2' } })
+      input({
+        env: { TURBO_CONCURRENCY: '4', VITEST_MAX_WORKERS: '5', STRYKER_CONCURRENCY: '6' },
+      })
     );
-    expect(resolved.knobs).toEqual({ turboConcurrency: 4, vitestMaxWorkers: 2, nodeHeapMb: 3072 });
+    expect(resolved.knobs).toEqual({
+      turboConcurrency: 4,
+      vitestMaxWorkers: 5,
+      nodeHeapMb: 3072,
+      strykerConcurrency: 6,
+    });
   });
 
   it('accepts a leading-zero integer knob (05 parses to 5) — asymmetric with 05%, which the percentage regex rejects', () => {
@@ -188,6 +208,9 @@ describe('knob overrides', () => {
       UsageError
     );
     expect(() => resolveResourceProfile(input({ env: { VITEST_MAX_WORKERS: value } }))).toThrow(
+      UsageError
+    );
+    expect(() => resolveResourceProfile(input({ env: { STRYKER_CONCURRENCY: value } }))).toThrow(
       UsageError
     );
   });
@@ -216,6 +239,12 @@ describe('knob overrides', () => {
     );
   });
 
+  it.each(['50%', '2.5'])('STRYKER_CONCURRENCY stays integer-only, rejecting %s', value => {
+    expect(() => resolveResourceProfile(input({ env: { STRYKER_CONCURRENCY: value } }))).toThrow(
+      UsageError
+    );
+  });
+
   it('an existing heap cap in NODE_OPTIONS suppresses the heap knob', () => {
     const capped = resolveResourceProfile(
       input({ env: { NODE_OPTIONS: '--require hooks.cjs --max-old-space-size=4096' } })
@@ -239,28 +268,47 @@ describe('knob overrides', () => {
   });
 });
 
+describe('stryker knob', () => {
+  it.each([
+    { profile: 'low', over: { cpus: 8, memTotalBytes: 14 * GIB }, expected: 2 },
+    { profile: 'cloud', over: { cpus: 4, memTotalBytes: 64 * GIB }, expected: 2 },
+    { profile: 'full', over: { env: { CI: '1' }, memTotalBytes: 64 * GIB }, expected: 4 },
+  ])('the $profile profile resolves strykerConcurrency $expected', ({ over, expected }) => {
+    const resolved = resolveResourceProfile(input(over));
+    expect(resolved.knobs.strykerConcurrency).toBe(expected);
+  });
+
+  it('an explicit STRYKER_CONCURRENCY=6 overrides the table value', () => {
+    const resolved = resolveResourceProfile(input({ env: { STRYKER_CONCURRENCY: '6' } }));
+    expect(resolved.knobs.strykerConcurrency).toBe(6);
+  });
+});
+
 describe('buildProfileEnv', () => {
-  it('low exports all four additions', () => {
+  it('low exports all five additions', () => {
     const resolved = resolveResourceProfile(input());
     expect(buildProfileEnv(resolved, {})).toEqual({
       RESOURCE_PROFILE: 'low',
       VITEST_MAX_WORKERS: '2',
       TURBO_CONCURRENCY: '1',
+      STRYKER_CONCURRENCY: '2',
       NODE_OPTIONS: '--max-old-space-size=3072',
     });
   });
 
-  it('cloud exports three additions and full exports two', () => {
+  it('cloud exports four additions and full exports three', () => {
     const cloud = resolveResourceProfile(input({ cpus: 4, memTotalBytes: 64 * GIB }));
     expect(buildProfileEnv(cloud, {})).toEqual({
       RESOURCE_PROFILE: 'cloud',
       VITEST_MAX_WORKERS: '2',
       TURBO_CONCURRENCY: '2',
+      STRYKER_CONCURRENCY: '2',
     });
     const full = resolveResourceProfile(input({ env: { CI: '1' }, memTotalBytes: 64 * GIB }));
     expect(buildProfileEnv(full, {})).toEqual({
       RESOURCE_PROFILE: 'full',
       VITEST_MAX_WORKERS: '3',
+      STRYKER_CONCURRENCY: '4',
     });
   });
 
@@ -270,6 +318,7 @@ describe('buildProfileEnv', () => {
       RESOURCE_PROFILE: 'low',
       VITEST_MAX_WORKERS: '2',
       TURBO_CONCURRENCY: '1',
+      STRYKER_CONCURRENCY: '2',
       NODE_OPTIONS: '--no-warnings --max-old-space-size=3072',
     });
   });
@@ -278,20 +327,20 @@ describe('buildProfileEnv', () => {
 describe('formatProfileLine', () => {
   it('renders the deck example and the CI case', () => {
     expect(formatProfileLine(resolveResourceProfile(input()))).toBe(
-      'resource profile: low (auto: 14.5 GiB total memory) - turbo 1, vitest 2, heap 3072 MB'
+      'resource profile: low (auto: 14.5 GiB total memory) - turbo 1, vitest 2, heap 3072 MB, stryker 2'
     );
     expect(
       formatProfileLine(
         resolveResourceProfile(input({ env: { CI: '1' }, memTotalBytes: 32 * GIB }))
       )
-    ).toBe('resource profile: full (CI) - turbo default, vitest 3');
+    ).toBe('resource profile: full (CI) - turbo default, vitest 3, stryker 4');
   });
 });
 
 it('the knob table holds the documented values', () => {
   expect(PROFILE_KNOBS).toEqual({
-    low: { turboConcurrency: 1, vitestMaxWorkers: 2, nodeHeapMb: 3072 },
-    cloud: { turboConcurrency: 2, vitestMaxWorkers: 2 },
-    full: { vitestMaxWorkers: 3 },
+    low: { turboConcurrency: 1, vitestMaxWorkers: 2, nodeHeapMb: 3072, strykerConcurrency: 2 },
+    cloud: { turboConcurrency: 2, vitestMaxWorkers: 2, strykerConcurrency: 2 },
+    full: { vitestMaxWorkers: 3, strykerConcurrency: 4 },
   });
 });
