@@ -582,6 +582,39 @@ describe('runWithQuotaFallback', () => {
     expect(retry).toHaveBeenCalled(); // a throwing reactor must never block the degrade
   });
 
+  it('passes the identical RetryError-wrapped 429 to the z.ai failure reactor before the retry', async () => {
+    // SDK-shaped 1308: `code` and `error.code` both set, as the openai SDK's APIError does.
+    const sdkError = Object.assign(new Error('429 Usage limit reached'), {
+      status: 429,
+      code: 1308,
+      error: { code: 1308 },
+    });
+    const wrapped = new RetryError('op failed after 3 attempts', 3, sdkError);
+    const primary = vi.fn().mockRejectedValue(wrapped);
+    const retry = vi.fn().mockResolvedValue(okResult);
+    const onZaiFreeTierFailure = vi.fn().mockResolvedValue(undefined);
+
+    // A 429 classifies as a quota failure through the RetryError unwrap, so the turn
+    // degrades; the reactor received that same wrapped object first.
+    await runWithQuotaFallback({
+      primary,
+      retry,
+      opts: buildOpts({ isGuestMode: true, effectiveProvider: AIProvider.ZaiCoding }),
+      userId: '123',
+      requestId: 'req-1',
+      deps: buildDeps({ free: { model: 'freebie/model:free' } }),
+      freeTierQuota: mockQuota(true),
+      onZaiFreeTierFailure,
+    });
+
+    expect(onZaiFreeTierFailure).toHaveBeenCalledTimes(1);
+    expect(onZaiFreeTierFailure.mock.calls[0][0]).toBe(wrapped);
+    expect(onZaiFreeTierFailure.mock.invocationCallOrder[0]).toBeLessThan(
+      retry.mock.invocationCallOrder[0]
+    );
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
   it('does not fire the reactor for non-z.ai failures', async () => {
     const primary = vi.fn().mockRejectedValue(quotaError(ApiErrorCategory.RATE_LIMIT));
     const retry = vi.fn().mockResolvedValue(okResult);
