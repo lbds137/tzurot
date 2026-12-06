@@ -3,11 +3,10 @@ id: TASK-1604
 title: >-
   Testing discipline: a new mode entering existing machinery needs a mode
   contract and a real-chain test
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-11-28T23:34:00Z'
-updated_date: '2026-12-06T15:07:13Z'
+updated_date: '2026-12-06T17:32:56Z'
 labels:
   - area:testing
   - size:M
