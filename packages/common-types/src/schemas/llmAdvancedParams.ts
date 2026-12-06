@@ -16,6 +16,7 @@
 
 import { z } from 'zod';
 import { createLogger } from '../utils/logger.js';
+import { isUsableContextWindow } from '../utils/contextWindowCap.js';
 
 const logger = createLogger('llmAdvancedParams');
 
@@ -463,7 +464,10 @@ type LlmOverrideSource = Readonly<Partial<Record<LlmConfigOverrideKey, unknown>>
  * - **clearAbsent**: assign `primary[key] ?? undefined` unconditionally — a
  *   key absent from `primary` CLEARS `target`'s value (quota fallback: the
  *   fallback config replaces the preset wholesale; the preset's sampling
- *   params must not survive onto the fallback model).
+ *   params must not survive onto the fallback model). The exception is
+ *   `contextWindowTokens`: it is the required input budget, not a sampling
+ *   param, so an unusable or absent value keeps `target`'s window. Clearing
+ *   it left the window undefined and made the memory budget NaN.
  *
  * Mutates and returns `target` (every call site builds `target` fresh).
  */
@@ -475,6 +479,12 @@ export function applyLlmOverrideParams<T extends object>(
   const sink = target as Record<LlmConfigOverrideKey, unknown>;
   for (const key of LLM_CONFIG_OVERRIDE_KEYS) {
     if (options?.clearAbsent === true) {
+      if (key === 'contextWindowTokens') {
+        if (isUsableContextWindow(primary[key])) {
+          sink[key] = primary[key];
+        }
+        continue;
+      }
       sink[key] = primary[key] ?? undefined;
       continue;
     }

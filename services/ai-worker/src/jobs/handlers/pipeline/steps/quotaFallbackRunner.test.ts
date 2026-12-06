@@ -1433,6 +1433,38 @@ describe('hop-1 floor promotion (no tier-aware retarget exists)', () => {
     );
   });
 
+  it('the floor-promoted hop-1 personality keeps the preset contextWindowTokens', async () => {
+    // Seam: the floor config is synthesized with only {model, provider}; the
+    // personality handed to the retry (the downstream invocation) must still
+    // carry the preset's window, not undefined (which zeroed the memory budget).
+    const primary = vi.fn().mockRejectedValue(exhaustedRateLimitRetryError());
+    const retry = vi.fn().mockResolvedValue(okResult);
+    const opts = buildOpts({
+      isGuestMode: true,
+      apiKey: 'sk-system-key',
+      personality: {
+        id: 'p1',
+        name: 'Testy',
+        model: 'freebie/model:free',
+        contextWindowTokens: 65536,
+      } as unknown as GenerateAttemptOpts['personality'],
+    });
+
+    await runWithQuotaFallback({
+      primary,
+      retry,
+      opts,
+      userId: '123',
+      requestId: 'req-1',
+      deps: buildDeps({ free: { model: 'freebie/model:free' } }),
+    });
+
+    expect(retry).toHaveBeenCalledTimes(1);
+    const hop1Opts = retry.mock.calls[0][0] as GenerateAttemptOpts;
+    expect(hop1Opts.personality.model).toBe('openrouter/free');
+    expect(hop1Opts.personality.contextWindowTokens).toBe(65536);
+  });
+
   it('an inherited CREDIT_EXHAUSTION turn also passes the widened gate to the free floor', async () => {
     // The inherited category is not always RATE_LIMIT: a proactive demotion
     // can inherit CREDIT_EXHAUSTION, whose hop 1 is the forced-system-key

@@ -107,7 +107,8 @@ export async function expandWithSiblings(
         err: error,
         chunkGroupCount: chunkGroups.size,
         // The batch fails as a unit, so the log names the first few groups
-        // for attribution.
+        // for attribution. When the fetch fails, expansion is skipped for
+        // every group and the original documents are returned unchanged.
         chunkGroupIds: [...chunkGroups].slice(0, MAX_LOGGED_GROUP_IDS).map(id => idPrefix(id)),
       },
       'Failed to fetch chunk siblings'
