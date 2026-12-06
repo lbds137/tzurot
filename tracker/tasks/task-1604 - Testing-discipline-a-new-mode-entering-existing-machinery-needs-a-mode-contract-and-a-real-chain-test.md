@@ -33,4 +33,24 @@ Acceptance: the Seyag skill and review check ship (Seyag's PR); Tzurot's spec te
 
 <!-- SECTION:NOTES:BEGIN -->
 11-29 (from Seyag): seyag 0.3.248 (seyag PR #481) shipped TASK-280 (skill §5 "A new mode into an existing pipeline": the mode-contract table, a real-chain test per mode shown red under a mutation, the reviewer check) and TASK-281 (references/test-tiers.md). The install goes through Deck. Still pending in Seyag: the delegation skill's reviewer-brief clause, and seyag TASK-283 (suffix classifier, doc sync guard, distribution command). Seyag will send versions for both. Tzurot wiring for item (2): add this line to the CI review prompt in .github/workflows/claude-code-review.yml, which must land on a main-cut branch (guard:workflow-sync): "If the PR adds a mode, flag or entry point to an existing pipeline, check for the mode-contract table (seyag:testing-discipline §5): no table, or a mode-sensitive input or side effect with no row, is a finding."
+
+12-06 (tzurot-b): retro pass (item 4) run at 0e75f7655. There were four read-only audits, one per flow. All are code-read only; no tests were run.
+- Method check: the Reroll audit independently surfaced both known rows. The first is the context window "as of the original reply" (TASK-1601). The second is the sync delete pass bound, pinned at ConversationSyncService.component.test.ts:671 by the 1603 fix.
+- Findings filed:
+  - TASK-1692 (high): visibility PATCH, no cache invalidation.
+  - TASK-1693: text edits, no invalidation.
+  - TASK-1694: stale dashboard session replay.
+  - TASK-1695: sync collation damage on an edited multi-chunk reply.
+  - TASK-1696: personal chime-in stores the sentinel in LTM.
+  - TASK-1697: anonymous chime-in row under the invoker persona.
+  - TASK-1698: reroll max-age, epoch, LTM and cross-channel anchored to now.
+  - TASK-1699: reroll re-runs trigger-row writers.
+  - TASK-1700: real-chain test per mode, plus the smaller unpinned rows.
+- The shared shape across all four flows: the tests that pin each mode mock the seam the mode crosses.
+
+Acceptance clause "the TASK-1603 fix PR is the first to carry a mode contract" cannot be met as written. The 1603 fix (26d14bad8) shipped inside release PR #2838 as a hotfix. The adjacent feature PR #2837 carries a sync-anchor table, not a §5 mode contract. The Reroll retro table (above, filed as TASK-1698/1699/1700) stands in as the first full contract. The next PR that adds a mode is the first to carry one under the new rule.
+
+Item 5 (doc-114 e2e backstop) is deferred. The handler-level e2e for these four flows is a "Later unit" in doc-114. It is blocked on the https-only origin check in getConfig (discordInstanceOrigin.ts) against the http harness. DB side effects remain unverified, because that tier observes the Discord API surface only. Promote when: doc-114 schedules its handler-level unit. That unit then needs a DB observation path for a 1603-shaped check.
+
+Scope split (announced 12-06): the test-tier taxonomy thinning (TESTING.md § Test Tier Taxonomy, plus repointing guard:test-taxonomy) moves to TASK-1701. The reason is that the seyag bin/test-tiers check is a plugin bin CI cannot run, so the guard repoint needs a design slice of its own. The develop PR covers the mode-contract rule, the spec-template and PR-template wiring, and the CP7 and seam-elaboration pointers. The two-way sweep stays in 02-code-standards, because seyag §4 does not cover it.
 <!-- SECTION:NOTES:END -->
