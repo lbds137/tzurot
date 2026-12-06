@@ -28,7 +28,7 @@ Before submitting, please verify:
 - [ ] Unit tests added/updated for new functionality
 - [ ] Existing tests still pass
 - [ ] Edge cases considered
-- [ ] Adds a mode, flag or entry point to an existing pipeline? Then a `## Mode contract` table is below (`.claude/rules/02-code-standards.md` § A New Mode Into an Existing Pipeline Needs a Mode Contract)
+- [ ] If this adds a mode, flag or entry point to an existing pipeline: this description carries a `## Mode contract` section (`.claude/rules/02-code-standards.md` § A New Mode Into an Existing Pipeline Needs a Mode Contract)
 
 ### Manual testing performed
 
