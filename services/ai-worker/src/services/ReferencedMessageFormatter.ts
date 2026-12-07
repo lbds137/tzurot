@@ -80,6 +80,12 @@ interface ReferenceRenderContext {
   sttDispatch?: SttDispatch;
   visionProvider?: AIProvider;
   visionModel?: string;
+  /**
+   * True when upstream vision auth failed fast or threw. Threaded to
+   * `AttachmentProcessor` so un-preprocessed reference images skip live vision
+   * calls and render `status: 'undescribed'`.
+   */
+  visionUnavailable?: boolean;
   allPersonalityNames?: Set<string>;
   requestId?: string;
   /**
@@ -532,7 +538,8 @@ export class ReferencedMessageFormatter {
       return [];
     }
 
-    const { userApiKey, sttDispatch, visionProvider, visionModel } = renderContext ?? {};
+    const { userApiKey, sttDispatch, visionProvider, visionModel, visionUnavailable } =
+      renderContext ?? {};
     return processAttachmentsParallel({
       attachments: ref.attachments,
       referenceNumber: ref.referenceNumber,
@@ -544,6 +551,7 @@ export class ReferencedMessageFormatter {
       authorRole: ref.authorRole,
       visionProvider,
       model: visionModel,
+      visionUnavailable,
       requestId: renderContext?.requestId,
     });
   }

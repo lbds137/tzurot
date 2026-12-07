@@ -53,6 +53,16 @@ export interface ResolvedVisionAuth {
    * only when `source === 'user'` (`shouldSkipProviderRouting`); absent means pinned.
    */
   providerRoutingOptOut?: boolean;
+  /**
+   * Set when `resolveVisionConfig` returned `failFast` (e.g., `VisionFallbackQuota`
+   * daily cap exhausted, no system fallback key configured, or piggyback denial) or
+   * threw. Callers MUST NOT invoke `describeImage` for user-attributed images when
+   * this is set — neither with `mainApiKey` (which would send a main-provider key
+   * cross-provider) nor with `undefined` (which `ModelFactory` substitutes with
+   * `config.OPENROUTER_API_KEY`, bypassing `VisionFallbackQuota`) — and must skip
+   * vision or render a fail-fast placeholder instead.
+   */
+  unavailable?: true;
 }
 
 /**

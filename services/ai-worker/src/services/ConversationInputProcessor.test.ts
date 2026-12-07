@@ -822,6 +822,61 @@ describe('ConversationInputProcessor', () => {
       expect(result.userMessage).toBe('formatted user message');
       expect(result.searchQuery).toBe('search query');
     });
+
+    it('withholds main userApiKey and passes visionUnavailable: true when visionAuth is unavailable', async () => {
+      const attachments = [
+        {
+          url: 'https://cdn.discordapp.com/attachments/1/2/photo.png',
+          name: 'photo.png',
+          contentType: 'image/png',
+          size: 1024,
+        },
+      ];
+      const referencedMessages: ReferencedMessage[] = [
+        {
+          referenceNumber: 1,
+          discordMessageId: 'msg1',
+          discordUserId: 'user1',
+          authorUsername: 'user1',
+          authorDisplayName: 'User One',
+          content: 'Referenced content',
+          embeds: '',
+          timestamp: '2025-01-01T00:00:00Z',
+          locationContext: '<location/>',
+        },
+      ];
+      const context = createMockContext({ attachments, referencedMessages });
+
+      await processor.processInputs(mockPersonality, mockMessage, context, {
+        isGuestMode: false,
+        userApiKey: 'main-z.ai-key',
+        visionAuth: { unavailable: true },
+        realMessagesEnabled: false,
+      });
+
+      expect(mockProcessAttachments).toHaveBeenCalledWith(
+        attachments,
+        mockPersonality,
+        expect.objectContaining({
+          userApiKey: undefined,
+          visionProvider: undefined,
+          model: undefined,
+          visionUnavailable: true,
+        })
+      );
+      expect(mockReferencedMessageFormatter.formatReferencedMessages).toHaveBeenCalledWith(
+        referencedMessages,
+        mockPersonality,
+        false,
+        undefined,
+        expect.objectContaining({
+          userApiKey: undefined,
+          visionProvider: undefined,
+          visionModel: undefined,
+          visionUnavailable: true,
+        })
+      );
+    });
   });
 
   describe('query-fold gate (conditional recent-history fold)', () => {
