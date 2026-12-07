@@ -52,6 +52,7 @@ vi.mock('@tzurot/common-types/constants/ai', async () => {
     ...actual,
     AI_DEFAULTS: {
       MAX_TOKENS: 4096,
+      MINIMAL_REPLY_MAX_TOKENS: 1024,
       REASONING_MODEL_MAX_TOKENS: {
         max: 65536,
         xhigh: 49152,
@@ -93,6 +94,7 @@ import {
 } from '@tzurot/common-types/schemas/llmAdvancedParams';
 import {
   createChatModel,
+  getEffectiveMaxTokens,
   isZaiSupportedParam,
   ZAI_PARAM_DISPOSITIONS,
   type ModelConfig,
@@ -1013,7 +1015,7 @@ describe('ModelFactory', () => {
       expect(callArgs?.maxTokens).toBe(8192); // Scaled for low effort
     });
 
-    it('should NOT scale maxTokens for standard models even with reasoning config', () => {
+    it('should fall back to AI_DEFAULTS.MAX_TOKENS for standard models even with reasoning config', () => {
       mockIsReasoningModel.mockReturnValue(false); // Standard model
 
       const config: ModelConfig = {
@@ -1024,10 +1026,10 @@ describe('ModelFactory', () => {
       createChatModel(config);
 
       const callArgs = mockChatOpenAI.mock.calls[0]?.[0] as { maxTokens?: number };
-      expect(callArgs?.maxTokens).toBeUndefined(); // Not scaled, API decides
+      expect(callArgs?.maxTokens).toBe(4096); // Capped to AI_DEFAULTS.MAX_TOKENS
     });
 
-    it('should NOT scale maxTokens for reasoning models without effort config', () => {
+    it('should fall back to AI_DEFAULTS.MAX_TOKENS for reasoning models without effort config', () => {
       mockIsReasoningModel.mockReturnValue(true);
 
       const config: ModelConfig = {
@@ -1038,7 +1040,50 @@ describe('ModelFactory', () => {
       createChatModel(config);
 
       const callArgs = mockChatOpenAI.mock.calls[0]?.[0] as { maxTokens?: number };
-      expect(callArgs?.maxTokens).toBeUndefined(); // Not scaled, API decides
+      expect(callArgs?.maxTokens).toBe(4096); // Capped to AI_DEFAULTS.MAX_TOKENS
+    });
+
+    it('should pass maxTokens: 4096 when maxTokens and thinking are both omitted', () => {
+      mockIsReasoningModel.mockReturnValue(false);
+
+      const config: ModelConfig = {
+        modelName: 'openrouter/auto',
+      };
+
+      createChatModel(config);
+
+      const callArgs = mockChatOpenAI.mock.calls[0]?.[0] as { maxTokens?: number };
+      expect(callArgs?.maxTokens).toBe(4096);
+    });
+
+    it('should scale maxTokens when supportsReasoning is true even if isReasoningModel returns false', () => {
+      mockIsReasoningModel.mockReturnValue(false);
+
+      expect(getEffectiveMaxTokens('z-ai/glm-5.3-flash', undefined, 'medium', true)).toBe(16384);
+
+      createChatModel({
+        modelName: 'z-ai/glm-5.3-flash',
+        thinking: 'medium',
+        supportsReasoning: true,
+      });
+
+      const callArgs = mockChatOpenAI.mock.calls[0]?.[0] as { maxTokens?: number };
+      expect(callArgs?.maxTokens).toBe(16384);
+    });
+
+    it('should fall back to AI_DEFAULTS.MAX_TOKENS when supportsReasoning is false even if isReasoningModel returns true', () => {
+      mockIsReasoningModel.mockReturnValue(true);
+
+      expect(getEffectiveMaxTokens('deepseek/deepseek-r1', undefined, 'high', false)).toBe(4096);
+
+      createChatModel({
+        modelName: 'deepseek/deepseek-r1',
+        thinking: 'high',
+        supportsReasoning: false,
+      });
+
+      const callArgs = mockChatOpenAI.mock.calls[0]?.[0] as { maxTokens?: number };
+      expect(callArgs?.maxTokens).toBe(4096);
     });
 
     it('should use the standard limit when thinking is off', () => {

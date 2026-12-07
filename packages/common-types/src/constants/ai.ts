@@ -16,6 +16,15 @@ export const AI_DEFAULTS = {
   /** Default maximum tokens for LLM responses */
   MAX_TOKENS: 4096,
   /**
+   * Minimum useful reply token budget for OpenRouter 402 affordable-token
+   * retries — sized comfortably above the measured production `llm_generation`
+   * p50 (619 tokens). When an OpenRouter 402 reports an affordable budget
+   * below this floor, the BYOK key's remaining balance cannot fund a normal
+   * reply and demotes to `CREDIT_EXHAUSTION` (`low-credit` → free tier)
+   * instead of retrying into truncated output.
+   */
+  MINIMAL_REPLY_MAX_TOKENS: 1024,
+  /**
    * Max tokens scaling for reasoning models by canonical thinking level.
    *
    * Reasoning models (o1, Claude 3.7+, DeepSeek R1, Kimi K2, GLM, etc.) generate
