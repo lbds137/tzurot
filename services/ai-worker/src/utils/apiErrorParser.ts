@@ -415,12 +415,18 @@ function detectCategoryFromMessage(message: string): ApiErrorCategory | null {
 /**
  * Extract the affordable token count from an OpenRouter 402 error message
  * (e.g., `"You requested up to 65536 tokens, but can only afford 937"`).
- * Returns `null` when the phrase is absent or the number is not a safe
- * non-negative integer.
+ *
+ * Anchors on OpenRouter's canonical top-level phrase
+ * (`requested up to <M> tokens, but can only afford <N>`) first so nested
+ * upstream provider snippets cannot shadow OpenRouter's top-level count, and
+ * falls back to bare `can only afford <N>` when the canonical prefix is absent.
+ * Returns `null` when absent or not a safe non-negative integer.
  */
 export function extractAffordableTokens(error: unknown): number | null {
   const message = error instanceof Error ? error.message : String(error);
-  const match = /can only afford\s+(\d[\d,]*)/i.exec(message);
+  const match =
+    /requested up to\s+\d[\d,]*\s+tokens,?\s*but can only afford\s+(\d[\d,]*)/i.exec(message) ??
+    /can only afford\s+(\d[\d,]*)/i.exec(message);
   if (match === null) {
     return null;
   }
@@ -439,6 +445,11 @@ export function extractAffordableTokens(error: unknown): number | null {
  *   `extractAffordableTokens` returns `< AI_DEFAULTS.MINIMAL_REPLY_MAX_TOKENS`
  *   (even when the message omits `"insufficient"`), or on `"never purchased
  *   credits"` / `"insufficient...credits"` without a request-level qualifier.
+ *   Treating `affordable < AI_DEFAULTS.MINIMAL_REPLY_MAX_TOKENS` as
+ *   account-level is a deliberate request-dependent heuristic — OpenRouter's
+ *   reported `N` depends on input size and model price — bounded by
+ *   `CreditExhaustionCache`'s 10-minute TTL and cleared on `/settings apikey set`
+ *   (see `doc-29`).
  * - **Request-level**: `extractAffordableTokens` returns `>= 1024`, or the
  *   message carries request-level phrasing without a parseable token count.
  *   Stays `QUOTA_EXCEEDED` so `modelInvocation` can attempt one capped retry.

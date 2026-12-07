@@ -8,7 +8,8 @@
  */
 
 import { type BaseMessage } from '@langchain/core/messages';
-import { AIProvider } from '@tzurot/common-types/constants/ai';
+import { AIProvider, AI_DEFAULTS } from '@tzurot/common-types/constants/ai';
+import type { ThinkingLevel } from '@tzurot/common-types/schemas/llmAdvancedParams';
 import { TEXT_LIMITS } from '@tzurot/common-types/constants/discord';
 import {
   ApiErrorCategory,
@@ -102,19 +103,44 @@ type BaseInvokeOptions = Omit<
   'model' | 'expectsRawResponse'
 >;
 
+const NON_OFF_THINKING_LEVELS_DESCENDING: readonly Exclude<ThinkingLevel, 'off'>[] = [
+  'max',
+  'xhigh',
+  'high',
+  'medium',
+  'low',
+  'minimal',
+];
+
 /**
- * Record credit exhaustion for a user-provenance key and throw a permanent
- * `CREDIT_EXHAUSTION` `ApiError` so `quotaFallbackRunner` rescues Turn 1 onto
- * the free default and `AuthStep` demotes Turn 2+.
+ * Clamp a configured `thinking` level downward so its scaled reasoning budget
+ * fits inside `affordableTokens` on a capped 402 retry. Never raises `thinking`
+ * above the configured level; returns `'off'` when `affordableTokens` is below
+ * `AI_DEFAULTS.REASONING_MODEL_MAX_TOKENS.minimal`.
  */
-async function markAndThrowCreditExhaustion(
-  errorInfo: ApiErrorInfo,
-  cacheKeyId: string,
-  keyProvenance: ModelInvocationOptions['keyProvenance']
-): Promise<never> {
-  if (keyProvenance === 'user' && cacheKeyId.length > 0 && cacheKeyId !== SYSTEM_CACHE_KEY_ID) {
-    await creditExhaustionCache.markCreditExhausted({ cacheKeyId });
+function clampThinkingForBudget(
+  thinking: ThinkingLevel | undefined,
+  affordableTokens: number
+): ThinkingLevel | undefined {
+  if (thinking === undefined || thinking === 'off') {
+    return thinking;
   }
+  const startIdx = NON_OFF_THINKING_LEVELS_DESCENDING.indexOf(thinking);
+  for (let i = Math.max(0, startIdx); i < NON_OFF_THINKING_LEVELS_DESCENDING.length; i += 1) {
+    const level = NON_OFF_THINKING_LEVELS_DESCENDING[i];
+    if (AI_DEFAULTS.REASONING_MODEL_MAX_TOKENS[level] <= affordableTokens) {
+      return level;
+    }
+  }
+  return 'off';
+}
+
+/**
+ * Throw a permanent `CREDIT_EXHAUSTION` `ApiError` built from `errorInfo` so
+ * `quotaFallbackRunner` rescues this turn onto the free default without
+ * touching `creditExhaustionCache`.
+ */
+function throwCreditExhaustion(errorInfo: ApiErrorInfo): never {
   const userMessage = USER_ERROR_MESSAGES[ApiErrorCategory.CREDIT_EXHAUSTION];
   throw new ApiError(errorInfo.technicalMessage ?? userMessage, {
     ...errorInfo,
@@ -126,13 +152,45 @@ async function markAndThrowCreditExhaustion(
 }
 
 /**
+ * Record credit exhaustion for a user-provenance key and throw a permanent
+ * `CREDIT_EXHAUSTION` `ApiError` so `quotaFallbackRunner` rescues Turn 1 onto
+ * the free default and `AuthStep` demotes Turn 2+.
+ *
+ * Gates cache writes on `keyProvenance === 'user' && cacheKeyId !== SYSTEM_CACHE_KEY_ID`
+ * so a single request's failed retry does not poison shared `'system'` guest
+ * traffic (while `LLMInvoker.cacheCreditExhaustionOnFailure` skips `'system'`
+ * on affordable-count 402s).
+ */
+async function markAndThrowCreditExhaustion(
+  errorInfo: ApiErrorInfo,
+  cacheKeyId: string,
+  keyProvenance: ModelInvocationOptions['keyProvenance']
+): Promise<never> {
+  if (keyProvenance === 'user' && cacheKeyId.length > 0 && cacheKeyId !== SYSTEM_CACHE_KEY_ID) {
+    await creditExhaustionCache.markCreditExhausted({ cacheKeyId });
+  }
+  throwCreditExhaustion(errorInfo);
+}
+
+/**
  * Handle an OpenRouter HTTP 402 classified as `QUOTA_EXCEEDED` (i.e., `"can
  * only afford N"` where `N >= AI_DEFAULTS.MINIMAL_REPLY_MAX_TOKENS`):
  * - If `N < requestedMaxTokens` and the job deadline still has budget, rebuild
- *   the model with `maxTokens: N` and invoke once.
- * - If `N >= requestedMaxTokens` (reducing `max_tokens` cannot help) or the
- *   single retry still fails with a non-`CREDIT_EXHAUSTION` 402, demote to
- *   `CREDIT_EXHAUSTION` so Turn 1 rescues onto the free default.
+ *   the model with `maxTokens: N` (and `thinking` clamped downward to fit) and
+ *   invoke once via `invokeWithRetry` (which can still perform its own internal
+ *   `withRetry` attempts on transient errors within the remaining job budget).
+ * - If `N >= requestedMaxTokens`, skip retrying and rethrow `err` unchanged
+ *   (conservative: avoids poisoning the account-wide `low-credit` cache on
+ *   ambiguous provider discrepancy evidence).
+ * - If the retry fails:
+ *   - Already `CREDIT_EXHAUSTION` → rethrow `retryErr` unchanged.
+ *   - Another 402 (not `CREDIT_EXHAUSTION`) → mark `creditExhaustionCache`
+ *     (user keys only) and throw permanent `CREDIT_EXHAUSTION` from the retry's
+ *     error info.
+ *   - Any other error (e.g., 400 when a model refuses `thinking: 'off'`, or
+ *     5xx) → throw permanent `CREDIT_EXHAUSTION` built from the original 402's
+ *     error info without marking `creditExhaustionCache`, rescuing this turn
+ *     onto the free default without demoting subsequent turns.
  */
 async function handleOpenRouter402AffordableRetry(
   params: AffordableBudgetInvokeParams,
@@ -164,9 +222,9 @@ async function handleOpenRouter402AffordableRetry(
   if (affordableTokens >= requestedMaxTokens) {
     logger.info(
       { modelName: params.modelName, requestedMaxTokens, affordableTokens },
-      'OpenRouter 402 affordable token budget is not smaller than requested maxTokens — demoting to credit exhaustion'
+      'OpenRouter 402 affordable token budget is not smaller than requested maxTokens — skipping affordable retry'
     );
-    return markAndThrowCreditExhaustion(errorInfo, params.cacheKeyId, params.keyProvenance);
+    throw err;
   }
 
   if (!hasBudgetForAttempt(params.llmDeadline)) {
@@ -177,13 +235,15 @@ async function handleOpenRouter402AffordableRetry(
     throw err;
   }
 
+  const retryThinking = clampThinkingForBudget(params.modelCallConfig.thinking, affordableTokens);
   logger.info(
-    { modelName: params.modelName, requestedMaxTokens, affordableTokens },
+    { modelName: params.modelName, requestedMaxTokens, affordableTokens, retryThinking },
     'Retrying OpenRouter call once within affordable max_tokens budget'
   );
   const retryModelResult = params.llmInvoker.getModel({
     ...params.modelCallConfig,
     maxTokens: affordableTokens,
+    thinking: retryThinking,
   });
 
   try {
@@ -195,14 +255,26 @@ async function handleOpenRouter402AffordableRetry(
   } catch (retryErr) {
     const retryUnderlying = retryErr instanceof RetryError ? retryErr.lastError : retryErr;
     const retryInfo = resolveApiErrorInfo(retryUnderlying);
-    if (retryInfo.statusCode === 402 && retryInfo.category !== ApiErrorCategory.CREDIT_EXHAUSTION) {
+    if (retryInfo.category === ApiErrorCategory.CREDIT_EXHAUSTION) {
+      throw retryErr;
+    }
+    if (retryInfo.statusCode === 402) {
       logger.info(
         { modelName: params.modelName, affordableTokens },
         'OpenRouter 402 persisted after affordable-budget retry — demoting to credit exhaustion'
       );
       return markAndThrowCreditExhaustion(retryInfo, params.cacheKeyId, params.keyProvenance);
     }
-    throw retryErr;
+    logger.info(
+      {
+        modelName: params.modelName,
+        affordableTokens,
+        retryCategory: retryInfo.category,
+        retryStatus: retryInfo.statusCode,
+      },
+      'Affordable-budget retry failed with non-402 error — demoting turn to credit exhaustion without caching'
+    );
+    throwCreditExhaustion(errorInfo);
   }
 }
 

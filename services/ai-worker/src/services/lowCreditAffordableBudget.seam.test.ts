@@ -152,8 +152,8 @@ function makeQuotaFallbackDeps(): QuotaFallbackDeps {
         isRateLimited: vi.fn().mockResolvedValue({ rateLimited: false }),
       } as unknown as QuotaFallbackDeps['caches']['rateLimit'],
     },
-    resolveSystemKey: vi.fn().mockResolvedValue('sk-system-openrouter-key'),
-    resolveUserOpenRouterKey: vi.fn().mockResolvedValue('sk-user-byok-key'),
+    resolveSystemKey: vi.fn().mockResolvedValue('test-system-openrouter-key'),
+    resolveUserOpenRouterKey: vi.fn().mockResolvedValue('test-user-byok-key'),
   };
 }
 
@@ -224,7 +224,7 @@ describe('low-credit OpenRouter 402 end-to-end seam', () => {
       message: 'hello',
       conversationContext: { userId: 'user-1' } as GenerateAttemptOpts['conversationContext'],
       recentAssistantMessages: [],
-      apiKey: 'sk-user-byok-key',
+      apiKey: 'test-user-byok-key',
       sttDispatch: undefined,
       isGuestMode: false,
       keyProvenance: 'user',
@@ -246,7 +246,7 @@ describe('low-credit OpenRouter 402 end-to-end seam', () => {
     expect(mockModelInvoke).toHaveBeenCalledTimes(2);
     expect(constructedChatOpenAIArgs[0]).toMatchObject({
       modelName: PRIMARY_MODEL,
-      apiKey: 'sk-user-byok-key',
+      apiKey: 'test-user-byok-key',
       maxTokens: 4096,
     });
     expect(mockMarkCreditExhausted).toHaveBeenCalledTimes(1);
@@ -254,7 +254,7 @@ describe('low-credit OpenRouter 402 end-to-end seam', () => {
     expect(retrySpy).toHaveBeenCalledTimes(1);
     expect(retrySpy).toHaveBeenCalledWith(
       expect.objectContaining({
-        apiKey: 'sk-system-openrouter-key',
+        apiKey: 'test-system-openrouter-key',
         isGuestMode: true,
         keyProvenance: 'system',
         effectiveTier: 'free',
@@ -299,7 +299,7 @@ describe('low-credit OpenRouter 402 end-to-end seam', () => {
       message: 'hello',
       conversationContext: { userId: 'user-1' } as GenerateAttemptOpts['conversationContext'],
       recentAssistantMessages: [],
-      apiKey: 'sk-user-byok-key',
+      apiKey: 'test-user-byok-key',
       sttDispatch: undefined,
       isGuestMode: false,
       keyProvenance: 'user',
@@ -320,17 +320,17 @@ describe('low-credit OpenRouter 402 end-to-end seam', () => {
     expect(mockModelInvoke).toHaveBeenCalledTimes(3);
     expect(constructedChatOpenAIArgs[0]).toMatchObject({
       modelName: PRIMARY_MODEL,
-      apiKey: 'sk-user-byok-key',
+      apiKey: 'test-user-byok-key',
       maxTokens: 4096,
     });
     expect(constructedChatOpenAIArgs[1]).toMatchObject({
       modelName: PRIMARY_MODEL,
-      apiKey: 'sk-user-byok-key',
+      apiKey: 'test-user-byok-key',
       maxTokens: 2000,
     });
     expect(constructedChatOpenAIArgs[2]).toMatchObject({
       modelName: FREE_DEFAULT_MODEL,
-      apiKey: 'sk-system-openrouter-key',
+      apiKey: 'test-system-openrouter-key',
       maxTokens: 4096,
     });
     expect(mockMarkCreditExhausted).toHaveBeenCalledTimes(1);
@@ -338,7 +338,7 @@ describe('low-credit OpenRouter 402 end-to-end seam', () => {
     expect(retrySpy).toHaveBeenCalledTimes(1);
     expect(retrySpy).toHaveBeenCalledWith(
       expect.objectContaining({
-        apiKey: 'sk-system-openrouter-key',
+        apiKey: 'test-system-openrouter-key',
         isGuestMode: true,
         keyProvenance: 'system',
         effectiveTier: 'free',
