@@ -2368,6 +2368,64 @@ describe('LLMInvoker', () => {
       vi.useRealTimers();
     });
 
+    it('does NOT write to cache for system bucket on affordable-count 402 (< 1024)', async () => {
+      vi.useFakeTimers();
+
+      const messages: BaseMessage[] = [new HumanMessage('test')];
+      const error = Object.assign(
+        new Error(
+          'This request requires more credits, or fewer max_tokens. You requested up to 65536 tokens, but can only afford 937'
+        ),
+        { status: 402 }
+      );
+      const mockInvoke = vi.fn().mockRejectedValue(error);
+      const mockModel = mockChatModel(mockInvoke);
+
+      const promise = invoker.invokeWithRetry({
+        model: mockModel,
+        messages,
+        modelName: 'z-ai/glm-4.7',
+        cacheKeyId: 'system',
+      });
+      const assertion = expect(promise).rejects.toThrow();
+      await vi.runAllTimersAsync();
+      await assertion;
+
+      expect(mockMarkCreditExhausted).not.toHaveBeenCalled();
+
+      vi.useRealTimers();
+    });
+
+    it('writes to cache for user bucket on affordable-count 402 (< 1024)', async () => {
+      vi.useFakeTimers();
+
+      const messages: BaseMessage[] = [new HumanMessage('test')];
+      const error = Object.assign(
+        new Error(
+          'This request requires more credits, or fewer max_tokens. You requested up to 65536 tokens, but can only afford 937'
+        ),
+        { status: 402 }
+      );
+      const mockInvoke = vi.fn().mockRejectedValue(error);
+      const mockModel = mockChatModel(mockInvoke);
+
+      const promise = invoker.invokeWithRetry({
+        model: mockModel,
+        messages,
+        modelName: 'z-ai/glm-4.7',
+        cacheKeyId: 'user:111111111111111111',
+      });
+      const assertion = expect(promise).rejects.toThrow();
+      await vi.runAllTimersAsync();
+      await assertion;
+
+      expect(mockMarkCreditExhausted).toHaveBeenCalledWith({
+        cacheKeyId: 'user:111111111111111111',
+      });
+
+      vi.useRealTimers();
+    });
+
     it('does NOT write to cache on request-level 402 ("can only afford")', async () => {
       vi.useFakeTimers();
 

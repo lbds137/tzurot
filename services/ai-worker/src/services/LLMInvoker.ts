@@ -41,6 +41,7 @@ import {
   shouldRetryError,
   getErrorLogContext,
   parseApiError,
+  extractAffordableTokens,
   ApiError,
 } from '../utils/apiErrorParser.js';
 import {
@@ -259,7 +260,7 @@ export class LLMInvoker {
       // block. If both cache hits exist, surface the worse one — credit
       // exhaustion blocks all OpenRouter calls regardless of model, so a
       // CREDIT_EXHAUSTION error is more informative than a per-model RATE_LIMIT.
-      await this.shortCircuitOnCreditExhaustion(creditExhaustionCache, cacheKeyId);
+      await throwIfCreditExhausted(creditExhaustionCache, cacheKeyId, logger);
       // Rate-limit cache short-circuit — when a previous 429 told us the
       // (cacheKeyId, model) pair is in a known rate-limit window, fail fast
       // instead of burning ~80s × 3 retry attempts to land on the same result.
@@ -478,19 +479,6 @@ export class LLMInvoker {
   }
 
   /**
-   * Throw a synthetic ApiError when the credit-exhaustion cache says this
-   * `cacheKeyId` is known to be out of credits. The thrown error has the
-   * same shape downstream consumers see for real 402s, with a stable
-   * sentinel `referenceId` that traces unambiguously to cache logic.
-   */
-  private async shortCircuitOnCreditExhaustion(
-    cache: CreditExhaustionCache,
-    cacheKeyId: string
-  ): Promise<void> {
-    await throwIfCreditExhausted(cache, cacheKeyId, logger);
-  }
-
-  /**
    * Inspect a thrown error from `withRetry` and, if it parses as
    * `CREDIT_EXHAUSTION` (account-level 402), mark the `cacheKeyId` account as
    * out of credits in the cache. Subsequent calls during the TTL window will
@@ -499,6 +487,13 @@ export class LLMInvoker {
    * Single source of truth: keys on `errorInfo.category` rather than
    * `statusCode === 402 + isAccountCreditExhaustion`. The category routing in
    * `parseApiError` already encodes the account-vs-request-level distinction.
+   *
+   * System-key gate: when `cacheKeyId === SYSTEM_CACHE_KEY_ID`, skip the mark
+   * if `extractAffordableTokens(underlying) !== null` because the `< 1024`
+   * affordable-count heuristic is request-dependent and should not block shared
+   * guest traffic for the TTL window. Genuine account-level 402s on the system
+   * key (such as `"never purchased credits"` or `"insufficient credits"` with
+   * no affordable token count) still mark `SYSTEM_CACHE_KEY_ID`.
    */
   private async cacheCreditExhaustionOnFailure(
     cache: CreditExhaustionCache,
@@ -508,6 +503,9 @@ export class LLMInvoker {
     const underlying = err instanceof RetryError ? err.lastError : err;
     const errorInfo = parseApiError(underlying);
     if (errorInfo.category !== ApiErrorCategory.CREDIT_EXHAUSTION) {
+      return;
+    }
+    if (cacheKeyId === SYSTEM_CACHE_KEY_ID && extractAffordableTokens(underlying) !== null) {
       return;
     }
     await cache.markCreditExhausted({ cacheKeyId });
