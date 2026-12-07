@@ -11,6 +11,7 @@ import {
 } from '@tzurot/common-types/schemas/api/personality';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { asyncHandler } from '../../../utils/asyncHandler.js';
+import { tryInvalidateCache } from '../../../utils/configOverrideHelpers.js';
 import { sendContractSuccess, sendError } from '../../../utils/responseHelpers.js';
 import { ErrorResponses } from '../../../utils/errorResponses.js';
 import { sendZodError } from '../../../utils/zodHelpers.js';
@@ -26,7 +27,7 @@ const logger = createLogger('user-personality-visibility');
  * PATCH /api/user/personality/:slug/visibility — toggle visibility.
  */
 export const handleSetPersonalityVisibility = (deps: RouteDeps): RequestHandler => {
-  const { prisma } = deps;
+  const { prisma, cacheInvalidationService } = deps;
   return asyncHandler(async (req: ProvisionedRequest, res: Response) => {
     const discordUserId = req.userId;
     const slug = getParam(req.params.slug);
@@ -67,6 +68,19 @@ export const handleSetPersonalityVisibility = (deps: RouteDeps): RequestHandler 
       data: { isPublic },
       select: PERSONALITY_DETAIL_SELECT,
     });
+
+    if (personality.isPublic !== isPublic) {
+      await tryInvalidateCache(
+        cacheInvalidationService === undefined
+          ? undefined
+          : () => cacheInvalidationService.invalidateAll(),
+        {
+          personalityId: personality.id,
+          wasPublic: personality.isPublic,
+          isNowPublic: isPublic,
+        }
+      );
+    }
 
     logger.info(
       { discordUserId, slug, oldValue: personality.isPublic, newValue: isPublic },
