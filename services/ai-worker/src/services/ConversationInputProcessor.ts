@@ -51,6 +51,38 @@ function visionRoutingFields(visionAuth: ResolvedVisionAuth | undefined): {
 }
 
 /**
+ * Derive the vision dispatch fields for inline fallback + reference formatting.
+ * When upstream vision auth failed fast (`unavailable: true`), withhold `userApiKey`
+ * and stamp `visionUnavailable: true` so downstream sites skip live vision calls.
+ * When available, omit `visionUnavailable` completely so callers see the exact
+ * pre-existing object shape.
+ */
+function resolveVisionDispatch(
+  visionAuth: ResolvedVisionAuth | undefined,
+  userApiKey: string | undefined
+): {
+  visionApiKey: string | undefined;
+  visionProvider: ResolvedVisionAuth['visionProvider'];
+  visionModel: string | undefined;
+  visionUnavailableFields: { visionUnavailable: true } | Record<string, never>;
+} {
+  if (visionAuth?.unavailable === true) {
+    return {
+      visionApiKey: undefined,
+      visionProvider: undefined,
+      visionModel: undefined,
+      visionUnavailableFields: { visionUnavailable: true },
+    };
+  }
+  return {
+    visionApiKey: visionAuth?.userApiKey ?? userApiKey,
+    visionProvider: visionAuth?.visionProvider,
+    visionModel: visionAuth?.model,
+    visionUnavailableFields: {},
+  };
+}
+
+/**
  * What `<chat_log>` will already render for each DEDUPED reference, keyed by
  * Discord message id — the subtraction set the stub renderer cannot derive.
  *
@@ -155,11 +187,8 @@ export class ConversationInputProcessor {
     }
   ): Promise<ProcessedInputs> {
     const { isGuestMode, userApiKey, sttDispatch, visionAuth, realMessagesEnabled } = authOptions;
-    // Vision-provider key/provider/model (resolved upstream); fall back to the
-    // main key when no visionAuth was threaded (legacy/test callers).
-    const visionApiKey = visionAuth?.userApiKey ?? userApiKey;
-    const visionProvider = visionAuth?.visionProvider;
-    const visionModel = visionAuth?.model;
+    const { visionApiKey, visionProvider, visionModel, visionUnavailableFields } =
+      resolveVisionDispatch(visionAuth, userApiKey);
     // Use pre-processed attachments from dependency jobs if available. When
     // non-empty, the list holds one entry per trigger attachment in message
     // order, followed by any job results that matched no original
@@ -182,6 +211,7 @@ export class ConversationInputProcessor {
         sttDispatch,
         visionProvider,
         model: visionModel,
+        ...visionUnavailableFields,
         ...visionRoutingFields(visionAuth),
         loggingContext: {
           userId: context.userId,
@@ -232,6 +262,7 @@ export class ConversationInputProcessor {
               sttDispatch,
               visionProvider,
               visionModel,
+              ...visionUnavailableFields,
               // Personalities visible in history — enables the sibling-persona
               // quote demotion (assistant → character) in deriveRefRole. Seeded
               // with the DISPLAY name because role derivation is a match against

@@ -14,10 +14,19 @@
  * Extracted from `ConversationalRAGService` so the orchestration file stays under
  * the line cap and these branches are independently testable.
  *
- * Auth fails open: with no resolver wired (tests) or no upstream provider, or on
- * a resolver fail-fast/throw, it degrades to the main key — the pre-existing
- * behaviour (the cross-provider call then 401s to a placeholder description,
- * reachable only when no system free-fallback key is configured).
+ * Auth behaviour:
+ * - When `apiKeyResolver` or `mainProvider` is omitted (legacy/test callers),
+ *   passes `{ userApiKey: mainApiKey }` through.
+ * - When `resolveVisionConfig` returns `failFast` (e.g. `VisionFallbackQuota`
+ *   daily cap exhausted, no system fallback key configured, or piggyback
+ *   admission denied) or throws, `resolveRagVisionAuth` returns
+ *   `{ unavailable: true }` with no key so a main-provider key (such as a user's
+ *   z.ai BYOK key or the owner's z.ai coding-plan key for a piggyback guest) is
+ *   not sent cross-provider and `ModelFactory` does not substitute the system
+ *   OpenRouter key. Downstream RAG vision call sites (`enrichRagHistory`,
+ *   `ConversationInputProcessor`, `AttachmentProcessor`) skip user-attributed
+ *   vision calls when `visionAuth.unavailable === true` (pinned by
+ *   `ragVisionAuthFailFastSeam.test.ts`).
  */
 
 import { type AIProvider } from '@tzurot/common-types/constants/ai';
@@ -83,15 +92,15 @@ export async function resolveRagVisionAuth(
     }
     logger.warn(
       { userId, visionProvider: result.provider },
-      'Vision config fail-fast in RAG path — degrading to main-model key'
+      'Vision config fail-fast in RAG path — skipping RAG vision calls'
     );
-    return { userApiKey: mainApiKey };
+    return { unavailable: true };
   } catch (error) {
     logger.warn(
       { err: error, userId },
-      'Vision config resolution threw in RAG path — degrading to main-model key'
+      'Vision config resolution threw in RAG path — skipping RAG vision calls'
     );
-    return { userApiKey: mainApiKey };
+    return { unavailable: true };
   }
 }
 
@@ -113,25 +122,26 @@ export interface EnrichRagHistoryOptions {
  */
 export async function enrichRagHistory(opts: EnrichRagHistoryOptions): Promise<void> {
   const { prisma, context, personality, visionAuth, isGuestMode, sttDispatch } = opts;
-  const visionLoggingContext = {
-    userId: context.userId,
-    apiKeySource: deriveApiKeySource(isGuestMode, visionAuth.userApiKey),
-  };
   await enrichConversationHistory(
     context.rawConversationHistory,
     context.preprocessedExtendedContextAttachments,
     prisma,
     visionDescriptionCache,
-    atts =>
-      processAttachments(atts, personality, {
-        isGuestMode,
-        userApiKey: visionAuth.userApiKey,
-        sttDispatch,
-        visionProvider: visionAuth.visionProvider,
-        model: visionAuth.model,
-        keyProvenance: visionAuth.source,
-        providerRoutingOptOut: visionAuth.providerRoutingOptOut,
-        loggingContext: visionLoggingContext,
-      })
+    visionAuth.unavailable === true
+      ? undefined
+      : atts =>
+          processAttachments(atts, personality, {
+            isGuestMode,
+            userApiKey: visionAuth.userApiKey,
+            sttDispatch,
+            visionProvider: visionAuth.visionProvider,
+            model: visionAuth.model,
+            keyProvenance: visionAuth.source,
+            providerRoutingOptOut: visionAuth.providerRoutingOptOut,
+            loggingContext: {
+              userId: context.userId,
+              apiKeySource: deriveApiKeySource(isGuestMode, visionAuth.userApiKey),
+            },
+          })
   );
 }

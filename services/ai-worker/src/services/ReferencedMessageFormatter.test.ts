@@ -3111,4 +3111,39 @@ describe('ReferencedMessageFormatter', () => {
       expect(mockFormatPromptTimestamp).toHaveBeenCalledWith(ZONED_TIMESTAMP, undefined);
     });
   });
+
+  describe('visionUnavailable forwarding', () => {
+    it('forwards visionUnavailable: true to AttachmentProcessor so un-preprocessed images skip describeImage', async () => {
+      const refWithImage: ReferencedMessage = {
+        referenceNumber: 1,
+        discordMessageId: 'msg-unavail',
+        discordUserId: 'discord-u1',
+        authorUsername: 'testuser',
+        authorDisplayName: 'Test User',
+        content: 'see attached',
+        embeds: '',
+        timestamp: '2026-01-15T02:00:00.000Z',
+        locationContext: '',
+        attachments: [
+          {
+            url: 'https://cdn.discordapp.com/attachments/1/2/unseen.png',
+            contentType: 'image/png',
+            name: 'unseen.png',
+            size: 1024,
+          },
+        ],
+      };
+
+      const { formatted } = await formatter.formatReferencedMessages(
+        [refWithImage],
+        mockPersonality,
+        false,
+        undefined,
+        { visionUnavailable: true }
+      );
+
+      expect(mockDescribeImage).not.toHaveBeenCalled();
+      expect(formatted).toContain('status="undescribed"');
+    });
+  });
 });

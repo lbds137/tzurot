@@ -1781,4 +1781,107 @@ describe('AttachmentProcessor', () => {
       expect(mockTranscribeAudio).not.toHaveBeenCalled();
     });
   });
+
+  describe('visionUnavailable skip guard', () => {
+    it('skips describeImage for un-preprocessed reference images and renders undescribed', async () => {
+      mockDescribeImage.mockResolvedValue('should not be called');
+      const image = {
+        url: 'https://cdn.discordapp.com/attachments/1/2/unseen.png',
+        contentType: 'image/png',
+        name: 'unseen.png',
+        size: 1024,
+      };
+
+      const result = await processAttachmentsParallel({
+        attachments: [image],
+        referenceNumber: 1,
+        personality: mockPersonality,
+        isGuestMode: false,
+        visionUnavailable: true,
+      });
+
+      expect(mockDescribeImage).not.toHaveBeenCalled();
+      expect(rendered(result)).toEqual([
+        {
+          kind: 'image',
+          filename: 'unseen.png',
+          contentType: 'image/png',
+          source: undefined,
+          spoiler: undefined,
+          status: 'undescribed',
+        },
+      ]);
+    });
+
+    it('still uses preprocessed image descriptions and processes voice/file attachments when visionUnavailable is true', async () => {
+      const preImage = {
+        url: 'https://cdn.discordapp.com/attachments/1/2/cached.png',
+        contentType: 'image/png',
+        name: 'cached.png',
+        size: 1024,
+      };
+      const voice = {
+        url: 'https://cdn.discordapp.com/attachments/1/2/clip.ogg',
+        contentType: 'audio/ogg',
+        name: 'clip.ogg',
+        size: 2048,
+        isVoiceMessage: true,
+        duration: 5,
+      };
+      const doc = {
+        url: 'https://cdn.discordapp.com/attachments/1/2/spec.pdf',
+        contentType: 'application/pdf',
+        name: 'spec.pdf',
+        size: 4096,
+      };
+      mockTranscribeAudio.mockResolvedValue({
+        text: 'transcribed clip',
+        actualProvider: 'voice-engine',
+      });
+
+      const result = await processAttachmentsParallel({
+        attachments: [preImage, voice, doc],
+        referenceNumber: 1,
+        personality: mockPersonality,
+        isGuestMode: false,
+        visionUnavailable: true,
+        preprocessedAttachments: [
+          {
+            type: AttachmentType.Image,
+            description: 'Already described image',
+            originalUrl: preImage.url,
+            metadata: preImage,
+          },
+        ],
+      });
+
+      expect(mockDescribeImage).not.toHaveBeenCalled();
+      expect(mockTranscribeAudio).toHaveBeenCalledTimes(1);
+      expect(rendered(result)).toEqual([
+        {
+          kind: 'image',
+          filename: 'cached.png',
+          contentType: 'image/png',
+          source: undefined,
+          spoiler: undefined,
+          description: 'Already described image',
+        },
+        {
+          kind: 'voice',
+          filename: 'clip.ogg',
+          contentType: 'audio/ogg',
+          durationSeconds: 5,
+          source: undefined,
+          spoiler: undefined,
+          description: 'transcribed clip',
+        },
+        {
+          kind: 'file',
+          filename: 'spec.pdf',
+          contentType: 'application/pdf',
+          spoiler: undefined,
+        },
+      ]);
+    });
+  });
 });

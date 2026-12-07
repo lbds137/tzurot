@@ -10,7 +10,10 @@ import { AIProvider } from '@tzurot/common-types/constants/ai';
 import { SYSTEM_SETTINGS_FALLBACKS } from '@tzurot/common-types/schemas/api/systemSettingsRegistry';
 import { AttachmentType, CONTENT_TYPES } from '@tzurot/common-types/constants/media';
 import { UnsupportedAudioFormatError } from '@tzurot/common-types/utils/errors';
-import type { ResolveVisionConfigOptions } from './multimodal/visionAuthResolver.js';
+import {
+  visionAuthFailFastDescription,
+  type ResolveVisionConfigOptions,
+} from './multimodal/visionAuthResolver.js';
 import type { ApiKeyResolver } from './ApiKeyResolver.js';
 import { generateFromInvokeMock } from '@tzurot/test-utils/invokeMockChatModel';
 import {
@@ -1227,6 +1230,85 @@ describe('MultimodalProcessor', () => {
           apiKey: userApiKey,
         })
       );
+    });
+
+    it('skips describeImage and returns visionAuthFailFastDescription when visionUnavailable is true', async () => {
+      const imageAttachment: AttachmentMetadata = {
+        url: 'https://cdn.discordapp.com/photo.png',
+        name: 'photo.png',
+        contentType: CONTENT_TYPES.IMAGE_PNG,
+        size: 1024,
+      };
+      const audioAttachment: AttachmentMetadata = {
+        url: 'https://cdn.discordapp.com/voice.ogg',
+        name: 'voice.ogg',
+        contentType: CONTENT_TYPES.AUDIO_OGG,
+        size: 2048,
+        isVoiceMessage: true,
+        duration: 4,
+      };
+      const fileAttachment: AttachmentMetadata = {
+        url: 'https://cdn.discordapp.com/doc.pdf',
+        name: 'doc.pdf',
+        contentType: 'application/pdf',
+        size: 4096,
+      };
+      mockTranscribeAudio.mockResolvedValue({
+        text: 'hello voice',
+        actualProvider: 'voice-engine',
+      });
+
+      const promise = processAttachments(
+        [imageAttachment, audioAttachment, fileAttachment],
+        mockPersonality,
+        {
+          isGuestMode: false,
+          visionUnavailable: true,
+        }
+      );
+
+      await vi.runAllTimersAsync();
+      const results = await promise;
+
+      expect(mockCreateChatModel).not.toHaveBeenCalled();
+      expect(mockDescribeImageWithFallback).not.toHaveBeenCalled();
+      expect(results[0]).toEqual({
+        type: AttachmentType.Image,
+        description: visionAuthFailFastDescription('photo.png'),
+        originalUrl: imageAttachment.url,
+        metadata: imageAttachment,
+        attribution: null,
+      });
+      expect(results[1]).toMatchObject({
+        type: AttachmentType.Audio,
+        description: 'hello voice',
+      });
+      expect(results[2]).toMatchObject({
+        type: AttachmentType.File,
+      });
+    });
+
+    it('still processes instance-funded stickers even when visionUnavailable is true', async () => {
+      systemSettingMock.mockImplementation(key =>
+        key === 'fallbackVisionModel' ? SYSTEM_SETTINGS_FALLBACKS.fallbackVisionModel : undefined
+      );
+      const sticker: AttachmentMetadata = {
+        url: 'https://media.discordapp.net/stickers/999.png',
+        name: 'wave.png',
+        contentType: CONTENT_TYPES.IMAGE_PNG,
+        size: 512,
+        isSticker: true,
+      };
+
+      const promise = processAttachments([sticker], mockPersonality, {
+        isGuestMode: false,
+        visionUnavailable: true,
+      });
+
+      await vi.runAllTimersAsync();
+      await promise;
+
+      expect(mockCreateChatModel).toHaveBeenCalledTimes(1);
     });
   });
 });
