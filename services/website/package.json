@@ -17,12 +17,12 @@
     "typecheck": "astro check"
   },
   "dependencies": {
-    "@astrojs/sitemap": "^3.7.6",
+    "@astrojs/sitemap": "^3.7.7",
     "@fontsource-variable/inter": "^5.3.0",
-    "astro": "^7.4.13",
-    "marked": "^18.3.0",
+    "astro": "^7.4.14",
+    "marked": "^18.4.0",
     "marked-smartypants": "^1.1.12",
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",

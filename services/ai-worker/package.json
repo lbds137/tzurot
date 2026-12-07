@@ -21,8 +21,8 @@
     "typecheck:spec": "tsc --noEmit --project tsconfig.spec.json"
   },
   "dependencies": {
-    "@langchain/core": "^1.5.1",
-    "@langchain/openai": "^1.8.5",
+    "@langchain/core": "^1.5.2",
+    "@langchain/openai": "^1.8.6",
     "@tzurot/cache-invalidation": "workspace:*",
     "@tzurot/common-types": "workspace:*",
     "@tzurot/config-resolver": "workspace:*",
@@ -33,10 +33,10 @@
     "fast-xml-parser": "^5.12.1",
     "fflate": "^0.8.3",
     "ioredis": "^5.11.1",
-    "langchain": "^1.6.8",
+    "langchain": "^1.6.10",
     "onnxruntime-node": "^1.31.1",
     "pino": "^10.4.0",
-    "sharp": "^0.35.5",
+    "sharp": "^0.35.6",
     "zod": "^4.6.7"
   },
   "devDependencies": {

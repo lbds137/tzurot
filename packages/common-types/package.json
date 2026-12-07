@@ -66,10 +66,10 @@
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
-    "discord-api-types": "^0.38.60",
+    "discord-api-types": "^0.38.62",
     "discord.js": "^14.28.1",
     "ioredis": "^5.11.1",
-    "lru-cache": "^11.5.3",
+    "lru-cache": "^11.5.4",
     "parse-duration": "^2.1.11",
     "pg": "^8.23.1",
     "pino": "^10.4.0",
