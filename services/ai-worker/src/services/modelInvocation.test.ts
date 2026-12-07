@@ -10,6 +10,7 @@
 
 import { createHash } from 'node:crypto';
 import { AIProvider } from '@tzurot/common-types/constants/ai';
+import { ApiErrorCategory, ApiErrorType } from '@tzurot/common-types/constants/error';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { HumanMessage, SystemMessage, AIMessage } from '@langchain/core/messages';
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
@@ -19,6 +20,8 @@ import type { ResponsePostProcessor } from './ResponsePostProcessor.js';
 import type { ConversationInputProcessor } from './ConversationInputProcessor.js';
 import type { ConversationContext, ModelInvocationOptions } from './ConversationalRAGTypes.js';
 import { invokeModelAndClean, type ModelInvocationDeps } from './modelInvocation.js';
+import { ApiError } from '../utils/apiErrorParser.js';
+import { RetryError } from '../utils/retry.js';
 import { contentDigest } from '@tzurot/common-types/utils/logContentPreview';
 
 /** Independent reference digest — not the implementation's own helper. */
@@ -26,11 +29,13 @@ function expectedHash(text: string): string {
   return createHash('sha256').update(text, 'utf8').digest('hex').slice(0, 12);
 }
 
-const { mockLoggerInfo, mockLoggerDebug, mockLogGeneratedResponse } = vi.hoisted(() => ({
-  mockLoggerInfo: vi.fn(),
-  mockLoggerDebug: vi.fn(),
-  mockLogGeneratedResponse: vi.fn(),
-}));
+const { mockLoggerInfo, mockLoggerDebug, mockLogGeneratedResponse, mockMarkCreditExhausted } =
+  vi.hoisted(() => ({
+    mockLoggerInfo: vi.fn(),
+    mockLoggerDebug: vi.fn(),
+    mockLogGeneratedResponse: vi.fn(),
+    mockMarkCreditExhausted: vi.fn().mockResolvedValue(undefined),
+  }));
 
 // Capture the observability-log call args while DELEGATING to the real
 // implementation, so the existing 'Generated response' log-field tests keep
@@ -64,6 +69,9 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
 
 vi.mock('../redis.js', () => ({
   checkModelReasoningSupport: vi.fn().mockResolvedValue(true),
+  creditExhaustionCache: {
+    markCreditExhausted: mockMarkCreditExhausted,
+  },
 }));
 
 const { mockConfig } = vi.hoisted(() => ({
@@ -518,6 +526,199 @@ describe('invokeModelAndClean', () => {
       const fields = cleanupDebugFields();
       expect(fields.rawContentPreview).toBe('raw model output');
       expect(fields.cleanedContentPreview).toBe('cleaned output');
+    });
+  });
+
+  describe('OpenRouter 402 affordable-budget retry and demotion', () => {
+    function makeOpenRouter402(affordable: number, requested = 65536): RetryError {
+      const err = Object.assign(
+        new Error(
+          `This request requires more credits, or fewer max_tokens. You requested up to ${requested} tokens, but can only afford ${affordable}`
+        ),
+        { status: 402 }
+      );
+      return new RetryError('LLM invocation failed', 1, err);
+    }
+
+    it('retries once with maxTokens: N on OpenRouter 402 when 1024 <= N < requestedMaxTokens', async () => {
+      const retryModel = { fakeRetryModel: true };
+      mockGetModel
+        .mockReturnValueOnce({
+          model: { fakeInitialModel: true },
+          modelName: 'gpt-4',
+          expectsRawResponse: true,
+        })
+        .mockReturnValueOnce({
+          model: retryModel,
+          modelName: 'gpt-4',
+          expectsRawResponse: true,
+        });
+      mockInvokeWithRetry
+        .mockRejectedValueOnce(makeOpenRouter402(2000, 4096))
+        .mockResolvedValueOnce(new AIMessage('retry output'));
+
+      const result = await invokeModelAndClean(deps, {
+        ...baseOpts,
+        userApiKey: 'sk-user-key',
+        personality: { ...personality, maxTokens: undefined },
+      });
+
+      expect(result.cleanedContent).toBe('cleaned output');
+      expect(mockGetModel).toHaveBeenCalledTimes(2);
+      expect(mockGetModel).toHaveBeenNthCalledWith(2, expect.objectContaining({ maxTokens: 2000 }));
+      expect(mockInvokeWithRetry).toHaveBeenCalledTimes(2);
+      expect(mockInvokeWithRetry).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ model: retryModel })
+      );
+      expect(mockMarkCreditExhausted).not.toHaveBeenCalled();
+    });
+
+    it('does NOT retry on OpenRouter 402 with affordable < 1024 (already CREDIT_EXHAUSTION)', async () => {
+      const err = makeOpenRouter402(937, 65536);
+      mockInvokeWithRetry.mockRejectedValueOnce(err);
+
+      await expect(
+        invokeModelAndClean(deps, {
+          ...baseOpts,
+          userApiKey: 'sk-user-key',
+          personality: { ...personality, maxTokens: undefined },
+        })
+      ).rejects.toBe(err);
+
+      expect(mockGetModel).toHaveBeenCalledTimes(1);
+      expect(mockInvokeWithRetry).toHaveBeenCalledTimes(1);
+      expect(mockMarkCreditExhausted).not.toHaveBeenCalled();
+    });
+
+    it('demotes to CREDIT_EXHAUSTION and marks creditExhaustionCache when the single retry also fails with 402', async () => {
+      mockInvokeWithRetry
+        .mockRejectedValueOnce(makeOpenRouter402(2000, 4096))
+        .mockRejectedValueOnce(makeOpenRouter402(1500, 2000));
+
+      let caught: unknown;
+      try {
+        await invokeModelAndClean(deps, {
+          ...baseOpts,
+          userApiKey: 'sk-user-key',
+          personality: { ...personality, maxTokens: undefined },
+        });
+      } catch (error) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(ApiError);
+      const apiErr = caught as ApiError;
+      expect(apiErr.info.category).toBe(ApiErrorCategory.CREDIT_EXHAUSTION);
+      expect(apiErr.info.type).toBe(ApiErrorType.PERMANENT);
+      expect(apiErr.info.shouldRetry).toBe(false);
+      expect(mockGetModel).toHaveBeenCalledTimes(2);
+      expect(mockInvokeWithRetry).toHaveBeenCalledTimes(2);
+      expect(mockMarkCreditExhausted).toHaveBeenCalledTimes(1);
+      expect(mockMarkCreditExhausted).toHaveBeenCalledWith({ cacheKeyId: 'user:user-1' });
+    });
+
+    it('demotes without retrying when affordableTokens >= requestedMaxTokens', async () => {
+      mockInvokeWithRetry.mockRejectedValueOnce(makeOpenRouter402(5000, 8096));
+
+      let caught: unknown;
+      try {
+        await invokeModelAndClean(deps, {
+          ...baseOpts,
+          userApiKey: 'sk-user-key',
+          personality: { ...personality, maxTokens: undefined },
+        });
+      } catch (error) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(ApiError);
+      const apiErr = caught as ApiError;
+      expect(apiErr.info.category).toBe(ApiErrorCategory.CREDIT_EXHAUSTION);
+      expect(apiErr.info.type).toBe(ApiErrorType.PERMANENT);
+      expect(apiErr.info.shouldRetry).toBe(false);
+      expect(mockGetModel).toHaveBeenCalledTimes(1);
+      expect(mockInvokeWithRetry).toHaveBeenCalledTimes(1);
+      expect(mockMarkCreditExhausted).toHaveBeenCalledTimes(1);
+      expect(mockMarkCreditExhausted).toHaveBeenCalledWith({ cacheKeyId: 'user:user-1' });
+    });
+
+    it('rethrows a non-402 retry failure unchanged without marking creditExhaustionCache', async () => {
+      const serverError = new RetryError(
+        'Server failed',
+        1,
+        Object.assign(new Error('500 Internal Server Error'), { status: 500 })
+      );
+      mockInvokeWithRetry
+        .mockRejectedValueOnce(makeOpenRouter402(2000, 4096))
+        .mockRejectedValueOnce(serverError);
+
+      await expect(
+        invokeModelAndClean(deps, {
+          ...baseOpts,
+          userApiKey: 'sk-user-key',
+          personality: { ...personality, maxTokens: undefined },
+        })
+      ).rejects.toBe(serverError);
+
+      expect(mockInvokeWithRetry).toHaveBeenCalledTimes(2);
+      expect(mockMarkCreditExhausted).not.toHaveBeenCalled();
+    });
+
+    it('does NOT retry or mark creditExhaustionCache for non-OpenRouter providers', async () => {
+      const err = makeOpenRouter402(2000, 4096);
+      mockInvokeWithRetry.mockRejectedValueOnce(err);
+
+      await expect(
+        invokeModelAndClean(deps, {
+          ...baseOpts,
+          userApiKey: 'sk-zai-key',
+          personality: { ...personality, provider: AIProvider.ZaiCoding, maxTokens: undefined },
+        })
+      ).rejects.toBe(err);
+
+      expect(mockGetModel).toHaveBeenCalledTimes(1);
+      expect(mockInvokeWithRetry).toHaveBeenCalledTimes(1);
+      expect(mockMarkCreditExhausted).not.toHaveBeenCalled();
+    });
+
+    it('skips affordable-budget retry when llmDeadline budget is exhausted', async () => {
+      const err = makeOpenRouter402(2000, 4096);
+      mockInvokeWithRetry.mockRejectedValueOnce(err);
+
+      await expect(
+        invokeModelAndClean(deps, {
+          ...baseOpts,
+          userApiKey: 'sk-user-key',
+          personality: { ...personality, maxTokens: undefined },
+          llmDeadline: Date.now() - 1000,
+        })
+      ).rejects.toBe(err);
+
+      expect(mockGetModel).toHaveBeenCalledTimes(1);
+      expect(mockInvokeWithRetry).toHaveBeenCalledTimes(1);
+      expect(mockMarkCreditExhausted).not.toHaveBeenCalled();
+    });
+
+    it('throws CREDIT_EXHAUSTION without marking creditExhaustionCache for system keyProvenance', async () => {
+      mockInvokeWithRetry.mockRejectedValueOnce(makeOpenRouter402(5000, 8096));
+
+      let caught: unknown;
+      try {
+        await invokeModelAndClean(deps, {
+          ...baseOpts,
+          keyProvenance: 'system',
+          effectiveTier: 'free',
+          userApiKey: 'sk-system-key',
+          personality: { ...personality, maxTokens: undefined },
+        });
+      } catch (error) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(ApiError);
+      expect((caught as ApiError).info.category).toBe(ApiErrorCategory.CREDIT_EXHAUSTION);
+      expect(mockMarkCreditExhausted).not.toHaveBeenCalled();
     });
   });
 });

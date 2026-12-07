@@ -268,22 +268,32 @@ function buildOpenRouterExtraParams(
 }
 
 /**
- * Calculate effective maxTokens for a model based on the thinking level.
+ * Calculate effective maxTokens for a model based on explicit config, reasoning
+ * capability, and thinking level.
  *
- * For reasoning models: scales maxTokens based on the canonical thinking level.
- * For standard models: uses the config maxTokens as-is.
+ * Precedence:
+ * 1. Explicit `configMaxTokens` wins.
+ * 2. Reasoning models (`isReasoningModel(modelName) || supportsReasoning === true`,
+ *    unless `supportsReasoning === false`) with `thinking` set scale via
+ *    `AI_DEFAULTS.REASONING_MODEL_MAX_TOKENS[thinking]`.
+ * 3. Everything else defaults to `AI_DEFAULTS.MAX_TOKENS` (`4096`) instead of
+ *    omitting `max_tokens` (which causes OpenRouter to reserve the model's full
+ *    output capacity).
  */
-function getEffectiveMaxTokens(
+export function getEffectiveMaxTokens(
   modelName: string,
   configMaxTokens: number | undefined,
-  thinking: ThinkingLevel | undefined
-): number | undefined {
+  thinking: ThinkingLevel | undefined,
+  supportsReasoning?: boolean
+): number {
   if (configMaxTokens !== undefined) {
     return configMaxTokens;
   }
 
-  if (!isReasoningModel(modelName) || thinking === undefined) {
-    return configMaxTokens;
+  const isReasoning =
+    supportsReasoning !== false && (isReasoningModel(modelName) || supportsReasoning === true);
+  if (!isReasoning || thinking === undefined) {
+    return AI_DEFAULTS.MAX_TOKENS;
   }
 
   const scaledMaxTokens = AI_DEFAULTS.REASONING_MODEL_MAX_TOKENS[thinking];
@@ -366,7 +376,7 @@ function buildOpenRouterClientConfig(
 interface SharedChatModelParams {
   temperature: number | undefined;
   topP: number | undefined;
-  maxTokens: number | undefined;
+  maxTokens: number;
   frequencyPenalty: number | undefined;
   presencePenalty: number | undefined;
   modelKwargs: Record<string, unknown>;
@@ -560,7 +570,12 @@ export function createChatModel(modelConfig: ModelConfig = {}): ChatModelResult 
   const provider = resolveProvider(modelConfig.provider);
   const modelName = resolveModelName(modelConfig.modelName);
 
-  const maxTokens = getEffectiveMaxTokens(modelName, modelConfig.maxTokens, modelConfig.thinking);
+  const maxTokens = getEffectiveMaxTokens(
+    modelName,
+    modelConfig.maxTokens,
+    modelConfig.thinking,
+    modelConfig.supportsReasoning
+  );
   const modelKwargs = buildModelKwargs(modelConfig, provider);
   const { frequencyPenalty, presencePenalty } = applyZaiDirectAllowlist(
     modelName,

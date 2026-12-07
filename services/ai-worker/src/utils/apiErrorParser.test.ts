@@ -12,6 +12,7 @@ import {
   shouldRetryError,
   getErrorLogContext,
   errorLogContextFromInfo,
+  extractAffordableTokens,
   isAccountCreditExhaustion,
 } from './apiErrorParser.js';
 import {
@@ -1149,6 +1150,46 @@ describe('getErrorLogContext', () => {
   });
 });
 
+describe('extractAffordableTokens', () => {
+  it('extracts affordable token counts from real OpenRouter 402 strings', () => {
+    expect(
+      extractAffordableTokens(
+        new Error(
+          'This request requires more credits, or fewer max_tokens. You requested up to 131072 tokens, but can only afford 103510.'
+        )
+      )
+    ).toBe(103510);
+    expect(
+      extractAffordableTokens(
+        new Error(
+          'This request requires more credits, or fewer max_tokens. You requested up to 65536 tokens, but can only afford 937'
+        )
+      )
+    ).toBe(937);
+    expect(
+      extractAffordableTokens(
+        new Error(
+          'This request requires more credits, or fewer max_tokens. You requested up to 65536 tokens, but can only afford 32646. To increase, visit https://openrouter.ai/settings/credits'
+        )
+      )
+    ).toBe(32646);
+    expect(extractAffordableTokens(new Error('You can only afford 0 tokens'))).toBe(0);
+    expect(extractAffordableTokens(new Error('You can only afford 12,345 tokens'))).toBe(12345);
+  });
+
+  it('returns null when the phrase is absent or input has no affordable token count', () => {
+    expect(extractAffordableTokens(new Error('402 Payment Required'))).toBeNull();
+    expect(extractAffordableTokens(new Error('You requested up to 65536 tokens'))).toBeNull();
+    expect(extractAffordableTokens(null)).toBeNull();
+    expect(extractAffordableTokens(undefined)).toBeNull();
+    expect(extractAffordableTokens(42)).toBeNull();
+  });
+
+  it('extracts affordable tokens from raw string inputs', () => {
+    expect(extractAffordableTokens('can only afford 500')).toBe(500);
+  });
+});
+
 describe('isAccountCreditExhaustion', () => {
   it('returns true for the canonical OpenRouter account-level message', () => {
     // Verbatim production-log fixture from 2026-04-29 18:11.
@@ -1201,6 +1242,23 @@ describe('isAccountCreditExhaustion', () => {
     expect(isAccountCreditExhaustion(error)).toBe(true);
   });
 
+  it('returns true for real OpenRouter low-balance 402 wording without "insufficient" when affordable < 1024', () => {
+    const error = new Error(
+      'This request requires more credits, or fewer max_tokens. You requested up to 65536 tokens, but can only afford 937'
+    );
+    expect(isAccountCreditExhaustion(error)).toBe(true);
+  });
+
+  it('enforces the MINIMAL_REPLY_MAX_TOKENS (1024) boundary on "can only afford N"', () => {
+    expect(isAccountCreditExhaustion(new Error('can only afford 0'))).toBe(true);
+    expect(isAccountCreditExhaustion(new Error('can only afford 1023'))).toBe(true);
+    expect(isAccountCreditExhaustion(new Error('can only afford 1024'))).toBe(false);
+  });
+
+  it('returns false for request-level wording without a parseable affordable count', () => {
+    expect(isAccountCreditExhaustion(new Error('requested up to 65536 tokens'))).toBe(false);
+  });
+
   it('handles non-Error inputs (defensive)', () => {
     expect(isAccountCreditExhaustion('Insufficient credits')).toBe(true);
     expect(isAccountCreditExhaustion(null)).toBe(false);
@@ -1243,6 +1301,32 @@ describe('parseApiError - 402 sub-classification', () => {
     });
     const result = parseApiError(error);
     expect(result.category).toBe(ApiErrorCategory.RATE_LIMIT);
+  });
+
+  it('routes real prod 402 with "can only afford 937" (< 1024) to CREDIT_EXHAUSTION', () => {
+    const error = Object.assign(
+      new Error(
+        'This request requires more credits, or fewer max_tokens. You requested up to 65536 tokens, but can only afford 937'
+      ),
+      { status: 402 }
+    );
+    const result = parseApiError(error);
+    expect(result.category).toBe(ApiErrorCategory.CREDIT_EXHAUSTION);
+    expect(result.type).toBe(ApiErrorType.PERMANENT);
+    expect(result.shouldRetry).toBe(false);
+  });
+
+  it('keeps real prod 402 with "can only afford 1024" (>= 1024) at QUOTA_EXCEEDED', () => {
+    const error = Object.assign(
+      new Error(
+        'This request requires more credits, or fewer max_tokens. You requested up to 65536 tokens, but can only afford 1024'
+      ),
+      { status: 402 }
+    );
+    const result = parseApiError(error);
+    expect(result.category).toBe(ApiErrorCategory.QUOTA_EXCEEDED);
+    expect(result.type).toBe(ApiErrorType.PERMANENT);
+    expect(result.shouldRetry).toBe(false);
   });
 
   it('keeps a generic 402 with no credit-pattern at QUOTA_EXCEEDED', () => {
