@@ -28,6 +28,7 @@ const {
   mockLogger,
   mockChildLogger,
   mockFetchAudioBuffer,
+  mockReadValidCachedDescription,
 } = vi.hoisted(() => {
   const child = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   return {
@@ -45,6 +46,7 @@ const {
       child: vi.fn(() => child),
     },
     mockFetchAudioBuffer: vi.fn(),
+    mockReadValidCachedDescription: vi.fn().mockResolvedValue(null),
   };
 });
 
@@ -73,6 +75,10 @@ vi.mock('./multimodal/AudioProcessor.js', () => ({
   fetchAudioBuffer: (...args: unknown[]) => mockFetchAudioBuffer(...args),
 }));
 
+vi.mock('./multimodal/visionDescriptionValidity.js', () => ({
+  readValidCachedDescription: (...args: unknown[]) => mockReadValidCachedDescription(...args),
+}));
+
 describe('AttachmentProcessor', () => {
   /** The renderable half of each built pair — what these cases assert on. */
   const rendered = (built: { attachment: unknown }[]): unknown[] =>
@@ -87,6 +93,8 @@ describe('AttachmentProcessor', () => {
     // test's fetch outcome from leaking into the next — the same leak
     // `mockGetSystemSetting.mockReturnValueOnce` above guards against.
     mockFetchAudioBuffer.mockReset();
+    mockReadValidCachedDescription.mockReset();
+    mockReadValidCachedDescription.mockResolvedValue(null);
     vi.useFakeTimers();
 
     mockPersonality = {
@@ -1809,6 +1817,45 @@ describe('AttachmentProcessor', () => {
           source: undefined,
           spoiler: undefined,
           status: 'undescribed',
+        },
+      ]);
+    });
+
+    it('serves a valid canonical positive cache hit when visionUnavailable is true without calling describeImage', async () => {
+      mockDescribeImage.mockResolvedValue('should not be called');
+      mockReadValidCachedDescription.mockResolvedValueOnce({
+        description: 'A cached reference photo',
+        model: 'google/gemma-4-31b-it',
+      });
+      const image = {
+        id: '987654321098765432',
+        url: 'https://cdn.discordapp.com/attachments/1/2/cached-ref.png',
+        contentType: 'image/png',
+        name: 'cached-ref.png',
+        size: 1024,
+      };
+
+      const result = await processAttachmentsParallel({
+        attachments: [image],
+        referenceNumber: 1,
+        personality: mockPersonality,
+        isGuestMode: false,
+        visionUnavailable: true,
+      });
+
+      expect(mockDescribeImage).not.toHaveBeenCalled();
+      expect(mockReadValidCachedDescription).toHaveBeenCalledWith(
+        { attachmentId: '987654321098765432', url: image.url },
+        image
+      );
+      expect(rendered(result)).toEqual([
+        {
+          kind: 'image',
+          filename: 'cached-ref.png',
+          contentType: 'image/png',
+          source: undefined,
+          spoiler: undefined,
+          description: 'A cached reference photo',
         },
       ]);
     });

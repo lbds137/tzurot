@@ -31,6 +31,7 @@ import {
   visionAuthFailFastDescription,
   type ResolveVisionConfigOptions,
 } from './multimodal/visionAuthResolver.js';
+import { readValidCachedDescription } from './multimodal/visionDescriptionValidity.js';
 import type { KeyProvenance } from './effectiveTier.js';
 import { transcribeAudio } from './multimodal/AudioProcessor.js';
 import { VISION_ATTACHMENT_CONCURRENCY } from './multimodal/constants.js';
@@ -114,10 +115,11 @@ export interface ProcessAttachmentOptions {
   /**
    * Upstream vision auth resolved to fail-fast or threw (no usable user key and
    * no available free fallback). When true, user-attributed image attachments
-   * skip `describeImage` and immediately render `visionAuthFailFastDescription`
-   * so neither a cross-provider main key nor `ModelFactory`'s system OpenRouter
-   * fallback is invoked. Audio, file attachments, and instance-funded shared
-   * assets (stickers) are unaffected.
+   * skip `describeImage` — serving a valid model-agnostic canonical cache hit
+   * when present, or immediately rendering `visionAuthFailFastDescription` on a
+   * miss — so neither a cross-provider main key nor `ModelFactory`'s system
+   * OpenRouter fallback is invoked. Audio, file attachments, and instance-funded
+   * shared assets (stickers) are unaffected.
    */
   visionUnavailable?: boolean;
 }
@@ -223,6 +225,44 @@ async function transcribeAudioAttachment(
 }
 
 /**
+ * Handle a user-attributed image when upstream vision auth failed fast or threw:
+ * serve a free, model-agnostic canonical cache hit when one exists, otherwise
+ * return the fail-fast placeholder without invoking any vision model.
+ */
+async function resolveUnavailableImage(
+  attachment: AttachmentMetadata
+): Promise<ProcessedAttachment> {
+  const cached = await readValidCachedDescription(
+    { attachmentId: attachment.id, url: attachment.url },
+    attachment
+  );
+  if (cached !== null) {
+    logger.info(
+      { file: filenameShape(attachment.name) },
+      'Using cached image description — vision auth unavailable'
+    );
+    return {
+      type: AttachmentType.Image,
+      description: cached.description,
+      originalUrl: attachment.url,
+      metadata: attachment,
+      attribution: { model: cached.model, fromCache: true },
+    };
+  }
+  logger.info(
+    { file: filenameShape(attachment.name) },
+    'Skipping image description — vision auth unavailable'
+  );
+  return {
+    type: AttachmentType.Image,
+    description: visionAuthFailFastDescription(attachment.name),
+    originalUrl: attachment.url,
+    metadata: attachment,
+    attribution: null,
+  };
+}
+
+/**
  * Process a single image attachment (including shared-asset instance funding
  * and upstream vision-auth fail-fast short-circuiting).
  */
@@ -251,17 +291,7 @@ async function processImageAttachment(
   const isSharedAsset = attachment.isSticker === true;
 
   if (!isSharedAsset && visionUnavailable === true) {
-    logger.info(
-      { file: filenameShape(attachment.name) },
-      'Skipping image description — vision auth unavailable'
-    );
-    return {
-      type: AttachmentType.Image,
-      description: visionAuthFailFastDescription(attachment.name),
-      originalUrl: attachment.url,
-      metadata: attachment,
-      attribution: null,
-    };
+    return resolveUnavailableImage(attachment);
   }
 
   // EVERY caller-supplied dispatch input is replaced for a shared asset, in

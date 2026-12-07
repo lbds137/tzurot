@@ -13,6 +13,7 @@ import { attachmentUrlShape, filenameShape } from '@tzurot/common-types/utils/lo
 import { imageSource, attachmentSpoiler } from '@tzurot/common-types/utils/attachmentProvenance';
 import { describeImage, transcribeAudio, type ProcessedAttachment } from './MultimodalProcessor.js';
 import { VISION_ATTACHMENT_CONCURRENCY } from './multimodal/constants.js';
+import { readValidCachedDescription } from './multimodal/visionDescriptionValidity.js';
 import {
   classifyAttachment,
   type BuiltAttachment,
@@ -31,8 +32,6 @@ import type {
   ProcessSingleAttachmentOptions,
   ProcessVoiceOptions,
 } from './AttachmentProcessorTypes.js';
-
-export type { ProcessAttachmentsOptions } from './AttachmentProcessorTypes.js';
 
 const logger = createLogger('AttachmentProcessor');
 
@@ -312,6 +311,17 @@ async function processImageAttachment(options: ProcessImageOptions): Promise<Bui
   }
 
   if (visionUnavailable === true) {
+    const cached = await readValidCachedDescription(
+      { attachmentId: attachment.id, url: attachment.url },
+      attachment
+    );
+    if (cached !== null) {
+      log.debug({ referenceNumber, urlShape }, 'Using cached vision description');
+      return {
+        url: attachment.url,
+        attachment: { ...identity, description: cached.description },
+      };
+    }
     log.info(
       { referenceNumber, urlShape, file: filenameShape(attachment.name) },
       'Skipping reference image description — vision auth unavailable'
