@@ -63,6 +63,10 @@ vi.mock('./multimodal/AudioProcessor.js', () => ({
   fetchAudioBuffer: (...args: unknown[]) => mockFetchAudioBuffer(...args),
 }));
 
+vi.mock('./multimodal/visionDescriptionValidity.js', () => ({
+  readValidCachedDescription: vi.fn().mockResolvedValue(null),
+}));
+
 // Persona hydration's only database seam. Mocking the resolver rather than
 // Prisma keeps the formatter's stub client trivial and puts the assertions on
 // the arguments that actually cross the seam (which ids, and how many calls).
