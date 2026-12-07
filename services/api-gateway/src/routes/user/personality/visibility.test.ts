@@ -34,17 +34,21 @@ vi.mock('../../../utils/asyncHandler.js', () => ({
 }));
 
 import { handleSetPersonalityVisibility } from './visibility.js';
+import type { RouteDeps } from '../../routeDeps.js';
 import { asRouteHandler, stubRouteResolvers } from '../../../test/shared-route-test-utils.js';
 
 describe('PATCH /api/user/personality/:slug/visibility', () => {
   const mockPrisma = createMockPrisma();
 
   /** The bare handler export — the shape routes/_generated/mounts.ts mounts. */
-  const getVisibilityHandler = (): ReturnType<typeof asRouteHandler> =>
+  const getVisibilityHandler = (
+    cacheInvalidationService?: RouteDeps['cacheInvalidationService']
+  ): ReturnType<typeof asRouteHandler> =>
     asRouteHandler(
       handleSetPersonalityVisibility({
         ...stubRouteResolvers(),
         prisma: mockPrisma as unknown as PrismaClient,
+        cacheInvalidationService,
       })
     );
 
@@ -166,5 +170,181 @@ describe('PATCH /api/user/personality/:slug/visibility', () => {
     // Pin the full declared contract, not just the fields asserted above.
     const sentBody = vi.mocked(res.json).mock.calls[0][0];
     expect(GetPersonalityResponseSchema.safeParse(sentBody).success).toBe(true);
+  });
+
+  describe('cache invalidation', () => {
+    const createMockCacheInvalidationService = () => {
+      const invalidateAll = vi.fn().mockResolvedValue(undefined);
+      const invalidatePersonality = vi.fn().mockResolvedValue(undefined);
+      return {
+        service: {
+          invalidateAll,
+          invalidatePersonality,
+        } as unknown as NonNullable<RouteDeps['cacheInvalidationService']>,
+        invalidateAll,
+        invalidatePersonality,
+      };
+    };
+
+    it('invalidates all personality caches when toggled from private to public', async () => {
+      const { service, invalidateAll, invalidatePersonality } =
+        createMockCacheInvalidationService();
+      mockPrisma.personality.findUnique.mockResolvedValue({
+        id: '7e570000-0000-4000-8000-000000000020',
+        ownerId: MOCK_USER_ID,
+        isPublic: false,
+      });
+      mockPrisma.personality.update.mockResolvedValue(
+        createMockPersonality({
+          id: '7e570000-0000-4000-8000-000000000020',
+          slug: 'my-char',
+          isPublic: true,
+        })
+      );
+
+      const handler = getVisibilityHandler(service);
+      const { req, res } = createMockReqRes({ isPublic: true }, { slug: 'my-char' });
+
+      await handler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(invalidateAll).toHaveBeenCalledTimes(1);
+      expect(invalidatePersonality).not.toHaveBeenCalled();
+    });
+
+    it('invalidates all personality caches when toggled from public to private', async () => {
+      const { service, invalidateAll, invalidatePersonality } =
+        createMockCacheInvalidationService();
+      mockPrisma.personality.findUnique.mockResolvedValue({
+        id: '7e570000-0000-4000-8000-000000000021',
+        ownerId: MOCK_USER_ID,
+        isPublic: true,
+      });
+      mockPrisma.personality.update.mockResolvedValue(
+        createMockPersonality({
+          id: '7e570000-0000-4000-8000-000000000021',
+          slug: 'my-char',
+          isPublic: false,
+        })
+      );
+
+      const handler = getVisibilityHandler(service);
+      const { req, res } = createMockReqRes({ isPublic: false }, { slug: 'my-char' });
+
+      await handler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(invalidateAll).toHaveBeenCalledTimes(1);
+      expect(invalidatePersonality).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { current: false, next: false },
+      { current: true, next: true },
+    ])(
+      'skips cache invalidation when visibility is unchanged ($current -> $next)',
+      async ({ current, next }) => {
+        const { service, invalidateAll, invalidatePersonality } =
+          createMockCacheInvalidationService();
+        mockPrisma.personality.findUnique.mockResolvedValue({
+          id: '7e570000-0000-4000-8000-000000000022',
+          ownerId: MOCK_USER_ID,
+          isPublic: current,
+        });
+        mockPrisma.personality.update.mockResolvedValue(
+          createMockPersonality({
+            id: '7e570000-0000-4000-8000-000000000022',
+            slug: 'my-char',
+            isPublic: next,
+          })
+        );
+
+        const handler = getVisibilityHandler(service);
+        const { req, res } = createMockReqRes({ isPublic: next }, { slug: 'my-char' });
+
+        await handler(req, res);
+
+        expect(res.status).toHaveBeenCalledWith(200);
+        expect(invalidateAll).not.toHaveBeenCalled();
+        expect(invalidatePersonality).not.toHaveBeenCalled();
+      }
+    );
+
+    it('does not invalidate cache on 400 missing isPublic', async () => {
+      const { service, invalidateAll } = createMockCacheInvalidationService();
+      const handler = getVisibilityHandler(service);
+      const { req, res } = createMockReqRes({}, { slug: 'my-char' });
+
+      await handler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(invalidateAll).not.toHaveBeenCalled();
+    });
+
+    it('does not invalidate cache on 404 personality not found', async () => {
+      const { service, invalidateAll } = createMockCacheInvalidationService();
+      mockPrisma.personality.findUnique.mockResolvedValue(null);
+
+      const handler = getVisibilityHandler(service);
+      const { req, res } = createMockReqRes({ isPublic: true }, { slug: 'nonexistent' });
+
+      await handler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(invalidateAll).not.toHaveBeenCalled();
+    });
+
+    it('does not invalidate cache on 403 non-owner', async () => {
+      const { service, invalidateAll } = createMockCacheInvalidationService();
+      mockPrisma.personality.findUnique.mockResolvedValue({
+        id: '7e570000-0000-4000-8000-000000000023',
+        ownerId: 'other-user',
+        isPublic: false,
+      });
+
+      const handler = getVisibilityHandler(service);
+      const { req, res } = createMockReqRes({ isPublic: true }, { slug: 'not-mine' });
+
+      await handler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(invalidateAll).not.toHaveBeenCalled();
+    });
+
+    it('still responds 200 with valid contract payload when invalidateAll rejects', async () => {
+      const { service, invalidateAll } = createMockCacheInvalidationService();
+      invalidateAll.mockRejectedValue(new Error('Redis connection lost'));
+      mockPrisma.personality.findUnique.mockResolvedValue({
+        id: '7e570000-0000-4000-8000-000000000024',
+        ownerId: MOCK_USER_ID,
+        isPublic: false,
+      });
+      mockPrisma.personality.update.mockResolvedValue(
+        createMockPersonality({
+          id: '7e570000-0000-4000-8000-000000000024',
+          slug: 'my-char',
+          isPublic: true,
+        })
+      );
+
+      const handler = getVisibilityHandler(service);
+      const { req, res } = createMockReqRes({ isPublic: true }, { slug: 'my-char' });
+
+      await handler(req, res);
+
+      expect(invalidateAll).toHaveBeenCalledTimes(1);
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          canEdit: true,
+          personality: expect.objectContaining({
+            id: '7e570000-0000-4000-8000-000000000024',
+            isPublic: true,
+          }),
+        })
+      );
+      const sentBody = vi.mocked(res.json).mock.calls[0][0];
+      expect(GetPersonalityResponseSchema.safeParse(sentBody).success).toBe(true);
+    });
   });
 });
