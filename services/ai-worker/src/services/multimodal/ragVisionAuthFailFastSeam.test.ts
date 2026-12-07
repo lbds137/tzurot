@@ -6,10 +6,12 @@
  *   + ConversationInputProcessor -> real processAttachments -> real describeImage
  *   + ConversationInputProcessor -> real ReferencedMessageFormatter -> real AttachmentProcessor -> real describeImage
  *
- * Mocks ONLY external boundaries: `createChatModel`, `redis` (`visionFallbackQuota`,
+ * External boundaries mocked: `createChatModel`, `redis` (`visionFallbackQuota`,
  * `visionDescriptionCache`, `checkModelVisionSupport`, `zaiFreeTierAdmission`),
- * `downloadImageToDataUrl`, `AudioProcessor`, `batchResolveByDiscordIds`, and the
- * `apiKeyResolver` passed into `resolveRagVisionAuth`.
+ * `downloadImageToDataUrl`, `AudioProcessor`, and the `apiKeyResolver` passed into
+ * `resolveRagVisionAuth`. Internal test-isolation mocks: `../reference/BatchResolvers.js`
+ * (avoids Prisma persona lookups) and `@tzurot/common-types/utils/dateFormatting`
+ * (pins deterministic prompt timestamps).
  *
  * Verifies that when `resolveVisionConfig` fails fast (e.g., `VisionFallbackQuota`
  * daily cap exhausted, no system fallback key) or throws, NO RAG vision call site
@@ -40,6 +42,9 @@ const {
   mockCheckModelVisionSupport,
   mockTranscribeAudio,
   mockFetchAudioBuffer,
+  mockVisionCacheGetCanonical,
+  mockVisionCacheGet,
+  mockVisionCacheStoreFailure,
 } = vi.hoisted(() => ({
   mockCreateChatModel: vi.fn(),
   mockModelInvoke: vi.fn(),
@@ -47,6 +52,9 @@ const {
   mockCheckModelVisionSupport: vi.fn(),
   mockTranscribeAudio: vi.fn(),
   mockFetchAudioBuffer: vi.fn(),
+  mockVisionCacheGetCanonical: vi.fn(),
+  mockVisionCacheGet: vi.fn(),
+  mockVisionCacheStoreFailure: vi.fn(),
 }));
 
 vi.mock('../ModelFactory.js', () => ({
@@ -63,11 +71,11 @@ vi.mock('../../redis.js', () => ({
     systemKey: vi.fn().mockReturnValue(undefined),
   },
   visionDescriptionCache: {
-    getCanonical: vi.fn().mockResolvedValue(null),
-    get: vi.fn().mockResolvedValue(null),
+    getCanonical: (...args: unknown[]) => mockVisionCacheGetCanonical(...args),
+    get: (...args: unknown[]) => mockVisionCacheGet(...args),
     store: vi.fn().mockResolvedValue(undefined),
     getFailure: vi.fn().mockResolvedValue(null),
-    storeFailure: vi.fn().mockResolvedValue(undefined),
+    storeFailure: (...args: unknown[]) => mockVisionCacheStoreFailure(...args),
     tryAcquireInflight: vi.fn().mockResolvedValue(true),
     isInflight: vi.fn().mockResolvedValue(false),
     releaseInflight: vi.fn().mockResolvedValue(undefined),
@@ -249,6 +257,9 @@ describe('RAG vision auth fail-fast real-chain seam (resolveVisionConfig -> all 
   beforeEach(() => {
     vi.clearAllMocks();
     mockCheckModelVisionSupport.mockResolvedValue(true);
+    mockVisionCacheGetCanonical.mockResolvedValue(null);
+    mockVisionCacheGet.mockResolvedValue(null);
+    mockVisionCacheStoreFailure.mockResolvedValue(undefined);
     mockModelInvoke.mockResolvedValue({ content: 'A detailed image description' });
     mockCreateChatModel.mockReturnValue({
       model: { generate: generateFromInvokeMock(mockModelInvoke) },
@@ -312,6 +323,8 @@ describe('RAG vision auth fail-fast real-chain seam (resolveVisionConfig -> all 
 
     // Zero cross-provider key exposure AND zero system OpenRouter call across all 3 RAG sites
     expect(mockCreateChatModel).not.toHaveBeenCalled();
+    expect(mockVisionCacheStoreFailure).not.toHaveBeenCalled();
+    expect(mockQuotaTryConsume).toHaveBeenCalledTimes(1);
 
     // Site 1 (history enrichment): extended-context preprocessed descriptions still inject
     expect(context.rawConversationHistory?.[0]?.messageMetadata?.imageDescriptions).toEqual([
@@ -430,5 +443,89 @@ describe('RAG vision auth fail-fast real-chain seam (resolveVisionConfig -> all 
     );
 
     expect(mockCreateChatModel).not.toHaveBeenCalled();
+  });
+
+  it('Scenario D: primed positive cache still serves all 3 RAG vision sites when quota is exhausted (0 model calls, 0 negative-cache writes)', async () => {
+    const cachedDescription = 'A warm cached gallery photo of a sleeping fox';
+    const cachedModel = 'google/gemma-4-31b-it';
+    mockQuotaTryConsume.mockResolvedValue(false);
+    mockVisionCacheGetCanonical.mockResolvedValue({
+      description: cachedDescription,
+      model: cachedModel,
+    });
+    mockVisionCacheGet.mockResolvedValue(cachedDescription);
+
+    const apiKeyResolver = {
+      tryResolveUserKey: vi.fn().mockResolvedValue(null),
+      resolveApiKey: vi.fn().mockResolvedValue({
+        apiKey: 'sys-openrouter-key',
+        source: 'system',
+        isGuestMode: false,
+      }),
+      resolveProviderRoutingOptOut: vi.fn().mockResolvedValue(false),
+    } as unknown as ApiKeyResolver;
+
+    const visionAuth = await resolveRagVisionAuth({
+      personality: PERSONALITY,
+      userId: 'user-1',
+      isGuestMode: false,
+      mainApiKey: 'user-zai-byok-secret',
+      mainProvider: AIProvider.ZaiCoding,
+      requestId: 'req-quota-cached',
+      apiKeyResolver,
+    });
+
+    expect(visionAuth).toEqual({ unavailable: true });
+    expect(mockQuotaTryConsume).toHaveBeenCalledTimes(1);
+
+    const context = createFullRagContext();
+    await enrichRagHistory({
+      prisma: {} as unknown as PrismaClient,
+      context,
+      personality: PERSONALITY,
+      visionAuth,
+      isGuestMode: false,
+    });
+
+    const inputs = await inputProcessor.processInputs(
+      PERSONALITY,
+      'check these attachments',
+      context,
+      {
+        isGuestMode: false,
+        userApiKey: 'user-zai-byok-secret',
+        visionAuth,
+        realMessagesEnabled: false,
+      }
+    );
+
+    expect(mockCreateChatModel).not.toHaveBeenCalled();
+    expect(mockVisionCacheStoreFailure).not.toHaveBeenCalled();
+
+    // Site 1 (history hydration via visionDescriptionCache.get)
+    expect(
+      context.rawConversationHistory?.[0]?.messageMetadata?.referencedMessages?.[0]
+        ?.attachmentEnrichment
+    ).toEqual([
+      {
+        url: LINKED_IMAGE_ATT.url,
+        kind: 'image',
+        description: cachedDescription,
+      },
+    ]);
+
+    // Site 2 (inline trigger image via MultimodalProcessor canonical cache hit)
+    const inlineImage = inputs.processedAttachments.find(a => a.type === AttachmentType.Image);
+    expect(inlineImage).toEqual({
+      type: AttachmentType.Image,
+      description: cachedDescription,
+      originalUrl: INLINE_IMAGE_ATT.url,
+      metadata: INLINE_IMAGE_ATT,
+      attribution: { model: cachedModel, fromCache: true },
+    });
+
+    // Site 3 (referenced un-preprocessed image via AttachmentProcessor canonical cache hit)
+    expect(inputs.referencedMessagesDescriptions).toContain(cachedDescription);
+    expect(inputs.referencedMessagesDescriptions).not.toContain('status="undescribed"');
   });
 });

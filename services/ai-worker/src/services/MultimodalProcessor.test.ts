@@ -114,8 +114,7 @@ vi.mock('../redis.js', () => ({
     isInflight: vi.fn().mockResolvedValue(false),
     releaseInflight: vi.fn().mockResolvedValue(undefined),
     get: mockVisionCacheGet,
-    // Only ever resolved to null (cache miss) in this suite — the object shape
-    // never matters here, so the same mock backs both `get` and `getCanonical`.
+    // Backed by the same mock (`null` by default; canonical-hit tests return `{ description, model }`).
     getCanonical: mockVisionCacheGet,
     store: mockVisionCacheStore,
     getFailure: mockVisionCacheGetFailure,
@@ -1285,6 +1284,38 @@ describe('MultimodalProcessor', () => {
       });
       expect(results[2]).toMatchObject({
         type: AttachmentType.File,
+      });
+    });
+
+    it('serves a valid canonical positive cache hit when visionUnavailable is true without calling any model', async () => {
+      mockVisionCacheGet.mockResolvedValue({
+        description: 'A warm sunset over mountains',
+        model: 'google/gemma-4-31b-it',
+      });
+      const imageAttachment: AttachmentMetadata = {
+        id: '123456789012345678',
+        url: 'https://cdn.discordapp.com/sunset.png',
+        name: 'sunset.png',
+        contentType: CONTENT_TYPES.IMAGE_PNG,
+        size: 1024,
+      };
+
+      const promise = processAttachments([imageAttachment], mockPersonality, {
+        isGuestMode: false,
+        visionUnavailable: true,
+      });
+
+      await vi.runAllTimersAsync();
+      const results = await promise;
+
+      expect(mockCreateChatModel).not.toHaveBeenCalled();
+      expect(mockDescribeImageWithFallback).not.toHaveBeenCalled();
+      expect(results[0]).toEqual({
+        type: AttachmentType.Image,
+        description: 'A warm sunset over mountains',
+        originalUrl: imageAttachment.url,
+        metadata: imageAttachment,
+        attribution: { model: 'google/gemma-4-31b-it', fromCache: true },
       });
     });
 
