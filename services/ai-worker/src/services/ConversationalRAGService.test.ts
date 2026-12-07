@@ -136,6 +136,9 @@ vi.mock('../redis.js', () => ({
   },
   checkModelReasoningSupport: vi.fn().mockResolvedValue(true),
   checkModelContextLength: vi.fn().mockResolvedValue(null),
+  creditExhaustionCache: {
+    markCreditExhausted: vi.fn().mockResolvedValue(undefined),
+  },
 }));
 vi.mock('./storedReferenceHydrator.js', () => ({
   hydrateStoredReferences: vi.fn().mockResolvedValue(undefined),

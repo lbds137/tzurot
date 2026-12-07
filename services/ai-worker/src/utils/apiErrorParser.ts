@@ -13,6 +13,7 @@
  * @see https://openrouter.ai/docs/errors - OpenRouter error codes reference
  */
 
+import { AI_DEFAULTS } from '@tzurot/common-types/constants/ai';
 import {
   ApiErrorType,
   ApiErrorCategory,
@@ -412,44 +413,50 @@ function detectCategoryFromMessage(message: string): ApiErrorCategory | null {
 }
 
 /**
+ * Extract the affordable token count from an OpenRouter 402 error message
+ * (e.g., `"You requested up to 65536 tokens, but can only afford 937"`).
+ * Returns `null` when the phrase is absent or the number is not a safe
+ * non-negative integer.
+ */
+export function extractAffordableTokens(error: unknown): number | null {
+  const message = error instanceof Error ? error.message : String(error);
+  const match = /can only afford\s+(\d[\d,]*)/i.exec(message);
+  if (match === null) {
+    return null;
+  }
+  const parsed = Number(match[1].replace(/,/g, ''));
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+}
+
+/**
  * Detect whether a 402 error represents **account-level credit exhaustion**
- * (the BYOK key/account has zero credits) versus **request-level affordability**
- * (the request exceeds what the remaining balance allows). The two are
- * structurally similar (both 402, both QUOTA_EXCEEDED-classifiable) but have
- * different remediations:
+ * (zero credits, or remaining balance below `AI_DEFAULTS.MINIMAL_REPLY_MAX_TOKENS`)
+ * versus **request-level affordability** (affordable budget >= minimal reply
+ * floor, where a single reduced `max_tokens` retry can still succeed).
  *
- * - **Account-level**: user must top up at the provider. Cacheable — every
- *   subsequent request from the same account will fail the same way until the
- *   account is funded. Pattern: `"Insufficient credits..."` /
- *   `"never purchased credits"` without a "can only afford N" qualifier.
- * - **Request-level**: the same account could succeed with a smaller request
- *   (`max_tokens` reduced). NOT cacheable — different requests have different
- *   token budgets. Pattern: `"requested up to N tokens, but can only afford M"`.
- *
- * Conservative default: when the message is ambiguous (matches neither pattern
- * cleanly), return `false`. Wrong-positive cost (caching a request-level 402 →
- * blocking smaller-request retries for up to 24h) outweighs wrong-negative cost
- * (missing a cache opportunity → ~70-440ms extra OpenRouter ping per request).
+ * - **Account-level**: user must top up at the provider. Cacheable as
+ *   `CREDIT_EXHAUSTION` (`low-credit` → free tier demotion). Matches when
+ *   `extractAffordableTokens` returns `< AI_DEFAULTS.MINIMAL_REPLY_MAX_TOKENS`
+ *   (even when the message omits `"insufficient"`), or on `"never purchased
+ *   credits"` / `"insufficient...credits"` without a request-level qualifier.
+ * - **Request-level**: `extractAffordableTokens` returns `>= 1024`, or the
+ *   message carries request-level phrasing without a parseable token count.
+ *   Stays `QUOTA_EXCEEDED` so `modelInvocation` can attempt one capped retry.
  *
  * Used by `parseApiError` to override the default 402 → QUOTA_EXCEEDED routing
  * with `CREDIT_EXHAUSTION` when the account-level signature matches.
  */
 export function isAccountCreditExhaustion(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error);
+  const affordable = extractAffordableTokens(error);
+  if (affordable !== null) {
+    return affordable < AI_DEFAULTS.MINIMAL_REPLY_MAX_TOKENS;
+  }
 
-  // Request-level signature: "can only afford" or "requested up to N tokens"
-  // appears in the message body. Both indicate the request, not the account,
-  // is the issue. Even if "Insufficient credits" also appears, the qualifier
-  // wins — the request can succeed with a smaller token budget.
-  const requestLevel = /can only afford/i.test(message) || /requested up to.*tokens/i.test(message);
-  if (requestLevel) {
+  const message = error instanceof Error ? error.message : String(error);
+  if (/can only afford/i.test(message) || /requested up to.*tokens/i.test(message)) {
     return false;
   }
 
-  // Account-level signature: "never purchased credits" is unambiguous
-  // (OpenRouter's verbatim language for accounts that never funded). Falls
-  // back to "insufficient credits" when the verbatim phrase isn't present
-  // and the request-level qualifier is absent.
   return /never purchased credits/i.test(message) || /insufficient.*credits/i.test(message);
 }
 
@@ -725,12 +732,11 @@ export function parseApiError(error: unknown): ApiErrorInfo {
   const errorMessage = error instanceof Error ? error.message : String(error);
 
   const resolved = resolveCategoryAndType(error, statusCode, errorMessage);
-  // Sub-classify 402s: account-level credit exhaustion gets its own category
-  // (CREDIT_EXHAUSTION) so the user-facing message can be sharper (top-up URL)
-  // and `LLMInvoker` can write to a dedicated cache that fast-fails subsequent
-  // requests from the same account until TTL expiry. Request-level 402s ("can
-  // only afford N tokens") stay as QUOTA_EXCEEDED — they're per-request, not
-  // per-account, so caching would block valid smaller-budget retries.
+  // Sub-classify 402s: account-level credit exhaustion (including "can only
+  // afford N" with N < AI_DEFAULTS.MINIMAL_REPLY_MAX_TOKENS) routes to
+  // CREDIT_EXHAUSTION so `LLMInvoker` caches low-credit demotion and Turn 1
+  // rescues onto the free default. Request-level 402s with N >= 1024 stay
+  // QUOTA_EXCEEDED so `modelInvocation` can attempt one affordable-budget retry.
   const category =
     statusCode === 402 &&
     resolved.category === ApiErrorCategory.QUOTA_EXCEEDED &&

@@ -48,9 +48,9 @@ function getRequiredLlmConfig(
     temperature:
       getConfigValue(pc?.temperature, gc?.temperature, AI_DEFAULTS.TEMPERATURE) ??
       AI_DEFAULTS.TEMPERATURE,
-    // maxTokens intentionally has NO default — when not explicitly set:
-    // - Reasoning models: ModelFactory scales based on the thinking level
-    // - Standard models: OpenRouter uses per-model defaults
+    // maxTokens intentionally stays undefined when not explicitly set:
+    // - Reasoning models with thinking set: ModelFactory scales based on the thinking level
+    // - Standard models (or when thinking is unset): ModelFactory falls back to AI_DEFAULTS.MAX_TOKENS
     maxTokens: getConfigValue(pc?.maxTokens, gc?.maxTokens),
     contextWindowTokens:
       getConfigValue(

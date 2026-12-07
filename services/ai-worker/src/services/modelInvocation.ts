@@ -8,12 +8,24 @@
  */
 
 import { type BaseMessage } from '@langchain/core/messages';
+import { AIProvider } from '@tzurot/common-types/constants/ai';
 import { TEXT_LIMITS } from '@tzurot/common-types/constants/discord';
+import {
+  ApiErrorCategory,
+  ApiErrorType,
+  USER_ERROR_MESSAGES,
+} from '@tzurot/common-types/constants/error';
+import type { ApiErrorInfo } from '@tzurot/common-types/types/schemas/generation';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { contentDigest, contentPreview } from '@tzurot/common-types/utils/logContentPreview';
 import { contentToText } from '../utils/baseMessageContent.js';
+import { RetryError } from '../utils/retry.js';
+import { ApiError, extractAffordableTokens, resolveApiErrorInfo } from '../utils/apiErrorParser.js';
+import { hasBudgetForAttempt } from '../jobs/handlers/pipeline/steps/llmBudget.js';
 import { readRoutedModel } from './multimodal/readRoutedModel.js';
 import { type LLMInvoker } from './LLMInvoker.js';
+import { getEffectiveMaxTokens } from './ModelFactory.js';
+import { SYSTEM_CACHE_KEY_ID } from './RateLimitCache.js';
 import { type PromptBuilder } from './PromptBuilder.js';
 import { type ResponsePostProcessor } from './ResponsePostProcessor.js';
 import { type ConversationInputProcessor } from './ConversationInputProcessor.js';
@@ -22,7 +34,7 @@ import {
   buildModelSamplingConfig,
   countMediaAttachments,
 } from './RAGUtils.js';
-import { checkModelReasoningSupport } from '../redis.js';
+import { checkModelReasoningSupport, creditExhaustionCache } from '../redis.js';
 import { authCacheKeyId } from './effectiveTier.js';
 import { promptCacheGateFires } from './modelFactory/promptCacheGate.js';
 import { providerRoutingFields } from './modelFactory/providerRoutingOptOut.js';
@@ -37,7 +49,7 @@ import {
 } from './diagnostics/DiagnosticRecorders.js';
 import type { DiagnosticCollector } from './DiagnosticCollector.js';
 import type { ModelInvocationOptions, ModelInvocationResult } from './ConversationalRAGTypes.js';
-import type { ModelConfig } from './modelFactory/types.js';
+import type { ChatModelResult, ModelConfig } from './modelFactory/types.js';
 
 // The log NAME stays 'ConversationalRAGService' although the module moved:
 // `logGeneratedResponse`'s contract is to emit through the CALLER's logger so
@@ -67,6 +79,160 @@ export interface ModelInvocationDeps {
  */
 function wireSessionId(channelId: string | undefined): string | undefined {
   return channelId !== undefined ? contentDigest(channelId) : undefined;
+}
+
+interface AffordableBudgetInvokeParams {
+  llmInvoker: LLMInvoker;
+  modelCallConfig: ModelConfig;
+  model: ChatModelResult['model'];
+  modelName: string;
+  expectsRawResponse: boolean;
+  messages: BaseMessage[];
+  cacheKeyId: string;
+  provider: AIProvider;
+  keyProvenance: ModelInvocationOptions['keyProvenance'];
+  imageCount: number;
+  audioCount: number;
+  maxAttempts: number | undefined;
+  llmDeadline: number | undefined;
+}
+
+type BaseInvokeOptions = Omit<
+  Parameters<LLMInvoker['invokeWithRetry']>[0],
+  'model' | 'expectsRawResponse'
+>;
+
+/**
+ * Record credit exhaustion for a user-provenance key and throw a permanent
+ * `CREDIT_EXHAUSTION` `ApiError` so `quotaFallbackRunner` rescues Turn 1 onto
+ * the free default and `AuthStep` demotes Turn 2+.
+ */
+async function markAndThrowCreditExhaustion(
+  errorInfo: ApiErrorInfo,
+  cacheKeyId: string,
+  keyProvenance: ModelInvocationOptions['keyProvenance']
+): Promise<never> {
+  if (keyProvenance === 'user' && cacheKeyId.length > 0 && cacheKeyId !== SYSTEM_CACHE_KEY_ID) {
+    await creditExhaustionCache.markCreditExhausted({ cacheKeyId });
+  }
+  const userMessage = USER_ERROR_MESSAGES[ApiErrorCategory.CREDIT_EXHAUSTION];
+  throw new ApiError(errorInfo.technicalMessage ?? userMessage, {
+    ...errorInfo,
+    shouldRetry: false,
+    type: ApiErrorType.PERMANENT,
+    category: ApiErrorCategory.CREDIT_EXHAUSTION,
+    userMessage,
+  });
+}
+
+/**
+ * Handle an OpenRouter HTTP 402 classified as `QUOTA_EXCEEDED` (i.e., `"can
+ * only afford N"` where `N >= AI_DEFAULTS.MINIMAL_REPLY_MAX_TOKENS`):
+ * - If `N < requestedMaxTokens` and the job deadline still has budget, rebuild
+ *   the model with `maxTokens: N` and invoke once.
+ * - If `N >= requestedMaxTokens` (reducing `max_tokens` cannot help) or the
+ *   single retry still fails with a non-`CREDIT_EXHAUSTION` 402, demote to
+ *   `CREDIT_EXHAUSTION` so Turn 1 rescues onto the free default.
+ */
+async function handleOpenRouter402AffordableRetry(
+  params: AffordableBudgetInvokeParams,
+  baseInvokeOptions: BaseInvokeOptions,
+  err: unknown
+): Promise<BaseMessage> {
+  const underlying = err instanceof RetryError ? err.lastError : err;
+  const errorInfo = resolveApiErrorInfo(underlying);
+  if (
+    params.provider !== AIProvider.OpenRouter ||
+    errorInfo.statusCode !== 402 ||
+    errorInfo.category !== ApiErrorCategory.QUOTA_EXCEEDED
+  ) {
+    throw err;
+  }
+
+  const affordableTokens = extractAffordableTokens(underlying);
+  if (affordableTokens === null) {
+    throw err;
+  }
+
+  const requestedMaxTokens = getEffectiveMaxTokens(
+    params.modelName,
+    params.modelCallConfig.maxTokens,
+    params.modelCallConfig.thinking,
+    params.modelCallConfig.supportsReasoning
+  );
+
+  if (affordableTokens >= requestedMaxTokens) {
+    logger.info(
+      { modelName: params.modelName, requestedMaxTokens, affordableTokens },
+      'OpenRouter 402 affordable token budget is not smaller than requested maxTokens — demoting to credit exhaustion'
+    );
+    return markAndThrowCreditExhaustion(errorInfo, params.cacheKeyId, params.keyProvenance);
+  }
+
+  if (!hasBudgetForAttempt(params.llmDeadline)) {
+    logger.warn(
+      { modelName: params.modelName, requestedMaxTokens, affordableTokens },
+      'Skipping OpenRouter 402 affordable-budget retry — job LLM deadline budget exhausted'
+    );
+    throw err;
+  }
+
+  logger.info(
+    { modelName: params.modelName, requestedMaxTokens, affordableTokens },
+    'Retrying OpenRouter call once within affordable max_tokens budget'
+  );
+  const retryModelResult = params.llmInvoker.getModel({
+    ...params.modelCallConfig,
+    maxTokens: affordableTokens,
+  });
+
+  try {
+    return await params.llmInvoker.invokeWithRetry({
+      ...baseInvokeOptions,
+      model: retryModelResult.model,
+      expectsRawResponse: retryModelResult.expectsRawResponse,
+    });
+  } catch (retryErr) {
+    const retryUnderlying = retryErr instanceof RetryError ? retryErr.lastError : retryErr;
+    const retryInfo = resolveApiErrorInfo(retryUnderlying);
+    if (retryInfo.statusCode === 402 && retryInfo.category !== ApiErrorCategory.CREDIT_EXHAUSTION) {
+      logger.info(
+        { modelName: params.modelName, affordableTokens },
+        'OpenRouter 402 persisted after affordable-budget retry — demoting to credit exhaustion'
+      );
+      return markAndThrowCreditExhaustion(retryInfo, params.cacheKeyId, params.keyProvenance);
+    }
+    throw retryErr;
+  }
+}
+
+/**
+ * Invoke `llmInvoker.invokeWithRetry` with a single OpenRouter 402
+ * affordable-budget retry when the remaining balance can fund a capped reply.
+ */
+async function invokeWithAffordableBudgetRetry(
+  params: AffordableBudgetInvokeParams
+): Promise<BaseMessage> {
+  const baseInvokeOptions: BaseInvokeOptions = {
+    messages: params.messages,
+    modelName: params.modelName,
+    cacheKeyId: params.cacheKeyId,
+    provider: params.provider,
+    imageCount: params.imageCount,
+    audioCount: params.audioCount,
+    maxAttempts: params.maxAttempts,
+    llmDeadline: params.llmDeadline,
+  };
+
+  try {
+    return await params.llmInvoker.invokeWithRetry({
+      ...baseInvokeOptions,
+      model: params.model,
+      expectsRawResponse: params.expectsRawResponse,
+    });
+  } catch (err) {
+    return handleOpenRouter402AffordableRetry(params, baseInvokeOptions, err);
+  }
 }
 
 /** Invoke the model and clean up the response */
@@ -181,20 +347,24 @@ export async function invokeModelAndClean(
     opts.userApiKey,
     opts.context.userId
   );
-  const response = await deps.llmInvoker.invokeWithRetry({
+  const resolvedProvider = resolveProvider(modelCallConfig.provider);
+  const response = await invokeWithAffordableBudgetRetry({
+    llmInvoker: deps.llmInvoker,
+    modelCallConfig,
     model,
-    messages,
     modelName,
+    expectsRawResponse,
+    messages,
     cacheKeyId,
     // The routed provider — gates the OpenRouter-scoped invalid-key doom
     // mark in LLMInvoker (a non-OpenRouter 401 must not demote the user's
-    // OpenRouter key).
-    provider: resolveProvider(modelCallConfig.provider),
+    // OpenRouter key) and the OpenRouter 402 affordable-budget retry.
+    provider: resolvedProvider,
+    keyProvenance: opts.keyProvenance,
     imageCount,
     audioCount,
     maxAttempts: maxLlmAttempts,
     llmDeadline,
-    expectsRawResponse,
   });
 
   // Non-text parts (thinking blocks, images) are intentionally excluded —
