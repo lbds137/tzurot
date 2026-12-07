@@ -3,9 +3,11 @@ id: TASK-1676
 title: >-
   BYOK key with a low (not empty) OpenRouter balance fails every model: we ask
   max_tokens 131072 and never retry within the affordable budget
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-06T09:48:00Z'
+updated_date: '2026-12-07T02:37:05Z'
 labels:
   - area:ai-worker
   - size:M
