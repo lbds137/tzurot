@@ -1029,7 +1029,7 @@ describe('ModelFactory', () => {
       expect(callArgs?.maxTokens).toBe(4096); // Capped to AI_DEFAULTS.MAX_TOKENS
     });
 
-    it('should fall back to AI_DEFAULTS.MAX_TOKENS for reasoning models without effort config', () => {
+    it('should apply default reasoning maxTokens cap (16384) for reasoning models without effort config', () => {
       mockIsReasoningModel.mockReturnValue(true);
 
       const config: ModelConfig = {
@@ -1040,7 +1040,7 @@ describe('ModelFactory', () => {
       createChatModel(config);
 
       const callArgs = mockChatOpenAI.mock.calls[0]?.[0] as { maxTokens?: number };
-      expect(callArgs?.maxTokens).toBe(4096); // Capped to AI_DEFAULTS.MAX_TOKENS
+      expect(callArgs?.maxTokens).toBe(16384); // Default reasoning cap (medium)
     });
 
     it('should pass maxTokens: 4096 when maxTokens and thinking are both omitted', () => {
@@ -1058,11 +1058,12 @@ describe('ModelFactory', () => {
 
     it('should scale maxTokens when supportsReasoning is true even if isReasoningModel returns false', () => {
       mockIsReasoningModel.mockReturnValue(false);
+      const modelName = 'z-ai/glm-5.3-flash';
 
-      expect(getEffectiveMaxTokens('z-ai/glm-5.3-flash', undefined, 'medium', true)).toBe(16384);
+      expect(getEffectiveMaxTokens(modelName, undefined, 'medium', true)).toBe(16384);
 
       createChatModel({
-        modelName: 'z-ai/glm-5.3-flash',
+        modelName,
         thinking: 'medium',
         supportsReasoning: true,
       });
@@ -1073,11 +1074,13 @@ describe('ModelFactory', () => {
 
     it('should fall back to AI_DEFAULTS.MAX_TOKENS when supportsReasoning is false even if isReasoningModel returns true', () => {
       mockIsReasoningModel.mockReturnValue(true);
+      const modelName = 'deepseek/deepseek-r1';
 
-      expect(getEffectiveMaxTokens('deepseek/deepseek-r1', undefined, 'high', false)).toBe(4096);
+      expect(getEffectiveMaxTokens(modelName, undefined, 'high', false)).toBe(4096);
+      expect(getEffectiveMaxTokens(modelName, undefined, undefined, false)).toBe(4096);
 
       createChatModel({
-        modelName: 'deepseek/deepseek-r1',
+        modelName,
         thinking: 'high',
         supportsReasoning: false,
       });

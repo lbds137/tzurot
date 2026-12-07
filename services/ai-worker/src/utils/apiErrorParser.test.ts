@@ -1188,6 +1188,18 @@ describe('extractAffordableTokens', () => {
   it('extracts affordable tokens from raw string inputs', () => {
     expect(extractAffordableTokens('can only afford 500')).toBe(500);
   });
+
+  it('prefers the canonical OpenRouter top-level phrase over an earlier bare "can only afford"', () => {
+    const error = new Error(
+      'Upstream error: provider said you can only afford 500. OpenRouter: You requested up to 65536 tokens, but can only afford 2000.'
+    );
+    expect(extractAffordableTokens(error)).toBe(2000);
+  });
+
+  it('returns the first bare "can only afford" count when no canonical prefix is present', () => {
+    const error = new Error('First says can only afford 1500; second says can only afford 3000');
+    expect(extractAffordableTokens(error)).toBe(1500);
+  });
 });
 
 describe('isAccountCreditExhaustion', () => {
