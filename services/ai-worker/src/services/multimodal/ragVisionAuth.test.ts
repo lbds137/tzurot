@@ -4,16 +4,23 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AIProvider } from '@tzurot/common-types/constants/ai';
+import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
-import { resolveRagVisionAuth } from './ragVisionAuth.js';
+import { resolveRagVisionAuth, enrichRagHistory } from './ragVisionAuth.js';
 import type { ApiKeyResolver } from '../ApiKeyResolver.js';
+import type { ConversationContext } from '../ConversationalRAGTypes.js';
 
-const { mockResolveVisionConfig } = vi.hoisted(() => ({
+const { mockResolveVisionConfig, mockEnrichConversationHistory } = vi.hoisted(() => ({
   mockResolveVisionConfig: vi.fn(),
+  mockEnrichConversationHistory: vi.fn(),
 }));
 
 vi.mock('./visionAuthResolver.js', () => ({
   resolveVisionConfig: mockResolveVisionConfig,
+}));
+
+vi.mock('../RAGUtils.js', () => ({
+  enrichConversationHistory: (...args: unknown[]) => mockEnrichConversationHistory(...args),
 }));
 
 vi.mock('@tzurot/common-types/utils/logger', async () => {
@@ -89,7 +96,7 @@ describe('resolveRagVisionAuth', () => {
     );
   });
 
-  it('degrades to the main key when the resolver fail-fasts', async () => {
+  it('returns unavailable (with no key) when the resolver fail-fasts', async () => {
     mockResolveVisionConfig.mockResolvedValue({
       kind: 'failFast',
       provider: AIProvider.OpenRouter,
@@ -104,10 +111,10 @@ describe('resolveRagVisionAuth', () => {
       apiKeyResolver: RESOLVER,
     });
 
-    expect(result).toEqual({ userApiKey: 'main-key' });
+    expect(result).toEqual({ unavailable: true });
   });
 
-  it('degrades to the main key when the resolver throws', async () => {
+  it('returns unavailable (with no key) when the resolver throws', async () => {
     mockResolveVisionConfig.mockRejectedValue(new Error('redis blip'));
 
     const result = await resolveRagVisionAuth({
@@ -119,7 +126,7 @@ describe('resolveRagVisionAuth', () => {
       apiKeyResolver: RESOLVER,
     });
 
-    expect(result).toEqual({ userApiKey: 'main-key' });
+    expect(result).toEqual({ unavailable: true });
   });
 
   it('skips resolution and returns the main key when no apiKeyResolver is wired', async () => {
@@ -148,5 +155,66 @@ describe('resolveRagVisionAuth', () => {
 
     expect(result).toEqual({ userApiKey: 'main-key' });
     expect(mockResolveVisionConfig).not.toHaveBeenCalled();
+  });
+});
+
+describe('enrichRagHistory', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockEnrichConversationHistory.mockResolvedValue(undefined);
+  });
+
+  it('omits processImagesFn when visionAuth is unavailable so live vision cache-warming is skipped', async () => {
+    const prisma = {} as unknown as PrismaClient;
+    const context = {
+      userId: 'user-1',
+      rawConversationHistory: [],
+    } as unknown as ConversationContext;
+
+    await enrichRagHistory({
+      prisma,
+      context,
+      personality: PERSONALITY,
+      visionAuth: { unavailable: true },
+      isGuestMode: false,
+    });
+
+    expect(mockEnrichConversationHistory).toHaveBeenCalledTimes(1);
+    expect(mockEnrichConversationHistory).toHaveBeenCalledWith(
+      context.rawConversationHistory,
+      context.preprocessedExtendedContextAttachments,
+      prisma,
+      expect.anything(),
+      undefined
+    );
+  });
+
+  it('passes a processImagesFn callback when visionAuth is available', async () => {
+    const prisma = {} as unknown as PrismaClient;
+    const context = {
+      userId: 'user-1',
+      rawConversationHistory: [],
+    } as unknown as ConversationContext;
+
+    await enrichRagHistory({
+      prisma,
+      context,
+      personality: PERSONALITY,
+      visionAuth: {
+        userApiKey: 'vision-key',
+        visionProvider: AIProvider.OpenRouter,
+        model: 'google/gemma-4-31b-it',
+      },
+      isGuestMode: false,
+    });
+
+    expect(mockEnrichConversationHistory).toHaveBeenCalledTimes(1);
+    expect(mockEnrichConversationHistory).toHaveBeenCalledWith(
+      context.rawConversationHistory,
+      context.preprocessedExtendedContextAttachments,
+      prisma,
+      expect.anything(),
+      expect.any(Function)
+    );
   });
 });

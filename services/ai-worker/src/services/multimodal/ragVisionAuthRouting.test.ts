@@ -158,4 +158,53 @@ describe('enrichRagHistory provider-routing opt-out (seam: createChatModel)', ()
     const arg = mockCreateChatModel.mock.calls[0]?.[0] as Record<string, unknown>;
     expect(arg.skipProviderRouting).toBeUndefined();
   });
+
+  it('never invokes createChatModel when resolveVisionConfig returns failFast', async () => {
+    mockResolveVisionConfig.mockResolvedValue({
+      kind: 'failFast',
+      provider: AIProvider.OpenRouter,
+    });
+
+    const visionAuth = await resolveRagVisionAuth({
+      personality: PERSONALITY,
+      userId: 'user-1',
+      isGuestMode: false,
+      mainApiKey: 'user-zai-byok-secret',
+      mainProvider: AIProvider.ZaiCoding,
+      apiKeyResolver: RESOLVER,
+    });
+    await enrichRagHistory({
+      prisma: {} as unknown as PrismaClient,
+      context: historyWithLinkedImage(),
+      personality: PERSONALITY,
+      visionAuth,
+      isGuestMode: false,
+    });
+
+    expect(visionAuth).toEqual({ unavailable: true });
+    expect(mockCreateChatModel).not.toHaveBeenCalled();
+  });
+
+  it('never invokes createChatModel when resolveVisionConfig throws', async () => {
+    mockResolveVisionConfig.mockRejectedValue(new Error('redis blip'));
+
+    const visionAuth = await resolveRagVisionAuth({
+      personality: PERSONALITY,
+      userId: 'user-1',
+      isGuestMode: false,
+      mainApiKey: 'user-zai-byok-secret',
+      mainProvider: AIProvider.ZaiCoding,
+      apiKeyResolver: RESOLVER,
+    });
+    await enrichRagHistory({
+      prisma: {} as unknown as PrismaClient,
+      context: historyWithLinkedImage(),
+      personality: PERSONALITY,
+      visionAuth,
+      isGuestMode: false,
+    });
+
+    expect(visionAuth).toEqual({ unavailable: true });
+    expect(mockCreateChatModel).not.toHaveBeenCalled();
+  });
 });

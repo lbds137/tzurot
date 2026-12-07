@@ -27,7 +27,10 @@ import { withParallelRetry } from '../utils/parallelRetry.js';
 import { shouldRetryError, parseApiError } from '../utils/apiErrorParser.js';
 import { describeImage, type VisionLoggingContext } from './multimodal/VisionProcessor.js';
 import { describeImageWithFallback } from './multimodal/describeImageWithFallback.js';
-import type { ResolveVisionConfigOptions } from './multimodal/visionAuthResolver.js';
+import {
+  visionAuthFailFastDescription,
+  type ResolveVisionConfigOptions,
+} from './multimodal/visionAuthResolver.js';
 import type { KeyProvenance } from './effectiveTier.js';
 import { transcribeAudio } from './multimodal/AudioProcessor.js';
 import { VISION_ATTACHMENT_CONCURRENCY } from './multimodal/constants.js';
@@ -108,6 +111,15 @@ export interface ProcessAttachmentOptions {
    * with the pre-resolved `model`/`visionProvider`/`userApiKey` fields above.
    */
   visionAuth?: ResolveVisionConfigOptions;
+  /**
+   * Upstream vision auth resolved to fail-fast or threw (no usable user key and
+   * no available free fallback). When true, user-attributed image attachments
+   * skip `describeImage` and immediately render `visionAuthFailFastDescription`
+   * so neither a cross-provider main key nor `ModelFactory`'s system OpenRouter
+   * fallback is invoked. Audio, file attachments, and instance-funded shared
+   * assets (stickers) are unaffected.
+   */
+  visionUnavailable?: boolean;
 }
 
 /**
@@ -211,6 +223,123 @@ async function transcribeAudioAttachment(
 }
 
 /**
+ * Process a single image attachment (including shared-asset instance funding
+ * and upstream vision-auth fail-fast short-circuiting).
+ */
+async function processImageAttachment(
+  attachment: AttachmentMetadata,
+  personality: LoadedPersonality,
+  options: ProcessAttachmentOptions
+): Promise<ProcessedAttachment> {
+  const {
+    isGuestMode,
+    userApiKey,
+    loggingContext = {},
+    visionProvider,
+    model,
+    visionAuth,
+    keyProvenance,
+    providerRoutingOptOut,
+    visionUnavailable,
+  } = options;
+  // A shared asset is instance-funded on EVERY path, not just the one the
+  // primary caller uses. Deciding it here — rather than at each
+  // `processAttachments` call site — is deliberate: several callers omit the
+  // `visionAuth` bundle entirely (DependencyStep's legacy branch,
+  // ConversationInputProcessor's defensive branch), and a rule enforced at N
+  // call sites is a rule that silently stops holding at the N+1th.
+  const isSharedAsset = attachment.isSticker === true;
+
+  if (!isSharedAsset && visionUnavailable === true) {
+    logger.info(
+      { file: filenameShape(attachment.name) },
+      'Skipping image description — vision auth unavailable'
+    );
+    return {
+      type: AttachmentType.Image,
+      description: visionAuthFailFastDescription(attachment.name),
+      originalUrl: attachment.url,
+      metadata: attachment,
+      attribution: null,
+    };
+  }
+
+  // EVERY caller-supplied dispatch input is replaced for a shared asset, in
+  // one literal rather than field-by-field at the call. The caller resolved
+  // all four for the TRIGGERING USER and the PERSONALITY's vision model; a
+  // shared asset uses none of that, and overriding only some of them produces
+  // mismatched pairs — a personality's provider against the operator's model
+  // misroutes to a 401, and a stale key or tier silently un-does the
+  // instance-funding rule. Keeping them adjacent is what makes a future
+  // addition visibly belong here too.
+  const dispatch: LegacyDescribeDispatch = isSharedAsset
+    ? {
+        isGuestMode: true,
+        userApiKey: undefined,
+        // Let describeImage derive it from the model below via
+        // detectVisionProvider — the Phase-4 path resolves it the same way.
+        provider: undefined,
+        // Not optional polish — see sharedAssetVisionModel: the auth re-shape
+        // sets `isGuestMode`, which doubles as a tier selector, so without an
+        // explicit model the description lands on the free floor forever.
+        model: sharedAssetVisionModel(),
+        // Instance-funded: never a user key, so the pinned routing stays.
+        keyProvenance: 'system',
+        providerRoutingOptOut: false,
+      }
+    : {
+        isGuestMode,
+        userApiKey,
+        provider: visionProvider,
+        model,
+        keyProvenance,
+        providerRoutingOptOut,
+      };
+
+  // Phase-4 path: when the caller supplied auth inputs, retry down the fallback chain
+  // (the wrapper resolves per-tier auth + never throws). Otherwise fall back to the
+  // single-model describeImage with the pre-resolved config (legacy / no-resolver path).
+  const effectiveAuth =
+    visionAuth !== undefined && isSharedAsset ? asInstanceFundedAuth(visionAuth) : visionAuth;
+  let description: string;
+  let attribution: AttachmentDescriptionAttribution | null = null;
+  if (effectiveAuth !== undefined) {
+    const result = await describeImageWithFallback(attachment, personality, effectiveAuth, {
+      loggingContext,
+      model: dispatch.model,
+    });
+    description = result.description;
+    attribution = result.attribution;
+  } else {
+    description = await describeImage(
+      attachment,
+      personality,
+      dispatch.isGuestMode,
+      dispatch.userApiKey,
+      {
+        skipNegativeCache: true,
+        loggingContext,
+        provider: dispatch.provider,
+        model: dispatch.model,
+        keyProvenance: dispatch.keyProvenance,
+        providerRoutingOptOut: dispatch.providerRoutingOptOut,
+        onAttribution: a => {
+          attribution = a;
+        },
+      }
+    );
+  }
+  logger.info({ file: filenameShape(attachment.name) }, 'Processed image attachment');
+  return {
+    type: AttachmentType.Image,
+    description,
+    originalUrl: attachment.url,
+    metadata: attachment,
+    attribution,
+  };
+}
+
+/**
  * Process a single attachment (helper function for retry logic)
  */
 async function processSingleAttachment(
@@ -218,103 +347,12 @@ async function processSingleAttachment(
   personality: LoadedPersonality,
   options: ProcessAttachmentOptions
 ): Promise<ProcessedAttachment | null> {
-  const {
-    isGuestMode,
-    userApiKey,
-    sttDispatch,
-    loggingContext = {},
-    visionProvider,
-    model,
-    visionAuth,
-    keyProvenance,
-    providerRoutingOptOut,
-  } = options;
   // The gateway's classifier: audio-or-voice first, then image, else file.
   const kind = classifyForPreprocessing(attachment);
   if (kind === 'image') {
-    // A shared asset is instance-funded on EVERY path, not just the one the
-    // primary caller uses. Deciding it here — rather than at each
-    // `processAttachments` call site — is deliberate: several callers omit the
-    // `visionAuth` bundle entirely (DependencyStep's legacy branch,
-    // ConversationInputProcessor's defensive branch), and a rule enforced at N
-    // call sites is a rule that silently stops holding at the N+1th.
-    const isSharedAsset = attachment.isSticker === true;
-
-    // EVERY caller-supplied dispatch input is replaced for a shared asset, in
-    // one literal rather than field-by-field at the call. The caller resolved
-    // all four for the TRIGGERING USER and the PERSONALITY's vision model; a
-    // shared asset uses none of that, and overriding only some of them produces
-    // mismatched pairs — a personality's provider against the operator's model
-    // misroutes to a 401, and a stale key or tier silently un-does the
-    // instance-funding rule. Keeping them adjacent is what makes a future
-    // addition visibly belong here too.
-    const dispatch: LegacyDescribeDispatch = isSharedAsset
-      ? {
-          isGuestMode: true,
-          userApiKey: undefined,
-          // Let describeImage derive it from the model below via
-          // detectVisionProvider — the Phase-4 path resolves it the same way.
-          provider: undefined,
-          // Not optional polish — see sharedAssetVisionModel: the auth re-shape
-          // sets `isGuestMode`, which doubles as a tier selector, so without an
-          // explicit model the description lands on the free floor forever.
-          model: sharedAssetVisionModel(),
-          // Instance-funded: never a user key, so the pinned routing stays.
-          keyProvenance: 'system',
-          providerRoutingOptOut: false,
-        }
-      : {
-          isGuestMode,
-          userApiKey,
-          provider: visionProvider,
-          model,
-          keyProvenance,
-          providerRoutingOptOut,
-        };
-
-    // Phase-4 path: when the caller supplied auth inputs, retry down the fallback chain
-    // (the wrapper resolves per-tier auth + never throws). Otherwise fall back to the
-    // single-model describeImage with the pre-resolved config (legacy / no-resolver path).
-    const effectiveAuth =
-      visionAuth !== undefined && isSharedAsset ? asInstanceFundedAuth(visionAuth) : visionAuth;
-    let description: string;
-    let attribution: AttachmentDescriptionAttribution | null = null;
-    if (effectiveAuth !== undefined) {
-      const result = await describeImageWithFallback(attachment, personality, effectiveAuth, {
-        loggingContext,
-        model: dispatch.model,
-      });
-      description = result.description;
-      attribution = result.attribution;
-    } else {
-      description = await describeImage(
-        attachment,
-        personality,
-        dispatch.isGuestMode,
-        dispatch.userApiKey,
-        {
-          skipNegativeCache: true,
-          loggingContext,
-          provider: dispatch.provider,
-          model: dispatch.model,
-          keyProvenance: dispatch.keyProvenance,
-          providerRoutingOptOut: dispatch.providerRoutingOptOut,
-          onAttribution: a => {
-            attribution = a;
-          },
-        }
-      );
-    }
-    logger.info({ file: filenameShape(attachment.name) }, 'Processed image attachment');
-    return {
-      type: AttachmentType.Image,
-      description,
-      originalUrl: attachment.url,
-      metadata: attachment,
-      attribution,
-    };
+    return processImageAttachment(attachment, personality, options);
   } else if (kind === 'audio') {
-    return transcribeAudioAttachment(attachment, sttDispatch);
+    return transcribeAudioAttachment(attachment, options.sttDispatch);
   }
 
   // A voice recording re-uploaded as a plain file arrives `video/webm` with
@@ -325,7 +363,7 @@ async function processSingleAttachment(
       { file: filenameShape(attachment.name), byteLength: audioOnly.byteLength },
       'Plain WebM upload is audio-only; routing to STT'
     );
-    return transcribeAudioAttachment(attachment, sttDispatch, audioOnly);
+    return transcribeAudioAttachment(attachment, options.sttDispatch, audioOnly);
   }
 
   // No processor exists for this content-type (video, documents, archives…).
@@ -366,6 +404,7 @@ export async function processAttachments(
     visionAuth,
     keyProvenance,
     providerRoutingOptOut,
+    visionUnavailable,
   } = options;
   logger.info(
     {
@@ -406,6 +445,7 @@ export async function processAttachments(
         visionAuth,
         keyProvenance,
         providerRoutingOptOut,
+        visionUnavailable,
       }),
     {
       maxAttempts: RETRY_CONFIG.MAX_ATTEMPTS,
