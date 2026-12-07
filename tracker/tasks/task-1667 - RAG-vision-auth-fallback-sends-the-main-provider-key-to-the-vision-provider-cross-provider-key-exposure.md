@@ -3,9 +3,11 @@ id: TASK-1667
 title: >-
   RAG vision auth fallback sends the main-provider key to the vision provider
   (cross-provider key exposure)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-05T17:06:53Z'
+updated_date: '2026-12-07T00:32:44Z'
 labels:
   - area:ai-worker
   - size:M
