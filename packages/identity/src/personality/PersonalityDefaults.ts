@@ -50,7 +50,8 @@ function getRequiredLlmConfig(
       AI_DEFAULTS.TEMPERATURE,
     // maxTokens intentionally stays undefined when not explicitly set:
     // - Reasoning models with thinking set: ModelFactory scales based on the thinking level
-    // - Standard models (or when thinking is unset): ModelFactory falls back to AI_DEFAULTS.MAX_TOKENS
+    // - Reasoning models with thinking unset: ModelFactory caps at AI_DEFAULTS.REASONING_MODEL_MAX_TOKENS.medium (16384)
+    // - Standard models: ModelFactory falls back to AI_DEFAULTS.MAX_TOKENS (4096)
     maxTokens: getConfigValue(pc?.maxTokens, gc?.maxTokens),
     contextWindowTokens:
       getConfigValue(

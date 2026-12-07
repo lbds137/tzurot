@@ -276,9 +276,13 @@ function buildOpenRouterExtraParams(
  * 2. Reasoning models (`isReasoningModel(modelName) || supportsReasoning === true`,
  *    unless `supportsReasoning === false`) with `thinking` set scale via
  *    `AI_DEFAULTS.REASONING_MODEL_MAX_TOKENS[thinking]`.
- * 3. Everything else defaults to `AI_DEFAULTS.MAX_TOKENS` (`4096`) instead of
- *    omitting `max_tokens` (which causes OpenRouter to reserve the model's full
- *    output capacity).
+ * 3. Reasoning models with `thinking` unset default to
+ *    `AI_DEFAULTS.REASONING_MODEL_MAX_TOKENS.medium` (`16384`) so always-reasoning
+ *    models do not starve visible output while staying well below unbounded
+ *    65k–131k provider defaults.
+ * 4. Non-reasoning models default to `AI_DEFAULTS.MAX_TOKENS` (`4096`) instead
+ *    of omitting `max_tokens` (which causes OpenRouter to reserve the model's
+ *    full output capacity).
  */
 export function getEffectiveMaxTokens(
   modelName: string,
@@ -292,13 +296,26 @@ export function getEffectiveMaxTokens(
 
   const isReasoning =
     supportsReasoning !== false && (isReasoningModel(modelName) || supportsReasoning === true);
-  if (!isReasoning || thinking === undefined) {
+  if (!isReasoning) {
     return AI_DEFAULTS.MAX_TOKENS;
+  }
+
+  if (thinking === undefined) {
+    const defaultReasoningCap = AI_DEFAULTS.REASONING_MODEL_MAX_TOKENS.medium;
+    logger.debug(
+      {
+        modelName,
+        defaultReasoningCap,
+        defaultMaxTokens: AI_DEFAULTS.MAX_TOKENS,
+      },
+      'Applying default reasoning maxTokens cap because thinking level is unset'
+    );
+    return defaultReasoningCap;
   }
 
   const scaledMaxTokens = AI_DEFAULTS.REASONING_MODEL_MAX_TOKENS[thinking];
 
-  logger.info(
+  logger.debug(
     {
       modelName,
       thinking,
