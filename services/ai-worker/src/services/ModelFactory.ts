@@ -270,7 +270,9 @@ function buildOpenRouterExtraParams(
 /**
  * Whether a model is treated as reasoning-capable: the name matches the
  * reasoning-model regex or the capability lookup said so, unless the lookup
- * said it explicitly cannot reason. Shared by `getEffectiveMaxTokens` and the
+ * said it explicitly cannot reason. The catalog's explicit `false` wins over the
+ * name regex, matching the reasoning-param strip at the `supportsReasoning === false`
+ * branch of `buildModelKwargs`. Shared by `getEffectiveMaxTokens` and the
  * 402 affordable-budget retry clamp so both read one predicate.
  */
 export function resolvesAsReasoningModel(modelName: string, supportsReasoning?: boolean): boolean {
