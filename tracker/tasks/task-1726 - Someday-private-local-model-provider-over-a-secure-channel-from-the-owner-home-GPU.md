@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T07:25:33Z'
+updated_date: '2026-12-09T07:26:53Z'
 labels:
   - area:ai-worker
   - size:L
@@ -30,3 +31,9 @@ Recommendation: local model unavailable (no silent spend or behavior change on t
 
 Acceptance: a design doc with the channel choice, the fallback ruling, and the gate contract, before any build.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Note 2026-12-09 (owner, relayed by the Deck session): Tailscale is the chosen channel. Fallback ruling: a skipped or unavailable local model falls back like any other model, through the existing fallback path, with a unique short footer status. Exact wording is a taste call to propose to the owner at build time. Sizing: size stays L, since it spans the ai-worker provider, the Tailscale container and ACLs, and a Deck Platform gate, and it needs a design doc. Priority stays low because it is not modest.
+<!-- SECTION:NOTES:END -->
