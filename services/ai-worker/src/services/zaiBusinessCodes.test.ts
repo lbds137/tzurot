@@ -106,6 +106,16 @@ describe('classifyZaiBusinessError', () => {
     expect(classifyZaiBusinessError(err)).toBe('window-exhausted');
   });
 
+  it('a structured busy .code is not overridden by a message-token window code on the same link', () => {
+    const err = Object.assign(new Error('429 {"code":"1308"} Rate limited'), { code: 1302 });
+    expect(classifyZaiBusinessError(err)).toBe('busy');
+  });
+
+  it('an unclassified structured four-digit .code still suppresses message tokens on its link', () => {
+    const err = Object.assign(new Error('429 {"code":"1308"} Rate limited'), { code: 9999 });
+    expect(classifyZaiBusinessError(err)).toBeNull();
+  });
+
   it('handles an unquoted numeric code field', () => {
     expect(classifyZaiBusinessError(new Error('{"code": 1308, "msg": "x"}'))).toBe(
       'window-exhausted'
