@@ -86,8 +86,9 @@ export function buildErrorContent(result: LLMGenerationResult): string {
  * the footer, the spoiler — which carries the intact id — stays. Only that exact spoiler is
  * removed — a spoiler the personality's own message carries survives.
  * Deliveries with no footer (a plain-reply fallback) keep the
- * `buildErrorContent` text. The webhook send is the only place that moves the
- * ref into the `Failed:` footer. Both persistence paths (MessageHandler and
+ * `buildErrorContent` text. The ref reaches the `Failed:` footer through the failure
+ * metadata (`resultMetadataPassthrough.ts`, rendered by `responseFooter.ts`). Both
+ * persistence paths (MessageHandler and
  * SlotDeliveryService) run `stripErrorSpoiler` before saving, so the saved error
  * turn carries neither the spoiler nor the ref. A bot-client grep of the spoiler
  * and `ref:` literals finds no reader that compares the two (other services not swept).
