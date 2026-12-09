@@ -844,7 +844,7 @@ describe('POST /api/admin/personality', () => {
       expect(mockCacheService.invalidateAll).toHaveBeenCalled();
     });
 
-    it('should not invalidate cache when creating private personality', async () => {
+    it('invalidates the cache once when a private personality is created', async () => {
       const mockCacheService = {
         invalidateAll: vi.fn().mockResolvedValue(undefined),
         invalidatePersonality: vi.fn().mockResolvedValue(undefined),
@@ -900,7 +900,7 @@ describe('POST /api/admin/personality', () => {
       });
 
       expect(response.status).toBe(201);
-      expect(mockCacheService.invalidateAll).not.toHaveBeenCalled();
+      expect(mockCacheService.invalidateAll).toHaveBeenCalledTimes(1);
     });
 
     it('should handle cache invalidation errors gracefully', async () => {
