@@ -8,7 +8,10 @@
  *
  * Only external boundaries are mocked:
  * - `@langchain/openai` `ChatOpenAI` (records constructor `maxTokens` + controls `.invoke`)
- * - `../redis.js` (spies on `creditExhaustionCache.markCreditExhausted`)
+ * - the Redis client under `creditExhaustionCache` (a Map-backed in-process double
+ *   implementing only the `setex`/`get`/`del` the cache calls) — the REAL
+ *   `CreditExhaustionCache` runs on top of it, so a mark written on Turn 1 is read
+ *   back by the real `throwIfCreditExhausted` on Turn 2
  * - logger + system settings registration
  */
 
@@ -22,7 +25,9 @@ import {
   resetSystemSettingsRegistration,
   type SystemSettingsService,
 } from '@tzurot/common-types/services/SystemSettingsService';
+import { CACHE_KEY_PREFIXES } from '@tzurot/common-types/constants/redis-keys';
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
+import type { Redis } from 'ioredis';
 import type {
   GenerateAttemptOpts,
   GenerateAttemptResult,
@@ -38,11 +43,24 @@ import type { ResponsePostProcessor } from './ResponsePostProcessor.js';
 import type { ConversationInputProcessor } from './ConversationInputProcessor.js';
 import type { ConversationContext } from './ConversationalRAGTypes.js';
 
-const { mockModelInvoke, constructedChatOpenAIArgs, mockMarkCreditExhausted } = vi.hoisted(() => ({
-  mockModelInvoke: vi.fn(),
-  constructedChatOpenAIArgs: [] as Record<string, unknown>[],
-  mockMarkCreditExhausted: vi.fn().mockResolvedValue(undefined),
-}));
+const { mockModelInvoke, constructedChatOpenAIArgs, fakeRedisStore, fakeRedis } = vi.hoisted(() => {
+  // Map-backed double for exactly the ioredis methods CreditExhaustionCache
+  // (via DoomMarkCache) calls. TTL expiry is not simulated.
+  const store = new Map<string, string>();
+  return {
+    mockModelInvoke: vi.fn(),
+    constructedChatOpenAIArgs: [] as Record<string, unknown>[],
+    fakeRedisStore: store,
+    fakeRedis: {
+      setex: vi.fn(async (key: string, _ttlSeconds: number, value: string) => {
+        store.set(key, value);
+        return 'OK';
+      }),
+      get: vi.fn(async (key: string) => store.get(key) ?? null),
+      del: vi.fn(async (key: string) => (store.delete(key) ? 1 : 0)),
+    },
+  };
+});
 
 vi.mock('@langchain/openai', () => ({
   ChatOpenAI: class MockChatOpenAI {
@@ -70,21 +88,25 @@ vi.mock('@tzurot/common-types/utils/logger', async importOriginal => {
   return { ...actual, createLogger: () => noopLogger };
 });
 
-vi.mock('../redis.js', () => ({
-  checkModelReasoningSupport: vi.fn().mockResolvedValue(false),
-  rateLimitCache: {
-    isRateLimited: vi.fn().mockResolvedValue({ rateLimited: false }),
-    markRateLimited: vi.fn().mockResolvedValue(undefined),
-  },
-  creditExhaustionCache: {
-    isCreditExhausted: vi.fn().mockResolvedValue({ exhausted: false }),
-    markCreditExhausted: mockMarkCreditExhausted,
-  },
-  keyInvalidCache: {
-    isKeyInvalid: vi.fn().mockResolvedValue({ invalid: false }),
-    markKeyInvalid: vi.fn().mockResolvedValue(undefined),
-  },
-}));
+// The REAL CreditExhaustionCache is constructed over the Redis double; only the
+// singleton wiring module is replaced (it would open a real ioredis connection).
+vi.mock('../redis.js', async () => {
+  const { CreditExhaustionCache } = await import('./CreditExhaustionCache.js');
+  return {
+    checkModelReasoningSupport: vi.fn().mockResolvedValue(false),
+    rateLimitCache: {
+      isRateLimited: vi.fn().mockResolvedValue({ rateLimited: false }),
+      markRateLimited: vi.fn().mockResolvedValue(undefined),
+    },
+    creditExhaustionCache: new CreditExhaustionCache(fakeRedis as unknown as Redis),
+    keyInvalidCache: {
+      isKeyInvalid: vi.fn().mockResolvedValue({ invalid: false }),
+      markKeyInvalid: vi.fn().mockResolvedValue(undefined),
+    },
+  };
+});
+
+const CREDIT_EXHAUSTION_KEY = `${CACHE_KEY_PREFIXES.CREDIT_EXHAUSTION_OPENROUTER}user:user-1`;
 
 const PRIMARY_MODEL = 'anthropic/claude-sonnet-4.5';
 const FREE_DEFAULT_MODEL = 'openrouter/free';
@@ -194,6 +216,7 @@ describe('low-credit OpenRouter 402 end-to-end seam', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     constructedChatOpenAIArgs.length = 0;
+    fakeRedisStore.clear();
     registerSystemSettings({
       get: (key: keyof typeof SYSTEM_SETTINGS_FALLBACKS) => SYSTEM_SETTINGS_FALLBACKS[key],
     } as unknown as SystemSettingsService);
@@ -249,8 +272,12 @@ describe('low-credit OpenRouter 402 end-to-end seam', () => {
       apiKey: 'test-user-byok-key',
       maxTokens: 4096,
     });
-    expect(mockMarkCreditExhausted).toHaveBeenCalledTimes(1);
-    expect(mockMarkCreditExhausted).toHaveBeenCalledWith({ cacheKeyId: 'user:user-1' });
+    expect(fakeRedis.setex).toHaveBeenCalledTimes(1);
+    expect(fakeRedis.setex).toHaveBeenCalledWith(
+      CREDIT_EXHAUSTION_KEY,
+      expect.any(Number),
+      expect.any(String)
+    );
     expect(retrySpy).toHaveBeenCalledTimes(1);
     expect(retrySpy).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -333,8 +360,12 @@ describe('low-credit OpenRouter 402 end-to-end seam', () => {
       apiKey: 'test-system-openrouter-key',
       maxTokens: 4096,
     });
-    expect(mockMarkCreditExhausted).toHaveBeenCalledTimes(1);
-    expect(mockMarkCreditExhausted).toHaveBeenCalledWith({ cacheKeyId: 'user:user-1' });
+    expect(fakeRedis.setex).toHaveBeenCalledTimes(1);
+    expect(fakeRedis.setex).toHaveBeenCalledWith(
+      CREDIT_EXHAUSTION_KEY,
+      expect.any(Number),
+      expect.any(String)
+    );
     expect(retrySpy).toHaveBeenCalledTimes(1);
     expect(retrySpy).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -353,5 +384,17 @@ describe('low-credit OpenRouter 402 end-to-end seam', () => {
       category: ApiErrorCategory.CREDIT_EXHAUSTION,
       mode: 'reactive',
     });
+
+    // Turn 2: the mark Turn 1 wrote is read back by the REAL throwIfCreditExhausted
+    // (via the real cache over the Redis double), so the next invocation for the same
+    // key short-circuits before any model call.
+    expect(fakeRedisStore.has(CREDIT_EXHAUSTION_KEY)).toBe(true);
+    await expect(runAttempt(opts)).rejects.toMatchObject({
+      info: {
+        category: ApiErrorCategory.CREDIT_EXHAUSTION,
+        referenceId: 'credit-exhaustion-cache-hit',
+      },
+    });
+    expect(mockModelInvoke).toHaveBeenCalledTimes(3);
   });
 });
