@@ -579,7 +579,7 @@ describe('POST /api/user/personality (create)', () => {
     });
   });
 
-  describe('public cache invalidation', () => {
+  describe('cache invalidation on create', () => {
     const validBody = {
       name: 'New Character',
       slug: 'new-char',
@@ -613,7 +613,7 @@ describe('POST /api/user/personality (create)', () => {
       expect(res.status).toHaveBeenCalledWith(201);
     });
 
-    it('does not invalidate the cache when the personality is private', async () => {
+    it('invalidates the cache once when a private personality is created', async () => {
       mockPrisma.personality.create.mockResolvedValue(createMockPersonality({ isPublic: false }));
       const invalidateAll = vi.fn().mockResolvedValue(undefined);
       const handler = buildHandler(invalidateAll);
@@ -621,7 +621,7 @@ describe('POST /api/user/personality (create)', () => {
 
       await handler(req, res);
 
-      expect(invalidateAll).not.toHaveBeenCalled();
+      expect(invalidateAll).toHaveBeenCalledTimes(1);
       expect(res.status).toHaveBeenCalledWith(201);
     });
 
