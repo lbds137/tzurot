@@ -631,6 +631,21 @@ describe('ModelCapabilityChecker', () => {
         expect(await readExpectingRedisCall()).toBeNull();
       });
 
+      it('treats a zero context_length as unknown rather than a zero-token window', async () => {
+        await resolveFromHealthyCatalog();
+        await evictFromCapabilityCache();
+
+        // A zero window clamps every prompt to nothing, so 0 is not a usable length.
+        const zeroed = { ...createMockModel(CATALOG_MODEL, ['text']), context_length: 0 };
+        vi.mocked(mockRedis.get).mockResolvedValue(JSON.stringify([zeroed]));
+
+        expect(await getModelContextLength(CATALOG_MODEL, mockRedis)).toBeNull();
+
+        await evictFromCapabilityCache();
+        vi.mocked(mockRedis.get).mockResolvedValue(null);
+        expect(await readExpectingRedisCall()).toBeNull();
+      });
+
       it('reports the memo backstop in the warn when one is present', async () => {
         await resolveFromHealthyCatalog();
         await evictFromCapabilityCache();

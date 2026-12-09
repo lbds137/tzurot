@@ -130,7 +130,11 @@ async function resolveFromRedis(
       // unchecked cast, so a missing or non-numeric field would otherwise flow on
       // as `undefined` — past every `!== null` guard downstream, including
       // clampContextWindow's, and into `Math.floor(undefined * fraction)`.
-      contextLength: typeof model.context_length === 'number' ? model.context_length : null,
+      // A non-positive length is unknown too: clampContextWindow would clamp to 0.
+      contextLength:
+        typeof model.context_length === 'number' && model.context_length > 0
+          ? model.context_length
+          : null,
     };
 
     capabilityCache.set(normalizedId, capabilities);
