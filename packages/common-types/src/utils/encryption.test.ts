@@ -345,6 +345,16 @@ describe('Encryption Utilities', () => {
       expect(() => decryptApiKey(tampered)).toThrow();
     });
 
+    it('should throw on a truncated 4-byte auth tag', () => {
+      const encrypted = encryptApiKey(TEST_API_KEY);
+      const key = Buffer.from(VALID_MASTER_KEY, 'hex');
+
+      // Keep only the first 4 bytes of the real tag: a valid prefix that default GCM accepts
+      const truncated: EncryptedData = { ...encrypted, tag: encrypted.tag.slice(0, 8) };
+
+      expect(() => decryptWithKey(truncated, key)).toThrow();
+    });
+
     it('should throw with wrong master key', () => {
       const encrypted = encryptApiKey(TEST_API_KEY);
 
