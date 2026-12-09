@@ -267,7 +267,7 @@ describe('CREDIT_EXHAUSTION user message', () => {
     const credit = USER_ERROR_MESSAGES[ApiErrorCategory.CREDIT_EXHAUSTION];
     const quota = USER_ERROR_MESSAGES[ApiErrorCategory.QUOTA_EXCEEDED];
     expect(credit).not.toBe(quota);
-    expect(credit.toLowerCase()).toContain('no credits');
+    expect(credit.toLowerCase()).toContain("doesn't have enough credits");
   });
 
   it('renders category and reference ID only in formatErrorSpoiler', () => {

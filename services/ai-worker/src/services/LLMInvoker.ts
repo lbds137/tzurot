@@ -505,6 +505,7 @@ export class LLMInvoker {
     if (errorInfo.category !== ApiErrorCategory.CREDIT_EXHAUSTION) {
       return;
     }
+    // Sibling gate: openRouterAffordableRetry's markAndThrowCreditExhaustion covers the affordable-retry demotion (user-provenance keys only); this one covers the generic failure path.
     if (cacheKeyId === SYSTEM_CACHE_KEY_ID && extractAffordableTokens(underlying) !== null) {
       return;
     }

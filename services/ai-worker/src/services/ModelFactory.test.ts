@@ -1072,6 +1072,15 @@ describe('ModelFactory', () => {
       expect(callArgs?.maxTokens).toBe(16384);
     });
 
+    it('should apply the default reasoning cap (16384) when thinking is unset, the name regex misses, and supportsReasoning is true', () => {
+      mockIsReasoningModel.mockReturnValue(false);
+      const modelName = 'z-ai/glm-5.3-flash';
+
+      expect(getEffectiveMaxTokens(modelName, undefined, undefined, true)).toBe(16384);
+      // Same model without the capability answer stays on the non-reasoning cap.
+      expect(getEffectiveMaxTokens(modelName, undefined, undefined, undefined)).toBe(4096);
+    });
+
     it('should fall back to AI_DEFAULTS.MAX_TOKENS when supportsReasoning is false even if isReasoningModel returns true', () => {
       mockIsReasoningModel.mockReturnValue(true);
       const modelName = 'deepseek/deepseek-r1';

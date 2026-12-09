@@ -284,7 +284,7 @@ describe('low-credit OpenRouter 402 end-to-end seam', () => {
     );
     const second402 = Object.assign(
       new Error(
-        'This request requires more credits, or fewer max_tokens. You requested up to 2000 tokens, but can only afford 1500'
+        '402 Payment Required' // no affordable count: a counted retry 402 demotes without marking
       ),
       { status: 402 }
     );
