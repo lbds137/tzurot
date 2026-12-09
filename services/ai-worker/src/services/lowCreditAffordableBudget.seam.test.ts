@@ -6,15 +6,16 @@
  *   runWithQuotaFallback → invokeModelAndClean → LLMInvoker → createChatModel →
  *   parseApiError / resolveApiErrorInfo → selectQuotaFallbackTarget
  *
- * Only external boundaries are mocked:
+ * Mocked or stubbed at this seam:
  * - `@langchain/openai` `ChatOpenAI` (records constructor `maxTokens` + controls `.invoke`)
  * - the Redis client under `creditExhaustionCache` (a Map-backed in-process double
  *   implementing only the `setex`/`get`/`del` the cache calls) — the REAL
  *   `CreditExhaustionCache` runs on top of it, so a mark written on Turn 1 is read
  *   back by the real `throwIfCreditExhausted` on Turn 2
- * - logger; system settings registered with test values (not mocked)
+ * - logger
  * - the `../redis.js` mock also stubs checkModelReasoningSupport, rateLimitCache
  *   and keyInvalidCache (internal modules, stubbed for this seam)
+ * Not mocked: system settings, registered for real with test values.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';

@@ -533,7 +533,8 @@ export async function selectQuotaFallbackTarget(options: {
  * synthesized with only {model, provider}. Clearing it would leave the window
  * undefined, so the preset's window is kept (capped at
  * AI_DEFAULTS.CONTEXT_WINDOW_TOKENS) unless the target config sets a finite
- * number > 0; the resolver then clamps it to the new model.
+ * number > 0 (or the default, when the preset has no usable window); the
+ * resolver then clamps it to the new model.
  *
  * The provider rewrite is load-bearing: a personality auto-promoted to
  * z.ai-direct carries provider='zai-coding', and a model string is only
