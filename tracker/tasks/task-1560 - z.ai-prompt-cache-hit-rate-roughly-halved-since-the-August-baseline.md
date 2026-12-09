@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - tzurot
 created_date: '2026-11-26T13:06:00Z'
-updated_date: '2026-12-02T16:38:10Z'
+updated_date: '2026-12-09T05:10:39Z'
 labels:
   - area:ai-worker
   - size:M
@@ -52,3 +52,9 @@ Acceptance: the cause named with prefix-diff evidence, and either a fix with a p
 - Sweep stale comments claiming all `<quote>` timestamps are volatile-tier (`QuoteFormatter.ts:282-284`, `storedReference.ts:189`, `xmlMetadataFormatters.ts:56`, `RenderableReference.ts:73,119`) and update/add unit tests pinning byte-stability across advancing clocks (`vi.useFakeTimers`).
 - Record the z.ai provider-side cliff + `glm-5.4` evidence in `doc-17` and close TASK-1560 once the history-quote fix ships (with post-deploy check / provider-side cliff recorded).
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Status 2026-12-09: history-quote fix shipped on develop as 55ccb65af (stops history-quote timestamps churning the prompt prefix). Still open: acceptance requires a post-deploy reading of the <2m hit-rate bucket, which has not been taken yet.
+<!-- SECTION:NOTES:END -->
