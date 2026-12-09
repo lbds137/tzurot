@@ -1,9 +1,10 @@
 ---
 id: TASK-1690
 title: Treat a catalog context_length of 0 as unknown before the context-window clamp
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-06T14:50:21Z'
+updated_date: '2026-12-09T17:20:25Z'
 labels:
   - area:ai-worker
   - size:S

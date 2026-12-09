@@ -3,9 +3,10 @@ id: TASK-1703
 title: >-
   z.ai classifier: a message-token 1308 can override a structured field code on
   the same link
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-06T16:33:31Z'
+updated_date: '2026-12-09T17:20:23Z'
 labels:
   - area:ai-worker
   - size:S
