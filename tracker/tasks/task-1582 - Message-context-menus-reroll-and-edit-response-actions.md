@@ -1,11 +1,10 @@
 ---
 id: TASK-1582
 title: 'Message context menus: reroll and edit response actions'
-status: In Progress
-assignee:
-  - Tzurot
+status: Done
+assignee: []
 created_date: '2026-11-28T01:10:00Z'
-updated_date: '2026-11-28T02:02:00Z'
+updated_date: '2026-12-09T05:10:37Z'
 labels:
   - area:bot-client
   - size:M
@@ -28,3 +27,9 @@ Owner ruling 2026-11-28 (Reroll, PR B): when the bot owner rerolls another user'
 
 Carried from #2833 review r6 (nits, for PR B in the same files): stale "other personas only" wording in two `historyEditMemory.test.ts` titles and the `SiblingCandidate` docblock; rename `memoryBlocker`'s `editorPersonaId` to `turnPersonaId`.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Shipped: Edit Response PR #2833 and Reroll PR #2835 (beta.253, merged 2026-11-28); reroll hotfixes #2838, #2862, #2863, #2864. Done per the PR chain; no acceptance criteria were written to check against.
+<!-- SECTION:NOTES:END -->
