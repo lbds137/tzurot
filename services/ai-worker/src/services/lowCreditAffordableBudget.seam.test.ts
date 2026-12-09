@@ -13,8 +13,8 @@
  *   `CreditExhaustionCache` runs on top of it, so a mark written on Turn 1 is read
  *   back by the real `throwIfCreditExhausted` on Turn 2
  * - logger
- * - the `../redis.js` mock also stubs checkModelReasoningSupport, rateLimitCache
- *   and keyInvalidCache (internal modules, stubbed for this seam)
+ * - the `../redis.js` mock also stubs its checkModelReasoningSupport, rateLimitCache
+ *   and keyInvalidCache exports for this seam
  * Not mocked: system settings, registered for real, backed by SYSTEM_SETTINGS_FALLBACKS.
  */
 
