@@ -1,0 +1,46 @@
+== host
+vm
+4
+Ubuntu 24.04.5 LTS
+node: v22.23.5
+git: /usr/bin/git
+curl: /usr/bin/curl
+psql: /usr/bin/psql
+pg_ctlcluster: /usr/bin/pg_ctlcluster
+redis-server: /usr/bin/redis-server
+redis-cli: /usr/bin/redis-cli
+pgrep: /usr/bin/pgrep
+free: /usr/bin/free
+node: using /opt/node24 (v24.22.3); provisioning skipped
+Preparing pnpm@10.30.3+sha512.c961d1e0a2d8e354ecaa5166b822516668b7f44cb5bd95122d590dd81922f606f5473b6d23ec4a5be05e7fcd18e8488d47d978bbe981872f1145d06e9a740017 for immediate activation...
+pnpm: 10.30.3 (want pnpm@10.30.3)
+user root (uid 0)
+== env file /tmp/cloud-env.sh
+# written by .claude/cloud/setup.sh; source before running repo tools
+export PATH="/opt/node24/bin:$PATH"
+export LC_ALL=C.UTF-8
+export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+export CI=true
+export DATABASE_URL=postgresql://tzurot:tzurot@localhost:5432/tzurot_integration_test
+export REDIS_URL=redis://localhost:6379
+export REDIS_IP_FAMILY=4
+== git
+From https://github.com/lbds137/tzurot
+ * [new branch]          main       -> main
+ * [new branch]          develop    -> develop
+== installs (best effort)
+installed postgresql-16-pgvector
+== redis
+redis ok
+== postgres
+CREATE ROLE
+CREATE EXTENSION
+CREATE EXTENSION
+== .env
+.env ok
+== pnpm install
+pnpm install ok
+prisma generate ok
+package build ok
+migrations ok
+setup_rc=0
