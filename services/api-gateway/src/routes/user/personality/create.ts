@@ -152,12 +152,13 @@ export const handleCreatePersonality = (deps: RouteDeps): RequestHandler => {
 
     logger.info({ discordUserId, slug, personalityId: personality.id }, 'Created personality');
 
-    // A public create must reach other users' bot-client caches now: bot-client
-    // negative-caches misses for 60s, so a skipped invalidation hides the new
-    // character from everyone else for that window. Mirrors admin/createPersonality.
-    // Failure to invalidate is logged and does not fail the create.
+    // Every create invalidates, public or private: bot-client negative-caches
+    // lookup misses for 60s, so a skipped invalidation hides the new character
+    // for that window — from other users when public, and from the creator's
+    // own lookups either way. Failure to invalidate is logged and does not fail
+    // the create.
     await tryInvalidateCache(
-      cacheInvalidationService !== undefined && body.isPublic === true
+      cacheInvalidationService !== undefined
         ? async () => cacheInvalidationService.invalidateAll()
         : undefined,
       { personalityId: personality.id }

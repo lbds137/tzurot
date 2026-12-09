@@ -14,8 +14,8 @@ import { type Prisma } from '@tzurot/common-types/services/prisma';
 import { generatePersonalityUuid } from '@tzurot/common-types/utils/deterministicUuid';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { toNullableJsonInput } from '@tzurot/common-types/utils/prismaJsonInput';
-import { type CacheInvalidationService } from '@tzurot/cache-invalidation';
 import { asyncHandler } from '../../utils/asyncHandler.js';
+import { tryInvalidateCache } from '../../utils/configOverrideHelpers.js';
 import { sendError, sendContractSuccess } from '../../utils/responseHelpers.js';
 import { ErrorResponses } from '../../utils/errorResponses.js';
 import { sendZodError } from '../../utils/zodHelpers.js';
@@ -26,26 +26,6 @@ import type { RouteDeps } from '../routeDeps.js';
 import { stampCardSourceHash } from '@tzurot/common-types/services/cardSourceHash';
 
 const logger = createLogger('admin-create-personality');
-
-/**
- * Invalidate cache if personality is public (so other users see it)
- */
-async function invalidateCacheIfPublic(
-  cacheInvalidationService: CacheInvalidationService | undefined,
-  isPublic: boolean | undefined,
-  personalityId: string
-): Promise<void> {
-  if (cacheInvalidationService === undefined || isPublic !== true) {
-    return;
-  }
-
-  try {
-    await cacheInvalidationService.invalidateAll();
-    logger.info({ personalityId }, 'Invalidated personality cache after public create');
-  } catch (error) {
-    logger.warn({ err: error, personalityId }, 'Failed to invalidate personality cache');
-  }
-}
 
 interface PersonalityCreateData {
   validated: PersonalityCreateInput;
@@ -171,7 +151,14 @@ export const handleCreateGlobalPersonality = (deps: RouteDeps): RequestHandler =
     // (see PersonalityService.loadPersonality → loadGlobalDefaultConfig). A
     // per-personality preset pin is an opt-in override, not a creation-time
     // snapshot — see the "Preset cascade standardization" backlog epic.
-    await invalidateCacheIfPublic(cacheInvalidationService, validated.isPublic, personality.id);
+    // A public create invalidates so other users' bot-client caches see it.
+    // Failure to invalidate is logged and does not fail the create.
+    await tryInvalidateCache(
+      cacheInvalidationService !== undefined && validated.isPublic === true
+        ? async () => cacheInvalidationService.invalidateAll()
+        : undefined,
+      { personalityId: personality.id }
+    );
 
     // Schema argument pins the payload to the declared admin contract at
     // compile time (the slim admin envelope, not the full user-route detail).
