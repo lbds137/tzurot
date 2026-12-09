@@ -1,13 +1,15 @@
 ---
 id: TASK-1143
 title: 'inspect lookup: Discord link regex misses discordapp.com links'
-status: To Do
-assignee: []
-created_date: '2026-09-28 02:36'
+status: In Progress
+assignee:
+  - tzurot
+created_date: '2026-09-28T02:36:00Z'
+updated_date: '2026-12-09T16:34:44Z'
 labels:
-  - 'area:bot-client'
-  - 'size:S'
-  - 'state:ready'
+  - area:bot-client
+  - size:S
+  - state:ready
 dependencies: []
 priority: low
 ordinal: 1135000
