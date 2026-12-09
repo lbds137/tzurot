@@ -298,7 +298,7 @@ export const USER_ERROR_MESSAGES: Record<ApiErrorCategory, string> = {
   [ApiErrorCategory.QUOTA_EXCEEDED]:
     "You've reached your API usage limit. Please add credits to your OpenRouter account or wait until your limit resets.",
   [ApiErrorCategory.CREDIT_EXHAUSTION]:
-    'Your OpenRouter account has no credits. Top up at https://openrouter.ai/settings/credits to continue.',
+    "Your OpenRouter account doesn't have enough credits for this reply. Top up at https://openrouter.ai/settings/credits to continue.",
   [ApiErrorCategory.FREE_TIER_QUOTA]:
     "You've used your share of the shared free tier for now. To keep chatting, add your own OpenRouter API key with `/settings apikey set` — grab a free one at https://openrouter.ai/keys.",
   [ApiErrorCategory.CONTENT_POLICY]:
