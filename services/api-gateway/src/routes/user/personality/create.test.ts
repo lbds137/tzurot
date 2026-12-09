@@ -636,5 +636,28 @@ describe('POST /api/user/personality (create)', () => {
       expect(invalidateAll).toHaveBeenCalledTimes(1);
       expect(res.status).toHaveBeenCalledWith(201);
     });
+
+    it('still returns 201 when no cache invalidation service is wired', async () => {
+      mockPrisma.personality.create.mockResolvedValue(createMockPersonality({ isPublic: true }));
+      const handler = getCreateHandler();
+      const { req, res } = createMockReqRes({ ...validBody, isPublic: true });
+
+      // A throw here rejects the await and fails the test.
+      await handler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(201);
+    });
+
+    it('invalidates when isPublic is omitted (defaults to private)', async () => {
+      mockPrisma.personality.create.mockResolvedValue(createMockPersonality({ isPublic: false }));
+      const invalidateAll = vi.fn().mockResolvedValue(undefined);
+      const handler = buildHandler(invalidateAll);
+      const { req, res } = createMockReqRes(validBody);
+
+      await handler(req, res);
+
+      expect(invalidateAll).toHaveBeenCalledTimes(1);
+      expect(res.status).toHaveBeenCalledWith(201);
+    });
   });
 });
