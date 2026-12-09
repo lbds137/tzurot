@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-09-27T21:08:00Z'
-updated_date: '2026-12-09T06:25:18Z'
+updated_date: '2026-12-09T06:27:50Z'
 labels:
   - area:db
   - area:bot-client
@@ -35,4 +35,8 @@ Acceptance: design doc merged with the store inventory, the (platform, platform 
 Note 2026-12-09 (owner, relayed by the Deck session): launch link. Lila ties this to the formal Machloket launch, so it sits beside the Machloket Server launch-readiness list (machloket-server TASK-382 to TASK-386), the same way TASK-1639 does. Priority unchanged.
 
 Note 2026-12-09 (owner, relayed): identity model stays open to a non-chat source. The (platform, platform id) identity should admit a third source, a web login with its own auth, as a peer of Discord and Machloket rather than a special case. The auth method is a later owner decision.
+
+Note 2026-12-09 (owner, approved on the owner question): web login via OAuth, through Discord and through Machloket. Machloket has no user-login OAuth provider yet; the server side is machloket-server TASK-419 (high, launch path), Discord-compatible. Signing in with a platform could also serve as that side of the link proof. Provider list and any paid auth service stay the owner decision.
+
+Note 2026-12-09 (owner, approved on the owner question): any number of login providers per user, including Google and social logins as login-only identities. Keep "can be messaged on platform X" apart from "can sign in". Chat platforms (Discord, Machloket) and login-only providers are both (provider, subject id) rows linked to one Tzurot user.
 <!-- SECTION:NOTES:END -->
