@@ -5,11 +5,12 @@ title: >-
   at all
 status: To Do
 assignee: []
-created_date: '2026-09-01 18:52'
+created_date: '2026-09-01T18:52:00Z'
+updated_date: '2026-12-09T01:10:47Z'
 labels:
-  - 'area:ci'
-  - 'size:S'
-  - 'state:ready'
+  - area:ci
+  - size:S
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 856000
@@ -38,6 +39,12 @@ Acceptance: it is established, with a cite, whether the GitHub App honors .gitgu
 
 TASK-807 (priority low) is the first occurrence of this same problem: GitGuardian flagged the model-id fixture string `qwen/qwen3.5-397b-a17b` (ModelCapabilityChecker.test.ts) as a Generic High Entropy Secret, and the owner dismissed incident 36656085 by hand on 2026-08-27. The fixture deliberately stays a real model id (probe-fixtures-from-real-corpus rule), so it recurs on future scans of that file and siblings. Fact confirmed 2026-10-12: `.gitguardian.yaml` ALREADY has `secret.ignored_paths` covering `**/*.test.ts`, `**/*.spec.ts`, `**/*.test.js`, `**/*.spec.js`, `**/test/**`, `**/tests/**` (added in 0ce9091e2, 2026-01-05, eight months before that incident), and the incident fired on a .test.ts anyway. So the config file does not suppress the GitHub App / dashboard incidents; the fix is dashboard/policy side (or the config is misleading and should say so). That strengthens the hypothesis in this task and makes step (1) of the fix shape the only open question. Acceptance addition from 807: the next scan of a test file carrying a model-id string raises no incident, or the approach is ruled out with the reason recorded and the recurring-dismissal cost accepted explicitly.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-08: third occurrence (PR #2895, Generic High Entropy on a model-id fixture in ModelFactory.test.ts, false positive, owner-dismissed). Dashboard-side workspace path exclusions (*.test.ts etc.) now exist (owner added 2026-12-07), which is fix-shape step 2; the repo .gitguardian.yaml ignored_paths block can now be reworded to point at the dashboard, or this task closed with that cite.
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 
