@@ -1,9 +1,10 @@
 ---
 id: TASK-1673
 title: Pin GCM authTagLength in encryption.ts so truncated auth tags are rejected
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T17:09:27Z'
+updated_date: '2026-12-09T17:20:21Z'
 labels:
   - area:common-types
   - size:S

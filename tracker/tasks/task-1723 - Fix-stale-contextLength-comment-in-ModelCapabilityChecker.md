@@ -1,9 +1,10 @@
 ---
 id: TASK-1723
 title: Fix stale contextLength comment in ModelCapabilityChecker
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-09T04:11:15Z'
+updated_date: '2026-12-09T17:20:28Z'
 labels:
   - area:ai-worker
   - size:S
