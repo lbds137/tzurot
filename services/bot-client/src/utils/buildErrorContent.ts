@@ -86,11 +86,11 @@ export function buildErrorContent(result: LLMGenerationResult): string {
  * the footer, the spoiler — which carries the intact id — stays. Only that exact spoiler is
  * removed — a spoiler the personality's own message carries survives.
  * Deliveries with no footer (a plain-reply fallback) keep the
- * `buildErrorContent` text. Deliberate asymmetry: the strip runs on the
- * webhook send only, so any persistence that records the error content keeps
- * the `||*(error: <category>; ref: <id>)*||` spoiler while the live message
- * moves the ref into the `Failed:` footer. A bot-client grep of the spoiler and
- * `ref:` literals finds no reader that compares the two (other services not swept).
+ * `buildErrorContent` text. The webhook send is the only place that moves the
+ * ref into the `Failed:` footer. Both persistence paths (MessageHandler and
+ * SlotDeliveryService) run `stripErrorSpoiler` before saving, so the saved error
+ * turn carries neither the spoiler nor the ref. A bot-client grep of the spoiler
+ * and `ref:` literals finds no reader that compares the two (other services not swept).
  */
 export function stripFooterCarriedSpoiler(content: string, result: LLMGenerationResult): string {
   const info = result.errorInfo;
