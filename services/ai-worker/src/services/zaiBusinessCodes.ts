@@ -336,7 +336,7 @@ export async function reactToZaiFreeTierFailure(
   try {
     if (businessClass === ACCOUNT_PROBLEM_CLASS) {
       await redis.set(ZAI_FREE_TIER_KILL_SWITCH_KEY, new Date().toISOString());
-      // Shape-only, like the no-business-code line: the error object itself is never logged.
+      // Status + code shape only, like the no-business-code line: the error object and code value are never logged.
       logger.error(
         { class: businessClass, ...describeFailureChain(error) },
         'z.ai account problem (arrears/disabled) — free-tier KILL SWITCH set; fix the plan then DEL zaifreeq:killswitch'
