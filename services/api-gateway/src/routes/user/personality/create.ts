@@ -25,6 +25,7 @@ import { formatPersonalityResponse } from './formatters.js';
 import { findShadowedGlobalAliases } from './helpers.js';
 import type { ProvisionedRequest } from '../../../types.js';
 import { getOrCreateInternalUser } from '../userHelpers.js';
+import { tryInvalidateCache } from '../../../utils/configOverrideHelpers.js';
 import type { RouteDeps } from '../../routeDeps.js';
 import { stampCardSourceHash } from '@tzurot/common-types/services/cardSourceHash';
 
@@ -86,7 +87,7 @@ function buildCreateData(
  * POST /api/user/personality — create a new personality owned by the user.
  */
 export const handleCreatePersonality = (deps: RouteDeps): RequestHandler => {
-  const { prisma } = deps;
+  const { prisma, cacheInvalidationService } = deps;
   return asyncHandler(async (req: ProvisionedRequest, res: Response) => {
     const discordUserId = req.userId;
 
@@ -150,6 +151,17 @@ export const handleCreatePersonality = (deps: RouteDeps): RequestHandler => {
     });
 
     logger.info({ discordUserId, slug, personalityId: personality.id }, 'Created personality');
+
+    // A public create must reach other users' bot-client caches now: bot-client
+    // negative-caches misses for 60s, so a skipped invalidation hides the new
+    // character from everyone else for that window. Mirrors admin/createPersonality.
+    // Failure to invalidate is logged and does not fail the create.
+    await tryInvalidateCache(
+      cacheInvalidationService !== undefined && body.isPublic === true
+        ? async () => cacheInvalidationService.invalidateAll()
+        : undefined,
+      { personalityId: personality.id }
+    );
 
     // Reverse-shadow check (warn, don't block): the resolver matches
     // names/slugs before aliases, so a new character whose name or slug
