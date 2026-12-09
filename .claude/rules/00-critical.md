@@ -67,7 +67,7 @@ Log identifiers, never the object: `logger.info({ userId: user.id }, 'User authe
 
 ### Destructive Commands - ASK FIRST
 
-The ask-first lists in `~/.claude/CLAUDE.md` and harness `core.md` § Safety apply in full. For a reader without the harness (the CI review action, a cloud unit): `git merge`, `git restore`, `git checkout .`, `git reset --hard`, `git clean -fd`, `git push --force`, any kill by pattern, and `rm -rf` on a gitignored path all wait for an explicit yes. Tzurot specifics: `git merge` is never used (rebase-only); the one sanctioned `git reset --hard` is the worktree-agent self-heal in `/tzurot-orchestration` § Worktree spawns.
+The ask-first lists in `~/.claude/CLAUDE.md` and harness `core.md` § Safety apply in full. For a reader without the harness (the CI review action, a cloud unit): `git merge`, `git restore`, `git checkout .`, `git reset --hard`, `git clean -fd`, `git push --force`, any kill by pattern, and `rm -rf` on a gitignored path all wait for an explicit yes. Exception: `--force-with-lease` on a `SYG_FORCE_PUSH_ALLOW` feature branch is hook-allowed (lease mode); it stays limited to the sanctioned cases, and bare `--force`, `develop`, `main` and `chore/*` still ask. Tzurot specifics: `git merge` is never used (rebase-only); the one sanctioned `git reset --hard` is the worktree-agent self-heal in `/tzurot-orchestration` § Worktree spawns.
 
 ### Standing permission: feature-branch commits and pushes
 
