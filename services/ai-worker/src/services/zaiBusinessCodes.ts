@@ -283,7 +283,7 @@ function firstLinkCode(link: Record<string, unknown>): unknown {
 }
 
 /**
- * What the walked chain exposes for the unclassified-failure log: the first
+ * What the walked chain exposes for the failure logs (unclassified and account-problem): the first
  * numeric HTTP `status` on any link, and the shape of the first defined `code`
  * (see firstLinkCode) on any link. Same walk as classifyZaiBusinessError.
  * Returns the numeric HTTP status and the shape of the business code, never the code's value.
