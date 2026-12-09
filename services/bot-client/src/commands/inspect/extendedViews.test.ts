@@ -490,7 +490,7 @@ describe('buildCacheView', () => {
     // the view's never-throws property against unvalidated provider data.
     const text = describeOf(buildCacheView(payload, 'req-1', OWNER_CTX));
     // Expect the count through the same formatter the renderer uses: under an
-    // RTL runtime locale (he_IL) toLocaleString prefixes the minus with U+200E,
+    // RTL runtime locale (he_IL) toLocaleString prefixes the minus with U+200E (ICU behaviour, not verified in this repo),
     // so a literal '-50' would pin the en_US output only (TASK-1658).
     expect(text).toContain(`**Cached:** ${(-50).toLocaleString()} (0%)`);
     expect(text).toContain(`Hit ${'░'.repeat(15)}   0%`);

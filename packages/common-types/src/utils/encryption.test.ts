@@ -349,7 +349,7 @@ describe('Encryption Utilities', () => {
       const encrypted = encryptApiKey(TEST_API_KEY);
       const key = Buffer.from(VALID_MASTER_KEY, 'hex');
 
-      // Keep only the first 4 bytes of the real tag: a valid prefix that default GCM accepts
+      // Keep only the first 4 bytes of the real tag. Whether default GCM accepts a truncated tag is Node behaviour, not verified in this repo.
       const truncated: EncryptedData = { ...encrypted, tag: encrypted.tag.slice(0, 8) };
 
       expect(() => decryptWithKey(truncated, key)).toThrow();

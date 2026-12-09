@@ -296,7 +296,7 @@ async function processImageAttachment(
 
   // EVERY caller-supplied dispatch input is replaced for a shared asset, in
   // one literal rather than field-by-field at the call. The caller resolved
-  // all four for the TRIGGERING USER and the PERSONALITY's vision model; a
+  // its dispatch inputs for the TRIGGERING USER and the PERSONALITY's vision model; a
   // shared asset uses none of that, and overriding only some of them produces
   // mismatched pairs — a personality's provider against the operator's model
   // misroutes to a 401, and a stale key or tier silently un-does the

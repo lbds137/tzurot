@@ -12,7 +12,9 @@
  *   implementing only the `setex`/`get`/`del` the cache calls) — the REAL
  *   `CreditExhaustionCache` runs on top of it, so a mark written on Turn 1 is read
  *   back by the real `throwIfCreditExhausted` on Turn 2
- * - logger + system settings registration
+ * - logger; system settings registered with test values (not mocked)
+ * - the `../redis.js` mock also stubs checkModelReasoningSupport, rateLimitCache
+ *   and keyInvalidCache (internal modules, stubbed for this seam)
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
