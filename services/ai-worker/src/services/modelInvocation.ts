@@ -8,25 +8,17 @@
  */
 
 import { type BaseMessage } from '@langchain/core/messages';
-import { AIProvider, AI_DEFAULTS } from '@tzurot/common-types/constants/ai';
-import type { ThinkingLevel } from '@tzurot/common-types/schemas/llmAdvancedParams';
 import { TEXT_LIMITS } from '@tzurot/common-types/constants/discord';
-import {
-  ApiErrorCategory,
-  ApiErrorType,
-  USER_ERROR_MESSAGES,
-} from '@tzurot/common-types/constants/error';
-import type { ApiErrorInfo } from '@tzurot/common-types/types/schemas/generation';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { contentDigest, contentPreview } from '@tzurot/common-types/utils/logContentPreview';
 import { contentToText } from '../utils/baseMessageContent.js';
-import { RetryError } from '../utils/retry.js';
-import { ApiError, extractAffordableTokens, resolveApiErrorInfo } from '../utils/apiErrorParser.js';
-import { hasBudgetForAttempt } from '../jobs/handlers/pipeline/steps/llmBudget.js';
 import { readRoutedModel } from './multimodal/readRoutedModel.js';
 import { type LLMInvoker } from './LLMInvoker.js';
-import { getEffectiveMaxTokens } from './ModelFactory.js';
-import { SYSTEM_CACHE_KEY_ID } from './RateLimitCache.js';
+import {
+  handleOpenRouter402AffordableRetry,
+  type AffordableBudgetInvokeParams,
+  type BaseInvokeOptions,
+} from './openRouterAffordableRetry.js';
 import { type PromptBuilder } from './PromptBuilder.js';
 import { type ResponsePostProcessor } from './ResponsePostProcessor.js';
 import { type ConversationInputProcessor } from './ConversationInputProcessor.js';
@@ -35,7 +27,7 @@ import {
   buildModelSamplingConfig,
   countMediaAttachments,
 } from './RAGUtils.js';
-import { checkModelReasoningSupport, creditExhaustionCache } from '../redis.js';
+import { checkModelReasoningSupport } from '../redis.js';
 import { authCacheKeyId } from './effectiveTier.js';
 import { promptCacheGateFires } from './modelFactory/promptCacheGate.js';
 import { providerRoutingFields } from './modelFactory/providerRoutingOptOut.js';
@@ -50,7 +42,7 @@ import {
 } from './diagnostics/DiagnosticRecorders.js';
 import type { DiagnosticCollector } from './DiagnosticCollector.js';
 import type { ModelInvocationOptions, ModelInvocationResult } from './ConversationalRAGTypes.js';
-import type { ChatModelResult, ModelConfig } from './modelFactory/types.js';
+import type { ModelConfig } from './modelFactory/types.js';
 
 // The log NAME stays 'ConversationalRAGService' although the module moved:
 // `logGeneratedResponse`'s contract is to emit through the CALLER's logger so
@@ -80,202 +72,6 @@ export interface ModelInvocationDeps {
  */
 function wireSessionId(channelId: string | undefined): string | undefined {
   return channelId !== undefined ? contentDigest(channelId) : undefined;
-}
-
-interface AffordableBudgetInvokeParams {
-  llmInvoker: LLMInvoker;
-  modelCallConfig: ModelConfig;
-  model: ChatModelResult['model'];
-  modelName: string;
-  expectsRawResponse: boolean;
-  messages: BaseMessage[];
-  cacheKeyId: string;
-  provider: AIProvider;
-  keyProvenance: ModelInvocationOptions['keyProvenance'];
-  imageCount: number;
-  audioCount: number;
-  maxAttempts: number | undefined;
-  llmDeadline: number | undefined;
-}
-
-type BaseInvokeOptions = Omit<
-  Parameters<LLMInvoker['invokeWithRetry']>[0],
-  'model' | 'expectsRawResponse'
->;
-
-const NON_OFF_THINKING_LEVELS_DESCENDING: readonly Exclude<ThinkingLevel, 'off'>[] = [
-  'max',
-  'xhigh',
-  'high',
-  'medium',
-  'low',
-  'minimal',
-];
-
-/**
- * Clamp a configured `thinking` level downward so its scaled reasoning budget
- * fits inside `affordableTokens` on a capped 402 retry. Never raises `thinking`
- * above the configured level; returns `'off'` when `affordableTokens` is below
- * `AI_DEFAULTS.REASONING_MODEL_MAX_TOKENS.minimal`.
- */
-function clampThinkingForBudget(
-  thinking: ThinkingLevel | undefined,
-  affordableTokens: number
-): ThinkingLevel | undefined {
-  if (thinking === undefined || thinking === 'off') {
-    return thinking;
-  }
-  const startIdx = NON_OFF_THINKING_LEVELS_DESCENDING.indexOf(thinking);
-  for (let i = Math.max(0, startIdx); i < NON_OFF_THINKING_LEVELS_DESCENDING.length; i += 1) {
-    const level = NON_OFF_THINKING_LEVELS_DESCENDING[i];
-    if (AI_DEFAULTS.REASONING_MODEL_MAX_TOKENS[level] <= affordableTokens) {
-      return level;
-    }
-  }
-  return 'off';
-}
-
-/**
- * Throw a permanent `CREDIT_EXHAUSTION` `ApiError` built from `errorInfo` so
- * `quotaFallbackRunner` rescues this turn onto the free default without
- * touching `creditExhaustionCache`.
- */
-function throwCreditExhaustion(errorInfo: ApiErrorInfo): never {
-  const userMessage = USER_ERROR_MESSAGES[ApiErrorCategory.CREDIT_EXHAUSTION];
-  throw new ApiError(errorInfo.technicalMessage ?? userMessage, {
-    ...errorInfo,
-    shouldRetry: false,
-    type: ApiErrorType.PERMANENT,
-    category: ApiErrorCategory.CREDIT_EXHAUSTION,
-    userMessage,
-  });
-}
-
-/**
- * Record credit exhaustion for a user-provenance key and throw a permanent
- * `CREDIT_EXHAUSTION` `ApiError` so `quotaFallbackRunner` rescues Turn 1 onto
- * the free default and `AuthStep` demotes Turn 2+.
- *
- * Gates cache writes on `keyProvenance === 'user' && cacheKeyId !== SYSTEM_CACHE_KEY_ID`
- * so a single request's failed retry does not poison shared `'system'` guest
- * traffic (while `LLMInvoker.cacheCreditExhaustionOnFailure` skips `'system'`
- * on affordable-count 402s).
- */
-async function markAndThrowCreditExhaustion(
-  errorInfo: ApiErrorInfo,
-  cacheKeyId: string,
-  keyProvenance: ModelInvocationOptions['keyProvenance']
-): Promise<never> {
-  if (keyProvenance === 'user' && cacheKeyId.length > 0 && cacheKeyId !== SYSTEM_CACHE_KEY_ID) {
-    await creditExhaustionCache.markCreditExhausted({ cacheKeyId });
-  }
-  throwCreditExhaustion(errorInfo);
-}
-
-/**
- * Handle an OpenRouter HTTP 402 classified as `QUOTA_EXCEEDED` (i.e., `"can
- * only afford N"` where `N >= AI_DEFAULTS.MINIMAL_REPLY_MAX_TOKENS`):
- * - If `N < requestedMaxTokens` and the job deadline still has budget, rebuild
- *   the model with `maxTokens: N` (and `thinking` clamped downward to fit) and
- *   invoke once via `invokeWithRetry` (which can still perform its own internal
- *   `withRetry` attempts on transient errors within the remaining job budget).
- * - If `N >= requestedMaxTokens`, skip retrying and rethrow `err` unchanged
- *   (conservative: avoids poisoning the account-wide `low-credit` cache on
- *   ambiguous provider discrepancy evidence).
- * - If the retry fails:
- *   - Already `CREDIT_EXHAUSTION` → rethrow `retryErr` unchanged.
- *   - Another 402 (not `CREDIT_EXHAUSTION`) → mark `creditExhaustionCache`
- *     (user keys only) and throw permanent `CREDIT_EXHAUSTION` from the retry's
- *     error info.
- *   - Any other error (e.g., 400 when a model refuses `thinking: 'off'`, or
- *     5xx) → throw permanent `CREDIT_EXHAUSTION` built from the original 402's
- *     error info without marking `creditExhaustionCache`, rescuing this turn
- *     onto the free default without demoting subsequent turns.
- */
-async function handleOpenRouter402AffordableRetry(
-  params: AffordableBudgetInvokeParams,
-  baseInvokeOptions: BaseInvokeOptions,
-  err: unknown
-): Promise<BaseMessage> {
-  const underlying = err instanceof RetryError ? err.lastError : err;
-  const errorInfo = resolveApiErrorInfo(underlying);
-  if (
-    params.provider !== AIProvider.OpenRouter ||
-    errorInfo.statusCode !== 402 ||
-    errorInfo.category !== ApiErrorCategory.QUOTA_EXCEEDED
-  ) {
-    throw err;
-  }
-
-  const affordableTokens = extractAffordableTokens(underlying);
-  if (affordableTokens === null) {
-    throw err;
-  }
-
-  const requestedMaxTokens = getEffectiveMaxTokens(
-    params.modelName,
-    params.modelCallConfig.maxTokens,
-    params.modelCallConfig.thinking,
-    params.modelCallConfig.supportsReasoning
-  );
-
-  if (affordableTokens >= requestedMaxTokens) {
-    logger.info(
-      { modelName: params.modelName, requestedMaxTokens, affordableTokens },
-      'OpenRouter 402 affordable token budget is not smaller than requested maxTokens — skipping affordable retry'
-    );
-    throw err;
-  }
-
-  if (!hasBudgetForAttempt(params.llmDeadline)) {
-    logger.warn(
-      { modelName: params.modelName, requestedMaxTokens, affordableTokens },
-      'Skipping OpenRouter 402 affordable-budget retry — job LLM deadline budget exhausted'
-    );
-    throw err;
-  }
-
-  const retryThinking = clampThinkingForBudget(params.modelCallConfig.thinking, affordableTokens);
-  logger.info(
-    { modelName: params.modelName, requestedMaxTokens, affordableTokens, retryThinking },
-    'Retrying OpenRouter call once within affordable max_tokens budget'
-  );
-  const retryModelResult = params.llmInvoker.getModel({
-    ...params.modelCallConfig,
-    maxTokens: affordableTokens,
-    thinking: retryThinking,
-  });
-
-  try {
-    return await params.llmInvoker.invokeWithRetry({
-      ...baseInvokeOptions,
-      model: retryModelResult.model,
-      expectsRawResponse: retryModelResult.expectsRawResponse,
-    });
-  } catch (retryErr) {
-    const retryUnderlying = retryErr instanceof RetryError ? retryErr.lastError : retryErr;
-    const retryInfo = resolveApiErrorInfo(retryUnderlying);
-    if (retryInfo.category === ApiErrorCategory.CREDIT_EXHAUSTION) {
-      throw retryErr;
-    }
-    if (retryInfo.statusCode === 402) {
-      logger.info(
-        { modelName: params.modelName, affordableTokens },
-        'OpenRouter 402 persisted after affordable-budget retry — demoting to credit exhaustion'
-      );
-      return markAndThrowCreditExhaustion(retryInfo, params.cacheKeyId, params.keyProvenance);
-    }
-    logger.info(
-      {
-        modelName: params.modelName,
-        affordableTokens,
-        retryCategory: retryInfo.category,
-        retryStatus: retryInfo.statusCode,
-      },
-      'Affordable-budget retry failed with non-402 error — demoting turn to credit exhaustion without caching'
-    );
-    throwCreditExhaustion(errorInfo);
-  }
 }
 
 /**
@@ -342,14 +138,13 @@ export async function invokeModelAndClean(
     currentMessage
   );
 
-  // Check reasoning capability (async, cached with 5-min TTL).
-  // Gated on the level being SET (not on it being enabled): ModelFactory's
-  // supportsReasoning gate must also suppress an explicit `off`, so the
-  // capability answer is needed whenever any level is configured.
-  const supportsReasoning =
-    personality.thinking !== undefined
-      ? await checkModelReasoningSupport(personality.model)
-      : undefined;
+  // Check reasoning capability (async, cached with 5-min TTL). Always looked
+  // up: the answer decides the default max_tokens cap when no level is set
+  // (an always-reasoning model the name regex misses must not get the
+  // non-reasoning cap), and ModelFactory's supportsReasoning gate must also
+  // suppress an explicit `off`. The reasoning-param gates downstream key on
+  // `thinking !== undefined`, so an unset level still sends no reasoning params.
+  const supportsReasoning = await checkModelReasoningSupport(personality.model);
 
   // Get model with all LLM sampling parameters (retry config overrides for duplicate detection).
   // This is the only caller that opts into OpenRouter prompt caching: conversation

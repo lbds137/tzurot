@@ -9,7 +9,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { AIProvider } from '@tzurot/common-types/constants/ai';
+import { AIProvider, AI_DEFAULTS } from '@tzurot/common-types/constants/ai';
 import { ApiErrorCategory, ApiErrorType } from '@tzurot/common-types/constants/error';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { HumanMessage, SystemMessage, AIMessage } from '@langchain/core/messages';
@@ -22,6 +22,8 @@ import type { ConversationContext, ModelInvocationOptions } from './Conversation
 import { invokeModelAndClean, type ModelInvocationDeps } from './modelInvocation.js';
 import { ApiError } from '../utils/apiErrorParser.js';
 import { RetryError } from '../utils/retry.js';
+import { isReasoningModel } from '../utils/reasoningModelUtils.js';
+import { checkModelReasoningSupport } from '../redis.js';
 import { contentDigest } from '@tzurot/common-types/utils/logContentPreview';
 
 /** Independent reference digest — not the implementation's own helper. */
@@ -229,6 +231,24 @@ describe('invokeModelAndClean', () => {
     // the caching flag, so dropping it silently disables prompt caching in
     // prod while every mock-return-value test stays green.
     expect(mockGetModel).toHaveBeenCalledWith(expect.objectContaining({ promptCaching: true }));
+  });
+
+  describe('reasoning capability lookup at the getModel seam', () => {
+    it('looks up capability and threads supportsReasoning when thinking is unset on a model the name regex misses', async () => {
+      const modelName = 'z-ai/glm-5.3-flash';
+      // Guard the premise: only the capability lookup can mark this model as reasoning.
+      expect(isReasoningModel(modelName)).toBe(false);
+
+      await invokeModelAndClean(deps, {
+        ...baseOpts,
+        personality: { ...personality, model: modelName, maxTokens: undefined },
+      });
+
+      expect(checkModelReasoningSupport).toHaveBeenCalledWith(modelName);
+      expect(mockGetModel).toHaveBeenCalledWith(
+        expect.objectContaining({ modelName, supportsReasoning: true, thinking: undefined })
+      );
+    });
   });
 
   describe('provider routing opt-out at the getModel seam', () => {
@@ -540,7 +560,18 @@ describe('invokeModelAndClean', () => {
       return new RetryError('LLM invocation failed', 1, err);
     }
 
+    /** A 402 carrying no "can only afford" count (classified QUOTA_EXCEEDED, not CREDIT_EXHAUSTION). */
+    function makeGeneric402(): RetryError {
+      return new RetryError(
+        'LLM invocation failed',
+        1,
+        Object.assign(new Error('402 Payment Required'), { status: 402 })
+      );
+    }
+
     it('retries once with maxTokens: N on OpenRouter 402 when 1024 <= N < requestedMaxTokens', async () => {
+      // Non-reasoning premise: thinking unset on a model that cannot reason.
+      vi.mocked(checkModelReasoningSupport).mockResolvedValueOnce(false);
       const retryModel = { fakeRetryModel: true };
       mockGetModel
         .mockReturnValueOnce({
@@ -575,6 +606,87 @@ describe('invokeModelAndClean', () => {
         expect.objectContaining({ model: retryModel })
       );
       expect(mockMarkCreditExhausted).not.toHaveBeenCalled();
+    });
+
+    it('clamps unset thinking to "off" on a reasoning-capable model when affordable budget (2000) is below the minimal reasoning cap', async () => {
+      mockGetModel.mockReturnValue({
+        model: { fakeModel: true },
+        modelName: 'z-ai/glm-5.3-flash',
+        expectsRawResponse: true,
+      });
+      mockInvokeWithRetry
+        .mockRejectedValueOnce(
+          makeOpenRouter402(2000, AI_DEFAULTS.REASONING_MODEL_MAX_TOKENS.medium)
+        )
+        .mockResolvedValueOnce(new AIMessage('retry output'));
+
+      await invokeModelAndClean(deps, {
+        ...baseOpts,
+        userApiKey: 'test-user-key',
+        personality: {
+          ...personality,
+          model: 'z-ai/glm-5.3-flash',
+          maxTokens: undefined,
+          thinking: undefined,
+        },
+      });
+
+      expect(mockGetModel).toHaveBeenCalledTimes(2);
+      expect(mockGetModel).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ maxTokens: 2000, thinking: 'off' })
+      );
+    });
+
+    it('clamps unset thinking to "low" on a reasoning-capable model when the budget fits low but not medium', async () => {
+      const lowCap = AI_DEFAULTS.REASONING_MODEL_MAX_TOKENS.low;
+      expect(lowCap).toBeLessThan(AI_DEFAULTS.REASONING_MODEL_MAX_TOKENS.medium);
+      mockGetModel.mockReturnValue({
+        model: { fakeModel: true },
+        modelName: 'z-ai/glm-5.3-flash',
+        expectsRawResponse: true,
+      });
+      mockInvokeWithRetry
+        .mockRejectedValueOnce(
+          makeOpenRouter402(lowCap, AI_DEFAULTS.REASONING_MODEL_MAX_TOKENS.medium)
+        )
+        .mockResolvedValueOnce(new AIMessage('retry output'));
+
+      await invokeModelAndClean(deps, {
+        ...baseOpts,
+        userApiKey: 'test-user-key',
+        personality: {
+          ...personality,
+          model: 'z-ai/glm-5.3-flash',
+          maxTokens: undefined,
+          thinking: undefined,
+        },
+      });
+
+      expect(mockGetModel).toHaveBeenCalledTimes(2);
+      expect(mockGetModel).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ maxTokens: lowCap, thinking: 'low' })
+      );
+    });
+
+    it('keeps unset thinking unset on a non-reasoning model when the retry clamps', async () => {
+      vi.mocked(checkModelReasoningSupport).mockResolvedValueOnce(false);
+      mockInvokeWithRetry
+        .mockRejectedValueOnce(makeOpenRouter402(2000, AI_DEFAULTS.MAX_TOKENS))
+        .mockResolvedValueOnce(new AIMessage('retry output'));
+
+      await invokeModelAndClean(deps, {
+        ...baseOpts,
+        userApiKey: 'test-user-key',
+        personality: { ...personality, maxTokens: undefined, thinking: undefined },
+      });
+
+      expect(mockGetModel).toHaveBeenCalledTimes(2);
+      expect(mockGetModel).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ maxTokens: 2000, thinking: undefined })
+      );
     });
 
     it('clamps thinking to "off" when affordable budget (2000) is below minimal reasoning cap', async () => {
@@ -672,7 +784,7 @@ describe('invokeModelAndClean', () => {
     it('demotes to CREDIT_EXHAUSTION and marks creditExhaustionCache when the single retry also fails with 402', async () => {
       mockInvokeWithRetry
         .mockRejectedValueOnce(makeOpenRouter402(2000, 4096))
-        .mockRejectedValueOnce(makeOpenRouter402(1500, 2000));
+        .mockRejectedValueOnce(makeGeneric402());
 
       let caught: unknown;
       try {
@@ -696,6 +808,35 @@ describe('invokeModelAndClean', () => {
       expect(mockMarkCreditExhausted).toHaveBeenCalledWith({ cacheKeyId: 'user:user-1' });
     });
 
+    it('demotes only this turn, without marking creditExhaustionCache, when the retry 402 still reports a usable affordable count', async () => {
+      mockInvokeWithRetry
+        .mockRejectedValueOnce(makeOpenRouter402(2000, 4096))
+        .mockRejectedValueOnce(makeOpenRouter402(1500, 2000));
+
+      let caught: unknown;
+      try {
+        await invokeModelAndClean(deps, {
+          ...baseOpts,
+          userApiKey: 'test-user-key',
+          personality: { ...personality, maxTokens: undefined },
+        });
+      } catch (error) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(ApiError);
+      const apiErr = caught as ApiError;
+      expect(apiErr.info.category).toBe(ApiErrorCategory.CREDIT_EXHAUSTION);
+      expect(apiErr.info.type).toBe(ApiErrorType.PERMANENT);
+      expect(apiErr.info.shouldRetry).toBe(false);
+      expect(mockInvokeWithRetry).toHaveBeenCalledTimes(2);
+      expect(mockMarkCreditExhausted).not.toHaveBeenCalled();
+      expect(mockLoggerInfo).toHaveBeenCalledWith(
+        { modelName: 'gpt-4', affordableTokens: 2000, retryAffordableTokens: 1500 },
+        expect.stringContaining('usable balance')
+      );
+    });
+
     it('propagates a retry 402 already classified as CREDIT_EXHAUSTION unchanged without double-marking', async () => {
       const creditExhaustedRetryErr = makeOpenRouter402(937, 2000);
       mockInvokeWithRetry
@@ -716,6 +857,8 @@ describe('invokeModelAndClean', () => {
     });
 
     it('rethrows unchanged without retrying or marking creditExhaustionCache when affordableTokens >= requestedMaxTokens', async () => {
+      // Non-reasoning premise: thinking unset on a model that cannot reason (4096 cap).
+      vi.mocked(checkModelReasoningSupport).mockResolvedValueOnce(false);
       const err = makeOpenRouter402(5000, 8096);
       mockInvokeWithRetry.mockRejectedValueOnce(err);
 
@@ -837,7 +980,7 @@ describe('invokeModelAndClean', () => {
     it('throws CREDIT_EXHAUSTION without marking creditExhaustionCache for system keyProvenance when retry fails with 402', async () => {
       mockInvokeWithRetry
         .mockRejectedValueOnce(makeOpenRouter402(2000, 4096))
-        .mockRejectedValueOnce(makeOpenRouter402(1500, 2000));
+        .mockRejectedValueOnce(makeGeneric402());
 
       let caught: unknown;
       try {

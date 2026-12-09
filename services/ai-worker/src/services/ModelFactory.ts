@@ -268,6 +268,16 @@ function buildOpenRouterExtraParams(
 }
 
 /**
+ * Whether a model is treated as reasoning-capable: the name matches the
+ * reasoning-model regex or the capability lookup said so, unless the lookup
+ * said it explicitly cannot reason. Shared by `getEffectiveMaxTokens` and the
+ * 402 affordable-budget retry clamp so both read one predicate.
+ */
+export function resolvesAsReasoningModel(modelName: string, supportsReasoning?: boolean): boolean {
+  return supportsReasoning !== false && (isReasoningModel(modelName) || supportsReasoning === true);
+}
+
+/**
  * Calculate effective maxTokens for a model based on explicit config, reasoning
  * capability, and thinking level.
  *
@@ -294,9 +304,7 @@ export function getEffectiveMaxTokens(
     return configMaxTokens;
   }
 
-  const isReasoning =
-    supportsReasoning !== false && (isReasoningModel(modelName) || supportsReasoning === true);
-  if (!isReasoning) {
+  if (!resolvesAsReasoningModel(modelName, supportsReasoning)) {
     return AI_DEFAULTS.MAX_TOKENS;
   }
 
