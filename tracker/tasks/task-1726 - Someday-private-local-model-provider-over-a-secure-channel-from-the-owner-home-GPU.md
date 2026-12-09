@@ -1,0 +1,32 @@
+---
+id: TASK-1726
+title: >-
+  Someday: private local-model provider over a secure channel from the owner
+  home GPU
+status: To Do
+assignee: []
+created_date: '2026-12-09T07:25:33Z'
+labels:
+  - area:ai-worker
+  - size:L
+  - state:owner
+dependencies: []
+priority: low
+ordinal: 1697000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Why: owner wants, someday, to use her local model inside Tzurot, private to her user. Her words (relayed by the Deck session, 2026-12-09): "that would involve a secure channel from my machine to Railway". The model handles one request at a time. No work now; this is the idea and its open choices.
+
+What (engineering sketch, not verified beyond one grep): ModelFactory already takes OpenAI-compatible baseURLs (services/ai-worker/src/services/ModelFactory.ts; the OpenRouter and z.ai paths are in ModelFactory.test.ts). Ollama speaks that API, so on the Tzurot side it is one more provider with a baseURL, gated to the owner user id only, concurrency 1.
+Channel, preferred: Tailscale in the ai-worker container (userspace networking, tagged auth key), tailnet ACLs allowing only that tag to reach one port on the GPU machine. No public exposure.
+Channel, alternative: a home agent that long-polls an authenticated api-gateway endpoint over outbound HTTPS. More Tzurot code, no Railway network change.
+Home side: a small gate that takes the same GPU lock as the Hub chat (~/.local/state/gemma/gpu.lock), so Tzurot turns queue behind evals and workers. Deck Platform owns that side.
+
+Owner question: when the home machine is asleep or busy, fall back to the normal model, or reply local model unavailable?
+Recommendation: local model unavailable (no silent spend or behavior change on the normal path); decide with the owner at design time.
+
+Acceptance: a design doc with the channel choice, the fallback ruling, and the gate contract, before any build.
+<!-- SECTION:DESCRIPTION:END -->
