@@ -5,12 +5,13 @@ title: >-
   at once
 status: To Do
 assignee: []
-created_date: '2026-09-27 21:08'
+created_date: '2026-09-27T21:08:00Z'
+updated_date: '2026-12-09T06:25:18Z'
 labels:
-  - 'area:db'
-  - 'area:bot-client'
-  - 'size:L'
-  - 'state:ready'
+  - area:db
+  - area:bot-client
+  - size:L
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 1130000
@@ -27,3 +28,11 @@ OWNER RULING 2026-09-27 (~17:30, relayed by the Spacebar fork session, confirmed
 
 Acceptance: design doc merged with the store inventory, the (platform, platform id) identity model, the link/proof flow and the pre-link merge path; rollout phases filed as tasks.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Note 2026-12-09 (owner, relayed by the Deck session): launch link. Lila ties this to the formal Machloket launch, so it sits beside the Machloket Server launch-readiness list (machloket-server TASK-382 to TASK-386), the same way TASK-1639 does. Priority unchanged.
+
+Note 2026-12-09 (owner, relayed): identity model stays open to a non-chat source. The (platform, platform id) identity should admit a third source, a web login with its own auth, as a peer of Discord and Machloket rather than a special case. The auth method is a later owner decision.
+<!-- SECTION:NOTES:END -->
