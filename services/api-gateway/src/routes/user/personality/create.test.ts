@@ -4,6 +4,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
+import type { CacheInvalidationService } from '@tzurot/cache-invalidation';
 import {
   createMockPrisma,
   createMockPersonality,
@@ -575,6 +576,65 @@ describe('POST /api/user/personality (create)', () => {
           }),
         })
       );
+    });
+  });
+
+  describe('public cache invalidation', () => {
+    const validBody = {
+      name: 'New Character',
+      slug: 'new-char',
+      characterInfo: 'A new character',
+      personalityTraits: 'Friendly, kind',
+    };
+
+    /** Handler with a cache-invalidation stub merged over the standard resolvers. */
+    const buildHandler = (
+      invalidateAll: ReturnType<typeof vi.fn>
+    ): ReturnType<typeof asRouteHandler> =>
+      asRouteHandler(
+        handleCreatePersonality({
+          ...stubRouteResolvers(),
+          prisma: mockPrisma as unknown as PrismaClient,
+          cacheInvalidationService: {
+            invalidateAll,
+          } as unknown as CacheInvalidationService,
+        })
+      );
+
+    it('invalidates the cache once when a public personality is created', async () => {
+      mockPrisma.personality.create.mockResolvedValue(createMockPersonality({ isPublic: true }));
+      const invalidateAll = vi.fn().mockResolvedValue(undefined);
+      const handler = buildHandler(invalidateAll);
+      const { req, res } = createMockReqRes({ ...validBody, isPublic: true });
+
+      await handler(req, res);
+
+      expect(invalidateAll).toHaveBeenCalledTimes(1);
+      expect(res.status).toHaveBeenCalledWith(201);
+    });
+
+    it('does not invalidate the cache when the personality is private', async () => {
+      mockPrisma.personality.create.mockResolvedValue(createMockPersonality({ isPublic: false }));
+      const invalidateAll = vi.fn().mockResolvedValue(undefined);
+      const handler = buildHandler(invalidateAll);
+      const { req, res } = createMockReqRes({ ...validBody, isPublic: false });
+
+      await handler(req, res);
+
+      expect(invalidateAll).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(201);
+    });
+
+    it('still returns 201 when invalidateAll rejects', async () => {
+      mockPrisma.personality.create.mockResolvedValue(createMockPersonality({ isPublic: true }));
+      const invalidateAll = vi.fn().mockRejectedValue(new Error('redis down'));
+      const handler = buildHandler(invalidateAll);
+      const { req, res } = createMockReqRes({ ...validBody, isPublic: true });
+
+      await handler(req, res);
+
+      expect(invalidateAll).toHaveBeenCalledTimes(1);
+      expect(res.status).toHaveBeenCalledWith(201);
     });
   });
 });
