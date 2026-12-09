@@ -117,7 +117,7 @@ export function encryptApiKey(plaintext: string): EncryptedData {
  */
 export function encryptWithKey(plaintext: string, key: Buffer): EncryptedData {
   const iv = crypto.randomBytes(IV_LENGTH);
-  const cipher = crypto.createCipheriv(ALGORITHM, key, iv);
+  const cipher = crypto.createCipheriv(ALGORITHM, key, iv, { authTagLength: TAG_LENGTH });
 
   let encrypted = cipher.update(plaintext, 'utf8', 'hex');
   encrypted += cipher.final('hex');
@@ -188,7 +188,9 @@ function decryptWithFallbacks(
  * sweeps). Throws on auth failure, which doubles as "not this key".
  */
 export function decryptWithKey(encrypted: EncryptedData, key: Buffer): string {
-  const decipher = crypto.createDecipheriv(ALGORITHM, key, Buffer.from(encrypted.iv, 'hex'));
+  const decipher = crypto.createDecipheriv(ALGORITHM, key, Buffer.from(encrypted.iv, 'hex'), {
+    authTagLength: TAG_LENGTH,
+  });
   decipher.setAuthTag(Buffer.from(encrypted.tag, 'hex'));
 
   let decrypted = decipher.update(encrypted.content, 'hex', 'utf8');
