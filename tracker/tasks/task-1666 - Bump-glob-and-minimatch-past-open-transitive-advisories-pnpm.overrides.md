@@ -1,9 +1,11 @@
 ---
 id: TASK-1666
 title: Bump glob and minimatch past open transitive advisories (pnpm.overrides)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-05T03:04:38Z'
+updated_date: '2026-12-09T17:35:13Z'
 labels:
   - area:deps
   - size:S
