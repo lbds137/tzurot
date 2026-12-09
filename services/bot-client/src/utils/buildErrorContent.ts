@@ -88,10 +88,10 @@ export function buildErrorContent(result: LLMGenerationResult): string {
  * Deliveries with no footer (a plain-reply fallback) keep the
  * `buildErrorContent` text. The ref reaches the `Failed:` footer through the failure
  * metadata (`resultMetadataPassthrough.ts`, rendered by `responseFooter.ts`). Both
- * persistence paths (MessageHandler and
- * SlotDeliveryService) run `stripErrorSpoiler` before saving, so the saved error
- * turn carries neither the spoiler nor the ref. A bot-client grep of the spoiler
- * and `ref:` literals finds no reader that compares the two (other services not swept).
+ * persistence paths (MessageHandler and SlotDeliveryService) run `stripErrorSpoiler`
+ * before saving. That regex matches only the first spoiler, so when the personality's
+ * own message carries a spoiler, the ref spoiler may remain in the saved turn. Not
+ * verified beyond that case; the fix is filed as a task.
  */
 export function stripFooterCarriedSpoiler(content: string, result: LLMGenerationResult): string {
   const info = result.errorInfo;
