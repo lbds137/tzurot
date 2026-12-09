@@ -95,6 +95,7 @@ import {
 import {
   createChatModel,
   getEffectiveMaxTokens,
+  resolvesAsReasoningModel,
   isZaiSupportedParam,
   ZAI_PARAM_DISPOSITIONS,
   type ModelConfig,
@@ -1096,6 +1097,20 @@ describe('ModelFactory', () => {
 
       const callArgs = mockChatOpenAI.mock.calls[0]?.[0] as { maxTokens?: number };
       expect(callArgs?.maxTokens).toBe(4096);
+    });
+
+    it('lets the catalog explicit supportsReasoning=false beat a name-regex match (precedence pin)', () => {
+      // The regex says reasoning; the catalog says it cannot. The catalog's explicit
+      // `false` wins — the same precedence as the reasoning-param strip
+      // (`supportsReasoning === false` branch in buildModelKwargs).
+      mockIsReasoningModel.mockReturnValue(true);
+      const modelName = 'deepseek/deepseek-r1';
+
+      expect(resolvesAsReasoningModel(modelName, false)).toBe(false);
+      expect(getEffectiveMaxTokens(modelName, undefined, 'high', false)).toBe(4096);
+      // Control: with no catalog answer the same name resolves as reasoning and scales.
+      expect(resolvesAsReasoningModel(modelName, undefined)).toBe(true);
+      expect(getEffectiveMaxTokens(modelName, undefined, 'high', undefined)).toBe(32768);
     });
 
     it('should use the standard limit when thinking is off', () => {

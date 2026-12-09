@@ -113,9 +113,9 @@ function throwCreditExhaustion(errorInfo: ApiErrorInfo): never {
  * `CREDIT_EXHAUSTION` `ApiError` so `quotaFallbackRunner` rescues Turn 1 onto
  * the free default and `AuthStep` demotes Turn 2+.
  *
- * Gates cache writes on `keyProvenance === 'user' && cacheKeyId !== SYSTEM_CACHE_KEY_ID`
- * so a single request's failed retry does not poison shared `'system'` guest
- * traffic.
+ * Gates cache writes on `keyProvenance === 'user' && cacheKeyId.length > 0 &&
+ * cacheKeyId !== SYSTEM_CACHE_KEY_ID` so a single request's failed retry does not
+ * poison shared `'system'` guest traffic.
  */
 async function markAndThrowCreditExhaustion(
   errorInfo: ApiErrorInfo,
