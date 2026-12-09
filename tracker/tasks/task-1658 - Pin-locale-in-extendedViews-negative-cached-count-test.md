@@ -1,9 +1,11 @@
 ---
 id: TASK-1658
 title: Pin locale in extendedViews negative-cached-count test
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-04T18:52:56Z'
+updated_date: '2026-12-09T01:20:27Z'
 labels:
   - area:bot-client
   - size:S
