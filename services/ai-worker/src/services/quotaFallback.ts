@@ -531,8 +531,9 @@ export async function selectQuotaFallbackTarget(options: {
  * for a different model. The one exception is `contextWindowTokens`: it is the
  * input-token budget, not a sampling knob, and the floor/retarget configs are
  * synthesized with only {model, provider}. Clearing it would leave the window
- * undefined, so the preset's window is kept unless the target config sets a
- * finite number > 0; the resolver clamps it to the new model.
+ * undefined, so the preset's window is kept (capped at
+ * AI_DEFAULTS.CONTEXT_WINDOW_TOKENS) unless the target config sets a finite
+ * number > 0; the resolver then clamps it to the new model.
  *
  * The provider rewrite is load-bearing: a personality auto-promoted to
  * z.ai-direct carries provider='zai-coding', and a model string is only

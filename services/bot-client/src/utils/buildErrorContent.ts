@@ -89,7 +89,8 @@ export function buildErrorContent(result: LLMGenerationResult): string {
  * `buildErrorContent` text. Deliberate asymmetry: the strip runs on the
  * webhook send only, so any persistence that records the error content keeps
  * the `||*(error: <category>; ref: <id>)*||` spoiler while the live message
- * moves the ref into the `Failed:` footer — no current reader compares the two.
+ * moves the ref into the `Failed:` footer. A bot-client grep of the spoiler and
+ * `ref:` literals finds no reader that compares the two (other services not swept).
  */
 export function stripFooterCarriedSpoiler(content: string, result: LLMGenerationResult): string {
   const info = result.errorInfo;

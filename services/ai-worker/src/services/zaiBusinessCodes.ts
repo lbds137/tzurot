@@ -257,7 +257,7 @@ function classifyCode(code: number): ZaiBusinessClass | null {
   return null;
 }
 
-/** Shape of a failure's business `code`, for the unclassified-failure log only. */
+/** Shape of a failure's business `code`, for the failure logs (unclassified and account-problem). */
 type ZaiCodeKind = 'four-digit' | 'other-string' | 'other-number' | 'other' | 'none';
 
 function codeShape(value: unknown): Exclude<ZaiCodeKind, 'none'> {
@@ -286,7 +286,7 @@ function firstLinkCode(link: Record<string, unknown>): unknown {
  * What the walked chain exposes for the unclassified-failure log: the first
  * numeric HTTP `status` on any link, and the shape of the first defined `code`
  * (see firstLinkCode) on any link. Same walk as classifyZaiBusinessError.
- * Returns shapes only, never the values.
+ * Returns the numeric HTTP status and the shape of the business code, never the code's value.
  */
 function describeFailureChain(error: unknown): {
   status: number | undefined;
