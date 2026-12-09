@@ -1,0 +1,126 @@
+
+Attention:
+Turborepo now collects completely anonymous telemetry regarding usage.
+This information is used to shape the Turborepo roadmap and prioritize features.
+You can learn more, including how to opt-out if you'd not like to participate in this anonymous program, by visiting the following URL:
+https://turborepo.dev/docs/telemetry
+
+
+   • Packages in scope: @tzurot/ai-worker, @tzurot/api-gateway, @tzurot/bot-client, @tzurot/cache-invalidation, @tzurot/clients, @tzurot/common-types, @tzurot/config-resolver, @tzurot/conversation-history, @tzurot/e2e, @tzurot/embeddings, @tzurot/identity, @tzurot/scripts, @tzurot/test-factories, @tzurot/test-utils, @tzurot/tooling, @tzurot/website
+   • Running build in 16 packages
+   • Remote caching disabled
+
+@tzurot/website:build: cache miss, executing 4cbe1f2907e0e95e
+@tzurot/test-utils:build: cache miss, executing 1259ce5e95c9b13f
+@tzurot/website:build: 
+@tzurot/website:build: > @tzurot/website@3.0.0-beta.257 build /home/user/tzurot/services/website
+@tzurot/website:build: > astro build
+@tzurot/website:build: 
+@tzurot/test-utils:build: 
+@tzurot/test-utils:build: > @tzurot/test-utils@3.0.0-beta.257 build /home/user/tzurot/packages/test-utils
+@tzurot/test-utils:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/test-utils:build: 
+@tzurot/common-types:build: cache miss, executing 2241602f0a1be718
+@tzurot/common-types:build: 
+@tzurot/common-types:build: > @tzurot/common-types@3.0.0-beta.257 build /home/user/tzurot/packages/common-types
+@tzurot/common-types:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/common-types:build: 
+@tzurot/website:build: [2m20:39:35[22m [34m[content][39m Syncing content
+@tzurot/website:build: [2m20:39:35[22m [34m[content][39m Synced content
+@tzurot/website:build: [2m20:39:35[22m [34m[types][39m Generated [2m776ms[22m
+@tzurot/website:build: [2m20:39:35[22m [34m[build][39m output: [34m"static"[39m
+@tzurot/website:build: [2m20:39:35[22m [34m[build][39m mode: [34m"static"[39m
+@tzurot/website:build: [2m20:39:35[22m [34m[build][39m directory: [34m/home/user/tzurot/services/website/dist/[39m
+@tzurot/website:build: [2m20:39:35[22m [34m[build][39m Collecting build info...
+@tzurot/website:build: [2m20:39:35[22m [34m[build][39m [32m✓ Completed in 816ms.[39m
+@tzurot/website:build: [2m20:39:35[22m [34m[build][39m Building static entrypoints...
+@tzurot/website:build: [2m20:39:35[22m [34m[vite][39m [32m✓ built in 353ms[39m
+@tzurot/website:build: [2m20:39:35[22m [34m[vite][39m [32m✓ built in 21ms[39m
+@tzurot/website:build: [2m20:39:35[22m [34m[build][39m Rearranging server assets...
+@tzurot/website:build: 
+@tzurot/website:build: [42m[30m generating static routes [39m[49m
+@tzurot/website:build: [2m20:39:35[22m   [34m├─[39m [2m/404.html[22m [2m(+15ms)[22m 
+@tzurot/website:build: [2m20:39:35[22m   [34m├─[39m [2m/docs/commands/index.html[22m [2m(+48ms)[22m 
+@tzurot/website:build: [2m20:39:35[22m   [34m├─[39m [2m/docs/getting-started/index.html[22m [2m(+12ms)[22m 
+@tzurot/website:build: [2m20:39:35[22m   [34m├─[39m [2m/docs/index.html[22m [2m(+3ms)[22m 
+@tzurot/website:build: [2m20:39:35[22m   [34m├─[39m [2m/privacy/index.html[22m [2m(+41ms)[22m 
+@tzurot/website:build: [2m20:39:35[22m   [34m├─[39m [2m/robots.txt[22m [2m(+45ms)[22m 
+@tzurot/website:build: [2m20:39:35[22m   [34m├─[39m [2m/terms/index.html[22m [2m(+8ms)[22m 
+@tzurot/website:build: [2m20:39:35[22m   [34m├─[39m [2m/index.html[22m [2m(+3ms)[22m 
+@tzurot/website:build: [2m20:39:35[22m [32m✓ Completed in 188ms.
+@tzurot/website:build: [39m
+@tzurot/website:build: [42m[30m generating optimized images [39m[49m
+@tzurot/website:build: [2m20:39:35[22m [34m[vite][39m [32m✓ built in 23ms[39m
+@tzurot/website:build: [2m20:39:35[22m   [32m▶[39m /_astro/tzurot-logo.1TfQ39y1_Z1L7rDE.jpeg [2m(before: 114kB, after: 27kB)[22m [2m(+91ms)[22m [2m(1/7)[22m
+@tzurot/website:build: [2m20:39:35[22m   [32m▶[39m /_astro/tzurot-logo.1TfQ39y1_D0Go4.webp [2m(before: 114kB, after: 1kB)[22m [2m(+36ms)[22m [2m(2/7)[22m
+@tzurot/website:build: [2m20:39:35[22m   [32m▶[39m /_astro/tzurot-logo.1TfQ39y1_18nGQh.webp [2m(before: 114kB, after: 5kB)[22m [2m(+20ms)[22m [2m(3/7)[22m
+@tzurot/website:build: [2m20:39:35[22m   [32m▶[39m /_astro/tzurot-banner.DV0TVmzh_Z1NlSHk.webp [2m(before: 185kB, after: 41kB)[22m [2m(+151ms)[22m [2m(4/7)[22m
+@tzurot/website:build: [2m20:39:35[22m   [32m▶[39m /_astro/tzurot-logo.1TfQ39y1_1YPyc1.webp [2m(before: 114kB, after: 12kB)[22m [2m(+59ms)[22m [2m(5/7)[22m
+@tzurot/website:build: [2m20:39:36[22m   [32m▶[39m /_astro/tzurot-banner.DV0TVmzh_Zn0A0h.webp [2m(before: 185kB, after: 67kB)[22m [2m(+138ms)[22m [2m(6/7)[22m
+@tzurot/website:build: [2m20:39:36[22m   [32m▶[39m /_astro/tzurot-banner.DV0TVmzh_ZQEXNH.webp [2m(before: 185kB, after: 116kB)[22m [2m(+213ms)[22m [2m(7/7)[22m
+@tzurot/website:build: [2m20:39:36[22m [32m✓ Completed in 503ms.
+@tzurot/website:build: [39m
+@tzurot/website:build: [2m20:39:36[22m [34m[build][39m [32m✓ Completed in 1.12s.[39m
+@tzurot/website:build: [2m20:39:36[22m [34m[@astrojs/sitemap][39m `sitemap-index.xml` created at `dist`
+@tzurot/website:build: [2m20:39:36[22m [34m[build][39m 7 page(s) built in [1m1.94s[22m
+@tzurot/website:build: [2m20:39:36[22m [34m[build][39m [1mComplete![22m
+@tzurot/embeddings:build: cache miss, executing 0e37d4b20b8f7bee
+@tzurot/test-factories:build: cache miss, executing 06be5586ce95a733
+@tzurot/config-resolver:build: cache miss, executing 74f57de8c1287f1e
+@tzurot/clients:build: cache miss, executing d92866c0dd0ceb1d
+@tzurot/conversation-history:build: cache miss, executing 7ae0d86bbc100b4a
+@tzurot/cache-invalidation:build: cache miss, executing af1dd4679e2fb0f4
+@tzurot/identity:build: cache miss, executing 7f2a441e16c2074c
+@tzurot/embeddings:build: 
+@tzurot/embeddings:build: > @tzurot/embeddings@3.0.0-beta.257 build /home/user/tzurot/packages/embeddings
+@tzurot/embeddings:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/embeddings:build: 
+@tzurot/conversation-history:build: 
+@tzurot/conversation-history:build: > @tzurot/conversation-history@3.0.0-beta.257 build /home/user/tzurot/packages/conversation-history
+@tzurot/conversation-history:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/conversation-history:build: 
+@tzurot/config-resolver:build: 
+@tzurot/config-resolver:build: > @tzurot/config-resolver@3.0.0-beta.257 build /home/user/tzurot/packages/config-resolver
+@tzurot/config-resolver:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/config-resolver:build: 
+@tzurot/test-factories:build: 
+@tzurot/test-factories:build: > @tzurot/test-factories@3.0.0-beta.257 build /home/user/tzurot/packages/test-factories
+@tzurot/test-factories:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/test-factories:build: 
+@tzurot/cache-invalidation:build: 
+@tzurot/cache-invalidation:build: > @tzurot/cache-invalidation@3.0.0-beta.257 build /home/user/tzurot/packages/cache-invalidation
+@tzurot/cache-invalidation:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/cache-invalidation:build: 
+@tzurot/clients:build: 
+@tzurot/clients:build: > @tzurot/clients@3.0.0-beta.257 build /home/user/tzurot/packages/clients
+@tzurot/clients:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/clients:build: 
+@tzurot/identity:build: 
+@tzurot/identity:build: > @tzurot/identity@3.0.0-beta.257 build /home/user/tzurot/packages/identity
+@tzurot/identity:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/identity:build: 
+@tzurot/ai-worker:build: cache miss, executing 6b4aa9790b2938a1
+@tzurot/ai-worker:build: 
+@tzurot/ai-worker:build: > @tzurot/ai-worker@3.0.0-beta.257 build /home/user/tzurot/services/ai-worker
+@tzurot/ai-worker:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/ai-worker:build: 
+@tzurot/bot-client:build: cache miss, executing f6e3bc2542a79593
+@tzurot/tooling:build: cache miss, executing 85a0fdb28a348edd
+@tzurot/api-gateway:build: cache miss, executing d73df3077ea9271f
+@tzurot/bot-client:build: 
+@tzurot/bot-client:build: > @tzurot/bot-client@3.0.0-beta.257 build /home/user/tzurot/services/bot-client
+@tzurot/bot-client:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/bot-client:build: 
+@tzurot/api-gateway:build: 
+@tzurot/api-gateway:build: > @tzurot/api-gateway@3.0.0-beta.257 build /home/user/tzurot/services/api-gateway
+@tzurot/api-gateway:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/api-gateway:build: 
+@tzurot/tooling:build: 
+@tzurot/tooling:build: > @tzurot/tooling@3.0.0-beta.257 build /home/user/tzurot/packages/tooling
+@tzurot/tooling:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/tooling:build: 
+
+ Tasks:    14 successful, 14 total
+Cached:    0 cached, 14 total
+  Time:    25.45s 
+
