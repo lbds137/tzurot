@@ -89,9 +89,10 @@ export function buildErrorContent(result: LLMGenerationResult): string {
  * `buildErrorContent` text. The ref reaches the `Failed:` footer through the failure
  * metadata (`resultMetadataPassthrough.ts`, rendered by `responseFooter.ts`). Both
  * persistence paths (MessageHandler and SlotDeliveryService) run `stripErrorSpoiler`
- * before saving. That regex matches only the first spoiler, so when the personality's
- * own message carries a spoiler, the ref spoiler may remain in the saved turn. Not
- * verified beyond that case; the fix is filed as a task.
+ * before saving. That regex matches only the first `||*(...)*||`-shaped token. When the
+ * personality's own error text contains such a token, that token is stripped instead,
+ * and the ref spoiler remains in the saved turn. Not verified beyond that case; the
+ * first-match fix is TASK-1733.
  */
 export function stripFooterCarriedSpoiler(content: string, result: LLMGenerationResult): string {
   const info = result.errorInfo;
