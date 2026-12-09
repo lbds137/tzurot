@@ -1,9 +1,10 @@
 ---
 id: TASK-1706
 title: User personality create skips cache invalidation on public creation
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-06T23:52:10Z'
+updated_date: '2026-12-09T18:11:24Z'
 labels:
   - area:api-gateway
   - size:S
