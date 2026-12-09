@@ -19,9 +19,9 @@
  * classified so its no-reaction is explicit (one debug line), not an
  * unknown-code accident.
  *
- * Every candidate business code a link carries (its `code`, its `error.code`,
- * and `"code":` tokens in its message) is collected per link, and only
- * exactly four-digit candidates count. The account-problem class is read only
+ * Each link's candidate business codes are its structured fields (`code`,
+ * `error.code`), or, only when it has neither, `"code":` tokens in its message
+ * text; only exactly four-digit candidates count. The account-problem class is read only
  * from a structured field (`code` or `error.code`), never from message or string
  * text: its kill switch has no TTL, so it must not trip on text that could embed
  * an unrelated body. The most severe class wins within a link and across the
@@ -107,9 +107,10 @@ interface LinkCodeCandidate {
 }
 
 /**
- * Candidate codes per link. Sources read: `code`, `error.code` (both
- * `fromField: true`), and message `"code":` tokens when the link is an Error or
- * a string (`fromField: false`). Only exactly four-digit candidates are kept.
+ * Candidate codes per link. Structured fields (`code`, `error.code`, both
+ * `fromField: true`) are read first; message `"code":` tokens (`fromField:
+ * false`; an Error's message, or a string link) only when the link has no
+ * structured four-digit code. Only exactly four-digit candidates are kept.
  * Precedence and the field-only account-problem rule: see classifyLink. These
  * reads apply to any object link, so the classifier assumes it is only called
  * on z.ai free-tier failures (a non-z.ai 4-digit numeric `code` would be read).
@@ -131,8 +132,10 @@ function codesOfLink(link: unknown): LinkCodeCandidate[] {
   if (nested !== null) {
     candidates.push({ code: nested, fromField: true });
   }
-  const messageCodes = link instanceof Error ? codesFromMessage(link.message) : [];
-  return [...candidates, ...messageCodes];
+  if (candidates.length > 0) {
+    return candidates;
+  }
+  return link instanceof Error ? codesFromMessage(link.message) : [];
 }
 
 /**
@@ -203,7 +206,7 @@ function classifyLink(link: unknown): ZaiBusinessClass | null {
  * Classify a z.ai failure by its business code. Walks the wrapper chain
  * outermost first (RetryError.lastError, else Error.cause), at most
  * MAX_UNWRAP_HOPS links; that hop cap also bounds a cyclic `cause` chain. Each
- * link yields its candidate codes field-first (see codesOfLink), and the most
+ * link yields its field codes, else its message tokens (see codesOfLink), and the most
  * severe class among them is that link's class (see classifyLink). Every link
  * is read, and the highest-ranked class found wins: account-problem >
  * window-exhausted > busy > content-refused (CLASS_RANK). The same
