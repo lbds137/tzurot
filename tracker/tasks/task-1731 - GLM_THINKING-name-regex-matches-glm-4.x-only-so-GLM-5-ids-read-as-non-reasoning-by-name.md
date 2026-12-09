@@ -1,0 +1,24 @@
+---
+id: TASK-1731
+title: >-
+  GLM_THINKING name regex matches glm-4.x only, so GLM 5 ids read as
+  non-reasoning by name
+status: To Do
+assignee: []
+created_date: '2026-12-09T17:39:41Z'
+labels:
+  - area:ai-worker
+  - size:S
+  - state:ready
+dependencies: []
+priority: low
+ordinal: 1702000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Why: reasoningModelUtils.ts GLM_THINKING is /glm-4\.[5-9]|glm-4\.[1-9][0-9]/i, while modelCapabilityPatterns.ts already treats glm-5 as reasoning. Today the gap is masked: resolvesAsReasoningModel (ModelFactory.ts) ORs in the capability answer, and the only other caller is the isReasoningModel field of the LLMInvoker.ts dynamic-timeout log line, which reports false for glm-5.3-flash and glm-5.4. Found while measuring TASK-1717.
+What: extend GLM_THINKING to glm-5 (one shape shared with modelCapabilityPatterns if practical) and add a detectReasoningModelType test for glm-5.3-flash and z-ai/glm-5.4.
+Acceptance: isReasoningModel returns true for GLM 5 ids; test red on the old regex.
+<!-- SECTION:DESCRIPTION:END -->
