@@ -151,12 +151,21 @@ export const handleCreateGlobalPersonality = (deps: RouteDeps): RequestHandler =
     // (see PersonalityService.loadPersonality → loadGlobalDefaultConfig). A
     // per-personality preset pin is an opt-in override, not a creation-time
     // snapshot — see the "Preset cascade standardization" backlog epic.
-    // A public create invalidates so other users' bot-client caches see it.
-    // Failure to invalidate is logged and does not fail the create.
+    // Every create invalidates, public or private, matching the user create
+    // route: bot-client negative-caches lookup misses for 60s, so a skipped
+    // invalidation hides the new character for that window — from other users
+    // when public, and from the creator's own lookups either way. Failure to
+    // invalidate is logged and does not fail the create.
     await tryInvalidateCache(
-      cacheInvalidationService !== undefined && validated.isPublic === true
-        ? async () => cacheInvalidationService.invalidateAll()
-        : undefined,
+      cacheInvalidationService === undefined
+        ? undefined
+        : async () => {
+            await cacheInvalidationService.invalidateAll();
+            logger.info(
+              { personalityId: personality.id },
+              'Invalidated personality cache after create'
+            );
+          },
       { personalityId: personality.id }
     );
 

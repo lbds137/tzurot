@@ -159,7 +159,7 @@ export const handleCreatePersonality = (deps: RouteDeps): RequestHandler => {
     // the create.
     await tryInvalidateCache(
       cacheInvalidationService !== undefined
-        ? async () => cacheInvalidationService.invalidateAll()
+        ? () => cacheInvalidationService.invalidateAll()
         : undefined,
       { personalityId: personality.id }
     );
