@@ -5,8 +5,10 @@ name: Claude Code Review
 # against the default branch's copy), so that PR gets no review and a red check:
 # it is merged by hand. The automerge job below merges the owner's non-draft PRs
 # whose base is not main (Tzurot's feature PRs go to develop) once the review
-# passes and every other check is green, and Dependabot's PRs (which get no
-# review) once every other check is green.
+# passes and every other check is green. Dependabot's PRs (which get no review)
+# are merged by dependabot-automerge.yml instead: on a `pull_request` run GitHub
+# force-downgrades GITHUB_TOKEN to read-only for Dependabot, so an automerge arm
+# in this workflow could never merge them.
 
 on:
   pull_request:
@@ -179,7 +181,7 @@ jobs:
             jq -r --arg since "$1" '
               [.[][] | select(.user.login == "claude[bot]" and .created_at >= $since)]
               | sort_by(.created_at) | .[]
-              | .body | gsub("\r|\\*|`"; "") | split("\n") | map(select(test("\\S"))) | last // ""' <<< "$comments"
+              | .body | split("\n") | map(select(test("\\S"))) | (last // "") | gsub("^[*`]+|[*`]+$"; "")' <<< "$comments"
           }
           all=$(lasts "")
           fresh=$(lasts "$SINCE")
@@ -234,19 +236,17 @@ jobs:
   # job here: automerge lands only on develop, never the default branch, so no
   # push-triggered workflow needs restarting.
   #
-  # A Dependabot PR skips the review, so this job merges it on green checks alone (its action
-  # pin bumps to this file included: Dependabot only rewrites `uses:` versions). It also
-  # requires Dependabot to have triggered the run (github.actor keeps the original actor on a
-  # re-run): if anyone else pushes to its branch, the PR waits for a hand merge. !cancelled()
-  # replaces the implicit success() that would skip this job behind a skipped review.
+  # !cancelled() replaces the implicit success() this job would inherit behind the
+  # claude-review job, which skips for Dependabot PRs. Dependabot automerge itself lives in
+  # dependabot-automerge.yml — a `pull_request_target` workflow, since a `pull_request` run's
+  # GITHUB_TOKEN is force-downgraded to read-only for Dependabot regardless of the
+  # permissions block. This job merges owner-review PRs only.
   automerge:
     needs: claude-review
     if: >-
-      github.event.pull_request.draft == false && github.event.pull_request.base.ref != 'main' && !cancelled() && (
-        (github.event.pull_request.user.login == github.repository_owner &&
-         needs.claude-review.result == 'success') ||
-        (github.event.pull_request.user.login == 'dependabot[bot]' &&
-         github.actor == 'dependabot[bot]' && needs.claude-review.result == 'skipped'))
+      github.event.pull_request.draft == false && github.event.pull_request.base.ref != 'main' && !cancelled() &&
+      github.event.pull_request.user.login == github.repository_owner &&
+      needs.claude-review.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 50
     permissions:
@@ -276,9 +276,9 @@ jobs:
           #  - legacy commit statuses (with none, the combined state reads "pending").
           # Every pull_request workflow is triggered by the same event, so their runs appear
           # together; the 30 s head start and the rule that something besides the review must
-          # be listed keep a Dependabot PR (whose review is skipped at once) from merging on an
-          # empty list before they do. The rule counts any workflow, so a repo whose only other
-          # workflow is a trivial one still merges on it: CI coverage is the repo's job.
+          # be listed keep this job from merging on an empty list before they do. The rule
+          # counts any workflow, so a repo whose only other workflow is a trivial one still
+          # merges on it: CI coverage is the repo's job.
           own=$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .workflow_id)
           sleep 30
           for _ in $(seq 80); do
@@ -305,9 +305,16 @@ jobs:
           exit 1
       - name: Merge
         # --match-head-commit refuses if anything was pushed after the reviewed commit. The job's
-        # `if` read draft when the run started, and the wait above can take 40 minutes.
+        # `if` read draft and base when the run started, and the wait above can take 40 minutes,
+        # so both are re-read here: a retarget to main mid-wait is the release-PR path, which
+        # never auto-merges.
         run: |
-          draft=$(gh pr view "$PR" --repo "$REPO" --json isDraft --jq .isDraft)
+          pr=$(gh pr view "$PR" --repo "$REPO" --json isDraft,baseRefName)
+          base=$(jq -r .baseRefName <<< "$pr")
+          if [ "$base" = main ]; then
+            echo "::error::Not merging; the base is now 'main'. A base retarget mid-wait is the release-PR path, which never auto-merges."; exit 1
+          fi
+          draft=$(jq -r .isDraft <<< "$pr")
           if [ "$draft" != false ]; then
             echo "::error::Not merging; the PR's draft state reads '$draft'. Mark it ready to start a new run."; exit 1
           fi
