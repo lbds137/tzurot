@@ -30,9 +30,10 @@ const DEFAULT_ERROR =
  * personality message on its own line on the personality branch, and is the
  * whole reply when the referenceId is missing.
  *
- * Example with placeholder:
+ * Example with placeholder (formatPersonalityErrorMessage appends the ref spoiler;
+ * the placeholder stays in the text):
  *   Input: "Oops! Something went wrong ||*(an error has occurred)*||"
- *   Output: "Oops! Something went wrong ||*(error: quota exceeded; ref: m5abc123)*||"
+ *   Output: "Oops! Something went wrong ||*(an error has occurred)*|| ||*(error: quota exceeded; ref: m5abc123)*||"
  *
  * Example without placeholder:
  *   Input: "I'm having trouble thinking right now..."
