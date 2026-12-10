@@ -3,10 +3,11 @@ id: TASK-1722
 title: >-
   Add automerge workflow for PRs into develop (VERDICT contract for
   claude-review)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot
 created_date: '2026-12-09T01:56:17Z'
-updated_date: '2026-12-09T02:20:25Z'
+updated_date: '2026-12-10T17:06:32Z'
 labels:
   - area:ci
   - size:M
