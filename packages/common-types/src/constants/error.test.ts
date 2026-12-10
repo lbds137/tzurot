@@ -357,6 +357,16 @@ describe('stripErrorSpoiler', () => {
     const input = 'Oops! ||*(error: quota exceeded — "402 Payment Required"; ref: abc123)*||';
     expect(stripErrorSpoiler(input)).toBe('Oops!');
   });
+
+  it('should remove every error spoiler, not only the first', () => {
+    const input =
+      'Oops ||*(error: timeout; ref: first111)*|| and more ||*(error: quota exceeded; ref: second222)*||';
+    const result = stripErrorSpoiler(input);
+    expect(result).toBe('Oops  and more');
+    expect(result).not.toContain('first111');
+    expect(result).not.toContain('second222');
+    expect(result).not.toContain('ref:');
+  });
 });
 
 describe('isTransientNetworkError', () => {

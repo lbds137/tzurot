@@ -506,7 +506,7 @@ export function isTransientError(category: ApiErrorCategory): boolean {
  * Note: Character class excludes | and ) to prevent ReDoS on nested ||*( sequences
  * Length limited to 500 chars (matches MAX_ERROR_MESSAGE_LENGTH) for additional safety
  */
-const ERROR_SPOILER_PATTERN = /\|\|\*\(([^)|]{1,500})\)\*\|\|/;
+const ERROR_SPOILER_PATTERN = /\|\|\*\(([^)|]{1,500})\)\*\|\|/g;
 
 /**
  * Format error details for Discord spoiler tags
@@ -543,8 +543,10 @@ export function formatPersonalityErrorMessage(
 /**
  * Strip error spoiler from message for conversation history
  *
- * Removes the first error spoiler (||*(error details)*||) found anywhere in the message
+ * Removes EVERY error spoiler (||*(error details)*||) found anywhere in the message
  * so the character remembers an error occurred but doesn't see technical details.
+ * Persisted history must not carry any error ref id, so no spoiler-shaped token
+ * survives regardless of its position.
  *
  * @param message - Error message possibly containing spoiler tags
  * @returns Message with error spoiler removed (trimmed)
