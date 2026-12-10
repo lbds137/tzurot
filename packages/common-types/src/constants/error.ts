@@ -543,7 +543,7 @@ export function formatPersonalityErrorMessage(
 /**
  * Strip error spoiler from message for conversation history
  *
- * Removes the error spoiler (||*(error details)*||) from the end of error messages
+ * Removes the first error spoiler (||*(error details)*||) found anywhere in the message
  * so the character remembers an error occurred but doesn't see technical details.
  *
  * @param message - Error message possibly containing spoiler tags
