@@ -92,7 +92,7 @@ export function buildErrorContent(result: LLMGenerationResult): string {
  * before saving. That regex matches only the first `||*(...)*||`-shaped token. When the
  * personality's own error text contains such a token, that token is stripped instead,
  * and the ref spoiler remains in the saved turn. Not verified beyond that case; the
- * first-match fix is TASK-1733.
+ * first-match fix is a separate follow-up.
  */
 export function stripFooterCarriedSpoiler(content: string, result: LLMGenerationResult): string {
   const info = result.errorInfo;
