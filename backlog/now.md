@@ -14,16 +14,16 @@ _Recently resolved items move to the GitHub release notes at ship time — this 
 
 ---
 
-### 🚢 Next Release — beta.257 (theme: resource profiles + drain)
+### 🚢 Next Release — beta.258 (theme: carried fixes, wind-down)
 
-_beta.256 ("footer redesign + stability drain", 24 PRs / 18 runtime / 304 files) shipped 2026-12-05 ~02:50Z — PR 2886 landed via the git-workflow § 5 fast-forward (GitHub's rebase-merge refused at 132 commits; owner paused ruleset 5788828 → push → re-enabled, both verified active; TASK-1665 owns the skill rewrite + ceiling reconciliation, TASK-1664 the slow pre-push sweep this exposed). Smoke: CURRENT.md § beta.256 (folds the beta.255 leftovers — one pass). claude-review's holistic pass found nothing blocking; its file-count finding (304 as merged vs 288 pre-bump) is TASK-1663._
+_beta.257 ("resource profiles + drain", 16 PRs / 242 files) shipped 2026-12-10 01:28Z UTC. GitHub refused the rebase-merge of PR 2905 because main carried #2898, so with Lila's yes develop was rebased onto main and main fast-forwarded (both now `3b0834fca`). Smoke: CURRENT.md § beta.257. claude-review's holistic pass found nothing blocking; its two notes-wording points went into the published notes._
 
-- **Merged so far**: B's #2885 (resource profiles), #2888 (TASK-1668+1662 zai classifier unwrap), #2889 (TASK-1680 floor retarget context window), #2891 (TASK-1604 mode contract), #2892 (TASK-1679+1702 exact provider slugs, no `Model:` label, `via <provider>` transcripts, `#2884 r7` carried low; note for beta.257 release notes: `/usage` and `/admin usage` "Top Models" now splits rows per exact provider slug, e.g. `z-ai/glm-5.3-flash` vs `glm-5.3-flash`), #2893 (TASK-1692 visibility PATCH defense-in-depth `invalidateAll()` hardening via `tryInvalidateCache`; `claude[bot]` caught that Postgres `trigger_personality_cache_invalidation` → `DatabaseNotificationListener` already covers updates while LISTEN is connected; TASK-1693 annotated, TASK-1706 filed for `create.ts` INSERT path), #2894 (TASK-1667 stop RAG vision auth fail-fast/throw from sending main-provider key cross-provider or falling back to system OpenRouter key, while preserving free canonical positive cache hits via `readValidCachedDescription`; TASK-1707 filed for seam-test real `VisionDescriptionCache` double + quota/piggyback fail-fast copy).
-- **Planned, highs first** (12-06 triage): **TASK-1676** (BYOK low-balance 402: max_tokens 131072 — needs owner call on minimal-reply threshold). Then mediums: TASK-1685 (weekly-audit FAIL), TASK-1686 (participant timezones — Lila's ask, ruled 12-06), TASK-1666 (glob + minimatch overrides), B's leftover queue TASK-1693..1700, owner tasks TASK-1704/1705. TASK-1560 closes on the post-deploy <2m reading. Machloket e2e (`doc-114`). Drain: TASK-1415 remains.
-- **Waiting on**: Lila's TASK-1400 verdict (`docs/local/task-1400-eval/blind-packet.md`) would add the Claude character route. TASK-1653's two rulings landed 12-05 (never drop `late`; failure-only wordings as-is) — the shipped state already matches. New context from B's prod diagnosis: the footer's "(rate limited)" fires for ANY 429, busy included — TASK-1654 territory.
-- **Explicitly NOT in**: TASK-1356 (BYOK rotation redesign: design first, security-critical) · TASK-1347/1174 (design- or ops-sized, scheduled separately).
-- **Cut when**: next theme or backstop (~10 runtime PRs or ~250 files via `pnpm ops release:range`, which TASK-1663 will teach to project the bump commit's file count). Release PR merge needs Lila's explicit yes.
-- **Deploy notes**: B's #2885 carries the resource-profile wire notes when it ships (cloud-gate's refuse-band note from #2883 shipped in beta.256: implementation-class units refuse a meter reading 30 min–2 h old even on a `go` verdict).
+- **In already**: none.
+- **Waiting on**: TASK-1733 (stripErrorSpoiler first-match leak + PR 2906 round-9 findings; Lila 12-09: the first PR after beta.257). The runner units for TASK-1681 and TASK-1143 if their results land (read the patch, red-proof, one PR each).
+- **Explicitly NOT in**: new tasks, themes, Opus/Sonnet subagents or cloud implementation launches (Lila 12-09 wind-down, relayed by Deck) · TASK-1356 (BYOK rotation redesign: design first, security-critical) · TASK-1347/1174 (design- or ops-sized).
+- **Cut when**: the waiting-on list empties, or a backstop fires (~10 runtime PRs / ~250 files; `pnpm ops release:range` reads 0/0 at the cut). Release PR merge needs Lila's explicit yes.
+- **Deploy notes**: none yet.
+- **beta.259 sketch**: resume the 12-06 triage queue (TASK-1685, 1686, 1693..1700, owner tasks 1704/1705) once the wind-down lifts.
 
 ### 🎯 Current Focus (max 3)
 
