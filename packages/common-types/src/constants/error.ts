@@ -505,6 +505,9 @@ export function isTransientError(category: ApiErrorCategory): boolean {
  * Matches: ||*(some text)*||
  * Note: Character class excludes | and ) to prevent ReDoS on nested ||*( sequences
  * Length limited to 500 chars (matches MAX_ERROR_MESSAGE_LENGTH) for additional safety
+ * The pattern is global, so use it only with `replace`, `replaceAll` or `matchAll`.
+ * Calling `.test()` or `.exec()` on a global regex is stateful (lastIndex carries
+ * between calls), so do not use it for a boolean check.
  */
 const ERROR_SPOILER_PATTERN = /\|\|\*\(([^)|]{1,500})\)\*\|\|/g;
 
@@ -546,7 +549,9 @@ export function formatPersonalityErrorMessage(
  * Removes EVERY error spoiler (||*(error details)*||) found anywhere in the message
  * so the character remembers an error occurred but doesn't see technical details.
  * Persisted history must not carry any error ref id, so no spoiler-shaped token
- * survives regardless of its position.
+ * survives regardless of its position. This is a deliberate trade-off: every
+ * `||*(...)*||`-shaped token is removed from persisted history, including any a
+ * personality author wrote as flavor text, so that no ref-id-bearing token survives.
  *
  * @param message - Error message possibly containing spoiler tags
  * @returns Message with error spoiler removed (trimmed)

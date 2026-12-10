@@ -240,6 +240,7 @@ describe('persistence strip removes a personality-authored ref spoiler', () => {
     const content = buildErrorContent(base);
     expect(content).toContain(LEAK_REF);
     expect(stripErrorSpoiler(content)).not.toContain(LEAK_REF);
+    expect(stripErrorSpoiler(content)).toBe('Oops');
   });
 
   it('actionMessage branch: the saved turn keeps no appended ref id', () => {
@@ -249,6 +250,7 @@ describe('persistence strip removes a personality-authored ref spoiler', () => {
     } as LLMGenerationResult);
     expect(content).toContain(LEAK_REF);
     expect(stripErrorSpoiler(content)).not.toContain(LEAK_REF);
+    expect(stripErrorSpoiler(content)).toBe('Oops  \nRe-enter your key.');
   });
 });
 
