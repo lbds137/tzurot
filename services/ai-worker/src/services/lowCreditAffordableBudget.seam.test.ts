@@ -15,7 +15,8 @@
  * - logger
  * - the `../redis.js` mock also stubs its checkModelReasoningSupport, rateLimitCache
  *   and keyInvalidCache exports for this seam
- * Not mocked: system settings, registered for real, backed by SYSTEM_SETTINGS_FALLBACKS.
+ * Not mocked: the real registerSystemSettings, fed a stub SystemSettingsService whose
+ * get returns SYSTEM_SETTINGS_FALLBACKS.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
