@@ -1,14 +1,27 @@
 name: Claude Code Review
 
+# Needs the CLAUDE_CODE_OAUTH_TOKEN repo secret and the Claude GitHub App on the repo.
+# The action skips itself on the PR that adds or changes this file (it validates
+# against the default branch's copy), so that PR gets no review and a red check:
+# it is merged by hand. The automerge job below merges the owner's non-draft PRs
+# whose base is not main (Tzurot's feature PRs go to develop) once the review
+# passes and every other check is green, and Dependabot's PRs (which get no
+# review) once every other check is green.
+
 on:
   pull_request:
-    types: [opened, synchronize]
+    types: [opened, synchronize, reopened, ready_for_review]
     # Optional: Only run on specific file changes
     # paths:
     #   - "src/**/*.ts"
     #   - "src/**/*.tsx"
     #   - "src/**/*.js"
     #   - "src/**/*.jsx"
+
+# A newer push makes the running review (and its merge) moot.
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   claude-review:
@@ -50,6 +63,7 @@ jobs:
           prompt: |
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ github.event.pull_request.number }}
+            HEAD SHA: ${{ github.event.pull_request.head.sha }}
 
             Please review this pull request and provide feedback on:
             - Code quality and best practices
@@ -66,7 +80,9 @@ jobs:
 
             Tests, lint, and type checks are verified by CI on this PR. Do NOT run `pnpm test`, `pnpm lint`, or any package script: those commands are outside your tool allowlist, and every attempt is a denied turn that should have gone into reading the diff and the test files. Assess test coverage by reading the tests, not by running them.
 
-            Use `gh pr comment` with your Bash tool to leave your review as a comment on the PR.
+            Use `gh pr comment` with your Bash tool to leave your review as a comment on the PR. Post a comment even if everything looks fine; silence is indistinguishable from a failed review.
+
+            Label every finding's severity as critical, high, medium or low. The LAST line of your comment must be exactly `VERDICT: BLOCK <HEAD SHA>` if any finding is critical, high or medium, otherwise exactly `VERDICT: PASS <HEAD SHA>`, with the full 40-character HEAD SHA given above and no other formatting. This line gates auto-merge: BLOCK stops the merge until a new push gets a passing review; low findings don't block.
 
           # See https://github.com/anthropics/claude-code-action/blob/main/docs/usage.md
           # or https://docs.claude.com/en/docs/claude-code/cli-reference for available options
@@ -124,13 +140,70 @@ jobs:
           # or https://docs.claude.com/en/docs/claude-code/cli-reference for available options
           claude_args: '--model claude-opus-5-5 --allowed-tools "Bash(gh issue view:*),Bash(gh search:*),Bash(gh issue list:*),Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr list:*)"'
 
+      # With show_full_output off, a failed run logs only is_error:true. The result text says
+      # why (a usage limit, an auth error), so a failure prints it, capped at 500 characters.
+      - name: Show why the review failed
+        if: always() && steps.claude-review.outcome == 'failure'
+        env:
+          EXEC_FILE: ${{ steps.claude-review.outputs.execution_file }}
+        run: |
+          f=${EXEC_FILE:-$RUNNER_TEMP/claude-execution-output.json}
+          if [ ! -s "$f" ]; then echo "No execution file at $f."; exit 0; fi
+          jq -r '[.[]? | select(.type == "result")] | last | .result // "no result text" | tostring | .[0:500]' "$f" \
+            || echo "The execution file is not the expected JSON."
+
+      # This job is the check auto-merge waits on, so it passes only on a posted review
+      # whose verdict names this run's head commit: VERDICT: PASS <sha>. The action can
+      # finish green having posted nothing, and a stale PASS for an earlier commit must
+      # not stand in for a review of this one.
+      - name: Verify the review passed
+        if: github.event.pull_request.base.ref != 'main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.repository.default_branch }}
+          SINCE: ${{ steps.review-start.outputs.ts }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          COMMENTS: repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments?per_page=100
+        run: |
+          git fetch --quiet --depth=1 origin "$BASE"
+          if ! git diff --quiet FETCH_HEAD -- .github/workflows/claude-code-review.yml; then
+            echo "::error::This PR changes the review workflow, so no review ran (the action skips itself). Merge it manually after reading it."
+            exit 1
+          fi
+          comments=$(gh api "$COMMENTS" --paginate --slurp)
+          # One line per claude[bot] comment from $1 on: its LAST non-empty line, where the prompt
+          # puts the verdict. A VERDICT quoted mid-comment (an @claude reply, a code block) never
+          # counts. Bold or backtick wrapping is stripped. Nothing is piped after jq, so a jq
+          # failure ends the step instead of dropping comments.
+          lasts() {
+            jq -r --arg since "$1" '
+              [.[][] | select(.user.login == "claude[bot]" and .created_at >= $since)]
+              | sort_by(.created_at) | .[]
+              | .body | gsub("\r|\\*|`"; "") | split("\n") | map(select(test("\\S"))) | last // ""' <<< "$comments"
+          }
+          all=$(lasts "")
+          fresh=$(lasts "$SINCE")
+          # A BLOCK naming this commit stands from any run, so re-running can't roll a new review
+          # until one passes: only a push clears it. A PASS must come from this run.
+          sha=$SHA
+          if grep -qE "^VERDICT: BLOCK $sha[[:space:]]*\$" <<< "$all"; then
+            echo "::error::The review found critical, high or medium issues. Fix them and push; the new review decides."; exit 1
+          elif [ -z "$fresh" ]; then
+            echo "::error::claude-review completed without posting a comment (no claude[bot] comment since $SINCE). Re-run this job."; exit 1
+          elif grep -qE "^VERDICT: PASS $sha[[:space:]]*\$" <<< "$fresh"; then
+            echo "Review of $sha passed."
+          else
+            echo "::error::No VERDICT line naming $sha, so this review can't gate a merge. Re-run this job."; exit 1
+          fi
+
       # The action can complete green having posted nothing (observed twice on
       # release-sized PRs: a ~3.5-minute successful run, zero output on any
       # surface). A silent green reads as "reviewed" to both humans and the
       # merge gate, which is strictly worse than a red check. Fail loudly when
       # no claude[bot] comment landed after this run started, so the gap is
       # visible and a rerun is one click away.
-      - name: Verify a review was posted
+      - name: Verify a review was posted (release)
+        if: github.event.pull_request.base.ref == 'main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -153,3 +226,115 @@ jobs:
             exit 1
           fi
           echo "Review verified: $count claude[bot] comment(s) posted since $since."
+
+  # Merges the PR once the review passed and every other check on the head commit
+  # finished green. Done in-workflow rather than with GitHub's auto-merge, which
+  # waits only on required checks. A merge made
+  # with GITHUB_TOKEN triggers no push workflows on the default branch. No post-merge
+  # job here: automerge lands only on develop, never the default branch, so no
+  # push-triggered workflow needs restarting.
+  #
+  # A Dependabot PR skips the review, so this job merges it on green checks alone (its action
+  # pin bumps to this file included: Dependabot only rewrites `uses:` versions). It also
+  # requires Dependabot to have triggered the run (github.actor keeps the original actor on a
+  # re-run): if anyone else pushes to its branch, the PR waits for a hand merge. !cancelled()
+  # replaces the implicit success() that would skip this job behind a skipped review.
+  automerge:
+    needs: claude-review
+    if: >-
+      github.event.pull_request.draft == false && github.event.pull_request.base.ref != 'main' && !cancelled() && (
+        (github.event.pull_request.user.login == github.repository_owner &&
+         needs.claude-review.result == 'success') ||
+        (github.event.pull_request.user.login == 'dependabot[bot]' &&
+         github.actor == 'dependabot[bot]' && needs.claude-review.result == 'skipped'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: write
+      checks: read
+      statuses: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+      SHA: ${{ github.event.pull_request.head.sha }}
+      RUN_ID: ${{ github.run_id }}
+    steps:
+      - name: Wait for the other checks
+        run: |
+          # With no `shell:` the step runs `bash -e` without pipefail, so a failed `gh api` in
+          # the pipes below would read as an empty view and could merge on the other view alone.
+          set -o pipefail
+          # Three views of the head commit, all of which must be settled and green:
+          #  - workflow runs, the latest per workflow other than this one. A run exists as soon
+          #    as its workflow is triggered, before any of its jobs, so a CI job that hasn't been
+          #    created yet still holds the merge; a red job anywhere makes its run red.
+          #  - check runs from every app (CodeQL, GitGuardian...), the latest per app and name,
+          #    so a check cancelled and redone on the same commit doesn't block.
+          #  - legacy commit statuses (with none, the combined state reads "pending").
+          # Every pull_request workflow is triggered by the same event, so their runs appear
+          # together; the 30 s head start and the rule that something besides the review must
+          # be listed keep a Dependabot PR (whose review is skipped at once) from merging on an
+          # empty list before they do. The rule counts any workflow, so a repo whose only other
+          # workflow is a trivial one still merges on it: CI coverage is the repo's job.
+          own=$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .workflow_id)
+          sleep 30
+          for _ in $(seq 80); do
+            wf=$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&per_page=100" --paginate --slurp | jq -r --argjson own "$own" '
+              [.[].workflow_runs[] | select(.workflow_id != $own)] | group_by(.workflow_id) | map(max_by(.id))
+              | .[] | "\(.status) \(.conclusion) workflow \(.name)"')
+            checks=$(gh api "repos/$REPO/commits/$SHA/check-runs?per_page=100" --paginate --slurp | jq -r '
+              [.[].check_runs[] | select(.name != "automerge" and .name != "claude-review" and .name != "post-merge")]
+              | group_by([.app.id, .name]) | map(max_by(.id))
+              | .[] | "\(.status) \(.conclusion) check \(.name)"')
+            status=$(gh api "repos/$REPO/commits/$SHA/status" --jq 'if .total_count == 0 then "none" else .state end')
+            all=$(printf '%s\n%s\n' "$wf" "$checks" | grep . || true)
+            if [ -n "$all" ] && ! grep -qv '^completed ' <<< "$all" && [ "$status" != pending ]; then
+              bad=$(grep -vE '^completed (success|skipped|neutral) ' <<< "$all" || true)
+              case "$status" in failure|error) bad="$bad${bad:+$'\n'}commit status: $status" ;; esac
+              if [ -n "$bad" ]; then
+                echo "::error::Not merging; these did not pass:"; echo "$bad"; exit 1
+              fi
+              echo "All checks passed:"; echo "$all"; exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::Checks still running (or none besides the review) after 40 minutes; merge by hand or re-run this job."
+          exit 1
+      - name: Merge
+        # --match-head-commit refuses if anything was pushed after the reviewed commit. The job's
+        # `if` read draft when the run started, and the wait above can take 40 minutes.
+        run: |
+          draft=$(gh pr view "$PR" --repo "$REPO" --json isDraft --jq .isDraft)
+          if [ "$draft" != false ]; then
+            echo "::error::Not merging; the PR's draft state reads '$draft'. Mark it ready to start a new run."; exit 1
+          fi
+          gh pr merge "$PR" --repo "$REPO" --rebase --match-head-commit "$SHA"
+      # The repo's "delete branch on merge" setting cleans up after merges made with a user
+      # token, but a merge made with this workflow's token leaves the head branch behind.
+      # Skipped for a fork's branch (not this repo's to delete); the step itself spares the
+      # default branch and any branch another open PR is based on, and a refused delete (a
+      # protected branch) only warns, since the merge already happened.
+      - name: Delete the merged branch
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          # develop is a long-lived PR base in Tzurot (its release PR's head), so it is spared too.
+          if [ "$HEAD_REF" = "$DEFAULT_BRANCH" ] || [ "$HEAD_REF" = develop ]; then echo "Head is a long-lived branch; kept."; exit 0; fi
+          # In the API path a "#" starts a fragment and "%" an escape, so the call could name
+          # another branch: leave such a name for a hand delete.
+          case "$HEAD_REF" in *[#%]*) echo "::warning::$HEAD_REF has # or % in its name; delete it by hand."; exit 0 ;; esac
+          for side in base head; do
+            n=$(gh pr list --repo "$REPO" --"$side" "$HEAD_REF" --state open --json number --jq length) \
+              || { echo "::warning::Could not list open PRs with $side $HEAD_REF; kept."; exit 0; }
+            if [ "$n" != 0 ]; then echo "$n other open PR(s) use $HEAD_REF as their $side; kept."; exit 0; fi
+          done
+          if gh api -X DELETE "repos/$REPO/git/refs/heads/$HEAD_REF" --silent; then
+            echo "Deleted $HEAD_REF."
+          else
+            echo "::warning::Could not delete $HEAD_REF (already gone, or protected); delete it by hand if it remains."
+          fi
