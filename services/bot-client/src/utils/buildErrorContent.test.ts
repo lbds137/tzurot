@@ -14,6 +14,7 @@ import {
   ApiErrorCategory,
   ApiErrorType,
   formatErrorSpoiler,
+  stripErrorSpoiler,
   USER_ERROR_MESSAGES,
 } from '@tzurot/common-types/constants/error';
 import { undecryptableApiKeyMessage } from '@tzurot/common-types/utils/providerDisplayName';
@@ -214,6 +215,40 @@ describe('buildErrorContent', () => {
         'Sorry, I encountered an error generating a response. Please try again later.'
       );
     });
+  });
+});
+
+describe('persistence strip removes a personality-authored ref spoiler', () => {
+  // The personality's own token comes FIRST in the string, so a first-match strip would
+  // remove it and leave the appended ref spoiler (LEAK_REF) in the saved turn. The
+  // assertion on LEAK_REF is what discriminates first-match from strip-all.
+  const LEAK_REF = 'PERSONA_REF_LEAK_9';
+  const personaSpoiler = '||*(error: timeout; ref: PERSONA_REF_PRIOR_1)*||';
+  const base = {
+    success: false,
+    personalityErrorMessage: `Oops ${personaSpoiler}`,
+    errorInfo: {
+      type: ApiErrorType.PERMANENT,
+      category: ApiErrorCategory.AUTHENTICATION,
+      userMessage: 'u',
+      referenceId: LEAK_REF,
+      shouldRetry: false,
+    },
+  } as unknown as LLMGenerationResult;
+
+  it('personality branch: the saved turn keeps no appended ref id', () => {
+    const content = buildErrorContent(base);
+    expect(content).toContain(LEAK_REF);
+    expect(stripErrorSpoiler(content)).not.toContain(LEAK_REF);
+  });
+
+  it('actionMessage branch: the saved turn keeps no appended ref id', () => {
+    const content = buildErrorContent({
+      ...base,
+      errorInfo: { ...base.errorInfo, userActionMessage: 'Re-enter your key.' },
+    } as LLMGenerationResult);
+    expect(content).toContain(LEAK_REF);
+    expect(stripErrorSpoiler(content)).not.toContain(LEAK_REF);
   });
 });
 
