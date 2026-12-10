@@ -1,9 +1,10 @@
 ---
 id: TASK-1733
 title: stripErrorSpoiler strips only the first spoiler match
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-09T23:14:38Z'
+updated_date: '2026-12-10T03:45:54Z'
 labels:
   - area:common-types
   - size:S
