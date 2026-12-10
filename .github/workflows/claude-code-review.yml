@@ -5,8 +5,10 @@ name: Claude Code Review
 # against the default branch's copy), so that PR gets no review and a red check:
 # it is merged by hand. The automerge job below merges the owner's non-draft PRs
 # whose base is not main (Tzurot's feature PRs go to develop) once the review
-# passes and every other check is green, and Dependabot's PRs (which get no
-# review) once every other check is green.
+# posts VERDICT: PASS for this run's head commit and every other check is green,
+# and Dependabot's PRs (which get no review) once every other check is green.
+# The automerge job's permissions block below declares the GITHUB_TOKEN scope
+# both arms merge under on this pull_request event.
 
 on:
   pull_request:
@@ -172,19 +174,35 @@ jobs:
           fi
           comments=$(gh api "$COMMENTS" --paginate --slurp)
           # One line per claude[bot] comment from $1 on: its LAST non-empty line, where the prompt
-          # puts the verdict. A VERDICT quoted mid-comment (an @claude reply, a code block) never
-          # counts. Bold or backtick wrapping is stripped. Nothing is piped after jq, so a jq
-          # failure ends the step instead of dropping comments.
-          lasts() {
+          # puts the verdict. Two strips, because the two checks want different strictness:
+          #  - lasts_all (BLOCK recognition) strips CR, bold and backtick markers everywhere
+          #    BEFORE the last non-empty line is picked, so a BLOCK verdict survives interior
+          #    bold, a CRLF ending, or a closing fence under it (a stripped fence line is empty
+          #    and filtered out); the verdict grep's [[:space:]]* absorbs any trailing space.
+          #  - lasts_fresh (PASS matching) strips trailing ASCII whitespace (space, tab, CR —
+          #    an NBSP suffix refuses) and then only outer bold/backtick wrappers off the
+          #    last non-empty line AFTER it is picked, so a PASS quoted mid-comment, inside a
+          #    closed trailing fence, bold-wrapped only in the middle, or indented does not
+          #    match (no leading-whitespace strip).
+          # Nothing is piped after jq, so a jq failure ends the step instead of dropping comments.
+          lasts_all() {
             jq -r --arg since "$1" '
               [.[][] | select(.user.login == "claude[bot]" and .created_at >= $since)]
               | sort_by(.created_at) | .[]
               | .body | gsub("\r|\\*|`"; "") | split("\n") | map(select(test("\\S"))) | last // ""' <<< "$comments"
           }
-          all=$(lasts "")
-          fresh=$(lasts "$SINCE")
+          lasts_fresh() {
+            jq -r --arg since "$1" '
+              [.[][] | select(.user.login == "claude[bot]" and .created_at >= $since)]
+              | sort_by(.created_at) | .[]
+              | .body | split("\n") | map(select(test("\\S"))) | (last // "") | sub("[ \\t\\r]+$"; "") | gsub("^[*`]+|[*`]+$"; "")' <<< "$comments"
+          }
+          all=$(lasts_all "")
+          fresh=$(lasts_fresh "$SINCE")
           # A BLOCK naming this commit stands from any run, so re-running can't roll a new review
-          # until one passes: only a push clears it. A PASS must come from this run.
+          # until one passes: only a push clears it (a BLOCK in a shape this liberal match can't
+          # see — a short sha, a tilde fence, leading indent — is not recognized, and a re-run
+          # can then pass over it). A PASS must come from this run.
           sha=$SHA
           if grep -qE "^VERDICT: BLOCK $sha[[:space:]]*\$" <<< "$all"; then
             echo "::error::The review found critical, high or medium issues. Fix them and push; the new review decides."; exit 1
@@ -231,14 +249,18 @@ jobs:
   # finished green. Done in-workflow rather than with GitHub's auto-merge, which
   # waits only on required checks. A merge made
   # with GITHUB_TOKEN triggers no push workflows on the default branch. No post-merge
-  # job here: automerge lands only on develop, never the default branch, so no
-  # push-triggered workflow needs restarting.
+  # job here: automerge lands on whatever non-main base the PR carries (a stacked PR
+  # merges into its feature-branch base; main is the release path and is refused at
+  # the Merge re-read), so no push-triggered workflow on the default branch needs
+  # restarting.
   #
   # A Dependabot PR skips the review, so this job merges it on green checks alone (its action
   # pin bumps to this file included: Dependabot only rewrites `uses:` versions). It also
   # requires Dependabot to have triggered the run (github.actor keeps the original actor on a
   # re-run): if anyone else pushes to its branch, the PR waits for a hand merge. !cancelled()
-  # replaces the implicit success() that would skip this job behind a skipped review.
+  # replaces the implicit success() that would skip this job behind a skipped review. The
+  # permissions block below declares the GITHUB_TOKEN scope for both arms on this
+  # pull_request event.
   automerge:
     needs: claude-review
     if: >-
@@ -305,9 +327,16 @@ jobs:
           exit 1
       - name: Merge
         # --match-head-commit refuses if anything was pushed after the reviewed commit. The job's
-        # `if` read draft when the run started, and the wait above can take 40 minutes.
+        # `if` read draft and base when the run started, and the wait above can take 40 minutes,
+        # so both are re-read here: a retarget to main mid-wait is the release-PR path and is
+        # refused at this re-read (the re-read-to-merge gap is one gh invocation wide).
         run: |
-          draft=$(gh pr view "$PR" --repo "$REPO" --json isDraft --jq .isDraft)
+          pr=$(gh pr view "$PR" --repo "$REPO" --json isDraft,baseRefName)
+          base=$(jq -r .baseRefName <<< "$pr")
+          if [ "$base" = main ]; then
+            echo "::error::Not merging; the base is now 'main'. A base retarget mid-wait is the release-PR path; auto-merge refuses it here."; exit 1
+          fi
+          draft=$(jq -r .isDraft <<< "$pr")
           if [ "$draft" != false ]; then
             echo "::error::Not merging; the PR's draft state reads '$draft'. Mark it ready to start a new run."; exit 1
           fi
