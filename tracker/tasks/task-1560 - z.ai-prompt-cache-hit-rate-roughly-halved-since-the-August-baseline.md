@@ -1,18 +1,19 @@
 ---
 id: TASK-1560
 title: z.ai prompt-cache hit rate roughly halved since the August baseline
-status: In Progress
-assignee:
-  - tzurot
+status: To Do
+assignee: []
 created_date: '2026-11-26T13:06:00Z'
-updated_date: '2026-12-09T05:10:39Z'
+updated_date: '2026-12-11T01:26:30Z'
 labels:
   - area:ai-worker
   - size:M
-  - state:ready
+  - state:observable
 dependencies: []
 priority: medium
 ordinal: 1554000
+blocked_on:
+  - event:"post-deploy <2m hit-rate bucket reading (fix 55ccb65af on develop 12-09; live since beta.257 2026-12-10 01:28Z)"
 ---
 
 ## Description
