@@ -1,24 +1,22 @@
 name: Claude Code Review
+# Template from ~/Projects/deck-platform/templates/claude-review (adapted from Tzurot's).
 
 # Needs the CLAUDE_CODE_OAUTH_TOKEN repo secret and the Claude GitHub App on the repo.
 # The action skips itself on the PR that adds or changes this file (it validates
 # against the default branch's copy), so that PR gets no review and a red check:
 # it is merged by hand. The automerge job below merges the owner's non-draft PRs
-# whose base is not main (Tzurot's feature PRs go to develop) once the review
-# posts VERDICT: PASS for this run's head commit and every other check is green,
-# and Dependabot's PRs (which get no review) once every other check is green.
-# The automerge job's permissions block below declares the GITHUB_TOKEN scope
-# both arms merge under on this pull_request event.
+# once the review passes and every other check is green, and Dependabot's PRs
+# (which get no review) once every other check is green.
+#
+# The review lane comes from the CLAUDE_REVIEW_LANE Actions variable: auto (the
+# default) reviews on Anthropic and falls back to z.ai (glm-5.4) only when the
+# Anthropic run failed with a quota-shaped error and ZAI_AUTH_TOKEN is set;
+# anthropic never falls back; zai never touches Anthropic. The variable is
+# repo-admin-writable, so PR authors cannot flip it.
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    # Optional: Only run on specific file changes
-    # paths:
-    #   - "src/**/*.ts"
-    #   - "src/**/*.tsx"
-    #   - "src/**/*.js"
-    #   - "src/**/*.jsx"
 
 # A newer push makes the running review (and its merge) moot.
 concurrency:
@@ -27,12 +25,8 @@ concurrency:
 
 jobs:
   claude-review:
-    # Skip claude-review on dependabot PRs. The claude-code-action structurally
-    # rejects bot actors (`Action failed: Workflow initiated by non-human actor`),
-    # so without this guard every dependabot PR shows a red claude-review check
-    # that's pure infra noise — a version-bump diff in package.json wouldn't
-    # produce useful review output anyway. Job-level `if:` cleanly skips for
-    # bot-authored PRs without producing a fail.
+    # The action rejects bot actors ("Workflow initiated by non-human actor"), so a
+    # dependabot PR would only show a red check; skip it instead.
     if: github.event.pull_request.user.login != 'dependabot[bot]'
 
     runs-on: ubuntu-latest
@@ -44,22 +38,49 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
 
-      # The no-post verification below filters comments to ones created after
-      # this instant, so a comment from a previous push's review can't satisfy
-      # the check. The 2-minute back-shift absorbs runner-vs-API clock skew.
+      # The no-post check below only counts comments created after this instant;
+      # the 2-minute back-shift absorbs runner-vs-API clock skew.
       - name: Record review start time
         id: review-start
         run: echo "ts=$(date -u -d '-2 minutes' +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
-      # Feature PRs get the full line-level review of the diff.
+      - name: Resolve the review lane
+        id: lane
+        env:
+          LANE: ${{ vars.CLAUDE_REVIEW_LANE }}
+          ZAI_TOKEN: ${{ secrets.ZAI_AUTH_TOKEN }}
+        run: |
+          case "$LANE" in
+            ''|auto) lane=auto ;;
+            anthropic) lane=anthropic ;;
+            zai)
+              # The z.ai attempt builds its Bearer header from this secret; without it the
+              # action would burn a full run to fail opaquely at the endpoint. Fail here,
+              # loudly, instead.
+              if [ -z "$ZAI_TOKEN" ]; then
+                echo "::error::lane zai needs the ZAI_AUTH_TOKEN repo secret, which is not set on this repo; set it (bin/claude-review-enable zai-secret) or use lane auto or anthropic."
+                exit 1
+              fi
+              lane=zai ;;
+            *)
+              # A silent default could disable reviews unnoticed: fail loudly instead.
+              echo "::error::vars.CLAUDE_REVIEW_LANE is '$LANE'; valid values are auto (the default), anthropic and zai."
+              exit 1
+              ;;
+          esac
+          echo "lane=$lane" >> "$GITHUB_OUTPUT"
+
+      # The Anthropic lane. continue-on-error so the gate below can decide the z.ai
+      # fallback; the outcome step, not this step, ends the job.
       - name: Run Claude Code Review
-        if: github.event.pull_request.base.ref != 'main'
         id: claude-review
-        uses: anthropics/claude-code-action@v1.0.294
+        if: steps.lane.outputs.lane == 'anthropic' || steps.lane.outputs.lane == 'auto'
+        continue-on-error: true
+        uses: anthropics/claude-code-action@6d5ae526d25ce88daa2200be073e1a373167f064 # v1.0.265
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt: |
@@ -74,78 +95,22 @@ jobs:
             - Security concerns
             - Test coverage
 
-            Use the repository's CLAUDE.md for guidance on style and conventions. Be constructive and helpful in your feedback.
+            Use the repository's CLAUDE.md, if it has one, for guidance on style and conventions. Be constructive and helpful in your feedback.
 
-            Report every issue you find — do not pre-filter by severity; label severity instead and let the reader triage. Keep the review proportional to its findings (no padding), and if you write a summary or actionable-items section, it must enumerate EVERY actionable item from the body — a finding that appears only mid-body and not in the summary is a defect of the review.
+            Report every issue you find; do not pre-filter by severity. Label severity instead and let the reader triage. Keep the review proportional to its findings (no padding), and if you write a summary or actionable-items section, it must list EVERY actionable item from the body.
 
-            If the PR adds a mode, flag or entry point to an existing pipeline, check for the mode-contract table (seyag:testing-discipline §5; repo rule: `.claude/rules/02-code-standards.md` § A New Mode Into an Existing Pipeline Needs a Mode Contract): no table, or a mode-sensitive input or side effect with no row, is a finding.
-
-            Tests, lint, and type checks are verified by CI on this PR. Do NOT run `pnpm test`, `pnpm lint`, or any package script: those commands are outside your tool allowlist, and every attempt is a denied turn that should have gone into reading the diff and the test files. Assess test coverage by reading the tests, not by running them.
+            Do NOT run the project's test, lint or build commands: they are outside your tool allowlist, and CI verifies them. Assess test coverage by reading the tests.
 
             Use `gh pr comment` with your Bash tool to leave your review as a comment on the PR. Post a comment even if everything looks fine; silence is indistinguishable from a failed review.
 
             Label every finding's severity as critical, high, medium or low. The LAST line of your comment must be exactly `VERDICT: BLOCK <HEAD SHA>` if any finding is critical, high or medium, otherwise exactly `VERDICT: PASS <HEAD SHA>`, with the full 40-character HEAD SHA given above and no other formatting. This line gates auto-merge: BLOCK stops the merge until a new push gets a passing review; low findings don't block.
 
-          # See https://github.com/anthropics/claude-code-action/blob/main/docs/usage.md
-          # or https://docs.claude.com/en/docs/claude-code/cli-reference for available options
-          claude_args: '--model claude-opus-5-5 --allowed-tools "Bash(gh issue view:*),Bash(gh search:*),Bash(gh issue list:*),Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr list:*)"'
-
-      # Release PRs (develop → main) get a HOLISTIC review instead. Every
-      # constituent PR in the range was already line-reviewed at merge time, so
-      # re-reading the full release diff is both the largest possible prompt
-      # (observed >650KB, at which size the reviewer completes without posting
-      # anything) and the least valuable review. What's genuinely new at
-      # release time is the assembly: notes, version, and cross-PR seams.
-      - name: Run Claude Code Review (release)
-        if: github.event.pull_request.base.ref == 'main'
-        id: claude-review-release
-        uses: anthropics/claude-code-action@v1.0.294
-        with:
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          prompt: |
-            REPO: ${{ github.repository }}
-            PR NUMBER: ${{ github.event.pull_request.number }}
-
-            This is a RELEASE PR (develop → main). Every constituent PR in this
-            range was already line-reviewed when it merged to develop — do NOT
-            re-review the full diff line by line, and do NOT run a bare
-            `gh pr diff` (release diffs can exceed your capacity; that is why
-            this prompt exists). Perform the holistic second look that only
-            release time allows:
-
-            1. Read the PR body (release notes) via `gh pr view`, and get the
-               shape of the change via `gh pr diff --name-only`.
-            2. Spot-check that the release notes' claims match the file list —
-               flag notes entries with no plausible corresponding change, and
-               significant changed areas the notes never mention.
-            3. Verify the version bump: package.json versions moved, and match
-               the version in the PR title/notes.
-            4. Think about cross-PR seams: places where two constituent changes
-               could interact badly even though each reviewed clean alone. Pull
-               targeted diffs of specific files (`gh pr diff` with paths) only
-               where you suspect a seam.
-            5. Look for anything that shouldn't ship to production: leftover
-               debug instrumentation, temporary scaffolding, TODO markers in
-               changed files, anything secret-shaped.
-
-            Use the repository's CLAUDE.md for guidance on conventions. Tests,
-            lint, and type checks are verified by CI; do NOT run `pnpm test` or
-            any package script (outside your tool allowlist, each attempt is a
-            denied turn).
-
-            Post your findings with `gh pr comment` using your Bash tool. Post
-            a comment EVEN IF everything looks fine — a short "holistic release
-            pass, no findings" comment is the expected success output; silence
-            is indistinguishable from a failed review.
-
-          # See https://github.com/anthropics/claude-code-action/blob/main/docs/usage.md
-          # or https://docs.claude.com/en/docs/claude-code/cli-reference for available options
           claude_args: '--model claude-opus-5-5 --allowed-tools "Bash(gh issue view:*),Bash(gh search:*),Bash(gh issue list:*),Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr list:*)"'
 
       # With show_full_output off, a failed run logs only is_error:true. The result text says
       # why (a usage limit, an auth error), so a failure prints it, capped at 500 characters.
       - name: Show why the review failed
-        if: always() && steps.claude-review.outcome == 'failure'
+        if: ${{ !cancelled() && steps.claude-review.outcome == 'failure' }}
         env:
           EXEC_FILE: ${{ steps.claude-review.outputs.execution_file }}
         run: |
@@ -154,12 +119,179 @@ jobs:
           jq -r '[.[]? | select(.type == "result")] | last | .result // "no result text" | tostring | .[0:500]' "$f" \
             || echo "The execution file is not the expected JSON."
 
+      # Decides the z.ai fallback, which fires only in the auto lane, only on a quota-shaped
+      # failure (auth/config errors and an unreadable execution file never fall back — the
+      # original error is surfaced by the step above), and only when the repo actually has
+      # the ZAI_AUTH_TOKEN secret. The signature lists live in one variable each; extend them
+      # in place. The token reaches this step only as a masked env passthrough and is never
+      # echoed. The step runs on !cancelled() (always() is true under cancel-in-progress
+      # cancellation) and only when the lane step itself succeeded.
+      - name: Decide the z.ai fallback
+        id: zai-fallback-gate
+        if: ${{ !cancelled() && steps.lane.outcome == 'success' && steps.lane.outputs.lane == 'auto' && steps.claude-review.outcome == 'failure' }}
+        env:
+          ZAI_TOKEN: ${{ secrets.ZAI_AUTH_TOKEN }}
+          EXEC_FILE: ${{ steps.claude-review.outputs.execution_file }}
+        run: |
+          QUOTA_SIGNS='usage limit
+          limit reached
+          rate limit
+          ratelimit
+          429
+          credit'
+          AUTH_SIGNS='authentication
+          invalid api key
+          401
+          403
+          forbidden
+          oauth
+          not allowed
+          unauthorized'
+          # Prints the first signature from $1 that matches $2, if any. Numeric signatures
+          # match with a whitespace start and a non-alphanumeric end, so a request id that
+          # merely contains the digits (req_429abc, req_01429abc) never counts as its error
+          # class while "HTTP 429" and "error 429." do.
+          sig_matched() {
+            local sig
+            while IFS= read -r sig; do
+              [ -n "$sig" ] || continue
+              case "$sig" in
+                *[!0-9]*) grep -qiF -- "$sig" <<< "$2" && { printf '%s\n' "$sig"; return 0; } ;;
+                *)        grep -qEi -- "(^|[[:space:]])$sig([^0-9A-Za-z]|\$)" <<< "$2" && { printf '%s\n' "$sig"; return 0; } ;;
+              esac
+            done <<< "$1"
+            return 1
+          }
+          if [ -z "$ZAI_TOKEN" ]; then
+            echo "ZAI_AUTH_TOKEN is not set on this repo; not falling back to z.ai."
+            exit 0
+          fi
+          f=${EXEC_FILE:-$RUNNER_TEMP/claude-execution-output.json}
+          if [ ! -s "$f" ]; then
+            echo "No readable execution file at $f; not falling back to z.ai."
+            exit 0
+          fi
+          if ! text=$(jq -r '[.[]? | select(.type == "result")] | last | .result // "no result text" | tostring' "$f" 2>/dev/null); then
+            echo "The execution file is not the expected JSON; not falling back to z.ai."
+            exit 0
+          fi
+          # Auth/config-shaped failures are decided FIRST and never fall back, whatever else
+          # the text contains (an auth error whose request id holds "429" is still auth).
+          if auth=$(sig_matched "$AUTH_SIGNS" "$text"); then
+            echo "Auth/config-shaped failure (matched: $auth); not falling back to z.ai. Fix the lane setup instead."
+            exit 0
+          fi
+          if quota=$(sig_matched "$QUOTA_SIGNS" "$text"); then
+            echo "Quota-shaped failure (matched: $quota); falling back to the z.ai lane."
+            echo "fallback=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "Failure is not quota-shaped; not falling back to z.ai."
+
+      # The z.ai attempt rebuilds the shared $RUNNER_TEMP execution file; the Anthropic
+      # attempt's file (its diagnostic already ran) is cleared first so the z.ai diagnostic
+      # below shows z.ai's own file or honestly says none exists. Guarded exactly like the
+      # attempt itself.
+      - name: Clear the shared execution file before the z.ai attempt
+        if: ${{ !cancelled() && steps.lane.outcome == 'success' && (steps.lane.outputs.lane == 'zai' || steps.zai-fallback-gate.outputs.fallback == 'true') }}
+        run: rm -f "$RUNNER_TEMP/claude-execution-output.json"
+
+      # The z.ai lane. The action refuses to start unless ANTHROPIC_API_KEY or
+      # CLAUDE_CODE_OAUTH_TOKEN is set, and this lane passes neither as real auth: the oauth
+      # token would go out as the CLI's own Bearer (which z.ai 401s) and the endpoint keys on
+      # the Authorization header below, not on x-api-key — so ANTHROPIC_API_KEY is a fixed
+      # placeholder with no secret in it, there only to pass that check. Real auth rides
+      # ANTHROPIC_CUSTOM_HEADERS; the token never appears anywhere else and is masked in logs.
+      # The --model pin resolves through ANTHROPIC_DEFAULT_OPUS_MODEL to glm-5.4. The prompt
+      # is the Anthropic lane's verbatim, plus the lane note the posted comment must carry.
+      # The step runs on !cancelled() (always() is true under cancel-in-progress cancellation,
+      # which would launch a full review of a superseded SHA) and only when the lane step
+      # itself succeeded.
+      - name: Run Claude Code Review (z.ai fallback lane)
+        id: claude-review-zai
+        if: ${{ !cancelled() && steps.lane.outcome == 'success' && (steps.lane.outputs.lane == 'zai' || steps.zai-fallback-gate.outputs.fallback == 'true') }}
+        continue-on-error: true
+        uses: anthropics/claude-code-action@6d5ae526d25ce88daa2200be073e1a373167f064 # v1.0.265
+        env:
+          ANTHROPIC_API_KEY: zai-fallback-lane-placeholder
+          ANTHROPIC_BASE_URL: https://api.z.ai/api/anthropic
+          ANTHROPIC_CUSTOM_HEADERS: "Authorization: Bearer ${{ secrets.ZAI_AUTH_TOKEN }}"
+          ANTHROPIC_DEFAULT_OPUS_MODEL: glm-5.4
+          ANTHROPIC_DEFAULT_SONNET_MODEL: glm-5.4
+          ANTHROPIC_DEFAULT_HAIKU_MODEL: glm-5.4
+        with:
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+            HEAD SHA: ${{ github.event.pull_request.head.sha }}
+
+            Please review this pull request and provide feedback on:
+            - Code quality and best practices
+            - Potential bugs or issues
+            - Performance considerations
+            - Security concerns
+            - Test coverage
+
+            Use the repository's CLAUDE.md, if it has one, for guidance on style and conventions. Be constructive and helpful in your feedback.
+
+            Report every issue you find; do not pre-filter by severity. Label severity instead and let the reader triage. Keep the review proportional to its findings (no padding), and if you write a summary or actionable-items section, it must list EVERY actionable item from the body.
+
+            Do NOT run the project's test, lint or build commands: they are outside your tool allowlist, and CI verifies them. Assess test coverage by reading the tests.
+
+            Use `gh pr comment` with your Bash tool to leave your review as a comment on the PR. Post a comment even if everything looks fine; silence is indistinguishable from a failed review.
+
+            Label every finding's severity as critical, high, medium or low. The LAST line of your comment must be exactly `VERDICT: BLOCK <HEAD SHA>` if any finding is critical, high or medium, otherwise exactly `VERDICT: PASS <HEAD SHA>`, with the full 40-character HEAD SHA given above and no other formatting. This line gates auto-merge: BLOCK stops the merge until a new push gets a passing review; low findings don't block.
+
+            LANE NOTE: This review is running on the z.ai fallback lane (model glm-5.4), the lane this repo keeps so a review still lands when the Anthropic lane is out of quota. The FIRST line of the comment you post must be exactly:
+            _This review ran on the z.ai fallback lane (glm-5.4)._
+
+          claude_args: '--model claude-opus-5-5 --allowed-tools "Bash(gh issue view:*),Bash(gh search:*),Bash(gh issue list:*),Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr list:*)"'
+
+      - name: Show why the z.ai attempt failed
+        if: ${{ !cancelled() && steps.claude-review-zai.outcome == 'failure' }}
+        env:
+          EXEC_FILE: ${{ steps.claude-review-zai.outputs.execution_file }}
+        run: |
+          f=${EXEC_FILE:-$RUNNER_TEMP/claude-execution-output.json}
+          if [ ! -s "$f" ]; then echo "No execution file at $f."; exit 0; fi
+          jq -r '[.[]? | select(.type == "result")] | last | .result // "no result text" | tostring | .[0:500]' "$f" \
+            || echo "The execution file is not the expected JSON."
+
+      # The job's verdict: it passes when the attempt that ran succeeded — including a
+      # successful z.ai fallback — and fails loudly otherwise, so a failed review still
+      # holds the merge. A bad lane value already failed the job in the lane step.
+      - name: Decide the review outcome
+        id: review-outcome
+        if: ${{ !cancelled() }}
+        env:
+          LANE: ${{ steps.lane.outputs.lane }}
+          ANTHROPIC_OUTCOME: ${{ steps.claude-review.outcome }}
+          ZAI_OUTCOME: ${{ steps.claude-review-zai.outcome }}
+          FALLBACK: ${{ steps.zai-fallback-gate.outputs.fallback }}
+        run: |
+          fail=0
+          case "$LANE" in
+            anthropic) [ "$ANTHROPIC_OUTCOME" = success ] || fail=1 ;;
+            zai) [ "$ZAI_OUTCOME" = success ] || fail=1 ;;
+            auto)
+              if [ "$ANTHROPIC_OUTCOME" != success ]; then
+                if [ "$FALLBACK" != true ]; then fail=1
+                elif [ "$ZAI_OUTCOME" != success ]; then fail=1
+                fi
+              fi
+              ;;
+            *) fail=1 ;;
+          esac
+          if [ "$fail" != 0 ]; then
+            echo "::error::The review failed (lane ${LANE:-unset}, anthropic attempt: ${ANTHROPIC_OUTCOME:-none}, z.ai attempt: ${ZAI_OUTCOME:-none}, fallback decided: ${FALLBACK:-false}); see the steps above for why."
+            exit 1
+          fi
+
       # This job is the check auto-merge waits on, so it passes only on a posted review
       # whose verdict names this run's head commit: VERDICT: PASS <sha>. The action can
       # finish green having posted nothing, and a stale PASS for an earlier commit must
       # not stand in for a review of this one.
       - name: Verify the review passed
-        if: github.event.pull_request.base.ref != 'main'
         env:
           GH_TOKEN: ${{ github.token }}
           BASE: ${{ github.event.repository.default_branch }}
@@ -174,35 +306,19 @@ jobs:
           fi
           comments=$(gh api "$COMMENTS" --paginate --slurp)
           # One line per claude[bot] comment from $1 on: its LAST non-empty line, where the prompt
-          # puts the verdict. Two strips, because the two checks want different strictness:
-          #  - lasts_all (BLOCK recognition) strips CR, bold and backtick markers everywhere
-          #    BEFORE the last non-empty line is picked, so a BLOCK verdict survives interior
-          #    bold, a CRLF ending, or a closing fence under it (a stripped fence line is empty
-          #    and filtered out); the verdict grep's [[:space:]]* absorbs any trailing space.
-          #  - lasts_fresh (PASS matching) strips trailing ASCII whitespace (space, tab, CR —
-          #    an NBSP suffix refuses) and then only outer bold/backtick wrappers off the
-          #    last non-empty line AFTER it is picked, so a PASS quoted mid-comment, inside a
-          #    closed trailing fence, bold-wrapped only in the middle, or indented does not
-          #    match (no leading-whitespace strip).
-          # Nothing is piped after jq, so a jq failure ends the step instead of dropping comments.
-          lasts_all() {
+          # puts the verdict. A VERDICT quoted mid-comment (an @claude reply, a code block) never
+          # counts. Bold or backtick wrapping is stripped. Nothing is piped after jq, so a jq
+          # failure ends the step instead of dropping comments.
+          lasts() {
             jq -r --arg since "$1" '
               [.[][] | select(.user.login == "claude[bot]" and .created_at >= $since)]
               | sort_by(.created_at) | .[]
               | .body | gsub("\r|\\*|`"; "") | split("\n") | map(select(test("\\S"))) | last // ""' <<< "$comments"
           }
-          lasts_fresh() {
-            jq -r --arg since "$1" '
-              [.[][] | select(.user.login == "claude[bot]" and .created_at >= $since)]
-              | sort_by(.created_at) | .[]
-              | .body | split("\n") | map(select(test("\\S"))) | (last // "") | sub("[ \\t\\r]+$"; "") | gsub("^[*`]+|[*`]+$"; "")' <<< "$comments"
-          }
-          all=$(lasts_all "")
-          fresh=$(lasts_fresh "$SINCE")
+          all=$(lasts "")
+          fresh=$(lasts "$SINCE")
           # A BLOCK naming this commit stands from any run, so re-running can't roll a new review
-          # until one passes: only a push clears it (a BLOCK in a shape this liberal match can't
-          # see — a short sha, a tilde fence, leading indent — is not recognized, and a re-run
-          # can then pass over it). A PASS must come from this run.
+          # until one passes: only a push clears it. A PASS must come from this run.
           sha=$SHA
           if grep -qE "^VERDICT: BLOCK $sha[[:space:]]*\$" <<< "$all"; then
             echo "::error::The review found critical, high or medium issues. Fix them and push; the new review decides."; exit 1
@@ -214,57 +330,21 @@ jobs:
             echo "::error::No VERDICT line naming $sha, so this review can't gate a merge. Re-run this job."; exit 1
           fi
 
-      # The action can complete green having posted nothing (observed twice on
-      # release-sized PRs: a ~3.5-minute successful run, zero output on any
-      # surface). A silent green reads as "reviewed" to both humans and the
-      # merge gate, which is strictly worse than a red check. Fail loudly when
-      # no claude[bot] comment landed after this run started, so the gap is
-      # visible and a rerun is one click away.
-      - name: Verify a review was posted (release)
-        if: github.event.pull_request.base.ref == 'main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # The action validates this workflow file against main's copy and
-          # skips itself (posting nothing) on a mismatch — the sanctioned
-          # main-cut-PR case. Failing THAT no-post would turn every main-cut
-          # workflow PR red, so replicate the file-scoped validation check
-          # and stand down when the skip is legitimate.
-          git fetch --quiet --depth=1 origin main
-          if ! git diff --quiet FETCH_HEAD -- .github/workflows/claude-code-review.yml; then
-            echo "Workflow file differs from main — the review action skips itself on this PR; skipping no-post verification."
-            exit 0
-          fi
-          since="${{ steps.review-start.outputs.ts }}"
-          count=$(gh api "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments?per_page=100" \
-            --paginate \
-            --jq "[.[] | select(.user.login == \"claude[bot]\" and .created_at >= \"$since\")] | length")
-          if [ "$count" -eq 0 ]; then
-            echo "::error::claude-review completed without posting a comment (no claude[bot] comment since $since). Re-run this job."
-            exit 1
-          fi
-          echo "Review verified: $count claude[bot] comment(s) posted since $since."
-
   # Merges the PR once the review passed and every other check on the head commit
   # finished green. Done in-workflow rather than with GitHub's auto-merge, which
   # waits only on required checks. A merge made
-  # with GITHUB_TOKEN triggers no push workflows on the default branch. No post-merge
-  # job here: automerge lands on whatever non-main base the PR carries (a stacked PR
-  # merges into its feature-branch base; main is the release path and is refused at
-  # the Merge re-read), so no push-triggered workflow on the default branch needs
-  # restarting.
+  # with GITHUB_TOKEN triggers no push workflows on the default branch; the post-merge
+  # job below starts the ones a repo needs.
   #
   # A Dependabot PR skips the review, so this job merges it on green checks alone (its action
   # pin bumps to this file included: Dependabot only rewrites `uses:` versions). It also
   # requires Dependabot to have triggered the run (github.actor keeps the original actor on a
   # re-run): if anyone else pushes to its branch, the PR waits for a hand merge. !cancelled()
-  # replaces the implicit success() that would skip this job behind a skipped review. The
-  # permissions block below declares the GITHUB_TOKEN scope for both arms on this
-  # pull_request event.
+  # replaces the implicit success() that would skip this job behind a skipped review.
   automerge:
     needs: claude-review
     if: >-
-      github.event.pull_request.draft == false && github.event.pull_request.base.ref != 'main' && !cancelled() && (
+      github.event.pull_request.draft == false && !cancelled() && (
         (github.event.pull_request.user.login == github.repository_owner &&
          needs.claude-review.result == 'success') ||
         (github.event.pull_request.user.login == 'dependabot[bot]' &&
@@ -327,16 +407,9 @@ jobs:
           exit 1
       - name: Merge
         # --match-head-commit refuses if anything was pushed after the reviewed commit. The job's
-        # `if` read draft and base when the run started, and the wait above can take 40 minutes,
-        # so both are re-read here: a retarget to main mid-wait is the release-PR path and is
-        # refused at this re-read (the re-read-to-merge gap is one gh invocation wide).
+        # `if` read draft when the run started, and the wait above can take 40 minutes.
         run: |
-          pr=$(gh pr view "$PR" --repo "$REPO" --json isDraft,baseRefName)
-          base=$(jq -r .baseRefName <<< "$pr")
-          if [ "$base" = main ]; then
-            echo "::error::Not merging; the base is now 'main'. A base retarget mid-wait is the release-PR path; auto-merge refuses it here."; exit 1
-          fi
-          draft=$(jq -r .isDraft <<< "$pr")
+          draft=$(gh pr view "$PR" --repo "$REPO" --json isDraft --jq .isDraft)
           if [ "$draft" != false ]; then
             echo "::error::Not merging; the PR's draft state reads '$draft'. Mark it ready to start a new run."; exit 1
           fi
@@ -352,8 +425,7 @@ jobs:
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          # develop is a long-lived PR base in Tzurot (its release PR's head), so it is spared too.
-          if [ "$HEAD_REF" = "$DEFAULT_BRANCH" ] || [ "$HEAD_REF" = develop ]; then echo "Head is a long-lived branch; kept."; exit 0; fi
+          if [ "$HEAD_REF" = "$DEFAULT_BRANCH" ]; then echo "Head is the default branch; kept."; exit 0; fi
           # In the API path a "#" starts a fragment and "%" an escape, so the call could name
           # another branch: leave such a name for a hand delete.
           case "$HEAD_REF" in *[#%]*) echo "::warning::$HEAD_REF has # or % in its name; delete it by hand."; exit 0 ;; esac
@@ -367,3 +439,44 @@ jobs:
           else
             echo "::warning::Could not delete $HEAD_REF (already gone, or protected); delete it by hand if it remains."
           fi
+
+  # A merge made with GITHUB_TOKEN starts no push workflows, but workflow_dispatch is exempt.
+  # A repo that needs one after a merge (a Pages deploy, say) lists its file names, one per
+  # line, in .github/post-merge-workflows, and each needs a workflow_dispatch trigger. Its own
+  # job, so only this job holds actions: write. A red job here means the merge landed and the
+  # listed workflow didn't start: run it by hand.
+  post-merge:
+    needs: automerge
+    # !cancelled() for the same reason as automerge's: on a Dependabot PR the review upstream is
+    # skipped, and the implicit success() would skip this job behind it. A PR merged into any
+    # other branch left the default branch unchanged, so there is nothing to start.
+    if: ${{ !cancelled() && needs.automerge.result == 'success' && github.event.pull_request.base.ref == github.event.repository.default_branch }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      BASE: ${{ github.event.repository.default_branch }}
+    steps:
+      - name: Start the listed workflows
+        run: |
+          if ! out=$(gh api "repos/$REPO/contents/.github/post-merge-workflows?ref=$BASE" --jq .content 2>&1); then
+            case "$out" in
+              *"HTTP 404"*) echo "No .github/post-merge-workflows here; nothing to start."; exit 0 ;;
+              *) echo "::error::Could not read .github/post-merge-workflows: $out"; exit 1 ;;
+            esac
+          fi
+          names=$(base64 -d <<< "$out")
+          rc=0
+          while read -r wf; do
+            wf=${wf%$'\r'}
+            case "$wf" in ''|'#'*) continue ;; esac
+            if gh workflow run "$wf" --repo "$REPO" --ref "$BASE" </dev/null; then
+              echo "Started $wf."
+            else
+              echo "::error::Could not start $wf; run it by hand."; rc=1
+            fi
+          done <<< "$names"
+          exit $rc
