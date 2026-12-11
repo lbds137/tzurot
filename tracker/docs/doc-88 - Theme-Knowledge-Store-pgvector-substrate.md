@@ -15,6 +15,7 @@ _Focus: a general knowledge substrate backed by pgvector, sibling to the memory 
 
 - **Character lorebooks / documents**: per-character (or shared) knowledge bases — uploaded docs/lore retrieved into context. Absorbs the doc-11 "Lorebooks / Sticky Context" line (keyword-triggered injection is the degenerate no-embedding case; decide at design whether keyword and vector tiers coexist).
 - **Cross-character world knowledge**: a shared world/canon store multiple characters draw from, distinct from per-user memories.
+  - Owner ask pinned 2026-12-10 22:4x (TASK-1742, priority medium; her words: "medium high"): _"fandom ground truth layer for shared universes"_ — the consistency-focused narrowing of this bullet: per-universe canon facts so personas in a shared fandom universe stop drifting on names, relationships, events, timeline; canon-vs-headcanon precedence and disclosure at prompt-build. The Phase C design pass owns the design; this bullet is its home and TASK-1742 carries the ask at queryable priority.
 - **Anything else RAG-shaped** the design pass surfaces (e.g. the doc-11 web-fetch tool writing fetched pages into a store).
 
 ### Design inputs recorded at filing
