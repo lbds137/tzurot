@@ -15,11 +15,16 @@ vi.mock('node:child_process', () => ({
 
 import { execFileSync } from 'node:child_process';
 import {
+  ENTITY_GLYPH_ALLOWLIST,
+  entityGlyphBudgetTotal,
+} from '../eslint/entity-glyph-allowlist.js';
+import {
   collectSecuritySurface,
   collectLinesMarginBullets,
   collectCpdMarginBullets,
   collectMutationMarginBullets,
   collectRawContentMarginBullets,
+  collectEntityGlyphMarginBullets,
   collectCoverageMarginBullets,
   collectHealthExtras,
   formatHealthExtras,
@@ -314,6 +319,20 @@ describe('collectRawContentMarginBullets', () => {
   });
 });
 
+describe('collectEntityGlyphMarginBullets', () => {
+  it('reports the grandfathered entity-glyph allowlist size (live, baseline-free)', () => {
+    const bullets = collectEntityGlyphMarginBullets();
+    expect(bullets).toHaveLength(1);
+    expect(bullets[0]).toMatch(
+      /^entity-glyph allowlist: \d+ grandfathered literals across \d+ files /
+    );
+    expect(bullets[0]).toContain('shrink-only');
+    expect(bullets[0]).toContain(
+      `${entityGlyphBudgetTotal()} grandfathered literals across ${Object.keys(ENTITY_GLYPH_ALLOWLIST).length} files`
+    );
+  });
+});
+
 describe('collectCoverageMarginBullets', () => {
   it('reports clean live gap counts when nothing is untested and knownGaps is empty', async () => {
     await withTmpRepo(
@@ -395,11 +414,11 @@ describe('collectHealthExtras', () => {
 
       expect(extras.security.dependabotPrs.available).toBe(false);
       expect(extras.security.dependabotAlerts.available).toBe(false);
-      // One degraded bullet each for lines/cpd/mutation, ONE live bullet
-      // from the raw-content allowlist (statically imported — no baseline
-      // file to miss), plus TWO live bullets from coverage (a missing
-      // baseline loads as empty, so the gap scan still runs).
-      expect(extras.marginBullets).toHaveLength(6);
+      // One degraded bullet each for lines/cpd/mutation, TWO live bullets
+      // from the statically imported allowlists (raw-content and
+      // entity-glyph — no baseline file to miss), plus TWO live bullets from
+      // coverage (a missing baseline loads as empty, so the gap scan still runs).
+      expect(extras.marginBullets).toHaveLength(7);
       expect(
         extras.marginBullets.filter(b => b.includes('unavailable')),
         'the three baseline-gated ratchets degrade with a reason'

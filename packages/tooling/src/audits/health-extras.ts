@@ -8,7 +8,7 @@
  * - **Security surface** — open Dependabot PRs + alerts via the `gh` CLI;
  *   degrades to "unavailable (<reason>)" when gh is missing/unauthenticated.
  * - **Ratchet margins** — headroom against the ratchet baselines that can be
- *   measured honestly without a heavy run: lines, raw-content, and coverage
+ *   measured honestly without a heavy run: lines, raw-content, entity-glyph, and coverage
  *   (cheap live measures), cpd (stale-ok, only if a prior `pnpm cpd` report
  *   exists on disk), mutation (baseline score + floor only — a live score
  *   needs a Stryker run).
@@ -27,6 +27,10 @@ import { parseLinesBaseline, DEFAULT_LINES_BASELINE_PATH } from './lines-check.j
 import { measureSurfaces, trackedSurfaceNames, type SurfaceMeasurement } from './lines-surfaces.js';
 import { parseMutationBaseline } from '../test/mutation-check.js';
 import { RAW_CONTENT_ALLOWLIST, rawContentBudgetTotal } from '../eslint/raw-content-allowlist.js';
+import {
+  ENTITY_GLYPH_ALLOWLIST,
+  entityGlyphBudgetTotal,
+} from '../eslint/entity-glyph-allowlist.js';
 import { loadUnifiedBaseline, collectUnifiedAuditData } from '../test/audit-unified.js';
 import { scanDocsOrphans, type DocsOrphanResult } from './docs-orphan-scan.js';
 
@@ -244,6 +248,22 @@ export function collectRawContentMarginBullets(): string[] {
 }
 
 /**
+ * Entity-glyph allowlist — shrink-only budget of grandfathered raw
+ * entity-register glyphs in bot-client source behind `@tzurot/no-raw-entity-glyphs`.
+ * The rule blocks new raw glyphs at lint time; this bullet surfaces the
+ * grandfathered budget so a static total across weekly reports reads as
+ * stalled registry adoption.
+ */
+export function collectEntityGlyphMarginBullets(): string[] {
+  const files = Object.keys(ENTITY_GLYPH_ALLOWLIST).length;
+  const total = entityGlyphBudgetTotal();
+  return [
+    `entity-glyph allowlist: ${total} grandfathered literals across ${files} files ` +
+      '(shrink-only — lower is better; the exact-count staleness test banks every reduction)',
+  ];
+}
+
+/**
  * Test-coverage ratchet — live gap scan (static fs walk over service files +
  * schema/test colocation; no test run). knownGaps sitting non-zero across
  * reports is exactly the "accepted at whatever baseline we left it" slack
@@ -314,6 +334,7 @@ export function collectHealthExtras(rootDir: string, alertsOverride?: SecurityCo
     ...safeBullets('cpd', () => collectCpdMarginBullets(rootDir)),
     ...safeBullets('mutation', () => collectMutationMarginBullets(rootDir)),
     ...safeBullets('raw-content', () => collectRawContentMarginBullets()),
+    ...safeBullets('entity-glyph', () => collectEntityGlyphMarginBullets()),
     ...safeBullets('coverage', () => collectCoverageMarginBullets(rootDir)),
   ];
   let docsOrphans: HealthExtras['docsOrphans'];
