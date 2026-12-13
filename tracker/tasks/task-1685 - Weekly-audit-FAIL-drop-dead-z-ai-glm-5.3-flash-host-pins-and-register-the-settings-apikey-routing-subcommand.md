@@ -3,9 +3,11 @@ id: TASK-1685
 title: >-
   Weekly audit FAIL: drop dead z-ai/glm-5.3-flash host pins and register the
   /settings apikey routing subcommand
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot B
 created_date: '2026-12-06T09:53:24Z'
+updated_date: '2026-12-13T22:27:53Z'
 labels:
   - area:tooling
   - size:S
