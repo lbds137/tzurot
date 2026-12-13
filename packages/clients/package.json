@@ -1,6 +1,6 @@
 {
   "name": "@tzurot/clients",
-  "version": "3.0.0-beta.257",
+  "version": "3.0.0-beta.258",
   "private": true,
   "type": "module",
   "description": "Typed HTTP clients + route manifest for the Tzurot gateway API",
