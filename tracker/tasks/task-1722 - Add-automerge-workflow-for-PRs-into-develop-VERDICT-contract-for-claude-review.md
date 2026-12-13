@@ -3,14 +3,14 @@ id: TASK-1722
 title: >-
   Add automerge workflow for PRs into develop (VERDICT contract for
   claude-review)
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-09T01:56:17Z'
-updated_date: '2026-12-10T17:53:53Z'
+updated_date: '2026-12-13T23:16:58Z'
 labels:
   - area:ci
   - size:M
-  - state:dependent
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 1694000
@@ -26,3 +26,9 @@ Blocked on: DP TASK-666 (cloud-launch/cloud-test per-run `--env KEY=VALUE`, allo
 <!-- SECTION:DESCRIPTION:END -->
 
 carried from #2908: live-canary clause of the acceptance ("Prove both branches in dev") — first real develop-targeted PR after 12-10 goes through the verdict-gated automerge workflow; verify it merges itself on a PASS verdict and that a release PR into main does NOT.
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Shipped via #2908/#2909 (automerge job on main at claude-code-review.yml:431). Verified 12-13: develop PRs #2919-2921 merged by app/github-actions; release PR #2918 merged by hand. Follow-up gap filed as TASK-1755.
+<!-- SECTION:NOTES:END -->
