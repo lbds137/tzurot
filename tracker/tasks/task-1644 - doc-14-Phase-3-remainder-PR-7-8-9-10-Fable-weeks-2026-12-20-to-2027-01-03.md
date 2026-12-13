@@ -21,7 +21,7 @@ Why: the owner slotted the reopened doc-14 sweep waves into 2026-12-20 to 2027-0
 What: the Phase 3 remainder, per the approved 2026-07-20 plan:
 - PR-7: /deny redesign (doc-87 direction 2, decided 2026-09-02: /deny user {scope} + /deny server, mirrored by /undeny; D13 modal form, autocomplete, display/terminal-render fixes).
 - PR-8: picker hygiene (D11: /admin perms zero-string, 3 bespoke autocompletes onto the shared formatter, placeholders).
-- PR-9/10: factory migration sweep + router adoption (10 families) + raw-split ESLint ban (coordinate with TASK-1643 - if the ban pulls forward into the enforcement theme, PR-9/10 keeps only the sweep).
+- PR-9/10: factory migration sweep + router adoption (10 families). The raw-split ESLint ban shipped early under TASK-1643 (#2914, `@tzurot/no-raw-custom-id-split`), so PR-9/10 keeps only the sweep: migrate the 14 grandfathered sites and shrink `packages/tooling/src/eslint/custom-id-split-allowlist.ts` to empty as each one moves onto defineCustomIdFamily.
 Grounded correction 2026-12-03: PR-6a/6b SHIPPED (#2520/#2526, 2026-09-24) - the queue text saying "PR-6a onward" is stale; this starts at PR-7.
 Attached design items ride when their wave opens: long-running job progress feedback (account export, shapes import/export - design first) and shapes slash subcommands landing on the browse detail view.
 
