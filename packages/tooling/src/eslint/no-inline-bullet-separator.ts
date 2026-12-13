@@ -24,8 +24,10 @@
  *     identifier `LISTING_BULLET` (the design-spec line-leading bullet constant)
  *     is not flagged. A `•`-plus-whitespace initializer under any other name counts.
  *   - Context override: a string Literal, or a TemplateLiteral with no
- *     expressions, is ALWAYS inline when it contains `•` and it is the first
- *     argument of a `.join(…)` call (`parts.join(' • ')`).
+ *     expressions, that is the first argument of a `.join(…)` call is judged as
+ *     `PLACEHOLDER + text + PLACEHOLDER`: a join separator sits between two items,
+ *     so a `•` that starts a line of its own (`parts.join('\n• ')`) is a marker,
+ *     while a bare separator (`parts.join(' • ')`) is inline.
  *   - `+` continuation: a Literal or TemplateLiteral that is the RIGHT operand of
  *     a `+` takes its line prefix from the tail text of the left side (the tail
  *     of a `+` left side is the tail of its right operand; a Literal or
@@ -51,10 +53,13 @@
  * nodes, the `•` alone as the left operand) and a `•` produced by a helper or a
  * constant are not flagged. A bullet in a comment is never flagged.
  *
- * Known gaps (both fail safe, a false positive): (i) a non-`+` left operand
+ * Known gaps (all fail safe, a false positive): (i) a non-`+` left operand
  * ending in `\n` (e.g. `(c ? 'a\n' : 'b\n') + '• item'`) is judged inline;
  * (ii) `isJoinArgument` matches any `.join` callee, not only
- * `Array.prototype.join` (e.g. `path.join(' • ')` counts).
+ * `Array.prototype.join` (e.g. `path.join(' • ')` counts); (iii) a marker
+ * literal under a ConditionalExpression or ArrayExpression (`(on ? '• ' : '') +
+ * label`, `['• ', name].join('')`) is judged inline, because only a `+` operand
+ * or a join argument takes its line context from a neighbour.
  */
 
 import type { Rule } from 'eslint';
@@ -155,6 +160,16 @@ function followedByPlus(node: Rule.Node, parent: Rule.Node | null): boolean {
   );
 }
 
+/** True when some `•` in `combined` at or after `from` is not a marker. */
+function hasNonMarkerBullet(combined: string, from: number): boolean {
+  for (let i = combined.indexOf(BULLET, from); i !== -1; i = combined.indexOf(BULLET, i + 1)) {
+    if (!isMarkerAt(combined, i)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function hasInlineBullet(node: Rule.Node, text: string, expressionFree: boolean): boolean {
   if (!text.includes(BULLET)) {
     return false;
@@ -164,7 +179,9 @@ function hasInlineBullet(node: Rule.Node, text: string, expressionFree: boolean)
     return false;
   }
   if (expressionFree && parent !== null && isJoinArgument(node, parent)) {
-    return true;
+    // A join separator sits between two items, so it is flanked by placeholders:
+    // a `\n• ` bullet at its start is a marker, a bare ` • ` is inline.
+    return hasNonMarkerBullet(PLACEHOLDER + text + PLACEHOLDER, 1);
   }
   const plus =
     parent !== null && parent.type === 'BinaryExpression' && parent.operator === '+'
@@ -176,17 +193,7 @@ function hasInlineBullet(node: Rule.Node, text: string, expressionFree: boolean)
   // right, so its text ends in content: `'• ' + name` and `'x\n' + '• ' + b`
   // stay markers.
   const suffix = followedByPlus(node, parent) ? PLACEHOLDER : '';
-  const combined = prefix + text + suffix;
-  for (
-    let i = combined.indexOf(BULLET, prefix.length);
-    i !== -1;
-    i = combined.indexOf(BULLET, i + 1)
-  ) {
-    if (!isMarkerAt(combined, i)) {
-      return true;
-    }
-  }
-  return false;
+  return hasNonMarkerBullet(prefix + text + suffix, prefix.length);
 }
 
 const rule: Rule.RuleModule = {
