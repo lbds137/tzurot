@@ -51,7 +51,12 @@ also asserts that a `Claude Code Review` run exists for the SHA and has
 completed — a run that has not been created yet is invisible to the in-flight
 check, so inferring quiescence from its absence released the gate before the
 review had posted; if none appears within `REVIEW_RUN_GRACE_MS` of CI
-settling, the gate prints `CI_GATE_REVIEW_MISSING` and exits non-zero.
+settling, the gate first checks the commit's check-runs view (a ref lookup,
+unlike the search-indexed runs list, which can omit a completed run): a
+completed `claude-review` there releases the gate, and an in-flight one keeps
+it waiting. Only when neither source shows the run (or the cross-check errors,
+which the message names) does it print `CI_GATE_REVIEW_MISSING` and exit
+non-zero.
 
 ## When the monitor fires — the four steps
 
@@ -95,11 +100,13 @@ Only the first means CI finished:
   passed
 - `CI_GATE_STARTUP_FAILURE` — a run died before dispatch (invisible in
   `gh pr checks`) → `gh run rerun <run-id>`, then re-arm
-- `CI_GATE_REVIEW_MISSING` — CI finished but no `Claude Code Review` run
-  existed for the SHA within the 5-min grace → re-query the run list; if it is
-  still absent the workflow never dispatched, so `gh run rerun` has nothing to
-  rerun and a re-push is not a reliable lever — check its `on:` filter against
-  the PR event
+- `CI_GATE_REVIEW_MISSING` — CI finished but neither the runs list nor the
+  check-runs view showed a `Claude Code Review` run for the SHA within the
+  5-min grace, or the cross-check errored (the message says which) →
+  re-query with `gh pr checks <N>` or the run by id before concluding
+  non-dispatch; if it is still absent the workflow never dispatched, so
+  `gh run rerun` has nothing to rerun and a re-push is not a reliable lever —
+  check its `on:` filter against the PR event
 - _none of them_ — the Monitor's own 30-min `timeout_ms` killed the process →
   re-arm
 
