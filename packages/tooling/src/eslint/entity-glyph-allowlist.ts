@@ -12,6 +12,8 @@
  *     reused for another meaning) are resolved. Raising a budget — or adding
  *     an entry — means a new raw glyph; compose through the registry instead.
  *     The colocated test pins the total so growth fails loudly.
+ *     A same-file swap at budget (one site removed, another added) is not
+ *     caught: shrink-only bounds the count, it does not mean no new raw glyphs.
  *   - Paths are repo-relative with forward slashes; the rule suffix-matches
  *     them against the linted file's normalized path (cwd-independent).
  *
