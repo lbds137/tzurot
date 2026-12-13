@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - tzurot-b
 created_date: '2026-12-03T22:32:19Z'
-updated_date: '2026-12-13T14:28:17Z'
+updated_date: '2026-12-13T16:55:54Z'
 labels:
   - area:tooling
   - size:M
@@ -37,3 +37,9 @@ Slice plan (Tzurot B, 2026-12-13, from an inventory of existing enforcement):
 - Slice 2 (SHIPPED #2914, 44483061b): `@tzurot/no-raw-custom-id-split` - shrink-only ratchet, 14 splits in 9 files grandfathered (seeded from the rule's run); `utils/customIdFamily.ts` (defineCustomIdFamily) exempt by constant; shared `bot-client-scope.ts` helper for both ratchets. Review lows carried in docs/local/next-pr-lows.md "From #2914" for slice 3.
 - Slice 3 (deferred; trigger: slice 2 merged): Discord timestamp helper + raw `<t:` ban - 5 raw template literals, no shared helper (helper is a runtime file: coordinate with lane A).
 - List-grammar conventions: no inventory yet; scope at slice 3.
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+12-13 slice 3 grounded: formatDiscordTimestamp ALREADY EXISTS (common-types dateFormatting.ts:464, ~16 bot-client callers) — prior note that the helper is a bot-client runtime file to write was stale. Slice 3 = ratchet-only: @tzurot/no-raw-discord-timestamp (raw <t: literals + discord.js time()), 6 sites/5 files grandfathered; migration filed separately (runtime, lane A). Spec docs/local/dispatch/task-1643-discord-timestamp-ratchet.md.
+<!-- SECTION:NOTES:END -->
