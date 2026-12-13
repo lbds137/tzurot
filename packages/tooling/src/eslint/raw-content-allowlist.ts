@@ -13,6 +13,9 @@
  *     instead. The colocated test pins the total so growth fails loudly.
  *   - Paths are repo-relative with forward slashes; the rule suffix-matches
  *     them against the linted file's normalized path (cwd-independent).
+ *   - The rule's scope is the `services/bot-client/src/commands/` tree only;
+ *     it returns no scope for any other path, so entries outside it are
+ *     meaningless and the contract test rejects them.
  *
  * Seeded from the rule's own measurement at adoption time (the successor to
  * the retired `ux:literals` grep ratchet — see the rule header for scope).
@@ -26,17 +29,15 @@ export const RAW_CONTENT_ALLOWLIST: Readonly<Record<string, number>> = {
   'services/bot-client/src/commands/admin/presence.ts': 4,
   'services/bot-client/src/commands/admin/settingsSet.ts': 4,
   'services/bot-client/src/commands/channel/activate.ts': 2,
-  'services/bot-client/src/commands/channel/browseHelpers.ts': 1,
   'services/bot-client/src/commands/channel/deactivate.ts': 4,
   // Counts the shared CLEARED_RENDER_CONTENT marker's own empty-string
   // declaration; its consumers import the binding and cost nothing.
   'services/bot-client/src/commands/character/aliasBrowse.ts': 1,
   'services/bot-client/src/commands/character/avatar.ts': 2,
-  'services/bot-client/src/commands/character/browseHelpers.ts': 1,
-  'services/bot-client/src/commands/character/dashboardActions.ts': 10,
+  'services/bot-client/src/commands/character/dashboardActions.ts': 7,
   'services/bot-client/src/commands/character/dashboardDeleteHandlers.ts': 1,
   'services/bot-client/src/commands/character/template.ts': 5,
-  'services/bot-client/src/commands/character/view.ts': 3,
+  'services/bot-client/src/commands/character/view.ts': 2,
   'services/bot-client/src/commands/character/voice.ts': 2,
   'services/bot-client/src/commands/deny/add.ts': 1,
   'services/bot-client/src/commands/deny/detail.ts': 2,
@@ -47,9 +48,8 @@ export const RAW_CONTENT_ALLOWLIST: Readonly<Record<string, number>> = {
   'services/bot-client/src/commands/history/index.ts': 2,
   'services/bot-client/src/commands/inspect/browse.ts': 4,
   'services/bot-client/src/commands/inspect/index.ts': 4,
-  'services/bot-client/src/commands/memory/batchDelete.ts': 5,
+  'services/bot-client/src/commands/memory/batchDelete.ts': 3,
   'services/bot-client/src/commands/memory/browse.ts': 1,
-  'services/bot-client/src/commands/memory/detailActionRouter.ts': 1,
   'services/bot-client/src/commands/memory/detailModals.ts': 3,
   'services/bot-client/src/commands/memory/interactionHandlers.ts': 1,
   'services/bot-client/src/commands/memory/purge.ts': 1,
@@ -79,11 +79,6 @@ export const RAW_CONTENT_ALLOWLIST: Readonly<Record<string, number>> = {
   'services/bot-client/src/commands/voice/tts/default.ts': 4,
   'services/bot-client/src/commands/voice/tts/set.ts': 2,
   'services/bot-client/src/commands/voice/voices/purge.ts': 1,
-  // The character-turn engine lives outside commands/, but the rule lints all
-  // of src/, so its grandfathered budgets are keyed at its services/ home.
-  'services/bot-client/src/services/character/characterTurn.ts': 2,
-  'services/bot-client/src/services/character/randomPick.ts': 1,
-  'services/bot-client/src/services/character/slashChatGates.ts': 1,
 };
 
 /** Total grandfathered literals — the shrink-only ceiling pinned by the test. */
