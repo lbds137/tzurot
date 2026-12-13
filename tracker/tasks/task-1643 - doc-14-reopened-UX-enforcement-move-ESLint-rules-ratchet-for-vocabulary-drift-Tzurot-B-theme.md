@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - tzurot-b
 created_date: '2026-12-03T22:32:19Z'
-updated_date: '2026-12-13T16:55:54Z'
+updated_date: '2026-12-13T18:33:16Z'
 labels:
   - area:tooling
   - size:M
@@ -42,4 +42,6 @@ Slice plan (Tzurot B, 2026-12-13, from an inventory of existing enforcement):
 
 <!-- SECTION:NOTES:BEGIN -->
 12-13 slice 3 grounded: formatDiscordTimestamp ALREADY EXISTS (common-types dateFormatting.ts:464, ~16 bot-client callers) — prior note that the helper is a bot-client runtime file to write was stale. Slice 3 = ratchet-only: @tzurot/no-raw-discord-timestamp (raw <t: literals + discord.js time()), 6 sites/5 files grandfathered; migration filed separately (runtime, lane A). Spec docs/local/dispatch/task-1643-discord-timestamp-ratchet.md.
+
+12-13 slice 4 scoped (list grammar): spec §2.4/§2.5 make · the inline separator; checkable piece = inline • (15 sites/9 files) → rule no-inline-bullet-separator, line-leading • bullets sanctioned (LISTING_BULLET). Row grammar (numbering, └) already structural via listEmbedBuilder. → and — ruled out for linting: mostly semantic (old → new), not separators. Spec docs/local/dispatch/task-1643-inline-bullet-ratchet.md.
 <!-- SECTION:NOTES:END -->
