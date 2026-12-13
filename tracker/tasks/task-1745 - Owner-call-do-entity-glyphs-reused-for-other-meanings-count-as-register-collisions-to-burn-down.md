@@ -6,10 +6,11 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T14:54:19Z'
+updated_date: '2026-12-13T15:16:29Z'
 labels:
   - area:bot-client
   - size:S
-  - state:owner
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 1712000
@@ -27,3 +28,9 @@ Recommendation: burn down — reuse is the drift class the registry exists to st
 
 What: on a burn-down answer, a sweep task per heavy file (settingsConfig.ts 7, systemSettingsConfig.ts 5, viewPages.ts 4) choosing replacement glyphs; on an accept answer, record the exemption class in the design doc and decide whether the rule should skip it.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Owner decision (Lila, 2026-12-13): phase them out - one emoji, one meaning. Reused entity glyphs are register collisions; swap them for a distinct glyph file by file as the ratchet shrinks, no big-bang sweep. Next: per-file sweep, heaviest first (settingsConfig.ts, systemSettingsConfig.ts, viewPages.ts).
+<!-- SECTION:NOTES:END -->
