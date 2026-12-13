@@ -55,12 +55,15 @@ const OVERALL_ICON = { ok: '✅', warn: '⚠️', fail: '❌' } as const;
  * Truncate to `max` characters with a trailing `…` when over (the ellipsis
  * counts toward `max`, so the result never exceeds it). The cut is
  * surrogate-safe: it backs off one code unit rather than splitting a surrogate
- * pair (an emoji at the boundary). Pinned by the truncation tests in
- * health-webhook-post.test.ts.
+ * pair (an emoji at the boundary). A non-positive max yields the empty string.
+ * Pinned by the truncation tests in health-webhook-post.test.ts.
  */
 export function truncateWithEllipsis(text: string, max: number): string {
   if (text.length <= max) {
     return text;
+  }
+  if (max <= 0) {
+    return '';
   }
   const lastKept = text.charCodeAt(max - 2);
   const cut = lastKept >= 0xd800 && lastKept <= 0xdbff ? max - 2 : max - 1;
@@ -86,7 +89,10 @@ function truncateMeasuredRef(ref: string): string {
  * the verdict line rather than from the tail: the line after it carries the
  * measured ref and the links, which a tail cut would drop first. The
  * whole-body tail cut stays as the fallback for a single-line body, and for a
- * second line too long to keep beside even a one-character verdict line.
+ * second line too long to keep beside even a one-character verdict line. That
+ * whole-body tail cut is a raw character cut, so it can land inside a `<url>`
+ * wrapper and leave it unclosed; Discord then shows that link as plain text.
+ * This is accepted for that degenerate case.
  * Pinned by 'caps the whole pointer at 2000 characters as the final guard' and
  * the boundary test in health-webhook-post.test.ts.
  */
