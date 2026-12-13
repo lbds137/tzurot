@@ -28,11 +28,14 @@ on:
 # groups per SHA and event instead, so a board-only commit pushed right after a
 # code merge cannot cancel that merge's post-merge run (the `changes` job below
 # makes the board-only run cheap), and a dispatched run never cancels a push run
-# at the same SHA (or the reverse); every other ref still cancels by branch.
+# at the same SHA (or the reverse). `inputs.before` joins the key so two
+# dispatches for quick successive merges, which resolve to the same tip SHA,
+# do not cancel each other (empty on a push). Every other ref still cancels by
+# branch.
 # Code-vs-code cancellation on develop is intentionally gone too: every
 # post-merge run is a deploy signal.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref_name == 'develop' && format('{0}-{1}', github.sha, github.event_name) || github.ref_name }}
+  group: ${{ github.workflow }}-${{ github.ref_name == 'develop' && format('{0}-{1}-{2}', github.sha, github.event_name, inputs.before) || github.ref_name }}
   cancel-in-progress: true
 
 # Minimal permissions for security
@@ -57,9 +60,10 @@ jobs:
         with:
           # Only develop pushes (and dispatches naming `before`) are classified,
           # and they need the full history so the before..sha diff resolves
-          # (same shallow-file race as the voice-engine-tests checkout). Other refs skip the classification
-          # and take the cheap shallow clone. The depths are strings: the
-          # numeric 0 is falsy in an expression, so `cond && 0 || 1` yields 1.
+          # (same shallow-file race as the voice-engine-tests checkout). Other
+          # refs skip the classification and take the cheap shallow clone. The
+          # depths are strings: the numeric 0 is falsy in an expression, so
+          # `cond && 0 || 1` yields 1.
           fetch-depth: ${{ github.ref == 'refs/heads/develop' && '0' || '1' }}
 
       - name: Classify board-only push
@@ -744,21 +748,22 @@ jobs:
           # ("fatal: shallow file has changed since we read it" flakes).
           fetch-depth: 0
 
-      # On workflow_dispatch the event payload has no `before` field, so
-      # paths-filter with an empty `base` diffs only the tip commit (observed
-      # on a dispatched run: every gated step below was skipped while the job
-      # reported success; dorny/paths-filter v4 src/main.ts agrees: with no
-      # `before` it logs "changes will be detected from last commit"). A bare
-      # manual dispatch is a request to run everything, so each gated step
-      # below also runs then. A dispatch that names the `before` input passes
-      # it as `base`: a SHA base is diffed against the head ref (same source),
-      # which reproduces a push from that SHA. Empty `base` is the action's
-      # default, so push and bare-dispatch behavior are unchanged.
+      # dorny/paths-filter v4 (src/main.ts, getChangedFilesFromGit) resolves an
+      # empty `base` to the payload's default branch (main). On develop that
+      # base differs from the head branch, so the action diffs against the
+      # merge-base with main: a develop push and a develop dispatch alike. Only
+      # when base is a SHA or the head's own branch does it use the push
+      # event's `before`, or the last commit when the payload has none. A
+      # dispatch that names the `before` input therefore passes the default
+      # branch explicitly, taking the same merge-base path as a develop push
+      # (not the SHA, which would diff before..head). Push and bare-dispatch
+      # runs keep an empty base. A bare manual dispatch is a request to run
+      # everything, so each gated step below also runs then.
       - uses: dorny/paths-filter@v4
         id: filter
         if: needs.changes.outputs.board_only != 'true'
         with:
-          base: ${{ inputs.before }}
+          base: ${{ inputs.before && github.event.repository.default_branch || '' }}
           filters: |
             voice-engine:
               - 'services/voice-engine/**'
@@ -809,10 +814,12 @@ jobs:
   # is cheaper than carrying cache plumbing.
   #
   # Step-gated on the `changes` job (same pattern as unit-tests): board-only
-  # pushes were observed building images in run 42825803001; the cause is
-  # inferred (paths-filter with no base appears to diff against main), not
-  # verified. The job-level `!cancelled()` keeps a failed `changes`
-  # job from skipping the legs.
+  # pushes were observed building images in run 42825803001, likely because
+  # paths-filter with no base diffs develop against its merge-base with the
+  # default branch (see the comment above its step) and so sees every
+  # unreleased change (inferred from the source, not runtime-verified). The
+  # job-level `!cancelled()` keeps a failed `changes` job from skipping the
+  # legs.
   docker-build-smoke:
     needs: changes
     if: ${{ !cancelled() }}
@@ -853,21 +860,17 @@ jobs:
           # ("fatal: shallow file has changed since we read it" flakes).
           fetch-depth: 0
 
-      # On workflow_dispatch the event payload has no `before` field, so
-      # paths-filter with an empty `base` diffs only the tip commit (observed
-      # on a dispatched run: every gated step below was skipped while the job
-      # reported success; dorny/paths-filter v4 src/main.ts agrees: with no
-      # `before` it logs "changes will be detected from last commit"). A bare
-      # manual dispatch is a request to run everything, so each gated step
-      # below also runs then. A dispatch that names the `before` input passes
-      # it as `base`: a SHA base is diffed against the head ref (same source),
-      # which reproduces a push from that SHA. Empty `base` is the action's
-      # default, so push and bare-dispatch behavior are unchanged.
+      # Same base model as the voice-engine-tests filter: an empty `base`
+      # resolves to the default branch (main) and diffs develop against its
+      # merge-base (dorny/paths-filter v4 src/main.ts,
+      # getChangedFilesFromGit), so a dispatch that names `before` passes the
+      # default branch to match a develop push; push and bare-dispatch runs
+      # keep an empty base, and a bare dispatch runs every gated step below.
       - uses: dorny/paths-filter@v4
         id: filter
         if: needs.changes.outputs.board_only != 'true'
         with:
-          base: ${{ inputs.before }}
+          base: ${{ inputs.before && github.event.repository.default_branch || '' }}
           filters: |
             ai-worker:
               - 'services/ai-worker/Dockerfile'
