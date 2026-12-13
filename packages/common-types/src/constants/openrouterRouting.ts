@@ -50,7 +50,6 @@ export const OPENROUTER_ROUTING = {
       'morph',
       'near-ai',
       'nebius',
-      'open-inference',
       'parasail',
       'pareto-inference',
       'particle-ai',
