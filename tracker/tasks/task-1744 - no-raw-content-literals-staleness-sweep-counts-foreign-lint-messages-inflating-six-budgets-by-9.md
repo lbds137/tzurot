@@ -3,9 +3,11 @@ id: TASK-1744
 title: >-
   no-raw-content-literals staleness sweep counts foreign lint messages,
   inflating six budgets by 9
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot B
 created_date: '2026-12-13T14:53:34Z'
+updated_date: '2026-12-13T21:15:55Z'
 labels:
   - area:tooling
   - size:S
