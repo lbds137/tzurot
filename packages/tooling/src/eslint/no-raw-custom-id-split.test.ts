@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { Linter } from 'eslint';
 import tseslint from 'typescript-eslint';
-import rule, { CUSTOM_ID_FAMILY_FACTORY_PATH } from './no-raw-custom-id-split.js';
+import rule, {
+  CUSTOM_ID_FAMILY_FACTORY_PATH,
+  receiverNamesCustomId,
+} from './no-raw-custom-id-split.js';
 import { CUSTOM_ID_SPLIT_ALLOWLIST } from './custom-id-split-allowlist.js';
 
 // TS syntax needs the typescript-eslint parser; no type program required.
@@ -61,6 +64,24 @@ describe('flagging — receiver chain names a customId', () => {
   it('looks through TS non-null and as wrappers', () => {
     expect(lint("const p = (customId as string).split(':');", UNLISTED)).toHaveLength(1);
     expect(lint("const p = i.customId!.split(':');", UNLISTED)).toHaveLength(1);
+  });
+
+  it('looks through a satisfies wrapper', () => {
+    expect(lint("const p = (customId satisfies string).split(':');", UNLISTED)).toHaveLength(1);
+  });
+
+  it('looks through an angle-bracket TSTypeAssertion wrapper', () => {
+    expect(lint("const p = (<string>customId).split(':');", UNLISTED)).toHaveLength(1);
+  });
+
+  it('looks through an optional-chain ChainExpression wrapper', () => {
+    expect(lint("const p = (interaction?.customId).split(':');", UNLISTED)).toHaveLength(1);
+  });
+
+  it('returns false for an absent receiver (walk falls through; the visitor never passes one)', () => {
+    // Direct call: receiverNamesCustomId is exported, and this pins the
+    // fall-through `return false` that no AST receiver reaches.
+    expect(receiverNamesCustomId(undefined)).toBe(false);
   });
 
   it('does not walk into call arguments (foo(customId).split is out of scope)', () => {

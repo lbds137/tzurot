@@ -475,6 +475,14 @@ export default tseslint.config(
       // (packages/tooling/src/eslint/custom-id-split-allowlist.ts).
       '@tzurot/no-raw-custom-id-split': 'error',
 
+      // Discord timestamp ratchet (design-system §2.5): bot-client source must
+      // not hand-build a Discord timestamp (`<t:` markup, or discord.js
+      // `time()`) — use formatDiscordTimestamp(date, 'R' | 'D') from
+      // common-types/utils/dateFormatting.ts, the sanctioned producer.
+      // Grandfathered budgets live in the shrink-only allowlist
+      // (packages/tooling/src/eslint/discord-timestamp-allowlist.ts).
+      '@tzurot/no-raw-discord-timestamp': 'error',
+
       // Ack-tracking: raw `interaction.deferUpdate()` is banned — use the
       // `ackUpdate` wrapper (ux/render/reply.ts), which stamps the defer kind so
       // `replySpec`/`replyContent` deliver an ephemeral followUp instead of a

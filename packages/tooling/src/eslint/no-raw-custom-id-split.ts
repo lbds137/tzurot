@@ -13,7 +13,8 @@
  * `bot-client-scope.ts`): a call `<receiver>.split(...)` when EITHER
  *   (a) the receiver chain names a customId — the walk follows member objects
  *       and member-call callees (so `customId.slice(n).split(...)` counts) and
- *       looks through TS non-null / `as` / `satisfies` wrappers; any Identifier
+ *       looks through TS non-null / `as` / `satisfies` / `<T>x` assertion and
+ *       optional-chain (`ChainExpression`) wrappers; any Identifier
  *       `customId` or non-computed property `customId` on that walk matches
  *       (`customId.split`, `interaction.customId.split`). Call ARGUMENTS are
  *       not walked: `foo(customId).split()` is out of scope; OR
@@ -29,6 +30,11 @@
  * Grandfathering: `custom-id-split-allowlist.ts` maps file → violation budget
  * (shrink-only). A file at or under its budget reports nothing; one over
  * budget reports EVERY violation so the author sees the full candidate set.
+ *
+ * Known gaps (arm (a) matches exact names only; not widened): an alias
+ * (`const id = i.customId; id.split(...)`), a differently named field
+ * (`rawCustomId.split`), a computed key (`x['customId'].split`), and
+ * `indexOf`/`match`-based parses are not flagged.
  */
 
 import type { Rule } from 'eslint';
