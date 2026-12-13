@@ -769,7 +769,7 @@ describe('ModelFactory', () => {
       }
     });
 
-    it('logs the routing SUMMARY for a pinned model, never the 30-entry only-list', () => {
+    it('logs the routing SUMMARY for a pinned model, never the full only-list', () => {
       // The 'Creating model' debug line fires on every model build; a pinned
       // call's `provider.only` is ~30 entries, so the log summarizes it
       // (summarizeExtraParamsForLog) instead of repeating the list verbatim.
@@ -785,7 +785,9 @@ describe('ModelFactory', () => {
       )?.provider;
       expect(loggedProvider).toBeDefined();
       expect(loggedProvider?.shape).toBe('only');
-      expect(loggedProvider?.allowedHostCount).toBe(30);
+      expect(loggedProvider?.allowedHostCount).toBe(
+        OPENROUTER_ROUTING.PINNED_MODELS['z-ai/glm-5.3-flash'].length
+      );
       expect(loggedProvider?.allowFallbacks).toBe(false);
       expect(loggedProvider?.dataCollection).toBe('deny');
       // The full host list never reaches the log line.
