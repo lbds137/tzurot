@@ -23,6 +23,7 @@ import componentHandlerAckFirst from './component-handler-ack-first.js';
 import noDiscordBuildersInCommands from './no-discord-builders-in-commands.js';
 import buttonOrderDangerLast from './button-order-danger-last.js';
 import noRawContentLiterals from './no-raw-content-literals.js';
+import noRawEntityGlyphs from './no-raw-entity-glyphs.js';
 import noRawDeferUpdate from './no-raw-defer-update.js';
 import noRegexTagStrip from './no-regex-tag-strip.js';
 import noRawLogContent from './no-raw-log-content.js';
@@ -40,6 +41,7 @@ const plugin = {
     'no-discord-builders-in-commands': noDiscordBuildersInCommands,
     'button-order-danger-last': buttonOrderDangerLast,
     'no-raw-content-literals': noRawContentLiterals,
+    'no-raw-entity-glyphs': noRawEntityGlyphs,
     'no-raw-defer-update': noRawDeferUpdate,
     'no-regex-tag-strip': noRegexTagStrip,
     'no-raw-log-content': noRawLogContent,
