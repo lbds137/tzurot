@@ -14,7 +14,7 @@ describe('allowlist contract (shrink-only)', () => {
     // Shrinking (migrating copy onto ux/catalog) passes without touching this
     // pin; new raw copy fails it. Lower the ceiling opportunistically when
     // the total drops.
-    expect(rawContentBudgetTotal()).toBeLessThanOrEqual(164);
+    expect(rawContentBudgetTotal()).toBeLessThanOrEqual(145);
   });
 
   it('contains no stale entries — every allowlisted file still exists', () => {
@@ -30,9 +30,12 @@ describe('allowlist contract (shrink-only)', () => {
     }
   });
 
-  it('keys only bot-client source (the pre-push allowlist gate matches that prefix)', () => {
+  it('keys only the rule scope, bot-client commands/ (entries outside it are inert)', () => {
+    // The rule returns no scope for any path outside `commands/`, so an entry
+    // there is never read. Pinned to the full commands/ prefix, not just
+    // bot-client src, so a stray key fails here instead of silently drifting.
     const outside = Object.keys(RAW_CONTENT_ALLOWLIST).filter(
-      relPath => !relPath.startsWith('services/bot-client/src/')
+      relPath => !relPath.startsWith('services/bot-client/src/commands/')
     );
     expect(outside).toEqual([]);
   });
@@ -71,11 +74,13 @@ describe('budgets stay exact (live staleness sweep)', () => {
           continue; // the existence test reports these with a better message
         }
         const code = readFileSync(full, 'utf-8');
-        const actual = linter.verify(
-          code,
-          config,
-          'services/bot-client/src/commands/__staleness__/probe.ts'
-        ).length;
+        // Count only this rule's reports: a file's `eslint-disable` comment
+        // naming a rule this bare Linter lacks yields a "Definition for rule
+        // … was not found" message, and an unused-directive report is also
+        // foreign. Neither is a raw-literal violation.
+        const actual = linter
+          .verify(code, config, 'services/bot-client/src/commands/__staleness__/probe.ts')
+          .filter(m => m.ruleId === 'test/no-raw-content-literals').length;
         if (actual !== budget) {
           mismatches.push(`${relPath}: budget ${budget}, actual ${actual}`);
         }
