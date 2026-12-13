@@ -335,8 +335,8 @@ if ! pnpm ops surface:inventory --check; then
 fi
 
 # 10c. Shrink-only allowlist ratchets (BLOCKING)
-# The raw-content, builder-import, entity-glyph, custom-id-split and discord-timestamp allowlist
-# tests live in packages/tooling, which turbo's affected-package filter skips
+# The raw-content, builder-import, entity-glyph, custom-id-split, discord-timestamp and
+# inline-bullet allowlist tests live in packages/tooling, which turbo's affected-package filter skips
 # when only bot-client changed, so a moved raw-literal count or a deleted
 # allowlisted file reached CI red. ~5s, measured. The gate matches the tests'
 # file inputs: every allowlisted file sits under bot-client's src (each
@@ -348,7 +348,7 @@ fi
 # intentional.
 if echo "$CHANGED_FILES" | grep -qE '^(services/bot-client/src/|packages/tooling/src/eslint/)'; then
     echo "Running allowlist ratchets..."
-    if ! pnpm --filter @tzurot/tooling exec vitest run src/eslint/raw-content-allowlist.test.ts src/eslint/builder-import-allowlist.test.ts src/eslint/entity-glyph-allowlist.test.ts src/eslint/custom-id-split-allowlist.test.ts src/eslint/discord-timestamp-allowlist.test.ts; then
+    if ! pnpm --filter @tzurot/tooling exec vitest run src/eslint/raw-content-allowlist.test.ts src/eslint/builder-import-allowlist.test.ts src/eslint/entity-glyph-allowlist.test.ts src/eslint/custom-id-split-allowlist.test.ts src/eslint/discord-timestamp-allowlist.test.ts src/eslint/inline-bullet-allowlist.test.ts; then
         echo "${RED}Allowlist ratchet failed!${NC}"
         echo "An allowlist contract failed (see the test output above);"
         echo "fix what the failing assertion names in the allowlist."
