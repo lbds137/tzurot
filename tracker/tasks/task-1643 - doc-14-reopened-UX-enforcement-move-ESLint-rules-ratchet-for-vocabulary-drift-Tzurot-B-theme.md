@@ -33,7 +33,7 @@ Assignee: Tzurot B claims with -a. Related: doc-14, TASK-1644 (the Fable-weeks s
 ## Notes
 
 Slice plan (Tzurot B, 2026-12-13, from an inventory of existing enforcement):
-- Slice 1 (in flight): `@tzurot/no-raw-entity-glyphs` - shrink-only ratchet on raw ENTITY_EMOJI glyph literals in services/bot-client/src, seeded from the rule's own run; badges out of scope (they reuse glyphs by design).
-- Slice 2 (deferred; trigger: slice 1 merged): raw customId split ban - 13 `customId.split(` sites in bot-client non-test source, no rule today; per TASK-1644, pulling it here leaves PR-9/10 only the factory sweep. Needs the G8 single parse factory to exist first or an allowlist for the per-domain factories.
+- Slice 1 (SHIPPED #2912, a5f6023c4): `@tzurot/no-raw-entity-glyphs` - shrink-only ratchet on raw ENTITY_EMOJI glyph literals in services/bot-client/src, seeded from the rule's own run; badges out of scope (they reuse glyphs by design).
+- Slice 2 (SHIPPED #2914, 44483061b): `@tzurot/no-raw-custom-id-split` - shrink-only ratchet, 14 splits in 9 files grandfathered (seeded from the rule's run); `utils/customIdFamily.ts` (defineCustomIdFamily) exempt by constant; shared `bot-client-scope.ts` helper for both ratchets. Review lows carried in docs/local/next-pr-lows.md "From #2914" for slice 3.
 - Slice 3 (deferred; trigger: slice 2 merged): Discord timestamp helper + raw `<t:` ban - 5 raw template literals, no shared helper (helper is a runtime file: coordinate with lane A).
 - List-grammar conventions: no inventory yet; scope at slice 3.
