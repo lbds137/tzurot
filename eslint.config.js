@@ -466,6 +466,15 @@ export default tseslint.config(
       // (packages/tooling/src/eslint/entity-glyph-allowlist.ts).
       '@tzurot/no-raw-entity-glyphs': 'error',
 
+      // CustomId parse ratchet (design-system §4.5, custom-ID unification):
+      // bot-client source must not hand-roll a customId parse (`.split` on a
+      // customId receiver chain, or on the customId delimiter constant) —
+      // declare the surface with defineCustomIdFamily (utils/customIdFamily.ts),
+      // which is the one exempt parser. Grandfathered budgets live in the
+      // shrink-only allowlist
+      // (packages/tooling/src/eslint/custom-id-split-allowlist.ts).
+      '@tzurot/no-raw-custom-id-split': 'error',
+
       // Ack-tracking: raw `interaction.deferUpdate()` is banned — use the
       // `ackUpdate` wrapper (ux/render/reply.ts), which stamps the defer kind so
       // `replySpec`/`replyContent` deliver an ephemeral followUp instead of a

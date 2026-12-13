@@ -111,6 +111,11 @@ describe('scope', () => {
     expect(lint("const t = '🎭 x';", 'services/bot-client/src/__tests__/x.ts')).toHaveLength(0);
   });
 
+  it('ignores the src/test/ support tree and mock files', () => {
+    expect(lint("const t = '🎭 x';", 'services/bot-client/src/test/fixtures/x.ts')).toHaveLength(0);
+    expect(lint("const t = '🎭 x';", 'services/bot-client/src/utils/x.mock.ts')).toHaveLength(0);
+  });
+
   it('covers the whole bot-client src tree, not only commands', () => {
     expect(lint("const t = '🎭 x';", 'services/bot-client/src/utils/helper.ts')).toHaveLength(1);
     expect(lint("const t = '🎭 x';", 'services/bot-client/src/services/x.ts')).toHaveLength(1);
