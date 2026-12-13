@@ -31,6 +31,7 @@ import { RAW_CONTENT_ALLOWLIST } from './eslint/raw-content-allowlist.js';
 import { BUILDER_IMPORT_ALLOWLIST } from './eslint/builder-import-allowlist.js';
 import { ENTITY_GLYPH_ALLOWLIST } from './eslint/entity-glyph-allowlist.js';
 import { CUSTOM_ID_SPLIT_ALLOWLIST } from './eslint/custom-id-split-allowlist.js';
+import { DISCORD_TIMESTAMP_ALLOWLIST } from './eslint/discord-timestamp-allowlist.js';
 import { COMMANDS_REL_DIR, OUTPUT_REL_PATH } from './codegen/command-types.js';
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -85,6 +86,7 @@ const REQUIRED_ROOTS: readonly string[] = [
   ...Object.keys(BUILDER_IMPORT_ALLOWLIST),
   ...Object.keys(ENTITY_GLYPH_ALLOWLIST),
   ...Object.keys(CUSTOM_ID_SPLIT_ALLOWLIST),
+  ...Object.keys(DISCORD_TIMESTAMP_ALLOWLIST),
   COMMANDS_REL_DIR,
   OUTPUT_REL_PATH,
   ...INLINE_LITERAL_ROOTS,
