@@ -121,8 +121,8 @@ export function registerReleaseCommands(cli: CAC): void {
 }
 
 /**
- * Release-preflight: the last non-board develop push's CI run must have
- * succeeded (a board-only tip's own run is skipped-green). Exit codes: 0 ok,
+ * Release-preflight: the last non-board develop push or dispatch CI run must
+ * have succeeded (a board-only tip's own run is skipped-green). Exit codes: 0 ok,
  * 1 finding (failed, cancelled or in progress), 2 no code run in the window,
  * 3 cannot classify a run, 4 tool error. Rationale in `develop-ci.ts`.
  */

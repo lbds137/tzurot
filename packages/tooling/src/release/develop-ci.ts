@@ -4,7 +4,9 @@
  * A board-only develop tip runs CI with every heavy job skipped (the `changes`
  * job in ci.yml), so its run is green while the previous code merge's run may
  * be red, cancelled or unfinished on its own SHA. This walks develop's push
- * runs newest-first, steps over the board-only ones (their probe job is
+ * and workflow_dispatch runs (the post-merge run for a merge made with
+ * GITHUB_TOKEN is dispatched, not pushed) newest-first, merged by run id,
+ * steps over the board-only ones (their probe job is
  * `skipped`, which holds even while the run is still in progress), and reports
  * the first real one.
  *
@@ -48,13 +50,23 @@ export interface DevelopCiResult {
 
 const defaultGh: GhRunner = args => ghCall(args, RELEASE_GIT_TIMEOUT_MS);
 
+/**
+ * The events whose ci.yml runs count as a develop code run: a push, and a
+ * workflow_dispatch (how a develop merge made with GITHUB_TOKEN, which starts
+ * no push run, gets its post-merge run). One server-side query per event, so
+ * neither event can crowd the other out of its page and no other event
+ * (schedule, a future trigger) is ever fetched.
+ */
+const DEVELOP_RUN_EVENTS = ['push', 'workflow_dispatch'] as const;
+
 function listRuns(gh: GhRunner): WorkflowRun[] {
-  const raw = gh([
-    'api',
-    `repos/${REPO}/actions/workflows/ci.yml/runs?branch=develop&event=push&per_page=${RUNS_PAGE_SIZE}`,
-  ]);
-  const parsed = JSON.parse(raw) as { workflow_runs?: WorkflowRun[] };
-  return parsed.workflow_runs ?? [];
+  return DEVELOP_RUN_EVENTS.flatMap(event => {
+    const raw = gh([
+      'api',
+      `repos/${REPO}/actions/workflows/ci.yml/runs?branch=develop&event=${event}&per_page=${RUNS_PAGE_SIZE}`,
+    ]);
+    return (JSON.parse(raw) as { workflow_runs?: WorkflowRun[] }).workflow_runs ?? [];
+  });
 }
 
 function fetchJobs(gh: GhRunner, runId: number): RunJob[] {
@@ -106,7 +118,7 @@ export function checkDevelopCi(gh: GhRunner = defaultGh): DevelopCiResult {
   }
   return {
     exitCode: 2,
-    message: `No non-board develop push run among the last ${runs.length} CI runs.`,
+    message: `No non-board develop push or dispatch run among the last ${runs.length} CI runs.`,
   };
 }
 
