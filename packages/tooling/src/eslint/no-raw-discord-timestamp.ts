@@ -38,6 +38,7 @@
 
 import type { Rule, Scope } from 'eslint';
 import { botClientRelativePath } from './bot-client-scope.js';
+import { reportOverBudget } from './budget-report.js';
 import { DISCORD_TIMESTAMP_ALLOWLIST } from './discord-timestamp-allowlist.js';
 import { reportExcerpt } from './report-excerpt.js';
 
@@ -135,20 +136,15 @@ const rule: Rule.RuleModule = {
       },
 
       'Program:exit'() {
-        if (violations.length <= budget) {
-          return;
-        }
-        for (const node of violations) {
-          context.report({
+        reportOverBudget(
+          context,
+          'rawDiscordTimestamp',
+          budget,
+          violations.map(node => ({
             node,
-            messageId: 'rawDiscordTimestamp',
-            data: {
-              text: reportExcerpt(context.sourceCode.getText(node)),
-              count: String(violations.length),
-              budget: String(budget),
-            },
-          });
-        }
+            data: { text: reportExcerpt(context.sourceCode.getText(node)) },
+          }))
+        );
       },
     };
   },

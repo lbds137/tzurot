@@ -44,6 +44,7 @@
 
 import type { Rule } from 'eslint';
 import { botClientRelativePath } from './bot-client-scope.js';
+import { reportOverBudget } from './budget-report.js';
 import { ENTITY_GLYPH_ALLOWLIST } from './entity-glyph-allowlist.js';
 
 /**
@@ -131,20 +132,12 @@ const rule: Rule.RuleModule = {
       },
 
       'Program:exit'() {
-        if (violations.length <= budget) {
-          return;
-        }
-        for (const { node, glyphs } of violations) {
-          context.report({
-            node,
-            messageId: 'rawEntityGlyph',
-            data: {
-              glyph: glyphs.join(' '),
-              count: String(violations.length),
-              budget: String(budget),
-            },
-          });
-        }
+        reportOverBudget(
+          context,
+          'rawEntityGlyph',
+          budget,
+          violations.map(({ node, glyphs }) => ({ node, data: { glyph: glyphs.join(' ') } }))
+        );
       },
     };
   },

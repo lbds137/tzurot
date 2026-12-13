@@ -39,6 +39,7 @@
 
 import type { Rule } from 'eslint';
 import { botClientRelativePath } from './bot-client-scope.js';
+import { reportOverBudget } from './budget-report.js';
 import { CUSTOM_ID_SPLIT_ALLOWLIST } from './custom-id-split-allowlist.js';
 import { reportExcerpt } from './report-excerpt.js';
 
@@ -160,21 +161,15 @@ const rule: Rule.RuleModule = {
       },
 
       'Program:exit'() {
-        if (violations.length <= budget) {
-          return;
-        }
-        for (const node of violations) {
-          const callee = (node as unknown as { callee: Rule.Node }).callee;
-          context.report({
-            node,
-            messageId: 'rawCustomIdSplit',
-            data: {
-              text: reportExcerpt(context.sourceCode.getText(callee)),
-              count: String(violations.length),
-              budget: String(budget),
-            },
-          });
-        }
+        reportOverBudget(
+          context,
+          'rawCustomIdSplit',
+          budget,
+          violations.map(node => {
+            const callee = (node as unknown as { callee: Rule.Node }).callee;
+            return { node, data: { text: reportExcerpt(context.sourceCode.getText(callee)) } };
+          })
+        );
       },
     };
   },
