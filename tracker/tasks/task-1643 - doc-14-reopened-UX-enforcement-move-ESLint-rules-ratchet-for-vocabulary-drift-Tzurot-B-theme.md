@@ -3,9 +3,11 @@ id: TASK-1643
 title: >-
   doc-14 reopened - UX enforcement move (ESLint rules + ratchet for vocabulary
   drift) - Tzurot B theme
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot-b
 created_date: '2026-12-03T22:32:19Z'
+updated_date: '2026-12-13T14:28:17Z'
 labels:
   - area:tooling
   - size:M
@@ -25,5 +27,13 @@ What: extend UX enforcement so new drift is structurally blocked - ESLint rules 
 - ESLint no-raw-content-literals AST rule + shrinking allowlist (PR-3/#1745); ModalBuilder ban + danger-button-order rule (PR-0/#1740); selector-description live-tree invariant test (PR-5/#1748).
 Uncovered candidates from section 4.5 + G10: vocabulary-registry adoption (entity emojis, badges, legends - the inconsistency class the owner keeps seeing), raw customId split ban (currently a PR-9/10 rider; may pull forward), list-grammar and timestamp conventions.
 
-Assignee: Tzurot B claims with -a. Related: doc-14, TASK-1643 (the Fable-weeks sweep waves).
+Assignee: Tzurot B claims with -a. Related: doc-14, TASK-1644 (the Fable-weeks sweep waves).
 <!-- SECTION:DESCRIPTION:END -->
+
+## Notes
+
+Slice plan (Tzurot B, 2026-12-13, from an inventory of existing enforcement):
+- Slice 1 (in flight): `@tzurot/no-raw-entity-glyphs` - shrink-only ratchet on raw ENTITY_EMOJI glyph literals in services/bot-client/src, seeded from the rule's own run; badges out of scope (they reuse glyphs by design).
+- Slice 2 (deferred; trigger: slice 1 merged): raw customId split ban - 13 `customId.split(` sites in bot-client non-test source, no rule today; per TASK-1644, pulling it here leaves PR-9/10 only the factory sweep. Needs the G8 single parse factory to exist first or an allowlist for the per-domain factories.
+- Slice 3 (deferred; trigger: slice 2 merged): Discord timestamp helper + raw `<t:` ban - 5 raw template literals, no shared helper (helper is a runtime file: coordinate with lane A).
+- List-grammar conventions: no inventory yet; scope at slice 3.
