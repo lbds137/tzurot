@@ -35,8 +35,8 @@ Assignee: Tzurot B claims with -a. Related: doc-14, TASK-1644 (the Fable-weeks s
 Slice plan (Tzurot B, 2026-12-13, from an inventory of existing enforcement):
 - Slice 1 (SHIPPED #2912, a5f6023c4): `@tzurot/no-raw-entity-glyphs` - shrink-only ratchet on raw ENTITY_EMOJI glyph literals in services/bot-client/src, seeded from the rule's own run; badges out of scope (they reuse glyphs by design).
 - Slice 2 (SHIPPED #2914, 44483061b): `@tzurot/no-raw-custom-id-split` - shrink-only ratchet, 14 splits in 9 files grandfathered (seeded from the rule's run); `utils/customIdFamily.ts` (defineCustomIdFamily) exempt by constant; shared `bot-client-scope.ts` helper for both ratchets. Review lows carried in docs/local/next-pr-lows.md "From #2914" for slice 3.
-- Slice 3 (deferred; trigger: slice 2 merged): Discord timestamp helper + raw `<t:` ban - 5 raw template literals, no shared helper (helper is a runtime file: coordinate with lane A).
-- List-grammar conventions: no inventory yet; scope at slice 3.
+- Slice 3 (SHIPPED #2915, 59efe6d62 + 26262025c): `@tzurot/no-raw-discord-timestamp` - ratchet-only (formatDiscordTimestamp already existed); raw `<t:` literals + discord.js `time()` calls, 6 sites in 5 files grandfathered; migration is TASK-1747 (lane A). Shared `report-excerpt.ts` for both ratchets (CPD fix); #2914 lows folded. Review lows carried in docs/local/next-pr-lows.md "From #2915".
+- List-grammar conventions (next slice): no inventory yet; scope it first.
 
 ## Implementation Notes
 
