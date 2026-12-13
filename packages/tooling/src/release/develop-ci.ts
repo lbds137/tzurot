@@ -59,14 +59,29 @@ const defaultGh: GhRunner = args => ghCall(args, RELEASE_GIT_TIMEOUT_MS);
  */
 const DEVELOP_RUN_EVENTS = ['push', 'workflow_dispatch'] as const;
 
+/**
+ * Fetches each event's newest page and merges them. A FULL page (length ==
+ * page size) has an unfetched, older tail, so a run older than that page's
+ * oldest run could be missing from the merge while an even older run of the
+ * other event is present, and the walk would return a non-newest run. The
+ * cutoff is therefore the highest oldest-run id over the full pages; runs
+ * below it are dropped and read as "not in the window". A non-full page has
+ * no unfetched tail and sets no cutoff.
+ */
 function listRuns(gh: GhRunner): WorkflowRun[] {
-  return DEVELOP_RUN_EVENTS.flatMap(event => {
+  let cutoff = 0;
+  const runs = DEVELOP_RUN_EVENTS.flatMap(event => {
     const raw = gh([
       'api',
       `repos/${REPO}/actions/workflows/ci.yml/runs?branch=develop&event=${event}&per_page=${RUNS_PAGE_SIZE}`,
     ]);
-    return (JSON.parse(raw) as { workflow_runs?: WorkflowRun[] }).workflow_runs ?? [];
+    const page = (JSON.parse(raw) as { workflow_runs?: WorkflowRun[] }).workflow_runs ?? [];
+    if (page.length >= RUNS_PAGE_SIZE) {
+      cutoff = Math.max(cutoff, Math.min(...page.map(run => run.id)));
+    }
+    return page;
   });
+  return runs.filter(run => run.id >= cutoff);
 }
 
 function fetchJobs(gh: GhRunner, runId: number): RunJob[] {
