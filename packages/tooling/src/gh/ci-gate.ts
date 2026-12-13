@@ -19,6 +19,8 @@
  *    is invisible to the in-flight check, so the gate asserts the
  *    `Claude Code Review` run exists and completed, and prints
  *    `CI_GATE_REVIEW_MISSING` when none appears within `REVIEW_RUN_GRACE_MS`.
+ *    That verdict is first confirmed against the commit's check-runs view,
+ *    because the runs list is a search index that can omit a completed run.
  *
  * Waiting on the RUN rather than a fixed `sleep` is still the core idea:
  * `gh pr checks --watch` snapshots the check list at start time, so handing off
@@ -32,6 +34,7 @@ import { REPO } from './github-api.js';
 import { isTimeoutKill } from '../utils/timeoutKill.js';
 import { GhApiError, ghCall } from './ghCall.js';
 import { reportReviewRounds } from './reviewRounds.js';
+import { fetchReviewCheckRun, resolveExpiredGrace, type ReviewSighting } from './reviewCheckRun.js';
 
 /** Full 40-char hex. The API silently returns nothing for an abbreviated SHA. */
 const FULL_SHA = /^[0-9a-f]{40}$/i;
@@ -78,8 +81,9 @@ export const GATE_DEFAULTS = {
    * whole duration on top of it — but a very fast pipeline gives it nothing,
    * so the bound is set at ~1.7× the largest observed push-relative lag, not
    * "well above" it. The incident this guards against was a review created
-   * minutes late (unquantified). A miss costs one false
-   * CI_GATE_REVIEW_MISSING that a re-query clears. Tighten once measured.
+   * minutes late (unquantified). Expiry is cross-checked against the
+   * check-runs view before CI_GATE_REVIEW_MISSING prints, so a miss costs a
+   * false sentinel only when both sources lag. Tighten once measured.
    */
   REVIEW_RUN_GRACE_MS: 300_000,
 } as const;
@@ -407,6 +411,8 @@ export interface WaitDeps {
   now: () => number;
   wait: (ms: number) => Promise<void>;
   log: (message: string) => void;
+  /** Consulted only when the review grace expires, never on a normal poll. */
+  crossCheckReview: (sha: string) => ReviewSighting;
 }
 
 export type WaitOutcome = 'releasable' | 'startup-failure' | 'review-missing' | 'timeout';
@@ -505,6 +511,31 @@ function trackReviewGrace(
 }
 
 /**
+ * One poll's grace bookkeeping: advances the clock (`trackReviewGrace`) and,
+ * on expiry, confirms the verdict against the check-runs view
+ * (`resolveExpiredGrace`). Returns the outcome to exit with, or none to keep
+ * polling; a review seen in flight there restarts the grace clock. Kept out of
+ * `waitForCi` to hold that function within its cognitive-complexity budget.
+ */
+function advanceReviewGrace(
+  sha: string,
+  state: GateState | undefined,
+  ciSettledAt: number | undefined,
+  deps: WaitDeps
+): { ciSettledAt: number | undefined; outcome?: WaitOutcome } {
+  const grace = trackReviewGrace(state, ciSettledAt, deps.now());
+  if (!grace.graceExpired) return { ciSettledAt: grace.ciSettledAt };
+  const verdict = resolveExpiredGrace(() => deps.crossCheckReview(sha), {
+    workflowName: REVIEW_WORKFLOW,
+    graceMinutes: Math.round(GATE_DEFAULTS.REVIEW_RUN_GRACE_MS / 60_000),
+    log: deps.log,
+  });
+  return verdict === 'keep-waiting'
+    ? { ciSettledAt: undefined }
+    : { ciSettledAt: grace.ciSettledAt, outcome: verdict };
+}
+
+/**
  * Poll until the gate releases, a run dies before dispatch, the review run
  * fails to appear within its grace window, or we run out of time.
  *
@@ -524,6 +555,11 @@ function trackReviewGrace(
  * from the first poll that observed settlement, not from gate start, since a
  * run that had not been created yet is exactly the blind spot `isReleasable`
  * closes. See `trackReviewGrace` for the clock's exact rules.
+ *
+ * At expiry the verdict is first confirmed against the check-runs view
+ * (`resolveExpiredGrace`), because the runs list is a search index that can
+ * omit a completed run: a completed `claude-review` there releases the gate,
+ * and an in-flight one restarts the grace clock and keeps polling.
  */
 export async function waitForCi(sha: string, deps: WaitDeps): Promise<WaitOutcome> {
   const started = deps.now();
@@ -549,18 +585,9 @@ export async function waitForCi(sha: string, deps: WaitDeps): Promise<WaitOutcom
     }
     if (state !== undefined && isReleasable(state)) return 'releasable';
 
-    const grace = trackReviewGrace(state, ciSettledAt, deps.now());
+    const grace = advanceReviewGrace(sha, state, ciSettledAt, deps);
     ciSettledAt = grace.ciSettledAt;
-    if (grace.graceExpired) {
-      deps.log(
-        `❌ CI finished but no "${REVIEW_WORKFLOW}" run exists for this SHA after ` +
-          `${Math.round(GATE_DEFAULTS.REVIEW_RUN_GRACE_MS / 60_000)}m. Nothing ran, so ` +
-          'there is nothing to rerun: re-query the run list; if it is still absent, the ' +
-          'workflow did not dispatch — check its on: filter against the PR event ' +
-          '(docs/reference/tooling/pr-monitoring.md § Outcomes).'
-      );
-      return 'review-missing';
-    }
+    if (grace.outcome !== undefined) return grace.outcome;
 
     const elapsed = deps.now() - started;
     if (elapsed >= GATE_DEFAULTS.MAX_WAIT_MS) {
@@ -726,6 +753,7 @@ export async function runCiGate(
       now: () => Date.now(),
       wait: sleep,
       log,
+      crossCheckReview: fetchReviewCheckRun,
     }
   );
 

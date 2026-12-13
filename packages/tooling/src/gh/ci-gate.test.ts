@@ -22,6 +22,7 @@ import {
 } from './ci-gate.js';
 import { GhApiError } from './ghCall.js';
 import { UsageError } from '../utils/errors.js';
+import type { ReviewSighting } from './reviewCheckRun.js';
 
 let nextRunId = 1000;
 const run = (name: string, status: string, conclusion: string | null = null): WorkflowRun => ({
@@ -40,8 +41,12 @@ const REVIEW_DONE = (conclusion = 'success') => run(REVIEW_WORKFLOW, 'completed'
  * one poll interval per call, so heartbeat/timeout behaviour is exercised
  * without any real waiting.
  */
-function harness(sequence: (WorkflowRun[] | Error)[], opts: { repeatLast?: boolean } = {}) {
+function harness(
+  sequence: (WorkflowRun[] | Error)[],
+  opts: { repeatLast?: boolean; crossCheck?: (sha: string) => ReviewSighting } = {}
+) {
   const logs: string[] = [];
+  const crossChecked: string[] = [];
   let clock = 0;
   let calls = 0;
   const deps: WaitDeps = {
@@ -57,8 +62,12 @@ function harness(sequence: (WorkflowRun[] | Error)[], opts: { repeatLast?: boole
       clock += ms;
     },
     log: m => logs.push(m),
+    crossCheckReview: sha => {
+      crossChecked.push(sha);
+      return opts.crossCheck?.(sha) ?? { kind: 'absent' };
+    },
   };
-  return { deps, logs, calls: () => calls };
+  return { deps, logs, calls: () => calls, crossChecks: () => [...crossChecked] };
 }
 
 // runCiGate sets process.exitCode on a non-releasable outcome; leaking that
@@ -475,6 +484,66 @@ describe('waitForCi', () => {
       3 + GATE_DEFAULTS.REVIEW_RUN_GRACE_MS / GATE_DEFAULTS.POLL_INTERVAL_MS + 1
     );
   });
+
+  describe('the check-runs cross-check at grace expiry', () => {
+    const GRACE_POLLS = GATE_DEFAULTS.REVIEW_RUN_GRACE_MS / GATE_DEFAULTS.POLL_INTERVAL_MS;
+
+    it('releases when the runs list omits the review run but the check-runs view shows it completed', async () => {
+      const { deps, logs, crossChecks } = harness([[DONE('CI')]], {
+        repeatLast: true,
+        crossCheck: () => ({ kind: 'completed', conclusion: 'success', runId: 42 }),
+      });
+      await expect(waitForCi('sha', deps)).resolves.toBe('releasable');
+      expect(crossChecks()).toEqual(['sha']);
+      expect(logs.some(l => l.includes('Releasing on the check-runs view'))).toBe(true);
+      expect(logs.some(l => l.includes('run 42'))).toBe(true);
+    });
+
+    it('keeps polling on an in-flight sighting, restarting the grace clock', async () => {
+      let sightings = 0;
+      const { deps, logs, calls, crossChecks } = harness([[DONE('CI')]], {
+        repeatLast: true,
+        crossCheck: () => {
+          sightings += 1;
+          return sightings === 1
+            ? { kind: 'in-flight', status: 'in_progress', runId: 7 }
+            : { kind: 'completed', conclusion: 'success', runId: 7 };
+        },
+      });
+      await expect(waitForCi('sha', deps)).resolves.toBe('releasable');
+      expect(crossChecks()).toEqual(['sha', 'sha']);
+      // The first expiry lands on poll GRACE_POLLS + 1; the restarted clock
+      // re-settles on the next poll and expires GRACE_POLLS + 1 polls later.
+      expect(calls()).toBe(2 * (GRACE_POLLS + 1));
+      expect(logs.some(l => l.startsWith('⏳ The runs list omits'))).toBe(true);
+    });
+
+    it('is not consulted on a normal release or while waiting through partial states', async () => {
+      const released = harness([[DONE('CI'), REVIEW_DONE()]]);
+      await waitForCi('sha', released.deps);
+      expect(released.crossChecks()).toEqual([]);
+
+      const partial = harness([[], [run('CI', 'in_progress')], [DONE('CI'), REVIEW_DONE()]]);
+      await waitForCi('sha', partial.deps);
+      expect(partial.crossChecks()).toEqual([]);
+    });
+
+    it('consults it exactly once on the absent path, which stays review-missing', async () => {
+      const { deps, crossChecks, logs } = harness([[DONE('CI')]], { repeatLast: true });
+      await expect(waitForCi('sha', deps)).resolves.toBe('review-missing');
+      expect(crossChecks()).toEqual(['sha']);
+      expect(logs.at(-1)).toContain('check-runs view');
+    });
+
+    it('reports review-missing with the detail when the cross-check errored', async () => {
+      const { deps, logs } = harness([[DONE('CI')]], {
+        repeatLast: true,
+        crossCheck: () => ({ kind: 'error', detail: 'HTTP 502' }),
+      });
+      await expect(waitForCi('sha', deps)).resolves.toBe('review-missing');
+      expect(logs.at(-1)).toContain('HTTP 502');
+    });
+  });
 });
 
 describe('the sentinel set', () => {
@@ -499,6 +568,7 @@ describe('runCiGate (orchestration)', () => {
           clock += ms;
         },
         log: (m: string) => events.push(`log:${m}`),
+        crossCheckReview: () => ({ kind: 'absent' as const }),
       },
       checks: (pr: number, watch: boolean) =>
         events.push(`checks:${pr}:${watch ? 'watch' : 'report'}`),
@@ -954,6 +1024,7 @@ describe('runCiGate with its REAL dependencies (wiring seam)', () => {
         if (args[0] !== 'api') return '';
         if (args[1].includes('/pulls/')) return 'a'.repeat(40);
         if (args[1].includes('/actions/workflows/')) return '0';
+        if (args[1].includes('/check-runs')) return '[]';
         // The runs query returns a settled CI with no review run — forever.
         return JSON.stringify([DONE('CI')]);
       },
@@ -981,6 +1052,61 @@ describe('runCiGate with its REAL dependencies (wiring seam)', () => {
     expect(logs).not.toContain('CI_COMPLETE');
     expect(argvs.some(a => a.includes('--watch'))).toBe(false);
     expect(exitCode).toBe(1);
+    // The expiry consulted the check-runs view before giving up.
+    expect(argvs.some(a => (a[1] ?? '').includes('/check-runs?check_name=claude-review'))).toBe(
+      true
+    );
+  });
+
+  it('releases on the REAL check-runs cross-check when the runs list omits the review run', async () => {
+    vi.resetModules();
+    vi.useFakeTimers();
+    const argvs: string[][] = [];
+    vi.doMock('node:child_process', () => ({
+      execFileSync: (_cmd: string, args: string[]) => {
+        argvs.push(args);
+        if (args[0] === 'pr' && args[1] === 'view') return 'feat-branch\t2026-08-29T16:30:33Z\n';
+        if (args[0] !== 'api') return '';
+        if (args[1].includes('/pulls/')) return 'a'.repeat(40);
+        if (args[1].includes('/actions/workflows/')) return '0';
+        if (args[1].includes('/check-runs')) {
+          return JSON.stringify([
+            {
+              id: 1,
+              name: 'claude-review',
+              app: { slug: 'github-actions' },
+              status: 'completed',
+              conclusion: 'success',
+              details_url: 'https://github.com/lbds137/tzurot/actions/runs/77/job/88',
+            },
+          ]);
+        }
+        // The runs query omits the review run — forever.
+        return JSON.stringify([DONE('CI')]);
+      },
+    }));
+    const mod = await import('./ci-gate.js');
+    const logs: string[] = [];
+    const logSpy = vi.spyOn(console, 'log').mockImplementation((m: unknown) => {
+      logs.push(String(m));
+    });
+
+    const promise = mod.runCiGate(1992, { sha: 'a'.repeat(40) });
+    await vi.advanceTimersByTimeAsync(
+      mod.GATE_DEFAULTS.REVIEW_RUN_GRACE_MS +
+        mod.GATE_DEFAULTS.POLL_INTERVAL_MS +
+        mod.GATE_DEFAULTS.SETTLE_MS
+    );
+    await promise;
+
+    logSpy.mockRestore();
+    vi.useRealTimers();
+    vi.doUnmock('node:child_process');
+    vi.resetModules();
+
+    expect(logs).toContain('CI_COMPLETE');
+    expect(logs).not.toContain('CI_GATE_REVIEW_MISSING');
+    expect(argvs.some(a => (a[1] ?? '').includes('check_name=claude-review'))).toBe(true);
   });
 });
 
