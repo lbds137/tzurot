@@ -456,6 +456,16 @@ export default tseslint.config(
       // (packages/tooling/src/eslint/raw-content-allowlist.ts).
       '@tzurot/no-raw-content-literals': 'error',
 
+      // Entity-glyph ratchet (design-system §4.5, vocabulary-registry
+      // adoption): bot-client source must not hand-copy an entity-register
+      // glyph (ENTITY_EMOJI values) into a string literal — compose through
+      // entityTitle()/ENTITY_EMOJI, or resolve the register collision when the
+      // glyph is reused for another meaning. Independent of the catalog rule
+      // above (a literal may count in both budgets). Grandfathered budgets
+      // live in the shrink-only allowlist
+      // (packages/tooling/src/eslint/entity-glyph-allowlist.ts).
+      '@tzurot/no-raw-entity-glyphs': 'error',
+
       // Ack-tracking: raw `interaction.deferUpdate()` is banned — use the
       // `ackUpdate` wrapper (ux/render/reply.ts), which stamps the defer kind so
       // `replySpec`/`replyContent` deliver an ephemeral followUp instead of a
