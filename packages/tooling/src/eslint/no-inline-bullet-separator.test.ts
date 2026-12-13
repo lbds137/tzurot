@@ -117,6 +117,18 @@ describe('flagging — inline • separators', () => {
   });
 });
 
+// Pinned known gaps (see the rule's JSDoc § Known gaps (iii)): these assert the
+// CURRENT behaviour, a false positive that fails safe. A fix must flip these.
+describe('known gaps (pinned false positives)', () => {
+  it('pins known gap: a marker literal under a ConditionalExpression is reported', () => {
+    expect(lint("const s = (isList ? '• ' : '') + label;", UNLISTED)).toHaveLength(1);
+  });
+
+  it('pins known gap: a marker literal inside an ArrayExpression is reported', () => {
+    expect(lint("const s = ['• ', name].join('');", UNLISTED)).toHaveLength(1);
+  });
+});
+
 describe('not flagged', () => {
   it('ignores a line-leading • bullet', () => {
     expect(lint("const s = '• item';", UNLISTED)).toHaveLength(0);
@@ -174,6 +186,14 @@ describe('not flagged', () => {
 
   it('ignores the · separator in a join', () => {
     expect(lint("const s = parts.join(' · ');", UNLISTED)).toHaveLength(0);
+  });
+
+  it('ignores a join separator that starts a line with a bullet', () => {
+    expect(lint("const s = items.join('\\n• ');", UNLISTED)).toHaveLength(0);
+  });
+
+  it('ignores an indented line-leading bullet used as a join separator', () => {
+    expect(lint("const s = items.join('\\n  • ');", UNLISTED)).toHaveLength(0);
   });
 
   it('ignores a string with no •', () => {
