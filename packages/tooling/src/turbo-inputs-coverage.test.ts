@@ -29,6 +29,7 @@ import { SEARCH_ROOTS } from './audits/check-proposal-orphans.js';
 import { SCAN_DIRS } from './audits/check-claude-content-refs.js';
 import { RAW_CONTENT_ALLOWLIST } from './eslint/raw-content-allowlist.js';
 import { BUILDER_IMPORT_ALLOWLIST } from './eslint/builder-import-allowlist.js';
+import { ENTITY_GLYPH_ALLOWLIST } from './eslint/entity-glyph-allowlist.js';
 import { COMMANDS_REL_DIR, OUTPUT_REL_PATH } from './codegen/command-types.js';
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -81,6 +82,7 @@ const REQUIRED_ROOTS: readonly string[] = [
   ...SCAN_DIRS,
   ...Object.keys(RAW_CONTENT_ALLOWLIST),
   ...Object.keys(BUILDER_IMPORT_ALLOWLIST),
+  ...Object.keys(ENTITY_GLYPH_ALLOWLIST),
   COMMANDS_REL_DIR,
   OUTPUT_REL_PATH,
   ...INLINE_LITERAL_ROOTS,

@@ -186,6 +186,7 @@ export const CATALOG = {
 | Danger-style button never precedes non-Danger in a row | Custom ESLint rule (same infra as `component-handler-ack-first`) |
 | No raw `.split('::')` on customIds outside the factory | ESLint `no-restricted-syntax` |
 | Catalog adoption (no raw user-facing literals) | **Two-stage (council synthesis)**. Phase 1: emoji-prefixed-literal grep ratchet in `commands/**` (baseline, must-not-grow, burn down — cheap regression brake while adoption is underway; cpd:check pattern). Phase 3: AST-based ESLint rule targeting the real invariant — raw string literals passed as `content` to messaging calls (`reply`/`editReply`/`followUp`) must come from the catalog, with a grandfathered allowlist that only shrinks. The grep ratchet retires when the AST rule lands (one mechanism, not two, at steady state) |
+| Entity-glyph adoption (no raw entity-register glyphs) | Custom ESLint rule `@tzurot/no-raw-entity-glyphs` over all of `services/bot-client/src/` (non-test): any string/template literal carrying an `ENTITY_EMOJI` glyph (FE0F-normalized) counts; per-file shrink-only allowlist (`entity-glyph-allowlist.ts`) seeded from the rule's own run. Badges/legends out of scope (they reuse glyphs across registers by design) |
 | `ux/catalog/` imports no discord.js | depcruise rule (§4.6) |
 
 ### 4.6 Portability posture (Phase 4 = a boundary, not a build)
