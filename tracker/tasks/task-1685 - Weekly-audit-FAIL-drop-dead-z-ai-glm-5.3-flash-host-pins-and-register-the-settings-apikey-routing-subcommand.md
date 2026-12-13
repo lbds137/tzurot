@@ -3,11 +3,10 @@ id: TASK-1685
 title: >-
   Weekly audit FAIL: drop dead z-ai/glm-5.3-flash host pins and register the
   /settings apikey routing subcommand
-status: In Progress
-assignee:
-  - Tzurot B
+status: Done
+assignee: []
 created_date: '2026-12-06T09:53:24Z'
-updated_date: '2026-12-13T22:27:53Z'
+updated_date: '2026-12-13T23:08:47Z'
 labels:
   - area:tooling
   - size:S
@@ -25,3 +24,9 @@ What: drop the two dead pins; add the routing verb to KNOWN_SUBCOMMAND_NAMES or 
 Source: docs/local/deck-findings-1205-pm.md section 2.
 Acceptance: both tools pass on the PR head.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Shipped #2921. Re-measured 12-13 before editing: morph is served again and was kept; only open-inference was dropped (29 pins live). Served-but-unpinned hosts (darkbloom, doubleword, makora, modelrun, pearl-research) listed in #2921 for the owner's privacy call, none added.
+<!-- SECTION:NOTES:END -->
