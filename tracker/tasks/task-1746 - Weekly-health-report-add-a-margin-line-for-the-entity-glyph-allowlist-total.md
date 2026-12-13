@@ -1,9 +1,11 @@
 ---
 id: TASK-1746
 title: 'Weekly health report: add a margin line for the entity-glyph allowlist total'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot B
 created_date: '2026-12-13T15:22:23Z'
+updated_date: '2026-12-13T21:57:13Z'
 labels:
   - area:tooling
   - size:S
