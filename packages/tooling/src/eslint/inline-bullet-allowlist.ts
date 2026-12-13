@@ -29,6 +29,7 @@ export const INLINE_BULLET_ALLOWLIST: Readonly<Record<string, number>> = {
   'services/bot-client/src/commands/persona/view.ts': 1,
   'services/bot-client/src/commands/preset/browse.ts': 1,
   'services/bot-client/src/commands/preset/config.ts': 2,
+  'services/bot-client/src/utils/browse/footer.ts': 1,
   'services/bot-client/src/utils/usageFormatter.ts': 3,
 };
 
