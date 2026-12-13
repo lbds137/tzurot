@@ -483,6 +483,12 @@ export default tseslint.config(
       // (packages/tooling/src/eslint/discord-timestamp-allowlist.ts).
       '@tzurot/no-raw-discord-timestamp': 'error',
 
+      // Inline-separator ratchet (design-system §2.5): bot-client text must not
+      // put a `•` inline (` · ` is the separator; line-leading `• ` bullets are
+      // fine). Grandfathered budgets live in the shrink-only allowlist
+      // (packages/tooling/src/eslint/inline-bullet-allowlist.ts).
+      '@tzurot/no-inline-bullet-separator': 'error',
+
       // Ack-tracking: raw `interaction.deferUpdate()` is banned — use the
       // `ackUpdate` wrapper (ux/render/reply.ts), which stamps the defer kind so
       // `replySpec`/`replyContent` deliver an ephemeral followUp instead of a
