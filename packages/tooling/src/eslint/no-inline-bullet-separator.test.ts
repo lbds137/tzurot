@@ -92,6 +92,26 @@ describe('flagging — inline • separators', () => {
     expect(lint('const s = `Added ${d} \\u2022 ID: ${id}`;', UNLISTED)).toHaveLength(1);
   });
 
+  it('flags a • right operand of an inner + that is followed by another + (no newline before it)', () => {
+    expect(lint("const s = 'x ' + '• ' + b;", UNLISTED)).toHaveLength(1);
+  });
+
+  it('flags a bare separator literal exported as a constant (no content after the •)', () => {
+    expect(lint("export const FOOTER_DELIMITER = ' • ';", UNLISTED)).toHaveLength(1);
+  });
+
+  it('flags a bare separator constant written as the \\u2022 escape', () => {
+    expect(lint("export const FOOTER_DELIMITER = ' \\u2022 ';", UNLISTED)).toHaveLength(1);
+  });
+
+  it('flags a bullet-plus-space constant under a name other than LISTING_BULLET', () => {
+    expect(lint("const SEP = '• ';", UNLISTED)).toHaveLength(1);
+  });
+
+  it('flags a bullet with nothing after it on its line, later in a string', () => {
+    expect(lint("const s = 'a\\n• ';", UNLISTED)).toHaveLength(1);
+  });
+
   it('reports one violation per node, however many • it holds', () => {
     expect(lint("const s = '• x • y';", UNLISTED)).toHaveLength(1);
   });
@@ -134,6 +154,18 @@ describe('not flagged', () => {
       "  'copy.\\n' +\n" +
       "  '• **To delete now** — delete.';";
     expect(lint(shape, UNLISTED)).toHaveLength(0);
+  });
+
+  it('ignores a • right operand of + that starts a line and is followed by another +', () => {
+    expect(lint("const s = 'x\\n' + '• ' + b;", UNLISTED)).toHaveLength(0);
+  });
+
+  it('ignores a • literal left operand of + whose content arrives from the right', () => {
+    expect(lint("const s = '• ' + name;", UNLISTED)).toHaveLength(0);
+  });
+
+  it('ignores an exported sanctioned LISTING_BULLET constant', () => {
+    expect(lint("export const LISTING_BULLET = '• ';", UNLISTED)).toHaveLength(0);
   });
 
   it('ignores the sanctioned LISTING_BULLET constant', () => {

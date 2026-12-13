@@ -16,7 +16,13 @@
  *   - The node's text: a string Literal's value, or a TemplateLiteral's cooked
  *     quasis joined with a placeholder (U+FFFC) standing for each expression.
  *   - A `•` (U+2022) is a MARKER when everything between the preceding `\n` (or
- *     the text start) and the `•` is whitespace. Any other `•` is INLINE.
+ *     the text start) and the `•` is whitespace AND some non-whitespace character
+ *     follows it on the same line (before the next `\n` or the text end). An
+ *     interpolation placeholder counts as content, so `` `• ${x}` `` is a marker.
+ *     Any other `•` is INLINE: a bare separator literal (`' • '`) is not a bullet.
+ *   - Sanctioned exemption: a `VariableDeclarator` whose id is exactly the
+ *     identifier `LISTING_BULLET` (the design-spec line-leading bullet constant)
+ *     is not flagged. A `•`-plus-whitespace initializer under any other name counts.
  *   - Context override: a string Literal, or a TemplateLiteral with no
  *     expressions, is ALWAYS inline when it contains `•` and it is the first
  *     argument of a `.join(…)` call (`parts.join(' • ')`).
@@ -26,8 +32,10 @@
  *     TemplateLiteral is its own text; anything else is one placeholder char).
  *     The marker test then runs on that combined text, so `a + ' • ' + b` and
  *     `'x ' + '• y'` are inline, while `'x\n' + '• y'` (a bullet that starts a
- *     line) is a marker. The leftmost operand of `+` keeps the normal test, so
- *     `'• ' + x` is a marker.
+ *     line) is a marker. An operand followed by another `+` operand (the LEFT
+ *     operand of `+`, or a right operand whose `+` is itself the left operand of
+ *     an outer `+`) has its end counted as content (the content arrives from the
+ *     right), so `'• ' + x` and `'x\n' + '• ' + b` are markers.
  *   Comments are not AST nodes and never count.
  *
  * Deliberately NOT linted: `→` (old → new) and `—` (em dash, e.g. channel —
@@ -42,6 +50,11 @@
  * text, so a bullet assembled across separate literals (`'•' + ' '` as two
  * nodes, the `•` alone as the left operand) and a `•` produced by a helper or a
  * constant are not flagged. A bullet in a comment is never flagged.
+ *
+ * Known gaps (both fail safe, a false positive): (i) a non-`+` left operand
+ * ending in `\n` (e.g. `(c ? 'a\n' : 'b\n') + '• item'`) is judged inline;
+ * (ii) `isJoinArgument` matches any `.join` callee, not only
+ * `Array.prototype.join` (e.g. `path.join(' • ')` counts).
  */
 
 import type { Rule } from 'eslint';
@@ -53,10 +66,19 @@ import { reportExcerpt } from './report-excerpt.js';
 const BULLET = '•';
 const PLACEHOLDER = '\uFFFC';
 
-/** A `•` is a marker when only whitespace precedes it on its own line. */
+/**
+ * A `•` is a marker when only whitespace precedes it on its own line AND some
+ * non-whitespace character follows it on that line. A `•` that ends its line
+ * (or the text) is inline: a bare separator literal like `' • '` is not a bullet.
+ */
 function isMarkerAt(text: string, index: number): boolean {
   const lineStart = text.lastIndexOf('\n', index - 1) + 1;
-  return /^\s*$/.test(text.slice(lineStart, index));
+  if (!/^\s*$/.test(text.slice(lineStart, index))) {
+    return false;
+  }
+  const newline = text.indexOf('\n', index + 1);
+  const lineEnd = newline === -1 ? text.length : newline;
+  return /\S/.test(text.slice(index + 1, lineEnd));
 }
 
 /** `<expr>.join(<node>, …)` — the node is the first argument of a `join` call. */
@@ -96,23 +118,65 @@ function tailText(expr: Rule.Node): string {
   return ownText(expr) ?? PLACEHOLDER;
 }
 
+/**
+ * The sanctioned line-leading bullet constant: exactly a `VariableDeclarator`
+ * named `LISTING_BULLET` (design-spec line-leading bullet). A `•` initializer
+ * under any other name counts.
+ */
+function isListingBulletInit(node: Rule.Node, parent: Rule.Node): boolean {
+  return (
+    parent.type === 'VariableDeclarator' &&
+    parent.init === node &&
+    parent.id.type === 'Identifier' &&
+    parent.id.name === 'LISTING_BULLET'
+  );
+}
+
+/**
+ * True when another `+` operand follows this node on its line: the node is the
+ * LEFT operand of a `+`, or the RIGHT operand of a `+` that is itself the left
+ * operand of an outer `+`.
+ */
+function followedByPlus(node: Rule.Node, parent: Rule.Node | null): boolean {
+  if (parent?.type !== 'BinaryExpression' || parent.operator !== '+') {
+    return false;
+  }
+  if (parent.left === node) {
+    return true;
+  }
+  if (parent.right !== node) {
+    return false;
+  }
+  const grandparent = parent.parent;
+  return (
+    grandparent?.type === 'BinaryExpression' &&
+    grandparent.operator === '+' &&
+    grandparent.left === parent
+  );
+}
+
 function hasInlineBullet(node: Rule.Node, text: string, expressionFree: boolean): boolean {
   if (!text.includes(BULLET)) {
     return false;
   }
   const parent = node.parent;
+  if (parent !== null && isListingBulletInit(node, parent)) {
+    return false;
+  }
   if (expressionFree && parent !== null && isJoinArgument(node, parent)) {
     return true;
   }
+  const plus =
+    parent !== null && parent.type === 'BinaryExpression' && parent.operator === '+'
+      ? parent
+      : null;
   // A right operand of `+` is read in the context of the text to its left.
-  const prefix =
-    parent !== null &&
-    parent.type === 'BinaryExpression' &&
-    parent.operator === '+' &&
-    parent.right === node
-      ? tailText(parent.left as Rule.Node)
-      : '';
-  const combined = prefix + text;
+  const prefix = plus !== null && plus.right === node ? tailText(plus.left as Rule.Node) : '';
+  // An operand followed by another `+` operand has its content arriving from the
+  // right, so its text ends in content: `'• ' + name` and `'x\n' + '• ' + b`
+  // stay markers.
+  const suffix = followedByPlus(node, parent) ? PLACEHOLDER : '';
+  const combined = prefix + text + suffix;
   for (
     let i = combined.indexOf(BULLET, prefix.length);
     i !== -1;
