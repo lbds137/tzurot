@@ -36,7 +36,8 @@ Slice plan (Tzurot B, 2026-12-13, from an inventory of existing enforcement):
 - Slice 1 (SHIPPED #2912, a5f6023c4): `@tzurot/no-raw-entity-glyphs` - shrink-only ratchet on raw ENTITY_EMOJI glyph literals in services/bot-client/src, seeded from the rule's own run; badges out of scope (they reuse glyphs by design).
 - Slice 2 (SHIPPED #2914, 44483061b): `@tzurot/no-raw-custom-id-split` - shrink-only ratchet, 14 splits in 9 files grandfathered (seeded from the rule's run); `utils/customIdFamily.ts` (defineCustomIdFamily) exempt by constant; shared `bot-client-scope.ts` helper for both ratchets. Review lows carried in docs/local/next-pr-lows.md "From #2914" for slice 3.
 - Slice 3 (SHIPPED #2915, 59efe6d62 + 26262025c): `@tzurot/no-raw-discord-timestamp` - ratchet-only (formatDiscordTimestamp already existed); raw `<t:` literals + discord.js `time()` calls, 6 sites in 5 files grandfathered; migration is TASK-1747 (lane A). Shared `report-excerpt.ts` for both ratchets (CPD fix); #2914 lows folded. Review lows carried in docs/local/next-pr-lows.md "From #2915".
-- List-grammar conventions (next slice): no inventory yet; scope it first.
+- Slice 4 (SHIPPED #2917, merge a2c33299a): `@tzurot/no-inline-bullet-separator` - list grammar (spec 2.4/2.5); a bullet is a marker only when line-leading AND followed by content, so bare separator constants (FOOTER_DELIMITER) count; LISTING_BULLET exempt. 18 sites in 12 files grandfathered; migration is TASK-1748 (lane A). Shared `budget-report.ts` (reportOverBudget) across the four ratchets (CPD fix); #2915 lows folded. Review lows 1, 2 and 4 carried in docs/local/next-pr-lows.md "From #2917"; low 3 (design-doc row) fixed on develop.
+- Next slice: none scoped; the remaining spec checks need an inventory pass first.
 
 ## Implementation Notes
 
