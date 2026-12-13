@@ -87,6 +87,7 @@ vi.mock('../utils/reasoningModelUtils.js', () => ({
 }));
 
 import { AIProvider } from '@tzurot/common-types/constants/ai';
+import { OPENROUTER_ROUTING } from '@tzurot/common-types/constants/openrouterRouting';
 import {
   AdvancedParamsSchema,
   THINKING_LEVELS,
@@ -702,7 +703,7 @@ describe('ModelFactory', () => {
       expect(provider.only).toEqual(
         expect.arrayContaining(['z-ai', 'fireworks', 'together', 'deepinfra'])
       );
-      expect((provider.only as unknown[]).length).toBe(30);
+      expect(provider.only).toEqual([...OPENROUTER_ROUTING.PINNED_MODELS['z-ai/glm-5.3-flash']]);
       expect(provider.allow_fallbacks).toBe(false);
       expect(provider.data_collection).toBe('deny');
       expect(provider.ignore).toBeUndefined();

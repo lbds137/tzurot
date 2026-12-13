@@ -62,6 +62,9 @@ const KNOWN_SUBCOMMAND_NAMES = new Set<string>([
   // to opted-in users; not a rename candidate — "send"/"notify" would collide
   // with nothing and describe less)
   'broadcast',
+  // /settings apikey routing — deliberate noun: the BYOK opt-out toggle from
+  // pinned OpenRouter host routing (one boolean, not a verb family)
+  'routing',
   // /help sections — deliberate nouns: 'commands' is the browsable index,
   // 'getting-started' the onboarding screen
   'commands',
