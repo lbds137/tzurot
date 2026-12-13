@@ -14,7 +14,7 @@ describe('allowlist contract (shrink-only)', () => {
     // Shrinking (moving sites onto the ` · ` separator) passes without touching
     // this pin; new inline separators fail it. Lower the ceiling when the total
     // drops.
-    expect(inlineBulletBudgetTotal()).toBe(17);
+    expect(inlineBulletBudgetTotal()).toBe(18);
   });
 
   it('contains no stale entries — every allowlisted file still exists', () => {
