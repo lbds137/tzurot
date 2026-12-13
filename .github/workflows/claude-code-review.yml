@@ -215,7 +215,7 @@ jobs:
         env:
           ANTHROPIC_API_KEY: zai-fallback-lane-placeholder
           ANTHROPIC_BASE_URL: https://api.z.ai/api/anthropic
-          ANTHROPIC_CUSTOM_HEADERS: "Authorization: Bearer ${{ secrets.ZAI_AUTH_TOKEN }}"
+          ANTHROPIC_CUSTOM_HEADERS: 'Authorization: Bearer ${{ secrets.ZAI_AUTH_TOKEN }}'
           ANTHROPIC_DEFAULT_OPUS_MODEL: glm-5.4
           ANTHROPIC_DEFAULT_SONNET_MODEL: glm-5.4
           ANTHROPIC_DEFAULT_HAIKU_MODEL: glm-5.4
