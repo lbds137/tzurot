@@ -3,11 +3,10 @@ id: TASK-1631
 title: >-
   gh:ci-gate review-existence check false-alarms when the runs-list head_sha
   filter omits a completed review run
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-12-02T19:33:32Z'
-updated_date: '2026-12-13T23:16:10Z'
+updated_date: '2026-12-13T23:59:07Z'
 labels:
   - area:tooling
   - size:M
