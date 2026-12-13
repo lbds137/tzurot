@@ -103,6 +103,12 @@ describe('truncateWithEllipsis', () => {
     expect(truncated.length).toBe(10);
     expect(truncated.endsWith('…')).toBe(true);
   });
+
+  it('yields the empty string for a non-positive max, and a lone ellipsis at max 1', () => {
+    expect(truncateWithEllipsis('abc', 0)).toBe('');
+    expect(truncateWithEllipsis('abc', -1)).toBe('');
+    expect(truncateWithEllipsis('abc', 1)).toBe('…');
+  });
 });
 
 describe('formatAuditPointer', () => {
@@ -255,7 +261,7 @@ describe('formatAuditPointer', () => {
     expect(oneOver.endsWith('…')).toBe(true);
   });
 
-  it('never leaves a lone high surrogate when the measuredRef cut splits an emoji', () => {
+  it('drops an emoji just outside the measuredRef cut window whole (no lone high surrogate)', () => {
     // The emoji sits just OUTSIDE the cut window: the cut reads index
     // MAX_MEASURED_REF_CHARS - 3 while the emoji's high surrogate sits at
     // MAX_MEASURED_REF_CHARS - 2, so both halves drop whole even without the back-off.
