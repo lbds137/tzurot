@@ -34,16 +34,11 @@
 import type { Rule } from 'eslint';
 import { botClientRelativePath } from './bot-client-scope.js';
 import { DISCORD_TIMESTAMP_ALLOWLIST } from './discord-timestamp-allowlist.js';
+import { reportExcerpt } from './report-excerpt.js';
 
 const TIMESTAMP_MARKER = '<t:';
 const DISCORD_JS_SOURCE = 'discord.js';
 const TIME_IMPORT_NAME = 'time';
-const EXCERPT_MAX = 40;
-
-function excerpt(text: string): string {
-  const flat = text.replace(/\s+/g, ' ');
-  return flat.length > EXCERPT_MAX ? `${flat.slice(0, EXCERPT_MAX - 1)}…` : flat;
-}
 
 const rule: Rule.RuleModule = {
   meta: {
@@ -123,7 +118,7 @@ const rule: Rule.RuleModule = {
             node,
             messageId: 'rawDiscordTimestamp',
             data: {
-              text: excerpt(context.sourceCode.getText(node)),
+              text: reportExcerpt(context.sourceCode.getText(node)),
               count: String(violations.length),
               budget: String(budget),
             },

@@ -40,6 +40,7 @@
 import type { Rule } from 'eslint';
 import { botClientRelativePath } from './bot-client-scope.js';
 import { CUSTOM_ID_SPLIT_ALLOWLIST } from './custom-id-split-allowlist.js';
+import { reportExcerpt } from './report-excerpt.js';
 
 /**
  * The sanctioned parser: `defineCustomIdFamily`'s own split lives here. Exempt
@@ -51,7 +52,6 @@ export const CUSTOM_ID_FAMILY_FACTORY_PATH = 'services/bot-client/src/utils/cust
 
 const CUSTOM_ID_NAME = 'customId';
 const DELIMITER_NAME = 'CUSTOM_ID_DELIMITER';
-const EXCERPT_MAX = 40;
 
 /** Minimal structural view of the ESTree nodes the walk visits. */
 interface WalkNode {
@@ -115,11 +115,6 @@ function isDelimiterArg(arg: WalkNode | undefined): boolean {
   return arg.name === DELIMITER_NAME || arg.name.endsWith(`_${DELIMITER_NAME}`);
 }
 
-function excerpt(text: string): string {
-  const flat = text.replace(/\s+/g, ' ');
-  return flat.length > EXCERPT_MAX ? `${flat.slice(0, EXCERPT_MAX - 1)}…` : flat;
-}
-
 const rule: Rule.RuleModule = {
   meta: {
     type: 'problem',
@@ -174,7 +169,7 @@ const rule: Rule.RuleModule = {
             node,
             messageId: 'rawCustomIdSplit',
             data: {
-              text: excerpt(context.sourceCode.getText(callee)),
+              text: reportExcerpt(context.sourceCode.getText(callee)),
               count: String(violations.length),
               budget: String(budget),
             },
