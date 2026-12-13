@@ -130,6 +130,10 @@ describe('not flagged', () => {
   it('ignores a time import from discord.js that is never called', () => {
     expect(lint(DISCORD_TIME_IMPORT, UNLISTED)).toHaveLength(0);
   });
+
+  it('ignores a call to an identifier bound nowhere in scope (unresolved callee)', () => {
+    expect(lint('const s = makeStamp(d);', UNLISTED)).toHaveLength(0);
+  });
 });
 
 describe('scope', () => {
