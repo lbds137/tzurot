@@ -10,7 +10,8 @@
  * spec §2.2). Both are what this rule stops from growing.
  *
  * What is flagged (anywhere under `services/bot-client/src/`, excluding
- * `*.test.ts`, `*.spec.ts` and `__tests__/`):
+ * `*.test.ts`, `*.spec.ts`, `*.mock.ts`, `__tests__/` and the `src/test/`
+ * support tree; scope is `botClientRelativePath` in `bot-client-scope.ts`):
  *   - Every string `Literal` and every `TemplateLiteral` whose text (cooked
  *     quasi text, raw as fallback) contains at least one entity-register glyph.
  *     One violation per literal node, however many glyphs it carries. No
@@ -23,7 +24,8 @@
  *
  * What is NOT flagged: badge/legend glyphs (`AUTOCOMPLETE_BADGES`, ⚠️ …) — they
  * deliberately reuse glyphs across registers, so including them would
- * false-positive. Files outside bot-client src, and test files.
+ * false-positive. Files outside bot-client src, and test/mock/test-support
+ * files.
  *
  * The glyph set is hardcoded here (the plugin loads at config time and must not
  * depend on another package's dist being fresh); the colocated test asserts it
@@ -41,6 +43,7 @@
  */
 
 import type { Rule } from 'eslint';
+import { botClientRelativePath } from './bot-client-scope.js';
 import { ENTITY_GLYPH_ALLOWLIST } from './entity-glyph-allowlist.js';
 
 /**
@@ -69,31 +72,6 @@ export function normalizeGlyphs(text: string): string {
 }
 
 const NORMALIZED_GLYPHS = ENTITY_GLYPHS.map(normalizeGlyphs);
-
-const BOT_CLIENT_SRC_MARKER = 'services/bot-client/src/';
-
-/**
- * The repo-relative path of the linted file (forward slashes), or null when
- * the file is outside bot-client src or is a test file. Suffix-matching from
- * the marker keeps the rule cwd-independent (lint-staged invokes eslint from
- * varying working directories).
- */
-function scopedRelativePath(filename: string): string | null {
-  const normalized = filename.replace(/\\/g, '/');
-  const at = normalized.indexOf(BOT_CLIENT_SRC_MARKER);
-  if (at === -1) {
-    return null;
-  }
-  const relPath = normalized.slice(at);
-  if (
-    relPath.endsWith('.test.ts') ||
-    relPath.endsWith('.spec.ts') ||
-    relPath.includes('/__tests__/')
-  ) {
-    return null;
-  }
-  return relPath;
-}
 
 /** The entity glyphs (registry form) found in `text`, in registry order. */
 function matchedGlyphs(text: string): string[] {
@@ -125,7 +103,7 @@ const rule: Rule.RuleModule = {
   },
 
   create(context) {
-    const relPath = scopedRelativePath(context.filename);
+    const relPath = botClientRelativePath(context.filename);
     if (relPath === null) {
       return {};
     }
