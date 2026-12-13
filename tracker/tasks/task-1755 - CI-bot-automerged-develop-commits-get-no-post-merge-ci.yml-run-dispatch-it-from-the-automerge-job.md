@@ -3,9 +3,11 @@ id: TASK-1755
 title: >-
   CI: bot-automerged develop commits get no post-merge ci.yml run; dispatch it
   from the automerge job
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-13T23:06:04Z'
+updated_date: '2026-12-13T23:19:34Z'
 labels:
   - area:ci
   - size:S
