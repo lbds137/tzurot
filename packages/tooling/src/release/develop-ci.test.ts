@@ -222,6 +222,34 @@ describe('checkDevelopCi', () => {
     expect(result.message).toContain('last 2 CI runs');
   });
 
+  it('ignores runs older than the oldest run of a full page (unfetched tail of that event)', () => {
+    // 30 board-only push runs fill the push page (ids 101..130); a code
+    // dispatch run (id 50) is older than that page's oldest run, so newer
+    // push runs beyond the page could exist unseen and it must not be picked.
+    const pushRuns: FakeRun[] = Array.from({ length: 30 }, (_, i) => ({
+      id: 101 + i,
+      conclusion: 'success',
+      lint: 'skipped',
+    }));
+    const result = checkDevelopCi(
+      fakeGh([...pushRuns, { id: 50, conclusion: 'success', event: 'workflow_dispatch' }])
+    );
+    expect(result.exitCode).toBe(2);
+  });
+
+  it('keeps a run newer than the oldest run of a full page', () => {
+    const pushRuns: FakeRun[] = Array.from({ length: 30 }, (_, i) => ({
+      id: 101 + i,
+      conclusion: 'success',
+      lint: 'skipped',
+    }));
+    const result = checkDevelopCi(
+      fakeGh([...pushRuns, { id: 200, conclusion: 'failure', event: 'workflow_dispatch' }])
+    );
+    expect(result.exitCode).toBe(1);
+    expect(result.message).toContain('failure run 200');
+  });
+
   it('walks newest first even when the API returns runs out of order, and stops at the first answer', () => {
     const calls: string[] = [];
     const result = checkDevelopCi(
