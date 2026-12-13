@@ -15,22 +15,30 @@ interface FakeRun {
   lint?: string;
   /** Overrides the whole job list (e.g. empty, or without the probe). */
   jobs?: { name: string; conclusion: string | null }[];
+  /** The run's trigger event; defaults to `push`. */
+  event?: string;
 }
 
-/** A runner serving a run list plus per-run job lists, recording each call. */
+/**
+ * A runner serving a run list plus per-run job lists, recording each call.
+ * Like the API, it honours the `event=` query filter (no filter = every event).
+ */
 function fakeGh(runs: FakeRun[], calls: string[] = []): GhRunner {
   return args => {
     const path = args[1] ?? '';
     calls.push(path);
     if (path.includes('/workflows/ci.yml/runs')) {
+      const eventFilter = /[?&]event=([^&]+)/.exec(path)?.[1];
       return JSON.stringify({
-        workflow_runs: runs.map(r => ({
-          id: r.id,
-          head_sha: `${r.id}`.padEnd(40, 'a'),
-          status: r.status ?? 'completed',
-          conclusion: r.conclusion,
-          html_url: `https://example.test/runs/${r.id}`,
-        })),
+        workflow_runs: runs
+          .filter(r => eventFilter === undefined || (r.event ?? 'push') === eventFilter)
+          .map(r => ({
+            id: r.id,
+            head_sha: `${r.id}`.padEnd(40, 'a'),
+            status: r.status ?? 'completed',
+            conclusion: r.conclusion,
+            html_url: `https://example.test/runs/${r.id}`,
+          })),
       });
     }
     const match = /actions\/runs\/(\d+)\/jobs/.exec(path);
@@ -46,14 +54,41 @@ function fakeGh(runs: FakeRun[], calls: string[] = []): GhRunner {
 }
 
 describe('checkDevelopCi', () => {
-  it('queries develop push runs of ci.yml with a bounded page, without a status filter', () => {
+  it('queries develop push and dispatch runs of ci.yml, each a bounded page without a status filter', () => {
     const calls: string[] = [];
     checkDevelopCi(fakeGh([{ id: 20, conclusion: 'success' }], calls));
-    expect(calls[0]).toMatch(/\/actions\/workflows\/ci\.yml\/runs\?/);
-    expect(calls[0]).toContain('branch=develop');
-    expect(calls[0]).toContain('event=push');
-    expect(calls[0]).toContain('per_page=30');
-    expect(calls[0]).not.toContain('status=');
+    const listCalls = calls.filter(c => c.includes('/workflows/ci.yml/runs'));
+    expect(listCalls).toHaveLength(2);
+    for (const call of listCalls) {
+      expect(call).toMatch(/\/actions\/workflows\/ci\.yml\/runs\?/);
+      expect(call).toContain('branch=develop');
+      expect(call).toContain('per_page=30');
+      expect(call).not.toContain('status=');
+    }
+    expect(listCalls.some(c => c.includes('event=push'))).toBe(true);
+    expect(listCalls.some(c => c.includes('event=workflow_dispatch'))).toBe(true);
+  });
+
+  it('selects a newer workflow_dispatch run over an older push run', () => {
+    const result = checkDevelopCi(
+      fakeGh([
+        { id: 20, conclusion: 'success' },
+        { id: 30, conclusion: 'failure', event: 'workflow_dispatch' },
+      ])
+    );
+    expect(result.exitCode).toBe(1);
+    expect(result.message).toContain('failure run 30');
+  });
+
+  it('ignores a newer run of another event', () => {
+    const result = checkDevelopCi(
+      fakeGh([
+        { id: 20, conclusion: 'success' },
+        { id: 30, conclusion: 'failure', event: 'schedule' },
+      ])
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.message).toContain('success run 20');
   });
 
   it('steps over a board-only tip and reports the code run that succeeded (exit 0)', () => {

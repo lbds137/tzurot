@@ -6,17 +6,33 @@ on:
     # No pull_request trigger = no duplicate runs
     branches: ['**']
   # Manual escape hatch: when GitHub webhook delivery degrades, pushes stop
-  # triggering runs and nothing can start CI by hand. Adds no automatic runs.
+  # triggering runs and nothing can start CI by hand. Also the post-merge path
+  # for develop merges made with GITHUB_TOKEN, which start no push run. Adds no
+  # automatic runs on its own.
+  # `inputs.before` reads empty on push events and on a dispatch that omits it
+  # (GitHub documents `inputs` as populated for dispatch/workflow_call only;
+  # not verified here, so every use below tests it by truthiness, which treats
+  # null and '' alike).
   workflow_dispatch:
+    inputs:
+      before:
+        description: >-
+          develop SHA before a bot merge. When set, the run classifies and
+          path-filters as a push from that SHA. Empty = run everything (the
+          manual escape hatch).
+        required: false
+        type: string
+        default: ''
 
 # Cancel in-progress runs when new commits are pushed to same branch. develop
-# groups per SHA instead, so a board-only commit pushed right after a code merge
-# cannot cancel that merge's post-merge run (the `changes` job below makes the
-# board-only run cheap); every other ref still cancels by branch. Code-vs-code
-# cancellation on develop is intentionally gone too: every post-merge run is a
-# deploy signal.
+# groups per SHA and event instead, so a board-only commit pushed right after a
+# code merge cannot cancel that merge's post-merge run (the `changes` job below
+# makes the board-only run cheap), and a dispatched run never cancels a push run
+# at the same SHA (or the reverse); every other ref still cancels by branch.
+# Code-vs-code cancellation on develop is intentionally gone too: every
+# post-merge run is a deploy signal.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref_name == 'develop' && github.sha || github.ref_name }}
+  group: ${{ github.workflow }}-${{ github.ref_name == 'develop' && format('{0}-{1}', github.sha, github.event_name) || github.ref_name }}
   cancel-in-progress: true
 
 # Minimal permissions for security
@@ -24,9 +40,10 @@ permissions:
   contents: read
 
 jobs:
-  # Classifies a develop push as board-only (tracker/**, backlog/**,
-  # CURRENT.md). Heavy jobs skip on it rather than via `paths-ignore`: main's
-  # ruleset requires these contexts, so the run must exist and report skipped.
+  # Classifies a develop push, or a develop dispatch carrying the `before`
+  # input, as board-only (tracker/**, backlog/**, CURRENT.md). Heavy jobs skip
+  # on it rather than via `paths-ignore`: main's ruleset requires these
+  # contexts, so the run must exist and report skipped.
   # Classification compares the trees at before..sha, not each commit, so a push
   # that adds and reverts a code change is board-only on purpose (tree identical).
   # Fails OPEN: anything unclear classifies as not board-only. If this job
@@ -38,9 +55,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # Only develop pushes are classified, and they need the full history
-          # so the before..sha diff resolves (same shallow-file race as the
-          # voice-engine-tests checkout). Other refs skip the classification
+          # Only develop pushes (and dispatches naming `before`) are classified,
+          # and they need the full history so the before..sha diff resolves
+          # (same shallow-file race as the voice-engine-tests checkout). Other refs skip the classification
           # and take the cheap shallow clone. The depths are strings: the
           # numeric 0 is falsy in an expression, so `cond && 0 || 1` yields 1.
           fetch-depth: ${{ github.ref == 'refs/heads/develop' && '0' || '1' }}
@@ -50,10 +67,15 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
-          BEFORE: ${{ github.event.before }}
+          # A push carries `before` in its payload; a dispatch has none, so the
+          # `before` input stands in for it (empty on a bare manual dispatch).
+          BEFORE: ${{ github.event.before || inputs.before }}
         run: |
           board_only=false
-          if [ "$EVENT_NAME" = "push" ] && [ "$REF" = "refs/heads/develop" ] \
+          # Classify a push, or a dispatch that names its `before` SHA. A bare
+          # dispatch (empty BEFORE) falls through to the full-CI branch.
+          if { [ "$EVENT_NAME" = "push" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; } \
+            && [ "$REF" = "refs/heads/develop" ] \
             && [ -n "$BEFORE" ] && ! printf '%s' "$BEFORE" | grep -qE '^0+$' \
             && git cat-file -e "$BEFORE^{commit}" 2>/dev/null \
             && files=$(git -c core.quotePath=false diff --no-renames --name-only "$BEFORE" "$GITHUB_SHA") \
@@ -723,42 +745,48 @@ jobs:
           fetch-depth: 0
 
       # On workflow_dispatch the event payload has no `before` field, so
-      # paths-filter diffs only the tip commit (observed on a dispatched
-      # run: every gated step below was skipped while the job reported
-      # success). A manual dispatch is a request to run everything, so
-      # each gated step below also runs on that event.
+      # paths-filter with an empty `base` diffs only the tip commit (observed
+      # on a dispatched run: every gated step below was skipped while the job
+      # reported success; dorny/paths-filter v4 src/main.ts agrees: with no
+      # `before` it logs "changes will be detected from last commit"). A bare
+      # manual dispatch is a request to run everything, so each gated step
+      # below also runs then. A dispatch that names the `before` input passes
+      # it as `base`: a SHA base is diffed against the head ref (same source),
+      # which reproduces a push from that SHA. Empty `base` is the action's
+      # default, so push and bare-dispatch behavior are unchanged.
       - uses: dorny/paths-filter@v4
         id: filter
         if: needs.changes.outputs.board_only != 'true'
         with:
+          base: ${{ inputs.before }}
           filters: |
             voice-engine:
               - 'services/voice-engine/**'
 
       - name: Setup Python
-        if: needs.changes.outputs.board_only != 'true' && (steps.filter.outputs.voice-engine == 'true' || github.event_name == 'workflow_dispatch')
+        if: needs.changes.outputs.board_only != 'true' && (steps.filter.outputs.voice-engine == 'true' || (github.event_name == 'workflow_dispatch' && !inputs.before))
         uses: actions/setup-python@v7
         with:
           python-version-file: 'services/voice-engine/.python-version'
 
       - name: Install test dependencies
-        if: needs.changes.outputs.board_only != 'true' && (steps.filter.outputs.voice-engine == 'true' || github.event_name == 'workflow_dispatch')
+        if: needs.changes.outputs.board_only != 'true' && (steps.filter.outputs.voice-engine == 'true' || (github.event_name == 'workflow_dispatch' && !inputs.before))
         run: pip install -r services/voice-engine/requirements-dev.txt
 
       - name: Run ruff linter
-        if: needs.changes.outputs.board_only != 'true' && (steps.filter.outputs.voice-engine == 'true' || github.event_name == 'workflow_dispatch')
+        if: needs.changes.outputs.board_only != 'true' && (steps.filter.outputs.voice-engine == 'true' || (github.event_name == 'workflow_dispatch' && !inputs.before))
         run: cd services/voice-engine && ruff check .
 
       - name: Run mypy type checker
-        if: needs.changes.outputs.board_only != 'true' && (steps.filter.outputs.voice-engine == 'true' || github.event_name == 'workflow_dispatch')
+        if: needs.changes.outputs.board_only != 'true' && (steps.filter.outputs.voice-engine == 'true' || (github.event_name == 'workflow_dispatch' && !inputs.before))
         run: cd services/voice-engine && mypy --strict server.py tests/
 
       - name: Run voice-engine tests
-        if: needs.changes.outputs.board_only != 'true' && (steps.filter.outputs.voice-engine == 'true' || github.event_name == 'workflow_dispatch')
+        if: needs.changes.outputs.board_only != 'true' && (steps.filter.outputs.voice-engine == 'true' || (github.event_name == 'workflow_dispatch' && !inputs.before))
         run: cd services/voice-engine && python -m pytest tests/ -v --cov=server --cov-report=xml:coverage.xml
 
       - name: Upload voice-engine coverage to Codecov
-        if: ${{ needs.changes.outputs.board_only != 'true' && !cancelled() && (steps.filter.outputs.voice-engine == 'true' || github.event_name == 'workflow_dispatch') }}
+        if: ${{ needs.changes.outputs.board_only != 'true' && !cancelled() && (steps.filter.outputs.voice-engine == 'true' || (github.event_name == 'workflow_dispatch' && !inputs.before)) }}
         uses: codecov/codecov-action@v7
         with:
           # PyPI install path: the default binary download verifies its GPG
@@ -826,14 +854,20 @@ jobs:
           fetch-depth: 0
 
       # On workflow_dispatch the event payload has no `before` field, so
-      # paths-filter diffs only the tip commit (observed on a dispatched
-      # run: every gated step below was skipped while the job reported
-      # success). A manual dispatch is a request to run everything, so
-      # each gated step below also runs on that event.
+      # paths-filter with an empty `base` diffs only the tip commit (observed
+      # on a dispatched run: every gated step below was skipped while the job
+      # reported success; dorny/paths-filter v4 src/main.ts agrees: with no
+      # `before` it logs "changes will be detected from last commit"). A bare
+      # manual dispatch is a request to run everything, so each gated step
+      # below also runs then. A dispatch that names the `before` input passes
+      # it as `base`: a SHA base is diffed against the head ref (same source),
+      # which reproduces a push from that SHA. Empty `base` is the action's
+      # default, so push and bare-dispatch behavior are unchanged.
       - uses: dorny/paths-filter@v4
         id: filter
         if: needs.changes.outputs.board_only != 'true'
         with:
+          base: ${{ inputs.before }}
           filters: |
             ai-worker:
               - 'services/ai-worker/Dockerfile'
@@ -870,14 +904,14 @@ jobs:
               - 'package.json'
 
       - name: Build image
-        if: needs.changes.outputs.board_only != 'true' && (steps.filter.outputs[matrix.service] == 'true' || github.event_name == 'workflow_dispatch')
+        if: needs.changes.outputs.board_only != 'true' && (steps.filter.outputs[matrix.service] == 'true' || (github.event_name == 'workflow_dispatch' && !inputs.before))
         run: docker build ${{ matrix.context }} -f services/${{ matrix.service }}/Dockerfile ${{ matrix.args }} -t smoke/${{ matrix.service }}${{ matrix.tag_suffix }}:ci
 
       # The website legs go beyond build-success: serve the image and assert
       # the per-brand CONTENT (robots directives + the legal-page brand
       # substitution) — a build can succeed with either ternary branch flipped.
       - name: Verify served website content per brand
-        if: needs.changes.outputs.board_only != 'true' && matrix.service == 'website' && (steps.filter.outputs[matrix.service] == 'true' || github.event_name == 'workflow_dispatch')
+        if: needs.changes.outputs.board_only != 'true' && matrix.service == 'website' && (steps.filter.outputs[matrix.service] == 'true' || (github.event_name == 'workflow_dispatch' && !inputs.before))
         run: |
           docker run -d --rm --name website-smoke -p 8080:8080 smoke/${{ matrix.service }}${{ matrix.tag_suffix }}:ci
           # --retry-all-errors, not just --retry-connrefused: during nginx's
