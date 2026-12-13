@@ -91,6 +91,22 @@ describe('flagging — discord.js time() call (arm b)', () => {
   it('flags time() called above its import (bindings resolve before traversal)', () => {
     expect(lint(`const s = time(d);\n${DISCORD_TIME_IMPORT}`, UNLISTED)).toHaveLength(1);
   });
+
+  it('ignores a local time that shadows the discord.js import (scope-aware)', () => {
+    const shadowed = `${DISCORD_TIME_IMPORT}function f(d: number) {\n  const time = (x: number) => x;\n  return time(d);\n}`;
+    expect(lint(shadowed, UNLISTED)).toHaveLength(0);
+  });
+
+  it('still flags the import call when a shadowing local exists in another function', () => {
+    const mixed = `${DISCORD_TIME_IMPORT}function f(d: number) {\n  const time = (x: number) => x;\n  return time(d);\n}\nconst s = time(d);`;
+    expect(lint(mixed, UNLISTED)).toHaveLength(1);
+  });
+});
+
+describe('violation counting', () => {
+  it('counts a <t: Literal nested in a template expression as its own node (two)', () => {
+    expect(lint("export const s = (x: number) => `<t:${'<t:'}>`;", UNLISTED)).toHaveLength(2);
+  });
 });
 
 describe('not flagged', () => {
