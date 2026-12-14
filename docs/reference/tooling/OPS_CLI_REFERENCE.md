@@ -566,14 +566,17 @@ Concurrency/heap profiles for the root turbo scripts — resolution contract in
 
 Filtered copy-paste detection ratchet — same structural shape as test:audit:
 
-| Command                                  | Description                                          |
-| ---------------------------------------- | ---------------------------------------------------- |
-| `pnpm cpd`                               | Run jscpd (writes `reports/jscpd/jscpd-report.json`) |
-| `pnpm ops cpd:filtered`                  | Post-filter + breakdown (excludes call-dominant)     |
-| `pnpm ops cpd:filtered --show-pairs 25`  | Show top 25 remaining file pairs                     |
-| `pnpm ops cpd:check`                     | CI ratchet gate (drift-detected)                     |
-| `pnpm ops cpd:update-baseline`           | Refresh baseline + meta block                        |
-| `pnpm ops cpd:update-baseline --dry-run` | Preview without writing                              |
+| Command                                  | Description                                                 |
+| ---------------------------------------- | ----------------------------------------------------------- |
+| `pnpm cpd`                               | Run jscpd (writes `reports/jscpd/jscpd-report.json`)        |
+| `pnpm ops cpd:filtered`                  | Post-filter + breakdown (excludes call-dominant)            |
+| `pnpm ops cpd:filtered --show-pairs 25`  | Show top 25 remaining file pairs                            |
+| `pnpm ops cpd:check`                     | CI ratchet gate (drift-detected)                            |
+| `pnpm ops cpd:update-baseline`           | Refresh baseline + meta block                               |
+| `pnpm ops cpd:update-baseline --dry-run` | Preview without writing                                     |
+| `pnpm ops cpd:check --allow-stale`       | Judge an old report anyway (all three cpd commands take it) |
+
+All three `cpd:*` commands refuse a jscpd report older than the files it scanned (run `pnpm cpd` first); `--allow-stale` downgrades that to a warning.
 
 `cpd:check` fails on either `filteredLines > baseline + graceMargin` OR `configHash` drift. The post-filter excludes fragments where ≥80% of classifiable lines are call-expression shape — see [`docs/reference/CPD_CAMPAIGN_AUDIT.md`](../CPD_CAMPAIGN_AUDIT.md) for the rationale. Bump `FILTER_IMPL_VERSION` (in `packages/tooling/src/cpd/postFilter.ts`) when the heuristic changes.
 

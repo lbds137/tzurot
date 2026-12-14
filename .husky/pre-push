@@ -267,7 +267,7 @@ if ! pnpm turbo run typecheck:spec $TURBO_FILTER $TURBO_ARGS; then
     exit 1
 fi
 
-# 8. Run copy-paste detection (warning only - doesn't block push)
+# 8. Copy-paste detection: fresh jscpd scan, then the blocking ratchet (`cpd:check`)
 # Note: jscpd consoleFull reporter generates ~4000 lines of output for all clones.
 # Capture output to prevent pipe/OOM issues in constrained environments (Steam Deck).
 echo "Running copy-paste detection..."
@@ -278,6 +278,12 @@ if [ -n "$CPD_SUMMARY" ]; then
     echo "Run 'pnpm cpd:report' for detailed HTML report"
 else
     echo "Copy-paste detection completed."
+fi
+# The raw summary above is informational; the ratchet judges the report just written.
+if ! pnpm ops cpd:check; then
+    echo "${RED}CPD ratchet failed!${NC}"
+    echo "Run 'pnpm ops cpd:filtered --show-pairs 25' to see the top pairs."
+    exit 1
 fi
 
 # 9. Run duplicate-export name check (BLOCKING)
