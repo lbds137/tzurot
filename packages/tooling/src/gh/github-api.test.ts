@@ -145,6 +145,16 @@ describe('gh API calls', () => {
       expect(args.some(a => a.startsWith('body='))).toBe(false);
     });
 
+    it('omits the title field when only a body is given', () => {
+      execFileSyncMock.mockReturnValue(JSON.stringify({ number: 1 }));
+
+      editPr(1, { body: 'B' });
+
+      const args = execFileSyncMock.mock.calls[0][1] as string[];
+      expect(args).toContain('body=B');
+      expect(args.some(a => a.startsWith('title='))).toBe(false);
+    });
+
     it('omits the body field when body is an empty string', () => {
       execFileSyncMock.mockReturnValue(JSON.stringify({ number: 1 }));
 

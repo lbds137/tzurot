@@ -6,10 +6,8 @@ import {
   classifyDuration,
   MISTRAL_REF_CAP_S,
   NEAR_CAP_MARGIN_S,
+  TAKE_LIMIT,
 } from './audit-references.js';
-
-/** Mirrors the source's non-exported TAKE_LIMIT literal (audit-references.ts). */
-const TAKE_LIMIT_FIXTURE = 500;
 
 interface ProbeOutcome {
   stdout?: string;
@@ -138,10 +136,13 @@ describe('auditReferences', () => {
 
   describe('environment selection', () => {
     it('never calls getRailwayDatabaseUrl for the default env', async () => {
+      process.env.DATABASE_URL = 'postgres://sentinel-unchanged';
+
       await auditReferences();
       await auditReferences({ env: 'local' });
 
       expect(mocks.getRailwayDatabaseUrl).not.toHaveBeenCalled();
+      expect(process.env.DATABASE_URL).toBe('postgres://sentinel-unchanged');
     });
 
     it('calls getRailwayDatabaseUrl and sets DATABASE_URL for env dev', async () => {
@@ -159,7 +160,7 @@ describe('auditReferences', () => {
       expect(mocks.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { voiceReferenceData: { not: null } },
-          take: TAKE_LIMIT_FIXTURE,
+          take: TAKE_LIMIT,
         })
       );
     });
@@ -286,7 +287,7 @@ describe('auditReferences', () => {
     });
 
     it('prints the truncation warning only when findMany returns exactly TAKE_LIMIT rows', async () => {
-      const full = Array.from({ length: TAKE_LIMIT_FIXTURE }, (_, i) =>
+      const full = Array.from({ length: TAKE_LIMIT }, (_, i) =>
         row(`s${i}`, null)
       ) satisfies AuditRowFixture[];
       mocks.findMany.mockResolvedValueOnce(full);
@@ -295,7 +296,7 @@ describe('auditReferences', () => {
       expect(truncatedOutput).toContain('Result truncated');
 
       logSpy.mockClear();
-      mocks.findMany.mockResolvedValueOnce(full.slice(0, TAKE_LIMIT_FIXTURE - 1));
+      mocks.findMany.mockResolvedValueOnce(full.slice(0, TAKE_LIMIT - 1));
       await auditReferences();
       const shortOutput = logSpy.mock.calls.map(c => String(c[0])).join('\n');
       expect(shortOutput).not.toContain('Result truncated');
