@@ -5,13 +5,18 @@
  * the canary and ModelFactory build it) -> `invoke` -> the reasoning extractor
  * -> `parseApiError` — and fakes only the global `fetch` (the network).
  *
- * Pins three seams the unit suites cannot see:
+ * Pins four seams the unit suites cannot see:
  * 1. an upstream SSE stream arrives at LangChain as a normal completion, with
  *    reasoning, usage and the routed model intact;
  * 2. error classification parity: an abort that kills a streamed free-route
  *    body classifies the same as the same abort killing a non-streamed paid
  *    body, with exactly one upstream fetch each (no retry, no abort of our own);
- * 3. what a stream that ends with nothing arrived classifies as.
+ * 3. what a stream that ends with nothing arrived classifies as;
+ * 4. a mid-stream provider error event (documentation-derived shape) reaches
+ *    the real `LLMInvoker` as finish_reason 'error' and throws
+ *    PROVIDER_ERROR_FINISH with the provider's detail — the non-streamed
+ *    200 + finish_reason 'error' path. `../../redis.js` is stubbed only because
+ *    LLMInvoker imports it; an empty `cacheKeyId` never touches the caches.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -19,23 +24,35 @@ import { ChatOpenAI } from '@langchain/openai';
 import { ApiErrorCategory } from '@tzurot/common-types/constants/error';
 import { parseApiError } from '../../utils/apiErrorParser.js';
 
+const mockLogger = vi.hoisted(() => ({
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
+}));
+
 vi.mock('@tzurot/common-types/utils/logger', async () => {
   const actual = await vi.importActual<typeof import('@tzurot/common-types/utils/logger')>(
     '@tzurot/common-types/utils/logger'
   );
-  return {
-    ...actual,
-    createLogger: () => ({
-      debug: vi.fn(),
-      info: vi.fn(),
-      warn: vi.fn(),
-      error: vi.fn(),
-    }),
-  };
+  return { ...actual, createLogger: () => mockLogger };
 });
+
+// LLMInvoker imports the Redis-backed caches at module load; an empty
+// `cacheKeyId` skips every cache read and write, so inert stubs suffice.
+vi.mock('../../redis.js', () => ({
+  rateLimitCache: {},
+  creditExhaustionCache: {},
+  keyInvalidCache: {},
+}));
 
 import { createOpenRouterFetch } from './OpenRouterFetch.js';
 import { extractAndPopulateOpenRouterReasoning } from './extractOpenRouterReasoning.js';
+import { LLMInvoker } from '../LLMInvoker.js';
+import { LlmResponseError } from '../LlmResponseError.js';
+import { RetryError } from '../../utils/retry.js';
+import { ERROR_MESSAGES } from '@tzurot/common-types/constants/error';
+import { HumanMessage } from '@langchain/core/messages';
 
 const FREE_MODEL = 'recursive/flint-v1.1:free';
 const PAID_MODEL = 'anthropic/claude-sonnet-4.5';
@@ -73,6 +90,7 @@ describe('free-route stream reassembly (wiring / seam test)', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
+    vi.clearAllMocks();
     originalFetch = globalThis.fetch;
     fetchMock = vi.fn();
     globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
@@ -172,6 +190,61 @@ describe('free-route stream reassembly (wiring / seam test)', () => {
       expect(freeCategory).toBe(paidCategory);
       expect(freeCategory).toBe(ApiErrorCategory.TIMEOUT);
       expect(parseApiError(freeError).shouldRetry).toBe(parseApiError(paidError).shouldRetry);
+    });
+  });
+
+  describe('mid-stream provider error (documentation-derived shape, not probed)', () => {
+    const PROVIDER_ERROR = { code: 502, message: 'Upstream provider disconnected' };
+    const ERROR_STREAM = [
+      `data: {${CHUNK_BASE},"choices":[{"index":0,"delta":{"content":"H","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}`,
+      `data: {${CHUNK_BASE},"error":${JSON.stringify(PROVIDER_ERROR)},"choices":[{"index":0,"delta":{"content":""},"finish_reason":"error","native_finish_reason":"error"}]}`,
+      '',
+    ].join('\n\n');
+    const errorStreamResponse = (): Response =>
+      new Response(ERROR_STREAM, {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      });
+
+    it('documentation-derived: reaches the real ChatOpenAI as finish_reason "error" with the provider error extracted', async () => {
+      fetchMock.mockResolvedValueOnce(errorStreamResponse());
+
+      const result = await buildModel(FREE_MODEL).invoke(MESSAGES);
+      extractAndPopulateOpenRouterReasoning(result);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(result.content).toBe('H');
+      expect(result.response_metadata.finish_reason).toBe('error');
+      expect(result.response_metadata.openrouter).toMatchObject({
+        providerError: { code: 502, message: 'Upstream provider disconnected' },
+      });
+    });
+
+    it('documentation-derived: the real LLMInvoker throws PROVIDER_ERROR_FINISH with the provider detail, as for a non-streamed 200 + finish_reason "error"', async () => {
+      fetchMock.mockResolvedValueOnce(errorStreamResponse());
+
+      const error = await new LLMInvoker()
+        .invokeWithRetry({
+          model: buildModel(FREE_MODEL),
+          messages: [new HumanMessage('hi')],
+          modelName: FREE_MODEL,
+          maxAttempts: 1,
+        })
+        .then(
+          () => undefined,
+          (err: unknown) => err
+        );
+
+      const thrown = error instanceof RetryError ? error.lastError : error;
+      expect(thrown).toBeInstanceOf(LlmResponseError);
+      expect((thrown as LlmResponseError).message).toBe(ERROR_MESSAGES.PROVIDER_ERROR_FINISH);
+      expect((thrown as LlmResponseError).finishReason).toBe('error');
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          providerErrorDetail: 'code 502: Upstream provider disconnected',
+        }),
+        'Provider reported an error finish_reason, treating as retryable error'
+      );
     });
   });
 
