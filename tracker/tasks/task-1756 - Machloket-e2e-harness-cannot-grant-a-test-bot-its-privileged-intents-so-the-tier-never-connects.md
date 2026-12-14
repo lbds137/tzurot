@@ -3,10 +3,10 @@ id: TASK-1756
 title: >-
   Machloket e2e: harness cannot grant a test bot its privileged intents, so the
   tier never connects
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-13T20:51:53Z'
-updated_date: '2026-12-14T00:34:52Z'
+updated_date: '2026-12-14T01:45:53Z'
 labels:
   - area:tests
   - size:S

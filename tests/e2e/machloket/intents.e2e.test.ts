@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Client, GatewayIntentBits } from 'discord.js';
+import { Client, GatewayIntentBits, type Message } from 'discord.js';
 import { buildDiscordClientOptions } from '../../../services/bot-client/src/utils/discordClientOptions.js';
 import { bootParity, loginAndReady, nextMessage, type ParityContext } from './instance.js';
 
@@ -14,8 +14,8 @@ describe('Machloket transport contract: gateway intents filtering', () => {
     await ctx?.close();
   });
 
-  // doc-114 gap 7: goes red when the server is fixed; then assert Discord's behaviour instead.
-  it('known gap 7: delivers full guild message content to a client without GatewayIntentBits.MessageContent', async () => {
+  // Discord delivers the guild message to a client without MessageContent, but with empty content.
+  it('withholds guild message content from a client without GatewayIntentBits.MessageContent', async () => {
     const baseOptions = buildDiscordClientOptions(ctx.origin);
     expect(Array.isArray(baseOptions.intents)).toBe(true);
     const originalIntents = baseOptions.intents as GatewayIntentBits[];
@@ -28,22 +28,25 @@ describe('Machloket transport contract: gateway intents filtering', () => {
     });
     try {
       await loginAndReady(secondClient, ctx.bot.token);
-      const got = nextMessage(
-        secondClient,
-        m => m.channelId === ctx.text.id && m.author.id === ctx.person.id
-      );
+      const text = 'guild message without MessageContent intent';
+      const predicate = (m: Message): boolean =>
+        m.channelId === ctx.text.id && m.author.id === ctx.person.id;
+      const got = nextMessage(secondClient, predicate);
+      // Positive control: the full-intent client sees the posted text, so only the intent-less client lost it.
+      const full = nextMessage(ctx.client, predicate);
       await ctx.http(`/v10/channels/${ctx.text.id}/messages`, ctx.person.token, 'POST', {
-        content: 'guild message without MessageContent intent',
+        content: text,
       });
       const m = await got;
-      expect(m.content).toBe('guild message without MessageContent intent');
+      expect(m.content).toBe('');
+      expect((await full).content).toBe(text);
     } finally {
       await secondClient.destroy();
     }
   });
 
-  // doc-114 gap 7: goes red when the server is fixed; then assert Discord's behaviour instead.
-  it('known gap 7: delivers person DM to a client without GatewayIntentBits.DirectMessages', async () => {
+  // Discord does not dispatch a person's DM to a client without the DirectMessages intent.
+  it('withholds a person DM from a client without GatewayIntentBits.DirectMessages', async () => {
     const baseOptions = buildDiscordClientOptions(ctx.origin);
     expect(Array.isArray(baseOptions.intents)).toBe(true);
     const originalIntents = baseOptions.intents as GatewayIntentBits[];
@@ -64,16 +67,19 @@ describe('Machloket transport contract: gateway intents filtering', () => {
           recipients: [ctx.client.user.id],
         }
       );
-      const got = nextMessage(
-        secondClient,
-        m => m.channelId === dm.id && m.author.id === ctx.person.id
-      );
+      const text = 'dm without DirectMessages intent';
+      const predicate = (m: Message): boolean =>
+        m.channelId === dm.id && m.author.id === ctx.person.id;
+      const full = nextMessage(ctx.client, predicate);
+      const missed = nextMessage(secondClient, predicate, 3_000);
+      // Keep the miss unhandled-rejection-free until it is asserted below.
+      missed.catch(() => undefined);
       await ctx.http(`/v10/channels/${dm.id}/messages`, ctx.person.token, 'POST', {
-        content: 'dm without DirectMessages intent',
+        content: text,
       });
-      const m = await got;
-      expect(m.content).toBe('dm without DirectMessages intent');
-      expect(m.guildId).toBeNull();
+      // Positive control: the full-intent client receives the DM.
+      expect((await full).content).toBe(text);
+      await expect(missed).rejects.toThrow('timeout 3000 ms: MessageCreate');
     } finally {
       await secondClient.destroy();
     }

@@ -7,6 +7,7 @@ import {
   loadHarness,
   loginAndReady,
   runCleanup,
+  seedPrivilegedIntents,
 } from './instance.js';
 
 describe('Machloket transport contract: default server configuration', () => {
@@ -27,6 +28,7 @@ describe('Machloket transport contract: default server configuration', () => {
       owner.token,
       'POST'
     );
+    await seedPrivilegedIntents(inst, app.id);
     botToken = bot.token;
   });
 

@@ -9,6 +9,7 @@ export interface InstanceHandle {
   logPath: string;
   api(path: string): string;
   gatewayUrl(): string;
+  seedApplicationFlags(applicationId: string, flags: number): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -108,6 +109,13 @@ export interface MatchedInteraction {
   deferUpdate(): Promise<unknown>;
   update(options: unknown): Promise<unknown>;
   showModal(modal: unknown): Promise<unknown>;
+}
+
+/** GATEWAY_GUILD_MEMBERS_LIMITED (1 << 15) | GATEWAY_MESSAGE_CONTENT_LIMITED (1 << 19): the privileged-intent flags bot-client's intents need; without them IDENTIFY closes 4014. */
+export const PRIVILEGED_INTENT_APP_FLAGS = (1 << 15) | (1 << 19);
+
+export function seedPrivilegedIntents(inst: InstanceHandle, applicationId: string): Promise<void> {
+  return inst.seedApplicationFlags(applicationId, PRIVILEGED_INTENT_APP_FLAGS);
 }
 
 export async function loadHarness(): Promise<HarnessModule> {
@@ -318,6 +326,7 @@ export async function bootParity(config?: Record<string, unknown>): Promise<Pari
     const owner = await account(inst, 'owner');
     const person = await account(inst, 'person');
     const { guild, text, app, bot } = await provisionGuildAndBot(http, owner, person);
+    await seedPrivilegedIntents(inst, app.id);
 
     const origin = `http://127.0.0.1:${String(inst.port)}`;
     client = new Client(buildDiscordClientOptions(origin));
