@@ -16,13 +16,13 @@ _Recently resolved items move to the GitHub release notes at ship time — this 
 
 ### 🚢 Next Release — beta.260 (theme: free-route stream watchdog + CI paper cuts)
 
-_beta.259 shipped 2026-12-14 10:20 EST (PR 2944; smoke + watch: CURRENT.md § beta.259). Tzurot is PARKED after beta.259 (Lila 12-14 via Deck: the session slot goes to Seyag under the 4-session cap); nothing below starts until she un-parks it._
+_beta.259 shipped 2026-12-14 10:20 EST (PR 2944; smoke + watch: CURRENT.md § beta.259). Tzurot un-parked 2026-12-14 14:4x (Lila via Deck)._
 
-- **In already**: none (`release:range` reads 0/0 from v3.0.0-beta.259).
-- **Waiting on**: TASK-1769 (high: dispatched post-merge CI runs never attach to the release PR, so main's required checks block the merge; beta.259 needed a hand-made board push). TASK-1760 release 2 (stream watchdog cut-on) once a week of beta.259 prod stream logs exists (owner ruling 2).
+- **In already**: TASK-1769 (CI fix #2945; proven by draft probe PR 2946, closed unmerged: all 13 required contexts reported on a PR into main). No runtime PRs yet.
+- **Waiting on**: TASK-1760 release 2 (stream watchdog cut-on) once a week of beta.259 prod stream logs exists (owner ruling 2).
 - **Explicitly NOT in**: TASK-1356 (BYOK rotation redesign: design first, security-critical) · TASK-1347/1174 (design- or ops-sized).
 - **Cut when**: the waiting-on list empties, or a backstop fires (~10 runtime PRs / ~250 files; `pnpm ops release:range`). Release PR merge needs Lila's explicit yes.
-- **Deploy notes**: none yet. If develop's tip is a bot merge at cut time and TASK-1769 is not in, push a board-only commit to develop before merging the release PR.
+- **Deploy notes**: none yet.
 - **After**: resume the 12-06 triage queue (TASK-1685, 1686, 1693..1700, owner tasks 1704/1705); TASK-880 stays a watch on the next z.ai timeout.
 
 ### 🎯 Current Focus (max 3)

@@ -3,11 +3,10 @@ id: TASK-1769
 title: >-
   CI: dispatched post-merge CI runs never attach to the release PR, so main
   required checks block the merge
-status: In Progress
-assignee:
-  - Tzurot
+status: Done
+assignee: []
 created_date: '2026-12-14T15:14:06Z'
-updated_date: '2026-12-14T19:40:16Z'
+updated_date: '2026-12-14T20:00:14Z'
 labels:
   - area:ci
   - size:S
@@ -33,4 +32,6 @@ Acceptance: a release PR whose develop tip is a bot merge becomes mergeable with
 carried from #2945 (review lows, ride the next process-work PR): (1) comments/PR body call every pull_request into main a release PR with head develop; main-cut PRs into main take this path too (`.github/workflows/ci.yml` fixup-check + mutation-gate comments); (2) each develop advance during an open release PR now costs a dispatch run plus a full pull_request run (synchronize); consider `types`; (4) the two `github.base_ref != 'main'` conditions are unpinned in `workflow-job-contexts.test.ts`; (5) `main-required-checks.ts:35` JSDoc line ~125 cols, rewrap. Runtime proof still owed: beta.260 release PR must show the 13 required contexts in its rollup.
 
 Fix shipped in cf46202d2 (#2945). Runtime proof outstanding: a PR into main must show main's 13 required contexts in its statusCheckRollup. Planned proof: the beta.260 release PR (or an earlier draft probe PR into main, if the owner approves).
+
+Runtime proof 2026-12-14: draft probe PR 2946 (develop to main, closed unmerged) carried all 13 required contexts SUCCESS at 6dc763adb, mergeStateStatus CLEAN.
 <!-- SECTION:NOTES:END -->
