@@ -3,11 +3,10 @@ id: TASK-1765
 title: >-
   Free-route stream telemetry fixes before the data week: mid-stream error path,
   cancel logging, summary-only reasoning progress
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-14T07:05:28Z'
-updated_date: '2026-12-14T07:21:54Z'
+updated_date: '2026-12-14T07:51:31Z'
 labels:
   - area:ai-worker
   - size:S
