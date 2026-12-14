@@ -3,13 +3,14 @@ id: TASK-1768
 title: >-
   Untracked scripts/measure-span-tokens.ts blocks every direct develop doc
   commit
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-14T08:03:05Z'
+updated_date: '2026-12-14T13:39:36Z'
 labels:
   - area:tooling
   - size:S
-  - state:owner
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 1732000
@@ -26,3 +27,9 @@ Recommendation: move it to docs/local/scripts/ — keeps the file, removes the t
 
 Acceptance: git status on develop shows no untracked file under scripts/; a doc commit on develop needs no park.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Owner 12-14 (AskUserQuestion): move. Moved to docs/local/scripts/measure-span-tokens.ts (gitignored).
+<!-- SECTION:NOTES:END -->
