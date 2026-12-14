@@ -37,7 +37,7 @@ import { reportReviewRounds } from './reviewRounds.js';
 import { fetchReviewCheckRun, resolveExpiredGrace, type ReviewSighting } from './reviewCheckRun.js';
 
 /** Full 40-char hex. The API silently returns nothing for an abbreviated SHA. */
-const FULL_SHA = /^[0-9a-f]{40}$/i;
+export const FULL_SHA = /^[0-9a-f]{40}$/i;
 
 /** The workflow whose completion means every other check has long since registered. */
 const ANCHOR_WORKFLOW = 'CI';
