@@ -1,10 +1,10 @@
 ---
 id: TASK-1522
 title: Vision chain has no tier that survives a z.ai capacity outage plus a burst
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-24T01:41:00Z'
-updated_date: '2026-11-25T15:26:00Z'
+updated_date: '2026-12-14T04:45:44Z'
 labels:
   - area:ai-worker
   - size:M
@@ -36,4 +36,6 @@ Watch reading 2026-12-14 (prod ai-worker, `railway logs <deploy> -f '"chain exha
 - Walk past z.ai observed: 3429dc4c 11-30 17:27, attachment 1576952338550226984 walked z-ai/glm-5.3-flash, openrouter/auto, qwen, gemma free. It still exhausted, but openrouter/auto and qwen failed `quota_exceeded` (the user key had no credit) and gemma free 429'd. That is a dry user key, not the z.ai capacity pool this task is about.
 - 19907ef3 (12-10..12-13): several attachments advanced past both z-ai tiers on rate_limit (e.g. 1580221552593477732), and the deploy has only 1 exhaustion, on the free chain (glm-5.3-flash, openrouter/free). That those walks were served by a later tier is INFERRED from the missing exhaustion line; the loop logs no success line (filed as TASK-1762).
 - Remaining exhaustions are free-user chains (glm-5.3-flash, gemma free, openrouter/free) in bursts, outside this task's BYOK acceptance.
+
+Closed 2026-12-14 on Lila's ruling after the watch reading above: exhaustions dropped to 0-7 per deploy (live 0); the remaining paid-key failure was a dry user key. Direct served-by-tier evidence follows with TASK-1762.
 <!-- SECTION:NOTES:END -->
