@@ -635,7 +635,7 @@ describe('createSafeMigration', () => {
   describe('diff fallback', () => {
     it('falls back when the sentinel appears only in stderr', async () => {
       fallbackTo('');
-      flowMocks.spawn.mockReturnValue(fakeChild({ stdout: 'CREATE TABLE x();', code: 0 }));
+      flowMocks.spawn.mockImplementation(() => fakeChild({ stdout: 'CREATE TABLE x();', code: 0 }));
 
       await createSafeMigration({ name: 'add_thing' });
 
@@ -666,7 +666,7 @@ describe('createSafeMigration', () => {
 
     it('writes the diff SQL into a new timestamped migration directory', async () => {
       fallbackTo('');
-      flowMocks.spawn.mockReturnValue(fakeChild({ stdout: 'CREATE TABLE x();', code: 0 }));
+      flowMocks.spawn.mockImplementation(() => fakeChild({ stdout: 'CREATE TABLE x();', code: 0 }));
 
       await createSafeMigration({ name: 'add_thing' });
 
@@ -682,7 +682,7 @@ describe('createSafeMigration', () => {
 
     it('exits when prisma migrate diff exits non-zero', async () => {
       fallbackTo('');
-      flowMocks.spawn.mockReturnValue(fakeChild({ stdout: '', code: 2 }));
+      flowMocks.spawn.mockImplementation(() => fakeChild({ stdout: '', code: 2 }));
 
       await expect(createSafeMigration({ name: 'add_thing' })).rejects.toThrow('process.exit:1');
 
@@ -693,7 +693,7 @@ describe('createSafeMigration', () => {
       'reports no changes and writes nothing for diff output %j',
       async diffOutput => {
         fallbackTo('');
-        flowMocks.spawn.mockReturnValue(fakeChild({ stdout: diffOutput, code: 0 }));
+        flowMocks.spawn.mockImplementation(() => fakeChild({ stdout: diffOutput, code: 0 }));
 
         await createSafeMigration({ name: 'add_thing' });
 
@@ -704,7 +704,7 @@ describe('createSafeMigration', () => {
 
     it('rejects with the spawn error and logs it when the child emits error', async () => {
       fallbackTo('');
-      flowMocks.spawn.mockReturnValue(fakeChild({ error: new Error('spawn ENOENT') }));
+      flowMocks.spawn.mockImplementation(() => fakeChild({ error: new Error('spawn ENOENT') }));
 
       await expect(createSafeMigration({ name: 'add_thing' })).rejects.toThrow('spawn ENOENT');
 
@@ -713,7 +713,7 @@ describe('createSafeMigration', () => {
 
     it('forwards child stderr to process.stderr', async () => {
       fallbackTo('');
-      flowMocks.spawn.mockReturnValue(
+      flowMocks.spawn.mockImplementation(() =>
         fakeChild({ stdout: 'CREATE TABLE x();', stderr: 'warn text', code: 0 })
       );
 
@@ -724,11 +724,19 @@ describe('createSafeMigration', () => {
   });
 
   describe('sanitization and reconcile', () => {
+    let reconcileExecuteRaw: ReturnType<typeof vi.fn>;
+
+    /** The migration SQL the flow wrote, which is what the reconcile must checksum. */
+    function writtenSql(): string {
+      return String(flowMocks.writeFileSync.mock.calls[0][1]);
+    }
+
     beforeEach(() => {
       flowMocks.spawn.mockReset();
       vi.mocked(createPrismaClient).mockClear();
+      reconcileExecuteRaw = vi.fn().mockResolvedValue(1);
       vi.mocked(createPrismaClient).mockReturnValue({
-        prisma: { $executeRaw: vi.fn().mockResolvedValue(1) },
+        prisma: { $executeRaw: reconcileExecuteRaw },
         dispose: mockDispose,
       } as never);
       mockDispose.mockResolvedValue(undefined as never);
@@ -752,6 +760,12 @@ describe('createSafeMigration', () => {
         expect.stringContaining('-- REMOVED:')
       );
       expect(createPrismaClient).toHaveBeenCalled();
+      // Tagged template: (strings, checksum, migrationName)
+      expect(reconcileExecuteRaw).toHaveBeenCalledWith(
+        expect.anything(),
+        computeFileChecksum(writtenSql()),
+        '20260101000000_new'
+      );
     });
 
     it('reports no dangerous patterns and skips the rewrite and reconcile when nothing matches', async () => {
@@ -780,6 +794,11 @@ describe('createSafeMigration', () => {
         expect.stringContaining('-- REMOVED:')
       );
       expect(createPrismaClient).toHaveBeenCalled();
+      expect(reconcileExecuteRaw).toHaveBeenCalledWith(
+        expect.anything(),
+        computeFileChecksum(writtenSql()),
+        '20260101000000_new'
+      );
     });
 
     it('removes nothing when the drift config has no ignorePatterns key', async () => {
