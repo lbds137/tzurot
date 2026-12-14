@@ -3,9 +3,11 @@ id: TASK-1759
 title: >-
   Machloket e2e: DM MESSAGE_CREATE lacks channel_type, so discord.js drops DMs
   on uncached channels
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-14T03:47:18Z'
+updated_date: '2026-12-14T20:09:08Z'
 labels:
   - area:testing
   - size:S
