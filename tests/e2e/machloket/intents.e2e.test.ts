@@ -59,6 +59,7 @@ describe('Machloket transport contract: gateway intents filtering', () => {
       ...baseOptions,
       intents,
     });
+    let onMessage: ((m: Message) => void) | undefined;
     try {
       await loginAndReady(secondClient, ctx.bot.token);
       const dm = await ctx.http<{ id: string }>(
@@ -75,7 +76,7 @@ describe('Machloket transport contract: gateway intents filtering', () => {
       const full = nextMessage(ctx.client, predicate);
       // The absence window opens before the POST and covers the whole delivery.
       const seen: Message[] = [];
-      const onMessage = (m: Message): void => {
+      onMessage = (m: Message): void => {
         if (predicate(m)) {
           seen.push(m);
         }
@@ -90,9 +91,11 @@ describe('Machloket transport contract: gateway intents filtering', () => {
       await expect(nextMessage(secondClient, predicate, 3_000)).rejects.toThrow(
         'timeout 3000 ms: MessageCreate'
       );
-      secondClient.off(Events.MessageCreate, onMessage);
       expect(seen).toEqual([]);
     } finally {
+      if (onMessage !== undefined) {
+        secondClient.off(Events.MessageCreate, onMessage);
+      }
       await secondClient.destroy();
     }
   });

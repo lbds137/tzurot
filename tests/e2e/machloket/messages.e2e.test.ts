@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Client, type TextChannel, type Webhook } from 'discord.js';
+import { Client, Events, type TextChannel, type Webhook } from 'discord.js';
 import { buildDiscordClientOptions } from '../../../services/bot-client/src/utils/discordClientOptions.js';
 import { bootParity, loginAndReady, nextMessage, type ParityContext } from './instance.js';
 
@@ -15,6 +15,42 @@ async function codeOf(p: Promise<unknown>): Promise<unknown> {
   } catch (e) {
     return (e as { code?: unknown }).code;
   }
+}
+
+interface RawFrame {
+  t: string;
+  channelId: string | undefined;
+  content: string | undefined;
+  hasChannelType: boolean;
+}
+
+interface RawRecorder {
+  frames: RawFrame[];
+  stop(): void;
+}
+
+/** Records MESSAGE_CREATE and CHANNEL_CREATE gateway frames as the client receives them, before discord.js filters them. */
+function recordRawFrames(client: Client): RawRecorder {
+  const frames: RawFrame[] = [];
+  const onRaw = (packet: { t?: string | null; d?: unknown }): void => {
+    if (packet.t !== 'MESSAGE_CREATE' && packet.t !== 'CHANNEL_CREATE') {
+      return;
+    }
+    const d = (packet.d ?? {}) as { channel_id?: string; id?: string; content?: string };
+    frames.push({
+      t: packet.t,
+      channelId: d.channel_id ?? d.id,
+      content: d.content,
+      hasChannelType: 'channel_type' in d,
+    });
+  };
+  client.on(Events.Raw, onRaw);
+  return {
+    frames,
+    stop: () => {
+      client.off(Events.Raw, onRaw);
+    },
+  };
 }
 
 describe('Machloket transport contract: messages, webhooks, DMs, guild state, and REST errors', () => {
@@ -225,18 +261,21 @@ describe('Machloket transport contract: messages, webhooks, DMs, guild state, an
     expect(frame.d.id).toBe(m.id);
   });
 
-  it('a fresh client gets no DM on an existing channel until it re-opens it (post-reconnect shape)', async () => {
+  it('a fresh client emits no MessageCreate for a DM on an existing channel until it re-opens it (post-reconnect shape, tripwire for TASK-1759)', async () => {
     const dm = await ctx.http<{ id: string }>('/v10/users/@me/channels', ctx.person.token, 'POST', {
       recipients: [ctx.client.user.id],
     });
     // A fresh client built from bot-client's real options has no cached DM channel after login.
     const fresh = new Client(buildDiscordClientOptions(ctx.origin));
+    const freshRaw = recordRawFrames(fresh);
     try {
       await loginAndReady(fresh, ctx.bot.token);
       expect(fresh.channels.cache.has(dm.id)).toBe(false);
 
-      // Phase A: pins the 04-discord post-reconnect behavior. Discord does not re-subscribe
-      // a reconnected bot to an existing DM channel, so a DM on it is not delivered.
+      // Tripwire: flip the Phase A expectations when Machloket ships channel_type on DM MESSAGE_CREATE.
+      // Per a code-read of discord.js 14.28.1 (see TASK-1759, unverified against a runtime trace of this path): the
+      // drop applies when the client has no cached copy of the DM channel and Machloket does not re-announce it
+      // with CHANNEL_CREATE. The frame carries no channel_type, so discord.js cannot build the uncached channel.
       // The assertion is attached before the POST, so the quiet window covers the delivery.
       const quietA = expect(
         nextMessage(fresh, m => m.channelId === dm.id && m.content === 'cold dm A', 3_000)
@@ -245,6 +284,12 @@ describe('Machloket transport contract: messages, webhooks, DMs, guild state, an
         content: 'cold dm A',
       });
       await quietA;
+      expect(freshRaw.frames).toContainEqual({
+        t: 'MESSAGE_CREATE',
+        channelId: dm.id,
+        content: 'cold dm A',
+        hasChannelType: false,
+      });
 
       // Phase B: pins the fix shape. bot-client re-opens the DM the way StartupDMPrewarmer fetches
       // the user and DMCacheWarmer calls user.createDM(). The re-open alone restores delivery.
@@ -258,10 +303,59 @@ describe('Machloket transport contract: messages, webhooks, DMs, guild state, an
       expect(m.content).toBe('cold dm B');
       expect(m.guildId).toBeNull();
       expect(m.channel.type).toBe(1);
+      // Positive control: the raw collector sees the delivered frame, so the Phase A absence is not vacuous.
+      expect(freshRaw.frames).toContainEqual({
+        t: 'MESSAGE_CREATE',
+        channelId: dm.id,
+        content: 'cold dm B',
+        hasChannelType: false,
+      });
     } finally {
+      freshRaw.stop();
       await fresh.destroy();
     }
   });
+
+  it('first DM from a never-seen person reaches bot-client MessageCreate after Machloket pre-announces the DM channel', async () => {
+    // Machloket sends a CHANNEL_CREATE for the new DM before the first MESSAGE_CREATE, so the channel is
+    // cached when the message arrives. The MESSAGE_CREATE itself still carries no channel_type (TASK-1759).
+    // Real Discord (API v8+) is believed not to send CHANNEL_CREATE for new DMs to bots; that is unverified here,
+    // so this test cannot act as the partials canary. That canary is the it.todo below.
+    // The server auto-joins new accounts into the guild, so the stranger is added through ctx.addMember.
+    const stranger = await ctx.addMember('stranger');
+    const raw = recordRawFrames(ctx.client);
+    try {
+      const dm = await ctx.http<{ id: string }>('/v10/users/@me/channels', stranger.token, 'POST', {
+        recipients: [ctx.client.user.id],
+      });
+      expect(ctx.client.channels.cache.has(dm.id)).toBe(false);
+
+      const got = nextMessage(ctx.client, m => m.channelId === dm.id && m.content === 'first dm');
+      await ctx.http(`/v10/channels/${dm.id}/messages`, stranger.token, 'POST', {
+        content: 'first dm',
+      });
+      const m = await got;
+      expect(m.guildId).toBeNull();
+      expect(m.channel.type).toBe(1);
+      expect(m.author.id).toBe(stranger.id);
+
+      const createIdx = raw.frames.findIndex(
+        f => f.t === 'CHANNEL_CREATE' && f.channelId === dm.id
+      );
+      const msgIdx = raw.frames.findIndex(
+        f => f.t === 'MESSAGE_CREATE' && f.channelId === dm.id && f.content === 'first dm'
+      );
+      expect(createIdx).toBeGreaterThanOrEqual(0);
+      expect(msgIdx).toBeGreaterThan(createIdx);
+      expect(raw.frames[msgIdx]?.hasChannelType).toBe(false);
+    } finally {
+      raw.stop();
+    }
+  });
+
+  it.todo(
+    'first DM from a never-seen person reaches bot-client MessageCreate with no CHANNEL_CREATE pre-announce (the partials canary; pending TASK-1759)'
+  );
 
   it('fetches 1 guild member with an empty query and limit 1', async () => {
     const guild = ctx.client.guilds.cache.get(ctx.guild.id)!;
