@@ -14,7 +14,9 @@
  *   raising the ratchet to accept new structural-skeleton clones).
  *
  * All three commands assume `pnpm cpd` (or `jscpd --reporters json`) has
- * produced `reports/jscpd/jscpd-report.json` first.
+ * produced `reports/jscpd/jscpd-report.json` first, and refuse (exit 1) a report
+ * older than the files it scanned; `--allow-stale` downgrades that refusal to a
+ * warning for inspecting an old report on purpose.
  */
 
 import type { CAC } from 'cac';
@@ -22,6 +24,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import chalk from 'chalk';
 import { JSCPD_REPORT_PATH, FILTER_IMPL_VERSION } from '../cpd/postFilter.js';
+import { assertReportFresh } from '../cpd/reportFreshness.js';
 import {
   buildBaselineMeta,
   checkMetaDrift,
@@ -47,6 +50,9 @@ export function getCpdConfigFingerprint(threshold: number): {
 
 const DEFAULT_BASELINE_PATH = '.github/baselines/cpd-baseline.json';
 const THRESHOLD_OPTION_FLAG = '--threshold <ratio>';
+const ALLOW_STALE_FLAG = '--allow-stale';
+const ALLOW_STALE_HELP =
+  'Judge the jscpd report even if older than the files it scanned (warn instead of exit)';
 
 /** Guard against CLI misconfiguration in CI — a degenerate threshold would
  *  silently produce a meaningless filter (≥1 excludes nothing, ≤0 excludes
@@ -150,6 +156,7 @@ interface FilteredCommandOptions {
   threshold: number;
   showPairs: number;
   json?: boolean;
+  allowStale?: boolean;
 }
 
 async function runFilteredCommand(options: FilteredCommandOptions): Promise<void> {
@@ -158,6 +165,7 @@ async function runFilteredCommand(options: FilteredCommandOptions): Promise<void
 
   const { filterReport, loadJscpdReport } = await import('../cpd/postFilter.js');
   const report = loadJscpdReport(JSCPD_REPORT_PATH);
+  assertReportFresh(report, options.allowStale === true);
   const result = filterReport(report, options.threshold);
 
   if (options.json === true) {
@@ -188,6 +196,7 @@ async function runFilteredCommand(options: FilteredCommandOptions): Promise<void
 interface CheckCommandOptions {
   baseline: string;
   threshold: number;
+  allowStale?: boolean;
 }
 
 async function runCheckCommand(options: CheckCommandOptions): Promise<void> {
@@ -230,6 +239,7 @@ async function runCheckCommand(options: CheckCommandOptions): Promise<void> {
   }
 
   const report = loadJscpdReport(JSCPD_REPORT_PATH);
+  assertReportFresh(report, options.allowStale === true);
   const result = filterReport(report, options.threshold);
 
   const grace = baseline.graceMargin ?? 0;
@@ -266,6 +276,7 @@ interface UpdateBaselineCommandOptions {
   baseline: string;
   threshold: number;
   dryRun?: boolean;
+  allowStale?: boolean;
 }
 
 /** Filter-result subset needed by `computeUpdatedBaseline`. Decoupled from
@@ -357,6 +368,7 @@ async function runUpdateBaselineCommand(options: UpdateBaselineCommandOptions): 
 
   const { filterReport, loadJscpdReport } = await import('../cpd/postFilter.js');
   const report = loadJscpdReport(JSCPD_REPORT_PATH);
+  assertReportFresh(report, options.allowStale === true);
   const result = filterReport(report, options.threshold);
 
   const baselinePath = resolve(process.cwd(), options.baseline);
@@ -425,12 +437,14 @@ export function registerCpdCommands(cli: CAC): void {
       default: 10,
     })
     .option('--json', 'Emit JSON output instead of human-readable summary')
+    .option(ALLOW_STALE_FLAG, ALLOW_STALE_HELP)
     .action(runFilteredCommand);
 
   cli
     .command('cpd:check', 'Fail if filtered CPD count exceeds the baseline (CI gate)')
     .option('--baseline <path>', 'Path to baseline JSON', { default: DEFAULT_BASELINE_PATH })
     .option(THRESHOLD_OPTION_FLAG, 'Call-ratio threshold (default 0.8)', { default: 0.8 })
+    .option(ALLOW_STALE_FLAG, ALLOW_STALE_HELP)
     .action(runCheckCommand);
 
   cli
@@ -441,5 +455,6 @@ export function registerCpdCommands(cli: CAC): void {
     .option('--baseline <path>', 'Path to baseline JSON', { default: DEFAULT_BASELINE_PATH })
     .option(THRESHOLD_OPTION_FLAG, 'Call-ratio threshold (default 0.8)', { default: 0.8 })
     .option('--dry-run', 'Show the diff without writing the file')
+    .option(ALLOW_STALE_FLAG, ALLOW_STALE_HELP)
     .action(runUpdateBaselineCommand);
 }

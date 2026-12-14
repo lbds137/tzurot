@@ -204,7 +204,7 @@ Each package has `tsconfig.spec.json` that extends the main `tsconfig.json` but:
 
 ## CI Integration
 
-- **Pre-push hook**: `typecheck:spec`, `knip:dead`, and `depcruise` are blocking; `cpd` prints a summary only (warning)
+- **Pre-push hook**: `typecheck:spec`, `knip:dead`, `depcruise`, and the CPD ratchet (`pnpm ops cpd:check`, run on a fresh `pnpm cpd` scan) are blocking; the raw `cpd` summary is informational
 - **CI pipeline**: only the raw `cpd` step carries `continue-on-error: true` — everything else in the lint job, including the CPD ratchet (`pnpm ops cpd:check`), `depcruise`, and `knip`, is blocking
 
 ## Quality Command
