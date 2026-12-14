@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   assertReportFresh,
   checkReportFreshness,
+  createDefaultFreshnessDeps,
   filterScopeCandidates,
   type FreshnessDeps,
   type FreshnessReport,
@@ -94,6 +96,51 @@ describe('filterScopeCandidates', () => {
       ignore
     );
     expect(kept).toEqual(['services/x/src/a.ts']);
+  });
+});
+
+describe('createDefaultFreshnessDeps', () => {
+  let root: string;
+
+  const git = (args: string[], cwd: string = root): void => {
+    execFileSync('git', args, { cwd, stdio: 'ignore' });
+  };
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'freshness-deps-'));
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it('lists tracked and untracked in-scope .ts files, skipping ignored globs', () => {
+    git(['init', '-q']);
+    writeFileSync(join(root, '.jscpd.json'), JSON.stringify({ ignore: ['**/*.test.ts'] }));
+    mkdirSync(join(root, 'packages/x/src'), { recursive: true });
+    for (const name of ['tracked.ts', 'untracked.ts', 'skip.test.ts']) {
+      writeFileSync(join(root, 'packages/x/src', name), '');
+    }
+    git(['add', 'packages/x/src/tracked.ts']);
+
+    const listed = createDefaultFreshnessDeps(root).listScopeCandidates();
+    expect([...listed].sort()).toEqual([
+      join(root, 'packages/x/src/tracked.ts'),
+      join(root, 'packages/x/src/untracked.ts'),
+    ]);
+  });
+
+  it('statMtimeMs returns a number for an existing file and undefined for a missing one', () => {
+    const file = join(root, 'a.ts');
+    writeFileSync(file, '');
+    const { statMtimeMs } = createDefaultFreshnessDeps(root);
+    expect(typeof statMtimeMs(file)).toBe('number');
+    expect(statMtimeMs(join(root, 'missing.ts'))).toBeUndefined();
+  });
+
+  it('fails open to [] outside a git repo', () => {
+    writeFileSync(join(root, '.jscpd.json'), '{}');
+    expect(createDefaultFreshnessDeps(root).listScopeCandidates()).toEqual([]);
   });
 });
 

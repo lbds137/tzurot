@@ -277,9 +277,11 @@ if [ -n "$CPD_SUMMARY" ]; then
     echo "${YELLOW}⚠️  $CPD_SUMMARY${NC}"
     echo "Run 'pnpm cpd:report' for detailed HTML report"
 else
-    echo "Copy-paste detection completed."
+    echo "${YELLOW}⚠️  Copy-paste scan printed no clone summary; last lines of its output:${NC}"
+    echo "$CPD_OUTPUT" | tail -n 10
 fi
 # The raw summary above is informational; the ratchet judges the report just written.
+# The blocking ratchet judges the working tree (untracked files included), not only the commits being pushed.
 if ! pnpm ops cpd:check; then
     echo "${RED}CPD ratchet failed!${NC}"
     echo "Run 'pnpm ops cpd:filtered --show-pairs 25' to see the top pairs."
