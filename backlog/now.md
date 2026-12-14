@@ -14,16 +14,16 @@ _Recently resolved items move to the GitHub release notes at ship time — this 
 
 ---
 
-### 🚢 Next Release — beta.258 (theme: carried fixes, wind-down)
+### 🚢 Next Release — beta.259 (theme: vision prod highs)
 
-_beta.257 ("resource profiles + drain", 16 PRs / 242 files) shipped 2026-12-10 01:28Z UTC. GitHub refused the rebase-merge of PR 2905 because main carried #2898, so with Lila's yes develop was rebased onto main and main fast-forwarded (both now `3b0834fca`). Smoke: CURRENT.md § beta.257. claude-review's holistic pass found nothing blocking; its two notes-wording points went into the published notes._
+_beta.258 shipped 2026-12-13 15:26 EST (PR 2918; smoke: CURRENT.md § beta.258). The 12-09 usage wind-down is lifted (Lila 12-13 22:51 via Deck: the week reset, 31%)._
 
 - **In already**: none.
-- **Waiting on**: TASK-1733 (stripErrorSpoiler first-match leak + PR 2906 round-9 findings; Lila 12-09: the first PR after beta.257). The runner units for TASK-1681 and TASK-1143 if their results land (read the patch, red-proof, one PR each).
-- **Explicitly NOT in**: new tasks, themes, Opus/Sonnet subagents or cloud implementation launches (Lila 12-09 wind-down, relayed by Deck) · TASK-1356 (BYOK rotation redesign: design first, security-critical) · TASK-1347/1174 (design- or ops-sized).
+- **Waiting on**: TASK-880 (vision tier 3 times out after its HTTP 200) and TASK-1522 (no vision tier survives a z.ai outage) — Lila 12-13 22:51 via Deck: next after the in-hand Machloket e2e slice 3, ahead of further e2e work. The runner units for TASK-1681 and TASK-1143 if their results land (read the patch, red-proof, one PR each).
+- **Explicitly NOT in**: TASK-1356 (BYOK rotation redesign: design first, security-critical) · TASK-1347/1174 (design- or ops-sized).
 - **Cut when**: the waiting-on list empties, or a backstop fires (~10 runtime PRs / ~250 files; `pnpm ops release:range` reads 0/0 at the cut). Release PR merge needs Lila's explicit yes.
 - **Deploy notes**: none yet.
-- **beta.259 sketch**: resume the 12-06 triage queue (TASK-1685, 1686, 1693..1700, owner tasks 1704/1705) once the wind-down lifts.
+- **After the vision highs**: resume the 12-06 triage queue (TASK-1685, 1686, 1693..1700, owner tasks 1704/1705).
 
 ### 🎯 Current Focus (max 3)
 
