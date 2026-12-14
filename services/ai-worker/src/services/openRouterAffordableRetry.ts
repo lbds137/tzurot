@@ -124,7 +124,9 @@ async function markAndThrowCreditExhaustion(
 ): Promise<never> {
   // Sibling gate: LLMInvoker.cacheCreditExhaustionOnFailure covers the generic failure path
   // (it skips the system key only for affordable-count 402s); this one covers the
-  // affordable-retry demotion and marks user-provenance keys only.
+  // affordable-retry demotion and marks user-provenance keys only. The two gates agree even
+  // though this one checks `keyProvenance === 'user'` and LLMInvoker only `cacheKeyId`:
+  // `authCacheKeyId` (effectiveTier.ts) maps non-user provenance to `SYSTEM_CACHE_KEY_ID`.
   if (keyProvenance === 'user' && cacheKeyId.length > 0 && cacheKeyId !== SYSTEM_CACHE_KEY_ID) {
     await creditExhaustionCache.markCreditExhausted({ cacheKeyId });
   }
@@ -142,7 +144,12 @@ async function markAndThrowCreditExhaustion(
  *   (conservative: avoids poisoning the account-wide `low-credit` cache on
  *   ambiguous provider discrepancy evidence).
  * - If the retry fails:
- *   - Already `CREDIT_EXHAUSTION` → rethrow `retryErr` unchanged.
+ *   - Already `CREDIT_EXHAUSTION` → rethrow `retryErr` unchanged. This path IS
+ *     cache-marked: the retry runs `invokeWithRetry` with `baseInvokeOptions`
+ *     (which carries `cacheKeyId`), so
+ *     `LLMInvoker.cacheCreditExhaustionOnFailure` has already marked
+ *     `creditExhaustionCache` before the rethrow (the system key is skipped
+ *     when an affordable token count parses).
  *   - Another 402 (not `CREDIT_EXHAUSTION`) that still reports an affordable
  *     count (so `N2 >= AI_DEFAULTS.MINIMAL_REPLY_MAX_TOKENS`: the balance is
  *     usable, just short of this request) → throw permanent `CREDIT_EXHAUSTION`
@@ -208,6 +215,9 @@ export async function handleOpenRouter402AffordableRetry(
     { modelName: params.modelName, requestedMaxTokens, affordableTokens, retryThinking },
     'Retrying OpenRouter call once within affordable max_tokens budget'
   );
+  // Retries at exactly N, not N minus a margin. If the provider's estimate shifts and the retry
+  // 402s with a still-usable affordable count, the handler demotes this turn only without
+  // marking creditExhaustionCache, so the worst case is one rescued turn.
   const retryModelResult = params.llmInvoker.getModel({
     ...params.modelCallConfig,
     maxTokens: affordableTokens,
