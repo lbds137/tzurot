@@ -18,18 +18,25 @@
  * The mid-stream `error` event shape is taken from OpenRouter's documented
  * error object (`{ code, message, metadata }`, carried beside
  * `choices[{ finish_reason: 'error' }]`); it is documentation-derived, not
- * probed. An error event is synthesized in one of two shapes:
- * - when the error chunk carries choices, or output already arrived, the normal
- *   completion with every choice's `finish_reason` set to `'error'` and the
- *   error object on `choices[0].error` and top-level `error` — the shape of a
- *   non-streamed 200 with `finish_reason: 'error'`, so `LLMInvoker` throws
+ * probed. An error event is synthesized by a three-way rule:
+ * - when `error.code` is a 400-599 status `parseApiError` classifies by its own
+ *   category (429, 402, 401, 403, 404, 400 — anything `classifyHttpStatus` maps
+ *   to neither SERVER_ERROR nor UNKNOWN), `{ id, model, provider, error }` with
+ *   no `choices`, even when choices or output arrived — the non-streamed
+ *   200-error-only shape that `trySurfaceOkErrorBody` turns into that status, so
+ *   a mid-stream 429 classifies as a rate limit (pinned by the seam test);
+ * - otherwise, when the error chunk carries choices or output already arrived,
+ *   the normal completion with every choice's `finish_reason` set to `'error'`
+ *   and the error object on `choices[0].error` and top-level `error` — the shape
+ *   of a non-streamed 200 with `finish_reason: 'error'`, so `LLMInvoker` throws
  *   `PROVIDER_ERROR_FINISH` with the provider's detail (pinned by the seam test);
- * - otherwise `{ id, model, provider, error }` with no `choices` — the
- *   non-streamed 200-error-only shape that `trySurfaceOkErrorBody` turns into an
- *   error status.
+ * - otherwise the error-only body above, whose status is `error.code` when
+ *   400-599.
+ * Both bodies carry the error object without `metadata.flagged_input`.
  */
 
 import { isFreeModel } from '@tzurot/common-types/constants/ai';
+import { ApiErrorCategory, classifyHttpStatus } from '@tzurot/common-types/constants/error';
 import { StreamTelemetry } from './openRouterStreamTelemetry.js';
 
 type JsonObject = Record<string, unknown>;
@@ -40,6 +47,48 @@ function isRecord(value: unknown): value is JsonObject {
 
 function hasText(value: string): boolean {
   return value.trim().length > 0;
+}
+
+/**
+ * Whether a reasoning_details fragment carries readable text. A
+ * `reasoning.summary` fragment carries it in `summary`, not `text` (not
+ * verified against a live stream: per OpenRouter's documented reasoning_details
+ * fragment types); an encrypted `data`-only fragment carries none.
+ */
+function detailHasText(fragment: JsonObject): boolean {
+  return [fragment.text, fragment.summary].some(
+    value => typeof value === 'string' && hasText(value)
+  );
+}
+
+/**
+ * The error object as the synthesized body carries it: a copy whose `metadata`
+ * lacks `flagged_input`, a verbatim excerpt of USER INPUT that must not ride a
+ * body that can reach the logs (`00-critical.md` § Logging). The parsed chunk
+ * is left unmutated.
+ */
+function withoutFlaggedInput(error: JsonObject): JsonObject {
+  if (!isRecord(error.metadata)) {
+    return { ...error };
+  }
+  const { flagged_input: _flaggedInput, ...metadata } = error.metadata;
+  return { ...error, metadata };
+}
+
+/**
+ * Whether an error event's `code` is a status `parseApiError` routes by its
+ * own category (rate limit, credits, auth, content policy, model not found).
+ * Those events keep the error-only body, which `trySurfaceOkErrorBody` turns
+ * into that real status; a 5xx, an unmapped code or no code stays on the
+ * retryable `finish_reason: 'error'` ladder.
+ */
+function keepsStatusClassification(error: JsonObject): boolean {
+  const { code } = error;
+  if (typeof code !== 'number' || !Number.isInteger(code) || code < 400 || code > 599) {
+    return false;
+  }
+  const { category } = classifyHttpStatus(code);
+  return category !== ApiErrorCategory.SERVER_ERROR && category !== ApiErrorCategory.UNKNOWN;
 }
 
 /** Fields of a reasoning_details fragment whose later fragments extend the earlier text. */
@@ -119,16 +168,16 @@ class ChoiceAccumulator {
             : value;
       }
     }
-    // A `reasoning.summary` fragment carries its text in `summary`, not `text`
-    // (not verified against a live stream: per OpenRouter's documented
-    // reasoning_details fragment types).
-    return [fragment.text, fragment.summary].some(
-      value => typeof value === 'string' && hasText(value)
-    );
+    return detailHasText(fragment);
   }
 
+  /** Content, reasoning, or a reasoning_details fragment carrying text arrived. */
   hasOutput(): boolean {
-    return this.content.length > 0 || (this.reasoning?.length ?? 0) > 0;
+    return (
+      this.content.length > 0 ||
+      (this.reasoning?.length ?? 0) > 0 ||
+      [...this.details.values()].some(detailHasText)
+    );
   }
 
   toChoice(truncated: boolean): JsonObject {
@@ -270,7 +319,7 @@ class SseSession {
     // propagating to the completion.
     if (isRecord(chunk.error)) {
       this.assembler.add(chunk);
-      this.errorObject = chunk.error;
+      this.errorObject = withoutFlaggedInput(chunk.error);
       this.errorHadChoices = Array.isArray(chunk.choices) && chunk.choices.some(isRecord);
       return 'error';
     }
@@ -356,8 +405,11 @@ function reassembleEventStream(
         send(assembler.build(false));
       } else if (end === 'error' && session.errorObject !== undefined) {
         telemetry.report('error_event', assembler.routedModel);
+        const completion =
+          !keepsStatusClassification(session.errorObject) &&
+          (session.errorHadChoices || assembler.hasOutput());
         send(
-          session.errorHadChoices || assembler.hasOutput()
+          completion
             ? assembler.buildErrorCompletion(session.errorObject)
             : assembler.buildError(session.errorObject)
         );

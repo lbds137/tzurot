@@ -5,7 +5,7 @@
  * the canary and ModelFactory build it) -> `invoke` -> the reasoning extractor
  * -> `parseApiError` — and fakes only the global `fetch` (the network).
  *
- * Pins four seams the unit suites cannot see:
+ * Pins five seams the unit suites cannot see:
  * 1. an upstream SSE stream arrives at LangChain as a normal completion, with
  *    reasoning, usage and the routed model intact;
  * 2. error classification parity: an abort that kills a streamed free-route
@@ -16,7 +16,10 @@
  *    the real `LLMInvoker` as finish_reason 'error' and throws
  *    PROVIDER_ERROR_FINISH with the provider's detail — the non-streamed
  *    200 + finish_reason 'error' path. `../../redis.js` is stubbed only because
- *    LLMInvoker imports it; an empty `cacheKeyId` never touches the caches.
+ *    LLMInvoker imports it; an empty `cacheKeyId` never touches the caches;
+ * 5. a mid-stream error event whose code is a classified status (429) reaches
+ *    the real ChatOpenAI as that HTTP status via `trySurfaceOkErrorBody`, and
+ *    `parseApiError` classifies it as it would a non-streamed 429.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -245,6 +248,36 @@ describe('free-route stream reassembly (wiring / seam test)', () => {
         }),
         'Provider reported an error finish_reason, treating as retryable error'
       );
+    });
+  });
+
+  describe('mid-stream classified provider error (documentation-derived shape, not probed)', () => {
+    it('documentation-derived: a mid-stream 429 after output surfaces as status 429 and classifies as RATE_LIMIT', async () => {
+      const rateLimit = {
+        code: 429,
+        message: 'Rate limit exceeded upstream',
+        metadata: { provider_name: 'Recursive', flagged_input: 'user words' },
+      };
+      const stream = [
+        `data: {${CHUNK_BASE},"choices":[{"index":0,"delta":{"content":"H","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}`,
+        `data: {${CHUNK_BASE},"error":${JSON.stringify(rateLimit)},"choices":[{"index":0,"delta":{"content":""},"finish_reason":"error","native_finish_reason":"error"}]}`,
+        '',
+      ].join('\n\n');
+      fetchMock.mockResolvedValueOnce(
+        new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+      );
+
+      const error = await buildModel(FREE_MODEL)
+        .invoke(MESSAGES)
+        .then(
+          () => undefined,
+          (err: unknown) => err
+        );
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect((error as { status?: unknown }).status).toBe(429);
+      expect(parseApiError(error).category).toBe(ApiErrorCategory.RATE_LIMIT);
+      expect(JSON.stringify((error as { error?: unknown }).error)).not.toContain('user words');
     });
   });
 

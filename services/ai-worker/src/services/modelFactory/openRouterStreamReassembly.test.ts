@@ -533,6 +533,86 @@ describe('openRouterStreamReassembly', () => {
       );
     });
 
+    it('documentation-derived: an error chunk with choices: [] and no prior output yields the error-only body', async () => {
+      const chunk = { id: 'gen-e', model: 'm:free', choices: [], error: { message: 'boom' } };
+      const body = await reassemble(`data: ${JSON.stringify(chunk)}\n\n`);
+      expect(body).toEqual({ id: 'gen-e', model: 'm:free', error: { message: 'boom' } });
+    });
+
+    it('documentation-derived: a classified code (402) after output keeps the error-only body, so its status survives', async () => {
+      const credits = { code: 402, message: 'Insufficient credits' };
+      const text = [
+        L1,
+        L3,
+        `data: ${JSON.stringify({ id: 'gen-x', model: 'm:free', provider: 'P', error: credits })}`,
+      ].join('\n');
+      const body = await reassemble(text);
+      expect(body).toEqual({ id: 'gen-x', model: 'm:free', provider: 'P', error: credits });
+      expect(body).not.toHaveProperty('choices');
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: 'error_event' }),
+        'Free-route stream ended abnormally'
+      );
+    });
+
+    it('documentation-derived: a classified code (429) on a chunk carrying choices keeps the error-only body', async () => {
+      const rateLimit = { code: 429, message: 'Rate limited' };
+      const chunk = {
+        id: 'gen-r',
+        model: 'm:free',
+        error: rateLimit,
+        choices: [{ index: 0, delta: { content: '' }, finish_reason: 'error' }],
+      };
+      const body = await reassemble([L3, `data: ${JSON.stringify(chunk)}`].join('\n'));
+      expect(body).toEqual({
+        id: 'gen-r',
+        model: 'm:free',
+        provider: 'Recursive',
+        error: rateLimit,
+      });
+    });
+
+    it('strips metadata.flagged_input from the completion body', async () => {
+      const flagged = { ...error, metadata: { provider_name: 'P', flagged_input: 'secret words' } };
+      const body = (await reassemble(
+        [L3, `data: ${JSON.stringify({ id: 'gen-x', error: flagged })}`].join('\n')
+      )) as { error: unknown; choices: { error?: unknown }[] };
+      expect(body.error).toEqual(error);
+      expect(body.choices[0]?.error).toEqual(error);
+      expect(JSON.stringify(body)).not.toContain('secret words');
+    });
+
+    it('strips metadata.flagged_input from the error-only body', async () => {
+      const flagged = {
+        code: 403,
+        message: 'Flagged',
+        metadata: { reasons: ['x'], flagged_input: 'secret words' },
+      };
+      const body = await reassemble(`data: ${JSON.stringify({ id: 'gen-f', error: flagged })}\n\n`);
+      expect(body).toEqual({
+        id: 'gen-f',
+        error: { code: 403, message: 'Flagged', metadata: { reasons: ['x'] } },
+      });
+    });
+
+    it('documentation-derived: details-only output then an error chunk with no choices and no code yields the completion', async () => {
+      const details = `data: ${JSON.stringify({
+        id: 'gen-d',
+        model: 'm:free',
+        choices: [{ index: 0, delta: { reasoning_details: [{ text: 'Thinking', index: 0 }] } }],
+      })}`;
+      const noCode = { message: 'Provider disconnected' };
+      const body = (await reassemble(
+        [details, `data: ${JSON.stringify({ error: noCode })}`].join('\n')
+      )) as {
+        choices: { finish_reason: unknown; message: { reasoning_details?: unknown } }[];
+        error: unknown;
+      };
+      expect(body.choices[0]?.finish_reason).toBe('error');
+      expect(body.choices[0]?.message.reasoning_details).toEqual([{ text: 'Thinking', index: 0 }]);
+      expect(body.error).toEqual(noCode);
+    });
+
     it('documentation-derived: stops reading upstream after the error event', async () => {
       const { ctl, settled } = await startControlled();
       ctl.push(`data: ${JSON.stringify({ error: { code: 500, message: 'boom' } })}\n\n`);
@@ -590,6 +670,46 @@ describe('openRouterStreamReassembly', () => {
         expect.objectContaining({ outcome: 'truncated' }),
         'Free-route stream ended abnormally'
       );
+    });
+
+    it('(5b) a clean EOF after reasoning_details-only output completes with finish_reason "error"', async () => {
+      const chunk = `data: ${JSON.stringify({
+        id: 'g',
+        model: 'm:free',
+        choices: [
+          {
+            index: 0,
+            delta: { reasoning_details: [{ type: 'reasoning.summary', summary: 'Hm', index: 0 }] },
+          },
+        ],
+      })}`;
+      const body = (await reassemble(`${chunk}\n\n`)) as {
+        choices: { finish_reason: unknown; message: { reasoning_details?: unknown } }[];
+      };
+      expect(body.choices[0]?.finish_reason).toBe('error');
+      expect(body.choices[0]?.message.reasoning_details).toEqual([
+        { type: 'reasoning.summary', summary: 'Hm', index: 0 },
+      ]);
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: 'truncated' }),
+        'Free-route stream ended abnormally'
+      );
+    });
+
+    it('(5c) a clean EOF after only encrypted (data-only) reasoning_details still errors the body', async () => {
+      const chunk = `data: ${JSON.stringify({
+        id: 'g',
+        model: 'm:free',
+        choices: [
+          {
+            index: 0,
+            delta: { reasoning_details: [{ type: 'reasoning.encrypted', data: 'xyz', index: 0 }] },
+          },
+        ],
+      })}`;
+      fetchMock.mockResolvedValueOnce(sseResponse(`${chunk}\n\n`));
+      const response = await fetchMaybeStreamed(URL_CHAT, chatInit());
+      await expect(response.text()).rejects.toThrow('OpenRouter stream ended before any data');
     });
 
     it('(5c) a clean EOF with nothing arrived errors the body with the exact message', async () => {
