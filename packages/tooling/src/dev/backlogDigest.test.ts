@@ -20,6 +20,7 @@ function task(
     title: `Task ${id}`,
     status,
     createdDate,
+    createdAt: `${createdDate} 00:00`,
     labels,
     priority: 'medium',
     body: '',

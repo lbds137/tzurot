@@ -34,6 +34,7 @@ function task(id: string, title: string, body: string, status = 'To Do'): Tracke
     title,
     status,
     createdDate: '2026-05-16',
+    createdAt: '2026-05-16 00:00',
     labels: [],
     priority: 'medium',
     body,
