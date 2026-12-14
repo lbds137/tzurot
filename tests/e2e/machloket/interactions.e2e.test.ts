@@ -190,6 +190,9 @@ describe('Machloket transport contract: slash, component, modal, context-menu, a
     );
     const submitted = await got;
     await submitted.reply({ content: 'modal ok', flags: 64 });
+    // Pins that the modal reply reaches the person gateway, not only the bot's own view of it.
+    const frame = await contentFrame('modal ok');
+    expect(frame.d.content).toBe('modal ok');
     expect(submitted.fields.getTextInputValue('f')).toBe('typed');
   });
 
@@ -220,7 +223,7 @@ describe('Machloket transport contract: slash, component, modal, context-menu, a
     expect(i.isMessageContextMenuCommand()).toBe(true);
   });
 
-  it('invokes a global command from a DM channel with no guild_id, deferring with flags 64 and editing', async () => {
+  it('invokes a global command from a DM channel with no guild_id, deferring with flags 64, and the DM edit reaches the person', async () => {
     const dm = await ctx.http<{ id: string }>('/v10/users/@me/channels', ctx.person.token, 'POST', {
       recipients: [ctx.client.user.id],
     });
@@ -255,6 +258,11 @@ describe('Machloket transport contract: slash, component, modal, context-menu, a
     const i = await got;
     await i.deferReply({ flags: 64 });
     await i.editReply('dm deferred');
+    // The DM edit must reach the person gateway on the DM channel, not only the bot's view.
+    const frame = await ctx.waitFrame(
+      f => (f.t === 'MESSAGE_CREATE' || f.t === 'MESSAGE_UPDATE') && f.d.content === 'dm deferred'
+    );
+    expect(frame.d.channel_id).toBe(dm.id);
     expect(i.commandName).toBe('parityglobal');
     expect(i.guildId).toBeNull();
     expect(i.channel?.type).toBe(1);

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Client, GatewayIntentBits, type Message } from 'discord.js';
+import { Client, Events, GatewayIntentBits, type Message } from 'discord.js';
 import { buildDiscordClientOptions } from '../../../services/bot-client/src/utils/discordClientOptions.js';
 import { bootParity, loginAndReady, nextMessage, type ParityContext } from './instance.js';
 
@@ -34,6 +34,8 @@ describe('Machloket transport contract: gateway intents filtering', () => {
       const got = nextMessage(secondClient, predicate);
       // Positive control: the full-intent client sees the posted text, so only the intent-less client lost it.
       const full = nextMessage(ctx.client, predicate);
+      // Keep a failed positive control from leaving an unhandled rejection before it is asserted.
+      full.catch(() => undefined);
       await ctx.http(`/v10/channels/${ctx.text.id}/messages`, ctx.person.token, 'POST', {
         content: text,
       });
@@ -71,15 +73,25 @@ describe('Machloket transport contract: gateway intents filtering', () => {
       const predicate = (m: Message): boolean =>
         m.channelId === dm.id && m.author.id === ctx.person.id;
       const full = nextMessage(ctx.client, predicate);
-      const missed = nextMessage(secondClient, predicate, 3_000);
-      // Keep the miss unhandled-rejection-free until it is asserted below.
-      missed.catch(() => undefined);
+      // The absence window opens before the POST and covers the whole delivery.
+      const seen: Message[] = [];
+      const onMessage = (m: Message): void => {
+        if (predicate(m)) {
+          seen.push(m);
+        }
+      };
+      secondClient.on(Events.MessageCreate, onMessage);
       await ctx.http(`/v10/channels/${dm.id}/messages`, ctx.person.token, 'POST', {
         content: text,
       });
       // Positive control: the full-intent client receives the DM.
       expect((await full).content).toBe(text);
-      await expect(missed).rejects.toThrow('timeout 3000 ms: MessageCreate');
+      // The listener catches any delivery from the POST onward; the 3 s rejection is the quiet window after the positive control.
+      await expect(nextMessage(secondClient, predicate, 3_000)).rejects.toThrow(
+        'timeout 3000 ms: MessageCreate'
+      );
+      secondClient.off(Events.MessageCreate, onMessage);
+      expect(seen).toEqual([]);
     } finally {
       await secondClient.destroy();
     }
