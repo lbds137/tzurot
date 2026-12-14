@@ -1,9 +1,11 @@
 ---
 id: TASK-1561
 title: 'Pre-push: run the blocking cpd:check ratchet after its pnpm cpd step'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot-b
 created_date: '2026-11-26T16:20:00Z'
+updated_date: '2026-12-14T00:06:27Z'
 labels:
   - area:tooling
   - size:S
