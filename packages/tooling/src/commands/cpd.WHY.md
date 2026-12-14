@@ -8,7 +8,7 @@ Three commands wrapping the [jscpd](https://github.com/kucherenko/jscpd) copy-pa
 - **`cpd:check`** — compares the filtered count against the recorded baseline (`.github/baselines/cpd-baseline.json`) and exits non-zero on regression. CI gate.
 - **`cpd:update-baseline`** — writes the current filtered count back to the baseline file. Used after intentional duplication changes; preserves the existing `graceMargin` / `threshold` / `notes` / `version` fields.
 
-All three assume `pnpm cpd` has produced the jscpd JSON report first.
+All three assume `pnpm cpd` has produced the jscpd JSON report first, and refuse (exit 1) a report older than the files it scanned (`cpd/reportFreshness.ts`: mtime of each scanned source, plus new in-scope files). Otherwise a bare run after an edit silently re-judges the pre-edit scan. `--allow-stale` downgrades the refusal to a warning for inspecting an old report on purpose.
 
 ## Why they were built
 
