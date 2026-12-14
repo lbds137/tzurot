@@ -3,11 +3,10 @@ id: TASK-1755
 title: >-
   CI: bot-automerged develop commits get no post-merge ci.yml run; dispatch it
   from the automerge job
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-13T23:06:04Z'
-updated_date: '2026-12-13T23:19:34Z'
+updated_date: '2026-12-14T02:08:53Z'
 labels:
   - area:ci
   - size:S
@@ -30,3 +29,9 @@ Plan (2026-12-13, two PRs; found while speccing):
 
 Acceptance: the next bot-merged develop PR shows a ci.yml run (event workflow_dispatch) at develop's tip right after its merge (dispatch takes a ref, so a merge landing in between moves the SHA), classified like a push run, and release:develop-ci reads it. Not expected: one run per merge SHA (a dispatch tests develop's tip at dispatch time, which may be a later merge's SHA; its before..tip diff still covers the earlier merge). Unit A shipped as #2922 (2026-12-14). Unit B shipped as #2924 (merged to main dba611100, develop resynced df77c69a0, 2026-12-13); only the acceptance run is left. If the first dispatch gets 403/404, add `contents: read` to the post-merge job.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Acceptance verified 2026-12-13: dispatch run 49192160293 (before=782dd020a) classified like a push (9 changed files, board_only=false), all green; post-merge dispatch from #2926 started run 49196221348 with no 403, so contents: read is not needed; release:develop-ci reads dispatch runs.
+<!-- SECTION:NOTES:END -->
