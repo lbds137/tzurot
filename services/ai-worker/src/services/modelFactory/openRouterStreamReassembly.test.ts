@@ -428,12 +428,13 @@ describe('openRouterStreamReassembly', () => {
   });
 
   describe('mid-stream error event (documentation-derived shape, not probed)', () => {
-    it('documentation-derived: an error event yields { error } with no choices key', async () => {
-      const error = {
-        code: 502,
-        message: 'Provider disconnected',
-        metadata: { provider_name: 'P' },
-      };
+    const error = {
+      code: 502,
+      message: 'Provider disconnected',
+      metadata: { provider_name: 'P' },
+    };
+
+    it('documentation-derived: an error event after output yields the completion finished with "error", error on choices[0] and top level', async () => {
       const text = [
         L1,
         `data: ${JSON.stringify({ id: 'gen-x', model: 'm:free', provider: 'P', error })}`,
@@ -442,11 +443,91 @@ describe('openRouterStreamReassembly', () => {
       ].join('\n');
       const body = await reassemble(text);
       // envelope fields: the latest value seen (the error chunk's) wins
+      expect(body).toEqual({
+        id: 'gen-x',
+        created: 1797229777,
+        model: 'm:free',
+        provider: 'P',
+        object: 'chat.completion',
+        choices: [
+          {
+            index: 0,
+            message: {
+              role: 'assistant',
+              content: '',
+              reasoning: 'The',
+              reasoning_details: [
+                { type: 'reasoning.text', text: 'The', format: 'unknown', index: 0 },
+              ],
+            },
+            finish_reason: 'error',
+            native_finish_reason: null,
+            error,
+          },
+        ],
+        error,
+      });
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: 'error_event' }),
+        'Free-route stream ended abnormally'
+      );
+    });
+
+    it('documentation-derived: an error chunk carrying choices yields a completion with every choice finished with "error"', async () => {
+      const errorChunk = {
+        id: 'gen-y',
+        model: 'm:free',
+        error,
+        choices: [
+          { index: 0, delta: { content: '' }, finish_reason: 'error' },
+          { index: 1, delta: { content: '' }, finish_reason: null },
+        ],
+      };
+      const body = (await reassemble(`data: ${JSON.stringify(errorChunk)}\n\n`)) as {
+        choices: { finish_reason: unknown; error?: unknown }[];
+        error: unknown;
+      };
+      expect(body.choices.map(choice => choice.finish_reason)).toEqual(['error', 'error']);
+      expect(body.choices[0]?.error).toEqual(error);
+      expect(body.choices[1]).not.toHaveProperty('error');
+      expect(body.error).toEqual(error);
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: 'error_event' }),
+        'Free-route stream ended abnormally'
+      );
+    });
+
+    it('documentation-derived: an error event with no choices and no prior output yields { error } with no choices key', async () => {
+      const text = [
+        COMMENT,
+        `data: ${JSON.stringify({ id: 'gen-x', model: 'm:free', provider: 'P', error })}`,
+        L3,
+        DONE,
+      ].join('\n');
+      const body = await reassemble(text);
       expect(body).toEqual({ id: 'gen-x', model: 'm:free', provider: 'P', error });
       expect(body).not.toHaveProperty('choices');
       expect(mockLogger.warn).toHaveBeenCalledWith(
         expect.objectContaining({ outcome: 'error_event' }),
         'Free-route stream ended abnormally'
+      );
+    });
+
+    it('a non-object error field is assembled as ordinary data and its finish_reason propagates', async () => {
+      const chunk = {
+        id: 'gen-z',
+        model: 'm:free',
+        error: 'boom',
+        choices: [{ index: 0, delta: { content: 'x' }, finish_reason: 'error' }],
+      };
+      const body = (await reassemble([`data: ${JSON.stringify(chunk)}`, DONE].join('\n'))) as {
+        choices: { finish_reason: unknown; message: { content: string } }[];
+      };
+      expect(body.choices[0]?.finish_reason).toBe('error');
+      expect(body.choices[0]?.message.content).toBe('x');
+      expect(mockLogger.info).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: 'done' }),
+        'Free-route stream completed'
       );
     });
 
@@ -571,6 +652,55 @@ describe('openRouterStreamReassembly', () => {
         }),
         'Free-route stream completed'
       );
+    });
+
+    it('counts summary-only reasoning_details fragments as progress', async () => {
+      const chunk = (fragment: Record<string, unknown>): string =>
+        `data: ${JSON.stringify({
+          id: 'g',
+          model: 'm:free',
+          choices: [{ index: 0, delta: { reasoning_details: [fragment] } }],
+        })}`;
+      await reassemble(
+        [
+          chunk({ type: 'reasoning.summary', summary: 'Thinking', index: 0 }),
+          chunk({ type: 'reasoning.summary', summary: ' more', index: 0 }),
+          chunk({ type: 'reasoning.summary', summary: '  ', index: 0 }),
+          DONE,
+        ].join('\n')
+      );
+      expect(mockLogger.info).toHaveBeenCalledWith(
+        expect.objectContaining({ progressEvents: 2 }),
+        'Free-route stream completed'
+      );
+    });
+
+    it('logs one "cancelled" warn line when the consumer cancels the body mid-stream', async () => {
+      const ctl = controlledStream();
+      fetchMock.mockResolvedValueOnce(sseResponse(ctl.stream));
+      const response = await fetchMaybeStreamed(URL_CHAT, chatInit());
+      ctl.push(`${L3}\n\n`);
+      await tick(0);
+      await response.body?.cancel('consumer gave up');
+      expect(mockLogger.warn).toHaveBeenCalledTimes(1);
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: 'cancelled', progressEvents: 1 }),
+        'Free-route stream ended abnormally'
+      );
+      expect(mockLogger.info).not.toHaveBeenCalled();
+      // the upstream was cancelled too
+      expect(() => ctl.push('data: late\n\n')).toThrow();
+    });
+
+    it('does not report again when the body is cancelled after the stream already reported', async () => {
+      fetchMock.mockResolvedValueOnce(sseResponse(FULL_STREAM));
+      const response = await fetchMaybeStreamed(URL_CHAT, chatInit());
+      // the stream pulls eagerly: wait until the completed outcome is logged,
+      // with the synthesized body still queued and unread
+      await vi.waitFor(() => expect(mockLogger.info).toHaveBeenCalledTimes(1));
+      await response.body?.cancel('consumer gave up');
+      expect(mockLogger.info).toHaveBeenCalledTimes(1);
+      expect(mockLogger.warn).not.toHaveBeenCalled();
     });
 
     it('reports a null max gap with a single progress event', async () => {
