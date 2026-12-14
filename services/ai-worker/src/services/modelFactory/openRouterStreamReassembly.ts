@@ -121,7 +121,9 @@ class ChoiceAccumulator {
             : value;
       }
     }
-    // Summary-only reasoning models stream `summary`, never `text`.
+    // A `reasoning.summary` fragment carries its text in `summary`, not `text`
+    // (not verified against a live stream: per OpenRouter's documented
+    // reasoning_details fragment types).
     return [fragment.text, fragment.summary].some(
       value => typeof value === 'string' && hasText(value)
     );
