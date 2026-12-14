@@ -147,10 +147,11 @@ jobs:
 
       # With show_full_output off, a failed run logs only is_error:true. The result text says
       # why (a usage limit, an auth error), so a failure prints it, capped at 500 characters.
+      # Covers the feature review and the release review; whichever step ran supplies the file.
       - name: Show why the review failed
-        if: always() && steps.claude-review.outcome == 'failure'
+        if: always() && (steps.claude-review.outcome == 'failure' || steps.claude-review-release.outcome == 'failure')
         env:
-          EXEC_FILE: ${{ steps.claude-review.outputs.execution_file }}
+          EXEC_FILE: ${{ steps.claude-review.outputs.execution_file || steps.claude-review-release.outputs.execution_file }}
         run: |
           f=${EXEC_FILE:-$RUNNER_TEMP/claude-execution-output.json}
           if [ ! -s "$f" ]; then echo "No execution file at $f."; exit 0; fi
@@ -350,19 +351,20 @@ jobs:
           #    an NBSP suffix refuses) and then only outer bold/backtick wrappers off the
           #    last non-empty line AFTER it is picked, so a PASS quoted mid-comment, inside a
           #    closed trailing fence, bold-wrapped only in the middle, or indented does not
-          #    match (no leading-whitespace strip).
+          #    match (no leading-whitespace strip). It also reads only the NEWEST comment since $1,
+          #    so an older comment's PASS cannot stand when the newest carries no verdict.
           # Nothing is piped after jq, so a jq failure ends the step instead of dropping comments.
           lasts_all() {
             jq -r --arg since "$1" '
               [.[][] | select(.user.login == "claude[bot]" and .created_at >= $since)]
               | sort_by(.created_at) | .[]
-              | .body | gsub("\r|\\*|`"; "") | split("\n") | map(select(test("\\S"))) | last // ""' <<< "$comments"
+              | (.body // "") | gsub("\r|\\*|`"; "") | split("\n") | map(select(test("\\S"))) | last // ""' <<< "$comments"
           }
           lasts_fresh() {
             jq -r --arg since "$1" '
               [.[][] | select(.user.login == "claude[bot]" and .created_at >= $since)]
-              | sort_by(.created_at) | .[]
-              | .body | split("\n") | map(select(test("\\S"))) | (last // "") | sub("[ \\t\\r]+$"; "") | gsub("^[*`]+|[*`]+$"; "")' <<< "$comments"
+              | sort_by(.created_at, .id) | last // empty
+              | (.body // "") | split("\n") | map(select(test("\\S"))) | (last // "") | sub("[ \\t\\r]+$"; "") | gsub("^[*`]+|[*`]+$"; "")' <<< "$comments"
           }
           all=$(lasts_all "")
           fresh=$(lasts_fresh "$SINCE")
@@ -391,6 +393,8 @@ jobs:
         if: github.event.pull_request.base.ref == 'main'
         env:
           GH_TOKEN: ${{ github.token }}
+          SINCE: ${{ steps.review-start.outputs.ts }}
+          COMMENTS: repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments?per_page=100
         run: |
           # The action validates this workflow file against main's copy and
           # skips itself (posting nothing) on a mismatch — the sanctioned
@@ -402,32 +406,33 @@ jobs:
             echo "Workflow file differs from main — the review action skips itself on this PR; skipping no-post verification."
             exit 0
           fi
-          since="${{ steps.review-start.outputs.ts }}"
-          count=$(gh api "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments?per_page=100" \
-            --paginate \
-            --jq "[.[] | select(.user.login == \"claude[bot]\" and .created_at >= \"$since\")] | length")
+          # An empty start time would make `.created_at >= ""` match every old comment.
+          if [ -z "$SINCE" ]; then echo "::error::No review start timestamp; cannot verify a comment was posted. Re-run this job."; exit 1; fi
+          # --slurp gathers every page into one array first: --jq alone runs per page, so more
+          # than 100 comments would print one count per page.
+          comments=$(gh api "$COMMENTS" --paginate --slurp)
+          count=$(jq --arg since "$SINCE" '[.[][] | select(.user.login == "claude[bot]" and .created_at >= $since)] | length' <<< "$comments")
           if [ "$count" -eq 0 ]; then
-            echo "::error::claude-review completed without posting a comment (no claude[bot] comment since $since). Re-run this job."
+            echo "::error::claude-review completed without posting a comment (no claude[bot] comment since $SINCE). Re-run this job."
             exit 1
           fi
-          echo "Review verified: $count claude[bot] comment(s) posted since $since."
+          echo "Review verified: $count claude[bot] comment(s) posted since $SINCE."
 
   # Merges the PR once the review passed and every other check on the head commit
   # finished green. Done in-workflow rather than with GitHub's auto-merge, which
   # waits only on required checks. A merge made
-  # with GITHUB_TOKEN triggers no push workflows on the default branch. No post-merge
-  # job here: automerge lands on whatever non-main base the PR carries (a stacked PR
-  # merges into its feature-branch base; main is the release path and is refused at
-  # the Merge re-read), so no push-triggered workflow on the default branch needs
-  # restarting.
+  # with GITHUB_TOKEN starts no push workflow on any branch, so the post-merge job
+  # below dispatches ci.yml on develop with the pre-merge SHA. automerge merges into
+  # whatever non-main base the PR carries (main is the release path and is refused at
+  # the Merge re-read): a stacked PR merging into its reviewed feature-branch base is
+  # intended. Only develop merges get a dispatch; a feature branch runs its own CI on
+  # the next PR that targets it.
   #
   # A Dependabot PR skips the review, so this job merges it on green checks alone (its action
   # pin bumps to this file included: Dependabot only rewrites `uses:` versions). It also
   # requires Dependabot to have triggered the run (github.actor keeps the original actor on a
   # re-run): if anyone else pushes to its branch, the PR waits for a hand merge. !cancelled()
-  # replaces the implicit success() that would skip this job behind a skipped review. The
-  # permissions block below declares the GITHUB_TOKEN scope for both arms on this
-  # pull_request event.
+  # replaces the implicit success() that would skip this job behind a skipped review.
   automerge:
     needs: claude-review
     if: >-
@@ -438,6 +443,12 @@ jobs:
          github.actor == 'dependabot[bot]' && needs.claude-review.result == 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 50
+    # A red job publishes no outputs, so downstream jobs read '' for all three: they
+    # exist only when the Merge step ran to completion (merged == 'true').
+    outputs:
+      merged: ${{ steps.merge.outputs.merged || 'false' }}
+      before: ${{ steps.merge.outputs.before }}
+      base: ${{ steps.merge.outputs.base }}
     permissions:
       actions: read
       contents: write
@@ -450,6 +461,8 @@ jobs:
       PR: ${{ github.event.pull_request.number }}
       SHA: ${{ github.event.pull_request.head.sha }}
       RUN_ID: ${{ github.run_id }}
+      # The `name:` at the top of ci.yml.
+      CI_WORKFLOW: CI
     steps:
       - name: Wait for the other checks
         run: |
@@ -464,10 +477,12 @@ jobs:
           #    so a check cancelled and redone on the same commit doesn't block.
           #  - legacy commit statuses (with none, the combined state reads "pending").
           # Every pull_request workflow is triggered by the same event, so their runs appear
-          # together; the 30 s head start and the rule that something besides the review must
-          # be listed keep a Dependabot PR (whose review is skipped at once) from merging on an
-          # empty list before they do. The rule counts any workflow, so a repo whose only other
-          # workflow is a trivial one still merges on it: CI coverage is the repo's job.
+          # together; the 30 s head start and the rule that the CI workflow's run must be listed
+          # keep a Dependabot PR (whose review is skipped at once) from merging on an empty list
+          # before they do, and keep a fast trivial workflow (Assign PR author, whose `assign`
+          # check run also lands early) from standing in for CI before ci.yml registers. The
+          # CI run is required by name rather than the trivial ones being excluded: a rename or
+          # a missing CI run then holds the merge loudly instead of silently re-opening the gap.
           own=$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .workflow_id)
           sleep 30
           for _ in $(seq 80); do
@@ -480,7 +495,7 @@ jobs:
               | .[] | "\(.status) \(.conclusion) check \(.name)"')
             status=$(gh api "repos/$REPO/commits/$SHA/status" --jq 'if .total_count == 0 then "none" else .state end')
             all=$(printf '%s\n%s\n' "$wf" "$checks" | grep . || true)
-            if [ -n "$all" ] && ! grep -qv '^completed ' <<< "$all" && [ "$status" != pending ]; then
+            if grep -qE " workflow ${CI_WORKFLOW}\$" <<< "$wf" && ! grep -qv '^completed ' <<< "$all" && [ "$status" != pending ]; then
               bad=$(grep -vE '^completed (success|skipped|neutral) ' <<< "$all" || true)
               case "$status" in failure|error) bad="$bad${bad:+$'\n'}commit status: $status" ;; esac
               if [ -n "$bad" ]; then
@@ -490,13 +505,19 @@ jobs:
             fi
             sleep 30
           done
-          echo "::error::Checks still running (or none besides the review) after 40 minutes; merge by hand or re-run this job."
+          echo "::error::Checks still running (or none besides the review) after 40 minutes (or the '$CI_WORKFLOW' workflow never ran); merge by hand or re-run this job."
           exit 1
       - name: Merge
+        id: merge
         # --match-head-commit refuses if anything was pushed after the reviewed commit. The job's
         # `if` read draft and base when the run started, and the wait above can take 40 minutes,
         # so both are re-read here: a retarget to main mid-wait is the release-PR path and is
         # refused at this re-read (the re-read-to-merge gap is one gh invocation wide).
+        # The base's tip before the merge is published as `before` for the post-merge dispatch.
+        # Another merge can land between that read and ours; `before` is then older than our
+        # merge's real parent, and the before..tip diff is a superset that still covers our
+        # merge. The read fails open: an unreadable or malformed SHA publishes '' (the
+        # dispatched run then executes everything) and never blocks the merge.
         run: |
           pr=$(gh pr view "$PR" --repo "$REPO" --json isDraft,baseRefName)
           base=$(jq -r .baseRefName <<< "$pr")
@@ -507,14 +528,25 @@ jobs:
           if [ "$draft" != false ]; then
             echo "::error::Not merging; the PR's draft state reads '$draft'. Mark it ready to start a new run."; exit 1
           fi
+          before=$(gh api "repos/$REPO/git/ref/heads/$base" --jq .object.sha) || before=""
+          if ! [[ "$before" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::warning::Could not read the tip of '$base' before merging; the dispatched ci.yml run will execute everything."
+            before=""
+          fi
           gh pr merge "$PR" --repo "$REPO" --rebase --match-head-commit "$SHA"
+          {
+            echo "merged=true"
+            echo "before=$before"
+            echo "base=$base"
+          } >> "$GITHUB_OUTPUT"
       # The repo's "delete branch on merge" setting cleans up after merges made with a user
       # token, but a merge made with this workflow's token leaves the head branch behind.
       # Skipped for a fork's branch (not this repo's to delete); the step itself spares the
       # default branch and any branch another open PR is based on, and a refused delete (a
-      # protected branch) only warns, since the merge already happened.
+      # protected branch) only warns, since the merge already happened. Gated on the Merge
+      # step's own output as well as the implicit success(): a failed merge never deletes.
       - name: Delete the merged branch
-        if: github.event.pull_request.head.repo.full_name == github.repository
+        if: steps.merge.outputs.merged == 'true' && github.event.pull_request.head.repo.full_name == github.repository
         env:
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
@@ -533,4 +565,35 @@ jobs:
             echo "Deleted $HEAD_REF."
           else
             echo "::warning::Could not delete $HEAD_REF (already gone, or protected); delete it by hand if it remains."
+          fi
+
+  # A merge made with GITHUB_TOKEN starts no push-triggered workflow, so the merged develop
+  # commits would get no ci.yml run. workflow_dispatch is exempt from that rule, so this job
+  # dispatches ci.yml on develop with the pre-merge SHA as `before`: the run then classifies
+  # and path-filters like a push from that SHA. An empty `before` (unreadable at merge time)
+  # dispatches without it and the run executes every step. This job exists only behind the
+  # automerge job's own merge; an owner-token hand merge starts its own push run and never
+  # reaches here, so no double run. The job name is excluded from automerge's check wait.
+  # Permissions: `actions: write` alone. `gh workflow run` names the workflow by file and
+  # dispatches with --repo and no checkout, so no `contents` scope is requested (the
+  # permissions block zeroes every unlisted scope); not run-verified until the first merge.
+  post-merge:
+    needs: automerge
+    if: ${{ !cancelled() && needs.automerge.result == 'success' && needs.automerge.outputs.merged == 'true' && needs.automerge.outputs.base == 'develop' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch ci.yml on develop
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BEFORE: ${{ needs.automerge.outputs.before }}
+        run: |
+          args=(workflow run ci.yml --repo "$REPO" --ref develop)
+          if [ -n "$BEFORE" ]; then args+=(-f "before=$BEFORE"); fi
+          if ! gh "${args[@]}"; then
+            echo "::error::Could not start ci.yml on develop; run it by hand: gh workflow run ci.yml --ref develop -f before=${BEFORE:-<sha>}"
+            exit 1
           fi
