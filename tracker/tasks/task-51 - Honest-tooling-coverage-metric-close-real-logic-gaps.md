@@ -1,11 +1,10 @@
 ---
 id: TASK-51
 title: Honest tooling coverage metric + close real-logic gaps
-status: In Progress
-assignee:
-  - Tzurot B
+status: Done
+assignee: []
 created_date: '2026-06-22T00:00:00Z'
-updated_date: '2026-12-14T04:33:41Z'
+updated_date: '2026-12-14T05:58:33Z'
 labels:
   - area:tooling
   - area:db
@@ -32,6 +31,8 @@ Owner ruling 2026-10-12 (AskUserQuestion, backlog review Batch B owner calls): K
 Re-measured 2026-12-13 (Codecov, develop 117e6021a): tooling 88.63% (17459/19697), above the 80% floor. Part (1) premise gone: tooling has no structure.test.ts and command files now carry their own tests. Closed since filing: fix-migration-drift 78%, backfill-ltm 84%, env-runner 87%. connection-exhaustion: obsolete (no tracked file). Remaining: voice/audit-references.ts 7.8%, gh/github-api.ts 42%, dev/check-duplicate-exports.ts 53%.
 
 CORRECTION (same session): part (1) premise HOLDS. The wrapper exemptions live in packages/common-types/src/structure.test.ts (tooling block ~155-165: commands, deployment, cache, inspect, xray/formatters); the earlier note grepped only packages/tooling. connection-exhaustion is not obsolete: no such module ever existed; the only *exhaustion* tooling module in June was cache/clear-credit-exhaustion.ts, which part (1) excludes (inference from the June tree). Both parts proceed as ruled.
+
+Shipped in #2931 (003c773c5): behavioural tests for github-api, audit-references, check-duplicate-exports (lines 44/8/50% -> 100%). Part 1 (coverage exclude of the five wrapper paths) dropped per Lila 12-14: the paths hold 51 files, 37 tested, so excluding them would remove tested ops code from the coverage gate.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
