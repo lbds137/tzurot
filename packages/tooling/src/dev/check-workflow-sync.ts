@@ -19,8 +19,10 @@
  * It intentionally SKIPS (passes) on main-cut branches — the sanctioned
  * path must not be blocked by its own guard. The merge target is read from
  * the only places that actually KNOW it: --base flag > GITHUB_BASE_REF (PR
- * builds) > `gh pr view` (this repo's CI is push-only, so no PR env exists
- * and GitHub must be asked directly).
+ * builds) > `gh pr view` (this repo's CI runs on push for every branch and on
+ * pull_request only for PRs into main, so a feature branch's run has no PR
+ * env and GitHub must be asked directly; a release-PR run carries
+ * GITHUB_BASE_REF=main and skips).
  *
  * There used to be a fourth, inferential source — a branch TOPOLOGY test,
  * on the reasoning that a main-cut branch carries no develop-exclusive
