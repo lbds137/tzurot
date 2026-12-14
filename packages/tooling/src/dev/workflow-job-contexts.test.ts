@@ -97,6 +97,51 @@ describe('board-only gating pin (release:develop-ci probe and heavy jobs)', () =
   );
 });
 
+describe('release-PR run pin (pull_request into main is a full run)', () => {
+  interface PinnedStep {
+    id?: string;
+    if?: string;
+    uses?: string;
+  }
+  interface PinnedWorkflow {
+    on: { pull_request?: { branches?: string[] } };
+    jobs: Record<string, { outputs?: Record<string, string>; steps?: PinnedStep[] }>;
+  }
+  const ciPath = fileURLToPath(new URL('../../../../.github/workflows/ci.yml', import.meta.url));
+  const loadRaw = (): string => readFileSync(ciPath, 'utf-8');
+  const load = (): PinnedWorkflow => parseYaml(loadRaw()) as PinnedWorkflow;
+  const BARE_DISPATCH = "(github.event_name == 'workflow_dispatch' && !inputs.before)";
+
+  it('ci.yml triggers on pull_request for base main only', () => {
+    expect(load().on.pull_request?.branches).toEqual(['main']);
+  });
+
+  it('the changes job publishes run_all, true on pull_request and on a bare dispatch', () => {
+    expect(load().jobs.changes?.outputs?.run_all).toBe(
+      `\${{ github.event_name == 'pull_request' || ${BARE_DISPATCH} }}`
+    );
+  });
+
+  it('the bare-dispatch expression appears only in the run_all output', () => {
+    expect(loadRaw().split(BARE_DISPATCH).length - 1).toBe(1);
+  });
+
+  it.each(['voice-engine-tests', 'docker-build-smoke'])(
+    'job %s skips paths-filter on pull_request and ORs run_all into every filter-gated step',
+    id => {
+      const steps = load().jobs[id]?.steps ?? [];
+      const filter = steps.find(step => step.id === 'filter');
+      expect(String(filter?.uses)).toContain('dorny/paths-filter');
+      expect(String(filter?.if)).toContain("github.event_name != 'pull_request'");
+      const gated = steps.filter(step => String(step.if).includes('steps.filter.outputs'));
+      expect(gated.length).toBeGreaterThan(0);
+      for (const step of gated) {
+        expect(String(step.if)).toContain("needs.changes.outputs.run_all == 'true'");
+      }
+    }
+  );
+});
+
 describe('expandJobContexts', () => {
   it('a no-matrix job with a literal name uses that name', () => {
     expect(expandJobContexts('lint-all', { name: 'Lint all' })).toEqual(['Lint all']);
