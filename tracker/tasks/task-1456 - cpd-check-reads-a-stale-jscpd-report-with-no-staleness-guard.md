@@ -1,11 +1,10 @@
 ---
 id: TASK-1456
 title: cpd:check reads a stale jscpd report with no staleness guard
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-11-18T20:01:00Z'
-updated_date: '2026-12-14T00:06:24Z'
+updated_date: '2026-12-14T01:31:12Z'
 labels:
   - area:tooling
   - size:S

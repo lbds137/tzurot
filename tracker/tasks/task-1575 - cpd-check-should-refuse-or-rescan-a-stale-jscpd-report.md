@@ -1,11 +1,10 @@
 ---
 id: TASK-1575
 title: cpd:check should refuse or rescan a stale jscpd report
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-11-27T20:51:00Z'
-updated_date: '2026-12-14T00:09:07Z'
+updated_date: '2026-12-14T01:31:17Z'
 labels:
   - area:tooling
   - size:S
