@@ -30,4 +30,10 @@ Recurrence 2026-11-24/25, read by lane B from prod ai-worker logs (`railway logs
 
 <!-- SECTION:NOTES:BEGIN -->
 Merged 11-25 as PR 2809 (d938603), ships in beta.251. Watch: after the beta.251 deploy, a prod log of an image walk past the z.ai tiers reaching the floor (openrouter/auto on a user key, or gemma free) instead of a placeholder; close on that observation.
+
+Watch reading 2026-12-14 (prod ai-worker, `railway logs <deploy> -f '"chain exhausted"'` across 9 deploys 11-24..12-14):
+- "Vision fallback chain exhausted" per deploy: d2365964 (pre-fix) 65; then 84538593 6, 9d9c497b 0, aefe540e 0, 3429dc4c 6, d6f5b829 7, 180c5e7d 0, 19907ef3 1, b3def3ff (live) 0.
+- Walk past z.ai observed: 3429dc4c 11-30 17:27, attachment 1576952338550226984 walked z-ai/glm-5.3-flash, openrouter/auto, qwen, gemma free. It still exhausted, but openrouter/auto and qwen failed `quota_exceeded` (the user key had no credit) and gemma free 429'd. That is a dry user key, not the z.ai capacity pool this task is about.
+- 19907ef3 (12-10..12-13): several attachments advanced past both z-ai tiers on rate_limit (e.g. 1580221552593477732), and the deploy has only 1 exhaustion, on the free chain (glm-5.3-flash, openrouter/free). That those walks were served by a later tier is INFERRED from the missing exhaustion line; the loop logs no success line (filed as TASK-1762).
+- Remaining exhaustions are free-user chains (glm-5.3-flash, gemma free, openrouter/free) in bursts, outside this task's BYOK acceptance.
 <!-- SECTION:NOTES:END -->
