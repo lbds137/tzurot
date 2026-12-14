@@ -3,11 +3,10 @@ id: TASK-1766
 title: >-
   Free-route stream: an error event with no choices after reasoning_details-only
   output takes the error-only 503 branch
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-14T07:42:20Z'
-updated_date: '2026-12-14T08:00:00Z'
+updated_date: '2026-12-14T13:44:06Z'
 labels:
   - area:ai-worker
   - size:S
@@ -26,5 +25,5 @@ Why: ChoiceAccumulator.hasOutput counts content and reasoning text only, so an e
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Folded into TASK-1767 (same file, same PR).
+Shipped in #2938 with TASK-1767: hasOutput counts reasoning_details carrying text.
 <!-- SECTION:NOTES:END -->
