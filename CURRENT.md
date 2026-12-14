@@ -1,15 +1,13 @@
 # Current
 
-> **NEXT (2026-12-14)**: beta.259 SHIPPED — release PR #2944 merged to main (b28605491, Lila's yes), tag `v3.0.0-beta.259` live as `latest`, beta.258 demoted. Tzurot session PARKED after this release (Lila 12-14, slot to Seyag). Waiting on Lila: TASK-1400 blind packet; the beta.259 … beta.256 smoke items below.
+> **NEXT (2026-12-14)**: beta.259 SHIPPED (#2944, tag `v3.0.0-beta.259` latest). Tzurot PARKED after it (Lila 12-14: slot to Seyag). Waiting on Lila: TASK-1400 blind packet; the smoke items below.
 
-> **Version**: v3.0.0-beta.259 — "free-route stream observability + error classification" — SHIPPED 2026-12-14 10:20 EST (PR 2944; 24 PRs, 14 runtime; no prisma migration). **Previous**: v3.0.0-beta.258 — SHIPPED 2026-12-13 15:26 EST (PR 2918) · v3.0.0-beta.257 — "resource profiles + drain" — SHIPPED 2026-12-10 01:28Z UTC (PR 2905; GitHub's rebase-merge refused it, so develop was rebased onto main with Lila's yes, tree unchanged) · v3.0.0-beta.256 — "footer redesign + stability drain" (2026-12-05 ~02:50Z; PR 2886) · v3.0.0-beta.255 — "message-action follow-through" (2026-12-02 02:20Z; PR 2859).
+> **Version**: v3.0.0-beta.259 — "free-route stream observability + error classification" — SHIPPED 2026-12-14 10:20 EST (PR 2944; 24 PRs, 14 runtime; no prisma migration). **Previous**: v3.0.0-beta.258 — SHIPPED 2026-12-13 15:26 EST (PR 2918); earlier versions: the git tags.
 
-## 🧪 beta.259 smoke + watch (shipped to main 2026-12-14 10:20 EST, PR 2944; tiers per /tzurot-testing)
+## 🧪 beta.259 smoke + watch (shipped 2026-12-14 10:20 EST, PR 2944)
 
-- **(needs-smoke, owner, prod post-deploy) Free-model persona reply (#2934):** a persona on a free OpenRouter model replies normally (free routes now stream internally and reassemble). Confidence: medium (seam tests with real ChatOpenAI, faked network; no live free-route call run). Status: not run.
-- **(watch, driver) Free-route stream logs:** ai-worker per-call stream timing lines and any `truncated`/`cancelled` warns; that week of logs sets TASK-1760's abort thresholds. A mid-stream 429 should classify RATE_LIMIT (#2938). Status: open.
-- **(watch, driver) Free vision tiers (review note):** free-tier image descriptions also take the stream path; read #2932's tier-served line next to the stream timing lines (TASK-880). `bodyMs` on free routes now spans the whole stream, so it is not comparable to z.ai `bodyTimingFetch` lines. Status: open.
-- **(watch) GLM-flash routing (#2921):** `open-inference` dropped from the `z-ai/glm-5.3-flash` pinned host list; a GLM-flash routing anomaly traces here. Status: open.
+- **(needs-smoke, owner, prod post-deploy) Free-model persona reply (#2934):** a persona on a free OpenRouter model replies normally (free routes now stream internally). Confidence: medium (seam tests, faked network; no live free-route call). Status: not run.
+- **(watch, driver) Free-route streams:** ai-worker stream timing lines and `truncated`/`cancelled` warns (a week sets TASK-1760's thresholds); mid-stream 429 → RATE_LIMIT (#2938); free vision tiers stream too, so read #2932's tier line beside them (TASK-880; free-route `bodyMs` spans the whole stream). GLM-flash routing anomaly → #2921 (`open-inference` dropped). Status: open.
 
 ## 🧪 beta.258 smoke (shipped to main 2026-12-13 15:26 EST, PR 2918; tiers per /tzurot-testing)
 
@@ -61,7 +59,7 @@
 - **Watch — system-model truncation warn (#2715, TASK-798):** `System model response is likely truncated` now fires for every background caller at its cap. A burst tagged `appTitleSuffix: 'ArchiveSummary'` (cap 512) or the digest is expected, since how often those reach their caps is unmeasured; an `Extraction` or `RosterBlurb` hit means the 32768/8192 cap is too low. The length finish-reason branch is unverified on z.ai-direct.
 - **Follow-up named by the holistic review — TASK-1374 (vision negative cache keys on (model, attachment), not key; first pull after this soaks).**
 
-## 🧪 beta.242 / beta.241 watch (shipped 2026-11-03 and 10-27; no needs-smoke)
+## 🧪 beta.242 … beta.237 watch (shipped up to 11-03; beta.240 has one optional needs-smoke)
 
 - **Check — refused webhook names (#2710):** the first persona whose name Discord refuses should log `Webhook username refused, retrying with adjusted name` followed by a delivered message; a second send to that persona should go straight out under the cached name. Runtime-unverified end to end.
 - **Watch — OpenRouter harness-only 403 (#2702):** classified as model unavailable; fires only on that provider response.
@@ -70,16 +68,11 @@
 - **Watch — one NSFW prompt per multi-tag message (#2690):** logs should show one `Interaction blocked - user not NSFW verified` per message. The all-denied log now comes from logger `MultiTagCoordinatorHelpers`, so a saved Railway filter on the old name needs updating.
 - **Watch — bot-client batch pick error paths (#2665-#2672):** after deploy, check bot-client logs for batch-pick errors (override/alias/memories/facts/deny browsers). Error-path copy only; no smoke asked.
 - **Watch — single-delete memory response schema (#2667):** `DeleteMemoryResponseSchema.success` is now `z.literal(true)`; its only producer always sends `true` (`memorySingle.ts:390`). A parse failure on `/memory` single delete would be the signal.
-
-## 🧪 beta.240 watch (shipped 2026-10-26; one optional needs-smoke)
-
+- **beta.240 (shipped 2026-10-26):**
 - **Optional needs-smoke (owner, after deploy):** `/deny browse` → Select several → Remove 2 — confirm the confirm view lists real labels and the result stack renders one line per pick. Covers the largest new UI path (#2661, 5 review rounds). Status: not run.
 - **Watch — LangChain minor bumps (#2658: @langchain/core 1.2→1.3, @langchain/openai 1.6→1.7):** the first prod AI replies after deploy are the check; an error spike in ai-worker logs = roll back. No smoke asked.
 - **Watch — #2662 fallthrough footer:** visible only when a coding-plan call falls through to OpenRouter; first occurrence in prod shows the suffix.
-- **Advisories: CLOSED** — `pnpm ops security:advisories` reports none open after the beta.240 merge (2026-10-26).
-
-## 🧪 beta.238 / beta.237 watch (observability only — no needs-smoke items)
-
+- **beta.238 / beta.237 (observability only):**
 - **#2629 reasoning traces:** the first new prod memory written with a trace shows the 🧠 Reasoning button in `/memory` detail; dev/prod sync must not null a backfilled trace (`keepNonNullColumns`).
 - **#2626 prompt v2 (NOW LIVE ON PROD):** watch ai-worker `overflow`/`dead` and `lengthState`/`regenerated` rates (safety keep-list vs the length caps — overflow/dead is the path that loses the summary). Dev rehearsal baseline: 206 hot rows → 201 done@v2, 4 overflow strike-1, 1 re-dead `no_template`, 0 overflow deaths. Expect auto-promotion to report every candidate `notReady` until the release-day sweep re-covers (expected, no demotion). Release-day data point (10-17 backfill, 1,534 rows): zero overflow deaths, overflow-failed ~2.5% ≈ dev's 1.9%, first-person/parse pools collapsed (21→6, 19→10 incl. v1 leftovers).
 - **#2622 render fallback:** `excerptNotes` share in the render telemetry vs the ~13% no-summary share — the character side should now be present on every parseable, non-chunk, non-empty own-note render (chunk rows, unparseable rows and empty or quote-only assistant halves get no excerpt by design).
