@@ -462,7 +462,7 @@ function isPiggybackTierConfig(config: VisionConfig): boolean {
 /** Outcome of attempting ONE tier index, folding the failFast/dedup/run branching. */
 type TierAttempt =
   | { kind: 'skip' }
-  | { kind: 'resolved'; description: string }
+  | { kind: 'resolved'; description: string; source: 'user' | 'system' }
   | {
       kind: 'advance';
       category: ApiErrorCategory;
@@ -532,7 +532,7 @@ async function attemptTier(options: AttemptTierOptions): Promise<TierAttempt> {
     onTierFailure
   );
   if (outcome.kind === 'resolved') {
-    return { kind: 'resolved', description: outcome.description };
+    return { kind: 'resolved', description: outcome.description, source: auth.config.source };
   }
   return {
     kind: 'advance',
@@ -551,7 +551,9 @@ async function walkFallbackChain(
   // Captured by the tier that actually produces (or cache-serves) the description;
   // stays null for a terminate-category or chain-exhausted placeholder, since
   // those returns never reach a tier that calls onAttribution.
-  let attribution: AttachmentDescriptionAttribution | null = null;
+  // The `as` on the initializer keeps TS from narrowing the declared type to `null`
+  // at the read below — the callback's assignment is invisible to control-flow analysis.
+  let attribution = null as AttachmentDescriptionAttribution | null;
   const describeOptionsWithAttribution: DescribeImageOptions = {
     ...describeOptions,
     onAttribution: a => {
@@ -610,6 +612,19 @@ async function walkFallbackChain(
       // `attribution` is set by now for a genuine description (onAttribution fired
       // inside this same synchronous call chain); it stays null for a terminate-
       // category placeholder, which never reaches invokeVisionModel's attribution call.
+      if (attribution !== null) {
+        logger.info(
+          {
+            attachmentId: attachment.id,
+            tierIndex,
+            model: attribution.model,
+            routedModel: attribution.routedModel,
+            fromCache: attribution.fromCache,
+            keySource: attempt.source,
+          },
+          'Vision fallback tier served the description'
+        );
+      }
       return { description: attempt.description, attribution };
     }
     lastAttempt = {
