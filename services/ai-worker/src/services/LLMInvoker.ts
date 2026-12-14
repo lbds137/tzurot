@@ -489,11 +489,12 @@ export class LLMInvoker {
    * `parseApiError` already encodes the account-vs-request-level distinction.
    *
    * System-key gate: when `cacheKeyId === SYSTEM_CACHE_KEY_ID`, skip the mark
-   * if `extractAffordableTokens(underlying) !== null` because the `< 1024`
-   * affordable-count heuristic is request-dependent and should not block shared
-   * guest traffic for the TTL window. Genuine account-level 402s on the system
-   * key (such as `"never purchased credits"` or `"insufficient credits"` with
-   * no affordable token count) still mark `SYSTEM_CACHE_KEY_ID`.
+   * if `extractAffordableTokens(underlying) !== null` because the
+   * `< AI_DEFAULTS.MINIMAL_REPLY_MAX_TOKENS` affordable-count heuristic is
+   * request-dependent and should not block shared guest traffic for the TTL
+   * window. Genuine account-level 402s on the system key (such as
+   * `"never purchased credits"` or `"insufficient credits"` with no affordable
+   * token count) still mark `SYSTEM_CACHE_KEY_ID`.
    */
   private async cacheCreditExhaustionOnFailure(
     cache: CreditExhaustionCache,

@@ -875,6 +875,25 @@ describe('invokeModelAndClean', () => {
       expect(mockMarkCreditExhausted).not.toHaveBeenCalled();
     });
 
+    it('rethrows unchanged when affordableTokens equals requestedMaxTokens exactly (>= boundary)', async () => {
+      // Non-reasoning premise: thinking unset on a model that cannot reason (AI_DEFAULTS.MAX_TOKENS = 4096).
+      vi.mocked(checkModelReasoningSupport).mockResolvedValueOnce(false);
+      const err = makeOpenRouter402(4096, 4096);
+      mockInvokeWithRetry.mockRejectedValueOnce(err);
+
+      await expect(
+        invokeModelAndClean(deps, {
+          ...baseOpts,
+          userApiKey: 'test-user-key',
+          personality: { ...personality, maxTokens: undefined },
+        })
+      ).rejects.toBe(err);
+
+      expect(mockGetModel).toHaveBeenCalledTimes(1);
+      expect(mockInvokeWithRetry).toHaveBeenCalledTimes(1);
+      expect(mockMarkCreditExhausted).not.toHaveBeenCalled();
+    });
+
     it('demotes a non-402 retry failure to CREDIT_EXHAUSTION without marking creditExhaustionCache', async () => {
       const serverError = new RetryError(
         'Server failed',

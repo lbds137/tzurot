@@ -450,8 +450,9 @@ export function extractAffordableTokens(error: unknown): number | null {
  *   reported `N` depends on input size and model price — bounded by
  *   `CreditExhaustionCache`'s 10-minute TTL and cleared on `/settings apikey set`
  *   (see `doc-29`).
- * - **Request-level**: `extractAffordableTokens` returns `>= 1024`, or the
- *   message carries request-level phrasing without a parseable token count.
+ * - **Request-level**: `extractAffordableTokens` returns
+ *   `>= AI_DEFAULTS.MINIMAL_REPLY_MAX_TOKENS`, or the message carries
+ *   request-level phrasing without a parseable token count.
  *   Stays `QUOTA_EXCEEDED` so `modelInvocation` can attempt one capped retry.
  *
  * Used by `parseApiError` to override the default 402 → QUOTA_EXCEEDED routing
@@ -746,8 +747,9 @@ export function parseApiError(error: unknown): ApiErrorInfo {
   // Sub-classify 402s: account-level credit exhaustion (including "can only
   // afford N" with N < AI_DEFAULTS.MINIMAL_REPLY_MAX_TOKENS) routes to
   // CREDIT_EXHAUSTION so `LLMInvoker` caches low-credit demotion and Turn 1
-  // rescues onto the free default. Request-level 402s with N >= 1024 stay
-  // QUOTA_EXCEEDED so `modelInvocation` can attempt one affordable-budget retry.
+  // rescues onto the free default. Request-level 402s with
+  // N >= AI_DEFAULTS.MINIMAL_REPLY_MAX_TOKENS stay QUOTA_EXCEEDED so
+  // `modelInvocation` can attempt one affordable-budget retry.
   const category =
     statusCode === 402 &&
     resolved.category === ApiErrorCategory.QUOTA_EXCEEDED &&
