@@ -1,5 +1,7 @@
+import { EventEmitter } from 'node:events';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
+  createSafeMigration,
   sanitizeMigrationSql,
   generateMigrationTimestamp,
   computeFileChecksum,
@@ -16,18 +18,49 @@ vi.mock('@tzurot/common-types/services/poolConfig', () => ({
 vi.mock('@tzurot/common-types/services/prisma', () => ({
   createPrismaClient: vi.fn(),
 }));
+
+const flowMocks = vi.hoisted(() => ({
+  validateEnvironment: vi.fn(),
+  showEnvironmentBanner: vi.fn(),
+  runPrismaCommand: vi.fn(),
+  cleanEnvForNpx: vi.fn(),
+  readFileSync: vi.fn(),
+  writeFileSync: vi.fn(),
+  readdirSync: vi.fn(),
+  statSync: vi.fn(),
+  mkdirSync: vi.fn(),
+  spawn: vi.fn(),
+  createInterface: vi.fn(),
+}));
+
+// createSafeMigration's flow runs through these process/filesystem/database boundaries only.
+vi.mock('../utils/env-runner.js', () => ({
+  validateEnvironment: flowMocks.validateEnvironment,
+  showEnvironmentBanner: flowMocks.showEnvironmentBanner,
+  runPrismaCommand: flowMocks.runPrismaCommand,
+  cleanEnvForNpx: flowMocks.cleanEnvForNpx,
+}));
+vi.mock('node:fs', () => ({
+  readFileSync: flowMocks.readFileSync,
+  writeFileSync: flowMocks.writeFileSync,
+  readdirSync: flowMocks.readdirSync,
+  statSync: flowMocks.statSync,
+  mkdirSync: flowMocks.mkdirSync,
+}));
+vi.mock('node:child_process', () => ({
+  spawn: flowMocks.spawn,
+}));
+vi.mock('node:readline', () => ({
+  createInterface: flowMocks.createInterface,
+}));
+
 /**
  * Tests for create-safe-migration
  *
  * The core sanitization logic is tested directly via the exported `sanitizeMigrationSql`.
  * The timestamp generation is tested for format correctness.
- * The full command flow (createSafeMigration) requires:
- * - Real filesystem operations
- * - Real prisma command execution
- * - Proper module isolation for mocking
- *
- * Integration testing of the full command is done manually via:
- *   pnpm ops db:safe-migrate --name test_migration
+ * The full command flow (createSafeMigration) is driven through mocked
+ * fs/child_process/env-runner/readline boundaries.
  */
 
 describe('sanitizeMigrationSql', () => {
@@ -353,5 +386,432 @@ describe('reconcileMigrationChecksum', () => {
     await reconcileMigrationChecksum('/migrations/20260228015810_test_migration', 'SQL content');
 
     expect(consoleLogSpy).toHaveBeenCalledWith(expect.stringContaining('Checksum reconciled'));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// createSafeMigration flow (boundaries mocked; helpers stay unexported)
+// ---------------------------------------------------------------------------
+
+const NON_INTERACTIVE = 'the environment is non-interactive';
+const NEW_DIR = 'prisma/migrations/20260101000000_new';
+const DEFAULT_DRIFT = '{"ignorePatterns":[]}';
+
+let answer = '';
+let savedIsTTY: PropertyDescriptor | undefined;
+let logSpy: ReturnType<typeof vi.spyOn>;
+let errorSpy: ReturnType<typeof vi.spyOn>;
+let warnSpy: ReturnType<typeof vi.spyOn>;
+let stderrSpy: ReturnType<typeof vi.spyOn>;
+
+function textOf(spy: ReturnType<typeof vi.spyOn>): string {
+  return spy.mock.calls.map((call: unknown[]) => String(call[0])).join('\n');
+}
+
+function setTTY(value: boolean): void {
+  Object.defineProperty(process.stdin, 'isTTY', { value, configurable: true });
+}
+
+/** readFileSync dispatched by path: drift-ignore.json and migration.sql only. */
+function mockFs({ sql, drift = DEFAULT_DRIFT }: { sql?: string; drift?: string | Error }): void {
+  flowMocks.readFileSync.mockImplementation((path: string) => {
+    if (path.endsWith('drift-ignore.json')) {
+      if (drift instanceof Error) {
+        throw drift;
+      }
+      return drift;
+    }
+    if (path.endsWith('migration.sql') && sql !== undefined) {
+      return sql;
+    }
+    throw new Error(`unexpected read: ${path}`);
+  });
+}
+
+/** A single migration directory exists and prisma migrate dev succeeds. */
+function oneMigrationDir(): void {
+  flowMocks.runPrismaCommand.mockResolvedValue({ exitCode: 0, stdout: '', stderr: '' });
+  flowMocks.readdirSync.mockReturnValue(['20260101000000_new']);
+  flowMocks.statSync.mockReturnValue({ isDirectory: () => true });
+}
+
+/** prisma migrate dev fails with the non-interactive sentinel, then migrate status returns statusStdout. */
+function fallbackTo(statusStdout: string): void {
+  flowMocks.runPrismaCommand
+    .mockResolvedValueOnce({ exitCode: 1, stdout: '', stderr: NON_INTERACTIVE })
+    .mockResolvedValueOnce({ exitCode: 0, stdout: statusStdout, stderr: '' });
+}
+
+/** Fake child process: listeners attach synchronously after spawn returns, events fire on nextTick. */
+function fakeChild(opts: {
+  stdout?: string;
+  stderr?: string;
+  code?: number;
+  error?: Error;
+}): EventEmitter {
+  const child = Object.assign(new EventEmitter(), {
+    stdout: new EventEmitter(),
+    stderr: new EventEmitter(),
+  });
+  process.nextTick(() => {
+    if (opts.error !== undefined) {
+      child.emit('error', opts.error);
+      return;
+    }
+    if (opts.stdout !== undefined) {
+      child.stdout.emit('data', Buffer.from(opts.stdout));
+    }
+    if (opts.stderr !== undefined) {
+      child.stderr.emit('data', Buffer.from(opts.stderr));
+    }
+    child.emit('close', opts.code ?? 0);
+  });
+  return child;
+}
+
+describe('createSafeMigration', () => {
+  beforeEach(() => {
+    for (const fn of Object.values(flowMocks)) {
+      fn.mockReset();
+    }
+    answer = '';
+    savedIsTTY = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
+    setTTY(false);
+
+    flowMocks.cleanEnvForNpx.mockReturnValue({});
+    flowMocks.runPrismaCommand.mockResolvedValue({
+      exitCode: 0,
+      stdout: 'No pending changes',
+      stderr: '',
+    });
+    flowMocks.readdirSync.mockReturnValue([]);
+    flowMocks.statSync.mockReturnValue({ isDirectory: () => false });
+    flowMocks.createInterface.mockReturnValue({
+      question: (_q: string, cb: (a: string) => void) => cb(answer),
+      close: vi.fn(),
+    });
+    mockFs({});
+
+    // Throwing stub: execution stops where production stops.
+    vi.spyOn(process, 'exit').mockImplementation((code?: number | string | null) => {
+      throw new Error(`process.exit:${code}`);
+    });
+    logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    if (savedIsTTY !== undefined) {
+      Object.defineProperty(process.stdin, 'isTTY', savedIsTTY);
+    } else {
+      delete (process.stdin as { isTTY?: boolean }).isTTY;
+    }
+  });
+
+  describe('name resolution', () => {
+    it('rejects an invalid name without running prisma', async () => {
+      await expect(createSafeMigration({ name: 'Bad-Name' })).rejects.toThrow('process.exit:1');
+
+      expect(textOf(errorSpy)).toContain('Invalid migration name');
+      expect(flowMocks.runPrismaCommand).not.toHaveBeenCalled();
+    });
+
+    it('exits when no name is given and stdin is not a TTY', async () => {
+      await expect(createSafeMigration()).rejects.toThrow('process.exit:1');
+
+      expect(textOf(errorSpy)).toContain('non-interactive mode');
+      expect(flowMocks.runPrismaCommand).not.toHaveBeenCalled();
+    });
+
+    it('trims the prompted name and uses it', async () => {
+      setTTY(true);
+      answer = '  add_thing  ';
+
+      await createSafeMigration();
+
+      expect(flowMocks.runPrismaCommand).toHaveBeenCalledWith('local', 'migrate', [
+        'dev',
+        '--create-only',
+        '--name',
+        'add_thing',
+      ]);
+    });
+
+    it('exits when the prompted answer is empty', async () => {
+      setTTY(true);
+      answer = '   ';
+
+      await expect(createSafeMigration()).rejects.toThrow('process.exit:1');
+
+      expect(textOf(errorSpy)).toContain('Migration name is required');
+    });
+  });
+
+  describe('environment defaults', () => {
+    it('defaults env to local for validation, banner and prisma', async () => {
+      await createSafeMigration({ name: 'add_thing' });
+
+      expect(flowMocks.validateEnvironment).toHaveBeenCalledWith('local');
+      expect(flowMocks.showEnvironmentBanner).toHaveBeenCalledWith('local');
+      expect(flowMocks.runPrismaCommand.mock.calls[0][0]).toBe('local');
+    });
+
+    it('threads an explicit env through', async () => {
+      await createSafeMigration({ name: 'add_thing', env: 'dev' });
+
+      expect(flowMocks.validateEnvironment).toHaveBeenCalledWith('dev');
+      expect(flowMocks.showEnvironmentBanner).toHaveBeenCalledWith('dev');
+      expect(flowMocks.runPrismaCommand.mock.calls[0][0]).toBe('dev');
+    });
+  });
+
+  describe('migrate dev success path', () => {
+    it('selects the newest migration directory and skips files and old dirs', async () => {
+      flowMocks.runPrismaCommand.mockResolvedValue({ exitCode: 0, stdout: '', stderr: '' });
+      flowMocks.readdirSync.mockReturnValue([
+        '20250101000000_old',
+        '20260101000000_new',
+        'README.md',
+        '20270101000000_file',
+      ]);
+      flowMocks.statSync.mockImplementation((path: string) => ({
+        isDirectory: () => /(20250101000000_old|20260101000000_new)$/.test(path),
+      }));
+      mockFs({ sql: 'CREATE TABLE x();\n' });
+
+      await createSafeMigration({ name: 'add_thing' });
+
+      expect(flowMocks.readFileSync).toHaveBeenCalledWith(`${NEW_DIR}/migration.sql`, 'utf-8');
+      expect(flowMocks.readFileSync).toHaveBeenCalledWith(
+        expect.stringMatching(/prisma\/drift-ignore\.json$/),
+        'utf-8'
+      );
+      expect(textOf(logSpy)).toContain('20260101000000_new');
+      expect(textOf(logSpy)).not.toContain('20270101000000_file');
+    });
+
+    it('returns normally on "No pending changes" without reading the directory', async () => {
+      await createSafeMigration({ name: 'add_thing' });
+
+      expect(textOf(logSpy)).toContain('No schema changes detected');
+      expect(flowMocks.readdirSync).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('migrate dev failures', () => {
+    it('exits when migrate dev fails without the non-interactive sentinel', async () => {
+      flowMocks.runPrismaCommand.mockResolvedValue({ exitCode: 1, stdout: 'boom', stderr: '' });
+
+      await expect(createSafeMigration({ name: 'add_thing' })).rejects.toThrow('process.exit:1');
+
+      expect(textOf(errorSpy)).toContain('Failed to create migration');
+      expect(flowMocks.spawn).not.toHaveBeenCalled();
+    });
+
+    it('exits when the created migration directory cannot be read', async () => {
+      flowMocks.runPrismaCommand.mockResolvedValue({ exitCode: 0, stdout: '', stderr: '' });
+      flowMocks.readdirSync.mockImplementation(() => {
+        throw new Error('ENOENT');
+      });
+
+      await expect(createSafeMigration({ name: 'add_thing' })).rejects.toThrow('process.exit:1');
+
+      expect(textOf(errorSpy)).toContain('Could not find created migration');
+    });
+
+    it('exits when migration.sql cannot be read', async () => {
+      oneMigrationDir();
+      mockFs({ sql: undefined });
+
+      await expect(createSafeMigration({ name: 'add_thing' })).rejects.toThrow('process.exit:1');
+
+      expect(textOf(errorSpy)).toContain('Could not read');
+    });
+  });
+
+  describe('diff fallback', () => {
+    it('falls back when the sentinel appears only in stderr', async () => {
+      fallbackTo('');
+      flowMocks.spawn.mockReturnValue(fakeChild({ stdout: 'CREATE TABLE x();', code: 0 }));
+
+      await createSafeMigration({ name: 'add_thing' });
+
+      expect(flowMocks.runPrismaCommand).toHaveBeenNthCalledWith(2, 'local', 'migrate', ['status']);
+      expect(flowMocks.spawn).toHaveBeenCalledWith(
+        'npx',
+        [
+          'prisma',
+          'migrate',
+          'diff',
+          '--from-config-datasource',
+          '--to-schema',
+          './prisma/schema.prisma',
+          '--script',
+        ],
+        expect.objectContaining({ shell: false })
+      );
+    });
+
+    it('exits when migrate status reports unapplied migrations', async () => {
+      fallbackTo('2 migrations have not yet been applied');
+
+      await expect(createSafeMigration({ name: 'add_thing' })).rejects.toThrow('process.exit:1');
+
+      expect(textOf(errorSpy)).toContain('Pending migrations detected');
+      expect(flowMocks.spawn).not.toHaveBeenCalled();
+    });
+
+    it('writes the diff SQL into a new timestamped migration directory', async () => {
+      fallbackTo('');
+      flowMocks.spawn.mockReturnValue(fakeChild({ stdout: 'CREATE TABLE x();', code: 0 }));
+
+      await createSafeMigration({ name: 'add_thing' });
+
+      expect(flowMocks.mkdirSync).toHaveBeenCalledWith(
+        expect.stringMatching(/prisma\/migrations\/\d{14}_add_thing$/),
+        { recursive: true }
+      );
+      expect(flowMocks.writeFileSync).toHaveBeenCalledWith(
+        expect.stringMatching(/\d{14}_add_thing\/migration\.sql$/),
+        'CREATE TABLE x();\n'
+      );
+    });
+
+    it('exits when prisma migrate diff exits non-zero', async () => {
+      fallbackTo('');
+      flowMocks.spawn.mockReturnValue(fakeChild({ stdout: '', code: 2 }));
+
+      await expect(createSafeMigration({ name: 'add_thing' })).rejects.toThrow('process.exit:1');
+
+      expect(textOf(errorSpy)).toContain('prisma migrate diff failed');
+    });
+
+    it.each(['', '-- This is an empty migration.'])(
+      'reports no changes and writes nothing for diff output %j',
+      async diffOutput => {
+        fallbackTo('');
+        flowMocks.spawn.mockReturnValue(fakeChild({ stdout: diffOutput, code: 0 }));
+
+        await createSafeMigration({ name: 'add_thing' });
+
+        expect(textOf(logSpy)).toContain('No schema changes detected');
+        expect(flowMocks.mkdirSync).not.toHaveBeenCalled();
+      }
+    );
+
+    it('rejects with the spawn error and logs it when the child emits error', async () => {
+      fallbackTo('');
+      flowMocks.spawn.mockReturnValue(fakeChild({ error: new Error('spawn ENOENT') }));
+
+      await expect(createSafeMigration({ name: 'add_thing' })).rejects.toThrow('spawn ENOENT');
+
+      expect(textOf(errorSpy)).toContain('Failed to spawn');
+    });
+
+    it('forwards child stderr to process.stderr', async () => {
+      fallbackTo('');
+      flowMocks.spawn.mockReturnValue(
+        fakeChild({ stdout: 'CREATE TABLE x();', stderr: 'warn text', code: 0 })
+      );
+
+      await createSafeMigration({ name: 'add_thing' });
+
+      expect(stderrSpy).toHaveBeenCalledWith(Buffer.from('warn text'));
+    });
+  });
+
+  describe('sanitization and reconcile', () => {
+    beforeEach(() => {
+      flowMocks.spawn.mockReset();
+      vi.mocked(createPrismaClient).mockClear();
+      vi.mocked(createPrismaClient).mockReturnValue({
+        prisma: { $executeRaw: vi.fn().mockResolvedValue(1) },
+        dispose: mockDispose,
+      } as never);
+      mockDispose.mockResolvedValue(undefined as never);
+    });
+
+    it('removes a matching line, rewrites the file and runs the reconcile', async () => {
+      oneMigrationDir();
+      mockFs({
+        sql: 'DROP INDEX "idx_custom";\nCREATE TABLE x();\n',
+        drift: JSON.stringify({
+          ignorePatterns: [
+            { pattern: 'DROP INDEX.*idx_custom', reason: 'custom reason', action: 'remove' },
+          ],
+        }),
+      });
+
+      await createSafeMigration({ name: 'add_thing' });
+
+      expect(flowMocks.writeFileSync).toHaveBeenCalledWith(
+        `${NEW_DIR}/migration.sql`,
+        expect.stringContaining('-- REMOVED:')
+      );
+      expect(createPrismaClient).toHaveBeenCalled();
+    });
+
+    it('reports no dangerous patterns and skips the rewrite and reconcile when nothing matches', async () => {
+      oneMigrationDir();
+      mockFs({ sql: 'CREATE TABLE x();\n' });
+
+      await createSafeMigration({ name: 'add_thing' });
+
+      expect(textOf(logSpy)).toContain('No dangerous patterns found');
+      expect(flowMocks.writeFileSync).not.toHaveBeenCalled();
+      expect(createPrismaClient).not.toHaveBeenCalled();
+    });
+
+    it('falls back to the hardcoded patterns when drift-ignore.json cannot be read', async () => {
+      oneMigrationDir();
+      mockFs({
+        sql: 'DROP INDEX "idx_memories_embedding";\nCREATE TABLE x();\n',
+        drift: new Error('ENOENT'),
+      });
+
+      await createSafeMigration({ name: 'add_thing' });
+
+      expect(textOf(warnSpy)).toContain('Could not load drift-ignore.json');
+      expect(flowMocks.writeFileSync).toHaveBeenCalledWith(
+        `${NEW_DIR}/migration.sql`,
+        expect.stringContaining('-- REMOVED:')
+      );
+      expect(createPrismaClient).toHaveBeenCalled();
+    });
+
+    it('removes nothing when the drift config has no ignorePatterns key', async () => {
+      oneMigrationDir();
+      mockFs({ sql: 'DROP INDEX "idx_custom";\n', drift: '{}' });
+
+      await createSafeMigration({ name: 'add_thing' });
+
+      expect(textOf(logSpy)).toContain('No dangerous patterns found');
+      expect(flowMocks.writeFileSync).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('display', () => {
+    it('prints the migration dir, removed lines, comments, blank lines and SQL', async () => {
+      oneMigrationDir();
+      mockFs({
+        sql: '-- keep me\nDROP INDEX "idx_custom";\n\nCREATE TABLE x();\n',
+        drift: JSON.stringify({
+          ignorePatterns: [
+            { pattern: 'DROP INDEX.*idx_custom', reason: 'custom reason', action: 'remove' },
+          ],
+        }),
+      });
+
+      await createSafeMigration({ name: 'add_thing' });
+
+      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining(NEW_DIR));
+      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('-- REMOVED:'));
+      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('-- keep me'));
+      expect(logSpy).toHaveBeenCalledWith('');
+      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('CREATE TABLE x();'));
+    });
   });
 });
