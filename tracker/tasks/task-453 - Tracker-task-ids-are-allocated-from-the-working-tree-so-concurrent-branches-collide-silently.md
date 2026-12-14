@@ -3,11 +3,10 @@ id: TASK-453
 title: >-
   Tracker task ids are allocated from the working tree, so concurrent branches
   collide silently
-status: In Progress
-assignee:
-  - Tzurot B
+status: Done
+assignee: []
 created_date: '2026-08-07T00:54:00Z'
-updated_date: '2026-12-14T07:00:18Z'
+updated_date: '2026-12-14T14:02:27Z'
 labels:
   - area:process
   - area:tooling
@@ -88,3 +87,12 @@ axes and failed. Worth a line in 06-backlog.md next time that file is touched.
 ## Second trigger — archived ordinal reuse (2026-09-17)
 
 The allocator scans only live tasks, so an id whose file was archived is handed out again: on 2026-09-17 a new task was created with the ordinal of an archived one and had to be hand-renumbered. Same defect (the allocator reads a partial view), second trigger; the fix must consult the archive directory (and the union across branches) before choosing the next id.
+
+## Closed 2026-12-14 (#2936, f7bf4a300)
+
+- Allocation side: the pinned CLI (Backlog.md v1.57.4) is branch-aware under the `backlog.config.yml` keys `backlogConfigGate.ts` pins (allocator fix cf239edd3). Runtime-probed: a scratch repo with a sibling-branch task, a remote-branch task and an archived task got a fresh id. Negative control: with `check_active_branches: false` it re-issued the sibling's id.
+- Archived-ordinal trigger: obsolete on v1.57.4. The same probe skipped the archived id.
+- Filename/frontmatter agreement (absorbed from TASK-492): `checkFilenameIdAgreement`, over live and archived task files. Unparsable archived files are now reported.
+- CI now runs `checkOriginIdCollisions`. The lint job fetches origin/develop at depth 1; before this, the shallow checkout had no such ref, so the check skipped itself on every CI run. A retitle is recognised by an identical full-precision `created_date`, so a rename PR does not deadlock.
+- Residual: a task on an UNPUSHED branch in another clone is invisible to the allocator. The lint backstops catch the collision at push or merge time.
+- Review lows from #2936 are carried in the local carried-lows file (00:00 placeholder stamps, test colocation, a run-level retitle test, an archive-gating doc sentence).
