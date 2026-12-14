@@ -3,11 +3,10 @@ id: TASK-1767
 title: >-
   Free-route stream follow-ups from #2937 review: keep status classification for
   mid-stream 429/402, strip flagged_input, pin empty choices
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-14T07:50:49Z'
-updated_date: '2026-12-14T07:59:57Z'
+updated_date: '2026-12-14T13:44:04Z'
 labels:
   - area:ai-worker
   - size:M
@@ -28,3 +27,9 @@ File: services/ai-worker/src/services/modelFactory/openRouterStreamReassembly.ts
 
 Acceptance: seam test pins a mid-stream 429 classifying as rate limit; flagged_input absent from the completion body; empty-choices test. Must land before the release that carries #2934 and #2937 (the TASK-1760 data week).
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Shipped in #2938 (merged 13:42Z 12-14). Review low 2 (message-less classified code) carried in docs/local/next-pr-lows.md.
+<!-- SECTION:NOTES:END -->
