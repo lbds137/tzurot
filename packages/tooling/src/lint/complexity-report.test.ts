@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { resolve } from 'node:path';
 
 import {
   parseValueFromMessage,
@@ -9,6 +10,19 @@ import {
   runComplexityReport,
   type Finding,
 } from './complexity-report.js';
+
+// Module mocks local to this file: the real-tool canary (audits/canary.test.ts) runs in its own module graph.
+const lintMocks = vi.hoisted(() => ({
+  execFileSync: vi.fn(),
+  emitSummary: vi.fn(),
+}));
+
+vi.mock('node:child_process', () => ({
+  execFileSync: lintMocks.execFileSync,
+}));
+vi.mock('../audits/summary.js', () => ({
+  emitSummary: lintMocks.emitSummary,
+}));
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -481,5 +495,293 @@ describe('runComplexityReport (mutually-exclusive flags)', () => {
     await expect(runComplexityReport({ json: true, summary: true })).rejects.toThrow(
       '--json and --summary are mutually exclusive'
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// runComplexityReport (ESLint boundary mocked; orchestration runs for real)
+// ---------------------------------------------------------------------------
+
+const ROOT = '/fixture-root';
+
+function lintMessage(ruleId: string, message: string, line = 1) {
+  return { ruleId, severity: 1, message, line, column: 1 };
+}
+
+function lintFile(file: string, messages: ReturnType<typeof lintMessage>[]) {
+  return { filePath: `${ROOT}/${file}`, messages, errorCount: 0, warningCount: messages.length };
+}
+
+/** 125% of the complexity limit: at/over. */
+const AT_LIMIT = lintFile('services/big.ts', [
+  lintMessage('complexity', 'Function has a complexity of 25.'),
+]);
+/** 85% of the complexity limit: approaching. */
+const APPROACHING = lintFile('services/mid.ts', [
+  lintMessage('complexity', 'Function has a complexity of 17.'),
+]);
+
+function eslintReturns(results: unknown[]): void {
+  lintMocks.execFileSync.mockReturnValue(JSON.stringify(results));
+}
+
+function textOf(spy: ReturnType<typeof vi.spyOn>): string {
+  return spy.mock.calls.map((call: unknown[]) => String(call[0])).join('\n');
+}
+
+describe('runComplexityReport', () => {
+  let logSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    lintMocks.execFileSync.mockReset();
+    lintMocks.emitSummary.mockReset();
+    logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    // Throwing stub: execution stops where production stops.
+    vi.spyOn(process, 'exit').mockImplementation((code?: number | string | null) => {
+      throw new Error(`process.exit:${code}`);
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  describe('eslint invocation', () => {
+    it('runs eslint with the rule overrides and default targets in rootDir', async () => {
+      eslintReturns([]);
+
+      await runComplexityReport({ rootDir: ROOT });
+
+      const [cmd, args, opts] = lintMocks.execFileSync.mock.calls[0];
+      expect(cmd).toBe('npx');
+      expect(args.slice(0, 2)).toEqual(['eslint', '--format=json']);
+      expect(args.filter((a: string) => a.startsWith('--rule='))).toHaveLength(5);
+      expect(args.slice(-2)).toEqual(['services/', 'packages/']);
+      expect(opts).toMatchObject({ cwd: resolve(ROOT) });
+    });
+
+    it('honours a targetDirs override', async () => {
+      eslintReturns([]);
+
+      await runComplexityReport({ rootDir: ROOT, targetDirs: ['src/'] });
+
+      const [, args] = lintMocks.execFileSync.mock.calls[0];
+      expect(args.slice(-1)).toEqual(['src/']);
+    });
+
+    it('passes --config when configPath is given', async () => {
+      eslintReturns([]);
+
+      await runComplexityReport({ rootDir: ROOT, configPath: '/cfg/eslint.config.mjs' });
+
+      const [, args] = lintMocks.execFileSync.mock.calls[0];
+      expect(args[args.indexOf('--config') + 1]).toBe('/cfg/eslint.config.mjs');
+    });
+
+    it('omits --config when configPath is absent', async () => {
+      eslintReturns([]);
+
+      await runComplexityReport({ rootDir: ROOT });
+
+      const [, args] = lintMocks.execFileSync.mock.calls[0];
+      expect(args).not.toContain('--config');
+    });
+  });
+
+  describe('non-zero eslint exit', () => {
+    it('still processes the JSON carried on a thrown error', async () => {
+      lintMocks.execFileSync.mockImplementation(() => {
+        throw Object.assign(new Error('eslint exited 1'), {
+          stdout: JSON.stringify([AT_LIMIT]),
+        });
+      });
+
+      await runComplexityReport({ rootDir: ROOT, noFail: true });
+
+      expect(textOf(logSpy)).toContain('Cyclomatic Complexity (1 items)');
+    });
+
+    it('propagates an error that carries no stdout', async () => {
+      lintMocks.execFileSync.mockImplementation(() => {
+        throw new Error('spawn npx ENOENT');
+      });
+
+      await expect(runComplexityReport({ rootDir: ROOT })).rejects.toThrow('spawn npx ENOENT');
+    });
+
+    it('rejects with the parse error and the start of the output when it is not JSON', async () => {
+      lintMocks.execFileSync.mockReturnValue('not json at all');
+
+      await expect(runComplexityReport({ rootDir: ROOT })).rejects.toThrow(
+        'Failed to parse ESLint JSON output'
+      );
+      await expect(runComplexityReport({ rootDir: ROOT })).rejects.toThrow('not json at all');
+    });
+  });
+
+  describe('default human mode', () => {
+    it('prints the thresholds header', async () => {
+      eslintReturns([]);
+
+      await runComplexityReport({ rootDir: ROOT });
+
+      expect(textOf(logSpy)).toContain('Thresholds (80% of ESLint limits)');
+    });
+
+    it('reports no findings and ignores non-complexity rules', async () => {
+      eslintReturns([
+        lintFile('services/x.ts', [
+          lintMessage('no-unused-vars', "'x' is defined but never used."),
+        ]),
+      ]);
+
+      await runComplexityReport({ rootDir: ROOT });
+
+      expect(textOf(logSpy)).toContain('No files or functions approaching complexity limits!');
+    });
+
+    it('prints the per-rule header with the item count', async () => {
+      eslintReturns([AT_LIMIT, APPROACHING]);
+
+      await runComplexityReport({ rootDir: ROOT, noFail: true });
+
+      expect(textOf(logSpy)).toContain('Cyclomatic Complexity (2 items)');
+    });
+
+    it('shows five rows and an overflow line for six findings unless verbose', async () => {
+      const six = Array.from({ length: 6 }, (_, i) =>
+        lintFile(`services/f${i}.ts`, [
+          lintMessage('complexity', 'Function has a complexity of 17.', i + 1),
+        ])
+      );
+      eslintReturns(six);
+
+      await runComplexityReport({ rootDir: ROOT });
+
+      const rows = logSpy.mock.calls.filter((call: unknown[]) =>
+        String(call[0]).includes('(17/20)')
+      );
+      expect(rows).toHaveLength(5);
+      expect(textOf(logSpy)).toContain('... and 1 more');
+    });
+
+    it('shows every row and no overflow line when verbose', async () => {
+      const six = Array.from({ length: 6 }, (_, i) =>
+        lintFile(`services/f${i}.ts`, [
+          lintMessage('complexity', 'Function has a complexity of 17.', i + 1),
+        ])
+      );
+      eslintReturns(six);
+
+      await runComplexityReport({ rootDir: ROOT, verbose: true });
+
+      const rows = logSpy.mock.calls.filter((call: unknown[]) =>
+        String(call[0]).includes('(17/20)')
+      );
+      expect(rows).toHaveLength(6);
+      expect(textOf(logSpy)).not.toContain('and 1 more');
+    });
+
+    it('prints the at/over and approaching counts in the summary', async () => {
+      eslintReturns([AT_LIMIT, APPROACHING]);
+
+      await runComplexityReport({ rootDir: ROOT, noFail: true });
+
+      expect(textOf(logSpy)).toContain('Cyclomatic Complexity: 1 at/over limit, 1 approaching');
+    });
+
+    it('exits 1 when an item is at or over the limit', async () => {
+      eslintReturns([AT_LIMIT]);
+
+      await expect(runComplexityReport({ rootDir: ROOT })).rejects.toThrow('process.exit:1');
+
+      expect(textOf(logSpy)).toContain('items are at or over ESLint limits');
+    });
+
+    it('does not exit for an at/over item when noFail is set', async () => {
+      eslintReturns([AT_LIMIT]);
+
+      await expect(runComplexityReport({ rootDir: ROOT, noFail: true })).resolves.toBeUndefined();
+
+      expect(textOf(logSpy)).toContain('items are at or over ESLint limits');
+    });
+
+    it('suggests refactoring and does not exit when only approaching items exist', async () => {
+      eslintReturns([APPROACHING]);
+
+      await expect(runComplexityReport({ rootDir: ROOT })).resolves.toBeUndefined();
+
+      expect(textOf(logSpy)).toContain('Consider refactoring');
+    });
+  });
+
+  describe('json mode', () => {
+    it('omits the thresholds header and prints buildJSONOutput', async () => {
+      const results = [AT_LIMIT, APPROACHING];
+      eslintReturns(results);
+
+      await runComplexityReport({ rootDir: ROOT, json: true, noFail: true });
+
+      const printed = JSON.parse(String(logSpy.mock.calls[0][0]));
+      const findings = extractFindings(results as never);
+      expect(printed).toEqual(buildJSONOutput(findings, categorizeFindings(findings)));
+      expect(printed.summary.totalFindings).toBe(2);
+      expect(textOf(logSpy)).not.toContain('Thresholds');
+    });
+
+    it('exits 1 on failures unless noFail is set', async () => {
+      eslintReturns([AT_LIMIT]);
+
+      await expect(runComplexityReport({ rootDir: ROOT, json: true })).rejects.toThrow(
+        'process.exit:1'
+      );
+      await expect(
+        runComplexityReport({ rootDir: ROOT, json: true, noFail: true })
+      ).resolves.toBeUndefined();
+    });
+  });
+
+  describe('summary mode', () => {
+    it('omits the thresholds header and emits the audit summary', async () => {
+      eslintReturns([APPROACHING]);
+
+      await runComplexityReport({ rootDir: ROOT, summary: true });
+
+      expect(textOf(logSpy)).not.toContain('Thresholds');
+      expect(lintMocks.emitSummary).toHaveBeenCalledWith({
+        tool: 'lint:complexity-report',
+        status: 'warn',
+        findings: 1,
+        baseline: 0,
+      });
+    });
+
+    it.each([
+      ['ok', [], 0],
+      ['warn', [APPROACHING], 1],
+      ['fail', [AT_LIMIT], 1],
+    ])('emits status %s', async (status, results, findings) => {
+      eslintReturns(results as unknown[]);
+
+      await runComplexityReport({ rootDir: ROOT, summary: true, noFail: true });
+
+      expect(lintMocks.emitSummary).toHaveBeenCalledWith({
+        tool: 'lint:complexity-report',
+        status,
+        findings,
+        baseline: 0,
+      });
+    });
+
+    it('exits 1 on a fail status unless noFail is set, after emitting', async () => {
+      eslintReturns([AT_LIMIT]);
+
+      await expect(runComplexityReport({ rootDir: ROOT, summary: true })).rejects.toThrow(
+        'process.exit:1'
+      );
+      expect(lintMocks.emitSummary).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'fail' })
+      );
+    });
   });
 });
