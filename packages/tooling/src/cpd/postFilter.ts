@@ -50,6 +50,9 @@ interface JscpdReport {
       lines: number;
       percentage: number;
     };
+    /** Per-format scan scope; `sources` is keyed by absolute file path.
+     *  Read by `reportFreshness.ts`. */
+    formats?: { typescript?: { sources?: Record<string, unknown> } };
   };
   duplicates: JscpdDuplicate[];
 }
