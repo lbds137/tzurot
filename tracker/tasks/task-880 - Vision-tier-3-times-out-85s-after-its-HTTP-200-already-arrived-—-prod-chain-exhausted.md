@@ -5,8 +5,8 @@ title: >-
   exhausted
 status: To Do
 assignee: []
-created_date: 2026-09-03 21:41
-updated_date: 2026-09-04 10:04
+created_date: '2026-09-03T21:41:00Z'
+updated_date: '2026-12-14T04:31:01Z'
 labels:
   - area:ai-worker
   - size:M
@@ -43,3 +43,17 @@ STEP 1 SHIPPED — PR 2323, merged to develop at 7783c95fb. The custom fetch now
 
 Watch reading 2026-11-25 (lane B, prod ai-worker logs; not re-read by A): over 7 days and 4 prod deploys (11-20 to 11-25), zero "Custom fetch body inspection failed" lines and zero AbortError or category=timeout on any vision tier, while the diagnostic is live (positive control: 105 "Custom fetch" lines on deploy d2365964). No recurrence to read; stays a watch.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Watch reading 2026-12-13 (lane A, prod ai-worker logs, nine deployments d2365964 through b3def3ff, 11-24 to 12-13, filtered by message text: invocation failed / failed (attempt / Custom fetch body).
+
+1. Early 200 headers are ROUTINE on OpenRouter, which answers the open question. Healthy calls log headers about 3 s after the request and Custom fetch body parsed with bodyMs 5499 to 32424 ms on vision-size bodies. The original 4717 ms Custom fetch received response line was headers only, never the body.
+
+2. Hypothesis A is OBSERVED, but on the TEXT path, not vision. Four LLMInvoker openrouter/free timeouts (12-02 15:30, 12-12 04:40, 04:46, 04:51 UTC) each pair with a Custom fetch body inspection failed line 1 ms earlier: errName TimeoutError, bodyChars absent, bodyMs 287858 to 296965 (LLM_PER_ATTEMPT 300000 minus header latency). Headers arrived, the body never did. Zero unpaired OpenRouter-path timeouts, so no hypothesis B candidate. Filed as its own task (chat path).
+
+3. No OpenRouter VISION body stall in the window (no inspection failed line in the 85 to 90 s band). The only two vision-tier timeouts went to z.ai DIRECT, which has no custom fetch (buildZaiCodingModel, services/ai-worker/src/services/ModelFactory.ts:516) and so no body timing: 12-13 05:30 z-ai/glm-5.4 (runtime-confirmed: invocation at time=1797139717026, AbortError at +90002 ms, zero Custom fetch lines in that window) and 11-27 03:41 z-ai/glm-5.3-flash (routing inferred from detectVisionProvider, ProviderRouter.ts:509; concurrent OpenRouter tiers blur that window).
+
+Inference, not confirmed: the original 09-03 qwen tier timeout fits hypothesis A, given A is now observed on the same fetch. Next step: give the z.ai-direct client the same body timing, so the vision tiers that time out today are readable, and rename the headers log line so it says headers. No timeout or fix change before that reading.
+<!-- SECTION:NOTES:END -->
