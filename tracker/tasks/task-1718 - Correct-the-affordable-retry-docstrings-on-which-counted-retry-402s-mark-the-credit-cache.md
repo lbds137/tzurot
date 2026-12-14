@@ -3,9 +3,10 @@ id: TASK-1718
 title: >-
   Correct the affordable-retry docstrings on which counted retry 402s mark the
   credit cache
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-09T01:05:20Z'
+updated_date: '2026-12-14T21:15:08Z'
 labels:
   - area:ai-worker
   - size:S
