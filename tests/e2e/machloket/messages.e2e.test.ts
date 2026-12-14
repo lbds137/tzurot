@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { type TextChannel, type Webhook } from 'discord.js';
-import { bootParity, nextMessage, type ParityContext } from './instance.js';
+import { Client, type TextChannel, type Webhook } from 'discord.js';
+import { buildDiscordClientOptions } from '../../../services/bot-client/src/utils/discordClientOptions.js';
+import { bootParity, loginAndReady, nextMessage, type ParityContext } from './instance.js';
 
 const ONE_PIXEL_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -222,6 +223,44 @@ describe('Machloket transport contract: messages, webhooks, DMs, guild state, an
     const m = await user.send('dm to person');
     const frame = await ctx.waitFrame(f => f.t === 'MESSAGE_CREATE' && f.d.id === m.id);
     expect(frame.d.id).toBe(m.id);
+  });
+
+  it('a fresh client gets no DM on an existing channel until it re-opens it (post-reconnect shape)', async () => {
+    const dm = await ctx.http<{ id: string }>('/v10/users/@me/channels', ctx.person.token, 'POST', {
+      recipients: [ctx.client.user.id],
+    });
+    // A fresh client built from bot-client's real options has no cached DM channel after login.
+    const fresh = new Client(buildDiscordClientOptions(ctx.origin));
+    try {
+      await loginAndReady(fresh, ctx.bot.token);
+      expect(fresh.channels.cache.has(dm.id)).toBe(false);
+
+      // Phase A: pins the 04-discord post-reconnect behavior. Discord does not re-subscribe
+      // a reconnected bot to an existing DM channel, so a DM on it is not delivered.
+      // The assertion is attached before the POST, so the quiet window covers the delivery.
+      const quietA = expect(
+        nextMessage(fresh, m => m.channelId === dm.id && m.content === 'cold dm A', 3_000)
+      ).rejects.toThrow('timeout 3000 ms: MessageCreate');
+      await ctx.http(`/v10/channels/${dm.id}/messages`, ctx.person.token, 'POST', {
+        content: 'cold dm A',
+      });
+      await quietA;
+
+      // Phase B: pins the fix shape. bot-client re-opens the DM the way StartupDMPrewarmer fetches
+      // the user and DMCacheWarmer calls user.createDM(). The re-open alone restores delivery.
+      const user = await fresh.users.fetch(ctx.person.id);
+      await user.createDM();
+      const gotB = nextMessage(fresh, m => m.channelId === dm.id && m.content === 'cold dm B');
+      await ctx.http(`/v10/channels/${dm.id}/messages`, ctx.person.token, 'POST', {
+        content: 'cold dm B',
+      });
+      const m = await gotB;
+      expect(m.content).toBe('cold dm B');
+      expect(m.guildId).toBeNull();
+      expect(m.channel.type).toBe(1);
+    } finally {
+      await fresh.destroy();
+    }
   });
 
   it('fetches 1 guild member with an empty query and limit 1', async () => {

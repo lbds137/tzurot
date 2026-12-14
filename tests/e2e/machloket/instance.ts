@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { Client, Events, type Interaction, type Message, REST } from 'discord.js';
+import { ApplicationFlags, Client, Events, type Interaction, type Message, REST } from 'discord.js';
 import { discordRestOptions } from '@tzurot/common-types/utils/discordInstanceOrigin';
 import { buildDiscordClientOptions } from '../../../services/bot-client/src/utils/discordClientOptions.js';
 
@@ -111,10 +111,17 @@ export interface MatchedInteraction {
   showModal(modal: unknown): Promise<unknown>;
 }
 
-/** GATEWAY_GUILD_MEMBERS_LIMITED (1 << 15) | GATEWAY_MESSAGE_CONTENT_LIMITED (1 << 19): the privileged-intent flags bot-client's intents need; without them IDENTIFY closes 4014. */
-export const PRIVILEGED_INTENT_APP_FLAGS = (1 << 15) | (1 << 19);
+/** GatewayGuildMembersLimited | GatewayMessageContentLimited: the privileged-intent flags bot-client's intents need; without them IDENTIFY closes 4014. */
+export const PRIVILEGED_INTENT_APP_FLAGS =
+  ApplicationFlags.GatewayGuildMembersLimited | ApplicationFlags.GatewayMessageContentLimited;
 
 export function seedPrivilegedIntents(inst: InstanceHandle, applicationId: string): Promise<void> {
+  // A machloket-server checkout without the seeding hook would otherwise fail later with a less direct error.
+  if (typeof (inst as Partial<InstanceHandle>).seedApplicationFlags !== 'function') {
+    throw new Error(
+      'machloket-server checkout must be at 0431b4641 or later: InstanceHandle.seedApplicationFlags is missing'
+    );
+  }
   return inst.seedApplicationFlags(applicationId, PRIVILEGED_INTENT_APP_FLAGS);
 }
 
