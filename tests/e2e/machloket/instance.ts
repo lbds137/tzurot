@@ -290,8 +290,11 @@ async function joinGuild(
   try {
     await http(`/v10/guilds/${guildId}/members/${member.id}`, owner.token);
     return;
-  } catch {
-    // Not a member yet (the lookup is not 200), so the invite below adds them.
+  } catch (e) {
+    // Only a 404 means "not a member yet"; any other failure is a real error.
+    if (!(e instanceof Error) || !/: 404( |$)/.test(e.message)) {
+      throw e;
+    }
   }
   const invite = await http<{ code: string }>(
     `/v10/channels/${textId}/invites`,
