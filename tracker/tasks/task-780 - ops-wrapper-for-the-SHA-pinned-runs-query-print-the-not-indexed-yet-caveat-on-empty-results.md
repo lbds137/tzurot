@@ -3,10 +3,11 @@ id: TASK-780
 title: >-
   ops wrapper for the SHA-pinned runs query - print the not-indexed-yet caveat
   on empty results
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot-b
 created_date: '2026-08-27T01:20:00Z'
-updated_date: '2026-12-02T17:41:54Z'
+updated_date: '2026-12-14T01:40:45Z'
 labels:
   - area:tooling
   - size:S
