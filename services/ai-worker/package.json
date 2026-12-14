@@ -22,7 +22,7 @@
   },
   "dependencies": {
     "@langchain/core": "^1.5.4",
-    "@langchain/openai": "^1.8.7",
+    "@langchain/openai": "^1.8.8",
     "@tzurot/cache-invalidation": "workspace:*",
     "@tzurot/common-types": "workspace:*",
     "@tzurot/config-resolver": "workspace:*",
