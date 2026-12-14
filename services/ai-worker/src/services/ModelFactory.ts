@@ -353,7 +353,10 @@ export function getEffectiveMaxTokens(
  * reasoning config. Every OpenRouter call carries `provider` routing
  * (`buildOpenRouterExtraParams`) unless its config set `skipProviderRouting`;
  * such a call with no other tuning params has empty `extraParams`, and the
- * fetch's empty-`extraParams` no-op leaves its request body untouched.
+ * fetch's empty-`extraParams` no-op leaves its request body untouched. The
+ * transport rewrite is independent of `extraParams`: a free-model chat
+ * completion without tools is streamed internally and reassembled to JSON
+ * (`openRouterStreamReassembly.ts`) even when `extraParams` is empty.
  */
 function buildOpenRouterClientConfig(
   extraParams: OpenRouterExtraParams,
