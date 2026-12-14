@@ -116,14 +116,27 @@ list while the surviving workflows print green. Confirm the run list for the
 head SHA:
 
 ```bash
-gh api "repos/{owner}/{repo}/actions/runs?head_sha=$(git rev-parse HEAD)" \
-  --jq '.workflow_runs[] | "\(.status) \(.conclusion // "-") \(.name)"'
+pnpm ops gh:runs-for-sha
 ```
 
-Don't substitute a client-side filter over `gh run list` (`head_sha` filters
-server-side, so the result is exhaustive). **An empty result minutes after a
-push means "not indexed yet"**: re-query before concluding anything. Anything
-not `completed success` (or `skipped`) is a finding; **pin on the SHA, never a
+It prints one line per run (`<status> <conclusion> <name> <run id>`) and
+cross-checks `head_branch` when `head_sha` comes back empty. Its outcome is
+signalled by a sentinel, and exits 0 on every outcome:
+
+- no sentinel: the list is the answer (`found`).
+- `RUNS_INDEX_GAP`: `head_sha` returned nothing but `head_branch` shows runs for
+  this SHA; those runs are the truth, and `head_sha` is unreliable right now.
+- `RUNS_NOT_INDEXED_YET`: the commit is under 10 minutes old (or its age is
+  unknown), so the empty result is not evidence. Re-query in a minute.
+- `RUNS_ABSENT_UNCONFIRMED`: neither query shows a run. `head_sha` has held
+  **permanent** false absences, so confirm with `gh pr checks <N>` or a run by
+  id (`gh run view <id>`) before concluding non-dispatch.
+
+**An empty `head_sha` result is not evidence at any age**: it has stayed empty
+for more than 10 minutes after the run completed. Don't substitute a
+client-side filter over `gh run list`, and don't use `gh run list --branch`
+either: both returned the same false absence in that window. Anything not
+`completed success` (or `skipped`) is a finding; **pin on the SHA, never a
 timestamp window**.
 
 **A red check with zero steps never ran — that's infrastructure, not your

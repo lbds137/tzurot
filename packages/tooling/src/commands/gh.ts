@@ -209,9 +209,34 @@ function registerCiGateCommand(cli: CAC): void {
     });
 }
 
+function registerRunsForShaCommand(cli: CAC): void {
+  cli
+    .command(
+      'gh:runs-for-sha',
+      'Run list for a commit, with the evidence behind an empty result (never bare absence)'
+    )
+    .option('--sha <sha>', 'Optional; defaults to HEAD. The FULL 40-character SHA')
+    .option(
+      '--branch <name>',
+      'Optional; defaults to the current branch (cross-check when head_sha is empty)'
+    )
+    .example('ops gh:runs-for-sha')
+    .example('ops gh:runs-for-sha --sha $(git rev-parse origin/develop) --branch develop')
+    .action(async () => {
+      const { runRunsForSha } = await import('../gh/runsForSha.js');
+      // Raw argv for the same reason as --sha on gh:ci-gate: cac coerces an
+      // all-digit value (a branch named `2024`, a SHA of only digits) to a Number.
+      runRunsForSha({
+        sha: rawOptionValue(process.argv, '--sha'),
+        branch: rawOptionValue(process.argv, '--branch'),
+      });
+    });
+}
+
 export function registerGhCommands(cli: CAC): void {
   registerPrInfoCommands(cli);
   registerPrEditCommand(cli);
   registerPrAllCommand(cli);
   registerCiGateCommand(cli);
+  registerRunsForShaCommand(cli);
 }
