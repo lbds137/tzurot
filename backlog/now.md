@@ -18,11 +18,11 @@ _Recently resolved items move to the GitHub release notes at ship time — this 
 
 _beta.258 shipped 2026-12-13 15:26 EST (PR 2918; smoke: CURRENT.md § beta.258). The 12-09 usage wind-down is lifted (Lila 12-13 22:51 via Deck: the week reset, 31%)._
 
-- **In already**: none.
-- **Waiting on**: TASK-880 (vision tier 3 times out after its HTTP 200) and TASK-1522 (no vision tier survives a z.ai outage) — Lila 12-13 22:51 via Deck: next after the in-hand Machloket e2e slice 3, ahead of further e2e work. The runner units for TASK-1681 and TASK-1143 if their results land (read the patch, red-proof, one PR each).
+- **In already** (`release:range` 12-14: 10 runtime / 18 PRs, 109 files — backstop one fired): #2930 + #2935 (TASK-880 z.ai body timing, pairable per call; 880 is now a watch on the next timeout), #2932 (vision fallback tier logged), #2934 (TASK-1760 release 1: free routes stream internally, log-only), #2937 (TASK-1765 mid-stream error/cancel fixes), Machloket e2e test pins #2926/#2928/#2929, tooling #2917/#2921. TASK-1522 Done by owner ruling 12-14.
+- **Waiting on**: TASK-1767 (+TASK-1766 folded) — mid-stream 429/402 regained status classification and flagged_input stripped; it gates this release because #2937 regressed that classification. Cloud unit t1767-stream-status in flight 12-14. Runner units TASK-1681/TASK-1143 ride only if their results land first; they do not hold the cut.
 - **Explicitly NOT in**: TASK-1356 (BYOK rotation redesign: design first, security-critical) · TASK-1347/1174 (design- or ops-sized).
 - **Cut when**: the waiting-on list empties, or a backstop fires (~10 runtime PRs / ~250 files; `pnpm ops release:range` reads 0/0 at the cut). Release PR merge needs Lila's explicit yes.
-- **Deploy notes**: none yet.
+- **Deploy notes**: no migration. Free OpenRouter routes (openrouter/free and `:free` models) now request `stream: true` and reassemble internally; paid and BYOK are untouched. Watch ai-worker for the per-call stream timing lines and any `truncated`/`cancelled` warn outcomes after deploy — that week of logs sets TASK-1760's abort thresholds.
 - **After the vision highs**: resume the 12-06 triage queue (TASK-1685, 1686, 1693..1700, owner tasks 1704/1705).
 
 ### 🎯 Current Focus (max 3)
