@@ -1,10 +1,11 @@
 ---
 id: TASK-51
 title: Honest tooling coverage metric + close real-logic gaps
-status: To Do
-assignee: []
-created_date: 2026-06-22 00:00
-updated_date: '2026-11-27T05:33:00Z'
+status: In Progress
+assignee:
+  - Tzurot B
+created_date: '2026-06-22T00:00:00Z'
+updated_date: '2026-12-14T04:26:18Z'
 labels:
   - area:tooling
   - area:db
@@ -27,6 +28,8 @@ Honest tooling coverage metric + close real-logic gaps
 
 <!-- SECTION:NOTES:BEGIN -->
 Owner ruling 2026-10-12 (AskUserQuestion, backlog review Batch B owner calls): KEEP AS IS: the honest-metric + real-gaps approach (owner 2026-06-22) still stands; ready work at low priority.
+
+Re-measured 2026-12-13 (Codecov, develop 117e6021a): tooling 88.63% (17459/19697), above the 80% floor. Part (1) premise gone: tooling has no structure.test.ts and command files now carry their own tests. Closed since filing: fix-migration-drift 78%, backfill-ltm 84%, env-runner 87%. connection-exhaustion: obsolete (no tracked file). Remaining: voice/audit-references.ts 7.8%, gh/github-api.ts 42%, dev/check-duplicate-exports.ts 53%.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
