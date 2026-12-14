@@ -575,7 +575,7 @@ function buildZaiCodingModel(
       modelKwargs: shared.hasModelKwargs ? shared.modelKwargs : undefined,
       configuration: {
         baseURL: AI_ENDPOINTS.ZAI_CODING_BASE_URL,
-        fetch: createBodyTimingFetch(),
+        fetch: createBodyTimingFetch(bareModelName),
       },
       // __includeRawResponse intentionally NOT set: that flag bridges the
       // OpenRouter `message.reasoning` ↔ LangChain `message.reasoning_content`
