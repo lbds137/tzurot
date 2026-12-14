@@ -6,10 +6,11 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T20:51:53Z'
+updated_date: '2026-12-14T00:34:52Z'
 labels:
   - area:tests
   - size:S
-  - state:dependent
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 1720000
@@ -23,4 +24,6 @@ Why: doc-114 tier (TASK-1341) fails in setup against machloket-server 2192da2b0.
 What: route to the Machloket server session. The harness needs a seam to set the test bot application privileged flags (the three self-serve bits), so the tier keeps the real bot-client options. Do not narrow the Tzurot intents to get past it: that tests an intent set production never sends.
 
 Acceptance: pnpm test:e2e green against the pinned server commit, with buildDiscordClientOptions unchanged.
+
+Unblocked 2026-12-13: machloket-server main 0431b4641 (PR #409, server TASK-426) adds `InstanceHandle.seedApplicationFlags(applicationId, flags)`. Call it with `(1 << 15) | (1 << 19)` (or the limited bits 14/18) before the bot logs in; Identify reads applications.flags fresh per IDENTIFY. Next: bump the e2e server pin to 0431b4641 or later, seed the flags in the harness setup, and run pnpm test:e2e.
 <!-- SECTION:DESCRIPTION:END -->
