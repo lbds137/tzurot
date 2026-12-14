@@ -123,11 +123,6 @@ export function createDefaultFreshnessDeps(repoRoot: string): FreshnessDeps {
   };
 }
 
-/** Repo-relative display path. */
-export function displayPath(file: string, repoRoot: string): string {
-  return relative(repoRoot, file);
-}
-
 const MAX_LISTED = 5;
 
 /** Command-boundary wrapper: exits 1 when the report is stale, unless
@@ -149,8 +144,8 @@ export function assertReportFresh(
   }
   console.error(chalk.red(message));
   const lines = [
-    ...result.staleFiles.map(f => displayPath(f, repoRoot)),
-    ...result.missingFiles.map(f => `${displayPath(f, repoRoot)} (deleted)`),
+    ...result.staleFiles.map(f => relative(repoRoot, f)),
+    ...result.missingFiles.map(f => `${relative(repoRoot, f)} (deleted)`),
   ];
   for (const line of lines.slice(0, MAX_LISTED)) console.error(chalk.dim(`  ${line}`));
   if (lines.length > MAX_LISTED) {
