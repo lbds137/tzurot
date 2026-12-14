@@ -5,17 +5,11 @@
  * values or the tracker CLI's task-id allocator silently hands out an id
  * another branch already claimed.
  *
- * UNVERIFIED BEYOND THIS: read from the shipped backlog.md v1.50.1 native
- * binary's symbol names (no readable source in node_modules to confirm
- * against), so this is a hypothesis about that version's behavior, not a
- * pinned fact — `generateNextId` → `getActiveAndCompletedTaskIds` →
- * `loadTasksWithStableBranchSnapshot` in `src/core/backlog.ts` appears to
- * only consult other branches' task files when branch-awareness is on:
- * `computeActiveBranchSnapshot` returns an empty branch-tip set when
- * `!checkActiveBranches || filesystemOnly`, and `refreshRemoteRefsForTaskRead`
- * returns early when `checkActiveBranches === false || remoteOperations ===
- * false || filesystemOnly === true`. A future CLI version could change or
- * rename these symbols without this gate noticing.
+ * Runtime-verified on the pinned backlog.md v1.57.4: with these keys on, task
+ * ids held by sibling local branches, fetched remote branches and the archive
+ * are skipped (positive control); with `check_active_branches: false` the CLI
+ * re-issued a sibling branch's id (negative control). A future CLI version
+ * could change this behaviour, so re-probe on a major backlog.md bump.
  */
 
 import { existsSync, readFileSync } from 'node:fs';
