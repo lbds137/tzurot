@@ -1,11 +1,36 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import cac from 'cac';
+import { fileURLToPath } from 'node:url';
+import { assertReportFresh } from '../cpd/reportFreshness.js';
 import {
   assertThresholdInRange,
   computeUpdatedBaseline,
   parseBaseline,
   getCpdConfigFingerprint,
+  registerCpdCommands,
 } from './cpd.js';
 import type { BaselineMeta } from '../audits/baseline-meta.js';
+
+// The action-level test below runs `cpd:filtered` for real up to the freshness
+// call; the report path points at this file (any existing file passes the
+// existence check) and the report load/filter are stubbed.
+vi.mock('../cpd/postFilter.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('../cpd/postFilter.js')>();
+  return {
+    ...actual,
+    JSCPD_REPORT_PATH: fileURLToPath(import.meta.url),
+    loadJscpdReport: vi.fn(() => ({ marker: 'report' })),
+    filterReport: vi.fn(() => ({
+      rawCount: 0,
+      rawLines: 0,
+      excludedCount: 0,
+      filteredCount: 0,
+      filteredLines: 0,
+      remainingByPair: [],
+    })),
+  };
+});
+vi.mock('../cpd/reportFreshness.js', () => ({ assertReportFresh: vi.fn() }));
 
 const fixtureMeta: BaselineMeta = {
   toolVersion: 'cpd-check/1.0',
@@ -251,5 +276,32 @@ describe('getCpdConfigFingerprint', () => {
     const a = getCpdConfigFingerprint(0.8);
     const b = getCpdConfigFingerprint(0.7);
     expect(a.threshold).not.toBe(b.threshold);
+  });
+});
+
+describe('registerCpdCommands --allow-stale wiring', () => {
+  it.each(['cpd:filtered', 'cpd:check', 'cpd:update-baseline'])(
+    '%s registers --allow-stale as allowStale',
+    commandName => {
+      const cli = cac();
+      registerCpdCommands(cli);
+      const command = cli.commands.find(c => c.name === commandName);
+      expect(command).toBeDefined();
+      const option = command?.options.find(o => o.rawName === '--allow-stale');
+      expect(option?.name).toBe('allowStale');
+    }
+  );
+
+  it.each([
+    [['--allow-stale'], true],
+    [[], false],
+  ])('cpd:filtered with %j passes allowStale=%s to assertReportFresh', async (flags, expected) => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.mocked(assertReportFresh).mockClear();
+    const cli = cac();
+    registerCpdCommands(cli);
+    cli.parse(['node', 'ops', 'cpd:filtered', ...flags], { run: false });
+    await cli.runMatchedCommand();
+    expect(assertReportFresh).toHaveBeenCalledWith({ marker: 'report' }, expected);
   });
 });
