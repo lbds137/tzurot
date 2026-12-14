@@ -4,6 +4,7 @@ title: Participant timezones in the user info characters see
 status: To Do
 assignee: []
 created_date: '2026-12-06T09:53:53Z'
+updated_date: '2026-12-14T21:15:11Z'
 labels:
   - area:ai-worker
   - size:M
@@ -22,3 +23,9 @@ OWNER RULING 2026-12-06 (AUQ): include the timezone for every participant who ha
 Source: docs/local/deck-findings-1205-tz.md.
 Acceptance: participant blocks render the timezone when set and nothing otherwise; pinned by a prompt-render test.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OWNER RULING 2026-12-14 (AUQ): make User.timezone NULLABLE (null = never set) with existing UTC rows backfilled to null; render the participant timezone only when non-null; every reader of user.timezone defaults null to UTC.
+<!-- SECTION:NOTES:END -->
