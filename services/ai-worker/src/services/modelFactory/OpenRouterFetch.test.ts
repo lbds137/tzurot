@@ -1678,7 +1678,7 @@ describe('OpenRouterFetch', () => {
       expect((call?.[1] as RequestInit).body).toBe(expected);
     });
 
-    it('routes the synthesized response through recoverResponse: a mid-stream error event becomes an error STATUS', async () => {
+    it('routes the synthesized response through recoverResponse: a mid-stream error event with no choices and no prior output becomes an error STATUS', async () => {
       // documentation-derived error object shape (not probed)
       globalThis.fetch = vi
         .fn()

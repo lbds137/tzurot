@@ -16,8 +16,17 @@
  * response — never as a rejection of the fetch itself.
  *
  * The mid-stream `error` event shape is taken from OpenRouter's documented
- * error object (`{ code, message, metadata }`); it is documentation-derived, not
- * probed.
+ * error object (`{ code, message, metadata }`, carried beside
+ * `choices[{ finish_reason: 'error' }]`); it is documentation-derived, not
+ * probed. An error event is synthesized in one of two shapes:
+ * - when the error chunk carries choices, or output already arrived, the normal
+ *   completion with every choice's `finish_reason` set to `'error'` and the
+ *   error object on `choices[0].error` and top-level `error` — the shape of a
+ *   non-streamed 200 with `finish_reason: 'error'`, so `LLMInvoker` throws
+ *   `PROVIDER_ERROR_FINISH` with the provider's detail (pinned by the seam test);
+ * - otherwise `{ id, model, provider, error }` with no `choices` — the
+ *   non-streamed 200-error-only shape that `trySurfaceOkErrorBody` turns into an
+ *   error status.
  */
 
 import { isFreeModel } from '@tzurot/common-types/constants/ai';
@@ -112,7 +121,10 @@ class ChoiceAccumulator {
             : value;
       }
     }
-    return typeof fragment.text === 'string' && hasText(fragment.text);
+    // Summary-only reasoning models stream `summary`, never `text`.
+    return [fragment.text, fragment.summary].some(
+      value => typeof value === 'string' && hasText(value)
+    );
   }
 
   hasOutput(): boolean {
@@ -192,7 +204,22 @@ class CompletionAssembler {
     };
   }
 
-  /** The body for a mid-stream error event: the error object and no `choices`. */
+  /**
+   * The body for a mid-stream error event that arrived with choices or after
+   * output: the completion so far, every choice finished with `'error'`, the
+   * error object on the first choice (where the provider-error extractor looks
+   * first) and at the top level.
+   */
+  buildErrorCompletion(error: JsonObject): JsonObject {
+    const body = this.build(true);
+    const choices = body.choices as JsonObject[];
+    if (choices[0] !== undefined) {
+      choices[0].error = error;
+    }
+    return { ...body, error };
+  }
+
+  /** The body for a mid-stream error event with no choices: the error object alone. */
   buildError(error: JsonObject): JsonObject {
     const envelope: JsonObject = {};
     for (const field of ['id', 'model', 'provider'] as const) {
@@ -204,7 +231,7 @@ class CompletionAssembler {
   }
 }
 
-type StreamOutcome = 'done' | 'error_event' | 'truncated' | 'aborted';
+type StreamOutcome = 'done' | 'error_event' | 'truncated' | 'aborted' | 'cancelled';
 
 /** Timing of the progress events of one stream, measured from the headers. */
 class StreamTelemetry {
@@ -213,6 +240,8 @@ class StreamTelemetry {
   private maxGapMs: number | undefined;
   progressEvents = 0;
   malformedChunks = 0;
+  /** Set by the first `report`; later reports are dropped (one line per stream). */
+  reported = false;
 
   constructor(
     private readonly model: string,
@@ -231,6 +260,10 @@ class StreamTelemetry {
 
   /** Emit the per-call line: info for a clean end, warn for anything abnormal. */
   report(outcome: StreamOutcome, routedModel: string | undefined): void {
+    if (this.reported) {
+      return;
+    }
+    this.reported = true;
     const fields = {
       model: this.model,
       routedModel,
@@ -255,6 +288,8 @@ type LineResult = 'continue' | 'done' | 'error';
 /** Line-level SSE consumer: feeds data chunks to the assembler and telemetry. */
 class SseSession {
   errorObject: JsonObject | undefined;
+  /** Whether the chunk carrying the error event also carried a choice. */
+  errorHadChoices = false;
 
   constructor(
     readonly assembler: CompletionAssembler,
@@ -282,9 +317,13 @@ class SseSession {
       this.telemetry.malformedChunks++;
       return 'continue';
     }
+    // A non-object `error` (a string, or null) is not an error event: the chunk
+    // is assembled as ordinary data and relies on its `finish_reason`
+    // propagating to the completion.
     if (isRecord(chunk.error)) {
       this.assembler.add(chunk);
       this.errorObject = chunk.error;
+      this.errorHadChoices = Array.isArray(chunk.choices) && chunk.choices.some(isRecord);
       return 'error';
     }
     if (this.assembler.add(chunk)) {
@@ -369,7 +408,11 @@ function reassembleEventStream(
         send(assembler.build(false));
       } else if (end === 'error' && session.errorObject !== undefined) {
         telemetry.report('error_event', assembler.routedModel);
-        send(assembler.buildError(session.errorObject));
+        send(
+          session.errorHadChoices || assembler.hasOutput()
+            ? assembler.buildErrorCompletion(session.errorObject)
+            : assembler.buildError(session.errorObject)
+        );
       } else if (assembler.hasOutput()) {
         telemetry.report('truncated', assembler.routedModel);
         send(assembler.build(true));
@@ -378,7 +421,10 @@ function reassembleEventStream(
         controller.error(new Error('OpenRouter stream ended before any data'));
       }
     },
+    // The consumer gave up on the body. A no-op report when pull already
+    // reported this stream's outcome.
     cancel(reason): Promise<void> {
+      telemetry.report('cancelled', assembler.routedModel);
       return reader.cancel(reason);
     },
   });
