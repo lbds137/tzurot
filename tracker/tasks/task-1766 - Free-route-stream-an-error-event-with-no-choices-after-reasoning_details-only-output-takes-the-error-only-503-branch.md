@@ -3,10 +3,11 @@ id: TASK-1766
 title: >-
   Free-route stream: an error event with no choices after reasoning_details-only
   output takes the error-only 503 branch
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-14T07:42:20Z'
-updated_date: '2026-12-14T07:51:33Z'
+updated_date: '2026-12-14T08:00:00Z'
 labels:
   - area:ai-worker
   - size:S
