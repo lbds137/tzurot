@@ -3,9 +3,11 @@ id: TASK-1767
 title: >-
   Free-route stream follow-ups from #2937 review: keep status classification for
   mid-stream 429/402, strip flagged_input, pin empty choices
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-14T07:50:49Z'
+updated_date: '2026-12-14T07:59:57Z'
 labels:
   - area:ai-worker
   - size:M
