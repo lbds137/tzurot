@@ -1,8 +1,15 @@
 # Current
 
-> **NEXT (2026-12-13)**: beta.258 SHIPPED — release PR #2918 merged to main (25f505069, Lila's yes), tag `v3.0.0-beta.258` live as `latest`, beta.257 demoted. Waiting on Lila: TASK-1400 blind packet; the beta.258, beta.257 and beta.256 smoke items below.
+> **NEXT (2026-12-14)**: beta.259 SHIPPED — release PR #2944 merged to main (b28605491, Lila's yes), tag `v3.0.0-beta.259` live as `latest`, beta.258 demoted. Tzurot session PARKED after this release (Lila 12-14, slot to Seyag). Waiting on Lila: TASK-1400 blind packet; the beta.259 … beta.256 smoke items below.
 
-> **Version**: v3.0.0-beta.258 — SHIPPED 2026-12-13 15:26 EST (PR 2918; 7 PRs; no prisma migration). **Previous**: v3.0.0-beta.257 — "resource profiles + drain" — SHIPPED 2026-12-10 01:28Z UTC (PR 2905; GitHub's rebase-merge refused it, so develop was rebased onto main with Lila's yes, tree unchanged) · v3.0.0-beta.256 — "footer redesign + stability drain" (2026-12-05 ~02:50Z; PR 2886) · v3.0.0-beta.255 — "message-action follow-through" (2026-12-02 02:20Z; PR 2859).
+> **Version**: v3.0.0-beta.259 — "free-route stream observability + error classification" — SHIPPED 2026-12-14 10:20 EST (PR 2944; 24 PRs, 14 runtime; no prisma migration). **Previous**: v3.0.0-beta.258 — SHIPPED 2026-12-13 15:26 EST (PR 2918) · v3.0.0-beta.257 — "resource profiles + drain" — SHIPPED 2026-12-10 01:28Z UTC (PR 2905; GitHub's rebase-merge refused it, so develop was rebased onto main with Lila's yes, tree unchanged) · v3.0.0-beta.256 — "footer redesign + stability drain" (2026-12-05 ~02:50Z; PR 2886) · v3.0.0-beta.255 — "message-action follow-through" (2026-12-02 02:20Z; PR 2859).
+
+## 🧪 beta.259 smoke + watch (shipped to main 2026-12-14 10:20 EST, PR 2944; tiers per /tzurot-testing)
+
+- **(needs-smoke, owner, prod post-deploy) Free-model persona reply (#2934):** a persona on a free OpenRouter model replies normally (free routes now stream internally and reassemble). Confidence: medium (seam tests with real ChatOpenAI, faked network; no live free-route call run). Status: not run.
+- **(watch, driver) Free-route stream logs:** ai-worker per-call stream timing lines and any `truncated`/`cancelled` warns; that week of logs sets TASK-1760's abort thresholds. A mid-stream 429 should classify RATE_LIMIT (#2938). Status: open.
+- **(watch, driver) Free vision tiers (review note):** free-tier image descriptions also take the stream path; read #2932's tier-served line next to the stream timing lines (TASK-880). `bodyMs` on free routes now spans the whole stream, so it is not comparable to z.ai `bodyTimingFetch` lines. Status: open.
+- **(watch) GLM-flash routing (#2921):** `open-inference` dropped from the `z-ai/glm-5.3-flash` pinned host list; a GLM-flash routing anomaly traces here. Status: open.
 
 ## 🧪 beta.258 smoke (shipped to main 2026-12-13 15:26 EST, PR 2918; tiers per /tzurot-testing)
 
