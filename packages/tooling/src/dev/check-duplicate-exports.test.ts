@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
 
 vi.mock('node:fs', () => ({
   readFileSync: vi.fn(),
@@ -6,8 +6,10 @@ vi.mock('node:fs', () => ({
   statSync: vi.fn(),
 }));
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import {
+  checkDuplicateExports,
   isSourceFile,
   parseReExportName,
   matchDeclarations,
@@ -330,5 +332,157 @@ describe('isAllowed', () => {
     expect(isAllowed('randomFunction', 'api-gateway')).toBe(false);
     expect(isAllowed('myHelper', 'bot-client')).toBe(false);
     expect(isAllowed('transform', 'common-types')).toBe(false);
+  });
+});
+
+describe('checkDuplicateExports', () => {
+  const ROOT = '/root';
+  const SRC = join(ROOT, 'packages/common-types/src');
+
+  /** Fake filesystem: `dirs` maps a directory to its entries, `files` maps a file to its text. */
+  function installFakeFs(dirs: Record<string, string[]>, files: Record<string, string>): void {
+    vi.mocked(readdirSync).mockImplementation(((p: string) => {
+      const entries = dirs[p];
+      if (entries === undefined) throw new Error(`ENOENT: ${p}`);
+      return entries;
+    }) as never);
+    vi.mocked(statSync).mockImplementation(((p: string) => ({
+      isDirectory: () => dirs[p] !== undefined,
+    })) as never);
+    vi.mocked(readFileSync).mockImplementation(((p: string) => {
+      const text = files[p];
+      if (text === undefined) throw new Error(`ENOENT: ${p}`);
+      return text;
+    }) as never);
+  }
+
+  function logged(logCalls: unknown[][]): string {
+    return logCalls.map(c => String(c[0])).join('\n');
+  }
+
+  let logSpy: MockInstance<typeof console.log>;
+
+  beforeEach(() => {
+    vi.spyOn(process, 'cwd').mockReturnValue(ROOT);
+    logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    vi.mocked(readdirSync).mockReset();
+    vi.mocked(statSync).mockReset();
+    vi.mocked(readFileSync).mockReset();
+  });
+
+  afterEach(() => {
+    process.exitCode = undefined;
+    vi.restoreAllMocks();
+  });
+
+  it('logs Unknown package and sets exitCode 1 without scanning anything', async () => {
+    await checkDuplicateExports({ package: 'no-such-pkg' });
+
+    expect(logged(logSpy.mock.calls)).toContain('Unknown package');
+    expect(process.exitCode).toBe(1);
+    expect(readdirSync).not.toHaveBeenCalled();
+  });
+
+  describe('directory walk', () => {
+    it('recurses into nested directories and skips SKIP_DIRS entries without statting them', async () => {
+      installFakeFs(
+        {
+          [SRC]: ['nested', 'node_modules', 'dist', 'a.ts'],
+          [join(SRC, 'nested')]: ['c.ts'],
+          [join(SRC, 'node_modules')]: ['x.ts'],
+          [join(SRC, 'dist')]: ['y.ts'],
+        },
+        {
+          [join(SRC, 'nested/c.ts')]: 'export const onlyC = 1;',
+          [join(SRC, 'a.ts')]: 'export const onlyA = 1;',
+        }
+      );
+
+      await checkDuplicateExports({ package: 'common-types' });
+
+      const statted = vi.mocked(statSync).mock.calls.map(c => c[0]);
+      expect(statted).not.toContain(join(SRC, 'node_modules'));
+      expect(statted).not.toContain(join(SRC, 'dist'));
+      expect(vi.mocked(readdirSync).mock.calls.map(c => c[0])).toContain(join(SRC, 'nested'));
+      const read = vi
+        .mocked(readFileSync)
+        .mock.calls.map(c => c[0])
+        .sort();
+      expect(read).toEqual([join(SRC, 'a.ts'), join(SRC, 'nested/c.ts')].sort());
+    });
+
+    it('does not read .test.ts or .d.ts files', async () => {
+      installFakeFs(
+        {
+          [SRC]: ['keep.ts', 'keep.test.ts', 'types.d.ts'],
+        },
+        { [join(SRC, 'keep.ts')]: 'export const kept = 1;' }
+      );
+
+      await checkDuplicateExports({ package: 'common-types' });
+
+      expect(vi.mocked(readFileSync).mock.calls.map(c => c[0])).toEqual([join(SRC, 'keep.ts')]);
+    });
+
+    it('swallows a readdir throw: no error escapes and zero files are checked', async () => {
+      installFakeFs({}, {});
+
+      await expect(checkDuplicateExports({ package: 'common-types' })).resolves.toBeUndefined();
+
+      expect(logged(logSpy.mock.calls)).toContain('Checked 0 files');
+      expect(readFileSync).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('duplicate detection', () => {
+    it('prints the duplicate with its relative path and line, and sets exitCode 1', async () => {
+      installFakeFs(
+        { [SRC]: ['a.ts', 'b.ts'] },
+        {
+          [join(SRC, 'a.ts')]: 'export function sharedName() {}',
+          [join(SRC, 'b.ts')]: 'export const sharedName = 1;',
+        }
+      );
+
+      await checkDuplicateExports({ package: 'common-types' });
+
+      const out = logged(logSpy.mock.calls);
+      expect(out).toContain('sharedName:');
+      expect(out).toContain('packages/common-types/src/a.ts:1');
+      expect(out).toContain('packages/common-types/src/b.ts:1');
+      expect(out).toContain('Found 1 duplicate name group(s).');
+      expect(process.exitCode).toBe(1);
+    });
+
+    it('prints the no-duplicates line and leaves exitCode unset when names are unique', async () => {
+      installFakeFs(
+        { [SRC]: ['a.ts', 'b.ts'] },
+        {
+          [join(SRC, 'a.ts')]: 'export function uniqueA() {}',
+          [join(SRC, 'b.ts')]: 'export const uniqueB = 1;',
+        }
+      );
+
+      await checkDuplicateExports({ package: 'common-types' });
+
+      expect(logged(logSpy.mock.calls)).toContain('No duplicate export names found');
+      expect(process.exitCode).toBeUndefined();
+    });
+
+    it('prints the per-package scan line and the no-duplicates line when verbose', async () => {
+      installFakeFs(
+        { [SRC]: ['a.ts', 'b.ts'] },
+        {
+          [join(SRC, 'a.ts')]: 'export function uniqueA() {}',
+          [join(SRC, 'b.ts')]: 'export const uniqueB = 1;',
+        }
+      );
+
+      await checkDuplicateExports({ package: 'common-types', verbose: true });
+
+      const out = logged(logSpy.mock.calls);
+      expect(out).toContain('Scanning common-types: 2 files');
+      expect(out).toContain('common-types: no duplicates');
+    });
   });
 });

@@ -41,7 +41,7 @@ export const NEAR_CAP_MARGIN_S = 0.5;
 /** Bounded query limit per 03-database.md; caps runtime growth and emits a
  * truncation warning if the personality count hits the limit. Raise if the
  * count approaches this. */
-const TAKE_LIMIT = 500;
+export const TAKE_LIMIT = 500;
 
 export type DurationClassification = 'ok' | 'near_cap' | 'over' | 'errored';
 
