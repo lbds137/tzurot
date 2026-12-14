@@ -567,6 +567,79 @@ describe('describeImageWithFallback', () => {
     });
   });
 
+  describe('serving-tier log line', () => {
+    const SERVED_MESSAGE = 'Vision fallback tier served the description';
+    const servedCalls = (): unknown[][] =>
+      mockLogger.info.mock.calls.filter(call => call[1] === SERVED_MESSAGE);
+
+    it('logs tier 0, the model and the key source when the primary tier serves', async () => {
+      const personality = makePersonality({ visionFallbackModels: ['tier-a'] });
+      mockDescribeImage.mockImplementationOnce(async (_att, _pers, _guest, _key, options) => {
+        (options as { onAttribution?: (a: unknown) => void }).onAttribution?.({
+          model: 'primary/model',
+          fromCache: false,
+        });
+        return 'primary description';
+      });
+
+      await describeImageWithFallback(attachment, personality, makeAuthOptions({ personality }), {
+        model: 'primary/model',
+      });
+
+      expect(servedCalls()).toHaveLength(1);
+      // Exact object: pins that no description text or filename rides along.
+      expect(servedCalls()[0][0]).toEqual({
+        attachmentId: attachment.id,
+        tierIndex: 0,
+        model: 'primary/model',
+        routedModel: undefined,
+        fromCache: false,
+        keySource: 'system',
+      });
+    });
+
+    it('logs the fallback tier index and model when tier 0 fails retryable and tier 1 serves', async () => {
+      const personality = makePersonality({ visionFallbackModels: ['tier-a'] });
+      mockDescribeImage
+        .mockRejectedValueOnce(new VisionModelError(ApiErrorCategory.RATE_LIMIT, 'refused'))
+        .mockImplementationOnce(async (_att, _pers, _guest, _key, options) => {
+          (options as { onAttribution?: (a: unknown) => void }).onAttribution?.({
+            model: 'tier-a',
+            routedModel: 'vendor/tier-a-served',
+            fromCache: false,
+          });
+          return 'tier-a description';
+        });
+
+      await describeImageWithFallback(attachment, personality, makeAuthOptions({ personality }), {
+        model: 'primary/model',
+      });
+
+      expect(servedCalls()).toHaveLength(1);
+      expect(servedCalls()[0][0]).toEqual({
+        attachmentId: attachment.id,
+        tierIndex: 1,
+        model: 'tier-a',
+        routedModel: 'vendor/tier-a-served',
+        fromCache: false,
+        keySource: 'system',
+      });
+    });
+
+    it('does not log the line for a terminate-category placeholder', async () => {
+      const personality = makePersonality({ visionFallbackModels: ['tier-a'] });
+      mockDescribeImage.mockRejectedValueOnce(
+        new VisionModelError(ApiErrorCategory.MEDIA_NOT_FOUND, 'gone')
+      );
+
+      await describeImageWithFallback(attachment, personality, makeAuthOptions({ personality }), {
+        model: 'primary/model',
+      });
+
+      expect(servedCalls()).toHaveLength(0);
+    });
+  });
+
   it('returns null attribution when the whole chain is exhausted', async () => {
     const personality = makePersonality({ visionFallbackModels: [] });
     mockDescribeImage.mockRejectedValue(
