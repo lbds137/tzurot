@@ -3,11 +3,10 @@ id: TASK-1761
 title: >-
   Tooling real-logic coverage gaps outside the TASK-51 list:
   db/create-safe-migration.ts and lint/complexity-report.ts
-status: In Progress
-assignee:
-  - Tzurot B
+status: Done
+assignee: []
 created_date: '2026-12-14T04:33:45Z'
-updated_date: '2026-12-14T06:06:18Z'
+updated_date: '2026-12-14T06:50:17Z'
 labels:
   - area:tooling
   - size:S
