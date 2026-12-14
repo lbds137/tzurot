@@ -86,6 +86,8 @@ export interface ParityContext {
   http: HttpFn;
   waitFrame: WaitFrameFn;
   rest: REST;
+  /** Creates a new account and joins it to the parity guild. */
+  addMember(name: string): Promise<Account>;
   close(): Promise<void>;
 }
 
@@ -273,6 +275,33 @@ export async function runCleanup(steps: (() => unknown)[]): Promise<void> {
   }
 }
 
+/**
+ * Invites `member` into the guild through a text channel: the owner creates the invite, the member accepts it.
+ * The server may auto-join new accounts into the instance's configured guilds, so membership is checked first
+ * and the invite is skipped when the member is already in the guild.
+ */
+async function joinGuild(
+  http: HttpFn,
+  owner: Account,
+  member: Account,
+  guildId: string,
+  textId: string
+): Promise<void> {
+  try {
+    await http(`/v10/guilds/${guildId}/members/${member.id}`, owner.token);
+    return;
+  } catch {
+    // Not a member yet (the lookup is not 200), so the invite below adds them.
+  }
+  const invite = await http<{ code: string }>(
+    `/v10/channels/${textId}/invites`,
+    owner.token,
+    'POST',
+    {}
+  );
+  await http(`/v10/invites/${invite.code}`, member.token, 'POST', {});
+}
+
 async function provisionGuildAndBot(
   http: HttpFn,
   owner: Account,
@@ -298,13 +327,7 @@ async function provisionGuildAndBot(
     permissions: '8',
     authorize: true,
   });
-  const invite = await http<{ code: string }>(
-    `/v10/channels/${text.id}/invites`,
-    owner.token,
-    'POST',
-    {}
-  );
-  await http(`/v10/invites/${invite.code}`, person.token, 'POST', {});
+  await joinGuild(http, owner, person, guild.id, text.id);
   return { guild, text, app, bot };
 }
 
@@ -359,6 +382,11 @@ export async function bootParity(config?: Record<string, unknown>): Promise<Pari
       });
     }, 25_000).unref();
     const rest = new REST(discordRestOptions(origin)).setToken(bot.token);
+    const addMember = async (name: string): Promise<Account> => {
+      const member = await account(inst, name);
+      await joinGuild(http, owner, member, guild.id, text.id);
+      return member;
+    };
 
     return {
       inst,
@@ -375,6 +403,7 @@ export async function bootParity(config?: Record<string, unknown>): Promise<Pari
       http,
       waitFrame,
       rest,
+      addMember,
       close,
     };
   } catch (err) {

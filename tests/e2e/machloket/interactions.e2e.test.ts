@@ -192,7 +192,8 @@ describe('Machloket transport contract: slash, component, modal, context-menu, a
     await submitted.reply({ content: 'modal ok', flags: 64 });
     // Pins that the modal reply reaches the person gateway, not only the bot's own view of it.
     const frame = await contentFrame('modal ok');
-    expect(frame.d.content).toBe('modal ok');
+    expect(frame.d.channel_id).toBe(ctx.text.id);
+    expect((frame.d.flags as number) & 64).toBe(64);
     expect(submitted.fields.getTextInputValue('f')).toBe('typed');
   });
 
