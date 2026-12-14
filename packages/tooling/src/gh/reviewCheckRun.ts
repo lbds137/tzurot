@@ -83,7 +83,9 @@ export function fetchReviewCheckRun(sha: string): ReviewSighting {
     const raw = ghCall(
       [
         'api',
-        `repos/${REPO}/commits/${encodeURIComponent(sha)}/check-runs?check_name=${REVIEW_CHECK_NAME}&per_page=100`,
+        // filter=all: the default (latest) ranks server-side and could hide an
+        // older in-flight rerun from the in-flight-outranks-completed rule below.
+        `repos/${REPO}/commits/${encodeURIComponent(sha)}/check-runs?check_name=${REVIEW_CHECK_NAME}&per_page=100&filter=all`,
         '--jq',
         '.check_runs',
       ],
