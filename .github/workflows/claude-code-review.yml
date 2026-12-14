@@ -62,7 +62,7 @@ jobs:
         if: github.event.pull_request.base.ref != 'main'
         id: claude-review
         continue-on-error: true
-        uses: anthropics/claude-code-action@v1.0.294
+        uses: anthropics/claude-code-action@v1.0.296
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt: |
@@ -102,7 +102,7 @@ jobs:
       - name: Run Claude Code Review (release)
         if: github.event.pull_request.base.ref == 'main'
         id: claude-review-release
-        uses: anthropics/claude-code-action@v1.0.294
+        uses: anthropics/claude-code-action@v1.0.296
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt: |
@@ -251,7 +251,7 @@ jobs:
         id: claude-review-zai
         if: ${{ !cancelled() && steps.zai-fallback-gate.outputs.fallback == 'true' }}
         continue-on-error: true
-        uses: anthropics/claude-code-action@v1.0.294
+        uses: anthropics/claude-code-action@v1.0.296
         env:
           ANTHROPIC_API_KEY: zai-fallback-lane-placeholder
           ANTHROPIC_BASE_URL: https://api.z.ai/api/anthropic
