@@ -16,4 +16,14 @@ merged.test.coverage.exclude = merged.test.coverage.exclude.filter(
   (pattern: string) => pattern !== '**/test/**'
 );
 
+// Thin wrapper paths: these mirror the "Tooling package exclusions" block in
+// packages/common-types/src/structure.test.ts (see there for per-path reasons).
+merged.test.coverage.exclude.push(
+  'src/commands/**',
+  'src/deployment/**',
+  'src/cache/**',
+  'src/inspect/**',
+  'src/xray/formatters/**'
+);
+
 export default merged;
