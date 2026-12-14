@@ -3,15 +3,16 @@ id: TASK-453
 title: >-
   Tracker task ids are allocated from the working tree, so concurrent branches
   collide silently
-status: To Do
-assignee: []
-created_date: '2026-08-07 00:54'
-updated_date: '2026-08-07 12:33'
+status: In Progress
+assignee:
+  - Tzurot B
+created_date: '2026-08-07T00:54:00Z'
+updated_date: '2026-12-14T07:00:18Z'
 labels:
-  - 'area:process'
-  - 'area:tooling'
-  - 'size:M'
-  - 'state:ready'
+  - area:process
+  - area:tooling
+  - size:M
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 452000
