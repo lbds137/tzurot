@@ -56,6 +56,8 @@ import { checkOwnerQueue } from './backlogOwnerQueue.js';
 import { parseLinkDestinations } from './markdownLinks.js';
 import { checkUncommittedTrackerFiles, readTrackerGitStatus } from './trackerGitStatus.js';
 import {
+  checkFilenameIdAgreement,
+  fileIdToken,
   loadTrackerTasks,
   openTasks,
   TRACKER_TASKS_DIR,
@@ -400,9 +402,12 @@ export function checkTaskTriage(tasks: TrackerTask[]): string[] {
  * `tracker/tasks/` as it exists on `origin/develop`, or the fact that the ref
  * could not be resolved.
  *
- * The CLI allocates the next task id by scanning the CURRENT working tree, so a
- * task filed on an unmerged sibling branch is invisible and the same id gets
- * handed out twice. Neither branch's own lint can see that — the collision only
+ * The CLI's id allocator is branch-aware when `backlog.config.yml`'s
+ * branch-awareness keys hold (`backlogConfigGate.ts`): it counts task ids on
+ * local branches, fetched remote branches, and the archive. It still cannot see
+ * a task on an UNPUSHED branch in another clone or (by its config, unprobed) a
+ * branch older than `active_branch_days`, and a failed fetch is unprobed, so the
+ * same id can be handed out twice across clones. Neither branch's own lint can see that — the collision only
  * exists in the union — so the comparison has to reach outside the working tree.
  */
 export interface OriginTaskListing {
@@ -410,20 +415,6 @@ export interface OriginTaskListing {
   resolvable: boolean;
   /** Repo-root-relative task file paths on origin/develop. */
   files: string[];
-}
-
-/**
- * The id token a task filename starts with, e.g. `task-453 - Foo.md` → `task-453`.
- *
- * The trailing `.md` is stripped so a title-less filename (`task-453.md`, no
- * ` - Title` suffix) still yields `task-453` rather than `task-453.md` — which
- * would silently never match a frontmatter id and turn a real collision into a
- * false negative. The convention is CLI-enforced, so this is belt-and-braces,
- * but it fails LOUD rather than toward silence.
- */
-function fileIdToken(path: string): string {
-  const name = path.slice(path.lastIndexOf('/') + 1);
-  return name.split(' ')[0].replace(/\.md$/i, '').toLowerCase();
 }
 
 /**
@@ -538,9 +529,9 @@ export function readLiveTaskFiles(rootDir: string): string[] {
  *
  * Two causes, both real, hence a message naming both remedies. A live copy can
  * SURVIVE an archive move (delete it), or a genuinely new task can be handed a
- * RECYCLED id (renumber it): the allocator numbers from the live directory
- * only — probed, `task-9001` in the archive still yielded `TASK-552` — so
- * archiving the highest-numbered task frees its id for the next create.
+ * RECYCLED id (renumber it). The current pinned CLI counts the archive, so the
+ * recycled-id cause is expected mainly from a hand-filed task or a task filed
+ * in another clone that the allocator cannot see.
  *
  * No bypass env var, unlike `checkOriginIdCollisions`: a rename can make that
  * check spurious, while nothing makes two files answering one id harmless.
@@ -578,7 +569,7 @@ export function checkArchiveIdConflicts(liveFiles: string[], archivedFiles: stri
           'the live copy answers every ' +
           'open-pool query, and every id lookup is ambiguous. If the live copy is a leftover ' +
           'from an archive move, delete it; if it is genuinely new work that was handed a ' +
-          'recycled id (the allocator numbers from the live directory only), renumber it ' +
+          'recycled id (e.g. filed in another clone), renumber it ' +
           '(file, `id:`, and `ordinal:`).'
       )
   );
@@ -642,8 +633,8 @@ export function checkOriginIdCollisions(tasks: TrackerTask[], origin: OriginTask
       }
       return [
         `${task.file}: id ${task.id} is already used on origin/develop by ${onOrigin.join(', ')} — ` +
-          'the CLI allocates ids from the working tree, so a sibling branch can hand out the ' +
-          'same one. Renumber this task (file, `id:`, and `ordinal:`), or — if the file was ' +
+          'the CLI cannot see a task on an unpushed branch in another clone, so two clones ' +
+          'can hand out the same one. Renumber this task (file, `id:`, and `ordinal:`), or — if the file was ' +
           `simply renamed — re-run with ${ALLOW_ORIGIN_ID_COLLISION_ENV}=1 to bypass.`,
       ];
     });
@@ -668,8 +659,8 @@ function reportProblems(problems: string[]): void {
 /**
  * CLI entry point. Sets a non-zero exit code on any structural problem (cap
  * exceeded, dangling doc reference, unreadable tracker task, untriaged open
- * task, duplicated or origin-colliding task id, a task that is both live and
- * archived).
+ * task, duplicated or origin-colliding task id, a filename id that disagrees
+ * with its frontmatter id, a task that is both live and archived).
  */
 export async function runBacklogLint(options: LintOptions = {}): Promise<void> {
   const rootDir = options.rootDir ?? process.cwd();
@@ -692,6 +683,7 @@ export async function runBacklogLint(options: LintOptions = {}): Promise<void> {
     ...checkTaskTriage(tasks),
     ...checkOwnerQueue(tasks),
     ...checkDuplicateTaskIds(tasks),
+    ...checkFilenameIdAgreement(tasks),
     ...checkArchiveIdConflicts(readLiveTaskFiles(rootDir), readArchivedTaskFiles(rootDir)),
     ...(bypassOriginCollision ? [] : checkOriginIdCollisions(tasks, origin)),
   ];

@@ -1,6 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { loadTrackerTasks, openTasks, parseTaskFile, type TrackerTask } from './trackerTasks.js';
+import {
+  checkFilenameIdAgreement,
+  fileIdToken,
+  loadTrackerTasks,
+  openTasks,
+  parseTaskFile,
+  type TrackerTask,
+} from './trackerTasks.js';
 
 vi.mock('node:fs', () => ({
   existsSync: vi.fn(),
@@ -198,5 +205,53 @@ describe('openTasks', () => {
       make('TASK-3', 'In Progress'),
     ]);
     expect(open.map(t => t.id)).toEqual(['TASK-1', 'TASK-3']);
+  });
+});
+
+describe('fileIdToken', () => {
+  it('takes the id before the title separator and lowercases it', () => {
+    expect(fileIdToken('tracker/tasks/TASK-453 - Some title.md')).toBe('task-453');
+  });
+
+  it('strips .md from a title-less filename', () => {
+    expect(fileIdToken('tracker/tasks/task-453.md')).toBe('task-453');
+  });
+});
+
+describe('checkFilenameIdAgreement', () => {
+  const taskAt = (file: string, id: string): TrackerTask => ({
+    id,
+    title: 'T',
+    status: 'To Do',
+    createdDate: '2026-06-01',
+    labels: [],
+    priority: 'medium',
+    body: '',
+    file,
+  });
+
+  it('returns no problems when the filename id matches the frontmatter id', () => {
+    expect(checkFilenameIdAgreement([taskAt('tracker/tasks/task-12 - Foo.md', 'TASK-12')])).toEqual(
+      []
+    );
+  });
+
+  it('names both ids when the filename id disagrees with the frontmatter id', () => {
+    const problems = checkFilenameIdAgreement([
+      taskAt('tracker/tasks/task-12 - Foo.md', 'TASK-13'),
+    ]);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('filename id task-12 does not match frontmatter id TASK-13');
+  });
+
+  it('compares case-insensitively', () => {
+    expect(checkFilenameIdAgreement([taskAt('tracker/tasks/TASK-12 - x.md', 'task-12')])).toEqual(
+      []
+    );
+  });
+
+  it('accepts a title-less filename whose id matches', () => {
+    expect(checkFilenameIdAgreement([taskAt('tracker/tasks/task-12.md', 'TASK-12')])).toEqual([]);
   });
 });
