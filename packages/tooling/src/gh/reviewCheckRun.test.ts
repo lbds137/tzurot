@@ -1,10 +1,33 @@
 import { describe, it, expect, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parse as parseYaml } from 'yaml';
+import { REVIEW_WORKFLOW } from './ci-gate.js';
 import {
   CHECK_RUNS_FETCH_TIMEOUT_MS,
+  REVIEW_CHECK_NAME,
   classifyReviewCheckRuns,
   resolveExpiredGrace,
   type ReviewSighting,
 } from './reviewCheckRun.js';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
+
+describe('review identifiers match the workflow file', () => {
+  const workflow = parseYaml(
+    readFileSync(path.join(repoRoot, '.github/workflows/claude-code-review.yml'), 'utf-8')
+  ) as { name?: unknown; jobs?: Record<string, { name?: unknown }> };
+
+  it('pins REVIEW_WORKFLOW to the top-level workflow name', () => {
+    expect(workflow.name).toBe(REVIEW_WORKFLOW);
+  });
+
+  it('pins REVIEW_CHECK_NAME to the review job key, with no name override', () => {
+    expect(workflow.jobs).toHaveProperty(REVIEW_CHECK_NAME);
+    expect(workflow.jobs?.[REVIEW_CHECK_NAME]?.name).toBeUndefined();
+  });
+});
 
 const entry = (over: Record<string, unknown> = {}) => ({
   id: 1,
@@ -116,7 +139,7 @@ describe('fetchReviewCheckRun', () => {
     expect(args).toEqual([
       [
         'api',
-        `repos/lbds137/tzurot/commits/${SHA}/check-runs?check_name=claude-review&per_page=100`,
+        `repos/lbds137/tzurot/commits/${SHA}/check-runs?check_name=claude-review&per_page=100&filter=all`,
         '--jq',
         '.check_runs',
       ],
