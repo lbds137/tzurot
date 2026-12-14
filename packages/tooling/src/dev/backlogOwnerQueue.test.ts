@@ -14,6 +14,7 @@ function task(overrides: Partial<TrackerTask> = {}): TrackerTask {
     title: 'A task',
     status: 'To Do',
     createdDate: '2026-05-16',
+    createdAt: '2026-05-16 00:00',
     labels: ['area:db', 'size:S', OWNER_STATE_LABEL],
     priority: 'medium',
     body: '',

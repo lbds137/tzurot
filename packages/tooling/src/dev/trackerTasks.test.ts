@@ -187,6 +187,48 @@ describe('loadTrackerTasks', () => {
   });
 });
 
+describe('parseTaskFile createdAt', () => {
+  it('keeps the full quoted timestamp and the day-level createdDate', () => {
+    const result = parseTaskFile(
+      frontmatter([
+        'id: TASK-200',
+        "title: 'Quoted stamp'",
+        "created_date: '2026-08-07T00:54:00Z'",
+      ]),
+      'tracker/tasks/t.md'
+    );
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.task.createdAt).toBe('2026-08-07T00:54:00Z');
+      expect(result.task.createdDate).toBe('2026-08-07');
+    }
+  });
+
+  it('keeps an unquoted ISO-with-Z stamp as the exact string', () => {
+    const result = parseTaskFile(
+      frontmatter(['id: TASK-202', "title: 'Unquoted ISO'", 'created_date: 2026-06-01T12:00:00Z']),
+      'tracker/tasks/t.md'
+    );
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.task.createdAt).toBe('2026-06-01T12:00:00Z');
+      expect(result.task.createdDate).toBe('2026-06-01');
+    }
+  });
+
+  it('keeps the time part of an unquoted minute-precision stamp', () => {
+    const result = parseTaskFile(
+      frontmatter(['id: TASK-201', "title: 'Unquoted stamp'", 'created_date: 2026-06-01 12:00']),
+      'tracker/tasks/t.md'
+    );
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.task.createdAt).toBe('2026-06-01 12:00');
+      expect(result.task.createdDate).toBe('2026-06-01');
+    }
+  });
+});
+
 describe('openTasks', () => {
   it('filters out Done tasks case-insensitively', () => {
     const make = (id: string, status: string): TrackerTask => ({
@@ -194,6 +236,7 @@ describe('openTasks', () => {
       title: id,
       status,
       createdDate: '2026-06-01',
+      createdAt: '2026-06-01 00:00',
       labels: [],
       priority: 'medium',
       body: '',
@@ -224,6 +267,7 @@ describe('checkFilenameIdAgreement', () => {
     title: 'T',
     status: 'To Do',
     createdDate: '2026-06-01',
+    createdAt: '2026-06-01 00:00',
     labels: [],
     priority: 'medium',
     body: '',

@@ -10,8 +10,8 @@ import {
   extractQueueDocRefs,
   parseSectionCaps,
   runBacklogLint,
-  type OriginTaskListing,
 } from './backlogLint.js';
+import type { OriginTaskListing } from './originTaskReads.js';
 import type { TrackerTask } from './trackerTasks.js';
 
 vi.mock('node:fs', () => ({
@@ -95,6 +95,7 @@ function task(overrides: Partial<TrackerTask> = {}): TrackerTask {
     title: 'A task',
     status: 'To Do',
     createdDate: '2026-05-16',
+    createdAt: '2026-05-16 00:00',
     labels: ['area:db', 'size:S', 'state:ready'],
     priority: 'medium',
     body: '',
@@ -129,11 +130,14 @@ describe('checkDuplicateTaskIds', () => {
 
 describe('checkOriginIdCollisions', () => {
   const resolvable = (files: string[]): OriginTaskListing => ({ resolvable: true, files });
+  // An unreadable origin created_date: the fail-toward-reporting answer.
+  const unreadable = (): string | null => null;
 
   it('flags a NEW local file reusing an id origin already has under another name', () => {
     const problems = checkOriginIdCollisions(
       [task({ id: 'TASK-451', file: 'tracker/tasks/task-451 - filed-here.md' })],
-      resolvable(['tracker/tasks/task-451 - filed-on-develop.md'])
+      resolvable(['tracker/tasks/task-451 - filed-on-develop.md']),
+      unreadable
     );
 
     expect(problems).toHaveLength(1);
@@ -145,7 +149,8 @@ describe('checkOriginIdCollisions', () => {
     expect(
       checkOriginIdCollisions(
         [task({ id: 'TASK-451', file: 'tracker/tasks/task-451 - same.md' })],
-        resolvable(['tracker/tasks/task-451 - same.md'])
+        resolvable(['tracker/tasks/task-451 - same.md']),
+        unreadable
       )
     ).toEqual([]);
   });
@@ -154,18 +159,20 @@ describe('checkOriginIdCollisions', () => {
     expect(
       checkOriginIdCollisions(
         [task({ id: 'TASK-452', file: 'tracker/tasks/task-452 - new.md' })],
-        resolvable(['tracker/tasks/task-451 - old.md'])
+        resolvable(['tracker/tasks/task-451 - old.md']),
+        unreadable
       )
     ).toEqual([]);
   });
 
   it('skips entirely when origin/develop is not resolvable', () => {
-    // Fail-open: a CI shallow clone legitimately lacks the ref, and the
-    // in-tree duplicate check still covers the merged case.
+    // Fail-open: the ref is missing (a failed fetch, or a checkout that never
+    // fetched it), and the in-tree duplicate check still covers the merged case.
     expect(
       checkOriginIdCollisions(
         [task({ id: 'TASK-451', file: 'tracker/tasks/task-451 - filed-here.md' })],
-        { resolvable: false, files: [] }
+        { resolvable: false, files: [] },
+        unreadable
       )
     ).toEqual([]);
   });
@@ -176,7 +183,8 @@ describe('checkOriginIdCollisions', () => {
     // file would silently go undetected.
     const problems = checkOriginIdCollisions(
       [task({ id: 'TASK-451', file: 'tracker/tasks/task-451 - filed-here.md' })],
-      resolvable(['tracker/tasks/task-451.md'])
+      resolvable(['tracker/tasks/task-451.md']),
+      unreadable
     );
 
     expect(problems).toHaveLength(1);
@@ -191,12 +199,91 @@ describe('checkOriginIdCollisions', () => {
       resolvable([
         'tracker/tasks/task-451 - one-on-develop.md',
         'tracker/tasks/task-451 - two-on-develop.md',
-      ])
+      ]),
+      unreadable
     );
 
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain('one-on-develop.md');
     expect(problems[0]).toContain('two-on-develop.md');
+  });
+
+  describe('rename detection by created_at (full precision)', () => {
+    const renamed = task({
+      id: 'TASK-451',
+      file: 'tracker/tasks/task-451 - new-title.md',
+      createdDate: '2026-06-01',
+      createdAt: '2026-06-01 09:30',
+    });
+
+    it('(a) passes a retitled task: origin has the same id under the old name with the identical created_at', () => {
+      expect(
+        checkOriginIdCollisions(
+          [renamed],
+          resolvable(['tracker/tasks/task-451 - old-title.md']),
+          () => '2026-06-01 09:30'
+        )
+      ).toEqual([]);
+    });
+
+    it('(b) flags a different task that reuses the id: same id, different created_at', () => {
+      const problems = checkOriginIdCollisions(
+        [renamed],
+        resolvable(['tracker/tasks/task-451 - old-title.md']),
+        () => '2026-05-01 14:00'
+      );
+
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain('task-451 - old-title.md');
+    });
+
+    it('(c) flags when the origin created_at is unreadable (null)', () => {
+      const problems = checkOriginIdCollisions(
+        [renamed],
+        resolvable(['tracker/tasks/task-451 - old-title.md']),
+        () => null
+      );
+
+      expect(problems).toHaveLength(1);
+    });
+
+    it('(e) flags a different task filed the SAME DAY with a different time: day-level equality is not identity', () => {
+      const problems = checkOriginIdCollisions(
+        [renamed],
+        resolvable(['tracker/tasks/task-451 - old-title.md']),
+        () => '2026-06-01 17:45'
+      );
+
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain('task-451 - old-title.md');
+    });
+
+    it('(d) names only the origin files whose created_at does not match', () => {
+      const stamps: Record<string, string> = {
+        'tracker/tasks/task-451 - old-title.md': '2026-06-01 09:30',
+        'tracker/tasks/task-451 - other.md': '2026-02-02 08:00',
+      };
+      const problems = checkOriginIdCollisions(
+        [renamed],
+        resolvable(['tracker/tasks/task-451 - old-title.md', 'tracker/tasks/task-451 - other.md']),
+        path => stamps[path]
+      );
+
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain('by tracker/tasks/task-451 - other.md ');
+      expect(problems[0]).not.toContain('old-title.md');
+    });
+
+    it('reads origin created_at only for origin paths that carry the id', () => {
+      const reader = vi.fn(() => '2026-06-01 09:30');
+      checkOriginIdCollisions(
+        [renamed],
+        resolvable(['tracker/tasks/task-999 - unrelated.md']),
+        reader
+      );
+
+      expect(reader).not.toHaveBeenCalled();
+    });
   });
 });
 
@@ -505,6 +592,46 @@ describe('runBacklogLint', () => {
     const out = logSpy.mock.calls.flat().join('\n');
     expect(out).toContain('Backlog layout in sync');
     expect(process.exitCode).not.toBe(1);
+  });
+
+  it('fails the run when a live task filename id disagrees with its frontmatter id', async () => {
+    mockFs(
+      {
+        'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
+        'backlog/cold/queue.md': '- **Foo** (`doc-1`)\n',
+      },
+      ['doc-1 - Foo.md'],
+      { 'task-12 - Foo.md': VALID_TASK.replace('id: TASK-1', 'id: TASK-13') }
+    );
+
+    await runBacklogLint({ rootDir: '/repo', origin: NO_ORIGIN_FILES });
+
+    const out = logSpy.mock.calls.flat().join('\n');
+    expect(out).toContain('filename id task-12 does not match frontmatter id TASK-13');
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('fails the run when an ARCHIVED task filename id disagrees with its frontmatter id', async () => {
+    const archivedMismatch = VALID_TASK.replace('id: TASK-1', 'id: TASK-13');
+    mockFs(
+      {
+        'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
+        'backlog/cold/queue.md': '- **Foo** (`doc-1`)\n',
+        'tracker/archive/tasks/task-12 - Foo.md': archivedMismatch,
+      },
+      ['doc-1 - Foo.md'],
+      undefined,
+      {},
+      { 'tracker/archive/tasks': [{ name: 'task-12 - Foo.md' }] }
+    );
+
+    await runBacklogLint({ rootDir: '/repo', origin: NO_ORIGIN_FILES });
+
+    const out = logSpy.mock.calls.flat().join('\n');
+    expect(out).toContain(
+      'tracker/archive/tasks/task-12 - Foo.md: filename id task-12 does not match frontmatter id TASK-13'
+    );
+    expect(process.exitCode).toBe(1);
   });
 
   it('warns on an uncommitted tracker file but does not set a non-zero exit code', async () => {
@@ -1097,7 +1224,7 @@ describe('readOriginTaskFiles', () => {
           ? ''
           : 'tracker/tasks/task-1 - a.md\ntracker/tasks/task-2 - b.md\n\ntracker/tasks/README.txt\n',
     }));
-    const { readOriginTaskFiles } = await import('./backlogLint.js');
+    const { readOriginTaskFiles } = await import('./originTaskReads.js');
 
     expect(readOriginTaskFiles('/repo')).toEqual({
       resolvable: true,
@@ -1112,7 +1239,7 @@ describe('readOriginTaskFiles', () => {
         return '';
       },
     }));
-    const { readOriginTaskFiles } = await import('./backlogLint.js');
+    const { readOriginTaskFiles } = await import('./originTaskReads.js');
 
     expect(readOriginTaskFiles('/repo')).toEqual({ resolvable: false, files: [] });
   });
@@ -1124,7 +1251,7 @@ describe('readOriginTaskFiles', () => {
         throw new Error('ls-tree failed');
       },
     }));
-    const { readOriginTaskFiles } = await import('./backlogLint.js');
+    const { readOriginTaskFiles } = await import('./originTaskReads.js');
 
     expect(readOriginTaskFiles('/repo')).toEqual({ resolvable: false, files: [] });
   });
@@ -1137,7 +1264,7 @@ describe('readOriginTaskFiles', () => {
         return '';
       },
     }));
-    const { readOriginTaskFiles, ORIGIN_TASKS_TIMEOUT_MS } = await import('./backlogLint.js');
+    const { readOriginTaskFiles, ORIGIN_TASKS_TIMEOUT_MS } = await import('./originTaskReads.js');
 
     readOriginTaskFiles('/repo');
 

@@ -38,6 +38,13 @@ export interface TrackerTask {
   status: string;
   /** Filing date (YYYY-MM-DD) — the aging anchor. Null when unparseable. */
   createdDate: string | null;
+  /**
+   * The frontmatter `created_date` at full precision (minute or second, as
+   * stored), normalized the same way for every file so two files compare
+   * exactly. Null when absent. Identity checks use this; `createdDate` is the
+   * day-level aging anchor.
+   */
+  createdAt: string | null;
   labels: string[];
   /** Priority from frontmatter ('high' | 'medium' | 'low'); empty string when absent */
   priority: string;
@@ -71,6 +78,16 @@ function parseCreatedDate(value: unknown): string | null {
   }
   const match = /^(\d{4}-\d{2}-\d{2})/.exec(raw);
   return match === null ? null : match[1];
+}
+
+/**
+ * The full-precision created_date, as the string the parser yields for every
+ * stored form (unquoted ISO included; probed). Both sides of an identity
+ * comparison go through the same parser, so the same stored value yields the
+ * same result.
+ */
+function parseCreatedAt(value: unknown): string | null {
+  return asString(value);
 }
 
 /** Labels normalized to a string array regardless of YAML list style. */
@@ -123,6 +140,7 @@ export function parseTaskFile(content: string, file: string): TaskParseResult {
       title,
       status: asString(record.status) ?? '',
       createdDate,
+      createdAt: parseCreatedAt(record.created_date),
       labels: parseLabels(record.labels),
       priority: asString(record.priority) ?? '',
       body: content.slice(frontmatter[0].length),
@@ -182,7 +200,6 @@ export function openTasks(tasks: TrackerTask[]): TrackerTask[] {
  * would silently never match a frontmatter id and turn a real collision into a
  * false negative. The convention is CLI-enforced, so this is belt-and-braces,
  * but it fails LOUD rather than toward silence.
- * @internal Exported for testing
  */
 export function fileIdToken(path: string): string {
   const name = path.slice(path.lastIndexOf('/') + 1);
@@ -198,7 +215,7 @@ export function fileIdToken(path: string): string {
  * When the two disagree, those checks silently compare different ids and can
  * report nothing for a real collision. Every CLI lookup resolves the frontmatter
  * id, so the message offers both fixes: rename the file, or correct `id:`.
- * @internal Exported for testing
+ * Applies to live and archived task files alike.
  */
 export function checkFilenameIdAgreement(tasks: TrackerTask[]): string[] {
   return tasks.flatMap(task => {

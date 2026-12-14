@@ -47,7 +47,6 @@
  * informational nudge printed into a CI log surfaced nothing.
  */
 
-import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import chalk from 'chalk';
@@ -60,9 +59,15 @@ import {
   fileIdToken,
   loadTrackerTasks,
   openTasks,
+  parseTaskFile,
   TRACKER_TASKS_DIR,
   type TrackerTask,
 } from './trackerTasks.js';
+import {
+  type OriginTaskListing,
+  readOriginTaskCreatedAt,
+  readOriginTaskFiles,
+} from './originTaskReads.js';
 
 /** @internal Exported for testing */
 export interface SectionCap {
@@ -399,66 +404,6 @@ export function checkTaskTriage(tasks: TrackerTask[]): string[] {
 /* -------------------------------------------------------------------------- */
 
 /**
- * `tracker/tasks/` as it exists on `origin/develop`, or the fact that the ref
- * could not be resolved.
- *
- * The CLI's id allocator is branch-aware when `backlog.config.yml`'s
- * branch-awareness keys hold (`backlogConfigGate.ts`): it counts task ids on
- * local branches, fetched remote branches, and the archive. It still cannot see
- * a task on an UNPUSHED branch in another clone or (by its config, unprobed) a
- * branch older than `active_branch_days`, and a failed fetch is unprobed, so the
- * same id can be handed out twice across clones. Neither branch's own lint can see that — the collision only
- * exists in the union — so the comparison has to reach outside the working tree.
- */
-export interface OriginTaskListing {
-  /** False when `origin/develop` could not be resolved (e.g. a shallow clone). */
-  resolvable: boolean;
-  /** Repo-root-relative task file paths on origin/develop. */
-  files: string[];
-}
-
-/**
- * Bound on both origin reads below. This runs inside `pnpm quality` and CI;
- * a stalled git must degrade to the documented `resolvable: false` answer
- * rather than hang the gate.
- */
-export const ORIGIN_TASKS_TIMEOUT_MS = 15_000;
-
-/** Read the origin listing via git; unresolvable is a normal, non-fatal answer. */
-export function readOriginTaskFiles(rootDir: string): OriginTaskListing {
-  try {
-    execFileSync('git', ['rev-parse', '--verify', 'origin/develop'], {
-      cwd: rootDir,
-      stdio: 'ignore',
-      timeout: ORIGIN_TASKS_TIMEOUT_MS,
-    });
-  } catch {
-    return { resolvable: false, files: [] };
-  }
-  try {
-    const raw = execFileSync(
-      'git',
-      ['ls-tree', '-r', '--name-only', 'origin/develop', '--', 'tracker/tasks/'],
-      {
-        cwd: rootDir,
-        encoding: 'utf-8',
-        stdio: ['ignore', 'pipe', 'pipe'],
-        timeout: ORIGIN_TASKS_TIMEOUT_MS,
-      }
-    );
-    return {
-      resolvable: true,
-      files: raw
-        .split('\n')
-        .map(line => line.trim())
-        .filter(line => line.endsWith('.md')),
-    };
-  } catch {
-    return { resolvable: false, files: [] };
-  }
-}
-
-/**
  * Two task files in the WORKING TREE carrying the same `id:`.
  *
  * This is the post-merge shape: two branches each filed a task, each parsed
@@ -511,6 +456,19 @@ export function readArchivedTaskFiles(rootDir: string): string[] {
 /** @internal Exported for testing */
 export function readLiveTaskFiles(rootDir: string): string[] {
   return readTaskFileNames(rootDir, TRACKER_TASKS_DIR);
+}
+
+/**
+ * The archived task files that parse. A file that fails to parse is skipped
+ * here: it is not a live task, and the archive-conflict check already covers
+ * the archive's id listing.
+ */
+function loadArchivedTasks(rootDir: string): TrackerTask[] {
+  return readArchivedTaskFiles(rootDir).flatMap(name => {
+    const file = `${ARCHIVE_TASKS_DIR}/${name}`;
+    const result = parseTaskFile(readFileSync(join(rootDir, file), 'utf-8'), file);
+    return result.ok ? [result.task] : [];
+  });
 }
 
 /**
@@ -587,14 +545,18 @@ export const ALLOW_ORIGIN_ID_COLLISION_ENV = 'TZUROT_ALLOW_ORIGIN_ID_COLLISION';
  * already parsed), the origin id from the FILENAME prefix, because reading the
  * frontmatter of every origin file would cost one `git show` each.
  *
- * A deliberate RENAME of an existing task file lands in this same shape (the new
- * path is absent from origin while the id is present under the old name), and it
- * CANNOT be distinguished from a real collision by filenames alone. Because this
- * runs in `pnpm quality` locally and the CI lint job, an un-escapable hard-fail
- * would deadlock a rename branch (it can't merge until CI is green, and CI is
- * red because of the rename). So `runBacklogLint` honours the
- * `TZUROT_ALLOW_ORIGIN_ID_COLLISION` env var as the bypass, and the message
- * names it.
+ * A deliberate RENAME of an existing task file (a retitle) lands in this same
+ * shape: the new path is absent from origin while the id is present under the
+ * old name. Filenames alone cannot tell that apart from a real collision, so the
+ * check compares identity instead: the origin file's frontmatter `created_date`
+ * at full precision (read lazily, only for hit paths) against this task's.
+ * Equal means the same task renamed, and it is not reported. Different, missing,
+ * or unreadable means it is reported (fail toward reporting). Without this, a
+ * retitle would deadlock CI, which runs this check too, and only the env bypass
+ * below could clear it. `created_date` carries at least minute precision, so two
+ * clones would have to allocate the same id in the same minute to slip past this
+ * check; the in-tree duplicate check still catches that once both land in one
+ * tree. `TZUROT_ALLOW_ORIGIN_ID_COLLISION` stays as the escape for anything else.
  *
  * COVERAGE VARIES WITH FETCH RECENCY: this compares against the local
  * `origin/develop` ref, not the true remote head. A same-id collision a teammate
@@ -603,7 +565,11 @@ export const ALLOW_ORIGIN_ID_COLLISION_ENV = 'TZUROT_ALLOW_ORIGIN_ID_COLLISION';
  * `checkDuplicateTaskIds` stays the unconditional backstop for the merged case).
  * @internal Exported for testing
  */
-export function checkOriginIdCollisions(tasks: TrackerTask[], origin: OriginTaskListing): string[] {
+export function checkOriginIdCollisions(
+  tasks: TrackerTask[],
+  origin: OriginTaskListing,
+  readOriginCreatedAt: (path: string) => string | null
+): string[] {
   if (!origin.resolvable) {
     return [];
   }
@@ -631,11 +597,21 @@ export function checkOriginIdCollisions(tasks: TrackerTask[], origin: OriginTask
       if (onOrigin === undefined) {
         return [];
       }
+      // A retitle keeps the task's created_date, so an origin file with the same
+      // full-precision stamp is this task under its old name. Anything else is
+      // reported.
+      const notSameTask = onOrigin.filter(
+        path => task.createdAt === null || readOriginCreatedAt(path) !== task.createdAt
+      );
+      if (notSameTask.length === 0) {
+        return [];
+      }
       return [
-        `${task.file}: id ${task.id} is already used on origin/develop by ${onOrigin.join(', ')} — ` +
-          'the CLI cannot see a task on an unpushed branch in another clone, so two clones ' +
-          'can hand out the same one. Renumber this task (file, `id:`, and `ordinal:`), or — if the file was ' +
-          `simply renamed — re-run with ${ALLOW_ORIGIN_ID_COLLISION_ENV}=1 to bypass.`,
+        `${task.file}: id ${task.id} is already used on origin/develop by ${notSameTask.join(', ')} ` +
+          '(created_date missing, unreadable, or different) — the CLI cannot see a task on an ' +
+          'unpushed branch in another clone, so two clones can hand out the same one. Renumber ' +
+          'this task (file, `id:`, and `ordinal:`). If this is a false positive, re-run with ' +
+          `${ALLOW_ORIGIN_ID_COLLISION_ENV}=1 to bypass.`,
       ];
     });
 }
@@ -660,7 +636,8 @@ function reportProblems(problems: string[]): void {
  * CLI entry point. Sets a non-zero exit code on any structural problem (cap
  * exceeded, dangling doc reference, unreadable tracker task, untriaged open
  * task, duplicated or origin-colliding task id, a filename id that disagrees
- * with its frontmatter id, a task that is both live and archived).
+ * with its frontmatter id in a live or archived task file, a task that is both
+ * live and archived).
  */
 export async function runBacklogLint(options: LintOptions = {}): Promise<void> {
   const rootDir = options.rootDir ?? process.cwd();
@@ -683,9 +660,11 @@ export async function runBacklogLint(options: LintOptions = {}): Promise<void> {
     ...checkTaskTriage(tasks),
     ...checkOwnerQueue(tasks),
     ...checkDuplicateTaskIds(tasks),
-    ...checkFilenameIdAgreement(tasks),
+    ...checkFilenameIdAgreement([...tasks, ...loadArchivedTasks(rootDir)]),
     ...checkArchiveIdConflicts(readLiveTaskFiles(rootDir), readArchivedTaskFiles(rootDir)),
-    ...(bypassOriginCollision ? [] : checkOriginIdCollisions(tasks, origin)),
+    ...(bypassOriginCollision
+      ? []
+      : checkOriginIdCollisions(tasks, origin, path => readOriginTaskCreatedAt(rootDir, path))),
   ];
   if (bypassOriginCollision) {
     console.log(
@@ -695,8 +674,9 @@ export async function runBacklogLint(options: LintOptions = {}): Promise<void> {
     );
   }
   if (!origin.resolvable) {
-    // Fail-open, and say so: a CI shallow clone legitimately lacks the ref, and
-    // the in-tree duplicate check above still covers the merged case.
+    // Fail-open, and say so: the ref is missing because the fetch failed or the
+    // checkout never fetched it, and the in-tree duplicate check above still
+    // covers the merged case.
     console.log(
       chalk.dim(
         'ℹ origin/develop not resolvable — skipped the cross-branch task-id collision check'

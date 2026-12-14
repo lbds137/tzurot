@@ -22,6 +22,7 @@ function taskLoadResult(overrides: Partial<TrackerTask> = {}): TrackerLoadResult
     title: FOLDED_TASK_TITLE,
     status: 'To Do',
     createdDate: '2026-09-01',
+    createdAt: '2026-09-01 00:00',
     labels: [],
     priority: '',
     body: '\n## Description\n',

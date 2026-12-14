@@ -315,10 +315,11 @@ jobs:
         run: pnpm ops guard:test-taxonomy
 
       - name: Check backlog layout caps and links
-        # The depth-1 checkout carries no origin/develop, so without this fetch
-        # the cross-branch task-id collision check skips itself.
+        # The depth-1 checkout carries no origin/develop, so this fetch brings it
+        # in for the cross-branch task-id collision check. If the fetch fails,
+        # that check skips itself; the warning keeps the skip visible in the log.
         run: |
-          git fetch --no-tags --depth=1 origin +refs/heads/develop:refs/remotes/origin/develop
+          git fetch --no-tags --depth=1 origin +refs/heads/develop:refs/remotes/origin/develop || echo "::warning::could not fetch origin/develop; the cross-branch task-id collision check will skip"
           pnpm backlog:lint
 
       - name: Enforce always-loaded context line budgets
