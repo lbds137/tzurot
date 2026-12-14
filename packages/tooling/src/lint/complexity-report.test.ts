@@ -726,6 +726,12 @@ describe('runComplexityReport', () => {
       const findings = extractFindings(results as never);
       expect(printed).toEqual(buildJSONOutput(findings, categorizeFindings(findings)));
       expect(printed.summary.totalFindings).toBe(2);
+      expect(printed.summary.byRule.complexity).toEqual({
+        count: 2,
+        atOrOverLimit: 1,
+        approaching: 1,
+      });
+      expect(printed.summary.hasFailures).toBe(true);
       expect(textOf(logSpy)).not.toContain('Thresholds');
     });
 
@@ -748,6 +754,7 @@ describe('runComplexityReport', () => {
       await runComplexityReport({ rootDir: ROOT, summary: true });
 
       expect(textOf(logSpy)).not.toContain('Thresholds');
+      expect(logSpy).not.toHaveBeenCalled();
       expect(lintMocks.emitSummary).toHaveBeenCalledWith({
         tool: 'lint:complexity-report',
         status: 'warn',
