@@ -1,6 +1,8 @@
 /**
  * Tests for the free-route stream reassembly (scope gate, SSE parsing,
- * reassembly fidelity, abnormal ends, telemetry).
+ * reassembly fidelity, abnormal ends, and which chunks reach the telemetry as
+ * progress). The telemetry's own timing and reporting rules are pinned by
+ * `openRouterStreamTelemetry.test.ts`.
  *
  * The SSE fixture lines below are verbatim from a probe of a free OpenRouter
  * route. The mid-stream `error` event shape is NOT probed: it comes from
@@ -701,14 +703,6 @@ describe('openRouterStreamReassembly', () => {
       await response.body?.cancel('consumer gave up');
       expect(mockLogger.info).toHaveBeenCalledTimes(1);
       expect(mockLogger.warn).not.toHaveBeenCalled();
-    });
-
-    it('reports a null max gap with a single progress event', async () => {
-      await reassemble([L3, DONE].join('\n'));
-      expect(mockLogger.info).toHaveBeenCalledWith(
-        expect.objectContaining({ progressEvents: 1, maxProgressGapMs: null }),
-        'Free-route stream completed'
-      );
     });
 
     it('logs no content, prompt or url', async () => {
