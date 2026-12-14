@@ -3,12 +3,14 @@ id: TASK-1760
 title: >-
   OpenRouter chat calls stall about 297 s after early 200 headers: the body
   never arrives, so the reply waits out LLM_PER_ATTEMPT
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-14T04:31:23Z'
+updated_date: '2026-12-14T05:35:56Z'
 labels:
   - area:ai-worker
-  - size:M
+  - size:L
   - state:ready
 dependencies: []
 priority: medium
@@ -24,3 +26,19 @@ What: decide how to cut a body stall short without cutting a legitimately long g
 
 Acceptance: the probe result is recorded here; a body that stalls after headers is abandoned well before 300 s on the next occurrence (log reading), while long healthy generations still complete; any timeout change goes to the owner first.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Probe 2026-12-14 (openrouter/free, 6000 max_tokens long-story prompt, Node fetch reading the body chunk by chunk):
+- NON-streaming: OpenRouter DOES send keepalive bytes. Headers 200 at 3.2 s, then an 11-byte whitespace chunk (newline, 9 spaces, newline) every ~3.0 s; 107 of them, zero content, until the client aborted at 320 s. So a byte-progress idle timeout in OpenRouterFetch.ts cannot see a stall. Whether that run was a stall or a slow generation is NOT known (the streamed twin below took 266 s; non-streamed, the two look identical).
+- NON-streaming completion shape (two short-prompt runs, 150 words, both served by recursive/flint-v1.1:free): 9 and 20 whitespace keepalive chunks, then the whole JSON (4.2 to 4.4 kB) in ONE non-whitespace chunk at 26.6 s and 65.7 s. So an idle-on-non-whitespace timeout on a non-streamed body is a total deadline in disguise.
+- STREAMING, long prompt: content from 0.6 s, [DONE] at 266 s, max gap between content chunks ~22 s (upper bound: the probe classifier splits on network chunks), plus ": OPENROUTER PROCESSING" SSE comments as keepalives. Four short streamed runs completed in 3 to 41 s (models flint-v1.1:free, muse-ember-1.1:free); time-to-first-content was NOT measured (the probe regex failed on 3 of 4).
+- Untested premise for any watchdog: that the prod 297 s attempts were not generating. If they were long generations, content would flow and an idle-on-content watchdog would never fire. Streaming is therefore also the diagnostic. The threshold that matters is time to FIRST data event (a queued upstream sending only keepalive comments looks like a stall), and it is unmeasured.
+- Shape candidates: (A) stream through LangChain; (B) stream upstream inside the custom fetch and hand LangChain a reassembled body; (C) a per-route deadline (healthy free attempts ran to 230 s, so little headroom). Scope question: the path is shared by paid and BYOK routes, where an abort-and-retry of a slow live generation bills twice.
+- Sizing (Explore read of ai-worker + installed @langchain/openai 1.8.5 source, not run): engineering pick is (B). Under (A) the OpenRouterFetch.ts body rewrites stop applying (trySurfaceOkErrorBody's 200-with-error surfacing, tryRecoverErrorContent), and __raw_response reasoning extraction (extractOpenRouterReasoning.ts:116), usage (needs include_usage), finish_reason "error" retry (LLMInvoker.ts:600) and readRoutedModel.ts:19 all become unverified. Under (B) every LangChain-side read is untouched if the reassembled body is a faithful chat.completion with content-type application/json (recoverResponse gates on it, OpenRouterFetch.ts:661). (B) obligations: convert mid-stream SSE error events to the 200-with-error JSON shape trySurfaceOkErrorBody expects; keep message.reasoning, reasoning_details, provider, model, usage (send stream_options include_usage); decide what parseClonedBody's bodyMs now measures; the watchdog gets its own abort controller and error classification (LLM_PER_ATTEMPT is a LangChain call option turned into init.signal, LLMInvoker.ts:572-576, and stays the outer cap). Likely size:L with a mode contract (02-code-standards).
+- OWNER RULING (Lila 2026-12-14, AskUserQuestion): free routes only (openrouter/free and :free models; paid and BYOK untouched, so no double billing), abort when no real text arrives for 60 s (covers time-to-first-text too), and log time-to-first-text and max content gap per call so prod data can tighten N or widen scope later. Shape (B) is the engineering pick.
+- ENGINEERING REFINEMENT (driver call, prompted by a Deck relay whose quoted owner question its own relay-ruling check could NOT verify; more conservative than the ruling, owner may override): progress = any non-whitespace delta, reasoning deltas included (free GLM-class thinking models must not be aborted mid-reasoning; paid z.ai GLM replies taking minutes are normal, per Deck, which supports keeping paid out); time to first progress gets its own 120 s budget; 60 s stays for gaps between progress events; log both per call WITH the model. Deferred, trigger = one week of prod logs: if a free model regularly passes 120 s to first progress, exempt that model or raise its budget rather than aborting it on every attempt; also revisit the 60 s gap.
+- OWNER RULING 2 (Lila 2026-12-14 ~00:45, AskUserQuestion, after asking whether this degrades free users): LOG-ONLY FIRST. Release 1 streams internally on free routes (shape B) and logs per call: model, time to first progress, max gap between progress events, total; NO aborts. After a week of prod logs, a small follow-up PR turns the cut on with thresholds set from that data (60/120 s are the starting proposal, not settled). The watchdog code may ship dormant behind a constant only if its tests pin the dormant state.
+- Grounding for the spec (12-14): isFreeModel at packages/common-types/src/constants/ai.ts:937; OpenRouterFetch.ts is 380/400 ESLint lines, so the SSE reassembler + watchdog go in a NEW sibling module (e.g. modelFactory/openRouterStreamReassembly.ts + test); request injection is injectOpenRouterParams (OpenRouterFetch.ts:331, serializes init.body at :324), so the stream rewrite runs after injection; per-attempt timeout is TimeoutError from common-types/utils/errors (LLMInvoker.ts:282, classified TIMEOUT by parseApiError per the :275 comment), so the watchdog should throw that class to stay on the retry ladder.
+<!-- SECTION:NOTES:END -->
