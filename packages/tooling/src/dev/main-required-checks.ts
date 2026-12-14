@@ -31,8 +31,8 @@ export const MAIN_CI_WORKFLOW_REF = 'origin/main:.github/workflows/ci.yml';
 
 /**
  * Contexts develop requires that main deliberately must NOT. `fixup-check` is `if:`-gated
- * off for main/develop refs, so on a release PR (head ref develop) it reports `skipping`, not
- * `pass`; requiring it on main — which has no bypass actor — would deadlock every release
+ * off for main/develop refs and for pull_request runs into main, so on a release PR (head ref
+ * develop) it reports `skipping`, not `pass`; requiring it on main — which has no bypass actor — would deadlock every release
  * PR. Rationale and the observation: .github/rulesets/README.md § Required status checks.
  */
 export const MAIN_EXEMPT_CONTEXTS: readonly string[] = ['fixup-check'];

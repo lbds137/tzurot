@@ -96,8 +96,9 @@ the beta.229 cut).
 **`develop` additionally requires `fixup-check`; `main` must NOT.** The job blocks a merge
 while unsquashed `fixup!`/`squash!` commits remain, so requiring it on `develop` gives that
 structural teeth against a UI merge (agent discipline is not the only path in). But it is
-`if:`-gated off for `main` and `develop` refs, and on a release PR — whose head ref IS
-`develop` — it reports **`skipping`**, not `pass` (observed on release PR #1979). Requiring
+`if:`-gated off for `main` and `develop` refs and for `ci.yml`'s `pull_request` runs into
+`main`, and on a release PR — whose head ref IS `develop` — it reports **`skipping`**, not
+`pass` (observed on release PR #1979). Requiring
 it on `main`, where there is **no bypass actor**, risks permanently deadlocking every
 release PR. The asymmetry is the point; do not "fix" it into symmetry. The guard fails if
 `main` ever requires it (`MAIN_EXEMPT_CONTEXTS` in

@@ -3,8 +3,16 @@ name: CI
 on:
   push:
     # Run on all branches - simplest approach for one-person project
-    # No pull_request trigger = no duplicate runs
     branches: ['**']
+  # Release PRs (develop -> main) only. When develop's tip is a bot merge, its
+  # one ci.yml run is the post-merge workflow_dispatch run, and GitHub never
+  # attaches dispatch check runs to a commit's or PR's status rollup, so main's
+  # required contexts would never report on the release PR. A pull_request run
+  # does attach. It is always a FULL run (see `run_all` on the `changes` job).
+  # Scoped to base main, so a feature PR into develop still gets exactly one
+  # run (its push run).
+  pull_request:
+    branches: [main]
   # Manual escape hatch: when GitHub webhook delivery degrades, pushes stop
   # triggering runs and nothing can start CI by hand. Also the post-merge path
   # for develop merges made with GITHUB_TOKEN, which start no push run. Adds no
@@ -31,7 +39,8 @@ on:
 # at the same SHA (or the reverse). `inputs.before` joins the key so two
 # dispatches for quick successive merges, which resolve to the same tip SHA,
 # do not cancel each other (empty on a push). Every other ref still cancels by
-# branch.
+# branch. A pull_request run's ref_name is `<n>/merge`, so a release PR's runs
+# cancel per PR and never share a group with develop's push or dispatch runs.
 # Code-vs-code cancellation on develop is intentionally gone too: every
 # post-merge run is a deploy signal.
 concurrency:
@@ -51,10 +60,15 @@ jobs:
   # that adds and reverts a code change is board-only on purpose (tree identical).
   # Fails OPEN: anything unclear classifies as not board-only. If this job
   # itself fails, dependents still run (they gate on !cancelled(), not success()).
+  # Also publishes `run_all`: true on a release-PR (pull_request) run and on a
+  # bare manual dispatch (no `before`), the two runs that skip path filtering
+  # and run every gated step. Computed once here as a plain expression (no step
+  # output), so it reads the same at every site below.
   changes:
     runs-on: ubuntu-latest
     outputs:
       board_only: ${{ steps.classify.outputs.board_only }}
+      run_all: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.before) }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -77,7 +91,9 @@ jobs:
         run: |
           board_only=false
           # Classify a push, or a dispatch that names its `before` SHA. A bare
-          # dispatch (empty BEFORE) falls through to the full-CI branch.
+          # dispatch (empty BEFORE) and a pull_request run (a release PR, never
+          # board-only: it must report every required context) fall through to
+          # the full-CI branch.
           if { [ "$EVENT_NAME" = "push" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; } \
             && [ "$REF" = "refs/heads/develop" ] \
             && [ -n "$BEFORE" ] && ! printf '%s' "$BEFORE" | grep -qE '^0+$' \
@@ -104,9 +120,11 @@ jobs:
     # their target commits. Fails if any commit on the branch (since the
     # merge base with develop) has a subject starting with "fixup!" or
     # "squash!". Run only on feature branches — main and develop are
-    # post-merge so any fixups there are already permanent history.
+    # post-merge so any fixups there are already permanent history, and a
+    # pull_request run into main is a release PR whose head is develop.
+    # (`github.base_ref` is empty on push and dispatch runs.)
     runs-on: ubuntu-latest
-    if: github.ref != 'refs/heads/main' && github.ref != 'refs/heads/develop'
+    if: github.ref != 'refs/heads/main' && github.ref != 'refs/heads/develop' && github.base_ref != 'main'
     steps:
       - uses: actions/checkout@v7
         with:
@@ -164,10 +182,10 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.board_only != 'true' }}
     runs-on: ubuntu-latest
     # Job-scoped, not workflow-wide: only this job runs guard:workflow-sync,
-    # which reads the branch's real PR base via `gh pr view` (this workflow is
-    # push-triggered, so no PR context exists in the environment). A job-level
-    # block REPLACES the top-level one rather than extending it, so `contents`
-    # is restated here.
+    # which reads the branch's real PR base via `gh pr view` (on a push run no
+    # PR context exists in the environment; only a release-PR run carries
+    # GITHUB_BASE_REF). A job-level block REPLACES the top-level one rather
+    # than extending it, so `contents` is restated here.
     permissions:
       contents: read
       pull-requests: read
@@ -299,10 +317,11 @@ jobs:
       # from the PR branch and may land via develop normally. The guard skips
       # itself on main-cut branches.
       #
-      # GH_TOKEN: this workflow is push-triggered, so no PR context exists in
-      # the environment and the guard asks GitHub for the branch's real merge
-      # target. Without the token that lookup fails and the guard fails CLOSED
-      # — which is safe, but turns every main-cut workflow PR red.
+      # GH_TOKEN: a push run carries no PR context in the environment, so the
+      # guard asks GitHub for the branch's real merge target. Without the token
+      # that lookup fails and the guard fails CLOSED — which is safe, but turns
+      # every main-cut workflow PR red. A release-PR (pull_request) run sets
+      # GITHUB_BASE_REF=main, and the guard skips itself on that base.
       - name: Enforce claude-workflow sync with main
         run: pnpm ops guard:workflow-sync
         env:
@@ -572,17 +591,20 @@ jobs:
 
       - name: Build common-types for the gate
         # mutation:gate resolves @tzurot/common-types through tooling's dist edge
-        if: github.ref != 'refs/heads/main' && github.ref != 'refs/heads/develop'
+        # (only the gate needs it; the ungated path builds every package below).
+        if: github.ref != 'refs/heads/main' && github.ref != 'refs/heads/develop' && github.base_ref != 'main'
         run: pnpm --filter @tzurot/common-types build
 
       # Skip Stryker when the diff cannot have moved any tracked score:
       # no tracked package (or workspace dep of one) affected, no shared
       # config/baseline/machinery change. Fail-open — a gate error runs the
-      # suite. develop/main pushes always run (post-merge safety); the gate
-      # step is skipped there, its empty output reads as "run".
+      # suite. develop/main pushes always run (post-merge safety), and so does
+      # a release-PR (pull_request into main) run; the gate step is skipped
+      # there, its empty output reads as "run". (`github.base_ref` is empty on
+      # push and dispatch runs.)
       - name: Mutation-surface gate
         id: gate
-        if: github.ref != 'refs/heads/main' && github.ref != 'refs/heads/develop'
+        if: github.ref != 'refs/heads/main' && github.ref != 'refs/heads/develop' && github.base_ref != 'main'
         run: pnpm ops mutation:gate
 
       - name: Clean build artifacts
@@ -763,10 +785,13 @@ jobs:
       # branch explicitly, taking the same merge-base path as a develop push
       # (not the SHA, which would diff before..head). Push and bare-dispatch
       # runs keep an empty base. A bare manual dispatch is a request to run
-      # everything, so each gated step below also runs then.
+      # everything, so each gated step below also runs then (`run_all`).
+      # A release-PR (pull_request) run is `run_all` too, and skips the filter
+      # outright: on that event the action lists files through the PR-files
+      # API, which `contents: read` does not cover.
       - uses: dorny/paths-filter@v4
         id: filter
-        if: needs.changes.outputs.board_only != 'true'
+        if: needs.changes.outputs.board_only != 'true' && github.event_name != 'pull_request'
         with:
           base: ${{ inputs.before && github.event.repository.default_branch || '' }}
           filters: |
@@ -774,29 +799,29 @@ jobs:
               - 'services/voice-engine/**'
 
       - name: Setup Python
-        if: needs.changes.outputs.board_only != 'true' && (steps.filter.outputs.voice-engine == 'true' || (github.event_name == 'workflow_dispatch' && !inputs.before))
+        if: needs.changes.outputs.board_only != 'true' && (steps.filter.outputs.voice-engine == 'true' || needs.changes.outputs.run_all == 'true')
         uses: actions/setup-python@v7
         with:
           python-version-file: 'services/voice-engine/.python-version'
 
       - name: Install test dependencies
-        if: needs.changes.outputs.board_only != 'true' && (steps.filter.outputs.voice-engine == 'true' || (github.event_name == 'workflow_dispatch' && !inputs.before))
+        if: needs.changes.outputs.board_only != 'true' && (steps.filter.outputs.voice-engine == 'true' || needs.changes.outputs.run_all == 'true')
         run: pip install -r services/voice-engine/requirements-dev.txt
 
       - name: Run ruff linter
-        if: needs.changes.outputs.board_only != 'true' && (steps.filter.outputs.voice-engine == 'true' || (github.event_name == 'workflow_dispatch' && !inputs.before))
+        if: needs.changes.outputs.board_only != 'true' && (steps.filter.outputs.voice-engine == 'true' || needs.changes.outputs.run_all == 'true')
         run: cd services/voice-engine && ruff check .
 
       - name: Run mypy type checker
-        if: needs.changes.outputs.board_only != 'true' && (steps.filter.outputs.voice-engine == 'true' || (github.event_name == 'workflow_dispatch' && !inputs.before))
+        if: needs.changes.outputs.board_only != 'true' && (steps.filter.outputs.voice-engine == 'true' || needs.changes.outputs.run_all == 'true')
         run: cd services/voice-engine && mypy --strict server.py tests/
 
       - name: Run voice-engine tests
-        if: needs.changes.outputs.board_only != 'true' && (steps.filter.outputs.voice-engine == 'true' || (github.event_name == 'workflow_dispatch' && !inputs.before))
+        if: needs.changes.outputs.board_only != 'true' && (steps.filter.outputs.voice-engine == 'true' || needs.changes.outputs.run_all == 'true')
         run: cd services/voice-engine && python -m pytest tests/ -v --cov=server --cov-report=xml:coverage.xml
 
       - name: Upload voice-engine coverage to Codecov
-        if: ${{ needs.changes.outputs.board_only != 'true' && !cancelled() && (steps.filter.outputs.voice-engine == 'true' || (github.event_name == 'workflow_dispatch' && !inputs.before)) }}
+        if: ${{ needs.changes.outputs.board_only != 'true' && !cancelled() && (steps.filter.outputs.voice-engine == 'true' || needs.changes.outputs.run_all == 'true') }}
         uses: codecov/codecov-action@v7
         with:
           # PyPI install path: the default binary download verifies its GPG
@@ -870,10 +895,13 @@ jobs:
       # merge-base (dorny/paths-filter v4 src/main.ts,
       # getChangedFilesFromGit), so a dispatch that names `before` passes the
       # default branch to match a develop push; push and bare-dispatch runs
-      # keep an empty base, and a bare dispatch runs every gated step below.
+      # keep an empty base, and a bare dispatch runs every gated step below
+      # (`run_all`). A release-PR (pull_request) run is `run_all` too and skips
+      # the filter, as in voice-engine-tests (PR-files API, not covered by
+      # `contents: read`).
       - uses: dorny/paths-filter@v4
         id: filter
-        if: needs.changes.outputs.board_only != 'true'
+        if: needs.changes.outputs.board_only != 'true' && github.event_name != 'pull_request'
         with:
           base: ${{ inputs.before && github.event.repository.default_branch || '' }}
           filters: |
@@ -912,14 +940,14 @@ jobs:
               - 'package.json'
 
       - name: Build image
-        if: needs.changes.outputs.board_only != 'true' && (steps.filter.outputs[matrix.service] == 'true' || (github.event_name == 'workflow_dispatch' && !inputs.before))
+        if: needs.changes.outputs.board_only != 'true' && (steps.filter.outputs[matrix.service] == 'true' || needs.changes.outputs.run_all == 'true')
         run: docker build ${{ matrix.context }} -f services/${{ matrix.service }}/Dockerfile ${{ matrix.args }} -t smoke/${{ matrix.service }}${{ matrix.tag_suffix }}:ci
 
       # The website legs go beyond build-success: serve the image and assert
       # the per-brand CONTENT (robots directives + the legal-page brand
       # substitution) — a build can succeed with either ternary branch flipped.
       - name: Verify served website content per brand
-        if: needs.changes.outputs.board_only != 'true' && matrix.service == 'website' && (steps.filter.outputs[matrix.service] == 'true' || (github.event_name == 'workflow_dispatch' && !inputs.before))
+        if: needs.changes.outputs.board_only != 'true' && matrix.service == 'website' && (steps.filter.outputs[matrix.service] == 'true' || needs.changes.outputs.run_all == 'true')
         run: |
           docker run -d --rm --name website-smoke -p 8080:8080 smoke/${{ matrix.service }}${{ matrix.tag_suffix }}:ci
           # --retry-all-errors, not just --retry-connrefused: during nginx's
