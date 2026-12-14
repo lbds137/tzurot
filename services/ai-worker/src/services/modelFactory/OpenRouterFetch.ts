@@ -19,6 +19,10 @@
  *    object and no `choices` is turned into a real error response, so the
  *    provider's own diagnosis survives instead of collapsing into a generic
  *    empty-response error. See `trySurfaceOkErrorBody`.
+ * 4. TRANSPORT: free-model chat completions without tools are streamed
+ *    internally and reassembled into one JSON body (with per-call progress
+ *    timing logged) BEFORE the response inspections above run. See
+ *    `openRouterStreamReassembly.ts`; it never aborts, it only observes.
  *
  * Reasoning extraction itself lives in `extractOpenRouterReasoning.ts` and runs
  * AFTER LangChain parses the response. This file no longer mutates response
@@ -36,6 +40,7 @@ import { MAX_ERROR_MESSAGE_LENGTH } from '@tzurot/common-types/constants/error';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { extractApiReasoningContent } from '../../utils/thinkingExtraction.js';
 import { type OpenRouterProviderRouting } from '@tzurot/common-types/utils/openrouterRoutingResolver';
+import { fetchMaybeStreamed } from './openRouterStreamReassembly.js';
 import { summarizeExtraParamsForLog } from './providerRoutingSummary.js';
 
 const logger = createLogger('ModelFactory');
@@ -423,7 +428,10 @@ const UNMAPPED_ERROR_BODY_STATUS = 502;
  *
  * `bodyChars` is undefined when the read itself rejected and a number when the
  * body arrived but did not parse, which is the field that separates a body that
- * never arrived from one that arrived malformed. Implementation note: the clone
+ * never arrived from one that arrived malformed. For a free-route response the
+ * transport layer reassembled from a stream, `bodyMs` measures the WHOLE stream:
+ * the clone read waits until the upstream SSE ends (pinned by the stream-duration
+ * case in `OpenRouterFetch.test.ts`), so it is not near zero there. Implementation note: the clone
  * is read as TEXT and that text is parsed, rather than calling `json()` — per
  * the Fetch standard's `json()` definition that is the same single read, not a
  * second one (not probed here), and it is what makes the length measurable.
@@ -651,7 +659,10 @@ async function tryRecoverErrorContent(
  *
  * Both inspections are gated on a JSON content-type. Streaming responses are
  * `text/event-stream`, so that gate is what keeps either from consuming a
- * stream — asserted by the `text/event-stream` case in `OpenRouterFetch.test.ts`.
+ * stream the caller asked for — asserted by the `text/event-stream` case in
+ * `OpenRouterFetch.test.ts`. The free-route stream the transport layer opens
+ * itself is reassembled to a JSON body BEFORE this function sees it, so it
+ * passes the gate and gets both inspections.
  */
 async function recoverResponse(
   response: Response,
@@ -673,8 +684,9 @@ async function recoverResponse(
 /**
  * Create a custom fetch function for OpenRouter requests.
  *
- * Injects OpenRouter-specific request params and recovers content from 400-class
- * JSON error responses. Reasoning extraction is handled downstream by
+ * Injects OpenRouter-specific request params, streams free-model chat completions
+ * internally into one reassembled JSON body (`fetchMaybeStreamed`), and recovers
+ * content from 400-class JSON error responses. Reasoning extraction is handled downstream by
  * `extractAndPopulateOpenRouterReasoning` after LangChain produces the AIMessage —
  * see `extractOpenRouterReasoning.ts`.
  */
@@ -718,7 +730,7 @@ export function createOpenRouterFetch(
     const urlStr = typeof url === 'string' ? url : url instanceof URL ? url.href : '[Request]';
     logger.info({ url: urlStr, method: init?.method }, 'Custom fetch intercepting request');
 
-    const response = await fetch(url, init);
+    const response = await fetchMaybeStreamed(url, init);
     // `Date.now()` rather than `performance.now()`: vitest's fake timers fake
     // `Date` by default and leave `performance` real, so the body-timing test
     // can advance the clock deterministically (probed, not assumed).

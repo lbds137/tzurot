@@ -1604,4 +1604,138 @@ describe('OpenRouterFetch', () => {
       expect(parsed.category).toBe(ApiErrorCategory.CONTENT_POLICY);
     });
   });
+
+  describe('free-route stream reassembly (through the real createOpenRouterFetch)', () => {
+    const CHAT_URL = 'https://openrouter.ai/api/v1/chat/completions';
+    const FREE = 'recursive/flint-v1.1:free';
+    const PAID = 'anthropic/claude-sonnet-4.5';
+    const providerParams: OpenRouterExtraParams = {
+      transforms: ['middle-out'],
+      provider: { data_collection: 'deny', only: ['Recursive'] } as never,
+    };
+    const sseLine = (obj: unknown): string => `data: ${JSON.stringify(obj)}\n\n`;
+    const contentChunk = (content: string): string =>
+      sseLine({
+        id: 'gen-1',
+        model: FREE,
+        provider: 'Recursive',
+        choices: [{ index: 0, delta: { content, role: 'assistant' }, finish_reason: null }],
+      });
+    const sseResponse = (body: string | ReadableStream<Uint8Array>): Response =>
+      new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    const postInit = (model: string): RequestInit => ({
+      method: 'POST',
+      body: JSON.stringify({ model, messages: [{ role: 'user', content: 'hi' }] }),
+    });
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('sends a free-model request with the injected params AND stream:true', async () => {
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValueOnce(sseResponse(`${contentChunk('ok')}data: [DONE]\n\n`));
+
+      const response = await createOpenRouterFetch(providerParams)(CHAT_URL, postInit(FREE));
+
+      const sent = JSON.parse(
+        ((globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0]?.[1] as RequestInit)
+          .body as string
+      );
+      expect(sent).toMatchObject({
+        model: FREE,
+        transforms: ['middle-out'],
+        provider: { data_collection: 'deny', only: ['Recursive'] },
+        stream: true,
+        stream_options: { include_usage: true },
+      });
+      expect(response.headers.get('content-type')).toBe('application/json');
+      const body = JSON.parse(await response.text()) as {
+        choices: { message: { content: string } }[];
+      };
+      expect(body.choices[0]?.message.content).toBe('ok');
+    });
+
+    it('sends a paid-model request body byte-identical to the injected body (no stream rewrite)', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValueOnce(mockResponse({ choices: [] }, 200));
+      const init = postInit(PAID);
+
+      await createOpenRouterFetch(providerParams)(CHAT_URL, init);
+
+      const expected = JSON.stringify({
+        model: PAID,
+        messages: [{ role: 'user', content: 'hi' }],
+        transforms: ['middle-out'],
+        provider: { data_collection: 'deny', only: ['Recursive'] },
+      });
+      const call = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+      expect(call?.[0]).toBe(CHAT_URL);
+      expect((call?.[1] as RequestInit).body).toBe(expected);
+    });
+
+    it('routes the synthesized response through recoverResponse: a mid-stream error event becomes an error STATUS', async () => {
+      // documentation-derived error object shape (not probed)
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValueOnce(
+          sseResponse(
+            sseLine({ error: { code: 503, message: 'Provider disconnected', metadata: {} } })
+          )
+        );
+
+      const response = await createOpenRouterFetch({})(CHAT_URL, postInit(FREE));
+
+      expect(response.status).toBe(503);
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 503, errorMessage: 'Provider disconnected' }),
+        'OpenRouter returned 200 with an error body and no choices — synthesizing error status'
+      );
+    });
+
+    it('still recovers content from an upstream 4xx JSON error on a free model, untouched by the rewrite', async () => {
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValueOnce(
+          mockResponse({ choices: [{ message: { content: 'recovered text' } }] }, 400)
+        );
+
+      const response = await createOpenRouterFetch({})(CHAT_URL, postInit(FREE));
+
+      expect(response.status).toBe(200);
+      const body = JSON.parse(await response.text()) as {
+        choices: { message: { content: string } }[];
+      };
+      expect(body.choices[0]?.message.content).toBe('recovered text');
+    });
+
+    it('bodyMs measures the WHOLE stream for a reassembled free route (the clone read waits for the stream to end)', async () => {
+      let controller!: ReadableStreamDefaultController<Uint8Array>;
+      const stream = new ReadableStream<Uint8Array>({
+        start(c) {
+          controller = c;
+        },
+      });
+      globalThis.fetch = vi.fn().mockResolvedValueOnce(sseResponse(stream));
+      const encoder = new TextEncoder();
+
+      // The custom fetch only resolves once the body inspection's clone read
+      // finishes, so the stream is released while the call is still pending.
+      const pending = createOpenRouterFetch({})(CHAT_URL, postInit(FREE));
+      await vi.advanceTimersByTimeAsync(1500);
+      controller.enqueue(encoder.encode(`${contentChunk('late')}data: [DONE]\n\n`));
+      controller.close();
+      const response = await pending;
+      await response.text();
+
+      expect(mockLogger.info).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 200, bodyMs: 1500 }),
+        'Custom fetch body parsed'
+      );
+    });
+  });
 });
