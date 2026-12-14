@@ -126,11 +126,16 @@ signalled by a sentinel, and exits 0 on every outcome:
 - no sentinel: the list is the answer (`found`).
 - `RUNS_INDEX_GAP`: `head_sha` returned nothing but `head_branch` shows runs for
   this SHA; those runs are the truth, and `head_sha` is unreliable right now.
-- `RUNS_NOT_INDEXED_YET`: the commit is under 10 minutes old (or its age is
-  unknown), so the empty result is not evidence. Re-query in a minute.
-- `RUNS_ABSENT_UNCONFIRMED`: neither query shows a run. `head_sha` has held
-  **permanent** false absences, so confirm with `gh pr checks <N>` or a run by
-  id (`gh run view <id>`) before concluding non-dispatch.
+- `RUNS_NOT_INDEXED_YET`: the SHA was pushed under 10 minutes ago (or its age is
+  unknown), so the empty result is not evidence. Re-query in a minute. The age
+  is the push time from the branch's activity feed; when the feed has no push
+  for the SHA, the commit date is used instead and the line says so
+  (`committed N min ago (push time unavailable)`).
+- `RUNS_ABSENT_UNCONFIRMED`: neither query shows a run. The line names the clock
+  that decided the age and, when `head_branch` was checked, says it covers only
+  the newest 100 runs on that branch. `head_sha` has held **permanent** false
+  absences, so confirm with `gh pr checks <N>` or a run by id
+  (`gh run view <id>`) before concluding non-dispatch.
 
 **An empty `head_sha` result is not evidence at any age**: it has stayed empty
 for more than 10 minutes after the run completed. Don't substitute a

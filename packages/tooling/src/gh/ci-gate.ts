@@ -35,9 +35,7 @@ import { isTimeoutKill } from '../utils/timeoutKill.js';
 import { GhApiError, ghCall } from './ghCall.js';
 import { reportReviewRounds } from './reviewRounds.js';
 import { fetchReviewCheckRun, resolveExpiredGrace, type ReviewSighting } from './reviewCheckRun.js';
-
-/** Full 40-char hex. The API silently returns nothing for an abbreviated SHA. */
-export const FULL_SHA = /^[0-9a-f]{40}$/i;
+import { FULL_SHA } from './sha.js';
 
 /** The workflow whose completion means every other check has long since registered. */
 const ANCHOR_WORKFLOW = 'CI';
