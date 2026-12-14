@@ -494,8 +494,8 @@ importers:
         specifier: ^1.5.4
         version: 1.5.4(openai@7.72.0(undici@6.29.2)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0)
       '@langchain/openai':
-        specifier: ^1.8.7
-        version: 1.8.7(@langchain/core@1.5.4(openai@7.72.0(undici@6.29.2)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0))(undici@6.29.2)(ws@8.23.0)
+        specifier: ^1.8.8
+        version: 1.8.8(@langchain/core@1.5.4(openai@7.72.0(undici@6.29.2)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0))(undici@6.29.2)(ws@8.23.0)
       '@tzurot/cache-invalidation':
         specifier: workspace:*
         version: link:../../packages/cache-invalidation
@@ -2387,11 +2387,11 @@ packages:
       '@langchain/core': ^1.3.4
       zod: ^3.25.32 || ^4.2.0
 
-  '@langchain/openai@1.8.7':
-    resolution: {integrity: sha512-tanHb2vZw9+It+4XilBeVekR06a6mbyBr5EDWkpbLyxhifz9qCoo08FyHuZmp4ibLtQqv19qDh5ISiaL0CpJpg==}
+  '@langchain/openai@1.8.8':
+    resolution: {integrity: sha512-CtExSqsZlGMunFaPlLA9uraXRRsahSmbKJkAa8X7LIrWz/nlH8OyfWobaISp7c3GsksjypfopZ4HYBGTKJHPfg==}
     engines: {node: '>=22'}
     peerDependencies:
-      '@langchain/core': ^1.5.3
+      '@langchain/core': ^1.5.4
 
   '@langchain/protocol@0.0.21':
     resolution: {integrity: sha512-HJS8Cd5GJ437MIrCnbrPHx0FJcluyOk5HdZzD081ap4SBzfWpAj/6AtI7fqpNSMo6VZEoEdaN9fIts8R0XR1AQ==}
@@ -8916,7 +8916,7 @@ snapshots:
       - react
       - react-dom
 
-  '@langchain/openai@1.8.7(@langchain/core@1.5.4(openai@7.72.0(undici@6.29.2)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0))(undici@6.29.2)(ws@8.23.0)':
+  '@langchain/openai@1.8.8(@langchain/core@1.5.4(openai@7.72.0(undici@6.29.2)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0))(undici@6.29.2)(ws@8.23.0)':
     dependencies:
       '@langchain/core': 1.5.4(openai@7.72.0(undici@6.29.2)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0)
       js-tiktoken: 1.0.21
