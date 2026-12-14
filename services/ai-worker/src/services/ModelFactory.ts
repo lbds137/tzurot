@@ -27,6 +27,7 @@ import {
 import { buildThinkingKwargs } from './modelFactory/thinkingTranslation.js';
 import { resolveModelName, resolveProvider } from './modelFactory/modelResolution.js';
 import { promptCacheGateFires } from './modelFactory/promptCacheGate.js';
+import { createBodyTimingFetch } from './modelFactory/bodyTimingFetch.js';
 import { resolveOpenRouterProviderRouting } from '@tzurot/common-types/utils/openrouterRoutingResolver';
 import { summarizeExtraParamsForLog } from './modelFactory/providerRoutingSummary.js';
 
@@ -571,6 +572,7 @@ function buildZaiCodingModel(
       modelKwargs: shared.hasModelKwargs ? shared.modelKwargs : undefined,
       configuration: {
         baseURL: AI_ENDPOINTS.ZAI_CODING_BASE_URL,
+        fetch: createBodyTimingFetch(),
       },
       // __includeRawResponse intentionally NOT set: that flag bridges the
       // OpenRouter `message.reasoning` ↔ LangChain `message.reasoning_content`

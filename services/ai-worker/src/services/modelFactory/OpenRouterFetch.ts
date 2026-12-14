@@ -732,7 +732,7 @@ export function createOpenRouterFetch(
         ok: response.ok,
         contentType,
       },
-      'Custom fetch received response'
+      'Custom fetch received response headers'
     );
 
     return recoverResponse(response, contentType, fetchedAt);
