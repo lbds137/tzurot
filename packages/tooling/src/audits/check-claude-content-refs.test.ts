@@ -396,6 +396,7 @@ describe('findContentRefs (against real repo)', () => {
       'dev:typecheck',
       'dev:update-deps',
       'gh:ci-gate',
+      'gh:runs-for-sha',
       'gh:pr-all',
       'gh:pr-comments',
       'gh:pr-conversation',

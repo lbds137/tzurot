@@ -116,14 +116,41 @@ list while the surviving workflows print green. Confirm the run list for the
 head SHA:
 
 ```bash
-gh api "repos/{owner}/{repo}/actions/runs?head_sha=$(git rev-parse HEAD)" \
-  --jq '.workflow_runs[] | "\(.status) \(.conclusion // "-") \(.name)"'
+pnpm ops gh:runs-for-sha
 ```
 
-Don't substitute a client-side filter over `gh run list` (`head_sha` filters
-server-side, so the result is exhaustive). **An empty result minutes after a
-push means "not indexed yet"**: re-query before concluding anything. Anything
-not `completed success` (or `skipped`) is a finding; **pin on the SHA, never a
+It prints one line per run (`<status> <conclusion> <name> <run id>`) and
+cross-checks `head_branch` when `head_sha` comes back empty. Its outcome is
+signalled by a sentinel, and exits 0 on every outcome:
+
+- no sentinel: the head_sha index returned these runs, and that is the list.
+  Only the head_sha query was checked for this case, so a partly indexed list
+  (some workflows missing) is possible though not observed. A missing expected
+  workflow (CI, Claude Code Review) is not proof of non-dispatch: cross-check it
+  with `gh pr checks <N>`.
+- `RUNS_INDEX_GAP`: `head_sha` returned nothing but `head_branch` shows runs for
+  this SHA; those runs are the truth, and `head_sha` is unreliable right now.
+- `RUNS_NOT_INDEXED_YET`: the SHA was pushed under 10 minutes ago, so the empty
+  result is not evidence. Re-query in a minute. The age is the push time from
+  the branch's activity feed; when the feed has no push for the SHA, the commit
+  date is used instead and the line says so (`committed N min ago (push time
+unavailable)`). The commit date comes from local git first, then the commits
+  API.
+- `RUNS_ABSENT_UNCONFIRMED`: neither query shows a run. When no clock can date
+  the SHA (not in the activity feed, local git, or the commits API), the line
+  says `age is unknown` and says re-querying will not settle it: it is never
+  `RUNS_NOT_INDEXED_YET`, so an unknown age never asks for a re-query. Otherwise
+  the line names the clock that decided the age. When `head_branch` was checked,
+  it also says that check covers only the newest 100 runs on that branch.
+  `head_sha` has held **permanent** false absences, so confirm with
+  `gh pr checks <N>` or a run by id (`gh run view <id>`) before concluding
+  non-dispatch.
+
+**An empty `head_sha` result is not evidence at any age**: it has stayed empty
+for more than 10 minutes after the run completed. Don't substitute a
+client-side filter over `gh run list`, and don't use `gh run list --branch`
+either: both returned the same false absence in that window. Anything not
+`completed success` (or `skipped`) is a finding; **pin on the SHA, never a
 timestamp window**.
 
 **A red check with zero steps never ran — that's infrastructure, not your
