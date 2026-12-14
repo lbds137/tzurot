@@ -14,16 +14,16 @@ _Recently resolved items move to the GitHub release notes at ship time — this 
 
 ---
 
-### 🚢 Next Release — beta.259 (theme: vision prod highs)
+### 🚢 Next Release — beta.260 (theme: free-route stream watchdog + CI paper cuts)
 
-_beta.258 shipped 2026-12-13 15:26 EST (PR 2918; smoke: CURRENT.md § beta.258). The 12-09 usage wind-down is lifted (Lila 12-13 22:51 via Deck: the week reset, 31%)._
+_beta.259 shipped 2026-12-14 10:20 EST (PR 2944; smoke + watch: CURRENT.md § beta.259). Tzurot is PARKED after beta.259 (Lila 12-14 via Deck: the session slot goes to Seyag under the 4-session cap); nothing below starts until she un-parks it._
 
-- **In already** (`release:range` 12-14: 10 runtime / 18 PRs, 109 files — backstop one fired): #2930 + #2935 (TASK-880 z.ai body timing, pairable per call; 880 is now a watch on the next timeout), #2932 (vision fallback tier logged), #2934 (TASK-1760 release 1: free routes stream internally, log-only), #2937 (TASK-1765 mid-stream error/cancel fixes), Machloket e2e test pins #2926/#2928/#2929, tooling #2917/#2921. TASK-1522 Done by owner ruling 12-14.
-- **Waiting on**: nothing — TASK-1767 (+1766) shipped in #2938 12-14 (mid-stream 429/402 keep status classification; flagged_input stripped). The cut is due; release PR merge needs Lila's yes.
+- **In already**: none (`release:range` reads 0/0 from v3.0.0-beta.259).
+- **Waiting on**: TASK-1769 (high: dispatched post-merge CI runs never attach to the release PR, so main's required checks block the merge; beta.259 needed a hand-made board push). TASK-1760 release 2 (stream watchdog cut-on) once a week of beta.259 prod stream logs exists (owner ruling 2).
 - **Explicitly NOT in**: TASK-1356 (BYOK rotation redesign: design first, security-critical) · TASK-1347/1174 (design- or ops-sized).
-- **Cut when**: the waiting-on list empties, or a backstop fires (~10 runtime PRs / ~250 files; `pnpm ops release:range` reads 0/0 at the cut). Release PR merge needs Lila's explicit yes.
-- **Deploy notes**: no migration. Free OpenRouter routes (openrouter/free and `:free` models) now request `stream: true` and reassemble internally; paid and BYOK are untouched. Watch ai-worker for the per-call stream timing lines and any `truncated`/`cancelled` warn outcomes after deploy — that week of logs sets TASK-1760's abort thresholds.
-- **After the vision highs**: resume the 12-06 triage queue (TASK-1685, 1686, 1693..1700, owner tasks 1704/1705).
+- **Cut when**: the waiting-on list empties, or a backstop fires (~10 runtime PRs / ~250 files; `pnpm ops release:range`). Release PR merge needs Lila's explicit yes.
+- **Deploy notes**: none yet. If develop's tip is a bot merge at cut time and TASK-1769 is not in, push a board-only commit to develop before merging the release PR.
+- **After**: resume the 12-06 triage queue (TASK-1685, 1686, 1693..1700, owner tasks 1704/1705); TASK-880 stays a watch on the next z.ai timeout.
 
 ### 🎯 Current Focus (max 3)
 
