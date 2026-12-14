@@ -1,11 +1,10 @@
 ---
 id: TASK-510
 title: Detect repo-escaping fs reads in tooling tests mechanically
-status: In Progress
-assignee:
-  - Tzurot B
+status: Done
+assignee: []
 created_date: '2026-08-10T20:43:00Z'
-updated_date: '2026-12-14T14:11:42Z'
+updated_date: '2026-12-14T15:01:36Z'
 labels:
   - area:tooling
   - size:M
