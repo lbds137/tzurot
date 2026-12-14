@@ -4,9 +4,13 @@ title: ci.yml pull_request trigger runs fork PRs into main
 status: To Do
 assignee: []
 created_date: '2026-12-14T16:03:51Z'
+updated_date: '2026-12-14T16:05:27Z'
 labels:
   - ci
   - security
+  - size:S
+  - state:ready
+  - area:ci
 dependencies: []
 priority: medium
 ordinal: 1734000
