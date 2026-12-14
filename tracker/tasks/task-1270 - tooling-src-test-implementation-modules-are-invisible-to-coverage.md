@@ -5,11 +5,12 @@ title: >-
   (the '**/test/**' exclude)
 status: To Do
 assignee: []
-created_date: '2026-10-23 18:00'
+created_date: '2026-10-23T18:00:00Z'
+updated_date: '2026-12-14T04:33:45Z'
 labels:
-  - 'area:tooling'
-  - 'size:M'
-  - 'state:ready'
+  - area:tooling
+  - size:M
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 1259000
@@ -40,4 +41,5 @@ full tooling suite + quality green.
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
+2026-12-13 (Tzurot B): the WHY is solved by 5d2a171ae (packages/tooling/vitest.config.ts filters **/test/** out of the per-package exclude); Codecov lists all ten src/test/ modules (70-100%). The acceptance criterion (move implementation modules out of src/test/) is not met; the task now stands only on naming/organisation merit.
 <!-- SECTION:NOTES:END -->
