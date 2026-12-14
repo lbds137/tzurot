@@ -794,7 +794,7 @@ describe('ModelFactory', () => {
       expect(loggedProvider).not.toHaveProperty('only');
     });
 
-    it('the z.ai builder carries no provider routing anywhere (no fetch closure, no routing key)', () => {
+    it('the z.ai builder carries no provider routing anywhere (timing-only fetch, no routing key)', () => {
       const config: ModelConfig = {
         provider: AIProvider.ZaiCoding,
         modelName: 'z-ai/glm-5.3-flash',
@@ -806,11 +806,13 @@ describe('ModelFactory', () => {
         configuration?: Record<string, unknown>;
         modelName?: string;
       };
-      // The z.ai route never gets the custom fetch — the only injection path
-      // for a `provider` key on this codebase — so the configuration must be
-      // exactly the base URL.
+      // The z.ai route never gets the OpenRouter custom fetch — the only
+      // injection path for a `provider` key on this codebase. It carries only
+      // the base URL plus the timing-only fetch wrapper, which does not touch
+      // the request.
       expect(callArgs?.configuration).toEqual({
         baseURL: 'https://api.z.ai/api/coding/paas/v4',
+        fetch: expect.any(Function),
       });
       // Belt and suspenders: no routing shape anywhere in the constructor args.
       expect(JSON.stringify(callArgs)).not.toContain('data_collection');
@@ -1397,10 +1399,10 @@ describe('ModelFactory', () => {
       expect(callArgs.modelName).toBe('glm-5.3-flash');
     });
 
-    it('gives z.ai-direct models no OpenRouter custom fetch (no cache_control path at all)', () => {
-      // The z.ai-direct client builds its own ChatOpenAI without the OpenRouter
-      // fetch, so param injection — cache_control included — never runs on that
-      // route regardless of model id.
+    it('gives z.ai-direct models only the timing fetch (no cache_control path at all)', () => {
+      // The z.ai-direct client builds its own ChatOpenAI with the body-timing
+      // fetch only, which never rewrites the request, so param injection —
+      // cache_control included — never runs on that route regardless of model id.
       const config: ModelConfig = {
         modelName: 'z-ai/glm-5.3-flash',
         provider: AIProvider.ZaiCoding,
@@ -1413,7 +1415,7 @@ describe('ModelFactory', () => {
         configuration?: { baseURL?: string; fetch?: unknown };
       };
       expect(callArgs.configuration?.baseURL).toBe('https://api.z.ai/api/coding/paas/v4');
-      expect(callArgs.configuration?.fetch).toBeUndefined();
+      expect(callArgs.configuration?.fetch).toBeInstanceOf(Function);
     });
 
     it('strips a mixed-case prefix and preserves the casing of the id tail', () => {
