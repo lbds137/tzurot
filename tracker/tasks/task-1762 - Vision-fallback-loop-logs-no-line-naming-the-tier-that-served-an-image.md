@@ -1,11 +1,10 @@
 ---
 id: TASK-1762
 title: Vision fallback loop logs no line naming the tier that served an image
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-14T04:39:47Z'
-updated_date: '2026-12-14T05:29:20Z'
+updated_date: '2026-12-14T06:17:32Z'
 labels:
   - area:ai-worker
   - size:S
