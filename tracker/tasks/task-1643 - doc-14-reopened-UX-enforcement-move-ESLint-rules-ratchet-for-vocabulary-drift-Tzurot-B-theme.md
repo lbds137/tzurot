@@ -3,11 +3,11 @@ id: TASK-1643
 title: >-
   doc-14 reopened - UX enforcement move (ESLint rules + ratchet for vocabulary
   drift) - Tzurot B theme
-status: In Progress
+status: To Do
 assignee:
   - tzurot-b
 created_date: '2026-12-03T22:32:19Z'
-updated_date: '2026-12-13T18:33:16Z'
+updated_date: '2026-12-15T15:22:09Z'
 labels:
   - area:tooling
   - size:M
@@ -45,4 +45,6 @@ Slice plan (Tzurot B, 2026-12-13, from an inventory of existing enforcement):
 12-13 slice 3 grounded: formatDiscordTimestamp ALREADY EXISTS (common-types dateFormatting.ts:464, ~16 bot-client callers) — prior note that the helper is a bot-client runtime file to write was stale. Slice 3 = ratchet-only: @tzurot/no-raw-discord-timestamp (raw <t: literals + discord.js time()), 6 sites/5 files grandfathered; migration filed separately (runtime, lane A). Spec docs/local/dispatch/task-1643-discord-timestamp-ratchet.md.
 
 12-13 slice 4 scoped (list grammar): spec §2.4/§2.5 make · the inline separator; checkable piece = inline • (17 sites/11 files; the first grep count of 15/9 missed two backslash-u2022 escape sites, caught by the full-tree cloud lint) → rule no-inline-bullet-separator, line-leading • bullets sanctioned (LISTING_BULLET). Row grammar (numbering, └) already structural via listEmbedBuilder. → and — ruled out for linting: mostly semantic (old → new), not separators. Spec docs/local/dispatch/task-1643-inline-bullet-ratchet.md.
+
+12-15 Deck (fleet CLAIM-STALE): set back to To Do; Tzurot B stopped, no activity since 12-13. No branch/PR open. Pick up from the Description when Tzurot B next runs.
 <!-- SECTION:NOTES:END -->
