@@ -3,11 +3,11 @@ id: TASK-1760
 title: >-
   OpenRouter chat calls stall about 297 s after early 200 headers: the body
   never arrives, so the reply waits out LLM_PER_ATTEMPT
-status: In Progress
+status: To Do
 assignee:
   - tzurot
 created_date: '2026-12-14T04:31:23Z'
-updated_date: '2026-12-14T05:35:56Z'
+updated_date: '2026-12-15T15:22:11Z'
 labels:
   - area:ai-worker
   - size:L
@@ -15,6 +15,8 @@ labels:
 dependencies: []
 priority: medium
 ordinal: 1725000
+blocked_on:
+  - event:"a week of beta.259 free-route stream logs (~2026-12-21), then release 2"
 ---
 
 ## Description
@@ -42,4 +44,6 @@ Probe 2026-12-14 (openrouter/free, 6000 max_tokens long-story prompt, Node fetch
 - OWNER RULING 2 (Lila 2026-12-14 ~00:45, AskUserQuestion, after asking whether this degrades free users): LOG-ONLY FIRST. Release 1 streams internally on free routes (shape B) and logs per call: model, time to first progress, max gap between progress events, total; NO aborts. After a week of prod logs, a small follow-up PR turns the cut on with thresholds set from that data (60/120 s are the starting proposal, not settled). The watchdog code may ship dormant behind a constant only if its tests pin the dormant state.
 - Grounding for the spec (12-14): isFreeModel at packages/common-types/src/constants/ai.ts:937; OpenRouterFetch.ts is 380/400 ESLint lines, so the SSE reassembler + watchdog go in a NEW sibling module (e.g. modelFactory/openRouterStreamReassembly.ts + test); request injection is injectOpenRouterParams (OpenRouterFetch.ts:331, serializes init.body at :324), so the stream rewrite runs after injection; per-attempt timeout is TimeoutError from common-types/utils/errors (LLMInvoker.ts:282, classified TIMEOUT by parseApiError per the :275 comment), so the watchdog should throw that class to stay on the retry ladder.
 - Probe 2 (2026-12-14 ~01:45, streamed, include_usage, openrouter/free routed to recursive/flint-v1.1:free): first reasoning delta 5.3 s, first content 63.5 s, max gap between progress events 21.8 s, [DONE] 67.4 s; reasoning arrives as delta.reasoning plus delta.reasoning_details fragments ({type reasoning.text, text, format, index}) merged by index; the usage chunk is the last data chunk, with non-empty choices. A 4xx (404 guardrail, 429) to a stream:true request comes back application/json. Confirms reasoning must count as progress: a content-only watchdog at 60 s would have cut this healthy call. Release 1 design: lazy synthesized body (fetch resolves at headers; abort stays a body-read error); free-route scope includes vision and background calls.
+
+12-15 Deck (fleet CLAIM-STALE): set back to To Do while Tzurot is parked; waiting on event: a week of beta.259 free-route stream logs (~12-21), then release 2 (per roles/tzurot.md).
 <!-- SECTION:NOTES:END -->
