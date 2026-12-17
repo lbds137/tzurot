@@ -78,6 +78,7 @@ describe('copyOwnerDiagnosticLogs', () => {
     const outcome = await copy();
 
     expect(outcome.copied).toBe(1);
+    expect(outcome.updated).toBe(0);
     expect(outcome.failed).toBe(0);
     expect(outcome.infoLines).toEqual(['owner prompt-log copy: 1 row(s) copied to dev']);
     expect(devClient.$executeRawUnsafe).toHaveBeenCalledTimes(1);
@@ -221,6 +222,7 @@ describe('copyOwnerDiagnosticLogs', () => {
     const outcome = await copy();
 
     expect(outcome.copied).toBe(1);
+    expect(outcome.updated).toBe(0);
     expect(outcome.failed).toBe(1);
     expect(outcome.infoLines).toEqual(['owner prompt-log copy: 1 row(s) copied to dev, 1 failed']);
     expect(devClient.$executeRawUnsafe).toHaveBeenCalledTimes(2);
@@ -233,9 +235,52 @@ describe('copyOwnerDiagnosticLogs', () => {
     const outcome = await copy();
 
     expect(outcome.copied).toBe(0);
+    expect(outcome.updated).toBe(0);
     expect(outcome.failed).toBe(1);
-    expect(outcome.infoLines).toEqual(['owner prompt-log copy: 0 row(s) copied to dev, 1 failed']);
+    expect(outcome.infoLines).toEqual(['owner prompt-log copy: 1 failed']);
     expect(devClient.$executeRawUnsafe).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts a patched re-copy of an existing row as updated (copied 0, updated 1)', async () => {
+    prodClient.$queryRawUnsafe.mockResolvedValue([makeRow()]);
+    // The dev pre-check already holds the id; the DO UPDATE writes (affected 1).
+    devClient.$queryRawUnsafe.mockResolvedValue([{ id: ROW_ID }]);
+    devClient.$executeRawUnsafe.mockResolvedValue(1);
+
+    const outcome = await copy();
+
+    expect(outcome.copied).toBe(0);
+    expect(outcome.updated).toBe(1);
+    expect(outcome.failed).toBe(0);
+    expect(outcome.infoLines).toEqual(['owner prompt-log copy: 1 updated']);
+    expect(devClient.$executeRawUnsafe).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts a guard-skipped unchanged row as neither copied nor updated', async () => {
+    prodClient.$queryRawUnsafe.mockResolvedValue([makeRow()]);
+    devClient.$queryRawUnsafe.mockResolvedValue([{ id: ROW_ID }]);
+    // The IS DISTINCT FROM guard skipped the byte-identical re-copy (affected 0).
+    devClient.$executeRawUnsafe.mockResolvedValue(0);
+
+    const outcome = await copy();
+
+    expect(outcome.copied).toBe(0);
+    expect(outcome.updated).toBe(0);
+    expect(outcome.failed).toBe(0);
+    expect(outcome.infoLines).toEqual([]);
+    expect(devClient.$executeRawUnsafe).toHaveBeenCalledTimes(1);
+  });
+
+  it('emits no info line when the copy matches zero rows', async () => {
+    prodClient.$queryRawUnsafe.mockResolvedValue([]);
+
+    const outcome = await copy();
+
+    expect(outcome.copied).toBe(0);
+    expect(outcome.updated).toBe(0);
+    expect(outcome.failed).toBe(0);
+    expect(outcome.infoLines).toEqual([]);
+    expect(devClient.$executeRawUnsafe).not.toHaveBeenCalled();
   });
 
   it('propagates a read failure to the caller (the sync converts it to a warning)', async () => {

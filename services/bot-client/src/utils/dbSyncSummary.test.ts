@@ -104,7 +104,7 @@ describe('buildSyncSummary — owner prompt-log copy line', () => {
     const summary = buildSyncSummary(
       {
         stats: { users: { devToProd: 1, prodToDev: 0, conflicts: 0, deleted: 0 } },
-        ownerLogCopy: { copied: 3, failed: 0 },
+        ownerLogCopy: { copied: 3, updated: 0, failed: 0 },
       },
       false,
       'below'
@@ -115,9 +115,35 @@ describe('buildSyncSummary — owner prompt-log copy line', () => {
   });
 
   it('mentions failures when the copy had per-row failures', () => {
-    const summary = buildSyncSummary({ ownerLogCopy: { copied: 2, failed: 1 } }, false, 'below');
+    const summary = buildSyncSummary(
+      { ownerLogCopy: { copied: 2, updated: 0, failed: 1 } },
+      false,
+      'below'
+    );
 
     expect(summary).toContain('**Owner prompt logs**: 2 copied to dev · 1 failed');
+  });
+
+  it('renders the updated count when a patched re-copy landed', () => {
+    const summary = buildSyncSummary(
+      { ownerLogCopy: { copied: 0, updated: 2, failed: 0 } },
+      false,
+      'below'
+    );
+
+    expect(summary).toContain('**Owner prompt logs**: 2 updated');
+    expect(summary).not.toContain('copied to dev');
+    expect(summary).not.toContain('failed');
+  });
+
+  it('renders every nonzero segment together', () => {
+    const summary = buildSyncSummary(
+      { ownerLogCopy: { copied: 1, updated: 2, failed: 1 } },
+      false,
+      'below'
+    );
+
+    expect(summary).toContain('**Owner prompt logs**: 1 copied to dev · 2 updated · 1 failed');
   });
 
   it('omits the line when the copy did not run', () => {
@@ -131,7 +157,11 @@ describe('buildSyncSummary — owner prompt-log copy line', () => {
   });
 
   it('omits the line when the copy ran over zero rows and had no failures', () => {
-    const summary = buildSyncSummary({ ownerLogCopy: { copied: 0, failed: 0 } }, false, 'below');
+    const summary = buildSyncSummary(
+      { ownerLogCopy: { copied: 0, updated: 0, failed: 0 } },
+      false,
+      'below'
+    );
 
     expect(summary).not.toContain('Owner prompt logs');
   });

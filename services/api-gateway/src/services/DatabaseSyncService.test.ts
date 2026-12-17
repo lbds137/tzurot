@@ -12,7 +12,9 @@ import { copyOwnerDiagnosticLogs } from './sync/ownerDiagnosticLogCopy.js';
 // matrix (ownerDiagnosticLogCopy.test.ts); these wiring tests only assert the
 // call contract, so the whole module is mocked here.
 vi.mock('./sync/ownerDiagnosticLogCopy.js', () => ({
-  copyOwnerDiagnosticLogs: vi.fn().mockResolvedValue({ copied: 0, failed: 0, infoLines: [] }),
+  copyOwnerDiagnosticLogs: vi
+    .fn()
+    .mockResolvedValue({ copied: 0, updated: 0, failed: 0, infoLines: [] }),
 }));
 
 const mockCopyOwnerDiagnosticLogs = vi.mocked(copyOwnerDiagnosticLogs);
@@ -181,6 +183,7 @@ describe('DatabaseSyncService', () => {
       it('invokes the copy on a non-dry sync with both clients and surfaces the outcome', async () => {
         mockCopyOwnerDiagnosticLogs.mockResolvedValue({
           copied: 2,
+          updated: 0,
           failed: 0,
           infoLines: ['owner prompt-log copy: 2 row(s) copied to dev'],
         });
@@ -189,7 +192,7 @@ describe('DatabaseSyncService', () => {
 
         expect(mockCopyOwnerDiagnosticLogs).toHaveBeenCalledTimes(1);
         expect(mockCopyOwnerDiagnosticLogs).toHaveBeenCalledWith(prodClient, devClient);
-        expect(result.ownerLogCopy).toEqual({ copied: 2, failed: 0 });
+        expect(result.ownerLogCopy).toEqual({ copied: 2, updated: 0, failed: 0 });
         expect(result.info).toContain('owner prompt-log copy: 2 row(s) copied to dev');
       });
 

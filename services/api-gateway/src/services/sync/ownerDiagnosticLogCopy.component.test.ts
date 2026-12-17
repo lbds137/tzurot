@@ -65,8 +65,11 @@ interface DiagnosticLogRow {
   data: unknown;
 }
 
-/** A row created inside the retention window (fixed naive literal, today). */
-const IN_WINDOW_CREATED_AT = '2026-12-17T10:30:00.123';
+/** A row created one hour ago, computed at runtime so the fixture never
+ * self-expires past the retention window (a fixed literal goes out-of-window
+ * seven days after it was written). Still a naive timestamp string, still
+ * exercising the non-UTC session handling. */
+const IN_WINDOW_CREATED_AT = new Date(Date.now() - 60 * 60 * 1000).toISOString().slice(0, 23);
 
 /** A naive literal older than the retention constant, computed at runtime so
  * the window case survives the constant changing. */
@@ -240,6 +243,9 @@ describe('copyOwnerDiagnosticLogs (component, real PGLite both sides)', () => {
 
     const second = await copyOwnerDiagnosticLogs(prodClient, devClient);
     expect(second.copied).toBe(0);
+    // The guard skipped every row (affected 0 through the real adapter):
+    // a no-op re-copy counts as neither copied nor updated.
+    expect(second.updated).toBe(0);
     expect(second.failed).toBe(0);
   });
 
@@ -314,5 +320,67 @@ describe('copyOwnerDiagnosticLogs (component, real PGLite both sides)', () => {
         (fields as { constraint?: string }).constraint === 'llm_diagnostic_logs_request_id_key'
     );
     expect(classifiedWarn).toBeDefined();
+  });
+
+  it('at the window boundary copies exactly the inside row (now - 167h) and skips the outside one (now - 169h)', async () => {
+    // Computed from Date.now() the same way as the fixtures, so the case
+    // stays straddling the 168h retention bound however late it runs.
+    const justInside = new Date(Date.now() - 167 * 60 * 60 * 1000).toISOString().slice(0, 23);
+    const justOutside = new Date(Date.now() - 169 * 60 * 60 * 1000).toISOString().slice(0, 23);
+    await seedRow(prodClient, {
+      id: 'aaaaaaaa-0000-4000-8000-000000000106',
+      requestId: 'req-window-in-1',
+      createdAt: justInside,
+      userId: OWNER_ID,
+    });
+    await seedRow(prodClient, {
+      id: 'aaaaaaaa-0000-4000-8000-000000000107',
+      requestId: 'req-window-out-1',
+      createdAt: justOutside,
+      userId: OWNER_ID,
+    });
+
+    const outcome = await copyOwnerDiagnosticLogs(prodClient, devClient);
+
+    expect(outcome.copied).toBe(1);
+    expect(outcome.updated).toBe(0);
+    // failed 1 is the collision fixture from the previous test recurring by
+    // design ("row skipped every sync until the conflicting dev row is
+    // removed") — it is not this case's row.
+    expect(outcome.failed).toBe(1);
+    expect(await fetchRowCount(devClient, 'aaaaaaaa-0000-4000-8000-000000000106')).toBe(1);
+    expect(await fetchRowCount(devClient, 'aaaaaaaa-0000-4000-8000-000000000107')).toBe(0);
+  });
+
+  it('keyset-paginates across the 50-row batch boundary under a non-UTC session: 51 rows all land with ids intact', async () => {
+    // 51 tiny synthetic rows just inside the window forces a second read
+    // whose keyset cursor crosses the BATCH_SIZE=50 boundary; rows are tiny
+    // (the ~260 KB figure is prod reality, not schema-required) and carry no
+    // conversation content.
+    const ids = Array.from(
+      { length: 51 },
+      (_, i) => `aaaaaaaa-0000-4000-8000-${String(300 + i).padStart(12, '0')}`
+    );
+    const base = Date.now() - 2 * 60 * 60 * 1000;
+    for (let i = 0; i < ids.length; i += 1) {
+      await seedRow(prodClient, {
+        id: ids[i],
+        requestId: `req-keyset-${i + 1}`,
+        createdAt: new Date(base + i * 1000).toISOString().slice(0, 23),
+        userId: OWNER_ID,
+      });
+    }
+
+    const outcome = await copyOwnerDiagnosticLogs(prodClient, devClient);
+
+    // The earlier tests' in-window rows are already on dev (guard-skipped) or
+    // the recurring collision fixture (failed 1); the 51 new rows are the
+    // only copies.
+    expect(outcome.copied).toBe(51);
+    expect(outcome.updated).toBe(0);
+    expect(outcome.failed).toBe(1);
+    for (const id of ids) {
+      expect(await fetchRowCount(devClient, id)).toBe(1);
+    }
   });
 });

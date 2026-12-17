@@ -64,7 +64,7 @@ export interface SyncResult {
   deletions?: DeletionDetail[];
   deletionsTruncated?: boolean;
   /** One-way owner prompt-log copy result (non-dry syncs only). */
-  ownerLogCopy?: { copied: number; failed: number };
+  ownerLogCopy?: { copied: number; updated: number; failed: number };
 }
 
 export function sumSyncCounters(stats: Record<string, TableStats>): Required<TableStats> {
@@ -155,14 +155,25 @@ export function buildSyncSummary(
   }
 
   // Quiet unless there is news: within the 7-day window almost every sync
-  // re-reads rows dev already holds, so a plain "0 copied" line would render
-  // nightly. Failures always surface (failed > 0).
+  // re-reads rows dev already holds (guard-skipped, so copied/updated/failed
+  // all stay 0), so a plain "0 copied" line would render nightly. No zero
+  // segment renders.
+  const ownerLogCopy = result.ownerLogCopy;
   if (
-    result.ownerLogCopy !== undefined &&
-    (result.ownerLogCopy.copied > 0 || result.ownerLogCopy.failed > 0)
+    ownerLogCopy !== undefined &&
+    ownerLogCopy.copied + ownerLogCopy.updated + ownerLogCopy.failed > 0
   ) {
-    const failed = result.ownerLogCopy.failed > 0 ? ` · ${result.ownerLogCopy.failed} failed` : '';
-    lines.push(`**Owner prompt logs**: ${result.ownerLogCopy.copied} copied to dev${failed}`);
+    const parts: string[] = [];
+    if (ownerLogCopy.copied > 0) {
+      parts.push(`${ownerLogCopy.copied} copied to dev`);
+    }
+    if (ownerLogCopy.updated > 0) {
+      parts.push(`${ownerLogCopy.updated} updated`);
+    }
+    if (ownerLogCopy.failed > 0) {
+      parts.push(`${ownerLogCopy.failed} failed`);
+    }
+    lines.push(`**Owner prompt logs**: ${parts.join(' · ')}`);
   }
 
   const warningCount = result.warnings?.length ?? 0;
