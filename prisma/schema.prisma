@@ -1190,7 +1190,7 @@ model JobResult {
 /// NOTE: Uses @default(uuid()) instead of deterministic UUIDs since this is
 /// debug data that doesn't sync between environments.
 model LlmDiagnosticLog {
-  /// Auto-generated UUID (ephemeral data, no sync needed)
+  /// Auto-generated UUID (ephemeral data; excluded from bidirectional sync — the owner's rows copy one-way to dev after each successful non-dry sync)
   id        String   @id @default(uuid()) @db.Uuid
   createdAt DateTime @default(now()) @map("created_at")
 

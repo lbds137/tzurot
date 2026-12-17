@@ -66,6 +66,7 @@ import {
   compareTimestamps,
   upsertRow,
 } from './sync/SyncUpsertBuilder.js';
+import { copyOwnerDiagnosticLogs } from './sync/ownerDiagnosticLogCopy.js';
 
 const logger = createLogger('db-sync');
 
@@ -118,6 +119,9 @@ interface SyncResult {
   deletions: DeletionDetail[];
   /** True when `deletions` was capped at DELETION_DETAIL_CAP rows. */
   deletionsTruncated: boolean;
+  /** One-way owner prompt-log copy result (non-dry runs only; present even
+   * when the copy ran over zero rows). */
+  ownerLogCopy?: { copied: number; failed: number };
 }
 
 interface SyncOptions {
@@ -191,6 +195,7 @@ export class DatabaseSyncService {
       > = {};
       const warnings: string[] = [...configValidation.warnings, ...triggerWarnings];
       const info: string[] = [...configValidation.info];
+      let ownerLogCopy: { copied: number; failed: number } | undefined;
 
       // Generalized deletion ledger (union of both sides, latest wins): a row
       // present on only one side whose tombstone is NEWER than the row gets
@@ -280,6 +285,18 @@ export class DatabaseSyncService {
             'sync_tombstones: pruning skipped this run — delete propagation had failures; tombstones retained until a clean pass'
           );
         }
+        // One-way owner prompt-log copy (prod → dev) after the sync itself
+        // succeeded. Fail-soft: a copy failure warns and never fails the sync.
+        try {
+          const outcome = await copyOwnerDiagnosticLogs(this.prodClient, this.devClient);
+          info.push(...outcome.infoLines);
+          ownerLogCopy = { copied: outcome.copied, failed: outcome.failed };
+        } catch (error) {
+          const message =
+            'owner prompt-log copy failed — error logged; the copy retries on the next sync';
+          logger.warn({ err: error }, message);
+          warnings.push(message);
+        }
       }
 
       logger.info({ stats }, 'Sync complete');
@@ -288,7 +305,7 @@ export class DatabaseSyncService {
         devBoundDeletes,
         prodBoundDeletes
       );
-      return { schemaVersion, stats, warnings, info, deletions, deletionsTruncated };
+      return { schemaVersion, stats, warnings, info, deletions, deletionsTruncated, ownerLogCopy };
     } finally {
       await this.devClient.$disconnect();
       await this.prodClient.$disconnect();
