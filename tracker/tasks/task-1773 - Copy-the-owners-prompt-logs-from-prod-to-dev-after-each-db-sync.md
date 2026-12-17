@@ -1,11 +1,10 @@
 ---
 id: TASK-1773
 title: Copy the owner's prompt logs from prod to dev after each db-sync
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-17T12:41:42Z'
-updated_date: '2026-12-17T15:51:27Z'
+updated_date: '2026-12-17T19:39:11Z'
 labels:
   - area:db
   - size:M
@@ -35,6 +34,6 @@ What: a separate one-way copy, prod to dev, run after a successful non-dry db-sy
 Acceptance: tests show that only owner rows inside the window are copied, a second run copies nothing, a dev-only row never reaches prod, a dry run writes nothing, and a copy failure leaves the main sync successful. After it is on dev, /admin db-sync from the dev bot brings the owner's recent prod rows into dev.
 <!-- SECTION:DESCRIPTION:END -->
 
-Progress: implemented 2026-12-17 (commit 8397820dc, 10 claim→canary pairs red-under-mutation, cloud suite green on the exact tree); PR #2949 open, CI + claude-review pending — merge and ship closes this task.
+Progress: SHIPPED — PR #2949 merged (rebase onto develop as 2ce918815, 2026-12-17) after 3 review rounds, VERDICT PASS on fda94ceb6, automerge fired with every check green. Round-3 PASS-review lows carried in docs/local/next-pr-lows.md (#2949 entry). TASK-1772 slice 1 unblocked: dev receives the owner's rows on the next non-dry sync.
 
 Data-scope note (review round 1, finding 5 — considered and accepted): the owner's copied rows embed the full assembled prompt, which includes other channel participants' messages, so dev now holds a second copy of that context; a prod-side erasure for a different user (AccountEraserService / retention purge) does not reach these dev-side copies — they expire only on dev's 7-day diagnostic cleanup clock, the same window prod's originals live in, so dev never holds more than prod does. Accepted when the copy shipped; the module header records it for future data-rights audits.
