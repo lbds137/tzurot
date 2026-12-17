@@ -147,6 +147,25 @@ describe('copyOwnerDiagnosticLogs', () => {
     // id and created_at are never in the update set
     expect(secondQuery).not.toContain('id = EXCLUDED.id');
     expect(secondQuery).not.toContain('created_at = EXCLUDED.created_at');
+    // No-op rewrites are skipped: the DO UPDATE carries a row-wise
+    // IS DISTINCT FROM guard over every updated column (all 11, both sides)
+    const UPDATED_COLUMNS = [
+      'request_id',
+      'trigger_message_id',
+      'response_message_ids',
+      'personality_id',
+      'user_id',
+      'guild_id',
+      'channel_id',
+      'model',
+      'provider',
+      'duration_ms',
+      'data',
+    ] as const;
+    const existingRow = UPDATED_COLUMNS.map(c => `llm_diagnostic_logs.${c}`).join(', ');
+    const excludedRow = UPDATED_COLUMNS.map(c => `EXCLUDED.${c}`).join(', ');
+    expect(secondQuery).toContain(`IS DISTINCT FROM`);
+    expect(secondQuery).toContain(`WHERE (${existingRow}) IS DISTINCT FROM (${excludedRow})`);
   });
 
   it('never writes to the prod client', async () => {
@@ -201,10 +220,22 @@ describe('copyOwnerDiagnosticLogs', () => {
 
     const outcome = await copy();
 
-    expect(outcome.copied).toBe(2);
+    expect(outcome.copied).toBe(1);
     expect(outcome.failed).toBe(1);
-    expect(outcome.infoLines).toEqual(['owner prompt-log copy: 2 row(s) copied to dev, 1 failed']);
+    expect(outcome.infoLines).toEqual(['owner prompt-log copy: 1 row(s) copied to dev, 1 failed']);
     expect(devClient.$executeRawUnsafe).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not count a failed new-row upsert as copied (copied counts successful upserts)', async () => {
+    prodClient.$queryRawUnsafe.mockResolvedValue([makeRow()]);
+    devClient.$executeRawUnsafe.mockRejectedValueOnce(new Error('dev write rejected'));
+
+    const outcome = await copy();
+
+    expect(outcome.copied).toBe(0);
+    expect(outcome.failed).toBe(1);
+    expect(outcome.infoLines).toEqual(['owner prompt-log copy: 0 row(s) copied to dev, 1 failed']);
+    expect(devClient.$executeRawUnsafe).toHaveBeenCalledTimes(1);
   });
 
   it('propagates a read failure to the caller (the sync converts it to a warning)', async () => {

@@ -17,6 +17,12 @@
  * them to cross. The retention window is the same constant ai-worker's
  * cleanup job prunes with, so the copy covers everything prod still holds
  * and dev's own hourly cleanup expires the copies on the same clock.
+ *
+ * Data scope: the copied rows embed the full assembled prompt, which includes
+ * other participants' messages; an erasure for a different user does not
+ * reach these dev-side copies — they expire only on dev's own cleanup clock,
+ * the same retention window prod's rows expire on. Accepted when the copy
+ * shipped; the rationale lives on the tracker task.
  */
 
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
@@ -71,6 +77,61 @@ const NON_UPDATED_COLUMNS: readonly DiagnosticLogColumn[] = ['id', 'created_at']
 
 /** Rows are ~260 KB; 50 per batch bounds a read at ~13 MB. */
 const BATCH_SIZE = 50;
+
+/** The dev-side unique index a colliding request_id violates (schema-pinned). */
+const REQUEST_ID_UNIQUE_CONSTRAINT = 'llm_diagnostic_logs_request_id_key';
+
+/**
+ * One per-row failure: a request_id collision gets a dedicated warn naming
+ * the constraint (the row recurs every sync until the conflicting dev row is
+ * removed); every other error keeps the generic warn. Never logs row content.
+ */
+function logUpsertFailure(rowId: string, error: unknown): void {
+  const collisionConstraint = requestIdCollisionConstraint(error);
+  if (collisionConstraint !== undefined) {
+    logger.warn(
+      { rowId, constraint: collisionConstraint },
+      'Owner diagnostic-log row request_id collision on dev — row skipped every sync until the conflicting dev row is removed'
+    );
+  } else {
+    logger.warn({ err: error, rowId }, 'Owner diagnostic-log row upsert failed');
+  }
+}
+
+/**
+ * The name of the constraint a request_id collision violated, or undefined
+ * when the error is anything else. A bare PG error carries the code and the
+ * constraint name at the top level; through a Prisma driver adapter the same
+ * violation surfaces as `meta.driverAdapterError.cause` — `originalCode` plus
+ * a constraint named by index (pg adapter) or by fields (pglite adapter, where
+ * the name is then inferred: this table's only unique index on request_id is
+ * the request_id key).
+ */
+function requestIdCollisionConstraint(error: unknown): string | undefined {
+  const direct = error as { code?: unknown; constraint?: unknown } | null;
+  if (direct?.code === '23505' && direct.constraint === REQUEST_ID_UNIQUE_CONSTRAINT) {
+    return REQUEST_ID_UNIQUE_CONSTRAINT;
+  }
+  const cause = (
+    error as {
+      meta?: {
+        driverAdapterError?: {
+          cause?: { originalCode?: unknown; constraint?: { index?: unknown; fields?: unknown } };
+        };
+      };
+    } | null
+  )?.meta?.driverAdapterError?.cause;
+  if (cause?.originalCode !== '23505') {
+    return undefined;
+  }
+  if (cause.constraint?.index === REQUEST_ID_UNIQUE_CONSTRAINT) {
+    return REQUEST_ID_UNIQUE_CONSTRAINT;
+  }
+  if (Array.isArray(cause.constraint?.fields) && cause.constraint.fields.includes('request_id')) {
+    return REQUEST_ID_UNIQUE_CONSTRAINT;
+  }
+  return undefined;
+}
 
 /** One prod `llm_diagnostic_logs` row, as the raw read returns it. */
 interface DiagnosticLogRow {
@@ -133,13 +194,15 @@ export async function copyOwnerDiagnosticLogs(
       devClient,
       batch.map(row => row.id)
     );
-    copied += batch.filter(row => !existingIds.has(row.id)).length;
     for (const row of batch) {
       try {
         await upsertOwnerLogRow(devClient, row);
+        if (!existingIds.has(row.id)) {
+          copied += 1;
+        }
       } catch (error) {
         failed += 1;
-        logger.warn({ err: error, rowId: row.id }, 'Owner diagnostic-log row upsert failed');
+        logUpsertFailure(row.id, error);
       }
     }
     const last = batch[batch.length - 1];
@@ -194,20 +257,25 @@ async function fetchExistingDevIds(devClient: PrismaClient, ids: string[]): Prom
 
 /**
  * Upsert one row by id on dev. The DO UPDATE carries patched values across
- * on re-copy (response_message_ids is patched on prod after the first copy);
- * id and created_at are never updated.
+ * on re-copy (response_message_ids is patched on prod after the first copy),
+ * guarded by a row-wise IS DISTINCT FROM comparison over every updated
+ * column, so a byte-identical re-copy skips the rewrite while NULLs compare
+ * correctly and any real change still arrives; id and created_at are never
+ * updated.
  */
 async function upsertOwnerLogRow(devClient: PrismaClient, row: DiagnosticLogRow): Promise<void> {
   const values = COLUMNS.map(column => row[column]);
   const placeholders = COLUMNS.map((column, i) => `$${i + 1}${COLUMN_CASTS[column]}`).join(', ');
-  const updateSet = COLUMNS.filter(column => !NON_UPDATED_COLUMNS.includes(column))
-    .map(column => `${column} = EXCLUDED.${column}`)
-    .join(', ');
+  const updatedColumns = COLUMNS.filter(column => !NON_UPDATED_COLUMNS.includes(column));
+  const updateSet = updatedColumns.map(column => `${column} = EXCLUDED.${column}`).join(', ');
+  const rowValues = (qualifier: string): string =>
+    updatedColumns.map(column => `${qualifier}.${column}`).join(', ');
   await devClient.$executeRawUnsafe(
     `INSERT INTO ${TABLE} (${COLUMNS.join(', ')})
      VALUES (${placeholders})
      ON CONFLICT (id)
-     DO UPDATE SET ${updateSet}`,
+     DO UPDATE SET ${updateSet}
+     WHERE (${rowValues(TABLE)}) IS DISTINCT FROM (${rowValues('EXCLUDED')})`,
     ...values
   );
 }
