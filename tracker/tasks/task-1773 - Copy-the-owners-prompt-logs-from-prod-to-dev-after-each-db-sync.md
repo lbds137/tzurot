@@ -34,3 +34,5 @@ What: a separate one-way copy, prod to dev, run after a successful non-dry db-sy
 
 Acceptance: tests show that only owner rows inside the window are copied, a second run copies nothing, a dev-only row never reaches prod, a dry run writes nothing, and a copy failure leaves the main sync successful. After it is on dev, /admin db-sync from the dev bot brings the owner's recent prod rows into dev.
 <!-- SECTION:DESCRIPTION:END -->
+
+Progress: implemented 2026-12-17 (commit 8397820dc, 10 claim→canary pairs red-under-mutation, cloud suite green on the exact tree); PR #2949 open, CI + claude-review pending — merge and ship closes this task.

@@ -1,8 +1,8 @@
 # Current
 
-> **NEXT (2026-12-14)**: beta.259 SHIPPED (#2944, tag `v3.0.0-beta.259` latest). Tzurot PARKED after it (Lila 12-14: slot to Seyag). Waiting on Lila: TASK-1400 blind packet; the smoke items below.
+> **NEXT (2026-12-17)**: UN-PARKED (Lila AUQ). Order: TASK-1773 — **PR #2949 open, CI + review pending** (prompt-log copy); then TASK-1772 slice 1 (prompt replay, dev DB); then TASK-1686 (timezone ruling). Waiting on Lila: TASK-1400 blind packet; the smoke items below.
 
-> **Version**: v3.0.0-beta.259 — "free-route stream observability + error classification" — SHIPPED 2026-12-14 10:20 EST (PR 2944; 24 PRs, 14 runtime; no prisma migration). **Previous**: v3.0.0-beta.258 — SHIPPED 2026-12-13 15:26 EST (PR 2918); earlier versions: the git tags.
+> **Version**: v3.0.0-beta.259 — "free-route stream observability + error classification" — SHIPPED 2026-12-14 10:20 EST (PR 2944; 24 PRs, 14 runtime; no prisma migration). Earlier versions: the git tags.
 
 ## 🧪 beta.259 smoke + watch (shipped 2026-12-14 10:20 EST, PR 2944)
 
