@@ -24,5 +24,7 @@ Scope: (1) add Deferred and Ruled Out to backlog.config.yml; (2) teach backlogLi
 
 Name: Deferred is the recommendation (Deck Platform and Seyag already read it; fleet forms above); Lila has not ruled on the name — confirm before the migration lands.
 
+TRIGGER RULING (Lila 2026-12-17, relayed by Deck): every Deferred task needs a CHECKABLE trigger — `after:YYYY-MM-DD` or `upstream:OWNER/REPO#N closed`; `event:TEXT` alone never qualifies, it only rides alongside one of the two checkable forms. Dates are the default until deck-platform TASK-935 ships (aada2e8e, adds `task:<repo>:TASK-N done` + `touches:<repo>:<path>` triggers and flags event-only ones). TASK-598's 2027-02-01 date fits the rule; TASK-937's planned event trigger ("next time the appendConcreteTerminal branch fires") needs a date added when it migrates. The migration step above inherits this: a state:observable task with no checkable trigger gets one minted (usually a date) before it moves, not left as event-only prose.
+
 Search note: task list + doc search for the status work found no owning entry (doc-68 is the idea doc; TASK-1538 mentions doc-68 but does not own step 1). Owning doc: doc-68.
 <!-- SECTION:DESCRIPTION:END -->
