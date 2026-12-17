@@ -1187,8 +1187,11 @@ model JobResult {
 
 /// "Flight recorder" for LLM requests - captures full pipeline data for debugging.
 /// Ephemeral: auto-deleted after 7 days via BullMQ cleanup job (CleanupDiagnosticLogs.ts, DIAGNOSTIC_LOG_RETENTION_HOURS in common-types constants/diagnostics.ts).
-/// NOTE: Uses @default(uuid()) instead of deterministic UUIDs since this is
-/// debug data that doesn't sync between environments.
+/// Sync: the table stays out of the bidirectional LWW sync (EXCLUDED_TABLES in
+/// syncTables.ts); the owner's rows inside the retention window copy one-way
+/// prod → dev after each successful non-dry sync (ownerDiagnosticLogCopy.ts).
+/// NOTE: Uses @default(uuid()) instead of deterministic UUIDs since these rows
+/// stay out of the bidirectional sync.
 model LlmDiagnosticLog {
   /// Auto-generated UUID (ephemeral data; excluded from bidirectional sync — the owner's rows copy one-way to dev after each successful non-dry sync)
   id        String   @id @default(uuid()) @db.Uuid
