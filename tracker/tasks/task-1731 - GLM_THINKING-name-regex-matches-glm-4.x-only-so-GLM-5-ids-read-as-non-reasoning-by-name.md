@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T17:39:41Z'
+updated_date: '2026-12-17T20:10:00Z'
 labels:
   - area:ai-worker
   - size:S
@@ -22,3 +23,10 @@ Why: reasoningModelUtils.ts GLM_THINKING is /glm-4\.[5-9]|glm-4\.[1-9][0-9]/i, w
 What: extend GLM_THINKING to glm-5 (one shape shared with modelCapabilityPatterns if practical) and add a detectReasoningModelType test for glm-5.3-flash and z-ai/glm-5.4.
 Acceptance: isReasoningModel returns true for GLM 5 ids; test red on the old regex.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Review leftovers that belong to this task (read against the code 2026-12-17, still open then):
+- L003.1 reasoning model detection: Confirm the two reasoning pattern sets agree, or add a note that the catalog answer is authoritative by design. [ModelCapabilityChecker.ts:127 resolves supportsReasoning from the catalog with buildFallbackCapabilities (:168) using hasReasoningSupportFallback (modelCapabilityPatterns.ts:143), while reasoningModelUtils.ts:130 ...]
+<!-- SECTION:NOTES:END -->

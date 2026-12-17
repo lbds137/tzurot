@@ -7,7 +7,7 @@ status: To Do
 assignee:
   - tzurot
 created_date: '2026-12-14T04:31:23Z'
-updated_date: '2026-12-15T15:22:11Z'
+updated_date: '2026-12-17T20:11:00Z'
 labels:
   - area:ai-worker
   - size:L
@@ -46,4 +46,9 @@ Probe 2026-12-14 (openrouter/free, 6000 max_tokens long-story prompt, Node fetch
 - Probe 2 (2026-12-14 ~01:45, streamed, include_usage, openrouter/free routed to recursive/flint-v1.1:free): first reasoning delta 5.3 s, first content 63.5 s, max gap between progress events 21.8 s, [DONE] 67.4 s; reasoning arrives as delta.reasoning plus delta.reasoning_details fragments ({type reasoning.text, text, format, index}) merged by index; the usage chunk is the last data chunk, with non-empty choices. A 4xx (404 guardrail, 429) to a stream:true request comes back application/json. Confirms reasoning must count as progress: a content-only watchdog at 60 s would have cut this healthy call. Release 1 design: lazy synthesized body (fetch resolves at headers; abort stays a body-read error); free-route scope includes vision and background calls.
 
 12-15 Deck (fleet CLAIM-STALE): set back to To Do while Tzurot is parked; waiting on event: a week of beta.259 free-route stream logs (~12-21), then release 2 (per roles/tzurot.md).
+
+Review leftovers that belong to this task (read against the code 2026-12-17, still open then):
+- L020.1 body timing fetch: Assert the 'body received' line after release() in the headers-before-body test, and enumerate the logger mock exports. [bodyTimingFetch.test.ts:137-169 headers test ends after release()+settle() without asserting the body line landed; the logger mock at :21-31 spreads actual — sibling OpenRouterFetch.test.ts:37-45 spreads actual too]
+- L022.1 body timing fetch: When writing the threshold rationale, state that whitespace-only deltas are excluded from progress (a \n-keepalive stream reads as silent). [openRouterStreamReassembly.ts:326-328 gates recordProgress() on assembler.add's delta; no threshold-rationale comment exists yet — the cut is TASK-1760's open remaining work]
+- L024.1 body timing fetch: Add an onRelease (enqueue vs error) variant of gatedResponse() and use it in the body-read-fails test. [bodyTimingFetch.test.ts:186-203 'body read fails' test still builds the gated erroring stream inline; gatedResponse (:43-56) has a single fixed shape with no onRelease variant]
 <!-- SECTION:NOTES:END -->
