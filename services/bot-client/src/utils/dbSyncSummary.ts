@@ -158,6 +158,12 @@ export function buildSyncSummary(
   // re-reads rows dev already holds (guard-skipped, so copied/updated/failed
   // all stay 0), so a plain "0 copied" line would render nightly. No zero
   // segment renders.
+  //
+  // Twin rendering of the same counts lives in the gateway's info line
+  // (services/api-gateway/src/services/sync/ownerDiagnosticLogCopy.ts,
+  // buildCopyInfoLine): wording ("copied to dev" vs "row(s) copied to dev")
+  // and separator (" · " vs ", ") diverge on purpose — presentation intent —
+  // so the copies stay separate; each is pinned by its own tests.
   const ownerLogCopy = result.ownerLogCopy;
   if (
     ownerLogCopy !== undefined &&
