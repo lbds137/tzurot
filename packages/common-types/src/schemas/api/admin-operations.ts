@@ -58,6 +58,13 @@ export const DbSyncResponseSchema = z.object({
     .default([]),
   /** True when the gateway capped `deletions` (response-size backstop). */
   deletionsTruncated: z.boolean().default(false),
+  /** One-way owner prompt-log copy result, non-dry syncs only. `ownerLogCopy`
+   * is declared here or Zod strip-mode silently drops it from the parsed
+   * response — the exact class the strip-pin tests exist for. Optional so a
+   * dry run (and a response from a not-yet-redeployed gateway) still parses. */
+  ownerLogCopy: z
+    .object({ copied: z.number(), updated: z.number(), failed: z.number() })
+    .optional(),
 });
 
 /**

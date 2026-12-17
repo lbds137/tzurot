@@ -11,6 +11,10 @@
  * the copy in its own fail-soft try/catch — a copy failure warns and never
  * fails or rolls back the sync that triggered it.
  *
+ * An id-first read (ids + response_message_ids first, full data only for rows
+ * dev lacks) was declined at the shipped volume — ~132 owner rows per 7-day
+ * window, measured; revisit past ~1000 rows in-window.
+ *
  * `llm_diagnostic_logs` is excluded from the bidirectional sync tables
  * (EXCLUDED_TABLES in syncTables.ts) because these rows are ephemeral,
  * environment-scoped debug data; this module is the only sanctioned path for
@@ -163,7 +167,13 @@ export interface OwnerLogCopyOutcome {
 
 /** The sync-response info line for one copy run, or undefined when nothing
  * happened (a nightly sync over rows dev already holds stays silent). No
- * zero segment renders: each count appears only when > 0. */
+ * zero segment renders: each count appears only when > 0.
+ *
+ * Twin rendering of the same counts lives in the bot-client summary
+ * (services/bot-client/src/utils/dbSyncSummary.ts, the "Owner prompt logs"
+ * line): the wording ("row(s) copied to dev" vs "copied to dev") and the
+ * separator (", " vs " · ") diverge on purpose — presentation intent — so
+ * the copies stay separate; each is pinned by its own tests. */
 function buildCopyInfoLine(copied: number, updated: number, failed: number): string | undefined {
   if (copied + updated + failed === 0) {
     return undefined;
