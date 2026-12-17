@@ -22,6 +22,16 @@ Lila, 2026-09-30 ~22:5x EDT (logged verbatim in intent): when we build the Tzuro
 4. Moderation surface: does deleting on one side delete on the other (and who may)?
 5. Config shape: which pairs of channels are bound, per-guild opt-in, and how it interacts with channel_settings.
 
+## Update 2026-12-17 (owner input via Chats, relayed by Deck)
+
+Still an Idea — not scheduled; this records the owner's new input for the eventual design pass.
+
+- **Long-term shape**: a first-party Tzurot feature — Tzurot running natively on either platform (Discord or Machloket), with the bridge/mirror as a product surface, not just a sync utility.
+- **Scope widens from bound channel pairs to whole-server mirroring**: a copy of a community server on the second platform, trickle-synced autonomously; direction is mostly Discord → Machloket. The open questions reshape accordingly (per-guild whole-server opt-in replaces channel-pair binding; history backfill joins the scope).
+- **Motivation: resilience** — the server's history survives loss of the Discord side.
+- **Design notes**: re-upload attachments rather than copying CDN links (they expire); the Discord bot needs the Message Content intent; members get a notice before their messages are mirrored to the other platform.
+- **Prior art**: the Discord <-> Stoat bridges already named above; possibly Fluxer.
+
 ## Disposition
 
 Idea — not scheduled. Promotes when the bridge work starts for real (post-M5 pilot decision is Lila's) or on an explicit pull.
