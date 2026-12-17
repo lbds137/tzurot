@@ -28,7 +28,7 @@ export const extractedFactSchema = z.object({
 });
 
 export const extractionResponseSchema = z.object({
-  facts: z.array(extractedFactSchema).max(10),
+  facts: z.array(extractedFactSchema).max(20),
 });
 
 export type ExtractedFact = z.infer<typeof extractedFactSchema>;
@@ -69,6 +69,7 @@ Extract NEW durable facts from the excerpts. Rules:
 - A DURABLE fact is atomic, self-contained, third-person, and would still be true and worth knowing months from now: names, relationships, occupation, location, preferences, allergies, lasting decisions, stable world/canon details, and commitments the assistant made to the user.
 - Name the fact's subject exactly as shown in the excerpts ("Alice lives in Denver", "{user} is a pastor" — keep a literal "{user}" placeholder verbatim). NEVER write "the user" or "the speaker" as a subject: facts are read back in later conversations with multiple people present, where "the user" no longer identifies anyone.
 - ONE fact per statement. If a sentence carries two facts ("has a severe peanut allergy AND learned it in childhood", "fears water AND survived a shipwreck"), split it into separate statements — do not join them with "and".
+- Return at most 10 facts per batch — the most salient ones. If the excerpts carry more candidates than that, keep the 10 that matter most for long-term memory and drop the rest.
 - Apply the durability test — "will this still be true and relevant in six months?" If no, do NOT extract it. In particular, do NOT extract:
   - transient states: current mood, tiredness, hunger, an illness or headache today
   - time-bound plans or upcoming events: a trip next week, a deadline tomorrow, tonight's dinner, an appointment

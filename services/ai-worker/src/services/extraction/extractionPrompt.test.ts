@@ -46,9 +46,19 @@ describe('extractionResponseSchema', () => {
     ).toBe(false);
   });
 
-  it('rejects a fact-bomb (more than 10 facts per batch)', () => {
-    const res = { facts: Array.from({ length: 11 }, () => validFact) };
-    expect(extractionResponseSchema.safeParse(res).success).toBe(false);
+  /** Build an N-fact response payload (schema-cap boundary fixtures: 11 parses, 21 fails). */
+  const facts = (n: number): (typeof validFact)[] => Array.from({ length: n }, () => validFact);
+
+  it('accepts 11 facts (schema backstop raised above the prompt cap of 10)', () => {
+    expect(extractionResponseSchema.safeParse({ facts: facts(11) }).success).toBe(true);
+  });
+
+  it('rejects a fact-bomb (more than 20 facts per batch, with a too_big issue)', () => {
+    const parsed = extractionResponseSchema.safeParse({ facts: facts(21) });
+    expect(parsed.success).toBe(false);
+    if (!parsed.success) {
+      expect(parsed.error.issues.some(issue => issue.code === 'too_big')).toBe(true);
+    }
   });
 });
 
@@ -83,6 +93,11 @@ describe('buildExtractionPrompt', () => {
   it('handles the empty known-facts case', () => {
     const prompt = buildExtractionPrompt(episodes, [], false);
     expect(prompt).toContain('(none known yet)');
+  });
+
+  it('states the 10-fact cap so an oversized candidate window keeps the most salient facts', () => {
+    const prompt = buildExtractionPrompt(episodes, [], false);
+    expect(prompt).toContain('at most 10');
   });
 
   it('includes the episode text and switches instruction by fiction scope', () => {
