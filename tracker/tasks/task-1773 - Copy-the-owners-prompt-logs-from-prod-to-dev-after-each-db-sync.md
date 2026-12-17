@@ -36,3 +36,5 @@ Acceptance: tests show that only owner rows inside the window are copied, a seco
 <!-- SECTION:DESCRIPTION:END -->
 
 Progress: implemented 2026-12-17 (commit 8397820dc, 10 claim→canary pairs red-under-mutation, cloud suite green on the exact tree); PR #2949 open, CI + claude-review pending — merge and ship closes this task.
+
+Data-scope note (review round 1, finding 5 — considered and accepted): the owner's copied rows embed the full assembled prompt, which includes other channel participants' messages, so dev now holds a second copy of that context; a prod-side erasure for a different user (AccountEraserService / retention purge) does not reach these dev-side copies — they expire only on dev's 7-day diagnostic cleanup clock, the same window prod's originals live in, so dev never holds more than prod does. Accepted when the copy shipped; the module header records it for future data-rights audits.
