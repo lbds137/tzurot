@@ -1,9 +1,11 @@
 ---
 id: TASK-1773
 title: Copy the owner's prompt logs from prod to dev after each db-sync
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-17T12:41:42Z'
+updated_date: '2026-12-17T15:51:27Z'
 labels:
   - area:db
   - size:M
