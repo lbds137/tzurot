@@ -43,6 +43,17 @@ describe('DbSyncResponseSchema', () => {
     }
   });
 
+  it('ownerLogCopy survives the parse (strip-mode pin — the summary embed renders it)', () => {
+    const parsed = DbSyncResponseSchema.safeParse({
+      ...validResponse,
+      ownerLogCopy: { copied: 2, updated: 1, failed: 1 },
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.ownerLogCopy).toEqual({ copied: 2, updated: 1, failed: 1 });
+    }
+  });
+
   it('rejects a deletion entry with an unknown target side', () => {
     const bad = {
       ...validResponse,
