@@ -150,12 +150,68 @@ interface DiagnosticLogRow {
   data: unknown;
 }
 
-/** The copy's result. `failed` counts per-row upsert failures only. */
+/** The copy's result. `failed` counts per-row upsert failures only;
+ * `updated` counts rows whose DO UPDATE wrote (a patched re-copy) — a
+ * guard-skipped no-op re-copy counts as neither copied nor updated. */
 export interface OwnerLogCopyOutcome {
   copied: number;
+  updated: number;
   failed: number;
   /** INFO lines for the sync response — counts only, never row content. */
   infoLines: string[];
+}
+
+/** The sync-response info line for one copy run, or undefined when nothing
+ * happened (a nightly sync over rows dev already holds stays silent). No
+ * zero segment renders: each count appears only when > 0. */
+function buildCopyInfoLine(copied: number, updated: number, failed: number): string | undefined {
+  if (copied + updated + failed === 0) {
+    return undefined;
+  }
+  const parts: string[] = [];
+  if (copied > 0) {
+    parts.push(`${copied} row(s) copied to dev`);
+  }
+  if (updated > 0) {
+    parts.push(`${updated} updated`);
+  }
+  if (failed > 0) {
+    parts.push(`${failed} failed`);
+  }
+  return `owner prompt-log copy: ${parts.join(', ')}`;
+}
+
+/** Upsert one batch's rows on dev, tallying copied / updated / failed. A
+ * row the IS DISTINCT FROM guard skipped (affected 0) counts as neither
+ * copied nor updated; a per-row failure is counted and logged, never
+ * propagated to the caller. */
+async function upsertBatch(
+  devClient: PrismaClient,
+  batch: DiagnosticLogRow[],
+  existingIds: Set<string>
+): Promise<{ copied: number; updated: number; failed: number }> {
+  let copied = 0;
+  let updated = 0;
+  let failed = 0;
+  for (const row of batch) {
+    try {
+      const affected = await upsertOwnerLogRow(devClient, row);
+      // affected === 0: the IS DISTINCT FROM guard skipped a byte-identical
+      // re-copy — counts as neither copied nor updated.
+      if (affected === 0) {
+        continue;
+      }
+      if (existingIds.has(row.id)) {
+        updated += 1;
+      } else {
+        copied += 1;
+      }
+    } catch (error) {
+      failed += 1;
+      logUpsertFailure(row.id, error);
+    }
+  }
+  return { copied, updated, failed };
 }
 
 /**
@@ -172,11 +228,12 @@ export async function copyOwnerDiagnosticLogs(
   const ownerId = getConfig().BOT_OWNER_ID;
   if (ownerId === undefined || ownerId.length === 0) {
     infoLines.push('owner prompt-log copy skipped: BOT_OWNER_ID not configured');
-    return { copied: 0, failed: 0, infoLines };
+    return { copied: 0, updated: 0, failed: 0, infoLines };
   }
 
   const windowStart = new Date(Date.now() - DIAGNOSTIC_LOG_RETENTION_HOURS * 60 * 60 * 1000);
   let copied = 0;
+  let updated = 0;
   let failed = 0;
   let cursor: { createdAt: Date; id: string } | undefined;
 
@@ -194,17 +251,10 @@ export async function copyOwnerDiagnosticLogs(
       devClient,
       batch.map(row => row.id)
     );
-    for (const row of batch) {
-      try {
-        await upsertOwnerLogRow(devClient, row);
-        if (!existingIds.has(row.id)) {
-          copied += 1;
-        }
-      } catch (error) {
-        failed += 1;
-        logUpsertFailure(row.id, error);
-      }
-    }
+    const batchTally = await upsertBatch(devClient, batch, existingIds);
+    copied += batchTally.copied;
+    updated += batchTally.updated;
+    failed += batchTally.failed;
     const last = batch[batch.length - 1];
     cursor = { createdAt: last.created_at, id: last.id };
     if (batch.length < BATCH_SIZE) {
@@ -212,10 +262,12 @@ export async function copyOwnerDiagnosticLogs(
     }
   }
 
-  logger.info({ copied, failed }, 'Owner prompt-log copy finished');
-  const failedTail = failed > 0 ? `, ${failed} failed` : '';
-  infoLines.push(`owner prompt-log copy: ${copied} row(s) copied to dev${failedTail}`);
-  return { copied, failed, infoLines };
+  logger.info({ copied, updated, failed }, 'Owner prompt-log copy finished');
+  const infoLine = buildCopyInfoLine(copied, updated, failed);
+  if (infoLine !== undefined) {
+    infoLines.push(infoLine);
+  }
+  return { copied, updated, failed, infoLines };
 }
 
 /**
@@ -255,22 +307,21 @@ async function fetchExistingDevIds(devClient: PrismaClient, ids: string[]): Prom
   return new Set(rows.map(row => row.id));
 }
 
-/**
- * Upsert one row by id on dev. The DO UPDATE carries patched values across
- * on re-copy (response_message_ids is patched on prod after the first copy),
- * guarded by a row-wise IS DISTINCT FROM comparison over every updated
- * column, so a byte-identical re-copy skips the rewrite while NULLs compare
- * correctly and any real change still arrives; id and created_at are never
- * updated.
- */
-async function upsertOwnerLogRow(devClient: PrismaClient, row: DiagnosticLogRow): Promise<void> {
+/** Upsert one row by id on dev, returning the affected-row count: 1 when the
+ * DO UPDATE wrote, 0 when the IS DISTINCT FROM guard skipped, 1 on a fresh
+ * insert. The DO UPDATE carries patched values across on re-copy
+ * (response_message_ids is patched on prod after the first copy), guarded by
+ * a row-wise IS DISTINCT FROM comparison over every updated column, so a
+ * byte-identical re-copy skips the rewrite while NULLs compare correctly and
+ * any real change still arrives; id and created_at are never updated. */
+async function upsertOwnerLogRow(devClient: PrismaClient, row: DiagnosticLogRow): Promise<number> {
   const values = COLUMNS.map(column => row[column]);
   const placeholders = COLUMNS.map((column, i) => `$${i + 1}${COLUMN_CASTS[column]}`).join(', ');
   const updatedColumns = COLUMNS.filter(column => !NON_UPDATED_COLUMNS.includes(column));
   const updateSet = updatedColumns.map(column => `${column} = EXCLUDED.${column}`).join(', ');
   const rowValues = (qualifier: string): string =>
     updatedColumns.map(column => `${qualifier}.${column}`).join(', ');
-  await devClient.$executeRawUnsafe(
+  return devClient.$executeRawUnsafe(
     `INSERT INTO ${TABLE} (${COLUMNS.join(', ')})
      VALUES (${placeholders})
      ON CONFLICT (id)

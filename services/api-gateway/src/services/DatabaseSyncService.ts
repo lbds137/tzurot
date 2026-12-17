@@ -121,7 +121,7 @@ interface SyncResult {
   deletionsTruncated: boolean;
   /** One-way owner prompt-log copy result (non-dry runs only; present even
    * when the copy ran over zero rows). */
-  ownerLogCopy?: { copied: number; failed: number };
+  ownerLogCopy?: { copied: number; updated: number; failed: number };
 }
 
 interface SyncOptions {
@@ -195,7 +195,7 @@ export class DatabaseSyncService {
       > = {};
       const warnings: string[] = [...configValidation.warnings, ...triggerWarnings];
       const info: string[] = [...configValidation.info];
-      let ownerLogCopy: { copied: number; failed: number } | undefined;
+      let ownerLogCopy: { copied: number; updated: number; failed: number } | undefined;
 
       // Generalized deletion ledger (union of both sides, latest wins): a row
       // present on only one side whose tombstone is NEWER than the row gets
@@ -290,7 +290,11 @@ export class DatabaseSyncService {
         try {
           const outcome = await copyOwnerDiagnosticLogs(this.prodClient, this.devClient);
           info.push(...outcome.infoLines);
-          ownerLogCopy = { copied: outcome.copied, failed: outcome.failed };
+          ownerLogCopy = {
+            copied: outcome.copied,
+            updated: outcome.updated,
+            failed: outcome.failed,
+          };
         } catch (error) {
           const message =
             'owner prompt-log copy failed — error logged; the copy retries on the next sync';
