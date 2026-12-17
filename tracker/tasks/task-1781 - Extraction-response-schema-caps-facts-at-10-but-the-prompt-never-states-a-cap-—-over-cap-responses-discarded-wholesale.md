@@ -28,4 +28,6 @@ User-visible semantics if approved: extraction currently throws away any batch w
 Promote when: owner picks the shape. Then implementation dispatch (schema + prompt + tests in extractionPrompt.test.ts; pin that an 11-fact fixture with the raised cap parses and a 21-fact one still fails).
 
 DECISION (Lila 2026-12-17, in-pane via AskUserQuestion): prompt cap + schema backstop 20 — the prompt gains "return at most 10 facts, the most salient ones"; the schema raises .max(10)→.max(20) so near-miss responses land; true overflow still fails visibly (logged skip, no silent truncation). State moved to ready. Implementation dispatch is the next unit; after it ships + deploys, re-run the 121 outage-window episodes (mechanics + 24h jobId-dedup caveat recorded on TASK-1779).
+
+RELEASE RIDE (Lila ruling via Deck, relayed 18:08 2026-12-17): beta.260 cuts once this merges to develop with green review — all 33 develop commits plus the fix. Dependabot alert 215 gets its disposition at preflight; after the deploy, the 39 outage windows re-run against prod (new jobIds or wait out the 24h jobId dedup from 22:55Z). The release-PR merge still needs Lila's word IN-PANE — a relayed ruling does not clear the session classifier. Report the release tag and the re-run's restored-fact count to Deck (uds:/run/user/1000/cc-socks/3318172.sock).
 <!-- SECTION:DESCRIPTION:END -->
