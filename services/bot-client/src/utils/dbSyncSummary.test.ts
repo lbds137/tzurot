@@ -99,6 +99,44 @@ describe('buildSyncSummary — report-delivery promise', () => {
   });
 });
 
+describe('buildSyncSummary — owner prompt-log copy line', () => {
+  it('renders the copied count when ownerLogCopy is present', () => {
+    const summary = buildSyncSummary(
+      {
+        stats: { users: { devToProd: 1, prodToDev: 0, conflicts: 0, deleted: 0 } },
+        ownerLogCopy: { copied: 3, failed: 0 },
+      },
+      false,
+      'below'
+    );
+
+    expect(summary).toContain('**Owner prompt logs**: 3 copied to dev');
+    expect(summary).not.toContain('failed');
+  });
+
+  it('mentions failures when the copy had per-row failures', () => {
+    const summary = buildSyncSummary({ ownerLogCopy: { copied: 2, failed: 1 } }, false, 'below');
+
+    expect(summary).toContain('**Owner prompt logs**: 2 copied to dev · 1 failed');
+  });
+
+  it('omits the line when the copy did not run', () => {
+    const summary = buildSyncSummary(
+      { stats: { users: { devToProd: 1, prodToDev: 0, conflicts: 0, deleted: 0 } } },
+      false,
+      'below'
+    );
+
+    expect(summary).not.toContain('Owner prompt logs');
+  });
+
+  it('omits the line when the copy ran over zero rows and had no failures', () => {
+    const summary = buildSyncSummary({ ownerLogCopy: { copied: 0, failed: 0 } }, false, 'below');
+
+    expect(summary).not.toContain('Owner prompt logs');
+  });
+});
+
 describe('sumSyncCounters', () => {
   it('adds every counter across tables, defaulting missing ones to zero', () => {
     expect(

@@ -6,6 +6,16 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import { DatabaseSyncService, SYNC_DEFERRED_CONSTRAINTS } from './DatabaseSyncService.js';
 import { SYNC_CONFIG, SYNC_TABLE_ORDER } from './sync/config/syncTables.js';
+import { copyOwnerDiagnosticLogs } from './sync/ownerDiagnosticLogCopy.js';
+
+// The owner diagnostic-log copy is a separate module with its own scenario
+// matrix (ownerDiagnosticLogCopy.test.ts); these wiring tests only assert the
+// call contract, so the whole module is mocked here.
+vi.mock('./sync/ownerDiagnosticLogCopy.js', () => ({
+  copyOwnerDiagnosticLogs: vi.fn().mockResolvedValue({ copied: 0, failed: 0, infoLines: [] }),
+}));
+
+const mockCopyOwnerDiagnosticLogs = vi.mocked(copyOwnerDiagnosticLogs);
 
 // Healthy trigger inventory derived from SYNC_CONFIG so the tombstone-trigger
 // drift guard stays quiet in these tests (its scenario matrix lives in
@@ -164,6 +174,41 @@ describe('DatabaseSyncService', () => {
 
         // Data queries (return empty for dry-run tests)
         return [];
+      });
+    });
+
+    describe('owner diagnostic-log copy wiring', () => {
+      it('invokes the copy on a non-dry sync with both clients and surfaces the outcome', async () => {
+        mockCopyOwnerDiagnosticLogs.mockResolvedValue({
+          copied: 2,
+          failed: 0,
+          infoLines: ['owner prompt-log copy: 2 row(s) copied to dev'],
+        });
+
+        const result = await service.sync({ dryRun: false });
+
+        expect(mockCopyOwnerDiagnosticLogs).toHaveBeenCalledTimes(1);
+        expect(mockCopyOwnerDiagnosticLogs).toHaveBeenCalledWith(prodClient, devClient);
+        expect(result.ownerLogCopy).toEqual({ copied: 2, failed: 0 });
+        expect(result.info).toContain('owner prompt-log copy: 2 row(s) copied to dev');
+      });
+
+      it('does not invoke the copy on a dry run and omits ownerLogCopy', async () => {
+        const result = await service.sync({ dryRun: true });
+
+        expect(mockCopyOwnerDiagnosticLogs).not.toHaveBeenCalled();
+        expect(result.ownerLogCopy).toBeUndefined();
+      });
+
+      it('resolves successfully with a warning when the copy throws', async () => {
+        mockCopyOwnerDiagnosticLogs.mockRejectedValue(new Error('copy transport failed'));
+
+        const result = await service.sync({ dryRun: false });
+
+        expect(result.warnings).toContainEqual(
+          expect.stringContaining('owner prompt-log copy failed')
+        );
+        expect(result.ownerLogCopy).toBeUndefined();
       });
     });
 

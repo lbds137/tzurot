@@ -1,0 +1,213 @@
+/**
+ * One-way owner diagnostic-log copy (prod → dev)
+ *
+ * After every successful non-dry `DatabaseSyncService.sync()`, the owner's
+ * recent `llm_diagnostic_logs` rows are copied from prod to dev: upsert by
+ * id, bounded to the diagnostic retention window, read and written in small
+ * batches (rows carry full conversations — ~260 KB each).
+ *
+ * One-way by contract: the prod client only ever reads; nothing is written
+ * to prod and nothing is deleted in either database. The caller (sync) wraps
+ * the copy in its own fail-soft try/catch — a copy failure warns and never
+ * fails or rolls back the sync that triggered it.
+ *
+ * `llm_diagnostic_logs` is excluded from the bidirectional sync tables
+ * (EXCLUDED_TABLES in syncTables.ts) because these rows are ephemeral,
+ * environment-scoped debug data; this module is the only sanctioned path for
+ * them to cross. The retention window is the same constant ai-worker's
+ * cleanup job prunes with, so the copy covers everything prod still holds
+ * and dev's own hourly cleanup expires the copies on the same clock.
+ */
+
+import { type PrismaClient } from '@tzurot/common-types/services/prisma';
+import { getConfig } from '@tzurot/common-types/config/config';
+import { DIAGNOSTIC_LOG_RETENTION_HOURS } from '@tzurot/common-types/constants/diagnostics';
+import { createLogger } from '@tzurot/common-types/utils/logger';
+
+const logger = createLogger('owner-diagnostic-log-copy');
+
+/** Module-local literal — the table name is never caller-supplied. */
+const TABLE = 'llm_diagnostic_logs';
+
+/** Every llm_diagnostic_logs column, in INSERT order (snake_case DB names). */
+const COLUMNS = [
+  'id',
+  'created_at',
+  'request_id',
+  'trigger_message_id',
+  'response_message_ids',
+  'personality_id',
+  'user_id',
+  'guild_id',
+  'channel_id',
+  'model',
+  'provider',
+  'duration_ms',
+  'data',
+] as const;
+
+type DiagnosticLogColumn = (typeof COLUMNS)[number];
+
+/** Per-column SQL cast for the INSERT parameter list (varchar/int columns pass plain). */
+const COLUMN_CASTS: Record<DiagnosticLogColumn, string> = {
+  id: '::uuid',
+  created_at: '::timestamptz',
+  request_id: '',
+  trigger_message_id: '',
+  response_message_ids: '::text[]',
+  personality_id: '::uuid',
+  user_id: '',
+  guild_id: '',
+  channel_id: '',
+  model: '',
+  provider: '',
+  duration_ms: '',
+  data: '::jsonb',
+};
+
+/** Columns the conflict update never touches: the id is the arbiter and
+ * created_at stays verbatim from the prod row. */
+const NON_UPDATED_COLUMNS: readonly DiagnosticLogColumn[] = ['id', 'created_at'];
+
+/** Rows are ~260 KB; 50 per batch bounds a read at ~13 MB. */
+const BATCH_SIZE = 50;
+
+/** One prod `llm_diagnostic_logs` row, as the raw read returns it. */
+interface DiagnosticLogRow {
+  id: string;
+  created_at: Date;
+  request_id: string;
+  trigger_message_id: string | null;
+  response_message_ids: string[];
+  personality_id: string | null;
+  user_id: string;
+  guild_id: string | null;
+  channel_id: string | null;
+  model: string;
+  provider: string;
+  duration_ms: number;
+  data: unknown;
+}
+
+/** The copy's result. `failed` counts per-row upsert failures only. */
+export interface OwnerLogCopyOutcome {
+  copied: number;
+  failed: number;
+  /** INFO lines for the sync response — counts only, never row content. */
+  infoLines: string[];
+}
+
+/**
+ * Copy the owner's recent prod diagnostic-log rows to dev. Keyset-paginated
+ * read on prod (no writes there), per-row upsert-by-id on dev. Row-level
+ * failures are counted and skipped; a read or pre-check failure propagates
+ * to the caller's fail-soft handler.
+ */
+export async function copyOwnerDiagnosticLogs(
+  prodClient: PrismaClient,
+  devClient: PrismaClient
+): Promise<OwnerLogCopyOutcome> {
+  const infoLines: string[] = [];
+  const ownerId = getConfig().BOT_OWNER_ID;
+  if (ownerId === undefined || ownerId.length === 0) {
+    infoLines.push('owner prompt-log copy skipped: BOT_OWNER_ID not configured');
+    return { copied: 0, failed: 0, infoLines };
+  }
+
+  const windowStart = new Date(Date.now() - DIAGNOSTIC_LOG_RETENTION_HOURS * 60 * 60 * 1000);
+  let copied = 0;
+  let failed = 0;
+  let cursor: { createdAt: Date; id: string } | undefined;
+
+  logger.info(
+    { ownerId, windowStart: windowStart.toISOString(), batchSize: BATCH_SIZE },
+    'Owner prompt-log copy starting'
+  );
+
+  for (;;) {
+    const batch = await readBatch(prodClient, ownerId, windowStart, cursor);
+    if (batch.length === 0) {
+      break;
+    }
+    const existingIds = await fetchExistingDevIds(
+      devClient,
+      batch.map(row => row.id)
+    );
+    copied += batch.filter(row => !existingIds.has(row.id)).length;
+    for (const row of batch) {
+      try {
+        await upsertOwnerLogRow(devClient, row);
+      } catch (error) {
+        failed += 1;
+        logger.warn({ err: error, rowId: row.id }, 'Owner diagnostic-log row upsert failed');
+      }
+    }
+    const last = batch[batch.length - 1];
+    cursor = { createdAt: last.created_at, id: last.id };
+    if (batch.length < BATCH_SIZE) {
+      break;
+    }
+  }
+
+  logger.info({ copied, failed }, 'Owner prompt-log copy finished');
+  const failedTail = failed > 0 ? `, ${failed} failed` : '';
+  infoLines.push(`owner prompt-log copy: ${copied} row(s) copied to dev${failedTail}`);
+  return { copied, failed, infoLines };
+}
+
+/**
+ * Read one keyset-paginated batch from prod, ascending by (created_at, id).
+ * Both values are parameters; the keyset clause appears only from the second
+ * batch on. The user_id filter and the retention-window bound are part of the
+ * read itself, so a row outside either never leaves prod.
+ */
+async function readBatch(
+  prodClient: PrismaClient,
+  ownerId: string,
+  windowStart: Date,
+  cursor: { createdAt: Date; id: string } | undefined
+): Promise<DiagnosticLogRow[]> {
+  const keyset = cursor === undefined ? '' : ' AND (created_at, id) > ($3::timestamptz, $4::uuid)';
+  const params =
+    cursor === undefined
+      ? [ownerId, windowStart]
+      : [ownerId, windowStart, cursor.createdAt, cursor.id];
+  const rows = await prodClient.$queryRawUnsafe<DiagnosticLogRow[]>(
+    `SELECT ${COLUMNS.join(', ')}
+     FROM ${TABLE}
+     WHERE user_id = $1 AND created_at >= $2::timestamptz${keyset}
+     ORDER BY created_at, id
+     LIMIT ${BATCH_SIZE}`,
+    ...params
+  );
+  return Array.isArray(rows) ? rows : [];
+}
+
+/** Dev-side id pre-check: the ids dev already holds (these report as not-copied). */
+async function fetchExistingDevIds(devClient: PrismaClient, ids: string[]): Promise<Set<string>> {
+  const rows = await devClient.$queryRawUnsafe<{ id: string }[]>(
+    `SELECT id FROM ${TABLE} WHERE id = ANY($1::uuid[])`,
+    ids
+  );
+  return new Set(rows.map(row => row.id));
+}
+
+/**
+ * Upsert one row by id on dev. The DO UPDATE carries patched values across
+ * on re-copy (response_message_ids is patched on prod after the first copy);
+ * id and created_at are never updated.
+ */
+async function upsertOwnerLogRow(devClient: PrismaClient, row: DiagnosticLogRow): Promise<void> {
+  const values = COLUMNS.map(column => row[column]);
+  const placeholders = COLUMNS.map((column, i) => `$${i + 1}${COLUMN_CASTS[column]}`).join(', ');
+  const updateSet = COLUMNS.filter(column => !NON_UPDATED_COLUMNS.includes(column))
+    .map(column => `${column} = EXCLUDED.${column}`)
+    .join(', ');
+  await devClient.$executeRawUnsafe(
+    `INSERT INTO ${TABLE} (${COLUMNS.join(', ')})
+     VALUES (${placeholders})
+     ON CONFLICT (id)
+     DO UPDATE SET ${updateSet}`,
+    ...values
+  );
+}

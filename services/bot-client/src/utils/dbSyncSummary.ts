@@ -63,6 +63,8 @@ export interface SyncResult {
   info?: string[];
   deletions?: DeletionDetail[];
   deletionsTruncated?: boolean;
+  /** One-way owner prompt-log copy result (non-dry syncs only). */
+  ownerLogCopy?: { copied: number; failed: number };
 }
 
 export function sumSyncCounters(stats: Record<string, TableStats>): Required<TableStats> {
@@ -150,6 +152,17 @@ export function buildSyncSummary(
       `**${tableCount} tables** · ${totals.devToProd} dev→prod · ${totals.prodToDev} prod→dev · ${totals.conflicts} conflicts · ${totals.deleted} deleted`
     );
     lines.push(...buildActiveTableLines(stats, delivery));
+  }
+
+  // Quiet unless there is news: within the 7-day window almost every sync
+  // re-reads rows dev already holds, so a plain "0 copied" line would render
+  // nightly. Failures always surface (failed > 0).
+  if (
+    result.ownerLogCopy !== undefined &&
+    (result.ownerLogCopy.copied > 0 || result.ownerLogCopy.failed > 0)
+  ) {
+    const failed = result.ownerLogCopy.failed > 0 ? ` · ${result.ownerLogCopy.failed} failed` : '';
+    lines.push(`**Owner prompt logs**: ${result.ownerLogCopy.copied} copied to dev${failed}`);
   }
 
   const warningCount = result.warnings?.length ?? 0;
