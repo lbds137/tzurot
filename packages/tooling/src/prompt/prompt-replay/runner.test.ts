@@ -487,6 +487,147 @@ describe('runReplay resume', () => {
     expect(client2.calls).toHaveLength(1);
     expect(client2.calls[0]?.messages).toBeDefined();
   });
+
+  it('a resume repairs the truncated tail before appending — the file re-parses whole, and a second resume too', async () => {
+    const client = makeClient();
+    await runReplay({ samplePath, variantsPath, label: 't2', client, outRoot: runRoot });
+    const baseFile = join(runRoot, 'reports', 'prompt-replay', 'run-t2', 'base.jsonl');
+    const lines = readFileSync(baseFile, 'utf-8').trim().split('\n');
+    // Kill the second row mid-write: a partial `{` fragment with NO trailing
+    // newline — the state a run killed mid-append leaves on disk. Without the
+    // pre-append repair, the resume's row glues onto this fragment into one
+    // malformed line (silently dropped as the tail, fatal mid-file after any
+    // later append).
+    writeFileSync(baseFile, `${lines[0]}\n{"key":"1:bas`);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const client2 = makeClient();
+    await runReplay({
+      samplePath,
+      variantsPath,
+      label: 't2',
+      resume: true,
+      client: client2,
+      outRoot: runRoot,
+    });
+    // Turn 1's base cell lost its row to truncation and re-ran (exactly one
+    // call); the fragment was truncated, not glued onto — EVERY line parses
+    // and the resumed row is present.
+    expect(client2.calls).toHaveLength(1);
+    expect(
+      readFileSync(baseFile, 'utf-8')
+        .trim()
+        .split('\n')
+        .map(l => JSON.parse(l) as { key: string })
+        .map(r => r.key)
+    ).toEqual(['0:base:0', '1:base:0']);
+
+    // Resume AGAIN: nothing left to re-run, and the file still parses whole —
+    // the repair did not leave a half-truncated state behind.
+    const client3 = makeClient();
+    await runReplay({
+      samplePath,
+      variantsPath,
+      label: 't2',
+      resume: true,
+      client: client3,
+      outRoot: runRoot,
+    });
+    expect(client3.calls).toHaveLength(0);
+    expect(
+      readFileSync(baseFile, 'utf-8')
+        .trim()
+        .split('\n')
+        .map(l => JSON.parse(l) as { key: string })
+        .map(r => r.key)
+    ).toEqual(['0:base:0', '1:base:0']);
+  });
+
+  it('--resume refuses when --interleave differs from the manifest, in either direction', async () => {
+    await runReplay({
+      samplePath,
+      variantsPath,
+      label: 'il1',
+      client: makeClient(),
+      outRoot: runRoot,
+    });
+    const client2 = makeClient();
+    await expect(
+      runReplay({
+        samplePath,
+        variantsPath,
+        label: 'il1',
+        resume: true,
+        interleave: true,
+        client: client2,
+        outRoot: runRoot,
+      })
+    ).rejects.toThrow(/--interleave/);
+    expect(client2.calls).toHaveLength(0);
+
+    await runReplay({
+      samplePath,
+      variantsPath,
+      label: 'il2',
+      interleave: true,
+      client: makeClient(),
+      outRoot: runRoot,
+    });
+    const client3 = makeClient();
+    await expect(
+      runReplay({
+        samplePath,
+        variantsPath,
+        label: 'il2',
+        resume: true,
+        client: client3,
+        outRoot: runRoot,
+      })
+    ).rejects.toThrow(/--interleave/);
+    expect(client3.calls).toHaveLength(0);
+  });
+
+  it('a resume carries the original startedAt and records resumedAt after it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+      await runReplay({
+        samplePath,
+        variantsPath,
+        label: 's1',
+        client: makeClient(),
+        outRoot: runRoot,
+      });
+      const manifestPath = join(runRoot, 'reports', 'prompt-replay', 'run-s1', 'manifest.json');
+      const fresh = JSON.parse(readFileSync(manifestPath, 'utf-8')) as {
+        startedAt?: string;
+        resumedAt?: string;
+      };
+      expect(fresh.startedAt).toBe('2026-01-01T00:00:00.000Z');
+      // Fresh runs keep the pre-resume shape exactly — no resumedAt field.
+      expect(fresh.resumedAt).toBeUndefined();
+
+      vi.setSystemTime(new Date('2026-01-01T00:05:00.000Z'));
+      await runReplay({
+        samplePath,
+        variantsPath,
+        label: 's1',
+        resume: true,
+        client: makeClient(),
+        outRoot: runRoot,
+      });
+      const resumed = JSON.parse(readFileSync(manifestPath, 'utf-8')) as {
+        startedAt?: string;
+        resumedAt?: string;
+      };
+      // The rewrite must NOT stamp a fresh startedAt — the manifest keeps
+      // recording when the run actually started.
+      expect(resumed.startedAt).toBe('2026-01-01T00:00:00.000Z');
+      expect(resumed.resumedAt).toBe('2026-01-01T00:05:00.000Z');
+      expect(resumed.resumedAt?.localeCompare(resumed.startedAt ?? '')).toBeGreaterThan(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('runReplay retry', () => {
