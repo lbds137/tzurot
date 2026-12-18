@@ -126,14 +126,16 @@ describe('handleTimezoneView', () => {
       );
     });
 
-    it('renders Not set — the setting’s absence, not a UTC guess', async () => {
+    it('renders not set — the setting’s absence, not a UTC guess', async () => {
       await handleTimezoneView(createMockContext());
 
       expect(mockEditReply).toHaveBeenCalledWith({
         embeds: [
           expect.objectContaining({
             data: expect.objectContaining({
-              description: expect.stringContaining('**Not set**'),
+              description: expect.stringContaining(
+                'Your timezone is **not set** — times are shown in UTC'
+              ),
             }),
           }),
         ],

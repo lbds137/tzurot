@@ -20,12 +20,10 @@ import { type ParticipantInfo } from './ConversationalRAGTypes.js';
 
 export async function attachOwnerTimezones(
   personaMap: Map<string, ParticipantInfo>,
-  ownerByPersonaId: Map<string, string | undefined>,
+  ownerByPersonaId: Map<string, string>,
   prisma: PrismaClient
 ): Promise<void> {
-  const ownerIds = [
-    ...new Set([...ownerByPersonaId.values()].filter((id): id is string => id !== undefined)),
-  ];
+  const ownerIds = [...new Set([...ownerByPersonaId.values()])];
   if (ownerIds.length === 0) {
     return;
   }

@@ -60,7 +60,7 @@ interface RawCandidateRow {
   personality_id: string;
   personality_slug: string;
   owner_id: string;
-  owner_timezone: string;
+  owner_timezone: string | null;
   persona_name: string;
   persona_preferred_name: string | null;
   personality_name: string;

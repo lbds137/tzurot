@@ -40,7 +40,7 @@ export async function handleTimezoneSet(context: DeferredCommandContext): Promis
 
     const embed = createSuccessEmbed(
       '⏰ Timezone Updated',
-      `Your timezone has been set to **${displayName}**`
+      `Your timezone has been set to **${displayName}**\n\nCharacters you talk with can see this (it shows in shared channels).`
     )
       .addFields({
         name: 'Current Time',
