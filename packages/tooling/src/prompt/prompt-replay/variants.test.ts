@@ -4,6 +4,13 @@ import { applyVariantToTurn, baseMessagesForTurn, preflightVariants } from './va
 import { VariantApplyError } from './variants.js';
 import type { ReplayMessage, ReplaySection, SavedTurn, Variant } from './types.js';
 
+declare module 'vitest' {
+  interface Assertion<T> {
+    /** Asserts the string contains exactly one occurrence of needle. */
+    toContainOnce(this: Assertion<T>, needle: string): void;
+  }
+}
+
 const SECTIONS: { id: string; tier: ReplaySection['tier']; text: string }[] = [
   { id: 'platform_constraints', tier: 'S0', text: 'PLATFORM RULES stand in for real constraints' },
   { id: 'system_identity', tier: 'S1', text: 'You are LILITH, the OLD VOICE lives here' },
