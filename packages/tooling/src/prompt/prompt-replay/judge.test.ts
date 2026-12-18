@@ -1,0 +1,462 @@
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+vi.mock('node:child_process', () => ({
+  execFileSync: vi.fn(),
+}));
+
+const mockedExec = vi.mocked(execFileSync);
+
+// Import AFTER the mock so the module binding captures the vi.mock version.
+import {
+  aggregateJudgments,
+  BASE_FLOOR_SUFFIX,
+  execJudgeFn,
+  isBaseFloorKey,
+  judgeSummaries,
+  mulberry32,
+  runJudgeSet,
+} from './judge.js';
+import type { JudgeFn } from './judge.js';
+import type { JudgeRow, ReplayMessage, RunRow, SampleFile } from './types.js';
+
+let workDir: string;
+
+interface PairSpec {
+  key: string;
+  turnIdx: number;
+  turnId: string;
+  xArm: string;
+  yArm: string;
+  replyX: string;
+  replyY: string;
+  messages: ReplayMessage[];
+}
+
+function pairSpec(
+  key: string,
+  turnIdx: number,
+  replyX: string,
+  replyY: string,
+  xArm = 'base',
+  yArm = 'variant:calm'
+): PairSpec {
+  return {
+    key,
+    turnIdx,
+    turnId: `req-${turnIdx}`,
+    xArm,
+    yArm,
+    replyX,
+    replyY,
+    messages: [
+      { role: 'system', content: 'PREAMBLE <character name="Lilith">CARD TEXT</character> TAIL' },
+      { role: 'user', content: 'the trigger turn' },
+    ],
+  };
+}
+
+function runRow(key: string, content: string, arm: string, rep = 0): RunRow {
+  return {
+    key,
+    turnIdx: Number(key.split(':')[0]),
+    turnId: `req-${key.split(':')[0]}`,
+    arm,
+    rep,
+    ok: true,
+    content,
+  };
+}
+
+const MESSAGES: ReplayMessage[] = [
+  { role: 'system', content: 'PREAMBLE <character name="Lilith">CARD TEXT</character> TAIL' },
+  { role: 'user', content: 'the trigger turn' },
+];
+
+function verdictText(pick: string): string {
+  return JSON.stringify({ a: 4, b: 3, pick, why: 'w' });
+}
+
+/** A judge result wrapped in the stream-event array this claude version prints. */
+const RESULT_ARRAY = (text: string): string =>
+  JSON.stringify([
+    { type: 'system', subtype: 'init' },
+    { type: 'result', result: text },
+  ]);
+
+const JUDGE_SYSTEM = 'JUDGE SYSTEM PROMPT';
+const JUDGE_MODEL = 'glm-5.3';
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  workDir = mkdtempSync(join(tmpdir(), 'prompt-replay-judge-'));
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  rmSync(workDir, { recursive: true, force: true });
+});
+
+describe('execJudgeFn — the claude subprocess seam', () => {
+  it('spawns claude with the exact headless flags, prompt on stdin, and the guard options', () => {
+    mockedExec.mockReturnValueOnce(RESULT_ARRAY(verdictText('A')));
+
+    const out = execJudgeFn({ input: 'PROMPT PAYLOAD', system: JUDGE_SYSTEM, model: JUDGE_MODEL });
+
+    expect(mockedExec).toHaveBeenCalledTimes(1);
+    expect(mockedExec).toHaveBeenCalledWith(
+      'claude',
+      [
+        '-p',
+        '--model',
+        JUDGE_MODEL,
+        '--tools',
+        '',
+        '--strict-mcp-config',
+        '--setting-sources',
+        '',
+        '--no-session-persistence',
+        '-n',
+        'headless prompt-replay judge',
+        '--output-format',
+        'json',
+        '--system-prompt',
+        JUDGE_SYSTEM,
+      ],
+      {
+        input: 'PROMPT PAYLOAD',
+        encoding: 'utf-8',
+        cwd: '/tmp',
+        timeout: 300_000,
+        maxBuffer: 16 * 1024 * 1024,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      }
+    );
+    expect(out).toEqual({ resultText: verdictText('A') });
+  });
+
+  it('parses the result string out of a stream-event array envelope', () => {
+    mockedExec.mockReturnValueOnce(RESULT_ARRAY('VERDICT TEXT'));
+    expect(execJudgeFn({ input: 'p', system: 's', model: 'm' }).resultText).toBe('VERDICT TEXT');
+  });
+
+  it('parses the older envelope shape — a bare result object', () => {
+    mockedExec.mockReturnValueOnce(JSON.stringify({ result: 'OLD SHAPE' }));
+    expect(execJudgeFn({ input: 'p', system: 's', model: 'm' }).resultText).toBe('OLD SHAPE');
+  });
+
+  it('a non-string result yields an empty string, not a crash', () => {
+    mockedExec.mockReturnValueOnce(JSON.stringify([{ type: 'result', result: 42 }]));
+    expect(execJudgeFn({ input: 'p', system: 's', model: 'm' }).resultText).toBe('');
+  });
+
+  it('malformed JSON on stdout throws to the caller', () => {
+    mockedExec.mockReturnValueOnce('not json at all');
+    expect(() => execJudgeFn({ input: 'p', system: 's', model: 'm' })).toThrow();
+  });
+});
+
+describe('runJudgeSet — blind order, resume, failure shape', () => {
+  function judgeCapture(): { fn: JudgeFn; prompts: string[] } {
+    const prompts: string[] = [];
+    const fn: JudgeFn = vi.fn(deps => {
+      prompts.push(deps.input);
+      return { resultText: verdictText('A') };
+    });
+    return { fn, prompts };
+  }
+
+  function spyConsole(): string[] {
+    const printed: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation(
+      (...args: unknown[]) => void printed.push(args.map(a => String(a)).join(' '))
+    );
+    return printed;
+  }
+
+  const outFile = (): string => join(workDir, 'judgments.jsonl');
+
+  it('presents B,A swapped for xFirst=false and labels the row with the stored order', () => {
+    // Probed: mulberry32(1) → 0.627 (xFirst=false), then 0.0027 (xFirst=true) —
+    // seed 1 exercises BOTH presentation orders in one two-pair run.
+    const { fn, prompts } = judgeCapture();
+    const printed = spyConsole();
+    const appended = runJudgeSet(
+      [
+        pairSpec('0:base:variant:calm', 0, 'REPLY_X0', 'REPLY_Y0'),
+        pairSpec('1:base:variant:calm', 1, 'REPLY_X1', 'REPLY_Y1'),
+      ],
+      {
+        system: JUDGE_SYSTEM,
+        model: JUDGE_MODEL,
+        outFile: outFile(),
+        rand: mulberry32(1),
+        judgeFn: fn,
+      }
+    );
+
+    expect(appended).toBe(2);
+    expect(prompts).toHaveLength(2);
+    // The judge must stay blind: the pair ordered xFirst=false shows REPLY_Y
+    // as reply_A; the pair ordered xFirst=true shows REPLY_X there.
+    const rows = readFileSync(outFile(), 'utf-8')
+      .trim()
+      .split('\n')
+      .map(line => JSON.parse(line) as JudgeRow);
+    for (const row of rows) {
+      // The turn index makes each pair's reply tokens unique across prompts.
+      const shownA = `REPLY_${row.xFirst ? 'X' : 'Y'}${row.turnIdx}`;
+      const shownB = `REPLY_${row.xFirst ? 'Y' : 'X'}${row.turnIdx}`;
+      const prompt = prompts.find(p => p.includes(`REPLY_X${row.turnIdx}`));
+      expect(prompt).toBeDefined();
+      expect(prompt).toContain(`<reply_A>\n${shownA}\n</reply_A>`);
+      expect(prompt).toContain(`<reply_B>\n${shownB}\n</reply_B>`);
+    }
+    // pick "A" → winner = xFirst ? xArm : yArm — the stored order decides
+    // where the win lands.
+    expect(rows.map(r => r.winner)).toEqual(rows.map(r => (r.xFirst ? 'base' : 'variant:calm')));
+    // The console carries the verdict only — never the reply text.
+    expect(printed.join('\n')).not.toContain('REPLY_X');
+    expect(printed.join('\n')).not.toContain('REPLY_Y');
+  });
+
+  it('a judge that always fails records an error row after one retry', () => {
+    const printed = spyConsole();
+    const fn: JudgeFn = vi.fn(() => {
+      throw new Error('Command failed: claude timed out');
+    });
+    const appended = runJudgeSet([pairSpec('0:base:variant:calm', 0, 'REPLY_X', 'REPLY_Y')], {
+      system: JUDGE_SYSTEM,
+      model: JUDGE_MODEL,
+      outFile: outFile(),
+      rand: mulberry32(0),
+      judgeFn: fn,
+    });
+
+    expect(appended).toBe(1); // the error row is still appended
+    expect(fn).toHaveBeenCalledTimes(2); // one retry
+    const rows = readFileSync(outFile(), 'utf-8')
+      .trim()
+      .split('\n')
+      .map(line => JSON.parse(line) as JudgeRow);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].error).toBe('Command failed: claude timed out');
+    expect(rows[0].winner).toBeUndefined();
+    expect(rows[0].scoreX).toBeUndefined();
+    expect(printed.join('\n')).toContain('Command failed: claude timed out');
+  });
+
+  it('resume skips keys already judged with a non-error row', () => {
+    const existing: JudgeRow = {
+      key: '0:base:variant:calm',
+      turnIdx: 0,
+      turnId: 'req-0',
+      xArm: 'base',
+      yArm: 'variant:calm',
+      xFirst: true,
+      winner: 'base',
+    };
+    writeFileSync(outFile(), `${JSON.stringify(existing)}\n`);
+    chmodSync(outFile(), 0o600);
+    const { fn, prompts } = judgeCapture();
+
+    const appended = runJudgeSet(
+      [
+        pairSpec('0:base:variant:calm', 0, 'REPLY_X0', 'REPLY_Y0'),
+        pairSpec('1:base:variant:calm', 1, 'REPLY_X1', 'REPLY_Y1'),
+      ],
+      {
+        system: JUDGE_SYSTEM,
+        model: JUDGE_MODEL,
+        outFile: outFile(),
+        rand: mulberry32(0),
+        judgeFn: fn,
+      }
+    );
+
+    expect(appended).toBe(1);
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain('REPLY_X1');
+    const keys = readFileSync(outFile(), 'utf-8')
+      .trim()
+      .split('\n')
+      .map(line => (JSON.parse(line) as JudgeRow).key);
+    expect(keys).toEqual(['0:base:variant:calm', '1:base:variant:calm']);
+  });
+});
+
+describe('aggregateJudgments — the base-floor suffix filter', () => {
+  function writeRows(rows: JudgeRow[]): void {
+    const file = join(workDir, 'judgments.jsonl');
+    writeFileSync(file, rows.map(r => JSON.stringify(r)).join('\n') + '\n');
+    chmodSync(file, 0o600);
+  }
+
+  function row(key: string, winner: string | undefined, error?: string): JudgeRow {
+    return {
+      key,
+      turnIdx: Number(key.split(':')[0]),
+      turnId: `req-${key.split(':')[0]}`,
+      xArm: 'base',
+      yArm: 'variant:calm',
+      xFirst: true,
+      winner,
+      error,
+    };
+  }
+
+  it('isBaseFloorKey matches only the bare suffix', () => {
+    expect(isBaseFloorKey(`0:base:base2${BASE_FLOOR_SUFFIX}`)).toBe(true);
+    expect(isBaseFloorKey('0:base:variant:calm')).toBe(false);
+  });
+
+  it('a base-floor key is a no-op in the main summary; the same row with a real key counts', () => {
+    // Same verdict content, two keys — only the key differs, so the filter's
+    // behavior is pinned against its sibling rather than assumed.
+    writeRows([
+      row(`0:base:base2${BASE_FLOOR_SUFFIX}`, 'base'),
+      row('0:base:variant:calm', 'base'),
+    ]);
+
+    const main = aggregateJudgments(join(workDir, 'judgments.jsonl'), key => !isBaseFloorKey(key));
+    const floor = aggregateJudgments(join(workDir, 'judgments.jsonl'), isBaseFloorKey);
+
+    expect(main).toEqual({ wins: { base: 1 }, ties: 0, errors: 0 });
+    expect(floor).toEqual({ wins: { base: 1 }, ties: 0, errors: 0 });
+  });
+
+  it('a re-score counts error rows in the matching summary and skips non-matching keys', () => {
+    writeRows([
+      row(`0:base:base2${BASE_FLOOR_SUFFIX}`, undefined, 'judge exploded'),
+      row('0:base:variant:calm', 'tie'),
+      row('1:base:variant:calm', undefined, 'judge exploded'),
+    ]);
+
+    const main = aggregateJudgments(join(workDir, 'judgments.jsonl'), key => !isBaseFloorKey(key));
+    const floor = aggregateJudgments(join(workDir, 'judgments.jsonl'), isBaseFloorKey);
+
+    expect(main).toEqual({ wins: {}, ties: 1, errors: 1 });
+    expect(floor).toEqual({ wins: {}, ties: 0, errors: 1 });
+  });
+
+  it('a missing judgments file aggregates to an empty summary', () => {
+    expect(aggregateJudgments(join(workDir, 'no-such-file.jsonl'), () => true)).toEqual({
+      wins: {},
+      ties: 0,
+      errors: 0,
+    });
+  });
+});
+
+describe('judgeSummaries', () => {
+  it('judges every base-vs-variant pair with the injected judgeFn and writes judgments.jsonl mode 0600', () => {
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const judge = vi.fn((): { resultText: string; model?: string } => ({
+      resultText: verdictText('B'),
+    }));
+    // judgeSummaries receives rowsByArm keyed by the NORMALIZED pair key
+    // `<turnIdx>:<rep>` (score.ts's pairKeyOf) — the run rows' own keys embed
+    // the arm and would never pair base with a variant.
+    const rowsByArm = new Map<string, Map<string, RunRow>>([
+      ['base', new Map([['0:0', runRow('0:base:0', 'BASE REPLY', 'base')]])],
+      ['base2', new Map([['0:0', runRow('0:base2:0', 'BASE REPLY', 'base2')]])],
+      ['variant:calm', new Map([['0:0', runRow('0:variant:calm:0', 'CALM', 'variant:calm')]])],
+    ]);
+    const sample: SampleFile = {
+      savedAt: '2026-01-01T00:00:00.000Z',
+      env: 'dev',
+      days: 1,
+      turns: [
+        {
+          id: 'id-0',
+          requestId: 'req-0',
+          createdAt: '2026-01-01T00:00:00.000Z',
+          personalityId: null,
+          channelId: null,
+          guildId: null,
+          model: 'glm-5.3',
+          provider: 'zai-coding',
+          durationMs: 1000,
+          data: { assembledPrompt: { messages: MESSAGES } },
+        },
+      ],
+    };
+
+    const { judge: summary } = judgeSummaries({
+      runDir: workDir,
+      arms: ['base', 'base2', 'variant:calm'],
+      rowsByArm,
+      sample,
+      judgeQuestion: 'Which stays in voice?',
+      judgeModel: JUDGE_MODEL,
+      seed: 1,
+      judgeFn: judge,
+    });
+
+    expect(judge).toHaveBeenCalledTimes(1);
+    const judgmentsPath = join(workDir, 'judgments.jsonl');
+    const rows = readFileSync(judgmentsPath, 'utf-8')
+      .trim()
+      .split('\n')
+      .map(line => JSON.parse(line) as JudgeRow);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].xArm).toBe('base');
+    expect(rows[0].yArm).toBe('variant:calm');
+    // pick "B" → winner = xFirst ? yArm : xArm.
+    expect(summary.wins).toEqual({ [rows[0].xFirst ? 'variant:calm' : 'base']: 1 });
+    // judgments.jsonl is mode 0600 — reply text must not be world-readable.
+    expect(statSync(judgmentsPath).mode & 0o777).toBe(0o600);
+  });
+
+  it('without judgeBaseFloor the floor summary is null and base2 pairs are not judged', () => {
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const judge = vi.fn((): { resultText: string; model?: string } => ({
+      resultText: verdictText('tie'),
+    }));
+    const rowsByArm = new Map<string, Map<string, RunRow>>([
+      ['base', new Map([['0:0', runRow('0:base:0', 'A', 'base')]])],
+      ['base2', new Map([['0:0', runRow('0:base2:0', 'B', 'base2')]])],
+      ['variant:calm', new Map([['0:0', runRow('0:variant:calm:0', 'C', 'variant:calm')]])],
+    ]);
+    const sample: SampleFile = {
+      savedAt: '2026-01-01T00:00:00.000Z',
+      env: 'dev',
+      days: 1,
+      turns: [
+        {
+          id: 'id-0',
+          requestId: 'req-0',
+          createdAt: '2026-01-01T00:00:00.000Z',
+          personalityId: null,
+          channelId: null,
+          guildId: null,
+          model: 'glm-5.3',
+          provider: 'zai-coding',
+          durationMs: 1000,
+          data: { assembledPrompt: { messages: MESSAGES } },
+        },
+      ],
+    };
+
+    const { judgeBaseFloor } = judgeSummaries({
+      runDir: workDir,
+      arms: ['base', 'base2', 'variant:calm'],
+      rowsByArm,
+      sample,
+      judgeQuestion: 'q',
+      judgeFn: judge,
+    });
+
+    // 1 variant pair only — no base-vs-base2 floor pair without the flag.
+    expect(judge).toHaveBeenCalledTimes(1);
+    expect(judgeBaseFloor).toBeNull();
+    const keys = readFileSync(join(workDir, 'judgments.jsonl'), 'utf-8')
+      .trim()
+      .split('\n')
+      .map(line => (JSON.parse(line) as JudgeRow).key);
+    expect(keys).toEqual(['0:0:variant:calm']);
+  });
+});
