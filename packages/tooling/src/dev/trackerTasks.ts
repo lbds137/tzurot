@@ -197,9 +197,10 @@ export function openTasks(tasks: TrackerTask[]): TrackerTask[] {
 }
 
 /**
- * The startable pool: openTasks minus Deferred. The pool selection queries and
- * the filing-triage select from this; Deferred tasks are parked on a checkable
- * trigger and are not startable work.
+ * The startable pool: openTasks minus Deferred. The pool selection queries
+ * select from this; filing triage runs on the open pool instead, with the
+ * state axis gated to startable tasks. Deferred tasks are parked on a
+ * checkable trigger and are not startable work.
  */
 export function startableTasks(tasks: TrackerTask[]): TrackerTask[] {
   return openTasks(tasks).filter(t => t.status.toLowerCase() !== 'deferred');

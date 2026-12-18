@@ -61,8 +61,8 @@ import {
   checkFilenameIdAgreement,
   fileIdToken,
   loadTrackerTasks,
+  openTasks,
   parseTaskFile,
-  startableTasks,
   TRACKER_TASKS_DIR,
   type TrackerLoadResult,
   type TrackerTask,
@@ -366,13 +366,22 @@ function checkLabelAxis(task: TrackerTask, axis: LabelAxis): string[] {
 }
 
 /**
- * Triage completeness on the startable pool: area, size, state, priority.
+ * Triage completeness on the open pool: area, size, priority on every open
+ * task — and the state axis on startable tasks only.
  *
  * `06-backlog.md` requires all four at filing, and they are exactly the axes
  * the selection queries filter on (`-l area:x`, `-l state:ready -l size:S
  * --priority high`) — a task missing any of them is filed somewhere no query
  * looks. Enforcing it here converts the filing rule from memory-dependent to
  * structural.
+ *
+ * Area, size and priority run on EVERY open task, Deferred included: a parked
+ * task still appears in area slices and keeps its priority, so a missing
+ * label there makes it invisible to the same queries a startable task is.
+ * The `state:*` axis runs on startable tasks only — Deferred tasks are exempt
+ * from it, so that parked tasks keep their drain filters meaningful: they
+ * drain via `-s Deferred`, not via the `state:*` selection, and the state
+ * label no longer governs anything for them.
  *
  * `state:*` was the axis that proved the point: it governed drain selection and
  * was carried by every open task, yet nothing checked it, so a batch filed
@@ -381,18 +390,20 @@ function checkLabelAxis(task: TrackerTask, axis: LabelAxis): string[] {
  * label is missing" — which is why this has to be structural rather than a
  * habit.
  *
- * Deferred tasks are exempt from filing-triage — they are parked, and the
- * `state:*` axis governs drain selection, which Deferred sits outside. Only
- * startable tasks are checked otherwise: a Done task is finished work waiting
- * on the archive sweep, a Ruled Out task has left the pool, and back-filling
- * labels onto either buys nothing.
+ * Only open tasks are checked: a Done task is finished work waiting on the
+ * archive sweep, a Ruled Out task has left the pool, and back-filling labels
+ * onto either buys nothing.
  * @internal Exported for testing
  */
 export function checkTaskTriage(tasks: TrackerTask[]): string[] {
   const problems: string[] = [];
-  for (const task of startableTasks(tasks)) {
+  for (const task of openTasks(tasks)) {
     problems.push(...checkLabelAxis(task, SIZE_AXIS));
-    problems.push(...checkLabelAxis(task, STATE_AXIS));
+
+    const startable = task.status.toLowerCase() !== 'deferred';
+    if (startable) {
+      problems.push(...checkLabelAxis(task, STATE_AXIS));
+    }
 
     if (!task.labels.some(label => label.startsWith(AREA_LABEL_PREFIX))) {
       problems.push(`${task.file}: open task has no area label (area:<package-or-domain>)`);
