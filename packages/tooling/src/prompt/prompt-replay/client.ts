@@ -117,7 +117,13 @@ export function createZaiClient(apiKey: string, fetchFn: typeof fetch = fetch): 
           ms: Date.now() - t0,
         };
       } catch (error) {
-        return { ok: false, error: error instanceof Error ? error.name : 'unknown' };
+        // The error path records elapsed ms on the SAME clock as the success
+        // path — a timed-out call's latency is as real as a completed one's.
+        return {
+          ok: false,
+          error: error instanceof Error ? error.name : 'unknown',
+          ms: Date.now() - t0,
+        };
       } finally {
         clearTimeout(timer);
       }

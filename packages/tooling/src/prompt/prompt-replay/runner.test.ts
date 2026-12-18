@@ -165,6 +165,39 @@ describe('runReplay dry-run', () => {
     expect(lines.some(line => line.includes('arm base:') && line.includes('84'))).toBe(true); // 42 × 2 turns
     expect(lines.some(line => line.includes('arm variant:calm'))).toBe(true);
   });
+
+  it('a length-changing variant arm estimates from the EDITED messages, not the logged base value', async () => {
+    // The logged totalTokenEstimate (42/turn) describes the base prompt; a
+    // variant appending 800 chars must push its arm's estimate above it.
+    const bigVariantsPath = join(workDir, 'big-variants.json');
+    writeFileSync(
+      bigVariantsPath,
+      JSON.stringify({
+        variants: [{ name: 'big', edits: [{ kind: 'append-system', text: 'X'.repeat(800) }] }],
+      })
+    );
+    const client = makeClient();
+    const lines: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation(
+      (...args: unknown[]) => void lines.push(args.map(a => String(a)).join(' '))
+    );
+    await runReplay({
+      samplePath,
+      variantsPath: bigVariantsPath,
+      label: 'dry-big',
+      dryRun: true,
+      client,
+      outRoot: runRoot,
+    });
+    expect(client.calls).toHaveLength(0);
+    // Edited messages: 56 base chars + 2 separator + 800 appended = 858 →
+    // ceil(858/4) = 215 per turn × 2 turns = 430 (the logged 42/turn would
+    // have printed 84).
+    expect(lines.some(line => line.includes('arm variant:big:') && line.includes('430'))).toBe(
+      true
+    );
+    expect(lines.some(line => line.includes('arm base:') && line.includes('84'))).toBe(true);
+  });
 });
 
 describe('runReplay preflight', () => {
@@ -198,6 +231,51 @@ describe('runReplay preflight', () => {
         outRoot: runRoot,
       })
     ).rejects.toThrow(/ABSENT/);
+    expect(client.calls).toHaveLength(0);
+  });
+
+  it('a variant name outside the --label charset is refused before any spend', async () => {
+    const badNamePath = join(workDir, 'bad-name-variants.json');
+    writeFileSync(
+      badNamePath,
+      JSON.stringify({
+        variants: [{ name: 'bad/name', edits: [{ kind: 'append-system', text: 'x' }] }],
+      })
+    );
+    const client = makeClient();
+    await expect(
+      runReplay({
+        samplePath,
+        variantsPath: badNamePath,
+        label: 'vname',
+        client,
+        outRoot: runRoot,
+      })
+    ).rejects.toThrow(/variant name/);
+    expect(client.calls).toHaveLength(0);
+  });
+
+  it('duplicate variant names are refused before any spend', async () => {
+    const dupePath = join(workDir, 'dupe-variants.json');
+    writeFileSync(
+      dupePath,
+      JSON.stringify({
+        variants: [
+          { name: 'twin', edits: [{ kind: 'append-system', text: 'x' }] },
+          { name: 'twin', edits: [{ kind: 'append-system', text: 'y' }] },
+        ],
+      })
+    );
+    const client = makeClient();
+    await expect(
+      runReplay({
+        samplePath,
+        variantsPath: dupePath,
+        label: 'dupe',
+        client,
+        outRoot: runRoot,
+      })
+    ).rejects.toThrow(/duplicate variant name/);
     expect(client.calls).toHaveLength(0);
   });
 });
@@ -238,6 +316,123 @@ describe('runReplay resume', () => {
     await expect(
       runReplay({ samplePath, label: 'r2', client: makeClient(), outRoot: runRoot })
     ).rejects.toThrow(/--resume/);
+  });
+
+  it('the refused re-run leaves the original manifest untouched (guard runs before the rewrite)', async () => {
+    await runReplay({
+      samplePath,
+      variantsPath,
+      label: 'm1',
+      client: makeClient(),
+      outRoot: runRoot,
+    });
+    const manifestPath = join(runRoot, 'reports', 'prompt-replay', 'run-m1', 'manifest.json');
+    const before = readFileSync(manifestPath, 'utf-8');
+    await expect(
+      runReplay({ samplePath, variantsPath, label: 'm1', client: makeClient(), outRoot: runRoot })
+    ).rejects.toThrow(/--resume/);
+    // startedAt would differ if the manifest had been rewritten before the guard.
+    expect(readFileSync(manifestPath, 'utf-8')).toBe(before);
+  });
+
+  it('--resume with a different sample path refuses before any runner work', async () => {
+    await runReplay({
+      samplePath,
+      variantsPath,
+      label: 'r3',
+      client: makeClient(),
+      outRoot: runRoot,
+    });
+    const otherSample = join(workDir, 'other-sample.json');
+    writeFileSync(otherSample, readFileSync(samplePath, 'utf-8'));
+    const client2 = makeClient();
+    await expect(
+      runReplay({
+        samplePath: otherSample,
+        variantsPath,
+        label: 'r3',
+        resume: true,
+        client: client2,
+        outRoot: runRoot,
+      })
+    ).rejects.toThrow(/--resume refused/);
+    expect(client2.calls).toHaveLength(0);
+  });
+
+  it('--resume with a different --model / --repeats / --limit refuses before any client call', async () => {
+    await runReplay({
+      samplePath,
+      variantsPath,
+      label: 'r4',
+      client: makeClient(),
+      outRoot: runRoot,
+    });
+    for (const mismatch of [{ model: 'glm-5.4' }, { repeats: 2 }, { limit: 1 }]) {
+      const client2 = makeClient();
+      await expect(
+        runReplay({
+          samplePath,
+          variantsPath,
+          label: 'r4',
+          resume: true,
+          client: client2,
+          outRoot: runRoot,
+          ...mismatch,
+        })
+      ).rejects.toThrow(/--resume refused/);
+      expect(client2.calls).toHaveLength(0);
+    }
+  });
+
+  it('a failed cell re-runs on resume — only ok:true rows count toward completed keys', async () => {
+    const failing: ReplayClient = {
+      call: vi.fn(async () => ({ ok: false, status: 500, error: 'http' })),
+    };
+    await runReplay({
+      samplePath,
+      variantsPath,
+      label: 'f1',
+      client: failing,
+      outRoot: runRoot,
+      sleepFn: async () => undefined,
+    });
+    const client2 = makeClient();
+    await runReplay({
+      samplePath,
+      variantsPath,
+      label: 'f1',
+      resume: true,
+      client: client2,
+      outRoot: runRoot,
+    });
+    // Every cell failed in the first pass, so ALL 6 re-run — and score picks
+    // the later success rows up (loadArmRows filters ok rows, Map last-wins
+    // per pair key).
+    expect(client2.calls).toHaveLength(6);
+  });
+
+  it('a truncated trailing JSONL row is skipped with one warn and the intact rows still resume', async () => {
+    const client = makeClient();
+    await runReplay({ samplePath, variantsPath, label: 't1', client, outRoot: runRoot });
+    const baseFile = join(runRoot, 'reports', 'prompt-replay', 'run-t1', 'base.jsonl');
+    const lines = readFileSync(baseFile, 'utf-8').trim().split('\n');
+    // Kill the second row mid-write (rows: '0:base:0', '1:base:0').
+    writeFileSync(baseFile, `${lines[0]}\n${(lines[1] ?? '').slice(0, 20)}`);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const client2 = makeClient();
+    await runReplay({
+      samplePath,
+      variantsPath,
+      label: 't1',
+      resume: true,
+      client: client2,
+      outRoot: runRoot,
+    });
+    expect(warn).toHaveBeenCalledTimes(1);
+    // Turn 1's base cell lost its row to truncation and re-ran; turn 0's row
+    // survived, and base2/variant files were intact, so nothing else re-ran.
+    expect(client2.calls).toHaveLength(1);
+    expect(client2.calls[0]?.messages).toBeDefined();
   });
 });
 
