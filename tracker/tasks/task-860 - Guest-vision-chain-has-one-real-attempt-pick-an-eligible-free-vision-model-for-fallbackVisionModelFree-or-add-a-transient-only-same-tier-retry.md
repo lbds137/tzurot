@@ -3,14 +3,13 @@ id: TASK-860
 title: >-
   Guest vision floor (openrouter/free) eligibility is circumstantial: watch for
   it returning; retry and hand-picked-model shapes ruled out
-status: To Do
+status: Deferred
 assignee: []
 created_date: '2026-09-02 01:36'
 updated_date: '2026-09-02 01:48'
 labels:
   - 'area:ai-worker'
   - 'size:S'
-  - 'state:observable'
 dependencies: []
 priority: medium
 ordinal: 860000
@@ -37,4 +36,5 @@ The premise above ("in practice a guest has ONE real attempt") holds only under 
 - (b) stays ruled out on the original grounds (attempt count is not the lever).
 
 No code change. State is observable: the signal is the prod VisionFallbackLoop log for a guest walk. With PR #2295 the free router's failure reason is classified per occurrence (a 200-with-error body now surfaces the body's error and provider), so the day eligibility returns shows up as a guest walk whose openrouter/free tier resolves a description instead of model_not_found. Close this task on that observation; re-open the discussion only if a guest walk fails on a category a retry could have helped (429 / 5xx / timeout) at a rate worth measuring.
+Deferred trigger: after:2027-03-15 — minted review date per TASK-1780; the event line (openrouter/free resolves a description again in a guest walk) rides alongside. Re-look on the date; promote only if the event has fired.
 <!-- SECTION:DESCRIPTION:END -->

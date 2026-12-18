@@ -1,7 +1,7 @@
 ---
 id: TASK-284
 title: Feedback gate values are code constants
-status: To Do
+status: Deferred
 assignee: []
 created_date: '2026-07-15 00:00'
 updated_date: '2026-09-04 19:36'
@@ -10,7 +10,6 @@ labels:
   - 'area:docs'
   - 'area:backlog'
   - 'size:S'
-  - 'state:observable'
 dependencies: []
 priority: low
 ordinal: 284000
@@ -23,6 +22,7 @@ ordinal: 284000
 Feedback gate values are code constants — runtime-config them on second retune — `FEEDBACK_LIMITS` (300s cooldown / 5 daily / 7d dedupe window) ships as deliberate constants in common-types. If the owner retunes them more than once, fold them into the admin-settings runtime config (the accepted [`admin-runtime-settings`](../../docs/proposals/backlog/admin-runtime-settings.md) proposal's disposition table is the home). **Promote when**: the second retune request. Surfaced 2026-07-15 (PR-4 build).
 
 **Why:** One retune is a constant edit; two is a knob wanting a dashboard.
+Deferred trigger: after:2027-03-15 — minted review date per TASK-1780; the event line (a second retune request arrives) rides alongside. Re-look on the date; promote only if the event has fired.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Comments

@@ -1,13 +1,12 @@
 ---
 id: TASK-532
 title: Define the unwind procedure for a DIRTY same-tree resume
-status: To Do
+status: Deferred
 assignee: []
 created_date: '2026-08-11 20:08'
 labels:
   - 'area:process'
   - 'size:S'
-  - 'state:observable'
 dependencies: []
 priority: medium
 ordinal: 532000
@@ -27,4 +26,5 @@ What, when it happens: capture the state before touching anything - git status, 
 Promote when: a resume-isolation check comes back same-tree AND the tree is dirty. That is the observable; this task exists so the response is captured rather than improvised and lost.
 
 Acceptance: either the procedure written from a real occurrence, or the task archived if the harness stops dropping isolation on resume (see TASK-524).
+Deferred trigger: after:2027-03-15 — minted review date per TASK-1780; the event line (a resume-isolation check comes back same-tree AND dirty) rides alongside. Re-look on the date; promote only if the event has fired.
 <!-- SECTION:DESCRIPTION:END -->

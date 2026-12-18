@@ -3,7 +3,7 @@ id: TASK-34
 title: >-
   Consider a marker-count/length cap on dedup reply-stubs (10-attachment worst
   case)
-status: To Do
+status: Deferred
 assignee: []
 created_date: '2026-07-01 00:00'
 updated_date: '2026-09-04 19:39'
@@ -11,7 +11,6 @@ labels:
   - 'origin:review'
   - 'area:ai-worker'
   - 'size:S'
-  - 'state:observable'
 dependencies: []
 priority: low
 ordinal: 34000
@@ -35,6 +34,7 @@ Consider a per-attachment cap on dedup reply-stubs (10-attachment worst case)
 ## Merged from TASK-161 (2026-10-12)
 
 TASK-161 (priority low, state:observable, same dedup-stub family): the dedup time-fallback can mislabel a proximity-matched message as the reply-target. `isDuplicateReference`'s time-based fallback marks a reference `isDeduplicated` when a recent webhook/bot message falls within `MESSAGE_TIMESTAMP_TOLERANCE`, by timestamp proximity rather than exact id. If the proximity-matched history row is not the exact message being replied to, the deduped stub's marker (`[Referenced message — full text in <chat_log>]`) points at text that is not actually in `<chat_log>`. Low probability (tight tolerance); PR #1317 did not change the fallback. Digest pass 2026-09-04 (RETARGET): the shared `isDuplicateReference` kernel now lives in packages/common-types/src/utils/referenceEnrichment.ts, and the premise is intact: exact-id and timestamp-proximity matches collapse into one boolean, so a caller cannot tell which justified the reference claim. Fix shape: prefer exact-id match and fall back to proximity only when no id match exists, or drop the "full text in chat_log" marker when the match was proximity-based. Promote when: a mismatched-reference incident is observed, or when reworking the dedup fallback (naturally the same pass as the RenderableReference.ts attachment cap above). Surfaced 2026-06-23.
+Deferred trigger: after:2027-03-15 — minted review date per TASK-1780; the event line (attachment-heavy stubs are observed bloating prompts — owner-gated token-budget call) rides alongside. Re-look on the date; promote only if the event has fired.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Comments

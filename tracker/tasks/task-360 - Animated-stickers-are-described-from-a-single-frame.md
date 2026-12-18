@@ -1,14 +1,13 @@
 ---
 id: TASK-360
 title: Animated stickers are described from a single frame
-status: To Do
+status: Deferred
 assignee: []
 created_date: '2026-07-30 15:51'
 updated_date: '2026-09-04 19:37'
 labels:
   - 'size:M'
   - 'area:ai-worker'
-  - 'state:observable'
 dependencies: []
 priority: low
 ordinal: 360000
@@ -34,6 +33,7 @@ several.
 real conversation — the owner or a user notices a character misreading a GIF
 sticker's gesture. Until then the single frame is usually the sticker's
 recognizable pose anyway.
+Deferred trigger: after:2027-03-15 — minted review date per TASK-1780; the event line (a user-observed animated-sticker misread occurs) rides alongside. Re-look on the date; promote only if the event has fired.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Implementation Notes

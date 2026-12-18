@@ -3,14 +3,13 @@ id: TASK-623
 title: >-
   Watch: assistant reply previews now rely on prompt-instruction guards against
   self-continuation
-status: To Do
+status: Deferred
 assignee: []
 created_date: '2026-08-15 22:23'
 updated_date: '2026-09-04 19:37'
 labels:
   - 'area:ai-worker'
   - 'size:S'
-  - 'state:observable'
 dependencies: []
 priority: low
 ordinal: 623000
@@ -24,6 +23,7 @@ Why: PR 2108 removed the structural guard (empty dedup stub for role=assistant r
 What to watch: any prod report of a character continuing or regurgitating its own quoted line when a user replies to the character message (the reply renders a 100-char preview now).
 
 Acceptance: if the failure mode appears, the fix is a bounded structural mitigation (e.g. cap or paraphrase-frame the assistant preview), not re-blanking the preview; if nothing appears within a few releases of the reply-preview feature being exercised, archive as watched-and-clear.
+Deferred trigger: after:2027-03-15 — minted review date per TASK-1780; the event line (a prod report of a character continuing its own quoted line) rides alongside. Re-look on the date; promote only if the event has fired.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Comments

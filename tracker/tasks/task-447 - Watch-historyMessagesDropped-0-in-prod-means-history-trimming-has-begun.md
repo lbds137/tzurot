@@ -1,7 +1,7 @@
 ---
 id: TASK-447
 title: 'Watch: historyMessagesDropped > 0 in prod means history trimming has begun'
-status: To Do
+status: Deferred
 assignee: []
 created_date: '2026-08-06 23:45'
 updated_date: '2026-08-07 16:23'
@@ -9,7 +9,6 @@ labels:
   - 'area:ai-worker'
   - 'area:observability'
   - 'size:S'
-  - 'state:observable'
 dependencies: []
 priority: medium
 ordinal: 447000
@@ -29,4 +28,5 @@ Action when it fires: the cache-aware history-window policy in docs/proposals/ba
 Query: count rows in llm_diagnostic_logs over the last 7d where data->tokenBudget->>historyMessagesDropped is greater than 0. Retention is 7d as of 2026-08-26 (was 24h), so a weekly check now covers the whole window without gaps — the periodic-check requirement is softer than when this was filed, but it is still a window, not an archive.
 
 Acceptance: a scheduled or ops-health check reports the count, and a non-zero result surfaces to the owner.
+Deferred trigger: after:2027-03-15 — minted review date per TASK-1780; the event line (historyMessagesDropped > 0 rows appear in llm_diagnostic_logs) rides alongside. Re-look on the date; promote only if the event has fired.
 <!-- SECTION:DESCRIPTION:END -->

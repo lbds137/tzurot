@@ -1,14 +1,13 @@
 ---
 id: TASK-1689
 title: Confirm z.ai free-tier reactor fires on a real 1308/1113 body
-status: To Do
+status: Deferred
 assignee: []
 created_date: '2026-12-06T13:08:16Z'
 updated_date: '2026-12-17T20:10:00Z'
 labels:
   - area:ai-worker
   - size:S
-  - state:observable
 dependencies: []
 priority: medium
 ordinal: 1662000
@@ -20,6 +19,7 @@ ordinal: 1662000
 Why: PR 2888 makes classifyZaiBusinessError read err.code / err.error.code, then the message. z.ai real error-body framing has never been captured (apiErrorParser.ts:53-81). A flat {"code","message"} body with no error wrapper would leave both fields empty and the reactor null.
 What: on the next prod z.ai free-tier 1308 (window) or 1113/1309 (account), check ai-worker logs for the cooldown key set / kill switch log line, and capture the error shape.
 Acceptance: one prod observation of the reactor firing, or a captured body proving the flat shape (then file the fix).
+Deferred trigger: after:2027-03-15 — minted review date per TASK-1780; the event line (the next prod z.ai free-tier 1308/1113/1309 body occurs naturally) rides alongside. Re-look on the date; promote only if the event has fired.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Implementation Notes

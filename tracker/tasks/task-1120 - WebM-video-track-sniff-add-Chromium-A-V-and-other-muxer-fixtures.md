@@ -1,14 +1,13 @@
 ---
 id: TASK-1120
 title: 'WebM video-track sniff: add Chromium A/V and other-muxer fixtures'
-status: To Do
+status: Deferred
 assignee: []
 created_date: '2026-09-27 10:08'
 labels:
   - 'area:ai-worker'
   - 'area:voice'
   - 'size:S'
-  - 'state:observable'
 dependencies: []
 priority: low
 ordinal: 1113000
@@ -24,4 +23,5 @@ What: add header-prefix hex fixtures (the pattern in `services/ai-worker/src/tes
 Promote when: a sample is at hand (the owner uploads a real video/webm, or a visible-browser probe session is approved), or prod logs show `Plain WebM upload is audio-only; routing to STT` for a file that turned out to be a video.
 
 Acceptance: the fixtures exist and pass, or the scan is replaced and they pass.
+Deferred trigger: after:2027-03-15 — minted review date per TASK-1780; the event line (a real muxer capture arrives (owner upload or an approved visible-browser probe)) rides alongside. Re-look on the date; promote only if the event has fired.
 <!-- SECTION:DESCRIPTION:END -->

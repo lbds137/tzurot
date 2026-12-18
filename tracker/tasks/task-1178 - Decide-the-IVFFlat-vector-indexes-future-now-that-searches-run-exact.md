@@ -1,14 +1,13 @@
 ---
 id: TASK-1178
 title: Decide the IVFFlat vector indexes' future now that searches run exact
-status: To Do
+status: Deferred
 assignee: []
 created_date: '2026-10-05 06:11'
 updated_date: '2026-10-05 14:17'
 labels:
   - 'area:db'
   - 'size:M'
-  - 'state:observable'
 dependencies: []
 priority: low
 ordinal: 1169000
@@ -23,6 +22,7 @@ Owner question: keep, drop, or replace the IVFFlat indexes (HNSW or per-persona 
 Recommendation: keep for now — drop is a schema change with no current latency problem; re-measure exact latency when the largest persona/personality pair passes ~25k rows.
 
 Acceptance: a recorded decision; if replace, a migration PR with before/after recall@20 and latency on dev.
+Deferred trigger: after:2027-03-15 — minted review date per TASK-1780; the event line (the largest persona pair passes ~25k memories) rides alongside. Re-look on the date; promote only if the event has fired.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Implementation Notes

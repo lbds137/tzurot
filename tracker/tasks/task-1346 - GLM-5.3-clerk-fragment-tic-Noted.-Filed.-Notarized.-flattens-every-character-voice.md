@@ -3,14 +3,13 @@ id: TASK-1346
 title: >-
   GLM 5.3 clerk-fragment tic (Noted. Filed. Notarized.) flattens every character
   voice
-status: To Do
+status: Deferred
 assignee: []
 created_date: '2026-11-03T19:55:00Z'
 updated_date: '2026-11-26T22:11:00Z'
 labels:
   - area:ai-worker
   - size:M
-  - state:observable
 dependencies: []
 priority: low
 ordinal: 20
@@ -29,6 +28,7 @@ Owner question: may Tzurot deterministically remove standalone clerk fragments f
 Recommendation: strip in both places with a narrow standalone-fragment pattern plus telemetry - prompt-only is reported not to work.
 
 Acceptance: measured before/after tic rate on GLM 5.3 replies; a character legitimately saying a word mid-sentence is untouched; regression tests on the pattern.
+Deferred trigger: after:2027-03-15 — minted review date per TASK-1780; the event line (a new GLM model or a 5.4 revision lands on the z.ai plan) rides alongside. Re-look on the date; promote only if the event has fired.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Implementation Notes

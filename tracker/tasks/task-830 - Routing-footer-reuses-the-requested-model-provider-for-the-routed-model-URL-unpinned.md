@@ -3,14 +3,13 @@ id: TASK-830
 title: >-
   Routing footer reuses the requested model provider for the routed model URL,
   unpinned
-status: To Do
+status: Deferred
 assignee: []
 created_date: '2026-08-30 04:22'
 updated_date: '2026-09-04 19:38'
 labels:
   - 'area:bot-client'
   - 'size:S'
-  - 'state:observable'
 dependencies: []
 priority: low
 ordinal: 830000
@@ -28,6 +27,7 @@ Promote when: any router alias is introduced whose provider is not OpenRouter â€
 Fix shape: strengthen the existing routing test to assert the constructed routed URL rather than substrings, and either derive the routed model provider independently or assert the OpenRouter-only invariant where ROUTER_ALIAS_MODELS is declared.
 
 Raised by review on PR 2256 and deferred on merit rather than on origin: the assumption holds by construction today, the finding is additive test coverage, and the PR was at the review-round cap. Not a defect in current behaviour.
+Deferred trigger: after:2027-03-15 â€” minted review date per TASK-1780; the event line (a router alias whose provider is not OpenRouter appears) rides alongside. Re-look on the date; promote only if the event has fired.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Comments
