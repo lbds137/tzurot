@@ -7,7 +7,7 @@ created_date: '2026-11-23T14:54:00Z'
 labels:
   - area:common-types
   - size:S
-  - state:observable
+  - state:ready
 dependencies: []
 priority: low
 ordinal: 1516000

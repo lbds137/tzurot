@@ -7,7 +7,7 @@ created_date: '2026-11-28T18:27:00Z'
 labels:
   - area:api-gateway
   - size:S
-  - state:observable
+  - state:ready
 dependencies: []
 priority: low
 ordinal: 1582000

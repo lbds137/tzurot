@@ -3,14 +3,13 @@ id: TASK-880
 title: >-
   Vision tier 3 times out 85s after its HTTP 200 already arrived — prod, chain
   exhausted
-status: To Do
+status: Deferred
 assignee: []
 created_date: '2026-09-03T21:41:00Z'
 updated_date: '2026-12-14T04:31:01Z'
 labels:
   - area:ai-worker
   - size:M
-  - state:observable
 dependencies: []
 priority: high
 ordinal: 30
@@ -42,6 +41,8 @@ Fix shape, sharpened: ship the diagnostic as permanent observability (feat, not 
 STEP 1 SHIPPED — PR 2323, merged to develop at 7783c95fb. The custom fetch now reads the clone as text once for both inspections and logs Custom fetch body parsed with bodyMs (elapsed since the headers) and bodyChars, or Custom fetch body inspection failed with errName and bodyChars (a number when text arrived but did not parse, absent when the read itself rejected). No behaviour change; 32 cases in OpenRouterFetch.test.ts, full ai-worker suite green. This task is now a WATCH: the next vision-tier timeout in prod is read by those two lines on the tier that timed out. A warn naming AbortError with bodyChars absent at about 85 s after the headers is hypothesis A (the body never arrived — upstream or OpenRouter stall behind early 200 headers); a parsed line and then the gap is hypothesis B (a downstream stall after a complete body; look at LangChain/SDK response handling). Decide the fix from that reading, not before. Remaining open questions: whether OpenRouter sends 200 headers before the upstream body completes on non-streaming calls (unverified), and the owner-visible chain-diversity finding above, which is a product call.
 
 Watch reading 2026-11-25 (lane B, prod ai-worker logs; not re-read by A): over 7 days and 4 prod deploys (11-20 to 11-25), zero "Custom fetch body inspection failed" lines and zero AbortError or category=timeout on any vision tier, while the diagnostic is live (positive control: 105 "Custom fetch" lines on deploy d2365964). No recurrence to read; stays a watch.
+Deferred trigger: after:2027-03-15 — review horizon per TASK-1780; the event line (next post-headers vision timeout on either route) rides alongside.
+[2026-12-18 watch-read, beta.260] Zero vision-tier timeouts in the window 20:20Z→02:52Z; positive control pass (19 z.ai-direct pre-headers lines, deploy 2d240a6d); the only vision failure a fast transient 429 (callSeq 489). The 30 pre-headers ~180s stalls are the TEXT/extraction lane — TASK-1779 series, absorbed by the busy-delay.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Implementation Notes

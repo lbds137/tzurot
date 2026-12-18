@@ -9,7 +9,7 @@ labels:
   - 'origin:review'
   - 'area:bot-client'
   - 'size:S'
-  - 'state:observable'
+  - 'state:ready'
 dependencies: []
 priority: low
 ordinal: 53000
