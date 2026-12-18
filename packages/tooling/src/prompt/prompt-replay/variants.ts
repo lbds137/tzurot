@@ -73,7 +73,7 @@ function resolveSection(sections: ReplaySection[], id: string): ReplaySection {
 export function collectTagNames(messages: ReplayMessage[]): string[] {
   const names = new Set<string>();
   for (const message of messages) {
-    for (const match of message.content.matchAll(/<([a-z][a-z0-9_-]*)/g)) {
+    for (const match of message.content.matchAll(TAG_NAME_IN_CONTENT_RE)) {
       names.add(match[1]);
     }
   }
@@ -150,14 +150,13 @@ export function applyAppendAfterHistory(
   last.content = `${last.content}\n\n${edit.text}`;
 }
 
-/** `remove-block`: delete every `<tag ...>...</tag>` span across all messages.
- * The tag is interpolated into a RegExp, so it must first match the same
- * `[a-z][a-z0-9_-]*` shape `collectTagNames` recognizes — no metacharacter
- * reaches the pattern. */
-/** The tag-name shape `remove-block` accepts (what `collectTagNames` recognizes
- * too) — the tag is interpolated into a match RegExp, so no metacharacter may
- * reach it. */
+/** The tag-name shape `remove-block` accepts — the failure-message string AND
+ * the single source of both regexes below (the guard's anchored form and
+ * `collectTagNames`' in-content scan): the tag is interpolated into a match
+ * RegExp, so no metacharacter may reach it. */
 const TAG_NAME_SHAPE = '[a-z][a-z0-9_-]*';
+const TAG_NAME_RE = new RegExp(`^(?:${TAG_NAME_SHAPE})$`);
+const TAG_NAME_IN_CONTENT_RE = new RegExp(`<(${TAG_NAME_SHAPE})`, 'g');
 
 /** The edit kind applyRemoveBlock handles — single-sourced so the Extract type, both failure throws and the apply switch share one literal. */
 const REMOVE_BLOCK_KIND = 'remove-block' as const;
@@ -166,7 +165,7 @@ export function applyRemoveBlock(
   messages: ReplayMessage[],
   edit: Extract<VariantEdit, { kind: typeof REMOVE_BLOCK_KIND }>
 ): void {
-  if (!/^[a-z][a-z0-9_-]*$/.test(edit.tag)) {
+  if (!TAG_NAME_RE.test(edit.tag)) {
     throw new VariantApplyError(REMOVE_BLOCK_KIND, {
       missingTarget:
         `tag "${edit.tag}" is not a valid tag name — it must match ` +
@@ -194,6 +193,41 @@ export function applyRemoveBlock(
 /** The section-span edits, whose stored offsets are absolute in the ORIGINAL
  * system message. */
 type SectionEdit = Extract<VariantEdit, { kind: 'replace-in-section' | 'replace-section' }>;
+
+/** Apply the collected section edits in ascending stored-offset order (the
+ * stable sort keeps same-section edits in file order). `delta` carries ONLY
+ * the shifts from sections that come BEFORE the current one; a section's own
+ * edits must not shift its own offset. `liveChars` tracks the current
+ * section's length (its original `chars` plus its own accumulated change), so
+ * a second edit on an already-shrunk section slices the section's live span,
+ * not a stale original-length one. */
+function applySectionEdits(
+  messages: ReplayMessage[],
+  sections: ReplaySection[] | undefined,
+  sectionEdits: { edit: SectionEdit; offset: number; chars: number }[]
+): void {
+  sectionEdits.sort((a, b) => a.offset - b.offset);
+  let delta = 0;
+  let currentOffset: number | null = null;
+  let currentOrigChars = 0;
+  let liveChars = 0;
+  for (const { edit, offset, chars } of sectionEdits) {
+    if (offset !== currentOffset) {
+      if (currentOffset !== null) {
+        delta += liveChars - currentOrigChars;
+      }
+      currentOffset = offset;
+      currentOrigChars = chars;
+      liveChars = chars;
+    }
+    const effectiveOffset = offset + delta;
+    const newSpanLength =
+      edit.kind === 'replace-section'
+        ? applyReplaceSectionAt(messages, edit, effectiveOffset, liveChars)
+        : applyReplaceInSectionAt(messages, sections, edit, effectiveOffset, liveChars);
+    liveChars = newSpanLength;
+  }
+}
 
 /** Apply one variant to a turn, returning the mutated DEEP CLONE. Throws
  * VariantApplyError with the missing target + available alternatives.
@@ -224,17 +258,7 @@ export function applyVariantToTurn(turn: SavedTurn, variant: Variant): ReplayMes
       otherEdits.push(edit);
     }
   }
-  // Stable sort: edits on the same section keep their file order.
-  sectionEdits.sort((a, b) => a.offset - b.offset);
-  let delta = 0;
-  for (const { edit, offset, chars } of sectionEdits) {
-    const effectiveOffset = offset + delta;
-    const newSpanLength =
-      edit.kind === 'replace-section'
-        ? applyReplaceSectionAt(messages, edit, effectiveOffset, chars)
-        : applyReplaceInSectionAt(messages, sections, edit, effectiveOffset, chars);
-    delta += newSpanLength - chars;
-  }
+  applySectionEdits(messages, sections, sectionEdits);
   for (const edit of otherEdits) {
     switch (edit.kind) {
       case 'append-system':

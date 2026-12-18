@@ -130,6 +130,9 @@ export interface JudgeRow {
   scoreY?: number;
   winner?: string;
   why?: string;
+  /** Hash of the `--judge-question` this verdict was judged under (with
+   * `judgeModel`, the resume-cache key: a changed question/model re-judges). */
+  questionHash?: string;
   judgeModel?: string;
   error?: string;
 }

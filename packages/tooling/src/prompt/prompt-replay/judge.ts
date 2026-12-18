@@ -11,6 +11,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { appendFileSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -169,15 +170,20 @@ interface JudgePairSpec {
 interface JudgeContext {
   system: string;
   model: string;
+  /** Hash of the judge question — part of the resume key filter (with the
+   * model): a row judged under a different question/model must re-judge. */
+  questionHash: string;
   outFile: string;
   rand: () => number;
   judgeFn: JudgeFn;
 }
 
 /** Judge a set of pairs into `outFile` (JSONL, mode 0600), resumable by key:
- * keys with a non-error row already present are skipped. */
+ * keys with a non-error row already judged under the SAME question hash AND
+ * judge model are skipped — a changed `--judge-question` or `--judge-model`
+ * re-judges every key rather than reprinting the old verdicts. */
 export function runJudgeSet(specs: JudgePairSpec[], ctx: JudgeContext): number {
-  const have = judgedKeys(ctx.outFile);
+  const have = judgedKeys(ctx.outFile, ctx.questionHash, ctx.model);
   let appended = 0;
   for (const spec of specs) {
     if (have.has(spec.key)) continue;
@@ -187,8 +193,10 @@ export function runJudgeSet(specs: JudgePairSpec[], ctx: JudgeContext): number {
   return appended;
 }
 
-function judgedKeys(outFile: string): Set<string> {
-  const rows = readJsonlRows<JudgeRow>(outFile).filter(row => row.error === undefined);
+function judgedKeys(outFile: string, hash: string, model: string): Set<string> {
+  const rows = readJsonlRows<JudgeRow>(outFile).filter(
+    row => row.error === undefined && row.questionHash === hash && row.judgeModel === model
+  );
   return new Set(rows.map(row => row.key));
 }
 
@@ -209,6 +217,7 @@ function appendJudgeRow(spec: JudgePairSpec, ctx: JudgeContext): void {
     xArm: spec.xArm,
     yArm: spec.yArm,
     xFirst,
+    questionHash: ctx.questionHash,
     judgeModel: ctx.model,
   };
   if ('error' in outcome) {
@@ -272,6 +281,13 @@ function summarizeRows(rows: JudgeRow[]): JudgeSummary {
     }
   }
   return { wins, ties, errors: errorKeys.size };
+}
+
+/** Hash of the judge question recorded on every judgment row — a re-score
+ * with a different `--judge-question` must re-judge, never reprint the old
+ * question's verdicts as the new one's. Hex, first 16 chars. */
+export function questionHash(question: string): string {
+  return createHash('sha256').update(question, 'utf-8').digest('hex').slice(0, 16);
 }
 
 /** Deterministic PRNG (mulberry32) so a given seed reproduces the A/B order. */
@@ -359,6 +375,7 @@ export function judgeSummaries(deps: JudgeRunDeps): {
   const ctx: JudgeContext = {
     system: judgeSystemPrompt(deps.judgeQuestion),
     model: deps.judgeModel ?? 'opus',
+    questionHash: questionHash(deps.judgeQuestion),
     outFile: join(deps.runDir, 'judgments.jsonl'),
     rand: mulberry32(deps.seed ?? 0),
     judgeFn: deps.judgeFn ?? execJudgeFn,
