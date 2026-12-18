@@ -63,6 +63,33 @@ describe('checkDeferredTasks', () => {
     ]);
   });
 
+  it('exempts state:owner — a parked task may owe the owner a decision', () => {
+    expect(checkDeferredTasks([task({ labels: ['area:db', 'size:S', 'state:owner'] })])).toEqual(
+      []
+    );
+  });
+
+  it('reports every offending state:* label on one Deferred task in a single problem', () => {
+    const problems = checkDeferredTasks([
+      task({ labels: ['area:db', 'state:observable', 'state:ready'] }),
+    ]);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('state:observable');
+    expect(problems[0]).toContain('state:ready');
+  });
+
+  it('reports residue and missing-trigger problems independently', () => {
+    const problems = checkDeferredTasks([
+      task({
+        labels: ['area:db', 'size:S', 'state:observable'],
+        body: 'Someday, when it feels right.',
+      }),
+    ]);
+    expect(problems).toHaveLength(2);
+    expect(problems.some(problem => problem.includes('carries state:observable'))).toBe(true);
+    expect(problems.some(problem => problem.includes('no checkable trigger'))).toBe(true);
+  });
+
   it('passes a Deferred task holding priority high — parked work is not demoted', () => {
     expect(checkDeferredTasks([task({ priority: 'high' })])).toEqual([]);
   });
