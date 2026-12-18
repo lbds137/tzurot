@@ -284,7 +284,7 @@ for the details.
 
 ## AI-assisted development
 
-Development of Tzurot is AI-assisted, using several AI models from multiple providers, openly labeled as such. Every change lands by pull request after an independent AI review, the automated test suite and CI; the maintainer decides product and design questions.
+Development of Tzurot is AI-assisted, using several AI models from multiple providers, openly labeled as such in commit trailers and PR descriptions. Code changes land by pull request after an independent AI review, the automated test suite and CI; the maintainer decides product and design questions.
 
 ## License
 
