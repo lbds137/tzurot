@@ -102,14 +102,27 @@ afterEach(() => {
 
 describe('execJudgeFn — the claude subprocess seam', () => {
   it('spawns claude with the exact headless flags, prompt on stdin, and the guard options', () => {
-    mockedExec.mockReturnValueOnce(RESULT_ARRAY(verdictText('A')));
+    // The judge child must not inherit the parent's ANTHROPIC_* env — plant a
+    // marker and a survivor and assert both sides of the split.
+    const prevKey = process.env['ANTHROPIC_API_KEY'];
+    process.env['ANTHROPIC_API_KEY'] = 'must-not-reach-the-judge-child';
+    try {
+      mockedExec.mockReturnValueOnce(RESULT_ARRAY(verdictText('A')));
 
-    const out = execJudgeFn({ input: 'PROMPT PAYLOAD', system: JUDGE_SYSTEM, model: JUDGE_MODEL });
+      const out = execJudgeFn({
+        input: 'PROMPT PAYLOAD',
+        system: JUDGE_SYSTEM,
+        model: JUDGE_MODEL,
+      });
 
-    expect(mockedExec).toHaveBeenCalledTimes(1);
-    expect(mockedExec).toHaveBeenCalledWith(
-      'claude',
-      [
+      expect(mockedExec).toHaveBeenCalledTimes(1);
+      const [cmd, args, opts] = mockedExec.mock.calls[0] as unknown as [
+        string,
+        string[],
+        { env: Record<string, string | undefined> } & Record<string, unknown>,
+      ];
+      expect(cmd).toBe('claude');
+      expect(args).toEqual([
         '-p',
         '--model',
         JUDGE_MODEL,
@@ -125,17 +138,28 @@ describe('execJudgeFn — the claude subprocess seam', () => {
         'json',
         '--system-prompt',
         JUDGE_SYSTEM,
-      ],
-      {
+      ]);
+      expect(opts).toMatchObject({
         input: 'PROMPT PAYLOAD',
         encoding: 'utf-8',
         cwd: '/tmp',
         timeout: 300_000,
         maxBuffer: 16 * 1024 * 1024,
         stdio: ['pipe', 'pipe', 'pipe'],
+      });
+      const envKeys = Object.keys(opts.env);
+      expect(envKeys.some(key => key.startsWith('ANTHROPIC_'))).toBe(false);
+      expect(opts.env['ANTHROPIC_API_KEY']).toBeUndefined();
+      // A non-ANTHROPIC var survives the strip.
+      expect(opts.env['PATH']).toBeDefined();
+      expect(out).toEqual({ resultText: verdictText('A') });
+    } finally {
+      if (prevKey === undefined) {
+        delete process.env['ANTHROPIC_API_KEY'];
+      } else {
+        process.env['ANTHROPIC_API_KEY'] = prevKey;
       }
-    );
-    expect(out).toEqual({ resultText: verdictText('A') });
+    }
   });
 
   it('parses the result string out of a stream-event array envelope', () => {
@@ -342,12 +366,48 @@ describe('aggregateJudgments — the base-floor suffix filter', () => {
     expect(floor).toEqual({ wins: {}, ties: 0, errors: 1 });
   });
 
+  it('a retried-then-succeeded key counts ONCE — the old error row drops, the win counts', () => {
+    // Re-score sequence for one key: the first pass appended an error row, the
+    // resume judged the same key again and appended a success row. errors must
+    // be 0 for that key, the win counted once, and wins+errors == the pair
+    // count (2 distinct keys).
+    writeRows([
+      row('0:base:variant:calm', undefined, 'judge exploded'),
+      row('0:base:variant:calm', 'base'),
+      row('1:base:variant:calm', undefined, 'judge exploded'),
+    ]);
+
+    const main = aggregateJudgments(join(workDir, 'judgments.jsonl'), key => !isBaseFloorKey(key));
+
+    expect(main).toEqual({ wins: { base: 1 }, ties: 0, errors: 1 });
+    expect(main.wins['base']).toBe(1);
+    expect(main.wins['base'] + main.errors).toBe(2);
+  });
+
+  it('a retried-then-succeeded tie does not count as an error either', () => {
+    writeRows([
+      row('0:base:variant:calm', undefined, 'judge exploded'),
+      row('0:base:variant:calm', 'tie'),
+    ]);
+    const main = aggregateJudgments(join(workDir, 'judgments.jsonl'), () => true);
+    expect(main).toEqual({ wins: {}, ties: 1, errors: 0 });
+  });
+
   it('a missing judgments file aggregates to an empty summary', () => {
     expect(aggregateJudgments(join(workDir, 'no-such-file.jsonl'), () => true)).toEqual({
       wins: {},
       ties: 0,
       errors: 0,
     });
+  });
+
+  it('a truncated trailing judgments line is dropped with one warn, not fatal', () => {
+    const file = join(workDir, 'judgments.jsonl');
+    writeRows([row('0:base:variant:calm', 'base')]);
+    writeFileSync(file, `${readFileSync(file, 'utf-8')}{"key":"1:base:vari`); // killed mid-append
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    expect(aggregateJudgments(file, () => true)).toEqual({ wins: { base: 1 }, ties: 0, errors: 0 });
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 });
 

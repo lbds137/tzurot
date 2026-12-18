@@ -19,6 +19,7 @@ import { join, resolve } from 'node:path';
 
 import { UsageError } from '../../utils/errors.js';
 import { judgeSummaries, type JudgeSummary, type JudgeFn } from './judge.js';
+import { readJsonlRows } from './jsonl.js';
 import type { RunRow, SampleFile } from './types.js';
 
 export interface PatternDef {
@@ -50,13 +51,10 @@ export function scoreRunDir(label: string, root: string = process.cwd()): string
 }
 
 function loadArmRows(runDir: string, arm: string): Map<string, RunRow> {
-  const file = join(runDir, `${arm.replace(/[:]/g, '__')}.jsonl`);
-  if (!existsSync(file)) return new Map<string, RunRow>();
-  const rows = readFileSync(file, 'utf-8')
-    .trim()
-    .split('\n')
-    .filter(Boolean)
-    .map(line => JSON.parse(line) as RunRow);
+  const rows = readJsonlRows<RunRow>(join(runDir, `${arm.replace(/[:]/g, '__')}.jsonl`));
+  // Non-ok rows are ignored, and the Map is built last-wins per pair key — so
+  // when a resumed run re-runs a failed cell and appends a success row for the
+  // same key, the success row is what scores.
   return new Map(
     rows.filter(row => row.ok && typeof row.content === 'string').map(row => [pairKeyOf(row), row])
   );
@@ -89,25 +87,29 @@ export function countMatches(re: RegExp, text: string): number {
 }
 
 export interface PatternCounts {
-  perArm: Record<string, number>;
-  perTurn: Record<string, Record<string, number>>;
+  /** arm → pattern name → total count across that arm's rows. */
+  perArm: Record<string, Record<string, number>>;
+  /** `<turnIdx>:<rep>` → arm → pattern name → count. */
+  perTurn: Record<string, Record<string, Record<string, number>>>;
 }
 
-/** (a) pattern counts per arm + per turn (keyed `<turnIdx>:<rep>`). */
+/** (a) pattern counts per arm × pattern and per turn × arm × pattern
+ * (keyed `<turnIdx>:<rep>`). */
 export function patternCounts(
   rowsByArm: Map<string, Map<string, RunRow>>,
   compiled: { name: string; re: RegExp }[]
 ): PatternCounts {
-  const perArm: Record<string, number> = {};
-  const perTurn: Record<string, Record<string, number>> = {};
+  const perArm: Record<string, Record<string, number>> = {};
+  const perTurn: Record<string, Record<string, Record<string, number>>> = {};
   for (const [arm, rows] of rowsByArm) {
-    perArm[arm] = 0;
+    perArm[arm] = {};
     for (const [key, row] of rows) {
       perTurn[key] = perTurn[key] ?? {};
+      perTurn[key][arm] = perTurn[key][arm] ?? {};
       for (const { name, re } of compiled) {
         const n = countMatches(re, row.content ?? '');
-        perTurn[key][name] = (perTurn[key][name] ?? 0) + n;
-        perArm[arm] = (perArm[arm] ?? 0) + n;
+        perTurn[key][arm][name] = (perTurn[key][arm][name] ?? 0) + n;
+        perArm[arm][name] = (perArm[arm][name] ?? 0) + n;
       }
     }
   }
@@ -256,10 +258,7 @@ export async function scoreRun(options: ScoreRunOptions): Promise<ScoreSummary> 
 
 function printSummary(summary: ScoreSummary): void {
   if (summary.patterns !== null) {
-    console.log('pattern counts per arm:');
-    for (const [arm, counts] of Object.entries(summary.patterns.perArm)) {
-      console.log(`  ${arm}: ${counts}`);
-    }
+    printPatternSummary(summary.patterns);
   }
   if (summary.floor !== null) {
     console.log(
@@ -281,4 +280,36 @@ function printSummary(summary: ScoreSummary): void {
         `ties=${summary.judgeBaseFloor.ties} errors=${summary.judgeBaseFloor.errors}`
     );
   }
+}
+
+function printPatternSummary(patterns: PatternCounts): void {
+  console.log('pattern counts per arm × pattern:');
+  for (const [arm, counts] of Object.entries(patterns.perArm)) {
+    const parts = Object.entries(counts).map(([name, n]) => `${name}=${n}`);
+    console.log(`  ${arm}: ${parts.length > 0 ? parts.join(' ') : '(no patterns matched)'}`);
+  }
+  const diffLines = variantDiffLines(patterns);
+  if (diffLines.length > 0) {
+    console.log('base vs variant per-pattern diff (variant − base), beside the noise floor:');
+    for (const line of diffLines) {
+      console.log(`  ${line}`);
+    }
+  }
+}
+
+/** Per-pattern delta of each variant arm against base — counts only, never
+ * message content. */
+function variantDiffLines(patterns: PatternCounts): string[] {
+  const lines: string[] = [];
+  const baseCounts = patterns.perArm.base ?? {};
+  for (const [arm, counts] of Object.entries(patterns.perArm)) {
+    if (!arm.startsWith('variant:')) continue;
+    for (const [name, variantCount] of Object.entries(counts)) {
+      const baseCount = baseCounts[name] ?? 0;
+      lines.push(
+        `${arm} "${name}": ${variantCount - baseCount} (base ${baseCount} → variant ${variantCount})`
+      );
+    }
+  }
+  return lines;
 }

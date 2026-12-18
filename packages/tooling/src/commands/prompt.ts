@@ -170,10 +170,16 @@ function registerPromptReplay(cli: CAC): void {
 }
 
 async function runSave(options: ReplayOptions): Promise<void> {
-  validateEnvironment(options.env as Environment);
+  if (options.env !== 'local' && options.env !== 'dev') {
+    throw new UsageError(
+      `prompt:replay save refuses --env ${String(options.env)} — mining targets local|dev only; ` +
+        'prod mining was never in scope.'
+    );
+  }
+  validateEnvironment(options.env);
   const { saveReplaySample } = await import('../prompt/prompt-replay/save.js');
   await saveReplaySample({
-    env: options.env as Environment,
+    env: options.env,
     ownerDiscordId: requireOwner(),
     days: parseIntFlag(options.days, '--days', { min: 1 }) ?? 7,
     outPath: options.out,

@@ -81,16 +81,16 @@ afterEach(() => {
 });
 
 describe('pattern counts', () => {
-  it('counts per arm and per turn, case-insensitively', () => {
+  it('counts per arm × pattern and per turn × arm × pattern, case-insensitively', () => {
     const rows = new Map<string, Map<string, RunRow>>([
       ['base', new Map([['0:base:0', row('0:base:0', 'sorry sorry SORRY fine')]])],
       ['base2', new Map([['0:base2:0', row('0:base2:0', 'sorry')]])],
     ]);
     const compiled = compilePatterns([{ name: 'apology', regex: 'sorry' }]);
     const counts = patternCounts(rows, compiled);
-    expect(counts.perArm).toEqual({ base: 3, base2: 1 });
-    expect(counts.perTurn['0:base:0'].apology).toBe(3);
-    expect(counts.perTurn['0:base2:0'].apology).toBe(1);
+    expect(counts.perArm).toEqual({ base: { apology: 3 }, base2: { apology: 1 } });
+    expect(counts.perTurn['0:base:0']?.base?.apology).toBe(3);
+    expect(counts.perTurn['0:base2:0']?.base2?.apology).toBe(1);
   });
 
   it('rejects an invalid regex loudly', () => {
@@ -208,6 +208,24 @@ describe('scoreRun', () => {
     return vi.fn(() => ({ resultText: VERDICT(picks[i++ % picks.length]) }));
   }
 
+  it('a truncated trailing arm row is dropped with one warn; the intact rows still score', async () => {
+    primeRunDir();
+    const baseFile = join(workDir, 'reports', 'prompt-replay', 'run-t1', 'base.jsonl');
+    writeFileSync(
+      baseFile,
+      `${JSON.stringify(row('0:base:0', 'BASE REPLY sorry'))}\n{"key":"1:base:0"`
+    );
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const summary = await scoreRun({
+      label: 't1',
+      patternsPath: patternsPath(),
+      outRoot: workDir,
+    });
+    // Only the intact base row scored; the truncated one was dropped, not fatal.
+    expect(summary.patterns?.perArm['base']?.apology).toBe(1);
+    expect(summary.floor?.pairs).toBe(1);
+  });
+
   it('writes patterns + floor + judge summary; verdict rows honor the blind order', async () => {
     primeRunDir();
     const judge = fixedJudge(['B']);
@@ -223,7 +241,11 @@ describe('scoreRun', () => {
       judgeFn: judge,
       samplePath: samplePath(),
     });
-    expect(summary.patterns?.perArm).toEqual({ base: 3, base2: 3, 'variant:calm': 0 });
+    expect(summary.patterns?.perArm).toEqual({
+      base: { apology: 3 },
+      base2: { apology: 3 },
+      'variant:calm': { apology: 0 },
+    });
     expect(summary.floor?.pairs).toBe(2);
     const judgments = readFileSync(
       join(workDir, 'reports', 'prompt-replay', 'run-t1', 'judgments.jsonl'),
@@ -250,6 +272,9 @@ describe('scoreRun', () => {
     expect(printedText).not.toContain('BASE REPLY');
     expect(printedText).not.toContain('CALM REPLY');
     expect(printedText).toContain('noise floor');
+    // The comparison against base prints per-pattern, beside the noise floor.
+    expect(printedText).toContain('base vs variant per-pattern diff');
+    expect(printedText).toContain('variant:calm "apology": -3 (base 3 → variant 0)');
   });
 
   it('judge order swap actually swaps which arm wins (blind-order integrity)', async () => {
