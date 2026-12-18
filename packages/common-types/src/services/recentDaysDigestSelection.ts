@@ -31,7 +31,8 @@ export interface DigestCandidatePair {
   personalityId: string;
   personalitySlug: string;
   ownerId: string;
-  ownerTimezone: string;
+  /** Raw column value: the owner's IANA timezone, or null when never set. Feed sites map `?? 'UTC'` before any formatter. */
+  ownerTimezone: string | null;
   personaName: string;
   personaPreferredName: string | null;
   personalityName: string;

@@ -51,7 +51,8 @@ export const ExportProfileSchema = z
   .object({
     discordId: z.string(),
     username: z.string(),
-    timezone: z.string(),
+    /** IANA timezone; null when the user never set one. */
+    timezone: z.string().nullable(),
     nsfwVerified: z.boolean(),
     nsfwVerifiedAt: z.string().nullable(),
     notifyEnabled: z.boolean(),

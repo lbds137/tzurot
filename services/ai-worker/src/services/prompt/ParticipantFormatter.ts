@@ -293,6 +293,51 @@ export interface RenderParticipantOptions {
 }
 
 /**
+ * Render the `<guild_info>` element lines (if anything renders).
+ *
+ * Extracted from renderParticipantElement so each conditional stays readable:
+ * attributes for metadata, roles as child elements, self-closing when only
+ * attributes and no roles, and nothing at all when no guild info exists.
+ * Byte-identical to the inline block it replaced.
+ */
+function guildInfoParts(guildInfo: ParticipantInfo['guildInfo']): string[] {
+  if (guildInfo === undefined) {
+    return [];
+  }
+  const parts: string[] = [];
+
+  const guildAttrs: string[] = [];
+
+  if (guildInfo.displayColor !== undefined && guildInfo.displayColor !== '') {
+    guildAttrs.push(`color="${escapeXml(guildInfo.displayColor)}"`);
+  }
+
+  if (guildInfo.joinedAt !== undefined && guildInfo.joinedAt !== '') {
+    const dateOnly = formatDateOnly(guildInfo.joinedAt, 'UTC');
+    guildAttrs.push(`joined="${escapeXml(dateOnly)}"`);
+  }
+
+  const hasRoles = guildInfo.roles.length > 0;
+  const attrsStr = guildAttrs.length > 0 ? ` ${guildAttrs.join(' ')}` : '';
+
+  if (hasRoles) {
+    // Roles as child elements
+    parts.push(`<guild_info${attrsStr}>`);
+    parts.push('<roles>');
+    for (const role of guildInfo.roles) {
+      parts.push(`<role>${escapeXml(role)}</role>`);
+    }
+    parts.push('</roles>');
+    parts.push('</guild_info>');
+  } else if (guildAttrs.length > 0) {
+    // Self-closing if only attributes, no roles
+    parts.push(`<guild_info${attrsStr}/>`);
+  }
+
+  return parts;
+}
+
+/**
  * Render one `<participant>` element as its constituent lines.
  *
  * Shared with the frozen legacy eval arm, which reproduces pre-restructure
@@ -301,7 +346,6 @@ export interface RenderParticipantOptions {
  * is no longer identical across the two arms — hence `attributeAbout`, which
  * is the only body-level difference.
  */
-// eslint-disable-next-line sonarjs/cognitive-complexity -- Conditional pronouns, guild attributes, and roles each branch independently
 export function renderParticipantElement(
   info: ParticipantInfo,
   options: RenderParticipantOptions = {}
@@ -320,36 +364,16 @@ export function renderParticipantElement(
     parts.push(`<pronouns>${escapeXml(info.pronouns)}</pronouns>`);
   }
 
-  // Guild info (if available) - attributes for metadata, child element for roles
-  if (info.guildInfo) {
-    const guildAttrs: string[] = [];
-
-    if (info.guildInfo.displayColor !== undefined && info.guildInfo.displayColor !== '') {
-      guildAttrs.push(`color="${escapeXml(info.guildInfo.displayColor)}"`);
-    }
-
-    if (info.guildInfo.joinedAt !== undefined && info.guildInfo.joinedAt !== '') {
-      const dateOnly = formatDateOnly(info.guildInfo.joinedAt, 'UTC');
-      guildAttrs.push(`joined="${escapeXml(dateOnly)}"`);
-    }
-
-    const hasRoles = info.guildInfo.roles.length > 0;
-    const attrsStr = guildAttrs.length > 0 ? ` ${guildAttrs.join(' ')}` : '';
-
-    if (hasRoles) {
-      // Roles as child elements
-      parts.push(`<guild_info${attrsStr}>`);
-      parts.push('<roles>');
-      for (const role of info.guildInfo.roles) {
-        parts.push(`<role>${escapeXml(role)}</role>`);
-      }
-      parts.push('</roles>');
-      parts.push('</guild_info>');
-    } else if (guildAttrs.length > 0) {
-      // Self-closing if only attributes, no roles
-      parts.push(`<guild_info${attrsStr}/>`);
-    }
+  // Timezone element (if set) — the raw stored IANA name, no formatting.
+  // Absent when the user never set one: no guess, no UTC fallback. Sits in a
+  // deterministic slot (after <pronouns>, before <guild_info>) so the block's
+  // byte layout stays stable for the provider prompt cache.
+  if (info.timezone !== undefined && info.timezone.length > 0) {
+    parts.push(`<timezone>${escapeXml(info.timezone)}</timezone>`);
   }
+
+  // Guild info (if available) - attributes for metadata, child element for roles
+  parts.push(...guildInfoParts(info.guildInfo));
 
   // User-provided persona content. Uses escapeXmlContent (targeted): it
   // preserves literal <3 / x > 5 like CDATA did, but ALSO renders any

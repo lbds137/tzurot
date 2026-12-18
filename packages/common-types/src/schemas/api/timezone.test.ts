@@ -25,6 +25,26 @@ describe('Timezone API Contract Tests', () => {
       expect(result.success).toBe(true);
     });
 
+    it('should accept null timezone with isDefault true (never set)', () => {
+      const data = { timezone: null, isDefault: true };
+      const result = GetTimezoneResponseSchema.safeParse(data);
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.timezone).toBeNull();
+        expect(result.data.isDefault).toBe(true);
+      }
+    });
+
+    it('should accept an explicitly-set UTC as non-null with isDefault false', () => {
+      const data = { timezone: 'UTC', isDefault: false };
+      const result = GetTimezoneResponseSchema.safeParse(data);
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.timezone).toBe('UTC');
+        expect(result.data.isDefault).toBe(false);
+      }
+    });
+
     it('should reject missing timezone', () => {
       const data = { isDefault: true };
       const result = GetTimezoneResponseSchema.safeParse(data);

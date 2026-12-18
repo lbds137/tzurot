@@ -245,6 +245,21 @@ function digestRow(overrides: Partial<DigestSourceRow> = {}): DigestSourceRow {
 }
 
 describe('buildPairGenerationContext', () => {
+  it('defaults a null ownerTimezone to UTC at the buildDigestInput seam, both outputs', () => {
+    // 00:00 UTC on the 17th is 20:00 on the 16th in New York — the rendered
+    // timestamp proves which zone actually crossed into the window builder.
+    const row = digestRow({ createdAt: new Date('2026-09-17T00:00:00.000Z') });
+
+    const nullTz = buildPairGenerationContext(makePair({ ownerTimezone: null }), [row]);
+    expect(nullTz.promptInput.tz).toBe('UTC');
+    expect(nullTz.windowInput.lines[0]).toContain('2026-09-17 (');
+    expect(nullTz.windowInput.lines[0]).not.toContain('2026-09-16');
+
+    const ny = buildPairGenerationContext(makePair({ ownerTimezone: 'America/New_York' }), [row]);
+    expect(ny.promptInput.tz).toBe('America/New_York');
+    expect(ny.windowInput.lines[0]).toContain('2026-09-16 (');
+  });
+
   it('prefers the preferred/display names and falls back to the raw names', () => {
     const fellBack = buildPairGenerationContext(
       makePair({ personaPreferredName: null, personalityDisplayName: null }),

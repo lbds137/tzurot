@@ -42,7 +42,9 @@ export const handleGetTimezone = (deps: RouteDeps): RequestHandler => {
       res,
       {
         timezone: user.timezone,
-        isDefault: user.timezone === 'UTC',
+        // Null IS the default state (never set). An explicitly-set 'UTC'
+        // stays distinguishable as a non-null value, so it reads false here.
+        isDefault: user.timezone === null,
       },
       StatusCodes.OK
     );

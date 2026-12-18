@@ -83,6 +83,21 @@ describe('formatProfileMd', () => {
     expect(md).toContain('**Release notifications:** disabled');
     expect(md).not.toContain('NSFW verified at');
   });
+
+  it('renders a null timezone as Not set', () => {
+    const md = formatProfileMd({
+      username: 'alice',
+      discordId: '123',
+      timezone: null,
+      nsfwVerified: false,
+      nsfwVerifiedAt: null,
+      notifyEnabled: false,
+      notifyLevel: 'minor',
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+    } as ExportProfile);
+
+    expect(md).toContain('**Timezone:** Not set');
+  });
 });
 
 describe('formatPersonaMd', () => {
