@@ -26,7 +26,8 @@
  * --plain` (the header counts them separately). Exception: the Owner queue
  * self-filters on `state:owner`, so a Deferred task carrying `state:owner`
  * still appears there — deliberate, because a parked task may still owe the
- * owner a decision.
+ * owner a decision. The `state:owner` exception is mirrored by the residue
+ * check's exemption (see `backlogDeferredChecks.ts`).
  *
  * Purely informational — never sets a failure exit code. Structural gating
  * lives in the backlog lint (`pnpm ops backlog`).
@@ -102,7 +103,9 @@ export async function runBacklogDigest(options: DigestOptions = {}): Promise<voi
   // checkable trigger and drain via `pnpm tracker task list -s Deferred --plain`.
   // Exception: the Owner queue below self-filters on `state:owner`, so a
   // Deferred task carrying `state:owner` still appears there — deliberate,
-  // because a parked task may still owe the owner a decision.
+  // because a parked task may still owe the owner a decision. The
+  // `state:owner` exception is mirrored by the residue check's exemption (see
+  // `backlogDeferredChecks.ts`).
   const startable = startableTasks(tasks);
 
   const lines: string[] = [];

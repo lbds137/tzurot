@@ -672,7 +672,9 @@ function reportProblems(problems: string[]): void {
 /**
  * CLI entry point. Sets a non-zero exit code on any structural problem (cap
  * exceeded, dangling doc reference, unreadable tracker task, untriaged open
- * task, a Deferred task without a checkable trigger, duplicated or
+ * task, a Deferred task without a checkable trigger, a Deferred task carrying
+ * a state:* label (`state:owner` exempt — a parked task may owe the owner a
+ * decision), duplicated or
  * origin-colliding task id, a filename id that disagrees
  * with its frontmatter id in a live or archived task file, a task that is both
  * live and archived).
