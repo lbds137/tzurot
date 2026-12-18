@@ -184,12 +184,25 @@ export function loadTrackerTasks(rootDir: string): TrackerLoadResult {
 }
 
 /**
- * The active pool: everything not yet Done. Done tasks stay in the store until
- * archived by the CLI, but they're finished work — no query surface should
- * count them as open.
+ * The active pool: everything not yet exited. Done tasks stay in the store
+ * until archived by the CLI, but they're finished work; Ruled Out tasks are a
+ * deliberate exit (the reason lives in the removing commit), so neither should
+ * any query surface count as open.
  */
 export function openTasks(tasks: TrackerTask[]): TrackerTask[] {
-  return tasks.filter(t => t.status.toLowerCase() !== 'done');
+  return tasks.filter(t => {
+    const status = t.status.toLowerCase();
+    return status !== 'done' && status !== 'ruled out';
+  });
+}
+
+/**
+ * The startable pool: openTasks minus Deferred. The pool selection queries and
+ * the filing-triage select from this; Deferred tasks are parked on a checkable
+ * trigger and are not startable work.
+ */
+export function startableTasks(tasks: TrackerTask[]): TrackerTask[] {
+  return openTasks(tasks).filter(t => t.status.toLowerCase() !== 'deferred');
 }
 
 /**
