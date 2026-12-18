@@ -43,3 +43,9 @@ Acceptance: from a Claude Code session with no deploy and no database write, one
 
 First users: TASK-1739 (post-history line against ledger imagery), the TASK-1346 re-run when a new GLM lands, and the two incidental uses of the word roleplay in the reply prompt (Fourth-Wall Discipline directive; the minors rule in PLATFORM_CONSTRAINTS).
 <!-- SECTION:DESCRIPTION:END -->
+
+## Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Slice 1 shipped: PR #2958 rebase-merged 2026-12-18 (automerge on the claude-review round-4 PASS at 32d87603b, after four BLOCK rounds all applied in dispatched fix batches — 14 → 13 → 6 → 3-low findings; the three round-4 lows carried in docs/local/next-pr-lows.md). Acceptance PARTIAL: machinery verified end-to-end at 2 turns (acceptance run accjudge2 + judge smoke); the ≥20-turn run is deferred — trigger: z.ai week reopen Thu 2026-12-24 or Lila's word. TASK-1786 (judge env strip) flipped Done at ship. Remains: slice 2 (rebuilt-prompt replay via the voice harness, closes TASK-1010).
+<!-- SECTION:NOTES:END -->
