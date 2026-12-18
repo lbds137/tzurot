@@ -26,5 +26,9 @@ Name: RULED — Lila picked Deferred (2026-12-17 ~21:27 EST; she answered the as
 
 TRIGGER RULING (Lila 2026-12-17, relayed by Deck): every Deferred task needs a CHECKABLE trigger — `after:YYYY-MM-DD` or `upstream:OWNER/REPO#N closed`; `event:TEXT` alone never qualifies, it only rides alongside one of the two checkable forms. Dates are the default until deck-platform TASK-935 ships (aada2e8e, adds `task:<repo>:TASK-N done` + `touches:<repo>:<path>` triggers and flags event-only ones). TASK-598's 2027-02-01 date fits the rule; TASK-937's planned event trigger ("next time the appendConcreteTerminal branch fires") needs a date added when it migrates. The migration step above inherits this: a state:observable task with no checkable trigger gets one minted (usually a date) before it moves, not left as event-only prose.
 
+MIGRATION NOTES (PR #2955 review rounds 1-2): (a) strip ANY residual `state:*` label when moving a task to Deferred, not just state:observable — a leftover `state:ready`/`state:observable` lets a drain query without the mandatory `-s "To Do"` surface parked work as startable (round-2 low 2); the follow-up lint PR flags `state:*` labels on Deferred, so the migration strips in the same series or the lint reddens mid-migration. (b) The carried rules sweep below lands in the same board-commit series.
+
+Carried from #2955 (round-1 low 6): `.claude/rules/06-backlog.md` still describes three exits and neither new status — the migration slice sweeps the rules prose (three-exits paragraph, the `task list`/digest exclusion note) into the Deferred/Ruled Out vocabulary in the same series that moves the tasks.
+
 Search note: task list + doc search for the status work found no owning entry (doc-68 is the idea doc; TASK-1538 mentions doc-68 but does not own step 1). Owning doc: doc-68.
 <!-- SECTION:DESCRIPTION:END -->
