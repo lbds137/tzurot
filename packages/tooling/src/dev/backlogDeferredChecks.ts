@@ -13,11 +13,15 @@
  *    --plain`, which only reaches a human if the trigger tells them when to
  *    look.
  *
- *  - A Deferred task carries NO `state:*` label. A parked task's selection is
- *    governed by its status (`-s Deferred`), not by the state vocabulary, so
- *    any `state:*` label on one is filing residue — and unlike a startable
- *    task, no `state:*` value can rescue it (the state axis is startable-only
- *    in `checkTaskTriage`).
+ *  - A Deferred task carries NO `state:*` label except `state:owner`: the
+ *    residue check covers `state:ready|observable|dependent`, while
+ *    `state:owner` is deliberately allowed — a parked task may still owe the
+ *    owner a decision, and the digest's Owner queue self-filters on
+ *    `state:owner` (see `backlogDigest.ts`). A parked task's selection is
+ *    otherwise governed by its status (`-s Deferred`), not by the state
+ *    vocabulary, so any other `state:*` label on one is filing residue — and
+ *    unlike a startable task, no `state:*` value can rescue it (the state axis
+ *    is startable-only in `checkTaskTriage`).
  *
  * Priority is deliberately NOT checked here: a Deferred task may keep priority
  * high — parked work is not demoted (owner standing rule).
@@ -31,6 +35,13 @@ import { openTasks, type TrackerTask } from './trackerTasks.js';
 
 /** The label prefix the state axis uses — startable tasks only. */
 const STATE_LABEL_PREFIX = 'state:';
+
+/**
+ * The one `state:*` label a Deferred task may keep: the digest's Owner queue
+ * self-filters on it (see `backlogDigest.ts`), so a parked task that still
+ * owes the owner a decision keeps it.
+ */
+const OWNER_STATE_LABEL = 'state:owner';
 
 /** A dated trigger token: an `after:YYYY-MM-DD` date. */
 const AFTER_TRIGGER_PATTERN = /\bafter:\d{4}-\d{2}-\d{2}\b/;
@@ -55,10 +66,12 @@ export function checkDeferredTasks(tasks: TrackerTask[]): string[] {
     if (task.status.toLowerCase() !== 'deferred') {
       continue;
     }
-    const stateLabel = task.labels.find(label => label.startsWith(STATE_LABEL_PREFIX));
-    if (stateLabel !== undefined) {
+    const stateLabels = task.labels.filter(
+      label => label.startsWith(STATE_LABEL_PREFIX) && label !== OWNER_STATE_LABEL
+    );
+    if (stateLabels.length > 0) {
       problems.push(
-        `${task.file}: Deferred task carries ${stateLabel} while parked — ` +
+        `${task.file}: Deferred task carries ${stateLabels.join(', ')} while parked — ` +
           'the state vocabulary must not overlap the Deferred status'
       );
     }
