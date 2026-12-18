@@ -17,7 +17,9 @@ import { z } from 'zod';
 // ============================================================================
 
 export const GetTimezoneResponseSchema = z.object({
-  timezone: z.string(),
+  /** IANA timezone the user set, or null when they never set one. */
+  timezone: z.string().nullable(),
+  /** True when no timezone is set (null) — the default state. An explicitly-set 'UTC' reads false. */
   isDefault: z.boolean(),
 });
 

@@ -93,14 +93,18 @@ export function buildPairGenerationContext(
     personaLabel: pair.personaPreferredName ?? pair.personaName,
     characterLabel: pair.personalityDisplayName ?? pair.personalityName,
   };
-  const windowInput = buildDigestInput({ rows, tz: pair.ownerTimezone, names });
+  // Null ownerTimezone = never set; the owner ruling defaults it to UTC here,
+  // before the formatter — never let null reach a formatter (the helper's own
+  // absent-tz fallback is America/New_York, which the ruling overrides).
+  const tz = pair.ownerTimezone ?? 'UTC';
+  const windowInput = buildDigestInput({ rows, tz, names });
   const promptInput: DigestPromptInput = {
     personaLabel: names.personaLabel,
     characterLabel: names.characterLabel,
     lines: windowInput.lines,
     truncated: windowInput.truncated,
     windowStart: windowInput.windowStart,
-    tz: pair.ownerTimezone,
+    tz,
   };
   const assistantContents = rows
     .filter(row => row.role === (MessageRole.Assistant as string))

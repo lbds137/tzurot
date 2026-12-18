@@ -48,7 +48,9 @@ export function formatProfileMd(profile: ExportProfile): string {
     ...fieldLines([
       ['Username', profile.username],
       ['Discord ID', profile.discordId],
-      ['Timezone', profile.timezone],
+      // Never-set renders the setting's absence rather than dropping the
+      // field (the export shows what the user would see in /settings).
+      ['Timezone', profile.timezone ?? 'Not set'],
       ['NSFW verified', profile.nsfwVerified ? 'yes' : 'no'],
       [
         'NSFW verified at',

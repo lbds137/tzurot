@@ -828,6 +828,100 @@ describe('MemoryRetriever', () => {
         expect(result.get('persona-lila')?.personaName).toBe('Lila Shabbat Nachiel');
       });
     });
+
+    describe('participant timezone (owner batched read)', () => {
+      // A dedicated prisma mock: the shared module-level mockPrismaClient is a
+      // bare object, and only these tests exercise the timezone query.
+      function retrieverWithUserFindMany(findMany: ReturnType<typeof vi.fn>): MemoryRetriever {
+        return new MemoryRetriever(
+          { user: { findMany } } as unknown as PrismaClient,
+          mockMemoryManager,
+          mockPersonaResolver as unknown as PersonaResolver
+        );
+      }
+
+      function ownerFixture(ownerId: string | undefined) {
+        return {
+          preferredName: null,
+          pronouns: null,
+          content: 'content',
+          ownerId,
+        };
+      }
+
+      function twoParticipantContext(): ConversationContext {
+        return {
+          userId: 'user-123',
+          participants: [
+            { personaId: 'persona-1', personaName: 'User One', isActive: true },
+            { personaId: 'persona-2', personaName: 'User Two', isActive: false },
+          ],
+        };
+      }
+
+      it('crosses the fetched DB timezone into the built ParticipantInfo (seam)', async () => {
+        const findMany = vi.fn().mockResolvedValue([
+          { id: 'owner-1', timezone: 'Europe/Lisbon' },
+          { id: 'owner-2', timezone: 'America/New_York' },
+        ]);
+        const scopedRetriever = retrieverWithUserFindMany(findMany);
+        mockPersonaResolver.resolveToUuid.mockImplementation(async id => id);
+        mockPersonaResolver.getPersonaForPrompt
+          .mockResolvedValueOnce(ownerFixture('owner-1'))
+          .mockResolvedValueOnce(ownerFixture('owner-2'));
+
+        const result = await scopedRetriever.getAllParticipantPersonas(
+          twoParticipantContext(),
+          testPersonalityId
+        );
+
+        // The batched read: one query, both owner ids, bounded by the set size.
+        expect(findMany).toHaveBeenCalledTimes(1);
+        expect(findMany).toHaveBeenCalledWith({
+          where: { id: { in: ['owner-1', 'owner-2'] } },
+          select: { id: true, timezone: true },
+          take: 2,
+        });
+        expect(result.get('persona-1')?.timezone).toBe('Europe/Lisbon');
+        expect(result.get('persona-2')?.timezone).toBe('America/New_York');
+      });
+
+      it('maps DB null to undefined — never set crosses as absent, no UTC guess', async () => {
+        const findMany = vi.fn().mockResolvedValue([{ id: 'owner-1', timezone: null }]);
+        const scopedRetriever = retrieverWithUserFindMany(findMany);
+        mockPersonaResolver.resolveToUuid.mockImplementation(async id => id);
+        mockPersonaResolver.getPersonaForPrompt.mockResolvedValue(ownerFixture('owner-1'));
+
+        const result = await scopedRetriever.getAllParticipantPersonas(
+          {
+            userId: 'user-123',
+            participants: [{ personaId: 'persona-1', personaName: 'User One', isActive: true }],
+          },
+          testPersonalityId
+        );
+
+        expect(findMany).toHaveBeenCalledTimes(1);
+        const info = result.get('persona-1');
+        expect(info).toBeDefined();
+        expect(info?.timezone).toBeUndefined();
+        expect('timezone' in (info as object)).toBe(false);
+      });
+
+      it('skips the timezone query when no participant resolves an owner id', async () => {
+        const findMany = vi.fn().mockResolvedValue([]);
+        const scopedRetriever = retrieverWithUserFindMany(findMany);
+        mockPersonaResolver.resolveToUuid.mockImplementation(async id => id);
+        mockPersonaResolver.getPersonaForPrompt.mockResolvedValue(ownerFixture(undefined));
+
+        const result = await scopedRetriever.getAllParticipantPersonas(
+          twoParticipantContext(),
+          testPersonalityId
+        );
+
+        expect(findMany).not.toHaveBeenCalled();
+        expect(result.get('persona-1')?.timezone).toBeUndefined();
+      });
+    });
   });
 
   describe('retrieveRelevantMemories', () => {
@@ -1533,7 +1627,12 @@ describe('MemoryRetriever persisted guild-info fallback', () => {
     vi.clearAllMocks();
     findMany = vi.fn().mockResolvedValue([]);
     retriever = new MemoryRetriever(
-      { userGuildInfo: { findMany } } as unknown as PrismaClient,
+      {
+        // The timezone read runs for every owner id the fixtures carry
+        // ('owner-1'/'owner-2'); [] = no stored timezone for anyone.
+        user: { findMany: vi.fn().mockResolvedValue([]) },
+        userGuildInfo: { findMany },
+      } as unknown as PrismaClient,
       undefined,
       mockPersonaResolver as unknown as PersonaResolver
     );

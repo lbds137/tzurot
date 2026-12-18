@@ -55,6 +55,24 @@ describe('accountExportCoreSchemas', () => {
     expect(result.success).toBe(true);
   });
 
+  it('parses a profile whose timezone is null (never set)', () => {
+    const result = ExportProfileSchema.safeParse({
+      discordId: '123456789012345678',
+      username: 'testuser',
+      timezone: null,
+      nsfwVerified: false,
+      nsfwVerifiedAt: null,
+      notifyEnabled: true,
+      notifyLevel: 'major',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      configDefaults: null,
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.timezone).toBeNull();
+    }
+  });
+
   it('rejects a profile carrying isSuperuser (must be stripped before serialization)', () => {
     const result = ExportProfileSchema.safeParse({
       discordId: '123456789012345678',

@@ -387,6 +387,13 @@ export interface ParticipantInfo {
   preferredName?: string;
   /** User's pronouns (from persona) */
   pronouns?: string;
+  /**
+   * The participant human's IANA timezone, when they set one via
+   * /settings timezone. Undefined = never set (DB null mapped to undefined at
+   * the source) — the renderer emits no <timezone> element for it, so an
+   * unset timezone is never guessed.
+   */
+  timezone?: string;
   /** User's persona content/about text */
   content: string;
   isActive: boolean;
