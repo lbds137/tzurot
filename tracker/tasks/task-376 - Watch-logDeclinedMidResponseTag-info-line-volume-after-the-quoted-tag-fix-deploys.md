@@ -3,14 +3,13 @@ id: TASK-376
 title: >-
   Watch logDeclinedMidResponseTag info-line volume after the quoted-tag fix
   deploys
-status: To Do
+status: Deferred
 assignee: []
 created_date: '2026-07-31 03:06'
 updated_date: '2026-09-04 19:37'
 labels:
   - 'size:S'
   - 'area:ai-worker'
-  - 'state:observable'
 dependencies: []
 priority: low
 ordinal: 376000
@@ -26,6 +25,7 @@ Why it was added rather than skipped: the mid-response-unclosed-tag case is unob
 Observable to check: after the fix reaches prod, look at ai-worker logs for "Opening thinking tag mid-response". Two outcomes worth acting on - (a) high volume means the exec/scan pair is running hotter than expected and the line should drop to debug or gain a rate limit; (b) any occurrence where quoted=false is genuinely interesting, because it is the unobserved genuine-mid-response-reasoning case and would justify revisiting the position discriminator.
 
 Outcome (b) is the valuable one. If it never fires with quoted=false over a reasonable window, that is positive evidence the head-anchor assumption is correct, and worth recording in the task before closing.
+Deferred trigger: after:2027-03-15 — minted review date per TASK-1780; the event line (a log-volume window elapses after the fix reaches prod) rides alongside. Re-look on the date; promote only if the event has fired.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Comments

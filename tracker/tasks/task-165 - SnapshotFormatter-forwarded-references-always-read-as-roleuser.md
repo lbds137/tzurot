@@ -1,14 +1,13 @@
 ---
 id: TASK-165
 title: SnapshotFormatter forwarded references always read as role="user"
-status: To Do
+status: Deferred
 assignee: []
 created_date: '2026-06-24 00:00'
 updated_date: '2026-09-04 19:35'
 labels:
   - 'area:bot-client'
   - 'size:S'
-  - 'state:observable'
 dependencies: []
 priority: low
 ordinal: 165000
@@ -41,6 +40,7 @@ find a wrong role there.
 **Adjacent, and buildable now:** `MessageSnapshot` DOES retain `stickers`, so the
 sticker-awareness gap in `SnapshotFormatter` (TASK-359) is not blocked by this
 limitation — the data is present, we simply don't read it.
+Deferred trigger: after:2027-03-15 — minted review date per TASK-1780; the event line (discord.js exposes the snapshot author) rides alongside. Re-look on the date; promote only if the event has fired.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Comments

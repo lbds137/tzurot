@@ -1,13 +1,12 @@
 ---
 id: TASK-104
 title: Trim 7 over-cap voice references
-status: To Do
+status: Deferred
 assignee: []
 created_date: '2026-05-13 00:00'
 updated_date: '2026-10-12 22:50'
 labels:
   - 'size:S'
-  - 'state:observable'
   - 'area:voice'
 dependencies: []
 priority: low
@@ -27,6 +26,7 @@ Recommendation: Keep filed until you have the trimmed clips — the task states 
 
 Decision 2026-09-02 (owner): keep filed; the remaining step is the owner re-uploading trimmed clips, then one audit run.
 Owner ruling (2026-11-20, AUQ): keep filed until the owner has trimmed clips (the recommendation); then one voice-refs:audit --env prod closes it.
+Deferred trigger: after:2027-03-15 — minted review date per TASK-1780; the event line (the owner uploads trimmed clips) rides alongside. Re-look on the date; promote only if the event has fired.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Comments

@@ -3,7 +3,7 @@ id: TASK-439
 title: >-
   Guest-job audio-probe cost: watch DB load, parallelize or negative-cache if it
   matters
-status: To Do
+status: Deferred
 assignee: []
 created_date: '2026-08-05 12:50'
 updated_date: '2026-09-04 19:39'
@@ -11,7 +11,6 @@ labels:
   - 'area:ai-worker'
   - 'area:db'
   - 'size:S'
-  - 'state:observable'
 dependencies: []
 priority: low
 ordinal: 439000
@@ -24,6 +23,7 @@ Why: #1974 removed the chat-guest short-circuit in AuthStep.resolveAudioProvider
 Observable: pool-saturation warns (DATABASE_POOL_STATS_INTERVAL_MS gauge) or a visible bump in generation-path DB latency post-deploy.
 Fix shape if it fires: Promise.all the two independent lookups in the provider loop (halves added latency), and/or a short-TTL negative-result cache in ApiKeyResolver for the no-key case.
 Acceptance: either the observable stays quiet for a release cycle (close as noise) or one of the fix shapes ships with before/after numbers.
+Deferred trigger: after:2027-03-15 — minted review date per TASK-1780; the event line (pool-saturation warns or a DB latency bump appears) rides alongside. Re-look on the date; promote only if the event has fired.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Implementation Notes

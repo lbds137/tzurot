@@ -1,14 +1,13 @@
 ---
 id: TASK-1661
 title: Investigate one-off hook-probe banner mismatch on the cloud VM
-status: To Do
+status: Deferred
 assignee: []
 created_date: '2026-12-04T21:21:53Z'
 updated_date: '2026-12-04T22:06:35Z'
 labels:
   - area:ci
   - size:S
-  - state:observable
 dependencies: []
 priority: low
 ordinal: 1634000
@@ -21,4 +20,5 @@ Why: cloud suite run prepush-slice2-bc019df6e4-20261204T203129Z (2026-12-04) red
 What: make the case diagnosable or deterministic — run_msg FAIL output should print the hook actual banner text (today it prints only the missing needle), and the case should be re-tested for environment sensitivity (locale/collation, fixture-worktree index state) on the VM.
 Acceptance: either a proven-deterministic case (or an environment guard) or a FAIL path that prints actual output; one subsequent cloud suite run with zero unexplained probe failures.
 Promote when: a second unexplained probe-case failure appears in any cloud suite run.
+Deferred trigger: after:2027-03-15 — minted review date per TASK-1780; the event line (a SECOND unexplained probe-case failure in any cloud suite run) rides alongside. Re-look on the date; promote only if the event has fired.
 <!-- SECTION:DESCRIPTION:END -->

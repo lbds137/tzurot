@@ -1,13 +1,12 @@
 ---
 id: TASK-1076
 title: STT input has no size or duration cap beyond the fetch timeout
-status: To Do
+status: Deferred
 assignee: []
 created_date: '2026-09-24 06:57'
 labels:
   - 'area:voice'
   - 'size:S'
-  - 'state:observable'
 dependencies: []
 priority: low
 ordinal: 1069000
@@ -20,4 +19,5 @@ Why: fetchAudioBuffer (services/ai-worker/src/services/multimodal/AudioProcessor
 Fix shape: a byte-size cap on the fetched voice buffer (Content-Length check plus a streamed byte limit) and a duration cap from the attachment metadata, both as named constants, refusing with a clear non-retryable failure before any STT call.
 Acceptance: an over-cap voice attachment is refused before STT, with a test at each cap.
 Promote when: voice-engine load or STT spend from oversized voice attachments is observed.
+Deferred trigger: after:2027-03-15 — minted review date per TASK-1780; the event line (voice-engine load/STT spend from oversized attachments is observed) rides alongside. Re-look on the date; promote only if the event has fired.
 <!-- SECTION:DESCRIPTION:END -->

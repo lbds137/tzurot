@@ -3,14 +3,13 @@ id: TASK-375
 title: >-
   Does CHIMERA_ARTIFACT_PATTERN still earn its keep now that tng-r1t-chimera is
   gone?
-status: To Do
+status: Deferred
 assignee: []
 created_date: '2026-07-31 02:17'
 updated_date: '2026-09-04 19:37'
 labels:
   - 'size:S'
   - 'area:ai-worker'
-  - 'state:observable'
 dependencies: []
 priority: low
 ordinal: 375000
@@ -95,6 +94,7 @@ is the handler for the case the orphan path declines.
 `Chimera stutter artifact stripped`. Zero occurrences is the evidence that
 retires the pattern and its three tests (outcome (a)); any occurrence names the
 model that still justifies it (outcome (b)).
+Deferred trigger: after:2027-03-15 — minted review date per TASK-1780; the event line (a prod release exposes the stutter, then a log grep finds the strip line) rides alongside. Re-look on the date; promote only if the event has fired.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Comments
