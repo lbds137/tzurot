@@ -17,7 +17,10 @@ model User {
   id                    String                     @id @db.Uuid
   discordId             String                     @unique @map("discord_id") @db.VarChar(20)
   username              String                     @db.VarChar(255)
-  timezone              String                     @default("UTC") @db.VarChar(50)
+  /// IANA timezone the user set via /settings timezone; NULL = never set (the
+  /// user has not chosen one). Functional readers default NULL to UTC; display
+  /// surfaces render "Not set". Distinguishable from an explicitly-set "UTC".
+  timezone              String?                    @db.VarChar(50)
   isSuperuser           Boolean                    @default(false) @map("is_superuser")
   /// NSFW verification status - required for DM interactions
   /// Auto-verified when user interacts with bot in an NSFW-marked channel

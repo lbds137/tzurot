@@ -27,7 +27,7 @@ CREATE TABLE "users" (
     "id" UUID NOT NULL,
     "discord_id" VARCHAR(20) NOT NULL,
     "username" VARCHAR(255) NOT NULL,
-    "timezone" VARCHAR(50) NOT NULL DEFAULT 'UTC',
+    "timezone" VARCHAR(50),
     "is_superuser" BOOLEAN NOT NULL DEFAULT false,
     "nsfw_verified" BOOLEAN NOT NULL DEFAULT false,
     "nsfw_verified_at" TIMESTAMP(3),
