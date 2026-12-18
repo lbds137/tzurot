@@ -12,8 +12,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { runReplay, runDirFor, buildPlan, interleavePlan } from './runner.js';
-import type { CallParams, ReplayClient, CallResult } from './client.js';
-import type { SampleFile, SavedTurn, VariantsFile } from './types.js';
+import type { CallParams, ReplayClient } from './client.js';
+import type { CallResult, SampleFile, SavedTurn, VariantsFile } from './types.js';
 
 function makeTurn(requestId: string): SavedTurn {
   return {

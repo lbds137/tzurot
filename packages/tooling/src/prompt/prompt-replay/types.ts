@@ -95,14 +95,7 @@ export interface VariantsFile {
   variants: Variant[];
 }
 
-/** One entry of a run's per-arm JSONL output. */
-export interface RunRow {
-  /** Stable resume key: `<turnIdx>:<arm>:<rep>`. */
-  key: string;
-  turnIdx: number;
-  turnId: string;
-  arm: string;
-  rep: number;
+export interface CallResult {
   ok: boolean;
   content?: string;
   reasoningChars?: number;
@@ -112,6 +105,16 @@ export interface RunRow {
   ms?: number;
   error?: string;
   status?: number;
+}
+
+/** One entry of a run's per-arm JSONL output. */
+export interface RunRow extends CallResult {
+  /** Stable resume key: `<turnIdx>:<arm>:<rep>`. */
+  key: string;
+  turnIdx: number;
+  turnId: string;
+  arm: string;
+  rep: number;
 }
 
 /** One judge verdict row in a run dir's judgments JSONL. */
