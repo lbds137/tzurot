@@ -8,7 +8,7 @@ updated_date: '2026-12-11T01:26:30Z'
 labels:
   - area:ai-worker
   - size:M
-  - state:observable
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 1554000

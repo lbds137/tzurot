@@ -3,14 +3,13 @@ id: TASK-937
 title: >-
   Vision chain terminates on an auto-router content_policy refusal, so the Qwen
   tail is never reached
-status: To Do
+status: Deferred
 assignee: []
 created_date: 2026-09-12 03:35
 updated_date: 2026-09-12 05:37
 labels:
   - area:ai-worker
   - size:S
-  - state:observable
 dependencies: []
 priority: high
 ordinal: 70
@@ -24,4 +23,5 @@ Fix shape (owner ruling 2026-09-12, widened the same day on the owner question "
 Status 2026-09-12: the fix MERGED as PR 2399 (develop 3abdc6ad6); the first two acceptance clauses are met by unit tests (single-hop advances for both categories, the three-hop prod walk) and a real-Redis test where a cached content_policy entry advances to a fresh tier-2 call. Relabelled state:observable: the remaining clause is the prod log line after the beta.223 deploy, which also removes the board entry. Close on that observation.
 Watch reading 2026-11-25 (lane B, prod ai-worker logs; not re-read by A): the last clause had no precondition in the retention window. There were 74 openrouter/auto invocations on the 11-20 and 11-22 deploys with zero failures, and zero qwen invocations anywhere. B reports that the current BYOK chain contains neither openrouter/auto nor qwen (qwen is appended only after a router-alias tail, in appendConcreteTerminal), so the closing observation may now be unreachable. If a code read confirms that, this is a candidate obsolete exit for the owner. Stays a watch.
 Code read 2026-11-26 (lane B, develop 006526a77): NOT obsolete; the 11-25 note above is wrong on the chain shape. The fix is live: VISION_TERMINATE_CATEGORIES is MEDIA_NOT_FOUND only (visionDescribeGates.ts:79-81). The paid floor setting fallbackVisionModel falls back to openrouter/auto (systemSettingsRegistry.ts:286), composeVisionTiers pushes the floor after the capped tiers (describeImageWithFallback.ts:253), and appendConcreteTerminal (:167) appends qwen/qwen3.5-397b-a17b behind a router-alias tail on every non-guest chain. The BYOK reorder sinkFreeRouteFallbacks (:271) only reorders and never drops a tier. So a non-guest chain whose tail is the auto floor is [primary, stamped..., openrouter/auto, qwen], and the 74 prod auto invocations show the alias is live. Qwen never appeared because auto never failed in the window: the precondition is rare, and the path is still reachable. Exceptions, from the code: guest chains (free floor, no terminal) and a chain whose stamped fallbacks hold the alias mid-chain with a concrete model after it. The prod value of the setting was not read (no ops read command; inferred from the auto invocations). Stays a watch on the same closing observation.
+Deferred trigger: after:2027-03-15 — minted review date per TASK-1780 (owner ruling 2026-12-18: keep watching; the event line — next openrouter/auto content_policy advance followed by a qwen invocation — rides alongside). Promote only if the signal has fired by then.
 <!-- SECTION:DESCRIPTION:END -->

@@ -8,7 +8,7 @@ updated_date: '2026-09-04 19:38'
 labels:
   - 'area:ai-worker'
   - 'size:S'
-  - 'state:observable'
+  - 'state:ready'
 dependencies: []
 priority: low
 ordinal: 9000

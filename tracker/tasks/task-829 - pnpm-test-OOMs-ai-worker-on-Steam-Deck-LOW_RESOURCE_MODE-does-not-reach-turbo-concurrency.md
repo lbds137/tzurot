@@ -3,14 +3,14 @@ id: TASK-829
 title: >-
   pnpm test OOMs ai-worker on Steam Deck: LOW_RESOURCE_MODE does not reach turbo
   concurrency
-status: To Do
+status: Done
 assignee: []
-created_date: '2026-08-30 03:01'
-updated_date: '2026-08-30 16:01'
+created_date: '2026-08-30T03:01:00Z'
+updated_date: '2026-12-18T05:52:12Z'
 labels:
-  - 'area:tooling'
-  - 'size:M'
-  - 'state:observable'
+  - area:tooling
+  - size:M
+  - state:observable
 dependencies: []
 priority: medium
 ordinal: 829000

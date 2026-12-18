@@ -3,14 +3,14 @@ id: TASK-668
 title: >-
   Forwarded quotes carry no origin channel, though the resolver already fetched
   it
-status: To Do
+status: Done
 assignee: []
-created_date: '2026-08-19 00:47'
-updated_date: '2026-09-25 02:52'
+created_date: '2026-08-19T00:47:00Z'
+updated_date: '2026-12-18T05:52:09Z'
 labels:
-  - 'area:bot-client'
-  - 'size:S'
-  - 'state:observable'
+  - area:bot-client
+  - size:S
+  - state:observable
 dependencies: []
 priority: medium
 ordinal: 668000

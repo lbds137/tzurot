@@ -8,7 +8,7 @@ updated_date: '2026-09-28 04:08'
 labels:
   - 'area:bot-client'
   - 'size:S'
-  - 'state:observable'
+  - 'state:ready'
 dependencies: []
 priority: low
 ordinal: 1136000

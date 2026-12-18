@@ -6,7 +6,7 @@ assignee: []
 created_date: '2026-11-13T00:59:00Z'
 labels:
   - area:ai-worker
-  - state:observable
+  - state:ready
   - size:S
 dependencies: []
 priority: medium
