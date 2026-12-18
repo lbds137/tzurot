@@ -67,6 +67,19 @@ function execFileSyncRailway(): Record<string, unknown> {
   return JSON.parse(out) as Record<string, unknown>;
 }
 
+/** Map the logged `thinking` value to the coding endpoint's object shape.
+ * Dev logs carry the string effort form ("high"); the endpoint rejects bare
+ * strings with a 400 (probed live: JSON parse error on the Thinking type) and
+ * accepts `{type, effort}` objects (probed 200 — effort APPLICATION not
+ * verified, only shape acceptance; if inert it degrades to plain enabled,
+ * which is still the logged behavior's closest sanctioned shape). */
+export function mapLoggedThinking(value: unknown): unknown {
+  if (typeof value === 'string') {
+    return { type: 'enabled', effort: value };
+  }
+  return value;
+}
+
 export function createZaiClient(apiKey: string, fetchFn: typeof fetch = fetch): ReplayClient {
   const url = `${AI_ENDPOINTS.ZAI_CODING_BASE_URL}/chat/completions`;
   return {
@@ -80,7 +93,7 @@ export function createZaiClient(apiKey: string, fetchFn: typeof fetch = fetch): 
         if (params.topP !== undefined) body.top_p = params.topP;
         if (params.topK !== undefined) body.top_k = params.topK;
         if (params.maxTokens !== undefined) body.max_tokens = params.maxTokens;
-        if (params.thinking !== undefined) body.thinking = params.thinking;
+        if (params.thinking !== undefined) body.thinking = mapLoggedThinking(params.thinking);
         const res = await fetchFn(url, {
           method: 'POST',
           signal: controller.signal,
