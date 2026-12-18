@@ -1,0 +1,132 @@
+/**
+ * The z.ai-plan client for `prompt:replay run`.
+ *
+ * The owner's flat-rate coding plan (the `zai-coding` provider, base URL from
+ * `AI_ENDPOINTS.ZAI_CODING_BASE_URL`), key `ZAI_CODING_API_KEY` fetched at
+ * runtime — env first, else Railway dev ai-worker. The key is NEVER printed,
+ * logged or written to disk; errors surface as status codes + API error
+ * codes only.
+ */
+
+import { execFileSync } from 'node:child_process';
+
+import { AI_ENDPOINTS } from '@tzurot/common-types/constants/ai';
+
+import { UsageError } from '../../utils/errors.js';
+import type { ReplayMessage } from './types.js';
+
+const CALL_TIMEOUT_MS = 300_000;
+
+export interface CallParams {
+  model: string;
+  temperature?: number;
+  topP?: number;
+  topK?: number;
+  maxTokens?: number;
+  thinking?: unknown;
+}
+
+export interface CallResult {
+  ok: boolean;
+  content?: string;
+  reasoningChars?: number;
+  finish?: string;
+  usage?: Record<string, unknown> | null;
+  servedModel?: string;
+  ms?: number;
+  error?: string;
+  status?: number;
+}
+
+export interface ReplayClient {
+  call(params: CallParams, messages: ReplayMessage[]): Promise<CallResult>;
+}
+
+/** The plan key: env var first, else fetched at runtime from Railway dev
+ * ai-worker. Never printed, never written to disk. */
+export function resolveApiKey(envKey?: string): string {
+  if (envKey !== undefined && envKey.length > 0) {
+    return envKey;
+  }
+  const raw = execFileSyncRailway();
+  const key = raw.ZAI_CODING_API_KEY;
+  if (typeof key !== 'string' || key.length === 0) {
+    throw new UsageError(
+      'ZAI_CODING_API_KEY missing — set it in the env or ensure railway dev ai-worker carries it.'
+    );
+  }
+  return key;
+}
+
+function execFileSyncRailway(): Record<string, unknown> {
+  const out = execFileSync(
+    'railway',
+    ['variables', '--environment', 'development', '--service', 'ai-worker', '--json'],
+    { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] }
+  );
+  return JSON.parse(out) as Record<string, unknown>;
+}
+
+export function createZaiClient(apiKey: string, fetchFn: typeof fetch = fetch): ReplayClient {
+  const url = `${AI_ENDPOINTS.ZAI_CODING_BASE_URL}/chat/completions`;
+  return {
+    async call(params, messages) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), CALL_TIMEOUT_MS);
+      const t0 = Date.now();
+      try {
+        const body: Record<string, unknown> = { model: params.model, messages };
+        if (params.temperature !== undefined) body.temperature = params.temperature;
+        if (params.topP !== undefined) body.top_p = params.topP;
+        if (params.topK !== undefined) body.top_k = params.topK;
+        if (params.maxTokens !== undefined) body.max_tokens = params.maxTokens;
+        if (params.thinking !== undefined) body.thinking = params.thinking;
+        const res = await fetchFn(url, {
+          method: 'POST',
+          signal: controller.signal,
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+          body: JSON.stringify(body),
+        });
+        const parsed = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+        if (!res.ok) {
+          return {
+            ok: false,
+            status: res.status,
+            error: describeApiError(parsed),
+            ms: Date.now() - t0,
+          };
+        }
+        const choices = parsed.choices as
+          | {
+              message?: { content?: unknown; reasoning_content?: unknown };
+              finish_reason?: unknown;
+            }[]
+          | undefined;
+        const message = choices?.[0]?.message ?? {};
+        const content = typeof message.content === 'string' ? message.content : '';
+        return {
+          ok: content.length > 0,
+          content,
+          reasoningChars:
+            typeof message.reasoning_content === 'string' ? message.reasoning_content.length : 0,
+          finish:
+            typeof choices?.[0]?.finish_reason === 'string' ? choices[0].finish_reason : undefined,
+          usage: (parsed.usage as Record<string, unknown> | undefined) ?? null,
+          servedModel: typeof parsed.model === 'string' ? parsed.model : undefined,
+          ms: Date.now() - t0,
+        };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.name : 'unknown' };
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+  };
+}
+
+function describeApiError(parsed: Record<string, unknown>): string {
+  const error = parsed.error as { code?: unknown; message?: unknown } | undefined;
+  if (typeof error?.code === 'string') return error.code;
+  if (typeof error?.message === 'string') return error.message;
+  return 'http';
+}

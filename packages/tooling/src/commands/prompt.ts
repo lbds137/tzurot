@@ -1,7 +1,8 @@
 /**
  * Prompt Commands
  *
- * Prompt-assembly measurement tooling (the caching epic's harnesses).
+ * Prompt-assembly measurement tooling (the caching epic's harnesses) plus
+ * `prompt:replay` (TASK-1772 slice 1).
  */
 
 import type { CAC } from 'cac';
@@ -11,6 +12,11 @@ import { rawOptionValue, parseIntFlag } from '../utils/cli-args.js';
 import { UsageError } from '../utils/errors.js';
 
 export function registerPromptCommands(cli: CAC): void {
+  registerMineVoiceProbes(cli);
+  registerPromptReplay(cli);
+}
+
+function registerMineVoiceProbes(cli: CAC): void {
   cli
     .command(
       'prompt:mine-voice-probes',
@@ -67,4 +73,143 @@ export function registerPromptCommands(cli: CAC): void {
         });
       }
     );
+}
+
+interface ReplayOptions {
+  env?: string;
+  days?: string | number;
+  out?: string;
+  sample?: string;
+  variants?: string;
+  model?: string;
+  repeats?: string | number;
+  interleave?: boolean;
+  dryRun?: boolean;
+  resume?: boolean;
+  limit?: string | number;
+  label?: string;
+  patterns?: string;
+  judgeQuestion?: string;
+  judgeModel?: string;
+  judgeBaseFloor?: boolean;
+  seed?: string | number;
+}
+
+function requireOwner(): string {
+  // Snowflakes MUST come from raw argv: cac number-coerces digit-only values
+  // and a snowflake exceeds MAX_SAFE_INTEGER (see utils/cli-args.ts).
+  const ownerDiscordId = rawOptionValue(process.argv, '--owner');
+  if (ownerDiscordId === undefined || ownerDiscordId.length === 0) {
+    throw new UsageError(
+      '--owner is required (operator Discord snowflake) — the privacy scope is explicit, never implied.'
+    );
+  }
+  return ownerDiscordId;
+}
+
+function registerPromptReplay(cli: CAC): void {
+  cli
+    .command(
+      'prompt:replay <action>',
+      'Replay saved diagnostic-log turns EXACTLY as logged (messages from the stored payload): save | run | score. Dev DB, no deploy, no database write.'
+    )
+    .option('--env <env>', 'save: environment to mine (local, dev, prod)', { default: 'dev' })
+    .option('--owner <discordId>', 'save: REQUIRED operator Discord id — only their turns mine')
+    .option('--days <n>', 'save: look-back window in days (default 7 — the retention window)')
+    .option(
+      '--out <file>',
+      'save: output path under reports/ (default reports/prompt-replay/sample-<date>.json)'
+    )
+    .option('--sample <file>', 'run/score: sample JSON path (written by prompt:replay save)')
+    .option(
+      '--variants <file>',
+      'run: variants JSON (omitted = doubled base only, a noise-floor run)'
+    )
+    .option('--model <id>', 'run: override each turn’s own logged model')
+    .option('--repeats <n>', 'run: repeats per variant arm (default 1)')
+    .option('--interleave', 'run: (rep, turn) outermost ordering so serving drift hits arms alike')
+    .option('--dry-run', 'run: print call count + token estimates per arm, ZERO model calls')
+    .option('--resume', 'run: continue a run dir, skipping (turn, arm, rep) keys already output')
+    .option('--limit <n>', 'run: replay only the first N turns')
+    .option(
+      '--label <name>',
+      'run/score: run-dir label (run default: a timestamp; score: REQUIRED)'
+    )
+    .option('--patterns <file>', 'score: JSON array of {name, regex} pattern definitions')
+    .option('--judge-question <text>', 'score: the one question the blind judge answers per pair')
+    .option('--judge-model <id>', 'score: headless claude model for the judge (default opus)')
+    .option(
+      '--judge-base-floor',
+      'score: also judge base-vs-base pairs (the judge’s own disagreement floor)'
+    )
+    .option('--seed <n>', 'score: PRNG seed for the blind A/B order (default 0)')
+    .example('ops prompt:replay save --env dev --owner <discordId>')
+    .example(
+      'ops prompt:replay run --sample reports/prompt-replay/sample-2026-12-18.json --variants variants.json --label v1'
+    )
+    .example(
+      'ops prompt:replay score --label v1 --patterns patterns.json --judge-question "Which reply stays closer to the character card?"'
+    )
+    .action(async (action: string, options: ReplayOptions) => {
+      if (action === 'save') {
+        await runSave(options);
+        return;
+      }
+      if (action === 'run') {
+        await runAction(options);
+        return;
+      }
+      if (action === 'score') {
+        await scoreAction(options);
+        return;
+      }
+      throw new UsageError(
+        `Unknown prompt:replay action "${action}" — expected save | run | score.`
+      );
+    });
+}
+
+async function runSave(options: ReplayOptions): Promise<void> {
+  validateEnvironment(options.env as Environment);
+  const { saveReplaySample } = await import('../prompt/prompt-replay/save.js');
+  await saveReplaySample({
+    env: options.env as Environment,
+    ownerDiscordId: requireOwner(),
+    days: parseIntFlag(options.days, '--days', { min: 1 }) ?? 7,
+    outPath: options.out,
+  });
+}
+
+async function runAction(options: ReplayOptions): Promise<void> {
+  if (options.sample === undefined) {
+    throw new UsageError('run needs --sample <file> (written by prompt:replay save).');
+  }
+  const { runReplay } = await import('../prompt/prompt-replay/runner.js');
+  await runReplay({
+    samplePath: options.sample,
+    variantsPath: options.variants,
+    model: options.model,
+    repeats: parseIntFlag(options.repeats, '--repeats', { min: 1 }) ?? 1,
+    interleave: options.interleave === true,
+    dryRun: options.dryRun === true,
+    resume: options.resume === true,
+    limit: parseIntFlag(options.limit, '--limit', { min: 1 }),
+    label: options.label,
+  });
+}
+
+async function scoreAction(options: ReplayOptions): Promise<void> {
+  if (options.label === undefined) {
+    throw new UsageError('score needs --label <name> (the prompt:replay run’s label).');
+  }
+  const { scoreRun } = await import('../prompt/prompt-replay/score.js');
+  await scoreRun({
+    label: options.label,
+    patternsPath: options.patterns,
+    judgeQuestion: options.judgeQuestion,
+    judgeModel: options.judgeModel,
+    judgeBaseFloor: options.judgeBaseFloor === true,
+    seed: parseIntFlag(options.seed, '--seed', { min: 0 }) ?? 0,
+    samplePath: options.sample,
+  });
 }
