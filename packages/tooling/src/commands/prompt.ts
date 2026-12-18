@@ -38,15 +38,13 @@ function registerMineVoiceProbes(cli: CAC): void {
         env: string;
         // cac/mri number-coerces digit-only values at tokenize time, so any of
         // these can arrive as a number regardless of the declared shape.
-        personalities?: string | number;
         count?: string | number;
         depths?: string | number;
-        cutoff?: string;
-        out?: string;
       }) => {
         validateEnvironment(options.env);
-        // Snowflakes MUST come from raw argv: cac number-coerces digit-only
-        // values and a snowflake exceeds MAX_SAFE_INTEGER (see utils/cli-args.ts).
+        // Snowflakes and every user-text string flag MUST come from raw argv:
+        // cac number-coerces digit-only values (a snowflake exceeds
+        // MAX_SAFE_INTEGER; see utils/cli-args.ts).
         const ownerDiscordId = rawOptionValue(process.argv, '--owner');
         if (ownerDiscordId === undefined || ownerDiscordId.length === 0) {
           throw new UsageError(
@@ -54,22 +52,23 @@ function registerMineVoiceProbes(cli: CAC): void {
           );
         }
         const count = parseIntFlag(options.count, '--count', { min: 1 });
+        const personalities = rawOptionValue(process.argv, '--personalities');
         const { parseDepthsOption } = await import('../prompt/voice-probes.js');
         const { mineVoiceProbes } = await import('../prompt/mine-voice-probes.js');
         await mineVoiceProbes({
           env: options.env as Environment,
           ownerDiscordId,
           personalitySlugs:
-            options.personalities === undefined
+            personalities === undefined
               ? undefined
-              : String(options.personalities)
+              : personalities
                   .split(',')
                   .map(slug => slug.trim())
                   .filter(slug => slug.length > 0),
           personalityCount: count,
           depths: parseDepthsOption(options.depths),
-          cutoff: options.cutoff,
-          outDir: options.out,
+          cutoff: rawOptionValue(process.argv, '--cutoff'),
+          outDir: rawOptionValue(process.argv, '--out'),
         });
       }
     );
@@ -78,19 +77,11 @@ function registerMineVoiceProbes(cli: CAC): void {
 interface ReplayOptions {
   env?: string;
   days?: string | number;
-  out?: string;
-  sample?: string;
-  variants?: string;
-  model?: string;
   repeats?: string | number;
   interleave?: boolean;
   dryRun?: boolean;
   resume?: boolean;
   limit?: string | number;
-  label?: string;
-  patterns?: string;
-  judgeQuestion?: string;
-  judgeModel?: string;
   judgeBaseFloor?: boolean;
   seed?: string | number;
 }
@@ -113,7 +104,7 @@ function registerPromptReplay(cli: CAC): void {
       'prompt:replay <action>',
       'Replay saved diagnostic-log turns EXACTLY as logged (messages from the stored payload): save | run | score. Dev DB, no deploy, no database write.'
     )
-    .option('--env <env>', 'save: environment to mine (local, dev, prod)', { default: 'dev' })
+    .option('--env <env>', 'save: environment to mine (local, dev)', { default: 'dev' })
     .option('--owner <discordId>', 'save: REQUIRED operator Discord id — only their turns mine')
     .option('--days <n>', 'save: look-back window in days (default 7 — the retention window)')
     .option(
@@ -182,40 +173,45 @@ async function runSave(options: ReplayOptions): Promise<void> {
     env: options.env,
     ownerDiscordId: requireOwner(),
     days: parseIntFlag(options.days, '--days', { min: 1 }) ?? 7,
-    outPath: options.out,
+    outPath: rawOptionValue(process.argv, '--out'),
   });
 }
 
+// User-text string flags read from raw argv (utils/cli-args.ts): cac
+// number-coerces digit-only values at tokenize time, so an all-digit --label
+// 001 would arrive as the number 1 and name the wrong run dir.
 async function runAction(options: ReplayOptions): Promise<void> {
-  if (options.sample === undefined) {
+  const sample = rawOptionValue(process.argv, '--sample');
+  if (sample === undefined) {
     throw new UsageError('run needs --sample <file> (written by prompt:replay save).');
   }
   const { runReplay } = await import('../prompt/prompt-replay/runner.js');
   await runReplay({
-    samplePath: options.sample,
-    variantsPath: options.variants,
-    model: options.model,
+    samplePath: sample,
+    variantsPath: rawOptionValue(process.argv, '--variants'),
+    model: rawOptionValue(process.argv, '--model'),
     repeats: parseIntFlag(options.repeats, '--repeats', { min: 1 }) ?? 1,
     interleave: options.interleave === true,
     dryRun: options.dryRun === true,
     resume: options.resume === true,
     limit: parseIntFlag(options.limit, '--limit', { min: 1 }),
-    label: options.label,
+    label: rawOptionValue(process.argv, '--label'),
   });
 }
 
 async function scoreAction(options: ReplayOptions): Promise<void> {
-  if (options.label === undefined) {
+  const label = rawOptionValue(process.argv, '--label');
+  if (label === undefined) {
     throw new UsageError('score needs --label <name> (the prompt:replay run’s label).');
   }
   const { scoreRun } = await import('../prompt/prompt-replay/score.js');
   await scoreRun({
-    label: options.label,
-    patternsPath: options.patterns,
-    judgeQuestion: options.judgeQuestion,
-    judgeModel: options.judgeModel,
+    label,
+    patternsPath: rawOptionValue(process.argv, '--patterns'),
+    judgeQuestion: rawOptionValue(process.argv, '--judge-question'),
+    judgeModel: rawOptionValue(process.argv, '--judge-model'),
     judgeBaseFloor: options.judgeBaseFloor === true,
     seed: parseIntFlag(options.seed, '--seed', { min: 0 }) ?? 0,
-    samplePath: options.sample,
+    samplePath: rawOptionValue(process.argv, '--sample'),
   });
 }

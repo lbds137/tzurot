@@ -249,6 +249,59 @@ describe('replace-section', () => {
     expect(sys).toContain('You are LILITH, the OLD VOICE lives here');
     expect(sys.endsWith('Location: a loud market square')).toBe(true);
   });
+
+  it('two edits on the SAME section hit its live span — the second sees the first’s shrink', () => {
+    const turn = makeTurn();
+    const out = applyVariantToTurn(turn, {
+      name: 'two-edit',
+      edits: [
+        // Shrink platform_constraints: 44 → 26 chars.
+        {
+          kind: 'replace-in-section',
+          section: 'platform_constraints',
+          find: 'stand in for real ',
+          replacement: '',
+        },
+        // 'constraints' sits at the section's tail: under the old running-delta
+        // math the second edit started at offset − 18 (inside the PREVIOUS
+        // content) and sliced a stale 44-char span, missing it entirely.
+        {
+          kind: 'replace-in-section',
+          section: 'platform_constraints',
+          find: 'constraints',
+          replacement: 'limits',
+        },
+      ],
+    });
+    const sys = out[0].content;
+    expect(sys.startsWith('PLATFORM RULES limits\n\nYou are LILITH')).toBe(true);
+    expect(sys).toContainOnce('PLATFORM RULES');
+    expect(sys.endsWith('Location: a quiet tower room')).toBe(true);
+  });
+
+  it('a replace-section shrink then a second edit on the SAME FIRST section hits the right span', () => {
+    const turn = makeTurn();
+    const out = applyVariantToTurn(turn, {
+      name: 'two-edit',
+      edits: [
+        // Shrinks the FIRST section (offset 0) from 44 to 5 chars.
+        { kind: 'replace-section', section: 'platform_constraints', text: 'SHORT' },
+        // The second edit's span is the shrunken section itself — under the
+        // old math the effective offset went NEGATIVE (−39) and the stale
+        // 44-char slice resolved past the far end of the message.
+        {
+          kind: 'replace-in-section',
+          section: 'platform_constraints',
+          find: 'SHORT',
+          replacement: 'SHORTER',
+        },
+      ],
+    });
+    const sys = out[0].content;
+    expect(sys.startsWith('SHORTER\n\nYou are LILITH')).toBe(true);
+    expect(sys).toContainOnce('SHORTER');
+    expect(sys.endsWith('Location: a quiet tower room')).toBe(true);
+  });
 });
 
 describe('append-system', () => {

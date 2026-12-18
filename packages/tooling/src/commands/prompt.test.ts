@@ -19,6 +19,14 @@ vi.mock('../prompt/prompt-replay/save.js', () => ({
   saveReplaySample: vi.fn().mockResolvedValue(undefined),
 }));
 
+vi.mock('../prompt/prompt-replay/runner.js', () => ({
+  runReplay: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock('../prompt/prompt-replay/score.js', () => ({
+  scoreRun: vi.fn().mockResolvedValue({}),
+}));
+
 // A real snowflake — the action reads --owner from raw argv (cac would lose
 // precision on a digit-only value), so it has to be present there.
 const OWNER = '278863839632818186';
@@ -141,5 +149,126 @@ describe('prompt:replay save --env restriction', () => {
     const { saveReplaySample } = await import('../prompt/prompt-replay/save.js');
     expect(saveReplaySample).toHaveBeenCalledTimes(2);
     expect(saveReplaySample).toHaveBeenLastCalledWith(expect.objectContaining({ env: 'local' }));
+  });
+
+  it('reads --out through raw argv so an all-digit value stays a string', async () => {
+    cli.parse(
+      [
+        'node',
+        'test',
+        'prompt:replay',
+        'save',
+        '--env',
+        'dev',
+        '--owner',
+        OWNER,
+        '--out',
+        '001.json',
+      ],
+      {
+        run: false,
+      }
+    );
+    process.argv = [
+      'node',
+      'ops',
+      'prompt:replay',
+      'save',
+      '--env',
+      'dev',
+      '--owner',
+      OWNER,
+      '--out',
+      '001.json',
+    ];
+    await (cli.runMatchedCommand() as Promise<void>);
+    const { saveReplaySample } = await import('../prompt/prompt-replay/save.js');
+    expect(saveReplaySample).toHaveBeenCalledWith(expect.objectContaining({ outPath: '001.json' }));
+  });
+});
+
+describe('prompt:replay user-text string flags read raw argv (no cac number coercion)', () => {
+  let cli: ReturnType<typeof cac>;
+  let originalArgv: string[];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    originalArgv = process.argv;
+    cli = cac('test');
+    registerPromptCommands(cli);
+  });
+
+  afterEach(() => {
+    process.argv = originalArgv;
+  });
+
+  // cac/mri coerces a digit-only flag value to Number at tokenize time: an
+  // all-digit --label 001 would arrive as 1 and name the wrong run dir
+  // (run-1). Every user-text string flag reads from raw argv instead.
+  it('an all-digit --label arrives as the string "001", not the number 1', async () => {
+    const argv = ['node', 'test', 'prompt:replay', 'run', '--sample', 's.json', '--label', '001'];
+    process.argv = ['node', 'ops', 'prompt:replay', 'run', '--sample', 's.json', '--label', '001'];
+    cli.parse(argv, { run: false });
+    await (cli.runMatchedCommand() as Promise<void>);
+    const { runReplay } = await import('../prompt/prompt-replay/runner.js');
+    expect(runReplay).toHaveBeenCalledWith(expect.objectContaining({ label: '001' }));
+  });
+
+  it('run passes --sample/--variants/--model through verbatim from raw argv', async () => {
+    const argv = [
+      'node',
+      'test',
+      'prompt:replay',
+      'run',
+      '--sample',
+      '111.json',
+      '--variants',
+      '222.json',
+      '--model',
+      '333',
+      '--label',
+      '444',
+    ];
+    process.argv = argv;
+    cli.parse(argv, { run: false });
+    await (cli.runMatchedCommand() as Promise<void>);
+    const { runReplay } = await import('../prompt/prompt-replay/runner.js');
+    expect(runReplay).toHaveBeenCalledWith(
+      expect.objectContaining({
+        samplePath: '111.json',
+        variantsPath: '222.json',
+        model: '333',
+        label: '444',
+      })
+    );
+  });
+
+  it('score passes --patterns/--judge-question/--judge-model/--label through verbatim', async () => {
+    const argv = [
+      'node',
+      'test',
+      'prompt:replay',
+      'score',
+      '--label',
+      '123',
+      '--patterns',
+      '456.json',
+      '--judge-question',
+      '789',
+      '--judge-model',
+      '321',
+    ];
+    process.argv = argv;
+    cli.parse(argv, { run: false });
+    await (cli.runMatchedCommand() as Promise<void>);
+    const { scoreRun } = await import('../prompt/prompt-replay/score.js');
+    expect(scoreRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        label: '123',
+        patternsPath: '456.json',
+        judgeQuestion: '789',
+        judgeModel: '321',
+      })
+    );
   });
 });
