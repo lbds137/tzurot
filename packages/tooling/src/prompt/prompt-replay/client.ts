@@ -13,7 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { AI_ENDPOINTS } from '@tzurot/common-types/constants/ai';
 
 import { UsageError } from '../../utils/errors.js';
-import type { ReplayMessage } from './types.js';
+import type { CallResult, ReplayMessage } from './types.js';
 
 const CALL_TIMEOUT_MS = 300_000;
 
@@ -24,18 +24,6 @@ export interface CallParams {
   topK?: number;
   maxTokens?: number;
   thinking?: unknown;
-}
-
-export interface CallResult {
-  ok: boolean;
-  content?: string;
-  reasoningChars?: number;
-  finish?: string;
-  usage?: Record<string, unknown> | null;
-  servedModel?: string;
-  ms?: number;
-  error?: string;
-  status?: number;
 }
 
 export interface ReplayClient {
