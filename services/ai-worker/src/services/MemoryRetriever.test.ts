@@ -15,6 +15,18 @@ import type { ConversationContext } from './ConversationalRAGTypes.js';
 import type { PersonaPromptData, PersonaResolver } from '@tzurot/identity';
 import { formatParticipantsContext } from './prompt/ParticipantFormatter.js';
 
+// Typed fixture so the compiler breaks when PersonaPromptData moves. Every
+// inline literal in this file uses null preferredName/pronouns except where
+// a test overrides them explicitly.
+function personaFixture(
+  content: string,
+  ownerId: string,
+  preferredName: string | null = null,
+  pronouns: string | null = null
+): PersonaPromptData {
+  return { preferredName, pronouns, content, ownerId };
+}
+
 // Mock PersonaResolver
 const mockPersonaResolver = {
   resolveForMemory: vi.fn(),
@@ -176,12 +188,9 @@ describe('MemoryRetriever', () => {
 
     it('logs the loaded persona by id and content length, never its bio text', async () => {
       mockPersonaResolver.resolveToUuid.mockResolvedValueOnce('persona-1');
-      mockPersonaResolver.getPersonaForPrompt.mockResolvedValueOnce({
-        preferredName: null,
-        pronouns: null,
-        content: 'I am a sysadmin from Lisbon who keeps bees on the weekend.',
-        ownerId: 'owner-1',
-      });
+      mockPersonaResolver.getPersonaForPrompt.mockResolvedValueOnce(
+        personaFixture('I am a sysadmin from Lisbon who keeps bees on the weekend.', 'owner-1')
+      );
 
       const context: ConversationContext = {
         userId: 'user-123',
@@ -223,18 +232,8 @@ describe('MemoryRetriever', () => {
         .mockResolvedValueOnce('persona-1')
         .mockResolvedValueOnce('persona-2');
       mockPersonaResolver.getPersonaForPrompt
-        .mockResolvedValueOnce({
-          preferredName: null,
-          pronouns: null,
-          content: 'Persona 1 content',
-          ownerId: 'owner-1',
-        })
-        .mockResolvedValueOnce({
-          preferredName: null,
-          pronouns: null,
-          content: 'Persona 2 content',
-          ownerId: 'owner-2',
-        });
+        .mockResolvedValueOnce(personaFixture('Persona 1 content', 'owner-1'))
+        .mockResolvedValueOnce(personaFixture('Persona 2 content', 'owner-2'));
 
       const context: ConversationContext = {
         userId: 'user-123',
@@ -267,18 +266,8 @@ describe('MemoryRetriever', () => {
         .mockResolvedValueOnce('resolved-uuid-1')
         .mockResolvedValueOnce('resolved-uuid-2');
       mockPersonaResolver.getPersonaForPrompt
-        .mockResolvedValueOnce({
-          preferredName: null,
-          pronouns: null,
-          content: 'Grace content',
-          ownerId: 'owner-1',
-        })
-        .mockResolvedValueOnce({
-          preferredName: null,
-          pronouns: null,
-          content: 'Other user content',
-          ownerId: 'owner-2',
-        });
+        .mockResolvedValueOnce(personaFixture('Grace content', 'owner-1'))
+        .mockResolvedValueOnce(personaFixture('Other user content', 'owner-2'));
 
       const context: ConversationContext = {
         userId: 'user-123',
@@ -313,12 +302,9 @@ describe('MemoryRetriever', () => {
       mockPersonaResolver.resolveToUuid
         .mockResolvedValueOnce('resolved-uuid') // First user is registered
         .mockResolvedValueOnce(null); // Second user is NOT registered
-      mockPersonaResolver.getPersonaForPrompt.mockResolvedValueOnce({
-        preferredName: null,
-        pronouns: null,
-        content: 'Registered user content',
-        ownerId: 'owner-1',
-      });
+      mockPersonaResolver.getPersonaForPrompt.mockResolvedValueOnce(
+        personaFixture('Registered user content', 'owner-1')
+      );
 
       const context: ConversationContext = {
         userId: 'user-123',
@@ -339,12 +325,7 @@ describe('MemoryRetriever', () => {
         .mockResolvedValueOnce('persona-1')
         .mockResolvedValueOnce('persona-2');
       mockPersonaResolver.getPersonaForPrompt
-        .mockResolvedValueOnce({
-          preferredName: null,
-          pronouns: null,
-          content: 'Has content',
-          ownerId: 'owner-1',
-        })
+        .mockResolvedValueOnce(personaFixture('Has content', 'owner-1'))
         .mockResolvedValueOnce(null);
 
       const context: ConversationContext = {
@@ -369,12 +350,9 @@ describe('MemoryRetriever', () => {
 
     it('should apply activePersonaGuildInfo to active participant', async () => {
       mockPersonaResolver.resolveToUuid.mockResolvedValueOnce('persona-1');
-      mockPersonaResolver.getPersonaForPrompt.mockResolvedValueOnce({
-        preferredName: 'User',
-        pronouns: 'they/them',
-        content: 'Persona content',
-        ownerId: 'owner-1',
-      });
+      mockPersonaResolver.getPersonaForPrompt.mockResolvedValueOnce(
+        personaFixture('Persona content', 'owner-1', 'User', 'they/them')
+      );
 
       const context: ConversationContext = {
         userId: 'user-123',
@@ -409,18 +387,8 @@ describe('MemoryRetriever', () => {
         .mockResolvedValueOnce('resolved-uuid-1')
         .mockResolvedValueOnce('resolved-uuid-2');
       mockPersonaResolver.getPersonaForPrompt
-        .mockResolvedValueOnce({
-          preferredName: null,
-          pronouns: null,
-          content: 'Active user content',
-          ownerId: 'owner-1',
-        })
-        .mockResolvedValueOnce({
-          preferredName: null,
-          pronouns: null,
-          content: 'Inactive user content',
-          ownerId: 'owner-2',
-        });
+        .mockResolvedValueOnce(personaFixture('Active user content', 'owner-1'))
+        .mockResolvedValueOnce(personaFixture('Inactive user content', 'owner-2'));
 
       const context: ConversationContext = {
         userId: 'user-123',
@@ -460,18 +428,8 @@ describe('MemoryRetriever', () => {
         .mockResolvedValueOnce('resolved-uuid-1')
         .mockResolvedValueOnce('db-persona-uuid');
       mockPersonaResolver.getPersonaForPrompt
-        .mockResolvedValueOnce({
-          preferredName: null,
-          pronouns: null,
-          content: 'Active user content',
-          ownerId: 'owner-1',
-        })
-        .mockResolvedValueOnce({
-          preferredName: null,
-          pronouns: null,
-          content: 'Inactive user content',
-          ownerId: 'owner-2',
-        });
+        .mockResolvedValueOnce(personaFixture('Active user content', 'owner-1'))
+        .mockResolvedValueOnce(personaFixture('Inactive user content', 'owner-2'));
 
       const context: ConversationContext = {
         userId: 'user-123',
@@ -501,12 +459,9 @@ describe('MemoryRetriever', () => {
       // names which key space the lookup reads. Keying by the pre-resolution
       // id would return the 'Wrong' entry.
       mockPersonaResolver.resolveToUuid.mockResolvedValueOnce('resolved-uuid-x');
-      mockPersonaResolver.getPersonaForPrompt.mockResolvedValueOnce({
-        preferredName: null,
-        pronouns: null,
-        content: 'Inactive user content',
-        ownerId: 'owner-1',
-      });
+      mockPersonaResolver.getPersonaForPrompt.mockResolvedValueOnce(
+        personaFixture('Inactive user content', 'owner-1')
+      );
 
       const context: ConversationContext = {
         userId: 'user-123',
@@ -529,18 +484,8 @@ describe('MemoryRetriever', () => {
         .mockResolvedValueOnce('resolved-uuid-1')
         .mockResolvedValueOnce('resolved-uuid-2');
       mockPersonaResolver.getPersonaForPrompt
-        .mockResolvedValueOnce({
-          preferredName: null,
-          pronouns: null,
-          content: 'Active user content',
-          ownerId: 'owner-1',
-        })
-        .mockResolvedValueOnce({
-          preferredName: null,
-          pronouns: null,
-          content: 'Inactive user content',
-          ownerId: 'owner-2',
-        });
+        .mockResolvedValueOnce(personaFixture('Active user content', 'owner-1'))
+        .mockResolvedValueOnce(personaFixture('Inactive user content', 'owner-2'));
 
       const context: ConversationContext = {
         userId: 'user-123',
@@ -567,12 +512,9 @@ describe('MemoryRetriever', () => {
       // dropping them caused a production incident where a new user was
       // absent from <participants> and the AI confused them with another user.
       mockPersonaResolver.resolveToUuid.mockResolvedValueOnce('persona-empty');
-      mockPersonaResolver.getPersonaForPrompt.mockResolvedValueOnce({
-        preferredName: null,
-        pronouns: null,
-        content: '', // empty content — the bug shape
-        ownerId: 'owner-1',
-      });
+      mockPersonaResolver.getPersonaForPrompt.mockResolvedValueOnce(
+        personaFixture('', 'owner-1') // empty content — the bug shape
+      );
 
       const context: ConversationContext = {
         userId: 'user-123',
@@ -616,18 +558,8 @@ describe('MemoryRetriever', () => {
         .mockResolvedValueOnce('persona-alice-1')
         .mockResolvedValueOnce('persona-alice-2');
       mockPersonaResolver.getPersonaForPrompt
-        .mockResolvedValueOnce({
-          preferredName: null,
-          pronouns: null,
-          content: 'Alice #1 content',
-          ownerId: 'owner-1',
-        })
-        .mockResolvedValueOnce({
-          preferredName: null,
-          pronouns: null,
-          content: 'Alice #2 content',
-          ownerId: 'owner-2',
-        });
+        .mockResolvedValueOnce(personaFixture('Alice #1 content', 'owner-1'))
+        .mockResolvedValueOnce(personaFixture('Alice #2 content', 'owner-2'));
 
       const context: ConversationContext = {
         userId: 'user-123',
@@ -650,12 +582,9 @@ describe('MemoryRetriever', () => {
         mockPersonaResolver.resolveToUuid
           .mockResolvedValueOnce('persona-lila')
           .mockResolvedValueOnce('persona-lila');
-        mockPersonaResolver.getPersonaForPrompt.mockResolvedValueOnce({
-          preferredName: null,
-          pronouns: null,
-          content: 'Lila content',
-          ownerId: 'owner-1',
-        });
+        mockPersonaResolver.getPersonaForPrompt.mockResolvedValueOnce(
+          personaFixture('Lila content', 'owner-1')
+        );
 
         const context: ConversationContext = {
           userId: 'user-123',
@@ -678,12 +607,9 @@ describe('MemoryRetriever', () => {
         mockPersonaResolver.resolveToUuid
           .mockResolvedValueOnce('persona-lila')
           .mockResolvedValueOnce('persona-lila');
-        mockPersonaResolver.getPersonaForPrompt.mockResolvedValueOnce({
-          preferredName: null,
-          pronouns: null,
-          content: 'Lila content',
-          ownerId: 'owner-1',
-        });
+        mockPersonaResolver.getPersonaForPrompt.mockResolvedValueOnce(
+          personaFixture('Lila content', 'owner-1')
+        );
 
         const context: ConversationContext = {
           userId: 'user-123',
@@ -709,18 +635,8 @@ describe('MemoryRetriever', () => {
           .mockResolvedValueOnce('persona-lila')
           .mockResolvedValueOnce('persona-lila');
         mockPersonaResolver.getPersonaForPrompt
-          .mockResolvedValueOnce({
-            preferredName: null,
-            pronouns: null,
-            content: 'Lila v1',
-            ownerId: 'owner-1',
-          })
-          .mockResolvedValueOnce({
-            preferredName: null,
-            pronouns: null,
-            content: 'Lila v2',
-            ownerId: 'owner-2',
-          });
+          .mockResolvedValueOnce(personaFixture('Lila v1', 'owner-1'))
+          .mockResolvedValueOnce(personaFixture('Lila v2', 'owner-2'));
 
         const context: ConversationContext = {
           userId: 'user-123',
@@ -744,12 +660,9 @@ describe('MemoryRetriever', () => {
         mockPersonaResolver.resolveToUuid
           .mockResolvedValueOnce('persona-lila')
           .mockResolvedValueOnce('persona-lila');
-        mockPersonaResolver.getPersonaForPrompt.mockResolvedValueOnce({
-          preferredName: null,
-          pronouns: null,
-          content: 'Lila content',
-          ownerId: 'owner-1',
-        });
+        mockPersonaResolver.getPersonaForPrompt.mockResolvedValueOnce(
+          personaFixture('Lila content', 'owner-1')
+        );
 
         const context: ConversationContext = {
           userId: 'user-123',
@@ -770,18 +683,8 @@ describe('MemoryRetriever', () => {
           .mockResolvedValueOnce('persona-lila')
           .mockResolvedValueOnce('persona-lila');
         mockPersonaResolver.getPersonaForPrompt
-          .mockResolvedValueOnce({
-            preferredName: null,
-            pronouns: null,
-            content: 'Lila content v1',
-            ownerId: 'owner-1',
-          })
-          .mockResolvedValueOnce({
-            preferredName: null,
-            pronouns: null,
-            content: 'Lila content v2',
-            ownerId: 'owner-2',
-          });
+          .mockResolvedValueOnce(personaFixture('Lila content v1', 'owner-1'))
+          .mockResolvedValueOnce(personaFixture('Lila content v2', 'owner-2'));
 
         const context: ConversationContext = {
           userId: 'user-123',
@@ -809,18 +712,8 @@ describe('MemoryRetriever', () => {
           .mockResolvedValueOnce('persona-lila')
           .mockResolvedValueOnce('persona-lila');
         mockPersonaResolver.getPersonaForPrompt
-          .mockResolvedValueOnce({
-            preferredName: null,
-            pronouns: null,
-            content: 'Lila v1',
-            ownerId: 'owner-1',
-          })
-          .mockResolvedValueOnce({
-            preferredName: null,
-            pronouns: null,
-            content: 'Lila v2',
-            ownerId: 'owner-2',
-          });
+          .mockResolvedValueOnce(personaFixture('Lila v1', 'owner-1'))
+          .mockResolvedValueOnce(personaFixture('Lila v2', 'owner-2'));
 
         const context: ConversationContext = {
           userId: 'user-123',
@@ -867,24 +760,9 @@ describe('MemoryRetriever', () => {
           .mockResolvedValueOnce('persona-bob')
           .mockResolvedValueOnce('persona-lila');
         mockPersonaResolver.getPersonaForPrompt
-          .mockResolvedValueOnce({
-            preferredName: null,
-            pronouns: null,
-            content: 'Lila v1',
-            ownerId: 'owner-1',
-          })
-          .mockResolvedValueOnce({
-            preferredName: null,
-            pronouns: null,
-            content: 'Bob content',
-            ownerId: 'owner-2',
-          })
-          .mockResolvedValueOnce({
-            preferredName: null,
-            pronouns: null,
-            content: 'Lila v2',
-            ownerId: 'owner-3',
-          });
+          .mockResolvedValueOnce(personaFixture('Lila v1', 'owner-1'))
+          .mockResolvedValueOnce(personaFixture('Bob content', 'owner-2'))
+          .mockResolvedValueOnce(personaFixture('Lila v2', 'owner-3'));
 
         const context: ConversationContext = {
           userId: 'user-123',
@@ -915,12 +793,7 @@ describe('MemoryRetriever', () => {
       }
 
       function ownerFixture(ownerId: string) {
-        return {
-          preferredName: null,
-          pronouns: null,
-          content: 'content',
-          ownerId,
-        } satisfies PersonaPromptData;
+        return personaFixture('content', ownerId);
       }
 
       function twoParticipantContext(): ConversationContext {
@@ -1714,12 +1587,9 @@ describe('MemoryRetriever persisted guild-info fallback', () => {
     mockPersonaResolver.resolveToUuid.mockImplementation(async (id: string) =>
       id === 'discord:user1' ? 'persona-1' : 'persona-2'
     );
-    mockPersonaResolver.getPersonaForPrompt.mockImplementation(async (id: string) => ({
-      preferredName: null,
-      pronouns: null,
-      content: `content for ${id}`,
-      ownerId: id === 'persona-1' ? 'owner-1' : 'owner-2',
-    }));
+    mockPersonaResolver.getPersonaForPrompt.mockImplementation(async (id: string) =>
+      personaFixture(`content for ${id}`, id === 'persona-1' ? 'owner-1' : 'owner-2')
+    );
   });
 
   function contextWith(overrides: Partial<ConversationContext> = {}): ConversationContext {
