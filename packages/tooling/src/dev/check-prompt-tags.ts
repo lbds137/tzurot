@@ -81,6 +81,8 @@ export const KNOWN_UNPROTECTED_TAGS: Record<string, string> = {
   // tag in the value is neutralized regardless of tag name.
   name: 'Participant display name via escapeXml (full).',
   pronouns: 'Participant pronouns via escapeXml (full).',
+  timezone:
+    'Participant timezone — an IANA zone name validated by isValidTimezone at the set route, escapeXml (full).',
   location: 'Guild/channel names via escapeXml (full).',
   server: 'Self-closing; guild name attribute via escapeXml.',
   category: 'Self-closing; category name attribute via escapeXml.',
