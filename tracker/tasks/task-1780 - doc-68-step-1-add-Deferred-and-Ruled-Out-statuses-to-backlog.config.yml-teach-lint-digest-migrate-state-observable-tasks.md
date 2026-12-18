@@ -3,9 +3,10 @@ id: TASK-1780
 title: >-
   doc-68 step 1: add Deferred and Ruled Out statuses to backlog.config.yml,
   teach lint + digest, migrate state:observable tasks
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-17T22:25:01Z'
+updated_date: '2026-12-18T06:25:12Z'
 labels:
   - area:backlog
   - size:M
