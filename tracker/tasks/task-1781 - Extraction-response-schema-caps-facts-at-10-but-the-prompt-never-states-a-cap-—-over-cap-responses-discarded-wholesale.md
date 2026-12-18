@@ -3,10 +3,10 @@ id: TASK-1781
 title: >-
   Extraction response schema caps facts at 10 but the prompt never states a cap
   — over-cap responses discarded wholesale
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-17T23:04:51Z'
-updated_date: '2026-12-17T23:07:40Z'
+updated_date: '2026-12-17T23:59:30Z'
 labels:
   - area:ai-worker
   - size:S
