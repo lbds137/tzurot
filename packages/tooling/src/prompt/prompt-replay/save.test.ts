@@ -188,4 +188,30 @@ describe('chmod is applied even when the file pre-exists', () => {
     });
     expect(statSync(file).mode & 0o777).toBe(0o600);
   });
+
+  it('tightens a pre-existing loose LEAF DIR to 0700 (mkdir mode only covers created dirs)', async () => {
+    mockQueryRaw.mockResolvedValueOnce([]);
+    const leaf = join(workDir, 'reports', 'prompt-replay');
+    mkdirSync(leaf, { recursive: true, mode: 0o755 });
+    expect(statSync(leaf).mode & 0o777).toBe(0o755);
+    await saveReplaySample({ env: 'dev', ownerDiscordId: OWNER_ID, days: 7, outRoot: workDir });
+    expect(statSync(leaf).mode & 0o777).toBe(0o700);
+  });
+
+  it('warns when mining was capped at MAX_ROWS (the window held more turns than saved)', async () => {
+    mockQueryRaw.mockResolvedValueOnce(Array.from({ length: 2000 }, (_, i) => makeRow(`r${i}`, 1)));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await saveReplaySample({ env: 'dev', ownerDiscordId: OWNER_ID, days: 7, outRoot: workDir });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls.map(call => call.map(String).join(' ')).join('\n')).toContain(
+      'MAX_ROWS'
+    );
+  });
+
+  it('does not warn below the cap', async () => {
+    mockQueryRaw.mockResolvedValueOnce([makeRow('a', 1)]);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await saveReplaySample({ env: 'dev', ownerDiscordId: OWNER_ID, days: 7, outRoot: workDir });
+    expect(warn).not.toHaveBeenCalled();
+  });
 });

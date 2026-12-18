@@ -122,11 +122,67 @@ export interface NoiseFloor {
   patternDiff: Record<string, { mean: number; max: number }>;
 }
 
+/** Per-pair diff summary — the floor's {mean, max} shape over |diff|, plus the
+ * signed mean/max so a variant arm's direction is visible beside it. */
+export interface DiffStats {
+  /** mean/max of the SIGNED per-pair diffs (first arm − second arm). */
+  mean: number;
+  max: number;
+  /** mean/max of |diff| — commensurable with the noise floor beside it. */
+  meanAbs: number;
+  maxAbs: number;
+}
+
+export interface ArmDiff {
+  pairs: number;
+  lengthDiff: DiffStats;
+  patternDiff: Record<string, DiffStats>;
+}
+
 function summarize(values: number[]): { mean: number; max: number } {
   return {
     mean: values.length === 0 ? 0 : values.reduce((s, v) => s + v, 0) / values.length,
     max: values.length === 0 ? 0 : Math.max(...values),
   };
+}
+
+function diffStats(values: number[]): DiffStats {
+  // Not two spreads: both summarizes carry {mean, max}, so the second would
+  // overwrite the first — the abs values get their own keys.
+  const signed = summarize(values);
+  const abs = summarize(values.map(v => Math.abs(v)));
+  return { mean: signed.mean, max: signed.max, meanAbs: abs.mean, maxAbs: abs.max };
+}
+
+/** Shared per-pair diff core: over keys present in BOTH arms, the SIGNED
+ * reply-length and pattern-count diffs (a − b) per pattern. The noise floor
+ * summarizes |diff|; the variant-vs-base comparison summarizes signed + abs. */
+interface PairDiffs {
+  keys: number;
+  lens: number[];
+  patternDiffs: Record<string, number[]>;
+}
+
+function perPairDiffs(
+  a: Map<string, RunRow>,
+  b: Map<string, RunRow>,
+  compiled: { name: string; re: RegExp }[]
+): PairDiffs {
+  const keys = [...a.keys()].filter(k => b.has(k));
+  const lens: number[] = [];
+  const patternDiffs: Record<string, number[]> = {};
+  for (const key of keys) {
+    const x = a.get(key);
+    const y = b.get(key);
+    if (x === undefined || y === undefined) continue;
+    lens.push((x.content ?? '').length - (y.content ?? '').length);
+    for (const { name, re } of compiled) {
+      const diff = countMatches(re, x.content ?? '') - countMatches(re, y.content ?? '');
+      patternDiffs[name] = patternDiffs[name] ?? [];
+      patternDiffs[name].push(diff);
+    }
+  }
+  return { keys: keys.length, lens, patternDiffs };
 }
 
 /** (b) base-vs-base noise floor: reply-length and pattern-count diffs over
@@ -136,25 +192,32 @@ export function computeNoiseFloor(
   base2: Map<string, RunRow>,
   compiled: { name: string; re: RegExp }[]
 ): NoiseFloor {
-  const keys = [...base.keys()].filter(k => base2.has(k));
-  const lens: number[] = [];
-  const patternDiffs: Record<string, number[]> = {};
-  for (const key of keys) {
-    const a = base.get(key);
-    const b = base2.get(key);
-    if (a === undefined || b === undefined) continue;
-    lens.push(Math.abs((a.content ?? '').length - (b.content ?? '').length));
-    for (const { name, re } of compiled) {
-      const diff = Math.abs(countMatches(re, a.content ?? '') - countMatches(re, b.content ?? ''));
-      patternDiffs[name] = patternDiffs[name] ?? [];
-      patternDiffs[name].push(diff);
-    }
-  }
+  const diffs = perPairDiffs(base, base2, compiled);
   const patternDiff: Record<string, { mean: number; max: number }> = {};
-  for (const [name, values] of Object.entries(patternDiffs)) {
-    patternDiff[name] = summarize(values);
+  for (const [name, values] of Object.entries(diffs.patternDiffs)) {
+    patternDiff[name] = summarize(values.map(v => Math.abs(v)));
   }
-  return { pairs: keys.length, lengthDiff: summarize(lens), patternDiff };
+  return {
+    pairs: diffs.keys,
+    lengthDiff: summarize(diffs.lens.map(v => Math.abs(v))),
+    patternDiff,
+  };
+}
+
+/** The variant-vs-base comparison, per PAIR over SHARED keys with the same
+ * {mean, max} shape as the noise floor — a signed per-pair total beside a
+ * per-pair floor overstates the effect and is not commensurable with it. */
+export function computeArmDiff(
+  variant: Map<string, RunRow>,
+  base: Map<string, RunRow>,
+  compiled: { name: string; re: RegExp }[]
+): ArmDiff {
+  const diffs = perPairDiffs(variant, base, compiled);
+  const patternDiff: Record<string, DiffStats> = {};
+  for (const [name, values] of Object.entries(diffs.patternDiffs)) {
+    patternDiff[name] = diffStats(values);
+  }
+  return { pairs: diffs.keys, lengthDiff: diffStats(diffs.lens), patternDiff };
 }
 
 function listVariantArms(runDir: string): string[] {
@@ -178,9 +241,43 @@ function loadJson<T>(path: string, what: string): T {
   return JSON.parse(readFileSync(path, 'utf-8')) as T;
 }
 
+/** The manifest field score reads: the sample the run was STARTED with. */
+interface RunManifestRef {
+  samplePath?: string;
+}
+
 /** Judging needs the turns' saved card + conversation end. Default to the
- * newest `sample-*.json` in reports/prompt-replay (date-stamped names sort). */
-function resolveSamplePath(samplePath: string | undefined, root: string | undefined): string {
+ * sample the run manifest recorded (`runDir/manifest.json` — a fresh `save`
+ * after the run must NOT silently re-point judgments at the wrong turns'
+ * cards); only a manifest-less run dir falls back to the newest
+ * `sample-*.json` in reports/prompt-replay. An explicit `--sample` that
+ * disagrees with the manifest is refused loudly. */
+function resolveSamplePath(
+  samplePath: string | undefined,
+  runDir: string,
+  root: string | undefined
+): string {
+  const manifestFile = join(runDir, 'manifest.json');
+  let manifestSample: string | undefined;
+  if (existsSync(manifestFile)) {
+    try {
+      const manifest = JSON.parse(readFileSync(manifestFile, 'utf-8')) as RunManifestRef;
+      if (typeof manifest.samplePath === 'string') {
+        manifestSample = manifest.samplePath;
+      }
+    } catch {
+      // Unparsable manifest → treated as missing; the fallback applies.
+    }
+  }
+  if (manifestSample !== undefined) {
+    if (samplePath !== undefined && resolve(samplePath) !== resolve(manifestSample)) {
+      throw new UsageError(
+        `--sample ${samplePath} disagrees with the run manifest (the run judged ${manifestSample}) — ` +
+          'a score must judge the sample the run replayed. Omit --sample or use the recorded file.'
+      );
+    }
+    return manifestSample;
+  }
   if (samplePath !== undefined) return samplePath;
   const dir = resolve(root ?? process.cwd(), join('reports', 'prompt-replay'));
   const candidates = readdirSyncSafe(dir)
@@ -198,6 +295,9 @@ function resolveSamplePath(samplePath: string | undefined, root: string | undefi
 export interface ScoreSummary {
   patterns: PatternCounts | null;
   floor: NoiseFloor | null;
+  /** Per variant arm: the per-pair comparison against base (null without
+   * --patterns — the same gating as the counts and the floor). */
+  variantDiffs: Record<string, ArmDiff> | null;
   judge: JudgeSummary | null;
   judgeBaseFloor: JudgeSummary | null;
 }
@@ -218,20 +318,28 @@ export async function scoreRun(options: ScoreRunOptions): Promise<ScoreSummary> 
       ? []
       : compilePatterns(loadJson<PatternDef[]>(options.patternsPath, 'patterns'));
   const patterns = compiled.length === 0 ? null : patternCounts(rowsByArm, compiled);
+  const baseRows = rowsByArm.get('base') ?? new Map<string, RunRow>();
   const floor =
     compiled.length === 0
       ? null
-      : computeNoiseFloor(
-          rowsByArm.get('base') ?? new Map<string, RunRow>(),
-          rowsByArm.get('base2') ?? new Map<string, RunRow>(),
-          compiled
+      : computeNoiseFloor(baseRows, rowsByArm.get('base2') ?? new Map<string, RunRow>(), compiled);
+  const variantDiffs: Record<string, ArmDiff> | null =
+    compiled.length === 0
+      ? null
+      : Object.fromEntries(
+          arms
+            .filter(arm => arm.startsWith('variant:'))
+            .map(arm => [
+              arm,
+              computeArmDiff(rowsByArm.get(arm) ?? new Map<string, RunRow>(), baseRows, compiled),
+            ])
         );
 
   let judge: JudgeSummary | null = null;
   let judgeBaseFloor: JudgeSummary | null = null;
   if (options.judgeQuestion !== undefined) {
     const sample = loadJson<SampleFile>(
-      resolveSamplePath(options.samplePath, options.outRoot),
+      resolveSamplePath(options.samplePath, runDir, options.outRoot),
       'sample'
     );
     ({ judge, judgeBaseFloor } = judgeSummaries({
@@ -247,7 +355,7 @@ export async function scoreRun(options: ScoreRunOptions): Promise<ScoreSummary> 
     }));
   }
 
-  const summary: ScoreSummary = { patterns, floor, judge, judgeBaseFloor };
+  const summary: ScoreSummary = { patterns, floor, variantDiffs, judge, judgeBaseFloor };
   const scoreFile = join(runDir, 'score.json');
   writeFileSync(scoreFile, `${JSON.stringify(summary, null, 2)}\n`, { mode: 0o600 });
   chmodSync(scoreFile, 0o600);
@@ -269,6 +377,9 @@ function printSummary(summary: ScoreSummary): void {
       console.log(`  pattern "${name}": mean=${diff.mean.toFixed(2)} max=${diff.max}`);
     }
   }
+  if (summary.variantDiffs !== null && Object.keys(summary.variantDiffs).length > 0) {
+    printVariantDiffs(summary.variantDiffs);
+  }
   if (summary.judge !== null) {
     console.log(
       `judge verdicts: wins=${JSON.stringify(summary.judge.wins)} ties=${summary.judge.ties} errors=${summary.judge.errors}`
@@ -288,28 +399,24 @@ function printPatternSummary(patterns: PatternCounts): void {
     const parts = Object.entries(counts).map(([name, n]) => `${name}=${n}`);
     console.log(`  ${arm}: ${parts.length > 0 ? parts.join(' ') : '(no patterns matched)'}`);
   }
-  const diffLines = variantDiffLines(patterns);
-  if (diffLines.length > 0) {
-    console.log('base vs variant per-pattern diff (variant − base), beside the noise floor:');
-    for (const line of diffLines) {
-      console.log(`  ${line}`);
-    }
-  }
 }
 
-/** Per-pattern delta of each variant arm against base — counts only, never
- * message content. */
-function variantDiffLines(patterns: PatternCounts): string[] {
-  const lines: string[] = [];
-  const baseCounts = patterns.perArm.base ?? {};
-  for (const [arm, counts] of Object.entries(patterns.perArm)) {
-    if (!arm.startsWith('variant:')) continue;
-    for (const [name, variantCount] of Object.entries(counts)) {
-      const baseCount = baseCounts[name] ?? 0;
-      lines.push(
-        `${arm} "${name}": ${variantCount - baseCount} (base ${baseCount} → variant ${variantCount})`
+/** Per-pair variant-vs-base comparison — counts only, never message content.
+ * The abs stats share the noise floor's {mean, max}-of-|diff| shape, so the
+ * two print side by side and read against each other. */
+function printVariantDiffs(variantDiffs: Record<string, ArmDiff>): void {
+  console.log('variant vs base per-pair diff (variant − base; abs commensurable with the floor):');
+  for (const [arm, diff] of Object.entries(variantDiffs)) {
+    const len = diff.lengthDiff;
+    console.log(
+      `  ${arm} vs base: pairs=${diff.pairs} lenDiff signed mean=${len.mean.toFixed(1)} ` +
+        `max=${len.max} abs mean=${len.meanAbs.toFixed(1)} max=${len.maxAbs}`
+    );
+    for (const [name, stats] of Object.entries(diff.patternDiff)) {
+      console.log(
+        `    pattern "${name}": signed mean=${stats.mean.toFixed(2)} max=${stats.max} ` +
+          `abs mean=${stats.meanAbs.toFixed(2)} max=${stats.maxAbs}`
       );
     }
   }
-  return lines;
 }

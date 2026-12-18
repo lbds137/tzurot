@@ -18,6 +18,7 @@ import {
   isBaseFloorKey,
   judgeSummaries,
   mulberry32,
+  questionHash,
   runJudgeSet,
 } from './judge.js';
 import type { JudgeFn } from './judge.js';
@@ -89,6 +90,7 @@ const RESULT_ARRAY = (text: string): string =>
 
 const JUDGE_SYSTEM = 'JUDGE SYSTEM PROMPT';
 const JUDGE_MODEL = 'glm-5.3';
+const QUESTION_HASH = questionHash('JUDGE QUESTION');
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -216,6 +218,7 @@ describe('runJudgeSet — blind order, resume, failure shape', () => {
       {
         system: JUDGE_SYSTEM,
         model: JUDGE_MODEL,
+        questionHash: QUESTION_HASH,
         outFile: outFile(),
         rand: mulberry32(1),
         judgeFn: fn,
@@ -255,6 +258,7 @@ describe('runJudgeSet — blind order, resume, failure shape', () => {
     const appended = runJudgeSet([pairSpec('0:base:variant:calm', 0, 'REPLY_X', 'REPLY_Y')], {
       system: JUDGE_SYSTEM,
       model: JUDGE_MODEL,
+      questionHash: QUESTION_HASH,
       outFile: outFile(),
       rand: mulberry32(0),
       judgeFn: fn,
@@ -273,7 +277,7 @@ describe('runJudgeSet — blind order, resume, failure shape', () => {
     expect(printed.join('\n')).toContain('Command failed: claude timed out');
   });
 
-  it('resume skips keys already judged with a non-error row', () => {
+  it('resume skips keys already judged under the SAME question hash and judge model', () => {
     const existing: JudgeRow = {
       key: '0:base:variant:calm',
       turnIdx: 0,
@@ -282,6 +286,8 @@ describe('runJudgeSet — blind order, resume, failure shape', () => {
       yArm: 'variant:calm',
       xFirst: true,
       winner: 'base',
+      questionHash: QUESTION_HASH,
+      judgeModel: JUDGE_MODEL,
     };
     writeFileSync(outFile(), `${JSON.stringify(existing)}\n`);
     chmodSync(outFile(), 0o600);
@@ -295,6 +301,7 @@ describe('runJudgeSet — blind order, resume, failure shape', () => {
       {
         system: JUDGE_SYSTEM,
         model: JUDGE_MODEL,
+        questionHash: QUESTION_HASH,
         outFile: outFile(),
         rand: mulberry32(0),
         judgeFn: fn,
@@ -309,6 +316,113 @@ describe('runJudgeSet — blind order, resume, failure shape', () => {
       .split('\n')
       .map(line => (JSON.parse(line) as JudgeRow).key);
     expect(keys).toEqual(['0:base:variant:calm', '1:base:variant:calm']);
+  });
+
+  it('a key judged under a DIFFERENT question hash is re-judged, not skipped', () => {
+    // The cache must be per-question: a re-score with a new --judge-question
+    // that silently skipped judged keys would reprint the OLD question's
+    // verdicts as the new one's.
+    const existing: JudgeRow = {
+      key: '0:base:variant:calm',
+      turnIdx: 0,
+      turnId: 'req-0',
+      xArm: 'base',
+      yArm: 'variant:calm',
+      xFirst: true,
+      winner: 'base',
+      questionHash: 'a-different-hash',
+      judgeModel: JUDGE_MODEL,
+    };
+    writeFileSync(outFile(), `${JSON.stringify(existing)}\n`);
+    chmodSync(outFile(), 0o600);
+    const { fn } = judgeCapture();
+
+    const appended = runJudgeSet([pairSpec('0:base:variant:calm', 0, 'REPLY_X0', 'REPLY_Y0')], {
+      system: JUDGE_SYSTEM,
+      model: JUDGE_MODEL,
+      questionHash: QUESTION_HASH,
+      outFile: outFile(),
+      rand: mulberry32(0),
+      judgeFn: fn,
+    });
+
+    expect(appended).toBe(1);
+    expect(fn).toHaveBeenCalledTimes(1);
+    const rows = readFileSync(outFile(), 'utf-8')
+      .trim()
+      .split('\n')
+      .map(line => JSON.parse(line) as JudgeRow);
+    expect(rows).toHaveLength(2);
+    // The re-judged row (last) carries the CURRENT question's hash; the old
+    // row keeps its own.
+    expect(rows[0]?.questionHash).toBe('a-different-hash');
+    expect(rows[1]?.questionHash).toBe(QUESTION_HASH);
+  });
+
+  it('a key judged under a DIFFERENT judge model is re-judged, not skipped', () => {
+    const existing: JudgeRow = {
+      key: '0:base:variant:calm',
+      turnIdx: 0,
+      turnId: 'req-0',
+      xArm: 'base',
+      yArm: 'variant:calm',
+      xFirst: true,
+      winner: 'base',
+      questionHash: QUESTION_HASH,
+      judgeModel: 'a-different-model',
+    };
+    writeFileSync(outFile(), `${JSON.stringify(existing)}\n`);
+    chmodSync(outFile(), 0o600);
+    const { fn } = judgeCapture();
+
+    const appended = runJudgeSet([pairSpec('0:base:variant:calm', 0, 'REPLY_X0', 'REPLY_Y0')], {
+      system: JUDGE_SYSTEM,
+      model: JUDGE_MODEL,
+      questionHash: QUESTION_HASH,
+      outFile: outFile(),
+      rand: mulberry32(0),
+      judgeFn: fn,
+    });
+
+    expect(appended).toBe(1);
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it('an error row under the same question hash does not count as judged', () => {
+    // Error rows keep their key available for the retry on resume — the hash
+    // filter must not accidentally absorb them.
+    const existing: JudgeRow = {
+      key: '0:base:variant:calm',
+      turnIdx: 0,
+      turnId: 'req-0',
+      xArm: 'base',
+      yArm: 'variant:calm',
+      xFirst: true,
+      questionHash: QUESTION_HASH,
+      judgeModel: JUDGE_MODEL,
+      error: 'judge exploded',
+    };
+    writeFileSync(outFile(), `${JSON.stringify(existing)}\n`);
+    chmodSync(outFile(), 0o600);
+    const { fn } = judgeCapture();
+
+    const appended = runJudgeSet([pairSpec('0:base:variant:calm', 0, 'REPLY_X', 'REPLY_Y')], {
+      system: JUDGE_SYSTEM,
+      model: JUDGE_MODEL,
+      questionHash: QUESTION_HASH,
+      outFile: outFile(),
+      rand: mulberry32(0),
+      judgeFn: fn,
+    });
+
+    expect(appended).toBe(1);
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it('questionHash is a stable digest of the question text', () => {
+    expect(questionHash('Which stays in voice?')).toBe(questionHash('Which stays in voice?'));
+    expect(questionHash('Which stays in voice?')).not.toBe(questionHash('Which is funnier?'));
+    expect(questionHash('Which stays in voice?')).toMatch(/^[0-9a-f]{16}$/);
   });
 });
 

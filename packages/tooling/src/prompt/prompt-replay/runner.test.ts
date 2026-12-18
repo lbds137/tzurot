@@ -190,10 +190,11 @@ describe('runReplay dry-run', () => {
       outRoot: runRoot,
     });
     expect(client.calls).toHaveLength(0);
-    // Edited messages: 56 base chars + 2 separator + 800 appended = 858 →
-    // ceil(858/4) = 215 per turn × 2 turns = 430 (the logged 42/turn would
-    // have printed 84).
-    expect(lines.some(line => line.includes('arm variant:big:') && line.includes('430'))).toBe(
+    // Edited arm: logged 42 + (ceil(858/4)=215 − ceil(56/4)=14) = 243 per turn
+    // × 2 turns = 486 — the logged baseline plus the edit's own chars/4 delta,
+    // so the arm reads against base's 84 instead of mixing two estimators
+    // (the old chars/4-only estimate printed 430).
+    expect(lines.some(line => line.includes('arm variant:big:') && line.includes('486'))).toBe(
       true
     );
     expect(lines.some(line => line.includes('arm base:') && line.includes('84'))).toBe(true);
@@ -316,6 +317,58 @@ describe('runReplay resume', () => {
     await expect(
       runReplay({ samplePath, label: 'r2', client: makeClient(), outRoot: runRoot })
     ).rejects.toThrow(/--resume/);
+  });
+
+  it('the guard counts FAILED rows too — a run dir of only failures still refuses without --resume', async () => {
+    const failing: ReplayClient = {
+      call: vi.fn(async () => ({ ok: false, status: 500, error: 'http' })),
+    };
+    await runReplay({
+      samplePath,
+      variantsPath,
+      label: 'g1',
+      client: failing,
+      outRoot: runRoot,
+      sleepFn: async () => undefined,
+    });
+    const client2 = makeClient();
+    await expect(
+      runReplay({ samplePath, variantsPath, label: 'g1', client: client2, outRoot: runRoot })
+    ).rejects.toThrow(/--resume/);
+    expect(client2.calls).toHaveLength(0);
+  });
+
+  it('--resume refuses when the variants file CONTENT changed at the same path', async () => {
+    await runReplay({
+      samplePath,
+      variantsPath,
+      label: 'h1',
+      client: makeClient(),
+      outRoot: runRoot,
+    });
+    // Same path, different contents: the path-only manifest check would pass
+    // and resume would append rows generated from a DIFFERENT variants file.
+    writeFileSync(
+      variantsPath,
+      JSON.stringify({
+        variants: [
+          ...VARIANTS.variants,
+          { name: 'extra', edits: [{ kind: 'append-system', text: 'x' }] },
+        ],
+      })
+    );
+    const client2 = makeClient();
+    await expect(
+      runReplay({
+        samplePath,
+        variantsPath,
+        label: 'h1',
+        resume: true,
+        client: client2,
+        outRoot: runRoot,
+      })
+    ).rejects.toThrow(/--variants content changed/);
+    expect(client2.calls).toHaveLength(0);
   });
 
   it('the refused re-run leaves the original manifest untouched (guard runs before the rewrite)', async () => {
@@ -544,5 +597,19 @@ describe('runReplay outputs', () => {
 
   it('rejects a label that escapes reports/', () => {
     expect(() => runDirFor('../escape')).toThrow(/--label/);
+  });
+
+  it('the run-dir leaf is 0700 even when it pre-exists looser (mkdir mode only covers created dirs)', async () => {
+    const runDir = join(runRoot, 'reports', 'prompt-replay', 'run-perm');
+    mkdirSync(runDir, { recursive: true, mode: 0o755 });
+    expect(statSync(runDir).mode & 0o777).toBe(0o755);
+    await runReplay({
+      samplePath,
+      variantsPath,
+      label: 'perm',
+      client: makeClient(),
+      outRoot: runRoot,
+    });
+    expect(statSync(runDir).mode & 0o777).toBe(0o700);
   });
 });

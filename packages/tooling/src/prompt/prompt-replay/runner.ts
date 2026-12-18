@@ -12,19 +12,13 @@
  * latencies — never message content, never replies.
  */
 
-import {
-  appendFileSync,
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  writeFileSync,
-} from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { UsageError } from '../../utils/errors.js';
 import { createZaiClient, resolveApiKey, type CallParams, type ReplayClient } from './client.js';
 import { readJsonlRows } from './jsonl.js';
+import { assertResumeMatchesManifest, writeManifest } from './manifest.js';
 import type { ReplayMessage, RunRow, SampleFile, SavedTurn, VariantsFile } from './types.js';
 import {
   applyVariantToTurn,
@@ -162,13 +156,21 @@ export function interleavePlan(plan: PlanEntry[], repeats: number): PlanEntry[] 
   return out;
 }
 
-function completedKeys(runDir: string, arm: string): Set<string> {
+/** The two resume notions, read ONCE per arm (a second read of the same file
+ * would warn twice on one truncated tail):
+ * - `ok` — completed keys the resume SKIP counts; a FAILED cell re-runs on
+ *   resume. Score picks the re-run up the same way: loadArmRows filters non-ok
+ *   rows and its Map is built last-wins per pair key, so the later success row
+ *   replaces the failed one at score time.
+ * - `all` — ANY existing row, failed rows included: the no-`--resume` guard
+ *   counts these, since a run dir holding only failed rows is still a run dir
+ *   that must not be silently appended to. */
+function readArmKeys(runDir: string, arm: string): { ok: Set<string>; all: Set<string> } {
   const rows = readJsonlRows<RunRow>(join(runDir, armFileName(arm)));
-  // Only ok:true rows count toward completed keys, so a FAILED cell re-runs on
-  // resume. Score picks the re-run up the same way: loadArmRows filters non-ok
-  // rows and its Map is built last-wins per pair key, so the later success row
-  // replaces the failed one at score time.
-  return new Set(rows.filter(row => row.ok).map(row => row.key));
+  return {
+    ok: new Set(rows.filter(row => row.ok).map(row => row.key)),
+    all: new Set(rows.map(row => row.key)),
+  };
 }
 
 function armFileName(arm: string): string {
@@ -202,16 +204,20 @@ export async function runReplay(options: RunReplayOptions): Promise<void> {
   }
 
   mkdirSync(runDir, { recursive: true, mode: 0o700 });
+  // mkdirSync's mode applies only to dirs it creates — a pre-existing leaf dir
+  // keeps its old mode, so enforce 0700 unconditionally.
+  chmodSync(runDir, 0o700);
 
   const arms = armNames(variants);
-  const haves = new Map(arms.map(arm => [arm, completedKeys(runDir, arm)]));
+  const armRows = new Map(arms.map(arm => [arm, readArmKeys(runDir, arm)]));
+  const haves = new Map([...armRows].map(([arm, keys]) => [arm, keys.ok]));
   // The row guard and the resume match BOTH run before the manifest is
   // rewritten — an aborted re-run must leave the original manifest untouched.
-  assertNoRowsWithoutResume(runDir, arms, haves, options.resume);
+  assertNoRowsWithoutResume(runDir, arms, armRows, options.resume);
   if (options.resume === true) {
-    assertResumeMatchesManifest(runDir, options, repeats);
+    assertResumeMatchesManifest(runDir, options, repeats, turns);
   }
-  writeManifest(runDir, options, label, variants, repeats);
+  writeManifest({ runDir, options, label, arms, repeats, turns });
 
   const client = options.client ?? createZaiClient(resolveApiKey(options.apiKey));
   const sleepFn =
@@ -238,77 +244,19 @@ export async function runReplay(options: RunReplayOptions): Promise<void> {
 function assertNoRowsWithoutResume(
   runDir: string,
   arms: string[],
-  haves: Map<string, Set<string>>,
+  armRows: Map<string, { ok: Set<string>; all: Set<string> }>,
   resume: boolean | undefined
 ): void {
   for (const arm of arms) {
-    const existing = haves.get(arm) ?? new Set<string>();
+    // The guard counts ANY existing row — a run dir whose every row FAILED is
+    // still not appendable without --resume.
+    const existing = armRows.get(arm)?.all ?? new Set<string>();
     if (existing.size > 0 && resume !== true) {
       throw new UsageError(
         `run dir ${runDir} already holds ${existing.size} row(s) for arm "${arm}" — ` +
           'pass --resume to continue it, or a new --label.'
       );
     }
-  }
-}
-
-interface ReplayManifest {
-  label: string;
-  samplePath: string;
-  variantsPath: string | null;
-  modelOverride: string | null;
-  repeats: number;
-  limit: number | null;
-}
-
-/** `--resume` must continue the run it names: the manifest records the inputs
- * the run started with, and a re-invocation whose RESOLVED sample, variants,
- * model, repeats or limit differ is refused — mismatched arms would append
- * rows a later score can't pair. */
-function assertResumeMatchesManifest(
-  runDir: string,
-  options: RunReplayOptions,
-  repeats: number
-): void {
-  const file = join(runDir, 'manifest.json');
-  if (!existsSync(file)) {
-    throw new UsageError(
-      `--resume: no manifest.json in ${runDir} — a resume needs the run dir it continues.`
-    );
-  }
-  const manifest = JSON.parse(readFileSync(file, 'utf-8')) as ReplayManifest;
-  const expected = {
-    samplePath: resolve(options.samplePath),
-    variantsPath: options.variantsPath === undefined ? null : resolve(options.variantsPath),
-    modelOverride: options.model ?? null,
-    repeats,
-    limit: options.limit ?? null,
-  };
-  const mismatches: string[] = [];
-  if (manifest.samplePath !== expected.samplePath) {
-    mismatches.push(`--sample (${manifest.samplePath} vs ${expected.samplePath})`);
-  }
-  if (manifest.variantsPath !== expected.variantsPath) {
-    mismatches.push(
-      `--variants (${String(manifest.variantsPath)} vs ${String(expected.variantsPath)})`
-    );
-  }
-  if (manifest.modelOverride !== expected.modelOverride) {
-    mismatches.push(
-      `--model (${String(manifest.modelOverride)} vs ${String(expected.modelOverride)})`
-    );
-  }
-  if (manifest.repeats !== expected.repeats) {
-    mismatches.push(`--repeats (${String(manifest.repeats)} vs ${String(expected.repeats)})`);
-  }
-  if (manifest.limit !== expected.limit) {
-    mismatches.push(`--limit (${String(manifest.limit)} vs ${String(expected.limit)})`);
-  }
-  if (mismatches.length > 0) {
-    throw new UsageError(
-      `--resume refused — the run dir was started with different inputs: ${mismatches.join('; ')}. ` +
-        'Re-run with the original flags or a new --label.'
-    );
   }
 }
 
@@ -373,29 +321,6 @@ function appendRow(runDir: string, arm: string, row: RunRow): void {
   chmodSync(file, 0o600);
 }
 
-function writeManifest(
-  runDir: string,
-  options: RunReplayOptions,
-  label: string,
-  variants: VariantsFile['variants'],
-  repeats: number
-): void {
-  const manifest = {
-    label,
-    samplePath: resolve(options.samplePath),
-    variantsPath: options.variantsPath === undefined ? null : resolve(options.variantsPath),
-    modelOverride: options.model ?? null,
-    repeats,
-    limit: options.limit ?? null,
-    interleave: options.interleave === true,
-    arms: armNames(variants),
-    startedAt: new Date().toISOString(),
-  };
-  const file = join(runDir, 'manifest.json');
-  writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
-  chmodSync(file, 0o600);
-}
-
 function printDryRun(
   turns: SavedTurn[],
   variants: VariantsFile['variants'],
@@ -411,14 +336,18 @@ function printDryRun(
   for (const variant of variants) {
     perArm.set(
       `variant:${variant.name}`,
-      // Variant arms estimate from the EDITED messages: the logged
-      // totalTokenEstimate describes the base prompt, and a length-changing
-      // variant shifts the variant arm's real cost. Only the base arms fall
-      // back to the logged value.
-      turns.reduce(
-        (sum, turn) => sum + estimateMessages(applyVariantToTurn(turn, variant)) * repeats,
-        0
-      )
+      // Variant arms share the logged baseline too: logged estimate + (chars/4
+      // of the edited messages − chars/4 of the original ones), so every arm
+      // is arm-to-arm comparable instead of mixing two estimators.
+      turns.reduce((sum, turn) => {
+        const base = baseMessagesForTurn(turn);
+        const logged = turnEstimate(turn, base);
+        return (
+          sum +
+          (logged + estimateMessages(applyVariantToTurn(turn, variant)) - estimateMessages(base)) *
+            repeats
+        );
+      }, 0)
     );
   }
   const arms = armNames(variants);

@@ -13,7 +13,7 @@
  * content or user ids.
  */
 
-import { mkdirSync, writeFileSync, chmodSync } from 'node:fs';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 
 import type { Environment } from '../../utils/env-runner.js';
@@ -109,6 +109,15 @@ export async function saveReplaySample(options: SaveReplaySampleOptions): Promis
       LIMIT ${MAX_ROWS}
     `;
     const turns = rows.map(toSavedTurn);
+    // --days is unbounded upward, so LIMIT is what bounds the query: a full
+    // result means the window's mining was capped, which the operator must
+    // know (older turns are silently absent from the sample).
+    if (rows.length === MAX_ROWS) {
+      console.warn(
+        `WARNING: mining was capped at MAX_ROWS=${MAX_ROWS} — the look-back window holds more turns ` +
+          'than were saved. Narrow --days or raise the cap to mine the rest.'
+      );
+    }
 
     const sample: SampleFile = {
       savedAt: new Date().toISOString(),
@@ -117,6 +126,9 @@ export async function saveReplaySample(options: SaveReplaySampleOptions): Promis
       turns,
     };
     mkdirSync(dirname(resolvedOut), { recursive: true, mode: 0o700 });
+    // mkdirSync's mode applies only to dirs it creates — a pre-existing leaf
+    // dir keeps its old (possibly looser) mode, so enforce 0700 after.
+    chmodSync(dirname(resolvedOut), 0o700);
     writeFileSync(resolvedOut, `${JSON.stringify(sample, null, 2)}\n`, { mode: 0o600 });
     chmodSync(resolvedOut, 0o600);
 

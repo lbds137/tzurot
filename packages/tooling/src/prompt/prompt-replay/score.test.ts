@@ -19,7 +19,13 @@ import {
   patternCounts,
   scoreRun,
 } from './score.js';
-import { buildJudgePrompt, judgeSystemPrompt, mulberry32, parseVerdict } from './judge.js';
+import {
+  buildJudgePrompt,
+  judgeSystemPrompt,
+  mulberry32,
+  parseVerdict,
+  questionHash,
+} from './judge.js';
 import type { JudgeFn } from './judge.js';
 import type { RunRow, SavedTurn } from './types.js';
 
@@ -272,9 +278,22 @@ describe('scoreRun', () => {
     expect(printedText).not.toContain('BASE REPLY');
     expect(printedText).not.toContain('CALM REPLY');
     expect(printedText).toContain('noise floor');
-    // The comparison against base prints per-pattern, beside the noise floor.
-    expect(printedText).toContain('base vs variant per-pattern diff');
-    expect(printedText).toContain('variant:calm "apology": -3 (base 3 → variant 0)');
+    // The comparison against base prints PER PAIR over shared keys with the
+    // floor's {mean, max} shape — signed and absolute — not a signed total
+    // (base rows 16/20 chars, 1/2 apologies; variant rows 10/8 chars, 0
+    // apologies → len diffs −6/−12, apology diffs −1/−2).
+    expect(summary.variantDiffs?.['variant:calm']).toEqual({
+      pairs: 2,
+      lengthDiff: { mean: -9, max: -6, meanAbs: 9, maxAbs: 12 },
+      patternDiff: { apology: { mean: -1.5, max: -1, meanAbs: 1.5, maxAbs: 2 } },
+    });
+    expect(printedText).toContain('variant vs base per-pair diff');
+    expect(printedText).toContain(
+      'variant:calm vs base: pairs=2 lenDiff signed mean=-9.0 max=-6 abs mean=9.0 max=12'
+    );
+    expect(printedText).toContain(
+      'pattern "apology": signed mean=-1.50 max=-1 abs mean=1.50 max=2'
+    );
   });
 
   it('judge order swap actually swaps which arm wins (blind-order integrity)', async () => {
@@ -418,7 +437,7 @@ describe('scoreRun', () => {
     expect(resumed.judgeBaseFloor).toBeNull();
   });
 
-  it('without --patterns only floor (+judge) run; without --judge-question no judge calls', async () => {
+  it('without --patterns or --judge-question nothing is scored and no judge call is made', async () => {
     primeRunDir();
     const judge = fixedJudge(['A']);
     const summary = await scoreRun({
@@ -434,6 +453,127 @@ describe('scoreRun', () => {
     expect(existsSync(join(workDir, 'reports', 'prompt-replay', 'run-t1', 'score.json'))).toBe(
       true
     );
+  });
+
+  it('a re-score with a DIFFERENT --judge-question re-judges every key instead of reprinting old verdicts', async () => {
+    primeRunDir();
+    const firstJudge = fixedJudge(['A']);
+    await scoreRun({
+      label: 't1',
+      judgeQuestion: 'Which stays in voice?',
+      judgeFn: firstJudge,
+      samplePath: samplePath(),
+      outRoot: workDir,
+    });
+    const judgmentsFile = join(workDir, 'reports', 'prompt-replay', 'run-t1', 'judgments.jsonl');
+    const afterFirst = readFileSync(judgmentsFile, 'utf-8').trim().split('\n').length;
+    expect(afterFirst).toBe(2);
+
+    const secondJudge = fixedJudge(['B']);
+    await scoreRun({
+      label: 't1',
+      judgeQuestion: 'Which is funnier?',
+      judgeFn: secondJudge,
+      samplePath: samplePath(),
+      outRoot: workDir,
+    });
+    // The changed question re-judged BOTH keys — zero new calls would mean
+    // the old question's verdicts were being presented as the new one's.
+    expect(secondJudge).toHaveBeenCalledTimes(2);
+    const rows = readFileSync(judgmentsFile, 'utf-8')
+      .trim()
+      .split('\n')
+      .map(l => JSON.parse(l) as { questionHash?: string });
+    expect(rows).toHaveLength(4);
+    expect(
+      rows.slice(0, 2).every(r => r.questionHash === questionHash('Which stays in voice?'))
+    ).toBe(true);
+    expect(rows.slice(2).every(r => r.questionHash === questionHash('Which is funnier?'))).toBe(
+      true
+    );
+  });
+
+  it('a changed --judge-model also re-judges every key', async () => {
+    primeRunDir();
+    await scoreRun({
+      label: 't1',
+      judgeQuestion: 'q',
+      judgeModel: 'opus',
+      judgeFn: fixedJudge(['A']),
+      samplePath: samplePath(),
+      outRoot: workDir,
+    });
+    const secondJudge = fixedJudge(['B']);
+    await scoreRun({
+      label: 't1',
+      judgeQuestion: 'q',
+      judgeModel: 'haiku',
+      judgeFn: secondJudge,
+      samplePath: samplePath(),
+      outRoot: workDir,
+    });
+    expect(secondJudge).toHaveBeenCalledTimes(2);
+  });
+
+  it('score without --sample uses the run manifest’s recorded sample, not the lexically newest file', async () => {
+    primeRunDir();
+    // The run started on THIS sample — recorded in its manifest.
+    writeFileSync(
+      join(workDir, 'reports', 'prompt-replay', 'run-t1', 'manifest.json'),
+      JSON.stringify({ label: 't1', samplePath: join(workDir, 'manifest-sample.json') })
+    );
+    writeFileSync(
+      join(workDir, 'manifest-sample.json'),
+      JSON.stringify({ turns: [makeTurn(0), makeTurn(1)] })
+    );
+    // A decoy that sorts lexically NEWEST — the old fallback would silently
+    // pick it (it carries no turns, so judging it would make zero calls).
+    writeFileSync(
+      join(workDir, 'reports', 'prompt-replay', 'sample-9999-01-01.json'),
+      JSON.stringify({ turns: [] })
+    );
+    const judge = fixedJudge(['A']);
+    await scoreRun({
+      label: 't1',
+      judgeQuestion: 'q',
+      judgeFn: judge,
+      outRoot: workDir,
+    });
+    // Judged against the manifest sample's two turns, not the decoy's zero.
+    expect(judge).toHaveBeenCalledTimes(2);
+  });
+
+  it('an explicit --sample that disagrees with the run manifest is refused loudly', async () => {
+    primeRunDir();
+    writeFileSync(
+      join(workDir, 'reports', 'prompt-replay', 'run-t1', 'manifest.json'),
+      JSON.stringify({ label: 't1', samplePath: samplePath() })
+    );
+    const judge = fixedJudge(['A']);
+    await expect(
+      scoreRun({
+        label: 't1',
+        judgeQuestion: 'q',
+        judgeFn: judge,
+        samplePath: join(workDir, 'other-sample.json'),
+        outRoot: workDir,
+      })
+    ).rejects.toThrow(/--sample .* disagrees with the run manifest/);
+    expect(judge).not.toHaveBeenCalled();
+  });
+
+  it('without a manifest the lexically newest sample-*.json is still the fallback', async () => {
+    primeRunDir();
+    const fallback = join(workDir, 'reports', 'prompt-replay', 'sample-2026-01-01.json');
+    writeFileSync(fallback, JSON.stringify({ turns: [makeTurn(0), makeTurn(1)] }));
+    const judge = fixedJudge(['A']);
+    await scoreRun({
+      label: 't1',
+      judgeQuestion: 'q',
+      judgeFn: judge,
+      outRoot: workDir,
+    });
+    expect(judge).toHaveBeenCalledTimes(2);
   });
 
   it('a missing run dir fails loudly', async () => {
