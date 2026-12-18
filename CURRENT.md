@@ -1,8 +1,14 @@
 # Current
 
-> **NEXT (2026-12-17)**: UN-PARKED (Lila AUQ). Order: TASK-1773 — **PR #2949 open, CI + review pending** (prompt-log copy); then TASK-1772 slice 1 (prompt replay, dev DB); then TASK-1686 (timezone ruling). Waiting on Lila: TASK-1400 blind packet; the smoke items below.
+> **NEXT (2026-12-17)**: beta.260 SHIPPED 12-18 00:57 UTC (PR 2954, merged on Lila's in-pane yes; the outage re-run also enqueued on her yes). Re-run in flight: 29 windows enqueued, watcher polls uncovered→0 (then Deck restored-count + script cleanup). Order: TASK-1780 migration (grounded) → TASK-1772 slice 1 (prompt replay, dev DB) → TASK-1686 (timezone ruling). Waiting on Lila: TASK-1400 blind packet; the smoke items below.
 
-> **Version**: v3.0.0-beta.259 — "free-route stream observability + error classification" — SHIPPED 2026-12-14 10:20 EST (PR 2944; 24 PRs, 14 runtime; no prisma migration). Earlier versions: the git tags.
+> **Version**: v3.0.0-beta.260 — "extraction fact cap + semver override" — SHIPPED 2026-12-18 00:57 UTC (PR 2954; 6 PRs, 5 runtime; no prisma migration). Earlier versions: the git tags.
+
+## 🧪 beta.260 smoke + watch (shipped 2026-12-18 00:57 UTC, PR 2954)
+
+- **Zero needs-smoke this release** — the runtime surface is the extraction fact cap (#2952) and the semver lockfile override (#2953); the rest is tooling/docs/CI/tests (#2949, #2948, #2945, #2947). Nothing Discord-visible changed; the fact cap is observable from prod data (below).
+- **(watch, agent-checkable) Extraction fact cap (#2952, TASK-1781):** post-deploy fact-extraction responses write at most 20 facts (schema backstop; the prompt asks ≤10); responses over 20 are skipped wholesale. TASK-1782's warn-log would make overshoots visible — until then silence is healthy (no runaway fact writes; per-response fact counts sit at ≤10).
+- **(watch, in flight) Outage re-run restoration:** 29 windows enqueued ~01:1xZ 12-18 on her in-pane yes (99 uncovered episodes at dry-run); watcher's latest poll reads 29 uncovered and falling. Counts reported to Deck when it reaches 0.
 
 ## 🧪 beta.259 smoke + watch (shipped 2026-12-14 10:20 EST, PR 2944)
 

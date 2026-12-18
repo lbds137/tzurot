@@ -14,15 +14,15 @@ _Recently resolved items move to the GitHub release notes at ship time — this 
 
 ---
 
-### 🚢 Next Release — beta.260 (theme: free-route stream watchdog + CI paper cuts)
+### 🚢 Next Release — beta.261 (theme: stream watchdog + memory follow-through)
 
-_beta.259 shipped 2026-12-14 10:20 EST (PR 2944; smoke + watch: CURRENT.md § beta.259). Tzurot un-parked 2026-12-14 14:4x (Lila via Deck)._
+_beta.260 shipped 2026-12-18 00:57 UTC (PR 2954, merge approved by Lila in-pane; release notes: GitHub Release v3.0.0-beta.260). Cut diverged from the prior plan's watchdog waiting-on: it fired on Deck's ruling (1781 green → cut, to unblock the outage re-run); the watchdog's beta.259 log week completes ~12-21 regardless._
 
-- **In already**: TASK-1769 (CI fix #2945; proven by draft probe PR 2946, closed unmerged: all 13 required contexts reported on a PR into main). No runtime PRs yet.
-- **Waiting on**: TASK-1760 release 2 (stream watchdog cut-on) once a week of beta.259 prod stream logs exists (owner ruling 2).
+- **In already**: (empty — cut just shipped)
+- **Waiting on**: TASK-1760 release 2 (stream watchdog cut-on) once the beta.259/260 prod stream-log week completes (~12-21, owner ruling 2) · TASK-1782 owner decision (extraction overshoot warn-log + salience trim; the warn-log is the ready part, the trim is hers).
 - **Explicitly NOT in**: TASK-1356 (BYOK rotation redesign: design first, security-critical) · TASK-1347/1174 (design- or ops-sized).
 - **Cut when**: the waiting-on list empties, or a backstop fires (~10 runtime PRs / ~250 files; `pnpm ops release:range`). Release PR merge needs Lila's explicit yes.
-- **Deploy notes**: none yet.
+- **Deploy notes**: no migrations in beta.260; the outage re-run is in flight — 29 windows enqueued ~01:1xZ 12-18 (99 uncovered episodes at dry-run), watcher reads 29 uncovered and falling. Restoration counts land in the release follow-through.
 - **After**: resume the 12-06 triage queue (TASK-1685, 1686, 1693..1700, owner tasks 1704/1705); TASK-880 stays a watch on the next z.ai timeout.
 
 ### 🎯 Current Focus (max 3)
