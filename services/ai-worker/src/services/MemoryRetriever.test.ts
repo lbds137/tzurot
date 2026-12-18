@@ -12,7 +12,7 @@ import type { ResolvedConfigOverrides } from '@tzurot/common-types/schemas/api/c
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import type { ConversationContext } from './ConversationalRAGTypes.js';
-import type { PersonaResolver } from '@tzurot/identity';
+import type { PersonaPromptData, PersonaResolver } from '@tzurot/identity';
 import { formatParticipantsContext } from './prompt/ParticipantFormatter.js';
 
 // Mock PersonaResolver
@@ -23,10 +23,14 @@ const mockPersonaResolver = {
   resolveToUuid: vi.fn(),
 };
 
-// Injected via the constructor. PersonaResolver is mocked separately (below),
-// so this is only the placeholder the constructor stores — its methods are
-// never called through this object.
-const mockPrismaClient = {} as unknown as PrismaClient;
+// Injected via the constructor. PersonaResolver is mocked separately (below).
+// The batched participant-timezone read (attachOwnerTimezones) runs for every
+// roster whose owner map is non-empty, so the user delegate answers `[]` —
+// no timezones found, the attachment is a no-op — instead of crashing on a
+// bare object.
+const mockPrismaClient = {
+  user: { findMany: vi.fn().mockResolvedValue([]) },
+} as unknown as PrismaClient;
 
 // Hoisted singleton so log-field assertions can inspect what was emitted.
 const mockLogger = vi.hoisted(() => ({
@@ -176,6 +180,7 @@ describe('MemoryRetriever', () => {
         preferredName: null,
         pronouns: null,
         content: 'I am a sysadmin from Lisbon who keeps bees on the weekend.',
+        ownerId: 'owner-1',
       });
 
       const context: ConversationContext = {
@@ -222,11 +227,13 @@ describe('MemoryRetriever', () => {
           preferredName: null,
           pronouns: null,
           content: 'Persona 1 content',
+          ownerId: 'owner-1',
         })
         .mockResolvedValueOnce({
           preferredName: null,
           pronouns: null,
           content: 'Persona 2 content',
+          ownerId: 'owner-2',
         });
 
       const context: ConversationContext = {
@@ -260,11 +267,17 @@ describe('MemoryRetriever', () => {
         .mockResolvedValueOnce('resolved-uuid-1')
         .mockResolvedValueOnce('resolved-uuid-2');
       mockPersonaResolver.getPersonaForPrompt
-        .mockResolvedValueOnce({ preferredName: null, pronouns: null, content: 'Grace content' })
+        .mockResolvedValueOnce({
+          preferredName: null,
+          pronouns: null,
+          content: 'Grace content',
+          ownerId: 'owner-1',
+        })
         .mockResolvedValueOnce({
           preferredName: null,
           pronouns: null,
           content: 'Other user content',
+          ownerId: 'owner-2',
         });
 
       const context: ConversationContext = {
@@ -304,6 +317,7 @@ describe('MemoryRetriever', () => {
         preferredName: null,
         pronouns: null,
         content: 'Registered user content',
+        ownerId: 'owner-1',
       });
 
       const context: ConversationContext = {
@@ -325,7 +339,12 @@ describe('MemoryRetriever', () => {
         .mockResolvedValueOnce('persona-1')
         .mockResolvedValueOnce('persona-2');
       mockPersonaResolver.getPersonaForPrompt
-        .mockResolvedValueOnce({ preferredName: null, pronouns: null, content: 'Has content' })
+        .mockResolvedValueOnce({
+          preferredName: null,
+          pronouns: null,
+          content: 'Has content',
+          ownerId: 'owner-1',
+        })
         .mockResolvedValueOnce(null);
 
       const context: ConversationContext = {
@@ -354,6 +373,7 @@ describe('MemoryRetriever', () => {
         preferredName: 'User',
         pronouns: 'they/them',
         content: 'Persona content',
+        ownerId: 'owner-1',
       });
 
       const context: ConversationContext = {
@@ -393,11 +413,13 @@ describe('MemoryRetriever', () => {
           preferredName: null,
           pronouns: null,
           content: 'Active user content',
+          ownerId: 'owner-1',
         })
         .mockResolvedValueOnce({
           preferredName: null,
           pronouns: null,
           content: 'Inactive user content',
+          ownerId: 'owner-2',
         });
 
       const context: ConversationContext = {
@@ -442,11 +464,13 @@ describe('MemoryRetriever', () => {
           preferredName: null,
           pronouns: null,
           content: 'Active user content',
+          ownerId: 'owner-1',
         })
         .mockResolvedValueOnce({
           preferredName: null,
           pronouns: null,
           content: 'Inactive user content',
+          ownerId: 'owner-2',
         });
 
       const context: ConversationContext = {
@@ -481,6 +505,7 @@ describe('MemoryRetriever', () => {
         preferredName: null,
         pronouns: null,
         content: 'Inactive user content',
+        ownerId: 'owner-1',
       });
 
       const context: ConversationContext = {
@@ -508,11 +533,13 @@ describe('MemoryRetriever', () => {
           preferredName: null,
           pronouns: null,
           content: 'Active user content',
+          ownerId: 'owner-1',
         })
         .mockResolvedValueOnce({
           preferredName: null,
           pronouns: null,
           content: 'Inactive user content',
+          ownerId: 'owner-2',
         });
 
       const context: ConversationContext = {
@@ -544,6 +571,7 @@ describe('MemoryRetriever', () => {
         preferredName: null,
         pronouns: null,
         content: '', // empty content — the bug shape
+        ownerId: 'owner-1',
       });
 
       const context: ConversationContext = {
@@ -588,11 +616,17 @@ describe('MemoryRetriever', () => {
         .mockResolvedValueOnce('persona-alice-1')
         .mockResolvedValueOnce('persona-alice-2');
       mockPersonaResolver.getPersonaForPrompt
-        .mockResolvedValueOnce({ preferredName: null, pronouns: null, content: 'Alice #1 content' })
+        .mockResolvedValueOnce({
+          preferredName: null,
+          pronouns: null,
+          content: 'Alice #1 content',
+          ownerId: 'owner-1',
+        })
         .mockResolvedValueOnce({
           preferredName: null,
           pronouns: null,
           content: 'Alice #2 content',
+          ownerId: 'owner-2',
         });
 
       const context: ConversationContext = {
@@ -620,6 +654,7 @@ describe('MemoryRetriever', () => {
           preferredName: null,
           pronouns: null,
           content: 'Lila content',
+          ownerId: 'owner-1',
         });
 
         const context: ConversationContext = {
@@ -647,6 +682,7 @@ describe('MemoryRetriever', () => {
           preferredName: null,
           pronouns: null,
           content: 'Lila content',
+          ownerId: 'owner-1',
         });
 
         const context: ConversationContext = {
@@ -673,8 +709,18 @@ describe('MemoryRetriever', () => {
           .mockResolvedValueOnce('persona-lila')
           .mockResolvedValueOnce('persona-lila');
         mockPersonaResolver.getPersonaForPrompt
-          .mockResolvedValueOnce({ preferredName: null, pronouns: null, content: 'Lila v1' })
-          .mockResolvedValueOnce({ preferredName: null, pronouns: null, content: 'Lila v2' });
+          .mockResolvedValueOnce({
+            preferredName: null,
+            pronouns: null,
+            content: 'Lila v1',
+            ownerId: 'owner-1',
+          })
+          .mockResolvedValueOnce({
+            preferredName: null,
+            pronouns: null,
+            content: 'Lila v2',
+            ownerId: 'owner-2',
+          });
 
         const context: ConversationContext = {
           userId: 'user-123',
@@ -702,6 +748,7 @@ describe('MemoryRetriever', () => {
           preferredName: null,
           pronouns: null,
           content: 'Lila content',
+          ownerId: 'owner-1',
         });
 
         const context: ConversationContext = {
@@ -727,11 +774,13 @@ describe('MemoryRetriever', () => {
             preferredName: null,
             pronouns: null,
             content: 'Lila content v1',
+            ownerId: 'owner-1',
           })
           .mockResolvedValueOnce({
             preferredName: null,
             pronouns: null,
             content: 'Lila content v2',
+            ownerId: 'owner-2',
           });
 
         const context: ConversationContext = {
@@ -760,8 +809,18 @@ describe('MemoryRetriever', () => {
           .mockResolvedValueOnce('persona-lila')
           .mockResolvedValueOnce('persona-lila');
         mockPersonaResolver.getPersonaForPrompt
-          .mockResolvedValueOnce({ preferredName: null, pronouns: null, content: 'Lila v1' })
-          .mockResolvedValueOnce({ preferredName: null, pronouns: null, content: 'Lila v2' });
+          .mockResolvedValueOnce({
+            preferredName: null,
+            pronouns: null,
+            content: 'Lila v1',
+            ownerId: 'owner-1',
+          })
+          .mockResolvedValueOnce({
+            preferredName: null,
+            pronouns: null,
+            content: 'Lila v2',
+            ownerId: 'owner-2',
+          });
 
         const context: ConversationContext = {
           userId: 'user-123',
@@ -808,9 +867,24 @@ describe('MemoryRetriever', () => {
           .mockResolvedValueOnce('persona-bob')
           .mockResolvedValueOnce('persona-lila');
         mockPersonaResolver.getPersonaForPrompt
-          .mockResolvedValueOnce({ preferredName: null, pronouns: null, content: 'Lila v1' })
-          .mockResolvedValueOnce({ preferredName: null, pronouns: null, content: 'Bob content' })
-          .mockResolvedValueOnce({ preferredName: null, pronouns: null, content: 'Lila v2' });
+          .mockResolvedValueOnce({
+            preferredName: null,
+            pronouns: null,
+            content: 'Lila v1',
+            ownerId: 'owner-1',
+          })
+          .mockResolvedValueOnce({
+            preferredName: null,
+            pronouns: null,
+            content: 'Bob content',
+            ownerId: 'owner-2',
+          })
+          .mockResolvedValueOnce({
+            preferredName: null,
+            pronouns: null,
+            content: 'Lila v2',
+            ownerId: 'owner-3',
+          });
 
         const context: ConversationContext = {
           userId: 'user-123',
@@ -840,13 +914,13 @@ describe('MemoryRetriever', () => {
         );
       }
 
-      function ownerFixture(ownerId: string | undefined) {
+      function ownerFixture(ownerId: string) {
         return {
           preferredName: null,
           pronouns: null,
           content: 'content',
           ownerId,
-        };
+        } satisfies PersonaPromptData;
       }
 
       function twoParticipantContext(): ConversationContext {
@@ -907,11 +981,11 @@ describe('MemoryRetriever', () => {
         expect('timezone' in (info as object)).toBe(false);
       });
 
-      it('skips the timezone query when no participant resolves an owner id', async () => {
+      it('skips the timezone query when no participant resolves a persona', async () => {
         const findMany = vi.fn().mockResolvedValue([]);
         const scopedRetriever = retrieverWithUserFindMany(findMany);
         mockPersonaResolver.resolveToUuid.mockImplementation(async id => id);
-        mockPersonaResolver.getPersonaForPrompt.mockResolvedValue(ownerFixture(undefined));
+        mockPersonaResolver.getPersonaForPrompt.mockResolvedValue(null);
 
         const result = await scopedRetriever.getAllParticipantPersonas(
           twoParticipantContext(),

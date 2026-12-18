@@ -471,9 +471,9 @@ export class MemoryRetriever {
     const personaMap = new Map<string, ParticipantInfo>();
     // resolvedPersonaId -> owning human, so the persisted guild-info fallback
     // below can key on the person rather than the costume.
-    // Value is `string | undefined` because test fixtures may omit the owner;
-    // the timezone pass filters undefined owner ids out the same way.
-    const ownerByPersonaId = new Map<string, string | undefined>();
+    // Set only after the null-persona `continue`, so the value is always a
+    // string; `.get()` still yields `string | undefined` for a missing key.
+    const ownerByPersonaId = new Map<string, string>();
 
     if (!context.participants || context.participants.length === 0) {
       logger.debug('No participants provided in context');
@@ -604,7 +604,7 @@ export class MemoryRetriever {
    */
   private async applyStoredGuildInfo(
     personaMap: Map<string, ParticipantInfo>,
-    ownerByPersonaId: Map<string, string | undefined>,
+    ownerByPersonaId: Map<string, string>,
     guildId: string | undefined
   ): Promise<void> {
     if (guildId === undefined || guildId === '') {
