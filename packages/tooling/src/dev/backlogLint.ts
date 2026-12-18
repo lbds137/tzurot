@@ -19,14 +19,15 @@
  *    search, and the aging surface — the same content-destroying failure the
  *    old markdown table had (a merged row hid a real item for a month), so it
  *    gates rather than warns.
- *  - `tracker/tasks/` triage: every STARTABLE task carries the labels
+ *  - `tracker/tasks/` triage: every OPEN task carries the labels
  *    `06-backlog.md` requires at filing — at least one `area:*`, exactly one
- *    `size:S|M|L`, exactly one `state:*`, and a high/medium/low priority. Those
- *    four fields are what every selection query filters on, so an unlabelled
- *    task is filed into a blind spot: a filter that returns nothing reads as
- *    "no such work", never as "the label is missing". Done and Ruled Out tasks
- *    are exempt: they've left the pool. Deferred tasks are exempt too — parked
- *    work, checked for a checkable trigger instead (see
+ *    `size:S|M|L`, and a high/medium/low priority. A task that is not Deferred
+ *    additionally carries exactly one `state:*`. Those fields are what every
+ *    selection query filters on, so an unlabelled task is filed into a blind
+ *    spot: a filter that returns nothing reads as "no such work", never as
+ *    "the label is missing". Done and Ruled Out tasks are exempt: they've left
+ *    the pool. Deferred tasks are open, so they keep area, size and priority,
+ *    and are checked for a checkable trigger instead of the state axis (see
  *    `backlogDeferredChecks.ts`).
  *  - `tracker/tasks/` and `tracker/archive/tasks/` are disjoint by id, and the
  *    archive itself holds one file per id. An archived task whose live copy
@@ -379,9 +380,8 @@ function checkLabelAxis(task: TrackerTask, axis: LabelAxis): string[] {
  * task still appears in area slices and keeps its priority, so a missing
  * label there makes it invisible to the same queries a startable task is.
  * The `state:*` axis runs on startable tasks only — Deferred tasks are exempt
- * from it, so that parked tasks keep their drain filters meaningful: they
- * drain via `-s Deferred`, not via the `state:*` selection, and the state
- * label no longer governs anything for them.
+ * from it: they drain via `-s Deferred`, not via the `state:*` selection, and
+ * the state label no longer governs anything for them.
  *
  * `state:*` was the axis that proved the point: it governed drain selection and
  * was carried by every open task, yet nothing checked it, so a batch filed

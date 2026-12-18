@@ -237,4 +237,33 @@ describe('runBacklogDigest', () => {
     expect(section).toContain('- (empty)');
     expect(section).not.toContain('TASK-1');
   });
+
+  it('keeps a Deferred state:owner task in the Owner queue section (the documented exception)', async () => {
+    mockStore([
+      { id: 'TASK-1', date: '2026-01-01', labels: ['area:db', 'state:owner'], status: 'Deferred' },
+    ]);
+    vi.mocked(readFileSync).mockImplementation(() =>
+      [
+        '---',
+        'id: TASK-1',
+        "title: 'Task TASK-1'",
+        'status: Deferred',
+        "created_date: '2026-01-01 00:00'",
+        'priority: medium',
+        'labels:',
+        "  - 'area:db'",
+        "  - 'state:owner'",
+        '---',
+        '',
+        'Owner question: Decide the deferred path?',
+        'Recommendation: Keep parked.',
+      ].join('\n')
+    );
+
+    await runBacklogDigest({ rootDir: '/repo' });
+
+    const out = logSpy.mock.calls.flat().join('\n');
+    const section = out.slice(out.indexOf('## Owner queue'), out.indexOf('## Oldest 20'));
+    expect(section).toContain('- TASK-1 [medium] — Decide the deferred path? → Keep parked.');
+  });
 });

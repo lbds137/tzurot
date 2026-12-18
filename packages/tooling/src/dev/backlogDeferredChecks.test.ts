@@ -9,7 +9,7 @@ function task(overrides: Partial<TrackerTask> = {}): TrackerTask {
     status: 'Deferred',
     createdDate: '2026-05-16',
     createdAt: '2026-05-16 00:00',
-    labels: ['area:db', 'size:S', 'state:observable'],
+    labels: ['area:db', 'size:S'],
     priority: 'medium',
     body: '## Description\n\nPromote when: after:2027-03-01.\n',
     file: 'tracker/tasks/task-1 - a-task.md',
@@ -51,6 +51,16 @@ describe('checkDeferredTasks', () => {
     const problems = checkDeferredTasks([task({ body: 'Someday, when it feels right.' })]);
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain('no checkable trigger');
+  });
+
+  it('flags a Deferred task carrying a state:* label even with a valid trigger', () => {
+    const problems = checkDeferredTasks([
+      task({ labels: ['area:db', 'size:S', 'state:observable'] }),
+    ]);
+    expect(problems).toEqual([
+      'tracker/tasks/task-1 - a-task.md: Deferred task carries state:observable while parked — ' +
+        'the state vocabulary must not overlap the Deferred status',
+    ]);
   });
 
   it('passes a Deferred task holding priority high — parked work is not demoted', () => {

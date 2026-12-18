@@ -378,10 +378,10 @@ describe('checkTaskTriage', () => {
   });
 
   it('flags a Deferred task missing a still-required axis — area, size and priority stay required', () => {
-    // The exemption is the state axis ONLY: a parked task is still an open
-    // task that the by-area digest counts and whose priority it keeps, so a
-    // Deferred fixture missing those axes is flagged for them. It must NOT
-    // also be flagged for the state label it is exempt from.
+    // The exemption is the state axis ONLY, and only here: a parked task is
+    // still an open task the by-area digest counts, whose priority it keeps
+    // — a Deferred fixture missing those axes is flagged for them. A
+    // `state:*` label on a parked task IS flagged, by checkDeferredTasks.
     const problems = checkTaskTriage([task({ status: 'Deferred', labels: [], priority: '' })]);
     expect(problems).toHaveLength(3);
     expect(problems.join('\n')).toContain('no size label');
