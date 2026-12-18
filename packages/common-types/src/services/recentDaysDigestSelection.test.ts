@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import { selectDigestCandidatePairs } from './recentDaysDigestSelection.js';
+import { selectDigestCandidatePairs, type RawCandidateRow } from './recentDaysDigestSelection.js';
 
 function fakePrisma(rows: unknown[]): { $queryRaw: ReturnType<typeof vi.fn> } {
   return { $queryRaw: vi.fn().mockResolvedValue(rows) };
@@ -45,7 +45,7 @@ describe('selectDigestCandidatePairs', () => {
         source_watermark: generatedAt,
         generated_at: generatedAt,
         requested_at: null,
-      },
+      } satisfies RawCandidateRow,
     ]);
     const result = await selectDigestCandidatePairs(
       prisma as unknown as Parameters<typeof selectDigestCandidatePairs>[0],
@@ -97,7 +97,7 @@ describe('selectDigestCandidatePairs', () => {
         source_watermark: generatedAt,
         generated_at: generatedAt,
         requested_at: null,
-      },
+      } satisfies RawCandidateRow,
     ]);
     const result = await selectDigestCandidatePairs(
       prisma as unknown as Parameters<typeof selectDigestCandidatePairs>[0],
