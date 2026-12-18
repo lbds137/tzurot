@@ -13,6 +13,12 @@
  *    --plain`, which only reaches a human if the trigger tells them when to
  *    look.
  *
+ *  - A Deferred task carries NO `state:*` label. A parked task's selection is
+ *    governed by its status (`-s Deferred`), not by the state vocabulary, so
+ *    any `state:*` label on one is filing residue — and unlike a startable
+ *    task, no `state:*` value can rescue it (the state axis is startable-only
+ *    in `checkTaskTriage`).
+ *
  * Priority is deliberately NOT checked here: a Deferred task may keep priority
  * high — parked work is not demoted (owner standing rule).
  *
@@ -22,6 +28,9 @@
  */
 
 import { openTasks, type TrackerTask } from './trackerTasks.js';
+
+/** The label prefix the state axis uses — startable tasks only. */
+const STATE_LABEL_PREFIX = 'state:';
 
 /** A dated trigger token: an `after:YYYY-MM-DD` date. */
 const AFTER_TRIGGER_PATTERN = /\bafter:\d{4}-\d{2}-\d{2}\b/;
@@ -35,15 +44,23 @@ const AFTER_TRIGGER_PATTERN = /\bafter:\d{4}-\d{2}-\d{2}\b/;
 const UPSTREAM_TRIGGER_PATTERN = /\bupstream:[^\s/]+\/[^\s#]+#\d+\s+closed\b/;
 
 /**
- * Structural problems on open Deferred tasks: a missing checkable trigger.
- * The trigger token is read from the task body (the `## Description` section
- * lives inside it), the same surface `parseOwnerLines` reads its lines from.
+ * Structural problems on open Deferred tasks: a missing checkable trigger, and
+ * a `state:*` label that has no job on a parked task. The trigger token is read
+ * from the task body (the `## Description` section lives inside it), the same
+ * surface `parseOwnerLines` reads its lines from.
  */
 export function checkDeferredTasks(tasks: TrackerTask[]): string[] {
   const problems: string[] = [];
   for (const task of openTasks(tasks)) {
     if (task.status.toLowerCase() !== 'deferred') {
       continue;
+    }
+    const stateLabel = task.labels.find(label => label.startsWith(STATE_LABEL_PREFIX));
+    if (stateLabel !== undefined) {
+      problems.push(
+        `${task.file}: Deferred task carries ${stateLabel} while parked — ` +
+          'the state vocabulary must not overlap the Deferred status'
+      );
     }
     if (!AFTER_TRIGGER_PATTERN.test(task.body) && !UPSTREAM_TRIGGER_PATTERN.test(task.body)) {
       problems.push(
