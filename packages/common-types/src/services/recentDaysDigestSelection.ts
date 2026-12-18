@@ -55,7 +55,7 @@ export interface SelectDigestCandidatePairsInput {
   now?: Date;
 }
 
-interface RawCandidateRow {
+export interface RawCandidateRow {
   persona_id: string;
   personality_id: string;
   personality_slug: string;

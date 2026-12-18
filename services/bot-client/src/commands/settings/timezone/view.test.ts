@@ -101,22 +101,32 @@ describe('handleTimezoneView', () => {
     });
   });
 
-  it('should show default timezone message when using default', async () => {
-    stub.getTimezone.mockResolvedValue(
-      makeOk(mockGetTimezoneResponse({ timezone: 'UTC', isDefault: true }))
-    );
+  it('renders an explicitly-set UTC timezone through the set-to branch', async () => {
+    // isDefault:true only accompanies a null timezone (the gateway derives it
+    // from timezone === null), so an explicitly-set UTC pins the set-to branch.
+    // The offset is instant-derived, so pin mid-July like the display-name
+    // block below.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-07-15T12:00:00Z'));
+    try {
+      stub.getTimezone.mockResolvedValue(
+        makeOk(mockGetTimezoneResponse({ timezone: 'UTC', isDefault: false }))
+      );
 
-    await handleTimezoneView(createMockContext());
+      await handleTimezoneView(createMockContext());
 
-    expect(mockEditReply).toHaveBeenCalledWith({
-      embeds: [
-        expect.objectContaining({
-          data: expect.objectContaining({
-            description: expect.stringContaining('default timezone'),
+      expect(mockEditReply).toHaveBeenCalledWith({
+        embeds: [
+          expect.objectContaining({
+            data: expect.objectContaining({
+              description: 'Your timezone is set to: **UTC (Coordinated Universal Time) - UTC+0**',
+            }),
           }),
-        }),
-      ],
-    });
+        ],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   describe('never-set timezone (null)', () => {
