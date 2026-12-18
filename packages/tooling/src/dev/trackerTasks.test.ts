@@ -6,6 +6,7 @@ import {
   loadTrackerTasks,
   openTasks,
   parseTaskFile,
+  startableTasks,
   type TrackerTask,
 } from './trackerTasks.js';
 
@@ -230,24 +231,71 @@ describe('parseTaskFile createdAt', () => {
 });
 
 describe('openTasks', () => {
+  const make = (id: string, status: string): TrackerTask => ({
+    id,
+    title: id,
+    status,
+    createdDate: '2026-06-01',
+    createdAt: '2026-06-01 00:00',
+    labels: [],
+    priority: 'medium',
+    body: '',
+    file: `tracker/tasks/${id}.md`,
+  });
+
   it('filters out Done tasks case-insensitively', () => {
-    const make = (id: string, status: string): TrackerTask => ({
-      id,
-      title: id,
-      status,
-      createdDate: '2026-06-01',
-      createdAt: '2026-06-01 00:00',
-      labels: [],
-      priority: 'medium',
-      body: '',
-      file: `tracker/tasks/${id}.md`,
-    });
     const open = openTasks([
       make('TASK-1', 'To Do'),
       make('TASK-2', 'Done'),
       make('TASK-3', 'In Progress'),
     ]);
     expect(open.map(t => t.id)).toEqual(['TASK-1', 'TASK-3']);
+  });
+
+  it('also filters out Ruled Out tasks case-insensitively — a ruled-out exit like Done', () => {
+    const open = openTasks([
+      make('TASK-1', 'To Do'),
+      make('TASK-2', 'Ruled Out'),
+      make('TASK-3', 'ruled out'),
+    ]);
+    expect(open.map(t => t.id)).toEqual(['TASK-1']);
+  });
+
+  it('still includes Deferred tasks — parked work is open, just not startable', () => {
+    const open = openTasks([make('TASK-1', 'To Do'), make('TASK-2', 'Deferred')]);
+    expect(open.map(t => t.id)).toEqual(['TASK-1', 'TASK-2']);
+  });
+});
+
+describe('startableTasks', () => {
+  const make = (id: string, status: string): TrackerTask => ({
+    id,
+    title: id,
+    status,
+    createdDate: '2026-06-01',
+    createdAt: '2026-06-01 00:00',
+    labels: [],
+    priority: 'medium',
+    body: '',
+    file: `tracker/tasks/${id}.md`,
+  });
+
+  it('excludes Deferred tasks — parked on a checkable trigger, not startable work', () => {
+    const startable = startableTasks([
+      make('TASK-1', 'To Do'),
+      make('TASK-2', 'Deferred'),
+      make('TASK-3', 'In Progress'),
+    ]);
+    expect(startable.map(t => t.id)).toEqual(['TASK-1', 'TASK-3']);
+  });
+
+  it('still excludes the exits openTasks excludes (Done, Ruled Out)', () => {
+    const startable = startableTasks([
+      make('TASK-1', 'Done'),
+      make('TASK-2', 'Ruled Out'),
+      make('TASK-3', 'To Do'),
+    ]);
+    expect(startable.map(t => t.id)).toEqual(['TASK-3']);
   });
 });
 

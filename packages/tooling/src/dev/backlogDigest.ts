@@ -21,13 +21,17 @@
  *    task has a date (the lint gates on it) and the window is 4× wider.
  *  - **Newest 10** — what was just filed, as a recency cross-check.
  *
+ * The itemized surfaces show STARTABLE work only: Deferred tasks are parked on
+ * a checkable trigger and drain via `pnpm tracker task list -s Deferred
+ * --plain` (the header counts them separately).
+ *
  * Purely informational — never sets a failure exit code. Structural gating
  * lives in the backlog lint (`pnpm ops backlog`).
  */
 
 import chalk from 'chalk';
 import { ownerQueue, renderOwnerQueueLine } from './backlogOwnerQueue.js';
-import { loadTrackerTasks, openTasks, type TrackerTask } from './trackerTasks.js';
+import { loadTrackerTasks, openTasks, startableTasks, type TrackerTask } from './trackerTasks.js';
 
 const OLDEST_COUNT = 20;
 const NEWEST_COUNT = 10;
@@ -90,11 +94,22 @@ export async function runBacklogDigest(options: DigestOptions = {}): Promise<voi
   const { tasks, problems } = loadTrackerTasks(rootDir);
   const open = openTasks(tasks);
   const inProgress = open.filter(t => t.status.toLowerCase() === 'in progress').length;
+  const deferred = open.filter(t => t.status.toLowerCase() === 'deferred').length;
+  // The itemized surfaces show STARTABLE work: Deferred tasks are parked on a
+  // checkable trigger and drain via `pnpm tracker task list -s Deferred --plain`.
+  const startable = startableTasks(tasks);
 
   const lines: string[] = [];
+  const headerParts: string[] = [];
+  if (inProgress > 0) {
+    headerParts.push(`${inProgress} in progress`);
+  }
+  if (deferred > 0) {
+    headerParts.push(`${deferred} deferred`);
+  }
   lines.push(
     `# Backlog briefing (generated) — ${open.length} open tasks` +
-      (inProgress > 0 ? ` (${inProgress} in progress)` : '')
+      (headerParts.length > 0 ? ` (${headerParts.join(', ')})` : '')
   );
   lines.push('');
 
@@ -102,7 +117,7 @@ export async function runBacklogDigest(options: DigestOptions = {}): Promise<voi
   lines.push(
     '## By area — multi-area tasks count once per area (jump: pnpm tracker task list -l area:<x> --plain)'
   );
-  const { areas, unlabeled } = countByArea(open);
+  const { areas, unlabeled } = countByArea(startable);
   for (const [area, count] of areas) {
     lines.push(`- ${area}: ${count}`);
   }
@@ -125,13 +140,13 @@ export async function runBacklogDigest(options: DigestOptions = {}): Promise<voi
   lines.push('');
 
   lines.push("## Oldest 20 (aging escalates — decide, don't delete)");
-  for (const task of oldestTasks(open, OLDEST_COUNT)) {
+  for (const task of oldestTasks(startable, OLDEST_COUNT)) {
     lines.push(taskLine(task));
   }
   lines.push('');
 
   lines.push('## Newest 10 filed');
-  for (const task of newestTasks(open, NEWEST_COUNT)) {
+  for (const task of newestTasks(startable, NEWEST_COUNT)) {
     lines.push(taskLine(task));
   }
 

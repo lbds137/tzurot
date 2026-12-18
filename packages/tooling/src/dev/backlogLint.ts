@@ -19,13 +19,15 @@
  *    search, and the aging surface — the same content-destroying failure the
  *    old markdown table had (a merged row hid a real item for a month), so it
  *    gates rather than warns.
- *  - `tracker/tasks/` triage: every OPEN task carries the labels
+ *  - `tracker/tasks/` triage: every STARTABLE task carries the labels
  *    `06-backlog.md` requires at filing — at least one `area:*`, exactly one
  *    `size:S|M|L`, exactly one `state:*`, and a high/medium/low priority. Those
  *    four fields are what every selection query filters on, so an unlabelled
  *    task is filed into a blind spot: a filter that returns nothing reads as
- *    "no such work", never as "the label is missing". Done tasks are exempt:
- *    they're finished work awaiting archive.
+ *    "no such work", never as "the label is missing". Done and Ruled Out tasks
+ *    are exempt: they've left the pool. Deferred tasks are exempt too — parked
+ *    work, checked for a checkable trigger instead (see
+ *    `backlogDeferredChecks.ts`).
  *  - `tracker/tasks/` and `tracker/archive/tasks/` are disjoint by id, and the
  *    archive itself holds one file per id. An archived task whose live copy
  *    survived still answers every open-pool query while the operator believes
@@ -50,6 +52,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import chalk from 'chalk';
+import { checkDeferredTasks } from './backlogDeferredChecks.js';
 import { checkBacklogConfig } from './backlogConfigGate.js';
 import { checkOwnerQueue } from './backlogOwnerQueue.js';
 import { parseLinkDestinations } from './markdownLinks.js';
@@ -58,8 +61,8 @@ import {
   checkFilenameIdAgreement,
   fileIdToken,
   loadTrackerTasks,
-  openTasks,
   parseTaskFile,
+  startableTasks,
   TRACKER_TASKS_DIR,
   type TrackerLoadResult,
   type TrackerTask,
@@ -363,7 +366,7 @@ function checkLabelAxis(task: TrackerTask, axis: LabelAxis): string[] {
 }
 
 /**
- * Triage completeness on the open pool: area, size, state, priority.
+ * Triage completeness on the startable pool: area, size, state, priority.
  *
  * `06-backlog.md` requires all four at filing, and they are exactly the axes
  * the selection queries filter on (`-l area:x`, `-l state:ready -l size:S
@@ -378,13 +381,16 @@ function checkLabelAxis(task: TrackerTask, axis: LabelAxis): string[] {
  * label is missing" — which is why this has to be structural rather than a
  * habit.
  *
- * Only open tasks are checked; a Done task is finished work waiting on the
- * archive sweep, and back-filling labels onto it buys nothing.
+ * Deferred tasks are exempt from filing-triage — they are parked, and the
+ * `state:*` axis governs drain selection, which Deferred sits outside. Only
+ * startable tasks are checked otherwise: a Done task is finished work waiting
+ * on the archive sweep, a Ruled Out task has left the pool, and back-filling
+ * labels onto either buys nothing.
  * @internal Exported for testing
  */
 export function checkTaskTriage(tasks: TrackerTask[]): string[] {
   const problems: string[] = [];
-  for (const task of openTasks(tasks)) {
+  for (const task of startableTasks(tasks)) {
     problems.push(...checkLabelAxis(task, SIZE_AXIS));
     problems.push(...checkLabelAxis(task, STATE_AXIS));
 
@@ -655,7 +661,8 @@ function reportProblems(problems: string[]): void {
 /**
  * CLI entry point. Sets a non-zero exit code on any structural problem (cap
  * exceeded, dangling doc reference, unreadable tracker task, untriaged open
- * task, duplicated or origin-colliding task id, a filename id that disagrees
+ * task, a Deferred task without a checkable trigger, duplicated or
+ * origin-colliding task id, a filename id that disagrees
  * with its frontmatter id in a live or archived task file, a task that is both
  * live and archived).
  */
@@ -680,6 +687,7 @@ export async function runBacklogLint(options: LintOptions = {}): Promise<void> {
     ...trackerProblems,
     ...archived.problems,
     ...checkTaskTriage(tasks),
+    ...checkDeferredTasks(tasks),
     ...checkOwnerQueue(tasks),
     ...checkDuplicateTaskIds(tasks),
     ...checkFilenameIdAgreement([...tasks, ...archived.tasks]),

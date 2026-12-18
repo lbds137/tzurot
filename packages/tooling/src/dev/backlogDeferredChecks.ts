@@ -1,0 +1,56 @@
+/**
+ * Deferred-status checks
+ *
+ * `Deferred` (backlog.config.yml, doc-68 step 1) parks a task on a signal: the
+ * work starts when the trigger fires, not when someone picks it. Two things
+ * keep a parked task honest, both enforced here over the open pool:
+ *
+ *  - A Deferred task carries a CHECKABLE trigger token in its body — an
+ *    `after:YYYY-MM-DD` date or an `upstream:OWNER/REPO#N closed` reference.
+ *    An `event:` token alone never qualifies: "when X happens" with no
+ *    observable token is how a parked task silently stops being work. The
+ *    drain surface for parked tasks is `pnpm tracker task list -s Deferred
+ *    --plain`, which only reaches a human if the trigger tells them when to
+ *    look.
+ *
+ * Priority is deliberately NOT checked here: a Deferred task may keep priority
+ * high — parked work is not demoted (owner standing rule).
+ *
+ * Not related to `check-deferred-refs.ts` (`dev:deferred-refs`), which is the
+ * doc-reference reminder gate over changed files — "deferred" there refers to
+ * follow-up references, not to this status.
+ */
+
+import { openTasks, type TrackerTask } from './trackerTasks.js';
+
+/** A dated trigger token: an `after:YYYY-MM-DD` date. */
+const AFTER_TRIGGER_PATTERN = /\bafter:\d{4}-\d{2}-\d{2}\b/;
+
+/**
+ * An upstream-issue-closed trigger token, e.g. `upstream:foo/bar#123 closed`.
+ * Character classes rather than `\S+` throughout: two adjacent `\S+` terms can
+ * exchange characters across the `/`, which `regexp/no-super-linear-backtracking`
+ * rejects; these classes accept the same token set.
+ */
+const UPSTREAM_TRIGGER_PATTERN = /\bupstream:[^\s/]+\/[^\s#]+#\d+\s+closed\b/;
+
+/**
+ * Structural problems on open Deferred tasks: a missing checkable trigger.
+ * The trigger token is read from the task body (the `## Description` section
+ * lives inside it), the same surface `parseOwnerLines` reads its lines from.
+ */
+export function checkDeferredTasks(tasks: TrackerTask[]): string[] {
+  const problems: string[] = [];
+  for (const task of openTasks(tasks)) {
+    if (task.status.toLowerCase() !== 'deferred') {
+      continue;
+    }
+    if (!AFTER_TRIGGER_PATTERN.test(task.body) && !UPSTREAM_TRIGGER_PATTERN.test(task.body)) {
+      problems.push(
+        `${task.file}: Deferred task has no checkable trigger — add 'after:YYYY-MM-DD' or ` +
+          `'upstream:OWNER/REPO#N closed' (event: alone never qualifies)`
+      );
+    }
+  }
+  return problems;
+}
