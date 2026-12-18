@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { readJsonlRows } from './jsonl.js';
+import { readJsonlRows, repairJsonlTail } from './jsonl.js';
 
 interface Row {
   key: string;
@@ -51,5 +51,53 @@ describe('readJsonlRows', () => {
     readJsonlRows<Row>(file);
     expect(readFileSync(file, 'utf-8')).toBe('{"key":"a"}\n{"key":"b"');
     rmSync(workDir, { recursive: true, force: true });
+  });
+});
+
+describe('repairJsonlTail', () => {
+  let workDir: string;
+
+  function tempFile(content: string): string {
+    workDir = mkdtempSync(join(tmpdir(), 'prompt-replay-jsonl-'));
+    const file = join(workDir, 'rows.jsonl');
+    writeFileSync(file, content); // an empty content creates an empty file
+    return file;
+  }
+
+  function cleanup(): void {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+
+  it('a file ending mid-line is truncated back to the last newline', () => {
+    const file = tempFile('{"key":"a"}\n{"key":"b"');
+    repairJsonlTail(file);
+    expect(readFileSync(file, 'utf-8')).toBe('{"key":"a"}\n');
+    cleanup();
+  });
+
+  it('a file holding ONLY a fragment truncates to empty', () => {
+    const file = tempFile('{"key":"b"');
+    repairJsonlTail(file);
+    expect(readFileSync(file, 'utf-8')).toBe('');
+    cleanup();
+  });
+
+  it('a complete file is a no-op', () => {
+    const file = tempFile('{"key":"a"}\n{"key":"b"}\n');
+    repairJsonlTail(file);
+    expect(readFileSync(file, 'utf-8')).toBe('{"key":"a"}\n{"key":"b"}\n');
+    cleanup();
+  });
+
+  it('an empty file is a no-op', () => {
+    const file = tempFile('');
+    repairJsonlTail(file);
+    expect(existsSync(file)).toBe(true);
+    expect(readFileSync(file, 'utf-8')).toBe('');
+    cleanup();
+  });
+
+  it('a missing file is a no-op', () => {
+    expect(() => repairJsonlTail(join(tmpdir(), 'no-such-file.jsonl'))).not.toThrow();
   });
 });

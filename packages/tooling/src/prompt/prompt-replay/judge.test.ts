@@ -419,6 +419,59 @@ describe('runJudgeSet — blind order, resume, failure shape', () => {
     expect(fn).toHaveBeenCalledTimes(1);
   });
 
+  it('appending to a judgments file with a truncated tail repairs it first — every line re-parses, on a second append too', () => {
+    // F1's judgments variant: a run killed mid-verdict-append leaves an
+    // unterminated line; without the repair the next verdict glues onto the
+    // fragment into one malformed line (silently dropped as the tail, fatal
+    // mid-file after any later append).
+    const existing: JudgeRow = {
+      key: '0:base:variant:calm',
+      turnIdx: 0,
+      turnId: 'req-0',
+      xArm: 'base',
+      yArm: 'variant:calm',
+      xFirst: true,
+      winner: 'base',
+      questionHash: QUESTION_HASH,
+      judgeModel: JUDGE_MODEL,
+    };
+    const file = outFile();
+    writeFileSync(file, `${JSON.stringify(existing)}\n{"key":"1:base:vari`);
+    chmodSync(file, 0o600);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const { fn } = judgeCapture();
+
+    // Key 0 is already judged under this question+model; the append lands on key 1.
+    runJudgeSet([pairSpec('1:base:variant:calm', 1, 'REPLY_X1', 'REPLY_Y1')], {
+      system: JUDGE_SYSTEM,
+      model: JUDGE_MODEL,
+      questionHash: QUESTION_HASH,
+      outFile: file,
+      rand: mulberry32(0),
+      judgeFn: fn,
+    });
+    const parseAll = (): JudgeRow[] =>
+      readFileSync(file, 'utf-8')
+        .trim()
+        .split('\n')
+        .map(line => JSON.parse(line) as JudgeRow);
+    const firstAppend = parseAll();
+    expect(firstAppend).toHaveLength(2);
+    expect(firstAppend.map(r => r.key)).toEqual(['0:base:variant:calm', '1:base:variant:calm']);
+
+    // A second append (the next resume) must still find a clean line boundary.
+    runJudgeSet([pairSpec('2:base:variant:calm', 2, 'REPLY_X2', 'REPLY_Y2')], {
+      system: JUDGE_SYSTEM,
+      model: JUDGE_MODEL,
+      questionHash: QUESTION_HASH,
+      outFile: file,
+      rand: mulberry32(0),
+      judgeFn: fn,
+    });
+    expect(parseAll()).toHaveLength(3);
+  });
+
   it('questionHash is a stable digest of the question text', () => {
     expect(questionHash('Which stays in voice?')).toBe(questionHash('Which stays in voice?'));
     expect(questionHash('Which stays in voice?')).not.toBe(questionHash('Which is funnier?'));
@@ -442,6 +495,8 @@ describe('aggregateJudgments — the base-floor suffix filter', () => {
       yArm: 'variant:calm',
       xFirst: true,
       winner,
+      questionHash: QUESTION_HASH,
+      judgeModel: JUDGE_MODEL,
       error,
     };
   }
@@ -459,8 +514,18 @@ describe('aggregateJudgments — the base-floor suffix filter', () => {
       row('0:base:variant:calm', 'base'),
     ]);
 
-    const main = aggregateJudgments(join(workDir, 'judgments.jsonl'), key => !isBaseFloorKey(key));
-    const floor = aggregateJudgments(join(workDir, 'judgments.jsonl'), isBaseFloorKey);
+    const main = aggregateJudgments(
+      join(workDir, 'judgments.jsonl'),
+      key => !isBaseFloorKey(key),
+      QUESTION_HASH,
+      JUDGE_MODEL
+    );
+    const floor = aggregateJudgments(
+      join(workDir, 'judgments.jsonl'),
+      isBaseFloorKey,
+      QUESTION_HASH,
+      JUDGE_MODEL
+    );
 
     expect(main).toEqual({ wins: { base: 1 }, ties: 0, errors: 0 });
     expect(floor).toEqual({ wins: { base: 1 }, ties: 0, errors: 0 });
@@ -473,8 +538,18 @@ describe('aggregateJudgments — the base-floor suffix filter', () => {
       row('1:base:variant:calm', undefined, 'judge exploded'),
     ]);
 
-    const main = aggregateJudgments(join(workDir, 'judgments.jsonl'), key => !isBaseFloorKey(key));
-    const floor = aggregateJudgments(join(workDir, 'judgments.jsonl'), isBaseFloorKey);
+    const main = aggregateJudgments(
+      join(workDir, 'judgments.jsonl'),
+      key => !isBaseFloorKey(key),
+      QUESTION_HASH,
+      JUDGE_MODEL
+    );
+    const floor = aggregateJudgments(
+      join(workDir, 'judgments.jsonl'),
+      isBaseFloorKey,
+      QUESTION_HASH,
+      JUDGE_MODEL
+    );
 
     expect(main).toEqual({ wins: {}, ties: 1, errors: 1 });
     expect(floor).toEqual({ wins: {}, ties: 0, errors: 1 });
@@ -491,7 +566,12 @@ describe('aggregateJudgments — the base-floor suffix filter', () => {
       row('1:base:variant:calm', undefined, 'judge exploded'),
     ]);
 
-    const main = aggregateJudgments(join(workDir, 'judgments.jsonl'), key => !isBaseFloorKey(key));
+    const main = aggregateJudgments(
+      join(workDir, 'judgments.jsonl'),
+      key => !isBaseFloorKey(key),
+      QUESTION_HASH,
+      JUDGE_MODEL
+    );
 
     expect(main).toEqual({ wins: { base: 1 }, ties: 0, errors: 1 });
     expect(main.wins['base']).toBe(1);
@@ -503,12 +583,45 @@ describe('aggregateJudgments — the base-floor suffix filter', () => {
       row('0:base:variant:calm', undefined, 'judge exploded'),
       row('0:base:variant:calm', 'tie'),
     ]);
-    const main = aggregateJudgments(join(workDir, 'judgments.jsonl'), () => true);
+    const main = aggregateJudgments(
+      join(workDir, 'judgments.jsonl'),
+      () => true,
+      QUESTION_HASH,
+      JUDGE_MODEL
+    );
     expect(main).toEqual({ wins: {}, ties: 1, errors: 0 });
   });
 
+  it('rows judged under a DIFFERENT question or model never count — a key with an old-question success and a current-question error counts as the error only', () => {
+    // The round-2 filter landed in judgedKeys only; the aggregation mixed
+    // questions: an old-question success surfaced as the current question's
+    // win (and double-counted beside a new error row for the same key).
+    writeRows([
+      { ...row('0:base:variant:calm', 'base'), questionHash: 'old-hash', judgeModel: 'old-model' },
+      row('0:base:variant:calm', undefined, 'judge exploded'),
+    ]);
+
+    const main = aggregateJudgments(
+      join(workDir, 'judgments.jsonl'),
+      () => true,
+      QUESTION_HASH,
+      JUDGE_MODEL
+    );
+
+    // The old question's win does NOT surface in the current summary; the key
+    // has no CURRENT success row, so it counts as the error — once.
+    expect(main).toEqual({ wins: {}, ties: 0, errors: 1 });
+  });
+
   it('a missing judgments file aggregates to an empty summary', () => {
-    expect(aggregateJudgments(join(workDir, 'no-such-file.jsonl'), () => true)).toEqual({
+    expect(
+      aggregateJudgments(
+        join(workDir, 'no-such-file.jsonl'),
+        () => true,
+        QUESTION_HASH,
+        JUDGE_MODEL
+      )
+    ).toEqual({
       wins: {},
       ties: 0,
       errors: 0,
@@ -520,7 +633,11 @@ describe('aggregateJudgments — the base-floor suffix filter', () => {
     writeRows([row('0:base:variant:calm', 'base')]);
     writeFileSync(file, `${readFileSync(file, 'utf-8')}{"key":"1:base:vari`); // killed mid-append
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    expect(aggregateJudgments(file, () => true)).toEqual({ wins: { base: 1 }, ties: 0, errors: 0 });
+    expect(aggregateJudgments(file, () => true, QUESTION_HASH, JUDGE_MODEL)).toEqual({
+      wins: { base: 1 },
+      ties: 0,
+      errors: 0,
+    });
     expect(warn).toHaveBeenCalledTimes(1);
   });
 });

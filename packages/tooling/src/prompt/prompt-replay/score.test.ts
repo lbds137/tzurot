@@ -19,6 +19,7 @@ import {
   patternCounts,
   scoreRun,
 } from './score.js';
+import { turnSliceHash } from './manifest.js';
 import {
   buildJudgePrompt,
   judgeSystemPrompt,
@@ -27,7 +28,7 @@ import {
   questionHash,
 } from './judge.js';
 import type { JudgeFn } from './judge.js';
-import type { RunRow, SavedTurn } from './types.js';
+import type { RunRow, SampleFile, SavedTurn } from './types.js';
 
 let workDir: string;
 
@@ -284,15 +285,15 @@ describe('scoreRun', () => {
     // apologies → len diffs −6/−12, apology diffs −1/−2).
     expect(summary.variantDiffs?.['variant:calm']).toEqual({
       pairs: 2,
-      lengthDiff: { mean: -9, max: -6, meanAbs: 9, maxAbs: 12 },
-      patternDiff: { apology: { mean: -1.5, max: -1, meanAbs: 1.5, maxAbs: 2 } },
+      lengthDiff: { mean: -9, maxSigned: -6, meanAbs: 9, maxAbs: 12 },
+      patternDiff: { apology: { mean: -1.5, maxSigned: -1, meanAbs: 1.5, maxAbs: 2 } },
     });
     expect(printedText).toContain('variant vs base per-pair diff');
     expect(printedText).toContain(
-      'variant:calm vs base: pairs=2 lenDiff signed mean=-9.0 max=-6 abs mean=9.0 max=12'
+      'variant:calm vs base: pairs=2 lenDiff signed mean=-9.0 maxSigned=-6 abs mean=9.0 max=12'
     );
     expect(printedText).toContain(
-      'pattern "apology": signed mean=-1.50 max=-1 abs mean=1.50 max=2'
+      'pattern "apology": signed mean=-1.50 maxSigned=-1 abs mean=1.50 max=2'
     );
   });
 
@@ -458,7 +459,7 @@ describe('scoreRun', () => {
   it('a re-score with a DIFFERENT --judge-question re-judges every key instead of reprinting old verdicts', async () => {
     primeRunDir();
     const firstJudge = fixedJudge(['A']);
-    await scoreRun({
+    const first = await scoreRun({
       label: 't1',
       judgeQuestion: 'Which stays in voice?',
       judgeFn: firstJudge,
@@ -470,7 +471,7 @@ describe('scoreRun', () => {
     expect(afterFirst).toBe(2);
 
     const secondJudge = fixedJudge(['B']);
-    await scoreRun({
+    const second = await scoreRun({
       label: 't1',
       judgeQuestion: 'Which is funnier?',
       judgeFn: secondJudge,
@@ -483,7 +484,7 @@ describe('scoreRun', () => {
     const rows = readFileSync(judgmentsFile, 'utf-8')
       .trim()
       .split('\n')
-      .map(l => JSON.parse(l) as { questionHash?: string });
+      .map(l => JSON.parse(l) as { questionHash?: string; xFirst?: boolean });
     expect(rows).toHaveLength(4);
     expect(
       rows.slice(0, 2).every(r => r.questionHash === questionHash('Which stays in voice?'))
@@ -491,6 +492,54 @@ describe('scoreRun', () => {
     expect(rows.slice(2).every(r => r.questionHash === questionHash('Which is funnier?'))).toBe(
       true
     );
+    // The summaries follow the SAME question filter the resume cache applies:
+    // each score reports ITS OWN question's verdicts, never the other
+    // question's rows. Default seed 0 orders BOTH pairs xFirst=true (probed:
+    // mulberry32(0) → 0.2664, 0.0003), so pick "A" lands every win on base
+    // (xFirst ? xArm : yArm) and pick "B" every win on variant:calm.
+    expect(first.judge?.wins).toEqual({ base: 2 });
+    expect(second.judge?.wins).toEqual({ 'variant:calm': 2 });
+
+    // A THIRD score, back to Q1: every key is already judged under Q1's hash —
+    // zero re-judges — and the summary shows Q1's verdicts, never Q2's (the
+    // aggregation must not pick the file's LAST success row per key whatever
+    // its question).
+    const thirdJudge = fixedJudge(['A']);
+    const third = await scoreRun({
+      label: 't1',
+      judgeQuestion: 'Which stays in voice?',
+      judgeFn: thirdJudge,
+      samplePath: samplePath(),
+      outRoot: workDir,
+    });
+    expect(thirdJudge).toHaveBeenCalledTimes(0);
+    expect(third.judge?.wins).toEqual({ base: 2 });
+    expect(third.judge?.errors).toBe(0);
+  });
+
+  it('an old-question success beside a current-question error counts NEITHER double — the current summary reports the error only', async () => {
+    primeRunDir();
+    await scoreRun({
+      label: 't1',
+      judgeQuestion: 'Which stays in voice?',
+      judgeFn: fixedJudge(['A']),
+      samplePath: samplePath(),
+      outRoot: workDir,
+    });
+    // Re-score under a new question with a judge that always fails: both keys
+    // re-judge into error rows; the old question's wins must not surface.
+    const failing: JudgeFn = vi.fn(() => {
+      throw new Error('judge exploded');
+    });
+    const summary = await scoreRun({
+      label: 't1',
+      judgeQuestion: 'Which is funnier?',
+      judgeFn: failing,
+      samplePath: samplePath(),
+      outRoot: workDir,
+    });
+    expect(summary.judge?.errors).toBe(2);
+    expect(summary.judge?.wins).toEqual({});
   });
 
   it('a changed --judge-model also re-judges every key', async () => {
@@ -574,6 +623,87 @@ describe('scoreRun', () => {
       outRoot: workDir,
     });
     expect(judge).toHaveBeenCalledTimes(2);
+  });
+
+  describe('score-side sample content check (the manifest hash)', () => {
+    /** A manifest that records the run's consumed slice, plus a sample file
+     * holding EXACTLY those turn objects (makeTurn stamps a fresh createdAt
+     * per call, so the same array reference is what pins the hash). */
+    function primeManifestSample(): { turns: SavedTurn[] } {
+      primeRunDir();
+      const turns = [makeTurn(0), makeTurn(1)];
+      writeFileSync(samplePath(), JSON.stringify({ turns }));
+      writeFileSync(
+        join(workDir, 'reports', 'prompt-replay', 'run-t1', 'manifest.json'),
+        JSON.stringify({
+          label: 't1',
+          samplePath: samplePath(),
+          sampleTurnsHash: turnSliceHash(turns),
+          sampleTurnsCount: turns.length,
+        })
+      );
+      return { turns };
+    }
+
+    it('a same-path sample whose content changed since the run started is refused before any judge call', async () => {
+      primeManifestSample();
+      // save's default output is sample-<local date>.json — a second same-day
+      // save re-writes the file at the same path. The hash covers the turns
+      // slice only, so the edit is made to the turn payload itself (fresh
+      // makeTurn calls can land in the same millisecond and round-trip
+      // byte-identical).
+      const sample = JSON.parse(readFileSync(samplePath(), 'utf-8')) as SampleFile;
+      const messages = sample.turns[0].data.assembledPrompt?.messages;
+      if (messages !== undefined) {
+        messages[0].content = 'A DIFFERENT CARD';
+      }
+      writeFileSync(samplePath(), JSON.stringify(sample));
+      const judge = fixedJudge(['A']);
+      await expect(
+        scoreRun({
+          label: 't1',
+          judgeQuestion: 'q',
+          judgeFn: judge,
+          outRoot: workDir,
+        })
+      ).rejects.toThrow(/content changed/);
+      expect(judge).not.toHaveBeenCalled();
+    });
+
+    it('a sample APPENDED after the run still scores when the consumed slice is unchanged', async () => {
+      const { turns } = primeManifestSample();
+      writeFileSync(samplePath(), JSON.stringify({ turns: [...turns, makeTurn(2)] }));
+      const judge = fixedJudge(['A']);
+      const summary = await scoreRun({
+        label: 't1',
+        judgeQuestion: 'q',
+        judgeFn: judge,
+        outRoot: workDir,
+      });
+      // The grow-the-sample workflow is legitimate — the consumed slice's
+      // hash still matches, so judging proceeds (2 variant pairs).
+      expect(judge).toHaveBeenCalledTimes(2);
+      expect(summary.judge?.errors).toBe(0);
+    });
+
+    it('a manifest that recorded no hash skips the check — edited content cannot be verified, not refused', async () => {
+      primeRunDir();
+      writeFileSync(
+        join(workDir, 'reports', 'prompt-replay', 'run-t1', 'manifest.json'),
+        JSON.stringify({ label: 't1', samplePath: samplePath() })
+      );
+      // Pre-hash manifest: the content is un-verifiable — fail-open like
+      // resume's check, never a spurious refusal.
+      writeFileSync(samplePath(), JSON.stringify({ turns: [makeTurn(0), makeTurn(1)] }));
+      const judge = fixedJudge(['A']);
+      await scoreRun({
+        label: 't1',
+        judgeQuestion: 'q',
+        judgeFn: judge,
+        outRoot: workDir,
+      });
+      expect(judge).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('a missing run dir fails loudly', async () => {

@@ -17,7 +17,7 @@ import { join, resolve } from 'node:path';
 
 import { UsageError } from '../../utils/errors.js';
 import { createZaiClient, resolveApiKey, type CallParams, type ReplayClient } from './client.js';
-import { readJsonlRows } from './jsonl.js';
+import { readJsonlRows, repairJsonlTail } from './jsonl.js';
 import { assertResumeMatchesManifest, writeManifest } from './manifest.js';
 import type { ReplayMessage, RunRow, SampleFile, SavedTurn, VariantsFile } from './types.js';
 import {
@@ -214,10 +214,14 @@ export async function runReplay(options: RunReplayOptions): Promise<void> {
   // The row guard and the resume match BOTH run before the manifest is
   // rewritten — an aborted re-run must leave the original manifest untouched.
   assertNoRowsWithoutResume(runDir, arms, armRows, options.resume);
+  let resumedStartedAt: string | undefined;
   if (options.resume === true) {
-    assertResumeMatchesManifest(runDir, options, repeats, turns);
+    // The resume match reads the manifest BEFORE the rewrite; its startedAt is
+    // carried through so the manifest keeps recording when the run started,
+    // and the rewrite adds resumedAt instead.
+    resumedStartedAt = assertResumeMatchesManifest(runDir, options, repeats, turns).startedAt;
   }
-  writeManifest({ runDir, options, label, arms, repeats, turns });
+  writeManifest({ runDir, options, label, arms, repeats, turns, resumedStartedAt });
 
   const client = options.client ?? createZaiClient(resolveApiKey(options.apiKey));
   const sleepFn =
@@ -317,6 +321,9 @@ function armNames(variants: VariantsFile['variants']): string[] {
 
 function appendRow(runDir: string, arm: string, row: RunRow): void {
   const file = join(runDir, armFileName(arm));
+  // A killed run leaves an unterminated trailing line on disk; appending onto
+  // it would glue the fragment and the new row into one malformed line.
+  repairJsonlTail(file);
   appendFileSync(file, `${JSON.stringify(row)}\n`);
   chmodSync(file, 0o600);
 }

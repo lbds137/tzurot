@@ -20,6 +20,7 @@ import { join, resolve } from 'node:path';
 import { UsageError } from '../../utils/errors.js';
 import { judgeSummaries, type JudgeSummary, type JudgeFn } from './judge.js';
 import { readJsonlRows } from './jsonl.js';
+import { turnSliceHash } from './manifest.js';
 import type { RunRow, SampleFile } from './types.js';
 
 export interface PatternDef {
@@ -123,11 +124,13 @@ export interface NoiseFloor {
 }
 
 /** Per-pair diff summary — the floor's {mean, max} shape over |diff|, plus the
- * signed mean/max so a variant arm's direction is visible beside it. */
+ * signed mean/maxSigned so a variant arm's direction is visible beside it. */
 export interface DiffStats {
-  /** mean/max of the SIGNED per-pair diffs (first arm − second arm). */
+  /** mean of the SIGNED per-pair diffs (first arm − second arm). */
   mean: number;
-  max: number;
+  /** The largest SIGNED diff — the least-negative value when every pair
+   * shrank, NOT a magnitude; `maxAbs` is the magnitude counterpart. */
+  maxSigned: number;
   /** mean/max of |diff| — commensurable with the noise floor beside it. */
   meanAbs: number;
   maxAbs: number;
@@ -151,7 +154,7 @@ function diffStats(values: number[]): DiffStats {
   // overwrite the first — the abs values get their own keys.
   const signed = summarize(values);
   const abs = summarize(values.map(v => Math.abs(v)));
-  return { mean: signed.mean, max: signed.max, meanAbs: abs.mean, maxAbs: abs.max };
+  return { mean: signed.mean, maxSigned: signed.max, meanAbs: abs.mean, maxAbs: abs.max };
 }
 
 /** Shared per-pair diff core: over keys present in BOTH arms, the SIGNED
@@ -241,9 +244,23 @@ function loadJson<T>(path: string, what: string): T {
   return JSON.parse(readFileSync(path, 'utf-8')) as T;
 }
 
-/** The manifest field score reads: the sample the run was STARTED with. */
+/** The manifest fields score reads: the sample the run was STARTED with —
+ * path AND the consumed-slice hash, so a same-day re-save that overwrote the
+ * file cannot silently re-point judgments at the wrong turns' cards. */
 interface RunManifestRef {
   samplePath?: string;
+  sampleTurnsHash?: string;
+  sampleTurnsCount?: number;
+}
+
+interface ResolvedSample {
+  path: string;
+  /** The manifest's recorded consumed-slice hash + count, present only when
+   * the manifest supplied the path. Undefined without a manifest (the sample
+   * came from `--sample` or the newest-file fallback — nothing to verify
+   * against, the content check skips). */
+  recordedHash?: string;
+  recordedCount?: number;
 }
 
 /** Judging needs the turns' saved card + conversation end. Default to the
@@ -256,14 +273,18 @@ function resolveSamplePath(
   samplePath: string | undefined,
   runDir: string,
   root: string | undefined
-): string {
+): ResolvedSample {
   const manifestFile = join(runDir, 'manifest.json');
   let manifestSample: string | undefined;
+  let recordedHash: string | undefined;
+  let recordedCount: number | undefined;
   if (existsSync(manifestFile)) {
     try {
       const manifest = JSON.parse(readFileSync(manifestFile, 'utf-8')) as RunManifestRef;
       if (typeof manifest.samplePath === 'string') {
         manifestSample = manifest.samplePath;
+        recordedHash = manifest.sampleTurnsHash;
+        recordedCount = manifest.sampleTurnsCount;
       }
     } catch {
       // Unparsable manifest → treated as missing; the fallback applies.
@@ -276,9 +297,9 @@ function resolveSamplePath(
           'a score must judge the sample the run replayed. Omit --sample or use the recorded file.'
       );
     }
-    return manifestSample;
+    return { path: manifestSample, recordedHash, recordedCount };
   }
-  if (samplePath !== undefined) return samplePath;
+  if (samplePath !== undefined) return { path: samplePath };
   const dir = resolve(root ?? process.cwd(), join('reports', 'prompt-replay'));
   const candidates = readdirSyncSafe(dir)
     .filter(name => name.startsWith('sample-') && name.endsWith('.json'))
@@ -289,7 +310,7 @@ function resolveSamplePath(
       `no sample-*.json under ${dir} — pass --sample <file> (the judge needs the saved card + conversation end).`
     );
   }
-  return join(dir, newest);
+  return { path: join(dir, newest) };
 }
 
 export interface ScoreSummary {
@@ -338,10 +359,23 @@ export async function scoreRun(options: ScoreRunOptions): Promise<ScoreSummary> 
   let judge: JudgeSummary | null = null;
   let judgeBaseFloor: JudgeSummary | null = null;
   if (options.judgeQuestion !== undefined) {
-    const sample = loadJson<SampleFile>(
-      resolveSamplePath(options.samplePath, runDir, options.outRoot),
-      'sample'
-    );
+    const resolved = resolveSamplePath(options.samplePath, runDir, options.outRoot);
+    const sample = loadJson<SampleFile>(resolved.path, 'sample');
+    // The manifest pinned the sample's CONTENT as well as its path (save's
+    // default output is `sample-<local date>.json`, so a second same-day save
+    // overwrites the file a run consumed — the path check alone would judge
+    // replies beside another turn's card, the same corruption the resume-side
+    // sampleTurnsHash check refuses). A manifest that recorded no hash is
+    // un-verifiable, not refused — fail-open exactly like resume's check.
+    if (typeof resolved.recordedHash === 'string' && typeof resolved.recordedCount === 'number') {
+      const current = turnSliceHash(sample.turns.slice(0, resolved.recordedCount));
+      if (current !== resolved.recordedHash) {
+        throw new UsageError(
+          `--sample content changed since the run started (${resolved.path}) — ` +
+            "the judge would read a different turn's card than the one the replies were written against."
+        );
+      }
+    }
     ({ judge, judgeBaseFloor } = judgeSummaries({
       runDir,
       arms,
@@ -410,11 +444,11 @@ function printVariantDiffs(variantDiffs: Record<string, ArmDiff>): void {
     const len = diff.lengthDiff;
     console.log(
       `  ${arm} vs base: pairs=${diff.pairs} lenDiff signed mean=${len.mean.toFixed(1)} ` +
-        `max=${len.max} abs mean=${len.meanAbs.toFixed(1)} max=${len.maxAbs}`
+        `maxSigned=${len.maxSigned} abs mean=${len.meanAbs.toFixed(1)} max=${len.maxAbs}`
     );
     for (const [name, stats] of Object.entries(diff.patternDiff)) {
       console.log(
-        `    pattern "${name}": signed mean=${stats.mean.toFixed(2)} max=${stats.max} ` +
+        `    pattern "${name}": signed mean=${stats.mean.toFixed(2)} maxSigned=${stats.maxSigned} ` +
           `abs mean=${stats.meanAbs.toFixed(2)} max=${stats.maxAbs}`
       );
     }

@@ -6,7 +6,24 @@
  * line BEFORE the tail still throws: corruption is not truncation.
  */
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, truncateSync } from 'node:fs';
+
+/** Repair a JSONL file left with an unterminated trailing line (a run killed
+ * mid-append): truncate back to the last `\n` so the next append lands on a
+ * clean line boundary. Without this, the append glues onto the fragment — the
+ * glued line is malformed and silently dropped while it is the tail (the
+ * re-run's own row vanishes, on every resume), and after ANY later append it
+ * sits mid-file and readJsonlRows throws for that run dir. Called before every
+ * append (runner.ts's appendRow, judge.ts's appendJudgeRow); the READER keeps
+ * dropping a trailing fragment with a warning and never mutates the file. */
+export function repairJsonlTail(file: string): void {
+  if (!existsSync(file)) return;
+  // Byte-exact: truncateSync cuts at a byte offset, so search bytes, not chars.
+  const buf = readFileSync(file);
+  if (buf.length === 0 || buf.at(-1) === 0x0a) return;
+  const lastNewline = buf.lastIndexOf(0x0a);
+  truncateSync(file, lastNewline === -1 ? 0 : lastNewline + 1);
+}
 
 /** Parse a JSONL file, dropping a truncated trailing line (one console warn
  * per file) and returning the intact rows. A missing file yields no rows. */

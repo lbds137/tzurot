@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { readJsonlRows } from './jsonl.js';
+import { readJsonlRows, repairJsonlTail } from './jsonl.js';
 import type { JudgeRow, ReplayMessage, RunRow, SampleFile } from './types.js';
 
 const JUDGE_TIMEOUT_MS = 300_000;
@@ -229,6 +229,10 @@ function appendJudgeRow(spec: JudgePairSpec, ctx: JudgeContext): void {
       outcome.pick === 'tie' ? 'tie' : (outcome.pick === 'A') === xFirst ? spec.xArm : spec.yArm;
     row.why = outcome.why;
   }
+  // Same tail-repair contract as the runner's arm rows (see jsonl.ts): a
+  // judgments file killed mid-append must not glue the fragment onto the
+  // next verdict row.
+  repairJsonlTail(ctx.outFile);
   appendFileSync(ctx.outFile, `${JSON.stringify(row)}\n`);
   chmodSync(ctx.outFile, 0o600);
   console.log(
@@ -240,12 +244,21 @@ function appendJudgeRow(spec: JudgePairSpec, ctx: JudgeContext): void {
  * score reports the complete set, not just this invocation's rows). The
  * caller decides which rows count via `matchesKey` — the main summary
  * EXCLUDES the base-floor rows (keys ending `:base-floor`) and the floor
- * summary keeps only them, so a re-score never mixes the two. */
+ * summary keeps only them, so a re-score never mixes the two. Only rows
+ * judged under the SAME question hash and judge model count (`hash`/`model` —
+ * the same filter `judgedKeys` applies): rows from an earlier question are
+ * another question's verdicts, and counting a key's last success across
+ * questions would print the wrong question's verdicts (or double-count an
+ * old win beside a new error) into the current summary. */
 export function aggregateJudgments(
   outFile: string,
-  matchesKey: (key: string) => boolean
+  matchesKey: (key: string) => boolean,
+  hash: string,
+  model: string
 ): JudgeSummary {
-  const rows: JudgeRow[] = readJsonlRows<JudgeRow>(outFile).filter(row => matchesKey(row.key));
+  const rows: JudgeRow[] = readJsonlRows<JudgeRow>(outFile).filter(
+    row => matchesKey(row.key) && row.questionHash === hash && row.judgeModel === model
+  );
   return summarizeRows(rows);
 }
 
@@ -389,11 +402,16 @@ export function judgeSummaries(deps: JudgeRunDeps): {
   for (const arm of runDeps.arms.filter(a => a.startsWith('variant:'))) {
     runJudgeSet(buildVariantSpecs(runDeps, arm), ctx);
   }
-  const judge = aggregateJudgments(ctx.outFile, key => !isBaseFloorKey(key));
+  const judge = aggregateJudgments(
+    ctx.outFile,
+    key => !isBaseFloorKey(key),
+    ctx.questionHash,
+    ctx.model
+  );
   let judgeBaseFloor: JudgeSummary | null = null;
   if (deps.judgeBaseFloor === true) {
     runJudgeSet(buildFloorSpecs(runDeps), ctx);
-    judgeBaseFloor = aggregateJudgments(ctx.outFile, isBaseFloorKey);
+    judgeBaseFloor = aggregateJudgments(ctx.outFile, isBaseFloorKey, ctx.questionHash, ctx.model);
   }
   return { judge, judgeBaseFloor };
 }
