@@ -1,6 +1,6 @@
 # Current
 
-> **NEXT (2026-12-17)**: beta.260 SHIPPED 12-18 00:57 UTC (PR 2954, merged on Lila's in-pane yes; the outage re-run also enqueued on her yes). Re-run in flight: 29 windows enqueued, watcher polls uncovered→0 (then Deck restored-count + script cleanup). Order: TASK-1780 migration (grounded) → TASK-1772 slice 1 (prompt replay, dev DB) → TASK-1686 (timezone ruling). Waiting on Lila: TASK-1400 blind packet; the smoke items below.
+> **NEXT (2026-12-18)**: beta.260 SHIPPED 12-18 00:57 UTC (PR 2954). TASK-1780 migration LANDED on develop (735e5ca93 + 7c52a788c: 75 tasks → Deferred w/ checkable triggers, 19 closed/archived; rules sweep merged #2957, task Done). Order: outage re-run ask at watcher timeout → TASK-1772 slice 1 (prompt replay, dev DB) → TASK-1686 (timezone ruling). Waiting on Lila: TASK-1400 blind packet; the smoke items below.
 
 > **Version**: v3.0.0-beta.260 — "extraction fact cap + semver override" — SHIPPED 2026-12-18 00:57 UTC (PR 2954; 6 PRs, 5 runtime; no prisma migration). Earlier versions: the git tags.
 
@@ -8,7 +8,7 @@
 
 - **Zero needs-smoke this release** — the runtime surface is the extraction fact cap (#2952) and the semver lockfile override (#2953); the rest is tooling/docs/CI/tests (#2949, #2948, #2945, #2947). Nothing Discord-visible changed; the fact cap is observable from prod data (below).
 - **(watch, agent-checkable) Extraction fact cap (#2952, TASK-1781):** post-deploy fact-extraction responses write at most 20 facts (schema backstop; the prompt asks ≤10); responses over 20 are skipped wholesale. TASK-1782's warn-log would make overshoots visible — until then silence is healthy (no runaway fact writes; per-response fact counts sit at ≤10).
-- **(watch, in flight) Outage re-run restoration:** 29 windows enqueued ~01:1xZ 12-18 on her in-pane yes (99 uncovered episodes at dry-run); watcher's latest poll reads 29 uncovered and falling. Counts reported to Deck when it reaches 0.
+- **(watch, stalled) Outage re-run restoration:** 29 windows enqueued ~01:1xZ 12-18 on her in-pane yes (99 uncovered episodes at dry-run); floor FLAT at 33-34 uncovered ~2h (watcher polls 3-8) — dedup-block hypothesis: the 22:55Z pre-cap-fix jobs (same deterministic jobIds) may sit in removeOnComplete (count 50/age 24h) and silently deduped the requeue. At watcher timeout: formal ask to Lila — approve prod queue-state read / re-enqueue / accept the floor.
 
 ## 🧪 beta.259 smoke + watch (shipped 2026-12-14 10:20 EST, PR 2944)
 
@@ -98,7 +98,7 @@
 - **TASK-907 (owner review)**: commitment facts are live on prod since beta.219 with no switch. The tag filter SHIPPED 2026-09-21 (#2467, TASK-959 Done; on dev now, prod with beta.228): `/memory facts character:X tag:commitment:promise` (autocomplete offers the four kinds) lists only those facts, so the Sort A-Z workaround is retired on dev — do they read as commitments? Also note any welcomed pet name that was NOT extracted (the TASK-950 gap in the wild).
 - **Rollout state (2026-09-13)**: memory-archive switches ON on dev and prod; Emily (`emily-tzudad-seraph-ditza`) listed in the prod render switch BEFORE her pre-warm (owner call); the 644-row pre-warm enqueued on prod 15:0xZ. **Re-read 2026-09-13 ~22:45Z: gate 85.8% of 95%, NOT READY.** Of 698 rows retrieved in the window: 599 done, 73 failed, 25 dead, 1 never attempted; fact coverage 71.6%; 74 hot rows still selectable. **All 25 dead rows are one class, `no_template`** — terminal and non-billing (the row's content carries no extractable assistant portion, so it renders verbatim). With those 25 permanently out, the ceiling is 96.4%, so the gate is reachable but ONLY if nearly all 73 failures clear — and the sweep report gives failed rows as a bare count with no error-class breakdown, so what they failed on is not readable from it (TASK-971 filed, medium). No jobs were enqueued: the rollout flip stays the owner's. `realMessagesEnabled` confirmed ON on dev and prod. The dev before/after baseline SKIPPED by ruling. The dev stray `archive-summary` probe job removed (C2 cleanup done).
 - **Leisure (unchanged, do not re-surface)**: the voice-harness blind review · the slice P 30-row spot check · TASK-104 · ~~TASK-133~~ (round trip DONE 2026-09-13 with the smoke pass) · card-level examples for Emily in her own register.
-- **Agent-run, no owner action**: the doc-17 gap-bucket cache read · the Emily gate and dead-row read · TASK-702 probe · TASK-62 env-suffixed token read · TASK-951 `.env.example` guard · TASK-838 cadence ledger then the doc-61 economy pass (ruled 2026-09-13, Opus lane) · the #2270 link-share watcher · the five `state:observable` watches TASK-952–956.
+- **Agent-run, no owner action**: the doc-17 gap-bucket cache read · the Emily gate and dead-row read · TASK-702 probe · TASK-62 env-suffixed token read · TASK-951 `.env.example` guard · TASK-838 cadence ledger then the doc-61 economy pass (ruled 2026-09-13, Opus lane) · the #2270 link-share watcher · the five Deferred watches TASK-952–956 (minted review dates per TASK-1780).
 
 ## 📋 Open items (near-term)
 
