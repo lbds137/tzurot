@@ -24,10 +24,10 @@ multi-paragraph description** (`pnpm ops backlog` cannot see a mangled body).
 - **An architecture/infrastructure premise stated in a description cites the file:line that verifies it.**
 - **Labels**: `area:<package-or-domain>` (db, redis, voice, bot-client, …), set at filing.
 - **Size + priority** (set at filing): `size:S` (<~1hr, one file) / `size:M` (a PR) / `size:L` (multi-PR or needs design), plus the CLI priority field — `high` (prod-correctness / data-rights adjacent) · `medium` (real improvement, no urgency) · `low` (gated, speculative, or watch items).
-- **State** (set at filing; exactly one) — the _reachability_ axis: `state:ready` (startable today) · `state:observable` (a signal arrives on its own — watches) · `state:dependent` (a named internal blocker) · `state:owner` (the owner's decision queue). None of size, priority, state substitutes for another. The drain query: `pnpm tracker task list -s "To Do" -l state:ready -l size:S --priority high --plain`. `state:owner` tasks also carry `Owner question: <one sentence>` and `Recommendation: <pick> — <reason>` lines (gated by `pnpm ops backlog`, rendered by the digest's Owner queue).
+- **State** (set at filing; exactly one) — the _reachability_ axis: `state:ready` (startable today) · `state:observable` (legacy since the Deferred status — new watches file as Deferred with a checkable trigger) · `state:dependent` (a named internal blocker) · `state:owner` (the owner's decision queue). None of size, priority, state substitutes for another. The drain query: `pnpm tracker task list -s "To Do" -l state:ready -l size:S --priority high --plain`. `state:owner` tasks also carry `Owner question: <one sentence>` and `Recommendation: <pick> — <reason>` lines (gated by `pnpm ops backlog`, rendered by the digest's Owner queue).
   - There is deliberately no state for "the only trigger is next time someone touches this" — that is the admission bar's **do it now** case; such an item belongs in the diff that surfaced it, not in the pool.
 - **Prefer CLI edits over hand edits for frontmatter** (`pnpm ops backlog` fails on unparsable files and missing axes).
-- **Finishing**: `-s Done` at ship — **the digest excludes Done, `task list` does NOT**, so every selection query needs an explicit `-s "To Do"`. Archive (`pnpm tracker task archive <id>`) during periodic sweeps; for **obsolete** or **ruled-out** exits, archive with the reason in the removing commit.
+- **Finishing**: `-s Done` at ship; a deliberate no is `-s "Ruled Out"` with the rationale in the task body (§ Staleness) — **the digest's itemized surfaces show startable work only** (Done, Ruled Out and Deferred all excluded; Deferred drains via `pnpm tracker task list -s Deferred --plain`), while `task list` does NOT self-exclude Done, so every selection query needs an explicit `-s "To Do"`. Archive (`pnpm tracker task archive <id>`) during periodic sweeps, naming the reason.
 
 ### The admission bar
 
@@ -55,11 +55,12 @@ A residue line with no durable surface behind it names no future PR and no trigg
 
 ## Staleness — aging escalates, it never deletes
 
-Items are **never** deleted by calendar. The digest's oldest-20 surface exists so aged items get a conscious decision (do it now / leave it filed). An item leaves the backlog on exactly **three** exits, and no others:
+Items are **never** deleted by calendar. The digest's oldest-20 surface exists so aged items get a conscious decision (do it now / leave it filed). An item leaves the backlog on exactly **two** exits, and no others — both are a status flip (`-s`), with the archive sweep following later:
 
-- **done** (shipped — `-s Done`, archive later; git is the archive for markdown entries);
-- **genuinely obsolete** — the code path, file, or condition it references no longer exists. Verify by grep before removing, not by date; or
-- **ruled out** — a deliberate decision that we are not going to do this. Rationale goes in the removing commit, never a tombstone entry.
+- **done** (shipped — `-s Done`; git is the archive for markdown entries); or
+- **ruled out** (`-s "Ruled Out"`) — a deliberate decision that we are not going to do this. **Genuinely obsolete** (the code path, file, or condition it references no longer exists — verify by grep before flipping, not by date) is its evidence-backed flavor. Rationale goes in the task body at the flip, never a tombstone entry.
+
+**Parked is not an exit**: `Deferred` keeps the task in the pool on a CHECKABLE trigger — `after:YYYY-MM-DD` or `upstream:OWNER/REPO#N closed`; an `event:` line only rides alongside (`backlogDeferredChecks.ts` gates this). A signal that cannot be written as a trigger stays To Do until one can.
 
 **Removing a tracker doc**: grep its `doc-N` first and rewrite every mention to prose in the same commit (`checkDocIdRefs` fails otherwise).
 
@@ -67,8 +68,8 @@ Items are **never** deleted by calendar. The digest's oldest-20 surface exists s
 
 The ruled-out exit is deliberately narrow — merit-vs-cost and the owner-call boundary are harness `core.md` § Everything not done gets a disposition when you decide.
 
-- **A technical reason is required, stated in the removing commit.** "It's old," "nobody got to it," "pre-existing," and "the trigger never fired" describe the item's history, not its merit — say why the work isn't worth doing, or don't remove it.
-- **Removal is one commit's worth of evidence.** A batch removal names each item and its reason; a single "cleaned up stale rows" commit does not.
+- **A technical reason is required, stated in the task body at the flip** (and echoed in the flipping commit's message). "It's old," "nobody got to it," "pre-existing," and "the trigger never fired" describe the item's history, not its merit — say why the work isn't worth doing, or don't flip it.
+- **A flip is one commit's worth of evidence.** A batch flip names each item and its reason; a single "cleaned up stale rows" commit does not.
 
 ## Session Workflow
 
