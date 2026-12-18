@@ -1,10 +1,10 @@
 ---
 id: TASK-1786
 title: prompt:replay judge spawns claude with the inherited remapped env
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-18T14:11:54Z'
-updated_date: '2026-12-18T14:32:24Z'
+updated_date: '2026-12-18T19:20:54Z'
 labels:
   - area:tooling
   - size:S
