@@ -282,6 +282,10 @@ for the details.
 
 **v3** (current): TypeScript microservices, vendor-flexible provider routing, BYOK-first. Production deployment 2025-10. Focus: simple, maintainable, scalable.
 
+## AI-assisted development
+
+Development of Tzurot is AI-assisted, using several AI models from multiple providers, openly labeled as such. Every change lands by pull request after an independent AI review, the automated test suite and CI; the maintainer decides product and design questions.
+
 ## License
 
 MIT License — See [LICENSE](LICENSE) file for details
