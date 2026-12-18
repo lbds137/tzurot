@@ -6,7 +6,9 @@
  * before anything is appended — mismatched arms would append rows a later
  * score can't pair. The manifest is rewritten at the start of every
  * invocation, AFTER the guard and the resume match (an aborted re-run must
- * leave the original manifest untouched).
+ * leave the original manifest untouched). A resume rewrites with the ORIGINAL
+ * `startedAt` carried over and a fresh `resumedAt` — the manifest keeps
+ * recording when the run actually started, not when it was last resumed.
  */
 
 import { createHash } from 'node:crypto';
@@ -41,6 +43,13 @@ export interface ReplayManifest {
   modelOverride: string | null;
   repeats: number;
   limit: number | null;
+  /** Whether the run was started with `--interleave` (resume matches it).
+   * Optional: manifests from before the field existed read as undefined. */
+  interleave?: boolean;
+  /** When the run FIRST started — carried through resume rewrites. */
+  startedAt?: string;
+  /** When the most recent resume rewrote the manifest; fresh runs omit it. */
+  resumedAt?: string;
 }
 
 /** sha256 hex, first 16 chars — a resume-mismatch fingerprint, not a
@@ -56,16 +65,30 @@ export function turnSliceHash(turns: SavedTurn[]): string {
   return createHash('sha256').update(JSON.stringify(turns)).digest('hex').slice(0, 16);
 }
 
+/** One scalar resume-input mismatch, in the shared `--flag (a vs b)` shape. */
+function pushMismatch(
+  mismatches: string[],
+  flag: string,
+  recorded: unknown,
+  expected: unknown
+): void {
+  if (recorded !== expected) {
+    mismatches.push(`${flag} (${String(recorded)} vs ${String(expected)})`);
+  }
+}
+
 /** `--resume` must continue the run it names: a re-invocation whose RESOLVED
- * sample, variants, model, repeats or limit differ — or whose variants file
- * CONTENT / consumed sample turns have changed since the run started (same
- * path, edited file) — is refused. */
+ * sample, variants, model, repeats, limit or interleave differ — or whose
+ * variants file CONTENT / consumed sample turns have changed since the run
+ * started (same path, edited file) — is refused. Returns the parsed manifest
+ * (the caller rewrites it right after and carries `startedAt` from here, so
+ * the read happens BEFORE the rewrite). */
 export function assertResumeMatchesManifest(
   runDir: string,
   options: ManifestInputs,
   repeats: number,
   turns: SavedTurn[]
-): void {
+): ReplayManifest {
   const file = join(runDir, 'manifest.json');
   if (!existsSync(file)) {
     throw new UsageError(
@@ -79,6 +102,7 @@ export function assertResumeMatchesManifest(
     modelOverride: options.model ?? null,
     repeats,
     limit: options.limit ?? null,
+    interleave: options.interleave === true,
   };
   const mismatches: string[] = [];
   if (manifest.samplePath !== expected.samplePath) {
@@ -103,23 +127,21 @@ export function assertResumeMatchesManifest(
       );
     }
   }
-  if (manifest.modelOverride !== expected.modelOverride) {
-    mismatches.push(
-      `--model (${String(manifest.modelOverride)} vs ${String(expected.modelOverride)})`
-    );
-  }
-  if (manifest.repeats !== expected.repeats) {
-    mismatches.push(`--repeats (${String(manifest.repeats)} vs ${String(expected.repeats)})`);
-  }
-  if (manifest.limit !== expected.limit) {
-    mismatches.push(`--limit (${String(manifest.limit)} vs ${String(expected.limit)})`);
-  }
+  pushMismatch(mismatches, '--model', manifest.modelOverride, expected.modelOverride);
+  pushMismatch(mismatches, '--repeats', manifest.repeats, expected.repeats);
+  pushMismatch(mismatches, '--limit', manifest.limit, expected.limit);
+  // A manifest from before the interleave field records undefined — tolerated
+  // as "not interleaved", but a RECORDED value must match: resuming with the
+  // flag flipped reorders the replay without re-running what the original
+  // order already covered.
+  pushMismatch(mismatches, '--interleave', manifest.interleave === true, expected.interleave);
   if (mismatches.length > 0) {
     throw new UsageError(
       `--resume refused — the run dir was started with different inputs: ${mismatches.join('; ')}. ` +
         'Re-run with the original flags or a new --label.'
     );
   }
+  return manifest;
 }
 
 export interface WriteManifestArgs {
@@ -131,11 +153,16 @@ export interface WriteManifestArgs {
   repeats: number;
   /** The CONSUMED turns (post-`--limit` slice) — hashed into the manifest. */
   turns: SavedTurn[];
+  /** The ORIGINAL run's `startedAt`, carried through a `--resume` rewrite so
+   * the manifest keeps recording when the run actually started; the rewrite
+   * records `resumedAt` alongside it. Undefined on a fresh run, which stamps
+   * `startedAt` now and omits `resumedAt`. */
+  resumedStartedAt?: string;
 }
 
 /** Write the run-start manifest, mode 0600. */
 export function writeManifest(args: WriteManifestArgs): void {
-  const { runDir, options, label, arms, repeats, turns } = args;
+  const { runDir, options, label, arms, repeats, turns, resumedStartedAt } = args;
   const manifest = {
     label,
     samplePath: resolve(options.samplePath),
@@ -148,7 +175,9 @@ export function writeManifest(args: WriteManifestArgs): void {
     limit: options.limit ?? null,
     interleave: options.interleave === true,
     arms,
-    startedAt: new Date().toISOString(),
+    startedAt: resumedStartedAt ?? new Date().toISOString(),
+    // Fresh runs keep the pre-resume shape exactly — no resumedAt field.
+    ...(resumedStartedAt === undefined ? {} : { resumedAt: new Date().toISOString() }),
   };
   const file = join(runDir, 'manifest.json');
   writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
