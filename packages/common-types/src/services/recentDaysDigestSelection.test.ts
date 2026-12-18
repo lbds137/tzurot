@@ -74,4 +74,35 @@ describe('selectDigestCandidatePairs', () => {
       },
     ]);
   });
+
+  it('maps a null owner_timezone (never set) through to ownerTimezone: null', async () => {
+    const generatedAt = new Date('2026-09-10T00:00:00.000Z');
+    const prisma = fakePrisma([
+      {
+        persona_id: 'persona-1',
+        personality_id: 'personality-1',
+        personality_slug: 'char-a',
+        owner_id: 'owner-1',
+        owner_timezone: null,
+        persona_name: 'Persona One',
+        persona_preferred_name: null,
+        personality_name: 'Char A',
+        personality_display_name: null,
+        epoch: null,
+        newest_row_at: generatedAt,
+        window_row_count: 1n,
+        digest_id: null,
+        digest_status: null,
+        digest_attempts: null,
+        source_watermark: generatedAt,
+        generated_at: generatedAt,
+        requested_at: null,
+      },
+    ]);
+    const result = await selectDigestCandidatePairs(
+      prisma as unknown as Parameters<typeof selectDigestCandidatePairs>[0],
+      { personalitySlugs: ['char-a'], promptVersion: 1, limit: 10 }
+    );
+    expect(result).toEqual([expect.objectContaining({ ownerTimezone: null })]);
+  });
 });

@@ -137,7 +137,8 @@ describe('handleTimezoneSet', () => {
         embeds: [
           expect.objectContaining({
             data: expect.objectContaining({
-              description: 'Your timezone has been set to **Eastern Time (US) - UTC-4**',
+              description:
+                'Your timezone has been set to **Eastern Time (US) - UTC-4**\n\nCharacters you talk with can see this (it shows in shared channels).',
             }),
           }),
         ],
@@ -163,7 +164,8 @@ describe('handleTimezoneSet', () => {
         embeds: [
           expect.objectContaining({
             data: expect.objectContaining({
-              description: 'Your timezone has been set to **Troll Station**',
+              description:
+                'Your timezone has been set to **Troll Station**\n\nCharacters you talk with can see this (it shows in shared channels).',
             }),
           }),
         ],
