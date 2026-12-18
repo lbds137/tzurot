@@ -60,7 +60,7 @@ afterEach(() => {
 });
 
 describe('saveReplaySample filter shape', () => {
-  it('filters on userId, error-null, and the look-back window (the prototype pull query)', async () => {
+  it('filters on userId, provider, error-null, and the look-back window (the prototype pull query)', async () => {
     mockQueryRaw.mockResolvedValueOnce([makeRow('a', 10)]);
     await saveReplaySample({ env: 'dev', ownerDiscordId: OWNER_ID, days: 7, outRoot: workDir });
     expect(mockQueryRaw).toHaveBeenCalledTimes(1);
@@ -71,6 +71,9 @@ describe('saveReplaySample filter shape', () => {
     ];
     const sql = strings.join('${}');
     expect(sql).toContain('llm_diagnostic_logs');
+    // The replay target endpoint only — an OpenRouter-logged turn would
+    // replay against the paid z.ai key and 400-loop.
+    expect(sql).toContain("l.provider = 'zai-coding'");
     expect(sql).toContain("(l.data->'error') IS NULL");
     expect(sql).toContain('l.user_id =');
     expect(sql).toContain('make_interval');

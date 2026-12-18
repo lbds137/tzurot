@@ -24,10 +24,13 @@ import { join, resolve } from 'node:path';
 
 import { UsageError } from '../../utils/errors.js';
 import { createZaiClient, resolveApiKey, type CallParams, type ReplayClient } from './client.js';
+import { readJsonlRows } from './jsonl.js';
 import type { ReplayMessage, RunRow, SampleFile, SavedTurn, VariantsFile } from './types.js';
 import {
   applyVariantToTurn,
+  assertValidVariantName,
   baseMessagesForTurn,
+  NAME_SAFE_PATTERN,
   preflightVariants,
   type PreflightIssue,
 } from './variants.js';
@@ -81,7 +84,7 @@ interface PlanEntry {
 }
 
 export function runDirFor(label: string, root: string = process.cwd()): string {
-  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(label)) {
+  if (!NAME_SAFE_PATTERN.test(label)) {
     throw new UsageError(
       `--label must match [A-Za-z0-9][A-Za-z0-9._-]* so the run dir stays under reports/, got: ${label}`
     );
@@ -160,17 +163,21 @@ export function interleavePlan(plan: PlanEntry[], repeats: number): PlanEntry[] 
 }
 
 function completedKeys(runDir: string, arm: string): Set<string> {
-  const file = join(runDir, `${arm.replace(/[:]/g, '__')}.jsonl`);
-  if (!existsSync(file)) return new Set();
-  const rows = readFileSync(file, 'utf-8')
-    .trim()
-    .split('\n')
-    .filter(Boolean)
-    .map(line => JSON.parse(line) as RunRow);
-  return new Set(rows.map(row => row.key));
+  const rows = readJsonlRows<RunRow>(join(runDir, armFileName(arm)));
+  // Only ok:true rows count toward completed keys, so a FAILED cell re-runs on
+  // resume. Score picks the re-run up the same way: loadArmRows filters non-ok
+  // rows and its Map is built last-wins per pair key, so the later success row
+  // replaces the failed one at score time.
+  return new Set(rows.filter(row => row.ok).map(row => row.key));
 }
 
 function armFileName(arm: string): string {
+  // Backstop for the preflight name validation: the arm file name derives from
+  // the variant name, and a name that escaped the charset could escape the
+  // run dir or collide on resume.
+  if (arm.startsWith('variant:')) {
+    assertValidVariantName(arm.slice('variant:'.length));
+  }
   return `${arm.replace(/[:]/g, '__')}.jsonl`;
 }
 
@@ -195,11 +202,16 @@ export async function runReplay(options: RunReplayOptions): Promise<void> {
   }
 
   mkdirSync(runDir, { recursive: true, mode: 0o700 });
-  writeManifest(runDir, options, label, variants, repeats);
 
   const arms = armNames(variants);
   const haves = new Map(arms.map(arm => [arm, completedKeys(runDir, arm)]));
+  // The row guard and the resume match BOTH run before the manifest is
+  // rewritten — an aborted re-run must leave the original manifest untouched.
   assertNoRowsWithoutResume(runDir, arms, haves, options.resume);
+  if (options.resume === true) {
+    assertResumeMatchesManifest(runDir, options, repeats);
+  }
+  writeManifest(runDir, options, label, variants, repeats);
 
   const client = options.client ?? createZaiClient(resolveApiKey(options.apiKey));
   const sleepFn =
@@ -237,6 +249,66 @@ function assertNoRowsWithoutResume(
           'pass --resume to continue it, or a new --label.'
       );
     }
+  }
+}
+
+interface ReplayManifest {
+  label: string;
+  samplePath: string;
+  variantsPath: string | null;
+  modelOverride: string | null;
+  repeats: number;
+  limit: number | null;
+}
+
+/** `--resume` must continue the run it names: the manifest records the inputs
+ * the run started with, and a re-invocation whose RESOLVED sample, variants,
+ * model, repeats or limit differ is refused — mismatched arms would append
+ * rows a later score can't pair. */
+function assertResumeMatchesManifest(
+  runDir: string,
+  options: RunReplayOptions,
+  repeats: number
+): void {
+  const file = join(runDir, 'manifest.json');
+  if (!existsSync(file)) {
+    throw new UsageError(
+      `--resume: no manifest.json in ${runDir} — a resume needs the run dir it continues.`
+    );
+  }
+  const manifest = JSON.parse(readFileSync(file, 'utf-8')) as ReplayManifest;
+  const expected = {
+    samplePath: resolve(options.samplePath),
+    variantsPath: options.variantsPath === undefined ? null : resolve(options.variantsPath),
+    modelOverride: options.model ?? null,
+    repeats,
+    limit: options.limit ?? null,
+  };
+  const mismatches: string[] = [];
+  if (manifest.samplePath !== expected.samplePath) {
+    mismatches.push(`--sample (${manifest.samplePath} vs ${expected.samplePath})`);
+  }
+  if (manifest.variantsPath !== expected.variantsPath) {
+    mismatches.push(
+      `--variants (${String(manifest.variantsPath)} vs ${String(expected.variantsPath)})`
+    );
+  }
+  if (manifest.modelOverride !== expected.modelOverride) {
+    mismatches.push(
+      `--model (${String(manifest.modelOverride)} vs ${String(expected.modelOverride)})`
+    );
+  }
+  if (manifest.repeats !== expected.repeats) {
+    mismatches.push(`--repeats (${String(manifest.repeats)} vs ${String(expected.repeats)})`);
+  }
+  if (manifest.limit !== expected.limit) {
+    mismatches.push(`--limit (${String(manifest.limit)} vs ${String(expected.limit)})`);
+  }
+  if (mismatches.length > 0) {
+    throw new UsageError(
+      `--resume refused — the run dir was started with different inputs: ${mismatches.join('; ')}. ` +
+        'Re-run with the original flags or a new --label.'
+    );
   }
 }
 
@@ -314,6 +386,7 @@ function writeManifest(
     variantsPath: options.variantsPath === undefined ? null : resolve(options.variantsPath),
     modelOverride: options.model ?? null,
     repeats,
+    limit: options.limit ?? null,
     interleave: options.interleave === true,
     arms: armNames(variants),
     startedAt: new Date().toISOString(),
@@ -338,8 +411,12 @@ function printDryRun(
   for (const variant of variants) {
     perArm.set(
       `variant:${variant.name}`,
+      // Variant arms estimate from the EDITED messages: the logged
+      // totalTokenEstimate describes the base prompt, and a length-changing
+      // variant shifts the variant arm's real cost. Only the base arms fall
+      // back to the logged value.
       turns.reduce(
-        (sum, turn) => sum + turnEstimate(turn, applyVariantToTurn(turn, variant)) * repeats,
+        (sum, turn) => sum + estimateMessages(applyVariantToTurn(turn, variant)) * repeats,
         0
       )
     );

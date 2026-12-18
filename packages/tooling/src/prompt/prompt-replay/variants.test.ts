@@ -199,6 +199,56 @@ describe('replace-section', () => {
       })
     ).toThrow(/missing/);
   });
+
+  it('a length-changing edit on an earlier section does not shift a later section’s span', () => {
+    // Section offsets are absolute in the ORIGINAL system message, but edits
+    // apply sequentially: shrinking platform_constraints (44 chars → 5) shifts
+    // every later section by -39, so the location edit must run against the
+    // delta-translated offset — otherwise it misses its span entirely.
+    const turn = makeTurn();
+    const out = applyVariantToTurn(turn, {
+      name: 'two-edit',
+      edits: [
+        { kind: 'replace-section', section: 'platform_constraints', text: 'SHORT' },
+        {
+          kind: 'replace-in-section',
+          section: 'location',
+          find: 'quiet tower room',
+          replacement: 'loud market square',
+        },
+      ],
+    });
+    const sys = out[0].content;
+    expect(sys.startsWith('SHORT\n\nYou are LILITH, the OLD VOICE lives here')).toBe(true);
+    expect(sys.endsWith('Location: a loud market square')).toBe(true);
+    expect(sys).toContainOnce('loud market square');
+  });
+
+  it('the same holds when the earlier edit is a replace-in-section shrink', () => {
+    const turn = makeTurn();
+    const out = applyVariantToTurn(turn, {
+      name: 'two-edit',
+      edits: [
+        // Shrinks platform_constraints by 33 chars ('stand in for real ' removed).
+        {
+          kind: 'replace-in-section',
+          section: 'platform_constraints',
+          find: 'stand in for real ',
+          replacement: '',
+        },
+        {
+          kind: 'replace-in-section',
+          section: 'location',
+          find: 'quiet tower room',
+          replacement: 'loud market square',
+        },
+      ],
+    });
+    const sys = out[0].content;
+    expect(sys.startsWith('PLATFORM RULES constraints')).toBe(true);
+    expect(sys).toContain('You are LILITH, the OLD VOICE lives here');
+    expect(sys.endsWith('Location: a loud market square')).toBe(true);
+  });
 });
 
 describe('append-system', () => {
@@ -277,6 +327,17 @@ describe('remove-block', () => {
       const failure = (error as VariantApplyError).failure;
       expect(failure.missingTarget).toContain('<memory_archive>');
       expect(failure.available).toContain('prior_conversations');
+    }
+  });
+
+  it('rejects a tag outside the [a-z][a-z0-9_-]* shape before any RegExp is built', () => {
+    const turn = makeTurn();
+    // A `.` in the tag would match ANY character between the literal tags;
+    // the shape check is what keeps metacharacters out of the pattern.
+    for (const badTag of ['memory.archive', '.*', 'MEMORY_ARCHIVE', 'a b']) {
+      expect(() =>
+        applyVariantToTurn(turn, { name: 'scrub', edits: [{ kind: 'remove-block', tag: badTag }] })
+      ).toThrow(/not a valid tag name/);
     }
   });
 });
@@ -367,5 +428,25 @@ describe('preflightVariants', () => {
         [{ name: 'base-floor', edits: [{ kind: 'append-system', text: 'x' }] }]
       )
     ).toThrow(/reserved/);
+  });
+
+  it('rejects a variant name outside the --label charset before any spend', () => {
+    // Arm file names derive from the variant name; "/" would escape the run
+    // dir and whitespace/`..` would collide or traverse.
+    for (const badName of ['bad/name', 'has space', 'a..b', '']) {
+      expect(() =>
+        preflightVariants(
+          [makeTurn()],
+          [{ name: badName, edits: [{ kind: 'append-system', text: 'x' }] }]
+        )
+      ).toThrow(/variant name/);
+    }
+  });
+
+  it('rejects duplicate variant names before any spend', () => {
+    const variant: Variant = { name: 'dupe', edits: [{ kind: 'append-system', text: 'x' }] };
+    expect(() => preflightVariants([makeTurn()], [variant, { ...variant, edits: [] }])).toThrow(
+      /duplicate variant name/
+    );
   });
 });

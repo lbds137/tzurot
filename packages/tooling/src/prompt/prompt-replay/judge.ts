@@ -11,9 +11,10 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, chmodSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { readJsonlRows } from './jsonl.js';
 import type { JudgeRow, ReplayMessage, RunRow, SampleFile } from './types.js';
 
 const JUDGE_TIMEOUT_MS = 300_000;
@@ -87,8 +88,14 @@ export function parseVerdict(resultText: string): {
 /** Production judge: a headless `claude` subprocess (Anthropic side of the
  * owner's CLI), prompt on stdin, result JSON parsed from --output-format json
  * (this claude version prints a stream-event array; older ones print the
- * result object alone). */
+ * result object alone). The child env strips EVERY `ANTHROPIC_*` variable
+ * (TASK-1786): a logged-in parent session's Anthropic env must not steer the
+ * headless judge's auth or model routing. */
 export const execJudgeFn: JudgeFn = deps => {
+  const childEnv: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (!key.startsWith('ANTHROPIC_')) childEnv[key] = value;
+  }
   const out = execFileSync(
     'claude',
     [
@@ -112,6 +119,7 @@ export const execJudgeFn: JudgeFn = deps => {
       input: deps.input,
       encoding: 'utf-8',
       cwd: '/tmp',
+      env: childEnv,
       timeout: JUDGE_TIMEOUT_MS,
       maxBuffer: 16 * 1024 * 1024,
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -180,13 +188,7 @@ export function runJudgeSet(specs: JudgePairSpec[], ctx: JudgeContext): number {
 }
 
 function judgedKeys(outFile: string): Set<string> {
-  if (!existsSync(outFile)) return new Set();
-  const rows = readFileSync(outFile, 'utf-8')
-    .trim()
-    .split('\n')
-    .filter(Boolean)
-    .map(line => JSON.parse(line) as JudgeRow)
-    .filter(row => row.error === undefined);
+  const rows = readJsonlRows<JudgeRow>(outFile).filter(row => row.error === undefined);
   return new Set(rows.map(row => row.key));
 }
 
@@ -234,14 +236,7 @@ export function aggregateJudgments(
   outFile: string,
   matchesKey: (key: string) => boolean
 ): JudgeSummary {
-  const rows: JudgeRow[] = existsSync(outFile)
-    ? readFileSync(outFile, 'utf-8')
-        .trim()
-        .split('\n')
-        .filter(Boolean)
-        .map(line => JSON.parse(line) as JudgeRow)
-        .filter(row => matchesKey(row.key))
-    : [];
+  const rows: JudgeRow[] = readJsonlRows<JudgeRow>(outFile).filter(row => matchesKey(row.key));
   return summarizeRows(rows);
 }
 
@@ -253,19 +248,30 @@ export function isBaseFloorKey(key: string): boolean {
 }
 
 function summarizeRows(rows: JudgeRow[]): JudgeSummary {
-  const wins: Record<string, number> = {};
-  let ties = 0;
-  let errors = 0;
+  // A retried-then-succeeded key yields BOTH an old error row and a new
+  // success row — counting both double-books the pair. Dedupe by key: the
+  // LAST non-error row wins, and an error row counts only when the key has
+  // no success row at all.
+  const successByKey = new Map<string, JudgeRow>();
+  const errorKeys = new Set<string>();
   for (const row of rows) {
     if (row.error !== undefined) {
-      errors += 1;
-    } else if (row.winner === 'tie') {
+      errorKeys.add(row.key);
+    } else {
+      successByKey.set(row.key, row);
+      errorKeys.delete(row.key);
+    }
+  }
+  const wins: Record<string, number> = {};
+  let ties = 0;
+  for (const row of successByKey.values()) {
+    if (row.winner === 'tie') {
       ties += 1;
     } else if (row.winner !== undefined) {
       wins[row.winner] = (wins[row.winner] ?? 0) + 1;
     }
   }
-  return { wins, ties, errors };
+  return { wins, ties, errors: errorKeys.size };
 }
 
 /** Deterministic PRNG (mulberry32) so a given seed reproduces the A/B order. */

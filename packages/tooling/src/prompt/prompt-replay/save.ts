@@ -4,7 +4,9 @@
  *
  * Filter (the diagnostic-log analogue of the owner-only rule, mirroring the
  * task-1346 prototype's pull query): `user_id = <owner discord id>`,
- * `(data->'error') IS NULL`, `created_at >= now() - <days>`. Output is
+ * `provider = 'zai-coding'` (the replay target endpoint — an OpenRouter-logged
+ * turn would replay against a paid key), `(data->'error') IS NULL`,
+ * `created_at >= now() - <days>`. Output is
  * LOCAL-ONLY (gitignored `reports/`), mode 0600 file / 0700 dir — it carries
  * conversation-derived payloads. The console summary prints counts, the
  * output path, the newest turn's age and a token estimate — never message
@@ -100,6 +102,7 @@ export async function saveReplaySample(options: SaveReplaySampleOptions): Promis
              l.guild_id, l.model, l.provider, l.duration_ms, l.data
       FROM llm_diagnostic_logs l
       WHERE l.user_id = ${options.ownerDiscordId}
+        AND l.provider = 'zai-coding'
         AND (l.data->'error') IS NULL
         AND l.created_at >= now() - make_interval(days => ${days})
       ORDER BY l.created_at ASC
