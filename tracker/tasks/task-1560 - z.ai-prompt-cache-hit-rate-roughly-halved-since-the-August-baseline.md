@@ -12,8 +12,6 @@ labels:
 dependencies: []
 priority: medium
 ordinal: 1554000
-blocked_on:
-  - event:"post-deploy <2m hit-rate bucket reading (fix 55ccb65af on develop 12-09; live since beta.257 2026-12-10 01:28Z)"
 ---
 
 ## Description
