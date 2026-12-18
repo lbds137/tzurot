@@ -24,7 +24,7 @@ describe('attachOwnerTimezones', () => {
       ['persona-1', info('persona-1')],
       ['persona-2', info('persona-2')],
     ]);
-    const owners = new Map<string, string | undefined>([
+    const owners = new Map<string, string>([
       ['persona-1', 'owner-1'],
       ['persona-2', 'owner-2'],
     ]);
@@ -59,7 +59,7 @@ describe('attachOwnerTimezones', () => {
     const findMany = vi.fn();
     const personaMap = new Map<string, ParticipantInfo>([['persona-1', info('persona-1')]]);
 
-    await attachOwnerTimezones(personaMap, new Map([['persona-1', undefined]]), {
+    await attachOwnerTimezones(personaMap, new Map(), {
       user: { findMany },
     } as unknown as PrismaClient);
 
@@ -93,7 +93,7 @@ describe('attachOwnerTimezones', () => {
       ['persona-1', info('persona-1')],
       ['persona-2', info('persona-2')],
     ]);
-    const owners = new Map<string, string | undefined>([
+    const owners = new Map<string, string>([
       ['persona-1', 'owner-1'],
       ['persona-2', 'owner-1'],
     ]);
