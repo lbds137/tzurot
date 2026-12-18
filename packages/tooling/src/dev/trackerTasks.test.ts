@@ -24,6 +24,23 @@ function frontmatter(lines: string[], body = 'Body text.'): string {
   return ['---', ...lines, '---', '', body].join('\n');
 }
 
+// Minimal parsed-task fixture shared by the openTasks and startableTasks
+// describes — they exercise status filtering, so every field but `status` is
+// inert and held identical across blocks.
+function make(id: string, status: string): TrackerTask {
+  return {
+    id,
+    title: id,
+    status,
+    createdDate: '2026-06-01',
+    createdAt: '2026-06-01 00:00',
+    labels: [],
+    priority: 'medium',
+    body: '',
+    file: `tracker/tasks/${id}.md`,
+  };
+}
+
 describe('parseTaskFile', () => {
   it('parses a single-quoted title with doubled-quote escapes', () => {
     const result = parseTaskFile(
@@ -231,18 +248,6 @@ describe('parseTaskFile createdAt', () => {
 });
 
 describe('openTasks', () => {
-  const make = (id: string, status: string): TrackerTask => ({
-    id,
-    title: id,
-    status,
-    createdDate: '2026-06-01',
-    createdAt: '2026-06-01 00:00',
-    labels: [],
-    priority: 'medium',
-    body: '',
-    file: `tracker/tasks/${id}.md`,
-  });
-
   it('filters out Done tasks case-insensitively', () => {
     const open = openTasks([
       make('TASK-1', 'To Do'),
@@ -268,18 +273,6 @@ describe('openTasks', () => {
 });
 
 describe('startableTasks', () => {
-  const make = (id: string, status: string): TrackerTask => ({
-    id,
-    title: id,
-    status,
-    createdDate: '2026-06-01',
-    createdAt: '2026-06-01 00:00',
-    labels: [],
-    priority: 'medium',
-    body: '',
-    file: `tracker/tasks/${id}.md`,
-  });
-
   it('excludes Deferred tasks — parked on a checkable trigger, not startable work', () => {
     const startable = startableTasks([
       make('TASK-1', 'To Do'),

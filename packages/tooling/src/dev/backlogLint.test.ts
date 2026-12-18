@@ -104,6 +104,23 @@ function task(overrides: Partial<TrackerTask> = {}): TrackerTask {
   };
 }
 
+// Triaged like VALID_TASK but parked on Deferred, with no checkable trigger
+// token in the body — an `event:` mention alone never qualifies.
+const DEFERRED_NO_TRIGGER_TASK = [
+  '---',
+  'id: TASK-2',
+  "title: 'A parked task'",
+  'status: Deferred',
+  "created_date: '2026-05-16 00:00'",
+  'labels:',
+  "  - 'area:db'",
+  "  - 'size:S'",
+  'priority: medium',
+  '---',
+  '',
+  'event: whenever someone remembers.',
+].join('\n');
+
 describe('checkDuplicateTaskIds', () => {
   it('passes a tree where every id appears once', () => {
     expect(
@@ -358,6 +375,19 @@ describe('checkTaskTriage', () => {
     expect(checkTaskTriage([task({ status: 'Deferred', labels: ['area:db', 'size:S'] })])).toEqual(
       []
     );
+  });
+
+  it('flags a Deferred task missing a still-required axis — area, size and priority stay required', () => {
+    // The exemption is the state axis ONLY: a parked task is still an open
+    // task that the by-area digest counts and whose priority it keeps, so a
+    // Deferred fixture missing those axes is flagged for them. It must NOT
+    // also be flagged for the state label it is exempt from.
+    const problems = checkTaskTriage([task({ status: 'Deferred', labels: [], priority: '' })]);
+    expect(problems).toHaveLength(3);
+    expect(problems.join('\n')).toContain('no size label');
+    expect(problems.join('\n')).toContain('no area label');
+    expect(problems.join('\n')).toContain("priority '' — must be high | medium | low");
+    expect(problems.join('\n')).not.toContain('state');
   });
 
   it('exempts a Ruled Out task entirely — it has left the pool like Done', () => {
@@ -644,6 +674,25 @@ describe('runBacklogLint', () => {
 
     const out = logSpy.mock.calls.flat().join('\n');
     expect(out).toContain('filename id task-12 does not match frontmatter id TASK-13');
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('fails the run when a Deferred task carries no checkable trigger', async () => {
+    mockFs(
+      {
+        'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
+        'backlog/cold/queue.md': '- **Foo** (`doc-1`)\n',
+      },
+      ['doc-1 - Foo.md'],
+      { 'task-1 - valid.md': VALID_TASK, 'task-2 - parked.md': DEFERRED_NO_TRIGGER_TASK }
+    );
+
+    await runBacklogLint({ rootDir: '/repo', origin: NO_ORIGIN_FILES });
+
+    const out = logSpy.mock.calls.flat().join('\n');
+    expect(out).toContain(
+      'tracker/tasks/task-2 - parked.md: Deferred task has no checkable trigger'
+    );
     expect(process.exitCode).toBe(1);
   });
 
