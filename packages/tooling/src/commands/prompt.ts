@@ -125,7 +125,7 @@ function registerPromptReplay(cli: CAC): void {
       '--variants <file>',
       'run: variants JSON (omitted = doubled base only, a noise-floor run)'
     )
-    .option('--model <id>', 'run: override each turn’s own logged model')
+    .option('--model <model>', 'run: override each turn’s own logged model')
     .option('--repeats <n>', 'run: repeats per variant arm (default 1)')
     .option('--interleave', 'run: (rep, turn) outermost ordering so serving drift hits arms alike')
     .option('--dry-run', 'run: print call count + token estimates per arm, ZERO model calls')
@@ -137,7 +137,7 @@ function registerPromptReplay(cli: CAC): void {
     )
     .option('--patterns <file>', 'score: JSON array of {name, regex} pattern definitions')
     .option('--judge-question <text>', 'score: the one question the blind judge answers per pair')
-    .option('--judge-model <id>', 'score: headless claude model for the judge (default opus)')
+    .option('--judge-model <model>', 'score: headless claude model for the judge (default opus)')
     .option(
       '--judge-base-floor',
       'score: also judge base-vs-base pairs (the judge’s own disagreement floor)'
