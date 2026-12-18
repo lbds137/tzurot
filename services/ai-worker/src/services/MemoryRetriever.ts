@@ -33,6 +33,7 @@ import {
   type PersonaPromptData,
   type PersonaResolver,
 } from '@tzurot/identity';
+import { attachOwnerTimezones } from './participantTimezones.js';
 
 const logger = createLogger('MemoryRetriever');
 
@@ -470,7 +471,9 @@ export class MemoryRetriever {
     const personaMap = new Map<string, ParticipantInfo>();
     // resolvedPersonaId -> owning human, so the persisted guild-info fallback
     // below can key on the person rather than the costume.
-    const ownerByPersonaId = new Map<string, string>();
+    // Value is `string | undefined` because test fixtures may omit the owner;
+    // the timezone pass filters undefined owner ids out the same way.
+    const ownerByPersonaId = new Map<string, string | undefined>();
 
     if (!context.participants || context.participants.length === 0) {
       logger.debug('No participants provided in context');
@@ -579,6 +582,7 @@ export class MemoryRetriever {
       );
     }
 
+    await attachOwnerTimezones(personaMap, ownerByPersonaId, this.prisma);
     await this.applyStoredGuildInfo(personaMap, ownerByPersonaId, context.serverId);
 
     return personaMap;
@@ -600,7 +604,7 @@ export class MemoryRetriever {
    */
   private async applyStoredGuildInfo(
     personaMap: Map<string, ParticipantInfo>,
-    ownerByPersonaId: Map<string, string>,
+    ownerByPersonaId: Map<string, string | undefined>,
     guildId: string | undefined
   ): Promise<void> {
     if (guildId === undefined || guildId === '') {

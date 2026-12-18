@@ -56,7 +56,9 @@ export async function dryRunDigestForPair(
     pair: {
       personaName: promptInput.personaLabel,
       personalityName: promptInput.characterLabel,
-      ownerTimezone: pair.ownerTimezone,
+      // The report prints the zone the window was actually built in — the
+      // same null->UTC default the generation context applied.
+      ownerTimezone: pair.ownerTimezone ?? 'UTC',
     },
     window: {
       rowCount: windowInput.sourceRowCount,

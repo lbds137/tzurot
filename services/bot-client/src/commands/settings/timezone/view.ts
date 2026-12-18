@@ -40,8 +40,10 @@ export async function handleTimezoneView(context: DeferredCommandContext): Promi
     const data = result.data;
 
     // Known zones render '<label> - <offset>'; an unlisted zone falls back to
-    // its raw IANA value, as before.
-    const displayName = timezoneDisplayName(data.timezone);
+    // its raw IANA value, as before. Never-set renders the setting's absence
+    // ("Not set") — the display half of the ruling; the functional half (the
+    // Current Time readout) defaults null to UTC.
+    const displayName = data.timezone === null ? 'Not set' : timezoneDisplayName(data.timezone);
 
     const description =
       data.isDefault === true
@@ -51,7 +53,7 @@ export async function handleTimezoneView(context: DeferredCommandContext): Promi
     const embed = createInfoEmbed('⏰ Your Timezone', description)
       .addFields({
         name: 'Current Time',
-        value: getCurrentTimeInTimezone(data.timezone),
+        value: getCurrentTimeInTimezone(data.timezone ?? 'UTC'),
         inline: false,
       })
       .setTimestamp();

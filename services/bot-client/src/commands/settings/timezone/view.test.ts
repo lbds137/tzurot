@@ -119,6 +119,43 @@ describe('handleTimezoneView', () => {
     });
   });
 
+  describe('never-set timezone (null)', () => {
+    beforeEach(() => {
+      stub.getTimezone.mockResolvedValue(
+        makeOk(mockGetTimezoneResponse({ timezone: null, isDefault: true }))
+      );
+    });
+
+    it('renders Not set — the setting’s absence, not a UTC guess', async () => {
+      await handleTimezoneView(createMockContext());
+
+      expect(mockEditReply).toHaveBeenCalledWith({
+        embeds: [
+          expect.objectContaining({
+            data: expect.objectContaining({
+              description: expect.stringContaining('**Not set**'),
+            }),
+          }),
+        ],
+      });
+    });
+
+    it('still shows the current time, defaulted to UTC (the functional half)', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-07-15T12:00:00Z'));
+      try {
+        await handleTimezoneView(createMockContext());
+
+        const embed = mockEditReply.mock.calls[0]?.[0]?.embeds?.[0];
+        const field = embed?.data?.fields?.[0];
+        expect(field?.name).toBe('Current Time');
+        expect(field?.value).toContain('12:00');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   describe('rendered display name', () => {
     // The offset is derived from the current instant, so pin it mid-July,
     // months from any DST transition.

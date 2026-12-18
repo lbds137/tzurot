@@ -520,7 +520,7 @@ describe('ParticipantFormatter', () => {
         expect(result).toContain('<pronouns>she/her &amp; they/them</pronouns>');
       });
 
-      it('should order elements correctly: name, pronouns, guild_info, about', () => {
+      it('should order elements correctly: name, pronouns, timezone, guild_info, about', () => {
         const participants = new Map<string, ParticipantInfo>([
           [
             'persona-1',
@@ -528,6 +528,7 @@ describe('ParticipantFormatter', () => {
               personaName: 'Lila',
               preferredName: 'Lila',
               pronouns: 'she/her',
+              timezone: 'Europe/Lisbon',
               content: 'A developer',
               isActive: true,
               personaId: 'persona-1',
@@ -542,12 +543,75 @@ describe('ParticipantFormatter', () => {
 
         const nameIndex = result.indexOf('<name>Lila</name>');
         const pronounsIndex = result.indexOf('<pronouns>she/her</pronouns>');
+        const timezoneIndex = result.indexOf('<timezone>Europe/Lisbon</timezone>');
         const guildInfoIndex = result.indexOf('<guild_info');
         const aboutIndex = result.indexOf('<about');
 
         expect(nameIndex).toBeLessThan(pronounsIndex);
-        expect(pronounsIndex).toBeLessThan(guildInfoIndex);
+        expect(pronounsIndex).toBeLessThan(timezoneIndex);
+        expect(timezoneIndex).toBeLessThan(guildInfoIndex);
         expect(guildInfoIndex).toBeLessThan(aboutIndex);
+      });
+    });
+
+    describe('timezone', () => {
+      it('should include the timezone element when the participant set one', () => {
+        const participants = new Map<string, ParticipantInfo>([
+          [
+            'persona-1',
+            {
+              personaName: 'Lila',
+              content: 'A developer',
+              isActive: true,
+              personaId: 'persona-1',
+              timezone: 'Europe/Lisbon',
+            },
+          ],
+        ]);
+
+        const result = formatParticipantsContext(participants, 'Lilith');
+
+        // Raw stored IANA name, no formatting.
+        expect(result).toContain('<timezone>Europe/Lisbon</timezone>');
+      });
+
+      it('should not include a timezone element when it is undefined (no guess, no UTC fallback)', () => {
+        const participants = new Map<string, ParticipantInfo>([
+          [
+            'persona-1',
+            {
+              personaName: 'Alice',
+              content: 'A developer',
+              isActive: true,
+              personaId: 'persona-1',
+              // timezone not set
+            },
+          ],
+        ]);
+
+        const result = formatParticipantsContext(participants, 'Lilith');
+
+        expect(result).not.toContain('<timezone>');
+        expect(result).not.toContain('UTC');
+      });
+
+      it('should escape special characters in the timezone value', () => {
+        const participants = new Map<string, ParticipantInfo>([
+          [
+            'persona-1',
+            {
+              personaName: 'Alice',
+              content: 'A developer',
+              isActive: true,
+              personaId: 'persona-1',
+              timezone: 'Etc/GMT+5 & <offset>',
+            },
+          ],
+        ]);
+
+        const result = formatParticipantsContext(participants, 'Lilith');
+
+        expect(result).toContain('<timezone>Etc/GMT+5 &amp; &lt;offset&gt;</timezone>');
       });
     });
 

@@ -135,7 +135,23 @@ describe('/user/timezone routes', () => {
       );
     });
 
-    it('should return isDefault=true for UTC timezone', async () => {
+    it('should return isDefault=true for a null timezone (never set is the default state)', async () => {
+      mockPrisma.user.findUnique.mockResolvedValueOnce({ timezone: null });
+
+      const handler = makeHandler('get');
+      const { req, res } = createMockReqRes();
+
+      await handler(req, res);
+
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          timezone: null,
+          isDefault: true,
+        })
+      );
+    });
+
+    it('should return isDefault=false for an explicitly-set UTC timezone (distinguishable from never-set)', async () => {
       mockPrisma.user.findUnique.mockResolvedValueOnce({ timezone: 'UTC' });
 
       const handler = makeHandler('get');
@@ -146,7 +162,7 @@ describe('/user/timezone routes', () => {
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
           timezone: 'UTC',
-          isDefault: true,
+          isDefault: false,
         })
       );
     });
