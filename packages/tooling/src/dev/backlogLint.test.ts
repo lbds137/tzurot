@@ -354,6 +354,16 @@ describe('checkTaskTriage', () => {
     expect(checkTaskTriage([task({ status: 'Done', labels: [], priority: '' })])).toEqual([]);
   });
 
+  it('exempts a Deferred task from the state axis — parked work sits outside drain selection', () => {
+    expect(checkTaskTriage([task({ status: 'Deferred', labels: ['area:db', 'size:S'] })])).toEqual(
+      []
+    );
+  });
+
+  it('exempts a Ruled Out task entirely — it has left the pool like Done', () => {
+    expect(checkTaskTriage([task({ status: 'Ruled Out', labels: [], priority: '' })])).toEqual([]);
+  });
+
   it('flags an open task with no state label', () => {
     const [problem] = checkTaskTriage([task({ labels: ['area:db', 'size:S'] })]);
     expect(problem).toBe(

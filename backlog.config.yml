@@ -1,6 +1,6 @@
 project_name: 'tzurot'
 default_status: 'To Do'
-statuses: ['To Do', 'In Progress', 'Done']
+statuses: ['To Do', 'In Progress', 'Deferred', 'Ruled Out', 'Done']
 labels: []
 date_format: yyyy-mm-dd
 max_column_width: 20

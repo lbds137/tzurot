@@ -140,6 +140,34 @@ describe('runBacklogDigest', () => {
     expect(out).not.toContain('TASK-2');
   });
 
+  it('counts a Deferred task in the header and excludes it from the itemized surfaces', async () => {
+    mockStore([
+      { id: 'TASK-1', date: '2026-01-01', labels: ['area:db'] },
+      { id: 'TASK-2', date: '2026-02-01', labels: ['area:db'], status: 'Deferred' },
+    ]);
+
+    await runBacklogDigest({ rootDir: '/repo' });
+
+    const out = logSpy.mock.calls.flat().join('\n');
+    expect(out).toContain('2 open tasks (1 deferred)');
+    // By-area counts only the startable task, even though both carry the label
+    expect(out).toContain('- db: 1');
+    expect(out).toContain('- 2026-01-01  TASK-1');
+    expect(out).not.toContain('TASK-2');
+  });
+
+  it('pairs the in-progress and deferred counts in the header when both are present', async () => {
+    mockStore([
+      { id: 'TASK-1', date: '2026-01-01', status: 'In Progress' },
+      { id: 'TASK-2', date: '2026-02-01', status: 'Deferred' },
+    ]);
+
+    await runBacklogDigest({ rootDir: '/repo' });
+
+    const out = logSpy.mock.calls.flat().join('\n');
+    expect(out).toContain('2 open tasks (1 in progress, 1 deferred)');
+  });
+
   it('surfaces store problems without failing (the lint owns gating)', async () => {
     vi.mocked(existsSync).mockReturnValue(false);
     process.exitCode = undefined;
