@@ -81,15 +81,19 @@ export function collectTagNames(messages: ReplayMessage[]): string[] {
 }
 
 /** `replace-in-section`: replace EVERY occurrence of `find` inside the
- * section's span only — the rest of the system message stays byte-identical. */
-export function applyReplaceInSection(
+ * section's span only — the rest of the system message stays byte-identical.
+ * The offset-aware core: `offset` is the DELTA-TRANSLATED span start (a prior
+ * length-changing edit shifts it); returns the new span length — the caller's
+ * delta contribution. */
+function applyReplaceInSectionAt(
   messages: ReplayMessage[],
   sections: ReplaySection[] | undefined,
-  edit: Extract<VariantEdit, { kind: 'replace-in-section' }>
-): void {
+  edit: Extract<VariantEdit, { kind: 'replace-in-section' }>,
+  offset: number,
+  chars: number
+): number {
   const sys = messages[systemMessageIndex(messages)];
-  const section = resolveSection(requireSections(sections), edit.section);
-  const span = sys.content.slice(section.offset, section.offset + section.chars);
+  const span = sys.content.slice(offset, offset + chars);
   if (!span.includes(edit.find)) {
     throw new VariantApplyError('replace-in-section', {
       missingTarget: `find substring "${edit.find}" not present in section "${edit.section}"`,
@@ -97,24 +101,21 @@ export function applyReplaceInSection(
     });
   }
   const replaced = span.split(edit.find).join(edit.replacement);
-  sys.content =
-    sys.content.slice(0, section.offset) +
-    replaced +
-    sys.content.slice(section.offset + section.chars);
+  sys.content = sys.content.slice(0, offset) + replaced + sys.content.slice(offset + chars);
+  return replaced.length;
 }
 
-/** `replace-section`: rewrite the whole section span with `text`. */
-export function applyReplaceSection(
+/** `replace-section`: rewrite the whole section span with `text`; returns the
+ * new span length. */
+function applyReplaceSectionAt(
   messages: ReplayMessage[],
-  sections: ReplaySection[] | undefined,
-  edit: Extract<VariantEdit, { kind: 'replace-section' }>
-): void {
+  edit: Extract<VariantEdit, { kind: 'replace-section' }>,
+  offset: number,
+  chars: number
+): number {
   const sys = messages[systemMessageIndex(messages)];
-  const section = resolveSection(requireSections(sections), edit.section);
-  sys.content =
-    sys.content.slice(0, section.offset) +
-    edit.text +
-    sys.content.slice(section.offset + section.chars);
+  sys.content = sys.content.slice(0, offset) + edit.text + sys.content.slice(offset + chars);
+  return edit.text.length;
 }
 
 /** `append-system`: append a block to the system message's content, separated
@@ -149,11 +150,30 @@ export function applyAppendAfterHistory(
   last.content = `${last.content}\n\n${edit.text}`;
 }
 
-/** `remove-block`: delete every `<tag ...>...</tag>` span across all messages. */
+/** `remove-block`: delete every `<tag ...>...</tag>` span across all messages.
+ * The tag is interpolated into a RegExp, so it must first match the same
+ * `[a-z][a-z0-9_-]*` shape `collectTagNames` recognizes — no metacharacter
+ * reaches the pattern. */
+/** The tag-name shape `remove-block` accepts (what `collectTagNames` recognizes
+ * too) — the tag is interpolated into a match RegExp, so no metacharacter may
+ * reach it. */
+const TAG_NAME_SHAPE = '[a-z][a-z0-9_-]*';
+
+/** The edit kind applyRemoveBlock handles — single-sourced so the Extract type, both failure throws and the apply switch share one literal. */
+const REMOVE_BLOCK_KIND = 'remove-block' as const;
+
 export function applyRemoveBlock(
   messages: ReplayMessage[],
-  edit: Extract<VariantEdit, { kind: 'remove-block' }>
+  edit: Extract<VariantEdit, { kind: typeof REMOVE_BLOCK_KIND }>
 ): void {
+  if (!/^[a-z][a-z0-9_-]*$/.test(edit.tag)) {
+    throw new VariantApplyError(REMOVE_BLOCK_KIND, {
+      missingTarget:
+        `tag "${edit.tag}" is not a valid tag name — it must match ` +
+        `${TAG_NAME_SHAPE} (it is built into a match RegExp, so "/" "." "$" and friends are rejected)`,
+      available: `tags present: ${collectTagNames(messages).join(', ') || '(none)'}`,
+    });
+  }
   const re = new RegExp(`<${edit.tag}(\\s[^>]*)?>[\\s\\S]*?<\\/${edit.tag}>`, 'g');
   let removed = 0;
   for (const message of messages) {
@@ -164,15 +184,26 @@ export function applyRemoveBlock(
     message.content = next;
   }
   if (removed === 0) {
-    throw new VariantApplyError('remove-block', {
+    throw new VariantApplyError(REMOVE_BLOCK_KIND, {
       missingTarget: `no <${edit.tag}>...</${edit.tag}> block in any message`,
       available: `tags present: ${collectTagNames(messages).join(', ') || '(none)'}`,
     });
   }
 }
 
+/** The section-span edits, whose stored offsets are absolute in the ORIGINAL
+ * system message. */
+type SectionEdit = Extract<VariantEdit, { kind: 'replace-in-section' | 'replace-section' }>;
+
 /** Apply one variant to a turn, returning the mutated DEEP CLONE. Throws
- * VariantApplyError with the missing target + available alternatives. */
+ * VariantApplyError with the missing target + available alternatives.
+ *
+ * Section edits apply FIRST, in ascending stored-offset order with a running
+ * delta: the stored offsets are absolute in the ORIGINAL system message, so a
+ * length-changing edit must translate every later section's offset before it
+ * is used — otherwise a later edit silently hits the wrong span. The remaining
+ * edits (append/remove — content-matched, not offset-addressed) follow in file
+ * order. */
 export function applyVariantToTurn(turn: SavedTurn, variant: Variant): ReplayMessage[] {
   const assembled = turn.data.assembledPrompt;
   if (assembled?.messages === undefined || assembled.messages.length === 0) {
@@ -183,21 +214,36 @@ export function applyVariantToTurn(turn: SavedTurn, variant: Variant): ReplayMes
   }
   const messages: ReplayMessage[] = structuredClone(assembled.messages);
   const sections = assembled.systemPromptSections;
+  const sectionEdits: { edit: SectionEdit; offset: number; chars: number }[] = [];
+  const otherEdits: VariantEdit[] = [];
   for (const edit of variant.edits) {
+    if (edit.kind === 'replace-in-section' || edit.kind === 'replace-section') {
+      const section = resolveSection(requireSections(sections), edit.section);
+      sectionEdits.push({ edit, offset: section.offset, chars: section.chars });
+    } else {
+      otherEdits.push(edit);
+    }
+  }
+  // Stable sort: edits on the same section keep their file order.
+  sectionEdits.sort((a, b) => a.offset - b.offset);
+  let delta = 0;
+  for (const { edit, offset, chars } of sectionEdits) {
+    const effectiveOffset = offset + delta;
+    const newSpanLength =
+      edit.kind === 'replace-section'
+        ? applyReplaceSectionAt(messages, edit, effectiveOffset, chars)
+        : applyReplaceInSectionAt(messages, sections, edit, effectiveOffset, chars);
+    delta += newSpanLength - chars;
+  }
+  for (const edit of otherEdits) {
     switch (edit.kind) {
-      case 'replace-in-section':
-        applyReplaceInSection(messages, sections, edit);
-        break;
-      case 'replace-section':
-        applyReplaceSection(messages, sections, edit);
-        break;
       case 'append-system':
         applyAppendSystem(messages, edit);
         break;
       case 'append-after-history':
         applyAppendAfterHistory(messages, edit);
         break;
-      case 'remove-block':
+      case REMOVE_BLOCK_KIND:
         applyRemoveBlock(messages, edit);
         break;
     }
@@ -210,6 +256,38 @@ export interface PreflightIssue {
   turnId: string;
   variantName: string;
   message: string;
+}
+
+/** The `--label` charset shape (runner.ts's `runDirFor` enforces it on
+ * --label). Arm file names derive from variant names, so the same shape
+ * guards them — it rejects `/`, whitespace and, with the `..` check below,
+ * traversal-ish names. */
+export const NAME_SAFE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/** A variant name must survive its trip into an arm file name. */
+export function assertValidVariantName(name: string): void {
+  if (!NAME_SAFE_PATTERN.test(name) || name.includes('..')) {
+    throw new UsageError(
+      `variant name "${name}" must match [A-Za-z0-9][A-Za-z0-9._-]* with no ".." — ` +
+        'arm file names derive from it, so "/", ".." and whitespace are rejected.'
+    );
+  }
+}
+
+/** Every variant name valid AND distinct — duplicate names would collide on
+ * one arm file and double-judge the same arm. */
+export function assertValidVariantNames(variants: Variant[]): void {
+  const seen = new Set<string>();
+  for (const variant of variants) {
+    assertValidVariantName(variant.name);
+    if (seen.has(variant.name)) {
+      throw new UsageError(
+        `duplicate variant name "${variant.name}" — two variants with one name would ` +
+          'write the same arm file and judge the same arm twice. Rename one.'
+      );
+    }
+    seen.add(variant.name);
+  }
 }
 
 /** Reserved variant name: arm `variant:base-floor` would produce judgment keys
@@ -225,6 +303,7 @@ function issueMessage(error: unknown): string {
  * Applies each variant to a throwaway clone per turn and collects every
  * failure — the caller prints them all and exits without replaying. */
 export function preflightVariants(turns: SavedTurn[], variants: Variant[]): PreflightIssue[] {
+  assertValidVariantNames(variants);
   const reserved = variants.find(v => v.name === RESERVED_VARIANT_NAME);
   if (reserved !== undefined) {
     throw new UsageError(
