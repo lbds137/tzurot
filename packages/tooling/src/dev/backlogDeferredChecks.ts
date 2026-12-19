@@ -5,13 +5,17 @@
  * work starts when the trigger fires, not when someone picks it. Two things
  * keep a parked task honest, both enforced here over the open pool:
  *
- *  - A Deferred task carries a CHECKABLE trigger token in its body — an
- *    `after:YYYY-MM-DD` date or an `upstream:OWNER/REPO#N closed` reference.
- *    An `event:` token alone never qualifies: "when X happens" with no
- *    observable token is how a parked task silently stops being work. The
- *    drain surface for parked tasks is `pnpm tracker task list -s Deferred
- *    --plain`, which only reaches a human if the trigger tells them when to
- *    look.
+ *  - A Deferred task carries a CHECKABLE trigger token in its body — a real
+ *    `after:YYYY-MM-DD` calendar date (validated via `dayNumber`) or an
+ *    `upstream:OWNER/REPO#N closed` reference. An `event:` token alone never
+ *    qualifies: "when X happens" with no observable token is how a parked task
+ *    silently stops being work. Impossible `after:` dates (e.g. non-existent
+ *    month or day rollovers) are flagged by `checkDeferredTasks`, and
+ *    `firedAfterTriggers` surfaces open Deferred tasks whose valid `after:`
+ *    date is strictly earlier than today so the digest header (`backlogDigest.ts`)
+ *    flags past-due parked work alongside the deferred count. The drain surface
+ *    for parked tasks is `pnpm tracker task list -s Deferred --plain`, which
+ *    only reaches a human if the trigger tells them when to look.
  *
  *  - A Deferred task carries NO `state:*` label except `state:owner`: the
  *    residue check covers `state:ready|observable|dependent`, while
@@ -31,20 +35,15 @@
  * follow-up references, not to this status.
  */
 
+import { OWNER_STATE_LABEL } from './backlogOwnerQueue.js';
+import { dayNumber } from './cadence.js';
 import { openTasks, type TrackerTask } from './trackerTasks.js';
 
-/** The label prefix the state axis uses — startable tasks only. */
-const STATE_LABEL_PREFIX = 'state:';
+/** The label prefix of the state axis. */
+export const STATE_LABEL_PREFIX = 'state:';
 
-/**
- * The one `state:*` label a Deferred task may keep: the digest's Owner queue
- * self-filters on it (see `backlogDigest.ts`), so a parked task that still
- * owes the owner a decision keeps it.
- */
-const OWNER_STATE_LABEL = 'state:owner';
-
-/** A dated trigger token: an `after:YYYY-MM-DD` date. */
-const AFTER_TRIGGER_PATTERN = /\bafter:\d{4}-\d{2}-\d{2}\b/;
+/** A dated trigger token: an `after:YYYY-MM-DD` date. Global for `matchAll`. */
+const AFTER_TRIGGER_PATTERN = /\bafter:(\d{4}-\d{2}-\d{2})\b/g;
 
 /**
  * An upstream-issue-closed trigger token, e.g. `upstream:foo/bar#123 closed`.
@@ -55,10 +54,52 @@ const AFTER_TRIGGER_PATTERN = /\bafter:\d{4}-\d{2}-\d{2}\b/;
 const UPSTREAM_TRIGGER_PATTERN = /\bupstream:[^\s/]+\/[^\s#]+#\d+\s+closed\b/;
 
 /**
- * Structural problems on open Deferred tasks: a missing checkable trigger, and
- * a `state:*` label that has no job on a parked task. The trigger token is read
- * from the task body (the `## Description` section lives inside it), the same
- * surface `parseOwnerLines` reads its lines from.
+ * Extract unique `after:YYYY-MM-DD` date strings from a task body, partitioned
+ * into real calendar dates (`valid`) and impossible ones (`invalid`), preserving
+ * first-seen order.
+ */
+function extractAfterTriggerDates(body: string): { valid: string[]; invalid: string[] } {
+  const valid = new Set<string>();
+  const invalid = new Set<string>();
+  for (const match of body.matchAll(AFTER_TRIGGER_PATTERN)) {
+    const date = match[1];
+    if (dayNumber(date) !== null) {
+      valid.add(date);
+    } else {
+      invalid.add(date);
+    }
+  }
+  return { valid: [...valid], invalid: [...invalid] };
+}
+
+/**
+ * Open Deferred tasks carrying at least one valid `after:YYYY-MM-DD` trigger
+ * date strictly earlier than `today`. Each matching task appears once even when
+ * its body carries multiple past dates; invalid dates are ignored, and an
+ * invalid `today` yields `[]`.
+ */
+export function firedAfterTriggers(tasks: TrackerTask[], today: string): TrackerTask[] {
+  const todayDay = dayNumber(today);
+  if (todayDay === null) {
+    return [];
+  }
+  return openTasks(tasks).filter(task => {
+    if (task.status.toLowerCase() !== 'deferred') {
+      return false;
+    }
+    return extractAfterTriggerDates(task.body).valid.some(date => {
+      const day = dayNumber(date);
+      return day !== null && day < todayDay;
+    });
+  });
+}
+
+/**
+ * Structural problems on open Deferred tasks: a `state:*` label that has no job
+ * on a parked task (`state:owner` exempt), an invalid `after:` calendar date,
+ * or a missing checkable trigger. Trigger tokens are read from the task body
+ * (the `## Description` section lives inside it), the same surface
+ * `parseOwnerLines` reads its lines from.
  */
 export function checkDeferredTasks(tasks: TrackerTask[]): string[] {
   const problems: string[] = [];
@@ -75,7 +116,15 @@ export function checkDeferredTasks(tasks: TrackerTask[]): string[] {
           'the state vocabulary must not overlap the Deferred status'
       );
     }
-    if (!AFTER_TRIGGER_PATTERN.test(task.body) && !UPSTREAM_TRIGGER_PATTERN.test(task.body)) {
+    const { valid, invalid } = extractAfterTriggerDates(task.body);
+    for (const date of invalid) {
+      problems.push(
+        `${task.file}: Deferred task carries invalid after: date 'after:${date}' — ` +
+          'must be a real YYYY-MM-DD calendar date'
+      );
+    }
+    const hasValidTrigger = valid.length > 0 || UPSTREAM_TRIGGER_PATTERN.test(task.body);
+    if (!hasValidTrigger && invalid.length === 0) {
       problems.push(
         `${task.file}: Deferred task has no checkable trigger — add 'after:YYYY-MM-DD' or ` +
           `'upstream:OWNER/REPO#N closed' (event: alone never qualifies)`
