@@ -1,0 +1,22 @@
+---
+id: TASK-1788
+title: Dedup duplicate fact rows from the 12-18 WS6/WS2 window collision
+status: To Do
+assignee: []
+created_date: '2026-12-19T05:27:58Z'
+labels:
+  - area:db
+  - size:S
+  - state:owner
+dependencies: []
+priority: medium
+ordinal: 1751000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Why: prod memory_facts carries two extraction passes for 6 episodes after the stale WS6 window d0c186f4 completed 21:13 EST 12-18 over already-cited episodes: d017883f (12 rows), d1f5de77 (15), a6cd4d4d (15), 9a6e4563 (17), 439d22de (17), 6677dcf2 (18) - single-pass baseline is ~8-10. Confirmed read-only (ws2-dupfacts-check probe, 12-19).
+Owner question: authorize deleting the duplicate fact rows (keep the first pass per episode)?
+Recommendation: yes - delete rows citing those 6 episodes whose created_at falls in the second pass, after showing her a dry-run count; needs her explicit word (wait-for-retention ruling).
+<!-- SECTION:DESCRIPTION:END -->
