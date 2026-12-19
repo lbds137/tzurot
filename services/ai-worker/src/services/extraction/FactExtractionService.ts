@@ -6,12 +6,13 @@
  * episodes are grouped by personaId and each group gets its own scope-correct
  * extraction call.
  *
- * Failure posture is fail-to-skip at every stage: a budget denial, a
- * malformed model response, or an embedding error writes NOTHING for that
- * group and never throws upward in a way that would spuriously retry a
- * half-written batch — fact writes are per-fact transactional and
- * content-hash idempotent, so a BullMQ retry of a partially-completed job is
- * safe (already-written facts no-op on conflict).
+ * Failure posture: a budget denial, permanent model error, or malformed model
+ * response writes NOTHING and leaves `memories.facts_extracted_at` NULL so a
+ * later backfill can retry. Valid extractions (including zero-result runs)
+ * commit all facts, supersessions, and `memories.facts_extracted_at` in ONE
+ * transaction — any mid-write failure or process kill rolls back cleanly and
+ * leaves episodes unmarked for retry, while already-completed groups skip
+ * before calling the model.
  */
 
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
@@ -36,6 +37,7 @@ import {
   type FactStore,
   type FactForContext,
   type NewFact,
+  type PreparedFact,
 } from './FactStore.js';
 import {
   buildExtractionPrompt,
@@ -171,21 +173,34 @@ export class FactExtractionService {
   }
 
   /** Process one extraction batch. Returns the number of facts written. */
-  async processBatch(job: FactExtractionJobData): Promise<number> {
+  async processBatch(job: FactExtractionJobData, bullmqJobId?: string): Promise<number> {
+    const forceReextract = job.forceReextract === true;
     const episodes = await this.prisma.memory.findMany({
       where: {
         id: { in: job.sourceMemoryIds },
         personalityId: job.personalityId,
         visibility: 'normal',
+        // Skip already-extracted episodes BEFORE budget consumption and model
+        // calls unless this job is an explicit deliberate re-extraction.
+        ...(forceReextract ? {} : { factsExtractedAt: null }),
       },
       select: { id: true, content: true, personaId: true, isFiction: true, createdAt: true },
       orderBy: { createdAt: 'asc' },
       take: 100,
     });
     if (episodes.length === 0) {
-      logger.info({ jobId: job.windowStart }, 'No live episodes in batch — nothing to extract');
+      logger.info(
+        { jobId: bullmqJobId ?? job.windowStart, forceReextract },
+        'No unextracted live episodes in batch — nothing to extract'
+      );
       return 0;
     }
+
+    const extractionJobId =
+      bullmqJobId ??
+      generateFactExtractionJobUuid(job.channelId, job.personalityId, job.sourceMemoryIds, {
+        forceReextract,
+      });
 
     // Group by persona: fact scope is (personality, persona), and a channel
     // batch can interleave multiple users. isFiction is pinned from the
@@ -216,7 +231,7 @@ export class FactExtractionService {
     const pending = [...groups.values()];
     for (let i = 0; i < pending.length; i++) {
       try {
-        written += await this.processGroup(job, pending[i]);
+        written += await this.processGroup(job, pending[i], extractionJobId);
       } catch (error) {
         if (error instanceof ExtractionProviderBusyError) {
           // Provider busy: stop immediately (it's busy for the remaining
@@ -232,9 +247,14 @@ export class FactExtractionService {
     return written;
   }
 
-  /** Extract one persona-scoped group. Fail-to-skip: errors write nothing. */
-  private async processGroup(job: FactExtractionJobData, group: EpisodeGroup): Promise<number> {
+  /** Extract one persona-scoped group and commit facts + done stamps atomically. */
+  private async processGroup(
+    job: FactExtractionJobData,
+    group: EpisodeGroup,
+    extractionJobId: string
+  ): Promise<number> {
     const scope = { personalityId: job.personalityId, personaId: group.personaId };
+    const forceReextract = job.forceReextract === true;
 
     // Cost tripwire FIRST — every extracted group costs a model call whether
     // or not the facts are read back into prompts. Owner-initiated
@@ -247,11 +267,20 @@ export class FactExtractionService {
       }
     }
 
-    const knownFacts = await this.factStore.getRecentActiveFacts(
-      job.personalityId,
-      group.personaId,
-      SUPERSESSION_CONTEXT_TOKEN_BUDGET
-    );
+    const excludeSourceIds = forceReextract ? group.ids : undefined;
+    const knownFacts =
+      excludeSourceIds === undefined
+        ? await this.factStore.getRecentActiveFacts(
+            job.personalityId,
+            group.personaId,
+            SUPERSESSION_CONTEXT_TOKEN_BUDGET
+          )
+        : await this.factStore.getRecentActiveFacts(
+            job.personalityId,
+            group.personaId,
+            SUPERSESSION_CONTEXT_TOKEN_BUDGET,
+            excludeSourceIds
+          );
 
     const prompt = buildExtractionPrompt(group.texts, knownFacts, group.isFiction);
 
@@ -263,7 +292,7 @@ export class FactExtractionService {
       // BUSY, not broken: propagate so the worker delays the whole batch —
       // facts aren't time-sensitive, and extraction never downgrades to a
       // fallback provider (owner directive). Permanent shapes keep
-      // fail-to-skip.
+      // fail-to-skip (and leave facts_extracted_at NULL).
       const category = parseApiError(error).category;
       // The category form is used because this catch receives no RetryError and the category is already parsed; if this path is ever wrapped in withRetry, switch to warnRoutingExhaustedForError.
       warnRoutingExhaustedIfNeeded(category, getSystemSetting('extractionModel'));
@@ -287,27 +316,39 @@ export class FactExtractionService {
     // throws above, before any row) so a delayed-and-requeued batch can't
     // double-count. Parse failures DO log usage — the tokens were spent.
     await this.logExtractionUsage(group.personaId, modelResult, scope);
-    if (parsed === null || parsed.length === 0) {
-      return 0;
+    if (parsed === null) {
+      return 0; // unparseable / schema-invalid: do NOT mark episodes done
     }
 
-    let written = 0;
+    // Prepare all embeddings and supersession targets BEFORE opening the DB
+    // transaction; any embedding or lookup error aborts before committing so
+    // neither partial facts nor facts_extracted_at stamps land.
+    const prepared: PreparedFact[] = [];
     for (const fact of parsed) {
-      try {
-        await this.writeExtractedFact(job, group, knownFacts, fact);
-        written += 1;
-      } catch (error) {
-        logger.warn(
-          { err: error, ...scope, statementLength: fact.statement.length },
-          'Fact write failed — skipping fact'
-        );
-      }
+      prepared.push(await this.prepareExtractedFact(job, group, knownFacts, fact, extractionJobId));
     }
+
+    // Zero-result extractions (`parsed.length === 0`) still commit with
+    // `facts: []` so `memories.facts_extracted_at` is stamped and future
+    // backfills do not re-run them.
+    const { writtenCount } = await this.factStore.commitExtractionGroup({
+      personalityId: job.personalityId,
+      personaId: group.personaId,
+      memoryIds: group.ids,
+      facts: prepared,
+      forceReextract,
+    });
+
     logger.info(
-      { ...scope, extracted: parsed.length, written, knownFactCount: knownFacts.length },
+      {
+        ...scope,
+        extracted: parsed.length,
+        written: writtenCount,
+        knownFactCount: knownFacts.length,
+      },
       'Extraction group complete'
     );
-    return written;
+    return writtenCount;
   }
 
   /**
@@ -385,14 +426,16 @@ export class FactExtractionService {
 
   /**
    * Resolve supersession targets (LLM index + always-on similarity fallback)
-   * and write the fact transactionally.
+   * and precompute the embedding before the group commit transaction opens.
    */
-  private async writeExtractedFact(
+  private async prepareExtractedFact(
     job: FactExtractionJobData,
     group: EpisodeGroup,
     knownFacts: FactForContext[],
-    fact: ExtractedFact
-  ): Promise<void> {
+    fact: ExtractedFact,
+    extractionJobId: string
+  ): Promise<PreparedFact> {
+    const excludeSourceIds = job.forceReextract === true ? group.ids : undefined;
     const supersededIds = new Set<string>();
 
     // LLM-named target: index into the injected list, bounds-checked (an
@@ -417,19 +460,20 @@ export class FactExtractionService {
       isFiction: group.isFiction,
       sourceMemoryIds: group.ids,
       validFrom: group.newestSourceAt,
-      extractionJobId: generateFactExtractionJobUuid(
-        job.channelId,
-        job.personalityId,
-        job.windowStart
-      ),
+      extractionJobId,
     };
 
     const embedding = await this.factStore.embedStatement(fact.statement);
-    const candidates = await this.factStore.findSimilarActiveFacts(
-      embedding,
-      job.personalityId,
-      group.personaId
-    );
+    const candidates =
+      excludeSourceIds === undefined
+        ? await this.factStore.findSimilarActiveFacts(embedding, job.personalityId, group.personaId)
+        : await this.factStore.findSimilarActiveFacts(
+            embedding,
+            job.personalityId,
+            group.personaId,
+            5,
+            excludeSourceIds
+          );
     for (const candidate of candidates) {
       if (supersededIds.has(candidate.id) || isProtectedFromAutoSupersession(candidate)) {
         continue;
@@ -443,7 +487,7 @@ export class FactExtractionService {
       supersededIds.add(candidate.id);
     }
 
-    await this.factStore.writeFactWithSupersessions(newFact, [...supersededIds], embedding);
+    return { fact: newFact, supersededIds: [...supersededIds], embedding };
   }
 }
 
