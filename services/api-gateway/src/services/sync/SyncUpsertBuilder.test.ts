@@ -258,7 +258,7 @@ describe('keepNonNullColumns — preserve existing non-null value on conflict', 
 
   it('uses COALESCE in DO UPDATE SET for listed columns and EXCLUDED for unlisted columns', async () => {
     const memoriesConfig: TableSyncConfig = SYNC_CONFIG.memories;
-    expect(memoriesConfig.keepNonNullColumns).toEqual(['thinking_content']);
+    expect(memoriesConfig.keepNonNullColumns).toEqual(['thinking_content', 'facts_extracted_at']);
 
     const { client, queries } = capturingClient();
     await upsertRow({
@@ -268,6 +268,7 @@ describe('keepNonNullColumns — preserve existing non-null value on conflict', 
         id: 'x',
         content: 'updated memory text',
         thinking_content: null,
+        facts_extracted_at: null,
       },
       pkField: memoriesConfig.pk,
       uuidColumns: memoriesConfig.uuidColumns,
@@ -280,6 +281,9 @@ describe('keepNonNullColumns — preserve existing non-null value on conflict', 
     const [, updateSetSection] = queries[0].split('DO UPDATE SET');
     expect(updateSetSection).toContain(
       '"thinking_content" = COALESCE(EXCLUDED."thinking_content", "memories"."thinking_content")'
+    );
+    expect(updateSetSection).toContain(
+      '"facts_extracted_at" = COALESCE(EXCLUDED."facts_extracted_at", "memories"."facts_extracted_at")'
     );
     expect(updateSetSection).toContain('"content" = EXCLUDED."content"');
     expect(updateSetSection).not.toContain('COALESCE(EXCLUDED."content"');

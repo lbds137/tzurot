@@ -297,6 +297,7 @@ export const SYNC_CONFIG: Record<SyncTableName, TableSyncConfig> = {
       'summary_requested_at',
       'summary_completed_at',
       'last_retrieved_at',
+      'facts_extracted_at',
     ],
     // @spec MEM-ARCH-028
     // Retrieval frequency is environment-local — dev and prod serve
@@ -306,10 +307,11 @@ export const SYNC_CONFIG: Record<SyncTableName, TableSyncConfig> = {
     // (the schema guard requires every live column to be enumerated
     // somewhere) but never cross the sync.
     excludeColumns: ['last_retrieved_at', 'retrieval_count'],
-    // Backfilled thinking_content is written via raw SQL without bumping
-    // updated_at; preserve the existing trace when a newer edit from the
-    // other environment arrives with thinking_content = NULL.
-    keepNonNullColumns: ['thinking_content'],
+    // Backfilled thinking_content and extraction-stamped facts_extracted_at
+    // are written via raw SQL without bumping updated_at; preserve the
+    // existing value when a newer edit from the other environment arrives
+    // with NULL.
+    keepNonNullColumns: ['thinking_content', 'facts_extracted_at'],
   },
   memory_facts: {
     pk: 'id',
