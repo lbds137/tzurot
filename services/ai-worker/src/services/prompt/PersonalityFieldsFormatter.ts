@@ -29,6 +29,8 @@ interface ProtocolContent {
 /**
  * Try to parse systemPrompt as JSON protocol content.
  * Returns null if the content is not valid JSON or doesn't match the expected schema.
+ * Mirrored by detectProtocolFormat in packages/tooling/src/prompt/voice-probes.ts
+ * (tooling cannot import ai-worker internals): change both together.
  */
 function parseProtocolJson(raw: string): ProtocolContent | null {
   try {
