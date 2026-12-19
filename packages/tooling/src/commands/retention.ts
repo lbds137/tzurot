@@ -45,7 +45,7 @@ export function registerRetentionCommands(cli: CAC): void {
     });
 
   cli
-    .command('retention:purge', 'ERASE the purge-eligible cohort, one account per call')
+    .command('retention:purge', 'ERASE the whole purge-eligible cohort in one run')
     .option(ENV_OPTION, ENV_OPTION_DESC, ENV_OPTION_DEFAULT)
     .option('--dry-run', 'Report the cohort without erasing anything (same as retention:preview)')
     // Not FORCE_OPTION_DESC: the purge prompts in EVERY environment (a dev
