@@ -1,0 +1,312 @@
+=== build  rc=0  wall=28s
+@tzurot/config-resolver:build: cache miss, executing 8cf9f577275f8627
+@tzurot/cache-invalidation:build: cache miss, executing 1a19f3fcfa4843ff
+@tzurot/embeddings:build: cache miss, executing 495a7543c0df87cb
+@tzurot/test-factories:build: cache miss, executing 3b1237e8415d1a93
+@tzurot/clients:build: cache miss, executing e0e22792b2721f2e
+@tzurot/identity:build: cache miss, executing 17109314af85e4fc
+@tzurot/conversation-history:build: cache miss, executing 03da1ef4cb1ebd47
+@tzurot/conversation-history:build: 
+@tzurot/conversation-history:build: > @tzurot/conversation-history@3.0.0-beta.260 build /home/user/tzurot/packages/conversation-history
+@tzurot/conversation-history:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/conversation-history:build: 
+@tzurot/embeddings:build: 
+@tzurot/embeddings:build: > @tzurot/embeddings@3.0.0-beta.260 build /home/user/tzurot/packages/embeddings
+@tzurot/embeddings:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/embeddings:build: 
+@tzurot/cache-invalidation:build: 
+@tzurot/cache-invalidation:build: > @tzurot/cache-invalidation@3.0.0-beta.260 build /home/user/tzurot/packages/cache-invalidation
+@tzurot/cache-invalidation:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/cache-invalidation:build: 
+@tzurot/config-resolver:build: 
+@tzurot/config-resolver:build: > @tzurot/config-resolver@3.0.0-beta.260 build /home/user/tzurot/packages/config-resolver
+@tzurot/config-resolver:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/config-resolver:build: 
+@tzurot/identity:build: 
+@tzurot/identity:build: > @tzurot/identity@3.0.0-beta.260 build /home/user/tzurot/packages/identity
+@tzurot/identity:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/identity:build: 
+@tzurot/test-factories:build: 
+@tzurot/test-factories:build: > @tzurot/test-factories@3.0.0-beta.260 build /home/user/tzurot/packages/test-factories
+@tzurot/test-factories:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/test-factories:build: 
+@tzurot/clients:build: 
+@tzurot/clients:build: > @tzurot/clients@3.0.0-beta.260 build /home/user/tzurot/packages/clients
+@tzurot/clients:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/clients:build: 
+@tzurot/ai-worker:build: cache miss, executing 5459a90ac8d08474
+@tzurot/ai-worker:build: 
+@tzurot/ai-worker:build: > @tzurot/ai-worker@3.0.0-beta.260 build /home/user/tzurot/services/ai-worker
+@tzurot/ai-worker:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/ai-worker:build: 
+@tzurot/bot-client:build: cache miss, executing e63dd90613020f92
+@tzurot/tooling:build: cache miss, executing c253914980091e16
+@tzurot/api-gateway:build: cache miss, executing 60d79e24df33d502
+@tzurot/api-gateway:build: 
+@tzurot/api-gateway:build: > @tzurot/api-gateway@3.0.0-beta.260 build /home/user/tzurot/services/api-gateway
+@tzurot/api-gateway:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/api-gateway:build: 
+@tzurot/bot-client:build: 
+@tzurot/bot-client:build: > @tzurot/bot-client@3.0.0-beta.260 build /home/user/tzurot/services/bot-client
+@tzurot/bot-client:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/bot-client:build: 
+@tzurot/tooling:build: 
+@tzurot/tooling:build: > @tzurot/tooling@3.0.0-beta.260 build /home/user/tzurot/packages/tooling
+@tzurot/tooling:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/tooling:build: 
+
+ Tasks:    14 successful, 14 total
+Cached:    0 cached, 14 total
+  Time:    27.434s 
+
+
+=== unit  rc=1  wall=54s
+@tzurot/bot-client:test:  [32m✓[39m src/services/multiTagDeliveryFlow.test.ts [2m([22m[2m34 tests[22m[2m)[22m[32m 172[2mms[22m[39m
+@tzurot/tooling:test: [90mstdout[2m | src/memory/render-pilot.test.ts[2m > [22m[2mrunRenderPilot[2m > [22m[2m--stage report resolves neither provider
+@tzurot/tooling:test: [22m[39m[nova] corpus: 0 rows, 0 unparseable
+@tzurot/tooling:test: 
+@tzurot/tooling:test:  [32m✓[39m src/memory/render-pilot.test.ts [2m([22m[2m22 tests[22m[2m)[22m[33m 588[2mms[22m[39m
+@tzurot/tooling:test:      [33m[2m✓[22m[39m dry-run builds the corpus and calls no stage functions [33m 454[2mms[22m[39m
+@tzurot/ai-worker:test: {"level":30,"time":1797724114769,"pid":4496,"hostname":"vm","name":"WorkerRedis","host":"127.0.0.1","port":6379,"hasPassword":"[REDACTED]","connectTimeout":20000,"commandTimeout":30000,"msg":"[WorkerRedis] Redis config (ioredis):"}
+@tzurot/common-types:test: JUNIT report written to /home/user/tzurot/packages/common-types/junit.xml
+@tzurot/ai-worker:test: {"level":30,"time":1797724114798,"pid":4496,"hostname":"vm","name":"WorkerRedis","serviceName":"WorkerRedis","msg":"Connected to Redis"}
+@tzurot/bot-client:test:  [32m✓[39m src/handlers/CommandHandler.test.ts [2m([22m[2m42 tests[22m[2m)[22m[32m 249[2mms[22m[39m
+@tzurot/api-gateway:test: {"level":30,"time":1797724114881,"pid":4542,"hostname":"vm","name":"RetentionNotifyService","cohortSize":51,"batches":2,"reminderCohortSize":0,"reminderBatches":0,"runContext":"first-run","msg":"Retention notify run enqueued"}
+@tzurot/ai-worker:test:  [32m✓[39m src/services/ApiKeyResolver.test.ts [2m([22m[2m40 tests[22m[2m)[22m[32m 128[2mms[22m[39m
+@tzurot/common-types:test:  ELIFECYCLE  Test failed. See above for more details.
+@tzurot/ai-worker:test: {"level":30,"time":1797724114971,"pid":4496,"hostname":"vm","name":"WorkerRedis","serviceName":"WorkerRedis","msg":"Redis client ready"}
+@tzurot/api-gateway:test: {"level":30,"time":1797724114893,"pid":4542,"hostname":"vm","name":"RetentionNotifyService","cohortSize":1,"batches":1,"reminderCohortSize":0,"reminderBatches":0,"runContext":"retry: batch 2","msg":"Retention notify run enqueued"}
+@tzurot/api-gateway:test: {"level":30,"time":1797724114894,"pid":4542,"hostname":"vm","name":"RetentionNotifyService","cohortSize":51,"batches":2,"reminderCohortSize":0,"reminderBatches":0,"runContext":null,"msg":"Retention notify run enqueued"}
+@tzurot/api-gateway:test: {"level":40,"time":1797724114911,"pid":4542,"hostname":"vm","name":"RetentionNotifyService","cohortSize":30,"userbaseCount":100,"msg":"Notify run refused by breaker"}
+@tzurot/api-gateway:test: {"level":40,"time":1797724114912,"pid":4542,"hostname":"vm","name":"RetentionNotifyService","cohortSize":30,"userbaseCount":100,"msg":"Notify run refused by breaker"}
+@tzurot/api-gateway:test: {"level":30,"time":1797724114912,"pid":4542,"hostname":"vm","name":"RetentionNotifyService","cohortSize":30,"batches":1,"reminderCohortSize":0,"reminderBatches":0,"runContext":null,"msg":"Retention notify run enqueued"}
+@tzurot/api-gateway:test: {"level":30,"time":1797724114914,"pid":4542,"hostname":"vm","name":"RetentionNotifyService","cohortSize":0,"batches":0,"reminderCohortSize":1,"reminderBatches":1,"runContext":"remind-run","msg":"Retention notify run enqueued"}
+@tzurot/api-gateway:test: {"level":30,"time":1797724114929,"pid":4542,"hostname":"vm","name":"RetentionNotifyService","cohortSize":1,"batches":1,"reminderCohortSize":90,"reminderBatches":2,"runContext":null,"msg":"Retention notify run enqueued"}
+@tzurot/api-gateway:test: {"level":30,"time":1797724114949,"pid":4542,"hostname":"vm","name":"RetentionNotifyService","userId":"c0407000-0000-4000-8000-100000000001","status":"failed_bot_level","errorCode":"20026","msg":"Notify outcome recorded without a stamp"}
+@tzurot/api-gateway:test: {"level":30,"time":1797724114974,"pid":4542,"hostname":"vm","name":"RetentionNotifyService","userId":"c0407000-0000-4000-8000-100000000001","status":"failed_transient","msg":"Notify outcome recorded without a stamp"}
+@tzurot/api-gateway:test:  [32m✓[39m src/services/retention/RetentionNotifyService.test.ts [2m([22m[2m18 tests[22m[2m)[22m[32m 119[2mms[22m[39m
+@tzurot/ai-worker:test: {"level":30,"time":1797724115041,"pid":4496,"hostname":"vm","name":"QuotaFallbackRunner","jobId":"job-matrix","failingModel":"deepseek/deepseek-v3.2","floorModel":"openrouter/free-floor:free","isGuestMode":true,"category":"timeout","msg":"No hop-1 retarget available — promoting the floor to the hop-1 target"}
+@tzurot/ai-worker:test: {"level":30,"time":1797724115042,"pid":4496,"hostname":"vm","name":"VisionProcessor","configuredVisionModel":"openrouter/paid-floor","msg":"Guest mode: free-forcing paid configured vision model"}
+@tzurot/ai-worker:test: {"level":30,"time":1797724115046,"pid":4496,"hostname":"vm","name":"PromotionDemotion","userId":"278863839632818186","promotedModel":"glm-5.2","fallbackModel":"z-ai/glm-5.2","category":"quota_exceeded","msg":"Promoted z.ai route known-doomed — demoting to OpenRouter passthrough (same model)"}
+@tzurot/ai-worker:test: {"level":40,"time":1797724115065,"pid":4496,"hostname":"vm","name":"postRouteLlmAuth","keyState":"invalid","msg":"Demoted arm unavailable: no system key resolved; request stays on the invalid user key"}
+@tzurot/ai-worker:test: {"level":40,"time":1797724115091,"pid":4496,"hostname":"vm","name":"effectiveTier","err":{"type":"Error","message":"redis down","stack":"Error: redis down\n    at buildProducerCaches (/home/user/tzurot/services/ai-worker/src/services/effectiveTier.test.ts:765:39)\n    at /home/user/tzurot/services/ai-worker/src/services/effectiveTier.test.ts:830:26\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20\n    at new Promise (<anonymous>)\n    at runWithTimeout (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2272:10)"},"msg":"Key-state cache read rejected; failing open to ok"}
+@tzurot/ai-worker:test: {"level":30,"time":1777500000000,"pid":4496,"hostname":"vm","name":"CreditExhaustionCache","cacheKeyId":"user:278863839632818186","ttlSeconds":60,"exhaustedAtIso":"2026-04-29T22:00:00.000Z","msg":"Cached credit-exhaustion state"}
+@tzurot/ai-worker:test: {"level":30,"time":1797724115043,"pid":4496,"hostname":"vm","name":"QuotaFallbackRunner","jobId":"job-matrix","failingModel":"deepseek/deepseek-v3.2","floorModel":"openrouter/free-floor:free","isGuestMode":true,"category":"timeout","msg":"No hop-1 retarget available — promoting the floor to the hop-1 target"}
+@tzurot/ai-worker:test: {"level":30,"time":1797724115044,"pid":4496,"hostname":"vm","name":"QuotaFallbackRunner","jobId":"job-matrix","failingModel":"deepseek/deepseek-v3.2","floorModel":"openrouter/free-floor:free","isGuestMode":false,"category":"timeout","msg":"No hop-1 retarget available — promoting the floor to the hop-1 target"}
+@tzurot/ai-worker:test: {"level":30,"time":1797724115044,"pid":4496,"hostname":"vm","name":"QuotaFallbackRunner","jobId":"job-matrix","failingModel":"deepseek/deepseek-v3.2","floorModel":"openrouter/free-floor:free","isGuestMode":false,"category":"timeout","msg":"No hop-1 retarget available — promoting the floor to the hop-1 target"}
+@tzurot/ai-worker:test: {"level":30,"time":1797724115045,"pid":4496,"hostname":"vm","name":"QuotaFallbackRunner","jobId":"job-matrix","failingModel":"deepseek/deepseek-v3.2","floorModel":"openrouter/free-floor:free","isGuestMode":false,"category":"timeout","msg":"No hop-1 retarget available — promoting the floor to the hop-1 target"}
+@tzurot/ai-worker:test: {"level":30,"time":1797724115064,"pid":4496,"hostname":"vm","name":"QuotaFallbackRunner","jobId":"job-matrix","failingModel":"deepseek/deepseek-v3.2","floorModel":"openrouter/paid-floor","isGuestMode":false,"category":"timeout","msg":"No hop-1 retarget available — promoting the floor to the hop-1 target"}
+@tzurot/ai-worker:test: {"level":30,"time":1797724115065,"pid":4496,"hostname":"vm","name":"QuotaFallbackRunner","jobId":"job-matrix","failingModel":"deepseek/deepseek-v3.2","floorModel":"openrouter/free-floor:free","isGuestMode":false,"category":"timeout","msg":"No hop-1 retarget available — promoting the floor to the hop-1 target"}
+@tzurot/ai-worker:test: {"level":30,"time":1797724115066,"pid":4496,"hostname":"vm","name":"QuotaFallbackRunner","jobId":"job-matrix","failingModel":"deepseek/deepseek-v3.2","floorModel":"openrouter/free-floor:free","isGuestMode":false,"category":"timeout","msg":"No hop-1 retarget available — promoting the floor to the hop-1 target"}
+@tzurot/ai-worker:test: {"level":30,"time":1797724115044,"pid":4496,"hostname":"vm","name":"VisionProcessor","configuredVisionModel":"openrouter/paid-floor","msg":"Guest mode: free-forcing paid configured vision model"}
+@tzurot/ai-worker:test: {"level":30,"time":1797724115045,"pid":4496,"hostname":"vm","name":"VisionProcessor","configuredVisionModel":"openrouter/paid-floor","msg":"Guest mode: free-forcing paid configured vision model"}
+@tzurot/ai-worker:test: {"level":30,"time":1797724115045,"pid":4496,"hostname":"vm","name":"VisionProcessor","configuredVisionModel":"openrouter/paid-floor","msg":"Guest mode: free-forcing paid configured vision model"}
+@tzurot/ai-worker:test: {"level":30,"time":1797724115065,"pid":4496,"hostname":"vm","name":"VisionProcessor","configuredVisionModel":"openrouter/paid-floor","msg":"Guest mode: free-forcing paid configured vision model"}
+@tzurot/ai-worker:test: {"level":30,"time":1797724115078,"pid":4496,"hostname":"vm","name":"VisionProcessor","configuredVisionModel":"openrouter/paid-floor","msg":"Guest mode: free-forcing paid configured vision model"}
+@tzurot/ai-worker:test: {"level":40,"time":1797724115066,"pid":4496,"hostname":"vm","name":"postRouteLlmAuth","keyState":"invalid","msg":"Demoted arm unavailable: no system key resolved; request stays on the invalid user key"}
+@tzurot/ai-worker:test: {"level":40,"time":1797724115102,"pid":4496,"hostname":"vm","name":"effectiveTier","err":{"type":"Error","message":"redis down","stack":"Error: redis down\n    at buildProducerCaches (/home/user/tzurot/services/ai-worker/src/services/effectiveTier.test.ts:752:39)\n    at /home/user/tzurot/services/ai-worker/src/services/effectiveTier.test.ts:830:26\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20\n    at new Promise (<anonymous>)\n    at runWithTimeout (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2272:10)"},"msg":"Key-state cache read rejected; failing open to ok"}
+@tzurot/ai-worker:test: {"level":40,"time":1797724115106,"pid":4496,"hostname":"vm","name":"effectiveTier","err":{"type":"Error","message":"redis down","stack":"Error: redis down\n    at buildProducerCaches (/home/user/tzurot/services/ai-worker/src/services/effectiveTier.test.ts:765:39)\n    at /home/user/tzurot/services/ai-worker/src/services/effectiveTier.test.ts:835:43\n    at async file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20"},"msg":"Key-state cache read rejected; failing open to ok"}
+@tzurot/ai-worker:test:  [32m✓[39m src/services/effectiveTier.test.ts [2m([22m[2m52 tests[22m[2m)[22m[32m 103[2mms[22m[39m
+@tzurot/tooling:test:  ELIFECYCLE  Test failed. See above for more details.
+@tzurot/api-gateway:test:  ELIFECYCLE  Test failed. See above for more details.
+@tzurot/bot-client:test:  ELIFECYCLE  Test failed. See above for more details.
+@tzurot/ai-worker:test:  ELIFECYCLE  Test failed. See above for more details.
+@tzurot/common-types#test:  ERROR  command (/home/user/tzurot/packages/common-types) /opt/node24/bin/pnpm run test exited (1)
+
+ Tasks:    23 successful, 28 total
+Cached:    13 cached, 28 total
+  Time:    53.648s 
+Failed:    @tzurot/common-types#test
+
+ WARNING  no output files found for task @tzurot/scripts#test. Please check your `outputs` key in `turbo.json`
+ ERROR  run failed: command  exited (1)
+ ELIFECYCLE  Test failed. See above for more details.
+
+=== quality  rc=1  wall=154s
+Found 127 clones.
+JSON report saved to reports/jscpd/jscpd-report.json
+time: 12.122s
+
+> tzurot@3.0.0-beta.260 ops /home/user/tzurot
+> tsx packages/tooling/src/cli.ts cpd:check
+
+CPD ratchet check
+  Baseline filtered lines: 1646
+  Grace margin:            10
+  Ceiling:                 1656
+  Current filtered lines:  1647
+✓ Filtered lines within ceiling
+
+> tzurot@3.0.0-beta.260 ops /home/user/tzurot
+> tsx packages/tooling/src/cli.ts test:audit
+
+════════════════════════════════════════════════════════════
+📊 Unified Test Coverage Audit
+════════════════════════════════════════════════════════════
+
+📦 SERVICE TESTS (DB interaction testing)
+────────────────────────────────────────────────────────────
+Total services:     47
+With Prisma:        14 (need .component.test.ts)
+Without Prisma:     33 (auto-exempt)
+Covered:            14
+Gaps:               0
+
+════════════════════════════════════════════════════════════
+
+📜 CONTRACT TESTS (API schema validation)
+────────────────────────────────────────────────────────────
+Total schemas:      338
+Tested:             338
+Gaps:               0
+
+════════════════════════════════════════════════════════════
+
+🎯 RATCHET SUMMARY
+────────────────────────────────────────────────────────────
+Service tests:  ✅ PASS (no new gaps)
+Contract tests: ✅ PASS (no new gaps)
+
+Overall:        ✅ ALL AUDITS PASSED
+════════════════════════════════════════════════════════════
+
+
+> tzurot@3.0.0-beta.260 depcruise /home/user/tzurot
+> depcruise services/ packages/ --config .dependency-cruiser.cjs
+
+
+  error no-circular-dependencies: services/ai-worker/src/services/extraction/factGroupCommit.ts → 
+      services/ai-worker/src/services/extraction/FactStore.ts →
+      services/ai-worker/src/services/extraction/factGroupCommit.ts
+
+x 1 dependency violations (1 errors, 0 warnings). 3642 modules, 15126 dependencies cruised.
+
+ ELIFECYCLE  Command failed with exit code 1.
+ ELIFECYCLE  Command failed with exit code 1.
+
+=== component  rc=1  wall=185s
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  services/ai-worker/src/services/extraction/FactExtractionService.component.test.ts > FactExtractionService (component, PGLite) > AC #2: two overlapping windows with different first episodes extract each episode once
+AssertionError: expected 'You extract durable facts from rolepl…' not to contain 'sourdough'
+
+- Expected
++ Received
+
+- sourdough
++ You extract durable facts from roleplay conversation excerpts.
++
++ Existing known facts (may be outdated; numbered for reference):
++ [0] The user plays cello
++ [1] The user bakes sourdough
++
++ Conversation excerpts (oldest first; "{user}" and "{assistant}" are placeholder names):
++ ---
++ {user}: I hike on weekends
++ {assistant}: Fun!
++ ---
++
++ Extract NEW durable facts from the excerpts. Rules:
++ - A DURABLE fact is atomic, self-contained, third-person, and would still be true and worth knowing months from now: names, relationships, occupation, location, preferences, allergies, lasting decisions, stable world/canon details, and commitments the assistant made to the user.
++ - Name the fact's subject exactly as shown in the excerpts ("Alice lives in Denver", "{user} is a pastor" — keep a literal "{user}" placeholder verbatim). NEVER write "the user" or "the speaker" as a subject: facts are read back in later conversations with multiple people present, where "the user" no longer identifies anyone.
++ - ONE fact per statement. If a sentence carries two facts ("has a severe peanut allergy AND learned it in childhood", "fears water AND survived a shipwreck"), split it into separate statements — do not join them with "and".
++ - Return at most 10 facts per batch — the most salient ones. If the excerpts carry more candidates than that, keep the 10 that matter most for long-term memory and drop the rest.
++ - Apply the durability test — "will this still be true and relevant in six months?" If no, do NOT extract it. In particular, do NOT extract:
++   - transient states: current mood, tiredness, hunger, an illness or headache today
++   - time-bound plans or upcoming events: a trip next week, a deadline tomorrow, tonight's dinner, an appointment
++   - one-off actions and scene/setting narration: walking into a room, the furniture, the weather right now
++   - hypotheticals, wishes, or what-ifs: what someone would do if they won the lottery
++   - facts about the assistant or the AI itself (its nature, backstory, model, or feelings) — EXCEPT commitments: a promise, a standing decision, an agreed form of address, or advice the assistant gave IS durable ("{assistant} promised to teach {user} to bake bread", "{assistant} agreed to call {user} Captain", "{assistant} advised {user} to see a doctor about the knee"). Keep the literal "{assistant}" placeholder as the subject.
++   A past event counts as durable ONLY if it leaves a lasting truth ("moved to Denver", "had knee surgery last year"), not if it merely describes a passing moment.
++ - Do NOT restate an existing known fact unless the excerpts CHANGE it.
++ - If a new fact updates or contradicts a numbered known fact, set "supersedesIndex" to that fact's number; otherwise null.
++ - Extract facts about the real user and their world; ignore in-story fiction.
++ - salience: 0..1 — how identity-defining/durable the fact is; a commitment the assistant made ≈ 0.6–0.8 (it must survive to be honored).
++ - entityTags: short "kind:name" tags for who/what the fact is about. For a commitment, one tag names the kind: "commitment:promise", "commitment:decision", "commitment:address", or "commitment:advice".
++ - If the excerpts contain no durable facts, return an empty list. Extracting nothing is always safer than inventing.
++
++ Respond with ONLY a JSON object of this exact shape:
++ {"facts": [{"statement": "...", "entityTags": ["user:alice"], "salience": 0.7, "supersedesIndex": null}]}
+
+ ❯ services/ai-worker/src/services/extraction/FactExtractionService.component.test.ts:334:30
+    332|     const secondPrompt = invoker.mock.calls[1][0] as string;
+    333|     expect(secondPrompt).toContain('hike on weekends');
+    334|     expect(secondPrompt).not.toContain('sourdough');
+       |                              ^
+    335|
+    336|     const rows = await prisma.memoryFact.findMany({ where: { personali…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 68 passed (69)
+      Tests  1 failed | 952 passed | 13 skipped (966)
+   Start at  23:51:10
+   Duration  184.41s (transform 6.03s, setup 0ms, import 26.02s, tests 149.73s, environment 6ms)
+
+ ELIFECYCLE  Command failed with exit code 1.
+
+=== integration  rc=0  wall=10s
+{"level":30,"time":1797724458773,"pid":8118,"hostname":"vm","name":"HistoryWindowTelemetry","channelId":"test-channel-987","headRowId":null,"extendedContextPrepended":null,"msg":"History window cache boundary"}
+{"level":30,"time":1797724458785,"pid":8118,"hostname":"vm","name":"HistoryWindowTelemetry","channelId":"test-channel-987","headRowId":null,"extendedContextPrepended":null,"msg":"History window cache boundary"}
+{"level":30,"time":1797724459230,"pid":8130,"hostname":"vm","name":"WorkerRedis","host":"localhost","port":6379,"hasPassword":"[REDACTED]","connectTimeout":20000,"commandTimeout":30000,"db":15,"msg":"[WorkerRedis] Redis config (ioredis):"}
+{"level":30,"time":1797724459240,"pid":8130,"hostname":"vm","name":"WorkerRedis","serviceName":"WorkerRedis","msg":"Connected to Redis"}
+{"level":30,"time":1797724459352,"pid":8130,"hostname":"vm","name":"WorkerRedis","serviceName":"WorkerRedis","msg":"Redis client ready"}
+{"level":30,"time":1797724459468,"pid":8130,"hostname":"vm","name":"VisionProcessor","urlShape":"<data-url>","modelName":"itest/tier-one","msg":"Invoking vision model"}
+{"level":50,"time":1797724459469,"pid":8130,"hostname":"vm","name":"VisionProcessor","err":{"type":"Error","message":"429 Too Many Requests: rate limit exceeded","stack":"Error: 429 Too Many Requests: rate limit exceeded\n    at /home/user/tzurot/services/ai-worker/src/services/multimodal/describeImageWithFallback.integration.test.ts:143:17\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20\n    at new Promise (<anonymous>)\n    at runWithTimeout (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2272:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2956:64"},"modelName":"itest/tier-one","errorCategory":"rate_limit","errorType":"transient","shouldRetry":true,"technicalMessage":"429 Too Many Requests: rate limit exceeded","attachmentId":"a1a7004d-ddf7-4ac4-a0e0-b08dda85f4ec","personalityName":"IntegrationPersona","msg":"Vision model invocation failed"}
+{"level":40,"time":1797724459472,"pid":8130,"hostname":"vm","name":"VisionDescriptionCache","attachmentId":"a1a7004d-ddf7-4ac4-a0e0-b08dda85f4ec","model":"itest/tier-one","tier":2,"category":"rate_limit","ttlSeconds":600,"cachedAt":"2026-12-19T23:54:19.472Z","msg":"[VisionDescriptionCache] Stored failure in negative cache"}
+{"level":30,"time":1797724459473,"pid":8130,"hostname":"vm","name":"VisionFallbackLoop","attachmentId":"a1a7004d-ddf7-4ac4-a0e0-b08dda85f4ec","model":"itest/tier-one","category":"rate_limit","msg":"Vision tier failed on a retryable category — advancing to the next fallback model"}
+{"level":30,"time":1797724459473,"pid":8130,"hostname":"vm","name":"VisionProcessor","urlShape":"<data-url>","modelName":"itest/tier-two","msg":"Invoking vision model"}
+{"level":30,"time":1797724459474,"pid":8130,"hostname":"vm","name":"VisionProcessor","modelName":"itest/tier-two","attachmentId":"a1a7004d-ddf7-4ac4-a0e0-b08dda85f4ec","msg":"Vision model responded"}
+{"level":30,"time":1797724459475,"pid":8130,"hostname":"vm","name":"VisionFallbackLoop","attachmentId":"a1a7004d-ddf7-4ac4-a0e0-b08dda85f4ec","tierIndex":1,"model":"itest/tier-two","fromCache":false,"keySource":"user","msg":"Vision fallback tier served the description"}
+{"level":30,"time":1797724459477,"pid":8130,"hostname":"vm","name":"VisionProcessor","urlShape":"<data-url>","modelName":"itest/tier-one","msg":"Invoking vision model"}
+{"level":40,"time":1797724459478,"pid":8130,"hostname":"vm","name":"VisionDescriptionCache","attachmentId":"e46ec1fa-aa04-40fa-8079-07927566f2f2","model":"itest/tier-one","tier":2,"category":"model_not_found","ttlSeconds":3600,"cachedAt":"2026-12-19T23:54:19.477Z","msg":"[VisionDescriptionCache] Stored failure in negative cache"}
+{"level":50,"time":1797724459477,"pid":8130,"hostname":"vm","name":"VisionProcessor","err":{"type":"Error","message":"404 model not found: itest/tier-one is not a valid model ID","stack":"Error: 404 model not found: itest/tier-one is not a valid model ID\n    at /home/user/tzurot/services/ai-worker/src/services/multimodal/describeImageWithFallback.integration.test.ts:189:17\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20\n    at new Promise (<anonymous>)\n    at runWithTimeout (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2272:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2956:64"},"modelName":"itest/tier-one","errorCategory":"model_not_found","errorType":"permanent","shouldRetry":false,"technicalMessage":"404 model not found: itest/tier-one is not a valid model ID","attachmentId":"e46ec1fa-aa04-40fa-8079-07927566f2f2","personalityName":"IntegrationPersona","msg":"Vision model invocation failed"}
+{"level":30,"time":1797724459478,"pid":8130,"hostname":"vm","name":"VisionFallbackLoop","attachmentId":"e46ec1fa-aa04-40fa-8079-07927566f2f2","model":"itest/tier-one","category":"model_not_found","msg":"Vision tier failed on a retryable category — advancing to the next fallback model"}
+{"level":30,"time":1797724459478,"pid":8130,"hostname":"vm","name":"VisionProcessor","urlShape":"<data-url>","modelName":"itest/tier-two","msg":"Invoking vision model"}
+{"level":30,"time":1797724459478,"pid":8130,"hostname":"vm","name":"VisionProcessor","modelName":"itest/tier-two","attachmentId":"e46ec1fa-aa04-40fa-8079-07927566f2f2","msg":"Vision model responded"}
+{"level":30,"time":1797724459479,"pid":8130,"hostname":"vm","name":"VisionFallbackLoop","attachmentId":"e46ec1fa-aa04-40fa-8079-07927566f2f2","tierIndex":1,"model":"itest/tier-two","fromCache":false,"keySource":"user","msg":"Vision fallback tier served the description"}
+{"level":30,"time":1797724459480,"pid":8130,"hostname":"vm","name":"VisionFallbackLoop","attachmentId":"e46ec1fa-aa04-40fa-8079-07927566f2f2","tierIndex":0,"model":"itest/tier-two","fromCache":true,"keySource":"user","msg":"Vision fallback tier served the description"}
+{"level":40,"time":1797724459481,"pid":8130,"hostname":"vm","name":"VisionDescriptionCache","attachmentId":"ce7a2bfe-4532-44f2-981e-c116194247a2","model":"itest/tier-one","tier":2,"category":"content_policy","ttlSeconds":3600,"cachedAt":"2026-12-19T23:54:19.481Z","msg":"[VisionDescriptionCache] Stored failure in negative cache"}
+{"level":30,"time":1797724459482,"pid":8130,"hostname":"vm","name":"VisionDescribeGates","attachmentId":"ce7a2bfe-4532-44f2-981e-c116194247a2","category":"content_policy","cachedAt":"2026-12-19T23:54:19.481Z","msg":"Skipping vision API call - failure cooldown active"}
+{"level":30,"time":1797724459482,"pid":8130,"hostname":"vm","name":"VisionFallbackLoop","attachmentId":"ce7a2bfe-4532-44f2-981e-c116194247a2","model":"itest/tier-one","category":"content_policy","msg":"Vision tier failed on a retryable category — advancing to the next fallback model"}
+{"level":30,"time":1797724459483,"pid":8130,"hostname":"vm","name":"VisionProcessor","urlShape":"<data-url>","modelName":"itest/tier-two","msg":"Invoking vision model"}
+{"level":30,"time":1797724459483,"pid":8130,"hostname":"vm","name":"VisionProcessor","modelName":"itest/tier-two","attachmentId":"ce7a2bfe-4532-44f2-981e-c116194247a2","msg":"Vision model responded"}
+{"level":30,"time":1797724459483,"pid":8130,"hostname":"vm","name":"VisionFallbackLoop","attachmentId":"ce7a2bfe-4532-44f2-981e-c116194247a2","tierIndex":1,"model":"itest/tier-two","fromCache":false,"keySource":"user","msg":"Vision fallback tier served the description"}
+{"level":30,"time":1797724459484,"pid":8130,"hostname":"vm","name":"VisionProcessor","urlShape":"<data-url>","modelName":"itest/tier-one","msg":"Invoking vision model"}
+{"level":40,"time":1797724459485,"pid":8130,"hostname":"vm","name":"VisionDescriptionCache","attachmentId":"2c195fa1-cded-4bff-a86b-4eecdab48af4","model":"itest/tier-one","tier":2,"category":"media_not_found","ttlSeconds":3600,"cachedAt":"2026-12-19T23:54:19.485Z","msg":"[VisionDescriptionCache] Stored failure in negative cache"}
+{"level":50,"time":1797724459484,"pid":8130,"hostname":"vm","name":"VisionProcessor","err":{"type":"Error","message":"400 Received 404 status code when fetching URL","stack":"Error: 400 Received 404 status code when fetching URL\n    at /home/user/tzurot/services/ai-worker/src/services/multimodal/describeImageWithFallback.integration.test.ts:267:17\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20\n    at new Promise (<anonymous>)\n    at runWithTimeout (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2272:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2956:64"},"modelName":"itest/tier-one","errorCategory":"media_not_found","errorType":"permanent","shouldRetry":false,"technicalMessage":"400 Received 404 status code when fetching URL","attachmentId":"2c195fa1-cded-4bff-a86b-4eecdab48af4","personalityName":"IntegrationPersona","msg":"Vision model invocation failed"}
+{"level":30,"time":1797724459485,"pid":8130,"hostname":"vm","name":"VisionFallbackLoop","attachmentId":"2c195fa1-cded-4bff-a86b-4eecdab48af4","model":"itest/tier-one","category":"media_not_found","msg":"Vision terminate category — attachment unfetchable, not retrying other tiers"}
+{"level":30,"time":1797724459486,"pid":8130,"hostname":"vm","name":"RedisService","msg":"Closing Redis connection..."}
+{"level":30,"time":1797724459486,"pid":8130,"hostname":"vm","name":"RedisService","msg":"Redis connection closed"}
+{"level":30,"time":1797724459968,"pid":8141,"hostname":"vm","name":"PrismaService","max":2,"connectionTimeoutMillis":10000,"msg":"Prisma client initialized with configured pg.Pool"}
+{"level":30,"time":1797724460058,"pid":8141,"hostname":"vm","name":"PrismaService","total":1,"idle":0,"waiting":0,"msg":"pg.Pool established a new connection"}
+{"level":40,"time":1797724460123,"pid":8141,"hostname":"vm","name":"user-history-reroll-job-result","jobId":"lock-test-job","rowId":"ef3b0dcc-424e-4643-b137-46532f84810d","reason":"missing","msg":"No usable job result for the reroll attempt; using the ids the caller sent"}
+{"level":30,"time":1797724460159,"pid":8141,"hostname":"vm","name":"PrismaService","msg":"Prisma client disconnected"}
+{"level":40,"time":1797724462499,"pid":8155,"hostname":"vm","name":"DependencyStep","jobId":"contract-job","msg":"Auth context not available - inline processing will use system API key"}
+{"level":30,"time":1797724462500,"pid":8155,"hostname":"vm","name":"DependencyStep","jobId":"contract-job","directAttachmentCount":0,"referencedMessageCount":0,"referencedAttachmentCount":0,"extendedContextAttachmentCount":0,"totalPreprocessed":0,"msg":"Preprocessing results ready"}
+{"level":30,"time":1797724462585,"pid":8155,"hostname":"vm","name":"UserService","userId":"0415892a-8b84-518a-9411-5f68c0dc73da","discordId":"900000000000000700","personaId":"c00401c4-099a-53c2-9b1b-8bd35189eae6","msg":"Created user with default persona"}
+{"level":30,"time":1797724462612,"pid":8155,"hostname":"vm","name":"ConversationHistoryService","inScopeCount":0,"evicted":0,"take":0,"chunk":13,"headRowId":null,"degraded":false,"channelId":"fixture-channel","msg":"Retrieved channel history window"}
+{"level":30,"time":1797724462613,"pid":8155,"hostname":"vm","name":"HistoryWindowTelemetry","channelId":"fixture-channel","headRowId":null,"extendedContextPrepended":null,"msg":"History window cache boundary"}
+{"level":30,"time":1797724462613,"pid":8155,"hostname":"vm","name":"ContextStep","jobId":"contract-job","kind":"envelope","historyLength":0,"referencedCount":0,"mentionedCount":0,"crossChannelGroups":0,"msg":"Context assembled"}
+{"level":40,"time":1797724462617,"pid":8155,"hostname":"vm","name":"DependencyStep","jobId":"contract-job","msg":"Auth context not available - inline processing will use system API key"}
+{"level":30,"time":1797724462622,"pid":8155,"hostname":"vm","name":"ConversationHistoryService","inScopeCount":0,"evicted":0,"take":0,"chunk":13,"headRowId":null,"degraded":false,"channelId":"fixture-channel","msg":"Retrieved channel history window"}
+{"level":30,"time":1797724462633,"pid":8155,"hostname":"vm","name":"ConversationHistoryService","inScopeCount":0,"evicted":0,"take":0,"chunk":13,"headRowId":null,"degraded":false,"channelId":"fixture-channel","msg":"Retrieved channel history window"}
+{"level":30,"time":1797724462627,"pid":8155,"hostname":"vm","name":"HistoryWindowTelemetry","channelId":"fixture-channel","headRowId":null,"extendedContextPrepended":null,"msg":"History window cache boundary"}
+{"level":30,"time":1797724462633,"pid":8155,"hostname":"vm","name":"HistoryWindowTelemetry","channelId":"fixture-channel","headRowId":null,"extendedContextPrepended":null,"msg":"History window cache boundary"}
+{"level":30,"time":1797724462627,"pid":8155,"hostname":"vm","name":"ContextStep","jobId":"contract-job","kind":"envelope","historyLength":0,"referencedCount":2,"mentionedCount":0,"crossChannelGroups":0,"msg":"Context assembled"}
+{"level":30,"time":1797724462633,"pid":8155,"hostname":"vm","name":"ContextStep","jobId":"contract-job","kind":"envelope","historyLength":0,"referencedCount":0,"mentionedCount":0,"crossChannelGroups":0,"msg":"Context assembled"}
+{"level":30,"time":1797724462617,"pid":8155,"hostname":"vm","name":"DependencyStep","jobId":"contract-job","dependencyCount":2,"msg":"Fetching preprocessing results from dependency jobs"}
+{"level":30,"time":1797724462618,"pid":8155,"hostname":"vm","name":"DependencyStep","jobId":"contract-job","directAttachmentCount":0,"referencedMessageCount":2,"referencedAttachmentCount":2,"extendedContextAttachmentCount":0,"totalPreprocessed":2,"msg":"Preprocessing results ready"}
+{"level":40,"time":1797724462630,"pid":8155,"hostname":"vm","name":"DependencyStep","jobId":"contract-job","msg":"Auth context not available - inline processing will use system API key"}
+{"level":30,"time":1797724462630,"pid":8155,"hostname":"vm","name":"DependencyStep","jobId":"contract-job","dependencyCount":2,"msg":"Fetching preprocessing results from dependency jobs"}
+{"level":30,"time":1797724462630,"pid":8155,"hostname":"vm","name":"DependencyStep","jobId":"contract-job","directAttachmentCount":2,"referencedMessageCount":0,"referencedAttachmentCount":0,"extendedContextAttachmentCount":0,"totalPreprocessed":2,"msg":"Preprocessing results ready"}
+
+ Test Files  13 passed (13)
+      Tests  54 passed (54)
+   Start at  23:54:15
+   Duration  9.57s (transform 1.24s, setup 0ms, import 3.79s, tests 4.38s, environment 1ms)
+
+
+=== clean-tree  rc=0  wall=0s
+
