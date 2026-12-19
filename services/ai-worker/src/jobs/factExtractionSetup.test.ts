@@ -204,7 +204,10 @@ describe('setupFactExtraction', () => {
 
     const result = await capturedProcessor?.({ id: 'j2', data: validJob });
 
-    expect(processBatchMock).toHaveBeenCalledWith(expect.objectContaining({ channelId: 'chan-1' }));
+    expect(processBatchMock).toHaveBeenCalledWith(
+      expect.objectContaining({ channelId: 'chan-1' }),
+      'j2'
+    );
     expect(result).toEqual({ written: 2 });
   });
 });

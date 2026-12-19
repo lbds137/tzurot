@@ -6,11 +6,15 @@
  * (its length IS the turn counter — one key, one atomic op) and enqueues an
  * extraction job when the batch threshold is reached.
  *
- * **Idempotent by construction**: the BullMQ jobId is deterministic from the
- * batch window's FIRST episode id. A crash between enqueue and list-clear
- * re-reads the same list head on the next episode → same jobId → BullMQ
- * dedups the add → the clear proceeds. The worker reads sourceMemoryIds from
- * the JOB PAYLOAD, never from Redis, so a cleared list can't strand a job.
+ * **Exactly-once list handoff (TASK-1787)**:
+ * - The BullMQ jobId hashes the FULL ordered `pendingIds` list (not only the
+ *   first episode): an identical retry dedups, while a crash between enqueue
+ *   and trim followed by a new episode produces a distinct jobId so the new
+ *   episode is never silently dropped (the worker skips already-stamped
+ *   episodes via `memories.facts_extracted_at`).
+ * - List cleanup uses an atomic compare-and-trim Lua script (`LTRIM` of the
+ *   exact enqueued prefix, never `DEL`) so any episode appended between
+ *   `LRANGE`/`queue.add` and trim survives in the list for the next window.
  *
  * **Loss posture**: a Redis restart loses at most one partial batch of ids —
  * extraction is delayed (the next N episodes rebuild the batch), never lost
@@ -39,12 +43,35 @@ const KEY_PREFIX = CACHE_KEY_PREFIXES.FACT_EXTRACTION_COUNTER;
 const PENDING_LIST_TTL_SECONDS = 7 * 24 * 60 * 60;
 
 /** Atomic RPUSH + first-push EXPIRE; returns the new list length (the count). */
-const RPUSH_WITH_EXPIRE_LUA = `
+export const RPUSH_WITH_EXPIRE_LUA = `
 local len = redis.call('RPUSH', KEYS[1], ARGV[1])
 if len == 1 then
   redis.call('EXPIRE', KEYS[1], ARGV[2])
 end
 return len
+`;
+
+/**
+ * Atomic compare-and-trim: removes ONLY the exact prefix that was enqueued,
+ * preserving any episodes appended between LRANGE and trim. No-ops (returns 0)
+ * if another process already trimmed the head.
+ */
+export const COMPARE_AND_TRIM_LUA = `
+local n = #ARGV
+if n == 0 then
+  return 0
+end
+local head = redis.call('LRANGE', KEYS[1], 0, n - 1)
+if #head < n then
+  return 0
+end
+for i = 1, n do
+  if head[i] ~= ARGV[i] then
+    return 0
+  end
+end
+redis.call('LTRIM', KEYS[1], n, -1)
+return n
 `;
 
 export class ExtractionTrigger {
@@ -91,7 +118,7 @@ export class ExtractionTrigger {
         return; // another process already flushed the batch
       }
       const windowStart = pendingIds[0];
-      const jobId = generateFactExtractionJobUuid(channelId, personalityId, windowStart);
+      const jobId = generateFactExtractionJobUuid(channelId, personalityId, pendingIds);
 
       const jobData: FactExtractionJobData = {
         requestId: `fact-extract-${jobId}`,
@@ -105,14 +132,14 @@ export class ExtractionTrigger {
       };
 
       await this.queue.add(JobType.FactExtraction, jobData, {
-        jobId, // deterministic — a crash-retry re-add is a no-op
+        jobId, // deterministic over full pendingIds — identical retry dedups, widened batch does not
         attempts: 3,
         backoff: { type: 'exponential', delay: 5000 },
         removeOnComplete: { count: 50, age: 24 * 3600 },
         removeOnFail: { count: 100, age: 7 * 24 * 3600 },
       });
 
-      await this.redis.del(key);
+      await this.redis.eval(COMPARE_AND_TRIM_LUA, 1, key, ...pendingIds);
       logger.info(
         { channelId, personalityId, batchSize: pendingIds.length, jobId },
         'Enqueued fact-extraction batch'
