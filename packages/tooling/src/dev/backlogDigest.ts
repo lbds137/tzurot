@@ -23,7 +23,8 @@
  *
  * The itemized surfaces show STARTABLE work only: Deferred tasks are parked on
  * a checkable trigger and drain via `pnpm tracker task list -s Deferred
- * --plain` (the header counts them separately). Exception: the Owner queue
+ * --plain` (the header counts them separately and surfaces any past-due
+ * `after:` triggers beside the deferred count). Exception: the Owner queue
  * self-filters on `state:owner`, so a Deferred task carrying `state:owner`
  * still appears there — deliberate, because a parked task may still owe the
  * owner a decision. The `state:owner` exception is mirrored by the residue
@@ -34,7 +35,9 @@
  */
 
 import chalk from 'chalk';
+import { firedAfterTriggers } from './backlogDeferredChecks.js';
 import { ownerQueue, renderOwnerQueueLine } from './backlogOwnerQueue.js';
+import { localDateString } from './cadence.js';
 import { loadTrackerTasks, openTasks, startableTasks, type TrackerTask } from './trackerTasks.js';
 
 const OLDEST_COUNT = 20;
@@ -87,9 +90,32 @@ function taskLine(task: TrackerTask): string {
   return `- ${task.createdDate ?? '????-??-??'}  ${task.id}  ${task.title.slice(0, TITLE_PREVIEW_LENGTH)}`;
 }
 
+function formatDigestHeader(counts: {
+  open: number;
+  inProgress: number;
+  deferred: number;
+  firedTriggers: number;
+}): string {
+  const parts: string[] = [];
+  if (counts.inProgress > 0) {
+    parts.push(`${counts.inProgress} in progress`);
+  }
+  if (counts.deferred > 0) {
+    parts.push(`${counts.deferred} deferred`);
+  }
+  if (counts.firedTriggers > 0) {
+    const noun = counts.firedTriggers === 1 ? 'trigger' : 'triggers';
+    parts.push(`${counts.firedTriggers} ${noun} fired`);
+  }
+  const suffix = parts.length > 0 ? ` (${parts.join(', ')})` : '';
+  return `# Backlog briefing (generated) — ${counts.open} open tasks${suffix}`;
+}
+
 interface DigestOptions {
   /** Repo root (defaults to cwd) */
   rootDir?: string;
+  /** Reference clock for evaluating `after:` triggers (defaults to `new Date()`) */
+  now?: Date;
 }
 
 /** CLI entry point. Informational only — never sets a failure exit code. */
@@ -99,6 +125,8 @@ export async function runBacklogDigest(options: DigestOptions = {}): Promise<voi
   const open = openTasks(tasks);
   const inProgress = open.filter(t => t.status.toLowerCase() === 'in progress').length;
   const deferred = open.filter(t => t.status.toLowerCase() === 'deferred').length;
+  const today = localDateString(options.now ?? new Date());
+  const firedTriggers = firedAfterTriggers(open, today).length;
   // The itemized surfaces show STARTABLE work: Deferred tasks are parked on a
   // checkable trigger and drain via `pnpm tracker task list -s Deferred --plain`.
   // Exception: the Owner queue below self-filters on `state:owner`, so a
@@ -108,19 +136,10 @@ export async function runBacklogDigest(options: DigestOptions = {}): Promise<voi
   // `backlogDeferredChecks.ts`).
   const startable = startableTasks(tasks);
 
-  const lines: string[] = [];
-  const headerParts: string[] = [];
-  if (inProgress > 0) {
-    headerParts.push(`${inProgress} in progress`);
-  }
-  if (deferred > 0) {
-    headerParts.push(`${deferred} deferred`);
-  }
-  lines.push(
-    `# Backlog briefing (generated) — ${open.length} open tasks` +
-      (headerParts.length > 0 ? ` (${headerParts.join(', ')})` : '')
-  );
-  lines.push('');
+  const lines: string[] = [
+    formatDigestHeader({ open: open.length, inProgress, deferred, firedTriggers }),
+    '',
+  ];
 
   // Multi-area tasks count once per area, so these can sum past the open total.
   lines.push(
