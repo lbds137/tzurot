@@ -590,6 +590,12 @@ export const factExtractionJobDataSchema = baseJobDataSchema.extend({
    * upper bound: the cap is application logic (MAX_BUSY_CYCLES_PER_JOB in
    * factExtractionSetup), not a validity constraint on the payload. */
   busyCycles: z.number().int().min(0).optional(),
+  /** Explicit deliberate re-extraction flag (e.g. `memory:backfill-facts
+   * --include-covered`). When true, the worker ignores `facts_extracted_at`
+   * and atomically replaces prior observed facts citing this group instead
+   * of adding duplicate rows. Default/false skips already-extracted episodes
+   * before calling the model. */
+  forceReextract: z.boolean().optional(),
 });
 
 export type FactExtractionJobData = z.infer<typeof factExtractionJobDataSchema>;

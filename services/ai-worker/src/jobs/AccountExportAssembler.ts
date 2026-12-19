@@ -82,6 +82,7 @@ const MEMORY_EXPORT_OMIT = {
   summaryLastError: true,
   lastRetrievedAt: true,
   retrievalCount: true,
+  factsExtractedAt: true,
 } as const satisfies Prisma.MemoryOmit;
 
 export type ExportMemoryRow = Prisma.MemoryGetPayload<{ omit: typeof MEMORY_EXPORT_OMIT }>;

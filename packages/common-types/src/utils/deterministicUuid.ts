@@ -387,19 +387,24 @@ export function generateMemoryFactUuid(
 
 /**
  * Generate deterministic UUID for a fact-extraction BullMQ job (memory Phase 2)
- * Seed: fact_extraction:{channelId}:{personalityId}:{windowStartMemoryId}
+ * Seed: fact_extraction:{channelId}:{personalityId}:{sourceMemoryIds.join(',')}[:reextract]
  *
- * The window-start episode id anchors the batch: a crash between enqueue and
- * counter-reset re-enqueues the SAME job id, which BullMQ dedups — the trigger
- * is idempotent by construction.
+ * Hashes the FULL ordered episode list (not only the first episode): an exact
+ * retry of the same list produces the same jobId (BullMQ dedups), whereas if
+ * a crash between enqueue and list-trim lets a new episode join the list, the
+ * widened list produces a DISTINCT jobId so the new episode is never silently
+ * dropped as a duplicate. Deliberate re-extraction (`forceReextract: true`)
+ * adds a `:reextract` salt so it does not dedup against a recent normal job.
  */
 export function generateFactExtractionJobUuid(
   channelId: string,
   personalityId: string,
-  windowStartMemoryId: string
+  sourceMemoryIds: readonly string[],
+  options?: { forceReextract?: boolean }
 ): string {
+  const reextractSuffix = options?.forceReextract === true ? ':reextract' : '';
   return uuidv5(
-    `fact_extraction:${channelId}:${personalityId}:${windowStartMemoryId}`,
+    `fact_extraction:${channelId}:${personalityId}:${sourceMemoryIds.join(',')}${reextractSuffix}`,
     TZUROT_NAMESPACE
   );
 }
