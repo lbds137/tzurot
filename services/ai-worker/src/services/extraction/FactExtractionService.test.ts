@@ -64,7 +64,7 @@ interface Setup {
   factStore: FactStore;
   budget: ExtractionBudget;
   invokeModel: ReturnType<typeof vi.fn>;
-  writeMock: ReturnType<typeof vi.fn>;
+  commitMock: ReturnType<typeof vi.fn>;
   usageCreateMock: ReturnType<typeof vi.fn>;
   prisma: PrismaClient;
 }
@@ -106,14 +106,19 @@ function makeSetup(options: {
     usageLog: { create: usageCreateMock },
   } as unknown as PrismaClient;
 
-  const writeMock = vi.fn().mockResolvedValue('new-fact-id');
+  const commitMock = vi
+    .fn()
+    .mockImplementation(async (input: { memoryIds: string[]; facts: unknown[] }) => ({
+      claimedCount: input.memoryIds.length,
+      writtenCount: input.facts.length,
+    }));
   const withTier = <T extends { tier?: string }>(facts: T[]): (T & { tier: string })[] =>
     facts.map(f => ({ ...f, tier: f.tier ?? 'observed' }));
   const factStore = {
     getRecentActiveFacts: vi.fn().mockResolvedValue(withTier(options.knownFacts ?? [])),
     findSimilarActiveFacts: vi.fn().mockResolvedValue(withTier(options.similarFacts ?? [])),
     embedStatement: vi.fn().mockResolvedValue(new Array(384).fill(0.1)),
-    writeFactWithSupersessions: writeMock,
+    commitExtractionGroup: commitMock,
   } as unknown as FactStore;
 
   const budget = {
@@ -143,7 +148,7 @@ function makeSetup(options: {
         });
 
   const service = new FactExtractionService(prisma, factStore, budget, invokeModel);
-  return { service, factStore, budget, invokeModel, writeMock, usageCreateMock, prisma };
+  return { service, factStore, budget, invokeModel, commitMock, usageCreateMock, prisma };
 }
 
 describe('FactExtractionService', () => {
@@ -156,25 +161,66 @@ describe('FactExtractionService', () => {
     vi.useRealTimers();
   });
 
-  it('extracts and writes a fact from a clean batch', async () => {
+  it('extracts and commits a fact group atomically with full-list jobId and factsExtractedAt: null filter', async () => {
     const s = makeSetup({});
 
     const written = await s.service.processBatch(job);
 
     expect(written).toBe(1);
+    expect(s.prisma.memory.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          factsExtractedAt: null,
+        }),
+      })
+    );
     // Assert the seam: scope + statement + provenance + evidence time cross
     // to the store (validFrom = the NEWEST source episode's createdAt).
-    expect(s.writeMock).toHaveBeenCalledWith(
+    expect(s.commitMock).toHaveBeenCalledWith(
       expect.objectContaining({
         personalityId: PERSONALITY,
         personaId: PERSONA_A,
-        statement: "Alice's cat is named Miso",
-        sourceMemoryIds: [MEM(1), MEM(2)],
-        extractionJobId: generateFactExtractionJobUuid('chan-1', PERSONALITY, MEM(1)),
-        validFrom: new Date('2026-01-12T00:00:00Z'),
-      }),
-      [],
-      expect.any(Array)
+        memoryIds: [MEM(1), MEM(2)],
+        forceReextract: false,
+        facts: [
+          expect.objectContaining({
+            fact: expect.objectContaining({
+              personalityId: PERSONALITY,
+              personaId: PERSONA_A,
+              statement: "Alice's cat is named Miso",
+              sourceMemoryIds: [MEM(1), MEM(2)],
+              extractionJobId: generateFactExtractionJobUuid('chan-1', PERSONALITY, [
+                MEM(1),
+                MEM(2),
+              ]),
+              validFrom: new Date('2026-01-12T00:00:00Z'),
+            }),
+            supersededIds: [],
+            embedding: expect.any(Array),
+          }),
+        ],
+      })
+    );
+  });
+
+  it('uses explicit bullmqJobId for extractionJobId when provided and omits factsExtractedAt filter on forceReextract', async () => {
+    const s = makeSetup({});
+
+    await s.service.processBatch({ ...job, forceReextract: true }, 'bullmq-job-42');
+
+    const findManyArg = vi.mocked(s.prisma.memory.findMany).mock.calls[0][0] as {
+      where: Record<string, unknown>;
+    };
+    expect(findManyArg.where).not.toHaveProperty('factsExtractedAt');
+    expect(s.commitMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        forceReextract: true,
+        facts: [
+          expect.objectContaining({
+            fact: expect.objectContaining({ extractionJobId: 'bullmq-job-42' }),
+          }),
+        ],
+      })
     );
   });
 
@@ -200,10 +246,14 @@ describe('FactExtractionService', () => {
 
     await s.service.processBatch(job);
 
-    expect(s.writeMock).toHaveBeenCalledWith(
-      expect.objectContaining({ validFrom: new Date('2026-03-05T00:00:00Z') }),
-      [],
-      expect.any(Array)
+    expect(s.commitMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        facts: [
+          expect.objectContaining({
+            fact: expect.objectContaining({ validFrom: new Date('2026-03-05T00:00:00Z') }),
+          }),
+        ],
+      })
     );
   });
 
@@ -214,7 +264,7 @@ describe('FactExtractionService', () => {
 
     expect(written).toBe(0);
     expect(s.invokeModel).not.toHaveBeenCalled();
-    expect(s.writeMock).not.toHaveBeenCalled();
+    expect(s.commitMock).not.toHaveBeenCalled();
   });
 
   it('budgetExempt jobs (backfill) bypass the tripwire entirely — even a denied budget', async () => {
@@ -239,16 +289,16 @@ describe('FactExtractionService', () => {
     expect(s.budget.refund).not.toHaveBeenCalled(); // asymmetric refund would corrupt the counter
   });
 
-  it('fail-to-skip: malformed JSON writes nothing', async () => {
+  it('fail-to-skip: malformed JSON writes nothing and does NOT commit done stamp', async () => {
     const s = makeSetup({ modelResponse: 'sorry, I cannot do that' });
 
     const written = await s.service.processBatch(job);
 
     expect(written).toBe(0);
-    expect(s.writeMock).not.toHaveBeenCalled();
+    expect(s.commitMock).not.toHaveBeenCalled();
   });
 
-  it('fail-to-skip: schema-invalid response writes nothing', async () => {
+  it('fail-to-skip: schema-invalid response writes nothing and does NOT commit done stamp', async () => {
     const s = makeSetup({
       modelResponse: JSON.stringify({ facts: [{ statement: '', salience: 5 }] }),
     });
@@ -256,13 +306,28 @@ describe('FactExtractionService', () => {
     const written = await s.service.processBatch(job);
 
     expect(written).toBe(0);
-    expect(s.writeMock).not.toHaveBeenCalled();
+    expect(s.commitMock).not.toHaveBeenCalled();
   });
 
-  it('fail-to-skip: model error writes nothing and does not throw', async () => {
+  it('zero-result response still commits empty facts to stamp episodes done (AC #4)', async () => {
+    const s = makeSetup({ modelResponse: JSON.stringify({ facts: [] }) });
+
+    const written = await s.service.processBatch(job);
+
+    expect(written).toBe(0);
+    expect(s.commitMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        memoryIds: [MEM(1), MEM(2)],
+        facts: [],
+      })
+    );
+  });
+
+  it('fail-to-skip: model error writes nothing, does not throw, and does NOT commit done stamp', async () => {
     const s = makeSetup({ modelResponse: new Error('provider 500') });
 
     await expect(s.service.processBatch(job)).resolves.toBe(0);
+    expect(s.commitMock).not.toHaveBeenCalled();
   });
 
   it('resolves an LLM-named supersession index to the known fact id', async () => {
@@ -290,7 +355,11 @@ describe('FactExtractionService', () => {
 
     await s.service.processBatch(job);
 
-    expect(s.writeMock).toHaveBeenCalledWith(expect.anything(), ['fact-old-1'], expect.any(Array));
+    expect(s.commitMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        facts: [expect.objectContaining({ supersededIds: ['fact-old-1'] })],
+      })
+    );
   });
 
   it('ignores an out-of-range supersession index (model noise, not a crash)', async () => {
@@ -310,7 +379,11 @@ describe('FactExtractionService', () => {
 
     await s.service.processBatch(job);
 
-    expect(s.writeMock).toHaveBeenCalledWith(expect.anything(), [], expect.any(Array));
+    expect(s.commitMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        facts: [expect.objectContaining({ supersededIds: [] })],
+      })
+    );
   });
 
   it('never auto-supersedes a LOCKED fact — by index or by similarity', async () => {
@@ -348,7 +421,11 @@ describe('FactExtractionService', () => {
 
     await s.service.processBatch(job);
 
-    expect(s.writeMock).toHaveBeenCalledWith(expect.anything(), [], expect.any(Array));
+    expect(s.commitMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        facts: [expect.objectContaining({ supersededIds: [] })],
+      })
+    );
   });
 
   it('never auto-supersedes a user-authored CORRECTED fact — by index or by similarity', async () => {
@@ -390,7 +467,11 @@ describe('FactExtractionService', () => {
 
     await s.service.processBatch(job);
 
-    expect(s.writeMock).toHaveBeenCalledWith(expect.anything(), [], expect.any(Array));
+    expect(s.commitMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        facts: [expect.objectContaining({ supersededIds: [] })],
+      })
+    );
   });
 
   it('similarity fallback supersedes only above-threshold candidates WITH entity overlap', async () => {
@@ -428,10 +509,10 @@ describe('FactExtractionService', () => {
 
     await s.service.processBatch(job);
 
-    expect(s.writeMock).toHaveBeenCalledWith(
-      expect.anything(),
-      ['similar-overlap'],
-      expect.any(Array)
+    expect(s.commitMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        facts: [expect.objectContaining({ supersededIds: ['similar-overlap'] })],
+      })
     );
   });
 
@@ -463,19 +544,35 @@ describe('FactExtractionService', () => {
 
     // Provenance is GROUP-scoped: persona A's fact must not carry persona B's
     // episode ids (they merely share the batch window).
-    const provenanceByPersona = s.writeMock.mock.calls.map(c => ({
-      personaId: (c[0] as { personaId: string }).personaId,
-      sourceMemoryIds: (c[0] as { sourceMemoryIds: string[] }).sourceMemoryIds,
-    }));
+    const provenanceByPersona = s.commitMock.mock.calls.map(c => {
+      const arg = c[0] as {
+        personaId: string;
+        memoryIds: string[];
+        facts: { fact: { personaId: string; sourceMemoryIds: string[] } }[];
+      };
+      return {
+        personaId: arg.personaId,
+        memoryIds: arg.memoryIds,
+        sourceMemoryIds: arg.facts[0].fact.sourceMemoryIds,
+      };
+    });
     expect(provenanceByPersona).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ personaId: PERSONA_A, sourceMemoryIds: [MEM(1)] }),
-        expect.objectContaining({ personaId: PERSONA_B, sourceMemoryIds: [MEM(2)] }),
+        expect.objectContaining({
+          personaId: PERSONA_A,
+          memoryIds: [MEM(1)],
+          sourceMemoryIds: [MEM(1)],
+        }),
+        expect.objectContaining({
+          personaId: PERSONA_B,
+          memoryIds: [MEM(2)],
+          sourceMemoryIds: [MEM(2)],
+        }),
       ])
     );
   });
 
-  it('one bad fact write does not abort the rest of the group', async () => {
+  it('a failed prepare/embedding aborts the group before committing (no partial facts, no done stamp)', async () => {
     const s = makeSetup({
       modelResponse: JSON.stringify({
         facts: [
@@ -484,12 +581,12 @@ describe('FactExtractionService', () => {
         ],
       }),
     });
-    s.writeMock.mockRejectedValueOnce(new Error('unique violation')).mockResolvedValue('id-2');
+    vi.mocked(s.factStore.embedStatement)
+      .mockResolvedValueOnce(new Array(384).fill(0.1))
+      .mockRejectedValueOnce(new Error('embedding failed'));
 
-    const written = await s.service.processBatch(job);
-
-    expect(written).toBe(1);
-    expect(s.writeMock).toHaveBeenCalledTimes(2);
+    await expect(s.service.processBatch(job)).rejects.toThrow('embedding failed');
+    expect(s.commitMock).not.toHaveBeenCalled();
   });
 });
 
@@ -582,7 +679,7 @@ describe('delay-not-downgrade (provider busy)', () => {
   it('a 429 (rate limit) THROWS ExtractionProviderBusyError instead of skipping', async () => {
     const s = rejectingSetup(429, 'Too many requests');
     await expect(s.service.processBatch(job)).rejects.toThrow(ExtractionProviderBusyError);
-    expect(s.writeMock).not.toHaveBeenCalled();
+    expect(s.commitMock).not.toHaveBeenCalled();
     expect(s.usageCreateMock).not.toHaveBeenCalled(); // busy batches never count usage
   });
 

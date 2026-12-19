@@ -40,7 +40,7 @@ const mockInvoker = (content: string): Mock<SystemModelInvoker> =>
     provider: AIProvider.OpenRouter,
     model: 'z-ai/glm-5.2',
   });
-import { FactStore } from './FactStore.js';
+import { ConcurrentExtractionConflictError, FactStore } from './FactStore.js';
 import { ExtractionBudget } from './ExtractionBudget.js';
 
 const USER = '4f9b0f66-0000-4000-8000-00000000f001';
@@ -116,7 +116,10 @@ describe('FactExtractionService (component, PGLite)', () => {
     return id;
   }
 
-  function makeJob(sourceMemoryIds: string[]): FactExtractionJobData {
+  function makeJob(
+    sourceMemoryIds: string[],
+    overrides: Partial<FactExtractionJobData> = {}
+  ): FactExtractionJobData {
     return {
       requestId: 'req-component-1',
       jobType: JobType.FactExtraction,
@@ -126,6 +129,7 @@ describe('FactExtractionService (component, PGLite)', () => {
       personalityId: PERSONALITY,
       sourceMemoryIds,
       windowStart: sourceMemoryIds[0],
+      ...overrides,
     };
   }
 
@@ -215,27 +219,373 @@ describe('FactExtractionService (component, PGLite)', () => {
     expect(prompt).toContain('[0] The user lives in Seattle');
   });
 
-  it('re-running the same batch is idempotent (content-hash ids, ON CONFLICT no-op)', async () => {
+  it('AC #1: re-running a finished batch makes NO model call and writes NO rows even when the model rewords facts', async () => {
     const ep = await seedEpisode('{user}: I am a nurse\n{assistant}: A demanding job!');
-    const invoker = mockInvoker(
-      JSON.stringify({
-        facts: [
-          {
-            statement: 'The user works as a nurse',
-            entityTags: ['user'],
-            salience: 0.7,
-            supersedesIndex: null,
-          },
-        ],
+    const before = await prisma.memory.findUniqueOrThrow({ where: { id: ep } });
+
+    const invoker = vi
+      .fn<SystemModelInvoker>()
+      .mockResolvedValueOnce({
+        content: JSON.stringify({
+          facts: [
+            {
+              statement: 'The user works as a nurse',
+              entityTags: ['user'],
+              salience: 0.7,
+              supersedesIndex: null,
+            },
+          ],
+        }),
+        tokensIn: 10,
+        tokensOut: 5,
+        provider: AIProvider.OpenRouter,
+        model: 'z-ai/glm-5.2',
       })
-    );
+      .mockResolvedValueOnce({
+        // Reworded statement — produces a DIFFERENT content-hash UUID if called
+        content: JSON.stringify({
+          facts: [
+            {
+              statement: 'The user is employed in nursing',
+              entityTags: ['user'],
+              salience: 0.7,
+              supersedesIndex: null,
+            },
+          ],
+        }),
+        tokensIn: 10,
+        tokensOut: 5,
+        provider: AIProvider.OpenRouter,
+        model: 'z-ai/glm-5.2',
+      });
     const service = new FactExtractionService(prisma, factStore, makeBudget(), invoker);
 
-    await service.processBatch(makeJob([ep]));
-    await service.processBatch(makeJob([ep]));
+    const first = await service.processBatch(makeJob([ep]));
+    const afterFirst = await prisma.memory.findUniqueOrThrow({ where: { id: ep } });
+    const second = await service.processBatch(makeJob([ep]));
+
+    expect(first).toBe(1);
+    expect(second).toBe(0);
+    expect(invoker).toHaveBeenCalledTimes(1);
+    expect(afterFirst.factsExtractedAt).not.toBeNull();
+    // Operational bookkeeping must NEVER bump updated_at (db-sync LWW safety).
+    expect(afterFirst.updatedAt.getTime()).toBe(before.updatedAt.getTime());
 
     const rows = await prisma.memoryFact.findMany({ where: { personalityId: PERSONALITY } });
     expect(rows).toHaveLength(1);
+    expect(rows[0].statement).toBe('The user works as a nurse');
+  });
+
+  it('AC #2: two overlapping windows with different first episodes extract each episode once', async () => {
+    const ep1 = await seedEpisode('{user}: I play cello\n{assistant}: Lovely!');
+    const ep2 = await seedEpisode('{user}: I bake sourdough\n{assistant}: Delicious!');
+    const ep3 = await seedEpisode('{user}: I hike on weekends\n{assistant}: Fun!');
+
+    const invoker = vi
+      .fn<SystemModelInvoker>()
+      .mockResolvedValueOnce({
+        content: JSON.stringify({
+          facts: [
+            {
+              statement: 'The user plays cello',
+              entityTags: ['user'],
+              salience: 0.7,
+              supersedesIndex: null,
+            },
+            {
+              statement: 'The user bakes sourdough',
+              entityTags: ['user'],
+              salience: 0.7,
+              supersedesIndex: null,
+            },
+          ],
+        }),
+        tokensIn: 20,
+        tokensOut: 10,
+        provider: AIProvider.OpenRouter,
+        model: 'z-ai/glm-5.2',
+      })
+      .mockResolvedValueOnce({
+        content: JSON.stringify({
+          facts: [
+            {
+              statement: 'The user goes hiking on weekends',
+              entityTags: ['user'],
+              salience: 0.7,
+              supersedesIndex: null,
+            },
+          ],
+        }),
+        tokensIn: 10,
+        tokensOut: 5,
+        provider: AIProvider.OpenRouter,
+        model: 'z-ai/glm-5.2',
+      });
+    const service = new FactExtractionService(prisma, factStore, makeBudget(), invoker);
+
+    // Window 1: [ep1, ep2]; Window 2 overlaps on ep2 with a different windowStart: [ep2, ep3]
+    expect(await service.processBatch(makeJob([ep1, ep2]))).toBe(2);
+    expect(await service.processBatch(makeJob([ep2, ep3]))).toBe(1);
+
+    expect(invoker).toHaveBeenCalledTimes(2);
+    // Window 2's prompt saw ONLY ep3 — ep2 was already stamped and skipped.
+    const secondPrompt = invoker.mock.calls[1][0] as string;
+    expect(secondPrompt).toContain('hike on weekends');
+    expect(secondPrompt).not.toContain('sourdough');
+
+    const rows = await prisma.memoryFact.findMany({ where: { personalityId: PERSONALITY } });
+    expect(rows).toHaveLength(3);
+    const hikingFact = rows.find(r => r.statement === 'The user goes hiking on weekends');
+    expect(hikingFact?.sourceMemoryIds).toEqual([ep3]);
+  });
+
+  it('AC #3: a job killed partway through writing a group rolls back cleanly and re-run produces one complete set', async () => {
+    const ep = await seedEpisode(
+      '{user}: I live in Lisbon and speak Portuguese\n{assistant}: Cool!'
+    );
+    const twoFacts = JSON.stringify({
+      facts: [
+        {
+          statement: 'The user lives in Lisbon',
+          entityTags: ['user'],
+          salience: 0.7,
+          supersedesIndex: null,
+        },
+        {
+          statement: 'The user speaks Portuguese',
+          entityTags: ['user'],
+          salience: 0.7,
+          supersedesIndex: null,
+        },
+      ],
+    });
+    const invoker = mockInvoker(twoFacts);
+    const service = new FactExtractionService(prisma, factStore, makeBudget(), invoker);
+
+    // Intercept the FIRST $transaction to fail AFTER the 1st fact INSERT inside
+    // the real PGLite transaction — simulates a mid-group kill/crash.
+    const realTransaction = prisma.$transaction.bind(prisma);
+    let intercepted = false;
+    const txSpy = vi.spyOn(prisma, '$transaction').mockImplementation(((
+      fnOrQueries: unknown,
+      opts?: unknown
+    ) => {
+      if (!intercepted && typeof fnOrQueries === 'function') {
+        intercepted = true;
+        return realTransaction(
+          async tx => {
+            let insertCount = 0;
+            const origExec = tx.$executeRaw.bind(tx);
+            const wrappedTx = new Proxy(tx, {
+              get(target, prop, receiver) {
+                if (prop === '$executeRaw') {
+                  return (...args: Parameters<typeof tx.$executeRaw>) => {
+                    insertCount += 1;
+                    if (insertCount === 2) {
+                      return Promise.reject(new Error('simulated crash mid-group write'));
+                    }
+                    return origExec(...args);
+                  };
+                }
+                return Reflect.get(target, prop, receiver);
+              },
+            });
+            return (fnOrQueries as (t: typeof tx) => Promise<unknown>)(wrappedTx);
+          },
+          opts as { timeout?: number }
+        );
+      }
+      return realTransaction(fnOrQueries as never, opts as never);
+    }) as typeof prisma.$transaction);
+
+    try {
+      await expect(service.processBatch(makeJob([ep]))).rejects.toThrow(
+        'simulated crash mid-group write'
+      );
+
+      // Entire transaction rolled back: 0 facts, facts_extracted_at still NULL.
+      expect(await prisma.memoryFact.count()).toBe(0);
+      const afterCrash = await prisma.memory.findUniqueOrThrow({ where: { id: ep } });
+      expect(afterCrash.factsExtractedAt).toBeNull();
+
+      // Re-run writes ALL facts cleanly with no duplicates and none missing.
+      const written = await service.processBatch(makeJob([ep]));
+      expect(written).toBe(2);
+      const rows = await prisma.memoryFact.findMany({ where: { personalityId: PERSONALITY } });
+      expect(rows.map(r => r.statement).sort()).toEqual([
+        'The user lives in Lisbon',
+        'The user speaks Portuguese',
+      ]);
+      const afterRetry = await prisma.memory.findUniqueOrThrow({ where: { id: ep } });
+      expect(afterRetry.factsExtractedAt).not.toBeNull();
+    } finally {
+      txSpy.mockRestore();
+    }
+  });
+
+  it('AC #4 & #6: zero-result episode is stamped done and skipped by both worker and backfill query', async () => {
+    const ep = await seedEpisode('{user}: hey\n{assistant}: hi there!');
+    const invoker = mockInvoker(JSON.stringify({ facts: [] }));
+    const service = new FactExtractionService(prisma, factStore, makeBudget(), invoker);
+
+    expect(await service.processBatch(makeJob([ep]))).toBe(0);
+    expect(await prisma.memoryFact.count()).toBe(0);
+
+    const mem = await prisma.memory.findUniqueOrThrow({ where: { id: ep } });
+    expect(mem.factsExtractedAt).not.toBeNull();
+
+    // Re-running via worker makes NO second model call.
+    expect(await service.processBatch(makeJob([ep]))).toBe(0);
+    expect(invoker).toHaveBeenCalledTimes(1);
+
+    // Backfill SQL predicate (`facts_extracted_at IS NULL`) agrees with worker.
+    const backfillEligible = await prisma.$queryRaw<{ id: string }[]>`
+      SELECT id FROM memories
+      WHERE visibility = 'normal' AND persona_id IS NOT NULL AND facts_extracted_at IS NULL
+    `;
+    expect(backfillEligible).toHaveLength(0);
+  });
+
+  it('explicit forceReextract replaces prior observed facts, unwinds supersessions, and preserves locked facts', async () => {
+    // Seed an earlier fact that pass 1 will supersede.
+    const oldEmbedding = await factStore.embedStatement('The user has no pets');
+    const noPetsId = await factStore.writeFactWithSupersessions(
+      {
+        personalityId: PERSONALITY,
+        personaId: PERSONA,
+        statement: 'The user has no pets',
+        entityTags: ['user'],
+        salience: 0.6,
+        isFiction: false,
+        sourceMemoryIds: [],
+        extractionJobId: 'seed-0',
+        validFrom: new Date('2026-01-01T00:00:00.000Z'),
+      },
+      [],
+      oldEmbedding
+    );
+
+    const ep = await seedEpisode('{user}: I adopted a cat named Miso\n{assistant}: Yay!');
+    const invoker = vi
+      .fn<SystemModelInvoker>()
+      .mockResolvedValueOnce({
+        content: JSON.stringify({
+          facts: [
+            {
+              statement: 'The user has a cat named Miso',
+              entityTags: ['user', 'pet:miso'],
+              salience: 0.7,
+              supersedesIndex: 0, // supersedes "The user has no pets"
+            },
+          ],
+        }),
+        tokensIn: 10,
+        tokensOut: 5,
+        provider: AIProvider.OpenRouter,
+        model: 'z-ai/glm-5.2',
+      })
+      .mockResolvedValueOnce({
+        // Pass 2 rewords the fact and does NOT supersede "The user has no pets"
+        content: JSON.stringify({
+          facts: [
+            {
+              statement: 'The user owns a feline named Miso',
+              entityTags: ['user', 'pet:miso'],
+              salience: 0.8,
+              supersedesIndex: null,
+            },
+          ],
+        }),
+        tokensIn: 10,
+        tokensOut: 5,
+        provider: AIProvider.OpenRouter,
+        model: 'z-ai/glm-5.2',
+      });
+    const service = new FactExtractionService(prisma, factStore, makeBudget(), invoker);
+
+    // Pass 1 writes observed fact + supersedes "The user has no pets".
+    await service.processBatch(makeJob([ep]));
+    expect(
+      (await prisma.memoryFact.findUnique({ where: { id: noPetsId } }))?.supersededAt
+    ).not.toBeNull();
+
+    // Also add a LOCKED fact citing the same episode — forceReextract must preserve it.
+    const lockedEmbedding = await factStore.embedStatement('Locked note on Miso');
+    const lockedId = await factStore.writeFactWithSupersessions(
+      {
+        personalityId: PERSONALITY,
+        personaId: PERSONA,
+        statement: 'Locked note on Miso',
+        entityTags: ['user'],
+        salience: 0.9,
+        isFiction: false,
+        sourceMemoryIds: [ep],
+        extractionJobId: 'seed-locked',
+        validFrom: new Date('2026-02-01T00:00:00.000Z'),
+      },
+      [],
+      lockedEmbedding
+    );
+    await prisma.memoryFact.update({ where: { id: lockedId }, data: { isLocked: true } });
+
+    // Pass 2: explicit forceReextract replaces pass 1's observed fact.
+    const written = await service.processBatch(makeJob([ep], { forceReextract: true }));
+    expect(written).toBe(1);
+    expect(invoker).toHaveBeenCalledTimes(2);
+    // Pass 2 prompt excluded pass 1's replaceable observed fact, but kept the locked fact.
+    const pass2Prompt = invoker.mock.calls[1][0] as string;
+    expect(pass2Prompt).not.toContain('The user has a cat named Miso');
+    expect(pass2Prompt).toContain('Locked note on Miso');
+
+    const epFacts = await prisma.memoryFact.findMany({
+      where: { personalityId: PERSONALITY, sourceMemoryIds: { has: ep } },
+    });
+    expect(epFacts.map(f => f.statement).sort()).toEqual([
+      'Locked note on Miso',
+      'The user owns a feline named Miso',
+    ]);
+    // Supersession pointing at the deleted pass-1 row was cleanly unwound.
+    const noPetsAfter = await prisma.memoryFact.findUnique({ where: { id: noPetsId } });
+    expect(noPetsAfter?.supersededById).toBeNull();
+    expect(noPetsAfter?.supersededAt).toBeNull();
+  });
+
+  it('concurrent partial claim rolls back cleanly (throws ConcurrentExtractionConflictError, writes no facts)', async () => {
+    const ep1 = await seedEpisode('{user}: first episode\n{assistant}: ok');
+    const ep2 = await seedEpisode('{user}: second episode\n{assistant}: ok');
+    // Simulate another worker having already finished ep1.
+    await prisma.memory.update({ where: { id: ep1 }, data: { factsExtractedAt: new Date() } });
+
+    const embedding = await factStore.embedStatement('The user sent two messages');
+    await expect(
+      factStore.commitExtractionGroup({
+        personalityId: PERSONALITY,
+        personaId: PERSONA,
+        memoryIds: [ep1, ep2],
+        facts: [
+          {
+            fact: {
+              personalityId: PERSONALITY,
+              personaId: PERSONA,
+              statement: 'The user sent two messages',
+              entityTags: ['user'],
+              salience: 0.6,
+              isFiction: false,
+              sourceMemoryIds: [ep1, ep2],
+              extractionJobId: 'concurrent-job',
+              validFrom: new Date(),
+            },
+            supersededIds: [],
+            embedding,
+          },
+        ],
+      })
+    ).rejects.toBeInstanceOf(ConcurrentExtractionConflictError);
+
+    expect(await prisma.memoryFact.count()).toBe(0);
+    // Partial claim on ep2 rolled back to NULL so a retry picks up ep2 cleanly.
+    const ep2Row = await prisma.memory.findUniqueOrThrow({ where: { id: ep2 } });
+    expect(ep2Row.factsExtractedAt).toBeNull();
   });
 
   it('revives a superseded fact re-asserted verbatim (Seattle→Denver→Seattle)', async () => {
@@ -350,7 +700,7 @@ describe('FactExtractionService (component, PGLite)', () => {
     expect(fact?.supersededAt).not.toBeNull();
   });
 
-  it('budget exhaustion skips extraction entirely (no model call, no rows)', async () => {
+  it('budget exhaustion skips extraction entirely (no model call, no rows, not marked done)', async () => {
     const ep = await seedEpisode('{user}: I am from Tokyo\n{assistant}: Nice!');
     const invoker = vi.fn();
     const service = new FactExtractionService(prisma, factStore, makeBudget(false), invoker);
@@ -360,16 +710,31 @@ describe('FactExtractionService (component, PGLite)', () => {
     expect(written).toBe(0);
     expect(invoker).not.toHaveBeenCalled();
     expect(await prisma.memoryFact.count()).toBe(0);
+    expect(
+      (await prisma.memory.findUniqueOrThrow({ where: { id: ep } })).factsExtractedAt
+    ).toBeNull();
   });
 
-  it('fail-to-skip: a non-JSON model response writes nothing', async () => {
+  it('AC #4: fail-to-skip on non-JSON response or permanent model error writes nothing and does NOT mark done', async () => {
     const ep = await seedEpisode('{user}: hello\n{assistant}: hi');
-    const invoker = mockInvoker('I cannot help with that.');
-    const service = new FactExtractionService(prisma, factStore, makeBudget(), invoker);
+    const badJsonInvoker = mockInvoker('I cannot help with that.');
+    const s1 = new FactExtractionService(prisma, factStore, makeBudget(), badJsonInvoker);
 
-    const written = await service.processBatch(makeJob([ep]));
-
-    expect(written).toBe(0);
+    expect(await s1.processBatch(makeJob([ep]))).toBe(0);
     expect(await prisma.memoryFact.count()).toBe(0);
+    expect(
+      (await prisma.memory.findUniqueOrThrow({ where: { id: ep } })).factsExtractedAt
+    ).toBeNull();
+
+    const failingInvoker = vi
+      .fn<SystemModelInvoker>()
+      .mockRejectedValue(Object.assign(new Error('Bad request'), { status: 400 }));
+    const s2 = new FactExtractionService(prisma, factStore, makeBudget(), failingInvoker);
+
+    expect(await s2.processBatch(makeJob([ep]))).toBe(0);
+    expect(await prisma.memoryFact.count()).toBe(0);
+    expect(
+      (await prisma.memory.findUniqueOrThrow({ where: { id: ep } })).factsExtractedAt
+    ).toBeNull();
   });
 });

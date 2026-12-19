@@ -223,7 +223,7 @@ export function setupFactExtraction(
         return { written: 0 };
       }
       try {
-        const written = await extractionService.processBatch(parsed.data);
+        const written = await extractionService.processBatch(parsed.data, job.id);
         consecutiveBusyCycles = 0;
         return { written };
       } catch (error) {

@@ -28,6 +28,19 @@ import {
   mapEpisodeSupersessionRow,
   type EpisodeSupersessionRow,
 } from './episodeSupersessionQuery.js';
+import {
+  buildFactUpsertSql,
+  commitExtractionGroup as commitExtractionGroupTx,
+  type CommitExtractionGroupInput,
+  type CommitExtractionGroupResult,
+} from './factGroupCommit.js';
+
+export {
+  ConcurrentExtractionConflictError,
+  type CommitExtractionGroupInput,
+  type CommitExtractionGroupResult,
+  type PreparedFact,
+} from './factGroupCommit.js';
 
 const logger = createLogger('FactStore');
 
@@ -120,8 +133,13 @@ export class FactStore {
   async getRecentActiveFacts(
     personalityId: string,
     personaId: string | null,
-    tokenBudget: number
+    tokenBudget: number,
+    excludeSourceMemoryIds?: readonly string[]
   ): Promise<FactForContext[]> {
+    const excludeSet =
+      excludeSourceMemoryIds !== undefined && excludeSourceMemoryIds.length > 0
+        ? new Set(excludeSourceMemoryIds)
+        : null;
     const rows = await this.prisma.memoryFact.findMany({
       where: {
         personalityId,
@@ -131,18 +149,41 @@ export class FactStore {
         visibility: 'normal',
       },
       orderBy: { validFrom: 'desc' },
-      select: { id: true, statement: true, entityTags: true, isLocked: true, tier: true },
+      select: {
+        id: true,
+        statement: true,
+        entityTags: true,
+        isLocked: true,
+        tier: true,
+        ...(excludeSet !== null ? { sourceMemoryIds: true } : {}),
+      },
       take: 100, // hard ceiling before the token trim
     });
 
     const result: FactForContext[] = [];
     let tokens = 0;
     for (const row of rows) {
+      if (
+        excludeSet !== null &&
+        row.tier === 'observed' &&
+        !row.isLocked &&
+        Array.isArray(row.sourceMemoryIds) &&
+        row.sourceMemoryIds.length > 0 &&
+        row.sourceMemoryIds.every(id => excludeSet.has(id))
+      ) {
+        continue; // old-pass fact about to be replaced by explicit re-extraction
+      }
       const factTokens = countTextTokens(row.statement) + 10; // formatting overhead
       if (tokens + factTokens > tokenBudget) {
         break;
       }
-      result.push(row);
+      result.push({
+        id: row.id,
+        statement: row.statement,
+        entityTags: row.entityTags,
+        isLocked: row.isLocked,
+        tier: row.tier,
+      });
       tokens += factTokens;
     }
     return result;
@@ -168,9 +209,14 @@ export class FactStore {
      * widening — retrieval only; extraction callers always pass a concrete id). */
     personalityId: string | null,
     personaId: string | null,
-    limit = 5
+    limit = 5,
+    excludeSourceMemoryIds?: readonly string[]
   ): Promise<SimilarFact[]> {
     const embeddingVector = `[${embedding.join(',')}]`;
+    const excludeClause =
+      excludeSourceMemoryIds !== undefined && excludeSourceMemoryIds.length > 0
+        ? Prisma.sql`AND NOT (f.tier = 'observed' AND f.is_locked = false AND cardinality(f.source_memory_ids) > 0 AND f.source_memory_ids <@ ${[...excludeSourceMemoryIds]}::text[])`
+        : Prisma.empty;
     // @spec MEM-ARCH-032 — join personalities so the prompt path can compare
     // authorship against the responder and resolve {assistant} correctly
     const rows = await queryRawWithExactVectorSearch<
@@ -204,6 +250,9 @@ export class FactStore {
           AND f.forgotten = false
           AND f.visibility = 'normal'
           AND f.embedding IS NOT NULL
+          `,
+          excludeClause,
+          Prisma.sql`
         ORDER BY f.embedding <=> `,
           Prisma.raw(`'${embeddingVector}'::vector`),
           Prisma.sql` ASC, f.valid_from DESC, f.salience DESC
@@ -410,44 +459,11 @@ export class FactStore {
     supersededIds: string[],
     embedding: number[]
   ): Promise<string> {
-    const embeddingVector = `[${embedding.join(',')}]`;
     const id = generateMemoryFactUuid(fact.personalityId, fact.personaId, fact.statement);
     const now = new Date();
 
     await this.prisma.$transaction([
-      this.prisma.$executeRaw(
-        Prisma.join(
-          [
-            Prisma.sql`
-          INSERT INTO memory_facts
-            (id, personality_id, persona_id, pool, is_fiction, statement, embedding,
-             entity_tags, salience, tier, valid_from, source_memory_ids, extraction_job_id,
-             created_at, updated_at)
-          VALUES
-            (${id}::uuid, ${fact.personalityId}::uuid, ${fact.personaId}::uuid, 'private',
-             ${fact.isFiction}, ${fact.statement}, `,
-            Prisma.raw(`'${embeddingVector}'::vector`),
-            Prisma.sql`,
-             ${fact.entityTags}::text[], ${fact.salience}, 'observed', ${fact.validFrom}, ${fact.sourceMemoryIds}::text[],
-             ${fact.extractionJobId}, ${now}, ${now})
-          ON CONFLICT (id) DO UPDATE SET
-            superseded_at = NULL,
-            superseded_by_id = NULL,
-            visibility = 'normal',
-            salience = EXCLUDED.salience,
-            valid_from = EXCLUDED.valid_from,
-            source_memory_ids = EXCLUDED.source_memory_ids,
-            extraction_job_id = EXCLUDED.extraction_job_id,
-            updated_at = EXCLUDED.updated_at
-          WHERE (memory_facts.superseded_at IS NOT NULL OR memory_facts.visibility = 'deleted')
-            AND memory_facts.forgotten = false
-            AND memory_facts.is_locked = false
-            AND memory_facts.tier != 'corrected'
-        `,
-          ],
-          ''
-        )
-      ),
+      this.prisma.$executeRaw(buildFactUpsertSql(id, fact, embedding, now)),
       this.prisma.memoryFact.updateMany({
         // DB-level protection guard: the callers already pre-filter protected
         // candidates out of supersededIds, but extraction must NEVER
@@ -469,6 +485,16 @@ export class FactStore {
       'Fact written with supersessions'
     );
     return id;
+  }
+
+  /**
+   * Atomically stamp `memories.facts_extracted_at` and write all prepared
+   * facts + supersessions for one episode group in a single transaction.
+   */
+  async commitExtractionGroup(
+    input: CommitExtractionGroupInput
+  ): Promise<CommitExtractionGroupResult> {
+    return commitExtractionGroupTx(this.prisma, input);
   }
 
   /** 384-dim guarded embedding (mirrors PgvectorMemoryAdapter's invariant). */
