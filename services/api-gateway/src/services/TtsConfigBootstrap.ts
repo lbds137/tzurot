@@ -81,9 +81,13 @@ export async function bootstrapTtsSystemGlobalsIfNeeded(prisma: PrismaClient): P
 
 /**
  * Point the AdminSettings TTS defaults at the Kyutai seed — but ONLY when the
- * pointer is currently NULL, so an admin's explicit choice is never clobbered
- * by a later bootstrap pass. Runs even when the configs already existed
+ * pointer is currently NULL. Runs even when the configs already existed
  * (result.count === 0) so a half-bootstrapped state converges.
+ *
+ * Known gap, accepted: a pointer an admin set to NULL is reseeded to Kyutai if
+ * every global TTS config is later deleted, because the next list(GLOBAL)
+ * re-runs this bootstrap and has no way to tell admin-nulled from never-set.
+ * A wiped-globals state should converge to working defaults.
  */
 async function seedDefaultPointersIfUnset(prisma: PrismaClient): Promise<void> {
   const defaultId = generateSystemGlobalTtsConfigUuid(DEFAULT_SEED_NAME);
