@@ -49,6 +49,15 @@ _Focus: keep the continuity cross-channel history provides without shipping 70k 
 
 - [ ] **Slice-2 candidate (from #2471 review round 2, finding 2)**: the same-channel render runs AFTER the token-budget eviction pass (`ContextStep.sourceHistory` sits downstream of `ContextWindowManager`), so a summarized turn shrinks the shipped prompt but can never buy room for more history — shipped tokens stay at or under budgeted tokens, the safe direction, accepted for slice 1. If the with/without read on the diary thread shows the window is the constraint rather than the register, the lever is to measure the render BEFORE eviction so the savings admit older exchanges. Recorded in the PR body Residue at merge.
 
+### Outside evidence and the next probe (2026-12-19)
+
+- [ ] **Replay probe: which block sets the register?** Prompted by a Reddit write-up from the author of [Kazusa](https://github.com/f1yingbanana/kazusa) (Apache-2.0), shared by Lila. Author's claims, not verified here: 103 characters held persona fidelity to turn 2,419 after chat history was cut from ~62k tokens to ~700 (the last hour), with recall (BM25 + embeddings + graph hops) carrying the rest. It agrees with the 2026-09-13 A/B above: the character's own past prose is the drift source.
+  - **Where it does not settle our case**: the 2026-09-24/25 reads on TASK-1039 found fresh threads opening in the long, flat register from turn 1, and summarising older same-channel turns moved nothing. So history size alone does not explain what is left. Untested candidates recorded there: the length of the user's message, retrieved memories, the card.
+  - **Probe**: `prompt:replay` (TASK-1772) on saved turns, each arm against base and the base-versus-base noise floor: (a) no history, (b) no memory archive, (c) no recent-days digest, (d) none of the three. Register back in one arm names the block; flat in (d) points at the card, the message or the model. Not checked: whether slice 1 can drop history messages, which are real messages and not a tagged block; if not, that is one new edit kind.
+  - **Trigger**: ride the deferred ≥20-turn acceptance run on TASK-1772 (z.ai week reopens Thu 2026-12-24).
+  - **Related**: the keyword half of their recall is TASK-1181. The shorter the history, the more recall has to carry, so 1181 comes before any real cut.
+  - This is a diagnostic, not a proposal to shorten history: the continuity ruling under Phase 4 stands.
+
 ### Out of scope, recorded
 
 - Reordering the prompt to put the card after history: breaks the cache prefix. Rejected.
