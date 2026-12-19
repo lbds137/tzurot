@@ -3,14 +3,14 @@ id: TASK-638
 title: >-
   retention:purge ops description says one account per call - the run sweeps the
   cohort
-status: To Do
+status: Done
 assignee: []
-created_date: '2026-08-17 01:52'
-updated_date: '2026-09-04 19:38'
+created_date: '2026-08-17T01:52:00Z'
+updated_date: '2026-12-19T23:32:55Z'
 labels:
-  - 'area:tooling'
-  - 'size:S'
-  - 'state:ready'
+  - area:tooling
+  - size:S
+  - state:ready
 dependencies: []
 priority: low
 ordinal: 638000
@@ -25,6 +25,12 @@ Fix shape: reword the command description (registration site in packages/tooling
 
 Acceptance: --help and OPS_CLI_REFERENCE describe the sweep behavior accurately; guard:ops-doc passes.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Landed in PR #2962 (verified local-runner patch tzurot-638-purge-desc): updated retention:purge help string and OPS_CLI_REFERENCE.md row from 'one account per call' to cohort-run wording. Two wording-polish lows from #2962 review carried in docs/local/next-pr-lows.md.
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 
