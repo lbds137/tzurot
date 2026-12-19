@@ -16,3 +16,9 @@ An extraction audit: which of the in-repo helpers are project-agnostic? Coordina
 ## Ordering
 
 Candidate next theme, queued behind the TASK-1252..1256 drain batch and doc-114 e2e scoping. No rush ordering from Deck (10-24).
+
+## Gate: this comes before any license change (owner, 2026-12-19)
+
+If this repo ever leaves MIT to use stricter-licensed code (doc-119 has one candidate, an AGPL-3.0 voice bot), the project-agnostic tooling moves to Seyag first, while everything here is still MIT. Owner's reason: the tooling is the part likely to be reused at a job; the bot itself probably is not. It also keeps the line clean: nothing that moves out will have been mixed with code derived from a stricter license.
+
+This sets an order, not a date. No license change is planned.

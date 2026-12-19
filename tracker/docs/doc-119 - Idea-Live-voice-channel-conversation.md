@@ -27,3 +27,5 @@ Characters join a Discord voice channel and hold a live conversation with people
 ## Licensing
 
 This repo is MIT. Using TomoriBot's code, rather than its ideas, would mean moving to AGPL-3.0. The owner is open to that (2026-12-19: MIT is a default, not a constraint); confirm the change with the owner before it lands.
+
+**Order:** doc-115 (moving the project-agnostic tooling to Seyag) finishes before any license change.
