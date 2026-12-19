@@ -19,4 +19,6 @@ ordinal: 1751000
 Why: prod memory_facts carries two extraction passes for 6 episodes after the stale WS6 window d0c186f4 completed 21:13 EST 12-18 over already-cited episodes: d017883f (12 rows), d1f5de77 (15), a6cd4d4d (15), 9a6e4563 (17), 439d22de (17), 6677dcf2 (18) - single-pass baseline is ~8-10. Confirmed read-only (ws2-dupfacts-check probe, 12-19).
 Owner question: authorize deleting the duplicate fact rows (keep the first pass per episode)?
 Recommendation: yes - delete rows citing those 6 episodes whose created_at falls in the second pass, after showing her a dry-run count; needs her explicit word (wait-for-retention ruling).
+
+Order (12-19): TASK-1787 ships first, so a later re-run cannot recreate these rows. Pick the duplicates by extraction job, not only by created_at: the second pass can also have superseded first-pass facts, so check that no superseded_by_id points at a row being deleted.
 <!-- SECTION:DESCRIPTION:END -->
