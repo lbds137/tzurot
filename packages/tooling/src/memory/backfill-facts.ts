@@ -111,14 +111,19 @@ export function buildWindows(rows: EligibleMemoryRow[], windowSize: number): Bac
 }
 
 /** Build one window's deterministic BullMQ jobId + the exact worker payload. */
-export function buildJobData(window: BackfillWindow): {
+export function buildJobData(
+  window: BackfillWindow,
+  options?: { forceReextract?: boolean }
+): {
   jobId: string;
   jobData: FactExtractionJobData;
 } {
+  const forceReextract = options?.forceReextract === true;
   const jobId = generateFactExtractionJobUuid(
     BACKFILL_CHANNEL_SENTINEL,
     window.personalityId,
-    window.windowStart
+    window.sourceMemoryIds,
+    { forceReextract }
   );
   return {
     jobId,
@@ -132,6 +137,7 @@ export function buildJobData(window: BackfillWindow): {
       sourceMemoryIds: window.sourceMemoryIds,
       windowStart: window.windowStart,
       budgetExempt: true,
+      ...(forceReextract ? { forceReextract: true } : {}),
     },
   };
 }
@@ -141,36 +147,27 @@ interface PrismaLike {
 }
 
 /**
- * Fetch eligible memories in window-build order. Eligibility mirrors the
- * worker's own re-filter (visibility + non-null persona); the covered-set
- * subtraction happens in JS (a Set over UNNESTed fact sources) because
- * source_memory_ids has no index and the id sets are small at this scale.
+ * Fetch eligible memories in window-build order. Eligibility uses the exact
+ * same `memories.facts_extracted_at IS NULL` record the extraction worker
+ * checks and stamps, so backfill's "covered" answer and the worker's cannot
+ * disagree (including zero-result episodes, which carry a timestamp despite
+ * having no citing `memory_facts` rows).
  */
 async function queryEligibleRows(
   prisma: PrismaLike,
   personalityId: string | undefined,
   includeCovered: boolean
 ): Promise<EligibleMemoryRow[]> {
-  const filter = personalityId === undefined ? '' : `AND personality_id = $1::uuid`;
+  const coveredFilter = includeCovered ? '' : 'AND facts_extracted_at IS NULL';
+  const personalityFilter = personalityId === undefined ? '' : `AND personality_id = $1::uuid`;
   const params = personalityId === undefined ? [] : [personalityId];
-  const rows = await prisma.$queryRawUnsafe<EligibleMemoryRow[]>(
+  return prisma.$queryRawUnsafe<EligibleMemoryRow[]>(
     `SELECT id, personality_id, persona_id
      FROM memories
-     WHERE visibility = 'normal' AND persona_id IS NOT NULL ${filter}
+     WHERE visibility = 'normal' AND persona_id IS NOT NULL ${coveredFilter} ${personalityFilter}
      ORDER BY personality_id, persona_id, created_at ASC`,
     ...params
   );
-  if (includeCovered) {
-    return rows;
-  }
-  // Unbounded whole-table scan by design: this is a one-shot ops command and
-  // the covered set fits trivially in memory at current scale. Scope it (or
-  // index source_memory_ids) if this ever becomes a frequent operation.
-  const covered = await prisma.$queryRawUnsafe<{ src: string }[]>(
-    `SELECT DISTINCT UNNEST(source_memory_ids) AS src FROM memory_facts`
-  );
-  const coveredSet = new Set(covered.map(r => r.src));
-  return rows.filter(r => !coveredSet.has(r.id));
 }
 
 function printSummary(
@@ -246,7 +243,7 @@ export async function backfillFacts(options: BackfillFactsOptions): Promise<void
     try {
       let enqueued = 0;
       for (const window of windows) {
-        const { jobId, jobData } = buildJobData(window);
+        const { jobId, jobData } = buildJobData(window, { forceReextract: includeCovered });
         // Options mirror the live trigger's (ExtractionTrigger), plus the
         // backfill deltas: deterministic-jobId dedup + below-live priority.
         await queue.add(JobType.FactExtraction, jobData, {

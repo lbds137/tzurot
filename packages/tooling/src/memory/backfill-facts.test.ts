@@ -98,7 +98,7 @@ describe('buildWindows', () => {
 });
 
 describe('buildJobData', () => {
-  it('produces the exact worker payload: backfill sentinel, budget exemption, deterministic anchor', () => {
+  it('produces the exact worker payload: backfill sentinel, budget exemption, full-list deterministic jobId', () => {
     const { jobId, jobData } = buildJobData({
       personalityId: P1,
       personaId: PERSONA_X,
@@ -106,9 +106,10 @@ describe('buildJobData', () => {
       windowStart: MEM(1),
     });
 
-    expect(jobId).toBe(generateFactExtractionJobUuid('backfill', P1, MEM(1)));
+    const expectedId = generateFactExtractionJobUuid('backfill', P1, [MEM(1), MEM(2)]);
+    expect(jobId).toBe(expectedId);
     expect(jobData).toEqual({
-      requestId: `fact-backfill-${generateFactExtractionJobUuid('backfill', P1, MEM(1))}`,
+      requestId: `fact-backfill-${expectedId}`,
       jobType: JobType.FactExtraction,
       responseDestination: { type: 'api' },
       version: 1,
@@ -119,29 +120,46 @@ describe('buildJobData', () => {
       budgetExempt: true,
     });
   });
+
+  it('sets forceReextract and salts jobId when forceReextract is true', () => {
+    const normal = buildJobData({
+      personalityId: P1,
+      personaId: PERSONA_X,
+      sourceMemoryIds: [MEM(1), MEM(2)],
+      windowStart: MEM(1),
+    });
+    const reextract = buildJobData(
+      {
+        personalityId: P1,
+        personaId: PERSONA_X,
+        sourceMemoryIds: [MEM(1), MEM(2)],
+        windowStart: MEM(1),
+      },
+      { forceReextract: true }
+    );
+
+    expect(reextract.jobId).not.toBe(normal.jobId);
+    expect(reextract.jobData.forceReextract).toBe(true);
+  });
 });
 
 describe('backfillFacts (the queue.add seam)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    // First query: eligible rows; second query: covered ids.
-    queryMock
-      .mockResolvedValueOnce([
-        row(MEM(1), P1, PERSONA_X),
-        row(MEM(2), P1, PERSONA_X),
-        row(MEM(3), P1, PERSONA_X),
-      ])
-      .mockResolvedValueOnce([{ src: MEM(3) }]); // MEM(3) already covered by a fact
+    queryMock.mockResolvedValueOnce([row(MEM(1), P1, PERSONA_X), row(MEM(2), P1, PERSONA_X)]);
   });
 
-  it('enqueues windows with live-parity options plus the backfill deltas', async () => {
+  it('AC #6: queries memories.facts_extracted_at IS NULL and enqueues windows with live-parity options', async () => {
     await backfillFacts({ env: 'dev', windowSize: 2 });
 
+    expect(queryMock).toHaveBeenCalledTimes(1);
+    expect(queryMock).toHaveBeenCalledWith(
+      expect.stringContaining('AND facts_extracted_at IS NULL')
+    );
     expect(createInspectorQueue).toHaveBeenCalledWith(
       'redis://proxy.example:1234',
       FACT_EXTRACTION_QUEUE_NAME
     );
-    // MEM(3) is covered → one window of [MEM(1), MEM(2)]
     expect(queueAddMock).toHaveBeenCalledTimes(1);
     expect(queueAddMock).toHaveBeenCalledWith(
       JobType.FactExtraction,
@@ -151,7 +169,7 @@ describe('backfillFacts (the queue.add seam)', () => {
         sourceMemoryIds: [MEM(1), MEM(2)],
       }),
       expect.objectContaining({
-        jobId: generateFactExtractionJobUuid('backfill', P1, MEM(1)),
+        jobId: generateFactExtractionJobUuid('backfill', P1, [MEM(1), MEM(2)]),
         priority: 10, // live (unprioritized) extraction always jumps the backfill
         attempts: 3,
         backoff: { type: 'exponential', delay: 5000 },
@@ -202,7 +220,7 @@ describe('backfillFacts (the queue.add seam)', () => {
     );
   });
 
-  it('--include-covered skips the covered-set subtraction', async () => {
+  it('--include-covered omits facts_extracted_at IS NULL and sets forceReextract: true', async () => {
     queryMock.mockReset();
     queryMock.mockResolvedValueOnce([
       row(MEM(1), P1, PERSONA_X),
@@ -212,11 +230,20 @@ describe('backfillFacts (the queue.add seam)', () => {
 
     await backfillFacts({ env: 'dev', windowSize: 3, includeCovered: true });
 
-    expect(queryMock).toHaveBeenCalledTimes(1); // no covered query
+    expect(queryMock).toHaveBeenCalledTimes(1);
+    const sql = queryMock.mock.calls[0][0] as string;
+    expect(sql).not.toContain('facts_extracted_at IS NULL');
     expect(queueAddMock).toHaveBeenCalledWith(
       JobType.FactExtraction,
-      expect.objectContaining({ sourceMemoryIds: [MEM(1), MEM(2), MEM(3)] }),
-      expect.anything()
+      expect.objectContaining({
+        sourceMemoryIds: [MEM(1), MEM(2), MEM(3)],
+        forceReextract: true,
+      }),
+      expect.objectContaining({
+        jobId: generateFactExtractionJobUuid('backfill', P1, [MEM(1), MEM(2), MEM(3)], {
+          forceReextract: true,
+        }),
+      })
     );
   });
 });
