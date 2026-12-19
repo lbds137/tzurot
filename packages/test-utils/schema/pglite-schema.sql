@@ -437,6 +437,7 @@ CREATE TABLE "memories" (
     "last_retrieved_at" TIMESTAMP(3),
     "retrieval_count" INTEGER NOT NULL DEFAULT 0,
     "thinking_content" TEXT,
+    "facts_extracted_at" TIMESTAMP(3),
 
     CONSTRAINT "memories_pkey" PRIMARY KEY ("id")
 );
