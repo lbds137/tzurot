@@ -17,6 +17,6 @@ ordinal: 1752000
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
 Why: 10 of 17 queue.add calls with deterministic jobIds materialized nothing - no job record in any state, no error, no dedup target, retention eviction ruled out by probe; the same script shape worked on immediate retry (approved re-run 12-19 00:04 EST: 11 of 11 materialized). Cause undetermined.
-What: Saturday diagnostic if she wants it - grep the worker and its BullMQ version for prioritized-state interactions; probe queue.add return values on a dev Redis; check the provider-busy batch-delay path for a window where adds are dropped.
-Promote when: Lila asks for the diagnostic.
+What: grep the worker and its BullMQ version for prioritized-state interactions; probe queue.add return values on a dev Redis; check the provider-busy batch-delay path for a window where adds are dropped.
+Trigger: the FIRST diagnostic unit after the agy reset Sat 2026-12-19 17:51 EST — not gated on Lila asking (Deck 12-19: 10 production enqueues vanished while the script printed success). Lila can override at the 00:55 report.
 <!-- SECTION:DESCRIPTION:END -->
