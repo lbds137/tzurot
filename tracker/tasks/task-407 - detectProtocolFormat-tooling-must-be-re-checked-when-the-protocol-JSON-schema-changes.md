@@ -3,14 +3,14 @@ id: TASK-407
 title: >-
   Add a cross-reference comment at parseProtocolJson pointing to its tooling
   mirror detectProtocolFormat
-status: To Do
+status: Done
 assignee: []
-created_date: '2026-08-03 01:07'
-updated_date: '2026-10-13 01:30'
+created_date: '2026-08-03T01:07:00Z'
+updated_date: '2026-12-19T23:32:52Z'
 labels:
-  - 'area:ai-worker'
-  - 'size:S'
-  - 'state:ready'
+  - area:ai-worker
+  - size:S
+  - state:ready
 dependencies: []
 priority: low
 ordinal: 407000
@@ -25,6 +25,12 @@ Surfaced by PR 1910 review.
 
 Re-scoped 2026-10-12 (Batch B review): a tracker row cannot fire when parseProtocolJson changes, so the durable fix is a cross-reference comment at the producer (PersonalityFieldsFormatter.parseProtocolJson) naming detectProtocolFormat in packages/tooling/src/prompt/voice-probes.ts as the mirror to update. git grep found no such comment in services/ai-worker/src. Close this task when that comment lands (code change, so it rides the next ai-worker PR).
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Landed in PR #2962 (verified local-runner patch tzurot-407-protocol-xref): parseProtocolJson now cross-references its tooling mirror detectProtocolFormat in packages/tooling/src/prompt/voice-probes.ts.
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 

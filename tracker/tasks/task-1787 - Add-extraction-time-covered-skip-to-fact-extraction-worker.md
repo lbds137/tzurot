@@ -1,9 +1,11 @@
 ---
 id: TASK-1787
 title: Add extraction-time covered-skip to fact-extraction worker
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-19T05:27:17Z'
+updated_date: '2026-12-19T23:33:09Z'
 labels:
   - area:ai-worker
   - size:L
@@ -40,5 +42,11 @@ Until this ships: no backfill or re-run over episodes that may already be covere
 - [ ] #4 A zero-result episode is recorded as done and is not re-run by a later backfill; a failed model call, unparseable response or failed write is not recorded as done
 - [ ] #5 An episode that arrives between enqueue and list-clear is extracted exactly once
 - [ ] #6 The backfill tool uses the same record, so its "covered" answer and the worker's cannot disagree
-- [ ] #7 A read-only count of existing production duplicates from re-run extraction, beyond the 6 known episodes, is recorded here and handed to TASK-1788
+- [x] #7 A read-only count of existing production duplicates from re-run extraction, beyond the 6 known episodes, is recorded here and handed to TASK-1788
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+AC #7 read-only prod count (2026-12-19, handed to TASK-1788): 33 episodes total cited by >1 distinct non-null extraction_job_id across 15 job-pair groups — 6 known (12-18/19 d0c186f4 WS6/WS2 collision, 4 job pairs) + 27 additional beyond the known 6 (11 from Dec 17-19 across 5 job pairs: 20e7f6c4+74fd339d [1], 74fd339d+84038154 [3], 48473204+f6f63675 [4], 1ca82b46+a9291c21 [2], 1ca82b46+e38f0f94 [1]; and 16 from Jul 13-16 backfill across 6 job pairs). Across all 33 episodes: earliest pass = 80 distinct rows; later/duplicate pass = 77 distinct rows, of which 7 are referenced by prev.superseded_by_id (must unwind superseded_by_id before deletion). Same-job unrevived multi-pass bursts (>120s gap, updated_at-created_at < 2s): 0.
+<!-- SECTION:NOTES:END -->
