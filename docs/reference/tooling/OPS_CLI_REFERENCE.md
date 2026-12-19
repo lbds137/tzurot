@@ -157,7 +157,7 @@ Data-minimization tooling for the inactivity retention/purge epic:
 | `pnpm ops retention:backfill-last-active --env dev`           | Seed `last_active_at` from historical activity (forward-only, idempotent)                                              |
 | `pnpm ops retention:backfill-last-active --env prod --force`  | Skip the production confirmation prompt                                                                                |
 | `pnpm ops retention:notify --env prod`                        | DM the deletion warning (and any due reminders) to the reachable branch — starts grace clocks, sends the second notice |
-| `pnpm ops retention:purge --env prod`                         | **ERASE** the purge-eligible cohort, one account per call                                                              |
+| `pnpm ops retention:purge --env prod`                         | **ERASE** the whole purge-eligible cohort in one run (one gateway call per account)                                    |
 | `pnpm ops retention:reconcile-off-db --env prod`              | Retry avatar cleanup a completed purge still owes (idempotent)                                                         |
 
 **`retention:preview` is safe to run against prod** — it mutates nothing and has
