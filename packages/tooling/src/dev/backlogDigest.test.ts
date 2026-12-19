@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { countByArea, newestTasks, oldestTasks, runBacklogDigest } from './backlogDigest.js';
 import type { TrackerTask } from './trackerTasks.js';
@@ -70,11 +70,16 @@ describe('runBacklogDigest', () => {
     logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   function fileFor(t: {
     id: string;
     date: string;
     labels?: string[];
     status?: string;
+    body?: string;
   }): [string, string] {
     const labelLines =
       t.labels === undefined || t.labels.length === 0
@@ -91,7 +96,7 @@ describe('runBacklogDigest', () => {
         ...labelLines,
         '---',
         '',
-        'Body.',
+        t.body ?? 'Body.',
       ].join('\n'),
     ];
   }
@@ -265,5 +270,70 @@ describe('runBacklogDigest', () => {
     const out = logSpy.mock.calls.flat().join('\n');
     const section = out.slice(out.indexOf('## Owner queue'), out.indexOf('## Oldest 20'));
     expect(section).toContain('- TASK-1 [medium] — Decide the deferred path? → Keep parked.');
+  });
+
+  it('surfaces a single fired after: trigger in the header using the default clock', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 19, 12, 0, 0));
+    mockStore([
+      {
+        id: 'TASK-1',
+        date: '2026-01-01',
+        status: 'Deferred',
+        body: 'Promote when: after:2026-12-18.',
+      },
+    ]);
+
+    await runBacklogDigest({ rootDir: '/repo' });
+
+    const out = logSpy.mock.calls.flat().join('\n');
+    expect(out).toContain('1 open tasks (1 deferred, 1 trigger fired)');
+  });
+
+  it('surfaces plural fired triggers beside in-progress and deferred counts', async () => {
+    mockStore([
+      { id: 'TASK-1', date: '2026-01-01', status: 'In Progress' },
+      { id: 'TASK-2', date: '2026-01-02', status: 'Deferred', body: 'after:2026-12-01' },
+      { id: 'TASK-3', date: '2026-01-03', status: 'Deferred', body: 'after:2026-12-18' },
+      { id: 'TASK-4', date: '2026-01-04', status: 'Deferred', body: 'after:2027-02-01' },
+    ]);
+
+    await runBacklogDigest({ rootDir: '/repo', now: new Date(2026, 11, 19, 12, 0, 0) });
+
+    const out = logSpy.mock.calls.flat().join('\n');
+    expect(out).toContain('4 open tasks (1 in progress, 3 deferred, 2 triggers fired)');
+  });
+
+  it('does not count a Deferred after: date equal to today as fired', async () => {
+    mockStore([{ id: 'TASK-1', date: '2026-01-01', status: 'Deferred', body: 'after:2026-12-19' }]);
+
+    await runBacklogDigest({ rootDir: '/repo', now: new Date(2026, 11, 19, 12, 0, 0) });
+
+    const out = logSpy.mock.calls.flat().join('\n');
+    expect(out).toContain('1 open tasks (1 deferred)');
+    expect(out).not.toContain('fired');
+  });
+
+  it('does not count an invalid after: date as fired', async () => {
+    mockStore([{ id: 'TASK-1', date: '2026-01-01', status: 'Deferred', body: 'after:2027-13-45' }]);
+
+    await runBacklogDigest({ rootDir: '/repo', now: new Date(2026, 11, 19, 12, 0, 0) });
+
+    const out = logSpy.mock.calls.flat().join('\n');
+    expect(out).toContain('1 open tasks (1 deferred)');
+    expect(out).not.toContain('fired');
+  });
+
+  it('ignores past after: dates on To Do and Done tasks', async () => {
+    mockStore([
+      { id: 'TASK-1', date: '2026-01-01', status: 'To Do', body: 'after:2026-01-01' },
+      { id: 'TASK-2', date: '2026-01-02', status: 'Done', body: 'after:2026-01-01' },
+    ]);
+
+    await runBacklogDigest({ rootDir: '/repo', now: new Date(2026, 11, 19, 12, 0, 0) });
+
+    const out = logSpy.mock.calls.flat().join('\n');
+    expect(out).toContain('1 open tasks\n');
+    expect(out).not.toContain('fired');
   });
 });

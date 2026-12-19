@@ -53,7 +53,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import chalk from 'chalk';
-import { checkDeferredTasks } from './backlogDeferredChecks.js';
+import { checkDeferredTasks, STATE_LABEL_PREFIX } from './backlogDeferredChecks.js';
 import { checkBacklogConfig } from './backlogConfigGate.js';
 import { checkOwnerQueue } from './backlogOwnerQueue.js';
 import { parseLinkDestinations } from './markdownLinks.js';
@@ -321,7 +321,7 @@ const SIZE_AXIS: LabelAxis = { name: 'size', prefix: 'size:', values: ['S', 'M',
 // is validated on open tasks only.
 const STATE_AXIS: LabelAxis = {
   name: 'state',
-  prefix: 'state:',
+  prefix: STATE_LABEL_PREFIX,
   values: ['ready', 'observable', 'dependent', 'owner'],
 };
 
