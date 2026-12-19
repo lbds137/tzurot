@@ -64,6 +64,7 @@ export const MEMORIES_SYNC_COLUMNS = [
   'summary_last_error',
   'last_retrieved_at',
   'retrieval_count',
+  'facts_extracted_at',
 ] as const;
 
 /** Every memory_facts column — same explicit-list contract (and the same

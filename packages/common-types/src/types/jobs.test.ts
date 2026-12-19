@@ -149,6 +149,15 @@ describe('BullMQ Job Contract Tests', () => {
       if (withCycles.success) {
         expect(withCycles.data.busyCycles).toBe(3); // poison-cap counter survives the parse
       }
+
+      const withReextract = factExtractionJobDataSchema.safeParse({
+        ...base,
+        forceReextract: true,
+      });
+      expect(withReextract.success).toBe(true);
+      if (withReextract.success) {
+        expect(withReextract.data.forceReextract).toBe(true); // explicit re-extract flag survives the parse
+      }
     });
 
     it('should reject an empty sourceMemoryIds batch', () => {

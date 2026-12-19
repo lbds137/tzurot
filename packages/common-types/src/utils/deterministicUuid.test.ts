@@ -325,21 +325,39 @@ describe('Deterministic UUID Generation', () => {
 
   describe('generateFactExtractionJobUuid', () => {
     it('should generate consistent UUIDs for the same batch window', () => {
-      const uuid1 = generateFactExtractionJobUuid('chan-1', 'personality-1', 'mem-1');
-      const uuid2 = generateFactExtractionJobUuid('chan-1', 'personality-1', 'mem-1');
+      const uuid1 = generateFactExtractionJobUuid('chan-1', 'personality-1', ['mem-1', 'mem-2']);
+      const uuid2 = generateFactExtractionJobUuid('chan-1', 'personality-1', ['mem-1', 'mem-2']);
       expect(uuid1).toBe(uuid2);
     });
 
+    it('should generate different UUIDs when an extra episode joins the same window start', () => {
+      const uuid1 = generateFactExtractionJobUuid('chan-1', 'personality-1', ['mem-1', 'mem-2']);
+      const uuid2 = generateFactExtractionJobUuid('chan-1', 'personality-1', [
+        'mem-1',
+        'mem-2',
+        'mem-3',
+      ]);
+      expect(uuid1).not.toBe(uuid2);
+    });
+
     it('should generate different UUIDs for different window anchors', () => {
-      const uuid1 = generateFactExtractionJobUuid('chan-1', 'personality-1', 'mem-1');
-      const uuid2 = generateFactExtractionJobUuid('chan-1', 'personality-1', 'mem-2');
+      const uuid1 = generateFactExtractionJobUuid('chan-1', 'personality-1', ['mem-1']);
+      const uuid2 = generateFactExtractionJobUuid('chan-1', 'personality-1', ['mem-2']);
       expect(uuid1).not.toBe(uuid2);
     });
 
     it('should generate different UUIDs across channels', () => {
-      const uuid1 = generateFactExtractionJobUuid('chan-1', 'personality-1', 'mem-1');
-      const uuid2 = generateFactExtractionJobUuid('chan-2', 'personality-1', 'mem-1');
+      const uuid1 = generateFactExtractionJobUuid('chan-1', 'personality-1', ['mem-1']);
+      const uuid2 = generateFactExtractionJobUuid('chan-2', 'personality-1', ['mem-1']);
       expect(uuid1).not.toBe(uuid2);
+    });
+
+    it('should generate a distinct UUID when forceReextract is true', () => {
+      const normal = generateFactExtractionJobUuid('chan-1', 'personality-1', ['mem-1']);
+      const reextract = generateFactExtractionJobUuid('chan-1', 'personality-1', ['mem-1'], {
+        forceReextract: true,
+      });
+      expect(reextract).not.toBe(normal);
     });
   });
 
