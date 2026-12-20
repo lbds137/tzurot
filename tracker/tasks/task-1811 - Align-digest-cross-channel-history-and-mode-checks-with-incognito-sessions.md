@@ -1,10 +1,10 @@
 ---
 id: TASK-1811
 title: Align digest, cross-channel history, and mode checks with incognito sessions
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-12-20T18:25:43Z'
+updated_date: '2026-12-20T22:32:25Z'
 labels:
   - area:ai-worker
   - area:conversation-history
