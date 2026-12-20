@@ -1,9 +1,11 @@
 ---
 id: TASK-1789
 title: Diagnose the silent fact-extraction enqueue no-op (12-18 20:58 EST)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-19T05:29:28Z'
+updated_date: '2026-12-20T02:49:25Z'
 labels:
   - area:tooling
   - size:M
