@@ -31,7 +31,6 @@
 
 import { randomUUID } from 'node:crypto';
 import type { Queue } from 'bullmq';
-import { ApiErrorCategory, ApiErrorType } from '@tzurot/common-types/constants/error';
 import { MULTI_TAG } from '@tzurot/common-types/constants/message';
 import { type LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
 import { createLogger } from '@tzurot/common-types/utils/logger';
@@ -53,20 +52,28 @@ const logger = createLogger('MultiTagCoordinator');
 // independently.
 export type { RuntimeEntry } from './multiTagCoordinatorHelpers.js';
 import {
-  buildSyntheticErrorResult,
-  degradeToPerSlotOrdering,
-  logAllDeniedDecision,
+  applyEarlyResults,
+  bufferEarlyResult,
+  buildDeniedSlotOutcome,
+  buildSlotSubmissionErrorOutcome,
+  collectPendingJobIdsForShutdown,
+  registerSubmittedSlot,
+  type AssemblingGroup,
+} from './multiTagAssemblyHelpers.js';
+import {
+  buildRuntimeEntry,
+  markTimedOutSlots,
   partitionSlotSubmissions,
-  shouldSuppressAllFailedNotice,
   toSnapshot,
   type RuntimeEntry,
   type SlotOutcome,
   type StartFanOutInput,
 } from './multiTagCoordinatorHelpers.js';
 import {
+  degradeAndDeliverEarlySlots,
   deliverGroup,
-  deliverAllFailedNotice,
   deliverErroredOutcomes,
+  handleAllSlotsUnavailable,
 } from './multiTagDeliveryFlow.js';
 
 export interface MultiTagCoordinatorDeps {
@@ -88,7 +95,13 @@ export interface MultiTagCoordinatorDeps {
 
 export class MultiTagCoordinator {
   private readonly entries = new Map<string, RuntimeEntry>();
-  /** Reverse index: jobId → groupId. Updated on every slot submission/resume. */
+  /**
+   * Fan-outs currently inside parallel slot submission or initial persistence.
+   * Keyed by groupId; lets `handleJobResult` buffer fast results that land
+   * before `entries` and `orderingService.registerJob` are live.
+   */
+  private readonly assemblingGroups = new Map<string, AssemblingGroup>();
+  /** Reverse index: jobId → groupId. Updated synchronously on every slot submission/resume. */
   private readonly jobToGroup = new Map<string, string>();
   /**
    * Groups whose flush is currently in flight. Guards `flushEntry` against
@@ -147,25 +160,32 @@ export class MultiTagCoordinator {
     // from inputs.
     const groupId = randomUUID();
     const userMessageTime = new Date();
+    const assembling: AssemblingGroup = { submittedJobIds: new Set(), earlyResults: new Map() };
+    this.assemblingGroups.set(groupId, assembling);
 
     // Submit N jobs in parallel. Each submission collapses to a denied slot
     // (gates / NSFW) or a submitted slot with a jobId.
     const nsfwGate = createSharedNsfwGate(input.message);
     const slotSubmissions = await Promise.all(
-      input.slots.map(async resolved => this.submitSlot(input, resolved, nsfwGate))
+      input.slots.map(async resolved =>
+        this.submitSlot(input, resolved, nsfwGate, groupId, assembling)
+      )
     );
+
+    if (this.shuttingDown) {
+      this.assemblingGroups.delete(groupId);
+      return;
+    }
 
     const { runtimeSlots, erroredOutcomes } = partitionSlotSubmissions(slotSubmissions);
 
     if (runtimeSlots.length === 0) {
-      // Every denial wants silence → suppress; rationale in shouldSuppressAllFailedNotice.
-      const suppressNotice = shouldSuppressAllFailedNotice(slotSubmissions, erroredOutcomes);
-      logAllDeniedDecision(input.message.id, slotSubmissions, suppressNotice);
-      await deliverAllFailedNotice(
+      this.assemblingGroups.delete(groupId);
+      await handleAllSlotsUnavailable(
         { message: input.message, channel: input.channel },
+        slotSubmissions,
         erroredOutcomes,
-        this.deps,
-        suppressNotice
+        this.deps
       );
       return;
     }
@@ -175,8 +195,8 @@ export class MultiTagCoordinator {
       // errored characters still owe the user their in-character error line —
       // without this, their outcomes were collected above and silently
       // dropped. Fire-and-forget (deliverErroredOutcomes contains its own
-      // failures via allSettled): awaiting webhook sends here would widen the
-      // ownership race window the entries.set reorder below exists to close.
+      // failures via allSettled): awaiting webhook sends here would delay
+      // persistence and group registration while jobs are already running.
       void deliverErroredOutcomes(
         { message: input.message, channel: input.channel },
         erroredOutcomes,
@@ -190,85 +210,96 @@ export class MultiTagCoordinator {
       });
     }, MULTI_TAG.COORDINATOR_TIMEOUT_MS);
 
-    const entry: RuntimeEntry = {
+    const entry = buildRuntimeEntry({
       groupId,
-      sourceMessageId: input.message.id,
-      message: input.message,
-      channel: input.channel,
-      guildId: input.message.guildId,
-      clientId: input.message.client.user?.id,
-      userId: input.message.author.id,
-      userMessageTime,
-      userMessageContent: input.content,
+      input,
       slots: runtimeSlots,
-      createdAt: Date.now(),
+      userMessageTime,
       timeoutHandle,
-      truncated: input.truncated,
-      maxTags: input.maxTags,
-    };
+    });
 
-    // Populate in-memory ownership BEFORE the persistence roundtrip.
-    //
-    // Why: between `Promise.all(submitSlot)` completing and the
-    // `entries`/`jobToGroup` writes below, an AI response could in theory
-    // arrive (very fast local cache hit, or a job result re-queued from a
-    // previous bot session). Before this reorder, that result would find
-    // `ownsJob` false, the stale check false, and `jobTracker.getContext`
-    // populated (submitSlot registered it) — falling through to the
-    // single-personality path and bypassing slot ordering for the whole
-    // fan-out. After the reorder, `ownsJob` flips true the instant the
-    // slot jobIds exist, so the result correctly buffers in the coordinator.
-    //
-    // The trade: if `putEntry` fails, the in-memory state is rolled back
-    // (and the existing per-slot orderingService.registerJob degradation
-    // kicks in). This means in-memory state is the "primary" ownership view
-    // and Redis is the durable view — the inverse of "persist then publish"
-    // but correct for hot-path correctness.
-    this.entries.set(groupId, entry);
-    for (const slot of runtimeSlots) {
-      this.jobToGroup.set(slot.jobId, groupId);
-    }
+    // Ownership (`jobToGroup`) was already registered synchronously per slot
+    // inside `submitSlot` before `jobTracker.trackJob`, closing the window
+    // where a fast result arriving while sibling slots were still submitting
+    // could fall through to single-personality delivery. Keep the group in
+    // `assemblingGroups` across `putEntry` so results arriving during
+    // submission OR persistence buffer in `assembling.earlyResults` instead
+    // of racing `updateEntry`/`flushEntry` against `putEntry` or
+    // `orderingService.registerJob`. Pre-applying submission-time early
+    // results lets `putEntry` write the current slot states in one roundtrip.
+    applyEarlyResults(entry, assembling.earlyResults);
 
     // The slots' BullMQ jobs are already submitted (uncancellable here)
     // and were registered with JobTracker by submitSlot using
     // `skipOrderingRegistration: true` (expecting the coordinator to
     // register the group). On putEntry failure we must register them
     // INDIVIDUALLY so their results still obey cross-message channel
-    // ordering — they'd otherwise bypass the ordering buffer entirely
-    // and could interleave with other channel messages. Intra-fan-out
-    // slot order is lost (acceptable degradation), but cross-message
-    // order is preserved.
+    // ordering — and explicitly deliver any early results already accepted
+    // during assembly (they won't be redelivered through ResultsListener).
+    // Intra-fan-out slot order is lost (acceptable degradation), but
+    // cross-message order and buffered results are preserved.
     try {
       await this.deps.persistence.putEntry(toSnapshot(entry));
     } catch (err) {
-      degradeToPerSlotOrdering({
+      this.assemblingGroups.delete(groupId);
+      if (this.shuttingDown) {
+        clearTimeout(timeoutHandle);
+        return;
+      }
+      await degradeAndDeliverEarlySlots({
         entry,
-        runtimeSlots,
-        timeoutHandle,
+        assembling,
         userMessageTime,
         err,
         entries: this.entries,
         jobToGroup: this.jobToGroup,
         orderingService: this.deps.orderingService,
         holdRegistry: this.holdRegistry,
+        deps: this.deps,
       });
       return;
     }
 
-    // Register a SINGLE group-level entry with the ordering service — using
-    // groupId as the ordering token. Individual slot jobs skip ordering
-    // registration (their tracker call sets skipOrderingRegistration: true).
-    this.deps.orderingService.registerJob(entry.channel.id, groupId, userMessageTime);
+    if (this.shuttingDown) {
+      this.assemblingGroups.delete(groupId);
+      clearTimeout(timeoutHandle);
+      return;
+    }
+
+    await this.promoteAssembledEntry(entry, assembling);
+  }
+
+  /**
+   * Promote an assembling fan-out to live state synchronously before any flush
+   * or update: registers the single group-level ordering entry so an immediate
+   * flush (all slots already terminal) drains its own registration cleanly.
+   */
+  private async promoteAssembledEntry(
+    entry: RuntimeEntry,
+    assembling: AssemblingGroup
+  ): Promise<void> {
+    this.assemblingGroups.delete(entry.groupId);
+    const appliedDuringPersist = applyEarlyResults(entry, assembling.earlyResults);
+    this.entries.set(entry.groupId, entry);
+    this.deps.orderingService.registerJob(entry.channel.id, entry.groupId, entry.userMessageTime);
 
     logger.info(
       {
-        groupId,
-        slotCount: runtimeSlots.length,
-        slotJobIds: runtimeSlots.map(s => s.jobId),
-        sourceMessageId: input.message.id,
+        groupId: entry.groupId,
+        slotCount: entry.slots.length,
+        slotJobIds: entry.slots.map(s => s.jobId),
+        sourceMessageId: entry.sourceMessageId,
       },
       'Multi-tag fan-out started'
     );
+
+    if (entry.slots.every(s => s.status !== 'pending')) {
+      await this.flushEntry(entry);
+      return;
+    }
+    if (appliedDuringPersist > 0) {
+      await this.deps.persistence.updateEntry(toSnapshot(entry));
+    }
   }
 
   /** O(1) check: is this jobId tracked by an in-flight multi-tag entry? */
@@ -362,6 +393,11 @@ export class MultiTagCoordinator {
       logger.warn({ jobId }, 'handleJobResult called for unknown jobId — ignoring');
       return;
     }
+    const assembling = this.assemblingGroups.get(groupId);
+    if (assembling !== undefined) {
+      bufferEarlyResult(assembling, jobId, groupId, result, this.deps.jobTracker);
+      return;
+    }
     const entry = this.entries.get(groupId);
     if (entry === undefined) {
       logger.warn({ jobId, groupId }, 'handleJobResult: group entry missing — ignoring');
@@ -416,24 +452,24 @@ export class MultiTagCoordinator {
    */
   async beginShutdown(): Promise<void> {
     this.shuttingDown = true;
-    const allPendingJobIds: string[] = [];
-    for (const entry of this.entries.values()) {
-      for (const slot of entry.slots) {
-        if (slot.status === 'pending') {
-          allPendingJobIds.push(slot.jobId);
-        }
-      }
-      clearTimeout(entry.timeoutHandle);
-    }
+    const allPendingJobIds = collectPendingJobIdsForShutdown(
+      this.entries.values(),
+      this.assemblingGroups.values()
+    );
     if (allPendingJobIds.length > 0) {
       await this.deps.persistence.markStale(...allPendingJobIds);
       this.hasMarkedStale = true;
       logger.info(
-        { entryCount: this.entries.size, staleJobIdCount: allPendingJobIds.length },
+        {
+          entryCount: this.entries.size,
+          assemblingCount: this.assemblingGroups.size,
+          staleJobIdCount: allPendingJobIds.length,
+        },
         'Multi-tag coordinator shutdown — pending jobIds marked stale for recovery'
       );
     }
     this.entries.clear();
+    this.assemblingGroups.clear();
     this.jobToGroup.clear();
     this.flushingGroups.clear();
     this.holdRegistry.clear();
@@ -451,7 +487,9 @@ export class MultiTagCoordinator {
   private async submitSlot(
     input: StartFanOutInput,
     resolved: ResolvedSlot,
-    nsfwGate: NsfwGate
+    nsfwGate: NsfwGate,
+    groupId: string,
+    assembling: AssemblingGroup
   ): Promise<SlotOutcome> {
     try {
       const result = await this.holdRegistry.submitOrHoldSlot(input, resolved, nsfwGate);
@@ -459,29 +497,19 @@ export class MultiTagCoordinator {
         return { kind: 'held', personality: resolved.personality };
       }
       if (result.kind !== 'submitted') {
-        logger.debug(
-          {
-            reason: result.reason,
-            personalityId: resolved.personality.id,
-            sourceMessageId: input.message.id,
-          },
-          'Multi-tag slot denied — omitting from fan-out'
-        );
-        return {
-          kind: 'denied',
-          personality: resolved.personality,
-          reason: result.reason,
-          silent: result.silent === true,
-        };
+        return buildDeniedSlotOutcome(input.message.id, resolved, result);
       }
-      // Register with JobTracker for typing-indicator refresh + context
-      // storage, but skip ordering-service registration (the coordinator
-      // owns the group-level entry) and skip the single-job recovery mirror
-      // (MultiTagPersistence owns this slot's durable state; a second entry
-      // would let both recovery paths adopt the job and deliver it twice).
-      this.deps.jobTracker.trackJob(result.jobId, result.trackingContext, {
-        skipOrderingRegistration: true,
-        skipRecoveryPersistence: true,
+      registerSubmittedSlot({
+        submitted: result,
+        groupId,
+        assembling,
+        shuttingDown: this.shuttingDown,
+        jobToGroup: this.jobToGroup,
+        jobTracker: this.deps.jobTracker,
+        persistence: this.deps.persistence,
+        onMarkedStale: () => {
+          this.hasMarkedStale = true;
+        },
       });
       return {
         kind: 'submitted',
@@ -492,29 +520,7 @@ export class MultiTagCoordinator {
         isAutoResponse: resolved.isAutoResponse,
       };
     } catch (err) {
-      logger.error(
-        { err, personalityId: resolved.personality.id, sourceMessageId: input.message.id },
-        'Multi-tag slot submission threw — synthesizing as errored slot'
-      );
-      // Carry a synthetic result so the all-errored branch can deliver the
-      // character's own error voice. The submission threw before any turn was
-      // created, so this is UNKNOWN-category (not a completed job's timeout).
-      // `technicalMessage` is a SAFE LITERAL — the error spoiler renders
-      // category + ref only, `reportJobError` reads the category alone, and
-      // the raw `err` is already logged in the catch above. The literal
-      // fills the schema-required field without copying exception text.
-      const spec = buildSyntheticErrorResult(resolved.personality, {
-        requestId: input.message.id,
-        category: ApiErrorCategory.UNKNOWN,
-        type: ApiErrorType.UNKNOWN,
-        technicalMessage: 'Slot submission failed',
-      });
-      return {
-        kind: 'errored',
-        personality: resolved.personality,
-        isAutoResponse: resolved.isAutoResponse,
-        spec,
-      };
+      return buildSlotSubmissionErrorOutcome(input.message.id, resolved, err);
     }
   }
 
@@ -636,33 +642,7 @@ export class MultiTagCoordinator {
     if (stillPending.length === 0) {
       return;
     }
-    logger.warn(
-      {
-        groupId,
-        pendingSlotIds: stillPending.map(s => s.personality.id),
-        pendingJobIds: stillPending.map(s => s.jobId),
-      },
-      'Multi-tag safety timeout — flushing with synthetic timeout errors'
-    );
-    for (const slot of stillPending) {
-      slot.status = 'timedout';
-      this.deps.jobTracker.completeJob(slot.jobId);
-      // Persist a late-result recovery marker BEFORE flush (deleteEntry wipes
-      // the snapshot + jobId index). If the real result lands within the TTL,
-      // MessageHandler delivers it as a follow-up instead of dropping it.
-      // Best-effort — the helper never throws into this path. The write is not
-      // awaited, so a result arriving in the sub-millisecond window before the
-      // marker lands would miss recovery — identical to pre-fix drop behavior,
-      // and implausible in practice (a late result is seconds-to-minutes late).
-      void this.deps.persistence.markSyntheticTimeout(slot.jobId, {
-        channelId: entryAfterRepoll.channel.id,
-        guildId: entryAfterRepoll.guildId,
-        clientId: entryAfterRepoll.clientId,
-        personalitySlug: slot.personality.slug,
-        recipientUserId: entryAfterRepoll.userId,
-        isAutoResponse: slot.isAutoResponse,
-      });
-    }
+    markTimedOutSlots(entryAfterRepoll, stillPending, this.deps);
     await this.flushEntry(entryAfterRepoll);
   }
 
