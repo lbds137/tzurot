@@ -1,11 +1,10 @@
 ---
 id: TASK-1656
 title: REDIS_IP_FAMILY env parity fails the first push of every cloud unit
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-12-04T14:33:37Z'
-updated_date: '2026-12-20T13:07:36Z'
+updated_date: '2026-12-20T13:39:50Z'
 labels:
   - area:ci
   - size:S

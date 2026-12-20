@@ -3,11 +3,10 @@ id: TASK-1764
 title: >-
   Cloud setup.sh appends REDIS_IP_FAMILY to .env but .env.example lacks it, so
   every cloud push trips guard:env-example
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-12-14T06:58:07Z'
-updated_date: '2026-12-20T13:07:29Z'
+updated_date: '2026-12-20T13:39:48Z'
 labels:
   - area:tooling
   - size:S
