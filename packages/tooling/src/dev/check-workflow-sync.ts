@@ -19,8 +19,9 @@
  * It intentionally SKIPS (passes) on main-cut branches — the sanctioned
  * path must not be blocked by its own guard. The merge target is read from
  * the only places that actually KNOW it: --base flag > GITHUB_BASE_REF (PR
- * builds) > `gh pr view` (this repo's CI runs on push for every branch and on
- * pull_request only for PRs into main, so a feature branch's run has no PR
+ * builds) > `gh pr view`, falling back to the GitHub REST pulls API when
+ * GraphQL returns HTTP 403 (this repo's CI runs on push for every branch and
+ * on pull_request only for PRs into main, so a feature branch's run has no PR
  * env and GitHub must be asked directly; a release-PR run carries
  * GITHUB_BASE_REF=main and skips).
  *
@@ -79,26 +80,28 @@ export const WORKFLOW_SYNC_TIMEOUT_MS = 15_000;
 
 /**
  * Separate, larger bound for `ensureRef`'s `git fetch` — one of the module's
- * two network calls, the other being `defaultRunGh`'s `gh pr view`, which
- * carries its own bound for the opposite reason (see {@link
- * WORKFLOW_GH_TIMEOUT_MS}). A local-probe value is the wrong scale for a round trip to
- * GitHub, and the cost of getting it wrong is asymmetric here: this guard
- * fails OPEN, so a spurious timeout skips the check silently, and the thing
- * it checks is whether a workflow-file drift has silently disabled
- * claude-review on every PR. A slow network must not look like "no drift".
+ * network calls, alongside `defaultRunGh`'s GitHub lookups (`gh pr view` and,
+ * on GraphQL 403, the REST `gh api` fallback), which carry their own bound for
+ * the opposite reason (see {@link WORKFLOW_GH_TIMEOUT_MS}). A local-probe
+ * value is the wrong scale for a round trip to GitHub, and the cost of getting
+ * it wrong is asymmetric here: this guard fails OPEN, so a spurious timeout
+ * skips the check silently, and the thing it checks is whether a workflow-file
+ * drift has silently disabled claude-review on every PR. A slow network must
+ * not look like "no drift".
  */
 export const WORKFLOW_FETCH_TIMEOUT_MS = 60_000;
 
 function defaultRunGit(args: string[]): string {
   // `fetch` is the only network op among the GIT calls; every other git
-  // invocation here is local. (The module's other network call goes out
+  // invocation here is local. (The module's other network calls go out
   // through `defaultRunGh`, which has its own runner and its own bound.)
   const timeout = args[0] === 'fetch' ? WORKFLOW_FETCH_TIMEOUT_MS : WORKFLOW_SYNC_TIMEOUT_MS;
   return execFileSync('git', args, { encoding: 'utf-8', timeout });
 }
 
 /**
- * Bound on the `gh pr view` round trip. Shares the network scale of
+ * Bound on each GitHub CLI round trip (`gh pr view` and, on GraphQL 403, the
+ * REST `gh api` fallback). Shares the network scale of
  * {@link WORKFLOW_FETCH_TIMEOUT_MS} rather than the local-probe one, for the
  * same reason: a slow network must not be mistaken for an answer. Unlike the
  * fetch, a timeout here fails CLOSED (see {@link resolvePrBase}), so the cost
@@ -119,8 +122,75 @@ function defaultRunGh(args: string[]): string {
   });
 }
 
+const GRAPHQL_FORBIDDEN_RE =
+  /\b(?:http\s+403|403\s+forbidden|status(?:\s+code)?\s+403)\b|\bgraphql\b[^\n]*\b(?:403|forbidden)\b/i;
+
+function extractGhErrorDetail(error: unknown): string {
+  const stderr =
+    typeof error === 'object' && error !== null
+      ? (error as { stderr?: unknown }).stderr
+      : undefined;
+  const detail =
+    typeof stderr === 'string' && stderr.trim().length > 0
+      ? stderr.trim()
+      : error instanceof Error
+        ? error.message
+        : String(error);
+  // A thrown non-Error can stringify to nothing, which would render as
+  // `could not read the PR base ()` — an empty parenthetical reads as a bug
+  // in the guard rather than as an unexplained failure of the lookup.
+  return detail.length > 0 ? detail : 'gh failed without a message';
+}
+
+function isGraphqlForbidden(detail: string): boolean {
+  return GRAPHQL_FORBIDDEN_RE.test(detail);
+}
+
+function resolvePrBaseViaRest(
+  runGh: (args: string[]) => string,
+  currentBranch: string,
+  graphqlDetail: string
+): { base: string | null; reason?: string } {
+  try {
+    const out = runGh([
+      'api',
+      `repos/{owner}/{repo}/pulls?state=open&head={owner}:${encodeURIComponent(currentBranch)}`,
+      '--jq',
+      '.[].base.ref // empty',
+    ]);
+    const bases = out
+      .split('\n')
+      .map(l => l.trim())
+      .filter(l => l.length > 0);
+    if (bases.length === 0) {
+      return {
+        base: null,
+        reason: `no open PR found for branch "${currentBranch}" via REST fallback`,
+      };
+    }
+    if (bases.length > 1) {
+      return {
+        base: null,
+        reason: `multiple open PRs found for branch "${currentBranch}" (${bases.join(', ')})`,
+      };
+    }
+    return { base: bases[0] };
+  } catch (restError) {
+    const restDetail = extractGhErrorDetail(restError);
+    return {
+      base: null,
+      reason: `REST fallback failed (${restDetail}) after: ${graphqlDetail}`,
+    };
+  }
+}
+
 /**
  * Ask GitHub for the open PR's base branch, or null when it cannot be known.
+ *
+ * Queries `gh pr view` first; when GraphQL fails with HTTP 403, falls back to
+ * the GitHub REST pulls API (`gh api repos/{owner}/{repo}/pulls`) filtered to
+ * `state=open` for `currentBranch`. Fails closed on zero open PRs, multiple
+ * open PRs (ambiguous target), or REST errors.
  *
  * Null covers every unknowable case identically — no PR open yet, no `gh` on
  * PATH, no token in CI, a network failure — because the CALLER's response to
@@ -128,7 +198,7 @@ function defaultRunGh(args: string[]): string {
  * is what this function replaced.
  *
  * `currentBranch` is a REFUSAL condition, not context. On `develop` a release
- * PR (develop → main) is routinely open, and asking `gh pr view` there returns
+ * PR (develop → main) is routinely open, and asking GitHub there returns
  * base=main — which would skip the guard on develop for the entire duration of
  * every release, silently retiring the post-merge backstop exactly when a
  * workflow drift is most likely to be in flight. Long-lived branches are never
@@ -180,17 +250,11 @@ export function resolvePrBase(
     }
     return base.length > 0 ? { base } : { base: null, reason: 'gh returned no base branch' };
   } catch (error) {
-    const stderr = (error as { stderr?: string }).stderr;
-    const detail =
-      stderr !== undefined && stderr.trim().length > 0
-        ? stderr.trim()
-        : error instanceof Error
-          ? error.message
-          : String(error);
-    // A thrown non-Error can stringify to nothing, which would render as
-    // `could not read the PR base ()` — an empty parenthetical reads as a bug
-    // in the guard rather than as an unexplained failure of the lookup.
-    return { base: null, reason: detail.length > 0 ? detail : 'gh failed without a message' };
+    const detail = extractGhErrorDetail(error);
+    if (isGraphqlForbidden(detail)) {
+      return resolvePrBaseViaRest(runGh, currentBranch, detail);
+    }
+    return { base: null, reason: detail };
   }
 }
 

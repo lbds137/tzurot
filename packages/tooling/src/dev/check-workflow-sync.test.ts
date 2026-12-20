@@ -24,6 +24,13 @@ function gitStub(handlers: Record<string, (args: string[]) => string>): (args: s
   });
 }
 
+/** Build an Error shaped like execFileSync's failure with piped stderr. */
+function ghStderrError(stderr: string): Error & { stderr: string } {
+  const error = new Error('Command failed') as Error & { stderr: string };
+  error.stderr = stderr;
+  return error;
+}
+
 describe('resolveExplicitBase', () => {
   it('prefers the explicit --base flag', () => {
     expect(resolveExplicitBase({ base: 'main', env: { GITHUB_BASE_REF: 'develop' } })).toBe('main');
@@ -193,6 +200,82 @@ describe('resolvePrBase', () => {
         'feat/thing'
       ).base
     ).toBeNull();
+  });
+
+  it.each(['GraphQL: Resource not accessible by integration (HTTP 403)\n', '403 Forbidden\n'])(
+    'falls back to REST when gh pr view fails with %j',
+    graphqlErr => {
+      const runGh = vi.fn((args: string[]) => {
+        if (args[0] === 'pr') throw ghStderrError(graphqlErr);
+        return 'main\n';
+      });
+
+      expect(resolvePrBase(runGh, 'feat/thing')).toEqual({ base: 'main' });
+      expect(runGh).toHaveBeenCalledTimes(2);
+      expect(runGh).toHaveBeenNthCalledWith(2, [
+        'api',
+        'repos/{owner}/{repo}/pulls?state=open&head={owner}:feat%2Fthing',
+        '--jq',
+        '.[].base.ref // empty',
+      ]);
+    }
+  );
+
+  it('returns develop when the REST fallback finds an open PR targeting develop', () => {
+    const runGh = vi.fn((args: string[]) => {
+      if (args[0] === 'pr') throw ghStderrError('GraphQL: blocked (HTTP 403)\n');
+      return 'develop\n';
+    });
+
+    expect(resolvePrBase(runGh, 'feat/thing')).toEqual({ base: 'develop' });
+  });
+
+  it('fails closed when the REST fallback returns no open PRs', () => {
+    const runGh = vi.fn((args: string[]) => {
+      if (args[0] === 'pr') throw ghStderrError('GraphQL: blocked (HTTP 403)\n');
+      return '\n';
+    });
+
+    const result = resolvePrBase(runGh, 'feat/thing');
+    expect(result.base).toBeNull();
+    expect(result.reason).toBe('no open PR found for branch "feat/thing" via REST fallback');
+  });
+
+  it('fails closed when the REST fallback returns multiple open PRs', () => {
+    const runGh = vi.fn((args: string[]) => {
+      if (args[0] === 'pr') throw ghStderrError('GraphQL: blocked (HTTP 403)\n');
+      return 'main\ndevelop\n';
+    });
+
+    const result = resolvePrBase(runGh, 'feat/thing');
+    expect(result.base).toBeNull();
+    expect(result.reason).toBe('multiple open PRs found for branch "feat/thing" (main, develop)');
+  });
+
+  it('fails closed when the REST fallback throws, preserving both error details', () => {
+    const runGh = vi.fn((args: string[]) => {
+      if (args[0] === 'pr') throw ghStderrError('GraphQL: blocked (HTTP 403)\n');
+      throw ghStderrError('HTTP 502: Bad Gateway\n');
+    });
+
+    const result = resolvePrBase(runGh, 'feat/thing');
+    expect(result.base).toBeNull();
+    expect(result.reason).toBe(
+      'REST fallback failed (HTTP 502: Bad Gateway) after: GraphQL: blocked (HTTP 403)'
+    );
+  });
+
+  it('does not call REST on non-403 errors, including bare 403 in a branch name', () => {
+    const runGh = vi.fn(() => {
+      throw ghStderrError('no pull requests found for branch "fix/task-403"\n');
+    });
+
+    const result = resolvePrBase(runGh, 'fix/task-403');
+    expect(result).toEqual({
+      base: null,
+      reason: 'no pull requests found for branch "fix/task-403"',
+    });
+    expect(runGh).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -412,5 +495,54 @@ describe('checkWorkflowSync', () => {
     });
     checkWorkflowSync({ env: {}, runGit });
     expect(process.exitCode).toBeUndefined();
+  });
+
+  it('skips on a main-cut branch with drift when GraphQL 403s and REST returns main', () => {
+    const runGh = vi.fn((args: string[]) => {
+      if (args[0] === 'pr') throw ghStderrError('GraphQL: blocked (HTTP 403)\n');
+      return 'main\n';
+    });
+
+    checkWorkflowSync({
+      env: {},
+      runGit: featureBranchGit('.github/workflows/claude.yml\n'),
+      runGh,
+    });
+    expect(process.exitCode).toBeUndefined();
+    expect(runGh).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails on a develop-landing branch with drift when GraphQL 403s and REST returns develop', () => {
+    const runGh = vi.fn((args: string[]) => {
+      if (args[0] === 'pr') throw ghStderrError('GraphQL: blocked (HTTP 403)\n');
+      return 'develop\n';
+    });
+
+    checkWorkflowSync({
+      env: {},
+      runGit: featureBranchGit('.github/workflows/claude.yml\n'),
+      runGh,
+    });
+    expect(process.exitCode).toBe(1);
+    expect(runGh).toHaveBeenCalledTimes(2);
+    expect(console.log).not.toHaveBeenCalledWith(
+      expect.stringContaining('could not read the PR base')
+    );
+  });
+
+  it('fails on a branch with drift and no open PR when GraphQL 403s and REST returns empty', () => {
+    const runGh = vi.fn((args: string[]) => {
+      if (args[0] === 'pr') throw ghStderrError('GraphQL: blocked (HTTP 403)\n');
+      return '';
+    });
+
+    checkWorkflowSync({
+      env: {},
+      runGit: featureBranchGit('.github/workflows/claude.yml\n'),
+      runGh,
+    });
+    expect(process.exitCode).toBe(1);
+    expect(runGh).toHaveBeenCalledTimes(2);
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining('via REST fallback'));
   });
 });
