@@ -3,15 +3,13 @@ id: TASK-1772
 title: >-
   Prompt replay command - test prompt variations from Claude Code without a
   deploy
-status: In Progress
-assignee:
-  - '@tzurot'
+status: Deferred
+assignee: []
 created_date: '2026-12-17T12:31:20Z'
-updated_date: '2026-12-20T05:34:35Z'
+updated_date: '2026-12-20T08:46:10Z'
 labels:
   - area:prompting
   - size:L
-  - state:ready
 dependencies: []
 priority: medium
 ordinal: 1736000
@@ -48,4 +46,12 @@ First users: TASK-1739 (post-history line against ledger imagery), the TASK-1346
 
 <!-- SECTION:NOTES:BEGIN -->
 Slice 1 shipped: PR #2958 rebase-merged 2026-12-18 (automerge on the claude-review round-4 PASS at 32d87603b, after four BLOCK rounds all applied in dispatched fix batches — 14 → 13 → 6 → 3-low findings; the three round-4 lows carried in docs/local/next-pr-lows.md). Acceptance PARTIAL: machinery verified end-to-end at 2 turns (acceptance run accjudge2 + judge smoke); the ≥20-turn run is deferred — trigger: z.ai week reopen Thu 2026-12-24 or Lila's word. TASK-1786 (judge env strip) flipped Done at ship. Remains: slice 2 (rebuilt-prompt replay via the voice harness, closes TASK-1010).
+<!-- SECTION:NOTES:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Slice 2 shipped: PR #2973 rebase-merged 2026-12-20 (1ce477980 + fd3dfbb17, R2 claude-review PASS; 5 R2 lows logged in docs/local/next-pr-lows.md; 4 carried #2958 lows folded & fixed; closed TASK-1010). Rebuilt-prompt replay verified live read-only on dev DB (18/20 exact turns matched within 300s trigger window, 18/18 byte parity on S0/S1 static sections, --ref origin/develop worktree clean, prompt:replay run --dry-run verified). Remains: live >=20-turn z.ai replay acceptance run (deferred to z.ai week reopen Thu 2026-12-24 or owner go-ahead).
+
+Deferred trigger: after:2026-12-24 — z.ai week reopen for the live >=20-turn replay acceptance run (or earlier on owner go-ahead).
 <!-- SECTION:NOTES:END -->
