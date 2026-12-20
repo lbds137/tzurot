@@ -84,14 +84,14 @@ describe('DiagnosticCollector', () => {
       expect(payload.meta.guildId).toBeNull();
     });
 
-    it('should collapse null personalityOwnerDiscordId to undefined in meta (when User row was deleted)', () => {
+    it('should record null personalityOwnerDiscordId explicitly in meta when owner lookup is unavailable', () => {
       const orphanedCollector = new DiagnosticCollector({
         ...defaultOptions,
         personalityOwnerDiscordId: null,
       });
 
       const payload = orphanedCollector.finalize();
-      expect(payload.meta.personalityOwnerDiscordId).toBeUndefined();
+      expect(payload.meta.personalityOwnerDiscordId).toBeNull();
     });
   });
 

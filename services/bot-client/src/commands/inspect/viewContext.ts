@@ -25,19 +25,12 @@ export interface ViewContext {
    * (system prompt content, memory preview text). False means the
    * relevant view builders redact those fields with a 🔒 affordance.
    *
-   * - Bot admin → always true (admin has DB access regardless)
-   * - Personality owner → true
+   * - Bot owner → true (bot owner has full diagnostic access)
+   * - Personality owner (non-empty `meta.personalityOwnerDiscordId` matching
+   *   `inspectorDiscordId`) → true
    * - Non-owner → false
-   * - Missing `meta.personalityOwnerDiscordId` → true. Covers logs predating
-   *   PR #898, deleted-owner User rows (resolver returned null), test
-   *   environments without DB access, and any future schema drift. This
-   *   fallback is load-bearing, not just a transition aid.
-   *
-   *   Defense: ai-worker's personalityOwnerResolver.test.ts has a structural
-   *   guard asserting that `new DiagnosticCollector(...)` only appears in the
-   *   resolver helper file in production code, so any current-era log with
-   *   undefined `ownerDiscordId` is genuinely one of the four cases above —
-   *   not a write path that forgot to call the resolver.
+   * - Missing, `null`, or empty `meta.personalityOwnerDiscordId` → false for
+   *   non-bot-owners (fails closed); bot owner still receives true.
    */
   canViewCharacter: boolean;
 
@@ -63,6 +56,9 @@ export function computeViewContext(log: DiagnosticLog, inspectorDiscordId: strin
   const ownerDiscordId = log.data.meta.personalityOwnerDiscordId;
   const botOwner = isBotOwner(inspectorDiscordId);
   const canViewCharacter =
-    botOwner || ownerDiscordId === undefined || ownerDiscordId === inspectorDiscordId;
+    botOwner ||
+    (typeof ownerDiscordId === 'string' &&
+      ownerDiscordId.length > 0 &&
+      ownerDiscordId === inspectorDiscordId);
   return { canViewCharacter, isBotOwner: botOwner };
 }
