@@ -426,13 +426,12 @@ export class ConversationHistoryService {
       const safeLimit = Math.min(limit, 100);
       const cutoff = computeHistoryCutoff(timeFilter.maxAgeSeconds, timeFilter.contextEpoch);
 
-      // Exclude anonymous incognito rows (`incognito: true` with `incognitoKind`
-      // `'summon'` or absent/legacy). `conversation_history.persona_id` stays
+      // Exclude all incognito rows (`incognito: true`, regardless of
+      // `incognitoKind` — `'summon'`, `'session'`, or absent/legacy — and for
+      // both user and assistant roles). `conversation_history.persona_id` stays
       // non-null and points to the invoker's persona so ownership-gated actions
       // (edit, reroll, view reasoning, account export/deletion) still work;
       // cross-channel isolation is enforced here at the read boundary instead.
-      // Personal `/memory incognito` sessions (`incognitoKind: 'session'`) keep
-      // their persona and stay eligible for cross-channel context.
       const messages = await this.prisma.conversationHistory.findMany({
         where: {
           personaId,
@@ -442,7 +441,6 @@ export class ConversationHistoryService {
           OR: [
             { messageMetadata: { path: ['incognito'], equals: Prisma.AnyNull } },
             { messageMetadata: { path: ['incognito'], not: true } },
-            { messageMetadata: { path: ['incognitoKind'], equals: 'session' } },
           ],
           ...(cutoff !== undefined ? { createdAt: { gte: cutoff } } : {}),
         },

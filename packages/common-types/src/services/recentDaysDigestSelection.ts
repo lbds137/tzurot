@@ -101,10 +101,10 @@ function toCandidatePair(row: RawCandidateRow): DigestCandidatePair {
   };
 }
 
-/** The window CTE: every non-deleted `conversation_history` row inside the
- *  window and past the pair's epoch, narrowed by the caller's `scope`
- *  predicate over the joined `pl`/`pa` aliases — the ONLY thing the two
- *  callers differ on (a slug set vs. one named pair). */
+/** The window CTE: every non-deleted, non-incognito `conversation_history`
+ *  row inside the window and past the pair's epoch, narrowed by the caller's
+ *  `scope` predicate over the joined `pl`/`pa` aliases — the ONLY thing the
+ *  two callers differ on (a slug set vs. one named pair). */
 function candidateRowsCte(scope: Prisma.Sql, windowStart: Date): Prisma.Sql {
   return Prisma.sql`
     candidate_rows AS (
@@ -120,6 +120,7 @@ function candidateRowsCte(scope: Prisma.Sql, windowStart: Date): Prisma.Sql {
         AND ch.deleted_at IS NULL
         AND ch.created_at >= ${windowStart}::timestamptz
         AND (cfg.last_context_reset IS NULL OR ch.created_at >= cfg.last_context_reset)
+        AND (ch.message_metadata->>'incognito') IS DISTINCT FROM 'true'
     )`;
 }
 

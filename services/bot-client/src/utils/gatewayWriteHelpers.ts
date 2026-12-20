@@ -42,6 +42,8 @@ interface AssistantMessageWriteParams {
   incognito?: boolean;
   /** How the incognito turn was anonymous; persisted into messageMetadata.incognitoKind. */
   incognitoKind?: IncognitoKind;
+  /** Discord message ID(s) of the triggering user row(s) to tag on incognito turns. */
+  triggerMessageIds?: string[];
 }
 
 interface ObservedSyncSnapshotMessage {
@@ -170,6 +172,7 @@ function buildAssistantMessagePayload(params: AssistantMessageWriteParams): {
   thinkingContent?: string;
   incognito?: boolean;
   incognitoKind?: IncognitoKind;
+  triggerMessageIds?: string[];
 } {
   return {
     channelId: params.channelId,
@@ -185,6 +188,8 @@ function buildAssistantMessagePayload(params: AssistantMessageWriteParams): {
     ...(params.thinkingContent !== undefined && { thinkingContent: params.thinkingContent }),
     ...(params.incognito !== undefined && { incognito: params.incognito }),
     ...(params.incognitoKind !== undefined && { incognitoKind: params.incognitoKind }),
+    ...(params.triggerMessageIds !== undefined &&
+      params.triggerMessageIds.length > 0 && { triggerMessageIds: params.triggerMessageIds }),
   };
 }
 

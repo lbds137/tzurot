@@ -46,6 +46,8 @@ const LETTER_HEX: Record<string, string> = {
   n: '17',
   o: '18',
   p: '19',
+  q: '1a',
+  r: '1b',
 };
 
 function personalityId(letter: string): string {
@@ -65,12 +67,32 @@ async function seedPersonality(letter: string, slug: string): Promise<void> {
   `;
 }
 
-async function seedHistoryRow(letter: string, createdAt: Date): Promise<void> {
+async function seedHistoryRow(
+  letter: string,
+  createdAt: Date,
+  opts: { role?: 'user' | 'assistant'; messageMetadata?: Record<string, unknown> | null } = {}
+): Promise<void> {
+  const role = opts.role ?? 'user';
+  const metaJson =
+    opts.messageMetadata === undefined
+      ? undefined
+      : opts.messageMetadata === null
+        ? null
+        : JSON.stringify(opts.messageMetadata);
+  if (metaJson === undefined) {
+    await prisma.$executeRaw`
+      INSERT INTO conversation_history
+        (id, channel_id, personality_id, persona_id, role, content, created_at, updated_at)
+      VALUES (gen_random_uuid(), '1', ${personalityId(letter)}::uuid, ${PERSONA_ID}::uuid,
+              ${role}, 'hello', ${createdAt}::timestamptz, NOW())
+    `;
+    return;
+  }
   await prisma.$executeRaw`
     INSERT INTO conversation_history
-      (id, channel_id, personality_id, persona_id, role, content, created_at, updated_at)
+      (id, channel_id, personality_id, persona_id, role, content, message_metadata, created_at, updated_at)
     VALUES (gen_random_uuid(), '1', ${personalityId(letter)}::uuid, ${PERSONA_ID}::uuid,
-            'user', 'hello', ${createdAt}::timestamptz, NOW())
+            ${role}, 'hello', ${metaJson}::jsonb, ${createdAt}::timestamptz, NOW())
   `;
 }
 
@@ -510,5 +532,74 @@ describe('loadDigestPairForDryRun', () => {
       NOW
     );
     expect(result).toBeNull();
+  });
+
+  it('excludes incognito rows (session, summon, legacy; user and assistant) from selection and watermark', async () => {
+    // Pair q has ONLY incognito rows -> neither selectDigestCandidatePairs nor dry-run selects it
+    await seedPersonality('q', 'char-q');
+    await seedHistoryRow('q', hoursAgo(1), {
+      role: 'user',
+      messageMetadata: { incognito: true, incognitoKind: 'session' },
+    });
+    await seedHistoryRow('q', hoursAgo(1), {
+      role: 'assistant',
+      messageMetadata: { incognito: true, incognitoKind: 'session' },
+    });
+    await seedHistoryRow('q', hoursAgo(1), {
+      role: 'user',
+      messageMetadata: { incognito: true, incognitoKind: 'summon' },
+    });
+    await seedHistoryRow('q', hoursAgo(1), {
+      role: 'assistant',
+      messageMetadata: { incognito: true, incognitoKind: 'summon' },
+    });
+    await seedHistoryRow('q', hoursAgo(1), {
+      role: 'assistant',
+      messageMetadata: { incognito: true },
+    });
+
+    const onlyIncognito = await selectDigestCandidatePairs(prisma, {
+      personalitySlugs: ['char-q'],
+      promptVersion: PROMPT_VERSION,
+      limit: 10,
+      now: NOW,
+    });
+    expect(onlyIncognito).toHaveLength(0);
+    expect(
+      await loadDigestPairForDryRun(
+        prisma,
+        { personaId: PERSONA_ID, personalitySlug: 'char-q' },
+        NOW
+      )
+    ).toBeNull();
+
+    // Pair r has normal rows (NULL, {}, incognito:false) PLUS newer incognito rows ->
+    // windowRowCount counts only the 3 normal rows and newestRowAt ignores the newer incognito rows
+    await seedPersonality('r', 'char-r');
+    const normalNewest = hoursAgo(3);
+    await seedHistoryRow('r', hoursAgo(5), { role: 'user', messageMetadata: null });
+    await seedHistoryRow('r', hoursAgo(4), { role: 'assistant', messageMetadata: {} });
+    await seedHistoryRow('r', normalNewest, {
+      role: 'user',
+      messageMetadata: { incognito: false },
+    });
+    await seedHistoryRow('r', hoursAgo(1), {
+      role: 'user',
+      messageMetadata: { incognito: true, incognitoKind: 'session' },
+    });
+    await seedHistoryRow('r', minutesAgo(30), {
+      role: 'assistant',
+      messageMetadata: { incognito: true, incognitoKind: 'summon' },
+    });
+
+    const selected = await selectDigestCandidatePairs(prisma, {
+      personalitySlugs: ['char-r'],
+      promptVersion: PROMPT_VERSION,
+      limit: 10,
+      now: NOW,
+    });
+    expect(selected).toHaveLength(1);
+    expect(selected[0].windowRowCount).toBe(3);
+    expect(selected[0].newestRowAt.toISOString()).toBe(normalNewest.toISOString());
   });
 });

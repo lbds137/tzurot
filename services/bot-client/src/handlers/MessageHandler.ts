@@ -383,6 +383,7 @@ export class MessageHandler {
       userMessageTime,
       isWeighInMode,
       userId,
+      triggerMessageIds,
     } = jobContext;
 
     try {
@@ -420,6 +421,8 @@ export class MessageHandler {
           userMessageTime,
           thinkingContent: result.metadata?.thinkingContent,
           ...incognitoFields(result.metadata),
+          ...(triggerMessageIds !== undefined &&
+            triggerMessageIds.length > 0 && { triggerMessageIds }),
         });
       } catch (persistError) {
         logger.error(
@@ -469,8 +472,16 @@ export class MessageHandler {
     jobContext: SlashJobContext,
     cause?: unknown
   ): Promise<void> {
-    const { channel, guildId, clientId, personality, personaId, userMessageTime, isWeighInMode } =
-      jobContext;
+    const {
+      channel,
+      guildId,
+      clientId,
+      personality,
+      personaId,
+      userMessageTime,
+      isWeighInMode,
+      triggerMessageIds,
+    } = jobContext;
 
     let errorChunkIds: string[] | null = null;
     try {
@@ -526,6 +537,8 @@ export class MessageHandler {
           personaId,
           userMessageTime,
           ...incognitoFields(result.metadata),
+          ...(triggerMessageIds !== undefined &&
+            triggerMessageIds.length > 0 && { triggerMessageIds }),
           ...turn,
         }),
       requestId: result.requestId,

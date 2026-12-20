@@ -1620,7 +1620,6 @@ describe('ConversationHistoryService - Token Count Caching', () => {
             OR: [
               { messageMetadata: { path: ['incognito'], equals: Prisma.AnyNull } },
               { messageMetadata: { path: ['incognito'], not: true } },
-              { messageMetadata: { path: ['incognitoKind'], equals: 'session' } },
             ],
           },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
