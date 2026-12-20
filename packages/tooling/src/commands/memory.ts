@@ -71,7 +71,10 @@ function registerBackfillFactsCommand(cli: CAC): void {
     .option('--limit <n>', 'Cap enqueued windows (canary runs)')
     .option('--personality-id <id>', 'Filter to a specific personality UUID')
     .option('--window-size <n>', 'Episodes per extraction window (default 6, the live threshold)')
-    .option('--include-covered', 'Also re-enqueue memories already cited by existing facts')
+    .option(
+      '--include-covered',
+      'Re-extract and REPLACE prior unlocked observed facts for already-covered memories (destructive — propagates via sync_tombstones)'
+    )
     .option('--force', FORCE_OPTION_DESC)
     .action(
       async (options: {

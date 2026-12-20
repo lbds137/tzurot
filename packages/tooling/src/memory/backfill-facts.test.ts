@@ -246,4 +246,16 @@ describe('backfillFacts (the queue.add seam)', () => {
       })
     );
   });
+
+  it('--include-covered names destructive replacement in the prod confirmation prompt', async () => {
+    vi.mocked(requireProductionConfirmation).mockRejectedValueOnce(new Error('exit: declined'));
+
+    await expect(backfillFacts({ env: 'prod', includeCovered: true })).rejects.toThrow(
+      'exit: declined'
+    );
+
+    expect(requireProductionConfirmation).toHaveBeenCalledWith(
+      expect.stringContaining('REPLACE prior unlocked observed facts')
+    );
+  });
 });

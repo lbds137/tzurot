@@ -71,7 +71,7 @@ describe('buildFactUpsertSql', () => {
       mergeActiveSources: true,
     });
     expect(sql.sql).toContain('memory_facts.source_memory_ids || EXCLUDED.source_memory_ids');
-    expect(sql.sql).toContain('NOT (memory_facts.source_memory_ids @> EXCLUDED.source_memory_ids)');
+    expect(sql.sql).toContain('entity_tags = EXCLUDED.entity_tags');
     expect(sql.sql).toContain('memory_facts.forgotten = false');
     expect(sql.sql).toContain('memory_facts.is_locked = false');
     expect(sql.sql).toContain("memory_facts.tier != 'corrected'");

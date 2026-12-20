@@ -12,7 +12,7 @@ import { Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma'
 import { generateMemoryFactUuid } from '@tzurot/common-types/utils/deterministicUuid';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 
-const logger = createLogger('FactStore');
+const logger = createLogger('factGroupCommit');
 
 /** Input for a new fact write. */
 export interface NewFact {
@@ -108,9 +108,8 @@ export function buildFactUpsertSql(
           visibility = CASE
             WHEN memory_facts.superseded_at IS NOT NULL OR memory_facts.visibility = 'deleted'
             THEN 'normal' ELSE memory_facts.visibility END,
-          salience = CASE
-            WHEN memory_facts.superseded_at IS NOT NULL OR memory_facts.visibility = 'deleted'
-            THEN EXCLUDED.salience ELSE memory_facts.salience END,
+          entity_tags = EXCLUDED.entity_tags,
+          salience = EXCLUDED.salience,
           valid_from = CASE
             WHEN memory_facts.superseded_at IS NOT NULL OR memory_facts.visibility = 'deleted'
             THEN EXCLUDED.valid_from ELSE memory_facts.valid_from END,
@@ -121,18 +120,11 @@ export function buildFactUpsertSql(
               SELECT DISTINCT elem
               FROM unnest(memory_facts.source_memory_ids || EXCLUDED.source_memory_ids) AS elem
             ) END,
-          extraction_job_id = CASE
-            WHEN memory_facts.superseded_at IS NOT NULL OR memory_facts.visibility = 'deleted'
-            THEN EXCLUDED.extraction_job_id ELSE memory_facts.extraction_job_id END,
+          extraction_job_id = EXCLUDED.extraction_job_id,
           updated_at = EXCLUDED.updated_at
         WHERE memory_facts.forgotten = false
           AND memory_facts.is_locked = false
           AND memory_facts.tier != 'corrected'
-          AND (
-            memory_facts.superseded_at IS NOT NULL
-            OR memory_facts.visibility = 'deleted'
-            OR NOT (memory_facts.source_memory_ids @> EXCLUDED.source_memory_ids)
-          )
       `
       : Prisma.sql`
         ON CONFLICT (id) DO UPDATE SET
@@ -170,25 +162,40 @@ export function buildFactUpsertSql(
   );
 }
 
+interface ReplacePriorObservedParams {
+  personalityId: string;
+  personaId: string | null;
+  memoryIds: string[];
+  /** Deterministic IDs re-asserted by the new pass: kept in place (updated via
+   * upsert) so `superseded_by_id` pointers to them remain intact and no
+   * spurious `sync_tombstones` delete fires. */
+  reassertedIds: string[];
+  now: Date;
+}
+
 /**
  * Replace active, visible, unlocked, non-forgotten observed facts citing
- * `memoryIds` inside an active transaction: nulls dangling `superseded_by_id`
- * pointers (without clearing `superseded_at` — supersession is forward-only
- * per schema.prisma) before deleting group-exclusive rows, and strips
- * `memoryIds` from active rows that also cite episodes outside the group.
+ * `memoryIds` inside an active transaction: skips facts whose deterministic id
+ * is re-asserted by the new pass (so supersession chains pointing at them stay
+ * intact), nulls dangling `superseded_by_id` pointers (without clearing
+ * `superseded_at` — supersession is forward-only per schema.prisma) before
+ * deleting non-reasserted group-exclusive rows, and strips `memoryIds` from
+ * active rows that also cite episodes outside the group.
  * Already-superseded history and soft-deleted rows are left intact.
  */
 async function replacePriorObservedFacts(
   tx: Prisma.TransactionClient,
-  personalityId: string,
-  personaId: string | null,
-  memoryIds: string[],
-  now: Date
+  params: ReplacePriorObservedParams
 ): Promise<number> {
+  const { personalityId, personaId, memoryIds, reassertedIds, now } = params;
   const personaPredicate =
     personaId === null
       ? Prisma.sql`persona_id IS NULL`
       : Prisma.sql`persona_id = ${personaId}::uuid`;
+  const skipReasserted =
+    reassertedIds.length > 0
+      ? Prisma.sql`AND NOT (id = ANY(${reassertedIds}::uuid[]))`
+      : Prisma.empty;
 
   const oldRows = await tx.$queryRaw<{ id: string }[]>`
     SELECT id
@@ -202,12 +209,14 @@ async function replacePriorObservedFacts(
       AND visibility = 'normal'
       AND cardinality(source_memory_ids) > 0
       AND source_memory_ids <@ ${memoryIds}::text[]
+      ${skipReasserted}
   `;
 
   if (oldRows.length > 0) {
     const oldIds = oldRows.map(r => r.id);
-    // Clear dangling FK pointers without reviving superseded rows
-    // (schema.prisma: supersession chain is forward-only; never un-supersede).
+    // Explicit equivalent of the FK's ON DELETE SET NULL — clears dangling
+    // pointers without reviving superseded rows (schema.prisma: supersession
+    // chain is forward-only; never un-supersede).
     await tx.$executeRaw`
       UPDATE memory_facts
       SET superseded_by_id = NULL
@@ -237,6 +246,7 @@ async function replacePriorObservedFacts(
       AND superseded_at IS NULL
       AND visibility = 'normal'
       AND source_memory_ids && ${memoryIds}::text[]
+      ${skipReasserted}
   `;
 
   return oldRows.length;
@@ -255,17 +265,26 @@ export async function commitExtractionGroup(
     return { claimedCount: 0, writtenCount: 0 };
   }
   const now = input.now ?? new Date();
+  const preparedWithIds = facts.map(prepared => ({
+    ...prepared,
+    id: generateMemoryFactUuid(
+      prepared.fact.personalityId,
+      prepared.fact.personaId,
+      prepared.fact.statement
+    ),
+  }));
+  const reassertedIds = preparedWithIds.map(p => p.id);
 
   const result = await prisma.$transaction(
     async tx => {
       if (forceReextract) {
-        const replaced = await replacePriorObservedFacts(
-          tx,
+        const replaced = await replacePriorObservedFacts(tx, {
           personalityId,
           personaId,
           memoryIds,
-          now
-        );
+          reassertedIds,
+          now,
+        });
         logger.debug(
           { personalityId, personaId, replaced, episodeCount: memoryIds.length },
           'Cleared prior observed facts for explicit re-extraction'
@@ -302,8 +321,7 @@ export async function commitExtractionGroup(
       }
 
       let writtenCount = 0;
-      for (const { fact, supersededIds, embedding } of facts) {
-        const id = generateMemoryFactUuid(fact.personalityId, fact.personaId, fact.statement);
+      for (const { id, fact, supersededIds, embedding } of preparedWithIds) {
         const affected = await tx.$executeRaw(
           buildFactUpsertSql(id, fact, embedding, now, { mergeActiveSources: forceReextract })
         );
