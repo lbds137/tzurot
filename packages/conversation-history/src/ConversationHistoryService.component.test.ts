@@ -1148,5 +1148,145 @@ describe('ConversationHistoryService Component Test', () => {
 
       expect(result).toEqual([]);
     });
+
+    it('should exclude anonymous summon and legacy incognito rows while keeping normal and session-incognito rows', async () => {
+      const chExclude = 'cross-incog-ch1';
+      const chOther = 'cross-incog-ch2';
+
+      // 1. SQL NULL message_metadata (legacy row) -> KEEP
+      await prisma.$executeRaw`
+        INSERT INTO conversation_history
+        (id, channel_id, guild_id, personality_id, persona_id, role, content, message_metadata, created_at, updated_at)
+        VALUES ('00000000-0000-0000-0000-000000000101', ${chOther}, ${testGuildId}, ${testPersonalityId}, ${testPersonaId}, 'assistant', 'SQL NULL metadata', NULL, ${seededTimestamp(0)}, NOW())
+      `;
+      // 2. Default {} metadata (normal row) -> KEEP
+      await service.addMessage({
+        channelId: chOther,
+        personalityId: testPersonalityId,
+        personaId: testPersonaId,
+        role: MessageRole.User,
+        content: 'Default empty metadata',
+        guildId: testGuildId,
+        timestamp: seededTimestamp(1),
+      });
+      // 3. Explicit incognito: false -> KEEP
+      await service.addMessage({
+        channelId: chOther,
+        personalityId: testPersonalityId,
+        personaId: testPersonaId,
+        role: MessageRole.Assistant,
+        content: 'Explicit non-incognito',
+        guildId: testGuildId,
+        messageMetadata: { incognito: false },
+        timestamp: seededTimestamp(2),
+      });
+      // 4. Session incognito (/memory incognito enable: persona kept) -> KEEP
+      await service.addMessage({
+        channelId: chOther,
+        personalityId: testPersonalityId,
+        personaId: testPersonaId,
+        role: MessageRole.Assistant,
+        content: 'Session incognito reply',
+        guildId: testGuildId,
+        messageMetadata: { incognito: true, incognitoKind: 'session' },
+        timestamp: seededTimestamp(3),
+      });
+      // 5. Anonymous chime-in / summon incognito -> EXCLUDE
+      await service.addMessage({
+        channelId: chOther,
+        personalityId: testPersonalityId,
+        personaId: testPersonaId,
+        role: MessageRole.Assistant,
+        content: 'Anonymous summon reply',
+        guildId: testGuildId,
+        messageMetadata: { incognito: true, incognitoKind: 'summon' },
+        timestamp: seededTimestamp(4),
+      });
+      // 6. Legacy incognito (incognito: true, no incognitoKind) -> EXCLUDE (privacy-safe)
+      await service.addMessage({
+        channelId: chOther,
+        personalityId: testPersonalityId,
+        personaId: testPersonaId,
+        role: MessageRole.Assistant,
+        content: 'Legacy incognito reply',
+        guildId: testGuildId,
+        messageMetadata: { incognito: true },
+        timestamp: seededTimestamp(5),
+      });
+      // 7. JSON null literal ('null'::jsonb) -> KEEP
+      await prisma.$executeRaw`
+        INSERT INTO conversation_history
+        (id, channel_id, guild_id, personality_id, persona_id, role, content, message_metadata, created_at, updated_at)
+        VALUES ('00000000-0000-0000-0000-000000000107', ${chOther}, ${testGuildId}, ${testPersonalityId}, ${testPersonaId}, 'assistant', 'JSON null metadata', 'null'::jsonb, ${seededTimestamp(6)}, NOW())
+      `;
+
+      const result = await service.getCrossChannelHistory(
+        testPersonaId,
+        testPersonalityId,
+        chExclude,
+        50
+      );
+
+      expect(result).toHaveLength(1);
+      expect(result[0].messages.map(m => m.content)).toEqual([
+        'SQL NULL metadata',
+        'Default empty metadata',
+        'Explicit non-incognito',
+        'Session incognito reply',
+        'JSON null metadata',
+      ]);
+    });
+
+    it('should not let excluded anonymous incognito rows consume the limit window', async () => {
+      const chExclude = 'cross-inc-lim-ch1';
+      const chOther = 'cross-inc-lim-ch2';
+
+      await service.addMessage({
+        channelId: chOther,
+        personalityId: testPersonalityId,
+        personaId: testPersonaId,
+        role: MessageRole.Assistant,
+        content: 'Older personal reply 1',
+        guildId: testGuildId,
+        messageMetadata: { incognito: false },
+        timestamp: seededTimestamp(0),
+      });
+      await service.addMessage({
+        channelId: chOther,
+        personalityId: testPersonalityId,
+        personaId: testPersonaId,
+        role: MessageRole.Assistant,
+        content: 'Older personal reply 2',
+        guildId: testGuildId,
+        messageMetadata: { incognito: false },
+        timestamp: seededTimestamp(1),
+      });
+      // Three newer anonymous chime-ins must not starve a limit=2 query
+      for (let i = 0; i < 3; i++) {
+        await service.addMessage({
+          channelId: chOther,
+          personalityId: testPersonalityId,
+          personaId: testPersonaId,
+          role: MessageRole.Assistant,
+          content: `Anonymous chime-in ${i}`,
+          guildId: testGuildId,
+          messageMetadata: { incognito: true, incognitoKind: 'summon' },
+          timestamp: seededTimestamp(2 + i),
+        });
+      }
+
+      const result = await service.getCrossChannelHistory(
+        testPersonaId,
+        testPersonalityId,
+        chExclude,
+        2
+      );
+
+      expect(result).toHaveLength(1);
+      expect(result[0].messages.map(m => m.content)).toEqual([
+        'Older personal reply 1',
+        'Older personal reply 2',
+      ]);
+    });
   });
 });
