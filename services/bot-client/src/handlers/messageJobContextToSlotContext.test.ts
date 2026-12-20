@@ -56,4 +56,19 @@ describe('messageJobContextToSlotContext', () => {
 
     expect(result.recipientUserId).toBe('');
   });
+
+  it('copies non-empty skippedTriggerMessageIds and omits empty or absent arrays', () => {
+    const withSkips = messageJobContextToSlotContext(
+      buildJobContext({ skippedTriggerMessageIds: ['111111111111111111', '222222222222222222'] })
+    );
+    expect(withSkips.skippedTriggerMessageIds).toEqual([
+      '111111111111111111',
+      '222222222222222222',
+    ]);
+
+    const withEmpty = messageJobContextToSlotContext(
+      buildJobContext({ skippedTriggerMessageIds: [] })
+    );
+    expect(withEmpty).not.toHaveProperty('skippedTriggerMessageIds');
+  });
 });

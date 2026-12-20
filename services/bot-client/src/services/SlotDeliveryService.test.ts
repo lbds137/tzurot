@@ -557,6 +557,41 @@ describe('SlotDeliveryService', () => {
         expect.objectContaining({ chunkMessageIds: ['id-1', 'err-1'] })
       );
     });
+
+    it('forwards skippedTriggerMessageIds as extraTriggerMessageIds on both deliverSuccess and deliverErrorAfterPartial', async () => {
+      const skippedIds = ['111111111111111111', '222222222222222222'];
+      const slot = buildSlotContext({ skippedTriggerMessageIds: skippedIds });
+      const result = buildSuccessResult({
+        metadata: { incognitoModeActive: true, incognitoKind: 'session' },
+      });
+
+      // Success persist path
+      responseSender.sendResponse.mockResolvedValueOnce({ chunkMessageIds: ['ok-1'] });
+      await service.deliverSuccess(result, slot);
+      expect(persistence.saveAssistantMessage).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          extraTriggerMessageIds: skippedIds,
+          incognito: true,
+          incognitoKind: 'session',
+        })
+      );
+
+      // Error-after-partial persist path
+      const partial = new PartialDeliveryError({
+        chunkMessageIds: ['id-1'],
+        deliveredContent: 'partial text',
+        totalChunks: 2,
+        cause: new Error('boom'),
+      });
+      responseSender.sendResponse.mockResolvedValueOnce({ chunkMessageIds: ['err-1'] });
+      await service.deliverErrorAfterPartial(partial, 'Error occurred', result, slot);
+      expect(persistence.saveAssistantMessage).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          extraTriggerMessageIds: skippedIds,
+          chunkMessageIds: ['id-1', 'err-1'],
+        })
+      );
+    });
   });
 
   describe('persistPartialDelivery', () => {

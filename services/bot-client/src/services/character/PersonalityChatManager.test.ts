@@ -466,6 +466,50 @@ describe('PersonalityChatManager', () => {
       expect(passedContext?.skippedMessages).toBeUndefined();
     });
 
+    it('filters skippedTriggerMessageIds on the returned job context to same-author skipped messages only', async () => {
+      const personality = createMockPersonality();
+      const message = createMockMessage();
+      const skipped = [
+        { messageId: 'msg-same-1', authorId: message.author.id },
+        { messageId: 'msg-other-1', authorId: 'different-author-999' },
+        { messageId: 'msg-same-2', authorId: message.author.id },
+      ];
+
+      const result = await manager.submitChatJob({
+        message,
+        personality,
+        content: 'Survivor',
+        skipUserMessageSave: true,
+        skippedMessages: skipped,
+      });
+
+      expect(result.kind).toBe('submitted');
+      if (result.kind === 'submitted') {
+        expect(result.trackingContext.skippedTriggerMessageIds).toEqual([
+          'msg-same-1',
+          'msg-same-2',
+        ]);
+      }
+    });
+
+    it('omits skippedTriggerMessageIds when all skipped messages belong to other authors', async () => {
+      const personality = createMockPersonality();
+      const message = createMockMessage();
+
+      const result = await manager.submitChatJob({
+        message,
+        personality,
+        content: 'Survivor',
+        skipUserMessageSave: true,
+        skippedMessages: [{ messageId: 'msg-other-1', authorId: 'different-author-999' }],
+      });
+
+      expect(result.kind).toBe('submitted');
+      if (result.kind === 'submitted') {
+        expect(result.trackingContext.skippedTriggerMessageIds).toBeUndefined();
+      }
+    });
+
     it('saveUserMessage persists the user row without calling generate and honors denial gates', async () => {
       const message = createMockMessage();
       const personality = createMockPersonality();
