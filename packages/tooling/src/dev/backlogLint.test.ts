@@ -104,6 +104,17 @@ function task(overrides: Partial<TrackerTask> = {}): TrackerTask {
   };
 }
 
+// Valid Half-finished section appended to healthy cold/queue.md fixtures so
+// checkHalfFinished passes whenever queue.md is present in a test.
+const VALID_HALF_FINISHED = [
+  '### Half-finished — epics with shipped work and no slot',
+  '',
+  '| Epic | Remainder | Bin | Trigger / disposition |',
+  '| --- | --- | --- | --- |',
+  '| Alpha epic | Phase 2 | gated | upstream release |',
+  '',
+].join('\n');
+
 // Triaged like VALID_TASK but parked on Deferred, with no checkable trigger
 // token in the body — an `event:` mention alone never qualifies.
 const DEFERRED_NO_TRIGGER_TASK = [
@@ -649,7 +660,7 @@ describe('runBacklogLint', () => {
     mockFs(
       {
         'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
-        'backlog/cold/queue.md': '- **Foo** (`doc-1`)\n',
+        'backlog/cold/queue.md': `- **Foo** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
       },
       ['doc-1 - Foo.md']
     );
@@ -665,7 +676,7 @@ describe('runBacklogLint', () => {
     mockFs(
       {
         'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
-        'backlog/cold/queue.md': '- **Foo** (`doc-1`)\n',
+        'backlog/cold/queue.md': `- **Foo** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
       },
       ['doc-1 - Foo.md'],
       { 'task-12 - Foo.md': VALID_TASK.replace('id: TASK-1', 'id: TASK-13') }
@@ -682,7 +693,7 @@ describe('runBacklogLint', () => {
     mockFs(
       {
         'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
-        'backlog/cold/queue.md': '- **Foo** (`doc-1`)\n',
+        'backlog/cold/queue.md': `- **Foo** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
       },
       ['doc-1 - Foo.md'],
       { 'task-1 - valid.md': VALID_TASK, 'task-2 - parked.md': DEFERRED_NO_TRIGGER_TASK }
@@ -702,7 +713,7 @@ describe('runBacklogLint', () => {
     mockFs(
       {
         'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
-        'backlog/cold/queue.md': '- **Foo** (`doc-1`)\n',
+        'backlog/cold/queue.md': `- **Foo** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
         'tracker/archive/tasks/task-12 - Foo.md': archivedMismatch,
       },
       ['doc-1 - Foo.md'],
@@ -724,7 +735,7 @@ describe('runBacklogLint', () => {
     mockFs(
       {
         'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
-        'backlog/cold/queue.md': '- **Foo** (`doc-1`)\n',
+        'backlog/cold/queue.md': `- **Foo** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
         'tracker/archive/tasks/task-12 - Foo.md': 'no frontmatter here\n',
       },
       ['doc-1 - Foo.md'],
@@ -744,7 +755,7 @@ describe('runBacklogLint', () => {
     mockFs(
       {
         'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
-        'backlog/cold/queue.md': '- **Foo** (`doc-1`)\n',
+        'backlog/cold/queue.md': `- **Foo** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
       },
       ['doc-1 - Foo.md']
     );
@@ -767,7 +778,7 @@ describe('runBacklogLint', () => {
     mockFs(
       {
         'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
-        'backlog/cold/queue.md': '- **Foo** (`doc-1`)\n',
+        'backlog/cold/queue.md': `- **Foo** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
       },
       ['doc-1 - Foo.md']
     );
@@ -814,7 +825,7 @@ describe('runBacklogLint', () => {
     mockFs(
       {
         'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n',
-        'backlog/cold/queue.md': '- **Gone** (`doc-1`)\n',
+        'backlog/cold/queue.md': `- **Gone** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
       },
       ['doc-14 - Other.md']
     );
@@ -832,6 +843,71 @@ describe('runBacklogLint', () => {
 
   it('passes silently when queue.md is absent (cold/queue.md is optional)', async () => {
     mockFs({ 'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' }, []);
+
+    await runBacklogLint({ rootDir: '/repo', origin: NO_ORIGIN_FILES });
+
+    expect(logSpy.mock.calls.flat().join('\n')).toContain('Backlog layout in sync');
+    expect(process.exitCode).not.toBe(1);
+  });
+
+  it('flags a queue.md missing the ### Half-finished section and sets exitCode = 1', async () => {
+    mockFs(
+      {
+        'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n',
+        'backlog/cold/queue.md': '- **Foo** (`doc-1`)\n',
+      },
+      ['doc-1 - Foo.md']
+    );
+
+    await runBacklogLint({ rootDir: '/repo', origin: NO_ORIGIN_FILES });
+
+    const out = logSpy.mock.calls.flat().join('\n');
+    expect(out).toContain("backlog/cold/queue.md: missing '### Half-finished' section");
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('flags a Half-finished row with an unknown bin and sets exitCode = 1', async () => {
+    mockFs(
+      {
+        'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n',
+        'backlog/cold/queue.md': [
+          '- **Foo** (`doc-1`)',
+          '',
+          '### Half-finished — epics with shipped work and no slot',
+          '',
+          '| Epic | Remainder | Bin | Trigger / disposition |',
+          '| --- | --- | --- | --- |',
+          '| `doc-1` Foo | Phase 2 | parked | someday |',
+          '',
+        ].join('\n'),
+      },
+      ['doc-1 - Foo.md']
+    );
+
+    await runBacklogLint({ rootDir: '/repo', origin: NO_ORIGIN_FILES });
+
+    const out = logSpy.mock.calls.flat().join('\n');
+    expect(out).toContain("has unknown bin 'parked'");
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('passes a queue.md containing a pivoted → drain Half-finished row', async () => {
+    mockFs(
+      {
+        'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n',
+        'backlog/cold/queue.md': [
+          '- **Foo** (`doc-1`)',
+          '',
+          '### Half-finished — epics with shipped work and no slot',
+          '',
+          '| Epic | Remainder | Bin | Trigger / disposition |',
+          '| --- | --- | --- | --- |',
+          '| `doc-1` Foo | Phase 2 | pivoted → drain | drain task |',
+          '',
+        ].join('\n'),
+      },
+      ['doc-1 - Foo.md']
+    );
 
     await runBacklogLint({ rootDir: '/repo', origin: NO_ORIGIN_FILES });
 

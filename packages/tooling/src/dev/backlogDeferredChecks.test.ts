@@ -150,7 +150,9 @@ describe('checkDeferredTasks', () => {
 describe('firedAfterTriggers', () => {
   it('returns a Deferred task whose after: date is strictly earlier than today', () => {
     const past = task({ id: 'TASK-1', body: 'Promote when: after:2026-12-18.' });
-    expect(firedAfterTriggers([past], '2026-12-19')).toEqual([past]);
+    expect(firedAfterTriggers([past], '2026-12-19')).toEqual([
+      { task: past, earliestDate: '2026-12-18' },
+    ]);
   });
 
   it('excludes a Deferred task whose after: date is equal to today', () => {
@@ -163,12 +165,25 @@ describe('firedAfterTriggers', () => {
     expect(firedAfterTriggers([future], '2026-12-19')).toEqual([]);
   });
 
-  it('returns a Deferred task with multiple past after: dates only once', () => {
+  it('returns a Deferred task with multiple past after: dates only once with its earliestDate', () => {
     const multiPast = task({
       id: 'TASK-1',
-      body: 'after:2026-10-01 and after:2026-11-01.',
+      body: 'after:2026-11-01 and after:2026-10-01.',
     });
-    expect(firedAfterTriggers([multiPast], '2026-12-19')).toEqual([multiPast]);
+    expect(firedAfterTriggers([multiPast], '2026-12-19')).toEqual([
+      { task: multiPast, earliestDate: '2026-10-01' },
+    ]);
+  });
+
+  it('sorts fired triggers by earliestDate ascending then task id', () => {
+    const later = task({ id: 'TASK-1', body: 'after:2026-11-15.' });
+    const earlierB = task({ id: 'TASK-3', body: 'after:2026-10-01.' });
+    const earlierA = task({ id: 'TASK-2', body: 'after:2026-10-01.' });
+    expect(firedAfterTriggers([later, earlierB, earlierA], '2026-12-19')).toEqual([
+      { task: earlierA, earliestDate: '2026-10-01' },
+      { task: earlierB, earliestDate: '2026-10-01' },
+      { task: later, earliestDate: '2026-11-15' },
+    ]);
   });
 
   it('returns a Deferred task carrying one past and one future after: date', () => {
@@ -176,7 +191,9 @@ describe('firedAfterTriggers', () => {
       id: 'TASK-1',
       body: 'after:2026-12-18 and after:2027-02-01.',
     });
-    expect(firedAfterTriggers([mixed], '2026-12-19')).toEqual([mixed]);
+    expect(firedAfterTriggers([mixed], '2026-12-19')).toEqual([
+      { task: mixed, earliestDate: '2026-12-18' },
+    ]);
   });
 
   it('excludes Deferred tasks with only an invalid after: date or an upstream: trigger', () => {
