@@ -262,7 +262,7 @@ describe('downloadAndStoreAvatar', () => {
     vi.unstubAllGlobals();
   });
 
-  it('validates, fetches through the shared external image helper, optimizes to 256x256 PNG, and stores', async () => {
+  it('validates, fetches through the shared external image helper with allowOctetStream, optimizes to 256x256 PNG, and returns true', async () => {
     const rawPng = await sharp({
       create: { width: 64, height: 48, channels: 3, background: { r: 100, g: 150, b: 200 } },
     })
@@ -270,18 +270,20 @@ describe('downloadAndStoreAvatar', () => {
       .toBuffer();
     mockFetchExternalImageBytes.mockResolvedValueOnce(rawPng);
 
-    await downloadAndStoreAvatar(
+    const downloaded = await downloadAndStoreAvatar(
       mockPrisma as never,
       'pers-id',
       'https://cdn.example.com/avatar.png#frag'
     );
 
+    expect(downloaded).toBe(true);
     expect(mockValidateExternalImageUrl).toHaveBeenCalledWith(
       'https://cdn.example.com/avatar.png#frag'
     );
     expect(mockFetchExternalImageBytes).toHaveBeenCalledWith('https://cdn.example.com/avatar.png', {
       maxBytes: 10 * 1024 * 1024,
       timeoutMs: 30_000,
+      allowOctetStream: true,
     });
     expect(globalThis.fetch).not.toHaveBeenCalled();
     expect(mockPrisma.personality.update).toHaveBeenCalledWith({
@@ -296,7 +298,7 @@ describe('downloadAndStoreAvatar', () => {
     expect(metadata.height).toBe(256);
   });
 
-  it('skips invalid URLs (http, IP literal, credentials) without network calls or DB update', async () => {
+  it('skips invalid URLs (http, IP literal, credentials) without network calls or DB update and returns false', async () => {
     const creds = ['u', 's', 'e', 'r'].join('') + ':' + ['p', 'a', 's', 's'].join('');
     const invalidUrls = [
       'http://cdn.example.com/avatar.png',
@@ -305,7 +307,8 @@ describe('downloadAndStoreAvatar', () => {
     ];
 
     for (const url of invalidUrls) {
-      await downloadAndStoreAvatar(mockPrisma as never, 'pers-id', url);
+      const downloaded = await downloadAndStoreAvatar(mockPrisma as never, 'pers-id', url);
+      expect(downloaded).toBe(false);
     }
 
     expect(mockFetchExternalImageBytes).not.toHaveBeenCalled();
@@ -313,53 +316,66 @@ describe('downloadAndStoreAvatar', () => {
     expect(mockPrisma.personality.update).not.toHaveBeenCalled();
   });
 
-  it('skips non-fatally on HTTP or network fetch failures', async () => {
+  it('skips non-fatally on HTTP or network fetch failures and returns false', async () => {
     mockFetchExternalImageBytes.mockRejectedValueOnce(new HttpError(404, 'Not Found'));
-    await downloadAndStoreAvatar(mockPrisma as never, 'pers-id', 'https://cdn.example.com/404.png');
+    const httpResult = await downloadAndStoreAvatar(
+      mockPrisma as never,
+      'pers-id',
+      'https://cdn.example.com/404.png'
+    );
+    expect(httpResult).toBe(false);
 
     mockFetchExternalImageBytes.mockRejectedValueOnce(new Error('Network error'));
-    await downloadAndStoreAvatar(mockPrisma as never, 'pers-id', 'https://cdn.example.com/err.png');
+    const networkResult = await downloadAndStoreAvatar(
+      mockPrisma as never,
+      'pers-id',
+      'https://cdn.example.com/err.png'
+    );
+    expect(networkResult).toBe(false);
 
     expect(mockPrisma.personality.update).not.toHaveBeenCalled();
   });
 
-  it('skips non-fatally when avatar exceeds size cap', async () => {
+  it('skips non-fatally when avatar exceeds size cap and returns false', async () => {
     mockFetchExternalImageBytes.mockRejectedValueOnce(
       new AttachmentTooLargeError(11 * 1024 * 1024, 10 * 1024 * 1024)
     );
 
-    await downloadAndStoreAvatar(
+    const downloaded = await downloadAndStoreAvatar(
       mockPrisma as never,
       'pers-id',
       'https://cdn.example.com/huge.png'
     );
 
+    expect(downloaded).toBe(false);
     expect(mockPrisma.personality.update).not.toHaveBeenCalled();
   });
 
-  it('skips non-fatally on fetch abort timeout', async () => {
+  it('skips non-fatally on fetch abort timeout and returns false', async () => {
     mockFetchExternalImageBytes.mockRejectedValueOnce(
       new DOMException('The operation was aborted.', 'AbortError')
     );
 
-    await downloadAndStoreAvatar(
+    const downloaded = await downloadAndStoreAvatar(
       mockPrisma as never,
       'pers-id',
       'https://cdn.example.com/slow.png'
     );
 
+    expect(downloaded).toBe(false);
     expect(mockPrisma.personality.update).not.toHaveBeenCalled();
   });
 
-  it('skips non-fatally when downloaded bytes are not a valid image', async () => {
+  it('skips non-fatally when downloaded bytes are not a valid image and returns false', async () => {
     mockFetchExternalImageBytes.mockResolvedValueOnce(Buffer.from('not a valid image'));
 
-    await downloadAndStoreAvatar(
+    const downloaded = await downloadAndStoreAvatar(
       mockPrisma as never,
       'pers-id',
       'https://cdn.example.com/not-image.png'
     );
 
+    expect(downloaded).toBe(false);
     expect(mockPrisma.personality.update).not.toHaveBeenCalled();
   });
 });

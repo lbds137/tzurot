@@ -577,6 +577,21 @@ describe('BullMQ Job Contract Tests', () => {
         expect(result.data.failureReason).toBe('unsupported_format');
       }
     });
+
+    it('should validate a failed result with failureReason "too_large"', () => {
+      const failedResult: AudioTranscriptionResult = {
+        requestId: 'req-audio-too-large',
+        success: false,
+        error: 'Attachment exceeds download byte cap',
+        failureReason: 'too_large',
+      };
+
+      const result = audioTranscriptionResultSchema.safeParse(failedResult);
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.failureReason).toBe('too_large');
+      }
+    });
   });
 
   describe('Schema Validation - LLM Generation Job', () => {

@@ -150,12 +150,13 @@ export async function downloadAndStoreAvatar(
   prisma: PrismaClient,
   personalityId: string,
   avatarUrl: string
-): Promise<void> {
+): Promise<boolean> {
   try {
     const validatedUrl = validateExternalImageUrl(avatarUrl);
     const rawBuffer = await fetchExternalImageBytes(validatedUrl, {
       maxBytes: MAX_AVATAR_BYTES,
       timeoutMs: AVATAR_TIMEOUT_MS,
+      allowOctetStream: true,
     });
     const processedBuffer = await optimizeAvatarBuffer(rawBuffer);
 
@@ -168,6 +169,7 @@ export async function downloadAndStoreAvatar(
       { personalityId, sizeBytes: processedBuffer.length },
       'Avatar downloaded and stored'
     );
+    return true;
   } catch (error) {
     // Non-fatal — personality is usable without an avatar
     if ((error instanceof Error && error.name === 'AbortError') || isTimeoutError(error)) {
@@ -183,5 +185,6 @@ export async function downloadAndStoreAvatar(
     } else {
       logger.warn({ err: error, personalityId }, 'Avatar download failed — skipping');
     }
+    return false;
   }
 }

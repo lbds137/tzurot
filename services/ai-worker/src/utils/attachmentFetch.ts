@@ -228,11 +228,9 @@ export interface FetchAttachmentBytesOptions {
   headers?: Record<string, string>;
   /**
    * If set, after the status check we assert the response Content-Type starts
-   * with this prefix BEFORE consuming the body. Memory-exhaustion guard for
-   * the external-image path — without it, an attacker-controlled embed URL
-   * could point at a 10 MiB text/HTML payload that we'd buffer-then-reject.
+   * with this prefix (or any prefix in the array) BEFORE consuming the body.
    */
-  assertContentTypePrefix?: string;
+  assertContentTypePrefix?: string | readonly string[];
 }
 
 async function cancelBodySafely(body: Response['body']): Promise<void> {
@@ -284,6 +282,9 @@ export async function readResponseBodyWithLimit(
   maxBytes: number,
   controller?: AbortController
 ): Promise<Buffer> {
+  // Optional chaining on headers and the getReader check accommodate partial
+  // Response-like test doubles; standard Fetch Response objects provide headers
+  // and take the streaming branch below.
   const contentLength = response.headers?.get('content-length') ?? null;
   if (contentLength !== null) {
     const declaredSize = Number.parseInt(contentLength, 10);
@@ -315,7 +316,7 @@ export async function readResponseBodyWithLimit(
  * - Error with 403 message if Discord CDN rejects (URL expired)
  * - AttachmentTooLargeError if Content-Length or actual size exceeds the cap
  * - Error if `assertContentTypePrefix` is set and the response Content-Type
- *   doesn't start with that prefix
+ *   doesn't start with an allowed prefix
  * - Error on network failures and timeouts
  */
 export async function fetchAttachmentBytes(
@@ -346,11 +347,15 @@ export async function fetchAttachmentBytes(
     }
 
     if (options.assertContentTypePrefix !== undefined) {
+      const prefixes =
+        typeof options.assertContentTypePrefix === 'string'
+          ? [options.assertContentTypePrefix]
+          : options.assertContentTypePrefix;
       const contentType = response.headers.get('content-type') ?? '';
-      if (!contentType.toLowerCase().startsWith(options.assertContentTypePrefix.toLowerCase())) {
-        throw new Error(
-          `Unexpected Content-Type "${contentType}"; expected prefix "${options.assertContentTypePrefix}"`
-        );
+      const lowerContentType = contentType.toLowerCase();
+      if (!prefixes.some(prefix => lowerContentType.startsWith(prefix.toLowerCase()))) {
+        const expected = prefixes.map(p => `"${p}"`).join(' or ');
+        throw new Error(`Unexpected Content-Type "${contentType}"; expected prefix ${expected}`);
       }
     }
 
