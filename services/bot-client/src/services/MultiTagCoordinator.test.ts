@@ -111,6 +111,7 @@ describe('MultiTagCoordinator', () => {
     isStale: ReturnType<typeof vi.fn>;
     clearDMBackfillTried: ReturnType<typeof vi.fn>;
     markSyntheticTimeout: ReturnType<typeof vi.fn>;
+    markSlotDelivered: ReturnType<typeof vi.fn>;
   };
   let queue: {
     getJob: ReturnType<typeof vi.fn>;
@@ -149,6 +150,7 @@ describe('MultiTagCoordinator', () => {
       isStale: vi.fn().mockResolvedValue(false),
       clearDMBackfillTried: vi.fn().mockResolvedValue(undefined),
       markSyntheticTimeout: vi.fn().mockResolvedValue(undefined),
+      markSlotDelivered: vi.fn().mockResolvedValue(undefined),
     };
     // Default: job evicted from Redis — the safety-timeout re-poll treats
     // that as unrecoverable and falls through to the synthetic path, which
@@ -630,6 +632,537 @@ describe('MultiTagCoordinator', () => {
       // in-memory state was populated before the roundtrip.
       expect(ownsJobInsidePersist).toBe(true);
       expect(coordinator.ownsJob('job-Alice')).toBe(true);
+    });
+
+    it('owns and buffers a fast slot result arriving while a sibling slot submission is still pending', async () => {
+      const alice = buildPersonality('Alice');
+      const bob = buildPersonality('Bob');
+      const channel = buildChannel();
+      const message = buildMessage();
+
+      let resolveBobSubmit!: (value: unknown) => void;
+      chatManager.submitChatJob.mockImplementation(async ({ personality }) => {
+        if (personality.id === bob.id) {
+          return new Promise(resolve => {
+            resolveBobSubmit = resolve;
+          });
+        }
+        return {
+          kind: 'submitted',
+          jobId: 'job-Alice',
+          trackingContext: {
+            kind: 'message',
+            channel,
+            guildId: message.guildId,
+            clientId: 'bot-1',
+            personality,
+            personaId: 'persona-Alice',
+            userMessageTime: new Date(),
+            userMessageContent: 'hi both',
+            message,
+          },
+        };
+      });
+
+      const fanOutPromise = coordinator.startFanOut({
+        message,
+        channel,
+        slots: [buildResolvedSlot(alice), buildResolvedSlot(bob)],
+        content: 'hi both',
+        truncated: false,
+        maxTags: 5,
+      });
+
+      // Let Alice's submitSlot complete and register with JobTracker while Bob
+      // is still awaiting submitChatJob.
+      await vi.waitFor(() => {
+        expect(jobTracker.trackJob).toHaveBeenCalledTimes(1);
+      });
+
+      // Alice must already be owned synchronously beside trackJob so
+      // MessageHandler does not fall through to single-personality delivery.
+      expect(coordinator.ownsJob('job-Alice')).toBe(true);
+
+      // Fast result for Alice arrives before Bob's submission finishes.
+      await coordinator.handleJobResult('job-Alice', {
+        requestId: 'req-a',
+        success: true,
+        content: 'Alice fast reply',
+      });
+      expect(jobTracker.completeJob).toHaveBeenCalledWith('job-Alice');
+      expect(slotDelivery.deliverSuccess).not.toHaveBeenCalled();
+
+      // Now Bob finishes submitting and assembly completes.
+      resolveBobSubmit({
+        kind: 'submitted',
+        jobId: 'job-Bob',
+        trackingContext: {
+          kind: 'message',
+          channel,
+          guildId: message.guildId,
+          clientId: 'bot-1',
+          personality: bob,
+          personaId: 'persona-Bob',
+          userMessageTime: new Date(),
+          userMessageContent: 'hi both',
+          message,
+        },
+      });
+      await fanOutPromise;
+
+      expect(coordinator.ownsJob('job-Alice')).toBe(true);
+      expect(coordinator.ownsJob('job-Bob')).toBe(true);
+      expect(slotDelivery.deliverSuccess).not.toHaveBeenCalled();
+
+      // Bob's result completes the group — both deliver in slot order (Alice, then Bob).
+      await coordinator.handleJobResult('job-Bob', {
+        requestId: 'req-b',
+        success: true,
+        content: 'Bob reply',
+      });
+
+      expect(slotDelivery.deliverSuccess).toHaveBeenCalledTimes(2);
+      expect(slotDelivery.deliverSuccess.mock.calls.map(c => c[0].content)).toEqual([
+        'Alice fast reply',
+        'Bob reply',
+      ]);
+      expect(orderingService.registerJob).toHaveBeenCalledOnce();
+      expect(orderingService.handleResult).toHaveBeenCalledOnce();
+      expect(coordinator.ownsJob('job-Alice')).toBe(false);
+      expect(coordinator.ownsJob('job-Bob')).toBe(false);
+    });
+
+    it('flushes immediately in slot order when all slots resolve before assembly completes, draining a REAL ordering queue', async () => {
+      const realOrdering = new ResponseOrderingService(false);
+      const localCoordinator = new MultiTagCoordinator({
+        chatManager: chatManager as unknown as MultiTagCoordinatorDeps['chatManager'],
+        jobTracker: jobTracker as unknown as MultiTagCoordinatorDeps['jobTracker'],
+        orderingService: realOrdering,
+        slotDelivery: slotDelivery as unknown as MultiTagCoordinatorDeps['slotDelivery'],
+        persistence: persistence as unknown as MultiTagCoordinatorDeps['persistence'],
+        queue: queue as unknown as MultiTagCoordinatorDeps['queue'],
+      });
+
+      const alice = buildPersonality('Alice');
+      const bob = buildPersonality('Bob');
+      const channel = buildChannel();
+      const message = buildMessage();
+
+      let resolveBobSubmit!: (value: unknown) => void;
+      chatManager.submitChatJob.mockImplementation(async ({ personality }) => {
+        if (personality.id === bob.id) {
+          return new Promise(resolve => {
+            resolveBobSubmit = resolve;
+          });
+        }
+        return {
+          kind: 'submitted',
+          jobId: 'job-Alice',
+          trackingContext: {
+            kind: 'message',
+            channel,
+            guildId: message.guildId,
+            clientId: 'bot-1',
+            personality,
+            personaId: 'persona-Alice',
+            userMessageTime: new Date(),
+            userMessageContent: 'hi both',
+            message,
+          },
+        };
+      });
+
+      // Bob's result arrives while putEntry is still in flight.
+      persistence.putEntry.mockImplementationOnce(async () => {
+        await localCoordinator.handleJobResult('job-Bob', {
+          requestId: 'req-b',
+          success: true,
+          content: 'Bob fast reply',
+        });
+      });
+
+      const fanOutPromise = localCoordinator.startFanOut({
+        message,
+        channel,
+        slots: [buildResolvedSlot(alice), buildResolvedSlot(bob)],
+        content: 'hi both',
+        truncated: false,
+        maxTags: 5,
+      });
+
+      await vi.waitFor(() => {
+        expect(jobTracker.trackJob).toHaveBeenCalledTimes(1);
+      });
+
+      // Alice's result arrives while Bob is still submitting.
+      await localCoordinator.handleJobResult('job-Alice', {
+        requestId: 'req-a',
+        success: true,
+        content: 'Alice fast reply',
+      });
+
+      resolveBobSubmit({
+        kind: 'submitted',
+        jobId: 'job-Bob',
+        trackingContext: {
+          kind: 'message',
+          channel,
+          guildId: message.guildId,
+          clientId: 'bot-1',
+          personality: bob,
+          personaId: 'persona-Bob',
+          userMessageTime: new Date(),
+          userMessageContent: 'hi both',
+          message,
+        },
+      });
+      await fanOutPromise;
+
+      expect(slotDelivery.deliverSuccess).toHaveBeenCalledTimes(2);
+      expect(slotDelivery.deliverSuccess.mock.calls.map(c => c[0].content)).toEqual([
+        'Alice fast reply',
+        'Bob fast reply',
+      ]);
+      expect(localCoordinator.ownsJob('job-Alice')).toBe(false);
+      expect(localCoordinator.ownsJob('job-Bob')).toBe(false);
+      expect(realOrdering.getStats()).toEqual({
+        channelCount: 0,
+        totalPending: 0,
+        totalBuffered: 0,
+      });
+    });
+
+    it('buffers a result arriving during putEntry and syncs Redis via updateEntry once persistence completes', async () => {
+      const alice = buildPersonality('Alice');
+      const bob = buildPersonality('Bob');
+      const { input } = fanOut([buildResolvedSlot(alice), buildResolvedSlot(bob)]);
+
+      let updateCalledInsidePut = false;
+      persistence.putEntry.mockImplementationOnce(async () => {
+        await coordinator.handleJobResult('job-Alice', {
+          requestId: 'req-a',
+          success: true,
+          content: 'Alice during put',
+        });
+        updateCalledInsidePut = persistence.updateEntry.mock.calls.length > 0;
+      });
+
+      await coordinator.startFanOut(input);
+
+      expect(updateCalledInsidePut).toBe(false);
+      expect(persistence.updateEntry).toHaveBeenCalledOnce();
+      expect(persistence.updateEntry.mock.calls[0][0].slots).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ jobId: 'job-Alice', status: 'completed' }),
+          expect.objectContaining({ jobId: 'job-Bob', status: 'pending' }),
+        ])
+      );
+      expect(slotDelivery.deliverSuccess).not.toHaveBeenCalled();
+
+      await coordinator.handleJobResult('job-Bob', {
+        requestId: 'req-b',
+        success: true,
+        content: 'Bob after put',
+      });
+      expect(slotDelivery.deliverSuccess.mock.calls.map(c => c[0].content)).toEqual([
+        'Alice during put',
+        'Bob after put',
+      ]);
+    });
+
+    it('ignores duplicate early results arriving for the same slot during assembly', async () => {
+      const alice = buildPersonality('Alice');
+      const bob = buildPersonality('Bob');
+      const channel = buildChannel();
+      const message = buildMessage();
+
+      let resolveBobSubmit!: (value: unknown) => void;
+      chatManager.submitChatJob.mockImplementation(async ({ personality }) => {
+        if (personality.id === bob.id) {
+          return new Promise(resolve => {
+            resolveBobSubmit = resolve;
+          });
+        }
+        return {
+          kind: 'submitted',
+          jobId: 'job-Alice',
+          trackingContext: {
+            kind: 'message',
+            channel,
+            guildId: message.guildId,
+            clientId: 'bot-1',
+            personality,
+            personaId: 'persona-Alice',
+            userMessageTime: new Date(),
+            userMessageContent: 'hi',
+            message,
+          },
+        };
+      });
+
+      const fanOutPromise = coordinator.startFanOut({
+        message,
+        channel,
+        slots: [buildResolvedSlot(alice), buildResolvedSlot(bob)],
+        content: 'hi',
+        truncated: false,
+        maxTags: 5,
+      });
+
+      await vi.waitFor(() => {
+        expect(jobTracker.trackJob).toHaveBeenCalledTimes(1);
+      });
+
+      await coordinator.handleJobResult('job-Alice', {
+        requestId: 'req-a1',
+        success: true,
+        content: 'First Alice',
+      });
+      await coordinator.handleJobResult('job-Alice', {
+        requestId: 'req-a2',
+        success: true,
+        content: 'Duplicate Alice',
+      });
+      expect(jobTracker.completeJob).toHaveBeenCalledTimes(1);
+
+      resolveBobSubmit({
+        kind: 'submitted',
+        jobId: 'job-Bob',
+        trackingContext: {
+          kind: 'message',
+          channel,
+          guildId: message.guildId,
+          clientId: 'bot-1',
+          personality: bob,
+          personaId: 'persona-Bob',
+          userMessageTime: new Date(),
+          userMessageContent: 'hi',
+          message,
+        },
+      });
+      await fanOutPromise;
+
+      await coordinator.handleJobResult('job-Bob', {
+        requestId: 'req-b',
+        success: true,
+        content: 'Bob reply',
+      });
+      expect(slotDelivery.deliverSuccess.mock.calls.map(c => c[0].content)).toEqual([
+        'First Alice',
+        'Bob reply',
+      ]);
+    });
+
+    it('delivers buffered early results through per-slot ordering when putEntry fails (real ResponseOrderingService)', async () => {
+      const realOrdering = new ResponseOrderingService(false);
+      const localCoordinator = new MultiTagCoordinator({
+        chatManager: chatManager as unknown as MultiTagCoordinatorDeps['chatManager'],
+        jobTracker: jobTracker as unknown as MultiTagCoordinatorDeps['jobTracker'],
+        orderingService: realOrdering,
+        slotDelivery: slotDelivery as unknown as MultiTagCoordinatorDeps['slotDelivery'],
+        persistence: persistence as unknown as MultiTagCoordinatorDeps['persistence'],
+        queue: queue as unknown as MultiTagCoordinatorDeps['queue'],
+      });
+
+      const alice = buildPersonality('Alice');
+      const bob = buildPersonality('Bob');
+      const channel = buildChannel();
+      const message = buildMessage();
+
+      let resolveBobSubmit!: (value: unknown) => void;
+      chatManager.submitChatJob.mockImplementation(async ({ personality }) => {
+        if (personality.id === bob.id) {
+          return new Promise(resolve => {
+            resolveBobSubmit = resolve;
+          });
+        }
+        return {
+          kind: 'submitted',
+          jobId: 'job-Alice',
+          trackingContext: {
+            kind: 'message',
+            channel,
+            guildId: message.guildId,
+            clientId: 'bot-1',
+            personality,
+            personaId: 'persona-Alice',
+            userMessageTime: new Date(),
+            userMessageContent: 'hi',
+            message,
+          },
+        };
+      });
+
+      persistence.putEntry.mockRejectedValueOnce(new Error('Redis down'));
+
+      const fanOutPromise = localCoordinator.startFanOut({
+        message,
+        channel,
+        slots: [buildResolvedSlot(alice), buildResolvedSlot(bob)],
+        content: 'hi',
+        truncated: false,
+        maxTags: 5,
+      });
+
+      await vi.waitFor(() => {
+        expect(jobTracker.trackJob).toHaveBeenCalledTimes(1);
+      });
+
+      await localCoordinator.handleJobResult('job-Alice', {
+        requestId: 'req-a',
+        success: true,
+        content: 'Alice early reply',
+      });
+
+      resolveBobSubmit({
+        kind: 'submitted',
+        jobId: 'job-Bob',
+        trackingContext: {
+          kind: 'message',
+          channel,
+          guildId: message.guildId,
+          clientId: 'bot-1',
+          personality: bob,
+          personaId: 'persona-Bob',
+          userMessageTime: new Date(),
+          userMessageContent: 'hi',
+          message,
+        },
+      });
+      await fanOutPromise;
+
+      // Ownership rolled back for both slots.
+      expect(localCoordinator.ownsJob('job-Alice')).toBe(false);
+      expect(localCoordinator.ownsJob('job-Bob')).toBe(false);
+      // Alice's buffered early result was NOT dropped — it delivered via slotDelivery.
+      expect(slotDelivery.deliverSuccess).toHaveBeenCalledOnce();
+      expect(slotDelivery.deliverSuccess.mock.calls[0][0].content).toBe('Alice early reply');
+      // Only Bob remains pending in ResponseOrderingService (Alice drained cleanly).
+      expect(realOrdering.getStats()).toEqual({
+        channelCount: 1,
+        totalPending: 1,
+        totalBuffered: 0,
+      });
+
+      // Completing Bob on the single-personality ordering path drains the queue to empty.
+      const bobDeliver = vi.fn().mockResolvedValue(undefined);
+      await realOrdering.handleResult(
+        channel.id,
+        'job-Bob',
+        { requestId: 'req-b', success: true, content: 'Bob degraded reply' },
+        new Date(),
+        bobDeliver
+      );
+      expect(bobDeliver).toHaveBeenCalledOnce();
+      expect(realOrdering.getStats()).toEqual({
+        channelCount: 0,
+        totalPending: 0,
+        totalBuffered: 0,
+      });
+    });
+
+    it('marks already-submitted assembling slots stale and ignores post-shutdown completions when beginShutdown runs mid-assembly', async () => {
+      const alice = buildPersonality('Alice');
+      const bob = buildPersonality('Bob');
+      const channel = buildChannel();
+      const message = buildMessage();
+
+      let resolveBobSubmit!: (value: unknown) => void;
+      chatManager.submitChatJob.mockImplementation(async ({ personality }) => {
+        if (personality.id === bob.id) {
+          return new Promise(resolve => {
+            resolveBobSubmit = resolve;
+          });
+        }
+        return {
+          kind: 'submitted',
+          jobId: 'job-Alice',
+          trackingContext: {
+            kind: 'message',
+            channel,
+            guildId: message.guildId,
+            clientId: 'bot-1',
+            personality,
+            personaId: 'persona-Alice',
+            userMessageTime: new Date(),
+            userMessageContent: 'hi',
+            message,
+          },
+        };
+      });
+
+      const fanOutPromise = coordinator.startFanOut({
+        message,
+        channel,
+        slots: [buildResolvedSlot(alice), buildResolvedSlot(bob)],
+        content: 'hi',
+        truncated: false,
+        maxTags: 5,
+      });
+
+      await vi.waitFor(() => {
+        expect(jobTracker.trackJob).toHaveBeenCalledTimes(1);
+      });
+
+      await coordinator.beginShutdown();
+
+      expect(persistence.markStale).toHaveBeenCalledWith('job-Alice');
+      expect(coordinator.staleCheckNeeded).toBe(true);
+      expect(coordinator.ownsJob('job-Alice')).toBe(false);
+
+      // Bob's in-flight HTTP submit resolves after shutdown began.
+      resolveBobSubmit({
+        kind: 'submitted',
+        jobId: 'job-Bob',
+        trackingContext: {
+          kind: 'message',
+          channel,
+          guildId: message.guildId,
+          clientId: 'bot-1',
+          personality: bob,
+          personaId: 'persona-Bob',
+          userMessageTime: new Date(),
+          userMessageContent: 'hi',
+          message,
+        },
+      });
+      await fanOutPromise;
+
+      // Bob is marked stale best-effort, never tracked or owned, and assembly aborts.
+      expect(persistence.markStale).toHaveBeenCalledWith('job-Bob');
+      expect(jobTracker.trackJob).toHaveBeenCalledTimes(1);
+      expect(coordinator.ownsJob('job-Bob')).toBe(false);
+      expect(persistence.putEntry).not.toHaveBeenCalled();
+      expect(orderingService.registerJob).not.toHaveBeenCalled();
+    });
+
+    it('aborts promotion and degradation cleanly when beginShutdown runs during putEntry', async () => {
+      const alice = buildPersonality('Alice');
+      const { input } = fanOut([buildResolvedSlot(alice)]);
+
+      persistence.putEntry.mockImplementationOnce(async () => {
+        await coordinator.beginShutdown();
+      });
+
+      await coordinator.startFanOut(input);
+
+      expect(persistence.markStale).toHaveBeenCalledWith('job-Alice');
+      expect(coordinator.ownsJob('job-Alice')).toBe(false);
+      expect(orderingService.registerJob).not.toHaveBeenCalled();
+    });
+
+    it('rolls back jobToGroup ownership when jobTracker.trackJob throws during submitSlot', async () => {
+      const alice = buildPersonality('Alice');
+      const { input } = fanOut([buildResolvedSlot(alice)]);
+      jobTracker.trackJob.mockImplementationOnce(() => {
+        throw new Error('tracker exploded');
+      });
+
+      await coordinator.startFanOut(input);
+
+      expect(coordinator.ownsJob('job-Alice')).toBe(false);
+      expect(persistence.putEntry).not.toHaveBeenCalled();
+      expect(slotDelivery.deliverErrorNoPersist).toHaveBeenCalledOnce();
     });
 
     it('leaves no in-memory state when putEntry fails, registers slots per-job for ordering', async () => {

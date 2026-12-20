@@ -21,8 +21,9 @@ import type { LLMGenerationResult } from '@tzurot/common-types/types/schemas/gen
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import type { SlotDeliveryContext } from './SlotDeliveryService.js';
-import type { CoordinatorEntrySnapshot } from './MultiTagPersistence.js';
+import type { CoordinatorEntrySnapshot, MultiTagPersistence } from './MultiTagPersistence.js';
 import type { ResolvedSlot, SlotSource } from './SlotResolver.js';
+import type { JobTracker } from './JobTracker.js';
 import type { SubmitChatJobResult } from './character/PersonalityChatManager.js';
 
 const logger = createLogger('MultiTagCoordinatorHelpers');
@@ -390,6 +391,78 @@ export function degradeToPerSlotOrdering(opts: {
       'Hold release after degrade threw unexpectedly'
     );
   });
+}
+
+/**
+ * Build the in-memory `RuntimeEntry` for a newly-assembled fan-out. Pure
+ * projection extracted from `MultiTagCoordinator.startFanOut` to keep the
+ * coordinator under the `max-lines` cap.
+ */
+export function buildRuntimeEntry(opts: {
+  groupId: string;
+  input: StartFanOutInput;
+  slots: RuntimeSlot[];
+  userMessageTime: Date;
+  timeoutHandle: NodeJS.Timeout;
+}): RuntimeEntry {
+  const { groupId, input, slots, userMessageTime, timeoutHandle } = opts;
+  return {
+    groupId,
+    sourceMessageId: input.message.id,
+    message: input.message,
+    channel: input.channel,
+    guildId: input.message.guildId,
+    clientId: input.message.client.user?.id,
+    userId: input.message.author.id,
+    userMessageTime,
+    userMessageContent: input.content,
+    slots,
+    createdAt: Date.now(),
+    timeoutHandle,
+    truncated: input.truncated,
+    maxTags: input.maxTags,
+  };
+}
+
+/**
+ * Mark still-pending slots as `'timedout'`, clear their typing trackers, and
+ * write best-effort synthetic-timeout recovery markers before flushing.
+ */
+export function markTimedOutSlots(
+  entry: RuntimeEntry,
+  stillPending: RuntimeSlot[],
+  deps: {
+    jobTracker: Pick<JobTracker, 'completeJob'>;
+    persistence: Pick<MultiTagPersistence, 'markSyntheticTimeout'>;
+  }
+): void {
+  logger.warn(
+    {
+      groupId: entry.groupId,
+      pendingSlotIds: stillPending.map(s => s.personality.id),
+      pendingJobIds: stillPending.map(s => s.jobId),
+    },
+    'Multi-tag safety timeout — flushing with synthetic timeout errors'
+  );
+  for (const slot of stillPending) {
+    slot.status = 'timedout';
+    deps.jobTracker.completeJob(slot.jobId);
+    // Persist a late-result recovery marker BEFORE flush (deleteEntry wipes
+    // the snapshot + jobId index). If the real result lands within the TTL,
+    // MessageHandler delivers it as a follow-up instead of dropping it.
+    // Best-effort — the helper never throws into this path. The write is not
+    // awaited, so a result arriving in the sub-millisecond window before the
+    // marker lands would miss recovery — identical to pre-fix drop behavior,
+    // and implausible in practice (a late result is seconds-to-minutes late).
+    void deps.persistence.markSyntheticTimeout(slot.jobId, {
+      channelId: entry.channel.id,
+      guildId: entry.guildId,
+      clientId: entry.clientId,
+      personalitySlug: slot.personality.slug,
+      recipientUserId: entry.userId,
+      isAutoResponse: slot.isAutoResponse,
+    });
+  }
 }
 
 /**
