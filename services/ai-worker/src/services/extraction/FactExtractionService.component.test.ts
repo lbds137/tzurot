@@ -624,9 +624,11 @@ describe('FactExtractionService (component, PGLite)', () => {
     const written = await service.processBatch(makeJob([ep2], { forceReextract: true }));
     expect(written).toBe(1);
 
-    // Provenance preserved: ep2 was stripped then merged back in on active conflict.
+    // Provenance preserved AND row stayed active (never self-superseded).
     const sharedAfter = await prisma.memoryFact.findUnique({ where: { id: sharedId } });
     expect([...(sharedAfter?.sourceMemoryIds ?? [])].sort()).toEqual([ep1, ep2].sort());
+    expect(sharedAfter?.supersededAt).toBeNull();
+    expect(sharedAfter?.supersededById).toBeNull();
 
     // Historical superseded row citing ep2 was NOT deleted.
     const histAfter = await prisma.memoryFact.findUnique({ where: { id: histId } });
@@ -710,6 +712,41 @@ describe('FactExtractionService (component, PGLite)', () => {
     expect(bostonAfterPass2?.supersededAt).not.toBeNull();
     const seattleAfterPass2 = await prisma.memoryFact.findUnique({ where: { id: seattle.id } });
     expect(seattleAfterPass2?.salience).toBeCloseTo(0.9);
+  });
+
+  it('normal mode verbatim re-assertion never self-supersedes the existing active fact', async () => {
+    const ep1 = await seedEpisode('{user}: I love espresso\n{assistant}: Great');
+    const ep2 = await seedEpisode('{user}: Really, I love espresso\n{assistant}: Same');
+    const sameResponse = {
+      content: JSON.stringify({
+        facts: [
+          {
+            statement: 'The user loves espresso',
+            entityTags: ['user', 'drink:espresso'],
+            salience: 0.7,
+            supersedesIndex: null,
+          },
+        ],
+      }),
+      tokensIn: 10,
+      tokensOut: 5,
+      provider: AIProvider.OpenRouter,
+      model: 'z-ai/glm-5.2',
+    };
+    const invoker = vi.fn().mockResolvedValue(sameResponse);
+    const service = new FactExtractionService(prisma, factStore, makeBudget(), invoker);
+
+    expect(await service.processBatch(makeJob([ep1]))).toBe(1);
+    // Second window re-asserts the exact same statement with identical embedding
+    // (similarity 1.0 >= 0.88) and overlapping entity tags — must NOT self-supersede!
+    expect(await service.processBatch(makeJob([ep2]))).toBe(0);
+
+    const facts = await prisma.memoryFact.findMany({
+      where: { personalityId: PERSONALITY, statement: 'The user loves espresso' },
+    });
+    expect(facts).toHaveLength(1);
+    expect(facts[0].supersededAt).toBeNull();
+    expect(facts[0].supersededById).toBeNull();
   });
 
   it('concurrent partial claim rolls back cleanly (throws ConcurrentExtractionConflictError, writes no facts)', async () => {

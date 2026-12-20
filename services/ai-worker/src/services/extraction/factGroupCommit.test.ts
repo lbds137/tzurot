@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
+import { generateMemoryFactUuid } from '@tzurot/common-types/utils/deterministicUuid';
 import {
   buildFactUpsertSql,
   commitExtractionGroup,
@@ -111,9 +112,10 @@ describe('commitExtractionGroup', () => {
     expect(res).toEqual({ claimedCount: 2, writtenCount: 1 });
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    const expectedId = generateMemoryFactUuid(PERSONALITY_ID, PERSONA_ID, 'The user plays cello');
     expect(tx.memoryFact.updateMany).toHaveBeenCalledWith({
       where: {
-        id: { in: [OLD_FACT_ID] },
+        id: { in: [OLD_FACT_ID], not: expectedId },
         supersededAt: null,
         isLocked: false,
         forgotten: false,
@@ -121,6 +123,22 @@ describe('commitExtractionGroup', () => {
       },
       data: expect.objectContaining({ supersededAt: NOW }),
     });
+  });
+
+  it('never self-supersedes even if supersededIds includes the fact own deterministic id', async () => {
+    const { prisma, tx } = makeMockPrisma();
+    tx.$queryRaw.mockResolvedValueOnce([{ id: EP1 }]);
+    const ownId = generateMemoryFactUuid(PERSONALITY_ID, PERSONA_ID, 'The user plays cello');
+
+    await commitExtractionGroup(prisma, {
+      personalityId: PERSONALITY_ID,
+      personaId: PERSONA_ID,
+      memoryIds: [EP1],
+      facts: [makePrepared({ supersededIds: [ownId] })],
+      now: NOW,
+    });
+
+    expect(tx.memoryFact.updateMany).not.toHaveBeenCalled();
   });
 
   it('stamps episodes with 0 fact writes for zero-result groups', async () => {
