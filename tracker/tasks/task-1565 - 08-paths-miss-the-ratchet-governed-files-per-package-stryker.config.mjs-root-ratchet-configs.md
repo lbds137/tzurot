@@ -3,11 +3,10 @@ id: TASK-1565
 title: >-
   08 paths: miss the ratchet-governed files (per-package stryker.config.mjs,
   root ratchet configs)
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-11-27T04:26:00Z'
-updated_date: '2026-12-20T02:22:47Z'
+updated_date: '2026-12-20T02:58:39Z'
 labels:
   - area:tooling
   - size:S

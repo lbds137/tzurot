@@ -1,11 +1,10 @@
 ---
 id: TASK-1566
 title: 00 baseline-refresh bullet is stricter than the 08 rule it summarises
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-11-27T04:26:00Z'
-updated_date: '2026-12-20T02:22:49Z'
+updated_date: '2026-12-20T02:58:42Z'
 labels:
   - area:tooling
   - size:S
