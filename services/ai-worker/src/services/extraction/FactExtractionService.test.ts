@@ -813,6 +813,47 @@ describe('delay-not-downgrade (provider busy)', () => {
     // Permanent failures spent the attempt legitimately — no refund.
     expect(s.budget.refund).not.toHaveBeenCalled();
   });
+
+  it('forceReextract drops factsExtractedAt filter and passes group ids to excludeSourceMemoryIds and commitExtractionGroup', async () => {
+    const s = makeSetup();
+    const forceJob: FactExtractionJobData = {
+      ...job,
+      forceReextract: true,
+      budgetExempt: true,
+    };
+
+    const written = await s.service.processBatch(forceJob, 'bullmq-force-1');
+    expect(written).toBe(1);
+
+    // Episode fetch drops factsExtractedAt: null in forceReextract mode.
+    const findManyArg = vi.mocked(s.prisma.memory.findMany).mock.calls[0][0];
+    expect(findManyArg?.where).not.toHaveProperty('factsExtractedAt');
+
+    // Both prompt-context and similarity-candidate queries exclude the group's own prior facts.
+    expect(s.factStore.getRecentActiveFacts).toHaveBeenCalledWith(
+      PERSONALITY,
+      PERSONA_A,
+      expect.any(Number),
+      [MEM1, MEM2]
+    );
+    expect(s.factStore.findSimilarActiveFacts).toHaveBeenCalledWith(
+      PERSONALITY,
+      PERSONA_A,
+      expect.any(Array),
+      expect.any(Number),
+      [MEM1, MEM2]
+    );
+
+    // Commit receives forceReextract: true; budgetExempt skips tryConsume while usage is still logged.
+    expect(s.commitMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        memoryIds: [MEM1, MEM2],
+        forceReextract: true,
+      })
+    );
+    expect(s.budget.tryConsume).not.toHaveBeenCalled();
+    expect(s.usageCreateMock).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('invokeExtractionModel seam', () => {

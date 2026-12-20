@@ -1047,11 +1047,13 @@ model Memory {
   thinkingContent      String?                @map("thinking_content")
   /// Deferred-set: when fact extraction last completed for this episode,
   /// written in the same transaction as the group's memory_facts rows (and
-  /// stamped even when extraction yields zero facts). Null until extracted,
-  /// on failed/unparseable/aborted extraction attempts, or when a pre-column
-  /// row has no citing memory_facts rows. Both the extraction worker and
-  /// `memory:backfill-facts` use this column as the single source of truth
-  /// for whether an episode is covered.
+  /// stamped even when extraction yields zero facts). Null until the first
+  /// successful extraction (or when a pre-column row has no citing
+  /// memory_facts rows); a failed, unparseable, or aborted attempt never
+  /// writes or clears the stamp (so a failed forceReextract leaves the prior
+  /// stamp in place). Both the extraction worker and `memory:backfill-facts`
+  /// use this column as the single source of truth for whether an episode is
+  /// covered.
   factsExtractedAt     DateTime?              @map("facts_extracted_at")
   persona              Persona?               @relation(fields: [personaId], references: [id], onDelete: Cascade)
   personality          Personality            @relation(fields: [personalityId], references: [id], onDelete: Cascade)
