@@ -815,7 +815,7 @@ describe('delay-not-downgrade (provider busy)', () => {
   });
 
   it('forceReextract drops factsExtractedAt filter and passes group ids to excludeSourceMemoryIds and commitExtractionGroup', async () => {
-    const s = makeSetup();
+    const s = makeSetup({});
     const forceJob: FactExtractionJobData = {
       ...job,
       forceReextract: true,
@@ -834,20 +834,20 @@ describe('delay-not-downgrade (provider busy)', () => {
       PERSONALITY,
       PERSONA_A,
       expect.any(Number),
-      [MEM1, MEM2]
+      [MEM(1), MEM(2)]
     );
     expect(s.factStore.findSimilarActiveFacts).toHaveBeenCalledWith(
       PERSONALITY,
       PERSONA_A,
       expect.any(Array),
       expect.any(Number),
-      [MEM1, MEM2]
+      [MEM(1), MEM(2)]
     );
 
     // Commit receives forceReextract: true; budgetExempt skips tryConsume while usage is still logged.
     expect(s.commitMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        memoryIds: [MEM1, MEM2],
+        memoryIds: [MEM(1), MEM(2)],
         forceReextract: true,
       })
     );
