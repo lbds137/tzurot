@@ -3,9 +3,11 @@ id: TASK-1409
 title: >-
   security:advisories direct+transitive misclassifies a stale lockfile on a
   direct dep whose range admits the vulnerable version
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot B
 created_date: '2026-11-12T18:51:00Z'
+updated_date: '2026-12-20T03:10:18Z'
 labels:
   - area:tooling
   - size:S
