@@ -1,11 +1,10 @@
 ---
 id: TASK-1663
 title: 'release:range: fold the version-bump commit files into the file-count backstop'
-status: In Progress
-assignee:
-  - Tzurot B
+status: Done
+assignee: []
 created_date: '2026-12-05T01:36:33Z'
-updated_date: '2026-12-20T13:48:10Z'
+updated_date: '2026-12-20T16:16:42Z'
 labels:
   - area:tooling
   - size:S
