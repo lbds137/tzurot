@@ -1,0 +1,304 @@
+/**
+ * Component test: POST /api/user/memory/incognito/forget over real PGLite.
+ *
+ * The unit suite mocks Prisma and `propagateDeletionToFacts`, so the real
+ * transaction (soft-deleting memories via `updateManyAndReturn`, dropping
+ * affected `persona_personality_digests`, and retiring facts whose
+ * `source_memory_ids` overlap the deleted memories) is only verified against
+ * real Postgres SQL semantics here.
+ */
+
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import type { Request, Response } from 'express';
+import type { PGlite } from '@electric-sql/pglite';
+import { PrismaPGlite } from 'pglite-prisma-adapter';
+import { PrismaClient } from '@tzurot/common-types/services/prisma';
+import { createTestPGlite, loadPGliteSchema, seedUserWithPersona } from '@tzurot/test-utils';
+import type { ProvisionedRequest } from '../../types.js';
+
+vi.mock('@tzurot/common-types/utils/logger', async () => {
+  const actual = await vi.importActual<typeof import('@tzurot/common-types/utils/logger')>(
+    '@tzurot/common-types/utils/logger'
+  );
+  return {
+    ...actual,
+    createLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }),
+  };
+});
+
+import { handleIncognitoForget } from './memoryIncognito.js';
+
+const USER = '6b2d0f66-0000-4000-8000-00000000f001';
+const PERSONA = '6b2d0f66-0000-4000-8000-00000000f002';
+const PERSONALITY_A = '6b2d0f66-0000-4000-8000-00000000f003';
+const PERSONALITY_B = '6b2d0f66-0000-4000-8000-00000000f004';
+const SYSTEM_PROMPT = '6b2d0f66-0000-4000-8000-00000000f005';
+
+const MEM_RECENT_A = '6b2d0f66-0000-4000-8000-00000000f101';
+const MEM_LOCKED_A = '6b2d0f66-0000-4000-8000-00000000f102';
+const MEM_OLD_A = '6b2d0f66-0000-4000-8000-00000000f103';
+const MEM_RECENT_B = '6b2d0f66-0000-4000-8000-00000000f104';
+
+const FACT_FROM_RECENT = '6b2d0f66-0000-4000-8000-00000000f201';
+const FACT_LOCKED = '6b2d0f66-0000-4000-8000-00000000f202';
+const FACT_CORRECTED = '6b2d0f66-0000-4000-8000-00000000f203';
+const FACT_FROM_OLD = '6b2d0f66-0000-4000-8000-00000000f204';
+
+const DIGEST_A = '6b2d0f66-0000-4000-8000-00000000f301';
+const DIGEST_B = '6b2d0f66-0000-4000-8000-00000000f302';
+
+describe('handleIncognitoForget (component, PGLite)', () => {
+  let pglite: PGlite;
+  let prisma: PrismaClient;
+
+  beforeAll(async () => {
+    pglite = createTestPGlite();
+    await pglite.exec(loadPGliteSchema());
+    prisma = new PrismaClient({ adapter: new PrismaPGlite(pglite) }) as PrismaClient;
+
+    await seedUserWithPersona(prisma, {
+      userId: USER,
+      personaId: PERSONA,
+      discordId: '900000000000000091',
+      username: 'forgetuser',
+      personaName: 'Forget Persona',
+      personaPreferredName: 'Forgetter',
+      personaContent: 'The forget test persona',
+    });
+
+    await prisma.$executeRaw`
+      INSERT INTO system_prompts (id, name, content, updated_at)
+      VALUES (${SYSTEM_PROMPT}::uuid, 'Forget Prompt', 'You are a test bot.', NOW())
+    `;
+    await prisma.$executeRaw`
+      INSERT INTO personalities (id, name, display_name, slug, system_prompt_id, character_info, personality_traits, owner_id, updated_at)
+      VALUES
+        (${PERSONALITY_A}::uuid, 'Alpha', 'Alpha', 'alpha', ${SYSTEM_PROMPT}::uuid, 'Alpha info', 'Kind', ${USER}::uuid, NOW()),
+        (${PERSONALITY_B}::uuid, 'Beta', 'Beta', 'beta', ${SYSTEM_PROMPT}::uuid, 'Beta info', 'Calm', ${USER}::uuid, NOW())
+    `;
+  }, 60_000);
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+    await pglite.close();
+  });
+
+  beforeEach(async () => {
+    await prisma.$executeRaw`DELETE FROM memory_facts`;
+    await prisma.$executeRaw`DELETE FROM persona_personality_digests`;
+    await prisma.$executeRaw`DELETE FROM memories`;
+  });
+
+  function reqRes(body: Record<string, unknown>) {
+    const req = {
+      userId: '900000000000000091',
+      provisionedUserId: USER,
+      body,
+      query: {},
+      params: {},
+    } as unknown as ProvisionedRequest;
+    const json = vi.fn().mockReturnThis();
+    const res = { status: vi.fn().mockReturnThis(), json } as unknown as Response;
+    return { req, res, json };
+  }
+
+  async function seedMemory(opts: {
+    id: string;
+    personalityId: string;
+    createdAt: Date;
+    isLocked?: boolean;
+    visibility?: string;
+  }): Promise<void> {
+    await prisma.$executeRaw`
+      INSERT INTO memories
+        (id, personality_id, persona_id, content, message_ids, senders, is_locked, visibility, created_at, updated_at)
+      VALUES
+        (${opts.id}::uuid, ${opts.personalityId}::uuid, ${PERSONA}::uuid, 'recent turn',
+         '{}'::text[], '{}'::text[], ${opts.isLocked ?? false}, ${opts.visibility ?? 'normal'},
+         ${opts.createdAt}, ${opts.createdAt})
+    `;
+  }
+
+  async function seedFact(opts: {
+    id: string;
+    personalityId: string;
+    sourceMemoryIds: string[];
+    isLocked?: boolean;
+    tier?: string;
+  }): Promise<void> {
+    await prisma.$executeRaw`
+      INSERT INTO memory_facts
+        (id, personality_id, persona_id, statement, salience, valid_from,
+         superseded_at, forgotten, visibility, is_locked, tier, source_memory_ids,
+         created_at, updated_at)
+      VALUES
+        (${opts.id}::uuid, ${opts.personalityId}::uuid, ${PERSONA}::uuid, 'derived statement', 0.6,
+         NOW(), NULL, false, 'normal', ${opts.isLocked ?? false}, ${opts.tier ?? 'observed'},
+         ${opts.sourceMemoryIds}::text[], NOW(), NOW())
+    `;
+  }
+
+  async function seedDigest(id: string, personalityId: string): Promise<void> {
+    await prisma.$executeRaw`
+      INSERT INTO persona_personality_digests
+        (id, persona_id, personality_id, digest_text, digest_status, source_row_ids, created_at, updated_at)
+      VALUES
+        (${id}::uuid, ${PERSONA}::uuid, ${personalityId}::uuid, 'Recent summary text.', 'done', '{}'::text[], NOW(), NOW())
+    `;
+  }
+
+  it('soft-deletes recent unlocked memories, clears the affected digest, and retires derived facts', async () => {
+    const now = Date.now();
+    const fiveMinAgo = new Date(now - 5 * 60_000);
+    const twoHoursAgo = new Date(now - 2 * 60 * 60_000);
+
+    await seedMemory({ id: MEM_RECENT_A, personalityId: PERSONALITY_A, createdAt: fiveMinAgo });
+    await seedMemory({
+      id: MEM_LOCKED_A,
+      personalityId: PERSONALITY_A,
+      createdAt: fiveMinAgo,
+      isLocked: true,
+    });
+    await seedMemory({ id: MEM_OLD_A, personalityId: PERSONALITY_A, createdAt: twoHoursAgo });
+    await seedMemory({ id: MEM_RECENT_B, personalityId: PERSONALITY_B, createdAt: fiveMinAgo });
+
+    await seedFact({
+      id: FACT_FROM_RECENT,
+      personalityId: PERSONALITY_A,
+      sourceMemoryIds: [MEM_RECENT_A],
+    });
+    await seedFact({
+      id: FACT_LOCKED,
+      personalityId: PERSONALITY_A,
+      sourceMemoryIds: [MEM_RECENT_A],
+      isLocked: true,
+    });
+    await seedFact({
+      id: FACT_CORRECTED,
+      personalityId: PERSONALITY_A,
+      sourceMemoryIds: [MEM_RECENT_A],
+      tier: 'corrected',
+    });
+    await seedFact({
+      id: FACT_FROM_OLD,
+      personalityId: PERSONALITY_A,
+      sourceMemoryIds: [MEM_OLD_A],
+    });
+
+    await seedDigest(DIGEST_A, PERSONALITY_A);
+    await seedDigest(DIGEST_B, PERSONALITY_B);
+
+    const handler = handleIncognitoForget({ prisma });
+    const { req, res, json } = reqRes({ personalityId: PERSONALITY_A, timeframe: '15m' });
+
+    await handler(req as unknown as Request, res, vi.fn());
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        deletedCount: 1,
+        personalities: ['Alpha'],
+      })
+    );
+
+    // Memory visibility: only the recent unlocked Alpha memory is soft-deleted.
+    const memories = await prisma.memory.findMany({
+      where: { personaId: PERSONA },
+      select: { id: true, visibility: true },
+      take: 10,
+    });
+    const byId = new Map(memories.map(m => [m.id, m.visibility]));
+    expect(byId.get(MEM_RECENT_A)).toBe('deleted');
+    expect(byId.get(MEM_LOCKED_A)).toBe('normal');
+    expect(byId.get(MEM_OLD_A)).toBe('normal');
+    expect(byId.get(MEM_RECENT_B)).toBe('normal');
+
+    // Facts: observed fact from forgotten memory retired; locked, corrected,
+    // and old-memory facts remain active.
+    const facts = await prisma.memoryFact.findMany({
+      where: { personaId: PERSONA },
+      select: { id: true, visibility: true },
+      take: 10,
+    });
+    const factById = new Map(facts.map(f => [f.id, f.visibility]));
+    expect(factById.get(FACT_FROM_RECENT)).toBe('deleted');
+    expect(factById.get(FACT_LOCKED)).toBe('normal');
+    expect(factById.get(FACT_CORRECTED)).toBe('normal');
+    expect(factById.get(FACT_FROM_OLD)).toBe('normal');
+
+    // Digests: Alpha's digest is deleted; Beta's untouched.
+    expect(
+      await prisma.personaPersonalityDigest.findUnique({ where: { id: DIGEST_A } })
+    ).toBeNull();
+    expect(
+      await prisma.personaPersonalityDigest.findUnique({ where: { id: DIGEST_B } })
+    ).not.toBeNull();
+  });
+
+  it('clears digests only for personalities with forgotten memories when personalityId is "all"', async () => {
+    const now = Date.now();
+    await seedMemory({
+      id: MEM_RECENT_A,
+      personalityId: PERSONALITY_A,
+      createdAt: new Date(now - 5 * 60_000),
+    });
+    await seedMemory({
+      id: MEM_RECENT_B,
+      personalityId: PERSONALITY_B,
+      createdAt: new Date(now - 2 * 60 * 60_000),
+    });
+    await seedDigest(DIGEST_A, PERSONALITY_A);
+    await seedDigest(DIGEST_B, PERSONALITY_B);
+
+    const handler = handleIncognitoForget({ prisma });
+    const { req, res, json } = reqRes({ personalityId: 'all', timeframe: '15m' });
+
+    await handler(req as unknown as Request, res, vi.fn());
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        deletedCount: 1,
+        personalities: ['Alpha'],
+      })
+    );
+    expect(
+      await prisma.personaPersonalityDigest.findUnique({ where: { id: DIGEST_A } })
+    ).toBeNull();
+    expect(
+      await prisma.personaPersonalityDigest.findUnique({ where: { id: DIGEST_B } })
+    ).not.toBeNull();
+  });
+
+  it('leaves digests and facts untouched when no memories match the timeframe', async () => {
+    const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60_000);
+    await seedMemory({ id: MEM_OLD_A, personalityId: PERSONALITY_A, createdAt: twoHoursAgo });
+    await seedFact({
+      id: FACT_FROM_OLD,
+      personalityId: PERSONALITY_A,
+      sourceMemoryIds: [MEM_OLD_A],
+    });
+    await seedDigest(DIGEST_A, PERSONALITY_A);
+
+    const handler = handleIncognitoForget({ prisma });
+    const { req, res, json } = reqRes({ personalityId: PERSONALITY_A, timeframe: '15m' });
+
+    await handler(req as unknown as Request, res, vi.fn());
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        deletedCount: 0,
+        personalities: [],
+      })
+    );
+    expect(
+      await prisma.personaPersonalityDigest.findUnique({ where: { id: DIGEST_A } })
+    ).not.toBeNull();
+    const fact = await prisma.memoryFact.findUnique({
+      where: { id: FACT_FROM_OLD },
+      select: { visibility: true },
+    });
+    expect(fact?.visibility).toBe('normal');
+  });
+});

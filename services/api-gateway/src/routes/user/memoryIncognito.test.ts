@@ -37,6 +37,10 @@ vi.mock('../../utils/asyncHandler.js', () => ({
   asyncHandler: vi.fn(fn => fn),
 }));
 
+vi.mock('@tzurot/conversation-history', () => ({
+  propagateDeletionToFacts: vi.fn(),
+}));
+
 // Mock Prisma
 const mockPrisma = {
   user: {
@@ -44,11 +48,15 @@ const mockPrisma = {
   },
   personality: {
     findUnique: vi.fn(),
+    findMany: vi.fn(),
   },
   memory: {
-    findMany: vi.fn(),
+    updateManyAndReturn: vi.fn(),
+  },
+  personaPersonalityDigest: {
     deleteMany: vi.fn(),
   },
+  $transaction: vi.fn(),
 };
 
 // Mock Redis
@@ -61,6 +69,7 @@ const mockRedis = {
   mget: vi.fn().mockResolvedValue([]),
 };
 
+import { propagateDeletionToFacts } from '@tzurot/conversation-history';
 import {
   handleGetIncognitoStatus,
   handleEnableIncognito,
@@ -69,6 +78,8 @@ import {
 } from './memoryIncognito.js';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import type { Redis } from 'ioredis';
+
+const mockPropagateDeletionToFacts = vi.mocked(propagateDeletionToFacts);
 
 // Test constants - Must be valid v4 UUIDs (position 14 = '4', position 19 = 8/9/a/b)
 const TEST_USER_ID = '00000000-0000-4000-8000-000000000001';
@@ -121,6 +132,13 @@ describe('/user/memory/incognito routes', () => {
       id: TEST_PERSONALITY_ID,
       name: 'Test Personality',
     });
+    mockPrisma.personality.findMany.mockResolvedValue([]);
+    mockPrisma.memory.updateManyAndReturn.mockResolvedValue([]);
+    mockPrisma.personaPersonalityDigest.deleteMany.mockResolvedValue({ count: 0 });
+    mockPrisma.$transaction.mockImplementation(
+      async (callback: (tx: typeof mockPrisma) => Promise<unknown>) => callback(mockPrisma)
+    );
+    mockPropagateDeletionToFacts.mockResolvedValue(undefined);
 
     mockRedis.scan.mockResolvedValue(['0', []]);
     mockRedis.get.mockResolvedValue(null);
@@ -441,14 +459,13 @@ describe('/user/memory/incognito routes', () => {
       );
     });
 
-    it('filters to live memories only — deleteMany where carries visibility normal', async () => {
+    it('filters to live memories only — updateManyAndReturn where carries visibility normal', async () => {
       mockPrisma.user.findUnique.mockResolvedValue({
         id: TEST_USER_ID,
         discordId: TEST_DISCORD_USER_ID,
         defaultPersonaId: 'persona-1',
       });
-      mockPrisma.memory.findMany.mockResolvedValue([]);
-      mockPrisma.memory.deleteMany.mockResolvedValue({ count: 0 });
+      mockPrisma.memory.updateManyAndReturn.mockResolvedValue([]);
 
       const handler = handleIncognitoForget(modeDeps());
       const { req, res } = createMockReqRes({
@@ -460,16 +477,14 @@ describe('/user/memory/incognito routes', () => {
 
       // Without the visibility filter, already-soft-deleted rows are re-counted
       // and the reported "forgot N memories" total is inflated.
-      expect(mockPrisma.memory.deleteMany).toHaveBeenCalledWith(
+      expect(mockPrisma.memory.updateManyAndReturn).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({ visibility: 'normal' }),
+          data: expect.objectContaining({ visibility: 'deleted' }),
         })
       );
-      expect(mockPrisma.memory.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({ visibility: 'normal' }),
-        })
-      );
+      expect(mockPrisma.personaPersonalityDigest.deleteMany).not.toHaveBeenCalled();
+      expect(mockPropagateDeletionToFacts).not.toHaveBeenCalled();
     });
 
     it('should return zero count when no persona', async () => {
@@ -493,13 +508,20 @@ describe('/user/memory/incognito routes', () => {
           deletedCount: 0,
         })
       );
+      expect(mockPrisma.personaPersonalityDigest.deleteMany).not.toHaveBeenCalled();
+      expect(mockPropagateDeletionToFacts).not.toHaveBeenCalled();
     });
 
-    it('should delete recent memories and return count', async () => {
-      mockPrisma.memory.findMany.mockResolvedValue([
-        { personalityId: TEST_PERSONALITY_ID, personality: { name: 'Test Personality' } },
+    it('should soft-delete recent memories, clear affected digest, and propagate deletion to facts', async () => {
+      mockPrisma.memory.updateManyAndReturn.mockResolvedValue([
+        { personalityId: TEST_PERSONALITY_ID },
+        { personalityId: TEST_PERSONALITY_ID },
+        { personalityId: TEST_PERSONALITY_ID },
+        { personalityId: TEST_PERSONALITY_ID },
+        { personalityId: TEST_PERSONALITY_ID },
       ]);
-      mockPrisma.memory.deleteMany.mockResolvedValue({ count: 5 });
+      mockPrisma.personaPersonalityDigest.deleteMany.mockResolvedValue({ count: 1 });
+      mockPrisma.personality.findMany.mockResolvedValue([{ name: 'Test Personality' }]);
 
       const handler = handleIncognitoForget(modeDeps());
       const { req, res } = createMockReqRes({
@@ -509,12 +531,23 @@ describe('/user/memory/incognito routes', () => {
 
       await handler(req, res, vi.fn());
 
-      expect(mockPrisma.memory.deleteMany).toHaveBeenCalledWith({
+      expect(mockPrisma.memory.updateManyAndReturn).toHaveBeenCalledWith({
         where: expect.objectContaining({
           personaId: TEST_PERSONA_ID,
+          personalityId: TEST_PERSONALITY_ID,
           isLocked: false, // Should NOT delete locked memories
+          visibility: 'normal',
         }),
+        data: { visibility: 'deleted', updatedAt: new Date('2026-01-15T12:00:00.000Z') },
+        select: { personalityId: true },
       });
+      expect(mockPrisma.personaPersonalityDigest.deleteMany).toHaveBeenCalledWith({
+        where: {
+          personaId: TEST_PERSONA_ID,
+          personalityId: { in: [TEST_PERSONALITY_ID] },
+        },
+      });
+      expect(mockPropagateDeletionToFacts).toHaveBeenCalledWith(mockPrisma);
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -525,8 +558,7 @@ describe('/user/memory/incognito routes', () => {
     });
 
     it('should not delete locked memories (verified via where clause)', async () => {
-      mockPrisma.memory.findMany.mockResolvedValue([]);
-      mockPrisma.memory.deleteMany.mockResolvedValue({ count: 0 });
+      mockPrisma.memory.updateManyAndReturn.mockResolvedValue([]);
 
       const handler = handleIncognitoForget(modeDeps());
       const { req, res } = createMockReqRes({
@@ -537,19 +569,28 @@ describe('/user/memory/incognito routes', () => {
       await handler(req, res, vi.fn());
 
       // Verify isLocked: false is in the where clause
-      expect(mockPrisma.memory.deleteMany).toHaveBeenCalledWith({
-        where: expect.objectContaining({
-          isLocked: false,
-        }),
-      });
+      expect(mockPrisma.memory.updateManyAndReturn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            isLocked: false,
+          }),
+        })
+      );
+      expect(mockPrisma.personaPersonalityDigest.deleteMany).not.toHaveBeenCalled();
+      expect(mockPropagateDeletionToFacts).not.toHaveBeenCalled();
     });
 
-    it('should delete for all personalities when "all" specified', async () => {
-      mockPrisma.memory.findMany.mockResolvedValue([
-        { personalityId: 'p1', personality: { name: 'Personality 1' } },
-        { personalityId: 'p2', personality: { name: 'Personality 2' } },
+    it('should clear digests and propagate facts for all affected personalities when "all" specified', async () => {
+      mockPrisma.memory.updateManyAndReturn.mockResolvedValue([
+        { personalityId: 'p1' },
+        { personalityId: 'p2' },
+        { personalityId: 'p1' },
       ]);
-      mockPrisma.memory.deleteMany.mockResolvedValue({ count: 10 });
+      mockPrisma.personaPersonalityDigest.deleteMany.mockResolvedValue({ count: 2 });
+      mockPrisma.personality.findMany.mockResolvedValue([
+        { name: 'Personality 1' },
+        { name: 'Personality 2' },
+      ]);
 
       const handler = handleIncognitoForget(modeDeps());
       const { req, res } = createMockReqRes({
@@ -559,10 +600,17 @@ describe('/user/memory/incognito routes', () => {
 
       await handler(req, res, vi.fn());
 
+      expect(mockPrisma.personaPersonalityDigest.deleteMany).toHaveBeenCalledWith({
+        where: {
+          personaId: TEST_PERSONA_ID,
+          personalityId: { in: ['p1', 'p2'] },
+        },
+      });
+      expect(mockPropagateDeletionToFacts).toHaveBeenCalledWith(mockPrisma);
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
-          deletedCount: 10,
+          deletedCount: 3,
           personalities: expect.arrayContaining(['Personality 1', 'Personality 2']),
         })
       );

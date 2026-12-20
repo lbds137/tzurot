@@ -16,10 +16,11 @@
 
 import { type Response, type RequestHandler } from 'express';
 import { StatusCodes } from 'http-status-codes';
-import { type PrismaClient } from '@tzurot/common-types/services/prisma';
+import { type Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { IncognitoForgetRequestSchema } from '@tzurot/common-types/types/memory-modes';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { userRoutes } from '@tzurot/clients';
+import { propagateDeletionToFacts } from '@tzurot/conversation-history';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { sendError, sendCustomSuccess } from '../../utils/responseHelpers.js';
 import { ErrorResponses } from '../../utils/errorResponses.js';
@@ -29,6 +30,14 @@ import { getDefaultPersonaId } from './memoryHelpers.js';
 import { createMemoryModeHandlers, type MemoryModeDeps } from './memoryModeHandlers.js';
 
 const logger = createLogger('user-memory-incognito');
+
+const AFFECTED_PERSONALITIES_LIMIT = 50;
+
+const TIMEFRAME_MS = {
+  '5m': 5 * 60 * 1000,
+  '15m': 15 * 60 * 1000,
+  '1h': 60 * 60 * 1000,
+} as const;
 
 const incognitoHandlers = createMemoryModeHandlers(
   'incognito',
@@ -46,7 +55,8 @@ const incognitoHandlers = createMemoryModeHandlers(
 
 /**
  * Handler for POST /api/user/memory/incognito/forget
- * Retroactively delete recent memories
+ * Retroactively soft-delete recent memories, clear affected recent-days
+ * digests, and retire facts sourced from the deleted memories.
  */
 async function handleForget(
   prisma: PrismaClient,
@@ -80,61 +90,69 @@ async function handleForget(
     return;
   }
 
-  // Calculate cutoff time based on timeframe
-  const timeframeMs: Record<string, number> = {
-    '5m': 5 * 60 * 1000,
-    '15m': 15 * 60 * 1000,
-    '1h': 60 * 60 * 1000,
-  };
+  const now = new Date();
+  const cutoff = new Date(now.getTime() - TIMEFRAME_MS[timeframe]);
 
-  const cutoff = new Date(Date.now() - timeframeMs[timeframe]);
-
-  // Build where clause
-  interface WhereClause {
-    personaId: string;
-    createdAt: { gte: Date };
-    isLocked: boolean;
-    visibility: string;
-    personalityId?: string;
-  }
-
-  const whereClause: WhereClause = {
+  const whereClause: Prisma.MemoryWhereInput = {
     personaId,
     createdAt: { gte: cutoff },
     isLocked: false, // Don't delete locked memories
     // Only live memories: without this, already-soft-deleted rows are
     // re-counted and the reported "forgot N memories" total is inflated.
     visibility: 'normal',
+    ...(personalityId !== 'all' ? { personalityId } : {}),
   };
 
-  if (personalityId !== 'all') {
-    whereClause.personalityId = personalityId;
+  // Soft-delete matching memories and drop affected recent-days digests
+  // atomically. Soft-deleting (matching memorySingle/memoryBatch/propagation)
+  // leaves rows with visibility='deleted' so propagateDeletionToFacts retires
+  // derived facts via its deleted-memories join.
+  const { deletedCount, personalityNames, digestsCleared } = await prisma.$transaction(async tx => {
+    const deletedRows = await tx.memory.updateManyAndReturn({
+      where: whereClause,
+      data: { visibility: 'deleted', updatedAt: now },
+      select: { personalityId: true },
+    });
+
+    if (deletedRows.length === 0) {
+      return { deletedCount: 0, personalityNames: [] as string[], digestsCleared: 0 };
+    }
+
+    const affectedPersonalityIds = [...new Set(deletedRows.map(row => row.personalityId))];
+
+    const digestResult = await tx.personaPersonalityDigest.deleteMany({
+      where: {
+        personaId,
+        personalityId: { in: affectedPersonalityIds },
+      },
+    });
+
+    const personalities = await tx.personality.findMany({
+      where: { id: { in: affectedPersonalityIds } },
+      select: { name: true },
+      take: AFFECTED_PERSONALITIES_LIMIT,
+    });
+
+    return {
+      deletedCount: deletedRows.length,
+      personalityNames: personalities.map(p => p.name),
+      digestsCleared: digestResult.count,
+    };
+  });
+
+  if (deletedCount > 0) {
+    // R8 fact layer: retire facts sourced from the deleted memories (fail-soft
+    // inside, so run after the transaction commits to avoid aborting the tx).
+    await propagateDeletionToFacts(prisma);
   }
-
-  // Get affected personality names before deleting (bounded to avoid memory issues)
-  const affectedMemories = await prisma.memory.findMany({
-    where: whereClause,
-    select: {
-      personalityId: true,
-      personality: { select: { name: true } },
-    },
-    distinct: ['personalityId'],
-    take: 50, // A user won't have memories for more than 50 personalities in a short window
-  });
-
-  const personalityNames = affectedMemories.map(m => m.personality.name);
-
-  // Delete memories
-  const deleteResult = await prisma.memory.deleteMany({
-    where: whereClause,
-  });
 
   logger.info(
     {
       discordUserId,
       personalityId,
       timeframe,
-      deletedCount: deleteResult.count,
+      deletedCount,
+      digestsCleared,
       cutoff: cutoff.toISOString(),
     },
     'Retroactive forget executed'
@@ -143,11 +161,11 @@ async function handleForget(
   sendCustomSuccess(
     res,
     {
-      deletedCount: deleteResult.count,
+      deletedCount,
       personalities: personalityNames,
       message:
-        deleteResult.count > 0
-          ? `🗑️ Deleted ${deleteResult.count} memories from the last ${timeframe}.`
+        deletedCount > 0
+          ? `🗑️ Deleted ${deletedCount} memories from the last ${timeframe}.`
           : `No memories found in the last ${timeframe} to delete.`,
     },
     StatusCodes.OK
