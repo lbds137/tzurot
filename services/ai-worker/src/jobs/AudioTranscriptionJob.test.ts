@@ -210,7 +210,7 @@ describe('AudioTranscriptionJob', () => {
       const { withRetry: realWithRetry } =
         await vi.importActual<typeof import('../utils/retry.js')>('../utils/retry.js');
       mockWithRetry.mockImplementationOnce(realWithRetry);
-      mockTranscribeAudio.mockRejectedValue(
+      mockTranscribeAudio.mockRejectedValueOnce(
         new AttachmentTooLargeError(MAX_ATTACHMENT_BYTES + 1, MAX_ATTACHMENT_BYTES)
       );
 
@@ -235,6 +235,7 @@ describe('AudioTranscriptionJob', () => {
         const result = await promise;
 
         expect(result.success).toBe(false);
+        expect(result.failureReason).toBe('too_large');
         expect(mockTranscribeAudio).toHaveBeenCalledTimes(1);
       } finally {
         vi.useRealTimers();

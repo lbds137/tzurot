@@ -334,12 +334,28 @@ export async function assertResolvedHostnameIsPublic(hostname: string): Promise<
   );
 }
 
+interface FetchExternalImageBytesOptions extends Pick<
+  FetchAttachmentBytesOptions,
+  'maxBytes' | 'timeoutMs'
+> {
+  /**
+   * When true, allow `application/octet-stream` in addition to `image/*`.
+   * Callers enabling this must decode and validate the returned bytes with an
+   * image decoder (such as `sharp`), because hosts like `files.shapes.inc`
+   * serve image assets as `application/octet-stream`. Defaults to false.
+   */
+  allowOctetStream?: boolean;
+}
+
 /**
  * Fetch an external (non-Discord-CDN) image's bytes safely.
  *
  * Composes `assertResolvedHostnameIsPublic` (DNS+IP guard) with the existing
  * `fetchAttachmentBytes` helper, adding the browser User-Agent and the
- * Content-Type prefix assertion.
+ * Content-Type prefix assertion. Pass `allowOctetStream: true` only when the
+ * caller decodes and validates the returned bytes with an image decoder such
+ * as `sharp` (e.g. hosts like `files.shapes.inc` that serve image assets as
+ * `application/octet-stream`).
  *
  * Caller is responsible for passing a URL already through
  * `validateExternalImageUrl` — surface checks (https, no creds, etc.) are
@@ -365,13 +381,14 @@ export async function assertResolvedHostnameIsPublic(hostname: string): Promise<
  */
 export async function fetchExternalImageBytes(
   url: string,
-  options: Pick<FetchAttachmentBytesOptions, 'maxBytes' | 'timeoutMs'> = {}
+  options: FetchExternalImageBytesOptions = {}
 ): Promise<Buffer> {
+  const { allowOctetStream = false, ...fetchOptions } = options;
   const { hostname } = new URL(url);
   await assertResolvedHostnameIsPublic(hostname);
   return fetchAttachmentBytes(url, {
-    ...options,
+    ...fetchOptions,
     headers: { 'User-Agent': EXTERNAL_FETCH_USER_AGENT },
-    assertContentTypePrefix: 'image/',
+    assertContentTypePrefix: allowOctetStream ? ['image/', 'application/octet-stream'] : 'image/',
   });
 }

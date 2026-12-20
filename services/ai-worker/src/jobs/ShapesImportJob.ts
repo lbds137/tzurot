@@ -104,24 +104,12 @@ export async function processShapesImportJob(
     });
 
     // 7. Download and store avatar
-    let avatarDownloaded = false;
-    let avatarError: string | undefined;
-    if (fetchResult.config.avatar !== '' && importType !== 'memory_only') {
-      try {
-        await downloadAndStoreAvatar(prisma, personalityId, fetchResult.config.avatar);
-        avatarDownloaded = true;
-      } catch (error) {
-        // downloadAndStoreAvatar swallows its own errors, so this is
-        // defense-in-depth for a future contract break. importMetadata is
-        // returned verbatim by the import status route — same sanitization
-        // boundary as errorMessage: authored copy only, raw error to logs.
-        avatarError = 'Avatar download failed — the import continued without it.';
-        logger.warn(
-          { err: error, personalityId },
-          'Avatar download failed — continuing without avatar'
-        );
-      }
-    }
+    const { avatarDownloaded, avatarError } = await fetchAvatarForImport(
+      prisma,
+      personalityId,
+      fetchResult.config.avatar,
+      importType
+    );
 
     // 8. Import memories (skips if personality already has memories — prevents duplicates on re-import)
     const memoryStats = await importMemories({
@@ -227,6 +215,37 @@ async function updateImportJobStatus(
       startedAt: status === 'in_progress' ? new Date() : undefined,
     },
   });
+}
+
+const AVATAR_DOWNLOAD_FAILED_MESSAGE = 'Avatar download failed — the import continued without it.';
+
+async function fetchAvatarForImport(
+  prisma: PrismaClient,
+  personalityId: string,
+  avatarUrl: string,
+  importType: 'full' | 'memory_only'
+): Promise<{ avatarDownloaded: boolean; avatarError?: string }> {
+  if (avatarUrl === '' || importType === 'memory_only') {
+    return { avatarDownloaded: false };
+  }
+
+  try {
+    const downloaded = await downloadAndStoreAvatar(prisma, personalityId, avatarUrl);
+    if (!downloaded) {
+      return { avatarDownloaded: false, avatarError: AVATAR_DOWNLOAD_FAILED_MESSAGE };
+    }
+    return { avatarDownloaded: true };
+  } catch (error) {
+    // downloadAndStoreAvatar catches its own errors and returns false, so this
+    // is defense-in-depth for a future contract break. importMetadata is
+    // returned verbatim by the import status route — same sanitization
+    // boundary as errorMessage: authored copy only, raw error to logs.
+    logger.warn(
+      { err: error, personalityId },
+      'Avatar download failed — continuing without avatar'
+    );
+    return { avatarDownloaded: false, avatarError: AVATAR_DOWNLOAD_FAILED_MESSAGE };
+  }
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

@@ -39,6 +39,14 @@ export const AVATAR_LIMITS = {
   TARGET_SIZE_KB: 200,
   /** Maximum avatar dimension (512px) */
   MAX_DIMENSION: 512,
+  /** Target square avatar dimension after resizing (256px) */
+  TARGET_DIMENSION: 256,
+  /** Starting PNG quality for iterative avatar optimization */
+  INITIAL_QUALITY: 90,
+  /** Minimum PNG quality floor for iterative avatar optimization */
+  MIN_QUALITY: 50,
+  /** Quality decrement per iteration when optimizing avatars */
+  QUALITY_STEP: 10,
 } as const;
 
 /**

@@ -49,12 +49,12 @@ interface AvatarOptimizationResult {
  * Default optimization options
  */
 const DEFAULT_OPTIONS: Required<AvatarOptimizationOptions> = {
-  targetWidth: 256,
-  targetHeight: 256,
+  targetWidth: AVATAR_LIMITS.TARGET_DIMENSION,
+  targetHeight: AVATAR_LIMITS.TARGET_DIMENSION,
   maxSizeBytes: AVATAR_LIMITS.TARGET_SIZE_KB * 1024,
-  initialQuality: 90,
-  minQuality: 50,
-  qualityStep: 10,
+  initialQuality: AVATAR_LIMITS.INITIAL_QUALITY,
+  minQuality: AVATAR_LIMITS.MIN_QUALITY,
+  qualityStep: AVATAR_LIMITS.QUALITY_STEP,
 };
 
 /**

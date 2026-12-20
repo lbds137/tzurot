@@ -400,6 +400,39 @@ describe('fetchAttachmentBytes', () => {
     expect(Array.from(buf)).toEqual([0xff, 0xd8, 0xff, 0xe0]);
   });
 
+  it('accepts application/octet-stream when assertContentTypePrefix includes it alongside image/', async () => {
+    const body = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    mockFetchResponse(body, {
+      'content-type': 'application/octet-stream',
+      'content-length': '4',
+    });
+
+    const buf = await fetchAttachmentBytes('https://files.shapes.inc/api/files/avatar.png', {
+      assertContentTypePrefix: ['image/', 'application/octet-stream'],
+    });
+    expect(Array.from(buf)).toEqual([0x89, 0x50, 0x4e, 0x47]);
+  });
+
+  it('rejects text/html when assertContentTypePrefix allows image/ and application/octet-stream', async () => {
+    const arrayBuffer = vi.fn();
+    globalThis.fetch = vi.fn(() =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: new Headers({ 'content-type': 'text/html; charset=utf-8' }),
+        arrayBuffer,
+      } as unknown as Response)
+    ) as typeof fetch;
+
+    await expect(
+      fetchAttachmentBytes('https://example.com/not-image.png', {
+        assertContentTypePrefix: ['image/', 'application/octet-stream'],
+      })
+    ).rejects.toThrow(/Unexpected Content-Type/);
+    expect(arrayBuffer).not.toHaveBeenCalled();
+  });
+
   it('aborts the fetch and surfaces the error when the per-request timeout fires', async () => {
     // Mock fetch as a Promise that only rejects when its AbortSignal fires.
     // With fake timers enabled, advancing past the default 30s timeout triggers
