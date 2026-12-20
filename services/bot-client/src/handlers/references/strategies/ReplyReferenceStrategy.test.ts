@@ -48,8 +48,9 @@ describe('ReplyReferenceStrategy', () => {
     // Regression: native Discord replies sent FROM a DM have `message.guildId === null`
     // per discord.js semantics. The strategy must still extract the reply reference;
     // the downstream fetcher resolves the channel via `client.channels.fetch(channelId)`
-    // and access is verified via `LinkExtractor.verifyInvokerCanAccessSource`'s
-    // DM-aware branch (`channel.isDMBased()` → `recipientId === invokerId`).
+    // and access is verified via `verifyUserCanAccessChannel`
+    // (`services/bot-client/src/utils/channelAccess.ts`)'s DM-aware branch
+    // (`channel.isDMBased()` → `recipientId === userId`).
     const message = createMockMessage({
       id: 'msg-123',
       guildId: null,

@@ -110,6 +110,8 @@ export interface FetchOptions {
   getOurPersonalityId?: (messageId: string) => Promise<string | null>;
   /** Whether to resolve Discord message links in history (default: true) */
   resolveLinks?: boolean;
+  /** Discord user ID of the invoking user; required for history link resolution (fails closed when omitted or empty). */
+  invokerDiscordId?: string;
   /** Context epoch - ignore messages before this timestamp (from /history clear) */
   contextEpoch?: Date;
   /** Maximum age in seconds - ignore messages older than this (null = disabled) */

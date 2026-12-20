@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3200,
-    "sites": 7352
+    "entries": 3205,
+    "sites": 7365
   },
   "entries": [
     {
@@ -6241,26 +6241,8 @@
     {
       "category": "client-methods",
       "file": "services/bot-client/src/handlers/references/LinkExtractor.ts",
-      "symbol": "Flags",
-      "count": 2
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/handlers/references/LinkExtractor.ts",
-      "symbol": "ReadMessageHistory",
-      "count": 1
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/handlers/references/LinkExtractor.ts",
-      "symbol": "ViewChannel",
-      "count": 1
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/handlers/references/LinkExtractor.ts",
       "symbol": "author",
-      "count": 4
+      "count": 3
     },
     {
       "category": "client-methods",
@@ -6284,13 +6266,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/handlers/references/LinkExtractor.ts",
       "symbol": "fetch",
-      "count": 5
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/handlers/references/LinkExtractor.ts",
-      "symbol": "guild",
-      "count": 3
+      "count": 4
     },
     {
       "category": "client-methods",
@@ -6301,20 +6277,8 @@
     {
       "category": "client-methods",
       "file": "services/bot-client/src/handlers/references/LinkExtractor.ts",
-      "symbol": "has",
-      "count": 1
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/handlers/references/LinkExtractor.ts",
       "symbol": "id",
-      "count": 4
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/handlers/references/LinkExtractor.ts",
-      "symbol": "isDMBased",
-      "count": 1
+      "count": 2
     },
     {
       "category": "client-methods",
@@ -6331,12 +6295,6 @@
     {
       "category": "client-methods",
       "file": "services/bot-client/src/handlers/references/LinkExtractor.ts",
-      "symbol": "members",
-      "count": 1
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/handlers/references/LinkExtractor.ts",
       "symbol": "messages",
       "count": 1
     },
@@ -6344,18 +6302,6 @@
       "category": "client-methods",
       "file": "services/bot-client/src/handlers/references/LinkExtractor.ts",
       "symbol": "name",
-      "count": 1
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/handlers/references/LinkExtractor.ts",
-      "symbol": "permissionsFor",
-      "count": 1
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/handlers/references/LinkExtractor.ts",
-      "symbol": "recipientId",
       "count": 1
     },
     {
@@ -7580,7 +7526,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/MessageContextBuilder.ts",
       "symbol": "bot",
-      "count": 1
+      "count": 2
     },
     {
       "category": "client-methods",
@@ -7616,7 +7562,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/MessageContextBuilder.ts",
       "symbol": "id",
-      "count": 10
+      "count": 12
     },
     {
       "category": "client-methods",
@@ -9145,6 +9091,12 @@
     {
       "category": "client-methods",
       "file": "services/bot-client/src/utils/HistoryLinkResolver.ts",
+      "symbol": "guild",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/HistoryLinkResolver.ts",
       "symbol": "guilds",
       "count": 1
     },
@@ -9152,7 +9104,13 @@
       "category": "client-methods",
       "file": "services/bot-client/src/utils/HistoryLinkResolver.ts",
       "symbol": "id",
-      "count": 7
+      "count": 10
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/HistoryLinkResolver.ts",
+      "symbol": "isDMBased",
+      "count": 1
     },
     {
       "category": "client-methods",
@@ -9777,6 +9735,78 @@
       "file": "services/bot-client/src/utils/browse/selectMenuBuilder.ts",
       "symbol": "setValue",
       "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/channelAccess.ts",
+      "symbol": "Flags",
+      "count": 2
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/channelAccess.ts",
+      "symbol": "ReadMessageHistory",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/channelAccess.ts",
+      "symbol": "ViewChannel",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/channelAccess.ts",
+      "symbol": "fetch",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/channelAccess.ts",
+      "symbol": "guild",
+      "count": 6
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/channelAccess.ts",
+      "symbol": "guildId",
+      "count": 2
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/channelAccess.ts",
+      "symbol": "has",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/channelAccess.ts",
+      "symbol": "id",
+      "count": 2
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/channelAccess.ts",
+      "symbol": "isDMBased",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/channelAccess.ts",
+      "symbol": "members",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/channelAccess.ts",
+      "symbol": "permissionsFor",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/channelAccess.ts",
+      "symbol": "recipientId",
+      "count": 2
     },
     {
       "category": "client-methods",

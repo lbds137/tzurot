@@ -27,6 +27,7 @@ import {
   buildMessageMetadata,
   type BuiltMessageContentCarriers,
 } from './channelFetcher/messageMetadataBuilder.js';
+import { getChannelGuildId } from '../utils/channelAccess.js';
 import { resolveHistoryLinks } from '../utils/HistoryLinkResolver.js';
 import { extractPersonalityName, stripBotSuffix } from '../utils/webhookNaming.js';
 
@@ -90,6 +91,8 @@ export class DiscordChannelFetcher {
         const linkResult = await resolveHistoryLinks(messagesToProcess, {
           client: channel.client,
           budget: limit,
+          invokerDiscordId: options.invokerDiscordId,
+          sourceGuildId: getChannelGuildId(channel),
         });
 
         if (linkResult.resolvedCount > 0 || linkResult.trimmedCount > 0) {

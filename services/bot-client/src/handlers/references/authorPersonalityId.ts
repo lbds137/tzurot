@@ -20,13 +20,16 @@
  * the same situation — but it is not. A forward's text arrives inside
  * `message_snapshots` with no fetch and therefore no access check of any kind,
  * so that path has to supply its own. A reference exists only because the
- * message was FETCHED, and both fetch paths already verify the INVOKER's
- * access rather than the bot's: a reply is same-channel by construction
- * (`ReplyReferenceStrategy` skips forward-typed references outright), and a
- * link goes through `LinkExtractor.verifyInvokerCanAccessSource`, which
- * fails closed and handles cross-guild and private-thread targets. A message
- * the invoker cannot see never becomes a reference, so there is nothing left
- * here to gate.
+ * message was FETCHED, and all three fetch paths (`ReplyReferenceStrategy`,
+ * `LinkExtractor`, and `HistoryLinkResolver`) already verify the INVOKER's
+ * access rather than the bot's, sharing `verifyUserCanAccessChannel`
+ * (`services/bot-client/src/utils/channelAccess.ts`): a reply is same-channel
+ * by construction (`ReplyReferenceStrategy` skips forward-typed references
+ * outright), and links in both live messages (`LinkExtractor`) and history
+ * (`HistoryLinkResolver`) go through `verifyUserCanAccessChannel`, which fails
+ * closed and handles cross-guild and private-thread targets. A message the
+ * invoker cannot see never becomes a reference, so there is nothing left here
+ * to gate.
  *
  * That is also why no reference KIND is threaded down to this module: the
  * per-kind resolver split only mattered if the two kinds needed different

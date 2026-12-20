@@ -11,13 +11,10 @@ import {
   type ThreadChannel,
   type DMChannel,
   type NewsChannel,
-  type GuildMember,
-  type GuildTextBasedChannel,
-  PermissionsBitField,
 } from 'discord.js';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { type ParsedMessageLink } from '@tzurot/common-types/utils/messageLinkParser';
-import { satisfiesPrivateThreadMembership } from '../../utils/threadAccess.js';
+import { verifyUserCanAccessChannel } from '../../utils/channelAccess.js';
 
 const logger = createLogger('LinkExtractor');
 
@@ -40,9 +37,8 @@ export class LinkExtractor {
     try {
       // Resolve the source channel. DM links (`guildId === null`) skip the guild
       // fetch — DM channels don't belong to any guild. The downstream access check
-      // (`verifyInvokerCanAccessSource` → `channel.isDMBased()` branch) verifies
-      // the invoking user is THE recipient of that DM, so a user can't paste
-      // someone else's DM link and have it expanded.
+      // (`verifyUserCanAccessChannel` → `channel.isDMBased()` branch) verifies
+      // the invoking user is the recipient of that DM.
       let channel = await this.resolveSourceChannel(link, invokingMessage);
 
       // If not in channels cache, it might be a thread - fetch it
@@ -97,7 +93,7 @@ export class LinkExtractor {
       // would let anyone expand a message link from a channel they cannot see,
       // leaking private content into the AI reply via context assembly.
       // See docs/reference/architecture/epic-identity-hardening.md.
-      const invokerCanAccess = await this.verifyInvokerCanAccessSource(channel, invokingMessage);
+      const invokerCanAccess = await verifyUserCanAccessChannel(channel, invokingMessage.author.id);
       if (!invokerCanAccess) {
         // Access denial is a security event — log at info so it surfaces in
         // production logs for probe/abuse detection (e.g., "is someone
@@ -216,121 +212,5 @@ export class LinkExtractor {
    */
   private isTextBasedChannel(channel: Channel | null): boolean {
     return channel !== null && channel.isTextBased() && 'messages' in channel;
-  }
-
-  /**
-   * Verify the invoking user (author of `invokingMessage`) has access to
-   * the channel that the link points at, not just the bot.
-   *
-   * Without this check, the bot's credentials would let anyone expand a
-   * message link from a channel they cannot see, leaking private content
-   * into the AI reply via conversation-context assembly.
-   *
-   * Decision tree:
-   * - **DM link target**: allowed iff the invoker is the DM participant.
-   *   DMs have no roles/permissions; the participant set is the access set.
-   *   Covers the legitimate "I want to reference my own DM with the bot
-   *   somewhere else" case.
-   * - **Guild link target**: fetch the invoker's member record for the
-   *   TARGET guild (which may differ from where they're invoking from —
-   *   cross-guild link case). If the invoker isn't a member of the target
-   *   guild, deny. If they are, check `permissionsFor(member).has(ViewChannel,
-   *   ReadMessageHistory)` on the target channel.
-   * - **Thread target**: threads inherit permissions from their parent,
-   *   BUT private threads require explicit membership that `ViewChannel`
-   *   on the parent does not imply. For private threads we additionally
-   *   verify the user is in the thread's member list via `thread.members.fetch()`.
-   *
-   * **Fail closed**: if any lookup returns null/undefined unexpectedly
-   * (e.g., member fetch rejects, thread membership fetch throws), deny.
-   *
-   * @param channel - The channel the link points at (NOT the invoking channel)
-   * @param invokingMessage - The message containing the link. Its author is
-   *   the user whose access is being verified.
-   * @returns true if the invoker can access the channel the link points at
-   */
-  private async verifyInvokerCanAccessSource(
-    channel: Channel,
-    invokingMessage: Message
-  ): Promise<boolean> {
-    try {
-      const invokerId = invokingMessage.author.id;
-
-      // DM case — check DM participant.
-      // Bots cannot participate in Group DMs (Discord restriction), so a bot's
-      // DM channel is always 1-on-1 (`DMChannel` with a single `recipientId`,
-      // never a `PartialGroupDMChannel`). The invoker is either THE recipient
-      // or not — there's no third option we need to worry about.
-      //
-      // This is the primary access-verification path for DM-format links
-      // (`/channels/@me/...`): `MessageLinkParser` parses such URLs with
-      // `guildId: null`, `resolveSourceChannel` fetches the DM channel
-      // directly, and execution lands here. The participant check enforces
-      // that a user can only resolve DM links to DMs they themselves are in
-      // — they can't paste another user's DM link and have it expanded.
-      if (channel.isDMBased()) {
-        const dmChannel = channel as DMChannel;
-        return dmChannel.recipientId === invokerId;
-      }
-
-      // Guild case — invoker must be a member of the TARGET guild (which may
-      // differ from invokingMessage.guild if this is a cross-guild link).
-      // The `'guild' in channel` + null checks also serve to narrow `channel`
-      // from the broad `Channel` type to a guild-channel variant so that
-      // `channel.permissionsFor()` below is type-safe to call.
-      if (!('guild' in channel) || channel.guild === null || channel.guild === undefined) {
-        // Text-based but not a DM and no guild — unexpected. Fail closed.
-        return false;
-      }
-
-      const sourceGuild = channel.guild;
-      // Explicit type: `members.fetch(id)` returns `Promise<GuildMember>`, but
-      // the no-args overload returns `Promise<Collection<string, GuildMember>>`.
-      // Annotating prevents a future refactor of the fetch call from silently
-      // widening the type through either overload. The diverging catch below
-      // lets CFA narrow out the uninitialized case — no `| undefined` needed.
-      let sourceMember: GuildMember;
-      try {
-        // Discord.js's single-ID `members.fetch(id)` is cache-first: it
-        // returns the cached member without an API call when available, and
-        // only falls back to `GET /guilds/{id}/members/{id}` on a miss.
-        // With the `GuildMembers` intent enabled (see services/bot-client/src/index.ts),
-        // `MESSAGE_CREATE` payloads auto-cache the message author on receipt,
-        // so the invoker is typically cached for same-guild lookups. Cross-
-        // guild lookups may incur one API call on first access, then cached.
-        // Throws if the user isn't in the guild (caught → deny below).
-        sourceMember = await sourceGuild.members.fetch(invokerId);
-      } catch {
-        // Invoker isn't a member of the source guild. Deny.
-        return false;
-      }
-
-      // Check base channel permissions
-      const permissions = channel.permissionsFor(sourceMember);
-      if (permissions === null) {
-        // Rare: permission calculation failed. Fail closed.
-        return false;
-      }
-      const hasBaseAccess = permissions.has([
-        PermissionsBitField.Flags.ViewChannel,
-        PermissionsBitField.Flags.ReadMessageHistory,
-      ]);
-      if (!hasBaseAccess) {
-        return false;
-      }
-
-      // Thread case — additionally verify private-thread membership.
-      // Public threads inherit parent perms; private threads have an explicit
-      // member list that `ViewChannel` on parent does NOT imply. See
-      // `satisfiesPrivateThreadMembership`'s docstring for why.
-      return await satisfiesPrivateThreadMembership(channel as GuildTextBasedChannel, invokerId);
-    } catch (error) {
-      // Catch-all: any unexpected error during permission checks fails closed.
-      logger.warn(
-        { err: error, invokerId: invokingMessage.author.id, channelId: channel.id },
-        'Unexpected error during access check — failing closed'
-      );
-      return false;
-    }
   }
 }

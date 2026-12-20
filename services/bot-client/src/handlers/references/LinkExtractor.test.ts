@@ -1,11 +1,10 @@
 /**
  * Tests for LinkExtractor
  *
- * Covers the two live methods: fetchMessageFromLink (channel resolution + the
- * guarded message fetch) and its private verifyInvokerCanAccessSource access
- * gate (exercised through fetchMessageFromLink, the public entry point). The
- * former extractLinkReferences orchestration was removed as dead code; these
- * tests target the live methods directly rather than through it.
+ * Covers fetchMessageFromLink (channel resolution, the verifyUserCanAccessChannel
+ * access gate in services/bot-client/src/utils/channelAccess.ts, and the guarded
+ * message fetch). The former extractLinkReferences orchestration was removed as
+ * dead code; these tests target fetchMessageFromLink directly rather than through it.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -247,7 +246,7 @@ describe('LinkExtractor', () => {
     });
   });
 
-  describe('access control (verifyInvokerCanAccessSource)', () => {
+  describe('access control (verifyUserCanAccessChannel)', () => {
     it('allows expansion when invoker has ViewChannel + ReadMessageHistory in same-guild source', async () => {
       const mockMessage = createMockMessage();
       const mockChannel = mockMessage.channel as TextChannel;

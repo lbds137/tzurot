@@ -17,7 +17,7 @@
  * - Budget-aware (resolved messages count against limit)
  */
 
-import type { Message, Client } from 'discord.js';
+import type { Channel, Client, Message } from 'discord.js';
 import { type AttachmentMetadata } from '@tzurot/common-types/types/schemas/discord';
 import { type StoredReferencedMessage } from '@tzurot/common-types/types/schemas/message';
 import { createLogger } from '@tzurot/common-types/utils/logger';
@@ -27,6 +27,7 @@ import {
   type ParsedMessageLink,
 } from '@tzurot/common-types/utils/messageLinkParser';
 import { buildMessageContent } from './MessageContentBuilder.js';
+import { verifyUserCanAccessChannel } from './channelAccess.js';
 import { resolveWebhookAwareDisplayName } from './webhookNaming.js';
 
 const logger = createLogger('HistoryLinkResolver');
@@ -57,10 +58,22 @@ interface LinkResolutionOptions {
   client: Client;
   /** Maximum total messages (including resolved links) */
   budget: number;
+  /** Discord user ID whose channel access is verified before resolving links; fails closed when missing or empty */
+  invokerDiscordId?: string;
+  /** Guild ID of the channel whose history is being resolved, or null for DM channels; guild channel history restricts resolution to same-guild links */
+  sourceGuildId: string | null;
   /** Maximum concurrent fetch operations (default: 5) */
   concurrencyLimit?: number;
   /** Timeout per fetch in ms (default: 3000) */
   fetchTimeout?: number;
+}
+
+/** Internal context passed to per-link fetch helpers */
+interface LinkFetchContext {
+  client: Client;
+  fetchTimeout: number;
+  invokerDiscordId: string | undefined;
+  sourceGuildId: string | null;
 }
 
 /**
@@ -98,7 +111,14 @@ export async function resolveHistoryLinks(
   messages: Message[],
   options: LinkResolutionOptions
 ): Promise<LinkResolutionResult> {
-  const { client, budget, concurrencyLimit = 5, fetchTimeout = 3000 } = options;
+  const {
+    client,
+    budget,
+    invokerDiscordId,
+    sourceGuildId,
+    concurrencyLimit = 5,
+    fetchTimeout = 3000,
+  } = options;
 
   // Build set of message IDs already in context (for deduplication)
   const contextMessageIds = new Set(messages.map(m => m.id));
@@ -164,9 +184,8 @@ export async function resolveHistoryLinks(
   // Resolve links with concurrency limit
   const resolvedLinks = await resolveLinksWithConcurrency(
     linksToFetch,
-    client,
-    concurrencyLimit,
-    fetchTimeout
+    { client, fetchTimeout, invokerDiscordId, sourceGuildId },
+    concurrencyLimit
   );
 
   const resolvedCount = resolvedLinks.length;
@@ -230,11 +249,13 @@ function deduplicateLinks(
  */
 async function resolveLinksWithConcurrency(
   links: { link: ParsedMessageLink; sourceMessage: Message }[],
-  client: Client,
-  concurrencyLimit: number,
-  fetchTimeout: number
+  context: LinkFetchContext,
+  concurrencyLimit: number
 ): Promise<ResolvedLink[]> {
   const results: ResolvedLink[] = [];
+  // Memoize channel access checks for the lifetime of this single resolution pass.
+  // Keyed by channel.id because invokerDiscordId is constant across the pass.
+  const accessCheckCache = new Map<string, Promise<boolean>>();
 
   // Process in batches
   for (let i = 0; i < links.length; i += concurrencyLimit) {
@@ -243,7 +264,7 @@ async function resolveLinksWithConcurrency(
     const batchResults = await Promise.all(
       batch.map(async ({ link, sourceMessage }) => {
         try {
-          const resolved = await fetchAndFormatMessage(link, client, fetchTimeout);
+          const resolved = await fetchAndFormatMessage(link, context, accessCheckCache);
           if (resolved !== null) {
             return {
               url: link.fullUrl,
@@ -277,13 +298,67 @@ async function resolveLinksWithConcurrency(
   return results;
 }
 
+/** Resolve the target channel for a history link without fetching messages */
+async function resolveTargetChannel(
+  link: ParsedMessageLink,
+  client: Client
+): Promise<Channel | null> {
+  if (link.guildId === null) {
+    try {
+      return await client.channels.fetch(link.channelId);
+    } catch {
+      logger.debug({ channelId: link.channelId }, 'DM channel not accessible');
+      return null;
+    }
+  }
+
+  const guild = client.guilds.cache.get(link.guildId);
+  if (guild === undefined) {
+    logger.debug({ guildId: link.guildId }, 'Guild not accessible');
+    return null;
+  }
+
+  return guild.channels.cache.get(link.channelId) ?? null;
+}
+
 /**
- * Fetch and format a message from a link
+ * Intentional defense-in-depth check on the resolved channel: even after the
+ * parsed link's `guildId` matches `sourceGuildId`, verify the resolved channel
+ * itself belongs to `sourceGuildId` before proceeding.
+ */
+function matchesSourceGuild(channel: Channel, sourceGuildId: string | null): boolean {
+  if (sourceGuildId === null) {
+    return true;
+  }
+  return !channel.isDMBased() && 'guild' in channel && channel.guild?.id === sourceGuildId;
+}
+
+/** Verify channel access with per-pass memoization keyed by channel ID */
+function verifyChannelAccessCached(
+  channel: Channel,
+  invokerDiscordId: string,
+  accessCheckCache: Map<string, Promise<boolean>>
+): Promise<boolean> {
+  const cached = accessCheckCache.get(channel.id);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const checkPromise = verifyUserCanAccessChannel(channel, invokerDiscordId);
+  accessCheckCache.set(channel.id, checkPromise);
+  return checkPromise;
+}
+
+/**
+ * Fetch and format a message from a link.
+ *
+ * Every history link verifies `verifyUserCanAccessChannel(channel, invokerDiscordId)`
+ * before fetching, fails closed on missing invoker or lookup failure, and restricts
+ * guild-channel history to same-guild links.
  */
 async function fetchAndFormatMessage(
   link: ParsedMessageLink,
-  client: Client,
-  timeout: number
+  context: LinkFetchContext,
+  accessCheckCache: Map<string, Promise<boolean>>
 ): Promise<{
   content: string;
   author: string;
@@ -293,52 +368,63 @@ async function fetchAndFormatMessage(
   authorDiscordId: string;
   attachments: AttachmentMetadata[];
 } | null> {
+  const { client, fetchTimeout, invokerDiscordId, sourceGuildId } = context;
+
   try {
-    // Resolution paths differ by link type:
-    // - Guild links: cache-only (`guilds.cache.get` → `channels.cache.get`). History
-    //   resolution is a best-effort backfill of context that was emitted long ago;
-    //   we don't pay a network round-trip per link. If the guild isn't already
-    //   cached, the link silently fails and the rest of history still resolves.
-    // - DM links: `client.channels.fetch` (cache-first, falls back to network).
-    //   DM channels are typically not in the guilds cache at all (DMs don't belong
-    //   to any guild) and the channel-cache hit rate for the bot's own DMs is
-    //   reasonable, so the network cost is tolerable when it happens.
-    // Note: no participant access check here. `HistoryLinkResolver` processes
-    // messages that are already in the bot's authorized conversation history
-    // (per-personality / per-conversation scope). The real-time access gate
-    // lives in `LinkExtractor.verifyInvokerCanAccessSource`, which fires when
-    // a fresh user message contains a link. By the time history-link resolution
-    // runs, the upstream gate has already either accepted or rejected the link.
-    let channel;
-    if (link.guildId === null) {
-      try {
-        channel = await client.channels.fetch(link.channelId);
-      } catch {
-        logger.debug({ channelId: link.channelId }, 'DM channel not accessible');
-        return null;
-      }
-    } else {
-      // Try to get guild from cache first
-      const guild = client.guilds.cache.get(link.guildId);
-
-      if (guild === undefined) {
-        // Not in cache - bot might not have access
-        logger.debug({ guildId: link.guildId }, 'Guild not accessible');
-        return null;
-      }
-
-      channel = guild.channels.cache.get(link.channelId);
+    if (invokerDiscordId === undefined || invokerDiscordId.trim().length === 0) {
+      logger.debug(
+        { messageId: link.messageId, channelId: link.channelId },
+        'Missing invoker Discord ID — skipping resolution'
+      );
+      return null;
     }
 
-    if (channel === null || channel === undefined || !('messages' in channel)) {
+    if (sourceGuildId !== null && link.guildId !== sourceGuildId) {
+      logger.debug(
+        { messageId: link.messageId, linkGuildId: link.guildId, sourceGuildId },
+        'Link guild does not match source guild — skipping resolution'
+      );
+      return null;
+    }
+
+    // Resolution paths differ by link type:
+    // - Guild links: cache-only (`guilds.cache.get` -> `channels.cache.get`).
+    // - DM links: `client.channels.fetch` (cache-first, falls back to network).
+    const channel = await resolveTargetChannel(link, client);
+
+    if (channel === null || !('messages' in channel)) {
       logger.debug({ channelId: link.channelId }, 'Channel not accessible or not text-based');
+      return null;
+    }
+
+    if (!matchesSourceGuild(channel, sourceGuildId)) {
+      logger.debug(
+        { channelId: link.channelId, sourceGuildId },
+        'Resolved channel does not match source guild — skipping resolution'
+      );
+      return null;
+    }
+
+    const canAccess = await verifyChannelAccessCached(channel, invokerDiscordId, accessCheckCache);
+    if (!canAccess) {
+      // Log denials at info (same rationale as LinkExtractor) so denied
+      // resolution attempts remain visible in production logs.
+      logger.info(
+        {
+          messageId: link.messageId,
+          channelId: link.channelId,
+          guildId: link.guildId,
+          invokerId: invokerDiscordId,
+        },
+        'Invoking user lacks access to linked history channel — skipping resolution'
+      );
       return null;
     }
 
     // Fetch message with timeout
     const fetchPromise = channel.messages.fetch(link.messageId);
     const timeoutPromise = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error('Fetch timeout')), timeout)
+      setTimeout(() => reject(new Error('Fetch timeout')), fetchTimeout)
     );
 
     const message = await Promise.race([fetchPromise, timeoutPromise]);
