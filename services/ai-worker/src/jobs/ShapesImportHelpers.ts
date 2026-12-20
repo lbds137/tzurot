@@ -6,10 +6,8 @@
  */
 
 import { type PrismaClient, type Prisma } from '@tzurot/common-types/services/prisma';
-import {
-  type ShapesIncPersonalityConfig,
-  SHAPES_USER_AGENT,
-} from '@tzurot/common-types/types/shapes-import';
+import { type ShapesIncPersonalityConfig } from '@tzurot/common-types/types/shapes-import';
+import { isTimeoutError } from '@tzurot/common-types/utils/errors';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { toNullableJsonInput } from '@tzurot/common-types/utils/prismaJsonInput';
 import {
@@ -17,6 +15,9 @@ import {
   type MappedPersonalityData,
 } from '../services/shapes/ShapesPersonalityMapper.js';
 import { stampCardSourceHash } from '@tzurot/common-types/services/cardSourceHash';
+import { AttachmentTooLargeError } from '../utils/attachmentFetch.js';
+import { validateExternalImageUrl, fetchExternalImageBytes } from '../utils/safeExternalFetch.js';
+import { optimizeAvatarBuffer } from '../utils/avatarImageProcessor.js';
 
 const logger = createLogger('ShapesImportJob');
 
@@ -150,50 +151,37 @@ export async function downloadAndStoreAvatar(
   personalityId: string,
   avatarUrl: string
 ): Promise<void> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), AVATAR_TIMEOUT_MS);
-
   try {
-    const response = await fetch(avatarUrl, {
-      headers: { 'User-Agent': SHAPES_USER_AGENT },
-      signal: controller.signal,
+    const validatedUrl = validateExternalImageUrl(avatarUrl);
+    const rawBuffer = await fetchExternalImageBytes(validatedUrl, {
+      maxBytes: MAX_AVATAR_BYTES,
+      timeoutMs: AVATAR_TIMEOUT_MS,
     });
-
-    if (!response.ok) {
-      logger.warn(
-        { personalityId, status: response.status },
-        'Failed to download avatar — skipping'
-      );
-      return;
-    }
-
-    const buffer = Buffer.from(await response.arrayBuffer());
-
-    if (buffer.length > MAX_AVATAR_BYTES) {
-      logger.warn(
-        { personalityId, sizeBytes: buffer.length, maxBytes: MAX_AVATAR_BYTES },
-        'Avatar exceeds size limit — skipping'
-      );
-      return;
-    }
+    const processedBuffer = await optimizeAvatarBuffer(rawBuffer);
 
     await prisma.personality.update({
       where: { id: personalityId },
-      data: { avatarData: buffer },
+      data: { avatarData: Buffer.from(processedBuffer) },
     });
 
-    logger.info({ personalityId, sizeBytes: buffer.length }, 'Avatar downloaded and stored');
+    logger.info(
+      { personalityId, sizeBytes: processedBuffer.length },
+      'Avatar downloaded and stored'
+    );
   } catch (error) {
     // Non-fatal — personality is usable without an avatar
-    if (error instanceof DOMException && error.name === 'AbortError') {
+    if ((error instanceof Error && error.name === 'AbortError') || isTimeoutError(error)) {
       logger.warn(
         { personalityId, timeoutMs: AVATAR_TIMEOUT_MS },
         'Avatar download timed out — skipping'
       );
+    } else if (error instanceof AttachmentTooLargeError) {
+      logger.warn(
+        { personalityId, sizeBytes: error.size, maxBytes: error.limit },
+        'Avatar exceeds size limit — skipping'
+      );
     } else {
       logger.warn({ err: error, personalityId }, 'Avatar download failed — skipping');
     }
-  } finally {
-    clearTimeout(timeout);
   }
 }

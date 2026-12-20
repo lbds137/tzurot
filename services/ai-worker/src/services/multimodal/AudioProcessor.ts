@@ -24,7 +24,12 @@ import {
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { attachmentUrlShape } from '@tzurot/common-types/utils/logContentPreview';
 import { withRetry, RetryError } from '../../utils/retry.js';
-import { validateAttachmentUrl, isDataUrl } from '../../utils/attachmentFetch.js';
+import {
+  validateAttachmentUrl,
+  isDataUrl,
+  readResponseBodyWithLimit,
+  MAX_ATTACHMENT_BYTES,
+} from '../../utils/attachmentFetch.js';
 import {
   VoiceEngineError,
   getVoiceEngineClient,
@@ -78,13 +83,14 @@ export async function fetchAudioBuffer(url: string): Promise<ArrayBuffer> {
 
   try {
     logger.debug({ urlShape: attachmentUrlShape(fetchUrl) }, 'Fetching audio');
-    const response = await fetch(fetchUrl, { signal: controller.signal });
+    const response = await fetch(fetchUrl, { signal: controller.signal, redirect: 'error' });
 
     if (!response.ok) {
       throw new Error(`Failed to fetch audio: ${response.statusText}`);
     }
 
-    return await response.arrayBuffer();
+    const buf = await readResponseBodyWithLimit(response, MAX_ATTACHMENT_BYTES, controller);
+    return toArrayBuffer(buf);
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') {
       throw new TimeoutError(TIMEOUTS.AUDIO_FETCH, 'audio file download', error);

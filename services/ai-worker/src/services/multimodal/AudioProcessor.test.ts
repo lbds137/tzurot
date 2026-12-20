@@ -3,7 +3,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { transcribeAudio } from './AudioProcessor.js';
+import { transcribeAudio, fetchAudioBuffer } from './AudioProcessor.js';
+import { AttachmentTooLargeError } from '../../utils/attachmentFetch.js';
 import { VoiceEngineError } from '../voice/VoiceEngineClient.js';
 import { runWithFakeTimers } from '../../test/fakeTimers.js';
 import { CONTENT_TYPES } from '@tzurot/common-types/constants/media';
@@ -580,6 +581,87 @@ describe('AudioProcessor', () => {
         );
         // Load-bearing: the SSRF guard short-circuits before fetch is invoked.
         expect(global.fetch).not.toHaveBeenCalled();
+      });
+
+      it('passes redirect: error to fetch in fetchAudioBuffer', async () => {
+        (global.fetch as any).mockResolvedValue({
+          ok: true,
+          arrayBuffer: vi.fn().mockResolvedValue(new Uint8Array([1, 2, 3]).buffer),
+        });
+
+        const buf = await fetchAudioBuffer('https://cdn.discordapp.com/audio.ogg');
+
+        expect(new Uint8Array(buf)).toEqual(new Uint8Array([1, 2, 3]));
+        expect(global.fetch).toHaveBeenCalledWith(
+          'https://cdn.discordapp.com/audio.ogg',
+          expect.objectContaining({
+            signal: expect.any(AbortSignal),
+            redirect: 'error',
+          })
+        );
+      });
+
+      it('rejects oversized chunked audio stream with AttachmentTooLargeError without pulling subsequent chunks', async () => {
+        const nineMiB = new Uint8Array(9 * 1024 * 1024);
+        let pulls = 0;
+        let canceled = false;
+        let capturedSignal: AbortSignal | undefined;
+
+        const stream = new ReadableStream<Uint8Array>(
+          {
+            pull(streamController) {
+              pulls += 1;
+              if (pulls <= 4) {
+                streamController.enqueue(nineMiB);
+              } else {
+                streamController.close();
+              }
+            },
+            cancel() {
+              canceled = true;
+            },
+          },
+          { highWaterMark: 0 }
+        );
+
+        (global.fetch as any).mockImplementation((_url: string, init?: RequestInit) => {
+          capturedSignal = init?.signal ?? undefined;
+          return Promise.resolve(new Response(stream, { status: 200 }));
+        });
+
+        let caught: unknown;
+        try {
+          await fetchAudioBuffer('https://cdn.discordapp.com/large.ogg');
+        } catch (err) {
+          caught = err;
+        }
+        expect(caught).toBeInstanceOf(AttachmentTooLargeError);
+        expect(canceled).toBe(true);
+        expect(capturedSignal?.aborted).toBe(true);
+        expect(pulls).toBe(3);
+      });
+
+      it('translates fetch timeout AbortError to TimeoutError in fetchAudioBuffer', async () => {
+        vi.useFakeTimers();
+        try {
+          (global.fetch as any).mockImplementation(
+            (_url: string, init?: RequestInit) =>
+              new Promise((_resolve, reject) => {
+                init?.signal?.addEventListener('abort', () => {
+                  const err = new Error('The operation was aborted');
+                  err.name = 'AbortError';
+                  reject(err);
+                });
+              })
+          );
+
+          const promise = fetchAudioBuffer('https://cdn.discordapp.com/slow.ogg');
+          const assertion = expect(promise).rejects.toThrow(TimeoutError);
+          await vi.advanceTimersByTimeAsync(TIMEOUTS.AUDIO_FETCH + 1);
+          await assertion;
+        } finally {
+          vi.useRealTimers();
+        }
       });
     });
 
