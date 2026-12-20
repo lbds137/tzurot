@@ -1,9 +1,11 @@
 ---
 id: TASK-1697
 title: Anonymous chime-in persists its assistant row under the invoker persona
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-06T15:18:37Z'
+updated_date: '2026-12-20T04:04:17Z'
 labels:
   - area:bot-client
   - size:S
