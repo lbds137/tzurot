@@ -6,10 +6,17 @@
  */
 
 import type { Redis } from 'ioredis';
+import {
+  ApiErrorCategory,
+  ApiErrorType,
+  USER_ERROR_MESSAGES,
+  generateErrorReferenceId,
+} from '@tzurot/common-types/constants/error';
 import { MULTI_TAG } from '@tzurot/common-types/constants/message';
 import { REDIS_KEY_PREFIXES } from '@tzurot/common-types/constants/queue';
 import { MemoryModeSessionSchema } from '@tzurot/common-types/types/memory-modes';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { ApiError } from '../utils/apiErrorParser.js';
 
 const logger = createLogger('RedisService');
 
@@ -25,6 +32,26 @@ const MEMORY_MODE_PREFIXES = {
 } as const;
 
 type MemoryMode = keyof typeof MEMORY_MODE_PREFIXES;
+
+/**
+ * Thrown when the mode store cannot be read after a single retry.
+ * Carries `ApiErrorCategory.UNKNOWN` so the pipeline fails the turn with the
+ * standard try-again notice rather than guessing a mode or retargeting models.
+ */
+export class ModeStoreUnavailableError extends ApiError {
+  constructor(mode: MemoryMode, cause: unknown) {
+    super(`Memory mode store unavailable while checking ${mode} mode`, {
+      type: ApiErrorType.TRANSIENT,
+      category: ApiErrorCategory.UNKNOWN,
+      userMessage: USER_ERROR_MESSAGES[ApiErrorCategory.UNKNOWN],
+      technicalMessage: `Memory mode store unavailable while checking ${mode} mode`,
+      referenceId: generateErrorReferenceId(),
+      shouldRetry: false,
+    });
+    this.name = 'ModeStoreUnavailableError';
+    this.cause = cause;
+  }
+}
 
 /**
  * Build Redis key for a memory-mode session
@@ -121,8 +148,59 @@ export class RedisService {
   }
 
   /**
+   * Read and validate both specific and global session keys once.
+   */
+  private async readModeActiveOnce(
+    mode: MemoryMode,
+    userId: string,
+    personalityId: string
+  ): Promise<boolean> {
+    const [specificKey, globalKey] = [
+      buildModeKey(mode, userId, personalityId),
+      buildModeKey(mode, userId, 'all'),
+    ];
+
+    const [specificSession, globalSession] = await Promise.all([
+      this.redis.get(specificKey),
+      this.redis.get(globalKey),
+    ]);
+
+    let isActive = false;
+
+    if (specificSession !== null) {
+      try {
+        MemoryModeSessionSchema.parse(JSON.parse(specificSession));
+        isActive = true;
+      } catch {
+        // Invalid session data - clean up
+        await this.redis.del(specificKey);
+        logger.warn({ mode, key: specificKey }, 'Cleaned up invalid memory-mode session');
+      }
+    }
+
+    if (!isActive && globalSession !== null) {
+      try {
+        MemoryModeSessionSchema.parse(JSON.parse(globalSession));
+        isActive = true;
+      } catch {
+        // Invalid session data - clean up
+        await this.redis.del(globalKey);
+        logger.warn({ mode, key: globalKey }, 'Cleaned up invalid memory-mode session');
+      }
+    }
+
+    if (isActive) {
+      logger.debug({ mode, userId, personalityId }, 'Memory mode active');
+    }
+
+    return isActive;
+  }
+
+  /**
    * Check if a memory mode is active for a user and personality.
    * Checks both the specific personality and 'all' (global session).
+   * Retries once on store error, then fails closed by throwing
+   * {@link ModeStoreUnavailableError} so the turn never runs under a guessed mode.
    */
   private async isModeActive(
     mode: MemoryMode,
@@ -130,54 +208,21 @@ export class RedisService {
     personalityId: string
   ): Promise<boolean> {
     try {
-      // Check both specific personality and global 'all' in parallel
-      const [specificKey, globalKey] = [
-        buildModeKey(mode, userId, personalityId),
-        buildModeKey(mode, userId, 'all'),
-      ];
-
-      const [specificSession, globalSession] = await Promise.all([
-        this.redis.get(specificKey),
-        this.redis.get(globalKey),
-      ]);
-
-      // Validate session data if found
-      let isActive = false;
-
-      if (specificSession !== null) {
-        try {
-          MemoryModeSessionSchema.parse(JSON.parse(specificSession));
-          isActive = true;
-        } catch {
-          // Invalid session data - clean up
-          await this.redis.del(specificKey);
-          logger.warn({ mode, key: specificKey }, 'Cleaned up invalid memory-mode session');
-        }
-      }
-
-      if (!isActive && globalSession !== null) {
-        try {
-          MemoryModeSessionSchema.parse(JSON.parse(globalSession));
-          isActive = true;
-        } catch {
-          // Invalid session data - clean up
-          await this.redis.del(globalKey);
-          logger.warn({ mode, key: globalKey }, 'Cleaned up invalid memory-mode session');
-        }
-      }
-
-      if (isActive) {
-        logger.debug({ mode, userId, personalityId }, 'Memory mode active');
-      }
-
-      return isActive;
-    } catch (error) {
-      logger.error(
-        { err: error, mode, userId, personalityId },
-        'Error checking memory-mode status - defaulting to inactive'
+      return await this.readModeActiveOnce(mode, userId, personalityId);
+    } catch (firstError) {
+      logger.warn(
+        { err: firstError, mode, userId, personalityId },
+        'Error checking memory-mode status — retrying once'
       );
-      // On error, default to normal behavior (don't gate memory operations)
-      return false;
+      try {
+        return await this.readModeActiveOnce(mode, userId, personalityId);
+      } catch (retryError) {
+        logger.error(
+          { err: retryError, mode, userId, personalityId },
+          'Error checking memory-mode status after retry — failing closed'
+        );
+        throw new ModeStoreUnavailableError(mode, retryError);
+      }
     }
   }
 

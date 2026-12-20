@@ -1180,7 +1180,18 @@ describe('ConversationHistoryService Component Test', () => {
         messageMetadata: { incognito: false },
         timestamp: seededTimestamp(2),
       });
-      // 4. Session incognito (/memory incognito enable: persona kept) -> KEEP
+      // 4a. Session incognito user row -> EXCLUDE
+      await service.addMessage({
+        channelId: chOther,
+        personalityId: testPersonalityId,
+        personaId: testPersonaId,
+        role: MessageRole.User,
+        content: 'Session incognito prompt',
+        guildId: testGuildId,
+        messageMetadata: { incognito: true, incognitoKind: 'session' },
+        timestamp: seededTimestamp(3),
+      });
+      // 4b. Session incognito assistant row -> EXCLUDE
       await service.addMessage({
         channelId: chOther,
         personalityId: testPersonalityId,
@@ -1189,7 +1200,7 @@ describe('ConversationHistoryService Component Test', () => {
         content: 'Session incognito reply',
         guildId: testGuildId,
         messageMetadata: { incognito: true, incognitoKind: 'session' },
-        timestamp: seededTimestamp(3),
+        timestamp: seededTimestamp(4),
       });
       // 5. Anonymous chime-in / summon incognito -> EXCLUDE
       await service.addMessage({
@@ -1200,7 +1211,7 @@ describe('ConversationHistoryService Component Test', () => {
         content: 'Anonymous summon reply',
         guildId: testGuildId,
         messageMetadata: { incognito: true, incognitoKind: 'summon' },
-        timestamp: seededTimestamp(4),
+        timestamp: seededTimestamp(5),
       });
       // 6. Legacy incognito (incognito: true, no incognitoKind) -> EXCLUDE (privacy-safe)
       await service.addMessage({
@@ -1211,13 +1222,13 @@ describe('ConversationHistoryService Component Test', () => {
         content: 'Legacy incognito reply',
         guildId: testGuildId,
         messageMetadata: { incognito: true },
-        timestamp: seededTimestamp(5),
+        timestamp: seededTimestamp(6),
       });
       // 7. JSON null literal ('null'::jsonb) -> KEEP
       await prisma.$executeRaw`
         INSERT INTO conversation_history
         (id, channel_id, guild_id, personality_id, persona_id, role, content, message_metadata, created_at, updated_at)
-        VALUES ('00000000-0000-0000-0000-000000000107', ${chOther}, ${testGuildId}, ${testPersonalityId}, ${testPersonaId}, 'assistant', 'JSON null metadata', 'null'::jsonb, ${seededTimestamp(6)}, NOW())
+        VALUES ('00000000-0000-0000-0000-000000000107', ${chOther}, ${testGuildId}, ${testPersonalityId}, ${testPersonaId}, 'assistant', 'JSON null metadata', 'null'::jsonb, ${seededTimestamp(7)}, NOW())
       `;
 
       const result = await service.getCrossChannelHistory(
@@ -1232,7 +1243,6 @@ describe('ConversationHistoryService Component Test', () => {
         'SQL NULL metadata',
         'Default empty metadata',
         'Explicit non-incognito',
-        'Session incognito reply',
         'JSON null metadata',
       ]);
     });

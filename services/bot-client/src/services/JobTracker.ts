@@ -44,6 +44,8 @@ export interface MessageJobContext extends BaseJobContext {
   userMessageContent: string;
   /** True for channel-activation auto-responses (changes footer text). */
   isAutoResponse?: boolean;
+  /** Same-author coalesced trigger message IDs held behind this turn. */
+  skippedTriggerMessageIds?: string[];
 }
 
 /**
@@ -67,6 +69,8 @@ export interface SlashJobContext extends BaseJobContext {
    * Message anchor so it must be carried explicitly.
    */
   userId: string;
+  /** Discord message ID(s) of the echoed user row(s), omitted for weigh-in turns. */
+  triggerMessageIds?: string[];
 }
 
 /**

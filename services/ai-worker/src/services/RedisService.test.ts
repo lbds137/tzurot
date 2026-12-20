@@ -10,8 +10,9 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { RedisService } from './RedisService.js';
+import { ModeStoreUnavailableError, RedisService } from './RedisService.js';
 import type { Redis } from 'ioredis';
+import { ApiErrorCategory, USER_ERROR_MESSAGES } from '@tzurot/common-types/constants/error';
 import { MULTI_TAG } from '@tzurot/common-types/constants/message';
 import { REDIS_KEY_PREFIXES } from '@tzurot/common-types/constants/queue';
 
@@ -326,13 +327,45 @@ describe('RedisService', () => {
       expect(mockRedis.get).toHaveBeenCalledWith(`${REDIS_KEY_PREFIXES.INCOGNITO}user-123:all`);
     });
 
-    it('should return false on Redis error (fail open)', async () => {
-      mockRedis.get.mockRejectedValue(new Error('Connection lost'));
+    it('should retry once on transient Redis error and return the recovered mode state', async () => {
+      mockRedis.get
+        .mockRejectedValueOnce(new Error('Transient connection drop'))
+        .mockRejectedValueOnce(new Error('Transient connection drop'))
+        .mockResolvedValueOnce(validSession)
+        .mockResolvedValueOnce(null);
 
       const result = await redisService.isIncognitoActive('user-123', 'personality-456');
 
-      // Should not throw, should return false to allow normal operation
-      expect(result).toBe(false);
+      expect(result).toBe(true);
+      expect(mockRedis.get).toHaveBeenCalledTimes(4);
+    });
+
+    it('should fail closed with ModeStoreUnavailableError after retry fails on incognito check', async () => {
+      mockRedis.get.mockRejectedValue(new Error('Connection lost'));
+
+      const err = await redisService
+        .isIncognitoActive('user-123', 'personality-456')
+        .catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(ModeStoreUnavailableError);
+      const modeErr = err as ModeStoreUnavailableError;
+      expect(modeErr.info.category).toBe(ApiErrorCategory.UNKNOWN);
+      expect(modeErr.info.userMessage).toBe(USER_ERROR_MESSAGES[ApiErrorCategory.UNKNOWN]);
+      expect(modeErr.info.shouldRetry).toBe(false);
+    });
+
+    it('should fail closed with ModeStoreUnavailableError after retry fails on fresh check', async () => {
+      mockRedis.get.mockRejectedValue(new Error('Connection lost'));
+
+      const err = await redisService
+        .isFreshActive('user-123', 'personality-456')
+        .catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(ModeStoreUnavailableError);
+      const modeErr = err as ModeStoreUnavailableError;
+      expect(modeErr.info.category).toBe(ApiErrorCategory.UNKNOWN);
+      expect(modeErr.info.userMessage).toBe(USER_ERROR_MESSAGES[ApiErrorCategory.UNKNOWN]);
+      expect(modeErr.info.shouldRetry).toBe(false);
     });
   });
 

@@ -288,8 +288,11 @@ export const messageMetadataSchema = z.object({
    */
   forwardedFrom: forwardedOriginSchema.optional(),
   /**
-   * Whether the assistant turn ran in incognito mode: true = the turn ran
-   * incognito; false = non-incognito; absent = unknown (row predates the field).
+   * Whether the turn ran in incognito mode: true = the turn ran incognito
+   * (applies to assistant replies, `/random` / `/chime-in` user echo rows with
+   * `incognitoKind: 'summon'`, and triggering user rows marked with
+   * `incognitoKind: 'session'` when an incognito session reply returns);
+   * false = non-incognito; absent = unknown (row predates the field).
    */
   incognito: z.boolean().optional(),
   /**

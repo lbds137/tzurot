@@ -77,6 +77,8 @@ export interface SlotDeliveryContext {
   isAutoResponse: boolean;
   /** Discord user ID of the message author — gates bot-owner-only TTS notices. */
   recipientUserId: string;
+  /** Same-author coalesced trigger message IDs held behind this turn. */
+  skippedTriggerMessageIds?: string[];
 }
 
 /**
@@ -196,6 +198,10 @@ export class SlotDeliveryService {
         // diagnostic window.
         thinkingContent: result.metadata?.thinkingContent,
         ...incognitoFields(result.metadata),
+        ...(slot.skippedTriggerMessageIds !== undefined &&
+          slot.skippedTriggerMessageIds.length > 0 && {
+            extraTriggerMessageIds: slot.skippedTriggerMessageIds,
+          }),
       });
     } catch (persistError) {
       logger.error(
@@ -312,6 +318,10 @@ export class SlotDeliveryService {
       personaId: slot.personaId,
       userMessageTime: slot.userMessageTime,
       ...incognito,
+      ...(slot.skippedTriggerMessageIds !== undefined &&
+        slot.skippedTriggerMessageIds.length > 0 && {
+          extraTriggerMessageIds: slot.skippedTriggerMessageIds,
+        }),
       ...turn,
     });
   }

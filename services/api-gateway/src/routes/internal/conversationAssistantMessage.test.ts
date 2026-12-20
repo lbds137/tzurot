@@ -48,8 +48,10 @@ describe('POST /api/internal/conversation/assistant-message', () => {
   let mockPrisma: {
     conversationHistory: {
       findUnique: ReturnType<typeof vi.fn>;
+      findMany: ReturnType<typeof vi.fn>;
       create: ReturnType<typeof vi.fn>;
     };
+    $executeRaw: ReturnType<typeof vi.fn>;
   };
   let app: express.Express;
 
@@ -58,8 +60,10 @@ describe('POST /api/internal/conversation/assistant-message', () => {
     mockPrisma = {
       conversationHistory: {
         findUnique: vi.fn().mockResolvedValue(null),
+        findMany: vi.fn().mockResolvedValue([]),
         create: vi.fn().mockResolvedValue({}),
       },
+      $executeRaw: vi.fn().mockResolvedValue(1),
     };
     app = express();
     app.use(express.json());
@@ -121,6 +125,63 @@ describe('POST /api/internal/conversation/assistant-message', () => {
     const calls = mockPrisma.conversationHistory.create.mock.calls;
     expect(calls[0][0].data.messageMetadata).toEqual({ incognito: true, incognitoKind: 'session' });
     expect(calls[1][0].data.messageMetadata).toEqual({ incognito: false });
+  });
+
+  it('marks matching triggering user rows via mergeMessageMetadata when incognito=true and triggerMessageIds are supplied', async () => {
+    const triggerRowId = '550e8400-e29b-41d4-a716-446655440099';
+    mockPrisma.conversationHistory.findMany.mockResolvedValue([{ id: triggerRowId }]);
+
+    const response = await request(app)
+      .post('/internal/conversation/assistant-message')
+      .send({
+        ...VALID_BODY,
+        incognito: true,
+        incognitoKind: 'session',
+        triggerMessageIds: ['333333333333333333'],
+      });
+
+    expect(response.status).toBe(200);
+    expect(mockPrisma.conversationHistory.findMany).toHaveBeenCalledWith({
+      where: {
+        channelId: VALID_BODY.channelId,
+        personalityId: VALID_BODY.personalityId,
+        personaId: VALID_BODY.personaId,
+        role: MessageRole.User,
+        discordMessageId: { hasSome: ['333333333333333333'] },
+      },
+      select: { id: true },
+    });
+    expect(mockPrisma.$executeRaw).toHaveBeenCalledTimes(1);
+    const rawArgs = mockPrisma.$executeRaw.mock.calls[0];
+    expect(rawArgs).toContain(JSON.stringify({ incognito: true, incognitoKind: 'session' }));
+    expect(rawArgs).toContain(triggerRowId);
+  });
+
+  it('does not query or update user rows when incognito is false or omitted', async () => {
+    await request(app)
+      .post('/internal/conversation/assistant-message')
+      .send({ ...VALID_BODY, incognito: false, triggerMessageIds: ['333333333333333333'] });
+
+    expect(mockPrisma.conversationHistory.findMany).not.toHaveBeenCalled();
+    expect(mockPrisma.$executeRaw).not.toHaveBeenCalled();
+  });
+
+  it('falls back to deterministic user row id when incognitoKind=session omits triggerMessageIds', async () => {
+    const expectedUserRowId = generateConversationHistoryUuid(
+      VALID_BODY.channelId,
+      VALID_BODY.personalityId,
+      VALID_BODY.personaId,
+      new Date(VALID_BODY.userMessageTime)
+    );
+
+    const response = await request(app)
+      .post('/internal/conversation/assistant-message')
+      .send({ ...VALID_BODY, incognito: true, incognitoKind: 'session' });
+
+    expect(response.status).toBe(200);
+    expect(mockPrisma.conversationHistory.findMany).not.toHaveBeenCalled();
+    expect(mockPrisma.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.$executeRaw.mock.calls[0]).toContain(expectedUserRowId);
   });
 
   it('reports matched=true without writing when an identical row exists (idempotent replay)', async () => {

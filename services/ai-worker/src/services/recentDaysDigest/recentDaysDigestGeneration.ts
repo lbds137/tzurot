@@ -61,6 +61,7 @@ export async function loadWindowRows(
     FROM conversation_history
     WHERE persona_id = ${pair.personaId}::uuid AND personality_id = ${pair.personalityId}::uuid
       AND deleted_at IS NULL AND created_at >= ${floor}::timestamptz
+      AND (message_metadata->>'incognito') IS DISTINCT FROM 'true'
     ORDER BY created_at DESC
     LIMIT ${RECENT_DAYS_DIGEST.MAX_SOURCE_MESSAGES + 1}
   `;
