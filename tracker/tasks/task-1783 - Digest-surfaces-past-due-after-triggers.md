@@ -1,11 +1,10 @@
 ---
 id: TASK-1783
 title: 'Digest surfaces past-due after: triggers'
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-12-18T03:29:21Z'
-updated_date: '2026-12-19T23:19:32Z'
+updated_date: '2026-12-20T00:00:28Z'
 labels:
   - area:tooling
   - size:S
