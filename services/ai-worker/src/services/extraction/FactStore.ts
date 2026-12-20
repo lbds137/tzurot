@@ -443,6 +443,9 @@ export class FactStore {
    * (user-authored state outranks the model); a same-batch retry of an ACTIVE
    * fact no-ops as before.
    *
+   * Single-fact write helper (used by tests/seeding; production extraction
+   * commits full groups atomically via {@link commitExtractionGroup}).
+   *
    * @returns the new fact's id
    */
   async writeFactWithSupersessions(
@@ -451,17 +454,17 @@ export class FactStore {
     embedding: number[]
   ): Promise<string> {
     const id = generateMemoryFactUuid(fact.personalityId, fact.personaId, fact.statement);
+    const targetIds = supersededIds.filter(sid => sid !== id);
     const now = new Date();
 
     await this.prisma.$transaction([
       this.prisma.$executeRaw(buildFactUpsertSql(id, fact, embedding, now)),
       this.prisma.memoryFact.updateMany({
-        // DB-level protection guard: the callers already pre-filter protected
-        // candidates out of supersededIds, but extraction must NEVER
+        // DB-level protection guard: extraction must NEVER self-supersede or
         // auto-supersede a user-locked fact or a user-authored correction even
-        // if that pre-filtering regresses — the invariant is enforced here too.
+        // if caller pre-filtering regresses — the invariant is enforced here too.
         where: {
-          id: { in: supersededIds },
+          id: { in: targetIds, not: id },
           supersededAt: null,
           isLocked: false,
           forgotten: false,
@@ -472,7 +475,7 @@ export class FactStore {
     ]);
 
     logger.debug(
-      { factId: id, supersededCount: supersededIds.length },
+      { factId: id, supersededCount: targetIds.length },
       'Fact written with supersessions'
     );
     return id;
