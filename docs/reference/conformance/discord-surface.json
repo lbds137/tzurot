@@ -7,7 +7,7 @@
   },
   "totals": {
     "entries": 3200,
-    "sites": 7353
+    "sites": 7352
   },
   "entries": [
     {
@@ -7645,32 +7645,8 @@
     {
       "category": "client-methods",
       "file": "services/bot-client/src/services/MultiTagCoordinator.ts",
-      "symbol": "author",
-      "count": 1
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/services/MultiTagCoordinator.ts",
-      "symbol": "client",
-      "count": 1
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/services/MultiTagCoordinator.ts",
-      "symbol": "guildId",
-      "count": 1
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/services/MultiTagCoordinator.ts",
       "symbol": "id",
-      "count": 13
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/services/MultiTagCoordinator.ts",
-      "symbol": "user",
-      "count": 1
+      "count": 6
     },
     {
       "category": "client-methods",
@@ -8707,8 +8683,32 @@
     {
       "category": "client-methods",
       "file": "services/bot-client/src/services/multiTagCoordinatorHelpers.ts",
+      "symbol": "author",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/multiTagCoordinatorHelpers.ts",
+      "symbol": "client",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/multiTagCoordinatorHelpers.ts",
+      "symbol": "guildId",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/multiTagCoordinatorHelpers.ts",
       "symbol": "id",
-      "count": 2
+      "count": 6
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/multiTagCoordinatorHelpers.ts",
+      "symbol": "user",
+      "count": 1
     },
     {
       "category": "client-methods",
@@ -8726,7 +8726,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/multiTagDeliveryFlow.ts",
       "symbol": "id",
-      "count": 5
+      "count": 7
     },
     {
       "category": "client-methods",
