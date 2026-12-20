@@ -1,12 +1,12 @@
 # Current
 
-> **NEXT (2026-12-20)**: Preparing **v3.0.0-beta.262** cut (`develop` frozen; 5 PRs, 4 runtime, 140 files; no migrations). Post-deploy: read-only prod digest count (changes wait for owner); re-count `TASK-1788` prod duplicate facts; `TASK-1760` r2 (~12-21); `TASK-1782`; `TASK-1644` Fable waves (12-20→01-03); 12-06 triage queue (`1694..1696`, `1698..1700`). Waiting on owner: `TASK-1400` blind packet; `beta.261` smoke items below.
+> **NEXT (2026-12-20)**: **v3.0.0-beta.262 SHIPPED** (23:11 UTC, PR 2986; 0 migrations; prod digest count 3 total/done, 0 with incognito rows in source/window → owner ruled no change). Next up for `beta.263`: `TASK-1812` (`forget` digest+facts); re-count `TASK-1788` prod duplicate facts (incl. `superseded_by_id = id`) and ask owner via `ask_question`; `TASK-1760` r2 (~12-21); `TASK-1782`; `TASK-1644` Fable waves (12-20→01-03); 12-06 triage queue (`1694..1696`, `1698..1700`). Waiting on owner: `TASK-1400` blind packet; `beta.261` smoke items below.
 
-> **Version**: v3.0.0-beta.261 — "participant timezones + extraction idempotency" — SHIPPED 2026-12-20 15:39 UTC (PR 2981; 24 PRs, 11 runtime; 2 migrations). Earlier versions: the git tags.
+> **Version**: v3.0.0-beta.262 — "incognito alignment, media caps, and multi-tag fixes" — SHIPPED 2026-12-20 23:11 UTC (PR 2986; 5 PRs, 4 runtime; no prisma migration). Earlier versions: the git tags.
 
-## 🧪 beta.262 watch (cutting 2026-12-20)
+## 🧪 beta.262 watch (shipped 2026-12-20 23:11 UTC, PR 2986)
 
-- **(watch, agent-checkable) Multi-tag ownership, history-link access, media caps, and incognito alignment (#2982, #2983, #2984, #2985):** zero needs-smoke items (all 4 runtime fixes are internal guards/queries pinned by unit & component tests); after prod deploy, verify service health and clean bot-client/api-gateway/ai-worker boot logs, then run the read-only `persona_personality_digests` count.
+- **(watch, agent-checkable) Multi-tag ownership, history-link access, media caps, and incognito alignment (#2982, #2983, #2984, #2985):** zero needs-smoke items; all 4 prod services booted cleanly (`api-gateway`, `ai-worker`, `bot-client`, `tzurot-website` HTTP 200; 0 mode-store fail-closed log lines). Post-deploy read-only `persona_personality_digests` count settled: 3 total/done rows, 1 pair with an incognito turn in history, 0 with incognito rows in `source_row_ids` or `[window_start, source_watermark]` → owner ruled no change (2026-12-20).
 
 ## 🧪 beta.261 smoke + watch (shipped 2026-12-20 15:39 UTC, PR 2981)
 
