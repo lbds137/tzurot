@@ -5,7 +5,7 @@
  * from `registerMemoryCommands`.
  */
 
-import type { CAC } from 'cac';
+import type { CAC, Command } from 'cac';
 import type { Environment } from '../utils/env-runner.js';
 import { parseIntFlag, rawOptionValue } from '../utils/cli-args.js';
 import { UsageError } from '../utils/errors.js';
@@ -117,27 +117,25 @@ function registerMemoryGoldensAndAnonymize(cli: CAC): void {
     });
 }
 
-interface ScopedGoldensCommandSpec {
-  name: string;
-  description: string;
-  sampleDesc: string;
-  run: (opts: {
-    env: Environment;
-    ownerDiscordId: string;
-    personaId: string;
-    sampleSize?: number;
-    historyWindow?: number;
-    outDir?: string;
-  }) => Promise<void>;
-}
+type ScopedGoldensRunner = (opts: {
+  env: Environment;
+  ownerDiscordId: string;
+  personaId: string;
+  sampleSize?: number;
+  historyWindow?: number;
+  outDir?: string;
+}) => Promise<void>;
 
-function registerScopedGoldensCommand(cli: CAC, spec: ScopedGoldensCommandSpec): void {
-  cli
-    .command(spec.name, spec.description)
+function attachScopedGoldensOptions(
+  cmd: Command,
+  sampleDesc: string,
+  run: ScopedGoldensRunner
+): void {
+  cmd
     .option(ENV_OPTION, ENV_OPTION_DESC, ENV_OPTION_DEFAULT)
     .option(OWNER_OPTION, OWNER_OPTION_DESC)
     .option(PERSONA_OPTION, PERSONA_OPTION_DESC)
-    .option(SAMPLE_OPTION, spec.sampleDesc)
+    .option(SAMPLE_OPTION, sampleDesc)
     .option(HISTORY_WINDOW_OPTION, HISTORY_WINDOW_OPTION_DESC)
     .option(OUT_OPTION, OUT_OPTION_DESC)
     .action(
@@ -152,7 +150,7 @@ function registerScopedGoldensCommand(cli: CAC, spec: ScopedGoldensCommandSpec):
         const personaId = requirePersonaId(options.personaId);
         const sampleSize = parsePositiveIntOption(options.sample, '--sample');
         const historyWindow = parsePositiveIntOption(options.historyWindow, '--history-window');
-        await spec.run({
+        await run({
           env: options.env ?? 'dev',
           ownerDiscordId,
           personaId,
@@ -167,24 +165,28 @@ function registerScopedGoldensCommand(cli: CAC, spec: ScopedGoldensCommandSpec):
 /** Register all goldens mining and anonymization commands. */
 export function registerGoldensCommands(cli: CAC): void {
   registerMemoryGoldensAndAnonymize(cli);
-  registerScopedGoldensCommand(cli, {
-    name: 'memory:mine-conversation-goldens',
-    description:
-      'Mine real user turns + their preceding conversation window (the fold input) for the retrieval re-baseline',
-    sampleDesc: 'Target golden count across all styles (default 40)',
-    run: async opts => {
+
+  attachScopedGoldensOptions(
+    cli.command(
+      'memory:mine-conversation-goldens',
+      'Mine real user turns + their preceding conversation window (the fold input) for the retrieval re-baseline'
+    ),
+    'Target golden count across all styles (default 40)',
+    async opts => {
       const { mineConversationGoldens } = await import('../memory/mine-conversation-goldens.js');
       await mineConversationGoldens(opts);
-    },
-  });
-  registerScopedGoldensCommand(cli, {
-    name: 'memory:mine-attachment-goldens',
-    description:
-      'Mine attachment-bearing user turns (image descriptions, voice transcripts) for the search-query allocation A/B',
-    sampleDesc: 'Target golden count across kinds (default 24)',
-    run: async opts => {
+    }
+  );
+
+  attachScopedGoldensOptions(
+    cli.command(
+      'memory:mine-attachment-goldens',
+      'Mine attachment-bearing user turns (image descriptions, voice transcripts) for the search-query allocation A/B'
+    ),
+    'Target golden count across kinds (default 24)',
+    async opts => {
       const { mineAttachmentGoldens } = await import('../memory/mine-attachment-goldens.js');
       await mineAttachmentGoldens(opts);
-    },
-  });
+    }
+  );
 }
