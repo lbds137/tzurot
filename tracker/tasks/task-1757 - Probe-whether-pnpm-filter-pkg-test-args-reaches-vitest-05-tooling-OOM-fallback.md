@@ -3,9 +3,11 @@ id: TASK-1757
 title: >-
   Probe whether pnpm --filter <pkg> test -- <args> reaches vitest (05-tooling
   OOM fallback)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot-b
 created_date: '2026-12-14T01:58:17Z'
+updated_date: '2026-12-20T12:29:23Z'
 labels:
   - area:tooling
   - size:S
