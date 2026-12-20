@@ -328,10 +328,12 @@ describe('FactExtractionService (component, PGLite)', () => {
     expect(await service.processBatch(makeJob([ep2, ep3]))).toBe(1);
 
     expect(invoker).toHaveBeenCalledTimes(2);
-    // Window 2's prompt saw ONLY ep3 — ep2 was already stamped and skipped.
+    // Window 2's conversation excerpts saw ONLY ep3 — ep2 was already stamped and skipped
+    // (ep2's already-extracted fact still appears in the "Existing known facts" context above).
     const secondPrompt = invoker.mock.calls[1][0] as string;
-    expect(secondPrompt).toContain('hike on weekends');
-    expect(secondPrompt).not.toContain('sourdough');
+    const excerptsSection = secondPrompt.split('Conversation excerpts')[1] ?? '';
+    expect(excerptsSection).toContain('hike on weekends');
+    expect(excerptsSection).not.toContain('sourdough');
 
     const rows = await prisma.memoryFact.findMany({ where: { personalityId: PERSONALITY } });
     expect(rows).toHaveLength(3);

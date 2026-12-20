@@ -33,12 +33,14 @@ import {
   commitExtractionGroup as commitExtractionGroupTx,
   type CommitExtractionGroupInput,
   type CommitExtractionGroupResult,
+  type NewFact,
 } from './factGroupCommit.js';
 
 export {
   ConcurrentExtractionConflictError,
   type CommitExtractionGroupInput,
   type CommitExtractionGroupResult,
+  type NewFact,
   type PreparedFact,
 } from './factGroupCommit.js';
 
@@ -97,23 +99,6 @@ export function isProtectedFromAutoSupersession(fact: {
   tier: string;
 }): boolean {
   return fact.isLocked || fact.tier === 'corrected';
-}
-
-/** Input for a new fact write. */
-export interface NewFact {
-  personalityId: string;
-  personaId: string | null;
-  statement: string;
-  entityTags: string[];
-  salience: number;
-  isFiction: boolean;
-  sourceMemoryIds: string[];
-  extractionJobId: string;
-  /** When the fact's EVIDENCE is from (newest source episode's createdAt), not
-   * when the extractor ran. A bulk backfill of months-old episodes must not
-   * mint facts that look fresh to the recency tiebreak — 57% of the store once
-   * carried write-time stamps months newer than their sources. */
-  validFrom: Date;
 }
 
 export class FactStore {
