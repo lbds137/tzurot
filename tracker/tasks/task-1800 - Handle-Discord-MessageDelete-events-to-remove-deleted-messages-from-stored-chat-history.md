@@ -1,0 +1,26 @@
+---
+id: TASK-1800
+title: >-
+  Handle Discord single and bulk message deletions in history, memories, facts,
+  and recent digests
+status: To Do
+assignee: []
+created_date: '2026-12-20T16:35:18Z'
+labels:
+  - area:bot-client
+  - size:L
+  - state:ready
+dependencies: []
+priority: high
+ordinal: 1763000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Why: bot-client registers no MessageDelete or MessageDeleteBulk handler (Events.* grep in services/bot-client/src/ shows none); deleted Discord messages remain in stored history until an opportunistic next-trigger sync (services/bot-client/src/services/MessageContextBuilder.ts:261-282). Owner rulings (2026-12-20): remove deleted messages promptly for both single and bulk deletes across history, memories, and learned facts; deleting a character reply forgets its unpinned memory and learned facts while keeping pinned memories and the user message in chat history.
+
+What: (1) add live single and bulk delete handlers in bot-client working on uncached ids (partials or raw events) and calling ConversationSyncService.softDeleteMessages while keeping sync as down-time backstop; (2) link character reply ids to memories (LongTermMemoryService.ts:181-184 currently stores only trigger message id) with multi-chunk semantics matching existing sync; (3) exclude rerolls/edits and bot self-deletes; (4) check at memory-capture and pending_memories retry time whether trigger or reply is already deleted (doc-8); (5) mark recent-days digests stale on deletion (handling zero remaining rows, same pattern as /history purge); (6) send privacy policy wording to Deck for owner review before merge.
+
+Acceptance: failing-first tests cover uncached single/bulk deletes, reply-triggered memory/fact forgetting (pinned preserved), reroll/self-delete exclusion, late-capture guard, and digest staleness; strong review completed (personal data); policy copy approved before merge.
+<!-- SECTION:DESCRIPTION:END -->
