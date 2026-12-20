@@ -7,12 +7,14 @@
  * extraction call.
  *
  * Failure posture: a budget denial, permanent model error, or malformed model
- * response writes NOTHING and leaves `memories.facts_extracted_at` NULL so a
- * later backfill can retry. Valid extractions (including zero-result runs)
- * commit all facts, supersessions, and `memories.facts_extracted_at` in ONE
- * transaction — any mid-write failure or process kill rolls back cleanly and
- * leaves episodes unmarked for retry, while already-completed groups skip
- * before calling the model.
+ * response writes NOTHING and leaves `memories.facts_extracted_at` unchanged so
+ * a later backfill can retry (and a failed `forceReextract` preserves any prior
+ * stamp). Valid extractions (including zero-result runs) commit all facts,
+ * supersessions, and `memories.facts_extracted_at` in ONE transaction — any
+ * failure during embedding, similarity lookup, or commit throws out of
+ * `processBatch` (rolling back the group transaction if open) so BullMQ retries
+ * the job (up to 3 attempts), while groups that already committed skip before
+ * calling the model.
  */
 
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
