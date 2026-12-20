@@ -22,9 +22,9 @@ import {
   tagTimestamp,
   listMergedPrsSince,
   listRangeChangedFiles,
+  listTrackedVersionedPackageJsonPaths,
   DEFAULT_BASE_BRANCH,
 } from './github-prs.js';
-import { listVersionedPackageJsonPaths } from './bump-version.js';
 import type { MergedPr } from './notes-format.js';
 
 export interface RangeOptions {
@@ -306,9 +306,17 @@ export function releaseRange(options: RangeOptions): void {
     );
   } else {
     changedFiles = changedFilePaths.length;
-    const changedPathSet = new Set(changedFilePaths);
-    const versionedPackages = listVersionedPackageJsonPaths(process.cwd());
-    pendingBumpFiles = versionedPackages.filter(path => !changedPathSet.has(path)).length;
+    const versionedPackages = listTrackedVersionedPackageJsonPaths(base);
+    if (versionedPackages === undefined) {
+      process.stderr.write(
+        chalk.yellow(
+          `Could not list tracked versioned package.json files on origin/${base} — the version-bump projection was SKIPPED; diff size reflects current range files only.\n`
+        )
+      );
+    } else {
+      const changedPathSet = new Set(changedFilePaths);
+      pendingBumpFiles = versionedPackages.filter(path => !changedPathSet.has(path)).length;
+    }
   }
   const { report, signal } = formatRangeReport(prs, {
     fromTag,

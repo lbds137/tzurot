@@ -13,6 +13,7 @@ import {
   tagTimestamp,
   listMergedPrsSince,
   listRangeChangedFiles,
+  listTrackedVersionedPackageJsonPaths,
 } from './github-prs.js';
 
 describe('discoverPrevTag', () => {
@@ -309,6 +310,133 @@ describe('listRangeChangedFiles', () => {
   });
 });
 
+describe('listTrackedVersionedPackageJsonPaths', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('reads tracked non-excluded package.json manifests from origin/<base> via git ls-tree and git show', () => {
+    const trackedTree = [
+      'README.md',
+      'services/api-gateway/package.json',
+      'package.json',
+      'packages/tooling/package.json',
+      'packages/tooling/src/index.ts',
+      'tzurot-legacy/package.json',
+      '.claude/worktrees/agent-x/package.json',
+      'packages/tooling/node_modules/foo/package.json',
+      'dist/package.json',
+    ].join('\n');
+
+    mockedExec
+      .mockReturnValueOnce(`${trackedTree}\n`)
+      .mockReturnValueOnce(JSON.stringify({ name: 'api-gateway', version: '3.0.0' }))
+      .mockReturnValueOnce(JSON.stringify({ name: 'root', version: '3.0.0' }))
+      .mockReturnValueOnce(JSON.stringify({ name: 'tooling', version: '3.0.0' }));
+
+    const result = listTrackedVersionedPackageJsonPaths('develop');
+
+    expect(result).toEqual([
+      'package.json',
+      'packages/tooling/package.json',
+      'services/api-gateway/package.json',
+    ]);
+    expect(mockedExec).toHaveBeenCalledTimes(4);
+    expect(mockedExec).toHaveBeenNthCalledWith(
+      1,
+      'git',
+      ['ls-tree', '-r', '--name-only', 'origin/develop'],
+      expect.objectContaining({ encoding: 'utf-8', timeout: expect.any(Number) })
+    );
+    expect(mockedExec).toHaveBeenNthCalledWith(
+      2,
+      'git',
+      ['show', 'origin/develop:services/api-gateway/package.json'],
+      expect.objectContaining({ encoding: 'utf-8', timeout: expect.any(Number) })
+    );
+    expect(mockedExec).toHaveBeenNthCalledWith(
+      3,
+      'git',
+      ['show', 'origin/develop:package.json'],
+      expect.objectContaining({ encoding: 'utf-8', timeout: expect.any(Number) })
+    );
+    expect(mockedExec).toHaveBeenNthCalledWith(
+      4,
+      'git',
+      ['show', 'origin/develop:packages/tooling/package.json'],
+      expect.objectContaining({ encoding: 'utf-8', timeout: expect.any(Number) })
+    );
+  });
+
+  it('skips missing, empty, numeric, null versions and malformed JSON without aborting remaining manifests', () => {
+    const trackedTree = [
+      'services/valid/package.json',
+      'packages/missing/package.json',
+      'packages/empty/package.json',
+      'packages/numeric/package.json',
+      'packages/null-root/package.json',
+      'packages/malformed/package.json',
+      'package.json',
+    ].join('\n');
+
+    mockedExec
+      .mockReturnValueOnce(`${trackedTree}\n`)
+      .mockReturnValueOnce(JSON.stringify({ version: '1.0.0' }))
+      .mockReturnValueOnce(JSON.stringify({ name: 'no-version' }))
+      .mockReturnValueOnce(JSON.stringify({ version: '' }))
+      .mockReturnValueOnce(JSON.stringify({ version: 123 }))
+      .mockReturnValueOnce('null')
+      .mockReturnValueOnce('{not valid json')
+      .mockReturnValueOnce(JSON.stringify({ version: '1.0.0' }));
+
+    expect(listTrackedVersionedPackageJsonPaths('main')).toEqual([
+      'package.json',
+      'services/valid/package.json',
+    ]);
+  });
+
+  it('returns an empty array when git ls-tree output is empty', () => {
+    mockedExec.mockReturnValueOnce('\n');
+    expect(listTrackedVersionedPackageJsonPaths('develop')).toEqual([]);
+    expect(mockedExec).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a leading-dash base with console.warn without calling git', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(listTrackedVersionedPackageJsonPaths('-badbase')).toBeUndefined();
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('-badbase'));
+    expect(mockedExec).not.toHaveBeenCalled();
+    warnSpy.mockRestore();
+  });
+
+  it('returns undefined when git ls-tree throws', () => {
+    mockedExec.mockImplementationOnce(() => {
+      throw new Error('fatal: Not a valid object name origin/develop');
+    });
+    expect(listTrackedVersionedPackageJsonPaths('develop')).toBeUndefined();
+  });
+
+  it('returns undefined when git show throws', () => {
+    mockedExec.mockReturnValueOnce('package.json\n').mockImplementationOnce(() => {
+      throw new Error('fatal: git show timed out');
+    });
+    expect(listTrackedVersionedPackageJsonPaths('develop')).toBeUndefined();
+    expect(mockedExec).toHaveBeenCalledTimes(2);
+  });
+
+  it('bounds every git ls-tree and git show call with a numeric timeout', () => {
+    mockedExec
+      .mockReturnValueOnce('package.json\npackages/tooling/package.json\n')
+      .mockReturnValueOnce(JSON.stringify({ version: '1.0.0' }))
+      .mockReturnValueOnce(JSON.stringify({ version: '1.0.0' }));
+
+    listTrackedVersionedPackageJsonPaths('develop');
+
+    expect(mockedExec).toHaveBeenCalledTimes(3);
+    for (const call of mockedExec.mock.calls) {
+      expect(call[2]).toEqual(expect.objectContaining({ timeout: expect.any(Number) }));
+    }
+  });
+});
+
 describe('every execFileSync call in this module carries a timeout', () => {
   beforeEach(() => vi.clearAllMocks());
 
@@ -326,6 +454,11 @@ describe('every execFileSync call in this module carries a timeout', () => {
 
     mockedExec.mockReturnValueOnce('').mockReturnValueOnce('a.ts\n');
     listRangeChangedFiles('v3.0.0-beta.103', 'develop');
+
+    mockedExec
+      .mockReturnValueOnce('package.json\n')
+      .mockReturnValueOnce(JSON.stringify({ version: '1.0.0' }));
+    listTrackedVersionedPackageJsonPaths('develop');
 
     expect(mockedExec.mock.calls.length).toBeGreaterThan(0);
     for (const call of mockedExec.mock.calls) {
