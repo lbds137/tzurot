@@ -99,13 +99,14 @@ export interface FetchOptions {
    *    (assistant; webhooks don't work in DMs).
    *  - A primary-bot message NOT in the registry → a relay-echo / transcript of
    *    USER content (`channel.send("**Name:** …")`), which is user-role content.
-   * Dual-detection: registry primary, `webhookId` + bot-suffix as fallback.
-   * Optional, but the
-   * fallback only covers GUILD webhooks (bot-suffix on the webhook username): if
-   * this is omitted, primary-bot DM personality responses (no `webhookId`, no
-   * suffix) are misclassified as relay-echoes (user role). Production always
-   * wires it; the option exists for tests that classify by suffix or never
-   * exercise primary-bot DM messages.
+   * Dual-detection: registry primary, `webhookId` + shared
+   * `classifyReferenceAuthorRole` application-ID check as fallback (`botSuffix`
+   * is used only for display-name extraction). Optional, but the fallback only
+   * covers GUILD webhooks matching `botUserId` via `msg.applicationId`: if this
+   * is omitted, primary-bot DM personality responses (no `webhookId`) are
+   * misclassified as relay-echoes (user role). Production always wires it; the
+   * option exists for tests that classify by application ID or never exercise
+   * primary-bot DM messages.
    */
   getOurPersonalityId?: (messageId: string) => Promise<string | null>;
   /** Whether to resolve Discord message links in history (default: true) */

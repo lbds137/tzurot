@@ -19,7 +19,7 @@ const OWNER_DISCORD_ID = '111111111111111111';
 const NON_OWNER_DISCORD_ID = '222222222222222222';
 const ADMIN_DISCORD_ID = '999999999999999999';
 
-function buildLog(personalityOwnerDiscordId?: string): DiagnosticLog {
+function buildLog(personalityOwnerDiscordId?: string | null): DiagnosticLog {
   return {
     id: 'log-123',
     requestId: 'req-456',
@@ -74,23 +74,37 @@ describe('computeViewContext', () => {
     expect(mockIsBotOwner).toHaveBeenCalledWith(ADMIN_DISCORD_ID);
   });
 
-  it('returns canViewCharacter:true for legacy logs without personalityOwnerDiscordId (backward compat)', () => {
-    // A log predating the owner field does not carry it. The original
-    // behavior was "show everything", preserved so such a log still renders
-    // rather than erroring. Defensive only: the retention sweep should have
-    // aged every such row out long ago (not verified against prod).
+  it('fails closed (canViewCharacter:false) for non-bot-owners when personalityOwnerDiscordId is undefined', () => {
     mockIsBotOwner.mockReturnValue(false);
     const log = buildLog(undefined);
     const ctx = computeViewContext(log, NON_OWNER_DISCORD_ID);
-    expect(ctx.canViewCharacter).toBe(true);
+    expect(ctx.canViewCharacter).toBe(false);
+    expect(ctx.isBotOwner).toBe(false);
   });
 
-  it('does not treat empty string ownerDiscordId as undefined (legacy fallback only triggers on undefined)', () => {
+  it('fails closed (canViewCharacter:false) for non-bot-owners when personalityOwnerDiscordId is null', () => {
+    mockIsBotOwner.mockReturnValue(false);
+    const log = buildLog(null);
+    const ctx = computeViewContext(log, NON_OWNER_DISCORD_ID);
+    expect(ctx.canViewCharacter).toBe(false);
+    expect(ctx.isBotOwner).toBe(false);
+  });
+
+  it('returns canViewCharacter:true for the bot owner when personalityOwnerDiscordId is null', () => {
+    mockIsBotOwner.mockReturnValue(true);
+    const log = buildLog(null);
+    const ctx = computeViewContext(log, ADMIN_DISCORD_ID);
+    expect(ctx.canViewCharacter).toBe(true);
+    expect(ctx.isBotOwner).toBe(true);
+  });
+
+  it('returns canViewCharacter:false when ownerDiscordId is empty string', () => {
     mockIsBotOwner.mockReturnValue(false);
     const log = buildLog('');
     const ctx = computeViewContext(log, NON_OWNER_DISCORD_ID);
-    // Empty string !== NON_OWNER_DISCORD_ID, and admin is false; so redact.
     expect(ctx.canViewCharacter).toBe(false);
+    // Even if inspectorDiscordId were empty, empty ownerDiscordId fails closed.
+    expect(computeViewContext(log, '').canViewCharacter).toBe(false);
   });
 
   it('sets isBotOwner:true for the bot owner', () => {

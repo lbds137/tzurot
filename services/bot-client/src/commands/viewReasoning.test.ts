@@ -300,11 +300,12 @@ describe('View Reasoning context-menu command', () => {
 
   describe('header id-tag masking', () => {
     // `meta` is empty in every fixture here, so `computeViewContext` resolves
-    // `canViewCharacter: true` for both an owner and a non-owner viewer — the
-    // ONLY difference between the two paths in this block is whether the
-    // header id tag survives byte-exact or gets masked. Tier 1 masks through
-    // `payloadForViewer`; tier 2 masks through the `maskTags` param on
-    // `lookupPersistedReasoning`.
+    // `canViewCharacter: false` for non-bot-owner viewers (`isBotOwner: false`)
+    // and `canViewCharacter: true` for the bot owner (`isBotOwner: true`).
+    // `buildReasoningView` does not read `canViewCharacter`, so the difference
+    // exercised in this block is whether the header id tag survives byte-exact
+    // or gets masked. Tier 1 masks through `payloadForViewer`; tier 2 masks
+    // through the `maskTags` param on `lookupPersistedReasoning`.
     it('masks a tier-1 header id tag for a non-owner viewer', async () => {
       resolveMock.mockResolvedValue(
         logWithThinking('the model weighed Vlad (id:abcd1234) against the roster')

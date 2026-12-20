@@ -9,10 +9,10 @@
  * space as the bot-client comparison.
  *
  * Resilience: failure to resolve (deleted User row, transient DB error,
- * test environment without a database) is non-fatal. The caller stores
- * `null` in the meta and /inspect falls back to legacy "show everything"
- * behavior. Owner resolution is a UI affordance, not a correctness
- * invariant.
+ * test environment without a database) is non-fatal. The caller records
+ * `null` explicitly in the meta, and /inspect fails closed by redacting
+ * character internals for non-bot-owner viewers whenever owner resolution
+ * is unavailable.
  */
 
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
@@ -37,12 +37,13 @@ export async function resolvePersonalityOwnerDiscordId(
     });
     return ownerUser?.discordId ?? null;
   } catch (err) {
-    // warn rather than debug: a transient DB error here makes /inspect fall
-    // back to "show everything" silently. Surfaced at warn so DB-pool-
-    // exhaustion or misconfig is visible in ops logs without alerting noise.
+    // warn rather than debug: a transient DB error leaves the owner unresolved
+    // (recorded as null, so /inspect redacts character internals for
+    // non-bot-owner viewers). Surfaced at warn so DB-pool exhaustion or
+    // misconfig is visible in ops logs without alerting noise.
     logger.warn(
       { err, personalityOwnerInternalId },
-      'Failed to resolve personality owner Discord ID; diagnostic snapshot will omit it'
+      'Failed to resolve personality owner Discord ID; recording null in diagnostic snapshot'
     );
     return null;
   }

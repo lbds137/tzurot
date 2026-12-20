@@ -29,7 +29,8 @@ import {
 } from './channelFetcher/messageMetadataBuilder.js';
 import { getChannelGuildId } from '../utils/channelAccess.js';
 import { resolveHistoryLinks } from '../utils/HistoryLinkResolver.js';
-import { extractPersonalityName, stripBotSuffix } from '../utils/webhookNaming.js';
+import { extractPersonalityName } from '../utils/webhookNaming.js';
+import { classifyReferenceAuthorRole } from '../handlers/references/authorRole.js';
 
 import {
   isBotTranscriptReply,
@@ -344,8 +345,10 @@ export class DiscordChannelFetcher {
   /**
    * Classify a message's authorship for role + normalization decisions.
    *
-   * Dual-detection: our-webhook registry primary, `webhookId` + bot-suffix as
-   * fallback. Three "ours" outcomes drive downstream handling:
+   * Dual-detection: our-webhook registry primary, `webhookId` + shared
+   * `classifyReferenceAuthorRole` application-ID check as fallback (`botSuffix`
+   * is used only for display-name extraction in `convertMessage`). Three "ours"
+   * outcomes drive downstream handling:
    *  - our guild webhook character reply → assistant
    *  - our DM personality response (primary bot, registered; webhooks don't work
    *    in DMs so it's sent as `**Personality:** …`) → assistant
@@ -357,8 +360,7 @@ export class DiscordChannelFetcher {
    */
   private async classifyAuthorship(
     msg: Message,
-    options: FetchOptions,
-    authorName: string
+    options: FetchOptions
   ): Promise<{
     isOurMessage: boolean;
     isOurAssistant: boolean;
@@ -376,15 +378,19 @@ export class DiscordChannelFetcher {
       registeredPersonalityId = (await options.getOurPersonalityId?.(msg.id)) ?? null;
     }
 
-    // Bot-suffix fallback for guild webhooks whose registry key expired (TTL) or
-    // was never stored (transient failure) — same tier-down as reply resolution.
-    const suffixMatches =
+    // Application-ID fallback for guild webhooks whose registry key expired
+    // (TTL) or was never stored (transient failure).
+    const isOurApplicationWebhook =
       hasWebhookId &&
-      options.botSuffix !== undefined &&
-      options.botSuffix.length > 0 &&
-      stripBotSuffix(authorName, options.botSuffix) !== null;
+      classifyReferenceAuthorRole({
+        webhookId: msg.webhookId ?? null,
+        authorIsBot: msg.author.bot === true,
+        applicationId: msg.applicationId ?? null,
+        clientUserId: options.botUserId.length > 0 ? options.botUserId : undefined,
+      }) === 'assistant';
 
-    const isOurWebhook = hasWebhookId && (registeredPersonalityId !== null || suffixMatches);
+    const isOurWebhook =
+      hasWebhookId && (registeredPersonalityId !== null || isOurApplicationWebhook);
     const isOurDmResponse = isPrimaryBot && registeredPersonalityId !== null;
     const isOurRelayEcho = isPrimaryBot && registeredPersonalityId === null;
 
@@ -435,8 +441,7 @@ export class DiscordChannelFetcher {
       msg.member?.displayName ?? msg.author.globalName ?? msg.author.username ?? 'Unknown';
     const { isOurMessage, isOurAssistant, registeredPersonalityId } = await this.classifyAuthorship(
       msg,
-      options,
-      authorName
+      options
     );
     const role = isOurAssistant ? MessageRole.Assistant : MessageRole.User;
 

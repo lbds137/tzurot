@@ -99,8 +99,8 @@ export class DiagnosticCollector {
       triggerMessageId: options.triggerMessageId,
       personalityId: options.personalityId,
       personalityName: options.personalityName,
-      // Stored only when resolved (null collapses to undefined for optional meta field)
-      personalityOwnerDiscordId: options.personalityOwnerDiscordId ?? undefined,
+      // Recorded explicitly as null when owner lookup was unavailable
+      personalityOwnerDiscordId: options.personalityOwnerDiscordId ?? null,
       userId: options.userId,
       guildId: options.guildId,
       channelId: options.channelId,

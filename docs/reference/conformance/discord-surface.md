@@ -1217,8 +1217,9 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/CrossChannelHistoryFetcher.ts | type | 5 |
 | services/bot-client/src/services/DMCacheWarmer.ts | createDM | 1 |
 | services/bot-client/src/services/DMCacheWarmer.ts | id | 3 |
-| services/bot-client/src/services/DiscordChannelFetcher.ts | author | 11 |
-| services/bot-client/src/services/DiscordChannelFetcher.ts | bot | 2 |
+| services/bot-client/src/services/DiscordChannelFetcher.ts | applicationId | 1 |
+| services/bot-client/src/services/DiscordChannelFetcher.ts | author | 12 |
+| services/bot-client/src/services/DiscordChannelFetcher.ts | bot | 3 |
 | services/bot-client/src/services/DiscordChannelFetcher.ts | channelId | 1 |
 | services/bot-client/src/services/DiscordChannelFetcher.ts | client | 1 |
 | services/bot-client/src/services/DiscordChannelFetcher.ts | content | 2 |
@@ -1234,7 +1235,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/DiscordChannelFetcher.ts | messages | 1 |
 | services/bot-client/src/services/DiscordChannelFetcher.ts | reference | 1 |
 | services/bot-client/src/services/DiscordChannelFetcher.ts | username | 3 |
-| services/bot-client/src/services/DiscordChannelFetcher.ts | webhookId | 3 |
+| services/bot-client/src/services/DiscordChannelFetcher.ts | webhookId | 4 |
 | services/bot-client/src/services/DiscordResponseSender.ts | id | 4 |
 | services/bot-client/src/services/DiscordResponseSender.ts | recipientId | 1 |
 | services/bot-client/src/services/DiscordResponseSender.ts | send | 1 |
@@ -3278,4 +3279,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3208 entries across 7370 sites.
+Total: 3209 entries across 7374 sites.

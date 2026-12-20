@@ -81,9 +81,11 @@ export interface DiagnosticMeta {
    *  character internals (system prompt, memory previews) for non-owners.
    *  Stored as Discord snowflake (matching `userId` field semantics) so
    *  bot-client can compare directly against `interaction.user.id` without a
-   *  Discord-ID-to-internal-UUID lookup. Optional for backward compatibility
-   *  with logs written before PR #898. */
-  personalityOwnerDiscordId?: string;
+   *  Discord-ID-to-internal-UUID lookup. `null` indicates owner lookup was
+   *  unavailable at write time; `/inspect` fails closed by redacting character
+   *  internals for non-bot-owner viewers whenever this field is missing or
+   *  `null`. */
+  personalityOwnerDiscordId?: string | null;
   /** Discord user ID */
   userId: string;
   /** Discord guild ID (null for DMs) */
