@@ -1206,7 +1206,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/ConversationPersistence.ts | createdAt | 1 |
 | services/bot-client/src/services/ConversationPersistence.ts | embeds | 1 |
 | services/bot-client/src/services/ConversationPersistence.ts | guild | 2 |
-| services/bot-client/src/services/ConversationPersistence.ts | id | 7 |
+| services/bot-client/src/services/ConversationPersistence.ts | id | 9 |
 | services/bot-client/src/services/CrossChannelHistoryFetcher.ts | cache | 1 |
 | services/bot-client/src/services/CrossChannelHistoryFetcher.ts | channels | 1 |
 | services/bot-client/src/services/CrossChannelHistoryFetcher.ts | guild | 3 |
@@ -1375,23 +1375,26 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/channelFetcher/messageTypeFilters.ts | messageId | 1 |
 | services/bot-client/src/services/channelFetcher/messageTypeFilters.ts | reference | 1 |
 | services/bot-client/src/services/channelFetcher/messageTypeFilters.ts | type | 2 |
-| services/bot-client/src/services/character/PersonalityChatManager.ts | author | 5 |
+| services/bot-client/src/services/character/PersonalityChatManager.ts | author | 6 |
 | services/bot-client/src/services/character/PersonalityChatManager.ts | channel | 5 |
 | services/bot-client/src/services/character/PersonalityChatManager.ts | client | 2 |
 | services/bot-client/src/services/character/PersonalityChatManager.ts | guildId | 1 |
-| services/bot-client/src/services/character/PersonalityChatManager.ts | id | 10 |
+| services/bot-client/src/services/character/PersonalityChatManager.ts | id | 11 |
 | services/bot-client/src/services/character/PersonalityChatManager.ts | type | 1 |
 | services/bot-client/src/services/character/PersonalityChatManager.ts | user | 2 |
 | services/bot-client/src/services/character/characterTurn.ts | client | 4 |
-| services/bot-client/src/services/character/characterTurn.ts | createdAt | 2 |
+| services/bot-client/src/services/character/characterTurn.ts | createdAt | 1 |
 | services/bot-client/src/services/character/characterTurn.ts | deferred | 1 |
 | services/bot-client/src/services/character/characterTurn.ts | displayName | 2 |
 | services/bot-client/src/services/character/characterTurn.ts | escapeMarkdown | 1 |
 | services/bot-client/src/services/character/characterTurn.ts | guild | 2 |
-| services/bot-client/src/services/character/characterTurn.ts | id | 11 |
+| services/bot-client/src/services/character/characterTurn.ts | id | 8 |
 | services/bot-client/src/services/character/characterTurn.ts | replied | 1 |
-| services/bot-client/src/services/character/characterTurn.ts | send | 4 |
+| services/bot-client/src/services/character/characterTurn.ts | send | 3 |
 | services/bot-client/src/services/character/characterTurn.ts | user | 3 |
+| services/bot-client/src/services/character/characterTurnUserEcho.ts | createdAt | 1 |
+| services/bot-client/src/services/character/characterTurnUserEcho.ts | id | 4 |
+| services/bot-client/src/services/character/characterTurnUserEcho.ts | send | 1 |
 | services/bot-client/src/services/character/chimeInTag.ts | components | 1 |
 | services/bot-client/src/services/character/chimeInTag.ts | content | 1 |
 | services/bot-client/src/services/character/chimeInTag.ts | embeds | 1 |
@@ -3275,4 +3278,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3205 entries across 7365 sites.
+Total: 3208 entries across 7370 sites.

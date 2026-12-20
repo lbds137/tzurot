@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3205,
-    "sites": 7365
+    "entries": 3208,
+    "sites": 7370
   },
   "entries": [
     {
@@ -7160,7 +7160,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/ConversationPersistence.ts",
       "symbol": "id",
-      "count": 7
+      "count": 9
     },
     {
       "category": "client-methods",
@@ -8174,7 +8174,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/character/PersonalityChatManager.ts",
       "symbol": "author",
-      "count": 5
+      "count": 6
     },
     {
       "category": "client-methods",
@@ -8198,7 +8198,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/character/PersonalityChatManager.ts",
       "symbol": "id",
-      "count": 10
+      "count": 11
     },
     {
       "category": "client-methods",
@@ -8222,7 +8222,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/character/characterTurn.ts",
       "symbol": "createdAt",
-      "count": 2
+      "count": 1
     },
     {
       "category": "client-methods",
@@ -8252,7 +8252,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/character/characterTurn.ts",
       "symbol": "id",
-      "count": 11
+      "count": 8
     },
     {
       "category": "client-methods",
@@ -8264,13 +8264,31 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/character/characterTurn.ts",
       "symbol": "send",
-      "count": 4
+      "count": 3
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/services/character/characterTurn.ts",
       "symbol": "user",
       "count": 3
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/character/characterTurnUserEcho.ts",
+      "symbol": "createdAt",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/character/characterTurnUserEcho.ts",
+      "symbol": "id",
+      "count": 4
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/character/characterTurnUserEcho.ts",
+      "symbol": "send",
+      "count": 1
     },
     {
       "category": "client-methods",
