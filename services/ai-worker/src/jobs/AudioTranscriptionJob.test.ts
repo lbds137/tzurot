@@ -30,6 +30,7 @@ vi.mock('../utils/retry.js', async importOriginal => {
 import { transcribeAudio } from '../services/multimodal/AudioProcessor.js';
 import { withRetry, RetryError } from '../utils/retry.js';
 import { MAX_QUEUE_AGE_MS } from '../utils/jobAgeGate.js';
+import { AttachmentTooLargeError, MAX_ATTACHMENT_BYTES } from '../utils/attachmentFetch.js';
 
 // Get mocked functions
 const mockTranscribeAudio = vi.mocked(transcribeAudio);
@@ -200,6 +201,44 @@ describe('AudioTranscriptionJob', () => {
       expect(shouldRetry(new UnsupportedAudioFormatError('Audio format not recognised'))).toBe(
         false
       );
+      expect(
+        shouldRetry(new AttachmentTooLargeError(MAX_ATTACHMENT_BYTES + 1, MAX_ATTACHMENT_BYTES))
+      ).toBe(false);
+    });
+
+    it('fails fast on AttachmentTooLargeError without retrying (1 attempt)', async () => {
+      const { withRetry: realWithRetry } =
+        await vi.importActual<typeof import('../utils/retry.js')>('../utils/retry.js');
+      mockWithRetry.mockImplementationOnce(realWithRetry);
+      mockTranscribeAudio.mockRejectedValue(
+        new AttachmentTooLargeError(MAX_ATTACHMENT_BYTES + 1, MAX_ATTACHMENT_BYTES)
+      );
+
+      const jobData: AudioTranscriptionJobData = {
+        requestId: 'test-req-too-large',
+        jobType: JobType.AudioTranscription,
+        attachment: {
+          url: 'https://cdn.discordapp.com/oversized.ogg',
+          name: 'oversized.ogg',
+          contentType: CONTENT_TYPES.AUDIO_OGG,
+          size: 2048,
+        },
+        context: { userId: 'user-123', channelId: 'channel-456' },
+        responseDestination: { type: 'discord', channelId: 'channel-456' },
+      };
+      const job = { id: 'audio-too-large', data: jobData } as Job<AudioTranscriptionJobData>;
+
+      vi.useFakeTimers();
+      try {
+        const promise = processAudioTranscriptionJob(job, { provider: 'voice-engine' });
+        await vi.runAllTimersAsync();
+        const result = await promise;
+
+        expect(result.success).toBe(false);
+        expect(mockTranscribeAudio).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('tags failureReason="timeout" when the root cause is a TimeoutError', async () => {

@@ -263,31 +263,33 @@ export function splitMessage(
   }
 
   const codeBlockRegex = /```[\s\S]*?```/g;
-  const codeBlocks = content.match(codeBlockRegex) ?? [];
-
-  // No code blocks - use simple natural boundary splitting
-  if (codeBlocks.length === 0) {
+  if (!codeBlockRegex.test(content)) {
     return splitAtNaturalBoundaries(content, maxLength, decorateForcedSplits);
   }
+  codeBlockRegex.lastIndex = 0;
 
-  // Replace code blocks with placeholders to protect them during splitting
-  let processedContent = content;
-  const placeholders: string[] = [];
+  // Choose a placeholder prefix absent from the input so literal text cannot collide.
+  let placeholderPrefix = '__CODE_BLOCK_';
+  while (content.includes(placeholderPrefix)) {
+    placeholderPrefix += '_';
+  }
 
-  codeBlocks.forEach((block, index) => {
-    const placeholder = `__CODE_BLOCK_${index}__`;
-    placeholders.push(placeholder);
-    processedContent = processedContent.replace(block, placeholder);
+  // Replace code blocks with placeholders in a single pass to protect them during splitting.
+  const codeBlocks: string[] = [];
+  const processedContent = content.replace(codeBlockRegex, block => {
+    const index = codeBlocks.length;
+    codeBlocks.push(block);
+    return `${placeholderPrefix}${index}__`;
   });
 
   // Split the content with placeholders
   const chunks = splitAtNaturalBoundaries(processedContent, maxLength, decorateForcedSplits);
 
-  // Restore code blocks
+  // Restore code blocks using a function replacement to preserve `$` sequences literally.
   const restoredChunks = chunks.map(chunk => {
     let restoredChunk = chunk;
     codeBlocks.forEach((block, index) => {
-      restoredChunk = restoredChunk.replace(`__CODE_BLOCK_${index}__`, block);
+      restoredChunk = restoredChunk.replace(`${placeholderPrefix}${index}__`, () => block);
     });
     return restoredChunk;
   });

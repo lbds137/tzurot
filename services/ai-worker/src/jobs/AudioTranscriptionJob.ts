@@ -27,24 +27,30 @@ import { transcribeAudio } from '../services/multimodal/AudioProcessor.js';
 import { isDeterministicSttRejection } from '../services/multimodal/sttRejection.js';
 import { withRetry, RetryError } from '../utils/retry.js';
 import { checkQueueAge } from '../utils/jobAgeGate.js';
+import { AttachmentTooLargeError } from '../utils/attachmentFetch.js';
 
 const logger = createLogger('AudioTranscriptionJob');
 
 /**
- * Outer-retry eligibility for the transcription job. Four classes fast-fail —
+ * Outer-retry eligibility for the transcription job. Five classes fast-fail —
  * re-running them just wastes time on a guaranteed-identical failure, and re-grinding
  * a timeout would blow the (now larger) budget up to 3×:
  *   - config errors ("No STT provider available") — no provider appears on retry
  *   - timeouts — audio too slow for the budget; a retry hits the same wall
  *   - too-long — a deterministic over-the-cap rejection
  *   - unsupported format — undecodable bytes; a retry decodes the same bytes
+ *   - oversized attachment — exceeds the download byte cap; a retry fetches the same size
  * Everything else (transient network / 5xx) stays retryable.
  */
 function isRetryableTranscriptionError(err: unknown): boolean {
   if (err instanceof Error && err.message.startsWith('No STT provider available')) {
     return false;
   }
-  if (isTimeoutError(err) || isDeterministicSttRejection(err)) {
+  if (
+    isTimeoutError(err) ||
+    isDeterministicSttRejection(err) ||
+    err instanceof AttachmentTooLargeError
+  ) {
     return false;
   }
   return true;

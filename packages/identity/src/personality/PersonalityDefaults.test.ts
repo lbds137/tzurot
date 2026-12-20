@@ -114,6 +114,12 @@ describe('PersonalityDefaults', () => {
         expect(result).toBe('A: TestBot B: TestBot');
       }
     );
+
+    it('preserves literal $ replacement sequences in personalityName', () => {
+      const name = "Cash $$ $& $` $'";
+      const result = replacePlaceholders('Prefix {assistant} suffix {{char}} end', name);
+      expect(result).toBe(`Prefix ${name} suffix ${name} end`);
+    });
   });
 
   describe('deriveAvatarUrl', () => {

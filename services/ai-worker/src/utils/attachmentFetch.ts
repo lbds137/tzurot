@@ -235,6 +235,79 @@ export interface FetchAttachmentBytesOptions {
   assertContentTypePrefix?: string;
 }
 
+async function cancelBodySafely(body: Response['body']): Promise<void> {
+  if (body !== null && body !== undefined && typeof body.cancel === 'function') {
+    await body.cancel().catch(() => undefined);
+  }
+}
+
+async function readStreamWithLimit(
+  stream: ReadableStream<Uint8Array>,
+  maxBytes: number,
+  controller?: AbortController
+): Promise<Buffer> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        controller?.abort();
+        throw new AttachmentTooLargeError(totalBytes, maxBytes);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  return Buffer.concat(chunks, totalBytes);
+}
+
+/**
+ * Read a fetch response body up to a streaming byte cap.
+ *
+ * Checks Content-Length first (canceling the stream when the declared size
+ * exceeds the cap), then reads chunks incrementally and cancels/aborts as soon
+ * as cumulative bytes exceed `maxBytes`. Falls back to `arrayBuffer()` only
+ * when `response.body` is absent.
+ */
+export async function readResponseBodyWithLimit(
+  response: Response,
+  maxBytes: number,
+  controller?: AbortController
+): Promise<Buffer> {
+  const contentLength = response.headers?.get('content-length') ?? null;
+  if (contentLength !== null) {
+    const declaredSize = Number.parseInt(contentLength, 10);
+    if (Number.isFinite(declaredSize) && declaredSize > maxBytes) {
+      await cancelBodySafely(response.body);
+      throw new AttachmentTooLargeError(declaredSize, maxBytes);
+    }
+  }
+
+  if (
+    response.body !== null &&
+    response.body !== undefined &&
+    typeof response.body.getReader === 'function'
+  ) {
+    return readStreamWithLimit(response.body as ReadableStream<Uint8Array>, maxBytes, controller);
+  }
+
+  const buffer = Buffer.from(await response.arrayBuffer());
+  if (buffer.byteLength > maxBytes) {
+    throw new AttachmentTooLargeError(buffer.byteLength, maxBytes);
+  }
+  return buffer;
+}
+
 /**
  * Fetch an attachment's bytes from a validated URL, enforcing a size cap.
  *
@@ -281,21 +354,7 @@ export async function fetchAttachmentBytes(
       }
     }
 
-    const contentLength = response.headers.get('content-length');
-    if (contentLength !== null) {
-      const declaredSize = Number.parseInt(contentLength, 10);
-      if (Number.isFinite(declaredSize) && declaredSize > maxBytes) {
-        throw new AttachmentTooLargeError(declaredSize, maxBytes);
-      }
-    }
-
-    const arrayBuffer = await response.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-    // Guard against servers that lied about Content-Length (or omitted it entirely).
-    if (buffer.byteLength > maxBytes) {
-      throw new AttachmentTooLargeError(buffer.byteLength, maxBytes);
-    }
-    return buffer;
+    return await readResponseBodyWithLimit(response, maxBytes, controller);
   } finally {
     clearTimeout(timer);
   }
