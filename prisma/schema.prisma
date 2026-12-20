@@ -1131,8 +1131,11 @@ model MemoryFact {
   /// Null while the fact is current; populated when a newer fact supersedes it
   /// or /memory forget terminates it (state machine — never reverts).
   supersededAt   DateTime? @map("superseded_at")
-  /// The superseding fact's id; null for current facts AND for terminal
-  /// /memory forget removals (forgotten=true marks those).
+  /// The superseding fact's id; null for current facts, terminal
+  /// `/memory forget` removals (`forgotten = true`), and superseded rows whose
+  /// superseding observed fact was replaced by a reworded fact during an
+  /// explicit `forceReextract` (`superseded_at` stays set; re-asserted
+  /// identical fact ids retain their pointer).
   supersededById String?   @map("superseded_by_id") @db.Uuid
   /// Terminal user-initiated removal (distinct from supersession-by-newer-fact);
   /// forgotten facts never re-enter retrieval or supersession context.

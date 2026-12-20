@@ -634,6 +634,84 @@ describe('FactExtractionService (component, PGLite)', () => {
     expect(histAfter?.supersededAt).not.toBeNull();
   });
 
+  it('forceReextract keeps superseded_by_id intact when the new pass re-asserts the same fact statement', async () => {
+    // Earlier fact superseded by ep's pass-1 fact.
+    const oldEmb = await factStore.embedStatement('The user lives in Boston');
+    const bostonId = await factStore.writeFactWithSupersessions(
+      {
+        personalityId: PERSONALITY,
+        personaId: PERSONA,
+        statement: 'The user lives in Boston',
+        entityTags: ['user', 'location'],
+        salience: 0.7,
+        isFiction: false,
+        sourceMemoryIds: ['00000000-0000-4000-8000-000000000008'],
+        extractionJobId: 'seed-boston',
+        validFrom: new Date('2026-01-01T00:00:00.000Z'),
+      },
+      [],
+      oldEmb
+    );
+
+    const ep = await seedEpisode('{user}: I moved to Seattle\n{assistant}: Welcome!');
+    const invoker = vi
+      .fn()
+      .mockResolvedValueOnce({
+        content: JSON.stringify({
+          facts: [
+            {
+              statement: 'The user lives in Seattle',
+              entityTags: ['user', 'location'],
+              salience: 0.8,
+              supersedesIndex: 0,
+            },
+          ],
+        }),
+        tokensIn: 10,
+        tokensOut: 5,
+        provider: AIProvider.OpenRouter,
+        model: 'z-ai/glm-5.2',
+      })
+      .mockResolvedValueOnce({
+        // Pass 2 re-asserts the exact same statement ("The user lives in Seattle").
+        content: JSON.stringify({
+          facts: [
+            {
+              statement: 'The user lives in Seattle',
+              entityTags: ['user', 'location'],
+              salience: 0.9,
+              supersedesIndex: null,
+            },
+          ],
+        }),
+        tokensIn: 10,
+        tokensOut: 5,
+        provider: AIProvider.OpenRouter,
+        model: 'z-ai/glm-5.2',
+      });
+    const service = new FactExtractionService(prisma, factStore, makeBudget(), invoker);
+
+    await service.processBatch(makeJob([ep]));
+    const seattle = await prisma.memoryFact.findFirst({
+      where: { personalityId: PERSONALITY, statement: 'The user lives in Seattle' },
+    });
+    if (seattle === null) {
+      throw new Error('Expected pass-1 Seattle fact');
+    }
+    const bostonAfterPass1 = await prisma.memoryFact.findUnique({ where: { id: bostonId } });
+    expect(bostonAfterPass1?.supersededById).toBe(seattle.id);
+
+    // forceReextract re-asserting the identical statement updates it in place
+    // without deleting it, so Boston's superseded_by_id chain stays intact.
+    const written = await service.processBatch(makeJob([ep], { forceReextract: true }));
+    expect(written).toBe(1);
+    const bostonAfterPass2 = await prisma.memoryFact.findUnique({ where: { id: bostonId } });
+    expect(bostonAfterPass2?.supersededById).toBe(seattle.id);
+    expect(bostonAfterPass2?.supersededAt).not.toBeNull();
+    const seattleAfterPass2 = await prisma.memoryFact.findUnique({ where: { id: seattle.id } });
+    expect(seattleAfterPass2?.salience).toBeCloseTo(0.9);
+  });
+
   it('concurrent partial claim rolls back cleanly (throws ConcurrentExtractionConflictError, writes no facts)', async () => {
     const ep1 = await seedEpisode('{user}: first episode\n{assistant}: ok');
     const ep2 = await seedEpisode('{user}: second episode\n{assistant}: ok');
