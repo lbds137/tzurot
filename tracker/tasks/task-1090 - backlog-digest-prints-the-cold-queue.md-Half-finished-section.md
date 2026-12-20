@@ -1,13 +1,15 @@
 ---
 id: TASK-1090
-title: 'backlog:digest prints the cold/queue.md Half-finished section'
-status: To Do
-assignee: []
-created_date: '2026-09-24 21:13'
+title: backlog:digest prints the cold/queue.md Half-finished section
+status: In Progress
+assignee:
+  - tzurot-b
+created_date: '2026-09-24T21:13:00Z'
+updated_date: '2026-12-20T00:11:26Z'
 labels:
-  - 'area:tooling'
-  - 'size:S'
-  - 'state:ready'
+  - area:tooling
+  - size:S
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 1083000
