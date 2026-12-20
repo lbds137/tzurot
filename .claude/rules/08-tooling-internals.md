@@ -1,6 +1,11 @@
 ---
 paths:
   - 'packages/tooling/**'
+  - 'packages/*/stryker.config.mjs'
+  - 'packages/*/stryker-logger-ignorer.mjs'
+  - '.jscpd.json'
+  - 'knip.json'
+  - '.dependency-cruiser.cjs'
   - '.claude/**'
   - '.husky/**'
   - '.github/**'
@@ -27,17 +32,21 @@ package; `pnpm ops mutation:check --summary` is the CI gate;
 `pnpm ops mutation:update-baseline` is the only sanctioned refresh and needs a
 fresh LOCAL report for EVERY tracked package. Tracked set: `MUTATED_PACKAGES`
 (`packages/tooling/src/test/mutation-check.ts`). On a genuine score drop,
-close the test gaps — never hand-edit the baseline. `ignoreStatic` stays OFF.
-Services are not per-PR viable (30-70min); don't re-attempt without new data.
-Adding a package: 4-step checklist in
+close the test gaps — never hand-edit the baseline. Measurement-basis refreshes
+(tool/impl bump, package onboarding) state per-package deltas in the PR.
+`ignoreStatic` stays OFF. Services are not per-PR viable (30-70min); don't
+re-attempt without new data. Adding a package: 4-step checklist in
 `packages/tooling/src/test/mutation-check.WHY.md` § Onboarding.
 
 ## Test Audits
 
 `pnpm ops test:audit` is the coverage ratchet (CI); `--update` is the only
-sanctioned baseline refresh (run after closing coverage gaps). Bump
-`TEST_AUDIT_IMPL_VERSION` (`packages/tooling/src/test/audit-version.ts`)
-whenever measurement-affecting logic changes.
+sanctioned baseline refresh, run only after closing coverage gaps behind a
+genuine drop or for a measurement-basis change (tool/impl bump, package
+onboarding, or a `TEST_AUDIT_IMPL_VERSION` bump in
+`packages/tooling/src/test/audit-version.ts`), with per-package deltas stated in
+the PR. Bump `TEST_AUDIT_IMPL_VERSION` whenever measurement-affecting logic
+changes.
 
 ## CPD (Duplication Ratchet)
 
