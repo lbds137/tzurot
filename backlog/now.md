@@ -14,16 +14,16 @@ _Recently resolved items move to the GitHub release notes at ship time — this 
 
 ---
 
-### 🚢 Next Release — beta.261 (theme: stream watchdog + memory follow-through)
+### 🚢 Next Release — beta.262 (theme: stream watchdog + memory follow-through)
 
-_beta.260 shipped 2026-12-18 00:57 UTC (PR 2954, merge approved by Lila in-pane; release notes: GitHub Release v3.0.0-beta.260). Cut diverged from the prior plan's watchdog waiting-on: it fired on Deck's ruling (1781 green → cut, to unblock the outage re-run); the watchdog's beta.259 log week completes ~12-21 regardless._
+_beta.261 shipped 2026-12-20 15:39 UTC (PR 2981; 24 PRs, 11 runtime; 2 migrations applied to dev + prod; GitHub Release v3.0.0-beta.261). Cut fired when both release backstops tripped._
 
 - **In already**: (empty — cut just shipped)
-- **Waiting on**: TASK-1760 release 2 (stream watchdog cut-on) once the beta.259/260 prod stream-log week completes (~12-21, owner ruling 2) · TASK-1782 owner decision (extraction overshoot warn-log + salience trim; the warn-log is the ready part, the trim is hers).
-- **Explicitly NOT in**: TASK-1356 (BYOK rotation redesign: design first, security-critical) · TASK-1347/1174 (design- or ops-sized).
-- **Cut when**: the waiting-on list empties, or a backstop fires (~10 runtime PRs / ~250 files; `pnpm ops release:range`). Release PR merge needs Lila's explicit yes.
-- **Deploy notes**: no migrations in beta.260; the outage re-run is in flight — 29 windows enqueued ~01:1xZ 12-18 (99 uncovered episodes at dry-run), watcher reads 29 uncovered and falling. Restoration counts land in the release follow-through.
-- **After**: resume the 12-06 triage queue (TASK-1694..1696, 1698..1700, owner tasks 1704/1705); TASK-880 stays a watch on the next z.ai timeout.
+- **Waiting on**: `TASK-1760` release 2 (stream watchdog cut-on once the beta.259/260 prod stream-log week completes ~12-21, owner ruling 2) · `TASK-1782` owner decision (extraction overshoot warn-log + salience trim; warn-log is ready, trim is owner's) · `TASK-1788` post-deploy prod duplicate re-count & cleanup decision (unblocked now that `#2964` is live).
+- **Explicitly NOT in**: `TASK-1356` (BYOK rotation redesign: design first, security-critical) · `TASK-1347`/`1174` (design- or ops-sized).
+- **Cut when**: the waiting-on list empties, or a backstop fires (~10 runtime PRs / ~250 files; `pnpm ops release:range`). Release PR merge needs owner's explicit yes.
+- **Deploy notes**: both `beta.261` migrations (`20261218193030_participant_timezone_nullable`, `20261219233518_add_memory_facts_extracted_at`) live on dev + prod (143/143 up to date; 0 prod digests written during deploy window). `beta.261` smoke + watch live in `CURRENT.md`.
+- **After (`vNext+1` sketch)**: 12-06 triage queue (`TASK-1694..1696`, `1698..1700`, owner tasks `1704`/`1705`) · `TASK-1644` Fable waves PR-7..10 (`2026-12-20 → 2027-01-03`) · `TASK-880` watch on the next z.ai timeout.
 
 ### 🎯 Current Focus (max 3)
 

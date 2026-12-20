@@ -1,13 +1,13 @@
 # Current
 
-> **NEXT (2026-12-20)**: Preparing **v3.0.0-beta.261** cut (`develop` frozen; 24 PRs, 11 runtime, 257 files). Migrations owed before prod merge: dev `db:migrate` for `20261219233518_add_memory_facts_extracted_at` (`TASK-1787`, `#2964`), then prod `release:premigrate` for both `20261218193030_participant_timezone_nullable` (`TASK-1686`) and `20261219233518_add_memory_facts_extracted_at` (`TASK-1787`). Keep `TASK-1788` untouched until `beta.261` is live in prod, then re-count incl. `superseded_by_id = id` and ask Lila via `ask_question`. Moved to `beta.262`: `TASK-1760` r2 + `TASK-1782`. Waiting on Lila: `TASK-1400` blind packet; `beta.261` migrations + merge approval; smoke items below.
+> **NEXT (2026-12-20)**: **v3.0.0-beta.261 SHIPPED** (15:39 UTC, PR 2981; 143/143 migrations up to date on dev + prod; 0 prod digests in deploy window). Next up for `beta.262`: re-count `TASK-1788` prod duplicate facts (incl. `superseded_by_id = id`) now that `#2964` is live and ask owner via `ask_question`; `TASK-1760` r2 once beta.259/260 stream-log week completes (~12-21); `TASK-1782`; `TASK-1644` Fable waves (12-20→01-03); 12-06 triage queue (`1694..1696`, `1698..1700`). Waiting on owner: `TASK-1400` blind packet; `beta.261` smoke items below.
 
-> **Version**: v3.0.0-beta.260 — "extraction fact cap + semver override" — SHIPPED 2026-12-18 00:57 UTC (PR 2954; 6 PRs, 5 runtime; no prisma migration). Earlier versions: the git tags.
+> **Version**: v3.0.0-beta.261 — "participant timezones + extraction idempotency" — SHIPPED 2026-12-20 15:39 UTC (PR 2981; 24 PRs, 11 runtime; 2 migrations). Earlier versions: the git tags.
 
-## 🧪 beta.261 smoke + watch (cutting 2026-12-20)
+## 🧪 beta.261 smoke + watch (shipped 2026-12-20 15:39 UTC, PR 2981)
 
 - **(needs-smoke, owner, prod post-deploy) Participant timezones & `/settings timezone` wording (#2960, #2961, TASK-1686):** run `/settings timezone view` (untouched/former-default accounts render "not set — times are shown in UTC") and `/settings timezone set` (reply includes the shared-channel visibility note), then `/inspect` one reply to confirm participant timezone renders in prompt user info. Confidence: medium (unit/component tests pin routes, copy, and prompt injection; live Discord + prod backfill unrun). Status: not run.
-- **(watch, agent-checkable) Extraction idempotency & runtime fixes (#2964, #2969, #2971, #2972, #2977):** after prod deploy, confirm new fact extractions stamp `memories.facts_extracted_at` without `ConcurrentExtractionConflictError` spikes, then re-count `TASK-1788` duplicates; monitor ai-worker/api-gateway/bot-client logs for `#2969` (OpenRouter 200-error-body surfacing), `#2971` (incognito anonymous row exclusion), `#2972` (glm-5.3-flash pin drop), and `#2977` (personality cache invalidation).
+- **(watch, agent-checkable) Extraction idempotency & runtime fixes (#2964, #2969, #2971, #2972, #2977):** after prod deploy (0 prod digests written in 15:30Z→deploy window, none need regen), confirm new fact extractions stamp `memories.facts_extracted_at` without `ConcurrentExtractionConflictError` spikes, then re-count `TASK-1788` duplicates; monitor ai-worker/api-gateway/bot-client logs for `#2969` (OpenRouter 200-error-body surfacing), `#2971` (incognito anonymous row exclusion), `#2972` (glm-5.3-flash pin drop), and `#2977` (personality cache invalidation).
 
 ## 🧪 beta.260 watch (shipped 2026-12-18 00:57 UTC, PR 2954)
 
