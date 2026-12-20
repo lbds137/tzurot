@@ -59,7 +59,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 1
+          # A release review diffs the merge commit against its first parent.
+          fetch-depth: ${{ github.event.pull_request.base.ref == 'main' && 2 || 1 }}
 
       # The no-post verification below filters comments to ones created after
       # this instant, so a comment from a previous push's review can't satisfy
@@ -106,7 +107,7 @@ jobs:
           if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
-          command -v bwrap
+          command -v bwrap && command -v socat
 
       # The reviewer works from files inside the checkout only.
       - name: Drop links that leave the checkout
@@ -116,6 +117,7 @@ jobs:
           # Judge every link before removing any: a removal changes where other links lead.
           while IFS= read -r -d '' link; do
             case "$(readlink -m -- "$link")" in
+              "$root"/.git | "$root"/.git/*) leaving+=("$link") ;;
               "$root"/*) ;;
               *) leaving+=("$link") ;;
             esac
@@ -128,7 +130,7 @@ jobs:
       # The reviewer reads the pull request through files. discussion.md holds the title and
       # body, plus comments by the repo's owner, members and bots; diff.patch holds the diff.
       # A release PR (base main) can exceed GitHub's diff size limit, so its diff comes from
-      # git, with files.txt listing what changed.
+      # git, with files.txt listing what changed and diff-index.txt the line of each file in the patch.
       - name: Collect the files the reviewer reads
         env:
           GH_TOKEN: ${{ github.token }}
@@ -149,9 +151,9 @@ jobs:
           if [ "$BASE" = main ]; then
             # HEAD is the pull request merged into main, so its first parent is the main it
             # merged into and this is exactly what the PR changes, even if main has moved since.
-            git fetch --quiet --depth=2 origin "$GITHUB_SHA"
             git diff --name-status 'HEAD^1' HEAD > .review-context/files.txt
             git diff 'HEAD^1' HEAD > .review-context/diff.patch
+            grep -an '^diff --git ' .review-context/diff.patch > .review-context/diff-index.txt || true
           else
             gh pr diff "$PR" --repo "$REPO" > .review-context/diff.patch || {
               echo "::error::The diff could not be fetched (an API error, or the PR is over GitHub's diff size limit). Re-run the job; if it is too large, review and merge it by hand."
@@ -343,9 +345,11 @@ jobs:
                the version in the PR title/notes.
             4. Think about cross-PR seams: places where two constituent changes
                could interact badly even though each reviewed clean alone. Read
-               targeted diffs of specific files (search
-               `.review-context/diff.patch` for their `diff --git` headers) only
-               where you suspect a seam.
+               targeted diffs of specific files only where you suspect a seam.
+               `.review-context/diff-index.txt` lists each file's `diff --git`
+               header in `.review-context/diff.patch` as `LINE:header`: read the
+               index, then read the patch with offset set to that file's line and
+               limit set to the distance to the next entry's line.
             5. Look for anything that shouldn't ship to production: leftover
                debug instrumentation, temporary scaffolding, TODO markers in
                changed files, anything secret-shaped.
@@ -402,9 +406,11 @@ jobs:
                the version in the PR title/notes.
             4. Think about cross-PR seams: places where two constituent changes
                could interact badly even though each reviewed clean alone. Read
-               targeted diffs of specific files (search
-               `.review-context/diff.patch` for their `diff --git` headers) only
-               where you suspect a seam.
+               targeted diffs of specific files only where you suspect a seam.
+               `.review-context/diff-index.txt` lists each file's `diff --git`
+               header in `.review-context/diff.patch` as `LINE:header`: read the
+               index, then read the patch with offset set to that file's line and
+               limit set to the distance to the next entry's line.
             5. Look for anything that shouldn't ship to production: leftover
                debug instrumentation, temporary scaffolding, TODO markers in
                changed files, anything secret-shaped.
