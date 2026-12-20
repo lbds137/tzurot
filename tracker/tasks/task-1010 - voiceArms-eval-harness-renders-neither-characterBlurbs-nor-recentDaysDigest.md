@@ -1,13 +1,15 @@
 ---
 id: TASK-1010
 title: voiceArms eval harness renders neither characterBlurbs nor recentDaysDigest
-status: To Do
-assignee: []
-created_date: '2026-09-18 03:17'
+status: In Progress
+assignee:
+  - '@tzurot'
+created_date: '2026-09-18T03:17:00Z'
+updated_date: '2026-12-20T05:34:38Z'
 labels:
-  - 'area:ai-worker'
-  - 'size:S'
-  - 'state:ready'
+  - area:ai-worker
+  - size:S
+  - state:ready
 dependencies: []
 priority: low
 ordinal: 1006000
