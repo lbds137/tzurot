@@ -42,8 +42,8 @@ re-attempt without new data. Adding a package: 4-step checklist in
 
 `pnpm ops test:audit` is the coverage ratchet (CI); `--update` is the only
 sanctioned baseline refresh, run only after closing coverage gaps behind a
-genuine drop or for a measurement-basis change (tool/impl bump, package
-onboarding, or a `TEST_AUDIT_IMPL_VERSION` bump in
+genuine drop or for a measurement-basis change (tool bump, package onboarding,
+or a `TEST_AUDIT_IMPL_VERSION` bump in
 `packages/tooling/src/test/audit-version.ts`), with per-package deltas stated in
 the PR. Bump `TEST_AUDIT_IMPL_VERSION` whenever measurement-affecting logic
 changes.

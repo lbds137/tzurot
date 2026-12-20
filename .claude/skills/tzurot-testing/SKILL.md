@@ -1,7 +1,7 @@
 ---
 name: tzurot-testing
 description: 'Testing procedures. Invoke with /tzurot-testing for test execution, coverage audits, and debugging test failures.'
-lastUpdated: '2026-12-06'
+lastUpdated: '2026-12-20'
 ---
 
 # Testing Procedures
@@ -19,11 +19,12 @@ pnpm test
 # Run specific service
 pnpm --filter @tzurot/ai-worker test
 
-# Run specific file — verified on both `test` script shapes (probe below); never
-# `test -- <file>`: pnpm forwards the literal `--` and vitest drops everything
-# after it, so the WHOLE package suite runs (measured on common-types and
-# tooling); a value-less flag such as `-u` goes AFTER the file or it swallows
-# the path
+# Run specific file (or with flags) — verified on both `test` script shapes
+# (probe below); never `test -- <args>`: pnpm forwards the literal `--` and
+# vitest drops BOTH flags (e.g. `--maxWorkers=1`) and `<file>` paths after it,
+# so the WHOLE package suite runs uncapped; `--maxWorkers=1` works in the same
+# no-`--` form (`pnpm --filter @tzurot/<pkg> test --run --maxWorkers=1 [file]`);
+# a value-less flag such as `-u` goes AFTER the file or it swallows the path
 pnpm --filter @tzurot/ai-worker test --run src/services/MyService.test.ts
 
 # Run the component tier (PGLite) — NOT included in `pnpm test`
