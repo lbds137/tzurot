@@ -1922,6 +1922,29 @@ describe('MessageHandler', () => {
       );
     });
 
+    it('forwards triggerMessageIds on slash success persistence', async () => {
+      const ctx = createSlashContext({
+        triggerMessageIds: ['444444444444444444', '555555555555555555'],
+      });
+      mockJobTracker.getContext.mockReturnValue(ctx);
+      mockResponseSender.sendResponse.mockResolvedValue({ chunkMessageIds: ['m-trig'] });
+
+      await messageHandler.handleJobResult('job-slash-triggers', {
+        requestId: 'req-slash-triggers',
+        success: true,
+        content: 'Reply',
+        metadata: { incognitoModeActive: true, incognitoKind: 'session' },
+      } as unknown as LLMGenerationResult);
+
+      expect(mockPersistence.saveAssistantMessageFromFields).toHaveBeenCalledWith(
+        expect.objectContaining({
+          incognito: true,
+          incognitoKind: 'session',
+          triggerMessageIds: ['444444444444444444', '555555555555555555'],
+        })
+      );
+    });
+
     it('persists assistant message via saveAssistantMessageFromFields (no Message anchor)', async () => {
       const ctx = createSlashContext();
       mockJobTracker.getContext.mockReturnValue(ctx);
@@ -2262,6 +2285,38 @@ describe('MessageHandler', () => {
       expect(mockPersistence.saveAssistantMessageFromFields).toHaveBeenCalledTimes(1);
       expect(mockPersistence.saveAssistantMessageFromFields).toHaveBeenCalledWith(
         expect.objectContaining({ content: 'delivered text', chunkMessageIds: ['id-1'] })
+      );
+    });
+
+    it('forwards triggerMessageIds on slash partial-delivery error persistence', async () => {
+      const ctx = createSlashContext({
+        triggerMessageIds: ['666666666666666666'],
+      });
+      mockJobTracker.getContext.mockReturnValue(ctx);
+      const partial = new PartialDeliveryError({
+        chunkMessageIds: ['id-1'],
+        deliveredContent: 'delivered text',
+        totalChunks: 2,
+        cause: new Error('boom'),
+      });
+      mockResponseSender.sendResponse
+        .mockRejectedValueOnce(partial)
+        .mockResolvedValueOnce({ chunkMessageIds: ['err-1'] });
+
+      await messageHandler.handleJobResult('job-slash-partial-triggers', {
+        requestId: 'req-slash',
+        success: true,
+        content: 'Hi',
+        metadata: { incognitoModeActive: true, incognitoKind: 'session' },
+      } as unknown as LLMGenerationResult);
+
+      expect(mockPersistence.saveAssistantMessageFromFields).toHaveBeenCalledWith(
+        expect.objectContaining({
+          chunkMessageIds: ['id-1', 'err-1'],
+          incognito: true,
+          incognitoKind: 'session',
+          triggerMessageIds: ['666666666666666666'],
+        })
       );
     });
 

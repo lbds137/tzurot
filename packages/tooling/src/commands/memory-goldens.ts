@@ -7,12 +7,15 @@
 
 import type { CAC, Command } from 'cac';
 import type { Environment } from '../utils/env-runner.js';
-import { parseIntFlag, rawOptionValue } from '../utils/cli-args.js';
+import { rawOptionValue } from '../utils/cli-args.js';
 import { UsageError } from '../utils/errors.js';
-
-const ENV_OPTION = '--env <env>';
-const ENV_OPTION_DESC = 'Environment: local, dev, or prod';
-const ENV_OPTION_DEFAULT = { default: 'dev' } as const;
+import {
+  ENV_OPTION,
+  ENV_OPTION_DESC,
+  ENV_OPTION_DEFAULT,
+  OUT_OPTION,
+  parsePositiveIntOption,
+} from './memory-shared.js';
 
 const PERSONA_OPTION = '--persona-id <uuid>';
 const PERSONA_OPTION_DESC = 'Persona UUID to mine (required)';
@@ -21,21 +24,15 @@ const OWNER_OPTION_DESC = 'Operator Discord snowflake — only their personas mi
 const SAMPLE_OPTION = '--sample <n>';
 const HISTORY_WINDOW_OPTION = '--history-window <n>';
 const HISTORY_WINDOW_OPTION_DESC = 'Prior turns to capture per golden (default 50)';
-const OUT_OPTION = '--out <dir>';
 const OUT_OPTION_DESC = 'Output dir (default reports/goldens-mining — gitignored)';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function parsePositiveIntOption(
-  raw: string | number | undefined,
-  flag: string
-): number | undefined {
-  return parseIntFlag(raw, flag, { min: 1 });
-}
-
 /**
  * Validate a required `--persona-id` UUID, throwing a `UsageError` when it is
- * absent or malformed.
+ * absent or malformed. Catches a bad id before it hits a raw `::uuid` cast,
+ * which would otherwise surface as a raw Postgres error instead of a clean
+ * CLI message.
  */
 function requirePersonaId(raw: string | undefined): string {
   if (raw === undefined) {

@@ -37,6 +37,11 @@ type MemoryMode = keyof typeof MEMORY_MODE_PREFIXES;
  * Thrown when the mode store cannot be read after a single retry.
  * Carries `ApiErrorCategory.UNKNOWN` so the pipeline fails the turn with the
  * standard try-again notice rather than guessing a mode or retargeting models.
+ *
+ * Trade-off: `isIncognitoActive` currently runs post-generation (before LTM
+ * storage), so a sustained Redis outage drops an already-billed completion
+ * instead of guessing mode on delivery. Moving mode resolution ahead of
+ * generation is tracked separately as part of arrival-time mode decisions.
  */
 export class ModeStoreUnavailableError extends ApiError {
   constructor(mode: MemoryMode, cause: unknown) {

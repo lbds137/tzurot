@@ -157,6 +157,31 @@ describe('POST /api/internal/conversation/assistant-message', () => {
     expect(rawArgs).toContain(triggerRowId);
   });
 
+  it('logs warnings when fewer trigger user rows match than requested or when merge returns non-updated', async () => {
+    const triggerRowId = '550e8400-e29b-41d4-a716-446655440099';
+    mockPrisma.conversationHistory.findMany.mockResolvedValue([{ id: triggerRowId }]);
+    mockPrisma.$executeRaw.mockResolvedValueOnce(0);
+
+    const response = await request(app)
+      .post('/internal/conversation/assistant-message')
+      .send({
+        ...VALID_BODY,
+        incognito: true,
+        incognitoKind: 'session',
+        triggerMessageIds: ['333333333333333333', '444444444444444444'],
+      });
+
+    expect(response.status).toBe(200);
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ requested: 2, matched: 1 }),
+      'Some triggering user row(s) were not found when applying incognito metadata'
+    );
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ rowId: triggerRowId, outcome: 'missing' }),
+      'Failed to apply incognito metadata to triggering user row'
+    );
+  });
+
   it('does not query or update user rows when incognito is false or omitted', async () => {
     await request(app)
       .post('/internal/conversation/assistant-message')
