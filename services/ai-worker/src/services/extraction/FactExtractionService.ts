@@ -11,10 +11,13 @@
  * a later backfill can retry (and a failed `forceReextract` preserves any prior
  * stamp). Valid extractions (including zero-result runs) commit all facts,
  * supersessions, and `memories.facts_extracted_at` in ONE transaction — any
- * failure during embedding, similarity lookup, or commit throws out of
- * `processBatch` (rolling back the group transaction if open) so BullMQ retries
- * the job (up to 3 attempts), while groups that already committed skip before
- * calling the model.
+ * failure during embedding, similarity lookup, commit, or a concurrent partial
+ * claim (`ConcurrentExtractionConflictError`) throws out of `processBatch`
+ * (rolling back the group transaction if open) so BullMQ retries the job (up to
+ * 3 attempts). Retry trade-off: an uncommitted group's model call (and, for
+ * live jobs, budget unit) is re-billed on retry; this is bounded (max 3) and
+ * deliberate so partial groups never drop facts or write duplicates, while
+ * already-committed groups skip before calling the model.
  */
 
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
@@ -25,6 +28,7 @@ import { warnRoutingExhaustedIfNeeded } from '../quotaFallback.js';
 import type { FactExtractionJobData } from '@tzurot/common-types/types/jobs';
 import {
   generateFactExtractionJobUuid,
+  generateMemoryFactUuid,
   generateUsageLogUuid,
 } from '@tzurot/common-types/utils/deterministicUuid';
 import { createLogger } from '@tzurot/common-types/utils/logger';
@@ -438,15 +442,16 @@ export class FactExtractionService {
     extractionJobId: string
   ): Promise<PreparedFact> {
     const excludeSourceIds = job.forceReextract === true ? group.ids : undefined;
+    const factId = generateMemoryFactUuid(job.personalityId, group.personaId, fact.statement);
     const supersededIds = new Set<string>();
 
     // LLM-named target: index into the injected list, bounds-checked (an
-    // out-of-range index is model noise, not a crash). Locked facts and
-    // user-authored corrections are never auto-superseded — user state
-    // outranks the model.
+    // out-of-range index is model noise, not a crash). Never supersede self
+    // (verbatim re-assertion produces the same deterministic id), locked facts,
+    // or user-authored corrections.
     if (fact.supersedesIndex !== null && fact.supersedesIndex < knownFacts.length) {
       const target = knownFacts[fact.supersedesIndex];
-      if (!isProtectedFromAutoSupersession(target)) {
+      if (target.id !== factId && !isProtectedFromAutoSupersession(target)) {
         supersededIds.add(target.id);
       }
     }
@@ -477,7 +482,11 @@ export class FactExtractionService {
             excludeSourceIds
           );
     for (const candidate of candidates) {
-      if (supersededIds.has(candidate.id) || isProtectedFromAutoSupersession(candidate)) {
+      if (
+        candidate.id === factId ||
+        supersededIds.has(candidate.id) ||
+        isProtectedFromAutoSupersession(candidate)
+      ) {
         continue;
       }
       if (candidate.similarity < SIMILARITY_SUPERSESSION_THRESHOLD) {

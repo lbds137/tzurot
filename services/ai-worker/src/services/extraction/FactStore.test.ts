@@ -144,7 +144,7 @@ describe('FactStore', () => {
       // user-locked or forgotten fact even if caller pre-filtering regresses.
       expect(m.updateManyMock).toHaveBeenCalledWith({
         where: {
-          id: { in: supersededIds },
+          id: { in: supersededIds, not: id },
           supersededAt: null,
           isLocked: false,
           forgotten: false,

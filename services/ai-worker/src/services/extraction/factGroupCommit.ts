@@ -79,8 +79,9 @@ export class ConcurrentExtractionConflictError extends Error {
 
 /**
  * Shared raw SQL for upserting one `memory_facts` row with revival semantics.
- * Used by both {@link FactStore.writeFactWithSupersessions} and
- * {@link commitExtractionGroup} so there is a single source of truth.
+ * Used by {@link commitExtractionGroup} (production extraction) and
+ * {@link FactStore.writeFactWithSupersessions} (single-fact / test-seeding
+ * helper) so there is a single source of truth.
  *
  * When `options.mergeActiveSources` is true (used by `forceReextract`), a
  * conflict against an already-active, non-locked, non-forgotten, non-corrected
@@ -326,12 +327,13 @@ export async function commitExtractionGroup(
           buildFactUpsertSql(id, fact, embedding, now, { mergeActiveSources: forceReextract })
         );
         writtenCount += affected;
-        if (supersededIds.length > 0) {
+        const targetIds = supersededIds.filter(sid => sid !== id);
+        if (targetIds.length > 0) {
           await tx.memoryFact.updateMany({
-            // DB-level protection guard: extraction must NEVER auto-supersede
-            // a user-locked fact or a user-authored correction.
+            // DB-level protection guard: extraction must NEVER self-supersede
+            // or auto-supersede a user-locked fact or a user-authored correction.
             where: {
-              id: { in: supersededIds },
+              id: { in: targetIds, not: id },
               supersededAt: null,
               isLocked: false,
               forgotten: false,
