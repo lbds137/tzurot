@@ -1,7 +1,7 @@
 ---
 name: tzurot-git-workflow
 description: 'Git workflow procedures. Invoke with /tzurot-git-workflow for commit, PR, and release procedures.'
-lastUpdated: '2026-12-13'
+lastUpdated: '2026-12-20'
 ---
 
 # Git Workflow Procedures
@@ -421,7 +421,7 @@ anywhere else.
 **Security preflight first** — a fixable vuln is cheaper to ride along than to hotfix after:
 
 ```bash
-pnpm ops security:advisories        # each advisory + severity + fix version + direct/transitive + action
+pnpm ops security:advisories        # each advisory + severity + fix version + scope + action
 pnpm ops guard:repo-settings        # deletion of main/develop must be UNREACHABLE (see below)
 gh pr list --author "app/dependabot" --state open   # any auto-PRs to ride along
 ```
@@ -430,7 +430,7 @@ gh pr list --author "app/dependabot" --state open   # any auto-PRs to ride along
 
 The same guard checks every main-required status check against the job ids in `origin/main`'s `ci.yml` and prints a re-add WARNING for a develop-only context whose job this release carries to `main`. Apply that re-add to the main ruleset after the release merges, re-run the guard, and refresh `.github/rulesets/branch-protection.json` from live.
 
-`security:advisories` is the primary check. The ride-along candidate is a transitive or direct+transitive advisory with a fix — Dependabot can never PR one, so widen/add the `pnpm.overrides` entry, `pnpm install`, and verify the lockfile resolves the patched version (`05-tooling.md` § Security Advisories).
+`security:advisories` is the primary check. Ride-along candidates with a fix break down by scope: **`transitive`** and **`direct+transitive`** (Dependabot can never PR these) — widen/add the `pnpm.overrides` entry, run `pnpm install`, and verify the lockfile resolves the patched version; **`direct-stale-lockfile`** — apply a normal direct declaration bump or lockfile refresh (no `pnpm.overrides` needed) and verify the lockfile; and **`legacy-manifest`** (excluded manifests such as `tzurot-legacy/package.json` outside root `pnpm.overrides` reach) — edit that manifest directly or deliberately defer (`05-tooling.md` § Security Advisories).
 
 **Before merging the release PR, run `pnpm ops deploy:watch-check --env prod` from the release head: `git switch develop && git pull --ff-only` first (read-only; it reads the local checkout's Dockerfile, develop's is the one about to ship, and it refuses uncommitted image inputs).** It fails when a `services/website/Dockerfile` COPY source isn't covered by the `tzurot-website` service's Railway watch patterns, which would let a website-affecting change ship without redeploying the site; fix the watch patterns in the Railway dashboard before the merge.
 
