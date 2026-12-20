@@ -40,6 +40,8 @@ export interface HalfFinishedRow {
 export interface HalfFinishedParseResult {
   readonly sectionFound: boolean;
   readonly tableFound: boolean;
+  readonly headerValid: boolean;
+  readonly headerCells: readonly string[];
   readonly rows: readonly HalfFinishedRow[];
   readonly malformedRows: readonly string[];
 }
@@ -48,7 +50,8 @@ const HALF_FINISHED_HEADING_PATTERN = /^###\s+Half-finished\b/i;
 const SECTION_BOUNDARY_HEADING_PATTERN = /^#{1,3}\s/;
 const TABLE_SEPARATOR_CELL_PATTERN = /^:?-+:?$/;
 const PIVOTED_DISPOSITION_PATTERN = /^pivoted\s*(?:→|->)\s*\S/;
-const EXPECTED_COLUMNS = 4;
+const EXPECTED_HEADER_COLUMNS = ['epic', 'remainder', 'bin', 'trigger / disposition'] as const;
+const EXPECTED_COLUMNS = EXPECTED_HEADER_COLUMNS.length;
 
 /**
  * Parse a `Bin` cell into its base bin (`gated`, `owner`, or `pivoted`), or
@@ -68,12 +71,84 @@ export function parseHalfFinishedBin(rawBin: string): HalfFinishedBin | null {
   return null;
 }
 
-/** Split a trimmed markdown table line (`| a | b |`) into trimmed cell values. */
+function countBacktickRun(text: string, start: number): number {
+  let run = 1;
+  while (start + run < text.length && text[start + run] === '`') {
+    run += 1;
+  }
+  return run;
+}
+
+function nextBacktickState(openTicks: number, run: number): number {
+  if (openTicks === 0) {
+    return run;
+  }
+  return openTicks === run ? 0 : openTicks;
+}
+
+/**
+ * Split a trimmed markdown table line (`| a | b |`) into trimmed cell values.
+ * Splits only on unescaped `|` outside backtick code spans; outside backticks
+ * `\|` appends a literal `|`, while inside backticks `|` and `\` stay literal.
+ */
 function splitTableCells(trimmedLine: string): string[] {
-  return trimmedLine
-    .slice(1, -1)
-    .split('|')
-    .map(cell => cell.trim());
+  const inner = trimmedLine.slice(1, -1);
+  const cells: string[] = [];
+  let current = '';
+  let openTicks = 0;
+
+  for (let i = 0; i < inner.length; i += 1) {
+    const ch = inner[i];
+    if (ch === '`') {
+      const run = countBacktickRun(inner, i);
+      current += '`'.repeat(run);
+      openTicks = nextBacktickState(openTicks, run);
+      i += run - 1;
+      continue;
+    }
+    if (openTicks === 0 && ch === '\\' && inner[i + 1] === '|') {
+      current += '|';
+      i += 1;
+      continue;
+    }
+    if (openTicks === 0 && ch === '|') {
+      cells.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  cells.push(current.trim());
+  return cells;
+}
+
+function isPipeTableLine(trimmedLine: string): boolean {
+  return trimmedLine.length >= 2 && trimmedLine.startsWith('|') && trimmedLine.endsWith('|');
+}
+
+/**
+ * Collect the first contiguous block of pipe-delimited table lines in
+ * `sectionLines`, stopping at the first non-table line once collection starts
+ * so a second table in the same section is never merged.
+ */
+function extractFirstTableLines(sectionLines: readonly string[]): string[] {
+  const tableLines: string[] = [];
+  for (const rawLine of sectionLines) {
+    const trimmed = rawLine.trim();
+    if (isPipeTableLine(trimmed)) {
+      tableLines.push(trimmed);
+    } else if (tableLines.length > 0) {
+      break;
+    }
+  }
+  return tableLines;
+}
+
+function hasExpectedHeader(headerCells: readonly string[]): boolean {
+  return (
+    headerCells.length === EXPECTED_HEADER_COLUMNS.length &&
+    headerCells.every((cell, index) => cell.toLowerCase() === EXPECTED_HEADER_COLUMNS[index])
+  );
 }
 
 /**
@@ -84,7 +159,14 @@ export function parseHalfFinishedSection(queueMd: string): HalfFinishedParseResu
   const lines = queueMd.split(/\r?\n/);
   const headingIndex = lines.findIndex(line => HALF_FINISHED_HEADING_PATTERN.test(line));
   if (headingIndex === -1) {
-    return { sectionFound: false, tableFound: false, rows: [], malformedRows: [] };
+    return {
+      sectionFound: false,
+      tableFound: false,
+      headerValid: false,
+      headerCells: [],
+      rows: [],
+      malformedRows: [],
+    };
   }
 
   const sectionLines: string[] = [];
@@ -96,12 +178,16 @@ export function parseHalfFinishedSection(queueMd: string): HalfFinishedParseResu
     sectionLines.push(line);
   }
 
-  const tableLines = sectionLines
-    .map(line => line.trim())
-    .filter(line => line.length >= 2 && line.startsWith('|') && line.endsWith('|'));
-
+  const tableLines = extractFirstTableLines(sectionLines);
   if (tableLines.length < 2) {
-    return { sectionFound: true, tableFound: false, rows: [], malformedRows: [] };
+    return {
+      sectionFound: true,
+      tableFound: false,
+      headerValid: false,
+      headerCells: [],
+      rows: [],
+      malformedRows: [],
+    };
   }
 
   const separatorCells = splitTableCells(tableLines[1]);
@@ -109,7 +195,26 @@ export function parseHalfFinishedSection(queueMd: string): HalfFinishedParseResu
     separatorCells.length > 0 &&
     separatorCells.every(cell => TABLE_SEPARATOR_CELL_PATTERN.test(cell));
   if (!hasValidSeparator) {
-    return { sectionFound: true, tableFound: false, rows: [], malformedRows: [] };
+    return {
+      sectionFound: true,
+      tableFound: false,
+      headerValid: false,
+      headerCells: [],
+      rows: [],
+      malformedRows: [],
+    };
+  }
+
+  const headerCells = splitTableCells(tableLines[0]);
+  if (!hasExpectedHeader(headerCells)) {
+    return {
+      sectionFound: true,
+      tableFound: true,
+      headerValid: false,
+      headerCells,
+      rows: [],
+      malformedRows: [],
+    };
   }
 
   const rows: HalfFinishedRow[] = [];
@@ -129,21 +234,35 @@ export function parseHalfFinishedSection(queueMd: string): HalfFinishedParseResu
     });
   }
 
-  return { sectionFound: true, tableFound: true, rows, malformedRows };
+  return {
+    sectionFound: true,
+    tableFound: true,
+    headerValid: true,
+    headerCells,
+    rows,
+    malformedRows,
+  };
 }
 
 /**
  * Structural problems in `queue.md`'s `### Half-finished` section: missing
- * heading, missing markdown table, rows without 4 columns, empty Epic cells,
- * or unrecognized bin values.
+ * heading, missing markdown table, mismatched header columns, rows without 4
+ * columns, empty Epic cells, or unrecognized bin values.
  */
 export function checkHalfFinishedContent(queueMd: string, relPath = QUEUE_REL_PATH): string[] {
-  const { sectionFound, tableFound, rows, malformedRows } = parseHalfFinishedSection(queueMd);
+  const { sectionFound, tableFound, headerValid, headerCells, rows, malformedRows } =
+    parseHalfFinishedSection(queueMd);
   if (!sectionFound) {
     return [`${relPath}: missing '### Half-finished' section`];
   }
   if (!tableFound) {
     return [`${relPath}: '### Half-finished' section has no markdown table`];
+  }
+  if (!headerValid) {
+    return [
+      `${relPath}: Half-finished table header must be 'Epic | Remainder | Bin | Trigger / disposition' ` +
+        `(found '${headerCells.join(' | ')}')`,
+    ];
   }
 
   const problems: string[] = [];

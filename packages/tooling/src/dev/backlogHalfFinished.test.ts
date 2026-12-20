@@ -124,6 +124,8 @@ describe('parseHalfFinishedSection', () => {
     expect(result).toEqual({
       sectionFound: true,
       tableFound: true,
+      headerValid: true,
+      headerCells: ['Epic', 'Remainder', 'Bin', 'Trigger / disposition'],
       rows: [],
       malformedRows: [],
     });
@@ -134,6 +136,8 @@ describe('parseHalfFinishedSection', () => {
     expect(result).toEqual({
       sectionFound: false,
       tableFound: false,
+      headerValid: false,
+      headerCells: [],
       rows: [],
       malformedRows: [],
     });
@@ -144,6 +148,8 @@ describe('parseHalfFinishedSection', () => {
     expect(noTable).toEqual({
       sectionFound: true,
       tableFound: false,
+      headerValid: false,
+      headerCells: [],
       rows: [],
       malformedRows: [],
     });
@@ -158,9 +164,96 @@ describe('parseHalfFinishedSection', () => {
     expect(badSeparator).toEqual({
       sectionFound: true,
       tableFound: false,
+      headerValid: false,
+      headerCells: [],
       rows: [],
       malformedRows: [],
     });
+  });
+
+  it('preserves escaped pipes outside backticks and raw pipes/backslashes inside backtick spans', () => {
+    const md = [
+      '### Half-finished',
+      '| Epic | Remainder | Bin | Trigger / disposition |',
+      '| --- | --- | --- | --- |',
+      '| `doc-1` A \\| B | `a|b` and ``c `|` d`` and `x\\|y` | gated | wait for `foo|bar` |',
+    ].join('\n');
+    const result = parseHalfFinishedSection(md);
+    expect(result.headerValid).toBe(true);
+    expect(result.malformedRows).toEqual([]);
+    expect(result.rows).toEqual([
+      {
+        epic: '`doc-1` A | B',
+        remainder: '`a|b` and ``c `|` d`` and `x\\|y`',
+        bin: 'gated',
+        baseBin: 'gated',
+        trigger: 'wait for `foo|bar`',
+      },
+    ]);
+  });
+
+  it('rejects swapped or renamed header columns without parsing rows', () => {
+    const swapped = parseHalfFinishedSection(
+      [
+        '### Half-finished',
+        '| Remainder | Epic | Bin | Trigger / disposition |',
+        '| --- | --- | --- | --- |',
+        '| Phase 2 | Alpha | bad-bin | gate |',
+      ].join('\n')
+    );
+    expect(swapped).toEqual({
+      sectionFound: true,
+      tableFound: true,
+      headerValid: false,
+      headerCells: ['Remainder', 'Epic', 'Bin', 'Trigger / disposition'],
+      rows: [],
+      malformedRows: [],
+    });
+
+    const renamed = parseHalfFinishedSection(
+      [
+        '### Half-finished',
+        '| Epic | Remaining | Status | Notes |',
+        '| --- | --- | --- | --- |',
+        '| Alpha | Phase 2 | gated | gate |',
+      ].join('\n')
+    );
+    expect(renamed).toEqual({
+      sectionFound: true,
+      tableFound: true,
+      headerValid: false,
+      headerCells: ['Epic', 'Remaining', 'Status', 'Notes'],
+      rows: [],
+      malformedRows: [],
+    });
+  });
+
+  it('stops at the end of the first contiguous table block and ignores a second table in the same section', () => {
+    const md = [
+      '### Half-finished',
+      '',
+      '| Epic | Remainder | Bin | Trigger / disposition |',
+      '| --- | --- | --- | --- |',
+      '| Alpha | Phase 2 | gated | gate |',
+      '',
+      'Notes below the table:',
+      '',
+      '| Legend | Meaning |',
+      '| --- | --- |',
+      '| gated | blocked |',
+    ].join('\n');
+    const result = parseHalfFinishedSection(md);
+    expect(result.headerValid).toBe(true);
+    expect(result.malformedRows).toEqual([]);
+    expect(result.rows).toEqual([
+      {
+        epic: 'Alpha',
+        remainder: 'Phase 2',
+        bin: 'gated',
+        baseBin: 'gated',
+        trigger: 'gate',
+      },
+    ]);
   });
 
   it('collects rows whose column count is not 4 in malformedRows', () => {
@@ -206,6 +299,30 @@ describe('checkHalfFinishedContent', () => {
   it('flags a ### Half-finished section with no markdown table', () => {
     expect(checkHalfFinishedContent('### Half-finished\n\nNo table here.\n')).toEqual([
       `${QUEUE_REL_PATH}: '### Half-finished' section has no markdown table`,
+    ]);
+  });
+
+  it('flags swapped or renamed header columns without emitting bogus row or bin errors', () => {
+    const swapped = [
+      '### Half-finished',
+      '| Remainder | Epic | Bin | Trigger / disposition |',
+      '| --- | --- | --- | --- |',
+      '| Phase 2 |  | bogus-bin |',
+    ].join('\n');
+    expect(checkHalfFinishedContent(swapped)).toEqual([
+      `${QUEUE_REL_PATH}: Half-finished table header must be 'Epic | Remainder | Bin | Trigger / disposition' ` +
+        "(found 'Remainder | Epic | Bin | Trigger / disposition')",
+    ]);
+
+    const renamed = [
+      '### Half-finished',
+      '| Epic | Remaining | Status | Notes |',
+      '| --- | --- | --- | --- |',
+      '| Alpha | Phase 2 | unknown | gate |',
+    ].join('\n');
+    expect(checkHalfFinishedContent(renamed)).toEqual([
+      `${QUEUE_REL_PATH}: Half-finished table header must be 'Epic | Remainder | Bin | Trigger / disposition' ` +
+        "(found 'Epic | Remaining | Status | Notes')",
     ]);
   });
 

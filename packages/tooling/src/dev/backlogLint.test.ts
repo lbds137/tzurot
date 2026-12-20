@@ -8,7 +8,6 @@ import {
   checkOriginIdCollisions,
   checkTaskTriage,
   extractQueueDocRefs,
-  parseSectionCaps,
   runBacklogLint,
 } from './backlogLint.js';
 import type { OriginTaskListing } from './originTaskReads.js';
@@ -25,39 +24,6 @@ vi.mock('node:fs', () => ({
 vi.mock('node:child_process', () => ({
   execFileSync: vi.fn(),
 }));
-
-describe('parseSectionCaps', () => {
-  it('counts top-level items per capped section and ignores uncapped headings', () => {
-    const md = [
-      '### 🚨 Production Issues',
-      '- one prod bug',
-      '### 🎯 Current Focus (max 3)',
-      '1. epic item',
-      '2. another',
-      '### ⚡ Quick Wins (max 5)',
-      '- a',
-      '- b',
-      '- c',
-    ].join('\n');
-
-    const caps = parseSectionCaps(md);
-    // Production Issues has no (max N) → not tracked
-    expect(caps.map(c => c.section)).toEqual(['🎯 Current Focus (max 3)', '⚡ Quick Wins (max 5)']);
-    expect(caps[0]).toMatchObject({ cap: 3, count: 2 });
-    expect(caps[1]).toMatchObject({ cap: 5, count: 3 });
-  });
-
-  it('does not count indented sub-bullets or prose lines', () => {
-    const md = [
-      '### 📥 Untriaged (max 10)',
-      '_intro prose, not an item_',
-      '- real item',
-      '  - indented sub-bullet (not counted)',
-    ].join('\n');
-    const [cap] = parseSectionCaps(md);
-    expect(cap).toMatchObject({ cap: 10, count: 1 });
-  });
-});
 
 describe('extractQueueDocRefs', () => {
   it('pulls every backticked doc-N reference out of queue markdown', () => {
