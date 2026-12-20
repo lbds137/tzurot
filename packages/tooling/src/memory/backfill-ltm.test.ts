@@ -361,6 +361,11 @@ describe('backfill-ltm', () => {
 
       expect(result).toEqual([]);
       expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(1);
+      // Verify the raw SQL excludes incognito rows
+      const rawArgs = mockPrisma.$queryRaw.mock.calls[0];
+      const serialized = JSON.stringify(rawArgs);
+      expect(serialized).toContain("message_metadata->>'incognito'");
+      expect(serialized).toContain("IS DISTINCT FROM 'true'");
     });
 
     it('should call $queryRaw with personality filter', async () => {

@@ -66,6 +66,30 @@ describe('persistAssistantMessageViaGateway', () => {
     );
   });
 
+  it('forwards triggerMessageIds when non-empty and omits when empty or undefined', async () => {
+    mockServiceClient.persistAssistantMessage.mockResolvedValue(ok({ id: 'row-1', created: true }));
+
+    await persistAssistantMessageViaGateway({
+      ...PARAMS,
+      triggerMessageIds: ['222222222222222222', '333333333333333333'],
+    });
+    expect(mockServiceClient.persistAssistantMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        triggerMessageIds: ['222222222222222222', '333333333333333333'],
+      })
+    );
+
+    await persistAssistantMessageViaGateway({
+      ...PARAMS,
+      triggerMessageIds: [],
+    });
+    const lastCall = mockServiceClient.persistAssistantMessage.mock.calls.at(-1)?.[0] as Record<
+      string,
+      unknown
+    >;
+    expect(lastCall).not.toHaveProperty('triggerMessageIds');
+  });
+
   it('forwards incognito in the payload when provided and omits it when undefined', async () => {
     mockServiceClient.persistAssistantMessage.mockResolvedValue(ok({ id: 'row-1', created: true }));
 

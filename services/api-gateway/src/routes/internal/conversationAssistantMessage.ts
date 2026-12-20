@@ -29,7 +29,11 @@ import {
 import { type IncognitoKind } from '@tzurot/common-types/types/schemas/message';
 import { generateConversationHistoryUuid } from '@tzurot/common-types/utils/deterministicUuid';
 import { createLogger } from '@tzurot/common-types/utils/logger';
-import { ConversationHistoryService } from '@tzurot/conversation-history';
+import {
+  ConversationHistoryService,
+  mergeMessageMetadata,
+  type ConversationHistoryClient,
+} from '@tzurot/conversation-history';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { sendContractSuccess } from '../../utils/responseHelpers.js';
 import { sendZodError } from '../../utils/zodHelpers.js';
@@ -87,6 +91,106 @@ function chunkIdsMatch(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((id, idx) => id === b[idx]);
 }
 
+/**
+ * Merge incognito metadata onto the triggering user row(s) once an incognito
+ * assistant result returns. Uses `mergeMessageMetadata` (server-side JSONB `||`)
+ * so concurrent metadata writers (`forwardedFrom`, `referencedMessages`) are
+ * never clobbered. Best-effort: logs and returns on failure without aborting
+ * the assistant-message persist response.
+ */
+async function markTriggerUserRowsIncognito(
+  prisma: RouteDeps['prisma'],
+  params: {
+    channelId: string;
+    personalityId: string;
+    personaId: string;
+    userMessageTime: Date;
+    triggerMessageIds: string[] | undefined;
+    metadata: { incognito: boolean; incognitoKind?: IncognitoKind };
+  }
+): Promise<void> {
+  const { channelId, personalityId, personaId, userMessageTime, triggerMessageIds, metadata } =
+    params;
+
+  if (triggerMessageIds !== undefined && triggerMessageIds.length > 0) {
+    try {
+      const userRows = await prisma.conversationHistory.findMany({
+        where: {
+          channelId,
+          personalityId,
+          personaId,
+          role: MessageRole.User,
+          discordMessageId: { hasSome: triggerMessageIds },
+        },
+        select: { id: true },
+      });
+      for (const row of userRows) {
+        await mergeMessageMetadata(prisma, row.id, metadata, {
+          operation: 'incognito-trigger-mark',
+        });
+      }
+    } catch (error) {
+      logger.warn(
+        { err: error, channelId, personalityId, triggerCount: triggerMessageIds.length },
+        'Failed to mark triggering user row(s) with incognito metadata'
+      );
+    }
+    return;
+  }
+
+  // Fallback for callers that omit triggerMessageIds on a session turn:
+  // address the exact deterministic user row keyed by userMessageTime.
+  if (metadata.incognitoKind === 'session') {
+    const userRowId = generateConversationHistoryUuid(
+      channelId,
+      personalityId,
+      personaId,
+      userMessageTime
+    );
+    await mergeMessageMetadata(prisma, userRowId, metadata, {
+      operation: 'incognito-trigger-mark',
+    });
+  }
+}
+
+async function compareExistingAssistantRow(
+  prisma: ConversationHistoryClient,
+  params: {
+    id: string;
+    channelId: string;
+    content: string;
+    chunkMessageIds: string[];
+    thinkingContent: string | undefined;
+  }
+): Promise<PersistAssistantMessageResponse | null> {
+  const { id, channelId, content, chunkMessageIds, thinkingContent } = params;
+  const existing = await fetchExistingConversationRow(
+    prisma,
+    id,
+    logger,
+    'Assistant-message existence check hit a fast-pool DB timeout',
+    { channelId }
+  );
+  if (existing === null) {
+    return null;
+  }
+  const matched =
+    existing.content === content && chunkIdsMatch(existing.discordMessageId, chunkMessageIds);
+  if (!matched) {
+    logger.warn(
+      {
+        id,
+        channelId,
+        contentMatch: existing.content === content,
+        chunkIdsMatch: chunkIdsMatch(existing.discordMessageId, chunkMessageIds),
+      },
+      'Assistant-message persist replay DIVERGED from existing row'
+    );
+  }
+  warnOnTraceDrift(existing.thinkingContent, thinkingContent, { id, channelId });
+  return { id, created: false, matched };
+}
+
 /** POST /api/internal/conversation/assistant-message — persist a delivered assistant turn. */
 export const handlePersistAssistantMessage = (deps: RouteDeps): RequestHandler => {
   // Run the persist on the dedicated fast pool (tight, self-labeling timeouts);
@@ -110,46 +214,33 @@ export const handlePersistAssistantMessage = (deps: RouteDeps): RequestHandler =
       thinkingContent,
       incognito,
       incognitoKind,
+      triggerMessageIds,
     } = parseResult.data;
 
     // Assistant timestamp: user message + 1ms (chronological ordering).
     // Derived here, not client-side, so the deterministic UUID below is a
     // pure function of what the gateway persists.
-    const assistantTime = new Date(
-      new Date(parseResult.data.userMessageTime).getTime() + ASSISTANT_ROW_OFFSET_MS
-    );
+    const parsedUserMessageTime = new Date(parseResult.data.userMessageTime);
+    const assistantTime = new Date(parsedUserMessageTime.getTime() + ASSISTANT_ROW_OFFSET_MS);
     const id = generateConversationHistoryUuid(channelId, personalityId, personaId, assistantTime);
-
-    const compareExisting = async (): Promise<PersistAssistantMessageResponse | null> => {
-      const existing = await fetchExistingConversationRow(
-        prisma,
-        id,
-        logger,
-        'Assistant-message existence check hit a fast-pool DB timeout',
-        { channelId }
-      );
-      if (existing === null) {
-        return null;
+    const markTriggersIfIncognito = async (): Promise<void> => {
+      if (incognito !== true) {
+        return;
       }
-      const matched =
-        existing.content === content && chunkIdsMatch(existing.discordMessageId, chunkMessageIds);
-      if (!matched) {
-        logger.warn(
-          {
-            id,
-            channelId,
-            contentMatch: existing.content === content,
-            chunkIdsMatch: chunkIdsMatch(existing.discordMessageId, chunkMessageIds),
-          },
-          'Assistant-message persist replay DIVERGED from existing row'
-        );
-      }
-      warnOnTraceDrift(existing.thinkingContent, thinkingContent, { id, channelId });
-      return { id, created: false, matched };
+      await markTriggerUserRowsIncognito(deps.prisma, {
+        channelId,
+        personalityId,
+        personaId,
+        userMessageTime: parsedUserMessageTime,
+        triggerMessageIds,
+        metadata: incognitoMetadata(true, incognitoKind),
+      });
     };
 
-    const preExisting = await compareExisting();
+    const compareParams = { id, channelId, content, chunkMessageIds, thinkingContent };
+    const preExisting = await compareExistingAssistantRow(prisma, compareParams);
     if (preExisting !== null) {
+      await markTriggersIfIncognito();
       sendContractSuccess(res, PersistAssistantMessageResponseSchema, preExisting);
       return;
     }
@@ -188,13 +279,16 @@ export const handlePersistAssistantMessage = (deps: RouteDeps): RequestHandler =
         );
         throw error;
       }
-      const raced = await compareExisting();
+      const raced = await compareExistingAssistantRow(prisma, compareParams);
       if (raced !== null) {
+        await markTriggersIfIncognito();
         sendContractSuccess(res, PersistAssistantMessageResponseSchema, raced);
         return;
       }
       throw error;
     }
+
+    await markTriggersIfIncognito();
 
     logger.debug(
       { id, channelId, chunkCount: chunkMessageIds.length },

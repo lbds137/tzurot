@@ -123,18 +123,44 @@ describe('mineConversationGoldens (the Prisma + fs seams)', () => {
     message_metadata: { note: id },
     created_at: new Date('2026-01-10T00:00:00Z'),
   });
-  // 3 turns ≥ MIN_PRIOR_TURNS, so every finalist becomes a golden.
+  // 3 turns ≥ MIN_PRIOR_TURNS, all belonging to the owner's persona set.
   const priorTurns = [
-    { role: 'user', content: 'earlier one', created_at: new Date('2026-01-09T00:00:00Z') },
-    { role: 'assistant', content: 'earlier reply', created_at: new Date('2026-01-09T00:01:00Z') },
-    { role: 'user', content: 'earlier two', created_at: new Date('2026-01-09T00:02:00Z') },
+    {
+      role: 'user',
+      content: 'earlier one',
+      created_at: new Date('2026-01-09T00:00:00Z'),
+      persona_id: 'persona-xyz',
+      message_metadata: null,
+    },
+    {
+      role: 'assistant',
+      content: 'earlier reply',
+      created_at: new Date('2026-01-09T00:01:00Z'),
+      persona_id: 'persona-xyz',
+      message_metadata: {},
+    },
+    {
+      role: 'user',
+      content: 'earlier two',
+      created_at: new Date('2026-01-09T00:02:00Z'),
+      persona_id: 'persona-xyz',
+      message_metadata: { incognito: false },
+    },
   ];
+
+  const OWNER_DISCORD_ID = '111111111111111111';
+  const mockOwnerLookup = () => {
+    mockQueryRaw
+      .mockResolvedValueOnce([{ id: 'user-owner-1' }])
+      .mockResolvedValueOnce([{ id: 'persona-xyz' }, { id: 'persona-owner-alt' }]);
+  };
 
   beforeEach(() => {
     vi.clearAllMocks();
     mockDisconnect.mockResolvedValue(undefined);
-    // Call 0 = candidates query; every subsequent call = a finalist's prior-history.
-    // One candidate per style so stratification picks all four deterministically.
+    // Call 0 = users lookup; call 1 = owner personas; call 2 = candidates;
+    // every subsequent call = a finalist's prior-history.
+    mockOwnerLookup();
     mockQueryRaw
       .mockResolvedValueOnce([
         candidateRow('id-short', 'ok cool'), // short-reactive
@@ -145,16 +171,42 @@ describe('mineConversationGoldens (the Prisma + fs seams)', () => {
       .mockResolvedValue(priorTurns);
   });
 
-  it('threads the persona id into the candidates query', async () => {
-    await mineConversationGoldens({ env: 'dev', personaId: 'persona-xyz', historyWindow: 10 });
-    expect(mockQueryRaw.mock.calls[0].slice(1)).toContain('persona-xyz');
+  it('threads the persona id into the candidates query and excludes incognito rows', async () => {
+    await mineConversationGoldens({
+      env: 'dev',
+      ownerDiscordId: OWNER_DISCORD_ID,
+      personaId: 'persona-xyz',
+      historyWindow: 10,
+    });
+    const candidateCall = mockQueryRaw.mock.calls[2];
+    expect(candidateCall.slice(1)).toContain('persona-xyz');
+    expect((candidateCall[0] as string[]).join(' ')).toContain(
+      "(message_metadata->>'incognito') IS DISTINCT FROM 'true'"
+    );
     expect(mockDisconnect).toHaveBeenCalledTimes(1);
   });
 
+  it('refuses when the target persona does not belong to the owner', async () => {
+    mockQueryRaw.mockReset();
+    mockOwnerLookup();
+    await expect(
+      mineConversationGoldens({
+        env: 'dev',
+        ownerDiscordId: OWNER_DISCORD_ID,
+        personaId: 'persona-foreign',
+      })
+    ).rejects.toThrow(/does not belong to owner/);
+  });
+
   it('scopes the prior-history window by CHANNEL only — never by personality (prod parity)', async () => {
-    await mineConversationGoldens({ env: 'dev', personaId: 'persona-xyz', historyWindow: 10 });
-    // Prior-history is call index 1+. Assert the SQL skeleton + the params that crossed.
-    const priorCall = mockQueryRaw.mock.calls[1];
+    await mineConversationGoldens({
+      env: 'dev',
+      ownerDiscordId: OWNER_DISCORD_ID,
+      personaId: 'persona-xyz',
+      historyWindow: 10,
+    });
+    // Prior-history is call index 3+. Assert the SQL skeleton + the params that crossed.
+    const priorCall = mockQueryRaw.mock.calls[3];
     const sql = (priorCall[0] as string[]).join(' ');
     expect(sql).toContain('channel_id');
     // The finding-#1 regression guard: production's getChannelHistoryWindow is channel-only,
@@ -168,6 +220,7 @@ describe('mineConversationGoldens (the Prisma + fs seams)', () => {
   it('writes goldens with reconstructed fold windows + metadata, bounded by sampleSize', async () => {
     await mineConversationGoldens({
       env: 'dev',
+      ownerDiscordId: OWNER_DISCORD_ID,
       personaId: 'persona-xyz',
       sampleSize: 2,
       historyWindow: 10,
@@ -185,21 +238,31 @@ describe('mineConversationGoldens (the Prisma + fs seams)', () => {
     expect(parsed.goldens[0].messageMetadata).toEqual({ note: expect.any(String) }); // rode along, no N+1
   });
 
-  it('drops a finalist with too-little prior history and backfills the next of that style', async () => {
-    // The point of 2x oversampling: a candidate whose fold window is too thin is
-    // skipped in favor of the next oversampled candidate of the same style.
+  it('drops a finalist with too-little prior history, non-owner turns, or incognito turns and backfills', async () => {
     mockQueryRaw.mockReset();
+    mockOwnerLookup();
     mockQueryRaw
       .mockResolvedValueOnce([
         { ...candidateRow('id-short-a', 'ok'), created_at: new Date('2026-01-10T00:00:00Z') },
-        { ...candidateRow('id-short-b', 'yes'), created_at: new Date('2026-01-11T00:00:00Z') },
+        { ...candidateRow('id-short-b', 'yup'), created_at: new Date('2026-01-10T12:00:00Z') },
+        { ...candidateRow('id-short-c', 'sure'), created_at: new Date('2026-01-11T00:00:00Z') },
+        { ...candidateRow('id-short-d', 'yes'), created_at: new Date('2026-01-11T12:00:00Z') },
       ])
       .mockResolvedValueOnce([priorTurns[0]]) // id-short-a: 1 prior turn < MIN_PRIOR_TURNS → dropped
-      .mockResolvedValueOnce(priorTurns); // id-short-b: 3 prior turns → golden
+      .mockResolvedValueOnce([
+        ...priorTurns.slice(0, 2),
+        { ...priorTurns[2], persona_id: 'other-user-persona' },
+      ]) // id-short-b: non-owner turn in channel window → dropped
+      .mockResolvedValueOnce([
+        ...priorTurns.slice(0, 2),
+        { ...priorTurns[2], message_metadata: { incognito: true, incognitoKind: 'session' } },
+      ]) // id-short-c: incognito turn in channel window → dropped
+      .mockResolvedValueOnce(priorTurns); // id-short-d: clean owner-only window → golden
     await mineConversationGoldens({
       env: 'dev',
+      ownerDiscordId: OWNER_DISCORD_ID,
       personaId: 'persona-xyz',
-      sampleSize: 1,
+      sampleSize: 5,
       historyWindow: 10,
     });
     const write = mockWriteFileSync.mock.calls.find(call =>
@@ -207,6 +270,6 @@ describe('mineConversationGoldens (the Prisma + fs seams)', () => {
     );
     const parsed = JSON.parse(String(write![1])) as { goldens: { id: string }[] };
     expect(parsed.goldens).toHaveLength(1);
-    expect(parsed.goldens[0].id).toBe('id-short-b'); // the backfill, not the dropped 'id-short-a'
+    expect(parsed.goldens[0].id).toBe('id-short-d');
   });
 });

@@ -287,6 +287,11 @@ export class PersonalityChatManager {
       'Job submitted successfully, awaiting async result'
     );
 
+    const sameAuthorSkippedIds =
+      nonEmptySkipped
+        ?.filter(skipped => skipped.authorId === message.author.id)
+        .map(skipped => skipped.messageId) ?? [];
+
     const trackingContext: MessageJobContext = {
       kind: 'message',
       channel: preflight.channel,
@@ -298,6 +303,7 @@ export class PersonalityChatManager {
       personaId,
       userMessageContent: messageContent,
       isAutoResponse,
+      ...(sameAuthorSkippedIds.length > 0 && { skippedTriggerMessageIds: sameAuthorSkippedIds }),
     };
 
     return { kind: 'submitted', jobId, trackingContext };

@@ -88,6 +88,7 @@ function queryPage(opts: PageQuery): Promise<ConversationRow[]> {
     Prisma.sql`created_at >= ${from}`,
     Prisma.sql`created_at < ${to}`,
     Prisma.sql`deleted_at IS NULL`,
+    Prisma.sql`(message_metadata->>'incognito') IS DISTINCT FROM 'true'`,
   ];
   if (personalityId !== undefined) {
     conditions.push(Prisma.sql`personality_id = ${personalityId}::uuid`);

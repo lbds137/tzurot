@@ -205,6 +205,17 @@ export const PersistAssistantMessageRequestSchema = z.object({
   incognito: z.boolean().optional(),
   /** How the incognito turn was anonymous; persisted into `messageMetadata.incognitoKind`. */
   incognitoKind: incognitoKindSchema.optional(),
+  /**
+   * Discord message ID(s) of the user row(s) that triggered this reply. When
+   * `incognito` is true, the gateway merges the same incognito metadata onto
+   * matching user row(s) for `(channelId, personalityId, personaId)` so both
+   * sides of the turn carry the mark.
+   */
+  triggerMessageIds: z
+    .array(DiscordSnowflakeSchema)
+    .min(1)
+    .max(SYNC_LIMITS.MAX_MESSAGE_BATCH)
+    .optional(),
 });
 
 export const PersistAssistantMessageResponseSchema = z.object({

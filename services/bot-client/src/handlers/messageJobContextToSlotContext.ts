@@ -30,5 +30,9 @@ export function messageJobContextToSlotContext(jobContext: MessageJobContext): S
     // Message fixtures don't trip on the access; the empty-string fallback
     // never fires in production (every handled message has an author).
     recipientUserId: jobContext.message.author?.id ?? '',
+    ...(jobContext.skippedTriggerMessageIds !== undefined &&
+      jobContext.skippedTriggerMessageIds.length > 0 && {
+        skippedTriggerMessageIds: jobContext.skippedTriggerMessageIds,
+      }),
   };
 }

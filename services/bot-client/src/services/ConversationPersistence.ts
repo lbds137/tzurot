@@ -90,6 +90,8 @@ interface SaveAssistantMessageOptions {
   incognito?: boolean;
   /** How the incognito turn was anonymous; persisted beside `incognito: true`. */
   incognitoKind?: IncognitoKind;
+  /** Additional triggering Discord message IDs beyond `message.id` (e.g. coalesced triggers). */
+  extraTriggerMessageIds?: string[];
 }
 
 /**
@@ -156,6 +158,8 @@ interface SaveAssistantMessageFromFieldsOptions {
   incognito?: boolean;
   /** How the incognito turn was anonymous; persisted beside `incognito: true`. */
   incognitoKind?: IncognitoKind;
+  /** Discord message ID(s) of the triggering user row(s). */
+  triggerMessageIds?: string[];
 }
 
 /**
@@ -305,7 +309,13 @@ export class ConversationPersistence {
       thinkingContent,
       incognito,
       incognitoKind,
+      extraTriggerMessageIds,
     } = options;
+
+    const triggerMessageIds =
+      extraTriggerMessageIds !== undefined && extraTriggerMessageIds.length > 0
+        ? [...new Set([message.id, ...extraTriggerMessageIds])]
+        : [message.id];
 
     // Delegate to field-based implementation with Message fields extracted
     await this.saveAssistantMessageFromFields({
@@ -319,6 +329,7 @@ export class ConversationPersistence {
       thinkingContent,
       incognito,
       incognitoKind,
+      triggerMessageIds,
     });
   }
 
@@ -439,6 +450,7 @@ export class ConversationPersistence {
       thinkingContent,
       incognito,
       incognitoKind,
+      triggerMessageIds,
     } = options;
 
     // Invariant: history mirrors what is actually on Discord. A send that
@@ -486,9 +498,10 @@ export class ConversationPersistence {
       content,
       chunkMessageIds,
       userMessageTime,
-      thinkingContent,
+      ...(thinkingContent !== undefined && { thinkingContent }),
       ...(incognito !== undefined && { incognito }),
       ...(incognitoKind !== undefined && { incognitoKind }),
+      ...(triggerMessageIds !== undefined && triggerMessageIds.length > 0 && { triggerMessageIds }),
     };
 
     // The gateway endpoint IS the write. Throws on failure.

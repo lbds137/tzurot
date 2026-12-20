@@ -195,6 +195,10 @@ export class SingleJobRecovery {
         characterSlug: persisted.characterSlug,
         isWeighInMode: persisted.isWeighInMode,
         userId: persisted.userId,
+        ...(persisted.triggerMessageIds !== undefined &&
+          persisted.triggerMessageIds.length > 0 && {
+            triggerMessageIds: persisted.triggerMessageIds,
+          }),
       };
     }
 
@@ -208,6 +212,10 @@ export class SingleJobRecovery {
       message,
       userMessageContent: persisted.userMessageContent,
       isAutoResponse: persisted.isAutoResponse,
+      ...(persisted.skippedTriggerMessageIds !== undefined &&
+        persisted.skippedTriggerMessageIds.length > 0 && {
+          skippedTriggerMessageIds: persisted.skippedTriggerMessageIds,
+        }),
     };
   }
 

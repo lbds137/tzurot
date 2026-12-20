@@ -144,6 +144,8 @@ export function stratifiedStyleSample(
 
 export interface MineConversationGoldensOptions {
   env: Environment;
+  /** Discord snowflake of the owner whose conversations are minable (privacy scope). */
+  ownerDiscordId: string;
   personaId: string;
   /** Target golden count across all styles (default 40). */
   sampleSize?: number;
@@ -177,6 +179,45 @@ interface RawTurnRow {
   role: string;
   content: string;
   created_at: Date;
+  persona_id: string;
+  message_metadata: unknown;
+}
+
+/**
+ * Resolve the owner's full persona set from their Discord ID and verify the
+ * requested `targetPersonaId` belongs to them. Mirrors `mine-voice-probes.ts`:
+ * only the owner's own conversations may be mined, and a typo'd owner ID or
+ * foreign persona ID fails loudly rather than silently mining nothing.
+ */
+export async function resolveOwnerPersonaSet(
+  prisma: PrismaClient,
+  ownerDiscordId: string,
+  targetPersonaId: string
+): Promise<Set<string>> {
+  const users = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT id FROM users WHERE discord_id = ${ownerDiscordId}
+  `;
+  if (users.length === 0) {
+    throw new Error(`No user row for discord_id ${ownerDiscordId} — check --owner.`);
+  }
+  const personas = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT id FROM personas WHERE owner_id = ${users[0].id}::uuid
+  `;
+  const ownerPersonaIds = new Set(personas.map(persona => persona.id));
+  if (!ownerPersonaIds.has(targetPersonaId)) {
+    throw new Error(
+      `Persona ${targetPersonaId} does not belong to owner ${ownerDiscordId} — refusing to mine non-owner conversations.`
+    );
+  }
+  return ownerPersonaIds;
+}
+
+function isIncognitoMetadata(metadata: unknown): boolean {
+  return (
+    typeof metadata === 'object' &&
+    metadata !== null &&
+    (metadata as { incognito?: unknown }).incognito === true
+  );
 }
 
 /** A classified candidate user turn with the content needed to build a golden. */
@@ -212,10 +253,11 @@ export interface PriorHistoryTarget {
 export async function fetchPriorHistory(
   prisma: PrismaClient,
   candidate: PriorHistoryTarget,
-  historyWindow: number
+  historyWindow: number,
+  ownerPersonaIds: ReadonlySet<string>
 ): Promise<ConversationTurn[] | null> {
   const priorRows = await prisma.$queryRaw<RawTurnRow[]>`
-    SELECT role, content, created_at
+    SELECT role, content, created_at, persona_id, message_metadata
     FROM conversation_history
     WHERE channel_id = ${candidate.channelId}
       AND deleted_at IS NULL
@@ -224,6 +266,16 @@ export async function fetchPriorHistory(
     LIMIT ${historyWindow}
   `;
   if (priorRows.length < MIN_PRIOR_TURNS) {
+    return null;
+  }
+  // Privacy gate (matches mine-voice-probes.ts): drop the candidate outright if
+  // ANY row in its channel window belongs to a non-owner persona or carries the
+  // incognito flag — other users' messages and incognito turns never reach goldens.
+  if (
+    priorRows.some(
+      row => !ownerPersonaIds.has(row.persona_id) || isIncognitoMetadata(row.message_metadata)
+    )
+  ) {
     return null;
   }
   return priorRows
@@ -243,7 +295,13 @@ async function collectGoldens(
   prisma: PrismaClient,
   orderedIds: string[],
   candidateById: Map<string, Candidate>,
-  opts: { personaId: string; sampleSize: number; perStyleQuota: number; historyWindow: number }
+  opts: {
+    personaId: string;
+    ownerPersonaIds: ReadonlySet<string>;
+    sampleSize: number;
+    perStyleQuota: number;
+    historyWindow: number;
+  }
 ): Promise<{ goldens: ConversationGolden[]; droppedNoHistory: number }> {
   const goldens: ConversationGolden[] = [];
   const perStyleCount = new Map<QueryStyle, number>();
@@ -261,7 +319,12 @@ async function collectGoldens(
     if (styleCount >= opts.perStyleQuota) {
       continue;
     }
-    const priorHistory = await fetchPriorHistory(prisma, candidate, opts.historyWindow);
+    const priorHistory = await fetchPriorHistory(
+      prisma,
+      candidate,
+      opts.historyWindow,
+      opts.ownerPersonaIds
+    );
     if (priorHistory === null) {
       droppedNoHistory += 1;
       continue;
@@ -300,6 +363,12 @@ export async function mineConversationGoldens(
   const { prisma, disconnect } = await getPrismaForEnv(options.env);
 
   try {
+    const ownerPersonaIds = await resolveOwnerPersonaSet(
+      prisma,
+      options.ownerDiscordId,
+      options.personaId
+    );
+
     // Candidate user turns — the persona_id scope + 30-day retention window is the
     // bound (≈ a few thousand rows). Deliberately NO LIMIT: stratification needs the
     // full time range, so a LIMIT would bias the sample toward the DB's return order
@@ -313,6 +382,7 @@ export async function mineConversationGoldens(
       WHERE persona_id = ${options.personaId}::uuid
         AND role = 'user'
         AND deleted_at IS NULL
+        AND (message_metadata->>'incognito') IS DISTINCT FROM 'true'
         AND length(content) >= ${MIN_MESSAGE_CHARS}
     `;
 
@@ -353,7 +423,7 @@ export async function mineConversationGoldens(
       prisma,
       overSampleIds,
       candidateById,
-      { personaId: options.personaId, sampleSize, perStyleQuota, historyWindow }
+      { personaId: options.personaId, ownerPersonaIds, sampleSize, perStyleQuota, historyWindow }
     );
 
     mkdirSync(outDir, { recursive: true });

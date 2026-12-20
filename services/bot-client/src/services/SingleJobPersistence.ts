@@ -108,12 +108,14 @@ const PersistedMessageContextSchema = BasePersistedContextSchema.extend({
   sourceMessageId: z.string().min(1),
   userMessageContent: z.string(),
   isAutoResponse: z.boolean(),
+  skippedTriggerMessageIds: z.array(z.string().min(1)).optional(),
 });
 
 const PersistedSlashContextSchema = BasePersistedContextSchema.extend({
   kind: z.literal('slash'),
   characterSlug: z.string().min(1),
   isWeighInMode: z.boolean(),
+  triggerMessageIds: z.array(z.string().min(1)).optional(),
 });
 
 /**
@@ -217,6 +219,10 @@ export function toPersistedContext(
       userId: context.userId,
       characterSlug: context.characterSlug,
       isWeighInMode: context.isWeighInMode,
+      ...(context.triggerMessageIds !== undefined &&
+        context.triggerMessageIds.length > 0 && {
+          triggerMessageIds: context.triggerMessageIds,
+        }),
     };
   }
 
@@ -227,6 +233,10 @@ export function toPersistedContext(
     sourceMessageId: context.message.id,
     userMessageContent: context.userMessageContent,
     isAutoResponse: context.isAutoResponse ?? false,
+    ...(context.skippedTriggerMessageIds !== undefined &&
+      context.skippedTriggerMessageIds.length > 0 && {
+        skippedTriggerMessageIds: context.skippedTriggerMessageIds,
+      }),
   };
 }
 

@@ -521,6 +521,24 @@ describe('ConversationPersistence', () => {
       );
     });
 
+    it('persists incognito: true without incognitoKind when no kind is supplied', async () => {
+      await persistence.saveUserMessageFromFields({
+        channelId: 'channel-123',
+        guildId: 'guild-123',
+        discordMessageId: 'discord-msg-incog-nokind',
+        personality: mockPersonality,
+        personaId: 'persona-uuid-123',
+        messageContent: 'Legacy incognito hello',
+        incognito: true,
+      });
+
+      expect(persistUserMessageViaGateway).toHaveBeenCalledWith(
+        expect.objectContaining({
+          messageMetadata: { incognito: true },
+        })
+      );
+    });
+
     it('omits incognitoKind from messageMetadata when incognito is false', async () => {
       await persistence.saveUserMessageFromFields({
         channelId: 'channel-123',
@@ -631,7 +649,36 @@ describe('ConversationPersistence', () => {
         content: 'Assistant response',
         chunkMessageIds: ['chunk-1'],
         userMessageTime,
+        triggerMessageIds: ['discord-msg-123'],
       });
+    });
+
+    it('deduplicates message.id and extraTriggerMessageIds into triggerMessageIds', async () => {
+      const mockMessage = createMockMessage({
+        id: 'discord-msg-123',
+        channelId: 'channel-123',
+        guildId: 'guild-123',
+      });
+
+      await persistence.saveAssistantMessage({
+        message: mockMessage,
+        personality: mockPersonality,
+        personaId: 'persona-uuid-123',
+        content: 'Assistant response',
+        chunkMessageIds: ['chunk-1'],
+        userMessageTime: new Date('2025-01-01T10:00:00.000Z'),
+        incognito: true,
+        incognitoKind: 'session',
+        extraTriggerMessageIds: ['discord-msg-120', 'discord-msg-123', 'discord-msg-121'],
+      });
+
+      expect(persistAssistantMessageViaGateway).toHaveBeenCalledWith(
+        expect.objectContaining({
+          incognito: true,
+          incognitoKind: 'session',
+          triggerMessageIds: ['discord-msg-123', 'discord-msg-120', 'discord-msg-121'],
+        })
+      );
     });
 
     it('propagates gateway write failures to the caller', async () => {
@@ -680,6 +727,7 @@ describe('ConversationPersistence', () => {
         content: 'Long response that was chunked',
         chunkMessageIds: ['chunk-1', 'chunk-2', 'chunk-3'],
         userMessageTime,
+        triggerMessageIds: ['discord-msg-123'],
       });
     });
 
@@ -733,6 +781,7 @@ describe('ConversationPersistence', () => {
         content: 'DM response',
         chunkMessageIds: ['chunk-1'],
         userMessageTime,
+        triggerMessageIds: ['discord-msg-123'],
       });
     });
   });

@@ -198,12 +198,36 @@ describe('mineAttachmentGoldens (the Prisma + fs seams)', () => {
     message_metadata: { note: id },
     created_at: new Date(2026, 0, 10, 0, minute),
   });
-  // 3 turns ≥ the miner's minimum, so a finalist with this history becomes a golden.
+  // 3 turns ≥ the miner's minimum, all belonging to the owner's persona set.
   const priorTurns = [
-    { role: 'user', content: 'earlier one', created_at: new Date('2026-01-09T00:00:00Z') },
-    { role: 'assistant', content: 'earlier reply', created_at: new Date('2026-01-09T00:01:00Z') },
-    { role: 'user', content: 'earlier two', created_at: new Date('2026-01-09T00:02:00Z') },
+    {
+      role: 'user',
+      content: 'earlier one',
+      created_at: new Date('2026-01-09T00:00:00Z'),
+      persona_id: 'persona-xyz',
+      message_metadata: null,
+    },
+    {
+      role: 'assistant',
+      content: 'earlier reply',
+      created_at: new Date('2026-01-09T00:01:00Z'),
+      persona_id: 'persona-xyz',
+      message_metadata: {},
+    },
+    {
+      role: 'user',
+      content: 'earlier two',
+      created_at: new Date('2026-01-09T00:02:00Z'),
+      persona_id: 'persona-xyz',
+      message_metadata: { incognito: false },
+    },
   ];
+  const OWNER_DISCORD_ID = '111111111111111111';
+  const mockOwnerLookup = () => {
+    mockQueryRaw
+      .mockResolvedValueOnce([{ id: 'user-owner-1' }])
+      .mockResolvedValueOnce([{ id: 'persona-xyz' }]);
+  };
 
   const writtenGoldens = () => {
     const write = mockWriteFileSync.mock.calls.find(call =>
@@ -232,16 +256,25 @@ describe('mineAttachmentGoldens (the Prisma + fs seams)', () => {
   it('keeps per-kind quotas when history-drops force image backfills (the first-live-run bug)', async () => {
     // sampleSize 6 → caps 4 image / 2 voice. Pools sized to the 2x over-sample
     // quotas (8 image, 4 voice) so finalist order is img-0..7 then vox-0..3.
+    mockOwnerLookup();
     mockQueryRaw
       .mockResolvedValueOnce([
         ...Array.from({ length: 8 }, (_, i) => imageRow(`img-${i}`, i)),
         ...Array.from({ length: 4 }, (_, i) => voiceRow(`vox-${i}`, 30 + i)),
       ])
-      // img-0 and img-1: too little prior history → dropped, backfilled by img-2..5.
+      // img-0 (thin history) and img-1 (non-owner in window) → dropped, backfilled by img-2..5.
       .mockResolvedValueOnce([priorTurns[0]])
-      .mockResolvedValueOnce([priorTurns[0]])
+      .mockResolvedValueOnce([
+        ...priorTurns.slice(0, 2),
+        { ...priorTurns[2], persona_id: 'other-user-persona' },
+      ])
       .mockResolvedValue(priorTurns);
-    await mineAttachmentGoldens({ env: 'dev', personaId: 'persona-xyz', sampleSize: 6 });
+    await mineAttachmentGoldens({
+      env: 'dev',
+      ownerDiscordId: OWNER_DISCORD_ID,
+      personaId: 'persona-xyz',
+      sampleSize: 6,
+    });
 
     const goldens = writtenGoldens();
     // The regression this PR fixed: image backfills must consume IMAGE's share
@@ -260,23 +293,35 @@ describe('mineAttachmentGoldens (the Prisma + fs seams)', () => {
   });
 
   it('skips over-cap candidates BEFORE fetching their history (no wasted round-trips)', async () => {
+    mockOwnerLookup();
     mockQueryRaw
       .mockResolvedValueOnce([
         ...Array.from({ length: 8 }, (_, i) => imageRow(`img-${i}`, i)),
         ...Array.from({ length: 4 }, (_, i) => voiceRow(`vox-${i}`, 30 + i)),
       ])
       .mockResolvedValue(priorTurns);
-    await mineAttachmentGoldens({ env: 'dev', personaId: 'persona-xyz', sampleSize: 6 });
-    // Call 0 = candidates; history calls = 4 images that fit the cap + 2 voice.
+    await mineAttachmentGoldens({
+      env: 'dev',
+      ownerDiscordId: OWNER_DISCORD_ID,
+      personaId: 'persona-xyz',
+      sampleSize: 6,
+    });
+    // Calls 0-1 = owner lookup; call 2 = candidates; history calls = 4 images + 2 voice.
     // img-4..7 hit the image cap and must not cost a query each.
-    expect(mockQueryRaw).toHaveBeenCalledTimes(1 + 4 + 2);
+    expect(mockQueryRaw).toHaveBeenCalledTimes(2 + 1 + 4 + 2);
   });
 
   it('writes goldens carrying the split fields alongside the full enriched message', async () => {
+    mockOwnerLookup();
     mockQueryRaw
       .mockResolvedValueOnce([imageRow('img-0', 0), voiceRow('vox-0', 1)])
       .mockResolvedValue(priorTurns);
-    await mineAttachmentGoldens({ env: 'dev', personaId: 'persona-xyz', sampleSize: 3 });
+    await mineAttachmentGoldens({
+      env: 'dev',
+      ownerDiscordId: OWNER_DISCORD_ID,
+      personaId: 'persona-xyz',
+      sampleSize: 3,
+    });
     expect(mockMkdirSync).toHaveBeenCalledWith('reports/goldens-mining', { recursive: true });
     const goldens = writtenGoldens();
     expect(goldens).toHaveLength(2);
