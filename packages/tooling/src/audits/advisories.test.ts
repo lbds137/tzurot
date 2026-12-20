@@ -46,6 +46,7 @@ function advisory(overrides: Partial<Advisory> = {}): Advisory {
 function rawAlertLine(fields: {
   package: string;
   ecosystem?: string;
+  manifestPath?: string | null;
   severity: string;
   vulnerableRange: string;
   firstPatched: string | null;
@@ -77,6 +78,51 @@ describe('recommendedAction', () => {
     expect(action).toContain('transitive copy still resolves vulnerable');
   });
 
+  it('flags a direct-stale-lockfile advisory as a normal bump without an override', () => {
+    const action = recommendedAction(
+      advisory({ scope: 'direct-stale-lockfile', firstPatched: '5.12.0' })
+    );
+    expect(action).toContain('Normal bump to >=5.12.0');
+    expect(action).toContain('override not needed');
+    expect(action).not.toContain('Manual override');
+  });
+
+  it('points an npm legacy-manifest advisory at its manifest without pnpm.overrides', () => {
+    const action = recommendedAction(
+      advisory({
+        scope: 'legacy-manifest',
+        manifestPath: 'tzurot-legacy/package.json',
+        firstPatched: '4.17.23',
+      })
+    );
+    expect(action).toContain('tzurot-legacy/package.json');
+    expect(action).toContain('>=4.17.23');
+    expect(action).toContain('pnpm.overrides cannot reach it');
+    expect(action).not.toContain('Manual override');
+  });
+
+  it('points a non-npm legacy-manifest advisory at its manifest and omits pnpm.overrides', () => {
+    const action = recommendedAction(
+      advisory({
+        ecosystem: 'pip',
+        scope: 'legacy-manifest',
+        manifestPath: 'tzurot-legacy/requirements.txt',
+        firstPatched: '2.32.0',
+      })
+    );
+    expect(action).toContain('tzurot-legacy/requirements.txt');
+    expect(action).toContain('>=2.32.0');
+    expect(action).toContain('excluded from workspace');
+    expect(action).not.toContain('pnpm.overrides');
+    expect(action).not.toContain('Manual override');
+  });
+
+  it('falls back to a generic manifest label when legacy-manifest omits manifestPath', () => {
+    const action = recommendedAction(advisory({ scope: 'legacy-manifest', firstPatched: '1.2.3' }));
+    expect(action).toContain('the excluded manifest');
+    expect(action).toContain('>=1.2.3');
+  });
+
   it('marks a no-fix advisory as upstream-tracked regardless of scope', () => {
     expect(recommendedAction(advisory({ firstPatched: null, scope: 'direct' }))).toContain(
       'No fix published yet'
@@ -84,6 +130,15 @@ describe('recommendedAction', () => {
     expect(recommendedAction(advisory({ firstPatched: null, scope: 'transitive' }))).toContain(
       'No fix published yet'
     );
+    expect(
+      recommendedAction(
+        advisory({
+          firstPatched: null,
+          scope: 'legacy-manifest',
+          manifestPath: 'tzurot-legacy/package.json',
+        })
+      )
+    ).toContain('No fix published yet');
   });
 
   it('gives a non-npm advisory a generic action, NOT the npm pnpm.overrides text', () => {
@@ -218,6 +273,50 @@ describe('formatAdvisoriesReport', () => {
     expect(report).toContain('pnpm.overrides bump');
     expect(report).toContain('1 npm advisory needs');
   });
+
+  it('renders direct-stale-lockfile verbatim and omits the manual-override footer', () => {
+    const report = formatAdvisoriesReport({
+      available: true,
+      advisories: [
+        advisory({
+          package: 'fast-xml-parser',
+          scope: 'direct-stale-lockfile',
+          firstPatched: '5.12.0',
+        }),
+      ],
+    });
+    expect(report).toContain('(direct-stale-lockfile)');
+    expect(report).toContain('Normal bump to >=5.12.0');
+    expect(report).not.toContain('pnpm.overrides bump');
+    expect(report).not.toContain('needs a manual');
+  });
+
+  it('renders legacy-manifest verbatim and omits the manual-override footer for npm and non-npm', () => {
+    const report = formatAdvisoriesReport({
+      available: true,
+      advisories: [
+        advisory({
+          package: 'lodash',
+          scope: 'legacy-manifest',
+          manifestPath: 'tzurot-legacy/package.json',
+          firstPatched: '4.17.23',
+        }),
+        advisory({
+          package: 'requests',
+          ecosystem: 'pip',
+          scope: 'legacy-manifest',
+          manifestPath: 'tzurot-legacy/requirements.txt',
+          firstPatched: '2.32.0',
+        }),
+      ],
+    });
+    expect(report).toContain('lodash');
+    expect(report).toContain('requests');
+    expect(report).toContain('(legacy-manifest)');
+    expect(report).not.toContain('(pip)');
+    expect(report).not.toContain('pnpm.overrides bump');
+    expect(report).not.toContain('needs a manual');
+  });
 });
 
 describe('collectOpenAdvisories', () => {
@@ -317,7 +416,7 @@ describe('collectOpenAdvisories', () => {
       if (String(path).endsWith('pnpm-lock.yaml')) {
         return 'packages:\n  widget@0.9.0:\n    resolution: {integrity: sha1}\n  widget@1.5.0:\n    resolution: {integrity: sha2}\n';
       }
-      return JSON.stringify({ dependencies: { widget: '^1.5.0' } });
+      return JSON.stringify({ dependencies: { widget: '^2.0.0' } });
     }) as unknown as typeof readFileSync);
     vi.mocked(execFileSync).mockReturnValue(
       rawAlertLine({
@@ -381,7 +480,7 @@ describe('collectOpenAdvisories', () => {
     expect(surface.advisories[0].scope).toBe('direct');
   });
 
-  it('queries the Dependabot alerts API with pagination + open-state filter', () => {
+  it('queries the Dependabot alerts API with pagination + open-state filter + manifestPath', () => {
     vi.mocked(execFileSync).mockReturnValue('' as never);
     collectOpenAdvisories('/repo');
     const [cmd, args] = vi.mocked(execFileSync).mock.calls[0];
@@ -389,6 +488,7 @@ describe('collectOpenAdvisories', () => {
     expect(args).toContain('--paginate');
     expect((args as string[]).join(' ')).toContain('dependabot/alerts');
     expect((args as string[]).join(' ')).toContain('state=="open"');
+    expect((args as string[]).join(' ')).toContain('manifestPath: .dependency.manifest_path');
   });
 
   it('returns an empty list (available) when no alerts are open', () => {
@@ -598,7 +698,7 @@ describe('collectOpenAdvisories', () => {
       if (String(path).endsWith('pnpm-lock.yaml')) {
         return "packages:\n  '@huggingface/transformers@4.2.0':\n    resolution: {integrity: sha1}\n";
       }
-      return JSON.stringify({ dependencies: { '@huggingface/transformers': '^4.2.0' } });
+      return JSON.stringify({ dependencies: { '@huggingface/transformers': '^4.3.0' } });
     }) as unknown as typeof readFileSync);
     vi.mocked(execFileSync).mockReturnValue(
       rawAlertLine({
@@ -651,7 +751,7 @@ describe('collectOpenAdvisories', () => {
       if (String(path).endsWith('pnpm-lock.yaml')) {
         return 'packages:\n  sharp@0.35.3(@types/node@26.4.1):\n    resolution: {integrity: sha1}\n';
       }
-      return JSON.stringify({ dependencies: { sharp: '^0.35.3' } });
+      return JSON.stringify({ dependencies: { sharp: '^0.35.4' } });
     }) as unknown as typeof readFileSync);
     vi.mocked(execFileSync).mockReturnValue(
       rawAlertLine({
@@ -675,7 +775,7 @@ describe('collectOpenAdvisories', () => {
       if (String(path).endsWith('pnpm-lock.yaml')) {
         return "packages:\n  'foo@npm:bar@1.2.3':\n    resolution: {integrity: sha1}\n";
       }
-      return JSON.stringify({ dependencies: { bar: '^1.0.0' } });
+      return JSON.stringify({ dependencies: { bar: '^2.0.0' } });
     }) as unknown as typeof readFileSync);
     vi.mocked(execFileSync).mockReturnValue(
       rawAlertLine({
@@ -724,7 +824,7 @@ describe('collectOpenAdvisories', () => {
       if (String(path).endsWith('pnpm-lock.yaml')) {
         return "packages:\n  'foo@npm:@scope/bar@2.0.0':\n    resolution: {integrity: sha1}\n";
       }
-      return JSON.stringify({ dependencies: { '@scope/bar': '^2.0.0' } });
+      return JSON.stringify({ dependencies: { '@scope/bar': '^3.0.0' } });
     }) as unknown as typeof readFileSync);
     vi.mocked(execFileSync).mockReturnValue(
       rawAlertLine({
@@ -741,6 +841,289 @@ describe('collectOpenAdvisories', () => {
     // The scoped real name's own leading `@` must not be mistaken for the
     // name/version separator when splitting the alias target.
     expect(surface.advisories[0].scope).toBe('direct+transitive');
+  });
+
+  it('classifies a direct dep whose declared range still admits the vulnerable version as direct-stale-lockfile', () => {
+    vi.mocked(readFileSync).mockImplementation(((path: string) => {
+      if (String(path).endsWith('pnpm-lock.yaml')) {
+        return 'packages:\n  fast-xml-parser@5.11.2:\n    resolution: {integrity: sha1}\n';
+      }
+      return JSON.stringify({ dependencies: { 'fast-xml-parser': '^5.11.2' } });
+    }) as unknown as typeof readFileSync);
+    vi.mocked(execFileSync).mockReturnValue(
+      rawAlertLine({
+        package: 'fast-xml-parser',
+        severity: 'high',
+        vulnerableRange: '<= 5.11.2',
+        firstPatched: '5.12.0',
+        ghsaId: 'GHSA-xml',
+      }) as never
+    );
+
+    const surface = collectOpenAdvisories('/repo');
+    if (!surface.available) throw new Error('expected available');
+    const [adv] = surface.advisories;
+    expect(adv.scope).toBe('direct-stale-lockfile');
+    const action = recommendedAction(adv);
+    expect(action).toContain('Normal bump to >=5.12.0');
+    expect(action).toContain('override not needed');
+    expect(action).not.toContain('Manual override');
+    const report = formatAdvisoriesReport(surface);
+    expect(report).toContain('(direct-stale-lockfile)');
+    expect(report).not.toContain('pnpm.overrides bump');
+  });
+
+  it('classifies direct-stale-lockfile when one workspace manifest is patched but another still admits the vulnerable version', () => {
+    vi.mocked(readdirSync).mockImplementation(((dir: string) => {
+      const normalized = String(dir);
+      if (normalized === '/repo') return ['package.json', 'pkg-a', 'pkg-b'];
+      if (normalized.endsWith('pkg-a') || normalized.endsWith('pkg-b')) return ['package.json'];
+      return [];
+    }) as never);
+    vi.mocked(statSync).mockReturnValue({ isDirectory: () => true } as never);
+    vi.mocked(readFileSync).mockImplementation(((path: string) => {
+      const normalized = String(path);
+      if (normalized.endsWith('pnpm-lock.yaml')) {
+        return 'packages:\n  fast-xml-parser@5.11.2:\n    resolution: {integrity: sha1}\n';
+      }
+      if (normalized.includes('pkg-a')) {
+        return JSON.stringify({ dependencies: { 'fast-xml-parser': '^5.12.0' } });
+      }
+      if (normalized.includes('pkg-b')) {
+        return JSON.stringify({ dependencies: { 'fast-xml-parser': '^5.11.2' } });
+      }
+      return JSON.stringify({});
+    }) as unknown as typeof readFileSync);
+    vi.mocked(execFileSync).mockReturnValue(
+      rawAlertLine({
+        package: 'fast-xml-parser',
+        severity: 'high',
+        vulnerableRange: '<= 5.11.2',
+        firstPatched: '5.12.0',
+        ghsaId: 'GHSA-xml-multi',
+      }) as never
+    );
+
+    const surface = collectOpenAdvisories('/repo');
+    if (!surface.available) throw new Error('expected available');
+    expect(surface.advisories[0].scope).toBe('direct-stale-lockfile');
+  });
+
+  it('classifies direct+transitive when every workspace manifest declares a patched range but the lockfile resolves vulnerable', () => {
+    vi.mocked(readdirSync).mockImplementation(((dir: string) => {
+      const normalized = String(dir);
+      if (normalized === '/repo') return ['package.json', 'pkg-a', 'pkg-b'];
+      if (normalized.endsWith('pkg-a') || normalized.endsWith('pkg-b')) return ['package.json'];
+      return [];
+    }) as never);
+    vi.mocked(statSync).mockReturnValue({ isDirectory: () => true } as never);
+    vi.mocked(readFileSync).mockImplementation(((path: string) => {
+      const normalized = String(path);
+      if (normalized.endsWith('pnpm-lock.yaml')) {
+        return 'packages:\n  fast-xml-parser@5.11.2:\n    resolution: {integrity: sha1}\n';
+      }
+      if (normalized.includes('pkg-a')) {
+        return JSON.stringify({ dependencies: { 'fast-xml-parser': '^5.12.0' } });
+      }
+      if (normalized.includes('pkg-b')) {
+        return JSON.stringify({ dependencies: { 'fast-xml-parser': '>=5.12.1' } });
+      }
+      return JSON.stringify({});
+    }) as unknown as typeof readFileSync);
+    vi.mocked(execFileSync).mockReturnValue(
+      rawAlertLine({
+        package: 'fast-xml-parser',
+        severity: 'high',
+        vulnerableRange: '<= 5.11.2',
+        firstPatched: '5.12.0',
+        ghsaId: 'GHSA-xml-patched',
+      }) as never
+    );
+
+    const surface = collectOpenAdvisories('/repo');
+    if (!surface.available) throw new Error('expected available');
+    const [adv] = surface.advisories;
+    expect(adv.scope).toBe('direct+transitive');
+    expect(recommendedAction(adv)).toContain('Manual override needed (>=5.12.0)');
+  });
+
+  it('handles non-semver declared specifiers (such as workspace:*) beside a vulnerable lockfile version without throwing', () => {
+    vi.mocked(readFileSync).mockImplementation(((path: string) => {
+      if (String(path).endsWith('pnpm-lock.yaml')) {
+        return 'packages:\n  internal-pkg@1.0.0:\n    resolution: {integrity: sha1}\n';
+      }
+      return JSON.stringify({ dependencies: { 'internal-pkg': 'workspace:*' } });
+    }) as unknown as typeof readFileSync);
+    vi.mocked(execFileSync).mockReturnValue(
+      rawAlertLine({
+        package: 'internal-pkg',
+        severity: 'medium',
+        vulnerableRange: '<= 1.0.0',
+        firstPatched: '1.1.0',
+        ghsaId: 'GHSA-ws',
+      }) as never
+    );
+
+    const surface = collectOpenAdvisories('/repo');
+    expect(surface.available).toBe(true);
+    if (!surface.available) return;
+    expect(surface.advisories[0].scope).toBe('direct+transitive');
+  });
+
+  it('classifies an excluded-directory manifestPath as legacy-manifest and omits the override footer', () => {
+    vi.mocked(execFileSync).mockReturnValue(
+      rawAlertLine({
+        package: 'legacy-only-pkg',
+        manifestPath: 'tzurot-legacy/package.json',
+        severity: 'high',
+        vulnerableRange: '< 4.17.23',
+        firstPatched: '4.17.23',
+        ghsaId: 'GHSA-legacy',
+      }) as never
+    );
+
+    const surface = collectOpenAdvisories('/repo');
+    if (!surface.available) throw new Error('expected available');
+    const [adv] = surface.advisories;
+    expect(adv.scope).toBe('legacy-manifest');
+    expect(adv.manifestPath).toBe('tzurot-legacy/package.json');
+    const action = recommendedAction(adv);
+    expect(action).toContain('tzurot-legacy/package.json');
+    expect(action).toContain('>=4.17.23');
+    expect(action).not.toContain('Manual override');
+    const report = formatAdvisoriesReport(surface);
+    expect(report).toContain('(legacy-manifest)');
+    expect(report).not.toContain('pnpm.overrides bump');
+  });
+
+  it('classifies an excluded-directory manifestPath as legacy-manifest even when the package is also declared in root package.json', () => {
+    vi.mocked(readFileSync).mockReturnValue(
+      JSON.stringify({ dependencies: { 'shared-pkg': '^2.0.0' } }) as never
+    );
+    vi.mocked(execFileSync).mockReturnValue(
+      rawAlertLine({
+        package: 'shared-pkg',
+        manifestPath: 'tzurot-legacy/package.json',
+        severity: 'high',
+        vulnerableRange: '< 2.0.0',
+        firstPatched: '2.0.0',
+        ghsaId: 'GHSA-legacy-shared',
+      }) as never
+    );
+
+    const surface = collectOpenAdvisories('/repo');
+    if (!surface.available) throw new Error('expected available');
+    expect(surface.advisories[0].scope).toBe('legacy-manifest');
+  });
+
+  it('classifies a non-npm alert under an excluded directory as legacy-manifest without pnpm.overrides advice', () => {
+    vi.mocked(execFileSync).mockReturnValue(
+      rawAlertLine({
+        package: 'requests',
+        ecosystem: 'pip',
+        manifestPath: 'tzurot-legacy/requirements.txt',
+        severity: 'medium',
+        vulnerableRange: '< 2.32.0',
+        firstPatched: '2.32.0',
+        ghsaId: 'GHSA-legacy-pip',
+      }) as never
+    );
+
+    const surface = collectOpenAdvisories('/repo');
+    if (!surface.available) throw new Error('expected available');
+    const [adv] = surface.advisories;
+    expect(adv.scope).toBe('legacy-manifest');
+    const action = recommendedAction(adv);
+    expect(action).toContain('tzurot-legacy/requirements.txt');
+    expect(action).not.toContain('pnpm.overrides');
+  });
+
+  it('does not classify normal workspace manifestPaths as legacy-manifest', () => {
+    vi.mocked(execFileSync).mockReturnValue(
+      [
+        rawAlertLine({
+          package: 'protobufjs',
+          manifestPath: 'pnpm-lock.yaml',
+          severity: 'medium',
+          vulnerableRange: '<= 7.6.4',
+          firstPatched: '7.6.5',
+          ghsaId: 'GHSA-root-lock',
+        }),
+        rawAlertLine({
+          package: 'body-parser',
+          manifestPath: 'services/ai-worker/package.json',
+          severity: 'low',
+          vulnerableRange: '< 2.3.0',
+          firstPatched: '2.3.0',
+          ghsaId: 'GHSA-svc-pkg',
+        }),
+      ].join('\n') as never
+    );
+
+    const surface = collectOpenAdvisories('/repo');
+    if (!surface.available) throw new Error('expected available');
+    const byName = Object.fromEntries(surface.advisories.map(a => [a.package, a]));
+    expect(byName['protobufjs'].scope).toBe('transitive');
+    expect(byName['body-parser'].scope).toBe('direct');
+  });
+
+  it('omits manifestPath from the Advisory object when raw manifestPath is null or empty', () => {
+    vi.mocked(execFileSync).mockReturnValue(
+      [
+        rawAlertLine({
+          package: 'pkg-null',
+          manifestPath: null,
+          severity: 'low',
+          vulnerableRange: '< 1.0.0',
+          firstPatched: '1.0.0',
+          ghsaId: 'GHSA-null',
+        }),
+        rawAlertLine({
+          package: 'pkg-empty',
+          manifestPath: '',
+          severity: 'low',
+          vulnerableRange: '< 1.0.0',
+          firstPatched: '1.0.0',
+          ghsaId: 'GHSA-empty',
+        }),
+      ].join('\n') as never
+    );
+
+    const surface = collectOpenAdvisories('/repo');
+    if (!surface.available) throw new Error('expected available');
+    for (const adv of surface.advisories) {
+      expect(Object.hasOwn(adv, 'manifestPath')).toBe(false);
+    }
+  });
+
+  it('drops a line with a non-string manifestPath without poisoning valid sibling lines', () => {
+    const malformedLine = JSON.stringify({
+      package: 'bad-manifest',
+      ecosystem: 'npm',
+      manifestPath: 123,
+      severity: 'high',
+      vulnerableRange: '< 1.0.0',
+      firstPatched: '1.0.0',
+      ghsaId: 'GHSA-bad',
+    });
+    vi.mocked(execFileSync).mockReturnValue(
+      [
+        malformedLine,
+        rawAlertLine({
+          package: 'body-parser',
+          manifestPath: 'pnpm-lock.yaml',
+          severity: 'low',
+          vulnerableRange: '< 2.3.0',
+          firstPatched: '2.3.0',
+          ghsaId: 'GHSA-good',
+        }),
+      ].join('\n') as never
+    );
+
+    const surface = collectOpenAdvisories('/repo');
+    expect(surface.available).toBe(true);
+    if (!surface.available) return;
+    expect(surface.advisories.map(a => a.package)).toEqual(['body-parser']);
   });
 });
 
