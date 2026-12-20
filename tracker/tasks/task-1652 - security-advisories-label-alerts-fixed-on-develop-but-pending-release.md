@@ -1,11 +1,10 @@
 ---
 id: TASK-1652
 title: 'security:advisories: label alerts fixed on develop but pending release'
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-12-04T00:25:07Z'
-updated_date: '2026-12-20T07:41:31Z'
+updated_date: '2026-12-20T08:23:25Z'
 labels:
   - area:tooling
   - size:M
