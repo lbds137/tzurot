@@ -1122,15 +1122,16 @@ jobs:
   automerge:
     needs: claude-review
     if: >-
-      github.event.pull_request.draft == false && github.event.pull_request.base.ref != 'main' && !cancelled() && (
+      github.event.pull_request.base.ref != 'main' && !cancelled() && (
         (github.event.pull_request.user.login == github.repository_owner &&
          needs.claude-review.result == 'success') ||
         (github.event.pull_request.user.login == 'dependabot[bot]' &&
          github.actor == 'dependabot[bot]' && needs.claude-review.result == 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 50
-    # A red job publishes no outputs, so downstream jobs read '' for all three: they
-    # exist only when the Merge step ran to completion (merged == 'true').
+    # merged is 'false' when the job ends green without merging (held draft, moved head).
+    # before and base are set only by the Merge step, and post-merge reads them only when
+    # merged == 'true'.
     outputs:
       merged: ${{ steps.merge.outputs.merged || 'false' }}
       before: ${{ steps.merge.outputs.before }}
@@ -1219,6 +1220,7 @@ jobs:
           exit 1
       - name: Merge
         id: merge
+        if: steps.head.outputs.current == 'true'
         # --match-head-commit refuses if anything was pushed after the reviewed commit. The job's
         # `if` read draft and base when the run started, and the wait above can take 40 minutes,
         # so both are re-read here: a retarget to main mid-wait is the release-PR path and is
