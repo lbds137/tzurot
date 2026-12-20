@@ -1,11 +1,11 @@
 ---
 id: TASK-1697
 title: Anonymous chime-in persists its assistant row under the invoker persona
-status: In Progress
+status: Done
 assignee:
   - tzurot
 created_date: '2026-12-06T15:18:37Z'
-updated_date: '2026-12-20T04:04:17Z'
+updated_date: '2026-12-20T04:40:09Z'
 labels:
   - area:bot-client
   - size:S
@@ -22,3 +22,9 @@ Why: characterTurn.ts:323-343 returns buildResult.personaId even when incognito 
 What: verify, then persist incognito replies without the invoker persona.
 Acceptance: a test pins the persisted personaId for an incognito chime-in.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Merged via PR #2971 (round-1 VERDICT: PASS, 27/27 CI, 100% patch coverage). Verified conversation_history.persona_id is NOT NULL and anchors edit/reroll/reasoning ownership + GDPR export/deletion, so cross-channel isolation is enforced at the read boundary in ConversationHistoryService.getCrossChannelHistory (SQL-pushed Prisma OR filter excluding incognito:true rows unless incognitoKind='session') plus symmetric summon-incognito tagging on /random message:... incognito:true user rows. Existing pre-PR rows: recent anonymous chime-in assistant rows already carry messageMetadata.incognito=true and are filtered retroactively; pre-incognito-field assistant rows and prior untagged /random-with-message user echo rows are accepted as aging out via maxAgeSeconds/contextEpoch.
+<!-- SECTION:NOTES:END -->
