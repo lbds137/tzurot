@@ -1767,5 +1767,163 @@ describe('MessageContextBuilder', () => {
       await expect(fetchOptions.getOurPersonalityId!('msg-id-1')).resolves.toBe('personality-uuid');
       expect(redisService.getWebhookPersonality).toHaveBeenCalledWith('msg-id-1');
     });
+
+    it('forwards invokerDiscordId to fetchRecentMessages for normal user messages', async () => {
+      mockFetchRecentMessages.mockResolvedValue({
+        messages: [],
+        fetchedCount: 0,
+        keptCount: 0,
+      });
+      mockExtractReferencesWithReplacement.mockResolvedValue({
+        rawReferences: [],
+        updatedContent: 'Hello',
+      });
+      mockResolveAllMentions.mockReturnValue({
+        processedContent: 'Hello',
+        mentionedUsers: [],
+        mentionedChannels: [],
+        mentionedRoles: [],
+      });
+
+      await builder.buildContext(mockMessage, mockPersonality, 'Hello', {
+        extendedContext: {
+          maxMessages: 20,
+          maxAge: null,
+          maxImages: 0,
+          sources: { maxMessages: 'personality', maxAge: 'personality', maxImages: 'personality' },
+        },
+        botUserId: 'bot-123',
+      });
+
+      expect(mockFetchRecentMessages).toHaveBeenCalledWith(
+        mockMessage.channel,
+        expect.objectContaining({ invokerDiscordId: 'user-123' })
+      );
+    });
+
+    it('forwards overrideUser id as invokerDiscordId in weigh-in mode when message author is a bot', async () => {
+      (mockMessage as { author: User }).author = {
+        id: 'bot-123',
+        username: 'BotUser',
+        globalName: 'Bot',
+        bot: true,
+      } as User;
+
+      const overrideUser = {
+        id: 'invoker-456',
+        username: 'invoker',
+        globalName: 'Invoker',
+        bot: false,
+      } as User;
+
+      mockFetchRecentMessages.mockResolvedValue({
+        messages: [],
+        fetchedCount: 0,
+        keptCount: 0,
+      });
+      mockResolveAllMentions.mockReturnValue({
+        processedContent: 'Weigh in',
+        mentionedUsers: [],
+        mentionedChannels: [],
+        mentionedRoles: [],
+      });
+
+      await builder.buildContext(mockMessage, mockPersonality, 'Weigh in', {
+        isWeighInMode: true,
+        overrideUser,
+        extendedContext: {
+          maxMessages: 20,
+          maxAge: null,
+          maxImages: 0,
+          sources: { maxMessages: 'personality', maxAge: 'personality', maxImages: 'personality' },
+        },
+        botUserId: 'bot-123',
+      });
+
+      expect(mockFetchRecentMessages).toHaveBeenCalledWith(
+        mockMessage.channel,
+        expect.objectContaining({ invokerDiscordId: 'invoker-456' })
+      );
+    });
+
+    it('forwards undefined invokerDiscordId when effective user is a bot', async () => {
+      (mockMessage as { author: User }).author = {
+        id: 'other-bot-789',
+        username: 'OtherBot',
+        globalName: 'Other Bot',
+        bot: true,
+      } as User;
+
+      mockFetchRecentMessages.mockResolvedValue({
+        messages: [],
+        fetchedCount: 0,
+        keptCount: 0,
+      });
+      mockExtractReferencesWithReplacement.mockResolvedValue({
+        rawReferences: [],
+        updatedContent: 'Hello',
+      });
+      mockResolveAllMentions.mockReturnValue({
+        processedContent: 'Hello',
+        mentionedUsers: [],
+        mentionedChannels: [],
+        mentionedRoles: [],
+      });
+
+      await builder.buildContext(mockMessage, mockPersonality, 'Hello', {
+        extendedContext: {
+          maxMessages: 20,
+          maxAge: null,
+          maxImages: 0,
+          sources: { maxMessages: 'personality', maxAge: 'personality', maxImages: 'personality' },
+        },
+        botUserId: 'bot-123',
+      });
+
+      const fetchOptions = mockFetchRecentMessages.mock.calls[0]?.[1] as {
+        invokerDiscordId?: string;
+      };
+      expect(fetchOptions.invokerDiscordId).toBeUndefined();
+    });
+
+    it('forwards undefined invokerDiscordId when effective user matches botUserId', async () => {
+      (mockMessage as { author: User }).author = {
+        id: 'bot-123',
+        username: 'BotUser',
+        globalName: 'Bot',
+        bot: false,
+      } as User;
+
+      mockFetchRecentMessages.mockResolvedValue({
+        messages: [],
+        fetchedCount: 0,
+        keptCount: 0,
+      });
+      mockExtractReferencesWithReplacement.mockResolvedValue({
+        rawReferences: [],
+        updatedContent: 'Hello',
+      });
+      mockResolveAllMentions.mockReturnValue({
+        processedContent: 'Hello',
+        mentionedUsers: [],
+        mentionedChannels: [],
+        mentionedRoles: [],
+      });
+
+      await builder.buildContext(mockMessage, mockPersonality, 'Hello', {
+        extendedContext: {
+          maxMessages: 20,
+          maxAge: null,
+          maxImages: 0,
+          sources: { maxMessages: 'personality', maxAge: 'personality', maxImages: 'personality' },
+        },
+        botUserId: 'bot-123',
+      });
+
+      const fetchOptions = mockFetchRecentMessages.mock.calls[0]?.[1] as {
+        invokerDiscordId?: string;
+      };
+      expect(fetchOptions.invokerDiscordId).toBeUndefined();
+    });
   });
 });

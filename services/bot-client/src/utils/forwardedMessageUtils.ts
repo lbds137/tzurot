@@ -405,9 +405,9 @@ function resolveOriginAuthorName(original: Message, botTag: string | undefined):
  * no-access case. Narrower than it sounds for the SAME-guild case: the
  * forwarder is the author of the forward, and the `GuildMembers` intent is
  * enabled (`index.ts`), so receiving that message is what caches them.
- * `LinkExtractor.verifyInvokerCanAccessSource` does spend the fetch, and the
- * divergence is deliberate — it gates whether to expand message CONTENT,
- * where this decides whether to name a channel.
+ * `verifyUserCanAccessChannel` (`services/bot-client/src/utils/channelAccess.ts`)
+ * does spend the fetch, and the divergence is deliberate — it gates whether to
+ * expand message CONTENT, where this decides whether to name a channel.
  *
  * A DM origin returns `undefined` before either check: it has no channel to
  * name, and `permissionsFor` does not exist on a DM channel at all.
@@ -415,7 +415,7 @@ function resolveOriginAuthorName(original: Message, botTag: string | undefined):
  * A PRIVATE THREAD needs a second check that `permissionsFor` structurally
  * cannot supply — see `satisfiesPrivateThreadMembership`'s docstring for why.
  * Same gap, same fix, same fail-closed posture as
- * `LinkExtractor.verifyInvokerCanAccessSource`.
+ * `verifyUserCanAccessChannel` (`services/bot-client/src/utils/channelAccess.ts`).
  *
  * SHARED, and deliberately caller-agnostic: more than one prompt-bound path
  * depends on this exact gate, and it is exported so those paths cannot drift

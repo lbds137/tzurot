@@ -92,6 +92,7 @@ interface ExtendedContextParams {
   history: ConversationMessage[];
   contextEpoch: Date | undefined;
   options: ContextBuildOptions;
+  invokerDiscordId?: string;
 }
 
 /**
@@ -160,6 +161,25 @@ export class MessageContextBuilder {
   }
 
   /**
+   * Resolve the invoking human Discord user ID for history link access checks.
+   * Returns undefined for missing users, bot users, or the bot itself.
+   */
+  private resolveInvokerDiscordId(
+    effectiveUser: Message['author'] | null | undefined,
+    botUserId: string | undefined
+  ): string | undefined {
+    if (
+      effectiveUser === null ||
+      effectiveUser === undefined ||
+      effectiveUser.bot === true ||
+      effectiveUser.id === botUserId
+    ) {
+      return undefined;
+    }
+    return effectiveUser.id;
+  }
+
+  /**
    * Fetch extended context from Discord channel and merge with history.
    */
 
@@ -217,6 +237,7 @@ export class MessageContextBuilder {
         maxAge: options.extendedContext.maxAge,
         isBlockDenied: buildBlockDeniedChecker(this.denylistCache, message, personality.id),
         resolveForwardedAuthorPersonalityId: this.resolveForwardedAuthorPersonalityId,
+        invokerDiscordId: params.invokerDiscordId,
       }
     );
 
@@ -364,6 +385,7 @@ export class MessageContextBuilder {
       history: [],
       contextEpoch,
       options,
+      invokerDiscordId: this.resolveInvokerDiscordId(effectiveUser, options.botUserId),
     });
     const history = extendedContext.history;
 

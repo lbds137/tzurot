@@ -131,8 +131,8 @@ export function createMockGuild(overrides: MockInput<Guild> = EMPTY_OVERRIDES): 
     ownerId: '111111111111111111',
     memberCount: 100,
     // Security-check default: members.fetch resolves to a valid member so that
-    // LinkExtractor.verifyInvokerCanAccessSource passes by default. Security-
-    // specific tests override this to reject.
+    // verifyUserCanAccessChannel (`services/bot-client/src/utils/channelAccess.ts`)
+    // passes by default. Security-specific tests override this to reject.
     members: {
       fetch: vi.fn().mockResolvedValue({ id: '111111111111111111' }),
     } as unknown as Guild['members'],
@@ -185,8 +185,8 @@ export function createMockTextChannel(
     // @ts-expect-error - Type predicates cannot be replicated by vi.fn(). Runtime behavior is correct.
     isDMBased: vi.fn(() => false),
     // Security-check default: permissionsFor returns a permissive stub so that
-    // LinkExtractor.verifyInvokerCanAccessSource passes by default. Security-
-    // specific tests override this to deny.
+    // verifyUserCanAccessChannel (`services/bot-client/src/utils/channelAccess.ts`)
+    // passes by default. Security-specific tests override this to deny.
     permissionsFor: vi.fn(() => ({
       has: vi.fn(() => true),
     })) as unknown as TextChannel['permissionsFor'],

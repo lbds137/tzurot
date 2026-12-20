@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { Message, Client } from 'discord.js';
+import { ChannelType, type Message, type Client } from 'discord.js';
 import { resolveHistoryLinks } from './HistoryLinkResolver.js';
 
 const { mockGetConfig } = vi.hoisted(() => ({ mockGetConfig: vi.fn() }));
@@ -80,48 +80,82 @@ function createMockMessage(options: {
 }
 
 /**
- * Create a mock Discord client with properly structured cache
+ * Create a mock Discord client with properly structured cache and access-check stubs
  */
 function createMockClient(options: {
   messages?: Map<string, Message>;
   guildId?: string;
   channelId?: string;
+  membersFetch?: ReturnType<typeof vi.fn>;
+  permissionsHas?: ReturnType<typeof vi.fn>;
+  isThread?: boolean;
+  channelType?: ChannelType;
+  threadMembersFetch?: ReturnType<typeof vi.fn>;
+  messagesFetch?: ReturnType<typeof vi.fn>;
+  channelsFetch?: ReturnType<typeof vi.fn>;
+  resolvedChannelGuildId?: string;
+  resolvedChannelIsDMBased?: boolean;
 }): Client {
   const {
     messages = new Map(),
     guildId = DEFAULT_GUILD_ID,
     channelId = DEFAULT_CHANNEL_ID,
+    membersFetch = vi.fn().mockResolvedValue({ id: USER_ID }),
+    permissionsHas = vi.fn(() => true),
+    isThread = false,
+    channelType = ChannelType.GuildText,
+    threadMembersFetch = vi.fn().mockResolvedValue({ id: USER_ID }),
+    messagesFetch = vi.fn().mockImplementation(async (messageId: string) => {
+      const msg = messages.get(messageId);
+      if (msg === undefined) {
+        throw new Error('Unknown Message');
+      }
+      return msg;
+    }),
+    channelsFetch = vi.fn().mockRejectedValue(new Error('Channel not accessible')),
+    resolvedChannelGuildId = guildId,
+    resolvedChannelIsDMBased = false,
   } = options;
 
-  // Create a Map-like object for channels cache
-  const channelsCache = {
-    get: vi.fn().mockImplementation((id: string) => {
-      if (id === channelId) {
-        return {
-          messages: {
-            fetch: vi.fn().mockImplementation(async (messageId: string) => {
-              const msg = messages.get(messageId);
-              if (msg === undefined) {
-                throw new Error('Unknown Message');
-              }
-              return msg;
-            }),
-          },
-        };
-      }
-      return undefined;
-    }),
+  const mockGuild = {
+    id: resolvedChannelGuildId,
+    members: {
+      fetch: membersFetch,
+    },
+    channels: {
+      cache: {
+        get: vi.fn(),
+      },
+    },
   };
+
+  const mockChannel = {
+    id: channelId,
+    type: channelType,
+    isDMBased: vi.fn(() => resolvedChannelIsDMBased),
+    isThread: vi.fn(() => isThread),
+    guild: mockGuild,
+    permissionsFor: vi.fn(() => ({ has: permissionsHas })),
+    members: {
+      fetch: threadMembersFetch,
+    },
+    messages: {
+      fetch: messagesFetch,
+    },
+  };
+
+  mockGuild.channels.cache.get.mockImplementation((id: string) => {
+    if (id === channelId) {
+      return mockChannel;
+    }
+    return undefined;
+  });
 
   // Create a Map-like object for guilds cache
   const guildsCache = {
     get: vi.fn().mockImplementation((id: string) => {
       if (id === guildId) {
-        return {
-          channels: {
-            cache: channelsCache,
-          },
-        };
+        return mockGuild;
       }
       return undefined;
     }),
@@ -130,6 +164,9 @@ function createMockClient(options: {
   return {
     guilds: {
       cache: guildsCache,
+    },
+    channels: {
+      fetch: channelsFetch,
     },
   } as unknown as Client;
 }
@@ -152,6 +189,8 @@ describe('HistoryLinkResolver', () => {
       const result = await resolveHistoryLinks(messages, {
         client,
         budget: 100,
+        invokerDiscordId: USER_ID,
+        sourceGuildId: DEFAULT_GUILD_ID,
       });
 
       expect(result.resolvedCount).toBe(0);
@@ -182,6 +221,8 @@ describe('HistoryLinkResolver', () => {
       const result = await resolveHistoryLinks(messages, {
         client,
         budget: 100,
+        invokerDiscordId: USER_ID,
+        sourceGuildId: DEFAULT_GUILD_ID,
       });
 
       expect(result.resolvedCount).toBe(1);
@@ -224,7 +265,12 @@ describe('HistoryLinkResolver', () => {
       });
       (client as { user?: unknown }).user = { tag: 'Tzurot#1234' };
 
-      const result = await resolveHistoryLinks(messages, { client, budget: 100 });
+      const result = await resolveHistoryLinks(messages, {
+        client,
+        budget: 100,
+        invokerDiscordId: USER_ID,
+        sourceGuildId: DEFAULT_GUILD_ID,
+      });
 
       const refs = result.resolvedReferences.get('msg-1');
       expect(refs![0].authorDisplayName).toBe('COLD');
@@ -249,6 +295,8 @@ describe('HistoryLinkResolver', () => {
       const result = await resolveHistoryLinks(messages, {
         client,
         budget: 100,
+        invokerDiscordId: USER_ID,
+        sourceGuildId: DEFAULT_GUILD_ID,
       });
 
       // Link should be skipped because MSG_2_ID is already in messages
@@ -273,6 +321,8 @@ describe('HistoryLinkResolver', () => {
       const result = await resolveHistoryLinks(messages, {
         client,
         budget: 100,
+        invokerDiscordId: USER_ID,
+        sourceGuildId: DEFAULT_GUILD_ID,
       });
 
       expect(result.resolvedCount).toBe(0);
@@ -317,6 +367,8 @@ describe('HistoryLinkResolver', () => {
       const result = await resolveHistoryLinks(messages, {
         client,
         budget: 3,
+        invokerDiscordId: USER_ID,
+        sourceGuildId: DEFAULT_GUILD_ID,
       });
 
       expect(result.resolvedCount).toBe(1);
@@ -350,6 +402,8 @@ describe('HistoryLinkResolver', () => {
       const result = await resolveHistoryLinks(messages, {
         client,
         budget: 100,
+        invokerDiscordId: USER_ID,
+        sourceGuildId: DEFAULT_GUILD_ID,
       });
 
       // Should only resolve once despite two links
@@ -385,6 +439,8 @@ describe('HistoryLinkResolver', () => {
       const result = await resolveHistoryLinks(messages, {
         client,
         budget: 12,
+        invokerDiscordId: USER_ID,
+        sourceGuildId: DEFAULT_GUILD_ID,
       });
 
       // Should limit links resolved to stay within budget
@@ -412,6 +468,8 @@ describe('HistoryLinkResolver', () => {
       const result = await resolveHistoryLinks(messages, {
         client,
         budget: 100,
+        invokerDiscordId: USER_ID,
+        sourceGuildId: DEFAULT_GUILD_ID,
       });
 
       expect(result.resolvedCount).toBe(2);
@@ -437,6 +495,8 @@ describe('HistoryLinkResolver', () => {
       const result = await resolveHistoryLinks(messages, {
         client,
         budget: 100,
+        invokerDiscordId: USER_ID,
+        sourceGuildId: null,
       });
 
       expect(result.resolvedCount).toBe(0);
@@ -468,6 +528,9 @@ describe('HistoryLinkResolver', () => {
           fetch: vi.fn().mockImplementation(async (channelId: string) => {
             if (channelId === DM_CHANNEL_ID) {
               return {
+                id: DM_CHANNEL_ID,
+                isDMBased: vi.fn(() => true),
+                recipientId: USER_ID,
                 messages: {
                   fetch: vi.fn().mockImplementation(async (messageId: string) => {
                     if (messageId === DM_MSG_ID) return linkedMessage;
@@ -484,6 +547,8 @@ describe('HistoryLinkResolver', () => {
       const result = await resolveHistoryLinks(messages, {
         client,
         budget: 100,
+        invokerDiscordId: USER_ID,
+        sourceGuildId: null,
       });
 
       expect(result.resolvedCount).toBe(1);
@@ -520,6 +585,8 @@ describe('HistoryLinkResolver', () => {
       const result = await resolveHistoryLinks(messages, {
         client,
         budget: 100,
+        invokerDiscordId: USER_ID,
+        sourceGuildId: null,
       });
 
       expect(result.resolvedCount).toBe(0);
@@ -548,6 +615,8 @@ describe('HistoryLinkResolver', () => {
       const result = await resolveHistoryLinks(messages, {
         client,
         budget: 100,
+        invokerDiscordId: USER_ID,
+        sourceGuildId: DEFAULT_GUILD_ID,
       });
 
       expect(result.resolvedCount).toBe(1);
@@ -582,6 +651,8 @@ describe('HistoryLinkResolver', () => {
       const result = await resolveHistoryLinks(messages, {
         client,
         budget: 100,
+        invokerDiscordId: USER_ID,
+        sourceGuildId: DEFAULT_GUILD_ID,
       });
 
       // Both PTB and Canary URLs should be recognized (though deduped to same target)
@@ -594,7 +665,12 @@ describe('HistoryLinkResolver', () => {
       const link = `${ORIGIN}/channels/${DEFAULT_GUILD_ID}/${DEFAULT_CHANNEL_ID}/${LINKED_MSG_ID}`;
       const messages = [createMockMessage({ id: 'msg-1', content: `Check: ${link}` })];
       const client = createMockClient({ messages: new Map([[LINKED_MSG_ID, linkedMessage]]) });
-      const result = await resolveHistoryLinks(messages, { client, budget: 100 });
+      const result = await resolveHistoryLinks(messages, {
+        client,
+        budget: 100,
+        invokerDiscordId: USER_ID,
+        sourceGuildId: DEFAULT_GUILD_ID,
+      });
       expect(result.resolvedCount).toBe(1);
     });
     it('strips an instance-origin link from content during injection (seam test)', async () => {
@@ -604,8 +680,302 @@ describe('HistoryLinkResolver', () => {
       const linkedMessage = createMockMessage({ id: LINKED_MSG_ID, content: 'Linked content' });
       const messages = [createMockMessage({ id: 'msg-1', content: `Check: ${link}` })];
       const client = createMockClient({ messages: new Map([[LINKED_MSG_ID, linkedMessage]]) });
-      const result = await resolveHistoryLinks(messages, { client, budget: 100 });
+      const result = await resolveHistoryLinks(messages, {
+        client,
+        budget: 100,
+        invokerDiscordId: USER_ID,
+        sourceGuildId: DEFAULT_GUILD_ID,
+      });
       expect(result.messages[0].content).not.toContain(ORIGIN);
+    });
+
+    it('skips resolution when invoker lacks channel permissions', async () => {
+      const linkedMessage = createMockMessage({ id: LINKED_MSG_ID, content: 'Restricted' });
+      const messagesFetch = vi.fn().mockResolvedValue(linkedMessage);
+      const client = createMockClient({
+        messagesFetch,
+        permissionsHas: vi.fn(() => false),
+      });
+      const messages = [
+        createMockMessage({
+          id: 'msg-1',
+          content: `See https://discord.com/channels/${DEFAULT_GUILD_ID}/${DEFAULT_CHANNEL_ID}/${LINKED_MSG_ID}`,
+        }),
+      ];
+
+      const result = await resolveHistoryLinks(messages, {
+        client,
+        budget: 100,
+        invokerDiscordId: USER_ID,
+        sourceGuildId: DEFAULT_GUILD_ID,
+      });
+
+      expect(result.resolvedCount).toBe(0);
+      expect(result.failedCount).toBe(1);
+      expect(messagesFetch).not.toHaveBeenCalled();
+    });
+
+    it('skips resolution when invoker is not a member of the target guild', async () => {
+      const linkedMessage = createMockMessage({ id: LINKED_MSG_ID, content: 'Guild content' });
+      const messagesFetch = vi.fn().mockResolvedValue(linkedMessage);
+      const client = createMockClient({
+        messagesFetch,
+        membersFetch: vi.fn().mockRejectedValue(new Error('Unknown Member')),
+      });
+      const messages = [
+        createMockMessage({
+          id: 'msg-1',
+          content: `See https://discord.com/channels/${DEFAULT_GUILD_ID}/${DEFAULT_CHANNEL_ID}/${LINKED_MSG_ID}`,
+        }),
+      ];
+
+      const result = await resolveHistoryLinks(messages, {
+        client,
+        budget: 100,
+        invokerDiscordId: USER_ID,
+        sourceGuildId: DEFAULT_GUILD_ID,
+      });
+
+      expect(result.resolvedCount).toBe(0);
+      expect(result.failedCount).toBe(1);
+      expect(messagesFetch).not.toHaveBeenCalled();
+    });
+
+    it('skips resolution when invoker is not a member of a private thread', async () => {
+      const linkedMessage = createMockMessage({ id: LINKED_MSG_ID, content: 'Thread content' });
+      const messagesFetch = vi.fn().mockResolvedValue(linkedMessage);
+      const client = createMockClient({
+        messagesFetch,
+        isThread: true,
+        channelType: ChannelType.PrivateThread,
+        threadMembersFetch: vi.fn().mockRejectedValue(new Error('Unknown Member')),
+      });
+      const messages = [
+        createMockMessage({
+          id: 'msg-1',
+          content: `See https://discord.com/channels/${DEFAULT_GUILD_ID}/${DEFAULT_CHANNEL_ID}/${LINKED_MSG_ID}`,
+        }),
+      ];
+
+      const result = await resolveHistoryLinks(messages, {
+        client,
+        budget: 100,
+        invokerDiscordId: USER_ID,
+        sourceGuildId: DEFAULT_GUILD_ID,
+      });
+
+      expect(result.resolvedCount).toBe(0);
+      expect(result.failedCount).toBe(1);
+      expect(messagesFetch).not.toHaveBeenCalled();
+    });
+
+    it('skips DM link resolution when invoker is not the DM recipient', async () => {
+      const DM_CHANNEL_ID = '111222333444555666';
+      const DM_MSG_ID = '777666555444333222';
+      const dmMessagesFetch = vi
+        .fn()
+        .mockResolvedValue(createMockMessage({ id: DM_MSG_ID, content: 'DM text' }));
+
+      const client = {
+        guilds: { cache: { get: vi.fn(() => undefined) } },
+        channels: {
+          fetch: vi.fn().mockResolvedValue({
+            id: DM_CHANNEL_ID,
+            isDMBased: vi.fn(() => true),
+            recipientId: 'other-user-999',
+            messages: { fetch: dmMessagesFetch },
+          }),
+        },
+      } as unknown as Client;
+
+      const messages = [
+        createMockMessage({
+          id: 'msg-1',
+          content: `See https://discord.com/channels/@me/${DM_CHANNEL_ID}/${DM_MSG_ID}`,
+        }),
+      ];
+
+      const result = await resolveHistoryLinks(messages, {
+        client,
+        budget: 100,
+        invokerDiscordId: USER_ID,
+        sourceGuildId: null,
+      });
+
+      expect(result.resolvedCount).toBe(0);
+      expect(result.failedCount).toBe(1);
+      expect(dmMessagesFetch).not.toHaveBeenCalled();
+    });
+
+    it('skips cross-guild and DM links when resolving history for a guild channel', async () => {
+      const OTHER_GUILD_ID = '999888777666555444';
+      const DM_CHANNEL_ID = '111222333444555666';
+      const messagesFetch = vi.fn();
+      const channelsFetch = vi.fn();
+      const client = createMockClient({
+        guildId: OTHER_GUILD_ID,
+        messagesFetch,
+        channelsFetch,
+      });
+
+      const messages = [
+        createMockMessage({
+          id: 'msg-1',
+          content: `Cross-guild: https://discord.com/channels/${OTHER_GUILD_ID}/${DEFAULT_CHANNEL_ID}/${LINKED_MSG_ID} and DM: https://discord.com/channels/@me/${DM_CHANNEL_ID}/${LINKED_MSG_ID_2}`,
+        }),
+      ];
+
+      const result = await resolveHistoryLinks(messages, {
+        client,
+        budget: 100,
+        invokerDiscordId: USER_ID,
+        sourceGuildId: DEFAULT_GUILD_ID,
+      });
+
+      expect(result.resolvedCount).toBe(0);
+      expect(result.failedCount).toBe(2);
+      expect(channelsFetch).not.toHaveBeenCalled();
+      expect(messagesFetch).not.toHaveBeenCalled();
+    });
+
+    it('skips resolution when resolved channel guild does not match sourceGuildId', async () => {
+      const messagesFetch = vi.fn();
+      const client = createMockClient({
+        guildId: DEFAULT_GUILD_ID,
+        resolvedChannelGuildId: '999888777666555444',
+        messagesFetch,
+      });
+
+      const messages = [
+        createMockMessage({
+          id: 'msg-1',
+          content: `See https://discord.com/channels/${DEFAULT_GUILD_ID}/${DEFAULT_CHANNEL_ID}/${LINKED_MSG_ID}`,
+        }),
+      ];
+
+      const result = await resolveHistoryLinks(messages, {
+        client,
+        budget: 100,
+        invokerDiscordId: USER_ID,
+        sourceGuildId: DEFAULT_GUILD_ID,
+      });
+
+      expect(result.resolvedCount).toBe(0);
+      expect(result.failedCount).toBe(1);
+      expect(messagesFetch).not.toHaveBeenCalled();
+    });
+
+    it('resolves accessible guild links when resolving history for a DM channel', async () => {
+      const linkedMessage = createMockMessage({ id: LINKED_MSG_ID, content: 'Guild message' });
+      const client = createMockClient({
+        messages: new Map([[LINKED_MSG_ID, linkedMessage]]),
+      });
+
+      const messages = [
+        createMockMessage({
+          id: 'msg-1',
+          content: `See https://discord.com/channels/${DEFAULT_GUILD_ID}/${DEFAULT_CHANNEL_ID}/${LINKED_MSG_ID}`,
+        }),
+      ];
+
+      const result = await resolveHistoryLinks(messages, {
+        client,
+        budget: 100,
+        invokerDiscordId: USER_ID,
+        sourceGuildId: null,
+      });
+
+      expect(result.resolvedCount).toBe(1);
+      expect(result.failedCount).toBe(0);
+      expect(result.resolvedReferences.get('msg-1')).toHaveLength(1);
+    });
+
+    it.each([
+      { label: 'undefined', invokerDiscordId: undefined },
+      { label: 'empty string', invokerDiscordId: '' },
+      { label: 'whitespace', invokerDiscordId: '   ' },
+    ])('fails closed when invokerDiscordId is $label', async ({ invokerDiscordId }) => {
+      const linkedMessage = createMockMessage({ id: LINKED_MSG_ID, content: 'Linked' });
+      const messagesFetch = vi.fn().mockResolvedValue(linkedMessage);
+      const client = createMockClient({
+        messagesFetch,
+      });
+
+      const messages = [
+        createMockMessage({
+          id: 'msg-1',
+          content: `See https://discord.com/channels/${DEFAULT_GUILD_ID}/${DEFAULT_CHANNEL_ID}/${LINKED_MSG_ID}`,
+        }),
+      ];
+
+      const result = await resolveHistoryLinks(messages, {
+        client,
+        budget: 100,
+        invokerDiscordId,
+        sourceGuildId: DEFAULT_GUILD_ID,
+      });
+
+      expect(result.resolvedCount).toBe(0);
+      expect(result.failedCount).toBe(1);
+      expect(messagesFetch).not.toHaveBeenCalled();
+    });
+
+    it('memoizes channel access checks per channel within one resolution pass', async () => {
+      const linked1 = createMockMessage({ id: LINKED_MSG_ID, content: 'First linked' });
+      const linked2 = createMockMessage({ id: LINKED_MSG_ID_2, content: 'Second linked' });
+      const membersFetch = vi.fn().mockResolvedValue({ id: USER_ID });
+      const permissionsHas = vi.fn(() => true);
+
+      const client = createMockClient({
+        messages: new Map([
+          [LINKED_MSG_ID, linked1],
+          [LINKED_MSG_ID_2, linked2],
+        ]),
+        membersFetch,
+        permissionsHas,
+      });
+
+      const messages = [
+        createMockMessage({
+          id: 'msg-1',
+          content: `First: https://discord.com/channels/${DEFAULT_GUILD_ID}/${DEFAULT_CHANNEL_ID}/${LINKED_MSG_ID}`,
+        }),
+        createMockMessage({
+          id: 'msg-2',
+          content: `Second: https://discord.com/channels/${DEFAULT_GUILD_ID}/${DEFAULT_CHANNEL_ID}/${LINKED_MSG_ID_2}`,
+        }),
+      ];
+
+      const result = await resolveHistoryLinks(messages, {
+        client,
+        budget: 100,
+        invokerDiscordId: USER_ID,
+        sourceGuildId: DEFAULT_GUILD_ID,
+      });
+
+      expect(result.resolvedCount).toBe(2);
+      expect(result.failedCount).toBe(0);
+      expect(membersFetch).toHaveBeenCalledTimes(1);
+      expect(membersFetch).toHaveBeenCalledWith(USER_ID);
+      expect(permissionsHas).toHaveBeenCalledTimes(1);
+
+      // A separate resolution pass does not reuse the previous pass's cache.
+      await resolveHistoryLinks(
+        [
+          createMockMessage({
+            id: 'msg-3',
+            content: `Again: https://discord.com/channels/${DEFAULT_GUILD_ID}/${DEFAULT_CHANNEL_ID}/${LINKED_MSG_ID}`,
+          }),
+        ],
+        {
+          client,
+          budget: 100,
+          invokerDiscordId: USER_ID,
+          sourceGuildId: DEFAULT_GUILD_ID,
+        }
+      );
+
+      expect(membersFetch).toHaveBeenCalledTimes(2);
     });
   });
 });
