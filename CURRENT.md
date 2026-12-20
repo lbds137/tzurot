@@ -1,8 +1,12 @@
 # Current
 
-> **NEXT (2026-12-20)**: **v3.0.0-beta.261 SHIPPED** (15:39 UTC, PR 2981; 143/143 migrations up to date on dev + prod; 0 prod digests in deploy window). Next up for `beta.262`: re-count `TASK-1788` prod duplicate facts (incl. `superseded_by_id = id`) now that `#2964` is live and ask owner via `ask_question`; `TASK-1760` r2 once beta.259/260 stream-log week completes (~12-21); `TASK-1782`; `TASK-1644` Fable waves (12-20→01-03); 12-06 triage queue (`1694..1696`, `1698..1700`). Waiting on owner: `TASK-1400` blind packet; `beta.261` smoke items below.
+> **NEXT (2026-12-20)**: Preparing **v3.0.0-beta.262** cut (`develop` frozen; 5 PRs, 4 runtime, 140 files; no migrations). Post-deploy: read-only prod digest count (changes wait for owner); re-count `TASK-1788` prod duplicate facts; `TASK-1760` r2 (~12-21); `TASK-1782`; `TASK-1644` Fable waves (12-20→01-03); 12-06 triage queue (`1694..1696`, `1698..1700`). Waiting on owner: `TASK-1400` blind packet; `beta.261` smoke items below.
 
 > **Version**: v3.0.0-beta.261 — "participant timezones + extraction idempotency" — SHIPPED 2026-12-20 15:39 UTC (PR 2981; 24 PRs, 11 runtime; 2 migrations). Earlier versions: the git tags.
+
+## 🧪 beta.262 watch (cutting 2026-12-20)
+
+- **(watch, agent-checkable) Multi-tag ownership, history-link access, media caps, and incognito alignment (#2982, #2983, #2984, #2985):** zero needs-smoke items (all 4 runtime fixes are internal guards/queries pinned by unit & component tests); after prod deploy, verify service health and clean bot-client/api-gateway/ai-worker boot logs, then run the read-only `persona_personality_digests` count.
 
 ## 🧪 beta.261 smoke + watch (shipped 2026-12-20 15:39 UTC, PR 2981)
 
@@ -74,16 +78,9 @@
 - **Check — stored summaries render (#2689):** a prod read on 11-01 found 39 rows with a stored summary not rendering (`failed` or `dead`), all recalled. After deploy, confirm a real affected row renders its summary; not runtime-confirmed yet. Count script: `docs/local/glm-audit/stranded-summaries.mjs` (read-only; its count will not fall, because the rows keep their status).
 - **Expected — `summaryNotes` telemetry rises (#2689):** notes from `failed`, `dead` and `pending` rows now count as summary notes. A small step up is not a regression.
 - **Watch — one NSFW prompt per multi-tag message (#2690):** logs should show one `Interaction blocked - user not NSFW verified` per message. The all-denied log now comes from logger `MultiTagCoordinatorHelpers`, so a saved Railway filter on the old name needs updating.
-- **Watch — bot-client batch pick error paths (#2665-#2672):** after deploy, check bot-client logs for batch-pick errors (override/alias/memories/facts/deny browsers). Error-path copy only; no smoke asked.
-- **Watch — single-delete memory response schema (#2667):** `DeleteMemoryResponseSchema.success` is now `z.literal(true)`; its only producer always sends `true` (`memorySingle.ts:390`). A parse failure on `/memory` single delete would be the signal.
+- **Watch — bot-client batch pick error paths (#2665-#2672), single-delete schema (#2667), LangChain bumps (#2658), #2662 fallthrough footer:** error-path/observability only; silence is healthy.
 - **Optional needs-smoke (owner, beta.240, shipped 2026-10-26):** `/deny browse` → Select several → Remove 2 — confirm the confirm view lists real labels and the result stack renders one line per pick. Covers the largest new UI path (#2661, 5 review rounds). Status: not run.
-- **Watch — LangChain minor bumps (#2658: @langchain/core 1.2→1.3, @langchain/openai 1.6→1.7):** the first prod AI replies after deploy are the check; an error spike in ai-worker logs = roll back. No smoke asked.
-- **Watch — #2662 fallthrough footer:** visible only when a coding-plan call falls through to OpenRouter; first occurrence in prod shows the suffix.
-- **beta.238 / beta.237 (observability only):**
-- **#2629 reasoning traces:** the first new prod memory written with a trace shows the 🧠 Reasoning button in `/memory` detail; dev/prod sync must not null a backfilled trace (`keepNonNullColumns`).
-- **#2626 prompt v2 (NOW LIVE ON PROD):** watch ai-worker `overflow`/`dead` and `lengthState`/`regenerated` rates (safety keep-list vs the length caps — overflow/dead is the path that loses the summary). Dev rehearsal baseline: 206 hot rows → 201 done@v2, 4 overflow strike-1, 1 re-dead `no_template`, 0 overflow deaths. Expect auto-promotion to report every candidate `notReady` until the release-day sweep re-covers (expected, no demotion). Release-day data point (10-17 backfill, 1,534 rows): zero overflow deaths, overflow-failed ~2.5% ≈ dev's 1.9%, first-person/parse pools collapsed (21→6, 19→10 incl. v1 leftovers).
-- **#2622 render fallback:** `excerptNotes` share in the render telemetry vs the ~13% no-summary share — the character side should now be present on every parseable, non-chunk, non-empty own-note render (chunk rows, unparseable rows and empty or quote-only assistant halves get no excerpt by design).
-- **Carried from beta.236:** #2592's job time budget — the first real trigger logs `LLM job budget exhausted before …` in ai-worker (silence = no job reached the 720s budget).
+- **beta.238 / beta.237 (observability only):** `#2629` reasoning traces (first new traced memory shows 🧠 Reasoning); `#2626` prompt v2 (live; 10-17 backfill 1,534 rows, 0 overflow deaths); `#2622` render fallback; `#2592` job time budget (`LLM job budget exhausted before …`).
 
 ## 🧪 beta.235 smoke (owner, carried — tiers per /tzurot-testing)
 
