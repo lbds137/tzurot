@@ -6,6 +6,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
+import { hasVersionField, isBumpExcludedPath } from './bump-version.js';
 import { RELEASE_GIT_TIMEOUT_MS } from './constants.js';
 import type { MergedPr } from './notes-format.js';
 
@@ -264,6 +265,68 @@ export function listRangeChangedFiles(fromTag: string, base: string): string[] |
     // An empty diff is a legitimate empty list, not a failure — `split` on ''
     // would otherwise return [''].
     return trimmed === '' ? [] : trimmed.split(/\r?\n/);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * List sorted POSIX paths of tracked `package.json` files on `origin/<base>`
+ * that carry a non-empty string `version` field.
+ *
+ * Reads directly from `origin/<base>` (expected to have just been refreshed by
+ * `listRangeChangedFiles`) rather than walking the local filesystem, so
+ * untracked or gitignored copies (such as Stryker sandboxes) are excluded and
+ * local-vs-remote checkout drift is avoided. Applies `isBumpExcludedPath`
+ * (`BUMP_EXCLUDED_DIRS`, e.g. tracked `tzurot-legacy/package.json`) and
+ * `hasVersionField` so discovery matches `bumpVersion` directly.
+ *
+ * Malformed JSON in an individual manifest is skipped without aborting
+ * discovery. Any git error or timeout returns `undefined` so callers can
+ * degrade cleanly rather than crashing the report. Leading-dash `base` values
+ * are rejected up front to prevent git option injection.
+ */
+export function listTrackedVersionedPackageJsonPaths(base: string): string[] | undefined {
+  if (base.startsWith('-')) {
+    console.warn(
+      `listTrackedVersionedPackageJsonPaths: base "${base}" starts with '-', which git would parse as an option rather than a revision — skipping the version-bump projection.`
+    );
+    return undefined;
+  }
+
+  try {
+    const out = execFileSync('git', ['ls-tree', '-r', '--name-only', `origin/${base}`], {
+      encoding: 'utf-8',
+      stdio: ['pipe', 'pipe', 'pipe'],
+      timeout: RELEASE_GIT_TIMEOUT_MS,
+    });
+    const trimmed = out.trim();
+    const paths = trimmed === '' ? [] : trimmed.split(/\r?\n/);
+    const candidates = paths.filter(
+      path =>
+        (path === 'package.json' || path.endsWith('/package.json')) && !isBumpExcludedPath(path)
+    );
+
+    const versioned: string[] = [];
+    for (const path of candidates) {
+      const content = execFileSync('git', ['show', `origin/${base}:${path}`], {
+        encoding: 'utf-8',
+        stdio: ['pipe', 'pipe', 'pipe'],
+        timeout: RELEASE_GIT_TIMEOUT_MS,
+      });
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(content);
+      } catch {
+        // Skip malformed JSON in a single manifest without aborting discovery.
+        continue;
+      }
+      if (hasVersionField(parsed)) {
+        versioned.push(path);
+      }
+    }
+
+    return versioned.sort();
   } catch {
     return undefined;
   }

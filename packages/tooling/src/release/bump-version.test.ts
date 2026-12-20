@@ -275,6 +275,32 @@ describe('bumpVersion', () => {
       expect(output).toContain('no version field');
     });
 
+    it('should skip packages with non-string truthy version field without writing', async () => {
+      mockReaddirSync.mockImplementation((dir: string) => {
+        if (dir === process.cwd()) {
+          return [{ name: 'packages', isDirectory: () => true, isFile: () => false }];
+        }
+        if (dir.endsWith('packages')) {
+          return [{ name: 'package.json', isDirectory: () => false, isFile: () => true }];
+        }
+        return [];
+      });
+      mockTree(
+        path =>
+          path === join(process.cwd(), 'package.json')
+            ? { version: '0.0.1' }
+            : { name: 'numeric-version-pkg', version: 123 },
+        '0.0.1'
+      );
+
+      const { bumpVersion } = await import('./bump-version.js');
+      await bumpVersion('1.0.0');
+
+      expect(mockWriteFileSync).not.toHaveBeenCalled();
+      const output = consoleLogSpy.mock.calls.flat().join(' ');
+      expect(output).toContain('no version field');
+    });
+
     it('should not write in dry-run mode', async () => {
       mockPackages('0.0.1');
 
@@ -372,140 +398,36 @@ describe('bumpVersion', () => {
   });
 });
 
-describe('listVersionedPackageJsonPaths', () => {
-  const rootDir = '/repo';
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockReaddirSync.mockReturnValue([]);
+describe('hasVersionField', () => {
+  it('returns true for an object with a non-empty string version', async () => {
+    const { hasVersionField } = await import('./bump-version.js');
+    expect(hasVersionField({ name: 'pkg', version: '1.2.3' })).toBe(true);
   });
 
-  it('returns sorted POSIX relative paths for root and nested versioned package.json files', async () => {
-    mockReaddirSync.mockImplementation((dir: string) => {
-      if (dir === rootDir) {
-        return [
-          { name: 'services', isDirectory: () => true, isFile: () => false },
-          { name: 'packages', isDirectory: () => true, isFile: () => false },
-          { name: 'package.json', isDirectory: () => false, isFile: () => true },
-        ];
-      }
-      if (dir === join(rootDir, 'services')) {
-        return [{ name: 'api-gateway', isDirectory: () => true, isFile: () => false }];
-      }
-      if (dir === join(rootDir, 'services', 'api-gateway')) {
-        return [{ name: 'package.json', isDirectory: () => false, isFile: () => true }];
-      }
-      if (dir === join(rootDir, 'packages')) {
-        return [{ name: 'tooling', isDirectory: () => true, isFile: () => false }];
-      }
-      if (dir === join(rootDir, 'packages', 'tooling')) {
-        return [{ name: 'package.json', isDirectory: () => false, isFile: () => true }];
-      }
-      return [];
-    });
+  it('returns false for empty string, non-string, primitive, null, undefined, or missing version', async () => {
+    const { hasVersionField } = await import('./bump-version.js');
+    expect(hasVersionField({ version: '' })).toBe(false);
+    expect(hasVersionField({ version: 123 })).toBe(false);
+    expect(hasVersionField({ name: 'no-version' })).toBe(false);
+    expect(hasVersionField(null)).toBe(false);
+    expect(hasVersionField(undefined)).toBe(false);
+    expect(hasVersionField('1.2.3')).toBe(false);
+    expect(hasVersionField(123)).toBe(false);
+  });
+});
 
-    mockReadFileSync.mockReturnValue(JSON.stringify({ name: 'pkg', version: '1.0.0' }));
-
-    const { listVersionedPackageJsonPaths } = await import('./bump-version.js');
-    expect(listVersionedPackageJsonPaths(rootDir)).toEqual([
-      'package.json',
-      'packages/tooling/package.json',
-      'services/api-gateway/package.json',
-    ]);
+describe('isBumpExcludedPath', () => {
+  it('returns true when any parent directory segment is in BUMP_EXCLUDED_DIRS', async () => {
+    const { isBumpExcludedPath } = await import('./bump-version.js');
+    expect(isBumpExcludedPath('tzurot-legacy/package.json')).toBe(true);
+    expect(isBumpExcludedPath('.claude/worktrees/agent-x/package.json')).toBe(true);
+    expect(isBumpExcludedPath('packages/tooling/node_modules/foo/package.json')).toBe(true);
+    expect(isBumpExcludedPath('dist/package.json')).toBe(true);
   });
 
-  it('skips package.json files with missing, empty, or non-string version fields', async () => {
-    mockReaddirSync.mockImplementation((dir: string) => {
-      if (dir === rootDir) {
-        return [
-          { name: 'package.json', isDirectory: () => false, isFile: () => true },
-          { name: 'missing', isDirectory: () => true, isFile: () => false },
-          { name: 'empty', isDirectory: () => true, isFile: () => false },
-          { name: 'numeric', isDirectory: () => true, isFile: () => false },
-          { name: 'null-root', isDirectory: () => true, isFile: () => false },
-        ];
-      }
-      if (
-        dir === join(rootDir, 'missing') ||
-        dir === join(rootDir, 'empty') ||
-        dir === join(rootDir, 'numeric') ||
-        dir === join(rootDir, 'null-root')
-      ) {
-        return [{ name: 'package.json', isDirectory: () => false, isFile: () => true }];
-      }
-      return [];
-    });
-
-    mockReadFileSync.mockImplementation((filePath: string) => {
-      if (filePath === join(rootDir, 'package.json')) {
-        return JSON.stringify({ version: '1.2.3' });
-      }
-      if (filePath === join(rootDir, 'missing', 'package.json')) {
-        return JSON.stringify({ name: 'no-version' });
-      }
-      if (filePath === join(rootDir, 'empty', 'package.json')) {
-        return JSON.stringify({ name: 'empty-version', version: '' });
-      }
-      if (filePath === join(rootDir, 'numeric', 'package.json')) {
-        return JSON.stringify({ name: 'numeric-version', version: 123 });
-      }
-      if (filePath === join(rootDir, 'null-root', 'package.json')) {
-        return 'null';
-      }
-      return '{}';
-    });
-
-    const { listVersionedPackageJsonPaths } = await import('./bump-version.js');
-    expect(listVersionedPackageJsonPaths(rootDir)).toEqual(['package.json']);
-  });
-
-  it('excludes node_modules and .claude directories', async () => {
-    mockReaddirSync.mockImplementation((dir: string) => {
-      if (dir === rootDir) {
-        return [
-          { name: 'package.json', isDirectory: () => false, isFile: () => true },
-          { name: 'node_modules', isDirectory: () => true, isFile: () => false },
-          { name: '.claude', isDirectory: () => true, isFile: () => false },
-        ];
-      }
-      if (dir === join(rootDir, 'node_modules') || dir === join(rootDir, '.claude')) {
-        return [{ name: 'package.json', isDirectory: () => false, isFile: () => true }];
-      }
-      return [];
-    });
-
-    mockReadFileSync.mockReturnValue(JSON.stringify({ version: '1.0.0' }));
-
-    const { listVersionedPackageJsonPaths } = await import('./bump-version.js');
-    expect(listVersionedPackageJsonPaths(rootDir)).toEqual(['package.json']);
-  });
-
-  it('skips unreadable or malformed JSON files without throwing', async () => {
-    mockReaddirSync.mockImplementation((dir: string) => {
-      if (dir === rootDir) {
-        return [
-          { name: 'package.json', isDirectory: () => false, isFile: () => true },
-          { name: 'broken-json', isDirectory: () => true, isFile: () => false },
-          { name: 'unreadable', isDirectory: () => true, isFile: () => false },
-        ];
-      }
-      if (dir === join(rootDir, 'broken-json') || dir === join(rootDir, 'unreadable')) {
-        return [{ name: 'package.json', isDirectory: () => false, isFile: () => true }];
-      }
-      return [];
-    });
-
-    mockReadFileSync.mockImplementation((filePath: string) => {
-      if (filePath === join(rootDir, 'package.json')) {
-        return JSON.stringify({ version: '1.0.0' });
-      }
-      if (filePath === join(rootDir, 'broken-json', 'package.json')) {
-        return '{not valid json';
-      }
-      throw new Error('EACCES: permission denied');
-    });
-
-    const { listVersionedPackageJsonPaths } = await import('./bump-version.js');
-    expect(listVersionedPackageJsonPaths(rootDir)).toEqual(['package.json']);
+  it('returns false for root and normal workspace package.json paths', async () => {
+    const { isBumpExcludedPath } = await import('./bump-version.js');
+    expect(isBumpExcludedPath('package.json')).toBe(false);
+    expect(isBumpExcludedPath('packages/tooling/package.json')).toBe(false);
   });
 });

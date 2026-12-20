@@ -5,11 +5,8 @@ vi.mock('./github-prs.js', () => ({
   tagTimestamp: vi.fn(),
   listMergedPrsSince: vi.fn(),
   listRangeChangedFiles: vi.fn(),
+  listTrackedVersionedPackageJsonPaths: vi.fn(),
   DEFAULT_BASE_BRANCH: 'develop',
-}));
-
-vi.mock('./bump-version.js', () => ({
-  listVersionedPackageJsonPaths: vi.fn(),
 }));
 
 import {
@@ -25,15 +22,15 @@ import {
   tagTimestamp,
   listMergedPrsSince,
   listRangeChangedFiles,
+  listTrackedVersionedPackageJsonPaths,
 } from './github-prs.js';
-import { listVersionedPackageJsonPaths } from './bump-version.js';
 import type { MergedPr } from './notes-format.js';
 
 const mockedDiscoverPrevTag = vi.mocked(discoverPrevTag);
 const mockedTagTimestamp = vi.mocked(tagTimestamp);
 const mockedListMergedPrsSince = vi.mocked(listMergedPrsSince);
 const mockedListRangeChangedFiles = vi.mocked(listRangeChangedFiles);
-const mockedListVersionedPackageJsonPaths = vi.mocked(listVersionedPackageJsonPaths);
+const mockedListTrackedVersionedPackageJsonPaths = vi.mocked(listTrackedVersionedPackageJsonPaths);
 
 const RUNTIME_FILE = 'services/bot-client/src/index.ts';
 
@@ -423,7 +420,7 @@ describe('releaseRange', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockedListVersionedPackageJsonPaths.mockReturnValue([]);
+    mockedListTrackedVersionedPackageJsonPaths.mockReturnValue([]);
     stdout = '';
     stderr = '';
     stdoutSpy = vi.spyOn(process.stdout, 'write').mockImplementation(chunk => {
@@ -465,12 +462,15 @@ describe('releaseRange', () => {
   it('uses --from and --base verbatim, without calling discoverPrevTag', () => {
     mockedTagTimestamp.mockReturnValueOnce('2026-04-20T00:00:00Z');
     mockedListMergedPrsSince.mockReturnValueOnce([]);
+    mockedListRangeChangedFiles.mockReturnValueOnce(filesOf(5));
 
     releaseRange({ from: 'v3.0.0-beta.101', base: 'main' });
 
     expect(mockedDiscoverPrevTag).not.toHaveBeenCalled();
     expect(mockedTagTimestamp).toHaveBeenCalledWith('v3.0.0-beta.101');
     expect(mockedListMergedPrsSince).toHaveBeenCalledWith('2026-04-20T00:00:00Z', 'main');
+    expect(mockedListRangeChangedFiles).toHaveBeenCalledWith('v3.0.0-beta.101', 'main');
+    expect(mockedListTrackedVersionedPackageJsonPaths).toHaveBeenCalledWith('main');
   });
 
   it('threads the range file count into the printed report', () => {
@@ -498,11 +498,11 @@ describe('releaseRange', () => {
       mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
       mockedListMergedPrsSince.mockReturnValueOnce(prsOf(2));
       mockedListRangeChangedFiles.mockReturnValueOnce(changed);
-      mockedListVersionedPackageJsonPaths.mockReturnValueOnce(manifests);
+      mockedListTrackedVersionedPackageJsonPaths.mockReturnValueOnce(manifests);
 
       releaseRange({});
 
-      expect(mockedListVersionedPackageJsonPaths).toHaveBeenCalledWith(process.cwd());
+      expect(mockedListTrackedVersionedPackageJsonPaths).toHaveBeenCalledWith('develop');
       expect(stdout).toContain(
         'Diff size: 288 files changed (+16 version-bump = 304 projected; GitHub stops rendering a diff at 300).'
       );
@@ -522,7 +522,7 @@ describe('releaseRange', () => {
       mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
       mockedListMergedPrsSince.mockReturnValueOnce(prsOf(2));
       mockedListRangeChangedFiles.mockReturnValueOnce(changed);
-      mockedListVersionedPackageJsonPaths.mockReturnValueOnce(manifests);
+      mockedListTrackedVersionedPackageJsonPaths.mockReturnValueOnce(manifests);
 
       releaseRange({});
 
@@ -545,7 +545,7 @@ describe('releaseRange', () => {
       mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
       mockedListMergedPrsSince.mockReturnValueOnce(prsOf(2));
       mockedListRangeChangedFiles.mockReturnValueOnce(filesOf(234));
-      mockedListVersionedPackageJsonPaths.mockReturnValueOnce(manifests);
+      mockedListTrackedVersionedPackageJsonPaths.mockReturnValueOnce(manifests);
 
       releaseRange({});
       expect(process.exitCode).toBe(3);
@@ -558,9 +558,32 @@ describe('releaseRange', () => {
       mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
       mockedListMergedPrsSince.mockReturnValueOnce(prsOf(2));
       mockedListRangeChangedFiles.mockReturnValueOnce(filesOf(233));
-      mockedListVersionedPackageJsonPaths.mockReturnValueOnce(manifests);
+      mockedListTrackedVersionedPackageJsonPaths.mockReturnValueOnce(manifests);
 
       releaseRange({});
+      expect(process.exitCode).toBe(exitCodeBefore);
+    } finally {
+      process.exitCode = exitCodeBefore;
+    }
+  });
+
+  it('degrades cleanly when tracked manifest discovery returns undefined', () => {
+    const exitCodeBefore = process.exitCode;
+    try {
+      mockedDiscoverPrevTag.mockReturnValueOnce('v3.0.0-beta.103');
+      mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
+      mockedListMergedPrsSince.mockReturnValueOnce(prsOf(2));
+      mockedListRangeChangedFiles.mockReturnValueOnce(filesOf(175));
+      mockedListTrackedVersionedPackageJsonPaths.mockReturnValueOnce(undefined);
+
+      releaseRange({});
+
+      expect(stderr).toContain('version-bump projection was SKIPPED');
+      expect(stdout).toContain(
+        'Diff size: 175 files changed (GitHub stops rendering a diff at 300).'
+      );
+      expect(stdout).not.toContain('version-bump');
+      expect(stdout).toContain('Total: 2 PRs — 2 runtime, 0 non-runtime');
       expect(process.exitCode).toBe(exitCodeBefore);
     } finally {
       process.exitCode = exitCodeBefore;
@@ -587,7 +610,7 @@ describe('releaseRange', () => {
 
     releaseRange({});
 
-    expect(mockedListVersionedPackageJsonPaths).not.toHaveBeenCalled();
+    expect(mockedListTrackedVersionedPackageJsonPaths).not.toHaveBeenCalled();
     expect(stderr).toContain('SKIPPED, not passed');
     expect(stdout).not.toContain('Diff size:');
   });
