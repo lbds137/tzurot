@@ -2,11 +2,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { generateFactExtractionJobUuid } from '@tzurot/common-types/utils/deterministicUuid';
 import { FACT_EXTRACTION_QUEUE_NAME, JobType } from '@tzurot/common-types/constants/queue';
 
-const { queueAddMock, queueCloseMock, queryMock } = vi.hoisted(() => ({
-  queueAddMock: vi.fn().mockResolvedValue({}),
-  queueCloseMock: vi.fn().mockResolvedValue(undefined),
-  queryMock: vi.fn(),
-}));
+const { queueAddMock, queueCleanMock, queueGetJobMock, queueCloseMock, queryMock } = vi.hoisted(
+  () => ({
+    queueAddMock: vi.fn().mockResolvedValue({}),
+    queueCleanMock: vi.fn().mockResolvedValue([]),
+    queueGetJobMock: vi.fn().mockResolvedValue(undefined),
+    queueCloseMock: vi.fn().mockResolvedValue(undefined),
+    queryMock: vi.fn(),
+  })
+);
 
 vi.mock('../utils/env-runner.js', () => ({
   validateEnvironment: vi.fn(),
@@ -26,6 +30,8 @@ vi.mock('../inspect/bullmqConnection.js', () => ({
   createInspectorQueue: vi.fn().mockImplementation((_url: string, name: string) => ({
     name,
     add: queueAddMock,
+    clean: queueCleanMock,
+    getJob: queueGetJobMock,
     close: queueCloseMock,
   })),
 }));
@@ -146,6 +152,8 @@ describe('buildJobData', () => {
 describe('backfillFacts (the queue.add seam)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    queueCleanMock.mockResolvedValue([]);
+    queueGetJobMock.mockResolvedValue(undefined);
     queryMock.mockResolvedValueOnce([row(MEM(1), P1, PERSONA_X), row(MEM(2), P1, PERSONA_X)]);
   });
 
@@ -257,5 +265,104 @@ describe('backfillFacts (the queue.add seam)', () => {
     expect(requireProductionConfirmation).toHaveBeenCalledWith(
       expect.stringContaining('REPLACE prior unlocked observed facts')
     );
+  });
+
+  it('cleans expired completed (24h) and failed (7d) job records before checking or adding jobs', async () => {
+    await backfillFacts({ env: 'dev', windowSize: 2 });
+
+    expect(queueCleanMock).toHaveBeenNthCalledWith(1, 24 * 3600 * 1000, 1000, 'completed');
+    expect(queueCleanMock).toHaveBeenNthCalledWith(2, 7 * 24 * 3600 * 1000, 1000, 'failed');
+    expect(queueCleanMock.mock.invocationCallOrder[0]).toBeLessThan(
+      queueGetJobMock.mock.invocationCallOrder[0]
+    );
+    expect(queueCleanMock.mock.invocationCallOrder[1]).toBeLessThan(
+      queueGetJobMock.mock.invocationCallOrder[0]
+    );
+    expect(queueGetJobMock.mock.invocationCallOrder[0]).toBeLessThan(
+      queueAddMock.mock.invocationCallOrder[0]
+    );
+  });
+
+  it('loops queue.clean until a partial batch returns and caps runaway passes', async () => {
+    const fullBatch = Array.from({ length: 1000 }, (_, i) => `job-${i}`);
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      // Completed takes 2 passes (1000 + 3); failed hits the 50-pass safety cap.
+      queueCleanMock.mockImplementation((_grace: number, _limit: number, type: string) => {
+        if (type === 'completed') {
+          const completedCalls = queueCleanMock.mock.calls.filter(c => c[2] === 'completed').length;
+          return Promise.resolve(completedCalls === 1 ? fullBatch : ['c1', 'c2', 'c3']);
+        }
+        return Promise.resolve(fullBatch);
+      });
+
+      await backfillFacts({ env: 'dev', windowSize: 2 });
+
+      const completedCalls = queueCleanMock.mock.calls.filter(c => c[2] === 'completed').length;
+      const failedCalls = queueCleanMock.mock.calls.filter(c => c[2] === 'failed').length;
+      expect(completedCalls).toBe(2);
+      expect(failedCalls).toBe(50);
+
+      const output = logSpy.mock.calls.map(c => String(c[0])).join('\n');
+      expect(output).toContain('completed=1003, failed=50000');
+      expect(output).toContain('reached 50-pass clean cap for failed');
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it('skips already-present jobIds and reports counts by state (including prioritized) instead of counting them as enqueued', async () => {
+    queryMock.mockReset();
+    queryMock.mockResolvedValueOnce([
+      row(MEM(1), P1, PERSONA_X),
+      row(MEM(2), P1, PERSONA_X),
+      row(MEM(3), P1, PERSONA_X),
+    ]);
+
+    const job1 = generateFactExtractionJobUuid('backfill', P1, [MEM(1)]);
+    const job2 = generateFactExtractionJobUuid('backfill', P1, [MEM(2)]);
+    const job3 = generateFactExtractionJobUuid('backfill', P1, [MEM(3)]);
+    queueGetJobMock.mockImplementation((id: string) => {
+      if (id === job1) {
+        return Promise.resolve({ getState: vi.fn().mockResolvedValue('completed') });
+      }
+      if (id === job2) {
+        return Promise.resolve({ getState: vi.fn().mockResolvedValue('prioritized') });
+      }
+      return Promise.resolve(undefined);
+    });
+
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      await backfillFacts({ env: 'dev', windowSize: 1 });
+
+      expect(queueAddMock).toHaveBeenCalledTimes(1);
+      expect(queueAddMock).toHaveBeenCalledWith(
+        JobType.FactExtraction,
+        expect.objectContaining({ sourceMemoryIds: [MEM(3)] }),
+        expect.objectContaining({ jobId: job3 })
+      );
+
+      const output = logSpy.mock.calls.map(c => String(c[0])).join('\n');
+      expect(output).toContain('Enqueued 1 backfill windows');
+      expect(output).toContain('Skipped 2 already-present jobId(s) (completed=1, prioritized=1)');
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it('warns with 0 enqueued when every window already exists on the queue', async () => {
+    queueGetJobMock.mockResolvedValue({ getState: vi.fn().mockResolvedValue('waiting') });
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      await backfillFacts({ env: 'dev', windowSize: 2 });
+
+      expect(queueAddMock).not.toHaveBeenCalled();
+      const output = logSpy.mock.calls.map(c => String(c[0])).join('\n');
+      expect(output).toContain('Enqueued 0 backfill windows');
+      expect(output).toContain('Skipped 1 already-present jobId(s) (waiting=1)');
+    } finally {
+      logSpy.mockRestore();
+    }
   });
 });

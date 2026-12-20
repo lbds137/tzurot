@@ -10,14 +10,22 @@
  * Safety properties:
  * - Deterministic jobIds (channel sentinel 'backfill') dedup re-enqueues
  *   within BullMQ retention; fact writes are content-hash idempotent anyway.
+ *   Because BullMQ's `removeOnComplete.age` / `removeOnFail.age` are lazy
+ *   (evicted only inside `moveToFinished` when another job finishes — no Redis
+ *   TTL), this command calls `queue.clean(...)` for expired completed/failed
+ *   records before enqueueing and checks `queue.getJob(jobId)` before
+ *   `queue.add` so still-retained dedup collisions are reported by state
+ *   instead of silently counted as enqueued.
  * - `budgetExempt: true` skips the per-personality daily tripwire (finite,
  *   owner-initiated job set — the tripwire bounds malfunctions, not backfills).
  * - `priority: 10` keeps live extraction ahead of the backfill (BullMQ runs
  *   unprioritized jobs first).
- * - Skip-covered (default): memories already cited by any fact's
- *   source_memory_ids are excluded, so re-runs only touch new ground.
+ * - Skip-covered (default): memories already stamped with
+ *   `memories.facts_extracted_at IS NOT NULL` are excluded, so re-runs only
+ *   touch new ground.
  */
 
+import type { Queue } from 'bullmq';
 import chalk from 'chalk';
 import { UsageError } from '../utils/errors.js';
 import { FACT_EXTRACTION_QUEUE_NAME, JobType } from '@tzurot/common-types/constants/queue';
@@ -48,6 +56,15 @@ const DEFAULT_WINDOW_SIZE = 6;
 const MAX_WINDOW_SIZE = 100;
 
 const ENQUEUE_PROGRESS_INTERVAL = 500;
+
+/** Must match ExtractionTrigger's removeOnComplete.age (24h). */
+const COMPLETED_RETENTION_AGE_SECONDS = 24 * 3600;
+
+/** Must match ExtractionTrigger's removeOnFail.age (7d). */
+const FAILED_RETENTION_AGE_SECONDS = 7 * 24 * 3600;
+
+const CLEAN_BATCH_LIMIT = 1000;
+const MAX_CLEAN_PASSES = 50;
 
 export interface BackfillFactsOptions {
   env: Environment;
@@ -191,6 +208,115 @@ function printSummary(
   }
 }
 
+function formatStateBreakdown(counts: Map<string, number>): string {
+  return [...counts.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([state, count]) => `${state}=${count}`)
+    .join(', ');
+}
+
+/**
+ * Evict age-expired completed/failed records before enqueueing deterministic
+ * jobIds. BullMQ's `removeOnComplete.age` / `removeOnFail.age` do NOT set
+ * Redis TTLs — eviction runs lazily inside `moveToFinished` only when another
+ * job finishes. On an idle queue, expired hashes linger in Redis and cause
+ * `queue.add` with a matching deterministic `jobId` to silently emit
+ * `duplicated` and no-op (and then disappear when the next job finishes).
+ */
+async function cleanExpiredJobs(
+  queue: Pick<Queue, 'clean'>,
+  type: 'completed' | 'failed',
+  maxAgeSeconds: number
+): Promise<{ removed: number; hitPassCap: boolean }> {
+  const graceMs = maxAgeSeconds * 1000;
+  let removed = 0;
+  for (let pass = 0; pass < MAX_CLEAN_PASSES; pass += 1) {
+    const batch = await queue.clean(graceMs, CLEAN_BATCH_LIMIT, type);
+    removed += batch.length;
+    if (batch.length < CLEAN_BATCH_LIMIT) {
+      return { removed, hitPassCap: false };
+    }
+  }
+  return { removed, hitPassCap: true };
+}
+
+async function enqueueBackfillWindows(
+  queue: Pick<Queue, 'add' | 'clean' | 'getJob'>,
+  windows: BackfillWindow[],
+  includeCovered: boolean
+): Promise<{ enqueued: number; skipped: number; skippedByState: Map<string, number> }> {
+  const completedClean = await cleanExpiredJobs(
+    queue,
+    'completed',
+    COMPLETED_RETENTION_AGE_SECONDS
+  );
+  const failedClean = await cleanExpiredJobs(queue, 'failed', FAILED_RETENTION_AGE_SECONDS);
+  if (completedClean.removed > 0 || failedClean.removed > 0) {
+    console.log(
+      chalk.dim(
+        `Cleaned expired job records before enqueue: completed=${completedClean.removed}, failed=${failedClean.removed}`
+      )
+    );
+  }
+  if (completedClean.hitPassCap) {
+    console.log(
+      chalk.yellow(
+        `Warning: reached ${MAX_CLEAN_PASSES}-pass clean cap for completed (${completedClean.removed} removed); older expired records may remain.`
+      )
+    );
+  }
+  if (failedClean.hitPassCap) {
+    console.log(
+      chalk.yellow(
+        `Warning: reached ${MAX_CLEAN_PASSES}-pass clean cap for failed (${failedClean.removed} removed); older expired records may remain.`
+      )
+    );
+  }
+
+  let enqueued = 0;
+  let skipped = 0;
+  const skippedByState = new Map<string, number>();
+
+  for (const window of windows) {
+    const { jobId, jobData } = buildJobData(window, { forceReextract: includeCovered });
+    // Pre-check catches already-present BullMQ records before `queue.add`
+    // silently emits `duplicated` and returns a synthetic Job object. Note the
+    // narrow TOCTOU window: a concurrent producer adding the same jobId between
+    // `getJob` and `add` will still dedup inside Redis without an error here.
+    const existing = await queue.getJob(jobId);
+    if (existing !== undefined) {
+      const state = await existing.getState();
+      skipped += 1;
+      skippedByState.set(state, (skippedByState.get(state) ?? 0) + 1);
+    } else {
+      // Options mirror the live trigger's (ExtractionTrigger), plus the
+      // backfill deltas: deterministic-jobId dedup + below-live priority.
+      await queue.add(JobType.FactExtraction, jobData, {
+        jobId,
+        priority: BACKFILL_JOB_PRIORITY,
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 5000 },
+        removeOnComplete: { count: 50, age: COMPLETED_RETENTION_AGE_SECONDS },
+        removeOnFail: { count: 100, age: FAILED_RETENTION_AGE_SECONDS },
+      });
+      enqueued += 1;
+    }
+
+    const processed = enqueued + skipped;
+    if (processed % ENQUEUE_PROGRESS_INTERVAL === 0) {
+      console.log(
+        chalk.dim(
+          skipped > 0
+            ? `  processed ${processed}/${windows.length} (enqueued ${enqueued}, skipped ${skipped})…`
+            : `  enqueued ${enqueued}/${windows.length}…`
+        )
+      );
+    }
+  }
+
+  return { enqueued, skipped, skippedByState };
+}
+
 /** Entry point for `pnpm ops memory:backfill-facts`. */
 export async function backfillFacts(options: BackfillFactsOptions): Promise<void> {
   const { env, dryRun = false, force = false, includeCovered = false } = options;
@@ -245,27 +371,29 @@ export async function backfillFacts(options: BackfillFactsOptions): Promise<void
     }
     const queue = createInspectorQueue(redisUrl, FACT_EXTRACTION_QUEUE_NAME);
     try {
-      let enqueued = 0;
-      for (const window of windows) {
-        const { jobId, jobData } = buildJobData(window, { forceReextract: includeCovered });
-        // Options mirror the live trigger's (ExtractionTrigger), plus the
-        // backfill deltas: deterministic-jobId dedup + below-live priority.
-        await queue.add(JobType.FactExtraction, jobData, {
-          jobId,
-          priority: BACKFILL_JOB_PRIORITY,
-          attempts: 3,
-          backoff: { type: 'exponential', delay: 5000 },
-          removeOnComplete: { count: 50, age: 24 * 3600 },
-          removeOnFail: { count: 100, age: 7 * 24 * 3600 },
-        });
-        enqueued += 1;
-        if (enqueued % ENQUEUE_PROGRESS_INTERVAL === 0) {
-          console.log(chalk.dim(`  enqueued ${enqueued}/${windows.length}…`));
-        }
-      }
-      console.log(
-        chalk.green(`\n✅ Enqueued ${enqueued} backfill windows onto ${FACT_EXTRACTION_QUEUE_NAME}`)
+      const { enqueued, skipped, skippedByState } = await enqueueBackfillWindows(
+        queue,
+        windows,
+        includeCovered
       );
+      if (enqueued > 0) {
+        console.log(
+          chalk.green(
+            `\n✅ Enqueued ${enqueued} backfill windows onto ${FACT_EXTRACTION_QUEUE_NAME}`
+          )
+        );
+      } else {
+        console.log(
+          chalk.yellow(`\n⚠ Enqueued 0 backfill windows onto ${FACT_EXTRACTION_QUEUE_NAME}`)
+        );
+      }
+      if (skipped > 0) {
+        console.log(
+          chalk.yellow(
+            `Skipped ${skipped} already-present jobId(s) (${formatStateBreakdown(skippedByState)})`
+          )
+        );
+      }
       console.log(
         chalk.dim(
           'The worker paces itself: live jobs take priority, and z.ai busy windows pause the queue (delay-not-downgrade).'
