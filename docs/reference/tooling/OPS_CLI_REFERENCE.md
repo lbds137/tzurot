@@ -138,6 +138,8 @@ Commands for analyzing and managing pgvector memories:
 
 **Use case:** After migrations or data imports, check for and clean up duplicate memory embeddings.
 
+**BullMQ lazy retention (`memory:backfill-facts`):** BullMQ's `removeOnComplete.age` (24h) and `removeOnFail.age` (7d) do not set Redis TTLs — expired records are only evicted inside `moveToFinished` when another job finishes. `memory:backfill-facts` therefore calls `queue.clean` for expired `completed` and `failed` records before enqueueing, and checks `queue.getJob(jobId)` before `queue.add` so still-retained deterministic `jobId`s are reported as skipped (with their BullMQ state breakdown, including `prioritized`) instead of silently counted as enqueued.
+
 ## Digest Commands
 
 Recent-days digest generation — the read-only candidate report and the manual refresh trigger:
