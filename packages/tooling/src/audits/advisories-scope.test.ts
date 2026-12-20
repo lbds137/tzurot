@@ -7,8 +7,8 @@ import {
   isExcludedDir,
   isExcludedManifestPath,
   collectResolvedVersions,
-  someVersionInVulnerableRange,
-  anyDeclaredRangeAdmitsVulnerable,
+  collectVulnerableVersions,
+  allVulnerableVersionsAdmittedByDeclarations,
   classifyScope,
 } from './advisories-scope.js';
 
@@ -61,36 +61,57 @@ describe('collectResolvedVersions', () => {
   });
 });
 
-describe('someVersionInVulnerableRange', () => {
+describe('collectVulnerableVersions', () => {
   it('normalizes comma-separated ranges and includes prereleases', () => {
-    expect(someVersionInVulnerableRange(['0.9.0', '1.5.0'], '>= 1.0.0, < 2.0.0')).toBe(true);
-    expect(someVersionInVulnerableRange(['0.9.0', '2.0.0'], '>= 1.0.0, < 2.0.0')).toBe(false);
-    expect(someVersionInVulnerableRange(['1.5.0-rc.1'], '>= 1.0.0, < 2.0.0')).toBe(true);
+    expect(collectVulnerableVersions(['0.9.0', '1.5.0'], '>= 1.0.0, < 2.0.0')).toEqual(['1.5.0']);
+    expect(collectVulnerableVersions(['0.9.0', '2.0.0'], '>= 1.0.0, < 2.0.0')).toEqual([]);
+    expect(collectVulnerableVersions(['1.5.0-rc.1'], '>= 1.0.0, < 2.0.0')).toEqual(['1.5.0-rc.1']);
+    expect(collectVulnerableVersions(['1.1.0', '0.9.0', '1.5.0'], '< 1.2.3')).toEqual([
+      '1.1.0',
+      '0.9.0',
+    ]);
   });
 
-  it('returns false without throwing for unparseable vulnerable ranges', () => {
-    expect(someVersionInVulnerableRange(['1.0.0'], 'not a range')).toBe(false);
+  it('returns an empty list for unparseable vulnerable ranges and ignores malformed versions', () => {
+    expect(collectVulnerableVersions(['1.0.0'], 'not a range')).toEqual([]);
+    expect(collectVulnerableVersions(['not-a-version', '1.5.0'], '>= 1.0.0, < 2.0.0')).toEqual([
+      '1.5.0',
+    ]);
   });
 });
 
-describe('anyDeclaredRangeAdmitsVulnerable', () => {
-  it('detects when any declared range intersects the vulnerable range', () => {
-    expect(anyDeclaredRangeAdmitsVulnerable(['^5.11.2'], '<= 5.11.2')).toBe(true);
-    expect(anyDeclaredRangeAdmitsVulnerable(['^5.12.0', '^5.11.2'], '<= 5.11.2')).toBe(true);
-    expect(anyDeclaredRangeAdmitsVulnerable(['*'], '<= 5.11.2')).toBe(true);
-    expect(anyDeclaredRangeAdmitsVulnerable(['^0.35.3'], '< 0.35.4')).toBe(true);
+describe('allVulnerableVersionsAdmittedByDeclarations', () => {
+  it('returns true when every vulnerable version satisfies at least one declared range', () => {
+    expect(allVulnerableVersionsAdmittedByDeclarations(['5.11.2'], ['^5.11.2'])).toBe(true);
+    expect(allVulnerableVersionsAdmittedByDeclarations(['5.11.2'], ['^5.12.0', '^5.11.2'])).toBe(
+      true
+    );
+    expect(allVulnerableVersionsAdmittedByDeclarations(['5.11.2'], ['*'])).toBe(true);
+    expect(allVulnerableVersionsAdmittedByDeclarations(['0.35.3'], ['^0.35.3'])).toBe(true);
+    expect(allVulnerableVersionsAdmittedByDeclarations(['1.1.0', '1.2.0'], ['^1.0.0'])).toBe(true);
+    expect(
+      allVulnerableVersionsAdmittedByDeclarations(['1.1.0', '2.1.0'], ['^1.0.0', '^2.0.0'])
+    ).toBe(true);
   });
 
-  it('returns false when every declared range excludes the vulnerable range', () => {
-    expect(anyDeclaredRangeAdmitsVulnerable(['^5.12.0'], '<= 5.11.2')).toBe(false);
-    expect(anyDeclaredRangeAdmitsVulnerable(['^5.12.0', '>=5.12.1'], '<= 5.11.2')).toBe(false);
-    expect(anyDeclaredRangeAdmitsVulnerable(['^0.35.4'], '< 0.35.4')).toBe(false);
+  it('returns false when any vulnerable version is outside every declared range', () => {
+    expect(allVulnerableVersionsAdmittedByDeclarations(['5.11.2'], ['^5.12.0'])).toBe(false);
+    expect(allVulnerableVersionsAdmittedByDeclarations(['5.11.2'], ['^5.12.0', '>=5.12.1'])).toBe(
+      false
+    );
+    expect(allVulnerableVersionsAdmittedByDeclarations(['0.35.3'], ['^0.35.4'])).toBe(false);
+    // Direct patched (1.5.0) + transitive vulnerable (0.9.0) under ^1.0.0: 0.9.0 is not admitted.
+    expect(allVulnerableVersionsAdmittedByDeclarations(['0.9.0'], ['^1.0.0'])).toBe(false);
+    // Direct stale (1.1.0) + transitive vulnerable (0.9.0) under ^1.0.0: 0.9.0 is not admitted.
+    expect(allVulnerableVersionsAdmittedByDeclarations(['1.1.0', '0.9.0'], ['^1.0.0'])).toBe(false);
   });
 
-  it('ignores non-semver specifiers and unparseable ranges without throwing', () => {
-    expect(anyDeclaredRangeAdmitsVulnerable(['workspace:*'], '<= 5.11.2')).toBe(false);
-    expect(anyDeclaredRangeAdmitsVulnerable(['^5.11.2'], 'not a range')).toBe(false);
-    expect(anyDeclaredRangeAdmitsVulnerable(['workspace:*', '^5.11.2'], '<= 5.11.2')).toBe(true);
+  it('returns false for empty vulnerable versions and skips non-semver specifiers without throwing', () => {
+    expect(allVulnerableVersionsAdmittedByDeclarations([], ['^1.0.0'])).toBe(false);
+    expect(allVulnerableVersionsAdmittedByDeclarations(['5.11.2'], ['workspace:*'])).toBe(false);
+    expect(
+      allVulnerableVersionsAdmittedByDeclarations(['5.11.2'], ['workspace:*', '^5.11.2'])
+    ).toBe(true);
   });
 });
 
@@ -156,5 +177,30 @@ describe('classifyScope', () => {
         ['unlisted@5.11.2']
       )
     ).toBe('transitive');
+  });
+
+  it('classifies mixed direct+transitive copies by per-resolved-version admission under a caret floor', () => {
+    const directDeps = new Map([['foo', ['^1.0.0']]]);
+    // Direct patched (1.5.0) + transitive vulnerable (0.9.0): 0.9.0 is outside ^1.0.0.
+    expect(
+      classifyScope({ package: 'foo', ecosystem: 'npm', vulnerableRange: '< 1.2.3' }, directDeps, [
+        'foo@1.5.0',
+        'foo@0.9.0',
+      ])
+    ).toBe('direct+transitive');
+    // Direct stale (1.1.0) + transitive vulnerable (0.9.0): 0.9.0 still needs an override.
+    expect(
+      classifyScope({ package: 'foo', ecosystem: 'npm', vulnerableRange: '< 1.2.3' }, directDeps, [
+        'foo@1.1.0',
+        'foo@0.9.0',
+      ])
+    ).toBe('direct+transitive');
+    // Direct patched (1.5.0) + direct stale (1.1.0): only vulnerable copy is 1.1.0, admitted by ^1.0.0.
+    expect(
+      classifyScope({ package: 'foo', ecosystem: 'npm', vulnerableRange: '< 1.2.3' }, directDeps, [
+        'foo@1.5.0',
+        'foo@1.1.0',
+      ])
+    ).toBe('direct-stale-lockfile');
   });
 });

@@ -667,7 +667,7 @@ describe('collectOpenAdvisories', () => {
   });
 
   it('classifies direct, without throwing, when the package is declared but the lockfile read throws', () => {
-    // package.json parses fine and declares the package, so directNames.has()
+    // package.json parses fine and declares the package, so directDeps.has()
     // is true; the lockfile read itself throws (unreadable, not just malformed
     // content) and must be swallowed rather than propagate out of
     // collectOpenAdvisories, leaving no resolved versions to check.
@@ -947,7 +947,69 @@ describe('collectOpenAdvisories', () => {
     expect(recommendedAction(adv)).toContain('Manual override needed (>=5.12.0)');
   });
 
+  it('classifies mixed direct-patched and transitive-vulnerable copies under a caret range as direct+transitive', () => {
+    vi.mocked(readFileSync).mockImplementation(((path: string) => {
+      if (String(path).endsWith('pnpm-lock.yaml')) {
+        return (
+          'packages:\n' +
+          '  foo@1.5.0:\n' +
+          '    resolution: {integrity: sha1}\n' +
+          '  foo@0.9.0:\n' +
+          '    resolution: {integrity: sha2}\n'
+        );
+      }
+      return JSON.stringify({ dependencies: { foo: '^1.0.0' } });
+    }) as unknown as typeof readFileSync);
+    vi.mocked(execFileSync).mockReturnValue(
+      rawAlertLine({
+        package: 'foo',
+        severity: 'high',
+        vulnerableRange: '< 1.2.3',
+        firstPatched: '1.2.3',
+        ghsaId: 'GHSA-foo-mixed',
+      }) as never
+    );
+
+    const surface = collectOpenAdvisories('/repo');
+    if (!surface.available) throw new Error('expected available');
+    const [adv] = surface.advisories;
+    expect(adv.scope).toBe('direct+transitive');
+    expect(recommendedAction(adv)).toContain('Manual override needed');
+    expect(formatAdvisoriesReport(surface)).toContain('pnpm.overrides bump');
+  });
+
+  it('classifies dual-vulnerable copies as direct+transitive when any vulnerable copy is outside declared ranges', () => {
+    vi.mocked(readFileSync).mockImplementation(((path: string) => {
+      if (String(path).endsWith('pnpm-lock.yaml')) {
+        return (
+          'packages:\n' +
+          '  foo@1.1.0:\n' +
+          '    resolution: {integrity: sha1}\n' +
+          '  foo@0.9.0:\n' +
+          '    resolution: {integrity: sha2}\n'
+        );
+      }
+      return JSON.stringify({ dependencies: { foo: '^1.0.0' } });
+    }) as unknown as typeof readFileSync);
+    vi.mocked(execFileSync).mockReturnValue(
+      rawAlertLine({
+        package: 'foo',
+        severity: 'high',
+        vulnerableRange: '< 1.2.3',
+        firstPatched: '1.2.3',
+        ghsaId: 'GHSA-foo-dual',
+      }) as never
+    );
+
+    const surface = collectOpenAdvisories('/repo');
+    if (!surface.available) throw new Error('expected available');
+    expect(surface.advisories[0].scope).toBe('direct+transitive');
+  });
+
   it('handles non-semver declared specifiers (such as workspace:*) beside a vulnerable lockfile version without throwing', () => {
+    // Failing closed to direct+transitive is deliberate so non-semver
+    // specifiers do not suppress override advice (unpublished workspace
+    // packages do not receive Dependabot alerts).
     vi.mocked(readFileSync).mockImplementation(((path: string) => {
       if (String(path).endsWith('pnpm-lock.yaml')) {
         return 'packages:\n  internal-pkg@1.0.0:\n    resolution: {integrity: sha1}\n';
