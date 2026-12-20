@@ -121,43 +121,49 @@ export class FactStore {
     tokenBudget: number,
     excludeSourceMemoryIds?: readonly string[]
   ): Promise<FactForContext[]> {
-    const excludeSet =
+    // Push forceReextract exclusion into SQL ahead of LIMIT 100 so old-pass
+    // rows about to be replaced cannot consume slots of the 100-row ceiling.
+    const rows: FactForContext[] =
       excludeSourceMemoryIds !== undefined && excludeSourceMemoryIds.length > 0
-        ? new Set(excludeSourceMemoryIds)
-        : null;
-    const rows = await this.prisma.memoryFact.findMany({
-      where: {
-        personalityId,
-        personaId,
-        supersededAt: null,
-        forgotten: false,
-        visibility: 'normal',
-      },
-      orderBy: { validFrom: 'desc' },
-      select: {
-        id: true,
-        statement: true,
-        entityTags: true,
-        isLocked: true,
-        tier: true,
-        ...(excludeSet !== null ? { sourceMemoryIds: true } : {}),
-      },
-      take: 100, // hard ceiling before the token trim
-    });
+        ? await this.prisma.$queryRaw<FactForContext[]>`
+            SELECT id, statement, entity_tags AS "entityTags", is_locked AS "isLocked", tier
+            FROM memory_facts
+            WHERE personality_id = ${personalityId}::uuid
+              AND ${personaId === null ? Prisma.sql`persona_id IS NULL` : Prisma.sql`persona_id = ${personaId}::uuid`}
+              AND superseded_at IS NULL
+              AND forgotten = false
+              AND visibility = 'normal'
+              AND NOT (
+                tier = 'observed'
+                AND is_locked = false
+                AND cardinality(source_memory_ids) > 0
+                AND source_memory_ids <@ ${[...excludeSourceMemoryIds]}::text[]
+              )
+            ORDER BY valid_from DESC
+            LIMIT 100
+          `
+        : await this.prisma.memoryFact.findMany({
+            where: {
+              personalityId,
+              personaId,
+              supersededAt: null,
+              forgotten: false,
+              visibility: 'normal',
+            },
+            orderBy: { validFrom: 'desc' },
+            select: {
+              id: true,
+              statement: true,
+              entityTags: true,
+              isLocked: true,
+              tier: true,
+            },
+            take: 100, // hard ceiling before the token trim
+          });
 
     const result: FactForContext[] = [];
     let tokens = 0;
     for (const row of rows) {
-      if (
-        excludeSet !== null &&
-        row.tier === 'observed' &&
-        !row.isLocked &&
-        Array.isArray(row.sourceMemoryIds) &&
-        row.sourceMemoryIds.length > 0 &&
-        row.sourceMemoryIds.every(id => excludeSet.has(id))
-      ) {
-        continue; // old-pass fact about to be replaced by explicit re-extraction
-      }
       const factTokens = countTextTokens(row.statement) + 10; // formatting overhead
       if (tokens + factTokens > tokenBudget) {
         break;

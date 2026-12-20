@@ -206,7 +206,11 @@ export async function backfillFacts(options: BackfillFactsOptions): Promise<void
   validateEnvironment(env);
   showEnvironmentBanner(env);
   if (env === 'prod' && !dryRun && !force) {
-    await requireProductionConfirmation('enqueue fact-extraction backfill jobs');
+    await requireProductionConfirmation(
+      includeCovered
+        ? 're-extract and REPLACE prior unlocked observed facts for already-covered memories'
+        : 'enqueue fact-extraction backfill jobs'
+    );
   }
 
   const { prisma, disconnect } = await getPrismaForEnv(env);
