@@ -1,16 +1,27 @@
 /**
  * Pure scope-classification helpers for Dependabot advisory enrichment.
  *
- * Classifies an open advisory into one of five actionable scopes:
+ * Classifies an open advisory into one of six actionable scopes:
  * - `legacy-manifest`: alert manifest sits under an excluded directory (e.g.
  *   `tzurot-legacy/package.json`) that root `pnpm.overrides` cannot reach.
+ * - `fixed-on-develop-pending-release`: workspace npm alert whose vulnerable
+ *   range resolves in `origin/main`'s lockfile but is absent from
+ *   `origin/develop`'s lockfile — already fixed on `develop` and closes once
+ *   merged to `main` (excluded from `--strict` failures).
  * - `direct`: declared in a workspace manifest and no resolved lockfile copy
- *   falls in the vulnerable range (Dependabot auto-PRs the fix).
+ *   falls in the vulnerable range (or the vulnerable range does not parse — a
+ *   deliberate fallback to name-based `direct` so the alert stays open and
+ *   `--strict`-gating without claiming a transitive copy; Dependabot auto-PRs
+ *   the fix).
  * - `direct-stale-lockfile`: declared in a workspace manifest, at least one
  *   resolved lockfile copy falls in the vulnerable range, and every vulnerable
  *   lockfile copy satisfies at least one workspace declaration (a normal direct
  *   bump or lockfile refresh resolves all vulnerable copies; no override
- *   needed).
+ *   needed). Because `pnpm-lock.yaml`'s `packages:` map deduplicates by
+ *   `name@version`, a direct dep and a pinned transitive dependent sharing the
+ *   same `name@version` classify `direct-stale-lockfile` until the direct bump
+ *   leaves the pinned transitive copy behind, at which point re-running
+ *   `security:advisories` reclassifies it as `direct+transitive`.
  * - `direct+transitive`: declared in a workspace manifest and at least one
  *   vulnerable lockfile copy is not admitted by any workspace declaration (a
  *   transitive copy remains outside direct control; needs a manual
@@ -20,10 +31,16 @@
  */
 
 import { satisfies, validRange } from 'semver';
+import { parse } from 'yaml';
 
-/** Five-way actionable scope for an open Dependabot advisory. */
+/** Six-way actionable scope for an open Dependabot advisory. */
 export type AdvisoryScope =
-  'direct' | 'direct-stale-lockfile' | 'transitive' | 'direct+transitive' | 'legacy-manifest';
+  | 'direct'
+  | 'direct-stale-lockfile'
+  | 'transitive'
+  | 'direct+transitive'
+  | 'legacy-manifest'
+  | 'fixed-on-develop-pending-release';
 
 /** Direct dependency where every vulnerable lockfile copy satisfies at least one workspace declaration. */
 export const DIRECT_STALE_LOCKFILE = 'direct-stale-lockfile' as const;
@@ -33,6 +50,15 @@ export const DIRECT_AND_TRANSITIVE = 'direct+transitive' as const;
 
 /** Advisory targeting a manifest inside an excluded directory outside the active workspace. */
 export const LEGACY_MANIFEST = 'legacy-manifest' as const;
+
+/** Advisory open on main whose vulnerable range is absent from origin/develop's lockfile. */
+export const FIXED_ON_DEVELOP_PENDING_RELEASE = 'fixed-on-develop-pending-release' as const;
+
+/** Resolved `packages:` keys from `origin/develop` and `origin/main` lockfiles. */
+export interface BranchLockfileKeys {
+  developPackageKeys: string[];
+  mainPackageKeys: string[];
+}
 
 /**
  * Directories never worth walking for package.json files (deps + build/output
@@ -82,6 +108,23 @@ export function isExcludedManifestPath(manifestPath: string | null | undefined):
   return segments.slice(0, -1).some(segment => EXCLUDED_DIRS.has(segment));
 }
 
+/** Parse the `packages:` map keys from raw `pnpm-lock.yaml` YAML content. */
+export function parseLockfilePackageKeys(content: string): string[] {
+  try {
+    const doc: unknown = parse(content);
+    if (typeof doc !== 'object' || doc === null) {
+      return [];
+    }
+    const packages = (doc as Record<string, unknown>).packages;
+    if (typeof packages !== 'object' || packages === null) {
+      return [];
+    }
+    return Object.keys(packages);
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Extract every resolved version of `packageName` from the lockfile's
  * `packages:` key list. A key may carry a peer-dependency suffix in
@@ -97,6 +140,17 @@ export function isExcludedManifestPath(manifestPath: string | null | undefined):
  * (peer-suffix-stripped) key contains `@npm:`, the substring after it is used
  * as the `realname@version` pair for the name/version split so the resolved
  * version is attributed to the real package rather than to the local alias.
+ *
+ * Defensive-shape note: the repository's `pnpm-lock.yaml` has 0 peer-suffixed
+ * and 0 `@npm:` alias keys under `packages:` (peer-suffixed keys live under
+ * `snapshots:`), so both parses are defensive guards against lockfile shapes
+ * that may appear in future pnpm releases (pinned by "extracts plain, scoped,
+ * peer-suffixed, and alias lockfile versions" in `advisories-scope.test.ts`
+ * and "still yields the bare version from a peer-suffixed lockfile key
+ * (defensive-shape regression guard)", "attributes an npm-alias lockfile key
+ * version to the real package name", and "attributes a scoped npm-alias
+ * lockfile key version to the real scoped package name" in
+ * `advisories.test.ts`).
  */
 export function collectResolvedVersions(packageKeys: string[], packageName: string): string[] {
   const versions: string[] = [];
@@ -127,8 +181,15 @@ export function collectResolvedVersions(packageKeys: string[], packageName: stri
  * choice for a security tool: a resolved prerelease of an otherwise-vulnerable
  * version counts as vulnerable.
  *
- * An unparseable range returns an empty list so the caller keeps the name-based
- * `direct` classification rather than crashing.
+ * Returning `[]` on an unparseable range is a deliberate fallback to
+ * name-based `direct` in {@link classifyScope} (the alert stays open and
+ * `--strict`-gating without claiming a transitive copy), whereas
+ * {@link isFixedOnDevelopPendingRelease} explicitly checks `validRange` so an
+ * unparseable range never suppresses an alert (pinned by "normalizes
+ * comma-separated ranges and includes prereleases" and "returns an empty list
+ * for unparseable vulnerable ranges and ignores malformed versions" in
+ * `advisories-scope.test.ts`, plus "falls back to direct scope when the
+ * vulnerable range does not parse, without throwing" in `advisories.test.ts`).
  */
 export function collectVulnerableVersions(versions: string[], vulnerableRange: string): string[] {
   const normalized = vulnerableRange.replaceAll(',', ' ');
@@ -141,6 +202,13 @@ export function collectVulnerableVersions(versions: string[], vulnerableRange: s
 /**
  * Whether every vulnerable lockfile version satisfies at least one valid
  * declared workspace range.
+ *
+ * Deduplicated-lockfile-key blind spot: `pnpm-lock.yaml`'s `packages:` map
+ * deduplicates by `name@version`, so a direct dep and a pinned transitive
+ * dependent sharing the same `name@version` classify `direct-stale-lockfile`
+ * until the direct bump leaves the pinned transitive copy behind, at which
+ * point re-running `security:advisories` reclassifies it as
+ * `direct+transitive`.
  */
 export function allVulnerableVersionsAdmittedByDeclarations(
   vulnerableVersions: string[],
@@ -160,22 +228,120 @@ export function allVulnerableVersionsAdmittedByDeclarations(
 }
 
 /**
- * Classify one raw advisory's scope against excluded manifest paths, the
- * workspace declaration map, and the resolved lockfile tree. Excluded-directory
- * manifests classify `legacy-manifest` ahead of ecosystem and workspace checks;
- * non-npm advisories outside excluded directories classify `transitive` here
- * and are reported by ecosystem instead.
+ * Whether a workspace npm advisory is vulnerable in `origin/main`'s lockfile
+ * and has no vulnerable version resolved in `origin/develop`'s lockfile
+ * (patched/overridden or removed on `develop`).
+ *
+ * Fails closed (`false`) when either lockfile key list is empty, when
+ * `vulnerableRange` does not parse as valid semver, or when `origin/main`'s
+ * lockfile resolves no vulnerable copy (so `develop` did not fix it relative
+ * to `main`).
+ */
+export function isFixedOnDevelopPendingRelease(
+  packageName: string,
+  vulnerableRange: string,
+  branchLockfiles: BranchLockfileKeys
+): boolean {
+  if (
+    branchLockfiles.developPackageKeys.length === 0 ||
+    branchLockfiles.mainPackageKeys.length === 0
+  ) {
+    return false;
+  }
+  if (validRange(vulnerableRange.replaceAll(',', ' ')) === null) {
+    return false;
+  }
+  const mainVulnerable = collectVulnerableVersions(
+    collectResolvedVersions(branchLockfiles.mainPackageKeys, packageName),
+    vulnerableRange
+  );
+  if (mainVulnerable.length === 0) {
+    return false;
+  }
+  const developVulnerable = collectVulnerableVersions(
+    collectResolvedVersions(branchLockfiles.developPackageKeys, packageName),
+    vulnerableRange
+  );
+  return developVulnerable.length === 0;
+}
+
+const NEXT_RELEASE_HEADING_RE = /^#{2,4}\s*(?:🚢\s*)?Next Release\s*[—–-]\s*([^\s(]+)/m;
+
+/** Extract the next release label from `backlog/now.md` (e.g. `beta.261`), or `undefined`. */
+export function parsePendingReleaseFromNowMd(content: string): string | undefined {
+  const match = NEXT_RELEASE_HEADING_RE.exec(content);
+  const label = match?.[1]?.trim();
+  return label !== undefined && label.length > 0 ? label : undefined;
+}
+
+/** Parse a non-empty `version` string from raw `package.json` text, failing soft to `undefined`. */
+function parsePackageJsonVersion(raw: string | null): string | undefined {
+  if (raw === null) {
+    return undefined;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) {
+      return undefined;
+    }
+    const version = (parsed as Record<string, unknown>).version;
+    if (typeof version !== 'string') {
+      return undefined;
+    }
+    const trimmed = version.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Derive the pending release label for advisories fixed on `develop`:
+ * prefers a bumped `origin/develop:package.json` version ahead of
+ * `origin/main:package.json` (normalized with a leading `v`), falling back to
+ * the `Next Release` heading in `origin/develop:backlog/now.md`.
+ */
+export function derivePendingRelease(
+  devPackageJson: string | null,
+  mainPackageJson: string | null,
+  devNowMd: string | null
+): string | undefined {
+  const devVersion = parsePackageJsonVersion(devPackageJson);
+  const mainVersion = parsePackageJsonVersion(mainPackageJson);
+  if (devVersion !== undefined && mainVersion !== undefined && devVersion !== mainVersion) {
+    return devVersion.startsWith('v') ? devVersion : `v${devVersion}`;
+  }
+  if (devNowMd !== null) {
+    return parsePendingReleaseFromNowMd(devNowMd);
+  }
+  return undefined;
+}
+
+/**
+ * Classify one raw advisory's scope against excluded manifest paths,
+ * `origin/develop` vs `origin/main` lockfile resolution, the workspace
+ * declaration map, and the resolved lockfile tree. Excluded-directory
+ * manifests classify `legacy-manifest` ahead of ecosystem, branch-lockfile,
+ * and workspace checks; non-npm advisories outside excluded directories
+ * classify `transitive` here and are reported by ecosystem instead.
  */
 export function classifyScope(
   raw: ScopeClassificationInput,
   directDeps: Map<string, string[]>,
-  packageKeys: string[]
+  packageKeys: string[],
+  branchLockfiles?: BranchLockfileKeys
 ): AdvisoryScope {
   if (isExcludedManifestPath(raw.manifestPath)) {
     return LEGACY_MANIFEST;
   }
   if (raw.ecosystem !== 'npm') {
     return 'transitive';
+  }
+  if (
+    branchLockfiles !== undefined &&
+    isFixedOnDevelopPendingRelease(raw.package, raw.vulnerableRange, branchLockfiles)
+  ) {
+    return FIXED_ON_DEVELOP_PENDING_RELEASE;
   }
   const declaredRanges = directDeps.get(raw.package);
   if (declaredRanges === undefined) {

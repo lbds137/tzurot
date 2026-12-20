@@ -76,20 +76,23 @@ REQUIRED; stage semantics and the single-shot 401 window:
 ### Security Advisories
 
 `pnpm ops security:advisories` classifies each open Dependabot advisory into
-five scopes from workspace manifests and the resolved lockfile: **direct**
+six scopes from workspace manifests and the resolved lockfile: **direct**
 (declared, no vulnerable lockfile copy; Dependabot auto-PRs the fix),
 **direct-stale-lockfile** (every vulnerable copy satisfies a workspace
 declaration — fix via a normal direct bump or lockfile refresh, no
 `pnpm.overrides` needed), **transitive** (undeclared) and
 **direct+transitive** (declared, but a vulnerable transitive copy resolves
 outside workspace declarations — Dependabot cannot PR either; fix via a manual
-`pnpm.overrides` bump), and **legacy-manifest** (excluded directory such as
+`pnpm.overrides` bump), **legacy-manifest** (excluded directory such as
 `tzurot-legacy/package.json`, outside root `pnpm.overrides` reach — edit that
-manifest directly or deliberately defer). **Decision-point trigger:** the
-release security-preflight (`/tzurot-git-workflow` § Release) — ride fixable
-`direct-stale-lockfile` bumps/lockfile refreshes, `transitive`/`direct+transitive`
-`pnpm.overrides` bumps, and `legacy-manifest` direct edits (or deliberate
-deferrals) into the release.
+manifest directly or deliberately defer), and **fixed-on-develop-pending-release**
+(open on `main`, vulnerable range absent from `origin/develop`'s lockfile —
+already fixed on `develop`, closes once merged to `main`, excluded from
+`--strict`). **Decision-point trigger:** the release security-preflight
+(`/tzurot-git-workflow` § Release) — ride fixable `direct-stale-lockfile`
+bumps/lockfile refreshes, `transitive`/`direct+transitive` `pnpm.overrides`
+bumps, and `legacy-manifest` direct edits (or deliberate deferrals) into the
+release.
 
 ### Gate and count traps
 

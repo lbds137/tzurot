@@ -1,9 +1,11 @@
 /**
  * Security commands: enumerate open GitHub Dependabot advisories with the
- * five-way scope classification (`direct`, `direct-stale-lockfile`,
- * `transitive`, `direct+transitive`, `legacy-manifest`) that decides whether a
- * Dependabot PR, a normal bump, a legacy-manifest edit, or a manual
- * `pnpm.overrides` bump is needed. Implementation in ../audits/advisories.ts.
+ * six-way scope classification (`direct`, `direct-stale-lockfile`,
+ * `transitive`, `direct+transitive`, `legacy-manifest`,
+ * `fixed-on-develop-pending-release`) that decides whether a Dependabot PR, a
+ * normal bump, a legacy-manifest edit, a manual `pnpm.overrides` bump, or only
+ * merging `develop` to `main` is needed. Implementation in
+ * ../audits/advisories.ts.
  */
 
 import type { CAC } from 'cac';
@@ -17,12 +19,12 @@ export function registerSecurityCommands(cli: CAC): void {
   cli
     .command(
       'security:advisories',
-      'List open Dependabot advisories with fix versions + scope (direct / direct-stale-lockfile / transitive / direct+transitive / legacy-manifest)'
+      'List open Dependabot advisories with fix versions + scope (direct / direct-stale-lockfile / transitive / direct+transitive / legacy-manifest / fixed-on-develop-pending-release)'
     )
     .option('--json', 'Emit the advisory surface as JSON')
     .option(
       '--strict',
-      'Exit nonzero when an actionable (fix-available) high/critical advisory is open'
+      'Exit nonzero when an actionable (fix-available, not fixed-on-develop-pending-release) high/critical advisory is open'
     )
     .example('ops security:advisories')
     .example('ops security:advisories --json')
