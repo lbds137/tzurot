@@ -6,7 +6,7 @@
  */
 
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { join, relative } from 'node:path';
 import chalk from 'chalk';
 import { ALLOW_STALE_CURRENT_FLAG, checkCurrentMdReset } from './current-md-gate.js';
 
@@ -17,7 +17,7 @@ const SEMVER_REGEX = /^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$/;
  * Directories to exclude from search. `.claude` holds agent worktrees, which
  * are full checkouts — walking it would rewrite every manifest a second time.
  */
-const EXCLUDED_DIRS = new Set([
+const BUMP_EXCLUDED_DIRS: ReadonlySet<string> = new Set([
   'node_modules',
   '.pnpm-store',
   'tzurot-legacy',
@@ -25,6 +25,28 @@ const EXCLUDED_DIRS = new Set([
   'dist',
   '.claude',
 ]);
+
+/**
+ * Return whether any directory segment of a POSIX-normalized relative path
+ * falls under `BUMP_EXCLUDED_DIRS`.
+ */
+export function isBumpExcludedPath(relativePosixPath: string): boolean {
+  return relativePosixPath
+    .split('/')
+    .slice(0, -1)
+    .some(segment => BUMP_EXCLUDED_DIRS.has(segment));
+}
+
+/**
+ * Return whether a parsed `package.json` value carries a non-empty string
+ * `version` field.
+ */
+export function hasVersionField(pkg: unknown): pkg is { version: string } {
+  if (pkg === null || typeof pkg !== 'object' || !('version' in pkg)) {
+    return false;
+  }
+  return typeof pkg.version === 'string' && pkg.version.length > 0;
+}
 
 interface BumpVersionOptions {
   dryRun?: boolean;
@@ -48,7 +70,7 @@ function findPackageJsonFiles(dir: string): string[] {
   const entries = readdirSync(dir, { withFileTypes: true });
 
   for (const entry of entries) {
-    if (EXCLUDED_DIRS.has(entry.name)) {
+    if (BUMP_EXCLUDED_DIRS.has(entry.name)) {
       continue;
     }
 
@@ -62,36 +84,6 @@ function findPackageJsonFiles(dir: string): string[] {
   }
 
   return files.sort();
-}
-
-/**
- * Return sorted POSIX-normalized relative paths of every `package.json` under
- * `rootDir` that carries a non-empty string `version` field. Uses the same
- * recursive discovery and directory exclusions as `bumpVersion`. Unreadable
- * or malformed manifests are skipped without throwing.
- */
-export function listVersionedPackageJsonPaths(rootDir: string): string[] {
-  const versioned: string[] = [];
-
-  for (const file of findPackageJsonFiles(rootDir)) {
-    try {
-      const content = readFileSync(file, 'utf-8');
-      const pkg = JSON.parse(content) as unknown;
-      if (
-        pkg !== null &&
-        typeof pkg === 'object' &&
-        'version' in pkg &&
-        typeof (pkg as { version?: unknown }).version === 'string' &&
-        (pkg as { version: string }).version.length > 0
-      ) {
-        versioned.push(relative(rootDir, file).split(sep).join('/'));
-      }
-    } catch {
-      // Skip unreadable or malformed manifests rather than aborting discovery.
-    }
-  }
-
-  return versioned.sort();
 }
 
 /**
@@ -161,9 +153,9 @@ export async function bumpVersion(
 
     try {
       const content = readFileSync(file, 'utf-8');
-      const pkg = JSON.parse(content) as { version?: string };
+      const pkg = JSON.parse(content) as unknown;
 
-      if (!pkg.version) {
+      if (!hasVersionField(pkg)) {
         console.log(chalk.dim(`  ${relativePath}: no version field (skipped)`));
         results.push({ file: relativePath, oldVersion: '', newVersion, status: 'no-version' });
         continue;
