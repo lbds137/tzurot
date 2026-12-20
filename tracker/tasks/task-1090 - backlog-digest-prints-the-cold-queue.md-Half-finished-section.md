@@ -1,11 +1,10 @@
 ---
 id: TASK-1090
 title: backlog:digest prints the cold/queue.md Half-finished section
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-09-24T21:13:00Z'
-updated_date: '2026-12-20T00:11:26Z'
+updated_date: '2026-12-20T01:11:46Z'
 labels:
   - area:tooling
   - size:S
