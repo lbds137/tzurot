@@ -95,8 +95,9 @@ function chunkIdsMatch(a: string[], b: string[]): boolean {
  * Merge incognito metadata onto the triggering user row(s) once an incognito
  * assistant result returns. Uses `mergeMessageMetadata` (server-side JSONB `||`)
  * so concurrent metadata writers (`forwardedFrom`, `referencedMessages`) are
- * never clobbered. Best-effort: logs and returns on failure without aborting
- * the assistant-message persist response.
+ * never clobbered. Best-effort: logs warnings on lookup failure, unmatched
+ * trigger IDs, or non-`'updated'` merge outcomes without aborting the
+ * assistant-message persist response.
  */
 async function markTriggerUserRowsIncognito(
   prisma: RouteDeps['prisma'],
@@ -124,10 +125,27 @@ async function markTriggerUserRowsIncognito(
         },
         select: { id: true },
       });
+      if (userRows.length < triggerMessageIds.length) {
+        logger.warn(
+          {
+            channelId,
+            personalityId,
+            requested: triggerMessageIds.length,
+            matched: userRows.length,
+          },
+          'Some triggering user row(s) were not found when applying incognito metadata'
+        );
+      }
       for (const row of userRows) {
-        await mergeMessageMetadata(prisma, row.id, metadata, {
+        const outcome = await mergeMessageMetadata(prisma, row.id, metadata, {
           operation: 'incognito-trigger-mark',
         });
+        if (outcome !== 'updated') {
+          logger.warn(
+            { channelId, personalityId, rowId: row.id, outcome },
+            'Failed to apply incognito metadata to triggering user row'
+          );
+        }
       }
     } catch (error) {
       logger.warn(
@@ -138,8 +156,10 @@ async function markTriggerUserRowsIncognito(
     return;
   }
 
-  // Fallback for callers that omit triggerMessageIds on a session turn:
-  // address the exact deterministic user row keyed by userMessageTime.
+  // Rolling-deploy fallback for pre-deploy recovered jobs whose Redis context
+  // predates triggerMessageIds: address the deterministic user row keyed by
+  // userMessageTime. Weigh-in turns omit triggerMessageIds because they have no
+  // user row, so a 'missing' outcome here is expected and not warned.
   if (metadata.incognitoKind === 'session') {
     const userRowId = generateConversationHistoryUuid(
       channelId,
@@ -147,9 +167,15 @@ async function markTriggerUserRowsIncognito(
       personaId,
       userMessageTime
     );
-    await mergeMessageMetadata(prisma, userRowId, metadata, {
+    const outcome = await mergeMessageMetadata(prisma, userRowId, metadata, {
       operation: 'incognito-trigger-mark',
     });
+    if (outcome === 'failed') {
+      logger.warn(
+        { channelId, personalityId, rowId: userRowId, outcome },
+        'Failed to apply incognito metadata to deterministic triggering user row'
+      );
+    }
   }
 }
 

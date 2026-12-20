@@ -133,6 +133,38 @@ describe('SingleJobRecovery', () => {
       );
     });
 
+    it('restores skippedTriggerMessageIds on recovered message jobs and triggerMessageIds on recovered slash jobs', async () => {
+      const msgWithSkips = messageEntry({
+        jobId: 'job-msg-skips',
+        skippedTriggerMessageIds: ['111111111111111111', '222222222222222222'],
+      });
+      const slashWithTriggers = slashEntry({
+        jobId: 'job-slash-triggers',
+        triggerMessageIds: ['333333333333333333'],
+      });
+      persistence.scanAll.mockResolvedValue([msgWithSkips, slashWithTriggers]);
+
+      const stats = await recovery.run();
+
+      expect(stats.entriesResumed).toBe(2);
+      expect(jobTracker.trackJob).toHaveBeenCalledWith(
+        'job-msg-skips',
+        expect.objectContaining({
+          kind: 'message',
+          skippedTriggerMessageIds: ['111111111111111111', '222222222222222222'],
+        }),
+        { startTime: msgWithSkips.startTime }
+      );
+      expect(jobTracker.trackJob).toHaveBeenCalledWith(
+        'job-slash-triggers',
+        expect.objectContaining({
+          kind: 'slash',
+          triggerMessageIds: ['333333333333333333'],
+        }),
+        { startTime: slashWithTriggers.startTime }
+      );
+    });
+
     it('re-adopts a slash job without attempting a source-message fetch', async () => {
       persistence.scanAll.mockResolvedValue([slashEntry()]);
 

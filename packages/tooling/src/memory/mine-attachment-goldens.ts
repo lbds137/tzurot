@@ -194,7 +194,7 @@ export async function mineAttachmentGoldens(options: MineAttachmentGoldensOption
         ? (perKindCount.get('voice') ?? 0)
         : (perKindCount.get('image') ?? 0) + (perKindCount.get('mixed') ?? 0);
     const goldens: AttachmentGolden[] = [];
-    let droppedNoHistory = 0;
+    const drops = { short: 0, nonOwner: 0, incognito: 0 };
     for (const candidate of finalists) {
       if (goldens.length >= sampleSize) {
         break;
@@ -202,14 +202,11 @@ export async function mineAttachmentGoldens(options: MineAttachmentGoldensOption
       if (countForCap(candidate.kind) >= kindCap(candidate.kind)) {
         continue;
       }
-      const priorHistory = await fetchPriorHistory(
-        prisma,
-        candidate,
-        historyWindow,
-        ownerPersonaIds
-      );
-      if (priorHistory === null) {
-        droppedNoHistory += 1;
+      const outcome = await fetchPriorHistory(prisma, candidate, historyWindow, ownerPersonaIds);
+      if (!outcome.ok) {
+        if (outcome.reason === 'short') drops.short += 1;
+        else if (outcome.reason === 'non-owner') drops.nonOwner += 1;
+        else drops.incognito += 1;
         continue;
       }
       perKindCount.set(candidate.kind, (perKindCount.get(candidate.kind) ?? 0) + 1);
@@ -222,7 +219,7 @@ export async function mineAttachmentGoldens(options: MineAttachmentGoldensOption
         messageMetadata: candidate.messageMetadata,
         createdAt: candidate.createdAt.toISOString(),
         style: classifyQueryStyle(candidate.messageBare),
-        priorHistory,
+        priorHistory: outcome.turns,
         attachmentKind: candidate.kind,
         messageBare: candidate.messageBare,
         attachmentText: candidate.attachmentText,
@@ -239,7 +236,10 @@ export async function mineAttachmentGoldens(options: MineAttachmentGoldensOption
       `\nWrote ${goldens.length} attachment goldens to ${outDir}/attachment-goldens.json` +
         ' (LOCAL-ONLY, gitignored)'
     );
-    console.log(`Dropped ${droppedNoHistory} candidates with too little prior history.`);
+    console.log(
+      `Dropped candidates: shortHistory=${drops.short}, nonOwnerWindow=${drops.nonOwner}, ` +
+        `incognitoWindow=${drops.incognito}.`
+    );
     logKindDistribution('Golden kind distribution', goldens);
     logAttachmentLengths(goldens);
   } finally {
