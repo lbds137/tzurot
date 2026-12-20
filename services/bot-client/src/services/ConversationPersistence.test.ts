@@ -501,6 +501,44 @@ describe('ConversationPersistence', () => {
         })
       ).rejects.toThrow('gateway down');
     });
+
+    it('persists incognito and incognitoKind in messageMetadata when supplied to saveUserMessageFromFields', async () => {
+      await persistence.saveUserMessageFromFields({
+        channelId: 'channel-123',
+        guildId: 'guild-123',
+        discordMessageId: 'discord-msg-incog',
+        personality: mockPersonality,
+        personaId: 'persona-uuid-123',
+        messageContent: 'Secret hello',
+        incognito: true,
+        incognitoKind: 'summon',
+      });
+
+      expect(persistUserMessageViaGateway).toHaveBeenCalledWith(
+        expect.objectContaining({
+          messageMetadata: { incognito: true, incognitoKind: 'summon' },
+        })
+      );
+    });
+
+    it('omits incognitoKind from messageMetadata when incognito is false', async () => {
+      await persistence.saveUserMessageFromFields({
+        channelId: 'channel-123',
+        guildId: 'guild-123',
+        discordMessageId: 'discord-msg-non-incog',
+        personality: mockPersonality,
+        personaId: 'persona-uuid-123',
+        messageContent: 'Public hello',
+        incognito: false,
+        incognitoKind: 'summon',
+      });
+
+      expect(persistUserMessageViaGateway).toHaveBeenCalledWith(
+        expect.objectContaining({
+          messageMetadata: { incognito: false },
+        })
+      );
+    });
   });
 
   describe('saveAssistantMessage', () => {

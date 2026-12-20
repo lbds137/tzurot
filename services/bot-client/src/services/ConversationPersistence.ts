@@ -125,6 +125,10 @@ interface SaveUserMessageFromFieldsOptions {
   embedsXml?: string[];
   /** Explicit timestamp (optional, for ensuring user < assistant ordering) */
   timestamp?: Date;
+  /** Whether the turn ran in incognito mode; persisted into messageMetadata.incognito. */
+  incognito?: boolean;
+  /** How the incognito turn was anonymous; persisted beside `incognito: true`. */
+  incognitoKind?: IncognitoKind;
 }
 
 /**
@@ -341,6 +345,8 @@ export class ConversationPersistence {
       isForwarded,
       embedsXml,
       timestamp,
+      incognito,
+      incognitoKind,
     } = options;
 
     // Build content with placeholder descriptions (but NOT references - those go in metadata)
@@ -369,6 +375,17 @@ export class ConversationPersistence {
     if (embedsXml !== undefined && embedsXml.length > 0) {
       metadata = metadata ?? {};
       metadata.embedsXml = embedsXml;
+    }
+
+    // Persist incognito flags when supplied (e.g., `/random message:... incognito:true`)
+    // so getCrossChannelHistory excludes anonymous summon user rows alongside their
+    // assistant replies. `incognitoKind` only means something beside `incognito: true`.
+    if (incognito !== undefined) {
+      metadata = metadata ?? {};
+      metadata.incognito = incognito;
+      if (incognito && incognitoKind !== undefined) {
+        metadata.incognitoKind = incognitoKind;
+      }
     }
 
     // Use the Discord post time (falling back to now). The deterministic row

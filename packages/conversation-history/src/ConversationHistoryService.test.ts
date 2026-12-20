@@ -8,7 +8,7 @@ import {
   getChannelHistoryWindow,
 } from './ConversationHistoryService.js';
 import { MessageRole } from '@tzurot/common-types/constants/message';
-import { type PrismaClient } from '@tzurot/common-types/services/prisma';
+import { Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
 
 // countTextTokens now lives in @tzurot/common-types (consumed by the production
 // service via the barrel), so intercept it through a partial mock rather than a
@@ -1617,6 +1617,11 @@ describe('ConversationHistoryService - Token Count Caching', () => {
             personalityId: 'personality-1',
             channelId: { not: 'current-channel' },
             deletedAt: null,
+            OR: [
+              { messageMetadata: { path: ['incognito'], equals: Prisma.AnyNull } },
+              { messageMetadata: { path: ['incognito'], not: true } },
+              { messageMetadata: { path: ['incognitoKind'], equals: 'session' } },
+            ],
           },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: 50,

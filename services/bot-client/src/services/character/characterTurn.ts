@@ -218,6 +218,8 @@ interface SendUserMessageParams {
   personality: LoadedPersonality;
   personaId: string;
   guildId: string | null;
+  /** True for an anonymous summon carrying a message (`/random message:... incognito:true`). */
+  incognito?: boolean;
 }
 
 /**
@@ -235,7 +237,7 @@ interface SendUserMessageParams {
  * Returns the anchor Message for context building and trigger tracking.
  */
 async function sendAndPersistUserMessage(params: SendUserMessageParams): Promise<Message> {
-  const { channel, displayName, message, personality, personaId, guildId } = params;
+  const { channel, displayName, message, personality, personaId, guildId, incognito } = params;
 
   const prefix = `**${displayName}:** `;
   // decorateForcedSplits off: content wider than the budget is cut either way, but the
@@ -281,6 +283,7 @@ async function sendAndPersistUserMessage(params: SendUserMessageParams): Promise
         personaId,
         messageContent: content,
         timestamp: echo.createdAt,
+        ...(incognito === true && { incognito: true, incognitoKind: 'summon' as const }),
       });
     } catch (err) {
       logger.warn({ err, messageId: echo.id }, 'Failed to save user message');
@@ -358,6 +361,11 @@ async function buildChatContext(
     buildResult.context.triggerMessageId = anchorMessage.id;
   }
 
+  // `personaId` is intentionally kept even when `incognito` cleared
+  // `context.activePersonaId`: `conversation_history.persona_id` is non-null
+  // and owns edit/reroll/reasoning access control plus account export/erasure.
+  // Cross-channel isolation is enforced at read time via `messageMetadata.incognito`
+  // / `incognitoKind` in `ConversationHistoryService.getCrossChannelHistory`.
   return { context: buildResult.context, personaId: buildResult.personaId };
 }
 
@@ -587,6 +595,7 @@ export async function runCharacterTurn(
             personality,
             personaId: userContext.personaId,
             guildId: context.guild?.id ?? null,
+            incognito,
           }
     );
 
