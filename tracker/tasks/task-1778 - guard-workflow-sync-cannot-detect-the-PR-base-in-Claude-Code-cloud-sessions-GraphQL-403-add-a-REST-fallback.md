@@ -3,11 +3,10 @@ id: TASK-1778
 title: >-
   guard:workflow-sync cannot detect the PR base in Claude Code cloud sessions
   (GraphQL 403) - add a REST fallback
-status: In Progress
-assignee:
-  - Tzurot B
+status: Done
+assignee: []
 created_date: '2026-12-17T20:37:26Z'
-updated_date: '2026-12-20T11:47:16Z'
+updated_date: '2026-12-20T12:18:28Z'
 labels:
   - area:tooling
   - size:S
