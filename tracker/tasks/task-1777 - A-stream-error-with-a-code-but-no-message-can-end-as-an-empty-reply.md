@@ -1,9 +1,11 @@
 ---
 id: TASK-1777
 title: A stream error with a code but no message can end as an empty reply
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-17T20:10:00Z'
+updated_date: '2026-12-20T03:23:24Z'
 labels:
   - area:ai-worker
   - size:S
