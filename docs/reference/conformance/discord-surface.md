@@ -1287,11 +1287,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/MessageContextBuilder.ts | type | 1 |
 | services/bot-client/src/services/MessageContextBuilder.ts | user | 1 |
 | services/bot-client/src/services/MessageContextBuilder.ts | username | 4 |
-| services/bot-client/src/services/MultiTagCoordinator.ts | author | 1 |
-| services/bot-client/src/services/MultiTagCoordinator.ts | client | 1 |
-| services/bot-client/src/services/MultiTagCoordinator.ts | guildId | 1 |
-| services/bot-client/src/services/MultiTagCoordinator.ts | id | 13 |
-| services/bot-client/src/services/MultiTagCoordinator.ts | user | 1 |
+| services/bot-client/src/services/MultiTagCoordinator.ts | id | 6 |
 | services/bot-client/src/services/MultiTagRecovery.ts | client | 1 |
 | services/bot-client/src/services/MultiTagRecovery.ts | fetch | 1 |
 | services/bot-client/src/services/MultiTagRecovery.ts | id | 2 |
@@ -1464,10 +1460,14 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/contextBuilder/blockDeniedChecker.ts | guildId | 1 |
 | services/bot-client/src/services/dmWorkerReadyGate.ts | isReady | 1 |
 | services/bot-client/src/services/dmWorkerReadyGate.ts | once | 1 |
-| services/bot-client/src/services/multiTagCoordinatorHelpers.ts | id | 2 |
+| services/bot-client/src/services/multiTagCoordinatorHelpers.ts | author | 1 |
+| services/bot-client/src/services/multiTagCoordinatorHelpers.ts | client | 1 |
+| services/bot-client/src/services/multiTagCoordinatorHelpers.ts | guildId | 1 |
+| services/bot-client/src/services/multiTagCoordinatorHelpers.ts | id | 6 |
+| services/bot-client/src/services/multiTagCoordinatorHelpers.ts | user | 1 |
 | services/bot-client/src/services/multiTagDeliveryFlow.ts | client | 1 |
 | services/bot-client/src/services/multiTagDeliveryFlow.ts | guildId | 1 |
-| services/bot-client/src/services/multiTagDeliveryFlow.ts | id | 5 |
+| services/bot-client/src/services/multiTagDeliveryFlow.ts | id | 7 |
 | services/bot-client/src/services/multiTagDeliveryFlow.ts | user | 1 |
 | services/bot-client/src/services/releaseDm/releaseDmContext.ts | author | 1 |
 | services/bot-client/src/services/releaseDm/releaseDmContext.ts | content | 1 |
@@ -3270,4 +3270,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3200 entries across 7353 sites.
+Total: 3200 entries across 7352 sites.
