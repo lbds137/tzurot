@@ -67,7 +67,7 @@ Log identifiers, never the object: `logger.info({ userId: user.id }, 'User authe
 
 ### Destructive Commands - ASK FIRST
 
-The ask-first lists in `~/.claude/CLAUDE.md` and harness `core.md` § Safety apply in full. For a reader without the harness (the CI review action, a cloud unit): `git merge`, `git restore`, `git checkout .`, `git reset --hard`, `git clean -fd`, `git push --force`, any kill by pattern, and `rm -rf` on a gitignored path all wait for an explicit yes. Exception: `--force-with-lease` on a `SYG_FORCE_PUSH_ALLOW` feature branch is hook-allowed (lease mode); it stays limited to the sanctioned cases, and bare `--force`, `develop`, `main` and `chore/*` still ask. Tzurot specifics: `git merge` is never used (rebase-only); the one sanctioned `git reset --hard` is the worktree-agent self-heal in `/tzurot-orchestration` § Worktree spawns.
+The ask-first lists in `~/.claude/CLAUDE.md` and harness `core.md` § Safety apply in full. For a reader without the harness (the CI review action, a cloud unit): `git merge`, `git restore`, `git checkout .`, `git reset --hard`, `git clean -fd`, `git push --force`, any kill by pattern, and `rm -rf` on a gitignored path all wait for an explicit yes. Exception (local seyag hook behavior only): when seyag runs with `.claude/settings.json`'s `SYG_FORCE_PUSH_ALLOW_MODE=lease` and `SYG_FORCE_PUSH_ALLOW` (`feat/*`, `fix/*`, `refactor/*`, `test/*`, `docs/*`, `ci/*`, `debug/*`), `--force-with-lease` (bare or `=...`, optionally with `--force-if-includes`, and no hard force) passes without an ask on those non-default branches — limited to the sanctioned cases (pre-merge autosquash, the final-round one-push exception, the three rare mid-PR rebase cases in `/tzurot-review-response` § 3, and a `main`-targeted PR's CodeQL amend-refresh in `/tzurot-git-workflow` § Arm CI monitor), never as a license for routine per-round force-pushes. Every other forcing push still asks: bare `--force`, `-f`, short-flag bundles holding `f`, `+refspec`, `main` (default branch, never allowed by the hook), `develop` (matches no glob), and the valid `.husky/pre-push` prefixes excluded from `SYG_FORCE_PUSH_ALLOW` — `chore/*` (matches `chore/release-*` hotfix branches targeting `main`), `dependabot/*` (Dependabot-managed), and `build/*`, `perf/*`, `style/*`, `revert/*` (rarely used; omitted to fail closed). A cloud unit or other reader without the seyag hook has no hook enforcing this boundary and still asks (cloud units never rewrite feature branches per `/tzurot-orchestration` § Cloud dispatch). Tzurot specifics: `git merge` is never used (rebase-only); the one sanctioned `git reset --hard` is the worktree-agent self-heal in `/tzurot-orchestration` § Worktree spawns.
 
 ### Standing permission: feature-branch commits and pushes
 
@@ -136,9 +136,11 @@ The hook covers only `claude[bot]` issue-level comments — formal review summar
 - **NEVER add NEW code to `knownGaps` baseline** - write proper tests instead
 - File: `.github/baselines/test-coverage-baseline.json`
 - Baseline refreshes are gated: `test:audit --update` and
-  `mutation:update-baseline` run only after closing coverage/score gaps
-  (`08-tooling-internals.md` § Test Audits / § Mutation-Score Ratchet —
-  path-scoped; this bullet is the always-loaded copy).
+  `mutation:update-baseline` run only after closing the gaps behind a genuine
+  drop, or for a measurement-basis change (tool/impl bump, package onboarding),
+  with per-package deltas stated in the PR (`08-tooling-internals.md` § Test
+  Audits / § Mutation-Score Ratchet — path-scoped; this bullet is the
+  always-loaded copy).
 
 ## Project Rules
 
