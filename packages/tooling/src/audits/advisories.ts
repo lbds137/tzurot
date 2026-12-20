@@ -4,14 +4,19 @@
  *
  * Reads the GitHub Dependabot *alerts* API — the same source
  * {@link collectSecuritySurface} counts — and keeps the full per-advisory
- * detail: severity, the first patched version, manifest path, and five-way
+ * detail: severity, the first patched version, manifest path, and six-way
  * actionable scope: `direct`, `direct-stale-lockfile`, `transitive`,
- * `direct+transitive`, or `legacy-manifest`.
+ * `direct+transitive`, `legacy-manifest`, or `fixed-on-develop-pending-release`.
  *
- * The scope is the actionable signal. Dependabot opens PRs for direct deps
- * automatically, and `direct-stale-lockfile` means every vulnerable lockfile
- * copy satisfies at least one workspace declaration (so a normal direct bump
- * or lockfile refresh resolves all vulnerable copies; no override needed).
+ * The scope is the actionable signal. `fixed-on-develop-pending-release` marks
+ * workspace npm alerts that resolve vulnerable in `origin/main`'s lockfile but
+ * have no vulnerable copy in `origin/develop`'s lockfile — already fixed on
+ * `develop` and closing once merged to `main` (excluded from `--strict`).
+ * Dependabot opens PRs for `direct` deps automatically (including unparseable
+ * ranges, which fall back to name-based `direct` so they remain `--strict`-
+ * gating), and `direct-stale-lockfile` means every vulnerable lockfile copy
+ * satisfies at least one workspace declaration (so a normal direct bump or
+ * lockfile refresh resolves all vulnerable copies; no override needed).
  * `legacy-manifest` marks alerts under an excluded directory (such as
  * `tzurot-legacy/package.json`) that root `pnpm.overrides` cannot reach — edit
  * that manifest directly. Dependabot CANNOT PR a pure `transitive` advisory
@@ -25,18 +30,22 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import chalk from 'chalk';
-import { parse } from 'yaml';
 import { GH_TIMEOUT_MS, describeGhFailure } from './health-extras.js';
 import {
   type AdvisoryScope,
+  type BranchLockfileKeys,
   DIRECT_AND_TRANSITIVE,
   DIRECT_STALE_LOCKFILE,
+  FIXED_ON_DEVELOP_PENDING_RELEASE,
   LEGACY_MANIFEST,
   classifyScope,
+  derivePendingRelease,
   isExcludedDir,
+  isExcludedManifestPath,
+  parseLockfilePackageKeys,
 } from './advisories-scope.js';
 
-/** One open Dependabot advisory, enriched with its five-way actionable scope. */
+/** One open Dependabot advisory, enriched with its six-way actionable scope. */
 export interface Advisory {
   /** Vulnerable package name (e.g. `protobufjs`). */
   package: string;
@@ -62,12 +71,23 @@ export interface Advisory {
   /** Manifest path reported by Dependabot (omitted when null or empty). */
   manifestPath?: string;
   /**
-   * Five-way actionable scope:
+   * Pending release name when `scope` is `fixed-on-develop-pending-release`
+   * and derivable from `origin/develop` metadata (omitted otherwise).
+   */
+  pendingRelease?: string;
+  /**
+   * Six-way actionable scope:
    * - `legacy-manifest`: alert manifest sits under an excluded directory (e.g.
    *   `tzurot-legacy/package.json`) — edit that manifest directly; root
    *   `pnpm.overrides` cannot reach it.
+   * - `fixed-on-develop-pending-release`: workspace npm alert vulnerable in
+   *   `origin/main`'s lockfile with no vulnerable copy in `origin/develop`'s
+   *   lockfile — already fixed on `develop`, closes once merged to `main`, and
+   *   excluded from `--strict`.
    * - `direct`: npm dep declared in the workspace, and no resolved lockfile
-   *   version falls in the vulnerable range — Dependabot can PR it.
+   *   version falls in the vulnerable range (or the vulnerable range does not
+   *   parse — deliberate fallback so the alert stays open and `--strict`-gating
+   *   without claiming a transitive copy) — Dependabot can PR it.
    * - `direct-stale-lockfile`: npm dep declared in the workspace where every
    *   vulnerable lockfile copy satisfies at least one workspace declaration —
    *   normal direct bump / lockfile refresh resolves all vulnerable copies; no
@@ -275,6 +295,9 @@ function findPackageJsonFiles(rootDir: string): string[] {
   return results;
 }
 
+const GIT_SHOW_TIMEOUT_MS = 10_000;
+const GIT_SHOW_MAX_BUFFER = 10 * 1024 * 1024;
+
 /**
  * Read the `packages:` map of `pnpm-lock.yaml` and return the resolved
  * version keys, once per {@link collectOpenAdvisories} call — every advisory
@@ -289,23 +312,46 @@ function findPackageJsonFiles(rootDir: string): string[] {
  */
 function readLockfilePackageKeys(rootDir: string): string[] {
   try {
-    const content = readFileSync(join(rootDir, 'pnpm-lock.yaml'), 'utf-8');
-    const doc: unknown = parse(content);
-    if (typeof doc !== 'object' || doc === null) {
-      return [];
-    }
-    const packages = (doc as Record<string, unknown>).packages;
-    if (typeof packages !== 'object' || packages === null) {
-      return [];
-    }
-    return Object.keys(packages);
+    return parseLockfilePackageKeys(readFileSync(join(rootDir, 'pnpm-lock.yaml'), 'utf-8'));
   } catch {
     return [];
   }
 }
 
+/** Bounded fail-soft reader for a file at a git ref (`<ref>:<path>`). */
+function readGitRefFile(rootDir: string, refSpec: string): string | null {
+  try {
+    return execFileSync('git', ['-C', rootDir, 'show', refSpec], {
+      encoding: 'utf-8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: GIT_SHOW_TIMEOUT_MS,
+      maxBuffer: GIT_SHOW_MAX_BUFFER,
+    });
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Enumerate open Dependabot advisories, enriched with their five-way actionable
+ * Read `origin/develop:pnpm-lock.yaml` and `origin/main:pnpm-lock.yaml` so
+ * workspace npm alerts already fixed on `develop` can be labeled pending
+ * release. Fails soft to `undefined` when either ref is unavailable or empty.
+ */
+function readBranchLockfiles(rootDir: string): BranchLockfileKeys | undefined {
+  const developRaw = readGitRefFile(rootDir, 'origin/develop:pnpm-lock.yaml');
+  const mainRaw = readGitRefFile(rootDir, 'origin/main:pnpm-lock.yaml');
+  if (developRaw === null || mainRaw === null) {
+    return undefined;
+  }
+  const developPackageKeys = parseLockfilePackageKeys(developRaw);
+  const mainPackageKeys = parseLockfilePackageKeys(mainRaw);
+  return developPackageKeys.length > 0 && mainPackageKeys.length > 0
+    ? { developPackageKeys, mainPackageKeys }
+    : undefined;
+}
+
+/**
+ * Enumerate open Dependabot advisories, enriched with their six-way actionable
  * scope. Never throws — the alerts API is unreadable under the Actions token
  * (no workflow scope grants the Dependabot-alerts read; `security-events` is
  * code and secret scanning only) and in local checkouts without `gh` auth, and
@@ -314,25 +360,44 @@ function readLockfilePackageKeys(rootDir: string): string[] {
 export function collectOpenAdvisories(rootDir: string): AdvisorySurface {
   try {
     const ndjson = fetchOpenAlertsNdjson();
+    const rawAdvisories = parseAlertNdjson(ndjson);
+    if (rawAdvisories.length === 0) {
+      return { available: true, advisories: [] };
+    }
     const directDeps = collectDirectDependencies(rootDir);
     const packageKeys = readLockfilePackageKeys(rootDir);
-    const advisories = parseAlertNdjson(ndjson)
-      .map(raw => {
-        const enriched: Advisory = {
-          package: raw.package,
-          ecosystem: raw.ecosystem,
-          severity: raw.severity,
-          vulnerableRange: raw.vulnerableRange,
-          firstPatched: raw.firstPatched,
-          ghsaId: raw.ghsaId,
-          scope: classifyScope(raw, directDeps, packageKeys),
-        };
-        if (typeof raw.manifestPath === 'string' && raw.manifestPath.length > 0) {
-          enriched.manifestPath = raw.manifestPath;
+    const needsBranchCheck = rawAdvisories.some(
+      raw => raw.ecosystem === 'npm' && !isExcludedManifestPath(raw.manifestPath)
+    );
+    const branchLockfiles = needsBranchCheck ? readBranchLockfiles(rootDir) : undefined;
+    const advisories = rawAdvisories.map(raw => {
+      const enriched: Advisory = {
+        package: raw.package,
+        ecosystem: raw.ecosystem,
+        severity: raw.severity,
+        vulnerableRange: raw.vulnerableRange,
+        firstPatched: raw.firstPatched,
+        ghsaId: raw.ghsaId,
+        scope: classifyScope(raw, directDeps, packageKeys, branchLockfiles),
+      };
+      if (typeof raw.manifestPath === 'string' && raw.manifestPath.length > 0) {
+        enriched.manifestPath = raw.manifestPath;
+      }
+      return enriched;
+    });
+    if (advisories.some(a => a.scope === FIXED_ON_DEVELOP_PENDING_RELEASE)) {
+      const pendingRelease = derivePendingRelease(
+        readGitRefFile(rootDir, 'origin/develop:package.json'),
+        readGitRefFile(rootDir, 'origin/main:package.json'),
+        readGitRefFile(rootDir, 'origin/develop:backlog/now.md')
+      );
+      for (const advisory of advisories) {
+        if (pendingRelease !== undefined && advisory.scope === FIXED_ON_DEVELOP_PENDING_RELEASE) {
+          advisory.pendingRelease = pendingRelease;
         }
-        return enriched;
-      })
-      .sort(compareAdvisories);
+      }
+    }
+    advisories.sort(compareAdvisories);
     return { available: true, advisories };
   } catch (error) {
     // Fetch failure, a malformed response line, or an unreadable workspace all
@@ -342,22 +407,35 @@ export function collectOpenAdvisories(rootDir: string): AdvisorySurface {
   }
 }
 
-/** Sort critical→low, then alphabetically by package for a stable report. */
+/** Sort actionable advisories before pending-release, then critical→low, then package name. */
 function compareAdvisories(a: Advisory, b: Advisory): number {
+  const pendingA = a.scope === FIXED_ON_DEVELOP_PENDING_RELEASE ? 1 : 0;
+  const pendingB = b.scope === FIXED_ON_DEVELOP_PENDING_RELEASE ? 1 : 0;
+  if (pendingA !== pendingB) {
+    return pendingA - pendingB;
+  }
   const rankA = SEVERITY_RANK[a.severity.toLowerCase()] ?? 99;
   const rankB = SEVERITY_RANK[b.severity.toLowerCase()] ?? 99;
   return rankA !== rankB ? rankA - rankB : a.package.localeCompare(b.package);
 }
 
 /**
- * The one-line action a maintainer should take for an advisory. Excluded
- * manifests (`legacy-manifest`) must be edited directly regardless of
- * ecosystem; for workspace npm advisories, `direct` defers to Dependabot,
+ * The one-line action a maintainer should take for an advisory. Advisories
+ * already fixed on `develop` (`fixed-on-develop-pending-release`) report their
+ * pending-release notice ahead of `firstPatched === null` (removing an unfixed
+ * package on `develop` still resolves it). Excluded manifests
+ * (`legacy-manifest`) must be edited directly regardless of ecosystem; for
+ * workspace npm advisories, `direct` defers to Dependabot,
  * `direct-stale-lockfile` needs a normal direct bump or lockfile refresh, and
  * `transitive` / `direct+transitive` need a manual `pnpm.overrides` bump.
  * Non-npm workspace advisories get a generic pointer without `pnpm.overrides`.
  */
 export function recommendedAction(advisory: Advisory): string {
+  if (advisory.scope === FIXED_ON_DEVELOP_PENDING_RELEASE) {
+    return advisory.pendingRelease !== undefined
+      ? `Fixed on develop — pending release (${advisory.pendingRelease}); alert closes once merged to main`
+      : 'Fixed on develop — pending next release; alert closes once merged to main';
+  }
   if (advisory.firstPatched === null) {
     return 'No fix published yet — track the upstream advisory';
   }
@@ -375,24 +453,26 @@ export function recommendedAction(advisory: Advisory): string {
     return `Dependabot PR expected (bump to >=${advisory.firstPatched})`;
   }
   if (advisory.scope === DIRECT_STALE_LOCKFILE) {
-    return `Normal bump to >=${advisory.firstPatched} (direct declaration still admits a vulnerable version; bump declaration or refresh lockfile) — override not needed`;
+    return `Normal bump to >=${advisory.firstPatched} (direct declaration still admits a vulnerable version; bump declaration or refresh lockfile, then re-run security:advisories to confirm) — override not needed`;
   }
   if (advisory.scope === DIRECT_AND_TRANSITIVE) {
-    return `Manual override needed (>=${advisory.firstPatched}) — direct deps are patched but a transitive copy still resolves vulnerable`;
+    return `Manual override needed (>=${advisory.firstPatched}) — a vulnerable copy resolves outside workspace declarations (and bump any direct declaration that still admits a vulnerable version)`;
   }
   return `Manual override needed (>=${advisory.firstPatched}) — transitive, Dependabot can't PR`;
 }
 
 /**
- * Whether `--strict` should fail: a high/critical advisory that HAS a published
- * fix (i.e. is actionable). Fix-unavailable advisories never fail the gate —
- * failing on something with no available fix is unactionable red that trains
- * maintainers to ignore the check.
+ * Whether `--strict` should fail: an actionable high/critical advisory that
+ * HAS a published fix and is NOT already fixed on `develop`. Fix-unavailable
+ * and pending-release advisories never fail the gate.
  */
 const STRICT_FAIL_SEVERITIES = new Set(['high', 'critical']);
 export function hasActionableStrictAdvisory(advisories: Advisory[]): boolean {
   return advisories.some(
-    a => a.firstPatched !== null && STRICT_FAIL_SEVERITIES.has(a.severity.toLowerCase())
+    a =>
+      a.scope !== FIXED_ON_DEVELOP_PENDING_RELEASE &&
+      a.firstPatched !== null &&
+      STRICT_FAIL_SEVERITIES.has(a.severity.toLowerCase())
   );
 }
 
@@ -413,6 +493,17 @@ function severityBadge(severity: string): string {
   }
 }
 
+/** Build the summary header line for the terminal advisory report. */
+function formatReportHeader(actionableCount: number, pendingCount: number): string {
+  if (pendingCount === 0) {
+    return `⚠️  ${actionableCount} open Dependabot advisor${actionableCount === 1 ? 'y' : 'ies'}:`;
+  }
+  if (actionableCount === 0) {
+    return `ℹ️  0 actionable open Dependabot advisories (${pendingCount} fixed on develop, pending release):`;
+  }
+  return `⚠️  ${actionableCount} open Dependabot advisor${actionableCount === 1 ? 'y' : 'ies'} (+ ${pendingCount} fixed on develop, pending release):`;
+}
+
 /** Render the human-readable advisory report (degradation-aware). */
 export function formatAdvisoriesReport(surface: AdvisorySurface): string {
   if (!surface.available) {
@@ -421,22 +512,36 @@ export function formatAdvisoriesReport(surface: AdvisorySurface): string {
   if (surface.advisories.length === 0) {
     return '✅ No open Dependabot advisories.';
   }
-  const count = surface.advisories.length;
-  const lines: string[] = [`⚠️  ${count} open Dependabot advisor${count === 1 ? 'y' : 'ies'}:`, ''];
+  const pendingCount = surface.advisories.filter(
+    a => a.scope === FIXED_ON_DEVELOP_PENDING_RELEASE
+  ).length;
+  const actionableCount = surface.advisories.length - pendingCount;
+  const lines: string[] = [formatReportHeader(actionableCount, pendingCount), ''];
   for (const a of surface.advisories) {
+    if (a.scope === FIXED_ON_DEVELOP_PENDING_RELEASE) {
+      lines.push(
+        `  ${chalk.cyan('PENDING'.padEnd(8))} ${chalk.bold(a.package)}  (${a.scope})  ${a.ghsaId}`,
+        `      vulnerable: ${a.vulnerableRange}  (open on main as ${a.severity.toUpperCase()})`,
+        `      ${recommendedAction(a)}`,
+        ''
+      );
+      continue;
+    }
     // Excluded manifests report `legacy-manifest` across all ecosystems;
     // workspace npm advisories report their npm scope and non-npm advisories
     // are labeled by ecosystem.
-    const scope =
-      a.scope === LEGACY_MANIFEST ? a.scope : a.ecosystem === 'npm' ? a.scope : a.ecosystem;
-    lines.push(`  ${severityBadge(a.severity)} ${chalk.bold(a.package)}  (${scope})  ${a.ghsaId}`);
-    lines.push(`      vulnerable: ${a.vulnerableRange}`);
-    lines.push(`      ${recommendedAction(a)}`);
-    lines.push('');
+    const scope = a.scope === LEGACY_MANIFEST || a.ecosystem === 'npm' ? a.scope : a.ecosystem;
+    lines.push(
+      `  ${severityBadge(a.severity)} ${chalk.bold(a.package)}  (${scope})  ${a.ghsaId}`,
+      `      vulnerable: ${a.vulnerableRange}`,
+      `      ${recommendedAction(a)}`,
+      ''
+    );
   }
   // Only workspace `transitive` and `direct+transitive` npm advisories need a
-  // manual pnpm.overrides bump — `direct`, `direct-stale-lockfile`, and
-  // `legacy-manifest` are handled without overrides.
+  // manual pnpm.overrides bump — `direct`, `direct-stale-lockfile`,
+  // `legacy-manifest`, and `fixed-on-develop-pending-release` are handled
+  // without overrides.
   const needsOverride = surface.advisories.filter(
     a =>
       a.ecosystem === 'npm' &&
@@ -447,7 +552,7 @@ export function formatAdvisoriesReport(surface: AdvisorySurface): string {
     lines.push(
       chalk.dim(
         `${needsOverride} npm advisor${needsOverride === 1 ? 'y needs' : 'ies need'} a manual ` +
-          `pnpm.overrides bump (Dependabot can't PR a transitive-only advisory, or one whose direct declarations are already patched).`
+          `pnpm.overrides bump (Dependabot can't PR a transitive-only advisory, or one where a vulnerable copy resolves outside workspace declarations).`
       )
     );
   }

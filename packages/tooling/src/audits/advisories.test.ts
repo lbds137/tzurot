@@ -69,13 +69,13 @@ describe('recommendedAction', () => {
     expect(action).toContain('>=2.0.0');
   });
 
-  it('flags a direct+transitive advisory with a manual-override action naming both facts', () => {
+  it('flags a direct+transitive advisory with a manual-override action naming outside-declaration resolution', () => {
     const action = recommendedAction(
       advisory({ scope: 'direct+transitive', firstPatched: '0.35.4' })
     );
     expect(action).toContain('Manual override needed (>=0.35.4)');
-    expect(action).toContain('direct deps are patched');
-    expect(action).toContain('transitive copy still resolves vulnerable');
+    expect(action).toContain('a vulnerable copy resolves outside workspace declarations');
+    expect(action).toContain('bump any direct declaration that still admits a vulnerable version');
   });
 
   it('flags a direct-stale-lockfile advisory as a normal bump without an override', () => {
@@ -83,8 +83,43 @@ describe('recommendedAction', () => {
       advisory({ scope: 'direct-stale-lockfile', firstPatched: '5.12.0' })
     );
     expect(action).toContain('Normal bump to >=5.12.0');
+    expect(action).toContain('then re-run security:advisories to confirm');
     expect(action).toContain('override not needed');
     expect(action).not.toContain('Manual override');
+  });
+
+  it('reports pending-release wording for fixed-on-develop-pending-release with or without pendingRelease and even when firstPatched is null', () => {
+    const named = recommendedAction(
+      advisory({
+        scope: 'fixed-on-develop-pending-release',
+        pendingRelease: 'beta.261',
+        firstPatched: '7.0.5',
+      })
+    );
+    expect(named).toBe(
+      'Fixed on develop — pending release (beta.261); alert closes once merged to main'
+    );
+
+    const unnamed = recommendedAction(
+      advisory({
+        scope: 'fixed-on-develop-pending-release',
+        firstPatched: '7.0.5',
+      })
+    );
+    expect(unnamed).toBe(
+      'Fixed on develop — pending next release; alert closes once merged to main'
+    );
+
+    const unfixedRemoved = recommendedAction(
+      advisory({
+        scope: 'fixed-on-develop-pending-release',
+        pendingRelease: 'v3.0.0-beta.261',
+        firstPatched: null,
+      })
+    );
+    expect(unfixedRemoved).toBe(
+      'Fixed on develop — pending release (v3.0.0-beta.261); alert closes once merged to main'
+    );
   });
 
   it('points an npm legacy-manifest advisory at its manifest without pnpm.overrides', () => {
@@ -179,6 +214,38 @@ describe('hasActionableStrictAdvisory', () => {
   it('is false for an empty advisory list', () => {
     expect(hasActionableStrictAdvisory([])).toBe(false);
   });
+
+  it('is false when the only high/critical advisories are fixed-on-develop-pending-release, and true when mixed with an actionable high advisory', () => {
+    expect(
+      hasActionableStrictAdvisory([
+        advisory({
+          severity: 'critical',
+          scope: 'fixed-on-develop-pending-release',
+          firstPatched: '7.0.5',
+        }),
+        advisory({
+          severity: 'high',
+          scope: 'fixed-on-develop-pending-release',
+          firstPatched: '2.0.0',
+        }),
+      ])
+    ).toBe(false);
+
+    expect(
+      hasActionableStrictAdvisory([
+        advisory({
+          severity: 'critical',
+          scope: 'fixed-on-develop-pending-release',
+          firstPatched: '7.0.5',
+        }),
+        advisory({
+          severity: 'high',
+          scope: 'transitive',
+          firstPatched: '2.0.0',
+        }),
+      ])
+    ).toBe(true);
+  });
 });
 
 describe('formatAdvisoriesReport', () => {
@@ -213,7 +280,7 @@ describe('formatAdvisoriesReport', () => {
     // The footer summarizes the transitive-needs-override action.
     expect(report).toContain('pnpm.overrides bump');
     expect(report).toContain(
-      "Dependabot can't PR a transitive-only advisory, or one whose direct declarations are already patched)."
+      "Dependabot can't PR a transitive-only advisory, or one where a vulnerable copy resolves outside workspace declarations)."
     );
   });
 
@@ -316,6 +383,64 @@ describe('formatAdvisoriesReport', () => {
     expect(report).not.toContain('(pip)');
     expect(report).not.toContain('pnpm.overrides bump');
     expect(report).not.toContain('needs a manual');
+  });
+
+  it('renders a pending-only report with info header, PENDING badge, main severity, and no override footer', () => {
+    const report = formatAdvisoriesReport({
+      available: true,
+      advisories: [
+        advisory({
+          package: 'cross-spawn',
+          severity: 'critical',
+          vulnerableRange: '< 7.0.5',
+          firstPatched: '7.0.5',
+          ghsaId: 'GHSA-cross',
+          scope: 'fixed-on-develop-pending-release',
+          pendingRelease: 'beta.261',
+        }),
+      ],
+    });
+    expect(report).toContain(
+      'ℹ️  0 actionable open Dependabot advisories (1 fixed on develop, pending release):'
+    );
+    expect(report).toContain('PENDING');
+    expect(report).toContain('(fixed-on-develop-pending-release)');
+    expect(report).toContain('(open on main as CRITICAL)');
+    expect(report).toContain('pending release (beta.261)');
+    expect(report).not.toContain('pnpm.overrides bump');
+    expect(report).not.toContain('needs a manual');
+  });
+
+  it('renders mixed actionable and pending advisories with combined header and override footer for actionable entries only', () => {
+    const report = formatAdvisoriesReport({
+      available: true,
+      advisories: [
+        advisory({
+          package: 'glob',
+          severity: 'high',
+          vulnerableRange: '< 10.5.0',
+          firstPatched: '10.5.0',
+          ghsaId: 'GHSA-glob',
+          scope: 'transitive',
+        }),
+        advisory({
+          package: 'cross-spawn',
+          severity: 'critical',
+          vulnerableRange: '< 7.0.5',
+          firstPatched: '7.0.5',
+          ghsaId: 'GHSA-cross',
+          scope: 'fixed-on-develop-pending-release',
+          pendingRelease: 'beta.261',
+        }),
+      ],
+    });
+    expect(report).toContain(
+      '⚠️  1 open Dependabot advisory (+ 1 fixed on develop, pending release):'
+    );
+    expect(report.indexOf('glob')).toBeLessThan(report.indexOf('cross-spawn'));
+    expect(report).toContain('1 npm advisory needs a manual pnpm.overrides bump');
+    expect(report).toContain('PENDING');
+    expect(report).toContain('(open on main as CRITICAL)');
   });
 });
 
@@ -1187,6 +1312,136 @@ describe('collectOpenAdvisories', () => {
     if (!surface.available) return;
     expect(surface.advisories.map(a => a.package)).toEqual(['body-parser']);
   });
+
+  it('labels only the alert fixed on origin/develop as fixed-on-develop-pending-release with pendingRelease from now.md and sorts actionable first', () => {
+    const ndjson = [
+      rawAlertLine({
+        package: 'cross-spawn',
+        severity: 'critical',
+        vulnerableRange: '< 7.0.5',
+        firstPatched: '7.0.5',
+        ghsaId: 'GHSA-cross',
+      }),
+      rawAlertLine({
+        package: 'glob',
+        severity: 'medium',
+        vulnerableRange: '< 10.5.0',
+        firstPatched: '10.5.0',
+        ghsaId: 'GHSA-glob',
+      }),
+    ].join('\n');
+
+    vi.mocked(execFileSync).mockImplementation(((cmd: string, args: string[]) => {
+      if (cmd === 'gh') {
+        return ndjson;
+      }
+      const refSpec = args[3];
+      if (refSpec === 'origin/main:pnpm-lock.yaml') {
+        return 'packages:\n  cross-spawn@7.0.3:\n    resolution: {}\n  glob@10.0.0:\n    resolution: {}\n';
+      }
+      if (refSpec === 'origin/develop:pnpm-lock.yaml') {
+        return 'packages:\n  cross-spawn@7.0.6:\n    resolution: {}\n  glob@10.0.0:\n    resolution: {}\n';
+      }
+      if (refSpec === 'origin/develop:package.json' || refSpec === 'origin/main:package.json') {
+        return JSON.stringify({ version: '3.0.0-beta.260' });
+      }
+      if (refSpec === 'origin/develop:backlog/now.md') {
+        return '## Now\n\n### 🚢 Next Release — beta.261 (theme: stream watchdog)\n';
+      }
+      throw new Error(`unexpected refSpec: ${refSpec}`);
+    }) as unknown as typeof execFileSync);
+
+    const surface = collectOpenAdvisories('/repo');
+    if (!surface.available) throw new Error('expected available');
+    // Actionable `glob` (medium) sorts before pending-release `cross-spawn` (critical).
+    expect(surface.advisories.map(a => a.package)).toEqual(['glob', 'cross-spawn']);
+    const [globAdv, crossAdv] = surface.advisories;
+    expect(globAdv.scope).toBe('transitive');
+    expect(Object.hasOwn(globAdv, 'pendingRelease')).toBe(false);
+    expect(crossAdv.scope).toBe('fixed-on-develop-pending-release');
+    expect(crossAdv.pendingRelease).toBe('beta.261');
+  });
+
+  it('derives pendingRelease from origin/develop:package.json when bumped ahead of origin/main:package.json', () => {
+    const ndjson = rawAlertLine({
+      package: 'cross-spawn',
+      severity: 'critical',
+      vulnerableRange: '< 7.0.5',
+      firstPatched: '7.0.5',
+      ghsaId: 'GHSA-cross',
+    });
+
+    vi.mocked(execFileSync).mockImplementation(((cmd: string, args: string[]) => {
+      if (cmd === 'gh') return ndjson;
+      const refSpec = args[3];
+      if (refSpec === 'origin/main:pnpm-lock.yaml') {
+        return 'packages:\n  cross-spawn@7.0.3:\n    resolution: {}\n';
+      }
+      if (refSpec === 'origin/develop:pnpm-lock.yaml') {
+        return 'packages:\n  cross-spawn@7.0.6:\n    resolution: {}\n';
+      }
+      if (refSpec === 'origin/develop:package.json') {
+        return JSON.stringify({ version: '3.0.0-beta.261' });
+      }
+      if (refSpec === 'origin/main:package.json') {
+        return JSON.stringify({ version: '3.0.0-beta.260' });
+      }
+      return '';
+    }) as unknown as typeof execFileSync);
+
+    const surface = collectOpenAdvisories('/repo');
+    if (!surface.available) throw new Error('expected available');
+    expect(surface.advisories[0].scope).toBe('fixed-on-develop-pending-release');
+    expect(surface.advisories[0].pendingRelease).toBe('v3.0.0-beta.261');
+  });
+
+  it('omits pendingRelease when release metadata is not derivable', () => {
+    const ndjson = rawAlertLine({
+      package: 'cross-spawn',
+      severity: 'critical',
+      vulnerableRange: '< 7.0.5',
+      firstPatched: '7.0.5',
+      ghsaId: 'GHSA-cross',
+    });
+
+    vi.mocked(execFileSync).mockImplementation(((cmd: string, args: string[]) => {
+      if (cmd === 'gh') return ndjson;
+      const refSpec = args[3];
+      if (refSpec === 'origin/main:pnpm-lock.yaml') {
+        return 'packages:\n  cross-spawn@7.0.3:\n    resolution: {}\n';
+      }
+      if (refSpec === 'origin/develop:pnpm-lock.yaml') {
+        return 'packages:\n  cross-spawn@7.0.6:\n    resolution: {}\n';
+      }
+      throw new Error('ref missing');
+    }) as unknown as typeof execFileSync);
+
+    const surface = collectOpenAdvisories('/repo');
+    if (!surface.available) throw new Error('expected available');
+    expect(surface.advisories[0].scope).toBe('fixed-on-develop-pending-release');
+    expect(Object.hasOwn(surface.advisories[0], 'pendingRelease')).toBe(false);
+  });
+
+  it('fails soft without throwing when git show fails for origin/develop or origin/main', () => {
+    const ndjson = rawAlertLine({
+      package: 'cross-spawn',
+      severity: 'critical',
+      vulnerableRange: '< 7.0.5',
+      firstPatched: '7.0.5',
+      ghsaId: 'GHSA-cross',
+    });
+
+    vi.mocked(execFileSync).mockImplementation(((cmd: string) => {
+      if (cmd === 'gh') return ndjson;
+      throw new Error('fatal: invalid object name origin/develop');
+    }) as unknown as typeof execFileSync);
+
+    const surface = collectOpenAdvisories('/repo');
+    expect(surface.available).toBe(true);
+    if (!surface.available) return;
+    expect(surface.advisories[0].scope).toBe('transitive');
+    expect(Object.hasOwn(surface.advisories[0], 'pendingRelease')).toBe(false);
+  });
 });
 
 describe('runAdvisoriesCommand', () => {
@@ -1256,6 +1511,30 @@ describe('runAdvisoriesCommand', () => {
     vi.mocked(execFileSync).mockImplementation(() => {
       throw new Error('gh: 403 forbidden');
     });
+    runAdvisoriesCommand({ strict: true, rootDir: '/repo' });
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('--strict leaves the exit code clean when the only critical alert is fixed-on-develop-pending-release', () => {
+    const criticalAlert = rawAlertLine({
+      package: 'cross-spawn',
+      severity: 'critical',
+      vulnerableRange: '< 7.0.5',
+      firstPatched: '7.0.5',
+      ghsaId: 'GHSA-cross',
+    });
+    vi.mocked(execFileSync).mockImplementation(((cmd: string, args: string[]) => {
+      if (cmd === 'gh') return criticalAlert;
+      const refSpec = args[3];
+      if (refSpec === 'origin/main:pnpm-lock.yaml') {
+        return 'packages:\n  cross-spawn@7.0.3:\n    resolution: {}\n';
+      }
+      if (refSpec === 'origin/develop:pnpm-lock.yaml') {
+        return 'packages:\n  cross-spawn@7.0.6:\n    resolution: {}\n';
+      }
+      return '';
+    }) as unknown as typeof execFileSync);
+
     runAdvisoriesCommand({ strict: true, rootDir: '/repo' });
     expect(process.exitCode).toBeUndefined();
   });

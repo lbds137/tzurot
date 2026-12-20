@@ -9,7 +9,11 @@ import {
   collectResolvedVersions,
   collectVulnerableVersions,
   allVulnerableVersionsAdmittedByDeclarations,
+  isFixedOnDevelopPendingRelease,
+  parsePendingReleaseFromNowMd,
+  derivePendingRelease,
   classifyScope,
+  FIXED_ON_DEVELOP_PENDING_RELEASE,
 } from './advisories-scope.js';
 
 describe('isExcludedDir', () => {
@@ -202,5 +206,213 @@ describe('classifyScope', () => {
         'foo@1.1.0',
       ])
     ).toBe('direct-stale-lockfile');
+  });
+
+  it('reclassifies deduplicated-lockfile-key overlap from direct-stale-lockfile to direct+transitive once the direct declaration is bumped', () => {
+    // pnpm-lock.yaml deduplicates packages by name@version, so a direct dep
+    // (^1.0.0) and a pinned transitive dependent sharing foo@1.1.0 initially
+    // classify direct-stale-lockfile; bumping the direct range to ^1.2.0 while
+    // foo@1.1.0 remains pinned reclassifies it as direct+transitive.
+    expect(
+      classifyScope(
+        { package: 'foo', ecosystem: 'npm', vulnerableRange: '< 1.2.0' },
+        new Map([['foo', ['^1.0.0']]]),
+        ['foo@1.1.0']
+      )
+    ).toBe('direct-stale-lockfile');
+    expect(
+      classifyScope(
+        { package: 'foo', ecosystem: 'npm', vulnerableRange: '< 1.2.0' },
+        new Map([['foo', ['^1.2.0']]]),
+        ['foo@1.2.0', 'foo@1.1.0']
+      )
+    ).toBe('direct+transitive');
+  });
+
+  it('classifies workspace npm alerts fixed on develop as fixed-on-develop-pending-release while preserving legacy-manifest, non-npm, and still-vulnerable scopes', () => {
+    const branchLockfiles = {
+      mainPackageKeys: ['cross-spawn@7.0.3', 'direct-pkg@1.0.0', 'glob@10.0.0', 'shared@1.0.0'],
+      developPackageKeys: ['cross-spawn@7.0.6', 'direct-pkg@2.0.0', 'glob@10.0.0', 'shared@2.0.0'],
+    };
+    const directDeps = new Map([
+      ['direct-pkg', ['^1.0.0']],
+      ['shared', ['^2.0.0']],
+    ]);
+
+    expect(
+      classifyScope(
+        { package: 'cross-spawn', ecosystem: 'npm', vulnerableRange: '< 7.0.5' },
+        directDeps,
+        ['cross-spawn@7.0.3'],
+        branchLockfiles
+      )
+    ).toBe(FIXED_ON_DEVELOP_PENDING_RELEASE);
+
+    expect(
+      classifyScope(
+        { package: 'direct-pkg', ecosystem: 'npm', vulnerableRange: '< 2.0.0' },
+        directDeps,
+        ['direct-pkg@1.0.0'],
+        branchLockfiles
+      )
+    ).toBe(FIXED_ON_DEVELOP_PENDING_RELEASE);
+
+    // Excluded manifest stays legacy-manifest even if root develop lockfile fixed the same name.
+    expect(
+      classifyScope(
+        {
+          package: 'shared',
+          ecosystem: 'npm',
+          vulnerableRange: '< 2.0.0',
+          manifestPath: 'tzurot-legacy/package.json',
+        },
+        directDeps,
+        ['shared@1.0.0'],
+        branchLockfiles
+      )
+    ).toBe('legacy-manifest');
+
+    // Non-npm stays transitive even if npm lockfile keys happen to match the package name.
+    expect(
+      classifyScope(
+        { package: 'cross-spawn', ecosystem: 'pip', vulnerableRange: '< 7.0.5' },
+        directDeps,
+        [],
+        branchLockfiles
+      )
+    ).toBe('transitive');
+
+    // Still-vulnerable sibling on develop remains actionable.
+    expect(
+      classifyScope(
+        { package: 'glob', ecosystem: 'npm', vulnerableRange: '< 10.5.0' },
+        directDeps,
+        ['glob@10.0.0'],
+        branchLockfiles
+      )
+    ).toBe('transitive');
+  });
+});
+
+describe('isFixedOnDevelopPendingRelease', () => {
+  it('returns true when vulnerable on main and patched or removed on develop', () => {
+    expect(
+      isFixedOnDevelopPendingRelease('cross-spawn', '< 7.0.5', {
+        mainPackageKeys: ['cross-spawn@7.0.3'],
+        developPackageKeys: ['cross-spawn@7.0.6'],
+      })
+    ).toBe(true);
+
+    // Removed entirely on develop (still non-empty lockfile with another package).
+    expect(
+      isFixedOnDevelopPendingRelease('cross-spawn', '< 7.0.5', {
+        mainPackageKeys: ['cross-spawn@7.0.3', 'other@1.0.0'],
+        developPackageKeys: ['other@1.0.0'],
+      })
+    ).toBe(true);
+  });
+
+  it('returns false when still vulnerable on develop or not vulnerable on main', () => {
+    expect(
+      isFixedOnDevelopPendingRelease('glob', '< 10.5.0', {
+        mainPackageKeys: ['glob@10.0.0'],
+        developPackageKeys: ['glob@10.0.0'],
+      })
+    ).toBe(false);
+
+    // Not vulnerable on main — develop did not fix it relative to main.
+    expect(
+      isFixedOnDevelopPendingRelease('cross-spawn', '< 7.0.5', {
+        mainPackageKeys: ['cross-spawn@7.0.6'],
+        developPackageKeys: ['cross-spawn@7.0.6'],
+      })
+    ).toBe(false);
+  });
+
+  it('fails closed on empty lockfile keys or an unparseable vulnerable range', () => {
+    expect(
+      isFixedOnDevelopPendingRelease('cross-spawn', '< 7.0.5', {
+        mainPackageKeys: [],
+        developPackageKeys: ['cross-spawn@7.0.6'],
+      })
+    ).toBe(false);
+    expect(
+      isFixedOnDevelopPendingRelease('cross-spawn', '< 7.0.5', {
+        mainPackageKeys: ['cross-spawn@7.0.3'],
+        developPackageKeys: [],
+      })
+    ).toBe(false);
+    expect(
+      isFixedOnDevelopPendingRelease('cross-spawn', 'not a valid range', {
+        mainPackageKeys: ['cross-spawn@7.0.3'],
+        developPackageKeys: ['cross-spawn@7.0.6'],
+      })
+    ).toBe(false);
+  });
+});
+
+describe('parsePendingReleaseFromNowMd', () => {
+  it('extracts the release label from a Next Release heading with or without emoji or parenthetical', () => {
+    expect(
+      parsePendingReleaseFromNowMd(
+        '## Now\n\n### 🚢 Next Release — beta.261 (theme: stream watchdog)\n'
+      )
+    ).toBe('beta.261');
+    expect(parsePendingReleaseFromNowMd('## Next Release - v3.0.0-beta.262\n')).toBe(
+      'v3.0.0-beta.262'
+    );
+    expect(parsePendingReleaseFromNowMd('#### Next Release – beta.263\n')).toBe('beta.263');
+  });
+
+  it('returns undefined when no Next Release heading is present', () => {
+    expect(parsePendingReleaseFromNowMd('## Now\n\n### Current Focus\n')).toBeUndefined();
+    expect(parsePendingReleaseFromNowMd('')).toBeUndefined();
+  });
+});
+
+describe('derivePendingRelease', () => {
+  it('prefers a bumped develop package.json version over now.md and prefixes v when missing', () => {
+    expect(
+      derivePendingRelease(
+        JSON.stringify({ version: '3.0.0-beta.261' }),
+        JSON.stringify({ version: '3.0.0-beta.260' }),
+        '### 🚢 Next Release — beta.999\n'
+      )
+    ).toBe('v3.0.0-beta.261');
+    expect(
+      derivePendingRelease(
+        JSON.stringify({ version: 'v3.0.0-beta.261' }),
+        JSON.stringify({ version: 'v3.0.0-beta.260' }),
+        null
+      )
+    ).toBe('v3.0.0-beta.261');
+  });
+
+  it('falls back to now.md when package.json versions match or fail to parse', () => {
+    expect(
+      derivePendingRelease(
+        JSON.stringify({ version: '3.0.0-beta.260' }),
+        JSON.stringify({ version: '3.0.0-beta.260' }),
+        '### 🚢 Next Release — beta.261 (theme: watchdog)\n'
+      )
+    ).toBe('beta.261');
+    expect(
+      derivePendingRelease(
+        '{ invalid json',
+        JSON.stringify({ version: '3.0.0-beta.260' }),
+        '### 🚢 Next Release — beta.261\n'
+      )
+    ).toBe('beta.261');
+  });
+
+  it('returns undefined when neither source yields a release label', () => {
+    expect(
+      derivePendingRelease(
+        JSON.stringify({ version: '3.0.0-beta.260' }),
+        JSON.stringify({ version: '3.0.0-beta.260' }),
+        '## Now\n'
+      )
+    ).toBeUndefined();
+    expect(derivePendingRelease(null, null, null)).toBeUndefined();
   });
 });
