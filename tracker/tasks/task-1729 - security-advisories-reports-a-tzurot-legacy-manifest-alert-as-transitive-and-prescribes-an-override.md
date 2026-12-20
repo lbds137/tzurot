@@ -3,9 +3,11 @@ id: TASK-1729
 title: >-
   security:advisories reports a tzurot-legacy manifest alert as transitive and
   prescribes an override
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot B
 created_date: '2026-12-09T17:34:44Z'
+updated_date: '2026-12-20T03:10:21Z'
 labels:
   - area:tooling
   - size:S
