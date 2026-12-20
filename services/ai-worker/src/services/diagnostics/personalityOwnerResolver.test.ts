@@ -79,7 +79,7 @@ describe('createDiagnosticCollectorForRequest', () => {
     expect(payload.meta.personalityName).toBe('TestPersonality');
   });
 
-  it('produces undefined personalityOwnerDiscordId in meta when owner resolution fails', async () => {
+  it('records null personalityOwnerDiscordId in meta when owner resolution fails', async () => {
     mockFindUnique.mockRejectedValue(new Error('db down'));
     const collector = await createDiagnosticCollectorForRequest({
       prisma: mockPrisma,
@@ -90,7 +90,7 @@ describe('createDiagnosticCollectorForRequest', () => {
       userId: 'user-discord-id',
     });
     const payload = collector.finalize();
-    expect(payload.meta.personalityOwnerDiscordId).toBeUndefined();
+    expect(payload.meta.personalityOwnerDiscordId).toBeNull();
   });
 
   it('passes through optional fields (triggerMessageId, serverId, channelId)', async () => {
@@ -129,14 +129,14 @@ describe('createDiagnosticCollectorForRequest', () => {
 });
 
 /**
- * Structural guard: prevent future write paths from constructing
- * DiagnosticCollector directly and bypassing the owner-resolver call.
+ * Structural guard: ensure production write paths construct
+ * DiagnosticCollector through the owner-resolver helper.
  *
- * Why this matters: viewContext.canViewCharacter falls back to "show
- * everything" when meta.personalityOwnerDiscordId is undefined. The fallback
- * is intentional for legacy logs (pre-PR-#898), deleted-owner User rows, and
- * test environments — but a current-era write path that forgot to populate
- * the field would silently grant cross-user access to character internals.
+ * Why this matters: viewContext.canViewCharacter fails closed when
+ * meta.personalityOwnerDiscordId is missing or null (redacting character
+ * internals for non-bot-owner viewers). A production write path that omitted
+ * owner resolution would unnecessarily redact character internals for the
+ * legitimate personality owner.
  *
  * createDiagnosticCollectorForRequest is the single approved construction
  * site. This test asserts no other production file in ai-worker creates a

@@ -116,6 +116,7 @@ function createMockMessage(
     guildId: string | null;
     isBot: boolean;
     webhookId: string | null;
+    applicationId: string | null;
     type: MessageType;
     createdAt: Date;
     attachments: Map<string, MockAttachment>;
@@ -139,6 +140,7 @@ function createMockMessage(
     guildId: null,
     isBot: false,
     webhookId: null,
+    applicationId: null,
     type: MessageType.Default,
     createdAt: new Date('2024-01-01T12:00:00Z'),
     attachments: new Map(),
@@ -183,6 +185,7 @@ function createMockMessage(
     },
     member,
     webhookId: config.webhookId,
+    applicationId: config.applicationId,
     guild: config.guildId ? { id: config.guildId } : null,
     type: config.type,
     createdAt: config.createdAt,
@@ -450,7 +453,7 @@ describe('DiscordChannelFetcher', () => {
       expect(assistantMsg!.personalityId).toBe('personality-uuid');
     });
 
-    it('extracts personality name from webhook " · BotName" suffix (registry-miss fallback)', async () => {
+    it('extracts personality name from webhook " · BotName" suffix (registry-miss application-ID fallback)', async () => {
       const botUserId = 'bot123';
 
       const messages = [
@@ -461,13 +464,15 @@ describe('DiscordChannelFetcher', () => {
           // Webhook name format: "DisplayName · BotName" (current canonical form)
           authorUsername: 'Lila · תשב',
           webhookId: 'webhook-1',
+          applicationId: botUserId,
         }),
       ];
 
       const channel = createMockChannel(messages);
 
-      // No getOurPersonalityId → registry miss; the bot-suffix is the fallback
-      // ownership detector for guild webhooks whose registry key expired.
+      // No getOurPersonalityId → registry miss; applicationId matching botUserId
+      // via classifyReferenceAuthorRole establishes ownership, and botSuffix
+      // parses the display name.
       const result = await fetcher.fetchRecentMessages(channel, {
         botUserId,
         botSuffix: ' · תשב',
@@ -482,7 +487,7 @@ describe('DiscordChannelFetcher', () => {
       expect(assistantMsg!.personalityId).toBeUndefined();
     });
 
-    it('extracts personality name from webhook legacy " | BotName" suffix (back-compat)', async () => {
+    it('extracts personality name from webhook legacy " | BotName" suffix (application-ID fallback)', async () => {
       const botUserId = 'bot123';
 
       const messages = [
@@ -495,6 +500,7 @@ describe('DiscordChannelFetcher', () => {
           // parse correctly (backward-compat read path).
           authorUsername: 'Lila | תשב',
           webhookId: 'webhook-1',
+          applicationId: botUserId,
         }),
       ];
 
@@ -738,18 +744,19 @@ describe('DiscordChannelFetcher', () => {
       expect(msg.personaName).toBe('alice');
     });
 
-    it('treats a foreign webhook (registry miss + no suffix match) as a user message', async () => {
+    it('treats a foreign webhook (registry miss + no matching applicationId) as a user message', async () => {
       const botUserId = 'bot123';
 
       const messages = [
         createMockMessage({
           id: '1',
           // A non-ours webhook (e.g. PluralKit): has a webhookId, but the
-          // registry doesn't know it AND its username carries no bot-suffix.
+          // registry doesn't know it and applicationId does not match botUserId.
           content: 'proxied human message',
           authorId: 'pk-webhook-1',
           authorUsername: 'SomeSystemMember',
           webhookId: 'pk-webhook-1',
+          applicationId: null,
         }),
       ];
 
@@ -765,6 +772,91 @@ describe('DiscordChannelFetcher', () => {
       // Not ours → user role, content untouched, no personality attribution.
       expect(msg.role).toBe(MessageRole.User);
       expect(msg.content).toBe('proxied human message');
+      expect(msg.personalityName).toBeUndefined();
+    });
+
+    it('classifies a webhook with matching botSuffix and null applicationId as user when absent from registry', async () => {
+      const botUserId = 'bot123';
+      const rawContent = '**Note:** hello\n-# Model: [glm-5.2](<https://example/model>)';
+
+      const messages = [
+        createMockMessage({
+          id: '1',
+          content: rawContent,
+          authorId: 'ext-webhook-1',
+          authorUsername: 'Lila · תשב',
+          webhookId: 'ext-webhook-1',
+          applicationId: null,
+        }),
+      ];
+
+      const channel = createMockChannel(messages);
+
+      const result = await fetcher.fetchRecentMessages(channel, {
+        botUserId,
+        botSuffix: ' · תשב',
+        getOurPersonalityId: async () => null,
+      });
+
+      const msg = result.messages[0];
+      expect(msg.role).toBe(MessageRole.User);
+      expect(msg.personalityName).toBeUndefined();
+      // Content must remain intact (not normalized as assistant output).
+      expect(msg.content).toBe(rawContent);
+    });
+
+    it('classifies a webhook with matching legacy botSuffix and foreign applicationId as user when absent from registry', async () => {
+      const botUserId = 'bot123';
+      const rawContent = '**Note:** hello\n-# 👻 Incognito Mode • Memories not being saved';
+
+      const messages = [
+        createMockMessage({
+          id: '1',
+          content: rawContent,
+          authorId: 'ext-webhook-2',
+          authorUsername: 'Lila | תשב',
+          webhookId: 'ext-webhook-2',
+          applicationId: 'other-app-999',
+        }),
+      ];
+
+      const channel = createMockChannel(messages);
+
+      const result = await fetcher.fetchRecentMessages(channel, {
+        botUserId,
+        botSuffix: ' · תשב',
+        getOurPersonalityId: async () => null,
+      });
+
+      const msg = result.messages[0];
+      expect(msg.role).toBe(MessageRole.User);
+      expect(msg.personalityName).toBeUndefined();
+      // Content must remain intact (not normalized as assistant output).
+      expect(msg.content).toBe(rawContent);
+    });
+
+    it('does not match applicationId when botUserId is empty', async () => {
+      const messages = [
+        createMockMessage({
+          id: '1',
+          content: 'Webhook text',
+          authorId: 'ext-webhook-3',
+          authorUsername: 'Lila · תשב',
+          webhookId: 'ext-webhook-3',
+          applicationId: '',
+        }),
+      ];
+
+      const channel = createMockChannel(messages);
+
+      const result = await fetcher.fetchRecentMessages(channel, {
+        botUserId: '',
+        botSuffix: ' · תשב',
+        getOurPersonalityId: async () => null,
+      });
+
+      const msg = result.messages[0];
+      expect(msg.role).toBe(MessageRole.User);
       expect(msg.personalityName).toBeUndefined();
     });
 
