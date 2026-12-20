@@ -151,15 +151,15 @@ Recent-days digest generation — the read-only candidate report and the manual 
 
 Data-minimization tooling for the inactivity retention/purge epic:
 
-| Command                                                       | Description                                                                                                            |
-| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `pnpm ops retention:preview --env dev`                        | Report the purge-eligible cohort + character impact (**read-only**)                                                    |
-| `pnpm ops retention:backfill-last-active --env dev --dry-run` | Report which users' `last_active_at` would advance                                                                     |
-| `pnpm ops retention:backfill-last-active --env dev`           | Seed `last_active_at` from historical activity (forward-only, idempotent)                                              |
-| `pnpm ops retention:backfill-last-active --env prod --force`  | Skip the production confirmation prompt                                                                                |
-| `pnpm ops retention:notify --env prod`                        | DM the deletion warning (and any due reminders) to the reachable branch — starts grace clocks, sends the second notice |
-| `pnpm ops retention:purge --env prod`                         | **ERASE** the whole purge-eligible cohort in one run (one gateway call per account)                                    |
-| `pnpm ops retention:reconcile-off-db --env prod`              | Retry avatar cleanup a completed purge still owes (idempotent)                                                         |
+| Command                                                       | Description                                                                                                              |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm ops retention:preview --env dev`                        | Report the purge-eligible cohort + character impact (**read-only**)                                                      |
+| `pnpm ops retention:backfill-last-active --env dev --dry-run` | Report which users' `last_active_at` would advance                                                                       |
+| `pnpm ops retention:backfill-last-active --env dev`           | Seed `last_active_at` from historical activity (forward-only, idempotent)                                                |
+| `pnpm ops retention:backfill-last-active --env prod --force`  | Skip the production confirmation prompt                                                                                  |
+| `pnpm ops retention:notify --env prod`                        | DM the deletion warning (and any due reminders) to the reachable branch — starts grace clocks, sends the second notice   |
+| `pnpm ops retention:purge --env prod`                         | **ERASE** the purge-eligible cohort (one gateway call per account; stops early on breaker/lease loss — re-run to resume) |
+| `pnpm ops retention:reconcile-off-db --env prod`              | Retry avatar cleanup a completed purge still owes (idempotent)                                                           |
 
 **`retention:preview` is safe to run against prod** — it mutates nothing and has
 no confirmation prompt. It reads the cohort from the gateway
@@ -529,13 +529,13 @@ BYOK rotation is breakage-free via the dual-key window in `common-types/utils/en
 
 ## Security Commands
 
-| Command                                 | Description                                                                                          |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `pnpm ops security:advisories`          | Open Dependabot advisories: severity + fix version + scope (direct / transitive / direct+transitive) |
-| `pnpm ops security:advisories --json`   | Machine-readable surface                                                                             |
-| `pnpm ops security:advisories --strict` | Exit non-zero on an actionable (fix-available) high/critical                                         |
+| Command                                 | Description                                                                                                                                    |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm ops security:advisories`          | Open Dependabot advisories: severity + fix version + scope (direct / direct-stale-lockfile / transitive / direct+transitive / legacy-manifest) |
+| `pnpm ops security:advisories --json`   | Machine-readable surface                                                                                                                       |
+| `pnpm ops security:advisories --strict` | Exit non-zero on an actionable (fix-available) high/critical                                                                                   |
 
-Run it in the release security-preflight: `transitive` and `direct+transitive` advisories get no Dependabot PR and need a manual `pnpm.overrides` bump — `direct+transitive` is the trap case where every workspace declaration is already patched but the lockfile still resolves a vulnerable copy transitively. Degrades to "unavailable" (never blocks) when the alerts API can't be read.
+Run it in the release security-preflight: `direct` is handled by a Dependabot PR, `direct-stale-lockfile` means every vulnerable lockfile copy satisfies at least one workspace declaration (a normal direct bump or lockfile refresh resolves all vulnerable copies; no override needed), and `legacy-manifest` targets an excluded directory such as `tzurot-legacy/package.json` that root `pnpm.overrides` cannot reach (edit that manifest directly). `transitive` and `direct+transitive` advisories get no Dependabot PR and need a manual `pnpm.overrides` bump — `direct+transitive` is the case where at least one vulnerable lockfile copy is not admitted by any workspace declaration (a transitive copy remains outside direct control). Degrades to "unavailable" (never blocks) when the alerts API can't be read.
 
 ## Codegen Commands
 
