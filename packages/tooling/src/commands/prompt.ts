@@ -215,13 +215,10 @@ async function runSave(options: ReplayOptions): Promise<void> {
 }
 
 async function runRebuild(options: ReplayOptions): Promise<void> {
-  if (options.env !== 'local' && options.env !== 'dev') {
-    throw new UsageError(
-      `prompt:replay rebuild refuses --env ${String(options.env)} — rebuilding targets local|dev only; ` +
-        'prod access is forbidden.'
-    );
-  }
-  validateEnvironment(options.env);
+  const { assertLocalOrDevRebuildEnv, rebuildReplaySample } =
+    await import('../prompt/prompt-replay/rebuild.js');
+  const env = assertLocalOrDevRebuildEnv(options.env);
+  validateEnvironment(env);
   const realMessagesRaw = rawOptionValue(process.argv, '--real-messages');
   if (
     realMessagesRaw !== undefined &&
@@ -232,9 +229,8 @@ async function runRebuild(options: ReplayOptions): Promise<void> {
     throw new UsageError(`--real-messages must be auto | true | false, got: "${realMessagesRaw}"`);
   }
   const personalitiesRaw = rawOptionValue(process.argv, '--personalities');
-  const { rebuildReplaySample } = await import('../prompt/prompt-replay/rebuild.js');
   await rebuildReplaySample({
-    env: options.env,
+    env,
     ownerDiscordId: requireOwner(),
     fromSamplePath: rawOptionValue(process.argv, '--from-sample'),
     days: parseIntFlag(options.days, '--days', { min: 1 }),

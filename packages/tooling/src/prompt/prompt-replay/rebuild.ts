@@ -6,6 +6,12 @@
  * assembly changes can be compared across commits without mutating the working
  * tree.
  *
+ * Workspace-package boundary for `--ref <git-ref>`: the detached worktree
+ * checks out and dynamically imports `services/ai-worker/src/` from `<git-ref>`,
+ * while workspace packages (`@tzurot/common-types`, `@tzurot/identity`, etc.)
+ * resolve via symlinked `node_modules` / `dist` from the main checkout's `HEAD`
+ * (recorded in `rebuildMeta.workspacePackagesCommit`).
+ *
  * Output is LOCAL-ONLY (`reports/`, mode 0700 dir / 0600 file). Never targets
  * production. Never prints prompt content or user IDs.
  */
@@ -107,8 +113,24 @@ function defaultSpawnScript(
   });
 }
 
+/**
+ * Enforce that `prompt:replay rebuild` targets `local` or `dev` only, returning
+ * the narrowed environment literal. Shared by the CLI command router
+ * (`commands/prompt.ts`) and `rebuildReplaySample`.
+ */
+export function assertLocalOrDevRebuildEnv(env: string | undefined): 'local' | 'dev' {
+  if (env !== 'local' && env !== 'dev') {
+    throw new UsageError(
+      `prompt:replay rebuild refuses --env ${String(env)} — rebuilding targets local|dev only; ` +
+        'prod access is forbidden.'
+    );
+  }
+  return env;
+}
+
 interface RefWorktreeHandle {
   sha: string;
+  workspacePackagesCommit: string;
   aiWorkerRoot: string;
   cleanup: () => void;
 }
@@ -132,6 +154,11 @@ function createRefWorktree(repoRoot: string, ref: string): RefWorktreeHandle {
   } catch {
     throw new UsageError(`--ref "${ref}" could not be resolved to a commit in ${repoRoot}`);
   }
+  const workspacePackagesCommit = execFileSync('git', ['rev-parse', 'HEAD'], {
+    cwd: repoRoot,
+    encoding: 'utf-8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
 
   const wtParent = mkdtempSync(join(tmpdir(), 'tzurot-prompt-rebuild-'));
   const wtDir = join(wtParent, 'wt');
@@ -164,6 +191,7 @@ function createRefWorktree(repoRoot: string, ref: string): RefWorktreeHandle {
 
   return {
     sha,
+    workspacePackagesCommit,
     aiWorkerRoot: join(wtDir, 'services', 'ai-worker'),
     cleanup,
   };
@@ -198,7 +226,14 @@ function buildScriptArgs(
     args.push('--skip-embeddings');
   }
   if (worktree !== undefined) {
-    args.push('--ai-worker-root', worktree.aiWorkerRoot, '--source-ref', worktree.sha);
+    args.push(
+      '--ai-worker-root',
+      worktree.aiWorkerRoot,
+      '--source-ref',
+      worktree.sha,
+      '--workspace-packages-commit',
+      worktree.workspacePackagesCommit
+    );
   }
   return args;
 }
@@ -220,12 +255,7 @@ interface ResolvedRebuildInputs {
 }
 
 function resolveRebuildInputs(options: RebuildReplaySampleOptions): ResolvedRebuildInputs {
-  if (options.env !== 'local' && options.env !== 'dev') {
-    throw new UsageError(
-      `prompt:replay rebuild refuses --env ${String(options.env)} — rebuilding targets local|dev only; ` +
-        'prod access is forbidden.'
-    );
-  }
+  const env = assertLocalOrDevRebuildEnv(options.env);
   if (options.parityOutPath !== undefined && options.fromSamplePath === undefined) {
     throw new UsageError('--parity-out requires --from-sample <file> to compare against.');
   }
@@ -242,7 +272,7 @@ function resolveRebuildInputs(options: RebuildReplaySampleOptions): ResolvedRebu
   if (resolvedFromSample !== undefined && !existsSync(resolvedFromSample)) {
     throw new UsageError(`--from-sample file not found: ${options.fromSamplePath}`);
   }
-  return { env: options.env, repoRoot, resolvedOut, resolvedParityOut, resolvedFromSample };
+  return { env, repoRoot, resolvedOut, resolvedParityOut, resolvedFromSample };
 }
 
 /**

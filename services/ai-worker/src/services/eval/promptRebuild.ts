@@ -12,8 +12,13 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { BaseMessage } from '@langchain/core/messages';
+import { AI_DEFAULTS } from '@tzurot/common-types/constants/ai';
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
-import type { StructuredHistoryEntry } from '../../jobs/utils/conversationTypes.js';
+import { isUsableContextWindow } from '@tzurot/common-types/utils/contextWindowCap';
+import type {
+  ResponderIdentity,
+  StructuredHistoryEntry,
+} from '../../jobs/utils/conversationTypes.js';
 import { contentToText } from '../../utils/baseMessageContent.js';
 import { PromptBuilder } from '../PromptBuilder.js';
 import { activeSpeakerPronouns } from '../ContentBudgetManager.js';
@@ -30,8 +35,6 @@ import type {
   ParticipantInfo,
 } from '../ConversationalRAGTypes.js';
 import { describeEnrichmentStatus, type VoiceEnrichmentStatus } from './voiceArms.js';
-
-const DEFAULT_HISTORY_BUDGET_TOKENS = 30_000;
 
 export interface PromptAssemblyModules {
   PromptBuilder: typeof PromptBuilder;
@@ -67,6 +70,7 @@ export interface RebuiltTurnResult {
   messages: RebuiltMessage[];
   systemPromptSections: SectionDescription[];
   totalTokenEstimate: number;
+  historyBudget: number;
   realMessagesEnabled: boolean;
   enrichmentStatus: VoiceEnrichmentStatus;
 }
@@ -185,6 +189,144 @@ export function inferRealMessagesMode(
   return settingDefault ?? false;
 }
 
+interface ComputeHistoryBudgetParams {
+  builder: PromptBuilder;
+  windowManager: ContextWindowManager;
+  modules: PromptAssemblyModules;
+  input: RebuildTurnInput;
+  contextWithHistory: ConversationContext;
+  responder: ResponderIdentity;
+  render: {
+    realMessagesEnabled: boolean;
+    headerSpoofNeutralizeEnabled: boolean;
+    headerIdTags: ReturnType<typeof computeHeaderIdTags>;
+    timezone: string | undefined;
+  };
+}
+
+function computeHistoryBudget(params: ComputeHistoryBudgetParams): number {
+  const { builder, windowManager, modules, input, contextWithHistory, responder, render } = params;
+  const rawContextWindow = input.personality.contextWindowTokens;
+  const contextWindowTokens = isUsableContextWindow(rawContextWindow)
+    ? rawContextWindow
+    : AI_DEFAULTS.CONTEXT_WINDOW_TOKENS;
+
+  const systemPromptBaseOnly = builder.buildSystemMessage({
+    personality: input.personality,
+    context: contextWithHistory,
+    participantPersonas: input.participantPersonas,
+    realMessagesEnabled: input.realMessagesEnabled,
+  });
+  const systemPromptBaseTokens = builder.countTokens(
+    contentToText(systemPromptBaseOnly.message.content)
+  );
+
+  const preRetrievalVolatilePrefix = builder.buildVolatilePrefix({
+    personality: input.personality,
+    context: contextWithHistory,
+    referencedMessagesFormatted: input.referencedMessagesFormatted,
+  });
+  const { message: preRetrievalHuman } = builder.buildHumanMessage(input.userMessage, [], {
+    activePersonaName: contextWithHistory.activePersonaName,
+    volatilePrefix: preRetrievalVolatilePrefix,
+    activePersonaId: contextWithHistory.activePersonaId,
+    activePersonaPronouns: modules.activeSpeakerPronouns(
+      input.participantPersonas,
+      contextWithHistory.activePersonaId
+    ),
+    discordUsername: contextWithHistory.discordUsername,
+    personalityName: input.personality.name,
+  });
+  const currentMessageTokens = builder.countTokens(contentToText(preRetrievalHuman.content));
+
+  const historyTokens = windowManager.countHistoryTokens(input.rawHistory, responder, render);
+  const memoryReserve = windowManager.calculateMemoryBudget(
+    contextWindowTokens,
+    systemPromptBaseTokens,
+    currentMessageTokens,
+    historyTokens
+  );
+  return Math.max(
+    0,
+    contextWindowTokens - systemPromptBaseTokens - currentMessageTokens - memoryReserve
+  );
+}
+
+interface AssemblePromptMessagesParams extends ComputeHistoryBudgetParams {
+  selectedEntries: StructuredHistoryEntry[];
+  serializedHistory: string;
+  selectedCrossChannelXml: string;
+}
+
+function assemblePromptMessages(params: AssemblePromptMessagesParams): {
+  rawMessages: BaseMessage[];
+  sections: SectionDescription[];
+} {
+  const {
+    builder,
+    modules,
+    input,
+    contextWithHistory,
+    render,
+    selectedEntries,
+    serializedHistory,
+    selectedCrossChannelXml,
+  } = params;
+  const { message: systemMessage, sections } = builder.buildSystemMessage({
+    personality: input.personality,
+    context: contextWithHistory,
+    participantPersonas: input.participantPersonas,
+    serializedHistory: input.realMessagesEnabled ? '' : serializedHistory,
+    realMessagesEnabled: input.realMessagesEnabled,
+  });
+  const volatilePrefix = builder.buildVolatilePrefix({
+    personality: input.personality,
+    context: contextWithHistory,
+    referencedMessagesFormatted: input.referencedMessagesFormatted,
+    facts: input.facts,
+    relevantMemories: input.relevantMemories,
+  });
+  const { message: currentMessage } = builder.buildHumanMessage(input.userMessage, [], {
+    activePersonaName: contextWithHistory.activePersonaName,
+    volatilePrefix,
+    activePersonaId: contextWithHistory.activePersonaId,
+    activePersonaPronouns: modules.activeSpeakerPronouns(
+      input.participantPersonas,
+      contextWithHistory.activePersonaId
+    ),
+    discordUsername: contextWithHistory.discordUsername,
+    personalityName: input.personality.name,
+  });
+
+  if (!input.realMessagesEnabled) {
+    return { rawMessages: [systemMessage, currentMessage], sections };
+  }
+
+  const { historyMessages, crossChannelMessage } = modules.buildShippedHistoryMessages({
+    selectedEntries,
+    crossChannelXml: input.crossChannelXml ?? selectedCrossChannelXml,
+    responderName: input.personality.name,
+    responderPersonalityId: input.personality.id,
+    realMessagesEnabled: true,
+    headerSpoofNeutralizeEnabled: render.headerSpoofNeutralizeEnabled,
+    headerIdTags: render.headerIdTags,
+    telemetry: {
+      channelId: contextWithHistory.channelId,
+      requestId: contextWithHistory.requestId,
+    },
+    timezone: contextWithHistory.userTimezone,
+  });
+  return {
+    rawMessages: [
+      systemMessage,
+      ...(crossChannelMessage !== undefined ? [crossChannelMessage] : []),
+      ...historyMessages,
+      currentMessage,
+    ],
+    sections,
+  };
+}
+
 /**
  * Rebuild a turn's complete provider message array and section map from
  * hydrated inputs under a pinned turn clock.
@@ -198,11 +340,15 @@ export function rebuildTurnPrompt(
       ? input.context
       : { ...input.context, rawConversationHistory: input.rawHistory };
 
-  const historyBudgetTokens = input.historyBudgetTokens ?? DEFAULT_HISTORY_BUDGET_TOKENS;
-  const headerSpoofNeutralizeEnabled = input.headerSpoofNeutralizeEnabled ?? false;
+  // Matches SYSTEM_SETTINGS_FALLBACKS.headerSpoofNeutralizeEnabled (default on).
+  const headerSpoofNeutralizeEnabled = input.headerSpoofNeutralizeEnabled ?? true;
 
   const builder = new modules.PromptBuilder();
   const windowManager = new modules.ContextWindowManager();
+  const responder: ResponderIdentity = {
+    name: input.personality.name,
+    id: input.personality.id,
+  };
 
   const headerIdTags = modules.computeHeaderIdTags({
     participants: [...input.participantPersonas.values()],
@@ -212,73 +358,42 @@ export function rebuildTurnPrompt(
     realMessagesEnabled: input.realMessagesEnabled,
   });
 
-  const selected = windowManager.selectAndSerializeHistory(
-    input.rawHistory,
-    { name: input.personality.name, id: input.personality.id },
-    historyBudgetTokens,
-    {
-      realMessagesEnabled: input.realMessagesEnabled,
-      headerSpoofNeutralizeEnabled,
-      headerIdTags,
-      timezone: contextWithHistory.userTimezone,
-      crossChannelGroups: contextWithHistory.crossChannelHistory,
-      currentEnvironment: contextWithHistory.environment,
-    }
-  );
+  const render = {
+    realMessagesEnabled: input.realMessagesEnabled,
+    headerSpoofNeutralizeEnabled,
+    headerIdTags,
+    timezone: contextWithHistory.userTimezone,
+  };
+
+  const sharedParams: ComputeHistoryBudgetParams = {
+    builder,
+    windowManager,
+    modules,
+    input,
+    contextWithHistory,
+    responder,
+    render,
+  };
 
   const built = withPinnedDate(input.createdAt, () => {
-    const { message: systemMessage, sections } = builder.buildSystemMessage({
-      personality: input.personality,
-      context: contextWithHistory,
-      participantPersonas: input.participantPersonas,
-      serializedHistory: input.realMessagesEnabled ? '' : selected.serializedHistory,
-      realMessagesEnabled: input.realMessagesEnabled,
+    const historyBudget = input.historyBudgetTokens ?? computeHistoryBudget(sharedParams);
+    const selected = windowManager.selectAndSerializeHistory(
+      input.rawHistory,
+      responder,
+      historyBudget,
+      {
+        ...render,
+        crossChannelGroups: contextWithHistory.crossChannelHistory,
+        currentEnvironment: contextWithHistory.environment,
+      }
+    );
+    const assembled = assemblePromptMessages({
+      ...sharedParams,
+      selectedEntries: selected.selectedEntries,
+      serializedHistory: selected.serializedHistory,
+      selectedCrossChannelXml: selected.crossChannelXml,
     });
-    const volatilePrefix = builder.buildVolatilePrefix({
-      personality: input.personality,
-      context: contextWithHistory,
-      referencedMessagesFormatted: input.referencedMessagesFormatted,
-      facts: input.facts,
-      relevantMemories: input.relevantMemories,
-    });
-    const { message: currentMessage } = builder.buildHumanMessage(input.userMessage, [], {
-      activePersonaName: contextWithHistory.activePersonaName,
-      volatilePrefix,
-      activePersonaId: contextWithHistory.activePersonaId,
-      activePersonaPronouns: modules.activeSpeakerPronouns(
-        input.participantPersonas,
-        contextWithHistory.activePersonaId
-      ),
-      discordUsername: contextWithHistory.discordUsername,
-      personalityName: input.personality.name,
-    });
-
-    const rawMessages: BaseMessage[] = input.realMessagesEnabled
-      ? (() => {
-          const { historyMessages, crossChannelMessage } = modules.buildShippedHistoryMessages({
-            selectedEntries: selected.selectedEntries,
-            crossChannelXml: input.crossChannelXml ?? selected.crossChannelXml,
-            responderName: input.personality.name,
-            responderPersonalityId: input.personality.id,
-            realMessagesEnabled: true,
-            headerSpoofNeutralizeEnabled,
-            headerIdTags,
-            telemetry: {
-              channelId: contextWithHistory.channelId,
-              requestId: contextWithHistory.requestId,
-            },
-            timezone: contextWithHistory.userTimezone,
-          });
-          return [
-            systemMessage,
-            ...(crossChannelMessage !== undefined ? [crossChannelMessage] : []),
-            ...historyMessages,
-            currentMessage,
-          ];
-        })()
-      : [systemMessage, currentMessage];
-
-    return { rawMessages, sections };
+    return { ...assembled, historyBudget };
   });
 
   const messages = built.rawMessages.map(flattenBaseMessage);
@@ -292,6 +407,7 @@ export function rebuildTurnPrompt(
     messages,
     systemPromptSections: built.sections,
     totalTokenEstimate,
+    historyBudget: built.historyBudget,
     realMessagesEnabled: input.realMessagesEnabled,
     enrichmentStatus,
   };

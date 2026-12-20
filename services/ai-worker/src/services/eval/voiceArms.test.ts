@@ -5,6 +5,12 @@
  * comparison stops being an experiment about assembly.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import {
+  SystemSettingsService,
+  registerSystemSettings,
+  resetSystemSettingsRegistration,
+} from '@tzurot/common-types/services/SystemSettingsService';
+import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 
 import { createMockPersonality } from '../../test/mocks/fixtures/personality.js';
 import { PLATFORM_CONSTRAINTS, OUTPUT_CONSTRAINTS } from '../prompt/HardcodedConstraints.js';
@@ -15,9 +21,11 @@ import {
   buildArmMessages,
   describeEnrichmentStatus,
   fetchVoiceEnrichments,
+  formatEnrichmentStatus,
   moveOutputConstraintsToTail,
   type ProbeInputs,
   type VoiceEnrichmentDataSource,
+  type VoiceEnrichmentGates,
 } from './voiceArms.js';
 
 const FIXED_DATE = new Date('2026-07-15T12:00:00Z');
@@ -208,6 +216,11 @@ describe('voice arms', () => {
 
 describe('fetchVoiceEnrichments', () => {
   const RESPONDING_PERSONALITY = { id: 'resp-id', name: 'Lyra', slug: 'lyra' };
+  const ALL_ENABLED_GATES: VoiceEnrichmentGates = {
+    rosterBlurbEnabled: true,
+    recentDaysDigestEnabled: true,
+    recentDaysDigestPersonalities: ['lyra'],
+  };
   const SIBLING_HISTORY: StructuredHistoryEntry[] = [
     {
       id: 'h-1',
@@ -254,18 +267,21 @@ describe('fetchVoiceEnrichments', () => {
   });
 
   afterEach(() => {
+    resetSystemSettingsRegistration();
     vi.useRealTimers();
   });
 
-  it('fetches characterBlurbs and recentDaysDigest with exact dataSource arguments', async () => {
+  it('fetches characterBlurbs and recentDaysDigest with exact dataSource arguments when gates allow', async () => {
     const dataSource = createMockDataSource();
     const result = await fetchVoiceEnrichments({
       dataSource,
       historyEntries: SIBLING_HISTORY,
       personality: RESPONDING_PERSONALITY,
+      personalitySlug: 'lyra',
       activePersonaId: 'persona-1',
       internalUserId: 'internal-user-1',
       now: FIXED_DATE,
+      enrichmentGates: ALL_ENABLED_GATES,
     });
 
     expect(dataSource.getRosterBlurbsByIds).toHaveBeenCalledWith(['sib-1']);
@@ -283,6 +299,39 @@ describe('fetchVoiceEnrichments', () => {
         recentDaysDigest: { status: 'included', count: 1 },
       },
     });
+
+    // Confirm allowlisted digest renders into <recent_days> through arm B.
+    const armInputs = buildInputs();
+    armInputs.context.recentDaysDigest = result.recentDaysDigest;
+    const rendered = buildArmMessages('B', armInputs);
+    expect(rendered.human).toContain('<recent_days usage="continuity_do_not_recite">');
+    expect(rendered.human).toContain('sketched a rooftop greenhouse');
+  });
+
+  it('omits both enrichments with reason omit-flag when omitEnrichments is true', async () => {
+    const dataSource = createMockDataSource();
+    const result = await fetchVoiceEnrichments({
+      dataSource,
+      historyEntries: SIBLING_HISTORY,
+      personality: RESPONDING_PERSONALITY,
+      activePersonaId: 'persona-1',
+      internalUserId: 'internal-user-1',
+      now: FIXED_DATE,
+      omitEnrichments: true,
+      enrichmentGates: ALL_ENABLED_GATES,
+    });
+
+    expect(dataSource.getRosterBlurbsByIds).not.toHaveBeenCalled();
+    expect(dataSource.getContextEpoch).not.toHaveBeenCalled();
+    expect(dataSource.getRecentDaysDigest).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      characterBlurbs: undefined,
+      recentDaysDigest: undefined,
+      status: {
+        characterBlurbs: { status: 'omitted', reason: 'omit-flag' },
+        recentDaysDigest: { status: 'omitted', reason: 'omit-flag' },
+      },
+    });
   });
 
   it('omits both enrichments without hitting dataSource when explicitly disabled', async () => {
@@ -296,6 +345,7 @@ describe('fetchVoiceEnrichments', () => {
       now: FIXED_DATE,
       includeCharacterBlurbs: false,
       includeRecentDaysDigest: false,
+      enrichmentGates: ALL_ENABLED_GATES,
     });
 
     expect(dataSource.getRosterBlurbsByIds).not.toHaveBeenCalled();
@@ -311,6 +361,210 @@ describe('fetchVoiceEnrichments', () => {
     });
   });
 
+  it('skips getRosterBlurbsByIds and reports gate-disabled when rosterBlurbEnabled is false', async () => {
+    const dataSource = createMockDataSource();
+    const result = await fetchVoiceEnrichments({
+      dataSource,
+      historyEntries: SIBLING_HISTORY,
+      personality: RESPONDING_PERSONALITY,
+      personalitySlug: 'lyra',
+      activePersonaId: 'persona-1',
+      internalUserId: 'internal-user-1',
+      now: FIXED_DATE,
+      enrichmentGates: {
+        ...ALL_ENABLED_GATES,
+        rosterBlurbEnabled: false,
+      },
+    });
+
+    expect(dataSource.getRosterBlurbsByIds).not.toHaveBeenCalled();
+    expect(dataSource.getRecentDaysDigest).toHaveBeenCalledWith('persona-1', 'resp-id');
+    expect(result.characterBlurbs).toBeUndefined();
+    expect(result.status.characterBlurbs).toEqual({ status: 'omitted', reason: 'gate-disabled' });
+    expect(result.status.recentDaysDigest).toEqual({ status: 'included', count: 1 });
+  });
+
+  it('skips getRecentDaysDigest and reports gate-disabled when recentDaysDigestEnabled is false', async () => {
+    const dataSource = createMockDataSource();
+    const result = await fetchVoiceEnrichments({
+      dataSource,
+      historyEntries: SIBLING_HISTORY,
+      personality: RESPONDING_PERSONALITY,
+      personalitySlug: 'lyra',
+      activePersonaId: 'persona-1',
+      internalUserId: 'internal-user-1',
+      now: FIXED_DATE,
+      enrichmentGates: {
+        ...ALL_ENABLED_GATES,
+        recentDaysDigestEnabled: false,
+      },
+    });
+
+    expect(dataSource.getRosterBlurbsByIds).toHaveBeenCalledWith(['sib-1']);
+    expect(dataSource.getContextEpoch).not.toHaveBeenCalled();
+    expect(dataSource.getRecentDaysDigest).not.toHaveBeenCalled();
+    expect(result.recentDaysDigest).toBeUndefined();
+    expect(result.status.characterBlurbs).toEqual({ status: 'included', count: 1 });
+    expect(result.status.recentDaysDigest).toEqual({ status: 'omitted', reason: 'gate-disabled' });
+  });
+
+  it('skips getRecentDaysDigest and reports not-allowlisted when personalitySlug is not in recentDaysDigestPersonalities or undefined', async () => {
+    const dataSource = createMockDataSource();
+    const notListed = await fetchVoiceEnrichments({
+      dataSource,
+      historyEntries: SIBLING_HISTORY,
+      personality: RESPONDING_PERSONALITY,
+      personalitySlug: 'orion',
+      activePersonaId: 'persona-1',
+      internalUserId: 'internal-user-1',
+      now: FIXED_DATE,
+      enrichmentGates: {
+        ...ALL_ENABLED_GATES,
+        recentDaysDigestPersonalities: ['lyra'],
+      },
+    });
+
+    expect(dataSource.getRecentDaysDigest).not.toHaveBeenCalled();
+    expect(notListed.recentDaysDigest).toBeUndefined();
+    expect(notListed.status.recentDaysDigest).toEqual({
+      status: 'omitted',
+      reason: 'not-allowlisted',
+    });
+
+    const undefinedSlug = await fetchVoiceEnrichments({
+      dataSource,
+      historyEntries: SIBLING_HISTORY,
+      personality: RESPONDING_PERSONALITY,
+      personalitySlug: undefined,
+      activePersonaId: 'persona-1',
+      internalUserId: 'internal-user-1',
+      now: FIXED_DATE,
+      enrichmentGates: ALL_ENABLED_GATES,
+    });
+    expect(dataSource.getRecentDaysDigest).not.toHaveBeenCalled();
+    expect(undefinedSlug.status.recentDaysDigest).toEqual({
+      status: 'omitted',
+      reason: 'not-allowlisted',
+    });
+  });
+
+  it('respects live getSystemSetting values by default when enrichmentGates and bypassGates are omitted', async () => {
+    const fakePrisma = {
+      adminSettings: {
+        findUnique: vi.fn().mockResolvedValue({
+          systemSettings: {
+            rosterBlurbEnabled: true,
+            recentDaysDigestEnabled: true,
+            recentDaysDigestPersonalities: ['lyra'],
+          },
+        }),
+      },
+    } as unknown as PrismaClient;
+    const settingsService = new SystemSettingsService(fakePrisma);
+    await settingsService.prime();
+    registerSystemSettings(settingsService);
+
+    const dataSource = createMockDataSource();
+    const allowed = await fetchVoiceEnrichments({
+      dataSource,
+      historyEntries: SIBLING_HISTORY,
+      personality: RESPONDING_PERSONALITY,
+      activePersonaId: 'persona-1',
+      internalUserId: 'internal-user-1',
+      now: FIXED_DATE,
+    });
+    expect(allowed.status).toEqual({
+      characterBlurbs: { status: 'included', count: 1 },
+      recentDaysDigest: { status: 'included', count: 1 },
+    });
+
+    // Unregistered fallback defaults have recentDaysDigestEnabled=false,
+    // rosterBlurbEnabled=false (registry fallbacks).
+    resetSystemSettingsRegistration();
+    const gatedDataSource = createMockDataSource();
+    const gated = await fetchVoiceEnrichments({
+      dataSource: gatedDataSource,
+      historyEntries: SIBLING_HISTORY,
+      personality: RESPONDING_PERSONALITY,
+      activePersonaId: 'persona-1',
+      internalUserId: 'internal-user-1',
+      now: FIXED_DATE,
+    });
+    expect(gatedDataSource.getRecentDaysDigest).not.toHaveBeenCalled();
+    expect(gated.status.recentDaysDigest).toEqual({ status: 'omitted', reason: 'gate-disabled' });
+  });
+
+  it('bypasses system-setting gates when bypassGates is true and marks status ungated', async () => {
+    const dataSource = createMockDataSource();
+    const result = await fetchVoiceEnrichments({
+      dataSource,
+      historyEntries: SIBLING_HISTORY,
+      personality: RESPONDING_PERSONALITY,
+      personalitySlug: 'unlisted-slug',
+      activePersonaId: 'persona-1',
+      internalUserId: 'internal-user-1',
+      now: FIXED_DATE,
+      enrichmentGates: {
+        rosterBlurbEnabled: false,
+        recentDaysDigestEnabled: false,
+        recentDaysDigestPersonalities: [],
+      },
+      bypassGates: true,
+    });
+
+    expect(dataSource.getRosterBlurbsByIds).toHaveBeenCalledWith(['sib-1']);
+    expect(dataSource.getRecentDaysDigest).toHaveBeenCalledWith('persona-1', 'resp-id');
+    expect(result.status).toEqual({
+      characterBlurbs: { status: 'included', count: 1 },
+      recentDaysDigest: { status: 'included', count: 1 },
+      ungated: true,
+    });
+  });
+
+  it('fails soft per field: blurbs rejection omits blurbs with fetch-failed while digest still populates', async () => {
+    const dataSource = createMockDataSource({
+      getRosterBlurbsByIds: vi.fn().mockRejectedValue(new Error('db timeout')),
+    });
+    const result = await fetchVoiceEnrichments({
+      dataSource,
+      historyEntries: SIBLING_HISTORY,
+      personality: RESPONDING_PERSONALITY,
+      personalitySlug: 'lyra',
+      activePersonaId: 'persona-1',
+      internalUserId: 'internal-user-1',
+      now: FIXED_DATE,
+      enrichmentGates: ALL_ENABLED_GATES,
+    });
+
+    expect(result.characterBlurbs).toBeUndefined();
+    expect(result.status.characterBlurbs).toEqual({ status: 'omitted', reason: 'fetch-failed' });
+    expect(result.recentDaysDigest).toBe(
+      'Over the last few days we sketched a rooftop greenhouse.'
+    );
+    expect(result.status.recentDaysDigest).toEqual({ status: 'included', count: 1 });
+  });
+
+  it('fails soft per field: digest rejection omits digest with fetch-failed while blurbs still populate', async () => {
+    const dataSource = createMockDataSource({
+      getRecentDaysDigest: vi.fn().mockRejectedValue(new Error('db timeout')),
+    });
+    const result = await fetchVoiceEnrichments({
+      dataSource,
+      historyEntries: SIBLING_HISTORY,
+      personality: RESPONDING_PERSONALITY,
+      personalitySlug: 'lyra',
+      activePersonaId: 'persona-1',
+      internalUserId: 'internal-user-1',
+      now: FIXED_DATE,
+      enrichmentGates: ALL_ENABLED_GATES,
+    });
+
+    expect(result.characterBlurbs).toEqual({ 'sib-1': 'Orion is an astronomer.' });
+    expect(result.status.characterBlurbs).toEqual({ status: 'included', count: 1 });
+    expect(result.recentDaysDigest).toBeUndefined();
+    expect(result.status.recentDaysDigest).toEqual({ status: 'omitted', reason: 'fetch-failed' });
+  });
+
   it('reports no-active-persona and skips digest lookup when activePersonaId is absent', async () => {
     const dataSource = createMockDataSource();
     const result = await fetchVoiceEnrichments({
@@ -318,6 +572,7 @@ describe('fetchVoiceEnrichments', () => {
       historyEntries: SIBLING_HISTORY,
       personality: RESPONDING_PERSONALITY,
       now: FIXED_DATE,
+      enrichmentGates: ALL_ENABLED_GATES,
     });
 
     expect(dataSource.getRecentDaysDigest).not.toHaveBeenCalled();
@@ -344,6 +599,7 @@ describe('fetchVoiceEnrichments', () => {
       activePersonaId: 'persona-1',
       internalUserId: 'internal-user-1',
       now: FIXED_DATE,
+      enrichmentGates: ALL_ENABLED_GATES,
     });
     expect(stale.recentDaysDigest).toBeUndefined();
     expect(stale.status.recentDaysDigest).toEqual({
@@ -362,6 +618,7 @@ describe('fetchVoiceEnrichments', () => {
       activePersonaId: 'persona-1',
       internalUserId: 'internal-user-1',
       now: FIXED_DATE,
+      enrichmentGates: ALL_ENABLED_GATES,
     });
     expect(mismatched.recentDaysDigest).toBeUndefined();
     expect(mismatched.status.recentDaysDigest).toEqual({
@@ -391,6 +648,7 @@ describe('fetchVoiceEnrichments', () => {
       activePersonaId: 'persona-1',
       internalUserId: 'internal-user-1',
       now: FIXED_DATE,
+      enrichmentGates: ALL_ENABLED_GATES,
     });
 
     expect(dataSource.getRosterBlurbsByIds).not.toHaveBeenCalled();
@@ -398,6 +656,25 @@ describe('fetchVoiceEnrichments', () => {
       characterBlurbs: { status: 'included', count: 0, reason: 'no-sibling-characters' },
       recentDaysDigest: { status: 'included', count: 0, reason: 'not-found' },
     });
+  });
+});
+
+describe('formatEnrichmentStatus', () => {
+  it('renders gate-disabled, not-allowlisted, fetch-failed, and ungated clearly', () => {
+    expect(
+      formatEnrichmentStatus({
+        characterBlurbs: { status: 'omitted', reason: 'gate-disabled' },
+        recentDaysDigest: { status: 'omitted', reason: 'not-allowlisted' },
+      })
+    ).toBe('characterBlurbs=omitted(gate-disabled), recentDaysDigest=omitted(not-allowlisted)');
+
+    expect(
+      formatEnrichmentStatus({
+        characterBlurbs: { status: 'omitted', reason: 'fetch-failed' },
+        recentDaysDigest: { status: 'included', count: 1 },
+        ungated: true,
+      })
+    ).toBe('characterBlurbs=omitted(fetch-failed), recentDaysDigest=included(1) [ungated]');
   });
 });
 

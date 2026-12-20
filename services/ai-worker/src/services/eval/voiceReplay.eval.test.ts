@@ -15,7 +15,10 @@
  * Knobs: VOICE_EVAL_ARMS=A,B,B2[,C] · VOICE_EVAL_DRY_RUN=1 (token/cost
  * projection, zero model calls) · VOICE_EVAL_TZ (context timezone, default
  * UTC) · VOICE_EVAL_MAX_TOKENS (per-generation cap, default 1024) ·
- * VOICE_EVAL_OMIT_ENRICHMENTS=1 (skip characterBlurbs + recentDaysDigest).
+ * VOICE_EVAL_OMIT_ENRICHMENTS=1 (skip characterBlurbs + recentDaysDigest) ·
+ * VOICE_EVAL_BYPASS_GATES=0 (enforce live ContextStep system-setting gates;
+ * defaults to ungated so offline voice evals exercise stored enrichments and
+ * record `enrichmentStatus.ungated: true`).
  *
  * Disclosed approximations (identical across arms, so the PAIRED comparison
  * is unaffected): no contextual_references reconstruction; no guild
@@ -63,6 +66,10 @@ const PROBES_PATH = join(WORK_DIR, 'probes.json');
 const DB_URL = process.env.EVAL_MEMORY_DATABASE_URL;
 const DRY_RUN = process.env.VOICE_EVAL_DRY_RUN === '1';
 const OMIT_ENRICHMENTS = process.env.VOICE_EVAL_OMIT_ENRICHMENTS === '1';
+// Voice eval runs ungated by default so stored enrichments are exercised across
+// all probe personalities; set VOICE_EVAL_BYPASS_GATES=0 to enforce live
+// ContextStep system-setting gates. Recorded in `enrichmentStatus.ungated`.
+const BYPASS_GATES = process.env.VOICE_EVAL_BYPASS_GATES !== '0';
 const TZ = process.env.VOICE_EVAL_TZ ?? 'UTC';
 const MAX_TOKENS = Number(process.env.VOICE_EVAL_MAX_TOKENS ?? 1024);
 const ARMS = (process.env.VOICE_EVAL_ARMS ?? 'A,B,B2')
@@ -186,7 +193,7 @@ describe.skipIf(!ready)('voice-consistency replay (REAL model spend)', () => {
     ).length;
     const digestOmitted = statuses.filter(s => s.recentDaysDigest.status === 'omitted').length;
     console.log(
-      `=== voice enrichments (${statuses.length} probes, omit=${String(OMIT_ENRICHMENTS)}): ` +
+      `=== voice enrichments (${statuses.length} probes, omit=${String(OMIT_ENRICHMENTS)}, bypassGates=${String(BYPASS_GATES)}): ` +
         `characterBlurbs=${blurbsWithData} populated / ${blurbsOmitted} omitted · ` +
         `recentDaysDigest=${digestWithData} populated / ${digestOmitted} omitted ===`
     );
@@ -205,6 +212,7 @@ describe.skipIf(!ready)('voice-consistency replay (REAL model spend)', () => {
             meta: {
               arms: ARMS,
               omitEnrichments: OMIT_ENRICHMENTS,
+              bypassGates: BYPASS_GATES,
               generatedAt: new Date().toISOString(),
             },
             judgeContext,
@@ -248,11 +256,12 @@ describe.skipIf(!ready)('voice-consistency replay (REAL model spend)', () => {
       dataSource,
       historyEntries: rawHistory,
       personality,
+      personalitySlug: probe.personality.slug,
       activePersonaId: probe.trigger.personaId,
       internalUserId: personaOwner.get(probe.trigger.personaId),
       now: new Date(probe.trigger.createdAt),
-      includeCharacterBlurbs: !OMIT_ENRICHMENTS,
-      includeRecentDaysDigest: !OMIT_ENRICHMENTS,
+      omitEnrichments: OMIT_ENRICHMENTS,
+      bypassGates: BYPASS_GATES,
     });
 
     const context: ConversationContext = {

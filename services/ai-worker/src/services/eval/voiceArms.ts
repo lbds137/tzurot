@@ -15,6 +15,8 @@
  * silently drift from production B.
  */
 
+import { getSystemSetting } from '@tzurot/common-types/services/SystemSettingsService';
+import { createLogger } from '@tzurot/common-types/utils/logger';
 import { PromptBuilder } from '../PromptBuilder.js';
 import { activeSpeakerPronouns } from '../ContentBudgetManager.js';
 import { PLATFORM_CONSTRAINTS, OUTPUT_CONSTRAINTS } from '../prompt/HardcodedConstraints.js';
@@ -34,15 +36,39 @@ import { legacyBuildSystemPrompt, legacyBuildHumanMessage } from './legacyPrompt
 export type ArmId = 'A' | 'B' | 'B2' | 'C';
 export const ARM_IDS: readonly ArmId[] = ['A', 'B', 'B2', 'C'] as const;
 
+const logger = createLogger('voiceArms');
+
+export type VoiceEnrichmentReason =
+  | 'omit-flag'
+  | 'disabled'
+  | 'gate-disabled'
+  | 'not-allowlisted'
+  | 'no-active-persona'
+  | 'fetch-failed'
+  | 'not-supplied'
+  | 'missing-raw-history'
+  | 'no-sibling-characters'
+  | 'not-found'
+  | 'gated-out'
+  | 'empty';
+
 export interface VoiceEnrichmentFieldStatus {
   status: 'included' | 'omitted';
   count?: number;
-  reason?: string;
+  reason?: VoiceEnrichmentReason;
 }
 
 export interface VoiceEnrichmentStatus {
   characterBlurbs: VoiceEnrichmentFieldStatus;
   recentDaysDigest: VoiceEnrichmentFieldStatus;
+  /** True when live ContextStep system-setting gates were explicitly bypassed. */
+  ungated?: boolean;
+}
+
+export interface VoiceEnrichmentGates {
+  rosterBlurbEnabled: boolean;
+  recentDaysDigestEnabled: boolean;
+  recentDaysDigestPersonalities: readonly string[];
 }
 
 export type VoiceEnrichmentDataSource = Pick<
@@ -53,12 +79,19 @@ export type VoiceEnrichmentDataSource = Pick<
 export interface FetchVoiceEnrichmentsOptions {
   dataSource: VoiceEnrichmentDataSource;
   historyEntries: StructuredHistoryEntry[];
-  personality: Pick<LoadedPersonality, 'id' | 'name' | 'slug'>;
+  personality: Pick<LoadedPersonality, 'id' | 'name'> & { slug?: string };
+  /** Explicit personality slug checked against `recentDaysDigestPersonalities` (defaults to `personality.slug`). */
+  personalitySlug?: string;
   activePersonaId?: string;
   internalUserId?: string;
   now: Date;
+  omitEnrichments?: boolean;
   includeCharacterBlurbs?: boolean;
   includeRecentDaysDigest?: boolean;
+  /** Explicit gate snapshot; when omitted and `bypassGates` is false, reads live system settings. */
+  enrichmentGates?: VoiceEnrichmentGates;
+  /** When true, skips ContextStep system-setting gates (default false). */
+  bypassGates?: boolean;
 }
 
 export interface FetchVoiceEnrichmentsResult {
@@ -67,12 +100,36 @@ export interface FetchVoiceEnrichmentsResult {
   status: VoiceEnrichmentStatus;
 }
 
-async function fetchCharacterBlurbsEnrichment(options: FetchVoiceEnrichmentsOptions): Promise<{
+function resolveEnrichmentGates(explicit?: VoiceEnrichmentGates): VoiceEnrichmentGates {
+  if (explicit !== undefined) {
+    return explicit;
+  }
+  return {
+    rosterBlurbEnabled: getSystemSetting('rosterBlurbEnabled') === true,
+    recentDaysDigestEnabled: getSystemSetting('recentDaysDigestEnabled') === true,
+    recentDaysDigestPersonalities: getSystemSetting('recentDaysDigestPersonalities'),
+  };
+}
+
+function resolvePersonalitySlug(options: FetchVoiceEnrichmentsOptions): string | undefined {
+  return 'personalitySlug' in options ? options.personalitySlug : options.personality.slug;
+}
+
+async function fetchCharacterBlurbsEnrichment(
+  options: FetchVoiceEnrichmentsOptions,
+  gates: VoiceEnrichmentGates | undefined
+): Promise<{
   characterBlurbs: Record<string, string> | undefined;
   status: VoiceEnrichmentFieldStatus;
 }> {
+  if (options.omitEnrichments === true) {
+    return { characterBlurbs: undefined, status: { status: 'omitted', reason: 'omit-flag' } };
+  }
   if (options.includeCharacterBlurbs === false) {
     return { characterBlurbs: undefined, status: { status: 'omitted', reason: 'disabled' } };
+  }
+  if (options.bypassGates !== true && gates?.rosterBlurbEnabled !== true) {
+    return { characterBlurbs: undefined, status: { status: 'omitted', reason: 'gate-disabled' } };
   }
   const characters = extractCharacterParticipants(
     options.historyEntries,
@@ -85,9 +142,17 @@ async function fetchCharacterBlurbsEnrichment(options: FetchVoiceEnrichmentsOpti
       status: { status: 'included', count: 0, reason: 'no-sibling-characters' },
     };
   }
-  const blurbsMap = await options.dataSource.getRosterBlurbsByIds(
-    characters.map(character => character.personalityId)
-  );
+  const ids = characters.map(character => character.personalityId);
+  let blurbsMap: Map<string, string>;
+  try {
+    blurbsMap = await options.dataSource.getRosterBlurbsByIds(ids);
+  } catch (err) {
+    logger.warn(
+      { err, rosterSize: ids.length },
+      'Voice enrichment roster-blurb fetch failed; omitting blurbs'
+    );
+    return { characterBlurbs: undefined, status: { status: 'omitted', reason: 'fetch-failed' } };
+  }
   const blurbs: Record<string, string> = {};
   for (const [id, text] of blurbsMap.entries()) {
     if (text.length > 0) {
@@ -102,10 +167,29 @@ async function fetchCharacterBlurbsEnrichment(options: FetchVoiceEnrichmentsOpti
 }
 
 async function fetchRecentDaysDigestEnrichment(
-  options: FetchVoiceEnrichmentsOptions
+  options: FetchVoiceEnrichmentsOptions,
+  gates: VoiceEnrichmentGates | undefined
 ): Promise<{ recentDaysDigest: string | undefined; status: VoiceEnrichmentFieldStatus }> {
+  if (options.omitEnrichments === true) {
+    return { recentDaysDigest: undefined, status: { status: 'omitted', reason: 'omit-flag' } };
+  }
   if (options.includeRecentDaysDigest === false) {
     return { recentDaysDigest: undefined, status: { status: 'omitted', reason: 'disabled' } };
+  }
+  if (options.bypassGates !== true) {
+    if (gates?.recentDaysDigestEnabled !== true) {
+      return {
+        recentDaysDigest: undefined,
+        status: { status: 'omitted', reason: 'gate-disabled' },
+      };
+    }
+    const slug = resolvePersonalitySlug(options);
+    if (slug === undefined || !gates.recentDaysDigestPersonalities.includes(slug)) {
+      return {
+        recentDaysDigest: undefined,
+        status: { status: 'omitted', reason: 'not-allowlisted' },
+      };
+    }
   }
   if (options.activePersonaId === undefined || options.activePersonaId.length === 0) {
     return {
@@ -113,42 +197,53 @@ async function fetchRecentDaysDigestEnrichment(
       status: { status: 'omitted', reason: 'no-active-persona' },
     };
   }
-  const currentEpoch =
-    options.internalUserId !== undefined
-      ? await options.dataSource.getContextEpoch(
-          options.internalUserId,
-          options.personality.id,
-          options.activePersonaId
-        )
-      : undefined;
-  const row = await options.dataSource.getRecentDaysDigest(
-    options.activePersonaId,
-    options.personality.id
-  );
-  const text = selectRenderableDigestText(row, {
-    now: options.now,
-    currentEpoch: currentEpoch ?? null,
-  });
-  if (text !== undefined) {
-    return { recentDaysDigest: text, status: { status: 'included', count: 1 } };
+  try {
+    const currentEpoch =
+      options.internalUserId !== undefined
+        ? await options.dataSource.getContextEpoch(
+            options.internalUserId,
+            options.personality.id,
+            options.activePersonaId
+          )
+        : undefined;
+    const row = await options.dataSource.getRecentDaysDigest(
+      options.activePersonaId,
+      options.personality.id
+    );
+    const text = selectRenderableDigestText(row, {
+      now: options.now,
+      currentEpoch: currentEpoch ?? null,
+    });
+    if (text !== undefined) {
+      return { recentDaysDigest: text, status: { status: 'included', count: 1 } };
+    }
+    return {
+      recentDaysDigest: undefined,
+      status: { status: 'included', count: 0, reason: row === null ? 'not-found' : 'gated-out' },
+    };
+  } catch (err) {
+    logger.warn(
+      { err, personalityId: options.personality.id },
+      'Voice enrichment recent-days digest fetch failed; omitting digest'
+    );
+    return { recentDaysDigest: undefined, status: { status: 'omitted', reason: 'fetch-failed' } };
   }
-  return {
-    recentDaysDigest: undefined,
-    status: { status: 'included', count: 0, reason: row === null ? 'not-found' : 'gated-out' },
-  };
 }
 
 /**
  * Fetch production-equivalent `characterBlurbs` and `recentDaysDigest`
  * enrichments for offline eval and prompt-rebuild runs, mirroring ContextStep's
- * data-source queries and render-gate logic.
+ * system-setting gates, data-source queries, render-gate logic, and per-field
+ * fail-soft semantics.
  */
 export async function fetchVoiceEnrichments(
   options: FetchVoiceEnrichmentsOptions
 ): Promise<FetchVoiceEnrichmentsResult> {
+  const gates =
+    options.bypassGates === true ? undefined : resolveEnrichmentGates(options.enrichmentGates);
   const [blurbsResult, digestResult] = await Promise.all([
-    fetchCharacterBlurbsEnrichment(options),
-    fetchRecentDaysDigestEnrichment(options),
+    fetchCharacterBlurbsEnrichment(options, gates),
+    fetchRecentDaysDigestEnrichment(options, gates),
   ]);
   return {
     characterBlurbs: blurbsResult.characterBlurbs,
@@ -156,8 +251,31 @@ export async function fetchVoiceEnrichments(
     status: {
       characterBlurbs: blurbsResult.status,
       recentDaysDigest: digestResult.status,
+      ...(options.bypassGates === true ? { ungated: true } : {}),
     },
   };
+}
+
+function formatFieldStatus(field: VoiceEnrichmentFieldStatus): string {
+  if (field.status === 'included') {
+    const count = field.count ?? 0;
+    return field.reason !== undefined
+      ? `included(${count}: ${field.reason})`
+      : `included(${count})`;
+  }
+  return field.reason !== undefined ? `omitted(${field.reason})` : 'omitted';
+}
+
+/**
+ * Format a `VoiceEnrichmentStatus` for human-readable summaries, surfacing
+ * `gate-disabled`, `not-allowlisted`, `fetch-failed`, `omit-flag`, and
+ * `ungated` explicitly.
+ */
+export function formatEnrichmentStatus(status: VoiceEnrichmentStatus): string {
+  const summary =
+    `characterBlurbs=${formatFieldStatus(status.characterBlurbs)}, ` +
+    `recentDaysDigest=${formatFieldStatus(status.recentDaysDigest)}`;
+  return status.ungated === true ? `${summary} [ungated]` : summary;
 }
 
 /**
