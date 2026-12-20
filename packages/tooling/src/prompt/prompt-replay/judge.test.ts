@@ -750,4 +750,82 @@ describe('judgeSummaries', () => {
       .map(line => (JSON.parse(line) as JudgeRow).key);
     expect(keys).toEqual(['0:0:variant:calm']);
   });
+
+  it('re-scoring over a truncated judgments.jsonl preserves intact rows and appends valid JSON lines', () => {
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const judge = vi.fn((): { resultText: string; model?: string } => ({
+      resultText: verdictText('A'),
+    }));
+    const question = 'Which stays in voice?';
+    const intactRow: JudgeRow = {
+      key: '0:0:variant:calm',
+      turnIdx: 0,
+      turnId: 'req-0',
+      xArm: 'base',
+      yArm: 'variant:calm',
+      xFirst: true,
+      winner: 'base',
+      questionHash: questionHash(question),
+      judgeModel: JUDGE_MODEL,
+    };
+    const judgmentsPath = join(workDir, 'judgments.jsonl');
+    writeFileSync(judgmentsPath, `${JSON.stringify(intactRow)}\n{"key":"1:0:variant:ca`);
+    chmodSync(judgmentsPath, 0o600);
+
+    const rowsByArm = new Map<string, Map<string, RunRow>>([
+      [
+        'base',
+        new Map([
+          ['0:0', runRow('0:base:0', 'BASE 0', 'base')],
+          ['1:0', runRow('1:base:0', 'BASE 1', 'base')],
+        ]),
+      ],
+      [
+        'variant:calm',
+        new Map([
+          ['0:0', runRow('0:variant:calm:0', 'CALM 0', 'variant:calm')],
+          ['1:0', runRow('1:variant:calm:0', 'CALM 1', 'variant:calm')],
+        ]),
+      ],
+    ]);
+    const sample: SampleFile = {
+      savedAt: '2026-01-01T00:00:00.000Z',
+      env: 'dev',
+      days: 1,
+      turns: [0, 1].map(idx => ({
+        id: `id-${idx}`,
+        requestId: `req-${idx}`,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        personalityId: null,
+        channelId: null,
+        guildId: null,
+        model: 'glm-5.3',
+        provider: 'zai-coding',
+        durationMs: 1000,
+        data: { assembledPrompt: { messages: MESSAGES } },
+      })),
+    };
+
+    const { judge: summary } = judgeSummaries({
+      runDir: workDir,
+      arms: ['base', 'variant:calm'],
+      rowsByArm,
+      sample,
+      judgeQuestion: question,
+      judgeModel: JUDGE_MODEL,
+      seed: 0,
+      judgeFn: judge,
+    });
+
+    expect(judge).toHaveBeenCalledTimes(1);
+    const rawLines = readFileSync(judgmentsPath, 'utf-8').split('\n').filter(Boolean);
+    expect(rawLines).toHaveLength(2);
+    const parsed = rawLines.map(line => JSON.parse(line) as JudgeRow);
+    expect(parsed[0]).toEqual(intactRow);
+    expect(parsed[1]?.key).toBe('1:0:variant:calm');
+    expect((summary.wins['base'] ?? 0) + (summary.wins['variant:calm'] ?? 0) + summary.ties).toBe(
+      2
+    );
+  });
 });

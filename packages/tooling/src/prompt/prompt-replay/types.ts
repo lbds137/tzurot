@@ -1,8 +1,8 @@
 /**
- * Shared types for the `prompt:replay` command family (TASK-1772 slice 1):
- * replay saved diagnostic-log turns EXACTLY as logged (messages from the
- * stored payload, not rebuilt), apply file-driven variants, run base+variants
- * on the z.ai plan endpoint, score with pattern counts + a blind
+ * Shared types for the `prompt:replay` command family (TASK-1772):
+ * replay saved diagnostic-log turns EXACTLY as logged (`save`) or rebuilt from
+ * dev DB history / git refs (`rebuild`), apply file-driven variants, run
+ * base+variants on the z.ai plan endpoint, score with pattern counts + a blind
  * order-swapped judge. No deploy, no database write.
  *
  * The saved sample carries conversation-derived payloads and lives ONLY under
@@ -43,6 +43,15 @@ export interface ReplayMeta {
   personalityName?: string;
 }
 
+/** Metadata attached by `prompt:replay rebuild` (absent on exact `save` samples). */
+export interface RebuildMeta {
+  source: 'sample' | 'history';
+  ref: string;
+  realMessagesEnabled: boolean;
+  embeddingsUsed: boolean;
+  enrichments?: Record<string, unknown>;
+}
+
 /** The parts of a stored diagnostic payload the family reads. */
 export interface SavedTurnData {
   assembledPrompt?: {
@@ -52,6 +61,7 @@ export interface SavedTurnData {
   };
   llmConfig?: ReplayLlmConfig;
   meta?: ReplayMeta;
+  rebuildMeta?: RebuildMeta;
   [key: string]: unknown;
 }
 

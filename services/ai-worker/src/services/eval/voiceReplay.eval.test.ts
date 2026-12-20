@@ -14,12 +14,18 @@
  *
  * Knobs: VOICE_EVAL_ARMS=A,B,B2[,C] · VOICE_EVAL_DRY_RUN=1 (token/cost
  * projection, zero model calls) · VOICE_EVAL_TZ (context timezone, default
- * UTC) · VOICE_EVAL_MAX_TOKENS (per-generation cap, default 1024).
+ * UTC) · VOICE_EVAL_MAX_TOKENS (per-generation cap, default 1024) ·
+ * VOICE_EVAL_OMIT_ENRICHMENTS=1 (skip characterBlurbs + recentDaysDigest).
  *
  * Disclosed approximations (identical across arms, so the PAIRED comparison
  * is unaffected): no contextual_references reconstruction; no guild
  * environment block; fixed 30k-token history budget instead of the dynamic
  * prod budget; one retrieval pass with a simple 3-turn fold.
+ * Enrichments (`characterBlurbs` and `recentDaysDigest`) are fetched via
+ * `PrismaContextDataSource` + `fetchVoiceEnrichments` unless
+ * `VOICE_EVAL_OMIT_ENRICHMENTS=1` (note: dev DB sync excludes
+ * `persona_personality_digests` and `user_persona_history_configs.last_context_reset`,
+ * so digest presence and epochs are env-local to dev).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -38,17 +44,25 @@ import { FactStore } from '../extraction/FactStore.js';
 import { FactRetriever } from '../FactRetriever.js';
 import { PromptBuilder } from '../PromptBuilder.js';
 import { ContextWindowManager } from '../context/ContextWindowManager.js';
+import { PrismaContextDataSource } from '../context/PrismaContextDataSource.js';
 import { createChatModel } from '../ModelFactory.js';
 import { validateAIProvider } from '../../utils/providerValidation.js';
 import type { StructuredHistoryEntry } from '../../jobs/utils/conversationTypes.js';
 import type { ConversationContext, ParticipantInfo } from '../ConversationalRAGTypes.js';
-import { buildArmMessages, type ArmId, type ProbeInputs } from './voiceArms.js';
+import {
+  buildArmMessages,
+  fetchVoiceEnrichments,
+  type ArmId,
+  type ProbeInputs,
+  type VoiceEnrichmentStatus,
+} from './voiceArms.js';
 import { buildPersonaCard } from './voiceJudgePrompt.js';
 
 const WORK_DIR = 'reports/voice-consistency';
 const PROBES_PATH = join(WORK_DIR, 'probes.json');
 const DB_URL = process.env.EVAL_MEMORY_DATABASE_URL;
 const DRY_RUN = process.env.VOICE_EVAL_DRY_RUN === '1';
+const OMIT_ENRICHMENTS = process.env.VOICE_EVAL_OMIT_ENRICHMENTS === '1';
 const TZ = process.env.VOICE_EVAL_TZ ?? 'UTC';
 const MAX_TOKENS = Number(process.env.VOICE_EVAL_MAX_TOKENS ?? 1024);
 const ARMS = (process.env.VOICE_EVAL_ARMS ?? 'A,B,B2')
@@ -104,12 +118,14 @@ interface ProbeJudgeContext {
   recentTurns: { speaker: string; text: string }[];
   triggerText: string;
   referenceReply: string;
+  enrichmentStatus: VoiceEnrichmentStatus;
 }
 
 const ready = DB_URL !== undefined && DB_URL.length > 0 && existsSync(PROBES_PATH);
 
 describe.skipIf(!ready)('voice-consistency replay (REAL model spend)', () => {
   let prisma: PrismaClient;
+  let dataSource: PrismaContextDataSource;
   let personalityService: PersonalityService;
   let adapter: PgvectorMemoryAdapter;
   let factRetriever: FactRetriever;
@@ -118,6 +134,7 @@ describe.skipIf(!ready)('voice-consistency replay (REAL model spend)', () => {
   const probes: VoiceProbe[] = [];
   const personalities = new Map<string, LoadedPersonality>();
   const personaAbout = new Map<string, string>();
+  const personaOwner = new Map<string, string | undefined>();
   const responses: GeneratedResponse[] = [];
   const judgeContext: Record<string, ProbeJudgeContext> = {};
   let projectedInputTokens = 0;
@@ -129,6 +146,7 @@ describe.skipIf(!ready)('voice-consistency replay (REAL model spend)', () => {
     prisma = new PrismaClientClass({
       adapter: new PrismaPg({ connectionString: DB_URL }),
     }) as PrismaClient;
+    dataSource = new PrismaContextDataSource(prisma);
     personalityService = new PersonalityService(prisma);
     const embeddings = new LocalEmbeddingService();
     const initialized = await embeddings.initialize();
@@ -148,15 +166,31 @@ describe.skipIf(!ready)('voice-consistency replay (REAL model spend)', () => {
         personalities.set(probe.personality.id, loaded);
       }
       if (!personaAbout.has(probe.trigger.personaId)) {
-        const rows = await prisma.$queryRaw<{ content: string }[]>`
-          SELECT content FROM personas WHERE id = ${probe.trigger.personaId}::uuid
+        const rows = await prisma.$queryRaw<{ content: string; owner_id: string }[]>`
+          SELECT content, owner_id FROM personas WHERE id = ${probe.trigger.personaId}::uuid
         `;
         personaAbout.set(probe.trigger.personaId, rows[0]?.content ?? '');
+        personaOwner.set(probe.trigger.personaId, rows[0]?.owner_id);
       }
     }
   }, 900_000);
 
   afterAll(async () => {
+    const statuses = Object.values(judgeContext).map(entry => entry.enrichmentStatus);
+    const blurbsWithData = statuses.filter(
+      s => s.characterBlurbs.status === 'included' && (s.characterBlurbs.count ?? 0) > 0
+    ).length;
+    const blurbsOmitted = statuses.filter(s => s.characterBlurbs.status === 'omitted').length;
+    const digestWithData = statuses.filter(
+      s => s.recentDaysDigest.status === 'included' && (s.recentDaysDigest.count ?? 0) > 0
+    ).length;
+    const digestOmitted = statuses.filter(s => s.recentDaysDigest.status === 'omitted').length;
+    console.log(
+      `=== voice enrichments (${statuses.length} probes, omit=${String(OMIT_ENRICHMENTS)}): ` +
+        `characterBlurbs=${blurbsWithData} populated / ${blurbsOmitted} omitted · ` +
+        `recentDaysDigest=${digestWithData} populated / ${digestOmitted} omitted ===`
+    );
+
     if (DRY_RUN) {
       console.log(
         `\n=== DRY RUN: ${probes.length} probes × arms [${ARMS.join(',')}] ≈ ` +
@@ -166,7 +200,19 @@ describe.skipIf(!ready)('voice-consistency replay (REAL model spend)', () => {
       mkdirSync(WORK_DIR, { recursive: true });
       writeFileSync(
         join(WORK_DIR, 'responses.json'),
-        `${JSON.stringify({ meta: { arms: ARMS, generatedAt: new Date().toISOString() }, judgeContext, responses }, null, 2)}\n`
+        `${JSON.stringify(
+          {
+            meta: {
+              arms: ARMS,
+              omitEnrichments: OMIT_ENRICHMENTS,
+              generatedAt: new Date().toISOString(),
+            },
+            judgeContext,
+            responses,
+          },
+          null,
+          2
+        )}\n`
       );
       console.log(
         `\n=== voice replay: ${responses.length} generations → ${WORK_DIR}/responses.json ===`
@@ -176,7 +222,9 @@ describe.skipIf(!ready)('voice-consistency replay (REAL model spend)', () => {
   }, 120_000);
 
   /** Freeze one probe's input bundle (clock pinned to the probe instant). */
-  async function buildProbeInputs(probe: VoiceProbe): Promise<ProbeInputs> {
+  async function buildProbeInputs(
+    probe: VoiceProbe
+  ): Promise<{ inputs: ProbeInputs; enrichmentStatus: VoiceEnrichmentStatus }> {
     const personality = personalities.get(probe.personality.id);
     if (personality === undefined) {
       throw new Error(`Personality missing for probe ${probe.probeId}`);
@@ -196,12 +244,26 @@ describe.skipIf(!ready)('voice-consistency replay (REAL model spend)', () => {
       personalityName: entry.personalityName,
     }));
 
+    const enrichments = await fetchVoiceEnrichments({
+      dataSource,
+      historyEntries: rawHistory,
+      personality,
+      activePersonaId: probe.trigger.personaId,
+      internalUserId: personaOwner.get(probe.trigger.personaId),
+      now: new Date(probe.trigger.createdAt),
+      includeCharacterBlurbs: !OMIT_ENRICHMENTS,
+      includeRecentDaysDigest: !OMIT_ENRICHMENTS,
+    });
+
     const context: ConversationContext = {
       userId: 'voice-eval',
       channelId: probe.channelId,
       activePersonaName: probe.trigger.personaName,
       activePersonaId: probe.trigger.personaId,
       userTimezone: TZ,
+      rawConversationHistory: rawHistory,
+      characterBlurbs: enrichments.characterBlurbs,
+      recentDaysDigest: enrichments.recentDaysDigest,
     };
     const participantPersonas = new Map<string, ParticipantInfo>([
       [
@@ -245,14 +307,17 @@ describe.skipIf(!ready)('voice-consistency replay (REAL model spend)', () => {
     );
 
     return {
-      personality,
-      context,
-      participantPersonas,
-      serializedHistory,
-      relevantMemories,
-      facts: facts.map(fact => ({ statement: fact.statement })),
-      referencedMessagesFormatted: undefined,
-      userMessage: probe.trigger.content,
+      inputs: {
+        personality,
+        context,
+        participantPersonas,
+        serializedHistory,
+        relevantMemories,
+        facts: facts.map(fact => ({ statement: fact.statement })),
+        referencedMessagesFormatted: undefined,
+        userMessage: probe.trigger.content,
+      },
+      enrichmentStatus: enrichments.status,
     };
   }
 
@@ -265,7 +330,7 @@ describe.skipIf(!ready)('voice-consistency replay (REAL model spend)', () => {
         // Retrieval + history serialization run under REAL timers (DB/embedding
         // awaits can hang on internal setTimeouts under fake ones; chat-log
         // timestamps are absolute-only, so they don't read the clock).
-        const inputs = await buildProbeInputs(probe);
+        const { inputs, enrichmentStatus } = await buildProbeInputs(probe);
 
         // Pin the clock ONLY for the synchronous arm builds — both assemblies
         // read new Date() for the <context> datetime and the memory-timestamp
@@ -291,6 +356,7 @@ describe.skipIf(!ready)('voice-consistency replay (REAL model spend)', () => {
           })),
           triggerText: probe.trigger.content,
           referenceReply: probe.referenceReply.content,
+          enrichmentStatus,
         };
 
         for (const [arm, messages] of armMessages) {

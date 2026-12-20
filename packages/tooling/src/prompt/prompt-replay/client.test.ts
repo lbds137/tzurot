@@ -161,7 +161,7 @@ describe('createZaiClient — the injected fetch seam', () => {
     expect(typeof result.ms).toBe('number');
   });
 
-  it('an aborted/timed-out call surfaces the error name and the elapsed ms on the same clock', async () => {
+  it('an aborted/timed-out call surfaces name: message and the elapsed ms on the same clock', async () => {
     const abort = new Error('This operation was aborted');
     abort.name = 'AbortError';
     const { fn } = captureFetch(abort);
@@ -169,6 +169,52 @@ describe('createZaiClient — the injected fetch seam', () => {
     const result = await client.call({ model: 'm' }, MESSAGES);
     // The catch path records ms exactly like the success path — a timed-out
     // call's latency is as real as a completed one's.
-    expect(result).toEqual({ ok: false, error: 'AbortError', ms: expect.any(Number) });
+    expect(result).toEqual({
+      ok: false,
+      error: 'AbortError: This operation was aborted',
+      ms: expect.any(Number),
+    });
+  });
+
+  it('an Error with an empty message surfaces the bare error name', async () => {
+    const { fn } = captureFetch(new TypeError(''));
+    const client = createZaiClient('test-key', fn);
+    const result = await client.call({ model: 'm' }, MESSAGES);
+    expect(result).toEqual({ ok: false, error: 'TypeError', ms: expect.any(Number) });
+  });
+
+  it('redacts the apiKey if a thrown error message echoes it', async () => {
+    const secret = 'zai-secret-token-98765';
+    const { fn } = captureFetch(
+      new Error(`request failed with Bearer ${secret} and retry key ${secret}`)
+    );
+    const client = createZaiClient(secret, fn);
+    const result = await client.call({ model: 'm' }, MESSAGES);
+    expect(result.ok).toBe(false);
+    expect(result.error).not.toContain(secret);
+    expect(result.error).toBe(
+      'Error: request failed with Bearer [REDACTED] and retry key [REDACTED]'
+    );
+  });
+
+  it('collapses multiline thrown error messages to one line and caps message length at 200 chars', async () => {
+    const longMsg = `first line\n   second\tline  ${'x'.repeat(250)}`;
+    const { fn } = captureFetch(new Error(longMsg));
+    const client = createZaiClient('test-key', fn);
+    const result = await client.call({ model: 'm' }, MESSAGES);
+    expect(result.ok).toBe(false);
+    expect(result.error).not.toContain('\n');
+    expect(result.error?.startsWith('Error: first line second line ')).toBe(true);
+    const messagePart = (result.error ?? '').slice('Error: '.length);
+    expect(messagePart.length).toBe(200);
+  });
+
+  it('a non-Error throw surfaces "unknown"', async () => {
+    const fn = vi.fn(async () => {
+      throw 'network string failure';
+    }) as unknown as typeof fetch;
+    const client = createZaiClient('test-key', fn);
+    const result = await client.call({ model: 'm' }, MESSAGES);
+    expect(result).toEqual({ ok: false, error: 'unknown', ms: expect.any(Number) });
   });
 });

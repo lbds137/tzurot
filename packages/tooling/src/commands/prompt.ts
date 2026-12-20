@@ -2,7 +2,7 @@
  * Prompt Commands
  *
  * Prompt-assembly measurement tooling (the caching epic's harnesses) plus
- * `prompt:replay` (TASK-1772 slice 1).
+ * `prompt:replay` (TASK-1772).
  */
 
 import type { CAC } from 'cac';
@@ -84,6 +84,8 @@ interface ReplayOptions {
   limit?: string | number;
   judgeBaseFloor?: boolean;
   seed?: string | number;
+  omitEnrichments?: boolean;
+  skipEmbeddings?: boolean;
 }
 
 function requireOwner(): string {
@@ -102,16 +104,44 @@ function registerPromptReplay(cli: CAC): void {
   cli
     .command(
       'prompt:replay <action>',
-      'Replay saved diagnostic-log turns EXACTLY as logged (messages from the stored payload): save | run | score. Dev DB, no deploy, no database write.'
+      'Replay saved diagnostic-log turns or rebuilt prompts: save | rebuild | run | score. Dev/local DB, no deploy, no database write.'
     )
-    .option('--env <env>', 'save: environment to mine (local, dev)', { default: 'dev' })
-    .option('--owner <discordId>', 'save: REQUIRED operator Discord id — only their turns mine')
-    .option('--days <n>', 'save: look-back window in days (default 7 — the retention window)')
+    .option('--env <env>', 'save/rebuild: environment to target (local, dev)', { default: 'dev' })
+    .option(
+      '--owner <discordId>',
+      'save/rebuild: REQUIRED operator Discord id — only their turns mine/rebuild'
+    )
+    .option(
+      '--days <n>',
+      'save/rebuild: look-back window in days (save default 7; rebuild history default 30)'
+    )
     .option(
       '--out <file>',
-      'save: output path under reports/ (default reports/prompt-replay/sample-<date>.json)'
+      'save/rebuild: output path under reports/ (default reports/prompt-replay/{sample|rebuilt}-<date>.json)'
     )
-    .option('--sample <file>', 'run/score: sample JSON path (written by prompt:replay save)')
+    .option('--from-sample <file>', 'rebuild: rebuild turns from an exact sample JSON + run parity')
+    .option(
+      '--ref <gitRef>',
+      'rebuild: assemble prompts using PromptBuilder from another git commit/ref'
+    )
+    .option(
+      '--real-messages <mode>',
+      'rebuild: message layout mode (auto | true | false; default auto)'
+    )
+    .option('--omit-enrichments', 'rebuild: omit characterBlurbs and recentDaysDigest enrichments')
+    .option(
+      '--skip-embeddings',
+      'rebuild: skip LocalEmbeddingService / pgvector memory+fact retrieval'
+    )
+    .option(
+      '--personalities <slugs>',
+      'rebuild: comma-separated personality slugs filter (history mode)'
+    )
+    .option('--parity-out <file>', 'rebuild: write exact-vs-rebuilt parity JSON under reports/')
+    .option(
+      '--sample <file>',
+      'run/score: sample JSON path (written by prompt:replay save/rebuild)'
+    )
     .option(
       '--variants <file>',
       'run: variants JSON (omitted = doubled base only, a noise-floor run)'
@@ -121,7 +151,7 @@ function registerPromptReplay(cli: CAC): void {
     .option('--interleave', 'run: (rep, turn) outermost ordering so serving drift hits arms alike')
     .option('--dry-run', 'run: print call count + token estimates per arm, ZERO model calls')
     .option('--resume', 'run: continue a run dir, skipping (turn, arm, rep) keys already output')
-    .option('--limit <n>', 'run: replay only the first N turns')
+    .option('--limit <n>', 'rebuild/run: cap to the first N turns')
     .option(
       '--label <name>',
       'run/score: run-dir label (run default: a timestamp; score: REQUIRED)'
@@ -136,6 +166,9 @@ function registerPromptReplay(cli: CAC): void {
     .option('--seed <n>', 'score: PRNG seed for the blind A/B order (default 0)')
     .example('ops prompt:replay save --env dev --owner <discordId>')
     .example(
+      'ops prompt:replay rebuild --env dev --owner <discordId> --from-sample reports/prompt-replay/sample.json'
+    )
+    .example(
       'ops prompt:replay run --sample reports/prompt-replay/sample-2026-12-18.json --variants variants.json --label v1'
     )
     .example(
@@ -144,6 +177,10 @@ function registerPromptReplay(cli: CAC): void {
     .action(async (action: string, options: ReplayOptions) => {
       if (action === 'save') {
         await runSave(options);
+        return;
+      }
+      if (action === 'rebuild') {
+        await runRebuild(options);
         return;
       }
       if (action === 'run') {
@@ -155,7 +192,7 @@ function registerPromptReplay(cli: CAC): void {
         return;
       }
       throw new UsageError(
-        `Unknown prompt:replay action "${action}" — expected save | run | score.`
+        `Unknown prompt:replay action "${action}" — expected save | rebuild | run | score.`
       );
     });
 }
@@ -174,6 +211,47 @@ async function runSave(options: ReplayOptions): Promise<void> {
     ownerDiscordId: requireOwner(),
     days: parseIntFlag(options.days, '--days', { min: 1 }) ?? 7,
     outPath: rawOptionValue(process.argv, '--out'),
+  });
+}
+
+async function runRebuild(options: ReplayOptions): Promise<void> {
+  if (options.env !== 'local' && options.env !== 'dev') {
+    throw new UsageError(
+      `prompt:replay rebuild refuses --env ${String(options.env)} — rebuilding targets local|dev only; ` +
+        'prod access is forbidden.'
+    );
+  }
+  validateEnvironment(options.env);
+  const realMessagesRaw = rawOptionValue(process.argv, '--real-messages');
+  if (
+    realMessagesRaw !== undefined &&
+    realMessagesRaw !== 'auto' &&
+    realMessagesRaw !== 'true' &&
+    realMessagesRaw !== 'false'
+  ) {
+    throw new UsageError(`--real-messages must be auto | true | false, got: "${realMessagesRaw}"`);
+  }
+  const personalitiesRaw = rawOptionValue(process.argv, '--personalities');
+  const { rebuildReplaySample } = await import('../prompt/prompt-replay/rebuild.js');
+  await rebuildReplaySample({
+    env: options.env,
+    ownerDiscordId: requireOwner(),
+    fromSamplePath: rawOptionValue(process.argv, '--from-sample'),
+    days: parseIntFlag(options.days, '--days', { min: 1 }),
+    personalities:
+      personalitiesRaw === undefined
+        ? undefined
+        : personalitiesRaw
+            .split(',')
+            .map(slug => slug.trim())
+            .filter(slug => slug.length > 0),
+    limit: parseIntFlag(options.limit, '--limit', { min: 1 }),
+    realMessages: realMessagesRaw,
+    omitEnrichments: options.omitEnrichments === true,
+    skipEmbeddings: options.skipEmbeddings === true,
+    ref: rawOptionValue(process.argv, '--ref'),
+    outPath: rawOptionValue(process.argv, '--out'),
+    parityOutPath: rawOptionValue(process.argv, '--parity-out'),
   });
 }
 

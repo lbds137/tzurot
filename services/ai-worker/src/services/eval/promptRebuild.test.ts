@@ -1,0 +1,261 @@
+import { resolve } from 'node:path';
+import { describe, it, expect } from 'vitest';
+
+import { createMockPersonality } from '../../test/mocks/fixtures/personality.js';
+import type { StructuredHistoryEntry } from '../../jobs/utils/conversationTypes.js';
+import type { ConversationContext, ParticipantInfo } from '../ConversationalRAGTypes.js';
+import {
+  defaultPromptAssemblyModules,
+  inferRealMessagesMode,
+  loadPromptAssemblyModulesFromRoot,
+  rebuildTurnPrompt,
+  withPinnedDate,
+  type RebuildTurnInput,
+} from './promptRebuild.js';
+
+const TURN_DATE = new Date('2026-07-15T14:30:00.000Z');
+
+function makeRebuildInput(overrides?: Partial<RebuildTurnInput>): RebuildTurnInput {
+  const rawHistory: StructuredHistoryEntry[] = [
+    {
+      id: 'h-1',
+      role: 'user',
+      content: 'Did we settle on the garden layout?',
+      createdAt: '2026-07-15T14:20:00.000Z',
+      personaId: 'persona-1',
+      personaName: 'Vee',
+    },
+    {
+      id: 'h-2',
+      role: 'assistant',
+      content: 'Mostly — rosemary by the railing.',
+      createdAt: '2026-07-15T14:22:00.000Z',
+      personalityId: 'resp-1',
+      personalityName: 'Test Personality',
+    },
+    {
+      id: 'h-3',
+      role: 'assistant',
+      content: 'I brought heirloom basil seeds too.',
+      createdAt: '2026-07-15T14:25:00.000Z',
+      personalityId: 'sibling-1',
+      personalityName: 'Orion',
+    },
+  ];
+
+  const context: ConversationContext = {
+    userId: 'user-1',
+    channelId: 'chan-1',
+    activePersonaId: 'persona-1',
+    activePersonaName: 'Vee',
+    userTimezone: 'UTC',
+    rawConversationHistory: rawHistory,
+    characterBlurbs: {
+      'sibling-1': 'An attentive botanist who tracks every cultivar.',
+    },
+    recentDaysDigest: 'Over the last two days Vee and Test Personality sketched the rooftop plan.',
+  };
+
+  const participantPersonas = new Map<string, ParticipantInfo>([
+    [
+      'persona-1',
+      {
+        personaId: 'persona-1',
+        personaName: 'Vee',
+        pronouns: 'she/her',
+        content: 'A curious engineer.',
+        isActive: true,
+      },
+    ],
+  ]);
+
+  return {
+    personality: createMockPersonality({
+      id: 'resp-1',
+      name: 'Test Personality',
+      systemPrompt: '<rules>Stay wry with {user}.</rules>',
+    }),
+    context,
+    participantPersonas,
+    rawHistory,
+    relevantMemories: [
+      {
+        pageContent: 'Vee sketched a rooftop greenhouse.',
+        metadata: { createdAt: '2026-07-10T10:00:00.000Z' },
+      },
+    ],
+    facts: [{ statement: '{user} keeps bees.' }],
+    userMessage: 'Should we start with the basil or the rosemary?',
+    createdAt: TURN_DATE,
+    realMessagesEnabled: false,
+    ...overrides,
+  };
+}
+
+describe('withPinnedDate', () => {
+  it('pins new Date(), Date(), and Date.now() while forwarding parameterized constructors and static helpers', () => {
+    const fixed = new Date('2025-03-04T05:06:07.000Z');
+    const RealDate = globalThis.Date;
+
+    const observed = withPinnedDate(fixed, () => {
+      const noArg = new Date();
+      const fromMs = new Date(0);
+      const fromParts = new Date(2024, 0, 2);
+      const nowMs = Date.now();
+      const fnStr = Date();
+      const utcMs = Date.UTC(2025, 2, 4, 5, 6, 7);
+      const parsedMs = Date.parse('2025-03-04T05:06:07.000Z');
+      return {
+        isInstance: noArg instanceof RealDate,
+        noArgIso: noArg.toISOString(),
+        fromMsIso: fromMs.toISOString(),
+        fromPartsYear: fromParts.getFullYear(),
+        nowMs,
+        fnStr,
+        utcMs,
+        parsedMs,
+      };
+    });
+
+    expect(globalThis.Date).toBe(RealDate);
+    expect(observed.isInstance).toBe(true);
+    expect(observed.noArgIso).toBe('2025-03-04T05:06:07.000Z');
+    expect(observed.fromMsIso).toBe('1970-01-01T00:00:00.000Z');
+    expect(observed.fromPartsYear).toBe(2024);
+    expect(observed.nowMs).toBe(fixed.getTime());
+    expect(observed.fnStr).toBe(fixed.toString());
+    expect(observed.utcMs).toBe(fixed.getTime());
+    expect(observed.parsedMs).toBe(fixed.getTime());
+  });
+
+  it('always restores globalThis.Date even when fn throws', () => {
+    const RealDate = globalThis.Date;
+    expect(() =>
+      withPinnedDate(TURN_DATE, () => {
+        throw new Error('boom');
+      })
+    ).toThrow('boom');
+    expect(globalThis.Date).toBe(RealDate);
+  });
+});
+
+describe('inferRealMessagesMode', () => {
+  it('returns true when exactMessages has more than 2 messages', () => {
+    expect(
+      inferRealMessagesMode([
+        { role: 'system', content: 'sys' },
+        { role: 'user', content: 'hi' },
+        { role: 'assistant', content: 'hey' },
+        { role: 'user', content: 'now' },
+      ])
+    ).toBe(true);
+  });
+
+  it('returns false when exactMessages has 2 messages and system includes <chat_log>', () => {
+    expect(
+      inferRealMessagesMode(
+        [
+          { role: 'system', content: 'prefix <chat_log>...</chat_log>' },
+          { role: 'user', content: 'now' },
+        ],
+        true
+      )
+    ).toBe(false);
+  });
+
+  it('falls back to settingDefault (or false) when exactMessages is absent or ambiguous', () => {
+    expect(inferRealMessagesMode(undefined, true)).toBe(true);
+    expect(inferRealMessagesMode(undefined, false)).toBe(false);
+    expect(inferRealMessagesMode(undefined)).toBe(false);
+    expect(
+      inferRealMessagesMode(
+        [
+          { role: 'system', content: 'no chat log' },
+          { role: 'user', content: 'now' },
+        ],
+        true
+      )
+    ).toBe(true);
+  });
+});
+
+describe('rebuildTurnPrompt', () => {
+  it('rebuilds legacy 2-message mode with <chat_log>, enrichments, pinned datetime, and accurate section offsets', () => {
+    const result = rebuildTurnPrompt(makeRebuildInput({ realMessagesEnabled: false }));
+
+    expect(result.realMessagesEnabled).toBe(false);
+    expect(result.messages).toHaveLength(2);
+    expect(result.messages.map(m => m.role)).toEqual(['system', 'user']);
+
+    const system = result.messages[0].content;
+    const human = result.messages[1].content;
+
+    expect(system).toContain('<chat_log>');
+    expect(system).toContain('Did we settle on the garden layout?');
+    expect(system).toContain('<about source="generated_summary">');
+    expect(system).toContain('An attentive botanist who tracks every cultivar.');
+    expect(human).toContain('<recent_days usage="continuity_do_not_recite">');
+    expect(human).toContain('sketched the rooftop plan');
+    expect(human).toContain('July 15, 2026');
+    expect(human).toContain('Should we start with the basil or the rosemary?');
+    expect(result.totalTokenEstimate).toBeGreaterThan(0);
+
+    // Every section offset/chars slice must fall cleanly inside system message.
+    const chatLogSection = result.systemPromptSections.find(s => s.id === 'chat_log');
+    expect(chatLogSection).toBeDefined();
+    expect(
+      system.slice(chatLogSection!.offset, chatLogSection!.offset + chatLogSection!.chars)
+    ).toContain('<chat_log>');
+    expect(result.enrichmentStatus).toEqual({
+      characterBlurbs: { status: 'included', count: 1 },
+      recentDaysDigest: { status: 'included', count: 1 },
+    });
+  });
+
+  it('rebuilds real-message mode with multi-message history, empty <chat_log>, and optional cross-channel message', () => {
+    const result = rebuildTurnPrompt(
+      makeRebuildInput({
+        realMessagesEnabled: true,
+        crossChannelXml: '<prior_conversations><channel>other</channel></prior_conversations>',
+      })
+    );
+
+    expect(result.realMessagesEnabled).toBe(true);
+    expect(result.messages.length).toBeGreaterThan(2);
+    expect(result.messages[0].role).toBe('system');
+    expect(result.messages[0].content).not.toContain('<chat_log>');
+    expect(result.messages[1].role).toBe('user');
+    expect(result.messages[1].content).toContain('<prior_conversations>');
+    expect(result.messages.some(m => m.role === 'assistant')).toBe(true);
+    expect(result.messages.at(-1)?.role).toBe('user');
+    expect(result.messages.at(-1)?.content).toContain(
+      'Should we start with the basil or the rosemary?'
+    );
+    expect(result.systemPromptSections.some(s => s.id === 'chat_log')).toBe(false);
+  });
+
+  it('populates rawConversationHistory from rawHistory when omitted on context so characterBlurbs still render', () => {
+    const input = makeRebuildInput();
+    delete input.context.rawConversationHistory;
+
+    const result = rebuildTurnPrompt(input);
+    expect(result.messages[0].content).toContain('<about source="generated_summary">');
+    expect(result.enrichmentStatus.characterBlurbs).toEqual({ status: 'included', count: 1 });
+  });
+
+  it('loads prompt-assembly modules dynamically from an ai-worker root directory', async () => {
+    const aiWorkerRoot = resolve(import.meta.dirname, '..', '..', '..');
+    const loaded = await loadPromptAssemblyModulesFromRoot(aiWorkerRoot);
+    const defaults = defaultPromptAssemblyModules();
+
+    expect(typeof loaded.PromptBuilder).toBe('function');
+    expect(typeof loaded.ContextWindowManager).toBe('function');
+    expect(typeof loaded.computeHeaderIdTags).toBe('function');
+    expect(typeof loaded.buildShippedHistoryMessages).toBe('function');
+    expect(typeof loaded.activeSpeakerPronouns).toBe('function');
+
+    const viaLoaded = rebuildTurnPrompt(makeRebuildInput(), loaded);
+    const viaDefault = rebuildTurnPrompt(makeRebuildInput(), defaults);
+    expect(viaLoaded.messages).toEqual(viaDefault.messages);
+  });
+});

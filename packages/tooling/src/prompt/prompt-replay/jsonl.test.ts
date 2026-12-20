@@ -100,4 +100,18 @@ describe('repairJsonlTail', () => {
   it('a missing file is a no-op', () => {
     expect(() => repairJsonlTail(join(tmpdir(), 'no-such-file.jsonl'))).not.toThrow();
   });
+
+  it('truncates byte-accurately when multi-byte UTF-8 appears before and after the last newline', () => {
+    const file = tempFile('{"key":"café — 🔥"}\n{"key":"partial 日本');
+    repairJsonlTail(file);
+    expect(readFileSync(file, 'utf-8')).toBe('{"key":"café — 🔥"}\n');
+    cleanup();
+  });
+
+  it('truncates a complete-but-unterminated final JSON line back to the previous newline', () => {
+    const file = tempFile('{"key":"a"}\n{"key":"b"}');
+    repairJsonlTail(file);
+    expect(readFileSync(file, 'utf-8')).toBe('{"key":"a"}\n');
+    cleanup();
+  });
 });

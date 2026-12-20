@@ -275,6 +275,8 @@ const REPO_ESCAPE_MANIFEST: Record<string, ManifestEntry> = {
     ],
     why: 'also lists packages/ and services/; the inventory test pins those names',
   },
+  'prompt/prompt-replay/rebuild.test.ts': { exempt: EXEMPT.tmpOnly },
+  'prompt/prompt-replay/rebuild.ts': { exempt: EXEMPT.source },
   'release/migration-scan.ts': { exempt: EXEMPT.source },
   'release/premigrate.test.ts': {
     reads: ['prisma/migrations/20260814120000_collapse_reasoning_to_thinking/migration.sql'],

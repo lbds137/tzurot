@@ -8,12 +8,16 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 import { createMockPersonality } from '../../test/mocks/fixtures/personality.js';
 import { PLATFORM_CONSTRAINTS, OUTPUT_CONSTRAINTS } from '../prompt/HardcodedConstraints.js';
+import type { StructuredHistoryEntry } from '../../jobs/utils/conversationTypes.js';
 import type { ConversationContext, ParticipantInfo } from '../ConversationalRAGTypes.js';
 import {
   ARM_IDS,
   buildArmMessages,
+  describeEnrichmentStatus,
+  fetchVoiceEnrichments,
   moveOutputConstraintsToTail,
   type ProbeInputs,
+  type VoiceEnrichmentDataSource,
 } from './voiceArms.js';
 
 const FIXED_DATE = new Date('2026-07-15T12:00:00Z');
@@ -152,5 +156,280 @@ describe('voice arms', () => {
     expect(() => moveOutputConstraintsToTail('<something_else>')).toThrow(
       /update the remedy transform/
     );
+  });
+
+  it('arm B renders <recent_days usage="continuity_do_not_recite"> in human (not system) and omits it when unset', () => {
+    const withDigest = buildInputs();
+    withDigest.context.recentDaysDigest = 'Yesterday we drafted the rooftop trellis layout.';
+    const rendered = buildArmMessages('B', withDigest);
+    expect(rendered.human).toContain('<recent_days usage="continuity_do_not_recite">');
+    expect(rendered.human).toContain('Yesterday we drafted the rooftop trellis layout.');
+    expect(rendered.system).not.toContain('</recent_days>');
+
+    const withoutDigest = buildInputs();
+    const omitted = buildArmMessages('B', withoutDigest);
+    expect(omitted.human).not.toContain('</recent_days>');
+    expect(omitted.system).not.toContain('</recent_days>');
+  });
+
+  it('arm B renders <character_participant><about source="generated_summary"> in system (not human) ONLY when rawConversationHistory carries a sibling turn', () => {
+    const siblingHistory: StructuredHistoryEntry[] = [
+      {
+        id: 'msg-sib-1',
+        role: 'assistant',
+        content: 'I brought basil seeds.',
+        createdAt: '2026-07-15T11:55:00Z',
+        personalityId: 'sibling-id-1',
+        personalityName: 'Orion',
+      },
+    ];
+    const withHistory = buildInputs();
+    withHistory.context.rawConversationHistory = siblingHistory;
+    withHistory.context.characterBlurbs = {
+      'sibling-id-1': 'A meticulous botanist who catalogues heirloom seeds.',
+    };
+    const rendered = buildArmMessages('B', withHistory);
+    expect(rendered.system).toContain('<character_participant');
+    expect(rendered.system).toContain('<about source="generated_summary">');
+    expect(rendered.system).toContain('A meticulous botanist who catalogues heirloom seeds.');
+    expect(rendered.human).not.toContain('<about source="generated_summary">');
+
+    // Pin the coupling: supplying characterBlurbs without rawConversationHistory
+    // leaves extractCharacterParticipants empty so no blurb renders.
+    const withoutHistory = buildInputs();
+    withoutHistory.context.characterBlurbs = {
+      'sibling-id-1': 'A meticulous botanist who catalogues heirloom seeds.',
+    };
+    const unrendered = buildArmMessages('B', withoutHistory);
+    expect(unrendered.system).not.toContain('<about source="generated_summary">');
+    expect(unrendered.system).not.toContain('A meticulous botanist');
+  });
+});
+
+describe('fetchVoiceEnrichments', () => {
+  const RESPONDING_PERSONALITY = { id: 'resp-id', name: 'Lyra', slug: 'lyra' };
+  const SIBLING_HISTORY: StructuredHistoryEntry[] = [
+    {
+      id: 'h-1',
+      role: 'user',
+      content: 'hey everyone',
+      createdAt: '2026-07-15T11:50:00Z',
+      personaId: 'persona-1',
+      personaName: 'Vee',
+    },
+    {
+      id: 'h-2',
+      role: 'assistant',
+      content: 'hello from sibling',
+      createdAt: '2026-07-15T11:51:00Z',
+      personalityId: 'sib-1',
+      personalityName: 'Orion',
+    },
+  ];
+
+  function createMockDataSource(
+    overrides?: Partial<VoiceEnrichmentDataSource>
+  ): VoiceEnrichmentDataSource {
+    return {
+      getRosterBlurbsByIds: vi
+        .fn<VoiceEnrichmentDataSource['getRosterBlurbsByIds']>()
+        .mockResolvedValue(new Map([['sib-1', 'Orion is an astronomer.']])),
+      getRecentDaysDigest: vi
+        .fn<VoiceEnrichmentDataSource['getRecentDaysDigest']>()
+        .mockResolvedValue({
+          text: 'Over the last few days we sketched a rooftop greenhouse.',
+          generatedAt: new Date('2026-07-15T06:00:00Z'),
+          sourceEpoch: new Date('2026-07-01T00:00:00Z'),
+        }),
+      getContextEpoch: vi
+        .fn<VoiceEnrichmentDataSource['getContextEpoch']>()
+        .mockResolvedValue(new Date('2026-07-01T00:00:00Z')),
+      ...overrides,
+    };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(FIXED_DATE);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('fetches characterBlurbs and recentDaysDigest with exact dataSource arguments', async () => {
+    const dataSource = createMockDataSource();
+    const result = await fetchVoiceEnrichments({
+      dataSource,
+      historyEntries: SIBLING_HISTORY,
+      personality: RESPONDING_PERSONALITY,
+      activePersonaId: 'persona-1',
+      internalUserId: 'internal-user-1',
+      now: FIXED_DATE,
+    });
+
+    expect(dataSource.getRosterBlurbsByIds).toHaveBeenCalledWith(['sib-1']);
+    expect(dataSource.getContextEpoch).toHaveBeenCalledWith(
+      'internal-user-1',
+      'resp-id',
+      'persona-1'
+    );
+    expect(dataSource.getRecentDaysDigest).toHaveBeenCalledWith('persona-1', 'resp-id');
+    expect(result).toEqual({
+      characterBlurbs: { 'sib-1': 'Orion is an astronomer.' },
+      recentDaysDigest: 'Over the last few days we sketched a rooftop greenhouse.',
+      status: {
+        characterBlurbs: { status: 'included', count: 1 },
+        recentDaysDigest: { status: 'included', count: 1 },
+      },
+    });
+  });
+
+  it('omits both enrichments without hitting dataSource when explicitly disabled', async () => {
+    const dataSource = createMockDataSource();
+    const result = await fetchVoiceEnrichments({
+      dataSource,
+      historyEntries: SIBLING_HISTORY,
+      personality: RESPONDING_PERSONALITY,
+      activePersonaId: 'persona-1',
+      internalUserId: 'internal-user-1',
+      now: FIXED_DATE,
+      includeCharacterBlurbs: false,
+      includeRecentDaysDigest: false,
+    });
+
+    expect(dataSource.getRosterBlurbsByIds).not.toHaveBeenCalled();
+    expect(dataSource.getContextEpoch).not.toHaveBeenCalled();
+    expect(dataSource.getRecentDaysDigest).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      characterBlurbs: undefined,
+      recentDaysDigest: undefined,
+      status: {
+        characterBlurbs: { status: 'omitted', reason: 'disabled' },
+        recentDaysDigest: { status: 'omitted', reason: 'disabled' },
+      },
+    });
+  });
+
+  it('reports no-active-persona and skips digest lookup when activePersonaId is absent', async () => {
+    const dataSource = createMockDataSource();
+    const result = await fetchVoiceEnrichments({
+      dataSource,
+      historyEntries: SIBLING_HISTORY,
+      personality: RESPONDING_PERSONALITY,
+      now: FIXED_DATE,
+    });
+
+    expect(dataSource.getRecentDaysDigest).not.toHaveBeenCalled();
+    expect(dataSource.getContextEpoch).not.toHaveBeenCalled();
+    expect(result.recentDaysDigest).toBeUndefined();
+    expect(result.status.recentDaysDigest).toEqual({
+      status: 'omitted',
+      reason: 'no-active-persona',
+    });
+  });
+
+  it('reports gated-out when digest is stale or its sourceEpoch mismatches currentEpoch', async () => {
+    const staleDataSource = createMockDataSource({
+      getRecentDaysDigest: vi.fn().mockResolvedValue({
+        text: 'Ancient summary',
+        generatedAt: new Date('2026-06-01T00:00:00Z'),
+        sourceEpoch: new Date('2026-07-01T00:00:00Z'),
+      }),
+    });
+    const stale = await fetchVoiceEnrichments({
+      dataSource: staleDataSource,
+      historyEntries: SIBLING_HISTORY,
+      personality: RESPONDING_PERSONALITY,
+      activePersonaId: 'persona-1',
+      internalUserId: 'internal-user-1',
+      now: FIXED_DATE,
+    });
+    expect(stale.recentDaysDigest).toBeUndefined();
+    expect(stale.status.recentDaysDigest).toEqual({
+      status: 'included',
+      count: 0,
+      reason: 'gated-out',
+    });
+
+    const mismatchedEpochDataSource = createMockDataSource({
+      getContextEpoch: vi.fn().mockResolvedValue(new Date('2026-07-10T00:00:00Z')),
+    });
+    const mismatched = await fetchVoiceEnrichments({
+      dataSource: mismatchedEpochDataSource,
+      historyEntries: SIBLING_HISTORY,
+      personality: RESPONDING_PERSONALITY,
+      activePersonaId: 'persona-1',
+      internalUserId: 'internal-user-1',
+      now: FIXED_DATE,
+    });
+    expect(mismatched.recentDaysDigest).toBeUndefined();
+    expect(mismatched.status.recentDaysDigest).toEqual({
+      status: 'included',
+      count: 0,
+      reason: 'gated-out',
+    });
+  });
+
+  it('reports not-found when no digest row exists and no-sibling-characters when history has no siblings', async () => {
+    const dataSource = createMockDataSource({
+      getRecentDaysDigest: vi.fn().mockResolvedValue(null),
+    });
+    const result = await fetchVoiceEnrichments({
+      dataSource,
+      historyEntries: [
+        {
+          id: 'h-self',
+          role: 'assistant',
+          content: 'only self',
+          createdAt: '2026-07-15T11:51:00Z',
+          personalityId: 'resp-id',
+          personalityName: 'Lyra',
+        },
+      ],
+      personality: RESPONDING_PERSONALITY,
+      activePersonaId: 'persona-1',
+      internalUserId: 'internal-user-1',
+      now: FIXED_DATE,
+    });
+
+    expect(dataSource.getRosterBlurbsByIds).not.toHaveBeenCalled();
+    expect(result.status).toEqual({
+      characterBlurbs: { status: 'included', count: 0, reason: 'no-sibling-characters' },
+      recentDaysDigest: { status: 'included', count: 0, reason: 'not-found' },
+    });
+  });
+});
+
+describe('describeEnrichmentStatus', () => {
+  it('reports included when characterBlurbs + rawConversationHistory and recentDaysDigest are supplied', () => {
+    const status = describeEnrichmentStatus({
+      userId: 'u-1',
+      rawConversationHistory: [{ id: '1', role: 'assistant', content: 'hi' }],
+      characterBlurbs: { 'sib-1': 'A crisp summary.', 'sib-2': '' },
+      recentDaysDigest: 'Recent notes.',
+    });
+    expect(status).toEqual({
+      characterBlurbs: { status: 'included', count: 1 },
+      recentDaysDigest: { status: 'included', count: 1 },
+    });
+  });
+
+  it('flags missing-raw-history when characterBlurbs is supplied without rawConversationHistory', () => {
+    const status = describeEnrichmentStatus({
+      userId: 'u-1',
+      characterBlurbs: { 'sib-1': 'A crisp summary.' },
+    });
+    expect(status).toEqual({
+      characterBlurbs: { status: 'omitted', count: 0, reason: 'missing-raw-history' },
+      recentDaysDigest: { status: 'omitted', reason: 'not-supplied' },
+    });
+  });
+
+  it('reports omitted when neither enrichment is supplied', () => {
+    expect(describeEnrichmentStatus({ userId: 'u-1' })).toEqual({
+      characterBlurbs: { status: 'omitted', reason: 'not-supplied' },
+      recentDaysDigest: { status: 'omitted', reason: 'not-supplied' },
+    });
   });
 });
