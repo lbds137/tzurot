@@ -1053,26 +1053,17 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/handlers/interactionRouter.ts | user | 3 |
 | services/bot-client/src/handlers/messageJobContextToSlotContext.ts | author | 1 |
 | services/bot-client/src/handlers/messageJobContextToSlotContext.ts | id | 1 |
-| services/bot-client/src/handlers/references/LinkExtractor.ts | Flags | 2 |
-| services/bot-client/src/handlers/references/LinkExtractor.ts | ReadMessageHistory | 1 |
-| services/bot-client/src/handlers/references/LinkExtractor.ts | ViewChannel | 1 |
-| services/bot-client/src/handlers/references/LinkExtractor.ts | author | 4 |
+| services/bot-client/src/handlers/references/LinkExtractor.ts | author | 3 |
 | services/bot-client/src/handlers/references/LinkExtractor.ts | cache | 2 |
 | services/bot-client/src/handlers/references/LinkExtractor.ts | channels | 3 |
 | services/bot-client/src/handlers/references/LinkExtractor.ts | client | 4 |
-| services/bot-client/src/handlers/references/LinkExtractor.ts | fetch | 5 |
-| services/bot-client/src/handlers/references/LinkExtractor.ts | guild | 3 |
+| services/bot-client/src/handlers/references/LinkExtractor.ts | fetch | 4 |
 | services/bot-client/src/handlers/references/LinkExtractor.ts | guilds | 2 |
-| services/bot-client/src/handlers/references/LinkExtractor.ts | has | 1 |
-| services/bot-client/src/handlers/references/LinkExtractor.ts | id | 4 |
-| services/bot-client/src/handlers/references/LinkExtractor.ts | isDMBased | 1 |
+| services/bot-client/src/handlers/references/LinkExtractor.ts | id | 2 |
 | services/bot-client/src/handlers/references/LinkExtractor.ts | isTextBased | 2 |
 | services/bot-client/src/handlers/references/LinkExtractor.ts | isThread | 1 |
-| services/bot-client/src/handlers/references/LinkExtractor.ts | members | 1 |
 | services/bot-client/src/handlers/references/LinkExtractor.ts | messages | 1 |
 | services/bot-client/src/handlers/references/LinkExtractor.ts | name | 1 |
-| services/bot-client/src/handlers/references/LinkExtractor.ts | permissionsFor | 1 |
-| services/bot-client/src/handlers/references/LinkExtractor.ts | recipientId | 1 |
 | services/bot-client/src/handlers/references/LinkExtractor.ts | type | 1 |
 | services/bot-client/src/handlers/references/LinkExtractor.ts | username | 1 |
 | services/bot-client/src/handlers/references/MessageFormatter.ts | applicationId | 1 |
@@ -1276,13 +1267,13 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/MentionResolver.ts | roles | 1 |
 | services/bot-client/src/services/MentionResolver.ts | topic | 4 |
 | services/bot-client/src/services/MessageContextBuilder.ts | author | 1 |
-| services/bot-client/src/services/MessageContextBuilder.ts | bot | 1 |
+| services/bot-client/src/services/MessageContextBuilder.ts | bot | 2 |
 | services/bot-client/src/services/MessageContextBuilder.ts | channel | 9 |
 | services/bot-client/src/services/MessageContextBuilder.ts | client | 1 |
 | services/bot-client/src/services/MessageContextBuilder.ts | displayName | 1 |
 | services/bot-client/src/services/MessageContextBuilder.ts | globalName | 1 |
 | services/bot-client/src/services/MessageContextBuilder.ts | guild | 2 |
-| services/bot-client/src/services/MessageContextBuilder.ts | id | 10 |
+| services/bot-client/src/services/MessageContextBuilder.ts | id | 12 |
 | services/bot-client/src/services/MessageContextBuilder.ts | tag | 1 |
 | services/bot-client/src/services/MessageContextBuilder.ts | type | 1 |
 | services/bot-client/src/services/MessageContextBuilder.ts | user | 1 |
@@ -1537,8 +1528,10 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/HistoryLinkResolver.ts | displayName | 1 |
 | services/bot-client/src/utils/HistoryLinkResolver.ts | fetch | 2 |
 | services/bot-client/src/utils/HistoryLinkResolver.ts | globalName | 1 |
+| services/bot-client/src/utils/HistoryLinkResolver.ts | guild | 1 |
 | services/bot-client/src/utils/HistoryLinkResolver.ts | guilds | 1 |
-| services/bot-client/src/utils/HistoryLinkResolver.ts | id | 7 |
+| services/bot-client/src/utils/HistoryLinkResolver.ts | id | 10 |
+| services/bot-client/src/utils/HistoryLinkResolver.ts | isDMBased | 1 |
 | services/bot-client/src/utils/HistoryLinkResolver.ts | member | 1 |
 | services/bot-client/src/utils/HistoryLinkResolver.ts | messages | 1 |
 | services/bot-client/src/utils/HistoryLinkResolver.ts | tag | 1 |
@@ -1643,6 +1636,18 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/browse/selectMenuBuilder.ts | setMinValues | 1 |
 | services/bot-client/src/utils/browse/selectMenuBuilder.ts | setPlaceholder | 1 |
 | services/bot-client/src/utils/browse/selectMenuBuilder.ts | setValue | 1 |
+| services/bot-client/src/utils/channelAccess.ts | Flags | 2 |
+| services/bot-client/src/utils/channelAccess.ts | ReadMessageHistory | 1 |
+| services/bot-client/src/utils/channelAccess.ts | ViewChannel | 1 |
+| services/bot-client/src/utils/channelAccess.ts | fetch | 1 |
+| services/bot-client/src/utils/channelAccess.ts | guild | 6 |
+| services/bot-client/src/utils/channelAccess.ts | guildId | 2 |
+| services/bot-client/src/utils/channelAccess.ts | has | 1 |
+| services/bot-client/src/utils/channelAccess.ts | id | 2 |
+| services/bot-client/src/utils/channelAccess.ts | isDMBased | 1 |
+| services/bot-client/src/utils/channelAccess.ts | members | 1 |
+| services/bot-client/src/utils/channelAccess.ts | permissionsFor | 1 |
+| services/bot-client/src/utils/channelAccess.ts | recipientId | 2 |
 | services/bot-client/src/utils/commandContext/factories.ts | channel | 1 |
 | services/bot-client/src/utils/commandContext/factories.ts | channelId | 1 |
 | services/bot-client/src/utils/commandContext/factories.ts | commandName | 1 |
@@ -3270,4 +3275,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3200 entries across 7352 sites.
+Total: 3205 entries across 7365 sites.

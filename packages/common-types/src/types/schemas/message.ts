@@ -81,7 +81,8 @@ export const referencedMessageSchema = z.object({
    * Deliberately NOT access-gated here, unlike `forwardedOriginSchema.authorPersonalityId`:
    * a reference only exists if the message was FETCHED, and both fetch paths
    * already verify the invoker's access (a reply is same-channel by
-   * construction; a link goes through `LinkExtractor.verifyInvokerCanAccessSource`).
+   * construction; a link goes through `verifyUserCanAccessChannel` in
+   * `services/bot-client/src/utils/channelAccess.ts`).
    * A forward has no such fetch — Discord hands over the snapshot text with no
    * access check at all — which is exactly why that field needs its own gate
    * and this one does not.

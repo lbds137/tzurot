@@ -1331,8 +1331,8 @@ describe('forwardedMessageUtils', () => {
       it('names a PUBLIC thread without a membership lookup', async () => {
         // Public and announcement threads are treated as inheriting parent
         // access, matching the reasoning already recorded in
-        // `LinkExtractor.verifyInvokerCanAccessSource`; not independently
-        // probed against Discord here. Skipping the lookup for them keeps
+        // `verifyUserCanAccessChannel` (`services/bot-client/src/utils/channelAccess.ts`);
+        // not independently probed against Discord here. Skipping the lookup for them keeps
         // this PR's no-extra-REST property everywhere but private threads.
         const threadMembersFetch = vi.fn(() => Promise.resolve({ id: 'forwarder-1' }));
 

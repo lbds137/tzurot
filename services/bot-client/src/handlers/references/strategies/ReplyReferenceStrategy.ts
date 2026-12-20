@@ -39,8 +39,8 @@ export class ReplyReferenceStrategy implements IReferenceStrategy {
 
     // For DM channels, `message.guildId` is null per discord.js semantics.
     // The downstream fetcher uses `channelId` to retrieve the parent message; access
-    // is verified via `LinkExtractor.verifyInvokerCanAccessSource` which has a
-    // DM-aware branch (`channel.isDMBased()` → check `recipientId === invokerId`).
+    // is verified via `verifyUserCanAccessChannel` (`services/bot-client/src/utils/channelAccess.ts`)
+    // which has a DM-aware branch (`channel.isDMBased()` → check `recipientId === userId`).
     // So a null guildId is valid here as long as channelId is present.
     const guildId = message.guildId;
     const channelId = message.channelId;

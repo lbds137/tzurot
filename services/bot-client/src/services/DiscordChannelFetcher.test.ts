@@ -2602,4 +2602,154 @@ describe('DiscordChannelFetcher', () => {
       expect(result.reactorUsers).toBeUndefined();
     });
   });
+
+  describe('history link access verification', () => {
+    const SOURCE_GUILD_ID = '111222333444555666';
+    const OTHER_GUILD_ID = '999888777666555444';
+    const TARGET_CHANNEL_ID = '222333444555666777';
+    const LINKED_MSG_ID = '333444555666777888';
+    const INVOKER_ID = 'invoker-user-1';
+
+    function createGuildChannelWithLinkedTarget(options: {
+      linkGuildId?: string;
+      hasAccess?: boolean;
+    }): {
+      channel: FetchableChannel;
+      targetMessagesFetch: ReturnType<typeof vi.fn>;
+    } {
+      const linkGuildId = options.linkGuildId ?? SOURCE_GUILD_ID;
+      const hasAccess = options.hasAccess ?? true;
+
+      const linkedMessage = createMockMessage({
+        id: LINKED_MSG_ID,
+        content: 'Resolved linked message body',
+        authorId: 'author-2',
+        authorUsername: 'targetAuthor',
+        createdAt: new Date('2024-01-01T11:00:00Z'),
+      });
+      const targetMessagesFetch = vi.fn().mockResolvedValue(linkedMessage);
+
+      const targetGuild = {
+        id: linkGuildId,
+        members: {
+          fetch: vi.fn().mockResolvedValue({ id: INVOKER_ID }),
+        },
+        channels: {
+          cache: new Map(),
+        },
+      };
+
+      const targetChannel = {
+        id: TARGET_CHANNEL_ID,
+        isDMBased: vi.fn(() => false),
+        isThread: vi.fn(() => false),
+        guild: targetGuild,
+        permissionsFor: vi.fn(() => ({ has: vi.fn(() => hasAccess) })),
+        messages: {
+          fetch: targetMessagesFetch,
+        },
+      };
+
+      targetGuild.channels.cache.set(TARGET_CHANNEL_ID, targetChannel);
+
+      const historyMessage = createMockMessage({
+        id: '100000000000000001',
+        content: `Reference: https://discord.com/channels/${linkGuildId}/${TARGET_CHANNEL_ID}/${LINKED_MSG_ID}`,
+        authorId: 'user1',
+        authorUsername: 'alice',
+        createdAt: new Date('2024-01-01T12:00:00Z'),
+      });
+
+      const messageCollection = new Collection<string, Message>([
+        [historyMessage.id, historyMessage],
+      ]);
+
+      const mockClient = {
+        guilds: {
+          cache: new Map([[linkGuildId, targetGuild]]),
+        },
+        channels: {
+          fetch: vi.fn(),
+        },
+      };
+
+      const channel = {
+        id: 'source-channel-1',
+        guildId: SOURCE_GUILD_ID,
+        guild: { id: SOURCE_GUILD_ID },
+        client: mockClient,
+        messages: {
+          fetch: vi.fn().mockResolvedValue(messageCollection),
+        },
+      } as unknown as FetchableChannel;
+
+      return { channel, targetMessagesFetch };
+    }
+
+    it('resolves same-guild link when invokerDiscordId has channel access', async () => {
+      const { channel, targetMessagesFetch } = createGuildChannelWithLinkedTarget({
+        linkGuildId: SOURCE_GUILD_ID,
+        hasAccess: true,
+      });
+
+      const result = await fetcher.fetchRecentMessages(channel, {
+        botUserId: 'bot123',
+        invokerDiscordId: INVOKER_ID,
+      });
+
+      expect(targetMessagesFetch).toHaveBeenCalledWith(LINKED_MSG_ID);
+      expect(result.messages).toHaveLength(1);
+      expect(result.messages[0].messageMetadata?.referencedMessages).toHaveLength(1);
+      expect(result.messages[0].messageMetadata?.referencedMessages?.[0].content).toBe(
+        'Resolved linked message body'
+      );
+    });
+
+    it('skips link when invokerDiscordId lacks channel access', async () => {
+      const { channel, targetMessagesFetch } = createGuildChannelWithLinkedTarget({
+        linkGuildId: SOURCE_GUILD_ID,
+        hasAccess: false,
+      });
+
+      const result = await fetcher.fetchRecentMessages(channel, {
+        botUserId: 'bot123',
+        invokerDiscordId: INVOKER_ID,
+      });
+
+      expect(targetMessagesFetch).not.toHaveBeenCalled();
+      expect(result.messages).toHaveLength(1);
+      expect(result.messages[0].messageMetadata?.referencedMessages).toBeUndefined();
+    });
+
+    it('skips link when invokerDiscordId is omitted', async () => {
+      const { channel, targetMessagesFetch } = createGuildChannelWithLinkedTarget({
+        linkGuildId: SOURCE_GUILD_ID,
+        hasAccess: true,
+      });
+
+      const result = await fetcher.fetchRecentMessages(channel, {
+        botUserId: 'bot123',
+      });
+
+      expect(targetMessagesFetch).not.toHaveBeenCalled();
+      expect(result.messages).toHaveLength(1);
+      expect(result.messages[0].messageMetadata?.referencedMessages).toBeUndefined();
+    });
+
+    it('skips cross-guild link in guild channel history', async () => {
+      const { channel, targetMessagesFetch } = createGuildChannelWithLinkedTarget({
+        linkGuildId: OTHER_GUILD_ID,
+        hasAccess: true,
+      });
+
+      const result = await fetcher.fetchRecentMessages(channel, {
+        botUserId: 'bot123',
+        invokerDiscordId: INVOKER_ID,
+      });
+
+      expect(targetMessagesFetch).not.toHaveBeenCalled();
+      expect(result.messages).toHaveLength(1);
+      expect(result.messages[0].messageMetadata?.referencedMessages).toBeUndefined();
+    });
+  });
 });
