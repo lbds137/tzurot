@@ -361,6 +361,48 @@ describe('fetchExternalImageBytes', () => {
     expect(arrayBuffer).not.toHaveBeenCalled();
   });
 
+  it('rejects application/octet-stream by default when allowOctetStream is omitted', async () => {
+    vi.mocked(dns.lookup).mockResolvedValueOnce([{ address: '1.1.1.1', family: 4 }] as never);
+
+    const arrayBuffer = vi.fn();
+    globalThis.fetch = vi.fn(() =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: new Headers({ 'content-type': 'application/octet-stream' }),
+        arrayBuffer,
+      } as unknown as Response)
+    ) as typeof fetch;
+
+    await expect(
+      fetchExternalImageBytes('https://files.shapes.inc/api/files/avatar.png')
+    ).rejects.toThrow(/Unexpected Content-Type/);
+    expect(arrayBuffer).not.toHaveBeenCalled();
+  });
+
+  it('accepts application/octet-stream when allowOctetStream is true', async () => {
+    vi.mocked(dns.lookup).mockResolvedValueOnce([{ address: '1.1.1.1', family: 4 }] as never);
+
+    globalThis.fetch = vi.fn(() =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: new Headers({
+          'content-type': 'application/octet-stream',
+          'content-length': '4',
+        }),
+        arrayBuffer: () => Promise.resolve(new Uint8Array([0x89, 0x50, 0x4e, 0x47]).buffer),
+      } as Response)
+    ) as typeof fetch;
+
+    const buf = await fetchExternalImageBytes('https://files.shapes.inc/api/files/avatar.png', {
+      allowOctetStream: true,
+    });
+    expect(Array.from(buf)).toEqual([0x89, 0x50, 0x4e, 0x47]);
+  });
+
   it('rejects when the resolved IP is private (loopback simulation)', async () => {
     vi.mocked(dns.lookup).mockResolvedValueOnce([{ address: '127.0.0.1', family: 4 }] as never);
 

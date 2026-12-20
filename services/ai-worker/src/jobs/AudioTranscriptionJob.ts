@@ -68,6 +68,9 @@ function classifyFailureReason(root: unknown): SttFailureReason {
   if (isTooLongError(root)) {
     return 'too_long';
   }
+  if (root instanceof AttachmentTooLargeError) {
+    return 'too_large';
+  }
   if (isUnsupportedFormatError(root)) {
     return 'unsupported_format';
   }

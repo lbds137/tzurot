@@ -254,12 +254,13 @@ export type AnyJobData =
  *
  * - `timeout`             — voice-engine STT exceeded its budget (long audio / slow CPU).
  * - `too_long`            — audio exceeded the hard duration cap (rejected before inference).
+ * - `too_large`           — audio attachment exceeded the download byte cap (rejected before inference).
  * - `unsupported_format`  — the audio bytes could not be decoded (rejected before inference).
  * - `unavailable`         — no STT provider produced text (BYOK failed + voice-engine down/empty).
  * - `other`               — any other failure.
  */
 export type SttFailureReason =
-  'timeout' | 'too_long' | 'unsupported_format' | 'unavailable' | 'other';
+  'timeout' | 'too_long' | 'too_large' | 'unsupported_format' | 'unavailable' | 'other';
 
 /**
  * Audio transcription result
@@ -405,7 +406,7 @@ export const audioTranscriptionResultSchema = z.object({
   error: z.string().optional(),
   /** Machine-readable failure cause (set only when success=false) — see SttFailureReason. */
   failureReason: z
-    .enum(['timeout', 'too_long', 'unsupported_format', 'unavailable', 'other'])
+    .enum(['timeout', 'too_long', 'too_large', 'unsupported_format', 'unavailable', 'other'])
     .optional(),
   metadata: z
     .object({

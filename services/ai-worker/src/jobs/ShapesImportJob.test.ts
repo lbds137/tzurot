@@ -65,13 +65,17 @@ vi.mock('../services/shapes/ShapesDataFetcher.js', () => ({
 }));
 
 // Mock ShapesImportResolver
-const { mockResolvePersonality } = vi.hoisted(() => ({
+const { mockResolvePersonality, mockDownloadAndStoreAvatar } = vi.hoisted(() => ({
   mockResolvePersonality: vi
     .fn()
     .mockResolvedValue({ personalityId: 'pers-id', slug: 'test-shape' }),
+  mockDownloadAndStoreAvatar: vi.fn().mockResolvedValue(true),
 }));
 vi.mock('./ShapesImportResolver.js', () => ({
   resolvePersonality: mockResolvePersonality,
+}));
+vi.mock('./ShapesImportHelpers.js', () => ({
+  downloadAndStoreAvatar: mockDownloadAndStoreAvatar,
 }));
 
 // Mock PersonalityMapper
@@ -653,6 +657,94 @@ describe('processShapesImportJob', () => {
     const updateCalls = mockPrisma.importJob.update.mock.calls;
     expect(updateCalls).toHaveLength(2);
     expect(updateCalls[1][0].data.status).toBe('failed');
+  });
+
+  it('records avatarDownloaded: false and avatarError when downloadAndStoreAvatar returns false', async () => {
+    const avatarUrl = 'https://files.shapes.inc/api/files/avatar.png';
+    mockFetchShapeData.mockResolvedValueOnce({
+      config: {
+        id: 'shape-uuid',
+        name: 'Test Shape',
+        username: 'test-shape',
+        avatar: avatarUrl,
+        jailbreak: 'system prompt',
+        user_prompt: 'char info',
+        personality_traits: 'traits',
+        engine_model: 'openai/gpt-4o',
+        engine_temperature: 0.8,
+        stm_window: 10,
+        ltm_enabled: true,
+        ltm_threshold: 0.3,
+        ltm_max_retrieved_summaries: 5,
+      },
+      memories: [],
+      stories: [],
+      userPersonalization: null,
+      stats: { memoriesCount: 0, storiesCount: 0, pagesTraversed: 1 },
+    });
+    mockDownloadAndStoreAvatar.mockResolvedValueOnce(false);
+
+    const job = createMockJob();
+    const result = await processShapesImportJob(job, {
+      prisma: mockPrisma as never,
+      memoryAdapter: mockMemoryAdapter as never,
+    });
+
+    expect(result.success).toBe(true);
+    expect(mockDownloadAndStoreAvatar).toHaveBeenCalledWith(mockPrisma, 'pers-id', avatarUrl);
+
+    const completedCall = mockPrisma.importJob.update.mock.calls.find(
+      call => call[0].data.status === 'completed'
+    );
+    expect(completedCall).toBeDefined();
+    expect(completedCall?.[0].data.importMetadata).toMatchObject({
+      avatarDownloaded: false,
+      avatarError: 'Avatar download failed — the import continued without it.',
+    });
+  });
+
+  it('records avatarDownloaded: true and omits avatarError when downloadAndStoreAvatar returns true', async () => {
+    const avatarUrl = 'https://files.shapes.inc/api/files/avatar.png';
+    mockFetchShapeData.mockResolvedValueOnce({
+      config: {
+        id: 'shape-uuid',
+        name: 'Test Shape',
+        username: 'test-shape',
+        avatar: avatarUrl,
+        jailbreak: 'system prompt',
+        user_prompt: 'char info',
+        personality_traits: 'traits',
+        engine_model: 'openai/gpt-4o',
+        engine_temperature: 0.8,
+        stm_window: 10,
+        ltm_enabled: true,
+        ltm_threshold: 0.3,
+        ltm_max_retrieved_summaries: 5,
+      },
+      memories: [],
+      stories: [],
+      userPersonalization: null,
+      stats: { memoriesCount: 0, storiesCount: 0, pagesTraversed: 1 },
+    });
+    mockDownloadAndStoreAvatar.mockResolvedValueOnce(true);
+
+    const job = createMockJob();
+    const result = await processShapesImportJob(job, {
+      prisma: mockPrisma as never,
+      memoryAdapter: mockMemoryAdapter as never,
+    });
+
+    expect(result.success).toBe(true);
+    expect(mockDownloadAndStoreAvatar).toHaveBeenCalledWith(mockPrisma, 'pers-id', avatarUrl);
+
+    const completedCall = mockPrisma.importJob.update.mock.calls.find(
+      call => call[0].data.status === 'completed'
+    );
+    expect(completedCall).toBeDefined();
+    expect(completedCall?.[0].data.importMetadata).toMatchObject({
+      avatarDownloaded: true,
+    });
+    expect(completedCall?.[0].data.importMetadata).not.toHaveProperty('avatarError');
   });
 });
 
