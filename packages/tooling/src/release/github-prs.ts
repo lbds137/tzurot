@@ -177,10 +177,11 @@ function normalizeGhPr(raw: RawGhPr): MergedPr {
 }
 
 /**
- * Count files in the whole-range diff (`<tag>..<base>`), which is what the
- * release PR will render. Distinct from the per-PR file lists used for
+ * List changed file paths in the whole-range diff (`<tag>..<base>`), which is
+ * what the release PR will render. Distinct from the per-PR file lists used for
  * runtime classification: those measure prod risk, this measures how much
- * diff the release reviewer has to read.
+ * diff the release reviewer has to read (and lets callers intersect against
+ * upcoming version-bump manifests).
  *
  * Rename handling matches GitHub's, which is worth stating because the
  * opposite was assumed here first: `diff.renames` defaults to TRUE (Git 2.9+)
@@ -191,16 +192,16 @@ function normalizeGhPr(raw: RawGhPr): MergedPr {
  *
  * The two-dot form always RUNS — `git diff A..B` is just `git diff A B`, a
  * direct tree comparison with no ancestry requirement (unlike `git log`).
- * Ancestry matters only for the count to APPROXIMATE GitHub's compare view,
+ * Ancestry matters only for the path list to APPROXIMATE GitHub's compare view,
  * which is three-dot (against the merge base). That approximation holds
  * because `release:finalize` rebases `develop` onto `main` after every
  * release, keeping tags reachable.
  *
  * If it were ever broken — a hotfix landing on `main` outside that flow —
- * the count would usually over-state, but not always: two branches that
+ * the list would usually over-state, but not always: two branches that
  * independently converged on identical content for a file show no two-dot
  * difference while a merge-base compare would count it. So treat divergence
- * as "this number is approximate", not as a guaranteed direction.
+ * as "this file set is approximate", not as a guaranteed direction.
  *
  * Returns `undefined` rather than throwing when git can't answer (a missing
  * tag, a shallow clone, no such ref, an unreachable remote) — the ship inventory is still useful
@@ -220,28 +221,28 @@ function normalizeGhPr(raw: RawGhPr): MergedPr {
  * cannot protect the revision itself. A leading-dash reject is the only
  * guard that actually works here.
  */
-export function countRangeChangedFiles(fromTag: string, base: string): number | undefined {
+export function listRangeChangedFiles(fromTag: string, base: string): string[] | undefined {
   if (fromTag.startsWith('-')) {
     console.warn(
-      `countRangeChangedFiles: fromTag "${fromTag}" starts with '-', which git would parse as an option rather than a revision — skipping the range-size metric.`
+      `listRangeChangedFiles: fromTag "${fromTag}" starts with '-', which git would parse as an option rather than a revision — skipping the range-size metric.`
     );
     return undefined;
   }
   if (base.startsWith('-')) {
     console.warn(
-      `countRangeChangedFiles: base "${base}" starts with '-', which git would parse as an option rather than a revision — skipping the range-size metric.`
+      `listRangeChangedFiles: base "${base}" starts with '-', which git would parse as an option rather than a revision — skipping the range-size metric.`
     );
     return undefined;
   }
   try {
     // Refresh first, then diff the REMOTE-tracking ref — never the local
     // branch. A stale local `develop` still resolves, so `git diff` succeeds
-    // and simply returns a number that is too low: a silently wrong result,
-    // where every other failure here degrades to `undefined` and announces
-    // itself on stderr. Under-reporting is the one outcome this advisory must
-    // not produce, because it reads as "comfortably under the threshold" and
-    // that is indistinguishable from a real pass. Same risk and same remedy
-    // as premigrate.ts, one file over.
+    // and simply returns a file list that is too short: a silently wrong
+    // result, where every other failure here degrades to `undefined` and
+    // announces itself on stderr. Under-reporting is the one outcome this
+    // advisory must not produce, because it reads as "comfortably under the
+    // threshold" and that is indistinguishable from a real pass. Same risk
+    // and same remedy as premigrate.ts, one file over.
     //
     // The EXPLICIT refspec matters; a bare `fetch origin <base>` is not
     // enough. Under a restricted `remote.origin.fetch` (single-branch or
@@ -260,9 +261,9 @@ export function countRangeChangedFiles(fromTag: string, base: string): number | 
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     const trimmed = out.trim();
-    // An empty diff is a legitimate zero, not a failure — `split` on '' would
-    // otherwise report 1.
-    return trimmed === '' ? 0 : trimmed.split('\n').length;
+    // An empty diff is a legitimate empty list, not a failure — `split` on ''
+    // would otherwise return [''].
+    return trimmed === '' ? [] : trimmed.split(/\r?\n/);
   } catch {
     return undefined;
   }

@@ -371,3 +371,141 @@ describe('bumpVersion', () => {
     });
   });
 });
+
+describe('listVersionedPackageJsonPaths', () => {
+  const rootDir = '/repo';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockReaddirSync.mockReturnValue([]);
+  });
+
+  it('returns sorted POSIX relative paths for root and nested versioned package.json files', async () => {
+    mockReaddirSync.mockImplementation((dir: string) => {
+      if (dir === rootDir) {
+        return [
+          { name: 'services', isDirectory: () => true, isFile: () => false },
+          { name: 'packages', isDirectory: () => true, isFile: () => false },
+          { name: 'package.json', isDirectory: () => false, isFile: () => true },
+        ];
+      }
+      if (dir === join(rootDir, 'services')) {
+        return [{ name: 'api-gateway', isDirectory: () => true, isFile: () => false }];
+      }
+      if (dir === join(rootDir, 'services', 'api-gateway')) {
+        return [{ name: 'package.json', isDirectory: () => false, isFile: () => true }];
+      }
+      if (dir === join(rootDir, 'packages')) {
+        return [{ name: 'tooling', isDirectory: () => true, isFile: () => false }];
+      }
+      if (dir === join(rootDir, 'packages', 'tooling')) {
+        return [{ name: 'package.json', isDirectory: () => false, isFile: () => true }];
+      }
+      return [];
+    });
+
+    mockReadFileSync.mockReturnValue(JSON.stringify({ name: 'pkg', version: '1.0.0' }));
+
+    const { listVersionedPackageJsonPaths } = await import('./bump-version.js');
+    expect(listVersionedPackageJsonPaths(rootDir)).toEqual([
+      'package.json',
+      'packages/tooling/package.json',
+      'services/api-gateway/package.json',
+    ]);
+  });
+
+  it('skips package.json files with missing, empty, or non-string version fields', async () => {
+    mockReaddirSync.mockImplementation((dir: string) => {
+      if (dir === rootDir) {
+        return [
+          { name: 'package.json', isDirectory: () => false, isFile: () => true },
+          { name: 'missing', isDirectory: () => true, isFile: () => false },
+          { name: 'empty', isDirectory: () => true, isFile: () => false },
+          { name: 'numeric', isDirectory: () => true, isFile: () => false },
+          { name: 'null-root', isDirectory: () => true, isFile: () => false },
+        ];
+      }
+      if (
+        dir === join(rootDir, 'missing') ||
+        dir === join(rootDir, 'empty') ||
+        dir === join(rootDir, 'numeric') ||
+        dir === join(rootDir, 'null-root')
+      ) {
+        return [{ name: 'package.json', isDirectory: () => false, isFile: () => true }];
+      }
+      return [];
+    });
+
+    mockReadFileSync.mockImplementation((filePath: string) => {
+      if (filePath === join(rootDir, 'package.json')) {
+        return JSON.stringify({ version: '1.2.3' });
+      }
+      if (filePath === join(rootDir, 'missing', 'package.json')) {
+        return JSON.stringify({ name: 'no-version' });
+      }
+      if (filePath === join(rootDir, 'empty', 'package.json')) {
+        return JSON.stringify({ name: 'empty-version', version: '' });
+      }
+      if (filePath === join(rootDir, 'numeric', 'package.json')) {
+        return JSON.stringify({ name: 'numeric-version', version: 123 });
+      }
+      if (filePath === join(rootDir, 'null-root', 'package.json')) {
+        return 'null';
+      }
+      return '{}';
+    });
+
+    const { listVersionedPackageJsonPaths } = await import('./bump-version.js');
+    expect(listVersionedPackageJsonPaths(rootDir)).toEqual(['package.json']);
+  });
+
+  it('excludes node_modules and .claude directories', async () => {
+    mockReaddirSync.mockImplementation((dir: string) => {
+      if (dir === rootDir) {
+        return [
+          { name: 'package.json', isDirectory: () => false, isFile: () => true },
+          { name: 'node_modules', isDirectory: () => true, isFile: () => false },
+          { name: '.claude', isDirectory: () => true, isFile: () => false },
+        ];
+      }
+      if (dir === join(rootDir, 'node_modules') || dir === join(rootDir, '.claude')) {
+        return [{ name: 'package.json', isDirectory: () => false, isFile: () => true }];
+      }
+      return [];
+    });
+
+    mockReadFileSync.mockReturnValue(JSON.stringify({ version: '1.0.0' }));
+
+    const { listVersionedPackageJsonPaths } = await import('./bump-version.js');
+    expect(listVersionedPackageJsonPaths(rootDir)).toEqual(['package.json']);
+  });
+
+  it('skips unreadable or malformed JSON files without throwing', async () => {
+    mockReaddirSync.mockImplementation((dir: string) => {
+      if (dir === rootDir) {
+        return [
+          { name: 'package.json', isDirectory: () => false, isFile: () => true },
+          { name: 'broken-json', isDirectory: () => true, isFile: () => false },
+          { name: 'unreadable', isDirectory: () => true, isFile: () => false },
+        ];
+      }
+      if (dir === join(rootDir, 'broken-json') || dir === join(rootDir, 'unreadable')) {
+        return [{ name: 'package.json', isDirectory: () => false, isFile: () => true }];
+      }
+      return [];
+    });
+
+    mockReadFileSync.mockImplementation((filePath: string) => {
+      if (filePath === join(rootDir, 'package.json')) {
+        return JSON.stringify({ version: '1.0.0' });
+      }
+      if (filePath === join(rootDir, 'broken-json', 'package.json')) {
+        return '{not valid json';
+      }
+      throw new Error('EACCES: permission denied');
+    });
+
+    const { listVersionedPackageJsonPaths } = await import('./bump-version.js');
+    expect(listVersionedPackageJsonPaths(rootDir)).toEqual(['package.json']);
+  });
+});
