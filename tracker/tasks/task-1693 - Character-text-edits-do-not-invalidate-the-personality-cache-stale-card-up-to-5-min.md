@@ -3,11 +3,10 @@ id: TASK-1693
 title: >-
   Character text edits do not invalidate the personality cache (stale card up to
   5 min)
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-06T15:16:42Z'
-updated_date: '2026-12-20T11:48:31Z'
+updated_date: '2026-12-20T12:31:34Z'
 labels:
   - area:api-gateway
   - size:S
