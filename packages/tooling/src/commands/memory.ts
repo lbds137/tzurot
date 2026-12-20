@@ -6,33 +6,20 @@
 
 import type { CAC } from 'cac';
 import type { Environment } from '../utils/env-runner.js';
-import { parseIntFlag } from '../utils/cli-args.js';
 import { UsageError } from '../utils/errors.js';
 import type { RawRenderPilotOptions } from '../memory/render-pilot-cli.js';
 import type { BackfillThinkingCliOptions } from '../memory/backfill-thinking.js';
 import { registerGoldensCommands } from './memory-goldens.js';
 import { registerImportConversationCommand } from './memory-import.js';
+import {
+  ENV_OPTION,
+  ENV_OPTION_DESC,
+  ENV_OPTION_DEFAULT,
+  OUT_OPTION,
+  parsePositiveIntOption,
+} from './memory-shared.js';
 
-const ENV_OPTION = '--env <env>';
-const ENV_OPTION_DESC = 'Environment: local, dev, or prod';
-const ENV_OPTION_DEFAULT = { default: 'dev' } as const;
 const FORCE_OPTION_DESC = 'Skip production confirmation prompt';
-const OUT_OPTION = '--out <dir>';
-
-/**
- * Parse an optional positive-integer CLI flag. Returns the number, or
- * `undefined` when the flag is absent so the caller's default still applies;
- * throws a `UsageError` when the flag is present but not a positive integer.
- *
- * Exists to name the `{ min: 1 }` range every numeric flag in this file
- * shares, over the shared `parseIntFlag`.
- */
-function parsePositiveIntOption(
-  raw: string | number | undefined,
-  flag: string
-): number | undefined {
-  return parseIntFlag(raw, flag, { min: 1 });
-}
 
 /** Backfill fact extraction over historical memories (memory Phase 2). */
 function registerBackfillFactsCommand(cli: CAC): void {

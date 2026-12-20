@@ -250,12 +250,22 @@ export interface PriorHistoryTarget {
  * helps. `extractRecentHistoryWindow` slices the tail of this window. Returns null
  * when there is too little history to fold.
  */
+export type PriorHistoryOutcome =
+  | { ok: true; turns: ConversationTurn[] }
+  | { ok: false; reason: 'short' | 'non-owner' | 'incognito' };
+
+/**
+ * Pull the preceding `historyWindow` channel turns for one candidate.
+ * Channel-scoped (not personality-scoped) to match production prompt assembly.
+ * Drops candidates with too few prior turns, any non-owner persona turn in the
+ * channel window, or any incognito turn in the window.
+ */
 export async function fetchPriorHistory(
   prisma: PrismaClient,
   candidate: PriorHistoryTarget,
   historyWindow: number,
   ownerPersonaIds: ReadonlySet<string>
-): Promise<ConversationTurn[] | null> {
+): Promise<PriorHistoryOutcome> {
   const priorRows = await prisma.$queryRaw<RawTurnRow[]>`
     SELECT role, content, created_at, persona_id, message_metadata
     FROM conversation_history
@@ -266,25 +276,33 @@ export async function fetchPriorHistory(
     LIMIT ${historyWindow}
   `;
   if (priorRows.length < MIN_PRIOR_TURNS) {
-    return null;
+    return { ok: false, reason: 'short' };
   }
   // Privacy gate (matches mine-voice-probes.ts): drop the candidate outright if
   // ANY row in its channel window belongs to a non-owner persona or carries the
   // incognito flag — other users' messages and incognito turns never reach goldens.
-  if (
-    priorRows.some(
-      row => !ownerPersonaIds.has(row.persona_id) || isIncognitoMetadata(row.message_metadata)
-    )
-  ) {
-    return null;
+  if (priorRows.some(row => !ownerPersonaIds.has(row.persona_id))) {
+    return { ok: false, reason: 'non-owner' };
   }
-  return priorRows
-    .map(row => ({
-      role: row.role,
-      content: row.content,
-      createdAt: new Date(row.created_at).toISOString(),
-    }))
-    .reverse();
+  if (priorRows.some(row => isIncognitoMetadata(row.message_metadata))) {
+    return { ok: false, reason: 'incognito' };
+  }
+  return {
+    ok: true,
+    turns: priorRows
+      .map(row => ({
+        role: row.role,
+        content: row.content,
+        createdAt: new Date(row.created_at).toISOString(),
+      }))
+      .reverse(),
+  };
+}
+
+export interface PriorHistoryDropCounts {
+  short: number;
+  nonOwner: number;
+  incognito: number;
 }
 
 /**
@@ -302,10 +320,10 @@ async function collectGoldens(
     perStyleQuota: number;
     historyWindow: number;
   }
-): Promise<{ goldens: ConversationGolden[]; droppedNoHistory: number }> {
+): Promise<{ goldens: ConversationGolden[]; drops: PriorHistoryDropCounts }> {
   const goldens: ConversationGolden[] = [];
   const perStyleCount = new Map<QueryStyle, number>();
-  let droppedNoHistory = 0;
+  const drops: PriorHistoryDropCounts = { short: 0, nonOwner: 0, incognito: 0 };
 
   for (const id of orderedIds) {
     if (goldens.length >= opts.sampleSize) {
@@ -319,14 +337,16 @@ async function collectGoldens(
     if (styleCount >= opts.perStyleQuota) {
       continue;
     }
-    const priorHistory = await fetchPriorHistory(
+    const outcome = await fetchPriorHistory(
       prisma,
       candidate,
       opts.historyWindow,
       opts.ownerPersonaIds
     );
-    if (priorHistory === null) {
-      droppedNoHistory += 1;
+    if (!outcome.ok) {
+      if (outcome.reason === 'short') drops.short += 1;
+      else if (outcome.reason === 'non-owner') drops.nonOwner += 1;
+      else drops.incognito += 1;
       continue;
     }
     goldens.push({
@@ -338,12 +358,12 @@ async function collectGoldens(
       messageMetadata: candidate.messageMetadata,
       createdAt: candidate.createdAt.toISOString(),
       style: candidate.style,
-      priorHistory,
+      priorHistory: outcome.turns,
     });
     perStyleCount.set(candidate.style, styleCount + 1);
   }
 
-  return { goldens, droppedNoHistory };
+  return { goldens, drops };
 }
 
 /**
@@ -419,12 +439,13 @@ export async function mineConversationGoldens(
       buckets: STRATA_BUCKETS,
     });
 
-    const { goldens, droppedNoHistory } = await collectGoldens(
-      prisma,
-      overSampleIds,
-      candidateById,
-      { personaId: options.personaId, ownerPersonaIds, sampleSize, perStyleQuota, historyWindow }
-    );
+    const { goldens, drops } = await collectGoldens(prisma, overSampleIds, candidateById, {
+      personaId: options.personaId,
+      ownerPersonaIds,
+      sampleSize,
+      perStyleQuota,
+      historyWindow,
+    });
 
     mkdirSync(outDir, { recursive: true });
     writeFileSync(
@@ -436,7 +457,10 @@ export async function mineConversationGoldens(
       `\nWrote ${goldens.length} conversation goldens to ${outDir}/conversation-goldens.json` +
         ' (LOCAL-ONLY, gitignored)'
     );
-    console.log(`Dropped ${droppedNoHistory} candidates with < ${MIN_PRIOR_TURNS} prior turns.`);
+    console.log(
+      `Dropped candidates: shortHistory=${drops.short} (< ${MIN_PRIOR_TURNS} turns), ` +
+        `nonOwnerWindow=${drops.nonOwner}, incognitoWindow=${drops.incognito}.`
+    );
     logStyleDistribution(
       'Golden style distribution',
       goldens.map(golden => ({

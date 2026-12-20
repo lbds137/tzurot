@@ -136,6 +136,38 @@ describe('toPersistedContext', () => {
       persisted,
     ]);
   });
+
+  it('round-trips skippedTriggerMessageIds (message) and triggerMessageIds (slash) through JSON and schema validation', async () => {
+    const msgPersisted = toPersistedContext(
+      'job-msg-triggers',
+      {
+        ...messageContext(),
+        skippedTriggerMessageIds: ['111111111111111111', '222222222222222222'],
+      },
+      4100
+    );
+    const slashPersisted = toPersistedContext(
+      'job-slash-triggers',
+      { ...slashContext(), triggerMessageIds: ['333333333333333333'] },
+      4200
+    );
+
+    const fake = createFakeRedis();
+    fake.scan.mockResolvedValueOnce([
+      '0',
+      ['singlejob:context:job-msg-triggers', 'singlejob:context:job-slash-triggers'],
+    ]);
+    fake.mget.mockResolvedValueOnce([JSON.stringify(msgPersisted), JSON.stringify(slashPersisted)]);
+
+    const recovered = await new SingleJobPersistence(fake as unknown as Redis).scanAll();
+    expect(recovered).toEqual([msgPersisted, slashPersisted]);
+    expect(recovered[0]).toMatchObject({
+      skippedTriggerMessageIds: ['111111111111111111', '222222222222222222'],
+    });
+    expect(recovered[1]).toMatchObject({
+      triggerMessageIds: ['333333333333333333'],
+    });
+  });
 });
 
 describe('SINGLE_JOB_CONTEXT_TTL_SEC', () => {
