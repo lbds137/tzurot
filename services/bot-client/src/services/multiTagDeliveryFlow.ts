@@ -29,13 +29,18 @@ import {
 } from '../observability/ErrorChannelReporter.js';
 import { buildErrorContent } from '../utils/buildErrorContent.js';
 import { pickNewDMActivePersonality } from './SlotResolver.js';
+import { applyEarlyResults, type AssemblingGroup } from './multiTagAssemblyHelpers.js';
 import {
   buildSlotContext,
   buildSyntheticErrorResult,
+  degradeToPerSlotOrdering,
+  logAllDeniedDecision,
+  shouldSuppressAllFailedNotice,
   toSnapshot,
   type ErroredSlotOutcome,
   type RuntimeEntry,
   type RuntimeSlot,
+  type SlotOutcome,
 } from './multiTagCoordinatorHelpers.js';
 import type { SlotDeliveryService, EphemeralErrorContext } from './SlotDeliveryService.js';
 import { PartialDeliveryError } from './partialDelivery.js';
@@ -73,9 +78,11 @@ function hasUsableContent(slot: { status: string; result?: LLMGenerationResult }
 
 /**
  * Deliver a single slot's response (success or error), error-contained
- * so a failing slot can't block its siblings in the burst.
+ * so a failing slot can't block its siblings in the burst. Exported so
+ * `deliverDegradedEarlySlots` can reuse the exact same send/error path when
+ * `putEntry` fails after a slot already resolved during assembly.
  */
-async function deliverSlot(
+export async function deliverSlot(
   entry: RuntimeEntry,
   slot: RuntimeSlot,
   deps: DeliveryFlowDeps
@@ -305,6 +312,101 @@ export async function deliverGroup(entry: RuntimeEntry, deps: DeliveryFlowDeps):
 }
 
 /**
+ * Roll back an assembling fan-out after `putEntry` throws: apply any early
+ * results that arrived during the failed persistence roundtrip, degrade
+ * remaining slots to per-slot ordering, and deliver already-buffered early
+ * slots through `orderingService` so they are neither lost nor left stranding
+ * the channel queue.
+ */
+export async function degradeAndDeliverEarlySlots(opts: {
+  entry: RuntimeEntry;
+  assembling: AssemblingGroup;
+  userMessageTime: Date;
+  err: unknown;
+  entries: Map<string, RuntimeEntry>;
+  jobToGroup: Map<string, string>;
+  orderingService: {
+    registerJob(channelId: string, jobId: string, userMessageTime: Date): unknown;
+    handleResult(
+      channelId: string,
+      jobId: string,
+      result: LLMGenerationResult,
+      userMessageTime: Date,
+      deliverFn: (jobId: string, result: LLMGenerationResult) => Promise<void>
+    ): Promise<void>;
+  };
+  holdRegistry: { releaseEntrySlots(entry: RuntimeEntry): Promise<void> };
+  deps: DeliveryFlowDeps;
+}): Promise<void> {
+  applyEarlyResults(opts.entry, opts.assembling.earlyResults);
+  degradeToPerSlotOrdering({
+    entry: opts.entry,
+    runtimeSlots: opts.entry.slots,
+    timeoutHandle: opts.entry.timeoutHandle,
+    userMessageTime: opts.userMessageTime,
+    err: opts.err,
+    entries: opts.entries,
+    jobToGroup: opts.jobToGroup,
+    orderingService: opts.orderingService,
+    holdRegistry: opts.holdRegistry,
+  });
+  await deliverDegradedEarlySlots(
+    opts.entry,
+    opts.userMessageTime,
+    opts.orderingService,
+    opts.deps
+  );
+}
+
+/**
+ * Deliver any slots whose results already arrived during assembly before
+ * `putEntry` failed and the group degraded to per-slot ordering.
+ *
+ * Those slots were already accepted by `MultiTagCoordinator.handleJobResult`
+ * (and confirmed by `deliverJobResult`), so they will never be redelivered
+ * through `ResultsListener`. Routing each resolved slot through
+ * `orderingService.handleResult` after `degradeToPerSlotOrdering` registered
+ * its jobId preserves cross-message channel ordering and clears its pending
+ * ordering entry instead of stranding the channel queue.
+ */
+export async function deliverDegradedEarlySlots(
+  entry: RuntimeEntry,
+  userMessageTime: Date,
+  orderingService: {
+    handleResult(
+      channelId: string,
+      jobId: string,
+      result: LLMGenerationResult,
+      userMessageTime: Date,
+      deliverFn: (jobId: string, result: LLMGenerationResult) => Promise<void>
+    ): Promise<void>;
+  },
+  deps: DeliveryFlowDeps
+): Promise<void> {
+  for (const slot of entry.slots) {
+    if (slot.status === 'pending' || slot.result === undefined) {
+      continue;
+    }
+    try {
+      await orderingService.handleResult(
+        entry.channel.id,
+        slot.jobId,
+        slot.result,
+        userMessageTime,
+        async () => {
+          await deliverSlot(entry, slot, deps);
+        }
+      );
+    } catch (err) {
+      logger.error(
+        { err, groupId: entry.groupId, jobId: slot.jobId, slotIndex: slot.slotIndex },
+        'Failed to deliver buffered early slot after persistence degrade'
+      );
+    }
+  }
+}
+
+/**
  * The errored variant of the coordinator's `SlotOutcome`, carried into the
  * all-failed delivery so each character can speak its own error line.
  * Defined in multiTagCoordinatorHelpers beside the union it projects and
@@ -419,4 +521,20 @@ export async function deliverAllFailedNotice(
       'Failed to send all-denied notice — user will see silence'
     );
   }
+}
+
+/**
+ * Handle a fan-out batch where zero slots were submitted (every slot was
+ * held, denied, or errored): compute notice suppression, log the decision,
+ * and deliver any errored-character or all-denied feedback.
+ */
+export async function handleAllSlotsUnavailable(
+  source: { message: Message; channel: TypingChannel },
+  slotSubmissions: SlotOutcome[],
+  erroredOutcomes: ErroredSlotOutcome[],
+  deps: Pick<DeliveryFlowDeps, 'slotDelivery'>
+): Promise<void> {
+  const suppressNotice = shouldSuppressAllFailedNotice(slotSubmissions, erroredOutcomes);
+  logAllDeniedDecision(source.message.id, slotSubmissions, suppressNotice);
+  await deliverAllFailedNotice(source, erroredOutcomes, deps, suppressNotice);
 }
