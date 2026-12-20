@@ -147,10 +147,11 @@ jobs:
             done
           } > .review-context/discussion.md
           if [ "$BASE" = main ]; then
-            # HEAD is the pull request merged into main, so this is exactly what the PR changes.
-            git fetch --quiet --depth=1 origin main
-            git diff --name-status FETCH_HEAD HEAD > .review-context/files.txt
-            git diff FETCH_HEAD HEAD > .review-context/diff.patch
+            # HEAD is the pull request merged into main, so its first parent is the main it
+            # merged into and this is exactly what the PR changes, even if main has moved since.
+            git fetch --quiet --depth=2 origin "$GITHUB_SHA"
+            git diff --name-status 'HEAD^1' HEAD > .review-context/files.txt
+            git diff 'HEAD^1' HEAD > .review-context/diff.patch
           else
             gh pr diff "$PR" --repo "$REPO" > .review-context/diff.patch || {
               echo "::error::The diff could not be fetched (an API error, or the PR is over GitHub's diff size limit). Re-run the job; if it is too large, review and merge it by hand."
