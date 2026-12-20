@@ -3,11 +3,11 @@ id: TASK-1772
 title: >-
   Prompt replay command - test prompt variations from Claude Code without a
   deploy
-status: To Do
+status: In Progress
 assignee:
-  - tzurot
+  - '@tzurot'
 created_date: '2026-12-17T12:31:20Z'
-updated_date: '2026-12-18T12:19:36Z'
+updated_date: '2026-12-20T05:34:35Z'
 labels:
   - area:prompting
   - size:L
