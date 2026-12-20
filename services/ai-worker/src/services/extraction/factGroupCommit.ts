@@ -11,9 +11,25 @@
 import { Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { generateMemoryFactUuid } from '@tzurot/common-types/utils/deterministicUuid';
 import { createLogger } from '@tzurot/common-types/utils/logger';
-import type { NewFact } from './FactStore.js';
 
 const logger = createLogger('FactStore');
+
+/** Input for a new fact write. */
+export interface NewFact {
+  personalityId: string;
+  personaId: string | null;
+  statement: string;
+  entityTags: string[];
+  salience: number;
+  isFiction: boolean;
+  sourceMemoryIds: string[];
+  extractionJobId: string;
+  /** When the fact's EVIDENCE is from (newest source episode's createdAt), not
+   * when the extractor ran. A bulk backfill of months-old episodes must not
+   * mint facts that look fresh to the recency tiebreak — 57% of the store once
+   * carried write-time stamps months newer than their sources. */
+  validFrom: Date;
+}
 
 /** One extracted fact with its precomputed embedding and supersession targets. */
 export interface PreparedFact {
