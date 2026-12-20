@@ -3,21 +3,22 @@
  * health report.
  *
  * Reads the GitHub Dependabot *alerts* API — the same source
- * {@link collectSecuritySurface} counts — but keeps the full per-advisory
- * detail: severity, the first patched version, and how the vulnerable
- * npm package resolves across the workspace: `direct`, `transitive`, or
- * `direct+transitive`.
+ * {@link collectSecuritySurface} counts — and keeps the full per-advisory
+ * detail: severity, the first patched version, manifest path, and five-way
+ * actionable scope: `direct`, `direct-stale-lockfile`, `transitive`,
+ * `direct+transitive`, or `legacy-manifest`.
  *
  * The scope is the actionable signal. Dependabot opens PRs for direct deps
- * automatically, but it CANNOT PR a transitive-only advisory (it can't edit a
- * dependency it doesn't directly control) — those need a manual
- * `pnpm.overrides` bump and otherwise linger open with no PR ever arriving.
- * `direct+transitive` is the trap case: every workspace `package.json`
- * declaration is already past the fix, so no Dependabot PR will ever open,
- * but the LOCKFILE still resolves a vulnerable copy pulled in transitively —
- * that also needs a manual override, exactly like a pure-transitive advisory.
- * Surfacing these classes at the release decision-point is the whole point:
- * it's exactly the shape that sat unnoticed until a release preflight.
+ * automatically, and `direct-stale-lockfile` means at least one workspace
+ * manifest range still admits the vulnerable lockfile version (so a normal
+ * direct bump or lockfile refresh fixes it with no override). `legacy-manifest`
+ * marks alerts under an excluded directory (such as `tzurot-legacy/package.json`)
+ * that root `pnpm.overrides` cannot reach — edit that manifest directly.
+ * Dependabot CANNOT PR a pure `transitive` advisory (it can't edit a dependency
+ * it doesn't directly control), and `direct+transitive` is the trap case where
+ * every workspace `package.json` declaration already excludes the vulnerable
+ * range while a transitive copy still resolves vulnerable in the lockfile —
+ * both of those need a manual `pnpm.overrides` bump.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -25,10 +26,17 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import chalk from 'chalk';
 import { parse } from 'yaml';
-import { satisfies, validRange } from 'semver';
 import { GH_TIMEOUT_MS, describeGhFailure } from './health-extras.js';
+import {
+  type AdvisoryScope,
+  DIRECT_AND_TRANSITIVE,
+  DIRECT_STALE_LOCKFILE,
+  LEGACY_MANIFEST,
+  classifyScope,
+  isExcludedDir,
+} from './advisories-scope.js';
 
-/** One open Dependabot advisory, enriched with our direct/transitive/direct+transitive classification. */
+/** One open Dependabot advisory, enriched with its five-way actionable scope. */
 export interface Advisory {
   /** Vulnerable package name (e.g. `protobufjs`). */
   package: string;
@@ -51,20 +59,28 @@ export interface Advisory {
   firstPatched: string | null;
   /** GHSA identifier (e.g. `GHSA-v422-hmwv-36x6`). */
   ghsaId: string;
+  /** Manifest path reported by Dependabot (omitted when null or empty). */
+  manifestPath?: string;
   /**
-   * NPM-only classification of how the vulnerable package resolves across the
-   * workspace: `direct` (declared, and every resolved lockfile version is
-   * already past the fix (or no resolved version was found) — Dependabot can
-   * PR it), `transitive` (not declared at all — needs a manual
-   * `pnpm.overrides` bump), or `direct+transitive`
-   * (declared AND a still-vulnerable copy resolves transitively — the direct
-   * declarations being patched means Dependabot will never open a PR, so this
-   * ALSO needs a manual override). Non-npm ecosystems always get
-   * `'transitive'` here and are reported by {@link ecosystem} instead — this
-   * field is never surfaced for them (see `recommendedAction` and
-   * `formatAdvisoriesReport`, both of which branch on ecosystem first).
+   * Five-way actionable scope:
+   * - `legacy-manifest`: alert manifest sits under an excluded directory (e.g.
+   *   `tzurot-legacy/package.json`) — edit that manifest directly; root
+   *   `pnpm.overrides` cannot reach it.
+   * - `direct`: npm dep declared in the workspace, and no resolved lockfile
+   *   version falls in the vulnerable range — Dependabot can PR it.
+   * - `direct-stale-lockfile`: npm dep declared in the workspace whose
+   *   resolved lockfile version is vulnerable AND at least one declared range
+   *   still admits a vulnerable version — normal bump / lockfile refresh, no
+   *   override needed.
+   * - `direct+transitive`: npm dep declared in the workspace where every
+   *   declared range excludes the vulnerable range, yet a vulnerable copy still
+   *   resolves transitively in the lockfile — needs a manual `pnpm.overrides`
+   *   bump.
+   * - `transitive`: npm dep not declared in any workspace manifest (needs a
+   *   manual `pnpm.overrides` bump), or non-npm ecosystem outside excluded
+   *   directories (reported by {@link ecosystem} instead).
    */
-  scope: 'direct' | 'transitive' | 'direct+transitive';
+  scope: AdvisoryScope;
 }
 
 /** Per-call availability: the alerts API is legitimately unreadable in some environments. */
@@ -79,10 +95,8 @@ interface RawAdvisory {
   vulnerableRange: string;
   firstPatched: string | null;
   ghsaId: string;
+  manifestPath?: string | null;
 }
-
-/** The npm scope meaning "declared, but a vulnerable copy still resolves transitively." */
-const DIRECT_AND_TRANSITIVE = 'direct+transitive' as const;
 
 /** Severity rank for descending sort — unknown labels sort last. */
 const SEVERITY_RANK: Record<string, number> = {
@@ -92,24 +106,6 @@ const SEVERITY_RANK: Record<string, number> = {
   moderate: 2,
   low: 3,
 };
-
-/**
- * Directories never worth walking for package.json files (deps + build/output
- * dirs). `.claude` holds agent worktrees, which are full checkouts — their
- * manifests are copies of the workspace's own and must not enter the
- * direct-dependency set.
- */
-const EXCLUDED_DIRS = new Set([
-  'node_modules',
-  '.pnpm-store',
-  'tzurot-legacy',
-  '.git',
-  'dist',
-  'coverage',
-  'reports',
-  '.venv',
-  '.claude',
-]);
 
 /**
  * Fetch open Dependabot alerts as newline-delimited JSON objects.
@@ -130,6 +126,7 @@ function fetchOpenAlertsNdjson(): string {
       '.[] | select(.state=="open") | {' +
         'package: .dependency.package.name, ' +
         'ecosystem: .dependency.package.ecosystem, ' +
+        'manifestPath: .dependency.manifest_path, ' +
         'severity: .security_advisory.severity, ' +
         'vulnerableRange: .security_vulnerability.vulnerable_version_range, ' +
         'firstPatched: .security_vulnerability.first_patched_version.identifier, ' +
@@ -140,12 +137,11 @@ function fetchOpenAlertsNdjson(): string {
 }
 
 /**
- * Narrow an unknown parsed line to a well-formed raw advisory. All five fields
- * are checked (not just package/severity): a partially-shaped line — e.g. the
- * API omits `vulnerable_version_range` — would otherwise flow through as
- * `undefined` and print "vulnerable: undefined" (or silently vanish from
- * `--json`, since JSON.stringify drops undefined keys). Dropping it entirely
- * matches the "a malformed line must not poison the report" contract.
+ * Narrow an unknown parsed line to a well-formed raw advisory. Every required
+ * field and optional `manifestPath` is checked: a partially-shaped or
+ * wrong-typed line would otherwise flow through as `undefined` or leak invalid
+ * types. Dropping it entirely matches the "a malformed line must not poison
+ * the report" contract.
  */
 function isRawAdvisory(value: unknown): value is RawAdvisory {
   if (typeof value !== 'object' || value === null) {
@@ -158,7 +154,10 @@ function isRawAdvisory(value: unknown): value is RawAdvisory {
     typeof candidate.severity === 'string' &&
     typeof candidate.vulnerableRange === 'string' &&
     (typeof candidate.firstPatched === 'string' || candidate.firstPatched === null) &&
-    typeof candidate.ghsaId === 'string'
+    typeof candidate.ghsaId === 'string' &&
+    (candidate.manifestPath === undefined ||
+      candidate.manifestPath === null ||
+      typeof candidate.manifestPath === 'string')
   );
 }
 
@@ -189,29 +188,44 @@ function parseAlertNdjson(ndjson: string): RawAdvisory[] {
   return advisories;
 }
 
+/** Merge one package.json dependency block into the workspace declaration map. */
+function addDependencyBlock(
+  deps: Map<string, string[]>,
+  block: Record<string, unknown> | undefined
+): void {
+  if (block === undefined) {
+    return;
+  }
+  for (const [name, range] of Object.entries(block)) {
+    const ranges = deps.get(name) ?? [];
+    if (typeof range === 'string') {
+      ranges.push(range);
+    }
+    deps.set(name, ranges);
+  }
+}
+
 /**
- * Collect every dependency name declared across all workspace package.json
- * files. The declaration set records dependency KEYS, not resolved package
- * names — a package.json-level npm alias (`"foo": "npm:realname@^1"`) is
- * recorded as `foo`, so an advisory against `realname` classifies
- * `transitive` even though the alias pins it directly. No workspace
- * package.json declares such an alias today, so this stays an accepted,
- * documented gap rather than a code path.
+ * Collect every dependency name and its declared version ranges across all
+ * workspace package.json files. The declaration map records dependency KEYS,
+ * not resolved package names — a package.json-level npm alias
+ * (`"foo": "npm:realname@^1"`) is recorded under `foo`, so an advisory against
+ * `realname` classifies `transitive` even though the alias pins it directly.
  */
-function collectDirectDependencyNames(rootDir: string): Set<string> {
-  const names = new Set<string>();
+function collectDirectDependencies(rootDir: string): Map<string, string[]> {
+  const deps = new Map<string, string[]>();
   for (const file of findPackageJsonFiles(rootDir)) {
     let pkg: {
-      dependencies?: Record<string, string>;
-      devDependencies?: Record<string, string>;
-      peerDependencies?: Record<string, string>;
-      optionalDependencies?: Record<string, string>;
+      dependencies?: Record<string, unknown>;
+      devDependencies?: Record<string, unknown>;
+      peerDependencies?: Record<string, unknown>;
+      optionalDependencies?: Record<string, unknown>;
     };
     try {
       pkg = JSON.parse(readFileSync(file, 'utf-8')) as typeof pkg;
     } catch {
       // A malformed/unreadable package.json (mid-merge-conflict, a WIP file, a
-      // permission hiccup) contributes no dep names — skip it rather than let
+      // permission hiccup) contributes no dep entries — skip it rather than let
       // the throw discard the already-fetched advisory list (fail visible-not-blank).
       continue;
     }
@@ -221,14 +235,10 @@ function collectDirectDependencyNames(rootDir: string): Set<string> {
       pkg.peerDependencies,
       pkg.optionalDependencies,
     ]) {
-      if (block !== undefined) {
-        for (const name of Object.keys(block)) {
-          names.add(name);
-        }
-      }
+      addDependencyBlock(deps, block);
     }
   }
-  return names;
+  return deps;
 }
 
 /** Recursively find package.json files under the monorepo, skipping excluded dirs. */
@@ -247,7 +257,7 @@ function findPackageJsonFiles(rootDir: string): string[] {
         results.push(full);
         continue;
       }
-      if (EXCLUDED_DIRS.has(entry)) {
+      if (isExcludedDir(entry)) {
         continue;
       }
       let isDirectory: boolean;
@@ -273,7 +283,7 @@ function findPackageJsonFiles(rootDir: string): string[] {
  * Fail-soft by design: an unreadable or unparseable lockfile (a WIP file, a
  * merge-conflict marker) must not abort the whole advisory report — it simply
  * contributes no version keys, the same "fail visible-not-blank" contract
- * {@link collectDirectDependencyNames} already applies to package.json reads
+ * {@link collectDirectDependencies} already applies to package.json reads
  * (pinned by "classifies direct, without throwing, when the package is
  * declared but the lockfile read throws").
  */
@@ -295,119 +305,33 @@ function readLockfilePackageKeys(rootDir: string): string[] {
 }
 
 /**
- * Extract every resolved version of `packageName` from the lockfile's
- * `packages:` key list. A key may carry a peer-dependency suffix in
- * parentheses (e.g. `sharp@0.35.4(@types/node@26.4.1)`) — that suffix is
- * stripped BEFORE splitting on `@`, because the suffix's own `@` would
- * otherwise be the rightmost one and `lastIndexOf('@')` would split there
- * instead of at the real name/version boundary. Keys are `<name>@<version>`
- * once the suffix is gone — `lastIndexOf('@')` then finds the real split
- * point rather than the first `@`, so a scoped name's own leading `@` is
- * never mistaken for the separator (guarded by `at > 0`). The current
- * lockfile carries no peer-suffixed keys under `packages:` (that shape lives
- * only under `snapshots:`, which this function never reads); the strip is
- * pinned by "still yields the bare version from a peer-suffixed lockfile key
- * (defensive-shape regression guard)" against a future pnpm lockfile that
- * does carry one there.
- *
- * A pnpm alias key has the shape `alias@npm:realname@version` — the local
- * name pnpm resolved the dependency under is unrelated to the real package
- * an advisory names. When the (peer-suffix-stripped) key contains `@npm:`,
- * the substring after it is used as the `realname@version` pair for the
- * name/version split instead of the full key, so the resolved version is
- * attributed to the real package rather than to the alias. The current
- * lockfile carries no alias keys (`grep -c '@npm:' pnpm-lock.yaml` → 0); this
- * is a defensive-shape guard against a future lockfile that does.
- */
-function collectResolvedVersions(packageKeys: string[], packageName: string): string[] {
-  const versions: string[] = [];
-  for (const key of packageKeys) {
-    const parenIndex = key.indexOf('(');
-    const withoutPeerSuffix = parenIndex === -1 ? key : key.slice(0, parenIndex);
-    const npmAliasMarker = '@npm:';
-    const aliasIndex = withoutPeerSuffix.indexOf(npmAliasMarker);
-    const target =
-      aliasIndex === -1
-        ? withoutPeerSuffix
-        : withoutPeerSuffix.slice(aliasIndex + npmAliasMarker.length);
-    const at = target.lastIndexOf('@');
-    if (at <= 0) {
-      continue;
-    }
-    if (target.slice(0, at) !== packageName) {
-      continue;
-    }
-    versions.push(target.slice(at + 1));
-  }
-  return versions;
-}
-
-/**
- * Whether some resolved lockfile version of the package still falls inside
- * the advisory's vulnerable range. `includePrerelease: true` is the
- * conservative choice for a security tool: a resolved prerelease of an
- * otherwise-vulnerable version should still count as vulnerable rather than
- * silently pass the range check.
- *
- * An unparseable range fails OPEN — returns false, so the caller keeps the
- * name-based `direct` classification for that advisory rather than risk a
- * false negative-turned-crash (pinned by "falls back to direct scope when the
- * vulnerable range does not parse, without throwing"). The `validRange`
- * guard below makes that unparseable-range intent explicit in the code;
- * semver's own `satisfies` returns false for such a range too rather than
- * throwing, so the guard is belt-and-braces alongside that behavior, not the
- * sole mechanism producing the observed fallback.
- */
-function someVersionInVulnerableRange(versions: string[], vulnerableRange: string): boolean {
-  const normalized = vulnerableRange.replaceAll(',', ' ');
-  if (validRange(normalized) === null) {
-    return false;
-  }
-  return versions.some(version => {
-    try {
-      return satisfies(version, normalized, { includePrerelease: true });
-    } catch {
-      // Defensive only: `satisfies` returns false rather than throwing for a
-      // malformed individual version key on the currently installed semver.
-      // This guards against that changing in a future semver release — no
-      // test currently drives this branch red.
-      return false;
-    }
-  });
-}
-
-/**
- * Classify one raw npm advisory's scope against the workspace declaration set
- * and the resolved lockfile tree. Non-npm advisories always classify
- * `transitive` here and are reported by {@link Advisory.ecosystem} instead.
- */
-function classifyScope(
-  raw: RawAdvisory,
-  directNames: Set<string>,
-  packageKeys: string[]
-): Advisory['scope'] {
-  if (raw.ecosystem !== 'npm' || !directNames.has(raw.package)) {
-    return 'transitive';
-  }
-  const versions = collectResolvedVersions(packageKeys, raw.package);
-  const stillVulnerable = someVersionInVulnerableRange(versions, raw.vulnerableRange);
-  return stillVulnerable ? DIRECT_AND_TRANSITIVE : 'direct';
-}
-
-/**
- * Enumerate open Dependabot advisories, enriched with the direct/transitive
- * scope split. Never throws — the alerts API is unreadable under the Actions
- * token (no workflow scope grants the Dependabot-alerts read; `security-events`
- * is code and secret scanning only) and in local checkouts without `gh` auth,
- * and the caller (health report, preflight) must degrade rather than break.
+ * Enumerate open Dependabot advisories, enriched with their five-way actionable
+ * scope. Never throws — the alerts API is unreadable under the Actions token
+ * (no workflow scope grants the Dependabot-alerts read; `security-events` is
+ * code and secret scanning only) and in local checkouts without `gh` auth, and
+ * the caller (health report, preflight) must degrade rather than break.
  */
 export function collectOpenAdvisories(rootDir: string): AdvisorySurface {
   try {
     const ndjson = fetchOpenAlertsNdjson();
-    const directNames = collectDirectDependencyNames(rootDir);
+    const directDeps = collectDirectDependencies(rootDir);
     const packageKeys = readLockfilePackageKeys(rootDir);
     const advisories = parseAlertNdjson(ndjson)
-      .map(raw => ({ ...raw, scope: classifyScope(raw, directNames, packageKeys) }))
+      .map(raw => {
+        const enriched: Advisory = {
+          package: raw.package,
+          ecosystem: raw.ecosystem,
+          severity: raw.severity,
+          vulnerableRange: raw.vulnerableRange,
+          firstPatched: raw.firstPatched,
+          ghsaId: raw.ghsaId,
+          scope: classifyScope(raw, directDeps, packageKeys),
+        };
+        if (typeof raw.manifestPath === 'string' && raw.manifestPath.length > 0) {
+          enriched.manifestPath = raw.manifestPath;
+        }
+        return enriched;
+      })
       .sort(compareAdvisories);
     return { available: true, advisories };
   } catch (error) {
@@ -426,21 +350,32 @@ function compareAdvisories(a: Advisory, b: Advisory): number {
 }
 
 /**
- * The one-line action a maintainer should take for an advisory. For npm, the
- * scope decides who's responsible: Dependabot for `direct`, a manual override
- * for `transitive` and `direct+transitive` alike. Non-npm ecosystems get a
- * generic, honest pointer — the npm-specific `pnpm.overrides` remediation
- * would be wrong there.
+ * The one-line action a maintainer should take for an advisory. Excluded
+ * manifests (`legacy-manifest`) must be edited directly regardless of
+ * ecosystem; for workspace npm advisories, `direct` defers to Dependabot,
+ * `direct-stale-lockfile` needs a normal direct bump or lockfile refresh, and
+ * `transitive` / `direct+transitive` need a manual `pnpm.overrides` bump.
+ * Non-npm workspace advisories get a generic pointer without `pnpm.overrides`.
  */
 export function recommendedAction(advisory: Advisory): string {
   if (advisory.firstPatched === null) {
     return 'No fix published yet — track the upstream advisory';
+  }
+  if (advisory.scope === LEGACY_MANIFEST) {
+    const manifest = advisory.manifestPath ?? 'the excluded manifest';
+    if (advisory.ecosystem === 'npm') {
+      return `Edit ${manifest} range (>=${advisory.firstPatched}) — excluded from workspace; pnpm.overrides cannot reach it`;
+    }
+    return `Edit ${manifest} (>=${advisory.firstPatched}) — excluded from workspace`;
   }
   if (advisory.ecosystem !== 'npm') {
     return `Fix available (>=${advisory.firstPatched}) — update via the ${advisory.ecosystem} manifest`;
   }
   if (advisory.scope === 'direct') {
     return `Dependabot PR expected (bump to >=${advisory.firstPatched})`;
+  }
+  if (advisory.scope === DIRECT_STALE_LOCKFILE) {
+    return `Normal bump to >=${advisory.firstPatched} (direct declaration still admits a vulnerable version; bump declaration or refresh lockfile) — override not needed`;
   }
   if (advisory.scope === DIRECT_AND_TRANSITIVE) {
     return `Manual override needed (>=${advisory.firstPatched}) — direct deps are patched but a transitive copy still resolves vulnerable`;
@@ -489,16 +424,19 @@ export function formatAdvisoriesReport(surface: AdvisorySurface): string {
   const count = surface.advisories.length;
   const lines: string[] = [`⚠️  ${count} open Dependabot advisor${count === 1 ? 'y' : 'ies'}:`, ''];
   for (const a of surface.advisories) {
-    // npm reports its three-way scope; other ecosystems are labeled by
-    // ecosystem (the npm dep set can't classify a pip/actions package).
-    const scope = a.ecosystem === 'npm' ? a.scope : a.ecosystem;
+    // Excluded manifests report `legacy-manifest` across all ecosystems;
+    // workspace npm advisories report their npm scope and non-npm advisories
+    // are labeled by ecosystem.
+    const scope =
+      a.scope === LEGACY_MANIFEST ? a.scope : a.ecosystem === 'npm' ? a.scope : a.ecosystem;
     lines.push(`  ${severityBadge(a.severity)} ${chalk.bold(a.package)}  (${scope})  ${a.ghsaId}`);
     lines.push(`      vulnerable: ${a.vulnerableRange}`);
     lines.push(`      ${recommendedAction(a)}`);
     lines.push('');
   }
-  // Both transitive and direct+transitive need a manual pnpm.overrides bump —
-  // only a pure `direct` advisory is fully covered by an automatic Dependabot PR.
+  // Only workspace `transitive` and `direct+transitive` npm advisories need a
+  // manual pnpm.overrides bump — `direct`, `direct-stale-lockfile`, and
+  // `legacy-manifest` are handled without overrides.
   const needsOverride = surface.advisories.filter(
     a =>
       a.ecosystem === 'npm' &&

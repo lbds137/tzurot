@@ -1,8 +1,9 @@
 /**
  * Security commands: enumerate open GitHub Dependabot advisories with the
- * direct/transitive split that decides whether Dependabot will auto-PR a fix
- * or a manual `pnpm.overrides` bump is needed. Implementation in
- * ../audits/advisories.ts.
+ * five-way scope classification (`direct`, `direct-stale-lockfile`,
+ * `transitive`, `direct+transitive`, `legacy-manifest`) that decides whether a
+ * Dependabot PR, a normal bump, a legacy-manifest edit, or a manual
+ * `pnpm.overrides` bump is needed. Implementation in ../audits/advisories.ts.
  */
 
 import type { CAC } from 'cac';
@@ -16,7 +17,7 @@ export function registerSecurityCommands(cli: CAC): void {
   cli
     .command(
       'security:advisories',
-      'List open Dependabot advisories with fix versions + scope (direct / transitive / direct+transitive)'
+      'List open Dependabot advisories with fix versions + scope (direct / direct-stale-lockfile / transitive / direct+transitive / legacy-manifest)'
     )
     .option('--json', 'Emit the advisory surface as JSON')
     .option(
