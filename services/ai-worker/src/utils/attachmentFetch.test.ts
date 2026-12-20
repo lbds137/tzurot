@@ -419,6 +419,108 @@ describe('fetchAttachmentBytes', () => {
     await vi.advanceTimersByTimeAsync(30_001);
     await assertion;
   });
+
+  it('enforces streaming byte cap without Content-Length, cancels stream, aborts signal, and stops pulling chunks', async () => {
+    let pulls = 0;
+    let canceled = false;
+    let capturedSignal: AbortSignal | undefined;
+
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull(streamController) {
+          pulls += 1;
+          if (pulls <= 4) {
+            streamController.enqueue(new Uint8Array(30).fill(pulls));
+          } else {
+            streamController.close();
+          }
+        },
+        cancel() {
+          canceled = true;
+        },
+      },
+      { highWaterMark: 0 }
+    );
+
+    globalThis.fetch = vi.fn((_url, init?: RequestInit) => {
+      capturedSignal = init?.signal ?? undefined;
+      return Promise.resolve(new Response(stream, { status: 200 }));
+    }) as typeof fetch;
+
+    await expect(
+      fetchAttachmentBytes('https://cdn.discordapp.com/chunked.bin', { maxBytes: 50 })
+    ).rejects.toBeInstanceOf(AttachmentTooLargeError);
+
+    expect(canceled).toBe(true);
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(pulls).toBe(2);
+  });
+
+  it('concatenates multi-chunk streams under the byte cap', async () => {
+    const chunks = [
+      new Uint8Array([1, 2, 3]),
+      new Uint8Array([4, 5]),
+      new Uint8Array([6, 7, 8, 9]),
+    ];
+    let index = 0;
+
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull(streamController) {
+          if (index < chunks.length) {
+            streamController.enqueue(chunks[index]);
+            index += 1;
+          } else {
+            streamController.close();
+          }
+        },
+      },
+      { highWaterMark: 0 }
+    );
+
+    globalThis.fetch = vi.fn(() =>
+      Promise.resolve(new Response(stream, { status: 200 }))
+    ) as typeof fetch;
+
+    const buf = await fetchAttachmentBytes('https://cdn.discordapp.com/multi.bin', {
+      maxBytes: 20,
+    });
+    expect(Array.from(buf)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  });
+
+  it('cancels ReadableStream body without pulling chunks when Content-Length exceeds the cap', async () => {
+    let pulls = 0;
+    let canceled = false;
+
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull(streamController) {
+          pulls += 1;
+          streamController.enqueue(new Uint8Array(10));
+        },
+        cancel() {
+          canceled = true;
+        },
+      },
+      { highWaterMark: 0 }
+    );
+
+    globalThis.fetch = vi.fn(() =>
+      Promise.resolve(
+        new Response(stream, {
+          status: 200,
+          headers: { 'content-length': String(MAX_ATTACHMENT_BYTES + 1) },
+        })
+      )
+    ) as typeof fetch;
+
+    await expect(
+      fetchAttachmentBytes('https://cdn.discordapp.com/declared-large.bin')
+    ).rejects.toBeInstanceOf(AttachmentTooLargeError);
+
+    expect(canceled).toBe(true);
+    expect(pulls).toBe(0);
+  });
 });
 
 describe('resizeImageIfNeeded', () => {

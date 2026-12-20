@@ -152,11 +152,12 @@ export function replacePlaceholders(
     }
   }
 
-  // Replace assistant placeholders with personality name
+  // Replace assistant placeholders with personality name using a function
+  // replacement so literal '$' sequences in personalityName are preserved.
   for (const placeholder of PLACEHOLDERS.ASSISTANT) {
     // Escape all special regex characters including backslashes
     const escapedPlaceholder = placeholder.replace(/[\\{}[\]().*+?^$|]/g, '\\$&');
-    result = result.replace(new RegExp(escapedPlaceholder, 'g'), personalityName);
+    result = result.replace(new RegExp(escapedPlaceholder, 'g'), () => personalityName);
   }
 
   return result;

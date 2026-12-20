@@ -271,6 +271,29 @@ Another paragraph here with more content.`;
         expect(chunk.length).toBeLessThanOrEqual(40);
       });
     });
+
+    it('preserves $ replacement sequences verbatim inside code blocks for short and split messages', () => {
+      const codeBlock = "```sh\necho $$; sed 's/x/[$&]/'; printf $'a\\n'; echo \"$` $'\"\n```";
+      const shortMessage = `Before.\n\n${codeBlock}\n\nAfter.`;
+      expect(splitMessage(shortMessage, 2000)).toEqual([shortMessage]);
+
+      const intro = 'Intro ' + 'text '.repeat(20) + 'end.';
+      const trailing = 'After ' + 'text '.repeat(20) + 'end.';
+      const splitInput = `${intro}\n\n${codeBlock}\n\n${trailing}`;
+      const chunks = splitMessage(splitInput, 120);
+      expect(chunks.length).toBeGreaterThan(1);
+      expect(chunks).toContain(codeBlock);
+    });
+
+    it('preserves literal __CODE_BLOCK_0__ text alongside a real code block', () => {
+      const codeBlock = '```ts\nconst n = 42;\n```';
+      const content = `Literal sentinel __CODE_BLOCK_0__ before real block:\n\n${codeBlock}`;
+      const result = splitMessage(content, 2000);
+
+      expect(result).toEqual([content]);
+      expect(result[0]).toContain('__CODE_BLOCK_0__');
+      expect(result[0]).toContain(codeBlock);
+    });
   });
 
   describe('splitMessageByLines', () => {
