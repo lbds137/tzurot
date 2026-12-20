@@ -262,6 +262,7 @@ describe('assembleAccountExport', () => {
       summaryLastError: true,
       lastRetrievedAt: true,
       retrievalCount: true,
+      factsExtractedAt: true,
     });
     expect(call.omit).not.toHaveProperty('assistantSummary');
     expect(call.omit).not.toHaveProperty('thinkingContent');
