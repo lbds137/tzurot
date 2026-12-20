@@ -5,7 +5,7 @@
  * `AI_ENDPOINTS.ZAI_CODING_BASE_URL`), key `ZAI_CODING_API_KEY` fetched at
  * runtime — env first, else Railway dev ai-worker. The key is NEVER printed,
  * logged or written to disk; errors surface as status codes + API error
- * codes only.
+ * codes or key-redacted error `name: message` strings.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -16,6 +16,7 @@ import { UsageError } from '../../utils/errors.js';
 import type { CallResult, ReplayMessage } from './types.js';
 
 const CALL_TIMEOUT_MS = 300_000;
+const MAX_ERROR_MESSAGE_CHARS = 200;
 
 export interface CallParams {
   model: string;
@@ -121,7 +122,7 @@ export function createZaiClient(apiKey: string, fetchFn: typeof fetch = fetch): 
         // path — a timed-out call's latency is as real as a completed one's.
         return {
           ok: false,
-          error: error instanceof Error ? error.name : 'unknown',
+          error: formatThrownError(error, apiKey),
           ms: Date.now() - t0,
         };
       } finally {
@@ -129,6 +130,16 @@ export function createZaiClient(apiKey: string, fetchFn: typeof fetch = fetch): 
       }
     },
   };
+}
+
+function formatThrownError(error: unknown, apiKey: string): string {
+  if (!(error instanceof Error)) {
+    return 'unknown';
+  }
+  const rawMessage =
+    apiKey.length > 0 ? error.message.replaceAll(apiKey, '[REDACTED]') : error.message;
+  const sanitized = rawMessage.replace(/\s+/g, ' ').trim().slice(0, MAX_ERROR_MESSAGE_CHARS);
+  return sanitized.length > 0 ? `${error.name}: ${sanitized}` : error.name;
 }
 
 function describeApiError(parsed: Record<string, unknown>): string {

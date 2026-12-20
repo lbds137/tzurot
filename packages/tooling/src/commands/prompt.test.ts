@@ -19,6 +19,13 @@ vi.mock('../prompt/prompt-replay/save.js', () => ({
   saveReplaySample: vi.fn().mockResolvedValue(undefined),
 }));
 
+vi.mock('../prompt/prompt-replay/rebuild.js', () => ({
+  rebuildReplaySample: vi.fn().mockResolvedValue({
+    outPath: 'reports/prompt-replay/rebuilt.json',
+    sourceRef: 'working-tree',
+  }),
+}));
+
 vi.mock('../prompt/prompt-replay/runner.js', () => ({
   runReplay: vi.fn().mockResolvedValue(undefined),
 }));
@@ -270,5 +277,94 @@ describe('prompt:replay user-text string flags read raw argv (no cac number coer
         judgeModel: '321',
       })
     );
+  });
+});
+
+describe('prompt:replay rebuild validation & raw-argv forwarding', () => {
+  let cli: ReturnType<typeof cac>;
+  let originalArgv: string[];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    originalArgv = process.argv;
+    cli = cac('test');
+    registerPromptCommands(cli);
+  });
+
+  afterEach(() => {
+    process.argv = originalArgv;
+  });
+
+  async function runRebuildArgv(args: string[]): Promise<void> {
+    const argv = ['node', 'test', 'prompt:replay', 'rebuild', ...args];
+    process.argv = argv;
+    cli.parse(argv, { run: false });
+    await (cli.runMatchedCommand() as Promise<void>);
+  }
+
+  it('refuses --env prod and unknown envs before calling rebuildReplaySample', async () => {
+    const { rebuildReplaySample } = await import('../prompt/prompt-replay/rebuild.js');
+    await expect(runRebuildArgv(['--env', 'prod', '--owner', OWNER])).rejects.toThrow(/--env prod/);
+    await expect(runRebuildArgv(['--env', 'staging', '--owner', OWNER])).rejects.toThrow(
+      /--env staging/
+    );
+    expect(rebuildReplaySample).not.toHaveBeenCalled();
+  });
+
+  it('rejects missing --owner', async () => {
+    const { rebuildReplaySample } = await import('../prompt/prompt-replay/rebuild.js');
+    await expect(runRebuildArgv(['--env', 'dev'])).rejects.toThrow(/--owner is required/);
+    expect(rebuildReplaySample).not.toHaveBeenCalled();
+  });
+
+  it('rejects invalid --real-messages values', async () => {
+    const { rebuildReplaySample } = await import('../prompt/prompt-replay/rebuild.js');
+    await expect(
+      runRebuildArgv(['--env', 'dev', '--owner', OWNER, '--real-messages', 'invalid'])
+    ).rejects.toThrow(/--real-messages must be auto \| true \| false/);
+    expect(rebuildReplaySample).not.toHaveBeenCalled();
+  });
+
+  it('forwards raw-argv flags verbatim including digit-only refs/paths and boolean toggles', async () => {
+    const { rebuildReplaySample } = await import('../prompt/prompt-replay/rebuild.js');
+    await runRebuildArgv([
+      '--env',
+      'dev',
+      '--owner',
+      OWNER,
+      '--from-sample',
+      '001.json',
+      '--ref',
+      '1234567',
+      '--out',
+      'reports/prompt-replay/002.json',
+      '--parity-out',
+      'reports/prompt-replay/003.json',
+      '--personalities',
+      'lyra, orion',
+      '--real-messages',
+      'true',
+      '--days',
+      '45',
+      '--limit',
+      '10',
+      '--omit-enrichments',
+      '--skip-embeddings',
+    ]);
+
+    expect(rebuildReplaySample).toHaveBeenCalledWith({
+      env: 'dev',
+      ownerDiscordId: OWNER,
+      fromSamplePath: '001.json',
+      days: 45,
+      personalities: ['lyra', 'orion'],
+      limit: 10,
+      realMessages: 'true',
+      omitEnrichments: true,
+      skipEmbeddings: true,
+      ref: '1234567',
+      outPath: 'reports/prompt-replay/002.json',
+      parityOutPath: 'reports/prompt-replay/003.json',
+    });
   });
 });

@@ -19,6 +19,10 @@ import { PromptBuilder } from '../PromptBuilder.js';
 import { activeSpeakerPronouns } from '../ContentBudgetManager.js';
 import { PLATFORM_CONSTRAINTS, OUTPUT_CONSTRAINTS } from '../prompt/HardcodedConstraints.js';
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
+import type { StructuredHistoryEntry } from '../../jobs/utils/conversationTypes.js';
+import { extractCharacterParticipants } from '../../jobs/utils/participantUtils.js';
+import type { ContextDataSource } from '../context/types.js';
+import { selectRenderableDigestText } from '../recentDaysDigest/recentDaysDigestRenderGate.js';
 import type {
   MemoryDocument,
   ConversationContext,
@@ -29,6 +33,160 @@ import { legacyBuildSystemPrompt, legacyBuildHumanMessage } from './legacyPrompt
 
 export type ArmId = 'A' | 'B' | 'B2' | 'C';
 export const ARM_IDS: readonly ArmId[] = ['A', 'B', 'B2', 'C'] as const;
+
+export interface VoiceEnrichmentFieldStatus {
+  status: 'included' | 'omitted';
+  count?: number;
+  reason?: string;
+}
+
+export interface VoiceEnrichmentStatus {
+  characterBlurbs: VoiceEnrichmentFieldStatus;
+  recentDaysDigest: VoiceEnrichmentFieldStatus;
+}
+
+export type VoiceEnrichmentDataSource = Pick<
+  ContextDataSource,
+  'getRosterBlurbsByIds' | 'getRecentDaysDigest' | 'getContextEpoch'
+>;
+
+export interface FetchVoiceEnrichmentsOptions {
+  dataSource: VoiceEnrichmentDataSource;
+  historyEntries: StructuredHistoryEntry[];
+  personality: Pick<LoadedPersonality, 'id' | 'name' | 'slug'>;
+  activePersonaId?: string;
+  internalUserId?: string;
+  now: Date;
+  includeCharacterBlurbs?: boolean;
+  includeRecentDaysDigest?: boolean;
+}
+
+export interface FetchVoiceEnrichmentsResult {
+  characterBlurbs: Record<string, string> | undefined;
+  recentDaysDigest: string | undefined;
+  status: VoiceEnrichmentStatus;
+}
+
+async function fetchCharacterBlurbsEnrichment(options: FetchVoiceEnrichmentsOptions): Promise<{
+  characterBlurbs: Record<string, string> | undefined;
+  status: VoiceEnrichmentFieldStatus;
+}> {
+  if (options.includeCharacterBlurbs === false) {
+    return { characterBlurbs: undefined, status: { status: 'omitted', reason: 'disabled' } };
+  }
+  const characters = extractCharacterParticipants(
+    options.historyEntries,
+    options.personality.name,
+    options.personality.id
+  );
+  if (characters.length === 0) {
+    return {
+      characterBlurbs: undefined,
+      status: { status: 'included', count: 0, reason: 'no-sibling-characters' },
+    };
+  }
+  const blurbsMap = await options.dataSource.getRosterBlurbsByIds(
+    characters.map(character => character.personalityId)
+  );
+  const blurbs: Record<string, string> = {};
+  for (const [id, text] of blurbsMap.entries()) {
+    if (text.length > 0) {
+      blurbs[id] = text;
+    }
+  }
+  const count = Object.keys(blurbs).length;
+  return {
+    characterBlurbs: count > 0 ? blurbs : undefined,
+    status: { status: 'included', count },
+  };
+}
+
+async function fetchRecentDaysDigestEnrichment(
+  options: FetchVoiceEnrichmentsOptions
+): Promise<{ recentDaysDigest: string | undefined; status: VoiceEnrichmentFieldStatus }> {
+  if (options.includeRecentDaysDigest === false) {
+    return { recentDaysDigest: undefined, status: { status: 'omitted', reason: 'disabled' } };
+  }
+  if (options.activePersonaId === undefined || options.activePersonaId.length === 0) {
+    return {
+      recentDaysDigest: undefined,
+      status: { status: 'omitted', reason: 'no-active-persona' },
+    };
+  }
+  const currentEpoch =
+    options.internalUserId !== undefined
+      ? await options.dataSource.getContextEpoch(
+          options.internalUserId,
+          options.personality.id,
+          options.activePersonaId
+        )
+      : undefined;
+  const row = await options.dataSource.getRecentDaysDigest(
+    options.activePersonaId,
+    options.personality.id
+  );
+  const text = selectRenderableDigestText(row, {
+    now: options.now,
+    currentEpoch: currentEpoch ?? null,
+  });
+  if (text !== undefined) {
+    return { recentDaysDigest: text, status: { status: 'included', count: 1 } };
+  }
+  return {
+    recentDaysDigest: undefined,
+    status: { status: 'included', count: 0, reason: row === null ? 'not-found' : 'gated-out' },
+  };
+}
+
+/**
+ * Fetch production-equivalent `characterBlurbs` and `recentDaysDigest`
+ * enrichments for offline eval and prompt-rebuild runs, mirroring ContextStep's
+ * data-source queries and render-gate logic.
+ */
+export async function fetchVoiceEnrichments(
+  options: FetchVoiceEnrichmentsOptions
+): Promise<FetchVoiceEnrichmentsResult> {
+  const [blurbsResult, digestResult] = await Promise.all([
+    fetchCharacterBlurbsEnrichment(options),
+    fetchRecentDaysDigestEnrichment(options),
+  ]);
+  return {
+    characterBlurbs: blurbsResult.characterBlurbs,
+    recentDaysDigest: digestResult.recentDaysDigest,
+    status: {
+      characterBlurbs: blurbsResult.status,
+      recentDaysDigest: digestResult.status,
+    },
+  };
+}
+
+/**
+ * Summarize whether a caller-supplied `ConversationContext` carries renderable
+ * `characterBlurbs` (including the `rawConversationHistory` prerequisite) and
+ * `recentDaysDigest`.
+ */
+export function describeEnrichmentStatus(context: ConversationContext): VoiceEnrichmentStatus {
+  let characterBlurbs: VoiceEnrichmentFieldStatus;
+  if (context.characterBlurbs === undefined) {
+    characterBlurbs = { status: 'omitted', reason: 'not-supplied' };
+  } else if (
+    context.rawConversationHistory === undefined ||
+    context.rawConversationHistory.length === 0
+  ) {
+    characterBlurbs = { status: 'omitted', count: 0, reason: 'missing-raw-history' };
+  } else {
+    const count = Object.values(context.characterBlurbs).filter(v => v.length > 0).length;
+    characterBlurbs =
+      count > 0 ? { status: 'included', count } : { status: 'included', count: 0, reason: 'empty' };
+  }
+
+  const recentDaysDigest: VoiceEnrichmentFieldStatus =
+    context.recentDaysDigest !== undefined && context.recentDaysDigest.length > 0
+      ? { status: 'included', count: 1 }
+      : { status: 'omitted', reason: 'not-supplied' };
+
+  return { characterBlurbs, recentDaysDigest };
+}
 
 /** One probe's frozen input bundle — shared by every arm. */
 export interface ProbeInputs {
