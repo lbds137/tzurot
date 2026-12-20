@@ -117,53 +117,27 @@ function registerMemoryGoldensAndAnonymize(cli: CAC): void {
     });
 }
 
-function registerConversationGoldensCommand(cli: CAC): void {
-  cli
-    .command(
-      'memory:mine-conversation-goldens',
-      'Mine real user turns + their preceding conversation window (the fold input) for the retrieval re-baseline'
-    )
-    .option(ENV_OPTION, ENV_OPTION_DESC, ENV_OPTION_DEFAULT)
-    .option(OWNER_OPTION, OWNER_OPTION_DESC)
-    .option(PERSONA_OPTION, PERSONA_OPTION_DESC)
-    .option(SAMPLE_OPTION, 'Target golden count across all styles (default 40)')
-    .option(HISTORY_WINDOW_OPTION, HISTORY_WINDOW_OPTION_DESC)
-    .option(OUT_OPTION, OUT_OPTION_DESC)
-    .action(
-      async (options: {
-        env?: Environment;
-        personaId?: string;
-        sample?: string;
-        historyWindow?: string;
-        out?: string;
-      }) => {
-        const ownerDiscordId = requireOwnerDiscordId();
-        const personaId = requirePersonaId(options.personaId);
-        const sampleSize = parsePositiveIntOption(options.sample, '--sample');
-        const historyWindow = parsePositiveIntOption(options.historyWindow, '--history-window');
-        const { mineConversationGoldens } = await import('../memory/mine-conversation-goldens.js');
-        await mineConversationGoldens({
-          env: options.env ?? 'dev',
-          ownerDiscordId,
-          personaId,
-          sampleSize,
-          historyWindow,
-          outDir: options.out,
-        });
-      }
-    );
+interface ScopedGoldensCommandSpec {
+  name: string;
+  description: string;
+  sampleDesc: string;
+  run: (opts: {
+    env: Environment;
+    ownerDiscordId: string;
+    personaId: string;
+    sampleSize?: number;
+    historyWindow?: number;
+    outDir?: string;
+  }) => Promise<void>;
 }
 
-function registerAttachmentGoldensCommand(cli: CAC): void {
+function registerScopedGoldensCommand(cli: CAC, spec: ScopedGoldensCommandSpec): void {
   cli
-    .command(
-      'memory:mine-attachment-goldens',
-      'Mine attachment-bearing user turns (image descriptions, voice transcripts) for the search-query allocation A/B'
-    )
+    .command(spec.name, spec.description)
     .option(ENV_OPTION, ENV_OPTION_DESC, ENV_OPTION_DEFAULT)
     .option(OWNER_OPTION, OWNER_OPTION_DESC)
     .option(PERSONA_OPTION, PERSONA_OPTION_DESC)
-    .option(SAMPLE_OPTION, 'Target golden count across kinds (default 24)')
+    .option(SAMPLE_OPTION, spec.sampleDesc)
     .option(HISTORY_WINDOW_OPTION, HISTORY_WINDOW_OPTION_DESC)
     .option(OUT_OPTION, OUT_OPTION_DESC)
     .action(
@@ -178,8 +152,7 @@ function registerAttachmentGoldensCommand(cli: CAC): void {
         const personaId = requirePersonaId(options.personaId);
         const sampleSize = parsePositiveIntOption(options.sample, '--sample');
         const historyWindow = parsePositiveIntOption(options.historyWindow, '--history-window');
-        const { mineAttachmentGoldens } = await import('../memory/mine-attachment-goldens.js');
-        await mineAttachmentGoldens({
+        await spec.run({
           env: options.env ?? 'dev',
           ownerDiscordId,
           personaId,
@@ -194,6 +167,24 @@ function registerAttachmentGoldensCommand(cli: CAC): void {
 /** Register all goldens mining and anonymization commands. */
 export function registerGoldensCommands(cli: CAC): void {
   registerMemoryGoldensAndAnonymize(cli);
-  registerConversationGoldensCommand(cli);
-  registerAttachmentGoldensCommand(cli);
+  registerScopedGoldensCommand(cli, {
+    name: 'memory:mine-conversation-goldens',
+    description:
+      'Mine real user turns + their preceding conversation window (the fold input) for the retrieval re-baseline',
+    sampleDesc: 'Target golden count across all styles (default 40)',
+    run: async opts => {
+      const { mineConversationGoldens } = await import('../memory/mine-conversation-goldens.js');
+      await mineConversationGoldens(opts);
+    },
+  });
+  registerScopedGoldensCommand(cli, {
+    name: 'memory:mine-attachment-goldens',
+    description:
+      'Mine attachment-bearing user turns (image descriptions, voice transcripts) for the search-query allocation A/B',
+    sampleDesc: 'Target golden count across kinds (default 24)',
+    run: async opts => {
+      const { mineAttachmentGoldens } = await import('../memory/mine-attachment-goldens.js');
+      await mineAttachmentGoldens(opts);
+    },
+  });
 }
