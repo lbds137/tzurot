@@ -752,7 +752,7 @@ describe('PUT /api/user/personality/:slug (update)', () => {
     });
   });
 
-  describe('cache invalidation on avatar update', () => {
+  describe('cache invalidation on personality update', () => {
     beforeEach(() => {
       mockPrisma.personality.findUnique.mockResolvedValue({
         id: 'personality-cache',
@@ -787,6 +787,7 @@ describe('PUT /api/user/personality/:slug (update)', () => {
       expect(mockCacheInvalidationService.invalidatePersonality).toHaveBeenCalledWith(
         'personality-cache'
       );
+      expect(mockCacheInvalidationService.invalidatePersonality).toHaveBeenCalledTimes(1);
       expect(res.status).toHaveBeenCalledWith(200);
     });
 
@@ -808,22 +809,163 @@ describe('PUT /api/user/personality/:slug (update)', () => {
       expect(res.status).toHaveBeenCalledWith(200);
     });
 
-    it('should not call cache invalidation when no avatar update', async () => {
+    it('should invalidate cache once without deleting disk avatars on characterInfo text edit', async () => {
+      mockGlob.mockReturnValue(createAsyncGenerator(['/data/avatars/t/test-char.png']));
       const mockCacheInvalidationService = {
         invalidatePersonality: vi.fn().mockResolvedValue(undefined),
       } as unknown as import('@tzurot/cache-invalidation').CacheInvalidationService;
 
       const handler = getUpdateHandler(mockCacheInvalidationService);
       const { req, res } = createMockReqRes(
-        { name: 'Updated Name' }, // No avatar update
+        { characterInfo: 'Updated background info' },
         { slug: 'test-char' }
       );
 
       await handler(req, res);
 
-      // Should not call cache invalidation for non-avatar updates
-      expect(mockCacheInvalidationService.invalidatePersonality).not.toHaveBeenCalled();
+      expect(mockCacheInvalidationService.invalidatePersonality).toHaveBeenCalledWith(
+        'personality-cache'
+      );
+      expect(mockCacheInvalidationService.invalidatePersonality).toHaveBeenCalledTimes(1);
+      expect(mockUnlink).not.toHaveBeenCalled();
       expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    it('should invalidate cache once on name edit', async () => {
+      const mockCacheInvalidationService = {
+        invalidatePersonality: vi.fn().mockResolvedValue(undefined),
+      } as unknown as import('@tzurot/cache-invalidation').CacheInvalidationService;
+
+      const handler = getUpdateHandler(mockCacheInvalidationService);
+      const { req, res } = createMockReqRes({ name: 'Updated Name' }, { slug: 'test-char' });
+
+      await handler(req, res);
+
+      expect(mockCacheInvalidationService.invalidatePersonality).toHaveBeenCalledWith(
+        'personality-cache'
+      );
+      expect(mockCacheInvalidationService.invalidatePersonality).toHaveBeenCalledTimes(1);
+      expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    it('should invalidate cache once on voiceEnabled edit', async () => {
+      const mockCacheInvalidationService = {
+        invalidatePersonality: vi.fn().mockResolvedValue(undefined),
+      } as unknown as import('@tzurot/cache-invalidation').CacheInvalidationService;
+
+      const handler = getUpdateHandler(mockCacheInvalidationService);
+      const { req, res } = createMockReqRes({ voiceEnabled: true }, { slug: 'test-char' });
+
+      await handler(req, res);
+
+      expect(mockCacheInvalidationService.invalidatePersonality).toHaveBeenCalledWith(
+        'personality-cache'
+      );
+      expect(mockCacheInvalidationService.invalidatePersonality).toHaveBeenCalledTimes(1);
+      expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    it('should invalidate cache exactly once on combined avatarData, voiceEnabled, and characterInfo edit', async () => {
+      const mockCacheInvalidationService = {
+        invalidatePersonality: vi.fn().mockResolvedValue(undefined),
+      } as unknown as import('@tzurot/cache-invalidation').CacheInvalidationService;
+
+      const handler = getUpdateHandler(mockCacheInvalidationService);
+      const { req, res } = createMockReqRes(
+        {
+          avatarData: 'data:image/png;base64,iVBORw0KGgo=',
+          voiceEnabled: true,
+          characterInfo: 'Updated info',
+        },
+        { slug: 'test-char' }
+      );
+
+      await handler(req, res);
+
+      expect(mockCacheInvalidationService.invalidatePersonality).toHaveBeenCalledWith(
+        'personality-cache'
+      );
+      expect(mockCacheInvalidationService.invalidatePersonality).toHaveBeenCalledTimes(1);
+      expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    it('should delete old and new slug avatars once each and invalidate cache once on combined avatarData and slug edit', async () => {
+      mockIsBotOwner.mockReturnValue(true);
+      mockGlob
+        .mockReturnValueOnce(createAsyncGenerator(['/data/avatars/o/old-slug.png']))
+        .mockReturnValueOnce(createAsyncGenerator(['/data/avatars/n/new-slug.png']));
+      mockPrisma.personality.findUnique
+        .mockResolvedValueOnce({
+          id: 'personality-cache',
+          ownerId: MOCK_USER_ID,
+          name: 'Test',
+          avatarData: null,
+        })
+        .mockResolvedValueOnce(null);
+      mockPrisma.personality.update.mockResolvedValue(
+        createMockPersonality({
+          id: 'personality-cache',
+          name: 'Test',
+          slug: 'new-slug',
+          displayName: 'Test Display',
+        })
+      );
+
+      const mockCacheInvalidationService = {
+        invalidatePersonality: vi.fn().mockResolvedValue(undefined),
+      } as unknown as import('@tzurot/cache-invalidation').CacheInvalidationService;
+
+      const handler = getUpdateHandler(mockCacheInvalidationService);
+      const { req, res } = createMockReqRes(
+        {
+          avatarData: 'data:image/png;base64,iVBORw0KGgo=',
+          slug: 'new-slug',
+        },
+        { slug: 'old-slug' }
+      );
+
+      await handler(req, res);
+
+      expect(mockGlob).toHaveBeenCalledTimes(2);
+      expect(mockUnlink).toHaveBeenCalledWith('/data/avatars/o/old-slug.png');
+      expect(mockUnlink).toHaveBeenCalledWith('/data/avatars/n/new-slug.png');
+      expect(mockCacheInvalidationService.invalidatePersonality).toHaveBeenCalledWith(
+        'personality-cache'
+      );
+      expect(mockCacheInvalidationService.invalidatePersonality).toHaveBeenCalledTimes(1);
+      expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    it('should not invalidate cache when update is rejected before DB write (403 non-admin slug update)', async () => {
+      mockIsBotOwner.mockReturnValue(false);
+      const mockCacheInvalidationService = {
+        invalidatePersonality: vi.fn().mockResolvedValue(undefined),
+      } as unknown as import('@tzurot/cache-invalidation').CacheInvalidationService;
+
+      const handler = getUpdateHandler(mockCacheInvalidationService);
+      const { req, res } = createMockReqRes({ slug: 'new-slug' }, { slug: 'old-slug' });
+
+      await handler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(mockCacheInvalidationService.invalidatePersonality).not.toHaveBeenCalled();
+    });
+
+    it('should not invalidate cache when update is rejected before DB write (400 validation error)', async () => {
+      const mockCacheInvalidationService = {
+        invalidatePersonality: vi.fn().mockResolvedValue(undefined),
+      } as unknown as import('@tzurot/cache-invalidation').CacheInvalidationService;
+
+      const handler = getUpdateHandler(mockCacheInvalidationService);
+      const { req, res } = createMockReqRes(
+        { tags: Array.from({ length: 11 }, (_, i) => `tag-${i}`) },
+        { slug: 'test-char' }
+      );
+
+      await handler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(mockCacheInvalidationService.invalidatePersonality).not.toHaveBeenCalled();
     });
   });
 
@@ -1086,6 +1228,7 @@ describe('PUT /api/user/personality/:slug (update)', () => {
       expect(mockCacheInvalidationService.invalidatePersonality).toHaveBeenCalledWith(
         'personality-slug-test'
       );
+      expect(mockCacheInvalidationService.invalidatePersonality).toHaveBeenCalledTimes(1);
       expect(res.status).toHaveBeenCalledWith(200);
     });
 

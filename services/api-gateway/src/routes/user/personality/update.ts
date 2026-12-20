@@ -112,26 +112,6 @@ async function invalidatePersonalityCache(
   }
 }
 
-async function handleAvatarCacheInvalidation(
-  slug: string,
-  personalityId: string,
-  cacheInvalidationService?: CacheInvalidationService
-): Promise<void> {
-  await deleteAllAvatarVersions(slug, 'User avatar update');
-  await invalidatePersonalityCache(personalityId, 'avatar update', cacheInvalidationService);
-}
-
-async function handleSlugCacheInvalidation(
-  oldSlug: string,
-  newSlug: string,
-  personalityId: string,
-  cacheInvalidationService?: CacheInvalidationService
-): Promise<void> {
-  await deleteAllAvatarVersions(oldSlug, 'Slug update - old slug');
-  await deleteAllAvatarVersions(newSlug, 'Slug update - new slug');
-  await invalidatePersonalityCache(personalityId, 'slug update', cacheInvalidationService);
-}
-
 /** Process media uploads (avatar + voice reference), returning fields to merge */
 async function processMediaUploads(
   body: PersonalityUpdateInput,
@@ -330,24 +310,18 @@ function createHandler(prisma: PrismaClient, cacheInvalidationService?: CacheInv
       return row;
     });
 
-    if (avatarUpdated) {
-      await handleAvatarCacheInvalidation(slug, personality.id, cacheInvalidationService);
-    }
-
-    // Invalidate personality cache when voice settings change (voiceEnabled and
-    // voiceReferenceData are part of cached LoadedPersonality used by ai-worker for TTS)
-    const voiceSettingsChanged =
-      body.voiceEnabled !== undefined ||
-      mediaFields.voiceReferenceData !== undefined ||
-      mediaFields.voiceReferenceType !== undefined;
-    if (voiceSettingsChanged) {
-      await invalidatePersonalityCache(personality.id, 'voice settings', cacheInvalidationService);
-    }
-
-    // Invalidate caches when slug changes (avatar files may be cached by slug)
     if (slugWasUpdated && body.slug !== undefined) {
-      await handleSlugCacheInvalidation(slug, body.slug, personality.id, cacheInvalidationService);
+      await deleteAllAvatarVersions(slug, 'Slug update - old slug');
+      await deleteAllAvatarVersions(body.slug, 'Slug update - new slug');
+    } else if (avatarUpdated) {
+      await deleteAllAvatarVersions(slug, 'User avatar update');
     }
+
+    await invalidatePersonalityCache(
+      personality.id,
+      'personality update',
+      cacheInvalidationService
+    );
 
     logger.info(
       {
