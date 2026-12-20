@@ -3,11 +3,10 @@ id: TASK-1725
 title: >-
   Force-push rule wording: cloud readers, sanctioned cases, prefix list, perf
   reason (PR 2900 review items)
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-12-09T06:05:38Z'
-updated_date: '2026-12-20T02:22:52Z'
+updated_date: '2026-12-20T02:58:44Z'
 labels:
   - area:tooling
   - size:S
