@@ -162,6 +162,7 @@ jobs:
       # The reviewer's only command. It takes no argument and posts one fixed file as a
       # comment on this pull request.
       - name: Install the posting command
+        id: setup-done
         env:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
@@ -288,7 +289,7 @@ jobs:
       # signal; if they cannot be read the label is applied anyway (the safe side).
       - name: Check the PR author family for the z.ai review label
         id: author-family
-        if: ${{ !cancelled() && steps.lane.outcome == 'success' && (steps.lane.outputs.lane == 'zai' || steps.zai-fallback-gate.outputs.fallback == 'true') }}
+        if: ${{ !cancelled() && steps.lane.outcome == 'success' && steps.setup-done.outcome == 'success' && (steps.lane.outputs.lane == 'zai' || steps.zai-fallback-gate.outputs.fallback == 'true') }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -444,7 +445,7 @@ jobs:
       # below shows z.ai's own file or honestly says none exists. Guarded exactly like the
       # attempt itself.
       - name: Clear the shared execution file before the z.ai attempt
-        if: ${{ !cancelled() && github.event.pull_request.base.ref != 'main' && steps.lane.outcome == 'success' && (steps.lane.outputs.lane == 'zai' || steps.zai-fallback-gate.outputs.fallback == 'true') }}
+        if: ${{ !cancelled() && github.event.pull_request.base.ref != 'main' && steps.lane.outcome == 'success' && steps.setup-done.outcome == 'success' && (steps.lane.outputs.lane == 'zai' || steps.zai-fallback-gate.outputs.fallback == 'true') }}
         run: rm -f "$RUNNER_TEMP/claude-execution-output.json" .review-context/review.md
 
       # The z.ai fallback lane. The action refuses to start unless ANTHROPIC_API_KEY or
@@ -462,7 +463,7 @@ jobs:
       # this line-by-line review never runs there.
       - name: Run Claude Code Review (z.ai fallback lane)
         id: claude-review-zai
-        if: ${{ !cancelled() && github.event.pull_request.base.ref != 'main' && steps.lane.outcome == 'success' && (steps.lane.outputs.lane == 'zai' || steps.zai-fallback-gate.outputs.fallback == 'true') }}
+        if: ${{ !cancelled() && github.event.pull_request.base.ref != 'main' && steps.lane.outcome == 'success' && steps.setup-done.outcome == 'success' && (steps.lane.outputs.lane == 'zai' || steps.zai-fallback-gate.outputs.fallback == 'true') }}
         continue-on-error: true
         uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
         env:
