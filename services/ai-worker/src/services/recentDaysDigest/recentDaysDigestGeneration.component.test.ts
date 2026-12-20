@@ -1,0 +1,129 @@
+/**
+ * Component test for `loadWindowRows` (PGLite).
+ *
+ * Pins the real Postgres JSONB filter against `conversation_history` so both
+ * user and assistant rows carrying `incognito: true` (any kind or legacy) stay
+ * out of the digest input window while normal rows (NULL, `{}`, `incognito: false`)
+ * load in newest-first order.
+ */
+
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { createTestPGlite, loadPGliteSchema, seedUserWithPersona } from '@tzurot/test-utils';
+import { PrismaPGlite } from 'pglite-prisma-adapter';
+import { PrismaClient } from '@tzurot/common-types/services/prisma';
+import type { DigestCandidatePair } from '@tzurot/common-types/services/recentDaysDigestSelection';
+import type { PGlite } from '@electric-sql/pglite';
+import { loadWindowRows } from './recentDaysDigestGeneration.js';
+
+let pglite: PGlite;
+let prisma: PrismaClient;
+
+const OWNER_ID = '5a1b0f66-1111-4000-8000-000000000001';
+const PERSONA_ID = '5a1b0f66-1111-4000-8000-000000000002';
+const PERSONALITY_ID = '5a1b0f66-1111-4000-8000-000000000003';
+const NOW = new Date('2026-09-18T12:00:00.000Z');
+
+function minutesAgo(m: number): Date {
+  return new Date(NOW.getTime() - m * 60_000);
+}
+
+function makePair(): DigestCandidatePair {
+  return {
+    personaId: PERSONA_ID,
+    personalityId: PERSONALITY_ID,
+    personalitySlug: 'nova',
+    ownerId: OWNER_ID,
+    ownerTimezone: 'UTC',
+    personaName: 'Jules',
+    personaPreferredName: null,
+    personalityName: 'Nova',
+    personalityDisplayName: null,
+    epoch: null,
+    newestRowAt: minutesAgo(5),
+    windowRowCount: 3,
+    digestId: null,
+    digestStatus: null,
+    digestAttempts: 0,
+    sourceWatermark: null,
+    generatedAt: null,
+    requestedAt: null,
+  };
+}
+
+async function seedRow(
+  content: string,
+  role: 'user' | 'assistant',
+  createdAt: Date,
+  messageMetadata?: Record<string, unknown> | null
+): Promise<void> {
+  if (messageMetadata === undefined) {
+    await prisma.$executeRaw`
+      INSERT INTO conversation_history
+        (id, channel_id, personality_id, persona_id, role, content, created_at, updated_at)
+      VALUES (gen_random_uuid(), 'ch-1', ${PERSONALITY_ID}::uuid, ${PERSONA_ID}::uuid,
+              ${role}, ${content}, ${createdAt}::timestamptz, NOW())
+    `;
+    return;
+  }
+  const metaJson = messageMetadata === null ? null : JSON.stringify(messageMetadata);
+  await prisma.$executeRaw`
+    INSERT INTO conversation_history
+      (id, channel_id, personality_id, persona_id, role, content, message_metadata, created_at, updated_at)
+    VALUES (gen_random_uuid(), 'ch-1', ${PERSONALITY_ID}::uuid, ${PERSONA_ID}::uuid,
+            ${role}, ${content}, ${metaJson}::jsonb, ${createdAt}::timestamptz, NOW())
+  `;
+}
+
+beforeAll(async () => {
+  pglite = createTestPGlite();
+  await pglite.exec(loadPGliteSchema());
+  prisma = new PrismaClient({ adapter: new PrismaPGlite(pglite) });
+  await seedUserWithPersona(prisma, {
+    userId: OWNER_ID,
+    personaId: PERSONA_ID,
+    discordId: '200000000000000009',
+  });
+  await prisma.$executeRaw`
+    INSERT INTO personalities
+      (id, name, slug, character_info, personality_traits, owner_id, updated_at)
+    VALUES (${PERSONALITY_ID}::uuid, 'Nova', 'nova', 'info', 'traits', ${OWNER_ID}::uuid, NOW())
+  `;
+});
+
+afterAll(async () => {
+  await prisma.$disconnect();
+  await pglite.close();
+});
+
+beforeEach(async () => {
+  await prisma.$executeRaw`DELETE FROM conversation_history`;
+});
+
+describe('loadWindowRows (PGLite)', () => {
+  it('excludes incognito rows across kinds and roles while keeping normal metadata shapes', async () => {
+    await seedRow('null metadata', 'user', minutesAgo(70), null);
+    await seedRow('empty metadata', 'assistant', minutesAgo(60), {});
+    await seedRow('explicit false', 'user', minutesAgo(50), { incognito: false });
+    await seedRow('session user', 'user', minutesAgo(40), {
+      incognito: true,
+      incognitoKind: 'session',
+    });
+    await seedRow('session assistant', 'assistant', minutesAgo(35), {
+      incognito: true,
+      incognitoKind: 'session',
+    });
+    await seedRow('summon user', 'user', minutesAgo(30), {
+      incognito: true,
+      incognitoKind: 'summon',
+    });
+    await seedRow('summon assistant', 'assistant', minutesAgo(25), {
+      incognito: true,
+      incognitoKind: 'summon',
+    });
+    await seedRow('legacy assistant', 'assistant', minutesAgo(20), { incognito: true });
+
+    const rows = await loadWindowRows(prisma, makePair(), NOW);
+
+    expect(rows.map(r => r.content)).toEqual(['explicit false', 'empty metadata', 'null metadata']);
+  });
+});

@@ -10,21 +10,14 @@ import { parseIntFlag } from '../utils/cli-args.js';
 import { UsageError } from '../utils/errors.js';
 import type { RawRenderPilotOptions } from '../memory/render-pilot-cli.js';
 import type { BackfillThinkingCliOptions } from '../memory/backfill-thinking.js';
+import { registerGoldensCommands } from './memory-goldens.js';
 import { registerImportConversationCommand } from './memory-import.js';
 
 const ENV_OPTION = '--env <env>';
 const ENV_OPTION_DESC = 'Environment: local, dev, or prod';
 const ENV_OPTION_DEFAULT = { default: 'dev' } as const;
 const FORCE_OPTION_DESC = 'Skip production confirmation prompt';
-
-// Shared by the three goldens miners (sonarjs/no-duplicate-string at 3 uses).
-const PERSONA_OPTION = '--persona-id <uuid>';
-const PERSONA_OPTION_DESC = 'Persona UUID to mine (required)';
-const SAMPLE_OPTION = '--sample <n>';
-const HISTORY_WINDOW_OPTION = '--history-window <n>';
-const HISTORY_WINDOW_OPTION_DESC = 'Prior turns to capture per golden (default 50)';
 const OUT_OPTION = '--out <dir>';
-const OUT_OPTION_DESC = 'Output dir (default reports/goldens-mining — gitignored)';
 
 /**
  * Parse an optional positive-integer CLI flag. Returns the number, or
@@ -39,24 +32,6 @@ function parsePositiveIntOption(
   flag: string
 ): number | undefined {
   return parseIntFlag(raw, flag, { min: 1 });
-}
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/**
- * Validate a required `--persona-id` UUID, throwing a `UsageError` when it is
- * absent or malformed. Catches a bad id before it hits a raw `::uuid` cast,
- * which would otherwise surface as a raw Postgres error instead of a clean
- * CLI message.
- */
-function requirePersonaId(raw: string | undefined): string {
-  if (raw === undefined) {
-    throw new UsageError('--persona-id is required');
-  }
-  if (!UUID_RE.test(raw)) {
-    throw new UsageError(`--persona-id must be a UUID (got '${raw}')`);
-  }
-  return raw;
 }
 
 /** Backfill fact extraction over historical memories (memory Phase 2). */
@@ -126,100 +101,6 @@ function registerRepairFactTimestampsCommand(cli: CAC): void {
     });
 }
 
-/** Goldens mining + anonymization — builds the retrieval-eval corpus from real persona data. */
-function registerGoldensCommands(cli: CAC): void {
-  cli
-    .command(
-      'memory:mine-goldens',
-      "Mine a stratified sample of a persona's memories for retrieval-eval goldens"
-    )
-    .option(ENV_OPTION, ENV_OPTION_DESC, ENV_OPTION_DEFAULT)
-    .option(PERSONA_OPTION, PERSONA_OPTION_DESC)
-    .option('--personality-ids <csv>', 'Personality UUIDs to include (default: top 2 by count)')
-    .option(SAMPLE_OPTION, 'Target sample size (default 800)')
-    .option(OUT_OPTION, OUT_OPTION_DESC)
-    .action(
-      async (options: {
-        env?: Environment;
-        personaId?: string;
-        personalityIds?: string;
-        sample?: string;
-        out?: string;
-      }) => {
-        const personaId = requirePersonaId(options.personaId);
-        // Fail loudly on a garbage --sample: NaN comparisons are all false, so
-        // it would otherwise degrade into nonsense quota math silently.
-        const sampleSize = parsePositiveIntOption(options.sample, '--sample');
-        const { mineGoldens } = await import('../memory/mine-goldens.js');
-        await mineGoldens({
-          env: options.env ?? 'dev',
-          personaId,
-          personalityIds: options.personalityIds
-            ?.split(',')
-            .map(id => id.trim())
-            .filter(id => id.length > 0),
-          sampleSize,
-          outDir: options.out,
-        });
-      }
-    );
-
-  cli
-    .command(
-      'memory:anonymize-goldens',
-      'Apply an owner-reviewed swap map to the mined corpus (emits the LOCAL, gitignored eval corpus)'
-    )
-    .option('--in <dir>', 'Working dir with corpus-raw.json (default reports/goldens-mining)')
-    .option(
-      '--swap-map <file>',
-      'Reviewed swap-map filename in the working dir (default swap-map.json)'
-    )
-    .option('--out <file>', 'Output file (default reports/goldens-mining/retrieval-corpus.json)')
-    .action(async (options: { in?: string; swapMap?: string; out?: string }) => {
-      const { anonymizeGoldens } = await import('../memory/goldens-anonymize.js');
-      await anonymizeGoldens({
-        inDir: options.in,
-        swapMapFile: options.swapMap,
-        outFile: options.out,
-      });
-    });
-}
-
-/** The attachment-goldens miner — additive to the conversation set (see mine-attachment-goldens.ts). */
-function registerAttachmentGoldensCommand(cli: CAC): void {
-  cli
-    .command(
-      'memory:mine-attachment-goldens',
-      'Mine attachment-bearing user turns (image descriptions, voice transcripts) for the search-query allocation A/B'
-    )
-    .option(ENV_OPTION, ENV_OPTION_DESC, ENV_OPTION_DEFAULT)
-    .option(PERSONA_OPTION, PERSONA_OPTION_DESC)
-    .option(SAMPLE_OPTION, 'Target golden count across kinds (default 24)')
-    .option(HISTORY_WINDOW_OPTION, HISTORY_WINDOW_OPTION_DESC)
-    .option(OUT_OPTION, OUT_OPTION_DESC)
-    .action(
-      async (options: {
-        env?: Environment;
-        personaId?: string;
-        sample?: string;
-        historyWindow?: string;
-        out?: string;
-      }) => {
-        const personaId = requirePersonaId(options.personaId);
-        const sampleSize = parsePositiveIntOption(options.sample, '--sample');
-        const historyWindow = parsePositiveIntOption(options.historyWindow, '--history-window');
-        const { mineAttachmentGoldens } = await import('../memory/mine-attachment-goldens.js');
-        await mineAttachmentGoldens({
-          env: options.env ?? 'dev',
-          personaId,
-          sampleSize,
-          historyWindow,
-          outDir: options.out,
-        });
-      }
-    );
-}
-
 const RENDER_PILOT_MODELS_DESC = ' (OpenRouter model id; required — no default, model ids drift)';
 
 /** The three-arm memory-render pilot (D0): renders + evals V/F/S archives for a fixed cast. */
@@ -269,41 +150,6 @@ function registerRenderPilotCommand(cli: CAC): void {
       const { runRenderPilot } = await import('../memory/render-pilot.js');
       await runRenderPilot(renderPilotOptions);
     });
-}
-
-/** The conversation-goldens miner — its own registrar so registerGoldensCommands stays under the line cap. */
-function registerConversationGoldensCommand(cli: CAC): void {
-  cli
-    .command(
-      'memory:mine-conversation-goldens',
-      'Mine real user turns + their preceding conversation window (the fold input) for the retrieval re-baseline'
-    )
-    .option(ENV_OPTION, ENV_OPTION_DESC, ENV_OPTION_DEFAULT)
-    .option(PERSONA_OPTION, PERSONA_OPTION_DESC)
-    .option(SAMPLE_OPTION, 'Target golden count across all styles (default 40)')
-    .option(HISTORY_WINDOW_OPTION, HISTORY_WINDOW_OPTION_DESC)
-    .option(OUT_OPTION, OUT_OPTION_DESC)
-    .action(
-      async (options: {
-        env?: Environment;
-        personaId?: string;
-        sample?: string;
-        historyWindow?: string;
-        out?: string;
-      }) => {
-        const personaId = requirePersonaId(options.personaId);
-        const sampleSize = parsePositiveIntOption(options.sample, '--sample');
-        const historyWindow = parsePositiveIntOption(options.historyWindow, '--history-window');
-        const { mineConversationGoldens } = await import('../memory/mine-conversation-goldens.js');
-        await mineConversationGoldens({
-          env: options.env ?? 'dev',
-          personaId,
-          sampleSize,
-          historyWindow,
-          outDir: options.out,
-        });
-      }
-    );
 }
 
 /** Archive-summary pre-warm sweep (memory-archive slice C2) — see summarize-sweep.ts. */
@@ -421,8 +267,6 @@ export function registerMemoryCommands(cli: CAC): void {
   registerBackfillFactsCommand(cli);
   registerRepairFactTimestampsCommand(cli);
   registerGoldensCommands(cli);
-  registerConversationGoldensCommand(cli);
-  registerAttachmentGoldensCommand(cli);
   registerRenderPilotCommand(cli);
   registerSummarizeSweepCommand(cli);
 

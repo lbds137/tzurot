@@ -28,6 +28,7 @@ import { pickEvenlySpaced } from './sampling.js';
 import {
   classifyQueryStyle,
   fetchPriorHistory,
+  resolveOwnerPersonaSet,
   type ConversationGolden,
 } from './mine-conversation-goldens.js';
 
@@ -98,6 +99,8 @@ export function classifyAttachmentKind(attachmentText: string): AttachmentKind {
 
 export interface MineAttachmentGoldensOptions {
   env: Environment;
+  /** Discord snowflake of the owner whose conversations are minable (privacy scope). */
+  ownerDiscordId: string;
   personaId: string;
   /** Target golden count across kinds (default 24: 2/3 image+mixed, 1/3 voice). */
   sampleSize?: number;
@@ -170,6 +173,11 @@ export async function mineAttachmentGoldens(options: MineAttachmentGoldensOption
   const { prisma, disconnect } = await getPrismaForEnv(options.env);
 
   try {
+    const ownerPersonaIds = await resolveOwnerPersonaSet(
+      prisma,
+      options.ownerDiscordId,
+      options.personaId
+    );
     const candidates = await fetchAttachmentCandidates(prisma, options.personaId);
     logKindDistribution('Candidate kind distribution', candidates);
 
@@ -194,7 +202,12 @@ export async function mineAttachmentGoldens(options: MineAttachmentGoldensOption
       if (countForCap(candidate.kind) >= kindCap(candidate.kind)) {
         continue;
       }
-      const priorHistory = await fetchPriorHistory(prisma, candidate, historyWindow);
+      const priorHistory = await fetchPriorHistory(
+        prisma,
+        candidate,
+        historyWindow,
+        ownerPersonaIds
+      );
       if (priorHistory === null) {
         droppedNoHistory += 1;
         continue;
@@ -249,6 +262,7 @@ async function fetchAttachmentCandidates(
     WHERE persona_id = ${personaId}::uuid
       AND role = 'user'
       AND deleted_at IS NULL
+      AND (message_metadata->>'incognito') IS DISTINCT FROM 'true'
       AND (
         content ~ ${'\\[(Image|Sticker|Link preview): [^\\]]*\\]\n'}
         OR content LIKE '%<voice_transcripts>%'
