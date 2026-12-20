@@ -4,8 +4,12 @@ vi.mock('./github-prs.js', () => ({
   discoverPrevTag: vi.fn(),
   tagTimestamp: vi.fn(),
   listMergedPrsSince: vi.fn(),
-  countRangeChangedFiles: vi.fn(),
+  listRangeChangedFiles: vi.fn(),
   DEFAULT_BASE_BRANCH: 'develop',
+}));
+
+vi.mock('./bump-version.js', () => ({
+  listVersionedPackageJsonPaths: vi.fn(),
 }));
 
 import {
@@ -20,16 +24,30 @@ import {
   discoverPrevTag,
   tagTimestamp,
   listMergedPrsSince,
-  countRangeChangedFiles,
+  listRangeChangedFiles,
 } from './github-prs.js';
+import { listVersionedPackageJsonPaths } from './bump-version.js';
 import type { MergedPr } from './notes-format.js';
 
 const mockedDiscoverPrevTag = vi.mocked(discoverPrevTag);
 const mockedTagTimestamp = vi.mocked(tagTimestamp);
 const mockedListMergedPrsSince = vi.mocked(listMergedPrsSince);
-const mockedCountRangeChangedFiles = vi.mocked(countRangeChangedFiles);
+const mockedListRangeChangedFiles = vi.mocked(listRangeChangedFiles);
+const mockedListVersionedPackageJsonPaths = vi.mocked(listVersionedPackageJsonPaths);
 
 const RUNTIME_FILE = 'services/bot-client/src/index.ts';
+
+/** Build `n` distinct changed file paths for diff-size fixtures. */
+function filesOf(n: number): string[] {
+  return Array.from({ length: n }, (_, i) => `src/file-${i + 1}.ts`);
+}
+
+/** Build `n` distinct versioned `package.json` paths, starting with root `package.json`. */
+function packageManifestsOf(n: number): string[] {
+  return Array.from({ length: n }, (_, i) =>
+    i === 0 ? 'package.json' : `packages/pkg-${i}/package.json`
+  );
+}
 
 /** Build `n` runtime-classified PRs with distinct numbers, titles and merge times. */
 function prsOf(n: number): MergedPr[] {
@@ -229,7 +247,7 @@ describe('formatRangeReport', () => {
   });
 
   it('omits the diff-size line entirely when the count is unavailable', () => {
-    // countRangeChangedFiles returns undefined rather than throwing when git
+    // listRangeChangedFiles returns undefined rather than throwing when git
     // cannot answer; the report must degrade to silence, not to "0 files".
     const prs: MergedPr[] = [
       { number: 1, title: 'docs: a', mergedAt: '2026-04-22T11:00:00Z', files: ['docs/a.md'] },
@@ -244,6 +262,72 @@ describe('formatRangeReport', () => {
   it('prints a zero diff size rather than omitting it — 0 is an answer, undefined is not', () => {
     const { report } = formatRangeReport([], { ...baseOptions, changedFiles: 0 });
     expect(report).toContain('Diff size: 0 files changed');
+  });
+
+  it('renders the projected diff size and review-capacity advisory when pending bump files push past the ceiling', () => {
+    const prs: MergedPr[] = [
+      { number: 1, title: 'docs: a', mergedAt: '2026-04-22T11:00:00Z', files: ['docs/a.md'] },
+    ];
+
+    const { report, signal } = formatRangeReport(prs, {
+      ...baseOptions,
+      changedFiles: 288,
+      pendingBumpFiles: 16,
+    });
+
+    expect(report).toContain(
+      'Diff size: 288 files changed (+16 version-bump = 304 projected; GitHub stops rendering a diff at 300).'
+    );
+    expect(report).toContain('review-capacity threshold');
+    expect(signal.overFiles).toBe(true);
+    expect(signal.exit).toBe(RELEASE_RANGE_EXIT_OVER_THRESHOLD);
+  });
+
+  it('advises a cut when pending bump files push the projected count across the 250 boundary, and stays quiet at 249', () => {
+    const prs: MergedPr[] = [
+      { number: 1, title: 'docs: a', mergedAt: '2026-04-22T11:00:00Z', files: ['docs/a.md'] },
+    ];
+
+    const atBoundary = formatRangeReport(prs, {
+      ...baseOptions,
+      changedFiles: 234,
+      pendingBumpFiles: 16,
+    });
+    expect(atBoundary.report).toContain(
+      'Diff size: 234 files changed (+16 version-bump = 250 projected; GitHub stops rendering a diff at 300).'
+    );
+    expect(atBoundary.report).toContain('review-capacity threshold');
+    expect(atBoundary.signal.overFiles).toBe(true);
+    expect(atBoundary.signal.exit).toBe(RELEASE_RANGE_EXIT_OVER_THRESHOLD);
+
+    const belowBoundary = formatRangeReport(prs, {
+      ...baseOptions,
+      changedFiles: 233,
+      pendingBumpFiles: 16,
+    });
+    expect(belowBoundary.report).toContain(
+      'Diff size: 233 files changed (+16 version-bump = 249 projected; GitHub stops rendering a diff at 300).'
+    );
+    expect(belowBoundary.report).not.toContain('review-capacity threshold');
+    expect(belowBoundary.signal.overFiles).toBe(false);
+    expect(belowBoundary.signal.exit).toBe(0);
+  });
+
+  it('omits the version-bump suffix when pendingBumpFiles is 0', () => {
+    const prs: MergedPr[] = [
+      { number: 1, title: 'docs: a', mergedAt: '2026-04-22T11:00:00Z', files: ['docs/a.md'] },
+    ];
+
+    const { report } = formatRangeReport(prs, {
+      ...baseOptions,
+      changedFiles: 175,
+      pendingBumpFiles: 0,
+    });
+
+    expect(report).toContain(
+      'Diff size: 175 files changed (GitHub stops rendering a diff at 300).'
+    );
+    expect(report).not.toContain('version-bump');
   });
 });
 
@@ -308,6 +392,27 @@ describe('rangeCutSignal', () => {
     expect(signal.overRuntime).toBe(false);
     expect(signal.overFiles).toBe(false);
   });
+
+  it('folds pendingBumpFiles into the projected file count at the 250 boundary (234 + 16 = 250)', () => {
+    const signal = rangeCutSignal(prsOf(2), 234, 16);
+    expect(signal.overRuntime).toBe(false);
+    expect(signal.overFiles).toBe(true);
+    expect(signal.exit).toBe(RELEASE_RANGE_EXIT_OVER_THRESHOLD);
+  });
+
+  it('stays under the file backstop one file below the projected boundary (233 + 16 = 249)', () => {
+    const signal = rangeCutSignal(prsOf(2), 233, 16);
+    expect(signal.overRuntime).toBe(false);
+    expect(signal.overFiles).toBe(false);
+    expect(signal.exit).toBe(0);
+  });
+
+  it('skips the file check when changedFiles is undefined even if pendingBumpFiles is positive', () => {
+    const signal = rangeCutSignal(prsOf(2), undefined, 16);
+    expect(signal.overRuntime).toBe(false);
+    expect(signal.overFiles).toBe(false);
+    expect(signal.exit).toBe(0);
+  });
 });
 
 describe('releaseRange', () => {
@@ -318,6 +423,7 @@ describe('releaseRange', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockedListVersionedPackageJsonPaths.mockReturnValue([]);
     stdout = '';
     stderr = '';
     stdoutSpy = vi.spyOn(process.stdout, 'write').mockImplementation(chunk => {
@@ -369,25 +475,103 @@ describe('releaseRange', () => {
 
   it('threads the range file count into the printed report', () => {
     // The seam: formatRangeReport is unit-tested with changedFiles passed in
-    // directly, so only this asserts releaseRange actually calls the counter
+    // directly, so only this asserts releaseRange actually calls the lister
     // and forwards its result. Without it the wiring could be dropped and
     // every formatRangeReport test would still pass.
     mockedDiscoverPrevTag.mockReturnValueOnce('v3.0.0-beta.103');
     mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
     mockedListMergedPrsSince.mockReturnValueOnce([]);
-    mockedCountRangeChangedFiles.mockReturnValueOnce(175);
+    mockedListRangeChangedFiles.mockReturnValueOnce(filesOf(175));
 
     releaseRange({});
 
-    expect(mockedCountRangeChangedFiles).toHaveBeenCalledWith('v3.0.0-beta.103', 'develop');
+    expect(mockedListRangeChangedFiles).toHaveBeenCalledWith('v3.0.0-beta.103', 'develop');
     expect(stdout).toContain('Diff size: 175 files changed');
+  });
+
+  it('folds untouched versioned package.json files into the projected diff size and trips exit 3 (288 + 16 = 304)', () => {
+    const exitCodeBefore = process.exitCode;
+    try {
+      const manifests = packageManifestsOf(17);
+      const changed = ['package.json', ...filesOf(287)];
+      mockedDiscoverPrevTag.mockReturnValueOnce('v3.0.0-beta.103');
+      mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
+      mockedListMergedPrsSince.mockReturnValueOnce(prsOf(2));
+      mockedListRangeChangedFiles.mockReturnValueOnce(changed);
+      mockedListVersionedPackageJsonPaths.mockReturnValueOnce(manifests);
+
+      releaseRange({});
+
+      expect(mockedListVersionedPackageJsonPaths).toHaveBeenCalledWith(process.cwd());
+      expect(stdout).toContain(
+        'Diff size: 288 files changed (+16 version-bump = 304 projected; GitHub stops rendering a diff at 300).'
+      );
+      expect(stdout).toContain('review-capacity threshold');
+      expect(process.exitCode).toBe(3);
+    } finally {
+      process.exitCode = exitCodeBefore;
+    }
+  });
+
+  it('omits the version-bump suffix post-bump when every versioned package.json is already in the diff', () => {
+    const exitCodeBefore = process.exitCode;
+    try {
+      const manifests = packageManifestsOf(17);
+      const changed = [...manifests, ...filesOf(100)];
+      mockedDiscoverPrevTag.mockReturnValueOnce('v3.0.0-beta.103');
+      mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
+      mockedListMergedPrsSince.mockReturnValueOnce(prsOf(2));
+      mockedListRangeChangedFiles.mockReturnValueOnce(changed);
+      mockedListVersionedPackageJsonPaths.mockReturnValueOnce(manifests);
+
+      releaseRange({});
+
+      expect(stdout).toContain(
+        'Diff size: 117 files changed (GitHub stops rendering a diff at 300).'
+      );
+      expect(stdout).not.toContain('version-bump');
+      expect(process.exitCode).toBe(exitCodeBefore);
+    } finally {
+      process.exitCode = exitCodeBefore;
+    }
+  });
+
+  it('trips exit 3 at the projected boundary (234 + 16 = 250) and leaves exit untouched one below (233 + 16 = 249)', () => {
+    const exitCodeBefore = process.exitCode;
+    const manifests = packageManifestsOf(16);
+
+    try {
+      mockedDiscoverPrevTag.mockReturnValueOnce('v3.0.0-beta.103');
+      mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
+      mockedListMergedPrsSince.mockReturnValueOnce(prsOf(2));
+      mockedListRangeChangedFiles.mockReturnValueOnce(filesOf(234));
+      mockedListVersionedPackageJsonPaths.mockReturnValueOnce(manifests);
+
+      releaseRange({});
+      expect(process.exitCode).toBe(3);
+    } finally {
+      process.exitCode = exitCodeBefore;
+    }
+
+    try {
+      mockedDiscoverPrevTag.mockReturnValueOnce('v3.0.0-beta.103');
+      mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
+      mockedListMergedPrsSince.mockReturnValueOnce(prsOf(2));
+      mockedListRangeChangedFiles.mockReturnValueOnce(filesOf(233));
+      mockedListVersionedPackageJsonPaths.mockReturnValueOnce(manifests);
+
+      releaseRange({});
+      expect(process.exitCode).toBe(exitCodeBefore);
+    } finally {
+      process.exitCode = exitCodeBefore;
+    }
   });
 
   it('still prints a report when the file count is unavailable', () => {
     mockedDiscoverPrevTag.mockReturnValueOnce('v3.0.0-beta.103');
     mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
     mockedListMergedPrsSince.mockReturnValueOnce([]);
-    mockedCountRangeChangedFiles.mockReturnValueOnce(undefined);
+    mockedListRangeChangedFiles.mockReturnValueOnce(undefined);
 
     releaseRange({});
 
@@ -395,14 +579,15 @@ describe('releaseRange', () => {
     expect(stdout).not.toContain('Diff size:');
   });
 
-  it('warns on stderr when the diff size is unmeasurable, so a skip cannot read as a pass', () => {
+  it('warns on stderr and skips manifest discovery when the diff size is unmeasurable', () => {
     mockedDiscoverPrevTag.mockReturnValueOnce('v3.0.0-beta.103');
     mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
     mockedListMergedPrsSince.mockReturnValueOnce([]);
-    mockedCountRangeChangedFiles.mockReturnValueOnce(undefined);
+    mockedListRangeChangedFiles.mockReturnValueOnce(undefined);
 
     releaseRange({});
 
+    expect(mockedListVersionedPackageJsonPaths).not.toHaveBeenCalled();
     expect(stderr).toContain('SKIPPED, not passed');
     expect(stdout).not.toContain('Diff size:');
   });
@@ -413,7 +598,7 @@ describe('releaseRange', () => {
     mockedListMergedPrsSince.mockReturnValueOnce([
       { number: 1, title: 'feat: x', mergedAt: '2026-04-22T11:00:00Z', files: ['services/a.ts'] },
     ]);
-    mockedCountRangeChangedFiles.mockReturnValueOnce(12);
+    mockedListRangeChangedFiles.mockReturnValueOnce(filesOf(12));
 
     releaseRange({});
 
@@ -437,7 +622,7 @@ describe('releaseRange', () => {
       mockedDiscoverPrevTag.mockReturnValueOnce('v3.0.0-beta.103');
       mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
       mockedListMergedPrsSince.mockReturnValueOnce(prsOf(10));
-      mockedCountRangeChangedFiles.mockReturnValueOnce(250);
+      mockedListRangeChangedFiles.mockReturnValueOnce(filesOf(250));
 
       releaseRange({});
 
@@ -464,7 +649,7 @@ describe('releaseRange', () => {
           files: ['services/a.ts'],
         },
       ]);
-      mockedCountRangeChangedFiles.mockReturnValueOnce(12);
+      mockedListRangeChangedFiles.mockReturnValueOnce(filesOf(12));
 
       releaseRange({});
 

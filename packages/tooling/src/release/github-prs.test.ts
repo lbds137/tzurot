@@ -12,7 +12,7 @@ import {
   discoverPrevTag,
   tagTimestamp,
   listMergedPrsSince,
-  countRangeChangedFiles,
+  listRangeChangedFiles,
 } from './github-prs.js';
 
 describe('discoverPrevTag', () => {
@@ -189,12 +189,12 @@ describe('normalizeGhPr — absent files key', () => {
   });
 });
 
-describe('countRangeChangedFiles', () => {
+describe('listRangeChangedFiles', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('counts the files in the two-dot range diff', () => {
+  it('lists the changed files in the two-dot range diff', () => {
     mockedExec.mockReturnValueOnce('').mockReturnValueOnce('a.ts\nb.ts\nc.ts\n');
-    expect(countRangeChangedFiles('v3.0.0-beta.103', 'develop')).toBe(3);
+    expect(listRangeChangedFiles('v3.0.0-beta.103', 'develop')).toEqual(['a.ts', 'b.ts', 'c.ts']);
     // Fetch first, then diff origin/<base> — NOT the local branch. A stale
     // local ref would resolve and under-report instead of degrading.
     expect(mockedExec).toHaveBeenNthCalledWith(
@@ -211,27 +211,32 @@ describe('countRangeChangedFiles', () => {
     );
   });
 
-  it('returns 0 for an empty diff rather than 1', () => {
-    // The whole point of the trimmed === '' guard: ''.split('\n') is [''],
+  it('returns an empty array for an empty diff rather than a one-element empty string', () => {
+    // The whole point of the trimmed === '' guard: ''.split(/\r?\n/) is [''],
     // length 1, so a range with no changes would report one file. Deleting
     // that ternary must fail here.
     mockedExec.mockReturnValueOnce('').mockReturnValueOnce('\n');
-    expect(countRangeChangedFiles('v3.0.0-beta.103', 'develop')).toBe(0);
+    expect(listRangeChangedFiles('v3.0.0-beta.103', 'develop')).toEqual([]);
   });
 
-  it('counts a single-file diff as 1, not 0 — the guard must not over-reach', () => {
+  it('returns a single-element array for a single-file diff — the guard must not over-reach', () => {
     mockedExec.mockReturnValueOnce('').mockReturnValueOnce('only.ts\n');
-    expect(countRangeChangedFiles('v3.0.0-beta.103', 'develop')).toBe(1);
+    expect(listRangeChangedFiles('v3.0.0-beta.103', 'develop')).toEqual(['only.ts']);
+  });
+
+  it('splits CRLF-delimited git diff output cleanly without trailing carriage returns', () => {
+    mockedExec.mockReturnValueOnce('').mockReturnValueOnce('a.ts\r\nb.ts\r\n');
+    expect(listRangeChangedFiles('v3.0.0-beta.103', 'develop')).toEqual(['a.ts', 'b.ts']);
   });
 
   it('never diffs the bare local branch — a stale local ref under-reports silently', () => {
     // The failure this guards: `fromTag..develop` resolves against a stale
-    // local checkout, so git SUCCEEDS and returns a too-low count. Every
+    // local checkout, so git SUCCEEDS and returns a too-short list. Every
     // other failure mode here degrades to undefined and says so; this one
     // would read as a comfortable pass. Asserting the absence of the local
     // form is the only way to catch a revert to it.
     mockedExec.mockReturnValueOnce('').mockReturnValueOnce('a.ts\n');
-    countRangeChangedFiles('v3.0.0-beta.103', 'develop');
+    listRangeChangedFiles('v3.0.0-beta.103', 'develop');
     const diffArgs = mockedExec.mock.calls
       .map(call => call[1])
       .filter((args): args is string[] => Array.isArray(args) && args[0] === 'diff');
@@ -246,7 +251,7 @@ describe('countRangeChangedFiles', () => {
     // cannot tell "still fetching" from "hung" — the same indistinguishable
     // state the whole advisory exists to avoid.
     mockedExec.mockReturnValueOnce('').mockReturnValueOnce('a.ts\n');
-    countRangeChangedFiles('v3.0.0-beta.103', 'develop');
+    listRangeChangedFiles('v3.0.0-beta.103', 'develop');
     for (const call of mockedExec.mock.calls) {
       expect(call[2]).toEqual(expect.objectContaining({ timeout: expect.any(Number) }));
     }
@@ -256,7 +261,7 @@ describe('countRangeChangedFiles', () => {
     mockedExec.mockImplementationOnce(() => {
       throw new Error('fatal: unable to access remote');
     });
-    expect(countRangeChangedFiles('v3.0.0-beta.103', 'develop')).toBeUndefined();
+    expect(listRangeChangedFiles('v3.0.0-beta.103', 'develop')).toBeUndefined();
   });
 
   it('returns undefined when the DIFF fails after a successful fetch', () => {
@@ -270,7 +275,7 @@ describe('countRangeChangedFiles', () => {
     mockedExec.mockReturnValueOnce('').mockImplementationOnce(() => {
       throw new Error("fatal: bad revision 'v9.9.9..origin/develop'");
     });
-    expect(countRangeChangedFiles('v9.9.9', 'develop')).toBeUndefined();
+    expect(listRangeChangedFiles('v9.9.9', 'develop')).toBeUndefined();
     expect(mockedExec).toHaveBeenCalledTimes(2);
   });
 
@@ -281,7 +286,7 @@ describe('countRangeChangedFiles', () => {
     // works — pinned here so a future "just add `--`" fix regresses loudly.
     it('rejects a leading-dash fromTag without ever calling git', () => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      expect(countRangeChangedFiles('-badtag', 'develop')).toBeUndefined();
+      expect(listRangeChangedFiles('-badtag', 'develop')).toBeUndefined();
       expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('-badtag'));
       expect(mockedExec).not.toHaveBeenCalled();
       warnSpy.mockRestore();
@@ -289,17 +294,17 @@ describe('countRangeChangedFiles', () => {
 
     it('rejects a leading-dash base without ever calling git', () => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      expect(countRangeChangedFiles('v3.0.0-beta.103', '-badbase')).toBeUndefined();
+      expect(listRangeChangedFiles('v3.0.0-beta.103', '-badbase')).toBeUndefined();
       expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('-badbase'));
       expect(mockedExec).not.toHaveBeenCalled();
       warnSpy.mockRestore();
     });
 
-    it('still returns a count for ordinary, non-dash-prefixed values', () => {
+    it('still returns changed file paths for ordinary, non-dash-prefixed values', () => {
       // Regression guard: the leading-dash check must not over-reach and
       // reject legitimate tag/base values.
       mockedExec.mockReturnValueOnce('').mockReturnValueOnce('a.ts\nb.ts\n');
-      expect(countRangeChangedFiles('v3.0.0-beta.103', 'develop')).toBe(2);
+      expect(listRangeChangedFiles('v3.0.0-beta.103', 'develop')).toEqual(['a.ts', 'b.ts']);
     });
   });
 });
@@ -320,7 +325,7 @@ describe('every execFileSync call in this module carries a timeout', () => {
     listMergedPrsSince('2026-04-21T00:00:00Z');
 
     mockedExec.mockReturnValueOnce('').mockReturnValueOnce('a.ts\n');
-    countRangeChangedFiles('v3.0.0-beta.103', 'develop');
+    listRangeChangedFiles('v3.0.0-beta.103', 'develop');
 
     expect(mockedExec.mock.calls.length).toBeGreaterThan(0);
     for (const call of mockedExec.mock.calls) {

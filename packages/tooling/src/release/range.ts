@@ -21,9 +21,10 @@ import {
   discoverPrevTag,
   tagTimestamp,
   listMergedPrsSince,
-  countRangeChangedFiles,
+  listRangeChangedFiles,
   DEFAULT_BASE_BRANCH,
 } from './github-prs.js';
+import { listVersionedPackageJsonPaths } from './bump-version.js';
 import type { MergedPr } from './notes-format.js';
 
 export interface RangeOptions {
@@ -109,6 +110,12 @@ export interface RangeReportOptions {
    * line rather than failing the command.
    */
   changedFiles?: number;
+  /**
+   * Untouched versioned `package.json` files that the upcoming `release:bump`
+   * commit will add to the release PR diff. Folded into the projected diff size
+   * and the review-capacity backstop when `changedFiles` is measured.
+   */
+  pendingBumpFiles?: number;
 }
 
 /** Threshold at which the trailer suggests proposing a release cut. */
@@ -147,7 +154,7 @@ export interface RangeCutSignal {
   runtimeCount: number;
   /** Runtime-PR count at or past `RUNTIME_CUT_THRESHOLD`. */
   overRuntime: boolean;
-  /** Measured diff size at or past `REVIEW_CAPACITY_FILE_ADVISORY`; false when unmeasured. */
+  /** Projected diff size (`changedFiles + pendingBumpFiles`) at or past `REVIEW_CAPACITY_FILE_ADVISORY`; false when `changedFiles` is unmeasured. */
   overFiles: boolean;
   /** `RELEASE_RANGE_EXIT_OVER_THRESHOLD` when either flag is true, else 0. */
   exit: 0 | typeof RELEASE_RANGE_EXIT_OVER_THRESHOLD;
@@ -158,19 +165,28 @@ export interface RangeCutSignal {
  * takes the already-fetched PR list so it's testable without mocking
  * child_process. The single site computing both threshold comparisons:
  * formatRangeReport consumes this function's flags for its advisory lines,
- * so print and exit share one comparison site. An unmeasured diff
- * (`changedFiles === undefined`) SKIPS the file check (`overFiles` false) —
- * it is not a pass; the runtime check still applies on its own.
+ * so print and exit share one comparison site. When `changedFiles` is
+ * measured, `pendingBumpFiles` (default 0) is added to form the projected diff
+ * size compared against `REVIEW_CAPACITY_FILE_ADVISORY`. An unmeasured diff
+ * (`changedFiles === undefined`) SKIPS the file check (`overFiles` false) even
+ * if `pendingBumpFiles` is positive — it is not a pass; the runtime check
+ * still applies on its own.
  *
  * Exit contract: exit 3 = a cut backstop is crossed and the release train
  * must close (`/tzurot-git-workflow` § Release Procedure step 3); exit 0 =
  * under both backstops (or unmeasured file count with the runtime count
  * low). Exit 1 = an uncaught error or a usage error, per cli.ts's dispatch.
  */
-export function rangeCutSignal(prs: MergedPr[], changedFiles?: number): RangeCutSignal {
+export function rangeCutSignal(
+  prs: MergedPr[],
+  changedFiles?: number,
+  pendingBumpFiles?: number
+): RangeCutSignal {
   const runtimeCount = prs.filter(pr => classifyPr(pr.files) === 'runtime').length;
   const overRuntime = runtimeCount >= RUNTIME_CUT_THRESHOLD;
-  const overFiles = changedFiles !== undefined && changedFiles >= REVIEW_CAPACITY_FILE_ADVISORY;
+  const projectedFiles =
+    changedFiles === undefined ? undefined : changedFiles + (pendingBumpFiles ?? 0);
+  const overFiles = projectedFiles !== undefined && projectedFiles >= REVIEW_CAPACITY_FILE_ADVISORY;
   return {
     runtimeCount,
     overRuntime,
@@ -184,13 +200,14 @@ export function rangeCutSignal(prs: MergedPr[], changedFiles?: number): RangeCut
  * the already-fetched PR list so it's testable without mocking
  * child_process (mirrors `notes-format.ts`'s split from `github-prs.ts`).
  *
- * It computes the cut signal itself via `rangeCutSignal`, from `prs` and
- * `options.changedFiles`, and returns `{ report, signal }`; the caller
- * maps `signal.exit` to the process exit code. Computing both from ONE
- * call means the Total line, the advisory flags and the exit code cannot
- * be handed a signal inconsistent with `prs`/`options.changedFiles`. The
- * per-PR `[runtime]`/`[non-runtime]` tags keep their own `classifyPr`
- * pass over the same list.
+ * It computes the cut signal itself via `rangeCutSignal`, from `prs`,
+ * `options.changedFiles`, and `options.pendingBumpFiles`, and returns
+ * `{ report, signal }`; the caller maps `signal.exit` to the process exit
+ * code. Computing both from ONE call means the Total line, the advisory flags
+ * and the exit code cannot be handed a signal inconsistent with
+ * `prs`/`options.changedFiles`/`options.pendingBumpFiles`. The per-PR
+ * `[runtime]`/`[non-runtime]` tags keep their own `classifyPr` pass over the
+ * same list.
  *
  * Sorts by `mergedAt` ascending itself (rather than trusting the caller to
  * have pre-sorted) so the "ordered by mergedAt ascending" output guarantee
@@ -200,7 +217,7 @@ export function formatRangeReport(
   prs: MergedPr[],
   options: RangeReportOptions
 ): { report: string; signal: RangeCutSignal } {
-  const signal = rangeCutSignal(prs, options.changedFiles);
+  const signal = rangeCutSignal(prs, options.changedFiles, options.pendingBumpFiles);
   const lines: string[] = [];
 
   lines.push(`Range: ${options.fromTag} (${options.fromTimestamp}) → ${options.base}`);
@@ -224,9 +241,17 @@ export function formatRangeReport(
   );
 
   if (options.changedFiles !== undefined) {
-    lines.push(
-      `Diff size: ${options.changedFiles} files changed (GitHub stops rendering a diff at ${GITHUB_DIFF_FILE_CEILING}).`
-    );
+    const pendingBumpFiles = options.pendingBumpFiles ?? 0;
+    if (pendingBumpFiles > 0) {
+      const projectedFiles = options.changedFiles + pendingBumpFiles;
+      lines.push(
+        `Diff size: ${options.changedFiles} files changed (+${pendingBumpFiles} version-bump = ${projectedFiles} projected; GitHub stops rendering a diff at ${GITHUB_DIFF_FILE_CEILING}).`
+      );
+    } else {
+      lines.push(
+        `Diff size: ${options.changedFiles} files changed (GitHub stops rendering a diff at ${GITHUB_DIFF_FILE_CEILING}).`
+      );
+    }
   }
 
   if (signal.overRuntime) {
@@ -267,8 +292,10 @@ export function releaseRange(options: RangeOptions): void {
     process.stderr.write(chalk.yellow(`No PRs merged since ${fromTag} (${fromTimestamp}).\n`));
   }
 
-  const changedFiles = countRangeChangedFiles(fromTag, base);
-  if (changedFiles === undefined) {
+  const changedFilePaths = listRangeChangedFiles(fromTag, base);
+  let changedFiles: number | undefined;
+  let pendingBumpFiles: number | undefined;
+  if (changedFilePaths === undefined) {
     // Say so rather than just omitting the line. A missing advisory reads
     // identically to a passing one, and this check exists precisely because a
     // threshold nobody computes is a threshold nobody applies.
@@ -277,12 +304,18 @@ export function releaseRange(options: RangeOptions): void {
         `Could not measure the diff size for ${fromTag}..origin/${base} — the fetch failed or timed out, the tag is missing, origin/${base} does not exist (check --base), or this is a shallow clone. The review-capacity check was SKIPPED, not passed.\n`
       )
     );
+  } else {
+    changedFiles = changedFilePaths.length;
+    const changedPathSet = new Set(changedFilePaths);
+    const versionedPackages = listVersionedPackageJsonPaths(process.cwd());
+    pendingBumpFiles = versionedPackages.filter(path => !changedPathSet.has(path)).length;
   }
   const { report, signal } = formatRangeReport(prs, {
     fromTag,
     fromTimestamp,
     base,
     changedFiles,
+    pendingBumpFiles,
   });
   process.stdout.write(report);
   process.stdout.write('\n');
