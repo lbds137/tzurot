@@ -60,6 +60,7 @@ import chalk from 'chalk';
 import { checkDeferredTasks, STATE_LABEL_PREFIX } from './backlogDeferredChecks.js';
 import { checkBacklogConfig } from './backlogConfigGate.js';
 import { checkHalfFinished } from './backlogHalfFinished.js';
+import { checkNowCaps } from './backlogNowCaps.js';
 import { checkOwnerQueue } from './backlogOwnerQueue.js';
 import { parseLinkDestinations } from './markdownLinks.js';
 import { checkUncommittedTrackerFiles, readTrackerGitStatus } from './trackerGitStatus.js';
@@ -78,51 +79,6 @@ import {
   readOriginTaskCreatedAt,
   readOriginTaskFiles,
 } from './originTaskReads.js';
-
-/** @internal Exported for testing */
-export interface SectionCap {
-  /** Section heading text, e.g. '🎯 Current Focus (max 3)' */
-  section: string;
-  /** The declared cap parsed from `(max N)` */
-  cap: number;
-  /** Count of direct list items in the section */
-  count: number;
-}
-
-const SECTION_CAP_PATTERN = /\(max\s+(\d+)\)/;
-
-/**
- * Parse `now.md`: for each `### ...(max N)` heading, count direct list items
- * (top-level `- ` or `N. ` lines) until the next `###`. Sections without a
- * `(max N)` marker are ignored.
- * @internal Exported for testing
- */
-export function parseSectionCaps(nowMd: string): SectionCap[] {
-  const caps: SectionCap[] = [];
-  let current: SectionCap | null = null;
-
-  for (const line of nowMd.split('\n')) {
-    if (line.startsWith('### ')) {
-      if (current !== null) {
-        caps.push(current);
-      }
-      const capMatch = SECTION_CAP_PATTERN.exec(line);
-      current =
-        capMatch !== null
-          ? { section: line.replace(/^###\s+/, '').trim(), cap: Number(capMatch[1]), count: 0 }
-          : null;
-      continue;
-    }
-    // Count only top-level (non-indented) list items.
-    if (current !== null && /^(?:-|\d+\.)\s/.test(line)) {
-      current.count += 1;
-    }
-  }
-  if (current !== null) {
-    caps.push(current);
-  }
-  return caps;
-}
 
 /**
  * Extract backticked `doc-N` references from `queue.md`.
@@ -146,17 +102,6 @@ interface LintOptions {
    * tests; read from git when absent.
    */
   origin?: OriginTaskListing;
-}
-
-/** Structural problems from now.md section caps. */
-function checkNowCaps(rootDir: string): string[] {
-  const nowPath = join(rootDir, 'backlog/now.md');
-  if (!existsSync(nowPath)) {
-    return ['backlog/now.md not found'];
-  }
-  return parseSectionCaps(readFileSync(nowPath, 'utf-8'))
-    .filter(cap => cap.count > cap.cap)
-    .map(cap => `now.md: "${cap.section}" has ${cap.count} items (cap ${cap.cap})`);
 }
 
 /**
