@@ -4,7 +4,7 @@ title: Dedup duplicate fact rows from the 12-18 WS6/WS2 window collision
 status: To Do
 assignee: []
 created_date: '2026-12-19T05:27:58Z'
-updated_date: '2026-12-19T23:33:11Z'
+updated_date: '2026-12-20T02:48:21Z'
 labels:
   - area:db
   - size:S
@@ -28,4 +28,6 @@ Order (12-19): TASK-1787 ships first, so a later re-run cannot recreate these ro
 
 <!-- SECTION:NOTES:BEGIN -->
 Handoff from TASK-1787 AC #7 (read-only prod count 2026-12-19 — NO deletion run; awaiting Lila's explicit yes after showing dry-run count): beyond the 6 known d0c186f4 episodes, 27 more episodes are cited by >1 extraction_job_id (33 total across 15 job pairs: 6 known + 11 from Dec 17-19 + 16 from Jul 13-16 backfill). Across all 33 episodes, later/duplicate passes total 77 distinct fact rows, and 7 of those 77 have active prev.superseded_by_id pointers that must be unwound before deletion. Same-job unrevived multi-pass bursts: 0.
+
+PR #2964 review note (2026-12-19): when preparing TASK-1788's read-only dry-run count for Lila, also check count of any pre-existing prod rows with superseded_by_id = id (self-superseded from the old pre-PR-2964 similarity path).
 <!-- SECTION:NOTES:END -->
