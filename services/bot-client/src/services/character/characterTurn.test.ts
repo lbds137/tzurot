@@ -911,6 +911,35 @@ describe('Character Turn Engine (push delivery)', () => {
           kind: 'slash',
           characterSlug: 'test-char',
           isWeighInMode: true,
+          personaId: 'persona-123',
+        })
+      );
+    });
+
+    it('tags the persisted user row as summon-incognito when a turn has both a message and incognito=true', async () => {
+      const channel = createMockChannel(ChannelType.GuildText);
+      const ctx = createMockContext('test-char', 'Secret question', channel);
+
+      await runCharacterTurn(ctx, {
+        characterArg: 'test-char',
+        message: 'Secret question',
+        filters: { excludePrivate: false, onlyMine: false },
+        incognitoOption: true,
+      });
+
+      expect(mockConversationPersistence.saveUserMessageFromFields).toHaveBeenCalledWith(
+        expect.objectContaining({
+          messageContent: 'Secret question',
+          incognito: true,
+          incognitoKind: 'summon',
+        })
+      );
+      expect(mockGatewayClient.generate).toHaveBeenCalledWith(
+        expect.objectContaining({ slug: 'test-char' }),
+        expect.objectContaining({
+          activePersonaId: undefined,
+          activePersonaName: undefined,
+          incognito: true,
         })
       );
     });
