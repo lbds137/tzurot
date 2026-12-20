@@ -7,6 +7,9 @@
  * workflow in `.claude/rules/06-backlog.md` names it as part of the load).
  *
  * Surfaces, in priority order:
+ *  - **Trend** — 28-day open-task snapshot (now vs 7d ago vs 28d ago with
+ *    signed deltas) plus weekly filed-vs-closed counts over the last 4 weeks
+ *    derived from git history (`backlogTrend.ts`), fail-soft outside git.
  *  - **Fired triggers** (only when past due) — open Deferred tasks whose
  *    `after:YYYY-MM-DD` date is strictly earlier than today, sorted earliest
  *    date first so past-due parked work gets reviewed or re-parked.
@@ -45,6 +48,7 @@ import chalk from 'chalk';
 import { firedAfterTriggers, type FiredAfterTrigger } from './backlogDeferredChecks.js';
 import { loadHalfFinishedRows, renderHalfFinishedLine } from './backlogHalfFinished.js';
 import { ownerQueue, renderOwnerQueueLine } from './backlogOwnerQueue.js';
+import { computeBacklogTrend, renderTrendSection } from './backlogTrend.js';
 import { localDateString } from './cadence.js';
 import { loadTrackerTasks, openTasks, startableTasks, type TrackerTask } from './trackerTasks.js';
 
@@ -156,8 +160,10 @@ export async function runBacklogDigest(options: DigestOptions = {}): Promise<voi
   const open = openTasks(tasks);
   const inProgress = open.filter(t => t.status.toLowerCase() === 'in progress').length;
   const deferred = open.filter(t => t.status.toLowerCase() === 'deferred').length;
-  const today = localDateString(options.now ?? new Date());
+  const now = options.now ?? new Date();
+  const today = localDateString(now);
   const fired = firedAfterTriggers(open, today);
+  const trend = computeBacklogTrend(rootDir, tasks, now);
   // The itemized surfaces show STARTABLE work: Deferred tasks are parked on a
   // checkable trigger and drain via `pnpm tracker task list -s Deferred --plain`.
   // Exception: the Owner queue below self-filters on `state:owner`, so a
@@ -170,6 +176,7 @@ export async function runBacklogDigest(options: DigestOptions = {}): Promise<voi
   const lines: string[] = [
     formatDigestHeader({ open: open.length, inProgress, deferred, firedTriggers: fired.length }),
     '',
+    ...renderTrendSection(trend),
     ...formatFiredTriggersSection(fired),
   ];
 

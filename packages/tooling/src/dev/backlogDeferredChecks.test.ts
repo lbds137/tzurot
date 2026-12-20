@@ -186,6 +186,15 @@ describe('firedAfterTriggers', () => {
     ]);
   });
 
+  it('orders multi-digit task ids numerically on the same earliestDate (TASK-999 before TASK-1000)', () => {
+    const thousand = task({ id: 'TASK-1000', body: 'after:2026-10-01.' });
+    const nineNinetyNine = task({ id: 'TASK-999', body: 'after:2026-10-01.' });
+    expect(firedAfterTriggers([thousand, nineNinetyNine], '2026-12-19')).toEqual([
+      { task: nineNinetyNine, earliestDate: '2026-10-01' },
+      { task: thousand, earliestDate: '2026-10-01' },
+    ]);
+  });
+
   it('returns a Deferred task carrying one past and one future after: date', () => {
     const mixed = task({
       id: 'TASK-1',

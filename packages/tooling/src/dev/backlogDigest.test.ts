@@ -436,4 +436,27 @@ describe('runBacklogDigest', () => {
     );
     expect(emptySection).toContain('- (none)');
   });
+
+  it('renders the Trend section after the header and before Fired triggers / By area with non-git fallback', async () => {
+    mockStore([
+      { id: 'TASK-1', date: '2026-01-01', status: 'Deferred', body: 'after:2026-12-10' },
+      { id: 'TASK-2', date: '2026-01-02', labels: ['area:db'] },
+    ]);
+    process.exitCode = undefined;
+
+    await runBacklogDigest({ rootDir: '/repo', now: new Date(2026, 11, 19, 12, 0, 0) });
+
+    const out = logSpy.mock.calls.flat().join('\n');
+    const headerIndex = out.indexOf('# Backlog briefing');
+    const trendIndex = out.indexOf('## Trend (last 28 days — open tasks & weekly filed vs closed)');
+    const firedIndex = out.indexOf('## Fired triggers');
+    const byAreaIndex = out.indexOf('## By area');
+    expect(headerIndex).toBe(0);
+    expect(trendIndex).toBeGreaterThan(headerIndex);
+    expect(firedIndex).toBeGreaterThan(trendIndex);
+    expect(byAreaIndex).toBeGreaterThan(firedIndex);
+    const trendSection = out.slice(trendIndex, firedIndex);
+    expect(trendSection).toContain('- (git history unavailable)');
+    expect(process.exitCode).toBeUndefined();
+  });
 });

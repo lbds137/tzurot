@@ -113,7 +113,9 @@ export function firedAfterTriggers(tasks: TrackerTask[], today: string): FiredAf
     fired.push({ task, earliestDate: earliest.date });
   }
   return fired.sort(
-    (a, b) => a.earliestDate.localeCompare(b.earliestDate) || a.task.id.localeCompare(b.task.id)
+    (a, b) =>
+      a.earliestDate.localeCompare(b.earliestDate) ||
+      a.task.id.localeCompare(b.task.id, undefined, { numeric: true })
   );
 }
 
