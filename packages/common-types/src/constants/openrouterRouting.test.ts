@@ -3,10 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { OPENROUTER_ROUTING } from './openrouterRouting.js';
 
 describe('OPENROUTER_ROUTING', () => {
-  it('the GLM allowlist has exactly 29 unique host slugs', () => {
+  it('the GLM allowlist has exactly 26 unique host slugs', () => {
     const allowlist = OPENROUTER_ROUTING.PINNED_MODELS['z-ai/glm-5.3-flash'];
-    expect(allowlist).toHaveLength(29);
-    expect(new Set(allowlist).size).toBe(29);
+    expect(allowlist).toHaveLength(26);
+    expect(new Set(allowlist).size).toBe(26);
   });
 
   it('FORWARDER_IGNORE has unique entries and no overlap with the allowlist', () => {
