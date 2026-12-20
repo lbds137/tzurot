@@ -1,13 +1,15 @@
 ---
 id: TASK-637
 title: 'backlog:digest trend block: open-count deltas and filed-vs-closed rate'
-status: To Do
-assignee: []
-created_date: '2026-08-17 01:33'
+status: In Progress
+assignee:
+  - tzurot-b
+created_date: '2026-08-17T01:33:00Z'
+updated_date: '2026-12-20T01:23:21Z'
 labels:
-  - 'area:tooling'
-  - 'size:M'
-  - 'state:ready'
+  - area:tooling
+  - size:M
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 637000
