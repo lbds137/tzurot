@@ -23,7 +23,7 @@ _beta.260 shipped 2026-12-18 00:57 UTC (PR 2954, merge approved by Lila in-pane;
 - **Explicitly NOT in**: TASK-1356 (BYOK rotation redesign: design first, security-critical) · TASK-1347/1174 (design- or ops-sized).
 - **Cut when**: the waiting-on list empties, or a backstop fires (~10 runtime PRs / ~250 files; `pnpm ops release:range`). Release PR merge needs Lila's explicit yes.
 - **Deploy notes**: no migrations in beta.260; the outage re-run is in flight — 29 windows enqueued ~01:1xZ 12-18 (99 uncovered episodes at dry-run), watcher reads 29 uncovered and falling. Restoration counts land in the release follow-through.
-- **After**: resume the 12-06 triage queue (TASK-1685, 1686, 1693..1700, owner tasks 1704/1705); TASK-880 stays a watch on the next z.ai timeout.
+- **After**: resume the 12-06 triage queue (TASK-1694..1696, 1698..1700, owner tasks 1704/1705); TASK-880 stays a watch on the next z.ai timeout.
 
 ### 🎯 Current Focus (max 3)
 
