@@ -12,8 +12,9 @@
  *    silently stops being work. Impossible `after:` dates (e.g. non-existent
  *    month or day rollovers) are flagged by `checkDeferredTasks`, and
  *    `firedAfterTriggers` surfaces open Deferred tasks whose valid `after:`
- *    date is strictly earlier than today so the digest header (`backlogDigest.ts`)
- *    flags past-due parked work alongside the deferred count. The drain surface
+ *    date is strictly earlier than today so `backlogDigest.ts` counts them in
+ *    the header and lists them in a `## Fired triggers` section when any are
+ *    past due. The drain surface
  *    for parked tasks is `pnpm tracker task list -s Deferred --plain`, which
  *    only reaches a human if the trigger tells them when to look.
  *
@@ -53,45 +54,67 @@ const AFTER_TRIGGER_PATTERN = /\bafter:(\d{4}-\d{2}-\d{2})\b/g;
  */
 const UPSTREAM_TRIGGER_PATTERN = /\bupstream:[^\s/]+\/[^\s#]+#\d+\s+closed\b/;
 
+/** One open Deferred task whose `after:` trigger is past due. */
+export interface FiredAfterTrigger {
+  readonly task: TrackerTask;
+  readonly earliestDate: string;
+}
+
 /**
  * Extract unique `after:YYYY-MM-DD` date strings from a task body, partitioned
- * into real calendar dates (`valid`) and impossible ones (`invalid`), preserving
- * first-seen order.
+ * into real calendar dates (`valid`, carrying their parsed day number) and
+ * impossible ones (`invalid`), preserving first-seen order.
  */
-function extractAfterTriggerDates(body: string): { valid: string[]; invalid: string[] } {
-  const valid = new Set<string>();
+function extractAfterTriggerDates(body: string): {
+  valid: { date: string; day: number }[];
+  invalid: string[];
+} {
+  const valid = new Map<string, number>();
   const invalid = new Set<string>();
   for (const match of body.matchAll(AFTER_TRIGGER_PATTERN)) {
     const date = match[1];
-    if (dayNumber(date) !== null) {
-      valid.add(date);
+    const day = dayNumber(date);
+    if (day !== null) {
+      if (!valid.has(date)) {
+        valid.set(date, day);
+      }
     } else {
       invalid.add(date);
     }
   }
-  return { valid: [...valid], invalid: [...invalid] };
+  return {
+    valid: [...valid.entries()].map(([date, day]) => ({ date, day })),
+    invalid: [...invalid],
+  };
 }
 
 /**
  * Open Deferred tasks carrying at least one valid `after:YYYY-MM-DD` trigger
- * date strictly earlier than `today`. Each matching task appears once even when
- * its body carries multiple past dates; invalid dates are ignored, and an
- * invalid `today` yields `[]`.
+ * date strictly earlier than `today`, paired with their earliest past date and
+ * sorted by `earliestDate` ascending then task id. Each matching task appears
+ * once even when its body carries multiple past dates; invalid dates are
+ * ignored, and an invalid `today` yields `[]`.
  */
-export function firedAfterTriggers(tasks: TrackerTask[], today: string): TrackerTask[] {
+export function firedAfterTriggers(tasks: TrackerTask[], today: string): FiredAfterTrigger[] {
   const todayDay = dayNumber(today);
   if (todayDay === null) {
     return [];
   }
-  return openTasks(tasks).filter(task => {
+  const fired: FiredAfterTrigger[] = [];
+  for (const task of openTasks(tasks)) {
     if (task.status.toLowerCase() !== 'deferred') {
-      return false;
+      continue;
     }
-    return extractAfterTriggerDates(task.body).valid.some(date => {
-      const day = dayNumber(date);
-      return day !== null && day < todayDay;
-    });
-  });
+    const past = extractAfterTriggerDates(task.body).valid.filter(({ day }) => day < todayDay);
+    if (past.length === 0) {
+      continue;
+    }
+    const earliest = past.reduce((min, entry) => (entry.day < min.day ? entry : min));
+    fired.push({ task, earliestDate: earliest.date });
+  }
+  return fired.sort(
+    (a, b) => a.earliestDate.localeCompare(b.earliestDate) || a.task.id.localeCompare(b.task.id)
+  );
 }
 
 /**

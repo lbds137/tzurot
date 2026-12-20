@@ -6,7 +6,10 @@
  * into every session. Run via `pnpm ops backlog:digest` (the session-start
  * workflow in `.claude/rules/06-backlog.md` names it as part of the load).
  *
- * Four surfaces, in priority order:
+ * Surfaces, in priority order:
+ *  - **Fired triggers** (only when past due) — open Deferred tasks whose
+ *    `after:YYYY-MM-DD` date is strictly earlier than today, sorted earliest
+ *    date first so past-due parked work gets reviewed or re-parked.
  *  - **By area** — per-`area:*`-label counts (a multi-area task counts in each
  *    of its areas, so the column can sum past the open total), so any slice of
  *    the haystack is one query away (`pnpm tracker task list -l area:<x> --plain`).
@@ -14,6 +17,10 @@
  *    `Owner question:` plus a `Recommendation:` (`06-backlog.md` § State). The
  *    lint (`checkOwnerQueue`) gates on both lines being present; this section
  *    renders the current queue so the owner sees exactly what's waiting.
+ *  - **Half-finished epics** — rows from `backlog/cold/queue.md` § Half-finished
+ *    (epics with shipped work and no active slot, binned as `gated`, `owner`, or
+ *    `pivoted`), rendered after the Owner queue so cold-file remainders stay
+ *    visible at session start.
  *  - **Oldest 20** — the aging escalation. Aging escalates, never deletes
  *    (`.claude/rules/06-backlog.md` § Staleness); this surface exists so the
  *    oldest items get a conscious decision instead of sinking. The old
@@ -21,10 +28,10 @@
  *    task has a date (the lint gates on it) and the window is 4× wider.
  *  - **Newest 10** — what was just filed, as a recency cross-check.
  *
- * The itemized surfaces show STARTABLE work only: Deferred tasks are parked on
- * a checkable trigger and drain via `pnpm tracker task list -s Deferred
- * --plain` (the header counts them separately and surfaces any past-due
- * `after:` triggers beside the deferred count). Exception: the Owner queue
+ * The itemized task surfaces show STARTABLE work only: Deferred tasks are
+ * parked on a checkable trigger and drain via `pnpm tracker task list -s
+ * Deferred --plain` (the header counts them separately, and past-due `after:`
+ * triggers are listed in `## Fired triggers`). Exception: the Owner queue
  * self-filters on `state:owner`, so a Deferred task carrying `state:owner`
  * still appears there — deliberate, because a parked task may still owe the
  * owner a decision. The `state:owner` exception is mirrored by the residue
@@ -35,7 +42,8 @@
  */
 
 import chalk from 'chalk';
-import { firedAfterTriggers } from './backlogDeferredChecks.js';
+import { firedAfterTriggers, type FiredAfterTrigger } from './backlogDeferredChecks.js';
+import { loadHalfFinishedRows, renderHalfFinishedLine } from './backlogHalfFinished.js';
 import { ownerQueue, renderOwnerQueueLine } from './backlogOwnerQueue.js';
 import { localDateString } from './cadence.js';
 import { loadTrackerTasks, openTasks, startableTasks, type TrackerTask } from './trackerTasks.js';
@@ -111,6 +119,29 @@ function formatDigestHeader(counts: {
   return `# Backlog briefing (generated) — ${counts.open} open tasks${suffix}`;
 }
 
+function formatFiredTriggersSection(fired: readonly FiredAfterTrigger[]): string[] {
+  if (fired.length === 0) {
+    return [];
+  }
+  return [
+    '## Fired triggers (Deferred after: dates past due — review or re-park)',
+    ...fired.map(
+      ({ task, earliestDate }) =>
+        `- ${earliestDate}  ${task.id}  ${task.title.slice(0, TITLE_PREVIEW_LENGTH)}`
+    ),
+    '',
+  ];
+}
+
+function formatHalfFinishedSection(rootDir: string): string[] {
+  const rows = loadHalfFinishedRows(rootDir);
+  return [
+    '## Half-finished epics (backlog/cold/queue.md — bin: gated | owner | pivoted)',
+    ...(rows.length === 0 ? ['- (none)'] : rows.map(renderHalfFinishedLine)),
+    '',
+  ];
+}
+
 interface DigestOptions {
   /** Repo root (defaults to cwd) */
   rootDir?: string;
@@ -126,7 +157,7 @@ export async function runBacklogDigest(options: DigestOptions = {}): Promise<voi
   const inProgress = open.filter(t => t.status.toLowerCase() === 'in progress').length;
   const deferred = open.filter(t => t.status.toLowerCase() === 'deferred').length;
   const today = localDateString(options.now ?? new Date());
-  const firedTriggers = firedAfterTriggers(open, today).length;
+  const fired = firedAfterTriggers(open, today);
   // The itemized surfaces show STARTABLE work: Deferred tasks are parked on a
   // checkable trigger and drain via `pnpm tracker task list -s Deferred --plain`.
   // Exception: the Owner queue below self-filters on `state:owner`, so a
@@ -137,8 +168,9 @@ export async function runBacklogDigest(options: DigestOptions = {}): Promise<voi
   const startable = startableTasks(tasks);
 
   const lines: string[] = [
-    formatDigestHeader({ open: open.length, inProgress, deferred, firedTriggers }),
+    formatDigestHeader({ open: open.length, inProgress, deferred, firedTriggers: fired.length }),
     '',
+    ...formatFiredTriggersSection(fired),
   ];
 
   // Multi-area tasks count once per area, so these can sum past the open total.
@@ -166,6 +198,8 @@ export async function runBacklogDigest(options: DigestOptions = {}): Promise<voi
     }
   }
   lines.push('');
+
+  lines.push(...formatHalfFinishedSection(rootDir));
 
   lines.push("## Oldest 20 (aging escalates — decide, don't delete)");
   for (const task of oldestTasks(startable, OLDEST_COUNT)) {

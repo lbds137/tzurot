@@ -7,6 +7,10 @@
  *  - `cold/queue.md` doc references (`doc-N`) all resolve to a real file in
  *    `tracker/docs/` (theme content lives there since the themes/ideas→docs
  *    migration; queue.md carries only the ordering).
+ *  - `cold/queue.md` `### Half-finished` table (when `queue.md` exists): the
+ *    section and markdown table are present, every row has four columns and a
+ *    non-empty Epic cell, and every row names a bin from `gated` / `owner` /
+ *    `pivoted` (or `pivoted → <disposition>`) (`backlogHalfFinished.ts`).
  *  - Relative markdown links (`[text](../foo.md)`) inside `tracker/docs/`,
  *    `tracker/tasks/`, and `backlog/` (recursively) resolve on disk. The
  *    migration that moved theme content into `tracker/docs/` depth-rewrote
@@ -55,6 +59,7 @@ import { dirname, join, relative } from 'node:path';
 import chalk from 'chalk';
 import { checkDeferredTasks, STATE_LABEL_PREFIX } from './backlogDeferredChecks.js';
 import { checkBacklogConfig } from './backlogConfigGate.js';
+import { checkHalfFinished } from './backlogHalfFinished.js';
 import { checkOwnerQueue } from './backlogOwnerQueue.js';
 import { parseLinkDestinations } from './markdownLinks.js';
 import { checkUncommittedTrackerFiles, readTrackerGitStatus } from './trackerGitStatus.js';
@@ -671,7 +676,8 @@ function reportProblems(problems: string[]): void {
 
 /**
  * CLI entry point. Sets a non-zero exit code on any structural problem (cap
- * exceeded, dangling doc reference, unreadable tracker task, untriaged open
+ * exceeded, dangling doc reference, invalid `cold/queue.md` Half-finished
+ * section or bin, unreadable tracker task, untriaged open
  * task, a Deferred task without a checkable trigger, a Deferred task carrying
  * a state:* label (`state:owner` exempt — a parked task may owe the owner a
  * decision), duplicated or
@@ -695,6 +701,7 @@ export async function runBacklogLint(options: LintOptions = {}): Promise<void> {
     ...checkBacklogConfig(rootDir),
     ...checkNowCaps(rootDir),
     ...checkQueueDocRefs(rootDir),
+    ...checkHalfFinished(rootDir),
     ...checkDocIdRefs(rootDir),
     ...checkRelativeLinks(rootDir),
     ...trackerProblems,

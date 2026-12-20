@@ -36,6 +36,7 @@ import { describe, expect, it } from 'vitest';
 import { HOOKS_DIR, HUSKY_DIR } from './dev/check-hook-probes-registry.js';
 import { MONITOR_COMMAND_SURFACES } from './dev/check-monitor-command.js';
 import { SCAN_ROOTS } from './dev/check-prompt-tags.js';
+import { QUEUE_REL_PATH } from './dev/backlogHalfFinished.js';
 import { LEDGER_PATH } from './dev/cadence.js';
 import { SCOPE_DOC_SURFACES } from './dev/check-commit-scope-sync.js';
 import { SEARCH_ROOTS } from './audits/check-proposal-orphans.js';
@@ -176,6 +177,7 @@ const REPO_ESCAPE_MANIFEST: Record<string, ManifestEntry> = {
     reads: WATCH_PATTERN_READS,
     why: 'DEFAULT_REPO_ROOT is hard-wired; the test calls it with the default',
   },
+  'dev/backlogHalfFinished.test.ts': { reads: [QUEUE_REL_PATH] },
   'dev/cadence.test.ts': { reads: [LEDGER_PATH] },
   'dev/check-boundaries.test.ts': {
     reads: ['packages/common-types/src'],
