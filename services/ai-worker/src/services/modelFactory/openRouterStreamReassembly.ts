@@ -79,8 +79,9 @@ function withoutFlaggedInput(error: JsonObject): JsonObject {
  * Whether an error event's `code` is a status `parseApiError` routes by its
  * own category (rate limit, credits, auth, content policy, model not found).
  * Those events keep the error-only body, which `trySurfaceOkErrorBody` turns
- * into that real status; a 5xx, an unmapped code or no code stays on the
- * retryable `finish_reason: 'error'` ladder.
+ * into that real status (even when `message` is absent, using a default message
+ * for any integer 400-599 `code`); a 5xx, an unmapped code or no code stays on
+ * the retryable `finish_reason: 'error'` ladder.
  */
 function keepsStatusClassification(error: JsonObject): boolean {
   const { code } = error;

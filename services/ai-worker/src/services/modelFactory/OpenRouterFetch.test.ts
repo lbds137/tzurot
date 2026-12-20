@@ -1438,6 +1438,54 @@ describe('OpenRouterFetch', () => {
       // so a null choices array is empty there too.
       expect(result.status).toBe(403);
     });
+
+    it('synthesizes the HTTP status with a default message when body.error has a valid 400-599 code and no message', async () => {
+      const customFetch = createFetch();
+
+      const responseBody = {
+        error: {
+          code: 429,
+          metadata: { provider_name: 'ProviderX', flagged_input: 'SECRET_USER_TEXT' },
+        },
+      };
+      globalThis.fetch = vi.fn().mockResolvedValueOnce(mockResponse(responseBody, 200));
+
+      const result = await customFetch('https://api.test.com/v1/chat', { method: 'GET' });
+
+      expect(result.status).toBe(429);
+      const body = (await result.json()) as {
+        error: { code: number; message: string; metadata: Record<string, unknown> };
+      };
+      expect(body.error.code).toBe(429);
+      expect(body.error.message).toBe('OpenRouter error (status 429)');
+      expect(body.error.metadata.flagged_input).toBeUndefined();
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 429,
+          errorCode: 429,
+          errorMessage: 'OpenRouter error (status 429)',
+        }),
+        'OpenRouter returned 200 with an error body and no choices — synthesizing error status'
+      );
+    });
+
+    it.each([
+      ['an empty error object', {}],
+      ['an out-of-range code without message', { code: 200 }],
+      ['an array error field', []],
+    ])('passes through unchanged for %s', async (_label, errorValue) => {
+      const customFetch = createFetch();
+
+      globalThis.fetch = vi.fn().mockResolvedValueOnce(mockResponse({ error: errorValue }, 200));
+
+      const result = await customFetch('https://api.test.com/v1/chat', { method: 'GET' });
+
+      expect(result.status).toBe(200);
+      expect(mockLogger.warn).not.toHaveBeenCalledWith(
+        expect.anything(),
+        'OpenRouter returned 200 with an error body and no choices — synthesizing error status'
+      );
+    });
   });
 
   describe('body-arrival timing diagnostic', () => {

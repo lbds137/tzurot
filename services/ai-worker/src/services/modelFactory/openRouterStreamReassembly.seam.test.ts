@@ -279,6 +279,54 @@ describe('free-route stream reassembly (wiring / seam test)', () => {
       expect(parseApiError(error).category).toBe(ApiErrorCategory.RATE_LIMIT);
       expect(JSON.stringify((error as { error?: unknown }).error)).not.toContain('user words');
     });
+
+    it('documentation-derived: a mid-stream 429 with NO message after output still surfaces as status 429 and classifies as RATE_LIMIT', async () => {
+      const rateLimitWithoutMessage = {
+        code: 429,
+        metadata: { provider_name: 'Recursive', flagged_input: 'user words' },
+      };
+      const stream = [
+        `data: {${CHUNK_BASE},"choices":[{"index":0,"delta":{"content":"H","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}`,
+        `data: {${CHUNK_BASE},"error":${JSON.stringify(rateLimitWithoutMessage)},"choices":[{"index":0,"delta":{"content":""},"finish_reason":"error","native_finish_reason":"error"}]}`,
+        '',
+      ].join('\n\n');
+      fetchMock.mockResolvedValueOnce(
+        new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+      );
+
+      const error = await buildModel(FREE_MODEL)
+        .invoke(MESSAGES)
+        .then(
+          () => undefined,
+          (err: unknown) => err
+        );
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect((error as { status?: unknown }).status).toBe(429);
+      expect((error as { message?: string }).message).toContain('OpenRouter error (status 429)');
+      expect(parseApiError(error).category).toBe(ApiErrorCategory.RATE_LIMIT);
+      expect(JSON.stringify((error as { error?: unknown }).error)).not.toContain('user words');
+    });
+
+    it('documentation-derived: a mid-stream 502 with NO message and no prior output surfaces as status 502 instead of an empty 200', async () => {
+      const stream = `data: {${CHUNK_BASE},"error":{"code":502}}\n\n`;
+      fetchMock.mockResolvedValueOnce(
+        new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+      );
+
+      const error = await buildModel(FREE_MODEL)
+        .invoke(MESSAGES)
+        .then(
+          () => undefined,
+          (err: unknown) => err
+        );
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect((error as { status?: unknown }).status).toBe(502);
+      const parsed = parseApiError(error);
+      expect(parsed.category).toBe(ApiErrorCategory.SERVER_ERROR);
+      expect(parsed.shouldRetry).toBe(true);
+    });
   });
 
   it('a stream that ends with nothing arrived rejects the invoke and classifies as retryable UNKNOWN, not a silent empty reply', async () => {
