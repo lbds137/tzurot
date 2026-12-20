@@ -53,12 +53,17 @@ return len
 
 /**
  * Atomic compare-and-trim: removes ONLY the exact prefix that was enqueued,
- * preserving any episodes appended between LRANGE and trim. No-ops (returns 0)
- * if another process already trimmed the head.
+ * preserving any episodes appended between LRANGE and trim. When leftover
+ * episodes remain after trimming, refreshes the key's TTL (`ARGV[1]`) so
+ * leftovers get a full window instead of inheriting the previous batch's
+ * remaining TTL. No-ops (returns 0) if another process already trimmed the head.
+ *
+ * ARGV[1] = TTL seconds, ARGV[2..n+1] = expected enqueued prefix ids.
  */
 export const COMPARE_AND_TRIM_LUA = `
-local n = #ARGV
-if n == 0 then
+local ttl = tonumber(ARGV[1])
+local n = #ARGV - 1
+if n <= 0 then
   return 0
 end
 local head = redis.call('LRANGE', KEYS[1], 0, n - 1)
@@ -66,11 +71,14 @@ if #head < n then
   return 0
 end
 for i = 1, n do
-  if head[i] ~= ARGV[i] then
+  if head[i] ~= ARGV[i + 1] then
     return 0
   end
 end
 redis.call('LTRIM', KEYS[1], n, -1)
+if redis.call('LLEN', KEYS[1]) > 0 and ttl and ttl > 0 then
+  redis.call('EXPIRE', KEYS[1], ttl)
+end
 return n
 `;
 
@@ -139,7 +147,13 @@ export class ExtractionTrigger {
         removeOnFail: { count: 100, age: 7 * 24 * 3600 },
       });
 
-      await this.redis.eval(COMPARE_AND_TRIM_LUA, 1, key, ...pendingIds);
+      await this.redis.eval(
+        COMPARE_AND_TRIM_LUA,
+        1,
+        key,
+        String(PENDING_LIST_TTL_SECONDS),
+        ...pendingIds
+      );
       logger.info(
         { channelId, personalityId, batchSize: pendingIds.length, jobId },
         'Enqueued fact-extraction batch'

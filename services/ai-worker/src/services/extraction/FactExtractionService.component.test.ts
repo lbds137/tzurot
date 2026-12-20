@@ -546,10 +546,92 @@ describe('FactExtractionService (component, PGLite)', () => {
       'Locked note on Miso',
       'The user owns a feline named Miso',
     ]);
-    // Supersession pointing at the deleted pass-1 row was cleanly unwound.
+    // Dangling superseded_by_id pointing at the deleted pass-1 row is cleared,
+    // while superseded_at stays set (forward-only supersession — no revival of
+    // contradictory "no pets" alongside "owns a feline named Miso").
     const noPetsAfter = await prisma.memoryFact.findUnique({ where: { id: noPetsId } });
     expect(noPetsAfter?.supersededById).toBeNull();
-    expect(noPetsAfter?.supersededAt).toBeNull();
+    expect(noPetsAfter?.supersededAt).not.toBeNull();
+  });
+
+  it('forceReextract preserves provenance when re-asserting an active multi-group fact and leaves superseded history intact', async () => {
+    const ep1 = await seedEpisode('{user}: I love matcha\n{assistant}: Yum');
+    const ep2 = await seedEpisode('{user}: Still love matcha every day\n{assistant}: Nice');
+    await prisma.memory.updateMany({
+      where: { id: { in: [ep1, ep2] } },
+      data: { factsExtractedAt: new Date('2026-02-01T00:00:00.000Z') },
+    });
+
+    // Active observed fact citing BOTH ep1 (outside group) and ep2 (inside group).
+    const sharedEmb = await factStore.embedStatement('The user loves matcha');
+    const sharedId = await factStore.writeFactWithSupersessions(
+      {
+        personalityId: PERSONALITY,
+        personaId: PERSONA,
+        statement: 'The user loves matcha',
+        entityTags: ['user'],
+        salience: 0.8,
+        isFiction: false,
+        sourceMemoryIds: [ep1, ep2],
+        extractionJobId: 'seed-shared',
+        validFrom: new Date('2026-02-01T00:00:00.000Z'),
+      },
+      [],
+      sharedEmb
+    );
+
+    // Already-superseded historical fact citing ep2 — must NOT be deleted by forceReextract.
+    const histEmb = await factStore.embedStatement('The user only drinks coffee');
+    const histId = await factStore.writeFactWithSupersessions(
+      {
+        personalityId: PERSONALITY,
+        personaId: PERSONA,
+        statement: 'The user only drinks coffee',
+        entityTags: ['user'],
+        salience: 0.5,
+        isFiction: false,
+        sourceMemoryIds: [ep2],
+        extractionJobId: 'seed-hist',
+        validFrom: new Date('2026-01-01T00:00:00.000Z'),
+      },
+      [],
+      histEmb
+    );
+    await prisma.memoryFact.update({
+      where: { id: histId },
+      data: { supersededAt: new Date('2026-01-15T00:00:00.000Z') },
+    });
+
+    // forceReextract on [ep2] re-asserts the exact same statement as the active multi-group fact.
+    const invoker = vi.fn().mockResolvedValue({
+      content: JSON.stringify({
+        facts: [
+          {
+            statement: 'The user loves matcha',
+            entityTags: ['user'],
+            salience: 0.8,
+            supersedesIndex: null,
+          },
+        ],
+      }),
+      tokensIn: 10,
+      tokensOut: 5,
+      provider: AIProvider.OpenRouter,
+      model: 'z-ai/glm-5.2',
+    });
+    const service = new FactExtractionService(prisma, factStore, makeBudget(), invoker);
+
+    const written = await service.processBatch(makeJob([ep2], { forceReextract: true }));
+    expect(written).toBe(1);
+
+    // Provenance preserved: ep2 was stripped then merged back in on active conflict.
+    const sharedAfter = await prisma.memoryFact.findUnique({ where: { id: sharedId } });
+    expect([...(sharedAfter?.sourceMemoryIds ?? [])].sort()).toEqual([ep1, ep2].sort());
+
+    // Historical superseded row citing ep2 was NOT deleted.
+    const histAfter = await prisma.memoryFact.findUnique({ where: { id: histId } });
+    expect(histAfter).not.toBeNull();
+    expect(histAfter?.supersededAt).not.toBeNull();
   });
 
   it('concurrent partial claim rolls back cleanly (throws ConcurrentExtractionConflictError, writes no facts)', async () => {

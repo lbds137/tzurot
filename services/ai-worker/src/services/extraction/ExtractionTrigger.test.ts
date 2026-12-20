@@ -48,32 +48,48 @@ function makeMocks(evalResult: number, pendingIds: string[]): Mocks {
 function makeStatefulRedis(): {
   redis: Redis;
   lists: Map<string, string[]>;
+  ttls: Map<string, number>;
+  expireCalls: { key: string; ttl: number }[];
 } {
   const lists = new Map<string, string[]>();
+  const ttls = new Map<string, number>();
+  const expireCalls: { key: string; ttl: number }[] = [];
   const redis = {
     eval: vi.fn(async (script: string, _numKeys: number, key: string, ...args: string[]) => {
       if (script === RPUSH_WITH_EXPIRE_LUA) {
         const list = lists.get(key) ?? [];
         list.push(args[0]);
         lists.set(key, list);
+        if (list.length === 1) {
+          const ttl = Number(args[1]);
+          ttls.set(key, ttl);
+          expireCalls.push({ key, ttl });
+        }
         return list.length;
       }
       if (script === COMPARE_AND_TRIM_LUA) {
+        const ttl = Number(args[0]);
+        const prefix = args.slice(1);
         const list = lists.get(key) ?? [];
-        const n = args.length;
-        if (n === 0 || list.length < n) {
+        const n = prefix.length;
+        if (n <= 0 || list.length < n) {
           return 0;
         }
         for (let i = 0; i < n; i++) {
-          if (list[i] !== args[i]) {
+          if (list[i] !== prefix[i]) {
             return 0;
           }
         }
         const remaining = list.slice(n);
         if (remaining.length === 0) {
           lists.delete(key);
+          ttls.delete(key);
         } else {
           lists.set(key, remaining);
+          if (ttl > 0) {
+            ttls.set(key, ttl);
+            expireCalls.push({ key, ttl });
+          }
         }
         return n;
       }
@@ -85,7 +101,7 @@ function makeStatefulRedis(): {
       return list.slice(start, end);
     }),
   } as unknown as Redis;
-  return { redis, lists };
+  return { redis, lists, ttls, expireCalls };
 }
 
 describe('ExtractionTrigger', () => {
@@ -151,12 +167,13 @@ describe('ExtractionTrigger', () => {
       COMPARE_AND_TRIM_LUA,
       1,
       expect.stringContaining(`${CHANNEL}:${PERSONALITY}`),
+      String(7 * 24 * 60 * 60),
       ...ids
     );
   });
 
-  it('AC #5: an episode arriving between enqueue and list-trim survives in the list and is extracted once', async () => {
-    const { redis, lists } = makeStatefulRedis();
+  it('AC #5: an episode arriving between enqueue and list-trim survives in the list, refreshes TTL, and is extracted once', async () => {
+    const { redis, lists, ttls, expireCalls } = makeStatefulRedis();
     const enqueuedBatches: { ids: string[]; jobId: string }[] = [];
     let injectConcurrentEpisode = false;
 
@@ -189,8 +206,11 @@ describe('ExtractionTrigger', () => {
         jobId: generateFactExtractionJobUuid(CHANNEL, PERSONALITY, [MEM(1), MEM(2)]),
       },
     ]);
-    const remaining = lists.get([...lists.keys()][0]);
-    expect(remaining).toEqual([MEM(3)]);
+    const key = [...lists.keys()][0];
+    expect(lists.get(key)).toEqual([MEM(3)]);
+    // Partial trim refreshed the 7-day TTL (1st EXPIRE on initial RPUSH, 2nd on partial trim).
+    expect(ttls.get(key)).toBe(7 * 24 * 60 * 60);
+    expect(expireCalls).toHaveLength(2);
 
     // Next episode MEM(4) reaches threshold 2 → enqueues [MEM(3), MEM(4)]!
     await trigger.recordEpisode(CHANNEL, PERSONALITY, MEM(4));
@@ -199,6 +219,8 @@ describe('ExtractionTrigger', () => {
       jobId: generateFactExtractionJobUuid(CHANNEL, PERSONALITY, [MEM(3), MEM(4)]),
     });
     expect(lists.size).toBe(0);
+    // Full trim emptied the key without firing a spurious EXPIRE.
+    expect(expireCalls).toHaveLength(2);
   });
 
   it('AC #5: crash between enqueue and trim + new episode gets a DISTINCT jobId (not dropped by BullMQ dedup)', async () => {

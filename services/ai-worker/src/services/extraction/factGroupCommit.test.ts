@@ -65,6 +65,17 @@ describe('buildFactUpsertSql', () => {
     expect(sql.values).toContain(OLD_FACT_ID);
     expect(sql.values).toContain('The user plays cello');
   });
+
+  it('merges source_memory_ids on active conflict when mergeActiveSources is true', () => {
+    const sql = buildFactUpsertSql(OLD_FACT_ID, makeFact(), [0.25, 0.5], NOW, {
+      mergeActiveSources: true,
+    });
+    expect(sql.sql).toContain('memory_facts.source_memory_ids || EXCLUDED.source_memory_ids');
+    expect(sql.sql).toContain('NOT (memory_facts.source_memory_ids @> EXCLUDED.source_memory_ids)');
+    expect(sql.sql).toContain('memory_facts.forgotten = false');
+    expect(sql.sql).toContain('memory_facts.is_locked = false');
+    expect(sql.sql).toContain("memory_facts.tier != 'corrected'");
+  });
 });
 
 describe('commitExtractionGroup', () => {
@@ -163,7 +174,23 @@ describe('commitExtractionGroup', () => {
     expect(tx.$executeRaw).not.toHaveBeenCalled();
   });
 
-  it('replaces prior observed facts, unwinds supersessions, and re-stamps when forceReextract is true', async () => {
+  it('reports actual affected-row count as writtenCount when an upsert is a conflict no-op', async () => {
+    const { prisma, tx } = makeMockPrisma();
+    tx.$queryRaw.mockResolvedValueOnce([{ id: EP1 }]);
+    tx.$executeRaw.mockResolvedValueOnce(0);
+
+    const res = await commitExtractionGroup(prisma, {
+      personalityId: PERSONALITY_ID,
+      personaId: PERSONA_ID,
+      memoryIds: [EP1],
+      facts: [makePrepared()],
+      now: NOW,
+    });
+
+    expect(res).toEqual({ claimedCount: 1, writtenCount: 0 });
+  });
+
+  it('replaces active observed facts, clears dangling superseded_by_id without reviving superseded rows, and re-stamps when forceReextract is true', async () => {
     const { prisma, tx } = makeMockPrisma();
     tx.$queryRaw
       .mockResolvedValueOnce([{ id: OLD_FACT_ID }]) // prior group-exclusive observed facts
@@ -179,7 +206,13 @@ describe('commitExtractionGroup', () => {
     });
 
     expect(res).toEqual({ claimedCount: 1, writtenCount: 1 });
-    // 1 unwind supersessions + 1 delete old rows + 1 strip overlapping source_memory_ids + 1 upsert new fact
+    // 1 null dangling superseded_by_id + 1 delete old rows + 1 strip overlapping source_memory_ids + 1 upsert new fact
     expect(tx.$executeRaw).toHaveBeenCalledTimes(4);
+    const selectTemplate = (tx.$queryRaw.mock.calls[0][0] as TemplateStringsArray).join('?');
+    expect(selectTemplate).toContain('superseded_at IS NULL');
+    expect(selectTemplate).toContain("visibility = 'normal'");
+    const unwindTemplate = (tx.$executeRaw.mock.calls[0][0] as TemplateStringsArray).join('?');
+    expect(unwindTemplate).toContain('SET superseded_by_id = NULL');
+    expect(unwindTemplate).not.toContain('superseded_at');
   });
 });

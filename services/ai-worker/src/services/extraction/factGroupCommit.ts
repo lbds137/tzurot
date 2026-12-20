@@ -81,28 +81,60 @@ export class ConcurrentExtractionConflictError extends Error {
  * Shared raw SQL for upserting one `memory_facts` row with revival semantics.
  * Used by both {@link FactStore.writeFactWithSupersessions} and
  * {@link commitExtractionGroup} so there is a single source of truth.
+ *
+ * When `options.mergeActiveSources` is true (used by `forceReextract`), a
+ * conflict against an already-active, non-locked, non-forgotten, non-corrected
+ * row merges `EXCLUDED.source_memory_ids` into `memory_facts.source_memory_ids`
+ * so re-asserting a multi-group fact preserves provenance after the strip pass.
  */
 export function buildFactUpsertSql(
   id: string,
   fact: NewFact,
   embedding: number[],
-  now: Date
+  now: Date,
+  options?: { mergeActiveSources?: boolean }
 ): Prisma.Sql {
   const embeddingVector = `[${embedding.join(',')}]`;
-  return Prisma.join(
-    [
-      Prisma.sql`
-        INSERT INTO memory_facts
-          (id, personality_id, persona_id, pool, is_fiction, statement, embedding,
-           entity_tags, salience, tier, valid_from, source_memory_ids, extraction_job_id,
-           created_at, updated_at)
-        VALUES
-          (${id}::uuid, ${fact.personalityId}::uuid, ${fact.personaId}::uuid, 'private',
-           ${fact.isFiction}, ${fact.statement}, `,
-      Prisma.raw(`'${embeddingVector}'::vector`),
-      Prisma.sql`,
-           ${fact.entityTags}::text[], ${fact.salience}, 'observed', ${fact.validFrom}, ${fact.sourceMemoryIds}::text[],
-           ${fact.extractionJobId}, ${now}, ${now})
+  const conflictClause =
+    options?.mergeActiveSources === true
+      ? Prisma.sql`
+        ON CONFLICT (id) DO UPDATE SET
+          superseded_at = CASE
+            WHEN memory_facts.superseded_at IS NOT NULL OR memory_facts.visibility = 'deleted'
+            THEN NULL ELSE memory_facts.superseded_at END,
+          superseded_by_id = CASE
+            WHEN memory_facts.superseded_at IS NOT NULL OR memory_facts.visibility = 'deleted'
+            THEN NULL ELSE memory_facts.superseded_by_id END,
+          visibility = CASE
+            WHEN memory_facts.superseded_at IS NOT NULL OR memory_facts.visibility = 'deleted'
+            THEN 'normal' ELSE memory_facts.visibility END,
+          salience = CASE
+            WHEN memory_facts.superseded_at IS NOT NULL OR memory_facts.visibility = 'deleted'
+            THEN EXCLUDED.salience ELSE memory_facts.salience END,
+          valid_from = CASE
+            WHEN memory_facts.superseded_at IS NOT NULL OR memory_facts.visibility = 'deleted'
+            THEN EXCLUDED.valid_from ELSE memory_facts.valid_from END,
+          source_memory_ids = CASE
+            WHEN memory_facts.superseded_at IS NOT NULL OR memory_facts.visibility = 'deleted'
+            THEN EXCLUDED.source_memory_ids
+            ELSE ARRAY(
+              SELECT DISTINCT elem
+              FROM unnest(memory_facts.source_memory_ids || EXCLUDED.source_memory_ids) AS elem
+            ) END,
+          extraction_job_id = CASE
+            WHEN memory_facts.superseded_at IS NOT NULL OR memory_facts.visibility = 'deleted'
+            THEN EXCLUDED.extraction_job_id ELSE memory_facts.extraction_job_id END,
+          updated_at = EXCLUDED.updated_at
+        WHERE memory_facts.forgotten = false
+          AND memory_facts.is_locked = false
+          AND memory_facts.tier != 'corrected'
+          AND (
+            memory_facts.superseded_at IS NOT NULL
+            OR memory_facts.visibility = 'deleted'
+            OR NOT (memory_facts.source_memory_ids @> EXCLUDED.source_memory_ids)
+          )
+      `
+      : Prisma.sql`
         ON CONFLICT (id) DO UPDATE SET
           superseded_at = NULL,
           superseded_by_id = NULL,
@@ -116,17 +148,35 @@ export function buildFactUpsertSql(
           AND memory_facts.forgotten = false
           AND memory_facts.is_locked = false
           AND memory_facts.tier != 'corrected'
-      `,
+      `;
+
+  return Prisma.join(
+    [
+      Prisma.sql`
+        INSERT INTO memory_facts
+          (id, personality_id, persona_id, pool, is_fiction, statement, embedding,
+           entity_tags, salience, tier, valid_from, source_memory_ids, extraction_job_id,
+           created_at, updated_at)
+        VALUES
+          (${id}::uuid, ${fact.personalityId}::uuid, ${fact.personaId}::uuid, 'private',
+           ${fact.isFiction}, ${fact.statement}, `,
+      Prisma.raw(`'${embeddingVector}'::vector`),
+      Prisma.sql`,
+           ${fact.entityTags}::text[], ${fact.salience}, 'observed', ${fact.validFrom}, ${fact.sourceMemoryIds}::text[],
+           ${fact.extractionJobId}, ${now}, ${now})`,
+      conflictClause,
     ],
     ''
   );
 }
 
 /**
- * Replace prior observed (non-locked, non-forgotten) facts citing `memoryIds`
- * inside an active transaction: unwinds `superseded_by_id` pointers before
- * deleting group-exclusive rows, and strips `memoryIds` from rows that also
- * cite episodes outside the group.
+ * Replace active, visible, unlocked, non-forgotten observed facts citing
+ * `memoryIds` inside an active transaction: nulls dangling `superseded_by_id`
+ * pointers (without clearing `superseded_at` — supersession is forward-only
+ * per schema.prisma) before deleting group-exclusive rows, and strips
+ * `memoryIds` from active rows that also cite episodes outside the group.
+ * Already-superseded history and soft-deleted rows are left intact.
  */
 async function replacePriorObservedFacts(
   tx: Prisma.TransactionClient,
@@ -148,18 +198,19 @@ async function replacePriorObservedFacts(
       AND tier = 'observed'
       AND is_locked = false
       AND forgotten = false
+      AND superseded_at IS NULL
+      AND visibility = 'normal'
       AND cardinality(source_memory_ids) > 0
       AND source_memory_ids <@ ${memoryIds}::text[]
   `;
 
   if (oldRows.length > 0) {
     const oldIds = oldRows.map(r => r.id);
-    // Unwind supersession links pointing at rows about to be deleted so no
-    // FK or dangling pointer survives; forgotten rows stay superseded.
+    // Clear dangling FK pointers without reviving superseded rows
+    // (schema.prisma: supersession chain is forward-only; never un-supersede).
     await tx.$executeRaw`
       UPDATE memory_facts
-      SET superseded_by_id = NULL,
-          superseded_at = CASE WHEN forgotten THEN superseded_at ELSE NULL END
+      SET superseded_by_id = NULL
       WHERE superseded_by_id = ANY(${oldIds}::uuid[])
     `;
     await tx.$executeRaw`
@@ -168,8 +219,9 @@ async function replacePriorObservedFacts(
     `;
   }
 
-  // Remaining observed rows that cite BOTH an episode in this group AND an
-  // episode outside it lose only this group's episode ids.
+  // Remaining active observed rows that cite BOTH an episode in this group AND
+  // an episode outside it lose only this group's episode ids. If the new pass
+  // re-asserts the same statement, buildFactUpsertSql merges them back in.
   await tx.$executeRaw`
     UPDATE memory_facts
     SET source_memory_ids = ARRAY(
@@ -182,6 +234,8 @@ async function replacePriorObservedFacts(
       AND tier = 'observed'
       AND is_locked = false
       AND forgotten = false
+      AND superseded_at IS NULL
+      AND visibility = 'normal'
       AND source_memory_ids && ${memoryIds}::text[]
   `;
 
@@ -247,9 +301,13 @@ export async function commitExtractionGroup(
         }
       }
 
+      let writtenCount = 0;
       for (const { fact, supersededIds, embedding } of facts) {
         const id = generateMemoryFactUuid(fact.personalityId, fact.personaId, fact.statement);
-        await tx.$executeRaw(buildFactUpsertSql(id, fact, embedding, now));
+        const affected = await tx.$executeRaw(
+          buildFactUpsertSql(id, fact, embedding, now, { mergeActiveSources: forceReextract })
+        );
+        writtenCount += affected;
         if (supersededIds.length > 0) {
           await tx.memoryFact.updateMany({
             // DB-level protection guard: extraction must NEVER auto-supersede
@@ -266,7 +324,7 @@ export async function commitExtractionGroup(
         }
       }
 
-      return { claimedCount: claimed.length, writtenCount: facts.length };
+      return { claimedCount: claimed.length, writtenCount };
     },
     { timeout: 15_000 }
   );

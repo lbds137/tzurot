@@ -308,9 +308,12 @@ export const SYNC_CONFIG: Record<SyncTableName, TableSyncConfig> = {
     // somewhere) but never cross the sync.
     excludeColumns: ['last_retrieved_at', 'retrieval_count'],
     // Backfilled thinking_content and extraction-stamped facts_extracted_at
-    // are written via raw SQL without bumping updated_at; preserve the
-    // existing value when a newer edit from the other environment arrives
-    // with NULL.
+    // are written via raw SQL without bumping updated_at (mirrors
+    // thinking_content): initial or edit-triggered row syncs carry the stamp
+    // and keepNonNullColumns prevents a NULL from erasing a non-null stamp.
+    // Because stamping intentionally skips updated_at, an already-synced
+    // memory row does not re-sync solely for its stamp — dev runs its own
+    // backfill/stamp reconciliation when pulling memory_facts from prod.
     keepNonNullColumns: ['thinking_content', 'facts_extracted_at'],
   },
   memory_facts: {
