@@ -78,7 +78,7 @@ afterEach(() => {
 
 describe('premigrate', () => {
   it('bounds every git call with a timeout — the fetch touches the network', async () => {
-    // Same motivation as countRangeChangedFiles in github-prs.ts: a STALLED
+    // Same motivation as listRangeChangedFiles in github-prs.ts: a STALLED
     // connection (not a clean failure) would hang premigrate indefinitely,
     // and this one runs in the pre-merge migration path where a silent hang
     // is worse. Asserted rather than assumed, so removing the bound reds

@@ -6,7 +6,7 @@
  */
 
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import chalk from 'chalk';
 import { ALLOW_STALE_CURRENT_FLAG, checkCurrentMdReset } from './current-md-gate.js';
 
@@ -62,6 +62,36 @@ function findPackageJsonFiles(dir: string): string[] {
   }
 
   return files.sort();
+}
+
+/**
+ * Return sorted POSIX-normalized relative paths of every `package.json` under
+ * `rootDir` that carries a non-empty string `version` field. Uses the same
+ * recursive discovery and directory exclusions as `bumpVersion`. Unreadable
+ * or malformed manifests are skipped without throwing.
+ */
+export function listVersionedPackageJsonPaths(rootDir: string): string[] {
+  const versioned: string[] = [];
+
+  for (const file of findPackageJsonFiles(rootDir)) {
+    try {
+      const content = readFileSync(file, 'utf-8');
+      const pkg = JSON.parse(content) as unknown;
+      if (
+        pkg !== null &&
+        typeof pkg === 'object' &&
+        'version' in pkg &&
+        typeof (pkg as { version?: unknown }).version === 'string' &&
+        (pkg as { version: string }).version.length > 0
+      ) {
+        versioned.push(relative(rootDir, file).split(sep).join('/'));
+      }
+    } catch {
+      // Skip unreadable or malformed manifests rather than aborting discovery.
+    }
+  }
+
+  return versioned.sort();
 }
 
 /**
