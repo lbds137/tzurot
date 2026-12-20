@@ -392,13 +392,14 @@ function synthesize200(body: Record<string, unknown>, original: Response): Respo
  *
  * The body is serialized as the caller hands it over — which for the
  * 200-with-error-body path means after that caller has stripped
- * `metadata.flagged_input` (see {@link trySurfaceOkErrorBody}). Nothing else is
- * rewritten, because the OpenAI SDK's
- * `APIError.generate(status, body, …)` builds its error from exactly that: it
- * returns a status-specific subclass carrying `.status`, a `.message` of
- * `"<status> <error.message>"`, and `.error` set to the body's `error` object.
- * Probed against the installed SDK rather than taken from its docs; the
- * resulting classification is pinned by the seam test in
+ * `metadata.flagged_input` and (when `error.message` was missing or non-string
+ * alongside a valid HTTP 400-599 `error.code`) filled a default `error.message`
+ * (see {@link trySurfaceOkErrorBody}). Nothing else is rewritten, because the
+ * OpenAI SDK's `APIError.generate(status, body, …)` builds its error from
+ * exactly that: it returns a status-specific subclass carrying `.status`, a
+ * `.message` of `"<status> <error.message>"`, and `.error` set to the body's
+ * `error` object. Probed against the installed SDK rather than taken from its
+ * docs; the resulting classification is pinned by the seam test in
  * `OpenRouterFetch.test.ts`.
  */
 function synthesizeErrorStatus(
@@ -481,9 +482,10 @@ async function parseClonedBody(
  * a genuine 4xx takes, so `parseApiError` classifies it with no parser change.
  *
  * Returns null — leaving the response untouched — for a body that has choices,
- * a body with no `error` object, or one that will not parse; the downstream
- * zero-choices guard stays the backstop for those. Every branch is pinned by
- * `OpenRouterFetch.test.ts` § "200 with an error body and no choices".
+ * a body with no `error` object (or one with neither a string `message` nor a
+ * valid integer HTTP 400-599 `code`), or one that will not parse; the
+ * downstream zero-choices guard stays the backstop for those. Every branch is
+ * pinned by `OpenRouterFetch.test.ts` § "200 with an error body and no choices".
  *
  * `metadata.flagged_input` is a verbatim excerpt of USER INPUT
  * (`00-critical.md` § Logging), and both halves of keeping it out of the logs
@@ -522,18 +524,23 @@ async function trySurfaceOkErrorBody(
     }
 
     const error = body.error;
-    if (typeof error !== 'object' || error === null) {
+    if (typeof error !== 'object' || error === null || Array.isArray(error)) {
       return null;
     }
-    const { code, message, metadata } = error as Record<string, unknown>;
-    if (typeof message !== 'string') {
+    const errorObj = error as Record<string, unknown>;
+    const { code, message, metadata } = errorObj;
+    const hasHttpCode =
+      typeof code === 'number' && Number.isInteger(code) && code >= 400 && code <= 599;
+    if (typeof message !== 'string' && !hasHttpCode) {
       return null;
     }
 
-    const status =
-      typeof code === 'number' && Number.isInteger(code) && code >= 400 && code <= 599
-        ? code
-        : UNMAPPED_ERROR_BODY_STATUS;
+    const status = hasHttpCode ? code : UNMAPPED_ERROR_BODY_STATUS;
+    const resolvedMessage =
+      typeof message === 'string' ? message : `OpenRouter error (status ${status})`;
+    if (typeof message !== 'string') {
+      errorObj.message = resolvedMessage;
+    }
     const meta: Record<string, unknown> =
       typeof metadata === 'object' && metadata !== null
         ? (metadata as Record<string, unknown>)
@@ -555,7 +562,7 @@ async function trySurfaceOkErrorBody(
         // the full string: `parseApiError` reads the SDK error's own message and
         // truncates there. Asserted by the cap test in `OpenRouterFetch.test.ts`.
         // eslint-disable-next-line @tzurot/no-raw-log-content -- provider error text capped at MAX_ERROR_MESSAGE_LENGTH; diagnostic, not user content
-        errorMessage: message.slice(0, MAX_ERROR_MESSAGE_LENGTH),
+        errorMessage: resolvedMessage.slice(0, MAX_ERROR_MESSAGE_LENGTH),
         providerName: meta.provider_name,
         modelSlug: meta.model_slug,
         routedModel: body.model,
