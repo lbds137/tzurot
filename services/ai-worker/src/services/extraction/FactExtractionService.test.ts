@@ -837,10 +837,10 @@ describe('delay-not-downgrade (provider busy)', () => {
       [MEM(1), MEM(2)]
     );
     expect(s.factStore.findSimilarActiveFacts).toHaveBeenCalledWith(
+      expect.any(Array),
       PERSONALITY,
       PERSONA_A,
-      expect.any(Array),
-      expect.any(Number),
+      5,
       [MEM(1), MEM(2)]
     );
 
