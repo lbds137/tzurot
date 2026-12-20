@@ -9,16 +9,16 @@
  * `direct+transitive`, or `legacy-manifest`.
  *
  * The scope is the actionable signal. Dependabot opens PRs for direct deps
- * automatically, and `direct-stale-lockfile` means at least one workspace
- * manifest range still admits the vulnerable lockfile version (so a normal
- * direct bump or lockfile refresh fixes it with no override). `legacy-manifest`
- * marks alerts under an excluded directory (such as `tzurot-legacy/package.json`)
- * that root `pnpm.overrides` cannot reach — edit that manifest directly.
- * Dependabot CANNOT PR a pure `transitive` advisory (it can't edit a dependency
- * it doesn't directly control), and `direct+transitive` is the trap case where
- * every workspace `package.json` declaration already excludes the vulnerable
- * range while a transitive copy still resolves vulnerable in the lockfile —
- * both of those need a manual `pnpm.overrides` bump.
+ * automatically, and `direct-stale-lockfile` means every vulnerable lockfile
+ * copy satisfies at least one workspace declaration (so a normal direct bump
+ * or lockfile refresh resolves all vulnerable copies; no override needed).
+ * `legacy-manifest` marks alerts under an excluded directory (such as
+ * `tzurot-legacy/package.json`) that root `pnpm.overrides` cannot reach — edit
+ * that manifest directly. Dependabot CANNOT PR a pure `transitive` advisory
+ * (it can't edit a dependency it doesn't directly control), and
+ * `direct+transitive` is the case where at least one vulnerable lockfile copy
+ * is not admitted by any workspace declaration (a transitive copy remains
+ * outside direct control) — both of those need a manual `pnpm.overrides` bump.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -68,14 +68,14 @@ export interface Advisory {
    *   `pnpm.overrides` cannot reach it.
    * - `direct`: npm dep declared in the workspace, and no resolved lockfile
    *   version falls in the vulnerable range — Dependabot can PR it.
-   * - `direct-stale-lockfile`: npm dep declared in the workspace whose
-   *   resolved lockfile version is vulnerable AND at least one declared range
-   *   still admits a vulnerable version — normal bump / lockfile refresh, no
+   * - `direct-stale-lockfile`: npm dep declared in the workspace where every
+   *   vulnerable lockfile copy satisfies at least one workspace declaration —
+   *   normal direct bump / lockfile refresh resolves all vulnerable copies; no
    *   override needed.
-   * - `direct+transitive`: npm dep declared in the workspace where every
-   *   declared range excludes the vulnerable range, yet a vulnerable copy still
-   *   resolves transitively in the lockfile — needs a manual `pnpm.overrides`
-   *   bump.
+   * - `direct+transitive`: npm dep declared in the workspace where at least one
+   *   vulnerable lockfile copy is not admitted by any workspace declaration — a
+   *   transitive copy remains outside direct control; needs a manual
+   *   `pnpm.overrides` bump.
    * - `transitive`: npm dep not declared in any workspace manifest (needs a
    *   manual `pnpm.overrides` bump), or non-npm ecosystem outside excluded
    *   directories (reported by {@link ecosystem} instead).

@@ -6,28 +6,29 @@
  *   `tzurot-legacy/package.json`) that root `pnpm.overrides` cannot reach.
  * - `direct`: declared in a workspace manifest and no resolved lockfile copy
  *   falls in the vulnerable range (Dependabot auto-PRs the fix).
- * - `direct-stale-lockfile`: declared in a workspace manifest, a vulnerable
- *   copy still resolves in the lockfile, and at least one workspace
- *   declaration range still admits the vulnerable range (normal bump or
- *   lockfile refresh; no override needed).
- * - `direct+transitive`: declared in a workspace manifest, every workspace
- *   declaration range excludes the vulnerable range, yet a vulnerable copy
- *   still resolves transitively in the lockfile (needs a manual
+ * - `direct-stale-lockfile`: declared in a workspace manifest, at least one
+ *   resolved lockfile copy falls in the vulnerable range, and every vulnerable
+ *   lockfile copy satisfies at least one workspace declaration (a normal direct
+ *   bump or lockfile refresh resolves all vulnerable copies; no override
+ *   needed).
+ * - `direct+transitive`: declared in a workspace manifest and at least one
+ *   vulnerable lockfile copy is not admitted by any workspace declaration (a
+ *   transitive copy remains outside direct control; needs a manual
  *   `pnpm.overrides` bump).
  * - `transitive`: not declared in any workspace manifest (or non-npm ecosystem
  *   outside excluded directories).
  */
 
-import { intersects, satisfies, validRange } from 'semver';
+import { satisfies, validRange } from 'semver';
 
 /** Five-way actionable scope for an open Dependabot advisory. */
 export type AdvisoryScope =
   'direct' | 'direct-stale-lockfile' | 'transitive' | 'direct+transitive' | 'legacy-manifest';
 
-/** Direct dependency whose declaration range still admits a vulnerable lockfile version. */
+/** Direct dependency where every vulnerable lockfile copy satisfies at least one workspace declaration. */
 export const DIRECT_STALE_LOCKFILE = 'direct-stale-lockfile' as const;
 
-/** Direct dependency whose declarations are patched while a transitive copy still resolves vulnerable. */
+/** Direct dependency where at least one vulnerable lockfile copy is outside every workspace declaration. */
 export const DIRECT_AND_TRANSITIVE = 'direct+transitive' as const;
 
 /** Advisory targeting a manifest inside an excluded directory outside the active workspace. */
@@ -121,51 +122,41 @@ export function collectResolvedVersions(packageKeys: string[], packageName: stri
 }
 
 /**
- * Whether some resolved lockfile version of the package still falls inside
- * the advisory's vulnerable range. `includePrerelease: true` is the
- * conservative choice for a security tool: a resolved prerelease of an
- * otherwise-vulnerable version counts as vulnerable.
+ * Return the subset of resolved lockfile versions that fall inside the
+ * advisory's vulnerable range. `includePrerelease: true` is the conservative
+ * choice for a security tool: a resolved prerelease of an otherwise-vulnerable
+ * version counts as vulnerable.
  *
- * An unparseable range returns `false` so the caller keeps the name-based
+ * An unparseable range returns an empty list so the caller keeps the name-based
  * `direct` classification rather than crashing.
  */
-export function someVersionInVulnerableRange(versions: string[], vulnerableRange: string): boolean {
+export function collectVulnerableVersions(versions: string[], vulnerableRange: string): string[] {
   const normalized = vulnerableRange.replaceAll(',', ' ');
   if (validRange(normalized) === null) {
-    return false;
+    return [];
   }
-  return versions.some(version => {
-    try {
-      return satisfies(version, normalized, { includePrerelease: true });
-    } catch {
-      return false;
-    }
-  });
+  return versions.filter(version => satisfies(version, normalized, { includePrerelease: true }));
 }
 
 /**
- * Whether at least one declared workspace range intersects the advisory's
- * vulnerable range. Non-semver specifiers (such as `workspace:*`) and
- * unparseable ranges fail open to `false` without throwing.
+ * Whether every vulnerable lockfile version satisfies at least one valid
+ * declared workspace range.
  */
-export function anyDeclaredRangeAdmitsVulnerable(
-  declaredRanges: string[],
-  vulnerableRange: string
+export function allVulnerableVersionsAdmittedByDeclarations(
+  vulnerableVersions: string[],
+  declaredRanges: string[]
 ): boolean {
-  const normalized = vulnerableRange.replaceAll(',', ' ');
-  if (validRange(normalized) === null) {
+  if (vulnerableVersions.length === 0) {
     return false;
   }
-  return declaredRanges.some(range => {
-    if (validRange(range) === null) {
-      return false;
-    }
-    try {
-      return intersects(range, normalized, { includePrerelease: true });
-    } catch {
-      return false;
-    }
-  });
+  // Skip non-semver specifiers (such as workspace:*) so they fail closed to direct+transitive rather than suppressing override advice.
+  const validDeclaredRanges = declaredRanges.filter(range => validRange(range) !== null);
+  if (validDeclaredRanges.length === 0) {
+    return false;
+  }
+  return vulnerableVersions.every(version =>
+    validDeclaredRanges.some(range => satisfies(version, range, { includePrerelease: true }))
+  );
 }
 
 /**
@@ -191,11 +182,11 @@ export function classifyScope(
     return 'transitive';
   }
   const versions = collectResolvedVersions(packageKeys, raw.package);
-  const stillVulnerable = someVersionInVulnerableRange(versions, raw.vulnerableRange);
-  if (!stillVulnerable) {
+  const vulnerableVersions = collectVulnerableVersions(versions, raw.vulnerableRange);
+  if (vulnerableVersions.length === 0) {
     return 'direct';
   }
-  return anyDeclaredRangeAdmitsVulnerable(declaredRanges, raw.vulnerableRange)
+  return allVulnerableVersionsAdmittedByDeclarations(vulnerableVersions, declaredRanges)
     ? DIRECT_STALE_LOCKFILE
     : DIRECT_AND_TRANSITIVE;
 }
