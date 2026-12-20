@@ -43,13 +43,25 @@ export interface ReplayMeta {
   personalityName?: string;
 }
 
-/** Metadata attached by `prompt:replay rebuild` (absent on exact `save` samples). */
+/** Per-turn metadata attached by `prompt:replay rebuild` (absent on exact `save` samples). */
 export interface RebuildMeta {
   source: 'sample' | 'history';
   ref: string;
+  /** Main checkout HEAD SHA providing `@tzurot/*` workspace packages when `--ref` is used. */
+  workspacePackagesCommit?: string;
   realMessagesEnabled: boolean;
   embeddingsUsed: boolean;
   enrichments?: Record<string, unknown>;
+}
+
+/** File-level metadata attached by `prompt:replay rebuild` (absent on exact `save` samples). */
+export interface SampleRebuildMeta {
+  source: 'sample' | 'history';
+  ref: string;
+  /** Main checkout HEAD SHA providing `@tzurot/*` workspace packages when `--ref` is used. */
+  workspacePackagesCommit?: string;
+  skippedNoTriggerCount?: number;
+  droppedNonOwnerCount?: number;
 }
 
 /** The parts of a stored diagnostic payload the family reads. */
@@ -79,12 +91,13 @@ export interface SavedTurn {
   data: SavedTurnData;
 }
 
-/** The sample file written by `prompt:replay save`. */
+/** The sample file written by `prompt:replay save` or `prompt:replay rebuild`. */
 export interface SampleFile {
   savedAt: string;
   env: string;
   days: number;
   turns: SavedTurn[];
+  rebuildMeta?: SampleRebuildMeta;
 }
 
 /** One variant edit (see OPS_CLI_REFERENCE for the file format). */

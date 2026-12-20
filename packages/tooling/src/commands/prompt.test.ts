@@ -19,12 +19,18 @@ vi.mock('../prompt/prompt-replay/save.js', () => ({
   saveReplaySample: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock('../prompt/prompt-replay/rebuild.js', () => ({
-  rebuildReplaySample: vi.fn().mockResolvedValue({
-    outPath: 'reports/prompt-replay/rebuilt.json',
-    sourceRef: 'working-tree',
-  }),
-}));
+vi.mock('../prompt/prompt-replay/rebuild.js', async () => {
+  const actual = await vi.importActual<typeof import('../prompt/prompt-replay/rebuild.js')>(
+    '../prompt/prompt-replay/rebuild.js'
+  );
+  return {
+    assertLocalOrDevRebuildEnv: actual.assertLocalOrDevRebuildEnv,
+    rebuildReplaySample: vi.fn().mockResolvedValue({
+      outPath: 'reports/prompt-replay/rebuilt.json',
+      sourceRef: 'working-tree',
+    }),
+  };
+});
 
 vi.mock('../prompt/prompt-replay/runner.js', () => ({
   runReplay: vi.fn().mockResolvedValue(undefined),

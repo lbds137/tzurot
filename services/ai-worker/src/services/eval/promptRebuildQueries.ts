@@ -22,6 +22,16 @@ import type { VoiceEnrichmentDataSource } from './voiceArms.js';
 
 const MEMORY_LIMIT = 10;
 const MAX_CANDIDATE_FETCH = 500;
+/** Lower time-window bound (seconds before sample turn createdAt) when matching `--from-sample` triggers. */
+export const SAMPLE_TRIGGER_LOOKBACK_SECONDS = 300;
+
+export interface RebuildSystemSettings {
+  realMessagesEnabled: boolean;
+  headerSpoofNeutralizeEnabled: boolean;
+  rosterBlurbEnabled: boolean;
+  recentDaysDigestEnabled: boolean;
+  recentDaysDigestPersonalities: readonly string[];
+}
 
 export interface OwnerContext {
   internalUserId: string;
@@ -68,6 +78,7 @@ export interface RebuildQueryDeps {
     channelId: string;
     createdAt: Date;
     ownerPersonaIds: Set<string>;
+    personalityId?: string;
   }): Promise<HistoryDbRow | null>;
   fetchPriorWindow(opts: {
     channelId: string;
@@ -83,7 +94,7 @@ export interface RebuildQueryDeps {
     personalityId: string;
   }) => Promise<{ memories: MemoryDocument[]; facts: FactForPrompt[] }>;
   dataSource: VoiceEnrichmentDataSource;
-  getRealMessagesDefault: () => boolean;
+  getRebuildSettings: () => RebuildSystemSettings;
 }
 
 /**
@@ -233,13 +244,20 @@ async function fetchHistoryCandidatesFromDb(
   `;
 }
 
-async function fetchTriggerForSampleTurnFromDb(
+export async function fetchTriggerForSampleTurnFromDb(
   prisma: PrismaClient,
   params: Parameters<RebuildQueryDeps['fetchTriggerForSampleTurn']>[0]
 ): Promise<HistoryDbRow | null> {
   if (params.ownerPersonaIds.size === 0) {
     return null;
   }
+  const earliestCreatedAt = new Date(
+    params.createdAt.getTime() - SAMPLE_TRIGGER_LOOKBACK_SECONDS * 1000
+  );
+  const personalityFilter =
+    params.personalityId !== undefined
+      ? Prisma.sql`AND ch.personality_id = ${params.personalityId}::uuid`
+      : Prisma.empty;
   const rows = await prisma.$queryRaw<HistoryDbRow[]>`
     ${HISTORY_SELECT}
     WHERE ch.channel_id = ${params.channelId}
@@ -247,6 +265,8 @@ async function fetchTriggerForSampleTurnFromDb(
       AND ch.deleted_at IS NULL
       AND ch.persona_id IN (${joinUuidList(params.ownerPersonaIds)})
       AND ch.created_at <= ${params.createdAt}
+      AND ch.created_at >= ${earliestCreatedAt}
+      ${personalityFilter}
     ORDER BY ch.created_at DESC, ch.id DESC
     LIMIT 1
   `;
@@ -295,7 +315,13 @@ export async function createPrismaRebuildQueryDeps(
 
   return {
     dataSource,
-    getRealMessagesDefault: () => getSystemSetting('realMessagesEnabled') === true,
+    getRebuildSettings: () => ({
+      realMessagesEnabled: getSystemSetting('realMessagesEnabled') === true,
+      headerSpoofNeutralizeEnabled: getSystemSetting('headerSpoofNeutralizeEnabled') === true,
+      rosterBlurbEnabled: getSystemSetting('rosterBlurbEnabled') === true,
+      recentDaysDigestEnabled: getSystemSetting('recentDaysDigestEnabled') === true,
+      recentDaysDigestPersonalities: getSystemSetting('recentDaysDigestPersonalities'),
+    }),
     resolveOwner: ownerDiscordId => resolveOwnerFromDb(prisma, ownerDiscordId),
     fetchHistoryCandidates: params => fetchHistoryCandidatesFromDb(prisma, params),
     fetchTriggerForSampleTurn: params => fetchTriggerForSampleTurnFromDb(prisma, params),

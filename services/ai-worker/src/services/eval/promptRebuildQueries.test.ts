@@ -1,6 +1,9 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 
 import {
+  SAMPLE_TRIGGER_LOOKBACK_SECONDS,
+  fetchTriggerForSampleTurnFromDb,
   hasNonOwnerUserRow,
   toParticipantInfoMap,
   toStructuredHistoryEntry,
@@ -117,5 +120,98 @@ describe('toParticipantInfoMap', () => {
       content: 'Gardener',
       isActive: false,
     });
+  });
+});
+
+interface SqlLike {
+  strings: readonly string[];
+  values: readonly unknown[];
+}
+
+function isSqlLike(value: unknown): value is SqlLike {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'strings' in value &&
+    Array.isArray((value as SqlLike).strings) &&
+    'values' in value &&
+    Array.isArray((value as SqlLike).values)
+  );
+}
+
+function flattenTaggedSql(
+  strings: readonly string[],
+  values: readonly unknown[]
+): { sql: string; params: unknown[] } {
+  let sql = '';
+  const params: unknown[] = [];
+  for (let i = 0; i < strings.length; i += 1) {
+    sql += strings[i];
+    if (i < values.length) {
+      const value = values[i];
+      if (isSqlLike(value)) {
+        const nested = flattenTaggedSql(value.strings, value.values);
+        sql += nested.sql;
+        params.push(...nested.params);
+      } else {
+        params.push(value);
+        sql += `$${params.length}`;
+      }
+    }
+  }
+  return { sql, params };
+}
+
+describe('fetchTriggerForSampleTurnFromDb', () => {
+  it('bounds lookup to SAMPLE_TRIGGER_LOOKBACK_SECONDS before createdAt and filters by ch.personality_id = ...::uuid when personalityId is supplied', async () => {
+    const queryRaw = vi.fn().mockResolvedValue([]);
+    const prisma = { $queryRaw: queryRaw } as unknown as PrismaClient;
+    const createdAt = new Date('2026-07-16T10:00:00.000Z');
+    const expectedEarliest = new Date(createdAt.getTime() - SAMPLE_TRIGGER_LOOKBACK_SECONDS * 1000);
+
+    const result = await fetchTriggerForSampleTurnFromDb(prisma, {
+      channelId: 'chan-1',
+      createdAt,
+      ownerPersonaIds: new Set(['owner-p1']),
+      personalityId: 'pers-uuid-1',
+    });
+
+    expect(result).toBeNull();
+    expect(queryRaw).toHaveBeenCalledTimes(1);
+    const [strings, ...values] = queryRaw.mock.calls[0] as [readonly string[], ...unknown[]];
+    const { sql, params } = flattenTaggedSql(strings, values);
+
+    expect(sql).toContain('AND ch.created_at <=');
+    expect(sql).toContain('AND ch.created_at >=');
+    expect(sql).toMatch(/AND ch\.personality_id = \$\d+::uuid/);
+    expect(params).toContainEqual(expectedEarliest);
+    expect(params).toContain('pers-uuid-1');
+    expect(params).toContain(createdAt);
+  });
+
+  it('omits ch.personality_id filter when personalityId is undefined and short-circuits when ownerPersonaIds is empty', async () => {
+    const queryRaw = vi.fn().mockResolvedValue([]);
+    const prisma = { $queryRaw: queryRaw } as unknown as PrismaClient;
+
+    await fetchTriggerForSampleTurnFromDb(prisma, {
+      channelId: 'chan-1',
+      createdAt: new Date('2026-07-16T10:00:00.000Z'),
+      ownerPersonaIds: new Set(['owner-p1']),
+    });
+
+    const [strings, ...values] = queryRaw.mock.calls[0] as [readonly string[], ...unknown[]];
+    const { sql } = flattenTaggedSql(strings, values);
+    expect(sql).toContain('AND ch.created_at >=');
+    expect(sql).not.toContain('ch.personality_id =');
+
+    queryRaw.mockClear();
+    const empty = await fetchTriggerForSampleTurnFromDb(prisma, {
+      channelId: 'chan-1',
+      createdAt: new Date('2026-07-16T10:00:00.000Z'),
+      ownerPersonaIds: new Set(),
+      personalityId: 'pers-uuid-1',
+    });
+    expect(empty).toBeNull();
+    expect(queryRaw).not.toHaveBeenCalled();
   });
 });

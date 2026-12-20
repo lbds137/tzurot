@@ -61,6 +61,7 @@ export interface RebuildScriptArgs {
   skipEmbeddings: boolean;
   aiWorkerRoot?: string;
   sourceRef: string;
+  workspacePackagesCommit?: string;
 }
 
 export interface SampleTurnInput {
@@ -97,16 +98,26 @@ export interface SampleTurnInput {
   };
 }
 
+export interface SampleRebuildMetaShape {
+  source: 'sample' | 'history';
+  ref: string;
+  workspacePackagesCommit?: string;
+  skippedNoTriggerCount: number;
+  droppedNonOwnerCount: number;
+}
+
 export interface SampleFileShape {
   savedAt: string;
   env: string;
   days: number;
   turns: SampleTurnInput[];
+  rebuildMeta?: SampleRebuildMetaShape;
 }
 
 export interface RebuildExecutionSummary {
   rebuiltCount: number;
   skippedCount: number;
+  skippedNoTriggerCount: number;
   droppedNonOwnerCount: number;
   blurbsPopulatedCount: number;
   digestPopulatedCount: number;
@@ -134,92 +145,113 @@ function readNextValue(argv: string[], idx: number, flag: string): string {
   return next;
 }
 
+interface ParsedArgsDraft {
+  ownerDiscordId?: string;
+  outPath?: string;
+  envRaw: string;
+  fromSamplePath?: string;
+  days: number;
+  personalitySlugs?: string[];
+  limit?: number;
+  realMessages: RealMessagesArg;
+  omitEnrichments: boolean;
+  skipEmbeddings: boolean;
+  aiWorkerRoot?: string;
+  sourceRef: string;
+  workspacePackagesCommit?: string;
+}
+
+const VALUE_FLAG_SETTERS: Record<string, (draft: ParsedArgsDraft, value: string) => void> = {
+  '--owner': (draft, value) => {
+    draft.ownerDiscordId = value;
+  },
+  '--out': (draft, value) => {
+    draft.outPath = value;
+  },
+  '--env': (draft, value) => {
+    draft.envRaw = value;
+  },
+  '--from-sample': (draft, value) => {
+    draft.fromSamplePath = value;
+  },
+  '--days': (draft, value) => {
+    draft.days = parsePositiveInt(value, '--days');
+  },
+  '--personalities': (draft, value) => {
+    draft.personalitySlugs = value
+      .split(',')
+      .map(slug => slug.trim())
+      .filter(slug => slug.length > 0);
+  },
+  '--limit': (draft, value) => {
+    draft.limit = parsePositiveInt(value, '--limit');
+  },
+  '--real-messages': (draft, value) => {
+    if (value !== 'auto' && value !== 'true' && value !== 'false') {
+      throw new Error(`--real-messages must be auto | true | false, got: ${value}`);
+    }
+    draft.realMessages = value;
+  },
+  '--ai-worker-root': (draft, value) => {
+    draft.aiWorkerRoot = value;
+  },
+  '--source-ref': (draft, value) => {
+    draft.sourceRef = value;
+  },
+  '--workspace-packages-commit': (draft, value) => {
+    draft.workspacePackagesCommit = value;
+  },
+};
+
 export function parseRebuildScriptArgs(argv: string[]): RebuildScriptArgs {
-  let ownerDiscordId: string | undefined;
-  let outPath: string | undefined;
-  let envRaw = 'dev';
-  let fromSamplePath: string | undefined;
-  let days = DEFAULT_DAYS;
-  let personalitySlugs: string[] | undefined;
-  let limit: number | undefined;
-  let realMessages: RealMessagesArg = 'auto';
-  let omitEnrichments = false;
-  let skipEmbeddings = false;
-  let aiWorkerRoot: string | undefined;
-  let sourceRef = 'working-tree';
+  const draft: ParsedArgsDraft = {
+    envRaw: 'dev',
+    days: DEFAULT_DAYS,
+    realMessages: 'auto',
+    omitEnrichments: false,
+    skipEmbeddings: false,
+    sourceRef: 'working-tree',
+  };
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === '--owner') {
-      ownerDiscordId = readNextValue(argv, i, arg);
-      i += 1;
-    } else if (arg === '--out') {
-      outPath = readNextValue(argv, i, arg);
-      i += 1;
-    } else if (arg === '--env') {
-      envRaw = readNextValue(argv, i, arg);
-      i += 1;
-    } else if (arg === '--from-sample') {
-      fromSamplePath = readNextValue(argv, i, arg);
-      i += 1;
-    } else if (arg === '--days') {
-      days = parsePositiveInt(readNextValue(argv, i, arg), arg);
-      i += 1;
-    } else if (arg === '--personalities') {
-      const csv = readNextValue(argv, i, arg);
-      personalitySlugs = csv
-        .split(',')
-        .map(s => s.trim())
-        .filter(s => s.length > 0);
-      i += 1;
-    } else if (arg === '--limit') {
-      limit = parsePositiveInt(readNextValue(argv, i, arg), arg);
-      i += 1;
-    } else if (arg === '--real-messages') {
-      const mode = readNextValue(argv, i, arg);
-      if (mode !== 'auto' && mode !== 'true' && mode !== 'false') {
-        throw new Error(`--real-messages must be auto | true | false, got: ${mode}`);
-      }
-      realMessages = mode;
+    const valueSetter = VALUE_FLAG_SETTERS[arg];
+    if (valueSetter !== undefined) {
+      valueSetter(draft, readNextValue(argv, i, arg));
       i += 1;
     } else if (arg === '--omit-enrichments' || arg === '--no-enrichments') {
-      omitEnrichments = true;
+      draft.omitEnrichments = true;
     } else if (arg === '--skip-embeddings' || arg === '--no-embeddings') {
-      skipEmbeddings = true;
-    } else if (arg === '--ai-worker-root') {
-      aiWorkerRoot = readNextValue(argv, i, arg);
-      i += 1;
-    } else if (arg === '--source-ref') {
-      sourceRef = readNextValue(argv, i, arg);
-      i += 1;
+      draft.skipEmbeddings = true;
     } else {
       throw new Error(`Unknown flag: ${arg}`);
     }
   }
 
-  if (ownerDiscordId === undefined || ownerDiscordId.length === 0) {
+  if (draft.ownerDiscordId === undefined || draft.ownerDiscordId.length === 0) {
     throw new Error('--owner is required');
   }
-  if (outPath === undefined || outPath.length === 0) {
+  if (draft.outPath === undefined || draft.outPath.length === 0) {
     throw new Error('--out is required');
   }
-  if (envRaw !== 'local' && envRaw !== 'dev') {
-    throw new Error(`--env must be local | dev, got: ${envRaw}`);
+  if (draft.envRaw !== 'local' && draft.envRaw !== 'dev') {
+    throw new Error(`--env must be local | dev, got: ${draft.envRaw}`);
   }
 
   return {
-    ownerDiscordId,
-    outPath,
-    env: envRaw,
-    fromSamplePath,
-    days,
-    personalitySlugs,
-    limit,
-    realMessages,
-    omitEnrichments,
-    skipEmbeddings,
-    aiWorkerRoot,
-    sourceRef,
+    ownerDiscordId: draft.ownerDiscordId,
+    outPath: draft.outPath,
+    env: draft.envRaw,
+    fromSamplePath: draft.fromSamplePath,
+    days: draft.days,
+    personalitySlugs: draft.personalitySlugs,
+    limit: draft.limit,
+    realMessages: draft.realMessages,
+    omitEnrichments: draft.omitEnrichments,
+    skipEmbeddings: draft.skipEmbeddings,
+    aiWorkerRoot: draft.aiWorkerRoot,
+    sourceRef: draft.sourceRef,
+    workspacePackagesCommit: draft.workspacePackagesCommit,
   };
 }
 
@@ -246,15 +278,22 @@ async function buildSingleRebuiltTurn(
   const personaRows = await deps.fetchParticipantPersonas(personaIds);
   const participantPersonas = toParticipantInfoMap(personaRows, trigger.persona_id);
 
+  const settings = deps.getRebuildSettings();
+
   const enrichments = await fetchVoiceEnrichments({
     dataSource: deps.dataSource,
     historyEntries: rawHistory,
     personality,
+    personalitySlug: personality.slug,
     activePersonaId: trigger.persona_id,
     internalUserId: owner.internalUserId,
     now: turnDate,
-    includeCharacterBlurbs: !args.omitEnrichments,
-    includeRecentDaysDigest: !args.omitEnrichments,
+    omitEnrichments: args.omitEnrichments,
+    enrichmentGates: {
+      rosterBlurbEnabled: settings.rosterBlurbEnabled,
+      recentDaysDigestEnabled: settings.recentDaysDigestEnabled,
+      recentDaysDigestPersonalities: settings.recentDaysDigestPersonalities,
+    },
   });
 
   const builder = new modules.PromptBuilder();
@@ -293,7 +332,7 @@ async function buildSingleRebuiltTurn(
         ? false
         : inferRealMessagesMode(
             exactTurn?.data.assembledPrompt?.messages,
-            deps.getRealMessagesDefault()
+            settings.realMessagesEnabled
           );
 
   const rebuilt = rebuildTurnPrompt(
@@ -307,6 +346,7 @@ async function buildSingleRebuiltTurn(
       userMessage: trigger.content,
       createdAt: turnDate,
       realMessagesEnabled,
+      headerSpoofNeutralizeEnabled: settings.headerSpoofNeutralizeEnabled,
       enrichmentStatus: enrichments.status,
     },
     modules
@@ -347,6 +387,9 @@ async function buildSingleRebuiltTurn(
       rebuildMeta: {
         source: exactTurn !== undefined ? 'sample' : 'history',
         ref: args.sourceRef,
+        ...(args.workspacePackagesCommit !== undefined
+          ? { workspacePackagesCommit: args.workspacePackagesCommit }
+          : {}),
         realMessagesEnabled: rebuilt.realMessagesEnabled,
         embeddingsUsed: !args.skipEmbeddings && deps.retrieveContextMemory !== undefined,
         enrichments: rebuilt.enrichmentStatus,
@@ -361,6 +404,7 @@ interface CollectResult {
   turns: SampleTurnInput[];
   enrichmentStatuses: VoiceEnrichmentStatus[];
   skippedCount: number;
+  skippedNoTriggerCount: number;
   droppedNonOwnerCount: number;
 }
 
@@ -375,6 +419,8 @@ async function rebuildFromSample(
   const turns: SampleTurnInput[] = [];
   const enrichmentStatuses: VoiceEnrichmentStatus[] = [];
   let skippedCount = 0;
+  let skippedNoTriggerCount = 0;
+  let droppedNonOwnerCount = 0;
 
   for (const exactTurn of sourceTurns) {
     if (exactTurn.personalityId === null || exactTurn.channelId === null) {
@@ -385,14 +431,14 @@ async function rebuildFromSample(
       channelId: exactTurn.channelId,
       createdAt: new Date(exactTurn.createdAt),
       ownerPersonaIds: owner.ownerPersonaIds,
+      personalityId: exactTurn.personalityId,
     });
-    if (trigger === null || !owner.ownerPersonaIds.has(trigger.persona_id)) {
-      skippedCount += 1;
+    if (trigger === null) {
+      skippedNoTriggerCount += 1;
       continue;
     }
-    const personality = await deps.loadPersonality(exactTurn.personalityId);
-    if (personality === null) {
-      skippedCount += 1;
+    if (!owner.ownerPersonaIds.has(trigger.persona_id)) {
+      droppedNonOwnerCount += 1;
       continue;
     }
     const priorRows = await deps.fetchPriorWindow({
@@ -401,6 +447,15 @@ async function rebuildFromSample(
       beforeId: trigger.id,
       limit: PRIOR_WINDOW_LIMIT,
     });
+    if (hasNonOwnerUserRow(priorRows, owner.ownerPersonaIds)) {
+      droppedNonOwnerCount += 1;
+      continue;
+    }
+    const personality = await deps.loadPersonality(exactTurn.personalityId);
+    if (personality === null) {
+      skippedCount += 1;
+      continue;
+    }
     const built = await buildSingleRebuiltTurn({
       args,
       deps,
@@ -415,7 +470,13 @@ async function rebuildFromSample(
     enrichmentStatuses.push(built.enrichmentStatus);
   }
 
-  return { turns, enrichmentStatuses, skippedCount, droppedNonOwnerCount: 0 };
+  return {
+    turns,
+    enrichmentStatuses,
+    skippedCount,
+    skippedNoTriggerCount,
+    droppedNonOwnerCount,
+  };
 }
 
 async function rebuildFromHistory(
@@ -473,7 +534,13 @@ async function rebuildFromHistory(
     enrichmentStatuses.push(built.enrichmentStatus);
   }
 
-  return { turns, enrichmentStatuses, skippedCount, droppedNonOwnerCount };
+  return {
+    turns,
+    enrichmentStatuses,
+    skippedCount,
+    skippedNoTriggerCount: 0,
+    droppedNonOwnerCount,
+  };
 }
 
 export async function executeRebuildScript(
@@ -498,6 +565,15 @@ export async function executeRebuildScript(
     env: args.env,
     days: exactSample?.days ?? args.days,
     turns: collected.turns,
+    rebuildMeta: {
+      source: exactSample !== undefined ? 'sample' : 'history',
+      ref: args.sourceRef,
+      ...(args.workspacePackagesCommit !== undefined
+        ? { workspacePackagesCommit: args.workspacePackagesCommit }
+        : {}),
+      skippedNoTriggerCount: collected.skippedNoTriggerCount,
+      droppedNonOwnerCount: collected.droppedNonOwnerCount,
+    },
   };
 
   mkdirSync(dirname(args.outPath), { recursive: true, mode: 0o700 });
@@ -525,6 +601,7 @@ export async function executeRebuildScript(
   return {
     rebuiltCount: collected.turns.length,
     skippedCount: collected.skippedCount,
+    skippedNoTriggerCount: collected.skippedNoTriggerCount,
     droppedNonOwnerCount: collected.droppedNonOwnerCount,
     blurbsPopulatedCount,
     digestPopulatedCount,
@@ -540,10 +617,19 @@ export function formatRebuildConsoleSummary(summary: RebuildExecutionSummary): s
     `Newest rebuilt turn: ${summary.newestTurnAgeHours.toFixed(1)}h old · total token estimate ≈ ${summary.totalTokenEstimate}`,
     `Enrichments: characterBlurbs=${summary.blurbsPopulatedCount}/${summary.rebuiltCount} populated · recentDaysDigest=${summary.digestPopulatedCount}/${summary.rebuiltCount} populated`,
   ];
-  if (summary.skippedCount > 0 || summary.droppedNonOwnerCount > 0) {
-    lines.push(
-      `Filtered: skipped=${summary.skippedCount} · droppedNonOwnerWindows=${summary.droppedNonOwnerCount}`
-    );
+  if (
+    summary.skippedCount > 0 ||
+    summary.skippedNoTriggerCount > 0 ||
+    summary.droppedNonOwnerCount > 0
+  ) {
+    const parts = [
+      `skipped=${summary.skippedCount}`,
+      ...(summary.skippedNoTriggerCount > 0
+        ? [`skippedNoTrigger=${summary.skippedNoTriggerCount}`]
+        : []),
+      `droppedNonOwnerWindows=${summary.droppedNonOwnerCount}`,
+    ];
+    lines.push(`Filtered: ${parts.join(' · ')}`);
   }
   return lines;
 }

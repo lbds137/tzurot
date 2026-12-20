@@ -261,6 +261,16 @@ describe('rebuildReplaySample', () => {
     execFileSync('git', ['init'], { cwd: repoDir, env: gitEnv, stdio: 'pipe' });
     execFileSync('git', ['add', '.'], { cwd: repoDir, env: gitEnv, stdio: 'pipe' });
     execFileSync('git', ['commit', '-m', 'init'], { cwd: repoDir, env: gitEnv, stdio: 'pipe' });
+    const firstSha = execFileSync('git', ['rev-parse', 'HEAD'], {
+      cwd: repoDir,
+      encoding: 'utf-8',
+    }).trim();
+    writeFileSync(
+      join(repoDir, 'services', 'ai-worker', 'src', 'stub.ts'),
+      'export const x = 2;\n'
+    );
+    execFileSync('git', ['add', '.'], { cwd: repoDir, env: gitEnv, stdio: 'pipe' });
+    execFileSync('git', ['commit', '-m', 'second'], { cwd: repoDir, env: gitEnv, stdio: 'pipe' });
     const headSha = execFileSync('git', ['rev-parse', 'HEAD'], {
       cwd: repoDir,
       encoding: 'utf-8',
@@ -270,8 +280,11 @@ describe('rebuildReplaySample', () => {
     const okSpawn = vi.fn<SpawnRebuildScriptFn>(async (_script, args) => {
       const rootIdx = args.indexOf('--ai-worker-root');
       const refIdx = args.indexOf('--source-ref');
+      const wsPkgIdx = args.indexOf('--workspace-packages-commit');
       observedAiWorkerRoot = args[rootIdx + 1];
-      expect(args[refIdx + 1]).toBe(headSha);
+      expect(args[refIdx + 1]).toBe(firstSha);
+      expect(wsPkgIdx).toBeGreaterThan(-1);
+      expect(args[wsPkgIdx + 1]).toBe(headSha);
       const wtDir = join(observedAiWorkerRoot, '..', '..');
       expect(lstatSync(join(wtDir, 'node_modules')).isSymbolicLink()).toBe(true);
       expect(lstatSync(join(wtDir, 'services', 'ai-worker', 'node_modules')).isSymbolicLink()).toBe(
@@ -285,14 +298,14 @@ describe('rebuildReplaySample', () => {
     const okResult = await rebuildReplaySample({
       env: 'local',
       ownerDiscordId: OWNER,
-      ref: 'HEAD',
+      ref: 'HEAD~1',
       outPath: 'reports/prompt-replay/ref-ok.json',
       outRoot: workDir,
       repoRoot: repoDir,
       resolveDbUrl: () => 'postgres://localhost/test',
       spawnScript: okSpawn,
     });
-    expect(okResult.sourceRef).toBe(headSha);
+    expect(okResult.sourceRef).toBe(firstSha);
     expect(existsSync(observedAiWorkerRoot)).toBe(false);
 
     // Confirm worktree is ALSO removed when the child script fails.
