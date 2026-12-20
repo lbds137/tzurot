@@ -225,10 +225,11 @@ echo "== .env"
 if git check-ignore -q .env; then
   # DATABASE_URL and REDIS_URL are pinned in .env too, so the tooling resolves the VM's values whichever
   # of the process env or .env it reads first (not verified which wins).
+  # REDIS_IP_FAMILY=4 is exported via $envf only (not appended to .env) so .env stays in active-key
+  # lockstep with .env.example for `pnpm ops guard:env-example`.
   if { printf '%s\n' "$envmarker"; cat .env.example; } > .env \
     && sed -i -E 's/^(BOT_OWNER_ID|DISCORD_CLIENT_ID|GUILD_ID)=.*/\1=100000000000000000/' .env \
     && sed -i -E "s|^DATABASE_URL=.*|DATABASE_URL=$db_url|; s|^REDIS_URL=.*|REDIS_URL=redis://localhost:6379|" .env; then
-    grep -q '^REDIS_IP_FAMILY=' .env || echo 'REDIS_IP_FAMILY=4' >> .env
     echo ".env ok"
   else
     echo "install FAILED: .env"
