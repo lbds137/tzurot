@@ -33,7 +33,7 @@ describe('generateCoverageTopology', () => {
     expect(routeSurfaces.every(s => s.consumer === 'api-gateway')).toBe(true);
   });
 
-  it('enumerates the seven payload-bearing BullMQ jobs (bullmq-contract)', () => {
+  it('enumerates the eight payload-bearing BullMQ jobs (bullmq-contract)', () => {
     const jobSurfaces = topology.surfaces.filter(s => s.kind === 'bullmq-job');
     // Build expected ids from the enum so a JobType value rename is caught.
     const expected = [
@@ -44,10 +44,18 @@ describe('generateCoverageTopology', () => {
       `api-gateway:bot-client:${JobType.RetentionNotifyDm}`,
       `api-gateway:bot-client:${JobType.CatalogDriftAlert}`,
       `api-gateway:ai-worker:${JobType.TtsRegenerate}`,
+      `ai-worker:bot-client:${JobType.OwnerAlert}`,
     ].sort();
     expect(jobSurfaces.map(s => s.id).sort()).toEqual(expected);
     expect(jobSurfaces.every(s => s.mechanism === 'bullmq-contract')).toBe(true);
-    expect(jobSurfaces.every(s => s.producer === 'api-gateway')).toBe(true);
+    // ai-worker produces the owner alert; every other job is api-gateway-produced.
+    expect(
+      jobSurfaces
+        .filter(s => s.producer === 'api-gateway')
+        .map(s => s.id)
+        .sort()
+    ).toEqual(expected.filter(id => !id.includes(JobType.OwnerAlert)));
+    expect(jobSurfaces.find(s => s.id.includes(JobType.OwnerAlert))?.producer).toBe('ai-worker');
     expect(jobSurfaces.find(s => s.id.includes(JobType.ReleaseBroadcastDm))?.consumer).toBe(
       'bot-client'
     );
@@ -115,6 +123,7 @@ describe('generateCoverageTopology', () => {
           'releaseBroadcastDmJobDataSchema.safeParse(x);\n' +
           'retentionNotifyDmJobDataSchema.safeParse(x);\n' +
           'catalogDriftAlertJobDataSchema.safeParse(x);\n' +
+          'ownerAlertJobDataSchema.safeParse(x);\n' +
           'ttsRegenerateJobDataSchema.safeParse(x);\n'
       );
       mkdirSync(dirname(producerPath), { recursive: true });
@@ -150,6 +159,18 @@ describe('generateCoverageTopology', () => {
         "import { CatalogDriftChecker } from './CatalogDriftChecker.js';\nnew CatalogDriftChecker();\n"
       );
 
+      // The owner-alert surface keys off ITS OWN producer test (ai-worker's real publisher).
+      const ownerAlertProducerPath = join(
+        tmpRoot,
+        'services/ai-worker/src/jobs/OwnerAlertContract.producer.test.ts'
+      );
+      mkdirSync(dirname(ownerAlertProducerPath), { recursive: true });
+      writeFileSync(
+        ownerAlertProducerPath,
+        "import { createOwnerAlertPublisher } from './ownerAlertPublisher.js';\n" +
+          'createOwnerAlertPublisher();\n'
+      );
+
       // The tts-regenerate surface keys off ITS OWN producer test (the real route).
       const ttsProducerPath = join(
         tmpRoot,
@@ -173,9 +194,10 @@ describe('generateCoverageTopology', () => {
         );
       expect(jobChainSurfaces(tmpRoot).every(s => surfaceGap(s).length === 1)).toBe(true);
       // The broadcast surface (own real producer) stays covered throughout.
-      expect(bullmqJobs(tmpRoot).find(s => s.consumer === 'bot-client')?.actualTiers).toHaveLength(
-        1
-      );
+      expect(
+        bullmqJobs(tmpRoot).find(s => s.schemaRef === 'releaseBroadcastDmJobDataSchema')
+          ?.actualTiers
+      ).toHaveLength(1);
 
       // The tts-regenerate surface gaps on its OWN circular producer (schema import,
       // no real route) even while the job-chain producer is real.
@@ -189,6 +211,20 @@ describe('generateCoverageTopology', () => {
       writeFileSync(
         ttsProducerPath,
         "import { handleTtsRegenerate } from './ttsRegenerate.js';\nhandleTtsRegenerate();\n"
+      );
+
+      // The owner-alert surface likewise gaps on its OWN circular producer.
+      const ownerAlertSurface = (root: string) =>
+        bullmqJobs(root).find(s => s.schemaRef === 'ownerAlertJobDataSchema');
+      expect(ownerAlertSurface(tmpRoot)?.actualTiers).toHaveLength(1);
+      clearFileImportCache();
+      writeFileSync(ownerAlertProducerPath, "import { x } from './somethingElse.js';\n");
+      expect(ownerAlertSurface(tmpRoot)?.actualTiers).toHaveLength(0);
+      clearFileImportCache();
+      writeFileSync(
+        ownerAlertProducerPath,
+        "import { createOwnerAlertPublisher } from './ownerAlertPublisher.js';\n" +
+          'createOwnerAlertPublisher();\n'
       );
 
       // Contrast: import the real producer → the jobs are now covered. (Clear the

@@ -103,7 +103,14 @@ const MECHANISM_TIER: Record<CoverageSurfaceMechanism, TestTier> = {
 // Repeated consumer/producer service name (sonarjs no-duplicate-string).
 const BOT_CLIENT = 'bot-client';
 
-const JOB_SCHEMA_BY_TYPE: Record<JobType, { schemaRef: string; consumer: string } | null> = {
+interface JobSchemaEntry {
+  schemaRef: string;
+  consumer: string;
+  /** Producing service; absent means api-gateway (every job but the owner alert). */
+  producer?: string;
+}
+
+const JOB_SCHEMA_BY_TYPE: Record<JobType, JobSchemaEntry | null> = {
   [JobType.AudioTranscription]: {
     schemaRef: 'audioTranscriptionJobDataSchema',
     consumer: 'ai-worker',
@@ -145,6 +152,13 @@ const JOB_SCHEMA_BY_TYPE: Record<JobType, { schemaRef: string; consumer: string 
     schemaRef: 'catalogDriftAlertJobDataSchema',
     consumer: BOT_CLIENT,
   },
+  // Cross-service in the other direction: ai-worker's scheduled sweep produces
+  // the generic owner alert, bot-client's owner-alert worker consumes it.
+  [JobType.OwnerAlert]: {
+    schemaRef: 'ownerAlertJobDataSchema',
+    consumer: BOT_CLIENT,
+    producer: 'ai-worker',
+  },
   // Cross-service: api-gateway's tts-regenerate route produces the synthesis
   // job (text resolved server-side from the owner-scoped history row);
   // ai-worker's TtsRegenerateJob consumes it and stores the audio in Redis —
@@ -157,12 +171,19 @@ const JOB_SCHEMA_BY_TYPE: Record<JobType, { schemaRef: string; consumer: string 
 };
 
 /** The payload-bearing subset (non-null entries) — one BullMQ-contract surface each. */
-const JOB_PAYLOAD_SCHEMAS: readonly { jobType: JobType; schemaRef: string; consumer: string }[] =
-  Object.entries(JOB_SCHEMA_BY_TYPE)
-    .filter(
-      (entry): entry is [JobType, { schemaRef: string; consumer: string }] => entry[1] !== null
-    )
-    .map(([jobType, { schemaRef, consumer }]) => ({ jobType, schemaRef, consumer }));
+const JOB_PAYLOAD_SCHEMAS: readonly {
+  jobType: JobType;
+  schemaRef: string;
+  consumer: string;
+  producer: string;
+}[] = Object.entries(JOB_SCHEMA_BY_TYPE)
+  .filter((entry): entry is [JobType, JobSchemaEntry] => entry[1] !== null)
+  .map(([jobType, { schemaRef, consumer, producer = 'api-gateway' }]) => ({
+    jobType,
+    schemaRef,
+    consumer,
+    producer,
+  }));
 
 /**
  * Route ids exempt from the cross-service contract requirement (not real
@@ -188,6 +209,7 @@ const RETENTION_NOTIFY_PRODUCER_TEST =
   'services/api-gateway/src/services/retention/RetentionNotifyContract.producer.test.ts';
 const CATALOG_DRIFT_PRODUCER_TEST =
   'services/api-gateway/src/services/CatalogDriftContract.producer.test.ts';
+const OWNER_ALERT_PRODUCER_TEST = 'services/ai-worker/src/jobs/OwnerAlertContract.producer.test.ts';
 const TTS_REGENERATE_PRODUCER_TEST =
   'services/api-gateway/src/routes/user/TtsRegenerateContract.producer.test.ts';
 const BULLMQ_CONTRACT_DIR = 'tests/e2e/contracts';
@@ -270,6 +292,12 @@ const REAL_IMPORTS = {
     symbol: 'CatalogDriftChecker',
     from: '/CatalogDriftChecker.',
   },
+  /** The owner alert is produced by ai-worker's publisher, not api-gateway. */
+  ownerAlertProducer: {
+    file: OWNER_ALERT_PRODUCER_TEST,
+    symbol: 'createOwnerAlertPublisher',
+    from: '/ownerAlertPublisher.',
+  },
   /**
    * The tts-regenerate job is enqueued by its own route handler (not the
    * job-chain orchestrator), so its surface keys off a producer test that runs
@@ -307,6 +335,8 @@ interface MechanismPresence {
   retentionNotifyProducerImportsReal: boolean;
   /** The catalog-drift producer test imports the real `CatalogDriftChecker`. */
   catalogDriftProducerImportsReal: boolean;
+  /** The owner-alert producer test imports the real `createOwnerAlertPublisher`. */
+  ownerAlertProducerImportsReal: boolean;
   /** The tts-regenerate producer test imports the real `handleTtsRegenerate` route. */
   ttsRegenerateProducerImportsReal: boolean;
   /** The voice-engine consumer test imports the real response Zod schemas (TS half; Python half is CI-enforced). */
@@ -344,6 +374,7 @@ function buildMechanismPresence(projectRoot: string): MechanismPresence {
     broadcastProducerImportsReal: imports(REAL_IMPORTS.broadcastProducer),
     retentionNotifyProducerImportsReal: imports(REAL_IMPORTS.retentionNotifyProducer),
     catalogDriftProducerImportsReal: imports(REAL_IMPORTS.catalogDriftProducer),
+    ownerAlertProducerImportsReal: imports(REAL_IMPORTS.ownerAlertProducer),
     ttsRegenerateProducerImportsReal: imports(REAL_IMPORTS.ttsRegenerateProducer),
     voiceEngineImportsReal: imports(REAL_IMPORTS.voiceEngineConsumer),
     bullmqSchemas,
@@ -351,6 +382,26 @@ function buildMechanismPresence(projectRoot: string): MechanismPresence {
 }
 
 type SurfaceSeed = Omit<CoverageSurface, 'requiredTiers' | 'actualTiers'>;
+
+/**
+ * Which producer-import presence flag gates each BullMQ payload schema's
+ * coverage. A schema absent here falls back to `bullmqProducerImportsReal`
+ * (the api-gateway job-chain producer test).
+ */
+const BULLMQ_PRODUCER_PRESENCE_KEY: Record<
+  string,
+  | 'broadcastProducerImportsReal'
+  | 'retentionNotifyProducerImportsReal'
+  | 'catalogDriftProducerImportsReal'
+  | 'ownerAlertProducerImportsReal'
+  | 'ttsRegenerateProducerImportsReal'
+> = {
+  releaseBroadcastDmJobDataSchema: 'broadcastProducerImportsReal',
+  retentionNotifyDmJobDataSchema: 'retentionNotifyProducerImportsReal',
+  catalogDriftAlertJobDataSchema: 'catalogDriftProducerImportsReal',
+  ownerAlertJobDataSchema: 'ownerAlertProducerImportsReal',
+  ttsRegenerateJobDataSchema: 'ttsRegenerateProducerImportsReal',
+};
 
 /**
  * Whether each mechanism's coverage is present for a given surface. Keyed by
@@ -366,15 +417,7 @@ const MECHANISM_PRESENT: Record<
   'golden-fixture': (_seed, presence) => presence.envelopeImportsReal,
   'bullmq-contract': (seed, presence) =>
     presence.bullmqSchemas.has(seed.schemaRef) &&
-    (seed.schemaRef === 'releaseBroadcastDmJobDataSchema'
-      ? presence.broadcastProducerImportsReal
-      : seed.schemaRef === 'retentionNotifyDmJobDataSchema'
-        ? presence.retentionNotifyProducerImportsReal
-        : seed.schemaRef === 'catalogDriftAlertJobDataSchema'
-          ? presence.catalogDriftProducerImportsReal
-          : seed.schemaRef === 'ttsRegenerateJobDataSchema'
-            ? presence.ttsRegenerateProducerImportsReal
-            : presence.bullmqProducerImportsReal),
+    presence[BULLMQ_PRODUCER_PRESENCE_KEY[seed.schemaRef] ?? 'bullmqProducerImportsReal'],
   'voice-engine-contract': (_seed, presence) => presence.voiceEngineImportsReal,
 };
 
@@ -418,15 +461,16 @@ export function generateCoverageTopology(projectRoot: string = defaultRootDir())
     );
   }
 
-  // BullMQ jobs — api-gateway produces, ai-worker consumes; the payload schema is
-  // the contract, covered by the BullMQ producer/consumer contract tests.
-  for (const { jobType, schemaRef, consumer } of JOB_PAYLOAD_SCHEMAS) {
+  // BullMQ jobs — api-gateway produces by default (ai-worker for the owner alert);
+  // the payload schema is the contract, covered by the BullMQ producer/consumer
+  // contract tests.
+  for (const { jobType, schemaRef, consumer, producer } of JOB_PAYLOAD_SCHEMAS) {
     surfaces.push(
       buildSurface(
         {
-          id: `api-gateway:${consumer}:${jobType}`,
+          id: `${producer}:${consumer}:${jobType}`,
           kind: 'bullmq-job',
-          producer: 'api-gateway',
+          producer,
           consumer,
           schemaRef,
           mechanism: 'bullmq-contract',

@@ -123,9 +123,12 @@ function buildDeps(): {
     pendingMemoryProcessor: {
       processPendingMemories,
       getStats,
+      deleteExpired: vi.fn().mockResolvedValue(0),
+      getStuckStats: vi.fn().mockResolvedValue({ stuckCount: 0, oldestStuckCreatedAt: null }),
     } as unknown as PendingMemoryProcessor,
     prisma: {} as PrismaClient,
     nullVectorReembedder: { sweep } as unknown as NullVectorReembedder,
+    ownerAlerts: { publish: vi.fn().mockResolvedValue(true) },
   };
   return { deps, processPendingMemories, getStats, sweep };
 }
@@ -221,7 +224,7 @@ describe('scheduledJobDispatch', () => {
     }
   );
 
-  it('pending-memories handler calls processPendingMemories + getStats and merges the result', async () => {
+  it('pending-memories handler runs the sweep (delete, retry, backlog, stuck) and merges the result', async () => {
     const built = buildDeps();
     built.processPendingMemories.mockResolvedValue({ processed: 3, succeeded: 2 });
     built.getStats.mockResolvedValue({ total: 5 });
@@ -231,7 +234,13 @@ describe('scheduledJobDispatch', () => {
 
     expect(built.processPendingMemories).toHaveBeenCalledTimes(1);
     expect(built.getStats).toHaveBeenCalledTimes(1);
-    expect(result).toEqual({ processed: 3, succeeded: 2, backlog: { total: 5 } });
+    expect(result).toEqual({
+      processed: 3,
+      succeeded: 2,
+      backlog: { total: 5 },
+      deleted: 0,
+      stuckCount: 0,
+    });
     for (const mock of Object.values(ALL_SWEEP_MOCKS)) {
       expect(mock).not.toHaveBeenCalled();
     }

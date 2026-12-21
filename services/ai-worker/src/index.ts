@@ -15,6 +15,7 @@ import { LocalEmbeddingService } from '@tzurot/embeddings';
 import { AIJobProcessor } from './jobs/AIJobProcessor.js';
 import { PendingMemoryProcessor } from './jobs/PendingMemoryProcessor.js';
 import { NullVectorReembedder } from './jobs/NullVectorReembedder.js';
+import type { OwnerAlertPublisher } from './jobs/ownerAlertPublisher.js';
 import { setupBackgroundQueues, disposeBackgroundQueues } from './jobs/backgroundQueues.js';
 import type { ArchiveSummaryTrigger } from './services/archiveSummary/ArchiveSummaryTrigger.js';
 import { REPEATABLE_JOB_SCHEDULE, registerRepeatableJobs } from './jobs/scheduledJobSchedule.js';
@@ -218,7 +219,8 @@ function createMainWorker(jobProcessor: AIJobProcessor): Worker {
 async function setupScheduledJobs(
   pendingMemoryProcessor: PendingMemoryProcessor,
   prisma: PrismaClient,
-  nullVectorReembedder: NullVectorReembedder
+  nullVectorReembedder: NullVectorReembedder,
+  ownerAlerts: OwnerAlertPublisher
 ): Promise<ScheduledJobsResult> {
   const scheduledQueue = new Queue(SCHEDULED_QUEUE_NAME, { connection: config.redis });
 
@@ -226,6 +228,7 @@ async function setupScheduledJobs(
     pendingMemoryProcessor,
     prisma,
     nullVectorReembedder,
+    ownerAlerts,
   });
 
   const scheduledWorker = new Worker(
@@ -382,7 +385,8 @@ async function main(): Promise<void> {
   const { scheduledQueue, scheduledWorker } = await setupScheduledJobs(
     pendingMemoryProcessor,
     prisma,
-    nullVectorReembedder
+    nullVectorReembedder,
+    backgroundQueues.ownerAlerts.publisher
   );
 
   // Start health server if enabled

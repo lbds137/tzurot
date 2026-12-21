@@ -25,6 +25,7 @@ import {
   releaseBroadcastDmJobDataSchema,
   retentionNotifyDmJobDataSchema,
   catalogDriftAlertJobDataSchema,
+  ownerAlertJobDataSchema,
   archiveSummaryJobDataSchema,
   ttsRegenerateJobDataSchema,
 } from '@tzurot/common-types/types/jobs';
@@ -53,6 +54,7 @@ const SCHEMA_MAP: Record<JobType, ZodSchema> = {
   [JobType.ReleaseBroadcastDm]: releaseBroadcastDmJobDataSchema,
   [JobType.RetentionNotifyDm]: retentionNotifyDmJobDataSchema,
   [JobType.CatalogDriftAlert]: catalogDriftAlertJobDataSchema,
+  [JobType.OwnerAlert]: ownerAlertJobDataSchema,
   // ai-worker enqueues archive-summary jobs directly (ArchiveSummaryTrigger),
   // not through this api-gateway helper — registered here anyway because the
   // map is typed Record<JobType, ZodSchema>, so every job type needs an entry.

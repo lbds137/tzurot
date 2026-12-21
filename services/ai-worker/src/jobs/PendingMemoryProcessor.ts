@@ -9,6 +9,12 @@ import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { type PgvectorMemoryAdapter } from '../services/PgvectorMemoryAdapter.js';
 import { MemoryMetadataSchema } from '../services/PgvectorTypes.js';
+import {
+  PENDING_MEMORY_RETRY,
+  buildExpiredWhere,
+  buildRetryEligibleWhere,
+  buildStuckWhere,
+} from './pendingMemoryRetry.js';
 
 const logger = createLogger('PendingMemoryProcessor');
 
@@ -26,20 +32,26 @@ interface PendingMemoryRecord {
   attempts: number;
 }
 
-const MAX_ATTEMPTS = 3;
+export interface PendingMemoryProcessorOptions {
+  /** Clock used for every retry/expiry window; defaults to the wall clock */
+  now?: () => Date;
+}
 
 export class PendingMemoryProcessor {
   private memoryAdapter: PgvectorMemoryAdapter | undefined;
+  private readonly now: () => Date;
 
   constructor(
     private prisma: PrismaClient,
-    memoryAdapter: PgvectorMemoryAdapter | undefined
+    memoryAdapter: PgvectorMemoryAdapter | undefined,
+    options: PendingMemoryProcessorOptions = {}
   ) {
     this.memoryAdapter = memoryAdapter;
+    this.now = options.now ?? (() => new Date());
   }
 
   /**
-   * Process all pending memories that haven't exceeded retry limit
+   * Process pending memories that are inside the retry window and due for an attempt
    */
   async processPendingMemories(): Promise<ProcessingStats> {
     const adapter = this.memoryAdapter;
@@ -74,9 +86,9 @@ export class PendingMemoryProcessor {
 
   private async fetchPendingMemories(): Promise<PendingMemoryRecord[]> {
     return this.prisma.pendingMemory.findMany({
-      where: { attempts: { lt: MAX_ATTEMPTS } },
+      where: buildRetryEligibleWhere(this.now()),
       orderBy: { createdAt: 'asc' },
-      take: 100,
+      take: PENDING_MEMORY_RETRY.FETCH_BATCH,
     });
   }
 
@@ -109,17 +121,17 @@ export class PendingMemoryProcessor {
 
   private async handleInvalidMetadata(
     pending: PendingMemoryRecord,
-    error: { message: string; flatten: () => unknown }
+    error: { message: string; issues: readonly unknown[] }
   ): Promise<void> {
     logger.error(
-      { pendingId: pending.id, validationError: error.flatten(), invalidData: pending.metadata },
+      { pendingId: pending.id, issueCount: error.issues.length },
       'Metadata validation failed, skipping record'
     );
     await this.prisma.pendingMemory.update({
       where: { id: pending.id },
       data: {
-        attempts: 999,
-        lastAttemptAt: new Date(),
+        attempts: PENDING_MEMORY_RETRY.INVALID_METADATA_ATTEMPTS,
+        lastAttemptAt: this.now(),
         error: `Invalid metadata: ${error.message}`,
       },
     });
@@ -127,27 +139,74 @@ export class PendingMemoryProcessor {
 
   private async handleStorageFailure(pending: PendingMemoryRecord, error: unknown): Promise<void> {
     const newAttempts = pending.attempts + 1;
-    const shouldGiveUp = newAttempts >= MAX_ATTEMPTS;
 
     await this.prisma.pendingMemory.update({
       where: { id: pending.id },
       data: {
         attempts: newAttempts,
-        lastAttemptAt: new Date(),
+        lastAttemptAt: this.now(),
         error: error instanceof Error ? error.message : String(error),
       },
     });
 
-    if (shouldGiveUp) {
-      logger.error(
-        { err: error, pendingId: pending.id, attempts: newAttempts },
-        'Gave up on pending memory after max attempts'
+    if (newAttempts === PENDING_MEMORY_RETRY.FAST_ATTEMPTS) {
+      logger.info(
+        { pendingId: pending.id, attempts: newAttempts },
+        'Pending memory moved to slow retry'
       );
     } else {
       logger.warn(
-        { err: error, pendingId: pending.id, attempts: newAttempts },
+        {
+          pendingId: pending.id,
+          attempts: newAttempts,
+          errorName: error instanceof Error ? error.name : typeof error,
+        },
         'Failed to store pending memory, will retry'
       );
+    }
+  }
+
+  /**
+   * Delete rows past the deletion age so conversation text does not outlive its
+   * retention window. Independent of the memory adapter.
+   */
+  async deleteExpired(): Promise<number> {
+    try {
+      const expired = await this.prisma.pendingMemory.findMany({
+        where: buildExpiredWhere(this.now()),
+        select: { id: true },
+        orderBy: { createdAt: 'asc' },
+        take: PENDING_MEMORY_RETRY.DELETE_BATCH,
+      });
+      if (expired.length === 0) {
+        return 0;
+      }
+      const result = await this.prisma.pendingMemory.deleteMany({
+        where: { id: { in: expired.map(row => row.id) } },
+      });
+      logger.info({ count: result.count }, 'Deleted expired pending memories');
+      return result.count;
+    } catch (error) {
+      logger.error({ err: error }, 'Failed to delete expired pending memories');
+      return 0;
+    }
+  }
+
+  /**
+   * Count rows that will not be retried again (invalid metadata, or past the
+   * retry window) and the creation time of the oldest.
+   */
+  async getStuckStats(): Promise<{ stuckCount: number; oldestStuckCreatedAt: Date | null }> {
+    try {
+      const where = buildStuckWhere(this.now());
+      const [stuckCount, oldest] = await Promise.all([
+        this.prisma.pendingMemory.count({ where }),
+        this.prisma.pendingMemory.aggregate({ where, _min: { createdAt: true } }),
+      ]);
+      return { stuckCount, oldestStuckCreatedAt: oldest._min.createdAt };
+    } catch (error) {
+      logger.error({ err: error }, 'Failed to get stuck stats');
+      return { stuckCount: 0, oldestStuckCreatedAt: null };
     }
   }
 

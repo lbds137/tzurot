@@ -773,6 +773,29 @@ export const catalogDriftAlertJobDataSchema = baseJobDataSchema.extend({
 export type CatalogDriftEntry = z.infer<typeof catalogDriftEntrySchema>;
 
 /**
+ * Job data for one generic owner-channel alert (ai-worker produces it;
+ * bot-client's owner-alert worker renders it as one embed). Dedup lives in a
+ * Redis sentinel keyed by `alertKey`, not in the payload. Callers must keep
+ * row content (conversation text, metadata) out of every string field.
+ */
+export const ownerAlertJobDataSchema = baseJobDataSchema.extend({
+  jobType: z.literal(JobType.OwnerAlert),
+  /** Stable key naming the alert condition (dedup + log correlation). */
+  alertKey: z.string().min(1).max(100),
+  /** Embed title (Discord caps at 256; the consumer clamps further). */
+  title: z.string().min(1).max(200),
+  /** Embed description. */
+  description: z.string().min(1).max(1500),
+  /** Optional embed fields. */
+  fields: z
+    .array(z.object({ name: z.string().min(1).max(100), value: z.string().min(1).max(500) }))
+    .max(10)
+    .default([]),
+});
+
+export type OwnerAlertJobData = z.infer<typeof ownerAlertJobDataSchema>;
+
+/**
  * Union schema for all job data types
  * Used for generic job validation
  */
@@ -784,6 +807,7 @@ export const anyJobDataSchema = z.discriminatedUnion('jobType', [
   releaseBroadcastDmJobDataSchema,
   retentionNotifyDmJobDataSchema,
   catalogDriftAlertJobDataSchema,
+  ownerAlertJobDataSchema,
   archiveSummaryJobDataSchema,
   ttsRegenerateJobDataSchema,
 ]);
