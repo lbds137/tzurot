@@ -1259,7 +1259,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/GuildMemberInfoReporter.ts | user | 2 |
 | services/bot-client/src/services/JobFailureListener.ts | id | 1 |
 | services/bot-client/src/services/JobTracker.ts | delete | 2 |
-| services/bot-client/src/services/JobTracker.ts | id | 3 |
+| services/bot-client/src/services/JobTracker.ts | id | 4 |
 | services/bot-client/src/services/JobTracker.ts | send | 1 |
 | services/bot-client/src/services/MentionResolver.ts | cache | 2 |
 | services/bot-client/src/services/MentionResolver.ts | channels | 1 |
@@ -1280,7 +1280,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/MessageContextBuilder.ts | type | 1 |
 | services/bot-client/src/services/MessageContextBuilder.ts | user | 1 |
 | services/bot-client/src/services/MessageContextBuilder.ts | username | 4 |
-| services/bot-client/src/services/MultiTagCoordinator.ts | id | 6 |
+| services/bot-client/src/services/MultiTagCoordinator.ts | id | 7 |
 | services/bot-client/src/services/MultiTagRecovery.ts | client | 1 |
 | services/bot-client/src/services/MultiTagRecovery.ts | fetch | 1 |
 | services/bot-client/src/services/MultiTagRecovery.ts | id | 2 |
@@ -1294,7 +1294,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/PersonalityMessageHandler.ts | channel | 1 |
 | services/bot-client/src/services/PersonalityMessageHandler.ts | client | 1 |
 | services/bot-client/src/services/PersonalityMessageHandler.ts | guildId | 1 |
-| services/bot-client/src/services/PersonalityMessageHandler.ts | id | 5 |
+| services/bot-client/src/services/PersonalityMessageHandler.ts | id | 6 |
 | services/bot-client/src/services/PersonalityMessageHandler.ts | user | 1 |
 | services/bot-client/src/services/ReleaseFlagNagScheduler.ts | setDescription | 1 |
 | services/bot-client/src/services/ReleaseFlagNagScheduler.ts | setTimestamp | 1 |
@@ -1381,7 +1381,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/character/PersonalityChatManager.ts | channel | 5 |
 | services/bot-client/src/services/character/PersonalityChatManager.ts | client | 2 |
 | services/bot-client/src/services/character/PersonalityChatManager.ts | guildId | 1 |
-| services/bot-client/src/services/character/PersonalityChatManager.ts | id | 11 |
+| services/bot-client/src/services/character/PersonalityChatManager.ts | id | 12 |
 | services/bot-client/src/services/character/PersonalityChatManager.ts | type | 1 |
 | services/bot-client/src/services/character/PersonalityChatManager.ts | user | 2 |
 | services/bot-client/src/services/character/characterTurn.ts | client | 4 |

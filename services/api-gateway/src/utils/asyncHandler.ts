@@ -35,7 +35,7 @@ const logger = createLogger('asyncHandler');
  * router.post('/endpoint', asyncHandler(async (req, res) => {
  *   // just write the happy path
  *   const result = await doSomething();
- *   sendSuccess(res, result);
+ *   sendContractSuccess(res, EndpointResponseSchema, result);
  * }));
  * ```
  *

@@ -18,16 +18,6 @@ export function sendError(res: Response, errorResponse: ErrorResponse): void {
 }
 
 /**
- * Send a success response with data
- * @param res - Express response object
- * @param data - Response data to send
- * @param statusCode - HTTP status code (default: 200 OK)
- */
-export function sendSuccess<T>(res: Response, data: T, statusCode = StatusCodes.OK): void {
-  res.status(statusCode).json({ success: true, data });
-}
-
-/**
  * Send a success response with custom structure
  * @param res - Express response object
  * @param response - Custom response object
