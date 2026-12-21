@@ -89,11 +89,19 @@ interface CohortSqlRow {
  *
  * The memories arm covers stored memories under a persona the user owns:
  * that is content they chose to create, which is exactly what the notice
- * exists to protect, even when no activity arm fires. The one-time last-active
- * backfill (`packages/tooling/src/retention/backfill-last-active.ts`) already
- * counts memories through personas.owner_id, and the two definitions must
- * agree. Memories with a NULL persona_id (no owner link) and memories under
- * another user's persona do not count.
+ * exists to protect, even when no activity arm fires. Memories with a NULL
+ * persona_id (no owner link) and memories under another user's persona do not
+ * count.
+ *
+ * The conversation-history arm covers history rows under a persona the user
+ * owns: having talked with a character is using the bot (owner call), so such
+ * a user gets the notice rather than a silent purge. History under another
+ * user's persona does not count.
+ *
+ * Both of those arms attribute rows through personas.owner_id, the same join
+ * the one-time last-active backfill
+ * (`packages/tooling/src/retention/backfill-last-active.ts`) uses for memories
+ * and conversation history.
  */
 const DELIBERATE_USE = Prisma.sql`(
       u.notify_opted_in_at IS NOT NULL
@@ -103,6 +111,7 @@ const DELIBERATE_USE = Prisma.sql`(
       OR EXISTS (SELECT 1 FROM user_api_keys k WHERE k.user_id = u.id)
       OR (SELECT count(*) FROM personas pe WHERE pe.owner_id = u.id) > 1
       OR EXISTS (SELECT 1 FROM memories mm JOIN personas mp ON mp.id = mm.persona_id WHERE mp.owner_id = u.id)
+      OR EXISTS (SELECT 1 FROM conversation_history ch JOIN personas cp ON cp.id = ch.persona_id WHERE cp.owner_id = u.id)
 )`;
 
 /**
