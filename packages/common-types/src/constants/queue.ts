@@ -72,6 +72,14 @@ export const RETENTION_NOTIFY_QUEUE_NAME = 'retention-notify';
 export const CATALOG_DRIFT_ALERT_QUEUE_NAME = 'catalog-drift-alert';
 
 /**
+ * Queue for generic owner-channel alerts. Produced by ai-worker (e.g. the
+ * pending-memories sweep), consumed by bot-client's owner-alert worker. A
+ * generic alert (title, description, fields), distinct from the "ops-alert"
+ * ErrorChannelReporter embeds.
+ */
+export const OWNER_ALERT_QUEUE_NAME = 'owner-alert';
+
+/**
  * Job ID prefixes for different job types
  */
 export const JOB_PREFIXES = {
@@ -223,6 +231,13 @@ export const REDIS_KEY_PREFIXES = {
    * api-gateway's CatalogDriftChecker.
    */
   CATALOG_DRIFT_SENTINEL: 'catalog:drift-alerted:',
+  /**
+   * Per-alertKey "already alerted in this window" sentinel for generic owner
+   * alerts. Key: `owner-alert:sent:{alertKey}`. Value: '1'. Set with NX and a
+   * TTL (the dedup window), so a persistent condition re-alerts once per
+   * window. Consumer: ai-worker's owner-alert publisher.
+   */
+  OWNER_ALERT_SENTINEL: 'owner-alert:sent:',
 } as const;
 
 /**
@@ -294,6 +309,8 @@ export enum JobType {
   RetentionNotifyDm = 'retention-notify-dm',
   /** Catalog-drift owner alert batch — delisted configured models (consumed by bot-client) */
   CatalogDriftAlert = 'catalog-drift-alert',
+  /** Generic owner-channel alert (produced by ai-worker, consumed by bot-client) */
+  OwnerAlert = 'owner-alert',
   /** Asynchronous memory-archive summarization of one stored episode. */
   ArchiveSummary = 'archive-summary',
   /** TTS audio regeneration for an edited or rerolled reply (the voice reattach after Edit Response or reroll) */

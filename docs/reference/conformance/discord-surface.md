@@ -1467,6 +1467,12 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/multiTagDeliveryFlow.ts | guildId | 1 |
 | services/bot-client/src/services/multiTagDeliveryFlow.ts | id | 7 |
 | services/bot-client/src/services/multiTagDeliveryFlow.ts | user | 1 |
+| services/bot-client/src/services/ownerAlert/setupOwnerAlertWorker.ts | addFields | 1 |
+| services/bot-client/src/services/ownerAlert/setupOwnerAlertWorker.ts | escapeMarkdown | 4 |
+| services/bot-client/src/services/ownerAlert/setupOwnerAlertWorker.ts | setColor | 1 |
+| services/bot-client/src/services/ownerAlert/setupOwnerAlertWorker.ts | setDescription | 1 |
+| services/bot-client/src/services/ownerAlert/setupOwnerAlertWorker.ts | setTimestamp | 1 |
+| services/bot-client/src/services/ownerAlert/setupOwnerAlertWorker.ts | setTitle | 1 |
 | services/bot-client/src/services/releaseDm/releaseDmContext.ts | author | 1 |
 | services/bot-client/src/services/releaseDm/releaseDmContext.ts | content | 1 |
 | services/bot-client/src/services/releaseDm/releaseDmContext.ts | id | 1 |
@@ -2894,6 +2900,10 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/catalogAlert/setupCatalogDriftAlertWorker.ts | inline | 2 |
 | services/bot-client/src/services/catalogAlert/setupCatalogDriftAlertWorker.ts | name | 2 |
 | services/bot-client/src/services/catalogAlert/setupCatalogDriftAlertWorker.ts | value | 2 |
+| services/bot-client/src/services/ownerAlert/setupOwnerAlertWorker.ts | EmbedBuilder | 1 |
+| services/bot-client/src/services/ownerAlert/setupOwnerAlertWorker.ts | inline | 1 |
+| services/bot-client/src/services/ownerAlert/setupOwnerAlertWorker.ts | name | 1 |
+| services/bot-client/src/services/ownerAlert/setupOwnerAlertWorker.ts | value | 1 |
 | services/bot-client/src/services/releaseDm/setupReleaseDmWorker.ts | EmbedBuilder | 1 |
 | services/bot-client/src/services/retentionNotice/setupRetentionNotifyWorker.ts | EmbedBuilder | 1 |
 | services/bot-client/src/services/retentionRun/retentionNag.ts | EmbedBuilder | 1 |
@@ -3287,4 +3297,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3217 entries across 7423 sites.
+Total: 3227 entries across 7436 sites.

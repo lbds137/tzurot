@@ -13,6 +13,17 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { PendingMemoryProcessor } from './PendingMemoryProcessor.js';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import type { PgvectorMemoryAdapter } from '../services/PgvectorMemoryAdapter.js';
+import {
+  createFakePendingMemoryPrisma,
+  type FakePendingRow,
+} from '../test/mocks/PendingMemoryPrisma.mock.js';
+
+const mockLogger = vi.hoisted(() => ({
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
+  debug: vi.fn(),
+}));
 
 // Mock dependencies
 vi.mock('@tzurot/common-types/utils/logger', async () => {
@@ -21,14 +32,40 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
   );
   return {
     ...actual,
-    createLogger: () => ({
-      info: vi.fn(),
-      warn: vi.fn(),
-      error: vi.fn(),
-      debug: vi.fn(),
-    }),
+    createLogger: () => mockLogger,
   };
 });
+
+const NOW = new Date('2030-06-15T12:00:00.000Z');
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+const clock = { now: () => NOW };
+
+/** Row fixture aged `ageDays` at NOW; text/metadata are distinctive for leak checks */
+function makeRow(
+  id: string,
+  ageDays: number,
+  attempts: number,
+  lastAttemptAgoMs: number | null,
+  metadata: unknown = {
+    personaId: 'persona-123',
+    personalityId: 'personality-123',
+    personalityName: 'Test Personality',
+    canonScope: 'global',
+    createdAt: NOW.getTime(),
+    channelId: 'channel-123',
+  }
+): FakePendingRow {
+  return {
+    id,
+    text: `SECRET-CONVERSATION-TEXT-${id}`,
+    metadata,
+    attempts,
+    createdAt: new Date(NOW.getTime() - ageDays * DAY),
+    lastAttemptAt: lastAttemptAgoMs === null ? null : new Date(NOW.getTime() - lastAttemptAgoMs),
+    error: null,
+  };
+}
 
 describe('PendingMemoryProcessor', () => {
   let mockPrisma: {
@@ -99,7 +136,8 @@ describe('PendingMemoryProcessor', () => {
 
       const processor = new PendingMemoryProcessor(
         mockPrisma as unknown as PrismaClient,
-        mockMemoryAdapter as unknown as PgvectorMemoryAdapter
+        mockMemoryAdapter as unknown as PgvectorMemoryAdapter,
+        clock
       );
 
       const result = await processor.processPendingMemories();
@@ -111,7 +149,14 @@ describe('PendingMemoryProcessor', () => {
         skipped: 0,
       });
       expect(mockPrisma.pendingMemory.findMany).toHaveBeenCalledWith({
-        where: { attempts: { lt: 3 } },
+        where: {
+          createdAt: { gte: new Date(NOW.getTime() - 7 * DAY) },
+          attempts: { lt: 999 },
+          OR: [
+            { attempts: { lt: 3 } },
+            { lastAttemptAt: { lte: new Date(NOW.getTime() - 6 * HOUR) } },
+          ],
+        },
         orderBy: { createdAt: 'asc' },
         take: 100,
       });
@@ -259,7 +304,7 @@ describe('PendingMemoryProcessor', () => {
       });
     });
 
-    it('should give up after max attempts (3)', async () => {
+    it('keeps counting attempts past the fast-retry threshold and logs the slow-retry move once', async () => {
       const pendingMemory = {
         id: 'pending-1',
         text: 'Test memory content',
@@ -292,6 +337,10 @@ describe('PendingMemoryProcessor', () => {
           error: 'Storage failed again',
         }),
       });
+      expect(mockLogger.info).toHaveBeenCalledWith(
+        { pendingId: 'pending-1', attempts: 3 },
+        'Pending memory moved to slow retry'
+      );
     });
 
     it('should process multiple pending memories', async () => {
@@ -445,6 +494,186 @@ describe('PendingMemoryProcessor', () => {
         total: 0,
         byAttempts: {},
       });
+    });
+  });
+
+  describe('retry window over fixture rows', () => {
+    async function storedTexts(rows: FakePendingRow[]): Promise<string[]> {
+      const { prisma } = createFakePendingMemoryPrisma(rows);
+      const adapter = { addMemory: vi.fn().mockResolvedValue(undefined) };
+      const processor = new PendingMemoryProcessor(
+        prisma,
+        adapter as unknown as PgvectorMemoryAdapter,
+        clock
+      );
+      await processor.processPendingMemories();
+      return adapter.addMemory.mock.calls.map(call => (call[0] as { text: string }).text);
+    }
+
+    it('a 3-day-old row with attempts=5 and lastAttemptAt 7h ago is fetched', async () => {
+      const row = makeRow('slow-due', 3, 5, 7 * HOUR);
+      expect(await storedTexts([row])).toEqual([row.text]);
+    });
+
+    it('attempts=5, lastAttemptAt 1h ago is NOT fetched', async () => {
+      expect(await storedTexts([makeRow('slow-cooling', 3, 5, 1 * HOUR)])).toEqual([]);
+    });
+
+    it('a 6-day-old slow row is still fetched; an 8-day-old one is not', async () => {
+      const inside = makeRow('inside-window', 6, 5, 7 * HOUR);
+      const outside = makeRow('outside-window', 8, 5, 7 * HOUR);
+      expect(await storedTexts([inside, outside])).toEqual([inside.text]);
+    });
+
+    it('a 10-day-old row is not fetched for retry', async () => {
+      const rows = [makeRow('old-fast', 10, 1, 8 * HOUR), makeRow('old-slow', 10, 5, 8 * HOUR)];
+      expect(await storedTexts(rows)).toEqual([]);
+    });
+
+    it('fetches fast-retry rows regardless of lastAttemptAt and skips the invalid-metadata sentinel', async () => {
+      const fresh = makeRow('fresh', 1, 0, null);
+      const justFailed = makeRow('just-failed', 1, 2, 1 * HOUR);
+      const invalid = makeRow('invalid', 1, 999, 8 * HOUR);
+      expect(await storedTexts([fresh, justFailed, invalid])).toEqual([
+        fresh.text,
+        justFailed.text,
+      ]);
+    });
+  });
+
+  describe('getStuckStats', () => {
+    it('10-day-old attempts=4 row counts as stuck', async () => {
+      const { prisma, delegate } = createFakePendingMemoryPrisma([
+        makeRow('stuck-old', 10, 4, 8 * HOUR),
+        makeRow('stuck-invalid', 3, 999, 8 * HOUR),
+        makeRow('healthy', 3, 4, 1 * HOUR),
+        makeRow('fresh', 1, 0, null),
+      ]);
+      const processor = new PendingMemoryProcessor(prisma, undefined, clock);
+
+      const stats = await processor.getStuckStats();
+
+      expect(stats).toEqual({
+        stuckCount: 2,
+        oldestStuckCreatedAt: new Date(NOW.getTime() - 10 * DAY),
+      });
+      const where = {
+        OR: [{ attempts: { gte: 999 } }, { createdAt: { lt: new Date(NOW.getTime() - 7 * DAY) } }],
+      };
+      expect(delegate.count).toHaveBeenCalledWith({ where });
+      expect(delegate.aggregate).toHaveBeenCalledWith({ where, _min: { createdAt: true } });
+      expect(delegate.findMany).not.toHaveBeenCalled();
+    });
+
+    it('reports nothing stuck when every row is healthy', async () => {
+      const { prisma } = createFakePendingMemoryPrisma([makeRow('healthy', 3, 4, 1 * HOUR)]);
+      const processor = new PendingMemoryProcessor(prisma, undefined, clock);
+
+      expect(await processor.getStuckStats()).toEqual({
+        stuckCount: 0,
+        oldestStuckCreatedAt: null,
+      });
+    });
+
+    it('returns zeroes when the database errors', async () => {
+      const failing = {
+        pendingMemory: {
+          count: vi.fn().mockRejectedValue(new Error('db down')),
+          aggregate: vi.fn(),
+        },
+      };
+      const processor = new PendingMemoryProcessor(failing as unknown as PrismaClient, undefined);
+
+      expect(await processor.getStuckStats()).toEqual({
+        stuckCount: 0,
+        oldestStuckCreatedAt: null,
+      });
+    });
+  });
+
+  describe('deleteExpired', () => {
+    it('20-day-old row survives; 45-day-old row is deleted', async () => {
+      const { prisma, rows, delegate } = createFakePendingMemoryPrisma([
+        makeRow('young', 3, 1, null),
+        makeRow('middle', 20, 9, 8 * HOUR),
+        makeRow('ancient', 45, 9, 8 * HOUR),
+      ]);
+      const processor = new PendingMemoryProcessor(prisma, undefined, clock);
+
+      const deleted = await processor.deleteExpired();
+
+      expect(deleted).toBe(1);
+      expect(rows.map(row => row.id)).toEqual(['young', 'middle']);
+      expect(delegate.findMany).toHaveBeenCalledWith({
+        where: { createdAt: { lt: new Date(NOW.getTime() - 30 * DAY) } },
+        select: { id: true },
+        orderBy: { createdAt: 'asc' },
+        take: 500,
+      });
+      expect(delegate.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ['ancient'] } } });
+      expect(mockLogger.info).toHaveBeenCalledWith(
+        { count: 1 },
+        'Deleted expired pending memories'
+      );
+    });
+
+    it('deletes expired rows even when the memory adapter is unavailable', async () => {
+      const { prisma, rows } = createFakePendingMemoryPrisma([makeRow('ancient', 45, 0, null)]);
+      const processor = new PendingMemoryProcessor(prisma, undefined, clock);
+
+      expect(await processor.deleteExpired()).toBe(1);
+      expect(rows).toEqual([]);
+    });
+
+    it('does not call deleteMany when nothing has expired', async () => {
+      const { prisma, delegate } = createFakePendingMemoryPrisma([makeRow('young', 3, 0, null)]);
+      const processor = new PendingMemoryProcessor(prisma, undefined, clock);
+
+      expect(await processor.deleteExpired()).toBe(0);
+      expect(delegate.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('returns 0 when the database errors', async () => {
+      const failing = { pendingMemory: { findMany: vi.fn().mockRejectedValue(new Error('down')) } };
+      const processor = new PendingMemoryProcessor(failing as unknown as PrismaClient, undefined);
+
+      expect(await processor.deleteExpired()).toBe(0);
+    });
+  });
+
+  describe('logging privacy', () => {
+    it('keeps row text, metadata and error content out of logger arguments', async () => {
+      const invalid = makeRow('bad-meta', 1, 0, null, { leakedField: 'SECRET-METADATA-VALUE' });
+      const failing = makeRow('store-fail', 1, 1, null);
+      const { prisma } = createFakePendingMemoryPrisma([invalid, failing]);
+      const adapter = {
+        addMemory: vi.fn().mockRejectedValue(new Error('embed failed for SECRET-ERROR-CONTENT')),
+      };
+      const processor = new PendingMemoryProcessor(
+        prisma,
+        adapter as unknown as PgvectorMemoryAdapter,
+        clock
+      );
+
+      await processor.processPendingMemories();
+
+      const logged = JSON.stringify([
+        mockLogger.info.mock.calls,
+        mockLogger.warn.mock.calls,
+        mockLogger.error.mock.calls,
+        mockLogger.debug.mock.calls,
+      ]);
+      expect(logged).not.toContain('SECRET-CONVERSATION-TEXT');
+      expect(logged).not.toContain('SECRET-METADATA-VALUE');
+      expect(logged).not.toContain('SECRET-ERROR-CONTENT');
+      expect(mockLogger.error).toHaveBeenCalledWith(
+        { pendingId: 'bad-meta', issueCount: expect.any(Number) as number },
+        'Metadata validation failed, skipping record'
+      );
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        { pendingId: 'store-fail', attempts: 2, errorName: 'Error' },
+        'Failed to store pending memory, will retry'
+      );
     });
   });
 

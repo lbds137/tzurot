@@ -17,19 +17,19 @@
  * no-op).
  */
 
-import { Worker, type Job } from 'bullmq';
+import type { Worker, Job } from 'bullmq';
 import { EmbedBuilder, escapeMarkdown, type Client } from 'discord.js';
-import { getConfig } from '@tzurot/common-types/config/config';
 import { DISCORD_COLORS } from '@tzurot/common-types/constants/discord';
 import { CATALOG_DRIFT_ALERT_QUEUE_NAME } from '@tzurot/common-types/constants/queue';
-import { TIMEOUTS } from '@tzurot/common-types/constants/timing';
 import {
   catalogDriftAlertJobDataSchema,
   type CatalogDriftEntry,
 } from '@tzurot/common-types/types/jobs';
 import { createLogger } from '@tzurot/common-types/utils/logger';
-import { parseRedisUrl, createBullMQRedisConfig } from '@tzurot/common-types/utils/redis';
-import { postOwnerChannelEmbed } from '../../utils/ownerChannel.js';
+import {
+  buildOwnerChannelAlertWorker,
+  postOwnerChannelEmbedOrThrow,
+} from '../ownerChannelAlertWorker.js';
 
 const logger = createLogger('CatalogDriftAlertWorker');
 
@@ -115,13 +115,11 @@ export function createCatalogDriftAlertProcessor(deps: CatalogDriftAlertWorkerDe
       );
       return { posted: false, driftCount: 0 };
     }
-    const posted = await postOwnerChannelEmbed(
+    const posted = await postOwnerChannelEmbedOrThrow(
       deps.client,
-      buildCatalogDriftEmbed(parsed.data.drifts)
+      buildCatalogDriftEmbed(parsed.data.drifts),
+      'Catalog drift alert'
     );
-    if (!posted && getConfig().FEEDBACK_CHANNEL_ID !== undefined) {
-      throw new Error('Catalog drift alert post failed');
-    }
     logger.info(
       { jobId: job.id, driftCount: parsed.data.drifts.length, posted },
       'Catalog drift alert processed'
@@ -135,46 +133,9 @@ export function createCatalogDriftAlertProcessor(deps: CatalogDriftAlertWorkerDe
  * via `startWorkersOnClientReady` and owns close().
  */
 export function setupCatalogDriftAlertWorker(deps: CatalogDriftAlertWorkerDeps): Worker {
-  const config = getConfig();
-  if (config.REDIS_URL === undefined || config.REDIS_URL.length === 0) {
-    throw new Error('REDIS_URL environment variable is required');
-  }
-  const connection = createBullMQRedisConfig(parseRedisUrl(config.REDIS_URL));
-
-  const worker = new Worker(
-    CATALOG_DRIFT_ALERT_QUEUE_NAME,
-    createCatalogDriftAlertProcessor(deps),
-    {
-      connection,
-      // One embed per cycle — nothing here benefits from concurrency.
-      concurrency: 1,
-      lockDuration: TIMEOUTS.WORKER_LOCK_DURATION,
-      // One stall-recovery re-run; a duplicate embed is the accepted
-      // at-least-once cost, same trade as the retention worker.
-      maxStalledCount: 1,
-      // The worker is started by the ready gate once the Discord client is
-      // ready; autorunning at construction would post with a token-less
-      // client during boot.
-      autorun: false,
-    }
-  );
-
-  worker.on('failed', (job, err) => {
-    if (job !== undefined && job.attemptsMade >= (job.opts.attempts ?? 1)) {
-      logger.error(
-        { jobId: job.id, attemptsMade: job.attemptsMade, err },
-        'Catalog drift alert dropped after final attempt'
-      );
-      return;
-    }
-    logger.warn({ jobId: job?.id, err }, 'Catalog drift alert failed (BullMQ will retry)');
+  return buildOwnerChannelAlertWorker({
+    queueName: CATALOG_DRIFT_ALERT_QUEUE_NAME,
+    label: 'Catalog drift alert',
+    processor: createCatalogDriftAlertProcessor(deps),
   });
-  worker.on('stalled', (jobId: string) => {
-    logger.warn({ jobId }, 'Catalog drift alert stalled (owning process died) — re-queued');
-  });
-  worker.on('error', err => {
-    logger.error({ err }, 'Catalog drift alert worker error');
-  });
-
-  return worker;
 }
