@@ -58,9 +58,11 @@ export const handleGetStats = (deps: RouteDeps): RequestHandler => {
 
       // Counts span every owned persona; the wire `personaId` field stays the
       // persona the user would be acting as (override, else default, else first owned).
-      const personaIds = await getOwnedPersonaIds(prisma, userId);
-      const personaId =
-        config?.personaId ?? (await getDefaultPersonaId(prisma, userId)) ?? personaIds[0];
+      const [personaIds, defaultPersonaId] = await Promise.all([
+        getOwnedPersonaIds(prisma, userId),
+        getDefaultPersonaId(prisma, userId),
+      ]);
+      const personaId = config?.personaId ?? defaultPersonaId ?? personaIds[0];
 
       if (personaIds.length === 0 || personaId === undefined) {
         sendCustomSuccess(
