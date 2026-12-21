@@ -94,6 +94,7 @@ export class DiscordChannelFetcher {
           budget: limit,
           invokerDiscordId: options.invokerDiscordId,
           sourceGuildId: getChannelGuildId(channel),
+          isBlockDenied: options.isBlockDenied,
         });
 
         if (linkResult.resolvedCount > 0 || linkResult.trimmedCount > 0) {

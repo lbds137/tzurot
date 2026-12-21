@@ -242,6 +242,65 @@ describe('HistoryLinkResolver', () => {
       expect(refs![0].attachments![0].contentType).toBe('image/png');
     });
 
+    describe('denylist context filter', () => {
+      const run = async (isBlockDenied: ((id: string) => boolean) | undefined) => {
+        const linkedMessage = createMockMessage({
+          id: LINKED_MSG_ID,
+          content: 'This is the linked content',
+        });
+        const messages = [
+          createMockMessage({
+            id: 'msg-1',
+            content: `Look https://discord.com/channels/${DEFAULT_GUILD_ID}/${DEFAULT_CHANNEL_ID}/${LINKED_MSG_ID}`,
+          }),
+        ];
+        const client = createMockClient({ messages: new Map([[LINKED_MSG_ID, linkedMessage]]) });
+        return resolveHistoryLinks(messages, {
+          client,
+          budget: 100,
+          invokerDiscordId: USER_ID,
+          sourceGuildId: DEFAULT_GUILD_ID,
+          isBlockDenied,
+        });
+      };
+
+      it('replaces a link to a blocked author with the hidden placeholder', async () => {
+        const isBlockDenied = vi.fn((id: string) => id === USER_ID);
+
+        const result = await run(isBlockDenied);
+
+        const refs = result.resolvedReferences.get('msg-1');
+        expect(isBlockDenied).toHaveBeenCalledWith(USER_ID);
+        expect(refs).toHaveLength(1);
+        expect(refs![0]).toEqual({
+          discordMessageId: LINKED_MSG_ID,
+          authorUsername: 'hidden',
+          authorDisplayName: 'hidden',
+          content: 'message hidden',
+          timestamp: refs![0].timestamp,
+          locationContext: '',
+        });
+        for (const key of ['attachments', 'authorDiscordId', 'authorRole', 'authorPersonalityId']) {
+          expect(refs![0]).not.toHaveProperty(key);
+        }
+        expect(JSON.stringify(refs)).not.toContain('Mocked resolved content');
+      });
+
+      it('keeps the reference when the author is not blocked', async () => {
+        const result = await run(id => id === 'someone-else');
+
+        const refs = result.resolvedReferences.get('msg-1');
+        expect(refs![0].content).toBe('Mocked resolved content');
+        expect(refs![0].authorDiscordId).toBe(USER_ID);
+      });
+
+      it('keeps the reference when no predicate is configured', async () => {
+        const result = await run(undefined);
+
+        expect(result.resolvedReferences.get('msg-1')![0].content).toBe('Mocked resolved content');
+      });
+    });
+
     it('strips our bot suffix from a link-resolved webhook-authored message', async () => {
       // A linked character message: member is null and globalName is null for
       // webhook pseudo-users, so the author fallback lands on the raw webhook
