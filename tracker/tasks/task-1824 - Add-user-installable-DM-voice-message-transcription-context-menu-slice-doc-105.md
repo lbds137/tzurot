@@ -1,0 +1,46 @@
+---
+id: TASK-1824
+title: >-
+  Add user-installable DM voice message transcription context-menu slice
+  (doc-105)
+status: To Do
+assignee: []
+created_date: '2026-12-21T02:49:16Z'
+labels:
+  - area:voice
+  - size:M
+  - state:owner
+dependencies: []
+priority: high
+ordinal: 1787000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Why: Lila asked (2026-12-20) to scope user-installable app usage in DMs with voice message transcripts in DMs as her primary concern, linked to `doc-105` (`docs/proposals/backlog/user-installable-app.md`). A standalone ephemeral "Transcribe Voice Message" message context-menu command (`ApplicationCommandType.Message`) is decoupled from `doc-105` Phases 1 and 2 (no `SurfaceKind`, no character embed renderer from `TASK-1003`, no public follow-ups, no Wave 2 consent card) and can ship directly after a minimal Phase 0 setup.
+
+What:
+1. Minimal Phase 0 prerequisites:
+   - Enable `USER_INSTALL` (`applications.commands`) in the Discord Developer Portal.
+   - Add `userInstallable?: boolean` to `defineCommand` / `ContextMenuCommandDefinition` (`services/bot-client/src/utils/defineCommand.ts:166-195`), applying `setIntegrationTypes` and `setContexts` on builder data before `deployCommands.ts:64` calls `.toJSON()`.
+   - Run a targeted dev `PRIVATE_CHANNEL` manual probe confirming `resolved.messages[target_id]` carries `attachments` (`url`, `content_type`, `duration_secs`), `flags` (`IsVoiceMessage`), and optionally `message_snapshots` in 1:1 friend DMs and group DMs.
+2. DM voice-transcript slice:
+   - Extract a channel-agnostic transcription helper from `VoiceTranscriptionService` (`services/bot-client/src/services/VoiceTranscriptionService.ts`) using existing predicates (`hasVoiceMessageFlag`, `isVoiceAttachment`, `classifyBotAudio`, `voiceTranscriptCache`) and calling `transcribe(attachments, interaction.user.id)` (`services/bot-client/src/utils/gatewayServiceCalls.ts:546`) against `POST /api/internal/ai/transcribe?wait=true` (`services/api-gateway/src/routes/ai/transcribe.ts:71-176`, which already requires no `guildId`, no `personalityId`, and writes zero Postgres rows).
+   - Register the ephemeral `ApplicationCommandType.Message` command (7th of 15 global slots), routing STT billing through the caller's `SttResolver` cascade (BYOK Mistral/ElevenLabs or self-hosted `voice-engine`).
+   - Add a user-keyed Redis rate limit on free `voice-engine` STT (`docs/proposals/backlog/user-installable-app.md:74`), exempting BYOK keys.
+   - Add a short disclosure to `docs/legal/PRIVACY_POLICY.md` covering user-installed interactions and on-demand transcription of third-party audio (zero Postgres persistence; 1-hour Redis cache).
+
+Acceptance:
+- Phase 0 dev probe confirms attachment hydration in 1:1 friend DM and group DM.
+- Right-clicking a voice message in a DM, group DM, or server returns an ephemeral transcript billed to the caller's STT cascade with zero Postgres writes; non-voice messages return a clear ephemeral validation message.
+- Free `voice-engine` STT enforces a per-user Redis rate limit; BYOK keys bypass it.
+- `docs/legal/PRIVACY_POLICY.md` updated; unit + component tests green.
+
+Owner question: Confirm four rulings for the `doc-105` DM voice-transcript slice — (1) allow ephemeral transcription of another person's voice message with a Privacy Policy line, (2) add a per-user Redis rate limit on free `voice-engine` STT (BYOK exempt), (3) limit v1 to Discord voice messages (`isVoiceAttachment`), and (4) keep transcripts ephemeral-only.
+
+Recommendation: Yes to all four — ephemeral third-party transcription writes zero DB rows and matches the 2026-09-17 Consistency ruling, per-user rate limiting protects self-hosted `voice-engine` CPU on global installs, voice-only v1 avoids multi-minute audio-file jobs, and ephemeral-only decouples the slice from Phase 0 follow-up probing and Wave 2 consent cards.
+<!-- SECTION:DESCRIPTION:END -->
+
+
+
