@@ -203,9 +203,11 @@ export const handleBatchDelete = (deps: RouteDeps): RequestHandler => {
       return;
     }
 
-    // Token-bound personaId should match the user's own persona; re-verify
-    // ownership defense-in-depth in case the token was issued in an older
-    // session that no longer reflects the current persona state.
+    // A token binding no persona means every persona the caller owns, resolved
+    // again here at execute time, so a persona gained between preview and
+    // execute is included (accepted: a new persona holds no memories, so the
+    // preview count remains effectively an upper bound). A bound persona has its
+    // ownership re-verified.
     const personaIds = await resolvePersonaIdsForBatch(prisma, userId, filterPersonaId, res);
     if (personaIds === null) {
       return;
