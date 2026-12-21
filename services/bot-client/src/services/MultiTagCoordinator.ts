@@ -505,7 +505,7 @@ export class MultiTagCoordinator {
       if (result.kind !== 'submitted') {
         return buildDeniedSlotOutcome(input.message.id, resolved, result);
       }
-      const registered = registerSubmittedSlot({
+      const registration = registerSubmittedSlot({
         submitted: result,
         groupId,
         assembling,
@@ -517,8 +517,8 @@ export class MultiTagCoordinator {
           this.hasMarkedStale = true;
         },
       });
-      if (!registered) {
-        return { kind: 'duplicate', jobId: result.jobId, personality: resolved.personality };
+      if (registration !== 'registered') {
+        return { kind: registration, jobId: result.jobId, personality: resolved.personality };
       }
       return {
         kind: 'submitted',

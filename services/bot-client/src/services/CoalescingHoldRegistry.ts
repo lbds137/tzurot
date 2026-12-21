@@ -322,9 +322,11 @@ export class CoalescingHoldRegistry {
     const key = this.keyFor(channelId, personalityId);
     const skippedList = releaseOpts?.skippedMessages;
     const skippedContexts = releaseOpts?.skippedContexts;
-    // Shared failure arm: a denied or thrown submission releases THIS cycle,
-    // promoting the newest skipped context when one rode along.
-    const failCurrentCycle = async (reason: 'submit-denied' | 'submit-error'): Promise<void> => {
+    // Shared failure arm: a denied, duplicate, or thrown submission releases
+    // THIS cycle, promoting the newest skipped context when one rode along.
+    const failCurrentCycle = async (
+      reason: 'submit-denied' | 'submit-duplicate' | 'submit-error'
+    ): Promise<void> => {
       const current = this.entries.get(key);
       if (current?.cycleId === cycleId) {
         await this.releaseCycle(channelId, personalityId, cycleId, reason, {
@@ -349,8 +351,8 @@ export class CoalescingHoldRegistry {
       }
       // Both `'denied'` and `'duplicate'` leave this cycle without a new job of
       // its own; release the cycle cleanly so no empty hold entry sits until
-      // the hold deadline.
-      await failCurrentCycle('submit-denied');
+      // the hold deadline, keeping the two reasons distinct in logs.
+      await failCurrentCycle(result.kind === 'duplicate' ? 'submit-duplicate' : 'submit-denied');
       return result;
     } catch (err) {
       await failCurrentCycle('submit-error');

@@ -394,6 +394,29 @@ describe('generate', () => {
     }
   });
 
+  it('adopts a duplicate=true reply returned on a network retry as duplicate=false so the paid job is tracked', async () => {
+    vi.useFakeTimers();
+    try {
+      mockServiceClient.aiGenerate
+        .mockResolvedValueOnce({ ok: false, kind: 'network', error: 'ECONNRESET', status: 0 })
+        .mockResolvedValueOnce(
+          ok({ jobId: 'j-retry', requestId: 'r-retry', status: JobStatus.Queued, duplicate: true })
+        );
+
+      const promise = generate({ slug: 'lila' } as never, { messageContent: 'hi' } as never);
+      await vi.runAllTimersAsync();
+      await expect(promise).resolves.toEqual({
+        jobId: 'j-retry',
+        requestId: 'r-retry',
+        duplicate: false,
+      });
+
+      expect(mockServiceClient.aiGenerate).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('throws after exhausting retries on a persistent connection failure (deploy window outlasts the backoff)', async () => {
     vi.useFakeTimers();
     try {
