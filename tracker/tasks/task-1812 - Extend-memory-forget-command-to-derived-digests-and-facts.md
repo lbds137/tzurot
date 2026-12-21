@@ -1,9 +1,10 @@
 ---
 id: TASK-1812
 title: Extend memory forget command to derived digests and facts
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-20T18:27:01Z'
+updated_date: '2026-12-21T02:17:44Z'
 labels:
   - area:api-gateway
   - size:S
