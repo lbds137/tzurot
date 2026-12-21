@@ -6,10 +6,11 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-21T02:49:16Z'
+updated_date: '2026-12-21T04:17:36Z'
 labels:
   - area:voice
   - size:M
-  - state:owner
+  - state:dependent
 dependencies: []
 priority: high
 ordinal: 1787000
@@ -42,5 +43,10 @@ Owner question: Confirm four rulings for the `doc-105` DM voice-transcript slice
 Recommendation: Yes to all four — ephemeral third-party transcription writes zero DB rows and matches the 2026-09-17 Consistency ruling, per-user rate limiting protects self-hosted `voice-engine` CPU on global installs, voice-only v1 avoids multi-minute audio-file jobs, and ephemeral-only decouples the slice from Phase 0 follow-up probing and Wave 2 consent cards.
 <!-- SECTION:DESCRIPTION:END -->
 
+## Implementation Notes
 
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-20 (Lila): TARGET CHANGED to DM-visible transcripts (the other party in the DM sees the transcript), not ephemeral-only. Ruling (4) becomes: public/visible response, gated by the Phase 0 probe. Probe: docs/local/task-1824-dm-visible-probe.mjs (throwaway app; three variants: initial public reply / defer+editReply / defer+followUp x2, in 1:1 friend DM and group DM, plus hydration log). Doc-105 row 42 flags forced-ephemeral DM follow-ups as UNVERIFIED. If only the initial response is visible, the slice uses a single-response transcript (no follow-ups). Guilds with Use External Apps off force ephemeral regardless. Needs a human invoking the context menu in a real DM: Lila + a second account.
 
+RULINGS (Lila, 12-20): (1) yes + Privacy Policy line; (2) yes, per-user Redis rate limit, BYOK exempt; (3) voice messages only; (4) DM-visible, probe-gated (ephemeral fallback where forced). Blocked on Phase 0 probe run (Needs Lila).
+<!-- SECTION:NOTES:END -->
