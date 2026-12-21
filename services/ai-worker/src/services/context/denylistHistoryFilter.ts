@@ -9,8 +9,10 @@
  *    quote them),
  *  - references stored on the remaining rows whose `authorDiscordId` is a
  *    denied id are replaced with the hidden placeholder, and
- *  - the live (extended-context) copies of dropped rows, and live messages
- *    recovered to a denied persona, are dropped before the history merge.
+ *  - the live (extended-context) copies of dropped rows, live copies of a denied
+ *    persona's stored rows outside the fetched window (found by message id), and
+ *    live messages recovered to a denied persona, are dropped before the history
+ *    merge.
  *
  * Limit: a forward or an unresolvable author is stored without a usable
  * `authorDiscordId` and cannot be matched, so it is left unchanged.
@@ -33,7 +35,9 @@ export interface DeniedHistoryScope {
    * Discord message ids of the stored rows the filter drops. The live copy of a
    * dropped row (extended context) shares these ids; without them, dropping the
    * row would also remove the dedupe anchor that kept its live copy out of the
-   * merge. Empty until {@link withDeniedMessageIds} fills it from the rows.
+   * merge. Empty until {@link withDeniedMessageIds} fills it from the rows; then
+   * {@link withDeniedLiveMessageIds} widens it with denied personas' stored rows
+   * that lie outside the fetched window.
    */
   deniedMessageIds: ReadonlySet<string>;
 }
@@ -83,9 +87,34 @@ export function withDeniedMessageIds(
 }
 
 /**
+ * Widen the scope's `deniedMessageIds` with the live messages' Discord ids that
+ * sit on stored rows owned by a denied persona, wherever those rows are (the
+ * fetched window may be personality-scoped or capped). One bounded lookup, and
+ * none when there is no scope, no denied persona or no live id. Returns a new
+ * scope; the input is never mutated.
+ */
+export async function withDeniedLiveMessageIds(
+  scope: DeniedHistoryScope | undefined,
+  dataSource: Pick<ContextDataSource, 'getDeniedMessageIdsForLiveCopies'>,
+  liveMessages: readonly ConversationMessage[]
+): Promise<DeniedHistoryScope | undefined> {
+  if (scope === undefined || scope.deniedPersonaIds.size === 0) {
+    return scope;
+  }
+  const liveIds = [...new Set(liveMessages.flatMap(message => message.discordMessageId ?? []))];
+  if (liveIds.length === 0) {
+    return scope;
+  }
+  const found = await dataSource.getDeniedMessageIdsForLiveCopies(liveIds, [
+    ...scope.deniedPersonaIds,
+  ]);
+  return { ...scope, deniedMessageIds: new Set([...scope.deniedMessageIds, ...found]) };
+}
+
+/**
  * Drop live (extended-context) messages that belong to a denied persona or that
- * are the live copy of a dropped stored row. Run AFTER relay-echo recovery, which
- * can attach a denied persona, and BEFORE the history merge. `undefined` scope
+ * are the live copy of a denied persona's stored row. Run AFTER relay-echo
+ * recovery, which can attach a denied persona, and BEFORE the history merge. `undefined` scope
  * returns the input untouched; the input is never mutated.
  */
 export function applyDenylistToExtended(

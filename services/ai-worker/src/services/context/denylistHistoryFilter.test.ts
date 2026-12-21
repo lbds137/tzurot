@@ -14,6 +14,7 @@ import {
   applyDenylistToGroups,
   applyDenylistToHistory,
   resolveDeniedHistoryScope,
+  withDeniedLiveMessageIds,
   withDeniedMessageIds,
   type DeniedHistoryScope,
 } from './denylistHistoryFilter.js';
@@ -99,6 +100,90 @@ describe('withDeniedMessageIds', () => {
     expect([...(out?.deniedMessageIds ?? [])]).toEqual(['m-1', 'm-2']);
     expect(out?.deniedPersonaIds).toBe(base.deniedPersonaIds);
     expect(base.deniedMessageIds.size).toBe(0);
+  });
+
+  it('keeps ids already on the scope and adds the new rows ids (union)', () => {
+    const base: DeniedHistoryScope = { ...scope, deniedMessageIds: new Set(['old-m']) };
+
+    const out = withDeniedMessageIds(base, [rowWithIds('drop', 'denied-p', ['new-m'])]);
+
+    expect([...(out?.deniedMessageIds ?? [])].sort()).toEqual(['new-m', 'old-m']);
+    expect([...base.deniedMessageIds]).toEqual(['old-m']);
+  });
+
+  it('collects nothing when the scope has no denied personas', () => {
+    const base: DeniedHistoryScope = {
+      ...scope,
+      deniedPersonaIds: new Set(),
+      deniedMessageIds: new Set(),
+    };
+
+    const out = withDeniedMessageIds(base, [rowWithIds('row', 'denied-p', ['m-1'])]);
+
+    expect(out?.deniedMessageIds.size).toBe(0);
+  });
+});
+
+describe('withDeniedLiveMessageIds', () => {
+  const live = (content: string, ids?: string[]): ConversationMessage =>
+    ({ ...msg(content, 'assistant'), discordMessageId: ids }) as ConversationMessage;
+  const makeSource = (found: string[] = []) => ({
+    getDeniedMessageIdsForLiveCopies: vi.fn().mockResolvedValue(found),
+  });
+
+  it('returns undefined and runs no lookup for an undefined scope', async () => {
+    const dataSource = makeSource();
+
+    await expect(
+      withDeniedLiveMessageIds(undefined, dataSource, [live('a', ['m-1'])])
+    ).resolves.toBeUndefined();
+    expect(dataSource.getDeniedMessageIdsForLiveCopies).not.toHaveBeenCalled();
+  });
+
+  it('runs no lookup when no live message carries an id', async () => {
+    const dataSource = makeSource();
+
+    const out = await withDeniedLiveMessageIds(scope, dataSource, [live('a'), live('b', [])]);
+
+    expect(out).toBe(scope);
+    expect(dataSource.getDeniedMessageIdsForLiveCopies).not.toHaveBeenCalled();
+  });
+
+  it('runs no lookup when the scope has no denied personas', async () => {
+    const dataSource = makeSource();
+    const noPersonas: DeniedHistoryScope = { ...scope, deniedPersonaIds: new Set() };
+
+    const out = await withDeniedLiveMessageIds(noPersonas, dataSource, [live('a', ['m-1'])]);
+
+    expect(out).toBe(noPersonas);
+    expect(dataSource.getDeniedMessageIdsForLiveCopies).not.toHaveBeenCalled();
+  });
+
+  it('looks up the live ids against the denied personas and unions the result with the existing ids', async () => {
+    const dataSource = makeSource(['m-2']);
+    const base: DeniedHistoryScope = { ...scope, deniedMessageIds: new Set(['denied-m']) };
+
+    const out = await withDeniedLiveMessageIds(base, dataSource, [
+      live('a', ['m-1']),
+      live('no-id'),
+      live('b', ['m-2', 'm-1']),
+    ]);
+
+    expect(dataSource.getDeniedMessageIdsForLiveCopies).toHaveBeenCalledWith(
+      ['m-1', 'm-2'],
+      ['denied-p']
+    );
+    expect([...(out?.deniedMessageIds ?? [])].sort()).toEqual(['denied-m', 'm-2']);
+  });
+
+  it('never mutates the input scope', async () => {
+    const dataSource = makeSource(['m-2']);
+    const base: DeniedHistoryScope = { ...scope, deniedMessageIds: new Set(['denied-m']) };
+
+    const out = await withDeniedLiveMessageIds(base, dataSource, [live('a', ['m-2'])]);
+
+    expect(out).not.toBe(base);
+    expect([...base.deniedMessageIds]).toEqual(['denied-m']);
   });
 });
 

@@ -55,6 +55,7 @@ import {
   applyDenylistToExtended,
   applyDenylistToGroups,
   type DeniedHistoryScope,
+  withDeniedLiveMessageIds,
 } from './denylistHistoryFilter.js';
 import { enrichEnvelopeRefs } from './envelopeReferenceEnrichment.js';
 import { filterCrossChannelGroupReferences } from './referenceScopeFilter.js';
@@ -548,8 +549,10 @@ export class ContextAssembler {
     // BLOCK denylist on the LIVE copies: after relay-echo recovery (which can
     // attach a denied persona) and before the merge. The stored rows were
     // already dropped from `dbHistory`, so the merge would otherwise append
-    // their live copies as new messages — the scope's message ids close that.
-    const permitted = applyDenylistToExtended(messages, deniedScope);
+    // their live copies as new messages — the scope's message ids close that. A
+    // live copy whose stored row lies outside the window is caught by a message-id lookup.
+    const liveScope = await withDeniedLiveMessageIds(deniedScope, this.deps.dataSource, messages);
+    const permitted = applyDenylistToExtended(messages, liveScope);
 
     return { history: mergeWithHistory(permitted, dbHistory), participantGuildInfo };
   }

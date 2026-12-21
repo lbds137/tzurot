@@ -191,6 +191,57 @@ describe('PrismaContextDataSource', () => {
     expect(mockPersonaFindMany).not.toHaveBeenCalled();
   });
 
+  describe('getDeniedMessageIdsForLiveCopies', () => {
+    it('queries denied personas’ rows by message id with a bounded, ordered select', async () => {
+      mockConversationHistoryFindMany.mockResolvedValue([{ discordMessageId: ['m-1'] }]);
+
+      await source.getDeniedMessageIdsForLiveCopies(['m-1', 'm-2'], ['p-1', 'p-2']);
+
+      expect(mockConversationHistoryFindMany).toHaveBeenCalledWith({
+        where: { personaId: { in: ['p-1', 'p-2'] }, discordMessageId: { hasSome: ['m-1', 'm-2'] } },
+        select: { discordMessageId: true },
+        orderBy: { id: 'asc' },
+        take: expect.any(Number),
+      });
+    });
+
+    it('returns only queried ids (a row’s other chunk ids do not leak), deduped', async () => {
+      mockConversationHistoryFindMany.mockResolvedValue([
+        { discordMessageId: ['m-1', 'other-chunk'] },
+        { discordMessageId: ['m-1'] },
+        { discordMessageId: ['m-2', 'another-chunk'] },
+      ]);
+
+      const result = await source.getDeniedMessageIdsForLiveCopies(['m-1', 'm-2', 'm-3'], ['p-1']);
+
+      expect(result).toEqual(['m-1', 'm-2']);
+    });
+
+    it('runs no query when either list is empty', async () => {
+      await expect(source.getDeniedMessageIdsForLiveCopies([], ['p-1'])).resolves.toEqual([]);
+      await expect(source.getDeniedMessageIdsForLiveCopies(['m-1'], [])).resolves.toEqual([]);
+      expect(mockConversationHistoryFindMany).not.toHaveBeenCalled();
+    });
+
+    it('warns with counts only when the lookup hits its cap, not below it', async () => {
+      mockConversationHistoryFindMany.mockResolvedValue([{ discordMessageId: ['m-1'] }]);
+      await source.getDeniedMessageIdsForLiveCopies(['m-1'], ['p-1']);
+      expect(mockLoggerWarn).not.toHaveBeenCalled();
+
+      const cap = (mockConversationHistoryFindMany.mock.calls[0][0] as { take: number }).take;
+      mockConversationHistoryFindMany.mockResolvedValue(
+        Array.from({ length: cap }, (_, i) => ({ discordMessageId: [`m-${i}`] }))
+      );
+      await source.getDeniedMessageIdsForLiveCopies(['m-1', 'm-2'], ['p-1']);
+
+      expect(mockLoggerWarn).toHaveBeenCalledTimes(1);
+      expect(mockLoggerWarn).toHaveBeenCalledWith(
+        { cap, messageIdCount: 2, deniedPersonaCount: 1 },
+        'Denied live-copy lookup hit its cap; some live copies may be unfiltered'
+      );
+    });
+  });
+
   it('delegates getUserTimezone', async () => {
     mockGetUserTimezone.mockResolvedValue('America/New_York');
 

@@ -89,6 +89,14 @@ export interface ContextDataSource {
    */
   getPersonaIdsOwnedByDiscordIds(discordIds: string[]): Promise<string[]>;
 
+  /**
+   * The subset of `messageIds` (Discord message ids) that appear on stored
+   * conversation_history rows owned by one of `personaIds`. Bounded; either
+   * input empty returns [] without a query. Used to catch the live copy of a
+   * denied persona's stored row that sits outside the fetched history window.
+   */
+  getDeniedMessageIdsForLiveCopies(messageIds: string[], personaIds: string[]): Promise<string[]>;
+
   /** IANA timezone for an INTERNAL user id ('UTC' fallback). */
   getUserTimezone(internalUserId: string): Promise<string>;
 
