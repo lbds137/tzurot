@@ -29,7 +29,11 @@ import {
 interface CapturedChain {
   name: string;
   data: unknown;
-  children?: { name: string; data: unknown }[];
+  children?: {
+    name: string;
+    data: unknown;
+    opts?: { jobId?: string; ignoreDependencyOnFailure?: boolean };
+  }[];
 }
 
 describe('Contract: BullMQ job chain (real producer fixture → consumer schemas)', () => {
@@ -130,10 +134,12 @@ describe('Contract: BullMQ job chain (real producer fixture → consumer schemas
       const children = (directChain.children ?? []) as {
         name: string;
         data: { sourceReferenceNumber?: number };
+        opts?: { jobId?: string; ignoreDependencyOnFailure?: boolean };
       }[];
       expect(children).toHaveLength(2);
       for (const child of children) {
         expect(child.data.sourceReferenceNumber).toBeUndefined();
+        expect(child.opts?.ignoreDependencyOnFailure).toBe(true);
       }
     });
 
@@ -148,10 +154,14 @@ describe('Contract: BullMQ job chain (real producer fixture → consumer schemas
       const children = (refChain.children ?? []) as {
         name: string;
         data: { sourceReferenceNumber?: number };
+        opts?: { jobId?: string; ignoreDependencyOnFailure?: boolean };
       }[];
       expect(
         children.map(c => c.data.sourceReferenceNumber).sort((a, b) => (a ?? 0) - (b ?? 0))
       ).toEqual([1, 2]);
+      for (const child of children) {
+        expect(child.opts?.ignoreDependencyOnFailure).toBe(true);
+      }
       const audio = children.find(c => c.name === JobType.AudioTranscription);
       const image = children.find(c => c.name === JobType.ImageDescription);
       expect(audioTranscriptionJobDataSchema.safeParse(audio?.data).success).toBe(true);

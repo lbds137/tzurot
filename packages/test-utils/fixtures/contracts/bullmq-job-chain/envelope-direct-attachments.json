@@ -95,7 +95,8 @@
       },
       "queueName": "test-queue",
       "opts": {
-        "jobId": "audio-fixture-req-envelope-direct-audio-0"
+        "jobId": "audio-fixture-req-envelope-direct-audio-0",
+        "ignoreDependencyOnFailure": true
       }
     },
     {
@@ -141,7 +142,8 @@
       },
       "queueName": "test-queue",
       "opts": {
-        "jobId": "image-fixture-req-envelope-direct-image"
+        "jobId": "image-fixture-req-envelope-direct-image",
+        "ignoreDependencyOnFailure": true
       }
     }
   ]

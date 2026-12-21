@@ -86,7 +86,7 @@ interface CapturedFlow {
   children?: {
     name: string;
     data: { sourceReferenceNumber?: number };
-    opts?: { jobId?: string };
+    opts?: { jobId?: string; ignoreDependencyOnFailure?: boolean };
   }[];
 }
 
@@ -171,6 +171,9 @@ describe('jobChainOrchestrator — wire-shape properties', () => {
 
         for (const child of children) {
           expect([JobType.AudioTranscription, JobType.ImageDescription]).toContain(child.name);
+          // Every preprocessing child must release the parent on failure so a
+          // thrown/stalled child never parks the LLM parent in waiting-children.
+          expect(child.opts?.ignoreDependencyOnFailure).toBe(true);
         }
         // BullMQ's dedup key is opts.jobId — a collision there means a
         // silently dropped job. Assert it exists (no fallback that could
