@@ -811,6 +811,86 @@ describe('ContextAssembler.assembleCore', () => {
     expect(core.crossChannelHistory?.[0].messages[0].role).toBe(MessageRole.User);
   });
 
+  it('scopes stored references in guild cross-channel groups while keeping all refs in DM groups', async () => {
+    const guildSameRef = {
+      discordMessageId: 'ref-same',
+      sourceChannelId: 'other-guild-chan',
+      authorUsername: 'alice',
+      authorDisplayName: 'Alice',
+      content: 'same channel',
+      timestamp: '2026-06-01T00:00:00.000Z',
+      locationContext: '',
+    };
+    const guildOtherRef = {
+      discordMessageId: 'ref-other',
+      sourceChannelId: 'third-chan',
+      authorUsername: 'bob',
+      authorDisplayName: 'Bob',
+      content: 'different channel',
+      timestamp: '2026-06-01T00:00:00.000Z',
+      locationContext: '',
+    };
+    const untaggedRef = {
+      discordMessageId: 'ref-legacy',
+      authorUsername: 'carol',
+      authorDisplayName: 'Carol',
+      content: 'legacy row',
+      timestamp: '2026-06-01T00:00:00.000Z',
+      locationContext: '',
+    };
+
+    const guildRow = {
+      id: 'cc-guild-1',
+      role: MessageRole.User,
+      content: 'guild turn',
+      createdAt: new Date('2026-06-01T00:00:00Z'),
+      personaId: 'p1',
+      channelId: 'other-guild-chan',
+      guildId: 'g1',
+      discordMessageId: ['d-g1'],
+      messageMetadata: {
+        referencedMessages: [guildSameRef, guildOtherRef, untaggedRef],
+        embedsXml: ['<embed/>'],
+      },
+    };
+    const dmRow = {
+      id: 'cc-dm-1',
+      role: MessageRole.User,
+      content: 'dm turn',
+      createdAt: new Date('2026-06-01T00:01:00Z'),
+      personaId: 'p1',
+      channelId: 'dm-chan-1',
+      guildId: null,
+      discordMessageId: ['d-dm1'],
+      messageMetadata: {
+        referencedMessages: [guildOtherRef, untaggedRef],
+      },
+    };
+
+    const deps = makeDeps({
+      dataSource: {
+        getCrossChannelHistory: vi.fn().mockResolvedValue([
+          { channelId: 'other-guild-chan', guildId: 'g1', messages: [guildRow] },
+          { channelId: 'dm-chan-1', guildId: null, messages: [dmRow] },
+        ]),
+      },
+    });
+    const assembler = new ContextAssembler(deps);
+
+    const core = await assembler.assembleCore(makeJobContext(), PERSONALITY, {
+      maxMessages: 30,
+      crossChannelHistoryEnabled: true,
+    } as ResolvedConfigOverrides);
+
+    expect(core.crossChannelHistory?.[0].messages[0].messageMetadata).toEqual({
+      referencedMessages: [guildSameRef],
+      embedsXml: ['<embed/>'],
+    });
+    expect(core.crossChannelHistory?.[1].messages[0].messageMetadata).toEqual({
+      referencedMessages: [guildOtherRef, untaggedRef],
+    });
+  });
+
   it('returns plain DB history when the envelope carries no extended context', async () => {
     const dbRow = {
       id: 'db-1',

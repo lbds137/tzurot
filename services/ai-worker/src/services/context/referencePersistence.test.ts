@@ -76,4 +76,97 @@ describe('persistBuiltReferences', () => {
 
     expect(writeTriggerReferencesMock).not.toHaveBeenCalled();
   });
+
+  it('in a guild channel, persists only same-channel refs and drops cross-channel and untagged refs', async () => {
+    const sameChannelRef: StoredReferencedMessage = {
+      ...reference,
+      discordMessageId: 'ref-same',
+      sourceChannelId: 'chan-1',
+    };
+    const crossChannelRef: StoredReferencedMessage = {
+      ...reference,
+      discordMessageId: 'ref-other',
+      sourceChannelId: 'chan-2',
+    };
+    const untaggedRef: StoredReferencedMessage = {
+      ...reference,
+      discordMessageId: 'ref-untagged',
+    };
+
+    await persistBuiltReferences({
+      prisma,
+      references: [sameChannelRef, crossChannelRef, untaggedRef],
+      personalityId: 'personality-1',
+      scope: {
+        channelId: 'chan-1',
+        serverId: 'guild-1',
+        activePersonaId: 'persona-1',
+        triggerMessageId: 'discord-42',
+      },
+    });
+
+    expect(writeTriggerReferencesMock).toHaveBeenCalledWith(
+      prisma,
+      { channelId: 'chan-1', personalityId: 'personality-1', personaId: 'persona-1' },
+      [sameChannelRef],
+      'discord-42'
+    );
+  });
+
+  it('in a guild channel, skips writeTriggerReferences when all refs are filtered out', async () => {
+    const crossChannelRef: StoredReferencedMessage = {
+      ...reference,
+      discordMessageId: 'ref-other',
+      sourceChannelId: 'chan-2',
+    };
+    const untaggedRef: StoredReferencedMessage = {
+      ...reference,
+      discordMessageId: 'ref-untagged',
+    };
+
+    await persistBuiltReferences({
+      prisma,
+      references: [crossChannelRef, untaggedRef],
+      personalityId: 'personality-1',
+      scope: {
+        channelId: 'chan-1',
+        serverId: 'guild-1',
+        activePersonaId: 'persona-1',
+        triggerMessageId: 'discord-42',
+      },
+    });
+
+    expect(writeTriggerReferencesMock).not.toHaveBeenCalled();
+  });
+
+  it('in a DM channel (serverId undefined), persists cross-channel and untagged refs', async () => {
+    const crossChannelRef: StoredReferencedMessage = {
+      ...reference,
+      discordMessageId: 'ref-other',
+      sourceChannelId: 'chan-2',
+    };
+    const untaggedRef: StoredReferencedMessage = {
+      ...reference,
+      discordMessageId: 'ref-untagged',
+    };
+
+    await persistBuiltReferences({
+      prisma,
+      references: [crossChannelRef, untaggedRef],
+      personalityId: 'personality-1',
+      scope: {
+        channelId: 'dm-1',
+        serverId: undefined,
+        activePersonaId: 'persona-1',
+        triggerMessageId: 'discord-42',
+      },
+    });
+
+    expect(writeTriggerReferencesMock).toHaveBeenCalledWith(
+      prisma,
+      { channelId: 'dm-1', personalityId: 'personality-1', personaId: 'persona-1' },
+      [crossChannelRef, untaggedRef],
+      'discord-42'
+    );
+  });
 });

@@ -1,6 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
+import { MessageRole } from '@tzurot/common-types/constants/message';
 import { type ResolvedConfigOverrides } from '@tzurot/common-types/schemas/api/configOverrides';
+import { type ConversationMessage } from '@tzurot/common-types/types/conversationMessage';
 import { type JobContext } from '@tzurot/common-types/types/jobs';
+import { type StoredReferencedMessage } from '@tzurot/common-types/types/schemas/message';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { hydrateChannelHistory } from './channelHistoryHydration.js';
 import type { ContextDataSource } from './types.js';
@@ -178,5 +181,137 @@ describe('hydrateChannelHistory', () => {
         expect(isolatedDm).toBe(expectIsolatedDm);
       }
     );
+  });
+
+  describe('channel-scoped stored references', () => {
+    const sameChannelRef: StoredReferencedMessage = {
+      discordMessageId: 'ref-same',
+      sourceChannelId: 'chan-1',
+      authorUsername: 'alice',
+      authorDisplayName: 'Alice',
+      content: 'same channel quote',
+      timestamp: '2026-06-01T12:00:00.000Z',
+      locationContext: '',
+    };
+    const otherChannelRef: StoredReferencedMessage = {
+      discordMessageId: 'ref-other',
+      sourceChannelId: 'chan-2',
+      authorUsername: 'bob',
+      authorDisplayName: 'Bob',
+      content: 'other channel quote',
+      timestamp: '2026-06-01T12:00:00.000Z',
+      locationContext: '',
+    };
+    const untaggedRef: StoredReferencedMessage = {
+      discordMessageId: 'ref-untagged',
+      authorUsername: 'carol',
+      authorDisplayName: 'Carol',
+      content: 'legacy quote',
+      timestamp: '2026-06-01T12:00:00.000Z',
+      locationContext: '',
+    };
+
+    function makeHistoryRow(overrides: Partial<ConversationMessage> = {}): ConversationMessage {
+      return {
+        id: 'row-1',
+        role: MessageRole.User,
+        content: 'hello',
+        createdAt: new Date('2026-06-01T12:00:00.000Z'),
+        personaId: 'persona-1',
+        discordMessageId: ['d-1'],
+        channelId: 'chan-1',
+        guildId: 'guild-1',
+        ...overrides,
+      };
+    }
+
+    it('in guild channels, keeps same-channel refs, drops cross-channel/untagged refs, and preserves other metadata', async () => {
+      const mixedRow = makeHistoryRow({
+        id: 'row-mixed',
+        messageMetadata: {
+          referencedMessages: [sameChannelRef, otherChannelRef, untaggedRef],
+          embedsXml: ['<embed/>'],
+        },
+      });
+      const droppedAllRow = makeHistoryRow({
+        id: 'row-drop-all',
+        messageMetadata: {
+          referencedMessages: [otherChannelRef, untaggedRef],
+          voiceTranscripts: ['spoken line'],
+          incognito: true,
+        },
+      });
+      const dataSource = {
+        getChannelHistoryWindow: vi.fn().mockResolvedValue({
+          messages: [mixedRow, droppedAllRow],
+          meta: {
+            inScopeCount: 2,
+            evicted: 0,
+            take: 2,
+            chunk: 0,
+            headRowId: 'row-mixed',
+            degraded: false,
+          },
+        }),
+      } as unknown as ContextDataSource;
+
+      const { dbHistory } = await hydrateChannelHistory({
+        dataSource,
+        jobContext: makeJobContext({ serverId: 'guild-1' }),
+        personality: PERSONALITY,
+        configOverrides: undefined,
+        channelId: 'chan-1',
+        contextEpoch: undefined,
+      });
+
+      expect(dbHistory[0].messageMetadata).toEqual({
+        referencedMessages: [sameChannelRef],
+        embedsXml: ['<embed/>'],
+      });
+      expect(dbHistory[1].messageMetadata).toEqual({
+        voiceTranscripts: ['spoken line'],
+        incognito: true,
+      });
+      expect(dbHistory[1].messageMetadata).not.toHaveProperty('referencedMessages');
+    });
+
+    it('in DM channels, retains all stored referencedMessages including cross-channel and untagged refs', async () => {
+      const dmRow = makeHistoryRow({
+        id: 'row-dm',
+        channelId: 'dm-1',
+        guildId: null,
+        messageMetadata: {
+          referencedMessages: [sameChannelRef, otherChannelRef, untaggedRef],
+        },
+      });
+      const dataSource = {
+        getChannelHistoryWindow: vi.fn().mockResolvedValue({
+          messages: [dmRow],
+          meta: {
+            inScopeCount: 1,
+            evicted: 0,
+            take: 1,
+            chunk: 0,
+            headRowId: 'row-dm',
+            degraded: false,
+          },
+        }),
+      } as unknown as ContextDataSource;
+
+      const { dbHistory } = await hydrateChannelHistory({
+        dataSource,
+        jobContext: makeJobContext({ serverId: undefined, channelId: 'dm-1' }),
+        personality: PERSONALITY,
+        configOverrides: undefined,
+        channelId: 'dm-1',
+        contextEpoch: undefined,
+      });
+
+      expect(dbHistory[0].messageMetadata?.referencedMessages).toEqual([
+        sameChannelRef,
+        otherChannelRef,
+        untaggedRef,
+      ]);
+    });
   });
 });

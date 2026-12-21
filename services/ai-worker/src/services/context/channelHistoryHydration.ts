@@ -15,6 +15,7 @@ import {
 import { type JobContext } from '@tzurot/common-types/types/jobs';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { type ChannelHistoryWindowResult } from '@tzurot/conversation-history';
+import { filterHistoryMessageReferences, isDmChannelScope } from './referenceScopeFilter.js';
 import { type ContextDataSource } from './types.js';
 
 /** Return shape of {@link hydrateChannelHistory}. */
@@ -68,7 +69,7 @@ export async function hydrateChannelHistory(
   // fewer than the arithmetic promised, which the old code compensated for
   // with a fetch-one-extra `+1`. Inside the predicate there is nothing to
   // compensate for.
-  const isDm = jobContext.serverId === undefined;
+  const isDm = isDmChannelScope(jobContext.serverId);
   const scopeHistoryToPersonality = shouldScopeHistoryToPersonality(
     configOverrides?.shareHistoryAcrossPersonalities ?? 'always',
     isDm
@@ -99,7 +100,7 @@ export async function hydrateChannelHistory(
   // the extended-context merge on this flag; the guild asymmetry is pinned by
   // the DM/guild seam pair in `ContextAssembler.test.ts`.
   return {
-    dbHistory,
+    dbHistory: filterHistoryMessageReferences(dbHistory, { channelId, isDm }),
     historyWindowMeta,
     cap,
     isolatedDm: scopeHistoryToPersonality && isDm,
