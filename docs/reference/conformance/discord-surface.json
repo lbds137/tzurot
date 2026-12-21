@@ -7,7 +7,7 @@
   },
   "totals": {
     "entries": 3210,
-    "sites": 7380
+    "sites": 7384
   },
   "entries": [
     {
@@ -14792,7 +14792,7 @@
       "category": "flags",
       "file": "services/bot-client/src/utils/dashboard/settings/settingsUpdate.ts",
       "symbol": "MessageFlags.Ephemeral",
-      "count": 4
+      "count": 5
     },
     {
       "category": "flags",
@@ -15932,7 +15932,7 @@
       "category": "interaction-acks",
       "file": "services/bot-client/src/utils/dashboard/settings/settingsUpdate.ts",
       "symbol": "followUp",
-      "count": 4
+      "count": 5
     },
     {
       "category": "interaction-acks",
@@ -18650,7 +18650,7 @@
       "category": "message-options",
       "file": "services/bot-client/src/utils/dashboard/settings/settingsUpdate.ts",
       "symbol": "content",
-      "count": 4
+      "count": 5
     },
     {
       "category": "message-options",
@@ -18662,7 +18662,7 @@
       "category": "message-options",
       "file": "services/bot-client/src/utils/dashboard/settings/settingsUpdate.ts",
       "symbol": "flags",
-      "count": 4
+      "count": 5
     },
     {
       "category": "message-options",

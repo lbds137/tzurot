@@ -7,6 +7,7 @@
  */
 
 import type { Request, Response } from 'express';
+import type { ConfigOverrideSource } from '@tzurot/common-types/schemas/api/configOverrides';
 import { Prisma } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { mergeConfigOverrides } from './configOverrideMerge.js';
@@ -63,13 +64,15 @@ export interface MergeOverridesResult {
  * Sends error response and returns `{ merged: undefined }` if:
  * - Body is not a JSON object
  * - Merged result is 'invalid' (schema validation failed)
+ * - Merged result is 'disallowed' (value not permitted at the given cascade tier)
  *
  * @returns merged value + Prisma-safe value, or undefined merged if error was sent
  */
 export function mergeAndValidateOverrides(
   currentConfig: unknown,
   body: unknown,
-  res: Response
+  res: Response,
+  tier: ConfigOverrideSource
 ): MergeOverridesResult {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     sendError(res, ErrorResponses.validationError('Request body must be a JSON object'));
@@ -77,10 +80,20 @@ export function mergeAndValidateOverrides(
   }
 
   const input = body as Record<string, unknown>;
-  const merged = mergeConfigOverrides(currentConfig, input);
+  const merged = mergeConfigOverrides(currentConfig, input, tier);
 
   if (merged === 'invalid') {
     sendError(res, ErrorResponses.validationError('Invalid config format'));
+    return { merged: undefined, prismaValue: undefined };
+  }
+
+  if (merged === 'disallowed') {
+    sendError(
+      res,
+      ErrorResponses.validationError(
+        'Cross-channel history and shared memories can only be enabled in user settings'
+      )
+    );
     return { merged: undefined, prismaValue: undefined };
   }
 

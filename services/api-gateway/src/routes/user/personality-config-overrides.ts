@@ -73,7 +73,8 @@ export const handleUpdatePersonalityConfigDefaults = (deps: RouteDeps): RequestH
     const { merged, prismaValue } = mergeAndValidateOverrides(
       personality.configDefaults,
       req.body,
-      res
+      res,
+      'personality'
     );
     if (merged === undefined) {
       return;

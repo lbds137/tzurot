@@ -23,6 +23,7 @@ import { ADMIN_SETTINGS_SINGLETON_ID } from '@tzurot/common-types/schemas/api/ad
 import {
   ConfigOverridesSchema,
   normalizeLegacyConfigOverrides,
+  isDisallowedTierOverrideValue,
   HARDCODED_CONFIG_DEFAULTS,
   type ConfigOverrides,
   type ConfigOverrideSource,
@@ -267,9 +268,13 @@ export class ConfigCascadeResolver {
     // Apply each tier (higher priority overrides)
     for (const tier of tiers) {
       for (const field of fields) {
-        if (tier.overrides[field] !== undefined) {
+        const tierValue = tier.overrides[field];
+        if (tierValue !== undefined) {
+          if (isDisallowedTierOverrideValue(tier.source, field, tierValue)) {
+            continue;
+          }
           parents[field] = values[field];
-          values[field] = tier.overrides[field];
+          values[field] = tierValue;
           sources[field] = tier.source;
         }
       }

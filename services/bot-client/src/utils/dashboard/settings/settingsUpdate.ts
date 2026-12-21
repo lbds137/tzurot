@@ -173,6 +173,17 @@ export async function handleSetButton(
     return;
   }
 
+  // Tiers that restrict opt-in sharing settings omit the Enable button; reject
+  // a stale or forged `:true` interaction before calling the update handler.
+  if (newValue === true && setting.disableOnly === true) {
+    await interaction.followUp({
+      content:
+        'Only individual users can enable this setting — at this tier you can only disable it or leave it on Auto.',
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+
   // Call the update handler
   const result = await updateHandler(interaction, session, settingId, newValue);
 

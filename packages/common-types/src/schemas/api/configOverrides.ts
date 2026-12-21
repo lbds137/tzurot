@@ -267,6 +267,73 @@ export const HARDCODED_CONFIG_DEFAULTS: {
 export type ConfigOverrideSource =
   'hardcoded' | 'admin' | 'personality' | 'channel' | 'user-default' | 'user-personality';
 
+// ============================================================================
+// Opt-in sharing tier rules
+// ============================================================================
+
+/**
+ * Config cascade fields that require individual user opt-in and may not be
+ * enabled by shared tiers (personality or channel).
+ */
+export const USER_OPT_IN_ONLY_FIELDS = [
+  'crossChannelHistoryEnabled',
+  'shareLtmAcrossPersonalities',
+] as const satisfies readonly (keyof ConfigOverrides)[];
+
+/** Union of config cascade keys that require individual user opt-in. */
+export type UserOptInOnlyField = (typeof USER_OPT_IN_ONLY_FIELDS)[number];
+
+/**
+ * Cascade tiers that may explicitly disable or clear (inherit) opt-in sharing
+ * fields, but may not enable them.
+ */
+export const NO_OPT_IN_ENABLE_TIERS = [
+  'personality',
+  'channel',
+] as const satisfies readonly ConfigOverrideSource[];
+
+/** Membership predicate for user opt-in-only fields. */
+export function isUserOptInOnlyField(key: string): key is UserOptInOnlyField {
+  return (USER_OPT_IN_ONLY_FIELDS as readonly string[]).includes(key);
+}
+
+/**
+ * Returns true when `value` is disallowed for `field` at `tier` (enabling an
+ * opt-in-only field at a tier in `NO_OPT_IN_ENABLE_TIERS`).
+ */
+export function isDisallowedTierOverrideValue(
+  tier: ConfigOverrideSource,
+  field: string,
+  value: unknown
+): boolean {
+  return (
+    (NO_OPT_IN_ENABLE_TIERS as readonly ConfigOverrideSource[]).includes(tier) &&
+    isUserOptInOnlyField(field) &&
+    value === true
+  );
+}
+
+/**
+ * Pure helper that removes any disallowed tier override entries from a raw
+ * JSONB record. Returns `null` if `raw` is `null` or all keys are stripped;
+ * otherwise returns a shallow copy omitting disallowed entries.
+ */
+export function stripDisallowedTierOverrides(
+  raw: Record<string, unknown> | null,
+  tier: ConfigOverrideSource
+): Record<string, unknown> | null {
+  if (raw === null) {
+    return null;
+  }
+  const filtered: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (!isDisallowedTierOverrideValue(tier, key, value)) {
+      filtered[key] = value;
+    }
+  }
+  return Object.keys(filtered).length > 0 ? filtered : null;
+}
+
 /**
  * Fully resolved config overrides with source tracking.
  * Every field is guaranteed to have a value (no undefined).

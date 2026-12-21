@@ -136,4 +136,84 @@ describe('mergeConfigOverrides', () => {
       });
     });
   });
+
+  describe('opt-in sharing tier rules', () => {
+    it.each(['personality', 'channel'] as const)(
+      'returns "disallowed" when enabling opt-in sharing fields at %s tier',
+      tier => {
+        expect(mergeConfigOverrides(null, { crossChannelHistoryEnabled: true }, tier)).toBe(
+          'disallowed'
+        );
+        expect(mergeConfigOverrides(null, { shareLtmAcrossPersonalities: true }, tier)).toBe(
+          'disallowed'
+        );
+      }
+    );
+
+    it.each(['personality', 'channel'] as const)(
+      'allows disabling or clearing opt-in sharing fields at %s tier',
+      tier => {
+        expect(
+          mergeConfigOverrides(
+            null,
+            { crossChannelHistoryEnabled: false, shareLtmAcrossPersonalities: false },
+            tier
+          )
+        ).toEqual({
+          crossChannelHistoryEnabled: false,
+          shareLtmAcrossPersonalities: false,
+        });
+        expect(
+          mergeConfigOverrides(
+            { crossChannelHistoryEnabled: false, maxMessages: 25 },
+            { crossChannelHistoryEnabled: null },
+            tier
+          )
+        ).toEqual({ maxMessages: 25 });
+      }
+    );
+
+    it.each(['personality', 'channel'] as const)(
+      'scrubs legacy true opt-in entries from existing JSONB during an unrelated write at %s tier',
+      tier => {
+        const existing = {
+          crossChannelHistoryEnabled: true,
+          shareLtmAcrossPersonalities: true,
+          maxMessages: 40,
+        };
+        expect(mergeConfigOverrides(existing, { maxImages: 5 }, tier)).toEqual({
+          maxMessages: 40,
+          maxImages: 5,
+        });
+        expect(
+          mergeConfigOverrides({ crossChannelHistoryEnabled: true }, { maxMessages: null }, tier)
+        ).toBeNull();
+      }
+    );
+
+    it.each(['admin', 'user-default', 'user-personality'] as const)(
+      'allows enabling opt-in sharing fields at %s tier',
+      tier => {
+        expect(
+          mergeConfigOverrides(
+            null,
+            { crossChannelHistoryEnabled: true, shareLtmAcrossPersonalities: true },
+            tier
+          )
+        ).toEqual({
+          crossChannelHistoryEnabled: true,
+          shareLtmAcrossPersonalities: true,
+        });
+      }
+    );
+
+    it('leaves shareHistoryAcrossPersonalities unaffected at personality and channel tiers', () => {
+      expect(
+        mergeConfigOverrides(null, { shareHistoryAcrossPersonalities: 'always' }, 'personality')
+      ).toEqual({ shareHistoryAcrossPersonalities: 'always' });
+      expect(
+        mergeConfigOverrides(null, { shareHistoryAcrossPersonalities: 'never' }, 'channel')
+      ).toEqual({ shareHistoryAcrossPersonalities: 'never' });
+    });
+  });
 });

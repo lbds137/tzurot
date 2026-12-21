@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { ButtonInteraction } from 'discord.js';
+import { MessageFlags, type ButtonInteraction } from 'discord.js';
 import type { DeferredCommandContext } from '../../utils/commandContext/types.js';
 import {
   CHANNEL_SETTINGS_CONFIG,
@@ -716,6 +716,28 @@ describe('Channel Settings Dashboard', () => {
       expect(CHANNEL_SETTINGS_CONFIG.legacyBareResetMeansAll).toBe(true);
       expect(CHANNEL_SETTINGS_CONFIG).not.toHaveProperty('resetButton');
     });
+
+    it('marks opt-in sharing settings disableOnly on channel settings (and leaves shareHistoryAcrossPersonalities unaffected)', () => {
+      const channelCrossChannel = CHANNEL_SETTINGS_CONFIG.settings.find(
+        s => s.id === 'crossChannelHistoryEnabled'
+      );
+      const channelShareLtm = CHANNEL_SETTINGS_CONFIG.settings.find(
+        s => s.id === 'shareLtmAcrossPersonalities'
+      );
+      const channelShareHistory = CHANNEL_SETTINGS_CONFIG.settings.find(
+        s => s.id === 'shareHistoryAcrossPersonalities'
+      );
+
+      expect(channelCrossChannel?.disableOnly).toBe(true);
+      expect(channelCrossChannel?.helpText).toContain(
+        'Only individual users can enable this setting; at this tier you can only disable it or leave it on Auto.'
+      );
+      expect(channelShareLtm?.disableOnly).toBe(true);
+      expect(channelShareLtm?.helpText).toContain(
+        'Only individual users can enable this setting; at this tier you can only disable it or leave it on Auto.'
+      );
+      expect(channelShareHistory?.disableOnly).toBeUndefined();
+    });
   });
 
   describe('isChannelSettingsInteraction', () => {
@@ -1018,6 +1040,46 @@ describe('Channel Settings Dashboard', () => {
       );
       expect(interaction.update).not.toHaveBeenCalled();
     });
+
+    it.each(['crossChannelHistoryEnabled', 'shareLtmAcrossPersonalities'])(
+      'rejects enabling %s via :true button ephemerally without calling gateway',
+      async settingId => {
+        const interaction = createButtonInteraction(
+          `channel-settings::set::channel-123::${settingId}:true`
+        );
+        mockSessionManager.get.mockReturnValue(settingViewSession());
+
+        await handleChannelSettingsButton(interaction as unknown as ButtonInteraction);
+
+        expect(stub.updateChannelConfigOverrides).not.toHaveBeenCalled();
+        expect(interaction.followUp).toHaveBeenCalledWith({
+          content:
+            'Only individual users can enable this setting — at this tier you can only disable it or leave it on Auto.',
+          flags: MessageFlags.Ephemeral,
+        });
+      }
+    );
+
+    it.each(['crossChannelHistoryEnabled', 'shareLtmAcrossPersonalities'])(
+      'accepts disabling %s via :false button at channel tier',
+      async settingId => {
+        const interaction = createButtonInteraction(
+          `channel-settings::set::channel-123::${settingId}:false`
+        );
+        mockSessionManager.get.mockReturnValue(settingViewSession());
+        mockGetChannelSettings.mockResolvedValue(mockChannelSettings);
+        stub.updateChannelConfigOverrides.mockResolvedValue(
+          makeOk({ configOverrides: { [settingId]: false } })
+        );
+
+        await handleChannelSettingsButton(interaction as unknown as ButtonInteraction);
+
+        expect(stub.updateChannelConfigOverrides).toHaveBeenCalledWith('channel-123', {
+          [settingId]: false,
+        });
+        expect(interaction.followUp).not.toHaveBeenCalled();
+      }
+    );
   });
 
   describe('handleChannelSettingsModal', () => {

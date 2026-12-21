@@ -339,5 +339,86 @@ describe('/user/config-overrides personality routes', () => {
 
       expect(res.status).toHaveBeenCalledWith(400);
     });
+
+    it.each([{ crossChannelHistoryEnabled: true }, { shareLtmAcrossPersonalities: true }])(
+      'rejects enabling opt-in sharing field %j with 400 and does not write to Prisma',
+      async body => {
+        mockPrisma.personality.findUnique.mockResolvedValue({
+          ownerId: 'internal-user-id',
+          configDefaults: null,
+        });
+
+        const handler = buildHandler(handleUpdatePersonalityConfigDefaults, mockDeps);
+        const { req, res } = createMockReqRes(body, { personalityId: TEST_PERSONALITY_ID });
+
+        await handler(req, res);
+
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(res.json).toHaveBeenCalledWith(
+          expect.objectContaining({
+            error: 'VALIDATION_ERROR',
+            message:
+              'Cross-channel history and shared memories can only be enabled in user settings',
+          })
+        );
+        expect(mockPrisma.personality.update).not.toHaveBeenCalled();
+      }
+    );
+
+    it('accepts disabling and clearing opt-in sharing fields at personality tier', async () => {
+      mockPrisma.personality.findUnique.mockResolvedValue({
+        ownerId: 'internal-user-id',
+        configDefaults: { crossChannelHistoryEnabled: false },
+      });
+
+      const handler = buildHandler(handleUpdatePersonalityConfigDefaults, mockDeps);
+      const { req, res } = createMockReqRes(
+        { crossChannelHistoryEnabled: null, shareLtmAcrossPersonalities: false },
+        { personalityId: TEST_PERSONALITY_ID }
+      );
+
+      await handler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(mockPrisma.personality.update).toHaveBeenCalledWith({
+        where: { id: TEST_PERSONALITY_ID },
+        data: { configDefaults: { shareLtmAcrossPersonalities: false } },
+      });
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          configDefaults: { shareLtmAcrossPersonalities: false },
+        })
+      );
+    });
+
+    it('scrubs legacy true opt-in fields when updating an unrelated field on a legacy row', async () => {
+      mockPrisma.personality.findUnique.mockResolvedValue({
+        ownerId: 'internal-user-id',
+        configDefaults: {
+          crossChannelHistoryEnabled: true,
+          shareLtmAcrossPersonalities: true,
+          maxImages: 5,
+        },
+      });
+
+      const handler = buildHandler(handleUpdatePersonalityConfigDefaults, mockDeps);
+      const { req, res } = createMockReqRes(
+        { maxMessages: 30 },
+        { personalityId: TEST_PERSONALITY_ID }
+      );
+
+      await handler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(mockPrisma.personality.update).toHaveBeenCalledWith({
+        where: { id: TEST_PERSONALITY_ID },
+        data: { configDefaults: { maxImages: 5, maxMessages: 30 } },
+      });
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          configDefaults: { maxImages: 5, maxMessages: 30 },
+        })
+      );
+    });
   });
 });
