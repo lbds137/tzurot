@@ -55,6 +55,7 @@ function makeDeps(overrides: Partial<Record<string, unknown>> = {}): ContextAsse
       findUserByDiscordId: vi.fn().mockResolvedValue(null),
       getPersonalityNamesByIds: vi.fn().mockResolvedValue(new Map()),
       getUserIdentitiesByDiscordIds: vi.fn().mockResolvedValue(new Map()),
+      getDeniedMessageIdsForLiveCopies: vi.fn().mockResolvedValue([]),
       ...(overrides.dataSource as object),
     } as unknown as ContextDataSource,
     userService: {

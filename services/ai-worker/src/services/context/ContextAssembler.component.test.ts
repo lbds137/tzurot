@@ -525,8 +525,10 @@ describe('ContextAssembler.assembleCore — PGLite component', () => {
 
       beforeAll(async () => {
         // The denied user's stored row for a relay-echo, in ANOTHER channel so it is
-        // outside this channel's window: its id never reaches `deniedMessageIds`, and
-        // only the persona recovered from this row can identify the live echo.
+        // outside this channel's window: it is never dropped from the window, so only
+        // the persona recovered from this row identifies the live echo (its id also
+        // reaches `deniedMessageIds` through the message-id lookup, as it is owned by
+        // the denied persona).
         const deniedUserId = generateUserUuid(DENIED_DISCORD_ID);
         const deniedPersonaId = generatePersonaUuid('denied-user', deniedUserId);
         const createdAt = new Date(Date.UTC(2026, 5, 2, 9, 0));
@@ -624,6 +626,144 @@ describe('ContextAssembler.assembleCore — PGLite component', () => {
         expect(contents).not.toContain('LIVE-RELAY-ECHO');
         expect(contents).toContain('LIVE-ALLOWED');
         expect(contents).toContain('ALLOWED-LAST');
+      });
+
+      describe('stored row of a sibling personality, outside the personality-scoped window', () => {
+        const SIB_CHANNEL = 'deny-sibling-channel';
+        // History scoped to the current personality, so the sibling's rows are not fetched.
+        const scopedOverrides = {
+          shareHistoryAcrossPersonalities: 'never',
+        } as ResolvedConfigOverrides;
+
+        const siblingLive = [
+          // A character's webhook reply to the denied user: no denied author id, so
+          // only its stored row (owned by the denied persona) identifies it.
+          {
+            role: MessageRole.Assistant,
+            content: 'LIVE-SIBLING-REPLY-TO-DENIED',
+            createdAt: '2026-06-03T10:02:00.000Z',
+            personaId: 'assistant',
+            discordMessageId: ['sib-denied-reply'],
+          },
+          {
+            role: MessageRole.Assistant,
+            content: 'LIVE-SIBLING-REPLY-ALLOWED',
+            createdAt: '2026-06-03T10:03:00.000Z',
+            personaId: 'assistant',
+            discordMessageId: ['sib-allowed-reply'],
+          },
+        ];
+
+        beforeAll(async () => {
+          const deniedUserId = generateUserUuid(DENIED_DISCORD_ID);
+          const deniedPersonaId = generatePersonaUuid('denied-user', deniedUserId);
+          const siblingPrompt = await prisma.systemPrompt.create({
+            data: {
+              id: generateSystemPromptUuid('assembler-sibling-prompt'),
+              name: 'assembler-sibling-prompt',
+              content: 'You are a sibling test assistant.',
+            },
+          });
+          const siblingId = generatePersonalityUuid('assembler-sibling');
+          await prisma.personality.create({
+            data: {
+              id: siblingId,
+              name: 'AssemblerSiblingBot',
+              slug: 'assembler-sibling',
+              displayName: 'Assembler Sibling Bot',
+              systemPromptId: siblingPrompt.id,
+              ownerId: userId,
+              characterInfo: 'A sibling test bot',
+              personalityTraits: 'Helpful and deterministic',
+            },
+          });
+          const seed = async (
+            content: string,
+            role: MessageRole,
+            minute: number,
+            owningPersonalityId: string,
+            owner: string,
+            messageId: string
+          ): Promise<void> => {
+            const createdAt = new Date(Date.UTC(2026, 5, 3, 10, minute));
+            await prisma.conversationHistory.create({
+              data: {
+                id: generateConversationHistoryUuid(
+                  SIB_CHANNEL,
+                  owningPersonalityId,
+                  owner,
+                  createdAt
+                ),
+                channelId: SIB_CHANNEL,
+                guildId: GUILD_ID,
+                personalityId: owningPersonalityId,
+                personaId: owner,
+                role,
+                content,
+                discordMessageId: [messageId],
+                createdAt,
+              },
+            });
+          };
+          await seed(
+            'SIB-ALLOWED-IN-WINDOW',
+            MessageRole.User,
+            0,
+            personalityId,
+            personaId,
+            'sib-0'
+          );
+          await seed(
+            'SIB-DENIED-STORED',
+            MessageRole.Assistant,
+            2,
+            siblingId,
+            deniedPersonaId,
+            'sib-denied-reply'
+          );
+          await seed(
+            'SIB-ALLOWED-STORED',
+            MessageRole.Assistant,
+            3,
+            siblingId,
+            personaId,
+            'sib-allowed-reply'
+          );
+        }, 30000);
+
+        function siblingContext(blocked?: string[]): JobContext {
+          return jobContext({
+            channelId: SIB_CHANNEL,
+            rawAssemblyInputs: rawAssemblyInputsSchema.parse({
+              rawMessageContent: 'live trigger',
+              rawExtendedContextMessages: siblingLive,
+              ...(blocked === undefined ? {} : { rawBlockDeniedDiscordIds: blocked }),
+            }),
+          });
+        }
+
+        it('control: without a denylist both live replies are appended (their stored rows are outside the window)', async () => {
+          const core = await assembler.assembleCore(siblingContext(), personality, scopedOverrides);
+
+          const contents = core.history.map(m => m.content);
+          expect(contents).toContain('SIB-ALLOWED-IN-WINDOW');
+          expect(contents).not.toContain('SIB-DENIED-STORED');
+          expect(contents).toContain('LIVE-SIBLING-REPLY-TO-DENIED');
+          expect(contents).toContain('LIVE-SIBLING-REPLY-ALLOWED');
+        });
+
+        it('drops the live reply whose out-of-window stored row belongs to the denied persona, keeping its allowed twin', async () => {
+          const core = await assembler.assembleCore(
+            siblingContext([DENIED_DISCORD_ID]),
+            personality,
+            scopedOverrides
+          );
+
+          const contents = core.history.map(m => m.content);
+          expect(contents).not.toContain('LIVE-SIBLING-REPLY-TO-DENIED');
+          expect(contents).toContain('LIVE-SIBLING-REPLY-ALLOWED');
+          expect(contents).toContain('SIB-ALLOWED-IN-WINDOW');
+        });
       });
     });
 

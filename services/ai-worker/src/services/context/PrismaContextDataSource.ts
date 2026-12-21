@@ -44,6 +44,14 @@ const logger = createLogger('PrismaContextDataSource');
  */
 const OWNED_PERSONA_LOOKUP_CAP = 5000;
 
+/**
+ * Ceiling on stored rows returned for a denied live-copy lookup. The query is
+ * bounded by the extended-context message count (tens to low hundreds of ids)
+ * and the denied personas; the cap only bounds a pathological row count
+ * (rule: every findMany takes a `take`).
+ */
+const DENIED_LIVE_COPY_LOOKUP_CAP = 5000;
+
 export class PrismaContextDataSource implements ContextDataSource {
   private readonly history: ConversationHistoryService;
   private readonly users: UserService;
@@ -103,6 +111,43 @@ export class PrismaContextDataSource implements ContextDataSource {
       );
     }
     return rows.map(row => row.id);
+  }
+
+  async getDeniedMessageIdsForLiveCopies(
+    messageIds: string[],
+    personaIds: string[]
+  ): Promise<string[]> {
+    if (messageIds.length === 0 || personaIds.length === 0) {
+      return [];
+    }
+    const rows = await this.prisma.conversationHistory.findMany({
+      where: { personaId: { in: personaIds }, discordMessageId: { hasSome: messageIds } },
+      select: { discordMessageId: true },
+      // Deterministic order, so a result truncated at the cap is the same set every call.
+      orderBy: { id: 'asc' },
+      take: DENIED_LIVE_COPY_LOOKUP_CAP,
+    });
+    if (rows.length >= DENIED_LIVE_COPY_LOOKUP_CAP) {
+      logger.warn(
+        {
+          cap: DENIED_LIVE_COPY_LOOKUP_CAP,
+          messageIdCount: messageIds.length,
+          deniedPersonaCount: personaIds.length,
+        },
+        'Denied live-copy lookup hit its cap; some live copies may be unfiltered'
+      );
+    }
+    // A row can carry several chunk ids; only the queried ones are returned.
+    const queried = new Set(messageIds);
+    const matched = new Set<string>();
+    for (const row of rows) {
+      for (const id of row.discordMessageId) {
+        if (queried.has(id)) {
+          matched.add(id);
+        }
+      }
+    }
+    return [...matched];
   }
 
   async getUserTimezone(internalUserId: string): Promise<string> {
