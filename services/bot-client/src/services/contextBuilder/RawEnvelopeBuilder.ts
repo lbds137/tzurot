@@ -201,6 +201,8 @@ export function buildRawAssemblyInputs(
      * refetched after the embed-processing wait.
      */
     rawMessageEmbedsXml?: string[];
+    /** BLOCK-denied Discord ids for this message's scope; omitted when none. */
+    rawBlockDeniedDiscordIds?: string[];
   }
 ): RawAssemblyInputs {
   return {
@@ -234,5 +236,6 @@ export function buildRawAssemblyInputs(
     rawExtendedContextImageAttachments: raw?.imageAttachments,
     rawExtendedContextVoiceMessages: raw?.voiceAttachments,
     knownChannelEnvironments: buildKnownChannelEnvironments(message.client),
+    rawBlockDeniedDiscordIds: refs?.rawBlockDeniedDiscordIds,
   };
 }

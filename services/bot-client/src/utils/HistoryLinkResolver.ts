@@ -26,7 +26,7 @@ import {
   MessageLinkParser,
   type ParsedMessageLink,
 } from '@tzurot/common-types/utils/messageLinkParser';
-import { toHiddenStoredReference } from '../handlers/references/blockedReferenceRedaction.js';
+import { toHiddenStoredReference } from '@tzurot/common-types/utils/hiddenReference';
 import { buildMessageContent } from './MessageContentBuilder.js';
 import { verifyUserCanAccessChannel } from './channelAccess.js';
 import { resolveWebhookAwareDisplayName } from './webhookNaming.js';

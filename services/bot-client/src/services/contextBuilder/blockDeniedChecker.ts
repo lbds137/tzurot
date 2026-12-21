@@ -39,3 +39,28 @@ export function buildBlockDeniedChecker(
       getThreadParentId(message.channel) ?? undefined
     );
 }
+
+/**
+ * The same BLOCK-denied scope as {@link buildBlockDeniedChecker}, enumerated as
+ * Discord ids for the envelope (the worker filters stored history by persona
+ * owner, which it can only resolve from ids, not from a predicate).
+ *
+ * Returns `undefined` when no cache is configured or nothing is denied, so the
+ * envelope field is omitted rather than shipped empty.
+ */
+export function buildBlockDeniedIds(
+  denylistCache: DenylistCache | undefined,
+  message: Message,
+  personalityId: string
+): string[] | undefined {
+  if (denylistCache === undefined) {
+    return undefined;
+  }
+  const ids = denylistCache.getBlockedUserIds(
+    message.guildId ?? undefined,
+    message.channelId,
+    personalityId,
+    getThreadParentId(message.channel) ?? undefined
+  );
+  return ids.length > 0 ? ids : undefined;
+}

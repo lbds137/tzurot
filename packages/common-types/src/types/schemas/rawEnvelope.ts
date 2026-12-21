@@ -172,6 +172,15 @@ export const rawAssemblyInputsSchema = z.object({
    * Keyed by channelId. Missing entries degrade to id-only location blocks.
    */
   knownChannelEnvironments: z.record(z.string(), discordEnvironmentSchema).optional(),
+  /**
+   * Discord ids of users BLOCK-denied for this message's scope (bot-wide,
+   * guild, channel incl. thread inheritance, personality). The worker drops
+   * their stored history rows and hides their authorship in references stored
+   * on other rows. ABSENT or EMPTY = nothing denied — unlike the extended-
+   * context arrays above there is no distinction, so an older sender that
+   * omits the field simply gets no filtering. MUTE entries are never listed.
+   */
+  rawBlockDeniedDiscordIds: z.array(z.string()).optional(),
 });
 
 export type RawDiscordUser = z.infer<typeof rawDiscordUserSchema>;

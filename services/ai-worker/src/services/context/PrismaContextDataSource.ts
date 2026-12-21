@@ -34,6 +34,13 @@ import type {
   RelayEchoUserIdentity,
 } from './types.js';
 
+/**
+ * Ceiling on personas returned for a denied-owner lookup. A denylist is a
+ * handful of users with a handful of personas each; the cap only bounds a
+ * pathological row count (rule: every findMany takes a `take`).
+ */
+const OWNED_PERSONA_LOOKUP_CAP = 5000;
+
 export class PrismaContextDataSource implements ContextDataSource {
   private readonly history: ConversationHistoryService;
   private readonly users: UserService;
@@ -73,6 +80,18 @@ export class PrismaContextDataSource implements ContextDataSource {
       where: { discordId },
       select: { id: true, username: true },
     });
+  }
+
+  async getPersonaIdsOwnedByDiscordIds(discordIds: string[]): Promise<string[]> {
+    if (discordIds.length === 0) {
+      return [];
+    }
+    const rows = await this.prisma.persona.findMany({
+      where: { owner: { discordId: { in: discordIds } } },
+      select: { id: true },
+      take: OWNED_PERSONA_LOOKUP_CAP,
+    });
+    return rows.map(row => row.id);
   }
 
   async getUserTimezone(internalUserId: string): Promise<string> {

@@ -934,7 +934,8 @@ describe('MessageContextBuilder', () => {
 
     it('gives the reference extractor the identical block-denied predicate the live fetch uses', async () => {
       const isBlocked = vi.fn((id: string, ..._scope: unknown[]) => id === 'blocked-user');
-      const denylistCache = { isBlocked } as unknown as DenylistCache;
+      const getBlockedUserIds = vi.fn((..._scope: unknown[]) => ['blocked-user']);
+      const denylistCache = { isBlocked, getBlockedUserIds } as unknown as DenylistCache;
       const wiredBuilder = new MessageContextBuilder({} as any, denylistCache);
 
       mockExtractReferencesWithReplacement.mockResolvedValue({
@@ -949,7 +950,7 @@ describe('MessageContextBuilder', () => {
       });
       mockFetchRecentMessages.mockResolvedValue({ messages: [], fetchedCount: 0, keptCount: 0 });
 
-      await wiredBuilder.buildContext(mockMessage, mockPersonality, 'Hello', {
+      const built = await wiredBuilder.buildContext(mockMessage, mockPersonality, 'Hello', {
         extendedContext: {
           maxMessages: 50,
           maxAge: null,
@@ -975,6 +976,29 @@ describe('MessageContextBuilder', () => {
       expect(refPredicate('blocked-user')).toBe(true);
       expect(refPredicate('someone-else')).toBe(false);
       expect(isBlocked.mock.calls[0][3]).toBe(mockPersonality.id);
+
+      // The envelope carries the enumerated ids for the worker's stored-history
+      // filter, computed with the same personality scope.
+      expect(built.context.rawAssemblyInputs?.rawBlockDeniedDiscordIds).toEqual(['blocked-user']);
+      expect(getBlockedUserIds.mock.calls[0][2]).toBe(mockPersonality.id);
+    });
+
+    it('omits rawBlockDeniedDiscordIds from the envelope when no denylist cache is configured', async () => {
+      mockExtractReferencesWithReplacement.mockResolvedValue({
+        rawReferences: [],
+        updatedContent: 'Hello',
+      });
+      mockResolveAllMentions.mockReturnValue({
+        processedContent: 'Hello',
+        mentionedUsers: [],
+        mentionedChannels: [],
+        mentionedRoles: [],
+      });
+
+      const built = await builder.buildContext(mockMessage, mockPersonality, 'Hello');
+
+      expect(built.context.rawAssemblyInputs).toBeDefined();
+      expect(built.context.rawAssemblyInputs?.rawBlockDeniedDiscordIds).toBeUndefined();
     });
 
     it('should NOT apply the per-user epoch in weigh-in mode even when one is set', async () => {

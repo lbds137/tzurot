@@ -47,11 +47,13 @@ const mockFindUnique = vi.fn();
 const mockUserFindUnique = vi.fn();
 const mockPersonalityFindMany = vi.fn();
 const mockConversationHistoryFindMany = vi.fn();
+const mockPersonaFindMany = vi.fn();
 const fakePrisma = {
   userPersonaHistoryConfig: { findUnique: mockFindUnique },
   user: { findUnique: mockUserFindUnique },
   personality: { findMany: mockPersonalityFindMany },
   conversationHistory: { findMany: mockConversationHistoryFindMany },
+  persona: { findMany: mockPersonaFindMany },
 } as unknown as PrismaClient;
 
 describe('PrismaContextDataSource', () => {
@@ -148,6 +150,24 @@ describe('PrismaContextDataSource', () => {
       select: { id: true, username: true },
     });
     expect(result).toEqual({ id: 'internal-1', username: 'someone' });
+  });
+
+  it('maps denied Discord ids to owned persona ids with a bounded query', async () => {
+    mockPersonaFindMany.mockResolvedValue([{ id: 'persona-a' }, { id: 'persona-b' }]);
+
+    const result = await source.getPersonaIdsOwnedByDiscordIds(['d-1', 'd-2']);
+
+    expect(mockPersonaFindMany).toHaveBeenCalledWith({
+      where: { owner: { discordId: { in: ['d-1', 'd-2'] } } },
+      select: { id: true },
+      take: expect.any(Number),
+    });
+    expect(result).toEqual(['persona-a', 'persona-b']);
+  });
+
+  it('skips the persona query entirely for an empty denied list', async () => {
+    await expect(source.getPersonaIdsOwnedByDiscordIds([])).resolves.toEqual([]);
+    expect(mockPersonaFindMany).not.toHaveBeenCalled();
   });
 
   it('delegates getUserTimezone', async () => {

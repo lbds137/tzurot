@@ -1346,4 +1346,107 @@ describe('DenylistCache', () => {
       expect(guilds.size).toBe(2);
     });
   });
+
+  describe('getBlockedUserIds — parity with isBlocked', () => {
+    type Entry = {
+      type: 'USER';
+      discordId: string;
+      scope: 'BOT' | 'GUILD' | 'CHANNEL' | 'PERSONALITY';
+      scopeId: string;
+      mode: 'BLOCK' | 'MUTE';
+    };
+    const entry = (
+      discordId: string,
+      scope: Entry['scope'],
+      scopeId: string,
+      mode: Entry['mode']
+    ): Entry => ({ type: 'USER', discordId, scope, scopeId, mode });
+
+    const ALL_IDS = [
+      'bot-block',
+      'bot-mute',
+      'guild-block',
+      'guild-mute',
+      'guild-other',
+      'chan-block',
+      'chan-mute',
+      'chan-other',
+      'parent-block',
+      'thread-mute-over-parent-block',
+      'thread-block-parent-mute',
+      'pers-block',
+      'pers-mute',
+      'pers-other',
+      'nobody',
+    ];
+
+    function seed(): void {
+      const entries: Entry[] = [
+        entry('bot-block', 'BOT', '*', 'BLOCK'),
+        entry('bot-mute', 'BOT', '*', 'MUTE'),
+        entry('guild-block', 'GUILD', 'g1', 'BLOCK'),
+        entry('guild-mute', 'GUILD', 'g1', 'MUTE'),
+        entry('guild-other', 'GUILD', 'g2', 'BLOCK'),
+        entry('chan-block', 'CHANNEL', 'c1', 'BLOCK'),
+        entry('chan-mute', 'CHANNEL', 'c1', 'MUTE'),
+        entry('chan-other', 'CHANNEL', 'c2', 'BLOCK'),
+        entry('parent-block', 'CHANNEL', 'parent', 'BLOCK'),
+        entry('thread-mute-over-parent-block', 'CHANNEL', 'parent', 'BLOCK'),
+        entry('thread-mute-over-parent-block', 'CHANNEL', 'thread', 'MUTE'),
+        entry('thread-block-parent-mute', 'CHANNEL', 'parent', 'MUTE'),
+        entry('thread-block-parent-mute', 'CHANNEL', 'thread', 'BLOCK'),
+        entry('pers-block', 'PERSONALITY', 'p1', 'BLOCK'),
+        entry('pers-mute', 'PERSONALITY', 'p1', 'MUTE'),
+        entry('pers-other', 'PERSONALITY', 'p2', 'BLOCK'),
+      ];
+      for (const e of entries) {
+        cache.handleEvent({ type: 'add', entry: e });
+      }
+    }
+
+    const scopes: Array<
+      [string, string | undefined, string | undefined, string | undefined, string | undefined]
+    > = [
+      ['no scope', undefined, undefined, undefined, undefined],
+      ['guild g1', 'g1', undefined, undefined, undefined],
+      ['channel c1', undefined, 'c1', undefined, undefined],
+      ['thread under parent', undefined, 'thread', undefined, 'parent'],
+      ['plain channel with unused parent', undefined, 'c1', undefined, 'parent'],
+      ['personality p1', undefined, undefined, 'p1', undefined],
+      ['everything', 'g1', 'thread', 'p1', 'parent'],
+    ];
+
+    it.each(scopes)(
+      'membership equals isBlocked for every id (%s)',
+      (_label, guildId, channelId, personalityId, parentChannelId) => {
+        seed();
+
+        const enumerated = new Set(
+          cache.getBlockedUserIds(guildId, channelId, personalityId, parentChannelId)
+        );
+
+        for (const id of ALL_IDS) {
+          expect(enumerated.has(id), id).toBe(
+            cache.isBlocked(id, guildId, channelId, personalityId, parentChannelId)
+          );
+        }
+      }
+    );
+
+    it('lets an explicit thread MUTE override a parent BLOCK, and omits MUTE entries', () => {
+      seed();
+
+      const ids = cache.getBlockedUserIds(undefined, 'thread', undefined, 'parent');
+
+      expect(ids).toContain('parent-block');
+      expect(ids).toContain('thread-block-parent-mute');
+      expect(ids).not.toContain('thread-mute-over-parent-block');
+      expect(ids).not.toContain('bot-mute');
+      expect(ids).toContain('bot-block');
+    });
+
+    it('returns an empty list for an empty cache', () => {
+      expect(cache.getBlockedUserIds('g1', 'c1', 'p1', 'parent')).toEqual([]);
+    });
+  });
 });
