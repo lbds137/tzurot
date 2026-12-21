@@ -33,7 +33,7 @@ vi.mock('@tzurot/common-types/config/config', async () => {
 
 // Mock memory helpers
 vi.mock('./memoryHelpers.js', () => ({
-  getDefaultPersonaId: vi.fn(),
+  getOwnedPersonaIds: vi.fn(),
 }));
 
 // Mock resolveProvisionedUserId
@@ -49,7 +49,7 @@ vi.mock('../../services/EmbeddingService.js', () => ({
 }));
 
 import { handleSearch } from './memorySearch.js';
-import { getDefaultPersonaId } from './memoryHelpers.js';
+import { getOwnedPersonaIds } from './memoryHelpers.js';
 import { resolveProvisionedUserId } from '../../utils/resolveProvisionedUserId.js';
 import { stubRouteResolvers } from '../../test/shared-route-test-utils.js';
 import {
@@ -59,7 +59,7 @@ import {
 } from '../../services/EmbeddingService.js';
 
 const mockResolveProvisionedUserId = vi.mocked(resolveProvisionedUserId);
-const mockGetDefaultPersonaId = vi.mocked(getDefaultPersonaId);
+const mockGetOwnedPersonaIds = vi.mocked(getOwnedPersonaIds);
 
 const mockIsEmbeddingAvailable = vi.mocked(isEmbeddingServiceAvailable);
 const mockGenerateEmbedding = vi.mocked(generateEmbedding);
@@ -125,7 +125,7 @@ describe('memorySearch', () => {
 
     it('should return empty results when user has no default persona', async () => {
       mockResolveProvisionedUserId.mockReturnValue(TEST_USER_ID);
-      mockGetDefaultPersonaId.mockResolvedValue(null);
+      mockGetOwnedPersonaIds.mockResolvedValue([]);
       const res = createMockRes();
 
       await handleSearch(deps())(createMockReq({ query: 'test' }), res, () => undefined);
@@ -138,7 +138,7 @@ describe('memorySearch', () => {
 
     it('should return validation error for invalid date filters', async () => {
       mockResolveProvisionedUserId.mockReturnValue(TEST_USER_ID);
-      mockGetDefaultPersonaId.mockResolvedValue(TEST_PERSONA_ID);
+      mockGetOwnedPersonaIds.mockResolvedValue([TEST_PERSONA_ID]);
       const res = createMockRes();
 
       await handleSearch(deps())(
@@ -157,7 +157,7 @@ describe('memorySearch', () => {
 
     it('should perform text search when preferTextSearch is true', async () => {
       mockResolveProvisionedUserId.mockReturnValue(TEST_USER_ID);
-      mockGetDefaultPersonaId.mockResolvedValue(TEST_PERSONA_ID);
+      mockGetOwnedPersonaIds.mockResolvedValue([TEST_PERSONA_ID]);
       (mockPrisma.$queryRaw as ReturnType<typeof vi.fn>).mockResolvedValue([
         {
           id: 'mem-1',
@@ -190,9 +190,29 @@ describe('memorySearch', () => {
       expect(mockGenerateEmbedding).not.toHaveBeenCalled();
     });
 
+    it('text search covers every owned persona via persona_id = ANY', async () => {
+      mockResolveProvisionedUserId.mockReturnValue(TEST_USER_ID);
+      mockGetOwnedPersonaIds.mockResolvedValue([TEST_PERSONA_ID, 'sibling-persona-uuid']);
+      (mockPrisma.$queryRaw as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+      const res = createMockRes();
+
+      await handleSearch(deps())(
+        createMockReq({ query: 'test', preferTextSearch: true }),
+        res,
+        () => undefined
+      );
+
+      const sqlArg = (mockPrisma.$queryRaw as ReturnType<typeof vi.fn>).mock.calls[0][0] as {
+        sql: string;
+        values: unknown[];
+      };
+      expect(sqlArg.sql).toContain('m.persona_id = ANY(');
+      expect(sqlArg.values).toContainEqual([TEST_PERSONA_ID, 'sibling-persona-uuid']);
+    });
+
     it('runs the semantic query with exact-recall ivfflat.probes in one transaction', async () => {
       mockResolveProvisionedUserId.mockReturnValue(TEST_USER_ID);
-      mockGetDefaultPersonaId.mockResolvedValue(TEST_PERSONA_ID);
+      mockGetOwnedPersonaIds.mockResolvedValue([TEST_PERSONA_ID]);
       mockGenerateEmbedding.mockResolvedValue([0.1, 0.2, 0.3]);
       mockFormatAsVector.mockReturnValue('[0.1,0.2,0.3]');
       const queryRawMock = mockPrisma.$queryRaw as ReturnType<typeof vi.fn>;
@@ -229,7 +249,7 @@ describe('memorySearch', () => {
 
     it('should perform semantic search and fall back to text on empty results', async () => {
       mockResolveProvisionedUserId.mockReturnValue(TEST_USER_ID);
-      mockGetDefaultPersonaId.mockResolvedValue(TEST_PERSONA_ID);
+      mockGetOwnedPersonaIds.mockResolvedValue([TEST_PERSONA_ID]);
       mockGenerateEmbedding.mockResolvedValue([0.1, 0.2, 0.3]);
       mockFormatAsVector.mockReturnValue('[0.1,0.2,0.3]');
       (mockPrisma.$queryRaw as ReturnType<typeof vi.fn>)
@@ -257,7 +277,7 @@ describe('memorySearch', () => {
 
     it('should return error when embedding generation fails', async () => {
       mockResolveProvisionedUserId.mockReturnValue(TEST_USER_ID);
-      mockGetDefaultPersonaId.mockResolvedValue(TEST_PERSONA_ID);
+      mockGetOwnedPersonaIds.mockResolvedValue([TEST_PERSONA_ID]);
       mockGenerateEmbedding.mockRejectedValue(new Error('embedding error'));
       const res = createMockRes();
 
@@ -271,7 +291,7 @@ describe('memorySearch', () => {
 
       beforeEach(() => {
         mockResolveProvisionedUserId.mockReturnValue(TEST_USER_ID);
-        mockGetDefaultPersonaId.mockResolvedValue(TEST_PERSONA_ID);
+        mockGetOwnedPersonaIds.mockResolvedValue([TEST_PERSONA_ID]);
         mockGenerateEmbedding.mockRejectedValue(new Error('embedding error'));
       });
 
@@ -308,7 +328,7 @@ describe('memorySearch', () => {
 
     it('should return error when embedding returns null', async () => {
       mockResolveProvisionedUserId.mockReturnValue(TEST_USER_ID);
-      mockGetDefaultPersonaId.mockResolvedValue(TEST_PERSONA_ID);
+      mockGetOwnedPersonaIds.mockResolvedValue([TEST_PERSONA_ID]);
       mockGenerateEmbedding.mockResolvedValue(null);
       const res = createMockRes();
 
@@ -319,7 +339,7 @@ describe('memorySearch', () => {
 
     it('should return semantic results with similarity scores', async () => {
       mockResolveProvisionedUserId.mockReturnValue(TEST_USER_ID);
-      mockGetDefaultPersonaId.mockResolvedValue(TEST_PERSONA_ID);
+      mockGetOwnedPersonaIds.mockResolvedValue([TEST_PERSONA_ID]);
       mockGenerateEmbedding.mockResolvedValue([0.1, 0.2, 0.3]);
       mockFormatAsVector.mockReturnValue('[0.1,0.2,0.3]');
       (mockPrisma.$queryRaw as ReturnType<typeof vi.fn>).mockResolvedValue([
@@ -355,7 +375,7 @@ describe('memorySearch', () => {
 
     it('should set hasMore when results exceed limit', async () => {
       mockResolveProvisionedUserId.mockReturnValue(TEST_USER_ID);
-      mockGetDefaultPersonaId.mockResolvedValue(TEST_PERSONA_ID);
+      mockGetOwnedPersonaIds.mockResolvedValue([TEST_PERSONA_ID]);
       // Generate limit + 1 results to trigger hasMore
       const results = Array.from({ length: 11 }, (_, i) => ({
         id: `mem-${i}`,

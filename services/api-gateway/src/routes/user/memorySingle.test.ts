@@ -32,7 +32,7 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
 
 // Mock memory helpers
 vi.mock('./memoryHelpers.js', () => ({
-  getDefaultPersonaId: vi.fn(),
+  getOwnedPersonaIds: vi.fn(),
 }));
 
 // Mock resolveProvisionedUserId
@@ -56,7 +56,7 @@ import {
   handleSetMemoryLock,
   handleDeleteMemory,
 } from './memorySingle.js';
-import { getDefaultPersonaId } from './memoryHelpers.js';
+import { getOwnedPersonaIds } from './memoryHelpers.js';
 import { resolveProvisionedUserId } from '../../utils/resolveProvisionedUserId.js';
 import { isEmbeddingServiceAvailable, generateEmbedding } from '../../services/EmbeddingService.js';
 import { propagateDeletionToFacts } from '@tzurot/conversation-history';
@@ -84,7 +84,8 @@ const mockIsEmbeddingAvailable = vi.mocked(isEmbeddingServiceAvailable);
 const mockGenerateEmbedding = vi.mocked(generateEmbedding);
 
 const mockResolveProvisionedUserId = vi.mocked(resolveProvisionedUserId);
-const mockGetDefaultPersonaId = vi.mocked(getDefaultPersonaId);
+const mockGetOwnedPersonaIds = vi.mocked(getOwnedPersonaIds);
+const SIBLING_PERSONA_ID = '00000000-0000-0000-0000-000000000003';
 const mockPropagateDeletionToFacts = vi.mocked(propagateDeletionToFacts);
 
 /** Shared deps for the new (deps) => RequestHandler signature. */
@@ -130,7 +131,7 @@ describe('memorySingle handlers', () => {
 
     // Default successful mocks
     mockResolveProvisionedUserId.mockReturnValue(TEST_USER_ID);
-    mockGetDefaultPersonaId.mockResolvedValue(TEST_PERSONA_ID);
+    mockGetOwnedPersonaIds.mockResolvedValue([TEST_PERSONA_ID, SIBLING_PERSONA_ID]);
     mockPrisma.memory.findFirst.mockResolvedValue(defaultMemory);
     mockPrisma.memory.update.mockResolvedValue(defaultMemory);
     mockPrisma.$executeRaw.mockResolvedValue(1);
@@ -163,8 +164,20 @@ describe('memorySingle handlers', () => {
       expect(res.status).toHaveBeenCalledWith(400);
     });
 
+    it('scopes ownership to every owned persona, never an unowned one', async () => {
+      mockGetOwnedPersonaIds.mockResolvedValue(['persona-a', 'persona-b']);
+      const { req, res } = createMockReqRes({ id: TEST_MEMORY_ID });
+
+      await handleGetMemory(deps())(req, res, () => undefined);
+
+      const call = mockPrisma.memory.findFirst.mock.calls[0]?.[0] as {
+        where: { personaId: { in: string[] } };
+      };
+      expect(call.where.personaId).toEqual({ in: ['persona-a', 'persona-b'] });
+    });
+
     it('should return 404 when user has no persona', async () => {
-      mockGetDefaultPersonaId.mockResolvedValue(null);
+      mockGetOwnedPersonaIds.mockResolvedValue([]);
       const { req, res } = createMockReqRes({ id: TEST_MEMORY_ID });
 
       await handleGetMemory(deps())(req, res, () => undefined);
@@ -188,7 +201,7 @@ describe('memorySingle handlers', () => {
         expect.objectContaining({
           where: {
             id: TEST_MEMORY_ID,
-            personaId: TEST_PERSONA_ID,
+            personaId: { in: [TEST_PERSONA_ID, SIBLING_PERSONA_ID] },
             visibility: 'normal',
           },
         })
@@ -348,7 +361,7 @@ describe('memorySingle handlers', () => {
     });
 
     it('should return 404 when user has no persona', async () => {
-      mockGetDefaultPersonaId.mockResolvedValue(null);
+      mockGetOwnedPersonaIds.mockResolvedValue([]);
       const { req, res } = createMockReqRes({ id: TEST_MEMORY_ID }, { content: 'new content' });
 
       await handleUpdateMemory(deps())(req, res, () => undefined);
@@ -539,7 +552,7 @@ describe('memorySingle handlers', () => {
     });
 
     it('should return 404 when user has no persona', async () => {
-      mockGetDefaultPersonaId.mockResolvedValue(null);
+      mockGetOwnedPersonaIds.mockResolvedValue([]);
       const { req, res } = createMockReqRes({ id: TEST_MEMORY_ID }, { locked: true });
 
       await handleSetMemoryLock(deps())(req, res, () => undefined);
@@ -702,7 +715,7 @@ describe('memorySingle handlers', () => {
     });
 
     it('should return 404 when user has no persona', async () => {
-      mockGetDefaultPersonaId.mockResolvedValue(null);
+      mockGetOwnedPersonaIds.mockResolvedValue([]);
       const { req, res } = createMockReqRes({ id: TEST_MEMORY_ID });
 
       await handleDeleteMemory(deps())(req, res, () => undefined);
@@ -761,7 +774,7 @@ describe('memorySingle handlers', () => {
       expect(mockPrisma.memory.findFirst).toHaveBeenCalledWith({
         where: {
           id: TEST_MEMORY_ID,
-          personaId: TEST_PERSONA_ID,
+          personaId: { in: [TEST_PERSONA_ID, SIBLING_PERSONA_ID] },
           visibility: 'normal',
         },
       });

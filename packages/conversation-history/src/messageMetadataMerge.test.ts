@@ -83,6 +83,7 @@ describe('mergeMessageMetadata', () => {
 });
 
 const PERSONA_ID = 'a3f1c2d4-0000-4000-8000-000000000010';
+const SIBLING_PERSONA_ID = 'a3f1c2d4-0000-4000-8000-000000000012';
 const PERSONALITY_ID = 'a3f1c2d4-0000-4000-8000-000000000011';
 
 describe('markHistoryWindowIncognito', () => {
@@ -102,7 +103,7 @@ describe('markHistoryWindowIncognito', () => {
     const cutoff = new Date('2026-01-15T11:45:00.000Z');
 
     const result = await markHistoryWindowIncognito(prisma, {
-      personaId: PERSONA_ID,
+      personaIds: [PERSONA_ID, SIBLING_PERSONA_ID],
       personalityId: PERSONALITY_ID,
       cutoff,
     });
@@ -111,10 +112,10 @@ describe('markHistoryWindowIncognito', () => {
       markedCount: 2,
       affectedPersonalityIds: [PERSONALITY_ID],
     });
-    const [strings, patch, personaId, boundCutoff, personalityFilter] = queryRaw.mock.calls[0] as [
+    const [strings, patch, personaIds, boundCutoff, personalityFilter] = queryRaw.mock.calls[0] as [
       string[],
       string,
-      string,
+      string[],
       Date,
       { strings: string[]; values: unknown[] },
     ];
@@ -126,7 +127,8 @@ describe('markHistoryWindowIncognito', () => {
     expect(sql).toContain("(message_metadata->>'incognito') IS DISTINCT FROM 'true'");
     expect(sql).toContain('RETURNING personality_id');
     expect(JSON.parse(patch)).toEqual({ incognito: true, incognitoKind: 'session' });
-    expect(personaId).toBe(PERSONA_ID);
+    expect(sql).toContain('persona_id = ANY(');
+    expect(personaIds).toEqual([PERSONA_ID, SIBLING_PERSONA_ID]);
     expect(boundCutoff).toBe(cutoff);
     expect(personalityFilter.strings.join('')).toContain('personality_id =');
     expect(personalityFilter.values).toEqual([PERSONALITY_ID]);
@@ -136,7 +138,7 @@ describe('markHistoryWindowIncognito', () => {
     const cutoff = new Date('2026-01-15T11:45:00.000Z');
 
     const result = await markHistoryWindowIncognito(prisma, {
-      personaId: PERSONA_ID,
+      personaIds: [PERSONA_ID],
       cutoff,
     });
 
@@ -157,7 +159,7 @@ describe('markHistoryWindowIncognito', () => {
 
     await expect(
       markHistoryWindowIncognito(prisma, {
-        personaId: PERSONA_ID,
+        personaIds: [PERSONA_ID],
         cutoff: new Date('2026-01-15T11:45:00.000Z'),
       })
     ).rejects.toThrow('deadlock detected');

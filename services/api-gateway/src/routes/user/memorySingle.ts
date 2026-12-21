@@ -21,7 +21,7 @@ import { sendZodError } from '../../utils/zodHelpers.js';
 import { getParam } from '../../utils/requestParams.js';
 import type { ProvisionedRequest } from '../../types.js';
 import { resolveProvisionedUserId } from '../../utils/resolveProvisionedUserId.js';
-import { getDefaultPersonaId } from './memoryHelpers.js';
+import { getOwnedPersonaIds } from './memoryHelpers.js';
 import {
   generateEmbedding,
   formatAsVector,
@@ -58,8 +58,8 @@ async function verifyMemoryOwnership(
 
   const userId = resolveProvisionedUserId(req);
 
-  const personaId = await getDefaultPersonaId(prisma, userId);
-  if (personaId === null) {
+  const personaIds = await getOwnedPersonaIds(prisma, userId);
+  if (personaIds.length === 0) {
     sendError(res, ErrorResponses.notFound(MEMORY_RESOURCE));
     return null;
   }
@@ -67,7 +67,7 @@ async function verifyMemoryOwnership(
   const memory = await prisma.memory.findFirst({
     where: {
       id: memoryId,
-      personaId,
+      personaId: { in: personaIds },
       visibility: 'normal',
     },
   });
@@ -139,8 +139,8 @@ export const handleGetMemory = (deps: RouteDeps): RequestHandler => {
 
     const userId = resolveProvisionedUserId(req);
 
-    const personaId = await getDefaultPersonaId(prisma, userId);
-    if (personaId === null) {
+    const personaIds = await getOwnedPersonaIds(prisma, userId);
+    if (personaIds.length === 0) {
       sendError(res, ErrorResponses.notFound(MEMORY_RESOURCE));
       return;
     }
@@ -148,7 +148,7 @@ export const handleGetMemory = (deps: RouteDeps): RequestHandler => {
     const memory = await prisma.memory.findFirst({
       where: {
         id: memoryId,
-        personaId,
+        personaId: { in: personaIds },
         visibility: 'normal',
       },
       include: PERSONALITY_INCLUDE,

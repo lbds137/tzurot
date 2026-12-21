@@ -94,8 +94,9 @@ export async function mergeMessageMetadata(
 }
 
 export interface MarkHistoryIncognitoWindowInput {
-  personaId: string;
-  /** Specific personality UUID, or omit to cover all personalities for the persona. */
+  /** Persona UUIDs whose rows are covered; an empty array matches nothing. */
+  personaIds: string[];
+  /** Specific personality UUID, or omit to cover all personalities for the personas. */
   personalityId?: string;
   cutoff: Date;
 }
@@ -112,7 +113,7 @@ const RETROACTIVE_INCOGNITO_PATCH = JSON.stringify({
 
 /**
  * Retroactively mark non-deleted, non-incognito `conversation_history` rows in
- * a persona's recent time window as session-incognito (`{ incognito: true,
+ * the given personas' recent time window as session-incognito (`{ incognito: true,
  * incognitoKind: 'session' }`) via server-side JSONB merge.
  *
  * Keeps all `conversation_history.message_metadata` UPDATEs inside this module
@@ -139,7 +140,7 @@ export async function markHistoryWindowIncognito(
                                 THEN message_metadata ELSE '{}'::jsonb END
                            || ${RETROACTIVE_INCOGNITO_PATCH}::jsonb,
         updated_at = NOW()
-    WHERE persona_id = ${input.personaId}::uuid
+    WHERE persona_id = ANY(${input.personaIds}::uuid[])
       AND created_at >= ${input.cutoff}
       AND deleted_at IS NULL
       AND (message_metadata->>'incognito') IS DISTINCT FROM 'true'

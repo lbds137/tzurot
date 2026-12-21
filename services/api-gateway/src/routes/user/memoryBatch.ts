@@ -29,8 +29,7 @@ import {
   IssuePurgeTokenSchema,
   PurgeMemoriesSchema,
 } from '@tzurot/common-types/schemas/api/memory';
-import { type Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
-import { idPrefix } from '@tzurot/common-types/utils/logContentPreview';
+import { type Prisma } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { propagateDeletionToFacts } from '@tzurot/conversation-history';
 import type { RouteDeps } from '../routeDeps.js';
@@ -40,31 +39,16 @@ import { ErrorResponses } from '../../utils/errorResponses.js';
 import { sendZodError } from '../../utils/zodHelpers.js';
 import type { ProvisionedRequest } from '../../types.js';
 import { resolveProvisionedUserId } from '../../utils/resolveProvisionedUserId.js';
-import { getDefaultPersonaId, getPersonalityById, parseTimeframeFilter } from './memoryHelpers.js';
+import { getPersonalityById, parseTimeframeFilter } from './memoryHelpers.js';
 import {
   requireRedis,
-  resolvePersonaIdForBatch as resolvePersonaIdForBatchHelper,
+  resolvePersonaIdsForBatch,
+  verifyPersonaOwnership,
   executeBatchDelete,
 } from './memoryBatchHelpers.js';
 import { ActionTokenService } from '../../services/ActionTokenService.js';
 
 const logger = createLogger('memory-batch');
-
-/** Local wrapper that threads getDefaultPersonaId through to the helper. */
-async function resolvePersonaIdForBatch(
-  prisma: PrismaClient,
-  userId: string,
-  requestedPersonaId: string | undefined,
-  res: Response
-): Promise<string | null> {
-  return resolvePersonaIdForBatchHelper(
-    prisma,
-    userId,
-    requestedPersonaId,
-    res,
-    getDefaultPersonaId
-  );
-}
 
 /**
  * Handler for POST /api/user/memory/delete/preview
@@ -102,13 +86,13 @@ export const handleBatchDeletePreview = (deps: RouteDeps): RequestHandler => {
       return;
     }
 
-    const personaId = await resolvePersonaIdForBatch(prisma, userId, requestedPersonaId, res);
-    if (personaId === null) {
+    const personaIds = await resolvePersonaIdsForBatch(prisma, userId, requestedPersonaId, res);
+    if (personaIds === null) {
       return;
     }
 
     const where: Prisma.MemoryWhereInput = {
-      personaId,
+      personaId: { in: personaIds },
       personalityId,
       visibility: 'normal',
       isLocked: false,
@@ -127,7 +111,7 @@ export const handleBatchDeletePreview = (deps: RouteDeps): RequestHandler => {
       prisma.memory.count({ where }),
       prisma.memory.count({
         where: {
-          personaId,
+          personaId: { in: personaIds },
           personalityId,
           visibility: 'normal',
           isLocked: true,
@@ -136,9 +120,13 @@ export const handleBatchDeletePreview = (deps: RouteDeps): RequestHandler => {
       }),
     ]);
 
+    // The token binds the caller's REQUEST (an explicit persona, or none meaning
+    // every owned persona); execute re-resolves ownership from it.
     const previewToken = await tokenService.issuePreviewToken(discordUserId, {
       personalityId,
-      personaId,
+      ...(requestedPersonaId !== undefined && requestedPersonaId !== ''
+        ? { personaId: requestedPersonaId }
+        : {}),
       timeframe,
     });
 
@@ -146,7 +134,7 @@ export const handleBatchDeletePreview = (deps: RouteDeps): RequestHandler => {
       {
         discordUserId,
         personalityId,
-        personaId: idPrefix(personaId),
+        personaCount: personaIds.length,
         wouldDelete,
         lockedWouldSkip,
       },
@@ -218,8 +206,8 @@ export const handleBatchDelete = (deps: RouteDeps): RequestHandler => {
     // Token-bound personaId should match the user's own persona; re-verify
     // ownership defense-in-depth in case the token was issued in an older
     // session that no longer reflects the current persona state.
-    const personaId = await resolvePersonaIdForBatch(prisma, userId, filterPersonaId, res);
-    if (personaId === null) {
+    const personaIds = await resolvePersonaIdsForBatch(prisma, userId, filterPersonaId, res);
+    if (personaIds === null) {
       return;
     }
 
@@ -243,7 +231,7 @@ export const handleBatchDelete = (deps: RouteDeps): RequestHandler => {
       discordUserId,
       personalityId,
       personalityName: personality.name,
-      personaId,
+      personaIds,
       timeframe,
     });
   });
@@ -276,10 +264,18 @@ export const handleIssuePurgeToken = (deps: RouteDeps): RequestHandler => {
       return;
     }
 
-    const { personalityId, confirmationPhrase } = parseResult.data;
+    const { personalityId, confirmationPhrase, personaId } = parseResult.data;
+    const userId = resolveProvisionedUserId(req);
 
     const personality = await getPersonalityById(prisma, personalityId, res);
     if (!personality) {
+      return;
+    }
+
+    if (
+      personaId !== undefined &&
+      !(await verifyPersonaOwnership(prisma, userId, personaId, res))
+    ) {
       return;
     }
 
@@ -292,10 +288,15 @@ export const handleIssuePurgeToken = (deps: RouteDeps): RequestHandler => {
       return;
     }
 
-    const purgeToken = await tokenService.issuePurgeToken(discordUserId, personalityId);
+    const purgeToken = await tokenService.issuePurgeToken(discordUserId, personalityId, personaId);
 
     logger.info(
-      { discordUserId, personalityId, personalityName: personality.name },
+      {
+        discordUserId,
+        personalityId,
+        personalityName: personality.name,
+        personaScope: personaId !== undefined ? 'one' : 'all',
+      },
       '[Memory] Purge token issued'
     );
 
@@ -344,7 +345,7 @@ export const handlePurge = (deps: RouteDeps): RequestHandler => {
       return;
     }
 
-    const { personalityId } = peeked;
+    const { personalityId, personaId: tokenPersonaId } = peeked;
     const userId = resolveProvisionedUserId(req);
 
     const personality = await getPersonalityById(prisma, personalityId, res);
@@ -352,14 +353,11 @@ export const handlePurge = (deps: RouteDeps): RequestHandler => {
       return;
     }
 
-    // Purge always operates on the user's *default* persona. Batch-delete
-    // (above) supports a token-supplied persona override because the preview
-    // flow lets the user filter by persona; purge has no equivalent filter —
-    // it's an all-memories destructive op scoped to the personality. If a
-    // future variant needs persona-scoped purge, mirror resolvePersonaIdForBatch.
-    const defaultPersonaId = await getDefaultPersonaId(prisma, userId);
-    if (defaultPersonaId === null) {
-      sendError(res, ErrorResponses.validationError('No persona found. Create one first.'));
+    // Scope: the token's single persona (ownership re-verified here, in case
+    // it changed since issue) or, when the token names none, every persona the
+    // caller owns.
+    const personaIds = await resolvePersonaIdsForBatch(prisma, userId, tokenPersonaId, res);
+    if (personaIds === null) {
       return;
     }
 
@@ -378,11 +376,11 @@ export const handlePurge = (deps: RouteDeps): RequestHandler => {
 
     const [totalCount, lockedCount] = await Promise.all([
       prisma.memory.count({
-        where: { personaId: defaultPersonaId, personalityId, visibility: 'normal' },
+        where: { personaId: { in: personaIds }, personalityId, visibility: 'normal' },
       }),
       prisma.memory.count({
         where: {
-          personaId: defaultPersonaId,
+          personaId: { in: personaIds },
           personalityId,
           visibility: 'normal',
           isLocked: true,
@@ -392,7 +390,7 @@ export const handlePurge = (deps: RouteDeps): RequestHandler => {
 
     const result = await prisma.memory.updateMany({
       where: {
-        personaId: defaultPersonaId,
+        personaId: { in: personaIds },
         personalityId,
         visibility: 'normal',
         isLocked: false,
@@ -410,7 +408,8 @@ export const handlePurge = (deps: RouteDeps): RequestHandler => {
         discordUserId,
         personalityId,
         personalityName: personality.name,
-        personaId: idPrefix(defaultPersonaId),
+        personaScope: tokenPersonaId !== undefined ? 'one' : 'all',
+        personaCount: personaIds.length,
         totalBefore: totalCount,
         deletedCount: result.count,
         lockedPreserved: lockedCount,
