@@ -235,21 +235,43 @@ export class RedisDeduplicationCache {
   }
 
   /**
-   * Create a hash for a request to detect duplicates
-   * Uses SHA-256 for stable, collision-resistant hashing
+   * Create a hash for a request to detect duplicates.
+   *
+   * Keys on character ID (not display/character name, which is non-unique),
+   * user + channel scope, message text, triggering attachments, and any reroll
+   * attempt identity so distinct same-named characters, distinct attachments
+   * (including attachment-only messages), and distinct reroll attempts do not
+   * collide. Uses SHA-256 for stable, collision-resistant hashing.
    */
   private hashRequest(request: GenerateRequest): string {
     const { personality, message, context } = request;
 
-    // Create hash from key components
-    const personalityName = personality.name;
+    const personalityId = personality.id;
     const messageStr = typeof message === 'string' ? message : JSON.stringify(message);
     const contextStr = `${context.userId}-${context.channelId ?? 'dm'}`;
+    const attachments = (context.attachments ?? []).map(attachment => ({
+      id: attachment.id ?? null,
+      url: attachment.originalUrl ?? attachment.url,
+      contentType: attachment.contentType,
+      name: attachment.name ?? null,
+      size: attachment.size ?? null,
+    }));
+    const reroll =
+      context.reroll !== undefined
+        ? { rowId: context.reroll.rowId, attemptId: context.reroll.attemptId }
+        : null;
 
-    // Create stable hash using SHA-256 for the entire message
-    // 16 hex chars = 64 bits of entropy (sufficient for current usage)
-    const messageHash = sha256Hex(messageStr, { length: 16 });
+    // Hash a structured payload so message text and attachment metadata cannot
+    // collide across delimiter boundaries. 16 hex chars = 64 bits of entropy.
+    const payloadHash = sha256Hex(
+      JSON.stringify({
+        message: messageStr,
+        attachments,
+        ...(reroll !== null ? { reroll } : {}),
+      }),
+      { length: 16 }
+    );
 
-    return `${personalityName}:${contextStr}:${messageHash}`;
+    return `${personalityId}:${contextStr}:${payloadHash}`;
   }
 }

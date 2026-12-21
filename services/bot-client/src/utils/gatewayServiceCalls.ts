@@ -300,7 +300,7 @@ const SUBMIT_RETRY_BASE_DELAY_MS = 2000;
 export async function generate(
   personality: LoadedPersonality,
   context: MessageContext
-): Promise<{ jobId: string; requestId: string }> {
+): Promise<{ jobId: string; requestId: string; duplicate: boolean }> {
   // Attachment-payload context — kept because the gateway downloads
   // extended-context attachments synchronously before responding, so this is
   // the first place to look if the heavy-attachment submit timeout recurs.
@@ -332,8 +332,12 @@ export async function generate(
     logger.error({ status: result.status, error: result.error, attempts }, 'Failed to submit job');
     throw new Error(`Gateway request failed: ${result.status} ${result.error}`);
   }
-  logger.info({ jobId: result.data.jobId }, 'Job submitted successfully');
-  return { jobId: result.data.jobId, requestId: result.data.requestId };
+  const duplicate = result.data.duplicate === true;
+  logger.info(
+    { jobId: result.data.jobId, duplicate },
+    duplicate ? 'Duplicate generation request matched existing job' : 'Job submitted successfully'
+  );
+  return { jobId: result.data.jobId, requestId: result.data.requestId, duplicate };
 }
 
 /**

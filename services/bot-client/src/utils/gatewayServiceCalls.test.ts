@@ -329,7 +329,7 @@ describe('fire-and-forget helpers', () => {
 });
 
 describe('generate', () => {
-  it('returns jobId + requestId on success', async () => {
+  it('returns jobId + requestId + duplicate=false on fresh submit', async () => {
     mockServiceClient.aiGenerate.mockResolvedValue(
       ok({ jobId: 'j-1', requestId: 'r-1', status: JobStatus.Queued })
     );
@@ -340,7 +340,7 @@ describe('generate', () => {
         userId: 'u-1',
       } as never
     );
-    expect(result).toEqual({ jobId: 'j-1', requestId: 'r-1' });
+    expect(result).toEqual({ jobId: 'j-1', requestId: 'r-1', duplicate: false });
     // `message` is hoisted from context.messageContent; the context object is
     // forwarded as the nested `context` payload.
     expect(mockServiceClient.aiGenerate).toHaveBeenCalledWith(
@@ -349,6 +349,20 @@ describe('generate', () => {
         context: expect.objectContaining({ userId: 'u-1' }),
       })
     );
+  });
+
+  it('propagates duplicate=true when the gateway matches an active deduplication entry', async () => {
+    mockServiceClient.aiGenerate.mockResolvedValue(
+      ok({ jobId: 'j-1', requestId: 'r-1', status: JobStatus.Queued, duplicate: true })
+    );
+    const result = await generate(
+      { slug: 'lila' } as never,
+      {
+        messageContent: 'hi',
+        userId: 'u-1',
+      } as never
+    );
+    expect(result).toEqual({ jobId: 'j-1', requestId: 'r-1', duplicate: true });
   });
 
   it('gives up immediately on a non-retryable 4xx', async () => {
@@ -368,7 +382,11 @@ describe('generate', () => {
 
       const promise = generate({ slug: 'lila' } as never, { messageContent: 'hi' } as never);
       await vi.runAllTimersAsync();
-      await expect(promise).resolves.toEqual({ jobId: 'j-2', requestId: 'r-2' });
+      await expect(promise).resolves.toEqual({
+        jobId: 'j-2',
+        requestId: 'r-2',
+        duplicate: false,
+      });
 
       expect(mockServiceClient.aiGenerate).toHaveBeenCalledTimes(2);
     } finally {

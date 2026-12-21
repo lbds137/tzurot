@@ -52,6 +52,13 @@ describe('AiGenerateResponseSchema and AiTranscribeResponseSchema', () => {
     expect(AiGenerateResponseSchema.safeParse(sample).success).toBe(true);
     expect(AiTranscribeResponseSchema.safeParse(sample).success).toBe(true);
   });
+
+  it('accepts optional boolean duplicate flag on AiGenerateResponseSchema', () => {
+    const base = { jobId: 'j', requestId: 'r', status: JobStatus.Queued };
+    expect(AiGenerateResponseSchema.safeParse({ ...base, duplicate: true }).success).toBe(true);
+    expect(AiGenerateResponseSchema.safeParse({ ...base, duplicate: false }).success).toBe(true);
+    expect(AiGenerateResponseSchema.safeParse({ ...base, duplicate: 'yes' }).success).toBe(false);
+  });
 });
 
 describe('AiJobStatusResponseSchema', () => {

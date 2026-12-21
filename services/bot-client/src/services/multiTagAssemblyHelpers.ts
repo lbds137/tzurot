@@ -1,9 +1,10 @@
 /**
  * Assembly-phase helpers for MultiTagCoordinator.
  *
- * Extracted from `multiTagCoordinatorHelpers.ts` so every coordinator module
- * stays well under the 400-line `max-lines` cap. Covers the in-flight window
- * from `Promise.all(submitSlot)` through `persistence.putEntry`:
+ * Extracted from `MultiTagCoordinator.ts` and `multiTagCoordinatorHelpers.ts`
+ * so every coordinator module stays well under the 400-line `max-lines` cap.
+ * Covers the in-flight window from `Promise.all(submitSlot)` through
+ * `persistence.putEntry`:
  * - `AssemblingGroup`: tracks submitted jobIds and buffered early results.
  * - `registerSubmittedSlot`: registers `jobToGroup` synchronously before
  *   `jobTracker.trackJob` (or marks stale if shutdown began mid-submit).
@@ -96,6 +97,11 @@ export function bufferEarlyResult(
  * still submitting sees `ownsJob === true` and buffers in `assemblingGroups`
  * instead of falling through to single-personality delivery.
  *
+ * Refuses to overwrite ownership or tracking when `jobId` is already owned by
+ * an active group or tracked by `jobTracker` (defense-in-depth alongside the
+ * gateway's `duplicate` flag), returning `false` so the caller treats the slot
+ * as a duplicate instead of stranding the original owner.
+ *
  * When shutdown began while the slot's submit HTTP call was in flight, skip
  * in-memory ownership and tracker registration and mark the newly-created
  * jobId stale best-effort so a post-restart result is discarded.
@@ -106,10 +112,10 @@ export function registerSubmittedSlot(opts: {
   assembling: AssemblingGroup;
   shuttingDown: boolean;
   jobToGroup: Map<string, string>;
-  jobTracker: Pick<JobTracker, 'trackJob'>;
+  jobTracker: Pick<JobTracker, 'trackJob'> & Partial<Pick<JobTracker, 'isTracking'>>;
   persistence: { markStale(...jobIds: string[]): Promise<void> };
   onMarkedStale: () => void;
-}): void {
+}): boolean {
   const {
     submitted,
     groupId,
@@ -128,7 +134,21 @@ export function registerSubmittedSlot(opts: {
         'Failed to mark post-shutdown submitted slot stale'
       );
     });
-    return;
+    return true;
+  }
+  const existingGroupId = jobToGroup.get(submitted.jobId);
+  const alreadyTracked = jobTracker.isTracking?.(submitted.jobId) === true;
+  if (existingGroupId !== undefined || alreadyTracked) {
+    logger.error(
+      {
+        jobId: submitted.jobId,
+        groupId,
+        existingGroupId,
+        alreadyTracked,
+      },
+      'Duplicate jobId already active — refusing to overwrite group ownership or tracker'
+    );
+    return false;
   }
   jobToGroup.set(submitted.jobId, groupId);
   assembling.submittedJobIds.add(submitted.jobId);
@@ -147,6 +167,52 @@ export function registerSubmittedSlot(opts: {
     assembling.submittedJobIds.delete(submitted.jobId);
     throw trackErr;
   }
+  return true;
+}
+
+/**
+ * Remove an unpromoted group from `assemblingGroups` and clear any `jobToGroup`
+ * pointers that still reference it. No-op when `promoteAssembledEntry` (or
+ * degradation) already removed `groupId` from `assemblingGroups`.
+ */
+export function cleanupUnpromotedAssembly(
+  groupId: string,
+  assembling: AssemblingGroup,
+  assemblingGroups: Map<string, AssemblingGroup>,
+  jobToGroup: Map<string, string>
+): void {
+  if (!assemblingGroups.delete(groupId)) {
+    return;
+  }
+  for (const jobId of assembling.submittedJobIds) {
+    if (jobToGroup.get(jobId) === groupId) {
+      jobToGroup.delete(jobId);
+    }
+  }
+}
+
+/**
+ * Log and build a `'duplicate'` `SlotOutcome` when the gateway matched an
+ * active deduplication reservation for a slot.
+ */
+export function buildDuplicateSlotOutcome(
+  sourceMessageId: string,
+  resolved: ResolvedSlot,
+  jobId: string
+): Extract<SlotOutcome, { kind: 'duplicate' }> {
+  logger.info(
+    {
+      jobId,
+      personalityId: resolved.personality.id,
+      sourceMessageId,
+    },
+    'Multi-tag slot matched duplicate job — skipping duplicate group tracking'
+  );
+  return {
+    kind: 'duplicate',
+    jobId,
+    personality: resolved.personality,
+  };
 }
 
 /**
@@ -206,6 +272,10 @@ export function buildSlotSubmissionErrorOutcome(
  * Collect every pending jobId across both live entries and still-assembling
  * fan-outs for graceful shutdown stale-marking, clearing each live entry's
  * safety timer along the way.
+ *
+ * Shutdown-window tradeoff: early results already buffered in
+ * `assembling.earlyResults` before `putEntry` finished live only in memory and
+ * are not persisted during shutdown (acceptable for this narrow window).
  */
 export function collectPendingJobIdsForShutdown(
   entries: Iterable<RuntimeEntry>,

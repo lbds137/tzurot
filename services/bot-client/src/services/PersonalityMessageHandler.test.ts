@@ -94,6 +94,18 @@ describe('PersonalityMessageHandler', () => {
       expect(mockJobTracker.trackJob).not.toHaveBeenCalled();
     });
 
+    it('skips tracking without sending an error when the gateway returns a duplicate job', async () => {
+      mockManager.submitChatJob.mockResolvedValueOnce({
+        kind: 'duplicate',
+        jobId: 'job-existing',
+      });
+
+      await handler.handleMessage(createMockMessage(), createMockPersonality(), 'Hi');
+
+      expect(mockJobTracker.trackJob).not.toHaveBeenCalled();
+      expect(mockSlotDelivery.deliverErrorNoPersist).not.toHaveBeenCalled();
+    });
+
     it('delivers the error IN CHARACTER via the webhook (not a plain reply) when the manager throws', async () => {
       const message = createMockMessage();
       mockManager.submitChatJob.mockRejectedValueOnce(new Error('boom'));
