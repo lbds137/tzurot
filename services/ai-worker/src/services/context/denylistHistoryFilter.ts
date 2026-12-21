@@ -14,6 +14,8 @@
  *
  * Limit: a forward or an unresolvable author is stored without a usable
  * `authorDiscordId` and cannot be matched, so it is left unchanged.
+ * The denied ids use the TRIGGERING message's guild/channel scope for every
+ * cross-channel group too; a block scoped to another group's channel is not applied.
  */
 
 import type {
