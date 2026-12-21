@@ -20,7 +20,7 @@ import { type Prisma, type PrismaClient } from '@tzurot/common-types/services/pr
 import { IncognitoForgetRequestSchema } from '@tzurot/common-types/types/memory-modes';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { userRoutes } from '@tzurot/clients';
-import { propagateDeletionToFacts } from '@tzurot/conversation-history';
+import { markHistoryWindowIncognito, propagateDeletionToFacts } from '@tzurot/conversation-history';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { sendError, sendCustomSuccess } from '../../utils/responseHelpers.js';
 import { ErrorResponses } from '../../utils/errorResponses.js';
@@ -53,10 +53,85 @@ const incognitoHandlers = createMemoryModeHandlers(
   userRoutes.getIncognitoStatus
 );
 
+interface ForgetWindowResult {
+  deletedCount: number;
+  memoryPersonalityIds: string[];
+  historyMarkedCount: number;
+  digestsCleared: number;
+}
+
+/**
+ * Soft-delete matching memories, mark matching conversation_history turns as
+ * session-incognito (the digest and cross-channel input source), and drop
+ * affected recent-days digests atomically. Soft-deleting (matching
+ * memorySingle/memoryBatch/propagation) leaves rows with visibility='deleted'
+ * so propagateDeletionToFacts retires derived facts via its deleted-memories
+ * join and prevents backfill-ltm from resurrecting forgotten rows.
+ */
+async function executeForgetWindow(
+  prisma: PrismaClient,
+  params: { personaId: string; personalityId: string; cutoff: Date; now: Date }
+): Promise<ForgetWindowResult> {
+  const { personaId, personalityId, cutoff, now } = params;
+  const whereClause: Prisma.MemoryWhereInput = {
+    personaId,
+    createdAt: { gte: cutoff },
+    isLocked: false, // Don't delete locked memories
+    // Only live memories: without this, already-soft-deleted rows are
+    // re-counted and the reported "forgot N memories" total is inflated.
+    visibility: 'normal',
+    ...(personalityId !== 'all' ? { personalityId } : {}),
+  };
+
+  return prisma.$transaction(async tx => {
+    const deletedRows = await tx.memory.updateManyAndReturn({
+      where: whereClause,
+      data: { visibility: 'deleted', updatedAt: now },
+      select: { personalityId: true },
+    });
+
+    const historyResult = await markHistoryWindowIncognito(tx, {
+      personaId,
+      ...(personalityId !== 'all' ? { personalityId } : {}),
+      cutoff,
+    });
+
+    const memoryPIds = [...new Set(deletedRows.map(row => row.personalityId))];
+    const digestPersonalityIds = [
+      ...new Set([...memoryPIds, ...historyResult.affectedPersonalityIds]),
+    ];
+
+    if (digestPersonalityIds.length === 0) {
+      return {
+        deletedCount: 0,
+        memoryPersonalityIds: [] as string[],
+        historyMarkedCount: 0,
+        digestsCleared: 0,
+      };
+    }
+
+    const digestResult = await tx.personaPersonalityDigest.deleteMany({
+      where: {
+        personaId,
+        personalityId: { in: digestPersonalityIds },
+      },
+    });
+
+    return {
+      deletedCount: deletedRows.length,
+      memoryPersonalityIds: memoryPIds,
+      historyMarkedCount: historyResult.markedCount,
+      digestsCleared: digestResult.count,
+    };
+  });
+}
+
 /**
  * Handler for POST /api/user/memory/incognito/forget
- * Retroactively soft-delete recent memories, clear affected recent-days
- * digests, and retire facts sourced from the deleted memories.
+ * Retroactively soft-delete recent unlocked memories, mark the window's
+ * conversation_history rows as session-incognito so future digests and
+ * cross-channel reads exclude those turns, clear affected recent-days digests,
+ * and retire facts sourced from the deleted memories.
  */
 async function handleForget(
   prisma: PrismaClient,
@@ -93,52 +168,8 @@ async function handleForget(
   const now = new Date();
   const cutoff = new Date(now.getTime() - TIMEFRAME_MS[timeframe]);
 
-  const whereClause: Prisma.MemoryWhereInput = {
-    personaId,
-    createdAt: { gte: cutoff },
-    isLocked: false, // Don't delete locked memories
-    // Only live memories: without this, already-soft-deleted rows are
-    // re-counted and the reported "forgot N memories" total is inflated.
-    visibility: 'normal',
-    ...(personalityId !== 'all' ? { personalityId } : {}),
-  };
-
-  // Soft-delete matching memories and drop affected recent-days digests
-  // atomically. Soft-deleting (matching memorySingle/memoryBatch/propagation)
-  // leaves rows with visibility='deleted' so propagateDeletionToFacts retires
-  // derived facts via its deleted-memories join.
-  const { deletedCount, personalityNames, digestsCleared } = await prisma.$transaction(async tx => {
-    const deletedRows = await tx.memory.updateManyAndReturn({
-      where: whereClause,
-      data: { visibility: 'deleted', updatedAt: now },
-      select: { personalityId: true },
-    });
-
-    if (deletedRows.length === 0) {
-      return { deletedCount: 0, personalityNames: [] as string[], digestsCleared: 0 };
-    }
-
-    const affectedPersonalityIds = [...new Set(deletedRows.map(row => row.personalityId))];
-
-    const digestResult = await tx.personaPersonalityDigest.deleteMany({
-      where: {
-        personaId,
-        personalityId: { in: affectedPersonalityIds },
-      },
-    });
-
-    const personalities = await tx.personality.findMany({
-      where: { id: { in: affectedPersonalityIds } },
-      select: { name: true },
-      take: AFFECTED_PERSONALITIES_LIMIT,
-    });
-
-    return {
-      deletedCount: deletedRows.length,
-      personalityNames: personalities.map(p => p.name),
-      digestsCleared: digestResult.count,
-    };
-  });
+  const { deletedCount, memoryPersonalityIds, historyMarkedCount, digestsCleared } =
+    await executeForgetWindow(prisma, { personaId, personalityId, cutoff, now });
 
   if (deletedCount > 0) {
     // R8 fact layer: retire facts sourced from the deleted memories (fail-soft
@@ -146,12 +177,25 @@ async function handleForget(
     await propagateDeletionToFacts(prisma);
   }
 
+  // Name lookup is read-only display data — keep it outside the interactive
+  // transaction so row locks from the updates above are released first.
+  const personalities =
+    memoryPersonalityIds.length > 0
+      ? await prisma.personality.findMany({
+          where: { id: { in: memoryPersonalityIds } },
+          select: { name: true },
+          take: AFFECTED_PERSONALITIES_LIMIT,
+        })
+      : [];
+  const personalityNames = personalities.map(p => p.name);
+
   logger.info(
     {
       discordUserId,
       personalityId,
       timeframe,
       deletedCount,
+      historyMarkedCount,
       digestsCleared,
       cutoff: cutoff.toISOString(),
     },

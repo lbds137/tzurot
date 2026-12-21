@@ -32,6 +32,7 @@
  * so a non-object value is already corrupt.
  */
 
+import { Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { type MessageMetadata } from '@tzurot/common-types/types/schemas/message';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { type RawCapableConversationHistoryClient } from './ConversationMessageMapper.js';
@@ -90,4 +91,64 @@ export async function mergeMessageMetadata(
     logger.warn({ err: error, id, operation: context.operation }, 'Metadata merge failed');
     return 'failed';
   }
+}
+
+export interface MarkHistoryIncognitoWindowInput {
+  personaId: string;
+  /** Specific personality UUID, or omit to cover all personalities for the persona. */
+  personalityId?: string;
+  cutoff: Date;
+}
+
+export interface MarkHistoryIncognitoWindowResult {
+  markedCount: number;
+  affectedPersonalityIds: string[];
+}
+
+const RETROACTIVE_INCOGNITO_PATCH = JSON.stringify({
+  incognito: true,
+  incognitoKind: 'session',
+} satisfies Pick<MessageMetadata, 'incognito' | 'incognitoKind'>);
+
+/**
+ * Retroactively mark non-deleted, non-incognito `conversation_history` rows in
+ * a persona's recent time window as session-incognito (`{ incognito: true,
+ * incognitoKind: 'session' }`) via server-side JSONB merge.
+ *
+ * Keeps all `conversation_history.message_metadata` UPDATEs inside this module
+ * so concurrent keys (`forwardedFrom`, `referencedMessages`, etc.) are
+ * preserved, already-incognito rows (including `incognitoKind: 'summon'`) are
+ * left untouched, and `updated_at` is bumped for db-sync.
+ *
+ * Errors propagate rather than returning a status enum: callers run this inside
+ * an interactive Prisma transaction, where swallowing a SQL error would leave
+ * the transaction aborted (`25P02`) for subsequent statements.
+ */
+export async function markHistoryWindowIncognito(
+  prisma: Pick<PrismaClient, '$queryRaw'>,
+  input: MarkHistoryIncognitoWindowInput
+): Promise<MarkHistoryIncognitoWindowResult> {
+  const personalityFilter =
+    input.personalityId !== undefined
+      ? Prisma.sql`AND personality_id = ${input.personalityId}::uuid`
+      : Prisma.empty;
+
+  const rows = await prisma.$queryRaw<{ personality_id: string }[]>`
+    UPDATE conversation_history
+    SET message_metadata = CASE WHEN jsonb_typeof(message_metadata) = 'object'
+                                THEN message_metadata ELSE '{}'::jsonb END
+                           || ${RETROACTIVE_INCOGNITO_PATCH}::jsonb,
+        updated_at = NOW()
+    WHERE persona_id = ${input.personaId}::uuid
+      AND created_at >= ${input.cutoff}
+      AND deleted_at IS NULL
+      AND (message_metadata->>'incognito') IS DISTINCT FROM 'true'
+      ${personalityFilter}
+    RETURNING personality_id
+  `;
+
+  return {
+    markedCount: rows.length,
+    affectedPersonalityIds: [...new Set(rows.map(row => row.personality_id))],
+  };
 }

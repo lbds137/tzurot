@@ -38,8 +38,20 @@ vi.mock('../../utils/asyncHandler.js', () => ({
 }));
 
 vi.mock('@tzurot/conversation-history', () => ({
+  markHistoryWindowIncognito: vi.fn(),
   propagateDeletionToFacts: vi.fn(),
 }));
+
+// Transaction client passed into `$transaction` callbacks intentionally omits
+// `personality`, pinning that `personality.findMany` runs outside the tx.
+const mockTx = {
+  memory: {
+    updateManyAndReturn: vi.fn(),
+  },
+  personaPersonalityDigest: {
+    deleteMany: vi.fn(),
+  },
+};
 
 // Mock Prisma
 const mockPrisma = {
@@ -50,12 +62,8 @@ const mockPrisma = {
     findUnique: vi.fn(),
     findMany: vi.fn(),
   },
-  memory: {
-    updateManyAndReturn: vi.fn(),
-  },
-  personaPersonalityDigest: {
-    deleteMany: vi.fn(),
-  },
+  memory: mockTx.memory,
+  personaPersonalityDigest: mockTx.personaPersonalityDigest,
   $transaction: vi.fn(),
 };
 
@@ -69,7 +77,7 @@ const mockRedis = {
   mget: vi.fn().mockResolvedValue([]),
 };
 
-import { propagateDeletionToFacts } from '@tzurot/conversation-history';
+import { markHistoryWindowIncognito, propagateDeletionToFacts } from '@tzurot/conversation-history';
 import {
   handleGetIncognitoStatus,
   handleEnableIncognito,
@@ -79,6 +87,7 @@ import {
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import type { Redis } from 'ioredis';
 
+const mockMarkHistoryWindowIncognito = vi.mocked(markHistoryWindowIncognito);
 const mockPropagateDeletionToFacts = vi.mocked(propagateDeletionToFacts);
 
 // Test constants - Must be valid v4 UUIDs (position 14 = '4', position 19 = 8/9/a/b)
@@ -136,8 +145,12 @@ describe('/user/memory/incognito routes', () => {
     mockPrisma.memory.updateManyAndReturn.mockResolvedValue([]);
     mockPrisma.personaPersonalityDigest.deleteMany.mockResolvedValue({ count: 0 });
     mockPrisma.$transaction.mockImplementation(
-      async (callback: (tx: typeof mockPrisma) => Promise<unknown>) => callback(mockPrisma)
+      async (callback: (tx: typeof mockTx) => Promise<unknown>) => callback(mockTx)
     );
+    mockMarkHistoryWindowIncognito.mockResolvedValue({
+      markedCount: 0,
+      affectedPersonalityIds: [],
+    });
     mockPropagateDeletionToFacts.mockResolvedValue(undefined);
 
     mockRedis.scan.mockResolvedValue(['0', []]);
@@ -541,6 +554,11 @@ describe('/user/memory/incognito routes', () => {
         data: { visibility: 'deleted', updatedAt: new Date('2026-01-15T12:00:00.000Z') },
         select: { personalityId: true },
       });
+      expect(mockMarkHistoryWindowIncognito).toHaveBeenCalledWith(mockTx, {
+        personaId: TEST_PERSONA_ID,
+        personalityId: TEST_PERSONALITY_ID,
+        cutoff: new Date('2026-01-15T11:45:00.000Z'),
+      });
       expect(mockPrisma.personaPersonalityDigest.deleteMany).toHaveBeenCalledWith({
         where: {
           personaId: TEST_PERSONA_ID,
@@ -580,13 +598,64 @@ describe('/user/memory/incognito routes', () => {
       expect(mockPropagateDeletionToFacts).not.toHaveBeenCalled();
     });
 
+    it('should clear digests when history rows are marked even with zero memories deleted', async () => {
+      mockPrisma.memory.updateManyAndReturn.mockResolvedValue([]);
+      mockMarkHistoryWindowIncognito.mockResolvedValue({
+        markedCount: 2,
+        affectedPersonalityIds: [TEST_PERSONALITY_ID],
+      });
+      mockPrisma.personaPersonalityDigest.deleteMany.mockResolvedValue({ count: 1 });
+
+      const handler = handleIncognitoForget(modeDeps());
+      const { req, res } = createMockReqRes({
+        personalityId: TEST_PERSONALITY_ID,
+        timeframe: '15m',
+      });
+
+      await handler(req, res, vi.fn());
+
+      expect(mockPrisma.personaPersonalityDigest.deleteMany).toHaveBeenCalledWith({
+        where: {
+          personaId: TEST_PERSONA_ID,
+          personalityId: { in: [TEST_PERSONALITY_ID] },
+        },
+      });
+      expect(mockPropagateDeletionToFacts).not.toHaveBeenCalled();
+      expect(mockPrisma.personality.findMany).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          deletedCount: 0,
+          personalities: [],
+        })
+      );
+    });
+
+    it('skips propagateDeletionToFacts and propagates error when the transaction rejects', async () => {
+      mockPrisma.$transaction.mockRejectedValue(new Error('serialization failure'));
+
+      const handler = handleIncognitoForget(modeDeps());
+      const { req, res } = createMockReqRes({
+        personalityId: TEST_PERSONALITY_ID,
+        timeframe: '15m',
+      });
+
+      await expect(handler(req, res, vi.fn())).rejects.toThrow('serialization failure');
+      expect(mockPropagateDeletionToFacts).not.toHaveBeenCalled();
+      expect(mockPrisma.personality.findMany).not.toHaveBeenCalled();
+    });
+
     it('should clear digests and propagate facts for all affected personalities when "all" specified', async () => {
       mockPrisma.memory.updateManyAndReturn.mockResolvedValue([
         { personalityId: 'p1' },
         { personalityId: 'p2' },
         { personalityId: 'p1' },
       ]);
-      mockPrisma.personaPersonalityDigest.deleteMany.mockResolvedValue({ count: 2 });
+      mockMarkHistoryWindowIncognito.mockResolvedValue({
+        markedCount: 2,
+        affectedPersonalityIds: ['p2', 'p3'],
+      });
+      mockPrisma.personaPersonalityDigest.deleteMany.mockResolvedValue({ count: 3 });
       mockPrisma.personality.findMany.mockResolvedValue([
         { name: 'Personality 1' },
         { name: 'Personality 2' },
@@ -600,10 +669,14 @@ describe('/user/memory/incognito routes', () => {
 
       await handler(req, res, vi.fn());
 
+      expect(mockMarkHistoryWindowIncognito).toHaveBeenCalledWith(mockTx, {
+        personaId: TEST_PERSONA_ID,
+        cutoff: new Date('2026-01-15T11:00:00.000Z'),
+      });
       expect(mockPrisma.personaPersonalityDigest.deleteMany).toHaveBeenCalledWith({
         where: {
           personaId: TEST_PERSONA_ID,
-          personalityId: { in: ['p1', 'p2'] },
+          personalityId: { in: ['p1', 'p2', 'p3'] },
         },
       });
       expect(mockPropagateDeletionToFacts).toHaveBeenCalledWith(mockPrisma);
