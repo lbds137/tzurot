@@ -280,6 +280,52 @@ describe('MessageReferenceExtractor (Orchestration)', () => {
         expect(byId['parent-1'].authorUsername).toBe('ParentUser');
       });
 
+      it('hides a message-LINK reference to a blocked author on the trigger path', async () => {
+        const linkedMessage = createMockMessage({
+          id: 'linked-456',
+          content: 'linked secret text',
+          author: createMockUser({ id: 'user-linked', username: 'LinkedUser' }),
+          channel: createConfiguredChannel(),
+        });
+        const guild = createMockGuild({ id: '123' });
+        const linkTargetChannel = createConfiguredChannel({
+          id: '456',
+          messages: { fetch: vi.fn().mockResolvedValue(linkedMessage) },
+        });
+        guild.channels = {
+          cache: createMockCollection([[linkTargetChannel.id, linkTargetChannel]]),
+        } as any;
+        const client = {
+          guilds: { cache: createMockCollection([[guild.id, guild]]) },
+        } as any as Client;
+        const message = createMockMessage({
+          content: 'Check this https://discord.com/channels/123/456/789',
+          reference: null,
+          client,
+        });
+        const mockChannel = createConfiguredChannel({
+          messages: { fetch: vi.fn().mockResolvedValue(message) },
+        });
+        Object.defineProperty(message, 'channel', { value: mockChannel, writable: true });
+        const isBlockDenied = vi.fn((id: string) => id === 'user-linked');
+        const wired = new MessageReferenceExtractor({
+          maxReferences: 10,
+          embedProcessingDelayMs: 0,
+          isBlockDenied,
+        });
+
+        const { rawReferences, updatedContent } =
+          await wired.extractReferencesWithReplacement(message);
+
+        expect(isBlockDenied).toHaveBeenCalledWith('user-linked');
+        expect(rawReferences).toHaveLength(1);
+        expect(rawReferences[0].content).toBe('message hidden');
+        expect(rawReferences[0].authorUsername).toBe('hidden');
+        expect(JSON.stringify(rawReferences)).not.toContain('secret');
+        expect(updatedContent).toContain('[Reference 1]');
+        expect(updatedContent).not.toContain('secret');
+      });
+
       it('changes nothing without a predicate', async () => {
         const { wired, message } = makeReply(undefined);
 

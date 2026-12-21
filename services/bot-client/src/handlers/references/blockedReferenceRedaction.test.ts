@@ -5,6 +5,7 @@ import {
   HIDDEN_REFERENCE_AUTHOR,
   HIDDEN_REFERENCE_CONTENT,
   redactBlockedReferences,
+  toHiddenStoredReference,
 } from './blockedReferenceRedaction.js';
 
 const BLOCKED = 'blocked-user';
@@ -35,6 +36,41 @@ function makeRef(overrides: Partial<ReferencedMessage> = {}): ReferencedMessage 
 }
 
 const isBlocked = (id: string): boolean => id === BLOCKED;
+
+describe('toHiddenStoredReference', () => {
+  it('keeps only locating fields and drops identity, content and attachments', () => {
+    const hidden = toHiddenStoredReference({
+      discordMessageId: 'm',
+      sourceChannelId: 'c',
+      authorUsername: 'u',
+      authorDisplayName: 'U',
+      content: 'secret',
+      embeds: 'secret embed',
+      timestamp: 't',
+      locationContext: 'loc',
+      attachments: [
+        { url: 'https://cdn.example/a.png', contentType: 'image/png', name: 'a', size: 1 },
+      ],
+      authorDiscordId: 'd',
+      authorRole: 'user',
+      authorPersonalityId: 'p',
+      isForwarded: true,
+    });
+
+    expect(hidden).toEqual({
+      discordMessageId: 'm',
+      sourceChannelId: 'c',
+      authorUsername: 'hidden',
+      authorDisplayName: 'hidden',
+      content: 'message hidden',
+      timestamp: 't',
+      locationContext: 'loc',
+    });
+    for (const key of ['embeds', 'attachments', 'authorDiscordId', 'authorRole', 'isForwarded']) {
+      expect(hidden).not.toHaveProperty(key);
+    }
+  });
+});
 
 describe('redactBlockedReferences', () => {
   it('replaces a blocked author reference with the placeholder, field by field', () => {

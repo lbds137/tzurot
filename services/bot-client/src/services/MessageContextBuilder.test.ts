@@ -932,7 +932,7 @@ describe('MessageContextBuilder', () => {
       );
     });
 
-    it('gives the reference extractor the same block-denied decision the live fetch uses', async () => {
+    it('gives the reference extractor the identical block-denied predicate the live fetch uses', async () => {
       const isBlocked = vi.fn((id: string, ..._scope: unknown[]) => id === 'blocked-user');
       const denylistCache = { isBlocked } as unknown as DenylistCache;
       const wiredBuilder = new MessageContextBuilder({} as any, denylistCache);
@@ -967,16 +967,14 @@ describe('MessageContextBuilder', () => {
       ) => boolean;
       expect(typeof refPredicate).toBe('function');
 
-      // Same answers, and the same scope arguments reach the denylist cache.
-      isBlocked.mockClear();
-      expect(fetchPredicate('blocked-user')).toBe(true);
-      expect(fetchPredicate('someone-else')).toBe(false);
-      const fetchCalls = isBlocked.mock.calls.slice();
+      // Built once: both consumers hold the identical function reference.
+      expect(refPredicate).toBe(fetchPredicate);
+
+      // And it answers from the denylist cache with the personality scope.
       isBlocked.mockClear();
       expect(refPredicate('blocked-user')).toBe(true);
       expect(refPredicate('someone-else')).toBe(false);
-      expect(isBlocked.mock.calls).toEqual(fetchCalls);
-      expect(fetchCalls[0][3]).toBe(mockPersonality.id);
+      expect(isBlocked.mock.calls[0][3]).toBe(mockPersonality.id);
     });
 
     it('should NOT apply the per-user epoch in weigh-in mode even when one is set', async () => {

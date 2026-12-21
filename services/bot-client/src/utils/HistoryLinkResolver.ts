@@ -26,6 +26,7 @@ import {
   MessageLinkParser,
   type ParsedMessageLink,
 } from '@tzurot/common-types/utils/messageLinkParser';
+import { toHiddenStoredReference } from '../handlers/references/blockedReferenceRedaction.js';
 import { buildMessageContent } from './MessageContentBuilder.js';
 import { verifyUserCanAccessChannel } from './channelAccess.js';
 import { resolveWebhookAwareDisplayName } from './webhookNaming.js';
@@ -62,6 +63,8 @@ interface LinkResolutionOptions {
   invokerDiscordId?: string;
   /** Guild ID of the channel whose history is being resolved, or null for DM channels; guild channel history restricts resolution to same-guild links */
   sourceGuildId: string | null;
+  /** BLOCK-mode denylist predicate; links to a denied author's message resolve to a hidden placeholder. Absent = no filtering */
+  isBlockDenied?: (discordUserId: string) => boolean;
   /** Maximum concurrent fetch operations (default: 5) */
   concurrencyLimit?: number;
   /** Timeout per fetch in ms (default: 3000) */
@@ -116,6 +119,7 @@ export async function resolveHistoryLinks(
     budget,
     invokerDiscordId,
     sourceGuildId,
+    isBlockDenied,
     concurrencyLimit = 5,
     fetchTimeout = 3000,
   } = options;
@@ -194,7 +198,8 @@ export async function resolveHistoryLinks(
   // Process resolved content: strip URLs and build structured references
   const { messages: processedMessages, resolvedReferences } = injectResolvedLinks(
     messages,
-    resolvedLinks
+    resolvedLinks,
+    isBlockDenied
   );
 
   // Trim oldest messages to stay within budget
@@ -467,11 +472,19 @@ async function fetchAndFormatMessage(
   }
 }
 
-/** Build a StoredReferencedMessage from a resolved link */
-function buildStoredReference(resolved: ResolvedLink): StoredReferencedMessage {
+/**
+ * Build a StoredReferencedMessage from a resolved link. A link whose target
+ * author is BLOCK-denied becomes the hidden placeholder (denylist context
+ * filter): the per-author filter in the channel fetch runs after link
+ * resolution, so the target's text would otherwise ship via this reference.
+ */
+function buildStoredReference(
+  resolved: ResolvedLink,
+  isBlockDenied?: (discordUserId: string) => boolean
+): StoredReferencedMessage {
   const truncatedContent =
     resolved.content.length <= 500 ? resolved.content : resolved.content.substring(0, 497) + '...';
-  return {
+  const reference: StoredReferencedMessage = {
     discordMessageId: resolved.messageId,
     authorUsername: resolved.authorUsername,
     authorDisplayName: resolved.author,
@@ -481,6 +494,9 @@ function buildStoredReference(resolved: ResolvedLink): StoredReferencedMessage {
     authorDiscordId: resolved.authorDiscordId,
     attachments: resolved.attachments.length > 0 ? resolved.attachments : undefined,
   };
+  return isBlockDenied?.(resolved.authorDiscordId) === true
+    ? toHiddenStoredReference(reference)
+    : reference;
 }
 
 /**
@@ -489,7 +505,8 @@ function buildStoredReference(resolved: ResolvedLink): StoredReferencedMessage {
  */
 function injectResolvedLinks(
   messages: Message[],
-  resolvedLinks: ResolvedLink[]
+  resolvedLinks: ResolvedLink[],
+  isBlockDenied?: (discordUserId: string) => boolean
 ): { messages: Message[]; resolvedReferences: Map<string, StoredReferencedMessage[]> } {
   const resolvedReferences = new Map<string, StoredReferencedMessage[]>();
 
@@ -511,7 +528,7 @@ function injectResolvedLinks(
       const resolved = urlToResolved.get(link.fullUrl);
       if (resolved !== undefined) {
         newContent = newContent.replace(link.fullUrl, ' ');
-        const ref = buildStoredReference(resolved);
+        const ref = buildStoredReference(resolved, isBlockDenied);
         const existing = resolvedReferences.get(msg.id) ?? [];
         existing.push(ref);
         resolvedReferences.set(msg.id, existing);
