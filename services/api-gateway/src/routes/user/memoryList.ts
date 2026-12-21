@@ -12,7 +12,7 @@ import type { ProvisionedRequest } from '../../types.js';
 import type { RouteDeps } from '../routeDeps.js';
 import { withManifestInput } from '../../utils/manifestInput.js';
 import { resolveProvisionedUserId } from '../../utils/resolveProvisionedUserId.js';
-import { getDefaultPersonaId } from './memoryHelpers.js';
+import { getOwnedPersonaIds } from './memoryHelpers.js';
 
 const logger = createLogger('user-memory-list');
 
@@ -80,9 +80,9 @@ export const handleList = (deps: RouteDeps): RequestHandler => {
       // Get user
       const userId = resolveProvisionedUserId(req);
 
-      // Get persona
-      const personaId = await getDefaultPersonaId(prisma, userId);
-      if (personaId === null) {
+      // Every persona the caller owns, not only the default one
+      const personaIds = await getOwnedPersonaIds(prisma, userId);
+      if (personaIds.length === 0) {
         sendCustomSuccess(
           res,
           {
@@ -99,7 +99,7 @@ export const handleList = (deps: RouteDeps): RequestHandler => {
 
       // Build where clause
       const whereClause = {
-        personaId,
+        personaId: { in: personaIds },
         visibility: 'normal',
         ...(personalityId !== undefined && personalityId.length > 0 ? { personalityId } : {}),
       };

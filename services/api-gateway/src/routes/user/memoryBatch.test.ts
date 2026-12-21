@@ -32,7 +32,7 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
 });
 
 vi.mock('./memoryHelpers.js', () => ({
-  getDefaultPersonaId: vi.fn(),
+  getOwnedPersonaIds: vi.fn(),
   getPersonalityById: vi.fn(),
   parseTimeframeFilter: vi.fn(),
 }));
@@ -77,20 +77,22 @@ import {
   handleIssuePurgeToken,
   handlePurge,
 } from './memoryBatch.js';
-import { getDefaultPersonaId, getPersonalityById, parseTimeframeFilter } from './memoryHelpers.js';
+import { getOwnedPersonaIds, getPersonalityById, parseTimeframeFilter } from './memoryHelpers.js';
 import { resolveProvisionedUserId } from '../../utils/resolveProvisionedUserId.js';
 import { propagateDeletionToFacts } from '@tzurot/conversation-history';
 import { stubRouteResolvers } from '../../test/shared-route-test-utils.js';
 
 const mockResolveProvisionedUserId = vi.mocked(resolveProvisionedUserId);
-const mockGetDefaultPersonaId = vi.mocked(getDefaultPersonaId);
+const mockGetOwnedPersonaIds = vi.mocked(getOwnedPersonaIds);
 const mockGetPersonalityById = vi.mocked(getPersonalityById);
 const mockParseTimeframeFilter = vi.mocked(parseTimeframeFilter);
 const mockPropagateDeletionToFacts = vi.mocked(propagateDeletionToFacts);
 
 const TEST_USER_ID = '00000000-0000-0000-0000-000000000001';
-const TEST_PERSONA_ID = '00000000-0000-0000-0000-000000000002';
+// RFC-valid v4 shape: IssuePurgeTokenSchema validates personaId with z.string().uuid().
+const TEST_PERSONA_ID = '00000000-0000-4000-8000-000000000002';
 const TEST_PERSONALITY_ID = '00000000-0000-0000-0000-000000000003';
+const SIBLING_PERSONA_ID = '00000000-0000-0000-0000-000000000004';
 const TEST_DISCORD_USER_ID = 'discord-user-123';
 
 const VALID_PREVIEW_TOKEN = 'preview_test0000test0000';
@@ -156,7 +158,7 @@ describe('memoryBatch handlers', () => {
     vi.clearAllMocks();
 
     mockResolveProvisionedUserId.mockReturnValue(TEST_USER_ID);
-    mockGetDefaultPersonaId.mockResolvedValue(TEST_PERSONA_ID);
+    mockGetOwnedPersonaIds.mockResolvedValue([TEST_PERSONA_ID, SIBLING_PERSONA_ID]);
     mockGetPersonalityById.mockResolvedValue(defaultPersonality);
     mockParseTimeframeFilter.mockReturnValue({ filter: null });
     mockPrisma.persona.findUnique.mockResolvedValue(defaultPersona);
@@ -200,7 +202,7 @@ describe('memoryBatch handlers', () => {
     });
 
     it('returns 400 when user has no persona', async () => {
-      mockGetDefaultPersonaId.mockResolvedValue(null);
+      mockGetOwnedPersonaIds.mockResolvedValue([]);
       const { req, res } = createMockBodyReq({ personalityId: TEST_PERSONALITY_ID });
       await handleBatchDeletePreview(depsWithRedis())(req, res, () => undefined);
       expect(res.status).toHaveBeenCalledWith(400);
@@ -225,13 +227,16 @@ describe('memoryBatch handlers', () => {
       const { req, res } = createMockBodyReq({ personalityId: TEST_PERSONALITY_ID });
       await handleBatchDeletePreview(depsWithRedis())(req, res, () => undefined);
 
-      expect(mockTokenService.issuePreviewToken).toHaveBeenCalledWith(
-        TEST_DISCORD_USER_ID,
-        expect.objectContaining({
-          personalityId: TEST_PERSONALITY_ID,
-          personaId: TEST_PERSONA_ID,
-        })
-      );
+      // No explicit persona: the token binds none, the count spans every owned persona.
+      expect(mockTokenService.issuePreviewToken).toHaveBeenCalledWith(TEST_DISCORD_USER_ID, {
+        personalityId: TEST_PERSONALITY_ID,
+        timeframe: undefined,
+      });
+      expect(mockPrisma.memory.count).toHaveBeenCalledWith({
+        where: expect.objectContaining({
+          personaId: { in: [TEST_PERSONA_ID, SIBLING_PERSONA_ID] },
+        }),
+      });
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -348,7 +353,7 @@ describe('memoryBatch handlers', () => {
 
       expect(mockPrisma.memory.updateMany).toHaveBeenCalledWith({
         where: expect.objectContaining({
-          personaId: TEST_PERSONA_ID,
+          personaId: { in: [TEST_PERSONA_ID] },
           personalityId: TEST_PERSONALITY_ID,
           visibility: 'normal',
           isLocked: false,
@@ -367,6 +372,25 @@ describe('memoryBatch handlers', () => {
       );
       // R8 fact layer rides the batch delete when memories were actually retired.
       expect(mockPropagateDeletionToFacts).toHaveBeenCalledTimes(1);
+    });
+
+    it('deletes across every owned persona when the token binds no persona', async () => {
+      const noPersonaFilter: BatchDeletePreviewInput = { personalityId: TEST_PERSONALITY_ID };
+      mockTokenService.peekPreviewToken.mockResolvedValue(noPersonaFilter);
+      mockTokenService.consumePreviewToken.mockResolvedValue(noPersonaFilter);
+      mockPrisma.memory.count.mockResolvedValue(4);
+      mockPrisma.memory.updateMany.mockResolvedValue({ count: 4 });
+
+      const { req, res } = createMockBodyReq({ previewToken: VALID_PREVIEW_TOKEN });
+      await handleBatchDelete(depsWithRedis())(req, res, () => undefined);
+
+      expect(mockPrisma.memory.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            personaId: { in: [TEST_PERSONA_ID, SIBLING_PERSONA_ID] },
+          }),
+        })
+      );
     });
 
     it('applies timeframe filter from the token-bound payload', async () => {
@@ -441,7 +465,8 @@ describe('memoryBatch handlers', () => {
       await handleIssuePurgeToken(depsWithRedis())(req, res, () => undefined);
       expect(mockTokenService.issuePurgeToken).toHaveBeenCalledWith(
         TEST_DISCORD_USER_ID,
-        TEST_PERSONALITY_ID
+        TEST_PERSONALITY_ID,
+        undefined
       );
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith(
@@ -451,6 +476,36 @@ describe('memoryBatch handlers', () => {
           personalityName: 'test-personality',
         })
       );
+    });
+
+    it('binds an owned personaId into the token', async () => {
+      const { req, res } = createMockBodyReq({
+        personalityId: TEST_PERSONALITY_ID,
+        confirmationPhrase: 'DELETE TEST-PERSONALITY MEMORIES',
+        personaId: TEST_PERSONA_ID,
+      });
+      await handleIssuePurgeToken(depsWithRedis())(req, res, () => undefined);
+      expect(mockTokenService.issuePurgeToken).toHaveBeenCalledWith(
+        TEST_DISCORD_USER_ID,
+        TEST_PERSONALITY_ID,
+        TEST_PERSONA_ID
+      );
+      expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    it('rejects a personaId the caller does not own, without issuing a token', async () => {
+      mockPrisma.persona.findUnique.mockResolvedValue({
+        id: TEST_PERSONA_ID,
+        ownerId: 'different-user-id',
+      });
+      const { req, res } = createMockBodyReq({
+        personalityId: TEST_PERSONALITY_ID,
+        confirmationPhrase: 'DELETE TEST-PERSONALITY MEMORIES',
+        personaId: TEST_PERSONA_ID,
+      });
+      await handleIssuePurgeToken(depsWithRedis())(req, res, () => undefined);
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(mockTokenService.issuePurgeToken).not.toHaveBeenCalled();
     });
 
     it('returns early when personality not found', async () => {
@@ -519,13 +574,54 @@ describe('memoryBatch handlers', () => {
     });
 
     it('returns 400 when user has no persona, without consuming the token', async () => {
-      mockGetDefaultPersonaId.mockResolvedValue(null);
+      mockGetOwnedPersonaIds.mockResolvedValue([]);
       const { req, res } = createMockBodyReq({ purgeToken: VALID_PURGE_TOKEN });
       await handlePurge(depsWithRedis())(req, res, () => undefined);
       expect(res.status).toHaveBeenCalledWith(400);
       // Persona check happens BEFORE consume — token survives so the user
       // can fix the missing-persona condition and retry.
       expect(mockTokenService.consumePurgeToken).not.toHaveBeenCalled();
+    });
+
+    it('scopes to the single token-bound persona and never touches siblings', async () => {
+      mockTokenService.peekPurgeToken.mockResolvedValue({
+        personalityId: TEST_PERSONALITY_ID,
+        personaId: SIBLING_PERSONA_ID,
+      });
+      mockPrisma.persona.findUnique.mockResolvedValue({
+        id: SIBLING_PERSONA_ID,
+        ownerId: TEST_USER_ID,
+      });
+      mockPrisma.memory.count.mockResolvedValue(1);
+      mockPrisma.memory.updateMany.mockResolvedValue({ count: 1 });
+
+      const { req, res } = createMockBodyReq({ purgeToken: VALID_PURGE_TOKEN });
+      await handlePurge(depsWithRedis())(req, res, () => undefined);
+
+      expect(mockPrisma.memory.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ personaId: { in: [SIBLING_PERSONA_ID] } }),
+        })
+      );
+      expect(mockGetOwnedPersonaIds).not.toHaveBeenCalled();
+    });
+
+    it('returns 403 and keeps the token when the token-bound persona is no longer owned', async () => {
+      mockTokenService.peekPurgeToken.mockResolvedValue({
+        personalityId: TEST_PERSONALITY_ID,
+        personaId: SIBLING_PERSONA_ID,
+      });
+      mockPrisma.persona.findUnique.mockResolvedValue({
+        id: SIBLING_PERSONA_ID,
+        ownerId: 'different-user-id',
+      });
+
+      const { req, res } = createMockBodyReq({ purgeToken: VALID_PURGE_TOKEN });
+      await handlePurge(depsWithRedis())(req, res, () => undefined);
+
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(mockTokenService.consumePurgeToken).not.toHaveBeenCalled();
+      expect(mockPrisma.memory.updateMany).not.toHaveBeenCalled();
     });
 
     it('purges all non-locked memories for the token-bound personality', async () => {
@@ -537,7 +633,7 @@ describe('memoryBatch handlers', () => {
 
       expect(mockPrisma.memory.updateMany).toHaveBeenCalledWith({
         where: {
-          personaId: TEST_PERSONA_ID,
+          personaId: { in: [TEST_PERSONA_ID, SIBLING_PERSONA_ID] },
           personalityId: TEST_PERSONALITY_ID,
           visibility: 'normal',
           isLocked: false,

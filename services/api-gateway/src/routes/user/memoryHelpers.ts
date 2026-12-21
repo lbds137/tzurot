@@ -29,6 +29,19 @@ export async function getDefaultPersonaId(
 }
 
 /**
+ * Get the IDs of every persona the user owns (default and non-default).
+ * Returns an empty array when the user owns none. Unbounded by design: the
+ * result scopes memory queries to everything the caller owns.
+ */
+export async function getOwnedPersonaIds(prisma: PrismaClient, userId: string): Promise<string[]> {
+  const personas = await prisma.persona.findMany({
+    where: { ownerId: userId },
+    select: { id: true },
+  });
+  return personas.map(p => p.id);
+}
+
+/**
  * Validate and get personality by ID.
  * Sends 404 error response and returns null if personality not found.
  */

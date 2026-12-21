@@ -69,6 +69,9 @@ const mockPrisma = {
   personality: {
     findUnique: vi.fn(),
   },
+  persona: {
+    findMany: vi.fn(),
+  },
   userPersonalityConfig: {
     findUnique: vi.fn(),
     upsert: vi.fn(),
@@ -138,6 +141,8 @@ describe('/user/memory routes', () => {
     });
 
     mockPrisma.userPersonalityConfig.upsert.mockResolvedValue({});
+
+    mockPrisma.persona.findMany.mockResolvedValue([{ id: TEST_PERSONA_ID }]);
 
     mockPrisma.memory.count.mockResolvedValue(0);
     mockPrisma.memory.findFirst.mockResolvedValue(null);
@@ -209,9 +214,8 @@ describe('/user/memory routes', () => {
 
     it('should return stats with zero counts when user has no persona', async () => {
       mockPrisma.userPersonalityConfig.findUnique.mockResolvedValue(null);
-      mockPrisma.user.findUnique
-        .mockResolvedValueOnce({ id: TEST_USER_ID }) // First call - check user
-        .mockResolvedValueOnce({ defaultPersonaId: null }); // Second call - get default persona
+      mockPrisma.persona.findMany.mockResolvedValue([]);
+      mockPrisma.user.findUnique.mockResolvedValue({ defaultPersonaId: null });
 
       const handler = handleGetStats({
         ...stubRouteResolvers(),
@@ -266,6 +270,31 @@ describe('/user/memory routes', () => {
           newestMemory: newestDate.toISOString(),
           freshModeEnabled: false,
         })
+      );
+    });
+
+    it('counts across every owned persona while reporting the active persona', async () => {
+      mockPrisma.persona.findMany.mockResolvedValue([
+        { id: TEST_PERSONA_ID },
+        { id: 'sibling-persona-uuid' },
+      ]);
+      mockPrisma.memory.count.mockResolvedValue(3);
+
+      const handler = handleGetStats({
+        ...stubRouteResolvers(),
+        prisma: mockPrisma as unknown as PrismaClient,
+      });
+      const { req, res } = createMockReqRes({}, { personalityId: TEST_PERSONALITY_ID });
+
+      await handler(req, res, vi.fn());
+
+      expect(mockPrisma.memory.count).toHaveBeenCalledWith({
+        where: expect.objectContaining({
+          personaId: { in: [TEST_PERSONA_ID, 'sibling-persona-uuid'] },
+        }),
+      });
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ personaId: TEST_PERSONA_ID, totalCount: 3 })
       );
     });
 
@@ -386,11 +415,7 @@ describe('/user/memory routes', () => {
     });
 
     it('should return empty results when user has no persona', async () => {
-      mockPrisma.user.findUnique.mockResolvedValue({
-        id: TEST_USER_ID,
-        discordId: TEST_DISCORD_USER_ID,
-        defaultPersonaId: null,
-      });
+      mockPrisma.persona.findMany.mockResolvedValue([]);
 
       const handler = handleSearch({
         ...stubRouteResolvers(),

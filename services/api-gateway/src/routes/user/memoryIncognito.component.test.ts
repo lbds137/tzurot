@@ -33,6 +33,13 @@ import { handleIncognitoForget } from './memoryIncognito.js';
 
 const USER = '6b2d0f66-0000-4000-8000-00000000f001';
 const PERSONA = '6b2d0f66-0000-4000-8000-00000000f002';
+const SIBLING_PERSONA = '6b2d0f66-0000-4000-8000-00000000f006';
+const OTHER_USER = '6b2d0f66-0000-4000-8000-00000000f007';
+const OTHER_PERSONA = '6b2d0f66-0000-4000-8000-00000000f008';
+const MEM_SIBLING_A = '6b2d0f66-0000-4000-8000-00000000f105';
+const MEM_OTHER_A = '6b2d0f66-0000-4000-8000-00000000f106';
+const HIST_SIBLING_A = '6b2d0f66-0000-4000-8000-00000000f406';
+const HIST_OTHER_A = '6b2d0f66-0000-4000-8000-00000000f407';
 const PERSONALITY_A = '6b2d0f66-0000-4000-8000-00000000f003';
 const PERSONALITY_B = '6b2d0f66-0000-4000-8000-00000000f004';
 const SYSTEM_PROMPT = '6b2d0f66-0000-4000-8000-00000000f005';
@@ -85,6 +92,19 @@ describe('handleIncognitoForget (component, PGLite)', () => {
         (${PERSONALITY_A}::uuid, 'Alpha', 'Alpha', 'alpha', ${SYSTEM_PROMPT}::uuid, 'Alpha info', 'Kind', ${USER}::uuid, NOW()),
         (${PERSONALITY_B}::uuid, 'Beta', 'Beta', 'beta', ${SYSTEM_PROMPT}::uuid, 'Beta info', 'Calm', ${USER}::uuid, NOW())
     `;
+
+    // A second persona owned by the same user, and a persona owned by another user.
+    await prisma.$executeRaw`
+      INSERT INTO personas (id, name, preferred_name, description, content, owner_id, updated_at)
+      VALUES (${SIBLING_PERSONA}::uuid, 'Sibling Persona', 'Sibling', 'Second persona', '', ${USER}::uuid, NOW())
+    `;
+    await seedUserWithPersona(prisma, {
+      userId: OTHER_USER,
+      personaId: OTHER_PERSONA,
+      discordId: '900000000000000092',
+      username: 'otherforgetuser',
+      personaName: 'Other Persona',
+    });
   }, 60_000);
 
   afterAll(async () => {
@@ -331,6 +351,52 @@ describe('handleIncognitoForget (component, PGLite)', () => {
     expect(
       await prisma.personaPersonalityDigest.findUnique({ where: { id: DIGEST_B } })
     ).not.toBeNull();
+  });
+
+  it("forgets across every owned persona and never touches another user's persona", async () => {
+    const fiveMinAgo = new Date(Date.now() - 5 * 60_000);
+    const seedFor = async (personaId: string, memId: string, histId: string): Promise<void> => {
+      await prisma.$executeRaw`
+        INSERT INTO memories
+          (id, personality_id, persona_id, content, message_ids, senders, is_locked, visibility, created_at, updated_at)
+        VALUES
+          (${memId}::uuid, ${PERSONALITY_A}::uuid, ${personaId}::uuid, 'recent turn',
+           '{}'::text[], '{}'::text[], false, 'normal', ${fiveMinAgo}, ${fiveMinAgo})
+      `;
+      await prisma.$executeRaw`
+        INSERT INTO conversation_history
+          (id, channel_id, personality_id, persona_id, role, content, message_metadata, created_at, updated_at)
+        VALUES
+          (${histId}::uuid, '100', ${PERSONALITY_A}::uuid, ${personaId}::uuid,
+           'user', 'turn text', '{}'::jsonb, ${fiveMinAgo}, ${fiveMinAgo})
+      `;
+    };
+    await seedMemory({ id: MEM_RECENT_A, personalityId: PERSONALITY_A, createdAt: fiveMinAgo });
+    await seedFor(SIBLING_PERSONA, MEM_SIBLING_A, HIST_SIBLING_A);
+    await seedFor(OTHER_PERSONA, MEM_OTHER_A, HIST_OTHER_A);
+
+    const handler = handleIncognitoForget({ prisma });
+    const { req, res, json } = reqRes({ personalityId: PERSONALITY_A, timeframe: '15m' });
+
+    await handler(req as unknown as Request, res, vi.fn());
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(json).toHaveBeenCalledWith(expect.objectContaining({ deletedCount: 2 }));
+    const visibility = async (id: string): Promise<string | undefined> =>
+      (await prisma.memory.findUnique({ where: { id }, select: { visibility: true } }))?.visibility;
+    expect(await visibility(MEM_RECENT_A)).toBe('deleted');
+    expect(await visibility(MEM_SIBLING_A)).toBe('deleted');
+    expect(await visibility(MEM_OTHER_A)).toBe('normal');
+
+    const meta = async (id: string): Promise<unknown> =>
+      (
+        await prisma.conversationHistory.findUnique({
+          where: { id },
+          select: { messageMetadata: true },
+        })
+      )?.messageMetadata;
+    expect(await meta(HIST_SIBLING_A)).toEqual({ incognito: true, incognitoKind: 'session' });
+    expect(await meta(HIST_OTHER_A)).toEqual({});
   });
 
   it('marks window history incognito and clears digest even when no memories were extracted yet', async () => {

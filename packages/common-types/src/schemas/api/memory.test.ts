@@ -152,6 +152,24 @@ describe('Memory API Input Schema Tests', () => {
       expect(result.success).toBe(true);
     });
 
+    it('accepts an optional uuid personaId', () => {
+      const result = IssuePurgeTokenSchema.safeParse({
+        personalityId: 'abc-123',
+        confirmationPhrase: 'DELETE LILITH MEMORIES',
+        personaId: '6b2d0f66-0000-4000-8000-00000000f002',
+      });
+      expect(result.success).toBe(true);
+    });
+
+    it('rejects a non-uuid personaId', () => {
+      const result = IssuePurgeTokenSchema.safeParse({
+        personalityId: 'abc-123',
+        confirmationPhrase: 'DELETE LILITH MEMORIES',
+        personaId: 'not-a-uuid',
+      });
+      expect(result.success).toBe(false);
+    });
+
     it('rejects empty personalityId', () => {
       const result = IssuePurgeTokenSchema.safeParse({
         personalityId: '',

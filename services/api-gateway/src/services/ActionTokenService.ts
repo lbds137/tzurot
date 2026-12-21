@@ -60,8 +60,22 @@ interface PreviewTokenPayload {
 
 interface PurgeTokenPayload {
   readonly personalityId: string;
+  /** Optional persona scope; absent means every persona the caller owns. */
+  readonly personaId?: string;
   /** Informational only — Redis TTL is the authoritative expiry gate. */
   readonly issuedAt: string;
+}
+
+/** What a purge token binds: the personality, plus an optional single persona. */
+export interface PurgeTokenBinding {
+  readonly personalityId: string;
+  readonly personaId?: string;
+}
+
+function toPurgeBinding(payload: PurgeTokenPayload): PurgeTokenBinding {
+  return payload.personaId !== undefined
+    ? { personalityId: payload.personalityId, personaId: payload.personaId }
+    : { personalityId: payload.personalityId };
 }
 
 function buildPreviewKey(userId: string, token: string): string {
@@ -169,15 +183,28 @@ export class ActionTokenService {
    * calling this — possession of a purge token is the destructive operation's
    * final gate.
    */
-  async issuePurgeToken(userId: string, personalityId: string): Promise<string> {
+  async issuePurgeToken(
+    userId: string,
+    personalityId: string,
+    personaId?: string
+  ): Promise<string> {
     const token = mintTokenValue('purge');
     const key = buildPurgeKey(userId, token);
     const payload: PurgeTokenPayload = {
       personalityId,
+      ...(personaId !== undefined ? { personaId } : {}),
       issuedAt: new Date().toISOString(),
     };
     await this.redis.setex(key, TOKEN_TTL_SECONDS, JSON.stringify(payload));
-    logger.info({ userId, personalityId, token: `${idPrefix(token, 12)}…` }, 'Purge token issued');
+    logger.info(
+      {
+        userId,
+        personalityId,
+        personaScope: personaId !== undefined ? 'one' : 'all',
+        token: `${idPrefix(token, 12)}…`,
+      },
+      'Purge token issued'
+    );
     return token;
   }
 
@@ -186,7 +213,7 @@ export class ActionTokenService {
    * full rationale — same trade-off (avoids burning a token on a 404
    * personality lookup) and same benign race in the peek → consume window.
    */
-  async peekPurgeToken(userId: string, token: string): Promise<{ personalityId: string } | null> {
+  async peekPurgeToken(userId: string, token: string): Promise<PurgeTokenBinding | null> {
     const key = buildPurgeKey(userId, token);
     const raw = await this.redis.get(key);
     if (raw === null) {
@@ -194,8 +221,7 @@ export class ActionTokenService {
       return null;
     }
     try {
-      const payload = JSON.parse(raw) as PurgeTokenPayload;
-      return { personalityId: payload.personalityId };
+      return toPurgeBinding(JSON.parse(raw) as PurgeTokenPayload);
     } catch (error) {
       logger.error({ err: error, userId }, 'Failed to parse purge token payload on peek');
       return null;
@@ -207,10 +233,7 @@ export class ActionTokenService {
    * ID, or null if the token is invalid, expired, or has already been
    * consumed.
    */
-  async consumePurgeToken(
-    userId: string,
-    token: string
-  ): Promise<{ personalityId: string } | null> {
+  async consumePurgeToken(userId: string, token: string): Promise<PurgeTokenBinding | null> {
     const key = buildPurgeKey(userId, token);
     const raw = await this.redis.getdel(key);
     if (raw === null) {
@@ -218,8 +241,7 @@ export class ActionTokenService {
       return null;
     }
     try {
-      const payload = JSON.parse(raw) as PurgeTokenPayload;
-      return { personalityId: payload.personalityId };
+      return toPurgeBinding(JSON.parse(raw) as PurgeTokenPayload);
     } catch (error) {
       logger.error({ err: error, userId }, 'Failed to parse purge token payload');
       return null;

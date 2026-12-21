@@ -58,6 +58,9 @@ const mockPrisma = {
   user: {
     findUnique: vi.fn(),
   },
+  persona: {
+    findMany: vi.fn(),
+  },
   personality: {
     findUnique: vi.fn(),
     findMany: vi.fn(),
@@ -93,6 +96,8 @@ const mockPropagateDeletionToFacts = vi.mocked(propagateDeletionToFacts);
 // Test constants - Must be valid v4 UUIDs (position 14 = '4', position 19 = 8/9/a/b)
 const TEST_USER_ID = '00000000-0000-4000-8000-000000000001';
 const TEST_PERSONA_ID = '00000000-0000-4000-8000-000000000002';
+const TEST_SIBLING_PERSONA_ID = '00000000-0000-4000-8000-000000000004';
+const TEST_OWNED_PERSONA_IDS = [TEST_PERSONA_ID, TEST_SIBLING_PERSONA_ID];
 const TEST_PERSONALITY_ID = '00000000-0000-4000-8000-000000000003';
 const TEST_NONEXISTENT_ID = '00000000-0000-4000-8000-000000000099';
 const TEST_DISCORD_USER_ID = 'discord-user-123';
@@ -136,6 +141,8 @@ describe('/user/memory/incognito routes', () => {
       discordId: TEST_DISCORD_USER_ID,
       defaultPersonaId: TEST_PERSONA_ID,
     });
+
+    mockPrisma.persona.findMany.mockResolvedValue(TEST_OWNED_PERSONA_IDS.map(id => ({ id })));
 
     mockPrisma.personality.findUnique.mockResolvedValue({
       id: TEST_PERSONALITY_ID,
@@ -501,11 +508,7 @@ describe('/user/memory/incognito routes', () => {
     });
 
     it('should return zero count when no persona', async () => {
-      mockPrisma.user.findUnique.mockResolvedValue({
-        id: TEST_USER_ID,
-        discordId: TEST_DISCORD_USER_ID,
-        defaultPersonaId: null, // No persona
-      });
+      mockPrisma.persona.findMany.mockResolvedValue([]); // No persona
 
       const handler = handleIncognitoForget(modeDeps());
       const { req, res } = createMockReqRes({
@@ -546,7 +549,7 @@ describe('/user/memory/incognito routes', () => {
 
       expect(mockPrisma.memory.updateManyAndReturn).toHaveBeenCalledWith({
         where: expect.objectContaining({
-          personaId: TEST_PERSONA_ID,
+          personaId: { in: TEST_OWNED_PERSONA_IDS },
           personalityId: TEST_PERSONALITY_ID,
           isLocked: false, // Should NOT delete locked memories
           visibility: 'normal',
@@ -555,13 +558,13 @@ describe('/user/memory/incognito routes', () => {
         select: { personalityId: true },
       });
       expect(mockMarkHistoryWindowIncognito).toHaveBeenCalledWith(mockTx, {
-        personaId: TEST_PERSONA_ID,
+        personaIds: TEST_OWNED_PERSONA_IDS,
         personalityId: TEST_PERSONALITY_ID,
         cutoff: new Date('2026-01-15T11:45:00.000Z'),
       });
       expect(mockPrisma.personaPersonalityDigest.deleteMany).toHaveBeenCalledWith({
         where: {
-          personaId: TEST_PERSONA_ID,
+          personaId: { in: TEST_OWNED_PERSONA_IDS },
           personalityId: { in: [TEST_PERSONALITY_ID] },
         },
       });
@@ -616,7 +619,7 @@ describe('/user/memory/incognito routes', () => {
 
       expect(mockPrisma.personaPersonalityDigest.deleteMany).toHaveBeenCalledWith({
         where: {
-          personaId: TEST_PERSONA_ID,
+          personaId: { in: TEST_OWNED_PERSONA_IDS },
           personalityId: { in: [TEST_PERSONALITY_ID] },
         },
       });
@@ -670,12 +673,12 @@ describe('/user/memory/incognito routes', () => {
       await handler(req, res, vi.fn());
 
       expect(mockMarkHistoryWindowIncognito).toHaveBeenCalledWith(mockTx, {
-        personaId: TEST_PERSONA_ID,
+        personaIds: TEST_OWNED_PERSONA_IDS,
         cutoff: new Date('2026-01-15T11:00:00.000Z'),
       });
       expect(mockPrisma.personaPersonalityDigest.deleteMany).toHaveBeenCalledWith({
         where: {
-          personaId: TEST_PERSONA_ID,
+          personaId: { in: TEST_OWNED_PERSONA_IDS },
           personalityId: { in: ['p1', 'p2', 'p3'] },
         },
       });

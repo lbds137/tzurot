@@ -175,6 +175,18 @@ describe('ActionTokenService', () => {
       expect(redis.getdel).not.toHaveBeenCalled();
     });
 
+    it('returns the bound personaId when the token carries one', async () => {
+      (
+        redis.get as unknown as { mockResolvedValueOnce: (v: unknown) => void }
+      ).mockResolvedValueOnce(
+        JSON.stringify({ personalityId: 'p-1', personaId: 'persona-9', issuedAt: 'x' })
+      );
+
+      const result = await service.peekPurgeToken('user-a', 'purge_xyz0123456789abc');
+
+      expect(result).toEqual({ personalityId: 'p-1', personaId: 'persona-9' });
+    });
+
     it('returns null on miss', async () => {
       const result = await service.peekPurgeToken('user-a', 'purge_missing000000000000');
       expect(result).toBeNull();
@@ -202,7 +214,34 @@ describe('ActionTokenService', () => {
     });
   });
 
+  describe('issuePurgeToken persona binding', () => {
+    it('stores personaId in the payload only when supplied', async () => {
+      await service.issuePurgeToken('user-123', 'p-1', 'persona-9');
+      await service.issuePurgeToken('user-123', 'p-1');
+
+      const calls = (redis.setex as unknown as { mock: { calls: unknown[][] } }).mock.calls;
+      const withPersona = JSON.parse(calls[calls.length - 2][2] as string) as Record<
+        string,
+        unknown
+      >;
+      const without = JSON.parse(calls[calls.length - 1][2] as string) as Record<string, unknown>;
+      expect(withPersona.personaId).toBe('persona-9');
+      expect('personaId' in without).toBe(false);
+    });
+  });
+
   describe('consumePurgeToken', () => {
+    it('returns the bound personaId when the token carries one', async () => {
+      (
+        redis.getdel as unknown as { mockResolvedValueOnce: (v: unknown) => void }
+      ).mockResolvedValueOnce(
+        JSON.stringify({ personalityId: 'p-1', personaId: 'persona-9', issuedAt: 'x' })
+      );
+
+      const result = await service.consumePurgeToken('user-a', 'purge_xyz0123456789abc');
+      expect(result).toEqual({ personalityId: 'p-1', personaId: 'persona-9' });
+    });
+
     it('returns the bound personalityId', async () => {
       const stored = JSON.stringify({
         personalityId: 'persona-1',
