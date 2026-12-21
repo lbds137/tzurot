@@ -181,7 +181,7 @@ describe('multiTagAssemblyHelpers', () => {
       persistence: { markStale },
       onMarkedStale,
     });
-    expect(registered).toBe(true);
+    expect(registered).toBe('registered');
     expect(ownedDuringTrack).toBe(true);
     expect(assembling.submittedJobIds.has('job-A')).toBe(true);
 
@@ -201,7 +201,7 @@ describe('multiTagAssemblyHelpers', () => {
       persistence: { markStale },
       onMarkedStale,
     });
-    expect(dupRegistered).toBe(false);
+    expect(dupRegistered).toBe('duplicate');
     expect(jobToGroup.get('job-A')).toBe('g1');
     expect(duplicateAssembling.submittedJobIds.has('job-A')).toBe(false);
     expect(dupTrackJob).not.toHaveBeenCalled();
@@ -218,7 +218,7 @@ describe('multiTagAssemblyHelpers', () => {
       persistence: { markStale },
       onMarkedStale,
     });
-    expect(trackedElsewhere).toBe(false);
+    expect(trackedElsewhere).toBe('duplicate');
     expect(jobToGroup.has('job-single')).toBe(false);
     expect(dupTrackJob).not.toHaveBeenCalled();
 
@@ -244,7 +244,7 @@ describe('multiTagAssemblyHelpers', () => {
 
     // Shutdown path: skips tracker/ownership and marks stale.
     const trackJob = vi.fn();
-    registerSubmittedSlot({
+    const shutdownResult = registerSubmittedSlot({
       submitted: { ...submitted, jobId: 'job-B' },
       groupId: 'g1',
       assembling,
@@ -254,6 +254,7 @@ describe('multiTagAssemblyHelpers', () => {
       persistence: { markStale },
       onMarkedStale,
     });
+    expect(shutdownResult).toBe('shutting-down');
     expect(trackJob).not.toHaveBeenCalled();
     expect(jobToGroup.has('job-B')).toBe(false);
     expect(onMarkedStale).toHaveBeenCalledOnce();

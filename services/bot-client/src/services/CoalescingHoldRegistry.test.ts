@@ -565,6 +565,63 @@ describe('CoalescingHoldRegistry', () => {
     );
   });
 
+  it('releases the hold entry cleanly when initial submission returns duplicate', async () => {
+    const slot = buildSlot('activation');
+    chatManager.submitChatJob.mockResolvedValueOnce({
+      kind: 'duplicate',
+      jobId: 'job-existing',
+    });
+
+    const result = await registry.submitOrHoldSlot(
+      buildFanOutInput(buildMessage('m1', 'u1', [], [], 1_000), slot),
+      slot,
+      nsfwGate
+    );
+
+    expect(result).toEqual({ kind: 'duplicate', jobId: 'job-existing' });
+    expect(registry.getEntry('channel-1', 'pers-1')).toBeUndefined();
+  });
+
+  it('promotes the newest skipped trigger with reason submit-duplicate when a released survivor deduplicates', async () => {
+    const slot = buildSlot('activation');
+    await registry.submitOrHoldSlot(
+      buildFanOutInput(buildMessage('m1', 'u1', [], [], 1_000), slot),
+      slot,
+      nsfwGate
+    );
+    await registry.submitOrHoldSlot(
+      buildFanOutInput(buildMessage('m2', 'u2', [], [], 2_000), slot),
+      slot,
+      nsfwGate
+    );
+    await registry.submitOrHoldSlot(
+      buildFanOutInput(buildMessage('m3', 'u3', [], [], 3_000), slot),
+      slot,
+      nsfwGate
+    );
+
+    chatManager.submitChatJob.mockResolvedValueOnce({
+      kind: 'duplicate',
+      jobId: 'job-existing',
+    });
+    await registry.release('channel-1', 'pers-1', 'job-1-m1');
+    await flushDetachedFanOut();
+
+    expect(chatManager.submitChatJob).toHaveBeenCalledTimes(3);
+    expect(chatManager.submitChatJob.mock.calls[2][0]).toMatchObject({
+      message: expect.objectContaining({ id: 'm2' }),
+      skipUserMessageSave: true,
+    });
+    expect(loggerMocks.info).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'submit-duplicate', promotedMessageId: 'm2' }),
+      'Promoting newest skipped trigger after failed survivor submission'
+    );
+    expect(loggerMocks.info).not.toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'submit-denied', promotedMessageId: 'm2' }),
+      expect.any(String)
+    );
+  });
+
   it('keeps the newest trigger by createdTimestamp; an older arrival goes to skipped instead of becoming newest', async () => {
     const slot = buildSlot('activation');
     const m1 = buildFanOutInput(buildMessage('m1', 'u1', [], [], 1_000), slot, 'first');

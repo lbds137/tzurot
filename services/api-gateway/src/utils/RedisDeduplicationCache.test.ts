@@ -505,6 +505,50 @@ describe('RedisDeduplicationCache', () => {
       expect(keyUndefined).toBe(keyEmpty);
     });
 
+    it('should produce different hashes for distinct skippedMessages on the same text', async () => {
+      const base = createMockRequest('Hello world');
+      const [keyWithout, keyWithOne] = await reserveKeys(base, {
+        ...base,
+        context: {
+          ...base.context,
+          skippedMessages: [{ messageId: 'msg-1', authorId: 'user-1' }],
+        },
+      });
+      expect(keyWithout).not.toBe(keyWithOne);
+
+      mockRedis.set.mockClear();
+      const [keyA, keyB] = await reserveKeys(
+        {
+          ...base,
+          context: {
+            ...base.context,
+            skippedMessages: [{ messageId: 'msg-1', authorId: 'user-1' }],
+          },
+        },
+        {
+          ...base,
+          context: {
+            ...base.context,
+            skippedMessages: [{ messageId: 'msg-2', authorId: 'user-1' }],
+          },
+        }
+      );
+      expect(keyA).not.toBe(keyB);
+    });
+
+    it('should treat undefined and empty skippedMessages arrays identically', async () => {
+      const base = createMockRequest('Hello world');
+      const [keyUndefined, keyEmpty] = await reserveKeys(base, {
+        ...base,
+        context: {
+          ...base.context,
+          skippedMessages: [],
+        },
+      });
+
+      expect(keyUndefined).toBe(keyEmpty);
+    });
+
     it('should produce different hashes for distinct reroll attempts on the same text', async () => {
       const base = createMockRequest('Hello world');
       const [keyA, keyB] = await reserveKeys(
