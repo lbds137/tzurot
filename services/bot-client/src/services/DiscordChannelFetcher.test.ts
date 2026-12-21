@@ -8,6 +8,7 @@ import type { Message, TextChannel } from 'discord.js';
 import { MessageRole } from '@tzurot/common-types/constants/message';
 import { DiscordChannelFetcher, type FetchableChannel } from './DiscordChannelFetcher.js';
 import { executeDatabaseSync } from './channelFetcher/SyncExecutor.js';
+import { resolveHistoryLinks } from '../utils/HistoryLinkResolver.js';
 import { resolveForwardedOrigin } from '../utils/forwardedMessageUtils.js';
 import {
   __resetForwardedOriginCacheForTests,
@@ -66,6 +67,15 @@ vi.mock('../utils/forwardedMessageUtils.js', async () => {
     '../utils/forwardedMessageUtils.js'
   );
   return { ...actual, resolveForwardedOrigin: vi.fn(() => Promise.resolve(undefined)) };
+});
+
+// Spy-passthrough: the real resolver still runs; the spy only lets a seam test
+// assert what the fetcher hands it.
+vi.mock('../utils/HistoryLinkResolver.js', async () => {
+  const actual = await vi.importActual<typeof import('../utils/HistoryLinkResolver.js')>(
+    '../utils/HistoryLinkResolver.js'
+  );
+  return { ...actual, resolveHistoryLinks: vi.fn(actual.resolveHistoryLinks) };
 });
 
 // Mock role interface for testing
@@ -280,6 +290,26 @@ describe('DiscordChannelFetcher', () => {
       // Should be newest first - content no longer has [Name]: prefix (uses from attribute in XML)
       expect(result.messages[0].content).toBe('Hi there');
       expect(result.messages[1].content).toBe('Hello world');
+    });
+
+    it('hands the block-denied predicate to link resolution', async () => {
+      const channel = createMockChannel([
+        createMockMessage({
+          id: '1',
+          content: 'Hello world',
+          authorId: 'user1',
+          authorUsername: 'alice',
+          createdAt: new Date('2024-01-01T12:00:00Z'),
+        }),
+      ]);
+      const isBlockDenied = vi.fn(() => false);
+
+      await fetcher.fetchRecentMessages(channel, { botUserId: 'bot123', isBlockDenied });
+
+      expect(resolveHistoryLinks).toHaveBeenCalledWith(
+        expect.any(Array),
+        expect.objectContaining({ isBlockDenied })
+      );
     });
 
     it('includes a forwarded message with empty top-level content in history results', async () => {

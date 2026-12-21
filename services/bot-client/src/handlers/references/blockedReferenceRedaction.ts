@@ -8,7 +8,10 @@
  */
 
 import { UNKNOWN_USER_DISCORD_ID } from '@tzurot/common-types/constants/message';
-import { type ReferencedMessage } from '@tzurot/common-types/types/schemas/message';
+import {
+  type ReferencedMessage,
+  type StoredReferencedMessage,
+} from '@tzurot/common-types/types/schemas/message';
 
 /** Content of a reference whose author is denylisted. */
 export const HIDDEN_REFERENCE_CONTENT = 'message hidden';
@@ -32,6 +35,23 @@ function toHiddenReference(ref: ReferencedMessage): ReferencedMessage {
     authorDisplayName: HIDDEN_REFERENCE_AUTHOR,
     content: HIDDEN_REFERENCE_CONTENT,
     embeds: '',
+    timestamp: ref.timestamp,
+    locationContext: ref.locationContext,
+  };
+}
+
+/**
+ * Stored-history shape of the same placeholder. Keeps only the fields that
+ * locate the message; content, embeds, attachments and every author-identity
+ * field (`authorDiscordId`, `authorRole`, `authorPersonalityId`) are dropped.
+ */
+export function toHiddenStoredReference(ref: StoredReferencedMessage): StoredReferencedMessage {
+  return {
+    discordMessageId: ref.discordMessageId,
+    sourceChannelId: ref.sourceChannelId,
+    authorUsername: HIDDEN_REFERENCE_AUTHOR,
+    authorDisplayName: HIDDEN_REFERENCE_AUTHOR,
+    content: HIDDEN_REFERENCE_CONTENT,
     timestamp: ref.timestamp,
     locationContext: ref.locationContext,
   };

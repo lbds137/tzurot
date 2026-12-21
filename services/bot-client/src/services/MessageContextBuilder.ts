@@ -93,6 +93,8 @@ interface ExtendedContextParams {
   contextEpoch: Date | undefined;
   options: ContextBuildOptions;
   invokerDiscordId?: string;
+  /** BLOCK-mode denylist predicate, built once per context build and shared with reference extraction */
+  isBlockDenied?: (discordUserId: string) => boolean;
 }
 
 /**
@@ -235,7 +237,7 @@ export class MessageContextBuilder {
           redisService.getWebhookPersonality(discordMessageId),
         contextEpoch,
         maxAge: options.extendedContext.maxAge,
-        isBlockDenied: buildBlockDeniedChecker(this.denylistCache, message, personality.id),
+        isBlockDenied: params.isBlockDenied,
         resolveForwardedAuthorPersonalityId: this.resolveForwardedAuthorPersonalityId,
         invokerDiscordId: params.invokerDiscordId,
       }
@@ -381,7 +383,11 @@ export class MessageContextBuilder {
     // rewritten content are dedup-invariant (locked by
     // MessageReferenceExtractor.test.ts), and the Discord fetch's raw snapshot
     // (the only reference data that ships) is captured independently of it.
+    // One predicate for both consumers (live fetch and reference extraction),
+    // so they cannot disagree about who is denied.
+    const isBlockDenied = buildBlockDeniedChecker(this.denylistCache, message, personality.id);
     const extendedContext = await this.fetchExtendedContext({
+      isBlockDenied,
       message,
       personality,
       history: [],
@@ -404,7 +410,7 @@ export class MessageContextBuilder {
       history,
       isWeighInMode: options.isWeighInMode,
       maxReferences: options.extendedContext?.maxMessages,
-      isBlockDenied: buildBlockDeniedChecker(this.denylistCache, message, personality.id),
+      isBlockDenied,
     });
     const { messageContent } = refsAndMentions;
 
