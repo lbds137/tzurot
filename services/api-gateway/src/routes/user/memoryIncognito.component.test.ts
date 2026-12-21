@@ -1,11 +1,13 @@
 /**
  * Component test: POST /api/user/memory/incognito/forget over real PGLite.
  *
- * The unit suite mocks Prisma and `propagateDeletionToFacts`, so the real
- * transaction (soft-deleting memories via `updateManyAndReturn`, dropping
- * affected `persona_personality_digests`, and retiring facts whose
- * `source_memory_ids` overlap the deleted memories) is only verified against
- * real Postgres SQL semantics here.
+ * The unit suite mocks Prisma, `markHistoryWindowIncognito`, and
+ * `propagateDeletionToFacts`, so the real transaction (soft-deleting memories
+ * via `updateManyAndReturn`, marking window `conversation_history` rows as
+ * session-incognito via JSONB merge, dropping affected
+ * `persona_personality_digests`, excluding forgotten turns from real digest
+ * selection SQL, and retiring facts whose `source_memory_ids` overlap the
+ * deleted memories) is verified against real Postgres SQL semantics here.
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
@@ -13,6 +15,7 @@ import type { Request, Response } from 'express';
 import type { PGlite } from '@electric-sql/pglite';
 import { PrismaPGlite } from 'pglite-prisma-adapter';
 import { PrismaClient } from '@tzurot/common-types/services/prisma';
+import { loadDigestPairForDryRun } from '@tzurot/common-types/services/recentDaysDigestSelection';
 import { createTestPGlite, loadPGliteSchema, seedUserWithPersona } from '@tzurot/test-utils';
 import type { ProvisionedRequest } from '../../types.js';
 
@@ -46,6 +49,12 @@ const FACT_FROM_OLD = '6b2d0f66-0000-4000-8000-00000000f204';
 
 const DIGEST_A = '6b2d0f66-0000-4000-8000-00000000f301';
 const DIGEST_B = '6b2d0f66-0000-4000-8000-00000000f302';
+
+const HIST_RECENT_USER_A = '6b2d0f66-0000-4000-8000-00000000f401';
+const HIST_RECENT_ASST_A = '6b2d0f66-0000-4000-8000-00000000f402';
+const HIST_RECENT_SUMMON_A = '6b2d0f66-0000-4000-8000-00000000f403';
+const HIST_OLD_A = '6b2d0f66-0000-4000-8000-00000000f404';
+const HIST_RECENT_B = '6b2d0f66-0000-4000-8000-00000000f405';
 
 describe('handleIncognitoForget (component, PGLite)', () => {
   let pglite: PGlite;
@@ -86,6 +95,7 @@ describe('handleIncognitoForget (component, PGLite)', () => {
   beforeEach(async () => {
     await prisma.$executeRaw`DELETE FROM memory_facts`;
     await prisma.$executeRaw`DELETE FROM persona_personality_digests`;
+    await prisma.$executeRaw`DELETE FROM conversation_history`;
     await prisma.$executeRaw`DELETE FROM memories`;
   });
 
@@ -147,7 +157,27 @@ describe('handleIncognitoForget (component, PGLite)', () => {
     `;
   }
 
-  it('soft-deletes recent unlocked memories, clears the affected digest, and retires derived facts', async () => {
+  async function seedHistoryRow(opts: {
+    id: string;
+    personalityId: string;
+    role: 'user' | 'assistant';
+    createdAt: Date;
+    messageMetadata?: Record<string, unknown> | null;
+  }): Promise<void> {
+    const metaJson =
+      opts.messageMetadata === undefined || opts.messageMetadata === null
+        ? null
+        : JSON.stringify(opts.messageMetadata);
+    await prisma.$executeRaw`
+      INSERT INTO conversation_history
+        (id, channel_id, personality_id, persona_id, role, content, message_metadata, created_at, updated_at)
+      VALUES
+        (${opts.id}::uuid, '100', ${opts.personalityId}::uuid, ${PERSONA}::uuid,
+         ${opts.role}, 'turn text', ${metaJson}::jsonb, ${opts.createdAt}, ${opts.createdAt})
+    `;
+  }
+
+  it('soft-deletes recent unlocked memories, marks window history incognito, clears the affected digest, and retires derived facts', async () => {
     const now = Date.now();
     const fiveMinAgo = new Date(now - 5 * 60_000);
     const twoHoursAgo = new Date(now - 2 * 60 * 60_000);
@@ -161,6 +191,42 @@ describe('handleIncognitoForget (component, PGLite)', () => {
     });
     await seedMemory({ id: MEM_OLD_A, personalityId: PERSONALITY_A, createdAt: twoHoursAgo });
     await seedMemory({ id: MEM_RECENT_B, personalityId: PERSONALITY_B, createdAt: fiveMinAgo });
+
+    await seedHistoryRow({
+      id: HIST_RECENT_USER_A,
+      personalityId: PERSONALITY_A,
+      role: 'user',
+      createdAt: fiveMinAgo,
+      messageMetadata: { embedsXml: ['<keep/>'] },
+    });
+    await seedHistoryRow({
+      id: HIST_RECENT_ASST_A,
+      personalityId: PERSONALITY_A,
+      role: 'assistant',
+      createdAt: fiveMinAgo,
+      messageMetadata: null,
+    });
+    await seedHistoryRow({
+      id: HIST_RECENT_SUMMON_A,
+      personalityId: PERSONALITY_A,
+      role: 'assistant',
+      createdAt: fiveMinAgo,
+      messageMetadata: { incognito: true, incognitoKind: 'summon' },
+    });
+    await seedHistoryRow({
+      id: HIST_OLD_A,
+      personalityId: PERSONALITY_A,
+      role: 'user',
+      createdAt: twoHoursAgo,
+      messageMetadata: {},
+    });
+    await seedHistoryRow({
+      id: HIST_RECENT_B,
+      personalityId: PERSONALITY_B,
+      role: 'user',
+      createdAt: fiveMinAgo,
+      messageMetadata: {},
+    });
 
     await seedFact({
       id: FACT_FROM_RECENT,
@@ -213,6 +279,38 @@ describe('handleIncognitoForget (component, PGLite)', () => {
     expect(byId.get(MEM_OLD_A)).toBe('normal');
     expect(byId.get(MEM_RECENT_B)).toBe('normal');
 
+    // Conversation history: recent Alpha non-incognito rows marked session-incognito
+    // (preserving sibling metadata keys); summon, old, and Beta rows untouched.
+    const historyRows = await prisma.conversationHistory.findMany({
+      where: { personaId: PERSONA },
+      select: { id: true, messageMetadata: true },
+      take: 10,
+    });
+    const metaById = new Map(historyRows.map(h => [h.id, h.messageMetadata]));
+    expect(metaById.get(HIST_RECENT_USER_A)).toEqual({
+      embedsXml: ['<keep/>'],
+      incognito: true,
+      incognitoKind: 'session',
+    });
+    expect(metaById.get(HIST_RECENT_ASST_A)).toEqual({
+      incognito: true,
+      incognitoKind: 'session',
+    });
+    expect(metaById.get(HIST_RECENT_SUMMON_A)).toEqual({
+      incognito: true,
+      incognitoKind: 'summon',
+    });
+    expect(metaById.get(HIST_OLD_A)).toEqual({});
+    expect(metaById.get(HIST_RECENT_B)).toEqual({});
+
+    // Real digest selection SQL excludes the forgotten recent turns: only the
+    // 2h-old Alpha turn remains eligible if the digest regenerates.
+    const nextDigestCandidate = await loadDigestPairForDryRun(prisma, {
+      personaId: PERSONA,
+      personalitySlug: 'alpha',
+    });
+    expect(nextDigestCandidate?.windowRowCount).toBe(1);
+
     // Facts: observed fact from forgotten memory retired; locked, corrected,
     // and old-memory facts remain active.
     const facts = await prisma.memoryFact.findMany({
@@ -233,6 +331,39 @@ describe('handleIncognitoForget (component, PGLite)', () => {
     expect(
       await prisma.personaPersonalityDigest.findUnique({ where: { id: DIGEST_B } })
     ).not.toBeNull();
+  });
+
+  it('marks window history incognito and clears digest even when no memories were extracted yet', async () => {
+    const fiveMinAgo = new Date(Date.now() - 5 * 60_000);
+    await seedHistoryRow({
+      id: HIST_RECENT_USER_A,
+      personalityId: PERSONALITY_A,
+      role: 'user',
+      createdAt: fiveMinAgo,
+      messageMetadata: {},
+    });
+    await seedDigest(DIGEST_A, PERSONALITY_A);
+
+    const handler = handleIncognitoForget({ prisma });
+    const { req, res, json } = reqRes({ personalityId: PERSONALITY_A, timeframe: '15m' });
+
+    await handler(req as unknown as Request, res, vi.fn());
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        deletedCount: 0,
+        personalities: [],
+      })
+    );
+    expect(
+      await prisma.personaPersonalityDigest.findUnique({ where: { id: DIGEST_A } })
+    ).toBeNull();
+    // With the only in-window turn marked incognito, the digest sweep will NOT
+    // re-materialize a digest from the forgotten turn.
+    expect(
+      await loadDigestPairForDryRun(prisma, { personaId: PERSONA, personalitySlug: 'alpha' })
+    ).toBeNull();
   });
 
   it('clears digests only for personalities with forgotten memories when personalityId is "all"', async () => {
