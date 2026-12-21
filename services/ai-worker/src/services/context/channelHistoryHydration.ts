@@ -18,6 +18,7 @@ import { type ChannelHistoryWindowResult } from '@tzurot/conversation-history';
 import {
   applyDenylistToHistory,
   resolveDeniedHistoryScope,
+  withDeniedMessageIds,
   type DeniedHistoryScope,
 } from './denylistHistoryFilter.js';
 import { filterHistoryMessageReferences, isDmChannelScope } from './referenceScopeFilter.js';
@@ -110,15 +111,18 @@ export async function hydrateChannelHistory(
   // The denylist BLOCK filter runs here too — before the merge and reference
   // enrichment — so a denied author's stored rows and quotes cannot reach
   // either. The scope is returned for the cross-channel path to reuse.
-  const deniedScope = await resolveDeniedHistoryScope(
-    dataSource,
-    jobContext.rawAssemblyInputs?.rawBlockDeniedDiscordIds
+  const referenceScopedHistory = filterHistoryMessageReferences(dbHistory, { channelId, isDm });
+  // The dropped rows' Discord ids ride the scope so the extended-context merge
+  // can keep their live copies out too (the rows were its dedupe anchor).
+  const deniedScope = withDeniedMessageIds(
+    await resolveDeniedHistoryScope(
+      dataSource,
+      jobContext.rawAssemblyInputs?.rawBlockDeniedDiscordIds
+    ),
+    referenceScopedHistory
   );
   return {
-    dbHistory: applyDenylistToHistory(
-      filterHistoryMessageReferences(dbHistory, { channelId, isDm }),
-      deniedScope
-    ),
+    dbHistory: applyDenylistToHistory(referenceScopedHistory, deniedScope),
     historyWindowMeta,
     cap,
     isolatedDm: scopeHistoryToPersonality && isDm,
