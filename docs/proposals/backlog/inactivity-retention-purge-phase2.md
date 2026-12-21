@@ -175,7 +175,8 @@ usage logs, no deliberate-use stamp, no created content. Cold-DMing them a
 deletion notice is the beta.174 spam class, and the notice protects content
 someone chose to create — which they have none of. Owner picked: notify only
 DELIBERATE users (usage logs / notify_opted_in_at / owned characters / BYOK
-keys / extra personas — the `DELIBERATE_USE` fragment in eligibility.ts);
+keys / extra personas / owner grants / stored memories / conversation
+history — the `DELIBERATE_USE` fragment in eligibility.ts is the live list);
 bystander-shaped accounts purge WITHOUT notice via a fourth eligibility arm
 (reason `bystander`), same 180-day bar, policy amended with the
 no-notice-for-never-users exception.

@@ -79,6 +79,9 @@ describe('the eligibility predicate', () => {
     // Memories stored under a persona the user owns (behavior is pinned by the
     // purge component test, which runs this SQL against PGLite).
     expect(sql).toContain('FROM memories mm');
+    // Conversation history under a persona the user owns (behavior is pinned
+    // by the purge component test against PGLite).
+    expect(sql).toContain('FROM conversation_history ch');
     // Inactivity, with the NULL → created_at fallback (never "active now").
     expect(sql).toContain('COALESCE(u.last_active_at, u.created_at)');
     // The two exemptions that must never be purge-able.

@@ -19,6 +19,7 @@ import { RetentionPurgeService } from './RetentionPurgeService.js';
 import {
   countEligibleUsers,
   filterStillNotifyEligible,
+  isStillEligibleForPurge,
   selectEligibleUsers,
   selectNotifyCohort,
 } from './eligibility.js';
@@ -706,5 +707,128 @@ describe('deliberate-use classification by stored memories (component, PGLite)',
 
     expect(notifyIds).not.toContain(FOREIGN_PERSONA_MEMORY);
     expect(purge.find(row => row.userId === FOREIGN_PERSONA_MEMORY)?.reason).toBe('bystander');
+  });
+
+  it('fails the in-transaction purge re-check for an owner of a persona holding a memory', async () => {
+    expect(await isStillEligibleForPurge(prisma, WITH_MEMORY)).toBe(false);
+  });
+});
+
+describe('deliberate-use classification by conversation history (component, PGLite)', () => {
+  const WITH_HISTORY = 'c0407300-0000-4000-8000-000000000001';
+  const NO_HISTORY = 'c0407300-0000-4000-8000-000000000002';
+  const FOREIGN_PERSONA_HISTORY = 'c0407300-0000-4000-8000-000000000003';
+  const OTHER = 'c0407300-0000-4000-8000-000000000004';
+  const OTHER_PERSONA_ID = 'c0407300-0000-4000-8000-0000000000b2';
+  const CHARACTER = 'c0407300-0000-4000-8000-0000000000a1';
+
+  let hseq = 0;
+  const hid = (): string =>
+    `c0407300-0000-4000-8000-0000000003${(hseq++).toString().padStart(2, '0')}`;
+
+  let pglite: PGlite;
+  let prisma: PrismaClient;
+  const personaIds = new Map<string, string>();
+
+  beforeAll(async () => {
+    pglite = createTestPGlite();
+    await pglite.exec(loadPGliteSchema());
+    prisma = new PrismaClient({ adapter: new PrismaPGlite(pglite) }) as PrismaClient;
+
+    // Every target owns exactly ONE persona and none of the other deliberate
+    // arms (no opt-in stamp, usage, characters, grants, keys or memories), so
+    // the conversation-history arm is the only thing that can classify one as
+    // deliberate.
+    for (const [id, name, discordId] of [
+      [WITH_HISTORY, 'withhistory', '900000000000000401'],
+      [NO_HISTORY, 'nohistory', '900000000000000402'],
+      [FOREIGN_PERSONA_HISTORY, 'foreignpersonahistory', '900000000000000403'],
+    ] as const) {
+      const personaId = hid();
+      personaIds.set(id, personaId);
+      await seedUserWithPersona(prisma, {
+        userId: id,
+        personaId,
+        discordId,
+        username: name,
+        personaName: `${name} Persona`,
+        personaContent: 'x',
+      });
+      await prisma.$executeRaw`
+        UPDATE users SET last_active_at = ${OLD} WHERE id = ${id}::uuid
+      `;
+    }
+    // A recently created user: stays out of both cohorts, and owns the persona
+    // and the character the foreign-persona history row hangs off.
+    await seedUserWithPersona(prisma, {
+      userId: OTHER,
+      personaId: OTHER_PERSONA_ID,
+      discordId: '900000000000000499',
+      username: 'otherhistoryowner',
+      personaName: 'Other Persona',
+      personaContent: 'x',
+    });
+    await prisma.$executeRaw`
+      INSERT INTO personalities (id, name, slug, character_info, personality_traits, owner_id, updated_at)
+      VALUES (${CHARACTER}::uuid, 'HistChar', 'hist-char', 'c', 'Warm', ${OTHER}::uuid, NOW())
+    `;
+
+    await prisma.conversationHistory.create({
+      data: {
+        id: hid(),
+        channelId: '900000000000000490',
+        personalityId: CHARACTER,
+        personaId: personaIds.get(WITH_HISTORY)!,
+        role: 'user',
+        content: 'own-persona-history',
+      },
+    });
+    await prisma.conversationHistory.create({
+      data: {
+        id: hid(),
+        channelId: '900000000000000490',
+        personalityId: CHARACTER,
+        personaId: OTHER_PERSONA_ID,
+        role: 'user',
+        content: 'another-users-persona-history',
+      },
+    });
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+    await pglite.close();
+  });
+
+  it('puts an owner of a persona holding conversation history in the notify cohort', async () => {
+    const notifyIds = (await selectNotifyCohort(prisma, null)).map(row => row.userId);
+
+    expect(notifyIds).toContain(WITH_HISTORY);
+  });
+
+  it('keeps an owner of a persona holding conversation history out of the purge cohort', async () => {
+    const purgeIds = (await selectEligibleUsers(prisma, null)).map(row => row.userId);
+
+    expect(purgeIds).not.toContain(WITH_HISTORY);
+  });
+
+  it('fails the in-transaction purge re-check for an owner of a persona holding conversation history', async () => {
+    expect(await isStillEligibleForPurge(prisma, WITH_HISTORY)).toBe(false);
+  });
+
+  it('keeps a one-persona owner with no conversation history a bystander: purge cohort, not notify', async () => {
+    const notifyIds = (await selectNotifyCohort(prisma, null)).map(row => row.userId);
+    const purge = await selectEligibleUsers(prisma, null);
+
+    expect(notifyIds).not.toContain(NO_HISTORY);
+    expect(purge.find(row => row.userId === NO_HISTORY)?.reason).toBe('bystander');
+  });
+
+  it("does not count conversation history under another user's persona as deliberate use", async () => {
+    const notifyIds = (await selectNotifyCohort(prisma, null)).map(row => row.userId);
+    const purge = await selectEligibleUsers(prisma, null);
+
+    expect(notifyIds).not.toContain(FOREIGN_PERSONA_HISTORY);
+    expect(purge.find(row => row.userId === FOREIGN_PERSONA_HISTORY)?.reason).toBe('bystander');
   });
 });
