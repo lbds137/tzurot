@@ -76,6 +76,13 @@ describe('toStoredReference', () => {
     expect(toStoredReference(liveRef(), []).authorPersonalityId).toBeUndefined();
   });
 
+  it('carries sourceChannelId onto the stored row when present and keeps it undefined when absent', () => {
+    expect(toStoredReference(liveRef({ sourceChannelId: 'chan-99' }), []).sourceChannelId).toBe(
+      'chan-99'
+    );
+    expect(toStoredReference(liveRef(), []).sourceChannelId).toBeUndefined();
+  });
+
   it('leaves enrichment UNDEFINED when nothing was computed', () => {
     // Not `[]`. Absence has to keep meaning "never computed" — a retryable
     // state — rather than "computed, produced nothing".

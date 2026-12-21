@@ -1070,6 +1070,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/handlers/references/MessageFormatter.ts | attachments | 1 |
 | services/bot-client/src/handlers/references/MessageFormatter.ts | author | 6 |
 | services/bot-client/src/handlers/references/MessageFormatter.ts | bot | 2 |
+| services/bot-client/src/handlers/references/MessageFormatter.ts | channelId | 3 |
 | services/bot-client/src/handlers/references/MessageFormatter.ts | client | 2 |
 | services/bot-client/src/handlers/references/MessageFormatter.ts | content | 1 |
 | services/bot-client/src/handlers/references/MessageFormatter.ts | createdAt | 1 |
@@ -1095,7 +1096,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/handlers/references/SnapshotFormatter.ts | attachments | 3 |
 | services/bot-client/src/handlers/references/SnapshotFormatter.ts | author | 1 |
 | services/bot-client/src/handlers/references/SnapshotFormatter.ts | cache | 1 |
-| services/bot-client/src/handlers/references/SnapshotFormatter.ts | channelId | 1 |
+| services/bot-client/src/handlers/references/SnapshotFormatter.ts | channelId | 4 |
 | services/bot-client/src/handlers/references/SnapshotFormatter.ts | channels | 1 |
 | services/bot-client/src/handlers/references/SnapshotFormatter.ts | client | 1 |
 | services/bot-client/src/handlers/references/SnapshotFormatter.ts | content | 1 |
@@ -3279,4 +3280,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3209 entries across 7374 sites.
+Total: 3210 entries across 7380 sites.

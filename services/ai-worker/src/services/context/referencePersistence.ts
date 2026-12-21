@@ -16,12 +16,14 @@ import { type StoredReferencedMessage } from '@tzurot/common-types/types/schemas
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { writeTriggerReferences } from '@tzurot/conversation-history';
+import { filterChannelScopedReferences, isDmChannelScope } from './referenceScopeFilter.js';
 
 const logger = createLogger('ReferencePersistence');
 
 /** The identity fields the write needs off the turn's context. */
 export interface ReferencePersistenceScope {
   channelId?: string;
+  serverId?: string;
   activePersonaId?: string;
   triggerMessageId?: string;
 }
@@ -48,7 +50,7 @@ export async function persistBuiltReferences(opts: {
   scope: ReferencePersistenceScope;
 }): Promise<void> {
   const { prisma, references, personalityId, scope } = opts;
-  const { channelId, activePersonaId, triggerMessageId } = scope;
+  const { channelId, serverId, activePersonaId, triggerMessageId } = scope;
 
   if (references.length === 0) {
     return;
@@ -61,10 +63,18 @@ export async function persistBuiltReferences(opts: {
     return;
   }
 
+  const scopedReferences = filterChannelScopedReferences(references, {
+    channelId,
+    isDm: isDmChannelScope(serverId),
+  });
+  if (scopedReferences.length === 0) {
+    return;
+  }
+
   await writeTriggerReferences(
     prisma,
     { channelId, personalityId, personaId: activePersonaId },
-    references,
+    scopedReferences,
     triggerMessageId
   );
 }

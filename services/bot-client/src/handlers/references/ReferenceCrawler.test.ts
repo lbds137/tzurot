@@ -291,6 +291,83 @@ describe('ReferenceCrawler', () => {
       expect(result.messages.get('ref-2')?.metadata.depth).toBe(1);
       expect(result.messages.get('ref-3')?.metadata.depth).toBe(2);
     });
+
+    it('checks root invoking message access for nested links rather than intermediate message author', async () => {
+      const depth2Message = createMockMessage({
+        id: 'depth-2',
+        content: 'Linked from another channel',
+        author: createMockUser({ id: 'user-c', username: 'UserC' }),
+        createdAt: new Date('2025-01-01T12:00:00Z'),
+      });
+
+      const depth1Message = createMockMessage({
+        id: 'depth-1',
+        content: 'See https://discord.com/channels/guild-1/other-chan/depth-2',
+        author: createMockUser({ id: 'user-b', username: 'UserB' }),
+        createdAt: new Date('2025-01-01T12:01:00Z'),
+        reference: null,
+      });
+
+      const rootMessage = createMockMessage({
+        id: 'root-msg',
+        content: 'Replying to depth-1',
+        author: createMockUser({ id: 'user-a', username: 'UserA' }),
+        createdAt: new Date('2025-01-01T12:02:00Z'),
+        reference: { messageId: 'depth-1' } as any,
+        fetchReference: vi.fn().mockResolvedValue(depth1Message),
+      });
+
+      vi.mocked(mockStrategy.extract).mockImplementation(async msg => {
+        if (msg.id === 'root-msg') {
+          return [
+            {
+              messageId: 'depth-1',
+              channelId: 'shared-chan',
+              guildId: 'guild-1',
+              type: ReferenceType.REPLY,
+            },
+          ];
+        }
+        if (msg.id === 'depth-1') {
+          return [
+            {
+              messageId: 'depth-2',
+              channelId: 'other-chan',
+              guildId: 'guild-1',
+              type: ReferenceType.LINK,
+              discordUrl: 'https://discord.com/channels/guild-1/other-chan/depth-2',
+            },
+          ];
+        }
+        return [];
+      });
+
+      vi.mocked(mockLinkExtractor.fetchMessageFromLink).mockResolvedValue(depth2Message);
+
+      const crawler = new ReferenceCrawler({
+        maxReferences: 10,
+        strategies: [mockStrategy],
+        linkExtractor: mockLinkExtractor,
+      });
+
+      const result = await crawler.crawl(rootMessage);
+
+      expect(result.messages.has('depth-1')).toBe(true);
+      expect(result.messages.has('depth-2')).toBe(true);
+      expect(mockLinkExtractor.fetchMessageFromLink).toHaveBeenCalledWith(
+        {
+          guildId: 'guild-1',
+          channelId: 'other-chan',
+          messageId: 'depth-2',
+          fullUrl: 'https://discord.com/channels/guild-1/other-chan/depth-2',
+        },
+        rootMessage
+      );
+      expect(mockLinkExtractor.fetchMessageFromLink).not.toHaveBeenCalledWith(
+        expect.anything(),
+        depth1Message
+      );
+    });
   });
 
   describe('Limit Enforcement', () => {
