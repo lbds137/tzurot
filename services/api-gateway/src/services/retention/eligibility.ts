@@ -86,6 +86,14 @@ interface CohortSqlRow {
  * moment real grants exist, a co-owner who never chatted must not be
  * classified bystander and silently erased — holding a granted character is
  * direct use the activity arms cannot see.
+ *
+ * The memories arm covers stored memories under a persona the user owns:
+ * that is content they chose to create, which is exactly what the notice
+ * exists to protect, even when no activity arm fires. The one-time last-active
+ * backfill (`packages/tooling/src/retention/backfill-last-active.ts`) already
+ * counts memories through personas.owner_id, and the two definitions must
+ * agree. Memories with a NULL persona_id (no owner link) and memories under
+ * another user's persona do not count.
  */
 const DELIBERATE_USE = Prisma.sql`(
       u.notify_opted_in_at IS NOT NULL
@@ -94,6 +102,7 @@ const DELIBERATE_USE = Prisma.sql`(
       OR EXISTS (SELECT 1 FROM personality_owners po WHERE po.user_id = u.id)
       OR EXISTS (SELECT 1 FROM user_api_keys k WHERE k.user_id = u.id)
       OR (SELECT count(*) FROM personas pe WHERE pe.owner_id = u.id) > 1
+      OR EXISTS (SELECT 1 FROM memories mm JOIN personas mp ON mp.id = mm.persona_id WHERE mp.owner_id = u.id)
 )`;
 
 /**
