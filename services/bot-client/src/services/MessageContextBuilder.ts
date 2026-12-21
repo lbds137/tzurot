@@ -312,6 +312,7 @@ export class MessageContextBuilder {
     history: ConversationMessage[];
     isWeighInMode?: boolean;
     maxReferences?: number;
+    isBlockDenied?: (discordUserId: string) => boolean;
   }): Promise<ReferencesAndMentionsResult> {
     return extractReferencesAndMentions({
       mentionResolver: this.mentionResolver,
@@ -320,6 +321,7 @@ export class MessageContextBuilder {
       history: opts.history,
       isWeighInMode: opts.isWeighInMode ?? false,
       maxReferences: opts.maxReferences ?? MESSAGE_LIMITS.DEFAULT_MAX_MESSAGES,
+      isBlockDenied: opts.isBlockDenied,
     });
   }
 
@@ -402,6 +404,7 @@ export class MessageContextBuilder {
       history,
       isWeighInMode: options.isWeighInMode,
       maxReferences: options.extendedContext?.maxMessages,
+      isBlockDenied: buildBlockDeniedChecker(this.denylistCache, message, personality.id),
     });
     const { messageContent } = refsAndMentions;
 

@@ -20,6 +20,7 @@ import {
   resolveAuthorPersonalityIds,
   type AuthorPersonalityLookups,
 } from './references/authorPersonalityId.js';
+import { redactBlockedReferences } from './references/blockedReferenceRedaction.js';
 import { redisService } from '../redis.js';
 import { ReplyReferenceStrategy } from './references/strategies/ReplyReferenceStrategy.js';
 import { LinkReferenceStrategy } from './references/strategies/LinkReferenceStrategy.js';
@@ -59,6 +60,11 @@ interface ReferenceExtractionOptions {
    * Redis webhook-message cache; injected in tests so Redis need not be stood up.
    */
   authorPersonalityLookups?: AuthorPersonalityLookups;
+  /**
+   * BLOCK-mode denylist predicate; references authored by a denied user are
+   * replaced with a hidden placeholder. Absent = no filtering.
+   */
+  isBlockDenied?: (discordUserId: string) => boolean;
 }
 
 /**
@@ -82,6 +88,7 @@ export class MessageReferenceExtractor {
   private readonly crawler: ReferenceCrawler;
   private readonly formatter: ReferenceFormatter;
   private readonly authorPersonalityLookups: AuthorPersonalityLookups;
+  private readonly isBlockDenied?: (discordUserId: string) => boolean;
 
   constructor(options: ReferenceExtractionOptions) {
     this.maxReferences = options.maxReferences ?? 10;
@@ -123,6 +130,7 @@ export class MessageReferenceExtractor {
 
     this.authorPersonalityLookups =
       options.authorPersonalityLookups ?? DEFAULT_AUTHOR_PERSONALITY_LOOKUPS;
+    this.isBlockDenied = options.isBlockDenied;
   }
 
   /**
@@ -195,9 +203,11 @@ export class MessageReferenceExtractor {
       )
     );
 
+    // Step 4: denylist context filter, LAST so no later step can re-add
+    // identity. updatedContent only carries [Reference N] markers, not text.
     return {
       updatedContent: formattedResult.updatedContent,
-      rawReferences: formattedResult.rawReferences,
+      rawReferences: redactBlockedReferences(formattedResult.rawReferences, this.isBlockDenied),
       refreshedMessage: updatedMessage,
     };
   }
