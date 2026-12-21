@@ -326,6 +326,7 @@ describe('hydrateChannelHistory', () => {
         personaName: 'p',
         channelId: 'chan-1',
         guildId: 'guild-1',
+        discordMessageId: [`dm-${id}`],
       } as ConversationMessage;
     }
 
@@ -366,6 +367,8 @@ describe('hydrateChannelHistory', () => {
       expect(dataSource.getPersonaIdsOwnedByDiscordIds).toHaveBeenCalledWith(['discord-denied']);
       expect(dbHistory.map(m => m.id)).toEqual(['keep']);
       expect(deniedScope).toBeDefined();
+      // Only the dropped row's ids ride the scope; the kept row's do not.
+      expect([...(deniedScope?.deniedMessageIds ?? [])]).toEqual(['dm-drop']);
     });
 
     it('filters nothing and runs no lookup when the envelope carries no denied ids', async () => {

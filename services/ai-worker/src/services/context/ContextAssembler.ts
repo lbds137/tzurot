@@ -4,9 +4,11 @@
  * Re-derives the DB-derived portion of the job context from the raw assembly
  * envelope + the worker's own Prisma access, mirroring bot-client's
  * MessageContextBuilder steps 1–4: user upsert, persona resolution, timezone,
- * context epoch, channel-history hydration, extended-context user batch
- * upserts + placeholder persona resolution (shared implementation), the
- * history merge (shared implementation), and reference enrichment
+ * context epoch, channel-history hydration (with the BLOCK-denylist filter on
+ * stored rows), extended-context user batch upserts + placeholder persona
+ * resolution (shared implementation), the denylist filter on the live
+ * extended-context copies, the history merge (shared implementation), and
+ * reference enrichment
  * (dedup-vs-history + transcript append, shared kernels). Content rewriting
  * and cross-channel decoration land in the follow-on slices.
  *
@@ -49,7 +51,11 @@ import { fromApiMessage } from './fromApiMessage.js';
 import { countEntriesBeforeHead, logCacheBoundary } from './historyWindowTelemetry.js';
 import type { PersonaResolver, UserService } from '@tzurot/identity';
 import { rewriteRawContent, type RewrittenContent } from './contentRewriter.js';
-import { applyDenylistToGroups, type DeniedHistoryScope } from './denylistHistoryFilter.js';
+import {
+  applyDenylistToExtended,
+  applyDenylistToGroups,
+  type DeniedHistoryScope,
+} from './denylistHistoryFilter.js';
 import { enrichEnvelopeRefs } from './envelopeReferenceEnrichment.js';
 import { filterCrossChannelGroupReferences } from './referenceScopeFilter.js';
 import { recoverRelayEchoIdentities } from './relayEchoRecovery.js';
@@ -183,7 +189,7 @@ export class ContextAssembler {
         guildId: jobContext.serverId ?? null,
         activeUserId: user.userId,
       },
-      isolatedDm
+      { isolatedDm, deniedScope }
     );
 
     // Step 4.5: re-resolve transcripts for extended-context voice messages the
@@ -416,7 +422,10 @@ export class ContextAssembler {
     dbHistory: ConversationMessage[],
     personalityId: string,
     location: { channelId: string; guildId: string | null; activeUserId: string },
-    isolatedDm: boolean
+    {
+      isolatedDm,
+      deniedScope,
+    }: { isolatedDm: boolean; deniedScope: DeniedHistoryScope | undefined }
   ): Promise<{
     history: ConversationMessage[];
     participantGuildInfo: Record<string, GuildMemberInfo> | undefined;
@@ -536,7 +545,13 @@ export class ContextAssembler {
     // direct messages instead of fragmenting under the bot's webhook name.
     await recoverRelayEchoIdentities(messages, this.deps.dataSource);
 
-    return { history: mergeWithHistory(messages, dbHistory), participantGuildInfo };
+    // BLOCK denylist on the LIVE copies: after relay-echo recovery (which can
+    // attach a denied persona) and before the merge. The stored rows were
+    // already dropped from `dbHistory`, so the merge would otherwise append
+    // their live copies as new messages — the scope's message ids close that.
+    const permitted = applyDenylistToExtended(messages, deniedScope);
+
+    return { history: mergeWithHistory(permitted, dbHistory), participantGuildInfo };
   }
 
   /**
@@ -658,7 +673,8 @@ export class ContextAssembler {
     options: AssembleCoreOptions | undefined
   ): Promise<string | null> {
     // Same DB tier as the reference retriever (the `retrieveTranscript` closure in
-    // enrichReferences): both do getMessageByDiscordId → row.content. Kept as
+    // `enrichEnvelopeRefs`, envelopeReferenceEnrichment.ts): both do
+    // getMessageByDiscordId → row.content. Kept as
     // separate sites because that closure binds its own dedup window; if the DB
     // access pattern changes, update both.
     const row = await this.deps.dataSource.getMessageByDiscordId(discordMessageId);
