@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3217,
-    "sites": 7423
+    "entries": 3227,
+    "sites": 7436
   },
   "entries": [
     {
@@ -8724,6 +8724,42 @@
     },
     {
       "category": "client-methods",
+      "file": "services/bot-client/src/services/ownerAlert/setupOwnerAlertWorker.ts",
+      "symbol": "addFields",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/ownerAlert/setupOwnerAlertWorker.ts",
+      "symbol": "escapeMarkdown",
+      "count": 4
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/ownerAlert/setupOwnerAlertWorker.ts",
+      "symbol": "setColor",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/ownerAlert/setupOwnerAlertWorker.ts",
+      "symbol": "setDescription",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/ownerAlert/setupOwnerAlertWorker.ts",
+      "symbol": "setTimestamp",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/ownerAlert/setupOwnerAlertWorker.ts",
+      "symbol": "setTitle",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
       "file": "services/bot-client/src/services/releaseDm/releaseDmContext.ts",
       "symbol": "author",
       "count": 1
@@ -17073,6 +17109,30 @@
       "file": "services/bot-client/src/services/catalogAlert/setupCatalogDriftAlertWorker.ts",
       "symbol": "value",
       "count": 2
+    },
+    {
+      "category": "message-builders",
+      "file": "services/bot-client/src/services/ownerAlert/setupOwnerAlertWorker.ts",
+      "symbol": "EmbedBuilder",
+      "count": 1
+    },
+    {
+      "category": "message-builders",
+      "file": "services/bot-client/src/services/ownerAlert/setupOwnerAlertWorker.ts",
+      "symbol": "inline",
+      "count": 1
+    },
+    {
+      "category": "message-builders",
+      "file": "services/bot-client/src/services/ownerAlert/setupOwnerAlertWorker.ts",
+      "symbol": "name",
+      "count": 1
+    },
+    {
+      "category": "message-builders",
+      "file": "services/bot-client/src/services/ownerAlert/setupOwnerAlertWorker.ts",
+      "symbol": "value",
+      "count": 1
     },
     {
       "category": "message-builders",

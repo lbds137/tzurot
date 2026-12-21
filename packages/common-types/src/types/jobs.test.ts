@@ -28,6 +28,7 @@ import {
   releaseBroadcastDmJobDataSchema,
   retentionNotifyDmJobDataSchema,
   catalogDriftAlertJobDataSchema,
+  ownerAlertJobDataSchema,
   archiveSummaryJobDataSchema,
   type ArchiveSummaryJobData,
   buildArchiveSummaryJobData,
@@ -1579,6 +1580,51 @@ describe('BullMQ Job Contract Tests', () => {
     });
   });
 
+  describe('Owner Alert Job Contract', () => {
+    const validPayload = {
+      requestId: 'owner-alert-1',
+      jobType: JobType.OwnerAlert,
+      responseDestination: { type: 'api' },
+      alertKey: 'pending-memories-stuck',
+      title: 'Failed memory stores are stuck',
+      description: 'Some rows are stuck.',
+      fields: [{ name: 'Stuck rows', value: '3' }],
+    };
+
+    it('should validate a well-formed alert', () => {
+      expect(ownerAlertJobDataSchema.safeParse(validPayload).success).toBe(true);
+    });
+
+    it('should default fields to an empty array', () => {
+      const { fields: _fields, ...withoutFields } = validPayload;
+      const result = ownerAlertJobDataSchema.safeParse(withoutFields);
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.fields).toEqual([]);
+      }
+    });
+
+    it('should reject an empty alertKey', () => {
+      expect(ownerAlertJobDataSchema.safeParse({ ...validPayload, alertKey: '' }).success).toBe(
+        false
+      );
+    });
+
+    it('should reject more than 10 fields', () => {
+      const fields = Array.from({ length: 11 }, (_, i) => ({ name: `f${i}`, value: 'v' }));
+      expect(ownerAlertJobDataSchema.safeParse({ ...validPayload, fields }).success).toBe(false);
+    });
+
+    it('should reject a field value over 500 characters', () => {
+      const fields = [{ name: 'n', value: 'x'.repeat(501) }];
+      expect(ownerAlertJobDataSchema.safeParse({ ...validPayload, fields }).success).toBe(false);
+    });
+
+    it('should participate in the discriminated union', () => {
+      expect(anyJobDataSchema.safeParse(validPayload).success).toBe(true);
+    });
+  });
+
   describe('Release Broadcast DM Job Contract', () => {
     const validPayload = {
       requestId: 'req-1',
@@ -1700,6 +1746,7 @@ describe('BullMQ Job Contract Tests', () => {
       [JobType.ReleaseBroadcastDm]: releaseBroadcastDmJobDataSchema,
       [JobType.RetentionNotifyDm]: retentionNotifyDmJobDataSchema,
       [JobType.CatalogDriftAlert]: catalogDriftAlertJobDataSchema,
+      [JobType.OwnerAlert]: ownerAlertJobDataSchema,
       [JobType.ArchiveSummary]: archiveSummaryJobDataSchema,
       [JobType.TtsRegenerate]: ttsRegenerateJobDataSchema,
     };

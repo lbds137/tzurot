@@ -1,0 +1,27 @@
+{
+  "name": "owner-alert",
+  "data": {
+    "requestId": "owner-alert-pending-memories-stuck-22080",
+    "jobType": "owner-alert",
+    "responseDestination": {
+      "type": "api"
+    },
+    "version": 1,
+    "alertKey": "pending-memories-stuck",
+    "title": "Failed memory stores are stuck",
+    "description": "2 pending memories have failed to store and will not be retried again. Failed stores are retried for 7 days and deleted 30 days after creation.",
+    "fields": [
+      {
+        "name": "Stuck rows",
+        "value": "2"
+      },
+      {
+        "name": "Oldest stuck",
+        "value": "10 days old"
+      }
+    ]
+  },
+  "opts": {
+    "jobId": "owner-alert-pending-memories-stuck-22080"
+  }
+}

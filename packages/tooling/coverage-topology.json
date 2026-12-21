@@ -2,6 +2,20 @@
   "schema": "coverage-topology/v1",
   "surfaces": [
     {
+      "id": "ai-worker:bot-client:owner-alert",
+      "kind": "bullmq-job",
+      "producer": "ai-worker",
+      "consumer": "bot-client",
+      "schemaRef": "ownerAlertJobDataSchema",
+      "mechanism": "bullmq-contract",
+      "requiredTiers": [
+        "contract"
+      ],
+      "actualTiers": [
+        "contract"
+      ]
+    },
+    {
       "id": "api-gateway:ai-worker:audio-transcription",
       "kind": "bullmq-job",
       "producer": "api-gateway",

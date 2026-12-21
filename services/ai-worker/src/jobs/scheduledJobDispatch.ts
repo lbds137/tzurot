@@ -23,6 +23,8 @@ import { sweepStaleRecentDaysDigests } from '../services/recentDaysDigest/recent
 import { SCHEDULED_JOBS } from './scheduledJobSchedule.js';
 import type { PendingMemoryProcessor } from './PendingMemoryProcessor.js';
 import type { NullVectorReembedder } from './NullVectorReembedder.js';
+import type { OwnerAlertPublisher } from './ownerAlertPublisher.js';
+import { runPendingMemorySweep } from './pendingMemorySweep.js';
 
 const logger = createLogger('scheduledJobDispatch');
 
@@ -32,18 +34,14 @@ export interface ScheduledJobDeps {
   pendingMemoryProcessor: PendingMemoryProcessor;
   prisma: PrismaClient;
   nullVectorReembedder: NullVectorReembedder;
+  ownerAlerts: OwnerAlertPublisher;
 }
 
 export type ScheduledJobHandler = () => Promise<unknown>;
 
 async function runPendingMemories(deps: ScheduledJobDeps): Promise<unknown> {
-  logger.debug('Running pending memory processor');
-  const stats = await deps.pendingMemoryProcessor.processPendingMemories();
-  // Backlog snapshot rides every run's completed log — the dead-letter
-  // rows (attempts >= cap / the 999 invalid-metadata sentinel) are
-  // otherwise invisible after their single "Gave up" line.
-  const backlog = await deps.pendingMemoryProcessor.getStats();
-  return { ...stats, backlog };
+  logger.debug('Running pending memory sweep');
+  return runPendingMemorySweep(deps);
 }
 
 async function runConversationRetention(deps: ScheduledJobDeps): Promise<unknown> {
