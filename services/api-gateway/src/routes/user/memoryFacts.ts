@@ -37,7 +37,7 @@ import { sendZodError } from '../../utils/zodHelpers.js';
 import { getParam } from '../../utils/requestParams.js';
 import type { ProvisionedRequest } from '../../types.js';
 import { resolveProvisionedUserId } from '../../utils/resolveProvisionedUserId.js';
-import { getDefaultPersonaId } from './memoryHelpers.js';
+import { getOwnedPersonaIds } from './memoryHelpers.js';
 import {
   generateEmbedding,
   formatAsVector,
@@ -104,7 +104,7 @@ interface OwnershipContext {
 }
 
 /**
- * Fetch an ACTIVE fact scoped to the caller's default persona, or send a 404
+ * Fetch an ACTIVE fact scoped to any persona the caller owns, or send a 404
  * and return null. Persona ownership is the scope check — a fact's persona is
  * the user's identity toward the personality (same model as episode memories).
  */
@@ -112,14 +112,14 @@ async function findOwnedActiveFact(context: OwnershipContext): Promise<FactRow |
   const { prisma, req, factId, res } = context;
   const userId = resolveProvisionedUserId(req);
 
-  const personaId = await getDefaultPersonaId(prisma, userId);
-  if (personaId === null) {
+  const personaIds = await getOwnedPersonaIds(prisma, userId);
+  if (personaIds.length === 0) {
     sendError(res, ErrorResponses.notFound(FACT_RESOURCE));
     return null;
   }
 
   const fact = await prisma.memoryFact.findFirst({
-    where: { id: factId, personaId, ...ACTIVE_FACT_WHERE },
+    where: { id: factId, personaId: { in: personaIds }, ...ACTIVE_FACT_WHERE },
   });
   if (fact === null) {
     sendError(res, ErrorResponses.notFound(FACT_RESOURCE));
@@ -135,8 +135,8 @@ export const handleListFacts = (deps: RouteDeps): RequestHandler => {
     userRoutes.listFacts,
     async (req: ProvisionedRequest, res: Response, { query }) => {
       const userId = resolveProvisionedUserId(req);
-      const personaId = await getDefaultPersonaId(prisma, userId);
-      if (personaId === null) {
+      const personaIds = await getOwnedPersonaIds(prisma, userId);
+      if (personaIds.length === 0) {
         sendCustomSuccess(
           res,
           { facts: [], total: 0, limit: DEFAULT_LIST_LIMIT, offset: 0, hasMore: false },
@@ -160,7 +160,7 @@ export const handleListFacts = (deps: RouteDeps): RequestHandler => {
           : {};
       const where = {
         personalityId: query.personalityId,
-        personaId,
+        personaId: { in: personaIds },
         ...ACTIVE_FACT_WHERE,
         ...tagFilter,
         ...queryFilter,

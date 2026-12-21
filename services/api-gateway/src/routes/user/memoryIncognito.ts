@@ -26,7 +26,7 @@ import { sendError, sendCustomSuccess } from '../../utils/responseHelpers.js';
 import { ErrorResponses } from '../../utils/errorResponses.js';
 import type { ProvisionedRequest } from '../../types.js';
 import { resolveProvisionedUserId } from '../../utils/resolveProvisionedUserId.js';
-import { getDefaultPersonaId } from './memoryHelpers.js';
+import { getOwnedPersonaIds } from './memoryHelpers.js';
 import { createMemoryModeHandlers, type MemoryModeDeps } from './memoryModeHandlers.js';
 
 const logger = createLogger('user-memory-incognito');
@@ -70,11 +70,11 @@ interface ForgetWindowResult {
  */
 async function executeForgetWindow(
   prisma: PrismaClient,
-  params: { personaId: string; personalityId: string; cutoff: Date; now: Date }
+  params: { personaIds: string[]; personalityId: string; cutoff: Date; now: Date }
 ): Promise<ForgetWindowResult> {
-  const { personaId, personalityId, cutoff, now } = params;
+  const { personaIds, personalityId, cutoff, now } = params;
   const whereClause: Prisma.MemoryWhereInput = {
-    personaId,
+    personaId: { in: personaIds },
     createdAt: { gte: cutoff },
     isLocked: false, // Don't delete locked memories
     // Only live memories: without this, already-soft-deleted rows are
@@ -91,7 +91,7 @@ async function executeForgetWindow(
     });
 
     const historyResult = await markHistoryWindowIncognito(tx, {
-      personaId,
+      personaIds,
       ...(personalityId !== 'all' ? { personalityId } : {}),
       cutoff,
     });
@@ -112,7 +112,7 @@ async function executeForgetWindow(
 
     const digestResult = await tx.personaPersonalityDigest.deleteMany({
       where: {
-        personaId,
+        personaId: { in: personaIds },
         personalityId: { in: digestPersonalityIds },
       },
     });
@@ -150,9 +150,9 @@ async function handleForget(
 
   const userId = resolveProvisionedUserId(req);
 
-  // Get persona ID for the user
-  const personaId = await getDefaultPersonaId(prisma, userId);
-  if (personaId === null) {
+  // Every persona the user owns, not only the default one
+  const personaIds = await getOwnedPersonaIds(prisma, userId);
+  if (personaIds.length === 0) {
     sendCustomSuccess(
       res,
       {
@@ -169,7 +169,7 @@ async function handleForget(
   const cutoff = new Date(now.getTime() - TIMEFRAME_MS[timeframe]);
 
   const { deletedCount, memoryPersonalityIds, historyMarkedCount, digestsCleared } =
-    await executeForgetWindow(prisma, { personaId, personalityId, cutoff, now });
+    await executeForgetWindow(prisma, { personaIds, personalityId, cutoff, now });
 
   if (deletedCount > 0) {
     // R8 fact layer: retire facts sourced from the deleted memories (fail-soft

@@ -12,6 +12,7 @@ import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import type { RouteDeps } from '../routeDeps.js';
 vi.mock('./memoryHelpers.js', () => ({
   parseTimeframeFilter: vi.fn(),
+  getOwnedPersonaIds: vi.fn(),
 }));
 vi.mock('@tzurot/conversation-history', () => ({
   propagateDeletionToFacts: vi.fn(),
@@ -21,11 +22,13 @@ import { stubRouteResolvers } from '../../test/shared-route-test-utils.js';
 import { propagateDeletionToFacts } from '@tzurot/conversation-history';
 import {
   requireRedis,
-  resolvePersonaIdForBatch,
+  resolvePersonaIdsForBatch,
   executeBatchDelete,
 } from './memoryBatchHelpers.js';
+import { getOwnedPersonaIds } from './memoryHelpers.js';
 
 const mockPropagateDeletionToFacts = vi.mocked(propagateDeletionToFacts);
+const mockGetOwnedPersonaIds = vi.mocked(getOwnedPersonaIds);
 
 function createMockRes() {
   return {
@@ -70,7 +73,7 @@ describe('requireRedis', () => {
   });
 });
 
-describe('resolvePersonaIdForBatch', () => {
+describe('resolvePersonaIdsForBatch', () => {
   const TEST_USER_ID = 'user-123';
   const TEST_PERSONA_ID = 'persona-456';
 
@@ -85,66 +88,41 @@ describe('resolvePersonaIdForBatch', () => {
   it('returns the supplied persona ID when ownership checks out', async () => {
     const prisma = createMockPrisma({ id: TEST_PERSONA_ID, ownerId: TEST_USER_ID });
     const res = createMockRes();
-    const getDefaultPersonaId = vi.fn();
+    mockGetOwnedPersonaIds.mockClear();
 
-    const result = await resolvePersonaIdForBatch(
-      prisma,
-      TEST_USER_ID,
-      TEST_PERSONA_ID,
-      res,
-      getDefaultPersonaId
-    );
+    const result = await resolvePersonaIdsForBatch(prisma, TEST_USER_ID, TEST_PERSONA_ID, res);
 
-    expect(result).toBe(TEST_PERSONA_ID);
-    expect(getDefaultPersonaId).not.toHaveBeenCalled();
+    expect(result).toEqual([TEST_PERSONA_ID]);
+    expect(mockGetOwnedPersonaIds).not.toHaveBeenCalled();
   });
 
-  it('falls back to the default persona when requested ID is undefined', async () => {
-    const prisma = createMockPrisma({ id: TEST_PERSONA_ID, ownerId: TEST_USER_ID });
-    const res = createMockRes();
-    const getDefaultPersonaId = vi.fn().mockResolvedValue(TEST_PERSONA_ID);
-
-    const result = await resolvePersonaIdForBatch(
-      prisma,
-      TEST_USER_ID,
-      undefined,
-      res,
-      getDefaultPersonaId
-    );
-
-    expect(result).toBe(TEST_PERSONA_ID);
-    expect(getDefaultPersonaId).toHaveBeenCalledWith(prisma, TEST_USER_ID);
-  });
-
-  it('falls back to the default persona when requested ID is empty string', async () => {
-    const prisma = createMockPrisma({ id: TEST_PERSONA_ID, ownerId: TEST_USER_ID });
-    const res = createMockRes();
-    const getDefaultPersonaId = vi.fn().mockResolvedValue(TEST_PERSONA_ID);
-
-    const result = await resolvePersonaIdForBatch(
-      prisma,
-      TEST_USER_ID,
-      '',
-      res,
-      getDefaultPersonaId
-    );
-
-    expect(result).toBe(TEST_PERSONA_ID);
-    expect(getDefaultPersonaId).toHaveBeenCalled();
-  });
-
-  it('sends 400 when no default persona exists', async () => {
+  it('scopes to every owned persona when requested ID is undefined', async () => {
     const prisma = createMockPrisma(null);
     const res = createMockRes();
-    const getDefaultPersonaId = vi.fn().mockResolvedValue(null);
+    mockGetOwnedPersonaIds.mockResolvedValue([TEST_PERSONA_ID, 'persona-sibling']);
 
-    const result = await resolvePersonaIdForBatch(
-      prisma,
-      TEST_USER_ID,
-      undefined,
-      res,
-      getDefaultPersonaId
-    );
+    const result = await resolvePersonaIdsForBatch(prisma, TEST_USER_ID, undefined, res);
+
+    expect(result).toEqual([TEST_PERSONA_ID, 'persona-sibling']);
+    expect(mockGetOwnedPersonaIds).toHaveBeenCalledWith(prisma, TEST_USER_ID);
+  });
+
+  it('scopes to every owned persona when requested ID is empty string', async () => {
+    const prisma = createMockPrisma(null);
+    const res = createMockRes();
+    mockGetOwnedPersonaIds.mockResolvedValue([TEST_PERSONA_ID]);
+
+    const result = await resolvePersonaIdsForBatch(prisma, TEST_USER_ID, '', res);
+
+    expect(result).toEqual([TEST_PERSONA_ID]);
+  });
+
+  it('sends 400 when the user owns no persona', async () => {
+    const prisma = createMockPrisma(null);
+    const res = createMockRes();
+    mockGetOwnedPersonaIds.mockResolvedValue([]);
+
+    const result = await resolvePersonaIdsForBatch(prisma, TEST_USER_ID, undefined, res);
 
     expect(result).toBeNull();
     expect(res.status).toHaveBeenCalledWith(400);
@@ -153,15 +131,8 @@ describe('resolvePersonaIdForBatch', () => {
   it('sends 403 when persona belongs to a different user', async () => {
     const prisma = createMockPrisma({ id: TEST_PERSONA_ID, ownerId: 'different-user' });
     const res = createMockRes();
-    const getDefaultPersonaId = vi.fn();
 
-    const result = await resolvePersonaIdForBatch(
-      prisma,
-      TEST_USER_ID,
-      TEST_PERSONA_ID,
-      res,
-      getDefaultPersonaId
-    );
+    const result = await resolvePersonaIdsForBatch(prisma, TEST_USER_ID, TEST_PERSONA_ID, res);
 
     expect(result).toBeNull();
     expect(res.status).toHaveBeenCalledWith(403);
@@ -170,15 +141,8 @@ describe('resolvePersonaIdForBatch', () => {
   it('sends 403 when persona lookup returns null (not found)', async () => {
     const prisma = createMockPrisma(null);
     const res = createMockRes();
-    const getDefaultPersonaId = vi.fn();
 
-    const result = await resolvePersonaIdForBatch(
-      prisma,
-      TEST_USER_ID,
-      TEST_PERSONA_ID,
-      res,
-      getDefaultPersonaId
-    );
+    const result = await resolvePersonaIdsForBatch(prisma, TEST_USER_ID, TEST_PERSONA_ID, res);
 
     expect(result).toBeNull();
     expect(res.status).toHaveBeenCalledWith(403);
@@ -210,7 +174,7 @@ describe('executeBatchDelete', () => {
       discordUserId: 'discord-123',
       personalityId: 'p1',
       personalityName: 'Test',
-      personaId: 'persona-abc',
+      personaIds: ['persona-abc', 'persona-def'],
       timeframe: undefined,
     });
 

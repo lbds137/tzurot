@@ -10,13 +10,12 @@ import type { Response } from 'express';
 import type { Redis } from 'ioredis';
 import { StatusCodes } from 'http-status-codes';
 import { type Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
-import { idPrefix } from '@tzurot/common-types/utils/logContentPreview';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { propagateDeletionToFacts } from '@tzurot/conversation-history';
 import type { RouteDeps } from '../routeDeps.js';
 import { sendError, sendCustomSuccess } from '../../utils/responseHelpers.js';
 import { ErrorResponses } from '../../utils/errorResponses.js';
-import { parseTimeframeFilter } from './memoryHelpers.js';
+import { getOwnedPersonaIds, parseTimeframeFilter } from './memoryHelpers.js';
 
 const logger = createLogger('memory-batch-helpers');
 
@@ -39,26 +38,15 @@ export function requireRedis(deps: RouteDeps, res: Response): Redis | null {
 }
 
 /**
- * Resolve and validate the personaId for a batch delete preview.
- * Returns null and sends an error response on failure.
+ * Verify that `personaId` belongs to `userId`. Returns false and sends a 403 on
+ * failure.
  */
-export async function resolvePersonaIdForBatch(
+export async function verifyPersonaOwnership(
   prisma: PrismaClient,
   userId: string,
-  requestedPersonaId: string | undefined,
-  res: Response,
-  getDefaultPersonaId: (p: PrismaClient, uid: string) => Promise<string | null>
-): Promise<string | null> {
-  let personaId = requestedPersonaId;
-  if (personaId === undefined || personaId === '') {
-    const defaultPersonaId = await getDefaultPersonaId(prisma, userId);
-    if (defaultPersonaId === null) {
-      sendError(res, ErrorResponses.validationError('No persona found. Create one first.'));
-      return null;
-    }
-    personaId = defaultPersonaId;
-  }
-
+  personaId: string,
+  res: Response
+): Promise<boolean> {
   const persona = await prisma.persona.findUnique({
     where: { id: personaId },
     select: { id: true, ownerId: true },
@@ -70,10 +58,35 @@ export async function resolvePersonaIdForBatch(
   // (existence enumeration), so we deliberately collapse both into one 403.
   if (persona?.ownerId !== userId) {
     sendError(res, ErrorResponses.forbidden('Persona not found or does not belong to you'));
-    return null;
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Resolve and validate the persona scope for a batch delete. An explicit
+ * persona is ownership-checked and scopes to just that persona; with none
+ * given, the scope is every persona the caller owns.
+ * Returns null and sends an error response on failure.
+ */
+export async function resolvePersonaIdsForBatch(
+  prisma: PrismaClient,
+  userId: string,
+  requestedPersonaId: string | undefined,
+  res: Response
+): Promise<string[] | null> {
+  if (requestedPersonaId !== undefined && requestedPersonaId !== '') {
+    return (await verifyPersonaOwnership(prisma, userId, requestedPersonaId, res))
+      ? [requestedPersonaId]
+      : null;
   }
 
-  return personaId;
+  const ownedIds = await getOwnedPersonaIds(prisma, userId);
+  if (ownedIds.length === 0) {
+    sendError(res, ErrorResponses.validationError('No persona found. Create one first.'));
+    return null;
+  }
+  return ownedIds;
 }
 
 /**
@@ -88,16 +101,16 @@ export interface ExecuteBatchDeleteParams {
   discordUserId: string;
   personalityId: string;
   personalityName: string;
-  personaId: string;
+  personaIds: string[];
   timeframe: string | undefined;
 }
 
 export async function executeBatchDelete(params: ExecuteBatchDeleteParams): Promise<void> {
-  const { prisma, res, discordUserId, personalityId, personalityName, personaId, timeframe } =
+  const { prisma, res, discordUserId, personalityId, personalityName, personaIds, timeframe } =
     params;
 
   const where: Prisma.MemoryWhereInput = {
-    personaId,
+    personaId: { in: personaIds },
     personalityId,
     visibility: 'normal',
     isLocked: false,
@@ -129,7 +142,7 @@ export async function executeBatchDelete(params: ExecuteBatchDeleteParams): Prom
 
   const lockedCount = await prisma.memory.count({
     where: {
-      personaId,
+      personaId: { in: personaIds },
       personalityId,
       visibility: 'normal',
       isLocked: true,
@@ -152,7 +165,7 @@ export async function executeBatchDelete(params: ExecuteBatchDeleteParams): Prom
       discordUserId,
       personalityId,
       personalityName,
-      personaId: idPrefix(personaId),
+      personaCount: personaIds.length,
       timeframe: timeframe ?? 'all',
       deletedCount: result.count,
       skippedLocked: lockedCount,

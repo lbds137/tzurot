@@ -41,7 +41,7 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
 // Literals inlined (not the USER/PERSONA consts) — vi.mock factories are hoisted
 // above the const declarations, so referencing them throws a TDZ error.
 vi.mock('./memoryHelpers.js', () => ({
-  getDefaultPersonaId: vi.fn().mockResolvedValue('6b2d0f66-0000-4000-8000-00000000d002'),
+  getOwnedPersonaIds: vi.fn().mockResolvedValue(['6b2d0f66-0000-4000-8000-00000000d002']),
 }));
 vi.mock('../../utils/resolveProvisionedUserId.js', () => ({
   resolveProvisionedUserId: vi.fn().mockReturnValue('6b2d0f66-0000-4000-8000-00000000d001'),

@@ -8,7 +8,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Response } from 'express';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 
-import { getDefaultPersonaId, getPersonalityById, parseTimeframeFilter } from './memoryHelpers.js';
+import {
+  getDefaultPersonaId,
+  getOwnedPersonaIds,
+  getPersonalityById,
+  parseTimeframeFilter,
+} from './memoryHelpers.js';
 
 // Mock Prisma
 const mockPrisma = {
@@ -17,6 +22,9 @@ const mockPrisma = {
   },
   personality: {
     findUnique: vi.fn(),
+  },
+  persona: {
+    findMany: vi.fn(),
   },
 } as unknown as PrismaClient;
 
@@ -69,6 +77,31 @@ describe('memoryHelpers', () => {
       const result = await getDefaultPersonaId(mockPrisma, 'nonexistent');
 
       expect(result).toBeNull();
+    });
+  });
+
+  describe('getOwnedPersonaIds', () => {
+    it('should return every persona id the user owns', async () => {
+      (mockPrisma.persona.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([
+        { id: 'persona-a' },
+        { id: 'persona-b' },
+      ]);
+
+      const result = await getOwnedPersonaIds(mockPrisma, 'user-uuid');
+
+      expect(result).toEqual(['persona-a', 'persona-b']);
+      expect(mockPrisma.persona.findMany).toHaveBeenCalledWith({
+        where: { ownerId: 'user-uuid' },
+        select: { id: true },
+      });
+    });
+
+    it('should return an empty array when the user owns no persona', async () => {
+      (mockPrisma.persona.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+
+      const result = await getOwnedPersonaIds(mockPrisma, 'nonexistent');
+
+      expect(result).toEqual([]);
     });
   });
 

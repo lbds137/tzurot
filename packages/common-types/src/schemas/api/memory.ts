@@ -101,6 +101,8 @@ export const BatchDeleteSchema = z.object({
 export const IssuePurgeTokenSchema = z.object({
   personalityId: z.string().min(1, PERSONALITY_ID_REQUIRED),
   confirmationPhrase: z.string().min(1, 'confirmationPhrase is required'),
+  /** Optional single-persona scope; omitted means every persona the caller owns. */
+  personaId: z.string().uuid().optional(),
 });
 
 // ============================================================================

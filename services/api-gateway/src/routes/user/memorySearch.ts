@@ -22,7 +22,7 @@ import {
 } from '../../services/EmbeddingService.js';
 import type { ProvisionedRequest } from '../../types.js';
 import { resolveProvisionedUserId } from '../../utils/resolveProvisionedUserId.js';
-import { getDefaultPersonaId } from './memoryHelpers.js';
+import { getOwnedPersonaIds } from './memoryHelpers.js';
 
 const logger = createLogger('user-memory-search');
 
@@ -99,7 +99,7 @@ interface TextSearchResultRow {
 }
 
 interface SearchFilters {
-  personaId: string;
+  personaIds: string[];
   personalityId?: string;
   dateFrom?: string;
   dateTo?: string;
@@ -125,7 +125,7 @@ interface SearchOutput {
 
 function buildSearchConditions(filters: SearchFilters): Prisma.Sql[] {
   const conditions: Prisma.Sql[] = [
-    Prisma.sql`m.persona_id = ${filters.personaId}::uuid`,
+    Prisma.sql`m.persona_id = ANY(${filters.personaIds}::uuid[])`,
     Prisma.sql`m.visibility = 'normal'`,
   ];
   if (filters.personalityId !== undefined && filters.personalityId.length > 0) {
@@ -312,8 +312,8 @@ export const handleSearch = (deps: RouteDeps): RequestHandler => {
 
     const userId = resolveProvisionedUserId(req);
 
-    const personaId = await getDefaultPersonaId(prisma, userId);
-    if (personaId === null) {
+    const personaIds = await getOwnedPersonaIds(prisma, userId);
+    if (personaIds.length === 0) {
       sendCustomSuccess(res, { results: [], count: 0, hasMore: false }, StatusCodes.OK);
       return;
     }
@@ -326,7 +326,7 @@ export const handleSearch = (deps: RouteDeps): RequestHandler => {
     }
 
     const filters: SearchFilters = {
-      personaId,
+      personaIds,
       personalityId,
       dateFrom: dateValidation.dateFrom,
       dateTo: dateValidation.dateTo,

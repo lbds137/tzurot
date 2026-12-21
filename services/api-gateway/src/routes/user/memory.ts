@@ -20,7 +20,7 @@ import { withManifestInput } from '../../utils/manifestInput.js';
 import { sendCustomSuccess } from '../../utils/responseHelpers.js';
 import type { ProvisionedRequest } from '../../types.js';
 import { resolveProvisionedUserId } from '../../utils/resolveProvisionedUserId.js';
-import { getDefaultPersonaId, getPersonalityById } from './memoryHelpers.js';
+import { getDefaultPersonaId, getOwnedPersonaIds, getPersonalityById } from './memoryHelpers.js';
 
 const logger = createLogger('user-memory');
 
@@ -56,9 +56,13 @@ export const handleGetStats = (deps: RouteDeps): RequestHandler => {
             )
           : false;
 
-      const personaId = config?.personaId ?? (await getDefaultPersonaId(prisma, userId));
+      // Counts span every owned persona; the wire `personaId` field stays the
+      // persona the user would be acting as (override, else default, else first owned).
+      const personaIds = await getOwnedPersonaIds(prisma, userId);
+      const personaId =
+        config?.personaId ?? (await getDefaultPersonaId(prisma, userId)) ?? personaIds[0];
 
-      if (personaId === null || personaId === undefined) {
+      if (personaIds.length === 0 || personaId === undefined) {
         sendCustomSuccess(
           res,
           {
@@ -77,17 +81,24 @@ export const handleGetStats = (deps: RouteDeps): RequestHandler => {
       }
 
       const [totalCount, lockedCount, oldestMemory, newestMemory] = await Promise.all([
-        prisma.memory.count({ where: { personaId, personalityId, visibility: 'normal' } }),
         prisma.memory.count({
-          where: { personaId, personalityId, visibility: 'normal', isLocked: true },
+          where: { personaId: { in: personaIds }, personalityId, visibility: 'normal' },
+        }),
+        prisma.memory.count({
+          where: {
+            personaId: { in: personaIds },
+            personalityId,
+            visibility: 'normal',
+            isLocked: true,
+          },
         }),
         prisma.memory.findFirst({
-          where: { personaId, personalityId, visibility: 'normal' },
+          where: { personaId: { in: personaIds }, personalityId, visibility: 'normal' },
           orderBy: { createdAt: 'asc' },
           select: { createdAt: true },
         }),
         prisma.memory.findFirst({
-          where: { personaId, personalityId, visibility: 'normal' },
+          where: { personaId: { in: personaIds }, personalityId, visibility: 'normal' },
           orderBy: { createdAt: 'desc' },
           select: { createdAt: true },
         }),

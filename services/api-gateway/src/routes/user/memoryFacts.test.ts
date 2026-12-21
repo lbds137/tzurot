@@ -24,7 +24,7 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
   };
 });
 
-vi.mock('./memoryHelpers.js', () => ({ getDefaultPersonaId: vi.fn() }));
+vi.mock('./memoryHelpers.js', () => ({ getOwnedPersonaIds: vi.fn() }));
 vi.mock('../../utils/resolveProvisionedUserId.js', () => ({ resolveProvisionedUserId: vi.fn() }));
 vi.mock('../../services/EmbeddingService.js', () => ({
   isEmbeddingServiceAvailable: vi.fn(),
@@ -39,7 +39,7 @@ import {
   handleForgetFact,
   handleSetFactLock,
 } from './memoryFacts.js';
-import { getDefaultPersonaId } from './memoryHelpers.js';
+import { getOwnedPersonaIds } from './memoryHelpers.js';
 import { resolveProvisionedUserId } from '../../utils/resolveProvisionedUserId.js';
 import { isEmbeddingServiceAvailable, generateEmbedding } from '../../services/EmbeddingService.js';
 import { stubRouteResolvers } from '../../test/shared-route-test-utils.js';
@@ -63,7 +63,7 @@ const mockPrisma = {
 };
 
 const mockResolve = vi.mocked(resolveProvisionedUserId);
-const mockPersona = vi.mocked(getDefaultPersonaId);
+const mockPersona = vi.mocked(getOwnedPersonaIds);
 const mockEmbedAvailable = vi.mocked(isEmbeddingServiceAvailable);
 const mockGenerateEmbedding = vi.mocked(generateEmbedding);
 
@@ -112,7 +112,7 @@ describe('memoryFacts handlers', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockResolve.mockReturnValue(USER);
-    mockPersona.mockResolvedValue(PERSONA);
+    mockPersona.mockResolvedValue([PERSONA]);
     mockPrisma.memoryFact.findFirst.mockResolvedValue(activeFact);
     mockPrisma.memoryFact.findUnique.mockResolvedValue({
       ...activeFact,
@@ -136,7 +136,7 @@ describe('memoryFacts handlers', () => {
     });
 
     it('returns an empty list when the user has no persona (no 404)', async () => {
-      mockPersona.mockResolvedValue(null);
+      mockPersona.mockResolvedValue([]);
       const { req, res } = reqRes({}, {}, { personalityId: PERSONALITY });
       await handleListFacts(deps())(req, res, () => undefined);
       expect(res.status).toHaveBeenCalledWith(200);
@@ -150,7 +150,7 @@ describe('memoryFacts handlers', () => {
         expect.objectContaining({
           where: {
             personalityId: PERSONALITY,
-            personaId: PERSONA,
+            personaId: { in: [PERSONA] },
             supersededAt: null,
             forgotten: false,
             visibility: 'normal',
@@ -160,9 +160,22 @@ describe('memoryFacts handlers', () => {
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ total: 1, hasMore: false }));
     });
 
+    it('lists facts across every owned persona', async () => {
+      mockPersona.mockResolvedValue([PERSONA, '00000000-0000-0000-0000-000000000009']);
+      const { req, res } = reqRes({}, {}, { personalityId: PERSONALITY });
+      await handleListFacts(deps())(req, res, () => undefined);
+      expect(mockPrisma.memoryFact.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            personaId: { in: [PERSONA, '00000000-0000-0000-0000-000000000009'] },
+          }),
+        })
+      );
+    });
+
     const TAGLESS_WHERE = {
       personalityId: PERSONALITY,
-      personaId: PERSONA,
+      personaId: { in: [PERSONA] },
       supersededAt: null,
       forgotten: false,
       visibility: 'normal',

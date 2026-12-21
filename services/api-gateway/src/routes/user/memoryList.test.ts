@@ -29,7 +29,7 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
 
 // Mock memory helpers
 vi.mock('./memoryHelpers.js', () => ({
-  getDefaultPersonaId: vi.fn(),
+  getOwnedPersonaIds: vi.fn(),
 }));
 
 // Mock resolveProvisionedUserId
@@ -38,12 +38,12 @@ vi.mock('../../utils/resolveProvisionedUserId.js', () => ({
 }));
 
 import { handleList } from './memoryList.js';
-import { getDefaultPersonaId } from './memoryHelpers.js';
+import { getOwnedPersonaIds } from './memoryHelpers.js';
 import { resolveProvisionedUserId } from '../../utils/resolveProvisionedUserId.js';
 import { stubRouteResolvers } from '../../test/shared-route-test-utils.js';
 
 const mockResolveProvisionedUserId = vi.mocked(resolveProvisionedUserId);
-const mockGetDefaultPersonaId = vi.mocked(getDefaultPersonaId);
+const mockGetOwnedPersonaIds = vi.mocked(getOwnedPersonaIds);
 
 // Mock Prisma
 const mockPrisma = {
@@ -103,7 +103,7 @@ describe('handleList', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockResolveProvisionedUserId.mockReturnValue('user-uuid-123');
-    mockGetDefaultPersonaId.mockResolvedValue('persona-uuid-456');
+    mockGetOwnedPersonaIds.mockResolvedValue(['persona-uuid-456']);
     (mockPrisma.memory.count as ReturnType<typeof vi.fn>).mockResolvedValue(0);
     (mockPrisma.memory.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([]);
   });
@@ -182,6 +182,21 @@ describe('handleList', () => {
     expect(mockPrisma.memory.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 1 }));
   });
 
+  it('lists memories across all owned personas', async () => {
+    mockGetOwnedPersonaIds.mockResolvedValue(['persona-a', 'persona-b']);
+    const { req, res } = createMockReqRes();
+
+    await handleList(deps())(req, res, () => undefined);
+
+    const expectedWhere = expect.objectContaining({
+      personaId: { in: ['persona-a', 'persona-b'] },
+    });
+    expect(mockPrisma.memory.count).toHaveBeenCalledWith({ where: expectedWhere });
+    expect(mockPrisma.memory.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expectedWhere })
+    );
+  });
+
   it('should filter by personalityId when provided', async () => {
     const { req, res } = createMockReqRes({ personalityId: 'pers-xyz' });
 
@@ -251,12 +266,12 @@ describe('handleList', () => {
     await handleList(deps())(req, res, () => undefined);
 
     expect(res.status).toHaveBeenCalledWith(400);
-    expect(mockGetDefaultPersonaId).not.toHaveBeenCalled();
+    expect(mockGetOwnedPersonaIds).not.toHaveBeenCalled();
     expect(mockPrisma.memory.findMany).not.toHaveBeenCalled();
   });
 
   it('should return early with empty list when user has no persona', async () => {
-    mockGetDefaultPersonaId.mockResolvedValue(null);
+    mockGetOwnedPersonaIds.mockResolvedValue([]);
     const { req, res } = createMockReqRes();
 
     await handleList(deps())(req, res, () => undefined);
