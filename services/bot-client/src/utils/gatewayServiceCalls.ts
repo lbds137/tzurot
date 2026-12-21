@@ -332,9 +332,18 @@ export async function generate(
     logger.error({ status: result.status, error: result.error, attempts }, 'Failed to submit job');
     throw new Error(`Gateway request failed: ${result.status} ${result.error}`);
   }
-  const duplicate = result.data.duplicate === true;
+  // A `duplicate: true` reply on a retry (`attempts > 1`) means an earlier
+  // attempt of this call landed before a mid-flight network reset — nobody else
+  // is tracking it locally, so adopt it as a normal submission instead of
+  // dropping the paid result. Keep `duplicate: true` on attempt 1 so a
+  // concurrent duplicate cannot steal tracking while attempt 1 is still inside
+  // `createJobChain`, nor re-track a fast job that already completed. If
+  // another caller already tracks this jobId, `JobTracker.trackJob` and
+  // `registerSubmittedSlot` refuse to overwrite it.
+  const adoptedRetry = result.data.duplicate === true && attempts > 1;
+  const duplicate = result.data.duplicate === true && !adoptedRetry;
   logger.info(
-    { jobId: result.data.jobId, duplicate },
+    { jobId: result.data.jobId, duplicate, ...(adoptedRetry && { attempts, adoptedRetry: true }) },
     duplicate ? 'Duplicate generation request matched existing job' : 'Job submitted successfully'
   );
   return { jobId: result.data.jobId, requestId: result.data.requestId, duplicate };

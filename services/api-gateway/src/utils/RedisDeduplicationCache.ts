@@ -238,10 +238,14 @@ export class RedisDeduplicationCache {
    * Create a hash for a request to detect duplicates.
    *
    * Keys on character ID (not display/character name, which is non-unique),
-   * user + channel scope, message text, triggering attachments, and any reroll
-   * attempt identity so distinct same-named characters, distinct attachments
-   * (including attachment-only messages), and distinct reroll attempts do not
-   * collide. Uses SHA-256 for stable, collision-resistant hashing.
+   * user + channel scope, message text, triggering attachments, coalesced
+   * `skippedMessages`, and any reroll attempt identity so distinct same-named
+   * characters, distinct attachments (including attachment-only messages),
+   * coalesced releases carrying different skipped triggers, and distinct reroll
+   * attempts do not collide. `referencedMessages` and `rawAssemblyInputs` are
+   * intentionally excluded (envelope requests omit `referencedMessages` and
+   * assemble reply/link context in `ai-worker`). Uses SHA-256 for stable,
+   * collision-resistant hashing.
    */
   private hashRequest(request: GenerateRequest): string {
     const { personality, message, context } = request;
@@ -256,6 +260,10 @@ export class RedisDeduplicationCache {
       name: attachment.name ?? null,
       size: attachment.size ?? null,
     }));
+    const skippedMessages = (context.skippedMessages ?? []).map(skipped => ({
+      messageId: skipped.messageId,
+      authorId: skipped.authorId,
+    }));
     const reroll =
       context.reroll !== undefined
         ? { rowId: context.reroll.rowId, attemptId: context.reroll.attemptId }
@@ -267,6 +275,7 @@ export class RedisDeduplicationCache {
       JSON.stringify({
         message: messageStr,
         attachments,
+        ...(skippedMessages.length > 0 ? { skippedMessages } : {}),
         ...(reroll !== null ? { reroll } : {}),
       }),
       { length: 16 }

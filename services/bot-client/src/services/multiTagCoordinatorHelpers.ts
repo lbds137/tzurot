@@ -203,6 +203,9 @@ export function toSnapshot(entry: RuntimeEntry): CoordinatorEntrySnapshot {
  * - `'duplicate'` — the gateway matched an active deduplication reservation;
  *   the original trigger already owns tracking/delivery for this job, so this
  *   fan-out skips tracking and stays silent for this slot.
+ * - `'shutting-down'` — coordinator shutdown began while this slot's submit
+ *   was in flight; the job was marked stale without registering ownership or
+ *   tracking, so this fan-out discards it silently.
  * - `'held'` — an activation trigger coalesced into an in-flight generation's
  *   hold slot; its user row is already saved and its follow-up submits on
  *   release, so the current fan-out stays silent for this slot.
@@ -233,6 +236,11 @@ export type SlotOutcome =
     }
   | {
       kind: 'duplicate';
+      jobId: string;
+      personality: LoadedPersonality;
+    }
+  | {
+      kind: 'shutting-down';
       jobId: string;
       personality: LoadedPersonality;
     }
@@ -341,7 +349,9 @@ export function shouldSuppressAllFailedNotice(
   slotSubmissions: SlotOutcome[],
   erroredOutcomes: ErroredSlotOutcome[]
 ): boolean {
-  const effective = slotSubmissions.filter(o => o.kind !== 'held' && o.kind !== 'duplicate');
+  const effective = slotSubmissions.filter(
+    o => o.kind !== 'held' && o.kind !== 'duplicate' && o.kind !== 'shutting-down'
+  );
   return (
     erroredOutcomes.length === 0 &&
     slotSubmissions.length > 0 &&
@@ -488,7 +498,11 @@ export function logAllDeniedDecision(
   slotSubmissions: SlotOutcome[],
   suppressNotice: boolean
 ): void {
-  if (slotSubmissions.some(o => o.kind === 'held' || o.kind === 'duplicate')) {
+  if (
+    slotSubmissions.some(
+      o => o.kind === 'held' || o.kind === 'duplicate' || o.kind === 'shutting-down'
+    )
+  ) {
     return;
   }
   logger.info(

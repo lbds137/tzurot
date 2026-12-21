@@ -92,6 +92,16 @@ export function bufferEarlyResult(
 }
 
 /**
+ * Outcome of {@link registerSubmittedSlot}:
+ * - `'registered'` — `jobToGroup` and `jobTracker` now track this slot.
+ * - `'duplicate'` — another active group or tracker entry already owns `jobId`;
+ *   nothing was overwritten.
+ * - `'shutting-down'` — shutdown began mid-submit; ownership/tracking were
+ *   skipped and the jobId was marked stale best-effort.
+ */
+export type RegisterSubmittedSlotResult = 'registered' | 'duplicate' | 'shutting-down';
+
+/**
  * Register a submitted slot's coordinator ownership synchronously BEFORE
  * `jobTracker.trackJob` so a fast result arriving while sibling slots are
  * still submitting sees `ownsJob === true` and buffers in `assemblingGroups`
@@ -99,12 +109,13 @@ export function bufferEarlyResult(
  *
  * Refuses to overwrite ownership or tracking when `jobId` is already owned by
  * an active group or tracked by `jobTracker` (defense-in-depth alongside the
- * gateway's `duplicate` flag), returning `false` so the caller treats the slot
- * as a duplicate instead of stranding the original owner.
+ * gateway's `duplicate` flag), returning `'duplicate'` so the caller treats
+ * the slot as a duplicate instead of stranding the original owner.
  *
  * When shutdown began while the slot's submit HTTP call was in flight, skip
- * in-memory ownership and tracker registration and mark the newly-created
- * jobId stale best-effort so a post-restart result is discarded.
+ * in-memory ownership and tracker registration, mark the newly-created jobId
+ * stale best-effort so a post-restart result is discarded, and return
+ * `'shutting-down'`.
  */
 export function registerSubmittedSlot(opts: {
   submitted: Extract<SubmitChatJobResult, { kind: 'submitted' }>;
@@ -115,7 +126,7 @@ export function registerSubmittedSlot(opts: {
   jobTracker: Pick<JobTracker, 'trackJob'> & Partial<Pick<JobTracker, 'isTracking'>>;
   persistence: { markStale(...jobIds: string[]): Promise<void> };
   onMarkedStale: () => void;
-}): boolean {
+}): RegisterSubmittedSlotResult {
   const {
     submitted,
     groupId,
@@ -134,7 +145,7 @@ export function registerSubmittedSlot(opts: {
         'Failed to mark post-shutdown submitted slot stale'
       );
     });
-    return true;
+    return 'shutting-down';
   }
   const existingGroupId = jobToGroup.get(submitted.jobId);
   const alreadyTracked = jobTracker.isTracking?.(submitted.jobId) === true;
@@ -148,7 +159,7 @@ export function registerSubmittedSlot(opts: {
       },
       'Duplicate jobId already active — refusing to overwrite group ownership or tracker'
     );
-    return false;
+    return 'duplicate';
   }
   jobToGroup.set(submitted.jobId, groupId);
   assembling.submittedJobIds.add(submitted.jobId);
@@ -167,7 +178,7 @@ export function registerSubmittedSlot(opts: {
     assembling.submittedJobIds.delete(submitted.jobId);
     throw trackErr;
   }
-  return true;
+  return 'registered';
 }
 
 /**

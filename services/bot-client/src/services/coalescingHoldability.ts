@@ -35,7 +35,8 @@ export interface HeldTriggerContext {
 }
 
 /** Reason a coalescing hold cycle transitioned or tore down. */
-export type CoalescingReleaseReason = 'completion' | 'deadline' | 'submit-denied' | 'submit-error';
+export type CoalescingReleaseReason =
+  'completion' | 'deadline' | 'submit-denied' | 'submit-duplicate' | 'submit-error';
 
 /** Carried skipped-trigger payload from a failed survivor submission. */
 export interface LostSkippedPayload {
