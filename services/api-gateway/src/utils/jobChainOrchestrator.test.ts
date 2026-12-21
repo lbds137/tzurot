@@ -389,6 +389,98 @@ describe('jobChainOrchestrator (FlowProducer)', () => {
       expect(flowCall.data.dependencies[0]).toHaveProperty('jobId');
       expect(flowCall.data.dependencies[0]).toHaveProperty('resultKey');
     });
+
+    it('sets ignoreDependencyOnFailure on direct audio and image children (not on the parent)', async () => {
+      const context: JobContext = {
+        kind: 'envelope',
+        rawAssemblyInputs: { rawMessageContent: 'direct attachments' },
+        userId: 'user-123',
+        channelId: 'channel-123',
+        attachments: [
+          {
+            url: 'https://example.com/audio.ogg',
+            name: 'audio.ogg',
+            contentType: CONTENT_TYPES.AUDIO_OGG,
+            size: 1024,
+            isVoiceMessage: true,
+          },
+          {
+            url: 'https://example.com/image.png',
+            name: 'image.png',
+            contentType: CONTENT_TYPES.IMAGE_PNG,
+            size: 2048,
+          },
+        ],
+      };
+
+      await createJobChain({
+        requestId: 'req-direct-idof',
+        personality: mockPersonality,
+        message: 'direct attachments',
+        context,
+        responseDestination: mockResponseDestination,
+      });
+
+      const flowCall = (flowProducer.add as any).mock.calls[0][0];
+      expect(flowCall.opts).toEqual({ jobId: 'llm-req-direct-idof' });
+      expect(flowCall.children).toHaveLength(2);
+      for (const child of flowCall.children) {
+        expect(child.opts?.ignoreDependencyOnFailure).toBe(true);
+      }
+    });
+
+    it('sets ignoreDependencyOnFailure on referenced-message audio and image children', async () => {
+      const context: JobContext = {
+        kind: 'envelope',
+        userId: 'user-123',
+        channelId: 'channel-123',
+        rawAssemblyInputs: {
+          rawMessageContent: 'ref attachments',
+          rawReferencedMessages: [
+            {
+              referenceNumber: 1,
+              discordMessageId: '100000000000000001',
+              discordUserId: '200000000000000001',
+              authorDisplayName: 'Ref User',
+              authorUsername: 'refuser',
+              timestamp: '2025-11-30T00:00:00Z',
+              locationContext: 'Test Guild > #general',
+              content: 'audio and image',
+              embeds: '',
+              attachments: [
+                {
+                  url: 'https://example.com/ref-voice.ogg',
+                  name: 'ref-voice.ogg',
+                  contentType: CONTENT_TYPES.AUDIO_OGG,
+                  size: 1024,
+                  isVoiceMessage: true,
+                },
+                {
+                  url: 'https://example.com/ref-image.png',
+                  name: 'ref-image.png',
+                  contentType: CONTENT_TYPES.IMAGE_PNG,
+                  size: 2048,
+                },
+              ],
+            },
+          ],
+        },
+      };
+
+      await createJobChain({
+        requestId: 'req-ref-idof',
+        personality: mockPersonality,
+        message: 'ref attachments',
+        context,
+        responseDestination: mockResponseDestination,
+      });
+
+      const flowCall = (flowProducer.add as any).mock.calls[0][0];
+      expect(flowCall.children).toHaveLength(2);
+      for (const child of flowCall.children) {
+        expect(child.opts?.ignoreDependencyOnFailure).toBe(true);
+      }
+    });
   });
 
   describe('Runtime Validation', () => {

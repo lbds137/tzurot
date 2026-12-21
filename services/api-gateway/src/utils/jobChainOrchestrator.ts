@@ -118,7 +118,10 @@ function createAudioTranscriptionJobs(params: AudioJobParams): PreprocessingJobs
       name: JobType.AudioTranscription,
       data: jobData,
       queueName,
-      opts: { jobId },
+      // Release the parent once all children settle even if this child throws or
+      // double-stalls: DependencyStep and mergeTriggerAttachments emit NO_RESULT
+      // failure stubs when a child leaves no Redis result.
+      opts: { jobId, ignoreDependencyOnFailure: true },
     });
 
     dependencies.push({
@@ -191,7 +194,10 @@ function createImageDescriptionJob(params: ImageJobParams): PreprocessingJobsRes
       name: JobType.ImageDescription,
       data: jobData,
       queueName,
-      opts: { jobId },
+      // Release the parent once all children settle even if this child throws or
+      // double-stalls: DependencyStep and mergeTriggerAttachments emit NO_RESULT
+      // failure stubs when a child leaves no Redis result.
+      opts: { jobId, ignoreDependencyOnFailure: true },
     },
   ];
 
@@ -405,12 +411,16 @@ export function llmJobIdFor(requestId: string): string {
  * 1. If attachments exist, categorize them (audio vs images)
  * 2. Build child jobs array (preprocessing jobs)
  * 3. Create flow with LLM as parent, preprocessing as children
- * 4. BullMQ runs children FIRST (in parallel), then parent when all complete
+ * 4. BullMQ runs children FIRST (in parallel), then releases the parent once all
+ *    children settle (complete or fail — children set `ignoreDependencyOnFailure`)
  * 5. Return the parent (LLM) job ID
  *
  * **Parallel Preprocessing**: BullMQ FlowProducer automatically executes all child jobs
- * concurrently (audio transcription + image description run simultaneously). The parent
- * (LLM) job is only queued after ALL children successfully complete.
+ * concurrently (audio transcription + image description run simultaneously). Each child
+ * sets `ignoreDependencyOnFailure: true`, so a failed child is removed from pending
+ * dependencies rather than parking the parent in `waiting-children` indefinitely; the
+ * parent still waits for any healthy siblings before running, and DependencyStep emits
+ * `NO_RESULT` failure stubs for missing child results.
  */
 export async function createJobChain(params: {
   requestId: string;
@@ -445,7 +455,7 @@ export async function createJobChain(params: {
     visionConfigResolver
   );
 
-  // Build child jobs (preprocessing jobs that must complete before the LLM job).
+  // Build child jobs (preprocessing jobs that must settle before the LLM job runs).
   // Both direct + referenced-message attachments share the config-stamped personality.
   const { children, dependencies } = collectPreprocessingJobs(context, {
     requestId,
@@ -456,7 +466,7 @@ export async function createJobChain(params: {
     queueName: QUEUE_NAME,
   });
 
-  // Create LLM generation job as parent (runs after all children complete)
+  // Create LLM generation job as parent (runs once all children settle)
   const llmJobId = llmJobIdFor(requestId);
   const llmJobData: LLMGenerationJobData = {
     requestId,
@@ -488,11 +498,11 @@ export async function createJobChain(params: {
     assertJobIdShape(child.opts?.jobId);
   }
 
-  // Create flow with LLM as parent, preprocessing as children
-  // FlowProducer automatically:
-  // 1. Runs all children in parallel (audio + image jobs execute concurrently)
-  // 2. Waits for ALL children to complete successfully
-  // 3. Only then queues the parent (LLM) job for execution
+  // Create flow with LLM as parent, preprocessing as children.
+  // FlowProducer runs children in parallel and queues the parent once every
+  // child settles (each child sets `ignoreDependencyOnFailure: true`, so a
+  // failing child releases its dependency instead of parking the parent in
+  // `waiting-children`).
   const flow = await flowProducer.add({
     name: JobType.LLMGeneration,
     data: llmJobData,
@@ -513,7 +523,7 @@ export async function createJobChain(params: {
   // directions: no test covers a throwing logger here.
   logger.info(
     { jobId: llmJobId, requestId, personalityName: personality.name, childCount: children.length },
-    'Created flow - LLM will wait for all children to complete'
+    'Created flow - LLM will wait for all children to settle'
   );
 
   // Return parent job ID (the LLM job)
