@@ -519,5 +519,135 @@ describe('ContextAssembler.assembleCore — PGLite component', () => {
       const carrier = core.history.find(m => m.content === 'ALLOWED-WITH-QUOTES');
       expect(JSON.stringify(carrier?.messageMetadata)).toContain(DENIED_QUOTE);
     });
+
+    describe('extended-context (live) copies', () => {
+      const ECHO_ID = 'echo-old-1';
+
+      beforeAll(async () => {
+        // The denied user's stored row for a relay-echo, in ANOTHER channel so it is
+        // outside this channel's window: its id never reaches `deniedMessageIds`, and
+        // only the persona recovered from this row can identify the live echo.
+        const deniedUserId = generateUserUuid(DENIED_DISCORD_ID);
+        const deniedPersonaId = generatePersonaUuid('denied-user', deniedUserId);
+        const createdAt = new Date(Date.UTC(2026, 5, 2, 9, 0));
+        await prisma.conversationHistory.create({
+          data: {
+            id: generateConversationHistoryUuid(
+              'deny-elsewhere',
+              personalityId,
+              deniedPersonaId,
+              createdAt
+            ),
+            channelId: 'deny-elsewhere',
+            guildId: GUILD_ID,
+            personalityId,
+            personaId: deniedPersonaId,
+            role: MessageRole.User,
+            content: 'ECHO-STORED-ROW',
+            discordMessageId: [ECHO_ID],
+            createdAt,
+          },
+        });
+      }, 30000);
+
+      const liveMessages = [
+        // Live copy of the dropped assistant row `deny-2`: a character's webhook
+        // reply carries no denied author id, so bot-client's live filter keeps it.
+        {
+          role: MessageRole.Assistant,
+          content: 'LIVE-COPY-OF-DENIED-ASSISTANT',
+          createdAt: '2026-06-02T10:02:00.000Z',
+          personaId: 'assistant',
+          discordMessageId: ['deny-2'],
+        },
+        // Relay-echo: bot-authored, no resolvable persona, recovered by message id.
+        {
+          role: MessageRole.User,
+          content: 'LIVE-RELAY-ECHO',
+          createdAt: '2026-06-02T10:05:00.000Z',
+          discordUsername: 'relay-webhook',
+          discordMessageId: [ECHO_ID],
+        },
+        {
+          role: MessageRole.Assistant,
+          content: 'LIVE-ALLOWED',
+          createdAt: '2026-06-02T10:06:00.000Z',
+          personaId: 'assistant',
+          discordMessageId: ['live-ok-1'],
+        },
+      ];
+
+      function extendedContext(blocked?: string[]): JobContext {
+        return jobContext({
+          channelId: DENY_CHANNEL,
+          rawAssemblyInputs: rawAssemblyInputsSchema.parse({
+            rawMessageContent: 'live trigger',
+            rawExtendedContextMessages: liveMessages,
+            ...(blocked === undefined ? {} : { rawBlockDeniedDiscordIds: blocked }),
+          }),
+        });
+      }
+
+      it('control: without a denylist the stored row dedupes its live copy and the echo appears', async () => {
+        const core = await assembler.assembleCore(extendedContext(), personality, undefined);
+
+        const contents = core.history.map(m => m.content);
+        // The stored row is the dedupe anchor: it keeps its live copy out.
+        expect(contents).toContain('DENIED-ASSISTANT-ROW');
+        expect(contents).not.toContain('LIVE-COPY-OF-DENIED-ASSISTANT');
+        expect(contents).toContain('LIVE-RELAY-ECHO');
+        expect(contents).toContain('LIVE-ALLOWED');
+      });
+
+      it('drops the live copy of a dropped stored row, which the merge would otherwise append', async () => {
+        const core = await assembler.assembleCore(
+          extendedContext([DENIED_DISCORD_ID]),
+          personality,
+          undefined
+        );
+
+        const contents = core.history.map(m => m.content);
+        expect(contents).not.toContain('LIVE-COPY-OF-DENIED-ASSISTANT');
+        expect(contents).not.toContain('DENIED-ASSISTANT-ROW');
+        expect(contents).toContain('LIVE-ALLOWED');
+        expect(contents).toContain('ALLOWED-FIRST');
+      });
+
+      it('drops a relay-echo whose recovered identity is a denied persona', async () => {
+        const core = await assembler.assembleCore(
+          extendedContext([DENIED_DISCORD_ID]),
+          personality,
+          undefined
+        );
+
+        const contents = core.history.map(m => m.content);
+        expect(contents).not.toContain('LIVE-RELAY-ECHO');
+        expect(contents).toContain('LIVE-ALLOWED');
+        expect(contents).toContain('ALLOWED-LAST');
+      });
+    });
+
+    it('drops a denied persona’s rows from cross-channel history', async () => {
+      const crossContext = (blocked?: string[]): JobContext =>
+        jobContext({
+          rawAssemblyInputs: rawAssemblyInputsSchema.parse({
+            rawMessageContent: 'live trigger',
+            ...(blocked === undefined ? {} : { rawBlockDeniedDiscordIds: blocked }),
+          }),
+        });
+      const crossContent = async (blocked?: string[]): Promise<string[]> => {
+        const core = await assembler.assembleCore(crossContext(blocked), personality, {
+          crossChannelHistoryEnabled: true,
+        } as ResolvedConfigOverrides);
+        return (core.crossChannelHistory ?? []).flatMap(g => g.messages.map(m => m.content));
+      };
+
+      // Cross-channel history is the ACTIVE persona's rows, so the denied persona
+      // here is the active user's own: the control proves the rows are fetched.
+      expect(await crossContent()).toContain('cross-channel turn from B');
+      const denied = await crossContent([DISCORD_USER_ID]);
+      expect(denied).not.toContain('cross-channel turn from B');
+      expect(denied).not.toContain('cross-channel turn from C');
+    });
   });
 });

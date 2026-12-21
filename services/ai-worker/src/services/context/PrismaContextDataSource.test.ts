@@ -5,6 +5,7 @@ const mockGetCrossChannelHistory = vi.hoisted(() => vi.fn());
 const mockGetMessageByDiscordId = vi.hoisted(() => vi.fn());
 const mockGetUserTimezone = vi.hoisted(() => vi.fn());
 const mockFindUsableAssistantSummariesByTriggerIds = vi.hoisted(() => vi.fn());
+const mockLoggerWarn = vi.hoisted(() => vi.fn());
 
 vi.mock('@tzurot/common-types/utils/logger', async () => {
   const actual = await vi.importActual<typeof import('@tzurot/common-types/utils/logger')>(
@@ -12,7 +13,7 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
   );
   return {
     ...actual,
-    createLogger: () => ({ info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() }),
+    createLogger: () => ({ info: vi.fn(), debug: vi.fn(), warn: mockLoggerWarn, error: vi.fn() }),
   };
 });
 
@@ -160,9 +161,29 @@ describe('PrismaContextDataSource', () => {
     expect(mockPersonaFindMany).toHaveBeenCalledWith({
       where: { owner: { discordId: { in: ['d-1', 'd-2'] } } },
       select: { id: true },
+      orderBy: { id: 'asc' },
       take: expect.any(Number),
     });
     expect(result).toEqual(['persona-a', 'persona-b']);
+  });
+
+  it('warns with counts only when the owned-persona lookup hits its cap, not below it', async () => {
+    mockLoggerWarn.mockClear();
+    mockPersonaFindMany.mockResolvedValue([{ id: 'persona-a' }]);
+    await source.getPersonaIdsOwnedByDiscordIds(['d-1']);
+    expect(mockLoggerWarn).not.toHaveBeenCalled();
+
+    const cap = (mockPersonaFindMany.mock.calls[0][0] as { take: number }).take;
+    mockPersonaFindMany.mockResolvedValue(
+      Array.from({ length: cap }, (_, i) => ({ id: `p-${i}` }))
+    );
+    await source.getPersonaIdsOwnedByDiscordIds(['d-1', 'd-2']);
+
+    expect(mockLoggerWarn).toHaveBeenCalledTimes(1);
+    expect(mockLoggerWarn).toHaveBeenCalledWith(
+      { cap, deniedIdCount: 2 },
+      'Denied persona lookup hit its cap; some denied personas may be unfiltered'
+    );
   });
 
   it('skips the persona query entirely for an empty denied list', async () => {

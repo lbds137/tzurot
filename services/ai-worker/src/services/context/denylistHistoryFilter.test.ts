@@ -10,9 +10,11 @@ import {
   toHiddenStoredReference,
 } from '@tzurot/common-types/utils/hiddenReference';
 import {
+  applyDenylistToExtended,
   applyDenylistToGroups,
   applyDenylistToHistory,
   resolveDeniedHistoryScope,
+  withDeniedMessageIds,
   type DeniedHistoryScope,
 } from './denylistHistoryFilter.js';
 
@@ -46,6 +48,7 @@ function msg(
 const scope: DeniedHistoryScope = {
   deniedDiscordIds: new Set(['denied-d']),
   deniedPersonaIds: new Set(['denied-p']),
+  deniedMessageIds: new Set(['denied-m']),
 };
 
 describe('resolveDeniedHistoryScope', () => {
@@ -72,6 +75,66 @@ describe('resolveDeniedHistoryScope', () => {
     expect(getPersonaIdsOwnedByDiscordIds).toHaveBeenCalledWith(['d-1']);
     expect([...(result?.deniedDiscordIds ?? [])]).toEqual(['d-1']);
     expect([...(result?.deniedPersonaIds ?? [])]).toEqual(['p-1', 'p-2']);
+    expect(result?.deniedMessageIds.size).toBe(0);
+  });
+});
+
+describe('withDeniedMessageIds', () => {
+  const rowWithIds = (content: string, personaId: string, ids?: string[]): ConversationMessage =>
+    ({ ...msg(content, personaId), discordMessageId: ids }) as ConversationMessage;
+
+  it('returns undefined for an undefined scope', () => {
+    expect(withDeniedMessageIds(undefined, [rowWithIds('a', 'denied-p', ['m-1'])])).toBeUndefined();
+  });
+
+  it('collects the discord message ids of the denied persona rows only, without mutating the scope', () => {
+    const base: DeniedHistoryScope = { ...scope, deniedMessageIds: new Set() };
+
+    const out = withDeniedMessageIds(base, [
+      rowWithIds('drop-1', 'denied-p', ['m-1', 'm-2']),
+      rowWithIds('keep', 'ok', ['m-keep']),
+      rowWithIds('drop-no-ids', 'denied-p'),
+    ]);
+
+    expect([...(out?.deniedMessageIds ?? [])]).toEqual(['m-1', 'm-2']);
+    expect(out?.deniedPersonaIds).toBe(base.deniedPersonaIds);
+    expect(base.deniedMessageIds.size).toBe(0);
+  });
+});
+
+describe('applyDenylistToExtended', () => {
+  const live = (content: string, personaId: string, ids?: string[]): ConversationMessage =>
+    ({ ...msg(content, personaId), discordMessageId: ids }) as ConversationMessage;
+
+  it('returns the input untouched without a scope', () => {
+    const rows = [live('a', 'denied-p')];
+
+    expect(applyDenylistToExtended(rows, undefined)).toBe(rows);
+  });
+
+  it('drops a message owned by a denied persona', () => {
+    const rows = [live('keep', 'ok', ['m-1']), live('drop', 'denied-p', ['m-2'])];
+
+    expect(applyDenylistToExtended(rows, scope).map(r => r.content)).toEqual(['keep']);
+  });
+
+  it('drops a live copy whose discord message id belongs to a dropped stored row', () => {
+    const rows = [
+      live('keep', 'ok', ['m-1']),
+      live('assistant-copy', 'assistant', ['x', 'denied-m']),
+    ];
+
+    expect(applyDenylistToExtended(rows, scope).map(r => r.content)).toEqual(['keep']);
+  });
+
+  it('keeps messages with no ids and no denied persona, and never mutates its input', () => {
+    const rows = [live('keep', 'ok'), live('drop', 'denied-p')];
+    const snapshot = JSON.stringify(rows);
+
+    const out = applyDenylistToExtended(rows, scope);
+
+    expect(out.map(r => r.content)).toEqual(['keep']);
+    expect(JSON.stringify(rows)).toBe(snapshot);
   });
 });
 

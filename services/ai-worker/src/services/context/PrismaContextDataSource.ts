@@ -23,6 +23,7 @@ import {
   type ChannelHistoryWindowParams,
   type ChannelHistoryWindowResult,
 } from '@tzurot/conversation-history';
+import { createLogger } from '@tzurot/common-types/utils/logger';
 import { getOrCreateUserService, type UserService } from '@tzurot/identity';
 import {
   readRenderableDigest,
@@ -33,6 +34,8 @@ import type {
   CrossChannelHistoryParams,
   RelayEchoUserIdentity,
 } from './types.js';
+
+const logger = createLogger('PrismaContextDataSource');
 
 /**
  * Ceiling on personas returned for a denied-owner lookup. A denylist is a
@@ -89,8 +92,16 @@ export class PrismaContextDataSource implements ContextDataSource {
     const rows = await this.prisma.persona.findMany({
       where: { owner: { discordId: { in: discordIds } } },
       select: { id: true },
+      // Deterministic order, so a result truncated at the cap is the same set every call.
+      orderBy: { id: 'asc' },
       take: OWNED_PERSONA_LOOKUP_CAP,
     });
+    if (rows.length >= OWNED_PERSONA_LOOKUP_CAP) {
+      logger.warn(
+        { cap: OWNED_PERSONA_LOOKUP_CAP, deniedIdCount: discordIds.length },
+        'Denied persona lookup hit its cap; some denied personas may be unfiltered'
+      );
+    }
     return rows.map(row => row.id);
   }
 

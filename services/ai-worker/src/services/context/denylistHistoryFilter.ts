@@ -6,9 +6,11 @@
  * ids are resolved to the personas those users own, then:
  *  - rows belonging to a denied persona are dropped (user AND assistant rows:
  *    an assistant row carries the persona of the user it replied to and may
- *    quote them), and
+ *    quote them),
  *  - references stored on the remaining rows whose `authorDiscordId` is a
- *    denied id are replaced with the hidden placeholder.
+ *    denied id are replaced with the hidden placeholder, and
+ *  - the live (extended-context) copies of dropped rows, and live messages
+ *    recovered to a denied persona, are dropped before the history merge.
  *
  * Limit: a forward or an unresolvable author is stored without a usable
  * `authorDiscordId` and cannot be matched, so it is left unchanged.
@@ -25,6 +27,13 @@ import type { ContextDataSource } from './types.js';
 export interface DeniedHistoryScope {
   deniedDiscordIds: ReadonlySet<string>;
   deniedPersonaIds: ReadonlySet<string>;
+  /**
+   * Discord message ids of the stored rows the filter drops. The live copy of a
+   * dropped row (extended context) shares these ids; without them, dropping the
+   * row would also remove the dedupe anchor that kept its live copy out of the
+   * merge. Empty until {@link withDeniedMessageIds} fills it from the rows.
+   */
+  deniedMessageIds: ReadonlySet<string>;
 }
 
 /**
@@ -41,7 +50,54 @@ export async function resolveDeniedHistoryScope(
   }
   const deniedDiscordIds = new Set(rawBlockDeniedDiscordIds);
   const personaIds = await dataSource.getPersonaIdsOwnedByDiscordIds([...deniedDiscordIds]);
-  return { deniedDiscordIds, deniedPersonaIds: new Set(personaIds) };
+  return {
+    deniedDiscordIds,
+    deniedPersonaIds: new Set(personaIds),
+    deniedMessageIds: new Set(),
+  };
+}
+
+/**
+ * Return a scope whose `deniedMessageIds` are the Discord message ids of the
+ * rows `applyDenylistToHistory` would drop from `rows`. Call it BEFORE the rows
+ * are filtered; the input scope is never mutated.
+ */
+export function withDeniedMessageIds(
+  scope: DeniedHistoryScope | undefined,
+  rows: readonly ConversationMessage[]
+): DeniedHistoryScope | undefined {
+  if (scope === undefined) {
+    return undefined;
+  }
+  const deniedMessageIds = new Set(scope.deniedMessageIds);
+  for (const row of rows) {
+    if (scope.deniedPersonaIds.has(row.personaId)) {
+      for (const id of row.discordMessageId ?? []) {
+        deniedMessageIds.add(id);
+      }
+    }
+  }
+  return { ...scope, deniedMessageIds };
+}
+
+/**
+ * Drop live (extended-context) messages that belong to a denied persona or that
+ * are the live copy of a dropped stored row. Run AFTER relay-echo recovery, which
+ * can attach a denied persona, and BEFORE the history merge. `undefined` scope
+ * returns the input untouched; the input is never mutated.
+ */
+export function applyDenylistToExtended(
+  messages: ConversationMessage[],
+  scope: DeniedHistoryScope | undefined
+): ConversationMessage[] {
+  if (scope === undefined) {
+    return messages;
+  }
+  return messages.filter(
+    message =>
+      !scope.deniedPersonaIds.has(message.personaId) &&
+      !(message.discordMessageId ?? []).some(id => scope.deniedMessageIds.has(id))
+  );
 }
 
 /** Hide denied authors' stored references on one row; the input is never mutated. */
