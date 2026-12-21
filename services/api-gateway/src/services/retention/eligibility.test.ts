@@ -76,6 +76,9 @@ describe('the eligibility predicate', () => {
     expect(sql).toContain('FROM usage_logs');
     // The co-ownership grant arm (inert today; see the fragment comment).
     expect(sql).toContain('FROM personality_owners');
+    // Memories stored under a persona the user owns (behavior is pinned by the
+    // purge component test, which runs this SQL against PGLite).
+    expect(sql).toContain('FROM memories mm');
     // Inactivity, with the NULL → created_at fallback (never "active now").
     expect(sql).toContain('COALESCE(u.last_active_at, u.created_at)');
     // The two exemptions that must never be purge-able.

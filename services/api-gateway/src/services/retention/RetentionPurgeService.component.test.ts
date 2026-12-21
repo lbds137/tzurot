@@ -577,3 +577,134 @@ describe('RetentionPurgeService.purgeUser (component, PGLite)', () => {
     expect(cohort.map(row => row.userId)).not.toContain(SENTINEL_ID);
   });
 });
+
+describe('deliberate-use classification by stored memories (component, PGLite)', () => {
+  const WITH_MEMORY = 'c0407200-0000-4000-8000-000000000001';
+  const NO_MEMORY = 'c0407200-0000-4000-8000-000000000002';
+  const NULL_PERSONA_MEMORY = 'c0407200-0000-4000-8000-000000000003';
+  const FOREIGN_PERSONA_MEMORY = 'c0407200-0000-4000-8000-000000000004';
+  const OTHER = 'c0407200-0000-4000-8000-000000000005';
+  const OTHER_PERSONA_ID = 'c0407200-0000-4000-8000-0000000000b2';
+  const CHARACTER = 'c0407200-0000-4000-8000-0000000000a1';
+
+  let mseq = 0;
+  const mid = (): string =>
+    `c0407200-0000-4000-8000-0000000003${(mseq++).toString().padStart(2, '0')}`;
+
+  let pglite: PGlite;
+  let prisma: PrismaClient;
+  const personaIds = new Map<string, string>();
+
+  beforeAll(async () => {
+    pglite = createTestPGlite();
+    await pglite.exec(loadPGliteSchema());
+    prisma = new PrismaClient({ adapter: new PrismaPGlite(pglite) }) as PrismaClient;
+
+    // Every target owns exactly ONE persona and none of the other deliberate
+    // arms (no opt-in stamp, usage, characters, grants or keys), so the
+    // memories arm is the only thing that can classify one as deliberate.
+    for (const [id, name, discordId] of [
+      [WITH_MEMORY, 'withmemory', '900000000000000301'],
+      [NO_MEMORY, 'nomemory', '900000000000000302'],
+      [NULL_PERSONA_MEMORY, 'nullpersonamemory', '900000000000000303'],
+      [FOREIGN_PERSONA_MEMORY, 'foreignpersonamemory', '900000000000000304'],
+    ] as const) {
+      const personaId = mid();
+      personaIds.set(id, personaId);
+      await seedUserWithPersona(prisma, {
+        userId: id,
+        personaId,
+        discordId,
+        username: name,
+        personaName: `${name} Persona`,
+        personaContent: 'x',
+      });
+      await prisma.$executeRaw`
+        UPDATE users SET last_active_at = ${OLD} WHERE id = ${id}::uuid
+      `;
+    }
+    // A recently created user: stays out of both cohorts, and owns the persona
+    // and the character the foreign-persona memory hangs off.
+    await seedUserWithPersona(prisma, {
+      userId: OTHER,
+      personaId: OTHER_PERSONA_ID,
+      discordId: '900000000000000399',
+      username: 'othermemoryowner',
+      personaName: 'Other Persona',
+      personaContent: 'x',
+    });
+    await prisma.$executeRaw`
+      INSERT INTO personalities (id, name, slug, character_info, personality_traits, owner_id, updated_at)
+      VALUES (${CHARACTER}::uuid, 'MemChar', 'mem-char', 'c', 'Warm', ${OTHER}::uuid, NOW())
+    `;
+
+    await prisma.memory.create({
+      data: {
+        id: mid(),
+        personaId: personaIds.get(WITH_MEMORY)!,
+        personalityId: CHARACTER,
+        content: 'own-persona-memory',
+        senders: ['withmemory'],
+      },
+    });
+    await prisma.memory.create({
+      data: {
+        id: mid(),
+        personaId: null,
+        personalityId: CHARACTER,
+        content: 'no-owner-link-memory',
+        senders: ['nullpersonamemory'],
+      },
+    });
+    await prisma.memory.create({
+      data: {
+        id: mid(),
+        personaId: OTHER_PERSONA_ID,
+        personalityId: CHARACTER,
+        content: 'another-users-persona-memory',
+        senders: ['foreignpersonamemory'],
+      },
+    });
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+    await pglite.close();
+  });
+
+  it('puts an owner of a persona holding a memory in the notify cohort', async () => {
+    const notifyIds = (await selectNotifyCohort(prisma, null)).map(row => row.userId);
+
+    expect(notifyIds).toContain(WITH_MEMORY);
+  });
+
+  it('keeps an owner of a persona holding a memory out of the purge cohort', async () => {
+    const purgeIds = (await selectEligibleUsers(prisma, null)).map(row => row.userId);
+
+    expect(purgeIds).not.toContain(WITH_MEMORY);
+  });
+
+  it('keeps a one-persona owner with no memory a bystander: purge cohort, not notify', async () => {
+    const notifyIds = (await selectNotifyCohort(prisma, null)).map(row => row.userId);
+    const purge = await selectEligibleUsers(prisma, null);
+
+    expect(notifyIds).not.toContain(NO_MEMORY);
+    expect(purge.find(row => row.userId === NO_MEMORY)?.reason).toBe('bystander');
+  });
+
+  it('does not count a memory with no persona link as deliberate use', async () => {
+    const notifyIds = (await selectNotifyCohort(prisma, null)).map(row => row.userId);
+    const purge = await selectEligibleUsers(prisma, null);
+
+    expect(notifyIds).not.toContain(NULL_PERSONA_MEMORY);
+    expect(purge.find(row => row.userId === NULL_PERSONA_MEMORY)?.reason).toBe('bystander');
+  });
+
+  it("does not count a memory under another user's persona as deliberate use", async () => {
+    const notifyIds = (await selectNotifyCohort(prisma, null)).map(row => row.userId);
+    const purge = await selectEligibleUsers(prisma, null);
+
+    expect(notifyIds).not.toContain(FOREIGN_PERSONA_MEMORY);
+    expect(purge.find(row => row.userId === FOREIGN_PERSONA_MEMORY)?.reason).toBe('bystander');
+  });
+});
