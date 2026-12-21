@@ -112,6 +112,8 @@ export async function hydrateChannelHistory(
   // enrichment — so a denied author's stored rows and quotes cannot reach
   // either. The scope is returned for the cross-channel path to reuse.
   const referenceScopedHistory = filterHistoryMessageReferences(dbHistory, { channelId, isDm });
+  // The drop follows the window fetch: the window may fall below `cap`, and a
+  // dropped `headRowId` makes the cache-boundary count null. Both are expected.
   // The dropped rows' Discord ids ride the scope so the extended-context merge
   // can keep their live copies out too (the rows were its dedupe anchor).
   const deniedScope = withDeniedMessageIds(
