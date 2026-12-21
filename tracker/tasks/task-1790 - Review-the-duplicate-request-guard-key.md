@@ -1,9 +1,10 @@
 ---
 id: TASK-1790
 title: Review the duplicate-request guard key
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-20T16:21:24Z'
+updated_date: '2026-12-21T05:34:24Z'
 labels:
   - area:api-gateway
   - size:S
