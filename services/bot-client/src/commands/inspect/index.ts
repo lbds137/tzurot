@@ -19,6 +19,7 @@ import {
 } from 'discord.js';
 import { inspectOptions } from '@tzurot/common-types/generated/commandOptions';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import type { UserClient } from '@tzurot/clients';
 import { defineCommand } from '../../utils/defineCommand.js';
 import type {
   SafeCommandContext,
@@ -57,11 +58,47 @@ import {
   buildPostProcessingView,
   buildCacheView,
 } from './extendedViews.js';
-import { computeViewContext } from './viewContext.js';
+import { computeViewContext, type ViewContext } from './viewContext.js';
 import { payloadForViewer, payloadForUser } from './maskHeaderIdTags.js';
 import { ackUpdate } from '../../ux/render/reply.js';
 
 const logger = createLogger('inspect');
+
+/**
+ * Fetch the viewing user's persona IDs so `/inspect` views preserve the
+ * viewer's own persona `<about>` description while redacting other
+ * participants' descriptions.
+ *
+ * Skips the gateway call for the bot owner (who receives the unmodified
+ * payload). On a non-ok response or thrown error, logs a warning and returns
+ * an empty set so other participants' descriptions remain redacted.
+ */
+async function resolveViewerPersonaIds(
+  userClient: UserClient,
+  ctx: ViewContext,
+  requestId: string
+): Promise<ReadonlySet<string>> {
+  if (ctx.isBotOwner) {
+    return new Set();
+  }
+  try {
+    const result = await userClient.listPersonas();
+    if (!result.ok) {
+      logger.warn(
+        { requestId, status: result.status },
+        'Failed to fetch viewer personas; redacting all participant descriptions'
+      );
+      return new Set();
+    }
+    return new Set(result.data.personas.map(p => p.id));
+  } catch (error) {
+    logger.warn(
+      { requestId, err: error },
+      'Error fetching viewer personas; redacting all participant descriptions'
+    );
+    return new Set();
+  }
+}
 
 /**
  * Render one view result onto an already-acked interaction.
@@ -207,10 +244,11 @@ async function handleSelectMenu(interaction: StringSelectMenuInteraction): Promi
     // original /inspect invoker. Ephemeral replies already prevent other users
     // from seeing the buttons, but each click revalidates.
     const ctx = computeViewContext(result.log, interaction.user.id);
-    // Masking happens once here, on the whole payload, so every view below
-    // renders from the same viewer-masked source rather than each view
-    // builder redoing the walk.
-    const data = payloadForViewer(result.log.data, ctx);
+    const viewerPersonaIds = await resolveViewerPersonaIds(userClient, ctx, parsed.requestId);
+    // Masking and participant-bio redaction happen once here, on the whole
+    // payload, so every view below renders from the same viewer-scoped source
+    // rather than each view builder redoing the walk.
+    const data = payloadForViewer(result.log.data, ctx, viewerPersonaIds);
     // Picking MemoryInspector from the select menu always starts at DEFAULT_MEMORY_STATE.
     // Filter / sort / Top-N state is only preserved when navigating between memory-inspector
     // buttons (handleButton below threads parsed.memoryState through).
@@ -266,7 +304,8 @@ async function handleButton(interaction: ButtonInteraction): Promise<void> {
 
     // See handleSelectMenu — same defense-in-depth re-evaluation.
     const ctx = computeViewContext(result.log, interaction.user.id);
-    const data = payloadForViewer(result.log.data, ctx);
+    const viewerPersonaIds = await resolveViewerPersonaIds(userClient, ctx, parsed.requestId);
+    const data = payloadForViewer(result.log.data, ctx, viewerPersonaIds);
     const viewResult =
       parsed.viewType === DebugViewType.MemoryInspector
         ? buildMemoryInspectorView(data, parsed.requestId, ctx, parsed.memoryState)

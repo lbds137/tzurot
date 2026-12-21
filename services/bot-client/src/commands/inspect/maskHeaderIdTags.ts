@@ -23,6 +23,7 @@ import { buildHeaderIdTagPattern } from '@tzurot/common-types/constants/headerId
 import { isBotOwner } from '@tzurot/common-types/utils/ownerMiddleware';
 import type { DiagnosticPayload } from '@tzurot/common-types/types/diagnostic';
 import type { ViewContext } from './viewContext.js';
+import { redactPayloadParticipantBios } from './redactParticipantBios.js';
 
 // Module-scope cache is safe only because the sole consumer is `String.replace`,
 // which resets `lastIndex` before scanning; a `.test()`/`.exec()` loop on this
@@ -54,18 +55,32 @@ export function maskPayloadHeaderIdTags(payload: DiagnosticPayload): DiagnosticP
 
 /**
  * The single decision seam: a bot-owner viewer gets the payload byte-exact,
- * everyone else gets it with header id tags masked — including a personality
- * owner who is not the bot owner, since `canViewCharacter` gates something
- * different (character-internal redaction, not id-tag masking).
+ * everyone else gets it with header id tags masked and other participants'
+ * `<about>` persona descriptions redacted — including a personality owner who
+ * is not the bot owner, since `canViewCharacter` gates character-internal
+ * redaction rather than id-tag masking or participant bio redaction.
+ *
+ * When `viewerPersonaIds` is omitted or empty, participant bio redaction fails
+ * closed and redacts every `<participant>` `<about>` body for non-bot-owners.
  *
  * Reference-identity asymmetry (unverified by a test — a caller-discipline
  * invariant, not a pinned behaviour): the owner branch returns the SAME
  * payload reference, while the non-owner branch (here and in `payloadForUser`)
- * returns a fresh deep clone via `maskPayloadHeaderIdTags`. Callers must treat
- * the returned payload as read-only and must not rely on either identity.
+ * returns a fresh clone. Callers must treat the returned payload as read-only
+ * and must not rely on either identity.
  */
-export function payloadForViewer(payload: DiagnosticPayload, ctx: ViewContext): DiagnosticPayload {
-  return ctx.isBotOwner ? payload : maskPayloadHeaderIdTags(payload);
+export function payloadForViewer(
+  payload: DiagnosticPayload,
+  ctx: ViewContext,
+  viewerPersonaIds?: ReadonlySet<string>
+): DiagnosticPayload {
+  if (ctx.isBotOwner) {
+    return payload;
+  }
+  return redactPayloadParticipantBios(
+    maskPayloadHeaderIdTags(payload),
+    viewerPersonaIds ?? new Set()
+  );
 }
 
 /**

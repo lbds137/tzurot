@@ -15,6 +15,7 @@ import { ApiErrorCategory } from '@tzurot/common-types/constants/error';
 import type { GatewayResult, UserClient } from '@tzurot/clients';
 import { InspectCustomIds } from './customIds.js';
 import { DebugViewType } from './types.js';
+import { REDACTED_PARTICIPANT_BIO } from './redactParticipantBios.js';
 import type { DeferredCommandContext } from '../../utils/commandContext/types.js';
 
 vi.mock('@tzurot/common-types/utils/logger', async () => {
@@ -52,6 +53,7 @@ interface StubClient {
   getDiagnosticByMessage: ReturnType<typeof vi.fn>;
   getDiagnosticByResponse: ReturnType<typeof vi.fn>;
   getDiagnosticByRequestId: ReturnType<typeof vi.fn>;
+  listPersonas: ReturnType<typeof vi.fn>;
 }
 
 function createStubClient(): StubClient {
@@ -60,6 +62,7 @@ function createStubClient(): StubClient {
     getDiagnosticByMessage: vi.fn(),
     getDiagnosticByResponse: vi.fn(),
     getDiagnosticByRequestId: vi.fn(),
+    listPersonas: vi.fn().mockResolvedValue(ok({ personas: [] })),
   };
 }
 
@@ -723,5 +726,216 @@ describe('header id-tag masking at dispatch', () => {
 
     const value = extractErrorFieldValue(context);
     expect(value).toContain('deadbeef');
+  });
+});
+
+describe('participant bio redaction at dispatch', () => {
+  const ROSTER_XML = [
+    '<participants>',
+    '<participant id="persona-viewer" active="true">',
+    '<name>Viewer</name>',
+    '<about source="user_input">In Viewer\'s own words: Viewer own persona bio.</about>',
+    '</participant>',
+    '<participant id="persona-other">',
+    '<name>Alice</name>',
+    '<about source="user_input">In Alice\'s own words: Alice private persona bio.</about>',
+    '</participant>',
+    '<character_participant id="personality-kai">',
+    '<name>Kai</name>',
+    '<about source="generated_summary">Kai, a separate AI character in this conversation: Kai sibling summary.</about>',
+    '</character_participant>',
+    '</participants>',
+  ].join('\n');
+
+  function createRosterPayload(personalityOwnerDiscordId?: string): DiagnosticPayload {
+    const payload = createMockDiagnosticPayload();
+    if (personalityOwnerDiscordId !== undefined) {
+      payload.meta.personalityOwnerDiscordId = personalityOwnerDiscordId;
+    }
+    payload.assembledPrompt.messages = [
+      { role: 'system', content: `<persona>Character card.</persona>\n${ROSTER_XML}` },
+      { role: 'user', content: `${ROSTER_XML}\nHello there!` },
+    ];
+    return payload;
+  }
+
+  function createSelectInteraction(viewType: DebugViewType, userId: string) {
+    const interaction: Record<string, unknown> = {
+      customId: InspectCustomIds.selectMenu('test-req-123'),
+      values: [viewType],
+      user: { id: userId },
+      deferred: false,
+      replied: false,
+      editReply: vi.fn().mockResolvedValue(undefined),
+      reply: vi.fn().mockResolvedValue(undefined),
+      followUp: vi.fn().mockResolvedValue(undefined),
+    };
+    interaction.deferReply = vi.fn().mockImplementation(() => {
+      interaction.deferred = true;
+      return Promise.resolve(undefined);
+    });
+    return interaction as unknown as import('discord.js').StringSelectMenuInteraction;
+  }
+
+  function createButtonInteraction(viewType: DebugViewType, userId: string) {
+    return {
+      customId: InspectCustomIds.button('test-req-123', viewType),
+      user: { id: userId },
+      deferReply: vi.fn().mockResolvedValue(undefined),
+      deferUpdate: vi.fn().mockResolvedValue(undefined),
+      editReply: vi.fn().mockResolvedValue(undefined),
+      followUp: vi.fn().mockResolvedValue(undefined),
+    } as unknown as import('discord.js').ButtonInteraction;
+  }
+
+  function extractRenderedText(interaction: { editReply: ReturnType<typeof vi.fn> }): string {
+    const editArg = interaction.editReply.mock.calls[0][0] as {
+      content?: string;
+      files?: { attachment: Buffer | string }[];
+    };
+    if (editArg.files !== undefined && editArg.files.length > 0) {
+      return editArg.files[0].attachment.toString();
+    }
+    return editArg.content ?? '';
+  }
+
+  it.each([DebugViewType.FullJson, DebugViewType.CompactJson, DebugViewType.Messages])(
+    'redacts other participants and preserves viewer own bio in %s view for a non-bot-owner',
+    async viewType => {
+      stub.getDiagnosticByRequestId.mockResolvedValue(
+        createSuccessResponse('test-req-123', createRosterPayload('someone-else-999'))
+      );
+      stub.listPersonas.mockResolvedValue(ok({ personas: [{ id: 'persona-viewer' }] }));
+
+      const interaction = createSelectInteraction(viewType, 'regular-user-456');
+      await inspectCommand.handleSelectMenu!(interaction);
+
+      expect(stub.listPersonas).toHaveBeenCalledTimes(1);
+      const rendered = extractRenderedText(
+        interaction as unknown as { editReply: ReturnType<typeof vi.fn> }
+      );
+      expect(rendered).toContain('Viewer own persona bio.');
+      expect(rendered).not.toContain('Alice private persona bio.');
+      expect(rendered).toContain(REDACTED_PARTICIPANT_BIO);
+      expect(rendered).toContain('Kai sibling summary.');
+    }
+  );
+
+  it.each([
+    DebugViewType.FullJson,
+    DebugViewType.CompactJson,
+    DebugViewType.Messages,
+    DebugViewType.SystemPrompt,
+  ])(
+    'redacts other participants and preserves viewer own bio in %s view for a character owner who is not bot owner',
+    async viewType => {
+      stub.getDiagnosticByRequestId.mockResolvedValue(
+        createSuccessResponse('test-req-123', createRosterPayload('char-owner-789'))
+      );
+      stub.listPersonas.mockResolvedValue(ok({ personas: [{ id: 'persona-viewer' }] }));
+
+      const interaction = createSelectInteraction(viewType, 'char-owner-789');
+      await inspectCommand.handleSelectMenu!(interaction);
+
+      expect(stub.listPersonas).toHaveBeenCalledTimes(1);
+      const rendered = extractRenderedText(
+        interaction as unknown as { editReply: ReturnType<typeof vi.fn> }
+      );
+      expect(rendered).toContain('Viewer own persona bio.');
+      expect(rendered).not.toContain('Alice private persona bio.');
+      expect(rendered).toContain(REDACTED_PARTICIPANT_BIO);
+      expect(rendered).toContain('Kai sibling summary.');
+    }
+  );
+
+  it('redacts other participants on button dispatch for a non-bot-owner', async () => {
+    stub.getDiagnosticByRequestId.mockResolvedValue(
+      createSuccessResponse('test-req-123', createRosterPayload('char-owner-789'))
+    );
+    stub.listPersonas.mockResolvedValue(ok({ personas: [{ id: 'persona-viewer' }] }));
+
+    const interaction = createButtonInteraction(DebugViewType.FullJson, 'char-owner-789');
+    await inspectCommand.handleButton!(interaction);
+
+    expect(stub.listPersonas).toHaveBeenCalledTimes(1);
+    const rendered = extractRenderedText(
+      interaction as unknown as { editReply: ReturnType<typeof vi.fn> }
+    );
+    expect(rendered).toContain('Viewer own persona bio.');
+    expect(rendered).not.toContain('Alice private persona bio.');
+    expect(rendered).toContain(REDACTED_PARTICIPANT_BIO);
+    expect(rendered).toContain('Kai sibling summary.');
+  });
+
+  it('skips listPersonas and leaves bios unredacted for the bot owner (select menu)', async () => {
+    stub.getDiagnosticByRequestId.mockResolvedValue(
+      createSuccessResponse('test-req-123', createRosterPayload('someone-else-999'))
+    );
+
+    const interaction = createSelectInteraction(DebugViewType.SystemPrompt, 'owner-123');
+    await inspectCommand.handleSelectMenu!(interaction);
+
+    expect(stub.listPersonas).not.toHaveBeenCalled();
+    const rendered = extractRenderedText(
+      interaction as unknown as { editReply: ReturnType<typeof vi.fn> }
+    );
+    expect(rendered).toContain('Viewer own persona bio.');
+    expect(rendered).toContain('Alice private persona bio.');
+    expect(rendered).not.toContain(REDACTED_PARTICIPANT_BIO);
+  });
+
+  it('skips listPersonas and leaves bios unredacted for the bot owner (button)', async () => {
+    stub.getDiagnosticByRequestId.mockResolvedValue(
+      createSuccessResponse('test-req-123', createRosterPayload('someone-else-999'))
+    );
+
+    const interaction = createButtonInteraction(DebugViewType.FullJson, 'owner-123');
+    await inspectCommand.handleButton!(interaction);
+
+    expect(stub.listPersonas).not.toHaveBeenCalled();
+    const rendered = extractRenderedText(
+      interaction as unknown as { editReply: ReturnType<typeof vi.fn> }
+    );
+    expect(rendered).toContain('Viewer own persona bio.');
+    expect(rendered).toContain('Alice private persona bio.');
+    expect(rendered).not.toContain(REDACTED_PARTICIPANT_BIO);
+  });
+
+  it('fails closed when listPersonas returns a non-ok result without erroring', async () => {
+    stub.getDiagnosticByRequestId.mockResolvedValue(
+      createSuccessResponse('test-req-123', createRosterPayload('char-owner-789'))
+    );
+    stub.listPersonas.mockResolvedValue(makeErr(500));
+
+    const interaction = createSelectInteraction(DebugViewType.FullJson, 'char-owner-789');
+    await inspectCommand.handleSelectMenu!(interaction);
+
+    expect(stub.listPersonas).toHaveBeenCalledTimes(1);
+    const rendered = extractRenderedText(
+      interaction as unknown as { editReply: ReturnType<typeof vi.fn> }
+    );
+    expect(rendered).not.toContain('Viewer own persona bio.');
+    expect(rendered).not.toContain('Alice private persona bio.');
+    expect(rendered).toContain(REDACTED_PARTICIPANT_BIO);
+    expect(rendered).toContain('Kai sibling summary.');
+  });
+
+  it('fails closed when listPersonas rejects without erroring the view', async () => {
+    stub.getDiagnosticByRequestId.mockResolvedValue(
+      createSuccessResponse('test-req-123', createRosterPayload('char-owner-789'))
+    );
+    stub.listPersonas.mockRejectedValue(new Error('gateway unavailable'));
+
+    const interaction = createButtonInteraction(DebugViewType.FullJson, 'char-owner-789');
+    await inspectCommand.handleButton!(interaction);
+
+    expect(stub.listPersonas).toHaveBeenCalledTimes(1);
+    const rendered = extractRenderedText(
+      interaction as unknown as { editReply: ReturnType<typeof vi.fn> }
+    );
+    expect(rendered).not.toContain('Viewer own persona bio.');
+    expect(rendered).not.toContain('Alice private persona bio.');
+    expect(rendered).toContain(REDACTED_PARTICIPANT_BIO);
+    expect(rendered).toContain('Kai sibling summary.');
   });
 });
