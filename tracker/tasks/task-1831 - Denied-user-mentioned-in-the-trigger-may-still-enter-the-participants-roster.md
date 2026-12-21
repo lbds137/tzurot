@@ -1,0 +1,22 @@
+---
+id: TASK-1831
+title: Denied user mentioned in the trigger may still enter the participants roster
+status: To Do
+assignee: []
+created_date: '2026-12-21T11:27:27Z'
+labels:
+  - area:ai-worker
+  - size:M
+  - state:ready
+dependencies: []
+priority: medium
+ordinal: 1793000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Why: the denylist context filter (PR 3000 line) drops denied personas from stored history, live copies and quotes, but a denied user who is @-mentioned in the TRIGGER message may still reach <participants> with persona bio and guild info. Source: the PR 3000 round-1 worker read (unverified by the driver): jobContext.mentionedPersonas is merged into participants by mergeParticipants in the context step, with no denylist filter on the mention path, and MemoryRetriever applyStoredGuildInfo refills guild info from the persisted store, so filtering participantGuildInfo alone does not close it.
+What: trace mention resolution (contentRewriter.ts mentionedPersonas) to the participants merge; confirm by a PGLite real-chain test; then filter denied persona ids at the mention or participant layer using the DeniedHistoryScope ids.
+Acceptance: a trigger that @-mentions a BLOCK-denied user yields no participant entry (bio or guild info) for that persona, pinned by a test that goes red with the filter removed.
+<!-- SECTION:DESCRIPTION:END -->
