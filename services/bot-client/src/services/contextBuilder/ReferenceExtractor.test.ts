@@ -11,13 +11,17 @@ import { Collection } from 'discord.js';
 import type { ConversationMessage } from '@tzurot/common-types/types/conversationMessage';
 
 // Hoist mock so it's available before module loading
-const { mockExtractReferences } = vi.hoisted(() => ({
+const { mockExtractReferences, mockExtractorCtor } = vi.hoisted(() => ({
   mockExtractReferences: vi.fn(),
+  mockExtractorCtor: vi.fn(),
 }));
 
 vi.mock('../../handlers/MessageReferenceExtractor.js', () => {
   return {
     MessageReferenceExtractor: class {
+      constructor(options: unknown) {
+        mockExtractorCtor(options);
+      }
       extractReferencesWithReplacement = mockExtractReferences;
     },
   };
@@ -264,5 +268,20 @@ describe('extractReferencesAndMentions', () => {
 
     // The reference extractor should have been instantiated and called
     expect(mockExtractReferences).toHaveBeenCalled();
+  });
+
+  it('hands the block-denied predicate to the reference extractor', async () => {
+    const isBlockDenied = vi.fn(() => false);
+
+    await extractReferencesAndMentions({
+      mentionResolver: mockMentionResolver as unknown as MentionResolver,
+      message: createMockMessage(),
+      content: 'Hello',
+      history: [],
+      maxReferences: 50,
+      isBlockDenied,
+    });
+
+    expect(mockExtractorCtor).toHaveBeenCalledWith(expect.objectContaining({ isBlockDenied }));
   });
 });
