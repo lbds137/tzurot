@@ -7,6 +7,7 @@ import {
   payloadForViewer,
   payloadForUser,
 } from './maskHeaderIdTags.js';
+import { REDACTED_PARTICIPANT_BIO } from './redactParticipantBios.js';
 import type { ViewContext } from './viewContext.js';
 
 vi.mock('@tzurot/common-types/utils/ownerMiddleware', async () => {
@@ -211,6 +212,80 @@ describe('payloadForViewer', () => {
     const result = payloadForViewer(payload, ctx);
     const userMsg = result.assembledPrompt.messages.find(m => m.role === 'user');
     expect(userMsg?.content).not.toContain('abcd');
+  });
+
+  function createRosterPayload(): DiagnosticPayload {
+    const roster = [
+      '<participants>',
+      '<participant id="persona-viewer"><name>Viewer</name><about source="user_input">Viewer own bio</about></participant>',
+      '<participant id="persona-other"><name>Alice</name><about source="user_input">Alice private bio</about></participant>',
+      '<character_participant id="char-1"><name>Kai</name><about source="generated_summary">Kai sibling description</about></character_participant>',
+      '</participants>',
+    ].join('\n');
+
+    return createMockPayload({
+      assembledPrompt: {
+        messages: [
+          { role: 'system', content: `<persona>You are helpful.</persona>\n${roster}` },
+          { role: 'user', content: `[Vlad (id:abcd) — 12:00]\n${roster}` },
+        ],
+        totalTokenEstimate: 100,
+      },
+    });
+  }
+
+  it('redacts other participant bios and preserves viewer own bio for a regular viewer', () => {
+    const payload = createRosterPayload();
+    const ctx: ViewContext = { canViewCharacter: false, isBotOwner: false };
+    const result = payloadForViewer(payload, ctx, new Set(['persona-viewer']));
+
+    for (const msg of result.assembledPrompt.messages) {
+      expect(msg.content).toContain('Viewer own bio');
+      expect(msg.content).not.toContain('Alice private bio');
+      expect(msg.content).toContain(REDACTED_PARTICIPANT_BIO);
+      expect(msg.content).toContain('Kai sibling description');
+    }
+    expect(result.assembledPrompt.messages[1].content).not.toContain('abcd');
+    expect(result.assembledPrompt.messages[1].content).toContain('(id:····)');
+  });
+
+  it('redacts other participant bios for a character owner who is not the bot owner', () => {
+    const payload = createRosterPayload();
+    const ctx: ViewContext = { canViewCharacter: true, isBotOwner: false };
+    const result = payloadForViewer(payload, ctx, new Set(['persona-viewer']));
+
+    for (const msg of result.assembledPrompt.messages) {
+      expect(msg.content).toContain('Viewer own bio');
+      expect(msg.content).not.toContain('Alice private bio');
+      expect(msg.content).toContain(REDACTED_PARTICIPANT_BIO);
+      expect(msg.content).toContain('Kai sibling description');
+    }
+  });
+
+  it('fails closed and redacts all participant bios when viewerPersonaIds is omitted', () => {
+    const payload = createRosterPayload();
+    const ctx: ViewContext = { canViewCharacter: true, isBotOwner: false };
+    const result = payloadForViewer(payload, ctx);
+
+    for (const msg of result.assembledPrompt.messages) {
+      expect(msg.content).not.toContain('Viewer own bio');
+      expect(msg.content).not.toContain('Alice private bio');
+      expect(msg.content).toContain(REDACTED_PARTICIPANT_BIO);
+      expect(msg.content).toContain('Kai sibling description');
+    }
+  });
+
+  it('leaves all participant bios untouched for a bot owner', () => {
+    const payload = createRosterPayload();
+    const ctx: ViewContext = { canViewCharacter: true, isBotOwner: true };
+    const result = payloadForViewer(payload, ctx, new Set());
+
+    expect(result).toBe(payload);
+    for (const msg of result.assembledPrompt.messages) {
+      expect(msg.content).toContain('Viewer own bio');
+      expect(msg.content).toContain('Alice private bio');
+      expect(msg.content).toContain('Kai sibling description');
+    }
   });
 });
 
