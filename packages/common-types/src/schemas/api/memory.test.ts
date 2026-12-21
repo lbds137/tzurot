@@ -349,6 +349,7 @@ describe('Memory API Input Schema Tests', () => {
         oldestMemory: '2025-01-01T00:00:00Z',
         newestMemory: '2026-01-01T00:00:00Z',
         freshModeEnabled: false,
+        personas: [],
       });
       expect(result.success).toBe(true);
     });
@@ -363,8 +364,35 @@ describe('Memory API Input Schema Tests', () => {
         oldestMemory: null,
         newestMemory: null,
         freshModeEnabled: false,
+        personas: [],
       });
       expect(result.success).toBe(true);
+    });
+
+    it('requires personas and validates its entries', () => {
+      const base = {
+        personalityId: 'p1',
+        personalityName: 'Test',
+        personaId: 'persona-1',
+        totalCount: 3,
+        lockedCount: 1,
+        oldestMemory: null,
+        newestMemory: null,
+        freshModeEnabled: false,
+      };
+      expect(MemoryStatsResponseSchema.safeParse(base).success).toBe(false);
+      expect(
+        MemoryStatsResponseSchema.safeParse({
+          ...base,
+          personas: [{ personaId: 'persona-1', name: 'One', totalCount: 3, lockedCount: 1 }],
+        }).success
+      ).toBe(true);
+      expect(
+        MemoryStatsResponseSchema.safeParse({
+          ...base,
+          personas: [{ personaId: 'persona-1', name: 'One', totalCount: '3', lockedCount: 1 }],
+        }).success
+      ).toBe(false);
     });
 
     it('rejects non-number totalCount', () => {
@@ -377,6 +405,7 @@ describe('Memory API Input Schema Tests', () => {
         oldestMemory: null,
         newestMemory: null,
         freshModeEnabled: false,
+        personas: [],
       });
       expect(result.success).toBe(false);
     });

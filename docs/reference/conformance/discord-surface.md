@@ -586,14 +586,16 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/memory/memoriesBatchConfirm.ts | replied | 1 |
 | services/bot-client/src/commands/memory/memoriesBatchConfirm.ts | text | 1 |
 | services/bot-client/src/commands/memory/memoriesBatchConfirm.ts | user | 1 |
-| services/bot-client/src/commands/memory/purge.ts | customId | 7 |
-| services/bot-client/src/commands/memory/purge.ts | embeds | 1 |
-| services/bot-client/src/commands/memory/purge.ts | escapeMarkdown | 4 |
-| services/bot-client/src/commands/memory/purge.ts | footer | 1 |
-| services/bot-client/src/commands/memory/purge.ts | id | 2 |
-| services/bot-client/src/commands/memory/purge.ts | message | 1 |
-| services/bot-client/src/commands/memory/purge.ts | text | 1 |
-| services/bot-client/src/commands/memory/purge.ts | user | 1 |
+| services/bot-client/src/commands/memory/purge.ts | customId | 10 |
+| services/bot-client/src/commands/memory/purge.ts | embeds | 3 |
+| services/bot-client/src/commands/memory/purge.ts | escapeMarkdown | 7 |
+| services/bot-client/src/commands/memory/purge.ts | footer | 3 |
+| services/bot-client/src/commands/memory/purge.ts | id | 6 |
+| services/bot-client/src/commands/memory/purge.ts | interactionMetadata | 1 |
+| services/bot-client/src/commands/memory/purge.ts | message | 4 |
+| services/bot-client/src/commands/memory/purge.ts | text | 3 |
+| services/bot-client/src/commands/memory/purge.ts | user | 5 |
+| services/bot-client/src/commands/memory/purge.ts | values | 1 |
 | services/bot-client/src/commands/memory/resolveHelpers.ts | escapeMarkdown | 1 |
 | services/bot-client/src/commands/memory/search.ts | channelId | 1 |
 | services/bot-client/src/commands/memory/search.ts | customId | 1 |
@@ -2600,6 +2602,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/memory/interactionHandlers.ts | followUp | 2 |
 | services/bot-client/src/commands/memory/memoriesBatch.ts | editReply | 2 |
 | services/bot-client/src/commands/memory/memoriesBatchConfirm.ts | editReply | 1 |
+| services/bot-client/src/commands/memory/purge.ts | editReply | 2 |
 | services/bot-client/src/commands/memory/search.ts | editReply | 2 |
 | services/bot-client/src/commands/memory/search.ts | followUp | 2 |
 | services/bot-client/src/commands/models/browse.ts | editReply | 1 |
@@ -3043,6 +3046,9 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/memory/memoriesBatch.ts | components | 2 |
 | services/bot-client/src/commands/memory/memoriesBatch.ts | embeds | 2 |
 | services/bot-client/src/commands/memory/memoriesBatchConfirm.ts | components | 1 |
+| services/bot-client/src/commands/memory/purge.ts | components | 1 |
+| services/bot-client/src/commands/memory/purge.ts | content | 2 |
+| services/bot-client/src/commands/memory/purge.ts | embeds | 1 |
 | services/bot-client/src/commands/memory/search.ts | components | 2 |
 | services/bot-client/src/commands/memory/search.ts | content | 2 |
 | services/bot-client/src/commands/memory/search.ts | embeds | 2 |
@@ -3215,6 +3221,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/memory/batchDelete.ts | componentType | 1 |
 | services/bot-client/src/commands/memory/batchDelete.ts | filter | 1 |
 | services/bot-client/src/commands/memory/batchDelete.ts | time | 1 |
+| services/bot-client/src/commands/memory/purge.ts | * | 1 |
 | services/bot-client/src/commands/settings/defaults/edit.ts | maskedLink | 1 |
 | services/bot-client/src/handlers/CommandHandler.ts | Collection | 2 |
 | services/bot-client/src/handlers/MessageReferenceExtractor.ts | force | 1 |
@@ -3280,4 +3287,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3210 entries across 7388 sites.
+Total: 3217 entries across 7420 sites.

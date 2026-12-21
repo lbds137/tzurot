@@ -81,6 +81,7 @@ const mockPrisma = {
     count: vi.fn(),
     findFirst: vi.fn(),
     findMany: vi.fn(),
+    groupBy: vi.fn(),
   },
   $queryRaw: vi.fn(),
   // semantic search runs through queryRawWithExactVectorSearch (set_config + query in one batch)
@@ -147,6 +148,7 @@ describe('/user/memory routes', () => {
     mockPrisma.memory.count.mockResolvedValue(0);
     mockPrisma.memory.findFirst.mockResolvedValue(null);
     mockPrisma.memory.findMany.mockResolvedValue([]);
+    mockPrisma.memory.groupBy.mockResolvedValue([]);
   });
 
   // Route wiring (paths, middleware, registration order) is owned by the
@@ -235,6 +237,7 @@ describe('/user/memory routes', () => {
           oldestMemory: null,
           newestMemory: null,
           freshModeEnabled: false,
+          personas: [],
         })
       );
     });
@@ -296,6 +299,72 @@ describe('/user/memory routes', () => {
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({ personaId: TEST_PERSONA_ID, totalCount: 3 })
       );
+    });
+
+    it('returns per-persona counts (locked split across personas), sorted by name then id', async () => {
+      const PERSONA_B = '00000000-0000-0000-0000-0000000000b2';
+      const PERSONA_C = '00000000-0000-0000-0000-0000000000c3';
+      mockPrisma.persona.findMany
+        .mockResolvedValueOnce([{ id: PERSONA_C }, { id: PERSONA_B }, { id: TEST_PERSONA_ID }])
+        .mockResolvedValueOnce([
+          { id: PERSONA_C, name: 'Zed' },
+          { id: PERSONA_B, name: 'Alpha' },
+          { id: TEST_PERSONA_ID, name: 'Alpha' },
+        ]);
+      mockPrisma.memory.groupBy.mockImplementation((args: { where: { isLocked?: boolean } }) =>
+        Promise.resolve(
+          args.where.isLocked === true
+            ? [
+                { personaId: PERSONA_B, _count: { _all: 1 } },
+                { personaId: PERSONA_C, _count: { _all: 2 } },
+              ]
+            : [
+                { personaId: PERSONA_C, _count: { _all: 4 } },
+                { personaId: PERSONA_B, _count: { _all: 3 } },
+                { personaId: TEST_PERSONA_ID, _count: { _all: 2 } },
+                { personaId: null, _count: { _all: 9 } },
+              ]
+        )
+      );
+
+      const handler = handleGetStats({
+        ...stubRouteResolvers(),
+        prisma: mockPrisma as unknown as PrismaClient,
+      });
+      const { req, res } = createMockReqRes({}, { personalityId: TEST_PERSONALITY_ID });
+
+      await handler(req, res, vi.fn());
+
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          personas: [
+            { personaId: TEST_PERSONA_ID, name: 'Alpha', totalCount: 2, lockedCount: 0 },
+            { personaId: PERSONA_B, name: 'Alpha', totalCount: 3, lockedCount: 1 },
+            { personaId: PERSONA_C, name: 'Zed', totalCount: 4, lockedCount: 2 },
+          ],
+        })
+      );
+      expect(mockPrisma.memory.groupBy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          by: ['personaId'],
+          where: expect.objectContaining({
+            personalityId: TEST_PERSONALITY_ID,
+            visibility: 'normal',
+          }),
+        })
+      );
+    });
+
+    it('returns an empty personas array when no owned persona has memories', async () => {
+      const handler = handleGetStats({
+        ...stubRouteResolvers(),
+        prisma: mockPrisma as unknown as PrismaClient,
+      });
+      const { req, res } = createMockReqRes({}, { personalityId: TEST_PERSONALITY_ID });
+
+      await handler(req, res, vi.fn());
+
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ personas: [] }));
     });
 
     it('should return freshModeEnabled true when a fresh session is active', async () => {

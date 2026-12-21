@@ -14,7 +14,12 @@
  * embed's footer.
  */
 
-import { escapeMarkdown, type ButtonInteraction, type ModalSubmitInteraction } from 'discord.js';
+import {
+  escapeMarkdown,
+  type ButtonInteraction,
+  type ModalSubmitInteraction,
+  type StringSelectMenuInteraction,
+} from 'discord.js';
 import { memoryPurgeOptions } from '@tzurot/common-types/generated/commandOptions';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { type UserClient } from '@tzurot/clients';
@@ -36,14 +41,22 @@ import { DestructiveCustomIds } from '../../utils/customIds.js';
 import { CATALOG } from '../../ux/catalog/catalog.js';
 import { classifyGatewayFailure } from '../../ux/catalog/classify.js';
 import { renderSpec } from '../../ux/render/render.js';
+import { ackUpdate } from '../../ux/render/reply.js';
+import {
+  SCOPE_ALL,
+  SCOPE_MALFORMED,
+  buildPurgeFooter,
+  buildPurgePersonaPickerRow,
+  parsePurgePersonaSelectId,
+  readNameFromFooter,
+  readScopeFromFooter,
+  type PurgeScope,
+} from './purgePersonaPicker.js';
 
 const logger = createLogger('memory-purge');
 
 /** Destructive-customId operation segment for /memory purge. */
 export const MEMORY_PURGE_OPERATION = 'purge';
-
-/** Footer marker that encodes the character display name on the warning embed. */
-const FOOTER_PREFIX = 'Character: ';
 
 /**
  * Build the confirmation phrase the user must type. The GATEWAY validates
@@ -63,16 +76,60 @@ function purgeModalDisplay(personalityName: string): DestructiveModalDisplay {
 function readPersonalityNameFromMessage(
   interaction: ButtonInteraction | ModalSubmitInteraction
 ): string | null {
-  const footerText = interaction.message?.embeds[0]?.footer?.text;
-  if (footerText?.startsWith(FOOTER_PREFIX) !== true) {
-    return null;
+  return readNameFromFooter(interaction.message?.embeds[0]?.footer?.text);
+}
+
+/** What the warning embed describes: counts plus where they came from. */
+interface PurgeWarningParams {
+  personalityId: string;
+  personalityName: string;
+  totalCount: number;
+  lockedCount: number;
+  /** Persona the counts are scoped to; undefined = every persona the user owns. */
+  persona?: { name: string };
+  /** Footer scope; null writes no Scope segment (single-persona path). */
+  footerScope: PurgeScope | null;
+  /** True when the user chose "all" out of several personas. */
+  allOfMany: boolean;
+}
+
+/** Build the destructive warning (embed + buttons) for a purge scope. */
+function buildPurgeWarning(params: PurgeWarningParams): ReturnType<typeof buildDestructiveWarning> {
+  const { personalityName, totalCount, lockedCount, persona } = params;
+  const deletableCount = totalCount - lockedCount;
+  const character = `**${escapeMarkdown(personalityName)}**`;
+  let scopeText = '';
+  if (persona !== undefined) {
+    scopeText = ` from persona **${escapeMarkdown(persona.name)}**`;
+  } else if (params.allOfMany) {
+    scopeText = ' from **all your personas**';
   }
-  return footerText.slice(FOOTER_PREFIX.length);
+
+  let description = `You are about to **permanently delete ALL ${deletableCount} memories** for ${character}${scopeText}.`;
+  if (lockedCount > 0) {
+    description += `\n\n**${lockedCount}** locked (core) memories will be preserved.`;
+  }
+  description += '\n\n**This action cannot be undone.**';
+  description += '\n\nTo confirm, you will need to type:';
+  description += `\n\`${getConfirmationPhrase(personalityName)}\``;
+
+  return buildDestructiveWarning({
+    source: 'memory',
+    operation: MEMORY_PURGE_OPERATION,
+    entityId: params.personalityId,
+    warningTitle: 'DANGER: Purge All Memories',
+    warningDescription: description,
+    footerText: buildPurgeFooter(personalityName, params.footerScope),
+    buttonLabel: 'I Understand - Proceed',
+    ...purgeModalDisplay(personalityName),
+  });
 }
 
 /**
  * Handle /memory purge — show warning + confirmation buttons, then return.
  * Button + modal handling continues via handlePurgeButton / handlePurgeModal.
+ * A caller who owns several personas with memories for the character picks
+ * the scope first (handlePurgePersonaSelect continues from there).
  */
 export async function handlePurge(context: DeferredCommandContext): Promise<void> {
   const userId = context.user.id;
@@ -112,29 +169,34 @@ export async function handlePurge(context: DeferredCommandContext): Promise<void
       return;
     }
 
-    const confirmPhrase = getConfirmationPhrase(stats.personalityName);
-    const deletableCount = stats.totalCount - stats.lockedCount;
-
-    let description = `You are about to **permanently delete ALL ${deletableCount} memories** for **${escapeMarkdown(stats.personalityName)}**.`;
-    if (stats.lockedCount > 0) {
-      description += `\n\n**${stats.lockedCount}** locked (core) memories will be preserved.`;
+    if (stats.personas.length >= 2) {
+      await context.editReply({
+        content: renderSpec(
+          CATALOG.info.note(
+            `**${escapeMarkdown(stats.personalityName)}** has memories under ${stats.personas.length} of your personas. Which should be purged?`
+          )
+        ),
+        components: [
+          buildPurgePersonaPickerRow({
+            personalityId,
+            personas: stats.personas,
+            totalCount: stats.totalCount,
+          }),
+        ],
+      });
+      return;
     }
-    description += '\n\n**This action cannot be undone.**';
-    description += '\n\nTo confirm, you will need to type:';
-    description += `\n\`${confirmPhrase}\``;
 
-    const warning = buildDestructiveWarning({
-      source: 'memory',
-      operation: MEMORY_PURGE_OPERATION,
-      entityId: personalityId,
-      warningTitle: 'DANGER: Purge All Memories',
-      warningDescription: description,
-      footerText: `${FOOTER_PREFIX}${stats.personalityName}`,
-      buttonLabel: 'I Understand - Proceed',
-      ...purgeModalDisplay(stats.personalityName),
-    });
-
-    await context.editReply(warning);
+    await context.editReply(
+      buildPurgeWarning({
+        personalityId,
+        personalityName: stats.personalityName,
+        totalCount: stats.totalCount,
+        lockedCount: stats.lockedCount,
+        footerScope: null,
+        allOfMany: false,
+      })
+    );
   } catch (error) {
     logger.error({ err: error, userId }, 'Unexpected error');
     await context.editReply({
@@ -144,6 +206,86 @@ export async function handlePurge(context: DeferredCommandContext): Promise<void
         classifyGatewayFailure(error, 'memories', { operation: 'read' })
       ),
     });
+  }
+}
+
+/** Replace the picker message with a plain notice (no components). */
+async function replacePickerWithNotice(
+  interaction: StringSelectMenuInteraction,
+  content: string
+): Promise<void> {
+  await interaction.editReply({ content, embeds: [], components: [] });
+}
+
+/**
+ * Handle the persona picker select (memory::purge-persona::<personalityId>).
+ * Stats are re-fetched after the ack — the picker may be stale — and the
+ * message is edited into the scoped destructive warning.
+ */
+export async function handlePurgePersonaSelect(
+  interaction: StringSelectMenuInteraction
+): Promise<void> {
+  const parsed = parsePurgePersonaSelectId(interaction.customId);
+  const choice = interaction.values[0];
+  if (parsed === null || choice === undefined) {
+    await replyValidationError(interaction, 'Malformed persona choice.');
+    return;
+  }
+  const invokerId = interaction.message.interactionMetadata?.user.id;
+  if (invokerId !== undefined && invokerId !== interaction.user.id) {
+    await replyValidationError(interaction, 'Only the person who ran this command can choose.');
+    return;
+  }
+
+  await ackUpdate(interaction);
+
+  const { userClient } = clientsFor(interaction);
+  try {
+    const statsResult = await userClient.getStats({ personalityId: parsed.personalityId });
+    if (!statsResult.ok) {
+      logger.warn(
+        { userId: interaction.user.id, status: statsResult.status },
+        'Purge re-stats failed'
+      );
+      await replacePickerWithNotice(
+        interaction,
+        renderSpec(classifyGatewayFailure(statsResult, 'memory stats', { operation: 'read' }))
+      );
+      return;
+    }
+
+    const stats = statsResult.data;
+    const isAll = choice === SCOPE_ALL;
+    const persona = isAll ? undefined : stats.personas.find(p => p.personaId === choice);
+    const totalCount = isAll ? stats.totalCount : (persona?.totalCount ?? 0);
+    if (totalCount === 0) {
+      await replacePickerWithNotice(
+        interaction,
+        isAll
+          ? `No memories found for **${escapeMarkdown(stats.personalityName)}**.`
+          : 'That persona has no memories left.'
+      );
+      return;
+    }
+
+    await interaction.editReply({
+      content: null,
+      ...buildPurgeWarning({
+        personalityId: parsed.personalityId,
+        personalityName: stats.personalityName,
+        totalCount,
+        lockedCount: isAll ? stats.lockedCount : (persona?.lockedCount ?? 0),
+        persona,
+        footerScope: choice,
+        allOfMany: isAll,
+      }),
+    });
+  } catch (error) {
+    logger.error({ err: error, userId: interaction.user.id }, 'Unexpected error in persona select');
+    await replacePickerWithNotice(
+      interaction,
+      renderSpec(classifyGatewayFailure(error, 'memories', { operation: 'read' }))
+    );
   }
 }
 
@@ -186,6 +328,15 @@ export async function handlePurgeButton(interaction: ButtonInteraction): Promise
     return;
   }
 
+  if (readScopeFromFooter(interaction.message?.embeds[0]?.footer?.text) === SCOPE_MALFORMED) {
+    logger.warn({ customId: interaction.customId }, 'Purge proceed button has malformed scope');
+    await replyValidationError(
+      interaction,
+      'This confirmation prompt has an unreadable scope. Please run `/memory purge` again.'
+    );
+    return;
+  }
+
   await handleDestructiveConfirmButton(interaction, purgeModalDisplay(personalityName));
 }
 
@@ -195,15 +346,20 @@ export async function handlePurgeButton(interaction: ButtonInteraction): Promise
  * call sees only the token — `personalityId` lives server-side under the
  * token key, eliminating phrase-vs-personality drift across the round trip.
  */
-async function executePurgeHandshake(
-  userClient: UserClient,
-  userId: string,
-  personalityId: string,
-  enteredPhrase: string
-): Promise<DestructiveOperationResult> {
+async function executePurgeHandshake(opts: {
+  userClient: UserClient;
+  userId: string;
+  personalityId: string;
+  enteredPhrase: string;
+  scope: PurgeScope;
+}): Promise<DestructiveOperationResult> {
+  const { userClient, userId, personalityId, enteredPhrase, scope } = opts;
+  // A persona id binds the token to that persona; "all" sends no personaId.
+  const personaId = scope === SCOPE_ALL ? undefined : scope;
   const tokenResult = await userClient.issuePurgeToken({
     personalityId,
     confirmationPhrase: enteredPhrase,
+    ...(personaId === undefined ? {} : { personaId }),
   });
 
   if (!tokenResult.ok) {
@@ -227,7 +383,8 @@ async function executePurgeHandshake(
   }
 
   const result = purgeResult.data;
-  let successDescription = `Purged **${result.deletedCount}** memories for **${escapeMarkdown(result.personalityName)}**.`;
+  const scopeText = personaId === undefined ? '' : ' from the selected persona';
+  let successDescription = `Purged **${result.deletedCount}** memories for **${escapeMarkdown(result.personalityName)}**${scopeText}.`;
   if (result.lockedPreserved > 0) {
     successDescription += `\n\n**${result.lockedPreserved}** locked (core) memories were preserved.`;
   }
@@ -236,6 +393,7 @@ async function executePurgeHandshake(
     {
       userId,
       personalityId,
+      scoped: personaId !== undefined,
       deletedCount: result.deletedCount,
       lockedPreserved: result.lockedPreserved,
     },
@@ -271,6 +429,16 @@ export async function handlePurgeModal(interaction: ModalSubmitInteraction): Pro
     return;
   }
 
+  const scope = readScopeFromFooter(interaction.message?.embeds[0]?.footer?.text);
+  if (scope === SCOPE_MALFORMED) {
+    logger.warn({ customId: interaction.customId }, 'Purge modal has malformed scope');
+    await replyValidationError(
+      interaction,
+      'Confirmation scope is unreadable. Please run `/memory purge` again.'
+    );
+    return;
+  }
+
   const expectedPhrase = getConfirmationPhrase(personalityName);
   const { userClient } = clientsFor(interaction);
 
@@ -278,7 +446,13 @@ export async function handlePurgeModal(interaction: ModalSubmitInteraction): Pro
     interaction,
     expectedPhrase,
     enteredPhrase =>
-      executePurgeHandshake(userClient, interaction.user.id, personalityId, enteredPhrase),
+      executePurgeHandshake({
+        userClient,
+        userId: interaction.user.id,
+        personalityId,
+        enteredPhrase,
+        scope,
+      }),
     {
       progressContent: 'Purging memories…',
       appliedNotice: {
