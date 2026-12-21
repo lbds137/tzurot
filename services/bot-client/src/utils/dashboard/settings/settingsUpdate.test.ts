@@ -3,13 +3,14 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import type { ButtonInteraction } from 'discord.js';
+import { MessageFlags, type ButtonInteraction } from 'discord.js';
 import { mapSettingToApiUpdate, buildClearBody, handleSetButton } from './settingsUpdate.js';
 import { ALL_SETTINGS, EXTENDED_CONTEXT_SETTINGS } from './settingsConfig.js';
 import {
   type SettingsDashboardConfig,
   type SettingsDashboardSession,
   DashboardView,
+  SettingType,
 } from './types.js';
 
 vi.mock('./SettingsSessionStorage.js', () => ({
@@ -277,5 +278,87 @@ describe('handleSetButton', () => {
       expect.objectContaining({ content: expect.stringContaining('API down') })
     );
     expect(interaction.editReply).not.toHaveBeenCalled();
+  });
+
+  it('rejects :true on a disableOnly setting ephemerally without calling updateHandler', async () => {
+    const disableOnlyConfig: SettingsDashboardConfig = {
+      ...config,
+      settings: [
+        {
+          id: 'crossChannelHistoryEnabled',
+          label: 'Cross-Channel History',
+          emoji: '🔀',
+          description: 'Cross-channel history',
+          type: SettingType.TRI_STATE,
+          disableOnly: true,
+        },
+      ],
+    };
+    const interaction = makeInteraction();
+    const updateHandler = vi.fn();
+
+    await handleSetButton(
+      interaction,
+      disableOnlyConfig,
+      makeSession(),
+      'crossChannelHistoryEnabled:true',
+      updateHandler
+    );
+
+    expect(updateHandler).not.toHaveBeenCalled();
+    expect(interaction.followUp).toHaveBeenCalledWith({
+      content:
+        'Only individual users can enable this setting — at this tier you can only disable it or leave it on Auto.',
+      flags: MessageFlags.Ephemeral,
+    });
+    expect(interaction.editReply).not.toHaveBeenCalled();
+  });
+
+  it('allows :false and :auto on a disableOnly setting', async () => {
+    const disableOnlyConfig: SettingsDashboardConfig = {
+      ...config,
+      settings: [
+        {
+          id: 'crossChannelHistoryEnabled',
+          label: 'Cross-Channel History',
+          emoji: '🔀',
+          description: 'Cross-channel history',
+          type: SettingType.TRI_STATE,
+          disableOnly: true,
+        },
+      ],
+    };
+
+    const falseInteraction = makeInteraction();
+    const falseHandler = vi.fn().mockResolvedValue({ success: true });
+    await handleSetButton(
+      falseInteraction,
+      disableOnlyConfig,
+      makeSession(),
+      'crossChannelHistoryEnabled:false',
+      falseHandler
+    );
+    expect(falseHandler).toHaveBeenCalledWith(
+      falseInteraction,
+      expect.objectContaining({ entityId: 'entity-1' }),
+      'crossChannelHistoryEnabled',
+      false
+    );
+
+    const autoInteraction = makeInteraction();
+    const autoHandler = vi.fn().mockResolvedValue({ success: true });
+    await handleSetButton(
+      autoInteraction,
+      disableOnlyConfig,
+      makeSession(),
+      'crossChannelHistoryEnabled:auto',
+      autoHandler
+    );
+    expect(autoHandler).toHaveBeenCalledWith(
+      autoInteraction,
+      expect.objectContaining({ entityId: 'entity-1' }),
+      'crossChannelHistoryEnabled',
+      null
+    );
   });
 });

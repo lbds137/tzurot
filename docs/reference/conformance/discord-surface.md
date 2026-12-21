@@ -2498,7 +2498,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/dashboard/settings/SettingsDashboardHandler.ts | MessageFlags.Ephemeral | 4 |
 | services/bot-client/src/utils/dashboard/settings/settingsModalSubmit.ts | MessageFlags.Ephemeral | 4 |
 | services/bot-client/src/utils/dashboard/settings/settingsResetFlow.ts | MessageFlags.Ephemeral | 1 |
-| services/bot-client/src/utils/dashboard/settings/settingsUpdate.ts | MessageFlags.Ephemeral | 4 |
+| services/bot-client/src/utils/dashboard/settings/settingsUpdate.ts | MessageFlags.Ephemeral | 5 |
 | services/bot-client/src/utils/dashboard/truncationGate/entityEditFlow.ts | MessageFlags.Ephemeral | 2 |
 | services/bot-client/src/utils/maintenanceResponses.ts | MessageFlags.Ephemeral | 1 |
 | services/bot-client/src/utils/modal/retry.ts | MessageFlags.Ephemeral | 1 |
@@ -2698,7 +2698,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/dashboard/settings/settingsResetFlow.ts | editReply | 2 |
 | services/bot-client/src/utils/dashboard/settings/settingsResetFlow.ts | followUp | 1 |
 | services/bot-client/src/utils/dashboard/settings/settingsUpdate.ts | editReply | 2 |
-| services/bot-client/src/utils/dashboard/settings/settingsUpdate.ts | followUp | 4 |
+| services/bot-client/src/utils/dashboard/settings/settingsUpdate.ts | followUp | 5 |
 | services/bot-client/src/utils/dashboard/sharedBackButtonHandler.ts | editReply | 1 |
 | services/bot-client/src/utils/dashboard/showModalWithTimeoutCatch.ts | showModal | 1 |
 | services/bot-client/src/utils/dashboard/terminalScreen.ts | editReply | 2 |
@@ -3161,9 +3161,9 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/dashboard/settings/settingsResetFlow.ts | embeds | 2 |
 | services/bot-client/src/utils/dashboard/settings/settingsResetFlow.ts | flags | 1 |
 | services/bot-client/src/utils/dashboard/settings/settingsUpdate.ts | components | 2 |
-| services/bot-client/src/utils/dashboard/settings/settingsUpdate.ts | content | 4 |
+| services/bot-client/src/utils/dashboard/settings/settingsUpdate.ts | content | 5 |
 | services/bot-client/src/utils/dashboard/settings/settingsUpdate.ts | embeds | 2 |
-| services/bot-client/src/utils/dashboard/settings/settingsUpdate.ts | flags | 4 |
+| services/bot-client/src/utils/dashboard/settings/settingsUpdate.ts | flags | 5 |
 | services/bot-client/src/utils/dashboard/terminalScreen.ts | components | 2 |
 | services/bot-client/src/utils/dashboard/terminalScreen.ts | content | 2 |
 | services/bot-client/src/utils/dashboard/terminalScreen.ts | embeds | 2 |
@@ -3280,4 +3280,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3210 entries across 7380 sites.
+Total: 3210 entries across 7384 sites.

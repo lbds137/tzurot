@@ -799,3 +799,131 @@ describe('stored null as explicit OFF (terminal)', () => {
     expect(result.sources.maxAge).toBe('user-default');
   });
 });
+
+describe('opt-in sharing tier scoping', () => {
+  it('ignores true on opt-in sharing fields at personality tier (stays hardcoded false)', async () => {
+    const mockPrisma = createMockPrisma();
+    mockPrisma.personality.findUnique.mockResolvedValue({
+      configDefaults: {
+        crossChannelHistoryEnabled: true,
+        shareLtmAcrossPersonalities: true,
+      },
+    });
+
+    const resolver = new ConfigCascadeResolver(mockPrisma as never, { enableCleanup: false });
+    const result = await resolver.resolveOverrides('user-1', 'personality-1');
+
+    expect(result.crossChannelHistoryEnabled).toBe(false);
+    expect(result.sources.crossChannelHistoryEnabled).toBe('hardcoded');
+    expect(result.parentValues.crossChannelHistoryEnabled).toBe(false);
+    expect(result.shareLtmAcrossPersonalities).toBe(false);
+    expect(result.sources.shareLtmAcrossPersonalities).toBe('hardcoded');
+    expect(result.parentValues.shareLtmAcrossPersonalities).toBe(false);
+  });
+
+  it('ignores true on opt-in sharing fields at channel tier and does not override personality false', async () => {
+    const mockPrisma = createMockPrisma();
+    mockPrisma.personality.findUnique.mockResolvedValue({
+      configDefaults: {
+        crossChannelHistoryEnabled: false,
+      },
+    });
+    mockPrisma.channelSettings.findUnique.mockResolvedValue({
+      configOverrides: {
+        crossChannelHistoryEnabled: true,
+        shareLtmAcrossPersonalities: true,
+      },
+    });
+
+    const resolver = new ConfigCascadeResolver(mockPrisma as never, { enableCleanup: false });
+    const result = await resolver.resolveOverrides('user-1', 'personality-1', 'channel-1');
+
+    expect(result.crossChannelHistoryEnabled).toBe(false);
+    expect(result.sources.crossChannelHistoryEnabled).toBe('personality');
+    expect(result.parentValues.crossChannelHistoryEnabled).toBe(false);
+    expect(result.shareLtmAcrossPersonalities).toBe(false);
+    expect(result.sources.shareLtmAcrossPersonalities).toBe('hardcoded');
+    expect(result.parentValues.shareLtmAcrossPersonalities).toBe(false);
+  });
+
+  it('allows personality and channel tiers to explicitly disable an admin true default', async () => {
+    const mockPrisma = createMockPrisma();
+    mockPrisma.adminSettings.findUnique.mockResolvedValue({
+      configDefaults: {
+        crossChannelHistoryEnabled: true,
+        shareLtmAcrossPersonalities: true,
+      },
+    });
+    mockPrisma.personality.findUnique.mockResolvedValue({
+      configDefaults: { crossChannelHistoryEnabled: false },
+    });
+    mockPrisma.channelSettings.findUnique.mockResolvedValue({
+      configOverrides: { shareLtmAcrossPersonalities: false },
+    });
+
+    const resolver = new ConfigCascadeResolver(mockPrisma as never, { enableCleanup: false });
+    const result = await resolver.resolveOverrides('user-1', 'personality-1', 'channel-1');
+
+    expect(result.crossChannelHistoryEnabled).toBe(false);
+    expect(result.sources.crossChannelHistoryEnabled).toBe('personality');
+    expect(result.parentValues.crossChannelHistoryEnabled).toBe(true);
+    expect(result.shareLtmAcrossPersonalities).toBe(false);
+    expect(result.sources.shareLtmAcrossPersonalities).toBe('channel');
+    expect(result.parentValues.shareLtmAcrossPersonalities).toBe(true);
+  });
+
+  it('allows admin, user-default, and user-personality tiers to enable opt-in sharing fields', async () => {
+    const mockPrisma = createMockPrisma();
+    mockPrisma.adminSettings.findUnique.mockResolvedValue({
+      configDefaults: {
+        crossChannelHistoryEnabled: true,
+        shareLtmAcrossPersonalities: true,
+      },
+    });
+
+    const resolver = new ConfigCascadeResolver(mockPrisma as never, { enableCleanup: false });
+    const adminResult = await resolver.resolveOverrides('user-1', 'personality-1', 'channel-1');
+    expect(adminResult.crossChannelHistoryEnabled).toBe(true);
+    expect(adminResult.sources.crossChannelHistoryEnabled).toBe('admin');
+    expect(adminResult.shareLtmAcrossPersonalities).toBe(true);
+    expect(adminResult.sources.shareLtmAcrossPersonalities).toBe('admin');
+
+    const userDefaultPrisma = createMockPrisma();
+    userDefaultPrisma.personality.findUnique.mockResolvedValue({
+      configDefaults: { crossChannelHistoryEnabled: false, shareLtmAcrossPersonalities: false },
+    });
+    userDefaultPrisma.user.findFirst.mockResolvedValue({
+      id: 'u1',
+      configDefaults: { crossChannelHistoryEnabled: true },
+      personalityConfigs: [{ configOverrides: { shareLtmAcrossPersonalities: true } }],
+    });
+
+    const userResolver = new ConfigCascadeResolver(userDefaultPrisma as never, {
+      enableCleanup: false,
+    });
+    const userResult = await userResolver.resolveOverrides('user-1', 'personality-1', 'channel-1');
+    expect(userResult.crossChannelHistoryEnabled).toBe(true);
+    expect(userResult.sources.crossChannelHistoryEnabled).toBe('user-default');
+    expect(userResult.parentValues.crossChannelHistoryEnabled).toBe(false);
+    expect(userResult.shareLtmAcrossPersonalities).toBe(true);
+    expect(userResult.sources.shareLtmAcrossPersonalities).toBe('user-personality');
+    expect(userResult.parentValues.shareLtmAcrossPersonalities).toBe(false);
+  });
+
+  it('leaves shareHistoryAcrossPersonalities unaffected at personality and channel tiers', async () => {
+    const mockPrisma = createMockPrisma();
+    mockPrisma.personality.findUnique.mockResolvedValue({
+      configDefaults: { shareHistoryAcrossPersonalities: 'never' },
+    });
+    mockPrisma.channelSettings.findUnique.mockResolvedValue({
+      configOverrides: { shareHistoryAcrossPersonalities: 'always' },
+    });
+
+    const resolver = new ConfigCascadeResolver(mockPrisma as never, { enableCleanup: false });
+    const result = await resolver.resolveOverrides('user-1', 'personality-1', 'channel-1');
+
+    expect(result.shareHistoryAcrossPersonalities).toBe('always');
+    expect(result.sources.shareHistoryAcrossPersonalities).toBe('channel');
+    expect(result.parentValues.shareHistoryAcrossPersonalities).toBe('never');
+  });
+});

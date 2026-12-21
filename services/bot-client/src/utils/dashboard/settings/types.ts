@@ -70,6 +70,12 @@ interface BaseSettingFields {
    * a mixed dashboard can host both universes.
    */
   plainDisplay?: boolean;
+  /**
+   * For TRI_STATE settings at tiers where enabling is disallowed: omits the
+   * Enable button (rendering Auto and Disable only) and rejects `:true` button
+   * interactions before invoking the update handler.
+   */
+  disableOnly?: boolean;
 }
 
 /** Enum setting — choices is required */

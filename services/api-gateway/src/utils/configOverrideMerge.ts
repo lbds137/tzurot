@@ -6,8 +6,11 @@
 import {
   ConfigOverridesSchema,
   isNullTerminalField,
+  isDisallowedTierOverrideValue,
+  stripDisallowedTierOverrides,
   normalizeLegacyConfigOverrides,
   CONFIG_WIRE_OFF,
+  type ConfigOverrideSource,
 } from '@tzurot/common-types/schemas/api/configOverrides';
 
 /**
@@ -25,7 +28,9 @@ import {
  *
  * @param existing - Current JSONB value from the database (may be null, non-object, etc.)
  * @param input - Partial config overrides to merge in
- * @returns Merged object, null if empty after merge, or 'invalid' if input fails validation
+ * @param tier - Optional cascade tier for tier-scoped value rules and legacy-row scrubbing
+ * @returns Merged object, null if empty after merge, 'invalid' if input fails validation,
+ *          or 'disallowed' if input sets a value not permitted at `tier`
  */
 /**
  * Normalize the wire shape for validation: null means "clear this override"
@@ -47,22 +52,35 @@ function sanitizeWireInput(input: Record<string, unknown>): Record<string, unkno
 
 export function mergeConfigOverrides(
   existing: unknown,
-  input: Record<string, unknown>
-): Record<string, unknown> | null | 'invalid' {
+  input: Record<string, unknown>,
+  tier?: ConfigOverrideSource
+): Record<string, unknown> | null | 'invalid' | 'disallowed' {
   const parseResult = ConfigOverridesSchema.partial().safeParse(sanitizeWireInput(input));
   if (!parseResult.success) {
     return 'invalid';
   }
 
+  if (tier !== undefined) {
+    for (const [key, value] of Object.entries(parseResult.data)) {
+      if (isDisallowedTierOverrideValue(tier, key, value)) {
+        return 'disallowed';
+      }
+    }
+  }
+
   // A stored legacy showModelFooter becomes footerStyle here, so a write
   // migrates the row instead of resurrecting the legacy value later.
   const normalizedExisting = normalizeLegacyConfigOverrides(existing);
-  const existingObj =
+  const rawExistingObj =
     normalizedExisting !== null &&
     typeof normalizedExisting === 'object' &&
     !Array.isArray(normalizedExisting)
       ? (normalizedExisting as Record<string, unknown>)
       : {};
+  const existingObj =
+    tier !== undefined
+      ? (stripDisallowedTierOverrides(rawExistingObj, tier) ?? {})
+      : rawExistingObj;
   const merged: Record<string, unknown> = { ...existingObj, ...parseResult.data };
 
   // Remove undefined/cleared fields to keep JSONB clean. Null survives ONLY on

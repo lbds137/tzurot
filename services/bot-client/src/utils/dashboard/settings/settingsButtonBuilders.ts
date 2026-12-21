@@ -52,16 +52,18 @@ export function buildTriStateButtons(
       .setStyle(localValue === null ? ButtonStyle.Primary : ButtonStyle.Secondary)
   );
 
-  // Enable button
-  row.addComponents(
-    new ButtonBuilder()
-      .setCustomId(
-        buildSettingsCustomId(config.entityType, 'set', session.entityId, `${setting.id}:true`)
-      )
-      .setLabel('Enable')
-      .setEmoji('✅')
-      .setStyle(localValue === true ? ButtonStyle.Success : ButtonStyle.Secondary)
-  );
+  // Enable button (omitted when tier restricts setting to disable/auto only)
+  if (setting.disableOnly !== true) {
+    row.addComponents(
+      new ButtonBuilder()
+        .setCustomId(
+          buildSettingsCustomId(config.entityType, 'set', session.entityId, `${setting.id}:true`)
+        )
+        .setLabel('Enable')
+        .setEmoji('✅')
+        .setStyle(localValue === true ? ButtonStyle.Success : ButtonStyle.Secondary)
+    );
+  }
 
   // Disable button
   row.addComponents(

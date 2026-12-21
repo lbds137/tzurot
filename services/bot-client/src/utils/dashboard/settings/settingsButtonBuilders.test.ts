@@ -218,6 +218,26 @@ describe('settingsButtonBuilders', () => {
       expect(buttons[1].custom_id).toBe('test-settings::set::test-entity::testToggle:true');
       expect(buttons[2].custom_id).toBe('test-settings::set::test-entity::testToggle:false');
     });
+
+    it('should omit the Enable button when disableOnly is true (Auto and Disable only)', () => {
+      const config = createTestConfig();
+      const session = createTriStateSession(false, false, 'channel');
+      const disableOnlySetting: SettingDefinition = {
+        ...syntheticTriStateSetting,
+        disableOnly: true,
+      };
+
+      const row = buildTriStateButtons(config, session, disableOnlySetting);
+      const buttons = getButtons(row);
+
+      expect(buttons).toHaveLength(2);
+      expect(buttons[0].label).toBe('Auto (Inherit)');
+      expect(buttons[0].custom_id).toBe('test-settings::set::test-entity::testToggle:auto');
+      expect(buttons[0].style).toBe(ButtonStyle.Secondary);
+      expect(buttons[1].label).toBe('Disable');
+      expect(buttons[1].custom_id).toBe('test-settings::set::test-entity::testToggle:false');
+      expect(buttons[1].style).toBe(ButtonStyle.Danger);
+    });
   });
 
   describe('buildEnumButtons', () => {

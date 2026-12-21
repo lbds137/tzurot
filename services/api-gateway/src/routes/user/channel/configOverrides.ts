@@ -21,7 +21,10 @@ import { StatusCodes } from 'http-status-codes';
 import { isValidDiscordId } from '@tzurot/common-types/constants/discord';
 import { Prisma } from '@tzurot/common-types/services/prisma';
 import { generateChannelSettingsUuid } from '@tzurot/common-types/utils/deterministicUuid';
-import { normalizeLegacyConfigOverrides } from '@tzurot/common-types/schemas/api/configOverrides';
+import {
+  normalizeLegacyConfigOverrides,
+  stripDisallowedTierOverrides,
+} from '@tzurot/common-types/schemas/api/configOverrides';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { asyncHandler } from '../../../utils/asyncHandler.js';
 import {
@@ -59,14 +62,16 @@ export const handleGetChannelConfigOverrides = (deps: RouteDeps): RequestHandler
       select: { configOverrides: true },
     });
 
+    const normalized =
+      (normalizeLegacyConfigOverrides(settings?.configOverrides) as Record<
+        string,
+        unknown
+      > | null) ?? null;
+
     sendCustomSuccess(
       res,
       {
-        configOverrides:
-          (normalizeLegacyConfigOverrides(settings?.configOverrides) as Record<
-            string,
-            unknown
-          > | null) ?? null,
+        configOverrides: stripDisallowedTierOverrides(normalized, 'channel'),
       },
       StatusCodes.OK
     );
@@ -95,7 +100,8 @@ export const handleUpdateChannelConfigOverrides = (deps: RouteDeps): RequestHand
     const { merged, prismaValue } = mergeAndValidateOverrides(
       existing?.configOverrides,
       input,
-      res
+      res,
+      'channel'
     );
     if (merged === undefined) {
       return;

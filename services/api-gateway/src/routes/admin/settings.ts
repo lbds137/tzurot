@@ -122,8 +122,8 @@ function createConfigDefaultsPatchHandler(
     const userUuid = await resolveUserUuid(prisma, req.userId);
     const existing = await getOrCreateSettings(prisma);
 
-    const merged = mergeConfigOverrides(existing.configDefaults, input);
-    if (merged === 'invalid') {
+    const merged = mergeConfigOverrides(existing.configDefaults, input, 'admin');
+    if (merged === 'invalid' || merged === 'disallowed') {
       sendError(res, ErrorResponses.validationError('Invalid config format'));
       return;
     }

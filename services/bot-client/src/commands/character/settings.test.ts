@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { ButtonInteraction } from 'discord.js';
+import { MessageFlags, type ButtonInteraction } from 'discord.js';
 import {
   CHARACTER_SETTINGS_CONFIG,
   handleSettings,
@@ -15,6 +15,8 @@ import {
   handleCharacterSettingsSelectMenu,
   isCharacterSettingsInteraction,
 } from './settings.js';
+import { CHARACTER_OVERRIDES_CONFIG } from './overrides.js';
+import { ADMIN_SETTINGS_CONFIG } from '../admin/settings.js';
 import type { EnvConfig } from '@tzurot/common-types/config/config';
 import type { ResolvedConfigOverrides } from '@tzurot/common-types/schemas/api/configOverrides';
 import {
@@ -390,6 +392,48 @@ describe('Character Settings Dashboard', () => {
       const paged = (CHARACTER_SETTINGS_CONFIG.pages ?? []).flatMap(p => p.settingIds);
       expect([...paged].sort()).toEqual([...PRE_SPLIT_IDS].sort());
     });
+
+    it('marks opt-in sharing settings disableOnly on character settings without mutating base or user/admin configs', () => {
+      const charCrossChannel = CHARACTER_SETTINGS_CONFIG.settings.find(
+        s => s.id === 'crossChannelHistoryEnabled'
+      );
+      const charShareLtm = CHARACTER_SETTINGS_CONFIG.settings.find(
+        s => s.id === 'shareLtmAcrossPersonalities'
+      );
+      const charShareHistory = CHARACTER_SETTINGS_CONFIG.settings.find(
+        s => s.id === 'shareHistoryAcrossPersonalities'
+      );
+
+      expect(charCrossChannel?.disableOnly).toBe(true);
+      expect(charCrossChannel?.helpText).toContain(
+        'Only individual users can enable this setting; at this tier you can only disable it or leave it on Auto.'
+      );
+      expect(charShareLtm?.disableOnly).toBe(true);
+      expect(charShareLtm?.helpText).toContain(
+        'Only individual users can enable this setting; at this tier you can only disable it or leave it on Auto.'
+      );
+      expect(charShareHistory?.disableOnly).toBeUndefined();
+
+      // Base MEMORY_SETTINGS array is never mutated
+      expect(
+        MEMORY_SETTINGS.find(s => s.id === 'crossChannelHistoryEnabled')?.disableOnly
+      ).toBeUndefined();
+      expect(
+        MEMORY_SETTINGS.find(s => s.id === 'shareLtmAcrossPersonalities')?.disableOnly
+      ).toBeUndefined();
+
+      // User-personality and admin configs still allow Enable
+      for (const id of ['crossChannelHistoryEnabled', 'shareLtmAcrossPersonalities']) {
+        expect(
+          CHARACTER_OVERRIDES_CONFIG.settings.find(s => s.id === id)?.disableOnly,
+          `CHARACTER_OVERRIDES_CONFIG.${id}`
+        ).toBeUndefined();
+        expect(
+          ADMIN_SETTINGS_CONFIG.settings.find(s => s.id === id)?.disableOnly,
+          `ADMIN_SETTINGS_CONFIG.${id}`
+        ).toBeUndefined();
+      }
+    });
   });
 
   describe('Reset page / Reset all', () => {
@@ -518,103 +562,107 @@ describe('Character Settings Dashboard', () => {
   });
 
   describe('handleCharacterSettingsButton', () => {
-    it('should update crossChannelHistoryEnabled via set button', async () => {
-      const interaction = {
-        customId: 'character-settings::set::personality-123::crossChannelHistoryEnabled:true',
-        user: { id: 'user-456', username: 'testuser' },
-        reply: vi.fn(),
-        update: vi.fn(),
-        showModal: vi.fn(),
-        deferUpdate: vi.fn().mockResolvedValue(undefined),
-        editReply: vi.fn().mockResolvedValue(undefined),
-        followUp: vi.fn().mockResolvedValue(undefined),
-      };
+    it.each(['crossChannelHistoryEnabled', 'shareLtmAcrossPersonalities'])(
+      'rejects enabling %s via :true button ephemerally without calling gateway',
+      async settingId => {
+        const interaction = {
+          customId: `character-settings::set::personality-123::${settingId}:true`,
+          user: { id: 'user-456', username: 'testuser' },
+          reply: vi.fn(),
+          update: vi.fn(),
+          showModal: vi.fn(),
+          deferUpdate: vi.fn().mockResolvedValue(undefined),
+          editReply: vi.fn().mockResolvedValue(undefined),
+          followUp: vi.fn().mockResolvedValue(undefined),
+        };
 
-      mockSessionManager.get.mockReturnValue({
-        data: {
-          userId: 'user-456',
-          entityId: 'personality-123',
+        mockSessionManager.get.mockReturnValue({
           data: {
-            maxMessages: { localValue: null, effectiveValue: 50, source: 'personality' },
-            maxAge: { localValue: null, effectiveValue: 7200, source: 'personality' },
-            maxImages: { localValue: null, effectiveValue: 5, source: 'personality' },
-            crossChannelHistoryEnabled: {
-              localValue: null,
-              effectiveValue: false,
-              source: 'hardcoded',
+            userId: 'user-456',
+            entityId: 'personality-123',
+            data: {
+              maxMessages: { localValue: null, effectiveValue: 50, source: 'personality' },
+              maxAge: { localValue: null, effectiveValue: 7200, source: 'personality' },
+              maxImages: { localValue: null, effectiveValue: 5, source: 'personality' },
+              crossChannelHistoryEnabled: {
+                localValue: null,
+                effectiveValue: false,
+                source: 'hardcoded',
+              },
+              shareLtmAcrossPersonalities: {
+                localValue: null,
+                effectiveValue: false,
+                source: 'hardcoded',
+              },
             },
-            shareLtmAcrossPersonalities: {
-              localValue: null,
-              effectiveValue: false,
-              source: 'hardcoded',
-            },
+            view: 'setting',
+            activeSetting: settingId,
           },
-          view: 'setting',
-          activeSetting: 'crossChannelHistoryEnabled',
-        },
-      });
+        });
 
-      stub.updatePersonalityConfigDefaults.mockResolvedValueOnce({ ok: true });
-      stub.resolvePersonalityCascade.mockResolvedValueOnce({
-        ok: true,
-        data: mockResolvedOverrides,
-      });
+        await handleCharacterSettingsButton(interaction as unknown as ButtonInteraction);
 
-      await handleCharacterSettingsButton(interaction as unknown as ButtonInteraction);
+        expect(stub.updatePersonalityConfigDefaults).not.toHaveBeenCalled();
+        expect(interaction.followUp).toHaveBeenCalledWith({
+          content:
+            'Only individual users can enable this setting — at this tier you can only disable it or leave it on Auto.',
+          flags: MessageFlags.Ephemeral,
+        });
+      }
+    );
 
-      expect(stub.updatePersonalityConfigDefaults).toHaveBeenCalledWith('personality-123', {
-        crossChannelHistoryEnabled: true,
-      });
-    });
+    it.each(['crossChannelHistoryEnabled', 'shareLtmAcrossPersonalities'])(
+      'accepts disabling %s via :false button at character tier',
+      async settingId => {
+        const interaction = {
+          customId: `character-settings::set::personality-123::${settingId}:false`,
+          user: { id: 'user-456', username: 'testuser' },
+          reply: vi.fn(),
+          update: vi.fn(),
+          showModal: vi.fn(),
+          deferUpdate: vi.fn().mockResolvedValue(undefined),
+          editReply: vi.fn().mockResolvedValue(undefined),
+          followUp: vi.fn().mockResolvedValue(undefined),
+        };
 
-    it('should update shareLtmAcrossPersonalities via set button', async () => {
-      const interaction = {
-        customId: 'character-settings::set::personality-123::shareLtmAcrossPersonalities:true',
-        user: { id: 'user-456', username: 'testuser' },
-        reply: vi.fn(),
-        update: vi.fn(),
-        showModal: vi.fn(),
-        deferUpdate: vi.fn().mockResolvedValue(undefined),
-        editReply: vi.fn().mockResolvedValue(undefined),
-        followUp: vi.fn().mockResolvedValue(undefined),
-      };
-
-      mockSessionManager.get.mockReturnValue({
-        data: {
-          userId: 'user-456',
-          entityId: 'personality-123',
+        mockSessionManager.get.mockReturnValue({
           data: {
-            maxMessages: { localValue: null, effectiveValue: 50, source: 'personality' },
-            maxAge: { localValue: null, effectiveValue: 7200, source: 'personality' },
-            maxImages: { localValue: null, effectiveValue: 5, source: 'personality' },
-            crossChannelHistoryEnabled: {
-              localValue: null,
-              effectiveValue: false,
-              source: 'hardcoded',
+            userId: 'user-456',
+            entityId: 'personality-123',
+            data: {
+              maxMessages: { localValue: null, effectiveValue: 50, source: 'personality' },
+              maxAge: { localValue: null, effectiveValue: 7200, source: 'personality' },
+              maxImages: { localValue: null, effectiveValue: 5, source: 'personality' },
+              crossChannelHistoryEnabled: {
+                localValue: null,
+                effectiveValue: false,
+                source: 'hardcoded',
+              },
+              shareLtmAcrossPersonalities: {
+                localValue: null,
+                effectiveValue: false,
+                source: 'hardcoded',
+              },
             },
-            shareLtmAcrossPersonalities: {
-              localValue: null,
-              effectiveValue: false,
-              source: 'hardcoded',
-            },
+            view: 'setting',
+            activeSetting: settingId,
           },
-          view: 'setting',
-          activeSetting: 'shareLtmAcrossPersonalities',
-        },
-      });
+        });
 
-      stub.updatePersonalityConfigDefaults.mockResolvedValueOnce({ ok: true });
-      stub.resolvePersonalityCascade.mockResolvedValueOnce({
-        ok: true,
-        data: mockResolvedOverrides,
-      });
+        stub.updatePersonalityConfigDefaults.mockResolvedValueOnce({ ok: true });
+        stub.resolvePersonalityCascade.mockResolvedValueOnce({
+          ok: true,
+          data: mockResolvedOverrides,
+        });
 
-      await handleCharacterSettingsButton(interaction as unknown as ButtonInteraction);
+        await handleCharacterSettingsButton(interaction as unknown as ButtonInteraction);
 
-      expect(stub.updatePersonalityConfigDefaults).toHaveBeenCalledWith('personality-123', {
-        shareLtmAcrossPersonalities: true,
-      });
-    });
+        expect(stub.updatePersonalityConfigDefaults).toHaveBeenCalledWith('personality-123', {
+          [settingId]: false,
+        });
+        expect(interaction.followUp).not.toHaveBeenCalled();
+      }
+    );
 
     it('should handle permission denied (401) response', async () => {
       // Entity ID now uses slug::personalityId format
