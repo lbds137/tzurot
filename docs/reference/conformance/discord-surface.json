@@ -7478,7 +7478,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/JobTracker.ts",
       "symbol": "id",
-      "count": 3
+      "count": 4
     },
     {
       "category": "client-methods",
@@ -7604,7 +7604,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/MultiTagCoordinator.ts",
       "symbol": "id",
-      "count": 6
+      "count": 7
     },
     {
       "category": "client-methods",
@@ -7688,7 +7688,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/PersonalityMessageHandler.ts",
       "symbol": "id",
-      "count": 5
+      "count": 6
     },
     {
       "category": "client-methods",
@@ -8210,7 +8210,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/character/PersonalityChatManager.ts",
       "symbol": "id",
-      "count": 11
+      "count": 12
     },
     {
       "category": "client-methods",
