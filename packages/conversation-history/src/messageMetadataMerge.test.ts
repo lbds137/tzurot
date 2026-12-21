@@ -10,7 +10,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { mergeMessageMetadata } from './messageMetadataMerge.js';
+import { mergeMessageMetadata, markHistoryWindowIncognito } from './messageMetadataMerge.js';
+import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { type RawCapableConversationHistoryClient } from './ConversationMessageMapper.js';
 
 const ROW_ID = 'a3f1c2d4-0000-4000-8000-000000000001';
@@ -78,5 +79,87 @@ describe('mergeMessageMetadata', () => {
     expect(
       await mergeMessageMetadata(prisma, ROW_ID, { embedsXml: [] }, { operation: 'test' })
     ).toBe('failed');
+  });
+});
+
+const PERSONA_ID = 'a3f1c2d4-0000-4000-8000-000000000010';
+const PERSONALITY_ID = 'a3f1c2d4-0000-4000-8000-000000000011';
+
+describe('markHistoryWindowIncognito', () => {
+  let queryRaw: ReturnType<typeof vi.fn>;
+  let prisma: Pick<PrismaClient, '$queryRaw'>;
+
+  beforeEach(() => {
+    queryRaw = vi.fn().mockResolvedValue([]);
+    prisma = { $queryRaw: queryRaw } as unknown as Pick<PrismaClient, '$queryRaw'>;
+  });
+
+  it('merges session-incognito server-side, skips already-incognito rows, and deduplicates personality IDs', async () => {
+    queryRaw.mockResolvedValue([
+      { personality_id: PERSONALITY_ID },
+      { personality_id: PERSONALITY_ID },
+    ]);
+    const cutoff = new Date('2026-01-15T11:45:00.000Z');
+
+    const result = await markHistoryWindowIncognito(prisma, {
+      personaId: PERSONA_ID,
+      personalityId: PERSONALITY_ID,
+      cutoff,
+    });
+
+    expect(result).toEqual({
+      markedCount: 2,
+      affectedPersonalityIds: [PERSONALITY_ID],
+    });
+    const [strings, patch, personaId, boundCutoff, personalityFilter] = queryRaw.mock.calls[0] as [
+      string[],
+      string,
+      string,
+      Date,
+      { strings: string[]; values: unknown[] },
+    ];
+    const sql = strings.join('');
+    expect(sql).toContain("jsonb_typeof(message_metadata) = 'object'");
+    expect(sql).toMatch(/THEN message_metadata ELSE '\{\}'::jsonb END\s+\|\|/);
+    expect(sql).toContain('updated_at = NOW()');
+    expect(sql).toContain('deleted_at IS NULL');
+    expect(sql).toContain("(message_metadata->>'incognito') IS DISTINCT FROM 'true'");
+    expect(sql).toContain('RETURNING personality_id');
+    expect(JSON.parse(patch)).toEqual({ incognito: true, incognitoKind: 'session' });
+    expect(personaId).toBe(PERSONA_ID);
+    expect(boundCutoff).toBe(cutoff);
+    expect(personalityFilter.strings.join('')).toContain('personality_id =');
+    expect(personalityFilter.values).toEqual([PERSONALITY_ID]);
+  });
+
+  it('omits the personality filter when personalityId is undefined', async () => {
+    const cutoff = new Date('2026-01-15T11:45:00.000Z');
+
+    const result = await markHistoryWindowIncognito(prisma, {
+      personaId: PERSONA_ID,
+      cutoff,
+    });
+
+    expect(result).toEqual({ markedCount: 0, affectedPersonalityIds: [] });
+    const [, , , , personalityFilter] = queryRaw.mock.calls[0] as [
+      string[],
+      string,
+      string,
+      Date,
+      { strings: string[]; values: unknown[] },
+    ];
+    expect(personalityFilter.strings.join('')).toBe('');
+    expect(personalityFilter.values).toEqual([]);
+  });
+
+  it('propagates database errors so an enclosing transaction rolls back cleanly', async () => {
+    queryRaw.mockRejectedValue(new Error('deadlock detected'));
+
+    await expect(
+      markHistoryWindowIncognito(prisma, {
+        personaId: PERSONA_ID,
+        cutoff: new Date('2026-01-15T11:45:00.000Z'),
+      })
+    ).rejects.toThrow('deadlock detected');
   });
 });
