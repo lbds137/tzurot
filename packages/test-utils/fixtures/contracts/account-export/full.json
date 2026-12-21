@@ -122,6 +122,7 @@
         "status": "sent",
         "errorCode": null,
         "attemptedAt": "2026-01-05T00:00:00.000Z",
+        "botLevelRetriedAt": "2026-01-05T00:00:00.000Z",
         "sentMessageId": "777777777777777701",
         "messageDeletedAt": null,
         "createdAt": "2026-01-05T00:00:00.000Z",

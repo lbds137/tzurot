@@ -15,6 +15,9 @@
  *     this is neither the user's fault nor an infra hiccup: it must never feed
  *     the recipient's auto-disable streak or the retention undeliverable stamp,
  *     and it is tallied in its own bucket rather than either failure bucket.
+ *     Release deliveries get one retry from api-gateway's hourly reconcile
+ *     within the same window (`reopenBotLevelFailures`, releaseReconcile.ts);
+ *     retention notices are not retried.
  *
  * Mirrors typingErrorClassifier's discriminated-union shape.
  */

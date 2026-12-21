@@ -101,6 +101,7 @@ export const ExportReleaseDeliveryLogRowSchema = z
     status: z.enum(['pending', 'sent', 'failed_transient', 'failed_permanent', 'failed_bot_level']),
     errorCode: z.string().nullable(),
     attemptedAt: z.string().nullable(),
+    botLevelRetriedAt: z.string().nullable(),
     sentMessageId: z.string().nullable(),
     messageDeletedAt: z.string().nullable(),
     createdAt: z.string(),
