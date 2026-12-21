@@ -1,9 +1,10 @@
 ---
 id: TASK-1792
 title: Release or fail parent LLM flow job when an attachment child job fails
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-20T16:26:14Z'
+updated_date: '2026-12-21T03:01:11Z'
 labels:
   - area:api-gateway
   - size:M
