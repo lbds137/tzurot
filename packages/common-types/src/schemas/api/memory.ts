@@ -177,6 +177,19 @@ export const MemoryStatsResponseSchema = z.object({
   oldestMemory: z.string().nullable(),
   newestMemory: z.string().nullable(),
   freshModeEnabled: z.boolean(),
+  /**
+   * The caller's owned personas holding at least one live memory for this
+   * personality, sorted by name then id. Empty when none. Counts here are
+   * per-persona; the top-level counts span all owned personas.
+   */
+  personas: z.array(
+    z.object({
+      personaId: z.string(),
+      name: z.string(),
+      totalCount: z.number(),
+      lockedCount: z.number(),
+    })
+  ),
 });
 
 /** GET /user/memory/list */

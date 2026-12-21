@@ -13,13 +13,20 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { GatewayApiError } from '@tzurot/clients';
+import type { z } from 'zod';
+import type { MemoryStatsResponseSchema } from '@tzurot/common-types/schemas/api/memory';
 import {
   handlePurge,
   handlePurgeButton,
   handlePurgeModal,
+  handlePurgePersonaSelect,
   MEMORY_PURGE_OPERATION,
 } from './purge.js';
-import type { ButtonInteraction, ModalSubmitInteraction } from 'discord.js';
+import type {
+  ButtonInteraction,
+  ModalSubmitInteraction,
+  StringSelectMenuInteraction,
+} from 'discord.js';
 import { makeOk, makeErr, asUserClient } from '../../test/gatewayClientStubs.js';
 
 vi.mock('@tzurot/common-types/utils/logger', async () => {
@@ -234,6 +241,7 @@ describe('handlePurge (slash command entry)', () => {
         oldestMemory: null,
         newestMemory: null,
         freshModeEnabled: false,
+        personas: [],
       })
     );
     const context = createMockContext();
@@ -257,6 +265,7 @@ describe('handlePurge (slash command entry)', () => {
         oldestMemory: null,
         newestMemory: null,
         freshModeEnabled: false,
+        personas: [],
       })
     );
     const context = createMockContext();
@@ -624,5 +633,234 @@ describe('handlePurge top-level error catch (regression: was removed in routing 
     };
     expect(reply.content).toContain("Couldn't load the memories");
     expect(reply.content).not.toContain('may still be applying');
+  });
+});
+
+describe('persona scope (picker, scoped warning, token binding)', () => {
+  const PERSONA_A = '11111111-1111-4111-8111-111111111111';
+  const PERSONA_B = '22222222-2222-4222-8222-222222222222';
+  const TWO_PERSONAS = [
+    { personaId: PERSONA_A, name: 'Alpha', totalCount: 4, lockedCount: 1 },
+    { personaId: PERSONA_B, name: 'Beta', totalCount: 6, lockedCount: 2 },
+  ];
+
+  function statsWith(personas: typeof TWO_PERSONAS) {
+    return makeOk({
+      personalityId: PERSONALITY_ID,
+      personalityName: PERSONALITY_NAME,
+      personaId: PERSONA_A,
+      totalCount: 10,
+      lockedCount: 3,
+      oldestMemory: null,
+      newestMemory: null,
+      freshModeEnabled: false,
+      personas,
+    } satisfies z.infer<typeof MemoryStatsResponseSchema>);
+  }
+
+  function createSelectInteraction(value: string, opts: { invokerId?: string } = {}) {
+    return {
+      customId: `memory::purge-persona::${PERSONALITY_ID}`,
+      values: [value],
+      user: { id: opts.invokerId ?? 'user-123' },
+      message: { interactionMetadata: { user: { id: 'user-123' } } },
+      deferUpdate: vi.fn().mockResolvedValue(undefined),
+      editReply: vi.fn().mockResolvedValue(undefined),
+      reply: vi.fn().mockResolvedValue(undefined),
+    } as unknown as StringSelectMenuInteraction & {
+      deferUpdate: ReturnType<typeof vi.fn>;
+      editReply: ReturnType<typeof vi.fn>;
+      reply: ReturnType<typeof vi.fn>;
+    };
+  }
+
+  const footerOf = (arg: { embeds: { data: { footer?: { text: string } } }[] }) =>
+    arg.embeds[0].data.footer?.text;
+
+  describe('handlePurge', () => {
+    it('shows the persona picker (not the warning) when 2+ personas hold memories', async () => {
+      mockResolvePersonalityId.mockResolvedValue({ kind: 'found', id: PERSONALITY_ID });
+      stub.getStats.mockResolvedValue(statsWith(TWO_PERSONAS));
+      const context = createMockContext();
+
+      await handlePurge(context);
+
+      const reply = context.editReply.mock.calls[0][0];
+      expect(reply).not.toHaveProperty('embeds');
+      const select = reply.components[0].toJSON().components[0];
+      expect(select.custom_id).toBe(`memory::purge-persona::${PERSONALITY_ID}`);
+      expect(select.options).toEqual([
+        { label: '1. Alpha — 4 memories', value: PERSONA_A },
+        { label: '2. Beta — 6 memories', value: PERSONA_B },
+        { label: '3. All personas (10)', value: 'all' },
+      ]);
+    });
+
+    it('goes straight to the warning, with no Scope segment, for a single persona', async () => {
+      mockResolvePersonalityId.mockResolvedValue({ kind: 'found', id: PERSONALITY_ID });
+      stub.getStats.mockResolvedValue(statsWith(TWO_PERSONAS.slice(0, 1)));
+      const context = createMockContext();
+
+      await handlePurge(context);
+
+      expect(footerOf(context.editReply.mock.calls[0][0])).toBe(`Character: ${PERSONALITY_NAME}`);
+    });
+  });
+
+  describe('handlePurgePersonaSelect', () => {
+    it('acks first, re-fetches stats, and renders a warning scoped to the chosen persona', async () => {
+      stub.getStats.mockResolvedValue(statsWith(TWO_PERSONAS));
+      const interaction = createSelectInteraction(PERSONA_B);
+
+      await handlePurgePersonaSelect(interaction);
+
+      expect(interaction.deferUpdate).toHaveBeenCalledTimes(1);
+      expect(stub.getStats).toHaveBeenCalledWith({ personalityId: PERSONALITY_ID });
+      const edit = interaction.editReply.mock.calls[0][0];
+      expect(edit.embeds[0].data.description).toContain('ALL 4 memories');
+      expect(edit.embeds[0].data.description).toContain('persona **Beta**');
+      expect(edit.embeds[0].data.description).toContain('**2** locked');
+      expect(footerOf(edit)).toBe(`Character: ${PERSONALITY_NAME} · Scope: ${PERSONA_B}`);
+    });
+
+    it('renders the all-personas warning with the totals for "all"', async () => {
+      stub.getStats.mockResolvedValue(statsWith(TWO_PERSONAS));
+      const interaction = createSelectInteraction('all');
+
+      await handlePurgePersonaSelect(interaction);
+
+      const edit = interaction.editReply.mock.calls[0][0];
+      expect(edit.embeds[0].data.description).toContain('ALL 7 memories');
+      expect(edit.embeds[0].data.description).toContain('all your personas');
+      expect(footerOf(edit)).toBe(`Character: ${PERSONALITY_NAME} · Scope: all`);
+    });
+
+    it('shows no warning when the chosen persona was emptied since the picker rendered', async () => {
+      stub.getStats.mockResolvedValue(statsWith(TWO_PERSONAS.slice(0, 1)));
+      const interaction = createSelectInteraction(PERSONA_B);
+
+      await handlePurgePersonaSelect(interaction);
+
+      expect(interaction.editReply).toHaveBeenCalledWith({
+        content: 'That persona has no memories left.',
+        embeds: [],
+        components: [],
+      });
+    });
+
+    it('rejects a non-invoker before acking', async () => {
+      const interaction = createSelectInteraction(PERSONA_A, { invokerId: 'someone-else' });
+
+      await handlePurgePersonaSelect(interaction);
+
+      expect(interaction.deferUpdate).not.toHaveBeenCalled();
+      expect(stub.getStats).not.toHaveBeenCalled();
+      expect(interaction.reply).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('scope round trip through button and modal', () => {
+    const scopedFooter = (scope: string) => `Character: ${PERSONALITY_NAME} · Scope: ${scope}`;
+    const purgeOk = () =>
+      stub.purge.mockResolvedValueOnce(
+        makeOk({
+          deletedCount: 3,
+          lockedPreserved: 0,
+          personalityId: PERSONALITY_ID,
+          personalityName: PERSONALITY_NAME,
+          message: 'ok',
+        })
+      );
+    const tokenOk = () =>
+      stub.issuePurgeToken.mockResolvedValueOnce(
+        makeOk({
+          purgeToken: 'purge_test0000test0003',
+          personalityId: PERSONALITY_ID,
+          personalityName: PERSONALITY_NAME,
+        })
+      );
+
+    it('sends personaId to issuePurgeToken for a single-persona scope', async () => {
+      tokenOk();
+      purgeOk();
+      const interaction = createMockModalInteraction(EXPECTED_PHRASE, {
+        footerText: scopedFooter(PERSONA_A),
+      });
+
+      await handlePurgeModal(interaction);
+
+      expect(stub.issuePurgeToken).toHaveBeenCalledWith({
+        personalityId: PERSONALITY_ID,
+        confirmationPhrase: EXPECTED_PHRASE,
+        personaId: PERSONA_A,
+      });
+    });
+
+    it.each([
+      ['an explicit all scope', scopedFooter('all')],
+      ['a footer with no Scope segment', `Character: ${PERSONALITY_NAME}`],
+    ])('omits personaId for %s', async (_label, footerText) => {
+      tokenOk();
+      purgeOk();
+      const interaction = createMockModalInteraction(EXPECTED_PHRASE, { footerText });
+
+      await handlePurgeModal(interaction);
+
+      expect(stub.issuePurgeToken).toHaveBeenCalledWith({
+        personalityId: PERSONALITY_ID,
+        confirmationPhrase: EXPECTED_PHRASE,
+      });
+    });
+
+    it('parses scope and phrase from the END of a footer whose name contains " · "', async () => {
+      tokenOk();
+      purgeOk();
+      const interaction = createMockModalInteraction('DELETE A · B MEMORIES', {
+        footerText: `Character: A · B · Scope: ${PERSONA_A}`,
+      });
+
+      await handlePurgeModal(interaction);
+
+      expect(stub.issuePurgeToken).toHaveBeenCalledWith({
+        personalityId: PERSONALITY_ID,
+        confirmationPhrase: 'DELETE A · B MEMORIES',
+        personaId: PERSONA_A,
+      });
+    });
+
+    it('treats a malformed Scope segment as a validation error, never as "all"', async () => {
+      const modal = createMockModalInteraction(EXPECTED_PHRASE, {
+        footerText: scopedFooter('not-a-uuid'),
+      });
+      await handlePurgeModal(modal);
+      expect(modal.reply).toHaveBeenCalledWith(
+        expect.objectContaining({ content: expect.stringContaining('unreadable') })
+      );
+      expect(stub.issuePurgeToken).not.toHaveBeenCalled();
+
+      const button = createMockButtonInteraction(
+        `memory::destructive::confirm_button::${MEMORY_PURGE_OPERATION}::${PERSONALITY_ID}`,
+        { footerText: scopedFooter('not-a-uuid') }
+      );
+      await handlePurgeButton(button);
+      expect(button.showModal).not.toHaveBeenCalled();
+      expect(button.reply).toHaveBeenCalledTimes(1);
+    });
+
+    it('names the persona scope in the success embed', async () => {
+      tokenOk();
+      purgeOk();
+      const interaction = createMockModalInteraction(EXPECTED_PHRASE, {
+        footerText: scopedFooter(PERSONA_A),
+      });
+
+      await handlePurgeModal(interaction);
+
+      const { createSuccessEmbed } = await import('../../utils/commandHelpers.js');
+      expect(createSuccessEmbed).toHaveBeenCalledWith(
+        'Memories Purged',
+        expect.stringContaining('from the selected persona')
+      );
+    });
   });
 });

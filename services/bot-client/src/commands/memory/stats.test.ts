@@ -88,6 +88,7 @@ describe('handleStats', () => {
         oldestMemory: '2025-01-01T00:00:00.000Z',
         newestMemory: '2025-06-15T12:00:00.000Z',
         freshModeEnabled: false,
+        personas: [],
       })
     );
 
@@ -120,6 +121,7 @@ describe('handleStats', () => {
         oldestMemory: '2025-01-01T00:00:00.000Z',
         newestMemory: '2025-06-15T12:00:00.000Z',
         freshModeEnabled: true,
+        personas: [],
       })
     );
 
@@ -147,6 +149,7 @@ describe('handleStats', () => {
         oldestMemory: null,
         newestMemory: null,
         freshModeEnabled: false,
+        personas: [],
       })
     );
 

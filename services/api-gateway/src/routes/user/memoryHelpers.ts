@@ -37,6 +37,7 @@ export async function getOwnedPersonaIds(prisma: PrismaClient, userId: string): 
   const personas = await prisma.persona.findMany({
     where: { ownerId: userId },
     select: { id: true },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   });
   return personas.map(p => p.id);
 }

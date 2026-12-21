@@ -30,6 +30,7 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
 });
 
 import { handleIssuePurgeToken, handlePurge } from './memoryBatch.js';
+import { handleGetStats } from './memory.js';
 
 const USER_A = '7c3e1a77-0000-4000-8000-00000000a001';
 const P1 = '7c3e1a77-0000-4000-8000-00000000a002'; // A's default persona
@@ -41,6 +42,7 @@ const SYSTEM_PROMPT = '7c3e1a77-0000-4000-8000-00000000a007';
 const MEM_P1 = '7c3e1a77-0000-4000-8000-00000000a101';
 const MEM_P2 = '7c3e1a77-0000-4000-8000-00000000a102';
 const MEM_P3 = '7c3e1a77-0000-4000-8000-00000000a103';
+const MEM_P1_EXTRA = '7c3e1a77-0000-4000-8000-00000000a104';
 const DISCORD_A = '900000000000000191';
 
 /** In-process Redis double covering the three commands ActionTokenService uses. */
@@ -149,8 +151,9 @@ describe('handlePurge persona scoping (component, PGLite)', () => {
       issue.res,
       vi.fn()
     );
-    const issued = issue.json.mock.calls[0]?.[0] as { data?: { purgeToken?: string } } | undefined;
-    const purgeToken = issued?.data?.purgeToken ?? (issued as { purgeToken?: string })?.purgeToken;
+    // sendCustomSuccess sends the payload as the body: { purgeToken, personalityId, personalityName }.
+    const issued = issue.json.mock.calls[0]?.[0] as { purgeToken?: string } | undefined;
+    const purgeToken = issued?.purgeToken;
     expect(purgeToken).toBeTypeOf('string');
 
     const purge = makeRes();
@@ -167,6 +170,36 @@ describe('handlePurge persona scoping (component, PGLite)', () => {
     expect(await visibility(MEM_P2)).toBe('deleted');
     expect(await visibility(MEM_P1)).toBe('normal');
     expect(await visibility(MEM_P3)).toBe('normal');
+  });
+
+  it('stats lists per-persona counts that sum to the total, with locked rows split across personas', async () => {
+    await prisma.$executeRaw`UPDATE memories SET is_locked = true WHERE id IN (${MEM_P1}::uuid, ${MEM_P2}::uuid)`;
+    await prisma.$executeRaw`
+      INSERT INTO memories
+        (id, personality_id, persona_id, content, message_ids, senders, is_locked, visibility, created_at, updated_at)
+      VALUES
+        (${MEM_P1_EXTRA}::uuid, ${PERSONALITY}::uuid, ${P1}::uuid, 'another memory',
+         '{}'::text[], '{}'::text[], false, 'normal', NOW(), NOW())
+    `;
+
+    const { res, json } = makeRes();
+    await handleGetStats({ prisma } as unknown as RouteDeps)(
+      { ...makeReq({}), query: { personalityId: PERSONALITY } } as unknown as Request,
+      res,
+      vi.fn()
+    );
+
+    const body = json.mock.calls[0]?.[0] as {
+      totalCount: number;
+      lockedCount: number;
+      personas: { personaId: string; name: string; totalCount: number; lockedCount: number }[];
+    };
+    expect(body.personas).toEqual([
+      { personaId: P1, name: 'Purge Persona One', totalCount: 2, lockedCount: 1 },
+      { personaId: P2, name: 'Purge Persona Two', totalCount: 1, lockedCount: 1 },
+    ]);
+    expect(body.personas.reduce((sum, p) => sum + p.totalCount, 0)).toBe(body.totalCount);
+    expect(body.personas.reduce((sum, p) => sum + p.lockedCount, 0)).toBe(body.lockedCount);
   });
 
   it("purges every owned persona when unbound, and never another user's persona", async () => {

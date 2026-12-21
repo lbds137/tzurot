@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3210,
-    "sites": 7388
+    "entries": 3217,
+    "sites": 7420
   },
   "entries": [
     {
@@ -3440,48 +3440,60 @@
       "category": "client-methods",
       "file": "services/bot-client/src/commands/memory/purge.ts",
       "symbol": "customId",
-      "count": 7
+      "count": 10
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/memory/purge.ts",
       "symbol": "embeds",
-      "count": 1
+      "count": 3
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/memory/purge.ts",
       "symbol": "escapeMarkdown",
-      "count": 4
+      "count": 7
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/memory/purge.ts",
       "symbol": "footer",
-      "count": 1
+      "count": 3
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/memory/purge.ts",
       "symbol": "id",
-      "count": 2
+      "count": 6
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/memory/purge.ts",
+      "symbol": "interactionMetadata",
+      "count": 1
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/memory/purge.ts",
       "symbol": "message",
-      "count": 1
+      "count": 4
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/memory/purge.ts",
       "symbol": "text",
-      "count": 1
+      "count": 3
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/memory/purge.ts",
       "symbol": "user",
+      "count": 5
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/memory/purge.ts",
+      "symbol": "values",
       "count": 1
     },
     {
@@ -15342,6 +15354,12 @@
     },
     {
       "category": "interaction-acks",
+      "file": "services/bot-client/src/commands/memory/purge.ts",
+      "symbol": "editReply",
+      "count": 2
+    },
+    {
+      "category": "interaction-acks",
       "file": "services/bot-client/src/commands/memory/search.ts",
       "symbol": "editReply",
       "count": 2
@@ -17940,6 +17958,24 @@
     },
     {
       "category": "message-options",
+      "file": "services/bot-client/src/commands/memory/purge.ts",
+      "symbol": "components",
+      "count": 1
+    },
+    {
+      "category": "message-options",
+      "file": "services/bot-client/src/commands/memory/purge.ts",
+      "symbol": "content",
+      "count": 2
+    },
+    {
+      "category": "message-options",
+      "file": "services/bot-client/src/commands/memory/purge.ts",
+      "symbol": "embeds",
+      "count": 1
+    },
+    {
+      "category": "message-options",
       "file": "services/bot-client/src/commands/memory/search.ts",
       "symbol": "components",
       "count": 2
@@ -18914,6 +18950,12 @@
       "category": "unclassified",
       "file": "services/bot-client/src/commands/memory/batchDelete.ts",
       "symbol": "time",
+      "count": 1
+    },
+    {
+      "category": "unclassified",
+      "file": "services/bot-client/src/commands/memory/purge.ts",
+      "symbol": "*",
       "count": 1
     },
     {

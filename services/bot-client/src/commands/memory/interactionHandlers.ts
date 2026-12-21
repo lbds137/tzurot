@@ -41,7 +41,13 @@ import {
   isMemorySearchPagination,
   buildRefreshedSearchView,
 } from './search.js';
-import { MEMORY_PURGE_OPERATION, handlePurgeButton, handlePurgeModal } from './purge.js';
+import {
+  MEMORY_PURGE_OPERATION,
+  handlePurgeButton,
+  handlePurgeModal,
+  handlePurgePersonaSelect,
+} from './purge.js';
+import { parsePurgePersonaSelectId } from './purgePersonaPicker.js';
 import {
   FACTS_PAGE_REFUSAL,
   factBrowseHelpers,
@@ -281,6 +287,11 @@ const routes: ComponentRoute[] = [
     matches: id => DestructiveCustomIds.parse(id)?.operation === MEMORY_PURGE_OPERATION,
     onButton: handlePurgeButton,
     onModal: handlePurgeModal,
+  },
+  // Purge persona picker (memory::purge-persona::<personalityId>)
+  {
+    matches: id => parsePurgePersonaSelectId(id) !== null,
+    onSelect: handlePurgePersonaSelect,
   },
   // Fact browse before fact detail (shared 'memory-fact' stem)
   { matches: isFactBrowsePagination, onButton: handleFactsPagination },
