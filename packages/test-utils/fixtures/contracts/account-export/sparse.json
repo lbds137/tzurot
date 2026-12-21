@@ -95,6 +95,7 @@
         "status": "pending",
         "errorCode": null,
         "attemptedAt": null,
+        "botLevelRetriedAt": null,
         "sentMessageId": null,
         "messageDeletedAt": null,
         "createdAt": "2026-01-01T00:00:00.000Z",

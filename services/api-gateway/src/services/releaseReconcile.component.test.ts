@@ -5,7 +5,7 @@
  * became ineligible in the meantime.
  */
 
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
 import { type PGlite } from '@electric-sql/pglite';
 import { PrismaPGlite } from 'pglite-prisma-adapter';
 import { PrismaClient } from '@tzurot/common-types/services/prisma';
@@ -17,7 +17,11 @@ vi.mock('../utils/validatedQueue.js', () => ({
   addValidatedJob: addValidatedJobMock,
 }));
 
-import { reopenTransientFailures, sweepIncompleteBroadcasts } from './releaseReconcile.js';
+import {
+  reopenBotLevelFailures,
+  reopenTransientFailures,
+  sweepIncompleteBroadcasts,
+} from './releaseReconcile.js';
 
 const USER_A = 'ab1e0000-0000-4000-8000-0000000000a1';
 const USER_B = 'ab1e0000-0000-4000-8000-0000000000b1';
@@ -184,5 +188,214 @@ describe('reopenTransientFailures + sweepIncompleteBroadcasts (component, PGLite
       where: { id: RELEASE_IN },
     });
     expect(announcementIn.completedAt).toBeNull();
+  });
+});
+
+describe('reopenBotLevelFailures (component, PGLite)', () => {
+  const HOUR_MS = 60 * 60 * 1000;
+  const BOT_USER = 'ab1e0000-0000-4000-8000-0000000000f1';
+  const BOT_DISCORD = '900000000000000106';
+  const queue = {} as Queue;
+  let pglite: PGlite;
+  let prisma: PrismaClient;
+  let seq = 0;
+
+  beforeAll(async () => {
+    pglite = createTestPGlite();
+    await pglite.exec(loadPGliteSchema());
+    prisma = new PrismaClient({ adapter: new PrismaPGlite(pglite) }) as PrismaClient;
+    await seedUserWithPersona(prisma, {
+      userId: BOT_USER,
+      personaId: 'ab1e0000-0000-4000-8000-0000000020f1',
+      discordId: BOT_DISCORD,
+      username: 'userbot',
+    });
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+    await pglite.close();
+  });
+
+  beforeEach(async () => {
+    addValidatedJobMock.mockClear();
+    // Each case owns its data: the sweep scans every wedged announcement, so
+    // leftovers from a previous case would leak into the end-to-end one.
+    await prisma.releaseDeliveryLog.deleteMany({});
+    await prisma.releaseAnnouncement.deleteMany({});
+  });
+
+  /** One completed announcement created `ageHours` ago with one ledger row. */
+  async function seedReleaseWithRow(options: {
+    ageHours: number;
+    status: 'failed_bot_level' | 'failed_permanent' | 'failed_transient';
+    botLevelRetriedAt?: Date;
+  }): Promise<{ releaseId: string; rowId: string }> {
+    seq += 1;
+    const suffix = String(seq).padStart(4, '0');
+    const releaseId = `ab1e0000-0000-4000-8000-0000c1${suffix}00`;
+    const rowId = `ab1e0000-0000-4000-8000-0000d1${suffix}00`;
+    const now = Date.now();
+    await prisma.releaseAnnouncement.create({
+      data: {
+        id: releaseId,
+        version: `v-bot-level-${suffix}`,
+        level: 'major',
+        githubReleaseId: `2${suffix}`,
+        body: 'notes',
+        createdAt: new Date(now - options.ageHours * HOUR_MS),
+        completedAt: new Date(now - (options.ageHours - 1) * HOUR_MS),
+      },
+    });
+    await prisma.releaseDeliveryLog.create({
+      data: {
+        id: rowId,
+        releaseId,
+        userId: BOT_USER,
+        status: options.status,
+        errorCode: options.status === 'failed_bot_level' ? '20026' : null,
+        ...(options.botLevelRetriedAt !== undefined
+          ? { botLevelRetriedAt: options.botLevelRetriedAt }
+          : {}),
+      },
+    });
+    return { releaseId, rowId };
+  }
+
+  const readRow = (id: string) => prisma.releaseDeliveryLog.findUniqueOrThrow({ where: { id } });
+  const readRelease = (id: string) =>
+    prisma.releaseAnnouncement.findUniqueOrThrow({ where: { id } });
+
+  it('reopens an unspent failed_bot_level row mid-window, stamping the marker and reopening the announcement', async () => {
+    const { releaseId, rowId } = await seedReleaseWithRow({
+      ageHours: 2,
+      status: 'failed_bot_level',
+    });
+
+    const result = await reopenBotLevelFailures(prisma);
+
+    expect(result).toEqual({ announcementsReopened: 1, rowsReopened: 1 });
+    const row = await readRow(rowId);
+    expect(row.status).toBe('pending');
+    expect(row.errorCode).toBeNull();
+    expect(row.botLevelRetriedAt).not.toBeNull();
+    expect((await readRelease(releaseId)).completedAt).toBeNull();
+  });
+
+  it('does not reopen a row whose one retry is already spent', async () => {
+    const spentAt = new Date(Date.now() - HOUR_MS);
+    const { releaseId, rowId } = await seedReleaseWithRow({
+      ageHours: 2,
+      status: 'failed_bot_level',
+      botLevelRetriedAt: spentAt,
+    });
+
+    const result = await reopenBotLevelFailures(prisma);
+
+    expect(result).toEqual({ announcementsReopened: 0, rowsReopened: 0 });
+    const row = await readRow(rowId);
+    expect(row.status).toBe('failed_bot_level');
+    expect(row.botLevelRetriedAt?.getTime()).toBe(spentAt.getTime());
+    expect((await readRelease(releaseId)).completedAt).not.toBeNull();
+  });
+
+  it('retries exactly once: a second bot-level failure after the reopen stays terminal', async () => {
+    const { releaseId, rowId } = await seedReleaseWithRow({
+      ageHours: 2,
+      status: 'failed_bot_level',
+    });
+
+    await reopenBotLevelFailures(prisma);
+    const afterFirst = await readRow(rowId);
+    expect(afterFirst.status).toBe('pending');
+
+    // A second report from bot-client: the bot is still blocked.
+    await prisma.releaseDeliveryLog.update({
+      where: { id: rowId },
+      data: { status: 'failed_bot_level', errorCode: '20026' },
+    });
+    await prisma.releaseAnnouncement.update({
+      where: { id: releaseId },
+      data: { completedAt: new Date() },
+    });
+
+    const second = await reopenBotLevelFailures(prisma);
+
+    expect(second).toEqual({ announcementsReopened: 0, rowsReopened: 0 });
+    const row = await readRow(rowId);
+    expect(row.status).toBe('failed_bot_level');
+    expect(row.botLevelRetriedAt?.getTime()).toBe(afterFirst.botLevelRetriedAt?.getTime());
+    expect((await readRelease(releaseId)).completedAt).not.toBeNull();
+  });
+
+  it('does not reopen a failed_bot_level row on a release older than the retry window', async () => {
+    const { releaseId, rowId } = await seedReleaseWithRow({
+      ageHours: 25,
+      status: 'failed_bot_level',
+    });
+
+    const result = await reopenBotLevelFailures(prisma);
+
+    expect(result).toEqual({ announcementsReopened: 0, rowsReopened: 0 });
+    const row = await readRow(rowId);
+    expect(row.status).toBe('failed_bot_level');
+    expect(row.botLevelRetriedAt).toBeNull();
+    expect((await readRelease(releaseId)).completedAt).not.toBeNull();
+  });
+
+  it('never reopens a failed_permanent row', async () => {
+    const { releaseId, rowId } = await seedReleaseWithRow({
+      ageHours: 2,
+      status: 'failed_permanent',
+    });
+
+    const result = await reopenBotLevelFailures(prisma);
+
+    expect(result).toEqual({ announcementsReopened: 0, rowsReopened: 0 });
+    const row = await readRow(rowId);
+    expect(row.status).toBe('failed_permanent');
+    expect(row.botLevelRetriedAt).toBeNull();
+    expect((await readRelease(releaseId)).completedAt).not.toBeNull();
+  });
+
+  it('leaves failed_transient to its own pass, which reopens it without stamping the bot-level marker', async () => {
+    const { rowId } = await seedReleaseWithRow({ ageHours: 2, status: 'failed_transient' });
+
+    await reopenBotLevelFailures(prisma);
+    const untouched = await readRow(rowId);
+    expect(untouched.status).toBe('failed_transient');
+    expect(untouched.botLevelRetriedAt).toBeNull();
+
+    await reopenTransientFailures(prisma);
+    const reopened = await readRow(rowId);
+    expect(reopened.status).toBe('pending');
+    expect(reopened.botLevelRetriedAt).toBeNull();
+  });
+
+  it('keeps an announcement completed when its only failed row is not reopenable', async () => {
+    const permanent = await seedReleaseWithRow({ ageHours: 2, status: 'failed_permanent' });
+    const spent = await seedReleaseWithRow({
+      ageHours: 3,
+      status: 'failed_bot_level',
+      botLevelRetriedAt: new Date(Date.now() - HOUR_MS),
+    });
+
+    await reopenBotLevelFailures(prisma);
+
+    expect((await readRelease(permanent.releaseId)).completedAt).not.toBeNull();
+    expect((await readRelease(spent.releaseId)).completedAt).not.toBeNull();
+  });
+
+  it('feeds the same run sweep: the reopened row is re-enqueued', async () => {
+    const { rowId } = await seedReleaseWithRow({ ageHours: 2, status: 'failed_bot_level' });
+
+    await reopenBotLevelFailures(prisma);
+    await sweepIncompleteBroadcasts({ prisma, queue });
+
+    expect(addValidatedJobMock).toHaveBeenCalledTimes(1);
+    const jobData = addValidatedJobMock.mock.calls[0][2] as {
+      recipients: { deliveryLogId: string }[];
+    };
+    expect(jobData.recipients.map(recipient => recipient.deliveryLogId)).toEqual([rowId]);
   });
 });
