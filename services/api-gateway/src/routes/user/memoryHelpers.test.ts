@@ -93,6 +93,7 @@ describe('memoryHelpers', () => {
       expect(mockPrisma.persona.findMany).toHaveBeenCalledWith({
         where: { ownerId: 'user-uuid' },
         select: { id: true },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       });
     });
 

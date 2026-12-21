@@ -24,6 +24,67 @@ import { getDefaultPersonaId, getOwnedPersonaIds, getPersonalityById } from './m
 
 const logger = createLogger('user-memory');
 
+/** Upper bound on persona rows read for the per-persona breakdown. */
+const PERSONA_BREAKDOWN_LIMIT = 100;
+
+interface PersonaBreakdownEntry {
+  personaId: string;
+  name: string;
+  totalCount: number;
+  lockedCount: number;
+}
+
+/**
+ * Per-persona live-memory counts for one personality, limited to personas that
+ * hold at least one memory. Sorted by name, then id.
+ */
+async function buildPersonaBreakdown(
+  prisma: RouteDeps['prisma'],
+  personaIds: string[],
+  personalityId: string
+): Promise<PersonaBreakdownEntry[]> {
+  const where = { personaId: { in: personaIds }, personalityId, visibility: 'normal' };
+  const [totals, locked] = await Promise.all([
+    prisma.memory.groupBy({ by: ['personaId'], where, _count: { _all: true } }),
+    prisma.memory.groupBy({
+      by: ['personaId'],
+      where: { ...where, isLocked: true },
+      _count: { _all: true },
+    }),
+  ]);
+
+  const lockedById = new Map(locked.map(row => [row.personaId, row._count._all]));
+  const withMemories = totals.flatMap(row =>
+    row.personaId === null ? [] : [{ id: row.personaId, total: row._count._all }]
+  );
+  if (withMemories.length === 0) {
+    return [];
+  }
+
+  const names = await prisma.persona.findMany({
+    where: { id: { in: withMemories.map(p => p.id) } },
+    select: { id: true, name: true },
+    take: PERSONA_BREAKDOWN_LIMIT,
+  });
+  const nameById = new Map(names.map(p => [p.id, p.name]));
+
+  return withMemories
+    .flatMap(p => {
+      const name = nameById.get(p.id);
+      return name === undefined
+        ? []
+        : [
+            {
+              personaId: p.id,
+              name,
+              totalCount: p.total,
+              lockedCount: lockedById.get(p.id) ?? 0,
+            },
+          ];
+    })
+    .sort((a, b) => a.name.localeCompare(b.name) || a.personaId.localeCompare(b.personaId));
+}
+
 /** Handler for GET /user/memory/stats */
 
 export const handleGetStats = (deps: RouteDeps): RequestHandler => {
@@ -76,13 +137,14 @@ export const handleGetStats = (deps: RouteDeps): RequestHandler => {
             oldestMemory: null,
             newestMemory: null,
             freshModeEnabled,
+            personas: [],
           },
           StatusCodes.OK
         );
         return;
       }
 
-      const [totalCount, lockedCount, oldestMemory, newestMemory] = await Promise.all([
+      const [totalCount, lockedCount, oldestMemory, newestMemory, personas] = await Promise.all([
         prisma.memory.count({
           where: { personaId: { in: personaIds }, personalityId, visibility: 'normal' },
         }),
@@ -104,6 +166,7 @@ export const handleGetStats = (deps: RouteDeps): RequestHandler => {
           orderBy: { createdAt: 'desc' },
           select: { createdAt: true },
         }),
+        buildPersonaBreakdown(prisma, personaIds, personalityId),
       ]);
 
       logger.debug(
@@ -122,6 +185,7 @@ export const handleGetStats = (deps: RouteDeps): RequestHandler => {
           oldestMemory: oldestMemory?.createdAt?.toISOString() ?? null,
           newestMemory: newestMemory?.createdAt?.toISOString() ?? null,
           freshModeEnabled,
+          personas,
         },
         StatusCodes.OK
       );
