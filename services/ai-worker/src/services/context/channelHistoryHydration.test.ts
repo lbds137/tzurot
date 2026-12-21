@@ -314,4 +314,75 @@ describe('hydrateChannelHistory', () => {
       ]);
     });
   });
+
+  describe('denylist BLOCK filter', () => {
+    function rowFor(id: string, personaId: string): ConversationMessage {
+      return {
+        id,
+        role: MessageRole.User,
+        content: `content-${id}`,
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+        personaId,
+        personaName: 'p',
+        channelId: 'chan-1',
+        guildId: 'guild-1',
+      } as ConversationMessage;
+    }
+
+    function dataSourceWith(rows: ConversationMessage[]): ContextDataSource {
+      return {
+        getChannelHistoryWindow: vi.fn().mockResolvedValue({
+          messages: rows,
+          meta: {
+            inScopeCount: rows.length,
+            evicted: 0,
+            take: rows.length,
+            chunk: 0,
+            headRowId: null,
+            degraded: false,
+          },
+        }),
+        getPersonaIdsOwnedByDiscordIds: vi.fn().mockResolvedValue(['persona-denied']),
+      } as unknown as ContextDataSource;
+    }
+
+    it('drops rows of a denied persona and forwards the envelope ids to the persona lookup', async () => {
+      const dataSource = dataSourceWith([
+        rowFor('keep', 'persona-ok'),
+        rowFor('drop', 'persona-denied'),
+      ]);
+
+      const { dbHistory, deniedScope } = await hydrateChannelHistory({
+        dataSource,
+        jobContext: makeJobContext({
+          rawAssemblyInputs: { rawBlockDeniedDiscordIds: ['discord-denied'] },
+        } as unknown as Partial<JobContext>),
+        personality: PERSONALITY,
+        configOverrides: undefined,
+        channelId: 'chan-1',
+        contextEpoch: undefined,
+      });
+
+      expect(dataSource.getPersonaIdsOwnedByDiscordIds).toHaveBeenCalledWith(['discord-denied']);
+      expect(dbHistory.map(m => m.id)).toEqual(['keep']);
+      expect(deniedScope).toBeDefined();
+    });
+
+    it('filters nothing and runs no lookup when the envelope carries no denied ids', async () => {
+      const dataSource = dataSourceWith([rowFor('a', 'persona-denied')]);
+
+      const { dbHistory, deniedScope } = await hydrateChannelHistory({
+        dataSource,
+        jobContext: makeJobContext(),
+        personality: PERSONALITY,
+        configOverrides: undefined,
+        channelId: 'chan-1',
+        contextEpoch: undefined,
+      });
+
+      expect(dataSource.getPersonaIdsOwnedByDiscordIds).not.toHaveBeenCalled();
+      expect(dbHistory.map(m => m.id)).toEqual(['a']);
+      expect(deniedScope).toBeUndefined();
+    });
+  });
 });

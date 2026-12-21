@@ -1,0 +1,100 @@
+/**
+ * Denylist context filter for STORED history.
+ *
+ * bot-client ships the Discord ids that are BLOCK-denied for the message's scope
+ * (`rawBlockDeniedDiscordIds`). Stored rows carry only a `personaId`, so the
+ * ids are resolved to the personas those users own, then:
+ *  - rows belonging to a denied persona are dropped (user AND assistant rows:
+ *    an assistant row carries the persona of the user it replied to and may
+ *    quote them), and
+ *  - references stored on the remaining rows whose `authorDiscordId` is a
+ *    denied id are replaced with the hidden placeholder.
+ *
+ * Limit: a forward or an unresolvable author is stored without a usable
+ * `authorDiscordId` and cannot be matched, so it is left unchanged.
+ */
+
+import type {
+  ConversationMessage,
+  CrossChannelHistoryGroup,
+} from '@tzurot/common-types/types/conversationMessage';
+import { toHiddenStoredReference } from '@tzurot/common-types/utils/hiddenReference';
+import type { ContextDataSource } from './types.js';
+
+/** The denied scope of one assembly: Discord ids plus the personas they own. */
+export interface DeniedHistoryScope {
+  deniedDiscordIds: ReadonlySet<string>;
+  deniedPersonaIds: ReadonlySet<string>;
+}
+
+/**
+ * Resolve the envelope's denied Discord ids to their owned persona ids with one
+ * bounded query. ABSENT or EMPTY ids = nothing denied and no query. Returns
+ * `undefined` for "nothing denied" so callers can skip the filter entirely.
+ */
+export async function resolveDeniedHistoryScope(
+  dataSource: Pick<ContextDataSource, 'getPersonaIdsOwnedByDiscordIds'>,
+  rawBlockDeniedDiscordIds: readonly string[] | undefined
+): Promise<DeniedHistoryScope | undefined> {
+  if (rawBlockDeniedDiscordIds === undefined || rawBlockDeniedDiscordIds.length === 0) {
+    return undefined;
+  }
+  const deniedDiscordIds = new Set(rawBlockDeniedDiscordIds);
+  const personaIds = await dataSource.getPersonaIdsOwnedByDiscordIds([...deniedDiscordIds]);
+  return { deniedDiscordIds, deniedPersonaIds: new Set(personaIds) };
+}
+
+/** Hide denied authors' stored references on one row; the input is never mutated. */
+function redactStoredReferences(
+  message: ConversationMessage,
+  deniedDiscordIds: ReadonlySet<string>
+): ConversationMessage {
+  const refs = message.messageMetadata?.referencedMessages;
+  if (message.messageMetadata === undefined || refs === undefined) {
+    return message;
+  }
+  const isDenied = (authorDiscordId: string | undefined): boolean =>
+    authorDiscordId !== undefined && deniedDiscordIds.has(authorDiscordId);
+  if (!refs.some(ref => isDenied(ref.authorDiscordId))) {
+    return message;
+  }
+  return {
+    ...message,
+    messageMetadata: {
+      ...message.messageMetadata,
+      referencedMessages: refs.map(ref =>
+        isDenied(ref.authorDiscordId) ? toHiddenStoredReference(ref) : ref
+      ),
+    },
+  };
+}
+
+/**
+ * Drop denied personas' rows and redact denied authors' stored references on
+ * the rest. `undefined` scope returns the input untouched.
+ */
+export function applyDenylistToHistory(
+  messages: ConversationMessage[],
+  scope: DeniedHistoryScope | undefined
+): ConversationMessage[] {
+  if (scope === undefined) {
+    return messages;
+  }
+  return messages
+    .filter(message => !scope.deniedPersonaIds.has(message.personaId))
+    .map(message => redactStoredReferences(message, scope.deniedDiscordIds));
+}
+
+/** Same filter applied to each cross-channel group's rows. */
+export function applyDenylistToGroups(
+  groups: CrossChannelHistoryGroup[],
+  scope: DeniedHistoryScope | undefined
+): CrossChannelHistoryGroup[] {
+  if (scope === undefined) {
+    return groups;
+  }
+  return groups.map(group => ({
+    ...group,
+    messages: applyDenylistToHistory(group.messages, scope),
+  }));
+}

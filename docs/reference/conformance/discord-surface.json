@@ -7,7 +7,7 @@
   },
   "totals": {
     "entries": 3217,
-    "sites": 7420
+    "sites": 7423
   },
   "entries": [
     {
@@ -8642,19 +8642,19 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/contextBuilder/blockDeniedChecker.ts",
       "symbol": "channel",
-      "count": 1
+      "count": 2
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/services/contextBuilder/blockDeniedChecker.ts",
       "symbol": "channelId",
-      "count": 1
+      "count": 2
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/services/contextBuilder/blockDeniedChecker.ts",
       "symbol": "guildId",
-      "count": 1
+      "count": 2
     },
     {
       "category": "client-methods",

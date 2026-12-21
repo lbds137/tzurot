@@ -15,7 +15,10 @@ import type { ServiceClient } from '@tzurot/clients';
 import type { MessageContext } from '../types.js';
 import { extractDiscordEnvironment } from '../utils/discordContext.js';
 import { buildMessageContent } from '../utils/MessageContentBuilder.js';
-import { buildBlockDeniedChecker } from './contextBuilder/blockDeniedChecker.js';
+import {
+  buildBlockDeniedChecker,
+  buildBlockDeniedIds,
+} from './contextBuilder/blockDeniedChecker.js';
 import { excludeFetchedMessages } from './contextBuilder/excludeFetchedMessages.js';
 import {
   hasVoiceAttachments,
@@ -439,6 +442,7 @@ export class MessageContextBuilder {
       rawMentionedRoles: refsAndMentions.rawMentionedRoles,
       rawAuthorDisplayName: displayName,
       rawActiveGuildMemberInfo: guildMemberInfo,
+      rawBlockDeniedDiscordIds: buildBlockDeniedIds(this.denylistCache, message, personality.id),
       rawMessageEmbedsXml:
         refsAndMentions.refreshedMessage !== undefined &&
         triggerEmbedsXml !== undefined &&

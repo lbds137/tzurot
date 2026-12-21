@@ -81,6 +81,14 @@ export interface ContextDataSource {
    */
   findUserByDiscordId(discordId: string): Promise<{ id: string; username: string } | null>;
 
+  /**
+   * Ids of every persona owned by a user with one of the given Discord ids
+   * (Persona.ownerId → User.discordId). Bounded; empty input returns [] without
+   * a query. Used to map the envelope's BLOCK-denied Discord ids onto the
+   * `personaId` that stored history rows carry.
+   */
+  getPersonaIdsOwnedByDiscordIds(discordIds: string[]): Promise<string[]>;
+
   /** IANA timezone for an INTERNAL user id ('UTC' fallback). */
   getUserTimezone(internalUserId: string): Promise<string>;
 

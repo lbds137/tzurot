@@ -67,3 +67,34 @@ describe('rawAssemblyInputsSchema — guild/attachment raw forms', () => {
     expect(result.success).toBe(false);
   });
 });
+
+describe('rawAssemblyInputsSchema — rawBlockDeniedDiscordIds', () => {
+  const base = { rawMessageContent: 'hello' };
+
+  it('parses an envelope from an older sender that omits the field', () => {
+    const result = rawAssemblyInputsSchema.safeParse(base);
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.rawBlockDeniedDiscordIds).toBeUndefined();
+    }
+  });
+
+  it('preserves the id list through a parse', () => {
+    const result = rawAssemblyInputsSchema.safeParse({
+      ...base,
+      rawBlockDeniedDiscordIds: ['111', '222'],
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.rawBlockDeniedDiscordIds).toEqual(['111', '222']);
+    }
+  });
+
+  it('rejects non-string ids', () => {
+    const result = rawAssemblyInputsSchema.safeParse({
+      ...base,
+      rawBlockDeniedDiscordIds: [111],
+    });
+    expect(result.success).toBe(false);
+  });
+});
