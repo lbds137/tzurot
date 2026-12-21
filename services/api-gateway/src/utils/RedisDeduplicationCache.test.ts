@@ -411,20 +411,138 @@ describe('RedisDeduplicationCache', () => {
       expect(keyA).not.toBe(keyB);
     });
 
-    it('should produce different hashes for different personalities', async () => {
+    it('should produce different hashes for different personality IDs even with the same name', async () => {
       const [keyA, keyB] = await reserveKeys(createMockRequest('Hello'), {
         ...createMockRequest('Hello'),
         personality: {
           ...createMockRequest('Hello').personality,
-          name: 'DifferentBot',
+          id: 'different-personality-id',
+          name: 'TestBot',
         },
       });
 
       expect(keyA).not.toBe(keyB);
     });
 
-    it('should produce same hash for identical requests', async () => {
-      const request = createMockRequest('Hello world');
+    it('should produce the same hash when personality ID matches even if name differs', async () => {
+      const [keyA, keyB] = await reserveKeys(createMockRequest('Hello'), {
+        ...createMockRequest('Hello'),
+        personality: {
+          ...createMockRequest('Hello').personality,
+          name: 'RenamedBot',
+        },
+      });
+
+      expect(keyA).toBe(keyB);
+    });
+
+    it('should produce different hashes for distinct attachments on the same text', async () => {
+      const base = createMockRequest('');
+      const [keyA, keyB] = await reserveKeys(
+        {
+          ...base,
+          context: {
+            ...base.context,
+            attachments: [
+              {
+                id: 'att-1',
+                url: 'https://cdn.discordapp.com/attachments/1/1/first.png',
+                contentType: 'image/png',
+                name: 'first.png',
+                size: 1024,
+              },
+            ],
+          },
+        },
+        {
+          ...base,
+          context: {
+            ...base.context,
+            attachments: [
+              {
+                id: 'att-2',
+                url: 'https://cdn.discordapp.com/attachments/1/2/second.png',
+                contentType: 'image/png',
+                name: 'second.png',
+                size: 2048,
+              },
+            ],
+          },
+        }
+      );
+
+      expect(keyA).not.toBe(keyB);
+    });
+
+    it('should distinguish a message with an attachment from the same text without attachments', async () => {
+      const base = createMockRequest('Look at this');
+      const [keyWithout, keyWith] = await reserveKeys(base, {
+        ...base,
+        context: {
+          ...base.context,
+          attachments: [
+            {
+              url: 'https://cdn.discordapp.com/attachments/1/1/photo.png',
+              contentType: 'image/png',
+            },
+          ],
+        },
+      });
+
+      expect(keyWithout).not.toBe(keyWith);
+    });
+
+    it('should treat undefined and empty attachments arrays identically', async () => {
+      const base = createMockRequest('Hello world');
+      const [keyUndefined, keyEmpty] = await reserveKeys(base, {
+        ...base,
+        context: {
+          ...base.context,
+          attachments: [],
+        },
+      });
+
+      expect(keyUndefined).toBe(keyEmpty);
+    });
+
+    it('should produce different hashes for distinct reroll attempts on the same text', async () => {
+      const base = createMockRequest('Hello world');
+      const [keyA, keyB] = await reserveKeys(
+        {
+          ...base,
+          context: {
+            ...base.context,
+            reroll: { rowId: 'row-1', attemptId: 'attempt-1' },
+          },
+        },
+        {
+          ...base,
+          context: {
+            ...base.context,
+            reroll: { rowId: 'row-1', attemptId: 'attempt-2' },
+          },
+        }
+      );
+
+      expect(keyA).not.toBe(keyB);
+    });
+
+    it('should produce same hash for identical requests including attachments', async () => {
+      const request: GenerateRequest = {
+        ...createMockRequest('Hello world'),
+        context: {
+          ...createMockRequest('Hello world').context,
+          attachments: [
+            {
+              id: 'att-1',
+              url: 'https://cdn.discordapp.com/attachments/1/1/same.png',
+              contentType: 'image/png',
+              name: 'same.png',
+              size: 512,
+            },
+          ],
+        },
+      };
       const [keyA, keyB] = await reserveKeys(request, request);
 
       expect(keyA).toBe(keyB);

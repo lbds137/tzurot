@@ -42,6 +42,8 @@ export interface GenerateResponse {
   jobId: string;
   requestId: string;
   status: JobStatus;
+  /** True when the request matched an active deduplication reservation. */
+  duplicate?: boolean;
   // When wait=true, includes the result directly (uses full LLMGenerationResult)
   result?: LLMGenerationResult;
   timestamp?: string;

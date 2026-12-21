@@ -2487,4 +2487,200 @@ describe('MultiTagCoordinator — all-terminal adoption drains the REAL ordering
       totalBuffered: 0,
     });
   });
+
+  it('handles a duplicate gateway response cleanly without dropping the first fan-out or stalling the channel', async () => {
+    const alice = buildPersonality('Alice');
+    const channel = buildChannel();
+    const realOrdering = new ResponseOrderingService();
+    const slotDeliveryLocal = {
+      deliverSuccess: vi.fn().mockResolvedValue(undefined),
+      deliverError: vi.fn().mockResolvedValue(undefined),
+      deliverErrorNoPersist: vi.fn().mockResolvedValue(undefined),
+    };
+    const jobTrackerLocal = {
+      trackJob: vi.fn(),
+      completeJob: vi.fn(),
+      isTracking: vi.fn().mockReturnValue(false),
+    };
+    const chatManagerLocal = {
+      submitChatJob: vi
+        .fn()
+        .mockResolvedValueOnce({
+          kind: 'submitted',
+          jobId: 'job-shared-1',
+          trackingContext: {
+            kind: 'message',
+            channel,
+            guildId: 'guild-1',
+            clientId: 'bot-1',
+            userMessageTime: new Date(),
+            message: buildMessage({ id: 'msg-1' } as Partial<Message>),
+            personality: alice,
+            personaId: 'persona-1',
+            userMessageContent: 'continue',
+          },
+        })
+        .mockResolvedValueOnce({
+          kind: 'duplicate',
+          jobId: 'job-shared-1',
+        }),
+      saveUserMessage: vi.fn().mockResolvedValue({ kind: 'saved' }),
+    };
+    const persistenceLocal = {
+      putEntry: vi.fn().mockResolvedValue(undefined),
+      updateEntry: vi.fn().mockResolvedValue(undefined),
+      deleteEntry: vi.fn().mockResolvedValue(undefined),
+      markStale: vi.fn().mockResolvedValue(undefined),
+      isStale: vi.fn().mockResolvedValue(false),
+      clearDMBackfillTried: vi.fn().mockResolvedValue(undefined),
+      markSyntheticTimeout: vi.fn().mockResolvedValue(undefined),
+      markSlotDelivered: vi.fn().mockResolvedValue(undefined),
+    };
+
+    const coord = new MultiTagCoordinator({
+      chatManager: chatManagerLocal as unknown as MultiTagCoordinatorDeps['chatManager'],
+      jobTracker: jobTrackerLocal as unknown as MultiTagCoordinatorDeps['jobTracker'],
+      orderingService: realOrdering,
+      slotDelivery: slotDeliveryLocal as unknown as MultiTagCoordinatorDeps['slotDelivery'],
+      persistence: persistenceLocal as unknown as MultiTagCoordinatorDeps['persistence'],
+      queue: {
+        getJob: vi.fn().mockResolvedValue(null),
+      } as unknown as MultiTagCoordinatorDeps['queue'],
+    });
+
+    const msg1 = buildMessage({ id: 'msg-1' } as Partial<Message>);
+    const msg2 = buildMessage({ id: 'msg-2' } as Partial<Message>);
+
+    // First message starts tracking job-shared-1.
+    await coord.startFanOut({
+      message: msg1,
+      channel,
+      slots: [buildResolvedSlot(alice)],
+      content: 'continue',
+      truncated: false,
+      maxTags: 5,
+    });
+    // Second identical message returns duplicate for job-shared-1.
+    await coord.startFanOut({
+      message: msg2,
+      channel,
+      slots: [buildResolvedSlot(alice)],
+      content: 'continue',
+      truncated: false,
+      maxTags: 5,
+    });
+
+    // Only one group was persisted, tracked, and registered in the ordering queue;
+    // msg2 did NOT receive a false "characters unavailable" notice.
+    expect(persistenceLocal.putEntry).toHaveBeenCalledTimes(1);
+    expect(jobTrackerLocal.trackJob).toHaveBeenCalledTimes(1);
+    expect(msg2.reply).not.toHaveBeenCalled();
+    expect(realOrdering.getStats().totalPending).toBe(1);
+    expect(coord.ownsJob('job-shared-1')).toBe(true);
+
+    // When job-shared-1 completes, the first group delivers and drains the channel queue cleanly.
+    await coord.handleJobResult('job-shared-1', {
+      requestId: 'req-1',
+      success: true,
+      content: 'Alice replies once.',
+    });
+    expect(slotDeliveryLocal.deliverSuccess).toHaveBeenCalledTimes(1);
+    expect(realOrdering.getStats()).toEqual({
+      channelCount: 0,
+      totalPending: 0,
+      totalBuffered: 0,
+    });
+  });
+
+  it('defense-in-depth: refuses to overwrite active group ownership even if submitChatJob returns an already-owned jobId', async () => {
+    const alice = buildPersonality('Alice');
+    const channel = buildChannel();
+    const realOrdering = new ResponseOrderingService();
+    const slotDeliveryLocal = {
+      deliverSuccess: vi.fn().mockResolvedValue(undefined),
+      deliverError: vi.fn().mockResolvedValue(undefined),
+      deliverErrorNoPersist: vi.fn().mockResolvedValue(undefined),
+    };
+    const jobTrackerLocal = {
+      trackJob: vi.fn(),
+      completeJob: vi.fn(),
+      isTracking: vi.fn().mockReturnValue(false),
+    };
+    const submittedResult = {
+      kind: 'submitted' as const,
+      jobId: 'job-collision-1',
+      trackingContext: {
+        kind: 'message' as const,
+        channel,
+        guildId: 'guild-1',
+        clientId: 'bot-1',
+        userMessageTime: new Date(),
+        message: buildMessage({ id: 'msg-1' } as Partial<Message>),
+        personality: alice,
+        personaId: 'persona-1',
+        userMessageContent: 'continue',
+      },
+    };
+    const chatManagerLocal = {
+      submitChatJob: vi.fn().mockResolvedValue(submittedResult),
+      saveUserMessage: vi.fn().mockResolvedValue({ kind: 'saved' }),
+    };
+    const persistenceLocal = {
+      putEntry: vi.fn().mockResolvedValue(undefined),
+      updateEntry: vi.fn().mockResolvedValue(undefined),
+      deleteEntry: vi.fn().mockResolvedValue(undefined),
+      markStale: vi.fn().mockResolvedValue(undefined),
+      isStale: vi.fn().mockResolvedValue(false),
+      clearDMBackfillTried: vi.fn().mockResolvedValue(undefined),
+      markSyntheticTimeout: vi.fn().mockResolvedValue(undefined),
+      markSlotDelivered: vi.fn().mockResolvedValue(undefined),
+    };
+
+    const coord = new MultiTagCoordinator({
+      chatManager: chatManagerLocal as unknown as MultiTagCoordinatorDeps['chatManager'],
+      jobTracker: jobTrackerLocal as unknown as MultiTagCoordinatorDeps['jobTracker'],
+      orderingService: realOrdering,
+      slotDelivery: slotDeliveryLocal as unknown as MultiTagCoordinatorDeps['slotDelivery'],
+      persistence: persistenceLocal as unknown as MultiTagCoordinatorDeps['persistence'],
+      queue: {
+        getJob: vi.fn().mockResolvedValue(null),
+      } as unknown as MultiTagCoordinatorDeps['queue'],
+    });
+
+    const msg1 = buildMessage({ id: 'msg-1' } as Partial<Message>);
+    const msg2 = buildMessage({ id: 'msg-2' } as Partial<Message>);
+
+    await coord.startFanOut({
+      message: msg1,
+      channel,
+      slots: [buildResolvedSlot(alice)],
+      content: 'continue',
+      truncated: false,
+      maxTags: 5,
+    });
+    await coord.startFanOut({
+      message: msg2,
+      channel,
+      slots: [buildResolvedSlot(alice)],
+      content: 'continue',
+      truncated: false,
+      maxTags: 5,
+    });
+
+    expect(persistenceLocal.putEntry).toHaveBeenCalledTimes(1);
+    expect(jobTrackerLocal.trackJob).toHaveBeenCalledTimes(1);
+    expect(msg2.reply).not.toHaveBeenCalled();
+
+    await coord.handleJobResult('job-collision-1', {
+      requestId: 'req-1',
+      success: true,
+      content: 'Delivered without stall.',
+    });
+    expect(slotDeliveryLocal.deliverSuccess).toHaveBeenCalledTimes(1);
+    expect(realOrdering.getStats()).toEqual({
+      channelCount: 0,
+      totalPending: 0,
+      totalBuffered: 0,
+    });
+  });
 });

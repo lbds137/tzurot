@@ -55,7 +55,11 @@ const aiJobAckShape = {
 export const AiJobAckResponseSchema = z.object(aiJobAckShape);
 
 /** Response shape for POST /ai/generate. */
-export const AiGenerateResponseSchema = z.object(aiJobAckShape);
+export const AiGenerateResponseSchema = z.object({
+  ...aiJobAckShape,
+  /** True when the request matched an active deduplication reservation instead of enqueueing a new job. */
+  duplicate: z.boolean().optional(),
+});
 
 /** Response shape for POST /ai/transcribe (`result` carries transcription content). */
 export const AiTranscribeResponseSchema = z.object(aiJobAckShape);

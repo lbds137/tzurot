@@ -78,6 +78,10 @@ export type SubmitChatJobResult =
       trackingContext: MessageJobContext;
     }
   | {
+      kind: 'duplicate';
+      jobId: string;
+    }
+  | {
       kind: 'denied';
       reason: 'denylisted' | 'nsfw-blocked' | 'unsupported-channel';
       /**
@@ -273,11 +277,23 @@ export class PersonalityChatManager {
     const nonEmptySkipped =
       skippedMessages !== undefined && skippedMessages.length > 0 ? skippedMessages : undefined;
 
-    const { jobId } = await generate(personality, {
+    const { jobId, duplicate } = await generate(personality, {
       ...context,
       triggerMessageId: message.id,
       ...(nonEmptySkipped !== undefined ? { skippedMessages: nonEmptySkipped } : {}),
     });
+
+    if (duplicate === true) {
+      logger.info(
+        {
+          jobId,
+          personalityId: personality.id,
+          messageId: message.id,
+        },
+        'Duplicate chat request matched existing job — skipping duplicate tracking'
+      );
+      return { kind: 'duplicate', jobId };
+    }
 
     logger.info(
       {

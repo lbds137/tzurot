@@ -200,6 +200,9 @@ export function toSnapshot(entry: RuntimeEntry): CoordinatorEntrySnapshot {
  * an anonymous string.
  *
  * - `'submitted'` — a live job to coordinate.
+ * - `'duplicate'` — the gateway matched an active deduplication reservation;
+ *   the original trigger already owns tracking/delivery for this job, so this
+ *   fan-out skips tracking and stays silent for this slot.
  * - `'held'` — an activation trigger coalesced into an in-flight generation's
  *   hold slot; its user row is already saved and its follow-up submits on
  *   release, so the current fan-out stays silent for this slot.
@@ -227,6 +230,11 @@ export type SlotOutcome =
       personaId: string;
       source: SlotSource;
       isAutoResponse: boolean;
+    }
+  | {
+      kind: 'duplicate';
+      jobId: string;
+      personality: LoadedPersonality;
     }
   | {
       kind: 'held';
@@ -305,15 +313,17 @@ export function partitionSlotSubmissions(slotSubmissions: SlotOutcome[]): {
 }
 
 /**
- * Whether the all-failed notice is suppressed — judged on the non-held
- * submissions only:
+ * Whether the all-failed notice is suppressed — judged on the non-held,
+ * non-duplicate submissions only:
  *
- * - every slot held: nothing was denied, and every held slot's response still
- *   arrives on its release — full silence.
- * - held beside only silent denials (MUTE-silent or nsfw-blocked): the held
- *   slots' responses arrive later, and the denials want silence anyway.
- * - held beside an overt BLOCK denial: the notice STAYS — the denial is real
- *   and the generic copy is accurate for it; the held slot does not hide it.
+ * - every slot held or deduplicated: nothing was denied, and every slot's
+ *   response is already in flight or arrives on release — full silence.
+ * - held/duplicate beside only silent denials (MUTE-silent or nsfw-blocked):
+ *   the active/held slots' responses arrive on their own, and the denials want
+ *   silence anyway.
+ * - held/duplicate beside an overt BLOCK denial: the notice STAYS — the denial
+ *   is real and the generic copy is accurate for it; the held/duplicate slot
+ *   does not hide it.
  * - MUTE-silent: MUTE's contract is "ignore but keep in context", so posting
  *   the unavailable notice would announce the exact denial MUTE exists to
  *   hide. Full silence is the feature.
@@ -331,12 +341,14 @@ export function shouldSuppressAllFailedNotice(
   slotSubmissions: SlotOutcome[],
   erroredOutcomes: ErroredSlotOutcome[]
 ): boolean {
-  const nonHeld = slotSubmissions.filter(o => o.kind !== 'held');
+  const effective = slotSubmissions.filter(o => o.kind !== 'held' && o.kind !== 'duplicate');
   return (
     erroredOutcomes.length === 0 &&
     slotSubmissions.length > 0 &&
-    (nonHeld.length === 0 ||
-      nonHeld.every(o => o.kind === 'denied' && (o.silent === true || o.reason === 'nsfw-blocked')))
+    (effective.length === 0 ||
+      effective.every(
+        o => o.kind === 'denied' && (o.silent === true || o.reason === 'nsfw-blocked')
+      ))
   );
 }
 
@@ -467,15 +479,16 @@ export function markTimedOutSlots(
 
 /**
  * Log the all-denied suppression decision and per-reason denial counts for
- * an all-failed multi-tag batch. Skipped entirely when any slot is held —
- * its outcome arrives on release, so this is not an all-denied batch.
+ * an all-failed multi-tag batch. Skipped entirely when any slot is held or
+ * deduplicated — those slots already have an active or queued turn, so this is
+ * not an all-denied batch.
  */
 export function logAllDeniedDecision(
   sourceMessageId: string,
   slotSubmissions: SlotOutcome[],
   suppressNotice: boolean
 ): void {
-  if (slotSubmissions.some(o => o.kind === 'held')) {
+  if (slotSubmissions.some(o => o.kind === 'held' || o.kind === 'duplicate')) {
     return;
   }
   logger.info(

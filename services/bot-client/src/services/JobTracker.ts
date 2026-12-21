@@ -235,10 +235,15 @@ export class JobTracker {
     } = {}
   ): void {
     const channel = context.channel;
-    // Clear any existing tracking for this jobId (shouldn't happen, but be safe)
+    // Never replace an active tracker entry: keeping the original entry alive
+    // preserves its typing indicator, durable recovery mirror, and ordering
+    // ownership instead of orphaning the first caller's slot.
     if (this.activeJobs.has(jobId)) {
-      logger.warn({ jobId }, 'Job already tracked - clearing old tracker');
-      this.completeJob(jobId);
+      logger.error(
+        { jobId, channelId: channel.id },
+        'Job already tracked — keeping existing tracker entry'
+      );
+      return;
     }
 
     const startTime = options.startTime ?? Date.now();

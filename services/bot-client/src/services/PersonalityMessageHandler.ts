@@ -69,6 +69,18 @@ export class PersonalityMessageHandler {
         isAutoResponse: options.isAutoResponse,
       });
 
+      if (result.kind === 'duplicate') {
+        logger.info(
+          {
+            jobId: result.jobId,
+            personalityId: personality.id,
+            messageId: message.id,
+          },
+          'Duplicate chat request matched existing job — skipping duplicate tracking'
+        );
+        return;
+      }
+
       if (result.kind !== 'submitted') {
         logger.debug(
           {

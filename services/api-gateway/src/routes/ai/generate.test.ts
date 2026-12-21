@@ -8,6 +8,7 @@ import request from 'supertest';
 import { handleAiGenerate } from './generate.js';
 import { COALESCING } from '@tzurot/common-types/constants/message';
 import { JobStatus, JOB_PREFIXES } from '@tzurot/common-types/constants/queue';
+import { AiGenerateResponseSchema } from '@tzurot/common-types/schemas/api/ai';
 import type { RouteDeps } from '../routeDeps.js';
 import { stubRouteResolvers } from '../../test/shared-route-test-utils.js';
 
@@ -34,20 +35,20 @@ vi.mock('../../utils/jobChainOrchestrator.js', async () => {
   };
 });
 
-// `sendCustomSuccess` is wrapped (delegating to the real one by default) so a
+// `sendContractSuccess` is wrapped (delegating to the real one by default) so a
 // single test can make a POST-enqueue statement throw. Nothing else in the
 // module is stubbed.
 vi.mock('../../utils/responseHelpers.js', async () => {
   const actual = await vi.importActual<typeof import('../../utils/responseHelpers.js')>(
     '../../utils/responseHelpers.js'
   );
-  return { ...actual, sendCustomSuccess: vi.fn(actual.sendCustomSuccess) };
+  return { ...actual, sendContractSuccess: vi.fn(actual.sendContractSuccess) };
 });
 
 const { createJobChain } = await import('../../utils/jobChainOrchestrator.js');
 const mockCreateJobChain = vi.mocked(createJobChain);
-const { sendCustomSuccess } = await import('../../utils/responseHelpers.js');
-const mockSendCustomSuccess = vi.mocked(sendCustomSuccess);
+const { sendContractSuccess } = await import('../../utils/responseHelpers.js');
+const mockSendContractSuccess = vi.mocked(sendContractSuccess);
 
 /** A body that passes validation and reaches the reserve→enqueue seam. */
 const validBody = {
@@ -126,7 +127,9 @@ describe('POST /api/internal/ai/generate', () => {
     expect(response.body).toMatchObject({
       jobId: 'llm-req-123',
       status: JobStatus.Queued,
+      duplicate: false,
     });
+    expect(AiGenerateResponseSchema.safeParse(response.body).success).toBe(true);
     expect(response.body.requestId).toBeDefined();
   });
 
@@ -244,15 +247,13 @@ describe('POST /api/internal/ai/generate', () => {
       const response = await request(app).post('/generate').send(validBody);
 
       expect(response.status).toBe(200);
-      // sendSuccess wraps the payload — the duplicate response shape is unchanged
-      expect(response.body).toMatchObject({
-        success: true,
-        data: {
-          jobId: 'llm-req-existing',
-          requestId: 'req-existing',
-          status: JobStatus.Queued,
-        },
+      expect(response.body).toEqual({
+        jobId: 'llm-req-existing',
+        requestId: 'req-existing',
+        status: JobStatus.Queued,
+        duplicate: true,
       });
+      expect(AiGenerateResponseSchema.safeParse(response.body).success).toBe(true);
       expect(mockCreateJobChain).not.toHaveBeenCalled();
     });
 
@@ -269,7 +270,7 @@ describe('POST /api/internal/ai/generate', () => {
       // would let a concurrent duplicate enqueue a second real job — a
       // narrower version of the race the reservation closes. Pins that the
       // try/catch is scoped to createJobChain and not to the success path.
-      mockSendCustomSuccess.mockImplementationOnce(() => {
+      mockSendContractSuccess.mockImplementationOnce(() => {
         throw new Error('serialization blew up after the job was queued');
       });
 
