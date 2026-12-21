@@ -1453,9 +1453,9 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/contextBuilder/ReferenceExtractor.ts | guild | 1 |
 | services/bot-client/src/services/contextBuilder/ReferenceExtractor.ts | messageId | 2 |
 | services/bot-client/src/services/contextBuilder/ReferenceExtractor.ts | reference | 3 |
-| services/bot-client/src/services/contextBuilder/blockDeniedChecker.ts | channel | 1 |
-| services/bot-client/src/services/contextBuilder/blockDeniedChecker.ts | channelId | 1 |
-| services/bot-client/src/services/contextBuilder/blockDeniedChecker.ts | guildId | 1 |
+| services/bot-client/src/services/contextBuilder/blockDeniedChecker.ts | channel | 2 |
+| services/bot-client/src/services/contextBuilder/blockDeniedChecker.ts | channelId | 2 |
+| services/bot-client/src/services/contextBuilder/blockDeniedChecker.ts | guildId | 2 |
 | services/bot-client/src/services/dmWorkerReadyGate.ts | isReady | 1 |
 | services/bot-client/src/services/dmWorkerReadyGate.ts | once | 1 |
 | services/bot-client/src/services/multiTagCoordinatorHelpers.ts | author | 1 |
@@ -3287,4 +3287,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3217 entries across 7420 sites.
+Total: 3217 entries across 7423 sites.

@@ -24,10 +24,7 @@ import {
   type AttachmentMetadata,
   type GuildMemberInfo,
 } from '@tzurot/common-types/types/schemas/discord';
-import {
-  type CrossChannelHistoryGroupEntry,
-  type ReferencedMessage,
-} from '@tzurot/common-types/types/schemas/message';
+import { type CrossChannelHistoryGroupEntry } from '@tzurot/common-types/types/schemas/message';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { type RawAssemblyInputs } from '@tzurot/common-types/types/schemas/rawEnvelope';
 import {
@@ -52,7 +49,8 @@ import { fromApiMessage } from './fromApiMessage.js';
 import { countEntriesBeforeHead, logCacheBoundary } from './historyWindowTelemetry.js';
 import type { PersonaResolver, UserService } from '@tzurot/identity';
 import { rewriteRawContent, type RewrittenContent } from './contentRewriter.js';
-import { enrichRawReferences } from './referenceEnricher.js';
+import { applyDenylistToGroups, type DeniedHistoryScope } from './denylistHistoryFilter.js';
+import { enrichEnvelopeRefs } from './envelopeReferenceEnrichment.js';
 import { filterCrossChannelGroupReferences } from './referenceScopeFilter.js';
 import { recoverRelayEchoIdentities } from './relayEchoRecovery.js';
 import type { AssembledCore, ContextDataSource } from './types.js';
@@ -162,14 +160,15 @@ export class ContextAssembler {
     const activePersonaName = summon.kind === 'personal' ? summon.activePersonaName : null;
     const userTimezone = await this.deps.dataSource.getUserTimezone(user.userId);
 
-    const { dbHistory, historyWindowMeta, cap, isolatedDm } = await hydrateChannelHistory({
-      dataSource: this.deps.dataSource,
-      jobContext,
-      personality,
-      configOverrides,
-      channelId,
-      contextEpoch,
-    });
+    const { dbHistory, historyWindowMeta, cap, isolatedDm, deniedScope } =
+      await hydrateChannelHistory({
+        dataSource: this.deps.dataSource,
+        jobContext,
+        personality,
+        configOverrides,
+        channelId,
+        contextEpoch,
+      });
 
     // Step 4: envelope-carried extended context — batch-upsert the observed
     // users, resolve placeholder personaIds (shared impl, which also re-keys
@@ -200,7 +199,7 @@ export class ContextAssembler {
 
     // Step 5: re-derive reference enrichment from the raw snapshots —
     // dedup against the just-assembled history, transcripts from OWN DB.
-    const referencedMessages = await this.enrichReferences(raw, history, options);
+    const referencedMessages = await enrichEnvelopeRefs(this.deps, raw, history, options);
 
     // Step 6: content rewriting (links → user mentions → channels → roles),
     // skipped wholesale for an incognito summon to mirror the bot-side early
@@ -218,6 +217,7 @@ export class ContextAssembler {
       limit: configOverrides?.crossChannelMaxMessages ?? cap,
       maxAgeSeconds: configOverrides?.maxAge ?? undefined,
       contextEpoch,
+      deniedScope,
     });
 
     // Hoisted: an O(n) scan over the merged history, and the debug line below
@@ -367,6 +367,7 @@ export class ContextAssembler {
       limit: number;
       maxAgeSeconds: number | undefined;
       contextEpoch: Date | undefined;
+      deniedScope: DeniedHistoryScope | undefined;
     }
   ): Promise<CrossChannelHistoryGroupEntry[] | undefined> {
     // Cross-channel history and the persona are a unit: it's persona-scoped, so
@@ -391,43 +392,16 @@ export class ContextAssembler {
 
     const envByChannelId = jobContext.rawAssemblyInputs?.knownChannelEnvironments ?? {};
     const mapped = mapCrossChannelToApiFormat(
-      filterCrossChannelGroupReferences(groups).map(group => ({
-        channelEnvironment:
-          envByChannelId[group.channelId] ??
-          buildFallbackEnvironment(group.channelId, group.guildId),
-        messages: group.messages,
-      }))
+      filterCrossChannelGroupReferences(applyDenylistToGroups(groups, opts.deniedScope)).map(
+        group => ({
+          channelEnvironment:
+            envByChannelId[group.channelId] ??
+            buildFallbackEnvironment(group.channelId, group.guildId),
+          messages: group.messages,
+        })
+      )
     );
     return applyCrossChannelRenderMode(mapped, opts.renderMode);
-  }
-
-  /**
-   * Enrich raw reference snapshots (shared kernels) — undefined when the
-   * envelope carries none (ABSENT = extraction didn't run bot-side).
-   */
-  private async enrichReferences(
-    raw: RawAssemblyInputs,
-    history: ConversationMessage[],
-    options: AssembleCoreOptions | undefined
-  ): Promise<ReferencedMessage[] | undefined> {
-    if (raw.rawReferencedMessages === undefined) {
-      return undefined;
-    }
-    return enrichRawReferences({
-      rawReferences: raw.rawReferencedMessages,
-      history,
-      // DB lookup is per-message, not per-URL — the shared kernel passes
-      // attachmentUrl but this retriever drops it (each voice message row
-      // stores one transcript as its content).
-      retrieveTranscript: async (discordMessageId: string) => {
-        // DB tier only — the bot-side Redis-cache tier has no worker
-        // equivalent (accepted burn-in divergence; the row IS the transcript
-        // for persisted voice messages).
-        const row = await this.deps.dataSource.getMessageByDiscordId(discordMessageId);
-        return row?.content !== undefined && row.content.length > 0 ? row.content : null;
-      },
-      nowMs: options?.referenceDedupNowMs,
-    });
   }
 
   /**

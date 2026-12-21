@@ -327,6 +327,56 @@ export class DenylistCache {
   }
 
   /**
+   * Enumerate the Discord ids of users for whom `isBlocked(id, guildId,
+   * channelId, personalityId, parentChannelId)` is true through a USER-level
+   * entry: bot-wide user, guild-scoped, channel-scoped (with the same
+   * thread→parent inheritance, including MUTE-on-thread overriding a parent
+   * BLOCK) and personality-scoped. Bot-wide GUILD blocks are not enumerable as
+   * users (they deny everyone) and are skipped: a message from a bot-denied
+   * guild never reaches context assembly. Parity with `isBlocked` is pinned by
+   * the parity table in DenylistCache.test.ts.
+   */
+  getBlockedUserIds(
+    guildId?: string,
+    channelId?: string,
+    personalityId?: string,
+    parentChannelId?: string
+  ): string[] {
+    const blocked = new Set<string>();
+    for (const [userId, mode] of this.botUsers) {
+      // isBlocked() skips the bot-wide check for an empty id; mirror that.
+      if (mode === 'BLOCK' && userId.length > 0) {
+        blocked.add(userId);
+      }
+    }
+    const addScoped = (
+      source: Map<string, Map<string, DenylistMode>>,
+      scopeId: string | undefined,
+      fallbackScopeId?: string
+    ): void => {
+      if (scopeId === undefined) {
+        return;
+      }
+      for (const [userId, scopes] of source) {
+        const mode = scopes.get(scopeId);
+        const inherited =
+          mode === undefined && fallbackScopeId !== undefined
+            ? scopes.get(fallbackScopeId)
+            : undefined;
+        if (mode === 'BLOCK' || inherited === 'BLOCK') {
+          blocked.add(userId);
+        }
+      }
+    };
+    addScoped(this.guildUsers, guildId);
+    // Only the channel scope inherits from the parent, and only when the thread
+    // has no explicit entry of its own (an explicit MUTE overrides a parent BLOCK).
+    addScoped(this.channelUsers, channelId, parentChannelId);
+    addScoped(this.personalityUsers, personalityId);
+    return [...blocked];
+  }
+
+  /**
    * Get the map of bot-denied guild IDs (for guild-leave checks)
    */
   getDeniedGuildIds(): ReadonlyMap<string, DenylistMode> {

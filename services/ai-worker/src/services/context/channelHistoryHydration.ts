@@ -15,6 +15,11 @@ import {
 import { type JobContext } from '@tzurot/common-types/types/jobs';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { type ChannelHistoryWindowResult } from '@tzurot/conversation-history';
+import {
+  applyDenylistToHistory,
+  resolveDeniedHistoryScope,
+  type DeniedHistoryScope,
+} from './denylistHistoryFilter.js';
 import { filterHistoryMessageReferences, isDmChannelScope } from './referenceScopeFilter.js';
 import { type ContextDataSource } from './types.js';
 
@@ -31,6 +36,8 @@ export interface HydratedChannelHistory {
    * see {@link hydrateChannelHistory}'s note on the live-channel read.
    */
   isolatedDm: boolean;
+  /** BLOCK-denied scope for this turn; undefined = nothing denied (no filtering). */
+  deniedScope: DeniedHistoryScope | undefined;
 }
 
 /** Inputs to {@link hydrateChannelHistory}. */
@@ -99,10 +106,22 @@ export async function hydrateChannelHistory(
   // present, so surfacing them there is not a privacy leak. The caller gates
   // the extended-context merge on this flag; the guild asymmetry is pinned by
   // the DM/guild seam pair in `ContextAssembler.test.ts`.
+  //
+  // The denylist BLOCK filter runs here too — before the merge and reference
+  // enrichment — so a denied author's stored rows and quotes cannot reach
+  // either. The scope is returned for the cross-channel path to reuse.
+  const deniedScope = await resolveDeniedHistoryScope(
+    dataSource,
+    jobContext.rawAssemblyInputs?.rawBlockDeniedDiscordIds
+  );
   return {
-    dbHistory: filterHistoryMessageReferences(dbHistory, { channelId, isDm }),
+    dbHistory: applyDenylistToHistory(
+      filterHistoryMessageReferences(dbHistory, { channelId, isDm }),
+      deniedScope
+    ),
     historyWindowMeta,
     cap,
     isolatedDm: scopeHistoryToPersonality && isDm,
+    deniedScope,
   };
 }

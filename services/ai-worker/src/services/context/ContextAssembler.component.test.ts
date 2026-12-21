@@ -404,4 +404,120 @@ describe('ContextAssembler.assembleCore — PGLite component', () => {
     expect(ref?.referenceNumber).toBe(1);
     expect(ref?.content).toBe('assistant reply');
   });
+
+  // ── Denylist BLOCK filter on stored history ────────────────────────────────
+
+  describe('denylist context filter on stored history', () => {
+    const DENY_CHANNEL = 'deny-channel-777';
+    const DENIED_DISCORD_ID = '555000111222333444';
+    const MUTED_DISCORD_ID = '555000111222333555';
+    const DENIED_QUOTE = 'DENIED-QUOTE-TEXT';
+    const MUTED_QUOTE = 'MUTED-QUOTE-TEXT';
+
+    beforeAll(async () => {
+      const deniedUserId = generateUserUuid(DENIED_DISCORD_ID);
+      const deniedPersonaId = generatePersonaUuid('denied-user', deniedUserId);
+      await seedUserWithPersona(prisma, {
+        userId: deniedUserId,
+        personaId: deniedPersonaId,
+        discordId: DENIED_DISCORD_ID,
+        username: 'denied-user',
+        personaName: 'Denied',
+      });
+      const seed = async (
+        content: string,
+        role: MessageRole,
+        minute: number,
+        owner: string,
+        metadata?: Record<string, unknown>
+      ): Promise<void> => {
+        const createdAt = new Date(Date.UTC(2026, 5, 2, 10, minute));
+        await prisma.conversationHistory.create({
+          data: {
+            id: generateConversationHistoryUuid(DENY_CHANNEL, personalityId, owner, createdAt),
+            channelId: DENY_CHANNEL,
+            guildId: GUILD_ID,
+            personalityId,
+            personaId: owner,
+            role,
+            content,
+            discordMessageId: [`deny-${minute}`],
+            createdAt,
+            ...(metadata === undefined ? {} : { messageMetadata: metadata as object }),
+          },
+        });
+      };
+      const storedRef = (authorDiscordId: string, content: string): Record<string, unknown> => ({
+        discordMessageId: `ref-${authorDiscordId}`,
+        // Same channel, so the channel-scope reference filter keeps the entry.
+        sourceChannelId: DENY_CHANNEL,
+        authorUsername: 'someone',
+        authorDisplayName: 'Someone',
+        authorDiscordId,
+        content,
+        timestamp: '2026-06-01T09:00:00.000Z',
+        locationContext: '<location>elsewhere</location>',
+      });
+      await seed('ALLOWED-FIRST', MessageRole.User, 0, personaId);
+      // The denied user's rows sit in the MIDDLE of the window.
+      await seed('DENIED-USER-ROW', MessageRole.User, 1, deniedPersonaId);
+      await seed('DENIED-ASSISTANT-ROW', MessageRole.Assistant, 2, deniedPersonaId);
+      await seed('ALLOWED-WITH-QUOTES', MessageRole.User, 3, personaId, {
+        referencedMessages: [
+          storedRef(DENIED_DISCORD_ID, DENIED_QUOTE),
+          storedRef(MUTED_DISCORD_ID, MUTED_QUOTE),
+        ],
+      });
+      await seed('ALLOWED-LAST', MessageRole.Assistant, 4, personaId);
+    }, 30000);
+
+    function denyContext(blocked?: string[]): JobContext {
+      return jobContext({
+        channelId: DENY_CHANNEL,
+        rawAssemblyInputs: rawAssemblyInputsSchema.parse({
+          rawMessageContent: 'live trigger',
+          ...(blocked === undefined ? {} : { rawBlockDeniedDiscordIds: blocked }),
+        }),
+      });
+    }
+
+    it('drops the denied user and assistant rows from the middle of the window', async () => {
+      const core = await assembler.assembleCore(
+        denyContext([DENIED_DISCORD_ID]),
+        personality,
+        undefined
+      );
+
+      expect(core.history.map(m => m.content)).toEqual([
+        'ALLOWED-FIRST',
+        'ALLOWED-WITH-QUOTES',
+        'ALLOWED-LAST',
+      ]);
+    });
+
+    it('hides a denied author quoted in an allowed row and leaves a MUTE author untouched', async () => {
+      const core = await assembler.assembleCore(
+        denyContext([DENIED_DISCORD_ID]),
+        personality,
+        undefined
+      );
+
+      const carrier = core.history.find(m => m.content === 'ALLOWED-WITH-QUOTES');
+      const refs = carrier?.messageMetadata?.referencedMessages ?? [];
+      expect(JSON.stringify(refs)).not.toContain(DENIED_QUOTE);
+      expect(refs.some(r => r.content === 'message hidden')).toBe(true);
+      // MUTE is never listed in the envelope, so that author's quote survives.
+      expect(refs.some(r => r.content === MUTED_QUOTE)).toBe(true);
+    });
+
+    it('filters nothing when the envelope field is absent', async () => {
+      const core = await assembler.assembleCore(denyContext(), personality, undefined);
+
+      const contents = core.history.map(m => m.content);
+      expect(contents).toContain('DENIED-USER-ROW');
+      expect(contents).toContain('DENIED-ASSISTANT-ROW');
+      const carrier = core.history.find(m => m.content === 'ALLOWED-WITH-QUOTES');
+      expect(JSON.stringify(carrier?.messageMetadata)).toContain(DENIED_QUOTE);
+    });
+  });
 });

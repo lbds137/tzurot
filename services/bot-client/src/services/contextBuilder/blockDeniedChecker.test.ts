@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { ChannelType } from 'discord.js';
 import type { Message } from 'discord.js';
 import type { DenylistCache } from '../DenylistCache.js';
-import { buildBlockDeniedChecker } from './blockDeniedChecker.js';
+import { buildBlockDeniedChecker, buildBlockDeniedIds } from './blockDeniedChecker.js';
 
 function mockMessage(overrides: Record<string, unknown> = {}): Message {
   return {
@@ -53,5 +53,42 @@ describe('buildBlockDeniedChecker', () => {
     // 5th arg is the thread's PARENT id (denylist applies at the parent scope),
     // not undefined as for a top-level text channel.
     expect(isBlocked).toHaveBeenCalledWith('user-1', 'guild-1', 'thread-1', 'p-3', 'parent-1');
+  });
+});
+
+describe('buildBlockDeniedIds', () => {
+  it('returns undefined when no denylist cache is configured', () => {
+    expect(buildBlockDeniedIds(undefined, mockMessage(), 'p-1')).toBeUndefined();
+  });
+
+  it('delegates to cache.getBlockedUserIds with the message scope', () => {
+    const getBlockedUserIds = vi.fn().mockReturnValue(['u-1', 'u-2']);
+    const cache = { getBlockedUserIds } as unknown as DenylistCache;
+
+    expect(buildBlockDeniedIds(cache, mockMessage(), 'p-1')).toEqual(['u-1', 'u-2']);
+    expect(getBlockedUserIds).toHaveBeenCalledWith('guild-1', 'channel-1', 'p-1', undefined);
+  });
+
+  it('passes the thread parent id and undefined guild for a DM-less thread scope', () => {
+    const getBlockedUserIds = vi.fn().mockReturnValue(['u-1']);
+    const cache = { getBlockedUserIds } as unknown as DenylistCache;
+
+    buildBlockDeniedIds(
+      cache,
+      mockMessage({
+        guildId: null,
+        channelId: 'thread-1',
+        channel: { id: 'thread-1', type: ChannelType.PublicThread, parentId: 'parent-1' },
+      }),
+      'p-3'
+    );
+
+    expect(getBlockedUserIds).toHaveBeenCalledWith(undefined, 'thread-1', 'p-3', 'parent-1');
+  });
+
+  it('returns undefined when nothing is denied so the envelope field is omitted', () => {
+    const cache = { getBlockedUserIds: vi.fn().mockReturnValue([]) } as unknown as DenylistCache;
+
+    expect(buildBlockDeniedIds(cache, mockMessage(), 'p-1')).toBeUndefined();
   });
 });
