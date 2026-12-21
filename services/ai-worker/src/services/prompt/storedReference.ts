@@ -67,6 +67,7 @@ export function toStoredReference(
 ): StoredReferencedMessage {
   return {
     discordMessageId: ref.discordMessageId,
+    sourceChannelId: ref.sourceChannelId,
     authorUsername: ref.authorUsername,
     authorDisplayName: ref.authorDisplayName,
     authorDiscordId: ref.discordUserId,

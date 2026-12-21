@@ -152,6 +152,10 @@ export class SnapshotFormatter {
     return {
       referenceNumber,
       discordMessageId: forwardedFrom.id, // Use forward message ID (snapshot doesn't have its own)
+      sourceChannelId:
+        typeof forwardedFrom.channelId === 'string' && forwardedFrom.channelId.length > 0
+          ? forwardedFrom.channelId
+          : undefined,
       webhookId: undefined,
       discordUserId: UNKNOWN_USER_DISCORD_ID, // Snapshots don't include author info
       authorUsername: UNKNOWN_USER_NAME,

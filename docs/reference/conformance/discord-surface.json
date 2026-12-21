@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3209,
-    "sites": 7374
+    "entries": 3210,
+    "sites": 7380
   },
   "entries": [
     {
@@ -6343,6 +6343,12 @@
     {
       "category": "client-methods",
       "file": "services/bot-client/src/handlers/references/MessageFormatter.ts",
+      "symbol": "channelId",
+      "count": 3
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/handlers/references/MessageFormatter.ts",
       "symbol": "client",
       "count": 2
     },
@@ -6494,7 +6500,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/handlers/references/SnapshotFormatter.ts",
       "symbol": "channelId",
-      "count": 1
+      "count": 4
     },
     {
       "category": "client-methods",

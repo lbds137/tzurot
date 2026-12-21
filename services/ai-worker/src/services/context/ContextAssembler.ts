@@ -53,6 +53,7 @@ import { countEntriesBeforeHead, logCacheBoundary } from './historyWindowTelemet
 import type { PersonaResolver, UserService } from '@tzurot/identity';
 import { rewriteRawContent, type RewrittenContent } from './contentRewriter.js';
 import { enrichRawReferences } from './referenceEnricher.js';
+import { filterCrossChannelGroupReferences } from './referenceScopeFilter.js';
 import { recoverRelayEchoIdentities } from './relayEchoRecovery.js';
 import type { AssembledCore, ContextDataSource } from './types.js';
 import { isOwnPersonaVoice } from '@tzurot/common-types/utils/ownVoice';
@@ -390,7 +391,7 @@ export class ContextAssembler {
 
     const envByChannelId = jobContext.rawAssemblyInputs?.knownChannelEnvironments ?? {};
     const mapped = mapCrossChannelToApiFormat(
-      groups.map(group => ({
+      filterCrossChannelGroupReferences(groups).map(group => ({
         channelEnvironment:
           envByChannelId[group.channelId] ??
           buildFallbackEnvironment(group.channelId, group.guildId),

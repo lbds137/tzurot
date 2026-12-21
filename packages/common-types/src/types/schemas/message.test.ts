@@ -320,6 +320,19 @@ describe('referencedMessageSchema', () => {
     const result = referencedMessageSchema.safeParse(base);
     expect(result.success && result.data.authorPersonalityId).toBeUndefined();
   });
+
+  it('preserves sourceChannelId when present and accepts its absence', () => {
+    const withChannel = referencedMessageSchema.safeParse({
+      ...base,
+      sourceChannelId: 'chan-123',
+    });
+    expect(withChannel.success).toBe(true);
+    expect(withChannel.success && withChannel.data.sourceChannelId).toBe('chan-123');
+
+    const withoutChannel = referencedMessageSchema.safeParse(base);
+    expect(withoutChannel.success).toBe(true);
+    expect(withoutChannel.success && withoutChannel.data.sourceChannelId).toBeUndefined();
+  });
 });
 
 describe('referenceAuthorRoleSchema', () => {
@@ -390,6 +403,19 @@ describe('storedReferencedMessageSchema — what survives the DB round trip', ()
         referencedMessages: [{ ...stored, authorPersonalityId: id }],
       }).referencedMessages?.[0].authorPersonalityId
     ).toBe(id);
+  });
+
+  it('preserves sourceChannelId when present and accepts its absence', () => {
+    expect(
+      storedReferencedMessageSchema.parse({ ...stored, sourceChannelId: 'chan-456' })
+        .sourceChannelId
+    ).toBe('chan-456');
+    expect(
+      messageMetadataSchema.parse({
+        referencedMessages: [{ ...stored, sourceChannelId: 'chan-456' }],
+      }).referencedMessages?.[0].sourceChannelId
+    ).toBe('chan-456');
+    expect(storedReferencedMessageSchema.parse(stored).sourceChannelId).toBeUndefined();
   });
 
   it('strips a key the schema does not declare', () => {

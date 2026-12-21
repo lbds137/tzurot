@@ -116,6 +116,10 @@ export class MessageFormatter {
       reference: {
         referenceNumber,
         discordMessageId: message.id,
+        sourceChannelId:
+          typeof message.channelId === 'string' && message.channelId.length > 0
+            ? message.channelId
+            : undefined,
         webhookId: message.webhookId ?? undefined,
         // Presence-encoded: gates the worker-side time-fallback dedup re-run.
         authorIsBot: message.author.bot === true || undefined,

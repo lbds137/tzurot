@@ -204,6 +204,7 @@ describe('SnapshotFormatter', () => {
       expect(result).toEqual({
         referenceNumber: 1,
         discordMessageId: 'forward-msg-123',
+        sourceChannelId: '444444444444444444',
         webhookId: undefined,
         discordUserId: 'unknown',
         authorUsername: 'Unknown User',
@@ -306,6 +307,19 @@ describe('SnapshotFormatter', () => {
 
       expect(result.isForwarded).toBe(true);
       expect(result.referenceNumber).toBe(5);
+    });
+
+    it('populates sourceChannelId from forwardedFrom.channelId and omits it when empty', () => {
+      const snapshot = createMockSnapshot();
+      const withChannel = createMockMessage({ channelId: 'forward-chan-321' });
+      const withEmptyChannel = createMockMessage({ channelId: '' });
+
+      expect(
+        formatter.formatSnapshot(snapshot, 1, withChannel, GENERIC_MARKER, 0).sourceChannelId
+      ).toBe('forward-chan-321');
+      expect(
+        formatter.formatSnapshot(snapshot, 1, withEmptyChannel, GENERIC_MARKER, 0).sourceChannelId
+      ).toBeUndefined();
     });
   });
 

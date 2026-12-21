@@ -104,6 +104,7 @@ describe('MessageFormatter', () => {
       expect(result).toEqual({
         referenceNumber: 1,
         discordMessageId: 'msg-123',
+        sourceChannelId: '444444444444444444',
         webhookId: undefined,
         discordUserId: 'user-456',
         authorUsername: 'TestUser',
@@ -306,6 +307,26 @@ describe('MessageFormatter', () => {
       const result = formatter.buildRawReference(message, 1).reference;
 
       expect(result.authorDisplayName).toBe('TestUser');
+    });
+
+    it('populates sourceChannelId from message.channelId and omits it when empty', () => {
+      const withChannel = createMockMessage({
+        channelId: 'source-chan-789',
+        attachments: new Map() as any,
+        embeds: [],
+      });
+      expect(formatter.buildRawReference(withChannel, 1).reference.sourceChannelId).toBe(
+        'source-chan-789'
+      );
+
+      const emptyChannel = createMockMessage({
+        channelId: '',
+        attachments: new Map() as any,
+        embeds: [],
+      });
+      expect(
+        formatter.buildRawReference(emptyChannel, 1).reference.sourceChannelId
+      ).toBeUndefined();
     });
   });
 

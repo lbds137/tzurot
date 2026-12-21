@@ -57,6 +57,9 @@ export type ReferenceAuthorRole = z.infer<typeof referenceAuthorRoleSchema>;
 export const referencedMessageSchema = z.object({
   referenceNumber: z.number(),
   discordMessageId: z.string(), // Discord message ID (for webhook detection)
+  // Discord channel ID where the referenced message was posted (for forwarded
+  // snapshots, the channel where the forwarding message was posted). Absent on legacy rows.
+  sourceChannelId: z.string().optional(),
   webhookId: z.string().optional(), // Discord webhook ID if message was sent via webhook
   // Presence-encoded (true or omitted — literal(true) rejects an accidental
   // `false` at parse time). Together with webhookId this gates the time-based
@@ -133,6 +136,9 @@ export const attachmentEnrichmentSchema = z.object({
  */
 export const storedReferencedMessageSchema = z.object({
   discordMessageId: z.string(),
+  // Discord channel ID where the referenced message was posted (for forwarded
+  // snapshots, the channel where the forwarding message was posted). Absent on legacy rows.
+  sourceChannelId: z.string().optional(),
   authorUsername: z.string(),
   authorDisplayName: z.string(),
   content: z.string(),

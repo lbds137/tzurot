@@ -116,6 +116,7 @@ export class ReferenceCrawler {
         const referencedMessage = await this.fetchAndRetargetReference(
           refResult,
           currentMessage,
+          rootMessage,
           extractedMessageIds
         );
 
@@ -198,6 +199,7 @@ export class ReferenceCrawler {
   private async fetchAndRetargetReference(
     refResult: ReferenceResult,
     currentMessage: Message,
+    rootMessage: Message,
     extractedMessageIds: Set<string>
   ): Promise<Message | null> {
     let referencedMessage: Message | null = null;
@@ -218,7 +220,9 @@ export class ReferenceCrawler {
       }
     }
 
-    // For link references or if fetchReference failed, use LinkExtractor
+    // For link references or if fetchReference failed, use LinkExtractor.
+    // Pass rootMessage so nested links are checked against the root invoking
+    // user's channel access rather than an intermediate message author's access.
     referencedMessage ??= await this.linkExtractor.fetchMessageFromLink(
       {
         guildId: refResult.guildId,
@@ -226,7 +230,7 @@ export class ReferenceCrawler {
         messageId: refResult.messageId,
         fullUrl: refResult.discordUrl ?? '',
       },
-      currentMessage
+      rootMessage
     );
 
     if (!referencedMessage) {
