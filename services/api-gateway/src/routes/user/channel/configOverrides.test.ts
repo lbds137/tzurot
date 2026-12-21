@@ -100,6 +100,32 @@ describe('Channel Config Overrides Routes', () => {
       expect(response.body.configOverrides).toEqual({ footerStyle: 'off' });
       expect(response.body.configOverrides).not.toHaveProperty('showModelFooter');
     });
+
+    it('strips legacy true opt-in sharing fields on GET channel overrides', async () => {
+      mockPrisma.channelSettings.findUnique.mockResolvedValue({
+        configOverrides: {
+          crossChannelHistoryEnabled: true,
+          shareLtmAcrossPersonalities: true,
+          maxMessages: 30,
+        },
+      });
+
+      const response = await request(app).get(`/user/channel/${CHANNEL_ID}/config-overrides`);
+
+      expect(response.status).toBe(200);
+      expect(response.body.configOverrides).toEqual({ maxMessages: 30 });
+    });
+
+    it('returns null on GET when only legacy disallowed opt-in fields were stored', async () => {
+      mockPrisma.channelSettings.findUnique.mockResolvedValue({
+        configOverrides: { crossChannelHistoryEnabled: true },
+      });
+
+      const response = await request(app).get(`/user/channel/${CHANNEL_ID}/config-overrides`);
+
+      expect(response.status).toBe(200);
+      expect(response.body.configOverrides).toBeNull();
+    });
   });
 
   describe('PATCH /api/user/channel/:channelId/config-overrides', () => {
@@ -155,6 +181,61 @@ describe('Channel Config Overrides Routes', () => {
         .send({ maxMessages: 'not-a-number' });
 
       expect(response.status).toBe(400);
+    });
+
+    it.each([{ crossChannelHistoryEnabled: true }, { shareLtmAcrossPersonalities: true }])(
+      'rejects enabling opt-in sharing field %j with 400 and does not write to Prisma',
+      async body => {
+        mockPrisma.channelSettings.findUnique.mockResolvedValue(null);
+
+        const response = await request(app)
+          .patch(`/user/channel/${CHANNEL_ID}/config-overrides`)
+          .send(body);
+
+        expect(response.status).toBe(400);
+        expect(response.body.message).toBe(
+          'Cross-channel history and shared memories can only be enabled in user settings'
+        );
+        expect(mockPrisma.channelSettings.upsert).not.toHaveBeenCalled();
+      }
+    );
+
+    it('accepts disabling and clearing opt-in sharing fields at channel tier', async () => {
+      mockPrisma.channelSettings.findUnique.mockResolvedValue({
+        configOverrides: { crossChannelHistoryEnabled: false },
+      });
+      mockPrisma.channelSettings.upsert.mockResolvedValue({});
+
+      const response = await request(app)
+        .patch(`/user/channel/${CHANNEL_ID}/config-overrides`)
+        .send({ crossChannelHistoryEnabled: null, shareLtmAcrossPersonalities: false });
+
+      expect(response.status).toBe(200);
+      expect(response.body.configOverrides).toEqual({ shareLtmAcrossPersonalities: false });
+      expect(mockPrisma.channelSettings.upsert).toHaveBeenCalledTimes(1);
+    });
+
+    it('scrubs legacy true opt-in fields on an unrelated PATCH at channel tier', async () => {
+      mockPrisma.channelSettings.findUnique.mockResolvedValue({
+        configOverrides: {
+          crossChannelHistoryEnabled: true,
+          shareLtmAcrossPersonalities: true,
+          maxImages: 5,
+        },
+      });
+      mockPrisma.channelSettings.upsert.mockResolvedValue({});
+
+      const response = await request(app)
+        .patch(`/user/channel/${CHANNEL_ID}/config-overrides`)
+        .send({ maxMessages: 30 });
+
+      expect(response.status).toBe(200);
+      expect(response.body.configOverrides).toEqual({ maxImages: 5, maxMessages: 30 });
+      expect(mockPrisma.channelSettings.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          update: { configOverrides: { maxImages: 5, maxMessages: 30 } },
+        })
+      );
     });
 
     it('should publish cascade invalidation', async () => {

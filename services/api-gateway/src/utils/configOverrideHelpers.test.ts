@@ -77,28 +77,34 @@ describe('mergeAndValidateOverrides', () => {
   beforeEach(() => vi.resetAllMocks());
 
   it('should reject non-object body', () => {
-    const result = mergeAndValidateOverrides(null, 'not-an-object', mockRes);
+    const result = mergeAndValidateOverrides(null, 'not-an-object', mockRes, 'user-default');
     expect(result.merged).toBeUndefined();
     expect(mockSendError).toHaveBeenCalledOnce();
   });
 
   it('should reject null body', () => {
-    const result = mergeAndValidateOverrides(null, null, mockRes);
+    const result = mergeAndValidateOverrides(null, null, mockRes, 'user-default');
     expect(result.merged).toBeUndefined();
     expect(mockSendError).toHaveBeenCalledOnce();
   });
 
   it('should reject array body', () => {
-    const result = mergeAndValidateOverrides(null, [1, 2, 3], mockRes);
+    const result = mergeAndValidateOverrides(null, [1, 2, 3], mockRes, 'user-default');
     expect(result.merged).toBeUndefined();
     expect(mockSendError).toHaveBeenCalledOnce();
   });
 
-  it('should return merged value on success', () => {
+  it('should return merged value on success and forward tier to mergeConfigOverrides', () => {
     const merged = { maxMessages: 50 };
     mockMerge.mockReturnValue(merged);
 
-    const result = mergeAndValidateOverrides({ maxMessages: 25 }, { maxMessages: 50 }, mockRes);
+    const result = mergeAndValidateOverrides(
+      { maxMessages: 25 },
+      { maxMessages: 50 },
+      mockRes,
+      'personality'
+    );
+    expect(mockMerge).toHaveBeenCalledWith({ maxMessages: 25 }, { maxMessages: 50 }, 'personality');
     expect(result.merged).toEqual(merged);
     expect(result.prismaValue).toEqual(merged);
     expect(mockSendError).not.toHaveBeenCalled();
@@ -107,7 +113,13 @@ describe('mergeAndValidateOverrides', () => {
   it('should return null merged with Prisma.JsonNull when merge clears all', () => {
     mockMerge.mockReturnValue(null);
 
-    const result = mergeAndValidateOverrides({ maxMessages: 25 }, { maxMessages: null }, mockRes);
+    const result = mergeAndValidateOverrides(
+      { maxMessages: 25 },
+      { maxMessages: null },
+      mockRes,
+      'channel'
+    );
+    expect(mockMerge).toHaveBeenCalledWith({ maxMessages: 25 }, { maxMessages: null }, 'channel');
     expect(result.merged).toBeNull();
     expect(result.prismaValue).toBe(Prisma.JsonNull);
   });
@@ -115,9 +127,27 @@ describe('mergeAndValidateOverrides', () => {
   it('should send error on invalid merge result', () => {
     mockMerge.mockReturnValue('invalid');
 
-    const result = mergeAndValidateOverrides({}, { bad: 'data' }, mockRes);
+    const result = mergeAndValidateOverrides({}, { bad: 'data' }, mockRes, 'user-default');
     expect(result.merged).toBeUndefined();
     expect(mockSendError).toHaveBeenCalledOnce();
+  });
+
+  it('should send 400 validation error on disallowed merge result', () => {
+    mockMerge.mockReturnValue('disallowed');
+
+    const result = mergeAndValidateOverrides(
+      {},
+      { crossChannelHistoryEnabled: true },
+      mockRes,
+      'personality'
+    );
+    expect(mockMerge).toHaveBeenCalledWith({}, { crossChannelHistoryEnabled: true }, 'personality');
+    expect(result.merged).toBeUndefined();
+    expect(result.prismaValue).toBeUndefined();
+    expect(mockSendError).toHaveBeenCalledWith(mockRes, {
+      error: 'VALIDATION',
+      message: 'Cross-channel history and shared memories can only be enabled in user settings',
+    });
   });
 });
 

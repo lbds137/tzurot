@@ -40,7 +40,7 @@ const logger = createLogger('character-settings');
 const ENTITY_TYPE = 'character-settings';
 
 /** The shared D14 page grouping; a non-admin tier's Voice page is the cascade subset. */
-const CASCADE_PAGES = buildCascadePages(VOICE_CASCADE_SETTINGS);
+const CASCADE_PAGES = buildCascadePages(VOICE_CASCADE_SETTINGS, { tier: 'personality' });
 
 /**
  * Dashboard configuration for character settings

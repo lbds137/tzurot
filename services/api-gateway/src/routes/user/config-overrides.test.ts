@@ -533,6 +533,36 @@ describe('/user/config-overrides routes', () => {
         })
       );
     });
+
+    it('accepts enabling opt-in sharing fields at user-default tier', async () => {
+      const handler = buildHandler(handleUpdateUserDefaults, mockDeps);
+      const { req, res } = createMockReqRes({
+        crossChannelHistoryEnabled: true,
+        shareLtmAcrossPersonalities: true,
+      });
+
+      await handler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(mockPrisma.user.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: {
+            configDefaults: {
+              crossChannelHistoryEnabled: true,
+              shareLtmAcrossPersonalities: true,
+            },
+          },
+        })
+      );
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          configDefaults: {
+            crossChannelHistoryEnabled: true,
+            shareLtmAcrossPersonalities: true,
+          },
+        })
+      );
+    });
   });
 
   describe('DELETE /api/user/config-overrides/defaults', () => {
@@ -804,6 +834,36 @@ describe('/user/config-overrides routes', () => {
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
           configOverrides: { maxImages: 5, maxMessages: 25 },
+        })
+      );
+    });
+
+    it('accepts enabling opt-in sharing fields at user-personality tier', async () => {
+      const handler = buildHandler(handleUpdatePersonalityOverrides, mockDeps);
+      const { req, res } = createMockReqRes(
+        { crossChannelHistoryEnabled: true, shareLtmAcrossPersonalities: true },
+        { personalityId: TEST_PERSONALITY_ID }
+      );
+
+      await handler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(mockPrisma.userPersonalityConfig.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          update: {
+            configOverrides: {
+              crossChannelHistoryEnabled: true,
+              shareLtmAcrossPersonalities: true,
+            },
+          },
+        })
+      );
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          configOverrides: {
+            crossChannelHistoryEnabled: true,
+            shareLtmAcrossPersonalities: true,
+          },
         })
       );
     });

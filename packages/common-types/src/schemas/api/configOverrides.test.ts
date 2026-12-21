@@ -25,8 +25,14 @@ import {
   NULL_TERMINAL_FIELDS,
   isNullTerminalField,
   CONFIG_WIRE_OFF,
+  USER_OPT_IN_ONLY_FIELDS,
+  NO_OPT_IN_ENABLE_TIERS,
+  isUserOptInOnlyField,
+  isDisallowedTierOverrideValue,
+  stripDisallowedTierOverrides,
   shouldScopeHistoryToPersonality,
   normalizeLegacyConfigOverrides,
+  type ConfigOverrideSource,
   type ShareHistoryAcrossPersonalitiesMode,
 } from './configOverrides.js';
 
@@ -661,5 +667,112 @@ describe('normalizeLegacyConfigOverrides', () => {
       normalizeLegacyConfigOverrides({ showModelFooter: false })
     );
     expect(parsed.footerStyle).toBe('off');
+  });
+});
+
+describe('opt-in sharing tier rules', () => {
+  const ALL_TIERS: readonly ConfigOverrideSource[] = [
+    'hardcoded',
+    'admin',
+    'personality',
+    'channel',
+    'user-default',
+    'user-personality',
+  ];
+
+  describe('isUserOptInOnlyField', () => {
+    it('matches exactly crossChannelHistoryEnabled and shareLtmAcrossPersonalities across all config keys', () => {
+      expect(USER_OPT_IN_ONLY_FIELDS).toEqual([
+        'crossChannelHistoryEnabled',
+        'shareLtmAcrossPersonalities',
+      ]);
+      for (const key of CONFIG_OVERRIDES_KEYS) {
+        const expected =
+          key === 'crossChannelHistoryEnabled' || key === 'shareLtmAcrossPersonalities';
+        expect(isUserOptInOnlyField(key), key).toBe(expected);
+      }
+      expect(isUserOptInOnlyField('shareHistoryAcrossPersonalities')).toBe(false);
+      expect(isUserOptInOnlyField('unknownField')).toBe(false);
+    });
+  });
+
+  describe('isDisallowedTierOverrideValue', () => {
+    it('flags only true on opt-in fields for personality and channel tiers', () => {
+      expect(NO_OPT_IN_ENABLE_TIERS).toEqual(['personality', 'channel']);
+
+      const values: readonly unknown[] = [true, false, null, undefined, 'true', 1, 'always'];
+      const fields = [
+        'crossChannelHistoryEnabled',
+        'shareLtmAcrossPersonalities',
+        'shareHistoryAcrossPersonalities',
+        'maxMessages',
+        'voiceTranscriptionEnabled',
+      ];
+
+      for (const tier of ALL_TIERS) {
+        for (const field of fields) {
+          for (const value of values) {
+            const expected =
+              (tier === 'personality' || tier === 'channel') &&
+              (field === 'crossChannelHistoryEnabled' || field === 'shareLtmAcrossPersonalities') &&
+              value === true;
+            expect(
+              isDisallowedTierOverrideValue(tier, field, value),
+              `${tier}.${field}=${String(value)}`
+            ).toBe(expected);
+          }
+        }
+      }
+    });
+  });
+
+  describe('stripDisallowedTierOverrides', () => {
+    it('returns null for null input', () => {
+      expect(stripDisallowedTierOverrides(null, 'personality')).toBeNull();
+      expect(stripDisallowedTierOverrides(null, 'channel')).toBeNull();
+      expect(stripDisallowedTierOverrides(null, 'user-default')).toBeNull();
+    });
+
+    it('returns null when every key is disallowed at personality or channel tier', () => {
+      expect(
+        stripDisallowedTierOverrides({ crossChannelHistoryEnabled: true }, 'personality')
+      ).toBeNull();
+      expect(
+        stripDisallowedTierOverrides(
+          { crossChannelHistoryEnabled: true, shareLtmAcrossPersonalities: true },
+          'channel'
+        )
+      ).toBeNull();
+    });
+
+    it('omits disallowed entries without mutating input and keeps allowed entries', () => {
+      const input = {
+        crossChannelHistoryEnabled: true,
+        shareLtmAcrossPersonalities: false,
+        shareHistoryAcrossPersonalities: 'never',
+        maxMessages: 25,
+      };
+      const result = stripDisallowedTierOverrides(input, 'channel');
+
+      expect(result).toEqual({
+        shareLtmAcrossPersonalities: false,
+        shareHistoryAcrossPersonalities: 'never',
+        maxMessages: 25,
+      });
+      expect(result).not.toBe(input);
+      expect(input.crossChannelHistoryEnabled).toBe(true);
+    });
+
+    it('preserves true opt-in entries at admin and user tiers (shallow copy)', () => {
+      const input = {
+        crossChannelHistoryEnabled: true,
+        shareLtmAcrossPersonalities: true,
+      };
+      for (const tier of ['hardcoded', 'admin', 'user-default', 'user-personality'] as const) {
+        const result = stripDisallowedTierOverrides(input, tier);
+        expect(result, tier).toEqual(input);
+        expect(result, tier).not.toBe(input);
+      }
+    });
   });
 });

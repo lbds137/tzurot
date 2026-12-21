@@ -61,7 +61,7 @@ const logger = createLogger('channel-settings');
 const ENTITY_TYPE = 'channel-settings';
 
 /** The shared D14 page grouping; a non-admin tier's Voice page is the cascade subset. */
-const CASCADE_PAGES = buildCascadePages(VOICE_CASCADE_SETTINGS);
+const CASCADE_PAGES = buildCascadePages(VOICE_CASCADE_SETTINGS, { tier: 'channel' });
 
 /**
  * Dashboard configuration for channel settings.

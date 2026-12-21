@@ -12,6 +12,10 @@
  * - VOICE_SETTINGS: transcription (admin tier) + voice response mode
  */
 
+import {
+  isDisallowedTierOverrideValue,
+  type ConfigOverrideSource,
+} from '@tzurot/common-types/schemas/api/configOverrides';
 import { SettingType, type SettingDefinition } from './types.js';
 
 /** Standing voice-enabled note shared verbatim by the user-facing cascade configs. */
@@ -287,19 +291,47 @@ export const ALL_SETTINGS: SettingDefinition[] = [
   ...VOICE_SETTINGS,
 ];
 
+const DISABLE_ONLY_HELP_SUFFIX =
+  ' Only individual users can enable this setting; at this tier you can only disable it or leave it on Auto.';
+
 /**
  * The shared D14 concern-page grouping for cascade dashboards (design-system
  * §3.3 pagination-by-concern): Memory · Context & Display · Voice. One map for
  * every tier — the caller passes its tier's voice subset (admin includes the
  * transcription toggle; other tiers pass VOICE_CASCADE_SETTINGS), which keeps
  * the 11-vs-10 discrepancy a render-time filter, not a second grouping.
+ *
+ * When `options.tier` is provided, opt-in sharing settings whose enabling is
+ * disallowed at that tier are shallow-copied with `disableOnly: true` and
+ * updated help text without mutating `MEMORY_SETTINGS`.
  */
-export function buildCascadePages(voiceSettings: SettingDefinition[]): {
+export function buildCascadePages(
+  voiceSettings: SettingDefinition[],
+  options?: { tier?: ConfigOverrideSource }
+): {
   pages: { id: string; label: string; settingIds: string[] }[];
   settings: SettingDefinition[];
 } {
+  const tier = options?.tier;
+  const memorySettings: SettingDefinition[] =
+    tier === undefined
+      ? MEMORY_SETTINGS
+      : MEMORY_SETTINGS.map(setting => {
+          if (!isDisallowedTierOverrideValue(tier, setting.id, true)) {
+            return setting;
+          }
+          const helpText =
+            setting.helpText !== undefined && setting.helpText.length > 0
+              ? `${setting.helpText}${DISABLE_ONLY_HELP_SUFFIX}`
+              : DISABLE_ONLY_HELP_SUFFIX.trimStart();
+          return {
+            ...setting,
+            disableOnly: true,
+            helpText,
+          };
+        });
   const settings = [
-    ...MEMORY_SETTINGS,
+    ...memorySettings,
     ...EXTENDED_CONTEXT_SETTINGS,
     ...DISPLAY_SETTINGS,
     ...voiceSettings,
@@ -307,7 +339,7 @@ export function buildCascadePages(voiceSettings: SettingDefinition[]): {
   return {
     settings,
     pages: [
-      { id: 'memory', label: 'Memory', settingIds: MEMORY_SETTINGS.map(s => s.id) },
+      { id: 'memory', label: 'Memory', settingIds: memorySettings.map(s => s.id) },
       {
         id: 'context-display',
         label: 'Context & Display',

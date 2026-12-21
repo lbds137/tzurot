@@ -178,7 +178,12 @@ export const handleUpdateUserDefaults = (deps: RouteDeps): RequestHandler => {
       select: { configDefaults: true },
     });
 
-    const { merged, prismaValue } = mergeAndValidateOverrides(user?.configDefaults, req.body, res);
+    const { merged, prismaValue } = mergeAndValidateOverrides(
+      user?.configDefaults,
+      req.body,
+      res,
+      'user-default'
+    );
     if (merged === undefined) {
       return;
     }
@@ -303,7 +308,8 @@ export const handleUpdatePersonalityOverrides = (deps: RouteDeps): RequestHandle
     const { merged, prismaValue } = mergeAndValidateOverrides(
       existing?.configOverrides,
       req.body,
-      res
+      res,
+      'user-personality'
     );
     if (merged === undefined) {
       return;
