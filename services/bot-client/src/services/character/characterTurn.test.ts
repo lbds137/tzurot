@@ -1069,6 +1069,21 @@ describe('Character Turn Engine (push delivery)', () => {
       );
     });
 
+    it('skips tracking when the gateway reports a duplicate job', async () => {
+      const channel = createMockChannel(ChannelType.GuildText);
+      const ctx = createMockContext('test-char', 'Hi', channel);
+      mockPersonalityService.loadPersonalityStrict.mockResolvedValue(createMockPersonality());
+      mockGatewayClient.generate.mockResolvedValue({
+        jobId: 'job-existing',
+        requestId: 'req-existing',
+        duplicate: true,
+      });
+
+      await handleChat(ctx);
+
+      expect(mockJobTracker.trackJob).not.toHaveBeenCalled();
+    });
+
     it('reports an unmatched tag instead of picking from the whole pool', async () => {
       const channel = createMockChannel(ChannelType.GuildText);
       const ctx = createMockContext(null, 'Hi', channel, createMockGuild(), 'western');

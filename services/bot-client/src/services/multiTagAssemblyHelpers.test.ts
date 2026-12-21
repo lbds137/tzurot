@@ -12,7 +12,9 @@ import type { RuntimeEntry, RuntimeSlot } from './multiTagCoordinatorHelpers.js'
 import {
   applyEarlyResults,
   bufferEarlyResult,
+  buildDuplicateSlotOutcome,
   buildSlotSubmissionErrorOutcome,
+  cleanupUnpromotedAssembly,
   collectPendingJobIdsForShutdown,
   registerSubmittedSlot,
   type AssemblingGroup,
@@ -164,7 +166,7 @@ describe('multiTagAssemblyHelpers', () => {
 
     // Normal registration: owns job BEFORE trackJob runs.
     let ownedDuringTrack = false;
-    registerSubmittedSlot({
+    const registered = registerSubmittedSlot({
       submitted,
       groupId: 'g1',
       assembling,
@@ -174,12 +176,51 @@ describe('multiTagAssemblyHelpers', () => {
         trackJob: () => {
           ownedDuringTrack = jobToGroup.get('job-A') === 'g1';
         },
+        isTracking: () => false,
       },
       persistence: { markStale },
       onMarkedStale,
     });
+    expect(registered).toBe(true);
     expect(ownedDuringTrack).toBe(true);
     expect(assembling.submittedJobIds.has('job-A')).toBe(true);
+
+    // Duplicate jobId already owned in jobToGroup: refuses overwrite and skips trackJob.
+    const dupTrackJob = vi.fn();
+    const duplicateAssembling: AssemblingGroup = {
+      submittedJobIds: new Set(),
+      earlyResults: new Map(),
+    };
+    const dupRegistered = registerSubmittedSlot({
+      submitted,
+      groupId: 'g2',
+      assembling: duplicateAssembling,
+      shuttingDown: false,
+      jobToGroup,
+      jobTracker: { trackJob: dupTrackJob, isTracking: () => true },
+      persistence: { markStale },
+      onMarkedStale,
+    });
+    expect(dupRegistered).toBe(false);
+    expect(jobToGroup.get('job-A')).toBe('g1');
+    expect(duplicateAssembling.submittedJobIds.has('job-A')).toBe(false);
+    expect(dupTrackJob).not.toHaveBeenCalled();
+    expect(loggerMock.error).toHaveBeenCalledOnce();
+
+    // Duplicate jobId already tracked in JobTracker (single-job path): refuses overwrite too.
+    const trackedElsewhere = registerSubmittedSlot({
+      submitted: { ...submitted, jobId: 'job-single' },
+      groupId: 'g2',
+      assembling: duplicateAssembling,
+      shuttingDown: false,
+      jobToGroup,
+      jobTracker: { trackJob: dupTrackJob, isTracking: id => id === 'job-single' },
+      persistence: { markStale },
+      onMarkedStale,
+    });
+    expect(trackedElsewhere).toBe(false);
+    expect(jobToGroup.has('job-single')).toBe(false);
+    expect(dupTrackJob).not.toHaveBeenCalled();
 
     // Rollback on trackJob throw.
     expect(() =>
@@ -232,5 +273,44 @@ describe('multiTagAssemblyHelpers', () => {
     expect(outcome.spec.error).toBe('Slot submission failed');
     expect(outcome.spec.errorInfo?.technicalMessage).toBe('Slot submission failed');
     expect(loggerMock.error).toHaveBeenCalledOnce();
+  });
+
+  it('buildDuplicateSlotOutcome builds a duplicate SlotOutcome and logs info', () => {
+    const personality = buildPersonality('Alice');
+    const outcome = buildDuplicateSlotOutcome(
+      'msg-10',
+      { personality, source: 'mention', isAutoResponse: false },
+      'job-existing'
+    );
+
+    expect(outcome).toEqual({
+      kind: 'duplicate',
+      jobId: 'job-existing',
+      personality,
+    });
+    expect(loggerMock.info).toHaveBeenCalledOnce();
+  });
+
+  it('cleanupUnpromotedAssembly clears assemblingGroups and owned jobToGroup entries, preserving other groups', () => {
+    const assembling: AssemblingGroup = {
+      submittedJobIds: new Set(['job-owned', 'job-other']),
+      earlyResults: new Map(),
+    };
+    const assemblingGroups = new Map<string, AssemblingGroup>([['g1', assembling]]);
+    const jobToGroup = new Map<string, string>([
+      ['job-owned', 'g1'],
+      ['job-other', 'g2'],
+    ]);
+
+    cleanupUnpromotedAssembly('g1', assembling, assemblingGroups, jobToGroup);
+
+    expect(assemblingGroups.has('g1')).toBe(false);
+    expect(jobToGroup.has('job-owned')).toBe(false);
+    expect(jobToGroup.get('job-other')).toBe('g2');
+
+    // Second call (already removed / promoted) is a no-op.
+    jobToGroup.set('job-owned', 'g1');
+    cleanupUnpromotedAssembly('g1', assembling, assemblingGroups, jobToGroup);
+    expect(jobToGroup.get('job-owned')).toBe('g1');
   });
 });

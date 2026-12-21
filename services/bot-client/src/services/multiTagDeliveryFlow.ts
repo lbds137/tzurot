@@ -78,11 +78,10 @@ function hasUsableContent(slot: { status: string; result?: LLMGenerationResult }
 
 /**
  * Deliver a single slot's response (success or error), error-contained
- * so a failing slot can't block its siblings in the burst. Exported so
- * `deliverDegradedEarlySlots` can reuse the exact same send/error path when
- * `putEntry` fails after a slot already resolved during assembly.
+ * so a failing slot can't block its siblings in the burst. Shared by
+ * `deliverGroup` and `deliverDegradedEarlySlots`.
  */
-export async function deliverSlot(
+async function deliverSlot(
   entry: RuntimeEntry,
   slot: RuntimeSlot,
   deps: DeliveryFlowDeps
@@ -369,7 +368,7 @@ export async function degradeAndDeliverEarlySlots(opts: {
  * its jobId preserves cross-message channel ordering and clears its pending
  * ordering entry instead of stranding the channel queue.
  */
-export async function deliverDegradedEarlySlots(
+async function deliverDegradedEarlySlots(
   entry: RuntimeEntry,
   userMessageTime: Date,
   orderingService: {

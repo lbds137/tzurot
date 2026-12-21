@@ -6,19 +6,58 @@
 import { type Request, type Response, type RequestHandler } from 'express';
 import { randomUUID } from 'crypto';
 import { JobStatus } from '@tzurot/common-types/constants/queue';
+import { AiGenerateResponseSchema } from '@tzurot/common-types/schemas/api/ai';
 import { generateRequestSchema } from '@tzurot/common-types/types/schemas/generation';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { getDeduplicationCache } from '../../utils/deduplicationCache.js';
 import type { ReserveResult } from '../../utils/RedisDeduplicationCache.js';
 import { createJobChain, llmJobIdFor } from '../../utils/jobChainOrchestrator.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
-import { sendSuccess, sendCustomSuccess, sendError } from '../../utils/responseHelpers.js';
+import { sendContractSuccess, sendError } from '../../utils/responseHelpers.js';
 import { ErrorResponses } from '../../utils/errorResponses.js';
 import { sendZodError } from '../../utils/zodHelpers.js';
 
 const logger = createLogger('AIRouter');
 
 import type { RouteDeps } from '../routeDeps.js';
+import type { GenerateRequest } from '../../types.js';
+
+type EnvelopeJobContext = Omit<GenerateRequest['context'], 'kind' | 'skippedMessages'> & {
+  kind: 'envelope';
+  skippedMessages?: GenerateRequest['context']['skippedMessages'];
+};
+
+/**
+ * Narrow `request.context` to the required `'envelope'` shape and omit an
+ * empty `skippedMessages` list. Returns `null` when `kind !== 'envelope'`.
+ */
+function buildEnvelopeJobContext(
+  request: GenerateRequest,
+  requestId: string
+): EnvelopeJobContext | null {
+  const { kind, skippedMessages, ...contextRest } = request.context;
+  if (kind !== 'envelope') {
+    logger.warn({ requestId }, "Rejected generate request without context.kind 'envelope'");
+    return null;
+  }
+  if (skippedMessages && skippedMessages.length > 0) {
+    logger.info(
+      { requestId, skippedMessagesCount: skippedMessages.length },
+      'Request includes coalesced skipped messages'
+    );
+  }
+  if (request.context.referencedMessages && request.context.referencedMessages.length > 0) {
+    logger.info(
+      { requestId, referencedMessagesCount: request.context.referencedMessages.length },
+      `Request includes ${request.context.referencedMessages.length} referenced message(s)`
+    );
+  }
+  return {
+    ...contextRest,
+    kind,
+    ...(skippedMessages !== undefined && skippedMessages.length > 0 ? { skippedMessages } : {}),
+  };
+}
 
 /**
  * POST /api/internal/ai/generate — create an AI generation job.
@@ -50,36 +89,14 @@ export const handleAiGenerate = (deps: RouteDeps): RequestHandler =>
     // retired), while the HTTP schema keeps it optional for construction-site
     // ergonomics. Narrow here so a producer that forgot the discriminant gets
     // a clean 400 instead of an opaque enqueue failure.
-    const { kind, skippedMessages, ...contextRest } = request.context;
-    if (kind !== 'envelope') {
-      logger.warn({ requestId }, "Rejected generate request without context.kind 'envelope'");
+    const jobContext = buildEnvelopeJobContext(request, requestId);
+    if (jobContext === null) {
       return sendError(
         res,
         ErrorResponses.validationError(
           "context.kind must be 'envelope' (legacy payloads are no longer supported)",
           requestId
         )
-      );
-    }
-    // skippedMessages is kept out of the spread so an empty array is omitted
-    // from the envelope entirely rather than carried as an empty list.
-    const jobContext = {
-      ...contextRest,
-      kind,
-      ...(skippedMessages !== undefined && skippedMessages.length > 0 ? { skippedMessages } : {}),
-    };
-
-    if (skippedMessages && skippedMessages.length > 0) {
-      logger.info(
-        { requestId, skippedMessagesCount: skippedMessages.length },
-        'Request includes coalesced skipped messages'
-      );
-    }
-
-    if (request.context.referencedMessages && request.context.referencedMessages.length > 0) {
-      logger.info(
-        { requestId, referencedMessagesCount: request.context.referencedMessages.length },
-        `Request includes ${request.context.referencedMessages.length} referenced message(s)`
       );
     }
 
@@ -109,11 +126,17 @@ export const handleAiGenerate = (deps: RouteDeps): RequestHandler =>
         { jobId: reservation.cached.jobId },
         'Returning cached job for duplicate request'
       );
-      return sendSuccess(res, {
-        jobId: reservation.cached.jobId,
-        requestId: reservation.cached.requestId,
-        status: JobStatus.Queued,
-      });
+      return sendContractSuccess(
+        res,
+        AiGenerateResponseSchema,
+        {
+          jobId: reservation.cached.jobId,
+          requestId: reservation.cached.requestId,
+          status: JobStatus.Queued,
+          duplicate: true,
+        },
+        200
+      );
     }
 
     // Scoped to the enqueue alone. A wider try would release the reservation
@@ -165,5 +188,15 @@ export const handleAiGenerate = (deps: RouteDeps): RequestHandler =>
       'Created job chain'
     );
 
-    sendCustomSuccess(res, { jobId, requestId, status: JobStatus.Queued }, 202);
+    sendContractSuccess(
+      res,
+      AiGenerateResponseSchema,
+      {
+        jobId,
+        requestId,
+        status: JobStatus.Queued,
+        duplicate: false,
+      },
+      202
+    );
   });

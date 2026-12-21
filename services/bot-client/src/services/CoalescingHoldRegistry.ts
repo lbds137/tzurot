@@ -347,6 +347,9 @@ export class CoalescingHoldRegistry {
         }
         return result;
       }
+      // Both `'denied'` and `'duplicate'` leave this cycle without a new job of
+      // its own; release the cycle cleanly so no empty hold entry sits until
+      // the hold deadline.
       await failCurrentCycle('submit-denied');
       return result;
     } catch (err) {

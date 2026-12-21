@@ -648,7 +648,7 @@ describe('JobTracker', () => {
   });
 
   describe('Re-tracking same jobId', () => {
-    it('should clear old tracker when tracking same jobId again', async () => {
+    it('keeps the active tracker intact instead of replacing or clearing it', async () => {
       const mockChannel1 = {
         id: 'channel-1',
         sendTyping: vi.fn().mockResolvedValue(undefined),
@@ -659,29 +659,34 @@ describe('JobTracker', () => {
         sendTyping: vi.fn().mockResolvedValue(undefined),
       } as any;
 
+      const orderingService = { registerJob: vi.fn() };
+      const recorder: TrackedJobRecorder = { record: vi.fn(), forget: vi.fn() };
+      const tracker = new JobTracker(orderingService as any, recorder);
+
       const context1 = createMockContext(mockChannel1);
       const context2 = { ...createMockContext(mockChannel2), personaId: 'different-persona' };
 
       // Track job first time
-      jobTracker.trackJob('job-123', context1);
+      tracker.trackJob('job-123', context1);
 
       await vi.advanceTimersByTimeAsync(0);
-      expect(mockChannel1.sendTyping).toHaveBeenCalled();
+      expect(mockChannel1.sendTyping).toHaveBeenCalledTimes(1);
 
-      // Track same jobId again (shouldn't happen, but handled gracefully)
-      jobTracker.trackJob('job-123', context2);
+      // Re-tracking the same jobId must NOT clear or overwrite the active entry
+      tracker.trackJob('job-123', context2);
 
-      // Old channel should have stopped typing
-      const oldChannelCalls = mockChannel1.sendTyping.mock.calls.length;
+      // Original channel keeps typing; duplicate channel never starts typing
       await vi.advanceTimersByTimeAsync(8000);
-      expect(mockChannel1.sendTyping).toHaveBeenCalledTimes(oldChannelCalls);
+      expect(mockChannel1.sendTyping).toHaveBeenCalledTimes(2);
+      expect(mockChannel2.sendTyping).not.toHaveBeenCalled();
 
-      // New channel should be active
-      expect(mockChannel2.sendTyping).toHaveBeenCalled();
+      // Context, ordering registration, and recovery mirror stay on the first entry
+      expect(tracker.getContext('job-123')?.personaId).toBe('persona-123');
+      expect(orderingService.registerJob).toHaveBeenCalledTimes(1);
+      expect(recorder.record).toHaveBeenCalledTimes(1);
+      expect(recorder.forget).not.toHaveBeenCalled();
 
-      // Context should be from second tracking
-      const retrievedContext = jobTracker.getContext('job-123');
-      expect(retrievedContext?.personaId).toBe('different-persona');
+      tracker.cleanup();
     });
   });
 

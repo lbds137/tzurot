@@ -63,7 +63,11 @@ describe('PersonalityChatManager', () => {
   beforeEach(() => {
     vi.clearAllMocks();
 
-    vi.mocked(generate).mockResolvedValue({ jobId: 'job-123', requestId: 'req-123' });
+    vi.mocked(generate).mockResolvedValue({
+      jobId: 'job-123',
+      requestId: 'req-123',
+      duplicate: false,
+    });
     mockContextBuilder = {
       buildContext: vi.fn().mockResolvedValue({
         context: {
@@ -134,6 +138,22 @@ describe('PersonalityChatManager', () => {
       expect(result.kind).toBe('submitted');
       if (result.kind !== 'submitted') return;
       expect(result.trackingContext.isAutoResponse).toBe(true);
+    });
+
+    it('returns duplicate when the gateway reports a deduplicated job', async () => {
+      vi.mocked(generate).mockResolvedValueOnce({
+        jobId: 'job-existing',
+        requestId: 'req-existing',
+        duplicate: true,
+      });
+
+      const result = await manager.submitChatJob({
+        message: createMockMessage(),
+        personality: createMockPersonality(),
+        content: 'Hello AI',
+      });
+
+      expect(result).toEqual({ kind: 'duplicate', jobId: 'job-existing' });
     });
   });
 

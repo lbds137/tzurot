@@ -305,7 +305,14 @@ async function submitAndTrackJob(params: SubmitJobParams): Promise<void> {
     triggerMessageIds,
   } = params;
 
-  const { jobId, requestId } = await generate(personality, context);
+  const { jobId, requestId, duplicate } = await generate(personality, context);
+  if (duplicate === true) {
+    logger.info(
+      { jobId, requestId, characterSlug, isWeighInMode },
+      'Duplicate slash job matched existing in-flight job — skipping duplicate tracking'
+    );
+    return;
+  }
   logger.info({ jobId, requestId, characterSlug, isWeighInMode }, 'Slash job submitted');
 
   getJobTracker().trackJob(jobId, {

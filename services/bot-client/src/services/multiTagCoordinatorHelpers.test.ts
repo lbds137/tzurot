@@ -318,9 +318,10 @@ describe('partitionSlotSubmissions', () => {
     expect(erroredOutcomes).toEqual([]);
   });
 
-  it('skips held outcomes without consuming a dense index or marking as errored', () => {
+  it('skips held and duplicate outcomes without consuming a dense index or marking as errored', () => {
     const { runtimeSlots, erroredOutcomes } = partitionSlotSubmissions([
       { kind: 'held', personality: buildPersonality('HeldAlice') },
+      { kind: 'duplicate', jobId: 'job-dup', personality: buildPersonality('DupCarol') },
       submitted('Bob'),
     ]);
     expect(runtimeSlots.map(s => [s.slotIndex, s.jobId])).toEqual([[0, 'job-Bob']]);
@@ -348,6 +349,11 @@ describe('shouldSuppressAllFailedNotice', () => {
     kind: 'held',
     personality: buildPersonality(name),
   });
+  const duplicate = (name: string): SlotOutcome => ({
+    kind: 'duplicate',
+    jobId: `job-${name}`,
+    personality: buildPersonality(name),
+  });
   const errored: ErroredSlotOutcome = {
     personality: buildPersonality('Boom'),
     isAutoResponse: true,
@@ -360,6 +366,18 @@ describe('shouldSuppressAllFailedNotice', () => {
       submissions: [held('Alice')],
       erroredOutcomes: [],
       expected: true,
+    },
+    {
+      name: 'every outcome is duplicate (deduped against an active job)',
+      submissions: [duplicate('Alice')],
+      erroredOutcomes: [],
+      expected: true,
+    },
+    {
+      name: 'a duplicate slot beside an overt denylisted BLOCK denial',
+      submissions: [duplicate('Alice'), block('Bob')],
+      erroredOutcomes: [],
+      expected: false,
     },
     {
       name: 'every denial is MUTE-silent',
@@ -459,10 +477,15 @@ describe('logAllDeniedDecision', () => {
     );
   });
 
-  it('does not log an all-denied decision when every slot was held by coalescing', () => {
+  it('does not log an all-denied decision when every slot was held or deduplicated', () => {
     logAllDeniedDecision(
       'msg-held',
       [{ kind: 'held', personality: buildPersonality('Alice') }],
+      true
+    );
+    logAllDeniedDecision(
+      'msg-dup',
+      [{ kind: 'duplicate', jobId: 'job-1', personality: buildPersonality('Alice') }],
       true
     );
     expect(loggerMock.info).not.toHaveBeenCalled();

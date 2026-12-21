@@ -55,7 +55,9 @@ import {
   applyEarlyResults,
   bufferEarlyResult,
   buildDeniedSlotOutcome,
+  buildDuplicateSlotOutcome,
   buildSlotSubmissionErrorOutcome,
+  cleanupUnpromotedAssembly,
   collectPendingJobIdsForShutdown,
   registerSubmittedSlot,
   type AssemblingGroup,
@@ -163,110 +165,111 @@ export class MultiTagCoordinator {
     const assembling: AssemblingGroup = { submittedJobIds: new Set(), earlyResults: new Map() };
     this.assemblingGroups.set(groupId, assembling);
 
-    // Submit N jobs in parallel. Each submission collapses to a denied slot
-    // (gates / NSFW) or a submitted slot with a jobId.
-    const nsfwGate = createSharedNsfwGate(input.message);
-    const slotSubmissions = await Promise.all(
-      input.slots.map(async resolved =>
-        this.submitSlot(input, resolved, nsfwGate, groupId, assembling)
-      )
-    );
-
-    if (this.shuttingDown) {
-      this.assemblingGroups.delete(groupId);
-      return;
-    }
-
-    const { runtimeSlots, erroredOutcomes } = partitionSlotSubmissions(slotSubmissions);
-
-    if (runtimeSlots.length === 0) {
-      this.assemblingGroups.delete(groupId);
-      await handleAllSlotsUnavailable(
-        { message: input.message, channel: input.channel },
-        slotSubmissions,
-        erroredOutcomes,
-        this.deps
-      );
-      return;
-    }
-
-    if (erroredOutcomes.length > 0) {
-      // PARTIAL batch: some slots submitted, at least one submit threw. The
-      // errored characters still owe the user their in-character error line —
-      // without this, their outcomes were collected above and silently
-      // dropped. Fire-and-forget (deliverErroredOutcomes contains its own
-      // failures via allSettled): awaiting webhook sends here would delay
-      // persistence and group registration while jobs are already running.
-      void deliverErroredOutcomes(
-        { message: input.message, channel: input.channel },
-        erroredOutcomes,
-        this.deps
-      );
-    }
-
-    const timeoutHandle = setTimeout(() => {
-      void this.handleSafetyTimeout(groupId).catch(err => {
-        logger.error({ err, groupId }, 'Safety timeout handler threw unexpectedly');
-      });
-    }, MULTI_TAG.COORDINATOR_TIMEOUT_MS);
-
-    const entry = buildRuntimeEntry({
-      groupId,
-      input,
-      slots: runtimeSlots,
-      userMessageTime,
-      timeoutHandle,
-    });
-
-    // Ownership (`jobToGroup`) was already registered synchronously per slot
-    // inside `submitSlot` before `jobTracker.trackJob`, closing the window
-    // where a fast result arriving while sibling slots were still submitting
-    // could fall through to single-personality delivery. Keep the group in
-    // `assemblingGroups` across `putEntry` so results arriving during
-    // submission OR persistence buffer in `assembling.earlyResults` instead
-    // of racing `updateEntry`/`flushEntry` against `putEntry` or
-    // `orderingService.registerJob`. Pre-applying submission-time early
-    // results lets `putEntry` write the current slot states in one roundtrip.
-    applyEarlyResults(entry, assembling.earlyResults);
-
-    // The slots' BullMQ jobs are already submitted (uncancellable here)
-    // and were registered with JobTracker by submitSlot using
-    // `skipOrderingRegistration: true` (expecting the coordinator to
-    // register the group). On putEntry failure we must register them
-    // INDIVIDUALLY so their results still obey cross-message channel
-    // ordering — and explicitly deliver any early results already accepted
-    // during assembly (they won't be redelivered through ResultsListener).
-    // Intra-fan-out slot order is lost (acceptable degradation), but
-    // cross-message order and buffered results are preserved.
     try {
-      await this.deps.persistence.putEntry(toSnapshot(entry));
-    } catch (err) {
-      this.assemblingGroups.delete(groupId);
+      // Submit N jobs in parallel. Each submission collapses to a denied/duplicate
+      // /held/errored outcome or a submitted slot with a jobId.
+      const nsfwGate = createSharedNsfwGate(input.message);
+      const slotSubmissions = await Promise.all(
+        input.slots.map(async resolved =>
+          this.submitSlot(input, resolved, nsfwGate, groupId, assembling)
+        )
+      );
+
+      if (this.shuttingDown) {
+        return;
+      }
+
+      const { runtimeSlots, erroredOutcomes } = partitionSlotSubmissions(slotSubmissions);
+
+      if (runtimeSlots.length === 0) {
+        await handleAllSlotsUnavailable(
+          { message: input.message, channel: input.channel },
+          slotSubmissions,
+          erroredOutcomes,
+          this.deps
+        );
+        return;
+      }
+
+      if (erroredOutcomes.length > 0) {
+        // PARTIAL batch: some slots submitted, at least one submit threw. The
+        // errored characters still owe the user their in-character error line —
+        // without this, their outcomes were collected above and silently
+        // dropped. Fire-and-forget (deliverErroredOutcomes contains its own
+        // failures via allSettled): awaiting webhook sends here would delay
+        // persistence and group registration while jobs are already running.
+        void deliverErroredOutcomes(
+          { message: input.message, channel: input.channel },
+          erroredOutcomes,
+          this.deps
+        );
+      }
+
+      const timeoutHandle = setTimeout(() => {
+        void this.handleSafetyTimeout(groupId).catch(err => {
+          logger.error({ err, groupId }, 'Safety timeout handler threw unexpectedly');
+        });
+      }, MULTI_TAG.COORDINATOR_TIMEOUT_MS);
+
+      const entry = buildRuntimeEntry({
+        groupId,
+        input,
+        slots: runtimeSlots,
+        userMessageTime,
+        timeoutHandle,
+      });
+
+      // Ownership (`jobToGroup`) was already registered synchronously per slot
+      // inside `submitSlot` before `jobTracker.trackJob`, closing the window
+      // where a fast result arriving while sibling slots were still submitting
+      // could fall through to single-personality delivery. Keep the group in
+      // `assemblingGroups` across `putEntry` so results arriving during
+      // submission OR persistence buffer in `assembling.earlyResults` instead
+      // of racing `updateEntry`/`flushEntry` against `putEntry` or
+      // `orderingService.registerJob`. Pre-applying submission-time early
+      // results lets `putEntry` write the current slot states in one roundtrip.
+      applyEarlyResults(entry, assembling.earlyResults);
+
+      // The slots' BullMQ jobs are already submitted (uncancellable here)
+      // and were registered with JobTracker by submitSlot using
+      // `skipOrderingRegistration: true` (expecting the coordinator to
+      // register the group). On putEntry failure we must register them
+      // INDIVIDUALLY so their results still obey cross-message channel
+      // ordering — and explicitly deliver any early results already accepted
+      // during assembly (they won't be redelivered through ResultsListener).
+      // Intra-fan-out slot order is lost (acceptable degradation), but
+      // cross-message order and buffered results are preserved.
+      try {
+        await this.deps.persistence.putEntry(toSnapshot(entry));
+      } catch (err) {
+        this.assemblingGroups.delete(groupId);
+        if (this.shuttingDown) {
+          clearTimeout(timeoutHandle);
+          return;
+        }
+        await degradeAndDeliverEarlySlots({
+          entry,
+          assembling,
+          userMessageTime,
+          err,
+          entries: this.entries,
+          jobToGroup: this.jobToGroup,
+          orderingService: this.deps.orderingService,
+          holdRegistry: this.holdRegistry,
+          deps: this.deps,
+        });
+        return;
+      }
+
       if (this.shuttingDown) {
         clearTimeout(timeoutHandle);
         return;
       }
-      await degradeAndDeliverEarlySlots({
-        entry,
-        assembling,
-        userMessageTime,
-        err,
-        entries: this.entries,
-        jobToGroup: this.jobToGroup,
-        orderingService: this.deps.orderingService,
-        holdRegistry: this.holdRegistry,
-        deps: this.deps,
-      });
-      return;
-    }
 
-    if (this.shuttingDown) {
-      this.assemblingGroups.delete(groupId);
-      clearTimeout(timeoutHandle);
-      return;
+      await this.promoteAssembledEntry(entry, assembling);
+    } finally {
+      cleanupUnpromotedAssembly(groupId, assembling, this.assemblingGroups, this.jobToGroup);
     }
-
-    await this.promoteAssembledEntry(entry, assembling);
   }
 
   /**
@@ -496,10 +499,13 @@ export class MultiTagCoordinator {
       if (result.kind === 'held') {
         return { kind: 'held', personality: resolved.personality };
       }
+      if (result.kind === 'duplicate') {
+        return buildDuplicateSlotOutcome(input.message.id, resolved, result.jobId);
+      }
       if (result.kind !== 'submitted') {
         return buildDeniedSlotOutcome(input.message.id, resolved, result);
       }
-      registerSubmittedSlot({
+      const registered = registerSubmittedSlot({
         submitted: result,
         groupId,
         assembling,
@@ -511,6 +517,9 @@ export class MultiTagCoordinator {
           this.hasMarkedStale = true;
         },
       });
+      if (!registered) {
+        return { kind: 'duplicate', jobId: result.jobId, personality: resolved.personality };
+      }
       return {
         kind: 'submitted',
         jobId: result.jobId,
