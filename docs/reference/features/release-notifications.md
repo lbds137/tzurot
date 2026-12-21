@@ -51,15 +51,16 @@ Changes → major, Features → minor, fixes-only → patch.
 ## Delivery ledger
 
 `release_delivery_log` is the source of truth, not worker memory: one row per
-(release, user), `pending` → `sent` / `failed_transient` / `failed_permanent`.
+(release, user), `pending` → `sent` / `failed_transient` / `failed_permanent` /
+`failed_bot_level`.
 Two consecutive permanent failures auto-disable the user's notifications
 (closed DMs stay closed — stop knocking). The `sentMessageId` on a sent row is
 the user's **standing DM**: `/notifications cleanup` deletes it on request,
 and the next blast's worker deletes it before sending the replacement.
 
-## Self-healing (the three reconcile passes)
+## Self-healing (the four reconcile passes)
 
-All three run in api-gateway, triggered hourly by ai-worker's scheduler through
+All four run in api-gateway, triggered hourly by ai-worker's scheduler through
 `POST /api/internal/release-broadcast/reconcile` (service-auth; accepts
 `lookbackHours` ≤ 168 for manual catch-up):
 
@@ -74,6 +75,10 @@ All three run in api-gateway, triggered hourly by ai-worker's scheduler through
   retries before it stays failed_transient for good. Runs before the
   incomplete-broadcast sweep so a just-reopened row is re-enqueued in the
   same run.
+- **Single bot-level retry** — a `failed_bot_level` row (Discord 20026, the
+  bot itself was blocked) is reopened to `pending` once, inside the same 24h
+  window, and stamped `botLevelRetriedAt` in the same write; a second
+  bot-level failure stays terminal.
 - **Announced but incomplete** — an announcement with `completedAt: null`
   older than 30 minutes is wedged, not live. Zero ledger rows → stamped
   complete with a loud error log (never auto-re-blasted; `/admin broadcast`

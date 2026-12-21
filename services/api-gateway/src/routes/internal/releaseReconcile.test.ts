@@ -22,11 +22,13 @@ const reconcileMock = vi.hoisted(() => vi.fn());
 const fetcherFactoryMock = vi.hoisted(() => vi.fn());
 const sweepIncompleteMock = vi.hoisted(() => vi.fn());
 const reopenTransientMock = vi.hoisted(() => vi.fn());
+const reopenBotLevelMock = vi.hoisted(() => vi.fn());
 vi.mock('../../services/releaseReconcile.js', () => ({
   reconcileReleaseAnnouncements: reconcileMock,
   createGitHubReleasesFetcher: fetcherFactoryMock,
   sweepIncompleteBroadcasts: sweepIncompleteMock,
   reopenTransientFailures: reopenTransientMock,
+  reopenBotLevelFailures: reopenBotLevelMock,
 }));
 
 import { handleReleaseBroadcastReconcile } from './releaseReconcile.js';
@@ -75,6 +77,7 @@ describe('POST /api/internal/release-broadcast/reconcile', () => {
     reconcileMock.mockResolvedValue(SUMMARY);
     sweepIncompleteMock.mockResolvedValue(RESWEEP);
     reopenTransientMock.mockResolvedValue({ announcementsReopened: 0, rowsReopened: 0 });
+    reopenBotLevelMock.mockResolvedValue({ announcementsReopened: 0, rowsReopened: 0 });
     fetcherFactoryMock.mockReturnValue(() => Promise.resolve([]));
   });
 
@@ -110,6 +113,13 @@ describe('POST /api/internal/release-broadcast/reconcile', () => {
     // Re-opened rows must land BEFORE the incomplete-broadcast sweep runs, so
     // they're re-enqueued in the same run rather than a run later.
     expect(reopenTransientMock.mock.invocationCallOrder[0]).toBeLessThan(
+      sweepIncompleteMock.mock.invocationCallOrder[0]
+    );
+    expect(reopenBotLevelMock).toHaveBeenCalledWith(prisma);
+    expect(reopenBotLevelMock.mock.invocationCallOrder[0]).toBeGreaterThan(
+      reopenTransientMock.mock.invocationCallOrder[0]
+    );
+    expect(reopenBotLevelMock.mock.invocationCallOrder[0]).toBeLessThan(
       sweepIncompleteMock.mock.invocationCallOrder[0]
     );
     expect(res.json).toHaveBeenCalledWith({ ...SUMMARY, resweep: RESWEEP });

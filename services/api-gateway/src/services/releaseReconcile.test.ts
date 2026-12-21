@@ -43,6 +43,7 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
 import {
   createGitHubReleasesFetcher,
   reconcileReleaseAnnouncements,
+  reopenBotLevelFailures,
   reopenTransientFailures,
   sweepIncompleteBroadcasts,
   MAX_ANNOUNCEMENTS_PER_RUN,
@@ -621,6 +622,104 @@ describe('reopenTransientFailures', () => {
     expect(mockLogger.info).toHaveBeenCalledWith(
       expect.objectContaining({ announcementsReopened: 1, rowsReopened: 2 }),
       'Re-opened failed_transient release deliveries for retry'
+    );
+  });
+});
+
+describe('reopenBotLevelFailures', () => {
+  function makePrisma(
+    overrides: {
+      announcementUpdateCount?: number;
+      rowUpdateCount?: number;
+    } = {}
+  ) {
+    return {
+      releaseAnnouncement: {
+        updateMany: vi.fn().mockResolvedValue({ count: overrides.announcementUpdateCount ?? 1 }),
+      },
+      releaseDeliveryLog: {
+        updateMany: vi.fn().mockResolvedValue({ count: overrides.rowUpdateCount ?? 2 }),
+      },
+    };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    mockLogger.info.mockClear();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const expectedCreatedAt = {
+    gte: new Date(NOW.getTime() - TRANSIENT_RETRY_WINDOW_MS),
+    lt: new Date(NOW.getTime() - INCOMPLETE_WEDGE_THRESHOLD_MS),
+  };
+
+  it('re-opens completed announcements that hold an unspent failed_bot_level row', async () => {
+    const prisma = makePrisma();
+
+    await reopenBotLevelFailures(prisma as unknown as PrismaClient);
+
+    expect(prisma.releaseAnnouncement.updateMany).toHaveBeenCalledWith({
+      where: {
+        createdAt: expectedCreatedAt,
+        completedAt: { not: null },
+        deliveries: { some: { status: 'failed_bot_level', botLevelRetriedAt: null } },
+      },
+      data: { completedAt: null },
+    });
+  });
+
+  it('re-opens unspent failed_bot_level rows to pending, clearing errorCode and stamping the marker', async () => {
+    const prisma = makePrisma();
+
+    await reopenBotLevelFailures(prisma as unknown as PrismaClient);
+
+    expect(prisma.releaseDeliveryLog.updateMany).toHaveBeenCalledWith({
+      where: {
+        status: 'failed_bot_level',
+        botLevelRetriedAt: null,
+        release: { createdAt: expectedCreatedAt },
+      },
+      data: { status: 'pending', errorCode: null, botLevelRetriedAt: NOW },
+    });
+  });
+
+  it('updates the announcement before the delivery row (crash-ordering safety)', async () => {
+    const prisma = makePrisma();
+
+    await reopenBotLevelFailures(prisma as unknown as PrismaClient);
+
+    expect(prisma.releaseAnnouncement.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
+      prisma.releaseDeliveryLog.updateMany.mock.invocationCallOrder[0]
+    );
+  });
+
+  it('returns the exact counts from both updates', async () => {
+    const prisma = makePrisma({ announcementUpdateCount: 3, rowUpdateCount: 5 });
+
+    const result = await reopenBotLevelFailures(prisma as unknown as PrismaClient);
+
+    expect(result).toEqual({ announcementsReopened: 3, rowsReopened: 5 });
+  });
+
+  it('logs counts only when at least one row was reopened', async () => {
+    const zeroPrisma = makePrisma({ announcementUpdateCount: 0, rowUpdateCount: 0 });
+    await reopenBotLevelFailures(zeroPrisma as unknown as PrismaClient);
+    expect(mockLogger.info).not.toHaveBeenCalled();
+
+    const nonZeroPrisma = makePrisma({ announcementUpdateCount: 1, rowUpdateCount: 2 });
+    await reopenBotLevelFailures(nonZeroPrisma as unknown as PrismaClient);
+    expect(mockLogger.info).toHaveBeenCalledWith(
+      {
+        announcementsReopened: 1,
+        rowsReopened: 2,
+        windowMs: TRANSIENT_RETRY_WINDOW_MS,
+      },
+      'Re-opened failed_bot_level release deliveries for their one retry'
     );
   });
 });

@@ -20,6 +20,7 @@ import { sendZodError } from '../../utils/zodHelpers.js';
 import {
   createGitHubReleasesFetcher,
   reconcileReleaseAnnouncements,
+  reopenBotLevelFailures,
   reopenTransientFailures,
   sweepIncompleteBroadcasts,
 } from '../../services/releaseReconcile.js';
@@ -52,11 +53,13 @@ export const handleReleaseBroadcastReconcile = (deps: RouteDeps): RequestHandler
       }
     );
 
-    // Runs BEFORE the incomplete-broadcast sweep so any row it re-opens to
-    // pending is re-enqueued by that sweep in this same run, not a run later.
+    // Both reopen passes run BEFORE the incomplete-broadcast sweep so any row
+    // they re-open to pending is re-enqueued by that sweep in this same run,
+    // not a run later.
     await reopenTransientFailures(prisma);
+    await reopenBotLevelFailures(prisma);
 
-    // Third sweep of the run: heal announced-but-incomplete wedges. Runs
+    // Last pass of the run: heal announced-but-incomplete wedges. Runs
     // after the missing-announcement sweep so a release both missing AND
     // crashing mid-blast is handled across two hourly cycles, not zero.
     const resweep = await sweepIncompleteBroadcasts({ prisma, queue: releaseBroadcastQueue });
