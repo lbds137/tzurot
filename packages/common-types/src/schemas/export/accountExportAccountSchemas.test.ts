@@ -143,6 +143,7 @@ describe('accountExportAccountSchemas', () => {
         status,
         errorCode: null,
         attemptedAt: null,
+        botLevelRetriedAt: null,
         sentMessageId: null,
         messageDeletedAt: null,
         createdAt: '2026-01-01T00:00:00.000Z',
@@ -150,6 +151,28 @@ describe('accountExportAccountSchemas', () => {
       });
       expect(result.success).toBe(true);
     }
+  });
+
+  it('requires botLevelRetriedAt on a release-delivery row and accepts a timestamp', () => {
+    const row = {
+      id: 'rdl-1',
+      releaseId: 'release-1',
+      userId: 'user-1',
+      status: 'failed_bot_level',
+      errorCode: '20026',
+      attemptedAt: null,
+      sentMessageId: null,
+      messageDeletedAt: null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+    expect(
+      ExportReleaseDeliveryLogRowSchema.safeParse({
+        ...row,
+        botLevelRetriedAt: '2026-01-05T00:00:00.000Z',
+      }).success
+    ).toBe(true);
+    expect(ExportReleaseDeliveryLogRowSchema.safeParse(row).success).toBe(false);
   });
 
   it('parses a valid shapes-persona-mapping row', () => {

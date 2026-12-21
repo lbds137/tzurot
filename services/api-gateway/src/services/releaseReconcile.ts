@@ -16,18 +16,23 @@
  * than the window remain silent by design — the internal route accepts a
  * larger lookbackHours (≤168) for deliberate manual catch-up.
  *
- * Three passes live here, all invoked by the same hourly run:
+ * Four passes live here, all invoked by the same hourly run:
  * - reconcileReleaseAnnouncements — the missing-announcement case (a
  *   GitHub release with no announcement row).
  * - reopenTransientFailures — the bounded retry case (a failed_transient
  *   delivery row is a bot-client-side hiccup, not a recipient-side one, so it
  *   is re-opened to pending inside a bounded time window rather than left
  *   terminal).
+ * - reopenBotLevelFailures — the one-retry case (a failed_bot_level row means
+ *   the bot itself was blocked, not the recipient; it is re-opened to pending
+ *   once, inside the same window, and the botLevelRetriedAt spent-marker
+ *   stamped in that same write keeps it to one retry per row).
  * - sweepIncompleteBroadcasts — the announced-but-incomplete case (a crash
  *   mid-blast left an announcement whose pending ledger rows have no live
  *   job; the unique-version pre-check blocks re-announcing, so without this
- *   sweep the wedge is permanent). Also re-enqueues whatever
- *   reopenTransientFailures just re-opened, in the same run.
+ *   sweep the wedge is permanent). Also re-enqueues whatever both reopen
+ *   passes (reopenTransientFailures, reopenBotLevelFailures) just
+ *   re-opened, in the same run.
  */
 
 import { z } from 'zod';
@@ -245,9 +250,23 @@ export const MAX_RESWEEPS_PER_RUN = 3;
  * is past INCOMPLETE_WEDGE_THRESHOLD_MS, so a row gets at most 24 retries
  * (one per hourly run inside the 23.5h eligible span) before failed_transient
  * becomes terminal. Bounded by time rather than a per-row attempt count
- * because the ledger has no attempt column.
+ * because transient rows have no attempt column. The same window also bounds
+ * the failed_bot_level retry (reopenBotLevelFailures), which is additionally
+ * limited to one retry per row by the botLevelRetriedAt spent-marker.
  */
 export const TRANSIENT_RETRY_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The createdAt range a release must fall in for its failed rows to be
+ * reopened: inside the retry window, and past the wedge threshold so a blast
+ * still in flight is never raced.
+ */
+function retryWindow(now: number): { gte: Date; lt: Date } {
+  return {
+    gte: new Date(now - TRANSIENT_RETRY_WINDOW_MS),
+    lt: new Date(now - INCOMPLETE_WEDGE_THRESHOLD_MS),
+  };
+}
 
 export interface TransientReopenSummary {
   announcementsReopened: number;
@@ -263,11 +282,7 @@ export interface TransientReopenSummary {
 export async function reopenTransientFailures(
   prisma: PrismaClient
 ): Promise<TransientReopenSummary> {
-  const now = Date.now();
-  const createdAt = {
-    gte: new Date(now - TRANSIENT_RETRY_WINDOW_MS),
-    lt: new Date(now - INCOMPLETE_WEDGE_THRESHOLD_MS),
-  };
+  const createdAt = retryWindow(Date.now());
   // Announcement FIRST. A crash between the two writes then leaves an
   // incomplete announcement with no pending rows, which the wedge sweep
   // re-stamps and the next run re-opens; the reverse order would strand
@@ -297,6 +312,54 @@ export async function reopenTransientFailures(
         windowMs: TRANSIENT_RETRY_WINDOW_MS,
       },
       'Re-opened failed_transient release deliveries for retry'
+    );
+  }
+  return { announcementsReopened: announcements.count, rowsReopened: rows.count };
+}
+
+export interface BotLevelReopenSummary {
+  announcementsReopened: number;
+  rowsReopened: number;
+}
+
+/**
+ * Re-open failed_bot_level release deliveries for ONE retry. A
+ * failed_bot_level row (Discord 20026) means the bot itself was blocked, not
+ * the recipient, so it gets a single retry inside the same window as the
+ * transient retry before it stays terminal.
+ *
+ * The single retry is enforced by the marker: botLevelRetriedAt is stamped in
+ * the same updateMany that reopens the row, so spending the retry and
+ * reopening are one write. A second bot-level failure stays terminal because
+ * the marker is already non-null and the where-clause no longer matches it.
+ */
+export async function reopenBotLevelFailures(prisma: PrismaClient): Promise<BotLevelReopenSummary> {
+  const createdAt = retryWindow(Date.now());
+  // Announcement FIRST, for the same crash-ordering reason as
+  // reopenTransientFailures: a crash between the writes leaves an incomplete
+  // announcement with no pending rows (healed by the wedge sweep and
+  // re-opened next run), where the reverse order would strand pending rows
+  // under a completed announcement that nothing re-heals.
+  const announcements = await prisma.releaseAnnouncement.updateMany({
+    where: {
+      createdAt,
+      completedAt: { not: null },
+      deliveries: { some: { status: 'failed_bot_level', botLevelRetriedAt: null } },
+    },
+    data: { completedAt: null },
+  });
+  const rows = await prisma.releaseDeliveryLog.updateMany({
+    where: { status: 'failed_bot_level', botLevelRetriedAt: null, release: { createdAt } },
+    data: { status: 'pending', errorCode: null, botLevelRetriedAt: new Date() },
+  });
+  if (rows.count > 0) {
+    logger.info(
+      {
+        announcementsReopened: announcements.count,
+        rowsReopened: rows.count,
+        windowMs: TRANSIENT_RETRY_WINDOW_MS,
+      },
+      'Re-opened failed_bot_level release deliveries for their one retry'
     );
   }
   return { announcementsReopened: announcements.count, rowsReopened: rows.count };
