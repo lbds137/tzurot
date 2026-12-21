@@ -1,0 +1,36 @@
+---
+id: TASK-1835
+title: >-
+  Resolve the turn mode once on arrival, carry it in the job, and store it on
+  both rows
+status: To Do
+assignee: []
+created_date: '2026-12-21T23:21:12Z'
+labels:
+  - area:ai-worker
+  - size:L
+  - state:dependent
+dependencies: []
+priority: high
+ordinal: 1797000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Why: a turn should have one mode, fixed when its message arrives, that every later step reads from the job.
+
+What: resolve the mode in the gateway user-context call every turn already makes; declare turnMode on the job, request and response schemas and carry it in the job; write it on the user row and the assistant row while still writing the two older marks; the worker stops reading the mode store; a store error fails the turn with the standard retry notice before any model call; reroll and edit use the stricter of the stored and current mode; a reply answering several people takes the strictest mode among them.
+
+Acceptance: mode-contract table in the PR; the field survives each schema hop (sentinel tests); real-chain test per turn kind; no mode-store read left in ai-worker. Depends on TASK-1834; ships one release after it. Carry PR 2985 round 2 lows (b) and (c).
+<!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Found while grounding TASK-1834 (read on develop at 03437cd53):
+
+- Three paths write only the old marks and must also write `turnMode`: `RETROACTIVE_INCOGNITO_PATCH` in `messageMetadataMerge.ts`, `markTriggerUserRowsIncognito` via `incognitoMetadata` in `conversationAssistantMessage.ts`, and `committedRowMetadata` in `rerollAttempt.ts`, whose `...kept` spread retains the old row value. Until then the shared reader takes the stricter of both marks.
+- The routing-context endpoint has no Redis dependency today (`packages/identity/src/RoutingContextResolver.ts`), and slash turns call it twice, so the mode must be read once and carried.
+- Modes of skipped authors are read after the model call (`skippedDeferredMemories.ts`); they need the same move to arrival.
+<!-- SECTION:NOTES:END -->
