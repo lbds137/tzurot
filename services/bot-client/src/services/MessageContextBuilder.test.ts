@@ -5,6 +5,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MessageContextBuilder } from './MessageContextBuilder.js';
 import { redisService } from '../redis.js';
+import type { DenylistCache } from './DenylistCache.js';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import { Collection, MessageReferenceType } from 'discord.js';
 import type {
@@ -74,11 +75,15 @@ vi.mock('../utils/attachmentExtractor.js', () => ({
 
 // Create mock instance before mocking the module
 const mockExtractReferencesWithReplacement = vi.fn();
+const mockExtractorCtor = vi.fn();
 const mockResolveMentions = vi.fn();
 const mockResolveAllMentions = vi.fn();
 
 vi.mock('../handlers/MessageReferenceExtractor.js', () => ({
   MessageReferenceExtractor: class {
+    constructor(options: unknown) {
+      mockExtractorCtor(options);
+    }
     extractReferencesWithReplacement = mockExtractReferencesWithReplacement;
   },
 }));
@@ -925,6 +930,53 @@ describe('MessageContextBuilder', () => {
         mockMessage.channel,
         expect.objectContaining({ resolveForwardedAuthorPersonalityId })
       );
+    });
+
+    it('gives the reference extractor the same block-denied decision the live fetch uses', async () => {
+      const isBlocked = vi.fn((id: string, ..._scope: unknown[]) => id === 'blocked-user');
+      const denylistCache = { isBlocked } as unknown as DenylistCache;
+      const wiredBuilder = new MessageContextBuilder({} as any, denylistCache);
+
+      mockExtractReferencesWithReplacement.mockResolvedValue({
+        rawReferences: [],
+        updatedContent: 'Hello',
+      });
+      mockResolveAllMentions.mockReturnValue({
+        processedContent: 'Hello',
+        mentionedUsers: [],
+        mentionedChannels: [],
+        mentionedRoles: [],
+      });
+      mockFetchRecentMessages.mockResolvedValue({ messages: [], fetchedCount: 0, keptCount: 0 });
+
+      await wiredBuilder.buildContext(mockMessage, mockPersonality, 'Hello', {
+        extendedContext: {
+          maxMessages: 50,
+          maxAge: null,
+          maxImages: 0,
+          sources: { maxMessages: 'personality', maxAge: 'personality', maxImages: 'personality' },
+        },
+        botUserId: 'bot-123',
+      });
+
+      const fetchPredicate = mockFetchRecentMessages.mock.calls[0][1].isBlockDenied as (
+        id: string
+      ) => boolean;
+      const refPredicate = mockExtractorCtor.mock.calls.at(-1)?.[0].isBlockDenied as (
+        id: string
+      ) => boolean;
+      expect(typeof refPredicate).toBe('function');
+
+      // Same answers, and the same scope arguments reach the denylist cache.
+      isBlocked.mockClear();
+      expect(fetchPredicate('blocked-user')).toBe(true);
+      expect(fetchPredicate('someone-else')).toBe(false);
+      const fetchCalls = isBlocked.mock.calls.slice();
+      isBlocked.mockClear();
+      expect(refPredicate('blocked-user')).toBe(true);
+      expect(refPredicate('someone-else')).toBe(false);
+      expect(isBlocked.mock.calls).toEqual(fetchCalls);
+      expect(fetchCalls[0][3]).toBe(mockPersonality.id);
     });
 
     it('should NOT apply the per-user epoch in weigh-in mode even when one is set', async () => {

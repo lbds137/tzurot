@@ -48,6 +48,8 @@ interface ExtractReferencesOptions {
   isWeighInMode?: boolean;
   /** Maximum number of references to extract. Shares budget with maxMessages. */
   maxReferences: number;
+  /** BLOCK-mode denylist predicate (same one the live channel fetch uses). */
+  isBlockDenied?: (discordUserId: string) => boolean;
 }
 
 /**
@@ -57,7 +59,15 @@ interface ExtractReferencesOptions {
 export async function extractReferencesAndMentions(
   opts: ExtractReferencesOptions
 ): Promise<ReferencesAndMentionsResult> {
-  const { mentionResolver, message, content, history, isWeighInMode = false, maxReferences } = opts;
+  const {
+    mentionResolver,
+    message,
+    content,
+    history,
+    isWeighInMode = false,
+    maxReferences,
+    isBlockDenied,
+  } = opts;
   // In weigh-in mode, the anchor message is the latest channel message (not from the invoking user).
   // Its reply references are irrelevant to the weigh-in prompt — skip extraction entirely.
   if (isWeighInMode) {
@@ -80,6 +90,7 @@ export async function extractReferencesAndMentions(
     embedProcessingDelayMs: INTERVALS.EMBED_PROCESSING_DELAY,
     conversationHistoryMessageIds,
     conversationHistoryTimestamps,
+    isBlockDenied,
   });
 
   const { updatedContent, rawReferences, refreshedMessage } =

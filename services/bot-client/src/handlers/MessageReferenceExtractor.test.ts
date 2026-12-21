@@ -209,6 +209,89 @@ describe('MessageReferenceExtractor (Orchestration)', () => {
       expect(references[0].authorPersonalityId).toBe(PERSONALITY);
     });
 
+    describe('denylist context filter', () => {
+      const makeReply = (isBlockDenied: ((id: string) => boolean) | undefined) => {
+        // grandparent (nested, depth 1) <- parent (depth 0) <- trigger message
+        const grandparent = createMockMessage({
+          id: 'grandparent-1',
+          content: 'nested secret text',
+          author: createMockUser({ id: 'user-nested', username: 'NestedUser' }),
+          createdAt: new Date('2025-11-02T11:00:00Z'),
+          channel: createConfiguredChannel(),
+        });
+        const parent = createMockMessage({
+          id: 'parent-1',
+          content: 'parent secret text',
+          author: createMockUser({ id: 'user-parent', username: 'ParentUser' }),
+          createdAt: new Date('2025-11-02T12:00:00Z'),
+          channel: createConfiguredChannel(),
+          reference: { messageId: 'grandparent-1' } as any,
+          fetchReference: vi.fn().mockResolvedValue(grandparent),
+        });
+        const mockChannel = createConfiguredChannel({}) as any;
+        const message = createMockMessage({
+          id: 'msg-trigger',
+          content: 'Reply message',
+          channel: mockChannel,
+          reference: { messageId: 'parent-1' } as any,
+          fetchReference: vi.fn().mockResolvedValue(parent),
+        });
+        mockChannel.messages = { fetch: vi.fn().mockResolvedValue(message) };
+        const wired = new MessageReferenceExtractor({
+          maxReferences: 10,
+          embedProcessingDelayMs: 0,
+          isBlockDenied,
+        });
+        return { wired, message };
+      };
+
+      it('hides a blocked reply author and a blocked nested author, keeping others', async () => {
+        const isBlockDenied = vi.fn((id: string) => id === 'user-parent' || id === 'user-nested');
+        const { wired, message } = makeReply(isBlockDenied);
+
+        const { rawReferences, updatedContent } =
+          await wired.extractReferencesWithReplacement(message);
+
+        expect(rawReferences).toHaveLength(2);
+        for (const ref of rawReferences) {
+          expect(ref.content).toBe('message hidden');
+          expect(ref.authorUsername).toBe('hidden');
+          expect(ref.embeds).toBe('');
+          expect(ref).not.toHaveProperty('attachments');
+        }
+        expect(rawReferences.map(r => r.discordMessageId).sort()).toEqual([
+          'grandparent-1',
+          'parent-1',
+        ]);
+        expect(JSON.stringify(rawReferences)).not.toContain('secret');
+        expect(updatedContent).not.toContain('secret');
+        expect(isBlockDenied).toHaveBeenCalledWith('user-parent');
+        expect(isBlockDenied).toHaveBeenCalledWith('user-nested');
+      });
+
+      it('hides only the blocked author when another author is not blocked', async () => {
+        const { wired, message } = makeReply(id => id === 'user-nested');
+
+        const { rawReferences } = await wired.extractReferencesWithReplacement(message);
+
+        const byId = Object.fromEntries(rawReferences.map(r => [r.discordMessageId, r]));
+        expect(byId['grandparent-1'].content).toBe('message hidden');
+        expect(byId['parent-1'].content).toBe('parent secret text');
+        expect(byId['parent-1'].authorUsername).toBe('ParentUser');
+      });
+
+      it('changes nothing without a predicate', async () => {
+        const { wired, message } = makeReply(undefined);
+
+        const { rawReferences } = await wired.extractReferencesWithReplacement(message);
+
+        expect(rawReferences.map(r => r.content).sort()).toEqual([
+          'nested secret text',
+          'parent secret text',
+        ]);
+      });
+    });
+
     it('should extract and format link references', async () => {
       const linkedMessage = createMockMessage({
         id: 'linked-456',
