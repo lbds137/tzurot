@@ -11,7 +11,18 @@ const { mockPlan, mockFindTrigger } = vi.hoisted(() => ({
   mockFindTrigger: vi.fn(),
 }));
 
-vi.mock('@tzurot/conversation-history', () => ({ findImmediateTriggerRow: mockFindTrigger }));
+vi.mock('@tzurot/conversation-history', async () => {
+  const actual = await vi.importActual<typeof import('@tzurot/conversation-history')>(
+    '@tzurot/conversation-history'
+  );
+  return {
+    findImmediateTriggerRow: mockFindTrigger,
+    findUntriggeredMemoryCandidates: actual.findUntriggeredMemoryCandidates,
+    pendingMessageIds: actual.pendingMessageIds,
+    storedReply: actual.storedReply,
+    UNTRIGGERED_MEMORY_WINDOW_MS: actual.UNTRIGGERED_MEMORY_WINDOW_MS,
+  };
+});
 
 vi.mock('./historyEditMemory.js', async () => {
   const actual =

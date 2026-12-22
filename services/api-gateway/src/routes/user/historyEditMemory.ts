@@ -15,13 +15,17 @@
  * edit must not happen, because memory would disagree with the history.
  */
 
-import { findImmediateTriggerRow } from '@tzurot/conversation-history';
+import {
+  findImmediateTriggerRow,
+  pendingMessageIds,
+  storedReply,
+} from '@tzurot/conversation-history';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { rewriteReplyInExchangeText } from '@tzurot/common-types/utils/memoryReplyRewrite';
 import { splitMemoryContent } from '@tzurot/common-types/utils/memoryContentSplit';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { writeMemoryContent } from './memorySingle.js';
-import { findPrimaryRows, pendingMessageIds, storedReply } from './historyEditMemoryPrimary.js';
+import { findPrimaryRows } from './historyEditMemoryPrimary.js';
 import {
   findSiblingCandidates,
   loadSiblingRows,

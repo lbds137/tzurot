@@ -11,35 +11,11 @@
  */
 
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
-import { splitMemoryContent } from '@tzurot/common-types/utils/memoryContentSplit';
+import { storedReply, UNTRIGGERED_MEMORY_WINDOW_MS } from '@tzurot/conversation-history';
 import { idExclusion, type PlanExclusions } from './historyEditMemorySiblings.js';
-
-/**
- * How long after a reply row's `createdAt` an untriggered memory of it can
- * still appear: the bot tracks a job for at most 40 minutes
- * (`TRACKED_JOB_MAX_LIFETIME_MS` in bot-client's `JobTracker`), so the worker
- * cannot store a memory for the reply later than that. Also the age past
- * which a same-trigger memory with another reply text can no longer belong to
- * a reroll in flight.
- */
-export const UNTRIGGERED_MEMORY_WINDOW_MS = 40 * 60 * 1000;
 
 /** Rows read per table for one trigger; bounded, since orphans can pile up. */
 const PRIMARY_ROWS_TAKE = 10;
-
-/** The reply half of a stored exchange text, or null when it does not parse. */
-export function storedReply(text: string): string | null {
-  return splitMemoryContent(text)?.assistant ?? null;
-}
-
-/** The `messageIds` a pending row's metadata carries (empty when absent or malformed). */
-export function pendingMessageIds(metadata: unknown): string[] {
-  if (typeof metadata !== 'object' || metadata === null || !('messageIds' in metadata)) {
-    return [];
-  }
-  const ids: unknown = metadata.messageIds;
-  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
-}
 
 export interface PrimaryMemoryRow {
   id: string;

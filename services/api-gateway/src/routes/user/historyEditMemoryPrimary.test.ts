@@ -6,12 +6,8 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
-import {
-  findPrimaryRows,
-  pendingMessageIds,
-  storedReply,
-  UNTRIGGERED_MEMORY_WINDOW_MS,
-} from './historyEditMemoryPrimary.js';
+import { UNTRIGGERED_MEMORY_WINDOW_MS } from '@tzurot/conversation-history';
+import { findPrimaryRows } from './historyEditMemoryPrimary.js';
 
 const NOW = new Date('2026-06-04T14:00:00.000Z');
 const STALE = new Date(NOW.getTime() - UNTRIGGERED_MEMORY_WINDOW_MS - 60_000);
@@ -45,13 +41,6 @@ describe('historyEditMemoryPrimary', () => {
   });
   afterEach(() => {
     vi.useRealTimers();
-  });
-
-  it('parses the reply half and the pending message ids', () => {
-    expect(storedReply('{user}: hi\n{assistant}: OLD')).toBe('OLD');
-    expect(storedReply('not a template')).toBeNull();
-    expect(pendingMessageIds({ messageIds: ['1', 2, '3'] })).toEqual(['1', '3']);
-    expect(pendingMessageIds(null)).toEqual([]);
   });
 
   it('reads a bounded set of rows per table', async () => {
