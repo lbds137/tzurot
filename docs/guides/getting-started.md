@@ -75,7 +75,9 @@ yours to inspect:
 - `/memory browse` and `/memory search` show what a character remembers;
   `/memory facts` shows the specific facts it has learned about you —
   searchable by text — and lets you correct them.
-- `/memory delete` and `/memory purge` remove memories outright.
+- `/memory delete` and `/memory purge` remove memories outright. If more than
+  one of your personas has memories, purge asks which one to clear, or all of
+  them.
 - **Fresh mode** (`/memory fresh`) temporarily stops a character from
   _reading_ its long-term memories of you — they're kept, just not used;
   **incognito mode** (`/memory incognito`) stops it from _writing_ new
