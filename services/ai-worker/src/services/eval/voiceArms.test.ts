@@ -478,6 +478,36 @@ describe('fetchVoiceEnrichments', () => {
     expect(on.status.recentDaysDigest).toEqual({ status: 'included', count: 1 });
   });
 
+  it('applies only the id-keyed recap choice when the responding character has no known slug', async () => {
+    const base = {
+      dataSource: createMockDataSource(),
+      historyEntries: SIBLING_HISTORY,
+      personality: { id: 'resp-id', name: 'Lyra' },
+      activePersonaId: 'persona-1',
+      internalUserId: 'internal-user-1',
+      now: FIXED_DATE,
+    };
+
+    const chosen = await fetchVoiceEnrichments({
+      ...base,
+      enrichmentGates: {
+        ...ALL_ENABLED_GATES,
+        characterMemorySwitches: { 'resp-id': { recap: 'on' } },
+      },
+    });
+    expect(chosen.status.recentDaysDigest).toEqual({ status: 'included', count: 1 });
+
+    // An empty string in the list must not match the missing slug.
+    const unchosen = await fetchVoiceEnrichments({
+      ...base,
+      enrichmentGates: { ...ALL_ENABLED_GATES, recentDaysDigestPersonalities: [''] },
+    });
+    expect(unchosen.status.recentDaysDigest).toEqual({
+      status: 'omitted',
+      reason: 'not-allowlisted',
+    });
+  });
+
   it('respects live getSystemSetting values by default when enrichmentGates and bypassGates are omitted', async () => {
     const fakePrisma = {
       adminSettings: {

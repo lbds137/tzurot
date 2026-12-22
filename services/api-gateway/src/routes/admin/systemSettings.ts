@@ -38,6 +38,7 @@ import { asyncHandler } from '../../utils/asyncHandler.js';
 import { sendError, sendCustomSuccess } from '../../utils/responseHelpers.js';
 import { ErrorResponses } from '../../utils/errorResponses.js';
 import { ModelCapabilityService } from '../../services/ModelCapabilityService.js';
+import { asBag } from '../../services/archivePromotionSettings.js';
 import type { RouteDeps } from '../routeDeps.js';
 
 const logger = createLogger('admin-system-settings-routes');
@@ -47,7 +48,7 @@ interface AuthenticatedRequest extends Request {
 }
 
 /** Ensure the singleton exists and return it (same shape as the sibling route). */
-async function getOrCreateSettings(
+export async function getOrCreateSettings(
   prisma: PrismaClient
 ): Promise<Prisma.AdminSettingsGetPayload<object>> {
   return prisma.adminSettings.upsert({
@@ -57,13 +58,11 @@ async function getOrCreateSettings(
   });
 }
 
-/** The stored bag as a plain object (null column → empty bag). */
-function asBag(column: Prisma.JsonValue | null): Record<string, unknown> {
-  return typeof column === 'object' && column !== null && !Array.isArray(column) ? column : {};
-}
-
 /** Resolve Discord ID → User UUID for the updatedBy FK */
-async function resolveUserUuid(prisma: PrismaClient, discordId: string): Promise<string | null> {
+export async function resolveUserUuid(
+  prisma: PrismaClient,
+  discordId: string
+): Promise<string | null> {
   const user = await prisma.user.findFirst({
     // eslint-disable-next-line no-restricted-syntax -- Admin audit FK: route is behind requireOwnerAuth, the Discord ID comes from the X-User-Id header and the internal UUID is needed for AdminSettings.updatedBy FK attribution
     where: { discordId },
