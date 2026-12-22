@@ -3,10 +3,11 @@ id: TASK-1849
 title: >-
   Summarized history covers other characters in the channel and cross-channel
   history
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-22T03:27:01Z'
-updated_date: '2026-12-22T03:56:58Z'
+updated_date: '2026-12-22T12:30:46Z'
 labels:
   - area:ai-worker
   - size:M
@@ -46,4 +47,6 @@ Cross-channel rows are already limited to the responding character (getCrossChan
 RULED 2026-12-21 (Lila directly, AskUserQuestion): "Summaries only (Recommended)". The current channel keeps its own newest exchanges word for word per its setting; character replies from other channels are always summaries, or full text where no usable summary exists. This settles the OPEN verbatim question above. Turning it on live is still hers to approve.
 
 RULED 2026-12-21 (Lila, asked directly): lilith-tzel-shani has user-only on prod without the digest; fix is "Add her to the digest (Recommended)". Lila adds the slug to Recent Days Digest Personalities in the prod bot admin settings; not yet confirmed done. The user-only key is still removed by this task.
+
+2026-12-22: goes before TASK-1763 slice 4 (engineering call: both rewrite archivePromotion.ts promoteOne and MEM-ARCH-033/036; this one deletes the crossChannelRenderMode write). Verified: ConfigOverridesSchema is .strip(), so stored crossChannelRenderMode keys are inert once retired; the row cleanup becomes a later optional migration and does not ride this release. Prod and dev counts: no stored sameChannelRenderMode user-only anywhere; cross-channel user-only on 18 personality rows and 2 user rows in each. Lilith digest edit is confirmed in prod (18 entries).
 <!-- SECTION:NOTES:END -->
