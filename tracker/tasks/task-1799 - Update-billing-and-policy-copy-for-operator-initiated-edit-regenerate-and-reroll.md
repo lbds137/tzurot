@@ -3,10 +3,11 @@ id: TASK-1799
 title: >-
   Update billing and policy copy for operator-initiated edit, regenerate, and
   reroll
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot-b
 created_date: '2026-12-20T16:34:30Z'
-updated_date: '2026-12-20T18:42:22Z'
+updated_date: '2026-12-22T02:42:23Z'
 labels:
   - area:api-gateway
   - size:S

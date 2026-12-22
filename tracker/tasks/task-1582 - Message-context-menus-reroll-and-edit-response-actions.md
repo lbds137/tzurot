@@ -25,6 +25,8 @@ Owner rulings 2026-11-28 (Edit Response, PR A #2833, merged): (a) the exchange m
 
 Owner ruling 2026-11-28 (Reroll, PR B): when the bot owner rerolls another user's reply, it runs and bills as the turn owner (their persona, config, key and billing), exactly as if they had rerolled it. Derived for PR B from rulings (a)–(c), not separately asked: every memory holding the old reply is removed, and any locked one refuses the reroll before generation.
 
+Superseded in part 2026-12-20 (owner ruling, TASK-1799): the 2026-11-28 billing ruling above no longer holds. When the bot owner edits, regenerates or rerolls another user's reply, the bot owner's account pays for text, vision, transcription and voice, never the turn owner's. The turn owner's persona and config still shape the reply. Until TASK-1799 ships, the code still follows the 2026-11-28 ruling.
+
 Carried from #2833 review r6 (nits, for PR B in the same files): stale "other personas only" wording in two `historyEditMemory.test.ts` titles and the `SiblingCandidate` docblock; rename `memoryBlocker`'s `editorPersonaId` to `turnPersonaId`.
 <!-- SECTION:DESCRIPTION:END -->
 
