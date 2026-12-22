@@ -19,7 +19,7 @@ _Recently resolved items move to the GitHub release notes at ship time — this 
 _3.0.0 shipped 2026-12-22 18:27 UTC (PR 3023, `72decbe0e`; one additive migration, applied before the merge). 3.0.0 is the first stable release: new features bump the middle number, fixes the last, and the first changes only when something people use breaks, with Lila's yes._
 
 - **In already**: nothing yet.
-- **Waiting on**: `TASK-1763` slice 4 (per-character Automatic / Always on / Always off switch, the recap control, the bot name in bold). `TASK-1849` merged 2026-12-22 (PR 3026).
+- **Waiting on**: `TASK-1763` slices 4b-2 and 4c; 4a and 4b-1 merged 2026-12-22 (PRs 3027, 3029) (per-character Automatic / Always on / Always off switch, the recap control, the bot name in bold). `TASK-1849` merged 2026-12-22 (PR 3026).
 - **Riding along if ready**: `TASK-1861` (reroll order for pending memories) · `TASK-1863` · `TASK-1760` release 2.
 - **Explicitly NOT in**: `TASK-1356` (BYOK rotation redesign: design first, security-critical) · `TASK-1347`/`1174` (design- or ops-sized) · recap on for everyone, which waits for the voice test (`TASK-1848`; Lila, 2026-12-22).
 - **Own `main`-cut PR, not this train**: `TASK-1862` (review-workflow port; its hand merge needs Lila's yes).
