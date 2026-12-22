@@ -5,7 +5,7 @@
  * Character"). Resolves the character slug and incognito state for a clicked
  * assistant Discord message from `conversation_history` via the gateway lookup
  * route. For legacy rows that predate `messageMetadata.incognito`, infers
- * incognito in order: rendered incognito footer present → incognito; live
+ * incognito in order: rendered no-trace mode footer present → incognito; live
  * long-term memory exists for the triggering user message → not incognito;
  * otherwise → incognito (fails toward privacy).
  */
@@ -17,6 +17,7 @@ import type {
 } from 'discord.js';
 import { BOT_FOOTER_PATTERNS } from '@tzurot/common-types/constants/discord';
 import { footerHasModeTag } from '@tzurot/common-types/constants/footerLines';
+import { type FooterReadableModeTag } from '@tzurot/common-types/constants/footerVocabulary';
 import { MessageRole } from '@tzurot/common-types/constants/message';
 import { CATALOG } from '../ux/catalog/catalog.js';
 import { renderSpec } from '../ux/render/render.js';
@@ -33,17 +34,20 @@ export interface ResolvedMessageCharacter {
   incognito: boolean;
 }
 
+/** Modes under which a reply left no trace (`footerReaders.test.ts` pins the set). */
+const NO_TRACE_MODE_TAGS: readonly FooterReadableModeTag[] = ['incognito', 'stranger', 'offRecord'];
+
 /**
- * Check whether a Discord message's rendered content carries the incognito
- * marker: the `incognito` / 👻 tag on the model or mode line, or the legacy
- * standalone incognito line older replies carry. The legacy check uses a fresh
- * non-global `RegExp` built from
+ * Check whether a Discord message's rendered content says the reply left no
+ * trace: the `incognito` / 👻, `stranger` / 🫥 or `off-record` / 🤫 tag on the
+ * model or mode line, or the legacy standalone incognito line older replies
+ * carry. The legacy check uses a fresh non-global `RegExp` built from
  * `BOT_FOOTER_PATTERNS.INCOGNITO_MODE.source` so the shared `/g` regex's
  * `lastIndex` state is neither read nor mutated.
  */
 export function footerIsIncognito(content: string): boolean {
   return (
-    footerHasModeTag(content, 'incognito') ||
+    NO_TRACE_MODE_TAGS.some(tag => footerHasModeTag(content, tag)) ||
     new RegExp(BOT_FOOTER_PATTERNS.INCOGNITO_MODE.source).test(content)
   );
 }
@@ -57,7 +61,7 @@ export function footerIsIncognito(content: string): boolean {
  * Incognito precedence:
  * 1. The DB row's `messageMetadata.incognito` (true/false) wins when present.
  * 2. When `null`/`undefined` (rows predating the field): if the message's
- *    rendered content carries the incognito footer → `true`; else if a live
+ *    rendered content carries a no-trace mode footer → `true`; else if a live
  *    long-term memory exists for the triggering user message
  *    (`triggerMemoryExists === true`) → `false`; else → `true` (fails toward
  *    privacy).

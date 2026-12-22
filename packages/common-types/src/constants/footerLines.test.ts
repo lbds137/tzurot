@@ -16,6 +16,7 @@ import {
 import {
   FOOTER_FALLBACK_REASON,
   FOOTER_FAILURE_ONLY_REASON,
+  FOOTER_READ_ONLY_MODE_TAGS,
   FOOTER_STYLES,
   type FooterStyle,
 } from './footerVocabulary.js';
@@ -505,5 +506,26 @@ describe('footerHasModeTag', () => {
     const line = '-# [vendor/incognito](<https://openrouter.ai/vendor/incognito>) · 🌱';
     expect(footerHasModeTag(line, 'incognito')).toBe(false);
     expect(footerHasModeTag(line, 'fresh')).toBe(true);
+  });
+});
+
+describe('read-only mode tags', () => {
+  it.each(FOOTER_STYLES)('are never emitted by the builder in the %s style', style => {
+    const tokens = Object.values(FOOTER_READ_ONLY_MODE_TAGS).flatMap(({ word, emoji }) => [
+      word,
+      emoji,
+    ]);
+    const inputs: FooterInput[] = [
+      { ...ALL_MODES, style },
+      { ...ALL_MODES, style, modelUsed: HAIKU, providerUsed: AIProvider.ZaiCoding },
+      { ...ALL_MODES, ...GUEST_ROUTER, style },
+    ];
+
+    const output = inputs.flatMap(input => buildFooterLines(input)).join('\n');
+
+    expect(output).not.toBe('');
+    for (const token of tokens) {
+      expect(output, token).not.toContain(token);
+    }
   });
 });
