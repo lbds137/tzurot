@@ -2,7 +2,7 @@
 
 **Status: In effect.**
 
-_Last updated: 2026-11-08_
+_Last updated: 2026-12-22_
 
 Tzurot is a Discord bot that lets you talk with AI characters. It is operated by an individual developer ("the operator", "we"). This policy explains what data the bot stores, why, where it goes, and what control you have over it. It is written to describe what the software actually does — nothing more.
 
@@ -20,7 +20,7 @@ Tzurot is a Discord bot that lets you talk with AI characters. It is operated by
 
 **API keys (BYOK).** If you connect your own AI-provider API key, it is encrypted at rest with AES-256-GCM (unique IV per encryption, authenticated tags) and used only to call that provider on your behalf. The same encryption applies to any external session credentials you supply for data imports. The operator can edit or regenerate a character's reply to you, for example to fix a mistake. This never uses your keys. It runs on the operator's own keys, so the conversation content needed for it is sent to the provider under the operator's account, and the new reply may come from a different model or voice than the original.
 
-**Usage records.** Per-request logs of provider, model, and token counts — kept to prevent infrastructure abuse, including for users on their own keys. Each record also notes which of your characters it was for; AI-generation records additionally note how long the request took and whether it ran on your own API key or on the free tier. No message content is in these records.
+**Usage records.** Per-request logs of provider, model, and token counts — kept to prevent infrastructure abuse, including for users on their own keys. Each record also notes which character it was for; AI-generation records additionally note how long the request took and whether it ran on your own API key or on the free tier. No message content is in these records.
 
 **Command telemetry.** One record per command you run: the command's name, whether it succeeded (and an error code if not), how long it took, the server and channel-kind (server/DM/thread) it ran in, and a few coarse technical tags (model family, provider, voice mode). No message content is ever in these records. Kept 12 months, included in your data export, and removed by account erasure.
 
