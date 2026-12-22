@@ -25,8 +25,10 @@
  *   terminal).
  * - reopenBotLevelFailures — the one-retry case (a failed_bot_level row means
  *   the bot itself was blocked, not the recipient; it is re-opened to pending
- *   once, inside the same window, and the botLevelRetriedAt spent-marker
- *   stamped in that same write keeps it to one retry per row).
+ *   once, at least BOT_LEVEL_RETRY_DELAY_MS after its attempt and inside the
+ *   same window, skipped when a newer release has a row for the same user, and
+ *   the botLevelRetriedAt spent-marker stamped in that same write keeps it to
+ *   one retry per row).
  * - sweepIncompleteBroadcasts — the announced-but-incomplete case (a crash
  *   mid-blast left an announcement whose pending ledger rows have no live
  *   job; the unique-version pre-check blocks re-announcing, so without this
@@ -251,10 +253,22 @@ export const MAX_RESWEEPS_PER_RUN = 3;
  * (one per hourly run inside the 23.5h eligible span) before failed_transient
  * becomes terminal. Bounded by time rather than a per-row attempt count
  * because transient rows have no attempt column. The same window also bounds
- * the failed_bot_level retry (reopenBotLevelFailures), which is additionally
- * limited to one retry per row by the botLevelRetriedAt spent-marker.
+ * the failed_bot_level retry (reopenBotLevelFailures), which additionally
+ * waits BOT_LEVEL_RETRY_DELAY_MS after the attempt and is limited to one retry
+ * per row by the botLevelRetriedAt spent-marker.
  */
 export const TRANSIENT_RETRY_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * How long a failed_bot_level row waits, measured from its attemptedAt, before
+ * its one retry. Half the 24h window, so the retry is not spent within an hour
+ * or so of the failure while many hourly runs remain. A row that fails too late
+ * for the delay to elapse inside the window gets no retry.
+ */
+export const BOT_LEVEL_RETRY_DELAY_MS = 12 * 60 * 60 * 1000;
+
+/** Per-run ceiling on releases the bot-level pass reopens; the rest wait for the next hourly run. */
+export const MAX_BOT_LEVEL_REOPENS_PER_RUN = 10;
 
 /**
  * The createdAt range a release must fall in for its failed rows to be
@@ -325,8 +339,10 @@ export interface BotLevelReopenSummary {
 /**
  * Re-open failed_bot_level release deliveries for ONE retry. A
  * failed_bot_level row (Discord 20026) means the bot itself was blocked, not
- * the recipient, so it gets a single retry inside the same window as the
- * transient retry before it stays terminal.
+ * the recipient, so it gets a single retry: at least BOT_LEVEL_RETRY_DELAY_MS
+ * after its attempt, still inside the same window as the transient retry, and
+ * only when no newer release has a delivery row for that user. Past that it
+ * stays terminal.
  *
  * The single retry is enforced by the marker: botLevelRetriedAt is stamped in
  * the same updateMany that reopens the row, so spending the retry and
@@ -334,35 +350,58 @@ export interface BotLevelReopenSummary {
  * the marker is already non-null and the where-clause no longer matches it.
  */
 export async function reopenBotLevelFailures(prisma: PrismaClient): Promise<BotLevelReopenSummary> {
-  const createdAt = retryWindow(Date.now());
-  // Announcement FIRST, for the same crash-ordering reason as
-  // reopenTransientFailures: a crash between the writes leaves an incomplete
-  // announcement with no pending rows (healed by the wedge sweep and
-  // re-opened next run), where the reverse order would strand pending rows
-  // under a completed announcement that nothing re-heals.
-  const announcements = await prisma.releaseAnnouncement.updateMany({
-    where: {
-      createdAt,
-      completedAt: { not: null },
-      deliveries: { some: { status: 'failed_bot_level', botLevelRetriedAt: null } },
-    },
-    data: { completedAt: null },
+  const now = Date.now();
+  const createdAt = retryWindow(now);
+  const attemptedAt = { lt: new Date(now - BOT_LEVEL_RETRY_DELAY_MS) };
+  const owed = { status: 'failed_bot_level' as const, botLevelRetriedAt: null, attemptedAt };
+  const candidates = await prisma.releaseAnnouncement.findMany({
+    where: { createdAt, completedAt: { not: null }, deliveries: { some: owed } },
+    select: { id: true, createdAt: true },
+    orderBy: { createdAt: 'desc' },
+    take: MAX_BOT_LEVEL_REOPENS_PER_RUN,
   });
-  const rows = await prisma.releaseDeliveryLog.updateMany({
-    where: { status: 'failed_bot_level', botLevelRetriedAt: null, release: { createdAt } },
-    data: { status: 'pending', errorCode: null, botLevelRetriedAt: new Date() },
-  });
-  if (rows.count > 0) {
+
+  let announcementsReopened = 0;
+  let rowsReopened = 0;
+  for (const candidate of candidates) {
+    // Superseded rows are skipped: resolvePreviousDms picks the newest standing
+    // DM from any OTHER release, so an older release's late retry would delete
+    // the newer note. ANY delivery row for a newer release excludes the user,
+    // whatever its status.
+    const eligible = {
+      ...owed,
+      user: {
+        releaseDeliveries: { none: { release: { createdAt: { gt: candidate.createdAt } } } },
+      },
+    };
+    // Announcement FIRST, for the same crash-ordering reason as
+    // reopenTransientFailures: a crash between the writes leaves an incomplete
+    // announcement with no pending rows (healed by the wedge sweep and
+    // re-opened next run), where the reverse order would strand pending rows
+    // under a completed announcement that nothing re-heals.
+    const announcements = await prisma.releaseAnnouncement.updateMany({
+      where: { id: candidate.id, completedAt: { not: null }, deliveries: { some: eligible } },
+      data: { completedAt: null },
+    });
+    const rows = await prisma.releaseDeliveryLog.updateMany({
+      where: { releaseId: candidate.id, ...eligible },
+      data: { status: 'pending', errorCode: null, botLevelRetriedAt: new Date(now) },
+    });
+    announcementsReopened += announcements.count;
+    rowsReopened += rows.count;
+  }
+  if (rowsReopened > 0) {
     logger.info(
       {
-        announcementsReopened: announcements.count,
-        rowsReopened: rows.count,
+        announcementsReopened,
+        rowsReopened,
         windowMs: TRANSIENT_RETRY_WINDOW_MS,
+        delayMs: BOT_LEVEL_RETRY_DELAY_MS,
       },
       'Re-opened failed_bot_level release deliveries for their one retry'
     );
   }
-  return { announcementsReopened: announcements.count, rowsReopened: rows.count };
+  return { announcementsReopened, rowsReopened };
 }
 
 export interface ResweepSummary {

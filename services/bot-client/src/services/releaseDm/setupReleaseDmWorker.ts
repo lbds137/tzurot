@@ -53,7 +53,8 @@ const UNKNOWN_MESSAGE_CODE = 10008;
 
 /**
  * Classified failure kind → ledger status. bot_level is its own outcome: the
- * gateway reconcile retries a release row once before it stays terminal.
+ * gateway reconcile retries a release row once, at least 12 hours later, before
+ * it stays terminal.
  */
 const DELIVERY_STATUS_BY_KIND = {
   permanent: 'failed_permanent',
