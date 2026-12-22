@@ -1,0 +1,26 @@
+---
+id: TASK-1858
+title: Keep a PluralKit message and its memory when the proxy replaces the original
+status: To Do
+assignee: []
+created_date: '2026-12-22T13:32:48Z'
+labels:
+  - area:bot-client
+  - size:M
+  - state:ready
+dependencies: []
+priority: high
+ordinal: 1819000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Why: PluralKit deletes a person's original Discord message and reposts it through a webhook. The bot is triggered by the original and stores the turn under its id (BotMessageFilter drops the webhook copy), so the history sync treats the turn as deleted and removes it and its memory. This is from reading the code; it has not been observed live. TASK-1800 would make the loss immediate.
+
+Owner ruling (2026-12-22): a deleted original that a proxy reposts counts as moved, not deleted. Keep the message and its memory, tied to the reposted copy. If the copy is later deleted, everything is forgotten as normal.
+
+What: when a stored user message is deleted, check whether a proxy webhook reposted it, and if so move the row and its memory link to the id of the copy. Apply it in the history sync and in the live deletion handling of TASK-1800. Design input: docs/proposals/backlog/pluralkit-interop.md, sections D3 and D4. Only messages the bot already stored are in scope; proxied triggers stay in that proposal.
+
+Acceptance: first confirm the loss on dev with a real proxied message. Then tests cover: original deleted and reposted (row and memory kept, new id), original deleted with no copy (forgotten), copy later deleted (forgotten), and lookup failure (no silent wrong deletion; the outcome is stated).
+<!-- SECTION:DESCRIPTION:END -->
