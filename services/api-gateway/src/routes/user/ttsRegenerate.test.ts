@@ -245,6 +245,8 @@ describe('handleTtsRegenerate', () => {
         jobType: JobType.TtsRegenerate,
         text: ROW.content,
         userId: 'user-1',
+        // An ordinary caller pays for their own reply: payer === author.
+        payerUserId: 'user-1',
         personalityId: 'pers-1',
         channelId: ROW_CHANNEL_ID,
         responseDestination: { type: 'api' },
@@ -288,6 +290,23 @@ describe('handleTtsRegenerate', () => {
     });
     expect(resolveOverrides).toHaveBeenCalledWith('author-9', 'pers-1', ROW_CHANNEL_ID);
     expect(mocks.addValidatedJob.mock.calls[0][2].userId).toBe('author-9');
+    // The operator caller, not the author, is the payer.
+    expect(mocks.addValidatedJob.mock.calls[0][2].payerUserId).toBe('user-1');
+  });
+
+  it('takes the payer from the authenticated caller, never from the body', async () => {
+    mocks.addValidatedJob.mockResolvedValue(
+      makeJob({ status: 'regenerated', key: 'k', contentType: 'audio/ogg' })
+    );
+    const req = {
+      userId: 'user-1',
+      headers: {},
+      body: { messageId: MESSAGE_ID, payerUserId: 'smuggled-7' },
+    } as never;
+
+    await handleTtsRegenerate(makeDeps())(req, makeRes() as never, vi.fn());
+
+    expect(mocks.addValidatedJob.mock.calls[0][2].payerUserId).toBe('user-1');
   });
 
   describe('X-Request-ID correlation', () => {

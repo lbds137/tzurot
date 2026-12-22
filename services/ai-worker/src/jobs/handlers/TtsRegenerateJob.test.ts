@@ -36,6 +36,7 @@ vi.mock('../../services/voice/audioProviderKeys.js', () => ({
 import { processTtsRegenerateJob, type TtsRegenerateJobDeps } from './TtsRegenerateJob.js';
 
 const USER_ID = '900000000000000101';
+const PAYER_ID = '900000000000000202';
 const PERSONALITY_ID = '8d4f2a88-0000-4000-8000-00000000f201';
 const CHANNEL_ID = '123456789012345671';
 
@@ -48,6 +49,7 @@ function makeJob(overrides: Partial<TtsRegenerateJobData> = {}): Job<TtsRegenera
       responseDestination: { type: 'api' },
       text: 'The edited reply text.',
       userId: USER_ID,
+      payerUserId: USER_ID,
       personalityId: PERSONALITY_ID,
       channelId: CHANNEL_ID,
       ...overrides,
@@ -200,6 +202,53 @@ describe('processTtsRegenerateJob', () => {
       usedFallback: false,
     });
   });
+
+  it.each([
+    ['the author', USER_ID, false],
+    ['another user', PAYER_ID, true],
+  ])(
+    'resolves keys for the payer when it is %s, and config for the author',
+    async (_label, payerUserId, existingVoiceOnly) => {
+      const deps = makeDeps();
+      mockSynthesize.mockResolvedValue({
+        key: 'tts-audio:tts-regenerate-job-1',
+        audioSize: 1,
+        contentType: 'audio/ogg',
+        providerUsed: 'mistral',
+        usedFallback: false,
+      });
+
+      await processTtsRegenerateJob(makeJob({ payerUserId }), deps);
+
+      expect(mockResolveKeys).toHaveBeenCalledWith(deps.apiKeyResolver, payerUserId);
+      expect(deps.ttsConfigResolver.resolveConfig).toHaveBeenCalledWith(USER_ID, PERSONALITY_ID, {
+        id: PERSONALITY_ID,
+      });
+      expect(deps.cascadeResolver?.resolveOverrides).toHaveBeenCalledWith(
+        USER_ID,
+        PERSONALITY_ID,
+        CHANNEL_ID
+      );
+      expect(mockSynthesize.mock.calls[0][0].existingVoiceOnly).toBe(existingVoiceOnly);
+    }
+  );
+
+  it.each([[undefined], ['']])(
+    'fails closed on a job whose payer is %j, before any lookup, key walk or synthesis',
+    async payerUserId => {
+      const deps = makeDeps();
+
+      await expect(
+        processTtsRegenerateJob(makeJob({ payerUserId: payerUserId as string }), deps)
+      ).rejects.toThrow(/missing its payer/);
+
+      expect(deps.prisma.personality.findFirst).not.toHaveBeenCalled();
+      expect(deps.cascadeResolver?.resolveOverrides).not.toHaveBeenCalled();
+      expect(deps.ttsConfigResolver.resolveConfig).not.toHaveBeenCalled();
+      expect(mockResolveKeys).not.toHaveBeenCalled();
+      expect(mockSynthesize).not.toHaveBeenCalled();
+    }
+  );
 
   it('falls back to requestId when the job id is missing', async () => {
     const deps = makeDeps();

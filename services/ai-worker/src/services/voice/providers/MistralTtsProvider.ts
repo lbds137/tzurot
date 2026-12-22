@@ -17,6 +17,10 @@
  *      prevent the concurrent-clone-double-write race (per three-council
  *      reconciled design)
  *
+ * With `ctx.existingVoiceOnly`, `prepare()` instead looks the voice up (step 1,
+ * then step 4) and never clones: no in-flight dedup, no negative cache, and a
+ * miss or a truncated list without a match throws.
+ *
  * Mistral slot quota behavior is undocumented (smoke test didn't probe). If
  * a future MistralApiError surfaces a slot-limit error, eviction code is
  * straightforward to add (mirror ElevenLabsVoiceService.evictAndClone).
@@ -128,7 +132,8 @@ export class MistralTtsProvider implements TtsProvider {
 
   /**
    * Lazy-clone the voice for the given slug + API key. The eviction mutex
-   * serializes this work per-instance.
+   * serializes this work per-instance. In existing-voice-only mode, look the
+   * voice up without cloning.
    */
   async prepare(ctx: TtsContext): Promise<PreparedTts> {
     const { byokKey, slug } = ctx;
@@ -137,7 +142,11 @@ export class MistralTtsProvider implements TtsProvider {
     }
     const apiKey = byokKey;
 
-    const next = this.evictionLock.then(() => this.ensureVoiceCloned(slug, apiKey));
+    const next = this.evictionLock.then(() =>
+      ctx.existingVoiceOnly === true
+        ? this.findExistingVoice(slug, apiKey)
+        : this.ensureVoiceCloned(slug, apiKey)
+    );
     // Don't poison the chain on failure — subsequent prepare() calls should
     // still get a fresh shot.
     this.evictionLock = next.catch(() => {
@@ -292,6 +301,36 @@ export class MistralTtsProvider implements TtsProvider {
     });
   }
 
+  /**
+   * Look up a voice already in the key's account; never clones. Outside
+   * `cloneCache.resolve` on purpose: the key is shared with the account
+   * holder's own normal use, so a miss must not be negatively cached and an
+   * in-flight lookup must not be joined by a caller that wants a clone. Writes
+   * no cache and does not read the negative one. Pinned by
+   * MistralTtsProvider.test.ts.
+   */
+  private async findExistingVoice(slug: string, apiKey: string): Promise<string> {
+    const cached = this.cloneCache.getCached(this.buildCacheKey(slug, apiKey));
+    if (cached !== null) {
+      return cached;
+    }
+
+    const voiceName = `${TTS_VOICE_NAME_PREFIX}${slug}`;
+    const listResult = await this.listVoicesWithRetry(slug, apiKey);
+    const existing = listResult.voices.find(v => v.name === voiceName);
+    if (existing !== undefined) {
+      logger.info({ slug, voiceId: existing.id }, 'Found existing Mistral voice');
+      return existing.id;
+    }
+    if (listResult.truncated) {
+      throw new MistralVoiceListUnavailableError(
+        'truncated',
+        `${listResult.voices.length} voices listed`
+      );
+    }
+    throw new Error(`No existing Mistral voice for "${slug}"`);
+  }
+
   private async doEnsureCloned(slug: string, apiKey: string): Promise<string> {
     const voiceName = `${TTS_VOICE_NAME_PREFIX}${slug}`;
 
@@ -311,73 +350,23 @@ export class MistralTtsProvider implements TtsProvider {
     //    falling through to clone. The user sees an explicit error (cached
     //    by the negative cache for 5 min via the transient classifier) rather
     //    than a silent duplicate clone.
-    let listResult: ListResult | undefined;
-    let listError: unknown;
-    try {
-      const result = await withRetry(() => mistralListVoices(apiKey), {
-        maxAttempts: 3,
-        initialDelayMs: 500,
-        maxDelayMs: 4000,
-        operationName: `Mistral voice list (${slug})`,
-        logger,
-        // Don't retry deterministic failures (auth, malformed) — they won't
-        // recover on retry. Reuses the same predicate the cache logic uses
-        // so the two policies stay in sync.
-        shouldRetry: error => !isDeterministicFailure(error),
-      });
-      listResult = result.value;
-    } catch (error) {
-      listError = error instanceof RetryError ? error.lastError : error;
-      // `withRetry` wraps both retry-exhaustion AND fast-fail (errors that
-      // failed `shouldRetry`) in `RetryError` — so a misleading log would
-      // claim "retried" for a deterministic 401 that fast-failed at attempt 1.
-      // The `attempts` count is the honest signal.
-      //
-      // The `: 1` fallback is defensive — `withRetry`'s current implementation
-      // always throws `RetryError`, but typing the catch as `unknown` and
-      // tolerating a future implementation change is cheaper than relying on
-      // an invariant that lives in another module.
-      const attempts = error instanceof RetryError ? error.attempts : 1;
-      logger.warn(
-        { err: listError, slug, attempts },
-        'Mistral voice list fetch failed — refusing to clone (would risk silent duplicate)'
-      );
+    const listResult = await this.listVoicesWithRetry(slug, apiKey);
+    const existing = listResult.voices.find(v => v.name === voiceName);
+    if (existing !== undefined) {
+      logger.info({ slug, voiceId: existing.id }, 'Found existing Mistral voice');
+      return existing.id;
     }
-
-    if (listResult !== undefined) {
-      const existing = listResult.voices.find(v => v.name === voiceName);
-      if (existing !== undefined) {
-        logger.info({ slug, voiceId: existing.id }, 'Found existing Mistral voice');
-        return existing.id;
-      }
-      if (listResult.truncated) {
-        // Voice not found within the pagination cap (VOICE_LIST_MAX_PAGES windows),
-        // but there could be more on later pages. Cloning would risk a
-        // duplicate. Surface a typed error rather than silently adding to
-        // the duplicate count.
-        throw new MistralVoiceListUnavailableError(
-          'truncated',
-          `${listResult.voices.length} voices listed`
-        );
-      }
-      // Exhaustive list confirmed no match → safe to clone fresh.
-    } else {
-      // List failed all retries (or fast-failed on a deterministic error like
-      // 401 auth). Refuse to clone — repeated list failures would otherwise
-      // produce one duplicate voice per prepare call.
-      //
-      // Note: this reclassifies deterministic underlying errors (e.g., 401)
-      // as transient via MistralVoiceListUnavailableError(isTransient=true),
-      // so the negative cache will suppress them for 5 min. Trade-off
-      // accepted: a debugging session for a misconfigured key sees one
-      // 401-wrapped error followed by 5 min of cache hits, rather than
-      // repeated 401s. Preventing duplicate-clone accumulation outweighs
-      // the debug-time noise.
+    if (listResult.truncated) {
+      // Voice not found within the pagination cap (VOICE_LIST_MAX_PAGES windows),
+      // but there could be more on later pages. Cloning would risk a
+      // duplicate. Surface a typed error rather than silently adding to
+      // the duplicate count.
       throw new MistralVoiceListUnavailableError(
-        'fetch-failed',
-        listError instanceof Error ? listError.message : String(listError)
+        'truncated',
+        `${listResult.voices.length} voices listed`
       );
     }
+    // Exhaustive list confirmed no match → safe to clone fresh.
 
     // Step 2: fetch reference audio from api-gateway
     const { audioBuffer, contentType, durationSec } = await fetchVoiceReference(slug);
@@ -403,6 +392,59 @@ export class MistralTtsProvider implements TtsProvider {
 
     logger.info({ slug, voiceId: cloned.id }, 'Mistral voice cloned and cached');
     return cloned.id;
+  }
+
+  /**
+   * List the account's voices, retrying transient failures. Throws
+   * `MistralVoiceListUnavailableError('fetch-failed', ...)` once they are
+   * exhausted (or at once for a deterministic failure).
+   */
+  private async listVoicesWithRetry(slug: string, apiKey: string): Promise<ListResult> {
+    try {
+      const result = await withRetry(() => mistralListVoices(apiKey), {
+        maxAttempts: 3,
+        initialDelayMs: 500,
+        maxDelayMs: 4000,
+        operationName: `Mistral voice list (${slug})`,
+        logger,
+        // Don't retry deterministic failures (auth, malformed) — they won't
+        // recover on retry. Reuses the same predicate the cache logic uses
+        // so the two policies stay in sync.
+        shouldRetry: error => !isDeterministicFailure(error),
+      });
+      return result.value;
+    } catch (error) {
+      const listError = error instanceof RetryError ? error.lastError : error;
+      // `withRetry` wraps both retry-exhaustion AND fast-fail (errors that
+      // failed `shouldRetry`) in `RetryError` — so a misleading log would
+      // claim "retried" for a deterministic 401 that fast-failed at attempt 1.
+      // The `attempts` count is the honest signal.
+      //
+      // The `: 1` fallback is defensive — `withRetry`'s current implementation
+      // always throws `RetryError`, but typing the catch as `unknown` and
+      // tolerating a future implementation change is cheaper than relying on
+      // an invariant that lives in another module.
+      const attempts = error instanceof RetryError ? error.attempts : 1;
+      logger.warn(
+        { err: listError, slug, attempts },
+        'Mistral voice list fetch failed — refusing to clone (would risk silent duplicate)'
+      );
+      // List failed all retries (or fast-failed on a deterministic error like
+      // 401 auth). Refuse to clone — repeated list failures would otherwise
+      // produce one duplicate voice per prepare call.
+      //
+      // Note: this reclassifies deterministic underlying errors (e.g., 401)
+      // as transient via MistralVoiceListUnavailableError(isTransient=true),
+      // so the negative cache will suppress them for 5 min. Trade-off
+      // accepted: a debugging session for a misconfigured key sees one
+      // 401-wrapped error followed by 5 min of cache hits, rather than
+      // repeated 401s. Preventing duplicate-clone accumulation outweighs
+      // the debug-time noise.
+      throw new MistralVoiceListUnavailableError(
+        'fetch-failed',
+        listError instanceof Error ? listError.message : String(listError)
+      );
+    }
   }
 
   /** Cache key: slug + key digest (different users = different entries). */

@@ -20,12 +20,14 @@ const mockedElevenLabsTTS = vi.mocked(elevenLabsTTS);
 
 interface MockVoiceService {
   ensureVoiceCloned: ReturnType<typeof vi.fn>;
+  findExistingVoice: ReturnType<typeof vi.fn>;
   invalidateVoice: ReturnType<typeof vi.fn>;
 }
 
 function makeService(): MockVoiceService {
   return {
     ensureVoiceCloned: vi.fn().mockResolvedValue('voice-uuid-abc'),
+    findExistingVoice: vi.fn().mockResolvedValue('voice-uuid-found'),
     invalidateVoice: vi.fn(),
   };
 }
@@ -108,6 +110,25 @@ describe('ElevenLabsTtsProvider', () => {
 
     it('throws when byokKey is missing', async () => {
       await expect(provider.prepare({ slug: 'emily' })).rejects.toThrow(/byokKey/);
+    });
+
+    it('looks up and never clones when existingVoiceOnly is set', async () => {
+      const handle = await provider.prepare({
+        slug: 'emily',
+        byokKey: 'sk-real',
+        existingVoiceOnly: true,
+      });
+
+      expect(voiceService.findExistingVoice).toHaveBeenCalledWith('emily', 'sk-real');
+      expect(voiceService.ensureVoiceCloned).not.toHaveBeenCalled();
+      expect(handle).toMatchObject({ id: 'voice-uuid-found' });
+    });
+
+    it('clones and does not use the lookup when existingVoiceOnly is false', async () => {
+      await provider.prepare({ slug: 'emily', byokKey: 'sk-real', existingVoiceOnly: false });
+
+      expect(voiceService.ensureVoiceCloned).toHaveBeenCalledWith('emily', 'sk-real');
+      expect(voiceService.findExistingVoice).not.toHaveBeenCalled();
     });
 
     it('serializes concurrent prepare() calls via the eviction mutex', async () => {
