@@ -12,7 +12,6 @@ import {
   handleCloseButton,
   handleIndexButton,
   handleJumpSelect,
-  handlePageButton,
 } from './settingsNavigationHandlers.js';
 import {
   type SettingsDashboardConfig,
@@ -96,7 +95,7 @@ describe('settingsNavigationHandlers', () => {
       expect(stored.view).toBe(DashboardView.OVERVIEW);
       expect(stored.activeSetting).toBeUndefined();
       expect(stored.lastActivityAt.getTime()).toBeGreaterThan(0);
-      expect(renderedTitle(i)).toBe('Test Settings · Bravo');
+      expect(renderedTitle(i)).toBe('Bravo · Test Settings');
     });
   });
 
@@ -116,34 +115,6 @@ describe('settingsNavigationHandlers', () => {
     });
   });
 
-  describe('handlePageButton', () => {
-    const TWO_PAGES = FOUR_PAGES.slice(0, 2);
-
-    it('next advances the stored session page and re-renders the overview', async () => {
-      const i = interaction();
-      await handlePageButton(i as never, config(TWO_PAGES), session({ page: 0 }), 'next');
-
-      const stored = storedSession();
-      expect(stored.page).toBe(1);
-      expect(stored.view).toBe(DashboardView.OVERVIEW);
-      expect(renderedTitle(i)).toBe('Test Settings · Bravo');
-    });
-
-    it('clamps at the last page (stale Next on the edge is a no-op re-render)', async () => {
-      const i = interaction();
-      await handlePageButton(i as never, config(TWO_PAGES), session({ page: 1 }), 'next');
-
-      expect(storedSession().page).toBe(1);
-    });
-
-    it('prev from a stale over-range page clamps into range first', async () => {
-      const i = interaction();
-      await handlePageButton(i as never, config(TWO_PAGES), session({ page: 99 }), 'prev');
-
-      expect(storedSession().page).toBe(0); // clamp(99→1) then -1
-    });
-  });
-
   describe('handleIndexButton', () => {
     it('moves the session to the index, clears any drill-down, persists, and renders the index', async () => {
       const i = interaction();
@@ -158,7 +129,7 @@ describe('settingsNavigationHandlers', () => {
       expect(stored.activeSetting).toBeUndefined();
       expect(stored.page).toBe(2); // the index does not forget where the user was
       expect(stored.lastActivityAt.getTime()).toBeGreaterThan(0);
-      expect(renderedTitle(i)).toBe('Test Settings · Index');
+      expect(renderedTitle(i)).toBe('Test Settings');
     });
 
     it('a stale Index click on a flat config (no pages) re-renders the overview, never an empty index', async () => {
@@ -179,7 +150,7 @@ describe('settingsNavigationHandlers', () => {
       expect(stored.page).toBe(2);
       expect(stored.view).toBe(DashboardView.OVERVIEW);
       expect(stored.activeSetting).toBeUndefined();
-      expect(renderedTitle(i)).toBe('Test Settings · Charlie');
+      expect(renderedTitle(i)).toBe('Charlie · Test Settings');
     });
 
     it('resolves the id to its CURRENT position when a deploy reorders config.pages', async () => {
@@ -195,7 +166,7 @@ describe('settingsNavigationHandlers', () => {
       );
 
       expect(storedSession().page).toBe(1); // Charlie is now at position 1
-      expect(renderedTitle(i)).toBe('Test Settings · Charlie');
+      expect(renderedTitle(i)).toBe('Charlie · Test Settings');
     });
 
     it('clamps a stale session page past a since-shrunk page list to the last page', async () => {
@@ -207,7 +178,7 @@ describe('settingsNavigationHandlers', () => {
       await handleJumpSelect(i as never, shrunk, session({ view: DashboardView.INDEX, page: 3 }));
 
       expect(storedSession().page).toBe(1);
-      expect(renderedTitle(i)).toBe('Test Settings · Bravo');
+      expect(renderedTitle(i)).toBe('Bravo · Test Settings');
     });
 
     it('an id with no matching page (removed page, or a forged value) keeps the current page', async () => {
@@ -221,7 +192,7 @@ describe('settingsNavigationHandlers', () => {
         );
 
         expect(storedSession().page).toBe(1);
-        expect(renderedTitle(i)).toBe('Test Settings · Bravo');
+        expect(renderedTitle(i)).toBe('Bravo · Test Settings');
       }
     });
   });

@@ -1,7 +1,7 @@
 /**
- * Settings dashboard navigation: Back (a setting → its page), the page
- * buttons (prev/next), Close, the Index button (any page → the index) and the
- * index's jump select (index → a page).
+ * Settings dashboard navigation: Back (a setting → its topic page), Close, the
+ * Back button on a topic page (→ the home page) and the home page's select
+ * (home → a topic page).
  *
  * All are dispatched by the settings router in SettingsDashboardHandler
  * AFTER its ack and its expired/ownership session guards, so a stale or
@@ -40,36 +40,6 @@ export async function handleBackButton(
   const message = buildOverviewMessage(config, session);
 
   // editReply: the router already deferUpdate'd before dispatching here.
-  await interaction.editReply({
-    embeds: message.embeds,
-    components: message.components,
-  });
-}
-
-/**
- * Handle page navigation (paged configs) — mutate the session page and
- * re-render the overview. Clamped on BOTH the stored value and the result, so
- * a stale button (session already at an edge, or a shrunk page list after a
- * deploy) can never render an out-of-range page. The `noop` indicator button
- * is disabled and never reaches here; treat it as a re-render if it somehow does.
- */
-export async function handlePageButton(
-  interaction: ButtonInteraction,
-  config: SettingsDashboardConfig,
-  session: SettingsDashboardSession,
-  direction: string | undefined
-): Promise<void> {
-  const current = clampPage(config, session.page);
-  const delta = direction === 'next' ? 1 : direction === 'prev' ? -1 : 0;
-  session.page = clampPage(config, current + delta);
-  session.view = DashboardView.OVERVIEW;
-  session.activeSetting = undefined;
-  session.lastActivityAt = new Date();
-  await storeSession(session, config.entityType);
-
-  const message = buildOverviewMessage(config, session);
-
-  // editReply: the router already deferUpdate'd (page is a non-modal action).
   await interaction.editReply({
     embeds: message.embeds,
     components: message.components,
@@ -124,9 +94,10 @@ export async function handleIndexButton(
  * page's stable id, resolved to its CURRENT position in `config.pages` at
  * click time — so a deploy that reorders pages while the index message is
  * still open still lands the click on the page the user read, not on
- * whatever now sits at that position. The resolved position is clamped like
- * the prev/next path, so a stale menu from a since-shrunk page list cannot
- * render an out-of-range page; an id with no matching page (a removed page,
+ * whatever now sits at that position. The resolved position goes through
+ * `clampPage`: it is held to 0 at the low end and to the last page at the
+ * high end, so a stale menu from a since-shrunk page list cannot render an
+ * out-of-range page; an id with no matching page (a removed page,
  * or a forged interaction) keeps the session's current page.
  */
 export async function handleJumpSelect(

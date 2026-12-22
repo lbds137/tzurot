@@ -26,6 +26,7 @@ import { SHAPES_TOKEN_MIN_LENGTH } from '@tzurot/common-types/types/shapes-impor
 import type { ModalCommandContext } from '../../utils/commandContext/types.js';
 import { buildToolkitModal } from '../../utils/modal/toolkit.js';
 import { ShapesCustomIds } from '../../utils/customIds.js';
+import { safeBotName } from '../../utils/dashboard/settings/settingSourceText.js';
 
 /** Build the auth modal with a single cookie input field (Better Auth, 2026-04+) */
 export function buildAuthModal(): ModalBuilder {
@@ -56,7 +57,7 @@ export function buildAuthModal(): ModalBuilder {
  * Button clicks are handled by interactionHandlers.ts via CommandHandler routing.
  */
 export async function handleAuth(context: ModalCommandContext): Promise<void> {
-  const botName = context.interaction.client.user.username;
+  const botName = safeBotName(context.interaction.client.user.username, 'Tzurot');
 
   const instructionEmbed = new EmbedBuilder()
     .setColor(DISCORD_COLORS.BLURPLE)

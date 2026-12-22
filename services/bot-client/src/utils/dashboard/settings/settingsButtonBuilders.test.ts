@@ -466,7 +466,7 @@ describe('settingsButtonBuilders', () => {
       const buttons = getButtons(row);
 
       expect(buttons).toHaveLength(1);
-      expect(buttons[0].label).toBe('Back to Overview');
+      expect(buttons[0].label).toBe('Back');
       expect(buttons[0].custom_id).toBe('test-settings::back::test-entity');
     });
   });

@@ -638,6 +638,21 @@ describe('SettingsDashboardHandler', () => {
       expect(buttons[1].style).toBe(4); // ButtonStyle.Danger
     });
 
+    it('reset-confirm carrying a retired page id (page:context-display) writes nothing', async () => {
+      // A message opened before the topic-page ids changed still carries the
+      // old id; no page matches it, so the confirm must not clear anything.
+      mockSessionManager.get.mockReturnValue(validSession());
+      const resetHandler = vi.fn().mockResolvedValue({ success: true, newData: createTestData() });
+      const interaction = createButtonInteraction(
+        'test-settings::reset-confirm::entity-1::page:context-display'
+      );
+
+      await handleSettingsButton(interaction as never, resetPagesConfig(), vi.fn(), resetHandler);
+
+      expect(resetHandler).not.toHaveBeenCalled();
+      expect(mockSessionManager.set).not.toHaveBeenCalled();
+    });
+
     it('reset-confirm calls the handler with exactly the page-scope locally-set ids and re-renders', async () => {
       mockSessionManager.get.mockReturnValue(validSession());
       const resetHandler = vi.fn().mockResolvedValue({ success: true, newData: createTestData() });
@@ -957,7 +972,7 @@ describe('SettingsDashboardHandler', () => {
     describe('navigation dispatch (back, close, page::next)', () => {
       // Detailed per-handler behavior (session mutation, the exact render) is
       // pinned directly against handleBackButton / handleCloseButton /
-      // handlePageButton in settingsNavigationHandlers.test.ts — this test only
+      // handleIndexButton in settingsNavigationHandlers.test.ts — this test only
       // pins that the router acks first and reaches each handler's render.
       it('routes each action through the router: deferUpdate before its render', async () => {
         mockSessionManager.get.mockReturnValue({
@@ -1017,12 +1032,14 @@ describe('SettingsDashboardHandler', () => {
             page: 0,
           },
         });
+        // The retired `page` action (a Prev/Next press on a message opened
+        // before the home page existed) shows the home page, not a topic page.
         const pageInteraction = createButtonInteraction('test-settings::page::entity-1::next');
         await handleSettingsButton(pageInteraction as never, pagedConfig, updateHandler);
         expect(pageInteraction.deferUpdate).toHaveBeenCalled();
-        expect(pageInteraction.editReply.mock.calls[0][0].embeds[0].toJSON().title).toBe(
-          'Test Settings · Bravo'
-        );
+        const homeEmbed = pageInteraction.editReply.mock.calls[0][0].embeds[0].toJSON();
+        expect(homeEmbed.title).toBe('Test Settings');
+        expect(homeEmbed.description).toContain('**Bravo** · 1 setting');
       });
     });
 
@@ -2039,17 +2056,17 @@ describe('index navigation through the router (landing, Index button, jump selec
       const interaction = await open(FOUR_PAGES);
 
       expect(storedSessionData().view).toBe('index');
-      expect(title(interaction.editReply)).toBe('TestBot settings · Index');
+      expect(title(interaction.editReply)).toBe('TestBot settings');
       const components = interaction.editReply.mock.calls[0][0].components;
       expect(components).toHaveLength(1);
       expect(components[0].toJSON().components[0].custom_id).toBe('test-settings::jump::entity-1');
     });
 
-    it('a 3-page dashboard opens on the index, and jumping to page 1 renders the pagination row with the Index button', async () => {
+    it('a 3-page dashboard opens on the index, and jumping to page 1 renders the Back row to the home page', async () => {
       const interaction = await open(THREE_PAGES);
 
       expect(storedSessionData().view).toBe('index');
-      expect(title(interaction.editReply)).toBe('TestBot settings · Index');
+      expect(title(interaction.editReply)).toBe('TestBot settings');
       const components = interaction.editReply.mock.calls[0][0].components;
       expect(components).toHaveLength(1);
       expect(components[0].toJSON().components[0].custom_id).toBe('test-settings::jump::entity-1');
@@ -2060,10 +2077,10 @@ describe('index navigation through the router (landing, Index button, jump selec
 
       expect(storedSessionData().view).toBe('overview');
       expect(storedSessionData().page).toBe(0);
-      expect(title(jump.editReply)).toBe('TestBot settings · Alpha');
+      expect(title(jump.editReply)).toBe('Alpha · TestBot settings');
       const rows = jump.editReply.mock.calls[0][0].components;
       const labels = rows[1].toJSON().components.map((c: { label?: string }) => c.label);
-      expect(labels).toEqual(['Prev', '1/3', 'Next', 'Index']);
+      expect(labels).toEqual(['Back']);
     });
   });
 
@@ -2078,7 +2095,7 @@ describe('index navigation through the router (landing, Index button, jump selec
         mockSessionManager.get.mock.invocationCallOrder[0]
       );
       expect(storedSessionData().view).toBe('index');
-      expect(title(interaction.editReply)).toBe('Test Settings · Index');
+      expect(title(interaction.editReply)).toBe('Test Settings');
     });
   });
 
@@ -2094,7 +2111,7 @@ describe('index navigation through the router (landing, Index button, jump selec
       );
       expect(storedSessionData().page).toBe(3);
       expect(storedSessionData().view).toBe('overview');
-      expect(title(interaction.editReply)).toBe('Test Settings · Delta');
+      expect(title(interaction.editReply)).toBe('Delta · Test Settings');
       expect(interaction.followUp).not.toHaveBeenCalled(); // no "Unknown setting"
     });
   });
@@ -2154,7 +2171,7 @@ describe('index navigation through the router (landing, Index button, jump selec
 
       expect(storedSessionData().page).toBe(1);
       expect(storedSessionData().view).toBe('overview');
-      expect(title(back.editReply)).toBe('Test Settings · Bravo');
+      expect(title(back.editReply)).toBe('Bravo · Test Settings');
     });
 
     it('a session stored before pages existed (no page key) comes Back to page 1', async () => {
@@ -2167,7 +2184,7 @@ describe('index navigation through the router (landing, Index button, jump selec
 
       await handleSettingsButton(back as never, FOUR_PAGES, vi.fn());
 
-      expect(title(back.editReply)).toBe('Test Settings · Alpha');
+      expect(title(back.editReply)).toBe('Alpha · Test Settings');
     });
   });
 });

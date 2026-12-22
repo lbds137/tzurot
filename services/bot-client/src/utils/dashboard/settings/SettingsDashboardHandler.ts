@@ -37,7 +37,6 @@ import {
   handleCloseButton,
   handleIndexButton,
   handleJumpSelect,
-  handlePageButton,
 } from './settingsNavigationHandlers.js';
 import { STALE_DASHBOARD_NOTICE, handleResetAction } from './settingsResetFlow.js';
 import { buildLandingMessage, resolveLandingView } from './settingsIndexView.js';
@@ -254,7 +253,10 @@ export async function handleSettingsButton(
       await handleCloseButton(interaction, config, session);
       break;
     case 'page':
-      await handlePageButton(interaction, config, session, parsed.extra);
+      // Retired: topic pages no longer step through each other. A message
+      // opened before that still carries Prev/Next, so a press there shows the
+      // home page rather than failing.
+      await handleIndexButton(interaction, config, session);
       break;
     case 'index':
       await handleIndexButton(interaction, config, session);

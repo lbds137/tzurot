@@ -27,8 +27,8 @@ import {
   MEMORY_SETTINGS,
   DISPLAY_SETTINGS,
   VOICE_CASCADE_SETTINGS,
-  buildCascadePages,
 } from '../../utils/dashboard/settings/settingsConfig.js';
+import { buildCascadePages } from '../../utils/dashboard/settings/settingsTopicPages.js';
 
 /**
  * Jump from the index to a page on the most recently stored session,
@@ -47,27 +47,6 @@ async function jumpTo(pageId: string) {
   };
   await handleChannelSettingsSelectMenu(jump as never);
   return jump.editReply.mock.calls[0][0];
-}
-
-/**
- * Press Next on the dashboard the most recently stored session describes,
- * through the real router; returns the next page's editReply payload.
- */
-async function pressNext(sessionManager: {
-  set: ReturnType<typeof vi.fn>;
-  get: ReturnType<typeof vi.fn>;
-}) {
-  const stored = sessionManager.set.mock.calls.at(-1)?.[0];
-  sessionManager.get.mockReturnValue({ data: stored.data });
-  const next = {
-    customId: 'channel-settings::page::channel-123::next',
-    user: { id: stored.data.userId },
-    deferUpdate: vi.fn().mockResolvedValue(undefined),
-    editReply: vi.fn().mockResolvedValue(undefined),
-    followUp: vi.fn().mockResolvedValue(undefined),
-  };
-  await handleChannelSettingsButton(next as unknown as ButtonInteraction);
-  return next.editReply.mock.calls[0][0];
 }
 
 // Mock dependencies
@@ -350,8 +329,8 @@ describe('Channel Settings Dashboard', () => {
       expect(editReplyCall.embeds).toHaveLength(1);
 
       const embedJson = editReplyCall.embeds[0].toJSON();
-      // 3 concern pages meets the index-landing threshold (2+): opens on the index.
-      expect(embedJson.title).toBe('Channel Settings · Index');
+      // 4 topic pages meets the index-landing threshold (2+): opens on the index.
+      expect(embedJson.title).toBe('Channel Settings');
       expect(editReplyCall.components).toHaveLength(2);
       expect(editReplyCall.components[0].toJSON().components[0].custom_id).toBe(
         'channel-settings::jump::channel-123'
@@ -359,7 +338,7 @@ describe('Channel Settings Dashboard', () => {
       expect(editReplyCall.components[1].toJSON().components[0].label).toBe('Reset all');
     });
 
-    it('opens on the index (jump select + Reset all), and every page renders select, Prev / N/3 / Next / Index, and its own Reset page row', async () => {
+    it('opens on the index (jump select + Reset all), and every topic page renders select, a Back row to the home page, and its own Reset page row', async () => {
       const context = createMockContext(true);
       mockGetChannelSettings.mockResolvedValue(mockChannelSettings);
 
@@ -372,19 +351,17 @@ describe('Channel Settings Dashboard', () => {
       );
       expect(landingCall.components[1].toJSON().components[0].label).toBe('Reset all');
 
-      const page1 = await jumpTo('memory');
-      const pages = [
-        page1,
-        await pressNext(mockSessionManager),
-        await pressNext(mockSessionManager),
-      ];
-      const pageIds = ['memory', 'context-display', 'voice'];
+      const pageIds = ['history', 'ltm', 'voice', 'display'];
+      const pages = [];
+      for (const pageId of pageIds) {
+        pages.push(await jumpTo(pageId));
+      }
       pages.forEach((page, i) => {
         expect(page.components).toHaveLength(3);
         const navLabels = page.components[1]
           .toJSON()
           .components.map((c: { label?: string }) => c.label);
-        expect(navLabels).toEqual(['Prev', `${i + 1}/3`, 'Next', 'Index']);
+        expect(navLabels).toEqual(['Back']);
         const resetRow = page.components[2].toJSON().components;
         expect(resetRow).toHaveLength(1);
         expect(resetRow[0].custom_id).toBe(
@@ -408,20 +385,22 @@ describe('Channel Settings Dashboard', () => {
       expect(embedJson.description).toContain('<#channel-123>');
     });
 
-    it('should include all 14 settings fields across its 3 pages (context & display + memory + voice)', async () => {
+    it('should include all 14 settings fields across its 4 topic pages (chat history, long-term memory, voice, display and images)', async () => {
       const context = createMockContext(true);
       mockGetChannelSettings.mockResolvedValue(mockChannelSettings);
 
       await handleChannelSettings(context);
 
-      const page1 = await jumpTo('memory');
-      const page2 = await pressNext(mockSessionManager);
-      const page3 = await pressNext(mockSessionManager);
-      const pageEmbeds = [page1, page2, page3].map(p => p.embeds[0].toJSON());
+      const pages = [];
+      for (const pageId of ['history', 'ltm', 'voice', 'display']) {
+        pages.push(await jumpTo(pageId));
+      }
+      const pageEmbeds = pages.map(p => p.embeds[0].toJSON());
       expect(pageEmbeds.map(e => e.title)).toEqual([
-        'Channel Settings · Memory',
-        'Channel Settings · Context & Display',
-        'Channel Settings · Voice',
+        '💬 Chat history · Channel Settings',
+        '🧠 Long-term memory · Channel Settings',
+        '🔊 Voice · Channel Settings',
+        '🎨 Display and images · Channel Settings',
       ]);
 
       // Both context-limit and memory settings are shown at channel tier
@@ -536,9 +515,9 @@ describe('Channel Settings Dashboard', () => {
       // own override removed — the admin tier it overrode.
       expect(maxMessages.parentValue).toBe(75);
 
-      // Recent messages to read lives on page 2 (Context & Display); jump to it and match
+      // Recent messages to read lives on the Chat history page; jump to it and match
       // its exact name — a substring match would also hit Messages from other channels.
-      const embedJson = (await jumpTo('context-display')).embeds[0].toJSON();
+      const embedJson = (await jumpTo('history')).embeds[0].toJSON();
 
       const maxMsgField = embedJson.fields.find(
         (f: { name: string }) => f.name === '💬 Recent messages to read'
@@ -550,7 +529,9 @@ describe('Channel Settings Dashboard', () => {
       // Fields with no channel override still say who decided — the
       // channel-scoped resolve changes which tiers feed the value, not how an
       // un-overridden field renders.
-      const maxImgField = embedJson.fields.find((f: { name: string }) =>
+      // Images to look at lives on the Display and images page.
+      const displayJson = (await jumpTo('display')).embeds[0].toJSON();
+      const maxImgField = displayJson.fields.find((f: { name: string }) =>
         f.name.includes('Images to look at')
       );
       expect(maxImgField).toBeDefined();
@@ -609,7 +590,7 @@ describe('Channel Settings Dashboard', () => {
   });
 
   describe('TASK-1080: the No character activated note survives navigation', () => {
-    /** Drive one router handler from the session the previous step stored — the pressNext pattern, generalized to any handler/customId/extra. */
+    /** Drive one router handler from the session the previous step stored — the jumpTo pattern, generalized to any handler/customId/extra. */
     async function driveInteraction(
       handler: (interaction: never) => Promise<void>,
       customId: string,
@@ -629,7 +610,7 @@ describe('Channel Settings Dashboard', () => {
       return interaction.editReply.mock.calls[0][0];
     }
 
-    it('keeps the No character activated note on every overview and hub render (open on hub, jump to page 1, Next to page 2, drill in and Back, Index)', async () => {
+    it('keeps the No character activated note on every overview and hub render (open on hub, jump to page 1, jump to page 2, drill in and Back, Index)', async () => {
       const context = createMockContext(true);
       mockGetChannelSettings.mockResolvedValue({ settings: {} });
 
@@ -639,14 +620,14 @@ describe('Channel Settings Dashboard', () => {
       const hub = (context.editReply as ReturnType<typeof vi.fn>).mock.calls[0][0];
       expect(hub.embeds[0].toJSON().description).toContain('No character activated');
 
-      // Jump from the hub to page 1 (Memory overview), then Next to page 2.
-      const page1 = await jumpTo('memory');
+      // Jump from the hub to page 1 (Chat history overview), then to page 2 (Long-term memory).
+      const page1 = await jumpTo('history');
       expect(page1.embeds[0].toJSON().description).toContain('No character activated');
 
-      const page2 = await pressNext(mockSessionManager);
+      const page2 = await jumpTo('ltm');
       expect(page2.embeds[0].toJSON().description).toContain('No character activated');
 
-      // Drill into a setting on page 2 (Context & Display holds maxMessages).
+      // Drill into a setting on page 1 (Chat history holds maxMessages).
       // The drill-down (setting view) is NOT a note-bearing view — assert only
       // that the drill worked, not on its description.
       const drilled = await driveInteraction(
@@ -669,7 +650,7 @@ describe('Channel Settings Dashboard', () => {
       expect(indexRender.embeds[0].toJSON().description).toContain('No character activated');
     });
 
-    it('never shows the note when a character is activated (open on hub, jump to page 1, and Next to page 2)', async () => {
+    it('never shows the note when a character is activated (open on hub, jump to page 1, and to page 2)', async () => {
       const context = createMockContext(true);
       mockGetChannelSettings.mockResolvedValue(mockChannelSettings);
 
@@ -678,15 +659,15 @@ describe('Channel Settings Dashboard', () => {
       const hub = (context.editReply as ReturnType<typeof vi.fn>).mock.calls[0][0];
       expect(hub.embeds[0].toJSON().description).not.toContain('No character activated');
 
-      const page1 = await jumpTo('memory');
+      const page1 = await jumpTo('history');
       expect(page1.embeds[0].toJSON().description).not.toContain('No character activated');
 
-      const page2 = await pressNext(mockSessionManager);
+      const page2 = await jumpTo('ltm');
       expect(page2.embeds[0].toJSON().description).not.toContain('No character activated');
     });
   });
 
-  describe('concern-page split (flat → Memory · Context & Display · Voice)', () => {
+  describe('topic-page split (flat → Chat history · Long-term memory · Voice · Display and images)', () => {
     // The pre-split flat list. The split regroups these; it adds and drops none.
     const PRE_SPLIT_IDS = [
       ...EXTENDED_CONTEXT_SETTINGS,
@@ -702,12 +683,13 @@ describe('Channel Settings Dashboard', () => {
       expect(ids).toEqual(CASCADE_TIER.settings.map(s => s.id));
     });
 
-    it("uses the cascade tiers' concern pages, every setting on exactly one page", () => {
+    it("uses the cascade tiers' topic pages, every setting on exactly one page", () => {
       expect(CHANNEL_SETTINGS_CONFIG.pages).toEqual(CASCADE_TIER.pages);
       expect(CHANNEL_SETTINGS_CONFIG.pages?.map(p => p.label)).toEqual([
-        'Memory',
-        'Context & Display',
+        'Chat history',
+        'Long-term memory',
         'Voice',
+        'Display and images',
       ]);
       const paged = (CHANNEL_SETTINGS_CONFIG.pages ?? []).flatMap(p => p.settingIds);
       expect([...paged].sort()).toEqual([...PRE_SPLIT_IDS].sort());
@@ -881,13 +863,16 @@ describe('Channel Settings Dashboard', () => {
     });
 
     it('a revoked Manage Messages blocks Reset page and Reset all', async () => {
-      for (const extra of ['page:memory', 'all']) {
+      for (const extra of ['page:ltm', 'all']) {
         const interaction = createButtonInteraction(
           `channel-settings::reset-confirm::channel-123::${extra}`,
           false
         );
         mockSessionManager.get.mockReturnValue(
-          resetSession({ crossChannelHistoryEnabled: localOverride(true) })
+          resetSession({
+            crossChannelHistoryEnabled: localOverride(true),
+            shareLtmAcrossPersonalities: localOverride(true),
+          })
         );
 
         await handleChannelSettingsButton(interaction as unknown as ButtonInteraction);
@@ -916,7 +901,7 @@ describe('Channel Settings Dashboard', () => {
 
     it("Reset page clears exactly the page's locally-set settings in one PATCH", async () => {
       const interaction = createButtonInteraction(
-        'channel-settings::reset-confirm::channel-123::page:memory'
+        'channel-settings::reset-confirm::channel-123::page:ltm'
       );
       mockSessionManager.get.mockReturnValue(
         resetSession({
@@ -929,9 +914,10 @@ describe('Channel Settings Dashboard', () => {
 
       await handleChannelSettingsButton(interaction as unknown as ButtonInteraction);
 
+      // Long-term memory holds only shareLtmAcrossPersonalities; the
+      // history-page override is left alone.
       expect(stub.updateChannelConfigOverrides).toHaveBeenCalledTimes(1);
       expect(stub.updateChannelConfigOverrides).toHaveBeenCalledWith('channel-123', {
-        crossChannelHistoryEnabled: null,
         shareLtmAcrossPersonalities: null,
       });
       expect(mockInvalidateChannelSettingsCache).toHaveBeenCalledTimes(1);
@@ -981,12 +967,12 @@ describe('Channel Settings Dashboard', () => {
         maxMessages: null,
       });
       const rendered = interaction.editReply.mock.calls[0][0].embeds[0].toJSON();
-      expect(rendered.title).toBe('Channel Settings · Index');
+      expect(rendered.title).toBe('Channel Settings');
     });
 
     it('reset-confirm failure notifies ephemerally without touching the dashboard', async () => {
       const interaction = createButtonInteraction(
-        'channel-settings::reset-confirm::channel-123::page:memory'
+        'channel-settings::reset-confirm::channel-123::page:history'
       );
       mockSessionManager.get.mockReturnValue(
         resetSession({ crossChannelHistoryEnabled: localOverride(true) })
