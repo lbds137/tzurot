@@ -54,6 +54,13 @@ describe('footerIsIncognito', () => {
     expect(footerIsIncognito(`Hello there!\n${footer}`)).toBe(true);
   });
 
+  it.each(['-# Mode: 🫥', '-# Mode: stranger', '-# Mode: 🤫', '-# Mode: off-record'])(
+    'returns true for the other no-trace modes: %s',
+    footer => {
+      expect(footerIsIncognito(`Hello there!\n${footer}`)).toBe(true);
+    }
+  );
+
   it('returns false for a current footer without the incognito tag', () => {
     expect(footerIsIncognito('Hello there!\n-# Mode: 🌱 📍')).toBe(false);
   });
@@ -155,6 +162,24 @@ describe('resolveMessageCharacter', () => {
       personalitySlug: 'lila',
       incognito: true,
     });
+  });
+
+  it('row.incognito null + off-record footer → true', async () => {
+    lookupMock.mockResolvedValue({
+      personalityId: 'pers-1',
+      personalityName: 'Lila',
+      personalitySlug: 'lila',
+      role: 'assistant',
+      incognito: null,
+      triggerMemoryExists: true,
+    } satisfies LookupRow);
+
+    const result = await resolveMessageCharacter({
+      id: '123456789012345678',
+      content: `Reply\n-# Mode: 🤫`,
+    });
+
+    expect(result?.incognito).toBe(true);
   });
 
   it('row.incognito false + footer present → false (DB wins over message content)', async () => {

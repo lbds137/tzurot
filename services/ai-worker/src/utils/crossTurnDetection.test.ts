@@ -45,6 +45,28 @@ const enablePreviews = (): void => {
   mockConfig.LOG_CONTENT_PREVIEWS = true;
 };
 
+describe('crossTurnDetection footer stripping', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each(['-# Mode: 🫥', '-# Mode: off-record'])(
+    'compares a reply ending in %s as identical to the same reply without it',
+    footer => {
+      const body = 'The morning light filters through the window, casting long thoughtful shadows.';
+
+      const result = isRecentDuplicate(`${body}\n${footer}`, [body]);
+
+      expect(result).toEqual({ isDuplicate: true, matchIndex: 0 });
+      // An exact hash match, not a similarity one: the footer left no residue.
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({ detectionMethod: 'exact_hash' }),
+        expect.any(String)
+      );
+    }
+  );
+});
+
 describe('crossTurnDetection diagnostic telemetry', () => {
   beforeEach(() => {
     vi.clearAllMocks();

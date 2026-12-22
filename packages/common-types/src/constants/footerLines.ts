@@ -12,8 +12,9 @@
  *   else `Fallback: <reason>` on a swap, else `Fallback: <model> unavailable`
  *   on a denied piggyback. Notices render in every style, `off` included.
  *
- * Every word comes from `footerVocabulary.ts`, the same tables the strip
- * patterns in `discord.ts` are generated from.
+ * Every word comes from `footerVocabulary.ts`. The strip patterns in
+ * `discord.ts` are generated from the same tables, plus the read-only mode tags
+ * the builder cannot render.
  */
 
 import {
@@ -33,11 +34,13 @@ import {
   FOOTER_LABELS,
   FOOTER_MODE_TAGS,
   FOOTER_MODE_TAG_ORDER,
+  FOOTER_READ_ONLY_MODE_TAGS,
   FOOTER_ROUTE_TAGS,
   FOOTER_SEPARATOR,
   FOOTER_UNAVAILABLE,
   FOOTER_ZAI_ROUTE_PREFIX,
   type FooterModeTag,
+  type FooterReadableModeTag,
   type FooterStyle,
 } from './footerVocabulary.js';
 
@@ -288,8 +291,8 @@ const TAG_LINE_HEAD = /^-# (?:[^:[\n]+: )?(?:[^\n[]*→ )?(?:\[[^\]]*\]\(<[^>]*>
  * before the token split, so their words never read as mode words (pinned by
  * the route-tag negative case in the `footerHasModeTag` tests).
  */
-export function footerHasModeTag(content: string, tag: FooterModeTag): boolean {
-  const { word, emoji } = FOOTER_MODE_TAGS[tag];
+export function footerHasModeTag(content: string, tag: FooterReadableModeTag): boolean {
+  const { word, emoji } = { ...FOOTER_MODE_TAGS, ...FOOTER_READ_ONLY_MODE_TAGS }[tag];
   return content.split('\n').some(raw => {
     const line = raw.trimEnd();
     if (!MODE_TAG_LINE_MATCHERS.some(matcher => matcher.test(line))) {
