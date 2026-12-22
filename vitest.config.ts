@@ -70,7 +70,6 @@ export default defineConfig({
         'dist/',
         '**/*.d.ts',
         '**/*.config.*',
-        '**/scripts/**',
         'tzurot-legacy/',
         '**/*.test.ts',
         '**/*.spec.ts',
