@@ -411,6 +411,58 @@ interface CollectResult {
   droppedNoTraceCount: number;
 }
 
+function emptyCollectResult(): CollectResult {
+  return {
+    turns: [],
+    enrichmentStatuses: [],
+    skippedCount: 0,
+    skippedNoTriggerCount: 0,
+    droppedNonOwnerCount: 0,
+    droppedNoTraceCount: 0,
+  };
+}
+
+type CollectTurnParams = Pick<
+  BuildSingleTurnParams,
+  'args' | 'deps' | 'modules' | 'owner' | 'trigger' | 'exactTurn'
+>;
+
+async function collectRebuiltTurn(result: CollectResult, params: CollectTurnParams): Promise<void> {
+  const { deps, owner, trigger, exactTurn } = params;
+  if (!owner.ownerPersonaIds.has(trigger.persona_id)) {
+    result.droppedNonOwnerCount += 1;
+    return;
+  }
+  if (hasNoTraceRow([trigger])) {
+    result.droppedNoTraceCount += 1;
+    return;
+  }
+  const priorRows = await deps.fetchPriorWindow({
+    channelId: exactTurn?.channelId ?? trigger.channel_id,
+    beforeCreatedAt: new Date(trigger.created_at),
+    beforeId: trigger.id,
+    limit: PRIOR_WINDOW_LIMIT,
+  });
+  if (hasNonOwnerUserRow(priorRows, owner.ownerPersonaIds)) {
+    result.droppedNonOwnerCount += 1;
+    return;
+  }
+  if (hasNoTraceRow(priorRows)) {
+    result.droppedNoTraceCount += 1;
+    return;
+  }
+  const personality = await deps.loadPersonality(
+    exactTurn?.personalityId ?? trigger.personality_id
+  );
+  if (personality === null) {
+    result.skippedCount += 1;
+    return;
+  }
+  const built = await buildSingleRebuiltTurn({ ...params, priorRows, personality });
+  result.turns.push(built.turn);
+  result.enrichmentStatuses.push(built.enrichmentStatus);
+}
+
 async function rebuildFromSample(
   args: RebuildScriptArgs,
   deps: RebuildQueryDeps,
@@ -419,16 +471,11 @@ async function rebuildFromSample(
   sample: SampleFileShape
 ): Promise<CollectResult> {
   const sourceTurns = args.limit === undefined ? sample.turns : sample.turns.slice(0, args.limit);
-  const turns: SampleTurnInput[] = [];
-  const enrichmentStatuses: VoiceEnrichmentStatus[] = [];
-  let skippedCount = 0;
-  let skippedNoTriggerCount = 0;
-  let droppedNonOwnerCount = 0;
-  let droppedNoTraceCount = 0;
+  const result = emptyCollectResult();
 
   for (const exactTurn of sourceTurns) {
     if (exactTurn.personalityId === null || exactTurn.channelId === null) {
-      skippedCount += 1;
+      result.skippedCount += 1;
       continue;
     }
     const trigger = await deps.fetchTriggerForSampleTurn({
@@ -438,58 +485,13 @@ async function rebuildFromSample(
       personalityId: exactTurn.personalityId,
     });
     if (trigger === null) {
-      skippedNoTriggerCount += 1;
+      result.skippedNoTriggerCount += 1;
       continue;
     }
-    if (!owner.ownerPersonaIds.has(trigger.persona_id)) {
-      droppedNonOwnerCount += 1;
-      continue;
-    }
-    if (hasNoTraceRow([trigger])) {
-      droppedNoTraceCount += 1;
-      continue;
-    }
-    const priorRows = await deps.fetchPriorWindow({
-      channelId: exactTurn.channelId,
-      beforeCreatedAt: new Date(trigger.created_at),
-      beforeId: trigger.id,
-      limit: PRIOR_WINDOW_LIMIT,
-    });
-    if (hasNonOwnerUserRow(priorRows, owner.ownerPersonaIds)) {
-      droppedNonOwnerCount += 1;
-      continue;
-    }
-    if (hasNoTraceRow(priorRows)) {
-      droppedNoTraceCount += 1;
-      continue;
-    }
-    const personality = await deps.loadPersonality(exactTurn.personalityId);
-    if (personality === null) {
-      skippedCount += 1;
-      continue;
-    }
-    const built = await buildSingleRebuiltTurn({
-      args,
-      deps,
-      modules,
-      owner,
-      trigger,
-      priorRows,
-      personality,
-      exactTurn,
-    });
-    turns.push(built.turn);
-    enrichmentStatuses.push(built.enrichmentStatus);
+    await collectRebuiltTurn(result, { args, deps, modules, owner, trigger, exactTurn });
   }
 
-  return {
-    turns,
-    enrichmentStatuses,
-    skippedCount,
-    skippedNoTriggerCount,
-    droppedNonOwnerCount,
-    droppedNoTraceCount,
-  };
+  return result;
 }
 
 async function rebuildFromHistory(
@@ -506,64 +508,16 @@ async function rebuildFromHistory(
     limit: targetLimit,
   });
 
-  const turns: SampleTurnInput[] = [];
-  const enrichmentStatuses: VoiceEnrichmentStatus[] = [];
-  let skippedCount = 0;
-  let droppedNonOwnerCount = 0;
-  let droppedNoTraceCount = 0;
+  const result = emptyCollectResult();
 
   for (const trigger of candidates) {
-    if (turns.length >= targetLimit) {
+    if (result.turns.length >= targetLimit) {
       break;
     }
-    if (!owner.ownerPersonaIds.has(trigger.persona_id)) {
-      droppedNonOwnerCount += 1;
-      continue;
-    }
-    if (hasNoTraceRow([trigger])) {
-      droppedNoTraceCount += 1;
-      continue;
-    }
-    const priorRows = await deps.fetchPriorWindow({
-      channelId: trigger.channel_id,
-      beforeCreatedAt: new Date(trigger.created_at),
-      beforeId: trigger.id,
-      limit: PRIOR_WINDOW_LIMIT,
-    });
-    if (hasNonOwnerUserRow(priorRows, owner.ownerPersonaIds)) {
-      droppedNonOwnerCount += 1;
-      continue;
-    }
-    if (hasNoTraceRow(priorRows)) {
-      droppedNoTraceCount += 1;
-      continue;
-    }
-    const personality = await deps.loadPersonality(trigger.personality_id);
-    if (personality === null) {
-      skippedCount += 1;
-      continue;
-    }
-    const built = await buildSingleRebuiltTurn({
-      args,
-      deps,
-      modules,
-      owner,
-      trigger,
-      priorRows,
-      personality,
-    });
-    turns.push(built.turn);
-    enrichmentStatuses.push(built.enrichmentStatus);
+    await collectRebuiltTurn(result, { args, deps, modules, owner, trigger });
   }
 
-  return {
-    turns,
-    enrichmentStatuses,
-    skippedCount,
-    skippedNoTriggerCount: 0,
-    droppedNonOwnerCount,
-    droppedNoTraceCount,
-  };
+  return result;
 }
 
 export async function executeRebuildScript(
