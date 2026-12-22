@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-22T03:27:01Z'
-updated_date: '2026-12-22T03:49:58Z'
+updated_date: '2026-12-22T03:56:58Z'
 labels:
   - area:ai-worker
   - size:M
@@ -44,4 +44,6 @@ Migration, prod counts read 2026-12-21: crossChannelRenderMode user-only on 18 p
 Cross-channel rows are already limited to the responding character (getCrossChannelHistory takes one personalityId), so gap 1 (other characters) applies only to the current channel.
 
 RULED 2026-12-21 (Lila directly, AskUserQuestion): "Summaries only (Recommended)". The current channel keeps its own newest exchanges word for word per its setting; character replies from other channels are always summaries, or full text where no usable summary exists. This settles the OPEN verbatim question above. Turning it on live is still hers to approve.
+
+RULED 2026-12-21 (Lila, asked directly): lilith-tzel-shani has user-only on prod without the digest; fix is "Add her to the digest (Recommended)". Lila adds the slug to Recent Days Digest Personalities in the prod bot admin settings; not yet confirmed done. The user-only key is still removed by this task.
 <!-- SECTION:NOTES:END -->
