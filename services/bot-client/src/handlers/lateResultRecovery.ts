@@ -1,9 +1,10 @@
 /**
  * Late-result recovery
  *
- * Delivers the real result of a multi-tag slot that was already
- * synthetic-timed-out, as a personality follow-up. Extracted from
- * MessageHandler so that file stays within its size budget.
+ * Delivers the real result of a job whose user already got a synthetic
+ * timeout, as a personality follow-up: a multi-tag slot, or a single message
+ * or slash job. Extracted from MessageHandler so that file stays within its
+ * size budget.
  */
 
 import type { Client } from 'discord.js';
@@ -57,9 +58,10 @@ export interface LateResultRecoveryDeps {
  * carries the `late` tag).
  *
  * Note: the follow-up is NOT persisted to conversation history — the marker
- * deliberately carries minimal context (no personaId/userMessageTime) and
- * this is a rare >18-min-job edge case. The user sees the reply; it just
- * won't anchor a subsequent turn's memory. Acceptable for the recovery path.
+ * carries no personaId/userMessageTime. A multi-tag slot reaches this past
+ * MULTI_TAG.COORDINATOR_TIMEOUT_MS, a single message or slash job past
+ * TRACKED_JOB_MAX_LIFETIME_MS. The user sees the reply, but later turns have
+ * no record of it. TASK-1853 owns saving it.
  */
 export async function recoverLateResult(
   deps: LateResultRecoveryDeps,

@@ -173,8 +173,9 @@ export const REDIS_KEY_PREFIXES = {
   MULTI_TAG_SLOT_DELIVERED: 'multitag:slot-delivered:',
   /**
    * Prefix for the synthetic-timeout recovery marker, keyed by jobId. Written
-   * when the coordinator gives up on a slot and delivers a synthetic timeout;
-   * value is JSON delivery context so a late-arriving real result can be sent
+   * when the coordinator gives up on a slot, or OrphanedJobNotifier on a single
+   * message or slash job, and delivers a synthetic timeout; value is JSON
+   * delivery context so a late-arriving real result can be sent
    * as a follow-up instead of dropped. TTL: MULTI_TAG.REDIS_TTL_SEC.
    */
   MULTI_TAG_SYNTHETIC_TIMEOUT: 'multitag:synthetic-timeout:',
