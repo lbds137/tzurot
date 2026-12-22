@@ -72,8 +72,7 @@ export const handleDeactivateChannel = (deps: RouteDeps): RequestHandler => {
     });
 
     // If no settings or no activated personality, return success with deactivated=false
-    // eslint-disable-next-line @typescript-eslint/prefer-optional-chain -- explicit null checks required for type narrowing
-    if (existingSettings === null || existingSettings.activatedPersonalityId === null) {
+    if (typeof existingSettings?.activatedPersonalityId !== 'string') {
       const response = { deactivated: false };
       DeactivateChannelResponseSchema.parse(response);
       sendCustomSuccess(res, response, StatusCodes.OK);
