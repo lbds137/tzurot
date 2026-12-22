@@ -130,15 +130,16 @@ export class ConversationRetentionService {
         ...(personaId !== undefined && personaId.length > 0 && { personaId }),
       };
 
+      // Both memory deletions stay within the purged character (and persona):
+      // ConversationRetentionService.component.test.ts.
+      const scope = { personalityId, personaId };
+
       const count = await deleteMessagesInBatches(this.prisma, where, async discordMessageIds => {
         // Order matters: pending rows first, then the memories. ai-worker's
         // guarded insert checks the pending row, so a retry that committed ahead
         // of the first delete is caught by the memory update that follows.
-        await deletePendingMemoriesForMessages(this.prisma, discordMessageIds, {
-          personalityId,
-          personaId,
-        });
-        await propagateDeletionToMemories(this.prisma, discordMessageIds);
+        await deletePendingMemoriesForMessages(this.prisma, discordMessageIds, scope);
+        await propagateDeletionToMemories(this.prisma, discordMessageIds, scope);
       });
 
       logger.info(
