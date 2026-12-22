@@ -3,7 +3,7 @@
 [![codecov](https://codecov.io/gh/lbds137/tzurot/branch/develop/graph/badge.svg)](https://codecov.io/gh/lbds137/tzurot)
 [![CI](https://github.com/lbds137/tzurot/workflows/CI/badge.svg)](https://github.com/lbds137/tzurot/actions)
 
-> **🚀 Status**: Public beta — BYOK (Bring Your Own Key) enabled
+> **🚀 Status**: Live. Bring your own key or use the free tier.
 
 A modern, scalable Discord bot with customizable AI characters, powered by a microservices architecture with long-term memory, voice in/out, and BYOK-first provider routing.
 
