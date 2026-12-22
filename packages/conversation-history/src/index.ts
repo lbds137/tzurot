@@ -56,4 +56,9 @@ export {
   UNTRIGGERED_MEMORY_WINDOW_MS,
 } from './replyMemoryMatch.js';
 export { findUntriggeredMemoryCandidates } from './untriggeredMemoryCandidates.js';
+export {
+  findSiblingCandidates,
+  type SiblingAnchorRow,
+  type SiblingCandidate,
+} from './siblingCandidates.js';
 export { markDigestsPending } from './digestPending.js';

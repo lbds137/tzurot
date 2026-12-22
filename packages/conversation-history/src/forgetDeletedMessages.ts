@@ -100,6 +100,27 @@ function keptAfterReplan(
 }
 
 /**
+ * A first plan's sibling ids plus the reread's: the reread no longer sees the
+ * sibling pending rows just deleted.
+ */
+function carriedSiblingIds(
+  first: DeletedReplyMemoryPlan,
+  replanned: DeletedReplyMemoryPlan
+): Pick<DeletedReplyMemoryPlan, 'siblingIds'> {
+  const siblingIds = [...new Set([...(first.siblingIds ?? []), ...(replanned.siblingIds ?? [])])];
+  return siblingIds.length > 0 ? { siblingIds } : {};
+}
+
+/** How many planned ids were found only for the other messages a reply answered. */
+function countSiblings(replies: DeletedReplyMemoryPlan[]): number {
+  return replies.reduce((total, reply) => {
+    const siblings = new Set(reply.siblingIds);
+    const planned = [...reply.memoryIds, ...reply.chunkGroupIds, ...reply.pendingIds];
+    return total + planned.filter(id => siblings.has(id)).length;
+  }, 0);
+}
+
+/**
  * Delete the planned pending rows, then read again what each of those replies
  * owns: a retry may have stored its memory since the plan was read. A reply with
  * no pending row keeps its plan. Returns the final plans, in order.
@@ -122,6 +143,7 @@ async function deletePendingsAndReplan(
     final.push({
       ...replanned,
       pendingIds: memory.pendingIds,
+      ...carriedSiblingIds(memory, replanned),
       kept: keptAfterReplan(memory.kept, replanned.kept),
     });
   }
@@ -252,8 +274,9 @@ export async function forgetDeletedMessages(
       'More deleted replies than one pass forgets; the rest stay live for the next sync'
     );
   }
-  // `repliesForgotten` and the three id lists are what was PLANNED: a pin landing
-  // after the plan leaves a row, and `memoriesForgotten` is what the writes changed.
+  // `repliesForgotten`, `siblingsForgotten` and the three id lists are what was
+  // PLANNED: a pin landing after the plan leaves a row, and `memoriesForgotten` is
+  // what the writes changed.
   logger.info(
     {
       count: deleted,
@@ -265,6 +288,7 @@ export async function forgetDeletedMessages(
       unmatchedKept: replies.filter(r => r.kept === 'unmatched').length,
       unobservedKept: plan.unobservedKept,
       memoriesForgotten,
+      siblingsForgotten: countSiblings(replies),
       memoryIds: replies.flatMap(r => r.memoryIds),
       chunkGroupIds: replies.flatMap(r => r.chunkGroupIds),
       pendingIds: replies.flatMap(r => r.pendingIds),

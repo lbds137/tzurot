@@ -46,11 +46,12 @@ const EMPTY = { memoryIds: [], chunkGroupIds: [], pendingIds: [] };
 
 describe('planDeletedReplyMemories', () => {
   const findFirstTrigger = vi.fn();
+  const candidateFindMany = vi.fn();
   const memoryFindMany = vi.fn();
   const memoryFindFirst = vi.fn();
   const pendingFindMany = vi.fn();
   const prisma = {
-    conversationHistory: { findFirst: findFirstTrigger },
+    conversationHistory: { findFirst: findFirstTrigger, findMany: candidateFindMany },
     memory: { findMany: memoryFindMany, findFirst: memoryFindFirst },
     pendingMemory: { findMany: pendingFindMany },
   } as unknown as PrismaClient;
@@ -61,6 +62,7 @@ describe('planDeletedReplyMemories', () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
     vi.clearAllMocks();
+    candidateFindMany.mockResolvedValue([]);
     memoryFindMany.mockResolvedValue([]);
     memoryFindFirst.mockResolvedValue(null);
     pendingFindMany.mockResolvedValue([]);
@@ -462,6 +464,125 @@ describe('planDeletedReplyMemories', () => {
         pending('p3', 'no'),
       ]);
       expect(await plan()).toEqual({ ...EMPTY, kept: 'ambiguous' });
+    });
+  });
+
+  // The real sibling module runs through the same prisma mock; its reads are
+  // told apart from the primary ones by the `in` persona filter.
+  describe('other answered messages', () => {
+    type Where = { personaId: string | { in: string[] } };
+    const isSibling = (args: { where: Where }) => typeof args.where.personaId !== 'string';
+
+    const LONG = 'L'.repeat(CHUNK_PREFIX_LENGTH);
+    const sibling = (id: string, reply = 'OLD', extra = {}) =>
+      memory(id, reply, { personaId: 'persona-2', messageIds: ['s1'], ...extra });
+    const siblingPending = (id: string) =>
+      pending(id, 'OLD', { personaId: 'persona-2', metadata: { messageIds: ['s1'] } });
+
+    function reads(tables: {
+      primary?: object[];
+      siblings?: object[];
+      primaryPending?: object[];
+      siblingPending?: object[];
+    }) {
+      memoryFindMany.mockImplementation(async (args: { where: Where }) =>
+        isSibling(args) ? (tables.siblings ?? []) : (tables.primary ?? [])
+      );
+      pendingFindMany.mockImplementation(async (args: { where: Where }) =>
+        isSibling(args) ? (tables.siblingPending ?? []) : (tables.primaryPending ?? [])
+      );
+    }
+
+    beforeEach(() => {
+      findFirstTrigger.mockResolvedValue({ role: 'user', discordMessageId: ['t1'] });
+      candidateFindMany.mockResolvedValue([{ personaId: 'persona-2', discordMessageId: ['s1'] }]);
+    });
+
+    it('plans a sibling memory and pending row beside the primary’s', async () => {
+      reads({
+        primary: [memory('own', 'OLD')],
+        siblings: [sibling('theirs')],
+        primaryPending: [pending('p-own', 'OLD')],
+        siblingPending: [siblingPending('p-theirs')],
+      });
+
+      expect(await plan()).toEqual({
+        memoryIds: ['own', 'theirs'],
+        chunkGroupIds: [],
+        pendingIds: ['p-own', 'p-theirs'],
+        siblingIds: ['theirs', 'p-theirs'],
+        kept: 'none',
+      });
+    });
+
+    it('leaves the primary trigger out of the candidate search', async () => {
+      await plan();
+
+      expect(candidateFindMany.mock.calls[0][0].where.NOT).toEqual({
+        discordMessageId: { hasSome: ['t1'] },
+      });
+    });
+
+    it('runs without a trigger, leaving nothing out', async () => {
+      findFirstTrigger.mockResolvedValue(null);
+      reads({ siblings: [sibling('theirs')] });
+
+      expect(await plan()).toEqual({
+        ...EMPTY,
+        memoryIds: ['theirs'],
+        siblingIds: ['theirs'],
+        kept: 'none',
+      });
+      expect(candidateFindMany.mock.calls[0][0].where).not.toHaveProperty('NOT');
+    });
+
+    it('does not hold back an exact sibling for an ambiguous primary', async () => {
+      reads({ primary: [memory('young', 'OTHER')], siblings: [sibling('theirs')] });
+
+      expect(await plan()).toMatchObject({ memoryIds: ['theirs'], kept: 'ambiguous' });
+    });
+
+    it('does not hold back an exact primary for an ambiguous sibling', async () => {
+      // A chunk group under a short reply cannot be decided.
+      reads({
+        primary: [memory('own', 'OLD')],
+        siblings: [sibling('c1', 'OLD', { chunkGroupId: 'g1' })],
+      });
+
+      expect(await plan()).toEqual({ ...EMPTY, memoryIds: ['own'], kept: 'ambiguous' });
+    });
+
+    it('lists an id both sides hold once, and not as a sibling’s', async () => {
+      candidateFindMany.mockResolvedValue([{ personaId: 'persona-1', discordMessageId: ['s1'] }]);
+      reads({
+        primary: [memory('both', 'OLD')],
+        siblings: [sibling('both', 'OLD', { personaId: 'persona-1', messageIds: ['t1', 's1'] })],
+      });
+
+      expect(await plan()).toEqual({ ...EMPTY, memoryIds: ['both'], kept: 'none' });
+    });
+
+    it('drops a pinned sibling group and reports it pinned', async () => {
+      reads({ siblings: [sibling('c1', LONG, { chunkGroupId: 'g2' })] });
+      memoryFindFirst.mockResolvedValue({ id: 'c2' });
+
+      expect(await plan({ ...ROW, content: LONG })).toEqual({ ...EMPTY, kept: 'pinned' });
+    });
+
+    it('checks a group both sides plan for a pin once', async () => {
+      candidateFindMany.mockResolvedValue([{ personaId: 'persona-1', discordMessageId: ['s1'] }]);
+      const chunk = memory('c1', LONG, { chunkGroupId: 'g1' });
+      reads({
+        primary: [chunk],
+        siblings: [{ ...chunk, personaId: 'persona-1', messageIds: ['t1', 's1'] }],
+      });
+
+      expect(await plan({ ...ROW, content: LONG })).toEqual({
+        ...EMPTY,
+        chunkGroupIds: ['g1'],
+        kept: 'none',
+      });
+      expect(memoryFindFirst).toHaveBeenCalledTimes(1);
     });
   });
 });

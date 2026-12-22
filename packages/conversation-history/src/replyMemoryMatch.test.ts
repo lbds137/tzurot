@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   hasProvableStart,
+  holdsReply,
+  holdsReplyStart,
   pendingMessageIds,
   resemblesReply,
   sameReplyText,
@@ -72,5 +74,20 @@ describe('replyMemoryMatch', () => {
     const start = 'a'.repeat(79);
     expect(resemblesReply(`${start}bX`, `${start}bY`)).toBe(true);
     expect(resemblesReply(`${start}X`, `${start}Y`)).toBe(false);
+  });
+
+  it('finds the reply in a stored exchange, ignoring whitespace only', () => {
+    expect(holdsReply('{user}: hi\n{assistant}: one.\ntwo', 'one.two')).toBe(true);
+    expect(holdsReply('{user}: hi\n{assistant}: one two more', 'one two')).toBe(false);
+    expect(holdsReply('one two', 'one two')).toBe(false);
+    expect(holdsReply('{user}: hi\n{assistant}: ', ' \n')).toBe(false);
+  });
+
+  it('finds a reply’s first 80 characters anywhere in a chunk', () => {
+    const start = 'a'.repeat(80);
+    expect(holdsReplyStart(`{user}: hi\n{assistant}: ${start}`, `${start} and a tail`)).toBe(true);
+    expect(holdsReplyStart(`${'a'.repeat(40)}\n${'a'.repeat(40)}`, `${start}z`)).toBe(true);
+    expect(holdsReplyStart('a'.repeat(79), `${start}z`)).toBe(false);
+    expect(holdsReplyStart('anything', ' \n')).toBe(false);
   });
 });

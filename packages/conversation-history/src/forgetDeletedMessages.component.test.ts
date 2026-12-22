@@ -31,6 +31,8 @@ const PERSONA = uuid(2);
 const PERSONALITY = uuid(3);
 const OTHER_PERSONALITY = uuid(5);
 const OTHER_PERSONA = uuid(7);
+const THIRD_PERSONA = uuid(9);
+const FOURTH_PERSONA = uuid(11);
 const CHANNEL = '123456789012345678';
 const GUILD = '987654321098765432';
 const GROUP = uuid(900);
@@ -67,6 +69,8 @@ describe('forgetting a deleted reply (component)', () => {
     for (const [userId, personaId, discordId, username] of [
       [USER, PERSONA, '111111111111111111', 'testuser'],
       [uuid(6), OTHER_PERSONA, '222222222222222222', 'otheruser'],
+      [uuid(8), THIRD_PERSONA, '333333333333333333', 'thirduser'],
+      [uuid(10), FOURTH_PERSONA, '444444444444444444', 'fourthuser'],
     ]) {
       await seedUserWithPersona(prisma, {
         userId,
@@ -122,12 +126,13 @@ describe('forgetting a deleted reply (component)', () => {
     role: MessageRole,
     content: string,
     createdAt: Date,
-    discordIds: string[]
+    discordIds: string[],
+    personaId = PERSONA
   ): Promise<void> {
     await history.addMessage({
       channelId: CHANNEL,
       personalityId: PERSONALITY,
-      personaId: PERSONA,
+      personaId,
       role,
       content,
       guildId: GUILD,
@@ -199,13 +204,14 @@ describe('forgetting a deleted reply (component)', () => {
   async function pending(
     text: string,
     messageIds?: string[],
-    channelId = CHANNEL
+    channelId = CHANNEL,
+    personaId = PERSONA
   ): Promise<string> {
     const id = uuid(nextId++);
     await prisma.pendingMemory.create({
       data: {
         id,
-        personaId: PERSONA,
+        personaId,
         personalityId: PERSONALITY,
         text,
         metadata: messageIds === undefined ? { channelId } : { channelId, messageIds },
@@ -662,6 +668,81 @@ describe('forgetting a deleted reply (component)', () => {
 
       expect(await visibility(head)).toBe(expected);
       expect(await visibility(tail)).toBe(expected);
+    });
+  });
+
+  describe('a reply that answered several people', () => {
+    /** A user message of `personaId` at `seconds`. */
+    async function said(seconds: number, personaId: string): Promise<string> {
+      const id = idAt(seconds);
+      await addRow(MessageRole.User, `question at ${seconds}`, at(seconds), [id], personaId);
+      return id;
+    }
+
+    it('forgets every answerer’s unpinned memory of it and nothing else', async () => {
+      const second = await said(1, OTHER_PERSONA);
+      const third = await said(2, THIRD_PERSONA);
+      const bystander = await said(3, FOURTH_PERSONA);
+      const trigger = await said(4, PERSONA);
+      await weighIn(5, 'one reply to all');
+      const own = await memory(asMemory('one reply to all'), { messageIds: [trigger] });
+      const theirs = await memory(asMemory('one reply to all'), {
+        messageIds: [second],
+        personaId: OTHER_PERSONA,
+      });
+      const pinned = await memory(asMemory('one reply to all'), {
+        messageIds: [third],
+        personaId: THIRD_PERSONA,
+        isLocked: true,
+      });
+      const unrelated = await memory(asMemory('a different reply'), {
+        messageIds: [bystander],
+        personaId: FOURTH_PERSONA,
+      });
+      const users = [second, third, bystander, trigger];
+
+      expect((await syncSeeing(users)).deleted).toBe(1);
+
+      expect(await visibility(own)).toBe('deleted');
+      expect(await visibility(theirs)).toBe('deleted');
+      expect(await visibility(pinned)).toBe('normal');
+      expect(await visibility(unrelated)).toBe('normal');
+      for (const id of users) {
+        expect(await rowDeletedAt(id)).toBeNull();
+      }
+      expect(summaries()[0]).toMatchObject({ siblingsForgotten: 1, pinnedKept: 1 });
+    });
+
+    it('forgets a sibling’s pending row and the memory a retry stores from it', async () => {
+      const sibling = await said(1, OTHER_PERSONA);
+      const trigger = await said(2, PERSONA);
+      await weighIn(3, 'one reply to all');
+      await pending(asMemory('one reply to all'), [sibling], CHANNEL, OTHER_PERSONA);
+      let stored = '';
+      const racing = new Proxy(prisma, {
+        get(target, property) {
+          if (property !== '$transaction') {
+            return Reflect.get(target, property, target) as unknown;
+          }
+          return async (
+            work: (tx: unknown) => Promise<unknown>,
+            options?: { maxWait?: number; timeout?: number }
+          ) => {
+            stored = await memory(asMemory('one reply to all'), {
+              messageIds: [sibling],
+              personaId: OTHER_PERSONA,
+            });
+            return target.$transaction(work, options);
+          };
+        },
+      });
+
+      await syncSeeing([sibling, trigger], undefined, new ConversationSyncService(racing));
+
+      expect(stored).not.toBe('');
+      expect(await visibility(stored)).toBe('deleted');
+      expect(await pendingIds()).toEqual([]);
+      expect(summaries()[0]).toMatchObject({ siblingsForgotten: 2, memoryIds: [stored] });
     });
   });
 
