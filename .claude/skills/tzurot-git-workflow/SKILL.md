@@ -343,7 +343,7 @@ pnpm bump-version X.Y.Z
 git commit -am "chore: bump version to X.Y.Z"
 ```
 
-A new feature bumps the middle number (X.Y.Z → X.(Y+1).0), a fix bumps the last (X.Y.Z → X.Y.(Z+1)), and the first number moves only when something people use breaks, with the owner's yes.
+A new feature bumps the middle number (X.Y.Z → X.(Y+1).0), a fix bumps the last (X.Y.Z → X.Y.(Z+1)), and the first number moves only when something people use breaks, with the owner's yes. Add an alpha/beta/rc suffix only when the owner asks for a pre-release run.
 
 ### 2. Write Release Notes
 
@@ -378,7 +378,7 @@ incl. `cold/`) for the item's topic and strike/remove the shipped entries.
 git fetch --tags origin
 
 # 1. Find the previous release tag
-git describe --tags --abbrev=0
+git describe --tags --abbrev=0 --match 'v[0-9]*'
 
 # 2. List actual commits for this release
 git log v<previous>..HEAD --no-merges --oneline
@@ -557,7 +557,8 @@ What it does (release-flow steps 7–8):
    immediately-previous release to `--prerelease` (found via `gh release list`, the
    authoritative GitHub state — NOT local `git tag`, which drifts because
    `gh release create` mints the tag server-side). A **stable** `X.Y.Z` release
-   skips the demote — a GA release doesn't demote its predecessor.
+   skips the demote. When the release before it was an alpha/beta/rc, flip that one by hand
+   right after publishing: `gh release edit v<PREV> --prerelease`.
 
 The command enforces the channel convention — newest release holds `latest`
 (`prerelease=false`), every older alpha/beta/rc `prerelease=true`, every older stable release `prerelease=false` (`latest=false`) — so **do NOT** mark
@@ -573,7 +574,7 @@ to settle before publishing — the lag is the designed absorption path.
 Verify: `gh release list --limit 5 --json tagName,isPrerelease,isLatest --jq '.[] | {tagName, isPrerelease, isLatest}'`
 — the newest must read `prerelease=false / latest=true`, every older alpha/beta/rc `prerelease=true / latest=false`, every older stable release `prerelease=false / latest=false`.
 (If `gh`/tooling is unavailable, the raw fallback is `git tag -a vXX -m … && git push origin vXX`,
-then `gh release create vXX --title vXX --latest --notes-file …`, then — betas only —
+then `gh release create vXX --title vXX --latest --notes-file …`, then — only when PREV is an alpha/beta/rc —
 `gh release edit v<PREV> --prerelease`.)
 
 ### 9. Reset CURRENT.md Unreleased Section
