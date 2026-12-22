@@ -22,5 +22,7 @@ Owner ruling (2026-12-22): a deleted original that a proxy reposts counts as mov
 
 What: when a stored user message is deleted, check whether a proxy webhook reposted it, and if so move the row and its memory link to the id of the copy. Apply it in the history sync and in the live deletion handling of TASK-1800. Design input: docs/proposals/backlog/pluralkit-interop.md, sections D3 and D4. Only messages the bot already stored are in scope; proxied triggers stay in that proposal.
 
+Also here (held back from TASK-1800 slice A): deleting the pending_memories rows whose metadata.messageIds name a deleted user message. Sync leaves them alone until a repost can be told from a deletion, because clearing them would lose the proxied turn for good.
+
 Acceptance: first confirm the loss on dev with a real proxied message. Then tests cover: original deleted and reposted (row and memory kept, new id), original deleted with no copy (forgotten), copy later deleted (forgotten), and lookup failure (no silent wrong deletion; the outcome is stated).
 <!-- SECTION:DESCRIPTION:END -->
