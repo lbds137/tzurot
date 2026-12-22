@@ -19,7 +19,6 @@ export const MemoryArchivePromotionSchema = z.object({
   writes: z.object({
     archiveSplitRender: z.boolean(),
     recentDaysDigest: z.boolean(),
-    renderMode: z.boolean(),
   }),
 });
 
@@ -32,7 +31,7 @@ export const MemoryArchivePromoteResponseSchema = z.object({
     notReady: z.number().int(),
     optedOut: z.number().int(),
     alreadyListed: z.number().int(),
-    /** Candidates whose settings write lost an optimistic-concurrency race, whose personality row changed or vanished under it, or whose config-defaults merge was rejected, or whose settings list was malformed. */
+    /** Candidates whose settings write lost an optimistic-concurrency race, whose personality row was missing inside the promotion transaction, or whose settings list was malformed. */
     conflicted: z.number().int(),
   }),
 });

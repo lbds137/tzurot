@@ -30,10 +30,6 @@ const MAX_FIELD_VALUE_LENGTH = 1024;
  * so this fails rather than silently passing.
  */
 const EXPECTED_CHOICE_LINES: Record<string, readonly string[]> = {
-  crossChannelRenderMode: [
-    '💬 **Full text**: Both sides, exactly as written.',
-    '🙋 **Leave them out**: Only what people said to it.',
-  ],
   sameChannelRenderMode: [
     '💬 **Full text**: Every reply exactly as written.',
     '📝 **Summaries**: A short note of what it said. Helps stop it copying its own style.',

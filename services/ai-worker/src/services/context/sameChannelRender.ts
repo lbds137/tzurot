@@ -1,21 +1,24 @@
 /**
- * Same-channel history render mode.
+ * Older-reply render mode for history entries.
  *
- * Governs what the CURRENT channel's history renders for turns older than the
- * verbatim window — 'both' (today's behavior, every turn verbatim), 'summarized'
- * (the responding character's own older turns are replaced by their stored
- * memory summary, falling back to verbatim where no usable summary exists), or
- * 'user-only' (older non-user turns are dropped entirely). User turns are never
- * altered in any mode. A turn replaced by its summary keeps only its
- * reactions — the rest of its metadata described the content the summary
- * replaced.
+ * `sameChannelRenderMode` governs what turns older than the verbatim window
+ * render as: 'both' (every turn verbatim), 'summarized' (every character's
+ * replies are replaced by that character's stored memory summary, falling back
+ * to verbatim where no usable summary exists), or 'user-only' (non-user turns
+ * are dropped entirely). User turns are never altered in any mode. A turn
+ * replaced by its summary keeps only its reactions — the rest of its metadata
+ * described the content the summary replaced. Summaries are looked up and keyed
+ * per character, so one character's summary never lands on another's reply.
+ *
+ * This module renders the current channel. `crossChannelRender.ts` applies the
+ * same pure functions to history from other channels, with no verbatim window.
  *
  * `partitionExchanges` is the single split point: the sync trigger-id collector
  * and the async render both derive the older/tail exchange split from it, so
- * the two resolve the verbatim window boundary from one place. The most recent
- * N COMPLETED exchanges stay verbatim; a trailing run with no responder turn is
- * never one of the N, so a user turn still awaiting a reply cannot push a
- * completed exchange out of the window.
+ * the two resolve the verbatim window boundary from one place. Exchanges are the
+ * RESPONDER's: the most recent N COMPLETED exchanges stay verbatim; a trailing
+ * run with no responder turn is never one of the N, so a user turn still
+ * awaiting a reply cannot push a completed exchange out of the window.
  */
 
 import { MessageRole } from '@tzurot/common-types/constants/message';
@@ -24,6 +27,21 @@ import { createLogger } from '@tzurot/common-types/utils/logger';
 import type { StructuredHistoryEntry } from '../../jobs/utils/conversationTypes.js';
 
 const logger = createLogger('sameChannelRender');
+
+/** The fields of a history entry this render reads or rewrites. */
+export type RenderableEntry = Pick<
+  StructuredHistoryEntry,
+  | 'role'
+  | 'content'
+  | 'personalityId'
+  | 'discordMessageId'
+  | 'isForwarded'
+  | 'messageMetadata'
+  | 'renderedAs'
+>;
+
+/** Stored summaries per character: personality id → (trigger Discord id → summary). */
+export type CharacterSummaries = ReadonlyMap<string, ReadonlyMap<string, string>>;
 
 /** One exchange: a half-open `[start, end)` range into the entries array. */
 interface Exchange {
@@ -39,7 +57,7 @@ interface Exchange {
   unterminated?: true;
 }
 
-function roleEquals(role: string, target: MessageRole): boolean {
+export function roleEquals(role: string, target: MessageRole): boolean {
   return role.toLowerCase() === target.toLowerCase();
 }
 
@@ -55,7 +73,7 @@ function roleEquals(role: string, target: MessageRole): boolean {
  * hand: nothing is ever older than the verbatim window, so no render happens.
  */
 function segmentExchanges(
-  entries: StructuredHistoryEntry[],
+  entries: RenderableEntry[],
   responderPersonalityId: string | undefined
 ): Exchange[] {
   if (responderPersonalityId === undefined) {
@@ -99,7 +117,7 @@ function completedCount(exchanges: Exchange[]): number {
  * the tail rather than displacing a completed exchange into `older`.
  */
 function partitionExchanges(
-  entries: StructuredHistoryEntry[],
+  entries: RenderableEntry[],
   opts: { verbatimExchanges: number; responderPersonalityId: string | undefined }
 ): { older: Exchange[]; tail: Exchange[] } {
   const exchanges = segmentExchanges(entries, opts.responderPersonalityId);
@@ -107,41 +125,74 @@ function partitionExchanges(
   return { older: exchanges.slice(0, olderCount), tail: exchanges.slice(olderCount) };
 }
 
-/** An exchange's trigger candidates: every user-role entry's Discord ids, in order. */
-function exchangeTriggerCandidates(
-  entries: StructuredHistoryEntry[],
-  exchange: Exchange
-): string[] {
-  const ids: string[] = [];
-  for (let i = exchange.start; i < exchange.end; i++) {
-    const entry = entries[i];
-    if (roleEquals(entry.role, MessageRole.User)) {
-      for (const id of entry.discordMessageId ?? []) {
-        ids.push(id);
-      }
-    }
-  }
-  return ids;
+/** Which character wrote a reply, and the user messages it may have answered. */
+interface ReplyTrigger {
+  personalityId: string;
+  triggerIds: string[];
 }
 
-/** Trigger-message ids of the exchanges that fall OUTSIDE the verbatim window. */
-export function collectOlderExchangeTriggerIds(
-  entries: StructuredHistoryEntry[],
-  opts: { verbatimExchanges: number; responderPersonalityId: string | undefined }
-): string[] {
-  const { older } = partitionExchanges(entries, opts);
-
-  const seen = new Set<string>();
-  const ids: string[] = [];
-  for (const exchange of older) {
-    for (const id of exchangeTriggerCandidates(entries, exchange)) {
-      if (!seen.has(id)) {
-        seen.add(id);
-        ids.push(id);
-      }
+/**
+ * For each character reply before index `end`, keyed by entry index: the
+ * user-role Discord ids posted since that character's previous reply (or since
+ * the start), in list order. For the responder this is its exchange's user ids.
+ * An assistant entry with no `personalityId` has no entry here.
+ */
+function replyTriggers(entries: RenderableEntry[], end: number): Map<number, ReplyTrigger> {
+  const userIds: string[] = [];
+  /** How many of `userIds` preceded each character's latest reply. */
+  const answered = new Map<string, number>();
+  const triggers = new Map<number, ReplyTrigger>();
+  for (let i = 0; i < end; i++) {
+    const { role, personalityId, discordMessageId } = entries[i];
+    if (roleEquals(role, MessageRole.User)) {
+      userIds.push(...(discordMessageId ?? []));
+    } else if (roleEquals(role, MessageRole.Assistant) && personalityId !== undefined) {
+      triggers.set(i, {
+        personalityId,
+        triggerIds: userIds.slice(answered.get(personalityId) ?? 0),
+      });
+      answered.set(personalityId, userIds.length);
     }
   }
-  return ids;
+  return triggers;
+}
+
+/** Where the older exchanges stop: they are always a prefix of the entries. */
+function olderEnd(older: Exchange[]): number {
+  return older[older.length - 1]?.end ?? 0;
+}
+
+/**
+ * The summary lookups the older exchanges need: each character that replied in
+ * them, with the deduplicated trigger ids of its replies (first-seen order).
+ */
+function olderTriggerIdsByCharacter(
+  entries: RenderableEntry[],
+  opts: { verbatimExchanges: number; responderPersonalityId: string | undefined }
+): Map<string, string[]> {
+  const { older } = partitionExchanges(entries, opts);
+
+  const byCharacter = new Map<string, Set<string>>();
+  for (const { personalityId, triggerIds } of replyTriggers(entries, olderEnd(older)).values()) {
+    const ids = byCharacter.get(personalityId) ?? new Set<string>();
+    for (const id of triggerIds) {
+      ids.add(id);
+    }
+    byCharacter.set(personalityId, ids);
+  }
+  return new Map([...byCharacter].map(([personalityId, ids]) => [personalityId, [...ids]]));
+}
+
+/** The responder's trigger-message ids in the exchanges OUTSIDE the verbatim window. */
+export function collectOlderExchangeTriggerIds(
+  entries: RenderableEntry[],
+  opts: { verbatimExchanges: number; responderPersonalityId: string | undefined }
+): string[] {
+  const { responderPersonalityId } = opts;
+  if (responderPersonalityId === undefined) {
+    return [];
+  }
+  return olderTriggerIdsByCharacter(entries, opts).get(responderPersonalityId) ?? [];
 }
 
 export interface SameChannelRenderCounts {
@@ -150,9 +201,9 @@ export interface SameChannelRenderCounts {
    * run with no responder turn is not one of them, though it is kept verbatim.
    */
   verbatimExchanges: number;
-  /** Entries whose content was replaced by a stored summary. */
+  /** Replies, by any character, whose content was replaced by a stored summary. */
   summarized: number;
-  /** Responder entries in older exchanges that stayed verbatim for want of a usable summary. */
+  /** Replies, by any character, in older exchanges that stayed verbatim for want of a usable summary. */
   fallbackVerbatim: number;
   /** Entries removed entirely. */
   omitted: number;
@@ -163,30 +214,24 @@ function zeroCounts(verbatimExchanges: number): SameChannelRenderCounts {
 }
 
 /**
- * Render a single older-exchange entry under `'summarized'` mode. User-role
- * entries are always kept unchanged by reference; non-responder entries (a
- * sibling personality's replies, or any other role) are also kept unchanged by
- * reference. A responder turn resolves a summary by walking the exchange's
- * trigger candidates in order and taking the first hit; on a miss it stays
- * verbatim.
+ * Render a single older-exchange entry under `'summarized'` mode. An entry with
+ * no `trigger` (a user turn, any non-assistant role, a reply naming no
+ * character) is kept unchanged by reference. A character reply resolves a
+ * summary from that character's own lookup, walking its trigger candidates in
+ * order and taking the first hit; on a miss it stays verbatim.
  */
-function renderSummarizedEntry(
-  entry: StructuredHistoryEntry,
-  triggerCandidates: string[],
-  responderPersonalityId: string | undefined,
-  summaries: ReadonlyMap<string, string>,
+function renderSummarizedEntry<T extends RenderableEntry>(
+  entry: T,
+  trigger: ReplyTrigger | undefined,
+  summaries: CharacterSummaries,
   counts: SameChannelRenderCounts
-): StructuredHistoryEntry {
-  if (roleEquals(entry.role, MessageRole.User)) {
+): T {
+  if (trigger === undefined) {
     return entry;
   }
-  const isResponderTurn =
-    roleEquals(entry.role, MessageRole.Assistant) && entry.personalityId === responderPersonalityId;
-  if (!isResponderTurn) {
-    return entry;
-  }
-  for (const triggerId of triggerCandidates) {
-    const summary = summaries.get(triggerId);
+  const characterSummaries = summaries.get(trigger.personalityId);
+  for (const triggerId of trigger.triggerIds) {
+    const summary = characterSummaries?.get(triggerId);
     if (summary !== undefined && summary.length > 0) {
       counts.summarized++;
       // The summary replaces the content that this turn's image descriptions,
@@ -211,60 +256,18 @@ function renderSummarizedEntry(
 }
 
 /**
- * Render one older exchange's entries under the active mode, appending the
- * survivors to `out`. User entries pass through by reference in every mode;
- * under 'user-only' every non-user entry is dropped; under 'summarized' a
- * responder turn resolves against this exchange's own trigger candidates.
+ * Apply the render mode to already-fetched history entries. Pure: never mutates
+ * the input array or any input entry.
  */
-function renderOlderExchange(
-  entries: StructuredHistoryEntry[],
-  exchange: Exchange,
-  opts: {
-    mode: SameChannelRenderMode;
-    responderPersonalityId: string | undefined;
-    summaries: ReadonlyMap<string, string>;
-  },
-  counts: SameChannelRenderCounts,
-  out: StructuredHistoryEntry[]
-): void {
-  const triggerCandidates =
-    opts.mode === 'summarized' ? exchangeTriggerCandidates(entries, exchange) : [];
-  for (let i = exchange.start; i < exchange.end; i++) {
-    const entry = entries[i];
-    if (roleEquals(entry.role, MessageRole.User)) {
-      out.push(entry);
-      continue;
-    }
-    if (opts.mode === 'user-only') {
-      counts.omitted++;
-      continue;
-    }
-    out.push(
-      renderSummarizedEntry(
-        entry,
-        triggerCandidates,
-        opts.responderPersonalityId,
-        opts.summaries,
-        counts
-      )
-    );
-  }
-}
-
-/**
- * Apply the same-channel render mode to already-fetched history entries. Pure:
- * never mutates the input array or any input entry.
- */
-export function applySameChannelRenderMode(
-  entries: StructuredHistoryEntry[],
+export function applySameChannelRenderMode<T extends RenderableEntry>(
+  entries: T[],
   opts: {
     mode: SameChannelRenderMode;
     verbatimExchanges: number;
     responderPersonalityId: string | undefined;
-    /** Trigger Discord message id → stored assistant summary. */
-    summaries: ReadonlyMap<string, string>;
+    summaries: CharacterSummaries;
   }
-): { entries: StructuredHistoryEntry[]; counts: SameChannelRenderCounts } {
+): { entries: T[]; counts: SameChannelRenderCounts } {
   const { older, tail } = partitionExchanges(entries, opts);
   // `older` never holds the unterminated run, so this is the completed count of
   // the tail — and `older.length +` it is the completed count of the whole array.
@@ -279,26 +282,66 @@ export function applySameChannelRenderMode(
   }
 
   const counts = zeroCounts(verbatimCompleted);
-  const result: StructuredHistoryEntry[] = [];
+  const result: T[] = [];
+  const end = olderEnd(older);
+  const triggers = replyTriggers(entries, end);
 
-  for (const exchange of older) {
-    renderOlderExchange(entries, exchange, opts, counts, result);
-  }
-
-  for (const exchange of tail) {
-    for (let i = exchange.start; i < exchange.end; i++) {
-      result.push(entries[i]);
+  for (let i = 0; i < end; i++) {
+    const entry = entries[i];
+    if (opts.mode === 'summarized') {
+      result.push(renderSummarizedEntry(entry, triggers.get(i), opts.summaries, counts));
+    } else if (roleEquals(entry.role, MessageRole.User)) {
+      result.push(entry);
+    } else {
+      counts.omitted++;
     }
   }
+  result.push(...entries.slice(end));
 
   return { entries: result, counts };
 }
 
+/** Resolves trigger Discord ids to one character's stored assistant summaries. */
+export type FetchSummaries = (
+  personalityId: string,
+  triggerIds: string[]
+) => Promise<Map<string, string>>;
+
 /**
- * Apply the same-channel render mode, fetching the stored summaries the
- * 'summarized' arm needs. Fail-soft: a lookup failure logs and renders verbatim
- * rather than failing the turn, matching the other enrichment fetches in the
- * context path.
+ * Run one summary lookup per character, in parallel. A lookup that rejects is
+ * logged and leaves that character's replies without summaries. `allFailed` is
+ * true when something rejected and nothing resolved.
+ */
+async function fetchCharacterSummaries(
+  lookups: Map<string, string[]>,
+  fetchSummaries: FetchSummaries
+): Promise<{ summaries: CharacterSummaries; allFailed: boolean }> {
+  const summaries = new Map<string, Map<string, string>>();
+  let failed = 0;
+  await Promise.all(
+    [...lookups]
+      // With no trigger ids nothing could resolve, so the query is skipped.
+      .filter(([, triggerIds]) => triggerIds.length > 0)
+      .map(async ([personalityId, triggerIds]) => {
+        try {
+          summaries.set(personalityId, await fetchSummaries(personalityId, triggerIds));
+        } catch (err) {
+          failed++;
+          logger.warn(
+            { err, personalityId },
+            "Same-channel summary lookup failed; rendering that character's replies verbatim"
+          );
+        }
+      })
+  );
+  return { summaries, allFailed: failed > 0 && summaries.size === 0 };
+}
+
+/**
+ * Apply the render mode to the current channel, fetching the stored summaries
+ * the 'summarized' arm needs. Fail-soft: a lookup failure logs and renders that
+ * character verbatim rather than failing the turn, matching the other
+ * enrichment fetches in the context path.
  */
 export async function renderSameChannelHistory(
   entries: StructuredHistoryEntry[],
@@ -306,30 +349,23 @@ export async function renderSameChannelHistory(
     mode: SameChannelRenderMode;
     verbatimExchanges: number;
     responderPersonalityId: string | undefined;
-    /** Resolves trigger Discord ids to stored assistant summaries. */
-    fetchSummaries: (triggerIds: string[]) => Promise<Map<string, string>>;
+    fetchSummaries: FetchSummaries;
   }
 ): Promise<StructuredHistoryEntry[]> {
   if (opts.mode === 'both') {
     return entries;
   }
 
-  let summaries = new Map<string, string>();
+  let summaries: CharacterSummaries = new Map();
   if (opts.mode === 'summarized') {
-    const triggerIds = collectOlderExchangeTriggerIds(entries, {
-      verbatimExchanges: opts.verbatimExchanges,
-      responderPersonalityId: opts.responderPersonalityId,
-    });
-    // With no trigger ids nothing could resolve, so the query is skipped; the
-    // render and its log still run, as they do for 'user-only'.
-    if (triggerIds.length > 0) {
-      try {
-        summaries = await opts.fetchSummaries(triggerIds);
-      } catch (err) {
-        logger.warn({ err }, 'Same-channel summary lookup failed; rendering history verbatim');
-        return entries;
-      }
+    const fetched = await fetchCharacterSummaries(
+      olderTriggerIdsByCharacter(entries, opts),
+      opts.fetchSummaries
+    );
+    if (fetched.allFailed) {
+      return entries;
     }
+    summaries = fetched.summaries;
   }
 
   const { entries: rendered, counts } = applySameChannelRenderMode(entries, {

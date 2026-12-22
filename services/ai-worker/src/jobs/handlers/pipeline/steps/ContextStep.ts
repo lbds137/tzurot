@@ -510,10 +510,10 @@ export class ContextStep implements IPipelineStep {
       // and it never invokes this closure (pinned by sameChannelRender.test.ts
       // "mode 'user-only' never calls fetchSummaries"). The undefined branch is
       // the type-level counterpart of the guard above, not a live path.
-      fetchSummaries: triggerIds =>
-        responderPersonalityId === undefined || dataSource === undefined
+      fetchSummaries: (personalityId, triggerIds) =>
+        dataSource === undefined
           ? Promise.resolve(new Map<string, string>())
-          : dataSource.getUsableAssistantSummariesByTriggerIds(responderPersonalityId, triggerIds),
+          : dataSource.getUsableAssistantSummariesByTriggerIds(personalityId, triggerIds),
     });
   }
 

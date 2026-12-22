@@ -442,12 +442,13 @@ manual override is the opt-out list, not a hand-written entry.
 ## Slice C3 — auto-promotion at the gate
 
 **Why**: the operator does not want to hand-list every character they talk to.
-The gate is already computed per personality, so the flip can follow it. Two
-owner rulings shape the write: the cross-channel user-only render must never
-apply to a character without a recent-days digest (the digest replaces the
-character-side prose that render drops), so promotion is ONE atomic step across
-three writes; and the digest list promotes on the same signal (spend accepted:
-at most 12 digest generations a day per newly listed active pair).
+The gate is already computed per personality, so the flip can follow it.
+Promotion is ONE atomic step across two writes, the split-render list and the
+recent-days digest list; the digest list promotes on the same signal (spend
+accepted: at most 12 digest generations a day per newly listed active pair).
+The sweep writes no setting on the character itself: how a character's older
+replies render is the `sameChannelRenderMode` cascade setting, which promotion
+leaves alone.
 
 **Where it lives.** ai-worker cannot write system settings and has no Discord
 client, so the sweep is a gateway admin route,
@@ -471,20 +472,14 @@ bounded at 1000 rows.
 a zero denominator is never ready), its slug is not on
 `archivePromotionOptOutPersonalities` (new registry list, group
 `memory-archive`), and it is not already fully converged — slug on BOTH
-render lists AND an explicit `crossChannelRenderMode` of any value; a partial
-match (say, split-listed but not digest-listed) is still a candidate, for its
-missing writes only. Per candidate, one
+render lists; a partial match (say, split-listed but not digest-listed) is
+still a candidate, for its missing append only. Per candidate, one
 transaction: re-read the settings singleton, append the slug to
 `archiveSplitRenderPersonalities` and `recentDaysDigestPersonalities` (each only
 if absent) under the optimistic `updatedAt` guard the admin-settings handler
-uses, then merge `crossChannelRenderMode: 'user-only'` into the personality's
-`configDefaults` — from the row re-read inside the transaction, under its own
-`updatedAt` guard — only when the personality carries no explicit
-`crossChannelRenderMode`; an explicit value of any kind is left untouched. The
-settings write runs first on purpose: a personality write that throws rolls the
-list appends back with it (MEM-ARCH-035). After the batch
-the two invalidations publish (`invalidateKeys` for the lists,
-`invalidatePersonality` per promotion) — in a `finally`, so candidates that
-committed before a later one threw still reach every reader. Kill switch:
+uses, then confirm the personality row still exists. A missing row rolls the
+list appends back (MEM-ARCH-036). After the batch the lists are invalidated
+(`invalidateKeys`) — in a `finally`, so candidates that committed before a
+later one threw still reach every reader. Kill switch:
 `archivePromotionEnabled` (registry boolean, fallback ON by owner ruling). A
 `dryRun` body flag reports candidates without writing. Demotion stays manual.

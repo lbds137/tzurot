@@ -48,6 +48,22 @@ function assistantEntry(
   };
 }
 
+/** Per-character summaries holding only the responder's. */
+function forResponder(summaries: Map<string, string>): Map<string, Map<string, string>> {
+  return new Map([[RESPONDER, summaries]]);
+}
+
+/** A sibling and the responder both answer u1; u2 is answered by the responder alone. */
+function siblingInOlderExchange(): StructuredHistoryEntry[] {
+  return [
+    userEntry('u1'),
+    assistantEntry(SIBLING, 'sibling reply'),
+    assistantEntry(RESPONDER, 'responder reply 1'),
+    userEntry('u2'),
+    assistantEntry(RESPONDER, 'responder reply 2'),
+  ];
+}
+
 /** Five exchanges: u1/a1 .. u5/a5, oldest-first. */
 function fiveExchanges(): StructuredHistoryEntry[] {
   const entries: StructuredHistoryEntry[] = [];
@@ -105,7 +121,7 @@ describe('applySameChannelRenderMode', () => {
       mode: 'summarized',
       verbatimExchanges: 3,
       responderPersonalityId: RESPONDER,
-      summaries,
+      summaries: forResponder(summaries),
     });
 
     const [, a1, , a2, , a3, , a4, , a5] = rendered;
@@ -133,7 +149,7 @@ describe('applySameChannelRenderMode', () => {
       mode: 'summarized',
       verbatimExchanges: 3,
       responderPersonalityId: RESPONDER,
-      summaries,
+      summaries: forResponder(summaries),
     });
 
     const a2 = rendered[3];
@@ -150,7 +166,7 @@ describe('applySameChannelRenderMode', () => {
       mode: 'both',
       verbatimExchanges: 3,
       responderPersonalityId: RESPONDER,
-      summaries: new Map([['u1', 'summary one']]),
+      summaries: forResponder(new Map([['u1', 'summary one']])),
     });
 
     expect(rendered).toBe(entries);
@@ -172,7 +188,7 @@ describe('applySameChannelRenderMode', () => {
       mode: 'summarized',
       verbatimExchanges: 0,
       responderPersonalityId: RESPONDER,
-      summaries: new Map([['u1', 'a summary']]),
+      summaries: forResponder(new Map([['u1', 'a summary']])),
     });
     const userOnlyResult = applySameChannelRenderMode(entries, {
       mode: 'user-only',
@@ -241,6 +257,106 @@ describe('applySameChannelRenderMode', () => {
     expect(userOnlyResult.entries).not.toContain(sibling);
   });
 
+  it("a sibling's older reply takes the sibling's own summary, never the responder's for the same trigger", () => {
+    const { entries: rendered, counts } = applySameChannelRenderMode(siblingInOlderExchange(), {
+      mode: 'summarized',
+      verbatimExchanges: 1,
+      responderPersonalityId: RESPONDER,
+      summaries: new Map([
+        [RESPONDER, new Map([['u1', 'responder summary']])],
+        [SIBLING, new Map([['u1', 'sibling summary']])],
+      ]),
+    });
+
+    expect(rendered[1].content).toBe('sibling summary');
+    expect(rendered[1].renderedAs).toBe('summary');
+    expect(rendered[2].content).toBe('responder summary');
+    expect(counts.summarized).toBe(2);
+    expect(counts.fallbackVerbatim).toBe(0);
+  });
+
+  it('a sibling with no summary of its own stays verbatim even when the responder has one', () => {
+    const entries = siblingInOlderExchange();
+
+    const { entries: rendered, counts } = applySameChannelRenderMode(entries, {
+      mode: 'summarized',
+      verbatimExchanges: 1,
+      responderPersonalityId: RESPONDER,
+      summaries: forResponder(new Map([['u1', 'responder summary']])),
+    });
+
+    expect(rendered[1]).toBe(entries[1]);
+    expect(rendered[2].content).toBe('responder summary');
+    expect(counts.fallbackVerbatim).toBe(1);
+  });
+
+  it("a sibling's trigger candidates reach back to its own previous reply, past the responder's", () => {
+    const entries: StructuredHistoryEntry[] = [
+      userEntry('u0'),
+      assistantEntry(SIBLING, 'sibling first'),
+      userEntry('u1'),
+      assistantEntry(RESPONDER, 'responder reply 1'),
+      userEntry('u2'),
+      assistantEntry(SIBLING, 'sibling second'),
+      assistantEntry(RESPONDER, 'responder reply 2'),
+      userEntry('u3'),
+      assistantEntry(RESPONDER, 'responder reply 3'),
+    ];
+
+    const { entries: rendered } = applySameChannelRenderMode(entries, {
+      mode: 'summarized',
+      verbatimExchanges: 1,
+      responderPersonalityId: RESPONDER,
+      summaries: new Map([
+        [
+          SIBLING,
+          new Map([
+            ['u0', 'before the previous reply'],
+            ['u1', 'since the previous reply'],
+          ]),
+        ],
+      ]),
+    });
+
+    expect(rendered[1].content).toBe('before the previous reply');
+    expect(rendered[5].content).toBe('since the previous reply');
+  });
+
+  it('a sibling reply inside the verbatim window stays word for word although it has a summary', () => {
+    const entries: StructuredHistoryEntry[] = [
+      userEntry('u1'),
+      assistantEntry(RESPONDER, 'responder reply 1'),
+      userEntry('u2'),
+      assistantEntry(SIBLING, 'sibling reply'),
+      assistantEntry(RESPONDER, 'responder reply 2'),
+    ];
+
+    const { entries: rendered, counts } = applySameChannelRenderMode(entries, {
+      mode: 'summarized',
+      verbatimExchanges: 1,
+      responderPersonalityId: RESPONDER,
+      summaries: new Map([[SIBLING, new Map([['u2', 'sibling summary']])]]),
+    });
+
+    expect(rendered[3]).toBe(entries[3]);
+    expect(rendered[3].content).toBe('sibling reply');
+    expect(counts.summarized).toBe(0);
+  });
+
+  it("an older assistant entry with no personalityId stays unchanged under 'summarized'", () => {
+    const unnamed: StructuredHistoryEntry = { role: MessageRole.Assistant, content: 'unnamed' };
+    const entries: StructuredHistoryEntry[] = [userEntry('u1'), unnamed, ...fiveExchanges()];
+
+    const { entries: rendered } = applySameChannelRenderMode(entries, {
+      mode: 'summarized',
+      verbatimExchanges: 1,
+      responderPersonalityId: RESPONDER,
+      summaries: forResponder(new Map([['u1', 'summary one']])),
+    });
+
+    expect(rendered[1]).toBe(unnamed);
+  });
+
   it('a responder turn with no preceding user row in its exchange falls back to verbatim', () => {
     const respA = assistantEntry(RESPONDER, 'reply A');
     const respB = assistantEntry(RESPONDER, 'reply B');
@@ -250,7 +366,7 @@ describe('applySameChannelRenderMode', () => {
       mode: 'summarized',
       verbatimExchanges: 1,
       responderPersonalityId: RESPONDER,
-      summaries: new Map([['some-other-id', 'irrelevant summary']]),
+      summaries: forResponder(new Map([['some-other-id', 'irrelevant summary']])),
     });
 
     expect(rendered[0]).toBe(respA);
@@ -289,7 +405,7 @@ describe('applySameChannelRenderMode', () => {
       mode: 'summarized',
       verbatimExchanges: 3,
       responderPersonalityId: RESPONDER,
-      summaries,
+      summaries: forResponder(summaries),
     });
 
     expect(rendered[1].content).toBe('summary one');
@@ -311,7 +427,7 @@ describe('applySameChannelRenderMode', () => {
       mode: 'summarized',
       verbatimExchanges: 3,
       responderPersonalityId: RESPONDER,
-      summaries,
+      summaries: forResponder(summaries),
     });
 
     expect(rendered[1].content).toBe('summary one');
@@ -331,7 +447,7 @@ describe('applySameChannelRenderMode', () => {
       mode: 'summarized',
       verbatimExchanges: 3,
       responderPersonalityId: RESPONDER,
-      summaries,
+      summaries: forResponder(summaries),
     });
 
     expect(rendered[1].content).toBe('summary one');
@@ -356,7 +472,7 @@ describe('applySameChannelRenderMode', () => {
       mode: 'summarized',
       verbatimExchanges: 3,
       responderPersonalityId: RESPONDER,
-      summaries,
+      summaries: forResponder(summaries),
     });
 
     expect(rendered[3]).toBe(entries[3]);
@@ -394,7 +510,7 @@ describe('applySameChannelRenderMode', () => {
       mode: 'summarized',
       verbatimExchanges: 1,
       responderPersonalityId: RESPONDER,
-      summaries: new Map([['u1', 'summary one']]),
+      summaries: forResponder(new Map([['u1', 'summary one']])),
     });
 
     expect(rendered).toBe(entries);
@@ -409,10 +525,12 @@ describe('applySameChannelRenderMode', () => {
       mode: 'summarized',
       verbatimExchanges: 1,
       responderPersonalityId: RESPONDER,
-      summaries: new Map([
-        ['u1', 'summary one'],
-        ['u2', 'summary two'],
-      ]),
+      summaries: forResponder(
+        new Map([
+          ['u1', 'summary one'],
+          ['u2', 'summary two'],
+        ])
+      ),
     });
 
     // Exchange 1 is older and summarized; exchange 2 is the protected one and
@@ -599,6 +717,52 @@ describe('renderSameChannelHistory', () => {
     expect(mockWarn).toHaveBeenCalledTimes(1);
   });
 
+  it('looks up each character with an older reply separately and applies its own result', async () => {
+    const fetchSummaries = vi.fn(async (personalityId: string) =>
+      personalityId === SIBLING
+        ? new Map([['u1', 'sibling summary']])
+        : new Map([['u1', 'responder summary']])
+    );
+
+    const result = await renderSameChannelHistory(siblingInOlderExchange(), {
+      mode: 'summarized',
+      verbatimExchanges: 1,
+      responderPersonalityId: RESPONDER,
+      fetchSummaries,
+    });
+
+    expect(result[1].content).toBe('sibling summary');
+    expect(result[2].content).toBe('responder summary');
+    expect(fetchSummaries).toHaveBeenCalledTimes(2);
+    expect(fetchSummaries).toHaveBeenCalledWith(SIBLING, ['u1']);
+    expect(fetchSummaries).toHaveBeenCalledWith(RESPONDER, ['u1']);
+  });
+
+  it("one character's rejected lookup leaves only that character verbatim", async () => {
+    const entries = siblingInOlderExchange();
+    const fetchSummaries = vi.fn(async (personalityId: string) => {
+      if (personalityId === SIBLING) {
+        throw new Error('db down');
+      }
+      return new Map([['u1', 'responder summary']]);
+    });
+
+    const result = await renderSameChannelHistory(entries, {
+      mode: 'summarized',
+      verbatimExchanges: 1,
+      responderPersonalityId: RESPONDER,
+      fetchSummaries,
+    });
+
+    expect(result[1]).toBe(entries[1]);
+    expect(result[2].content).toBe('responder summary');
+    expect(mockWarn).toHaveBeenCalledTimes(1);
+    expect(mockWarn).toHaveBeenCalledWith(
+      expect.objectContaining({ personalityId: SIBLING }),
+      expect.stringContaining('Same-channel summary lookup failed')
+    );
+  });
+
   it('passes exactly the collected trigger ids to fetchSummaries', async () => {
     const entries = fiveExchanges();
     const fetchSummaries = vi.fn().mockResolvedValue(new Map());
@@ -610,7 +774,7 @@ describe('renderSameChannelHistory', () => {
       fetchSummaries,
     });
 
-    expect(fetchSummaries).toHaveBeenCalledWith(['u1', 'u2']);
+    expect(fetchSummaries).toHaveBeenCalledWith(RESPONDER, ['u1', 'u2']);
   });
 
   it("mode 'summarized' skips the fetch but still renders and logs when older exchanges carry no trigger ids", async () => {

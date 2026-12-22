@@ -771,7 +771,7 @@ describe('ContextAssembler.assembleCore', () => {
     expect(core.crossChannelHistory?.[0].messages).toHaveLength(2);
   });
 
-  it("renders only the user's turns when crossChannelRenderMode is 'user-only'", async () => {
+  it("renders only the user's turns when sameChannelRenderMode is 'user-only'", async () => {
     const row = {
       id: 'cc-uo-1',
       role: MessageRole.User,
@@ -805,11 +805,58 @@ describe('ContextAssembler.assembleCore', () => {
     const core = await assembler.assembleCore(makeJobContext(), PERSONALITY, {
       maxMessages: 30,
       crossChannelHistoryEnabled: true,
-      crossChannelRenderMode: 'user-only',
+      sameChannelRenderMode: 'user-only',
     } as ResolvedConfigOverrides);
 
     expect(core.crossChannelHistory?.[0].messages).toHaveLength(1);
     expect(core.crossChannelHistory?.[0].messages[0].role).toBe(MessageRole.User);
+  });
+
+  it("summarizes a cross-channel reply under 'summarized' via the responder's lookup", async () => {
+    const row = {
+      id: 'cc-sum-1',
+      role: MessageRole.User,
+      content: 'user turn',
+      createdAt: new Date('2026-06-01T00:00:00Z'),
+      personaId: 'p1',
+      channelId: 'other-1',
+      guildId: 'g1',
+      discordMessageId: ['d-cc-5'],
+    };
+    const assistantRow = {
+      id: 'cc-sum-2',
+      role: MessageRole.Assistant,
+      content: 'assistant turn',
+      personalityId: PERSONALITY.id,
+      createdAt: new Date('2026-06-01T00:01:00Z'),
+      channelId: 'other-1',
+      guildId: 'g1',
+      discordMessageId: ['d-cc-6'],
+    };
+    const getSummaries = vi.fn().mockResolvedValue(new Map([['d-cc-5', 'stored summary']]));
+    const deps = makeDeps({
+      dataSource: {
+        getCrossChannelHistory: vi
+          .fn()
+          .mockResolvedValue([
+            { channelId: 'other-1', guildId: 'g1', messages: [row, assistantRow] },
+          ]),
+        getUsableAssistantSummariesByTriggerIds: getSummaries,
+      },
+    });
+    const assembler = new ContextAssembler(deps);
+
+    const core = await assembler.assembleCore(makeJobContext(), PERSONALITY, {
+      maxMessages: 30,
+      crossChannelHistoryEnabled: true,
+      sameChannelRenderMode: 'summarized',
+    } as ResolvedConfigOverrides);
+
+    expect(getSummaries).toHaveBeenCalledWith(PERSONALITY.id, ['d-cc-5']);
+    expect(core.crossChannelHistory?.[0].messages[1]).toMatchObject({
+      content: 'stored summary',
+      renderedAs: 'summary',
+    });
   });
 
   it('scopes stored references in guild cross-channel groups while keeping all refs in DM groups', async () => {

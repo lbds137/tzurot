@@ -76,29 +76,6 @@ export const MEMORY_SETTINGS: SettingDefinition[] = [
       'including channels more public than the one they happened in. Leave this off to keep conversations separate.',
   },
   {
-    id: 'crossChannelRenderMode',
-    label: 'Replies from other channels',
-    emoji: '🗣️',
-    description:
-      'What the character sees from other channels: the whole conversation, or only what ' +
-      'people said to it. Applies only when "Read other channels" is on.',
-    type: SettingType.ENUM,
-    choices: [
-      {
-        value: 'both',
-        label: 'Full text',
-        emoji: '💬',
-        description: 'Both sides, exactly as written.',
-      },
-      {
-        value: 'user-only',
-        label: 'Leave them out',
-        emoji: '🙋',
-        description: 'Only what people said to it.',
-      },
-    ],
-  },
-  {
     id: 'crossChannelMaxMessages',
     label: 'Messages from other channels',
     emoji: '🔢',
@@ -110,14 +87,15 @@ export const MEMORY_SETTINGS: SettingDefinition[] = [
     nullDisplay: 'Same as "Recent messages to read"',
     helpText:
       'Applies only when "Read other channels" is on. This is a total across channels, not per channel. ' +
-      'If "Replies from other channels" is set to "Leave them out", the character sees fewer, ' +
+      'If "Character\'s older replies" is set to "Leave them out", the character sees fewer, ' +
       'because its replies are dropped after counting.',
   },
   {
     id: 'sameChannelRenderMode',
-    label: 'Older replies in this channel',
+    label: "Character's older replies",
     emoji: '📜',
-    description: "How the character's own older replies appear when it rereads this channel.",
+    description:
+      "How characters' older replies appear when one rereads this channel, and how its own replies from other channels appear.",
     type: SettingType.ENUM,
     choices: [
       {
@@ -139,7 +117,8 @@ export const MEMORY_SETTINGS: SettingDefinition[] = [
         description: 'Only what people said to it.',
       },
     ],
-    helpText: 'The latest exchanges always stay word for word. "Keep word for word" sets how many.',
+    helpText:
+      'The latest exchanges in this channel always stay word for word. "Keep word for word" sets how many. Replies from other channels use this choice from the first one.',
   },
   {
     id: 'sameChannelVerbatimExchanges',
@@ -153,7 +132,7 @@ export const MEMORY_SETTINGS: SettingDefinition[] = [
     max: 50,
     placeholder: 'Enter a number (1-50) or "default"',
     nullDisplay: '10 (built-in default)',
-    helpText: 'Has no effect while "Older replies in this channel" is set to "Full text".',
+    helpText: 'Has no effect while "Character\'s older replies" is set to "Full text".',
   },
   {
     id: 'shareLtmAcrossPersonalities',

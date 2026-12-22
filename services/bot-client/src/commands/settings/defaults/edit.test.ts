@@ -83,7 +83,6 @@ describe('User Default Settings Dashboard', () => {
       maxAge: HARDCODED_CONFIG_DEFAULTS.maxAge,
       maxImages: HARDCODED_CONFIG_DEFAULTS.maxImages,
       crossChannelHistoryEnabled: HARDCODED_CONFIG_DEFAULTS.crossChannelHistoryEnabled,
-      crossChannelRenderMode: HARDCODED_CONFIG_DEFAULTS.crossChannelRenderMode,
       crossChannelMaxMessages: HARDCODED_CONFIG_DEFAULTS.crossChannelMaxMessages,
       shareLtmAcrossPersonalities: HARDCODED_CONFIG_DEFAULTS.shareLtmAcrossPersonalities,
       memoryScoreThreshold: HARDCODED_CONFIG_DEFAULTS.memoryScoreThreshold,
@@ -279,7 +278,7 @@ describe('User Default Settings Dashboard', () => {
       expect(embedJson.title).toBe('Your Default Settings');
     });
 
-    it('opens on the index, and jumping to page 1 opens the Chat history page with its 8 settings', async () => {
+    it('opens on the index, and jumping to page 1 opens the Chat history page with its 7 settings', async () => {
       const context = createMockContext();
 
       await handleDefaultsEdit(context);
@@ -292,14 +291,14 @@ describe('User Default Settings Dashboard', () => {
       const page1Call = await jumpTo('history');
       const embedJson = page1Call.embeds[0].toJSON();
 
-      // Page 1 is Chat history (8 settings); Long-term memory, Voice and
+      // Page 1 is Chat history (7 settings); Long-term memory, Voice and
       // Display and images follow.
       expect(embedJson.title).toBe('💬 Chat history · Your Default Settings');
-      expect(embedJson.fields).toHaveLength(8);
+      expect(embedJson.fields).toHaveLength(7);
       expect(embedJson.footer.text).toContain('Use the menu below to edit settings');
     });
 
-    it('opens on the index (jump select + Reset all), and page 1 includes select menu, pagination row, and Reset page', async () => {
+    it('opens on the index (jump select + Reset all), and page 1 includes select menu, Back row, and Reset page', async () => {
       const context = createMockContext();
       stub.resolveUserDefaults.mockResolvedValue({ ok: true, data: mockResolveDefaultsResponse });
 
@@ -377,8 +376,8 @@ describe('User Default Settings Dashboard', () => {
 
     it('should correctly map user overrides to localValue', async () => {
       const context = createMockContext();
-      // Override a MEMORY-page setting — the dashboard opens on the index, so
-      // jump to page 1 (Memory) where its fields render.
+      // Override an ltm-page setting — the dashboard opens on the index, so
+      // jump to the ltm page where its fields render.
       stub.resolveUserDefaults.mockResolvedValue({
         ok: true,
         data: {
@@ -391,7 +390,7 @@ describe('User Default Settings Dashboard', () => {
 
       await handleDefaultsEdit(context);
 
-      // Dashboard should display with override indicator on the Memory page
+      // Dashboard should display with override indicator on the ltm page
       const page1Call = await jumpTo('ltm');
       const embedJson = page1Call.embeds[0].toJSON();
       const memoryLimitField = embedJson.fields.find((f: { name: string }) =>
