@@ -21,6 +21,10 @@ import type { MessageHandler } from './handlers/MessageHandler.js';
 import { ResultsListener } from './services/ResultsListener.js';
 import type { JobTracker } from './services/JobTracker.js';
 import { JobFailureListener } from './services/JobFailureListener.js';
+import {
+  OrphanedJobNotifier,
+  type OrphanedJobNotifierDeps,
+} from './services/OrphanedJobNotifier.js';
 import { setupReleaseDmWorker } from './services/releaseDm/setupReleaseDmWorker.js';
 import { setupRetentionNotifyWorker } from './services/retentionNotice/setupRetentionNotifyWorker.js';
 import { setupCatalogDriftAlertWorker } from './services/catalogAlert/setupCatalogDriftAlertWorker.js';
@@ -258,6 +262,31 @@ function buildStateQueue(): Queue {
   });
 }
 
+/**
+ * The two paths that tell a user about a reply that will never arrive: the
+ * failure listener (BullMQ terminal events) and the orphan-sweep notifier.
+ * Returns the listener, which the composition root starts and stops.
+ */
+function buildLostReplyHandlers(
+  deps: OrphanedJobNotifierDeps & { coordinator: MultiTagCoordinator }
+): JobFailureListener {
+  const notifier = new OrphanedJobNotifier({
+    jobTracker: deps.jobTracker,
+    orderingService: deps.orderingService,
+    messageHandler: deps.messageHandler,
+    queue: deps.queue,
+    persistence: deps.persistence,
+  });
+  deps.jobTracker.setOrphanHandler(jobId => notifier.handle(jobId));
+
+  return new JobFailureListener(
+    deps.jobTracker,
+    deps.orderingService,
+    deps.coordinator,
+    deps.messageHandler
+  );
+}
+
 export function createServices(client: Client): Services {
   // Composition Root. bot-client never touches Prisma — all DB-backed work
   // goes through the gateway's internal endpoints (HTTP), so there is no
@@ -375,13 +404,16 @@ export function createServices(client: Client): Services {
   // exist, wire the failure listener so it can route multi-tag slot failures
   // through `coordinator.handleJobResult`, and single-tag (legacy) failures
   // through `messageHandler.handleJobResult`, instead of leaving either kind
-  // of hard failure silent to the user.
-  const jobFailureListener = new JobFailureListener(
+  // of hard failure silent to the user. The same call registers the notifier
+  // for single jobs the tracker's orphan sweep finds with no result.
+  const jobFailureListener = buildLostReplyHandlers({
     jobTracker,
-    responseOrderingService,
-    multiTagCoordinator,
-    messageHandler
-  );
+    orderingService: responseOrderingService,
+    coordinator: multiTagCoordinator,
+    messageHandler,
+    queue: multiTagStateQueue,
+    persistence: multiTagPersistence,
+  });
 
   // Register services for global access (used by slash commands)
   registerServices({

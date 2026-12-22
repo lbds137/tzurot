@@ -1293,6 +1293,8 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/NightlyDbSyncScheduler.ts | setFooter | 2 |
 | services/bot-client/src/services/NightlyDbSyncScheduler.ts | setTimestamp | 2 |
 | services/bot-client/src/services/NightlyDbSyncScheduler.ts | setTitle | 2 |
+| services/bot-client/src/services/OrphanedJobNotifier.ts | author | 1 |
+| services/bot-client/src/services/OrphanedJobNotifier.ts | id | 4 |
 | services/bot-client/src/services/PersonalityMessageHandler.ts | channel | 1 |
 | services/bot-client/src/services/PersonalityMessageHandler.ts | client | 1 |
 | services/bot-client/src/services/PersonalityMessageHandler.ts | guildId | 1 |
@@ -3297,4 +3299,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3227 entries across 7435 sites.
+Total: 3229 entries across 7440 sites.

@@ -204,7 +204,7 @@ export class MessageHandler {
     // Single-personality path: JobTracker has the context.
     const jobContext = this.jobTracker.getContext(jobId);
     if (!jobContext) {
-      // Before dropping: a multi-tag slot we already synthetic-timed-out may
+      // Before dropping: a job we already synthetic-timed-out may
       // have a recovery marker. If so, deliver the real result as a late
       // follow-up rather than silently dropping it.
       // A marker hit returns its own disposition ('delivered' or 'dropped');
