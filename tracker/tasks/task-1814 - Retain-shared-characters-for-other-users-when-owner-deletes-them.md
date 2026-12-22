@@ -8,7 +8,7 @@ labels:
   - area:api-gateway
   - area:bot-client
   - size:M
-  - state:owner
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 1777000
@@ -19,11 +19,10 @@ ordinal: 1777000
 <!-- SECTION:DESCRIPTION:BEGIN -->
 Why: Deleting a character currently cascades through every user's history, memories, and facts on one click. Owner ruling (2026-12-20, matching TASK-322): keep characters other people have used.
 
-What: when other users have data with a character, remove the owner's access and delete only the owner's own history and memories while retaining the character and other users' data; characters with no other users delete as today. Requires owner-approved short plan before implementation covering post-keep control (edits, avatar, visibility), owner confirmation wording, alignment with account deletion, and private owner content.
+What: when other users have data with a character, remove the owner's access and delete only the owner's own data (history, memories, pending memories, facts, digests, settings, aliases) while keeping the character and other users' data; characters with no other users delete as today. The same rule applies to whole-account deletion.
 
-Acceptance: approved plan followed by gateway/bot-client implementation and tests for both shared (retained) and unused (deleted) characters.
+Acceptance: gateway and bot-client implementation with tests for shared (kept, closed to new people) and unused (deleted) characters, on both the single delete and whole-account deletion; privacy policy wording approved before merge.
 
-Owner question: Before building, approve the short design plan covering: (1) who controls a retained character afterward (edits, avatar, visibility), (2) what the owner's confirmation screen says, (3) how this aligns with whole-account deletion (which currently deletes owned characters for everyone), and (4) what an owner can do if a retained character contains something private about them.
+Owner ruling (2026-12-21): a kept public character closes to new people. People who already have data with it carry on as before; nobody new can find it or start using it. The holding account owns it, so only the bot owner can edit it or fully delete it. This needs a stored closed mark and one access rule in the character loader (`PersonalityLoader.buildAccessFilter`).
 
-Recommendation: Follow TASK-322's retention model (transfer/unassign ownership so bot owner / moderation holds control, lock visibility to existing users or read-only archival, align whole-account deletion to the same keep-for-others rule, and document a bot-owner removal request path for private owner content); send the short plan for approval before coding.
 <!-- SECTION:DESCRIPTION:END -->
