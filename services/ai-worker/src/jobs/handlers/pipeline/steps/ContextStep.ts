@@ -159,7 +159,7 @@ export class ContextStep implements IPipelineStep {
     // Note: createdAt may be ISO string (after BullMQ serialization) or Date object
     if (historyEntries.length > 0) {
       const historyTimestamps = historyEntries
-        .map(msg => extractTimestamp(msg.createdAt as string | Date | undefined))
+        .map(msg => extractTimestamp(msg.createdAt))
         .filter((t): t is number => t !== null);
       allTimestamps.push(...historyTimestamps);
 
@@ -183,7 +183,7 @@ export class ContextStep implements IPipelineStep {
     const nonHistoryTimestamps: number[] = [];
     if (jobContext.referencedMessages && jobContext.referencedMessages.length > 0) {
       const refTimestamps = jobContext.referencedMessages
-        .map(ref => extractTimestamp(ref.timestamp as string | Date | undefined))
+        .map(ref => extractTimestamp(ref.timestamp))
         .filter((t): t is number => t !== null);
       nonHistoryTimestamps.push(...refTimestamps);
     }
