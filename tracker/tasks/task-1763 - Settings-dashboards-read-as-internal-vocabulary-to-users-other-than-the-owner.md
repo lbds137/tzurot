@@ -4,6 +4,7 @@ title: Settings dashboards read as internal vocabulary to users other than the o
 status: To Do
 assignee: []
 created_date: '2026-12-14T06:17:33Z'
+updated_date: '2026-12-22T03:54:46Z'
 labels:
   - area:bot-client
   - size:M
@@ -24,3 +25,9 @@ Where: services/bot-client/src/utils/dashboard/settings/settingsConfig.ts and Se
 
 Acceptance: a reader who has never seen the code can say what each setting does, what its current value means and where it was set, from the dashboard alone; snapshot or builder tests pin the new labels; seyag:accessibility pass (source marker is not colour alone).
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Re-raised 2026-12-21 (Lila, relayed by the Characters session): "the settings are labyrinthine and confusing tbh. they really really need streamlining". This may supersede the 2026-12-14 no-regrouping ruling; confirm with Lila first, with a before/after mock-up. Points raised: (1) the admin panel does not say which bot it belongs to, or that global settings stay on that bot; (2) how much past a character rereads is spread over This-Channel Content, Verbatim Exchanges, Cross-Channel History, Cross-Channel Content, Cross-Channel Max Messages, Archive Split Render and the Recent Days list; (3) 11 pages mix rollout switches (Archive Summary Enqueue, Promotion Opt-Out) with everyday ones; (4) raw slugs are shown; (5) Set here, Parent Value and Auto (from admin) leave the layering to the reader. Related: doc-106.
+<!-- SECTION:NOTES:END -->

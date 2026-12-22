@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-22T03:27:01Z'
+updated_date: '2026-12-22T03:49:58Z'
 labels:
   - area:ai-worker
   - size:M
@@ -32,3 +33,15 @@ Out of scope: the size of the verbatim window (default 10 exchanges), which is t
 
 Acceptance: with summarized on, older replies by any character in the channel, and character replies in cross-channel groups, render as stored summaries when one exists; both and user-only are unchanged; mode contract table and one real-chain test in the PR.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+DESIGN CHANGE 2026-12-21 (Lila as relayed by the Characters session, not yet confirmed directly): cross-channel history should behave like this-channel history. Proposed shape: sameChannelRenderMode governs both blocks through one shared renderer and crossChannelRenderMode is retired as a separate choice; the cross-channel on/off switch and the message cap stay.
+Why user-only exists: D2 in docs/proposals/backlog/recent-days-digest.md plus the rulings on TASK-1037 and TASK-1038. The digest was built to replace the character side that user-only drops. It was a pair for voice drift, not a duplicate guard. A summarized render drops nothing, so that coupling no longer forces a separate mode. The overlap that remains is a summary and a digest entry covering the same day.
+Verbatim window, OWNER QUESTION OPEN: recommendation is that the current channel keeps its own newest 10 exchanges and other channels get none, with word-for-word only as the fallback where no usable summary exists. One total of 10 across all channels would let recent talk elsewhere push the current conversation out of its own window.
+Migration, prod counts read 2026-12-21: crossChannelRenderMode user-only on 18 personalities.config_defaults rows and 2 user_personality_configs rows; no other values stored. When this lands, remove the key from all 20 by a data migration that runs after the deploy, and in the same PR stop archivePromotion.ts writing it and drop it from the convergence test there (MEM-ARCH-033 and memory-archive-design.md follow). Until then the 20 stay as they are. The 18 characters inherit the admin mode, so the shared behavior must not go live while that mode still resolves to both.
+Cross-channel rows are already limited to the responding character (getCrossChannelHistory takes one personalityId), so gap 1 (other characters) applies only to the current channel.
+
+RULED 2026-12-21 (Lila directly, AskUserQuestion): "Summaries only (Recommended)". The current channel keeps its own newest exchanges word for word per its setting; character replies from other channels are always summaries, or full text where no usable summary exists. This settles the OPEN verbatim question above. Turning it on live is still hers to approve.
+<!-- SECTION:NOTES:END -->
