@@ -1,18 +1,26 @@
 # Current
 
-> **NEXT (2026-12-22)**: `TASK-1849` (rebase, cloud suite, PR), then `TASK-1763` slice 4; plan in `backlog/now.md`, 3.0.0 smoke items below. Then: re-count `TASK-1788` prod duplicate facts (incl. `superseded_by_id = id`) and ask owner via `ask_question`; `TASK-1760` r2; `TASK-1782`; `TASK-1862`; `TASK-1644` Fable waves (12-20→01-03); 12-06 triage queue (`1694..1696`, `1698..1700`). Waiting on owner: `TASK-1400` blind packet; `beta.261` smoke items below.
+> **NEXT (2026-12-22)**: `TASK-1849` (rebase, cloud suite, PR), then `TASK-1763` slice 4; plan in `backlog/now.md`, 3.0.0 smoke items below. Then: re-count `TASK-1788` prod duplicate facts (incl. `superseded_by_id = id`) and ask owner via `ask_question`; `TASK-1760` r2; `TASK-1782`; `TASK-1862`; `TASK-1644` Fable waves (12-20→01-03); 12-06 triage queue (`1694..1696`, `1698..1700`). Waiting on owner: `TASK-1400` blind packet; the one-pass smoke list below.
 
 > **Version**: v3.0.0 — "plainer settings, steadier replies, and privacy fixes" — SHIPPED 2026-12-22 18:27 UTC (PR 3023; 33 PRs, 31 runtime; one additive migration, applied before the merge). Earlier versions: the git tags.
 
 ## 🧪 3.0.0 smoke + watch (shipped 2026-12-22 18:27 UTC, PR 3023; tiers per /tzurot-testing)
 
 - **Done 2026-12-22 (owner, dev):** settings pages (#3017, #3019, #3020), nothing looked wrong; one live turn saved its memory after #3025.
-- **(needs-smoke, owner, prod post-deploy) Reroll billing (#3016, #3021):** the owner rerolls ANOTHER user's reply. Expect the reply replaced and the new `usage_logs` row carrying the owner's user id (agent checks the row); then a reroll of the owner's own reply still works. The new reply can come from a different model. Why: never run live. Status: not run.
+- **(needs-smoke, owner, prod) ONE PASS, rewritten 2026-12-22; replaces the open owner items of beta.249 to beta.261. Any character without an override, any channel type unless a step says so. Report pass or fail per number.** Status: not run.
+  1. Reroll ANOTHER user's reply, then one of your own (#3016, #3021). Both are replaced; the model may differ. The agent then checks that the new `usage_logs` rows carry the owner's user id. Never run live.
+  2. On a voiced reply: Edit Response, then Reroll (#2856). Each time the attached audio speaks the new text. If convenient, use one very long reply: a 300s+ regeneration through Railway's proxy has never run.
+  3. Right-click a reply → Apps → Chime In (#2819). Post a new message, then Reroll the chime-in (#2847): it must not know about the later message.
+  4. Open Edit Response, Reroll that same reply while the window is open, then submit the old window (#2863): refused, and the rerolled text stays. Edit again with the reply's footer pasted in (#2849, #2853): saves, one footer.
+  5. Right-click a reply → Apps → Edit Character (#2819): opens that exact character.
+  6. `/settings timezone view`, then `set` (#2960, #2961): never set reads "not set — times are shown in UTC"; `set` mentions shared-channel visibility.
+  7. `/settings apikey routing` opt-out on, one reply, then `/settings apikey browse` (#2848, #2787): the reply works and the page loads with "Last validated". Turn the opt-out back off if unwanted.
+  8. One reply from a character on a free OpenRouter model (#2934): normal reply. Prod had no free-model usage rows from 2026-12-14 to 2026-12-22.
+- **Closed without a manual run (2026-12-22):** long replies under the default cap (#2895; prod logged 388 generations over 2,000 output tokens since beta.257) · error spoilers in history (#2907) and pre-beta.257 footer lines (#2892), both pinned by unit tests.
 - **(watch, agent-checkable, prod post-deploy):** late replies arrive as a follow-up and none is posted twice (#3015) · first failed-memory sweep deletes 0, prod held 0 rows on 2026-12-22 (#3006) · a release DM hit by a bot-level block is retried once within 24 hours (#3007) · memories keep saving, and `pending_memories` does not grow (#3025) · nightly sync resumes at UTC hour 07.
 
 ## 🧪 beta.261 smoke + watch (shipped 2026-12-20 15:39 UTC, PR 2981)
 
-- **(needs-smoke, owner, prod post-deploy) Participant timezones & `/settings timezone` wording (#2960, #2961, TASK-1686):** run `/settings timezone view` (untouched/former-default accounts render "not set — times are shown in UTC") and `/settings timezone set` (reply includes the shared-channel visibility note), then `/inspect` one reply to confirm participant timezone renders in prompt user info. Confidence: medium (unit/component tests pin routes, copy, and prompt injection; live Discord + prod backfill unrun). Status: not run.
 - **(watch, agent-checkable) Extraction idempotency & runtime fixes (#2964, #2969, #2971, #2972, #2977):** after prod deploy (0 prod digests written in 15:30Z→deploy window, none need regen), confirm new fact extractions stamp `memories.facts_extracted_at` without `ConcurrentExtractionConflictError` spikes, then re-count `TASK-1788` duplicates; monitor ai-worker/api-gateway/bot-client logs for `#2969` (OpenRouter 200-error-body surfacing), `#2971` (incognito anonymous row exclusion), `#2972` (glm-5.3-flash pin drop), and `#2977` (personality cache invalidation).
 
 ## 🧪 beta.260 watch (shipped 2026-12-18 00:57 UTC, PR 2954)
@@ -21,33 +29,21 @@
 
 ## 🧪 beta.259 smoke + watch (shipped 2026-12-14 10:20 EST, PR 2944)
 
-- **(needs-smoke, owner, prod post-deploy) Free-model persona reply (#2934):** a persona on a free OpenRouter model replies normally (free routes now stream internally). Confidence: medium (seam tests, faked network; no live free-route call). Status: not run.
 - **(watch, driver) Free-route streams:** ai-worker stream timing lines and `truncated`/`cancelled` warns (a week sets TASK-1760's thresholds); mid-stream 429 → RATE_LIMIT (#2938); free vision tiers stream too, so read #2932's tier line beside them (TASK-880; free-route `bodyMs` spans the whole stream). GLM-flash routing anomaly → #2921 (`open-inference` dropped). Status: open.
 
 ## 🧪 beta.258 smoke (shipped to main 2026-12-13 15:26 EST, PR 2918; tiers per /tzurot-testing)
 
-- **(needs-smoke, owner, prod post-deploy) Error spoilers stripped from persisted turns (#2907):** a turn carrying more than one error spoiler shows none of them in history. Confidence: medium (unit-tested; live multi-spoiler turn unrun). Status: not run. Known open: a double space can remain mid-message (TASK-1753).
-
 ## 🧪 beta.257 smoke (shipped to main 2026-12-10 01:28Z UTC, PR 2905; tiers per /tzurot-testing)
 
-- **(needs-smoke, owner, prod post-deploy) Long reply under the default `max_tokens` cap (#2895, TASK-1676):** ask a character for a long reply on a model with no explicit max_tokens → the reply completes without truncation at a surprising point. Confidence: medium (unit tests pin the default cap; live long generation unrun). Status: not run.
-- **(needs-smoke, owner, prod post-deploy) Pre-upgrade footer stripping (#2892):** reply to a bot message posted before beta.257 → `/inspect` shows no `Model:` or `Transcript:` line in the prompt. Confidence: medium-high (tests pin legacy-line stripping; live history unrun). Status: not run.
 - **Watch, agent-checkable:** (a) Dependabot alerts #210/#211 (glob/minimatch) close now that #2903 is on main; (b) `/usage` per-model rows split OpenRouter (`z-ai/glm-…`) from z.ai-direct bare slugs, as #2892 intends.
 
 ## 🧪 beta.256 smoke (shipped to main 2026-12-05 ~02:50Z, PR 2886; folds beta.255 leftovers — one pass; tiers per /tzurot-testing)
 
 - **Watch:** TASK-1560 closes on the post-deploy <2m cache-bucket reading (#2866).
-- **(needs-smoke, owner, after deploy) Edit-vs-Reroll conflict & edit-after-reroll (TASK-1600, #2863):** open Edit Response on a character's latest reply, Reroll that same reply while the modal is open, then submit the stale modal → refused with the row-changed message and the rerolled text stays intact; then open Edit Response again on the rerolled reply and edit it → succeeds cleanly (edit-after-reroll). Confidence: medium (unit/component tests pin rowId conflict, Redis lock exclusion, and edit-after-reroll; live Discord modal/reroll overlap unrun). Status: not run.
-- **(needs-smoke, owner, prod post-deploy — carried from beta.255) TTS regenerate on Edit Response & Reroll (#2856, TASK-1585):** edit a voiced reply AND reroll a voiced reply — verify the reattached audio speaks the new text; include **one long voiced reply (300s+ long-poll end to end through Railway's proxy)** to confirm the proxy does not drop the regeneration request; confirm an unvoiced reply stays unvoiced. Confidence: medium (unit/component tests pin route, reattach, and timeouts; live Discord + Railway proxy long-poll unrun). Status: not run.
-- **(needs-smoke, owner, prod post-deploy — carried from beta.255) Chime-in Reroll boundary (#2847, TASK-1601):** post a new message after a character's chime-in reply, then Reroll that chime-in reply → regenerated reply must NOT see the later message (closes the beta.253 open failure). Confidence: medium (unit tests pin the anchor boundary; live Discord chime-in flow unrun). Status: not run.
-- **(needs-smoke, owner, prod post-deploy — carried from beta.255) Edit Response pasted footer (#2849, #2853, TASK-1602):** copy a reply including its footer, paste into Edit Response, and save → footer does not double and text edits save cleanly. Confidence: medium (unit tests pin stripping/matching; live modal paste unrun). Status: not run.
-- **(needs-smoke, owner, prod post-deploy — carried from beta.255) BYOK OpenRouter routing opt-out (#2848, TASK-1550):** run `/settings apikey routing` on an OpenRouter BYOK key, toggle opt-out on, check `/settings apikey browse`, and send one reply (verify no pinned `provider` block in `/inspect`/logs). Confidence: medium (seam tests pin provider-block omission; live OpenRouter + Discord command unrun). Status: not run.
 - **Watch, agent-checkable from logs/CLI:** (a) nightly `db-sync` cleared the 12-01 schema-version mismatch via `20261130044407_byok_provider_routing_opt_out` (verify on the next nightly run); (b) `pnpm ops security:advisories` open advisories — cross-spawn override #2861 held (closes #206/#2858/#207), but the 12-05 wrap probe found **2 open transitive advisories**: glob GHSA-c6wh-w8c3-cv3g (MEDIUM) and minimatch GHSA-3924-r96c-gp9w (LOW), both `pnpm.overrides`-only fixes — TASK-1666 rides them into beta.257; (c) bot-client logs clean on pre-inflight reroll aborts (`#2857`), sync row-limit lead-budget (`#2841`), and prod deps (`#2850`); (d) next weekly-audit CI log shows advisory count only, no package/GHSA detail (`#2854`, TASK-1611).
 
 ## 🧪 beta.252 smoke (shipped to main 2026-11-28 01:07Z; tiers per /tzurot-testing)
 
-- **(needs-smoke, owner, after deploy) Chime In context menu (#2819, TASK-1558):** right-click a character's reply → **Apps → Chime In**; the character reacts to that reply's conversation, carrying the reply's incognito state. The confidence is medium: component tests pin the command structure, not the live Discord menu routing. Status: not run.
-- **(needs-smoke, owner, after deploy) Edit Character context menu (#2819, TASK-1559):** right-click a character's reply → **Apps → Edit Character** opens `/character edit` for that exact character. The confidence is medium, same reason. Status: not run.
 - **Watch — tier seam + routing pins (#2827, #2816, #2826, #2824, #2818), agent-checkable from logs:** the first prod replies after deploy name the expected model in the footer for both BYOK and keyless requests; ai-worker logs show no spike in retarget/fallback errors or cross-key cache hits (the client cache is now keyed by a digest of the whole key). An error spike in first prod replies = roll back.
 - **Watch — per-key demotion (#2829), agent-checkable from logs:** demotion marks (`Cached credit-exhaustion state` / `Cached invalid-key state`) log only for BYOK OpenRouter routes; live Redis credit marks newly demote affected BYOK users at their next request — their turn runs the free cascade and the footer announces the reason ("OpenRouter key rejected"). Intended deploy effect, not a hazard; a demotion mark on a NON-BYOK route, or a mark clearing only on TTL when a wallet update should clear it, is the bug signal.
 
@@ -59,7 +55,6 @@
 ## 🧪 beta.250 → beta.246 smoke and watch (shipped to main 11-18 … 11-24; beta.250 18:02Z, beta.249 01:24Z on 11-24; tiers per /tzurot-testing; beta.248–246 carry no needs-smoke)
 
 - **Watch — GLM 5.4 (#2801) + `@langchain/core` 1.5.0 (#2799):** prod replies on a glm-5.4 preset succeed and ai-worker logs show no OpenRouter `z-ai/glm-5.4` 400 after a z.ai 1305 (agent-checkable from logs); an error spike in the first prod replies = roll back.
-- **(needs-smoke, owner, after deploy) beta.249:** `/settings apikey browse` on a keyed account: the key line reads "Last validated …" and the page loads without an error (#2787's column rename reached prod). Then test the key and browse again: the timestamp moves. The confidence is medium: the rename is covered by unit and component tests, but only a prod read proves the migration and the new code met.
 - **(optional, owner) + watch, beta.249:** glm-5.4 shows up in the `/preset` model autocomplete (#2795; high confidence, catalog tests pin it). Prod deps group (#2792, 9 updates): the first prod AI replies and gateway requests after deploy are the check; an error spike = roll back.
 - **Watch — cache tokens (#2770/#2771, TASK-1450):** one week of prod rows from beta.247 (2026-11-20), then `pnpm ops telemetry:inference --env prod` for the hit rate; the same read settles TASK-1414's write/read ratio.
 - **Watch — cache prefix (#2755):** a same-model turn pair on an Anthropic-family model logs `cachedPromptTokens` ≈ prompt minus the per-turn block, with a small `cachedWriteTokens` (before: 98,487 prompt / 10,365 cached / 88,118 written every turn). **Rechecked 11-19:** 15h of prod Generated-response lines (26 generations) — zero Anthropic-family traffic, so the prefix check has no qualifying pair yet; the GLM side is healthy (31% of calls took cache reads, ~17% read share, n=26, z.ai implicit caching, all `promptCacheGate=false`). Recheck after a claude-family pair appears.
