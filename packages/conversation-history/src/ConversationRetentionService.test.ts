@@ -107,7 +107,9 @@ describe('ConversationRetentionService', () => {
       await service.clearHistory('channel-123', 'personality-456');
 
       const ids = ['d-1', 'd-2', 'd-3'];
-      expect(mockPropagateDeletionToMemories).toHaveBeenCalledWith(mockPrismaClient, ids);
+      expect(mockPropagateDeletionToMemories).toHaveBeenCalledWith(mockPrismaClient, ids, {
+        personalityId: 'personality-456',
+      });
       expect(mockDeletePendingMemoriesForMessages).toHaveBeenCalledWith(mockPrismaClient, ids, {
         personalityId: 'personality-456',
       });
@@ -308,7 +310,13 @@ describe('ConversationRetentionService', () => {
 
       await service.clearHistory('channel-123', 'personality-456');
 
-      expect(mockPropagateDeletionToMemories).toHaveBeenCalledWith(expect.anything(), ['d1', 'd2']);
+      expect(mockPropagateDeletionToMemories).toHaveBeenCalledWith(
+        expect.anything(),
+        ['d1', 'd2'],
+        {
+          personalityId: 'personality-456',
+        }
+      );
     });
 
     it('deletes the pending memories of the batch before the memory update', async () => {

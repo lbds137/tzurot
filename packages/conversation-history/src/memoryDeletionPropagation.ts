@@ -28,15 +28,40 @@
 
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { keepPinnedGroups, pinnedChunkGroups } from './pinnedChunkGroups.js';
 
 const logger = createLogger('memory-deletion-propagation');
 
 /**
- * Soft-delete the memories derived from the given Discord messages.
+ * Narrows a deletion to the purged character, and to one persona when
+ * `personaId` is non-empty. One message can address several characters.
+ * Pinned by memoryDeletionPropagation.test.ts.
+ */
+interface DeletionScope {
+  personalityId: string;
+  personaId?: string;
+}
+
+/** The memory filter of a scope; no scope filters nothing. */
+function scopeWhere(scope?: DeletionScope): { personalityId?: string; personaId?: string } {
+  if (scope === undefined) {
+    return {};
+  }
+  const { personalityId, personaId } = scope;
+  return {
+    personalityId,
+    ...(personaId !== undefined && personaId.length > 0 && { personaId }),
+  };
+}
+
+/**
+ * Soft-delete the memories derived from the given Discord messages, within
+ * `scope` when one is given.
  *
  * Locked memories are deliberately PRESERVED: a user pin is explicit curation
  * that outranks source deletion — the skip is logged so the tension stays
- * observable rather than silent.
+ * observable rather than silent. A pin on any chunk keeps its whole group
+ * (ConversationRetentionService.component.test.ts).
  *
  * Non-fatal by design: a propagation failure must never break the deletion path
  * that called it. The rows the user asked to delete are already gone; failing
@@ -45,15 +70,23 @@ const logger = createLogger('memory-deletion-propagation');
  */
 export async function propagateDeletionToMemories(
   prisma: PrismaClient,
-  discordMessageIds: string[]
+  discordMessageIds: string[],
+  scope?: DeletionScope
 ): Promise<void> {
   const ids = discordMessageIds.filter(id => id.length > 0);
   if (ids.length === 0) {
     return;
   }
   try {
+    const pinned = await pinnedChunkGroups(prisma, [], ids);
     const result = await prisma.memory.updateMany({
-      where: { messageIds: { hasSome: ids }, visibility: 'normal', isLocked: false },
+      where: {
+        messageIds: { hasSome: ids },
+        visibility: 'normal',
+        isLocked: false,
+        ...scopeWhere(scope),
+        ...(pinned.length > 0 && { AND: [keepPinnedGroups(pinned)] }),
+      },
       data: { visibility: 'deleted' },
     });
     if (result.count > 0) {
@@ -63,16 +96,29 @@ export async function propagateDeletionToMemories(
       );
       await propagateDeletionToFacts(prisma);
     }
-    await warnLockedRetained(prisma, ids);
+    await warnLockedRetained(prisma, ids, scope);
   } catch (error) {
     logger.error({ err: error }, 'Memory deletion propagation failed (non-fatal)');
   }
 }
 
-/** Log the pinned memories that survive the deletion of these messages. Throws on a DB error. */
-export async function warnLockedRetained(prisma: PrismaClient, ids: string[]): Promise<void> {
+/**
+ * Log the pinned memories that survive the deletion of these messages, within
+ * `scope` when one is given (memoryDeletionPropagation.test.ts). Throws on a DB
+ * error.
+ */
+export async function warnLockedRetained(
+  prisma: PrismaClient,
+  ids: string[],
+  scope?: DeletionScope
+): Promise<void> {
   const lockedRetained = await prisma.memory.count({
-    where: { messageIds: { hasSome: ids }, visibility: 'normal', isLocked: true },
+    where: {
+      messageIds: { hasSome: ids },
+      visibility: 'normal',
+      isLocked: true,
+      ...scopeWhere(scope),
+    },
   });
   if (lockedRetained > 0) {
     logger.warn(
@@ -100,7 +146,7 @@ export async function warnLockedRetained(prisma: PrismaClient, ids: string[]): P
 export async function deletePendingMemoriesForMessages(
   prisma: PrismaClient,
   discordMessageIds: string[],
-  scope?: { personalityId: string; personaId?: string }
+  scope?: DeletionScope
 ): Promise<void> {
   const ids = discordMessageIds.filter(id => id.length > 0);
   if (ids.length === 0) {
