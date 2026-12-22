@@ -322,6 +322,55 @@ describe('applySameChannelRenderMode', () => {
     expect(rendered[5].content).toBe('since the previous reply');
   });
 
+  it('a reply takes the summary of its nearest trigger, not of an earlier one whose reply is missing', () => {
+    // u1's reply is absent from the history, so the responder's reply after u2
+    // carries both u1 and u2 as candidates. The nearest one must win.
+    const entries: StructuredHistoryEntry[] = [
+      userEntry('u1'),
+      userEntry('u2'),
+      assistantEntry(RESPONDER, 'responder reply 1'),
+      userEntry('u3'),
+      assistantEntry(RESPONDER, 'responder reply 2'),
+    ];
+
+    const { entries: rendered, counts } = applySameChannelRenderMode(entries, {
+      mode: 'summarized',
+      verbatimExchanges: 1,
+      responderPersonalityId: RESPONDER,
+      summaries: forResponder(
+        new Map([
+          ['u1', 'summary one'],
+          ['u2', 'summary two'],
+        ])
+      ),
+    });
+
+    expect(rendered[2].content).toBe('summary two');
+    expect(rendered[2].renderedAs).toBe('summary');
+    expect(counts.summarized).toBe(1);
+  });
+
+  it('a reply falls back to an earlier trigger summary when the nearer trigger has none', () => {
+    const entries: StructuredHistoryEntry[] = [
+      userEntry('u1'),
+      userEntry('u2'),
+      assistantEntry(RESPONDER, 'responder reply 1'),
+      userEntry('u3'),
+      assistantEntry(RESPONDER, 'responder reply 2'),
+    ];
+
+    const { entries: rendered, counts } = applySameChannelRenderMode(entries, {
+      mode: 'summarized',
+      verbatimExchanges: 1,
+      responderPersonalityId: RESPONDER,
+      summaries: forResponder(new Map([['u1', 'summary one']])),
+    });
+
+    expect(rendered[2].content).toBe('summary one');
+    expect(rendered[2].renderedAs).toBe('summary');
+    expect(counts.summarized).toBe(1);
+  });
+
   it('a sibling reply inside the verbatim window stays word for word although it has a summary', () => {
     const entries: StructuredHistoryEntry[] = [
       userEntry('u1'),
