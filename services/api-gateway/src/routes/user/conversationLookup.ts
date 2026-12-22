@@ -9,6 +9,7 @@ import { type Request, type Response, type RequestHandler } from 'express';
 import { StatusCodes } from 'http-status-codes';
 import { MessageRole } from '@tzurot/common-types/constants/message';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { resolveStoredTurnMode } from '@tzurot/common-types/utils/storedTurnMode';
 import { ConversationHistoryService, triggerMemoryExists } from '@tzurot/conversation-history';
 import { internalRoutes } from '@tzurot/clients';
 import { withManifestInput } from '../../utils/manifestInput.js';
@@ -46,7 +47,8 @@ export const handleLookupPersonalityFromMessage = (deps: RouteDeps): RequestHand
         return;
       }
 
-      const incognito = message.messageMetadata?.incognito ?? null;
+      const turnMode = resolveStoredTurnMode(message.messageMetadata);
+      const incognito = turnMode === null ? null : !turnMode.leavesTrace;
       let hasTriggerMemory: boolean | undefined;
       if (
         includeIncognitoEvidence === true &&

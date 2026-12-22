@@ -280,7 +280,7 @@ export const RerollCheckResponseSchema = z.object({
   personaId: z.string(),
   /** Discord id of the persona's owner: the user a reroll bills and speaks as. */
   ownerDiscordId: z.string(),
-  /** The row's stored incognito state (`messageMetadata.incognito`); sticky on a reroll. */
+  /** Whether the row's stored mode leaves no trace (`resolveStoredTurnMode`); sticky on a reroll. */
   incognito: z.boolean(),
   /** The row's stored anonymity kind; absent on legacy rows (a reroll then runs anonymous). */
   incognitoKind: incognitoKindSchema.optional(),

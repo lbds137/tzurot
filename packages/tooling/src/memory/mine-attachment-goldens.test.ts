@@ -311,6 +311,18 @@ describe('mineAttachmentGoldens (the Prisma + fs seams)', () => {
     expect(mockQueryRaw).toHaveBeenCalledTimes(2 + 1 + 4 + 2);
   });
 
+  it('filters candidates on the stored turnMode', async () => {
+    mockOwnerLookup();
+    mockQueryRaw.mockResolvedValueOnce([]);
+    await mineAttachmentGoldens({
+      env: 'dev',
+      ownerDiscordId: OWNER_DISCORD_ID,
+      personaId: 'persona-xyz',
+    });
+
+    expect(JSON.stringify(mockQueryRaw.mock.calls[2])).toContain("message_metadata->'turnMode'");
+  });
+
   it('writes goldens carrying the split fields alongside the full enriched message', async () => {
     mockOwnerLookup();
     mockQueryRaw

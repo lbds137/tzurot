@@ -9,8 +9,8 @@
  */
 
 import { MessageRole } from '@tzurot/common-types/constants/message';
-import { Prisma } from '@tzurot/common-types/services/prisma';
 import { computeHistoryCutoff } from '@tzurot/common-types/services/historyCutoff';
+import { LEAVES_TRACE_WHERE } from '@tzurot/common-types/services/storedTurnModeSql';
 import {
   type ConversationMessage,
   type CrossChannelHistoryGroup,
@@ -426,8 +426,8 @@ export class ConversationHistoryService {
       const safeLimit = Math.min(limit, 100);
       const cutoff = computeHistoryCutoff(timeFilter.maxAgeSeconds, timeFilter.contextEpoch);
 
-      // Exclude all incognito rows (`incognito: true`, regardless of
-      // `incognitoKind` — `'summon'`, `'session'`, or absent/legacy — and for
+      // Exclude every row that leaves no trace outside its own channel (see
+      // `LEAVES_TRACE_WHERE`: the `turnMode` field and the `incognito` mark, for
       // both user and assistant roles). `conversation_history.persona_id` stays
       // non-null and points to the invoker's persona so ownership-gated actions
       // (edit, reroll, view reasoning, account export/deletion) still work;
@@ -438,10 +438,7 @@ export class ConversationHistoryService {
           personalityId,
           channelId: { not: excludeChannelId },
           deletedAt: null,
-          OR: [
-            { messageMetadata: { path: ['incognito'], equals: Prisma.AnyNull } },
-            { messageMetadata: { path: ['incognito'], not: true } },
-          ],
+          ...LEAVES_TRACE_WHERE,
           ...(cutoff !== undefined ? { createdAt: { gte: cutoff } } : {}),
         },
         orderBy: conversationRecencyOrderBy,

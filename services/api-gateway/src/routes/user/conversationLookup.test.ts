@@ -475,6 +475,35 @@ describe('conversationLookup routes', () => {
       expect(vi.mocked(res.json).mock.calls[0][0]).not.toHaveProperty('triggerMemoryExists');
     });
 
+    it.each([
+      [false, true],
+      [true, false],
+    ])(
+      'reads a stored turnMode with leavesTrace %s as incognito %s, with no evidence query',
+      async (leavesTrace, incognito) => {
+        mockGetMessageByDiscordId.mockResolvedValue({
+          id: 'msg-uuid-mode',
+          role: MessageRole.Assistant,
+          content: 'Hello',
+          channelId: 'chan-1',
+          createdAt: new Date('2026-06-01T12:00:00.000Z'),
+          personalityId: 'pers-uuid-789',
+          personalityName: 'Lilith',
+          personalitySlug: 'lilith',
+          messageMetadata: { turnMode: { usesPast: true, leavesTrace, knowsYou: true } },
+        });
+        const { req, res } = createMockReqRes({
+          discordMessageId: '555555562',
+          includeIncognitoEvidence: true,
+        });
+
+        await getHandler()(req, res);
+
+        expect(mockTriggerMemoryExists).not.toHaveBeenCalled();
+        expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ incognito }));
+      }
+    );
+
     it('returns 200 with personalityId and omits triggerMemoryExists when triggerMemoryExists throws', async () => {
       const createdAt = new Date('2026-05-01T12:00:00.000Z');
       mockGetMessageByDiscordId.mockResolvedValue({
