@@ -4,20 +4,30 @@
  *
  * A triggered reply's memory keys on the trigger message id. A reply with no
  * trigger (a weigh-in) stores a memory with EMPTY `messageIds`, found by the
- * reply text. The pinned tests are in `deletedReplyMemories.test.ts`.
+ * reply text. A coalesced reply also has memories under the other messages it
+ * answered (`siblingReplyMemories.ts`). The pinned tests are in
+ * `deletedReplyMemories.test.ts`.
  */
 
-import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { findImmediateTriggerRow } from './legacyIncognitoEvidence.js';
 import {
   hasProvableStart,
+  holdsReply,
+  holdsReplyStart,
   pendingMessageIds,
   resemblesReply,
-  sameReplyText,
   storedReply,
-  stripWhitespace,
   UNTRIGGERED_MEMORY_WINDOW_MS,
 } from './replyMemoryMatch.js';
+import { planSiblingReplyMemories } from './siblingReplyMemories.js';
+import {
+  forgetUnlessLocked,
+  mergeChoices,
+  nothing,
+  type DeletedReplyRow,
+  type PlanClient,
+  type TableChoice,
+} from './tableChoice.js';
 import {
   CHUNK_PREFIX_LENGTH,
   findUntriggeredMemoryCandidates,
@@ -25,25 +35,15 @@ import {
   type UntriggeredCandidates,
 } from './untriggeredMemoryCandidates.js';
 
-/** The tables a plan reads, so it can also run on a transaction client. */
-type PlanClient = Pick<PrismaClient, 'conversationHistory' | 'memory' | 'pendingMemory'>;
-
 /** Rows read per table for one trigger; a full page may hide more, so it is treated as ambiguous. */
 const TRIGGERED_ROWS_TAKE = 50;
-
-export interface DeletedReplyRow {
-  id: string;
-  content: string;
-  channelId: string;
-  personaId: string;
-  personalityId: string;
-  createdAt: Date;
-}
 
 export interface DeletedReplyMemoryPlan {
   memoryIds: string[];
   chunkGroupIds: string[];
   pendingIds: string[];
+  /** The planned ids (rows and groups) found only for the other messages the reply answered. */
+  siblingIds?: string[];
   /**
    * Why something that might be the reply's was left: `ambiguous` outranks
    * `pinned`. `unmatched` means the reply has text and nothing of it was found
@@ -52,44 +52,12 @@ export interface DeletedReplyMemoryPlan {
   kept: 'none' | 'unmatched' | 'pinned' | 'ambiguous';
 }
 
-/** What one table gives up, and why it holds anything back. */
-interface TableChoice {
-  ids: string[];
-  groupIds: string[];
-  pinned: boolean;
-  ambiguous: boolean;
-}
-
 interface TriggeredRow {
   id: string;
   text: string;
   createdAt: Date;
   isLocked: boolean;
   chunkGroupId: string | null;
-}
-
-function nothing(held: Partial<TableChoice> = {}): TableChoice {
-  return { ids: [], groupIds: [], pinned: false, ambiguous: false, ...held };
-}
-
-/** One row the caller has established is the reply's: forgotten unless pinned. */
-function forgetUnlessLocked(rows: { id: string; isLocked: boolean }[]): TableChoice {
-  return nothing({
-    ids: rows.filter(row => !row.isLocked).map(row => row.id),
-    pinned: rows.some(row => row.isLocked),
-  });
-}
-
-/** Whether a stored exchange text holds this reply; an unparseable text holds none. */
-function holdsReply(text: string, reply: string): boolean {
-  const stored = storedReply(text);
-  return stored !== null && sameReplyText(stored, reply);
-}
-
-/** Whether a chunk holds the reply's start, ignoring whitespace. */
-function holdsReplyStart(text: string, reply: string): boolean {
-  const start = stripWhitespace(reply.slice(0, CHUNK_PREFIX_LENGTH));
-  return start !== '' && stripWhitespace(text).includes(start);
 }
 
 /** The rules for the rows that share the reply's trigger message. */
@@ -274,11 +242,22 @@ export async function planDeletedReplyMemories(
     trigger === null
       ? await chooseByReplyText(prisma, row)
       : await chooseByTrigger(prisma, row, trigger.discordMessageId);
-  const checked = await dropPinnedGroups(prisma, memory);
+  const [siblingMemory, siblingPending] = await planSiblingReplyMemories(
+    prisma,
+    row,
+    trigger?.discordMessageId ?? []
+  );
+  const checked = await dropPinnedGroups(prisma, mergeChoices(memory, siblingMemory));
+  const pendings = mergeChoices(pending, siblingPending);
+  const primaryIds = new Set([...memory.ids, ...memory.groupIds, ...pending.ids]);
+  const siblingIds = [...checked.ids, ...checked.groupIds, ...pendings.ids].filter(
+    id => !primaryIds.has(id)
+  );
   return {
     memoryIds: checked.ids,
     chunkGroupIds: checked.groupIds,
-    pendingIds: pending.ids,
-    kept: keptReason([checked, pending], row.content),
+    pendingIds: pendings.ids,
+    ...(siblingIds.length > 0 && { siblingIds }),
+    kept: keptReason([checked, pendings], row.content),
   };
 }

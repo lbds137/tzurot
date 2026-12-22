@@ -4,6 +4,7 @@
  */
 
 import { splitMemoryContent } from '@tzurot/common-types/utils/memoryContentSplit';
+import { CHUNK_PREFIX_LENGTH } from './untriggeredMemoryCandidates.js';
 
 /**
  * How long after a reply row's `createdAt` an untriggered memory of it can
@@ -53,6 +54,18 @@ export function resemblesReply(a: string, b: string): boolean {
 /** A shorter reply is too little text to be told from another exchange by its start. */
 export function hasProvableStart(reply: string): boolean {
   return stripWhitespace(reply).length >= REPLY_START_LENGTH;
+}
+
+/** Whether a stored exchange text holds this reply; an unparseable text holds none. */
+export function holdsReply(text: string, reply: string): boolean {
+  const stored = storedReply(text);
+  return stored !== null && sameReplyText(stored, reply);
+}
+
+/** Whether a chunk holds the reply's start, ignoring whitespace. */
+export function holdsReplyStart(text: string, reply: string): boolean {
+  const start = stripWhitespace(reply.slice(0, CHUNK_PREFIX_LENGTH));
+  return start !== '' && stripWhitespace(text).includes(start);
 }
 
 /** The `messageIds` a pending row's metadata carries (empty when absent or malformed). */
