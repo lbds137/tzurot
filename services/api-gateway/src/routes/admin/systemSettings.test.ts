@@ -124,6 +124,20 @@ describe('Admin System Settings Routes', () => {
       expect(res.status).toBe(200);
       expect(res.body.systemSettings).toEqual({});
     });
+
+    it.each([
+      ['missing', {}],
+      ['empty', { characterMemorySwitches: {} }],
+    ])('accepts a stored bag with the switch map %s', async (_label, extra) => {
+      mockPrisma.adminSettings.upsert.mockResolvedValue(
+        settingsRow({ zaiHeadroomPercent: 60, ...extra })
+      );
+
+      const res = await request(app).get('/system');
+
+      expect(res.status).toBe(200);
+      expect(res.body.systemSettings).toEqual({ zaiHeadroomPercent: 60, ...extra });
+    });
   });
 
   describe('PATCH /api/admin/settings/system — wire validation', () => {
@@ -148,6 +162,15 @@ describe('Admin System Settings Routes', () => {
       const res = await request(app).patch('/system').send(patchBody({}));
 
       expect(res.status).toBe(400);
+    });
+
+    it('rejects characterMemorySwitches, which no route may write', async () => {
+      const res = await request(app)
+        .patch('/system')
+        .send(patchBody({ characterMemorySwitches: {} }));
+
+      expect(res.status).toBe(400);
+      expect(mockPrisma.adminSettings.updateMany).not.toHaveBeenCalled();
     });
 
     it('rejects a missing concurrency token', async () => {

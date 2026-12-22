@@ -6,6 +6,8 @@ import {
   readSlugListSettingLenient,
   readSlugListSettingStrict,
   MalformedSettingsList,
+  readSwitchesSettingLenient,
+  readSwitchesSettingStrict,
 } from './archivePromotionSettings.js';
 
 const mockLogger = vi.hoisted(() => ({
@@ -158,4 +160,26 @@ describe('readSlugListSettingStrict', () => {
       )
     ).toThrow(MalformedSettingsList);
   });
+});
+
+describe('characterMemorySwitches readers', () => {
+  const ID = '550e8400-e29b-41d4-a716-446655440001';
+  const map = { [ID]: { condensed: 'off' } };
+
+  it('both return a valid map, and {} for an absent key', () => {
+    expect(readSwitchesSettingStrict({ characterMemorySwitches: map })).toEqual(map);
+    expect(readSwitchesSettingLenient({ characterMemorySwitches: map })).toEqual(map);
+    expect(readSwitchesSettingStrict({})).toEqual({});
+    expect(readSwitchesSettingLenient({})).toEqual({});
+  });
+
+  it.each([null, [], 'off', { 'not-a-uuid': {} }, { [ID]: { condensed: 'maybe' } }])(
+    'strict refuses and lenient falls back for %j',
+    value => {
+      expect(() => readSwitchesSettingStrict({ characterMemorySwitches: value })).toThrow(
+        MalformedSettingsList
+      );
+      expect(readSwitchesSettingLenient({ characterMemorySwitches: value })).toEqual({});
+    }
+  );
 });

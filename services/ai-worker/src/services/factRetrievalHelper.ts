@@ -9,6 +9,7 @@ import { isUuidFormat } from '@tzurot/common-types/utils/deterministicUuid';
 import { contentPreview } from '@tzurot/common-types/utils/logContentPreview';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { getSystemSetting } from '@tzurot/common-types/services/SystemSettingsService';
+import { resolveCondensedMemories } from '@tzurot/common-types/utils/characterMemorySwitches';
 import { TEXT_LIMITS } from '@tzurot/common-types/constants/discord';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import { FactRetriever } from './FactRetriever.js';
@@ -266,20 +267,20 @@ function stampOneDoc(
  * how the rest of this pipeline threads metadata through the shared doc
  * objects.
  *
- * When the personality's slug is listed in `archiveSplitRenderPersonalities`,
- * every retrieved doc is stamped. When it is NOT listed, only docs authored
+ * When condensed memories are on for the personality (`resolveCondensedMemories`),
+ * every retrieved doc is stamped. When they are off, only docs authored
  * by a DIFFERENT personality (shared-LTM cross-personality retrieval) are
  * stamped — in split mode with `foreign: true` — independent of the
- * allowlist: a foreign note must never render as the responder's own
+ * switch: a foreign note must never render as the responder's own
  * verbatim memory (MEM-ARCH-031). Absence of the field is still what the
- * split renderer reads as verbatim mode, so an own doc under an unlisted
- * slug is never touched.
+ * split renderer reads as verbatim mode, so an own doc under a switched-off
+ * personality is never touched.
  *
  * Facts are linked, and summary refreshes enqueued, for OWN docs only — a
  * foreign doc's facts and summary lifecycle belong to its authoring
  * personality, never to this one.
  */
-// @spec MEM-ARCH-010 — kill-switch read: per turn, by personality slug
+// @spec MEM-ARCH-010 — kill-switch read: per turn, explicit choice by id, else slug list
 async function stampArchiveRenderMode(
   memories: MemoryRetrievalResult['memories'],
   personalitySlug: string,
@@ -287,9 +288,17 @@ async function stampArchiveRenderMode(
   factRetriever: FactRetriever | undefined,
   archiveSummaryTrigger: ArchiveSummaryTrigger | undefined
 ): Promise<void> {
-  const listed = getSystemSetting('archiveSplitRenderPersonalities').includes(personalitySlug);
-  // @spec MEM-ARCH-031 — an unlisted personality still stamps foreign notes
-  const stampSet = listed ? memories : memories.filter(doc => isForeignDoc(doc, personalityId));
+  const condensed = resolveCondensedMemories(
+    { id: personalityId, slug: personalitySlug },
+    {
+      characterMemorySwitches: getSystemSetting('characterMemorySwitches'),
+      archiveSplitRenderPersonalities: getSystemSetting('archiveSplitRenderPersonalities'),
+    }
+  );
+  // @spec MEM-ARCH-031 — a switched-off personality still stamps foreign notes
+  const stampSet = condensed.enabled
+    ? memories
+    : memories.filter(doc => isForeignDoc(doc, personalityId));
   if (stampSet.length === 0) {
     return;
   }

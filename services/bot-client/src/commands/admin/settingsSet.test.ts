@@ -361,3 +361,37 @@ describe('coerceValue list control (via handleSettingsSet)', () => {
     expect(content).toContain('(none)');
   });
 });
+
+describe('the internal characterMemorySwitches key', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('is not offered by the setting-name autocomplete', async () => {
+    const interaction = makeAutocomplete(null);
+
+    await handleSettingNameAutocomplete(interaction, 'switches');
+
+    expect(interaction.respond).toHaveBeenCalledWith([]);
+  });
+
+  it('gets the unknown-setting reply when typed, with no gateway call', async () => {
+    const context = makeContext('characterMemorySwitches', '{}');
+
+    await handleSettingsSet(context);
+
+    expect(context.editReply).toHaveBeenCalledWith({
+      content: '❌ Unknown setting `characterMemorySwitches`. Pick one from the autocomplete list.',
+    });
+    expect(mockGetSystemSettings).not.toHaveBeenCalled();
+    expect(mockUpdateSystemSettings).not.toHaveBeenCalled();
+  });
+
+  it('offers no values', async () => {
+    const interaction = makeAutocomplete('characterMemorySwitches');
+
+    await handleSettingValueAutocomplete(interaction, '');
+
+    expect(interaction.respond).toHaveBeenCalledWith([]);
+  });
+});

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { SYSTEM_SETTINGS_KEYS } from '@tzurot/common-types/schemas/api/systemSettingsRegistry';
+import { VISIBLE_SYSTEM_SETTINGS_KEYS } from '@tzurot/common-types/schemas/api/systemSettingsRegistry';
 import {
   SYSTEM_SETTINGS_DEFINITIONS,
   SYSTEM_SETTINGS_PAGES,
@@ -8,8 +8,16 @@ import {
 import { SettingType } from './types.js';
 
 describe('SYSTEM_SETTINGS_DEFINITIONS (registry derivation)', () => {
-  it('derives one definition per registry key, in registry order', () => {
-    expect(SYSTEM_SETTINGS_DEFINITIONS.map(d => d.id)).toEqual([...SYSTEM_SETTINGS_KEYS]);
+  it('derives one definition per visible registry key, in registry order', () => {
+    expect(SYSTEM_SETTINGS_DEFINITIONS.map(d => d.id)).toEqual([...VISIBLE_SYSTEM_SETTINGS_KEYS]);
+  });
+
+  it('offers no definition or page slot for the internal switch map', () => {
+    const ids = [
+      ...SYSTEM_SETTINGS_DEFINITIONS.map(d => d.id),
+      ...SYSTEM_SETTINGS_PAGES.flatMap(p => p.settingIds),
+    ];
+    expect(ids).not.toContain('characterMemorySwitches');
   });
 
   it('every definition is plainDisplay (non-cascading bag)', () => {
@@ -103,9 +111,9 @@ describe('SYSTEM_SETTINGS_PAGES', () => {
     ]);
   });
 
-  it('places every registry key on exactly one topic page', () => {
+  it('places every visible registry key on exactly one topic page', () => {
     const allIds = SYSTEM_SETTINGS_PAGES.flatMap(p => p.settingIds);
-    expect([...allIds].sort()).toEqual([...SYSTEM_SETTINGS_KEYS].sort());
+    expect([...allIds].sort()).toEqual([...VISIBLE_SYSTEM_SETTINGS_KEYS].sort());
     expect(new Set(allIds).size).toBe(allIds.length);
   });
 
@@ -121,12 +129,14 @@ describe('SYSTEM_SETTINGS_PAGES', () => {
 });
 
 describe('isSystemSettingId (dispatch membership)', () => {
-  it('is true exactly for registry keys', () => {
+  it('is true exactly for visible registry keys', () => {
     expect(isSystemSettingId('extractionEnabled')).toBe(true);
     expect(isSystemSettingId('fallbackVisionModelFree')).toBe(true);
     // Cascade ids and unknowns are NOT system settings.
     expect(isSystemSettingId('maxMessages')).toBe(false);
     expect(isSystemSettingId('voiceResponseMode')).toBe(false);
     expect(isSystemSettingId('nonexistent')).toBe(false);
+    // An internal key is in the registry but has no dashboard surface.
+    expect(isSystemSettingId('characterMemorySwitches')).toBe(false);
   });
 });

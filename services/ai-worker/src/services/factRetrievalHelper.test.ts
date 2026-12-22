@@ -40,7 +40,11 @@ vi.mock('@tzurot/common-types/config/config', async () => {
   return { ...actual, getConfig: () => mockConfig };
 });
 
-function setFlag(value: boolean, splitRenderSlugs: string[] = []): void {
+function setFlag(
+  value: boolean,
+  splitRenderSlugs: string[] = [],
+  switches: Record<string, { condensed?: 'on' | 'off' }> = {}
+): void {
   registerSystemSettings({
     get: (key: string) => {
       if (key === 'factsInPromptEnabled') {
@@ -48,6 +52,9 @@ function setFlag(value: boolean, splitRenderSlugs: string[] = []): void {
       }
       if (key === 'archiveSplitRenderPersonalities') {
         return splitRenderSlugs;
+      }
+      if (key === 'characterMemorySwitches') {
+        return switches;
       }
       return undefined;
     },
@@ -291,6 +298,9 @@ describe('retrieveMemoriesAndFacts (Step-3 wiring)', () => {
         if (key === 'factsInPromptEnabled') {
           flagReads += 1;
           return true;
+        }
+        if (key === 'characterMemorySwitches') {
+          return {};
         }
         if (key === 'archiveSplitRenderPersonalities') {
           return [];
@@ -568,6 +578,30 @@ describe('retrieveMemoriesAndFacts — archive split-render stamping (A3)', () =
     expect(result.memories[0]?.metadata).toEqual({ id: 'mem-1' });
     expect('archiveRender' in (result.memories[0]?.metadata ?? {})).toBe(false);
   });
+  // @spec MEM-ARCH-010 — the explicit per-character choice, looked up by the responder's id
+  it.each([
+    { choice: 'on' as const, listed: [] as string[], stamped: true },
+    { choice: 'off' as const, listed: ['nova'], stamped: false },
+  ])(
+    'MEM-ARCH-010: an explicit condensed $choice for the responder id beats the slug list',
+    async ({ choice, listed, stamped }) => {
+      setFlag(true, listed, { 'personality-1': { condensed: choice } });
+      const memoryRetriever = memoryRetrieverWith([
+        { pageContent: 'm1', metadata: { id: 'mem-1' } },
+      ]);
+
+      const result = await retrieveMemoriesAndFacts({
+        memoryRetriever,
+        factRetriever: undefined,
+        personality: { id: 'personality-1', slug: 'nova' } as never,
+        searchQuery: 'q',
+        context: {} as never,
+        configOverrides: undefined,
+      });
+
+      expect(result.memories[0]?.metadata?.archiveRender !== undefined).toBe(stamped);
+    }
+  );
 
   it('splits with linkedFacts: [] when no factRetriever is wired', async () => {
     setFlag(true, ['nova']);

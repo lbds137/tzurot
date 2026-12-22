@@ -11,14 +11,12 @@
 
 import {
   SYSTEM_SETTINGS_REGISTRY,
-  SYSTEM_SETTINGS_KEYS,
+  VISIBLE_SYSTEM_SETTINGS_KEYS,
   type SystemSettingMeta,
 } from '@tzurot/common-types/schemas/api/systemSettingsRegistry';
-import type { SystemSettings } from '@tzurot/common-types/schemas/api/systemSettings';
+import type { VisibleSystemSettingKey } from '@tzurot/common-types/schemas/api/systemSettingsRegistryTypes';
 import { ENTITY_EMOJI } from '@tzurot/common-types/constants/uxVocabulary';
 import { SettingType, type SettingDefinition, type SettingsPage } from './types.js';
-
-type SystemSettingKey = keyof SystemSettings;
 
 /** The four System topic pages (admin dashboard only). */
 export type SystemPageId = 'sys-memory' | 'sys-models' | 'sys-limits' | 'sys-safety';
@@ -66,7 +64,7 @@ const SYSTEM_PAGE_OF = {
   nightlySyncHourUtc: SYS_SAFETY,
   realMessagesEnabled: SYS_SAFETY,
   headerSpoofNeutralizeEnabled: SYS_SAFETY,
-} satisfies Record<SystemSettingKey, SystemPageId>;
+} satisfies Record<VisibleSystemSettingKey, SystemPageId>;
 
 /** Page order, emoji and label for the System pages. */
 const SYSTEM_PAGE_META: { id: SystemPageId; emoji: string; label: string }[] = [
@@ -187,12 +185,15 @@ function toSettingDefinition(meta: SystemSettingMeta): SettingDefinition {
         helpText:
           'Comma-separated list of personality slugs. What an empty list means is stated in the description above — it differs per setting.',
       };
+    case 'internal':
+      // Unreachable: definitions derive from the visible keys only.
+      throw new Error(`Setting ${meta.key} is internal and has no dashboard definition`);
   }
 }
 
-/** Every system setting as a dashboard definition, in registry order. */
-export const SYSTEM_SETTINGS_DEFINITIONS: SettingDefinition[] = SYSTEM_SETTINGS_KEYS.map(key =>
-  toSettingDefinition(SYSTEM_SETTINGS_REGISTRY[key])
+/** Every visible system setting as a dashboard definition, in registry order. */
+export const SYSTEM_SETTINGS_DEFINITIONS: SettingDefinition[] = VISIBLE_SYSTEM_SETTINGS_KEYS.map(
+  key => toSettingDefinition(SYSTEM_SETTINGS_REGISTRY[key])
 );
 
 /**
@@ -205,12 +206,12 @@ export const SYSTEM_SETTINGS_PAGES: SettingsPage[] = SYSTEM_PAGE_META.map(page =
   label: page.label,
   emoji: page.emoji,
   section: 'Running the bot',
-  settingIds: (Object.keys(SYSTEM_PAGE_OF) as SystemSettingKey[]).filter(
+  settingIds: (Object.keys(SYSTEM_PAGE_OF) as VisibleSystemSettingKey[]).filter(
     key => SYSTEM_PAGE_OF[key] === page.id
   ),
 }));
 
-/** Registry-membership dispatch: is this settingId a system setting? */
-export function isSystemSettingId(settingId: string): boolean {
-  return settingId in SYSTEM_SETTINGS_REGISTRY;
+/** Dispatch membership: is this settingId a visible system setting? Internal keys are not. */
+export function isSystemSettingId(settingId: string): settingId is VisibleSystemSettingKey {
+  return (VISIBLE_SYSTEM_SETTINGS_KEYS as readonly string[]).includes(settingId);
 }

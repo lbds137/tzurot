@@ -12,7 +12,7 @@
 import type { AutocompleteInteraction } from 'discord.js';
 import type { SystemSettings } from '@tzurot/common-types/schemas/api/systemSettings';
 import {
-  SYSTEM_SETTINGS_KEYS,
+  VISIBLE_SYSTEM_SETTINGS_KEYS,
   SYSTEM_SETTINGS_REGISTRY,
   type SystemSettingMeta,
 } from '@tzurot/common-types/schemas/api/systemSettingsRegistry';
@@ -26,6 +26,7 @@ import {
   formatModelChoice,
 } from '../../utils/modelAutocomplete.js';
 import { parseSlugList } from '../../utils/dashboard/settings/parseSlugList.js';
+import { isSystemSettingId } from '../../utils/dashboard/settings/systemSettingsConfig.js';
 import type { DeferredCommandContext } from '../../utils/commandContext/types.js';
 
 const logger = createLogger('AdminSettingsSet');
@@ -77,6 +78,8 @@ function coerceValue(meta: SystemSettingMeta, raw: string): CoercionResult {
         ok: true,
         value: parseSlugList(raw) as SystemSettings[keyof SystemSettings],
       };
+    case 'internal':
+      return { ok: false, error: `\`${meta.key}\` cannot be set here` };
   }
 }
 
@@ -103,10 +106,7 @@ export async function handleSettingsSet(context: DeferredCommandContext): Promis
   const settingKey = context.interaction.options.getString('setting', true);
   const rawValue = context.interaction.options.getString('value', true);
 
-  const meta =
-    settingKey in SYSTEM_SETTINGS_REGISTRY
-      ? SYSTEM_SETTINGS_REGISTRY[settingKey as keyof SystemSettings]
-      : undefined;
+  const meta = isSystemSettingId(settingKey) ? SYSTEM_SETTINGS_REGISTRY[settingKey] : undefined;
   if (meta === undefined) {
     await context.editReply({
       content: `❌ Unknown setting \`${settingKey}\`. Pick one from the autocomplete list.`,
@@ -160,13 +160,13 @@ export async function handleSettingsSet(context: DeferredCommandContext): Promis
   await context.editReply({ content: lines.join('\n') });
 }
 
-/** Autocomplete for the `setting` option: registry keys filtered by query. */
+/** Autocomplete for the `setting` option: visible registry keys filtered by query. */
 export async function handleSettingNameAutocomplete(
   interaction: AutocompleteInteraction,
   query: string
 ): Promise<void> {
   const lowered = query.toLowerCase();
-  const choices = SYSTEM_SETTINGS_KEYS.filter(key => {
+  const choices = VISIBLE_SYSTEM_SETTINGS_KEYS.filter(key => {
     const meta = SYSTEM_SETTINGS_REGISTRY[key];
     return key.toLowerCase().includes(lowered) || meta.label.toLowerCase().includes(lowered);
   })
@@ -186,8 +186,8 @@ export async function handleSettingValueAutocomplete(
 ): Promise<void> {
   const settingKey = interaction.options.getString('setting');
   const meta =
-    settingKey !== null && settingKey in SYSTEM_SETTINGS_REGISTRY
-      ? SYSTEM_SETTINGS_REGISTRY[settingKey as keyof SystemSettings]
+    settingKey !== null && isSystemSettingId(settingKey)
+      ? SYSTEM_SETTINGS_REGISTRY[settingKey]
       : undefined;
   if (meta === undefined) {
     await interaction.respond([]);

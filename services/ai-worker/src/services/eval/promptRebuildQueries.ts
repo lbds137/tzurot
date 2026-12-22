@@ -9,6 +9,7 @@
 
 import { Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { getSystemSetting } from '@tzurot/common-types/services/SystemSettingsService';
+import type { SystemSettings } from '@tzurot/common-types/schemas/api/systemSettings';
 import { leavesTraceSql } from '@tzurot/common-types/services/storedTurnModeSql';
 import { resolveStoredTurnMode } from '@tzurot/common-types/utils/storedTurnMode';
 import { LocalEmbeddingService } from '@tzurot/embeddings';
@@ -33,6 +34,7 @@ export interface RebuildSystemSettings {
   rosterBlurbEnabled: boolean;
   recentDaysDigestEnabled: boolean;
   recentDaysDigestPersonalities: readonly string[];
+  characterMemorySwitches: SystemSettings['characterMemorySwitches'];
 }
 
 export interface OwnerContext {
@@ -334,6 +336,7 @@ export async function createPrismaRebuildQueryDeps(
       rosterBlurbEnabled: getSystemSetting('rosterBlurbEnabled') === true,
       recentDaysDigestEnabled: getSystemSetting('recentDaysDigestEnabled') === true,
       recentDaysDigestPersonalities: getSystemSetting('recentDaysDigestPersonalities'),
+      characterMemorySwitches: getSystemSetting('characterMemorySwitches'),
     }),
     resolveOwner: ownerDiscordId => resolveOwnerFromDb(prisma, ownerDiscordId),
     fetchHistoryCandidates: params => fetchHistoryCandidatesFromDb(prisma, params),
