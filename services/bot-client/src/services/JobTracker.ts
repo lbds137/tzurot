@@ -112,7 +112,7 @@ const TAKING_LONGER_NOTIFY_MS = 5 * 60 * 1000; // 5 minutes
 const TYPING_INDICATOR_INTERVAL_MS = 8000;
 
 // How much slot lifetime past TYPING_INDICATOR_TIMEOUT_MS a job gets before
-// being force-released if no result has arrived. Generous by design:
+// the orphan sweep acts on it if no result has arrived. Generous by design:
 // legitimate late results should still land, but a genuine orphan (worker
 // crashed, Redis partition never recovered, BullMQ lost the job) shouldn't
 // sit in memory forever. This is a term of the ceiling below, not a flat
@@ -122,9 +122,13 @@ const TYPING_INDICATOR_INTERVAL_MS = 8000;
 const ORPHAN_SWEEP_GRACE_MS = 30 * 60 * 1000;
 
 /**
- * The longest a job can occupy a tracker slot: the typing-indicator cutoff
- * plus the orphan-sweep grace period. Past this age the sweep releases the
- * slot regardless of whether a result ever arrived.
+ * The age at which the orphan sweep acts on a job with no result: the
+ * typing-indicator cutoff plus the orphan-sweep grace period. The sweep
+ * releases the slot then, except for a message or slash job handed to the
+ * orphan handler: that slot stays until the handler's result is delivered, or
+ * the handler rejects, so it can outlive this age (pinned by the
+ * resolves-without-completing case in JobTracker.test.ts and the buffered case
+ * in OrphanedJobNotifier.test.ts).
  *
  * Exported because the persisted mirror of a tracker slot must expire on the
  * same schedule — see `SINGLE_JOB_CONTEXT_TTL_SEC`. Deriving that TTL from
@@ -166,6 +170,11 @@ interface TrackedJob {
   typingInterval: NodeJS.Timeout;
   startTime: number;
   context: PendingJobContext;
+  /**
+   * Set for coordinator-owned slots: the sweep releases them without the orphan
+   * handler (pinned in JobTracker.test.ts).
+   */
+  sweepSilently?: boolean;
   /** Sent notification message, captured so completeJob can delete it on cleanup. */
   takingLongerMessage?: Message;
   /** Prevents re-sending the notification on every typing-interval tick. */
@@ -173,7 +182,7 @@ interface TrackedJob {
   /**
    * Grace-period sweep timer scheduled when the typing cutoff fires. If the
    * real result arrives first, completeJob clears this. If it never arrives,
-   * the sweep releases the tracker slot so activeJobs doesn't leak.
+   * the sweep releases the slot or hands it to the orphan handler.
    */
   orphanSweep?: NodeJS.Timeout;
 }
@@ -183,6 +192,7 @@ export class JobTracker {
   private orderingService?: ResponseOrderingService;
   private recorder?: TrackedJobRecorder;
   private onRerollOrphaned?: (context: RerollJobContext) => void;
+  private onJobOrphaned?: (jobId: string) => Promise<void>;
 
   /**
    * Create a new JobTracker
@@ -201,6 +211,16 @@ export class JobTracker {
     this.orderingService = orderingService;
     this.recorder = recorder;
     this.onRerollOrphaned = onRerollOrphaned;
+  }
+
+  /**
+   * Set the handler for a message or slash job the orphan sweep finds with no
+   * result. Late-bound: the handler needs collaborators that are built after
+   * the tracker. The slot is still tracked when the handler is called (pinned
+   * in JobTracker.test.ts).
+   */
+  setOrphanHandler(handler: (jobId: string) => Promise<void>): void {
+    this.onJobOrphaned = handler;
   }
 
   /**
@@ -224,6 +244,11 @@ export class JobTracker {
    * re-adopting it after a restart. Without it a recovered job would get a
    * fresh typing-indicator window and orphan-sweep budget on every deploy,
    * so a wedged job could hold a tracker slot indefinitely across restarts.
+   *
+   * Pass `options.sweepSilently` when another component already tells the user
+   * about a lost reply (MultiTagCoordinator's safety timeout; that it does is
+   * not verified here), so the orphan sweep releases the slot without calling
+   * the orphan handler (pinned in JobTracker.test.ts).
    */
   trackJob(
     jobId: string,
@@ -232,6 +257,7 @@ export class JobTracker {
       skipOrderingRegistration?: boolean;
       skipRecoveryPersistence?: boolean;
       startTime?: number;
+      sweepSilently?: boolean;
     } = {}
   ): void {
     const channel = context.channel;
@@ -239,7 +265,7 @@ export class JobTracker {
     // preserves its typing indicator, durable recovery mirror, and ordering
     // ownership instead of orphaning the first caller's slot.
     if (this.activeJobs.has(jobId)) {
-      logger.error(
+      logger.warn(
         { jobId, channelId: channel.id },
         'Job already tracked — keeping existing tracker entry'
       );
@@ -335,6 +361,7 @@ export class JobTracker {
       // `TrackedJob.startTime` share one source of truth.
       startTime,
       context,
+      sweepSilently: options.sweepSilently,
     });
 
     // Register with ordering service to ensure responses are delivered in message order.
@@ -460,11 +487,11 @@ export class JobTracker {
   }
 
   /**
-   * Schedule the sweep that force-completes the job if the result never
-   * arrives, at `startTime + TRACKED_JOB_MAX_LIFETIME_MS`. Called when the
-   * typing indicator cutoff fires. The sweep checks `activeJobs.has(jobId)`
-   * at fire time — if the real result landed first, the entry is already
-   * gone and the sweep is a no-op.
+   * Schedule the sweep that acts on the job if the result never arrives, at
+   * `startTime + TRACKED_JOB_MAX_LIFETIME_MS`. Called when the typing
+   * indicator cutoff fires. The sweep checks `activeJobs.has(jobId)` at fire
+   * time — if the real result landed first, the entry is already gone and the
+   * sweep is a no-op.
    */
   private scheduleOrphanSweep(jobId: string): void {
     const tracked = this.activeJobs.get(jobId);
@@ -480,13 +507,13 @@ export class JobTracker {
     }
     const { startTime } = tracked;
     // Derive the delay from the job's ORIGINAL clock rather than waiting a
-    // flat grace period from here, so total slot lifetime stays bounded by
-    // TRACKED_JOB_MAX_LIFETIME_MS no matter WHEN the sweep is armed. A
+    // flat grace period from here, so the sweep fires at
+    // TRACKED_JOB_MAX_LIFETIME_MS no matter WHEN it is armed. A
     // freshly-submitted job reaches this line ~TYPING_INDICATOR_TIMEOUT_MS
     // after startTime, so the two forms agree; a job re-adopted after a
     // restart is already past the typing cutoff and takes the cutoff branch
     // on its first interval tick, where a flat grace period would restart
-    // the clock and let the slot outlive the ceiling. Floored at 0 so an
+    // the clock and fire the sweep late. Floored at 0 so an
     // already-past-ceiling job sweeps on the next timer turn instead of
     // being handed a negative delay. Same shape as
     // MultiTagRecovery.armSafetyTimer, which preserves a group's original
@@ -495,20 +522,58 @@ export class JobTracker {
     const sweepDelayMs = Math.max(0, startTime + TRACKED_JOB_MAX_LIFETIME_MS - Date.now());
     tracked.orphanSweep = setTimeout(() => {
       if (this.activeJobs.has(jobId)) {
-        logger.warn(
-          { jobId, ageMs: Date.now() - startTime },
-          'Orphan sweep — job never completed past grace period, releasing tracker'
-        );
-        const { context } = tracked;
-        this.completeJob(jobId);
-        if (context.kind === 'reroll') {
-          try {
-            this.onRerollOrphaned?.(context);
-          } catch (err) {
-            logger.warn({ err, jobId }, 'Reroll orphan handler failed');
-          }
-        }
+        this.sweepOrphan(tracked);
       }
     }, sweepDelayMs);
+  }
+
+  /** Act on a job that reached the sweep with no result. */
+  private sweepOrphan(tracked: TrackedJob): void {
+    const { jobId, context, startTime } = tracked;
+    const handler = this.onJobOrphaned;
+    if (handler !== undefined && context.kind !== 'reroll' && tracked.sweepSilently !== true) {
+      logger.warn(
+        { jobId, ageMs: Date.now() - startTime },
+        'Orphan sweep — job never completed past grace period, handing to orphan handler'
+      );
+      this.runOrphanHandler(handler, tracked);
+      return;
+    }
+
+    logger.warn(
+      { jobId, ageMs: Date.now() - startTime },
+      'Orphan sweep — job never completed past grace period, releasing tracker'
+    );
+    this.completeJob(jobId);
+    if (context.kind === 'reroll') {
+      try {
+        this.onRerollOrphaned?.(context);
+      } catch (err) {
+        logger.warn({ err, jobId }, 'Reroll orphan handler failed');
+      }
+    }
+  }
+
+  /**
+   * Call the orphan handler, leaving the slot tracked. It is released here only
+   * if the handler fails and this same entry is still tracked. A handler that
+   * resolves may have left its result buffered in the ordering service, so
+   * nothing is released then. The sweep timer does not await this, so both a
+   * synchronous throw and a rejection are caught (both pinned in
+   * JobTracker.test.ts).
+   */
+  private runOrphanHandler(handler: (jobId: string) => Promise<void>, tracked: TrackedJob): void {
+    const { jobId } = tracked;
+    const releaseOnFailure = (err: unknown): void => {
+      logger.warn({ err, jobId, channelId: tracked.channelId }, 'Orphan handler failed');
+      if (this.activeJobs.get(jobId) === tracked) {
+        this.completeJob(jobId);
+      }
+    };
+    try {
+      handler(jobId).catch(releaseOnFailure);
+    } catch (err) {
+      releaseOnFailure(err);
+    }
   }
 }

@@ -34,7 +34,8 @@ export interface LateResultRecoveryDeps {
 }
 
 /**
- * Late-result recovery for multi-tag slots that were synthetic-timed-out.
+ * Late-result recovery for jobs whose user already got a synthetic timeout: multi-tag
+ * slots, and message or slash jobs the orphan sweep handed to OrphanedJobNotifier.
  * Returns null if this jobId had no recovery marker (a genuinely unknown job
  * that the caller drops). On a marker hit it returns the disposition and
  * always clears the marker (a `finally`), so it doesn't linger.

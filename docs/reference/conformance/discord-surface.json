@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3227,
-    "sites": 7435
+    "entries": 3229,
+    "sites": 7440
   },
   "entries": [
     {
@@ -7677,6 +7677,18 @@
       "file": "services/bot-client/src/services/NightlyDbSyncScheduler.ts",
       "symbol": "setTitle",
       "count": 2
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/OrphanedJobNotifier.ts",
+      "symbol": "author",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/OrphanedJobNotifier.ts",
+      "symbol": "id",
+      "count": 4
     },
     {
       "category": "client-methods",
