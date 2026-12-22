@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - tzurot
 created_date: '2026-12-14T06:17:33Z'
-updated_date: '2026-12-22T12:39:28Z'
+updated_date: '2026-12-22T19:37:00Z'
 labels:
   - area:bot-client
   - size:M
@@ -48,4 +48,6 @@ Slice 2 (plain names and per-choice explanations) merged as PR #3019 on 2026-12-
 Slice 3 (home page plus 8 topic pages) merged as PR #3020, commit b4c0494b8, on dev since 2026-12-22 12:14 UTC. Nobody has looked at the screens in Discord yet; that look is with the owner. Next: slice 4, the per-character switch, ordered with TASK-1849.
 
 Lila ruled 2026-12-22 (ask tool): the recent-days recap is on for every character by default, with a per-character off switch. Built with slice 4 (character switch); goes live for everyone only after the voice test (TASK-1848) shows the recap is not harming how characters sound. The approved mock-up line for condensed memories plus recap becomes two controls. Order: TASK-1849 ships before slice 4.
+
+Slice 4 semantics confirmed by the owner 2026-12-22: owner-only switches; condensed memories Automatic / Always on / Always off, Always on takes effect at once (a memory without a summary shows the user message plus up to 700 characters of the reply and queues the missing summary); recent-days recap Use the default / On / Off per character, default off until TASK-1848. Build in three parts: resolver and storage with no visible change, then the switches, then the recap default.
 <!-- SECTION:NOTES:END -->
