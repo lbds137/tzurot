@@ -172,6 +172,14 @@ describe('SettingsModalFactory', () => {
         const result = parseNumericInput('  auto  ', 1, 100);
         expect(result).toEqual({ type: 'auto' });
       });
+
+      it.each(['default', 'DEFAULT', '  Default  '])(
+        'treats %j the same as "auto" (inherit, null)',
+        input => {
+          expect(parseNumericInput(input, 1, 100)).toEqual({ type: 'auto' });
+          expect(parseNumericInput(input, 1, 100)).toEqual(parseNumericInput('auto', 1, 100));
+        }
+      );
     });
 
     describe('valid numbers', () => {
@@ -267,6 +275,14 @@ describe('SettingsModalFactory', () => {
         const result = parseDurationInput('   ');
         expect(result).toEqual({ type: 'auto' });
       });
+
+      it.each(['default', 'DEFAULT', '  Default  '])(
+        'treats %j the same as "auto" (inherit, null)',
+        input => {
+          expect(parseDurationInput(input)).toEqual({ type: 'auto' });
+          expect(parseDurationInput(input)).toEqual(parseDurationInput('auto'));
+        }
+      );
     });
 
     describe('off/disabled values', () => {

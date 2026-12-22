@@ -297,15 +297,15 @@ describe('User Default Settings Dashboard', () => {
       expect(embedJson.fields).toHaveLength(9);
       expect(embedJson.fields.map((f: { name: string }) => f.name)).toEqual(
         expect.arrayContaining([
-          expect.stringContaining('Cross-Channel History'),
-          expect.stringContaining('Cross-Channel Content'),
-          expect.stringContaining('Cross-Channel Max Messages'),
-          expect.stringContaining('This-Channel Content'),
-          expect.stringContaining('Verbatim Exchanges'),
-          expect.stringContaining('Share Memories'),
-          expect.stringContaining('Share Chat History'),
-          expect.stringContaining('Memory Relevance'),
-          expect.stringContaining('Memory Limit'),
+          expect.stringContaining('Read other channels'),
+          expect.stringContaining('Replies from other channels'),
+          expect.stringContaining('Messages from other channels'),
+          expect.stringContaining('Older replies in this channel'),
+          expect.stringContaining('Keep word for word'),
+          expect.stringContaining('Share memories between characters'),
+          expect.stringContaining("See each other's chat"),
+          expect.stringContaining('How closely a memory must match'),
+          expect.stringContaining('Memories per reply'),
         ])
       );
       expect(embedJson.footer.text).toContain('Page 1/3 · Memory');
@@ -407,7 +407,7 @@ describe('User Default Settings Dashboard', () => {
       const page1Call = await jumpTo('memory');
       const embedJson = page1Call.embeds[0].toJSON();
       const memoryLimitField = embedJson.fields.find((f: { name: string }) =>
-        f.name.includes('Memory Limit')
+        f.name.includes('Memories per reply')
       );
       expect(memoryLimitField).toBeDefined();
       expect(memoryLimitField.value).toContain('30');

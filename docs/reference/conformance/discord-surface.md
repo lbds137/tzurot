@@ -111,7 +111,6 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/admin/servers.ts | values | 1 |
 | services/bot-client/src/commands/admin/settings.ts | client | 1 |
 | services/bot-client/src/commands/admin/settings.ts | customId | 3 |
-| services/bot-client/src/commands/admin/settings.ts | escapeMarkdown | 1 |
 | services/bot-client/src/commands/admin/settings.ts | id | 2 |
 | services/bot-client/src/commands/admin/settings.ts | replied | 1 |
 | services/bot-client/src/commands/admin/settings.ts | user | 2 |
@@ -1751,7 +1750,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/dashboard/sessionHelpers.ts | message | 1 |
 | services/bot-client/src/utils/dashboard/sessionHelpers.ts | user | 2 |
 | services/bot-client/src/utils/dashboard/settings/SettingsDashboardBuilder.ts | addComponents | 1 |
-| services/bot-client/src/utils/dashboard/settings/SettingsDashboardBuilder.ts | addFields | 5 |
+| services/bot-client/src/utils/dashboard/settings/SettingsDashboardBuilder.ts | addFields | 6 |
 | services/bot-client/src/utils/dashboard/settings/SettingsDashboardBuilder.ts | addOptions | 1 |
 | services/bot-client/src/utils/dashboard/settings/SettingsDashboardBuilder.ts | escapeMarkdown | 1 |
 | services/bot-client/src/utils/dashboard/settings/SettingsDashboardBuilder.ts | setColor | 2 |
@@ -2936,10 +2935,10 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/dashboard/DashboardBuilder.ts | text | 1 |
 | services/bot-client/src/utils/dashboard/DashboardBuilder.ts | value | 1 |
 | services/bot-client/src/utils/dashboard/settings/SettingsDashboardBuilder.ts | EmbedBuilder | 2 |
-| services/bot-client/src/utils/dashboard/settings/SettingsDashboardBuilder.ts | inline | 5 |
-| services/bot-client/src/utils/dashboard/settings/SettingsDashboardBuilder.ts | name | 5 |
+| services/bot-client/src/utils/dashboard/settings/SettingsDashboardBuilder.ts | inline | 6 |
+| services/bot-client/src/utils/dashboard/settings/SettingsDashboardBuilder.ts | name | 6 |
 | services/bot-client/src/utils/dashboard/settings/SettingsDashboardBuilder.ts | text | 2 |
-| services/bot-client/src/utils/dashboard/settings/SettingsDashboardBuilder.ts | value | 5 |
+| services/bot-client/src/utils/dashboard/settings/SettingsDashboardBuilder.ts | value | 6 |
 | services/bot-client/src/utils/dashboard/settings/settingsIndexView.ts | EmbedBuilder | 1 |
 | services/bot-client/src/utils/dashboard/truncationGate/embeds.ts | EmbedBuilder | 2 |
 | services/bot-client/src/utils/dashboard/truncationGate/embeds.ts | text | 1 |
@@ -3234,7 +3233,6 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/admin/presence.ts | activities | 2 |
 | services/bot-client/src/commands/admin/presence.ts | type | 1 |
 | services/bot-client/src/commands/admin/servers.ts | size | 1 |
-| services/bot-client/src/commands/admin/settings.ts | maskedLink | 1 |
 | services/bot-client/src/commands/history/index.ts | ephemeral | 1 |
 | services/bot-client/src/commands/history/purge.ts | maskedLink | 1 |
 | services/bot-client/src/commands/memory/batchDelete.ts | componentType | 1 |
@@ -3307,4 +3305,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3237 entries across 7452 sites.
+Total: 3235 entries across 7454 sites.

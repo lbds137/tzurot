@@ -4,7 +4,7 @@
  * Coordinates all settings dashboard interactions:
  * - Select menus: Navigate to setting drill-down, or jump from the index to a page
  * - Buttons: Set values (tri-state), open modals, navigate (pages, index), or
- *   reset a page / the whole dashboard to Auto (settingsResetFlow)
+ *   reset a page / the whole dashboard to the default (settingsResetFlow)
  * - Modals: Parse and apply values
  *
  * This is the main entry point for command handlers.

@@ -76,7 +76,7 @@ export function buildSettingEditModal(
     .setCustomId('value')
     .setLabel(setting.label)
     .setStyle(TextInputStyle.Short)
-    .setRequired(false); // Allow empty to reset to auto
+    .setRequired(false); // Allow empty to reset to the default
 
   // Set placeholder with examples
   if (setting.placeholder !== undefined) {
@@ -134,8 +134,8 @@ export function parseNumericInput(
 ): { type: 'auto' } | { type: 'value'; value: number } | { type: 'error'; message: string } {
   const trimmed = input.trim().toLowerCase();
 
-  // Empty or "auto" means inherit
-  if (trimmed === '' || trimmed === 'auto') {
+  // Empty, "default", or the legacy "auto" means inherit
+  if (trimmed === '' || trimmed === 'default' || trimmed === 'auto') {
     return { type: 'auto' };
   }
 
@@ -177,9 +177,10 @@ export function parseDurationInput(
   | { type: 'error'; message: string } {
   const trimmed = input.trim().toLowerCase();
 
-  // Empty or "auto" means inherit from parent - check this BEFORE Duration.parse
-  // because Duration treats empty as disabled, but we need it to mean "inherit"
-  if (trimmed === '' || trimmed === 'auto') {
+  // Empty, "default", or the legacy "auto" means inherit from parent - check this
+  // BEFORE Duration.parse because Duration treats empty as disabled, but we need
+  // it to mean "inherit"
+  if (trimmed === '' || trimmed === 'default' || trimmed === 'auto') {
     return { type: 'auto' };
   }
 

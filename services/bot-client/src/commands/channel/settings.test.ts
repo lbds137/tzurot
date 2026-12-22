@@ -429,20 +429,20 @@ describe('Channel Settings Dashboard', () => {
       expect(fieldNames).toHaveLength(14);
       expect(fieldNames).toEqual(
         expect.arrayContaining([
-          expect.stringContaining('Max Messages'),
-          expect.stringContaining('Max Age'),
-          expect.stringContaining('Max Images'),
-          expect.stringContaining('Cross-Channel History'),
-          expect.stringContaining('Cross-Channel Content'),
-          expect.stringContaining('Cross-Channel Max Messages'),
-          expect.stringContaining('This-Channel Content'),
-          expect.stringContaining('Verbatim Exchanges'),
-          expect.stringContaining('Share Memories'),
-          expect.stringContaining('Share Chat History'),
-          expect.stringContaining('Memory Relevance'),
-          expect.stringContaining('Memory Limit'),
-          expect.stringContaining('Footer Style'),
-          expect.stringContaining('Voice Response Mode'),
+          expect.stringContaining('Recent messages to read'),
+          expect.stringContaining('Oldest message to read'),
+          expect.stringContaining('Images to look at'),
+          expect.stringContaining('Read other channels'),
+          expect.stringContaining('Replies from other channels'),
+          expect.stringContaining('Messages from other channels'),
+          expect.stringContaining('Older replies in this channel'),
+          expect.stringContaining('Keep word for word'),
+          expect.stringContaining('Share memories between characters'),
+          expect.stringContaining("See each other's chat"),
+          expect.stringContaining('How closely a memory must match'),
+          expect.stringContaining('Memories per reply'),
+          expect.stringContaining('Line under each reply'),
+          expect.stringContaining('Spoken replies'),
         ])
       );
     });
@@ -536,12 +536,12 @@ describe('Channel Settings Dashboard', () => {
       // own override removed — the admin tier it overrode.
       expect(maxMessages.parentValue).toBe(75);
 
-      // Max Messages lives on page 2 (Context & Display); jump to it and match
-      // its exact name — a substring match would also hit Cross-Channel Max Messages.
+      // Recent messages to read lives on page 2 (Context & Display); jump to it and match
+      // its exact name — a substring match would also hit Messages from other channels.
       const embedJson = (await jumpTo('context-display')).embeds[0].toJSON();
 
       const maxMsgField = embedJson.fields.find(
-        (f: { name: string }) => f.name === '💬 Max Messages'
+        (f: { name: string }) => f.name === '💬 Recent messages to read'
       );
       expect(maxMsgField).toBeDefined();
       expect(maxMsgField.value).toContain('25');
@@ -551,7 +551,7 @@ describe('Channel Settings Dashboard', () => {
       // channel-scoped resolve changes which tiers feed the value, not how an
       // un-overridden field renders.
       const maxImgField = embedJson.fields.find((f: { name: string }) =>
-        f.name.includes('Max Images')
+        f.name.includes('Images to look at')
       );
       expect(maxImgField).toBeDefined();
       expect(maxImgField.value).toContain('Built-in default.');
@@ -654,7 +654,7 @@ describe('Channel Settings Dashboard', () => {
         'channel-settings::select::channel-123',
         { values: ['maxMessages'] }
       );
-      expect(drilled.embeds[0].toJSON().title).toContain('Max Messages');
+      expect(drilled.embeds[0].toJSON().title).toContain('Recent messages to read');
 
       const backRender = await driveInteraction(
         handleChannelSettingsButton,
@@ -732,11 +732,11 @@ describe('Channel Settings Dashboard', () => {
 
       expect(channelCrossChannel?.disableOnly).toBe(true);
       expect(channelCrossChannel?.helpText).toContain(
-        'Only individual users can enable this setting; at this tier you can only disable it or leave it on Auto.'
+        'Only each person can turn this on for themselves. Here you can turn it off or use the default.'
       );
       expect(channelShareLtm?.disableOnly).toBe(true);
       expect(channelShareLtm?.helpText).toContain(
-        'Only individual users can enable this setting; at this tier you can only disable it or leave it on Auto.'
+        'Only each person can turn this on for themselves. Here you can turn it off or use the default.'
       );
       expect(channelShareHistory?.disableOnly).toBeUndefined();
     });
@@ -1056,7 +1056,7 @@ describe('Channel Settings Dashboard', () => {
         expect(stub.updateChannelConfigOverrides).not.toHaveBeenCalled();
         expect(interaction.followUp).toHaveBeenCalledWith({
           content:
-            'Only individual users can enable this setting — at this tier you can only disable it or leave it on Auto.',
+            'Only each person can turn this on for themselves. Here you can turn it off or use the default.',
           flags: MessageFlags.Ephemeral,
         });
       }

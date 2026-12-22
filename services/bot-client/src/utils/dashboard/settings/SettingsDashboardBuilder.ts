@@ -15,7 +15,7 @@ import {
 } from 'discord.js';
 import { Duration } from '@tzurot/common-types/utils/Duration';
 import { truncateForDescription } from '../../browse/truncation.js';
-import { describeWhoDecided } from './settingSourceText.js';
+import { describeWhoDecided, safeBotName } from './settingSourceText.js';
 import {
   type SettingsDashboardConfig,
   type SettingsDashboardSession,
@@ -88,7 +88,7 @@ function formatSettingValue(
     }
     case SettingType.NUMERIC: {
       const numericValue = effectiveValue as number | null;
-      display = numericValue === null ? (setting.nullDisplay ?? 'Auto') : String(numericValue);
+      display = numericValue === null ? (setting.nullDisplay ?? 'Not set') : String(numericValue);
       break;
     }
     case SettingType.DURATION: {
@@ -156,7 +156,7 @@ export function resolveBaseTitle(
   botName: string | undefined
 ): string {
   if (config.level === 'global' && botName !== undefined && botName.length > 0) {
-    return `${botName} settings`;
+    return `${safeBotName(botName, config.titlePrefix)} settings`;
   }
   return `${config.titlePrefix} Settings`;
 }
@@ -246,7 +246,7 @@ export function buildOverviewEmbed(
 }
 
 /**
- * Format a value for the drill-down's "Parent Value" field, per setting type.
+ * Format a value for the drill-down's "If you use the default" field, per setting type.
  * The caller passes the PARENT value — what this tier's field would resolve
  * to with this tier's own override removed — not the effective value; the two
  * differ whenever this tier's override is the one currently winning.
@@ -265,19 +265,30 @@ function formatInheritedDisplay(setting: SettingDefinition, parentValue: unknown
     }
     case SettingType.LIST:
       // Unreachable for the current plain-mode list setting (LIST settings
-      // are plainDisplay: true, so buildSettingEmbed never renders Parent
-      // Value for them) — present so a future cascading list setting renders
+      // are plainDisplay: true, so buildSettingEmbed never renders the
+      // "If you use the default" field for them) — present so a future cascading list setting renders
       // correctly instead of falling through to String([...]).
       return formatListValue(parentValue);
     case SettingType.NUMERIC: {
       const numericParentValue = parentValue as number | null;
       return numericParentValue === null
-        ? (setting.nullDisplay ?? 'Auto')
+        ? (setting.nullDisplay ?? 'Not set')
         : String(numericParentValue);
     }
     default:
       return String(parentValue);
   }
+}
+
+/**
+ * One `<emoji> **<label>**: <description>` line per enum choice that carries a
+ * description, joined for the drill-down field. Null when no choice has one.
+ */
+function buildChoiceLines(setting: SettingDefinition): string | null {
+  const lines = (setting.choices ?? [])
+    .filter(choice => choice.description !== undefined)
+    .map(choice => `${choice.emoji} **${choice.label}**: ${choice.description}`);
+  return lines.length === 0 ? null : lines.join('\n');
 }
 
 /**
@@ -316,7 +327,7 @@ export function buildSettingEmbed(
 
   // Show inherited value if this level has an override (cascade mode only —
   // the plain adapter's hasLocalOverride shape would render a nonsense
-  // "Parent Value: <same value>" for a non-cascading bag)
+  // "If you use the default: <same value>" for a non-cascading bag)
   if (
     !isPlainSetting(config, setting) &&
     value !== undefined &&
@@ -324,9 +335,20 @@ export function buildSettingEmbed(
     value.source !== 'hardcoded'
   ) {
     embed.addFields({
-      name: 'Parent Value',
+      name: 'If you use the default',
       value: formatInheritedDisplay(setting, value.parentValue),
       inline: true,
+    });
+  }
+
+  // One line per choice that has a description, so the reader learns what each
+  // option does before picking it
+  const choiceLines = buildChoiceLines(setting);
+  if (choiceLines !== null) {
+    embed.addFields({
+      name: 'What each choice does',
+      value: choiceLines,
+      inline: false,
     });
   }
 
@@ -410,7 +432,7 @@ export function buildOverviewMessage(
     components.push(buildPaginationRow(config, session));
   }
   // Reset page, below the pagination row (null on a flat config and on a page
-  // with a setting that has no Auto). Rows: select + pagination + reset = 3.
+  // with a setting that has no default). Rows: select + pagination + reset = 3.
   const resetRow = buildResetPageRow(config, session);
   if (resetRow !== null) {
     components.push(resetRow);

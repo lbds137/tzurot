@@ -25,6 +25,7 @@ import {
   getSettingById,
 } from './SettingsDashboardBuilder.js';
 import { storeSession } from './SettingsSessionStorage.js';
+import { DISABLE_ONLY_SENTENCE } from './settingsConfig.js';
 
 const logger = createLogger('settings-update');
 
@@ -81,7 +82,7 @@ export function mapSettingToApiUpdate(
 }
 
 /**
- * Build the ONE cascade PATCH body that returns every listed setting to Auto
+ * Build the ONE cascade PATCH body that returns every listed setting to the default
  * at this tier (Reset page / Reset all): the merge of each setting's own
  * `mapSettingToApiUpdate(id, null)`, so a setting whose wire form differs
  * from its id keeps its mapping. Returns null — fail closed, write nothing —
@@ -159,15 +160,15 @@ export async function handleSetButton(
   }
 
   // Non-cascading settings have no inherit tier — a null here can only come
-  // from a forged/stale `:auto` customId (no plain-mode builder renders an
-  // Auto button). Reject with a friendly message rather than letting the
+  // from a forged/stale `:auto` customId (no plain-mode builder renders a
+  // use-the-default button). Reject with a friendly message rather than letting the
   // update handler surface a raw validation error.
   if (
     newValue === null &&
     (isPlainSetting(config, setting) || setting.type === SettingType.BOOLEAN)
   ) {
     await interaction.followUp({
-      content: 'This setting has no Auto — set an explicit value.',
+      content: 'This setting has no default to go back to. Enter a value.',
       flags: MessageFlags.Ephemeral,
     });
     return;
@@ -177,8 +178,7 @@ export async function handleSetButton(
   // a stale or forged `:true` interaction before calling the update handler.
   if (newValue === true && setting.disableOnly === true) {
     await interaction.followUp({
-      content:
-        'Only individual users can enable this setting — at this tier you can only disable it or leave it on Auto.',
+      content: DISABLE_ONLY_SENTENCE,
       flags: MessageFlags.Ephemeral,
     });
     return;
