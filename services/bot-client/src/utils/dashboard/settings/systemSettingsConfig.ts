@@ -5,7 +5,7 @@
  *
  * These render as the owner-only System page group inside `/admin settings`
  * (artifact D8), in `statusDisplay: 'plain'` mode — the bag is non-cascading,
- * so no Auto/inherit affordances exist anywhere on these pages.
+ * so no default/inherit affordances exist anywhere on these pages.
  */
 
 import {
@@ -105,7 +105,7 @@ function toSettingDefinition(meta: SystemSettingMeta): SettingDefinition {
     label: meta.label,
     emoji: SYSTEM_SETTING_EMOJI[meta.key] ?? '⚙️',
     description: meta.description,
-    // Non-cascading bag: no override/inherit status, no Auto affordances —
+    // Non-cascading bag: no override/inherit status, no default affordances —
     // rides the DEFINITION so the mixed admin dashboard renders these plain
     // while its cascade pages keep full status display.
     plainDisplay: true,

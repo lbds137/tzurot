@@ -46,7 +46,7 @@ export function buildCascadeSettingsData(
     const source: ConfigOverrideSource =
       resolved !== null ? resolved.sources[field] : hasLocalOverride ? localSource : 'hardcoded';
 
-    // Parent Value = what the field would resolve to if THIS dashboard's tier
+    // "If you use the default" = what the field would resolve to if THIS dashboard's tier
     // override were removed. Three cases:
     let parentValue: T;
     if (resolved === null) {

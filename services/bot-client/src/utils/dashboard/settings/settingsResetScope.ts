@@ -41,15 +41,15 @@ function resolvePageSettings(
 
 /**
  * A page offers Reset page when it shows at least one setting and every one
- * of them is Auto-capable. A page holding any plain (non-cascading) setting
- * — the admin System pages — has no Auto to return to.
+ * of them is default-capable. A page holding any plain (non-cascading) setting
+ * — the admin System pages — has no default to return to.
  */
 export function isResettablePage(config: SettingsDashboardConfig, page: SettingsPage): boolean {
   const settings = resolvePageSettings(config, page);
   return settings.length > 0 && settings.every(setting => !isPlainSetting(config, setting));
 }
 
-/** The settings a scope covers: the page's settings, or every Auto-capable setting the dashboard shows. */
+/** The settings a scope covers: the page's settings, or every default-capable setting the dashboard shows. */
 function scopeSettings(config: SettingsDashboardConfig, scope: ResetScope): SettingDefinition[] {
   return scope.kind === 'page'
     ? resolvePageSettings(config, scope.page)
@@ -59,7 +59,7 @@ function scopeSettings(config: SettingsDashboardConfig, scope: ResetScope): Sett
 /**
  * The ids in the scope that hold an override at this tier, in scope order.
  * Presence, not value: a stored explicit OFF (a null local value on a
- * null-terminal field such as Max Age) IS an override and is reset too.
+ * null-terminal field such as Oldest message to read) IS an override and is reset too.
  */
 export function locallySetIds(
   config: SettingsDashboardConfig,

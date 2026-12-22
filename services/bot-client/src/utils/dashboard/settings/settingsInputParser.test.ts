@@ -17,6 +17,11 @@ describe('parseNumericInputValue', () => {
     expect(parseNumericInputValue('AUTO', 1, 100)).toEqual({ value: null });
   });
 
+  it('treats "default" as inherit (null)', () => {
+    expect(parseNumericInputValue('default', 1, 100)).toEqual({ value: null });
+    expect(parseNumericInputValue('Default', 1, 100)).toEqual({ value: null });
+  });
+
   it('parses a valid integer in range', () => {
     expect(parseNumericInputValue('50', 1, 100)).toEqual({ value: 50 });
   });
@@ -44,6 +49,11 @@ describe('parseNumericInputValue', () => {
 
 describe('parseDurationInputValue', () => {
   it('treats "auto" as inherit (null)', () => {
+    expect(parseDurationInputValue('auto')).toEqual({ value: null });
+  });
+
+  it('treats "default" and "auto" as inherit (null)', () => {
+    expect(parseDurationInputValue('default')).toEqual({ value: null });
     expect(parseDurationInputValue('auto')).toEqual({ value: null });
   });
 

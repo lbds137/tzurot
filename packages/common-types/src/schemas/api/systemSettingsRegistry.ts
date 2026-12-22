@@ -60,8 +60,8 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
 } = {
   extractionEnabled: {
     key: 'extractionEnabled',
-    label: 'Extraction Enabled',
-    description: 'Runtime kill switch for async fact extraction (checked per trigger-fire).',
+    label: 'Learn facts from chats',
+    description: 'Saves facts about people and events from conversations, in the background.',
     group: GROUP_EXTRACTION,
     control: 'boolean',
     liveness: 'live',
@@ -70,9 +70,9 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
   },
   rosterBlurbEnabled: {
     key: 'rosterBlurbEnabled',
-    label: 'Character Roster Blurbs',
+    label: 'Short character introductions',
     description:
-      'Runtime switch for character roster blurbs: the summarizer sweep (per tick) and rendering them in the prompt (per turn). Off stops new spend AND hides stored blurbs.',
+      'Writes a short introduction for each character and shows it to the other characters. Off stops writing new ones and hides the saved ones.',
     group: GROUP_EXTRACTION,
     control: 'boolean',
     liveness: 'live',
@@ -81,8 +81,8 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
   },
   factsInPromptEnabled: {
     key: 'factsInPromptEnabled',
-    label: 'Facts In Prompt',
-    description: 'Inject extracted facts into the generation prompt.',
+    label: 'Use learned facts in replies',
+    description: 'Lets characters read the saved facts when they reply.',
     group: GROUP_EXTRACTION,
     control: 'boolean',
     liveness: 'live',
@@ -91,8 +91,9 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
   },
   extractionBatchThreshold: {
     key: 'extractionBatchThreshold',
-    label: 'Extraction Batch Threshold',
-    description: 'Episodes per (channel, personality) before an extraction batch enqueues.',
+    label: 'Memories before learning facts',
+    description:
+      'How many new memories a character stores in one channel before facts are pulled from them.',
     group: GROUP_EXTRACTION,
     control: 'integer',
     liveness: 'live',
@@ -103,9 +104,9 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
   },
   extractionModel: {
     key: 'extractionModel',
-    label: 'Extraction Model',
+    label: 'Model for background work',
     description:
-      'Engine for ALL background model work — fact extraction and roster-blurb summarization both bill it. Switching models must re-run `pnpm eval:extraction` first; the quality gate is model-specific.',
+      'Does all background work, including facts and introductions. Run `pnpm eval:extraction` before changing it: the quality check is per model.',
     group: GROUP_EXTRACTION,
     control: 'model',
     liveness: 'live',
@@ -120,9 +121,9 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
   },
   extractionProvider: {
     key: 'extractionProvider',
-    label: 'Extraction Provider',
+    label: 'Provider for background work',
     description:
-      "Which provider bills ALL background model work (fact extraction and roster blurbs); 'zai-coding' requires ZAI_CODING_API_KEY on BOTH ai-worker (bills the calls) and api-gateway (validates writes to this setting).",
+      'Who bills all background work. z.ai needs ZAI_CODING_API_KEY on both ai-worker and api-gateway.',
     group: GROUP_EXTRACTION,
     control: 'enum',
     liveness: 'live',
@@ -132,8 +133,9 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
   },
   freeTierGlobalDailyBudget: {
     key: 'freeTierGlobalDailyBudget',
-    label: 'Free Tier Daily Budget',
-    description: "The shared free key's daily free-request allowance (the pie).",
+    label: 'Free requests per day',
+    description:
+      'For all guests together, plus anyone whose own credit ran out. z.ai guest requests are counted separately.',
     group: GROUP_FAIR_SHARE,
     control: 'integer',
     liveness: 'live',
@@ -143,8 +145,8 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
   },
   freeTierWindowMinutes: {
     key: 'freeTierWindowMinutes',
-    label: 'Free Tier Window (min)',
-    description: 'Rolling contention window for the free-tier fair share.',
+    label: 'Free use: time window (minutes)',
+    description: 'The limits per person below count requests inside this window.',
     group: GROUP_FAIR_SHARE,
     control: 'integer',
     liveness: 'live',
@@ -155,8 +157,8 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
   },
   freeTierMinPerWindow: {
     key: 'freeTierMinPerWindow',
-    label: 'Free Tier Min/Window',
-    description: 'Per-user floor: everyone gets at least this per window when budget permits.',
+    label: 'Free use: least per person',
+    description: 'Everyone gets at least this many per window while the daily total lasts.',
     group: GROUP_FAIR_SHARE,
     control: 'integer',
     liveness: 'live',
@@ -166,8 +168,8 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
   },
   freeTierMaxPerWindow: {
     key: 'freeTierMaxPerWindow',
-    label: 'Free Tier Max/Window',
-    description: "Per-user ceiling: a lone user can't drain the whole pie.",
+    label: 'Free use: most per person',
+    description: 'Nobody gets more than this per window, even when nobody else is asking.',
     group: GROUP_FAIR_SHARE,
     control: 'integer',
     liveness: 'live',
@@ -177,11 +179,11 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
   },
   zaiFreeTierEnabled: {
     key: 'zaiFreeTierEnabled',
-    label: 'z.ai Free Tier Enabled',
+    label: 'Share z.ai with guests',
     // Interpolated, not spelled out: this string renders verbatim into the
     // /admin settings embed, so it must name whatever the piggyback constant
     // currently holds — a hand-written id drifts the moment it moves.
-    description: `Share the z.ai piggyback model (${ZAI_FREE_TIER_MODEL}) with guests via the system z.ai coding-plan key.`,
+    description: `Lets guests use ${ZAI_FREE_TIER_MODEL} through the bot's own z.ai plan.`,
     group: GROUP_ZAI,
     control: 'boolean',
     liveness: 'live',
@@ -190,9 +192,8 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
   },
   stickerVisionEnabled: {
     key: 'stickerVisionEnabled',
-    label: 'Sticker Vision',
-    description:
-      'Vision-describe rasterizable stickers. Instance-funded; one call per sticker, ever.',
+    label: 'Look at stickers',
+    description: 'Describes a sticker once so characters know what it shows. The bot pays for it.',
     group: GROUP_LIMITS,
     control: 'boolean',
     liveness: 'live',
@@ -207,8 +208,8 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
   },
   zaiHeadroomPercent: {
     key: 'zaiHeadroomPercent',
-    label: 'z.ai Headroom %',
-    description: "Guests shut off when the plan's tighter window is this % consumed.",
+    label: 'Stop guests at this % of the z.ai plan',
+    description: "Guests lose z.ai once the fuller of the plan's usage windows reaches this.",
     group: GROUP_ZAI,
     control: 'integer',
     liveness: 'live',
@@ -219,8 +220,8 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
   },
   zaiGlobalDailyBudget: {
     key: 'zaiGlobalDailyBudget',
-    label: 'z.ai Daily Budget',
-    description: 'Static daily request ceiling for guest z.ai traffic.',
+    label: 'z.ai guest requests per day',
+    description: 'For all guests together.',
     group: GROUP_ZAI,
     control: 'integer',
     liveness: 'live',
@@ -230,8 +231,8 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
   },
   publicRateLimitPerMin: {
     key: 'publicRateLimitPerMin',
-    label: 'Public Rate Limit (req/min)',
-    description: 'Per-IP public API rate limit.',
+    label: 'Public API requests per minute',
+    description: 'For each IP address.',
     group: GROUP_LIMITS,
     control: 'integer',
     liveness: 'live',
@@ -241,9 +242,9 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
   },
   multiTagMaxCharacters: {
     key: 'multiTagMaxCharacters',
-    label: 'Multi-Character Cap',
+    label: 'Characters per message',
     description:
-      'How many characters may respond to a single message: the multi-tag fan-out cap (extra tagged characters are dropped with a notice), and the size of the random character sample when a `/chime-in tag:` pool exceeds it. Does not affect `/random`, which always picks one.',
+      'How many characters can answer one message. Extra tagged characters are skipped, with a notice. Also caps the random pick for `/chime-in tag:`. `/random` always picks one.',
     group: GROUP_LIMITS,
     control: 'integer',
     liveness: 'live',
@@ -261,9 +262,8 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
   },
   fallbackTextModel: {
     key: 'fallbackTextModel',
-    label: 'Fallback Text Model (paid)',
-    description:
-      'The paid text floor — runs when every chain above is exhausted. Choose boring, highly-available targets.',
+    label: 'Backup text model (paid)',
+    description: 'Used when every other choice has failed. Pick something dependable.',
     group: GROUP_MODELS,
     control: 'model',
     liveness: 'live',
@@ -278,8 +278,8 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
   },
   fallbackVisionModel: {
     key: 'fallbackVisionModel',
-    label: 'Fallback Vision Model (paid)',
-    description: 'The paid vision floor — must accept image input.',
+    label: 'Backup image model (paid)',
+    description: 'Same, for messages with images. Must accept images.',
     group: GROUP_MODELS,
     control: 'model',
     liveness: 'live',
@@ -294,9 +294,9 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
   },
   fallbackTextModelFree: {
     key: 'fallbackTextModelFree',
-    label: 'Fallback Text Model (free)',
+    label: 'Backup text model (free)',
     description:
-      'The FREE text floor (guest ladder last resort + quota-degrade retarget). Free-route models only.',
+      "The last resort for free requests, when the free default preset is missing, isn't free, or has failed. Free models only.",
     group: GROUP_MODELS,
     control: 'model',
     liveness: 'live',
@@ -311,8 +311,9 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
   },
   fallbackVisionModelFree: {
     key: 'fallbackVisionModelFree',
-    label: 'Fallback Vision Model (free)',
-    description: 'The FREE vision floor (guest clamp). Free-route, image-capable models only.',
+    label: 'Backup image model (free)',
+    description:
+      'The same last resort, for messages with images. Free models only; pick one that accepts images.',
     group: GROUP_MODELS,
     control: 'model',
     liveness: 'live',

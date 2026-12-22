@@ -41,12 +41,21 @@ const OWN_SENTENCE: Record<DashboardLevel, string> = {
 
 const NOT_IN_USE = " The value set here isn't being used.";
 
-function inheritedSentence(source: SettingSource, botName: string | undefined): string {
+/**
+ * The bot's name as a dashboard render site shows it: escaped once, or the
+ * fallback when no name is known. Callers pass the RAW name, never a value
+ * this helper already escaped.
+ */
+export function safeBotName(name: string | undefined, fallback: string): string {
+  return name !== undefined && name.length > 0
+    ? escapeMarkdown(name, { maskedLink: true })
+    : fallback;
+}
+
+function inheritedSentence(source: SettingSource, bot: string): string {
   switch (source) {
     case 'admin':
-      return botName === undefined
-        ? "From the bot's setting for everyone."
-        : `From ${botName}'s setting for everyone.`;
+      return `From ${bot}'s setting for everyone.`;
     case 'personality':
       return "From this character's settings.";
     case 'channel':
@@ -75,10 +84,6 @@ export function describeWhoDecided({
   }
   // The bot's name is free text in a description: escape it like every other
   // name that reaches a dashboard render site. An empty name is absent.
-  const safeBotName =
-    botName !== undefined && botName.length > 0
-      ? escapeMarkdown(botName, { maskedLink: true })
-      : undefined;
-  const inherited = inheritedSentence(source, safeBotName);
+  const inherited = inheritedSentence(source, safeBotName(botName, 'the bot'));
   return hasLocalOverride ? `${inherited}${NOT_IN_USE}` : inherited;
 }

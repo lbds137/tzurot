@@ -296,14 +296,14 @@ describe('Character Settings Dashboard', () => {
 
       await handleSettings(context, mockConfig);
 
-      // Max Messages lives on page 2 (Context & Display): jump to it through
+      // Recent messages to read lives on page 2 (Context & Display): jump to it through
       // the real router, then match the field by its exact name — a substring
-      // match would also hit Cross-Channel Max Messages.
+      // match would also hit Messages from other channels.
       const page2Call = await jumpTo('context-display');
       const embedJson = page2Call.embeds[0].toJSON();
       expect(embedJson.title).toBe('Character Settings · Context & Display');
       const maxMessagesField = embedJson.fields?.find(
-        (f: { name: string }) => f.name === '💬 Max Messages'
+        (f: { name: string }) => f.name === '💬 Recent messages to read'
       );
 
       // personality source should show as the character's own choice (localValue extracted)
@@ -407,11 +407,11 @@ describe('Character Settings Dashboard', () => {
 
       expect(charCrossChannel?.disableOnly).toBe(true);
       expect(charCrossChannel?.helpText).toContain(
-        'Only individual users can enable this setting; at this tier you can only disable it or leave it on Auto.'
+        'Only each person can turn this on for themselves. Here you can turn it off or use the default.'
       );
       expect(charShareLtm?.disableOnly).toBe(true);
       expect(charShareLtm?.helpText).toContain(
-        'Only individual users can enable this setting; at this tier you can only disable it or leave it on Auto.'
+        'Only each person can turn this on for themselves. Here you can turn it off or use the default.'
       );
       expect(charShareHistory?.disableOnly).toBeUndefined();
 
@@ -606,7 +606,7 @@ describe('Character Settings Dashboard', () => {
         expect(stub.updatePersonalityConfigDefaults).not.toHaveBeenCalled();
         expect(interaction.followUp).toHaveBeenCalledWith({
           content:
-            'Only individual users can enable this setting — at this tier you can only disable it or leave it on Auto.',
+            'Only each person can turn this on for themselves. Here you can turn it off or use the default.',
           flags: MessageFlags.Ephemeral,
         });
       }

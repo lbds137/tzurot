@@ -173,7 +173,7 @@ describe('plain-setting null guard (modal path)', () => {
 
     expect(updateHandler).not.toHaveBeenCalled();
     expect(interaction.followUp).toHaveBeenCalledWith(
-      expect.objectContaining({ content: expect.stringContaining('no Auto') })
+      expect.objectContaining({ content: expect.stringContaining('no default to go back to') })
     );
   });
 });

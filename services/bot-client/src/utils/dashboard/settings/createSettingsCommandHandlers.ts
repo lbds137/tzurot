@@ -60,7 +60,7 @@ export interface SettingsCommandHandlerOptions {
   /**
    * Build a per-interaction batch clear (Reset page / Reset all) bound to a
    * specific entity ID. Required: every dashboard page whose settings are all
-   * Auto-capable renders Reset page, so a dashboard without a batch clear
+   * default-capable renders Reset page, so a dashboard without a batch clear
    * would render a button that only answers with the out-of-date notice.
    */
   createResetHandler: (entityId: string) => SettingsResetHandler;

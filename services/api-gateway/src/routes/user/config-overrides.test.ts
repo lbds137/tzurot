@@ -330,9 +330,9 @@ describe('/user/config-overrides routes', () => {
     });
 
     it("owner repro: admin maxAge=30 days, user explicit OFF -> parentValue is admin's 30 days", async () => {
-      // Owner-reported bug (TASK-839): admin default Max Age = 30 days, user sets
-      // override "Off" -> drill-down must show the admin's 30 days as Parent
-      // Value, not the user's own effective OFF.
+      // Owner-reported bug (TASK-839): admin default Oldest message to read = 30 days, user sets
+      // override "Off" -> drill-down must show the admin's 30 days under "If you use the default",
+      // not the user's own effective OFF.
       const THIRTY_DAYS_SECONDS = 2592000;
       mockPrisma.adminSettings.findUnique.mockResolvedValue({
         configDefaults: { maxAge: THIRTY_DAYS_SECONDS },

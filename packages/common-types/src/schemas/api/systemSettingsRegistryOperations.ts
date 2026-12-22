@@ -27,9 +27,9 @@ export const SYSTEM_SETTINGS_REGISTRY_OPERATIONS: {
 } = {
   archiveSplitRenderPersonalities: {
     key: 'archiveSplitRenderPersonalities',
-    label: 'Archive Split Render',
+    label: 'Characters with condensed memories',
     description:
-      'Personality slugs whose memory archive renders split (user turn verbatim + linked facts, assistant prose omitted except a stored summary or a capped own-note excerpt). Empty = every character renders verbatim.',
+      'These characters see their own side of older memories as short summaries, next to what the person said. Empty means nobody.',
     // GROUP_MEMORY_ARCHIVE, not GROUP_OPERATIONS/GROUP_EXTRACTION: the
     // memory-archive group holds this render switch beside the summarizer's
     // own switches — a rendering-shape and a write-path knob that both govern
@@ -42,9 +42,8 @@ export const SYSTEM_SETTINGS_REGISTRY_OPERATIONS: {
   },
   archiveSummaryEnqueueEnabled: {
     key: 'archiveSummaryEnqueueEnabled',
-    label: 'Archive Summary Enqueue',
-    description:
-      'Job creation switch for the memory-archive summarizer: when off, a stored memory is never enqueued for summarization.',
+    label: 'Queue memories for summaries',
+    description: 'Puts new memories in line to be summarized. Off means new ones are never queued.',
     group: GROUP_MEMORY_ARCHIVE,
     control: 'boolean',
     liveness: 'live',
@@ -53,9 +52,8 @@ export const SYSTEM_SETTINGS_REGISTRY_OPERATIONS: {
   },
   archiveSummaryModelEnabled: {
     key: 'archiveSummaryModelEnabled',
-    label: 'Archive Summary Model Calls',
-    description:
-      'Model-call switch for the memory-archive summarizer: when off, queued jobs delay instead of billing a call. Separate from the enqueue switch so a backlog can be built before any spend.',
+    label: 'Write memory summaries',
+    description: 'Writes the queued summaries, which uses the model. Off keeps them waiting.',
     group: GROUP_MEMORY_ARCHIVE,
     control: 'boolean',
     liveness: 'live',
@@ -64,9 +62,9 @@ export const SYSTEM_SETTINGS_REGISTRY_OPERATIONS: {
   },
   archiveSummaryDailyCap: {
     key: 'archiveSummaryDailyCap',
-    label: 'Archive Summary Daily Cap',
+    label: 'Memory summaries per day',
     description:
-      'Rows the memory-archive summarizer may process per UTC day, all characters combined. Over the cap, jobs delay an hour instead of failing.',
+      'For all characters together, per UTC day. Above it, the rest wait and try again an hour later.',
     group: GROUP_MEMORY_ARCHIVE,
     control: 'integer',
     liveness: 'live',
@@ -77,9 +75,9 @@ export const SYSTEM_SETTINGS_REGISTRY_OPERATIONS: {
   },
   archivePromotionEnabled: {
     key: 'archivePromotionEnabled',
-    label: 'Archive Promotion',
+    label: 'Turn on condensed memories automatically',
     description:
-      'Automatically add a character to the archive split-render and recent-days digest lists once its summary coverage reaches the flip gate. Off parks promotion without clearing either list.',
+      'Adds a character to the condensed-memories and recent-days lists once enough of its memories have summaries. Off stops adding; both lists stay as they are.',
     group: GROUP_MEMORY_ARCHIVE,
     control: 'boolean',
     liveness: 'live',
@@ -90,9 +88,9 @@ export const SYSTEM_SETTINGS_REGISTRY_OPERATIONS: {
   },
   archivePromotionOptOutPersonalities: {
     key: 'archivePromotionOptOutPersonalities',
-    label: 'Archive Promotion Opt-Out',
+    label: 'Never turn on automatically',
     description:
-      'Personality slugs never auto-promoted into the archive render lists. Empty = every character at the flip gate is promoted.',
+      'Characters the bot must not add to those lists by itself. Empty means any character can be added.',
     group: GROUP_MEMORY_ARCHIVE,
     control: 'list',
     liveness: 'live',
@@ -101,8 +99,8 @@ export const SYSTEM_SETTINGS_REGISTRY_OPERATIONS: {
   },
   nightlySyncEnabled: {
     key: 'nightlySyncEnabled',
-    label: 'Nightly Sync Enabled',
-    description: 'Run the scheduled nightly dev↔prod database sync (prod bot only).',
+    label: 'Nightly copy between dev and prod',
+    description: 'Only the prod bot runs it.',
     group: GROUP_OPERATIONS,
     control: 'boolean',
     liveness: 'live',
@@ -116,9 +114,8 @@ export const SYSTEM_SETTINGS_REGISTRY_OPERATIONS: {
   },
   nightlySyncHourUtc: {
     key: 'nightlySyncHourUtc',
-    label: 'Nightly Sync Hour (UTC)',
-    description:
-      'UTC hour the nightly database sync fires (7 ≈ 3am US Eastern in summer, 2am in winter).',
+    label: 'Nightly copy: hour (UTC)',
+    description: '7 is 3am US Eastern in summer, 2am in winter.',
     group: GROUP_OPERATIONS,
     control: 'integer',
     liveness: 'live',
@@ -130,9 +127,9 @@ export const SYSTEM_SETTINGS_REGISTRY_OPERATIONS: {
   },
   realMessagesEnabled: {
     key: 'realMessagesEnabled',
-    label: 'Real Messages',
+    label: 'Send chat as separate messages',
     description:
-      'Render conversation history as real user/assistant provider messages instead of <chat_log> XML in the system prompt (prompt-assembly Phase 2 rollout switch).',
+      'Sends the conversation to the model as real messages instead of one block of text.',
     group: GROUP_OPERATIONS,
     control: 'boolean',
     liveness: 'live',
@@ -145,9 +142,9 @@ export const SYSTEM_SETTINGS_REGISTRY_OPERATIONS: {
   },
   headerSpoofNeutralizeEnabled: {
     key: 'headerSpoofNeutralizeEnabled',
-    label: 'Header Spoof Neutralization',
+    label: 'Block faked speaker names',
     description:
-      'Convert header-shaped lines in real-message body content to parentheses, so a user cannot forge a platform speaker header. Only takes effect when Real Messages is on; governs the input-side transform only — output-side echo stripping rides Real Messages alone.',
+      'Stops someone from writing a line that looks like another speaker. Works only while "Send chat as separate messages" is on. It changes only what people write; cleaning up the character\'s own replies depends on that other setting alone.',
     group: GROUP_OPERATIONS,
     control: 'boolean',
     liveness: 'live',
@@ -162,9 +159,9 @@ export const SYSTEM_SETTINGS_REGISTRY_OPERATIONS: {
   },
   recentDaysDigestEnabled: {
     key: 'recentDaysDigestEnabled',
-    label: 'Recent Days Digest Enabled',
+    label: 'Recent-days recaps',
     description:
-      'Global kill switch for the recent-days digest sweep: when off, no digest is generated.',
+      'Gives the characters listed below a short recap of their last few days. Off stops new recaps and hides the saved ones.',
     group: GROUP_RECENT_DAYS,
     control: 'boolean',
     liveness: 'live',
@@ -174,9 +171,8 @@ export const SYSTEM_SETTINGS_REGISTRY_OPERATIONS: {
   },
   recentDaysDigestPersonalities: {
     key: 'recentDaysDigestPersonalities',
-    label: 'Recent Days Digest Personalities',
-    description:
-      'Personality slugs the recent-days digest is generated for — the same list gates rendering. Empty = no character has a digest.',
+    label: 'Characters with a recent-days recap',
+    description: 'Only these characters get a recap and see it. Empty means nobody.',
     group: GROUP_RECENT_DAYS,
     control: 'list',
     liveness: 'live',

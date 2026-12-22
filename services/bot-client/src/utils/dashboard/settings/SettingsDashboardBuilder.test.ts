@@ -338,7 +338,7 @@ describe('SettingsDashboardBuilder', () => {
 
       const embed = buildOverviewEmbed(config, session);
       const fields = getEmbedFields(embed);
-      const maxMessagesField = fields.find(f => f.name?.includes('Max Messages'));
+      const maxMessagesField = fields.find(f => f.name?.includes('Recent messages to read'));
 
       expect(maxMessagesField?.value).toContain(
         "From this channel's settings. The value set here isn't being used."
@@ -351,7 +351,7 @@ describe('SettingsDashboardBuilder', () => {
 
       const embed = buildOverviewEmbed(config, session);
       const fields = getEmbedFields(embed);
-      const maxMessagesField = fields.find(f => f.name?.includes('Max Messages'));
+      const maxMessagesField = fields.find(f => f.name?.includes('Recent messages to read'));
 
       expect(maxMessagesField?.value).toContain("From the bot's setting for everyone.");
     });
@@ -370,7 +370,7 @@ describe('SettingsDashboardBuilder', () => {
 
       const embed = buildOverviewEmbed(config, session);
       const fields = getEmbedFields(embed);
-      const maxMessagesField = fields.find(f => f.name?.includes('Max Messages'));
+      const maxMessagesField = fields.find(f => f.name?.includes('Recent messages to read'));
 
       expect(maxMessagesField?.value).toContain("From the bot's setting for everyone.");
     });
@@ -389,7 +389,7 @@ describe('SettingsDashboardBuilder', () => {
 
       const embed = buildOverviewEmbed(config, session);
       const fields = getEmbedFields(embed);
-      const maxMessagesField = fields.find(f => f.name?.includes('Max Messages'));
+      const maxMessagesField = fields.find(f => f.name?.includes('Recent messages to read'));
 
       // The SOURCE enum stays 'personality' internally; the friendly label is
       // the user-facing terminology, which standardized on 'character'.
@@ -410,7 +410,7 @@ describe('SettingsDashboardBuilder', () => {
 
       const embed = buildOverviewEmbed(config, session);
       const fields = getEmbedFields(embed);
-      const maxMessagesField = fields.find(f => f.name?.includes('Max Messages'));
+      const maxMessagesField = fields.find(f => f.name?.includes('Recent messages to read'));
 
       expect(maxMessagesField?.value).toContain("From this channel's settings.");
     });
@@ -429,7 +429,7 @@ describe('SettingsDashboardBuilder', () => {
 
       const embed = buildOverviewEmbed(config, session);
       const fields = getEmbedFields(embed);
-      const maxMessagesField = fields.find(f => f.name?.includes('Max Messages'));
+      const maxMessagesField = fields.find(f => f.name?.includes('Recent messages to read'));
 
       expect(maxMessagesField?.value).toContain('From your own defaults.');
     });
@@ -448,7 +448,7 @@ describe('SettingsDashboardBuilder', () => {
 
       const embed = buildOverviewEmbed(config, session);
       const fields = getEmbedFields(embed);
-      const maxMessagesField = fields.find(f => f.name?.includes('Max Messages'));
+      const maxMessagesField = fields.find(f => f.name?.includes('Recent messages to read'));
 
       expect(maxMessagesField?.value).toContain('From your choice for this character.');
     });
@@ -467,7 +467,7 @@ describe('SettingsDashboardBuilder', () => {
 
       const embed = buildOverviewEmbed(config, session);
       const fields = getEmbedFields(embed);
-      const maxMessagesField = fields.find(f => f.name?.includes('Max Messages'));
+      const maxMessagesField = fields.find(f => f.name?.includes('Recent messages to read'));
 
       expect(maxMessagesField?.value).toContain('Built-in default.');
     });
@@ -486,7 +486,7 @@ describe('SettingsDashboardBuilder', () => {
 
       const embed = buildOverviewEmbed(config, session);
       const fields = getEmbedFields(embed);
-      const maxAgeField = fields.find(f => f.name?.includes('Max Age'));
+      const maxAgeField = fields.find(f => f.name?.includes('Oldest message to read'));
 
       expect(maxAgeField?.value).toContain('2 hours'); // Duration.fromSeconds(7200).toHuman()
     });
@@ -505,7 +505,7 @@ describe('SettingsDashboardBuilder', () => {
 
       const embed = buildOverviewEmbed(config, session);
       const fields = getEmbedFields(embed);
-      const maxAgeField = fields.find(f => f.name?.includes('Max Age'));
+      const maxAgeField = fields.find(f => f.name?.includes('Oldest message to read'));
 
       expect(maxAgeField?.value).toContain('Off (no limit)');
     });
@@ -520,7 +520,7 @@ describe('SettingsDashboardBuilder', () => {
       const embed = buildSettingEmbed(config, session, setting);
       const json = embed.toJSON();
 
-      expect(json.title).toBe('💬 Max Messages');
+      expect(json.title).toBe('💬 Recent messages to read');
     });
 
     it('should include setting description', () => {
@@ -585,6 +585,14 @@ describe('SettingsDashboardBuilder', () => {
       expect(namedTitle).toBe('TestBot settings');
     });
 
+    it('escapes markdown in the bot name in a global title', () => {
+      const globalConfig = { ...createTestConfig(), titlePrefix: 'Global' };
+      const starSession = { ...createTestSession(), botName: 'Test*Bot' };
+      expect(buildOverviewEmbed(globalConfig, starSession).toJSON().title).toBe(
+        'Test\\*Bot settings'
+      );
+    });
+
     it('should show entity name in footer', () => {
       const config = createTestConfig();
       const session = createTestSession();
@@ -609,10 +617,10 @@ describe('SettingsDashboardBuilder', () => {
       expect(helpField?.value).toBeTruthy();
     });
 
-    it('Parent Value renders the PARENT, not the effective value (owner-reported regression)', () => {
-      // Owner repro (TASK-839): admin default Max Age = 30 days, user sets
+    it('If you use the default renders the PARENT, not the effective value (owner-reported regression)', () => {
+      // Owner repro (TASK-839): admin default Oldest message to read = 30 days, user sets
       // override "Off" -> the drill-down must show the admin's 30 days as
-      // Parent Value, never the user's own effective OFF.
+      // The field should show the admin's value, not the user's own effective OFF.
       const config = createTestConfig();
       const THIRTY_DAYS_SECONDS = 2592000;
       const session = createTestSession({
@@ -628,15 +636,15 @@ describe('SettingsDashboardBuilder', () => {
 
       const embed = buildSettingEmbed(config, session, setting);
       const fields = getEmbedFields(embed);
-      const parentValueField = fields.find(f => f.name === 'Parent Value');
+      const parentValueField = fields.find(f => f.name === 'If you use the default');
 
       expect(parentValueField?.value).toBe('30 days');
       expect(parentValueField?.value).not.toBe('Off');
     });
 
     describe('NUMERIC setting with nullDisplay', () => {
-      // crossChannelMaxMessages declares `nullDisplay: 'Auto (follows Max
-      // Messages)'` — pins that a null effective/parent value renders that
+      // crossChannelMaxMessages declares `nullDisplay: 'Same as Recent
+      // messages to read'` — pins that a null effective/parent value renders that
       // text (never the literal string "null").
       const numericWithNullDisplay = MEMORY_SETTINGS.find(s => s.id === 'crossChannelMaxMessages');
       if (numericWithNullDisplay === undefined) {
@@ -667,11 +675,11 @@ describe('SettingsDashboardBuilder', () => {
         const fields = getEmbedFields(embed);
         const currentValue = fields.find(f => f.name === 'Current Value');
 
-        expect(currentValue?.value).toContain('Auto (follows Max Messages)');
+        expect(currentValue?.value).toContain('Same as Recent messages to read');
         expect(currentValue?.value).not.toContain('null');
       });
 
-      it('Parent Value renders the nullDisplay text when the parent value is null', () => {
+      it('If you use the default renders the nullDisplay text when the parent value is null', () => {
         const session = createTestSession({
           crossChannelMaxMessages: {
             localValue: 20,
@@ -684,9 +692,9 @@ describe('SettingsDashboardBuilder', () => {
 
         const embed = buildSettingEmbed(numericConfig, session, numericWithNullDisplay);
         const fields = getEmbedFields(embed);
-        const parentValueField = fields.find(f => f.name === 'Parent Value');
+        const parentValueField = fields.find(f => f.name === 'If you use the default');
 
-        expect(parentValueField?.value).toBe('Auto (follows Max Messages)');
+        expect(parentValueField?.value).toBe('Same as Recent messages to read');
       });
 
       it('renders the numeric value plainly when not null', () => {
@@ -737,7 +745,7 @@ describe('SettingsDashboardBuilder', () => {
         const fields = getEmbedFields(embed);
         const currentValue = fields.find(f => f.name === 'Current Value');
 
-        expect(currentValue?.value).toContain('Auto (inherits; default 10)');
+        expect(currentValue?.value).toContain('10 (built-in default)');
         expect(currentValue?.value).not.toContain('null');
       });
     });
@@ -774,7 +782,7 @@ describe('SettingsDashboardBuilder', () => {
         (o: { value?: string }) => o.value === 'maxMessages'
       );
 
-      expect(maxMessagesOption?.label).toBe('Max Messages');
+      expect(maxMessagesOption?.label).toBe('Recent messages to read');
     });
 
     it('should include current value in description', () => {
@@ -1070,6 +1078,13 @@ describe('SettingsDashboardBuilder', () => {
       },
     });
 
+    it('escapes markdown in the bot name in a page title', () => {
+      const pagedStar = { ...pagedSession(0), botName: 'Test*Bot' };
+      expect(buildOverviewEmbed(pagedConfig(), pagedStar).toJSON().title).toBe(
+        'Test\\*Bot settings · Context'
+      );
+    });
+
     it('overview renders only the current page fields, titled and footered with the page indicator', () => {
       const embed = buildOverviewEmbed(pagedConfig(), pagedSession(0)).toJSON();
       expect(embed.title).toBe('Test Settings · Context');
@@ -1224,12 +1239,12 @@ describe('SettingsDashboardBuilder', () => {
       data: plainData(),
     });
 
-    it('drill-down omits Who decided AND Parent Value (the adapter shape would render nonsense)', () => {
+    it('drill-down omits Who decided AND If you use the default (the adapter shape would render nonsense)', () => {
       const embed = buildSettingEmbed(config(), session(), plainSetting).toJSON();
       const names = (embed.fields ?? []).map(f => f.name);
       expect(names).toContain('Current Value');
       expect(names).not.toContain('Who decided');
-      expect(names).not.toContain('Parent Value');
+      expect(names).not.toContain('If you use the default');
     });
 
     it('cascade settings on the SAME mixed config keep full status display', () => {

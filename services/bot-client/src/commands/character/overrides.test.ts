@@ -278,14 +278,14 @@ describe('Character Overrides Dashboard', () => {
 
       await handleOverrides(context, mockConfig);
 
-      // Max Messages lives on page 2 (Context & Display): jump to it through
+      // Recent messages to read lives on page 2 (Context & Display): jump to it through
       // the real router, then match the field by its exact name — a substring
-      // match would also hit Cross-Channel Max Messages.
+      // match would also hit Messages from other channels.
       const page2Call = await jumpTo('context-display');
       const embedJson = page2Call.embeds[0].toJSON();
       expect(embedJson.title).toBe('Character Override Settings · Context & Display');
       const maxMessagesField = embedJson.fields?.find(
-        (f: { name: string }) => f.name === '💬 Max Messages'
+        (f: { name: string }) => f.name === '💬 Recent messages to read'
       );
       expect(maxMessagesField?.value).toContain('You chose this for this character.');
     });

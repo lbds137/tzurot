@@ -14,15 +14,15 @@ import { compactEntityId, expandEntityId } from './settingsEntityIdCodec.js';
  * Setting type determines the UI pattern used
  */
 export enum SettingType {
-  /** Boolean with auto/on/off - uses 3 buttons */
+  /** Boolean with use-the-default/on/off - uses 3 buttons */
   TRI_STATE = 'tri_state',
-  /** Numeric value with optional auto - uses modal */
+  /** Numeric value with optional use-the-default - uses modal */
   NUMERIC = 'numeric',
-  /** Duration string with optional auto/off - uses modal */
+  /** Duration string with optional use-the-default/off - uses modal */
   DURATION = 'duration',
   /** Enum with predefined choices - uses buttons like tri-state */
   ENUM = 'enum',
-  /** Two-state boolean (On/Off, no auto/inherit) - system settings, uses 2 buttons */
+  /** Two-state boolean (On/Off, no default/inherit) - system settings, uses 2 buttons */
   BOOLEAN = 'boolean',
   /** Free-text string (model ids etc.) - uses modal, validated server-side */
   TEXT = 'text',
@@ -65,14 +65,14 @@ interface BaseSettingFields {
   maxLength?: number;
   /**
    * Render this setting without cascade semantics (no override/inherit status,
-   * no parent value, no Auto affordances). Intrinsic to settings from a
+   * no parent value, no use-the-default affordances). Intrinsic to settings from a
    * NON-CASCADING bag (system settings) — the property rides the definition so
    * a mixed dashboard can host both universes.
    */
   plainDisplay?: boolean;
   /**
    * For TRI_STATE settings at tiers where enabling is disallowed: omits the
-   * Enable button (rendering Auto and Disable only) and rejects `:true` button
+   * Enable button (rendering Use the default and Disable only) and rejects `:true` button
    * interactions before invoking the update handler.
    */
   disableOnly?: boolean;
@@ -81,7 +81,16 @@ interface BaseSettingFields {
 /** Enum setting — choices is required */
 interface EnumSettingDefinition extends BaseSettingFields {
   type: SettingType.ENUM;
-  choices: { value: string; label: string; emoji: string }[];
+  choices: {
+    value: string;
+    label: string;
+    emoji: string;
+    /**
+     * What this choice does for the reader. The drill-down prints one line per
+     * choice that has one; a choice without it prints no line.
+     */
+    description?: string;
+  }[];
 }
 
 /** Non-enum setting — choices must not be provided */
@@ -273,10 +282,10 @@ export interface SettingsDashboardConfig {
   scopeNote: (entityName: string) => string;
   /**
    * Opt-in Reset all on the index hub: one confirmed save returns every
-   * Auto-capable setting this dashboard shows to Auto. Only dashboards whose
+   * default-capable setting this dashboard shows to the default. Only dashboards whose
    * scope holds the user's own overrides opt in (the admin hub does not).
    * Reset page needs no opt-in: every page whose settings are all
-   * Auto-capable renders it (`settingsResetScope.isResettablePage`).
+   * default-capable renders it (`settingsResetScope.isResettablePage`).
    */
   resetAll?: boolean;
   /**
@@ -309,7 +318,7 @@ export type SettingUpdateHandler = (
 
 /**
  * Batch clear behind Reset page and Reset all: returns every listed setting to
- * Auto at this dashboard's tier in ONE write, then returns the FRESH dashboard
+ * the default at this dashboard's tier in ONE write, then returns the FRESH dashboard
  * data for the re-render — same result contract as SettingUpdateHandler. Each
  * dashboard builds it from the same write path as its SettingUpdateHandler, so
  * the path's guards and side effects run once for the whole set.

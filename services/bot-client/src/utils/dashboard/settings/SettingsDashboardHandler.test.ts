@@ -1944,7 +1944,7 @@ describe('PR-2 mechanism: page action, BOOLEAN/TEXT, retry', () => {
 
       expect(updateHandler).not.toHaveBeenCalled();
       expect(interaction.followUp).toHaveBeenCalledWith(
-        expect.objectContaining({ content: expect.stringContaining('no Auto') })
+        expect.objectContaining({ content: expect.stringContaining('no default to go back to') })
       );
     });
   });

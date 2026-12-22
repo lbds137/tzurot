@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { describeWhoDecided } from './settingSourceText.js';
+import { describeWhoDecided, safeBotName } from './settingSourceText.js';
 
 const NOT_IN_USE = " The value set here isn't being used.";
 
@@ -114,5 +114,66 @@ describe('describeWhoDecided', () => {
         })
       ).toBe("From Test\\*Bot's setting for everyone.");
     });
+  });
+});
+
+describe('describeWhoDecided on a channel page', () => {
+  it('says the channel override is not used when the user default wins', () => {
+    expect(
+      describeWhoDecided({
+        level: 'channel',
+        source: 'user-default',
+        hasLocalOverride: true,
+      })
+    ).toBe('From your own defaults.' + NOT_IN_USE);
+  });
+
+  it('says the channel override is not used when the user-personality tier wins', () => {
+    expect(
+      describeWhoDecided({
+        level: 'channel',
+        source: 'user-personality',
+        hasLocalOverride: true,
+      })
+    ).toBe('From your choice for this character.' + NOT_IN_USE);
+  });
+
+  it('says the channel chose it when the channel tier holds the value', () => {
+    expect(
+      describeWhoDecided({ level: 'channel', source: 'channel', hasLocalOverride: true })
+    ).toBe('Set for this channel.');
+  });
+
+  it('names no unused note when the channel has no override', () => {
+    expect(
+      describeWhoDecided({ level: 'channel', source: 'channel', hasLocalOverride: false })
+    ).toBe("From this channel's settings.");
+  });
+});
+
+describe('describeWhoDecided on a user-default page', () => {
+  it('says the user chose it when the user-default tier holds the value', () => {
+    expect(
+      describeWhoDecided({
+        level: 'user-default',
+        source: 'user-default',
+        hasLocalOverride: true,
+      })
+    ).toBe('You chose this for yourself.');
+  });
+});
+
+describe('safeBotName', () => {
+  it('returns the fallback when the name is missing or empty', () => {
+    expect(safeBotName(undefined, 'the bot')).toBe('the bot');
+    expect(safeBotName('', 'the bot')).toBe('the bot');
+  });
+
+  it('returns a plain name unchanged', () => {
+    expect(safeBotName('Tzurot', 'the bot')).toBe('Tzurot');
+  });
+
+  it('escapes markdown in the name so it cannot format the embed', () => {
+    expect(safeBotName('Test*Bot', 'the bot')).toBe('Test\\*Bot');
   });
 });

@@ -28,8 +28,11 @@ import {
   resetScopeExtra,
 } from './settingsResetScope.js';
 
+/** Label for the button that reverts a setting to its default (inherit) value. */
+const USE_DEFAULT_LABEL = 'Use the default';
+
 /**
- * Build tri-state buttons for boolean settings (Auto/On/Off)
+ * Build tri-state buttons for boolean settings (Use the default/On/Off)
  */
 export function buildTriStateButtons(
   config: SettingsDashboardConfig,
@@ -41,13 +44,13 @@ export function buildTriStateButtons(
 
   const row = new ActionRowBuilder<MessageActionRowComponentBuilder>();
 
-  // Auto button (inherit from parent)
+  // Use-the-default button (inherit from parent)
   row.addComponents(
     new ButtonBuilder()
       .setCustomId(
         buildSettingsCustomId(config.entityType, 'set', session.entityId, `${setting.id}:auto`)
       )
-      .setLabel('Auto (Inherit)')
+      .setLabel(USE_DEFAULT_LABEL)
       .setEmoji('🔄')
       .setStyle(localValue === null ? ButtonStyle.Primary : ButtonStyle.Secondary)
   );
@@ -80,7 +83,7 @@ export function buildTriStateButtons(
 }
 
 /**
- * Build two-state buttons for BOOLEAN settings (On/Off — no Auto: these are
+ * Build two-state buttons for BOOLEAN settings (On/Off — no default: these are
  * non-cascading values with no inherit tier).
  */
 export function buildBooleanButtons(
@@ -196,7 +199,7 @@ function buildResetRow(
 
 /**
  * The overview's Reset page row, for the session's current page — or null
- * when the dashboard is flat or the page holds a setting with no Auto (the
+ * when the dashboard is flat or the page holds a setting with no default (the
  * admin System pages).
  */
 export function buildResetPageRow(
@@ -229,7 +232,7 @@ const DISCORD_MAX_BUTTONS_PER_ROW = 5;
 const RESERVED_ENUM_VALUES = ['auto', 'true', 'false'] as const;
 
 /**
- * Build enum buttons for enum settings (Auto + one per choice)
+ * Build enum buttons for enum settings (Use the default + one per choice)
  */
 export function buildEnumButtons(
   config: SettingsDashboardConfig,
@@ -237,7 +240,7 @@ export function buildEnumButtons(
   setting: SettingDefinition
 ): ActionRowBuilder<MessageActionRowComponentBuilder> {
   const choices = setting.choices ?? [];
-  // Plain settings (non-cascading bags) have no inherit tier — no Auto button.
+  // Plain settings (non-cascading bags) have no inherit tier — no use-the-default button.
   const includeAuto = !isPlainSetting(config, setting);
   const totalButtons = (includeAuto ? 1 : 0) + choices.length;
   if (totalButtons > DISCORD_MAX_BUTTONS_PER_ROW) {
@@ -263,14 +266,14 @@ export function buildEnumButtons(
 
   const row = new ActionRowBuilder<MessageActionRowComponentBuilder>();
 
-  // Auto button (inherit from parent) — cascade mode only
+  // Use-the-default button (inherit from parent) — cascade mode only
   if (includeAuto) {
     row.addComponents(
       new ButtonBuilder()
         .setCustomId(
           buildSettingsCustomId(config.entityType, 'set', session.entityId, `${setting.id}:auto`)
         )
-        .setLabel('Auto (Inherit)')
+        .setLabel(USE_DEFAULT_LABEL)
         .setEmoji('🔄')
         .setStyle(localValue === null ? ButtonStyle.Primary : ButtonStyle.Secondary)
     );
@@ -307,7 +310,7 @@ export function buildEditButtons(
 ): ActionRowBuilder<MessageActionRowComponentBuilder> {
   const value = session.data[setting.id];
   // Presence, not value: a stored null (explicit OFF) IS an override — the
-  // Reset-to-Auto button must stay enabled for it.
+  // Reset-to-default button must stay enabled for it.
   const hasOverride = value?.hasLocalOverride === true;
 
   const row = new ActionRowBuilder<MessageActionRowComponentBuilder>();
@@ -321,8 +324,8 @@ export function buildEditButtons(
       .setStyle(ButtonStyle.Primary)
   );
 
-  // Reset to auto button — cascade mode only. A non-cascading bag has no
-  // "auto" to reset to; rendering it there would be a first-class broken
+  // Reset to default button — cascade mode only. A non-cascading bag has no
+  // default to reset to; rendering it there would be a first-class broken
   // button (null is rejected by the system write path by design).
   if (!isPlainSetting(config, setting)) {
     row.addComponents(
@@ -330,7 +333,7 @@ export function buildEditButtons(
         .setCustomId(
           buildSettingsCustomId(config.entityType, 'set', session.entityId, `${setting.id}:auto`)
         )
-        .setLabel('Reset to Auto')
+        .setLabel(USE_DEFAULT_LABEL)
         .setEmoji('🔄')
         .setStyle(ButtonStyle.Secondary)
         .setDisabled(!hasOverride)
