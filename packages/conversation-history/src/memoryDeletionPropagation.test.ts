@@ -84,12 +84,18 @@ function makePrisma(
   } = {}
 ) {
   const updateMany = vi.fn().mockResolvedValue({ count: overrides.updateCount ?? 1 });
+  const findMany = vi.fn().mockResolvedValue([]);
   const count = vi.fn().mockResolvedValue(overrides.lockedCount ?? 0);
   const $executeRaw = vi.fn().mockResolvedValue(overrides.factsRetired ?? 0);
   const $queryRaw = vi.fn().mockResolvedValue([{ count: overrides.curationRetained ?? 0 }]);
   return {
-    prisma: { memory: { updateMany, count }, $executeRaw, $queryRaw } as unknown as PrismaClient,
+    prisma: {
+      memory: { updateMany, findMany, count },
+      $executeRaw,
+      $queryRaw,
+    } as unknown as PrismaClient,
     updateMany,
+    findMany,
     count,
     $executeRaw,
     $queryRaw,
@@ -200,6 +206,53 @@ describe('propagateDeletionToMemories', () => {
     expect(mockError.mock.calls[0][0]).toMatchObject({ err: expect.any(Error) });
   });
 
+  describe('a scoped deletion', () => {
+    const scope = { personalityId: 'personality-1', personaId: 'persona-1' };
+    const base = { messageIds: { hasSome: ['m1'] }, visibility: 'normal' };
+
+    it('narrows both the write and the pinned count to the scope', async () => {
+      const { prisma, updateMany, count } = makePrisma();
+
+      await propagateDeletionToMemories(prisma, ['m1'], scope);
+
+      expect(updateMany.mock.calls[0][0].where).toEqual({ ...base, isLocked: false, ...scope });
+      expect(count).toHaveBeenCalledWith({ where: { ...base, isLocked: true, ...scope } });
+    });
+
+    it('adds no persona filter for an empty persona id', async () => {
+      const { prisma, updateMany } = makePrisma();
+
+      await propagateDeletionToMemories(prisma, ['m1'], { ...scope, personaId: '' });
+
+      expect(updateMany.mock.calls[0][0].where).toEqual({
+        ...base,
+        isLocked: false,
+        personalityId: 'personality-1',
+      });
+    });
+  });
+
+  describe('pinned chunk groups', () => {
+    it('leaves every chunk of a pinned group out of the write', async () => {
+      const { prisma, updateMany, findMany } = makePrisma();
+      findMany.mockResolvedValue([{ chunkGroupId: 'g1' }]);
+
+      await propagateDeletionToMemories(prisma, ['m1']);
+
+      expect(updateMany.mock.calls[0][0].where.AND).toEqual([
+        { OR: [{ chunkGroupId: null }, { chunkGroupId: { notIn: ['g1'] } }] },
+      ]);
+    });
+
+    it('adds no filter when nothing is pinned', async () => {
+      const { prisma, updateMany } = makePrisma();
+
+      await propagateDeletionToMemories(prisma, ['m1']);
+
+      expect(updateMany.mock.calls[0][0].where).not.toHaveProperty('AND');
+    });
+  });
+
   describe('the fact-layer cascade', () => {
     it('runs the fact cascade when memories were retired', async () => {
       const { prisma, $executeRaw } = makePrisma({ updateCount: 2 });
@@ -283,6 +336,19 @@ describe('propagateDeletionToFacts', () => {
 
       expect(sqlText).toContain('COUNT(*)');
       expect(sqlText).toContain("is_locked = true OR tier = 'corrected'");
+    });
+
+    it('counts retained facts by the same deleted-source predicate as the sweep', async () => {
+      const { prisma, $executeRaw, $queryRaw } = makePrisma({ factsRetired: 3 });
+
+      await propagateDeletionToFacts(prisma);
+
+      const predicate =
+        "memory_facts.source_memory_ids && (SELECT COALESCE(array_agg(id::text), '{}') FROM memories WHERE visibility = 'deleted')";
+      for (const query of [$executeRaw, $queryRaw]) {
+        const [sql] = query.mock.calls[0] as unknown[];
+        expect((sql as string[]).join('?')).toContain(predicate);
+      }
     });
   });
 });

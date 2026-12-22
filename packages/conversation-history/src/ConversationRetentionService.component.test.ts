@@ -405,6 +405,72 @@ describe('ConversationRetentionService', () => {
 
       expect(await waiting()).toEqual([]);
     });
+
+    let memoryCounter = 0;
+
+    /** A stored memory of the shared message; `content` names it. */
+    async function remember(
+      content: string,
+      data: {
+        personaId?: string;
+        personalityId?: string;
+        isLocked?: boolean;
+        chunkGroupId?: string;
+        chunkIndex?: number;
+        totalChunks?: number;
+      } = {}
+    ): Promise<void> {
+      await prisma.memory.create({
+        data: {
+          id: `00000000-0000-0000-0009-${String(memoryCounter++).padStart(12, '0')}`,
+          personaId: testPersonaId,
+          personalityId: testPersonalityId,
+          content,
+          senders: ['tester'],
+          messageIds: [sharedDiscordId],
+          ...data,
+        },
+      });
+    }
+
+    async function stillRemembered(): Promise<string[]> {
+      const rows = await prisma.memory.findMany({
+        where: { visibility: 'normal' },
+        select: { content: true },
+        take: 100,
+      });
+      return rows.map(row => row.content).sort();
+    }
+
+    it('keeps the other character’s memory of the same message', async () => {
+      await remember('purged');
+      await remember('other character', { personalityId: otherPersonalityId });
+
+      await service.clearHistory(testChannelId, testPersonalityId);
+
+      expect(await stillRemembered()).toEqual(['other character']);
+    });
+
+    it('keeps another persona’s memory when a persona is given', async () => {
+      await remember('purged');
+      await remember('other persona', { personaId: otherPersonaId });
+
+      await service.clearHistory(testChannelId, testPersonalityId, testPersonaId);
+
+      expect(await stillRemembered()).toEqual(['other persona']);
+    });
+
+    it('keeps every chunk of a group with one pinned chunk', async () => {
+      const chunkGroupId = '00000000-0000-0000-0008-000000000021';
+      const chunk = { chunkGroupId, totalChunks: 2 };
+      await remember('pinned chunk', { ...chunk, chunkIndex: 0, isLocked: true });
+      await remember('sibling chunk', { ...chunk, chunkIndex: 1 });
+      await remember('unchunked');
+
+      await service.clearHistory(testChannelId, testPersonalityId);
+
+      expect(await stillRemembered()).toEqual(['pinned chunk', 'sibling chunk']);
+    });
   });
 
   describe('cleanupOldHistory', () => {
