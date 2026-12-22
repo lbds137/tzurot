@@ -195,6 +195,8 @@ describe('reopenBotLevelFailures (component, PGLite)', () => {
   const HOUR_MS = 60 * 60 * 1000;
   const BOT_USER = 'ab1e0000-0000-4000-8000-0000000000f1';
   const BOT_DISCORD = '900000000000000106';
+  const OTHER_USER = 'ab1e0000-0000-4000-8000-0000000000f2';
+  const OTHER_DISCORD = '900000000000000107';
   const queue = {} as Queue;
   let pglite: PGlite;
   let prisma: PrismaClient;
@@ -209,6 +211,12 @@ describe('reopenBotLevelFailures (component, PGLite)', () => {
       personaId: 'ab1e0000-0000-4000-8000-0000000020f1',
       discordId: BOT_DISCORD,
       username: 'userbot',
+    });
+    await seedUserWithPersona(prisma, {
+      userId: OTHER_USER,
+      personaId: 'ab1e0000-0000-4000-8000-0000000020f2',
+      discordId: OTHER_DISCORD,
+      username: 'userother',
     });
   });
 
@@ -228,7 +236,9 @@ describe('reopenBotLevelFailures (component, PGLite)', () => {
   /** One completed announcement created `ageHours` ago with one ledger row. */
   async function seedReleaseWithRow(options: {
     ageHours: number;
-    status: 'failed_bot_level' | 'failed_permanent' | 'failed_transient';
+    /** Hours before now the row was attempted; defaults to the release age. */
+    attemptedHoursAgo?: number;
+    status: 'failed_bot_level' | 'failed_permanent' | 'failed_transient' | 'sent';
     botLevelRetriedAt?: Date;
   }): Promise<{ releaseId: string; rowId: string }> {
     seq += 1;
@@ -253,6 +263,7 @@ describe('reopenBotLevelFailures (component, PGLite)', () => {
         releaseId,
         userId: BOT_USER,
         status: options.status,
+        attemptedAt: new Date(now - (options.attemptedHoursAgo ?? options.ageHours) * HOUR_MS),
         errorCode: options.status === 'failed_bot_level' ? '20026' : null,
         ...(options.botLevelRetriedAt !== undefined
           ? { botLevelRetriedAt: options.botLevelRetriedAt }
@@ -268,7 +279,7 @@ describe('reopenBotLevelFailures (component, PGLite)', () => {
 
   it('reopens an unspent failed_bot_level row mid-window, stamping the marker and reopening the announcement', async () => {
     const { releaseId, rowId } = await seedReleaseWithRow({
-      ageHours: 2,
+      ageHours: 14,
       status: 'failed_bot_level',
     });
 
@@ -285,7 +296,7 @@ describe('reopenBotLevelFailures (component, PGLite)', () => {
   it('does not reopen a row whose one retry is already spent', async () => {
     const spentAt = new Date(Date.now() - HOUR_MS);
     const { releaseId, rowId } = await seedReleaseWithRow({
-      ageHours: 2,
+      ageHours: 14,
       status: 'failed_bot_level',
       botLevelRetriedAt: spentAt,
     });
@@ -301,7 +312,7 @@ describe('reopenBotLevelFailures (component, PGLite)', () => {
 
   it('retries exactly once: a second bot-level failure after the reopen stays terminal', async () => {
     const { releaseId, rowId } = await seedReleaseWithRow({
-      ageHours: 2,
+      ageHours: 14,
       status: 'failed_bot_level',
     });
 
@@ -312,7 +323,11 @@ describe('reopenBotLevelFailures (component, PGLite)', () => {
     // A second report from bot-client: the bot is still blocked.
     await prisma.releaseDeliveryLog.update({
       where: { id: rowId },
-      data: { status: 'failed_bot_level', errorCode: '20026' },
+      data: {
+        status: 'failed_bot_level',
+        errorCode: '20026',
+        attemptedAt: new Date(Date.now() - 13 * HOUR_MS),
+      },
     });
     await prisma.releaseAnnouncement.update({
       where: { id: releaseId },
@@ -345,7 +360,7 @@ describe('reopenBotLevelFailures (component, PGLite)', () => {
 
   it('never reopens a failed_permanent row', async () => {
     const { releaseId, rowId } = await seedReleaseWithRow({
-      ageHours: 2,
+      ageHours: 14,
       status: 'failed_permanent',
     });
 
@@ -359,7 +374,7 @@ describe('reopenBotLevelFailures (component, PGLite)', () => {
   });
 
   it('leaves failed_transient to its own pass, which reopens it without stamping the bot-level marker', async () => {
-    const { rowId } = await seedReleaseWithRow({ ageHours: 2, status: 'failed_transient' });
+    const { rowId } = await seedReleaseWithRow({ ageHours: 14, status: 'failed_transient' });
 
     await reopenBotLevelFailures(prisma);
     const untouched = await readRow(rowId);
@@ -373,9 +388,9 @@ describe('reopenBotLevelFailures (component, PGLite)', () => {
   });
 
   it('keeps an announcement completed when its only failed row is not reopenable', async () => {
-    const permanent = await seedReleaseWithRow({ ageHours: 2, status: 'failed_permanent' });
+    const permanent = await seedReleaseWithRow({ ageHours: 14, status: 'failed_permanent' });
     const spent = await seedReleaseWithRow({
-      ageHours: 3,
+      ageHours: 15,
       status: 'failed_bot_level',
       botLevelRetriedAt: new Date(Date.now() - HOUR_MS),
     });
@@ -386,8 +401,83 @@ describe('reopenBotLevelFailures (component, PGLite)', () => {
     expect((await readRelease(spent.releaseId)).completedAt).not.toBeNull();
   });
 
+  it('leaves a row alone while its attempt is younger than the delay, inside the window', async () => {
+    const { releaseId, rowId } = await seedReleaseWithRow({
+      ageHours: 14,
+      attemptedHoursAgo: 11,
+      status: 'failed_bot_level',
+    });
+
+    const result = await reopenBotLevelFailures(prisma);
+
+    expect(result).toEqual({ announcementsReopened: 0, rowsReopened: 0 });
+    expect((await readRow(rowId)).status).toBe('failed_bot_level');
+    expect((await readRelease(releaseId)).completedAt).not.toBeNull();
+  });
+
+  it('does not reopen a row attempted 13 hours ago on a 15-minute-old release (lower bound)', async () => {
+    const { releaseId, rowId } = await seedReleaseWithRow({
+      ageHours: 0.25,
+      attemptedHoursAgo: 13,
+      status: 'failed_bot_level',
+    });
+
+    const result = await reopenBotLevelFailures(prisma);
+
+    expect(result).toEqual({ announcementsReopened: 0, rowsReopened: 0 });
+    expect((await readRow(rowId)).status).toBe('failed_bot_level');
+    expect((await readRelease(releaseId)).completedAt).not.toBeNull();
+  });
+
+  it('skips a row whose user has a delivery row for a newer release', async () => {
+    const older = await seedReleaseWithRow({ ageHours: 14, status: 'failed_bot_level' });
+    await seedReleaseWithRow({ ageHours: 5, status: 'sent' });
+
+    const result = await reopenBotLevelFailures(prisma);
+
+    expect(result).toEqual({ announcementsReopened: 0, rowsReopened: 0 });
+    const row = await readRow(older.rowId);
+    expect(row.status).toBe('failed_bot_level');
+    expect(row.botLevelRetriedAt).toBeNull();
+    expect((await readRelease(older.releaseId)).completedAt).not.toBeNull();
+  });
+
+  it('reopens only the user with no newer-release row on a shared older release', async () => {
+    const older = await seedReleaseWithRow({ ageHours: 14, status: 'failed_bot_level' });
+    const otherRowId = 'ab1e0000-0000-4000-8000-0000d1ffff01';
+    await prisma.releaseDeliveryLog.create({
+      data: {
+        id: otherRowId,
+        releaseId: older.releaseId,
+        userId: OTHER_USER,
+        status: 'failed_bot_level',
+        errorCode: '20026',
+        attemptedAt: new Date(Date.now() - 14 * HOUR_MS),
+      },
+    });
+    await seedReleaseWithRow({ ageHours: 5, status: 'sent' });
+
+    const result = await reopenBotLevelFailures(prisma);
+
+    expect(result).toEqual({ announcementsReopened: 1, rowsReopened: 1 });
+    expect((await readRow(otherRowId)).status).toBe('pending');
+    const botUserRow = await readRow(older.rowId);
+    expect(botUserRow.status).toBe('failed_bot_level');
+    expect(botUserRow.botLevelRetriedAt).toBeNull();
+  });
+
+  it('does not let an OLDER release with a row for the user block the retry', async () => {
+    await seedReleaseWithRow({ ageHours: 20, status: 'sent' });
+    const { rowId } = await seedReleaseWithRow({ ageHours: 14, status: 'failed_bot_level' });
+
+    const result = await reopenBotLevelFailures(prisma);
+
+    expect(result).toEqual({ announcementsReopened: 1, rowsReopened: 1 });
+    expect((await readRow(rowId)).status).toBe('pending');
+  });
+
   it('feeds the same run sweep: the reopened row is re-enqueued', async () => {
-    const { rowId } = await seedReleaseWithRow({ ageHours: 2, status: 'failed_bot_level' });
+    const { rowId } = await seedReleaseWithRow({ ageHours: 14, status: 'failed_bot_level' });
 
     await reopenBotLevelFailures(prisma);
     await sweepIncompleteBroadcasts({ prisma, queue });
