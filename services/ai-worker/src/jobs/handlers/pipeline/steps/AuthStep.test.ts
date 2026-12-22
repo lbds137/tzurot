@@ -2630,4 +2630,34 @@ describe('AuthStep', () => {
       expect(result.auth?.provider).toBe(AIProvider.ZaiCoding);
     });
   });
+
+  describe('reroll payer', () => {
+    it('resolves LLM and audio keys as the payer, and the STT preference as the author', async () => {
+      vi.mocked(mockApiKeyResolver.resolveApiKey).mockResolvedValue({
+        apiKey: 'sk-test-key',
+        provider: AIProvider.OpenRouter,
+        source: 'user',
+        isGuestMode: false,
+      });
+      const sttResolver = createMockSttResolver('voice-engine');
+      step = new AuthStep(mockApiKeyResolver, undefined, undefined, sttResolver);
+      const data = createValidJobData();
+      data.context.reroll = {
+        rowId: 'row-1',
+        attemptId: 'attempt-1',
+        payerUserId: 'operator-999',
+      };
+
+      await step.process({
+        job: createMockJob(data),
+        startTime: Date.now(),
+        config: { effectivePersonality: TEST_PERSONALITY, configSource: 'personality' },
+      });
+
+      const payers = vi.mocked(mockApiKeyResolver.resolveApiKey).mock.calls.map(call => call[0]);
+      // One LLM resolution plus the two audio providers.
+      expect(payers).toEqual(['operator-999', 'operator-999', 'operator-999']);
+      expect(sttResolver.resolveProvider).toHaveBeenCalledWith('user-456');
+    });
+  });
 });

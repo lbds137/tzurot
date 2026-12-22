@@ -13,8 +13,9 @@
  *   that reply was posted (the old reply's ids are still excluded as
  *   belt-and-braces).
  *
- * Both run as the persona owner (`resolveRerollTurnUser`) so billing and persona
- * resolution follow the turn owner even when the bot owner clicks. The shared
+ * Both run AS the persona owner (`resolveRerollTurnUser`), so persona, memory
+ * and settings resolution follow the turn owner even when the bot owner clicks,
+ * while the clicker pays (`context.reroll.payerUserId`). The shared
  * characterTurn helpers are reused as-is; this module only orchestrates.
  */
 
@@ -106,9 +107,9 @@ function rerollBounds(preflight: RerollPreflight): {
 }
 
 /**
- * Gates run for the clicker and, when different, for the turn owner the
- * generation is billed and attributed to (a bot owner clicking must not
- * generate as a denylisted owner). A refusal has already replied.
+ * Gates run for the clicker (who pays) and, when different, for the turn owner
+ * the generation is attributed to (a bot owner clicking must not generate as a
+ * denylisted owner). A refusal has already replied.
  */
 async function passesGates(
   interaction: MessageContextMenuCommandInteraction,
@@ -181,7 +182,6 @@ export async function submitRerollTurn(input: {
     personality,
     channel.id
   );
-  const extendedContext = buildExtendedContextSettings(resolvedConfig);
   const botUserId = interaction.client.user.id;
   const { trigger } = preflight;
 
@@ -210,7 +210,7 @@ export async function submitRerollTurn(input: {
     personality,
     isWeighInMode ? WEIGH_IN_MESSAGE : trigger.content,
     {
-      extendedContext,
+      extendedContext: buildExtendedContextSettings(resolvedConfig),
       botUserId,
       overrideUser: turnUser,
       ...(isWeighInMode
@@ -238,6 +238,7 @@ export async function submitRerollTurn(input: {
   context.reroll = {
     rowId: preflight.rowId,
     attemptId,
+    payerUserId: interaction.user.id,
     ...bounds.history,
     ...(sessionIncognito ? { skipMemoryWrite: true } : {}),
   };

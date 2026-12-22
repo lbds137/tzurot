@@ -16,6 +16,7 @@ import {
   imageDescriptionJobDataSchema,
 } from '@tzurot/common-types/types/jobs';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { payerIdOf } from '@tzurot/common-types/utils/payerId';
 import { attachmentUrlShape, filenameShape } from '@tzurot/common-types/utils/logContentPreview';
 import { describeImage } from '../services/MultimodalProcessor.js';
 import { describeImageWithFallback } from '../services/multimodal/describeImageWithFallback.js';
@@ -326,13 +327,15 @@ export async function processImageDescriptionJob(
     'Processing image description job'
   );
 
+  // Keys follow whoever pays; the log fields below stay the author's.
+  const payerId = payerIdOf(context);
   const resolvedGuestMode =
-    apiKeyResolver !== undefined ? await resolveGuestMode(apiKeyResolver, context.userId) : false;
+    apiKeyResolver !== undefined ? await resolveGuestMode(apiKeyResolver, payerId) : false;
 
   const { visionAuth, isGuestMode, userApiKey, visionProvider, visionModel, apiKeySource } =
     resolveImageJobAuth(
       apiKeyResolver,
-      context.userId,
+      payerId,
       personality,
       parentRequestId ?? requestId,
       resolvedGuestMode

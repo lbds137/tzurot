@@ -31,7 +31,12 @@ describe('resolveIncognito', () => {
     const isSessionActive = vi.fn(async () => false);
 
     const result = await resolveIncognito(
-      ctx('personal', { rowId: 'r', attemptId: 'a', skipMemoryWrite: true }),
+      ctx('personal', {
+        rowId: 'r',
+        attemptId: 'a',
+        payerUserId: 'operator-999',
+        skipMemoryWrite: true,
+      }),
       isSessionActive
     );
 

@@ -1137,6 +1137,30 @@ describe('DependencyStep', () => {
       expect(result.preprocessing?.extendedContextAttachments).toHaveLength(1);
     });
 
+    it('hands the payer to vision auth on a reroll', async () => {
+      const stepWithResolver = new DependencyStep({
+        tryResolveUserKey: vi.fn(),
+        resolveApiKey: vi.fn(),
+      } as unknown as NonNullable<ConstructorParameters<typeof DependencyStep>[0]>);
+      mockProcessAttachments.mockResolvedValueOnce([]);
+      const context = buildCrossProviderContext();
+      context.job.data.context.reroll = {
+        rowId: 'row-1',
+        attemptId: 'attempt-1',
+        payerUserId: 'operator-999',
+      };
+
+      await stepWithResolver.process(context);
+
+      expect(mockProcessAttachments).toHaveBeenCalledWith(
+        expect.any(Array),
+        CROSS_PROVIDER_PERSONALITY,
+        expect.objectContaining({
+          visionAuth: expect.objectContaining({ userId: 'operator-999' }),
+        })
+      );
+    });
+
     it('forwards the visionAuth bundle with guest-mode inputs for guest cross-provider', async () => {
       // Phase-4: the guest branch (resolveApiKey system fallback vs. tryResolveUserKey)
       // moved into describeImageWithFallback (invoked deep in the mocked-away

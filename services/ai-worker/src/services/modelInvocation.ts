@@ -10,6 +10,7 @@
 import { type BaseMessage } from '@langchain/core/messages';
 import { TEXT_LIMITS } from '@tzurot/common-types/constants/discord';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { payerIdOf } from '@tzurot/common-types/utils/payerId';
 import { contentDigest, contentPreview } from '@tzurot/common-types/utils/logContentPreview';
 import { contentToText } from '../utils/baseMessageContent.js';
 import { readRoutedModel } from './multimodal/readRoutedModel.js';
@@ -212,7 +213,7 @@ export async function invokeModelAndClean(
   const cacheKeyId = authCacheKeyId(
     { keyProvenance: opts.keyProvenance },
     opts.userApiKey,
-    opts.context.userId
+    payerIdOf(opts.context)
   );
   const resolvedProvider = resolveProvider(modelCallConfig.provider);
   const response = await invokeWithAffordableBudgetRetry({

@@ -185,6 +185,21 @@ describe('invokeModelAndClean', () => {
     ]);
   });
 
+  it("scopes a reroll's doom-cache bucket to the payer", async () => {
+    await invokeModelAndClean(deps, {
+      ...baseOpts,
+      userApiKey: 'test-user-key',
+      context: {
+        ...context,
+        reroll: { rowId: 'row-1', attemptId: 'attempt-1', payerUserId: 'operator-999' },
+      },
+    });
+
+    expect(mockInvokeWithRetry).toHaveBeenCalledWith(
+      expect.objectContaining({ cacheKeyId: 'user:operator-999' })
+    );
+  });
+
   it('forwards expectsRawResponse from getModel to invokeWithRetry', async () => {
     mockGetModel.mockReturnValue({
       model: { fakeModel: true },

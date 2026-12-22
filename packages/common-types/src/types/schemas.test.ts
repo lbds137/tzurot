@@ -396,4 +396,37 @@ describe('generateRequestSchema', () => {
       expect(validated.personality).toHaveProperty('contextWindowTokens');
     }
   });
+
+  it('should reject a reroll that names no payer', () => {
+    const request = {
+      personality: {
+        id: 'test-id',
+        name: 'Test',
+        displayName: 'Test',
+        slug: 'test',
+        ownerId: 'owner-uuid-test',
+        systemPrompt: 'Test',
+        model: 'google/gemini-2.5-pro',
+        provider: 'openrouter',
+        temperature: 0.8,
+        maxTokens: 2048,
+        contextWindowTokens: 131072,
+        characterInfo: 'Test',
+        personalityTraits: 'Test',
+      },
+      message: 'Hello',
+      context: {
+        userId: 'user-123',
+        channelId: 'channel-123',
+        reroll: { rowId: 'row-1', attemptId: 'attempt-1' },
+      },
+    };
+
+    const result = generateRequestSchema.safeParse(request);
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map(issue => issue.path)).toEqual([
+      ['context', 'reroll', 'payerUserId'],
+    ]);
+  });
 });

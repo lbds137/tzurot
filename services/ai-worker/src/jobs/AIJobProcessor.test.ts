@@ -412,6 +412,36 @@ describe('AIJobProcessor', () => {
         });
       });
 
+      it('transcribes a reroll with the payer key and the author STT preference', async () => {
+        const mockResolver = createMockApiKeyResolver('el-test-key-abc');
+        const mockStt = createMockSttResolver('elevenlabs');
+        const processorWithResolver = new AIJobProcessor({
+          prisma: mockPrisma,
+          ragService: mockRAGService,
+          apiKeyResolver: mockResolver,
+          sttResolver: mockStt,
+        });
+
+        vi.mocked(processAudioTranscriptionJob).mockResolvedValue(audioResult);
+        const job = createMockJob(
+          {
+            ...audioJobData,
+            context: { ...audioJobData.context, payerUserId: 'operator-999' },
+          },
+          'audio-job-123'
+        );
+
+        await processorWithResolver.processJob(job);
+
+        expect(mockResolver.resolveApiKey).toHaveBeenCalledWith(
+          'operator-999',
+          AIProvider.ElevenLabs
+        );
+        expect(
+          (mockStt as unknown as { resolveProvider: ReturnType<typeof vi.fn> }).resolveProvider
+        ).toHaveBeenCalledWith('user-123');
+      });
+
       it('resolves Mistral API key when STT cascade picks mistral', async () => {
         const mistralKey = 'mistral-test-key';
         const mockResolver = {
@@ -1133,7 +1163,7 @@ describe('AIJobProcessor', () => {
           context: {
             ...baseLLMJobData.context,
             triggerMessageId: 'discord-msg-123',
-            reroll: { rowId: 'row-9', attemptId: 'attempt-1' },
+            reroll: { rowId: 'row-9', attemptId: 'attempt-1', payerUserId: 'operator-999' },
           },
         });
 

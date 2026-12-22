@@ -56,7 +56,12 @@ describe('buildConversationContext', () => {
   });
 
   it('forwards the reroll marker, skipMemoryWrite included (session-incognito reroll seam)', () => {
-    const reroll = { rowId: 'row-1', attemptId: 'attempt-1', skipMemoryWrite: true };
+    const reroll = {
+      rowId: 'row-1',
+      attemptId: 'attempt-1',
+      payerUserId: 'operator-999',
+      skipMemoryWrite: true,
+    };
     const jobContext = { ...createMinimalJobContext(), reroll };
 
     const result = buildConversationContext(

@@ -472,6 +472,74 @@ describe('BullMQ Job Contract Tests', () => {
     });
   });
 
+  describe('Reroll payer', () => {
+    const childContext = { userId: 'author', channelId: 'channel-123', payerUserId: 'operator' };
+    const personality = {
+      id: 'personality-123',
+      name: 'TestPersonality',
+      displayName: 'Test Personality',
+      slug: 'test',
+      ownerId: 'owner-uuid-test',
+      systemPrompt: 'You are a helpful assistant',
+      model: 'gpt-4',
+      provider: 'openrouter',
+      temperature: 0.7,
+      maxTokens: 2000,
+      contextWindowTokens: 8192,
+      characterInfo: 'A helpful test personality',
+      personalityTraits: 'Helpful, friendly',
+      voiceEnabled: false,
+    };
+
+    it('keeps payerUserId on an audio transcription job context', () => {
+      const result = audioTranscriptionJobDataSchema.parse({
+        requestId: 'req-payer-audio',
+        jobType: JobType.AudioTranscription,
+        responseDestination: DISCORD_DESTINATION,
+        attachment: AUDIO_ATTACHMENT,
+        context: childContext,
+      });
+
+      expect(result.context).toEqual(childContext);
+    });
+
+    it('keeps payerUserId on an image description job context', () => {
+      const result = imageDescriptionJobDataSchema.parse({
+        requestId: 'req-payer-image',
+        jobType: JobType.ImageDescription,
+        responseDestination: DISCORD_DESTINATION,
+        attachments: [{ url: 'https://example.com/image.png', contentType: 'image/png' }],
+        personality,
+        context: childContext,
+      });
+
+      expect(result.context).toEqual(childContext);
+    });
+
+    it('rejects a generation job whose reroll names no payer', () => {
+      const job = {
+        requestId: 'req-payer-llm',
+        jobType: JobType.LLMGeneration,
+        responseDestination: DISCORD_DESTINATION,
+        personality,
+        message: 'Hello',
+        context: {
+          kind: 'envelope',
+          userId: 'author',
+          rawAssemblyInputs: { rawMessageContent: 'Hello' },
+          reroll: { rowId: 'row-1', attemptId: 'attempt-1' },
+        },
+      };
+
+      const result = llmGenerationJobDataSchema.safeParse(job);
+
+      expect(result.success).toBe(false);
+      expect(result.error?.issues.map(issue => issue.path)).toEqual([
+        ['context', 'reroll', 'payerUserId'],
+      ]);
+    });
+  });
+
   describe('Schema Validation - Audio Transcription Result', () => {
     it('should validate a successful transcription result', () => {
       const validResult: AudioTranscriptionResult = {
