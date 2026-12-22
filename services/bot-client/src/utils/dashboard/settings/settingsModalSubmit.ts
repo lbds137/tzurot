@@ -124,7 +124,7 @@ export async function handleSettingsModal(
   // cascade tiers, meaningless for a non-cascading bag. Catch it here with the
   // same friendly shape as the button-path guard.
   if (error === undefined && parsedInput.value === null && isPlainSetting(config, setting)) {
-    error = 'This setting has no Auto — enter an explicit value.';
+    error = 'This setting has no default to go back to. Enter a value.';
   }
 
   if (error !== undefined) {

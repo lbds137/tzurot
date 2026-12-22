@@ -160,7 +160,7 @@ describe('handleResetAction', () => {
 
     expect(resetHandler).not.toHaveBeenCalled();
     expect(embedDescription(interaction)).toContain(
-      '2 settings on **Memory** will go back to Auto.'
+      '2 settings on **Memory** will go back to the default.'
     );
     expect(confirmButtonIds(interaction)).toEqual([
       'test-settings::reset-cancel::entity-1::page:memory',
@@ -179,7 +179,7 @@ describe('handleResetAction', () => {
     });
 
     expect(embedDescription(interaction)).toContain(
-      '3 settings across **all settings** will go back to Auto.'
+      '3 settings across **all settings** will go back to the default.'
     );
     expect(confirmButtonIds(interaction)).toEqual([
       'test-settings::reset-cancel::entity-1::all',

@@ -27,8 +27,8 @@ export function parseNumericInputValue(
 ): ParsedSettingValue {
   const trimmed = input.trim().toLowerCase();
 
-  // Empty or "auto" means inherit
-  if (trimmed === '' || trimmed === 'auto') {
+  // Empty, "default", or the legacy "auto" means use the default (inherit)
+  if (trimmed === '' || trimmed === 'default' || trimmed === 'auto') {
     return { value: null };
   }
 

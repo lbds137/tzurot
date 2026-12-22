@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3237,
-    "sites": 7452
+    "entries": 3235,
+    "sites": 7454
   },
   "entries": [
     {
@@ -585,12 +585,6 @@
       "file": "services/bot-client/src/commands/admin/settings.ts",
       "symbol": "customId",
       "count": 3
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/commands/admin/settings.ts",
-      "symbol": "escapeMarkdown",
-      "count": 1
     },
     {
       "category": "client-methods",
@@ -10430,7 +10424,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/utils/dashboard/settings/SettingsDashboardBuilder.ts",
       "symbol": "addFields",
-      "count": 5
+      "count": 6
     },
     {
       "category": "client-methods",
@@ -17330,13 +17324,13 @@
       "category": "message-builders",
       "file": "services/bot-client/src/utils/dashboard/settings/SettingsDashboardBuilder.ts",
       "symbol": "inline",
-      "count": 5
+      "count": 6
     },
     {
       "category": "message-builders",
       "file": "services/bot-client/src/utils/dashboard/settings/SettingsDashboardBuilder.ts",
       "symbol": "name",
-      "count": 5
+      "count": 6
     },
     {
       "category": "message-builders",
@@ -17348,7 +17342,7 @@
       "category": "message-builders",
       "file": "services/bot-client/src/utils/dashboard/settings/SettingsDashboardBuilder.ts",
       "symbol": "value",
-      "count": 5
+      "count": 6
     },
     {
       "category": "message-builders",
@@ -19028,12 +19022,6 @@
       "category": "unclassified",
       "file": "services/bot-client/src/commands/admin/servers.ts",
       "symbol": "size",
-      "count": 1
-    },
-    {
-      "category": "unclassified",
-      "file": "services/bot-client/src/commands/admin/settings.ts",
-      "symbol": "maskedLink",
       "count": 1
     },
     {

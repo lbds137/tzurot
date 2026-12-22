@@ -1,7 +1,7 @@
 /**
  * The settings dashboard reset flow behind Reset page and Reset all: the
  * first click renders a Tier-A Cancel/Confirm surface naming how many
- * settings go back to Auto (design-system §3.5 — one-click bulk-destructive
+ * settings go back to the default (design-system §3.5 — one-click bulk-destructive
  * dashboard actions confirm; the typed-phrase Tier B stays reserved for
  * irreversible purge-class acts), and Confirm clears exactly the scope's
  * locally-set settings through the dashboard's batch clear in one save.
@@ -101,7 +101,7 @@ async function renderScopeHome(
   await interaction.editReply(buildLandingMessage(config, session));
 }
 
-/** "3 settings on **Memory** will go back to Auto." — the count and the scope. */
+/** "3 settings on **Memory** will go back to the default." — the count and the scope. */
 function describeReset(
   session: SettingsDashboardSession,
   scope: ResetScope,
@@ -114,7 +114,7 @@ function describeReset(
       : 'across **all settings**';
   const safeName = escapeMarkdown(session.entityName, { maskedLink: true });
   return (
-    `${settings} ${where} will go back to Auto.\n\n` +
+    `${settings} ${where} will go back to the default.\n\n` +
     `Editing **${safeName}**. The values set here cannot be recovered.`
   );
 }

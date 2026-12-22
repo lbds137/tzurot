@@ -28,39 +28,38 @@ export const VOICE_ENABLED_DESCRIPTION_NOTE =
 export const EXTENDED_CONTEXT_SETTINGS: SettingDefinition[] = [
   {
     id: 'maxMessages',
-    label: 'Max Messages',
+    label: 'Recent messages to read',
     emoji: '💬',
     description:
-      'Maximum number of recent messages to include in context. ' +
-      'Higher values provide more context but increase processing time.',
+      'How many recent messages the character reads before it replies. ' +
+      'More gives it more to go on, but replies take longer.',
     type: SettingType.NUMERIC,
     min: 1,
     max: 100,
-    placeholder: 'Enter a number (1-100) or "auto"',
+    placeholder: 'Enter a number (1-100) or "default"',
     helpText: 'Discord API limit: 100 messages per fetch',
   },
   {
     id: 'maxAge',
-    label: 'Max Age',
+    label: 'Oldest message to read',
     emoji: '⏱️',
     description:
-      'Maximum age of messages to include. Messages older than this are excluded. ' +
-      'Use "off" to disable age filtering (only count-based limits apply).',
+      'Messages older than this are skipped. "off" means any age, up to the message limit.',
     type: SettingType.DURATION,
     placeholder: 'e.g., 2h, 30m, 1d, or "off"',
     helpText: 'Examples: 30m (30 minutes), 2h (2 hours), 1d (1 day)',
   },
   {
     id: 'maxImages',
-    label: 'Max Images',
+    label: 'Images to look at',
     emoji: '🖼️',
     description:
-      'Maximum number of images to process with vision AI. ' +
-      'Set to 0 to disable proactive image processing (images are only processed when explicitly referenced).',
+      'How many recent images from earlier messages the character looks at. ' +
+      'At 0 it skips images from earlier messages.',
     type: SettingType.NUMERIC,
     min: 0,
     max: 20,
-    placeholder: 'Enter a number (0-20) or "auto"',
+    placeholder: 'Enter a number (0-20) or "default"',
     helpText: '0 = lazy mode (process on reference), higher values = proactive processing',
   },
 ];
@@ -71,11 +70,11 @@ export const EXTENDED_CONTEXT_SETTINGS: SettingDefinition[] = [
 export const MEMORY_SETTINGS: SettingDefinition[] = [
   {
     id: 'crossChannelHistoryEnabled',
-    label: 'Cross-Channel History',
+    label: 'Read other channels',
     emoji: '🔀',
     description:
-      'Fill unused context budget with conversation history from other channels. ' +
-      'When enabled, characters remember conversations from other channels with you.',
+      'Lets the character also read its conversations with the same person in other channels, ' +
+      'when there is room.',
     type: SettingType.TRI_STATE,
     helpText:
       'When enabled, fills unused context with conversation history from other channels ' +
@@ -85,75 +84,92 @@ export const MEMORY_SETTINGS: SettingDefinition[] = [
   },
   {
     id: 'crossChannelRenderMode',
-    label: 'Cross-Channel Content',
+    label: 'Replies from other channels',
     emoji: '🗣️',
     description:
-      'What the character sees from your conversations in other channels: both sides, ' +
-      'or only your own messages. Your-messages-only keeps the continuity without the ' +
-      'character re-reading its own past replies.',
+      'What the character sees from other channels: the whole conversation, or only what ' +
+      'people said to it. Applies only when "Read other channels" is on.',
     type: SettingType.ENUM,
     choices: [
-      { value: 'both', label: 'Both sides', emoji: '💬' },
-      { value: 'user-only', label: 'Your messages only', emoji: '🙋' },
+      {
+        value: 'both',
+        label: 'Full text',
+        emoji: '💬',
+        description: 'Both sides, exactly as written.',
+      },
+      {
+        value: 'user-only',
+        label: 'Leave them out',
+        emoji: '🙋',
+        description: 'Only what people said to it.',
+      },
     ],
-    helpText: 'Only applies when Cross-Channel History is enabled.',
+    helpText: 'Only applies when Read other channels is enabled.',
   },
   {
     id: 'crossChannelMaxMessages',
-    label: 'Cross-Channel Max Messages',
+    label: 'Messages from other channels',
     emoji: '🔢',
-    description:
-      'How many recent messages to pull from other channels, across all of them. ' +
-      'Leave on auto to follow Max Messages.',
+    description: 'How many recent messages to read from other channels, all of them together.',
     type: SettingType.NUMERIC,
     min: 1,
     max: 100,
-    placeholder: 'Enter a number (1-100) or "auto"',
-    nullDisplay: 'Auto (follows Max Messages)',
+    placeholder: 'Enter a number (1-100) or "default"',
+    nullDisplay: 'Same as Recent messages to read',
     helpText:
-      'Applies only when Cross-Channel History is enabled. This is a total across ' +
+      'Applies only when Read other channels is enabled. This is a total across ' +
       'channels, not per channel, and it counts messages as fetched — with ' +
-      'Cross-Channel Content set to your messages only, the character sees fewer ' +
+      'Replies from other channels set to Leave them out, the character sees fewer ' +
       'than this number, since the replies are dropped after the fetch.',
   },
   {
     id: 'sameChannelRenderMode',
-    label: 'This-Channel Content',
+    label: 'Older replies in this channel',
     emoji: '📜',
-    description:
-      'What the character sees from the older part of THIS channel: every turn, ' +
-      'its own older replies replaced by their stored summary, or only your ' +
-      'messages. Summarizing keeps what it said without it re-reading its own prose.',
+    description: "How the character's own older replies appear when it rereads this channel.",
     type: SettingType.ENUM,
     choices: [
-      { value: 'both', label: 'Every turn', emoji: '💬' },
-      { value: 'summarized', label: 'Summarize its older replies', emoji: '📝' },
-      { value: 'user-only', label: 'Your messages only', emoji: '🙋' },
+      {
+        value: 'both',
+        label: 'Full text',
+        emoji: '💬',
+        description: 'Every reply exactly as written.',
+      },
+      {
+        value: 'summarized',
+        label: 'Summaries',
+        emoji: '📝',
+        description: 'A short note of what it said. Helps stop it copying its own style.',
+      },
+      {
+        value: 'user-only',
+        label: 'Leave them out',
+        emoji: '🙋',
+        description: 'Only what people said to it.',
+      },
     ],
-    helpText: 'The most recent exchanges always stay verbatim — see Verbatim Exchanges.',
+    helpText: 'The most recent exchanges always stay verbatim — see Keep word for word.',
   },
   {
     id: 'sameChannelVerbatimExchanges',
-    label: 'Verbatim Exchanges',
+    label: 'Keep word for word',
     emoji: '🔒',
     description:
-      'How many of the most recent exchanges in this channel always stay word-for-word, ' +
-      'regardless of This-Channel Content. An exchange runs up to and including the ' +
-      "character's reply.",
+      'How many of the latest exchanges stay exactly as written. ' +
+      "An exchange ends with the character's reply.",
     type: SettingType.NUMERIC,
     min: 1,
     max: 50,
-    placeholder: 'Enter a number (1-50) or "auto"',
-    nullDisplay: 'Auto (inherits; default 10)',
-    helpText: 'Only applies when This-Channel Content is not set to every turn.',
+    placeholder: 'Enter a number (1-50) or "default"',
+    nullDisplay: '10 (built-in default)',
+    helpText: 'Has no effect while "Older replies in this channel" is set to Full text.',
   },
   {
     id: 'shareLtmAcrossPersonalities',
-    label: 'Share Memories',
+    label: 'Share memories between characters',
     emoji: '🧠',
     description:
-      'Share long-term memories across all characters. ' +
-      'When enabled, what you tell one character is remembered by all others.',
+      "Lets each character use long-term memories from the same person's talks with other characters.",
     type: SettingType.TRI_STATE,
     helpText:
       'When enabled, long-term memories are shared across all characters ' +
@@ -161,50 +177,70 @@ export const MEMORY_SETTINGS: SettingDefinition[] = [
   },
   {
     id: 'shareHistoryAcrossPersonalities',
-    label: 'Share Chat History',
+    label: "See each other's chat",
     emoji: '📜',
     description:
-      "Controls whether characters see each other's replies (and your messages to them) " +
-      'in the same channel, or only their own conversation with you.',
+      "Whether characters in the same channel see each other's replies and the messages " +
+      'people send them.',
     type: SettingType.ENUM,
     choices: [
-      { value: 'always', label: 'Always Shared', emoji: '📜' },
-      { value: 'guilds-only', label: 'Shared in Servers, Isolated in DMs', emoji: '🏰' },
-      { value: 'dms-only', label: 'Shared in DMs, Isolated in Servers', emoji: '✉️' },
-      { value: 'never', label: 'Always Isolated', emoji: '🔒' },
+      {
+        value: 'always',
+        label: 'Always',
+        emoji: '📜',
+        description: "Characters see each other's replies, and what people say to them.",
+      },
+      {
+        value: 'guilds-only',
+        label: 'In servers only',
+        emoji: '🏰',
+        description:
+          'Shared in servers. In DMs, each character reads only its own conversation with you.',
+      },
+      {
+        value: 'dms-only',
+        label: 'In DMs only',
+        emoji: '✉️',
+        description:
+          'Shared in DMs. In servers, each character reads only its own conversation with you.',
+      },
+      {
+        value: 'never',
+        label: 'Never',
+        emoji: '🔒',
+        description: 'Each character reads only its own conversation with you.',
+      },
     ],
     helpText:
-      '"Isolated" means a character reads only its own conversation with you. ' +
-      "In DMs that covers everything it picks up on its own — no other character's replies, " +
-      "and none of your messages to them. Replying directly to another character's message " +
-      'still shows that message, since that is you quoting it on purpose. In servers, ' +
-      'isolation applies to stored history only: recent messages still visible in the ' +
-      'channel can still be included, since everyone there can already see them.',
+      'In DMs, not sharing covers everything a character picks up on its own. ' +
+      "Replying directly to another character's message still shows it that message, " +
+      'since you quoted it on purpose. In servers, not sharing covers saved history only: ' +
+      'recent messages still visible in the channel can still be included, since everyone ' +
+      'there can already see them.',
   },
   {
     id: 'memoryScoreThreshold',
-    label: 'Memory Relevance',
+    label: 'How closely a memory must match',
     emoji: '📊',
     description:
-      'Minimum similarity score for memory retrieval. ' +
-      'Higher values return only highly relevant memories; lower values cast a wider net.',
+      'From 0 to 1. Higher brings back only close matches; lower brings back more, ' +
+      'including loose ones.',
     type: SettingType.NUMERIC,
     min: 0,
     max: 1,
-    placeholder: 'Enter a number (0-1) or "auto"',
+    placeholder: 'Enter a number (0-1) or "default"',
     helpText: 'Default: 0.5. Range 0 (everything) to 1 (exact match only)',
   },
   {
     id: 'memoryLimit',
-    label: 'Memory Limit',
+    label: 'Memories per reply',
     emoji: '📝',
     description:
-      'Maximum number of long-term memories to retrieve per message. ' +
-      'Higher values provide more context but increase processing time.',
+      'The most long-term memories a character can use for one reply. 0 turns memories off.',
     type: SettingType.NUMERIC,
     min: 0,
     max: 100,
-    placeholder: 'Enter a number (0-100) or "auto"',
+    placeholder: 'Enter a number (0-100) or "default"',
     helpText: 'Default: 20. Set to 0 to disable memory retrieval',
   },
 ];
@@ -215,18 +251,32 @@ export const MEMORY_SETTINGS: SettingDefinition[] = [
 export const DISPLAY_SETTINGS: SettingDefinition[] = [
   {
     id: 'footerStyle',
-    label: 'Footer Style',
+    label: 'Line under each reply',
     emoji: '🏷️',
-    description:
-      'How the footer under AI responses reads. "Compact" shows the model with modes as emoji ' +
-      '(🌱 fresh, 👻 incognito, 📍 auto-reply, 🆓 free, ⏰ late), "Words" spells every tag out, ' +
-      '"Off" hides the model line; the transcript attribution on voice messages drops only when Off is your default. ' +
-      'Fallback and failure notices show in every style.',
+    description: 'How the line under each reply looks. Fallback and failure notices always show.',
     type: SettingType.ENUM,
     choices: [
-      { value: 'compact', label: 'Compact', emoji: '🔣' },
-      { value: 'words', label: 'Words', emoji: '🔤' },
-      { value: 'off', label: 'Off', emoji: '🚫' },
+      {
+        value: 'compact',
+        label: 'Compact',
+        emoji: '🔣',
+        description:
+          'The model, with modes as emoji: 🌱 fresh, 👻 incognito, 📍 auto-reply, 🆓 free, ⏰ late.',
+      },
+      {
+        value: 'words',
+        label: 'Words',
+        emoji: '🔤',
+        description: 'The model, with every mode spelled out.',
+      },
+      {
+        value: 'off',
+        label: 'Off',
+        emoji: '🚫',
+        description:
+          'Hides the model line. If Off is your default, voice messages also drop the line ' +
+          'saying who wrote the transcript.',
+      },
     ],
   },
 ];
@@ -237,11 +287,11 @@ export const DISPLAY_SETTINGS: SettingDefinition[] = [
  */
 const VOICE_TRANSCRIPTION_SETTING: SettingDefinition = {
   id: 'voiceTranscriptionEnabled',
-  label: 'Voice Transcription',
+  label: 'Turn voice messages into text',
   emoji: '🎙️',
   description:
-    'Auto-transcribe voice messages to text before AI processing. ' +
-    'When enabled, voice messages are converted to text using the voice engine.',
+    'Writes out voice messages so characters can read them. ' +
+    'Needs the voice engine service (VOICE_ENGINE_URL).',
   type: SettingType.TRI_STATE,
   helpText: 'Requires a running voice engine service (VOICE_ENGINE_URL)',
 };
@@ -252,18 +302,31 @@ const VOICE_TRANSCRIPTION_SETTING: SettingDefinition = {
  */
 const VOICE_RESPONSE_MODE_SETTING: SettingDefinition = {
   id: 'voiceResponseMode',
-  label: 'Voice Response Mode',
+  label: 'Spoken replies',
   emoji: '🔊',
-  description:
-    'Controls when AI responses are converted to voice audio. ' +
-    '"Always" sends voice for every response, "Voice Only" only when the user sends voice, ' +
-    '"Never" disables TTS entirely.',
+  description: 'When a character answers out loud.',
   type: SettingType.ENUM,
   choices: [
-    { value: 'always', label: 'Always', emoji: '🔊' },
-    { value: 'voice-only', label: 'Voice Only', emoji: '🎙️' },
-    { value: 'never', label: 'Never', emoji: '🔇' },
+    {
+      value: 'always',
+      label: 'Always',
+      emoji: '🔊',
+      description: 'It answers out loud every time.',
+    },
+    {
+      value: 'voice-only',
+      label: 'Only when you send voice',
+      emoji: '🎙️',
+      description: 'It answers out loud only when you send a voice message.',
+    },
+    {
+      value: 'never',
+      label: 'Never',
+      emoji: '🔇',
+      description: 'It answers in text only.',
+    },
   ],
+  helpText: 'The character also needs a voice set up.',
 };
 
 /** All voice settings (admin tier only — includes transcription) */
@@ -291,8 +354,15 @@ export const ALL_SETTINGS: SettingDefinition[] = [
   ...VOICE_SETTINGS,
 ];
 
-const DISABLE_ONLY_HELP_SUFFIX =
-  ' Only individual users can enable this setting; at this tier you can only disable it or leave it on Auto.';
+/**
+ * The sentence that says who can turn a sharing setting on. Shared by the
+ * help text here and the rejection in settingsUpdate.ts, so the two never
+ * drift apart.
+ */
+export const DISABLE_ONLY_SENTENCE =
+  'Only each person can turn this on for themselves. Here you can turn it off or use the default.';
+
+const DISABLE_ONLY_HELP_SUFFIX = ` ${DISABLE_ONLY_SENTENCE}`;
 
 /**
  * The shared D14 concern-page grouping for cascade dashboards (design-system

@@ -308,7 +308,7 @@ describe('handleSetButton', () => {
     expect(updateHandler).not.toHaveBeenCalled();
     expect(interaction.followUp).toHaveBeenCalledWith({
       content:
-        'Only individual users can enable this setting — at this tier you can only disable it or leave it on Auto.',
+        'Only each person can turn this on for themselves. Here you can turn it off or use the default.',
       flags: MessageFlags.Ephemeral,
     });
     expect(interaction.editReply).not.toHaveBeenCalled();

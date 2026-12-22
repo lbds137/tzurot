@@ -14,7 +14,6 @@
  */
 
 import {
-  escapeMarkdown,
   type ButtonInteraction,
   type StringSelectMenuInteraction,
   type ModalSubmitInteraction,
@@ -28,6 +27,7 @@ import { CATALOG } from '../../ux/catalog/catalog.js';
 import { classifyGatewayFailure } from '../../ux/catalog/classify.js';
 import { renderSpec } from '../../ux/render/render.js';
 import { clientsFor } from '../../utils/gatewayClients.js';
+import { safeBotName } from '../../utils/dashboard/settings/settingSourceText.js';
 import { invalidateAdminSettingsCache } from '../../utils/gatewayServiceCalls.js';
 import {
   type SettingsData,
@@ -128,9 +128,7 @@ export async function handleSettings(context: DeferredCommandContext): Promise<v
     // Pass the underlying interaction since createSettingsDashboard expects ChatInputCommandInteraction
     // The bot's name is user-visible free text in a description: escape it like
     // every other name that reaches a dashboard render site.
-    const botName = escapeMarkdown(context.interaction.client.user?.username ?? 'this bot', {
-      maskedLink: true,
-    });
+    const botName = safeBotName(context.interaction.client.user?.username, 'this bot');
     await createSettingsDashboard(context.interaction, {
       config: ADMIN_SETTINGS_CONFIG,
       data,

@@ -166,7 +166,7 @@ describe('settingsButtonBuilders', () => {
       const buttons = getButtons(row);
 
       expect(buttons).toHaveLength(3);
-      expect(buttons[0].label).toBe('Auto (Inherit)');
+      expect(buttons[0].label).toBe('Use the default');
       expect(buttons[1].label).toBe('Enable');
       expect(buttons[2].label).toBe('Disable');
     });
@@ -231,7 +231,7 @@ describe('settingsButtonBuilders', () => {
       const buttons = getButtons(row);
 
       expect(buttons).toHaveLength(2);
-      expect(buttons[0].label).toBe('Auto (Inherit)');
+      expect(buttons[0].label).toBe('Use the default');
       expect(buttons[0].custom_id).toBe('test-settings::set::test-entity::testToggle:auto');
       expect(buttons[0].style).toBe(ButtonStyle.Secondary);
       expect(buttons[1].label).toBe('Disable');
@@ -278,7 +278,7 @@ describe('settingsButtonBuilders', () => {
       const buttons = getButtons(row);
 
       expect(buttons).toHaveLength(4); // Auto + 3 choices
-      expect(buttons[0].label).toBe('Auto (Inherit)');
+      expect(buttons[0].label).toBe('Use the default');
       expect(buttons[1].label).toBe('Always');
       expect(buttons[2].label).toBe('Voice Only');
       expect(buttons[3].label).toBe('Never');
@@ -382,7 +382,7 @@ describe('settingsButtonBuilders', () => {
 
       expect(buttons).toHaveLength(2);
       expect(buttons[0].label).toBe('Edit Value');
-      expect(buttons[1].label).toBe('Reset to Auto');
+      expect(buttons[1].label).toBe('Use the default');
     });
 
     it('should disable Reset button when no override', () => {
@@ -434,7 +434,7 @@ describe('settingsButtonBuilders', () => {
       expect(buttons[0].custom_id).toBe('test-settings::edit::test-entity::maxMessages');
       expect(buttons[1].custom_id).toBe('test-settings::set::test-entity::maxMessages:auto');
     });
-    it('keeps Reset-to-Auto enabled for a stored OFF (localValue null but hasLocalOverride true)', () => {
+    it('keeps the use-the-default button enabled for a stored OFF (localValue null but hasLocalOverride true)', () => {
       const config = createTestConfig();
       const session = createTestSession({
         maxAge: {
@@ -450,9 +450,7 @@ describe('settingsButtonBuilders', () => {
 
       const row = buildEditButtons(config, session, setting);
       const buttons = getButtons(row);
-      const reset = buttons.find(
-        b => b.label?.includes('Auto') === true || b.label?.includes('Reset') === true
-      );
+      const reset = buttons.find(b => b.label === 'Use the default');
       if (reset === undefined) throw new Error('reset button missing');
 
       expect(reset.disabled).toBe(false);
