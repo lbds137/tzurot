@@ -60,13 +60,24 @@ const reply = (over = {}) => ({
   ...over,
 });
 
+/** The exclusion both memory writes carry for the groups holding a pinned chunk. */
+const keepPinned = (pinned: string[] = []) => ({
+  OR: [{ chunkGroupId: null }, { chunkGroupId: { notIn: pinned } }],
+});
+
+const pinnedPage = (count: number, chunkGroupId: string) =>
+  Array.from({ length: count }, () => ({ chunkGroupId }));
+
 function makePrisma(rows: ReturnType<typeof row>[]) {
   const prisma = {
     conversationHistory: {
       findMany: vi.fn().mockResolvedValue(rows),
       updateMany: vi.fn().mockResolvedValue({ count: rows.length }),
     },
-    memory: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    memory: {
+      findMany: vi.fn().mockResolvedValue([]),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+    },
     pendingMemory: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     personaPersonalityDigest: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     $transaction: vi.fn(),
@@ -126,7 +137,7 @@ describe('forgetDeletedMessages', () => {
     expect(prisma.memory.updateMany).toHaveBeenCalledTimes(1);
     expect(prisma.memory.updateMany).toHaveBeenCalledWith({
       where: {
-        OR: [{ id: { in: ['m1'] } }, { chunkGroupId: { in: ['g1'] } }],
+        AND: [{ OR: [{ id: { in: ['m1'] } }, { chunkGroupId: { in: ['g1'] } }] }, keepPinned()],
         visibility: 'normal',
         isLocked: false,
       },
@@ -146,6 +157,7 @@ describe('forgetDeletedMessages', () => {
     expect(prisma.memory.updateMany).toHaveBeenCalledWith({
       where: {
         messageIds: { hasSome: ['d-u', 'd-a'] },
+        AND: [keepPinned()],
         visibility: 'normal',
         isLocked: false,
       },
@@ -169,7 +181,7 @@ describe('forgetDeletedMessages', () => {
 
     // Only the reply with a pending row is read again, and its second plan wins.
     expect(mocks.plan.mock.calls.map(call => call[1].id)).toEqual(['a', 'b', 'a']);
-    expect(prisma.memory.updateMany.mock.calls[0][0].where.OR).toEqual([
+    expect(prisma.memory.updateMany.mock.calls[0][0].where.AND[0].OR).toEqual([
       { id: { in: ['m3', 'm2'] } },
       { chunkGroupId: { in: ['g3'] } },
     ]);
@@ -252,7 +264,9 @@ describe('forgetDeletedMessages', () => {
         repliesForgotten: 1,
         pinnedKept: 2,
         ambiguousKept: 2,
+        unmatchedKept: 0,
         unobservedKept: 1,
+        memoriesForgotten: 0,
         memoryIds: ['m2'],
         chunkGroupIds: ['g2'],
         pendingIds: ['p1'],
@@ -271,6 +285,111 @@ describe('forgetDeletedMessages', () => {
     await forgetDeletedMessages(client, ['a', 'b', 'c', 'd']);
 
     expect(mocks.info.mock.calls[0][0]).toMatchObject({ repliesForgotten: 3 });
+  });
+
+  it('reads pinned groups again after a full page, excluding those found', async () => {
+    mocks.plan.mockResolvedValue(reply({ chunkGroupIds: ['g1', 'g2'] }));
+    const { prisma, client } = makePrisma([row('a')]);
+    prisma.memory.findMany
+      .mockResolvedValueOnce(pinnedPage(50, 'g1'))
+      .mockResolvedValueOnce(pinnedPage(1, 'g2'));
+
+    await forgetDeletedMessages(client, ['a']);
+
+    expect(prisma.memory.findMany).toHaveBeenCalledTimes(2);
+    expect(prisma.memory.findMany).toHaveBeenLastCalledWith({
+      where: {
+        visibility: 'normal',
+        isLocked: true,
+        chunkGroupId: { not: null, notIn: ['g1'] },
+        OR: [{ chunkGroupId: { in: ['g1', 'g2'] } }, { messageIds: { hasSome: ['d-a'] } }],
+      },
+      select: { chunkGroupId: true },
+      orderBy: { id: 'asc' },
+      take: 50,
+    });
+    expect(prisma.memory.updateMany.mock.calls[0][0].where.AND[1]).toEqual(
+      keepPinned(['g1', 'g2'])
+    );
+  });
+
+  it('reads pinned groups once when the page is short', async () => {
+    const { prisma, client } = makePrisma([row('a')]);
+    prisma.memory.findMany.mockResolvedValueOnce(pinnedPage(49, 'g1'));
+
+    await forgetDeletedMessages(client, ['a']);
+
+    expect(prisma.memory.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads no pinned groups when there is nothing to write', async () => {
+    const { prisma, client } = makePrisma([row('a', 'assistant', { discordMessageId: [''] })]);
+
+    await forgetDeletedMessages(client, ['a']);
+
+    expect(prisma.memory.findMany).not.toHaveBeenCalled();
+    expect(prisma.memory.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('keeps the pinned groups out of both memory writes', async () => {
+    mocks.plan.mockResolvedValue(reply({ memoryIds: ['m1'] }));
+    const { prisma, client } = makePrisma([row('a')]);
+    prisma.memory.findMany.mockResolvedValueOnce(pinnedPage(1, 'g9'));
+
+    await forgetDeletedMessages(client, ['a']);
+
+    const wheres = prisma.memory.updateMany.mock.calls.map(call => call[0].where);
+    expect(wheres).toHaveLength(2);
+    expect(wheres[0].AND[1]).toEqual(keepPinned(['g9']));
+    expect(wheres[1].AND).toEqual([keepPinned(['g9'])]);
+  });
+
+  it('gives the transaction the main pool’s options, resolved at the call', async () => {
+    vi.stubEnv('DB_MAIN_LOCK_TIMEOUT_MS', '10000');
+    const { prisma, client } = makePrisma([row('a')]);
+
+    await forgetDeletedMessages(client, ['a']);
+    vi.unstubAllEnvs();
+
+    expect(prisma.$transaction.mock.calls[0][1]).toEqual({ timeout: 50_000, maxWait: 10_000 });
+  });
+
+  it('logs the rows the two writes changed, added up', async () => {
+    mocks.plan.mockResolvedValue(reply({ memoryIds: ['m1'] }));
+    const { prisma, client } = makePrisma([row('a')]);
+    prisma.memory.updateMany
+      .mockResolvedValueOnce({ count: 2 })
+      .mockResolvedValueOnce({ count: 3 });
+
+    await forgetDeletedMessages(client, ['a']);
+
+    expect(mocks.info.mock.calls[0][0]).toMatchObject({ memoriesForgotten: 5 });
+  });
+
+  it('counts the replies of which nothing was found', async () => {
+    mocks.plan
+      .mockResolvedValueOnce(reply({ kept: 'unmatched' }))
+      .mockResolvedValueOnce(reply({ kept: 'unmatched' }))
+      .mockResolvedValueOnce(reply());
+    const { client } = makePrisma([row('a'), row('b'), row('c')]);
+
+    await forgetDeletedMessages(client, ['a', 'b', 'c']);
+
+    expect(mocks.info.mock.calls[0][0]).toMatchObject({ unmatchedKept: 2 });
+  });
+
+  it('keeps the first plan’s ambiguity, and calls no found pending row unmatched', async () => {
+    mocks.plan
+      .mockResolvedValueOnce(reply({ pendingIds: ['p1'] }))
+      .mockResolvedValueOnce(reply({ pendingIds: ['p2'], kept: 'ambiguous' }))
+      // The rereads, after both pending rows were deleted.
+      .mockResolvedValueOnce(reply({ kept: 'unmatched' }))
+      .mockResolvedValueOnce(reply());
+    const { client } = makePrisma([row('a'), row('b')]);
+
+    await forgetDeletedMessages(client, ['a', 'b']);
+
+    expect(mocks.info.mock.calls[0][0]).toMatchObject({ unmatchedKept: 0, ambiguousKept: 1 });
   });
 
   it('retires facts only when a memory changed', async () => {

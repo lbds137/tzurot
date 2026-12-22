@@ -429,6 +429,7 @@ describe('reroll assistant reply (component, PGLite)', () => {
             content: '{user}: nudge\n{assistant}: WEIGH-IN',
             messageIds: [],
             senders: ['rerolluser'],
+            channelId: weighInChannel,
             createdAt: new Date(replyTime.getTime() + 60_000),
           },
           {
@@ -436,6 +437,7 @@ describe('reroll assistant reply (component, PGLite)', () => {
             id: '7c1e9b55-0000-4000-8000-00000000a206',
             personaId: OWNER_PERSONA,
             personalityId: PERSONALITY_A,
+            channelId: weighInChannel,
             content: '{user}: nudge\n{assistant}: SOMETHING-ELSE',
             messageIds: [],
             senders: ['rerolluser'],
@@ -450,6 +452,46 @@ describe('reroll assistant reply (component, PGLite)', () => {
         expect.objectContaining({
           trigger: null,
           memoryPlan: { kind: 'remove', memoryIds: [weighInMemory], pendingIds: [] },
+        })
+      );
+    });
+
+    it('does not plan an identical untriggered memory of another channel', async () => {
+      const weighInChannel = '123456789012345682';
+      const own = '7c1e9b55-0000-4000-8000-00000000a20a';
+      const replyTime = new Date('2026-06-05T09:00:00.000Z');
+      await prisma.conversationHistory.create({
+        data: {
+          id: '7c1e9b55-0000-4000-8000-00000000a109',
+          channelId: weighInChannel,
+          personalityId: PERSONALITY_A,
+          personaId: OWNER_PERSONA,
+          role: 'assistant',
+          content: 'WEIGH-IN',
+          discordMessageId: ['444444444444444452'],
+          createdAt: replyTime,
+        },
+      });
+      const twin = {
+        personaId: OWNER_PERSONA,
+        personalityId: PERSONALITY_A,
+        content: '{user}: nudge\n{assistant}: WEIGH-IN',
+        messageIds: [],
+        senders: ['rerolluser'],
+        createdAt: new Date(replyTime.getTime() + 60_000),
+      };
+      await prisma.memory.createMany({
+        data: [
+          { ...twin, id: own, channelId: weighInChannel },
+          { ...twin, id: '7c1e9b55-0000-4000-8000-00000000a20b', channelId: CHANNEL },
+        ],
+      });
+
+      const { json } = await check(OWNER_DISCORD, '444444444444444452');
+
+      expect(json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          memoryPlan: { kind: 'remove', memoryIds: [own], pendingIds: [] },
         })
       );
     });
@@ -601,6 +643,7 @@ describe('reroll assistant reply (component, PGLite)', () => {
           content: '{user}: nudge\n{assistant}: WEIGH-IN',
           messageIds: [],
           senders: ['rerolluser'],
+          channelId: weighInChannel,
           createdAt: new Date(replyTime.getTime() + 60_000),
         },
       });
@@ -922,6 +965,7 @@ describe('reroll assistant reply (component, PGLite)', () => {
           messageIds: [],
           senders: ['rerolluser'],
           isLocked: memoryLocked,
+          channelId: WEIGH_IN_CHANNEL,
           createdAt: new Date(WEIGH_IN_TIME.getTime() + 2 * HOUR),
         },
       });
@@ -974,6 +1018,7 @@ describe('reroll assistant reply (component, PGLite)', () => {
             content: `{user}: other${i}\n{assistant}: UNRELATED-${i}`,
             messageIds: [],
             senders: ['rerolluser'],
+            channelId: WEIGH_IN_CHANNEL,
             createdAt: new Date(WEIGH_IN_TIME.getTime() + i * 1000),
           },
         });

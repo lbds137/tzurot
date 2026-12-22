@@ -10,6 +10,7 @@
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { findImmediateTriggerRow } from './legacyIncognitoEvidence.js';
 import {
+  hasProvableStart,
   pendingMessageIds,
   resemblesReply,
   sameReplyText,
@@ -43,8 +44,12 @@ export interface DeletedReplyMemoryPlan {
   memoryIds: string[];
   chunkGroupIds: string[];
   pendingIds: string[];
-  /** Why something that might be the reply's was left: `ambiguous` outranks `pinned`. */
-  kept: 'none' | 'pinned' | 'ambiguous';
+  /**
+   * Why something that might be the reply's was left: `ambiguous` outranks
+   * `pinned`. `unmatched` means the reply has text and nothing of it was found
+   * to delete; `none` covers the rest.
+   */
+  kept: 'none' | 'unmatched' | 'pinned' | 'ambiguous';
 }
 
 /** What one table gives up, and why it holds anything back. */
@@ -98,13 +103,12 @@ function chooseTriggered(rows: TriggeredRow[], reply: string): TableChoice {
   if (unchunked.some(row => holdsReply(row.text, reply))) {
     // The reply's own rows, plus orphans too old to belong to a reroll in flight.
     const now = Date.now();
-    return forgetUnlessLocked(
-      unchunked.filter(
-        row =>
-          holdsReply(row.text, reply) ||
-          now - row.createdAt.getTime() > UNTRIGGERED_MEMORY_WINDOW_MS
-      )
+    const taken = unchunked.filter(
+      row =>
+        holdsReply(row.text, reply) || now - row.createdAt.getTime() > UNTRIGGERED_MEMORY_WINDOW_MS
     );
+    // A young non-matching row or a chunk group left behind might be the reply's.
+    return { ...forgetUnlessLocked(taken), ambiguous: taken.length < rows.length };
   }
   if (unchunked.length + groups.length > 1) {
     return nothing({ ambiguous: true });
@@ -113,7 +117,7 @@ function chooseTriggered(rows: TriggeredRow[], reply: string): TableChoice {
   // has to start like it: the trigger lookup can bind to the wrong user turn,
   // and then the row belongs to another exchange.
   if (groups.length === 1) {
-    return rows.some(row => holdsReplyStart(row.text, reply))
+    return hasProvableStart(reply) && rows.some(row => holdsReplyStart(row.text, reply))
       ? nothing({ groupIds: groups })
       : nothing({ ambiguous: true });
   }
@@ -145,7 +149,7 @@ function chooseUntriggeredMemory(
   if (groups.length === 0) {
     return nothing();
   }
-  return groups.length === 1 && reply.length >= CHUNK_PREFIX_LENGTH
+  return groups.length === 1 && hasProvableStart(reply)
     ? nothing({ groupIds: groups })
     : nothing({ ambiguous: true });
 }
@@ -244,11 +248,15 @@ async function chooseByReplyText(
   ];
 }
 
-function keptReason(choices: TableChoice[]): DeletedReplyMemoryPlan['kept'] {
+function keptReason(choices: TableChoice[], reply: string): DeletedReplyMemoryPlan['kept'] {
   if (choices.some(choice => choice.ambiguous)) {
     return 'ambiguous';
   }
-  return choices.some(choice => choice.pinned) ? 'pinned' : 'none';
+  if (choices.some(choice => choice.pinned)) {
+    return 'pinned';
+  }
+  const planned = choices.some(choice => choice.ids.length + choice.groupIds.length > 0);
+  return planned || reply.trim() === '' ? 'none' : 'unmatched';
 }
 
 /** Plan what forgetting `row` removes. Read-only; a database error propagates. */
@@ -271,6 +279,6 @@ export async function planDeletedReplyMemories(
     memoryIds: checked.ids,
     chunkGroupIds: checked.groupIds,
     pendingIds: pending.ids,
-    kept: keptReason([checked, pending]),
+    kept: keptReason([checked, pending], row.content),
   };
 }

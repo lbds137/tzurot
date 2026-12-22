@@ -127,7 +127,51 @@ describe('planDeletedReplyMemories', () => {
         memory('chunk', 'OTHER', { chunkGroupId: 'g1', createdAt: STALE }),
       ]);
 
-      expect(await plan()).toEqual({ ...EMPTY, memoryIds: ['exact', 'stale'], kept: 'none' });
+      expect(await plan()).toEqual({ ...EMPTY, memoryIds: ['exact', 'stale'], kept: 'ambiguous' });
+    });
+
+    it('says what an exact match left behind: a young row, or a chunk group', async () => {
+      memoryFindMany.mockResolvedValue([memory('exact', 'OLD')]);
+      expect(await plan()).toEqual({ ...EMPTY, memoryIds: ['exact'], kept: 'none' });
+
+      memoryFindMany.mockResolvedValue([memory('exact', 'OLD'), memory('young', 'OTHER')]);
+      expect(await plan()).toEqual({ ...EMPTY, memoryIds: ['exact'], kept: 'ambiguous' });
+
+      memoryFindMany.mockResolvedValue([
+        memory('exact', 'OLD'),
+        memory('chunk', 'OTHER', { chunkGroupId: 'g1', createdAt: STALE }),
+      ]);
+      expect(await plan()).toEqual({ ...EMPTY, memoryIds: ['exact'], kept: 'ambiguous' });
+    });
+
+    it('reports ambiguous over a pinned exact match', async () => {
+      memoryFindMany.mockResolvedValue([
+        memory('exact', 'OLD', { isLocked: true }),
+        memory('young', 'OTHER'),
+      ]);
+
+      expect(await plan()).toEqual({ ...EMPTY, kept: 'ambiguous' });
+    });
+
+    it('reports pinned, not unmatched, when the only row found is locked', async () => {
+      memoryFindMany.mockResolvedValue([memory('exact', 'OLD', { isLocked: true })]);
+
+      expect(await plan()).toEqual({ ...EMPTY, kept: 'pinned' });
+    });
+
+    it('calls a reply with text unmatched when nothing of it was found', async () => {
+      expect(await plan()).toEqual({ ...EMPTY, kept: 'unmatched' });
+      expect(await plan({ ...ROW, content: ' \n' })).toEqual({ ...EMPTY, kept: 'none' });
+
+      pendingFindMany.mockResolvedValue([pending('p-own', 'OLD')]);
+      expect(await plan()).toEqual({ ...EMPTY, pendingIds: ['p-own'], kept: 'none' });
+    });
+
+    it('keeps a lone chunk group for a reply under 80 non-whitespace characters', async () => {
+      const spaced = 'ab '.repeat(30);
+      memoryFindMany.mockResolvedValue([memory('c1', spaced, { chunkGroupId: 'g1' })]);
+
+      expect(await plan({ ...ROW, content: spaced })).toEqual({ ...EMPTY, kept: 'ambiguous' });
     });
 
     it('keeps a locked exact match but still takes the stale orphans beside it', async () => {
@@ -157,17 +201,24 @@ describe('planDeletedReplyMemories', () => {
         ...EMPTY,
         memoryIds: ['own'],
         pendingIds: ['p-own'],
-        kept: 'none',
+        kept: 'ambiguous',
       });
     });
 
     it('takes a lone row the reply extends, unless it is locked', async () => {
-      const longer = { ...ROW, content: 'OLD and a tail' };
-      memoryFindMany.mockResolvedValue([memory('lone', 'OLD')]);
+      const stored = 'O'.repeat(80);
+      const longer = { ...ROW, content: `${stored} and a tail` };
+      memoryFindMany.mockResolvedValue([memory('lone', stored)]);
       expect(await plan(longer)).toEqual({ ...EMPTY, memoryIds: ['lone'], kept: 'none' });
 
-      memoryFindMany.mockResolvedValue([memory('lone', 'OLD', { isLocked: true })]);
+      memoryFindMany.mockResolvedValue([memory('lone', stored, { isLocked: true })]);
       expect(await plan(longer)).toEqual({ ...EMPTY, kept: 'pinned' });
+
+      memoryFindMany.mockResolvedValue([memory('lone', 'OLD')]);
+      expect(await plan({ ...ROW, content: 'OLD and a tail' })).toEqual({
+        ...EMPTY,
+        kept: 'ambiguous',
+      });
     });
 
     it('keeps a lone row of another reply, or of none', async () => {
@@ -179,8 +230,11 @@ describe('planDeletedReplyMemories', () => {
     });
 
     it('judges a lone pending row by the same resemblance', async () => {
-      pendingFindMany.mockResolvedValue([pending('lone', 'OLD')]);
-      expect((await plan({ ...ROW, content: 'OLD and a tail' })).pendingIds).toEqual(['lone']);
+      const stored = 'O'.repeat(80);
+      pendingFindMany.mockResolvedValue([pending('lone', stored)]);
+      expect((await plan({ ...ROW, content: `${stored} and a tail` })).pendingIds).toEqual([
+        'lone',
+      ]);
 
       pendingFindMany.mockResolvedValue([pending('lone', 'UNRELATED')]);
       expect(await plan()).toEqual({ ...EMPTY, kept: 'ambiguous' });
@@ -199,17 +253,18 @@ describe('planDeletedReplyMemories', () => {
     it('takes a whole lone chunk group, after checking it for a pin', async () => {
       memoryFindMany.mockResolvedValue([
         memory('c1', 'x', { chunkGroupId: 'g1' }),
-        memory('c2', 'O\nLD', { chunkGroupId: 'g1' }),
+        memory('c2', `${'O'.repeat(40)}\n${'O'.repeat(60)}`, { chunkGroupId: 'g1' }),
       ]);
+      const long = { ...ROW, content: 'O'.repeat(100) };
 
-      expect(await plan()).toEqual({ ...EMPTY, chunkGroupIds: ['g1'], kept: 'none' });
+      expect(await plan(long)).toEqual({ ...EMPTY, chunkGroupIds: ['g1'], kept: 'none' });
       expect(memoryFindFirst).toHaveBeenCalledWith({
         where: { chunkGroupId: 'g1', visibility: 'normal', isLocked: true },
         select: { id: true },
       });
 
       memoryFindFirst.mockResolvedValue({ id: 'c3' });
-      expect(await plan()).toEqual({ ...EMPTY, kept: 'pinned' });
+      expect(await plan(long)).toEqual({ ...EMPTY, kept: 'pinned' });
     });
 
     it('keeps everything when several candidates have no exact match', async () => {
@@ -371,7 +426,21 @@ describe('planDeletedReplyMemories', () => {
     it('ignores a chunk the prefilter returned that lacks the start', async () => {
       memoryFindMany.mockResolvedValue([chunk('c1', 'something else')]);
 
-      expect(await plan(longRow())).toEqual({ ...EMPTY, kept: 'none' });
+      expect(await plan(longRow())).toEqual({ ...EMPTY, kept: 'unmatched' });
+    });
+
+    it('calls a reply with text unmatched when nothing of it was found', async () => {
+      expect(await plan()).toEqual({ ...EMPTY, kept: 'unmatched' });
+
+      pendingFindMany.mockResolvedValue([pending('p-own', 'OLD')]);
+      expect(await plan()).toEqual({ ...EMPTY, pendingIds: ['p-own'], kept: 'none' });
+    });
+
+    it('cannot decide a chunk group for a long raw reply with under 80 characters', async () => {
+      const spaced = 'ab '.repeat(30);
+      memoryFindMany.mockResolvedValue([chunk('c1', spaced)]);
+
+      expect(await plan(longRow(spaced))).toEqual({ ...EMPTY, kept: 'ambiguous' });
     });
 
     it('takes exactly one exact pending row that carries no message ids', async () => {

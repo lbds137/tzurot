@@ -10,6 +10,7 @@ const NOW = new Date('2026-06-04T14:00:00.000Z');
 const CREATED = new Date('2026-06-04T13:00:00.000Z');
 const ROW = {
   content: 'r'.repeat(CHUNK_PREFIX_LENGTH + 5),
+  channelId: 'channel-1',
   personaId: 'persona-1',
   personalityId: 'personality-1',
   createdAt: CREATED,
@@ -45,6 +46,7 @@ describe('findUntriggeredMemoryCandidates', () => {
       where: {
         personaId: 'persona-1',
         personalityId: 'personality-1',
+        channelId: 'channel-1',
         visibility: 'normal',
         type: 'memory',
         isSummarized: false,
@@ -67,12 +69,25 @@ describe('findUntriggeredMemoryCandidates', () => {
         personaId: 'persona-1',
         personalityId: 'personality-1',
         createdAt: { gte: CREATED, lte: NOW },
+        metadata: { path: ['channelId'], equals: 'channel-1' },
         text: { contains: PREFILTER },
       },
       select: { id: true, text: true, metadata: true },
       orderBy: ORDER,
       take: UNTRIGGERED_CANDIDATES,
     });
+  });
+
+  it('escapes LIKE syntax in every searched value, after cutting the reply’s start', async () => {
+    const head = 'r'.repeat(CHUNK_PREFIX_LENGTH - 1);
+    await findUntriggeredMemoryCandidates(prisma, { ...ROW, content: `${head}%tail` }, 'a\\b 5%_');
+
+    const escaped = 'a\\\\b 5\\%\\_';
+    expect(memoryFindMany.mock.calls[0][0].where.OR).toEqual([
+      { content: { contains: escaped } },
+      { chunkGroupId: { not: null }, content: { contains: `${head}\\%` } },
+    ]);
+    expect(pendingFindMany.mock.calls[0][0].where.text).toEqual({ contains: escaped });
   });
 
   it('reads the pending rows before the memories', async () => {

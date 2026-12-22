@@ -20,8 +20,40 @@ import {
   fastPoolConnectionOptions,
   startPoolStatsGauge,
   transientPoolOptions,
+  mainPoolTransactionOptions,
   type PoolStatsSource,
 } from './poolConfig.js';
+
+describe('mainPoolTransactionOptions (derived from the RESOLVED pool lock_timeout)', () => {
+  it('uses the default lock timeout when the env is unset (never below the Prisma defaults)', () => {
+    expect(mainPoolTransactionOptions({})).toEqual({
+      timeout: Math.max(5000, resolveMainLockTimeoutMs({}) * 5),
+      maxWait: Math.max(2000, resolveMainLockTimeoutMs({})),
+    });
+  });
+
+  it('floors both at the Prisma defaults (5000 / 2000) when the lock timeout is tiny', () => {
+    expect(mainPoolTransactionOptions({ DB_MAIN_LOCK_TIMEOUT_MS: '200' })).toEqual({
+      timeout: 5000,
+      maxWait: 2000,
+    });
+  });
+
+  it('follows DB_MAIN_LOCK_TIMEOUT_MS: a raised lock timeout raises both, keeping timeout above the lock wait', () => {
+    const options = mainPoolTransactionOptions({ DB_MAIN_LOCK_TIMEOUT_MS: '10000' });
+
+    expect(options).toEqual({ timeout: 50_000, maxWait: 10_000 });
+    expect(options.timeout).toBeGreaterThan(
+      resolveMainLockTimeoutMs({ DB_MAIN_LOCK_TIMEOUT_MS: '10000' })
+    );
+  });
+
+  it('falls back to the default for an unusable override, as the pool does', () => {
+    expect(mainPoolTransactionOptions({ DB_MAIN_LOCK_TIMEOUT_MS: 'abc' })).toEqual(
+      mainPoolTransactionOptions({})
+    );
+  });
+});
 
 describe('resolvePoolMax', () => {
   it('defaults when unset', () => {
