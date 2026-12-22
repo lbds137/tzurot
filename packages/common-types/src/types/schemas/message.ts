@@ -374,6 +374,9 @@ export const crossChannelMessageSchema = apiConversationMessageSchema
   })
   .extend({
     messageMetadata: messageMetadataSchema.optional(),
+    /** 'summary' = `content` is a stored memory summary that replaced the reply's
+     * original words, and the renderer marks the entry as such. Absent = word for word. */
+    renderedAs: z.literal('summary').optional(),
   });
 
 /**

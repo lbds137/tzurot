@@ -19,14 +19,6 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
   };
 });
 
-const mergeConfigOverridesMock = vi.hoisted(() => vi.fn());
-
-vi.mock('../utils/configOverrideMerge.js', async importOriginal => {
-  const actual = await importOriginal<typeof import('../utils/configOverrideMerge.js')>();
-  mergeConfigOverridesMock.mockImplementation(actual.mergeConfigOverrides);
-  return { mergeConfigOverrides: mergeConfigOverridesMock };
-});
-
 const PID_A = '550e8400-e29b-41d4-a716-446655440001';
 const PID_B = '550e8400-e29b-41d4-a716-446655440002';
 const UPDATED_AT = new Date('2026-01-01T00:00:00.000Z');
@@ -51,7 +43,7 @@ function createMockPrisma(): {
     update: vi.fn(),
   };
   const personality = {
-    findUnique: vi.fn().mockResolvedValue({ configDefaults: null, updatedAt: UPDATED_AT }),
+    findUnique: vi.fn().mockResolvedValue({ id: PID_A }),
     updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     findMany: vi.fn(),
     update: vi.fn().mockResolvedValue({}),
@@ -114,9 +106,7 @@ describe('runArchivePromotion', () => {
     queryRawUnsafe.mockResolvedValueOnce([
       { personality_id: PID_A, retrieved_in_window: 100, done_current: 95 },
     ]);
-    personality.findMany.mockResolvedValueOnce([
-      { id: PID_A, slug: 'my-persona', configDefaults: null },
-    ]);
+    personality.findMany.mockResolvedValueOnce([{ id: PID_A, slug: 'my-persona' }]);
 
     const result = await runArchivePromotion({ prisma });
 
@@ -125,7 +115,7 @@ describe('runArchivePromotion', () => {
       personalityId: PID_A,
       slug: 'my-persona',
       coverage: 0.95,
-      writes: { archiveSplitRender: true, recentDaysDigest: true, renderMode: true },
+      writes: { archiveSplitRender: true, recentDaysDigest: true },
     });
     expect(result.skipped).toEqual({ notReady: 0, optedOut: 0, alreadyListed: 0, conflicted: 0 });
   });
@@ -156,9 +146,7 @@ describe('runArchivePromotion', () => {
     queryRawUnsafe.mockResolvedValueOnce([
       { personality_id: PID_A, retrieved_in_window: 100, done_current: 100 },
     ]);
-    personality.findMany.mockResolvedValueOnce([
-      { id: PID_A, slug: 'my-persona', configDefaults: null },
-    ]);
+    personality.findMany.mockResolvedValueOnce([{ id: PID_A, slug: 'my-persona' }]);
 
     const result = await runArchivePromotion({ prisma });
 
@@ -167,7 +155,7 @@ describe('runArchivePromotion', () => {
     expect(adminSettings.updateMany).not.toHaveBeenCalled();
   });
 
-  it('a fully converged slug (both lists + render mode) is skipped without any write', async () => {
+  it('a fully converged slug (on both lists) is skipped without any write', async () => {
     const { prisma, adminSettings, personality, queryRawUnsafe } = createMockPrisma();
     adminSettings.findUnique.mockResolvedValueOnce({
       systemSettings: {
@@ -179,13 +167,7 @@ describe('runArchivePromotion', () => {
     queryRawUnsafe.mockResolvedValueOnce([
       { personality_id: PID_A, retrieved_in_window: 100, done_current: 100 },
     ]);
-    personality.findMany.mockResolvedValueOnce([
-      {
-        id: PID_A,
-        slug: 'my-persona',
-        configDefaults: { crossChannelRenderMode: 'user-only' },
-      },
-    ]);
+    personality.findMany.mockResolvedValueOnce([{ id: PID_A, slug: 'my-persona' }]);
 
     const result = await runArchivePromotion({ prisma });
 
@@ -194,37 +176,7 @@ describe('runArchivePromotion', () => {
     expect(adminSettings.updateMany).not.toHaveBeenCalled();
   });
 
-  it('an explicit creator crossChannelRenderMode of both is left untouched and reported as no render-mode write', async () => {
-    const { prisma, adminSettings, personality, queryRawUnsafe } = createMockPrisma();
-    adminSettings.findUnique
-      .mockResolvedValueOnce({ systemSettings: { archivePromotionEnabled: true } })
-      .mockResolvedValueOnce({ systemSettings: {}, updatedAt: UPDATED_AT });
-    queryRawUnsafe.mockResolvedValueOnce([
-      { personality_id: PID_A, retrieved_in_window: 100, done_current: 100 },
-    ]);
-    personality.findMany.mockResolvedValueOnce([
-      { id: PID_A, slug: 'my-persona', configDefaults: { crossChannelRenderMode: 'both' } },
-    ]);
-    personality.findUnique.mockResolvedValueOnce({
-      configDefaults: { crossChannelRenderMode: 'both' },
-      updatedAt: UPDATED_AT,
-    });
-
-    const result = await runArchivePromotion({ prisma });
-
-    expect(result.promoted).toHaveLength(1);
-    expect(result.promoted[0]?.writes).toEqual({
-      archiveSplitRender: true,
-      recentDaysDigest: true,
-      renderMode: false,
-    });
-    // personality.updateMany is never called for this candidate — against a mocked
-    // client this is what "configDefaults left untouched" means.
-    expect(personality.updateMany).not.toHaveBeenCalled();
-    expect(adminSettings.updateMany).toHaveBeenCalled();
-  });
-
-  it('a split-listed slug missing the digest listing and render mode is promoted for the missing writes only', async () => {
+  it('a split-listed slug missing the digest listing is promoted for the missing append only', async () => {
     const { prisma, adminSettings, personality, queryRawUnsafe } = createMockPrisma();
     adminSettings.findUnique
       .mockResolvedValueOnce({
@@ -240,9 +192,7 @@ describe('runArchivePromotion', () => {
     queryRawUnsafe.mockResolvedValueOnce([
       { personality_id: PID_A, retrieved_in_window: 100, done_current: 100 },
     ]);
-    personality.findMany.mockResolvedValueOnce([
-      { id: PID_A, slug: 'my-persona', configDefaults: null },
-    ]);
+    personality.findMany.mockResolvedValueOnce([{ id: PID_A, slug: 'my-persona' }]);
 
     const result = await runArchivePromotion({ prisma });
 
@@ -251,7 +201,6 @@ describe('runArchivePromotion', () => {
     expect(result.promoted[0]?.writes).toEqual({
       archiveSplitRender: false,
       recentDaysDigest: true,
-      renderMode: true,
     });
   });
 
@@ -263,9 +212,7 @@ describe('runArchivePromotion', () => {
     queryRawUnsafe.mockResolvedValueOnce([
       { personality_id: PID_A, retrieved_in_window: 100, done_current: 100 },
     ]);
-    personality.findMany.mockResolvedValueOnce([
-      { id: PID_A, slug: 'my-persona', configDefaults: null },
-    ]);
+    personality.findMany.mockResolvedValueOnce([{ id: PID_A, slug: 'my-persona' }]);
 
     await runArchivePromotion({ prisma });
 
@@ -292,9 +239,7 @@ describe('runArchivePromotion', () => {
     queryRawUnsafe.mockResolvedValueOnce([
       { personality_id: PID_A, retrieved_in_window: 100, done_current: 100 },
     ]);
-    personality.findMany.mockResolvedValueOnce([
-      { id: PID_A, slug: 'my-persona', configDefaults: null },
-    ]);
+    personality.findMany.mockResolvedValueOnce([{ id: PID_A, slug: 'my-persona' }]);
 
     const result = await runArchivePromotion({ prisma });
 
@@ -310,7 +255,7 @@ describe('runArchivePromotion', () => {
     );
   });
 
-  it('personality.updateMany receives configDefaults with crossChannelRenderMode: user-only under the fresh updatedAt guard', async () => {
+  it('a promotion only reads the personality row and never writes it', async () => {
     const { prisma, adminSettings, personality, queryRawUnsafe } = createMockPrisma();
     adminSettings.findUnique
       .mockResolvedValueOnce({ systemSettings: { archivePromotionEnabled: true } })
@@ -318,69 +263,17 @@ describe('runArchivePromotion', () => {
     queryRawUnsafe.mockResolvedValueOnce([
       { personality_id: PID_A, retrieved_in_window: 100, done_current: 100 },
     ]);
-    personality.findMany.mockResolvedValueOnce([
-      { id: PID_A, slug: 'my-persona', configDefaults: null },
-    ]);
-
-    await runArchivePromotion({ prisma });
-
-    expect(personality.updateMany).toHaveBeenCalledWith({
-      where: { id: PID_A, updatedAt: UPDATED_AT },
-      data: { configDefaults: expect.objectContaining({ crossChannelRenderMode: 'user-only' }) },
-    });
-  });
-
-  it('the fresh personality read decides explicitness: a render mode set after the batch snapshot is respected', async () => {
-    const { prisma, adminSettings, personality, queryRawUnsafe } = createMockPrisma();
-    adminSettings.findUnique
-      .mockResolvedValueOnce({ systemSettings: { archivePromotionEnabled: true } })
-      .mockResolvedValueOnce({ systemSettings: {}, updatedAt: UPDATED_AT });
-    queryRawUnsafe.mockResolvedValueOnce([
-      { personality_id: PID_A, retrieved_in_window: 100, done_current: 100 },
-    ]);
-    personality.findMany.mockResolvedValueOnce([
-      { id: PID_A, slug: 'my-persona', configDefaults: null },
-    ]);
-    personality.findUnique.mockResolvedValueOnce({
-      configDefaults: { crossChannelRenderMode: 'both' },
-      updatedAt: UPDATED_AT,
-    });
+    personality.findMany.mockResolvedValueOnce([{ id: PID_A, slug: 'my-persona' }]);
 
     const result = await runArchivePromotion({ prisma });
 
     expect(result.promoted).toHaveLength(1);
-    expect(result.promoted[0]?.writes).toEqual({
-      archiveSplitRender: true,
-      recentDaysDigest: true,
-      renderMode: false,
+    expect(personality.findUnique).toHaveBeenCalledWith({
+      where: { id: PID_A },
+      select: { id: true },
     });
     expect(personality.updateMany).not.toHaveBeenCalled();
-  });
-
-  it('a personality row that changed under the promotion (updateMany count 0) is counted under skipped.conflicted', async () => {
-    const { prisma, adminSettings, personality, queryRawUnsafe } = createMockPrisma();
-    adminSettings.findUnique
-      .mockResolvedValueOnce({ systemSettings: { archivePromotionEnabled: true } })
-      .mockResolvedValueOnce({ systemSettings: {}, updatedAt: UPDATED_AT });
-    queryRawUnsafe.mockResolvedValueOnce([
-      { personality_id: PID_A, retrieved_in_window: 100, done_current: 100 },
-    ]);
-    personality.findMany.mockResolvedValueOnce([
-      { id: PID_A, slug: 'my-persona', configDefaults: null },
-    ]);
-    personality.updateMany.mockResolvedValueOnce({ count: 0 });
-
-    const result = await runArchivePromotion({ prisma });
-
-    expect(result.promoted).toHaveLength(0);
-    expect(result.skipped.conflicted).toBe(1);
-    expect(result.evaluated).toBe(
-      result.promoted.length +
-        result.skipped.notReady +
-        result.skipped.optedOut +
-        result.skipped.alreadyListed +
-        result.skipped.conflicted
-    );
+    expect(personality.update).not.toHaveBeenCalled();
   });
 
   it('a personality deleted mid-batch (findUnique null) is counted under skipped.conflicted', async () => {
@@ -391,9 +284,7 @@ describe('runArchivePromotion', () => {
     queryRawUnsafe.mockResolvedValueOnce([
       { personality_id: PID_A, retrieved_in_window: 100, done_current: 100 },
     ]);
-    personality.findMany.mockResolvedValueOnce([
-      { id: PID_A, slug: 'my-persona', configDefaults: null },
-    ]);
+    personality.findMany.mockResolvedValueOnce([{ id: PID_A, slug: 'my-persona' }]);
     personality.findUnique.mockResolvedValueOnce(null);
 
     const result = await runArchivePromotion({ prisma });
@@ -419,9 +310,7 @@ describe('runArchivePromotion', () => {
     queryRawUnsafe.mockResolvedValueOnce([
       { personality_id: PID_A, retrieved_in_window: 100, done_current: 100 },
     ]);
-    personality.findMany.mockResolvedValueOnce([
-      { id: PID_A, slug: 'my-persona', configDefaults: null },
-    ]);
+    personality.findMany.mockResolvedValueOnce([{ id: PID_A, slug: 'my-persona' }]);
 
     const result = await runArchivePromotion({ prisma });
 
@@ -445,9 +334,7 @@ describe('runArchivePromotion', () => {
     queryRawUnsafe.mockResolvedValueOnce([
       { personality_id: PID_A, retrieved_in_window: 100, done_current: 100 },
     ]);
-    personality.findMany.mockResolvedValueOnce([
-      { id: PID_A, slug: 'my-persona', configDefaults: null },
-    ]);
+    personality.findMany.mockResolvedValueOnce([{ id: PID_A, slug: 'my-persona' }]);
 
     const result = await runArchivePromotion({ prisma }, { dryRun: true });
 
@@ -456,34 +343,7 @@ describe('runArchivePromotion', () => {
     expect(personality.updateMany).not.toHaveBeenCalled();
   });
 
-  it('cascadeInvalidation undefined logs one warn per batch, not one per promotion', async () => {
-    const { prisma, adminSettings, personality, queryRawUnsafe } = createMockPrisma();
-    adminSettings.findUnique
-      .mockResolvedValueOnce({ systemSettings: { archivePromotionEnabled: true } })
-      .mockResolvedValueOnce({ systemSettings: {}, updatedAt: UPDATED_AT }) // candidate A's tx read
-      .mockResolvedValueOnce({ systemSettings: {}, updatedAt: UPDATED_AT }); // candidate B's tx read
-    queryRawUnsafe.mockResolvedValueOnce([
-      { personality_id: PID_A, retrieved_in_window: 100, done_current: 100 },
-      { personality_id: PID_B, retrieved_in_window: 100, done_current: 100 },
-    ]);
-    personality.findMany.mockResolvedValueOnce([
-      { id: PID_A, slug: 'first-persona', configDefaults: null },
-      { id: PID_B, slug: 'second-persona', configDefaults: null },
-    ]);
-
-    const deps: ArchivePromotionDeps = { prisma };
-    const result = await runArchivePromotion(deps);
-
-    expect(result.promoted).toHaveLength(2);
-    const cascadeWarns = mockLogger.warn.mock.calls.filter(
-      ([, message]) =>
-        typeof message === 'string' && message.includes('Cascade invalidation service unavailable')
-    );
-    expect(cascadeWarns).toHaveLength(1);
-    expect(cascadeWarns[0]?.[0]).toEqual({ promoted: 2 });
-  });
-
-  it('invalidates caches for candidates already promoted when a LATER candidate throws mid-batch', async () => {
+  it('invalidates the settings cache for candidates already promoted when a LATER candidate throws mid-batch', async () => {
     const { prisma, adminSettings, personality, queryRawUnsafe } = createMockPrisma();
     adminSettings.findUnique
       .mockResolvedValueOnce({ systemSettings: { archivePromotionEnabled: true } }) // outer read
@@ -494,67 +354,27 @@ describe('runArchivePromotion', () => {
       { personality_id: PID_B, retrieved_in_window: 100, done_current: 100 },
     ]);
     personality.findMany.mockResolvedValueOnce([
-      { id: PID_A, slug: 'first-persona', configDefaults: null },
-      { id: PID_B, slug: 'second-persona', configDefaults: null },
+      { id: PID_A, slug: 'first-persona' },
+      { id: PID_B, slug: 'second-persona' },
     ]);
-    // A's personality write succeeds (updateMany count 1, not a lost race);
-    // B's rejects with a plain (non-sentinel) Error.
-    personality.updateMany
-      .mockResolvedValueOnce({ count: 1 })
-      .mockRejectedValueOnce(new Error('personality write boom'));
+    // A's personality check succeeds; B's rejects with a plain (non-sentinel) Error.
+    personality.findUnique
+      .mockResolvedValueOnce({ id: PID_A })
+      .mockRejectedValueOnce(new Error('personality read boom'));
 
     const systemSettingsInvalidation = { invalidateKeys: vi.fn().mockResolvedValue(undefined) };
-    const cascadeInvalidation = { invalidatePersonality: vi.fn().mockResolvedValue(undefined) };
     const deps: ArchivePromotionDeps = {
       prisma,
       systemSettingsInvalidation:
         systemSettingsInvalidation as unknown as ArchivePromotionDeps['systemSettingsInvalidation'],
-      cascadeInvalidation:
-        cascadeInvalidation as unknown as ArchivePromotionDeps['cascadeInvalidation'],
     };
 
-    await expect(runArchivePromotion(deps)).rejects.toThrow('personality write boom');
+    await expect(runArchivePromotion(deps)).rejects.toThrow('personality read boom');
 
     expect(systemSettingsInvalidation.invalidateKeys).toHaveBeenCalledWith([
       'archiveSplitRenderPersonalities',
       'recentDaysDigestPersonalities',
     ]);
-    expect(cascadeInvalidation.invalidatePersonality).toHaveBeenCalledWith(PID_A);
-  });
-
-  it('a rejected config-defaults merge is counted under skipped.conflicted and writes no personality row', async () => {
-    const { prisma, adminSettings, personality, queryRawUnsafe } = createMockPrisma();
-    adminSettings.findUnique
-      .mockResolvedValueOnce({ systemSettings: { archivePromotionEnabled: true } })
-      .mockResolvedValueOnce({ systemSettings: {}, updatedAt: UPDATED_AT });
-    queryRawUnsafe.mockResolvedValueOnce([
-      { personality_id: PID_A, retrieved_in_window: 100, done_current: 100 },
-    ]);
-    personality.findMany.mockResolvedValueOnce([
-      { id: PID_A, slug: 'my-persona', configDefaults: null },
-    ]);
-    mergeConfigOverridesMock.mockReturnValueOnce('invalid');
-
-    const result = await runArchivePromotion({ prisma });
-
-    expect(result.promoted).toHaveLength(0);
-    expect(result.skipped.conflicted).toBe(1);
-    expect(personality.updateMany).not.toHaveBeenCalled();
-    expect(mergeConfigOverridesMock).toHaveBeenCalledWith(null, {
-      crossChannelRenderMode: 'user-only',
-    });
-    // The settings write happens BEFORE the merge inside the transaction, and the
-    // mocked $transaction performs no rollback — this asserts ordering, not
-    // persistence (a real Prisma transaction would roll the settings write back
-    // too when the merge throws — pinned by MEM-ARCH-035 in the component test).
-    expect(adminSettings.updateMany).toHaveBeenCalled();
-    expect(result.evaluated).toBe(
-      result.promoted.length +
-        result.skipped.notReady +
-        result.skipped.optedOut +
-        result.skipped.alreadyListed +
-        result.skipped.conflicted
-    );
   });
 
   it('MEM-ARCH-037: a malformed render list inside the transaction refuses every write and is counted conflicted', async () => {
@@ -568,9 +388,7 @@ describe('runArchivePromotion', () => {
     queryRawUnsafe.mockResolvedValueOnce([
       { personality_id: PID_A, retrieved_in_window: 100, done_current: 100 },
     ]);
-    personality.findMany.mockResolvedValueOnce([
-      { id: PID_A, slug: 'my-persona', configDefaults: null },
-    ]);
+    personality.findMany.mockResolvedValueOnce([{ id: PID_A, slug: 'my-persona' }]);
 
     const result = await runArchivePromotion({ prisma });
 
@@ -604,9 +422,7 @@ describe('runArchivePromotion', () => {
     queryRawUnsafe.mockResolvedValueOnce([
       { personality_id: PID_A, retrieved_in_window: 100, done_current: 100 },
     ]);
-    personality.findMany.mockResolvedValueOnce([
-      { id: PID_A, slug: 'my-persona', configDefaults: null },
-    ]);
+    personality.findMany.mockResolvedValueOnce([{ id: PID_A, slug: 'my-persona' }]);
 
     const result = await runArchivePromotion({ prisma });
 

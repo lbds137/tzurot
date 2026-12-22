@@ -15,19 +15,9 @@ describe('MemoryArchivePromotionSchema', () => {
       personalityId: '550e8400-e29b-41d4-a716-446655440001',
       slug: 'my-persona',
       coverage: 0.97,
-      writes: { archiveSplitRender: true, recentDaysDigest: true, renderMode: true },
+      writes: { archiveSplitRender: true, recentDaysDigest: true },
     };
   }
-
-  it('rejects a promotion whose writes lack renderMode', () =>
-    expect(
-      MemoryArchivePromotionSchema.safeParse({
-        personalityId: 'p',
-        slug: 's',
-        coverage: 1,
-        writes: { archiveSplitRender: true, recentDaysDigest: true },
-      }).success
-    ).toBe(false));
 
   it('rejects a coverage above 1', () => {
     const data = { ...validPromotion(), coverage: 1.5 };
@@ -72,7 +62,6 @@ describe('MemoryArchivePromoteResponseSchema', () => {
           writes: {
             archiveSplitRender: true,
             recentDaysDigest: true,
-            renderMode: true,
           },
         },
       ],
@@ -106,7 +95,6 @@ describe('MemoryArchivePromoteResponseSchema', () => {
       expect(result.data.promoted[0]?.writes).toEqual({
         archiveSplitRender: true,
         recentDaysDigest: true,
-        renderMode: true,
       });
     }
   });

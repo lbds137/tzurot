@@ -43,6 +43,11 @@ describe('mergeConfigOverrides', () => {
     expect(result).toEqual({ maxMessages: 50 });
   });
 
+  it('accepts an existing row carrying the retired crossChannelRenderMode key and carries it over', () => {
+    const result = mergeConfigOverrides({ crossChannelRenderMode: 'user-only' }, { maxImages: 5 });
+    expect(result).toEqual({ crossChannelRenderMode: 'user-only', maxImages: 5 });
+  });
+
   it('should strip null fields inherited from existing JSONB', () => {
     // Existing JSONB may contain nulls from prior clears; they get cleaned on merge
     const existing = { maxMessages: 50, maxImages: null };

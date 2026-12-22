@@ -200,8 +200,8 @@ describe('ConfigOverridesSchema', () => {
       expect(result.success).toBe(false);
     });
 
-    it('should reject invalid crossChannelRenderMode value', () => {
-      const result = ConfigOverridesSchema.safeParse({ crossChannelRenderMode: 'nope' });
+    it('should reject invalid sameChannelRenderMode value', () => {
+      const result = ConfigOverridesSchema.safeParse({ sameChannelRenderMode: 'nope' });
       expect(result.success).toBe(false);
     });
 
@@ -222,19 +222,31 @@ describe('ConfigOverridesSchema', () => {
     });
   });
 
-  describe('crossChannelRenderMode + crossChannelMaxMessages (C5 canary)', () => {
-    it('carries both new fields through the strip-unknown-keys schema unchanged', () => {
+  describe('sameChannelRenderMode + crossChannelMaxMessages (C5 canary)', () => {
+    it('carries both fields through the strip-unknown-keys schema unchanged', () => {
       // ConfigOverridesSchema is `.strip()`, so an unregistered key would be
       // silently deleted. This pins that both fields are actually registered
       // in the schema shape, not just present in the TypeScript type.
       const result = ConfigOverridesSchema.parse({
-        crossChannelRenderMode: 'user-only',
+        sameChannelRenderMode: 'user-only',
         crossChannelMaxMessages: 20,
       });
       expect(result).toEqual({
-        crossChannelRenderMode: 'user-only',
+        sameChannelRenderMode: 'user-only',
         crossChannelMaxMessages: 20,
       });
+    });
+  });
+
+  describe('retired crossChannelRenderMode key', () => {
+    it('parses a stored object that still holds the key, and drops it', () => {
+      const result = ConfigOverridesSchema.safeParse({
+        crossChannelRenderMode: 'user-only',
+        maxMessages: 50,
+      });
+      expect(result.success).toBe(true);
+      expect(result.data).toEqual({ maxMessages: 50 });
+      expect(result.data).not.toHaveProperty('crossChannelRenderMode');
     });
   });
 
@@ -292,7 +304,6 @@ describe('HARDCODED_CONFIG_DEFAULTS', () => {
     expect(HARDCODED_CONFIG_DEFAULTS.memoryScoreThreshold).toBe(0.5);
     expect(HARDCODED_CONFIG_DEFAULTS.memoryLimit).toBe(20);
     expect(HARDCODED_CONFIG_DEFAULTS.crossChannelHistoryEnabled).toBe(false);
-    expect(HARDCODED_CONFIG_DEFAULTS.crossChannelRenderMode).toBe('both');
     expect(HARDCODED_CONFIG_DEFAULTS.crossChannelMaxMessages).toBeNull();
     expect(HARDCODED_CONFIG_DEFAULTS.footerStyle).toBe('compact');
     expect(HARDCODED_CONFIG_DEFAULTS.voiceResponseMode).toBe('always');

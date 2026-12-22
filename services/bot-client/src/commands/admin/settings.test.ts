@@ -250,19 +250,19 @@ describe('Admin Settings Dashboard', () => {
       expect(embedJson.title).toBe('TestBot settings');
       // Navigation only: page labels, no setting values.
       expect(embedJson.fields ?? []).toHaveLength(0);
-      expect(embedJson.description).toContain('**Chat history** · 8 settings');
+      expect(embedJson.description).toContain('**Chat history** · 7 settings');
       expect(embedJson.description).toContain('**Automatic memory work** · 12 settings');
       expect(mockSessionManager.set.mock.calls.at(-1)?.[0].data.view).toBe('index');
     });
 
-    it('jumping from the index to page 1 opens Chat history with its 8 settings', async () => {
+    it('jumping from the index to page 1 opens Chat history with its 7 settings', async () => {
       const page = await openAndJump(0);
       const embedJson = page.embeds[0].toJSON();
 
-      // Page 1 is the first topic page (history, 8 settings). Every other
+      // Page 1 is the first topic page (history, 7 settings). Every other
       // setting lives on a later page; assert the count, not field names.
       expect(embedJson.title).toBe('💬 Chat history · TestBot settings');
-      expect(embedJson.fields).toHaveLength(8);
+      expect(embedJson.fields).toHaveLength(7);
       expect(embedJson.footer.text).toContain('Use the menu below to edit settings');
     });
 

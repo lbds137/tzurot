@@ -4,15 +4,13 @@
  * Evaluates every personality's archive-summary coverage against the flip
  * gate (`FLIP_GATE_TARGET`, shared with the tooling pre-warm sweep report)
  * and promotes anyone at or above it into the two memory-archive render
- * lists (`archiveSplitRenderPersonalities`, `recentDaysDigestPersonalities`)
- * plus the personality's own `crossChannelRenderMode: 'user-only'` tier
- * default — filled in only when the personality carries no explicit
- * `crossChannelRenderMode`. Gated end-to-end by the `archivePromotionEnabled`
- * kill switch and a per-personality opt-out list, both read from
- * `system_settings`.
+ * lists (`archiveSplitRenderPersonalities`, `recentDaysDigestPersonalities`).
+ * A promotion writes only the admin settings row. Gated end-to-end by the
+ * `archivePromotionEnabled` kill switch and a per-personality opt-out list,
+ * both read from `system_settings`.
  */
 
-import { Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
+import type { Prisma, PrismaClient } from '@tzurot/common-types/services/prisma';
 import { ADMIN_SETTINGS_SINGLETON_ID } from '@tzurot/common-types/schemas/api/adminSettings';
 import { ARCHIVE_SUMMARY_PROMPT_VERSION } from '@tzurot/common-types/constants/memoryArchive';
 import {
@@ -25,12 +23,8 @@ import type {
   MemoryArchivePromotion,
 } from '@tzurot/common-types/schemas/api/memoryArchive';
 import { createLogger } from '@tzurot/common-types/utils/logger';
-import type {
-  ConfigCascadeCacheInvalidationService,
-  SystemSettingsCacheInvalidationService,
-} from '@tzurot/cache-invalidation';
+import type { SystemSettingsCacheInvalidationService } from '@tzurot/cache-invalidation';
 import { tryInvalidateCache } from '../utils/configOverrideHelpers.js';
-import { mergeConfigOverrides } from '../utils/configOverrideMerge.js';
 import {
   ARCHIVE_COVERAGE_SQL,
   MAX_PERSONALITIES_EVALUATED,
@@ -49,83 +43,45 @@ const logger = createLogger('archivePromotion');
 export interface ArchivePromotionDeps {
   prisma: PrismaClient;
   systemSettingsInvalidation?: SystemSettingsCacheInvalidationService;
-  cascadeInvalidation?: ConfigCascadeCacheInvalidationService;
-}
-
-/** True when the stored bag carries an explicit `crossChannelRenderMode` — any string value the schema accepts. */
-function hasExplicitRenderMode(configDefaults: unknown): boolean {
-  return typeof asBag(configDefaults).crossChannelRenderMode === 'string';
 }
 
 /** Thrown when the singleton settings row moved between read and write; caught per-candidate outside the transaction. */
 class ConcurrentSettingsWrite extends Error {}
 
-/** Thrown when the personality-tier config-defaults merge rejects the write; caught per-candidate outside the transaction. */
-class InvalidConfigDefaultsMerge extends Error {}
-
-/** Thrown when the personality row vanished or moved between the in-transaction re-read and the write; caught per-candidate outside the transaction. */
-class ConcurrentPersonalityWrite extends Error {}
+/** Thrown when the candidate's personality row is gone inside the promotion transaction; caught per-candidate outside it. */
+class PersonalityMissing extends Error {}
 
 interface PromotionCandidate {
   personalityId: string;
   slug: string;
   coverage: number;
-  configDefaults: unknown;
 }
 
 /**
- * The personality half of a promotion, run inside the caller's transaction:
- * re-read the row, decide explicitness from THAT read rather than the batch
- * snapshot, and write the merged defaults under the row's own `updatedAt`
- * guard. Throws `ConcurrentPersonalityWrite` when the row vanished or moved
- * under the transaction.
+ * Read-only guard inside the promotion transaction: the batch snapshot can
+ * name a character that has since been deleted, and its slug must not be
+ * appended to either list.
  */
 // @spec MEM-ARCH-036
-async function writePersonalityRenderMode(
+async function assertPersonalityExists(
   tx: Prisma.TransactionClient,
-  candidate: PromotionCandidate
-): Promise<{ renderModeExplicit: boolean }> {
-  const fresh = await tx.personality.findUnique({
-    where: { id: candidate.personalityId },
-    select: { configDefaults: true, updatedAt: true },
+  personalityId: string
+): Promise<void> {
+  const row = await tx.personality.findUnique({
+    where: { id: personalityId },
+    select: { id: true },
   });
-  if (fresh === null) {
-    throw new ConcurrentPersonalityWrite();
+  if (row === null) {
+    throw new PersonalityMissing();
   }
-  const renderModeExplicit = hasExplicitRenderMode(fresh.configDefaults);
-  if (renderModeExplicit) {
-    return { renderModeExplicit };
-  }
-  const mergedDefaults = mergeConfigOverrides(fresh.configDefaults, {
-    crossChannelRenderMode: 'user-only',
-  });
-  if (mergedDefaults === 'invalid') {
-    throw new InvalidConfigDefaultsMerge();
-  }
-  const { count } = await tx.personality.updateMany({
-    where: { id: candidate.personalityId, updatedAt: fresh.updatedAt },
-    data: {
-      configDefaults:
-        mergedDefaults === null ? Prisma.JsonNull : (mergedDefaults as Prisma.InputJsonValue),
-    },
-  });
-  if (count !== 1) {
-    throw new ConcurrentPersonalityWrite();
-  }
-  return { renderModeExplicit };
 }
 
 /**
  * Promote one candidate: append its slug to both render lists (re-reading
  * the settings row fresh so a batch of promotions accumulates rather than
- * clobbering each other) and set its personality-tier render-mode override
- * when it carries no explicit one, all in one transaction. Both writes are
- * guarded by their own row's `updatedAt`. The settings write happens BEFORE
- * the personality write — load-bearing: a personality write that throws
- * must roll the settings-list appends back with it. The personality guard
- * closes the window between the batch snapshot (`classifyCandidates`) and
- * this transaction: explicitness is decided from the row as re-read here,
- * not from the candidate's snapshot value. A render list that is present
+ * clobbering each other), in one transaction, guarded by that row's
+ * `updatedAt`. The personality check runs after the list write, so a missing
+ * character rolls the appends back with it. A render list that is present
  * but malformed throws out of the transaction and is counted
  * `skipped.conflicted`, so nothing reconstructed is ever persisted.
  */
@@ -135,7 +91,6 @@ async function promoteOne(
 ): Promise<MemoryArchivePromotion | null> {
   let digestAlreadyHad = false;
   let splitAlreadyHad = false;
-  let renderModeExplicit = false;
 
   try {
     await prisma.$transaction(async tx => {
@@ -171,8 +126,7 @@ async function promoteOne(
         throw new ConcurrentSettingsWrite();
       }
 
-      const personalityWrite = await writePersonalityRenderMode(tx, candidate);
-      renderModeExplicit = personalityWrite.renderModeExplicit;
+      await assertPersonalityExists(tx, candidate.personalityId);
     });
   } catch (error) {
     if (error instanceof MalformedSettingsList) {
@@ -189,17 +143,10 @@ async function promoteOne(
       );
       return null;
     }
-    if (error instanceof InvalidConfigDefaultsMerge) {
+    if (error instanceof PersonalityMissing) {
       logger.warn(
         { personalityId: candidate.personalityId },
-        'Archive promotion skipped: personality config-defaults merge was invalid'
-      );
-      return null;
-    }
-    if (error instanceof ConcurrentPersonalityWrite) {
-      logger.warn(
-        { personalityId: candidate.personalityId },
-        'Archive promotion skipped: personality row changed concurrently'
+        'Archive promotion skipped: personality no longer exists'
       );
       return null;
     }
@@ -209,7 +156,6 @@ async function promoteOne(
   const writes = {
     archiveSplitRender: !splitAlreadyHad,
     recentDaysDigest: !digestAlreadyHad,
-    renderMode: !renderModeExplicit,
   };
   logger.info(
     { personalityId: candidate.personalityId, coverage: candidate.coverage, writes },
@@ -223,12 +169,12 @@ async function promoteOne(
   };
 }
 
-/** After a real (non-dry-run) promotion batch, publish both invalidations; a throw here never fails the response. */
+/** After a real (non-dry-run) promotion batch, publish the settings invalidation; a throw here never fails the response. */
 async function invalidateAfterPromotion(
   deps: ArchivePromotionDeps,
   promoted: MemoryArchivePromotion[]
 ): Promise<void> {
-  const { systemSettingsInvalidation, cascadeInvalidation } = deps;
+  const { systemSettingsInvalidation } = deps;
 
   await tryInvalidateCache(
     systemSettingsInvalidation === undefined
@@ -244,20 +190,6 @@ async function invalidateAfterPromotion(
     logger.warn(
       { promoted: promoted.length },
       'System-settings invalidation service unavailable after archive promotion'
-    );
-  }
-
-  if (cascadeInvalidation === undefined) {
-    logger.warn(
-      { promoted: promoted.length },
-      'Cascade invalidation service unavailable after archive promotion'
-    );
-    return;
-  }
-  for (const promotion of promoted) {
-    await tryInvalidateCache(
-      cascadeInvalidation.invalidatePersonality.bind(cascadeInvalidation, promotion.personalityId),
-      { personalityId: promotion.personalityId }
     );
   }
 }
@@ -291,7 +223,6 @@ function classifyCoverageRows(coverageRows: ArchiveCoverageRow[]): ReadyClassifi
 interface LoadedPersonality {
   id: string;
   slug: string;
-  configDefaults: unknown;
 }
 
 interface CandidateClassification {
@@ -303,10 +234,9 @@ interface CandidateClassification {
 /**
  * Turns ready personalities into promotion candidates, first-match-wins:
  * opted out → fully converged → candidate. "Converged" means the slug is on
- * BOTH render lists (`splitRenderList` and `digestList`) AND its
- * `configDefaults` already carries an explicit `crossChannelRenderMode` of
- * any value — a partial match (e.g. split-listed but missing the digest
- * listing) still becomes a candidate so the missing writes are performed.
+ * BOTH render lists (`splitRenderList` and `digestList`) — a partial match
+ * (split-listed but missing the digest listing, or the reverse) still becomes
+ * a candidate so the missing append is performed.
  */
 function classifyCandidates(
   personalities: LoadedPersonality[],
@@ -323,12 +253,8 @@ function classifyCandidates(
       optedOut += 1;
       continue;
     }
-    // Batch-snapshot read on purpose: this is a pre-filter. The authoritative
-    // render-mode decision is re-read inside the promotion transaction.
     const converged =
-      splitRenderList.includes(personality.slug) &&
-      digestList.includes(personality.slug) &&
-      hasExplicitRenderMode(personality.configDefaults);
+      splitRenderList.includes(personality.slug) && digestList.includes(personality.slug);
     if (converged) {
       alreadyListed += 1;
       continue;
@@ -339,7 +265,6 @@ function classifyCandidates(
       // Every id here came from readyIds, which is exactly what seeded the
       // map — the fallback is unreachable, not a real degraded path.
       coverage: coverageByPersonalityId.get(personality.id) ?? 0,
-      configDefaults: personality.configDefaults,
     });
   }
   return { candidates, optedOut, alreadyListed };
@@ -358,8 +283,6 @@ function buildDryRunPromotions(
     writes: {
       archiveSplitRender: !splitRenderListSnapshot.includes(candidate.slug),
       recentDaysDigest: !digestListSnapshot.includes(candidate.slug),
-      // Batch-snapshot read on purpose: a dry run is a projection, not a write.
-      renderMode: !hasExplicitRenderMode(candidate.configDefaults),
     },
   }));
 }
@@ -409,7 +332,7 @@ export async function runArchivePromotion(
       ? []
       : await prisma.personality.findMany({
           where: { id: { in: readyIds } },
-          select: { id: true, slug: true, configDefaults: true },
+          select: { id: true, slug: true },
           take: readyIds.length,
         });
   // A ready id with no matching personality row cannot be promoted.

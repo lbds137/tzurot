@@ -26,7 +26,6 @@ describe('buildCascadeSettingsData', () => {
       memoryScoreThreshold: 0.7,
       memoryLimit: 30,
       crossChannelHistoryEnabled: false,
-      crossChannelRenderMode: 'both' as const,
       crossChannelMaxMessages: null,
       sameChannelRenderMode: 'both' as const,
       sameChannelVerbatimExchanges: 10,
@@ -42,7 +41,6 @@ describe('buildCascadeSettingsData', () => {
         memoryScoreThreshold: 'hardcoded',
         memoryLimit: 'channel',
         crossChannelHistoryEnabled: 'hardcoded',
-        crossChannelRenderMode: 'hardcoded',
         crossChannelMaxMessages: 'hardcoded',
         sameChannelRenderMode: 'hardcoded',
         sameChannelVerbatimExchanges: 'hardcoded',
@@ -73,7 +71,6 @@ describe('buildCascadeSettingsData', () => {
       memoryScoreThreshold: 0.5,
       memoryLimit: 20,
       crossChannelHistoryEnabled: false,
-      crossChannelRenderMode: 'both' as const,
       crossChannelMaxMessages: null,
       sameChannelRenderMode: 'both' as const,
       sameChannelVerbatimExchanges: 10,
@@ -89,7 +86,6 @@ describe('buildCascadeSettingsData', () => {
         memoryScoreThreshold: 'hardcoded',
         memoryLimit: 'hardcoded',
         crossChannelHistoryEnabled: 'hardcoded',
-        crossChannelRenderMode: 'hardcoded',
         crossChannelMaxMessages: 'hardcoded',
         sameChannelRenderMode: 'hardcoded',
         sameChannelVerbatimExchanges: 'hardcoded',
@@ -150,7 +146,6 @@ describe('buildCascadeSettingsData', () => {
       memoryScoreThreshold: 0.5,
       memoryLimit: 20,
       crossChannelHistoryEnabled: false,
-      crossChannelRenderMode: 'both' as const,
       crossChannelMaxMessages: null,
       sameChannelRenderMode: 'both' as const,
       sameChannelVerbatimExchanges: 10,
@@ -166,7 +161,6 @@ describe('buildCascadeSettingsData', () => {
         memoryScoreThreshold: 'hardcoded',
         memoryLimit: 'hardcoded',
         crossChannelHistoryEnabled: 'hardcoded',
-        crossChannelRenderMode: 'hardcoded',
         crossChannelMaxMessages: 'hardcoded',
         sameChannelRenderMode: 'hardcoded',
         sameChannelVerbatimExchanges: 'hardcoded',
@@ -193,7 +187,7 @@ describe('buildCascadeSettingsData', () => {
     expect(result.maxImages.effectiveValue).toBe(5);
   });
 
-  it('should include all 15 config fields', () => {
+  it('should include all 14 config fields', () => {
     const result = buildCascadeSettingsData(null, null, 'admin');
 
     const expectedFields = [
@@ -203,7 +197,6 @@ describe('buildCascadeSettingsData', () => {
       'memoryScoreThreshold',
       'memoryLimit',
       'crossChannelHistoryEnabled',
-      'crossChannelRenderMode',
       'crossChannelMaxMessages',
       'sameChannelRenderMode',
       'sameChannelVerbatimExchanges',
@@ -242,7 +235,6 @@ describe('buildCascadeSettingsData parentValue (3-branch rule)', () => {
         memoryScoreThreshold: 'hardcoded',
         memoryLimit: 'hardcoded',
         crossChannelHistoryEnabled: 'hardcoded',
-        crossChannelRenderMode: 'hardcoded',
         crossChannelMaxMessages: 'hardcoded',
         sameChannelRenderMode: 'hardcoded',
         sameChannelVerbatimExchanges: 'hardcoded',
@@ -276,7 +268,6 @@ describe('buildCascadeSettingsData parentValue (3-branch rule)', () => {
         memoryScoreThreshold: 'hardcoded',
         memoryLimit: 'hardcoded',
         crossChannelHistoryEnabled: 'hardcoded',
-        crossChannelRenderMode: 'hardcoded',
         crossChannelMaxMessages: 'hardcoded',
         sameChannelRenderMode: 'hardcoded',
         sameChannelVerbatimExchanges: 'hardcoded',
@@ -306,7 +297,6 @@ describe('convertResolveDefaultsResponse', () => {
       maxAge: null,
       maxImages: 10,
       crossChannelHistoryEnabled: false,
-      crossChannelRenderMode: 'both' as const,
       crossChannelMaxMessages: null,
       sameChannelRenderMode: 'both' as const,
       sameChannelVerbatimExchanges: 10,
@@ -322,7 +312,6 @@ describe('convertResolveDefaultsResponse', () => {
         maxAge: 'hardcoded',
         maxImages: 'hardcoded',
         crossChannelHistoryEnabled: 'hardcoded',
-        crossChannelRenderMode: 'hardcoded',
         crossChannelMaxMessages: 'hardcoded',
         sameChannelRenderMode: 'hardcoded',
         sameChannelVerbatimExchanges: 'hardcoded',
@@ -353,7 +342,6 @@ describe('convertResolveDefaultsResponse', () => {
       maxAge: HARDCODED_CONFIG_DEFAULTS.maxAge,
       maxImages: HARDCODED_CONFIG_DEFAULTS.maxImages,
       crossChannelHistoryEnabled: false,
-      crossChannelRenderMode: 'both' as const,
       crossChannelMaxMessages: null,
       sameChannelRenderMode: 'both' as const,
       sameChannelVerbatimExchanges: 10,
@@ -369,7 +357,6 @@ describe('convertResolveDefaultsResponse', () => {
         maxAge: 'hardcoded',
         maxImages: 'hardcoded',
         crossChannelHistoryEnabled: 'hardcoded',
-        crossChannelRenderMode: 'hardcoded',
         crossChannelMaxMessages: 'hardcoded',
         sameChannelRenderMode: 'hardcoded',
         sameChannelVerbatimExchanges: 'hardcoded',

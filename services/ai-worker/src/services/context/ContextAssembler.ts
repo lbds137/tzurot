@@ -38,11 +38,6 @@ import {
   resolveSummonAnonymity,
   type SummonAnonymity,
 } from '@tzurot/common-types/types/summon-anonymity';
-import {
-  applyCrossChannelRenderMode,
-  buildFallbackEnvironment,
-  mapCrossChannelToApiFormat,
-} from '@tzurot/common-types/utils/crossChannelEnvironment';
 import { resolveExtendedContextPersonaIds } from '@tzurot/common-types/utils/extendedContextPersonaResolver';
 import { mergeWithHistory } from '@tzurot/common-types/utils/historyMerger';
 import { createLogger } from '@tzurot/common-types/utils/logger';
@@ -59,6 +54,7 @@ import {
 } from './denylistHistoryFilter.js';
 import { enrichEnvelopeRefs } from './envelopeReferenceEnrichment.js';
 import { filterCrossChannelGroupReferences } from './referenceScopeFilter.js';
+import { renderCrossChannelHistory, toCrossChannelEntries } from './crossChannelRender.js';
 import { recoverRelayEchoIdentities } from './relayEchoRecovery.js';
 import type { AssembledCore, ContextDataSource } from './types.js';
 import { isOwnPersonaVoice } from '@tzurot/common-types/utils/ownVoice';
@@ -220,7 +216,7 @@ export class ContextAssembler {
     const crossChannelHistory = await this.assembleCrossChannel(jobContext, personality, summon, {
       crossChannelEnabled: configOverrides?.crossChannelHistoryEnabled === true,
       excludeChannelId: channelId,
-      renderMode: configOverrides?.crossChannelRenderMode ?? 'both',
+      renderMode: configOverrides?.sameChannelRenderMode ?? 'both',
       limit: configOverrides?.crossChannelMaxMessages ?? cap,
       maxAgeSeconds: configOverrides?.maxAge ?? undefined,
       contextEpoch,
@@ -370,7 +366,7 @@ export class ContextAssembler {
       crossChannelEnabled: boolean;
       /** The narrowed current-channel id from assembleCore's guard. */
       excludeChannelId: string;
-      renderMode: ResolvedConfigOverrides['crossChannelRenderMode'];
+      renderMode: ResolvedConfigOverrides['sameChannelRenderMode'];
       limit: number;
       maxAgeSeconds: number | undefined;
       contextEpoch: Date | undefined;
@@ -398,17 +394,16 @@ export class ContextAssembler {
     });
 
     const envByChannelId = jobContext.rawAssemblyInputs?.knownChannelEnvironments ?? {};
-    const mapped = mapCrossChannelToApiFormat(
-      filterCrossChannelGroupReferences(applyDenylistToGroups(groups, opts.deniedScope)).map(
-        group => ({
-          channelEnvironment:
-            envByChannelId[group.channelId] ??
-            buildFallbackEnvironment(group.channelId, group.guildId),
-          messages: group.messages,
-        })
-      )
+    const mapped = toCrossChannelEntries(
+      filterCrossChannelGroupReferences(applyDenylistToGroups(groups, opts.deniedScope)),
+      envByChannelId
     );
-    return applyCrossChannelRenderMode(mapped, opts.renderMode);
+    return renderCrossChannelHistory(mapped, {
+      mode: opts.renderMode,
+      responderPersonalityId: personality.id,
+      fetchSummaries: (id, triggerIds) =>
+        this.deps.dataSource.getUsableAssistantSummariesByTriggerIds(id, triggerIds),
+    });
   }
 
   /**

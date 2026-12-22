@@ -41,7 +41,7 @@ function pick(id: string) {
 const MEMORY_PAGE = {
   id: 'memory',
   label: 'Memory',
-  settingIds: ['crossChannelHistoryEnabled', 'crossChannelRenderMode', 'crossChannelMaxMessages'],
+  settingIds: ['crossChannelHistoryEnabled', 'sameChannelRenderMode', 'crossChannelMaxMessages'],
 };
 const CONTEXT_PAGE = {
   id: 'context',
@@ -57,7 +57,7 @@ const testConfig = (overrides: Partial<SettingsDashboardConfig> = {}): SettingsD
   color: DISCORD_COLORS.BLURPLE,
   settings: [
     pick('crossChannelHistoryEnabled'),
-    pick('crossChannelRenderMode'),
+    pick('sameChannelRenderMode'),
     pick('crossChannelMaxMessages'),
     pick('maxMessages'),
     pick('maxAge'),
@@ -86,7 +86,7 @@ function makeData(): SettingsData {
       hasLocalOverride: true,
       effectiveValue: true,
     }),
-    crossChannelRenderMode: overrideValue({
+    sameChannelRenderMode: overrideValue({
       localValue: 'user-only',
       hasLocalOverride: true,
       effectiveValue: 'user-only',
@@ -216,7 +216,7 @@ describe('handleResetAction', () => {
     expect(resetHandler).toHaveBeenCalledTimes(1);
     expect(resetHandler).toHaveBeenCalledWith(expect.anything(), expect.anything(), [
       'crossChannelHistoryEnabled',
-      'crossChannelRenderMode',
+      'sameChannelRenderMode',
     ]);
     expect(embedTitle(interaction)).toContain('Memory');
     const stored = mockSessionManager.set.mock.calls.at(-1)?.[0];
@@ -256,7 +256,7 @@ describe('handleResetAction', () => {
 
     expect(resetHandler).toHaveBeenCalledWith(expect.anything(), expect.anything(), [
       'crossChannelHistoryEnabled',
-      'crossChannelRenderMode',
+      'sameChannelRenderMode',
       'maxMessages',
     ]);
     const stored = mockSessionManager.set.mock.calls.at(-1)?.[0];
@@ -351,7 +351,7 @@ describe('handleResetAction', () => {
     });
     expect(resetHandler).toHaveBeenCalledWith(expect.anything(), expect.anything(), [
       'crossChannelHistoryEnabled',
-      'crossChannelRenderMode',
+      'sameChannelRenderMode',
       'maxMessages',
     ]);
   });

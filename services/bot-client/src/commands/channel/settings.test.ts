@@ -405,16 +405,15 @@ describe('Channel Settings Dashboard', () => {
 
       // Both context-limit and memory settings are shown at channel tier
       const fieldNames = pageEmbeds.flatMap(e => e.fields.map((f: { name: string }) => f.name));
-      expect(fieldNames).toHaveLength(14);
+      expect(fieldNames).toHaveLength(13);
       expect(fieldNames).toEqual(
         expect.arrayContaining([
           expect.stringContaining('Recent messages to read'),
           expect.stringContaining('Oldest message to read'),
           expect.stringContaining('Images to look at'),
           expect.stringContaining('Read other channels'),
-          expect.stringContaining('Replies from other channels'),
           expect.stringContaining('Messages from other channels'),
-          expect.stringContaining('Older replies in this channel'),
+          expect.stringContaining("Character's older replies"),
           expect.stringContaining('Keep word for word'),
           expect.stringContaining('Share memories between characters'),
           expect.stringContaining("See each other's chat"),

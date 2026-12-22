@@ -68,10 +68,10 @@ describe('mapSettingToApiUpdate', () => {
     });
   });
 
-  describe('crossChannelRenderMode', () => {
+  describe('sameChannelRenderMode', () => {
     it('should map enum value', () => {
-      expect(mapSettingToApiUpdate('crossChannelRenderMode', 'user-only')).toEqual({
-        crossChannelRenderMode: 'user-only',
+      expect(mapSettingToApiUpdate('sameChannelRenderMode', 'user-only')).toEqual({
+        sameChannelRenderMode: 'user-only',
       });
     });
   });

@@ -21,7 +21,7 @@ import type { RouteDeps } from '../routeDeps.js';
 
 /** POST /api/admin/memory-archive/promote */
 export const handleMemoryArchivePromote = (deps: RouteDeps): RequestHandler => {
-  const { prisma, systemSettingsInvalidation, cascadeInvalidation } = deps;
+  const { prisma, systemSettingsInvalidation } = deps;
   return asyncHandler(async (req: Request, res: Response) => {
     const parsed = MemoryArchivePromoteRequestSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -37,7 +37,7 @@ export const handleMemoryArchivePromote = (deps: RouteDeps): RequestHandler => {
     }
 
     const result = await runArchivePromotion(
-      { prisma, systemSettingsInvalidation, cascadeInvalidation },
+      { prisma, systemSettingsInvalidation },
       { dryRun: parsed.data.dryRun }
     );
 

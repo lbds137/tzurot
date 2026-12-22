@@ -61,7 +61,7 @@ function promotion(overrides: Partial<MemoryArchivePromotion> = {}): MemoryArchi
     personalityId: '550e8400-e29b-41d4-a716-446655440001',
     slug: 'my-persona',
     coverage: 0.97,
-    writes: { archiveSplitRender: true, recentDaysDigest: true, renderMode: true },
+    writes: { archiveSplitRender: true, recentDaysDigest: true },
     ...overrides,
   };
 }

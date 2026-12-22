@@ -12,11 +12,11 @@
  * embed ONLY when something was actually promoted, so a restart-triggered
  * extra run is silent — there is no expensive or user-visible action a
  * cooldown would need to gate. bot-client runs as a single replica; if it
- * ever ran several, each would fire the six-hourly check and the
- * optimistic-concurrency guards are expected to serialize the writes (pinned
- * single-process by MEM-ARCH-036, not verified across replicas), at the
- * cost of duplicate work and possibly a second owner-channel embed for the
- * same batch.
+ * ever ran several, each would fire the six-hourly check and the gateway's
+ * optimistic-concurrency guard on the settings row is expected to serialize
+ * the writes (the gateway's unit suite pins that a lost settings write is
+ * skipped; not verified across replicas), at the cost of duplicate work and
+ * possibly a second owner-channel embed for the same batch.
  *
  * NOT production-gated, unlike `RetentionRunScheduler`: the promotion
  * decision reads dev's own `system_settings` and `memories` rows, which are
@@ -86,7 +86,7 @@ function buildPromotionEmbed(promoted: MemoryArchivePromotion[]): EmbedBuilder {
   const fields = rendered.map(promotion =>
     cappedInlineField(
       promotion.slug,
-      `${(promotion.coverage * 100).toFixed(1)}% coverage · split-render: ${String(promotion.writes.archiveSplitRender)} · digest: ${String(promotion.writes.recentDaysDigest)} · render-mode: ${String(promotion.writes.renderMode)}`
+      `${(promotion.coverage * 100).toFixed(1)}% coverage · split-render: ${String(promotion.writes.archiveSplitRender)} · digest: ${String(promotion.writes.recentDaysDigest)}`
     )
   );
 
