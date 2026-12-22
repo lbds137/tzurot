@@ -45,6 +45,7 @@ describe('Contract: tts-regenerate job (real producer fixture → consumer schem
     const data = ttsRegenerateJobDataSchema.parse(job.data);
     expect(data.text.length).toBeGreaterThan(0);
     expect(data.userId.length).toBeGreaterThan(0);
+    expect(data.payerUserId.length).toBeGreaterThan(0);
     expect(data.personalityId.length).toBeGreaterThan(0);
     expect(data.channelId.length).toBeGreaterThan(0);
   });

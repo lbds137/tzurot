@@ -12,6 +12,8 @@
  * 3. Cache miss after expiry: list user's voices → find by name → re-cache
  *    (no re-clone — cloned voices persist in ElevenLabs account)
  *
+ * `findExistingVoice` is the lookup-only entry point: step 2 or 3, never step 1.
+ *
  * Voice naming: "tzurot-{slug}" — identifiable in ElevenLabs dashboard.
  */
 
@@ -77,6 +79,36 @@ export class ElevenLabsVoiceService {
         return reason;
       },
     });
+  }
+
+  /**
+   * Look up a voice already in the key's account. Never clones, evicts or
+   * deletes, for callers whose key belongs to someone other than the voice's
+   * author.
+   *
+   * Deliberately outside `cloneCache.resolve`: the key is shared with the
+   * account holder's own normal use, so a miss here must not be negatively
+   * cached (it would block their next clone), and an in-flight lookup must not
+   * be joined by a caller that wants a clone. Nothing is written to any cache,
+   * and the negative cache is not read. Pinned by
+   * ElevenLabsVoiceService.test.ts.
+   *
+   * @throws Error when the account holds no such voice; list errors propagate
+   */
+  async findExistingVoice(slug: string, apiKey: string): Promise<string> {
+    const cached = this.cloneCache.getCached(this.buildCacheKey(slug, apiKey));
+    if (cached !== null) {
+      return cached;
+    }
+
+    const voiceName = `${TTS_VOICE_NAME_PREFIX}${slug}`;
+    const voices = await elevenLabsListVoices(apiKey);
+    const existing = voices.find(v => v.name === voiceName);
+    if (existing === undefined) {
+      throw new Error(`No existing ElevenLabs voice for "${slug}"`);
+    }
+    logger.info({ slug, voiceId: existing.voiceId }, 'Found existing ElevenLabs voice');
+    return existing.voiceId;
   }
 
   private async doEnsureCloned(slug: string, apiKey: string): Promise<string> {

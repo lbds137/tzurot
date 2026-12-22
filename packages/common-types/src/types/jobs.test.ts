@@ -1687,9 +1687,20 @@ describe('BullMQ Job Contract Tests', () => {
       responseDestination: { type: 'api' },
       text: 'The edited reply text.',
       userId: '900000000000000001',
+      payerUserId: '900000000000000002',
       personalityId: '8d4f2a88-0000-4000-8000-00000000f003',
       channelId: '123456789012345671',
     };
+
+    it('rejects a missing payerUserId (nobody to resolve audio keys for)', () => {
+      const { payerUserId: _omitted, ...withoutPayer } = validPayload;
+      expect(ttsRegenerateJobDataSchema.safeParse(withoutPayer).success).toBe(false);
+    });
+
+    it('rejects an empty payerUserId', () => {
+      const result = ttsRegenerateJobDataSchema.safeParse({ ...validPayload, payerUserId: '' });
+      expect(result.success).toBe(false);
+    });
 
     it('rejects a missing channelId (the channel-scoped voice gate needs it)', () => {
       const { channelId: _omitted, ...withoutChannel } = validPayload;

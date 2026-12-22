@@ -146,6 +146,95 @@ describe('MistralTtsProvider', () => {
     });
   });
 
+  describe('prepare — existing voice only', () => {
+    const lookup = { slug: 'emily', byokKey: 'sk-test', existingVoiceOnly: true };
+    const match = { id: 'voice-existing', name: 'tzurot-emily', userId: 'user-1' };
+    const cloned = { id: 'voice-new', name: 'tzurot-emily', userId: 'user-1' };
+
+    function expectNoAccountWrites(): void {
+      expect(mockedCloneVoice).not.toHaveBeenCalled();
+      expect(mockedFetchVoiceReference).not.toHaveBeenCalled();
+    }
+
+    it('returns a voice already in the account', async () => {
+      mockedListVoices.mockResolvedValueOnce(okList([match]));
+
+      await expect(provider.prepare(lookup)).resolves.toMatchObject({ id: 'voice-existing' });
+      expectNoAccountWrites();
+    });
+
+    it('throws a plain (fallback-eligible) Error on a miss, writing nothing', async () => {
+      mockedListVoices.mockResolvedValueOnce(okList([]));
+
+      const error = await provider.prepare(lookup).catch((e: unknown) => e);
+
+      expect((error as Error).constructor).toBe(Error);
+      expect((error as Error).message).toMatch(/No existing Mistral voice/);
+      expectNoAccountWrites();
+    });
+
+    it('throws on a truncated list without a match', async () => {
+      mockedListVoices.mockResolvedValueOnce(truncatedList([]));
+
+      await expect(provider.prepare(lookup)).rejects.toMatchObject({
+        name: 'MistralVoiceListUnavailableError',
+        reason: 'truncated',
+      });
+      expectNoAccountWrites();
+    });
+
+    it('propagates a list failure without cloning', async () => {
+      mockedListVoices.mockRejectedValue(new MistralApiError(401, 'unauthorized'));
+
+      await expect(provider.prepare(lookup)).rejects.toMatchObject({
+        name: 'MistralVoiceListUnavailableError',
+        reason: 'fetch-failed',
+      });
+      expectNoAccountWrites();
+    });
+
+    it('uses a positive-cache hit without listing', async () => {
+      mockedListVoices.mockResolvedValueOnce(okList([match]));
+      await provider.prepare({ slug: 'emily', byokKey: 'sk-test' });
+      mockedListVoices.mockClear();
+
+      await expect(provider.prepare(lookup)).resolves.toMatchObject({ id: 'voice-existing' });
+      expect(mockedListVoices).not.toHaveBeenCalled();
+    });
+
+    it('leaves no negative entry: the next normal call with the same key clones', async () => {
+      mockedListVoices.mockResolvedValue(okList([]));
+      mockedCloneVoice.mockResolvedValueOnce(cloned);
+      await expect(provider.prepare(lookup)).rejects.toThrow();
+
+      await expect(provider.prepare({ slug: 'emily', byokKey: 'sk-test' })).resolves.toMatchObject({
+        id: 'voice-new',
+      });
+      expect(mockedCloneVoice).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores a negative entry left by a failed clone', async () => {
+      const normal = { slug: 'emily', byokKey: 'sk-test' };
+      mockedListVoices.mockResolvedValueOnce(okList([]));
+      mockedCloneVoice.mockRejectedValueOnce(new Error('clone down'));
+      await expect(provider.prepare(normal)).rejects.toThrow('clone down');
+      await expect(provider.prepare(normal)).rejects.toThrow(/recently failed/);
+
+      mockedListVoices.mockResolvedValueOnce(okList([match]));
+      await expect(provider.prepare(lookup)).resolves.toMatchObject({ id: 'voice-existing' });
+    });
+
+    it('clones as before when the flag is absent', async () => {
+      mockedListVoices.mockResolvedValueOnce(okList([]));
+      mockedCloneVoice.mockResolvedValueOnce(cloned);
+
+      await expect(provider.prepare({ slug: 'emily', byokKey: 'sk-test' })).resolves.toMatchObject({
+        id: 'voice-new',
+      });
+      expect(mockedCloneVoice).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('prepare — list-and-find', () => {
     it('returns existing voice id when name matches in voice list', async () => {
       mockedListVoices.mockResolvedValueOnce(

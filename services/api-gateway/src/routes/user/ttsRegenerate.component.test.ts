@@ -244,6 +244,7 @@ describe('tts-regenerate route (component, PGLite)', () => {
     expect(jobType).toBe(JobType.TtsRegenerate);
     expect(jobData.text).toBe('The edited voiced reply.');
     expect(jobData.userId).toBe(OWNER_DISCORD);
+    expect(jobData.payerUserId).toBe(OWNER_DISCORD);
     expect(jobData.channelId).toBe(CHANNEL_ID);
     expect(jobData.personalityId).toBe(PERSONALITY_VOICED);
     expect(jobData.jobType).toBe(JobType.TtsRegenerate);
@@ -294,6 +295,7 @@ describe('tts-regenerate route (component, PGLite)', () => {
       '123456789012345673'
     );
     expect(mockAddValidatedJob.mock.calls[0][2].userId).toBe(OTHER_DISCORD);
+    expect(mockAddValidatedJob.mock.calls[0][2].payerUserId).toBe(OWNER_DISCORD);
   });
 
   it('does not block regeneration when the cascade mode is voice-only', async () => {
