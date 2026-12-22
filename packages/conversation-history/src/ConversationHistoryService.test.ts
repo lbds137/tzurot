@@ -1621,6 +1621,36 @@ describe('ConversationHistoryService - Token Count Caching', () => {
               { messageMetadata: { path: ['incognito'], equals: Prisma.AnyNull } },
               { messageMetadata: { path: ['incognito'], not: true } },
             ],
+            AND: [
+              {
+                OR: [
+                  { messageMetadata: { path: ['incognito'], equals: Prisma.AnyNull } },
+                  { messageMetadata: { path: ['incognito'], not: 'true' } },
+                ],
+              },
+              {
+                OR: [
+                  { messageMetadata: { path: ['turnMode'], equals: Prisma.DbNull } },
+                  {
+                    AND: [
+                      { messageMetadata: { path: ['turnMode', 'leavesTrace'], equals: true } },
+                      {
+                        OR: [
+                          { messageMetadata: { path: ['turnMode', 'usesPast'], equals: true } },
+                          { messageMetadata: { path: ['turnMode', 'usesPast'], equals: false } },
+                        ],
+                      },
+                      {
+                        OR: [
+                          { messageMetadata: { path: ['turnMode', 'knowsYou'], equals: true } },
+                          { messageMetadata: { path: ['turnMode', 'knowsYou'], equals: false } },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
           },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: 50,

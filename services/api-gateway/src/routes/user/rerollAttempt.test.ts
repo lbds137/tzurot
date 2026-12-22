@@ -37,6 +37,43 @@ describe('metadata reads', () => {
   });
 });
 
+describe('metadata reads with a stored turnMode', () => {
+  const allOn = { usesPast: true, leavesTrace: true, knowsYou: true };
+
+  it.each([
+    ['all on', { turnMode: allOn }, false, undefined],
+    [
+      'all on beside a session mark',
+      { turnMode: allOn, incognito: true, incognitoKind: 'session' },
+      true,
+      'session',
+    ],
+    [
+      'all on beside a summon mark',
+      { turnMode: allOn, incognito: true, incognitoKind: 'summon' },
+      true,
+      'summon',
+    ],
+    [
+      'no trace beside incognito false',
+      { turnMode: { ...allOn, leavesTrace: false }, incognito: false },
+      true,
+      'session',
+    ],
+    ['a malformed turnMode', { turnMode: 'x' }, true, 'summon'],
+  ])('reads %s', (_name, messageMetadata, incognito, kind) => {
+    expect(storedIncognito({ messageMetadata })).toBe(incognito);
+    expect(storedIncognitoKind({ messageMetadata })).toBe(kind);
+  });
+
+  it('still reads a committed incognito reply as incognito over an old leavesTrace turnMode', () => {
+    const messageMetadata = committedRowMetadata({ turnMode: allOn }, true, 'session');
+
+    expect(storedIncognito({ messageMetadata })).toBe(true);
+    expect(storedIncognitoKind({ messageMetadata })).toBe('session');
+  });
+});
+
 describe('committedRowMetadata', () => {
   it('always carries an explicit incognito boolean', () => {
     expect(committedRowMetadata({}, false, undefined)).toEqual({ incognito: false });

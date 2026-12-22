@@ -21,6 +21,7 @@ import {
   classifyQueryStyle,
   stratifiedStyleSample,
   mineConversationGoldens,
+  fetchPriorHistory,
   QUERY_STYLES,
   type StyleCandidate,
   type QueryStyle,
@@ -180,10 +181,42 @@ describe('mineConversationGoldens (the Prisma + fs seams)', () => {
     });
     const candidateCall = mockQueryRaw.mock.calls[2];
     expect(candidateCall.slice(1)).toContain('persona-xyz');
-    expect((candidateCall[0] as string[]).join(' ')).toContain(
+    expect(JSON.stringify(candidateCall)).toContain(
       "(message_metadata->>'incognito') IS DISTINCT FROM 'true'"
     );
     expect(mockDisconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('filters candidates on the stored turnMode', async () => {
+    await mineConversationGoldens({
+      env: 'dev',
+      ownerDiscordId: OWNER_DISCORD_ID,
+      personaId: 'persona-xyz',
+      historyWindow: 10,
+    });
+
+    expect(JSON.stringify(mockQueryRaw.mock.calls[2])).toContain("message_metadata->'turnMode'");
+  });
+
+  it.each([
+    [{ usesPast: true, leavesTrace: false, knowsYou: true }, false],
+    [{ usesPast: false, leavesTrace: true, knowsYou: true }, true],
+  ])('reads a prior turn with turnMode %o as keepable: %s', async (turnMode, ok) => {
+    mockQueryRaw.mockReset();
+    mockQueryRaw.mockResolvedValueOnce([
+      priorTurns[0],
+      { ...priorTurns[1], message_metadata: { turnMode } },
+      priorTurns[2],
+    ]);
+
+    const outcome = await fetchPriorHistory(
+      { $queryRaw: mockQueryRaw } as never,
+      { id: 'id-std', channelId: 'chan-1', createdAt: new Date('2026-01-10T00:00:00Z') },
+      10,
+      new Set(['persona-xyz'])
+    );
+
+    expect(outcome).toMatchObject(ok ? { ok } : { ok, reason: 'incognito' });
   });
 
   it('refuses when the target persona does not belong to the owner', async () => {

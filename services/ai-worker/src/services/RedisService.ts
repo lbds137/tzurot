@@ -41,7 +41,7 @@ type MemoryMode = keyof typeof MEMORY_MODE_PREFIXES;
  * Trade-off: `isIncognitoActive` currently runs post-generation (before LTM
  * storage), so a sustained Redis outage drops an already-billed completion
  * instead of guessing mode on delivery. Moving mode resolution ahead of
- * generation is tracked separately as part of arrival-time mode decisions.
+ * generation is tracked as TASK-1835, with arrival-time mode decisions.
  */
 export class ModeStoreUnavailableError extends ApiError {
   constructor(mode: MemoryMode, cause: unknown) {

@@ -1247,6 +1247,49 @@ describe('ConversationHistoryService Component Test', () => {
       ]);
     });
 
+    it('should apply the stored turnMode, excluding rows that leave no trace', async () => {
+      const chExclude = 'cross-mode-ch1';
+      const chOther = 'cross-mode-ch2';
+      const allOn = { usesPast: true, leavesTrace: true, knowsYou: true };
+      const noTrace = { ...allOn, leavesTrace: false };
+      const rows = [
+        { content: 'Ordinary before', messageMetadata: {} },
+        { content: 'No trace', messageMetadata: { turnMode: noTrace } },
+        { content: 'No past', messageMetadata: { turnMode: { ...allOn, usesPast: false } } },
+        {
+          content: 'No trace beside incognito false',
+          messageMetadata: { incognito: false, turnMode: noTrace },
+        },
+        { content: 'Ordinary after', messageMetadata: {} },
+      ];
+      for (const [index, row] of rows.entries()) {
+        await service.addMessage({
+          channelId: chOther,
+          personalityId: testPersonalityId,
+          personaId: testPersonaId,
+          role: MessageRole.Assistant,
+          content: row.content,
+          guildId: testGuildId,
+          messageMetadata: row.messageMetadata,
+          timestamp: seededTimestamp(index),
+        });
+      }
+
+      const result = await service.getCrossChannelHistory(
+        testPersonaId,
+        testPersonalityId,
+        chExclude,
+        50
+      );
+
+      expect(result).toHaveLength(1);
+      expect(result[0].messages.map(m => m.content)).toEqual([
+        'Ordinary before',
+        'No past',
+        'Ordinary after',
+      ]);
+    });
+
     it('should not let excluded anonymous incognito rows consume the limit window', async () => {
       const chExclude = 'cross-inc-lim-ch1';
       const chOther = 'cross-inc-lim-ch2';

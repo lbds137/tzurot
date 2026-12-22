@@ -13,6 +13,7 @@ import {
 } from '@tzurot/common-types/constants/recentDaysDigest';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import type { DigestCandidatePair } from '@tzurot/common-types/services/recentDaysDigestSelection';
+import { leavesTraceSql } from '@tzurot/common-types/services/storedTurnModeSql';
 import { countTextTokens } from '@tzurot/common-types/utils/tokenCounter';
 import { MessageRole } from '@tzurot/common-types/constants/message';
 import { extractJsonPayload } from '../extraction/extractionPrompt.js';
@@ -61,7 +62,7 @@ export async function loadWindowRows(
     FROM conversation_history
     WHERE persona_id = ${pair.personaId}::uuid AND personality_id = ${pair.personalityId}::uuid
       AND deleted_at IS NULL AND created_at >= ${floor}::timestamptz
-      AND (message_metadata->>'incognito') IS DISTINCT FROM 'true'
+      AND ${leavesTraceSql('message_metadata')}
     ORDER BY created_at DESC
     LIMIT ${RECENT_DAYS_DIGEST.MAX_SOURCE_MESSAGES + 1}
   `;

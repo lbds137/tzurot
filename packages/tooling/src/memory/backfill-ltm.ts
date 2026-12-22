@@ -25,6 +25,7 @@ import { parseDateRange, printDryRunPreview } from './backfill-cli-helpers.js';
 import { describeError, insertMemoryRow, withLocalEmbeddings } from './memory-row-insert.js';
 import { deterministicMemoryUuid } from '@tzurot/common-types/constants/memory';
 import { Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
+import { leavesTraceSql } from '@tzurot/common-types/services/storedTurnModeSql';
 
 export interface BackfillOptions {
   env: Environment;
@@ -88,7 +89,7 @@ function queryPage(opts: PageQuery): Promise<ConversationRow[]> {
     Prisma.sql`created_at >= ${from}`,
     Prisma.sql`created_at < ${to}`,
     Prisma.sql`deleted_at IS NULL`,
-    Prisma.sql`(message_metadata->>'incognito') IS DISTINCT FROM 'true'`,
+    leavesTraceSql('message_metadata'),
   ];
   if (personalityId !== undefined) {
     conditions.push(Prisma.sql`personality_id = ${personalityId}::uuid`);

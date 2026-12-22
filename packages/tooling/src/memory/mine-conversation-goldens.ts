@@ -20,6 +20,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
+import { leavesTraceSql } from '@tzurot/common-types/services/storedTurnModeSql';
+import { resolveStoredTurnMode } from '@tzurot/common-types/utils/storedTurnMode';
 import type { Environment } from '../utils/env-runner.js';
 import { pickEvenlySpaced } from './sampling.js';
 
@@ -213,11 +215,8 @@ export async function resolveOwnerPersonaSet(
 }
 
 function isIncognitoMetadata(metadata: unknown): boolean {
-  return (
-    typeof metadata === 'object' &&
-    metadata !== null &&
-    (metadata as { incognito?: unknown }).incognito === true
-  );
+  const mode = resolveStoredTurnMode(metadata);
+  return mode !== null && !mode.leavesTrace;
 }
 
 /** A classified candidate user turn with the content needed to build a golden. */
@@ -238,27 +237,26 @@ export interface PriorHistoryTarget {
   createdAt: Date;
 }
 
-/**
- * Fetch the turns preceding a target in the same CHANNEL — the exact substrate
- * production folds. Production's history source (`ConversationHistoryService.
- * getChannelHistoryWindow`) is channel-scoped and applies no personalityId filter in
- * its default configuration (`shareHistoryAcrossPersonalities: 'always'`), so the fold
- * sees cross-persona context. It accepts an optional `personalityId` that opt-in
- * isolation threads through, but that is not the default and not what this mines
- * against. Scoping this by personality would silently diverge from prod on
- * multi-persona channels — exactly the cross-persona pronoun case folding most
- * helps. `extractRecentHistoryWindow` slices the tail of this window. Returns null
- * when there is too little history to fold.
- */
+/** The prior-turn window for one candidate, or why the candidate is dropped. */
 export type PriorHistoryOutcome =
   | { ok: true; turns: ConversationTurn[] }
   | { ok: false; reason: 'short' | 'non-owner' | 'incognito' };
 
 /**
- * Pull the preceding `historyWindow` channel turns for one candidate.
- * Channel-scoped (not personality-scoped) to match production prompt assembly.
- * Drops candidates with too few prior turns, any non-owner persona turn in the
- * channel window, or any incognito turn in the window.
+ * Pull the preceding `historyWindow` turns in the candidate's CHANNEL — the
+ * substrate production folds. Production's history source
+ * (`ConversationHistoryService.getChannelHistoryWindow`) is channel-scoped and
+ * applies no personalityId filter in its default configuration
+ * (`shareHistoryAcrossPersonalities: 'always'`), so the fold sees cross-persona
+ * context. It accepts an optional `personalityId` that opt-in isolation threads
+ * through, but that is not the default and not what this mines against. Scoping
+ * this by personality would silently diverge from prod on multi-persona channels
+ * — exactly the cross-persona pronoun case folding most helps.
+ * `extractRecentHistoryWindow` slices the tail of this window.
+ *
+ * Returns the turns, or the drop reason: `short` for too few prior turns,
+ * `non-owner` for any non-owner persona turn in the channel window, `incognito`
+ * for any turn in the window that leaves no trace (see `resolveStoredTurnMode`).
  */
 export async function fetchPriorHistory(
   prisma: PrismaClient,
@@ -279,8 +277,8 @@ export async function fetchPriorHistory(
     return { ok: false, reason: 'short' };
   }
   // Privacy gate (matches mine-voice-probes.ts): drop the candidate outright if
-  // ANY row in its channel window belongs to a non-owner persona or carries the
-  // incognito flag — other users' messages and incognito turns never reach goldens.
+  // ANY row in its channel window belongs to a non-owner persona or leaves no
+  // trace — other users' messages and no-trace turns never reach goldens.
   if (priorRows.some(row => !ownerPersonaIds.has(row.persona_id))) {
     return { ok: false, reason: 'non-owner' };
   }
@@ -402,7 +400,7 @@ export async function mineConversationGoldens(
       WHERE persona_id = ${options.personaId}::uuid
         AND role = 'user'
         AND deleted_at IS NULL
-        AND (message_metadata->>'incognito') IS DISTINCT FROM 'true'
+        AND ${leavesTraceSql('message_metadata')}
         AND length(content) >= ${MIN_MESSAGE_CHARS}
     `;
 
