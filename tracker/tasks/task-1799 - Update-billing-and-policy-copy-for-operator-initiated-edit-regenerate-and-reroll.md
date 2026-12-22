@@ -30,7 +30,7 @@ Acceptance: operator-initiated edit, regenerate, and reroll never use another us
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-- Two halves. A (voice keys) is PR 3016. B (text, vision, usage row, privacy policy line) follows once A merges.
+- Two halves. A (voice keys) merged as PR 3016. B (text, vision, usage row, privacy policy line) is next.
 - Both halves must ship in the same release. Until B lands, a reroll of another user's reply still generates its text on that user's keys.
 - The policy wording is approved by the owner as written. Any change to it needs a new ask.
 <!-- SECTION:NOTES:END -->

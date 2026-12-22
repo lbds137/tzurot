@@ -35,4 +35,6 @@ Found while grounding TASK-1834 (read on develop at 03437cd53):
 - Modes of skipped authors are read after the model call (`skippedDeferredMemories.ts`); they need the same move to arrival.
 - From the PR 3010 review: a reroll carries only the incognito mark and its kind (`rerollAttempt.ts`, `historyReroll.ts`), so a stored `usesPast: false` is lost across a reroll. Carry the whole resolved mode.
 - From the PR 3015 review: a turn that ends in an error or timeout notice reaches the save step with a synthetic result that has no metadata (`buildSyntheticErrorResult`, `synthesizeFailureResult`, read by `incognitoFields` in `SlotDeliveryService.saveTurn`). The notice row is then saved with no mark, and `markTriggersIfIncognito` in `conversationAssistantMessage.ts` leaves the triggering user row unmarked too. Take the mode from the job, not from the result, on every error path (failure listener, orphan sweep, multi-character timeout), with a test per path.
+
+- Carried from TASK-1840: `LEAVES_TRACE_WHERE` (`packages/common-types/src/services/storedTurnModeSql.ts`) is spread into a where clause and takes the caller's `OR`/`AND` keys. Make it nestable before giving it a second caller.
 <!-- SECTION:NOTES:END -->

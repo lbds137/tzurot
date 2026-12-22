@@ -7,7 +7,7 @@ created_date: '2026-12-22T01:11:14Z'
 labels:
   - area:bot-client
   - size:M
-  - state:dependent
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 1805000
@@ -20,7 +20,7 @@ Why: owner ruling (2026-12-20): a lost or timed-out reply always shows a short n
 
 What: for the discard reasons that still have a reachable channel, post the same timeout error TASK-1798 posts, reusing its notifier path where it fits. The age gate runs before any Discord fetch today and SingleJobRecovery.test.ts pins that, so a notice for an expired context needs a deliberate change there: bound the fetches so a boot after a long outage does not burst into the Discord rate limit. A context from a very long outage may deserve silence; pick a cutoff and record it. No new user-facing wording without the owner.
 
-Related: TASK-1798 (live timeouts), TASK-1821 (rerolls after a restart), TASK-824 (operator visibility of the same discards), TASK-1793 (redelivery).
+Related: TASK-1798 (live timeouts, merged in PR 3015), TASK-1821 (rerolls after a restart), TASK-824 (operator visibility of the same discards), TASK-1793 (redelivery).
 
 Acceptance: a test per discard reason pins either the notice or the recorded reason for silence, and a recovery scan with many expired contexts stays inside the chosen fetch bound.
 <!-- SECTION:DESCRIPTION:END -->
