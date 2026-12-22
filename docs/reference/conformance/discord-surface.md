@@ -1989,7 +1989,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/nsfwVerification.ts | channel | 2 |
 | services/bot-client/src/utils/nsfwVerification.ts | channelId | 1 |
 | services/bot-client/src/utils/nsfwVerification.ts | delete | 1 |
-| services/bot-client/src/utils/nsfwVerification.ts | guild | 2 |
+| services/bot-client/src/utils/nsfwVerification.ts | guild | 1 |
 | services/bot-client/src/utils/nsfwVerification.ts | id | 7 |
 | services/bot-client/src/utils/nsfwVerification.ts | nsfw | 3 |
 | services/bot-client/src/utils/nsfwVerification.ts | nsfwLevel | 1 |
@@ -3297,4 +3297,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3227 entries across 7436 sites.
+Total: 3227 entries across 7435 sites.
