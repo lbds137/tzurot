@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3229,
-    "sites": 7442
+    "entries": 3237,
+    "sites": 7452
   },
   "entries": [
     {
@@ -577,8 +577,20 @@
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/admin/settings.ts",
+      "symbol": "client",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/admin/settings.ts",
       "symbol": "customId",
       "count": 3
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/admin/settings.ts",
+      "symbol": "escapeMarkdown",
+      "count": 1
     },
     {
       "category": "client-methods",
@@ -596,6 +608,12 @@
       "category": "client-methods",
       "file": "services/bot-client/src/commands/admin/settings.ts",
       "symbol": "user",
+      "count": 2
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/admin/settings.ts",
+      "symbol": "username",
       "count": 1
     },
     {
@@ -10495,6 +10513,12 @@
     {
       "category": "client-methods",
       "file": "services/bot-client/src/utils/dashboard/settings/SettingsDashboardHandler.ts",
+      "symbol": "client",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/dashboard/settings/SettingsDashboardHandler.ts",
       "symbol": "customId",
       "count": 4
     },
@@ -10508,7 +10532,13 @@
       "category": "client-methods",
       "file": "services/bot-client/src/utils/dashboard/settings/SettingsDashboardHandler.ts",
       "symbol": "user",
-      "count": 5
+      "count": 6
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/dashboard/settings/SettingsDashboardHandler.ts",
+      "symbol": "username",
+      "count": 1
     },
     {
       "category": "client-methods",
@@ -10575,6 +10605,12 @@
       "file": "services/bot-client/src/utils/dashboard/settings/createSettingsCommandHandlers.ts",
       "symbol": "customId",
       "count": 3
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/dashboard/settings/settingSourceText.ts",
+      "symbol": "escapeMarkdown",
+      "count": 1
     },
     {
       "category": "client-methods",
@@ -18996,6 +19032,12 @@
     },
     {
       "category": "unclassified",
+      "file": "services/bot-client/src/commands/admin/settings.ts",
+      "symbol": "maskedLink",
+      "count": 1
+    },
+    {
+      "category": "unclassified",
       "file": "services/bot-client/src/commands/history/index.ts",
       "symbol": "ephemeral",
       "count": 1
@@ -19165,6 +19207,12 @@
     {
       "category": "unclassified",
       "file": "services/bot-client/src/utils/dashboard/settings/SettingsDashboardBuilder.ts",
+      "symbol": "maskedLink",
+      "count": 1
+    },
+    {
+      "category": "unclassified",
+      "file": "services/bot-client/src/utils/dashboard/settings/settingSourceText.ts",
       "symbol": "maskedLink",
       "count": 1
     },
