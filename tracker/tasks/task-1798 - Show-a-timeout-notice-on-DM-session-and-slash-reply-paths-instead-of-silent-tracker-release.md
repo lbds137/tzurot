@@ -3,7 +3,7 @@ id: TASK-1798
 title: >-
   Show a timeout notice on DM-session and slash reply paths instead of silent
   tracker release
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-20T16:33:22Z'
 labels:
