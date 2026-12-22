@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - tzurot
 created_date: '2026-12-14T06:17:33Z'
-updated_date: '2026-12-22T20:29:22Z'
+updated_date: '2026-12-22T22:13:30Z'
 labels:
   - area:bot-client
   - size:M
@@ -54,4 +54,6 @@ Slice 4 semantics confirmed by the owner 2026-12-22: owner-only switches; conden
 2026-12-22: slice 4a spec drafted (resolver and id-keyed map, no visible change); PR 3026 merged so it can start.
 
 Ruled by Lila 2026-12-22 (AskUserQuestion, Yes, rename it): the settings label Character's older replies becomes Older character replies. Ships with slice 4b.
+
+Slice 4a merged 2026-12-22 as #3027 (d682782f4): readers resolve a per-character memory switch by id, explicit choice first, then the admin lists. No writer yet, nothing visible. Next: 4b-1 owner-only save route plus the six #3027 review lows; 4b-2 the page; 4c the recap default (off until TASK-1848).
 <!-- SECTION:NOTES:END -->
