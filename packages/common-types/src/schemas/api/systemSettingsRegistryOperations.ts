@@ -180,4 +180,14 @@ export const SYSTEM_SETTINGS_REGISTRY_OPERATIONS: {
     // No predecessor: this setting is new, not migrated from an env var.
     seedSource: SEED_SOURCE_NEW,
   },
+  characterMemorySwitches: {
+    key: 'characterMemorySwitches',
+    label: 'Memory switches per character',
+    description: 'Explicit condensed-memories and recent-days choices for single characters.',
+    group: GROUP_MEMORY_ARCHIVE,
+    control: 'internal',
+    liveness: 'live',
+    fallback: {},
+    seedSource: SEED_SOURCE_NEW,
+  },
 };

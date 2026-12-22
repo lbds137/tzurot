@@ -87,6 +87,16 @@ export const SystemSettingsSchema = z.object({
   recentDaysDigestEnabled: z.boolean(),
   /** Personality slugs the recent-days digest is generated for — the same list gates rendering. Empty = no character has a digest. */
   recentDaysDigestPersonalities: z.array(z.string().regex(/^[a-z0-9-]+$/)),
+  /** Explicit per-character memory choices, keyed by personality id. An explicit choice beats the slug lists above; an absent character or switch follows them. Read through `utils/characterMemorySwitches`. */
+  characterMemorySwitches: z.record(
+    z.string().uuid(),
+    z
+      .object({
+        condensed: z.enum(['on', 'off']).optional(),
+        recap: z.enum(['on', 'off']).optional(),
+      })
+      .strict()
+  ),
 });
 
 export type SystemSettings = z.infer<typeof SystemSettingsSchema>;
@@ -118,8 +128,11 @@ export const UpdateSystemSettingsRequestSchema = z.object({
    * field instead of reaching `new Date()` and 500ing.
    */
   expectedUpdatedAt: z.string().datetime(),
-  /** Only known keys are writable — an unknown key on the wire is a typo, not drift. */
-  patch: SystemSettingsSchema.partial().strict(),
+  /**
+   * Only known keys are writable — an unknown key on the wire is a typo, not
+   * drift. `characterMemorySwitches` is omitted: this route cannot write it.
+   */
+  patch: SystemSettingsSchema.omit({ characterMemorySwitches: true }).partial().strict(),
 });
 
 export const UpdateSystemSettingsResponseSchema = z.object({

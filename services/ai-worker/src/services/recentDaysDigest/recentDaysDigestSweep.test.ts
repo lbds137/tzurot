@@ -64,6 +64,7 @@ function setSettings(overrides: Record<string, unknown> = {}): void {
   const values: Record<string, unknown> = {
     recentDaysDigestEnabled: true,
     recentDaysDigestPersonalities: ['nova'],
+    characterMemorySwitches: {},
     ...overrides,
   };
   registerSystemSettings({ get: (key: string) => values[key] } as unknown as SystemSettingsService);
@@ -150,6 +151,21 @@ describe('sweepRecentDaysDigests gates', () => {
     const stats = await sweepRecentDaysDigests(fakePrisma(), makeInvoker('x'));
     expect(stats.skipped).toBe('no_personalities');
     expect(selectDigestCandidatePairsMock).not.toHaveBeenCalled();
+  });
+  it('explicit recap choices reach the selection, and "on" alone is enough with an empty list', async () => {
+    setSettings({
+      recentDaysDigestPersonalities: [],
+      characterMemorySwitches: { 'id-on': { recap: 'on' }, 'id-off': { recap: 'off' } },
+    });
+    selectDigestCandidatePairsMock.mockResolvedValue([]);
+
+    const stats = await sweepRecentDaysDigests(fakePrisma(), makeInvoker('x'));
+
+    expect(stats.skipped).not.toBe('no_personalities');
+    expect(selectDigestCandidatePairsMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ personalitySlugs: [], onIds: ['id-on'], offIds: ['id-off'] })
+    );
   });
 
   it('an OpenRouter route: skipped route, no write', async () => {

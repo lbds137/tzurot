@@ -220,6 +220,7 @@ describe('fetchVoiceEnrichments', () => {
     rosterBlurbEnabled: true,
     recentDaysDigestEnabled: true,
     recentDaysDigestPersonalities: ['lyra'],
+    characterMemorySwitches: {},
   };
   const SIBLING_HISTORY: StructuredHistoryEntry[] = [
     {
@@ -277,7 +278,7 @@ describe('fetchVoiceEnrichments', () => {
       dataSource,
       historyEntries: SIBLING_HISTORY,
       personality: RESPONDING_PERSONALITY,
-      personalitySlug: 'lyra',
+      personalityRef: { id: 'resp-id', slug: 'lyra' },
       activePersonaId: 'persona-1',
       internalUserId: 'internal-user-1',
       now: FIXED_DATE,
@@ -367,7 +368,7 @@ describe('fetchVoiceEnrichments', () => {
       dataSource,
       historyEntries: SIBLING_HISTORY,
       personality: RESPONDING_PERSONALITY,
-      personalitySlug: 'lyra',
+      personalityRef: { id: 'resp-id', slug: 'lyra' },
       activePersonaId: 'persona-1',
       internalUserId: 'internal-user-1',
       now: FIXED_DATE,
@@ -390,7 +391,7 @@ describe('fetchVoiceEnrichments', () => {
       dataSource,
       historyEntries: SIBLING_HISTORY,
       personality: RESPONDING_PERSONALITY,
-      personalitySlug: 'lyra',
+      personalityRef: { id: 'resp-id', slug: 'lyra' },
       activePersonaId: 'persona-1',
       internalUserId: 'internal-user-1',
       now: FIXED_DATE,
@@ -408,13 +409,13 @@ describe('fetchVoiceEnrichments', () => {
     expect(result.status.recentDaysDigest).toEqual({ status: 'omitted', reason: 'gate-disabled' });
   });
 
-  it('skips getRecentDaysDigest and reports not-allowlisted when personalitySlug is not in recentDaysDigestPersonalities or undefined', async () => {
+  it('skips getRecentDaysDigest and reports not-allowlisted when the personalityRef slug is not in recentDaysDigestPersonalities or the ref is undefined', async () => {
     const dataSource = createMockDataSource();
     const notListed = await fetchVoiceEnrichments({
       dataSource,
       historyEntries: SIBLING_HISTORY,
       personality: RESPONDING_PERSONALITY,
-      personalitySlug: 'orion',
+      personalityRef: { id: 'resp-id', slug: 'orion' },
       activePersonaId: 'persona-1',
       internalUserId: 'internal-user-1',
       now: FIXED_DATE,
@@ -435,7 +436,7 @@ describe('fetchVoiceEnrichments', () => {
       dataSource,
       historyEntries: SIBLING_HISTORY,
       personality: RESPONDING_PERSONALITY,
-      personalitySlug: undefined,
+      personalityRef: undefined,
       activePersonaId: 'persona-1',
       internalUserId: 'internal-user-1',
       now: FIXED_DATE,
@@ -446,6 +447,35 @@ describe('fetchVoiceEnrichments', () => {
       status: 'omitted',
       reason: 'not-allowlisted',
     });
+  });
+  it('lets an explicit recap choice for the responding character id beat the slug list', async () => {
+    const dataSource = createMockDataSource();
+    const base = {
+      dataSource,
+      historyEntries: SIBLING_HISTORY,
+      personality: RESPONDING_PERSONALITY,
+      activePersonaId: 'persona-1',
+      internalUserId: 'internal-user-1',
+      now: FIXED_DATE,
+    };
+    const off = await fetchVoiceEnrichments({
+      ...base,
+      enrichmentGates: {
+        ...ALL_ENABLED_GATES,
+        characterMemorySwitches: { 'resp-id': { recap: 'off' } },
+      },
+    });
+    expect(off.status.recentDaysDigest).toEqual({ status: 'omitted', reason: 'not-allowlisted' });
+
+    const on = await fetchVoiceEnrichments({
+      ...base,
+      enrichmentGates: {
+        ...ALL_ENABLED_GATES,
+        recentDaysDigestPersonalities: [],
+        characterMemorySwitches: { 'resp-id': { recap: 'on' } },
+      },
+    });
+    expect(on.status.recentDaysDigest).toEqual({ status: 'included', count: 1 });
   });
 
   it('respects live getSystemSetting values by default when enrichmentGates and bypassGates are omitted', async () => {
@@ -500,7 +530,7 @@ describe('fetchVoiceEnrichments', () => {
       dataSource,
       historyEntries: SIBLING_HISTORY,
       personality: RESPONDING_PERSONALITY,
-      personalitySlug: 'unlisted-slug',
+      personalityRef: { id: 'resp-id', slug: 'unlisted-slug' },
       activePersonaId: 'persona-1',
       internalUserId: 'internal-user-1',
       now: FIXED_DATE,
@@ -508,6 +538,7 @@ describe('fetchVoiceEnrichments', () => {
         rosterBlurbEnabled: false,
         recentDaysDigestEnabled: false,
         recentDaysDigestPersonalities: [],
+        characterMemorySwitches: {},
       },
       bypassGates: true,
     });
@@ -529,7 +560,7 @@ describe('fetchVoiceEnrichments', () => {
       dataSource,
       historyEntries: SIBLING_HISTORY,
       personality: RESPONDING_PERSONALITY,
-      personalitySlug: 'lyra',
+      personalityRef: { id: 'resp-id', slug: 'lyra' },
       activePersonaId: 'persona-1',
       internalUserId: 'internal-user-1',
       now: FIXED_DATE,
@@ -552,7 +583,7 @@ describe('fetchVoiceEnrichments', () => {
       dataSource,
       historyEntries: SIBLING_HISTORY,
       personality: RESPONDING_PERSONALITY,
-      personalitySlug: 'lyra',
+      personalityRef: { id: 'resp-id', slug: 'lyra' },
       activePersonaId: 'persona-1',
       internalUserId: 'internal-user-1',
       now: FIXED_DATE,

@@ -256,7 +256,7 @@ describe.skipIf(!ready)('voice-consistency replay (REAL model spend)', () => {
       dataSource,
       historyEntries: rawHistory,
       personality,
-      personalitySlug: probe.personality.slug,
+      personalityRef: { id: personality.id, slug: probe.personality.slug },
       activePersonaId: probe.trigger.personaId,
       internalUserId: personaOwner.get(probe.trigger.personaId),
       now: new Date(probe.trigger.createdAt),

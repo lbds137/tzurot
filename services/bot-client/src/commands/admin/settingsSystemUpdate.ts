@@ -7,7 +7,6 @@
 
 import { MessageFlags, type ButtonInteraction, type ModalSubmitInteraction } from 'discord.js';
 import { createLogger } from '@tzurot/common-types/utils/logger';
-import type { SystemSettings } from '@tzurot/common-types/schemas/api/systemSettings';
 import { SYSTEM_SETTINGS_REGISTRY } from '@tzurot/common-types/schemas/api/systemSettingsRegistry';
 import { clientsFor } from '../../utils/gatewayClients.js';
 import { invalidateAdminSettingsCache } from '../../utils/gatewayServiceCalls.js';
@@ -16,6 +15,7 @@ import {
   type SettingsDashboardSession,
   type SettingUpdateResult,
   buildSystemSettingsData,
+  isSystemSettingId,
 } from '../../utils/dashboard/settings/index.js';
 
 const logger = createLogger('admin-settings-system');
@@ -37,6 +37,9 @@ export async function handleSystemSettingUpdate(
 ): Promise<SettingUpdateResult> {
   const userId = interaction.user.id;
   logger.debug({ settingId, userId }, 'Updating system setting');
+  if (!isSystemSettingId(settingId)) {
+    return { success: false, error: `Unknown setting \`${settingId}\`` };
+  }
 
   try {
     const { ownerClient } = clientsFor(interaction);
@@ -46,7 +49,7 @@ export async function handleSystemSettingUpdate(
       return { success: false, error: `Could not read current settings: ${current.error}` };
     }
 
-    const meta = SYSTEM_SETTINGS_REGISTRY[settingId as keyof SystemSettings];
+    const meta = SYSTEM_SETTINGS_REGISTRY[settingId];
 
     const result = await ownerClient.updateSystemSettings({
       expectedUpdatedAt: current.data.updatedAt,
@@ -69,7 +72,7 @@ export async function handleSystemSettingUpdate(
     // restart-liveness banner — mirrors the slash setter's contract. The
     // dashboard flow refreshes in place, so these ride an ephemeral followUp.
     const notices = result.data.warnings.map(warning => `⚠️ ${warning}`);
-    if (meta?.liveness === 'restart') {
+    if (meta.liveness === 'restart') {
       notices.push('🔄 Saved — takes effect on the next deploy/restart.');
     }
     if (notices.length > 0) {

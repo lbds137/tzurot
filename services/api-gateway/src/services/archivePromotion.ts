@@ -6,8 +6,9 @@
  * and promotes anyone at or above it into the two memory-archive render
  * lists (`archiveSplitRenderPersonalities`, `recentDaysDigestPersonalities`).
  * A promotion writes only the admin settings row. Gated end-to-end by the
- * `archivePromotionEnabled` kill switch and a per-personality opt-out list,
- * both read from `system_settings`.
+ * `archivePromotionEnabled` kill switch, a per-personality opt-out list and an
+ * explicit per-character condensed-memories "off",
+ * all read from `system_settings`.
  */
 
 import type { Prisma, PrismaClient } from '@tzurot/common-types/services/prisma';
@@ -23,6 +24,8 @@ import type {
   MemoryArchivePromotion,
 } from '@tzurot/common-types/schemas/api/memoryArchive';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import type { SystemSettings } from '@tzurot/common-types/schemas/api/systemSettings';
+import { resolveCondensedMemories } from '@tzurot/common-types/utils/characterMemorySwitches';
 import type { SystemSettingsCacheInvalidationService } from '@tzurot/cache-invalidation';
 import { tryInvalidateCache } from '../utils/configOverrideHelpers.js';
 import {
@@ -35,6 +38,8 @@ import {
   readBoolSetting,
   readSlugListSettingLenient,
   readSlugListSettingStrict,
+  readSwitchesSettingLenient,
+  readSwitchesSettingStrict,
   MalformedSettingsList,
 } from './archivePromotionSettings.js';
 
@@ -81,8 +86,8 @@ async function assertPersonalityExists(
  * the settings row fresh so a batch of promotions accumulates rather than
  * clobbering each other), in one transaction, guarded by that row's
  * `updatedAt`. The personality check runs after the list write, so a missing
- * character rolls the appends back with it. A render list that is present
- * but malformed throws out of the transaction and is counted
+ * character rolls the appends back with it. A render list or switch map that is
+ * present but malformed throws out of the transaction and is counted
  * `skipped.conflicted`, so nothing reconstructed is ever persisted.
  */
 async function promoteOne(
@@ -105,6 +110,8 @@ async function promoteOne(
       const bag = asBag(current.systemSettings);
       const splitRenderList = readSlugListSettingStrict(bag, 'archiveSplitRenderPersonalities');
       const digestList = readSlugListSettingStrict(bag, 'recentDaysDigestPersonalities');
+      // Read for its refusal only: a malformed map may hold a lost "off".
+      readSwitchesSettingStrict(bag);
       splitAlreadyHad = splitRenderList.includes(candidate.slug);
       digestAlreadyHad = digestList.includes(candidate.slug);
 
@@ -225,6 +232,14 @@ interface LoadedPersonality {
   slug: string;
 }
 
+/** The batch-snapshot settings the candidate classification reads. */
+interface ClassificationSettings {
+  optOutList: string[];
+  splitRenderList: string[];
+  digestList: string[];
+  switches: SystemSettings['characterMemorySwitches'];
+}
+
 interface CandidateClassification {
   candidates: PromotionCandidate[];
   optedOut: number;
@@ -236,20 +251,26 @@ interface CandidateClassification {
  * opted out → fully converged → candidate. "Converged" means the slug is on
  * BOTH render lists (`splitRenderList` and `digestList`) — a partial match
  * (split-listed but missing the digest listing, or the reverse) still becomes
- * a candidate so the missing append is performed.
+ * a candidate so the missing append is performed. Opted out means the slug is
+ * on the opt-out list OR condensed memories are explicitly off for the
+ * character; an explicit "on" does not stop promotion.
  */
 function classifyCandidates(
   personalities: LoadedPersonality[],
-  optOutList: string[],
-  splitRenderList: string[],
-  digestList: string[],
+  settings: ClassificationSettings,
   coverageByPersonalityId: Map<string, number>
 ): CandidateClassification {
+  const { optOutList, splitRenderList, digestList } = settings;
   const candidates: PromotionCandidate[] = [];
   let optedOut = 0;
   let alreadyListed = 0;
   for (const personality of personalities) {
-    if (optOutList.includes(personality.slug)) {
+    const condensed = resolveCondensedMemories(personality, {
+      characterMemorySwitches: settings.switches,
+      archiveSplitRenderPersonalities: splitRenderList,
+    });
+    const switchedOff = condensed.source === 'explicit' && !condensed.enabled;
+    if (switchedOff || optOutList.includes(personality.slug)) {
       optedOut += 1;
       continue;
     }
@@ -340,9 +361,12 @@ export async function runArchivePromotion(
 
   const { candidates, optedOut, alreadyListed } = classifyCandidates(
     personalities,
-    optOutList,
-    splitRenderList,
-    digestListSnapshot,
+    {
+      optOutList,
+      splitRenderList,
+      digestList: digestListSnapshot,
+      switches: readSwitchesSettingLenient(bag),
+    },
     coverageByPersonalityId
   );
   // Identity maintained by every branch below: evaluated === promoted.length

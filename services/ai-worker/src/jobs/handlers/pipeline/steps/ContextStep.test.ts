@@ -37,6 +37,7 @@ const {
     rosterBlurbEnabled: false,
     recentDaysDigestEnabled: false,
     recentDaysDigestPersonalities: [] as string[],
+    characterMemorySwitches: {} as Record<string, { recap?: 'on' | 'off' }>,
   },
 }));
 
@@ -1375,6 +1376,7 @@ describe('ContextStep recent-days digest', () => {
     settingsState.rosterBlurbEnabled = false;
     settingsState.recentDaysDigestEnabled = false;
     settingsState.recentDaysDigestPersonalities = [];
+    settingsState.characterMemorySwitches = {};
     mockExtractParticipants.mockReturnValue([]);
     mockConvertConversationHistory.mockReturnValue([]);
   });
@@ -1404,6 +1406,32 @@ describe('ContextStep recent-days digest', () => {
 
     expect(getRecentDaysDigest).not.toHaveBeenCalled();
     expect(prepared?.recentDaysDigest).toBeUndefined();
+  });
+  it('queries for an explicit recap "on" by character id with the slug unlisted', async () => {
+    settingsState.recentDaysDigestEnabled = true;
+    settingsState.characterMemorySwitches = { [TEST_PERSONALITY.id]: { recap: 'on' } };
+    const { step, getRecentDaysDigest } = digestStep(
+      { activePersonaId: 'persona-asm' },
+      vi.fn().mockResolvedValue({ text: 'digest', generatedAt: new Date(), sourceEpoch: null })
+    );
+
+    await run(step);
+
+    expect(getRecentDaysDigest).toHaveBeenCalledWith('persona-asm', TEST_PERSONALITY.id);
+  });
+
+  it('does not query for an explicit recap "off" even with the slug listed', async () => {
+    settingsState.recentDaysDigestEnabled = true;
+    settingsState.recentDaysDigestPersonalities = [TEST_PERSONALITY.slug];
+    settingsState.characterMemorySwitches = { [TEST_PERSONALITY.id]: { recap: 'off' } };
+    const { step, getRecentDaysDigest } = digestStep(
+      {},
+      vi.fn().mockResolvedValue({ text: 'digest', generatedAt: new Date(), sourceEpoch: null })
+    );
+
+    await run(step);
+
+    expect(getRecentDaysDigest).not.toHaveBeenCalled();
   });
 
   it('does not query for an incognito summon (no active persona)', async () => {

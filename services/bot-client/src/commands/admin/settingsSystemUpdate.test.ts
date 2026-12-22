@@ -162,4 +162,19 @@ describe('handleSystemSettingUpdate', () => {
       expect.objectContaining({ content: expect.stringContaining('catalog unavailable') })
     );
   });
+
+  it('refuses the internal switch map without calling the gateway', async () => {
+    const result = await handleSystemSettingUpdate(
+      makeInteraction(),
+      makeSession(),
+      'characterMemorySwitches',
+      {}
+    );
+
+    expect(result).toEqual({
+      success: false,
+      error: 'Unknown setting `characterMemorySwitches`',
+    });
+    expect(stub.updateSystemSettings).not.toHaveBeenCalled();
+  });
 });

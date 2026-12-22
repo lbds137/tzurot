@@ -16,6 +16,7 @@ import {
   showEnvironmentBanner,
 } from '../utils/env-runner.js';
 import { SystemSettingsService } from '@tzurot/common-types/services/SystemSettingsService';
+import { partitionRecapSwitches } from '@tzurot/common-types/utils/characterMemorySwitches';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import {
   selectDigestCandidatePairs,
@@ -58,13 +59,18 @@ function printCandidateLine(pair: DigestCandidatePair): void {
   );
 }
 
-/** Reads `recentDaysDigestEnabled`/`recentDaysDigestPersonalities` the same
+/** Reads `recentDaysDigestEnabled`, `recentDaysDigestPersonalities` and the
+ *  per-character recap switches the same
  *  way `summarize-sweep.ts` reads its own switches — via the service,
  *  reporting 'unavailable' rather than trusting the fallback constant
  *  silently when the settings row never loaded. */
-async function readDigestSettings(
-  prisma: PrismaClient
-): Promise<{ loaded: boolean; enabled: boolean | null; personalitySlugs: string[] }> {
+async function readDigestSettings(prisma: PrismaClient): Promise<{
+  loaded: boolean;
+  enabled: boolean | null;
+  personalitySlugs: string[];
+  onIds: string[];
+  offIds: string[];
+}> {
   const settings = new SystemSettingsService(prisma);
   await settings.prime();
   const loaded = settings.isLoaded();
@@ -72,6 +78,7 @@ async function readDigestSettings(
     loaded,
     enabled: loaded ? settings.get('recentDaysDigestEnabled') : null,
     personalitySlugs: loaded ? settings.get('recentDaysDigestPersonalities') : [],
+    ...partitionRecapSwitches(loaded ? settings.get('characterMemorySwitches') : {}),
   };
 }
 
@@ -82,11 +89,13 @@ export async function digestCandidates(options: DigestCandidatesOptions): Promis
 
   const { prisma, disconnect } = await getPrismaForEnv(options.env);
   try {
-    const { loaded, enabled, personalitySlugs } = await readDigestSettings(prisma);
+    const { loaded, enabled, personalitySlugs, onIds, offIds } = await readDigestSettings(prisma);
 
     const limit = options.limit ?? RECENT_DAYS_DIGEST.MAX_GENERATIONS_PER_SWEEP;
     const pairs = await selectDigestCandidatePairs(prisma, {
       personalitySlugs,
+      onIds,
+      offIds,
       promptVersion: RECENT_DAYS_DIGEST_PROMPT_VERSION,
       limit,
     });

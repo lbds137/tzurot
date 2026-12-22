@@ -12,13 +12,17 @@
  * classification, which is a pre-filter — it tolerates the fault (falls
  * back to the registry default and warns) because getting the classification
  * slightly wrong costs nothing; nothing is written from it directly. The
- * strict reader backs the two reads inside the promotion transaction, where
+ * strict reader backs the reads inside the promotion transaction, where
  * getting it wrong means persisting a list reconstructed from a fallback
  * instead of the operator's actual data — so it refuses to write at all,
  * throwing `MalformedSettingsList` and letting the transaction roll back.
  */
 
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import {
+  SystemSettingsSchema,
+  type SystemSettings,
+} from '@tzurot/common-types/schemas/api/systemSettings';
 import { SYSTEM_SETTINGS_REGISTRY } from '@tzurot/common-types/schemas/api/systemSettingsRegistry';
 
 const logger = createLogger('archivePromotionSettings');
@@ -43,14 +47,14 @@ export function readBoolSetting(bag: Record<string, unknown>): boolean {
 }
 
 /**
- * Thrown when a render list is present but is not an array of strings;
+ * Thrown when a render list or the per-character switch map is present but malformed;
  * caught per-candidate outside the promotion transaction so nothing
  * reconstructed is ever persisted.
  */
 export class MalformedSettingsList extends Error {
-  readonly key: SlugListKey;
-  constructor(key: SlugListKey) {
-    super(`Settings list ${key} is not an array of strings`);
+  readonly key: SlugListKey | 'characterMemorySwitches';
+  constructor(key: SlugListKey | 'characterMemorySwitches') {
+    super(`Settings value ${key} is malformed`);
     this.key = key;
   }
 }
@@ -98,4 +102,46 @@ export function readSlugListSettingStrict(
     throw new MalformedSettingsList(key);
   }
   return SYSTEM_SETTINGS_REGISTRY[key].fallback;
+}
+
+function parseSwitches(value: unknown): SystemSettings['characterMemorySwitches'] | null {
+  const parsed = SystemSettingsSchema.shape.characterMemorySwitches.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
+/** The batch-snapshot read of the per-character switches: lenient, like the list reader. */
+export function readSwitchesSettingLenient(
+  bag: Record<string, unknown>
+): SystemSettings['characterMemorySwitches'] {
+  const value = bag.characterMemorySwitches;
+  const parsed = value === undefined ? null : parseSwitches(value);
+  if (parsed !== null) {
+    return parsed;
+  }
+  if (value !== undefined) {
+    logger.warn(
+      { key: 'characterMemorySwitches' },
+      'Archive promotion: memory switches are malformed; classification uses the fallback and no promotion will write'
+    );
+  }
+  return SYSTEM_SETTINGS_REGISTRY.characterMemorySwitches.fallback;
+}
+
+/**
+ * The in-transaction read of the per-character switches: a malformed map may
+ * hold a lost "off", so it aborts the write.
+ */
+// @spec MEM-ARCH-037
+export function readSwitchesSettingStrict(
+  bag: Record<string, unknown>
+): SystemSettings['characterMemorySwitches'] {
+  const value = bag.characterMemorySwitches;
+  if (value === undefined) {
+    return SYSTEM_SETTINGS_REGISTRY.characterMemorySwitches.fallback;
+  }
+  const parsed = parseSwitches(value);
+  if (parsed === null) {
+    throw new MalformedSettingsList('characterMemorySwitches');
+  }
+  return parsed;
 }

@@ -40,6 +40,7 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
 const settingsState = vi.hoisted(() => ({
   recentDaysDigestEnabled: true,
   recentDaysDigestPersonalities: ['lilith'] as string[],
+  characterMemorySwitches: {},
 }));
 
 vi.mock('@tzurot/common-types/services/SystemSettingsService', () => ({

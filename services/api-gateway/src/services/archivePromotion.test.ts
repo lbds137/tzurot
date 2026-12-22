@@ -437,4 +437,58 @@ describe('runArchivePromotion', () => {
       )
     ).toHaveLength(1);
   });
+
+  /** One ready personality against a settings bag used by both settings reads. */
+  function readyWith(bag: Record<string, unknown>): ReturnType<typeof createMockPrisma> {
+    const mocks = createMockPrisma();
+    mocks.adminSettings.findUnique
+      .mockResolvedValueOnce({ systemSettings: { archivePromotionEnabled: true, ...bag } })
+      .mockResolvedValueOnce({ systemSettings: bag, updatedAt: UPDATED_AT });
+    mocks.queryRawUnsafe.mockResolvedValueOnce([
+      { personality_id: PID_A, retrieved_in_window: 100, done_current: 100 },
+    ]);
+    mocks.personality.findMany.mockResolvedValueOnce([{ id: PID_A, slug: 'my-persona' }]);
+    return mocks;
+  }
+
+  it('an explicit condensed "off" opts the character out without any write', async () => {
+    const { prisma, adminSettings } = readyWith({
+      characterMemorySwitches: { [PID_A]: { condensed: 'off' } },
+    });
+
+    const result = await runArchivePromotion({ prisma });
+
+    expect(result.promoted).toHaveLength(0);
+    expect(result.skipped).toEqual({ notReady: 0, optedOut: 1, alreadyListed: 0, conflicted: 0 });
+    expect(adminSettings.updateMany).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['condensed "on"', { [PID_A]: { condensed: 'on' } }],
+    ['recap "off" only', { [PID_A]: { recap: 'off' } }],
+    ['another character "off"', { [PID_B]: { condensed: 'off' } }],
+  ])('an explicit %s does not stop promotion', async (_label, characterMemorySwitches) => {
+    const { prisma, adminSettings } = readyWith({ characterMemorySwitches });
+
+    const result = await runArchivePromotion({ prisma });
+
+    expect(result.promoted).toHaveLength(1);
+    expect(adminSettings.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('MEM-ARCH-037: a malformed switch map inside the transaction writes nothing and is counted conflicted', async () => {
+    const { prisma, adminSettings } = readyWith({
+      characterMemorySwitches: { [PID_A]: { condensed: 'nope' } },
+    });
+
+    const result = await runArchivePromotion({ prisma });
+
+    expect(result.promoted).toHaveLength(0);
+    expect(result.skipped.conflicted).toBe(1);
+    expect(adminSettings.updateMany).not.toHaveBeenCalled();
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      { personalityId: PID_A, key: 'characterMemorySwitches' },
+      'Archive promotion skipped: settings list is malformed'
+    );
+  });
 });

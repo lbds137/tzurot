@@ -11,7 +11,8 @@
  * The flip itself is deliberately NOT done here: this command reads system
  * settings through `SystemSettingsService` (read-only) and reports whether
  * the gate is READY, but the operator flips `archiveSplitRenderPersonalities`
- * by hand via `/admin settings set` once satisfied.
+ * by hand via `/admin settings set` once satisfied. An explicit per-character
+ * choice in `characterMemorySwitches` overrides that list for its character.
  */
 
 import chalk from 'chalk';

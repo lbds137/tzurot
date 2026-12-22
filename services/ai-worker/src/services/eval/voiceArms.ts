@@ -16,6 +16,8 @@
  */
 
 import { getSystemSetting } from '@tzurot/common-types/services/SystemSettingsService';
+import type { SystemSettings } from '@tzurot/common-types/schemas/api/systemSettings';
+import { resolveRecentDaysRecap } from '@tzurot/common-types/utils/characterMemorySwitches';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { PromptBuilder } from '../PromptBuilder.js';
 import { activeSpeakerPronouns } from '../ContentBudgetManager.js';
@@ -69,6 +71,7 @@ export interface VoiceEnrichmentGates {
   rosterBlurbEnabled: boolean;
   recentDaysDigestEnabled: boolean;
   recentDaysDigestPersonalities: readonly string[];
+  characterMemorySwitches: SystemSettings['characterMemorySwitches'];
 }
 
 export type VoiceEnrichmentDataSource = Pick<
@@ -80,8 +83,11 @@ export interface FetchVoiceEnrichmentsOptions {
   dataSource: VoiceEnrichmentDataSource;
   historyEntries: StructuredHistoryEntry[];
   personality: Pick<LoadedPersonality, 'id' | 'name'> & { slug?: string };
-  /** Explicit personality slug checked against `recentDaysDigestPersonalities` (defaults to `personality.slug`). */
-  personalitySlug?: string;
+  /**
+   * Character the recap gate decides for (defaults to `personality`). Present
+   * but undefined = unknown character, so the recap is not allowed.
+   */
+  personalityRef?: { id: string; slug: string };
   activePersonaId?: string;
   internalUserId?: string;
   now: Date;
@@ -108,11 +114,18 @@ function resolveEnrichmentGates(explicit?: VoiceEnrichmentGates): VoiceEnrichmen
     rosterBlurbEnabled: getSystemSetting('rosterBlurbEnabled') === true,
     recentDaysDigestEnabled: getSystemSetting('recentDaysDigestEnabled') === true,
     recentDaysDigestPersonalities: getSystemSetting('recentDaysDigestPersonalities'),
+    characterMemorySwitches: getSystemSetting('characterMemorySwitches'),
   };
 }
 
-function resolvePersonalitySlug(options: FetchVoiceEnrichmentsOptions): string | undefined {
-  return 'personalitySlug' in options ? options.personalitySlug : options.personality.slug;
+function resolvePersonalityRef(
+  options: FetchVoiceEnrichmentsOptions
+): { id: string; slug: string } | undefined {
+  if ('personalityRef' in options) {
+    return options.personalityRef;
+  }
+  const { id, slug } = options.personality;
+  return slug === undefined ? undefined : { id, slug };
 }
 
 async function fetchCharacterBlurbsEnrichment(
@@ -183,8 +196,8 @@ async function fetchRecentDaysDigestEnrichment(
         status: { status: 'omitted', reason: 'gate-disabled' },
       };
     }
-    const slug = resolvePersonalitySlug(options);
-    if (slug === undefined || !gates.recentDaysDigestPersonalities.includes(slug)) {
+    const ref = resolvePersonalityRef(options);
+    if (ref === undefined || !resolveRecentDaysRecap(ref, gates).enabled) {
       return {
         recentDaysDigest: undefined,
         status: { status: 'omitted', reason: 'not-allowlisted' },
