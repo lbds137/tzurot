@@ -14,15 +14,15 @@ _Recently resolved items move to the GitHub release notes at ship time — this 
 
 ---
 
-### 🚢 Next Release — 3.0.0, leaving beta (theme: privacy follow-through + stream watchdog)
+### 🚢 Next Release — 3.0.0 (leaving beta; theme: privacy follow-through, plainer settings, reply reliability)
 
-_beta.262 shipped 2026-12-20 23:11 UTC (PR 2986, `d8c6c4e3e`; 5 PRs, 4 runtime; 0 migrations; GitHub Release v3.0.0-beta.262). Post-deploy read-only `persona_personality_digests` check found 3 total/done rows, 0 with incognito turns in `source_row_ids` or `[window_start, source_watermark]` → owner ruled no change._
+_beta.262 shipped 2026-12-20 23:11 UTC (PR 2986, `d8c6c4e3e`; 0 migrations)._
 
 - **In already**: `TASK-1799` both halves (#3016 voice, #3021 text; they had to ship together and now can) · settings slices 1 to 3 (#3017, #3019, #3020) · release DM retry (#3007, one additive migration) · the rest per `pnpm ops release:range`
-- **Waiting on**: the ride-along PR (`TASK-1856` wording + skill edits, version bump, an approved privacy-policy phrase if Lila says yes), then the release PR. Lila approved PREPARING this cut on 2026-12-22; merging, the prod migration and any develop force-push each need their own yes. Moved to the next train, none blocks this one: `TASK-1760` release 2 · `TASK-1782` and `TASK-1788` (owner decisions).
+- **Waiting on**: the release PR only (the ride-along, #3022, merged 2026-12-22: version bump, beta wording, `TASK-1856` skill edits). Lila approved PREPARING this cut on 2026-12-22; merging, the prod migration and any develop force-push each need their own yes. Moved to the next train, none blocks this one: `TASK-1760` release 2 · `TASK-1782` and `TASK-1788` (owner decisions).
 - **Explicitly NOT in**: `TASK-1356` (BYOK rotation redesign: design first, security-critical) · `TASK-1347`/`1174` (design- or ops-sized). · `TASK-1849` (older replies) and `TASK-1763` slice 4 (character switch), which ship in the release after 3.0.0 (Lila, 2026-12-22).
 - **Cut when**: the waiting-on list empties, or a backstop fires (~10 runtime PRs / ~250 files; `pnpm ops release:range`). The number is settled (Lila, 2026-12-22: 3.0.0 instead of beta.263); that approves no cut, and the release PR merge needs owner's explicit yes.
-- **Deploy notes**: `beta.262` shipped with 0 migrations (`143/143` up to date on dev + prod); prod digest rows required no cleanup (owner ruling 2026-12-20). `beta.262` watch and `beta.261` smoke live in `CURRENT.md`.
+- **Deploy notes**: one additive migration, `20261221162000_add_release_delivery_bot_level_retried_at`, already on dev and applied to prod BEFORE the merge with its own yes. At publish, run `gh release edit v3.0.0-beta.262 --prerelease` by hand (`release:publish` skips the demote on a stable version). Smoke and watch items live in `CURRENT.md`.
 - **After (`vNext+1` sketch)**: privacy-mode updates · 12-06 triage queue (`TASK-1694..1696`, `1698..1700`, owner tasks `1704`/`1705`) · `TASK-1644` Fable waves PR-7..10 (`2026-12-20 → 2027-01-03`) · `TASK-880` watch on the next z.ai timeout.
 
 ### 🎯 Current Focus (max 3)

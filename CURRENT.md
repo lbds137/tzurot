@@ -1,12 +1,14 @@
 # Current
 
-> **NEXT (2026-12-20)**: **v3.0.0-beta.262 SHIPPED** (23:11 UTC, PR 2986; 0 migrations; prod digest count 3 total/done, 0 with incognito rows in source/window → owner ruled no change). Next up for `3.0.0` (number and preparation approved by Lila 2026-12-22; merge, prod migration and force-push not yet): plan in `backlog/now.md`. Then: re-count `TASK-1788` prod duplicate facts (incl. `superseded_by_id = id`) and ask owner via `ask_question`; `TASK-1760` r2 (~12-21); `TASK-1782`; `TASK-1644` Fable waves (12-20→01-03); 12-06 triage queue (`1694..1696`, `1698..1700`). Waiting on owner: `TASK-1400` blind packet; `beta.261` smoke items below.
+> **NEXT (2026-12-22)**: **3.0.0 release PR** (number and preparation approved by Lila 2026-12-22; merge, prod migration and force-push not yet): plan in `backlog/now.md`, smoke items below. `develop` is frozen until it merges. Then: re-count `TASK-1788` prod duplicate facts (incl. `superseded_by_id = id`) and ask owner via `ask_question`; `TASK-1760` r2 (~12-21); `TASK-1782`; `TASK-1644` Fable waves (12-20→01-03); 12-06 triage queue (`1694..1696`, `1698..1700`). Waiting on owner: `TASK-1400` blind packet; `beta.261` smoke items below.
 
 > **Version**: v3.0.0-beta.262 — "incognito alignment, media caps, and multi-tag fixes" — SHIPPED 2026-12-20 23:11 UTC (PR 2986; 5 PRs, 4 runtime; no prisma migration). Earlier versions: the git tags.
 
-## 🧪 beta.262 watch (shipped 2026-12-20 23:11 UTC, PR 2986)
+## 🧪 3.0.0 smoke + watch (NOT shipped yet; tiers per /tzurot-testing)
 
-- **(watch, agent-checkable) Multi-tag ownership, history-link access, media caps, and incognito alignment (#2982, #2983, #2984, #2985):** zero needs-smoke items; all 4 prod services booted cleanly (`api-gateway`, `ai-worker`, `bot-client`, `tzurot-website` HTTP 200; 0 mode-store fail-closed log lines). Post-deploy read-only `persona_personality_digests` count settled: 3 total/done rows, 1 pair with an incognito turn in history, 0 with incognito rows in `source_row_ids` or `[window_start, source_watermark]` → owner ruled no change (2026-12-20).
+- **(needs-smoke, owner, dev, BEFORE approving the release PR) Settings pages (#3017, #3019, #3020):** on Rotzot, open `/admin settings edit`, then `/settings defaults edit`, then one character's settings. Expect: the home page lists the topics, a topic page opens and Back returns; every setting shows who decided its value; names and choices read plainly. Why: nobody has looked at the rendered screens. Status: not run.
+- **(needs-smoke, owner, prod post-deploy) Reroll billing (#3016, #3021):** the owner rerolls ANOTHER user's reply. Expect the reply replaced and the new `usage_logs` row carrying the owner's user id (agent checks the row); then a reroll of the owner's own reply still works. The new reply can come from a different model. Why: never run live. Status: not run.
+- **(watch, agent-checkable, prod post-deploy):** late replies arrive as a follow-up and none is posted twice (#3015) · first failed-memory sweep deletes 0, prod held 0 rows on 2026-12-22 (#3006) · a release DM hit by a bot-level block is retried once within 24 hours (#3007) · nightly sync resumes at UTC hour 07 once prod has the migration.
 
 ## 🧪 beta.261 smoke + watch (shipped 2026-12-20 15:39 UTC, PR 2981)
 
