@@ -1,6 +1,6 @@
 # Current
 
-> **NEXT (2026-12-22)**: `TASK-1849` (rebase, cloud suite, PR), then `TASK-1763` slice 4; plan in `backlog/now.md`, 3.0.0 smoke items below. Then: re-count `TASK-1788` prod duplicate facts (incl. `superseded_by_id = id`) and ask owner via `ask_question`; `TASK-1760` r2; `TASK-1782`; `TASK-1862`; `TASK-1644` Fable waves (12-20→01-03); 12-06 triage queue (`1694..1696`, `1698..1700`). Waiting on owner: `TASK-1400` blind packet; the one-pass smoke list below.
+> **NEXT (2026-12-22)**: `TASK-1763` slice 4b-2 (the character settings page), then 4c; plan in `backlog/now.md`, 3.0.0 smoke items below. Then: re-count `TASK-1788` prod duplicate facts (incl. `superseded_by_id = id`) and ask owner via `ask_question`; `TASK-1760` r2; `TASK-1782`; `TASK-1862`; `TASK-1644` Fable waves (12-20→01-03); 12-06 triage queue (`1694..1696`, `1698..1700`). Waiting on owner: `TASK-1400` blind packet; the one-pass smoke list below.
 
 > **Version**: v3.0.0 — "plainer settings, steadier replies, and privacy fixes" — SHIPPED 2026-12-22 18:27 UTC (PR 3023; 33 PRs, 31 runtime; one additive migration, applied before the merge). Earlier versions: the git tags.
 
@@ -30,8 +30,6 @@
 ## 🧪 beta.259 smoke + watch (shipped 2026-12-14 10:20 EST, PR 2944)
 
 - **(watch, driver) Free-route streams:** ai-worker stream timing lines and `truncated`/`cancelled` warns (a week sets TASK-1760's thresholds); mid-stream 429 → RATE_LIMIT (#2938); free vision tiers stream too, so read #2932's tier line beside them (TASK-880; free-route `bodyMs` spans the whole stream). GLM-flash routing anomaly → #2921 (`open-inference` dropped). Status: open.
-
-## 🧪 beta.258 smoke (shipped to main 2026-12-13 15:26 EST, PR 2918; tiers per /tzurot-testing)
 
 ## 🧪 beta.257 smoke (shipped to main 2026-12-10 01:28Z UTC, PR 2905; tiers per /tzurot-testing)
 
