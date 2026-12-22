@@ -248,7 +248,7 @@ describe('SingleJobRecovery', () => {
 
     it('expires an entry older than the tracker slot lifetime instead of adopting it', async () => {
       // A restart must not hand a wedged job a fresh budget; past this age the
-      // in-memory orphan sweep would already have released the slot.
+      // in-memory orphan sweep would already have acted on the slot.
       persistence.scanAll.mockResolvedValue([
         messageEntry({ startTime: Date.now() - TRACKED_JOB_MAX_LIFETIME_MS - 1000 }),
       ]);
