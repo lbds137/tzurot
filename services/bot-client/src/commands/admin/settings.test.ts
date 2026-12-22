@@ -237,7 +237,7 @@ describe('Admin Settings Dashboard', () => {
       return jump.editReply.mock.calls[0][0];
     }
 
-    it('lands on the index (11 pages is past the landing threshold)', async () => {
+    it('lands on the index (8 pages is past the landing threshold)', async () => {
       const context = createMockContext();
       stub.getAdminSettings.mockResolvedValue(ok(mockSettings));
 
@@ -247,38 +247,23 @@ describe('Admin Settings Dashboard', () => {
       expect(editReplyCall.embeds).toHaveLength(1);
 
       const embedJson = editReplyCall.embeds[0].toJSON();
-      expect(embedJson.title).toBe('TestBot settings · Index');
+      expect(embedJson.title).toBe('TestBot settings');
       // Navigation only: page labels, no setting values.
       expect(embedJson.fields ?? []).toHaveLength(0);
-      expect(embedJson.description).toContain('**1.** Memory');
-      expect(embedJson.description).toContain('**11.** ');
+      expect(embedJson.description).toContain('**Chat history** · 8 settings');
+      expect(embedJson.description).toContain('**Automatic memory work** · 12 settings');
       expect(mockSessionManager.set.mock.calls.at(-1)?.[0].data.view).toBe('index');
     });
 
-    it('jumping from the index to page 1 opens Memory with its 9 settings', async () => {
+    it('jumping from the index to page 1 opens Chat history with its 8 settings', async () => {
       const page = await openAndJump(0);
       const embedJson = page.embeds[0].toJSON();
 
-      // D14 page 1 = Memory (9 settings); every remaining cascade and system
-      // setting lives on a later page. The total page count is derived from
-      // the cascade pages plus SYSTEM_GROUP_ORDER, so adding a system group
-      // shifts it — assert the count, not a hand-maintained settings tally.
-      expect(embedJson.title).toBe('TestBot settings · Memory');
-      expect(embedJson.fields).toHaveLength(9);
-      expect(embedJson.fields.map((f: { name: string }) => f.name)).toEqual(
-        expect.arrayContaining([
-          expect.stringContaining('Read other channels'),
-          expect.stringContaining('Replies from other channels'),
-          expect.stringContaining('Messages from other channels'),
-          expect.stringContaining('Older replies in this channel'),
-          expect.stringContaining('Keep word for word'),
-          expect.stringContaining('Share memories between characters'),
-          expect.stringContaining("See each other's chat"),
-          expect.stringContaining('How closely a memory must match'),
-          expect.stringContaining('Memories per reply'),
-        ])
-      );
-      expect(embedJson.footer.text).toContain('Page 1/11 · Memory');
+      // Page 1 is the first topic page (history, 8 settings). Every other
+      // setting lives on a later page; assert the count, not field names.
+      expect(embedJson.title).toBe('💬 Chat history · TestBot settings');
+      expect(embedJson.fields).toHaveLength(8);
+      expect(embedJson.footer.text).toContain('Use the menu below to edit settings');
     });
 
     it('the index is one row: the jump select (no Close on paged dashboards)', async () => {
@@ -295,17 +280,17 @@ describe('Admin Settings Dashboard', () => {
       ]);
     });
 
-    it('every one of the 11 pages carries select + Prev / N/11 / Next / Index — the 3 cascade pages also carry Reset page, the 8 System pages do not', async () => {
-      for (let pageIndex = 0; pageIndex < 11; pageIndex++) {
+    it('every one of the 8 pages carries select + Back to the home page — the 4 cascade pages also carry Reset page, the 4 System pages do not', async () => {
+      for (let pageIndex = 0; pageIndex < 8; pageIndex++) {
         vi.clearAllMocks();
         const page = await openAndJump(pageIndex);
 
-        const isCascadePage = pageIndex < 3;
+        const isCascadePage = pageIndex < 4;
         expect(page.components).toHaveLength(isCascadePage ? 3 : 2);
         const labels = page.components[1]
           .toJSON()
           .components.map((c: { label?: string }) => c.label);
-        expect(labels).toEqual(['Prev', `${pageIndex + 1}/11`, 'Next', 'Index']);
+        expect(labels).toEqual(['Back']);
         if (isCascadePage) {
           const resetRow = page.components[2].toJSON().components;
           expect(resetRow).toHaveLength(1);
@@ -502,19 +487,18 @@ describe('Admin Settings Dashboard', () => {
 
     it("Reset page clears exactly the page's locally-set settings in one PATCH", async () => {
       mockSessionManager.get.mockReturnValue(memoryPageSession());
-      const interaction = buttonWithReset('admin-settings::reset-confirm::global::page:memory');
+      const interaction = buttonWithReset('admin-settings::reset-confirm::global::page:ltm');
       stub.updateAdminSettings.mockResolvedValue(ok({ ...mockSettings, configDefaults: null }));
 
       await handleAdminSettingsButton(interaction);
 
       expect(stub.updateAdminSettings).toHaveBeenCalledTimes(1);
       expect(stub.updateAdminSettings).toHaveBeenCalledWith({
-        crossChannelHistoryEnabled: null,
         shareLtmAcrossPersonalities: null,
       });
       expect(invalidateAdminSettingsCacheMock).toHaveBeenCalledTimes(1);
       const rendered = interaction.editReply.mock.calls[0][0].embeds[0].toJSON();
-      expect(rendered.title).toContain('Memory');
+      expect(rendered.title).toContain('Long-term memory');
     });
 
     it('Reset page renders on exactly the three cascade pages, never on a System page', () => {
@@ -546,7 +530,7 @@ describe('Admin Settings Dashboard', () => {
         })
         .filter((id): id is string => id !== null);
 
-      expect(pagesWithReset).toEqual(['memory', 'context-display', 'voice']);
+      expect(pagesWithReset).toEqual(['history', 'ltm', 'voice', 'display']);
     });
 
     it('the admin hub has no Reset all', async () => {
@@ -578,9 +562,7 @@ describe('Admin Settings Dashboard', () => {
 
     it('a forged Reset page on a System page answers the out-of-date notice', async () => {
       mockSessionManager.get.mockReturnValue(memoryPageSession());
-      const interaction = buttonWithReset(
-        'admin-settings::reset-confirm::global::page:system-extraction'
-      );
+      const interaction = buttonWithReset('admin-settings::reset-confirm::global::page:sys-memory');
 
       await handleAdminSettingsButton(interaction);
 

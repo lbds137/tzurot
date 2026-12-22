@@ -1,42 +1,79 @@
 /**
  * System-settings dashboard definitions — DERIVED from SYSTEM_SETTINGS_REGISTRY
- * (labels, descriptions, groups, choices, bounds all come from the registry;
- * adding setting #20 there makes it appear here with zero dashboard edits).
+ * (labels, descriptions, groups, choices, bounds all come from the registry).
+ * A new registry key must also be placed on a page in `SYSTEM_PAGE_OF`; typecheck
+ * fails until it is.
  *
- * These render as the owner-only System page group inside `/admin settings`
- * (artifact D8), in `statusDisplay: 'plain'` mode — the bag is non-cascading,
- * so no default/inherit affordances exist anywhere on these pages.
+ * These render as the four owner-only System topic pages inside `/admin settings`,
+ * in plain display mode — the bag is non-cascading, so no default/inherit
+ * affordances exist anywhere on these pages.
  */
 
 import {
   SYSTEM_SETTINGS_REGISTRY,
   SYSTEM_SETTINGS_KEYS,
   type SystemSettingMeta,
-  type SystemSettingGroup,
 } from '@tzurot/common-types/schemas/api/systemSettingsRegistry';
+import type { SystemSettings } from '@tzurot/common-types/schemas/api/systemSettings';
+import { ENTITY_EMOJI } from '@tzurot/common-types/constants/uxVocabulary';
 import { SettingType, type SettingDefinition, type SettingsPage } from './types.js';
 
-/** Page order + labels for the registry groups (artifact D8). */
-const SYSTEM_PAGE_LABELS: Record<SystemSettingGroup, string> = {
-  extraction: 'System · Extraction',
-  'free-tier-fair-share': 'System · Free Tier — Fair Share',
-  'free-tier-zai': 'System · Free Tier — z.ai',
-  models: 'System · Fallback Models',
-  limits: 'System · Limits',
-  operations: 'System · Operations',
-  'memory-archive': 'System · Memory Archive',
-  'recent-days': 'System · Recent Days',
-};
+type SystemSettingKey = keyof SystemSettings;
 
-const SYSTEM_GROUP_ORDER: SystemSettingGroup[] = [
-  'extraction',
-  'memory-archive',
-  'recent-days',
-  'free-tier-fair-share',
-  'free-tier-zai',
-  'models',
-  'limits',
-  'operations',
+/** The four System topic pages (admin dashboard only). */
+export type SystemPageId = 'sys-memory' | 'sys-models' | 'sys-limits' | 'sys-safety';
+
+const SYS_MEMORY: SystemPageId = 'sys-memory';
+const SYS_MODELS: SystemPageId = 'sys-models';
+const SYS_LIMITS: SystemPageId = 'sys-limits';
+const SYS_SAFETY: SystemPageId = 'sys-safety';
+
+/**
+ * Which System page each setting sits on. Keys are inserted in page order, so
+ * a page's settings list in table order. The `satisfies` makes a new registry
+ * key fail typecheck until it is placed on a page.
+ */
+const SYSTEM_PAGE_OF = {
+  extractionEnabled: SYS_MEMORY,
+  rosterBlurbEnabled: SYS_MEMORY,
+  factsInPromptEnabled: SYS_MEMORY,
+  extractionBatchThreshold: SYS_MEMORY,
+  archiveSplitRenderPersonalities: SYS_MEMORY,
+  archiveSummaryEnqueueEnabled: SYS_MEMORY,
+  archiveSummaryModelEnabled: SYS_MEMORY,
+  archiveSummaryDailyCap: SYS_MEMORY,
+  archivePromotionEnabled: SYS_MEMORY,
+  archivePromotionOptOutPersonalities: SYS_MEMORY,
+  recentDaysDigestEnabled: SYS_MEMORY,
+  recentDaysDigestPersonalities: SYS_MEMORY,
+  extractionModel: SYS_MODELS,
+  extractionProvider: SYS_MODELS,
+  fallbackTextModel: SYS_MODELS,
+  fallbackVisionModel: SYS_MODELS,
+  fallbackTextModelFree: SYS_MODELS,
+  fallbackVisionModelFree: SYS_MODELS,
+  freeTierGlobalDailyBudget: SYS_LIMITS,
+  freeTierWindowMinutes: SYS_LIMITS,
+  freeTierMinPerWindow: SYS_LIMITS,
+  freeTierMaxPerWindow: SYS_LIMITS,
+  zaiFreeTierEnabled: SYS_LIMITS,
+  zaiHeadroomPercent: SYS_LIMITS,
+  zaiGlobalDailyBudget: SYS_LIMITS,
+  publicRateLimitPerMin: SYS_LIMITS,
+  multiTagMaxCharacters: SYS_LIMITS,
+  stickerVisionEnabled: SYS_LIMITS,
+  nightlySyncEnabled: SYS_SAFETY,
+  nightlySyncHourUtc: SYS_SAFETY,
+  realMessagesEnabled: SYS_SAFETY,
+  headerSpoofNeutralizeEnabled: SYS_SAFETY,
+} satisfies Record<SystemSettingKey, SystemPageId>;
+
+/** Page order, emoji and label for the System pages. */
+const SYSTEM_PAGE_META: { id: SystemPageId; emoji: string; label: string }[] = [
+  { id: 'sys-memory', emoji: '🛠️', label: 'Automatic memory work' },
+  { id: 'sys-models', emoji: ENTITY_EMOJI.model, label: 'Models' },
+  { id: 'sys-limits', emoji: '🎟️', label: 'Limits and free use' },
+  { id: 'sys-safety', emoji: '🔒', label: 'Safety and sync' },
 ];
 
 /** Overview-field emoji per setting (display polish only). */
@@ -159,14 +196,17 @@ export const SYSTEM_SETTINGS_DEFINITIONS: SettingDefinition[] = SYSTEM_SETTINGS_
 );
 
 /**
- * The System concern pages (artifact D8), derived from the registry's `group`
- * field, in fixed order.
+ * The four System topic pages, in fixed order. Each carries the settings the
+ * per-key map places on it, in that map's order. Every page sits under the
+ * "Running the bot" section on the admin home page.
  */
-export const SYSTEM_SETTINGS_PAGES: SettingsPage[] = SYSTEM_GROUP_ORDER.map(group => ({
-  id: `system-${group}`,
-  label: SYSTEM_PAGE_LABELS[group],
-  settingIds: SYSTEM_SETTINGS_KEYS.filter(key => SYSTEM_SETTINGS_REGISTRY[key].group === group).map(
-    key => key as string
+export const SYSTEM_SETTINGS_PAGES: SettingsPage[] = SYSTEM_PAGE_META.map(page => ({
+  id: page.id,
+  label: page.label,
+  emoji: page.emoji,
+  section: 'Running the bot',
+  settingIds: (Object.keys(SYSTEM_PAGE_OF) as SystemSettingKey[]).filter(
+    key => SYSTEM_PAGE_OF[key] === page.id
   ),
 }));
 

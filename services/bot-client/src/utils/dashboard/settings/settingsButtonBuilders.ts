@@ -2,7 +2,7 @@
  * Settings dashboard button-row builders — the per-setting-type control rows
  * (tri-state / boolean / enum / edit), the navigation rows (back /
  * pagination) and the reset rows (Reset page on an overview page, Reset all
- * on the index hub). Extracted from SettingsDashboardBuilder to keep it within the
+ * on the home page). Extracted from SettingsDashboardBuilder to keep it within the
  * max-lines budget; the Builder's message assemblers compose these.
  */
 
@@ -120,54 +120,21 @@ export function buildBooleanButtons(
 }
 
 /**
- * Build the page-navigation row for paged configs: ◀ Prev / disabled `N/M`
- * indicator / Next ▶ / Index. All Secondary (navigation per the button
- * vocabulary). The indicator carries no page label: the embed title and
- * footer already name the page, and a long label crowds a four-button row on
- * a phone. Four DISTINCT customIds — Discord rejects duplicate customIds
- * within one message, so the disabled indicator carries `noop`.
+ * Build the home row for a topic page: one Back button to the home page. It is
+ * never disabled, because every topic page can reach the home page. Topic
+ * pages no longer step through each other, so there is no Prev, Next or counter.
  */
-export function buildPaginationRow(
+export function buildHomeRow(
   config: SettingsDashboardConfig,
   session: SettingsDashboardSession
 ): ActionRowBuilder<MessageActionRowComponentBuilder> {
-  const page = clampPage(config, session.page);
-  const pageCount = config.pages?.length ?? 1;
-
   const row = new ActionRowBuilder<MessageActionRowComponentBuilder>();
 
   row.addComponents(
     new ButtonBuilder()
-      .setCustomId(buildSettingsCustomId(config.entityType, 'page', session.entityId, 'prev'))
-      .setLabel('Prev')
-      .setEmoji('◀️')
-      .setStyle(ButtonStyle.Secondary)
-      .setDisabled(page === 0)
-  );
-
-  row.addComponents(
-    new ButtonBuilder()
-      .setCustomId(buildSettingsCustomId(config.entityType, 'page', session.entityId, 'noop'))
-      .setLabel(`${page + 1}/${pageCount}`)
-      .setStyle(ButtonStyle.Secondary)
-      .setDisabled(true)
-  );
-
-  row.addComponents(
-    new ButtonBuilder()
-      .setCustomId(buildSettingsCustomId(config.entityType, 'page', session.entityId, 'next'))
-      .setLabel('Next')
-      .setEmoji('▶️')
-      .setStyle(ButtonStyle.Secondary)
-      .setDisabled(page >= pageCount - 1)
-  );
-
-  // One level up: the page index (never disabled — every page can reach it)
-  row.addComponents(
-    new ButtonBuilder()
       .setCustomId(buildSettingsCustomId(config.entityType, 'index', session.entityId))
-      .setLabel('Index')
-      .setEmoji('🗂️')
+      .setLabel('Back')
+      .setEmoji('◀️')
       .setStyle(ButtonStyle.Secondary)
   );
 
@@ -214,7 +181,7 @@ export function buildResetPageRow(
   return buildResetRow(config, session, { kind: 'page', page, pageIndex }, 'Reset page');
 }
 
-/** The index hub's Reset all row — or null on a dashboard without Reset all (admin). */
+/** The home page's Reset all row — or null on a dashboard without Reset all (admin). */
 export function buildResetAllRow(
   config: SettingsDashboardConfig,
   session: SettingsDashboardSession
@@ -355,8 +322,8 @@ export function buildBackButton(
   row.addComponents(
     new ButtonBuilder()
       .setCustomId(buildSettingsCustomId(config.entityType, 'back', session.entityId))
-      .setLabel('Back to Overview')
-      .setEmoji('⬅️')
+      .setLabel('Back')
+      .setEmoji('◀️')
       .setStyle(ButtonStyle.Secondary)
   );
 

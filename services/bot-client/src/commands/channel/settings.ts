@@ -44,11 +44,11 @@ import {
   createSettingsDashboard,
   createSettingsCommandHandlers,
   VOICE_CASCADE_SETTINGS,
-  buildCascadePages,
   mapSettingToApiUpdate,
   buildClearBody,
   buildCascadeSettingsData,
 } from '../../utils/dashboard/settings/index.js';
+import { buildCascadePages } from '../../utils/dashboard/settings/settingsTopicPages.js';
 import { VOICE_ENABLED_DESCRIPTION_NOTE } from '../../utils/dashboard/settings/settingsConfig.js';
 
 const logger = createLogger('channel-settings');
@@ -60,13 +60,13 @@ const logger = createLogger('channel-settings');
  */
 const ENTITY_TYPE = 'channel-settings';
 
-/** The shared D14 page grouping; a non-admin tier's Voice page is the cascade subset. */
+/** The shared topic pages; a non-admin tier's Voice page is the cascade subset. */
 const CASCADE_PAGES = buildCascadePages(VOICE_CASCADE_SETTINGS, { tier: 'channel' });
 
 /**
  * Dashboard configuration for channel settings.
- * The memory, context & display, and voice settings on the shared concern
- * pages, writable via the channel tier of the config cascade.
+ * The cascade settings on the shared topic pages (Chat history, Long-term memory,
+ * Voice, Display and images), writable via the channel tier of the config cascade.
  */
 export const CHANNEL_SETTINGS_CONFIG: SettingsDashboardConfig = {
   level: 'channel',
@@ -80,7 +80,7 @@ export const CHANNEL_SETTINGS_CONFIG: SettingsDashboardConfig = {
   // message still resolves, as Reset all.
   resetAll: true,
   legacyBareResetMeansAll: true,
-  overviewDescription: "This channel's settings — Memory, Context & Display, and Voice pages.",
+  overviewDescription: "This channel's settings.",
   scopeNote: () =>
     "📍 Applies to members in this channel who haven't set their own value. Personal settings override these.",
   descriptionNote: VOICE_ENABLED_DESCRIPTION_NOTE,
