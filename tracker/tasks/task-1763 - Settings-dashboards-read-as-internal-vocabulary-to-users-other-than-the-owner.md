@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - tzurot
 created_date: '2026-12-14T06:17:33Z'
-updated_date: '2026-12-22T10:09:29Z'
+updated_date: '2026-12-22T12:15:26Z'
 labels:
   - area:bot-client
   - size:M
@@ -44,4 +44,6 @@ Build order, one PR each: (1) who-decided line and bot name, display only; (2) p
 Slice 1 (who-decided line, bot name in titles) merged to develop as PR #3017 on 2026-12-22. Not live in prod until a release. Slice 2 (plain names, choice descriptions, plus review findings 1-3 of #3017) is next.
 
 Slice 2 (plain names and per-choice explanations) merged as PR #3019 on 2026-12-22. Its nine review lows ride slice 3 (listed in docs/local/next-pr-lows.md); the screens have not been viewed in Discord. Slices 3 (home page plus 8 topic pages) and 4 (per-character switch) remain.
+
+Slice 3 (home page plus 8 topic pages) merged as PR #3020, commit b4c0494b8, on dev since 2026-12-22 12:14 UTC. Nobody has looked at the screens in Discord yet; that look is with the owner. Next: slice 4, the per-character switch, ordered with TASK-1849.
 <!-- SECTION:NOTES:END -->
