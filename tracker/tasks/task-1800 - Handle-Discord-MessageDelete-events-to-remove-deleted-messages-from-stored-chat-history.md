@@ -24,5 +24,7 @@ What: (1) add live single and bulk delete handlers in bot-client working on unca
 
 Found while reading (2026-12-22, from code, not observed live): (a) softDeleteMessages marks history rows deleted BEFORE it propagates to memories, and propagateDeletionToMemories swallows its errors, so a failed propagation leaves the memory live with nothing that revisits it; this affects the sync path today. Fix the order or make it one transaction. (b) A PluralKit user message is stored under the original id, which PluralKit then deletes, so sync removes that turn and its memory; owner ruling 2026-12-22: a proxied repost counts as moved, not deleted (TASK-1858). Live handling of user-message deletes waits for TASK-1858; the shared deletion step used by the sync does not. (c) discord.js emits no delete event for a channel it has not cached since a restart (DMs, some threads); use raw packets or name the limit.
 
+Owner ruling (2026-12-22): when a character answered several people with one message and that reply is deleted, forget it for everyone it answered: every unpinned memory of that reply and what was learned from it. Pinned memories stay. Edit Response and reroll already change everyone's copy.
+
 Acceptance: failing-first tests cover uncached single/bulk deletes, reply-triggered memory/fact forgetting (pinned preserved), reroll/self-delete exclusion, late-capture guard, and digest staleness; strong review completed (personal data); policy copy approved before merge.
 <!-- SECTION:DESCRIPTION:END -->
