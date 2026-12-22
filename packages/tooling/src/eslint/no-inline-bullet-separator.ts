@@ -183,12 +183,9 @@ function hasInlineBullet(node: Rule.Node, text: string, expressionFree: boolean)
     // a `\n• ` bullet at its start is a marker, a bare ` • ` is inline.
     return hasNonMarkerBullet(PLACEHOLDER + text + PLACEHOLDER, 1);
   }
-  const plus =
-    parent !== null && parent.type === 'BinaryExpression' && parent.operator === '+'
-      ? parent
-      : null;
+  const plus = parent?.type === 'BinaryExpression' && parent.operator === '+' ? parent : null;
   // A right operand of `+` is read in the context of the text to its left.
-  const prefix = plus !== null && plus.right === node ? tailText(plus.left as Rule.Node) : '';
+  const prefix = plus?.right === node ? tailText(plus.left as Rule.Node) : '';
   // An operand followed by another `+` operand has its content arriving from the
   // right, so its text ends in content: `'• ' + name` and `'x\n' + '• ' + b`
   // stay markers.
