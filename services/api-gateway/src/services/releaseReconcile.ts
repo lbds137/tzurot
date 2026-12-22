@@ -267,7 +267,11 @@ export const TRANSIENT_RETRY_WINDOW_MS = 24 * 60 * 60 * 1000;
  */
 export const BOT_LEVEL_RETRY_DELAY_MS = 12 * 60 * 60 * 1000;
 
-/** Per-run ceiling on releases the bot-level pass reopens; the rest wait for the next hourly run. */
+/**
+ * Per-run ceiling on candidate releases the bot-level pass considers, newest
+ * first. The sweep heals at most MAX_RESWEEPS_PER_RUN per run, so reopening more
+ * than that defers the rest to later runs and logs the sweep's cap error.
+ */
 export const MAX_BOT_LEVEL_REOPENS_PER_RUN = 10;
 
 /**
