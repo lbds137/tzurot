@@ -24,8 +24,8 @@ import {
   MEMORY_SETTINGS,
   DISPLAY_SETTINGS,
   VOICE_CASCADE_SETTINGS,
-  buildCascadePages,
 } from '../../utils/dashboard/settings/settingsConfig.js';
+import { buildCascadePages } from '../../utils/dashboard/settings/settingsTopicPages.js';
 import { buildSettingsCustomId } from '../../utils/dashboard/settings/types.js';
 
 // Mock dependencies
@@ -235,8 +235,8 @@ describe('Character Settings Dashboard', () => {
       expect(editReplyCall.embeds).toHaveLength(1);
 
       const embedJson = editReplyCall.embeds[0].toJSON();
-      // 3 concern pages meets the index-landing threshold (2+): opens on the index.
-      expect(embedJson.title).toBe('Character Settings · Index');
+      // 4 topic pages meets the index-landing threshold (2+): opens on the index.
+      expect(embedJson.title).toBe('Character Settings');
     });
 
     it('should include character name in embed description', async () => {
@@ -252,7 +252,7 @@ describe('Character Settings Dashboard', () => {
       expect(embedJson.description).toContain('Aurora');
     });
 
-    it('opens on the index (jump select + Reset all), and jumping to page 1 (Memory, 9 settings) renders Prev / 1/3 / Next / Index', async () => {
+    it('opens on the index (jump select + Reset all), and jumping to page 1 (Chat history, 8 settings) renders a Back row to the home page', async () => {
       const context = createMockContext();
       stub.getPersonality.mockResolvedValue({ ok: true, data: mockPersonality });
       stub.resolvePersonalityCascade.mockResolvedValue({ ok: true, data: mockResolvedOverrides });
@@ -260,7 +260,7 @@ describe('Character Settings Dashboard', () => {
       await handleSettings(context, mockConfig);
 
       const landingCall = context.editReply.mock.calls[0][0];
-      expect(landingCall.embeds[0].toJSON().title).toBe('Character Settings · Index');
+      expect(landingCall.embeds[0].toJSON().title).toBe('Character Settings');
       expect(landingCall.embeds[0].toJSON().fields ?? []).toHaveLength(0);
       expect(landingCall.components).toHaveLength(2);
       expect(landingCall.components[0].toJSON().components[0].custom_id).toBe(
@@ -268,14 +268,14 @@ describe('Character Settings Dashboard', () => {
       );
       expect(landingCall.components[1].toJSON().components[0].label).toBe('Reset all');
 
-      const page1Call = await jumpTo('memory');
+      const page1Call = await jumpTo('history');
       const embedJson = page1Call.embeds[0].toJSON();
-      expect(embedJson.title).toBe('Character Settings · Memory');
-      expect(embedJson.fields).toHaveLength(MEMORY_SETTINGS.length);
+      expect(embedJson.title).toBe('💬 Chat history · Character Settings');
+      expect(embedJson.fields).toHaveLength(8);
       const labels = page1Call.components[1]
         .toJSON()
         .components.map((c: { label?: string }) => c.label);
-      expect(labels).toEqual(['Prev', '1/3', 'Next', 'Index']);
+      expect(labels).toEqual(['Back']);
     });
 
     it('should extract personality-tier overrides as local values', async () => {
@@ -296,12 +296,12 @@ describe('Character Settings Dashboard', () => {
 
       await handleSettings(context, mockConfig);
 
-      // Recent messages to read lives on page 2 (Context & Display): jump to it through
+      // Recent messages to read lives on the Chat history page: jump to it through
       // the real router, then match the field by its exact name — a substring
       // match would also hit Messages from other channels.
-      const page2Call = await jumpTo('context-display');
+      const page2Call = await jumpTo('history');
       const embedJson = page2Call.embeds[0].toJSON();
-      expect(embedJson.title).toBe('Character Settings · Context & Display');
+      expect(embedJson.title).toBe('💬 Chat history · Character Settings');
       const maxMessagesField = embedJson.fields?.find(
         (f: { name: string }) => f.name === '💬 Recent messages to read'
       );
@@ -367,7 +367,7 @@ describe('Character Settings Dashboard', () => {
     });
   });
 
-  describe('concern-page split (flat → Memory · Context & Display · Voice)', () => {
+  describe('topic-page split (flat → Chat history · Long-term memory · Voice · Display and images)', () => {
     // The pre-split flat list. The split regroups these; it adds and drops none.
     const PRE_SPLIT_IDS = [
       ...EXTENDED_CONTEXT_SETTINGS,
@@ -383,12 +383,13 @@ describe('Character Settings Dashboard', () => {
       expect(ids).toEqual(CASCADE_TIER.settings.map(s => s.id));
     });
 
-    it("uses the cascade tiers' concern pages, every setting on exactly one page", () => {
+    it("uses the cascade tiers' topic pages, every setting on exactly one page", () => {
       expect(CHARACTER_SETTINGS_CONFIG.pages).toEqual(CASCADE_TIER.pages);
       expect(CHARACTER_SETTINGS_CONFIG.pages?.map(p => p.label)).toEqual([
-        'Memory',
-        'Context & Display',
+        'Chat history',
+        'Long-term memory',
         'Voice',
+        'Display and images',
       ]);
       const paged = (CHARACTER_SETTINGS_CONFIG.pages ?? []).flatMap(p => p.settingIds);
       expect([...paged].sort()).toEqual([...PRE_SPLIT_IDS].sort());
@@ -490,7 +491,7 @@ describe('Character Settings Dashboard', () => {
         'character-settings',
         'reset-confirm',
         PERSONALITY_UUID,
-        'page:memory'
+        'page:ltm'
       );
       const interaction = buttonInteraction(customId);
       stub.updatePersonalityConfigDefaults.mockResolvedValueOnce({ ok: true });
@@ -499,11 +500,10 @@ describe('Character Settings Dashboard', () => {
 
       expect(stub.updatePersonalityConfigDefaults).toHaveBeenCalledTimes(1);
       expect(stub.updatePersonalityConfigDefaults).toHaveBeenCalledWith(PERSONALITY_UUID, {
-        crossChannelHistoryEnabled: null,
         shareLtmAcrossPersonalities: null,
       });
       const rendered = interaction.editReply.mock.calls[0][0].embeds[0].toJSON();
-      expect(rendered.title).toContain('Memory');
+      expect(rendered.title).toContain('Long-term memory');
     });
 
     it('Reset all clears every locally-set setting across pages in one PATCH', async () => {
@@ -536,7 +536,7 @@ describe('Character Settings Dashboard', () => {
         maxMessages: null,
       });
       const rendered = interaction.editReply.mock.calls[0][0].embeds[0].toJSON();
-      expect(rendered.title).toBe('Character Settings · Index');
+      expect(rendered.title).toBe('Character Settings');
     });
   });
 

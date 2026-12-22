@@ -812,7 +812,7 @@ exports[`CommandHandler (component) > command structure snapshots > has a stable
     "type": 1,
   },
   {
-    "description": "Your overrides for a character: voice replies, memory, context & display",
+    "description": "Your settings for a character: chat history, memory, voice & display",
     "description_localizations": undefined,
     "name": "overrides",
     "name_localizations": undefined,

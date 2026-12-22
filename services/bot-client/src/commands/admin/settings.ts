@@ -4,10 +4,9 @@
  * Interactive dashboard for managing global bot settings (owner only).
  * Uses button-based UI with modals for value editing.
  *
- * Settings: the admin-tier cascade settings on the shared concern pages
- * (Memory · Context & Display · Voice, from `buildCascadePages`), plus the
- * owner-only System pages (from `SYSTEM_SETTINGS_PAGES`) — grouped into
- * concern pages, opening on the page index.
+ * Settings: the admin-tier cascade settings on the shared topic pages (from
+ * `buildCascadePages`), plus the owner-only System topic pages (from
+ * `SYSTEM_SETTINGS_PAGES`), opening on the home page.
  *
  * Receives DeferredCommandContext (no deferReply method!)
  * because the parent command uses deferralMode: 'ephemeral'.
@@ -40,7 +39,6 @@ import {
   handleSettingsModal,
   isSettingsInteraction,
   VOICE_SETTINGS,
-  buildCascadePages,
   SYSTEM_SETTINGS_DEFINITIONS,
   SYSTEM_SETTINGS_PAGES,
   isSystemSettingId,
@@ -49,6 +47,7 @@ import {
   buildCascadeSettingsData,
   buildSystemSettingsData,
 } from '../../utils/dashboard/settings/index.js';
+import { buildCascadePages } from '../../utils/dashboard/settings/settingsTopicPages.js';
 import { handleSystemSettingUpdate } from './settingsSystemUpdate.js';
 
 const logger = createLogger('admin-settings');
@@ -60,14 +59,14 @@ const logger = createLogger('admin-settings');
  */
 const ENTITY_TYPE = 'admin-settings';
 
-/** The D14 cascade page group (admin tier includes the transcription toggle). */
+/** The shared topic pages (admin tier includes the transcription toggle). */
 const CASCADE_PAGES = buildCascadePages(VOICE_SETTINGS);
 
 /**
- * Dashboard configuration: the two-axis admin surface (artifact D8) — the
- * cascade Defaults pages followed by the owner-only System pages, one command,
- * one session. System settings carry `plainDisplay` on their definitions, so
- * the mixed dashboard renders cascade status only where cascade semantics exist.
+ * Dashboard configuration: the shared topic pages followed by the owner-only
+ * System topic pages, one command, one session. System settings carry
+ * `plainDisplay` on their definitions, so the mixed dashboard renders cascade
+ * status only where cascade semantics exist.
  */
 export const ADMIN_SETTINGS_CONFIG: SettingsDashboardConfig = {
   level: 'global',
@@ -75,9 +74,14 @@ export const ADMIN_SETTINGS_CONFIG: SettingsDashboardConfig = {
   titlePrefix: 'Global',
   color: DISCORD_COLORS.BLURPLE,
   settings: [...CASCADE_PAGES.settings, ...SYSTEM_SETTINGS_DEFINITIONS],
-  pages: [...CASCADE_PAGES.pages, ...SYSTEM_SETTINGS_PAGES],
-  overviewDescription:
-    'Configure global cascade defaults (Defaults pages) and owner-only system settings (System pages).',
+  pages: [
+    ...CASCADE_PAGES.pages.map(page => ({
+      ...page,
+      section: 'For everyone, unless they choose otherwise',
+    })),
+    ...SYSTEM_SETTINGS_PAGES,
+  ],
+  overviewDescription: 'Change how the bot works.',
   scopeNote: () =>
     "🌐 Applies to everyone, bot-wide. Character, channel, and each user's own settings override these.",
 };
@@ -92,7 +96,8 @@ export async function handleSettings(context: DeferredCommandContext): Promise<v
 
   try {
     // Fetch BOTH bags: the cascade defaults and the system-settings bag (the
-    // dashboard hosts Defaults pages + System pages in one session).
+    // dashboard hosts the defaults topic pages and the system topic pages in
+    // one session).
     const { ownerClient } = clientsFor(context.interaction);
     const settings = await fetchAdminSettings(ownerClient);
 

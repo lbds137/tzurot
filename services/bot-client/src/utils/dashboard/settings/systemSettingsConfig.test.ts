@@ -1,8 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import {
-  SYSTEM_SETTINGS_REGISTRY,
-  SYSTEM_SETTINGS_KEYS,
-} from '@tzurot/common-types/schemas/api/systemSettingsRegistry';
+import { SYSTEM_SETTINGS_KEYS } from '@tzurot/common-types/schemas/api/systemSettingsRegistry';
 import {
   SYSTEM_SETTINGS_DEFINITIONS,
   SYSTEM_SETTINGS_PAGES,
@@ -91,35 +88,35 @@ describe('SYSTEM_SETTINGS_DEFINITIONS (registry derivation)', () => {
 });
 
 describe('SYSTEM_SETTINGS_PAGES', () => {
-  it('renders the concern pages covering every registry key exactly once', () => {
-    expect(SYSTEM_SETTINGS_PAGES.map(p => p.label)).toEqual([
-      'System · Extraction',
-      'System · Memory Archive',
-      'System · Recent Days',
-      'System · Free Tier — Fair Share',
-      'System · Free Tier — z.ai',
-      'System · Fallback Models',
-      'System · Limits',
-      'System · Operations',
+  it('renders the topic pages in table order with their labels', () => {
+    expect(SYSTEM_SETTINGS_PAGES.map(p => p.id)).toEqual([
+      'sys-memory',
+      'sys-models',
+      'sys-limits',
+      'sys-safety',
     ]);
+    expect(SYSTEM_SETTINGS_PAGES.map(p => p.label)).toEqual([
+      'Automatic memory work',
+      'Models',
+      'Limits and free use',
+      'Safety and sync',
+    ]);
+  });
+
+  it('places every registry key on exactly one topic page', () => {
     const allIds = SYSTEM_SETTINGS_PAGES.flatMap(p => p.settingIds);
     expect([...allIds].sort()).toEqual([...SYSTEM_SETTINGS_KEYS].sort());
     expect(new Set(allIds).size).toBe(allIds.length);
   });
 
-  it('every page id resolves against the registry group it names', () => {
-    for (const page of SYSTEM_SETTINGS_PAGES) {
-      for (const id of page.settingIds) {
-        const meta = SYSTEM_SETTINGS_REGISTRY[id as keyof typeof SYSTEM_SETTINGS_REGISTRY];
-        expect(page.id).toBe(`system-${meta.group}`);
-      }
-    }
-  });
-
-  it('every page stays within the design ceiling (≤6 settings per page)', () => {
-    for (const page of SYSTEM_SETTINGS_PAGES) {
-      expect(page.settingIds.length, page.label).toBeLessThanOrEqual(6);
-    }
+  it('holds the table counts per page (Automatic memory work holds 12)', () => {
+    const counts = Object.fromEntries(SYSTEM_SETTINGS_PAGES.map(p => [p.id, p.settingIds.length]));
+    expect(counts).toEqual({
+      'sys-memory': 12,
+      'sys-models': 6,
+      'sys-limits': 10,
+      'sys-safety': 4,
+    });
   });
 });
 

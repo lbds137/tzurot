@@ -1,6 +1,6 @@
 /**
  * Settings dashboard index (hub) view: the navigation-only view that lists
- * every concern page of a paged dashboard and jumps to one through a single
+ * every topic page of a paged dashboard and jumps to one through a single
  * select. No setting values render here.
  *
  * Also owns the landing decision — which view a freshly opened dashboard
@@ -18,6 +18,7 @@ import {
 import {
   type SettingsDashboardConfig,
   type SettingsDashboardSession,
+  type SettingsPage,
   DashboardView,
   buildSettingsCustomId,
 } from './types.js';
@@ -44,6 +45,31 @@ export function resolveLandingView(config: SettingsDashboardConfig): DashboardVi
 }
 
 /**
+ * The home page's lines: one per page, `<emoji> **<label>** · N settings`,
+ * where N counts the page's resolved settings. A page whose `section` differs
+ * from the previous page's opens a new group with the section in bold; the
+ * first group has no blank line before its heading.
+ */
+function buildPageLines(config: SettingsDashboardConfig, pages: SettingsPage[]): string[] {
+  const lines: string[] = [];
+  let previousSection: string | undefined;
+  for (const page of pages) {
+    if (page.section !== undefined && page.section !== previousSection) {
+      if (lines.length > 0) {
+        lines.push('');
+      }
+      lines.push(`**${page.section}**`);
+    }
+    previousSection = page.section;
+    const count = config.settings.filter(setting => page.settingIds.includes(setting.id)).length;
+    const countText = `${count} ${count === 1 ? 'setting' : 'settings'}`;
+    const prefix = page.emoji !== undefined ? `${page.emoji} ` : '';
+    lines.push(`${prefix}**${page.label}** · ${countText}`);
+  }
+  return lines;
+}
+
+/**
  * Build the index embed: the same scope-disclosure preamble the overview
  * renders above its settings (`buildDescriptionPreamble` — required so no
  * dashboard's bot-wide/channel/character scope statement is hidden on an
@@ -60,19 +86,18 @@ export function buildIndexEmbed(
 ): EmbedBuilder {
   const pages = config.pages ?? [];
   const { safeName, text: preamble } = buildDescriptionPreamble(config, session);
-  const pageLines = pages.map((page, index) => `**${index + 1}.** ${page.label}`);
   const hint = preamble.includes(safeName)
-    ? 'Pick a page from the menu below.'
-    : `Editing **${safeName}** — pick a page from the menu below.`;
+    ? 'Open a page below.'
+    : `Editing **${safeName}**. Open a page below.`;
 
-  let description = `${preamble}\n\n${pageLines.join('\n')}\n\n${hint}`;
+  let description = `${preamble}\n\n${buildPageLines(config, pages).join('\n')}\n\n${hint}`;
   const note = resolveDescriptionNote(config, session);
   if (note !== undefined && note.length > 0) {
     description += `\n\n${note}`;
   }
 
   return new EmbedBuilder()
-    .setTitle(`${resolveBaseTitle(config, session.botName)} · Index`)
+    .setTitle(resolveBaseTitle(config, session.botName))
     .setDescription(description)
     .setColor(config.color)
     .setTimestamp();
@@ -100,9 +125,12 @@ export function buildIndexSelectMenu(
 
   const menu = new StringSelectMenuBuilder()
     .setCustomId(buildSettingsCustomId(config.entityType, 'jump', session.entityId))
-    .setPlaceholder('Jump to a page…')
+    .setPlaceholder('Open a page…')
     .addOptions(
-      pages.map(page => new StringSelectMenuOptionBuilder().setLabel(page.label).setValue(page.id))
+      pages.map(page => {
+        const option = new StringSelectMenuOptionBuilder().setLabel(page.label).setValue(page.id);
+        return page.emoji !== undefined ? option.setEmoji(page.emoji) : option;
+      })
     );
 
   return new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(menu);

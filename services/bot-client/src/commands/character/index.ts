@@ -341,7 +341,7 @@ export default defineCommand({
     .addSubcommand(subcommand =>
       subcommand
         .setName('overrides')
-        .setDescription('Your overrides for a character: voice replies, memory, context & display')
+        .setDescription('Your settings for a character: chat history, memory, voice & display')
         .addStringOption(option =>
           option
             .setName('character')

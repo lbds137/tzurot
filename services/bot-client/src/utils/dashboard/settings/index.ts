@@ -16,9 +16,10 @@ export {
   isSettingsInteraction,
 } from './types.js';
 
-// Configuration — every dashboard composes its settings through the shared
-// concern-page grouping, so only the voice subsets and the builder cross here.
-export { VOICE_SETTINGS, VOICE_CASCADE_SETTINGS, buildCascadePages } from './settingsConfig.js';
+// Configuration — the two voice setting subsets are the only configuration
+// exported here. Each dashboard builds its topic pages from settingsTopicPages.ts
+// directly (buildCascadePages), so that builder is not re-exported.
+export { VOICE_SETTINGS, VOICE_CASCADE_SETTINGS } from './settingsConfig.js';
 
 // System-settings pages (registry-derived; owner-only System page group)
 export {

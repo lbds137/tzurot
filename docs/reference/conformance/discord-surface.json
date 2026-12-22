@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3235,
-    "sites": 7454
+    "entries": 3236,
+    "sites": 7429
   },
   "entries": [
     {
@@ -10610,37 +10610,37 @@
       "category": "client-methods",
       "file": "services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts",
       "symbol": "addComponents",
-      "count": 15
+      "count": 12
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts",
       "symbol": "setCustomId",
-      "count": 15
+      "count": 12
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts",
       "symbol": "setDisabled",
-      "count": 5
+      "count": 2
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts",
       "symbol": "setEmoji",
-      "count": 14
+      "count": 12
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts",
       "symbol": "setLabel",
-      "count": 15
+      "count": 12
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts",
       "symbol": "setStyle",
-      "count": 15
+      "count": 12
     },
     {
       "category": "client-methods",
@@ -10670,6 +10670,12 @@
       "category": "client-methods",
       "file": "services/bot-client/src/utils/dashboard/settings/settingsIndexView.ts",
       "symbol": "setDescription",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/dashboard/settings/settingsIndexView.ts",
+      "symbol": "setEmoji",
       "count": 1
     },
     {
@@ -13538,7 +13544,7 @@
       "category": "components",
       "file": "services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts",
       "symbol": "ButtonBuilder",
-      "count": 15
+      "count": 12
     },
     {
       "category": "components",
@@ -14162,7 +14168,7 @@
       "category": "discord-enums",
       "file": "services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts",
       "symbol": "ButtonStyle.Secondary",
-      "count": 13
+      "count": 10
     },
     {
       "category": "discord-enums",
@@ -16004,7 +16010,7 @@
       "category": "interaction-acks",
       "file": "services/bot-client/src/utils/dashboard/settings/settingsNavigationHandlers.ts",
       "symbol": "editReply",
-      "count": 5
+      "count": 4
     },
     {
       "category": "interaction-acks",
@@ -18740,7 +18746,7 @@
       "category": "message-options",
       "file": "services/bot-client/src/utils/dashboard/settings/settingsNavigationHandlers.ts",
       "symbol": "components",
-      "count": 5
+      "count": 4
     },
     {
       "category": "message-options",
@@ -18752,7 +18758,7 @@
       "category": "message-options",
       "file": "services/bot-client/src/utils/dashboard/settings/settingsNavigationHandlers.ts",
       "symbol": "embeds",
-      "count": 5
+      "count": 4
     },
     {
       "category": "message-options",

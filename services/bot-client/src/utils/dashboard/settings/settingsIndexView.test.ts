@@ -78,14 +78,14 @@ function jumpSelect(config: SettingsDashboardConfig): APIStringSelectComponent {
 }
 
 describe('settingsIndexView', () => {
-  describe('index lists every page (the 11-page admin dashboard)', () => {
+  describe('index lists every page (the 8-page admin dashboard)', () => {
     const adminPages = ADMIN_SETTINGS_CONFIG.pages ?? [];
 
-    it('the admin config really has 11 pages (fixture guard for the boundary cuts below)', () => {
-      expect(adminPages).toHaveLength(11);
+    it('the admin config really has 8 pages (fixture guard for the boundary cuts below)', () => {
+      expect(adminPages).toHaveLength(8);
     });
 
-    it("the admin index description (preamble + 11 page lines + hint) stays under Discord's 4096-char embed-description cap", () => {
+    it("the admin index description (preamble + 8 page lines + hint) stays under Discord's 4096-char embed-description cap", () => {
       const embed = buildIndexEmbed(ADMIN_SETTINGS_CONFIG, session()).toJSON();
       expect((embed.description ?? '').length).toBeLessThan(4096);
     });
@@ -95,19 +95,20 @@ describe('settingsIndexView', () => {
       expect(select.options.map(o => o.label)).toEqual(adminPages.map(p => p.label));
       expect(select.options.map(o => o.value)).toEqual(adminPages.map(p => p.id));
       expect(select.custom_id).toBe('admin-settings::jump::global');
-      expect(select.placeholder).toBe('Jump to a page…');
+      expect(select.placeholder).toBe('Open a page…');
     });
 
     it('embed lists every page label, one line each, in page order', () => {
       const embed = buildIndexEmbed(ADMIN_SETTINGS_CONFIG, session()).toJSON();
-      expect(embed.title).toBe('Global Settings · Index');
-      // Page lines sit below the scope-disclosure preamble now (TASK: index
-      // gains the preamble), so locate them by their own numbered-line shape
-      // rather than assuming they start at line 0.
+      expect(embed.title).toBe('Global Settings');
+      // Page lines sit below the scope-disclosure preamble, so locate them by
+      // their own "**label** · N settings" shape rather than assuming line 0.
       const pageLines = (embed.description ?? '')
         .split('\n')
-        .filter(line => /^\*\*\d+\.\*\*/.test(line));
-      expect(pageLines).toEqual(adminPages.map((page, i) => `**${i + 1}.** ${page.label}`));
+        .filter(line => / · \d+ settings?$/.test(line));
+      expect(pageLines.map(line => line.match(/\*\*(.+?)\*\*/)?.[1])).toEqual(
+        adminPages.map(page => page.label)
+      );
     });
   });
 
@@ -130,7 +131,7 @@ describe('settingsIndexView', () => {
       ).toJSON();
       const description = embed.description ?? '';
       expect(description).toContain(
-        `Editing **${escapeMarkdown(name, { maskedLink: true })}** — pick a page from the menu below.`
+        `Editing **${escapeMarkdown(name, { maskedLink: true })}**. Open a page below.`
       );
       expect(description).not.toContain(`**${name}**`);
     });
@@ -143,7 +144,7 @@ describe('settingsIndexView', () => {
       const description = embed.description ?? '';
       expect(description).toContain('Configure the settings for **Global Settings**.');
       expect(description).not.toContain('Editing **Global Settings**');
-      expect(description).toContain('Pick a page from the menu below.');
+      expect(description).toContain('Open a page below.');
     });
 
     it('renders the scope-disclosure preamble above the page list — a sentinel scopeNote appears on the index', () => {
@@ -213,7 +214,7 @@ describe('settingsIndexView', () => {
       expect(resolveLandingView(configWithPages())).toBe(DashboardView.OVERVIEW);
     });
 
-    it('the real dashboards: admin (11 pages) and the 3-page cascade dashboards all land on the index', () => {
+    it('the real dashboards: admin (8 pages) and the cascade dashboards all land on the index', () => {
       expect(resolveLandingView(ADMIN_SETTINGS_CONFIG)).toBe(DashboardView.INDEX);
       expect(resolveLandingView(USER_DEFAULTS_CONFIG)).toBe(DashboardView.INDEX);
       expect(resolveLandingView(CHARACTER_SETTINGS_CONFIG)).toBe(DashboardView.INDEX);
@@ -227,14 +228,14 @@ describe('settingsIndexView', () => {
 
     it('renders the index for an INDEX session', () => {
       const message = buildLandingMessage(config, session({ view: DashboardView.INDEX }));
-      expect(message.embeds[0].toJSON().title).toBe('Test Settings · Index');
+      expect(message.embeds[0].toJSON().title).toBe('Test Settings');
     });
 
     it('renders the overview for any other view (sessions stored before INDEX existed)', () => {
       const overview = buildLandingMessage(config, session({ view: DashboardView.OVERVIEW }));
-      expect(overview.embeds[0].toJSON().title).toBe('Test Settings · Page Label 1');
+      expect(overview.embeds[0].toJSON().title).toBe('Page Label 1 · Test Settings');
       const setting = buildLandingMessage(config, session({ view: DashboardView.SETTING }));
-      expect(setting.embeds[0].toJSON().title).toBe('Test Settings · Page Label 1');
+      expect(setting.embeds[0].toJSON().title).toBe('Page Label 1 · Test Settings');
     });
   });
 });
