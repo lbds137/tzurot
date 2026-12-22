@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - tzurot-b
 created_date: '2026-12-20T16:34:30Z'
-updated_date: '2026-12-22T02:42:23Z'
+updated_date: '2026-12-22T04:44:19Z'
 labels:
   - area:api-gateway
   - size:S
@@ -26,3 +26,11 @@ What: route billing for operator-initiated edit, regenerate, and reroll on anoth
 
 Acceptance: operator-initiated edit, regenerate, and reroll never use another user's key for text, vision, transcription, or voice (pinned by unit tests), voice falls back to self-hosted when needed, and owner-approved policy wording is added.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Two halves. A (voice keys) is PR 3016. B (text, vision, usage row, privacy policy line) follows once A merges.
+- Both halves must ship in the same release. Until B lands, a reroll of another user's reply still generates its text on that user's keys.
+- The policy wording is approved by the owner as written. Any change to it needs a new ask.
+<!-- SECTION:NOTES:END -->
