@@ -267,12 +267,54 @@ describe('forgetDeletedMessages', () => {
         unmatchedKept: 0,
         unobservedKept: 1,
         memoriesForgotten: 0,
+        siblingsForgotten: 0,
         memoryIds: ['m2'],
         chunkGroupIds: ['g2'],
         pendingIds: ['p1'],
       },
       'Soft deleted 5 messages'
     );
+  });
+
+  it('counts the planned ids of each kind that were found for a sibling', async () => {
+    mocks.plan
+      .mockResolvedValueOnce(
+        reply({
+          memoryIds: ['m1', 'm2'],
+          chunkGroupIds: ['g1'],
+          // A sibling id the plan no longer holds is not counted.
+          siblingIds: ['m2', 'g1', 'gone'],
+        })
+      )
+      .mockResolvedValueOnce(reply({ memoryIds: ['m3'] }));
+    const { client } = makePrisma([row('a'), row('b')]);
+
+    await forgetDeletedMessages(client, ['a', 'b']);
+
+    expect(mocks.info.mock.calls[0][0]).toMatchObject({ siblingsForgotten: 2 });
+  });
+
+  it('carries the first plan’s sibling ids past the reread', async () => {
+    mocks.plan
+      .mockResolvedValueOnce(reply({ pendingIds: ['p-s'], siblingIds: ['p-s'] }))
+      // The deleted sibling pending row is gone; its memory has landed since.
+      .mockResolvedValueOnce(reply({ memoryIds: ['m-s'], siblingIds: ['m-s'] }));
+    const { client } = makePrisma([row('a')]);
+
+    await forgetDeletedMessages(client, ['a']);
+
+    expect(mocks.info.mock.calls[0][0]).toMatchObject({ siblingsForgotten: 2 });
+  });
+
+  it('marks no extra digest for a sibling’s memory', async () => {
+    mocks.plan.mockResolvedValue(reply({ memoryIds: ['m-s'], siblingIds: ['m-s'] }));
+    const { prisma, client } = makePrisma([row('a')]);
+
+    await forgetDeletedMessages(client, ['a']);
+
+    const own = { personaId: 'persona-1', personalityId: 'personality-1' };
+    const wheres = prisma.personaPersonalityDigest.updateMany.mock.calls.map(c => c[0].where);
+    expect(wheres).toEqual([own, own]);
   });
 
   it('counts a reply forgotten through any one kind of row', async () => {

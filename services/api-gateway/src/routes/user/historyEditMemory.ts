@@ -17,6 +17,7 @@
 
 import {
   findImmediateTriggerRow,
+  findSiblingCandidates,
   pendingMessageIds,
   storedReply,
 } from '@tzurot/conversation-history';
@@ -27,7 +28,6 @@ import { createLogger } from '@tzurot/common-types/utils/logger';
 import { writeMemoryContent } from './memorySingle.js';
 import { findPrimaryRows } from './historyEditMemoryPrimary.js';
 import {
-  findSiblingCandidates,
   loadSiblingRows,
   memoryBlocker,
   type PlanExclusions,
