@@ -1,7 +1,7 @@
 ---
 name: tzurot-git-workflow
 description: 'Git workflow procedures. Invoke with /tzurot-git-workflow for commit, PR, and release procedures.'
-lastUpdated: '2026-12-20'
+lastUpdated: '2026-12-22'
 ---
 
 # Git Workflow Procedures
@@ -339,13 +339,15 @@ pnpm changeset:version
 git add . && git commit -m "chore: version packages"
 
 # Option B: Manual
-pnpm bump-version 3.0.0-beta.XX
-git commit -am "chore: bump version to 3.0.0-beta.XX"
+pnpm bump-version X.Y.Z
+git commit -am "chore: bump version to X.Y.Z"
 ```
+
+A new feature bumps the middle number (X.Y.Z → X.(Y+1).0), a fix bumps the last (X.Y.Z → X.Y.(Z+1)), and the first number moves only when something people use breaks, with the owner's yes.
 
 ### 2. Write Release Notes
 
-**Conventional Changelog format.** **Release title**: `v3.0.0-beta.XX` (version
+**Conventional Changelog format.** **Release title**: `vX.Y.Z` (version
 number only, no summary). **Body** starts directly with H3 category headings, in
 this order when present — **Breaking Changes**, **Features**, **Bug Fixes**,
 **Improvements**, **Chores**, **Tests**, **Database Migrations** — omitting empty
@@ -376,7 +378,7 @@ incl. `cold/`) for the item's topic and strike/remove the shipped entries.
 git fetch --tags origin
 
 # 1. Find the previous release tag
-git tag --list "v3.0.0-beta.*" --sort=-version:refname | head -1
+git describe --tags --abbrev=0
 
 # 2. List actual commits for this release
 git log v<previous>..HEAD --no-merges --oneline
@@ -439,7 +441,7 @@ The same guard checks every main-required status check against the job ids in `o
 **New user-content tables need a data-rights disposition before the cut.** Enumerate models added in the range — `git diff v<prev>..HEAD -- prisma/schema.prisma | grep '^+model '` — and for each one that stores user-derived content, confirm both an export path (`services/ai-worker/src/jobs/AccountExportAssembler.ts`) and an erasure path (`AccountEraserService.ts`, a retention sweep, or the `/history clear` cascade), or state in the release notes why it is excluded.
 
 ```bash
-gh pr create --base main --head develop --title "Release v3.0.0-beta.XX: Description" --assignee @me
+gh pr create --base main --head develop --title "Release vX.Y.Z: Description" --assignee @me
 ```
 
 ### 4. Pre-Merge Migration (if release includes one)
@@ -533,8 +535,8 @@ also demotes the previous tag) is error-prone from memory, so it's automated —
 
 ```bash
 # Prepare notes first (step 2 output), then one shot:
-pnpm ops release:publish 3.0.0-beta.XX --notes-file /tmp/notes.md
-pnpm ops release:publish 3.0.0-beta.XX --notes-file /tmp/notes.md --dry-run  # preview
+pnpm ops release:publish X.Y.Z --notes-file /tmp/notes.md
+pnpm ops release:publish X.Y.Z --notes-file /tmp/notes.md --dry-run  # preview
 ```
 
 **Breaking Changes means a break a USER sees**: a command removed or renamed, or
@@ -558,7 +560,7 @@ What it does (release-flow steps 7–8):
    skips the demote — a GA release doesn't demote its predecessor.
 
 The command enforces the channel convention — newest release holds `latest`
-(`prerelease=false`), every older beta `prerelease=true` — so **do NOT** mark
+(`prerelease=false`), every older alpha/beta/rc `prerelease=true`, every older stable release `prerelease=false` (`latest=false`) — so **do NOT** mark
 the newest tag `--prerelease`: that's mutually exclusive with `latest`.
 
 **Known-benign race — publish right after the merge.** Publishing while Railway is
@@ -569,7 +571,7 @@ Don't re-publish, don't debug the webhook delivery, and don't wait for the deplo
 to settle before publishing — the lag is the designed absorption path.
 
 Verify: `gh release list --limit 5 --json tagName,isPrerelease,isLatest --jq '.[] | {tagName, isPrerelease, isLatest}'`
-— the newest must read `prerelease=false / latest=true`, every older beta `prerelease=true / latest=false`.
+— the newest must read `prerelease=false / latest=true`, every older alpha/beta/rc `prerelease=true / latest=false`, every older stable release `prerelease=false / latest=false`.
 (If `gh`/tooling is unavailable, the raw fallback is `git tag -a vXX -m … && git push origin vXX`,
 then `gh release create vXX --title vXX --latest --notes-file …`, then — betas only —
 `gh release edit v<PREV> --prerelease`.)
@@ -612,7 +614,7 @@ and summarizes the list; the drafting semantics live here:
 
 ### Hotfix release cut from `main`
 
-Three gotchas the standard `develop`→`main` flow never exercises: (1) the pre-push branch-name pattern has **no `release` type** — use a valid prefix such as `chore/release-vX.Y.Z-beta.N`; (2) `gh pr merge --rebase --delete-branch` **switches the local checkout** to the default branch and tries to fast-forward it, so expect "not possible to fast-forward" noise and a stale local `main` — `git pull origin main` after; (3) `pnpm ops release:finalize --yes` rebases `develop` cleanly (duplicate cherry-picks drop via patch-id), but its force-push can still fail the pre-push gate on **semantic** divergence the textual rebase resolved (a symbol that moved between packages, a develop-side manifest route the conformance gate wants fixtures for) — budget one fix-commit riding the rebased push, and note the force-push to `develop` needs explicit per-instance user approval.
+Three gotchas the standard `develop`→`main` flow never exercises: (1) the pre-push branch-name pattern has **no `release` type** — use a valid prefix such as `chore/release-vX.Y.Z`; (2) `gh pr merge --rebase --delete-branch` **switches the local checkout** to the default branch and tries to fast-forward it, so expect "not possible to fast-forward" noise and a stale local `main` — `git pull origin main` after; (3) `pnpm ops release:finalize --yes` rebases `develop` cleanly (duplicate cherry-picks drop via patch-id), but its force-push can still fail the pre-push gate on **semantic** divergence the textual rebase resolved (a symbol that moved between packages, a develop-side manifest route the conformance gate wants fixtures for) — budget one fix-commit riding the rebased push, and note the force-push to `develop` needs explicit per-instance user approval.
 
 ## GitHub CLI
 
