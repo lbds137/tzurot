@@ -50,6 +50,8 @@ import {
   MAX_RESWEEPS_PER_RUN,
   INCOMPLETE_WEDGE_THRESHOLD_MS,
   TRANSIENT_RETRY_WINDOW_MS,
+  BOT_LEVEL_RETRY_DELAY_MS,
+  MAX_BOT_LEVEL_REOPENS_PER_RUN,
   type FetchGitHubReleases,
 } from './releaseReconcile.js';
 import type { GitHubRelease } from '@tzurot/common-types/schemas/github/release';
@@ -627,14 +629,33 @@ describe('reopenTransientFailures', () => {
 });
 
 describe('reopenBotLevelFailures', () => {
+  const CANDIDATE_CREATED_AT = new Date(NOW.getTime() - 14 * 60 * 60 * 1000);
+  const owed = {
+    status: 'failed_bot_level',
+    botLevelRetriedAt: null,
+    attemptedAt: { lt: new Date(NOW.getTime() - BOT_LEVEL_RETRY_DELAY_MS) },
+  };
+  const eligible = {
+    ...owed,
+    user: {
+      releaseDeliveries: { none: { release: { createdAt: { gt: CANDIDATE_CREATED_AT } } } },
+    },
+  };
+
   function makePrisma(
     overrides: {
       announcementUpdateCount?: number;
       rowUpdateCount?: number;
+      candidates?: { id: string; createdAt: Date }[];
     } = {}
   ) {
     return {
       releaseAnnouncement: {
+        findMany: vi
+          .fn()
+          .mockResolvedValue(
+            overrides.candidates ?? [{ id: 'release-1', createdAt: CANDIDATE_CREATED_AT }]
+          ),
         updateMany: vi.fn().mockResolvedValue({ count: overrides.announcementUpdateCount ?? 1 }),
       },
       releaseDeliveryLog: {
@@ -663,12 +684,18 @@ describe('reopenBotLevelFailures', () => {
 
     await reopenBotLevelFailures(prisma as unknown as PrismaClient);
 
-    expect(prisma.releaseAnnouncement.updateMany).toHaveBeenCalledWith({
+    expect(prisma.releaseAnnouncement.findMany).toHaveBeenCalledWith({
       where: {
         createdAt: expectedCreatedAt,
         completedAt: { not: null },
-        deliveries: { some: { status: 'failed_bot_level', botLevelRetriedAt: null } },
+        deliveries: { some: owed },
       },
+      select: { id: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
+      take: MAX_BOT_LEVEL_REOPENS_PER_RUN,
+    });
+    expect(prisma.releaseAnnouncement.updateMany).toHaveBeenCalledWith({
+      where: { id: 'release-1', completedAt: { not: null }, deliveries: { some: eligible } },
       data: { completedAt: null },
     });
   });
@@ -679,13 +706,19 @@ describe('reopenBotLevelFailures', () => {
     await reopenBotLevelFailures(prisma as unknown as PrismaClient);
 
     expect(prisma.releaseDeliveryLog.updateMany).toHaveBeenCalledWith({
-      where: {
-        status: 'failed_bot_level',
-        botLevelRetriedAt: null,
-        release: { createdAt: expectedCreatedAt },
-      },
+      where: { releaseId: 'release-1', ...eligible },
       data: { status: 'pending', errorCode: null, botLevelRetriedAt: NOW },
     });
+  });
+
+  it('touches neither table when no release has an owed row past the delay', async () => {
+    const prisma = makePrisma({ candidates: [] });
+
+    const result = await reopenBotLevelFailures(prisma as unknown as PrismaClient);
+
+    expect(result).toEqual({ announcementsReopened: 0, rowsReopened: 0 });
+    expect(prisma.releaseAnnouncement.updateMany).not.toHaveBeenCalled();
+    expect(prisma.releaseDeliveryLog.updateMany).not.toHaveBeenCalled();
   });
 
   it('updates the announcement before the delivery row (crash-ordering safety)', async () => {
@@ -718,6 +751,7 @@ describe('reopenBotLevelFailures', () => {
         announcementsReopened: 1,
         rowsReopened: 2,
         windowMs: TRANSIENT_RETRY_WINDOW_MS,
+        delayMs: BOT_LEVEL_RETRY_DELAY_MS,
       },
       'Re-opened failed_bot_level release deliveries for their one retry'
     );

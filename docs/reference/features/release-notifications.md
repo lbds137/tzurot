@@ -76,9 +76,10 @@ All four run in api-gateway, triggered hourly by ai-worker's scheduler through
   incomplete-broadcast sweep so a just-reopened row is re-enqueued in the
   same run.
 - **Single bot-level retry** — a `failed_bot_level` row (Discord 20026, the
-  bot itself was blocked) is reopened to `pending` once, inside the same 24h
-  window, and stamped `botLevelRetriedAt` in the same write; a second
-  bot-level failure stays terminal.
+  bot itself was blocked) is reopened to `pending` once, at least 12 hours
+  after its attempt and still inside the 24h window, and stamped
+  `botLevelRetriedAt` in the same write. It is skipped when the user has a
+  delivery row for a newer release. A second bot-level failure stays terminal.
 - **Announced but incomplete** — an announcement with `completedAt: null`
   older than 30 minutes is wedged, not live. Zero ledger rows → stamped
   complete with a loud error log (never auto-re-blasted; `/admin broadcast`
