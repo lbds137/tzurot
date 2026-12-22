@@ -19,6 +19,7 @@ import {
   type LLMGenerationJobData,
   type JobDependency,
   type JobContext,
+  type PreprocessingJobContext,
   type ResponseDestination,
   audioTranscriptionJobDataSchema,
   imageDescriptionJobDataSchema,
@@ -31,6 +32,7 @@ import { planPreprocessing } from '@tzurot/common-types/utils/attachmentPreproce
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { filenameShape } from '@tzurot/common-types/utils/logContentPreview';
 import { isOwnPersonaVoice } from '@tzurot/common-types/utils/ownVoice';
+import { payerIdOf } from '@tzurot/common-types/utils/payerId';
 import type { LlmConfigResolver, VisionConfigResolver } from '@tzurot/config-resolver';
 import { flowProducer } from '../queue.js';
 import { assertJobIdShape } from './validatedQueue.js';
@@ -45,6 +47,7 @@ interface AudioJobParams {
   requestId: string;
   requestIdSuffix: string;
   userId: string;
+  payerUserId: string | undefined;
   channelId: string | undefined;
   responseDestination: ResponseDestination;
   queueName: string;
@@ -57,6 +60,7 @@ interface ImageJobParams {
   requestId: string;
   requestIdSuffix: string;
   userId: string;
+  payerUserId: string | undefined;
   channelId: string | undefined;
   responseDestination: ResponseDestination;
   personality: LoadedPersonality;
@@ -71,6 +75,18 @@ interface PreprocessingJobsResult {
 }
 
 /**
+ * Context of a preprocessing child. The `payerUserId` key exists only when
+ * someone other than the job's default (the author) was named, i.e. a reroll.
+ */
+function childContext(
+  userId: string,
+  channelId: string | undefined,
+  payerUserId: string | undefined
+): PreprocessingJobContext {
+  return { userId, channelId, ...(payerUserId !== undefined && { payerUserId }) };
+}
+
+/**
  * Create audio transcription child jobs for a set of audio attachments
  */
 function createAudioTranscriptionJobs(params: AudioJobParams): PreprocessingJobsResult {
@@ -79,6 +95,7 @@ function createAudioTranscriptionJobs(params: AudioJobParams): PreprocessingJobs
     requestId,
     requestIdSuffix,
     userId,
+    payerUserId,
     channelId,
     responseDestination,
     queueName,
@@ -97,7 +114,7 @@ function createAudioTranscriptionJobs(params: AudioJobParams): PreprocessingJobs
       requestId: audioRequestId,
       jobType: JobType.AudioTranscription,
       attachment,
-      context: { userId, channelId },
+      context: childContext(userId, channelId, payerUserId),
       responseDestination,
       ...(referenceNumber !== undefined && { sourceReferenceNumber: referenceNumber }),
     };
@@ -149,6 +166,7 @@ function createImageDescriptionJob(params: ImageJobParams): PreprocessingJobsRes
     requestId,
     requestIdSuffix,
     userId,
+    payerUserId,
     channelId,
     responseDestination,
     personality,
@@ -172,7 +190,7 @@ function createImageDescriptionJob(params: ImageJobParams): PreprocessingJobsRes
     jobType: JobType.ImageDescription,
     attachments: imageAttachments,
     personality,
-    context: { userId, channelId },
+    context: childContext(userId, channelId, payerUserId),
     responseDestination,
     ...(referenceNumber !== undefined && { sourceReferenceNumber: referenceNumber }),
   };
@@ -227,6 +245,7 @@ function processAttachmentsForJobs(
     requestId: string;
     requestIdSuffix: string;
     userId: string;
+    payerUserId: string | undefined;
     channelId: string | undefined;
     responseDestination: ResponseDestination;
     personality: LoadedPersonality;
@@ -289,6 +308,7 @@ function processAttachmentsForJobs(
       requestId: params.requestId,
       requestIdSuffix: params.requestIdSuffix,
       userId: params.userId,
+      payerUserId: params.payerUserId,
       channelId: params.channelId,
       responseDestination: params.responseDestination,
       queueName: params.queueName,
@@ -304,6 +324,7 @@ function processAttachmentsForJobs(
     requestId: params.requestId,
     requestIdSuffix: params.requestIdSuffix,
     userId: params.userId,
+    payerUserId: params.payerUserId,
     channelId: params.channelId,
     responseDestination: params.responseDestination,
     personality: params.personality,
@@ -320,6 +341,7 @@ function processAttachmentsForJobs(
 interface BasePreprocessingParams {
   requestId: string;
   userId: string;
+  payerUserId: string | undefined;
   channelId: string | undefined;
   responseDestination: ResponseDestination;
   personality: LoadedPersonality;
@@ -460,6 +482,7 @@ export async function createJobChain(params: {
   const { children, dependencies } = collectPreprocessingJobs(context, {
     requestId,
     userId: context.userId,
+    payerUserId: context.reroll === undefined ? undefined : payerIdOf(context),
     channelId: context.channelId,
     responseDestination,
     personality,

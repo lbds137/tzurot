@@ -18,6 +18,7 @@ import {
   type RerollContext,
 } from '@tzurot/common-types/types/schemas/personality';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { payerIdOf } from '@tzurot/common-types/utils/payerId';
 import { type FreeTierRequestQuota } from '../../../../services/FreeTierRequestQuota.js';
 import { createDiagnosticCollectorForRequest } from '../../../../services/diagnostics/personalityOwnerResolver.js';
 import type { ConversationalRAGService } from '../../../../services/ConversationalRAGService.js';
@@ -245,7 +246,7 @@ export class GenerationStep implements IPipelineStep {
       await enforceGuestFreeTierQuota(
         this.freeTierQuota,
         isFreeTier,
-        jobContext.userId,
+        payerIdOf(jobContext),
         requestId,
         provider
       );
@@ -327,7 +328,7 @@ export class GenerationStep implements IPipelineStep {
         opts: attemptOpts,
         // The reactive retarget must not re-run a route the primary already tried.
         attemptedRoutes: routesAttemptedByPrimary(attemptOpts, autoPromotionRoute),
-        userId: jobContext.userId,
+        userId: payerIdOf(jobContext),
         deps: this.quotaFallbackDeps,
         freeTierQuota: this.freeTierQuota,
         requestId,

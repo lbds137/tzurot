@@ -155,14 +155,23 @@ interface BaseJobData {
 }
 
 /**
+ * Context of a preprocessing (audio / image) child job. `payerUserId` is set
+ * only when the parent job is a reroll; absent means the author pays. Read it
+ * through `payerIdOf`.
+ */
+export type PreprocessingJobContext = Pick<JobContext, 'userId' | 'channelId'> & {
+  payerUserId?: string;
+};
+
+/**
  * Audio transcription job data
  */
 export interface AudioTranscriptionJobData extends BaseJobData {
   jobType: JobType.AudioTranscription;
   /** Audio attachment to transcribe */
   attachment: AttachmentMetadata;
-  /** Context for logging/telemetry */
-  context: Pick<JobContext, 'userId' | 'channelId'>;
+  /** Who the job is for, and who pays for it */
+  context: PreprocessingJobContext;
   /** If from a referenced message, the reference number (1-indexed) */
   sourceReferenceNumber?: number;
 }
@@ -176,8 +185,8 @@ export interface ImageDescriptionJobData extends BaseJobData {
   attachments: AttachmentMetadata[];
   /** Personality for vision model selection and system prompt */
   personality: LoadedPersonality;
-  /** Context for logging/telemetry */
-  context: Pick<JobContext, 'userId' | 'channelId'>;
+  /** Who the job is for, and who pays for it */
+  context: PreprocessingJobContext;
   /** If from a referenced message, the reference number (1-indexed) */
   sourceReferenceNumber?: number;
   /**
@@ -523,6 +532,11 @@ const baseJobDataSchema = z.object({
   version: z.literal(1).default(1),
 });
 
+/** See `PreprocessingJobContext`. */
+const preprocessingJobContextSchema = jobContextBaseSchema
+  .pick({ userId: true, channelId: true })
+  .extend({ payerUserId: z.string().min(1).optional() });
+
 /**
  * Audio Transcription Job Data Schema
  * SINGLE SOURCE OF TRUTH for audio transcription job payloads
@@ -530,7 +544,7 @@ const baseJobDataSchema = z.object({
 export const audioTranscriptionJobDataSchema = baseJobDataSchema.extend({
   jobType: z.literal(JobType.AudioTranscription),
   attachment: attachmentMetadataSchema,
-  context: jobContextBaseSchema.pick({ userId: true, channelId: true }),
+  context: preprocessingJobContextSchema,
   sourceReferenceNumber: z.number().optional(),
 });
 
@@ -544,7 +558,7 @@ export const imageDescriptionJobDataSchema = baseJobDataSchema.extend({
     .array(attachmentMetadataSchema)
     .min(1, 'At least one image attachment is required'),
   personality: loadedPersonalitySchema,
-  context: jobContextBaseSchema.pick({ userId: true, channelId: true }),
+  context: preprocessingJobContextSchema,
   sourceReferenceNumber: z.number().optional(),
   parentRequestId: z.string().optional(),
 });

@@ -234,6 +234,8 @@ export const rerollContextSchema = z.object({
   rowId: z.string().min(1),
   /** One id per click; makes the lock key unique to this attempt. */
   attemptId: z.string().min(1),
+  /** Discord id of whoever clicked; pays for keys, quotas and usage. No fallback to the author. */
+  payerUserId: z.string().min(1),
   /**
    * Triggered rerolls only: the trigger row's creation time (ISO). History
    * assembly drops rows created at or after it, so the old reply and anything
@@ -268,8 +270,8 @@ export const requestContextSchema = z.object({
   // (jobContextBaseSchema), as does a missing rawAssemblyInputs
   // (llmGenerationContextSchema).
   kind: z.literal('envelope').optional(),
-  userId: z.string(), // Discord ID (for BYOK API key resolution)
-  userInternalId: z.string().optional(), // Internal UUID (for usage logging)
+  userId: z.string(), // Discord ID of the author; their BYOK keys pay, except on a reroll (reroll.payerUserId)
+  userInternalId: z.string().optional(), // Author's internal UUID (usage logging, except a reroll paid by someone else)
   userName: z.string().optional(),
   // Discord message ID that triggered this request (for diagnostic lookup)
   triggerMessageId: z.string().optional(),

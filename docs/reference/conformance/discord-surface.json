@@ -7,7 +7,7 @@
   },
   "totals": {
     "entries": 3236,
-    "sites": 7429
+    "sites": 7431
   },
   "entries": [
     {
@@ -8456,7 +8456,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/character/rerollTurn.ts",
       "symbol": "id",
-      "count": 6
+      "count": 7
     },
     {
       "category": "client-methods",
@@ -8468,7 +8468,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/character/rerollTurn.ts",
       "symbol": "user",
-      "count": 5
+      "count": 6
     },
     {
       "category": "client-methods",

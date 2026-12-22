@@ -18,6 +18,7 @@ import { type ResolvedConfigOverrides } from '@tzurot/common-types/schemas/api/c
 import { type MessageContent } from '@tzurot/common-types/types/ai';
 import { type SttDispatch } from '@tzurot/common-types/types/sttProvider';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { payerIdOf } from '@tzurot/common-types/utils/payerId';
 import type { ConversationalRAGService } from '../../../../services/ConversationalRAGService.js';
 import type {
   RAGResponse,
@@ -303,7 +304,7 @@ export async function runWithAutoPromotionFallback(
         cacheKeyId: authCacheKeyId(
           { keyProvenance: fallbackProvenance },
           fallback.apiKey,
-          opts.conversationContext.userId
+          payerIdOf(opts.conversationContext)
         ),
       });
       return {

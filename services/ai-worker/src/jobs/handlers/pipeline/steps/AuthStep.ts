@@ -9,6 +9,7 @@ import { AIProvider } from '@tzurot/common-types/constants/ai';
 import { type AudioProviderId } from '@tzurot/common-types/types/audio-provider';
 import { type SttDispatch } from '@tzurot/common-types/types/sttProvider';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { payerIdOf } from '@tzurot/common-types/utils/payerId';
 import type { SttResolver, LlmConfigResolver } from '@tzurot/config-resolver';
 import {
   ApiKeyLookupError,
@@ -91,22 +92,23 @@ export class AuthStep implements IPipelineStep {
       throw new Error('[AuthStep] ConfigStep must run before AuthStep');
     }
 
+    // Keys and quota checks follow whoever pays.
+    const payerId = payerIdOf(jobContext);
+
     const llmAuth = await this.resolveLlmAuthWithQuotaCheck(
       config.effectivePersonality,
-      jobContext.userId,
+      payerId,
       job.id,
       job.data.requestId
     );
 
-    const audioProviderKeys = await resolveAudioProviderKeys(
-      this.apiKeyResolver,
-      jobContext.userId
-    );
+    const audioProviderKeys = await resolveAudioProviderKeys(this.apiKeyResolver, payerId);
 
     // Resolve STT dispatch once here so downstream steps (DependencyStep,
     // GenerationStep → MultimodalProcessor) don't each re-resolve. SttResolver
     // is optional in the constructor for test fixtures; production always
     // wires it via LLMGenerationHandler.
+    // The author, not the payer: the STT provider choice is a user setting.
     const sttDispatch = await this.resolveSttDispatch(jobContext.userId, audioProviderKeys);
 
     // Update config with potentially modified personality

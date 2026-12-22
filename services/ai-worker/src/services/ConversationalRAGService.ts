@@ -15,6 +15,7 @@ import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { type MessageContent } from '@tzurot/common-types/types/ai';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { payerIdOf } from '@tzurot/common-types/utils/payerId';
 import { logAndThrow } from '../utils/errorHandling.js';
 import { ReferencedMessageFormatter } from './ReferencedMessageFormatter.js';
 import { LLMInvoker } from './LLMInvoker.js';
@@ -151,7 +152,7 @@ export class ConversationalRAGService {
       // every vision call site below so none forwards the raw main-model key.
       const visionAuth = await resolveRagVisionAuth({
         personality,
-        userId: context.userId,
+        userId: payerIdOf(context),
         isGuestMode: isFreeTier,
         mainApiKey: userApiKey,
         mainProvider: options.effectiveProvider,

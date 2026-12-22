@@ -278,7 +278,7 @@ export const RerollCheckResponseSchema = z.object({
   rowId: z.string(),
   personalityId: z.string(),
   personaId: z.string(),
-  /** Discord id of the persona's owner: the user a reroll bills and speaks as. */
+  /** Discord id of the persona's owner: who a reroll runs AS (the clicker pays). */
   ownerDiscordId: z.string(),
   /** Whether the row's stored mode leaves no trace (`resolveStoredTurnMode`); sticky on a reroll. */
   incognito: z.boolean(),

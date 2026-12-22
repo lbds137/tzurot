@@ -1,9 +1,9 @@
 /**
  * The Discord user a reroll runs as.
  *
- * A reroll is billed to, and resolves its persona for, the owner of the
- * persona that spoke the original turn, even when the bot owner clicks the
- * menu item. Both reroll paths (triggered and weigh-in) take their
+ * A reroll resolves its persona for, and runs AS, the owner of the persona
+ * that spoke the original turn, even when the bot owner clicks the menu item
+ * (the clicker pays). Both reroll paths (triggered and weigh-in) take their
  * `overrideUser` from here, so there is exactly one place that decides it.
  */
 
@@ -14,7 +14,7 @@ const logger = createLogger('reroll-turn-user');
 
 /**
  * Fetch the persona owner's `User`, or `null` when Discord no longer knows
- * them (the caller refuses the reroll rather than billing someone else).
+ * them (the caller refuses the reroll rather than running it as someone else).
  */
 export async function resolveRerollTurnUser(
   client: Client,

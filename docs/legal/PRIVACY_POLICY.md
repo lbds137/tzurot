@@ -18,7 +18,7 @@ Tzurot is a Discord bot that lets you talk with AI characters. It is operated by
 
 **Your creations.** Personas and characters you author, including their descriptions, avatar images, and voice-reference audio clips you upload for voice cloning. Avatar images are served from a public URL without authentication — Discord requires this for the bot to display them — so do not use an avatar image you would not want publicly reachable.
 
-**API keys (BYOK).** If you connect your own AI-provider API key, it is encrypted at rest with AES-256-GCM (unique IV per encryption, authenticated tags) and used only to call that provider on your behalf. The same encryption applies to any external session credentials you supply for data imports.
+**API keys (BYOK).** If you connect your own AI-provider API key, it is encrypted at rest with AES-256-GCM (unique IV per encryption, authenticated tags) and used only to call that provider on your behalf. The same encryption applies to any external session credentials you supply for data imports. The operator can edit or regenerate a character's reply to you, for example to fix a mistake. This never uses your keys. It runs on the operator's own keys, so the conversation content needed for it is sent to the provider under the operator's account, and the new reply may come from a different model or voice than the original.
 
 **Usage records.** Per-request logs of provider, model, and token counts — kept to prevent infrastructure abuse, including for users on their own keys. Each record also notes which of your characters it was for; AI-generation records additionally note how long the request took and whether it ran on your own API key or on the free tier. No message content is in these records.
 

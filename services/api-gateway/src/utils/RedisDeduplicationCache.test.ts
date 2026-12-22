@@ -556,14 +556,14 @@ describe('RedisDeduplicationCache', () => {
           ...base,
           context: {
             ...base.context,
-            reroll: { rowId: 'row-1', attemptId: 'attempt-1' },
+            reroll: { rowId: 'row-1', attemptId: 'attempt-1', payerUserId: 'operator-999' },
           },
         },
         {
           ...base,
           context: {
             ...base.context,
-            reroll: { rowId: 'row-1', attemptId: 'attempt-2' },
+            reroll: { rowId: 'row-1', attemptId: 'attempt-2', payerUserId: 'operator-999' },
           },
         }
       );

@@ -11,6 +11,7 @@ import { AIProvider } from '@tzurot/common-types/constants/ai';
 import { ApiErrorCategory } from '@tzurot/common-types/constants/error';
 import { getSystemSetting } from '@tzurot/common-types/services/SystemSettingsService';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { payerIdOf } from '@tzurot/common-types/utils/payerId';
 import { getFreeTextFloor } from '../../../../services/freeFloors.js';
 import {
   authCacheKeyId,
@@ -143,7 +144,7 @@ export async function selectHopOneFloorTarget(params: {
     tier,
     excludeModels: [failingModel],
     excludeRoutes,
-    cacheKeyId: authCacheKeyId({ keyProvenance }, opts.apiKey, opts.conversationContext.userId),
+    cacheKeyId: authCacheKeyId({ keyProvenance }, opts.apiKey, payerIdOf(opts.conversationContext)),
     caches,
   }).catch((err: unknown) => {
     // A selection failure is not a veto — log it as itself so it can't hide

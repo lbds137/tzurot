@@ -736,6 +736,53 @@ describe('ImageDescriptionJob', () => {
       expect(result.success).toBe(true);
     });
 
+    it("resolves a reroll's guest mode and vision auth as the payer", async () => {
+      const jobData: ImageDescriptionJobData = {
+        requestId: 'test-req-reroll-payer',
+        jobType: JobType.ImageDescription,
+        attachments: [
+          {
+            url: 'https://example.com/image1.png',
+            name: 'image1.png',
+            contentType: CONTENT_TYPES.IMAGE_PNG,
+            size: 1024,
+          },
+        ],
+        personality: mockPersonality,
+        context: { userId: 'author-111', channelId: 'channel-456', payerUserId: 'operator-999' },
+        responseDestination: { type: 'discord', channelId: 'channel-456' },
+      };
+      const job = {
+        id: 'image-test-req-reroll-payer',
+        data: jobData,
+      } as Job<ImageDescriptionJobData>;
+
+      const mockApiKeyResolver = {
+        tryResolveUserKey: vi.fn().mockResolvedValue(null),
+        resolveApiKey: vi.fn().mockResolvedValue({
+          apiKey: 'system-sentinel-key',
+          source: 'system',
+          provider: 'openrouter',
+          userId: 'operator-999',
+          isGuestMode: true,
+        }),
+      } as unknown as ApiKeyResolver;
+
+      await processImageDescriptionJob(job, mockApiKeyResolver);
+
+      expect(mockApiKeyResolver.resolveApiKey).toHaveBeenCalledWith('operator-999', 'openrouter');
+      expect(mockApiKeyResolver.tryResolveUserKey).toHaveBeenCalledWith(
+        'operator-999',
+        'zai-coding'
+      );
+      expect(mockDescribeImageWithFallback).toHaveBeenCalledWith(
+        expect.objectContaining({ url: 'https://example.com/image1.png' }),
+        mockPersonality,
+        expect.objectContaining({ userId: 'operator-999' }),
+        expect.anything()
+      );
+    });
+
     it('is not a guest when a z.ai key-holder without an OpenRouter key resolves onto the system key', async () => {
       // House definition of guest is "no key in ANY chat-capable provider" (CHAT_CAPABLE_PROVIDERS
       // = OpenRouter + ZaiCoding). A user with a z.ai BYOK key but no OpenRouter key resolves the
