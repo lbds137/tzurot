@@ -15,9 +15,10 @@
  *     this is neither the user's fault nor an infra hiccup: it must never feed
  *     the recipient's auto-disable streak or the retention undeliverable stamp,
  *     and it is tallied in its own bucket rather than either failure bucket.
- *     Release deliveries get one retry from api-gateway's hourly reconcile
- *     within the same window (`reopenBotLevelFailures`, releaseReconcile.ts);
- *     retention notices are not retried.
+ *     Release deliveries get one retry from api-gateway's hourly reconcile, at
+ *     least 12 hours after the failure and inside the 24h window, skipped when
+ *     the user has a row for a newer release (`reopenBotLevelFailures`,
+ *     releaseReconcile.ts); retention notices are not retried.
  *
  * Mirrors typingErrorClassifier's discriminated-union shape.
  */
@@ -39,8 +40,10 @@ const DM_PERMANENT_CODES = new Set<number>([
 ]);
 
 // Discord API error codes meaning "the BOT can't DM (quarantined / limited)."
-// The recipient is reachable; retrying won't help while the bot is flagged, and
-// it must never be charged to the recipient (auto-disable / undeliverable stamp).
+// The recipient is reachable, but an immediate in-batch retry will not help
+// while the bot is flagged; the release reconcile grants release DMs one later
+// retry. It must never be charged to the recipient (auto-disable / undeliverable
+// stamp).
 const DM_BOT_LEVEL_CODES = new Set<number>([
   20026, // Bot quarantined / limited by Discord — createDM is refused bot-wide.
 ]);
