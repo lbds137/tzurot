@@ -281,7 +281,7 @@ describe('SettingsDashboardHandler', () => {
       const editReplyCall = interaction.editReply.mock.calls[0][0];
       const embedJson = editReplyCall.embeds[0].toJSON();
 
-      expect(embedJson.title).toBe('Test Settings');
+      expect(embedJson.title).toBe('TestBot settings');
     });
 
     it('should include the select menu only (no Close — D18)', async () => {
@@ -2039,7 +2039,7 @@ describe('index navigation through the router (landing, Index button, jump selec
       const interaction = await open(FOUR_PAGES);
 
       expect(storedSessionData().view).toBe('index');
-      expect(title(interaction.editReply)).toBe('Test Settings · Index');
+      expect(title(interaction.editReply)).toBe('TestBot settings · Index');
       const components = interaction.editReply.mock.calls[0][0].components;
       expect(components).toHaveLength(1);
       expect(components[0].toJSON().components[0].custom_id).toBe('test-settings::jump::entity-1');
@@ -2049,7 +2049,7 @@ describe('index navigation through the router (landing, Index button, jump selec
       const interaction = await open(THREE_PAGES);
 
       expect(storedSessionData().view).toBe('index');
-      expect(title(interaction.editReply)).toBe('Test Settings · Index');
+      expect(title(interaction.editReply)).toBe('TestBot settings · Index');
       const components = interaction.editReply.mock.calls[0][0].components;
       expect(components).toHaveLength(1);
       expect(components[0].toJSON().components[0].custom_id).toBe('test-settings::jump::entity-1');
@@ -2060,7 +2060,7 @@ describe('index navigation through the router (landing, Index button, jump selec
 
       expect(storedSessionData().view).toBe('overview');
       expect(storedSessionData().page).toBe(0);
-      expect(title(jump.editReply)).toBe('Test Settings · Alpha');
+      expect(title(jump.editReply)).toBe('TestBot settings · Alpha');
       const rows = jump.editReply.mock.calls[0][0].components;
       const labels = rows[1].toJSON().components.map((c: { label?: string }) => c.label);
       expect(labels).toEqual(['Prev', '1/3', 'Next', 'Index']);
