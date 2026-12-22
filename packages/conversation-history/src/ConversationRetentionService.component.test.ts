@@ -18,6 +18,7 @@ import { PrismaClient } from '@tzurot/common-types/services/prisma';
 import type { PGlite } from '@electric-sql/pglite';
 import { PrismaPGlite } from 'pglite-prisma-adapter';
 import { ConversationRetentionService } from './ConversationRetentionService.js';
+import { deletePendingMemoriesForMessages } from './memoryDeletionPropagation.js';
 import { createTestPGlite, loadPGliteSchema, seedUserWithPersona } from '@tzurot/test-utils';
 
 // Suppress logger noise — the service's createLogger comes from common-types
@@ -117,6 +118,7 @@ describe('ConversationRetentionService', () => {
       personaId?: string;
       createdAt?: Date;
       deletedAt?: Date | null;
+      discordMessageId?: string[];
     } = {}
   ): Promise<string[]> {
     const ids: string[] = [];
@@ -126,6 +128,7 @@ describe('ConversationRetentionService', () => {
       personaId = testPersonaId,
       createdAt = new Date(),
       deletedAt = null,
+      discordMessageId = [],
     } = options;
 
     for (let i = 0; i < count; i++) {
@@ -140,6 +143,7 @@ describe('ConversationRetentionService', () => {
           content: `Test message ${i}`,
           createdAt,
           deletedAt,
+          discordMessageId,
         },
       });
       ids.push(id);
@@ -261,6 +265,145 @@ describe('ConversationRetentionService', () => {
       expect(byId.get('00000000-0000-0000-0003-000000000002')).toBe('normal');
       // Propagation is keyed on the deleted turns, not "every memory nearby".
       expect(byId.get('00000000-0000-0000-0003-000000000003')).toBe('normal');
+    });
+
+    it('deletes the pending memories of the purged turns and no others', async () => {
+      const discordId = '900000000000000701';
+      await prisma.pendingMemory.deleteMany();
+      await createTestMessages(1, { discordMessageId: [discordId] });
+      await prisma.pendingMemory.createMany({
+        data: [
+          {
+            id: '00000000-0000-0000-0006-000000000001',
+            personaId: testPersonaId,
+            personalityId: testPersonalityId,
+            text: 'overlapping',
+            metadata: { messageIds: [discordId] },
+          },
+          {
+            id: '00000000-0000-0000-0006-000000000002',
+            personaId: testPersonaId,
+            personalityId: testPersonalityId,
+            text: 'unrelated',
+            metadata: { messageIds: ['900000000000000999'] },
+          },
+        ],
+      });
+
+      await service.clearHistory(testChannelId, testPersonalityId);
+
+      const left = await prisma.pendingMemory.findMany({ select: { text: true }, take: 100 });
+      expect(left.map(row => row.text)).toEqual(['unrelated']);
+    });
+
+    it('still soft-deletes the memory when the pending delete fails', async () => {
+      const discordId = '900000000000000702';
+      const memoryId = '00000000-0000-0000-0007-000000000001';
+      await prisma.pendingMemory.deleteMany();
+      await createTestMessages(1, { discordMessageId: [discordId] });
+      await prisma.memory.create({
+        data: {
+          id: memoryId,
+          personaId: testPersonaId,
+          personalityId: testPersonalityId,
+          content: 'derived from the purged turn',
+          senders: ['tester'],
+          messageIds: [discordId],
+        },
+      });
+      await prisma.pendingMemory.create({
+        data: {
+          id: '00000000-0000-0000-0007-000000000002',
+          personaId: testPersonaId,
+          personalityId: testPersonalityId,
+          text: 'queued',
+          metadata: { messageIds: [discordId] },
+        },
+      });
+      await pglite.exec(`
+        CREATE FUNCTION refuse_pending_delete() RETURNS trigger LANGUAGE plpgsql
+          AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$;
+        CREATE TRIGGER refuse_pending_delete BEFORE DELETE ON pending_memories
+          FOR EACH ROW EXECUTE FUNCTION refuse_pending_delete();
+      `);
+
+      try {
+        await service.clearHistory(testChannelId, testPersonalityId);
+      } finally {
+        await pglite.exec(`
+          DROP TRIGGER refuse_pending_delete ON pending_memories;
+          DROP FUNCTION refuse_pending_delete();
+        `);
+      }
+
+      // The row surviving proves the delete really failed.
+      expect(await prisma.pendingMemory.count()).toBe(1);
+      const memory = await prisma.memory.findUnique({
+        where: { id: memoryId },
+        select: { visibility: true },
+      });
+      expect(memory?.visibility).toBe('deleted');
+    });
+  });
+
+  describe('pending memory scope of a history purge', () => {
+    const sharedDiscordId = '900000000000000703';
+    const otherPersonalityId = '00000000-0000-0000-0008-000000000001';
+    const otherPersonaId = '00000000-0000-0000-0008-000000000002';
+
+    beforeEach(async () => {
+      await prisma.pendingMemory.deleteMany();
+      await prisma.personality.create({
+        data: {
+          id: otherPersonalityId,
+          name: 'OtherPersonality',
+          slug: 'other-personality',
+          ownerId: testUserId,
+          characterInfo: 'A second character',
+          personalityTraits: 'Quiet',
+        },
+      });
+      await prisma.persona.create({
+        data: { id: otherPersonaId, name: 'Other', content: 'Other', ownerId: testUserId },
+      });
+      // One turn that addressed both characters, plus a second persona's row.
+      await createTestMessages(1, { discordMessageId: [sharedDiscordId] });
+      await prisma.pendingMemory.createMany({
+        data: [
+          ['00000000-0000-0000-0008-000000000011', testPersonaId, testPersonalityId, 'a'],
+          ['00000000-0000-0000-0008-000000000012', testPersonaId, otherPersonalityId, 'b'],
+          ['00000000-0000-0000-0008-000000000013', otherPersonaId, testPersonalityId, 'a2'],
+        ].map(([id, personaId, personalityId, text]) => ({
+          id,
+          personaId,
+          personalityId,
+          text,
+          metadata: { messageIds: [sharedDiscordId] },
+        })),
+      });
+    });
+
+    async function waiting(): Promise<string[]> {
+      const rows = await prisma.pendingMemory.findMany({ select: { text: true }, take: 100 });
+      return rows.map(row => row.text).sort();
+    }
+
+    it('keeps the other character waiting and takes every persona when none is given', async () => {
+      await service.clearHistory(testChannelId, testPersonalityId);
+
+      expect(await waiting()).toEqual(['b']);
+    });
+
+    it('keeps the other persona waiting when a persona is given', async () => {
+      await service.clearHistory(testChannelId, testPersonalityId, testPersonaId);
+
+      expect(await waiting()).toEqual(['a2', 'b']);
+    });
+
+    it('takes every character of the message without a scope', async () => {
+      await deletePendingMemoriesForMessages(prisma, [sharedDiscordId]);
+
+      expect(await waiting()).toEqual([]);
     });
   });
 

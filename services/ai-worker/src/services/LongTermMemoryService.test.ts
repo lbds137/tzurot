@@ -21,8 +21,8 @@ const mockPendingMemoryUpdate = vi.fn();
 const mockPrismaClient = {
   pendingMemory: {
     create: mockPendingMemoryCreate,
-    delete: mockPendingMemoryDelete,
-    update: mockPendingMemoryUpdate,
+    deleteMany: mockPendingMemoryDelete,
+    updateMany: mockPendingMemoryUpdate,
   },
 } as unknown as PrismaClient;
 
@@ -112,6 +112,21 @@ describe('LongTermMemoryService', () => {
       expect(mockPendingMemoryCreate).not.toHaveBeenCalled();
     });
 
+    it('hands the pending row id to the memory insert', async () => {
+      await service.storeInteraction({
+        personality: testPersonality,
+        userMessage: 'Hello',
+        aiResponse: 'Hi there!',
+        context: baseContext,
+        personaId: 'persona-1',
+      });
+
+      expect(mockMemoryManager.addMemory).toHaveBeenCalledWith(
+        expect.objectContaining({ text: '{user}: Hello\n{assistant}: Hi there!' }),
+        { pendingMemoryId: 'pending-1' }
+      );
+    });
+
     it('should successfully store interaction to vector database', async () => {
       await service.storeInteraction({
         personality: testPersonality,
@@ -132,14 +147,17 @@ describe('LongTermMemoryService', () => {
       });
 
       // Should store to vector database
-      expect(mockMemoryManager.addMemory).toHaveBeenCalledWith({
-        text: '{user}: Hello\n{assistant}: Hi there!',
-        metadata: expect.objectContaining({
-          personaId: 'persona-1',
-          personalityId: 'personality-1',
-          summaryType: 'conversation',
-        }),
-      });
+      expect(mockMemoryManager.addMemory).toHaveBeenCalledWith(
+        {
+          text: '{user}: Hello\n{assistant}: Hi there!',
+          metadata: expect.objectContaining({
+            personaId: 'persona-1',
+            personalityId: 'personality-1',
+            summaryType: 'conversation',
+          }),
+        },
+        { pendingMemoryId: 'pending-1' }
+      );
 
       // Should delete pending memory on success
       expect(mockPendingMemoryDelete).toHaveBeenCalledWith({
@@ -474,7 +492,8 @@ describe('LongTermMemoryService', () => {
       expect(mockMemoryManager.addMemory).toHaveBeenCalledWith(
         expect.objectContaining({
           metadata: expect.objectContaining({ messageIds: ['810000000000000042'] }),
-        })
+        }),
+        { pendingMemoryId: 'pending-1' }
       );
     });
 
@@ -490,7 +509,8 @@ describe('LongTermMemoryService', () => {
       expect(mockMemoryManager.addMemory).toHaveBeenCalledWith(
         expect.objectContaining({
           metadata: expect.objectContaining({ messageIds: [] }),
-        })
+        }),
+        { pendingMemoryId: 'pending-1' }
       );
     });
   });
@@ -558,12 +578,15 @@ describe('LongTermMemoryService', () => {
         thinkingContent: 'Internal reasoning trace',
       });
 
-      expect(mockMemoryManager.addMemory).toHaveBeenCalledWith({
-        text: '{user}: User message\n{assistant}: AI response',
-        metadata: expect.objectContaining({
-          thinkingContent: 'Internal reasoning trace',
-        }),
-      });
+      expect(mockMemoryManager.addMemory).toHaveBeenCalledWith(
+        {
+          text: '{user}: User message\n{assistant}: AI response',
+          metadata: expect.objectContaining({
+            thinkingContent: 'Internal reasoning trace',
+          }),
+        },
+        { pendingMemoryId: 'pending-1' }
+      );
     });
 
     it('omits thinkingContent when empty or whitespace-only', async () => {

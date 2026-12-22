@@ -94,13 +94,13 @@ export class LongTermMemoryService {
       logger.debug({ pendingMemoryId }, 'Created pending_memory');
 
       // Try to store to vector database
-      memoryIds = await this.memoryManager.addMemory({
-        text: interactionText,
-        metadata: memoryMetadata,
-      });
+      memoryIds = await this.memoryManager.addMemory(
+        { text: interactionText, metadata: memoryMetadata },
+        { pendingMemoryId }
+      );
 
       // Success! Delete the pending_memory
-      await prisma.pendingMemory.delete({
+      await prisma.pendingMemory.deleteMany({
         where: { id: pendingMemoryId },
       });
       logger.info(
@@ -147,7 +147,7 @@ async function recordPendingFailure(
   error: unknown
 ): Promise<void> {
   try {
-    await prisma.pendingMemory.update({
+    await prisma.pendingMemory.updateMany({
       where: { id: pendingMemoryId },
       data: {
         attempts: { increment: 1 },

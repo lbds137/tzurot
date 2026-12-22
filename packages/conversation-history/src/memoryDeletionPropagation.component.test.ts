@@ -12,8 +12,9 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import type { PGlite } from '@electric-sql/pglite';
 import { PrismaPGlite } from 'pglite-prisma-adapter';
 import { createTestPGlite, loadPGliteSchema, seedUserWithPersona } from '@tzurot/test-utils';
-import { PrismaClient } from '@tzurot/common-types/services/prisma';
+import { PrismaClient, type Prisma } from '@tzurot/common-types/services/prisma';
 import {
+  deletePendingMemoriesForMessages,
   propagateDeletionToFacts,
   propagateDeletionToMemories,
 } from './memoryDeletionPropagation.js';
@@ -194,6 +195,43 @@ describe('propagateDeletionToFacts (component)', () => {
     });
     expect(memory?.visibility).toBe('deleted');
     expect((await factState(FACT))?.visibility).toBe('deleted');
+  });
+
+  it('deletes only the pending rows whose message id array holds a purged id', async () => {
+    const id = '999888777666555444';
+    const rows: [string, Prisma.InputJsonValue][] = [
+      ['overlapping', { messageIds: ['1', id] }],
+      ['unrelated', { messageIds: ['1'] }],
+      ['array metadata', [id]],
+      ['string metadata', id],
+      ['number metadata', 7],
+      ['absent key', {}],
+      // `?|` alone would also match an object key and a scalar string.
+      ['object value', { messageIds: { [id]: true } }],
+      ['scalar value', { messageIds: id }],
+    ];
+    await prisma.pendingMemory.deleteMany();
+    for (const [index, [text, metadata]] of rows.entries()) {
+      await prisma.pendingMemory.create({
+        data: {
+          id: `20000000-0000-0000-0000-00000000000${index}`,
+          personaId: testPersonaId,
+          personalityId: testPersonalityId,
+          text,
+          metadata,
+        },
+      });
+    }
+
+    await deletePendingMemoriesForMessages(prisma, [id]);
+
+    const left = await prisma.pendingMemory.findMany({ select: { text: true }, take: 100 });
+    expect(left.map(row => row.text).sort()).toEqual(
+      rows
+        .map(([text]) => text)
+        .filter(text => text !== 'overlapping')
+        .sort()
+    );
   });
 
   it('self-heals: retires facts leaked by deletions that predate the cascade', async () => {

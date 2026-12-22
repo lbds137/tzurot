@@ -199,6 +199,38 @@ describe('ConversationSyncService Integration Test', () => {
       });
       expect(memories.map(m => m.visibility)).toEqual(['deleted', 'normal', 'normal']);
     });
+
+    // A sync-found deletion can be a proxy bot reposting the turn, so the
+    // queued memory must survive it.
+    it('leaves a pending memory of the deleted turn in place', async () => {
+      const pendingId = '00000000-0000-0000-0000-00000000b001';
+      await prisma.pendingMemory.create({
+        data: {
+          id: pendingId,
+          personaId: testPersonaId,
+          personalityId: testPersonalityId,
+          text: 'queued',
+          metadata: { messageIds: ['discord-prop-pending'] },
+        },
+      });
+      await historyService.addMessage({
+        channelId: testChannelId,
+        personalityId: testPersonalityId,
+        personaId: testPersonaId,
+        role: MessageRole.User,
+        content: 'Turn with a memory still queued',
+        guildId: testGuildId,
+        discordMessageId: 'discord-prop-pending',
+      });
+      const history = await fetchHistory(prisma, { channelId: testChannelId, cap: 10 });
+      const row = history.find(m => m.content === 'Turn with a memory still queued');
+      if (row === undefined) throw new Error('seed row missing');
+
+      expect(await syncService.softDeleteMessages([row.id])).toBe(1);
+
+      expect(await prisma.pendingMemory.count({ where: { id: pendingId } })).toBe(1);
+      await prisma.pendingMemory.delete({ where: { id: pendingId } });
+    });
   });
 
   describe('softDeleteMessages', () => {

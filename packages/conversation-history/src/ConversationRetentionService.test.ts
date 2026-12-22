@@ -24,12 +24,18 @@ vi.mock('@tzurot/common-types/utils/logger', async importOriginal => {
 // Hoisted spies on the propagation seam: the batch-commit boundary that
 // decides WHICH discord ids (if any) reach memory deletion is otherwise
 // invisible to a test that only checks the returned delete count.
-const { mockPropagateDeletionToMemories, mockPropagateDeletionToFacts } = vi.hoisted(() => ({
+const {
+  mockPropagateDeletionToMemories,
+  mockDeletePendingMemoriesForMessages,
+  mockPropagateDeletionToFacts,
+} = vi.hoisted(() => ({
   mockPropagateDeletionToMemories: vi.fn(async () => undefined),
+  mockDeletePendingMemoriesForMessages: vi.fn(async () => undefined),
   mockPropagateDeletionToFacts: vi.fn(async () => undefined),
 }));
 vi.mock('./memoryDeletionPropagation.js', () => ({
   propagateDeletionToMemories: mockPropagateDeletionToMemories,
+  deletePendingMemoriesForMessages: mockDeletePendingMemoriesForMessages,
   propagateDeletionToFacts: mockPropagateDeletionToFacts,
 }));
 // Helper to create a mock Prisma client with transaction support
@@ -283,6 +289,22 @@ describe('ConversationRetentionService', () => {
       await service.clearHistory('channel-123', 'personality-456');
 
       expect(mockPropagateDeletionToMemories).toHaveBeenCalledWith(expect.anything(), ['d1', 'd2']);
+    });
+
+    it('deletes the pending memories of the batch before the memory update', async () => {
+      mockPrismaClient.conversationHistory.findMany.mockResolvedValue([
+        { id: 'm1', discordMessageId: ['d1'] },
+      ]);
+      mockPrismaClient.conversationHistory.deleteMany.mockResolvedValue({ count: 1 });
+
+      await service.clearHistory('channel-123', 'personality-456');
+
+      expect(mockDeletePendingMemoriesForMessages).toHaveBeenCalledWith(mockPrismaClient, ['d1'], {
+        personalityId: 'personality-456',
+      });
+      expect(mockDeletePendingMemoriesForMessages.mock.invocationCallOrder[0]).toBeLessThan(
+        mockPropagateDeletionToMemories.mock.invocationCallOrder[0]
+      );
     });
 
     it('a batch carrying no discord ids propagates nothing', async () => {

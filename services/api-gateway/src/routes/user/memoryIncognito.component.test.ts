@@ -11,6 +11,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
 import type { PGlite } from '@electric-sql/pglite';
 import { PrismaPGlite } from 'pglite-prisma-adapter';
@@ -497,5 +498,36 @@ describe('handleIncognitoForget (component, PGLite)', () => {
       select: { visibility: true },
     });
     expect(fact?.visibility).toBe('normal');
+  });
+
+  it('deletes memories still waiting for a retry, inside the window and scope only', async () => {
+    const recent = new Date(Date.now() - 5 * 60_000);
+    const old = new Date(Date.now() - 2 * 60 * 60_000);
+    await prisma.pendingMemory.deleteMany();
+    await prisma.pendingMemory.createMany({
+      data: [
+        { text: 'in window', personaId: PERSONA, personalityId: PERSONALITY_A, createdAt: recent },
+        { text: 'too old', personaId: PERSONA, personalityId: PERSONALITY_A, createdAt: old },
+        {
+          text: 'other user',
+          personaId: OTHER_PERSONA,
+          personalityId: PERSONALITY_A,
+          createdAt: recent,
+        },
+        {
+          text: 'other character',
+          personaId: PERSONA,
+          personalityId: PERSONALITY_B,
+          createdAt: recent,
+        },
+      ].map(row => ({ ...row, id: randomUUID(), metadata: {} })),
+    });
+
+    const { req, res } = reqRes({ personalityId: PERSONALITY_A, timeframe: '15m' });
+    await handleIncognitoForget({ prisma })(req as unknown as Request, res, vi.fn());
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    const left = await prisma.pendingMemory.findMany({ select: { text: true }, take: 100 });
+    expect(left.map(row => row.text).sort()).toEqual(['other character', 'other user', 'too old']);
   });
 });

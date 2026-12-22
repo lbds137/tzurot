@@ -58,6 +58,7 @@ interface ForgetWindowResult {
   memoryPersonalityIds: string[];
   historyMarkedCount: number;
   digestsCleared: number;
+  pendingDeleted: number;
 }
 
 /**
@@ -84,6 +85,16 @@ async function executeForgetWindow(
   };
 
   return prisma.$transaction(async tx => {
+    // Memories still waiting for a storage retry. Must precede the memory update:
+    // the retry inserts only while its pending row exists.
+    const pending = await tx.pendingMemory.deleteMany({
+      where: {
+        personaId: { in: personaIds },
+        createdAt: { gte: cutoff },
+        ...(personalityId !== 'all' ? { personalityId } : {}),
+      },
+    });
+
     const deletedRows = await tx.memory.updateManyAndReturn({
       where: whereClause,
       data: { visibility: 'deleted', updatedAt: now },
@@ -107,6 +118,7 @@ async function executeForgetWindow(
         memoryPersonalityIds: [] as string[],
         historyMarkedCount: 0,
         digestsCleared: 0,
+        pendingDeleted: pending.count,
       };
     }
 
@@ -122,6 +134,7 @@ async function executeForgetWindow(
       memoryPersonalityIds: memoryPIds,
       historyMarkedCount: historyResult.markedCount,
       digestsCleared: digestResult.count,
+      pendingDeleted: pending.count,
     };
   });
 }
@@ -168,7 +181,7 @@ async function handleForget(
   const now = new Date();
   const cutoff = new Date(now.getTime() - TIMEFRAME_MS[timeframe]);
 
-  const { deletedCount, memoryPersonalityIds, historyMarkedCount, digestsCleared } =
+  const { deletedCount, memoryPersonalityIds, historyMarkedCount, digestsCleared, pendingDeleted } =
     await executeForgetWindow(prisma, { personaIds, personalityId, cutoff, now });
 
   if (deletedCount > 0) {
@@ -197,6 +210,7 @@ async function handleForget(
       deletedCount,
       historyMarkedCount,
       digestsCleared,
+      pendingDeleted,
       cutoff: cutoff.toISOString(),
     },
     'Retroactive forget executed'

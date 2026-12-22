@@ -10,6 +10,10 @@ import type { Response } from 'express';
 import type { Redis } from 'ioredis';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import type { RouteDeps } from '../routeDeps.js';
+const { mockWarn } = vi.hoisted(() => ({ mockWarn: vi.fn() }));
+vi.mock('@tzurot/common-types/utils/logger', () => ({
+  createLogger: () => ({ info: vi.fn(), warn: mockWarn, error: vi.fn(), debug: vi.fn() }),
+}));
 vi.mock('./memoryHelpers.js', () => ({
   parseTimeframeFilter: vi.fn(),
   getOwnedPersonaIds: vi.fn(),
@@ -161,6 +165,7 @@ describe('executeBatchDelete', () => {
     vi.mocked(parseTimeframeFilter).mockReturnValue({ filter: null });
 
     const prisma = {
+      pendingMemory: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
       memory: {
         count: vi.fn().mockResolvedValue(0),
         updateMany: vi.fn(),
@@ -184,5 +189,55 @@ describe('executeBatchDelete', () => {
     );
     expect(prisma.memory.updateMany).not.toHaveBeenCalled();
     expect(mockPropagateDeletionToFacts).not.toHaveBeenCalled();
+  });
+
+  async function runBatchDelete(prisma: unknown): Promise<void> {
+    const { parseTimeframeFilter } = await import('./memoryHelpers.js');
+    vi.mocked(parseTimeframeFilter).mockReturnValue({ filter: null });
+    await executeBatchDelete({
+      prisma: prisma as PrismaClient,
+      res: createMockRes(),
+      discordUserId: 'discord-123',
+      personalityId: 'p1',
+      personalityName: 'Test',
+      personaIds: ['persona-abc'],
+      timeframe: undefined,
+    });
+  }
+
+  it('deletes the pending rows before the memory update', async () => {
+    const deleteMany = vi.fn().mockResolvedValue({ count: 1 });
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+
+    await runBatchDelete({
+      pendingMemory: { deleteMany },
+      memory: { count: vi.fn().mockResolvedValue(1), updateMany },
+    });
+
+    expect(deleteMany).toHaveBeenCalled();
+    expect(updateMany).toHaveBeenCalled();
+    expect(deleteMany.mock.invocationCallOrder[0]).toBeLessThan(
+      updateMany.mock.invocationCallOrder[0]
+    );
+  });
+
+  it('logs the pending count when no stored memory matched', async () => {
+    mockWarn.mockClear();
+
+    await runBatchDelete({
+      pendingMemory: { deleteMany: vi.fn().mockResolvedValue({ count: 2 }) },
+      memory: { count: vi.fn().mockResolvedValue(0), updateMany: vi.fn() },
+    });
+
+    expect(mockWarn).toHaveBeenCalledWith(
+      {
+        discordUserId: 'discord-123',
+        personalityId: 'p1',
+        personaCount: 1,
+        timeframe: 'all',
+        pendingDeleted: 2,
+      },
+      '[Memory] Batch delete removed pending memories only'
+    );
   });
 });

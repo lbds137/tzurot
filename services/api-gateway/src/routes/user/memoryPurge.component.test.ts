@@ -10,6 +10,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
 import type { Redis } from 'ioredis';
 import type { PGlite } from '@electric-sql/pglite';
@@ -30,6 +31,7 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
 });
 
 import { handleIssuePurgeToken, handlePurge } from './memoryBatch.js';
+import { executeBatchDelete } from './memoryBatchHelpers.js';
 import { handleGetStats } from './memory.js';
 
 const USER_A = '7c3e1a77-0000-4000-8000-00000000a001';
@@ -208,5 +210,71 @@ describe('handlePurge persona scoping (component, PGLite)', () => {
     expect(await visibility(MEM_P1)).toBe('deleted');
     expect(await visibility(MEM_P2)).toBe('deleted');
     expect(await visibility(MEM_P3)).toBe('normal');
+  });
+
+  describe('memories still waiting for a retry, with nothing stored', () => {
+    const HOUR_MS = 60 * 60_000;
+
+    beforeEach(async () => {
+      await prisma.$executeRaw`DELETE FROM memories`;
+      await prisma.pendingMemory.deleteMany();
+    });
+
+    async function seedPending(text: string, personaId: string, ageMs = 0): Promise<void> {
+      await prisma.pendingMemory.create({
+        data: {
+          id: randomUUID(),
+          text,
+          personaId,
+          personalityId: PERSONALITY,
+          metadata: {},
+          createdAt: new Date(Date.now() - ageMs),
+        },
+      });
+    }
+
+    const remaining = async (): Promise<string[]> =>
+      (await prisma.pendingMemory.findMany({ select: { text: true }, take: 100 }))
+        .map(row => row.text)
+        .sort();
+
+    const batchDelete = async (timeframe: string | undefined): Promise<void> => {
+      await executeBatchDelete({
+        prisma,
+        res: makeRes().res,
+        discordUserId: DISCORD_A,
+        personalityId: PERSONALITY,
+        personalityName: 'Alpha',
+        personaIds: [P1, P2],
+        timeframe,
+      });
+    };
+
+    it('purge deletes them', async () => {
+      await seedPending('mine', P1);
+      await seedPending('theirs', P3);
+
+      await issueAndPurge();
+
+      expect(await remaining()).toEqual(['theirs']);
+    });
+
+    it('batch delete deletes them', async () => {
+      await seedPending('mine', P1);
+      await seedPending('theirs', P3);
+
+      await batchDelete(undefined);
+
+      expect(await remaining()).toEqual(['theirs']);
+    });
+
+    it('batch delete with a timeframe keeps the ones older than the window', async () => {
+      await seedPending('recent', P1);
+      await seedPending('old', P1, 2 * HOUR_MS);
+
+      await batchDelete('1h');
+
+      expect(await remaining()).toEqual(['old']);
+    });
   });
 });

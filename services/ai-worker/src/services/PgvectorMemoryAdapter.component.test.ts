@@ -11,6 +11,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@tzurot/common-types/services/prisma';
 import type { PGlite } from '@electric-sql/pglite';
 import { PrismaPGlite } from 'pglite-prisma-adapter';
@@ -548,6 +549,110 @@ describe('PgvectorMemoryAdapter Component Test', () => {
       expect(Number(after.retrieval_count)).toBe(1);
       expect(after.last_retrieved_at).not.toBeNull();
       expect(after.updated_at.getTime()).toBe(before.updated_at.getTime());
+    });
+  });
+
+  describe('addMemory guarded by a pending row', () => {
+    const metadata = (): MemoryMetadata => ({
+      personaId: testPersonaId,
+      personalityId: testPersonalityId,
+      createdAt: Date.now(),
+      canonScope: 'personal',
+    });
+    const shortText = '{user}: Remember this.\n{assistant}: Noted.';
+    const longText = 'The ship sailed onward through storm and calm. '.repeat(1600);
+
+    const seedPendingRow = async (): Promise<string> => {
+      const id = randomUUID();
+      await prisma.pendingMemory.create({
+        data: {
+          id,
+          personaId: testPersonaId,
+          personalityId: testPersonalityId,
+          text: shortText,
+          metadata: {},
+        },
+      });
+      return id;
+    };
+    const storedCount = (): Promise<number> => prisma.memory.count();
+
+    it('stores nothing when the pending row is gone', async () => {
+      await adapter.addMemory(
+        { text: shortText, metadata: metadata() },
+        { pendingMemoryId: randomUUID() }
+      );
+
+      expect(await storedCount()).toBe(0);
+    });
+
+    it('stores no chunk when the pending row is gone', async () => {
+      const ids = await adapter.addMemory(
+        { text: longText, metadata: metadata() },
+        { pendingMemoryId: randomUUID() }
+      );
+
+      expect(ids.length).toBeGreaterThan(1);
+      expect(await storedCount()).toBe(0);
+    });
+
+    it('stores while the pending row exists, single and chunked', async () => {
+      const pendingMemoryId = await seedPendingRow();
+
+      await adapter.addMemory({ text: shortText, metadata: metadata() }, { pendingMemoryId });
+      expect(await storedCount()).toBe(1);
+
+      const chunkIds = await adapter.addMemory(
+        { text: longText, metadata: metadata() },
+        { pendingMemoryId }
+      );
+      expect(chunkIds.length).toBeGreaterThan(1);
+      expect(await storedCount()).toBe(1 + chunkIds.length);
+    });
+
+    it('stores without a pending id', async () => {
+      await adapter.addMemory({ text: shortText, metadata: metadata() });
+
+      expect(await storedCount()).toBe(1);
+    });
+
+    it('round-trips the nullable columns as null', async () => {
+      const [id] = await adapter.addMemory({ text: shortText, metadata: metadata() });
+
+      const row = await prisma.memory.findUniqueOrThrow({ where: { id } });
+      expect(row).toMatchObject({
+        sessionId: null,
+        summaryType: null,
+        channelId: null,
+        guildId: null,
+        legacyShapesUserId: null,
+        chunkGroupId: null,
+        chunkIndex: null,
+        totalChunks: null,
+        thinkingContent: null,
+      });
+    });
+
+    it('round-trips the nullable columns with values', async () => {
+      const values = {
+        sessionId: 'session-1',
+        summaryType: 'conversation',
+        channelId: '222222222222222222',
+        guildId: '333333333333333333',
+        legacyShapesUserId: randomUUID(),
+        chunkGroupId: randomUUID(),
+        chunkIndex: 1,
+        totalChunks: 3,
+        thinkingContent: 'A reasoning trace',
+      };
+
+      const [id] = await adapter.addMemory(
+        { text: shortText, metadata: { ...metadata(), ...values } },
+        { pendingMemoryId: await seedPendingRow() }
+      );
+
+      const row = await prisma.memory.findUniqueOrThrow({ where: { id } });
+      expect(row).toMatchObject(values);
     });
   });
 

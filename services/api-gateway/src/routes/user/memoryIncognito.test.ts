@@ -45,6 +45,9 @@ vi.mock('@tzurot/conversation-history', () => ({
 // Transaction client passed into `$transaction` callbacks intentionally omits
 // `personality`, pinning that `personality.findMany` runs outside the tx.
 const mockTx = {
+  pendingMemory: {
+    deleteMany: vi.fn(),
+  },
   memory: {
     updateManyAndReturn: vi.fn(),
   },
@@ -65,6 +68,7 @@ const mockPrisma = {
     findUnique: vi.fn(),
     findMany: vi.fn(),
   },
+  pendingMemory: mockTx.pendingMemory,
   memory: mockTx.memory,
   personaPersonalityDigest: mockTx.personaPersonalityDigest,
   $transaction: vi.fn(),
@@ -150,6 +154,7 @@ describe('/user/memory/incognito routes', () => {
     });
     mockPrisma.personality.findMany.mockResolvedValue([]);
     mockPrisma.memory.updateManyAndReturn.mockResolvedValue([]);
+    mockPrisma.pendingMemory.deleteMany.mockResolvedValue({ count: 0 });
     mockPrisma.personaPersonalityDigest.deleteMany.mockResolvedValue({ count: 0 });
     mockPrisma.$transaction.mockImplementation(
       async (callback: (tx: typeof mockTx) => Promise<unknown>) => callback(mockTx)
@@ -476,6 +481,22 @@ describe('/user/memory/incognito routes', () => {
         expect.objectContaining({
           error: 'VALIDATION_ERROR',
         })
+      );
+    });
+
+    it('deletes the pending rows before the memory update', async () => {
+      const handler = handleIncognitoForget(modeDeps());
+      const { req, res } = createMockReqRes({
+        personalityId: TEST_PERSONALITY_ID,
+        timeframe: '15m',
+      });
+
+      await handler(req, res, vi.fn());
+
+      expect(mockPrisma.pendingMemory.deleteMany).toHaveBeenCalled();
+      expect(mockPrisma.memory.updateManyAndReturn).toHaveBeenCalled();
+      expect(mockPrisma.pendingMemory.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(
+        mockPrisma.memory.updateManyAndReturn.mock.invocationCallOrder[0]
       );
     });
 
