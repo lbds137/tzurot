@@ -37,11 +37,22 @@ export function sameReplyText(a: string, b: string): boolean {
   return stripped !== '' && stripped === stripWhitespace(b);
 }
 
-/** Whether two reply texts start the same, ignoring whitespace: one may have a longer or edited tail. */
+/**
+ * Whether two reply texts start the same, ignoring whitespace: one may have a
+ * longer or edited tail. When either has fewer than `REPLY_START_LENGTH`
+ * non-whitespace characters, only the same non-empty text counts.
+ */
 export function resemblesReply(a: string, b: string): boolean {
   const [left, right] = [stripWhitespace(a), stripWhitespace(b)];
-  const length = Math.min(REPLY_START_LENGTH, left.length, right.length);
-  return length > 0 && left.slice(0, length) === right.slice(0, length);
+  if (left.length < REPLY_START_LENGTH || right.length < REPLY_START_LENGTH) {
+    return left !== '' && left === right;
+  }
+  return left.slice(0, REPLY_START_LENGTH) === right.slice(0, REPLY_START_LENGTH);
+}
+
+/** A shorter reply is too little text to be told from another exchange by its start. */
+export function hasProvableStart(reply: string): boolean {
+  return stripWhitespace(reply).length >= REPLY_START_LENGTH;
 }
 
 /** The `messageIds` a pending row's metadata carries (empty when absent or malformed). */

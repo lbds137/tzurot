@@ -113,6 +113,7 @@ describe('planRerollMemoryRemoval', () => {
           where: {
             personaId: ROW.personaId,
             personalityId: ROW.personalityId,
+            channelId: ROW.channelId,
             visibility: 'normal',
             type: 'memory',
             isSummarized: false,

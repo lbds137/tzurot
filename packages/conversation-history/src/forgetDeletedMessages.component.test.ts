@@ -34,6 +34,9 @@ const OTHER_PERSONA = uuid(7);
 const CHANNEL = '123456789012345678';
 const GUILD = '987654321098765432';
 const GROUP = uuid(900);
+const OTHER_CHANNEL = '223456789012345678';
+/** A reply with enough text for its start to tell it from another exchange. */
+const LONG_REPLY = 'a long reply '.repeat(10).trim();
 
 const snowflakeAt = (at: Date) => ((BigInt(at.getTime()) - 1420070400000n) << 22n).toString();
 const asMemory = (reply: string) => `{user}: hi\n{assistant}: ${reply}`;
@@ -174,6 +177,7 @@ describe('forgetting a deleted reply (component)', () => {
       personalityId?: string;
       isLocked?: boolean;
       chunkGroupId?: string;
+      channelId?: string;
     } = {}
   ): Promise<string> {
     const id = uuid(nextId++);
@@ -184,6 +188,7 @@ describe('forgetting a deleted reply (component)', () => {
         personalityId: PERSONALITY,
         content,
         senders: [],
+        channelId: CHANNEL,
         ...opts,
         messageIds: opts.messageIds ?? [],
       },
@@ -191,7 +196,11 @@ describe('forgetting a deleted reply (component)', () => {
     return id;
   }
 
-  async function pending(text: string, messageIds?: string[]): Promise<string> {
+  async function pending(
+    text: string,
+    messageIds?: string[],
+    channelId = CHANNEL
+  ): Promise<string> {
     const id = uuid(nextId++);
     await prisma.pendingMemory.create({
       data: {
@@ -199,7 +208,7 @@ describe('forgetting a deleted reply (component)', () => {
         personaId: PERSONA,
         personalityId: PERSONALITY,
         text,
-        metadata: messageIds === undefined ? {} : { messageIds },
+        metadata: messageIds === undefined ? { channelId } : { channelId, messageIds },
       },
     });
     return id;
@@ -252,15 +261,21 @@ describe('forgetting a deleted reply (component)', () => {
 
   describe('a triggered reply', () => {
     it.each([
-      ['an exact match', (reply: string) => [asMemory(reply)], undefined],
+      ['an exact match', (reply: string) => [asMemory(reply)], undefined, undefined],
       [
         'a lone match missing the reply’s tail',
         (reply: string) => [asMemory(reply.slice(0, -2))],
         undefined,
+        LONG_REPLY,
       ],
-      ['a whole chunk group', (reply: string) => [asMemory(reply), 'second half'], GROUP],
-    ])('forgets %s and leaves the neighbour and the user row', async (_, contents, group) => {
-      const first = await exchange(0);
+      [
+        'a whole chunk group',
+        (reply: string) => [asMemory(reply), 'second half'],
+        GROUP,
+        LONG_REPLY,
+      ],
+    ])('forgets %s and leaves the neighbour and the user row', async (_, contents, group, text) => {
+      const first = await exchange(0, { replyText: text });
       const second = await exchange(120);
       const forgotten: string[] = [];
       for (const content of contents(first.replyText)) {
@@ -323,7 +338,7 @@ describe('forgetting a deleted reply (component)', () => {
     });
 
     it('keeps a whole chunk group when one chunk is pinned', async () => {
-      const first = await exchange(0);
+      const first = await exchange(0, { replyText: LONG_REPLY });
       const opts = { messageIds: [first.triggerId], chunkGroupId: GROUP };
       const open = await memory(asMemory(first.replyText), opts);
       const pinned = await memory('second half', { ...opts, isLocked: true });
@@ -333,6 +348,68 @@ describe('forgetting a deleted reply (component)', () => {
       expect(await visibility(open)).toBe('normal');
       expect(await visibility(pinned)).toBe('normal');
       expect(summaries()[0]).toMatchObject({ pinnedKept: 1 });
+    });
+
+    it('keeps a short lone memory whose text only starts like the reply', async () => {
+      const first = await exchange(0);
+      const other = await memory(asMemory(`${first.replyText}, and another exchange`), {
+        messageIds: [first.triggerId],
+      });
+
+      expect((await syncSeeing([first.triggerId])).deleted).toBe(1);
+
+      expect(await visibility(other)).toBe('normal');
+    });
+
+    it('leaves every chunk of a pinned group when its user message goes too', async () => {
+      const first = await exchange(10, { replyText: LONG_REPLY });
+      const second = await exchange(120);
+      const opts = { messageIds: [first.triggerId], chunkGroupId: GROUP };
+      const open = await memory(asMemory(first.replyText), opts);
+      const pinned = await memory('second half', { ...opts, isLocked: true });
+      // Not the reply's text, so only the deleted user message reaches it.
+      const byMessage = await memory(asMemory('another wording'), {
+        messageIds: [first.triggerId],
+      });
+      // Its user message stays, so only the reply's plan reaches it.
+      const planned = await memory(asMemory(second.replyText), {
+        messageIds: [second.triggerId],
+      });
+      known.set(idAt(5), { content: 'unstored message', createdAt: at(5) });
+
+      expect((await syncSeeing([idAt(5), second.triggerId])).deleted).toBe(3);
+
+      expect(await visibility(open)).toBe('normal');
+      expect(await visibility(pinned)).toBe('normal');
+      expect(await visibility(byMessage)).toBe('deleted');
+      expect(await visibility(planned)).toBe('deleted');
+    });
+
+    it('keeps a planned chunk group whole when a pin lands before the write', async () => {
+      const first = await exchange(0, { replyText: LONG_REPLY });
+      const opts = { messageIds: [first.triggerId], chunkGroupId: GROUP };
+      const open = await memory(asMemory(first.replyText), opts);
+      const later = await memory('second half', opts);
+      const racing = new Proxy(prisma, {
+        get(target, property) {
+          if (property !== '$transaction') {
+            return Reflect.get(target, property, target) as unknown;
+          }
+          return async (
+            work: (tx: unknown) => Promise<unknown>,
+            options?: { maxWait?: number; timeout?: number }
+          ) => {
+            await target.memory.update({ where: { id: later }, data: { isLocked: true } });
+            return target.$transaction(work, options);
+          };
+        },
+      });
+
+      await syncSeeing([first.triggerId], undefined, new ConversationSyncService(racing));
+
+      expect(await visibility(open)).toBe('normal');
+      expect(await visibility(later)).toBe('normal');
+      expect(summaries()[0]).toMatchObject({ chunkGroupIds: [GROUP], memoriesForgotten: 0 });
     });
 
     it('keeps everything when the match is ambiguous', async () => {
@@ -505,6 +582,52 @@ describe('forgetting a deleted reply (component)', () => {
       expect(await visibility(own)).toBe('deleted');
     });
 
+    it('keeps the same text stored for another channel', async () => {
+      await weighIn(200, 'a weigh-in');
+      const other = await memory(asMemory('a weigh-in'), { channelId: OTHER_CHANNEL });
+      const queued = await pending(asMemory('a weigh-in'), undefined, OTHER_CHANNEL);
+
+      expect((await syncSeeing([openerId])).deleted).toBe(1);
+
+      expect(await visibility(other)).toBe('normal');
+      expect(await pendingIds()).toEqual([queued]);
+    });
+
+    it('takes its own channel’s rows beside another channel’s twins', async () => {
+      await weighIn(200, 'a weigh-in');
+      const other = await memory(asMemory('a weigh-in'), { channelId: OTHER_CHANNEL });
+      const queued = await pending(asMemory('a weigh-in'), undefined, OTHER_CHANNEL);
+      const own = await memory(asMemory('a weigh-in'));
+      await pending(asMemory('a weigh-in'));
+
+      await syncSeeing([openerId]);
+
+      expect(await visibility(own)).toBe('deleted');
+      expect(await visibility(other)).toBe('normal');
+      expect(await pendingIds()).toEqual([queued]);
+    });
+
+    it.each([
+      ['a backslash', 'see a\\b', 'see ab'],
+      ['percent and underscore signs', '100% sure_thing', '100 percent sure-thing'],
+    ])('finds a reply holding %s, past lookalikes', async (_, reply, lookalike) => {
+      await weighIn(200, reply);
+      // A full page of rows that only reading the reply as LIKE syntax would match.
+      const lookalikes = [
+        await memory(asMemory(lookalike)),
+        await memory(asMemory(lookalike)),
+        await memory(asMemory(lookalike)),
+      ];
+      const own = await memory(asMemory(reply));
+
+      await syncSeeing([openerId]);
+
+      expect(await visibility(own)).toBe('deleted');
+      for (const id of lookalikes) {
+        expect(await visibility(id)).toBe('normal');
+      }
+    });
+
     it('keeps two twins', async () => {
       await weighIn(200, 'a weigh-in');
       const a = await memory(asMemory('a weigh-in'));
@@ -563,9 +686,12 @@ describe('forgetting a deleted reply (component)', () => {
           if (property !== '$transaction') {
             return Reflect.get(target, property, target) as unknown;
           }
-          return async (work: (tx: unknown) => Promise<unknown>) => {
+          return async (
+            work: (tx: unknown) => Promise<unknown>,
+            options?: { maxWait?: number; timeout?: number }
+          ) => {
             stored = await memory(asMemory(first.replyText), { messageIds: [first.triggerId] });
-            return target.$transaction(work);
+            return target.$transaction(work, options);
           };
         },
       });

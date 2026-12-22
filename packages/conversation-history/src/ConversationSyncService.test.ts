@@ -48,6 +48,7 @@ const createMockPrismaClient = () => {
       updateMany: vi.fn(),
     },
     memory: {
+      findMany: vi.fn().mockResolvedValue([]),
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
       count: vi.fn().mockResolvedValue(0),
     },
@@ -112,6 +113,7 @@ describe('ConversationSyncService', () => {
           messageIds: { hasSome: ['discord-msg-1', 'discord-msg-2', 'discord-msg-3'] },
           visibility: 'normal',
           isLocked: false,
+          AND: [{ OR: [{ chunkGroupId: null }, { chunkGroupId: { notIn: [] } }] }],
         },
         data: { visibility: 'deleted' },
       });

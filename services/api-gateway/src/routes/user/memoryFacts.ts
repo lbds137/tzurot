@@ -27,6 +27,7 @@ import {
 } from '@tzurot/common-types/schemas/api/fact';
 import { generateMemoryFactUuid } from '@tzurot/common-types/utils/deterministicUuid';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { escapeLikeWildcards } from '@tzurot/common-types/utils/likeEscape';
 import { userRoutes } from '@tzurot/clients';
 import type { RouteDeps } from '../routeDeps.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
@@ -197,13 +198,6 @@ function clampLimit(raw: string | undefined): number {
     return DEFAULT_LIST_LIMIT;
   }
   return Math.min(parsed, MAX_LIST_LIMIT);
-}
-
-/**
- * Escape LIKE / ILIKE wildcards (`\`, `%`, `_`) so a user query matches those characters literally.
- */
-function escapeLikeWildcards(value: string): string {
-  return value.replace(/[\\%_]/g, '\\$&');
 }
 
 /** GET /user/fact/:id — single fact for the detail view. */

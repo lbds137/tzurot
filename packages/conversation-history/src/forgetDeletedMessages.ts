@@ -7,6 +7,7 @@
 
 import { MessageRole } from '@tzurot/common-types/constants/message';
 import { SYNC_LIMITS } from '@tzurot/common-types/constants/timing';
+import { mainPoolTransactionOptions } from '@tzurot/common-types/services/poolConfig';
 import { type Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { planDeletedReplyMemories, type DeletedReplyMemoryPlan } from './deletedReplyMemories.js';
@@ -82,6 +83,24 @@ async function markAll(prisma: PrismaClient, rows: DeletedRow[]): Promise<void> 
   }
 }
 
+/** Pinned chunks read per page while looking for the groups a pin protects. */
+const PINNED_ROWS_TAKE = 50;
+
+/**
+ * What a reply whose pending row was just deleted kept. What the first plan left
+ * as ambiguous is still left; and a reread that finds nothing is no miss, since
+ * the reply's pending row was found.
+ */
+function keptAfterReplan(
+  first: DeletedReplyMemoryPlan['kept'],
+  replanned: DeletedReplyMemoryPlan['kept']
+): DeletedReplyMemoryPlan['kept'] {
+  if (first === 'ambiguous') {
+    return first;
+  }
+  return replanned === 'unmatched' ? 'none' : replanned;
+}
+
 /**
  * Delete the planned pending rows, then read again what each of those replies
  * owns: a retry may have stored its memory since the plan was read. A reply with
@@ -97,13 +116,56 @@ async function deletePendingsAndReplan(
   }
   const final: DeletedReplyMemoryPlan[] = [];
   for (const { row, memory } of replies) {
-    final.push(
-      memory.pendingIds.length === 0
-        ? memory
-        : { ...(await planDeletedReplyMemories(tx, row)), pendingIds: memory.pendingIds }
-    );
+    if (memory.pendingIds.length === 0) {
+      final.push(memory);
+      continue;
+    }
+    const replanned = await planDeletedReplyMemories(tx, row);
+    final.push({
+      ...replanned,
+      pendingIds: memory.pendingIds,
+      kept: keptAfterReplan(memory.kept, replanned.kept),
+    });
   }
   return final;
+}
+
+/**
+ * The chunk groups with a pinned chunk among those the two memory writes could
+ * reach: the planned groups and the groups of the deleted messages.
+ */
+async function pinnedChunkGroups(
+  tx: Prisma.TransactionClient,
+  chunkGroupIds: string[],
+  discordIds: string[]
+): Promise<string[]> {
+  if (chunkGroupIds.length === 0 && discordIds.length === 0) {
+    return [];
+  }
+  const found = new Set<string>();
+  let pageSize: number;
+  // Each full page adds at least one new group, and the next read excludes those
+  // found, so none is lost on a full page.
+  do {
+    const rows = await tx.memory.findMany({
+      where: {
+        visibility: 'normal',
+        isLocked: true,
+        chunkGroupId: { not: null, notIn: [...found] },
+        OR: [{ chunkGroupId: { in: chunkGroupIds } }, { messageIds: { hasSome: discordIds } }],
+      },
+      select: { chunkGroupId: true },
+      orderBy: { id: 'asc' },
+      take: PINNED_ROWS_TAKE,
+    });
+    for (const { chunkGroupId } of rows) {
+      if (chunkGroupId !== null) {
+        found.add(chunkGroupId);
+      }
+    }
+    pageSize = rows.length;
+  } while (pageSize === PINNED_ROWS_TAKE);
+  return [...found];
 }
 
 /** Soft-delete the planned memories and those of the deleted messages. Returns how many changed. */
@@ -114,13 +176,20 @@ async function deleteMemories(
 ): Promise<number> {
   const memoryIds = replies.flatMap(reply => reply.memoryIds);
   const chunkGroupIds = replies.flatMap(reply => reply.chunkGroupIds);
-  // A pin may land after the plan was read, so both memory writes re-assert it.
+  // A pin may land after the plan was read, so both memory writes re-assert it:
+  // on the row itself, and on every chunk of a group holding a pinned one.
   const unpinned = { visibility: 'normal', isLocked: false };
+  const pinned = await pinnedChunkGroups(tx, chunkGroupIds, discordIds);
+  // The null arm is needed because SQL `NOT IN` is never true for NULL.
+  const keepPinnedGroups = { OR: [{ chunkGroupId: null }, { chunkGroupId: { notIn: pinned } }] };
   let changed = 0;
   if (memoryIds.length > 0 || chunkGroupIds.length > 0) {
     const { count } = await tx.memory.updateMany({
       where: {
-        OR: [{ id: { in: memoryIds } }, { chunkGroupId: { in: chunkGroupIds } }],
+        AND: [
+          { OR: [{ id: { in: memoryIds } }, { chunkGroupId: { in: chunkGroupIds } }] },
+          keepPinnedGroups,
+        ],
         ...unpinned,
       },
       data: { visibility: 'deleted' },
@@ -129,7 +198,7 @@ async function deleteMemories(
   }
   if (discordIds.length > 0) {
     const { count } = await tx.memory.updateMany({
-      where: { messageIds: { hasSome: discordIds }, ...unpinned },
+      where: { messageIds: { hasSome: discordIds }, AND: [keepPinnedGroups], ...unpinned },
       data: { visibility: 'deleted' },
     });
     changed += count;
@@ -140,8 +209,9 @@ async function deleteMemories(
 interface CommittedDeletion {
   /** History rows soft-deleted. */
   deleted: number;
-  memoriesChanged: boolean;
-  /** What each judged reply took with it, as committed. */
+  /** Memory rows the two writes changed. */
+  memoriesForgotten: number;
+  /** What each judged reply took with it, as planned in the transaction. */
   replies: DeletedReplyMemoryPlan[];
 }
 
@@ -153,13 +223,13 @@ async function commitDeletion(
 ): Promise<CommittedDeletion> {
   return prisma.$transaction(async tx => {
     const replies = await deletePendingsAndReplan(tx, plan.replies);
-    const memoriesChanged = (await deleteMemories(tx, replies, discordIds)) > 0;
+    const memoriesForgotten = await deleteMemories(tx, replies, discordIds);
     const { count } = await tx.conversationHistory.updateMany({
       where: { id: { in: plan.rows.map(row => row.id) }, deletedAt: null },
       data: { deletedAt: new Date() },
     });
-    return { deleted: count, memoriesChanged, replies };
-  });
+    return { deleted: count, memoriesForgotten, replies };
+  }, mainPoolTransactionOptions());
 }
 
 /** Everything after the commit: the deletion stands, so nothing here may throw. */
@@ -215,8 +285,8 @@ export async function forgetDeletedMessages(
   const plan = await planDeletion(prisma, found, straddlingIds);
   const discordIds = plan.rows.flatMap(row => row.discordMessageId).filter(id => id.length > 0);
   await markAll(prisma, plan.rows);
-  const { deleted, memoriesChanged, replies } = await commitDeletion(prisma, plan, discordIds);
-  await followUpDeletion(prisma, plan, discordIds, memoriesChanged);
+  const { deleted, memoriesForgotten, replies } = await commitDeletion(prisma, plan, discordIds);
+  await followUpDeletion(prisma, plan, discordIds, memoriesForgotten > 0);
 
   if (plan.overflow > 0) {
     logger.warn(
@@ -224,6 +294,8 @@ export async function forgetDeletedMessages(
       'More deleted replies than one pass forgets; the rest stay live for the next sync'
     );
   }
+  // `repliesForgotten` and the three id lists are what was PLANNED: a pin landing
+  // after the plan leaves a row, and `memoriesForgotten` is what the writes changed.
   logger.info(
     {
       count: deleted,
@@ -232,7 +304,9 @@ export async function forgetDeletedMessages(
       ).length,
       pinnedKept: replies.filter(r => r.kept === 'pinned').length,
       ambiguousKept: replies.filter(r => r.kept === 'ambiguous').length,
+      unmatchedKept: replies.filter(r => r.kept === 'unmatched').length,
       unobservedKept: plan.unobservedKept,
+      memoriesForgotten,
       memoryIds: replies.flatMap(r => r.memoryIds),
       chunkGroupIds: replies.flatMap(r => r.chunkGroupIds),
       pendingIds: replies.flatMap(r => r.pendingIds),
