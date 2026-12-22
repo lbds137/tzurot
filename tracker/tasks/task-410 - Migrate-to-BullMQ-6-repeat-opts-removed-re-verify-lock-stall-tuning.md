@@ -3,12 +3,12 @@ id: TASK-410
 title: Migrate to BullMQ 6 (repeat opts removed; re-verify lock/stall tuning)
 status: To Do
 assignee: []
-created_date: '2026-08-03 17:36'
-updated_date: '2026-08-03 17:37'
+created_date: '2026-08-03T17:36:00Z'
+updated_date: '2026-12-22T13:31:24Z'
 labels:
-  - 'area:jobs'
-  - 'size:M'
-  - 'state:ready'
+  - area:jobs
+  - size:M
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 410000
@@ -24,3 +24,9 @@ Security alert 216 (2026-12-21, moderate): cron-parser up to 5.10.0 can exhaust 
 
 Acceptance: bullmq 6 + ioredis 6 in the lockfile, all repeatable jobs registered via schedulers, #1647 invariant tests re-grounded, all four ignores (2 config + 2 server-side) removed.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-22: also the only fix for GHSA-r9w7-75q6-r884 (cron-parser <= 5.10.0, medium, DoS from an oversized cron string). bullmq 5.81.6 pins cron-parser 4.9.0 and calls parseExpression (dist/cjs/classes/job-scheduler.js, repeat.js), so a pnpm override to 5.x is not safe without testing; bullmq 6.9.0 depends on cron-parser 5.10.7. Not carried in 3.0.0: our cron patterns are constants in services/ai-worker/src/jobs/scheduledJobSchedule.ts, not user input.
+<!-- SECTION:NOTES:END -->
