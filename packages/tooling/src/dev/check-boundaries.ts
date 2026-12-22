@@ -82,6 +82,10 @@ export const BOT_CLIENT_BANNED_COMMON_TYPES_PRISMA_SYMBOLS = [
   // Same module, same reason: the operator dry run's one-pair loader. Its only
   // caller is the ai-worker dry-run script.
   'loadDigestPairForDryRun',
+  // services/storedTurnModeSql — SQL and Prisma filters over conversation_history.
+  // bot-client runs no queries; its reader is utils/storedTurnMode.
+  'leavesTraceSql',
+  'LEAVES_TRACE_WHERE',
 ] as const;
 
 // The specifier arm spans ANY @tzurot/common-types subpath: the package's
