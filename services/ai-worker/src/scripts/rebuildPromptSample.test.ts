@@ -2,13 +2,15 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 
 import { createMockPersonality } from '../test/mocks/fixtures/personality.js';
-import type {
-  HistoryDbRow,
-  OwnerContext,
-  PersonaDbRow,
-  RebuildQueryDeps,
+import {
+  fetchTriggerForSampleTurnFromDb,
+  type HistoryDbRow,
+  type OwnerContext,
+  type PersonaDbRow,
+  type RebuildQueryDeps,
 } from '../services/eval/promptRebuildQueries.js';
 import {
   executeRebuildScript,
@@ -587,5 +589,145 @@ describe('executeRebuildScript', () => {
     const consoleOut = formatRebuildConsoleSummary(summary).join('\n');
     expect(consoleOut).toContain('skippedNoTrigger=1');
     expect(consoleOut).toContain('droppedNonOwnerWindows=1');
+  });
+});
+
+describe('executeRebuildScript trace gate', () => {
+  let workDir: string;
+
+  beforeEach(() => {
+    workDir = mkdtempSync(join(tmpdir(), 'rebuild-prompt-trace-'));
+  });
+
+  afterEach(() => {
+    rmSync(workDir, { recursive: true, force: true });
+  });
+
+  const TRACED_MODE = { usesPast: true, leavesTrace: true, knowsYou: true };
+  const NO_TRACE_MODE = { turnMode: { ...TRACED_MODE, leavesTrace: false } };
+
+  /** Three prior rows; the middle one carries `metadata`. */
+  function priorWindow(metadata: unknown): HistoryDbRow[] {
+    return [
+      makeHistoryRow({ id: 'prior-a', message_metadata: null }),
+      makeHistoryRow({ id: 'prior-b', role: 'assistant', message_metadata: metadata }),
+      makeHistoryRow({ id: 'prior-c', message_metadata: { turnMode: TRACED_MODE } }),
+    ];
+  }
+
+  async function run(deps: RebuildQueryDeps, mode: 'sample' | 'history') {
+    const outPath = join(workDir, 'out.json');
+    const argv = ['--owner', OWNER_DISCORD_ID, '--out', outPath, '--skip-embeddings'];
+    if (mode === 'sample') {
+      const samplePath = join(workDir, 'sample.json');
+      const sample: SampleFileShape = {
+        savedAt: '2026-07-16T11:00:00.000Z',
+        env: 'dev',
+        days: 7,
+        turns: [
+          {
+            id: 'turn-1',
+            requestId: 'req-1',
+            createdAt: '2026-07-16T10:00:00.000Z',
+            personalityId: 'resp-1',
+            channelId: 'chan-1',
+            guildId: 'guild-1',
+            model: 'glm-5.3',
+            provider: 'zai-coding',
+            durationMs: 500,
+            data: {},
+          },
+        ],
+      };
+      writeFileSync(samplePath, JSON.stringify(sample));
+      argv.push('--from-sample', samplePath);
+    }
+    const summary = await executeRebuildScript(
+      parseRebuildScriptArgs(argv),
+      deps,
+      undefined,
+      FIXED_NOW
+    );
+    const written = JSON.parse(readFileSync(outPath, 'utf-8')) as SampleFileShape;
+    return { summary, written };
+  }
+
+  function markedTriggerDeps(): RebuildQueryDeps {
+    const marked = makeHistoryRow({ message_metadata: { incognito: true } });
+    return makeDeps({
+      fetchHistoryCandidates: vi.fn().mockResolvedValue([marked]),
+      fetchTriggerForSampleTurn: vi.fn().mockResolvedValue(marked),
+    });
+  }
+
+  it.each(['sample', 'history'] as const)(
+    'drops a %s turn whose trigger leaves no trace, counted apart from non-owner drops',
+    async mode => {
+      const deps = markedTriggerDeps();
+      const { summary, written } = await run(deps, mode);
+
+      expect(written.turns).toHaveLength(0);
+      expect(summary.droppedNoTraceCount).toBe(1);
+      expect(summary.droppedNonOwnerCount).toBe(0);
+      expect(summary.skippedNoTriggerCount).toBe(0);
+      expect(deps.fetchPriorWindow).not.toHaveBeenCalled();
+      const consoleOut = formatRebuildConsoleSummary(summary).join('\n');
+      expect(consoleOut).toContain('droppedNoTrace=1');
+      expect(consoleOut).toContain('droppedNonOwnerWindows=0');
+    }
+  );
+
+  it.each(['sample', 'history'] as const)(
+    'drops a %s turn with a no-trace row deep inside its window',
+    async mode => {
+      const deps = makeDeps({
+        fetchPriorWindow: vi.fn().mockResolvedValue(priorWindow(NO_TRACE_MODE)),
+      });
+      const { summary, written } = await run(deps, mode);
+
+      expect(written.turns).toHaveLength(0);
+      expect(summary.droppedNoTraceCount).toBe(1);
+      expect(summary.droppedNonOwnerCount).toBe(0);
+    }
+  );
+
+  it.each(['sample', 'history'] as const)(
+    'keeps a %s turn whose rows are unmarked or do leave a trace',
+    async mode => {
+      const trigger = makeHistoryRow({ message_metadata: { turnMode: TRACED_MODE } });
+      const deps = makeDeps({
+        fetchHistoryCandidates: vi.fn().mockResolvedValue([trigger]),
+        fetchTriggerForSampleTurn: vi.fn().mockResolvedValue(trigger),
+        fetchPriorWindow: vi.fn().mockResolvedValue(priorWindow({ turnMode: TRACED_MODE })),
+      });
+      const { summary, written } = await run(deps, mode);
+
+      expect(written.turns).toHaveLength(1);
+      expect(summary.droppedNoTraceCount).toBe(0);
+      expect(formatRebuildConsoleSummary(summary).join('\n')).not.toContain('droppedNoTrace');
+    }
+  );
+
+  it('does not fall back to an earlier trigger when the matching one leaves no trace', async () => {
+    const newest = makeHistoryRow({ id: 'newest', message_metadata: { incognito: true } });
+    const earlier = makeHistoryRow({ id: 'earlier' });
+    // A stand-in database for the LIMIT 1 lookup: it honours a trace filter if
+    // the query carries one.
+    const prisma = {
+      $queryRaw: (_strings: unknown, ...values: unknown[]) => {
+        const filtered = values.some(
+          value => (value as { sql?: string } | null)?.sql?.includes("->>'incognito'") === true
+        );
+        return Promise.resolve(filtered ? [earlier] : [newest]);
+      },
+    } as unknown as PrismaClient;
+    const deps = makeDeps({
+      fetchTriggerForSampleTurn: params => fetchTriggerForSampleTurnFromDb(prisma, params),
+    });
+
+    const { summary, written } = await run(deps, 'sample');
+
+    expect(written.turns).toHaveLength(0);
+    expect(summary.droppedNoTraceCount).toBe(1);
   });
 });

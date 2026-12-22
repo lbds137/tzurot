@@ -9,6 +9,8 @@
 
 import { Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { getSystemSetting } from '@tzurot/common-types/services/SystemSettingsService';
+import { leavesTraceSql } from '@tzurot/common-types/services/storedTurnModeSql';
+import { resolveStoredTurnMode } from '@tzurot/common-types/utils/storedTurnMode';
 import { LocalEmbeddingService } from '@tzurot/embeddings';
 import { PersonalityService } from '@tzurot/identity';
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
@@ -109,6 +111,14 @@ export function hasNonOwnerUserRow(
   return rows.some(
     row => row.role.toLowerCase() === 'user' && !ownerPersonaIds.has(row.persona_id)
   );
+}
+
+/**
+ * Trace gate: returns true when ANY row's stored turn mode says it leaves no
+ * trace. Unmarked rows (null mode) do not count.
+ */
+export function hasNoTraceRow(rows: readonly Pick<HistoryDbRow, 'message_metadata'>[]): boolean {
+  return rows.some(row => resolveStoredTurnMode(row.message_metadata)?.leavesTrace === false);
 }
 
 export function toStructuredHistoryEntry(row: HistoryDbRow): StructuredHistoryEntry {
@@ -230,6 +240,7 @@ async function fetchHistoryCandidatesFromDb(
       AND ch.deleted_at IS NULL
       AND ch.persona_id IN (${joinUuidList(params.ownerPersonaIds)})
       AND ch.created_at >= now() - make_interval(days => ${params.days})
+      AND ${leavesTraceSql('ch.message_metadata')}
       ${slugFilter}
       AND EXISTS (
         SELECT 1 FROM conversation_history reply
@@ -258,6 +269,8 @@ export async function fetchTriggerForSampleTurnFromDb(
     params.personalityId !== undefined
       ? Prisma.sql`AND ch.personality_id = ${params.personalityId}::uuid`
       : Prisma.empty;
+  // No trace filter here on purpose: with LIMIT 1 it would hand back an earlier
+  // turn as the trigger. The caller checks the returned row instead.
   const rows = await prisma.$queryRaw<HistoryDbRow[]>`
     ${HISTORY_SELECT}
     WHERE ch.channel_id = ${params.channelId}

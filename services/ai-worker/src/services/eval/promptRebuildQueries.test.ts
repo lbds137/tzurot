@@ -1,9 +1,12 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
+import { leavesTraceSql } from '@tzurot/common-types/services/storedTurnModeSql';
 
 import {
   SAMPLE_TRIGGER_LOOKBACK_SECONDS,
+  createPrismaRebuildQueryDeps,
   fetchTriggerForSampleTurnFromDb,
+  hasNoTraceRow,
   hasNonOwnerUserRow,
   toParticipantInfoMap,
   toStructuredHistoryEntry,
@@ -213,5 +216,77 @@ describe('fetchTriggerForSampleTurnFromDb', () => {
     });
     expect(empty).toBeNull();
     expect(queryRaw).not.toHaveBeenCalled();
+  });
+});
+
+const TRACED_MODE = { usesPast: true, leavesTrace: true, knowsYou: true };
+
+describe('hasNoTraceRow', () => {
+  const unmarked = { message_metadata: null };
+  const traced = { message_metadata: { turnMode: TRACED_MODE } };
+
+  it.each([
+    ['incognito: true', { incognito: true }],
+    ['turnMode.leavesTrace: false', { turnMode: { ...TRACED_MODE, leavesTrace: false } }],
+    ['a malformed turnMode', { turnMode: { leavesTrace: true } }],
+  ])('returns true for %s between two kept rows', (_label, metadata) => {
+    expect(hasNoTraceRow([unmarked, { message_metadata: metadata }, traced])).toBe(true);
+  });
+
+  it('returns false for unmarked rows and rows that do leave a trace', () => {
+    expect(hasNoTraceRow([unmarked, traced, { message_metadata: { source: 'discord' } }])).toBe(
+      false
+    );
+  });
+});
+
+describe('trace filter placement in the rebuild queries', () => {
+  function captureSql(queryRaw: ReturnType<typeof vi.fn>): string {
+    expect(queryRaw).toHaveBeenCalledTimes(1);
+    const [strings, ...values] = queryRaw.mock.calls[0] as [readonly string[], ...unknown[]];
+    return flattenTaggedSql(strings, values).sql;
+  }
+
+  async function makeQueryDeps() {
+    const queryRaw = vi.fn().mockResolvedValue([]);
+    const prisma = { $queryRaw: queryRaw } as unknown as PrismaClient;
+    return { queryRaw, deps: await createPrismaRebuildQueryDeps(prisma, true) };
+  }
+
+  const fragment = leavesTraceSql('ch.message_metadata').sql;
+  const fragmentToken = "->>'incognito'";
+
+  it('filters no-trace turns out of the history candidate pool', async () => {
+    const { queryRaw, deps } = await makeQueryDeps();
+
+    await deps.fetchHistoryCandidates({
+      ownerPersonaIds: new Set(['owner-p1']),
+      days: 7,
+      limit: 5,
+    });
+
+    expect(captureSql(queryRaw)).toContain(`AND ${fragment}`);
+  });
+
+  it('leaves the sample trigger and prior window queries unfiltered', async () => {
+    // The token really is part of the fragment, so its absence means something.
+    expect(fragment).toContain(fragmentToken);
+
+    const trigger = await makeQueryDeps();
+    await trigger.deps.fetchTriggerForSampleTurn({
+      channelId: 'chan-1',
+      createdAt: new Date('2026-07-16T10:00:00.000Z'),
+      ownerPersonaIds: new Set(['owner-p1']),
+    });
+    expect(captureSql(trigger.queryRaw)).not.toContain(fragmentToken);
+
+    const window = await makeQueryDeps();
+    await window.deps.fetchPriorWindow({
+      channelId: 'chan-1',
+      beforeCreatedAt: new Date('2026-07-16T10:00:00.000Z'),
+      beforeId: 'row-1',
+      limit: 5,
+    });
+    expect(captureSql(window.queryRaw)).not.toContain(fragmentToken);
   });
 });

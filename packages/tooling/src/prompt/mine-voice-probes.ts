@@ -15,6 +15,10 @@
  * persona's turn is dropped outright — other users' messages must never reach
  * probes, offline generations, or the LLM judge.
  *
+ * TRACE SCOPE: a turn whose stored mode leaves no trace is not minable. The
+ * anchor query filters such replies out, and any probe whose window holds such
+ * a row is dropped whole.
+ *
  * Output is LOCAL-ONLY (gitignored `reports/voice-consistency/`) — raw
  * conversation content. What gets committed is THIS miner (deterministic:
  * same DB state → same sample), never the probes.
@@ -23,6 +27,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
+import { leavesTraceSql } from '@tzurot/common-types/services/storedTurnModeSql';
+import { resolveStoredTurnMode } from '@tzurot/common-types/utils/storedTurnMode';
 import type { Environment } from '../utils/env-runner.js';
 import { pickEvenlySpaced } from '../memory/sampling.js';
 import {
@@ -45,7 +51,7 @@ const DEFAULT_DEPTHS = [5, 10, 15, 20, 25, 30];
 const DEFAULT_PERSONALITY_COUNT = 4;
 const DEFAULT_OUT_DIR = 'reports/voice-consistency';
 /** Candidates fetched per depth stratum — window-validation drops (wrong trigger
- * role, short history, non-owner turns) backfill from these. */
+ * role, short history, non-owner turns, no-trace rows) backfill from these. */
 const STRATUM_OVER_SAMPLE = 6;
 
 export interface MineVoiceProbesOptions {
@@ -210,6 +216,7 @@ async function fetchAnchorCandidates(
       AND deleted_at IS NULL
       AND created_at < ${cutoff}
       AND persona_id IN (${Prisma.join([...ownerPersonaIds])})
+      AND ${leavesTraceSql('message_metadata')}
     ORDER BY created_at ASC, id ASC
   `;
   return rows
@@ -258,12 +265,18 @@ function toHistoryEntry(row: WindowRow): VoiceProbeHistoryEntry {
   };
 }
 
+/** True when the row's stored turn mode says it leaves no trace; an unmarked
+ * row (null mode) is not one. */
+function leavesNoTrace(metadata: unknown): boolean {
+  return resolveStoredTurnMode(metadata)?.leavesTrace === false;
+}
+
 /**
  * Validate one anchor candidate into a probe: the window must be full (depth+1
  * rows), the immediately-preceding row must be the triggering USER turn, and —
  * the privacy gate — every row's persona must belong to the owner. Assistant
  * rows carry the persona being replied to, so the ownership check covers both
- * roles uniformly.
+ * roles uniformly. A window holding any no-trace row is rejected whole.
  */
 async function tryBuildProbe(
   prisma: PrismaClient,
@@ -280,6 +293,9 @@ async function tryBuildProbe(
     return null;
   }
   if (windowRows.some(row => !ownerPersonaIds.has(row.persona_id))) {
+    return null;
+  }
+  if (windowRows.some(row => leavesNoTrace(row.message_metadata))) {
     return null;
   }
   const anchorRows = await prisma.$queryRaw<AnchorRow[]>`
