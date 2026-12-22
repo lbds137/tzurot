@@ -163,6 +163,7 @@ describe('Character Overrides Dashboard', () => {
         deferred: true,
         replied: false,
         editReply: mockEditReply,
+        client: { user: { username: 'TestBot' } },
       },
       user: { id: 'user-456', username: 'testuser' },
       editReply: mockEditReply,
@@ -286,7 +287,7 @@ describe('Character Overrides Dashboard', () => {
       const maxMessagesField = embedJson.fields?.find(
         (f: { name: string }) => f.name === '💬 Max Messages'
       );
-      expect(maxMessagesField?.value).toContain('Set here');
+      expect(maxMessagesField?.value).toContain('You chose this for this character.');
     });
 
     it('should handle character not found', async () => {
