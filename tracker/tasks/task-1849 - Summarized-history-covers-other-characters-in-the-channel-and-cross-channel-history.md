@@ -3,11 +3,10 @@ id: TASK-1849
 title: >-
   Summarized history covers other characters in the channel and cross-channel
   history
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-22T03:27:01Z'
-updated_date: '2026-12-22T12:30:46Z'
+updated_date: '2026-12-22T20:24:21Z'
 labels:
   - area:ai-worker
   - size:M
@@ -49,4 +48,6 @@ RULED 2026-12-21 (Lila directly, AskUserQuestion): "Summaries only (Recommended)
 RULED 2026-12-21 (Lila, asked directly): lilith-tzel-shani has user-only on prod without the digest; fix is "Add her to the digest (Recommended)". Lila adds the slug to Recent Days Digest Personalities in the prod bot admin settings; not yet confirmed done. The user-only key is still removed by this task.
 
 2026-12-22: goes before TASK-1763 slice 4 (engineering call: both rewrite archivePromotion.ts promoteOne and MEM-ARCH-033/036; this one deletes the crossChannelRenderMode write). Verified: ConfigOverridesSchema is .strip(), so stored crossChannelRenderMode keys are inert once retired; the row cleanup becomes a later optional migration and does not ride this release. Prod and dev counts: no stored sameChannelRenderMode user-only anywhere; cross-channel user-only on 18 personality rows and 2 user rows in each. Lilith digest edit is confirmed in prod (18 entries).
+
+Merged 2026-12-22 as PR 3026 (commits 5b77756b1 and 3717dc6dc on develop). Not live in prod until 3.1.0. Go-live re-check and the trace look are in the 3.1.0 deploy notes in backlog/now.md; stored-value cleanup is TASK-1866.
 <!-- SECTION:NOTES:END -->
