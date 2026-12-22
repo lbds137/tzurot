@@ -7,6 +7,8 @@
  * from. A footer word added here reaches both the builder and the strip
  * patterns at once; a word the builder renders but the patterns do not know
  * would silently leave footer text in the history fed back to the model.
+ * {@link FOOTER_READ_ONLY_MODE_TAGS} is the one table the patterns read and
+ * the builder does not.
  *
  * This module imports nothing from `discord.ts`, so `discord.ts` can import it
  * without a cycle.
@@ -60,6 +62,26 @@ export const FOOTER_MODE_TAG_ORDER: readonly FooterModeTag[] = [
   'late',
   'autoReply',
 ];
+
+/**
+ * Mode tags that are read but not yet written: the strip patterns in
+ * `discord.ts` and `footerHasModeTag` recognise them, and the builder cannot
+ * render them (pinned by the read-only tag case in `footerLines.test.ts`).
+ * Each service carries its own copy of this vocabulary, so an entry moves to
+ * {@link FOOTER_MODE_TAGS} only once every service reads it.
+ */
+export const FOOTER_READ_ONLY_MODE_TAGS = {
+  /** The stranger privacy mode. */
+  stranger: { word: 'stranger', emoji: '🫥' },
+  /** The off-record privacy mode. */
+  offRecord: { word: 'off-record', emoji: '🤫' },
+} as const;
+
+/** One read-only mode tag key. */
+export type FooterReadOnlyModeTag = keyof typeof FOOTER_READ_ONLY_MODE_TAGS;
+
+/** Any mode tag a footer reader recognises. */
+export type FooterReadableModeTag = FooterModeTag | FooterReadOnlyModeTag;
 
 /** Route tags — always words, in every style. */
 export const FOOTER_ROUTE_TAGS = {
