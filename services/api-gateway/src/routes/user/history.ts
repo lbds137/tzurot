@@ -18,7 +18,6 @@ import {
   UndoHistorySchema,
   HardDeleteHistorySchema,
 } from '@tzurot/common-types/schemas/api/history';
-import { RECENT_DAYS_DIGEST_STATUS } from '@tzurot/common-types/constants/recentDaysDigest';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { generateUserPersonaHistoryConfigUuid } from '@tzurot/common-types/utils/deterministicUuid';
 import { idPrefix } from '@tzurot/common-types/utils/logContentPreview';
@@ -26,6 +25,7 @@ import { createLogger } from '@tzurot/common-types/utils/logger';
 import {
   ConversationHistoryService,
   ConversationRetentionService,
+  markDigestsPending,
 } from '@tzurot/conversation-history';
 import { userRoutes } from '@tzurot/clients';
 import { asyncHandler } from '../../utils/asyncHandler.js';
@@ -50,32 +50,6 @@ interface HistoryHandlerDeps {
 }
 
 type RouteHandler = (req: Request, res: Response) => Promise<void>;
-
-/**
- * Null the digest text and re-queue it for regeneration. Used twice around a
- * purge: once BEFORE the delete, to invalidate any generation already in
- * flight against rows about to be purged, and once AFTER the delete resolves,
- * to invalidate a sweep tick that selected the pair between the pre-delete
- * stamp and the last committed batch — `clearHistory` commits per batch, not
- * atomically end to end, so such a tick's `requestedAt` guard would otherwise
- * pass and let it write a digest built from rows that no longer exist. The
- * two writes race harmlessly: whichever tick's write lands, the later stamp's
- * `requestedAt` bump invalidates it under the store's `requested_at IS NOT
- * DISTINCT FROM` guard.
- */
-function markDigestsPendingForPurge(
-  prisma: PrismaClient,
-  where: { personalityId: string } | { personaId: string; personalityId: string }
-): Promise<{ count: number }> {
-  return prisma.personaPersonalityDigest.updateMany({
-    where,
-    data: {
-      digestText: null,
-      digestStatus: RECENT_DAYS_DIGEST_STATUS.PENDING,
-      requestedAt: new Date(),
-    },
-  });
-}
 
 /**
  * Handle POST /api/user/history/clear
@@ -407,7 +381,7 @@ function createHardDeleteHandler(deps: HistoryHandlerDeps): RouteHandler {
     // sweep tick selects the pair between this stamp and the last committed
     // batch.
     const digestWhere = scope === 'everyone' ? { personalityId } : { personaId, personalityId };
-    await markDigestsPendingForPurge(prisma, digestWhere);
+    await markDigestsPending(prisma, digestWhere);
 
     // A channel-wide purge omits the persona filter entirely —
     // `clearHistory` adds `personaId` to the where-clause only when one is
@@ -421,7 +395,7 @@ function createHardDeleteHandler(deps: HistoryHandlerDeps): RouteHandler {
     // pre-delete stamp but before the last committed batch, and whose success
     // write would otherwise pass the store's `requested_at` guard against the
     // stale pre-delete value.
-    await markDigestsPendingForPurge(prisma, digestWhere);
+    await markDigestsPending(prisma, digestWhere);
 
     // Purge is channel-scoped, but UserPersonaHistoryConfig is keyed by
     // (userId, personalityId, personaId) with no channel dimension — writing

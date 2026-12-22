@@ -33,15 +33,21 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
   };
 });
 
-vi.mock('@tzurot/conversation-history', () => ({
-  ConversationHistoryService: class {
-    getHistoryStats = mockGetHistoryStats;
-  },
-  // Retention service lives in this package too (moved from the gateway).
-  ConversationRetentionService: class {
-    clearHistory = mockClearHistory;
-  },
-}));
+vi.mock('@tzurot/conversation-history', async () => {
+  const actual = await vi.importActual<typeof import('@tzurot/conversation-history')>(
+    '@tzurot/conversation-history'
+  );
+  return {
+    ConversationHistoryService: class {
+      getHistoryStats = mockGetHistoryStats;
+    },
+    // Retention service lives in this package too (moved from the gateway).
+    ConversationRetentionService: class {
+      clearHistory = mockClearHistory;
+    },
+    markDigestsPending: actual.markDigestsPending,
+  };
+});
 
 vi.mock('@tzurot/identity', () => {
   class MockPersonaResolver {

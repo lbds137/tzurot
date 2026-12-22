@@ -50,3 +50,10 @@ export { ConversationSyncService } from './ConversationSyncService.js';
 export { propagateDeletionToFacts } from './memoryDeletionPropagation.js';
 export { findUsableAssistantSummariesByTriggerIds } from './assistantSummaryLookup.js';
 export { findImmediateTriggerRow, triggerMemoryExists } from './legacyIncognitoEvidence.js';
+export {
+  storedReply,
+  pendingMessageIds,
+  UNTRIGGERED_MEMORY_WINDOW_MS,
+} from './replyMemoryMatch.js';
+export { findUntriggeredMemoryCandidates } from './untriggeredMemoryCandidates.js';
+export { markDigestsPending } from './digestPending.js';
