@@ -146,12 +146,7 @@ export function pairTurns(turns: ConversationTurn[]): ImportPair[] {
  */
 function roundTrips(userText: string, assistantText: string): boolean {
   const split = splitMemoryContent(formatImportedMemoryContent(userText, assistantText));
-  return (
-    split !== null &&
-    split.user === userText &&
-    split.assistant === assistantText &&
-    split.referenced === null
-  );
+  return split?.user === userText && split.assistant === assistantText && split.referenced === null;
 }
 
 /**
