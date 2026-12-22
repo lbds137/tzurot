@@ -99,6 +99,9 @@ const VALID_PREVIEW_TOKEN = 'preview_test0000test0000';
 const VALID_PURGE_TOKEN = 'purge_test0000test0000';
 
 const mockPrisma = {
+  pendingMemory: {
+    deleteMany: vi.fn(),
+  },
   memory: {
     count: vi.fn(),
     updateMany: vi.fn(),
@@ -164,6 +167,7 @@ describe('memoryBatch handlers', () => {
     mockPrisma.persona.findUnique.mockResolvedValue(defaultPersona);
     mockPrisma.memory.count.mockResolvedValue(0);
     mockPrisma.memory.updateMany.mockResolvedValue({ count: 0 });
+    mockPrisma.pendingMemory.deleteMany.mockResolvedValue({ count: 0 });
 
     // Default happy-path token service behavior; individual tests override.
     mockTokenService.issuePreviewToken.mockResolvedValue(VALID_PREVIEW_TOKEN);
@@ -665,6 +669,17 @@ describe('memoryBatch handlers', () => {
         expect.objectContaining({
           message: expect.stringContaining('locked (core) memories were preserved'),
         })
+      );
+    });
+
+    it('deletes the pending rows before the memory update', async () => {
+      const { req, res } = createMockBodyReq({ purgeToken: VALID_PURGE_TOKEN });
+      await handlePurge(depsWithRedis())(req, res, () => undefined);
+
+      expect(mockPrisma.pendingMemory.deleteMany).toHaveBeenCalled();
+      expect(mockPrisma.memory.updateMany).toHaveBeenCalled();
+      expect(mockPrisma.pendingMemory.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(
+        mockPrisma.memory.updateMany.mock.invocationCallOrder[0]
       );
     });
 

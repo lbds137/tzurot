@@ -337,7 +337,7 @@ describe('PgvectorMemoryAdapter', () => {
       });
 
       expect(capturedSql[0]).toContain('thinking_content');
-      expect(capturedValues[0]).toHaveLength(20);
+      expect(capturedValues[0]).toHaveLength(22);
       expect(capturedValues[0]?.[19]).toBe('Step-by-step reasoning');
       expect(capturedValues[0]?.[0]).toBe(
         deterministicMemoryUuid(baseMetadata.personaId, baseMetadata.personalityId, shortText)

@@ -79,6 +79,53 @@ export async function propagateDeletionToMemories(
 }
 
 /**
+ * Delete the not-yet-stored (pending) memories of the given Discord messages, so
+ * a retry cannot store a memory for a turn the user purged. For the purge path
+ * only: a sync-found deletion keeps its pending rows.
+ *
+ * Call it BEFORE `propagateDeletionToMemories`. The guarded insert in
+ * ai-worker's `PgvectorMemoryAdapter` checks the pending row, so a store that
+ * committed ahead of this delete is then visible to the memory update.
+ *
+ * One message can address several characters, so `scope` narrows the delete to
+ * the purged character, and to one persona when `personaId` is non-empty.
+ * Without a scope every waiting row of the messages goes.
+ *
+ * Non-fatal, like the memory propagation above.
+ */
+export async function deletePendingMemoriesForMessages(
+  prisma: PrismaClient,
+  discordMessageIds: string[],
+  scope?: { personalityId: string; personaId?: string }
+): Promise<void> {
+  const ids = discordMessageIds.filter(id => id.length > 0);
+  if (ids.length === 0) {
+    return;
+  }
+  const personalityId = scope?.personalityId ?? null;
+  const personaId =
+    scope?.personaId !== undefined && scope.personaId.length > 0 ? scope.personaId : null;
+  try {
+    // The type check keeps `?|` to arrays: it also matches object keys and scalar strings.
+    const deleted = await prisma.$executeRaw`
+      DELETE FROM pending_memories
+      WHERE jsonb_typeof(metadata->'messageIds') = 'array'
+        AND metadata->'messageIds' ?| ${ids}::text[]
+        AND (${personalityId}::uuid IS NULL OR personality_id = ${personalityId}::uuid)
+        AND (${personaId}::uuid IS NULL OR persona_id = ${personaId}::uuid)
+    `;
+    if (deleted > 0) {
+      logger.info(
+        { pendingDeleted: deleted, sourceMessages: ids.length },
+        'Deleted pending memories of purged messages'
+      );
+    }
+  } catch (error) {
+    logger.error({ err: error }, 'Pending memory deletion failed (non-fatal)');
+  }
+}
+
+/**
  * Retire the facts whose source memories have been deleted (R8, fact layer).
  *
  * ANY-source semantics (owner call): a fact is retired the moment any of its

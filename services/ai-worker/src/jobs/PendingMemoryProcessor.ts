@@ -106,11 +106,20 @@ export class PendingMemoryProcessor {
     }
 
     try {
-      await adapter.addMemory({
-        text: pending.text,
-        metadata: validationResult.data,
-      });
-      await this.prisma.pendingMemory.delete({ where: { id: pending.id } });
+      // The pending id makes the insert conditional on the row still existing.
+      await adapter.addMemory(
+        { text: pending.text, metadata: validationResult.data },
+        { pendingMemoryId: pending.id }
+      );
+      const removed = await this.prisma.pendingMemory.deleteMany({ where: { id: pending.id } });
+      if (removed.count === 0) {
+        stats.skipped++;
+        logger.debug(
+          { pendingMemoryId: pending.id },
+          'Pending memory gone: deleted by the user or finished by another run'
+        );
+        return;
+      }
       stats.succeeded++;
       logger.debug({ pendingMemoryId: pending.id }, 'Successfully stored pending memory');
     } catch (error) {
@@ -127,7 +136,7 @@ export class PendingMemoryProcessor {
       { pendingId: pending.id, issueCount: error.issues.length },
       'Metadata validation failed, skipping record'
     );
-    await this.prisma.pendingMemory.update({
+    await this.prisma.pendingMemory.updateMany({
       where: { id: pending.id },
       data: {
         attempts: PENDING_MEMORY_RETRY.INVALID_METADATA_ATTEMPTS,
@@ -140,7 +149,7 @@ export class PendingMemoryProcessor {
   private async handleStorageFailure(pending: PendingMemoryRecord, error: unknown): Promise<void> {
     const newAttempts = pending.attempts + 1;
 
-    await this.prisma.pendingMemory.update({
+    await this.prisma.pendingMemory.updateMany({
       where: { id: pending.id },
       data: {
         attempts: newAttempts,

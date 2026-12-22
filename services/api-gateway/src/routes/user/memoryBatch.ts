@@ -310,6 +310,19 @@ export const handleIssuePurgeToken = (deps: RouteDeps): RequestHandler => {
   });
 };
 
+/** Stored memories in a purge scope: all visible ones, and the locked subset. */
+function countPurgeScope(
+  prisma: RouteDeps['prisma'],
+  personaIds: string[],
+  personalityId: string
+): Promise<[number, number]> {
+  const where = { personaId: { in: personaIds }, personalityId, visibility: 'normal' };
+  return Promise.all([
+    prisma.memory.count({ where }),
+    prisma.memory.count({ where: { ...where, isLocked: true } }),
+  ]);
+}
+
 /**
  * Handler for POST /api/user/memory/purge
  *
@@ -376,19 +389,13 @@ export const handlePurge = (deps: RouteDeps): RequestHandler => {
       return;
     }
 
-    const [totalCount, lockedCount] = await Promise.all([
-      prisma.memory.count({
-        where: { personaId: { in: personaIds }, personalityId, visibility: 'normal' },
-      }),
-      prisma.memory.count({
-        where: {
-          personaId: { in: personaIds },
-          personalityId,
-          visibility: 'normal',
-          isLocked: true,
-        },
-      }),
-    ]);
+    const [totalCount, lockedCount] = await countPurgeScope(prisma, personaIds, personalityId);
+
+    // Memories still waiting for a storage retry. Must precede the memory update:
+    // the retry inserts only while its pending row exists.
+    const pending = await prisma.pendingMemory.deleteMany({
+      where: { personaId: { in: personaIds }, personalityId },
+    });
 
     const result = await prisma.memory.updateMany({
       where: {
@@ -415,6 +422,7 @@ export const handlePurge = (deps: RouteDeps): RequestHandler => {
         totalBefore: totalCount,
         deletedCount: result.count,
         lockedPreserved: lockedCount,
+        pendingDeleted: pending.count,
       },
       'PURGE completed'
     );

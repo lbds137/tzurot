@@ -71,8 +71,8 @@ describe('PendingMemoryProcessor', () => {
   let mockPrisma: {
     pendingMemory: {
       findMany: ReturnType<typeof vi.fn>;
-      update: ReturnType<typeof vi.fn>;
-      delete: ReturnType<typeof vi.fn>;
+      updateMany: ReturnType<typeof vi.fn>;
+      deleteMany: ReturnType<typeof vi.fn>;
       groupBy: ReturnType<typeof vi.fn>;
     };
     $disconnect: ReturnType<typeof vi.fn>;
@@ -95,8 +95,8 @@ describe('PendingMemoryProcessor', () => {
     mockPrisma = {
       pendingMemory: {
         findMany: vi.fn(),
-        update: vi.fn(),
-        delete: vi.fn(),
+        updateMany: vi.fn(),
+        deleteMany: vi.fn(),
         groupBy: vi.fn(),
       },
       $disconnect: vi.fn(),
@@ -173,7 +173,7 @@ describe('PendingMemoryProcessor', () => {
 
       mockPrisma.pendingMemory.findMany.mockResolvedValue([pendingMemory]);
       mockMemoryAdapter.addMemory.mockResolvedValue(undefined);
-      mockPrisma.pendingMemory.delete.mockResolvedValue(pendingMemory);
+      mockPrisma.pendingMemory.deleteMany.mockResolvedValue({ count: 1 });
 
       const processor = new PendingMemoryProcessor(
         mockPrisma as unknown as PrismaClient,
@@ -188,15 +188,18 @@ describe('PendingMemoryProcessor', () => {
         failed: 0,
         skipped: 0,
       });
-      expect(mockMemoryAdapter.addMemory).toHaveBeenCalledWith({
-        text: 'Test memory content',
-        metadata: expect.objectContaining({
-          personaId: 'persona-123',
-          personalityId: 'personality-123',
-          canonScope: 'global',
-        }),
-      });
-      expect(mockPrisma.pendingMemory.delete).toHaveBeenCalledWith({
+      expect(mockMemoryAdapter.addMemory).toHaveBeenCalledWith(
+        {
+          text: 'Test memory content',
+          metadata: expect.objectContaining({
+            personaId: 'persona-123',
+            personalityId: 'personality-123',
+            canonScope: 'global',
+          }),
+        },
+        { pendingMemoryId: 'pending-1' }
+      );
+      expect(mockPrisma.pendingMemory.deleteMany).toHaveBeenCalledWith({
         where: { id: 'pending-1' },
       });
     });
@@ -215,7 +218,7 @@ describe('PendingMemoryProcessor', () => {
 
       mockPrisma.pendingMemory.findMany.mockResolvedValue([pendingMemory]);
       mockMemoryAdapter.addMemory.mockResolvedValue(undefined);
-      mockPrisma.pendingMemory.delete.mockResolvedValue(pendingMemory);
+      mockPrisma.pendingMemory.deleteMany.mockResolvedValue({ count: 1 });
 
       const processor = new PendingMemoryProcessor(
         mockPrisma as unknown as PrismaClient,
@@ -224,14 +227,90 @@ describe('PendingMemoryProcessor', () => {
 
       await processor.processPendingMemories();
 
-      expect(mockMemoryAdapter.addMemory).toHaveBeenCalledWith({
-        text: 'Test memory content with trace',
-        metadata: expect.objectContaining({
-          personaId: 'persona-123',
-          personalityId: 'personality-123',
-          thinkingContent: 'Survived retry trace',
-        }),
+      expect(mockMemoryAdapter.addMemory).toHaveBeenCalledWith(
+        {
+          text: 'Test memory content with trace',
+          metadata: expect.objectContaining({
+            personaId: 'persona-123',
+            personalityId: 'personality-123',
+            thinkingContent: 'Survived retry trace',
+          }),
+        },
+        { pendingMemoryId: 'pending-thinking-1' }
+      );
+    });
+
+    it('hands the pending row id to the memory insert', async () => {
+      mockPrisma.pendingMemory.findMany.mockResolvedValue([
+        {
+          id: 'pending-arg',
+          text: 'Test memory content',
+          metadata: createValidMetadata(),
+          attempts: 0,
+          createdAt: new Date(),
+        },
+      ]);
+      mockMemoryAdapter.addMemory.mockResolvedValue(['mem-1']);
+      mockPrisma.pendingMemory.deleteMany.mockResolvedValue({ count: 1 });
+
+      const processor = new PendingMemoryProcessor(
+        mockPrisma as unknown as PrismaClient,
+        mockMemoryAdapter as unknown as PgvectorMemoryAdapter
+      );
+
+      await processor.processPendingMemories();
+
+      expect(mockMemoryAdapter.addMemory).toHaveBeenCalledWith(
+        expect.objectContaining({ text: 'Test memory content' }),
+        { pendingMemoryId: 'pending-arg' }
+      );
+    });
+
+    it('counts a row deleted during the save as skipped and continues the batch', async () => {
+      const row = (id: string) => ({
+        id,
+        text: id,
+        metadata: createValidMetadata(),
+        attempts: 0,
+        createdAt: new Date(),
       });
+      mockPrisma.pendingMemory.findMany.mockResolvedValue([row('gone'), row('kept')]);
+      mockMemoryAdapter.addMemory.mockResolvedValue(['mem-1']);
+      mockPrisma.pendingMemory.deleteMany
+        .mockResolvedValueOnce({ count: 0 })
+        .mockResolvedValueOnce({ count: 1 });
+
+      const processor = new PendingMemoryProcessor(
+        mockPrisma as unknown as PrismaClient,
+        mockMemoryAdapter as unknown as PgvectorMemoryAdapter
+      );
+
+      const result = await processor.processPendingMemories();
+
+      expect(result).toEqual({ processed: 2, succeeded: 1, failed: 0, skipped: 1 });
+    });
+
+    it('continues the batch when a row is deleted while its save fails', async () => {
+      const rows = [makeRow('gone', 1, 0, null), makeRow('kept', 1, 0, null)];
+      const fake = createFakePendingMemoryPrisma(rows);
+      const addMemory = vi
+        .fn()
+        .mockImplementationOnce(() => {
+          fake.rows.splice(0, 1);
+          return Promise.reject(new Error('Storage failed'));
+        })
+        .mockResolvedValueOnce(['mem-1']);
+
+      const processor = new PendingMemoryProcessor(
+        fake.prisma,
+        { addMemory } as unknown as PgvectorMemoryAdapter,
+        clock
+      );
+
+      const result = await processor.processPendingMemories();
+
+      expect(result).toEqual({ processed: 2, succeeded: 1, failed: 1, skipped: 0 });
+      expect(fake.rows).toEqual([]);
     });
 
     it('should skip and mark invalid metadata records', async () => {
@@ -244,7 +323,7 @@ describe('PendingMemoryProcessor', () => {
       };
 
       mockPrisma.pendingMemory.findMany.mockResolvedValue([pendingMemory]);
-      mockPrisma.pendingMemory.update.mockResolvedValue(pendingMemory);
+      mockPrisma.pendingMemory.updateMany.mockResolvedValue({ count: 1 });
 
       const processor = new PendingMemoryProcessor(
         mockPrisma as unknown as PrismaClient,
@@ -260,7 +339,7 @@ describe('PendingMemoryProcessor', () => {
         skipped: 1,
       });
       expect(mockMemoryAdapter.addMemory).not.toHaveBeenCalled();
-      expect(mockPrisma.pendingMemory.update).toHaveBeenCalledWith({
+      expect(mockPrisma.pendingMemory.updateMany).toHaveBeenCalledWith({
         where: { id: 'pending-1' },
         data: expect.objectContaining({
           attempts: 999, // High attempts to prevent retry
@@ -280,7 +359,7 @@ describe('PendingMemoryProcessor', () => {
 
       mockPrisma.pendingMemory.findMany.mockResolvedValue([pendingMemory]);
       mockMemoryAdapter.addMemory.mockRejectedValue(new Error('Storage failed'));
-      mockPrisma.pendingMemory.update.mockResolvedValue(pendingMemory);
+      mockPrisma.pendingMemory.updateMany.mockResolvedValue({ count: 1 });
 
       const processor = new PendingMemoryProcessor(
         mockPrisma as unknown as PrismaClient,
@@ -295,7 +374,7 @@ describe('PendingMemoryProcessor', () => {
         failed: 1,
         skipped: 0,
       });
-      expect(mockPrisma.pendingMemory.update).toHaveBeenCalledWith({
+      expect(mockPrisma.pendingMemory.updateMany).toHaveBeenCalledWith({
         where: { id: 'pending-1' },
         data: expect.objectContaining({
           attempts: 1,
@@ -315,7 +394,7 @@ describe('PendingMemoryProcessor', () => {
 
       mockPrisma.pendingMemory.findMany.mockResolvedValue([pendingMemory]);
       mockMemoryAdapter.addMemory.mockRejectedValue(new Error('Storage failed again'));
-      mockPrisma.pendingMemory.update.mockResolvedValue(pendingMemory);
+      mockPrisma.pendingMemory.updateMany.mockResolvedValue({ count: 1 });
 
       const processor = new PendingMemoryProcessor(
         mockPrisma as unknown as PrismaClient,
@@ -330,7 +409,7 @@ describe('PendingMemoryProcessor', () => {
         failed: 1,
         skipped: 0,
       });
-      expect(mockPrisma.pendingMemory.update).toHaveBeenCalledWith({
+      expect(mockPrisma.pendingMemory.updateMany).toHaveBeenCalledWith({
         where: { id: 'pending-1' },
         data: expect.objectContaining({
           attempts: 3,
@@ -372,8 +451,8 @@ describe('PendingMemoryProcessor', () => {
       mockMemoryAdapter.addMemory
         .mockResolvedValueOnce(undefined) // First succeeds
         .mockRejectedValueOnce(new Error('Failed')); // Second fails
-      mockPrisma.pendingMemory.delete.mockResolvedValue({});
-      mockPrisma.pendingMemory.update.mockResolvedValue({});
+      mockPrisma.pendingMemory.deleteMany.mockResolvedValue({ count: 1 });
+      mockPrisma.pendingMemory.updateMany.mockResolvedValue({ count: 1 });
 
       const processor = new PendingMemoryProcessor(
         mockPrisma as unknown as PrismaClient,
@@ -401,7 +480,7 @@ describe('PendingMemoryProcessor', () => {
 
       mockPrisma.pendingMemory.findMany.mockResolvedValue([pendingMemory]);
       mockMemoryAdapter.addMemory.mockRejectedValue('String error message');
-      mockPrisma.pendingMemory.update.mockResolvedValue(pendingMemory);
+      mockPrisma.pendingMemory.updateMany.mockResolvedValue({ count: 1 });
 
       const processor = new PendingMemoryProcessor(
         mockPrisma as unknown as PrismaClient,
@@ -410,7 +489,7 @@ describe('PendingMemoryProcessor', () => {
 
       const result = await processor.processPendingMemories();
 
-      expect(mockPrisma.pendingMemory.update).toHaveBeenCalledWith({
+      expect(mockPrisma.pendingMemory.updateMany).toHaveBeenCalledWith({
         where: { id: 'pending-1' },
         data: expect.objectContaining({
           error: 'String error message',

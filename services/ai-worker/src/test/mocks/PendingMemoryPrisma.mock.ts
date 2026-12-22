@@ -72,6 +72,7 @@ export function createFakePendingMemoryPrisma(initialRows: FakePendingRow[]): {
     count: ReturnType<typeof vi.fn>;
     aggregate: ReturnType<typeof vi.fn>;
     update: ReturnType<typeof vi.fn>;
+    updateMany: ReturnType<typeof vi.fn>;
     delete: ReturnType<typeof vi.fn>;
     groupBy: ReturnType<typeof vi.fn>;
   };
@@ -122,6 +123,13 @@ export function createFakePendingMemoryPrisma(initialRows: FakePendingRow[]): {
     update: vi.fn((args: { where: { id: string }; data: Partial<FakePendingRow> }) =>
       Promise.resolve(Object.assign(byId(args.where.id), args.data))
     ),
+    updateMany: vi.fn((args: { where: Where; data: Partial<FakePendingRow> }) => {
+      const matched = filtered(args.where);
+      for (const row of matched) {
+        Object.assign(row, args.data);
+      }
+      return Promise.resolve({ count: matched.length });
+    }),
     delete: vi.fn((args: { where: { id: string } }) => {
       const row = byId(args.where.id);
       rows.splice(rows.indexOf(row), 1);

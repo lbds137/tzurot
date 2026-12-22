@@ -125,9 +125,32 @@ export async function executeBatchDelete(params: ExecuteBatchDeleteParams): Prom
     where.createdAt = timeframeParsed.filter;
   }
 
+  // Memories still waiting for a storage retry. Ahead of the zero-match return
+  // (nothing may be stored yet) and of the memory update (the retry inserts only
+  // while its pending row exists).
+  const pending = await prisma.pendingMemory.deleteMany({
+    where: {
+      personaId: { in: personaIds },
+      personalityId,
+      ...(timeframeParsed.filter !== null ? { createdAt: timeframeParsed.filter } : {}),
+    },
+  });
+
   const countToDelete = await prisma.memory.count({ where });
 
   if (countToDelete === 0) {
+    if (pending.count > 0) {
+      logger.warn(
+        {
+          discordUserId,
+          personalityId,
+          personaCount: personaIds.length,
+          timeframe: timeframe ?? 'all',
+          pendingDeleted: pending.count,
+        },
+        '[Memory] Batch delete removed pending memories only'
+      );
+    }
     sendCustomSuccess(
       res,
       {
@@ -169,6 +192,7 @@ export async function executeBatchDelete(params: ExecuteBatchDeleteParams): Prom
       timeframe: timeframe ?? 'all',
       deletedCount: result.count,
       skippedLocked: lockedCount,
+      pendingDeleted: pending.count,
     },
     '[Memory] Batch delete completed'
   );

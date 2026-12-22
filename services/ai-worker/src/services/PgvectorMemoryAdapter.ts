@@ -181,13 +181,19 @@ export class PgvectorMemoryAdapter {
    * memory. A text identical to an existing memory's resolves to that memory's
    * id (the insert is `ON CONFLICT DO NOTHING`), so a returned id may name a
    * row that was already there.
+   *
+   * With `pendingMemoryId`, rows are inserted only while that pending row
+   * exists, so a returned id may also name a row that was not inserted.
    */
-  async addMemory(data: { text: string; metadata: MemoryMetadata }): Promise<string[]> {
+  async addMemory(
+    data: { text: string; metadata: MemoryMetadata },
+    options: { pendingMemoryId?: string } = {}
+  ): Promise<string[]> {
     const { chunks, wasChunked, originalTokenCount } = splitTextByTokens(data.text);
 
     if (!wasChunked) {
       // Text fits within limit - store as single memory
-      const memoryId = await this.storeSingleMemory(data);
+      const memoryId = await this.storeSingleMemory(data, options.pendingMemoryId);
       // @spec MEM-ARCH-013
       // Chunk rows are deliberately not enqueued: a chunk is a slice of the
       // template, so `splitMemoryContent` returns null for it (pinned:
@@ -234,16 +240,19 @@ export class PgvectorMemoryAdapter {
     // will complete any missing chunks without affecting already-stored ones.
     const chunkIds = await Promise.all(
       chunks.map((chunkText, i) =>
-        this.storeSingleMemory({
-          text: chunkText,
-          metadata: {
-            ...data.metadata,
-            thinkingContent: i === 0 ? data.metadata.thinkingContent : undefined,
-            chunkGroupId,
-            chunkIndex: i,
-            totalChunks: chunks.length,
+        this.storeSingleMemory(
+          {
+            text: chunkText,
+            metadata: {
+              ...data.metadata,
+              thinkingContent: i === 0 ? data.metadata.thinkingContent : undefined,
+              chunkGroupId,
+              chunkIndex: i,
+              totalChunks: chunks.length,
+            },
           },
-        })
+          options.pendingMemoryId
+        )
       )
     );
 
@@ -258,10 +267,10 @@ export class PgvectorMemoryAdapter {
    * Store a single memory record (internal helper)
    * Used by addMemory() for both single memories and individual chunks
    */
-  private async storeSingleMemory(data: {
-    text: string;
-    metadata: MemoryMetadata;
-  }): Promise<string> {
+  private async storeSingleMemory(
+    data: { text: string; metadata: MemoryMetadata },
+    pendingMemoryId?: string
+  ): Promise<string> {
     try {
       // Defensive validation: warn if text exceeds embedding limit
       // This shouldn't happen in normal operation (splitTextByTokens handles it),
@@ -295,6 +304,8 @@ export class PgvectorMemoryAdapter {
       );
       const normalized = normalizeMetadata(data.metadata);
 
+      // INSERT ... SELECT rather than VALUES: with a SELECT every parameter needs
+      // an explicit cast to its column type.
       await this.prisma.$executeRaw`
         INSERT INTO memories (
           id, persona_id, personality_id, source_system, content, embedding,
@@ -303,29 +314,41 @@ export class PgvectorMemoryAdapter {
           legacy_shapes_user_id,
           chunk_group_id, chunk_index, total_chunks,
           thinking_content
-        ) VALUES (
+        )
+        -- The row is stored only while its pending row exists. FOR KEY SHARE
+        -- conflicts with a concurrent DELETE of that row: either the delete wins
+        -- and nothing is inserted, or this insert commits first, the delete
+        -- waits, and the deleter's following memory update sees the new row.
+        -- That holds only because every user deletion path deletes pending rows
+        -- BEFORE it updates memories.
+        SELECT
           ${memoryId}::uuid,
           ${data.metadata.personaId}::uuid,
           ${data.metadata.personalityId}::uuid,
-          ${data.metadata.sourceSystem ?? 'tzurot-v3'},
-          ${data.text},
+          ${data.metadata.sourceSystem ?? 'tzurot-v3'}::text,
+          ${data.text}::text,
           -- BGE-small-en-v1.5 local embedding (384 dimensions)
           ${`[${embedding.join(',')}]`}::vector(384),
-          ${normalized.sessionId},
-          ${normalized.canonScope},
-          ${normalized.summaryType},
-          ${normalized.channelId},
-          ${normalized.guildId},
+          ${normalized.sessionId}::text,
+          ${normalized.canonScope}::text,
+          ${normalized.summaryType}::text,
+          ${normalized.channelId}::text,
+          ${normalized.guildId}::text,
           ${normalized.messageIds}::text[],
           ${normalized.senders}::text[],
-          ${data.metadata.isSummarized ?? false},
+          ${data.metadata.isSummarized ?? false}::boolean,
           ${normalized.createdAt}::timestamptz,
           ${data.metadata.legacyShapesUserId ?? null}::uuid,
           ${data.metadata.chunkGroupId ?? null}::uuid,
-          ${data.metadata.chunkIndex ?? null},
-          ${data.metadata.totalChunks ?? null},
-          ${data.metadata.thinkingContent ?? null}
-        )
+          ${data.metadata.chunkIndex ?? null}::integer,
+          ${data.metadata.totalChunks ?? null}::integer,
+          ${data.metadata.thinkingContent ?? null}::text
+        WHERE ${pendingMemoryId ?? null}::uuid IS NULL
+          OR EXISTS (
+            SELECT 1 FROM pending_memories
+            WHERE id = ${pendingMemoryId ?? null}::uuid
+            FOR KEY SHARE
+          )
         ON CONFLICT (id) DO NOTHING
       `;
 

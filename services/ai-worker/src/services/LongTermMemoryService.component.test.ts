@@ -151,7 +151,8 @@ describe('LongTermMemoryService', () => {
             personaId: testPersonaId,
             personalityId: testPersonalityId,
           }),
-        })
+        }),
+        { pendingMemoryId: expect.any(String) }
       );
 
       // Assert: pending_memory was created and then deleted (should be empty)
@@ -230,7 +231,8 @@ describe('LongTermMemoryService', () => {
             canonScope: 'session',
             sessionId: 'test-session-123',
           }),
-        })
+        }),
+        { pendingMemoryId: expect.any(String) }
       );
     });
 
@@ -262,7 +264,8 @@ describe('LongTermMemoryService', () => {
           metadata: expect.objectContaining({
             contextType: 'dm',
           }),
-        })
+        }),
+        { pendingMemoryId: expect.any(String) }
       );
     });
 
