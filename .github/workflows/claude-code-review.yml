@@ -434,7 +434,7 @@ jobs:
         if: github.event.pull_request.base.ref != 'main' && (steps.lane.outputs.lane == 'anthropic' || steps.lane.outputs.lane == 'auto')
         id: claude-review
         continue-on-error: true
-        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt: |
@@ -599,7 +599,7 @@ jobs:
         # Under the auto lane this arm has no quota fallback (deliberate; see the
         # lane paragraph in the header).
         id: claude-review-release
-        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt: |
@@ -680,7 +680,7 @@ jobs:
       - name: Run Claude Code Review (release, z.ai lane)
         id: claude-review-release-zai
         if: github.event.pull_request.base.ref == 'main' && steps.lane.outputs.lane == 'zai' && steps.lane.outcome == 'success'
-        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         env:
           ANTHROPIC_API_KEY: zai-fallback-lane-placeholder
           ANTHROPIC_BASE_URL: https://api.z.ai/api/anthropic
@@ -838,7 +838,7 @@ jobs:
         id: claude-review-zai
         if: ${{ !cancelled() && github.event.pull_request.base.ref != 'main' && steps.lane.outcome == 'success' && steps.setup-done.outcome == 'success' && (steps.lane.outputs.lane == 'zai' || steps.zai-fallback-gate.outputs.fallback == 'true') }}
         continue-on-error: true
-        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         env:
           ANTHROPIC_API_KEY: zai-fallback-lane-placeholder
           ANTHROPIC_BASE_URL: https://api.z.ai/api/anthropic
