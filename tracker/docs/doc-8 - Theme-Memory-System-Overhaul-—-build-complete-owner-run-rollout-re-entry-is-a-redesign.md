@@ -140,6 +140,10 @@ Five tracker rows absorbed here because **every one's promote-when is a phase of
 
 Two-part direction. (1) Shared memory: she wants to choose whether characters jointly read from one database of information and memories about her — global, or per tag group, each group its own mini hive mind. The entry for that is doc-67 (tag-scoped sharing; its 2026-11-04 note re-verifies the premises in code), which the Phase 3 scoping matrix must reconcile with the character and venue axes as the venue note above already records. (2) Retrieval: the weak part today — hit or miss — and single-lookup vector RAG reads outdated to her; the agentic capability she names first is retrieval the model drives (search, filter, follow-ups), not one embedding lookup. That is design input here and in TASK-1347 (the bounded tool loop, `recall_memories` first, owner queue). The July refutations (RRF, fold, composite) measured single-pass ranking: they neither settle nor conflict with a model-driven loop — same relation as the TASK-1222 on-demand arm records — and the MRAgent-style cost scope-out in the memory-architecture proposal §4 is untouched, because her framing targets the single-shot lookup, not unbounded loops. Re-entry design treats both halves as first-class inputs.
 
+## Owner direction (2026-12-22, relayed via Deck, condensed) — an optional memory backend shared with local agents
+
+Motivation, not a spec; the owner does not want it over-specified yet. Her characters and her local agents should be able to use one memory store, so she no longer copies things between them. It would be an optional plug-in backend for the owner's own account only: every other account keeps the stock memory, and an account uses one or the other. Areas inside the store are kept apart, so characters do not see everything the agents store. Touches doc-67 (sharing scopes) and doc-112 (agents reaching characters). Nothing to build now; an input for the redesign session.
+
 ## Superseded tasks (2026-09-04 pass)
 
 TASK-211, TASK-217, TASK-227, TASK-254, TASK-536
