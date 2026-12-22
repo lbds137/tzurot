@@ -179,7 +179,7 @@ export const handleListFacts = (deps: RouteDeps): RequestHandler => {
       sendCustomSuccess(
         res,
         {
-          facts: facts.map(f => transformFact(f as FactRow)),
+          facts: facts.map(f => transformFact(f)),
           total,
           limit,
           offset,
@@ -346,7 +346,7 @@ export const handleCorrectFact = (deps: RouteDeps): RequestHandler => {
     );
     sendCustomSuccess(
       res,
-      { fact: transformFact(corrected as FactRow), supersededFactId: old.id },
+      { fact: transformFact(corrected), supersededFactId: old.id },
       StatusCodes.OK
     );
   });
@@ -443,6 +443,6 @@ export const handleSetFactLock = (deps: RouteDeps): RequestHandler => {
       { discordUserId: req.userId, factId: fact.id, action: locked ? 'locked' : 'unlocked' },
       'Fact lock state set'
     );
-    sendCustomSuccess(res, { fact: transformFact(updated as FactRow) }, StatusCodes.OK);
+    sendCustomSuccess(res, { fact: transformFact(updated) }, StatusCodes.OK);
   });
 };

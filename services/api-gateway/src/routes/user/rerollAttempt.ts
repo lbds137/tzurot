@@ -193,7 +193,7 @@ export async function abortRerollAttempt(args: AbortArgs): Promise<AbortOutcome>
       where: { id: rowId },
       select: { messageMetadata: true, content: true, deletedAt: true },
     });
-    const oldRowLive = current !== null && current.deletedAt === null;
+    const oldRowLive = current?.deletedAt === null;
     // Merged server-side (the only sanctioned write of an existing row's
     // metadata); the row lock held here keeps the list read above current.
     const tombstoned = await mergeMessageMetadata(
