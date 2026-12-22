@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - tzurot
 created_date: '2026-12-14T06:17:33Z'
-updated_date: '2026-12-22T20:24:28Z'
+updated_date: '2026-12-22T20:29:22Z'
 labels:
   - area:bot-client
   - size:M
@@ -52,4 +52,6 @@ Lila ruled 2026-12-22 (ask tool): the recent-days recap is on for every characte
 Slice 4 semantics confirmed by the owner 2026-12-22: owner-only switches; condensed memories Automatic / Always on / Always off, Always on takes effect at once (a memory without a summary shows the user message plus up to 700 characters of the reply and queues the missing summary); recent-days recap Use the default / On / Off per character, default off until TASK-1848. Build in three parts: resolver and storage with no visible change, then the switches, then the recap default.
 
 2026-12-22: slice 4a spec drafted (resolver and id-keyed map, no visible change); PR 3026 merged so it can start.
+
+Ruled by Lila 2026-12-22 (AskUserQuestion, Yes, rename it): the settings label Character's older replies becomes Older character replies. Ships with slice 4b.
 <!-- SECTION:NOTES:END -->
