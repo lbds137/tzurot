@@ -3,9 +3,10 @@ id: TASK-1838
 title: >-
   Teach footer readers the stranger and off-record tags before anything writes
   them
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-21T23:26:35Z'
+updated_date: '2026-12-22T01:41:02Z'
 labels:
   - area:common-types
   - size:M

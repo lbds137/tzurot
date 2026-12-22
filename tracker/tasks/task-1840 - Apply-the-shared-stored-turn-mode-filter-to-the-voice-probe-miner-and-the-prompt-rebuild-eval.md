@@ -9,7 +9,7 @@ created_date: '2026-12-21T23:33:55Z'
 labels:
   - area:tooling
   - size:S
-  - state:dependent
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 1802000
@@ -24,3 +24,13 @@ What: use the shared predicate from TASK-1834 in each query, or drop the candida
 
 Acceptance: a no-trace row never reaches either output; one test per tool shown red. Depends on TASK-1834.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+TASK-1834 is merged, so this can start.
+
+- Check two more readers for the same gap: `recentDaysDigestRetention.ts` and `backfill-thinking.ts`.
+- From the PR 3010 review: `LEAVES_TRACE_WHERE` (`packages/common-types/src/services/storedTurnModeSql.ts`) is spread into a where clause, so it takes the caller's `OR`/`AND` keys. Make it nestable before a second caller uses it.
+- Same review: a stored string `"true"` incognito mark is not read exactly as before, and `conversationLookup` works on schema-parsed metadata, so it can disagree with the SQL readers on such a row. Check whether any writer ever stored a string; if none did, record that and close the point.
+<!-- SECTION:NOTES:END -->
