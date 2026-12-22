@@ -1,16 +1,17 @@
 ---
 id: TASK-1763
 title: Settings dashboards read as internal vocabulary to users other than the owner
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-14T06:17:33Z'
-updated_date: '2026-12-22T03:58:36Z'
+updated_date: '2026-12-22T04:03:36Z'
 labels:
   - area:bot-client
   - size:M
   - state:ready
 dependencies: []
-priority: medium
+priority: high
 ordinal: 1727000
 ---
 
@@ -34,4 +35,7 @@ Re-raised 2026-12-21 (Lila, relayed by the Characters session): "the settings ar
 RULED 2026-12-21 (Lila, asked directly): "Yes, mock-up first (Recommended)". Regrouping is now allowed, which supersedes the 2026-12-14 no-regrouping ruling. Next step: a before/after mock-up; nothing is built until she approves it.
 
 More evidence for the mock-up, 2026-12-21. Lila directly, on Archive Split Render: "I dont even understand what split render does" (apostrophe dropped). Lila relayed by Characters: "I'm not even sure if individual characters have like their own override or if there's actually an admin level setting that kind of sets the character override. Like it's a mess." Both exist: a five-layer cascade, admin lists that name characters (digest, archive split), and archivePromotion.ts writing crossChannelRenderMode user-only into the character layer unprompted. Mock-up ideas (from Characters, not Lila): show the value in effect plus one sentence saying who set it; move per-character lists onto the character page as on/off; nothing automatic writes into a layer that looks like a personal choice.
+
+Owner ruling 2026-12-21 (asked directly, mock-up shown first): "Yes, build this (Recommended)". Approved shape: admin home page plus 8 topic pages (Chat history, Long-term memory, Voice, Display and images; Automatic memory work, Models, Limits and free use, Safety and sync); the bot is named first; plain setting names; one line under each setting saying who decided it; choices described by what the character will see; the three admin ID lists (archive split render, recent-days digest, promotion opt-out) become one Automatic / Always on / Always off switch on the character page; the bot stops writing crossChannelRenderMode into the character layer; every other setting stays. The mock-up is a local owner-review file.
+Build order, one PR each: (1) who-decided line and bot name, display only; (2) plain names and choice descriptions, display only; (3) home page and 8 topic pages; (4) character switch, data change, replaces the three lists and the promotion write. The merged older-replies setting is TASK-1849 and lands with its own mode contract; until then the two content settings sit side by side on the Chat history page. Each step reaches prod only with a release the owner approves.
 <!-- SECTION:NOTES:END -->
