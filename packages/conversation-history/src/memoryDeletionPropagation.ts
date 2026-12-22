@@ -144,13 +144,12 @@ export async function deletePendingMemoriesForMessages(
  * `forgotten` and superseded rows are already out of retrieval and keep their
  * own states.
  *
- * The predicate is a join against ALL deleted memories rather than a list of
+ * The predicate matches against ALL deleted memories rather than a list of
  * just-deleted ids: every invocation also heals any fact a pre-cascade
  * deletion left behind, and no caller has to plumb id lists through
- * `updateMany` calls that don't return them. Both sides of the join are
- * unindexed array scans — fine at current table sizes; if fact volume ever
- * makes this show up in timings, the escalation is a GIN index on
- * `source_memory_ids` plus id-scoped calls.
+ * `updateMany` calls that don't return them. It is written as an array overlap
+ * because that can use the GIN index on `source_memory_ids`, which a
+ * `= ANY` join could not.
  *
  * Same non-fatal contract as the memory propagation above: a cascade failure
  * must never break the deletion that triggered it.
@@ -160,13 +159,12 @@ export async function propagateDeletionToFacts(prisma: PrismaClient): Promise<vo
     const retired = await prisma.$executeRaw`
       UPDATE memory_facts
       SET visibility = 'deleted', updated_at = NOW()
-      FROM (SELECT id::text AS id_text FROM memories WHERE visibility = 'deleted') dm
       WHERE memory_facts.visibility = 'normal'
         AND memory_facts.forgotten = false
         AND memory_facts.superseded_at IS NULL
         AND memory_facts.is_locked = false
         AND memory_facts.tier <> 'corrected'
-        AND dm.id_text = ANY (memory_facts.source_memory_ids)
+        AND memory_facts.source_memory_ids && (SELECT COALESCE(array_agg(id::text), '{}') FROM memories WHERE visibility = 'deleted')
     `;
     if (retired > 0) {
       // Counted only when the cascade actually fired: curation-retained rows
@@ -178,11 +176,7 @@ export async function propagateDeletionToFacts(prisma: PrismaClient): Promise<vo
           AND forgotten = false
           AND superseded_at IS NULL
           AND (is_locked = true OR tier = 'corrected')
-          AND EXISTS (
-            SELECT 1 FROM memories m
-            WHERE m.visibility = 'deleted'
-              AND m.id::text = ANY (memory_facts.source_memory_ids)
-          )
+          AND memory_facts.source_memory_ids && (SELECT COALESCE(array_agg(id::text), '{}') FROM memories WHERE visibility = 'deleted')
       `;
       logger.info(
         { factsRetired: retired, curationRetained: curationRetained[0]?.count ?? 0 },
