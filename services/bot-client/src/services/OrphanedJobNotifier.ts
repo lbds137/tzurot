@@ -64,11 +64,20 @@ export class OrphanedJobNotifier {
 
     const state = await pollPriorJobState(this.deps.queue, jobId);
     // The real result may have landed while the poll was in flight (pinned by
-    // the lands-while-polling cases in OrphanedJobNotifier.test.ts).
-    if (!this.deps.jobTracker.isTracking(jobId)) {
+    // the lands-while-polling cases in OrphanedJobNotifier.test.ts), or be
+    // waiting in the ordering buffer (pinned by the already-buffered cases there).
+    if (this.isAnswered(context, jobId)) {
       return;
     }
-    logger.info({ jobId, state: state.kind }, 'Resolving a job that never delivered');
+    logger.info(
+      {
+        jobId,
+        channelId: context.channel.id,
+        state: state.kind,
+        sinceUserMessageMs: Date.now() - context.userMessageTime.getTime(),
+      },
+      'Resolving a job that never delivered'
+    );
 
     if (state.kind === 'completed') {
       await this.routeRealResult(context, jobId, state.result);
@@ -87,7 +96,7 @@ export class OrphanedJobNotifier {
     // arriving, so the marker is written for late delivery (pinned by the
     // late-follow-up chain case in OrphanedJobNotifier.test.ts).
     await this.deps.persistence.markSyntheticTimeout(jobId, toMarker(context));
-    if (!this.deps.jobTracker.isTracking(jobId)) {
+    if (this.isAnswered(context, jobId)) {
       await this.deps.persistence.clearSyntheticTimeout(jobId);
       return;
     }
@@ -100,6 +109,14 @@ export class OrphanedJobNotifier {
         type: ApiErrorType.TRANSIENT,
         technicalMessage: 'Response timed out',
       })
+    );
+  }
+
+  /** Whether a result was already delivered, or is buffered and will be. */
+  private isAnswered(context: PersistableJobContext, jobId: string): boolean {
+    return (
+      !this.deps.jobTracker.isTracking(jobId) ||
+      this.deps.orderingService.isBuffered(context.channel.id, jobId)
     );
   }
 

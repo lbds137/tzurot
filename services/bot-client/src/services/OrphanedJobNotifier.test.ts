@@ -4,7 +4,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ChannelType, type Client, type Message } from 'discord.js';
-import type { Queue } from 'bullmq';
+import type { Job, Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
 import { ApiErrorCategory, USER_ERROR_MESSAGES } from '@tzurot/common-types/constants/error';
 import { type MaintenanceFlag } from '@tzurot/common-types/services/MaintenanceFlag';
@@ -34,6 +34,19 @@ vi.mock('../redis.js', () => ({
     close: vi.fn(),
   },
 }));
+
+const loggerMock = vi.hoisted(() => ({
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
+  debug: vi.fn(),
+}));
+vi.mock('@tzurot/common-types/utils/logger', async () => {
+  const actual = await vi.importActual<typeof import('@tzurot/common-types/utils/logger')>(
+    '@tzurot/common-types/utils/logger'
+  );
+  return { ...actual, createLogger: () => loggerMock };
+});
 
 const gatewayMocks = vi.hoisted(() => ({
   confirmDelivery: vi.fn(),
@@ -151,6 +164,7 @@ function buildChain() {
     tracker,
     messageHandler,
     sendResponse,
+    persistence,
     multiTagPersistence,
     personalityService,
     queue,
@@ -223,6 +237,19 @@ describe('real chain', () => {
       })
     );
     expect(chain.tracker.isTracking('job-dm-1')).toBe(false);
+
+    expect(chain.persistence.saveAssistantMessage).toHaveBeenCalledTimes(1);
+    const [saved] = vi.mocked(chain.persistence.saveAssistantMessage).mock.calls[0];
+    expect(saved).toMatchObject({
+      content: USER_ERROR_MESSAGES[ApiErrorCategory.TIMEOUT],
+      chunkMessageIds: ['m1'],
+      personaId: 'persona-1',
+    });
+    // Known gap, owned by TASK-1835: the notice row carries no privacy mark.
+    expect(saved).not.toHaveProperty('incognito');
+    expect(saved).not.toHaveProperty('incognitoKind');
+    expect(gatewayMocks.updateDiagnosticResponseIds).toHaveBeenCalledTimes(1);
+    expect(gatewayMocks.updateDiagnosticResponseIds).toHaveBeenCalledWith('job-dm-1', ['m1']);
   });
 
   it('posts one timeout notice for a swept slash job and releases the slot', async () => {
@@ -297,6 +324,54 @@ describe('real chain', () => {
     ]);
     expect(chain.tracker.isTracking('job-readopted')).toBe(false);
   });
+
+  it('does not answer an already buffered job twice', async () => {
+    const channel = buildChannel('dm-1', ChannelType.DM);
+    const younger = messageContext(channel);
+    const older = { ...messageContext(channel), userMessageTime: new Date(Date.now() - 60_000) };
+    chain.tracker.trackJob('job-buffered', younger, { startTime: Date.now() - 35 * 60 * 1000 });
+    chain.tracker.trackJob('job-older', older);
+    const handleJobResult = vi.spyOn(chain.messageHandler, 'handleJobResult');
+    const deliver = async (jobId: string, result: LLMGenerationResult): Promise<void> => {
+      await chain.messageHandler.handleJobResult(jobId, result);
+    };
+    const real: LLMGenerationResult = { requestId: 'job-buffered', success: true, content: 'real' };
+    vi.mocked(chain.queue.getJob).mockResolvedValue({
+      getState: vi.fn().mockResolvedValue('completed'),
+      returnvalue: real,
+    } as unknown as Job);
+    await chain.ordering.handleResult(
+      'dm-1',
+      'job-buffered',
+      real,
+      younger.userMessageTime,
+      deliver
+    );
+
+    await vi.advanceTimersByTimeAsync(6 * 60 * 1000);
+
+    // The sweep ran: it polls the job's state before it decides.
+    expect(chain.queue.getJob).toHaveBeenCalledWith('job-buffered');
+    expect(chain.ordering.getStats().totalBuffered).toBe(1);
+    expect(await chain.multiTagPersistence.getSyntheticTimeout('job-buffered')).toBeNull();
+
+    await chain.ordering.handleResult(
+      'dm-1',
+      'job-older',
+      { requestId: 'job-older', success: true, content: 'older reply' },
+      older.userMessageTime,
+      deliver
+    );
+
+    expect(handleJobResult.mock.calls.map(([jobId]) => jobId)).toEqual([
+      'job-older',
+      'job-buffered',
+    ]);
+    expect(chain.sendResponse.mock.calls.map(([options]) => options.content)).toEqual([
+      'older reply',
+      'real',
+    ]);
+  });
 });
 
 /** A promise the test settles by hand, to land the real result mid-await. */
@@ -328,6 +403,7 @@ describe('OrphanedJobNotifier', () => {
           await deliverFn(jobId, result);
         }
       ),
+      isBuffered: vi.fn().mockReturnValue(false),
     };
     const messageHandler = { handleJobResult: vi.fn().mockResolvedValue('delivered') };
     const getState = vi.fn().mockResolvedValue('active');
@@ -513,6 +589,50 @@ describe('OrphanedJobNotifier', () => {
 
     expect(unit.persistence.clearSyntheticTimeout).toHaveBeenCalledWith('job-1');
     expect(unit.orderingService.handleResult).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an active', { getState: vi.fn().mockResolvedValue('active') }],
+    ['a completed', completedJob],
+  ])('routes nothing for %s job already buffered after the poll', async (_label, job) => {
+    const unit = buildUnit(dmContext());
+    unit.queue.getJob.mockResolvedValue(job);
+    unit.orderingService.isBuffered.mockReturnValue(true);
+
+    await unit.notifier.handle('job-1');
+
+    expect(unit.orderingService.isBuffered).toHaveBeenCalledWith('dm-1', 'job-1');
+    expect(unit.persistence.markSyntheticTimeout).not.toHaveBeenCalled();
+    expect(unit.orderingService.handleResult).not.toHaveBeenCalled();
+  });
+
+  it('clears the marker and routes nothing when the result is buffered during the write', async () => {
+    const unit = buildUnit(dmContext());
+    unit.persistence.markSyntheticTimeout.mockImplementation(async () => {
+      unit.orderingService.isBuffered.mockReturnValue(true);
+    });
+
+    await unit.notifier.handle('job-1');
+
+    expect(unit.persistence.markSyntheticTimeout).toHaveBeenCalledTimes(1);
+    expect(unit.persistence.clearSyntheticTimeout).toHaveBeenCalledWith('job-1');
+    expect(unit.orderingService.handleResult).not.toHaveBeenCalled();
+  });
+
+  it('logs the channel and the time since the user message', async () => {
+    const context = dmContext();
+    context.userMessageTime = new Date('2024-01-01T00:00:00Z');
+    vi.useFakeTimers({ now: new Date('2024-01-01T00:40:00Z') });
+    try {
+      await buildUnit(context).notifier.handle('job-1');
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(loggerMock.info).toHaveBeenCalledWith(
+      { jobId: 'job-1', channelId: 'dm-1', state: 'inFlight', sinceUserMessageMs: 40 * 60 * 1000 },
+      'Resolving a job that never delivered'
+    );
   });
 
   it('lets an ordering failure reach the caller', async () => {

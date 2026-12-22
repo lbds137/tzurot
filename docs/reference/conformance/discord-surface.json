@@ -7,7 +7,7 @@
   },
   "totals": {
     "entries": 3229,
-    "sites": 7440
+    "sites": 7442
   },
   "entries": [
     {
@@ -7688,7 +7688,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/OrphanedJobNotifier.ts",
       "symbol": "id",
-      "count": 4
+      "count": 6
     },
     {
       "category": "client-methods",
