@@ -142,7 +142,7 @@ Two-part direction. (1) Shared memory: she wants to choose whether characters jo
 
 ## Owner direction (2026-12-22, relayed via Deck, condensed) — an optional memory backend shared with local agents
 
-Motivation, not a spec; the owner does not want it over-specified yet. Her characters and her local agents should be able to use one memory store, so she no longer copies things between them. It would be an optional plug-in backend for the owner's own account only: every other account keeps the stock memory, and an account uses one or the other. Areas inside the store are kept apart, so characters do not see everything the agents store. Touches doc-67 (sharing scopes) and doc-112 (agents reaching characters). Nothing to build now; an input for the redesign session.
+Motivation, not a spec; the owner does not want it over-specified yet. Her characters and her local agents should be able to use one memory store, so she no longer copies things between them. It would be an optional plug-in backend behind an interface and format still to be decided, not locked to any account: anyone may connect an extra store, though the owner expects to be the only one doing it in practice, since setup takes some technical knowledge. Stock memory stays the default, and an account uses one or the other. Areas inside the store are kept apart, so characters do not see everything the agents store. Touches doc-67 (sharing scopes) and doc-112 (agents reaching characters). Nothing to build now; an input for the redesign session.
 
 ## Superseded tasks (2026-09-04 pass)
 
