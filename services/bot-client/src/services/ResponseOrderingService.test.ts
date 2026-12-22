@@ -647,6 +647,36 @@ describe('ResponseOrderingService', () => {
     });
   });
 
+  describe('isBuffered', () => {
+    const olderTime = new Date('2024-01-01T10:00:00Z');
+    const youngerTime = new Date('2024-01-01T10:01:00Z');
+
+    it('is true only while a result waits behind an older pending job', async () => {
+      service.registerJob('ch-1', 'job-older', olderTime);
+      service.registerJob('ch-1', 'job-younger', youngerTime);
+      await service.handleResult('ch-1', 'job-younger', createResult('b'), youngerTime, deliverFn);
+
+      expect(service.isBuffered('ch-1', 'job-younger')).toBe(true);
+      expect(service.isBuffered('ch-2', 'job-younger')).toBe(false);
+
+      await service.handleResult('ch-1', 'job-older', createResult('a'), olderTime, deliverFn);
+
+      expect(service.isBuffered('ch-1', 'job-younger')).toBe(false);
+    });
+
+    it('is false for a job that is only pending, beside a buffered one', async () => {
+      service.registerJob('ch-1', 'job-older', olderTime);
+      service.registerJob('ch-1', 'job-younger', youngerTime);
+      await service.handleResult('ch-1', 'job-younger', createResult('b'), youngerTime, deliverFn);
+
+      expect(service.isBuffered('ch-1', 'job-older')).toBe(false);
+    });
+
+    it('is false for an unknown channel', () => {
+      expect(service.isBuffered('ch-unknown', 'job-1')).toBe(false);
+    });
+  });
+
   describe('cleanup interval', () => {
     it('should start cleanup interval when enabled (default)', () => {
       // Spy on setInterval to verify it's called

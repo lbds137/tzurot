@@ -414,6 +414,12 @@ export class ResponseOrderingService {
     logger.info('Shutdown complete');
   }
 
+  /** Whether a result for this job is already waiting here for its turn. */
+  isBuffered(channelId: string, jobId: string): boolean {
+    const buffered = this.channelQueues.get(channelId)?.bufferedResults ?? [];
+    return buffered.some(entry => entry.jobId === jobId);
+  }
+
   /**
    * Get stats for monitoring
    */

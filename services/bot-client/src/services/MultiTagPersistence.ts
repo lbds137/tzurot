@@ -75,12 +75,13 @@ const SCAN_COUNT = 100;
 const MAX_ENTRY_BYTES = 64 * 1024;
 
 /**
- * Delivery context persisted when the coordinator gives up on a slot and
- * delivers a synthetic timeout. Enough to reconstruct a follow-up send if
- * the real result lands late — after `deleteEntry` has wiped the snapshot +
- * jobId index. The personality is re-loaded by slug (access-scoped to
- * `recipientUserId`) and the channel re-fetched by id; everything else here
- * feeds `DiscordResponseSender.sendResponse` directly.
+ * Delivery context persisted when the coordinator gives up on a slot, or
+ * OrphanedJobNotifier on a message or slash job, and delivers a synthetic
+ * timeout. Enough to reconstruct a follow-up send if the real result lands
+ * late, when the snapshot + jobId index or the tracked job is gone. The
+ * personality is re-loaded by slug (access-scoped to `recipientUserId`) and the
+ * channel re-fetched by id; everything else here feeds
+ * `DiscordResponseSender.sendResponse` directly.
  */
 export interface SyntheticTimeoutContext {
   channelId: string;
@@ -319,9 +320,10 @@ export class MultiTagPersistence {
   }
 
   /**
-   * Record that a slot was synthetically timed out, with the delivery context
-   * needed to send the real result as a follow-up if it lands late. Keyed by
-   * jobId, TTL `MULTI_TAG.REDIS_TTL_SEC` (30 min) — past that, a late result
+   * Record that a job (a multi-tag slot, or a single message or slash job)
+   * was synthetically timed out, with the delivery context needed to send the
+   * real result as a follow-up if it lands late. Keyed by jobId, TTL
+   * `MULTI_TAG.REDIS_TTL_SEC` (30 min) — past that, a late result
    * is dropped as before (the observed real-world lateness was ~1 min).
    *
    * Fails soft: if the marker write blips, we simply lose late-recovery for
