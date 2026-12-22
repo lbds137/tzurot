@@ -9,7 +9,7 @@ created_date: '2026-12-22T02:35:12Z'
 labels:
   - area:ai-worker
   - size:M
-  - state:owner
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 1808000
@@ -29,12 +29,13 @@ Read in code:
 
 Read in the public OpenRouter /api/v1/models list on 2026-12-21: reasoning.mandatory is true, and supported_efforts lacks none, for Opus 5.5 and 5.6, Sonnet 5.5 and 5.6, and the Fable and Mythos 5.x entries. Haiku 5.5, Opus 5 and Sonnet 5 accept none.
 
-NOT verified: the live rejection and its status code (needs one paid call), and how many presets are affected (needs a read-only, counts-only prod query).
+Probed live on 2026-12-21, anthropic/claude-sonnet-5.5 only: effort none returns HTTP 400 "Reasoning is mandatory for this endpoint and cannot be disabled."; effort low returns 200 with 0 reasoning tokens. The other models are inferred from the catalog flag.
 
-What: probe once, count affected presets, then drive the behaviour from the catalog fields mandatory and supported_efforts rather than a list of model names. Cover both the save-time warning and the send path. Check non-Claude models with mandatory true as well. Related: TASK-609 (Done) handled the same shape for GLM-5.3 only.
+NOT verified: how many presets are affected (needs a read-only, counts-only prod query). If any live preset is affected, raise this to high.
 
-Owner question: On a model that cannot stop thinking, should off quietly become the lowest effort, or should we only warn when the preset is saved?
-Recommendation: do both, send the lowest supported effort and warn at save time — existing presets keep working and the user learns why thinking still happens.
+What: count affected presets, then drive the behaviour from the catalog fields mandatory and supported_efforts rather than a list of model names. Cover both the save-time warning and the send path. Check non-Claude models with mandatory true as well. Related: TASK-609 (Done) handled the same shape for GLM-5.3 only.
 
-Acceptance: the probe result is recorded here; off on a mandatory-reasoning model never sends effort none, with a test pinning it; saving such a preset returns a warning, with a test pinning it.
+Decision (Lila, 2026-12-21): do both. Send the lowest effort the model supports, and warn when the preset is saved.
+
+Acceptance: off on a mandatory-reasoning model never sends effort none, with a test pinning it; saving such a preset returns a warning, with a test pinning it.
 <!-- SECTION:DESCRIPTION:END -->
