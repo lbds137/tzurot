@@ -42,14 +42,13 @@ vi.mock('@tzurot/conversation-history', () => ({
 }));
 vi.mock('./rerollMemoryPlan.js', () => ({ planRerollMemoryRemoval: mockPlan }));
 
-import { resolveMainLockTimeoutMs } from '@tzurot/common-types/services/poolConfig';
+import {
+  mainPoolTransactionOptions,
+  resolveMainLockTimeoutMs,
+} from '@tzurot/common-types/services/poolConfig';
 import { generateRerolledConversationHistoryUuid } from '@tzurot/common-types/utils/deterministicUuid';
 import { sha256Hex } from '@tzurot/common-types/utils/sha256Hex';
-import {
-  REROLL_TRANSACTION_OPTIONS,
-  REROLL_TRANSACTION_TIMEOUT_MS,
-  rerollTransactionOptions,
-} from './rerollAttempt.js';
+import { REROLL_TRANSACTION_OPTIONS, REROLL_TRANSACTION_TIMEOUT_MS } from './rerollAttempt.js';
 import {
   handleAbortRerollAssistantMessage,
   handleCheckRerollAssistantMessage,
@@ -983,37 +982,8 @@ describe('reroll routes', () => {
   });
 });
 
-describe('rerollTransactionOptions (derived from the RESOLVED pool lock_timeout)', () => {
-  it('uses the default lock timeout when the env is unset (never below the Prisma defaults)', () => {
-    expect(rerollTransactionOptions({})).toEqual({
-      timeout: Math.max(5000, resolveMainLockTimeoutMs({}) * 5),
-      maxWait: Math.max(2000, resolveMainLockTimeoutMs({})),
-    });
-  });
-
-  it('floors both at the Prisma defaults (5000 / 2000) when the lock timeout is tiny', () => {
-    expect(rerollTransactionOptions({ DB_MAIN_LOCK_TIMEOUT_MS: '200' })).toEqual({
-      timeout: 5000,
-      maxWait: 2000,
-    });
-  });
-
-  it('follows DB_MAIN_LOCK_TIMEOUT_MS: a raised lock timeout raises both, keeping timeout above the lock wait', () => {
-    const options = rerollTransactionOptions({ DB_MAIN_LOCK_TIMEOUT_MS: '10000' });
-
-    expect(options).toEqual({ timeout: 50_000, maxWait: 10_000 });
-    expect(options.timeout).toBeGreaterThan(
-      resolveMainLockTimeoutMs({ DB_MAIN_LOCK_TIMEOUT_MS: '10000' })
-    );
-  });
-
-  it('falls back to the default for an unusable override, as the pool does', () => {
-    expect(rerollTransactionOptions({ DB_MAIN_LOCK_TIMEOUT_MS: 'abc' })).toEqual(
-      rerollTransactionOptions({})
-    );
-  });
-
+describe('REROLL_TRANSACTION_OPTIONS', () => {
   it('is what the module-level options resolved from the process env', () => {
-    expect(REROLL_TRANSACTION_OPTIONS).toEqual(rerollTransactionOptions());
+    expect(REROLL_TRANSACTION_OPTIONS).toEqual(mainPoolTransactionOptions());
   });
 });

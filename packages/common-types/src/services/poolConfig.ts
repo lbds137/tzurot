@@ -204,6 +204,37 @@ export function mainPoolConnectionOptions(env: NodeJS.ProcessEnv = process.env):
   };
 }
 
+const PRISMA_DEFAULT_TRANSACTION_TIMEOUT_MS = 5000;
+const PRISMA_DEFAULT_TRANSACTION_MAX_WAIT_MS = 2000;
+
+/**
+ * `$transaction` options for an interactive transaction on the main pool,
+ * derived from the RESOLVED main-pool server `lock_timeout`
+ * (`DB_MAIN_LOCK_TIMEOUT_MS` when set, else the default;
+ * `resolveMainLockTimeoutMs` is what the pool itself reads):
+ *
+ * - `timeout` is five times it, so a waiter on a row lock hits its 55P03
+ *   inside the transaction's budget and fails by that name, not by Prisma's 5 s
+ *   default expiring first, however the lock timeout is tuned.
+ * - `maxWait` (how long the transaction may wait to start; per Prisma's docs a
+ *   wait for a pooled connection, not probed here) is one lock timeout: the same
+ *   patience a row-lock wait gets, and set explicitly so Prisma's 2 s default
+ *   (`transactionOptions` in the generated client) does not sit under a raised
+ *   lock timeout and fail the transaction first.
+ */
+export function mainPoolTransactionOptions(env: NodeJS.ProcessEnv = process.env): {
+  timeout: number;
+  maxWait: number;
+} {
+  const lockTimeoutMs = resolveMainLockTimeoutMs(env);
+  // Never below Prisma's own defaults: a small lock timeout must not shrink the
+  // transaction budget or the connection wait under what an ordinary commit needs.
+  return {
+    timeout: Math.max(PRISMA_DEFAULT_TRANSACTION_TIMEOUT_MS, lockTimeoutMs * 5),
+    maxWait: Math.max(PRISMA_DEFAULT_TRANSACTION_MAX_WAIT_MS, lockTimeoutMs),
+  };
+}
+
 /** Resolve the fast-pool `max` (must be ≥ 1). */
 export function resolveFastPoolMax(env: NodeJS.ProcessEnv = process.env): number {
   return parseIntEnv(env.DB_FAST_POOL_MAX, FAST_POOL_DEFAULTS.MAX, 1);

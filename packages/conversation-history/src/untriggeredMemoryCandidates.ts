@@ -5,6 +5,7 @@
  */
 
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
+import { escapeLikeWildcards } from '@tzurot/common-types/utils/likeEscape';
 
 /** Candidates read per table, after the reply-text prefilter; more than one exact match is ambiguous. */
 export const UNTRIGGERED_CANDIDATES = 3;
@@ -30,7 +31,13 @@ export interface UntriggeredCandidates {
  */
 export async function findUntriggeredMemoryCandidates(
   prisma: Pick<PrismaClient, 'memory' | 'pendingMemory'>,
-  row: { content: string; personaId: string; personalityId: string; createdAt: Date },
+  row: {
+    content: string;
+    channelId: string;
+    personaId: string;
+    personalityId: string;
+    createdAt: Date;
+  },
   prefilterText: string,
   excluded: { excludeMemoryIds?: string[]; excludePendingIds?: string[] } = {}
 ): Promise<UntriggeredCandidates> {
@@ -41,6 +48,10 @@ export async function findUntriggeredMemoryCandidates(
   const window = { gte: row.createdAt, lte: new Date() };
   const excludedMemory = excluded.excludeMemoryIds ?? [];
   const excludedPending = excluded.excludePendingIds ?? [];
+  // `contains` reads `%`, `_` and `\` as LIKE syntax. Escaping comes after the
+  // slice, which could otherwise cut an escape pair.
+  const whole = escapeLikeWildcards(prefilterText);
+  const start = escapeLikeWildcards(row.content.slice(0, CHUNK_PREFIX_LENGTH));
 
   // Pending rows first: a retry turns a pending row into a memory, so one that
   // finishes between the two reads is seen as a memory, not missed in both.
@@ -49,7 +60,8 @@ export async function findUntriggeredMemoryCandidates(
       personaId: row.personaId,
       personalityId: row.personalityId,
       createdAt: window,
-      text: { contains: prefilterText },
+      metadata: { path: ['channelId'], equals: row.channelId },
+      text: { contains: whole },
       ...(excludedPending.length > 0 && { id: { notIn: excludedPending } }),
     },
     select: { id: true, text: true, metadata: true },
@@ -60,6 +72,7 @@ export async function findUntriggeredMemoryCandidates(
     where: {
       personaId: row.personaId,
       personalityId: row.personalityId,
+      channelId: row.channelId,
       visibility: 'normal',
       type: 'memory',
       isSummarized: false,
@@ -68,11 +81,8 @@ export async function findUntriggeredMemoryCandidates(
       // A chunked memory never holds the whole reply: find its chunks by the
       // reply's start.
       OR: [
-        { content: { contains: prefilterText } },
-        {
-          chunkGroupId: { not: null },
-          content: { contains: row.content.slice(0, CHUNK_PREFIX_LENGTH) },
-        },
+        { content: { contains: whole } },
+        { chunkGroupId: { not: null }, content: { contains: start } },
       ],
       ...(excludedMemory.length > 0 && { id: { notIn: excludedMemory } }),
     },

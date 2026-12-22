@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  hasProvableStart,
   pendingMessageIds,
   resemblesReply,
   sameReplyText,
@@ -43,9 +44,28 @@ describe('replyMemoryMatch', () => {
   });
 
   it('sees a resemblance in a shared start, either way round', () => {
-    expect(resemblesReply('one\ntwo', 'one two and a tail')).toBe(true);
-    expect(resemblesReply('one two and a tail', 'one\ntwo')).toBe(true);
+    const start = 'one two '.repeat(20);
+    expect(resemblesReply(start.replaceAll(' ', '\n'), `${start}and a tail`)).toBe(true);
+    expect(resemblesReply(`${start}and a tail`, start.replaceAll(' ', '\n'))).toBe(true);
     expect(resemblesReply('one two', 'two one')).toBe(false);
+  });
+
+  it('takes a text under 80 non-whitespace characters only when both are the same', () => {
+    const short = 'a'.repeat(79);
+    expect(resemblesReply(short, `${short}b`)).toBe(false);
+    expect(resemblesReply(`${short}b`, short)).toBe(false);
+    expect(resemblesReply(`${short}b`, `${short}b and a tail`)).toBe(true);
+    expect(resemblesReply(short, short)).toBe(true);
+    expect(resemblesReply('one\ntwo', 'one two')).toBe(true);
+    expect(resemblesReply('one two', 'one two and a tail')).toBe(false);
+    expect(resemblesReply('', ' \n')).toBe(false);
+  });
+
+  it('calls a start provable from 80 characters, whitespace not counted', () => {
+    expect(hasProvableStart('a'.repeat(79))).toBe(false);
+    expect(hasProvableStart('a'.repeat(80))).toBe(true);
+    expect(hasProvableStart('a '.repeat(79))).toBe(false);
+    expect(hasProvableStart('a '.repeat(80))).toBe(true);
   });
 
   it('compares the first 80 characters and no further', () => {
