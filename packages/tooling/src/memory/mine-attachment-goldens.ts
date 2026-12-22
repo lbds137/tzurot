@@ -23,6 +23,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
+import { leavesTraceSql } from '@tzurot/common-types/services/storedTurnModeSql';
 import type { Environment } from '../utils/env-runner.js';
 import { pickEvenlySpaced } from './sampling.js';
 import {
@@ -262,7 +263,7 @@ async function fetchAttachmentCandidates(
     WHERE persona_id = ${personaId}::uuid
       AND role = 'user'
       AND deleted_at IS NULL
-      AND (message_metadata->>'incognito') IS DISTINCT FROM 'true'
+      AND ${leavesTraceSql('message_metadata')}
       AND (
         content ~ ${'\\[(Image|Sticker|Link preview): [^\\]]*\\]\n'}
         OR content LIKE '%<voice_transcripts>%'

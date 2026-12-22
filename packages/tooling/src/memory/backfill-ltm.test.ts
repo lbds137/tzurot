@@ -368,6 +368,22 @@ describe('backfill-ltm', () => {
       expect(serialized).toContain("IS DISTINCT FROM 'true'");
     });
 
+    it('filters on the stored turnMode', async () => {
+      const mockPrisma = {
+        $queryRaw: vi.fn().mockResolvedValue([]),
+      };
+
+      await queryConversationHistory(
+        mockPrisma as never,
+        new Date('2026-02-09'),
+        new Date('2026-02-17')
+      );
+
+      expect(JSON.stringify(mockPrisma.$queryRaw.mock.calls[0])).toContain(
+        "message_metadata->'turnMode'"
+      );
+    });
+
     it('should call $queryRaw with personality filter', async () => {
       const mockPrisma = {
         $queryRaw: vi.fn().mockResolvedValue([]),

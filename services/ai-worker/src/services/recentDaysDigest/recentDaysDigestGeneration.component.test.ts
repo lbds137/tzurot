@@ -2,9 +2,9 @@
  * Component test for `loadWindowRows` (PGLite).
  *
  * Pins the real Postgres JSONB filter against `conversation_history` so both
- * user and assistant rows carrying `incognito: true` (any kind or legacy) stay
- * out of the digest input window while normal rows (NULL, `{}`, `incognito: false`)
- * load in newest-first order.
+ * user and assistant rows carrying `incognito: true` (any kind or legacy), or a
+ * stored `turnMode` that leaves no trace, stay out of the digest input window
+ * while normal rows (NULL, `{}`, `incognito: false`) load in newest-first order.
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
@@ -125,5 +125,22 @@ describe('loadWindowRows (PGLite)', () => {
     const rows = await loadWindowRows(prisma, makePair(), NOW);
 
     expect(rows.map(r => r.content)).toEqual(['explicit false', 'empty metadata', 'null metadata']);
+  });
+
+  it('applies the stored turnMode to the window', async () => {
+    const allOn = { usesPast: true, leavesTrace: true, knowsYou: true };
+    await seedRow('ordinary older', 'user', minutesAgo(60), {});
+    await seedRow('no trace', 'assistant', minutesAgo(50), {
+      turnMode: { ...allOn, leavesTrace: false },
+    });
+    await seedRow('no past', 'user', minutesAgo(40), {
+      turnMode: { ...allOn, usesPast: false },
+    });
+    await seedRow('malformed', 'assistant', minutesAgo(30), { turnMode: 'x' });
+    await seedRow('ordinary newer', 'user', minutesAgo(20), {});
+
+    const rows = await loadWindowRows(prisma, makePair(), NOW);
+
+    expect(rows.map(r => r.content)).toEqual(['ordinary newer', 'no past', 'ordinary older']);
   });
 });

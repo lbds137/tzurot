@@ -1,6 +1,6 @@
 /**
  * What the reroll routes share about one attempt: the history row's metadata
- * (incognito flag and kind, abort tombstones), the row lock that serializes a
+ * (stored turn mode and kind, abort tombstones), the row lock that serializes a
  * commit against an abort, and the abort transaction itself.
  *
  * Commit and abort each lock the OLD row (`SELECT … FOR UPDATE`) before they
@@ -19,6 +19,7 @@ import {
   incognitoKindSchema,
   type IncognitoKind,
 } from '@tzurot/common-types/types/schemas/message';
+import { resolveStoredTurnMode } from '@tzurot/common-types/utils/storedTurnMode';
 import { generateRerolledConversationHistoryUuid } from '@tzurot/common-types/utils/deterministicUuid';
 import { mergeMessageMetadata, propagateDeletionToFacts } from '@tzurot/conversation-history';
 import type { RouteDeps } from '../routeDeps.js';
@@ -39,14 +40,28 @@ export function metadataRecord(value: unknown): Record<string, unknown> {
     : {};
 }
 
+/** Whether the stored turn mode (see `resolveStoredTurnMode`) leaves no trace. */
 export function storedIncognito(row: { messageMetadata: unknown }): boolean {
-  return metadataRecord(row.messageMetadata).incognito === true;
+  const mode = resolveStoredTurnMode(row.messageMetadata);
+  return mode !== null && !mode.leavesTrace;
 }
 
-/** The stored anonymity kind, or undefined for a legacy row or an unrecognised value. */
+/**
+ * The stored anonymity kind. A row without `turnMode` gives its stored kind, or
+ * undefined for a legacy row or an unrecognised value. A row with `turnMode`
+ * derives it from the resolved mode, so it agrees with `storedIncognito`.
+ */
 export function storedIncognitoKind(row: { messageMetadata: unknown }): IncognitoKind | undefined {
-  const parsed = incognitoKindSchema.safeParse(metadataRecord(row.messageMetadata).incognitoKind);
-  return parsed.success ? parsed.data : undefined;
+  const metadata = metadataRecord(row.messageMetadata);
+  if (metadata.turnMode === undefined) {
+    const parsed = incognitoKindSchema.safeParse(metadata.incognitoKind);
+    return parsed.success ? parsed.data : undefined;
+  }
+  const mode = resolveStoredTurnMode(metadata);
+  if (mode === null || mode.leavesTrace) {
+    return undefined;
+  }
+  return mode.knowsYou ? 'session' : 'summon';
 }
 
 /**

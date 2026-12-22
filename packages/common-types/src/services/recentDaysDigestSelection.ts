@@ -23,6 +23,7 @@ import {
   RECENT_DAYS_DIGEST_STATUS,
   type RecentDaysDigestStatus,
 } from '../constants/recentDaysDigest.js';
+import { leavesTraceSql } from './storedTurnModeSql.js';
 
 /** One (persona, personality) pair due for a digest generation, plus every
  *  field the prompt builder and the store need to act on it. */
@@ -101,10 +102,11 @@ function toCandidatePair(row: RawCandidateRow): DigestCandidatePair {
   };
 }
 
-/** The window CTE: every non-deleted, non-incognito `conversation_history`
- *  row inside the window and past the pair's epoch, narrowed by the caller's
- *  `scope` predicate over the joined `pl`/`pa` aliases — the ONLY thing the
- *  two callers differ on (a slug set vs. one named pair). */
+/** The window CTE: every non-deleted `conversation_history` row that leaves a
+ *  trace (see `leavesTraceSql`), inside the window and past the pair's epoch,
+ *  narrowed by the caller's `scope` predicate over the joined `pl`/`pa`
+ *  aliases — the ONLY thing the two callers differ on (a slug set vs. one
+ *  named pair). */
 function candidateRowsCte(scope: Prisma.Sql, windowStart: Date): Prisma.Sql {
   return Prisma.sql`
     candidate_rows AS (
@@ -120,7 +122,7 @@ function candidateRowsCte(scope: Prisma.Sql, windowStart: Date): Prisma.Sql {
         AND ch.deleted_at IS NULL
         AND ch.created_at >= ${windowStart}::timestamptz
         AND (cfg.last_context_reset IS NULL OR ch.created_at >= cfg.last_context_reset)
-        AND (ch.message_metadata->>'incognito') IS DISTINCT FROM 'true'
+        AND ${leavesTraceSql('ch.message_metadata')}
     )`;
 }
 

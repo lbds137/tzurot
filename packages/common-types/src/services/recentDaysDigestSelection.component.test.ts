@@ -48,6 +48,7 @@ const LETTER_HEX: Record<string, string> = {
   p: '19',
   q: '1a',
   r: '1b',
+  s: '1c',
 };
 
 function personalityId(letter: string): string {
@@ -601,5 +602,56 @@ describe('loadDigestPairForDryRun', () => {
     expect(selected).toHaveLength(1);
     expect(selected[0].windowRowCount).toBe(3);
     expect(selected[0].newestRowAt.toISOString()).toBe(normalNewest.toISOString());
+
+    // 3 = the NULL, {} and incognito:false rows.
+    const dryRun = await loadDigestPairForDryRun(
+      prisma,
+      { personaId: PERSONA_ID, personalitySlug: 'char-r' },
+      NOW
+    );
+    expect(dryRun?.windowRowCount).toBe(3);
+  });
+
+  it('applies the stored turnMode to selection and watermark', async () => {
+    await seedPersonality('s', 'char-s');
+    const allOn = { usesPast: true, leavesTrace: true, knowsYou: true };
+    const noTrace = { ...allOn, leavesTrace: false };
+    const normalNewest = hoursAgo(2);
+    await seedHistoryRow('s', hoursAgo(6), { role: 'user', messageMetadata: {} });
+    await seedHistoryRow('s', hoursAgo(5), {
+      role: 'assistant',
+      messageMetadata: { turnMode: noTrace },
+    });
+    await seedHistoryRow('s', hoursAgo(4), {
+      role: 'user',
+      messageMetadata: { turnMode: { ...allOn, usesPast: false } },
+    });
+    await seedHistoryRow('s', hoursAgo(3), {
+      role: 'assistant',
+      messageMetadata: { turnMode: 'x' },
+    });
+    await seedHistoryRow('s', normalNewest, { role: 'user', messageMetadata: {} });
+    await seedHistoryRow('s', hoursAgo(1), {
+      role: 'assistant',
+      messageMetadata: { turnMode: noTrace },
+    });
+
+    const selected = await selectDigestCandidatePairs(prisma, {
+      personalitySlugs: ['char-s'],
+      promptVersion: PROMPT_VERSION,
+      limit: 10,
+      now: NOW,
+    });
+    const dryRun = await loadDigestPairForDryRun(
+      prisma,
+      { personaId: PERSONA_ID, personalitySlug: 'char-s' },
+      NOW
+    );
+
+    expect(selected).toHaveLength(1);
+    for (const pair of [selected[0], dryRun]) {
+      expect(pair?.windowRowCount).toBe(3);
+      expect(pair?.newestRowAt.toISOString()).toBe(normalNewest.toISOString());
+    }
   });
 });

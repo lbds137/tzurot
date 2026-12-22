@@ -18,6 +18,32 @@ import {
   type CrossChannelHistoryGroupEntry,
 } from './message.js';
 
+describe('messageMetadataSchema turnMode', () => {
+  it('leaves an absent key absent', () => {
+    const parsed = messageMetadataSchema.parse({ incognito: true });
+
+    expect('turnMode' in parsed).toBe(false);
+  });
+
+  it('passes a valid value through', () => {
+    const turnMode = { usesPast: false, leavesTrace: true, knowsYou: true };
+
+    expect(messageMetadataSchema.parse({ turnMode }).turnMode).toEqual(turnMode);
+  });
+
+  it.each([
+    ['null', null],
+    ['a string', 'x'],
+    ['an empty object', {}],
+    ['a partial object', { leavesTrace: true }],
+  ])('reads %s as all off and keeps incognito beside it', (_name, turnMode) => {
+    const parsed = messageMetadataSchema.parse({ incognito: true, turnMode });
+
+    expect(parsed.turnMode).toEqual({ usesPast: false, leavesTrace: false, knowsYou: false });
+    expect(parsed.incognito).toBe(true);
+  });
+});
+
 describe('crossChannelMessageSchema', () => {
   it('should accept a valid message with all fields', () => {
     const msg: CrossChannelMessage = {

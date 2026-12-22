@@ -261,6 +261,27 @@ export const forwardedOriginSchema = z.object({
   channelName: z.string().optional(),
 });
 
+/** What a turn may read and where it may show up; see `messageMetadataSchema.turnMode`. */
+export const turnModeSchema = z.object({
+  /** The turn may draw on earlier conversation and memory. */
+  usesPast: z.boolean(),
+  /**
+   * The turn may appear in or feed anything outside its own channel history:
+   * memories, digests, other channels.
+   */
+  leavesTrace: z.boolean(),
+  /** The turn runs with the user's persona. */
+  knowsYou: z.boolean(),
+});
+export type TurnMode = z.infer<typeof turnModeSchema>;
+
+/** The strictest mode: every field off. */
+export const TURN_MODE_ALL_OFF = {
+  usesPast: false,
+  leavesTrace: false,
+  knowsYou: false,
+} as const satisfies TurnMode;
+
 /**
  * Message metadata schema
  * Structured metadata stored in conversation_history.message_metadata JSONB column
@@ -310,6 +331,12 @@ export const messageMetadataSchema = z.object({
    * rows; a reroll treats an absent kind as `summon` (privacy-safe).
    */
   incognitoKind: incognitoKindSchema.optional(),
+  /**
+   * The turn's mode. Absent = no opinion from this field. A malformed value
+   * reads as all off rather than failing the whole blob, which would drop
+   * `incognito` too. Read it through `resolveStoredTurnMode`, not directly.
+   */
+  turnMode: turnModeSchema.catch(() => ({ ...TURN_MODE_ALL_OFF })).optional(),
   /**
    * Reroll attempt ids whose abort ran against this row (newest last, bounded
    * by `ABORTED_REROLL_ATTEMPTS_KEPT`). A commit refuses an attempt listed here.

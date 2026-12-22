@@ -539,6 +539,16 @@ describe('parseMessageMetadata — SQL NULL vs malformed value (log-only distinc
     expect(mockLoggerWarn).not.toHaveBeenCalled();
   });
 
+  it('keeps incognito beside a malformed turnMode, which reads as all off', () => {
+    const parsed = parseMessageMetadata({ incognito: true, turnMode: 'x' });
+
+    expect(parsed).toEqual({
+      incognito: true,
+      turnMode: { usesPast: false, leavesTrace: false, knowsYou: false },
+    });
+    expect(mockLoggerWarn).not.toHaveBeenCalled();
+  });
+
   it('warns on a malformed stored blob that fails schema validation', () => {
     // A bare number can never satisfy the object schema, so this reliably
     // takes the failure branch regardless of what fields it checks.
