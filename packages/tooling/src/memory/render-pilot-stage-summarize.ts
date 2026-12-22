@@ -115,8 +115,7 @@ async function summarizeOneRow(
         ])
       : null;
   const outcome = decideSummaryOutcome(first, retry);
-  const chosenParseFailed =
-    retry !== null && outcome.text === retry.text ? retry.parseFailed : first.parseFailed;
+  const chosenParseFailed = outcome.text === retry?.text ? retry.parseFailed : first.parseFailed;
   return {
     rowId: row.id,
     summary: outcome.text,
