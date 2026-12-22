@@ -204,6 +204,7 @@ describe('Channel Settings Dashboard', () => {
       replied: false,
       editReply: mockEditReply,
       user: { id: '123456789' },
+      client: { user: { username: 'TestBot' } },
       memberPermissions: { has: vi.fn().mockReturnValue(hasPermission) },
     };
 
