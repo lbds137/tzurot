@@ -109,10 +109,13 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/admin/servers.ts | setTimestamp | 1 |
 | services/bot-client/src/commands/admin/servers.ts | setTitle | 1 |
 | services/bot-client/src/commands/admin/servers.ts | values | 1 |
+| services/bot-client/src/commands/admin/settings.ts | client | 1 |
 | services/bot-client/src/commands/admin/settings.ts | customId | 3 |
+| services/bot-client/src/commands/admin/settings.ts | escapeMarkdown | 1 |
 | services/bot-client/src/commands/admin/settings.ts | id | 2 |
 | services/bot-client/src/commands/admin/settings.ts | replied | 1 |
-| services/bot-client/src/commands/admin/settings.ts | user | 1 |
+| services/bot-client/src/commands/admin/settings.ts | user | 2 |
+| services/bot-client/src/commands/admin/settings.ts | username | 1 |
 | services/bot-client/src/commands/admin/settingsSet.ts | getString | 3 |
 | services/bot-client/src/commands/admin/settingsSet.ts | options | 3 |
 | services/bot-client/src/commands/admin/settingsSystemUpdate.ts | id | 1 |
@@ -1762,9 +1765,11 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/dashboard/settings/SettingsDashboardBuilder.ts | setTitle | 2 |
 | services/bot-client/src/utils/dashboard/settings/SettingsDashboardBuilder.ts | setValue | 1 |
 | services/bot-client/src/utils/dashboard/settings/SettingsDashboardHandler.ts | channelId | 1 |
+| services/bot-client/src/utils/dashboard/settings/SettingsDashboardHandler.ts | client | 1 |
 | services/bot-client/src/utils/dashboard/settings/SettingsDashboardHandler.ts | customId | 4 |
 | services/bot-client/src/utils/dashboard/settings/SettingsDashboardHandler.ts | id | 6 |
-| services/bot-client/src/utils/dashboard/settings/SettingsDashboardHandler.ts | user | 5 |
+| services/bot-client/src/utils/dashboard/settings/SettingsDashboardHandler.ts | user | 6 |
+| services/bot-client/src/utils/dashboard/settings/SettingsDashboardHandler.ts | username | 1 |
 | services/bot-client/src/utils/dashboard/settings/SettingsDashboardHandler.ts | values | 1 |
 | services/bot-client/src/utils/dashboard/settings/SettingsModalFactory.ts | addComponents | 2 |
 | services/bot-client/src/utils/dashboard/settings/SettingsModalFactory.ts | setCustomId | 2 |
@@ -1776,6 +1781,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/dashboard/settings/SettingsModalFactory.ts | setTitle | 1 |
 | services/bot-client/src/utils/dashboard/settings/SettingsModalFactory.ts | setValue | 1 |
 | services/bot-client/src/utils/dashboard/settings/createSettingsCommandHandlers.ts | customId | 3 |
+| services/bot-client/src/utils/dashboard/settings/settingSourceText.ts | escapeMarkdown | 1 |
 | services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts | addComponents | 15 |
 | services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts | setCustomId | 15 |
 | services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts | setDisabled | 5 |
@@ -3228,6 +3234,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/admin/presence.ts | activities | 2 |
 | services/bot-client/src/commands/admin/presence.ts | type | 1 |
 | services/bot-client/src/commands/admin/servers.ts | size | 1 |
+| services/bot-client/src/commands/admin/settings.ts | maskedLink | 1 |
 | services/bot-client/src/commands/history/index.ts | ephemeral | 1 |
 | services/bot-client/src/commands/history/purge.ts | maskedLink | 1 |
 | services/bot-client/src/commands/memory/batchDelete.ts | componentType | 1 |
@@ -3257,6 +3264,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/confirmation/confirmDestructive.ts | maskedLink | 1 |
 | services/bot-client/src/utils/dashboard/postActionScreen.ts | * | 1 |
 | services/bot-client/src/utils/dashboard/settings/SettingsDashboardBuilder.ts | maskedLink | 1 |
+| services/bot-client/src/utils/dashboard/settings/settingSourceText.ts | maskedLink | 1 |
 | services/bot-client/src/utils/dashboard/settings/settingsResetFlow.ts | maskedLink | 1 |
 | services/bot-client/src/utils/dashboard/sharedBackButtonHandler.ts | * | 1 |
 | services/bot-client/src/utils/deployCommands.ts | * | 1 |
@@ -3299,4 +3307,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3229 entries across 7442 sites.
+Total: 3237 entries across 7452 sites.
