@@ -55,6 +55,17 @@ describe('seedSystemSettingsIfUnset', () => {
     expect(bag).toMatchObject(buildSystemSettingsSeed());
   });
 
+  it('seeds the per-character switch map as empty, which changes no character', async () => {
+    await seedSystemSettingsIfUnset(prisma);
+
+    const { values } = capturedCall();
+    const seedJson = values.find(
+      (value): value is string => typeof value === 'string' && value.startsWith('{')
+    );
+    const bag = SystemSettingsSchema.parse(JSON.parse(seedJson as string));
+    expect(bag.characterMemorySwitches).toEqual({});
+  });
+
   it('swallows DB errors (readers fall back to in-code constants)', async () => {
     mockExecuteRaw.mockRejectedValue(new Error('db down'));
 

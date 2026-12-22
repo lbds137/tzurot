@@ -286,7 +286,7 @@ async function buildSingleRebuiltTurn(
     dataSource: deps.dataSource,
     historyEntries: rawHistory,
     personality,
-    personalitySlug: personality.slug,
+    personalityRef: { id: personality.id, slug: personality.slug },
     activePersonaId: trigger.persona_id,
     internalUserId: owner.internalUserId,
     now: turnDate,
@@ -295,6 +295,7 @@ async function buildSingleRebuiltTurn(
       rosterBlurbEnabled: settings.rosterBlurbEnabled,
       recentDaysDigestEnabled: settings.recentDaysDigestEnabled,
       recentDaysDigestPersonalities: settings.recentDaysDigestPersonalities,
+      characterMemorySwitches: settings.characterMemorySwitches,
     },
   });
 

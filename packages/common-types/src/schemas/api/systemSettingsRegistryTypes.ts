@@ -31,8 +31,18 @@ export type SystemSettingGroup =
  */
 export const SEED_SOURCE_NEW = '(none — introduced as a system setting)';
 
-/** Which input control the setting renders as (dashboard + slash-setter coercion). */
-export type SystemSettingControl = 'boolean' | 'integer' | 'enum' | 'model' | 'list';
+/**
+ * Which input control the setting renders as (dashboard + slash-setter
+ * coercion). 'internal' = stored and read by the services but shown and
+ * written by no settings surface.
+ */
+export type SystemSettingControl = 'boolean' | 'integer' | 'enum' | 'model' | 'list' | 'internal';
+
+/** The keys whose control is 'internal'. A colocated test pins agreement with the registry. */
+export type InternalSystemSettingKey = 'characterMemorySwitches';
+
+/** Every key a settings surface may list or accept. */
+export type VisibleSystemSettingKey = Exclude<keyof SystemSettings, InternalSystemSettingKey>;
 
 /**
  * When a write takes effect. 'live' = next read; 'rebuild' = on singleton
@@ -113,4 +123,5 @@ export type OperationsRegistryKey =
   | 'realMessagesEnabled'
   | 'headerSpoofNeutralizeEnabled'
   | 'recentDaysDigestEnabled'
-  | 'recentDaysDigestPersonalities';
+  | 'recentDaysDigestPersonalities'
+  | 'characterMemorySwitches';

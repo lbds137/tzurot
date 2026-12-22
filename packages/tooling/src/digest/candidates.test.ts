@@ -83,6 +83,7 @@ describe('digestCandidates', () => {
     getMock.mockImplementation((key: string) => {
       if (key === 'recentDaysDigestEnabled') return true;
       if (key === 'recentDaysDigestPersonalities') return ['char-a'];
+      if (key === 'characterMemorySwitches') return {};
       throw new Error(`unexpected settings key: ${key}`);
     });
     selectMock.mockResolvedValue([]);
@@ -96,6 +97,22 @@ describe('digestCandidates', () => {
     expect(selectMock).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ personalitySlugs: ['char-a'], promptVersion: 1 })
+    );
+  });
+  it('passes the per-character recap switches to the selection as id sets', async () => {
+    getMock.mockImplementation((key: string) => {
+      if (key === 'recentDaysDigestEnabled') return true;
+      if (key === 'recentDaysDigestPersonalities') return ['char-a'];
+      if (key === 'characterMemorySwitches') {
+        return { 'id-on': { recap: 'on' }, 'id-off': { recap: 'off' } };
+      }
+      throw new Error(`unexpected settings key: ${key}`);
+    });
+    await digestCandidates({ env: 'dev' });
+
+    expect(selectMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ onIds: ['id-on'], offIds: ['id-off'] })
     );
   });
 

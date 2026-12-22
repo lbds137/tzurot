@@ -51,6 +51,10 @@ export interface DigestCandidatePair {
 
 export interface SelectDigestCandidatePairsInput {
   personalitySlugs: string[];
+  /** Characters explicitly switched on: due even when their slug is not listed. */
+  onIds: string[];
+  /** Characters explicitly switched off: never due, even when their slug is listed. */
+  offIds: string[];
   promptVersion: number;
   limit: number;
   now?: Date;
@@ -175,7 +179,8 @@ const PAIR_SELECT = Prisma.sql`
  * generation, ordered purge/refresh first, then never-generated, then
  * oldest-generated-first.
  *
- * A pair is due when: the personality's slug is in `personalitySlugs`; at
+ * A pair is due when: the personality's id is in `onIds`, or its slug is in
+ * `personalitySlugs` and its id is not in `offIds`; at
  * least one non-deleted `conversation_history` row falls inside the window
  * (and past the pair's epoch, when one is active); the pair either has no
  * digest row, has new rows past its watermark, was manually requested since
@@ -193,15 +198,20 @@ export async function selectDigestCandidatePairs(
   prisma: PrismaClient,
   input: SelectDigestCandidatePairsInput
 ): Promise<DigestCandidatePair[]> {
-  const { personalitySlugs, promptVersion, limit } = input;
-  if (personalitySlugs.length === 0) {
+  const { personalitySlugs, onIds, offIds, promptVersion, limit } = input;
+  if (personalitySlugs.length === 0 && onIds.length === 0) {
     return [];
   }
   const now = input.now ?? new Date();
   const windowStart = new Date(now.getTime() - RECENT_DAYS_DIGEST.WINDOW_DAYS * 86_400_000);
   const regenCutoff = new Date(now.getTime() - RECENT_DAYS_DIGEST.MIN_REGEN_INTERVAL_MS);
 
-  const scope = Prisma.sql`pl.slug = ANY(${personalitySlugs}::text[])`;
+  // Narrowed here, before LIMIT: filtering the selected rows afterwards would
+  // let switched-off pairs use up the batch.
+  const scope = Prisma.sql`(
+    pl.id = ANY(${onIds}::uuid[])
+    OR (pl.slug = ANY(${personalitySlugs}::text[]) AND NOT (pl.id = ANY(${offIds}::uuid[])))
+  )`;
   const rows = await prisma.$queryRaw<RawCandidateRow[]>`
     WITH ${candidateRowsCte(scope, windowStart)},
     ${PAIRS_CTE}

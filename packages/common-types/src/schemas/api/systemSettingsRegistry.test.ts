@@ -10,9 +10,11 @@ import { SystemSettingsSchema } from './systemSettings.js';
 import {
   SYSTEM_SETTINGS_REGISTRY,
   SYSTEM_SETTINGS_KEYS,
+  VISIBLE_SYSTEM_SETTINGS_KEYS,
   SYSTEM_SETTINGS_FALLBACKS,
   buildSystemSettingsSeed,
 } from './systemSettingsRegistry.js';
+import type { InternalSystemSettingKey } from './systemSettingsRegistryTypes.js';
 
 describe('SYSTEM_SETTINGS_REGISTRY completeness', () => {
   it('has an entry for every schema key (inverse of the compile-time check)', () => {
@@ -237,5 +239,23 @@ describe('the archive-summary switches (memory-archive group)', () => {
     expect(meta.min).toBe(1);
     expect(meta.max).toBe(100000);
     expect(meta.fallback).toBe(2000);
+  });
+});
+
+describe('internal settings', () => {
+  it('the internal-control entries are exactly InternalSystemSettingKey, and no visible key', () => {
+    // `satisfies` makes typecheck:spec require every member of the type here.
+    const declared = {
+      characterMemorySwitches: true,
+    } satisfies Record<InternalSystemSettingKey, true>;
+    const internal = SYSTEM_SETTINGS_KEYS.filter(
+      key => SYSTEM_SETTINGS_REGISTRY[key].control === 'internal'
+    );
+
+    expect(internal).toEqual(Object.keys(declared));
+    expect([...VISIBLE_SYSTEM_SETTINGS_KEYS, ...internal].sort()).toEqual(
+      [...SYSTEM_SETTINGS_KEYS].sort()
+    );
+    expect(VISIBLE_SYSTEM_SETTINGS_KEYS).not.toContain('characterMemorySwitches');
   });
 });

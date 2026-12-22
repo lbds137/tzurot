@@ -25,6 +25,7 @@ import {
   type SystemSettingGroup,
   type SystemSettingMeta,
   type SystemSettingsRegistry,
+  type VisibleSystemSettingKey,
 } from './systemSettingsRegistryTypes.js';
 
 // Re-exported for existing consumers that import these from this module.
@@ -338,6 +339,12 @@ export const SYSTEM_SETTINGS_REGISTRY: SystemSettingsRegistry = {
 export const SYSTEM_SETTINGS_KEYS = Object.keys(
   SYSTEM_SETTINGS_REGISTRY
 ) as readonly (keyof SystemSettings)[];
+
+/** The keys settings surfaces may list or accept: every non-'internal' control. */
+export const VISIBLE_SYSTEM_SETTINGS_KEYS: readonly VisibleSystemSettingKey[] =
+  SYSTEM_SETTINGS_KEYS.filter(
+    (key): key is VisibleSystemSettingKey => SYSTEM_SETTINGS_REGISTRY[key].control !== 'internal'
+  );
 
 /**
  * The in-code floor beneath the floor: the full resolved bag served before the

@@ -10,6 +10,7 @@ import { type SttDispatch } from '@tzurot/common-types/types/sttProvider';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { attachmentUrlShape } from '@tzurot/common-types/utils/logContentPreview';
 import { getSystemSetting } from '@tzurot/common-types/services/SystemSettingsService';
+import { resolveRecentDaysRecap } from '@tzurot/common-types/utils/characterMemorySwitches';
 import { HARDCODED_CONFIG_DEFAULTS } from '@tzurot/common-types/schemas/api/configOverrides';
 import type { StructuredHistoryEntry } from '../../../utils/conversationTypes.js';
 import {
@@ -338,9 +339,9 @@ export class ContextStep implements IPipelineStep {
    * volatile prefix renders TWICE per turn (the budget pre-pass and the shipped
    * prompt), so both passes must see identical input.
    *
-   * `recentDaysDigestPersonalities` is the SAME allowlist the sweep reads to
-   * decide which pairs to generate for — gating the render on it too (not only
-   * the spend) means delisting a character stops its render immediately rather
+   * `resolveRecentDaysRecap` is the SAME decision the sweep follows to
+   * choose which pairs to generate for — gating the render on it too (not only
+   * the spend) means switching a character off stops its render immediately rather
    * than waiting for the digest to age out of the freshness window.
    *
    * A fetch failure omits the section rather than failing the turn — the
@@ -354,7 +355,11 @@ export class ContextStep implements IPipelineStep {
     if (getSystemSetting('recentDaysDigestEnabled') !== true) {
       return undefined;
     }
-    if (!getSystemSetting('recentDaysDigestPersonalities').includes(personality.slug)) {
+    const recap = resolveRecentDaysRecap(personality, {
+      characterMemorySwitches: getSystemSetting('characterMemorySwitches'),
+      recentDaysDigestPersonalities: getSystemSetting('recentDaysDigestPersonalities'),
+    });
+    if (!recap.enabled) {
       return undefined;
     }
     if (this.dataSource === undefined) {

@@ -24,6 +24,7 @@ import {
   type DigestCandidatePair,
 } from '@tzurot/common-types/services/recentDaysDigestSelection';
 import { getSystemSetting } from '@tzurot/common-types/services/SystemSettingsService';
+import { partitionRecapSwitches } from '@tzurot/common-types/utils/characterMemorySwitches';
 import { contentDigest } from '@tzurot/common-types/utils/logContentPreview';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import {
@@ -259,7 +260,8 @@ export async function sweepRecentDaysDigests(
     return stats;
   }
   const slugs = getSystemSetting('recentDaysDigestPersonalities');
-  if (slugs.length === 0) {
+  const { onIds, offIds } = partitionRecapSwitches(getSystemSetting('characterMemorySwitches'));
+  if (slugs.length === 0 && onIds.length === 0) {
     stats.skipped = 'no_personalities';
     return stats;
   }
@@ -273,6 +275,8 @@ export async function sweepRecentDaysDigests(
   const now = new Date();
   const pairs = await selectDigestCandidatePairs(prisma, {
     personalitySlugs: slugs,
+    onIds,
+    offIds,
     promptVersion: RECENT_DAYS_DIGEST_PROMPT_VERSION,
     limit: RECENT_DAYS_DIGEST.MAX_GENERATIONS_PER_SWEEP,
     now,

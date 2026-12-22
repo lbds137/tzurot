@@ -120,6 +120,7 @@ function makeDeps(overrides?: Partial<RebuildQueryDeps>): RebuildQueryDeps {
       rosterBlurbEnabled: true,
       recentDaysDigestEnabled: true,
       recentDaysDigestPersonalities: ['lyra'],
+      characterMemorySwitches: {},
     }),
     ...overrides,
   };
@@ -421,6 +422,7 @@ describe('executeRebuildScript', () => {
         rosterBlurbEnabled: false,
         recentDaysDigestEnabled: true,
         recentDaysDigestPersonalities: ['other-char'],
+        characterMemorySwitches: {},
       }),
     });
     const gatedSummary = await executeRebuildScript(
@@ -462,6 +464,7 @@ describe('executeRebuildScript', () => {
         rosterBlurbEnabled: false,
         recentDaysDigestEnabled: false,
         recentDaysDigestPersonalities: [],
+        characterMemorySwitches: {},
       }),
     });
     await executeRebuildScript(
