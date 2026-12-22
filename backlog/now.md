@@ -14,15 +14,18 @@ _Recently resolved items move to the GitHub release notes at ship time — this 
 
 ---
 
-### 🚢 Next Release — 3.0.0 (leaving beta; theme: privacy follow-through, plainer settings, reply reliability)
+### 🚢 Next Release — 3.1.0 (theme: one switch per character, one older-replies setting)
 
-_beta.262 shipped 2026-12-20 23:11 UTC (PR 2986, `d8c6c4e3e`; 0 migrations)._
+_3.0.0 shipped 2026-12-22 18:27 UTC (PR 3023, `72decbe0e`; one additive migration, applied before the merge). 3.0.0 is the first stable release: new features bump the middle number, fixes the last, and the first changes only when something people use breaks, with Lila's yes._
 
-- **In already**: `TASK-1799` both halves (#3016 voice, #3021 text; they had to ship together and now can) · settings slices 1 to 3 (#3017, #3019, #3020) · release DM retry (#3007, one additive migration) · the rest per `pnpm ops release:range`
-- **Waiting on**: the release PR only (the ride-along, #3022, merged 2026-12-22: version bump, beta wording, `TASK-1856` skill edits). Lila approved PREPARING this cut on 2026-12-22; merging, the prod migration and any develop force-push each need their own yes. Moved to the next train, none blocks this one: `TASK-1760` release 2 · `TASK-1782` and `TASK-1788` (owner decisions).
-- **Explicitly NOT in**: `TASK-1356` (BYOK rotation redesign: design first, security-critical) · `TASK-1347`/`1174` (design- or ops-sized). · `TASK-1849` (older replies) and `TASK-1763` slice 4 (character switch), which ship in the release after 3.0.0 (Lila, 2026-12-22).
-- **Cut when**: the waiting-on list empties, or a backstop fires (~10 runtime PRs / ~250 files; `pnpm ops release:range`). The number is settled (Lila, 2026-12-22: 3.0.0 instead of beta.263); that approves no cut, and the release PR merge needs owner's explicit yes.
-- **Deploy notes**: one additive migration, `20261221162000_add_release_delivery_bot_level_retried_at`, already on dev and applied to prod BEFORE the merge with its own yes. At publish, run `gh release edit v3.0.0-beta.262 --prerelease` by hand (`release:publish` skips the demote on a stable version). Smoke and watch items live in `CURRENT.md`.
+- **In already**: nothing yet.
+- **Waiting on**: `TASK-1849` (one older-replies setting; built, needs a rebase, a cloud suite and its PR), then `TASK-1763` slice 4 (per-character Automatic / Always on / Always off switch, the recap control, the bot name in bold).
+- **Riding along if ready**: `TASK-1861` (reroll order for pending memories) · `TASK-1863` · `TASK-1760` release 2.
+- **Explicitly NOT in**: `TASK-1356` (BYOK rotation redesign: design first, security-critical) · `TASK-1347`/`1174` (design- or ops-sized) · recap on for everyone, which waits for the voice test (`TASK-1848`; Lila, 2026-12-22).
+- **Own `main`-cut PR, not this train**: `TASK-1862` (review-workflow port; its hand merge needs Lila's yes).
+- **Owner decisions**: `TASK-1782`, `TASK-1788`, `TASK-1852`.
+- **Deploy notes**: slice 4 may need a migration plus a data move that runs after the deploy (`docs/local/slice4-grounding.md`). When `main` holds commits `develop` lacks (a `main`-cut workflow change), GitHub refuses the release merge ("can't be rebased"): rebase `develop` onto `main` first, then merge or fast-forward. Both the prod migration and any force-push need their own yes.
+- **Cut when**: the waiting-on list empties, or a backstop fires (~10 runtime PRs / ~250 files; both at 0 after the cut; `pnpm ops release:range`). The merge needs Lila's explicit yes.
 - **After (`vNext+1` sketch)**: privacy-mode updates · 12-06 triage queue (`TASK-1694..1696`, `1698..1700`, owner tasks `1704`/`1705`) · `TASK-1644` Fable waves PR-7..10 (`2026-12-20 → 2027-01-03`) · `TASK-880` watch on the next z.ai timeout.
 
 ### 🎯 Current Focus (max 3)
