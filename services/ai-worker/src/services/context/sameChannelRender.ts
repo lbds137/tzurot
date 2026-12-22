@@ -217,8 +217,11 @@ function zeroCounts(verbatimExchanges: number): SameChannelRenderCounts {
  * Render a single older-exchange entry under `'summarized'` mode. An entry with
  * no `trigger` (a user turn, any non-assistant role, a reply naming no
  * character) is kept unchanged by reference. A character reply resolves a
- * summary from that character's own lookup, walking its trigger candidates in
- * order and taking the first hit; on a miss it stays verbatim.
+ * summary from that character's own lookup, walking its trigger candidates
+ * from the user message nearest the reply backwards and taking the first hit;
+ * on a miss it stays verbatim. The walk starts nearest because an earlier
+ * candidate can belong to a reply that is missing from this history, so its
+ * summary would describe an exchange the reader never sees next to this reply.
  */
 function renderSummarizedEntry<T extends RenderableEntry>(
   entry: T,
@@ -230,8 +233,8 @@ function renderSummarizedEntry<T extends RenderableEntry>(
     return entry;
   }
   const characterSummaries = summaries.get(trigger.personalityId);
-  for (const triggerId of trigger.triggerIds) {
-    const summary = characterSummaries?.get(triggerId);
+  for (let i = trigger.triggerIds.length - 1; i >= 0; i--) {
+    const summary = characterSummaries?.get(trigger.triggerIds[i]);
     if (summary !== undefined && summary.length > 0) {
       counts.summarized++;
       // The summary replaces the content that this turn's image descriptions,

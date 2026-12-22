@@ -1198,6 +1198,44 @@ describe('ContextStep same-channel render', () => {
     expect(prepared?.rawConversationHistory[3]?.content).toBe('second reply');
   });
 
+  it("looks up another character's older reply under that character's own id", async () => {
+    const history = [
+      { role: MessageRole.User, content: 'hi', discordMessageId: ['u1'] },
+      {
+        role: MessageRole.Assistant,
+        content: 'sibling reply',
+        personalityId: 'p-sibling',
+      },
+      // The responder's reply closes the older exchange; a sibling row alone
+      // never does, since exchanges are delimited by responder turns.
+      {
+        role: MessageRole.Assistant,
+        content: 'first reply',
+        personalityId: TEST_PERSONALITY.id,
+      },
+      { role: MessageRole.User, content: 'and again', discordMessageId: ['u2'] },
+      {
+        role: MessageRole.Assistant,
+        content: 'second reply',
+        personalityId: TEST_PERSONALITY.id,
+      },
+    ];
+    const getUsableAssistantSummariesByTriggerIds = vi.fn(async (personalityId: string) =>
+      personalityId === 'p-sibling'
+        ? new Map([['u1', 'the sibling summary']])
+        : new Map([['u1', 'the wrong summary']])
+    );
+    const { step } = sameChannelStep(history, getUsableAssistantSummariesByTriggerIds);
+
+    const prepared = await run(step, {
+      sameChannelRenderMode: 'summarized',
+      sameChannelVerbatimExchanges: 1,
+    });
+
+    expect(getUsableAssistantSummariesByTriggerIds).toHaveBeenCalledWith('p-sibling', ['u1']);
+    expect(prepared?.rawConversationHistory[1]?.content).toBe('the sibling summary');
+  });
+
   it('never calls the summary lookup with the default (mode absent — "both")', async () => {
     const history = [
       { role: MessageRole.User, content: 'hi', discordMessageId: ['u1'] },
