@@ -1,7 +1,7 @@
 ---
 name: tzurot-docs
 description: 'Session workflow procedures. Invoke with /tzurot-docs for session start/end, CURRENT.md and backlog management.'
-lastUpdated: '2026-11-19'
+lastUpdated: '2026-12-22'
 ---
 
 # Documentation & Session Workflow
@@ -46,7 +46,7 @@ This section previously carried its own shorter copy, which fell three steps beh
 # Current
 
 > **Session**: YYYY-MM-DD
-> **Version**: v3.0.0-beta.XX
+> **Version**: vX.Y.Z
 
 ## Session Goal
 
@@ -65,7 +65,7 @@ _Error logs, decisions, API snippets._
 
 ## Recent Highlights
 
-- **beta.XX**: Brief description
+- **vX.Y.Z**: Brief description
 ```
 
 ## Backlog Structure
