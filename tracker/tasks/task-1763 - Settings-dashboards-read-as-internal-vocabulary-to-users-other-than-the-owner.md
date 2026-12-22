@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - tzurot
 created_date: '2026-12-14T06:17:33Z'
-updated_date: '2026-12-22T04:17:41Z'
+updated_date: '2026-12-22T06:32:12Z'
 labels:
   - area:bot-client
   - size:M
@@ -40,4 +40,6 @@ Owner ruling 2026-12-21 (asked directly, mock-up shown first): "Yes, build this 
 Build order, one PR each: (1) who-decided line and bot name, display only; (2) plain names and choice descriptions, display only; (3) home page and 8 topic pages; (4) character switch, data change, replaces the three lists and the promotion write. The merged older-replies setting is TASK-1849 and lands with its own mode contract; until then the two content settings sit side by side on the Chat history page. Each step reaches prod only with a release the owner approves.
 
 2026-12-21 findings for the character switch (slice 4), read-only prod reads: Lilith coverage is 176 of 1952 memories used in the last 30 days (9 percent, bar is 95): 1623 never summarized, 176 done at v2, 110 done at v1, 21 pending, 19 failed, 3 dead. Loop by code reading: enqueueSummaryRefreshes in factRetrievalHelper.ts fills old memories only for characters already on archiveSplitRenderPersonalities, so Automatic cannot turn on for an unlisted character with a large backlog without a fill step. The digest list holds 18 names, the split-render list 17 (Lilith missing). Digest limits: RECENT_DAYS_DIGEST in constants/recentDaysDigest.ts, hard cap 450 tokens in the prompt, 10 generations per sweep, z.ai route only; 6 stored digests averaged 1224 characters. OPEN for Lila at slice 4: the Characters session suggests digest on for everyone by default with a per-character off switch. Not her ruling. Count active user-and-character pairs first.
+
+Slice 1 (who-decided line, bot name in titles) merged to develop as PR #3017 on 2026-12-22. Not live in prod until a release. Slice 2 (plain names, choice descriptions, plus review findings 1-3 of #3017) is next.
 <!-- SECTION:NOTES:END -->
