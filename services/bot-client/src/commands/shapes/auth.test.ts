@@ -104,6 +104,18 @@ describe('handleAuth', () => {
     const embed = mockReply.mock.calls[0][0].embeds[0];
     expect(embed.data.description).toContain('TestBot');
   });
+
+  it('escapes markdown in the bot name in instruction text', async () => {
+    const context = createMockContext();
+    (context.interaction as unknown as { client: { user: { username: string } } }).client.user = {
+      username: 'Test*Bot',
+    };
+    await handleAuth(context);
+
+    const embed = mockReply.mock.calls[0][0].embeds[0];
+    expect(embed.data.description).toContain('Test\\*Bot');
+    expect(embed.data.description).not.toContain('Test*Bot');
+  });
 });
 
 describe('buildAuthModal', () => {

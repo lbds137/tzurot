@@ -152,7 +152,7 @@ export type DashboardLevel =
  * Dashboard view state
  */
 export enum DashboardView {
-  /** Overview showing all settings (the current concern page on paged configs) */
+  /** Overview showing all settings (the current topic page on paged configs) */
   OVERVIEW = 'overview',
   /** Drill-down view for a specific setting */
   SETTING = 'setting',
@@ -183,10 +183,10 @@ export interface SettingsDashboardSession {
   /** If in setting view, which setting */
   activeSetting?: string;
   /**
-   * Current concern page (paged configs only). Readers clamp via
+   * Current topic page (paged configs only). Readers clamp via
    * `clampPage(config, session.page)` — pre-page sessions rehydrate without the
    * field (degrade to page 0), and a shrunk page list after a deploy must not
-   * render `Page 6/4`.
+   * point past the end of the list.
    */
   page?: number;
   /**
@@ -220,7 +220,7 @@ export interface SettingsDashboardSession {
 }
 
 /**
- * One concern page of a paged dashboard. Pages reference SUBSETS of the
+ * One topic page of a paged dashboard. Pages reference SUBSETS of the
  * config's authoritative flat `settings` list by id — a single source of
  * setting definitions, so page composition can never drift from the
  * definitions themselves.
@@ -232,8 +232,19 @@ export interface SettingsPage {
    * by `handleJumpSelect`.
    */
   id: string;
-  /** Page label — rendered in the overview title and footer, and as the page's index entry */
+  /** Page label — rendered in the overview title, and as the page's line on the home page */
   label: string;
+  /**
+   * Emoji shown before the label on the home page and in the overview title.
+   * A page without one renders its label alone.
+   */
+  emoji?: string;
+  /**
+   * Heading the home page prints above this page when it starts a new group
+   * (the previous page's section differs). Only set on admin pages; a
+   * dashboard whose pages carry no section prints no headings.
+   */
+  section?: string;
   /** Ids of the settings shown on this page (must exist in config.settings) */
   settingIds: string[];
 }
@@ -253,11 +264,10 @@ export interface SettingsDashboardConfig {
   /** Available settings — the authoritative flat list (pages reference subsets) */
   settings: SettingDefinition[];
   /**
-   * Concern pages (§3.3 pagination-by-concern). When present, the overview
-   * renders one page at a time with prev/next navigation, an `N/M` indicator
-   * and an Index button that opens the page index, and no Close button (D18 —
-   * native dismiss suffices on ephemeral dashboards). When absent, the
-   * dashboard renders flat, with no page navigation and no index.
+   * Topic pages. When present, the overview shows the home page (one line per
+   * topic) until a topic is opened; a topic page has a Back button to the home
+   * page and no Close button (native dismiss suffices on ephemeral dashboards).
+   * When absent, the dashboard renders flat, with no pages and no home page.
    */
   pages?: SettingsPage[];
   /**
@@ -281,7 +291,7 @@ export interface SettingsDashboardConfig {
    */
   scopeNote: (entityName: string) => string;
   /**
-   * Opt-in Reset all on the index hub: one confirmed save returns every
+   * Opt-in Reset all on the home page: one confirmed save returns every
    * default-capable setting this dashboard shows to the default. Only dashboards whose
    * scope holds the user's own overrides opt in (the admin hub does not).
    * Reset page needs no opt-in: every page whose settings are all
@@ -344,7 +354,7 @@ export function isPlainSetting(
 /**
  * Clamp a session page index against the config's page list. Handles the two
  * stale-session shapes: a pre-page session (undefined → 0) and a page index
- * beyond a SHRUNK page list after a deploy (would render `Page 6/4`).
+ * beyond a SHRUNK page list after a deploy (would point past the last page).
  */
 export function clampPage(config: SettingsDashboardConfig, page: number | undefined): number {
   const pageCount = config.pages?.length ?? 0;

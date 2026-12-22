@@ -1781,17 +1781,18 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/dashboard/settings/SettingsModalFactory.ts | setValue | 1 |
 | services/bot-client/src/utils/dashboard/settings/createSettingsCommandHandlers.ts | customId | 3 |
 | services/bot-client/src/utils/dashboard/settings/settingSourceText.ts | escapeMarkdown | 1 |
-| services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts | addComponents | 15 |
-| services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts | setCustomId | 15 |
-| services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts | setDisabled | 5 |
-| services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts | setEmoji | 14 |
-| services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts | setLabel | 15 |
-| services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts | setStyle | 15 |
+| services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts | addComponents | 12 |
+| services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts | setCustomId | 12 |
+| services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts | setDisabled | 2 |
+| services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts | setEmoji | 12 |
+| services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts | setLabel | 12 |
+| services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts | setStyle | 12 |
 | services/bot-client/src/utils/dashboard/settings/settingsIndexView.ts | addComponents | 1 |
 | services/bot-client/src/utils/dashboard/settings/settingsIndexView.ts | addOptions | 1 |
 | services/bot-client/src/utils/dashboard/settings/settingsIndexView.ts | setColor | 1 |
 | services/bot-client/src/utils/dashboard/settings/settingsIndexView.ts | setCustomId | 1 |
 | services/bot-client/src/utils/dashboard/settings/settingsIndexView.ts | setDescription | 1 |
+| services/bot-client/src/utils/dashboard/settings/settingsIndexView.ts | setEmoji | 1 |
 | services/bot-client/src/utils/dashboard/settings/settingsIndexView.ts | setLabel | 1 |
 | services/bot-client/src/utils/dashboard/settings/settingsIndexView.ts | setPlaceholder | 1 |
 | services/bot-client/src/utils/dashboard/settings/settingsIndexView.ts | setTimestamp | 1 |
@@ -2279,7 +2280,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/dashboard/settings/SettingsModalFactory.ts | TextInputBuilder | 1 |
 | services/bot-client/src/utils/dashboard/settings/SettingsModalFactory.ts | TextInputStyle.Short | 1 |
 | services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts | ActionRowBuilder | 7 |
-| services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts | ButtonBuilder | 15 |
+| services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts | ButtonBuilder | 12 |
 | services/bot-client/src/utils/dashboard/settings/settingsIndexView.ts | ActionRowBuilder | 1 |
 | services/bot-client/src/utils/dashboard/settings/settingsIndexView.ts | StringSelectMenuBuilder | 1 |
 | services/bot-client/src/utils/dashboard/settings/settingsIndexView.ts | StringSelectMenuOptionBuilder | 1 |
@@ -2388,7 +2389,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/dashboard/DashboardBuilder.ts | ButtonStyle.Secondary | 3 |
 | services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts | ButtonStyle.Danger | 3 |
 | services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts | ButtonStyle.Primary | 3 |
-| services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts | ButtonStyle.Secondary | 13 |
+| services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts | ButtonStyle.Secondary | 10 |
 | services/bot-client/src/utils/dashboard/settings/settingsButtonBuilders.ts | ButtonStyle.Success | 3 |
 | services/bot-client/src/utils/dashboard/settings/settingsModalSubmit.ts | ButtonStyle.Secondary | 1 |
 | services/bot-client/src/utils/dashboard/terminalScreen.ts | ButtonStyle.Secondary | 1 |
@@ -2710,7 +2711,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/dashboard/settings/settingsModalSubmit.ts | editReply | 1 |
 | services/bot-client/src/utils/dashboard/settings/settingsModalSubmit.ts | followUp | 3 |
 | services/bot-client/src/utils/dashboard/settings/settingsModalSubmit.ts | reply | 1 |
-| services/bot-client/src/utils/dashboard/settings/settingsNavigationHandlers.ts | editReply | 5 |
+| services/bot-client/src/utils/dashboard/settings/settingsNavigationHandlers.ts | editReply | 4 |
 | services/bot-client/src/utils/dashboard/settings/settingsResetFlow.ts | editReply | 2 |
 | services/bot-client/src/utils/dashboard/settings/settingsResetFlow.ts | followUp | 1 |
 | services/bot-client/src/utils/dashboard/settings/settingsUpdate.ts | editReply | 2 |
@@ -3176,9 +3177,9 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/dashboard/settings/settingsModalSubmit.ts | content | 4 |
 | services/bot-client/src/utils/dashboard/settings/settingsModalSubmit.ts | embeds | 1 |
 | services/bot-client/src/utils/dashboard/settings/settingsModalSubmit.ts | flags | 4 |
-| services/bot-client/src/utils/dashboard/settings/settingsNavigationHandlers.ts | components | 5 |
+| services/bot-client/src/utils/dashboard/settings/settingsNavigationHandlers.ts | components | 4 |
 | services/bot-client/src/utils/dashboard/settings/settingsNavigationHandlers.ts | content | 1 |
-| services/bot-client/src/utils/dashboard/settings/settingsNavigationHandlers.ts | embeds | 5 |
+| services/bot-client/src/utils/dashboard/settings/settingsNavigationHandlers.ts | embeds | 4 |
 | services/bot-client/src/utils/dashboard/settings/settingsResetFlow.ts | components | 2 |
 | services/bot-client/src/utils/dashboard/settings/settingsResetFlow.ts | content | 1 |
 | services/bot-client/src/utils/dashboard/settings/settingsResetFlow.ts | embeds | 2 |
@@ -3305,4 +3306,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3235 entries across 7454 sites.
+Total: 3236 entries across 7429 sites.

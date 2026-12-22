@@ -5,8 +5,8 @@
  * Shows effective values from the 3-tier cascade (hardcoded → admin → personality)
  * with source indicators. Only the personality creator can edit these defaults.
  *
- * Settings: the non-admin cascade settings on the shared concern pages
- * (Memory · Context & Display · Voice, from `buildCascadePages`).
+ * Settings: the non-admin cascade settings on the shared topic pages (from
+ * `buildCascadePages`).
  */
 
 import { type EnvConfig } from '@tzurot/common-types/config/config';
@@ -20,8 +20,8 @@ import {
   type SettingsResetHandler,
   createSettingsCommandHandlers,
   VOICE_CASCADE_SETTINGS,
-  buildCascadePages,
 } from '../../utils/dashboard/settings/index.js';
+import { buildCascadePages } from '../../utils/dashboard/settings/settingsTopicPages.js';
 import { VOICE_ENABLED_DESCRIPTION_NOTE } from '../../utils/dashboard/settings/settingsConfig.js';
 import {
   createSettingsResetHandler,
@@ -39,7 +39,7 @@ const logger = createLogger('character-settings');
  */
 const ENTITY_TYPE = 'character-settings';
 
-/** The shared D14 page grouping; a non-admin tier's Voice page is the cascade subset. */
+/** The shared topic pages; a non-admin tier's Voice page is the cascade subset. */
 const CASCADE_PAGES = buildCascadePages(VOICE_CASCADE_SETTINGS, { tier: 'personality' });
 
 /**
@@ -53,7 +53,7 @@ export const CHARACTER_SETTINGS_CONFIG: SettingsDashboardConfig = {
   settings: CASCADE_PAGES.settings,
   pages: CASCADE_PAGES.pages,
   resetAll: true,
-  overviewDescription: "This character's defaults — Memory, Context & Display, and Voice pages.",
+  overviewDescription: "This character's defaults.",
   scopeNote: name =>
     `🎭 Applies to everyone talking to **${name}**. Channel settings and each user's own settings override these.`,
   descriptionNote: VOICE_ENABLED_DESCRIPTION_NOTE,

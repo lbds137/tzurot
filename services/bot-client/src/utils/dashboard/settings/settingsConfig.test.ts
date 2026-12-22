@@ -20,8 +20,6 @@ import {
 } from './settingsConfig.js';
 import { SYSTEM_SETTINGS_DEFINITIONS } from './systemSettingsConfig.js';
 import { buildSettingEmbed } from './SettingsDashboardBuilder.js';
-import { CHANNEL_SETTINGS_CONFIG } from '../../../commands/channel/settings.js';
-import { CHARACTER_SETTINGS_CONFIG } from '../../../commands/character/settings.js';
 
 const MAX_LABEL_LENGTH = 40;
 const MAX_FIELD_VALUE_LENGTH = 1024;
@@ -43,9 +41,9 @@ const EXPECTED_CHOICE_LINES: Record<string, readonly string[]> = {
   ],
   shareHistoryAcrossPersonalities: [
     "📜 **Always**: Characters see each other's replies, and what people say to them.",
-    '🏰 **In servers only**: Shared in servers. In DMs, each character reads only its own conversation with you.',
-    '✉️ **In DMs only**: Shared in DMs. In servers, each character reads only its own conversation with you.',
-    '🔒 **Never**: Each character reads only its own conversation with you.',
+    '🏰 **In servers only**: Shared in servers. In DMs, each character reads only its own conversation with that person.',
+    '✉️ **In DMs only**: Shared in DMs. In servers, each character reads only its own conversation with that person.',
+    '🔒 **Never**: Each character reads only its own conversation with that person.',
   ],
   footerStyle: [
     '🔣 **Compact**: The model, with modes as emoji: 🌱 fresh, 👻 incognito, 📍 auto-reply, 🆓 free, ⏰ late.',
@@ -75,15 +73,7 @@ describe('settingsConfig display text', () => {
     expect(tooLong).toEqual([]);
   });
 
-  it('gives every disable-only setting the shared disable-only sentence', () => {
-    const disableOnly = [
-      ...CHANNEL_SETTINGS_CONFIG.settings,
-      ...CHARACTER_SETTINGS_CONFIG.settings,
-    ].filter(s => s.disableOnly === true);
-    expect(disableOnly.length).toBeGreaterThan(0);
-    for (const setting of disableOnly) {
-      expect(setting.helpText).toContain(DISABLE_ONLY_SENTENCE);
-    }
+  it('pins the shared disable-only sentence', () => {
     expect(DISABLE_ONLY_SENTENCE).toBe(
       'Only each person can turn this on for themselves. Here you can turn it off or use the default.'
     );

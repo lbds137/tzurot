@@ -16,7 +16,7 @@ import {
   buildEnumButtons,
   buildEditButtons,
   buildBooleanButtons,
-  buildPaginationRow,
+  buildHomeRow,
 } from './settingsButtonBuilders.js';
 import {
   type SettingDefinition,
@@ -619,7 +619,7 @@ describe('SettingsDashboardBuilder', () => {
 
     it('If you use the default renders the PARENT, not the effective value (owner-reported regression)', () => {
       // Owner repro (TASK-839): admin default Oldest message to read = 30 days, user sets
-      // override "Off" -> the drill-down must show the admin's 30 days as
+      // override "Off" -> the drill-down must show the admin's 30 days.
       // The field should show the admin's value, not the user's own effective OFF.
       const config = createTestConfig();
       const THIRTY_DAYS_SECONDS = 2592000;
@@ -643,8 +643,8 @@ describe('SettingsDashboardBuilder', () => {
     });
 
     describe('NUMERIC setting with nullDisplay', () => {
-      // crossChannelMaxMessages declares `nullDisplay: 'Same as Recent
-      // messages to read'` — pins that a null effective/parent value renders that
+      // crossChannelMaxMessages declares `nullDisplay: 'Same as "Recent
+      // messages to read"'` — pins that a null effective/parent value renders that
       // text (never the literal string "null").
       const numericWithNullDisplay = MEMORY_SETTINGS.find(s => s.id === 'crossChannelMaxMessages');
       if (numericWithNullDisplay === undefined) {
@@ -675,7 +675,7 @@ describe('SettingsDashboardBuilder', () => {
         const fields = getEmbedFields(embed);
         const currentValue = fields.find(f => f.name === 'Current Value');
 
-        expect(currentValue?.value).toContain('Same as Recent messages to read');
+        expect(currentValue?.value).toContain('Same as "Recent messages to read"');
         expect(currentValue?.value).not.toContain('null');
       });
 
@@ -694,7 +694,7 @@ describe('SettingsDashboardBuilder', () => {
         const fields = getEmbedFields(embed);
         const parentValueField = fields.find(f => f.name === 'If you use the default');
 
-        expect(parentValueField?.value).toBe('Same as Recent messages to read');
+        expect(parentValueField?.value).toBe('Same as "Recent messages to read"');
       });
 
       it('renders the numeric value plainly when not null', () => {
@@ -1024,7 +1024,7 @@ describe('SettingsDashboardBuilder', () => {
     });
   });
 
-  describe('paged configs (§3.3 pagination-by-concern)', () => {
+  describe('paged configs (topic pages with a home page)', () => {
     const PAGED_SETTINGS: SettingDefinition[] = [
       ...EXTENDED_CONTEXT_SETTINGS,
       {
@@ -1081,59 +1081,47 @@ describe('SettingsDashboardBuilder', () => {
     it('escapes markdown in the bot name in a page title', () => {
       const pagedStar = { ...pagedSession(0), botName: 'Test*Bot' };
       expect(buildOverviewEmbed(pagedConfig(), pagedStar).toJSON().title).toBe(
-        'Test\\*Bot settings · Context'
+        'Context · Test\\*Bot settings'
       );
     });
 
-    it('overview renders only the current page fields, titled and footered with the page indicator', () => {
+    it('overview renders only the current topic page fields, titled by topic with the shared footer', () => {
       const embed = buildOverviewEmbed(pagedConfig(), pagedSession(0)).toJSON();
-      expect(embed.title).toBe('Test Settings · Context');
+      expect(embed.title).toBe('Context · Test Settings');
       expect(embed.fields).toHaveLength(EXTENDED_CONTEXT_SETTINGS.length);
-      expect(embed.footer?.text).toContain('Page 1/2 · Context');
+      expect(embed.footer?.text).toContain('Use the menu below to edit settings');
 
       const page2 = buildOverviewEmbed(pagedConfig(), pagedSession(1)).toJSON();
-      expect(page2.title).toBe('Test Settings · System · Flags');
+      expect(page2.title).toBe('System · Flags · Test Settings');
       expect(page2.fields).toHaveLength(2);
     });
 
-    it('clamps an out-of-range session page (shrunk page list) instead of rendering Page 6/2', () => {
+    it('clamps an out-of-range session page (shrunk page list) to the last topic page', () => {
       const embed = buildOverviewEmbed(pagedConfig(), pagedSession(99)).toJSON();
-      expect(embed.footer?.text).toContain('Page 2/2');
+      expect(embed.title).toBe('System · Flags · Test Settings');
     });
 
-    it('pagination row: Prev / N/M / Next / Index, four distinct customIds, edges disabled', () => {
-      const row = buildPaginationRow(pagedConfig(), pagedSession(0)).toJSON();
+    it('home row: one Back button to the home page, Secondary, with its emoji set apart from the label', () => {
+      const row = buildHomeRow(pagedConfig(), pagedSession(0)).toJSON();
       const buttons = row.components as APIButtonComponentWithCustomId[];
-      // The indicator is the bare N/M: title and footer already name the page.
-      expect(buttons.map(b => b.label)).toEqual(['Prev', '1/2', 'Next', 'Index']);
-      expect(new Set(buttons.map(b => b.custom_id)).size).toBe(4);
-      expect(buttons[0].disabled).toBe(true); // first page → Prev disabled
-      expect(buttons[1].disabled).toBe(true); // indicator always disabled
-      expect(buttons[2].disabled).toBeFalsy();
-      expect(buttons[3].disabled).toBeFalsy(); // Index reachable from the first page
-
-      const lastRow = buildPaginationRow(pagedConfig(), pagedSession(1)).toJSON();
-      const lastButtons = lastRow.components as APIButtonComponentWithCustomId[];
-      expect(lastButtons[0].disabled).toBeFalsy();
-      expect(lastButtons[1].label).toBe('2/2');
-      expect(lastButtons[2].disabled).toBe(true); // last page → Next disabled
-      expect(lastButtons[3].disabled).toBeFalsy(); // ...and from the last
+      expect(buttons.map(b => b.label)).toEqual(['Back']);
+      expect(buttons[0].custom_id).toBe('test-settings::index::test-entity');
+      expect(buttons[0].emoji?.name).toBe('◀️');
+      expect(buttons[0].style).toBe(ButtonStyle.Secondary);
     });
 
-    it('Index button routes to the index action with its emoji set apart from the label', () => {
-      const row = buildPaginationRow(pagedConfig(), pagedSession(0)).toJSON();
-      const index = (row.components as APIButtonComponentWithCustomId[])[3];
-      expect(index.custom_id).toBe('test-settings::index::test-entity');
-      expect(index.label).toBe('Index');
-      expect(index.emoji?.name).toBe('🗂️');
-      expect(index.style).toBe(ButtonStyle.Secondary);
+    it('the home row appears on the second topic page too (no Prev or Next to disable)', () => {
+      const row = buildHomeRow(pagedConfig(), pagedSession(1)).toJSON();
+      expect((row.components as APIButtonComponentWithCustomId[]).map(b => b.label)).toEqual([
+        'Back',
+      ]);
     });
 
-    it('overview renders pagination on paged configs and NO second row on flat (D18)', () => {
+    it('overview renders the Back row on paged configs and NO second row on flat (D18)', () => {
       const paged = buildOverviewMessage(pagedConfig(), pagedSession(0));
       const secondRow = paged.components[1].toJSON();
       const labels = (secondRow.components as APIButtonComponentWithCustomId[]).map(b => b.label);
-      expect(labels).toContain('Prev');
+      expect(labels).toEqual(['Back']);
       expect(labels).not.toContain('Close');
 
       // Flat config: select menu only — native dismiss replaces Close.

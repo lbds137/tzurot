@@ -23,8 +23,8 @@ import {
   MEMORY_SETTINGS,
   DISPLAY_SETTINGS,
   VOICE_CASCADE_SETTINGS,
-  buildCascadePages,
 } from '../../utils/dashboard/settings/settingsConfig.js';
+import { buildCascadePages } from '../../utils/dashboard/settings/settingsTopicPages.js';
 import { buildSettingsCustomId } from '../../utils/dashboard/settings/types.js';
 
 // Mock dependencies
@@ -235,20 +235,22 @@ describe('Character Overrides Dashboard', () => {
       const editReplyCall = context.editReply.mock.calls[0][0];
       expect(editReplyCall.embeds).toHaveLength(1);
       const embedJson = editReplyCall.embeds[0].toJSON();
-      // 3 concern pages meets the index-landing threshold (2+): opens on the index.
-      expect(embedJson.title).toBe('Character Override Settings · Index');
+      // 4 topic pages meets the index-landing threshold (2+): opens on the index.
+      expect(embedJson.title).toBe('Character Override Settings');
       expect(editReplyCall.components).toHaveLength(2);
       expect(editReplyCall.components[0].toJSON().components[0].custom_id).toBe(
         'character-overrides::jump::personality-123'
       );
       expect(editReplyCall.components[1].toJSON().components[0].label).toBe('Reset all');
 
-      const page1Call = await jumpTo('memory');
-      expect(page1Call.embeds[0].toJSON().title).toBe('Character Override Settings · Memory');
+      const page1Call = await jumpTo('history');
+      expect(page1Call.embeds[0].toJSON().title).toBe(
+        '💬 Chat history · Character Override Settings'
+      );
       const labels = page1Call.components[1]
         .toJSON()
         .components.map((c: { label?: string }) => c.label);
-      expect(labels).toEqual(['Prev', '1/3', 'Next', 'Index']);
+      expect(labels).toEqual(['Back']);
     });
 
     it('should include character name in embed description', async () => {
@@ -278,12 +280,12 @@ describe('Character Overrides Dashboard', () => {
 
       await handleOverrides(context, mockConfig);
 
-      // Recent messages to read lives on page 2 (Context & Display): jump to it through
+      // Recent messages to read lives on the Chat history page: jump to it through
       // the real router, then match the field by its exact name — a substring
       // match would also hit Messages from other channels.
-      const page2Call = await jumpTo('context-display');
+      const page2Call = await jumpTo('history');
       const embedJson = page2Call.embeds[0].toJSON();
-      expect(embedJson.title).toBe('Character Override Settings · Context & Display');
+      expect(embedJson.title).toBe('💬 Chat history · Character Override Settings');
       const maxMessagesField = embedJson.fields?.find(
         (f: { name: string }) => f.name === '💬 Recent messages to read'
       );
@@ -344,7 +346,7 @@ describe('Character Overrides Dashboard', () => {
     });
   });
 
-  describe('concern-page split (flat → Memory · Context & Display · Voice)', () => {
+  describe('topic-page split (flat → Chat history · Long-term memory · Voice · Display and images)', () => {
     // The pre-split flat list. The split regroups these; it adds and drops none.
     const PRE_SPLIT_IDS = [
       ...EXTENDED_CONTEXT_SETTINGS,
@@ -360,12 +362,13 @@ describe('Character Overrides Dashboard', () => {
       expect(ids).toEqual(CASCADE_TIER.settings.map(s => s.id));
     });
 
-    it("uses the cascade tiers' concern pages, every setting on exactly one page", () => {
+    it("uses the cascade tiers' topic pages, every setting on exactly one page", () => {
       expect(CHARACTER_OVERRIDES_CONFIG.pages).toEqual(CASCADE_TIER.pages);
       expect(CHARACTER_OVERRIDES_CONFIG.pages?.map(p => p.label)).toEqual([
-        'Memory',
-        'Context & Display',
+        'Chat history',
+        'Long-term memory',
         'Voice',
+        'Display and images',
       ]);
       const paged = (CHARACTER_OVERRIDES_CONFIG.pages ?? []).flatMap(p => p.settingIds);
       expect([...paged].sort()).toEqual([...PRE_SPLIT_IDS].sort());
@@ -425,7 +428,7 @@ describe('Character Overrides Dashboard', () => {
         'character-overrides',
         'reset-confirm',
         PERSONALITY_UUID,
-        'page:memory'
+        'page:ltm'
       );
       const interaction = buttonInteraction(customId);
       stub.updatePersonalityOverrides.mockResolvedValueOnce({ ok: true });
@@ -434,11 +437,10 @@ describe('Character Overrides Dashboard', () => {
 
       expect(stub.updatePersonalityOverrides).toHaveBeenCalledTimes(1);
       expect(stub.updatePersonalityOverrides).toHaveBeenCalledWith(PERSONALITY_UUID, {
-        crossChannelHistoryEnabled: null,
         shareLtmAcrossPersonalities: null,
       });
       const rendered = interaction.editReply.mock.calls[0][0].embeds[0].toJSON();
-      expect(rendered.title).toContain('Memory');
+      expect(rendered.title).toContain('Long-term memory');
     });
 
     it('Reset all clears every locally-set setting across pages in one PATCH', async () => {
@@ -471,7 +473,7 @@ describe('Character Overrides Dashboard', () => {
         maxMessages: null,
       });
       const rendered = interaction.editReply.mock.calls[0][0].embeds[0].toJSON();
-      expect(rendered.title).toBe('Character Override Settings · Index');
+      expect(rendered.title).toBe('Character Override Settings');
     });
   });
 

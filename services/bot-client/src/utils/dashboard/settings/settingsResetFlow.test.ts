@@ -261,7 +261,7 @@ describe('handleResetAction', () => {
     ]);
     const stored = mockSessionManager.set.mock.calls.at(-1)?.[0];
     expect(stored.data.view).toBe(DashboardView.INDEX);
-    expect(embedTitle(interaction)).toBe('Test Settings · Index');
+    expect(embedTitle(interaction)).toBe('Test Settings');
   });
 
   it('confirm failure notifies ephemerally and leaves the confirm surface', async () => {
@@ -383,7 +383,7 @@ describe('handleResetAction', () => {
 
     // handleBackButton re-renders the session's CURRENT page (Back has no
     // scope to resolve to), never the unresolvable one from the customId.
-    expect(embedTitle(interaction)).toBe('Test Settings · Memory');
+    expect(embedTitle(interaction)).toBe('Memory · Test Settings');
   });
 
   it('escapes markdown in the entity name on the confirm surface', async () => {

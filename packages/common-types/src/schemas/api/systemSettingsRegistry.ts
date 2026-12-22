@@ -28,16 +28,11 @@ import {
 } from './systemSettingsRegistryTypes.js';
 
 // Re-exported for existing consumers that import these from this module.
-// SystemSettingControl/SystemSettingLiveness/SystemSettingModelMeta are NOT
+// SystemSettingControl/SystemSettingGroup/SystemSettingLiveness/SystemSettingModelMeta are NOT
 // re-exported here — nothing imports them via this path (only from
 // systemSettingsRegistryTypes.js), and a pure pass-through re-export with no
 // consumer trips knip's unused-export check.
-export {
-  SEED_SOURCE_NEW,
-  type SystemSettingGroup,
-  type SystemSettingMeta,
-  type SystemSettingsRegistry,
-};
+export { SEED_SOURCE_NEW, type SystemSettingMeta, type SystemSettingsRegistry };
 
 const GROUP_EXTRACTION: SystemSettingGroup = 'extraction';
 const GROUP_FAIR_SHARE: SystemSettingGroup = 'free-tier-fair-share';
