@@ -226,6 +226,7 @@ describe('MultiTagCoordinator', () => {
       expect(jobTracker.trackJob).toHaveBeenCalledWith(expect.any(String), expect.any(Object), {
         skipOrderingRegistration: true,
         skipRecoveryPersistence: true,
+        sweepSilently: true,
       });
       expect(persistence.putEntry).toHaveBeenCalledOnce();
       // Group entry registered with ordering using groupId as the ordering token

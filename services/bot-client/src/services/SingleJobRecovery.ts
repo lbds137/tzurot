@@ -20,7 +20,7 @@
  *   2. For each context, in order — every failure discards the entry, because
  *      a context we cannot rebuild is one we can never deliver to:
  *      - **Age gate**: older than `TRACKED_JOB_MAX_LIFETIME_MS` means the
- *        tracker's own orphan sweep would already have released this slot had
+ *        tracker's own orphan sweep would already have acted on this slot had
  *        the process stayed up. A restart must not extend that budget.
  *      - Re-fetch the Discord channel (deleted channel / lost permissions →
  *        discard).

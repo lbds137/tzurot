@@ -55,7 +55,11 @@ const S = vi.hoisted(() => ({
     __sentinel: 'channelActivationCacheInvalidationService',
   } as any,
   denylistCacheInvalidationService: { __sentinel: 'denylistCacheInvalidationService' } as any,
-  jobTracker: { __sentinel: 'jobTracker' } as any,
+  jobTracker: { __sentinel: 'jobTracker', setOrphanHandler: vi.fn() } as any,
+  orphanedJobNotifier: {
+    __sentinel: 'orphanedJobNotifier',
+    handle: vi.fn().mockResolvedValue(undefined),
+  } as any,
   singleJobRecovery: { __sentinel: 'singleJobRecovery' } as any,
 }));
 
@@ -145,6 +149,12 @@ vi.mock('./services/ResultsListener.js', () => ({
 vi.mock('./services/JobFailureListener.js', () => ({
   JobFailureListener: vi.fn(function () {
     return S.jobFailureListener;
+  }),
+}));
+
+vi.mock('./services/OrphanedJobNotifier.js', () => ({
+  OrphanedJobNotifier: vi.fn(function () {
+    return S.orphanedJobNotifier;
   }),
 }));
 
@@ -250,6 +260,7 @@ vi.mock('./composition.js', () => ({
 import { createServices } from './serviceFactory.js';
 import { WebhookManager } from './utils/WebhookManager.js';
 import { JobFailureListener } from './services/JobFailureListener.js';
+import { OrphanedJobNotifier } from './services/OrphanedJobNotifier.js';
 import { setupReleaseDmWorker } from './services/releaseDm/setupReleaseDmWorker.js';
 import { setupRetentionNotifyWorker } from './services/retentionNotice/setupRetentionNotifyWorker.js';
 import { setupCatalogDriftAlertWorker } from './services/catalogAlert/setupCatalogDriftAlertWorker.js';
@@ -333,6 +344,22 @@ describe('createServices', () => {
     expect(args[1]).toBe(S.responseOrderingService);
     expect(args[2]).toBe(S.multiTagCoordinator);
     expect(args[3]).toBe(S.messageHandler);
+  });
+
+  it('builds the orphaned-job notifier and registers it on the job tracker', async () => {
+    expect(vi.mocked(OrphanedJobNotifier)).toHaveBeenCalledTimes(1);
+    const deps = vi.mocked(OrphanedJobNotifier).mock.calls[0][0];
+    expect(deps.jobTracker).toBe(S.jobTracker);
+    expect(deps.orderingService).toBe(S.responseOrderingService);
+    expect(deps.messageHandler).toBe(S.messageHandler);
+    expect(deps.queue).toBe(S.multiTagStateQueue);
+    expect(deps.persistence).toBe(S.multiTagPersistence);
+
+    const register = vi.mocked(S.jobTracker.setOrphanHandler);
+    expect(register).toHaveBeenCalledTimes(1);
+    expect(register).toHaveBeenCalledWith(expect.any(Function));
+    await register.mock.calls[0][0]('job-9');
+    expect(S.orphanedJobNotifier.handle).toHaveBeenCalledWith('job-9');
   });
 
   it('registers exactly the six keys serviceRegistry needs, each bound to the right collaborator', () => {

@@ -169,9 +169,13 @@ export function registerSubmittedSlot(opts: {
     // owns the group-level entry) and skip the single-job recovery mirror
     // (MultiTagPersistence owns this slot's durable state; a second entry
     // would let both recovery paths adopt the job and deliver it twice).
+    // sweepSilently: the coordinator's safety timeout is what tells the user about
+    // a lost slot (not verified here), so the tracker's sweep must not send a
+    // second notice; it only releases the slot (pinned in JobTracker.test.ts).
     jobTracker.trackJob(submitted.jobId, submitted.trackingContext, {
       skipOrderingRegistration: true,
       skipRecoveryPersistence: true,
+      sweepSilently: true,
     });
   } catch (trackErr) {
     jobToGroup.delete(submitted.jobId);

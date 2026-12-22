@@ -150,6 +150,31 @@ describe('multiTagAssemblyHelpers', () => {
     expect(pending).toEqual(['job-Alice', 'job-C']);
   });
 
+  it('registerSubmittedSlot tracks a coordinator-owned slot with sweepSilently', () => {
+    const trackJob = vi.fn();
+
+    registerSubmittedSlot({
+      submitted: {
+        kind: 'submitted' as const,
+        jobId: 'job-A',
+        trackingContext: { kind: 'message' as const, personaId: 'p1' } as never,
+      },
+      groupId: 'g1',
+      assembling: { submittedJobIds: new Set(), earlyResults: new Map() },
+      shuttingDown: false,
+      jobToGroup: new Map(),
+      jobTracker: { trackJob, isTracking: () => false },
+      persistence: { markStale: vi.fn().mockResolvedValue(undefined) },
+      onMarkedStale: vi.fn(),
+    });
+
+    expect(trackJob).toHaveBeenCalledWith('job-A', expect.any(Object), {
+      skipOrderingRegistration: true,
+      skipRecoveryPersistence: true,
+      sweepSilently: true,
+    });
+  });
+
   it('registerSubmittedSlot registers ownership before trackJob, rolls back on throw, and marks stale when shuttingDown', () => {
     const jobToGroup = new Map<string, string>();
     const assembling: AssemblingGroup = { submittedJobIds: new Set(), earlyResults: new Map() };

@@ -6,6 +6,20 @@ import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vite
 import type { TypingChannel } from '@tzurot/common-types/types/discord-types';
 import { JobTracker, type PendingJobContext, type TrackedJobRecorder } from './JobTracker.js';
 
+const loggerMock = vi.hoisted(() => ({
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
+  debug: vi.fn(),
+}));
+
+vi.mock('@tzurot/common-types/utils/logger', async () => {
+  const actual = await vi.importActual<typeof import('@tzurot/common-types/utils/logger')>(
+    '@tzurot/common-types/utils/logger'
+  );
+  return { ...actual, createLogger: () => loggerMock };
+});
+
 // Helper to create mock context. `trackJob` reads the channel from
 // `context.channel`, so tests passing a channel mock with `sendTyping` need
 // to inject it here.
@@ -481,6 +495,119 @@ describe('JobTracker', () => {
     });
   });
 
+  describe('Orphan sweep with an orphan handler', () => {
+    const PAST_SWEEP_MS = 41 * 60 * 1000;
+
+    function contextOfKind(kind: 'message' | 'slash' | 'reroll'): PendingJobContext {
+      return {
+        ...createMockContext(createTypingChannel()),
+        kind,
+      } as unknown as PendingJobContext;
+    }
+
+    beforeEach(() => {
+      loggerMock.warn.mockClear();
+    });
+
+    it.each(['message', 'slash'] as const)(
+      'calls the handler for a swept %s slot while it is still tracked',
+      async kind => {
+        let trackedAtCall: boolean | undefined;
+        const handler = vi.fn(async (jobId: string) => {
+          trackedAtCall = jobTracker.isTracking(jobId);
+        });
+        jobTracker.setOrphanHandler(handler);
+
+        jobTracker.trackJob('job-orphan', contextOfKind(kind));
+        await vi.advanceTimersByTimeAsync(PAST_SWEEP_MS);
+
+        expect(handler).toHaveBeenCalledTimes(1);
+        expect(handler).toHaveBeenCalledWith('job-orphan');
+        expect(trackedAtCall).toBe(true);
+      }
+    );
+
+    it('keeps the slot when the handler resolves without completing it', async () => {
+      jobTracker.setOrphanHandler(vi.fn().mockResolvedValue(undefined));
+
+      jobTracker.trackJob('job-buffered', contextOfKind('message'));
+      await vi.advanceTimersByTimeAsync(PAST_SWEEP_MS);
+
+      expect(jobTracker.isTracking('job-buffered')).toBe(true);
+    });
+
+    it('releases the slot and logs when the handler rejects', async () => {
+      const err = new Error('boom');
+      jobTracker.setOrphanHandler(vi.fn().mockRejectedValue(err));
+
+      jobTracker.trackJob('job-reject', contextOfKind('message'));
+      await vi.advanceTimersByTimeAsync(PAST_SWEEP_MS);
+
+      expect(jobTracker.isTracking('job-reject')).toBe(false);
+      expect(loggerMock.warn).toHaveBeenCalledWith(
+        { err, jobId: 'job-reject', channelId: 'channel-123' },
+        'Orphan handler failed'
+      );
+    });
+
+    it('releases the slot when the handler throws synchronously', async () => {
+      jobTracker.setOrphanHandler(() => {
+        throw new Error('sync boom');
+      });
+
+      jobTracker.trackJob('job-throw', contextOfKind('slash'));
+      await vi.advanceTimersByTimeAsync(PAST_SWEEP_MS);
+
+      expect(jobTracker.isTracking('job-throw')).toBe(false);
+    });
+
+    it('leaves a newer entry alone when the handler for an earlier one rejects', async () => {
+      let rejectHandler: (err: Error) => void = () => undefined;
+      jobTracker.setOrphanHandler(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            rejectHandler = reject;
+          })
+      );
+
+      jobTracker.trackJob('job-again', contextOfKind('message'));
+      await vi.advanceTimersByTimeAsync(PAST_SWEEP_MS);
+      jobTracker.completeJob('job-again');
+      jobTracker.trackJob('job-again', contextOfKind('message'));
+      rejectHandler(new Error('late failure'));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(jobTracker.isTracking('job-again')).toBe(true);
+    });
+
+    it('releases a sweepSilently slot without calling the handler', async () => {
+      const handler = vi.fn().mockResolvedValue(undefined);
+      jobTracker.setOrphanHandler(handler);
+
+      jobTracker.trackJob('job-silent', contextOfKind('message'), { sweepSilently: true });
+      await vi.advanceTimersByTimeAsync(PAST_SWEEP_MS);
+
+      expect(jobTracker.isTracking('job-silent')).toBe(false);
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    it('sends a reroll slot only to the reroll handler', async () => {
+      const onRerollOrphaned = vi.fn();
+      const handler = vi.fn().mockResolvedValue(undefined);
+      const tracker = new JobTracker(undefined, undefined, onRerollOrphaned);
+      tracker.setOrphanHandler(handler);
+      const context = contextOfKind('reroll');
+
+      tracker.trackJob('job-reroll', context);
+      await vi.advanceTimersByTimeAsync(PAST_SWEEP_MS);
+
+      expect(onRerollOrphaned).toHaveBeenCalledWith(context);
+      expect(handler).not.toHaveBeenCalled();
+      expect(tracker.isTracking('job-reroll')).toBe(false);
+      tracker.cleanup();
+    });
+  });
+
   describe('isTracking', () => {
     it('should return true for tracked jobs', () => {
       const mockChannel = {
@@ -648,6 +775,20 @@ describe('JobTracker', () => {
   });
 
   describe('Re-tracking same jobId', () => {
+    it('logs the refusal at warn', () => {
+      loggerMock.warn.mockClear();
+      loggerMock.error.mockClear();
+
+      jobTracker.trackJob('job-123', createMockContext(createTypingChannel()));
+      jobTracker.trackJob('job-123', createMockContext(createTypingChannel()));
+
+      expect(loggerMock.warn).toHaveBeenCalledWith(
+        { jobId: 'job-123', channelId: 'channel-123' },
+        'Job already tracked — keeping existing tracker entry'
+      );
+      expect(loggerMock.error).not.toHaveBeenCalled();
+    });
+
     it('keeps the active tracker intact instead of replacing or clearing it', async () => {
       const mockChannel1 = {
         id: 'channel-1',
