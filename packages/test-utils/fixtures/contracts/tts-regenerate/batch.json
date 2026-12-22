@@ -8,6 +8,7 @@
     },
     "text": "The edited voiced reply.",
     "userId": "900000000000000091",
+    "payerUserId": "900000000000000091",
     "personalityId": "8d4f2a88-0000-4000-8000-00000000f003",
     "channelId": "123456789012345671"
   },

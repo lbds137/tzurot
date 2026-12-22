@@ -122,6 +122,13 @@ export interface TtsContext {
    * so aborting them frees nothing.
    */
   signal?: AbortSignal;
+  /**
+   * Set when the key holder is not the user the voice belongs to. A provider
+   * that clones into the key's account must then only look up a voice already
+   * there: no clone, no eviction, no negative-cache write on a miss. Providers
+   * that write nothing to a user account ignore it.
+   */
+  existingVoiceOnly?: boolean;
 }
 
 /**

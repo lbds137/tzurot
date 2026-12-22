@@ -228,15 +228,20 @@ export interface LLMGenerationJobData extends BaseJobData {
  * The gateway route derives every field server-side from the owner-scoped
  * history lookup: the caller sends only the primary stored Discord message id,
  * never text. `text` is the STORED (i.e. already edited) reply text; `userId`
- * is the reply author's (persona owner's) Discord snowflake (the TTS/BYOK resolution key)
- * and differs from the caller when the bot owner edits or rerolls someone else's reply.
+ * is the reply author's (persona owner's) Discord snowflake (resolves the TTS
+ * config and voice overrides) and `payerUserId` is the authenticated caller's
+ * (whose audio keys are used). They differ when the bot owner edits or rerolls
+ * someone else's reply; then only voices already in the payer's provider
+ * account are used, never a new clone.
  */
 export interface TtsRegenerateJobData extends BaseJobData {
   jobType: JobType.TtsRegenerate;
   /** The stored (edited) reply text to synthesize. */
   text: string;
-  /** Reply author's (persona owner's) Discord snowflake — resolves the TTS config + BYOK audio keys; differs from the caller when the bot owner edits/rerolls someone else's reply. */
+  /** Reply author's (persona owner's) Discord snowflake — resolves the TTS config and voice overrides, not the audio keys. */
   userId: string;
+  /** Authenticated caller's Discord snowflake — the only user whose audio keys are used. */
+  payerUserId: string;
   /** Personality the reply belongs to (the per-personality TTS tier). */
   personalityId: string;
   /** Discord channel of the reply — keys the channel-scoped voice override. */
@@ -631,8 +636,10 @@ export const ttsRegenerateJobDataSchema = baseJobDataSchema.extend({
   jobType: z.literal(JobType.TtsRegenerate),
   /** The stored (edited) reply text to synthesize. */
   text: z.string().min(1),
-  /** Reply author's (persona owner's) Discord snowflake — resolves the TTS config + BYOK audio keys; differs from the caller when the bot owner edits/rerolls someone else's reply. */
+  /** Reply author's (persona owner's) Discord snowflake — resolves the TTS config and voice overrides, not the audio keys. */
   userId: z.string().min(1),
+  /** Authenticated caller's Discord snowflake — the only user whose audio keys are used. */
+  payerUserId: z.string().min(1),
   /** Personality the reply belongs to (the per-personality TTS tier). */
   personalityId: z.string().min(1),
   /** Discord channel of the reply — keys the channel-scoped voice override. */

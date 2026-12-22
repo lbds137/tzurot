@@ -218,13 +218,16 @@ function buildCtxForProvider(
   // byokKey it isn't provider-specific, and the self-hosted chunker's
   // between-batch abort check depends on receiving it here.
   const signal = baseCtx.signal;
+  // Also crosses provider boundaries: it is about whose account the keys open,
+  // so every attempt in the chain must see it.
+  const existingVoiceOnly = baseCtx.existingVoiceOnly;
 
   if (!BYOK_PROVIDERS.has(providerId)) {
-    return { slug: baseCtx.slug, modelId, signal };
+    return { slug: baseCtx.slug, modelId, signal, existingVoiceOnly };
   }
   const audioId = TTS_TO_AUDIO_PROVIDER.get(providerId);
   const byokKey = audioId !== undefined ? audioProviderKeys.get(audioId) : undefined;
-  return { slug: baseCtx.slug, modelId, byokKey, signal };
+  return { slug: baseCtx.slug, modelId, byokKey, signal, existingVoiceOnly };
 }
 
 /**

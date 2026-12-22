@@ -69,6 +69,11 @@ export interface TtsSynthesisInput {
   resolvedConfig: ResolvedTtsConfig;
   audioProviderKeys: ReadonlyMap<AudioProviderId, string>;
   /**
+   * Passed to every provider as `TtsContext.existingVoiceOnly`: the keys belong
+   * to someone other than the voice's author, so no provider may clone.
+   */
+  existingVoiceOnly?: boolean;
+  /**
    * BullMQ job id — the Redis storage key's stable half. `undefined` means
    * "no stable id available": the dispatch still runs (its side effects and
    * error surface are the caller's contract), but the audio is not stored and
@@ -105,6 +110,7 @@ export async function synthesizeAndStoreTtsAudio(
         slug,
         modelId: resolvedConfig.modelId ?? undefined,
         signal: abortController.signal,
+        existingVoiceOnly: input.existingVoiceOnly,
       },
       audioProviderKeys,
       registry: ttsProviderRegistry,

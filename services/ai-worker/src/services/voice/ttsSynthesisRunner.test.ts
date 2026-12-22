@@ -73,6 +73,16 @@ describe('synthesizeAndStoreTtsAudio', () => {
     expect(mocks.storeTTSAudio).toHaveBeenCalledWith('job-1', Buffer.from('normalized-bytes'));
   });
 
+  it('puts existingVoiceOnly on the dispatch ctx', async () => {
+    await synthesizeAndStoreTtsAudio({ ...makeInput('job-1'), existingVoiceOnly: true });
+
+    expect(mocks.dispatchTts).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ctx: expect.objectContaining({ existingVoiceOnly: true }),
+      })
+    );
+  });
+
   it('attaches the dispatcher notices when the fallback walk produced any', async () => {
     mocks.dispatchTts.mockResolvedValue({
       ...DISPATCH_RESULT,

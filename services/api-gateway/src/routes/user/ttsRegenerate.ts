@@ -14,17 +14,19 @@
  * in the WHERE clause, so a row the caller cannot regenerate is
  * indistinguishable from a missing one (404, not 403).
  *
- * **Whose config**: the TTS config and BYOK keys (and the voice cascade
- * overrides) are the reply AUTHOR's — the persona owner's Discord id — not the
- * caller's. An owner regenerating someone else's reply therefore reproduces the
- * original voice and bills the author's keys, as the original synthesis did.
+ * **Whose config, whose keys**: the TTS config and the voice cascade overrides
+ * are the reply AUTHOR's (the persona owner's Discord id), while the audio keys
+ * are the authenticated CALLER's (`payerUserId` on the job). An owner
+ * regenerating someone else's reply therefore never uses the author's keys: the
+ * voice is used only if the owner's provider account already holds it, else the
+ * self-hosted voice.
  *
  * Semantics:
  * - Voice off (personality flag or Voice Response Mode `never`) →
  *   `{ status: 'skipped' }` without enqueueing — no bill. `voice-only` does
  *   NOT block: the reply already carried audio.
- * - Otherwise one `TtsRegenerate` job runs the normal per-user TTS path (same
- *   billing and BYOK rules as a generation) and this handler long-polls its
+ * - Otherwise one `TtsRegenerate` job runs the normal per-user TTS path (keys
+ *   as above) and this handler long-polls its
  *   completion (the same synchronous job-wait shape as
  *   `routes/ai/transcribe.ts`'s `?wait=true` branch — hence the caller's
  *   long client budget; the route-level `timeoutMs` cap cannot carry it).
@@ -58,10 +60,10 @@ const logger = createLogger('user-tts-regenerate');
 const NOT_FOUND_RESOURCE = 'Conversation history row for this message';
 
 /**
- * The reply AUTHOR's Discord id (the persona owner's). The TTS config, BYOK
- * keys and voice overrides are the author's, not the caller's: an owner
- * regenerating someone else's reply reproduces the original voice. Non-owner
- * callers only reach their own personas, so author === caller there.
+ * The reply AUTHOR's Discord id (the persona owner's). The TTS config and voice
+ * overrides are the author's, not the caller's; the audio keys are the
+ * caller's. Non-owner callers only reach their own personas, so author ===
+ * caller there.
  */
 async function findAuthorDiscordId(
   prisma: RouteDeps['prisma'],
@@ -241,6 +243,9 @@ export const handleTtsRegenerate = (deps: RouteDeps): RequestHandler => {
       // /history/message/:messageId) landed before this route is called.
       text: row.content,
       userId: authorDiscordId,
+      // The authenticated caller, never a body field: this user's audio keys pay.
+      // Pinned by the route tests (body-supplied payerUserId is not used).
+      payerUserId: req.userId,
       personalityId: row.personalityId,
       channelId: row.channelId,
     };

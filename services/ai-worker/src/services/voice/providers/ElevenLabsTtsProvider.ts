@@ -5,7 +5,9 @@
  * (which handles BYOK lazy voice cloning + slot eviction). The wrapper
  * keeps the existing service's "musical chairs" eviction intact —
  * `prepare()` delegates to `ensureVoiceCloned(slug, apiKey)` and returns
- * the cloned voice's id; `synthesize()` posts to `elevenLabsTTS`.
+ * the cloned voice's id; `synthesize()` posts to `elevenLabsTTS`. With
+ * `ctx.existingVoiceOnly`, `prepare()` calls `findExistingVoice` instead, which
+ * never clones or evicts.
  *
  * Adds an **eviction mutex** that serializes `prepare()` calls per-instance
  * (per the three-council reconciled design). Without it, two
@@ -85,7 +87,8 @@ export class ElevenLabsTtsProvider implements TtsProvider {
   /**
    * Lazy-clone the voice for the given slug + API key. Eviction mutex
    * serializes concurrent calls to prevent double-clone races at the
-   * list-then-clone critical section.
+   * list-then-clone critical section. In existing-voice-only mode, look the
+   * voice up without cloning.
    */
   async prepare(ctx: TtsContext): Promise<PreparedTts> {
     const { byokKey, slug } = ctx;
@@ -95,7 +98,11 @@ export class ElevenLabsTtsProvider implements TtsProvider {
     // Local const captures the narrowed type so the inner closure doesn't need
     // a `!` assertion (which the project's no-non-null-assertion rule forbids).
     const apiKey = byokKey;
-    const next = this.evictionLock.then(() => this.voiceService.ensureVoiceCloned(slug, apiKey));
+    const next = this.evictionLock.then(() =>
+      ctx.existingVoiceOnly === true
+        ? this.voiceService.findExistingVoice(slug, apiKey)
+        : this.voiceService.ensureVoiceCloned(slug, apiKey)
+    );
     // Don't poison the chain on failure — subsequent prepare() calls should
     // still get a fresh shot at cloning.
     this.evictionLock = next.catch(() => {

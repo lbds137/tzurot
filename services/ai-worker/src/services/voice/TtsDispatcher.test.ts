@@ -602,6 +602,30 @@ describe('dispatchTts — isFallbackEligible semantics', () => {
     expect(selfHostedCtx?.signal).toBe(controller.signal);
   });
 
+  it('threads existingVoiceOnly into prepare and synthesize for every candidate ctx', async () => {
+    // The ctx is rebuilt field by field per candidate; a dropped flag would let
+    // the BYOK provider clone into the key holder's account.
+    const eleven = makeProvider('elevenlabs', {
+      synthesize: vi.fn(async () => {
+        throw new Error('network blip');
+      }),
+    });
+    const selfHosted = makeProvider('self-hosted');
+
+    await dispatchTts({
+      text: 'hi',
+      resolvedConfig: elevenlabsConfig,
+      ctx: { ...baseCtx, existingVoiceOnly: true },
+      audioProviderKeys: audioKeysOnlyEleven,
+      registry: makeRegistry([eleven, selfHosted]),
+    });
+
+    for (const provider of [eleven, selfHosted]) {
+      expect(vi.mocked(provider.prepare).mock.calls[0]?.[0].existingVoiceOnly).toBe(true);
+      expect(vi.mocked(provider.synthesize).mock.calls[0]?.[2].existingVoiceOnly).toBe(true);
+    }
+  });
+
   it('does not fall back once the outer-budget signal aborts (post-timeout)', async () => {
     const controller = new AbortController();
     const budgetExpired = new Error('outer TTS budget expired');

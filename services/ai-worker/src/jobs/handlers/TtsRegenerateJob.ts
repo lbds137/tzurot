@@ -2,12 +2,13 @@
  * TTS Regenerate Job
  *
  * Re-synthesizes one stored (edited) reply's voice audio through the SAME
- * per-user TTS path a generation uses — same TtsConfigResolver config
- * resolution, same BYOK audio-key walk, same dispatcher fallback walk, same
- * 300s budget, same Redis storage — so billing and BYOK rules cannot drift
- * between the two producers. Consumed via the BullMQ return value by
- * api-gateway's tts-regenerate route (a synchronous job-wait, like
- * audio-transcription's wait=true branch).
+ * TTS path a generation uses — same TtsConfigResolver config resolution, same
+ * BYOK audio-key walk, same dispatcher fallback walk, same 300s budget, same
+ * Redis storage. Config and voice overrides are the reply author's (`userId`);
+ * audio keys are the authenticated caller's (`payerUserId`), and when the two
+ * differ only a voice already in the caller's provider account is used.
+ * Consumed via the BullMQ return value by api-gateway's tts-regenerate route (a
+ * synchronous job-wait, like audio-transcription's wait=true branch).
  *
  * The route already gated on voice being ON before enqueueing; this handler
  * RE-CHECKS it defensively because voice can flip (personality flag or Voice
@@ -21,6 +22,7 @@
 
 import type { Job } from 'bullmq';
 import {
+  ttsRegenerateJobDataSchema,
   type TtsRegenerateJobData,
   type TtsRegenerateResult,
 } from '@tzurot/common-types/types/jobs';
@@ -56,7 +58,15 @@ export async function processTtsRegenerateJob(
   job: Job<TtsRegenerateJobData>,
   deps: TtsRegenerateJobDeps
 ): Promise<TtsRegenerateResult> {
-  const { text, userId, personalityId, channelId, requestId } = job.data;
+  // Fail closed on a job lacking the payer: nothing parses the full job on the
+  // consume side, and an undefined payer would otherwise quietly run as
+  // "different payer". Only this field is checked, so blank text still takes the
+  // skip below.
+  if (!ttsRegenerateJobDataSchema.pick({ payerUserId: true }).safeParse(job.data).success) {
+    throw new Error('TTS regeneration job is missing its payer');
+  }
+
+  const { text, userId, payerUserId, personalityId, channelId, requestId } = job.data;
 
   // Nothing to speak (the stored reply is empty): same skip shape as voice-off,
   // before any key resolution or synthesis.
@@ -94,15 +104,17 @@ export async function processTtsRegenerateJob(
     { id: personalityId }
   );
 
-  // Same BYOK audio-key walk the generation pipeline's AuthStep performs —
-  // an empty Map is expected for a keyless user (voice-engine fallback).
-  const audioProviderKeys = await resolveAudioProviderKeys(deps.apiKeyResolver, userId);
+  // Same BYOK audio-key walk the generation pipeline's AuthStep performs, for
+  // the PAYER — an empty Map is expected for a keyless user (voice-engine
+  // fallback). Pinned by ttsRegeneratePayerChain.test.ts.
+  const audioProviderKeys = await resolveAudioProviderKeys(deps.apiKeyResolver, payerUserId);
 
   const outcome = await synthesizeAndStoreTtsAudio({
     text,
     slug: personality.slug,
     resolvedConfig,
     audioProviderKeys,
+    existingVoiceOnly: payerUserId !== userId,
     jobId: job.id ?? requestId,
   });
 

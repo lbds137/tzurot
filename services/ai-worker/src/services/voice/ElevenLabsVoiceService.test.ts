@@ -270,6 +270,68 @@ describe('ElevenLabsVoiceService', () => {
     expect(mockCloneVoice).toHaveBeenCalledTimes(1);
   });
 
+  describe('findExistingVoice (lookup only)', () => {
+    function expectNoAccountWrites(): void {
+      expect(mockCloneVoice).not.toHaveBeenCalled();
+      expect(mockDeleteVoice).not.toHaveBeenCalled();
+      expect(mockFetch).not.toHaveBeenCalled();
+    }
+
+    it('returns a voice already in the account', async () => {
+      mockListVoices.mockResolvedValue([{ voiceId: 'existing-v1', name: 'tzurot-testbot' }]);
+
+      await expect(service.findExistingVoice('testbot', testApiKey)).resolves.toBe('existing-v1');
+      expectNoAccountWrites();
+    });
+
+    it('throws a plain (fallback-eligible) Error on a miss, writing nothing', async () => {
+      mockListVoices.mockResolvedValue([{ voiceId: 'other-v1', name: 'My Voice' }]);
+
+      const error = await service.findExistingVoice('testbot', testApiKey).catch((e: unknown) => e);
+
+      expect((error as Error).constructor).toBe(Error);
+      expect((error as Error).message).toMatch(/No existing ElevenLabs voice/);
+      expectNoAccountWrites();
+    });
+
+    it('propagates a list failure without cloning', async () => {
+      mockListVoices.mockRejectedValue(new Error('list down'));
+
+      await expect(service.findExistingVoice('testbot', testApiKey)).rejects.toThrow('list down');
+      expectNoAccountWrites();
+    });
+
+    it('uses a positive-cache hit without listing', async () => {
+      mockListVoices.mockResolvedValue([{ voiceId: 'cached-v1', name: 'tzurot-testbot' }]);
+      await service.ensureVoiceCloned('testbot', testApiKey);
+      mockListVoices.mockClear();
+
+      await expect(service.findExistingVoice('testbot', testApiKey)).resolves.toBe('cached-v1');
+      expect(mockListVoices).not.toHaveBeenCalled();
+    });
+
+    it('leaves no negative entry: the next normal call with the same key clones', async () => {
+      mockListVoices.mockResolvedValue([]);
+      mockCloneVoice.mockResolvedValue({ voiceId: 'new-clone-v1' });
+      await expect(service.findExistingVoice('testbot', testApiKey)).rejects.toThrow();
+
+      await expect(service.ensureVoiceCloned('testbot', testApiKey)).resolves.toBe('new-clone-v1');
+      expect(mockCloneVoice).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores a negative entry left by a failed clone', async () => {
+      mockListVoices.mockResolvedValueOnce([]);
+      mockCloneVoice.mockRejectedValue(new Error('clone down'));
+      await expect(service.ensureVoiceCloned('testbot', testApiKey)).rejects.toThrow('clone down');
+      await expect(service.ensureVoiceCloned('testbot', testApiKey)).rejects.toThrow(
+        /recently failed/
+      );
+
+      mockListVoices.mockResolvedValue([{ voiceId: 'existing-v1', name: 'tzurot-testbot' }]);
+      await expect(service.findExistingVoice('testbot', testApiKey)).resolves.toBe('existing-v1');
+    });
+  });
+
   describe('voice slot eviction', () => {
     const voiceLimitError = new ElevenLabsApiError(
       400,
