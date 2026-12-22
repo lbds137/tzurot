@@ -95,7 +95,7 @@ export const MEMORY_SETTINGS: SettingDefinition[] = [
     label: "Character's older replies",
     emoji: '📜',
     description:
-      "How characters' older replies appear when one rereads this channel, and how its own replies from other channels appear.",
+      'How older replies by characters appear when a character rereads this channel, and how its own replies from other channels appear.',
     type: SettingType.ENUM,
     choices: [
       {
