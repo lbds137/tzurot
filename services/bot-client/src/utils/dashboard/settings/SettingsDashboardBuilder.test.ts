@@ -340,10 +340,12 @@ describe('SettingsDashboardBuilder', () => {
       const fields = getEmbedFields(embed);
       const maxMessagesField = fields.find(f => f.name?.includes('Max Messages'));
 
-      expect(maxMessagesField?.value).toContain('Set here');
+      expect(maxMessagesField?.value).toContain(
+        "From this channel's settings. The value set here isn't being used."
+      );
     });
 
-    it('should show auto status when inheriting', () => {
+    it('should say who decided when inheriting', () => {
       const config = createTestConfig();
       const session = createTestSession();
 
@@ -351,10 +353,10 @@ describe('SettingsDashboardBuilder', () => {
       const fields = getEmbedFields(embed);
       const maxMessagesField = fields.find(f => f.name?.includes('Max Messages'));
 
-      expect(maxMessagesField?.value).toContain('Auto');
+      expect(maxMessagesField?.value).toContain("From the bot's setting for everyone.");
     });
 
-    it('should show "Auto (from admin)" for admin-sourced values', () => {
+    it('should say the admin chose it for admin-sourced values', () => {
       const config = createTestConfig();
       const session = createTestSession({
         maxMessages: {
@@ -370,10 +372,10 @@ describe('SettingsDashboardBuilder', () => {
       const fields = getEmbedFields(embed);
       const maxMessagesField = fields.find(f => f.name?.includes('Max Messages'));
 
-      expect(maxMessagesField?.value).toContain('Auto (from admin)');
+      expect(maxMessagesField?.value).toContain("From the bot's setting for everyone.");
     });
 
-    it('should show "Auto (from character)" for personality-sourced values', () => {
+    it('should say the character decided for personality-sourced values', () => {
       const config = createTestConfig();
       const session = createTestSession({
         maxMessages: {
@@ -391,10 +393,10 @@ describe('SettingsDashboardBuilder', () => {
 
       // The SOURCE enum stays 'personality' internally; the friendly label is
       // the user-facing terminology, which standardized on 'character'.
-      expect(maxMessagesField?.value).toContain('Auto (from character)');
+      expect(maxMessagesField?.value).toContain("From this character's settings.");
     });
 
-    it('should show "Auto (from channel)" for channel-sourced values', () => {
+    it('should say the channel decided for channel-sourced values', () => {
       const config = createTestConfig();
       const session = createTestSession({
         maxMessages: {
@@ -410,10 +412,10 @@ describe('SettingsDashboardBuilder', () => {
       const fields = getEmbedFields(embed);
       const maxMessagesField = fields.find(f => f.name?.includes('Max Messages'));
 
-      expect(maxMessagesField?.value).toContain('Auto (from channel)');
+      expect(maxMessagesField?.value).toContain("From this channel's settings.");
     });
 
-    it('should show "Auto (from your defaults)" for user-default-sourced values', () => {
+    it('should say your defaults decided for user-default-sourced values', () => {
       const config = createTestConfig();
       const session = createTestSession({
         maxMessages: {
@@ -429,10 +431,10 @@ describe('SettingsDashboardBuilder', () => {
       const fields = getEmbedFields(embed);
       const maxMessagesField = fields.find(f => f.name?.includes('Max Messages'));
 
-      expect(maxMessagesField?.value).toContain('Auto (from your defaults)');
+      expect(maxMessagesField?.value).toContain('From your own defaults.');
     });
 
-    it('should show "Auto (from your override)" for user-personality-sourced values', () => {
+    it('should say your choice for this character decided for user-personality-sourced values', () => {
       const config = createTestConfig();
       const session = createTestSession({
         maxMessages: {
@@ -448,10 +450,10 @@ describe('SettingsDashboardBuilder', () => {
       const fields = getEmbedFields(embed);
       const maxMessagesField = fields.find(f => f.name?.includes('Max Messages'));
 
-      expect(maxMessagesField?.value).toContain('Auto (from your override)');
+      expect(maxMessagesField?.value).toContain('From your choice for this character.');
     });
 
-    it('should show "Auto (default)" for hardcoded-sourced values', () => {
+    it('should say the built-in default decided for hardcoded-sourced values', () => {
       const config = createTestConfig();
       const session = createTestSession({
         maxMessages: {
@@ -467,7 +469,7 @@ describe('SettingsDashboardBuilder', () => {
       const fields = getEmbedFields(embed);
       const maxMessagesField = fields.find(f => f.name?.includes('Max Messages'));
 
-      expect(maxMessagesField?.value).toContain('Auto (default)');
+      expect(maxMessagesField?.value).toContain('Built-in default.');
     });
 
     it('should format duration values', () => {
@@ -567,9 +569,20 @@ describe('SettingsDashboardBuilder', () => {
 
       const embed = buildSettingEmbed(config, session, setting);
       const fields = getEmbedFields(embed);
-      const status = fields.find(f => f.name === 'Status');
+      const status = fields.find(f => f.name === 'Who decided');
 
-      expect(status?.value).toContain('Set here');
+      expect(status?.value).toContain(
+        "From this channel's settings. The value set here isn't being used."
+      );
+    });
+
+    it('names the bot in the global title when the session knows it, else the config prefix', () => {
+      const globalConfig = { ...createTestConfig(), titlePrefix: 'Global' };
+      const fallbackTitle = buildOverviewEmbed(globalConfig, createTestSession()).toJSON().title;
+      expect(fallbackTitle).toBe('Global Settings');
+      const namedSession = { ...createTestSession(), botName: 'TestBot' };
+      const namedTitle = buildOverviewEmbed(globalConfig, namedSession).toJSON().title;
+      expect(namedTitle).toBe('TestBot settings');
     });
 
     it('should show entity name in footer', () => {
@@ -1211,11 +1224,11 @@ describe('SettingsDashboardBuilder', () => {
       data: plainData(),
     });
 
-    it('drill-down omits Status AND Parent Value (the adapter shape would render nonsense)', () => {
+    it('drill-down omits Who decided AND Parent Value (the adapter shape would render nonsense)', () => {
       const embed = buildSettingEmbed(config(), session(), plainSetting).toJSON();
       const names = (embed.fields ?? []).map(f => f.name);
       expect(names).toContain('Current Value');
-      expect(names).not.toContain('Status');
+      expect(names).not.toContain('Who decided');
       expect(names).not.toContain('Parent Value');
     });
 
@@ -1223,7 +1236,7 @@ describe('SettingsDashboardBuilder', () => {
       const cascadeSetting = EXTENDED_CONTEXT_SETTINGS[0];
       const embed = buildSettingEmbed(config(), session(), cascadeSetting).toJSON();
       const names = (embed.fields ?? []).map(f => f.name);
-      expect(names).toContain('Status');
+      expect(names).toContain('Who decided');
     });
 
     it('edit buttons omit Reset-to-Auto for plain settings', () => {

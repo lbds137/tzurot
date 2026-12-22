@@ -166,6 +166,7 @@ describe('Character Settings Dashboard', () => {
         deferred: true,
         replied: false,
         editReply: mockEditReply,
+        client: { user: { username: 'TestBot' } },
       },
       user: { id: 'user-456', username: 'testuser' },
       editReply: mockEditReply,
@@ -305,8 +306,8 @@ describe('Character Settings Dashboard', () => {
         (f: { name: string }) => f.name === '💬 Max Messages'
       );
 
-      // personality source should show as Set here (localValue extracted)
-      expect(maxMessagesField?.value).toContain('Set here');
+      // personality source should show as the character's own choice (localValue extracted)
+      expect(maxMessagesField?.value).toContain('Set for this character.');
     });
 
     it('should handle character not found', async () => {
