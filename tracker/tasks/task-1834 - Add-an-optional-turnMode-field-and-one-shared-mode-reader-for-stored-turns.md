@@ -1,10 +1,10 @@
 ---
 id: TASK-1834
 title: Add an optional turnMode field and one shared mode reader for stored turns
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-12-21T23:18:54Z'
+updated_date: '2026-12-22T01:35:19Z'
 labels:
   - area:conversation-history
   - size:M
