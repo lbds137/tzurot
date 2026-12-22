@@ -32,9 +32,10 @@ export async function seedSystemSettingsIfUnset(prisma: PrismaClient): Promise<v
     // The UPDATE branch deliberately does NOT bump updated_at: the merge is a
     // no-op whenever every key already exists (every boot after the first),
     // and bumping would spuriously 409 any in-flight dashboard write's
-    // optimistic-concurrency token on every replica boot. The residual race
-    // (a seed ADDING a brand-new key between a client's read and write) can't
-    // lose data — writes are single-key server-side merges.
+    // optimistic-concurrency token on every replica boot. The residual race:
+    // a bag writer that read before the seed added a brand-new key can write
+    // that key away; readers then serve the identical in-code fallback and the
+    // next boot seeds it again.
     await prisma.$executeRaw`
       INSERT INTO admin_settings (id, system_settings, created_at, updated_at)
       VALUES (${ADMIN_SETTINGS_SINGLETON_ID}::uuid, ${seedJson}::jsonb, now(), now())

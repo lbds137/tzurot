@@ -245,4 +245,13 @@ export const adminFixtures: Record<string, ConformanceEntry> = {
       };
     },
   },
+
+  updateCharacterMemorySwitches: {
+    // "default" clears a choice the fresh character never had, so the shared
+    // settings bag keeps an equivalent map for later fixtures.
+    seed: async ctx => {
+      const personality = await createPersonality(ctx, 'conf-admin-memory-switches');
+      return { body: { personalityId: personality.id, recap: 'default' } };
+    },
+  },
 };

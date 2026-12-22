@@ -488,6 +488,21 @@ export class OwnerClient {
     });
   }
 
+  async updateCharacterMemorySwitches(input: z.input<typeof ROUTE_MANIFEST.updateCharacterMemorySwitches.input>): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.updateCharacterMemorySwitches.output>>> {
+    const fullPath = '/api/admin/settings/character-memory-switches';
+    return callGateway({
+      baseUrl: this.baseUrl,
+      serviceSecret: this.serviceSecret,
+      method: 'PATCH',
+      path: fullPath,
+      headers: {
+        'X-User-Id': this.actor,
+      },
+      body: input,
+      outputSchema: ROUTE_MANIFEST.updateCharacterMemorySwitches.output,
+    });
+  }
+
   async clearAdminSettings(): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.clearAdminSettings.output>>> {
     const fullPath = '/api/admin/settings/config-defaults';
     return callGateway({

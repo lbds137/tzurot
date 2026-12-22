@@ -2802,6 +2802,20 @@
       ]
     },
     {
+      "id": "client:api-gateway:updateCharacterMemorySwitches",
+      "kind": "http-route",
+      "producer": "client",
+      "consumer": "api-gateway",
+      "schemaRef": "PATCH /settings/character-memory-switches",
+      "mechanism": "route-conformance",
+      "requiredTiers": [
+        "component"
+      ],
+      "actualTiers": [
+        "component"
+      ]
+    },
+    {
       "id": "client:api-gateway:updateDiagnosticResponseIds",
       "kind": "http-route",
       "producer": "client",
