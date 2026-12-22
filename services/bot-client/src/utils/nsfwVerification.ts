@@ -101,11 +101,7 @@ export async function verifyNsfwUser(userClient: UserClient): Promise<NsfwVerify
 export function isNsfwChannel(channel: Channel): boolean {
   // Check server-level age restriction first (applies to all channels)
   // GuildNSFWLevel.AgeRestricted means the entire server is 18+
-  if (
-    'guild' in channel &&
-    channel.guild !== null &&
-    channel.guild.nsfwLevel === GuildNSFWLevel.AgeRestricted
-  ) {
+  if ('guild' in channel && channel.guild?.nsfwLevel === GuildNSFWLevel.AgeRestricted) {
     return true;
   }
 
