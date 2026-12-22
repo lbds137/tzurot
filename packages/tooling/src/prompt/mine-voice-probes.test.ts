@@ -16,12 +16,14 @@ vi.mock('node:fs', () => ({
   mkdirSync: (...args: unknown[]) => mockMkdirSync(...args),
 }));
 
+import { leavesTraceSql } from '@tzurot/common-types/services/storedTurnModeSql';
 import { mineVoiceProbes } from './mine-voice-probes.js';
 import type { VoiceProbeFile } from './voice-probes.js';
 
 const OWNER_ID = '278863839632818186';
 const OWNER_PERSONA = 'persona-owner';
 const OTHER_PERSONA = 'persona-other';
+const TRACED_MODE = { usesPast: true, leavesTrace: true, knowsYou: true };
 const JSON_PROTOCOL = JSON.stringify({
   permissions: ['p'],
   characterDirectives: ['d'],
@@ -143,6 +145,29 @@ function writtenFile(): VoiceProbeFile {
   return JSON.parse(String(write![1])) as VoiceProbeFile;
 }
 
+/** The text of a mocked tagged-template call with nested SQL fragments inlined
+ * (a fragment arrives as a VALUE, so joining the outer strings misses it). */
+function inlinedSql(call: unknown[]): string {
+  const [strings, ...values] = call as [string[], ...unknown[]];
+  return strings.reduce((text, part, index) => {
+    const value = values[index] as { strings?: string[] } | undefined;
+    return text + part + (value?.strings?.join('?') ?? '');
+  }, '');
+}
+
+function queryContaining(marker: string): string {
+  const matches = mockQueryRaw.mock.calls.map(inlinedSql).filter(sql => sql.includes(marker));
+  expect(matches).toHaveLength(1);
+  return matches[0];
+}
+
+/** An owner window with the metadata of one row replaced. */
+function windowWithMetadata(index: number, metadata: unknown): unknown[] {
+  const rows = ownerWindow(5) as Record<string, unknown>[];
+  rows[index] = { ...rows[index], message_metadata: metadata };
+  return rows;
+}
+
 describe('mineVoiceProbes', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -188,6 +213,54 @@ describe('mineVoiceProbes', () => {
 
     await mineVoiceProbes({ env: 'dev', ownerDiscordId: OWNER_ID, depths: [5] });
     expect(writtenFile().probes).toHaveLength(0);
+  });
+
+  it('TRACE GATE: the anchor query filters out no-trace replies, the window query does not', async () => {
+    installDispatcher(baseFixture());
+    await mineVoiceProbes({ env: 'dev', ownerDiscordId: OWNER_ID, depths: [5] });
+
+    expect(queryContaining('ORDER BY created_at ASC')).toContain(
+      `AND ${leavesTraceSql('message_metadata').strings.join('?')}`
+    );
+    // A row filtered out of the window would splice the conversation.
+    expect(queryContaining('(ch.created_at, ch.id) <')).not.toContain("->>'incognito'");
+  });
+
+  it('TRACE GATE: drops a candidate whose trigger leaves no trace', async () => {
+    const fixture = baseFixture();
+    fixture.windowsByAnchor = { 'anchor-1': windowWithMetadata(0, { incognito: true }) };
+    installDispatcher(fixture);
+
+    await mineVoiceProbes({ env: 'dev', ownerDiscordId: OWNER_ID, depths: [5] });
+    expect(writtenFile().probes).toHaveLength(0);
+  });
+
+  it.each([
+    ['incognito: true', { incognito: true }],
+    ['turnMode.leavesTrace: false', { turnMode: { ...TRACED_MODE, leavesTrace: false } }],
+    ['a malformed turnMode', { turnMode: { leavesTrace: true } }],
+  ])(
+    'TRACE GATE: drops a candidate with %s on a row deep inside the window',
+    async (_label, metadata) => {
+      const fixture = baseFixture();
+      fixture.windowsByAnchor = { 'anchor-1': windowWithMetadata(3, metadata) };
+      installDispatcher(fixture);
+
+      await mineVoiceProbes({ env: 'dev', ownerDiscordId: OWNER_ID, depths: [5] });
+      expect(writtenFile().probes).toHaveLength(0);
+    }
+  );
+
+  it('TRACE GATE: keeps a window of unmarked rows and rows that do leave a trace', async () => {
+    const fixture = baseFixture();
+    const window = windowWithMetadata(3, { turnMode: TRACED_MODE }) as Record<string, unknown>[];
+    window[0] = { ...window[0], message_metadata: { turnMode: TRACED_MODE } };
+    window[2] = { ...window[2], message_metadata: null };
+    fixture.windowsByAnchor = { 'anchor-1': window };
+    installDispatcher(fixture);
+
+    await mineVoiceProbes({ env: 'dev', ownerDiscordId: OWNER_ID, depths: [5] });
+    expect(writtenFile().probes).toHaveLength(1);
   });
 
   it('drops candidates whose immediately-preceding row is not a user turn', async () => {
