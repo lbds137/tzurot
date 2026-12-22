@@ -79,7 +79,6 @@ const EXPECTED_ACTIONS = [
   'index',
   'jump',
   'modal',
-  'page',
   'reset',
   'reset-cancel',
   'reset-confirm',

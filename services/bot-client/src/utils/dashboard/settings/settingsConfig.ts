@@ -12,10 +12,6 @@
  * - VOICE_SETTINGS: transcription (admin tier) + voice response mode
  */
 
-import {
-  isDisallowedTierOverrideValue,
-  type ConfigOverrideSource,
-} from '@tzurot/common-types/schemas/api/configOverrides';
 import { SettingType, type SettingDefinition } from './types.js';
 
 /** Standing voice-enabled note shared verbatim by the user-facing cascade configs. */
@@ -54,13 +50,12 @@ export const EXTENDED_CONTEXT_SETTINGS: SettingDefinition[] = [
     label: 'Images to look at',
     emoji: '🖼️',
     description:
-      'How many recent images from earlier messages the character looks at. ' +
-      'At 0 it skips images from earlier messages.',
+      'How many recent images from earlier messages the character looks at. At 0 it skips them.',
     type: SettingType.NUMERIC,
     min: 0,
     max: 20,
     placeholder: 'Enter a number (0-20) or "default"',
-    helpText: '0 = lazy mode (process on reference), higher values = proactive processing',
+    helpText: 'This does not affect images in your own message or in a message you reply to.',
   },
 ];
 
@@ -77,10 +72,8 @@ export const MEMORY_SETTINGS: SettingDefinition[] = [
       'when there is room.',
     type: SettingType.TRI_STATE,
     helpText:
-      'When enabled, fills unused context with conversation history from other channels ' +
-      "where you've talked to this character. Privacy note: the character may reference " +
-      'those conversations anywhere it talks to you — including channels more public than ' +
-      'the one they happened in — so leave this disabled if you keep some conversations separate.',
+      'Privacy note: the character may mention those conversations anywhere it talks to the same person, ' +
+      'including channels more public than the one they happened in. Leave this off to keep conversations separate.',
   },
   {
     id: 'crossChannelRenderMode',
@@ -104,7 +97,6 @@ export const MEMORY_SETTINGS: SettingDefinition[] = [
         description: 'Only what people said to it.',
       },
     ],
-    helpText: 'Only applies when Read other channels is enabled.',
   },
   {
     id: 'crossChannelMaxMessages',
@@ -115,12 +107,11 @@ export const MEMORY_SETTINGS: SettingDefinition[] = [
     min: 1,
     max: 100,
     placeholder: 'Enter a number (1-100) or "default"',
-    nullDisplay: 'Same as Recent messages to read',
+    nullDisplay: 'Same as "Recent messages to read"',
     helpText:
-      'Applies only when Read other channels is enabled. This is a total across ' +
-      'channels, not per channel, and it counts messages as fetched — with ' +
-      'Replies from other channels set to Leave them out, the character sees fewer ' +
-      'than this number, since the replies are dropped after the fetch.',
+      'Applies only when "Read other channels" is on. This is a total across channels, not per channel. ' +
+      'If "Replies from other channels" is set to "Leave them out", the character sees fewer, ' +
+      'because its replies are dropped after counting.',
   },
   {
     id: 'sameChannelRenderMode',
@@ -148,7 +139,7 @@ export const MEMORY_SETTINGS: SettingDefinition[] = [
         description: 'Only what people said to it.',
       },
     ],
-    helpText: 'The most recent exchanges always stay verbatim — see Keep word for word.',
+    helpText: 'The latest exchanges always stay word for word. "Keep word for word" sets how many.',
   },
   {
     id: 'sameChannelVerbatimExchanges',
@@ -162,7 +153,7 @@ export const MEMORY_SETTINGS: SettingDefinition[] = [
     max: 50,
     placeholder: 'Enter a number (1-50) or "default"',
     nullDisplay: '10 (built-in default)',
-    helpText: 'Has no effect while "Older replies in this channel" is set to Full text.',
+    helpText: 'Has no effect while "Older replies in this channel" is set to "Full text".',
   },
   {
     id: 'shareLtmAcrossPersonalities',
@@ -171,9 +162,7 @@ export const MEMORY_SETTINGS: SettingDefinition[] = [
     description:
       "Lets each character use long-term memories from the same person's talks with other characters.",
     type: SettingType.TRI_STATE,
-    helpText:
-      'When enabled, long-term memories are shared across all characters ' +
-      'instead of being per-character',
+    helpText: 'When this is off, each character uses only its own memories.',
   },
   {
     id: 'shareHistoryAcrossPersonalities',
@@ -195,26 +184,26 @@ export const MEMORY_SETTINGS: SettingDefinition[] = [
         label: 'In servers only',
         emoji: '🏰',
         description:
-          'Shared in servers. In DMs, each character reads only its own conversation with you.',
+          'Shared in servers. In DMs, each character reads only its own conversation with that person.',
       },
       {
         value: 'dms-only',
         label: 'In DMs only',
         emoji: '✉️',
         description:
-          'Shared in DMs. In servers, each character reads only its own conversation with you.',
+          'Shared in DMs. In servers, each character reads only its own conversation with that person.',
       },
       {
         value: 'never',
         label: 'Never',
         emoji: '🔒',
-        description: 'Each character reads only its own conversation with you.',
+        description: 'Each character reads only its own conversation with that person.',
       },
     ],
     helpText:
       'In DMs, not sharing covers everything a character picks up on its own. ' +
       "Replying directly to another character's message still shows it that message, " +
-      'since you quoted it on purpose. In servers, not sharing covers saved history only: ' +
+      'since it was quoted on purpose. In servers, not sharing covers saved history only: ' +
       'recent messages still visible in the channel can still be included, since everyone ' +
       'there can already see them.',
   },
@@ -229,7 +218,7 @@ export const MEMORY_SETTINGS: SettingDefinition[] = [
     min: 0,
     max: 1,
     placeholder: 'Enter a number (0-1) or "default"',
-    helpText: 'Default: 0.5. Range 0 (everything) to 1 (exact match only)',
+    helpText: '0 allows everything, 1 allows exact matches only.',
   },
   {
     id: 'memoryLimit',
@@ -241,7 +230,6 @@ export const MEMORY_SETTINGS: SettingDefinition[] = [
     min: 0,
     max: 100,
     placeholder: 'Enter a number (0-100) or "default"',
-    helpText: 'Default: 20. Set to 0 to disable memory retrieval',
   },
 ];
 
@@ -293,7 +281,7 @@ const VOICE_TRANSCRIPTION_SETTING: SettingDefinition = {
     'Writes out voice messages so characters can read them. ' +
     'Needs the voice engine service (VOICE_ENGINE_URL).',
   type: SettingType.TRI_STATE,
-  helpText: 'Requires a running voice engine service (VOICE_ENGINE_URL)',
+  helpText: 'Requires a running voice engine service.',
 };
 
 /**
@@ -361,61 +349,3 @@ export const ALL_SETTINGS: SettingDefinition[] = [
  */
 export const DISABLE_ONLY_SENTENCE =
   'Only each person can turn this on for themselves. Here you can turn it off or use the default.';
-
-const DISABLE_ONLY_HELP_SUFFIX = ` ${DISABLE_ONLY_SENTENCE}`;
-
-/**
- * The shared D14 concern-page grouping for cascade dashboards (design-system
- * §3.3 pagination-by-concern): Memory · Context & Display · Voice. One map for
- * every tier — the caller passes its tier's voice subset (admin includes the
- * transcription toggle; other tiers pass VOICE_CASCADE_SETTINGS), which keeps
- * the 11-vs-10 discrepancy a render-time filter, not a second grouping.
- *
- * When `options.tier` is provided, opt-in sharing settings whose enabling is
- * disallowed at that tier are shallow-copied with `disableOnly: true` and
- * updated help text without mutating `MEMORY_SETTINGS`.
- */
-export function buildCascadePages(
-  voiceSettings: SettingDefinition[],
-  options?: { tier?: ConfigOverrideSource }
-): {
-  pages: { id: string; label: string; settingIds: string[] }[];
-  settings: SettingDefinition[];
-} {
-  const tier = options?.tier;
-  const memorySettings: SettingDefinition[] =
-    tier === undefined
-      ? MEMORY_SETTINGS
-      : MEMORY_SETTINGS.map(setting => {
-          if (!isDisallowedTierOverrideValue(tier, setting.id, true)) {
-            return setting;
-          }
-          const helpText =
-            setting.helpText !== undefined && setting.helpText.length > 0
-              ? `${setting.helpText}${DISABLE_ONLY_HELP_SUFFIX}`
-              : DISABLE_ONLY_HELP_SUFFIX.trimStart();
-          return {
-            ...setting,
-            disableOnly: true,
-            helpText,
-          };
-        });
-  const settings = [
-    ...memorySettings,
-    ...EXTENDED_CONTEXT_SETTINGS,
-    ...DISPLAY_SETTINGS,
-    ...voiceSettings,
-  ];
-  return {
-    settings,
-    pages: [
-      { id: 'memory', label: 'Memory', settingIds: memorySettings.map(s => s.id) },
-      {
-        id: 'context-display',
-        label: 'Context & Display',
-        settingIds: [...EXTENDED_CONTEXT_SETTINGS, ...DISPLAY_SETTINGS].map(s => s.id),
-      },
-      { id: 'voice', label: 'Voice', settingIds: voiceSettings.map(s => s.id) },
-    ],
-  };
-}

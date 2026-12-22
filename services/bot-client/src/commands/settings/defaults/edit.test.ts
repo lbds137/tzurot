@@ -276,39 +276,27 @@ describe('User Default Settings Dashboard', () => {
       expect(editReplyCall.embeds).toHaveLength(1);
 
       const embedJson = editReplyCall.embeds[0].toJSON();
-      expect(embedJson.title).toBe('Your Default Settings · Index');
+      expect(embedJson.title).toBe('Your Default Settings');
     });
 
-    it('opens on the index, and jumping to page 1 opens the Memory page with its 9 settings', async () => {
+    it('opens on the index, and jumping to page 1 opens the Chat history page with its 8 settings', async () => {
       const context = createMockContext();
 
       await handleDefaultsEdit(context);
 
       const landingCall = context.editReply.mock.calls[0][0];
       const landingEmbed = landingCall.embeds[0].toJSON();
-      expect(landingEmbed.title).toBe('Your Default Settings · Index');
+      expect(landingEmbed.title).toBe('Your Default Settings');
       expect(landingEmbed.fields ?? []).toHaveLength(0);
 
-      const page1Call = await jumpTo('memory');
+      const page1Call = await jumpTo('history');
       const embedJson = page1Call.embeds[0].toJSON();
 
-      // D14 page 1 = Memory (9 settings); Context & Display and Voice follow.
-      expect(embedJson.title).toBe('Your Default Settings · Memory');
-      expect(embedJson.fields).toHaveLength(9);
-      expect(embedJson.fields.map((f: { name: string }) => f.name)).toEqual(
-        expect.arrayContaining([
-          expect.stringContaining('Read other channels'),
-          expect.stringContaining('Replies from other channels'),
-          expect.stringContaining('Messages from other channels'),
-          expect.stringContaining('Older replies in this channel'),
-          expect.stringContaining('Keep word for word'),
-          expect.stringContaining('Share memories between characters'),
-          expect.stringContaining("See each other's chat"),
-          expect.stringContaining('How closely a memory must match'),
-          expect.stringContaining('Memories per reply'),
-        ])
-      );
-      expect(embedJson.footer.text).toContain('Page 1/3 · Memory');
+      // Page 1 is Chat history (8 settings); Long-term memory, Voice and
+      // Display and images follow.
+      expect(embedJson.title).toBe('💬 Chat history · Your Default Settings');
+      expect(embedJson.fields).toHaveLength(8);
+      expect(embedJson.footer.text).toContain('Use the menu below to edit settings');
     });
 
     it('opens on the index (jump select + Reset all), and page 1 includes select menu, pagination row, and Reset page', async () => {
@@ -324,12 +312,12 @@ describe('User Default Settings Dashboard', () => {
       );
       expect(landingCall.components[1].toJSON().components[0].label).toBe('Reset all');
 
-      const page1Call = await jumpTo('memory');
+      const page1Call = await jumpTo('history');
       expect(page1Call.components).toHaveLength(3);
       const labels = page1Call.components[1]
         .toJSON()
         .components.map((c: { label?: string }) => c.label);
-      expect(labels).toEqual(['Prev', '1/3', 'Next', 'Index']);
+      expect(labels).toEqual(['Back']);
       const resetRow = page1Call.components[2].toJSON().components;
       expect(resetRow).toHaveLength(1);
       expect(resetRow[0].label).toBe('Reset page');
@@ -404,7 +392,7 @@ describe('User Default Settings Dashboard', () => {
       await handleDefaultsEdit(context);
 
       // Dashboard should display with override indicator on the Memory page
-      const page1Call = await jumpTo('memory');
+      const page1Call = await jumpTo('ltm');
       const embedJson = page1Call.embeds[0].toJSON();
       const memoryLimitField = embedJson.fields.find((f: { name: string }) =>
         f.name.includes('Memories per reply')
@@ -563,7 +551,7 @@ describe('User Default Settings Dashboard', () => {
     it("Reset page clears exactly the page's locally-set settings in one PATCH", async () => {
       mockSessionManager.get.mockReturnValue(memoryPageSession());
       const interaction = buttonWithReset(
-        'user-defaults-settings::reset-confirm::user-456::page:memory'
+        'user-defaults-settings::reset-confirm::user-456::page:ltm'
       );
       stub.updateUserDefaults.mockResolvedValueOnce({ ok: true, data: { configDefaults: null } });
 
@@ -571,11 +559,10 @@ describe('User Default Settings Dashboard', () => {
 
       expect(stub.updateUserDefaults).toHaveBeenCalledTimes(1);
       expect(stub.updateUserDefaults).toHaveBeenCalledWith({
-        crossChannelHistoryEnabled: null,
         shareLtmAcrossPersonalities: null,
       });
       const rendered = interaction.editReply.mock.calls[0][0].embeds[0].toJSON();
-      expect(rendered.title).toContain('Memory');
+      expect(rendered.title).toContain('Long-term memory');
     });
 
     it('Reset all clears every locally-set setting across pages in one PATCH', async () => {
@@ -602,7 +589,7 @@ describe('User Default Settings Dashboard', () => {
         maxMessages: null,
       });
       const rendered = interaction.editReply.mock.calls[0][0].embeds[0].toJSON();
-      expect(rendered.title).toBe('Your Default Settings · Index');
+      expect(rendered.title).toBe('Your Default Settings');
     });
 
     it('a scope-less reset on this dashboard answers the out-of-date notice', async () => {

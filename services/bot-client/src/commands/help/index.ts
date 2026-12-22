@@ -13,6 +13,7 @@
 import { SlashCommandBuilder, EmbedBuilder, type AutocompleteInteraction } from 'discord.js';
 import { CATALOG } from '../../ux/catalog/catalog.js';
 import { renderSpec } from '../../ux/render/render.js';
+import { safeBotName } from '../../utils/dashboard/settings/settingSourceText.js';
 import { getConfig } from '@tzurot/common-types/config/config';
 import { DISCORD_COLORS, DISCORD_LIMITS } from '@tzurot/common-types/constants/discord';
 import { ENTITY_EMOJI } from '@tzurot/common-types/constants/uxVocabulary';
@@ -128,7 +129,7 @@ async function showGettingStarted(
 ): Promise<void> {
   // Brand from the bot's own Discord identity (dev = Rotzot, prod = Tzurot)
   // and the site from env — neither can drift per-environment.
-  const botName = context.interaction.client.user?.username ?? 'Tzurot';
+  const botName = safeBotName(context.interaction.client.user?.username, 'Tzurot');
   const siteUrl = getConfig().PUBLIC_SITE_URL;
   const embed = new EmbedBuilder()
     .setColor(DISCORD_COLORS.BLURPLE)

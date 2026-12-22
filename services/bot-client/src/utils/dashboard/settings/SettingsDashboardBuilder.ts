@@ -33,7 +33,7 @@ import {
   buildEditButtons,
   buildBackButton,
   buildBooleanButtons,
-  buildPaginationRow,
+  buildHomeRow,
   buildResetPageRow,
 } from './settingsButtonBuilders.js';
 
@@ -123,32 +123,33 @@ function formatSettingValue(
 }
 
 /**
- * Resolve the paged-view chrome (title + footer) for the overview embed —
- * flat configs get the bare title/hint, paged configs get the page label
- * and `Page N/M` indicator.
+ * Resolve the topic-page chrome (title + footer) for the overview embed. Flat
+ * configs get the bare base title. A topic page's title leads with its emoji
+ * and label, then the base title; the footer is the same on every view.
  */
 function resolvePageChrome(
   config: SettingsDashboardConfig,
   page: number,
   botName: string | undefined
 ): { title: string; footerText: string } {
+  const footerText = 'Use the menu below to edit settings';
   const currentPage = config.pages?.[page];
   if (currentPage === undefined) {
-    return {
-      title: resolveBaseTitle(config, botName),
-      footerText: 'Use the menu below to edit settings',
-    };
+    return { title: resolveBaseTitle(config, botName), footerText };
   }
-  const pageCount = config.pages?.length ?? 0;
+  const heading =
+    currentPage.emoji !== undefined
+      ? `${currentPage.emoji} ${currentPage.label}`
+      : currentPage.label;
   return {
-    title: `${resolveBaseTitle(config, botName)} · ${currentPage.label}`,
-    footerText: `Page ${page + 1}/${pageCount} · ${currentPage.label} — use the menu below to edit settings`,
+    title: `${heading} · ${resolveBaseTitle(config, botName)}`,
+    footerText,
   };
 }
 
 /**
- * Base title shared by the overview and the index (before the ` · <page>` or
- * ` · Index` suffix). The global dashboard names the bot it belongs to when the
+ * Base title shared by the overview and the home page. A topic page's title ends
+ * with it: `<emoji> <label> · <base>`. The global dashboard names the bot it belongs to when the
  * session knows the bot's name; otherwise it keeps the config's title prefix.
  */
 export function resolveBaseTitle(
@@ -429,10 +430,10 @@ export function buildOverviewMessage(
   // teardown. The 'close' action stays routable for pre-removal messages.
   const components: ActionRowBuilder<MessageActionRowComponentBuilder>[] = [selectMenu];
   if (config.pages !== undefined && config.pages.length > 0) {
-    components.push(buildPaginationRow(config, session));
+    components.push(buildHomeRow(config, session));
   }
-  // Reset page, below the pagination row (null on a flat config and on a page
-  // with a setting that has no default). Rows: select + pagination + reset = 3.
+  // Reset page, below the home row (null on a flat config and on a page
+  // with a setting that has no default). Rows: select + home + reset = 3.
   const resetRow = buildResetPageRow(config, session);
   if (resetRow !== null) {
     components.push(resetRow);

@@ -18,7 +18,7 @@ import {
   isPlainSetting,
 } from './types.js';
 
-/** What a reset press covers: one concern page, or every setting the dashboard shows. */
+/** What a reset press covers: one topic page, or every setting the dashboard shows. */
 export type ResetScope = { kind: 'page'; page: SettingsPage; pageIndex: number } | { kind: 'all' };
 
 const PAGE_SCOPE_PREFIX = 'page:';

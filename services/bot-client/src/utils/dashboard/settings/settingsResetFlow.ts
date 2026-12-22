@@ -79,7 +79,7 @@ export async function handleResetAction(
 
 /**
  * Re-render the view the scope belongs to: the page itself for Reset page,
- * the index hub for Reset all (the overview on a flat config, which has no hub).
+ * the home page for Reset all (the overview on a flat config, which has no hub).
  */
 async function renderScopeHome(
   interaction: ButtonInteraction,

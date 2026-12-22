@@ -234,6 +234,17 @@ describe('Help Command', () => {
       expect(allText).not.toContain('tzurot.org');
     });
 
+    it('escapes markdown in the bot name on the getting-started screen', async () => {
+      const context = createMockContext(null, undefined, 'getting-started');
+      (context.interaction as unknown as { client: { user?: { username: string } } }).client.user =
+        { username: 'Test*Bot' };
+
+      await execute(context);
+
+      const json = mockEditReply.mock.calls[0][0].embeds[0].toJSON();
+      expect(json.title).toBe('🚀 Getting Started with Test\\*Bot');
+    });
+
     it('should show error when commands not provided', async () => {
       const interaction = createMockContext(null, undefined);
 

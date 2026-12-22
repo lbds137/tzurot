@@ -36,13 +36,13 @@ import {
   handleSettingsModal,
   isSettingsInteraction,
   VOICE_CASCADE_SETTINGS,
-  buildCascadePages,
   mapSettingToApiUpdate,
   buildClearBody,
   buildCascadeSettingsData,
   buildFallbackSettingsData,
   convertResolveDefaultsResponse,
 } from '../../../utils/dashboard/settings/index.js';
+import { buildCascadePages } from '../../../utils/dashboard/settings/settingsTopicPages.js';
 import { VOICE_ENABLED_DESCRIPTION_NOTE } from '../../../utils/dashboard/settings/settingsConfig.js';
 
 const logger = createLogger('user-defaults-settings');
@@ -54,7 +54,7 @@ const logger = createLogger('user-defaults-settings');
  */
 const ENTITY_TYPE = 'user-defaults-settings';
 
-/** The shared D14 page grouping; the user tier's Voice page is the cascade subset. */
+/** The shared topic pages; the user tier's Voice page is the cascade subset. */
 const CASCADE_PAGES = buildCascadePages(VOICE_CASCADE_SETTINGS);
 
 /**
@@ -70,8 +70,7 @@ export const USER_DEFAULTS_CONFIG: SettingsDashboardConfig = {
   settings: CASCADE_PAGES.settings,
   pages: CASCADE_PAGES.pages,
   resetAll: true,
-  overviewDescription:
-    'Your defaults for every character — Memory, Context & Display, and Voice pages.',
+  overviewDescription: 'Your defaults for every character.',
   scopeNote: () =>
     '👤 Applies only to your conversations, with every character. Your per-character overrides still win.',
   descriptionNote: VOICE_ENABLED_DESCRIPTION_NOTE,
