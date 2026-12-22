@@ -5,13 +5,13 @@ title: >-
   tail is never reached
 status: Deferred
 assignee: []
-created_date: 2026-09-12 03:35
-updated_date: 2026-09-12 05:37
+created_date: '2026-09-12T03:35:00Z'
+updated_date: '2026-12-22T19:57:00Z'
 labels:
   - area:ai-worker
   - size:S
 dependencies: []
-priority: high
+priority: medium
 ordinal: 70
 ---
 
@@ -25,3 +25,9 @@ Watch reading 2026-11-25 (lane B, prod ai-worker logs; not re-read by A): the la
 Code read 2026-11-26 (lane B, develop 006526a77): NOT obsolete; the 11-25 note above is wrong on the chain shape. The fix is live: VISION_TERMINATE_CATEGORIES is MEDIA_NOT_FOUND only (visionDescribeGates.ts:79-81). The paid floor setting fallbackVisionModel falls back to openrouter/auto (systemSettingsRegistry.ts:286), composeVisionTiers pushes the floor after the capped tiers (describeImageWithFallback.ts:253), and appendConcreteTerminal (:167) appends qwen/qwen3.5-397b-a17b behind a router-alias tail on every non-guest chain. The BYOK reorder sinkFreeRouteFallbacks (:271) only reorders and never drops a tier. So a non-guest chain whose tail is the auto floor is [primary, stamped..., openrouter/auto, qwen], and the 74 prod auto invocations show the alias is live. Qwen never appeared because auto never failed in the window: the precondition is rare, and the path is still reachable. Exceptions, from the code: guest chains (free floor, no terminal) and a chain whose stamped fallbacks hold the alias mid-chain with a concrete model after it. The prod value of the setting was not read (no ops read command; inferred from the auto invocations). Stays a watch on the same closing observation.
 Deferred trigger: after:2027-03-15 — minted review date per TASK-1780 (owner ruling 2026-12-18: keep watching; the event line — next openrouter/auto content_policy advance followed by a qwen invocation — rides alongside). Promote only if the signal has fired by then.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-22: priority high to medium. Reason: the fix or diagnostic for this card has already shipped, and only the dated watch above remains, so there is no work to order among the highs. If the watched failure recurs, set it back to high and To Do. (The fleet backlog lint refuses a Deferred card at high.)
+<!-- SECTION:NOTES:END -->

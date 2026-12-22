@@ -5,13 +5,13 @@ title: >-
   worktree
 status: Deferred
 assignee: []
-created_date: 2026-08-14 00:40
-updated_date: '2026-11-23T06:52:00Z'
+created_date: '2026-08-14T00:40:00Z'
+updated_date: '2026-12-22T19:56:50Z'
 labels:
   - area:tooling
   - size:S
 dependencies: []
-priority: high
+priority: medium
 ordinal: 80
 ---
 
@@ -103,4 +103,6 @@ Deferred trigger: after:2027-02-01 — close as ruled out (pushes are not rare) 
 11-23: SECOND EDGE SHIPPED in PR #2791 (merged 06:51Z). turbo --dry=json showed @tzurot/tooling#test (and #test:coverage) had NO edge to @tzurot/tooling#build: dependencies were only the clients, common-types, embeddings and test-utils builds. no-message-metadata-rmw.test.ts builds new ESLint({cwd: repoRoot}), which loads the root eslint.config.js, which imports tooling dist/eslint. So in pre-push build+lint+test, tooling:test could run while a cache-restored tooling build was being written (fits hit 12: Cached 4, tooling:test cache miss). Fix: packages/tooling/turbo.json test and test:coverage dependsOn [^build, build]; turbo-lint-build-edge.test.ts now guards both tasks (positive control: a tooling test with new ESLint(, excluding the guard file). Race not reproduced live (rm of dist needs owner yes). CLOSE WHEN a stretch of worktree pushes passes with no hit 13 WITHOUT the manual purge. If hit 13 occurs, capture full turbo output (not errors-only) naming which cached task replayed.
 
 - 12-17: CLOSE WHEN made checkable (Deck ask — "a stretch" cannot be verified). Hit count stands at 12, last 2026-11-22 (PR 2789). Two exits, whichever lands first: (1) hit 13 occurs — fix immediately (the hook presence-check becomes live work), capturing full turbo output naming which cached task replayed; (2) no hit 13 by 2027-02-01 — the two shipped edges (PRs 2789, 2791) have held ~10 weeks of worktree pushes without the manual purge; close as ruled out with that evidence in the removing commit, or demote to low with the date noted if new worktree pushes were rare in the window. This is the Deferred trigger for the doc-68 status migration (TASK-1780).
+
+2026-12-22: priority high to medium. Reason: the fix or diagnostic for this card has already shipped, and only the dated watch above remains, so there is no work to order among the highs. If the watched failure recurs, set it back to high and To Do. (The fleet backlog lint refuses a Deferred card at high.)
 <!-- SECTION:NOTES:END -->
