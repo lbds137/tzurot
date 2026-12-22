@@ -229,7 +229,11 @@ describe('TTSStep', () => {
 
     it('skips a reroll job even when every voice prerequisite holds', async () => {
       const ctx = createContext();
-      ctx.job.data.context.reroll = { rowId: 'row-1', attemptId: 'attempt-1' };
+      ctx.job.data.context.reroll = {
+        rowId: 'row-1',
+        attemptId: 'attempt-1',
+        payerUserId: 'operator-999',
+      };
       await step.process(ctx);
       expect(mockDispatchTts).not.toHaveBeenCalled();
     });

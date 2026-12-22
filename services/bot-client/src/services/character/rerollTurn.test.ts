@@ -210,9 +210,25 @@ describe('submitRerollTurn', () => {
       reroll: {
         rowId: 'row-1',
         attemptId: 'attempt-1',
+        payerUserId: CLICKER.id,
         historyBefore: '2026-01-01T00:00:00.000Z',
       },
     });
+  });
+
+  it('bills the clicker while building the context as the owner', async () => {
+    await submit({
+      interaction: makeInteraction(makeChannel(vi.fn().mockResolvedValue({ id: TRIGGER_ID }))),
+      preflight: makePreflight(),
+      personality,
+      attemptId: 'attempt-1',
+    });
+
+    expect(mocks.buildContext.mock.calls[0][3]).toEqual(
+      expect.objectContaining({ overrideUser: OWNER })
+    );
+    const submitted = mocks.generate.mock.calls[0][1] as { reroll: { payerUserId: string } };
+    expect(submitted.reroll.payerUserId).toBe(CLICKER.id);
   });
 
   it('uses the caller-supplied incognito, so a legacy row inferred incognito rerolls incognito', async () => {
@@ -404,6 +420,7 @@ describe('submitRerollTurn', () => {
     expect(submitted.reroll).toEqual({
       rowId: 'row-1',
       attemptId: 'attempt-2',
+      payerUserId: CLICKER.id,
       historyBefore: snowflakeIso('222222222222222222'),
     });
     expect(submitted.isWeighIn).toBe(true);

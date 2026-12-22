@@ -23,6 +23,7 @@ import {
   routesAttemptedByPrimary,
   willAttemptAutoPromotionFallback,
 } from './autoPromotionFallback.js';
+import * as quotaFallbackModule from '../../../../services/quotaFallback.js';
 import type { AttemptedRoute } from '../../../../services/quotaFallback.js';
 import type { GenerateAttemptOpts, GenerateAttemptResult } from './autoPromotionFallback.js';
 
@@ -281,6 +282,47 @@ describe('runWithAutoPromotionFallback', () => {
     });
 
     expect(result.autoPromotionFallback?.category).toBe(ApiErrorCategory.QUOTA_EXCEEDED);
+  });
+
+  it("audit-logs a reroll's rescued request under the payer's key bucket", async () => {
+    const auditSpy = vi.spyOn(quotaFallbackModule, 'logQuotaFallbackAudit');
+    const attempt = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new ApiError('Rate limit cached', {
+          type: ApiErrorType.PERMANENT,
+          category: ApiErrorCategory.QUOTA_EXCEEDED,
+          userMessage: 'x',
+          technicalMessage: 'x',
+          referenceId: 'ref',
+          shouldRetry: false,
+        })
+      )
+      .mockResolvedValueOnce(successResult);
+
+    await runWithAutoPromotionFallback(
+      attempt,
+      {
+        ...baseOpts,
+        conversationContext: {
+          ...baseOpts.conversationContext,
+          reroll: { rowId: 'row-1', attemptId: 'attempt-1', payerUserId: 'operator-999' },
+        },
+      },
+      {
+        apiKey: 'sk-or-fallback',
+        source: 'user',
+        provider: 'openrouter',
+        model: 'z-ai/glm-5.1',
+        isGuestMode: false,
+      }
+    );
+
+    expect(auditSpy).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ cacheKeyId: 'user:operator-999' })
+    );
+    auditSpy.mockRestore();
   });
 
   it('propagates the ORIGINAL error untouched with the fallback summary attached separately', async () => {

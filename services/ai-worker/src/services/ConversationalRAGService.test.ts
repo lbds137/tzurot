@@ -1314,7 +1314,12 @@ describe('ConversationalRAGService', () => {
       it('a reroll with skipMemoryWrite skips storage, reports session, and keeps the persona', async () => {
         await withSession(false);
         const context = createMockContext({
-          reroll: { rowId: 'row-1', attemptId: 'attempt-1', skipMemoryWrite: true },
+          reroll: {
+            rowId: 'row-1',
+            attemptId: 'attempt-1',
+            payerUserId: 'operator-999',
+            skipMemoryWrite: true,
+          },
         });
 
         const result = await service.generateResponse(
@@ -2519,6 +2524,31 @@ describe('ConversationalRAGService', () => {
 
       expect(getLLMInvokerMock().invokeWithRetry).toHaveBeenCalledWith(
         expect.objectContaining({ cacheKeyId: `user:${context.userId}` })
+      );
+    });
+
+    it("resolves a reroll's vision auth as the payer", async () => {
+      mockResolveVisionConfig.mockResolvedValue({ kind: 'unavailable' });
+      const serviceWithResolver = new ConversationalRAGService(
+        mockPrisma,
+        undefined,
+        undefined,
+        {} as unknown as ApiKeyResolver
+      );
+      const context = createMockContext({
+        reroll: { rowId: 'row-1', attemptId: 'attempt-1', payerUserId: 'operator-999' },
+      });
+
+      await serviceWithResolver.generateResponse(createMockPersonality(), 'Test', context, {
+        userApiKey: 'main-model-key',
+        providerRoutingOptOut: false,
+        keyProvenance: 'user',
+        effectiveTier: 'paid',
+        effectiveProvider: AIProvider.ZaiCoding,
+      });
+
+      expect(mockResolveVisionConfig).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: 'operator-999' })
       );
     });
 

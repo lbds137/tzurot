@@ -35,8 +35,9 @@ import {
   type AccountExportJobData,
   type AccountExportJobResult,
 } from '@tzurot/common-types/types/account-export';
-import { generateUsageLogUuid } from '@tzurot/common-types/utils/deterministicUuid';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { payerIdOf } from '@tzurot/common-types/utils/payerId';
+import { logGenerationUsage } from './usageLogging.js';
 import type { ExtractionTrigger } from '../services/extraction/ExtractionTrigger.js';
 import {
   LlmConfigResolver,
@@ -67,21 +68,6 @@ const LOG_PROCESSING_JOB = '[AIJobProcessor] Processing job';
 export function deriveByok(isGuestMode: boolean | undefined): boolean | null {
   return isGuestMode === undefined ? null : !isGuestMode;
 }
-
-/** The `usage_logs` cache-token columns are `Int?`; a value outside signed 32-bit int must not be able to drop the usage row, which carries the cost record. */
-const CACHE_TOKEN_INT32_MAX = 2147483647;
-
-/**
- * Coerce a provider-reported cache-token count to a non-negative 32-bit safe
- * integer or null so malformed metadata values do not reject the usage row.
- */
-const safeCacheTokenCount = (value: unknown): number | null =>
-  typeof value === 'number' &&
-  Number.isSafeInteger(value) &&
-  value >= 0 &&
-  value <= CACHE_TOKEN_INT32_MAX
-    ? value
-    : null;
 
 /** Options for constructing AIJobProcessor */
 interface AIJobProcessorOptions {
@@ -258,8 +244,9 @@ export class AIJobProcessor {
       const aiProvider =
         sttResult.provider === 'mistral' ? AIProvider.Mistral : AIProvider.ElevenLabs;
       try {
+        // The key is the payer's; the provider choice above is the author's.
         const keyResult = await this.apiKeyResolver.resolveApiKey(
-          job.data.context.userId,
+          payerIdOf(job.data.context),
           aiProvider
         );
         if (!keyResult.isGuestMode && keyResult.apiKey !== undefined) {
@@ -382,9 +369,15 @@ export class AIJobProcessor {
       // Delegate to LLM generation handler
       const result = await this.llmGenerationHandler.processJob(job);
 
-      // Log usage for BYOK tracking (only on success with user internal ID)
-      if (result.success === true && job.data.context.userInternalId !== undefined) {
-        await this.logUsage(job, result);
+      // Log usage for BYOK tracking (success only; the module decides whose row)
+      if (result.success === true) {
+        await logGenerationUsage({
+          prisma: this.prisma,
+          context: job.data.context,
+          personality: job.data.personality,
+          metadata: result.metadata,
+          byok: deriveByok(result.metadata?.isGuestMode),
+        });
       }
 
       // Persist to DB and publish to Redis Stream
@@ -402,114 +395,6 @@ export class AIJobProcessor {
         await redisService.releaseMessageLock(lockKey, personalityId);
       }
       throw error;
-    }
-  }
-
-  /**
-   * Mark a user as having deliberately used the bot (a real generation).
-   * Two null/flag-guarded updateManys, each a no-op in the steady state:
-   *   1. First-use stamp — gates release-DM eligibility (writes once, ever).
-   *   2. Auto-disable lift — an infrastructure disable (consecutive permanent
-   *      release-DM failures = unreachable) is reversed the moment the user
-   *      is demonstrably back; the notifyAutoDisabledAt guard means a
-   *      user-chosen opt-out (flag never set) is never overridden.
-   * Errors are swallowed — bookkeeping must never fail a response.
-   */
-  private async stampFirstDeliberateUse(userInternalId: string): Promise<void> {
-    try {
-      await this.prisma.user.updateMany({
-        where: { id: userInternalId, notifyOptedInAt: null },
-        data: { notifyOptedInAt: new Date() },
-      });
-      await this.prisma.user.updateMany({
-        where: { id: userInternalId, notifyAutoDisabledAt: { not: null } },
-        data: { notifyEnabled: true, notifyAutoDisabledAt: null },
-      });
-    } catch (error) {
-      logger.warn({ err: error, userId: userInternalId }, 'Failed to stamp deliberate-use state');
-    }
-  }
-
-  /**
-   * Log usage to database for BYOK cost tracking
-   * Includes simple retry logic for transient failures
-   */
-  private async logUsage(
-    job: Job<LLMGenerationJobData>,
-    result: LLMGenerationResult
-  ): Promise<void> {
-    const { context, personality } = job.data;
-
-    // Skip if no user internal ID (can't log without it)
-    const userInternalId = context.userInternalId;
-    if (userInternalId === undefined || userInternalId.length === 0) {
-      return;
-    }
-
-    // Stamp deliberate-use on the FIRST real generation — the same signal
-    // release-DM eligibility gates on. A generation means the user actually
-    // invoked the bot (extended-context bystanders never reach here). Null
-    // guard = writes once, ever; best-effort, since failing to stamp must
-    // never fail the user's response.
-    await this.stampFirstDeliberateUse(userInternalId);
-
-    const metadata = result.metadata ?? {};
-
-    // Use provider from API key resolution (reliable) or fallback to openrouter
-    const modelUsed = metadata.modelUsed ?? personality.model;
-    const provider = metadata.providerUsed ?? 'openrouter';
-
-    // Get input/output tokens from LLM response metadata
-    const tokensIn = metadata.tokensIn ?? 0;
-    const tokensOut = metadata.tokensOut ?? 0;
-
-    // Simple retry logic - try up to 3 times with exponential backoff
-    const maxRetries = 3;
-    const baseDelayMs = 100;
-
-    for (let attempt = 1; attempt <= maxRetries; attempt++) {
-      try {
-        const createdAt = new Date();
-        await this.prisma.usageLog.create({
-          data: {
-            id: generateUsageLogUuid(userInternalId, modelUsed, createdAt),
-            userId: userInternalId,
-            provider,
-            model: modelUsed,
-            tokensIn,
-            tokensOut,
-            cacheReadTokens: safeCacheTokenCount(metadata.cacheReadTokens),
-            cacheWriteTokens: safeCacheTokenCount(metadata.cacheWriteTokens),
-            requestType: 'llm_generation',
-            createdAt,
-            latencyMs: metadata.processingTimeMs ?? null,
-            byok: deriveByok(metadata.isGuestMode),
-            personalityId: personality.id,
-          },
-        });
-
-        logger.debug(
-          { userId: userInternalId, model: modelUsed, tokensIn, tokensOut },
-          'Logged usage'
-        );
-        return; // Success - exit retry loop
-      } catch (error) {
-        if (attempt < maxRetries) {
-          // Exponential backoff: 100ms, 200ms, 400ms...
-          const delayMs = baseDelayMs * Math.pow(2, attempt - 1);
-          logger.debug(
-            { err: error, attempt, maxRetries, delayMs },
-            'Usage logging failed, retrying...'
-          );
-          await new Promise(resolve => setTimeout(resolve, delayMs));
-        } else {
-          // Final attempt failed - log warning but don't fail the job
-          logger.warn(
-            { err: error, userId: userInternalId, attempts: maxRetries },
-            'Failed to log usage after retries (non-fatal)'
-          );
-        }
-      }
     }
   }
 

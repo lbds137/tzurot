@@ -17,6 +17,7 @@ import {
 import { type AttachmentMetadata } from '@tzurot/common-types/types/schemas/discord';
 import { type SttDispatch } from '@tzurot/common-types/types/sttProvider';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { payerIdOf } from '@tzurot/common-types/utils/payerId';
 import type { ProcessedAttachment } from '../../../../services/MultimodalProcessor.js';
 import type {
   IPipelineStep,
@@ -152,7 +153,7 @@ export class DependencyStep implements IPipelineStep {
           mainProvider: auth?.provider,
           requestId: job.data.requestId,
         },
-        jobContext.userId
+        payerIdOf(jobContext)
       );
       preprocessing.extendedContextAttachments = extendedContextAttachments;
     }

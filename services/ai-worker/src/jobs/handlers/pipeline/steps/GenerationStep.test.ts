@@ -41,16 +41,22 @@ function mockQuota(allowed = true): FreeTierRequestQuota {
 // wrapper, so the auth -> attemptOpts hop can be asserted. Delegates to the
 // REAL implementation, so no other test in this file changes behaviour — the
 // spy observes, it does not stub.
-const { quotaFallbackOptsSpy, quotaFallbackAttemptedRoutesSpy, quotaFallbackResultTransform } =
-  vi.hoisted(() => ({
-    quotaFallbackOptsSpy: vi.fn(),
-    // Captures the routes the primary already ran, as handed to the reactive tier.
-    quotaFallbackAttemptedRoutesSpy: vi.fn(),
-    // Per-test hook to reshape the runner's RESULT (e.g. simulate a mid-turn
-    // credential swap by injecting effectiveIsGuestMode) without stubbing the
-    // runner itself — set `.fn`, reset in afterEach.
-    quotaFallbackResultTransform: { fn: null as null | ((result: unknown) => unknown) },
-  }));
+const {
+  quotaFallbackOptsSpy,
+  quotaFallbackAttemptedRoutesSpy,
+  quotaFallbackUserIdSpy,
+  quotaFallbackResultTransform,
+} = vi.hoisted(() => ({
+  quotaFallbackOptsSpy: vi.fn(),
+  // Captures the routes the primary already ran, as handed to the reactive tier.
+  quotaFallbackAttemptedRoutesSpy: vi.fn(),
+  // Captures the identity the reactive tier bills and keys on.
+  quotaFallbackUserIdSpy: vi.fn(),
+  // Per-test hook to reshape the runner's RESULT (e.g. simulate a mid-turn
+  // credential swap by injecting effectiveIsGuestMode) without stubbing the
+  // runner itself — set `.fn`, reset in afterEach.
+  quotaFallbackResultTransform: { fn: null as null | ((result: unknown) => unknown) },
+}));
 
 vi.mock('./quotaFallbackRunner.js', async () => {
   const actual = await vi.importActual<typeof import('./quotaFallbackRunner.js')>(
@@ -61,6 +67,7 @@ vi.mock('./quotaFallbackRunner.js', async () => {
     runWithQuotaFallback: async (options: Parameters<typeof actual.runWithQuotaFallback>[0]) => {
       quotaFallbackOptsSpy(options.opts);
       quotaFallbackAttemptedRoutesSpy(options.attemptedRoutes);
+      quotaFallbackUserIdSpy(options.userId);
       const result = await actual.runWithQuotaFallback(options);
       return quotaFallbackResultTransform.fn === null
         ? result
@@ -414,6 +421,35 @@ describe('GenerationStep', () => {
         // Assert the args crossing the meter seam — not just that generation ran.
         expect(quota.tryConsume).toHaveBeenCalledWith('user-456', 'test-req-001');
         expect(mockRAGService.generateResponse).toHaveBeenCalled();
+      });
+
+      it("meters and retargets a reroll as the payer, not the turn's author", async () => {
+        const quota = mockQuota(true);
+        const guestStep = new GenerationStep(
+          mockRAGService,
+          createMockPrisma(),
+          undefined,
+          undefined,
+          { freeTierQuota: quota }
+        );
+        vi.mocked(mockRAGService.generateResponse).mockResolvedValue(ragResponse);
+        const data = createValidJobData();
+        data.context.reroll = {
+          rowId: 'row-1',
+          attemptId: 'attempt-1',
+          payerUserId: 'operator-999',
+        };
+
+        await guestStep.process({
+          job: createMockJob(data),
+          startTime: Date.now(),
+          config: baseConfig,
+          auth: guestAuth,
+          preparedContext: basePreparedContext,
+        });
+
+        expect(quota.tryConsume).toHaveBeenCalledWith('operator-999', 'test-req-001');
+        expect(quotaFallbackUserIdSpy).toHaveBeenCalledWith('operator-999');
       });
 
       it('short-circuits an over-quota guest with a FREE_TIER_QUOTA failure (no generation)', async () => {
@@ -2388,7 +2424,11 @@ describe('GenerationStep', () => {
 
         const rerollJob = () => {
           const data = createValidJobData();
-          data.context.reroll = { rowId: 'row-1', attemptId: 'attempt-1' };
+          data.context.reroll = {
+            rowId: 'row-1',
+            attemptId: 'attempt-1',
+            payerUserId: 'operator-999',
+          };
           return createMockJob(data);
         };
 
@@ -2444,6 +2484,7 @@ describe('GenerationStep', () => {
               rowId: 'row-1',
               attemptId: 'attempt-1',
               skipMemoryWrite: true,
+              payerUserId: 'operator-999',
             };
 
             const out = await run(job);

@@ -733,6 +733,89 @@ describe('jobChainOrchestrator (FlowProducer)', () => {
     });
   });
 
+  describe('reroll payer on preprocessing children', () => {
+    const attachments = (prefix: string) => [
+      {
+        url: `https://example.com/${prefix}-voice.ogg`,
+        name: `${prefix}-voice.ogg`,
+        contentType: CONTENT_TYPES.AUDIO_OGG,
+        size: 1024,
+        isVoiceMessage: true,
+      },
+      {
+        url: `https://example.com/${prefix}-image.png`,
+        name: `${prefix}-image.png`,
+        contentType: CONTENT_TYPES.IMAGE_PNG,
+        size: 2048,
+      },
+    ];
+
+    const buildContext = (reroll: JobContext['reroll']): JobContext => ({
+      kind: 'envelope',
+      userId: 'user-123',
+      channelId: 'channel-123',
+      attachments: attachments('direct'),
+      rawAssemblyInputs: {
+        rawMessageContent: 'hello',
+        rawReferencedMessages: [
+          {
+            referenceNumber: 1,
+            discordMessageId: '100000000000000001',
+            discordUserId: '200000000000000001',
+            authorDisplayName: 'Ref User',
+            authorUsername: 'refuser',
+            timestamp: '2025-11-30T00:00:00Z',
+            locationContext: 'Test Guild > #general',
+            content: 'audio and image',
+            embeds: '',
+            attachments: attachments('ref'),
+          },
+        ],
+      },
+      reroll,
+    });
+
+    const buildChildren = async (context: JobContext) => {
+      await createJobChain({
+        requestId: 'req-payer',
+        personality: mockPersonality,
+        message: 'hello',
+        context,
+        responseDestination: mockResponseDestination,
+      });
+      return (flowProducer.add as any).mock.calls[0][0];
+    };
+
+    it('puts the payer on every child while userId and result keys stay the author', async () => {
+      const flowCall = await buildChildren(
+        buildContext({ rowId: 'row-1', attemptId: 'attempt-1', payerUserId: 'operator-999' })
+      );
+
+      expect(flowCall.children).toHaveLength(4);
+      for (const child of flowCall.children) {
+        expect(child.data.context).toEqual({
+          userId: 'user-123',
+          channelId: 'channel-123',
+          payerUserId: 'operator-999',
+        });
+      }
+      expect(flowCall.data.dependencies).toHaveLength(4);
+      for (const dependency of flowCall.data.dependencies) {
+        expect(dependency.resultKey).toContain(`user-123:${dependency.jobId}`);
+      }
+      expect(flowCall.data.context.userId).toBe('user-123');
+    });
+
+    it('adds no payerUserId key to the children of an ordinary turn', async () => {
+      const flowCall = await buildChildren(buildContext(undefined));
+
+      expect(flowCall.children).toHaveLength(4);
+      for (const child of flowCall.children) {
+        expect(child.data.context).not.toHaveProperty('payerUserId');
+      }
+    });
+  });
+
   describe('referenced message attachment preprocessing', () => {
     // Helper to create valid referenced message
     const createReferencedMessage = (

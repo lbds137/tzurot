@@ -79,6 +79,29 @@ describe('selectHopOneFloorTarget', () => {
       excludeRoutes,
     });
 
+  it("checks a reroll's floor under the payer's key bucket, not the author's", async () => {
+    const caches = buildCaches();
+    const opts = buildOpts();
+    opts.conversationContext = {
+      userId: '123',
+      reroll: { rowId: 'row-1', attemptId: 'attempt-1', payerUserId: '999' },
+    } as GenerateAttemptOpts['conversationContext'];
+
+    await selectHopOneFloorTarget({
+      category: ApiErrorCategory.TIMEOUT as never,
+      opts,
+      caches,
+    });
+
+    expect(caches.rateLimit.isRateLimited).toHaveBeenCalledWith({
+      cacheKeyId: 'user:999',
+      model: FLOOR,
+    });
+    expect(caches.rateLimit.isRateLimited).not.toHaveBeenCalledWith(
+      expect.objectContaining({ cacheKeyId: 'user:123' })
+    );
+  });
+
   it('is terminal on credit exhaustion (no solvent billing entity)', async () => {
     expect(await select(ApiErrorCategory.CREDIT_EXHAUSTION)).toBeNull();
   });

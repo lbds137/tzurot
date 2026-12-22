@@ -1422,9 +1422,9 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/character/rerollTurn.ts | client | 2 |
 | services/bot-client/src/services/character/rerollTurn.ts | fetch | 1 |
 | services/bot-client/src/services/character/rerollTurn.ts | guildId | 1 |
-| services/bot-client/src/services/character/rerollTurn.ts | id | 6 |
+| services/bot-client/src/services/character/rerollTurn.ts | id | 7 |
 | services/bot-client/src/services/character/rerollTurn.ts | messages | 1 |
-| services/bot-client/src/services/character/rerollTurn.ts | user | 5 |
+| services/bot-client/src/services/character/rerollTurn.ts | user | 6 |
 | services/bot-client/src/services/character/rerollTurnUser.ts | fetch | 1 |
 | services/bot-client/src/services/character/rerollTurnUser.ts | users | 1 |
 | services/bot-client/src/services/character/sharedNsfwGate.ts | channel | 1 |
@@ -3306,4 +3306,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3236 entries across 7429 sites.
+Total: 3236 entries across 7431 sites.
