@@ -1,0 +1,193 @@
+
+> tzurot@3.0.0-beta.262 quality /home/user/tzurot
+> pnpm lint && pnpm format:check && pnpm ops codegen:routes --check && pnpm ops codegen:command-types --check && pnpm ops topology:check && pnpm knip && pnpm knip:dead && pnpm cpd && pnpm ops cpd:check && pnpm ops test:audit && pnpm depcruise && pnpm typecheck && pnpm typecheck:spec && pnpm backlog:lint && pnpm ops guard:test-taxonomy && pnpm ops guard:workflow-sync && pnpm ops guard:proposal-links && pnpm ops guard:audit-tool-docs && pnpm ops guard:claude-content-refs && pnpm ops guard:duplicate-exports && pnpm ops guard:no-export-star && pnpm ops guard:memory-content-writers && pnpm ops guard:build-scripts && pnpm ops guard:prompt-tags && pnpm ops guard:commands-doc && pnpm ops guard:ops-doc && pnpm ops guard:readme && pnpm ops guard:monitor-command && pnpm ops guard:commit-scope-sync && pnpm ops guard:hook-probes && pnpm ops guard:dockerfile-dist && pnpm ops db:check-safety && pnpm ops commands:audit && pnpm ops surface:inventory --check && pnpm ops xray --suppressions --check && pnpm ops lines:check && pnpm ops guard:gate-parity
+
+
+> tzurot@3.0.0-beta.262 lint /home/user/tzurot
+> tsx packages/tooling/src/resource/exec.ts turbo run lint
+
+resource profile: full (CI) - turbo default, vitest 3, stryker 4
+
+   • Packages in scope: @tzurot/ai-worker, @tzurot/api-gateway, @tzurot/bot-client, @tzurot/cache-invalidation, @tzurot/clients, @tzurot/common-types, @tzurot/config-resolver, @tzurot/conversation-history, @tzurot/e2e, @tzurot/embeddings, @tzurot/identity, @tzurot/scripts, @tzurot/test-factories, @tzurot/test-utils, @tzurot/tooling, @tzurot/website
+   • Running lint in 16 packages
+   • Remote caching disabled
+
+@tzurot/test-utils:build: cache hit, replaying logs 356ac4db6e9c76ba
+@tzurot/test-utils:build: 
+@tzurot/test-utils:build: > @tzurot/test-utils@3.0.0-beta.262 build /home/user/tzurot/packages/test-utils
+@tzurot/test-utils:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/test-utils:build: 
+@tzurot/common-types:build: cache hit, replaying logs d78fe6f57513cde1
+@tzurot/common-types:build: 
+@tzurot/common-types:build: > @tzurot/common-types@3.0.0-beta.262 build /home/user/tzurot/packages/common-types
+@tzurot/common-types:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/common-types:build: 
+@tzurot/embeddings:build: cache hit, replaying logs 375cf8d31bd1f423
+@tzurot/embeddings:build: 
+@tzurot/embeddings:build: > @tzurot/embeddings@3.0.0-beta.262 build /home/user/tzurot/packages/embeddings
+@tzurot/embeddings:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/embeddings:build: 
+@tzurot/config-resolver:build: cache hit, replaying logs 352860fbb832ae3a
+@tzurot/config-resolver:build: 
+@tzurot/config-resolver:build: > @tzurot/config-resolver@3.0.0-beta.262 build /home/user/tzurot/packages/config-resolver
+@tzurot/config-resolver:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/config-resolver:build: 
+@tzurot/identity:build: cache hit, replaying logs 8bad28c776456097
+@tzurot/identity:build: 
+@tzurot/identity:build: > @tzurot/identity@3.0.0-beta.262 build /home/user/tzurot/packages/identity
+@tzurot/identity:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/identity:build: 
+@tzurot/conversation-history:build: cache hit, replaying logs c5ce8d232acc8a32
+@tzurot/conversation-history:build: 
+@tzurot/conversation-history:build: > @tzurot/conversation-history@3.0.0-beta.262 build /home/user/tzurot/packages/conversation-history
+@tzurot/conversation-history:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/conversation-history:build: 
+@tzurot/cache-invalidation:build: cache hit, replaying logs b31426429009643d
+@tzurot/cache-invalidation:build: 
+@tzurot/cache-invalidation:build: > @tzurot/cache-invalidation@3.0.0-beta.262 build /home/user/tzurot/packages/cache-invalidation
+@tzurot/cache-invalidation:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/cache-invalidation:build: 
+@tzurot/clients:build: cache hit, replaying logs d6e0552b829062db
+@tzurot/clients:build: 
+@tzurot/clients:build: > @tzurot/clients@3.0.0-beta.262 build /home/user/tzurot/packages/clients
+@tzurot/clients:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/clients:build: 
+@tzurot/test-factories:build: cache hit, replaying logs 04b299e19990e80e
+@tzurot/test-factories:build: 
+@tzurot/test-factories:build: > @tzurot/test-factories@3.0.0-beta.262 build /home/user/tzurot/packages/test-factories
+@tzurot/test-factories:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/test-factories:build: 
+@tzurot/api-gateway:build: cache hit, replaying logs 84baf945bbbfcd89
+@tzurot/api-gateway:build: 
+@tzurot/api-gateway:build: > @tzurot/api-gateway@3.0.0-beta.262 build /home/user/tzurot/services/api-gateway
+@tzurot/api-gateway:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/api-gateway:build: 
+@tzurot/tooling:build: cache hit, replaying logs 9b4cf6458f4e2cb0
+@tzurot/tooling:build: 
+@tzurot/tooling:build: > @tzurot/tooling@3.0.0-beta.262 build /home/user/tzurot/packages/tooling
+@tzurot/tooling:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/tooling:build: 
+@tzurot/test-utils:lint: cache miss, executing 1625c0226a623455
+@tzurot/test-factories:lint: cache miss, executing d1d39d18f265ea37
+@tzurot/conversation-history:lint: cache miss, executing 512f6a99bff366bf
+@tzurot/embeddings:lint: cache miss, executing 64b886da6db8c932
+@tzurot/bot-client:lint: cache miss, executing e49c91a236e13390
+@tzurot/clients:lint: cache miss, executing 89e679419f3fe8b3
+@tzurot/ai-worker:build: cache hit, replaying logs a6e85e003d09ce1d
+@tzurot/ai-worker:build: 
+@tzurot/ai-worker:build: > @tzurot/ai-worker@3.0.0-beta.262 build /home/user/tzurot/services/ai-worker
+@tzurot/ai-worker:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/ai-worker:build: 
+@tzurot/common-types:lint: cache miss, executing 60707d888593f924
+@tzurot/identity:lint: cache miss, executing fd4a65603309c6a3
+@tzurot/config-resolver:lint: cache miss, executing bf61e1644d216fd9
+@tzurot/bot-client:build: cache hit, replaying logs a0f773aa1aba2b9f
+@tzurot/bot-client:build: 
+@tzurot/bot-client:build: > @tzurot/bot-client@3.0.0-beta.262 build /home/user/tzurot/services/bot-client
+@tzurot/bot-client:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/bot-client:build: 
+@tzurot/website:lint: cache miss, executing 09c902dc5656faad
+@tzurot/bot-client:lint: 
+@tzurot/bot-client:lint: > @tzurot/bot-client@3.0.0-beta.262 lint /home/user/tzurot/services/bot-client
+@tzurot/bot-client:lint: > eslint src --max-warnings=0
+@tzurot/bot-client:lint: 
+@tzurot/website:lint: 
+@tzurot/website:lint: > @tzurot/website@3.0.0-beta.262 lint /home/user/tzurot/services/website
+@tzurot/website:lint: > astro sync && eslint src --max-warnings=0
+@tzurot/website:lint: 
+@tzurot/identity:lint: 
+@tzurot/identity:lint: > @tzurot/identity@3.0.0-beta.262 lint /home/user/tzurot/packages/identity
+@tzurot/identity:lint: > eslint src --max-warnings=0
+@tzurot/identity:lint: 
+@tzurot/conversation-history:lint: 
+@tzurot/conversation-history:lint: > @tzurot/conversation-history@3.0.0-beta.262 lint /home/user/tzurot/packages/conversation-history
+@tzurot/conversation-history:lint: > eslint src --max-warnings=0
+@tzurot/conversation-history:lint: 
+@tzurot/clients:lint: 
+@tzurot/clients:lint: > @tzurot/clients@3.0.0-beta.262 lint /home/user/tzurot/packages/clients
+@tzurot/clients:lint: > eslint src --max-warnings=0
+@tzurot/clients:lint: 
+@tzurot/embeddings:lint: 
+@tzurot/embeddings:lint: > @tzurot/embeddings@3.0.0-beta.262 lint /home/user/tzurot/packages/embeddings
+@tzurot/embeddings:lint: > eslint src --max-warnings=0
+@tzurot/embeddings:lint: 
+@tzurot/common-types:lint: 
+@tzurot/common-types:lint: > @tzurot/common-types@3.0.0-beta.262 lint /home/user/tzurot/packages/common-types
+@tzurot/common-types:lint: > eslint src --max-warnings=0
+@tzurot/common-types:lint: 
+@tzurot/config-resolver:lint: 
+@tzurot/config-resolver:lint: > @tzurot/config-resolver@3.0.0-beta.262 lint /home/user/tzurot/packages/config-resolver
+@tzurot/config-resolver:lint: > eslint src --max-warnings=0
+@tzurot/config-resolver:lint: 
+@tzurot/test-utils:lint: 
+@tzurot/test-utils:lint: > @tzurot/test-utils@3.0.0-beta.262 lint /home/user/tzurot/packages/test-utils
+@tzurot/test-utils:lint: > eslint src --max-warnings=0
+@tzurot/test-utils:lint: 
+@tzurot/test-factories:lint: 
+@tzurot/test-factories:lint: > @tzurot/test-factories@3.0.0-beta.262 lint /home/user/tzurot/packages/test-factories
+@tzurot/test-factories:lint: > eslint src --max-warnings=0
+@tzurot/test-factories:lint: 
+@tzurot/website:lint: [2m11:37:28[22m [34m[content][39m Syncing content
+@tzurot/website:lint: [2m11:37:28[22m [34m[content][39m Synced content
+@tzurot/website:lint: [2m11:37:28[22m [34m[types][39m Generated [2m1.59s[22m
+@tzurot/api-gateway:lint: cache miss, executing 1837482cdfa0c2d8
+@tzurot/ai-worker:lint: cache miss, executing f16fe93628ad5302
+@tzurot/api-gateway:lint: 
+@tzurot/api-gateway:lint: > @tzurot/api-gateway@3.0.0-beta.262 lint /home/user/tzurot/services/api-gateway
+@tzurot/api-gateway:lint: > eslint src --max-warnings=0
+@tzurot/api-gateway:lint: 
+@tzurot/tooling:lint: cache miss, executing 2a60abca0923b406
+@tzurot/ai-worker:lint: 
+@tzurot/ai-worker:lint: > @tzurot/ai-worker@3.0.0-beta.262 lint /home/user/tzurot/services/ai-worker
+@tzurot/ai-worker:lint: > eslint src --max-warnings=0
+@tzurot/ai-worker:lint: 
+@tzurot/tooling:lint: 
+@tzurot/tooling:lint: > @tzurot/tooling@3.0.0-beta.262 lint /home/user/tzurot/packages/tooling
+@tzurot/tooling:lint: > eslint src --max-warnings=0
+@tzurot/tooling:lint: 
+@tzurot/cache-invalidation:lint: cache miss, executing 6ec6b2d95dc7e490
+@tzurot/cache-invalidation:lint: 
+@tzurot/cache-invalidation:lint: > @tzurot/cache-invalidation@3.0.0-beta.262 lint /home/user/tzurot/packages/cache-invalidation
+@tzurot/cache-invalidation:lint: > eslint src --max-warnings=0
+@tzurot/cache-invalidation:lint: 
+
+ Tasks:    27 successful, 27 total
+Cached:    13 cached, 27 total
+  Time:    1m21.938s 
+
+
+> tzurot@3.0.0-beta.262 format:check /home/user/tzurot
+> prettier --check . --ignore-path .gitignore --ignore-path .prettierignore
+
+Checking formatting...
+All matched files use Prettier code style!
+
+> tzurot@3.0.0-beta.262 ops /home/user/tzurot
+> tsx packages/tooling/src/cli.ts codegen:routes --check
+
+Route manifest: 206 routes (37 internal, 30 admin, 139 user)
+✓ All generated files up-to-date
+
+> tzurot@3.0.0-beta.262 ops /home/user/tzurot
+> tsx packages/tooling/src/cli.ts codegen:command-types --check
+
+✓ commandOptions.ts up-to-date
+
+> tzurot@3.0.0-beta.262 ops /home/user/tzurot
+> tsx packages/tooling/src/cli.ts topology:check
+
+✓ packages/tooling/coverage-topology.json up-to-date
+
+> tzurot@3.0.0-beta.262 knip /home/user/tzurot
+> tsx packages/tooling/src/resource/exec.ts knip
+
+resource profile: full (CI) - turbo default, vitest 3, stryker 4
+resource profile: full (RESOURCE_PROFILE=full) - turbo default, vitest 3, stryker 4
+resource profile: full (RESOURCE_PROFILE=full) - turbo default, vitest 3, stryker 4
+resource profile: full (RESOURCE_PROFILE=full) - turbo default, vitest 3, stryker 4
+resource profile: full (RESOURCE_PROFILE=full) - turbo default, vitest 3, stryker 4
+resource profile: full (RESOURCE_PROFILE=full) - turbo default, vitest 3, stryker 4
+Unused exported types (1)
+SystemSettingGroup  type  packages/common-types/src/schemas/api/systemSettingsRegistry.ts:37:8
+ ELIFECYCLE  Command failed with exit code 1.
+ ELIFECYCLE  Command failed with exit code 1.
