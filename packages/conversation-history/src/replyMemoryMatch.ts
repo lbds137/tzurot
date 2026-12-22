@@ -1,0 +1,54 @@
+/**
+ * Pure helpers that decide whether a stored memory or pending row belongs to a
+ * reply.
+ */
+
+import { splitMemoryContent } from '@tzurot/common-types/utils/memoryContentSplit';
+
+/**
+ * How long after a reply row's `createdAt` an untriggered memory of it can
+ * still appear: the bot tracks a job for at most 40 minutes
+ * (`TRACKED_JOB_MAX_LIFETIME_MS` in bot-client's `JobTracker`), so the worker
+ * cannot store a memory for the reply later than that. Also the age past
+ * which a same-trigger memory with another reply text can no longer belong to
+ * a reroll in flight.
+ */
+export const UNTRIGGERED_MEMORY_WINDOW_MS = 40 * 60 * 1000;
+
+/** The reply half of a stored exchange text, or null when it does not parse. */
+export function storedReply(text: string): string | null {
+  return splitMemoryContent(text)?.assistant ?? null;
+}
+
+/** How much of two replies' starts must agree for one to be a changed copy of the other. */
+const REPLY_START_LENGTH = 80;
+
+export function stripWhitespace(text: string): string {
+  return text.replace(/\s+/g, '');
+}
+
+/**
+ * Whether two reply texts are the same apart from whitespace. History rebuilt
+ * from Discord chunks loses the newline at each split, which the stored memory
+ * still has. A text with nothing but whitespace is the same as none.
+ */
+export function sameReplyText(a: string, b: string): boolean {
+  const stripped = stripWhitespace(a);
+  return stripped !== '' && stripped === stripWhitespace(b);
+}
+
+/** Whether two reply texts start the same, ignoring whitespace: one may have a longer or edited tail. */
+export function resemblesReply(a: string, b: string): boolean {
+  const [left, right] = [stripWhitespace(a), stripWhitespace(b)];
+  const length = Math.min(REPLY_START_LENGTH, left.length, right.length);
+  return length > 0 && left.slice(0, length) === right.slice(0, length);
+}
+
+/** The `messageIds` a pending row's metadata carries (empty when absent or malformed). */
+export function pendingMessageIds(metadata: unknown): string[] {
+  if (typeof metadata !== 'object' || metadata === null || !('messageIds' in metadata)) {
+    return [];
+  }
+  const ids: unknown = metadata.messageIds;
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+}

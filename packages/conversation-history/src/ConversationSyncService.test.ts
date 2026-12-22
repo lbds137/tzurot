@@ -51,9 +51,13 @@ const createMockPrismaClient = () => {
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
       count: vi.fn().mockResolvedValue(0),
     },
-    // $transaction executes the callback with the mock client as the transaction
-    $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
-      return callback(client);
+    personaPersonalityDigest: {
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+    },
+    // $transaction executes a callback with the mock client as the transaction,
+    // or resolves an array of operations
+    $transaction: vi.fn(async (work: ((tx: unknown) => Promise<unknown>) | Promise<unknown>[]) => {
+      return Array.isArray(work) ? Promise.all(work) : work(client);
     }),
   };
   return client;
@@ -83,6 +87,10 @@ describe('ConversationSyncService', () => {
     it('should soft delete messages and propagate to memory rows', async () => {
       const messageIds = ['msg-1', 'msg-2', 'msg-3'];
       const mockMessages = messageIds.map(id => ({
+        id,
+        role: 'user',
+        personaId: 'persona-1',
+        personalityId: 'personality-1',
         discordMessageId: [`discord-${id}`],
       }));
 
@@ -95,7 +103,7 @@ describe('ConversationSyncService', () => {
       // Soft delete stamps deletedAt; the @updatedAt bump is what propagates the
       // deletion cross-environment via db-sync (no app-level tombstone).
       expect(mockPrismaClient.conversationHistory.updateMany).toHaveBeenCalledWith({
-        where: { id: { in: messageIds } },
+        where: { id: { in: messageIds }, deletedAt: null },
         data: { deletedAt: expect.any(Date) },
       });
       // Bulk propagation seam: the flattened Discord ids reach memory.updateMany.
@@ -107,12 +115,20 @@ describe('ConversationSyncService', () => {
         },
         data: { visibility: 'deleted' },
       });
-      // Only the discord ids are fetched now — they drive the memory propagation.
+      // Only live rows, with what the reply-memory plan needs, oldest first.
       expect(mockPrismaClient.conversationHistory.findMany).toHaveBeenCalledWith({
-        where: { id: { in: messageIds } },
+        where: { id: { in: messageIds }, deletedAt: null },
         select: {
+          id: true,
+          role: true,
+          content: true,
+          channelId: true,
+          personaId: true,
+          personalityId: true,
+          createdAt: true,
           discordMessageId: true,
         },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         take: 3, // Math.min(messageIds.length, SYNC_LIMITS.MAX_MESSAGE_BATCH)
       });
     });
@@ -728,6 +744,31 @@ describe('ConversationSyncService', () => {
 
       expect(result).toEqual({ updated: 0, deleted: 1 });
       expect(softDelete).toHaveBeenCalledWith(['db-2']);
+    });
+
+    it('passes rows with a chunk older than the snapshot as straddling', async () => {
+      const row = dbRow('db-1', ['200000000000000000'], 'still here');
+      vi.spyOn(service, 'getMessagesByDiscordIds').mockResolvedValue(
+        new Map([['200000000000000000', row]])
+      );
+      vi.spyOn(service, 'getMessagesInTimeWindow').mockResolvedValue([
+        {
+          id: 'db-straddling',
+          discordMessageId: ['100000000000000000', '300000000000000000'],
+          createdAt: row.createdAt,
+        },
+        { id: 'db-inside', discordMessageId: ['250000000000000000'], createdAt: row.createdAt },
+        // Not a Discord id: it never counts as older than the snapshot.
+        { id: 'db-invalid', discordMessageId: ['discord-2'], createdAt: row.createdAt },
+      ]);
+      const softDelete = vi.spyOn(service, 'softDeleteMessages').mockResolvedValue(3);
+
+      await service.runSync('ch-1', 'p-1', [observed('200000000000000000', 'still here')]);
+
+      expect(softDelete).toHaveBeenCalledWith(
+        ['db-straddling', 'db-inside', 'db-invalid'],
+        ['db-straddling']
+      );
     });
 
     it('ignores soft-deleted DB rows in the edit pass', async () => {

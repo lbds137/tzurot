@@ -97,6 +97,26 @@ describe('ConversationRetentionService', () => {
       });
     });
 
+    it("hands each batch's discord ids to the memory and pending-memory deletion", async () => {
+      mockPrismaClient.conversationHistory.findMany.mockResolvedValue([
+        { id: 'msg-1', discordMessageId: ['d-1', 'd-2'] },
+        { id: 'msg-2', discordMessageId: ['d-3'] },
+      ]);
+      mockPrismaClient.conversationHistory.deleteMany.mockResolvedValue({ count: 2 });
+
+      await service.clearHistory('channel-123', 'personality-456');
+
+      const ids = ['d-1', 'd-2', 'd-3'];
+      expect(mockPropagateDeletionToMemories).toHaveBeenCalledWith(mockPrismaClient, ids);
+      expect(mockDeletePendingMemoriesForMessages).toHaveBeenCalledWith(mockPrismaClient, ids, {
+        personalityId: 'personality-456',
+      });
+      // Pending rows first, so a memory a retry stores before that is still found.
+      expect(mockDeletePendingMemoriesForMessages.mock.invocationCallOrder[0]).toBeLessThan(
+        mockPropagateDeletionToMemories.mock.invocationCallOrder[0]
+      );
+    });
+
     it('should return 0 when no messages to delete', async () => {
       mockPrismaClient.conversationHistory.findMany.mockResolvedValue([]);
 

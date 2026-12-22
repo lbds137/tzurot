@@ -23,7 +23,7 @@ import {
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { countTextTokens } from '@tzurot/common-types/utils/tokenCounter';
-import { propagateDeletionToMemories } from './memoryDeletionPropagation.js';
+import { forgetDeletedMessages } from './forgetDeletedMessages.js';
 
 const logger = createLogger('ConversationSyncService');
 
@@ -254,10 +254,20 @@ export class ConversationSyncService {
 
     const observedIdSet = new Set(observedMessages.map(m => m.id));
     const deletedMessageIds: string[] = [];
+    // A row with an id below the snapshot's oldest has a chunk that is merely
+    // unobserved, so its absence says nothing about that chunk.
+    const straddlingIds: string[] = [];
     for (const dbMsg of dbMessagesInWindow) {
       const hasMatchingDiscordId = dbMsg.discordMessageId.some(id => observedIdSet.has(id));
       if (!hasMatchingDiscordId) {
         deletedMessageIds.push(dbMsg.id);
+        const belowSpan = dbMsg.discordMessageId.some(
+          id =>
+            isValidDiscordId(id) && lowerSnowflakeBound !== null && BigInt(id) < lowerSnowflakeBound
+        );
+        if (belowSpan) {
+          straddlingIds.push(dbMsg.id);
+        }
       }
     }
 
@@ -265,7 +275,10 @@ export class ConversationSyncService {
       return 0;
     }
 
-    const deleteCount = await this.softDeleteMessages(deletedMessageIds);
+    const deleteCount =
+      straddlingIds.length > 0
+        ? await this.softDeleteMessages(deletedMessageIds, straddlingIds)
+        : await this.softDeleteMessages(deletedMessageIds);
     logger.info(
       { channelId, deletedCount: deleteCount },
       'Soft deleted messages not found in Discord'
@@ -274,48 +287,26 @@ export class ConversationSyncService {
   }
 
   /**
-   * Bulk soft delete messages
-   * Used during opportunistic sync when Discord messages are detected as deleted
+   * Bulk soft delete messages that opportunistic sync found deleted in Discord,
+   * forgetting their memories in the same transaction (see
+   * `forgetDeletedMessages`). Rows past the batch bound or the per-pass reply
+   * cap are left live for a later sync.
    *
    * @param messageIds Array of internal database message IDs to soft delete
+   * @param straddlingIds Rows with a chunk older than the observed span: deleted,
+   *   but their reply memory is not judged
    * @returns Number of messages successfully soft deleted
    */
-  async softDeleteMessages(messageIds: string[]): Promise<number> {
+  async softDeleteMessages(messageIds: string[], straddlingIds?: string[]): Promise<number> {
     if (messageIds.length === 0) {
       return 0;
     }
 
     try {
-      // Fetch the affected discord message IDs so the same turns' memory rows
-      // can be soft-deleted too. Bounded query to prevent OOM with large arrays.
-      const messages = await this.prisma.conversationHistory.findMany({
-        where: { id: { in: messageIds } },
-        select: {
-          discordMessageId: true,
-        },
-        take: Math.min(messageIds.length, SYNC_LIMITS.MAX_MESSAGE_BATCH),
-      });
-
       // Soft delete: the @updatedAt bump propagates the deletion to the other
       // environment via db-sync's last-write-wins column comparison (no
       // app-level tombstone — hard deletes use the AFTER DELETE trigger).
-      await this.prisma.conversationHistory.updateMany({
-        where: { id: { in: messageIds } },
-        data: { deletedAt: new Date() },
-      });
-
-      logger.info({ count: messageIds.length }, `Soft deleted ${messageIds.length} messages`);
-
-      // NOTE: propagation shares the tombstone fetch's MAX_MESSAGE_BATCH bound —
-      // a >1000-id bulk delete would soft-delete all rows but only propagate the
-      // first 1000 turns' memories. Current callers (opportunistic sync windows)
-      // are far below the bound; revisit with an unbounded id-only fetch if a
-      // bulk path ever exceeds it.
-      await propagateDeletionToMemories(
-        this.prisma,
-        messages.flatMap(m => m.discordMessageId)
-      );
-      return messageIds.length;
+      return await forgetDeletedMessages(this.prisma, messageIds, straddlingIds);
     } catch (error) {
       logger.error({ err: error, count: messageIds.length }, `Failed to bulk soft delete messages`);
       return 0;
