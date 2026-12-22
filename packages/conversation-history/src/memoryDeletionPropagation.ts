@@ -8,13 +8,12 @@
  * so a deletion the user asked for isn't silently undone by retrieval pulling
  * the derived memory back into the next prompt.
  *
- * Shared by BOTH deletion paths on purpose. It previously lived as a private
- * method on the sync service, reachable only when Discord reported a message
- * deleted — so `/history purge`, the most explicit deletion command in the
- * product, hard-deleted the conversation rows and left their memories live and
- * retrievable. Worse, the hard delete removed the very rows the sync path
- * resolves message ids from, so tidying the Discord messages afterwards could
- * no longer clean up either. One implementation, both callers.
+ * Serves BOTH deletion paths. A purge calls `deletePendingMemoriesForMessages`,
+ * then `propagateDeletionToMemories`; a sync-found deletion runs its own
+ * transaction (`forgetDeletedMessages.ts`, which also forgets a deleted reply's
+ * memory) and calls the fact cascade and the pinned-memory warning from here.
+ * A purge must propagate itself: it hard-deletes the very rows a later sync
+ * would resolve message ids from.
  *
  * The chain continues one layer down: extracted facts carry their source
  * memory ids in `source_memory_ids`, so a memory deletion also retires the
@@ -64,17 +63,54 @@ export async function propagateDeletionToMemories(
       );
       await propagateDeletionToFacts(prisma);
     }
-    const lockedRetained = await prisma.memory.count({
-      where: { messageIds: { hasSome: ids }, visibility: 'normal', isLocked: true },
-    });
-    if (lockedRetained > 0) {
-      logger.warn(
-        { lockedRetained, sourceMessages: ids.length },
-        'Locked memories retained despite source-message deletion (pin outranks propagation)'
+    await warnLockedRetained(prisma, ids);
+  } catch (error) {
+    logger.error({ err: error }, 'Memory deletion propagation failed (non-fatal)');
+  }
+}
+
+/** Log the pinned memories that survive the deletion of these messages. Throws on a DB error. */
+export async function warnLockedRetained(prisma: PrismaClient, ids: string[]): Promise<void> {
+  const lockedRetained = await prisma.memory.count({
+    where: { messageIds: { hasSome: ids }, visibility: 'normal', isLocked: true },
+  });
+  if (lockedRetained > 0) {
+    logger.warn(
+      { lockedRetained, sourceMessages: ids.length },
+      'Locked memories retained despite source-message deletion (pin outranks propagation)'
+    );
+  }
+}
+
+/**
+ * Delete the not-yet-stored (pending) memories of the given Discord messages, so
+ * a retry cannot store a memory for a turn the user purged. For the purge path
+ * only: a sync-found deletion deletes just the deleted reply's pending rows.
+ * Non-fatal, like the memory propagation above.
+ */
+export async function deletePendingMemoriesForMessages(
+  prisma: PrismaClient,
+  discordMessageIds: string[]
+): Promise<void> {
+  const ids = discordMessageIds.filter(id => id.length > 0);
+  if (ids.length === 0) {
+    return;
+  }
+  try {
+    // The type check keeps `?|` to arrays: it also matches object keys and scalar strings.
+    const deleted = await prisma.$executeRaw`
+      DELETE FROM pending_memories
+      WHERE jsonb_typeof(metadata->'messageIds') = 'array'
+        AND metadata->'messageIds' ?| ${ids}::text[]
+    `;
+    if (deleted > 0) {
+      logger.info(
+        { pendingDeleted: deleted, sourceMessages: ids.length },
+        'Deleted pending memories of purged messages'
       );
     }
   } catch (error) {
-    logger.error({ err: error }, 'Memory deletion propagation failed (non-fatal)');
+    logger.error({ err: error }, 'Pending memory deletion failed (non-fatal)');
   }
 }
 

@@ -19,9 +19,61 @@ vi.mock('@tzurot/common-types/utils/logger', async importOriginal => {
 });
 
 import {
+  deletePendingMemoriesForMessages,
   propagateDeletionToFacts,
   propagateDeletionToMemories,
 } from './memoryDeletionPropagation.js';
+
+describe('deletePendingMemoriesForMessages', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  function pendingPrisma(executeRaw = vi.fn().mockResolvedValue(2)) {
+    return { prisma: { $executeRaw: executeRaw } as unknown as PrismaClient, executeRaw };
+  }
+
+  it('binds the non-empty ids and logs how many rows went', async () => {
+    const { prisma, executeRaw } = pendingPrisma();
+
+    await deletePendingMemoriesForMessages(prisma, ['m1', '', 'm2']);
+
+    expect(executeRaw.mock.calls[0].slice(1)).toEqual([['m1', 'm2']]);
+    expect(mockInfo).toHaveBeenCalledWith(
+      { pendingDeleted: 2, sourceMessages: 2 },
+      'Deleted pending memories of purged messages'
+    );
+  });
+
+  it('logs nothing when no row matched', async () => {
+    const { prisma } = pendingPrisma(vi.fn().mockResolvedValue(0));
+
+    await deletePendingMemoriesForMessages(prisma, ['m1']);
+
+    expect(mockInfo).not.toHaveBeenCalled();
+  });
+
+  it('swallows and logs a failure', async () => {
+    const error = new Error('boom');
+    const { prisma } = pendingPrisma(vi.fn().mockRejectedValue(error));
+
+    await expect(deletePendingMemoriesForMessages(prisma, ['m1'])).resolves.toBeUndefined();
+
+    expect(mockError).toHaveBeenCalledWith(
+      { err: error },
+      'Pending memory deletion failed (non-fatal)'
+    );
+  });
+
+  it('does not query without ids', async () => {
+    const { prisma, executeRaw } = pendingPrisma();
+
+    await deletePendingMemoriesForMessages(prisma, []);
+    await deletePendingMemoriesForMessages(prisma, ['']);
+
+    expect(executeRaw).not.toHaveBeenCalled();
+  });
+});
 
 function makePrisma(
   overrides: {

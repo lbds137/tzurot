@@ -15,7 +15,10 @@ import { CLEANUP_DEFAULTS, SYNC_LIMITS } from '@tzurot/common-types/constants/ti
 import { type PrismaClient, type Prisma } from '@tzurot/common-types/services/prisma';
 import { idPrefix } from '@tzurot/common-types/utils/logContentPreview';
 import { createLogger } from '@tzurot/common-types/utils/logger';
-import { propagateDeletionToMemories } from './memoryDeletionPropagation.js';
+import {
+  deletePendingMemoriesForMessages,
+  propagateDeletionToMemories,
+} from './memoryDeletionPropagation.js';
 
 const logger = createLogger('ConversationRetentionService');
 
@@ -127,9 +130,12 @@ export class ConversationRetentionService {
         ...(personaId !== undefined && personaId.length > 0 && { personaId }),
       };
 
-      const count = await deleteMessagesInBatches(this.prisma, where, discordMessageIds =>
-        propagateDeletionToMemories(this.prisma, discordMessageIds)
-      );
+      const count = await deleteMessagesInBatches(this.prisma, where, async discordMessageIds => {
+        // Pending rows first: a retry that turned one into a memory before this
+        // delete has left a memory for the propagation to find.
+        await deletePendingMemoriesForMessages(this.prisma, discordMessageIds);
+        await propagateDeletionToMemories(this.prisma, discordMessageIds);
+      });
 
       logger.info(
         {

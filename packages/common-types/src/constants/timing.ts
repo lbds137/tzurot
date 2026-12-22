@@ -266,6 +266,8 @@ export const SYNC_LIMITS = {
   DEFAULT_TIME_WINDOW_LIMIT: 200,
   /** Maximum messages to fetch/delete in a single batch operation */
   MAX_MESSAGE_BATCH: 1000,
+  /** Most deleted character replies whose memory one delete pass forgets; replies past it stay live, so a later sync takes them */
+  MAX_REPLY_FORGETS_PER_PASS: 50,
   /** Maximum personalities to load from database catalog */
   MAX_PERSONALITY_CATALOG: 1000,
   /** Maximum search results for personality lookup */

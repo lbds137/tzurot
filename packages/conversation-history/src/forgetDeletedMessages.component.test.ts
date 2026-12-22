@@ -1,0 +1,653 @@
+/**
+ * Component test: a deletion found by sync forgets the deleted reply's memory.
+ *
+ * Real chain through `ConversationSyncService.runSync` against PGlite; only the
+ * logger is mocked, to assert what a pass reports.
+ */
+
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+
+const { mockInfo } = vi.hoisted(() => ({ mockInfo: vi.fn() }));
+vi.mock('@tzurot/common-types/utils/logger', async importOriginal => {
+  const actual = await importOriginal<typeof import('@tzurot/common-types/utils/logger')>();
+  return {
+    ...actual,
+    createLogger: () => ({ debug: vi.fn(), info: mockInfo, warn: vi.fn(), error: vi.fn() }),
+  };
+});
+
+import type { PGlite } from '@electric-sql/pglite';
+import { PrismaPGlite } from 'pglite-prisma-adapter';
+import { createTestPGlite, loadPGliteSchema, seedUserWithPersona } from '@tzurot/test-utils';
+import { SYNC_LIMITS } from '@tzurot/common-types/constants/timing';
+import { MessageRole } from '@tzurot/common-types/constants/message';
+import { PrismaClient } from '@tzurot/common-types/services/prisma';
+import { ConversationSyncService } from './ConversationSyncService.js';
+import { ConversationHistoryService } from './ConversationHistoryService.js';
+
+const uuid = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
+const USER = uuid(1);
+const PERSONA = uuid(2);
+const PERSONALITY = uuid(3);
+const OTHER_PERSONALITY = uuid(5);
+const OTHER_PERSONA = uuid(7);
+const CHANNEL = '123456789012345678';
+const GUILD = '987654321098765432';
+const GROUP = uuid(900);
+
+const snowflakeAt = (at: Date) => ((BigInt(at.getTime()) - 1420070400000n) << 22n).toString();
+const asMemory = (reply: string) => `{user}: hi\n{assistant}: ${reply}`;
+
+interface Exchange {
+  triggerId: string;
+  replyIds: string[];
+  replyText: string;
+}
+
+describe('forgetting a deleted reply (component)', () => {
+  let prisma: PrismaClient;
+  let pglite: PGlite;
+  let sync: ConversationSyncService;
+  let history: ConversationHistoryService;
+  let base: number;
+  let nextId: number;
+  const known = new Map<string, { content: string; createdAt: Date }>();
+
+  const at = (seconds: number) => new Date(base + seconds * 1000);
+  const idAt = (seconds: number) => snowflakeAt(at(seconds));
+
+  beforeAll(async () => {
+    pglite = createTestPGlite();
+    await pglite.exec(loadPGliteSchema());
+    prisma = new PrismaClient({ adapter: new PrismaPGlite(pglite) }) as PrismaClient;
+
+    for (const [userId, personaId, discordId, username] of [
+      [USER, PERSONA, '111111111111111111', 'testuser'],
+      [uuid(6), OTHER_PERSONA, '222222222222222222', 'otheruser'],
+    ]) {
+      await seedUserWithPersona(prisma, {
+        userId,
+        personaId,
+        discordId,
+        username,
+        personaName: `${username} persona`,
+        personaPreferredName: username,
+        personaContent: 'A test persona',
+      });
+    }
+    await prisma.$executeRawUnsafe(`
+      INSERT INTO system_prompts (id, name, content, updated_at)
+      VALUES ('${uuid(4)}', 'Test Prompt', 'You are a test bot.', NOW())
+    `);
+    for (const [id, slug] of [
+      [PERSONALITY, 'testbot'],
+      [OTHER_PERSONALITY, 'otherbot'],
+    ]) {
+      await prisma.$executeRawUnsafe(`
+        INSERT INTO personalities (id, name, slug, system_prompt_id, owner_id, character_info, personality_traits, updated_at)
+        VALUES ('${id}', '${slug}', '${slug}', '${uuid(4)}', '${USER}', 'Test bot', 'Helpful', NOW())
+      `);
+    }
+
+    sync = new ConversationSyncService(prisma);
+    history = new ConversationHistoryService(prisma);
+  }, 30000);
+
+  beforeEach(async () => {
+    for (const table of [
+      'memory_facts',
+      'memories',
+      'pending_memories',
+      'persona_personality_digests',
+      'conversation_history',
+      'sync_tombstones',
+    ]) {
+      await prisma.$executeRawUnsafe(`DELETE FROM ${table}`);
+    }
+    mockInfo.mockClear();
+    known.clear();
+    base = Date.now() - 60 * 60_000;
+    nextId = 100;
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+    await pglite.close();
+  }, 30000);
+
+  async function addRow(
+    role: MessageRole,
+    content: string,
+    createdAt: Date,
+    discordIds: string[]
+  ): Promise<void> {
+    await history.addMessage({
+      channelId: CHANNEL,
+      personalityId: PERSONALITY,
+      personaId: PERSONA,
+      role,
+      content,
+      guildId: GUILD,
+      discordMessageId: discordIds,
+      timestamp: createdAt,
+    });
+    for (const id of discordIds) {
+      known.set(id, { content, createdAt });
+    }
+  }
+
+  /** A user trigger at `seconds` and its reply one second later. */
+  async function exchange(
+    seconds: number,
+    opts: { replyText?: string; replyIds?: string[] } = {}
+  ): Promise<Exchange> {
+    const replyText = opts.replyText ?? `reply at ${seconds}`;
+    const triggerId = idAt(seconds);
+    const replyIds = opts.replyIds ?? [idAt(seconds + 1)];
+    await addRow(MessageRole.User, `question at ${seconds}`, at(seconds), [triggerId]);
+    await addRow(MessageRole.Assistant, replyText, at(seconds + 1), replyIds);
+    return { triggerId, replyIds, replyText };
+  }
+
+  /** A reply with no user row before it (a weigh-in). */
+  async function weighIn(seconds: number, replyText: string): Promise<string> {
+    const id = idAt(seconds);
+    await addRow(MessageRole.Assistant, replyText, at(seconds), [id]);
+    return id;
+  }
+
+  /** Sync with exactly these messages visible, plus a newest one the DB lacks. */
+  async function syncSeeing(ids: string[], observedBefore?: string, service = sync) {
+    const observed = [...ids, idAt(1000)].map(id => ({
+      id,
+      content: known.get(id)?.content ?? 'unstored message',
+      createdAt: known.get(id)?.createdAt ?? at(1000),
+    }));
+    return service.runSync(CHANNEL, PERSONALITY, observed, observedBefore);
+  }
+
+  async function memory(
+    content: string,
+    opts: {
+      messageIds?: string[];
+      personaId?: string;
+      personalityId?: string;
+      isLocked?: boolean;
+      chunkGroupId?: string;
+    } = {}
+  ): Promise<string> {
+    const id = uuid(nextId++);
+    await prisma.memory.create({
+      data: {
+        id,
+        personaId: PERSONA,
+        personalityId: PERSONALITY,
+        content,
+        senders: [],
+        ...opts,
+        messageIds: opts.messageIds ?? [],
+      },
+    });
+    return id;
+  }
+
+  async function pending(text: string, messageIds?: string[]): Promise<string> {
+    const id = uuid(nextId++);
+    await prisma.pendingMemory.create({
+      data: {
+        id,
+        personaId: PERSONA,
+        personalityId: PERSONALITY,
+        text,
+        metadata: messageIds === undefined ? {} : { messageIds },
+      },
+    });
+    return id;
+  }
+
+  async function fact(sourceMemoryId: string): Promise<string> {
+    const id = uuid(nextId++);
+    await prisma.$executeRaw`
+      INSERT INTO memory_facts
+        (id, personality_id, persona_id, statement, salience, valid_from,
+         forgotten, visibility, is_locked, tier, source_memory_ids, created_at, updated_at)
+      VALUES
+        (${id}::uuid, ${PERSONALITY}::uuid, ${PERSONA}::uuid, 'a fact', 0.5, NOW(),
+         false, 'normal', false, 'observed', ${[sourceMemoryId]}::text[], NOW(), NOW())
+    `;
+    return id;
+  }
+
+  async function visibility(id: string): Promise<string | undefined> {
+    const row = await prisma.memory.findUnique({ where: { id }, select: { visibility: true } });
+    return row?.visibility;
+  }
+
+  async function factVisibility(id: string): Promise<string | undefined> {
+    const rows = await prisma.$queryRaw<{ visibility: string }[]>`
+      SELECT visibility FROM memory_facts WHERE id = ${id}::uuid
+    `;
+    return rows[0]?.visibility;
+  }
+
+  async function rowDeletedAt(discordId: string): Promise<Date | null | undefined> {
+    const row = await prisma.conversationHistory.findFirst({
+      where: { discordMessageId: { has: discordId } },
+      select: { deletedAt: true },
+    });
+    return row?.deletedAt;
+  }
+
+  async function pendingIds(): Promise<string[]> {
+    const rows = await prisma.pendingMemory.findMany({ select: { id: true }, take: 100 });
+    return rows.map(r => r.id).sort();
+  }
+
+  /** The fields of each pass summary the deletion logged. */
+  function summaries(): Record<string, unknown>[] {
+    return mockInfo.mock.calls
+      .map(call => call[0] as Record<string, unknown>)
+      .filter(fields => 'repliesForgotten' in fields);
+  }
+
+  describe('a triggered reply', () => {
+    it.each([
+      ['an exact match', (reply: string) => [asMemory(reply)], undefined],
+      [
+        'a lone match missing the reply’s tail',
+        (reply: string) => [asMemory(reply.slice(0, -2))],
+        undefined,
+      ],
+      ['a whole chunk group', (reply: string) => [asMemory(reply), 'second half'], GROUP],
+    ])('forgets %s and leaves the neighbour and the user row', async (_, contents, group) => {
+      const first = await exchange(0);
+      const second = await exchange(120);
+      const forgotten: string[] = [];
+      for (const content of contents(first.replyText)) {
+        forgotten.push(
+          await memory(content, { messageIds: [first.triggerId], chunkGroupId: group })
+        );
+      }
+      const neighbour = await memory(asMemory(second.replyText), {
+        messageIds: [second.triggerId],
+      });
+
+      const result = await syncSeeing([first.triggerId, second.triggerId, ...second.replyIds]);
+
+      expect(result.deleted).toBe(1);
+      for (const id of forgotten) {
+        expect(await visibility(id)).toBe('deleted');
+      }
+      expect(await visibility(neighbour)).toBe('normal');
+      expect(await rowDeletedAt(first.replyIds[0])).toBeInstanceOf(Date);
+      expect(await rowDeletedAt(first.triggerId)).toBeNull();
+      expect(summaries()).toEqual([
+        expect.objectContaining({
+          repliesForgotten: 1,
+          memoryIds: group === undefined ? forgotten : [],
+          chunkGroupIds: group === undefined ? [] : [group],
+        }),
+      ]);
+    });
+
+    it('keeps the memory of the same trigger for another persona or personality', async () => {
+      const first = await exchange(0);
+      const own = await memory(asMemory(first.replyText), { messageIds: [first.triggerId] });
+      const otherPersona = await memory(asMemory(first.replyText), {
+        messageIds: [first.triggerId],
+        personaId: OTHER_PERSONA,
+      });
+      const otherPersonality = await memory(asMemory(first.replyText), {
+        messageIds: [first.triggerId],
+        personalityId: OTHER_PERSONALITY,
+      });
+
+      await syncSeeing([first.triggerId]);
+
+      expect(await visibility(own)).toBe('deleted');
+      expect(await visibility(otherPersona)).toBe('normal');
+      expect(await visibility(otherPersonality)).toBe('normal');
+    });
+
+    it('keeps a pinned memory', async () => {
+      const first = await exchange(0);
+      const pinned = await memory(asMemory(first.replyText), {
+        messageIds: [first.triggerId],
+        isLocked: true,
+      });
+
+      expect((await syncSeeing([first.triggerId])).deleted).toBe(1);
+
+      expect(await visibility(pinned)).toBe('normal');
+      expect(summaries()[0]).toMatchObject({ pinnedKept: 1, repliesForgotten: 0 });
+    });
+
+    it('keeps a whole chunk group when one chunk is pinned', async () => {
+      const first = await exchange(0);
+      const opts = { messageIds: [first.triggerId], chunkGroupId: GROUP };
+      const open = await memory(asMemory(first.replyText), opts);
+      const pinned = await memory('second half', { ...opts, isLocked: true });
+
+      await syncSeeing([first.triggerId]);
+
+      expect(await visibility(open)).toBe('normal');
+      expect(await visibility(pinned)).toBe('normal');
+      expect(summaries()[0]).toMatchObject({ pinnedKept: 1 });
+    });
+
+    it('keeps everything when the match is ambiguous', async () => {
+      const first = await exchange(0);
+      const a = await memory(asMemory('one wording'), { messageIds: [first.triggerId] });
+      const b = await memory(asMemory('another wording'), { messageIds: [first.triggerId] });
+
+      await syncSeeing([first.triggerId]);
+
+      expect(await visibility(a)).toBe('normal');
+      expect(await visibility(b)).toBe('normal');
+      expect(summaries()[0]).toMatchObject({ ambiguousKept: 1, repliesForgotten: 0 });
+    });
+
+    it('forgets a reply whose history text lost a newline and leaves its neighbours', async () => {
+      const first = await exchange(0, { replyText: 'part one.part two' });
+      const second = await exchange(120);
+      const own = await memory(asMemory('part one.\npart two'), { messageIds: [first.triggerId] });
+      // Another wording on the same trigger, so only the text match can pick.
+      const other = await memory(asMemory('a rerolled wording'), { messageIds: [first.triggerId] });
+      const neighbour = await memory(asMemory(second.replyText), {
+        messageIds: [second.triggerId],
+      });
+
+      await syncSeeing([first.triggerId, second.triggerId, ...second.replyIds]);
+
+      expect(await visibility(own)).toBe('deleted');
+      expect(await visibility(other)).toBe('normal');
+      expect(await visibility(neighbour)).toBe('normal');
+    });
+
+    it('keeps a lone memory of another reply', async () => {
+      const first = await exchange(0);
+      const unrelated = await memory(asMemory('something unrelated'), {
+        messageIds: [first.triggerId],
+      });
+
+      expect((await syncSeeing([first.triggerId])).deleted).toBe(1);
+
+      expect(await visibility(unrelated)).toBe('normal');
+      expect(summaries()[0]).toMatchObject({ ambiguousKept: 1, repliesForgotten: 0 });
+    });
+
+    it('retires the fact of the forgotten memory only', async () => {
+      const first = await exchange(0);
+      const second = await exchange(120);
+      const gone = await memory(asMemory(first.replyText), { messageIds: [first.triggerId] });
+      const kept = await memory(asMemory(second.replyText), { messageIds: [second.triggerId] });
+      const goneFact = await fact(gone);
+      const keptFact = await fact(kept);
+
+      await syncSeeing([first.triggerId, second.triggerId, ...second.replyIds]);
+
+      expect(await factVisibility(goneFact)).toBe('deleted');
+      expect(await factVisibility(keptFact)).toBe('normal');
+    });
+
+    it('changes nothing when the history write fails, and completes on the next pass', async () => {
+      const first = await exchange(0);
+      const own = await memory(asMemory(first.replyText), { messageIds: [first.triggerId] });
+      const queued = await pending(asMemory(first.replyText), [first.triggerId]);
+      await prisma.$executeRawUnsafe(`
+        CREATE FUNCTION fail_history_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF NEW.deleted_at IS NOT NULL THEN RAISE EXCEPTION 'injected failure'; END IF;
+          RETURN NEW;
+        END $$
+      `);
+      await prisma.$executeRawUnsafe(`
+        CREATE TRIGGER fail_history_delete BEFORE UPDATE ON conversation_history
+        FOR EACH ROW EXECUTE FUNCTION fail_history_delete()
+      `);
+      try {
+        expect((await syncSeeing([first.triggerId])).deleted).toBe(0);
+
+        expect(await visibility(own)).toBe('normal');
+        expect(await pendingIds()).toEqual([queued]);
+        expect(await rowDeletedAt(first.replyIds[0])).toBeNull();
+      } finally {
+        await prisma.$executeRawUnsafe(`DROP TRIGGER fail_history_delete ON conversation_history`);
+        await prisma.$executeRawUnsafe(`DROP FUNCTION fail_history_delete`);
+      }
+
+      expect((await syncSeeing([first.triggerId])).deleted).toBe(1);
+      expect(await visibility(own)).toBe('deleted');
+      expect(await pendingIds()).toEqual([]);
+    });
+  });
+
+  describe('which rows are judged', () => {
+    it('leaves a reply with one chunk still present', async () => {
+      const first = await exchange(0, { replyIds: [idAt(1), idAt(2)] });
+      const own = await memory(asMemory(first.replyText), { messageIds: [first.triggerId] });
+
+      const result = await syncSeeing([first.triggerId, first.replyIds[0]]);
+
+      expect(result.deleted).toBe(0);
+      expect(await rowDeletedAt(first.replyIds[0])).toBeNull();
+      expect(await visibility(own)).toBe('normal');
+    });
+
+    it.each([
+      ['above the anchor', 500],
+      ['above the newest observed message', undefined],
+    ])('does not judge a reply with a chunk %s', async (_, anchorSeconds) => {
+      const first = await exchange(0, { replyIds: [idAt(1), idAt(2000)] });
+      const own = await memory(asMemory(first.replyText), { messageIds: [first.triggerId] });
+      const anchor = anchorSeconds === undefined ? undefined : idAt(anchorSeconds);
+
+      const result = await syncSeeing([first.triggerId], anchor);
+
+      expect(result.deleted).toBe(0);
+      expect(await rowDeletedAt(first.replyIds[0])).toBeNull();
+      expect(await visibility(own)).toBe('normal');
+    });
+
+    it('deletes a reply with a chunk older than the snapshot but keeps its memory', async () => {
+      const first = await exchange(0, { replyIds: [idAt(1), idAt(3)] });
+      const own = await memory(asMemory(first.replyText), { messageIds: [first.triggerId] });
+      known.set(idAt(2), { content: 'unstored message', createdAt: at(2) });
+
+      const result = await syncSeeing([idAt(2)]);
+
+      expect(result.deleted).toBe(1);
+      expect(await rowDeletedAt(first.replyIds[0])).toBeInstanceOf(Date);
+      expect(await visibility(own)).toBe('normal');
+      expect(summaries()[0]).toMatchObject({ unobservedKept: 1, repliesForgotten: 0 });
+    });
+
+    it('judges nothing from an empty snapshot', async () => {
+      const first = await exchange(0);
+      const own = await memory(asMemory(first.replyText), { messageIds: [first.triggerId] });
+
+      const result = await sync.runSync(CHANNEL, PERSONALITY, []);
+
+      expect(result.deleted).toBe(0);
+      expect(await rowDeletedAt(first.replyIds[0])).toBeNull();
+      expect(await visibility(own)).toBe('normal');
+    });
+  });
+
+  describe('a reply without a trigger', () => {
+    let openerId: string;
+
+    beforeEach(async () => {
+      openerId = idAt(0);
+      // Far enough before the reply that it is not read as its trigger.
+      await addRow(MessageRole.User, 'much earlier', at(0), [openerId]);
+    });
+
+    it('forgets the single exact match and keeps another reply’s memory', async () => {
+      await weighIn(200, 'a weigh-in');
+      const own = await memory(asMemory('a weigh-in'));
+      const other = await memory(asMemory('something else'));
+
+      expect((await syncSeeing([openerId])).deleted).toBe(1);
+
+      expect(await visibility(own)).toBe('deleted');
+      expect(await visibility(other)).toBe('normal');
+      expect(summaries()[0]).toMatchObject({ memoryIds: [own] });
+    });
+
+    it('forgets a long reply whose history text lost a newline', async () => {
+      const start = 'a'.repeat(100);
+      await weighIn(200, `${start}tail`);
+      const own = await memory(asMemory(`${start}\ntail`));
+
+      await syncSeeing([openerId]);
+
+      expect(await visibility(own)).toBe('deleted');
+    });
+
+    it('keeps two twins', async () => {
+      await weighIn(200, 'a weigh-in');
+      const a = await memory(asMemory('a weigh-in'));
+      const b = await memory(asMemory('a weigh-in'));
+
+      await syncSeeing([openerId]);
+
+      expect(await visibility(a)).toBe('normal');
+      expect(await visibility(b)).toBe('normal');
+      expect(summaries()[0]).toMatchObject({ ambiguousKept: 1 });
+    });
+
+    it('matches nothing for an empty reply', async () => {
+      await weighIn(200, '');
+      const own = await memory(asMemory(''));
+
+      expect((await syncSeeing([openerId])).deleted).toBe(1);
+
+      expect(await visibility(own)).toBe('normal');
+    });
+
+    it.each([
+      ['forgets', false, 'deleted'],
+      ['keeps, when a chunk without the start is pinned,', true, 'normal'],
+    ])('%s the chunk group of a long reply', async (_, locked, expected) => {
+      const reply = `${'a'.repeat(100)}${'b'.repeat(100)}`;
+      await weighIn(200, reply);
+      const head = await memory(asMemory(reply.slice(0, 100)), { chunkGroupId: GROUP });
+      const tail = await memory(reply.slice(100), { chunkGroupId: GROUP, isLocked: locked });
+
+      await syncSeeing([openerId]);
+
+      expect(await visibility(head)).toBe(expected);
+      expect(await visibility(tail)).toBe(expected);
+    });
+  });
+
+  describe('pending memories', () => {
+    it('deletes the deleted reply’s pending row and no other', async () => {
+      const first = await exchange(0);
+      const second = await exchange(120);
+      await pending(asMemory(first.replyText), [first.triggerId]);
+      const unrelated = await pending(asMemory(second.replyText), [second.triggerId]);
+
+      await syncSeeing([first.triggerId, second.triggerId, ...second.replyIds]);
+
+      expect(await pendingIds()).toEqual([unrelated]);
+    });
+
+    it('forgets a memory a retry stores between the plan and the commit', async () => {
+      const first = await exchange(0);
+      await pending(asMemory(first.replyText), [first.triggerId]);
+      let stored = '';
+      const racing = new Proxy(prisma, {
+        get(target, property) {
+          if (property !== '$transaction') {
+            return Reflect.get(target, property, target) as unknown;
+          }
+          return async (work: (tx: unknown) => Promise<unknown>) => {
+            stored = await memory(asMemory(first.replyText), { messageIds: [first.triggerId] });
+            return target.$transaction(work);
+          };
+        },
+      });
+
+      await syncSeeing([first.triggerId], undefined, new ConversationSyncService(racing));
+
+      expect(stored).not.toBe('');
+      expect(await visibility(stored)).toBe('deleted');
+      expect(await pendingIds()).toEqual([]);
+      expect(summaries()[0]).toMatchObject({ repliesForgotten: 1, memoryIds: [stored] });
+    });
+
+    it('keeps the pending row when only the user message was deleted', async () => {
+      const first = await exchange(10);
+      const queued = await pending(asMemory(first.replyText), [first.triggerId]);
+      known.set(idAt(5), { content: 'unstored message', createdAt: at(5) });
+
+      expect((await syncSeeing([idAt(5), ...first.replyIds])).deleted).toBe(1);
+
+      expect(await rowDeletedAt(first.triggerId)).toBeInstanceOf(Date);
+      expect(await pendingIds()).toEqual([queued]);
+    });
+  });
+
+  it('re-queues the digest of the deleted rows’ pair only', async () => {
+    const first = await exchange(0);
+    for (const [id, personalityId] of [
+      [uuid(800), PERSONALITY],
+      [uuid(801), OTHER_PERSONALITY],
+    ]) {
+      await prisma.personaPersonalityDigest.create({
+        data: {
+          id,
+          personaId: PERSONA,
+          personalityId,
+          digestText: 'a digest',
+          digestStatus: 'done',
+        },
+      });
+    }
+
+    await syncSeeing([first.triggerId]);
+
+    const digests = await prisma.personaPersonalityDigest.findMany({
+      select: { digestText: true, digestStatus: true },
+      orderBy: { id: 'asc' },
+      take: 10,
+    });
+    expect(digests).toEqual([
+      { digestText: null, digestStatus: 'pending' },
+      { digestText: 'a digest', digestStatus: 'done' },
+    ]);
+  });
+
+  it('leaves replies past the cap live for the next pass', async () => {
+    const openerId = idAt(0);
+    await addRow(MessageRole.User, 'much earlier', at(0), [openerId]);
+    const total = SYNC_LIMITS.MAX_REPLY_FORGETS_PER_PASS + 1;
+    for (let i = 0; i < total; i++) {
+      await weighIn(200 + i, `weigh-in ${i}`);
+    }
+
+    expect((await syncSeeing([openerId])).deleted).toBe(SYNC_LIMITS.MAX_REPLY_FORGETS_PER_PASS);
+    expect(await rowDeletedAt(idAt(200 + total - 1))).toBeNull();
+
+    expect((await syncSeeing([openerId])).deleted).toBe(1);
+    expect(await rowDeletedAt(idAt(200 + total - 1))).toBeInstanceOf(Date);
+  }, 60000);
+
+  it('neither recounts nor restamps a row already deleted', async () => {
+    const first = await exchange(0);
+    const rows = await prisma.conversationHistory.findMany({
+      select: { id: true },
+      orderBy: { createdAt: 'asc' },
+      take: 10,
+    });
+    const [userRow, replyRow] = rows.map(r => r.id);
+    await sync.softDeleteMessages([userRow]);
+    const firstStamp = await rowDeletedAt(first.triggerId);
+
+    expect(await sync.softDeleteMessages([userRow, replyRow])).toBe(1);
+
+    expect(await rowDeletedAt(first.triggerId)).toEqual(firstStamp);
+  });
+});

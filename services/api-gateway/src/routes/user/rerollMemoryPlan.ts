@@ -8,7 +8,12 @@
  * exact reply text inside the window a worker can store one.
  */
 
-import { findImmediateTriggerRow } from '@tzurot/conversation-history';
+import {
+  findImmediateTriggerRow,
+  findUntriggeredMemoryCandidates,
+  pendingMessageIds,
+  storedReply,
+} from '@tzurot/conversation-history';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import {
@@ -16,21 +21,9 @@ import {
   type EditedReplyRow,
   type MemorySyncBlockReason,
 } from './historyEditMemory.js';
-import { pendingMessageIds, storedReply } from './historyEditMemoryPrimary.js';
 import { type PlanExclusions } from './historyEditMemorySiblings.js';
 
 const logger = createLogger('user-history-reroll-memory-plan');
-
-/** Candidates read per table, after the reply-text prefilter; more than one exact match is ambiguous. */
-const UNTRIGGERED_CANDIDATES = 3;
-
-/**
- * How much of the reply's start identifies a chunk group of an untriggered
- * memory: chunk texts are slices of the whole exchange, so no chunk holds the
- * whole reply. Not verified: a chunk boundary inside the first characters of
- * the reply would hide the group (then the plan finds nothing to block).
- */
-const CHUNK_PREFIX_LENGTH = 80;
 
 /** What a reroll removes from memory, or why it must not proceed. */
 export type RerollMemoryRemovalPlan =
@@ -73,51 +66,10 @@ async function planUntriggered(
     logger.warn({ rowId: row.id }, 'Untriggered reroll of an empty reply; reroll blocked');
     return { kind: 'blocked', reason: 'ambiguous' };
   }
-  // Open-ended on purpose: a committed reroll keeps the old row's createdAt
-  // while its memory is stamped at store time, so the memory of a row rerolled
-  // N times can sit arbitrarily far after `row.createdAt`. The reply-text
-  // prefilter and the exact `storedReply` match below keep the read narrow.
-  const window = { gte: row.createdAt, lte: new Date() };
-  const excludedMemory = excluded.excludeMemoryIds ?? [];
-  const excludedPending = excluded.excludePendingIds ?? [];
+  const { memories: memoryCandidates, pendings: pendingCandidates } =
+    await findUntriggeredMemoryCandidates(prisma, row, row.content, excluded);
 
-  const memoryCandidates = await prisma.memory.findMany({
-    where: {
-      personaId: row.personaId,
-      personalityId: row.personalityId,
-      visibility: 'normal',
-      type: 'memory',
-      isSummarized: false,
-      messageIds: { isEmpty: true },
-      createdAt: window,
-      // A chunked memory never holds the whole reply: find its chunks by the
-      // reply's start, and block on them below.
-      OR: [
-        { content: { contains: row.content } },
-        {
-          chunkGroupId: { not: null },
-          content: { contains: row.content.slice(0, CHUNK_PREFIX_LENGTH) },
-        },
-      ],
-      ...(excludedMemory.length > 0 && { id: { notIn: excludedMemory } }),
-    },
-    select: { id: true, content: true, isLocked: true, chunkGroupId: true },
-    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    take: UNTRIGGERED_CANDIDATES,
-  });
-  const pendingCandidates = await prisma.pendingMemory.findMany({
-    where: {
-      personaId: row.personaId,
-      personalityId: row.personalityId,
-      createdAt: window,
-      text: { contains: row.content },
-      ...(excludedPending.length > 0 && { id: { notIn: excludedPending } }),
-    },
-    select: { id: true, text: true, metadata: true },
-    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    take: UNTRIGGERED_CANDIDATES,
-  });
-
+  // Any chunk candidate blocks the reroll.
   if (memoryCandidates.some(memory => memory.chunkGroupId !== null)) {
     return { kind: 'blocked', reason: 'chunked' };
   }

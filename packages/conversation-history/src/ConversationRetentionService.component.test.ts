@@ -198,6 +198,34 @@ describe('ConversationRetentionService', () => {
       expect(count).toBe(0);
     });
 
+    it('deletes the pending memories of the purged turns', async () => {
+      const discordId = '900000000000000601';
+      await prisma.conversationHistory.create({
+        data: {
+          id: '00000000-0000-0000-0002-000000000002',
+          channelId: testChannelId,
+          personalityId: testPersonalityId,
+          personaId: testPersonaId,
+          role: 'user',
+          content: 'A turn still waiting to be stored',
+          discordMessageId: [discordId],
+        },
+      });
+      await prisma.pendingMemory.create({
+        data: {
+          id: '00000000-0000-0000-0004-000000000001',
+          personaId: testPersonaId,
+          personalityId: testPersonalityId,
+          text: 'queued',
+          metadata: { messageIds: [discordId] },
+        },
+      });
+
+      await service.clearHistory(testChannelId, testPersonalityId);
+
+      expect(await prisma.pendingMemory.count()).toBe(0);
+    });
+
     /**
      * R8, deletion means deletion: purging the conversation must also retire the
      * memories derived from those turns. Without this, `/history purge` erases
