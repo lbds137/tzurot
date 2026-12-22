@@ -6,12 +6,12 @@ title: >-
 status: Deferred
 assignee: []
 created_date: '2026-09-03T21:41:00Z'
-updated_date: '2026-12-14T04:31:01Z'
+updated_date: '2026-12-22T19:56:54Z'
 labels:
   - area:ai-worker
   - size:M
 dependencies: []
-priority: high
+priority: medium
 ordinal: 30
 ---
 
@@ -63,4 +63,6 @@ Step 2 shipped 2026-12-14 (PR #2930, merge 3fb403745): z.ai-direct now logs 'z.a
 - 12-14: Step 2b shipped in #2935 (merged 07:24 UTC): request line, headersMs, per-call callSeq + model on every line, pre-headers failure line. Next: after a release carries 3fb403745 + #2935, read the next z.ai vision timeout per callSeq (request-only = pre-headers stall; headers-no-body = body stall).
 
 - 12-17: Watch FIRED and read per callSeq on prod deployment 02061776 (beta.259), full-retention sweep 12-14 15:22Z to 12-17 20:20Z. One z.ai vision timeout in the window: 12-15 22:02:36Z, z-ai/glm-5.4 tier 2, callSeq=151 — request sent at 22:01:06.236Z, then "z.ai-direct fetch failed before headers" elapsedMs=90001 errName=TimeoutError with NO headers line for that callSeq. Per the #2935 reading rule that is a PRE-HEADERS stall (z.ai never answered) — not the filed anomaly (85s of dead air AFTER a 200) and not the headers-no-body shape. The timeout behaved correctly (90001ms vs TIMEOUTS.VISION_MODEL 90000), the chain advanced and glm-5.3-flash served the description 25s later; the only residue was the 10-min negative cache on glm-5.4. The filed anomaly did not recur: every OpenRouter custom-fetch line in the window is healthy (body parsed, bodyMs within 20s) and every other z.ai-direct call completed with small headersMs/bodyMs. The sweep also surfaced an unrelated recurring pre-headers timeout series on the extraction path — filed as TASK-1779. No code change follows from this occurrence; the task stays a watch for the ORIGINAL post-headers signature on either route.
+
+2026-12-22: priority high to medium. Reason: the fix or diagnostic for this card has already shipped, and only the dated watch above remains, so there is no work to order among the highs. If the watched failure recurs, set it back to high and To Do. (The fleet backlog lint refuses a Deferred card at high.)
 <!-- SECTION:NOTES:END -->

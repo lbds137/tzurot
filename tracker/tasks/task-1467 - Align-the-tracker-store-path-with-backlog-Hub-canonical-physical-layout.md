@@ -4,12 +4,13 @@ title: Align the tracker store path with backlog/ (Hub-canonical physical layout
 status: To Do
 assignee: []
 created_date: '2026-11-19T21:23:00Z'
+updated_date: '2026-12-22T19:56:31Z'
 labels:
   - area:repo
   - size:L
-  - state:ready
+  - state:dependent
 dependencies: []
-priority: low
+priority: medium
 ordinal: 1467000
 ---
 
@@ -29,3 +30,9 @@ Recommendation: keep tracker/ — the pin declares the surface, the format alrea
 Acceptance: store at backlog/ with config.yml; pnpm tracker, backlog:lint, backlog:digest, tracker:commit all green; Hub sees one store; zero BACKLOG.md references anywhere.
 Owner ruling (2026-11-20, AUQ): keep tracker/ (the recommendation); the physical move is ruled out: the settings pin declares the surface and the Hub reads backlog_directory.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Owner ruling 2026-12-22 14:53 EST, relayed by Deck (AskUserQuestion in Deck session): 'Move it (Recommended)'. This reverses the 2026-11-20 keep-tracker ruling. Reason given: 'it keeps biting us that Tzurot stores its backlog in a different folder'; sessions checking by hand look in backlog/ and miss Tzurot. Terms: one PR of its own, after feat/forget-deleted-replies merges, with no other branch open that touches tracker/; the planning files in backlog/ move elsewhere first; card numbers and history stay the same. Also in that PR: the 06-backlog.md line that says the store stays at tracker/, SYG_PR_BODY_TASK_PATHS set to the new paths in the settings, and a fleet_brief run after the move. The Recommendation above (keep tracker/) is superseded.
+<!-- SECTION:NOTES:END -->
