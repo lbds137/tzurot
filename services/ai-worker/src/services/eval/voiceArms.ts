@@ -118,14 +118,21 @@ function resolveEnrichmentGates(explicit?: VoiceEnrichmentGates): VoiceEnrichmen
   };
 }
 
-function resolvePersonalityRef(
-  options: FetchVoiceEnrichmentsOptions
-): { id: string; slug: string } | undefined {
+function isRecapAllowed(
+  options: FetchVoiceEnrichmentsOptions,
+  gates: VoiceEnrichmentGates
+): boolean {
   if ('personalityRef' in options) {
-    return options.personalityRef;
+    const ref = options.personalityRef;
+    return ref !== undefined && resolveRecentDaysRecap(ref, gates).enabled;
   }
   const { id, slug } = options.personality;
-  return slug === undefined ? undefined : { id, slug };
+  if (slug !== undefined) {
+    return resolveRecentDaysRecap({ id, slug }, gates).enabled;
+  }
+  // No known slug: the slug list is withheld, so only the id-keyed choice can apply.
+  return resolveRecentDaysRecap({ id, slug: '' }, { ...gates, recentDaysDigestPersonalities: [] })
+    .enabled;
 }
 
 async function fetchCharacterBlurbsEnrichment(
@@ -196,8 +203,7 @@ async function fetchRecentDaysDigestEnrichment(
         status: { status: 'omitted', reason: 'gate-disabled' },
       };
     }
-    const ref = resolvePersonalityRef(options);
-    if (ref === undefined || !resolveRecentDaysRecap(ref, gates).enabled) {
+    if (!isRecapAllowed(options, gates)) {
       return {
         recentDaysDigest: undefined,
         status: { status: 'omitted', reason: 'not-allowlisted' },

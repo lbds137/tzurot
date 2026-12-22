@@ -15,7 +15,7 @@
  * strict reader backs the reads inside the promotion transaction, where
  * getting it wrong means persisting a list reconstructed from a fallback
  * instead of the operator's actual data — so it refuses to write at all,
- * throwing `MalformedSettingsList` and letting the transaction roll back.
+ * throwing `MalformedSettingsValue` and letting the transaction roll back.
  */
 
 import { createLogger } from '@tzurot/common-types/utils/logger';
@@ -27,7 +27,7 @@ import { SYSTEM_SETTINGS_REGISTRY } from '@tzurot/common-types/schemas/api/syste
 
 const logger = createLogger('archivePromotionSettings');
 
-/** The stored bag as a plain object (null/array column → empty bag). Mirrors the sibling admin-settings handler's `asBag`. */
+/** The stored bag as a plain object (null/array column → empty bag). */
 export function asBag(column: unknown): Record<string, unknown> {
   return typeof column === 'object' && column !== null && !Array.isArray(column)
     ? (column as Record<string, unknown>)
@@ -51,7 +51,7 @@ export function readBoolSetting(bag: Record<string, unknown>): boolean {
  * caught per-candidate outside the promotion transaction so nothing
  * reconstructed is ever persisted.
  */
-export class MalformedSettingsList extends Error {
+export class MalformedSettingsValue extends Error {
   readonly key: SlugListKey | 'characterMemorySwitches';
   constructor(key: SlugListKey | 'characterMemorySwitches') {
     super(`Settings value ${key} is malformed`);
@@ -99,7 +99,7 @@ export function readSlugListSettingStrict(
     return value;
   }
   if (value !== undefined) {
-    throw new MalformedSettingsList(key);
+    throw new MalformedSettingsValue(key);
   }
   return SYSTEM_SETTINGS_REGISTRY[key].fallback;
 }
@@ -141,7 +141,7 @@ export function readSwitchesSettingStrict(
   }
   const parsed = parseSwitches(value);
   if (parsed === null) {
-    throw new MalformedSettingsList('characterMemorySwitches');
+    throw new MalformedSettingsValue('characterMemorySwitches');
   }
   return parsed;
 }

@@ -152,6 +152,16 @@ describe('sweepRecentDaysDigests gates', () => {
     expect(stats.skipped).toBe('no_personalities');
     expect(selectDigestCandidatePairsMock).not.toHaveBeenCalled();
   });
+  it('empty list and only "off" choices: skipped no_personalities without querying', async () => {
+    setSettings({
+      recentDaysDigestPersonalities: [],
+      characterMemorySwitches: { 'id-off': { recap: 'off' } },
+    });
+    const stats = await sweepRecentDaysDigests(fakePrisma(), makeInvoker('x'));
+    expect(stats.skipped).toBe('no_personalities');
+    expect(selectDigestCandidatePairsMock).not.toHaveBeenCalled();
+  });
+
   it('explicit recap choices reach the selection, and "on" alone is enough with an empty list', async () => {
     setSettings({
       recentDaysDigestPersonalities: [],

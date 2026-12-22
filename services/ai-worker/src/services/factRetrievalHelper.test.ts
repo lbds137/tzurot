@@ -668,6 +668,34 @@ describe('retrieveMemoriesAndFacts — archive summary render + lazy enqueue (B2
     };
   }
 
+  it('enqueues by the explicit condensed choice for the character id, not by the slug list', async () => {
+    const trigger = { enqueue: vi.fn().mockResolvedValue(undefined) };
+    const run = () =>
+      retrieveMemoriesAndFacts({
+        memoryRetriever: memoryRetrieverWith([
+          { pageContent: 'm1', metadata: { id: 'mem-1', summaryRefreshEligible: true } },
+        ]),
+        factRetriever: noopFactRetriever() as never,
+        archiveSummaryTrigger: trigger as never,
+        personality: { id: 'personality-1', slug: 'nova' } as never,
+        searchQuery: 'q',
+        context: {} as never,
+        configOverrides: undefined,
+      });
+
+    setFlag(true, ['nova'], { 'personality-1': { condensed: 'off' } });
+    await run();
+    expect(trigger.enqueue).not.toHaveBeenCalled();
+
+    setFlag(true, [], { 'personality-1': { condensed: 'on' } });
+    await run();
+    expect(trigger.enqueue).toHaveBeenCalledWith({
+      memoryId: 'mem-1',
+      personalityId: 'personality-1',
+      reason: 'retrieval',
+    });
+  });
+
   it('MEM-ARCH-021: carries a stored summary into archiveRender and renders no linked facts for that note', async () => {
     setFlag(true, ['nova']);
     const memoryRetriever = memoryRetrieverWith([

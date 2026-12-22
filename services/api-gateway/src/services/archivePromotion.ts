@@ -40,7 +40,7 @@ import {
   readSlugListSettingStrict,
   readSwitchesSettingLenient,
   readSwitchesSettingStrict,
-  MalformedSettingsList,
+  MalformedSettingsValue,
 } from './archivePromotionSettings.js';
 
 const logger = createLogger('archivePromotion');
@@ -136,7 +136,7 @@ async function promoteOne(
       await assertPersonalityExists(tx, candidate.personalityId);
     });
   } catch (error) {
-    if (error instanceof MalformedSettingsList) {
+    if (error instanceof MalformedSettingsValue) {
       logger.warn(
         { personalityId: candidate.personalityId, key: error.key },
         'Archive promotion skipped: settings list is malformed'

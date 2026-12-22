@@ -483,3 +483,8 @@ list appends back (MEM-ARCH-036). After the batch the lists are invalidated
 later one threw still reach every reader. Kill switch:
 `archivePromotionEnabled` (registry boolean, fallback ON by owner ruling). A
 `dryRun` body flag reports candidates without writing. Demotion stays manual.
+
+The per-character switches (`characterMemorySwitches`) also bear on this write.
+An explicit condensed-memories `off` opts the character out of promotion, as the
+opt-out list does, so neither render list is appended. A present but malformed
+switch map refuses every promotion write, because it may hold a lost `off`.

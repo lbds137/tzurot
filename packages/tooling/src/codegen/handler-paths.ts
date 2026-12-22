@@ -112,6 +112,7 @@ const PATH_MAP: Readonly<Record<string, string>> = {
   // Admin system settings (the non-cascading operational bag)
   getSystemSettings: SYSTEM_SETTINGS,
   updateSystemSettings: SYSTEM_SETTINGS,
+  updateCharacterMemorySwitches: '../admin/characterMemorySwitches.js',
 
   // Admin diagnostic
   getDiagnosticByMessage: ADMIN_DIAGNOSTIC,

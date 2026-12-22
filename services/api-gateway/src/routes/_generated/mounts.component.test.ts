@@ -189,6 +189,7 @@ describe('mounts.ts — audience-prefix routing', () => {
       { method: 'get' as const, path: '/api/admin/settings' },
       { method: 'patch' as const, path: '/api/admin/settings/config-defaults' },
       { method: 'delete' as const, path: '/api/admin/settings/config-defaults' },
+      { method: 'patch' as const, path: '/api/admin/settings/character-memory-switches' },
     ])('gates $method $path behind user auth then owner auth', async ({ method, path }) => {
       const unauthenticated = await request(app)[method](path).send({});
       expect(unauthenticated.status).toBe(401);

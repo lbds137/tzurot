@@ -5,6 +5,7 @@ import {
   GetSystemSettingsResponseSchema,
   UpdateSystemSettingsRequestSchema,
   UpdateSystemSettingsResponseSchema,
+  UpdateCharacterMemorySwitchesRequestSchema,
   type SystemSettings,
 } from './systemSettings.js';
 import { SYSTEM_SETTINGS_FALLBACKS } from './systemSettingsRegistry.js';
@@ -163,5 +164,45 @@ describe('response wire contracts', () => {
         updatedAt: '2026-07-12T10:00:00.000Z',
       }).success
     ).toBe(false);
+  });
+});
+
+describe('characterMemorySwitches keys', () => {
+  const ID = '550e8400-e29b-41d4-a716-446655440000';
+  const UPPER_ID = ID.toUpperCase();
+
+  it('lowercases a stored key', () => {
+    const parsed = SystemSettingsSchema.shape.characterMemorySwitches.parse({
+      [UPPER_ID]: { condensed: 'on' },
+    });
+    expect(parsed).toEqual({ [ID]: { condensed: 'on' } });
+  });
+
+  it('still refuses a key that is not a UUID', () => {
+    const result = SystemSettingsSchema.shape.characterMemorySwitches.safeParse({
+      'not-a-uuid': { condensed: 'on' },
+    });
+    expect(result.success).toBe(false);
+  });
+});
+
+describe('UpdateCharacterMemorySwitchesRequestSchema', () => {
+  const ID = '550e8400-e29b-41d4-a716-446655440000';
+
+  it('lowercases personalityId', () => {
+    const parsed = UpdateCharacterMemorySwitchesRequestSchema.parse({
+      personalityId: ID.toUpperCase(),
+      recap: 'default',
+    });
+    expect(parsed).toEqual({ personalityId: ID, recap: 'default' });
+  });
+
+  it.each([
+    ['no switch', { personalityId: ID }],
+    ['unknown field', { personalityId: ID, condensed: 'on', extra: true }],
+    ['a condensed word on recap', { personalityId: ID, recap: 'automatic' }],
+    ['a non-UUID id', { personalityId: 'abc', condensed: 'on' }],
+  ])('rejects %s', (_label, body) => {
+    expect(UpdateCharacterMemorySwitchesRequestSchema.safeParse(body).success).toBe(false);
   });
 });

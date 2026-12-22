@@ -5,7 +5,7 @@ import {
   readBoolSetting,
   readSlugListSettingLenient,
   readSlugListSettingStrict,
-  MalformedSettingsList,
+  MalformedSettingsValue,
   readSwitchesSettingLenient,
   readSwitchesSettingStrict,
 } from './archivePromotionSettings.js';
@@ -129,13 +129,13 @@ describe('readSlugListSettingStrict', () => {
     expect(result).toEqual(SYSTEM_SETTINGS_REGISTRY.recentDaysDigestPersonalities.fallback);
   });
 
-  it('throws MalformedSettingsList for a present-but-malformed value', () => {
+  it('throws MalformedSettingsValue for a present-but-malformed value', () => {
     expect(() =>
       readSlugListSettingStrict(
         { recentDaysDigestPersonalities: ['ok', 42] },
         'recentDaysDigestPersonalities'
       )
-    ).toThrow(MalformedSettingsList);
+    ).toThrow(MalformedSettingsValue);
   });
 
   it('the thrown error carries the key that was passed in', () => {
@@ -148,8 +148,8 @@ describe('readSlugListSettingStrict', () => {
     } catch (error) {
       thrown = error;
     }
-    expect(thrown).toBeInstanceOf(MalformedSettingsList);
-    expect((thrown as MalformedSettingsList).key).toBe('recentDaysDigestPersonalities');
+    expect(thrown).toBeInstanceOf(MalformedSettingsValue);
+    expect((thrown as MalformedSettingsValue).key).toBe('recentDaysDigestPersonalities');
   });
 
   it('throws for a stored null', () => {
@@ -158,7 +158,7 @@ describe('readSlugListSettingStrict', () => {
         { recentDaysDigestPersonalities: null },
         'recentDaysDigestPersonalities'
       )
-    ).toThrow(MalformedSettingsList);
+    ).toThrow(MalformedSettingsValue);
   });
 });
 
@@ -177,7 +177,7 @@ describe('characterMemorySwitches readers', () => {
     'strict refuses and lenient falls back for %j',
     value => {
       expect(() => readSwitchesSettingStrict({ characterMemorySwitches: value })).toThrow(
-        MalformedSettingsList
+        MalformedSettingsValue
       );
       expect(readSwitchesSettingLenient({ characterMemorySwitches: value })).toEqual({});
     }

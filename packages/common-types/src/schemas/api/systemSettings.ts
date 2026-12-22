@@ -89,7 +89,11 @@ export const SystemSettingsSchema = z.object({
   recentDaysDigestPersonalities: z.array(z.string().regex(/^[a-z0-9-]+$/)),
   /** Explicit per-character memory choices, keyed by personality id. An explicit choice beats the slug lists above; an absent character or switch follows them. Read through `utils/characterMemorySwitches`. */
   characterMemorySwitches: z.record(
-    z.string().uuid(),
+    // Keys are lowercased because the resolver looks a character up by id case-sensitively.
+    z
+      .string()
+      .uuid()
+      .transform(id => id.toLowerCase()),
     z
       .object({
         condensed: z.enum(['on', 'off']).optional(),
@@ -134,6 +138,24 @@ export const UpdateSystemSettingsRequestSchema = z.object({
    */
   patch: SystemSettingsSchema.omit({ characterMemorySwitches: true }).partial().strict(),
 });
+
+/**
+ * One character's memory-switch change. `automatic` and `default` remove the
+ * explicit choice; they are request words only and are never stored.
+ */
+export const UpdateCharacterMemorySwitchesRequestSchema = z
+  .object({
+    personalityId: z
+      .string()
+      .uuid()
+      .transform(id => id.toLowerCase()),
+    condensed: z.enum(['automatic', 'on', 'off']).optional(),
+    recap: z.enum(['default', 'on', 'off']).optional(),
+  })
+  .strict()
+  .refine(body => body.condensed !== undefined || body.recap !== undefined, {
+    message: 'Set at least one of condensed or recap',
+  });
 
 export const UpdateSystemSettingsResponseSchema = z.object({
   systemSettings: StoredSystemSettingsSchema,

@@ -73,6 +73,7 @@ import { handleUpdateGlobalPersonality } from '../admin/updatePersonality.js';
 import { handleListGlobalLlmConfigs, handleGetGlobalLlmConfig, handleCreateGlobalLlmConfig, handleUpdateGlobalLlmConfig, handleSetGlobalLlmConfigDefault, handleSetGlobalLlmConfigFreeDefault, handleDeleteGlobalLlmConfig } from '../admin/llm-config.js';
 import { handleListGlobalTtsConfigs, handleGetGlobalTtsConfig, handleCreateGlobalTtsConfig, handleUpdateGlobalTtsConfig, handleSetGlobalTtsConfigDefault, handleSetGlobalTtsConfigFreeDefault, handleDeleteGlobalTtsConfig } from '../admin/tts-config.js';
 import { handleGetSystemSettings, handleUpdateSystemSettings } from '../admin/systemSettings.js';
+import { handleUpdateCharacterMemorySwitches } from '../admin/characterMemorySwitches.js';
 import { handleGetAdminUsageStats } from '../admin/usage.js';
 import { handleStartAccountExport, handleGetAccountExportStatus } from '../user/account/export.js';
 import { handlePreviewAccountDelete, handleIssueAccountDeleteToken, handleDeleteAccount } from '../user/account/delete.js';
@@ -186,6 +187,7 @@ export function mountAdminRoutes(app: Express, deps: RouteDeps): void {
   app.patch('/api/admin/settings/config-defaults', requireUserAuth(), requireOwnerAuth(), handleUpdateAdminSettings(deps));
   app.get('/api/admin/settings/system', requireUserAuth(), requireOwnerAuth(), handleGetSystemSettings(deps));
   app.patch('/api/admin/settings/system', requireUserAuth(), requireOwnerAuth(), handleUpdateSystemSettings(deps));
+  app.patch('/api/admin/settings/character-memory-switches', requireUserAuth(), requireOwnerAuth(), handleUpdateCharacterMemorySwitches(deps));
   app.delete('/api/admin/settings/config-defaults', requireUserAuth(), requireOwnerAuth(), handleClearAdminSettings(deps));
   app.get('/api/admin/usage', requireUserAuth(), requireOwnerAuth(), handleGetAdminUsageStats(deps));
   app.patch('/api/admin/personality/:slug', requireUserAuth(), requireOwnerAuth(), handleUpdateGlobalPersonality(deps));

@@ -46,6 +46,7 @@ import {
   GetSystemSettingsResponseSchema,
   UpdateSystemSettingsRequestSchema,
   UpdateSystemSettingsResponseSchema,
+  UpdateCharacterMemorySwitchesRequestSchema,
 } from '@tzurot/common-types/schemas/api/systemSettings';
 import {
   AddDenylistResponseSchema,
@@ -483,6 +484,19 @@ export const adminRoutes = {
     // validation is registry-driven (catalog checks, coherence, floor rules).
     input: UpdateSystemSettingsRequestSchema,
     output: UpdateSystemSettingsResponseSchema,
+  },
+
+  /** PATCH /api/admin/settings/character-memory-switches — One character's memory switches. */
+  updateCharacterMemorySwitches: {
+    audience: 'admin',
+    method: 'patch',
+    path: '/settings/character-memory-switches',
+    id: 'updateCharacterMemorySwitches',
+    // A per-character delta with no concurrency token: the handler reads the row
+    // itself and re-applies the delta after a lost race, answering 409 only once
+    // its attempts are used up.
+    input: UpdateCharacterMemorySwitchesRequestSchema,
+    output: GetSystemSettingsResponseSchema,
   },
 
   /** DELETE /api/admin/settings/config-defaults — Clear all cascade defaults. */
