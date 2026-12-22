@@ -1,6 +1,6 @@
 # Current
 
-> **NEXT (2026-12-20)**: **v3.0.0-beta.262 SHIPPED** (23:11 UTC, PR 2986; 0 migrations; prod digest count 3 total/done, 0 with incognito rows in source/window → owner ruled no change). Next up for `beta.263`: `TASK-1812` (`forget` digest+facts); re-count `TASK-1788` prod duplicate facts (incl. `superseded_by_id = id`) and ask owner via `ask_question`; `TASK-1760` r2 (~12-21); `TASK-1782`; `TASK-1644` Fable waves (12-20→01-03); 12-06 triage queue (`1694..1696`, `1698..1700`). Waiting on owner: `TASK-1400` blind packet; `beta.261` smoke items below.
+> **NEXT (2026-12-20)**: **v3.0.0-beta.262 SHIPPED** (23:11 UTC, PR 2986; 0 migrations; prod digest count 3 total/done, 0 with incognito rows in source/window → owner ruled no change). Next up for `3.0.0` (was beta.263; number picked by Lila 2026-12-22, no cut approved): `TASK-1812` (`forget` digest+facts); re-count `TASK-1788` prod duplicate facts (incl. `superseded_by_id = id`) and ask owner via `ask_question`; `TASK-1760` r2 (~12-21); `TASK-1782`; `TASK-1644` Fable waves (12-20→01-03); 12-06 triage queue (`1694..1696`, `1698..1700`). Waiting on owner: `TASK-1400` blind packet; `beta.261` smoke items below.
 
 > **Version**: v3.0.0-beta.262 — "incognito alignment, media caps, and multi-tag fixes" — SHIPPED 2026-12-20 23:11 UTC (PR 2986; 5 PRs, 4 runtime; no prisma migration). Earlier versions: the git tags.
 

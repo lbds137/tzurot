@@ -14,14 +14,14 @@ _Recently resolved items move to the GitHub release notes at ship time — this 
 
 ---
 
-### 🚢 Next Release — beta.263 (theme: privacy follow-through + stream watchdog)
+### 🚢 Next Release — 3.0.0, leaving beta (theme: privacy follow-through + stream watchdog)
 
 _beta.262 shipped 2026-12-20 23:11 UTC (PR 2986, `d8c6c4e3e`; 5 PRs, 4 runtime; 0 migrations; GitHub Release v3.0.0-beta.262). Post-deploy read-only `persona_personality_digests` check found 3 total/done rows, 0 with incognito turns in `source_row_ids` or `[window_start, source_watermark]` → owner ruled no change._
 
-- **In already**: (empty — cut just shipped)
-- **Waiting on**: `TASK-1812` (`forget` digest+facts) · `TASK-1760` release 2 (stream watchdog cut-on once the beta.259/260 prod stream-log week completes ~12-21, owner ruling 2) · `TASK-1782` owner decision (extraction overshoot warn-log + salience trim; warn-log is ready, trim is owner's) · `TASK-1788` post-deploy prod duplicate re-count & cleanup decision (unblocked since `#2964` shipped).
+- **In already**: `TASK-1799` both halves (#3016 voice, #3021 text; they had to ship together and now can) · settings slices 1 to 3 (#3017, #3019, #3020) · release DM retry (#3007, one additive migration) · the rest per `pnpm ops release:range`
+- **Waiting on**: the 3.0.0 wording task (`TASK-1856`) · `TASK-1812` (`forget` digest+facts) · `TASK-1760` release 2 (stream watchdog cut-on once the beta.259/260 prod stream-log week completes ~12-21, owner ruling 2) · `TASK-1782` owner decision (extraction overshoot warn-log + salience trim; warn-log is ready, trim is owner's) · `TASK-1788` post-deploy prod duplicate re-count & cleanup decision (unblocked since `#2964` shipped).
 - **Explicitly NOT in**: `TASK-1356` (BYOK rotation redesign: design first, security-critical) · `TASK-1347`/`1174` (design- or ops-sized).
-- **Cut when**: the waiting-on list empties, or a backstop fires (~10 runtime PRs / ~250 files; `pnpm ops release:range`). Release PR merge needs owner's explicit yes.
+- **Cut when**: the waiting-on list empties, or a backstop fires (~10 runtime PRs / ~250 files; `pnpm ops release:range`). The number is settled (Lila, 2026-12-22: 3.0.0 instead of beta.263); that approves no cut, and the release PR merge needs owner's explicit yes.
 - **Deploy notes**: `beta.262` shipped with 0 migrations (`143/143` up to date on dev + prod); prod digest rows required no cleanup (owner ruling 2026-12-20). `beta.262` watch and `beta.261` smoke live in `CURRENT.md`.
 - **After (`vNext+1` sketch)**: privacy-mode updates · 12-06 triage queue (`TASK-1694..1696`, `1698..1700`, owner tasks `1704`/`1705`) · `TASK-1644` Fable waves PR-7..10 (`2026-12-20 → 2027-01-03`) · `TASK-880` watch on the next z.ai timeout.
 
