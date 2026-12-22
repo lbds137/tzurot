@@ -1,9 +1,10 @@
 ---
 id: TASK-1856
 title: 'Release 3.0.0: retire the beta wording and the beta-only release steps'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-22T13:22:25Z'
+updated_date: '2026-12-22T18:29:22Z'
 labels:
   - area:release
   - size:S
@@ -27,3 +28,9 @@ Version scheme from 3.0.0 on: the seyag:versioning skill, section Version scheme
 
 Acceptance: items 1 and 2 are on develop before the 3.0.0 cut; after finalize, gh release list shows v3.0.0 as latest and v3.0.0-beta.262 as prerelease.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Shipped in 3.0.0 (2026-12-22). Items 1 and 2 landed in PR 3022. After release:publish and a hand demote, gh release list reads v3.0.0 latest, v3.0.0-beta.262 prerelease; release:finalize had nothing to do because main was fast-forwarded to develop.
+<!-- SECTION:NOTES:END -->
