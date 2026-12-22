@@ -4,6 +4,7 @@ title: Decide whether every character reads its own older memories as summaries
 status: To Do
 assignee: []
 created_date: '2026-12-22T04:22:21Z'
+updated_date: '2026-12-22T04:48:13Z'
 labels:
   - area:ai-worker
   - size:M
@@ -19,7 +20,7 @@ ordinal: 1813000
 Why: the This Channel setting turned on in prod on 2026-12-21 covers chat history only. A character reads its OWN recalled memories as summaries only when its slug is on archiveSplitRenderPersonalities (services/ai-worker/src/services/factRetrievalHelper.ts, stampArchiveRenderMode). 17 characters are listed. For all the others, long-term memories still arrive as full past replies.
 
 Owner question: Should every character read its own older memories as summaries, as chat history now does?
-Recommendation: Try it on Lilith first, then decide for everyone. Summaries lost about 18 points of correctness against full text in the recorded eval (CURRENT.md, TASK-1038), so the gain in voice has to be seen before all characters pay that.
+Recommendation: Wait for the voice test (TASK-1848) before filling or switching anything — summaries lost about 18 points of correctness against full text in the recorded eval (CURRENT.md, TASK-1038), and no test has yet shown that removing old replies improves voice (TASK-1346 v3 found no gain from removing tic sentences alone).
 
 Measured in prod 2026-12-21, counts only (rows with no current-version summary; average summarizer call 1,610 tokens in and 93 out over 18,782 calls):
 - Lilith, memories used in the last 30 days: 1,776 of 1,952. About 3.0M tokens.
@@ -33,3 +34,9 @@ Related: TASK-1763 slice 4 replaces the lists with a per-character switch, so th
 
 Acceptance: the owner ruling is recorded here, and if yes the chosen characters have current summaries before the flip.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Recommendation changed 2026-12-21 from Lilith first to wait for TASK-1848. Reason: TASK-1346 v3 (2026-11-26, glm-5.4, 31 turns x 3 reps) removed a median 27 tic sentences per prompt from history, recent-days and memory blocks; the tic rate was 1.38 vs 1.22 per 100 sentences (INEFFECTIVE) and the blind judge found no difference. Limit: the rest of the old prose stayed in place, so replacing whole replies with summaries is still untested.
+<!-- SECTION:NOTES:END -->

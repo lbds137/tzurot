@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-22T03:22:47Z'
+updated_date: '2026-12-22T04:48:20Z'
 labels:
   - area:tooling
   - size:M
@@ -28,3 +29,9 @@ Blocked by: the z.ai week is at its stop until 2026-12-24 11:46.
 
 Acceptance: outputs for A, C, D and E in reports/prompt-replay/, scored by word pattern and blind read; no live setting or system_prompts row touched.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Key comparison, added 2026-12-21: arm A (no history, no memories) against a normal-context arm. If A shows the habit at the usual rate, context is not the driver and summaries will not fix it. Prior evidence: TASK-1346 v3 found no gain from removing tic sentences from context on glm-5.4 (1.38 vs 1.22 per 100 sentences). TASK-1852 waits on this result. Untested idea proposed by the Characters session, not approved by the owner: rewrite only the offending sentences of a new reply before sending; trial offline on past replies first.
+<!-- SECTION:NOTES:END -->

@@ -4,6 +4,7 @@ title: Test a plain-wording line in the archive summarizer prompt
 status: To Do
 assignee: []
 created_date: '2026-12-22T03:29:20Z'
+updated_date: '2026-12-22T04:48:28Z'
 labels:
   - area:ai-worker
   - size:S
@@ -22,3 +23,9 @@ What: try one line in SUMMARIZER_SYSTEM_PROMPT (services/ai-worker/src/services/
 
 Acceptance: hits per 1,000 words before and after on one sample, with a check that facts and attribution did not get worse (the TASK-1226 defects). Changing the live prompt and re-summarizing old rows is the owner call.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Related 2026-12-21: TASK-1346 v3 found no gain from removing tic sentences from context on glm-5.4, so a voice benefit from summaries is not established. See TASK-1848 and TASK-1852 before treating this as a voice fix.
+<!-- SECTION:NOTES:END -->
