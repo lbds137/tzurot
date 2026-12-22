@@ -97,7 +97,6 @@ describe('Character Settings Dashboard', () => {
     memoryScoreThreshold: 0.5,
     memoryLimit: 20,
     crossChannelHistoryEnabled: false,
-    crossChannelRenderMode: 'both',
     crossChannelMaxMessages: null,
     sameChannelRenderMode: 'both',
     sameChannelVerbatimExchanges: 10,
@@ -113,7 +112,6 @@ describe('Character Settings Dashboard', () => {
       memoryScoreThreshold: 'personality',
       memoryLimit: 'personality',
       crossChannelHistoryEnabled: 'personality',
-      crossChannelRenderMode: 'personality',
       crossChannelMaxMessages: 'personality',
       sameChannelRenderMode: 'personality',
       sameChannelVerbatimExchanges: 'personality',
@@ -130,7 +128,6 @@ describe('Character Settings Dashboard', () => {
       memoryScoreThreshold: 0.5,
       memoryLimit: 20,
       crossChannelHistoryEnabled: false,
-      crossChannelRenderMode: 'both',
       crossChannelMaxMessages: null,
       sameChannelRenderMode: 'both',
       sameChannelVerbatimExchanges: 10,
@@ -252,7 +249,7 @@ describe('Character Settings Dashboard', () => {
       expect(embedJson.description).toContain('Aurora');
     });
 
-    it('opens on the index (jump select + Reset all), and jumping to page 1 (Chat history, 8 settings) renders a Back row to the home page', async () => {
+    it('opens on the index (jump select + Reset all), and jumping to page 1 (Chat history, 7 settings) renders a Back row to the home page', async () => {
       const context = createMockContext();
       stub.getPersonality.mockResolvedValue({ ok: true, data: mockPersonality });
       stub.resolvePersonalityCascade.mockResolvedValue({ ok: true, data: mockResolvedOverrides });
@@ -271,7 +268,7 @@ describe('Character Settings Dashboard', () => {
       const page1Call = await jumpTo('history');
       const embedJson = page1Call.embeds[0].toJSON();
       expect(embedJson.title).toBe('💬 Chat history · Character Settings');
-      expect(embedJson.fields).toHaveLength(8);
+      expect(embedJson.fields).toHaveLength(7);
       const labels = page1Call.components[1]
         .toJSON()
         .components.map((c: { label?: string }) => c.label);

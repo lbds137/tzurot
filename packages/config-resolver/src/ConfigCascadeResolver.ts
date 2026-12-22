@@ -287,8 +287,6 @@ export class ConfigCascadeResolver {
       memoryScoreThreshold: values.memoryScoreThreshold as number,
       memoryLimit: values.memoryLimit as number,
       crossChannelHistoryEnabled: values.crossChannelHistoryEnabled as boolean,
-      crossChannelRenderMode:
-        values.crossChannelRenderMode as ResolvedConfigOverrides['crossChannelRenderMode'],
       crossChannelMaxMessages: values.crossChannelMaxMessages as number | null,
       sameChannelRenderMode:
         values.sameChannelRenderMode as ResolvedConfigOverrides['sameChannelRenderMode'],

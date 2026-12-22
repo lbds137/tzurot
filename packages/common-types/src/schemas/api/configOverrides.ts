@@ -42,11 +42,6 @@ export const ConfigOverridesSchema = z
     memoryLimit: z.number().int().min(0).optional(),
     /** Fill unused context budget with history from other channels */
     crossChannelHistoryEnabled: z.boolean().optional(),
-    /** What the cross-channel history block renders: 'both' = the user's turns and
-     * the character's replies, 'user-only' = the user's turns alone, so the character
-     * does not re-read its own past prose. Only consulted when
-     * `crossChannelHistoryEnabled` resolves true. */
-    crossChannelRenderMode: z.enum(['both', 'user-only']).optional(),
     /** Cap on the cross-channel fetch (1-100), as a TOTAL across all other channels,
      * not per channel. Stored `null` is terminal and means "follow `maxMessages`" —
      * the cross-channel pull then uses the same cap as the current channel's window;
@@ -56,12 +51,13 @@ export const ConfigOverridesSchema = z
      * tier can clear its override (inherit) but cannot yet force follow over an
      * ancestor's number. */
     crossChannelMaxMessages: z.number().int().min(1).max(100).nullable().optional(),
-    /** What the CURRENT channel's history renders for turns older than the
-     * verbatim window: 'both' = every turn verbatim (today's behavior),
-     * 'summarized' = the responding character's own older turns are replaced by
-     * their stored memory summary (verbatim where no usable summary exists),
-     * 'user-only' = older non-user turns are dropped entirely. User turns are
-     * never altered in any mode. */
+    /** How characters' older replies are rendered: in the current channel (turns
+     * older than the verbatim window) and in the history pulled from other
+     * channels (which has no verbatim window). 'both' = every turn verbatim,
+     * 'summarized' = a character's older replies are replaced by that
+     * character's stored memory summary (verbatim where no usable summary
+     * exists), 'user-only' = older non-user turns are dropped entirely. User
+     * turns are never altered in any mode. */
     sameChannelRenderMode: z.enum(['both', 'summarized', 'user-only']).optional(),
     /** How many of the most recent EXCHANGES in the current channel stay
      * verbatim regardless of `sameChannelRenderMode`. An exchange runs up to and
@@ -130,9 +126,6 @@ export function normalizeLegacyConfigOverrides(raw: unknown): unknown {
 export type ShareHistoryAcrossPersonalitiesMode = NonNullable<
   ConfigOverrides['shareHistoryAcrossPersonalities']
 >;
-
-/** The `crossChannelRenderMode` enum values, as a standalone type. */
-export type CrossChannelRenderMode = NonNullable<ConfigOverrides['crossChannelRenderMode']>;
 
 /** The `sameChannelRenderMode` enum values, as a standalone type. */
 export type SameChannelRenderMode = NonNullable<ConfigOverrides['sameChannelRenderMode']>;
@@ -226,7 +219,6 @@ export const HARDCODED_CONFIG_DEFAULTS: {
   readonly memoryScoreThreshold: typeof AI_DEFAULTS.MEMORY_SCORE_THRESHOLD;
   readonly memoryLimit: typeof AI_DEFAULTS.MEMORY_LIMIT;
   readonly crossChannelHistoryEnabled: false;
-  readonly crossChannelRenderMode: 'both';
   readonly crossChannelMaxMessages: null;
   readonly sameChannelRenderMode: 'both';
   readonly sameChannelVerbatimExchanges: 10;
@@ -242,7 +234,6 @@ export const HARDCODED_CONFIG_DEFAULTS: {
   memoryScoreThreshold: AI_DEFAULTS.MEMORY_SCORE_THRESHOLD,
   memoryLimit: AI_DEFAULTS.MEMORY_LIMIT,
   crossChannelHistoryEnabled: false,
-  crossChannelRenderMode: 'both',
   crossChannelMaxMessages: null,
   sameChannelRenderMode: 'both',
   sameChannelVerbatimExchanges: 10,
@@ -346,7 +337,6 @@ export interface ResolvedConfigOverrides {
   memoryScoreThreshold: number;
   memoryLimit: number;
   crossChannelHistoryEnabled: boolean;
-  crossChannelRenderMode: CrossChannelRenderMode;
   crossChannelMaxMessages: number | null;
   sameChannelRenderMode: SameChannelRenderMode;
   sameChannelVerbatimExchanges: number;
@@ -392,7 +382,6 @@ export const CONFIG_OVERRIDES_KEYS = [
   'memoryScoreThreshold',
   'memoryLimit',
   'crossChannelHistoryEnabled',
-  'crossChannelRenderMode',
   'crossChannelMaxMessages',
   'sameChannelRenderMode',
   'sameChannelVerbatimExchanges',

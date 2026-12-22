@@ -77,7 +77,6 @@ export function buildCascadePages(
         settingIds: [
           'sameChannelRenderMode',
           'sameChannelVerbatimExchanges',
-          'crossChannelRenderMode',
           'crossChannelHistoryEnabled',
           'crossChannelMaxMessages',
           'shareHistoryAcrossPersonalities',

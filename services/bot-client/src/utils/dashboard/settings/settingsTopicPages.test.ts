@@ -19,7 +19,6 @@ describe('buildCascadePages', () => {
     expect(pages[0].settingIds).toEqual([
       'sameChannelRenderMode',
       'sameChannelVerbatimExchanges',
-      'crossChannelRenderMode',
       'crossChannelHistoryEnabled',
       'crossChannelMaxMessages',
       'shareHistoryAcrossPersonalities',

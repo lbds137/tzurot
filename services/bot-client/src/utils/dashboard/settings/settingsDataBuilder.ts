@@ -10,7 +10,6 @@ import {
   HARDCODED_CONFIG_DEFAULTS,
   type ConfigOverrides,
   type ConfigOverrideSource,
-  type CrossChannelRenderMode,
   type SameChannelRenderMode,
   type ResolvedConfigOverrides,
 } from '@tzurot/common-types/schemas/api/configOverrides';
@@ -80,7 +79,6 @@ export interface ResolveDefaultsResponse {
   maxAge: number | null;
   maxImages: number;
   crossChannelHistoryEnabled: boolean;
-  crossChannelRenderMode: CrossChannelRenderMode;
   crossChannelMaxMessages: number | null;
   sameChannelRenderMode: SameChannelRenderMode;
   sameChannelVerbatimExchanges: number;
@@ -110,7 +108,6 @@ export function convertResolveDefaultsResponse(response: ResolveDefaultsResponse
     maxAge: response.maxAge,
     maxImages: response.maxImages,
     crossChannelHistoryEnabled: response.crossChannelHistoryEnabled,
-    crossChannelRenderMode: response.crossChannelRenderMode,
     crossChannelMaxMessages: response.crossChannelMaxMessages,
     sameChannelRenderMode: response.sameChannelRenderMode,
     sameChannelVerbatimExchanges: response.sameChannelVerbatimExchanges,

@@ -1149,7 +1149,7 @@ describe('ConversationHistoryService Component Test', () => {
       expect(result).toEqual([]);
     });
 
-    it('should exclude anonymous summon and legacy incognito rows while keeping normal and session-incognito rows', async () => {
+    it('should exclude session, anonymous summon and legacy incognito rows while keeping normal rows', async () => {
       const chExclude = 'cross-incog-ch1';
       const chOther = 'cross-incog-ch2';
 
