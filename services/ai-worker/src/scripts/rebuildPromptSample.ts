@@ -34,6 +34,7 @@ import {
 import {
   createPrismaRebuildQueryDeps,
   hasNonOwnerUserRow,
+  hasNoTraceRow,
   toParticipantInfoMap,
   toStructuredHistoryEntry,
   type HistoryDbRow,
@@ -119,6 +120,7 @@ export interface RebuildExecutionSummary {
   skippedCount: number;
   skippedNoTriggerCount: number;
   droppedNonOwnerCount: number;
+  droppedNoTraceCount: number;
   blurbsPopulatedCount: number;
   digestPopulatedCount: number;
   totalTokenEstimate: number;
@@ -406,6 +408,7 @@ interface CollectResult {
   skippedCount: number;
   skippedNoTriggerCount: number;
   droppedNonOwnerCount: number;
+  droppedNoTraceCount: number;
 }
 
 async function rebuildFromSample(
@@ -421,6 +424,7 @@ async function rebuildFromSample(
   let skippedCount = 0;
   let skippedNoTriggerCount = 0;
   let droppedNonOwnerCount = 0;
+  let droppedNoTraceCount = 0;
 
   for (const exactTurn of sourceTurns) {
     if (exactTurn.personalityId === null || exactTurn.channelId === null) {
@@ -441,6 +445,10 @@ async function rebuildFromSample(
       droppedNonOwnerCount += 1;
       continue;
     }
+    if (hasNoTraceRow([trigger])) {
+      droppedNoTraceCount += 1;
+      continue;
+    }
     const priorRows = await deps.fetchPriorWindow({
       channelId: exactTurn.channelId,
       beforeCreatedAt: new Date(trigger.created_at),
@@ -449,6 +457,10 @@ async function rebuildFromSample(
     });
     if (hasNonOwnerUserRow(priorRows, owner.ownerPersonaIds)) {
       droppedNonOwnerCount += 1;
+      continue;
+    }
+    if (hasNoTraceRow(priorRows)) {
+      droppedNoTraceCount += 1;
       continue;
     }
     const personality = await deps.loadPersonality(exactTurn.personalityId);
@@ -476,6 +488,7 @@ async function rebuildFromSample(
     skippedCount,
     skippedNoTriggerCount,
     droppedNonOwnerCount,
+    droppedNoTraceCount,
   };
 }
 
@@ -497,6 +510,7 @@ async function rebuildFromHistory(
   const enrichmentStatuses: VoiceEnrichmentStatus[] = [];
   let skippedCount = 0;
   let droppedNonOwnerCount = 0;
+  let droppedNoTraceCount = 0;
 
   for (const trigger of candidates) {
     if (turns.length >= targetLimit) {
@@ -504,6 +518,10 @@ async function rebuildFromHistory(
     }
     if (!owner.ownerPersonaIds.has(trigger.persona_id)) {
       droppedNonOwnerCount += 1;
+      continue;
+    }
+    if (hasNoTraceRow([trigger])) {
+      droppedNoTraceCount += 1;
       continue;
     }
     const priorRows = await deps.fetchPriorWindow({
@@ -514,6 +532,10 @@ async function rebuildFromHistory(
     });
     if (hasNonOwnerUserRow(priorRows, owner.ownerPersonaIds)) {
       droppedNonOwnerCount += 1;
+      continue;
+    }
+    if (hasNoTraceRow(priorRows)) {
+      droppedNoTraceCount += 1;
       continue;
     }
     const personality = await deps.loadPersonality(trigger.personality_id);
@@ -540,6 +562,7 @@ async function rebuildFromHistory(
     skippedCount,
     skippedNoTriggerCount: 0,
     droppedNonOwnerCount,
+    droppedNoTraceCount,
   };
 }
 
@@ -603,6 +626,7 @@ export async function executeRebuildScript(
     skippedCount: collected.skippedCount,
     skippedNoTriggerCount: collected.skippedNoTriggerCount,
     droppedNonOwnerCount: collected.droppedNonOwnerCount,
+    droppedNoTraceCount: collected.droppedNoTraceCount,
     blurbsPopulatedCount,
     digestPopulatedCount,
     totalTokenEstimate,
@@ -620,7 +644,8 @@ export function formatRebuildConsoleSummary(summary: RebuildExecutionSummary): s
   if (
     summary.skippedCount > 0 ||
     summary.skippedNoTriggerCount > 0 ||
-    summary.droppedNonOwnerCount > 0
+    summary.droppedNonOwnerCount > 0 ||
+    summary.droppedNoTraceCount > 0
   ) {
     const parts = [
       `skipped=${summary.skippedCount}`,
@@ -628,6 +653,7 @@ export function formatRebuildConsoleSummary(summary: RebuildExecutionSummary): s
         ? [`skippedNoTrigger=${summary.skippedNoTriggerCount}`]
         : []),
       `droppedNonOwnerWindows=${summary.droppedNonOwnerCount}`,
+      ...(summary.droppedNoTraceCount > 0 ? [`droppedNoTrace=${summary.droppedNoTraceCount}`] : []),
     ];
     lines.push(`Filtered: ${parts.join(' · ')}`);
   }
