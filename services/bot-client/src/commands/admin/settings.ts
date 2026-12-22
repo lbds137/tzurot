@@ -13,10 +13,11 @@
  * because the parent command uses deferralMode: 'ephemeral'.
  */
 
-import type {
-  ButtonInteraction,
-  StringSelectMenuInteraction,
-  ModalSubmitInteraction,
+import {
+  escapeMarkdown,
+  type ButtonInteraction,
+  type StringSelectMenuInteraction,
+  type ModalSubmitInteraction,
 } from 'discord.js';
 import type { DeferredCommandContext } from '../../utils/commandContext/types.js';
 import { DISCORD_COLORS } from '@tzurot/common-types/constants/discord';
@@ -125,12 +126,18 @@ export async function handleSettings(context: DeferredCommandContext): Promise<v
 
     // Create and display the dashboard
     // Pass the underlying interaction since createSettingsDashboard expects ChatInputCommandInteraction
+    // The bot's name is user-visible free text in a description: escape it like
+    // every other name that reaches a dashboard render site.
+    const botName = escapeMarkdown(context.interaction.client.user?.username ?? 'this bot', {
+      maskedLink: true,
+    });
     await createSettingsDashboard(context.interaction, {
       config: ADMIN_SETTINGS_CONFIG,
       data,
       entityId: 'global',
       entityName: 'Global Settings',
       userId,
+      descriptionNote: `Changes here stay on ${botName}. They don't copy to any other copy of the bot.`,
     });
 
     logger.info({ userId }, 'Dashboard opened');

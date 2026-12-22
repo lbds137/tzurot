@@ -24,6 +24,7 @@ import {
 import {
   buildDescriptionPreamble,
   buildOverviewMessage,
+  resolveBaseTitle,
   resolveDescriptionNote,
   DISCORD_SELECT_OPTIONS_LIMIT,
 } from './SettingsDashboardBuilder.js';
@@ -71,7 +72,7 @@ export function buildIndexEmbed(
   }
 
   return new EmbedBuilder()
-    .setTitle(`${config.titlePrefix} Settings · Index`)
+    .setTitle(`${resolveBaseTitle(config, session.botName)} · Index`)
     .setDescription(description)
     .setColor(config.color)
     .setTimestamp();

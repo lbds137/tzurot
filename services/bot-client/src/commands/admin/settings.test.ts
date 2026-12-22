@@ -115,6 +115,7 @@ describe('Admin Settings Dashboard', () => {
       deferred: true,
       replied: false,
       user: { id: 'user-456' },
+      client: { user: { username: 'TestBot' } },
     };
 
     return {
@@ -246,7 +247,7 @@ describe('Admin Settings Dashboard', () => {
       expect(editReplyCall.embeds).toHaveLength(1);
 
       const embedJson = editReplyCall.embeds[0].toJSON();
-      expect(embedJson.title).toBe('Global Settings · Index');
+      expect(embedJson.title).toBe('TestBot settings · Index');
       // Navigation only: page labels, no setting values.
       expect(embedJson.fields ?? []).toHaveLength(0);
       expect(embedJson.description).toContain('**1.** Memory');
@@ -262,7 +263,7 @@ describe('Admin Settings Dashboard', () => {
       // setting lives on a later page. The total page count is derived from
       // the cascade pages plus SYSTEM_GROUP_ORDER, so adding a system group
       // shifts it — assert the count, not a hand-maintained settings tally.
-      expect(embedJson.title).toBe('Global Settings · Memory');
+      expect(embedJson.title).toBe('TestBot settings · Memory');
       expect(embedJson.fields).toHaveLength(9);
       expect(embedJson.fields.map((f: { name: string }) => f.name)).toEqual(
         expect.arrayContaining([

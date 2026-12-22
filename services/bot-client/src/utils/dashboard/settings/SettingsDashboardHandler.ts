@@ -87,6 +87,7 @@ export async function createSettingsDashboard(
     view: resolveLandingView(config),
     page: 0,
     descriptionNote,
+    botName: interaction.client.user?.username,
     userId,
     messageId: '', // Will be set after reply
     channelId: interaction.channelId,

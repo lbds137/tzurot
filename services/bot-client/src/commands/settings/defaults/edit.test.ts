@@ -112,6 +112,7 @@ describe('User Default Settings Dashboard', () => {
       editReply: mockEditReply,
       deferred: true,
       replied: false,
+      client: { user: { username: 'TestBot' } },
     };
 
     return {
