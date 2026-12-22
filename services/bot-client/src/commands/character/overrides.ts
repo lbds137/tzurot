@@ -39,6 +39,9 @@ const logger = createLogger('character-overrides');
  */
 const ENTITY_TYPE = 'character-overrides';
 
+/** The cascade tier this dashboard writes: one user's choice for one character. */
+const OVERRIDE_TIER = 'user-personality';
+
 /** The shared D14 page grouping; a non-admin tier's Voice page is the cascade subset. */
 const CASCADE_PAGES = buildCascadePages(VOICE_CASCADE_SETTINGS);
 
@@ -46,7 +49,7 @@ const CASCADE_PAGES = buildCascadePages(VOICE_CASCADE_SETTINGS);
  * Dashboard configuration for character overrides
  */
 export const CHARACTER_OVERRIDES_CONFIG: SettingsDashboardConfig = {
-  level: 'personality',
+  level: OVERRIDE_TIER,
   entityType: ENTITY_TYPE,
   titlePrefix: 'Character Override',
   color: DISCORD_COLORS.BLURPLE,
@@ -72,7 +75,7 @@ export async function handleOverrides(
 
   await openCharacterCascadeDashboard(context, options.character(), {
     dashboardConfig: CHARACTER_OVERRIDES_CONFIG,
-    sourceTier: 'user-personality',
+    sourceTier: OVERRIDE_TIER,
     // Full user-personality cascade — any user's own override tier — scoped
     // to the invoking channel so channel-tier values show where they apply.
     resolveCascade: (uc, id, channelId) => uc.resolveCascade(id, { channelId }),
@@ -85,7 +88,7 @@ export async function handleOverrides(
 const CHARACTER_OVERRIDES_UPDATE_CONFIG: SettingUpdateConfig = {
   patchFn: (uc, id, body) => uc.updatePersonalityOverrides(id, body),
   resolveFn: (uc, id, channelId) => uc.resolveCascade(id, { channelId }),
-  sourceTier: 'user-personality',
+  sourceTier: OVERRIDE_TIER,
   logContext: '[Character Overrides]',
 };
 

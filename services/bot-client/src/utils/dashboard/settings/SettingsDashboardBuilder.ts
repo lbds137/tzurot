@@ -15,12 +15,12 @@ import {
 } from 'discord.js';
 import { Duration } from '@tzurot/common-types/utils/Duration';
 import { truncateForDescription } from '../../browse/truncation.js';
+import { describeWhoDecided } from './settingSourceText.js';
 import {
   type SettingsDashboardConfig,
   type SettingsDashboardSession,
   type SettingValue,
   type SettingDefinition,
-  type SettingSource,
   SettingType,
   buildSettingsCustomId,
   clampPage,
@@ -36,26 +36,6 @@ import {
   buildPaginationRow,
   buildResetPageRow,
 } from './settingsButtonBuilders.js';
-
-/**
- * Map cascade source to a user-friendly display name.
- */
-function friendlySourceName(source: SettingSource): string {
-  switch (source) {
-    case 'admin':
-      return 'admin';
-    case 'personality':
-      return 'character';
-    case 'channel':
-      return 'channel';
-    case 'user-default':
-      return 'your defaults';
-    case 'user-personality':
-      return 'your override';
-    case 'hardcoded':
-      return 'default';
-  }
-}
 
 /**
  * Format a slug-list value for display. `(none)` for an empty list is the
@@ -88,7 +68,8 @@ function formatListValue(value: unknown): string {
 function formatSettingValue(
   config: SettingsDashboardConfig,
   setting: SettingDefinition,
-  value: SettingValue<unknown> | undefined
+  value: SettingValue<unknown> | undefined,
+  botName: string | undefined
 ): { display: string; status: string | null } {
   if (value === undefined) {
     return { display: '—', status: null };
@@ -134,12 +115,8 @@ function formatSettingValue(
 
   if (isPlainSetting(config, setting)) {
     status = null;
-  } else if (hasLocalOverride) {
-    status = '🔵 Set here';
-  } else if (source === 'hardcoded') {
-    status = '⚪ Auto (default)';
   } else {
-    status = `⚪ Auto (from ${friendlySourceName(source)})`;
+    status = describeWhoDecided({ level: config.level, source, hasLocalOverride, botName });
   }
 
   return { display, status };
@@ -152,20 +129,36 @@ function formatSettingValue(
  */
 function resolvePageChrome(
   config: SettingsDashboardConfig,
-  page: number
+  page: number,
+  botName: string | undefined
 ): { title: string; footerText: string } {
   const currentPage = config.pages?.[page];
   if (currentPage === undefined) {
     return {
-      title: `${config.titlePrefix} Settings`,
+      title: resolveBaseTitle(config, botName),
       footerText: 'Use the menu below to edit settings',
     };
   }
   const pageCount = config.pages?.length ?? 0;
   return {
-    title: `${config.titlePrefix} Settings · ${currentPage.label}`,
+    title: `${resolveBaseTitle(config, botName)} · ${currentPage.label}`,
     footerText: `Page ${page + 1}/${pageCount} · ${currentPage.label} — use the menu below to edit settings`,
   };
+}
+
+/**
+ * Base title shared by the overview and the index (before the ` · <page>` or
+ * ` · Index` suffix). The global dashboard names the bot it belongs to when the
+ * session knows the bot's name; otherwise it keeps the config's title prefix.
+ */
+export function resolveBaseTitle(
+  config: SettingsDashboardConfig,
+  botName: string | undefined
+): string {
+  if (config.level === 'global' && botName !== undefined && botName.length > 0) {
+    return `${botName} settings`;
+  }
+  return `${config.titlePrefix} Settings`;
 }
 
 /**
@@ -226,7 +219,7 @@ export function buildOverviewEmbed(
   }
 
   const page = clampPage(config, session.page);
-  const { title, footerText } = resolvePageChrome(config, page);
+  const { title, footerText } = resolvePageChrome(config, page, session.botName);
 
   const embed = new EmbedBuilder()
     .setTitle(title)
@@ -237,7 +230,7 @@ export function buildOverviewEmbed(
   // Add each visible setting as a field (current page only for paged configs)
   for (const setting of getPageSettings(config, page)) {
     const value = session.data[setting.id];
-    const { display, status } = formatSettingValue(config, setting, value);
+    const { display, status } = formatSettingValue(config, setting, value, session.botName);
 
     embed.addFields({
       name: `${setting.emoji} ${setting.label}`,
@@ -296,7 +289,7 @@ export function buildSettingEmbed(
   setting: SettingDefinition
 ): EmbedBuilder {
   const value = session.data[setting.id];
-  const { display, status } = formatSettingValue(config, setting, value);
+  const { display, status } = formatSettingValue(config, setting, value, session.botName);
 
   const embed = new EmbedBuilder()
     .setTitle(`${setting.emoji} ${setting.label}`)
@@ -315,7 +308,7 @@ export function buildSettingEmbed(
   // cascade semantics don't apply (and for missing stale-session values)
   if (status !== null) {
     embed.addFields({
-      name: 'Status',
+      name: 'Who decided',
       value: status,
       inline: true,
     });
@@ -380,7 +373,7 @@ export function buildSettingsSelectMenu(
 
   for (const setting of visibleSettings) {
     const value = session.data[setting.id];
-    const { display } = formatSettingValue(config, setting, value);
+    const { display } = formatSettingValue(config, setting, value, session.botName);
 
     const option = new StringSelectMenuOptionBuilder()
       .setLabel(setting.label)

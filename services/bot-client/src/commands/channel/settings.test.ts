@@ -293,6 +293,7 @@ describe('Channel Settings Dashboard', () => {
           editReply: mockEditReply,
           user: { id: discordUserId },
           memberPermissions: { has: vi.fn().mockReturnValue(true) },
+          client: { user: { username: 'TestBot' } },
         };
         return {
           interaction: mockInteraction,
@@ -543,16 +544,16 @@ describe('Channel Settings Dashboard', () => {
       );
       expect(maxMsgField).toBeDefined();
       expect(maxMsgField.value).toContain('25');
-      expect(maxMsgField.value).toContain('Set here');
+      expect(maxMsgField.value).toContain('Set for this channel.');
 
-      // Fields with no channel override still show the Auto indicator — the
+      // Fields with no channel override still say who decided — the
       // channel-scoped resolve changes which tiers feed the value, not how an
       // un-overridden field renders.
       const maxImgField = embedJson.fields.find((f: { name: string }) =>
         f.name.includes('Max Images')
       );
       expect(maxImgField).toBeDefined();
-      expect(maxImgField.value).toContain('Auto');
+      expect(maxImgField.value).toContain('Built-in default.');
 
       // Info note about no personality activated — carried by the opening
       // render (the command builds a note-bearing config variant per open).

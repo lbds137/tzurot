@@ -132,10 +132,12 @@ export type SettingsData = Record<string, SettingValue<unknown>>;
  * Dashboard level determines which entity we're editing.
  * - 'global': Admin settings (bot owner)
  * - 'channel': Channel-level overrides (moderators)
- * - 'personality': Per-personality user settings
+ * - 'personality': The character's own settings, edited by its creator
  * - 'user-default': User's global defaults (any user)
+ * - 'user-personality': One user's overrides for one character
  */
-export type DashboardLevel = 'global' | 'channel' | 'personality' | 'user-default';
+export type DashboardLevel =
+  'global' | 'channel' | 'personality' | 'user-default' | 'user-personality';
 
 /**
  * Dashboard view state
@@ -192,6 +194,12 @@ export interface SettingsDashboardSession {
    * interaction; every render combines this with `config.descriptionNote`.
    */
   descriptionNote?: string;
+  /**
+   * The bot's username when the dashboard opened. Rides the session for the
+   * same reason `descriptionNote` does: re-renders read it back. Absent on
+   * sessions written before the field existed, so readers need a fallback.
+   */
+  botName?: string;
   /** User ID who owns this session */
   userId: string;
   /** Message ID of the dashboard */

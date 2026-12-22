@@ -123,6 +123,7 @@ const createMockInteraction = (overrides = {}) => ({
   deferReply: vi.fn(),
   editReply: vi.fn().mockResolvedValue({ id: 'message-123' }),
   replied: false,
+  client: { user: { username: 'TestBot' } },
   ...overrides,
 });
 
