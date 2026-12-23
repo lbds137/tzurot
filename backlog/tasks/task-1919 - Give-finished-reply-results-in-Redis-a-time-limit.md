@@ -1,0 +1,27 @@
+---
+id: TASK-1919
+title: Give finished reply results in Redis a time limit
+status: To Do
+assignee: []
+created_date: '2026-12-23T23:02:14Z'
+labels:
+  - area:redis
+  - size:S
+  - state:ready
+dependencies: []
+priority: medium
+ordinal: 1878000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Why: two Redis places keep reply text with no time limit (docs/reference/architecture/turn-stores.md, "Kept by hand"). The job-results stream is trimmed only to about 10,000 entries (services/ai-worker/src/services/RedisService.ts:105). Finished AI jobs are kept until 10 newer completed or 50 newer failed ones arrive (removeOnComplete / removeOnFail in services/api-gateway/src/queue.ts, limits in packages/common-types/src/constants/queue.ts:15-17). On a quiet instance, text the user deleted or purged can stay there for a long time. Found by TASK-1869.
+
+What: trim the stream by age as well as by length, and add an age to the job history options. First check how long a consumer or a restart may still need an entry, and keep the limit above that.
+
+Acceptance:
+- Both stores drop an entry after a stated time, also when no new results arrive, or the task says why one cannot.
+- Undelivered results are not lost sooner than today.
+- Both rows in turn-stores.md change from gap to expires.
+<!-- SECTION:DESCRIPTION:END -->

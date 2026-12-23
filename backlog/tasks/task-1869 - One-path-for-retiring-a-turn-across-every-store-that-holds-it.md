@@ -54,3 +54,21 @@ Acceptance:
 - Delete, purge, edit and reroll call the shared path, or the list says why one does not.
 - The table test goes red when a store is added with no outcome; the red run is in the PR.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Shipped: store list and table test (PR 3047), shared module and lint rule (PR 3061), reroll (PR 3062), memory commands and character deletion (PR 3063). Edits do not use the module because they rewrite a memory and do not remove it; turn-stores.md says so.
+
+What became of each gap (2026-12-23):
+- Digests stale after an edit or a reroll: shipped (PR 3056).
+- An edit found by the sync changes only the history row: TASK-1816.
+- Facts after an edit: they stay after Edit Response by owner ruling (TASK-1582, ruling 4). After a Discord edit: TASK-1816.
+- Diagnostic logs and `job_results` go by age only: stated in turn-stores.md as they are (7 days; 24 hours after delivery, 7 days if never delivered).
+- Buffers, kept BullMQ jobs, dev copy of diagnostics: read and listed in turn-stores.md. The `job-results` stream and the kept jobs have no time limit: TASK-1919.
+- `personality/delete.ts` conditional delete: shipped, it no longer depends on a count.
+- `memorySingle.ts` and pending rows: ruled out, no delete is needed (reason above).
+- Reroll abort leaving another persona's pending row: shipped (`deletePendingsOfOwner`).
+- An edited pending row gets another memory id, and exchanges with identical text share one: TASK-1920.
+- Lock order when forgetting a time window: shipped, history rows are locked first. A test pins the order; two sessions at once were not tested.
+<!-- SECTION:NOTES:END -->
