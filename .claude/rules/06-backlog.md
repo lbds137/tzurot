@@ -2,8 +2,8 @@
 
 ## Structure
 
-- **One store: `tracker/`** — a backlog.md-format store run by the pinned CLI (`pnpm tracker`), queried on demand, never loaded wholesale.
-- **Planning surfaces** (in `planning/`). HOT — `planning/now.md` (🚨 production issues, fixed before features · 🚢 next release · focus · quick wins · untriaged) and `planning/active-epic.md`, read at session start; COLD — `planning/cold/`, grep-on-demand; theme/idea content lives in `tracker/docs/` (`doc-N`), `planning/cold/queue.md` is its ordered index, and `pnpm tracker doc search|view|create` queries it; `CURRENT.md` is owned by `/tzurot-docs`.
+- **One store: `backlog/`** — a backlog.md-format store run by the pinned CLI (`pnpm tracker`), queried on demand, never loaded wholesale.
+- **Planning surfaces** (in `planning/`). HOT — `planning/now.md` (🚨 production issues, fixed before features · 🚢 next release · focus · quick wins · untriaged) and `planning/active-epic.md`, read at session start; COLD — `planning/cold/`, grep-on-demand; theme/idea content lives in `backlog/docs/` (`doc-N`), `planning/cold/queue.md` is its ordered index, and `pnpm tracker doc search|view|create` queries it; `CURRENT.md` is owned by `/tzurot-docs`.
 - This section is the canonical backlog topology.
 
 ## The tracker store (small items)
@@ -80,7 +80,7 @@ The ruled-out exit is deliberately narrow — merit-vs-cost and the owner-call b
 3. Run `pnpm ops backlog:digest` for the tracker briefing (areas · oldest · newest)
 4. When two entries share a symptom, check whether they're one seam.
 5. If Current Focus is empty, pull from ⚡ Quick Wins (in `now.md`), `planning/active-epic.md`, or the digest's oldest surface
-6. **Repo-state sweep** — the owner should never discover these mid-session: `gh pr list --author app/dependabot` (waiting dependabot PRs); `git fetch -p && git branch -r --no-merged origin/develop` (dangling remote branches — grep `tracker/` and `planning/` for the branch name for a recorded parked disposition before flagging one); any red or silently-empty workflow run on open PRs (`pnpm ops gh:runs-for-sha --sha <head> --branch <branch>` per PR; `docs/reference/tooling/pr-monitoring.md` § Outcomes); and any overdue periodic pass the session-start hook prints (`pnpm ops cadence:status` for the full ledger). Surface findings in the session-start summary.
+6. **Repo-state sweep** — the owner should never discover these mid-session: `gh pr list --author app/dependabot` (waiting dependabot PRs); `git fetch -p && git branch -r --no-merged origin/develop` (dangling remote branches — grep `backlog/` and `planning/` for the branch name for a recorded parked disposition before flagging one); any red or silently-empty workflow run on open PRs (`pnpm ops gh:runs-for-sha --sha <head> --branch <branch>` per PR; `docs/reference/tooling/pr-monitoring.md` § Outcomes); and any overdue periodic pass the session-start hook prints (`pnpm ops cadence:status` for the full ledger). Surface findings in the session-start summary.
 
 ## Out-of-Scope Items Must Be Tracked
 

@@ -1066,7 +1066,7 @@ REFBANNER
     cat >&2 <<'REFFOOTER'
 
 Fix: run the token commit as its own Bash call, after staging SPECIFIC
-files in a separate Bash call (e.g. git add tracker/tasks/task-x.md).
+files in a separate Bash call (e.g. git add backlog/tasks/task-x.md).
 Allowed in the token call: -m/--message, -F/--file, the heredoc message
 -m "$(cat <<'EOF' … EOF)", and ordinary flags (--no-verify, --amend,
 --fixup=…, -S<keyid> attached, --signoff, --allow-empty, -q).
