@@ -53,14 +53,14 @@ Keyed by Prisma model name.
 
 Keyed by name in `REDIS_KEY_PREFIXES`. None of the five paths touches these.
 
-| Store                | Holds                                              | Every path                                                   | Code                        |
-| -------------------- | -------------------------------------------------- | ------------------------------------------------------------ | --------------------------- |
-| `JOB_RESULT`         | The full job result, reply text included           | `expires` after 1 hour                                       | `RedisService.ts`           |
-| `VOICE_TRANSCRIPT`   | The transcript of a voice message                  | `expires` after 1 hour                                       | `VoiceTranscriptCache.ts`   |
-| `VISION_CANONICAL`   | The description of an attached image               | `expires` after 1 hour                                       | `VisionDescriptionCache.ts` |
-| `TTS_AUDIO`          | The spoken reply                                   | `expires` after 30 minutes                                   | `RedisService.ts`           |
-| `MULTI_TAG_ENTRY`    | The user's message, while several characters reply | `expires` after 30 minutes, or once every reply is delivered | `MultiTagPersistence.ts`    |
-| `SINGLE_JOB_CONTEXT` | The user's message, while one character replies    | `expires` after 40 minutes                                   | `SingleJobPersistence.ts`   |
+| Store                | Holds                                                                 | Every path                                                   | Code                        |
+| -------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------ | --------------------------- |
+| `JOB_RESULT`         | A voice transcript or image description, for the job that waits on it | `expires` after 1 hour                                       | `RedisService.ts`           |
+| `VOICE_TRANSCRIPT`   | The transcript of a voice message                                     | `expires` after 1 hour                                       | `VoiceTranscriptCache.ts`   |
+| `VISION_CANONICAL`   | The description of an attached image                                  | `expires` after 1 hour                                       | `VisionDescriptionCache.ts` |
+| `TTS_AUDIO`          | The spoken reply                                                      | `expires` after 30 minutes                                   | `RedisService.ts`           |
+| `MULTI_TAG_ENTRY`    | The user's message, while several characters reply                    | `expires` after 30 minutes, or once every reply is delivered | `MultiTagPersistence.ts`    |
+| `SINGLE_JOB_CONTEXT` | The user's message, while one character replies                       | `expires` after 40 minutes                                   | `SingleJobPersistence.ts`   |
 
 ## Kept by hand
 
