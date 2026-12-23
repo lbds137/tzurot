@@ -3,9 +3,10 @@ id: TASK-1447
 title: >-
   Consolidate the strict-decimal parsers (api-gateway parseFiniteNumber,
   bot-client STRICT_DECIMAL_RE)
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-17T23:52:00Z'
+updated_date: '2026-12-23T06:35:45Z'
 labels:
   - area:common-types
   - size:S
@@ -23,4 +24,6 @@ Why: services/bot-client/src/commands/preset/config.ts:137 (STRICT_DECIMAL_RE, t
 What: one helper in common-types/utils with an exponent option, colocated test, both callers switched.
 
 Acceptance: one regex source; both call sites keep their current accepted sets (exponent rejected in bot-client, accepted in api-gateway), pinned by tests.
+
+Folded into TASK-1882 (2026-12-23): same code as its sibling cards, so they ship in one PR. The work is not done yet; TASK-1882 tracks it.
 <!-- SECTION:DESCRIPTION:END -->

@@ -3,9 +3,10 @@ id: TASK-1437
 title: >-
   PR 2759 round-4 nits: structure-only slot-choices docstring and a both +
   wasSet:false clear test
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-17T15:24:00Z'
+updated_date: '2026-12-23T06:34:48Z'
 labels:
   - area:bot-client
   - size:S
@@ -24,4 +25,6 @@ Why: claude-review round 4 on PR 2759 (no blockers; nits filed past round 3).
 (2) services/bot-client/src/commands/preset/override/clear.test.ts: K1 covers slot both with deleted true, but no test covers both with wasSet false (the info branch). Add it so a regression where both stops mapping to all is caught on that branch too.
 
 Acceptance: docstring states structure only; new clear test green and reddens if both maps to text.
+
+Folded into TASK-1880 (2026-12-23): same code as its sibling cards, so they ship in one PR. The work is not done yet; TASK-1880 tracks it.
 <!-- SECTION:DESCRIPTION:END -->

@@ -1,10 +1,10 @@
 ---
 id: TASK-15
 title: 'release:finalize prerelease-sweep follow-ups (doc sync)'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-07-12 00:00'
-updated_date: '2026-09-04 19:35'
+updated_date: '2026-12-23T06:32:35Z'
 labels:
   - 'area:tooling'
   - 'size:S'
@@ -23,6 +23,8 @@ Surfaced 2026-07-12 — `release:finalize` prerelease-sweep follow-ups from #159
 **Why:** Skill/docs understating an automated step invites redundant manual work.
 
 Former half (b), per-tag failure attribution, ruled out 2026-10-12 (owner-approved Batch B): diagnosability-only in an operator command, and the failure self-heals on the next run.
+
+Folded into TASK-1875 (2026-12-23): same code as its sibling cards, so they ship in one PR. The work is not done yet; TASK-1875 tracks it.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Comments

@@ -3,9 +3,10 @@ id: TASK-1129
 title: >-
   characters:import mirrors two cross-package facts without a pin: the
   list-route caps and the UserService username guard
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-09-27 18:01'
+updated_date: '2026-12-23T06:32:20Z'
 labels:
   - 'area:tooling'
   - 'size:S'
@@ -23,4 +24,6 @@ Why: packages/tooling/src/characters/import.ts mirrors api-gateway list.ts take 
 What: add source-reading drift tests (or shared exported constants) for the two list caps, and a test or hedge for the UserService claim.
 
 Acceptance: changing a list.ts take cap, or the UserService username-upgrade condition, turns a tooling test red.
+
+Folded into TASK-1874 (2026-12-23): same code as its sibling cards, so they ship in one PR. The work is not done yet; TASK-1874 tracks it.
 <!-- SECTION:DESCRIPTION:END -->

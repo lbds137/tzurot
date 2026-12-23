@@ -50,4 +50,4 @@ There are ten model-facing renderers. `OUTPUT_CONSTRAINTS` (`HardcodedConstraint
 
 ## Members
 
-Done: TASK-1398 (phase 1), TASK-1395 (D1), TASK-1396 (D2), TASK-1379 (PR 2741). Open: TASK-1397 (D3/D4), TASK-1378, TASK-842, TASK-1401, TASK-1403, TASK-1404, TASK-1406; related TASK-1385 (log fields).
+Done: TASK-1398 (phase 1), TASK-1395 (D1), TASK-1396 (D2), TASK-1379 (PR 2741). Open: TASK-1397 (D3/D4), now an item in TASK-1891, TASK-1378, TASK-842, TASK-1401, TASK-1403, TASK-1404, TASK-1406; related TASK-1385 (log fields).

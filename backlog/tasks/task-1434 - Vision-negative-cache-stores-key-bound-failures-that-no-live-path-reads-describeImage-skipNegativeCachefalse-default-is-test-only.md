@@ -3,9 +3,10 @@ id: TASK-1434
 title: >-
   Vision negative cache stores key-bound failures that no live path reads;
   describeImage skipNegativeCache=false default is test-only
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-17T03:29:00Z'
+updated_date: '2026-12-23T06:33:00Z'
 labels:
   - area:ai-worker
   - size:S
@@ -23,4 +24,6 @@ Why: split from TASK-1374 (closed obsolete 2026-11-16). VisionProcessor.ts store
 What: either store only LONG_TTL_FAILURE_CATEGORIES (drop the dead writes) or make the full-honor read mode reachable on purpose; and remove or justify the skipNegativeCache=false default of describeImage, which only tests exercise. Update the tests that encode the unreachable mode.
 
 Acceptance: no write without a reader; describeImage has no mode only tests reach (or a comment names its intended caller); ai-worker suite green.
+
+Folded into TASK-1876 (2026-12-23): same code as its sibling cards, so they ship in one PR. The work is not done yet; TASK-1876 tracks it.
 <!-- SECTION:DESCRIPTION:END -->

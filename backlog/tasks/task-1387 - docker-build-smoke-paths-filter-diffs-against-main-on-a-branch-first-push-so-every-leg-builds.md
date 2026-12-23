@@ -3,10 +3,10 @@ id: TASK-1387
 title: >-
   docker-build-smoke paths-filter diffs against main on a branch first push, so
   every leg builds
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-10T14:23:00Z'
-updated_date: '2026-11-20T05:58:00Z'
+updated_date: '2026-12-23T06:38:09Z'
 labels:
   - area:ci
   - size:S
@@ -23,6 +23,8 @@ Why: the docker-build-smoke paths-filter step (ci.yml:726, also the voice-engine
 What: set base: develop on both filter steps (decide main-push behaviour for release merges).
 Saving: ~525 runner-s per affected run (Fable perf review 2026-11-10, item P2).
 Acceptance: a first push of a branch touching no Dockerfile or build-input config skips every docker leg.
+
+Folded into TASK-1889 (2026-12-23): same code as its sibling cards, so they ship in one PR. The work is not done yet; TASK-1889 tracks it.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Implementation Notes

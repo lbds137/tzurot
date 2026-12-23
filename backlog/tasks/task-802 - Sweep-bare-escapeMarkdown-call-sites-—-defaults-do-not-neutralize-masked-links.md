@@ -38,6 +38,9 @@ When this sweep runs, widen the enumeration to BOTH shapes: sites that escape in
 
 Acceptance: the classification is in the closing PR body, every user-authored site rendering into a parsing surface passes maskedLink, and one test pins a masked-link input rendering inert at a representative site.
 Member added from PR 2369 review: the two-arg form escapeMarkdown(x, { maskedLink: true }) is now inlined at five bot-client sites (ErrorChannelReporter escapePersonaName, confirmDestructive createHardDeleteConfig, confirmAction buildDeleteConfirmation, SettingsDashboardHandler reset confirm, history/purge not-found) with no shared helper; the sweep should extract one (e.g. escapeEntityName in a bot-client util) so a future site cannot forget the option.
+
+- [ ] TASK-1042 (folded in 2026-12-23): ArchivePromotionScheduler.buildPromotionEmbed passes promotion.slug raw into cappedInlineField.
+  Acceptance: a scheduler test with a slug carrying an underscore or asterisk shows the escaped form in the field; no other embed field changes.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Comments

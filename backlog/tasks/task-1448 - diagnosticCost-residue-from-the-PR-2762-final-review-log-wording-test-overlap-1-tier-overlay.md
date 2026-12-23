@@ -3,9 +3,10 @@ id: TASK-1448
 title: >-
   diagnosticCost residue from the PR 2762 final reviews (log wording, test
   overlap, -1 tier overlay)
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-17T23:52:00Z'
+updated_date: '2026-12-23T06:35:45Z'
 labels:
   - area:api-gateway
   - size:S
@@ -32,4 +33,6 @@ From the review of the squashed head (35c682f2c), also no blockers:
 7. Threshold-parser tests for "1e5", " 100000 " and "  " (the last logs as unparseable), pinning that the threshold path shares the price parser.
 
 Acceptance: each item fixed or ruled out with its reason.
+
+Folded into TASK-1882 (2026-12-23): same code as its sibling cards, so they ship in one PR. The work is not done yet; TASK-1882 tracks it.
 <!-- SECTION:DESCRIPTION:END -->

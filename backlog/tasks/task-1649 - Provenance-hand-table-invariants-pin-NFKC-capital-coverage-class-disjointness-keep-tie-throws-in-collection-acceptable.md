@@ -3,9 +3,10 @@ id: TASK-1649
 title: >-
   Provenance hand-table invariants: pin NFKC capital coverage, class
   disjointness, keep tie throws in-collection acceptable
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-03T23:29:54Z'
+updated_date: '2026-12-23T06:37:00Z'
 labels:
   - area:common-types
   - size:S
@@ -23,4 +24,6 @@ Why: r7 review findings 2-4 on PR 2874 (none blocking; verdict recorded no corre
 What: one test-only change in packages/common-types/src/utils/attachmentProvenance.test.ts. (a) In the uppercase-fold branch of the NFKC-sweep coverage test, count forged assertions and expect the count toBeGreaterThan(0), mirroring the lowercase branch throw. (b) New test: no codepoint in FILE_BACKED_CONFUSABLES or EYE_CONFUSABLES matches HEADER_NOISE_SOURCE, HEADER_INVISIBLE_CHARS, the colon class, or Ps/Pe — the exact check the r7 reviewer ran by hand. (c) Optional, only if touching the tie anyway: move key building inside the it and collect bad descriptors into one assertion message.
 
 Acceptance: (a) mutating a swept capital to fold to a letter heading no label reddens the count assertion; (b) temporarily inserting a whitespace or Mn codepoint into a hand table reddens the disjointness test; both restored green; full file suite green; no src changes.
+
+Folded into TASK-1886 (2026-12-23): same code as its sibling cards, so they ship in one PR. The work is not done yet; TASK-1886 tracks it.
 <!-- SECTION:DESCRIPTION:END -->

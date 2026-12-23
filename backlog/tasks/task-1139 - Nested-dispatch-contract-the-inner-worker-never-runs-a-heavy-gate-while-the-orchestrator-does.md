@@ -3,9 +3,10 @@ id: TASK-1139
 title: >-
   Nested dispatch contract: the inner worker never runs a heavy gate while the
   orchestrator does
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-09-27 22:38'
+updated_date: '2026-12-23T06:39:21Z'
 labels:
   - 'area:skills'
   - 'size:S'
@@ -23,4 +24,6 @@ Why: 2026-09-27 the TASK-1133 nested unit (Opus orchestrator + Sonnet worker in 
 What: add one contract point to .claude/skills/tzurot-orchestration/SKILL.md § Nested dispatch (the non-negotiable list): the inner worker runs at most the single fast check its edit needs (one test file) and NEVER lint, typecheck, quality or a package suite; the orchestrator runs every heavy gate, one at a time, after the worker has returned. Mirror it in the spec template's gates item.
 
 Acceptance: the contract bullet exists; the next nested dispatch prompt carries it.
+
+Folded into TASK-1893 (2026-12-23): same code as its sibling cards, so they ship in one PR. The work is not done yet; TASK-1893 tracks it.
 <!-- SECTION:DESCRIPTION:END -->

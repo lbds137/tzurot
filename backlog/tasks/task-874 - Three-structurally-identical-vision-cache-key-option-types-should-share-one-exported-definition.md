@@ -3,10 +3,10 @@ id: TASK-874
 title: >-
   Three structurally identical vision cache-key option types should share one
   exported definition
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-09-03 02:09'
-updated_date: '2026-09-04 19:38'
+updated_date: '2026-12-23T06:33:00Z'
 labels:
   - 'area:ai-worker'
   - 'size:S'
@@ -26,6 +26,8 @@ Disposition on merits, not on origin: this is a real consolidation worth doing, 
 Fix shape: export VisionCacheKeyOptions from VisionDescriptionCache.ts, import it in visionSingleFlight.ts and visionDescribeGates.ts, delete the two local interfaces. Keep the JSDoc on the surviving definition since it documents which key wins. Check for a fourth copy before starting - grep for the field triple rather than the type names, since a structural copy references no type name.
 
 Acceptance: one exported type, the two local duplicates deleted, ai-worker typecheck and test suites green.
+
+Folded into TASK-1876 (2026-12-23): same code as its sibling cards, so they ship in one PR. The work is not done yet; TASK-1876 tracks it.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Comments

@@ -1,9 +1,10 @@
 ---
 id: TASK-1640
 title: 'PR #2879 round-6 review remainder: Cloud-dispatch prose fixes'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-03T19:36:53Z'
+updated_date: '2026-12-23T06:39:36Z'
 labels:
   - area:tooling
   - size:S
@@ -29,4 +30,6 @@ Members (r6 review, verbatim intent):
 8. Nit: consider a numbered driver-lifecycle list (launch, read r<N>, classify ok / SETUP STOP / missing, PR, cleanup) replacing the two long paragraphs - member 1 gets its obvious home there.
 
 Members 1 and 2 overlap TASK-1637 (stop-path generalization, To Do) - coordinate there; the rest are standalone. Promote when: the next touch of the Cloud-dispatch section, or with TASK-1637. Related: TASK-1637, TASK-1556, TASK-1091.
+
+Folded into TASK-1894 (2026-12-23): same code as its sibling cards, so they ship in one PR. The work is not done yet; TASK-1894 tracks it.
 <!-- SECTION:DESCRIPTION:END -->
