@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3239,
-    "sites": 7430
+    "entries": 3246,
+    "sites": 7440
   },
   "entries": [
     {
@@ -8204,7 +8204,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/channelFetcher/messageTypeFilters.ts",
       "symbol": "author",
-      "count": 2
+      "count": 3
     },
     {
       "category": "client-methods",
@@ -8216,7 +8216,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/channelFetcher/messageTypeFilters.ts",
       "symbol": "id",
-      "count": 2
+      "count": 3
     },
     {
       "category": "client-methods",
@@ -11676,6 +11676,42 @@
     },
     {
       "category": "client-methods",
+      "file": "services/bot-client/src/utils/memberJoinDescription.ts",
+      "symbol": "author",
+      "count": 2
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/memberJoinDescription.ts",
+      "symbol": "displayName",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/memberJoinDescription.ts",
+      "symbol": "globalName",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/memberJoinDescription.ts",
+      "symbol": "member",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/memberJoinDescription.ts",
+      "symbol": "type",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/memberJoinDescription.ts",
+      "symbol": "username",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
       "file": "services/bot-client/src/utils/messageCharacterLookup.ts",
       "symbol": "content",
       "count": 1
@@ -14492,6 +14528,12 @@
       "category": "discord-enums",
       "file": "services/bot-client/src/utils/forwardedMessageUtils.ts",
       "symbol": "MessageReferenceType.Forward",
+      "count": 1
+    },
+    {
+      "category": "discord-enums",
+      "file": "services/bot-client/src/utils/memberJoinDescription.ts",
+      "symbol": "MessageType.UserJoin",
       "count": 1
     },
     {

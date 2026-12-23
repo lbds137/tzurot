@@ -899,8 +899,8 @@ describe('DiscordChannelFetcher', () => {
         }),
         createMockMessage({
           id: '2',
-          content: 'User joined the server',
-          type: MessageType.UserJoin,
+          content: 'Someone pinned a message',
+          type: MessageType.ChannelPinnedMessage,
         }),
         createMockMessage({
           id: '3',
@@ -2362,6 +2362,134 @@ describe('DiscordChannelFetcher', () => {
       // Same shape as the admitted other-bot case above, differing ONLY in
       // authorId === botUserId — pinning that the exclusion keys on ownership.
       expect(result.keptCount).toBe(0);
+    });
+  });
+
+  describe('member joins', () => {
+    function createJoin(overrides: Parameters<typeof createMockMessage>[0] = {}): Message {
+      return createMockMessage({
+        id: 'join-1',
+        content: '',
+        type: MessageType.UserJoin,
+        authorId: 'joiner1',
+        authorUsername: 'jason_h',
+        memberDisplayName: 'Jason',
+        createdAt: new Date('2024-01-01T12:01:00Z'),
+        ...overrides,
+      });
+    }
+
+    const spoken = (overrides: Parameters<typeof createMockMessage>[0] = {}): Message =>
+      createMockMessage({
+        id: 'msg-1',
+        content: 'hello there',
+        authorId: 'user1',
+        authorUsername: 'alice',
+        createdAt: new Date('2024-01-01T12:00:00Z'),
+        ...overrides,
+      });
+
+    it('keeps a join in time order as a user-role line', async () => {
+      const channel = createMockChannel([
+        createJoin(),
+        spoken(),
+        spoken({
+          id: 'msg-2',
+          content: 'welcome',
+          createdAt: new Date('2024-01-01T12:02:00Z'),
+        }),
+      ]);
+
+      const result = await fetcher.fetchRecentMessages(channel, { botUserId: 'bot123' });
+
+      // Newest first
+      expect(result.messages.map(m => m.content)).toEqual([
+        'welcome',
+        '[Jason joined the server]',
+        'hello there',
+      ]);
+      expect(result.messages[1].role).toBe(MessageRole.User);
+      expect(result.messages[1].personaId).toBe('discord:joiner1');
+    });
+
+    it('drops the join of a block-denied member', async () => {
+      const channel = createMockChannel([createJoin()]);
+
+      const result = await fetcher.fetchRecentMessages(channel, {
+        botUserId: 'bot123',
+        isBlockDenied: userId => userId === 'joiner1',
+      });
+
+      expect(result.messages).toEqual([]);
+    });
+
+    it('drops a join from before the context epoch', async () => {
+      const channel = createMockChannel([createJoin()]);
+
+      const result = await fetcher.fetchRecentMessages(channel, {
+        botUserId: 'bot123',
+        contextEpoch: new Date('2024-01-01T13:00:00Z'),
+      });
+
+      expect(result.messages).toEqual([]);
+    });
+
+    it("excludes our own bot's join", async () => {
+      const channel = createMockChannel([createJoin({ authorId: 'bot123', isBot: true })]);
+
+      const result = await fetcher.fetchRecentMessages(channel, { botUserId: 'bot123' });
+
+      expect(result.messages).toEqual([]);
+    });
+
+    it('creates no account and no guild info from a join alone', async () => {
+      const channel = createMockChannel([
+        createJoin({ memberRoles: [{ id: 'r1', name: 'Newcomer', position: 1 }] }),
+      ]);
+
+      const result = await fetcher.fetchRecentMessages(channel, { botUserId: 'bot123' });
+
+      expect(result.messages).toHaveLength(1);
+      expect(result.extendedContextUsers ?? []).toEqual([]);
+      expect(result.participantGuildInfo ?? {}).toEqual({});
+    });
+
+    it('lists a joiner who also spoke exactly once', async () => {
+      const channel = createMockChannel([
+        createJoin(),
+        spoken({
+          id: 'msg-3',
+          authorId: 'joiner1',
+          authorUsername: 'jason_h',
+          memberDisplayName: 'Jason',
+          createdAt: new Date('2024-01-01T12:02:00Z'),
+        }),
+      ]);
+
+      const result = await fetcher.fetchRecentMessages(channel, { botUserId: 'bot123' });
+
+      expect(result.extendedContextUsers).toEqual([
+        expect.objectContaining({ discordId: 'joiner1' }),
+      ]);
+    });
+
+    it('still collects the reactors on a join', async () => {
+      const reactions = new Map<string, MockReaction>([
+        [
+          '👋',
+          createMockReaction({ id: null, name: '👋' }, [
+            { id: 'user2', username: 'bob', displayName: 'Bob', bot: false },
+          ]),
+        ],
+      ]);
+      const channel = createMockChannel([createJoin({ reactions })]);
+
+      const result = await fetcher.fetchRecentMessages(channel, { botUserId: 'bot123' });
+
+      expect(result.messages[0].messageMetadata?.reactions?.[0].reactors[0].personaId).toBe(
+        'discord:user2'
+      );
+      expect(result.reactorUsers).toEqual([expect.objectContaining({ discordId: 'user2' })]);
     });
   });
 

@@ -120,6 +120,7 @@ export class PrismaContextDataSource implements ContextDataSource {
     if (messageIds.length === 0 || personaIds.length === 0) {
       return [];
     }
+    // No deletedAt filter: a soft-deleted row still marks its live copy as denied.
     const rows = await this.prisma.conversationHistory.findMany({
       where: { personaId: { in: personaIds }, discordMessageId: { hasSome: messageIds } },
       select: { discordMessageId: true },

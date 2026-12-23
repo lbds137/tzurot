@@ -128,6 +128,18 @@ describe('MessageContentBuilder', () => {
       expect(result.attachments).toEqual([]);
     });
 
+    it('should describe a member join, which has no text of its own', async () => {
+      const message = createMockMessage({
+        type: MessageType.UserJoin,
+        member: { displayName: 'Jason' },
+        author: { globalName: null, username: 'jason_h' },
+      });
+
+      const result = await buildMessageContent(message);
+
+      expect(result.content).toBe('[Jason joined the server]');
+    });
+
     it('should describe a sticker-only message so it is not read as empty', async () => {
       const stickers = new Collection<string, Sticker>();
       stickers.set('1', { name: 'partyblob', description: null } as unknown as Sticker);

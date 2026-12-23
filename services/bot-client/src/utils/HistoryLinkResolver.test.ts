@@ -5,8 +5,9 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { ChannelType, type Message, type Client } from 'discord.js';
+import { ChannelType, MessageType, type Message, type Client } from 'discord.js';
 import { resolveHistoryLinks } from './HistoryLinkResolver.js';
+import { buildMessageContent } from './MessageContentBuilder.js';
 
 const { mockGetConfig } = vi.hoisted(() => ({ mockGetConfig: vi.fn() }));
 
@@ -240,6 +241,41 @@ describe('HistoryLinkResolver', () => {
       expect(refs![0].authorDiscordId).toBe(USER_ID);
       expect(refs![0].attachments).toHaveLength(1);
       expect(refs![0].attachments![0].contentType).toBe('image/png');
+    });
+
+    it('renders a link to a member join as the join line', async () => {
+      // The join line lives in the real builder, so run it for this case.
+      const actual = await vi.importActual<typeof import('./MessageContentBuilder.js')>(
+        './MessageContentBuilder.js'
+      );
+      vi.mocked(buildMessageContent).mockImplementationOnce(actual.buildMessageContent);
+
+      const linkedMessage = {
+        ...createMockMessage({ id: LINKED_MSG_ID, content: '' }),
+        type: MessageType.UserJoin,
+        embeds: [],
+        stickers: new Map(),
+        poll: null,
+        reference: null,
+        messageSnapshots: new Map(),
+      } as unknown as Message;
+      const messages = [
+        createMockMessage({
+          id: 'msg-1',
+          content: `Look: https://discord.com/channels/${DEFAULT_GUILD_ID}/${DEFAULT_CHANNEL_ID}/${LINKED_MSG_ID}`,
+        }),
+      ];
+
+      const result = await resolveHistoryLinks(messages, {
+        client: createMockClient({ messages: new Map([[LINKED_MSG_ID, linkedMessage]]) }),
+        budget: 100,
+        invokerDiscordId: USER_ID,
+        sourceGuildId: DEFAULT_GUILD_ID,
+      });
+
+      expect(result.resolvedReferences.get('msg-1')?.[0].content).toBe(
+        '[TestUser joined the server]'
+      );
     });
 
     describe('denylist context filter', () => {

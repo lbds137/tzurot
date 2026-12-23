@@ -1,0 +1,21 @@
+{
+  "rawMessageContent": "say hello to the newcomer",
+  "rawAuthorDisplayName": "Contract User",
+  "rawExtendedContextMessages": [
+    {
+      "id": "400000000000000001",
+      "role": "user",
+      "content": "[Jason joined the server]",
+      "createdAt": "2026-06-01T09:00:00.000Z",
+      "personaId": "discord:555",
+      "personaName": "Jason",
+      "discordUsername": "jason_h",
+      "discordMessageId": [
+        "400000000000000001"
+      ]
+    }
+  ],
+  "rawExtendedContextUsers": [],
+  "rawReactorUsers": [],
+  "knownChannelEnvironments": {}
+}
