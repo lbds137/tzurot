@@ -9,8 +9,19 @@ import { handleAiGenerate } from './generate.js';
 import { COALESCING } from '@tzurot/common-types/constants/message';
 import { JobStatus, JOB_PREFIXES } from '@tzurot/common-types/constants/queue';
 import { AiGenerateResponseSchema } from '@tzurot/common-types/schemas/api/ai';
+import { rerollContextSchema } from '@tzurot/common-types/types/schemas/personality';
 import type { RouteDeps } from '../routeDeps.js';
 import { stubRouteResolvers } from '../../test/shared-route-test-utils.js';
+
+// Only isBotOwner is stubbed; every export of the module is listed so a new
+// export cannot pass through unnoticed.
+const mockIsBotOwner = vi.hoisted(() => vi.fn<(discordId: string) => boolean>(() => false));
+
+vi.mock('@tzurot/common-types/utils/ownerMiddleware', () => ({
+  asIsAdmin: vi.fn(),
+  isBotOwner: mockIsBotOwner,
+  requireBotOwner: vi.fn(),
+}));
 
 // Mock dependencies. The dedup cache is one stable object across calls so the
 // suite can assert on it (and on its ordering against createJobChain).
@@ -84,6 +95,7 @@ describe('POST /api/internal/ai/generate', () => {
     mockDedupCache.reserve.mockResolvedValue({ kind: 'reserved' });
     mockDedupCache.release.mockResolvedValue(undefined);
     mockCreateJobChain.mockResolvedValue('llm-req-123');
+    mockIsBotOwner.mockReturnValue(false);
 
     // Create Express app with generate router
     app = express();
@@ -278,6 +290,57 @@ describe('POST /api/internal/ai/generate', () => {
 
       expect(mockCreateJobChain).toHaveBeenCalledTimes(1);
       expect(mockDedupCache.release).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('reroll payer', () => {
+    // Parsed through the real schema so the fixture cannot drift from the wire shape.
+    const rerollFor = (payerUserId: string) =>
+      rerollContextSchema.parse({ rowId: 'row-1', attemptId: 'attempt-1', payerUserId });
+
+    it('accepts a reroll paid by the turn author', async () => {
+      const reroll = rerollFor('user-123');
+      const response = await request(app)
+        .post('/generate')
+        .send({ ...validBody, context: { ...validBody.context, reroll } });
+
+      expect(response.status).toBe(202);
+      expect(mockCreateJobChain).toHaveBeenCalledWith(
+        expect.objectContaining({ context: expect.objectContaining({ reroll }) })
+      );
+    });
+
+    it('accepts a reroll paid by the bot owner who is not the author', async () => {
+      mockIsBotOwner.mockReturnValue(true);
+      const reroll = rerollFor('owner-789');
+      const response = await request(app)
+        .post('/generate')
+        .send({ ...validBody, context: { ...validBody.context, reroll } });
+
+      expect(response.status).toBe(202);
+      expect(mockIsBotOwner).toHaveBeenCalledWith('owner-789');
+      expect(mockIsBotOwner).not.toHaveBeenCalledWith('user-123');
+    });
+
+    it('refuses a reroll paid by a third party before reserving or enqueueing', async () => {
+      const reroll = rerollFor('stranger-000');
+      const response = await request(app)
+        .post('/generate')
+        .send({ ...validBody, context: { ...validBody.context, reroll } });
+
+      expect(response.status).toBe(403);
+      expect(response.body.message).toBe(
+        'Reroll payer must be the message author or the bot owner'
+      );
+      expect(mockDedupCache.reserve).not.toHaveBeenCalled();
+      expect(mockCreateJobChain).not.toHaveBeenCalled();
+    });
+
+    it('does not consult the owner check for a request without a reroll', async () => {
+      const response = await request(app).post('/generate').send(validBody);
+
+      expect(response.status).toBe(202);
+      expect(mockIsBotOwner).not.toHaveBeenCalled();
     });
   });
 
