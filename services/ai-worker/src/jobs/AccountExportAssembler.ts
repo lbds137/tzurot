@@ -18,6 +18,7 @@ import { ADMIN_SETTINGS_SINGLETON_ID } from '@tzurot/common-types/schemas/api/ad
 import { RECENT_DAYS_DIGEST_STATUS } from '@tzurot/common-types/constants/recentDaysDigest';
 import { type PrismaClient, type Prisma } from '@tzurot/common-types/services/prisma';
 import { isEmptyPersonalityConfig } from '@tzurot/common-types/utils/personalityConfigShape';
+import { exportedRowFilters } from '@tzurot/common-types/utils/exportedRowFilters';
 
 /** Page size for cursor sweeps over the big tables (bounded-query rule). */
 const EXPORT_PAGE_SIZE = 1000;
@@ -430,9 +431,10 @@ export async function assembleAccountExport(
 
   const characters = await fetchCharacters(prisma, userId);
 
+  const filters = exportedRowFilters(personaIds);
   const conversationHistory = await sweep(cursor =>
     prisma.conversationHistory.findMany({
-      where: { personaId: { in: personaIds }, deletedAt: null },
+      where: filters.conversationHistory,
       ...pageArgs(cursor),
     })
   );
@@ -441,7 +443,7 @@ export async function assembleAccountExport(
   // never returns them, so no omit is needed for the "no embeddings" note.
   const memories = await sweep(cursor =>
     prisma.memory.findMany({
-      where: { personaId: { in: personaIds }, visibility: { not: 'deleted' } },
+      where: filters.memory,
       omit: MEMORY_EXPORT_OMIT,
       ...pageArgs(cursor),
     })
@@ -449,7 +451,7 @@ export async function assembleAccountExport(
 
   const facts = await sweep(cursor =>
     prisma.memoryFact.findMany({
-      where: { personaId: { in: personaIds }, visibility: { not: 'deleted' } },
+      where: filters.memoryFact,
       ...pageArgs(cursor),
     })
   );

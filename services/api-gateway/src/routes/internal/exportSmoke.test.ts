@@ -229,6 +229,39 @@ describe('POST /api/internal/export-smoke/start', () => {
       totals: { personas: 1, characters: 1, conversations: 3, memories: 0, facts: 0 },
     });
   });
+
+  it('counts each foldered section with the export row filters', async () => {
+    const mockPrisma = buildMockPrisma();
+    (mockPrisma.persona as { findMany: ReturnType<typeof vi.fn> }).findMany.mockResolvedValue([
+      { id: 'persona-1', name: 'Alex' },
+    ]);
+
+    const app = buildApp(mockPrisma);
+    const response = await request(app).post(START_ROUTE).send({});
+
+    expect(response.status).toBe(200);
+    expect(
+      (mockPrisma.conversationHistory as { groupBy: ReturnType<typeof vi.fn> }).groupBy
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { personaId: { in: ['persona-1'] }, deletedAt: null },
+      })
+    );
+    expect(
+      (mockPrisma.memory as { groupBy: ReturnType<typeof vi.fn> }).groupBy
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { personaId: { in: ['persona-1'] }, visibility: { not: 'deleted' } },
+      })
+    );
+    expect(
+      (mockPrisma.memoryFact as { groupBy: ReturnType<typeof vi.fn> }).groupBy
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { personaId: { in: ['persona-1'] }, visibility: { not: 'deleted' } },
+      })
+    );
+  });
 });
 
 describe('GET /api/internal/export-smoke/status', () => {

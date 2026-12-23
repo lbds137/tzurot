@@ -43,6 +43,7 @@ import {
   ACCOUNT_EXPORT_SOURCE,
   type AccountExportJobData,
 } from '@tzurot/common-types/types/account-export';
+import { exportedRowFilters } from '@tzurot/common-types/utils/exportedRowFilters';
 import { JobType, JOB_PREFIXES } from '@tzurot/common-types/constants/queue';
 import { API_ERROR_SUBCODE } from '@tzurot/common-types/constants/error';
 import { createLogger } from '@tzurot/common-types/utils/logger';
@@ -137,10 +138,11 @@ function toCountsByPersonalityId(
 
 /**
  * Per-personalityId row counts across the three foldered export sections,
- * mirroring the assembler's `where: { personaId: { in: personaIds } }`
- * scoping exactly. Three explicit calls rather than one dynamic-model
- * helper — PrismaClient's generated `groupBy` overloads are per-model, and
- * a `prisma[model].groupBy(...)` dispatch loses that typing.
+ * filtered by `exportedRowFilters` — the same where objects the assembler
+ * reads, so the counts match the rows the export holds. Three explicit calls
+ * rather than one dynamic-model helper — PrismaClient's generated `groupBy`
+ * overloads are per-model, and a `prisma[model].groupBy(...)` dispatch loses
+ * that typing.
  */
 async function fetchSentinelSectionCounts(
   prisma: PrismaClient,
@@ -158,20 +160,21 @@ async function fetchSentinelSectionCounts(
     };
   }
 
+  const filters = exportedRowFilters(personaIds);
   const [conversationGroups, memoryGroups, factGroups] = await Promise.all([
     prisma.conversationHistory.groupBy({
       by: ['personalityId'],
-      where: { personaId: { in: personaIds } },
+      where: filters.conversationHistory,
       _count: { _all: true },
     }),
     prisma.memory.groupBy({
       by: ['personalityId'],
-      where: { personaId: { in: personaIds } },
+      where: filters.memory,
       _count: { _all: true },
     }),
     prisma.memoryFact.groupBy({
       by: ['personalityId'],
-      where: { personaId: { in: personaIds } },
+      where: filters.memoryFact,
       _count: { _all: true },
     }),
   ]);
