@@ -375,7 +375,7 @@ export class ConversationalRAGService {
       }
 
       const skippedDeferredMemories =
-        options.skipMemoryStorage === true && !incognito.summon
+        options.skipMemoryStorage === true && !incognito.active
           ? await buildSkippedDeferredMemories(
               {
                 memoryRetriever: this.memoryRetriever,

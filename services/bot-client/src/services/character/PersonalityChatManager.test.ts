@@ -486,6 +486,61 @@ describe('PersonalityChatManager', () => {
       expect(passedContext?.skippedMessages).toBeUndefined();
     });
 
+    it('runs a shared reply under the merged skipped mode, and saves the trigger row under its own mode', async () => {
+      const own = { usesPast: true, leavesTrace: true, knowsYou: true };
+      mockContextBuilder.buildContext.mockResolvedValueOnce({
+        context: {
+          attachments: [],
+          referencedMessages: [],
+          conversationHistory: [],
+          turnMode: own,
+        },
+        personaId: 'persona-123',
+        messageContent: 'Survivor',
+        referencedMessages: [],
+        conversationHistory: [],
+      });
+      const personality = createMockPersonality();
+
+      const result = await manager.submitChatJob({
+        message: createMockMessage(),
+        personality,
+        content: 'Survivor',
+        skippedMessages: [
+          {
+            messageId: 'msg-skip-1',
+            authorId: 'user-2',
+            turnMode: { usesPast: false, leavesTrace: true, knowsYou: false },
+          },
+        ],
+      });
+
+      const merged = { usesPast: false, leavesTrace: true, knowsYou: true };
+      expect(mockPersistence.saveUserMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ turnMode: own })
+      );
+      expect(vi.mocked(generate)).toHaveBeenCalledWith(
+        personality,
+        expect.objectContaining({ turnMode: merged })
+      );
+      expect(result.kind).toBe('submitted');
+      if (result.kind === 'submitted') {
+        expect(result.trackingContext.turnMode).toEqual(merged);
+      }
+    });
+
+    it('leaves the job mode absent when the reply has no skipped messages and no mode', async () => {
+      await manager.submitChatJob({
+        message: createMockMessage(),
+        personality: createMockPersonality(),
+        content: 'Solo',
+        skipUserMessageSave: true,
+      });
+
+      const passedContext = vi.mocked(generate).mock.calls[0]?.[1];
+      expect(passedContext).not.toHaveProperty('turnMode');
+    });
+
     it('filters skippedTriggerMessageIds on the returned job context to same-author skipped messages only', async () => {
       const personality = createMockPersonality();
       const message = createMockMessage();

@@ -21,6 +21,7 @@ import {
   type SkippedMessage,
 } from '@tzurot/common-types/types/schemas/personality';
 import type { TurnMode } from '@tzurot/common-types/types/schemas/message';
+import { sharedReplyTurnMode } from '@tzurot/common-types/utils/storedTurnMode';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { isBotOwner } from '@tzurot/common-types/utils/ownerMiddleware';
 import { generate } from '../../utils/gatewayServiceCalls.js';
@@ -287,8 +288,22 @@ export class PersonalityChatManager {
     const nonEmptySkipped =
       skippedMessages !== undefined && skippedMessages.length > 0 ? skippedMessages : undefined;
 
+    // A shared reply runs under the strictest mode among its people. The user row
+    // above was saved with context.turnMode, so the merged mode goes only to the job
+    // and the tracking context below.
+    const jobContext =
+      nonEmptySkipped !== undefined
+        ? {
+            ...context,
+            turnMode: sharedReplyTurnMode(
+              context.turnMode,
+              nonEmptySkipped.map(skipped => skipped.turnMode)
+            ),
+          }
+        : context;
+
     const { jobId, duplicate } = await generate(personality, {
-      ...context,
+      ...jobContext,
       triggerMessageId: message.id,
       ...(nonEmptySkipped !== undefined ? { skippedMessages: nonEmptySkipped } : {}),
     });
@@ -329,7 +344,7 @@ export class PersonalityChatManager {
       personaId,
       userMessageContent: messageContent,
       isAutoResponse,
-      ...(context.turnMode !== undefined && { turnMode: context.turnMode }),
+      ...(jobContext.turnMode !== undefined && { turnMode: jobContext.turnMode }),
       // Filtered from the hold's skipped list, so it inherits the hold registry's cap.
       ...(sameAuthorSkippedIds.length > 0 && { skippedTriggerMessageIds: sameAuthorSkippedIds }),
     };

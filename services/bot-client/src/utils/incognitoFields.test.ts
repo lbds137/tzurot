@@ -71,6 +71,42 @@ describe('rowModeFields', () => {
       turnMode: { ...TURN_MODE_ALL_OFF },
     });
   });
+
+  it('fills a missing kind from a no-trace mode that knows the persona', () => {
+    expect(rowModeFields(SESSION_MODE, { incognitoModeActive: true })).toEqual({
+      incognito: true,
+      incognitoKind: 'session',
+      turnMode: SESSION_MODE,
+    });
+  });
+
+  it('fills a missing kind from a no-trace mode that drops the persona', () => {
+    expect(rowModeFields({ ...TURN_MODE_ALL_OFF }, { incognitoModeActive: true })).toEqual({
+      incognito: true,
+      incognitoKind: 'summon',
+      turnMode: { ...TURN_MODE_ALL_OFF },
+    });
+  });
+
+  it('keeps a reported kind over the one the mode implies', () => {
+    expect(
+      rowModeFields(
+        { ...TURN_MODE_ALL_OFF },
+        { incognitoModeActive: true, incognitoKind: 'session' }
+      )
+    ).toEqual({
+      incognito: true,
+      incognitoKind: 'session',
+      turnMode: { ...TURN_MODE_ALL_OFF },
+    });
+  });
+
+  it('adds no kind for an incognito result when the mode leaves a trace', () => {
+    expect(rowModeFields(NORMAL_MODE, { incognitoModeActive: true })).toEqual({
+      incognito: true,
+      turnMode: NORMAL_MODE,
+    });
+  });
 });
 
 describe('incognitoFields', () => {

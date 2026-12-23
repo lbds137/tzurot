@@ -14,7 +14,6 @@ describe('resolveIncognito', () => {
   it('is not incognito with no summon, no skip and no session', async () => {
     expect(await resolveIncognito(personal, async () => false)).toEqual({
       active: false,
-      summon: false,
       kind: undefined,
     });
   });
@@ -22,7 +21,6 @@ describe('resolveIncognito', () => {
   it('is a session when the requester session is live', async () => {
     expect(await resolveIncognito(personal, async () => true)).toEqual({
       active: true,
-      summon: false,
       kind: 'session',
     });
   });
@@ -40,7 +38,7 @@ describe('resolveIncognito', () => {
       isSessionActive
     );
 
-    expect(result).toEqual({ active: true, summon: false, kind: 'session' });
+    expect(result).toEqual({ active: true, kind: 'session' });
     expect(isSessionActive).not.toHaveBeenCalled();
   });
 
@@ -83,7 +81,7 @@ describe('resolveIncognito', () => {
       async () => false
     );
 
-    expect(result).toEqual({ active: true, summon: true, kind: 'summon' });
+    expect(result).toEqual({ active: true, kind: 'summon' });
   });
 
   it('stays incognito for a reroll carrying skipMemoryWrite even when the mode leaves a trace', async () => {
@@ -94,7 +92,7 @@ describe('resolveIncognito', () => {
       async () => false
     );
 
-    expect(result).toEqual({ active: true, summon: false, kind: 'session' });
+    expect(result).toEqual({ active: true, kind: 'session' });
   });
 
   it('is a summon, outranking a live session, without asking Redis', async () => {
@@ -102,7 +100,6 @@ describe('resolveIncognito', () => {
 
     expect(await resolveIncognito(anonymous, isSessionActive)).toEqual({
       active: true,
-      summon: true,
       kind: 'summon',
     });
     expect(isSessionActive).not.toHaveBeenCalled();

@@ -498,8 +498,9 @@ export async function runCharacterTurn(
       return;
     }
     const { userContext, displayName, extendedContextSettings } = prereqs;
-    // The turn's row mode, computed once. The job payload keeps userContext.turnMode.
-    const rowTurnMode = summonRowMode(incognito, userContext.turnMode);
+    // The turn's mode, computed once: the row's mode and the job's mode. An anonymous
+    // summon is all off in both, so the job itself says no past and no trace.
+    const turnModeForTurn = summonRowMode(incognito, userContext.turnMode);
 
     // 5. Replace the deferred "thinking..." indicator before sending messages.
     await finalizeDeferredReply(context, personality, isRandomPick);
@@ -520,7 +521,7 @@ export async function runCharacterTurn(
             personaId: userContext.personaId,
             guildId: context.guild?.id ?? null,
             incognito,
-            turnMode: rowTurnMode,
+            turnMode: turnModeForTurn,
           }
     );
 
@@ -549,7 +550,7 @@ export async function runCharacterTurn(
       commandContext: context,
       isWeighInMode,
       incognito,
-      turnMode: userContext.turnMode,
+      turnMode: turnModeForTurn,
     });
 
     // 8. Submit job + register slash context. Result arrives via
@@ -566,7 +567,7 @@ export async function runCharacterTurn(
       userMessageTime,
       userId,
       triggerMessageIds: anchorResult.triggerMessageIds,
-      turnMode: rowTurnMode,
+      turnMode: turnModeForTurn,
     });
   } catch (error) {
     logger.error({ err: error, characterSlug }, 'Error processing chat');

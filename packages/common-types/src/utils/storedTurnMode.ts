@@ -39,6 +39,38 @@ export function stricterTurnMode(a: TurnMode, b: TurnMode): TurnMode {
   };
 }
 
+/**
+ * The mode one reply runs under when it answers several people: `own` is the
+ * survivor's, `others` are the skipped people's (each undefined when unknown).
+ *
+ * - No others: `own` unchanged, undefined included.
+ * - All known: `usesPast` and `leavesTrace` stay on only when every mode has
+ *   them on; `knowsYou` is `own`'s, never merged, because it says whether the
+ *   reply knows the person it runs as.
+ * - Any mode unknown (own included): `usesPast` and `leavesTrace` are off, and
+ *   `knowsYou` is `own`'s, or true when `own` is unknown. An absent mode cannot
+ *   be shown to be permissive, and a present job mode stops the worker reading
+ *   the store.
+ */
+export function sharedReplyTurnMode(
+  own: TurnMode | undefined,
+  others: readonly (TurnMode | undefined)[]
+): TurnMode | undefined {
+  if (others.length === 0) {
+    return own;
+  }
+  const modes = [own, ...others];
+  const known = modes.filter((mode): mode is TurnMode => mode !== undefined);
+  if (own === undefined || known.length !== modes.length) {
+    return { usesPast: false, leavesTrace: false, knowsYou: own?.knowsYou ?? true };
+  }
+  return {
+    usesPast: known.every(mode => mode.usesPast),
+    leavesTrace: known.every(mode => mode.leavesTrace),
+    knowsYou: own.knowsYou,
+  };
+}
+
 /** True when the row's resolved mode leaves no trace; an unknown (null) mode is not one. */
 export function leavesNoTrace(metadata: unknown): boolean {
   return resolveStoredTurnMode(metadata)?.leavesTrace === false;
@@ -56,7 +88,8 @@ export function leavesNoTrace(metadata: unknown): boolean {
  * When both give an opinion the STRICTER one wins (`stricterTurnMode`), rather
  * than `turnMode` taking precedence: two writers patch only the old marks onto
  * rows that may already carry `turnMode` (`RETROACTIVE_INCOGNITO_PATCH`, and
- * `markTriggerUserRowsIncognito` through `incognitoMetadata`).
+ * `markTriggerUserRowsIncognito`, which skips a row whose own `turnMode` leaves
+ * a trace, through `incognitoMetadata`).
  *
  * `incognito: false` recorded only the trace question, so an old fresh-mode
  * turn is not recognisable from it.

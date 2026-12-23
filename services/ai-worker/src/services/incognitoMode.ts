@@ -21,10 +21,11 @@ import type { IncognitoKind } from '@tzurot/common-types/types/schemas/message';
 import type { ConversationContext } from './ConversationalRAGTypes.js';
 
 export interface IncognitoResolution {
-  /** Whether the memory write is skipped (either cause). */
+  /**
+   * Whether the memory write is skipped (either cause). Also gates the skipped
+   * authors' deferred memories: a turn that leaves no trace builds none of them.
+   */
   active: boolean;
-  /** Whether the cause was an anonymous summon (also gates other authors' deferred memories). */
-  summon: boolean;
   /** Absent when the turn is not incognito. */
   kind: IncognitoKind | undefined;
 }
@@ -40,5 +41,5 @@ export async function resolveIncognito(
     (context.reroll?.skipMemoryWrite === true ||
       (turnMode !== undefined ? !turnMode.leavesTrace : await isSessionActive()));
   const kindOf = summon ? 'summon' : session ? 'session' : undefined;
-  return { active: summon || session, summon, kind: kindOf };
+  return { active: summon || session, kind: kindOf };
 }
