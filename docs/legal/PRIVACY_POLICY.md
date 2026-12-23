@@ -123,7 +123,7 @@ We never sell your data.
 - **Notifications**: release announcements are sent only to accounts that have actually used the bot (a real conversation, a connected key, or an explicit `/notifications` preference — never mere presence in a channel the bot can read), default to breaking-change releases only, and are opt-out (`/notifications disable`, or pick a level).
 - **Keys**: remove a connected API key at any time (immediate hard delete).
 - **Creations**: delete your personas and characters (deletion cascades to their conversation history and memories).
-- **Export everything**: export all data associated with your account in a portable format (`/settings data export`). Rows marked deleted are not in the export. A deleted message is erased by a daily cleanup 30 days after it was deleted.
+- **Export everything**: export all data associated with your account in a portable format (`/settings data export`). Rows marked deleted are not in the export. A deleted message or rerolled reply is erased by a daily cleanup 30 days after it was deleted.
 - **Delete everything**: permanently erase all data associated with your account, with an explicit confirmation step (`/settings data delete`). Facts any character recorded about you are erased wherever they are tagged with your username, a persona name, or a preferred name; a different label, like a nickname someone else coined (say "Ali" for "Alice"), is not recognized and may persist — contact the operator to have one removed. Because the match is by name, facts tagged with a name another user also goes by may be removed along with yours. You can also contact the operator (see "Contact") to request removal of anything without a self-serve path.
 
 ## Age requirement
