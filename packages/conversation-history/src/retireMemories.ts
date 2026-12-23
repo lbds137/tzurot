@@ -119,9 +119,33 @@ export async function retireMemories(
   _settled: PendingsSettled,
   where: Prisma.MemoryWhereInput
 ): Promise<number> {
-  const { count } = await db.memory.updateMany({
+  const { count } = await db.memory.updateMany(retireArgs(where));
+  return count;
+}
+
+/**
+ * The same retire as `retireMemories`, returning the `personalityId` of each
+ * memory it changed. `where` and `data` come from one place, so the two
+ * functions cannot drift.
+ */
+export async function retireMemoriesReturning(
+  db: MemoryDb,
+  _settled: PendingsSettled,
+  where: Prisma.MemoryWhereInput
+): Promise<{ personalityId: string }[]> {
+  return db.memory.updateManyAndReturn({
+    ...retireArgs(where),
+    select: { personalityId: true },
+  });
+}
+
+/** The shared where and data of both retire functions. */
+function retireArgs(where: Prisma.MemoryWhereInput): {
+  where: Prisma.MemoryWhereInput;
+  data: { visibility: 'deleted' };
+} {
+  return {
     where: { ...where, isLocked: false },
     data: { visibility: 'deleted' },
-  });
-  return count;
+  };
 }

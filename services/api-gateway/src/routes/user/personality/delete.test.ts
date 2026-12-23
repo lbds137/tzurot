@@ -139,7 +139,6 @@ describe('DELETE /api/user/personality/:slug', () => {
         aliases: 1,
       },
     });
-    mockPrisma.pendingMemory.count.mockResolvedValue(3);
 
     const handler = getDeleteHandler();
     const { req, res } = createMockReqRes({}, { slug: 'my-char' });
@@ -202,7 +201,6 @@ describe('DELETE /api/user/personality/:slug', () => {
         aliases: 0,
       },
     });
-    mockPrisma.pendingMemory.count.mockResolvedValue(2);
 
     const handler = getDeleteHandler();
     const { req, res } = createMockReqRes({}, { slug: 'schema-test' });
@@ -229,8 +227,7 @@ describe('DELETE /api/user/personality/:slug', () => {
         aliases: 0,
       },
     });
-    // A row a separate count would not have seen: the delete's own count is what counts.
-    mockPrisma.pendingMemory.count.mockResolvedValue(0);
+    // The response reports the count the delete itself returned.
     mockPrisma.pendingMemory.deleteMany.mockResolvedValue({ count: 1 });
 
     const handler = getDeleteHandler();
@@ -266,7 +263,6 @@ describe('DELETE /api/user/personality/:slug', () => {
         aliases: 0,
       },
     });
-    mockPrisma.pendingMemory.count.mockResolvedValue(0);
 
     const handler = getDeleteHandler();
     const { req, res } = createMockReqRes({}, { slug: 'other-user-char' });
@@ -298,7 +294,6 @@ describe('DELETE /api/user/personality/:slug', () => {
       userId: MOCK_USER_ID,
       personalityId: 'personality-coowned',
     });
-    mockPrisma.pendingMemory.count.mockResolvedValue(0);
 
     const handler = getDeleteHandler();
     const { req, res } = createMockReqRes({}, { slug: 'coowned-char' });
@@ -322,7 +317,6 @@ describe('DELETE /api/user/personality/:slug', () => {
           aliases: 0,
         },
       });
-      mockPrisma.pendingMemory.count.mockResolvedValue(0);
     });
 
     it('should delete cached avatar files with valid slug', async () => {
@@ -419,7 +413,6 @@ describe('DELETE /api/user/personality/:slug', () => {
           aliases: 0,
         },
       });
-      mockPrisma.pendingMemory.count.mockResolvedValue(0);
       mockUnlink.mockResolvedValue(undefined);
     });
 

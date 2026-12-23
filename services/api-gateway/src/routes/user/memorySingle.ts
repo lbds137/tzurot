@@ -12,7 +12,11 @@ import { StatusCodes } from 'http-status-codes';
 import { MemoryUpdateSchema, SetMemoryLockSchema } from '@tzurot/common-types/schemas/api/memory';
 import { type Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
-import { propagateDeletionToFacts } from '@tzurot/conversation-history';
+import {
+  pendingsLeft,
+  propagateDeletionToFacts,
+  retireMemories,
+} from '@tzurot/conversation-history';
 import type { RouteDeps } from '../routeDeps.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { sendError, sendCustomSuccess } from '../../utils/responseHelpers.js';
@@ -391,15 +395,19 @@ export const handleDeleteMemory = (deps: RouteDeps): RequestHandler => {
       return;
     }
 
-    // Soft delete by setting visibility to 'deleted'
-    // eslint-disable-next-line @tzurot/no-direct-memory-retire -- not moved to retireMemories yet (TASK-1869)
-    await prisma.memory.update({
-      where: { id: memoryId },
-      data: {
-        visibility: 'deleted',
-        updatedAt: new Date(),
-      },
-    });
+    // Soft delete. A retry inserts under this id with ON CONFLICT DO NOTHING, so
+    // the deleted row stays deleted. This is one chunk the user picked, so the
+    // chunk group is not kept.
+    const retired = await retireMemories(
+      prisma,
+      pendingsLeft('retry inserts under this id with ON CONFLICT DO NOTHING'),
+      { id: memoryId }
+    );
+    if (retired === 0) {
+      // Locked between the check above and this write.
+      sendError(res, ErrorResponses.forbidden('Cannot delete a locked memory'));
+      return;
+    }
 
     // R8 fact layer: retire facts whose sources just died (fail-soft inside).
     await propagateDeletionToFacts(prisma);
