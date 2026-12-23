@@ -20,6 +20,8 @@ Why: `propagateDeletionToFacts` (packages/conversation-history/src/memoryDeletio
 
 What: scope the sweep to the memories the caller just changed, and keep one unscoped run where a missed retirement can still be repaired. Check tracker doc-3 and archived task 340 first: id-scoped calls were considered there.
 
+Since PR 3054 a history purge also calls it once before the first batch (`clearHistory` in ConversationRetentionService.ts), on top of one call per batch. That first call is unscoped on purpose: it lets a repeated purge retire facts an interrupted one missed (`retires on a repeat the facts of an interrupted purge` in the component test). It is the natural place for the unscoped run to stay.
+
 Acceptance:
 - The deletion paths pass the changed memory ids; a test pins them.
 - A fact missed by a failed scoped run is still retired by a later run, with a test.

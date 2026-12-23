@@ -1,11 +1,10 @@
 ---
 id: TASK-1859
 title: Forget weigh-in memories when a user purges their history
-status: In Progress
-assignee:
-  - '@tzurot-b'
+status: Done
+assignee: []
 created_date: '2026-12-22T13:48:51Z'
-updated_date: '2026-12-23T16:16:59Z'
+updated_date: '2026-12-23T17:36:13Z'
 labels:
   - area:api-gateway
   - size:S
