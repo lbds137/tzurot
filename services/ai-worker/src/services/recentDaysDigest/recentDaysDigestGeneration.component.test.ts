@@ -1,5 +1,6 @@
 /**
- * Component test for `loadWindowRows` (PGLite).
+ * Component test for `loadWindowRows` (PGLite), and one real chain from the
+ * window load through the guarded store, the recap clear and re-selection.
  *
  * Pins the real Postgres JSONB filter against `conversation_history` so both
  * user and assistant rows carrying `incognito: true` (any kind or legacy), or a
@@ -11,9 +12,15 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { createTestPGlite, loadPGliteSchema, seedUserWithPersona } from '@tzurot/test-utils';
 import { PrismaPGlite } from 'pglite-prisma-adapter';
 import { PrismaClient } from '@tzurot/common-types/services/prisma';
-import type { DigestCandidatePair } from '@tzurot/common-types/services/recentDaysDigestSelection';
+import {
+  selectDigestCandidatePairs,
+  type DigestCandidatePair,
+} from '@tzurot/common-types/services/recentDaysDigestSelection';
+import { RECENT_DAYS_DIGEST_PROMPT_VERSION } from '@tzurot/common-types/constants/recentDaysDigest';
+import { clearDigestsUsingRows } from '@tzurot/conversation-history';
 import type { PGlite } from '@electric-sql/pglite';
-import { loadWindowRows } from './recentDaysDigestGeneration.js';
+import { buildPairGenerationContext, loadWindowRows } from './recentDaysDigestGeneration.js';
+import { materializePendingRows, storeDigestSuccess } from './recentDaysDigestStore.js';
 
 let pglite: PGlite;
 let prisma: PrismaClient;
@@ -97,6 +104,83 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await prisma.$executeRaw`DELETE FROM conversation_history`;
+  await prisma.$executeRaw`DELETE FROM persona_personality_digests`;
+});
+
+describe('a source row edited while a recap is generated (PGLite)', () => {
+  it('refuses the store, and clearing the recap that used the row re-selects the pair', async () => {
+    const now = new Date();
+    await seedRow('first message', 'user', new Date(now.getTime() - 20 * 60_000), {});
+    await seedRow('second message', 'assistant', new Date(now.getTime() - 10 * 60_000), {});
+    // A row already edited once, so the first store proves editedAt round-trips.
+    await prisma.$executeRaw`
+      UPDATE conversation_history SET edited_at = ${now} WHERE content = 'first message'
+    `;
+
+    const ids = await materializePendingRows(prisma, [
+      { personaId: PERSONA_ID, personalityId: PERSONALITY_ID, digestId: null },
+    ]);
+    const digestId = ids.get(`${PERSONA_ID}:${PERSONALITY_ID}`) as string;
+
+    const readDigest = () =>
+      prisma.personaPersonalityDigest.findUniqueOrThrow({ where: { id: digestId } });
+    // Load the window, run `whileGenerating` in the model call's place, store.
+    const generate = async (
+      text: string,
+      whileGenerating: (sourceRowIds: string[]) => Promise<void> = async () => {}
+    ): Promise<number> => {
+      const { requestedAt } = await readDigest();
+      const rows = await loadWindowRows(prisma, makePair(), new Date());
+      const { windowInput } = buildPairGenerationContext(makePair(), rows);
+      await whileGenerating(windowInput.sourceRowIds);
+      return storeDigestSuccess(prisma, {
+        id: digestId,
+        seenRequestedAt: requestedAt,
+        text,
+        model: 'z-ai/glm-5.2',
+        promptVersion: RECENT_DAYS_DIGEST_PROMPT_VERSION,
+        sourceWatermark: windowInput.sourceWatermark,
+        windowStart: windowInput.windowStart,
+        sourceRowCount: windowInput.sourceRowCount,
+        sourceRowIds: windowInput.sourceRowIds,
+        sourceRowEditedAts: windowInput.sourceRowEditedAts,
+        sourceEpoch: null,
+      });
+    };
+    const selectPairs = () =>
+      selectDigestCandidatePairs(prisma, {
+        personalitySlugs: [],
+        everyone: true,
+        onIds: [],
+        offIds: [],
+        promptVersion: RECENT_DAYS_DIGEST_PROMPT_VERSION,
+        limit: 10,
+        now: new Date(),
+      });
+
+    expect(await generate('first recap')).toBe(1);
+    expect(await selectPairs()).toEqual([]);
+
+    // The second generation reads the window, then a row changes before it stores.
+    let editedId = '';
+    const refused = await generate('recap of the old wording', async sourceRowIds => {
+      editedId = sourceRowIds[1];
+      await prisma.conversationHistory.update({
+        where: { id: editedId },
+        data: { content: 'a source message, reworded', editedAt: new Date() },
+      });
+    });
+    expect(refused).toBe(0);
+    expect((await readDigest()).digestText).toBe('first recap');
+
+    await clearDigestsUsingRows(prisma, {
+      personalityId: PERSONALITY_ID,
+      rowIds: [editedId],
+    });
+
+    expect((await readDigest()).digestText).toBeNull();
+    expect((await selectPairs()).map(p => p.digestId)).toEqual([digestId]);
+  });
 });
 
 describe('loadWindowRows (PGLite)', () => {

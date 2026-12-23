@@ -151,17 +151,39 @@ export interface StoreDigestSuccessInput {
   windowStart: Date;
   sourceRowCount: number;
   sourceRowIds: string[];
+  /** Each source row's `edited_at` as read, parallel to `sourceRowIds`. */
+  sourceRowEditedAts: (Date | null)[];
   sourceEpoch: Date | null;
 }
 
-/** Write a successful generation. The `requested_at` guard resolves to 0
- *  affected rows when a purge stamped the row (or deleted it) between
- *  selection and this write; the caller reads that from the returned count. */
+/**
+ * Write a successful generation. It resolves to 0 affected rows, which the
+ * caller reads from the returned count, in two cases: the `requested_at` guard
+ * fails because a purge stamped the row (or deleted it) between selection and
+ * this write; or a source row was edited, soft-deleted or hard-deleted after it
+ * was read (the text would quote wording that is gone). A whitespace-only sync
+ * update counts as an edit here too, so it refuses that one store and the next
+ * sweep tries again. These are pinned by recentDaysDigestStore.component.test.ts.
+ *
+ * The source rows are locked `FOR SHARE` in id order, so that a concurrent edit
+ * either commits first (and the count then differs) or waits for this statement
+ * (and then clears the stored recap). The waiting half is not verified: the
+ * PGLite tests have one connection.
+ */
 export async function storeDigestSuccess(
   prisma: PrismaClient,
   input: StoreDigestSuccessInput
 ): Promise<number> {
   return prisma.$executeRaw`
+    WITH seen AS (
+      SELECT * FROM unnest(${input.sourceRowIds}::uuid[], ${input.sourceRowEditedAts}::timestamptz[])
+        AS s(id, edited_at)
+    ),
+    live AS (
+      SELECT ch.id, ch.edited_at FROM conversation_history ch
+      WHERE ch.id IN (SELECT id FROM seen) AND ch.deleted_at IS NULL
+      ORDER BY ch.id FOR SHARE OF ch
+    )
     UPDATE persona_personality_digests
     SET digest_text = ${input.text}, digest_status = 'done', digest_model = ${input.model},
         digest_prompt_version = ${input.promptVersion}, source_watermark = ${input.sourceWatermark}::timestamptz,
@@ -169,6 +191,8 @@ export async function storeDigestSuccess(
         source_row_ids = ${input.sourceRowIds}::text[], source_epoch = ${input.sourceEpoch},
         generated_at = NOW(), digest_attempts = 0, last_error = NULL, updated_at = NOW()
     WHERE id = ${input.id}::uuid AND requested_at IS NOT DISTINCT FROM ${input.seenRequestedAt}
+      AND (SELECT COUNT(*) FROM live JOIN seen USING (id)
+           WHERE live.edited_at IS NOT DISTINCT FROM seen.edited_at) = ${input.sourceRowIds.length}
   `;
 }
 

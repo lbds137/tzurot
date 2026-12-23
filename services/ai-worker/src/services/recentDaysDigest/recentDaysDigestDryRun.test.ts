@@ -46,6 +46,7 @@ function sourceRow(overrides: Record<string, unknown> = {}): Record<string, unkn
     created_at: new Date('2026-09-17T00:00:00.000Z'),
     channel_id: 'c1',
     guild_id: null,
+    edited_at: null,
     ...overrides,
   };
 }

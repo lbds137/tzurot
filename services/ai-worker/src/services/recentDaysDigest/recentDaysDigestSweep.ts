@@ -150,6 +150,7 @@ async function finishSuccess(
     windowStart: Date;
     sourceRowCount: number;
     sourceRowIds: string[];
+    sourceRowEditedAts: (Date | null)[];
   }
 ): Promise<void> {
   const {
@@ -163,6 +164,7 @@ async function finishSuccess(
     windowStart,
     sourceRowCount,
     sourceRowIds,
+    sourceRowEditedAts,
   } = args;
   const affected = await storeDigestSuccess(prisma, {
     id,
@@ -174,13 +176,14 @@ async function finishSuccess(
     windowStart,
     sourceRowCount,
     sourceRowIds,
+    sourceRowEditedAts,
     sourceEpoch: pair.epoch,
   });
   if (affected === 0) {
     stats.guardMisses += 1;
     logger.info(
       { personaId: pair.personaId, personalityId: pair.personalityId },
-      'Recent-days digest success write matched no row — a concurrent clear/delete or purge won'
+      'Recent-days digest success write matched no row — a concurrent clear/delete or purge won, or a source row changed'
     );
     return;
   }
@@ -241,6 +244,7 @@ async function processOnePair(args: ProcessOnePairArgs): Promise<void> {
     windowStart: windowInput.windowStart,
     sourceRowCount: windowInput.sourceRowCount,
     sourceRowIds: windowInput.sourceRowIds,
+    sourceRowEditedAts: windowInput.sourceRowEditedAts,
   });
 }
 

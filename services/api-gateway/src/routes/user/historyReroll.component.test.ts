@@ -125,6 +125,7 @@ describe('reroll assistant reply (component, PGLite)', () => {
     await prisma.$executeRaw`DELETE FROM pending_memories`;
     await prisma.$executeRaw`DELETE FROM memories`;
     await prisma.$executeRaw`DELETE FROM conversation_history`;
+    await prisma.$executeRaw`DELETE FROM persona_personality_digests`;
     mockIsBotOwner.mockReturnValue(false);
 
     // One user message answered by two personalities (a shared trigger).
@@ -244,6 +245,36 @@ describe('reroll assistant reply (component, PGLite)', () => {
       take: 1,
     });
     return rows.at(0)?.visibility;
+  }
+
+  /** Store a finished recap that used the old reply row (replacing any other). */
+  async function seedRecapOfOldRow(): Promise<void> {
+    const data = {
+      digestText: 'recap',
+      digestStatus: 'done',
+      requestedAt: null,
+      sourceRowIds: [REPLY_A_ROW],
+    };
+    await prisma.personaPersonalityDigest.upsert({
+      where: {
+        personaId_personalityId: { personaId: OWNER_PERSONA, personalityId: PERSONALITY_A },
+      },
+      create: {
+        id: '7c1e9b55-0000-4000-8000-00000000d101',
+        personaId: OWNER_PERSONA,
+        personalityId: PERSONALITY_A,
+        ...data,
+      },
+      update: data,
+    });
+  }
+
+  async function recapText(): Promise<string | null | undefined> {
+    const rows = await prisma.personaPersonalityDigest.findMany({
+      select: { digestText: true },
+      take: 1,
+    });
+    return rows.at(0)?.digestText;
   }
 
   async function snapshot() {
@@ -529,6 +560,16 @@ describe('reroll assistant reply (component, PGLite)', () => {
       });
       expect(fresh.createdAt.toISOString()).toBe(REPLY_A_TIME.toISOString());
       expect(fresh.tokenCount).toBeGreaterThan(0);
+    });
+
+    it('clears the recap that used the old row, with no memory to remove', async () => {
+      await prisma.$executeRaw`DELETE FROM memories`;
+      await seedRecapOfOldRow();
+
+      const { json } = await commit(commitBody());
+
+      expect(json).toHaveBeenCalledWith(expect.objectContaining({ removedMemories: 0 }));
+      expect(await recapText()).toBeNull();
     });
 
     it('gives a new id that differs from the old id and from a second attempt', async () => {
@@ -1076,6 +1117,16 @@ describe('reroll assistant reply (component, PGLite)', () => {
         removedMemories: 0,
       });
       expect(await snapshot()).toEqual(before);
+    });
+
+    it('clears the recap of the old row on a retry of a landed commit', async () => {
+      await commit(commitBody());
+      // As if the first try stopped between its commit and the recap clear.
+      await seedRecapOfOldRow();
+
+      await commit(commitBody());
+
+      expect(await recapText()).toBeNull();
     });
 
     it('F5: an abort after a landed commit removes nothing and reports committed', async () => {
