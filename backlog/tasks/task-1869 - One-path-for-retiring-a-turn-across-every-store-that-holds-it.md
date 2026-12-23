@@ -40,6 +40,7 @@ Gaps found while fixing TASK-1861 (read in the code, none reproduced):
 - A reroll abort with no usable job result deletes pending rows only for the row's own persona, but updates memories for all of the owner's personas. A pending row under another persona survives and can be stored later.
 - An edited reply rewrites a pending row's text in place. The retry then writes a memory id that differs from the one an earlier plan or job result named.
 - Memory and pending ids are hashes of the exchange text. When two exchanges, or two reroll attempts, have identical text, removing one removes the memory of the other. Reporting the existing pending id on a unique violation was considered and rejected: an abort would then delete a pending row owned by a different live exchange. The fix is an owner check, not a wider id list.
+- Forgetting a recent time window (`executeForgetWindow` in `memoryIncognito.ts`) updates memories first and history rows second. A reroll commit or abort locks the history row first and memories second. Run together on the same rows they can deadlock; Postgres then rolls one of them back with an error. Read in the code, not reproduced, and older than the TASK-1861 fix. The shared path should fix one lock order.
 
 Order: the store list comes before TASK-1800 slices B and C. TASK-1859 and TASK-1861 go through the shared path unless 1861 is needed sooner.
 
