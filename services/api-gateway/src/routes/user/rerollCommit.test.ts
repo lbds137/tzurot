@@ -217,7 +217,9 @@ describe('commitReroll', () => {
   it('rolls back with MemoryBlockedError, sweeping nothing, when a planned memory could not be removed', async () => {
     memoryUpdateMany.mockResolvedValue({ count: 0 });
 
-    await expect(commitReroll(args)).rejects.toBeInstanceOf(MemoryBlockedError);
+    const error = await commitReroll(args).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(MemoryBlockedError);
+    expect(error).toHaveProperty('reason', 'locked');
     expect(mocks.sweep).not.toHaveBeenCalled();
   });
 
@@ -289,9 +291,11 @@ describe('commitReroll', () => {
     });
 
     it('rolls back with MemoryBlockedError before the soft-delete when the replan is blocked', async () => {
-      mocks.plan.mockResolvedValue({ kind: 'blocked', reason: 'locked' });
+      mocks.plan.mockResolvedValue({ kind: 'blocked', reason: 'chunked' });
 
-      await expect(commitReroll(args)).rejects.toBeInstanceOf(MemoryBlockedError);
+      const error = await commitReroll(args).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(MemoryBlockedError);
+      expect(error).toHaveProperty('reason', 'chunked');
       expect(historyUpdateMany).not.toHaveBeenCalled();
     });
 

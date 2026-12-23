@@ -21,7 +21,7 @@ import {
   lockHistoryRow,
 } from './rerollAttempt.js';
 import { sweepAbandonedAttempts } from './rerollJobResult.js';
-import { planRerollMemoryRemoval } from './rerollMemoryPlan.js';
+import { planRerollMemoryRemoval, type RerollMemoryRemovalPlan } from './rerollMemoryPlan.js';
 
 const logger = createLogger('user-history-reroll-commit');
 
@@ -32,7 +32,11 @@ export class RowChangedError extends Error {}
  * Thrown inside the commit transaction when the old reply's memory could not be
  * removed: a planned memory was locked since planning, or the replan is blocked.
  */
-export class MemoryBlockedError extends Error {}
+export class MemoryBlockedError extends Error {
+  constructor(readonly reason: Extract<RerollMemoryRemovalPlan, { kind: 'blocked' }>['reason']) {
+    super();
+  }
+}
 
 /** Thrown inside the commit transaction when an abort already tombstoned this attempt. */
 export class AttemptAbortedError extends Error {}
@@ -99,11 +103,14 @@ async function settlePlannedPendings(
     excludePendingIds: args.attemptPendingIds,
   });
   if (replan.kind === 'blocked') {
-    throw new MemoryBlockedError();
+    throw new MemoryBlockedError(replan.reason);
   }
   if (replan.kind === 'none') {
     return [];
   }
+  // With the planned rows gone, a young pending row of an abandoned attempt that
+  // the first plan left out can be the only one left; it is deleted here, which
+  // is wanted: no other attempt can commit once this one does.
   if (replan.pendingIds.length > 0) {
     await deletePendings(replan.pendingIds);
   }
@@ -197,7 +204,7 @@ export async function commitReroll(args: CommitArgs): Promise<number> {
     // A memory locked after planning is left behind: refuse rather than
     // replace the row while it keeps the old reply.
     if (marked.count !== memoryIds.length) {
-      throw new MemoryBlockedError();
+      throw new MemoryBlockedError('locked');
     }
     return marked.count;
   }, REROLL_TRANSACTION_OPTIONS);

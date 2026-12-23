@@ -1343,7 +1343,8 @@ describe('reroll assistant reply (component, PGLite)', () => {
       const RETRIED_PENDING = '7c1e9b55-0000-4000-8000-00000000a702';
       const RETRIED_MEMORY = '7c1e9b55-0000-4000-8000-00000000a20a';
       const OLD_TEXT = '{user}: hi\n{assistant}: OLD-A';
-      type TransactionFn = (fn: unknown) => Promise<unknown>;
+      type TransactionFn = (fn: unknown, options?: unknown) => Promise<unknown>;
+      type HookClient = Pick<typeof prisma, 'memory' | 'pendingMemory'>;
 
       const seedPending = (
         text: string,
@@ -1363,9 +1364,10 @@ describe('reroll assistant reply (component, PGLite)', () => {
 
       const seedRetried = (
         content: string,
-        over: { messageIds?: string[]; channelId?: string; isLocked?: boolean } = {}
+        over: { messageIds?: string[]; channelId?: string; isLocked?: boolean } = {},
+        client: HookClient = prisma
       ) =>
-        prisma.memory.create({
+        client.memory.create({
           data: {
             id: RETRIED_MEMORY,
             personaId: OWNER_PERSONA,
@@ -1387,6 +1389,61 @@ describe('reroll assistant reply (component, PGLite)', () => {
           .spyOn(prisma, '$transaction')
           .mockImplementationOnce(((fn: unknown) =>
             write().then(() => realTransaction(fn))) as unknown as typeof prisma.$transaction);
+        try {
+          return await run();
+        } finally {
+          spy.mockRestore();
+        }
+      }
+
+      /**
+       * Runs `write` once, inside the route's transaction, just before the delete
+       * of RETRIED_PENDING: a retry that finishes after the plan and before the
+       * route's memory update. Every callback transaction `run` opens is wrapped,
+       * and `write` gets that transaction's client, because PGLite has one
+       * connection and a write through `prisma` inside a transaction deadlocks.
+       */
+      async function whilePendingIsDeleted<T>(
+        write: (tx: HookClient) => Promise<unknown>,
+        run: () => Promise<T>
+      ): Promise<T> {
+        const realTransaction = prisma.$transaction.bind(prisma) as unknown as TransactionFn;
+        let hooked = false;
+        const wrapTx = (tx: HookClient): HookClient => {
+          const bindTo = (target: object, prop: string | symbol): unknown => {
+            const value: unknown = Reflect.get(target, prop, target);
+            return typeof value === 'function' ? value.bind(target) : value;
+          };
+          const pending = new Proxy(tx.pendingMemory, {
+            get(target, prop) {
+              if (prop !== 'deleteMany') {
+                return bindTo(target, prop);
+              }
+              return async (args: Parameters<typeof tx.pendingMemory.deleteMany>[0]) => {
+                const ids = (args?.where?.id as { in?: string[] } | undefined)?.in ?? [];
+                if (!hooked && ids.includes(RETRIED_PENDING)) {
+                  hooked = true;
+                  await write(tx);
+                }
+                return target.deleteMany(args);
+              };
+            },
+          });
+          return new Proxy(tx, {
+            get(target, prop) {
+              return prop === 'pendingMemory' ? pending : bindTo(target, prop);
+            },
+          });
+        };
+        const spy = vi
+          .spyOn(prisma, '$transaction')
+          .mockImplementation(((fn: unknown, options?: unknown) =>
+            typeof fn === 'function'
+              ? realTransaction(
+                  (tx: HookClient) => (fn as (tx: HookClient) => Promise<unknown>)(wrapTx(tx)),
+                  options
+                )
+              : realTransaction(fn, options)) as unknown as typeof prisma.$transaction);
         try {
           return await run();
         } finally {
@@ -1483,25 +1540,37 @@ describe('reroll assistant reply (component, PGLite)', () => {
       });
 
       it('an abort removes the memory a finished retry wrote', async () => {
-        await seedNewMemory();
-        await seedJobResult({ memoryIds: [NEW_MEMORY], pendingIds: [RETRIED_PENDING] });
+        await seedPending(OLD_TEXT);
+        await seedJobResult({ memoryIds: [RETRIED_MEMORY], pendingIds: [RETRIED_PENDING] });
+        const retryWrites = vi.fn((tx: HookClient) => seedRetried(OLD_TEXT, {}, tx));
 
-        const { json } = await abort(abortBody({ newPendingIds: [RETRIED_PENDING] }));
+        const { json } = await whilePendingIsDeleted(retryWrites, () =>
+          abort(abortBody({ newPendingIds: [RETRIED_PENDING] }))
+        );
 
+        expect(retryWrites).toHaveBeenCalledTimes(1);
+        expect(await visibility(RETRIED_MEMORY)).toBe('deleted');
+        expect(await pendingCount()).toBe(0);
         expect(json).toHaveBeenCalledWith(expect.objectContaining({ removedMemories: 1 }));
-        expect(await visibility(NEW_MEMORY)).toBe('deleted');
       });
 
       it('a commit sweeps the memory a finished retry wrote for an abandoned attempt', async () => {
-        await seedRetried('{user}: hi\n{assistant}: ABANDONED');
+        // No trigger in the pending row's messageIds: the commit's own plan would
+        // otherwise delete it first, and the sweep's delete would never run.
+        await seedPending(OLD_TEXT, { messageIds: [] });
         await seedJobResult(
           { memoryIds: [RETRIED_MEMORY], pendingIds: [RETRIED_PENDING] },
           { jobId: 'job-old', attemptId: 'attempt-old' }
         );
+        const retryWrites = vi.fn((tx: HookClient) =>
+          seedRetried('{user}: hi\n{assistant}: ABANDONED', {}, tx)
+        );
 
-        await commit(commitBody());
+        await whilePendingIsDeleted(retryWrites, () => commit(commitBody()));
 
+        expect(retryWrites).toHaveBeenCalledTimes(1);
         expect(await visibility(RETRIED_MEMORY)).toBe('deleted');
+        expect(await pendingCount()).toBe(0);
       });
     });
 

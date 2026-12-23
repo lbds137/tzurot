@@ -310,6 +310,25 @@ describe('reroll routes', () => {
       expect(prisma.$transaction).not.toHaveBeenCalled();
     });
 
+    it("names the replan's reason in the MEMORY_BLOCKED message when the commit's replan is blocked", async () => {
+      // The route's plan leaves a pending row; the commit's replan inside the transaction is blocked.
+      mockPlan.mockResolvedValueOnce({
+        kind: 'remove',
+        memoryIds: ['old-mem'],
+        pendingIds: ['old-pend'],
+      });
+      mockPlan.mockResolvedValueOnce({ kind: 'blocked', reason: 'chunked' });
+
+      const { json } = await run(handleRerollAssistantMessage, commitBody);
+
+      expect(json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          code: 'MEMORY_BLOCKED',
+          message: "The reply's memory can no longer be replaced (chunked)",
+        })
+      );
+    });
+
     it('re-plans with the new ids excluded', async () => {
       await run(handleRerollAssistantMessage, commitBody);
 

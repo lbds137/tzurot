@@ -224,7 +224,7 @@ function sendCommitConflict(res: Response, error: unknown): boolean {
     sendConflict(
       res,
       API_ERROR_SUBCODE.MEMORY_BLOCKED,
-      "The reply's memory can no longer be replaced (locked)"
+      `The reply's memory can no longer be replaced (${error.reason})`
     );
   } else {
     return false;

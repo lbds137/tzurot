@@ -60,6 +60,14 @@ describe('plannedMemoryIds', () => {
     expect(planned).toEqual(await written(text));
   });
 
+  it('plans exactly one id for empty text, the id of the unchunked row', () => {
+    const planned = plannedMemoryIds({ personaId: PERSONA, personalityId: PERSONALITY, text: '' });
+
+    expect(planned).toEqual([
+      memoryRowId({ personaId: PERSONA, personalityId: PERSONALITY, text: '' }),
+    ]);
+  });
+
   it('equals what addMemory writes for a chunked text, in chunk order', async () => {
     const text = `{user}: ${'a long sentence about nothing in particular. '.repeat(2000)}\n{assistant}: ok`;
     expect(splitTextByTokens(text).wasChunked).toBe(true);
