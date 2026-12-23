@@ -1,7 +1,7 @@
 ---
 name: tzurot-doc-audit
 description: 'Documentation freshness audit. Invoke with /tzurot-doc-audit to review docs, rules, and skills for staleness, items in the wrong layer, missing-tool drift, and always-loaded passages that no longer earn their context cost. The shared auto-memory audit is `harness:doc-audit` § Step 2.'
-lastUpdated: '2026-11-26'
+lastUpdated: '2026-12-23'
 ---
 
 # Documentation Audit Procedure
@@ -23,7 +23,7 @@ find docs/ -name '*.md' | sort
 # Recent changes (last 30 days)?
 git log --since="30 days ago" --name-only --pretty=format: -- docs/ .claude/rules/ .claude/skills/ | sort -u | grep .
 
-# Proposals that might be stale? (project uses backlog/ — no active/ dir by design)
+# Proposals that might be stale? (project uses planning/ — no active/ dir by design)
 ls docs/proposals/backlog/
 
 # Orphan proposals (structural check — fails CI on any unlinked proposal)
@@ -48,7 +48,7 @@ Tzurot rule, skill, or doc, write that destination here; the memory's own
 deletion is proposed to the owner through `harness:doc-audit`'s gate.
 
 Stamp it when done: `pnpm ops cadence:mark memory-prune`, then commit
-`backlog/cadence-ledger.json` to develop.
+`planning/cadence-ledger.json` to develop.
 
 ### 1. docs/README.md Index
 
@@ -57,7 +57,7 @@ Stamp it when done: `pnpm ops cadence:mark memory-prune`, then commit
 - [ ] Reference subdirectory table matches actual subdirectories
 - [ ] Root-level documentation section references correct filenames
 
-> Note: this project tracks active work in `backlog/` (HOT `now.md`/`active-epic.md` + COLD `cold/`) plus the `tracker/` backlog.md store (`.claude/rules/06-backlog.md` is the canonical topology), not `docs/proposals/active/` — that directory does not exist by design. If a doc still routes work through it — or through the retired root `BACKLOG.md` manifest — that's a LIVE pointer and is stale and should be removed; prose recording the retirement itself is expected.
+> Note: this project tracks active work in `planning/` (HOT `now.md`/`active-epic.md` + COLD `cold/`) plus the `tracker/` backlog.md store (`.claude/rules/06-backlog.md` is the canonical topology), not `docs/proposals/active/` — that directory does not exist by design. If a doc still routes work through it — or through the retired root `BACKLOG.md` manifest — that's a LIVE pointer and is stale and should be removed; prose recording the retirement itself is expected.
 
 ### 2. Rules Files (`.claude/rules/`)
 
@@ -69,7 +69,7 @@ Stamp it when done: `pnpm ops cadence:mark memory-prune`, then commit
 | `03-database.md`          | Protected indexes list current? (The cache TTL table lives in `durability-tiers.md` — § Existing cache implementations.)               |
 | `04-discord.md`           | Shared utilities table lists all browse/dashboard helpers?                                                                             |
 | `05-tooling.md`           | Decision-point triggers only? The command inventory is `OPS_CLI_REFERENCE.md` (guard:ops-doc-gated) — never re-add command lists here. |
-| `06-backlog.md`           | Surfaces match the actual `backlog/` + `tracker/` layout; granularity ladder intact? Staleness rules intact?                           |
+| `06-backlog.md`           | Surfaces match the actual `planning/` + `tracker/` layout; granularity ladder intact? Staleness rules intact?                          |
 | `07-documentation.md`     | Placement table covers all `docs/reference/` subdirs? Lifecycle rules current?                                                         |
 | `08-tooling-internals.md` | Ratchet/guard rows match the CLI? Spot-check against `pnpm ops --help`.                                                                |
 | `09-interaction-style.md` | Interaction guidance still reflects current feedback (no premature-stopping, etc.)?                                                    |
@@ -161,7 +161,7 @@ owner restoring one line is cheaper than the corpus keeping ten.
   UP in the same commit, which is how a previous post-trim refresh got skipped
   entirely and the trim went unrecorded.
 - Stamp the pass: `pnpm ops cadence:mark economy-pass`, then commit
-  `backlog/cadence-ledger.json` to develop.
+  `planning/cadence-ledger.json` to develop.
 
 ### 4. Reference Docs by Subdirectory
 
@@ -182,10 +182,10 @@ owner restoring one line is cheaper than the corpus keeping ten.
 
 ### 5. Proposals Lifecycle
 
-- [ ] All `proposals/active/` items are actually being worked on (check `backlog/now.md` Current Focus)
+- [ ] All `proposals/active/` items are actually being worked on (check `planning/now.md` Current Focus)
 - [ ] No completed features still have active proposals (should be deleted)
 - [ ] Backlog proposals still relevant (not implemented, not abandoned)
-- [ ] `pnpm ops guard:proposal-links` is green (no orphan proposals — every `docs/proposals/backlog/*.md` has an inbound link from `backlog/`, `docs/`, `tracker/docs/`, or `CURRENT.md`). This is structurally enforced in CI; running it during the doc audit catches a local drift before CI does.
+- [ ] `pnpm ops guard:proposal-links` is green (no orphan proposals — every `docs/proposals/backlog/*.md` has an inbound link from `planning/`, `docs/`, `tracker/docs/`, or `CURRENT.md`). This is structurally enforced in CI; running it during the doc audit catches a local drift before CI does.
 
 ### 6. Research Notes
 
@@ -193,7 +193,7 @@ owner restoring one line is cheaper than the corpus keeping ten.
 
 - [ ] Files in `docs/research/` are TL;DR format (2-5KB, not raw transcripts)
 - [ ] No raw AI chat dumps (distill or delete)
-- [ ] Research links to actionable items in `backlog/**/*.md` or proposals
+- [ ] Research links to actionable items in `planning/**/*.md` or proposals
 - [ ] `docs/research/README.md` index lists exactly the files present (no phantom rows, no missing files, descriptions not stale)
 
 **Relevance / lifecycle check (guards against doc sprawl — format-clean ≠ still-needed).** For EACH research doc, decide **KEEP / TRIM / DELETE**. A research doc is meant to persist as the "why we chose X" rationale record, so the bar for deletion is: its unique rationale is captured nowhere it's needed. Delete/trim when:
@@ -203,7 +203,7 @@ owner restoring one line is cheaper than the corpus keeping ten.
 - [ ] **Bloated with redundant passes** — multiple dated passes where later ones restate earlier prose (as opposed to adding distinct decision layers / empirical data). → TRIM to the load-bearing findings.
 - [ ] **Still a live write-target or seeds unshipped backlog** — a backlog follow-up says "document findings here", or it holds impl detail/rationale for open themes the terse backlog rows lack. → KEEP.
 
-**How to run it**: for each file, grep the repo for its filename (find inbound references), grep `backlog/` + `docs/proposals/` for whether its subject shipped/was-absorbed/is-still-open, and check `docs/reference/` for a doc that already captures the same rationale. Verify before deleting — never orphan a rationale that isn't recorded elsewhere. Deletions are `git rm` (git history is the backstop); confirm with the maintainer if unsure.
+**How to run it**: for each file, grep the repo for its filename (find inbound references), grep `planning/` + `docs/proposals/` for whether its subject shipped/was-absorbed/is-still-open, and check `docs/reference/` for a doc that already captures the same rationale. Verify before deleting — never orphan a rationale that isn't recorded elsewhere. Deletions are `git rm` (git history is the backstop); confirm with the maintainer if unsure.
 
 ### 8. Incidents
 
@@ -243,7 +243,7 @@ Verify docs don't reference files that have been renamed or removed:
 # Check for references to deprecated root tracking files
 grep -r 'CURRENT_WORK\|ROADMAP\|BACKLOG\.md' docs/ .claude/ --include='*.md' -l
 
-# Canonical names: CURRENT.md, backlog/ + tracker/ (06-backlog.md)
+# Canonical names: CURRENT.md, planning/ + tracker/ (06-backlog.md)
 # Hits are candidates: update LIVE pointers (text still routing work through them); prose recording the retirement stays
 ```
 
@@ -269,9 +269,9 @@ These catch drift between docs and code:
 
 1. Fix issues found inline during the audit
 2. Update `lastUpdated` on any modified skill files
-3. Note any larger doc rewrites needed in `backlog/now.md` (📥 Untriaged) or the right `backlog/cold/` file
+3. Note any larger doc rewrites needed in `planning/now.md` (📥 Untriaged) or the right `planning/cold/` file
 4. Commit documentation fixes: `docs: audit and refresh documentation`
-5. Stamp the full run: `pnpm ops cadence:mark doc-audit`, then commit `backlog/cadence-ledger.json` to develop (§ 0 and § 3b stamp their own passes)
+5. Stamp the full run: `pnpm ops cadence:mark doc-audit`, then commit `planning/cadence-ledger.json` to develop (§ 0 and § 3b stamp their own passes)
 
 ## References
 

@@ -8,7 +8,7 @@
  * months while the referenced files get edited around them.
  *
  * This tool makes those references structural: given a set of files (typically
- * the staged set at commit time), it scans the tracker store (`tracker/tasks/`)
+ * the staged set at commit time), it scans the card store's live tasks
  * for tasks whose text references any of them and prints the matches
  * INFORMATIONALLY. It never fails — this is a reminder surface, not a gate, so
  * a developer who decides "not this PR" loses nothing. Wired into

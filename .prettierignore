@@ -31,9 +31,10 @@ _generated/
 # widths drift naturally and have zero review value, so exclude them.
 planning/
 
-# The Backlog.md card store (either folder name): the CLI owns these files' shape (frontmatter +
-# section markers, rewritten on every task edit) — prettier fighting it adds
-# noise to unrelated diffs and risks a shape the two tools don't agree on.
+# The Backlog.md card store (either folder name): the CLI owns these files'
+# shape (frontmatter + section markers, rewritten on every task edit) —
+# prettier fighting it adds noise to unrelated diffs and risks a shape the two
+# tools don't agree on.
 tracker/
 backlog/
 

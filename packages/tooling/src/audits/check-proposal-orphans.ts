@@ -2,8 +2,8 @@
  * Proposal Orphan Check
  *
  * Asserts every `docs/proposals/backlog/*.md` has at least one inbound link
- * from any non-proposal markdown under `backlog/**\/*.md`, `docs/**\/*.md`
- * (excluding `docs/proposals/` and `docs/local/`), `tracker/docs/**\/*.md`,
+ * from any non-proposal markdown under `planning/**\/*.md`, `docs/**\/*.md`
+ * (excluding `docs/proposals/` and `docs/local/`), the card store docs,
  * or `CURRENT.md`.
  * Search shape is defined by `SEARCH_ROOTS` and `EXCLUDED_PREFIXES` below.
  *
@@ -12,7 +12,7 @@
  * regular-CI check (NOT cron) that validates the system is being used, not
  * just maintained.
  *
- * Why: proposals that aren't linked from any backlog file rot. The
+ * Why: proposals that aren't linked from any planning file rot. The
  * discovery pass that motivated this check found half the existing
  * proposals had zero inbound links — including one that was already-shipped
  * work that should have been deleted long before.
@@ -20,6 +20,7 @@
 
 import { readdirSync, readFileSync, lstatSync } from 'node:fs';
 import { join, relative, basename } from 'node:path';
+import { CARD_DOCS_DIR, PLANNING_DIR } from '../dev/boardPaths.js';
 import { emitSummary } from './summary.js';
 
 export interface OrphanCheckResult {
@@ -70,10 +71,10 @@ const PROPOSALS_GLOB = 'docs/proposals/backlog';
 // docs/research/, docs/incidents/, or docs/README.md all count as "this
 // proposal is tracked somewhere a human will see it." `CURRENT.md` is the
 // root-level work-tracking file per CLAUDE.md; it can legitimately host a
-// proposal link. `tracker/docs` holds the
+// proposal link. The card store docs hold the
 // theme/idea docs (the themes/ideas→docs migration) — most proposals are
 // linked from their owning theme, so the doc store is a first-class root.
-export const SEARCH_ROOTS = ['backlog', 'docs', 'tracker/docs', 'CURRENT.md'] as const;
+export const SEARCH_ROOTS = [PLANNING_DIR, 'docs', CARD_DOCS_DIR, 'CURRENT.md'] as const;
 // `docs/local/` is gitignored, so a mention there does not exist in CI.
 const EXCLUDED_PREFIXES = ['docs/proposals/', 'docs/local/'];
 
@@ -100,7 +101,7 @@ function findMarkdownFiles(dir: string): string[] {
       //
       // Side effect: symlinked `.md` files are also excluded from the
       // analysis. The current project has no symlinks in `docs/` or
-      // `backlog/`, so this is a no-op in practice — but if a future
+      // `planning/`, so this is a no-op in practice — but if a future
       // contributor adds a symlink to bring a proposal under the orphan-
       // check umbrella, use a regular file copy instead.
       stat = lstatSync(full);
@@ -276,7 +277,7 @@ export async function checkProposalOrphans(
   if (totalFindings === 0) {
     console.log(`✅ All ${totalProposals} proposals have at least one inbound link.`);
     console.log(
-      `   Searched: backlog/**/*.md, docs/**/*.md (excluding docs/proposals/ and docs/local/), tracker/docs/**/*.md, CURRENT.md\n`
+      `   Searched: ${PLANNING_DIR}/**/*.md, docs/**/*.md (excluding docs/proposals/ and docs/local/), ${CARD_DOCS_DIR}/**/*.md, CURRENT.md\n`
     );
     return;
   }
@@ -302,12 +303,12 @@ kebab-case slug — e.g., \`memory.md\` → \`memory-and-context-redesign.md\`.
       console.log(`   ${orphan}`);
     }
     console.log(`
-A proposal is "orphan" when nothing under \`backlog/**/*.md\`,
+A proposal is "orphan" when nothing under \`${PLANNING_DIR}/**/*.md\`,
 \`docs/**/*.md\` (excluding \`docs/proposals/\` and \`docs/local/\`),
-\`tracker/docs/**/*.md\`, or \`CURRENT.md\` mentions its basename.
+\`${CARD_DOCS_DIR}/**/*.md\`, or \`CURRENT.md\` mentions its basename.
 
 Fix one of:
-  - Link the proposal from its owning theme/idea doc or a backlog file (most common)
+  - Link the proposal from its owning theme/idea doc or a planning file (most common)
   - Move it to docs/reference/architecture/ if it's now reference material
   - Delete it if the work shipped or the idea was abandoned
     (git history preserves the proposal text)

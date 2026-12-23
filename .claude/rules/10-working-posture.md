@@ -183,7 +183,7 @@ state what you verified and how, not just what you did.
 
 ## Ship in bounded units
 
-**The primary cut trigger is the 🚢 Next Release plan in `backlog/now.md`.**
+**The primary cut trigger is the 🚢 Next Release plan in `planning/now.md`.**
 Each release is planned at the previous cut — theme, contents, waiting-on list,
 exclusions, deploy notes, cut criterion — and the cut is proposed when its
 waiting-on list empties (drafting step: `/tzurot-git-workflow` § Release, final
@@ -195,7 +195,7 @@ or the release notes would need more than two themes, propose a cut — accumula
 dilutes the holistic release-review's second look. **Count merged PRs, not
 commits**: rebase-only merging makes those diverge badly enough to change the
 answer. **Runtime is everything except `packages/{tooling,test-utils,test-factories}`,
-`.claude/`, `docs/`, `backlog/`, `tracker/`, `.github/`, `.husky/`, and root
+`.claude/`, `docs/`, `backlog/`, `planning/`, `tracker/`, `.github/`, `.husky/`, and root
 markdown files (`CURRENT.md`, `README.md`, ...)** — stated as an
 exclusion because most workspace packages are runtime `dependencies` of a
 deployed service, so an allowlist under-counts by default and a new package

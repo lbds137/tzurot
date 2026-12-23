@@ -182,7 +182,7 @@ Tzurot is fully managed via Discord slash commands. For the complete reference (
 
 ### 📋 Planned
 
-Planned work is not maintained here — the current focus lives in [`backlog/now.md`](backlog/now.md) and future themes in [`backlog/cold/queue.md`](backlog/cold/queue.md); shipped work lands in the [GitHub Releases](https://github.com/lbds137/tzurot/releases) notes.
+Planned work is not maintained here — the current focus lives in [`planning/now.md`](planning/now.md) and future themes in [`planning/cold/queue.md`](planning/cold/queue.md); shipped work lands in the [GitHub Releases](https://github.com/lbds137/tzurot/releases) notes.
 
 ## Development
 

@@ -6,6 +6,7 @@
 
 import type { CAC } from 'cac';
 
+import { CARD_TASKS_DIR } from '../dev/boardPaths.js';
 import { parseIntFlag, rawOptionValue } from '../utils/cli-args.js';
 import { UsageError } from '../utils/errors.js';
 
@@ -103,7 +104,7 @@ export function registerDevCommands(cli: CAC): void {
   cli
     .command(
       'dev:deferred-refs [...files]',
-      'Surface tracker tasks (tracker/tasks/) referencing the given (or staged) files — informational, never fails'
+      `Surface tracker tasks (${CARD_TASKS_DIR}/) referencing the given (or staged) files — informational, never fails`
     )
     .option('--staged', 'Use the git staged file list')
     .option('--compact', 'One line per file: the task count and up to two ids; the hooks use this')

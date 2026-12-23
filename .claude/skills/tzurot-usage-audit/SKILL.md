@@ -1,7 +1,7 @@
 ---
 name: tzurot-usage-audit
 description: 'Measure weekly Claude Code plan usage — weighted token totals per model, delegation ratio, implied capacity, and a machine-local drift ledger. Invoke with /tzurot-usage-audit near the weekly reset, after an unusually heavy day, or whenever the owner asks how much of the plan has been spent.'
-lastUpdated: '2026-10-11'
+lastUpdated: '2026-12-23'
 ---
 
 # Weekly Usage Audit
@@ -148,7 +148,7 @@ pace of **≈64M weighted/day**.
 Then stamp the run in the TRACKED cadence ledger — it holds only the date,
 never usage figures, and is a different file from the machine-local ledger
 above: `pnpm ops cadence:mark usage-audit`, then commit
-`backlog/cadence-ledger.json` to develop.
+`planning/cadence-ledger.json` to develop.
 
 ## Anti-patterns
 

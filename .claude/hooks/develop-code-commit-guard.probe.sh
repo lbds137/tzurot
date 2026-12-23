@@ -347,19 +347,20 @@ run 2 "dirty .cts module"                         'git commit -m "x"'           
 run 2 "dirty yaml config"                         'git commit -m "x"'                                      'services/probe/config.yaml'
 run 2 "dirty Dockerfile"                          'git commit -m "x"'                                      'services/probe/Dockerfile'
 
-# The board-file exemption: backlog/cadence-ledger.json is committable to
+# The board-file exemption: planning/cadence-ledger.json is committable to
 # develop without a PR (00-critical.md § Direct doc commits), and the `*.json`
 # arm of the gated set used to block a tree whose ONLY change was that file.
 # The two block rows are what keep the exemption exact: the same basename under
 # a code path still blocks (the exemption is a path, not a filename), and the
 # ledger beside a real code file still blocks (the exemption removes one line
 # from the gated set, it does not waive the gate).
-run 0 "cadence ledger alone is a board file"      'git commit -m "x"'                                      'backlog/cadence-ledger.json'
+run 0 "cadence ledger alone is a board file"      'git commit -m "x"'                                      'planning/cadence-ledger.json'
+run 2 "the ledger path under backlog/ is gated"   'git commit -m "x"'                                      'backlog/cadence-ledger.json'
 run 2 "a cadence-ledger.json under a code path"   'git commit -m "x"'                                      'packages/probe/cadence-ledger.json'
-run 2 "cadence ledger beside a dirty ts"          'git commit -m "x"'                                      'backlog/cadence-ledger.json services/probe.ts'
+run 2 "cadence ledger beside a dirty ts"          'git commit -m "x"'                                      'planning/cadence-ledger.json services/probe.ts'
 # run() deletes each dirty path afterwards; the ledger is TRACKED, so restore it
 # rather than leave a deletion in the develop fixture for every later case.
-git -C "$WT" checkout -- backlog/cadence-ledger.json 2>/dev/null
+git -C "$WT" checkout -- planning/cadence-ledger.json 2>/dev/null
 
 # --- the quote scanner ------------------------------------------------------
 # An EARLIER quoted argument carrying an apostrophe used to erase the whole

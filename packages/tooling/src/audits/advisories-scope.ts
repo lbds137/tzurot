@@ -267,7 +267,7 @@ export function isFixedOnDevelopPendingRelease(
 
 const NEXT_RELEASE_HEADING_RE = /^#{2,4}\s*(?:🚢\s*)?Next Release\s*[—–-]\s*([^\s(]+)/m;
 
-/** Extract the next release label from `backlog/now.md` (e.g. `beta.261`), or `undefined`. */
+/** Extract the next release label from `planning/now.md` (e.g. `beta.261`), or `undefined`. */
 export function parsePendingReleaseFromNowMd(content: string): string | undefined {
   const match = NEXT_RELEASE_HEADING_RE.exec(content);
   const label = match?.[1]?.trim();
@@ -299,7 +299,7 @@ function parsePackageJsonVersion(raw: string | null): string | undefined {
  * Derive the pending release label for advisories fixed on `develop`:
  * prefers a bumped `origin/develop:package.json` version ahead of
  * `origin/main:package.json` (normalized with a leading `v`), falling back to
- * the `Next Release` heading in `origin/develop:backlog/now.md`.
+ * the `Next Release` heading in `now.md` on `origin/develop`.
  */
 export function derivePendingRelease(
   devPackageJson: string | null,

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { countByArea, newestTasks, oldestTasks, runBacklogDigest } from './backlogDigest.js';
 import type { TrackerTask } from './trackerTasks.js';
+import { CARD_TASKS_DIR } from './boardPaths.js';
 
 vi.mock('node:fs', () => ({
   existsSync: vi.fn(),
@@ -104,7 +105,7 @@ describe('runBacklogDigest', () => {
   function mockStore(specs: Parameters<typeof fileFor>[0][], queueMd?: string): void {
     const byName = new Map(specs.map(fileFor));
     vi.mocked(existsSync).mockImplementation(path => {
-      if (String(path).endsWith('backlog/cold/queue.md')) {
+      if (String(path).endsWith('planning/cold/queue.md')) {
         return queueMd !== undefined;
       }
       return true;
@@ -113,7 +114,7 @@ describe('runBacklogDigest', () => {
       typeof readdirSync
     >);
     vi.mocked(readFileSync).mockImplementation(path => {
-      if (String(path).endsWith('backlog/cold/queue.md')) {
+      if (String(path).endsWith('planning/cold/queue.md')) {
         return queueMd ?? '';
       }
       const name = String(path).split('/').at(-1) as string;
@@ -188,7 +189,7 @@ describe('runBacklogDigest', () => {
     await runBacklogDigest({ rootDir: '/repo' });
 
     const out = logSpy.mock.calls.flat().join('\n');
-    expect(out).toContain('tracker/tasks/ not found');
+    expect(out).toContain(`${CARD_TASKS_DIR}/ not found`);
     expect(process.exitCode).toBeUndefined();
   });
 

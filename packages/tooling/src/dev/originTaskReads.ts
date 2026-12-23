@@ -8,11 +8,15 @@
  */
 
 import { execFileSync } from 'node:child_process';
+import { CARD_STORE_DIRS_ANY_REF } from './boardPaths.js';
 import { parseTaskFile } from './trackerTasks.js';
 
 /**
- * `tracker/tasks/` as it exists on `origin/develop`, or the fact that the ref
+ * The live task files as they exist on `origin/develop`, or the fact that the ref
  * could not be resolved.
+ *
+ * Both places the store can be on a ref are listed (`CARD_STORE_DIRS_ANY_REF`);
+ * `ls-tree` with a pathspec that matches nothing prints nothing and exits 0.
  *
  * The CLI's id allocator is branch-aware when `backlog.config.yml`'s
  * branch-awareness keys hold (`backlogConfigGate.ts`): it counts task ids on
@@ -54,7 +58,14 @@ export function readOriginTaskFiles(rootDir: string): OriginTaskListing {
   try {
     const raw = execFileSync(
       'git',
-      ['ls-tree', '-r', '--name-only', 'origin/develop', '--', 'tracker/tasks/'],
+      [
+        'ls-tree',
+        '-r',
+        '--name-only',
+        'origin/develop',
+        '--',
+        ...CARD_STORE_DIRS_ANY_REF.map(dir => `${dir}/tasks/`),
+      ],
       {
         cwd: rootDir,
         encoding: 'utf-8',

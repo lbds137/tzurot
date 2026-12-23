@@ -363,7 +363,7 @@ if grep -qE '[Gg][Ii][Tt][[:space:]]+-C[[:space:]]|[Gg][Ii][Tt][[:space:]]+--git
   exit 0
 fi
 # Repo-root-relative DIR-prefixed pathspec (the always-wrong drift shape)...
-if ! grep -qE '(^|[[:space:]])(services|packages|backlog|docs|prisma|scripts|\.claude|\.github|\.husky)/' <<<"$SCAN"; then
+if ! grep -qE '(^|[[:space:]])(services|packages|tracker|backlog|planning|docs|prisma|scripts|\.claude|\.github|\.husky)/' <<<"$SCAN"; then
   # ...or a bare root-file pathspec (CURRENT.md/BACKLOG.md — files, so no
   # trailing slash; the dir alternation above can't catch these).
   grep -qE '(^|[[:space:]])(CURRENT|BACKLOG)\.md($|[[:space:]])' <<<"$SCAN" || exit 0

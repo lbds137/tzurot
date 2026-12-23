@@ -8,7 +8,10 @@
     "SYG_FORCE_PUSH_ALLOW_MODE": "lease",
     "SYG_GH_WRAPPERS": "pnpm ops",
     "SYG_LOSSY_PIPE_GH_WRAPPERS": "gh:pr-all gh:pr-comments gh:pr-conversation gh:pr-info gh:pr-reviews gh:ci-gate",
-    "SYG_TRACKING_SURFACE": "backlog-md"
+    "SYG_TRACKING_SURFACE": "backlog-md",
+    "SYG_PR_BODY_TASK_PATHS": "tracker/tasks tracker/archive/tasks backlog/tasks backlog/archive/tasks",
+    "SYG_PR_BODY_DOC_PATHS": "tracker/docs tracker/archive/docs backlog/docs backlog/archive/docs",
+    "SYG_LEDGER_PATH_RE": "(^|/)(backlog/|tracker/|planning/|CURRENT\\.md|BACKLOG\\.md|TODO\\.md|claude-memory/roles/)"
   },
   "hooks": {
     "UserPromptSubmit": [

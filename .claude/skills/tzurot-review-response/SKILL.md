@@ -1,7 +1,7 @@
 ---
 name: tzurot-review-response
 description: 'PR review-response iteration: classify each finding by EDIT SHAPE (trivial → auto-apply as a test-gated fixup commit; semantic → decided when engineering-only, ASK when it carries a product/UX, user-visible, schema, spend, data-rights, or security dimension, changes an existing test assertion, or changes an async boundary or external contract), check reviewer-vs-agent signal conflict, batch-present the four sections, step back at ~3 automated rounds (rule of thumb), and hard-cap at ~6 — hand off to a fresh context or the owner. Invoke with /tzurot-review-response the moment a claude-review or human reviewer posts findings on a PR — before applying anything.'
-lastUpdated: '2026-11-26'
+lastUpdated: '2026-12-23'
 ---
 
 # Review-Response Iteration
@@ -29,7 +29,7 @@ Procedure (the signal-conflict table, origin-language, deferral routing, do-it-n
 - **File the batch**: one PR's worth of sweeping is an idea doc (`pnpm tracker doc create 'Idea: …'`); a pass that needs its own phased rollout is a theme doc plus a `cold/queue.md` bullet. Per `06-backlog.md`'s granularity ladder, those were never follow-up rows.
 - **Grep for the batch before creating it**: `pnpm tracker doc search <term>` and `pnpm tracker task list --search <term> --plain`, by the pass's name AND the module it sweeps; if a theme-doc phase or idea doc already owns it, add the finding as a member and say which entry you joined.
 - **Origin-language**: "pre-existing" may never be the operative reason in any disposition (`00-critical.md` § Always Leave Code Better Than You Found It). Structural backstop: `pr-merge-review-check.sh` scans the injected review for origin vocabulary and demands per-finding merits dispositions before the merge retry.
-- **Process-work PR residue**: `06-backlog.md` § The process-residue default puts the residue of hook, skill, rule, tooling, and CI PRs (substance under `.claude/`, `.husky/`, `packages/tooling/`, `.github/`, tracker/backlog/docs bookkeeping riding along, no runtime or test-infra file touched) into the PR body's `## Residue` section: fixed here, declined with the technical reason, filed only when it earns `medium` or above, or carried when the item also sits on one of the durable surfaces `06-backlog.md` names (the next process-work PR picks up the carried items it can take — each disposed fixed, declined or filed — and files what it does not take; carried is not available twice, that section owns the pickup). It lands under Backlog candidates tagged `[residue]`; the fails-closed owner-call boundary from `06-backlog.md` § Ruling an item out applies unchanged, and "if declining feels wrong, file it" is the `medium` signal.
+- **Process-work PR residue**: `06-backlog.md` § The process-residue default puts the residue of hook, skill, rule, tooling, and CI PRs (substance under `.claude/`, `.husky/`, `packages/tooling/`, `.github/`, tracker/planning/docs bookkeeping riding along, no runtime or test-infra file touched) into the PR body's `## Residue` section: fixed here, declined with the technical reason, filed only when it earns `medium` or above, or carried when the item also sits on one of the durable surfaces `06-backlog.md` names (the next process-work PR picks up the carried items it can take — each disposed fixed, declined or filed — and files what it does not take; carried is not available twice, that section owns the pickup). It lands under Backlog candidates tagged `[residue]`; the fails-closed owner-call boundary from `06-backlog.md` § Ruling an item out applies unchanged, and "if declining feels wrong, file it" is the `medium` signal.
 
 ### 3. Apply with test-suite gating
 
@@ -96,7 +96,7 @@ Format (the four sections, tags, "never present a raw unified diff", a correctio
 
 ### 5. Step back at ~3 automated rounds
 
-Procedure (rule of thumb, round-4 status menu, reset on user intervention): `seyag:review-response § 5. Step back at ~3 automated rounds`. Tzurot binding: "merge as-is" files the remaining items in the appropriate `backlog/**/*.md` file or as tracker tasks.
+Procedure (rule of thumb, round-4 status menu, reset on user intervention): `seyag:review-response § 5. Step back at ~3 automated rounds`. Tzurot binding: "merge as-is" files the remaining items in the appropriate `planning/**/*.md` file or as tracker tasks.
 
 ### 5a. Hard cap at ~6 rounds: hand off, don't keep iterating
 
@@ -107,12 +107,12 @@ Procedure: `seyag:review-response § 5a. Hard cap at ~6 rounds: hand off, don't 
 Lists and extension procedure: `seyag:review-response § Edit-shape whitelist`. Tzurot bindings:
 
 - **Test-only addition**: touching `knownGaps`/baseline files is excluded (`00-critical.md` § Test Coverage Baseline forbids widening those).
-- **Documentation-only addition** covers `backlog/**/*.md`, release notes, `CHANGELOG.md`, `README.md`, and anything under `docs/`; it still excludes `.claude/rules/*.md` and `.claude/skills/*/SKILL.md`.
-- A `backlog/**/*.md` addition to a file the PR hasn't touched is still a trivial-shape edit.
+- **Documentation-only addition** covers `planning/**/*.md`, release notes, `CHANGELOG.md`, `README.md`, and anything under `docs/`; it still excludes `.claude/rules/*.md` and `.claude/skills/*/SKILL.md`.
+- A `planning/**/*.md` addition to a file the PR hasn't touched is still a trivial-shape edit.
 
 ## Relationship to the rules
 
 - **`00-critical.md`** § "Merge Approval" governs the merge gate (standing authorization for feature/fix PRs once truly ready; the release PR always needs explicit approval). This procedure governs iteration _before_ that gate; nothing here loosens it.
 - **harness `core.md`** § Safety ("Never modify a test, lint rule or guard just to get past it") remains in force. The test-suite gate in rule 3 fails closed.
 - **`docs/reference/tooling/pr-monitoring.md`** § When the monitor fires — the four steps (step 4) delegates to this skill (the arming rules stay in `05-tooling.md` § PR Monitoring).
-- **`06-backlog.md`** out-of-scope tracking still applies: follow-ups are filed as tracker tasks (or the appropriate `backlog/**/*.md` file) per rule 4's "Backlog candidates" section, except low-priority process-work residue, which `06-backlog.md` § The process-residue default keeps in the PR body.
+- **`06-backlog.md`** out-of-scope tracking still applies: follow-ups are filed as tracker tasks (or the appropriate `planning/**/*.md` file) per rule 4's "Backlog candidates" section, except low-priority process-work residue, which `06-backlog.md` § The process-residue default keeps in the PR body.

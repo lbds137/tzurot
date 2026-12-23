@@ -1,7 +1,7 @@
 ---
 name: tzurot-testing
 description: 'Testing procedures. Invoke with /tzurot-testing for test execution, coverage audits, and debugging test failures.'
-lastUpdated: '2026-12-20'
+lastUpdated: '2026-12-23'
 ---
 
 # Testing Procedures
@@ -17,7 +17,7 @@ lastUpdated: '2026-12-20'
 pnpm test
 
 # Run specific service
-pnpm --filter @tzurot/ai-worker test
+pnpm --filter @tzurot/ai-worker test --run
 
 # Run specific file (or with flags) — verified on both `test` script shapes
 # (probe below); never `test -- <args>`: pnpm forwards the literal `--` and

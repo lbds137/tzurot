@@ -13,7 +13,7 @@
 #   - a surviving CODE mention is not prose (that is the compiler's surface);
 #   - a moved name (removed here, re-added on a + line of the same staged
 #     diff) stays silent (cancelled by the -/+ subtraction);
-#   - a .md mention fires; docs/incidents/*.md, tracker/, backlog/,
+#   - a .md mention fires; docs/incidents/*.md, tracker/, backlog/, planning/,
 #     .claude/, and CHANGELOG* stay silent (the path exclusions);
 #   - a removal of more than 40 names SURVIVING the filters prints the
 #     too-large summary instead of a flood; an empty index stays silent;
@@ -272,6 +272,13 @@ printf 'backlogFn notes live in the backlog.\n' >"$REPO/backlog/idea.md"
 commit_all
 empty_and_stage src/inc3.ts
 check 0 silent "mention under backlog/ stays silent"
+
+printf 'export function planningFn(x: number): number {\n  return x;\n}\n' >"$REPO/src/inc7.ts"
+mkdir -p "$REPO/planning"
+printf 'planningFn notes live in the planning files.\n' >"$REPO/planning/now.md"
+commit_all
+empty_and_stage src/inc7.ts
+check 0 silent "mention under planning/ stays silent"
 
 printf 'export function claudeFn(x: number): number {\n  return x;\n}\n' >"$REPO/src/inc4.ts"
 mkdir -p "$REPO/.claude/hooks"

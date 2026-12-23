@@ -1,7 +1,7 @@
 ---
 name: tzurot-design-boulder
 description: 'The design-boulder process: grounded, council-reviewed architecture design sessions producing an ACCEPTED artifact. Invoke with /tzurot-design-boulder when starting a design session for a feature or subsystem too large to plan inline.'
-lastUpdated: '2026-08-13'
+lastUpdated: '2026-12-23'
 ---
 
 # Design Boulder Procedures
@@ -97,7 +97,7 @@ All in one commit (docs-only → direct develop commit is sanctioned):
 - **Absorption map**: superseded proposals get a superseded-by note (keep the
   still-useful tables); themes whose items the artifact discharges get an
   annotation (strike what's absorbed, keep what remains); follow-ups rows
-  promoted into the design get updated; `backlog/now.md` + `CURRENT.md`
+  promoted into the design get updated; `planning/now.md` + `CURRENT.md`
   updated. `pnpm ops guard:proposal-links` + `pnpm backlog:lint` must pass.
 - Declined ideas get NO tombstone — the decline rationale lives in the
   artifact's council record.

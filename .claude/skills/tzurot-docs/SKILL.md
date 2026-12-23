@@ -1,7 +1,7 @@
 ---
 name: tzurot-docs
 description: 'Session workflow procedures. Invoke with /tzurot-docs for session start/end, CURRENT.md and backlog management.'
-lastUpdated: '2026-12-22'
+lastUpdated: '2026-12-23'
 ---
 
 # Documentation & Session Workflow
@@ -19,24 +19,24 @@ This section previously carried its own shorter copy, which fell three steps beh
 1. Update `CURRENT.md` with progress
 2. **Enforce the CURRENT.md cap**: current-state sections + the last **2** session retrospectives only — delete older "Last Session" sections (git preserves them). CURRENT.md is the first file read every session; it once grew to 662 lines (5× the whole hot backlog) before this cap existed.
 3. If task incomplete, note blockers in Scratchpad
-4. **Board bookkeeping**: mark shipped tracker tasks Done; remove shipped items from `backlog/now.md` (and any `cold/` file that tracked them). Capture new items per the filing decision-tree (`.claude/rules/06-backlog.md` § Triage Rules); `now.md` › 📥 Untriaged only for mid-session parking. Keep the caps: Current Focus ≤ 3, Quick Wins ≤ 5, Untriaged ≤ 10.
+4. **Board bookkeeping**: mark shipped tracker tasks Done; remove shipped items from `planning/now.md` (and any `cold/` file that tracked them). Capture new items per the filing decision-tree (`.claude/rules/06-backlog.md` § Triage Rules); `now.md` › 📥 Untriaged only for mid-session parking. Keep the caps: Current Focus ≤ 3, Quick Wins ≤ 5, Untriaged ≤ 10.
 5. **Run both BACKLOG gates**:
    - **Additions gate**: a session is NOT done until every promised backlog addition is written to its promised destination — re-read the plan's "Backlog Additions Required" section and verify each item exists (`pnpm tracker task list --search <term> --plain` for tasks; the file for markdown entries). Write any missing ones first.
-   - **Removals gate**: a session is ALSO not done until every item that shipped during the session is closed out. List the PRs merged during the session; for each, search the tracker (`--search` by title/topic), `pnpm tracker doc search`, AND grep `backlog/` (recursive — includes `cold/`) against the session's PR titles and scope terms — mark any matching entry Done / **remove it** (this gate most often gets skipped, producing backlog rot; removal is for _shipped_ or _genuinely obsolete_ items only — never time-based pruning). **When a merged PR completes a PHASE (or the last slice) of a theme doc, grep the doc id — `grep -rn 'doc-N' backlog/ tracker/docs/` — and rewrite every hit's status words** (a PR-title grep never matches a roadmap line that names the epic by id, so a shipped phase stays marked queued until someone re-reads the board against git). For any entry annotated "PROMOTED to Current Focus" or similar, re-verify the fix actually shipped; if yes, remove. Remove any entry whose fix-shape points to code that no longer needs fixing (grep the file to confirm) — the "genuinely obsolete" path, not time-based pruning. **Did every rule-out decided this session actually get committed?** Name each item ruled out this session and confirm its commit exists — a decision that stayed in chat removed nothing.
+   - **Removals gate**: a session is ALSO not done until every item that shipped during the session is closed out. List the PRs merged during the session; for each, search the tracker (`--search` by title/topic), `pnpm tracker doc search`, AND grep `planning/` (recursive — includes `cold/`) against the session's PR titles and scope terms — mark any matching entry Done / **remove it** (this gate most often gets skipped, producing backlog rot; removal is for _shipped_ or _genuinely obsolete_ items only — never time-based pruning). **When a merged PR completes a PHASE (or the last slice) of a theme doc, grep the doc id — `grep -rn 'doc-N' planning/ tracker/docs/` — and rewrite every hit's status words** (a PR-title grep never matches a roadmap line that names the epic by id, so a shipped phase stays marked queued until someone re-reads the board against git). For any entry annotated "PROMOTED to Current Focus" or similar, re-verify the fix actually shipped; if yes, remove. Remove any entry whose fix-shape points to code that no longer needs fixing (grep the file to confirm) — the "genuinely obsolete" path, not time-based pruning. **Did every rule-out decided this session actually get committed?** Name each item ruled out this session and confirm its commit exists — a decision that stayed in chat removed nothing.
    - **Strike through sub-items at absorption, not at PR close.** When a PR resolves ONE sub-item of an umbrella entry (multi-item audit, grouped follow-ups), strike it through in the same working session.
 6. **Structural sweep**: name any failure that occurred twice-or-more this session and its disposition — rule / skill / hook / explicitly none-needed with the reason. "Nothing recurred" must be stated, not implied. The gap this closes is self-_initiation_: once the owner asks "do we need a rule/hook?" the response is reliably fast, so the miss is noticing at the moment of the second occurrence, not building. (`/tzurot-session-mining` is the periodic backstop; this is the per-session one.)
 7. Commit with `wip:` prefix if session ended with incomplete work
 
 ## Work Tracking Files
 
-| File                     | Purpose                                           | Update When                             |
-| ------------------------ | ------------------------------------------------- | --------------------------------------- |
-| `CURRENT.md`             | Active session — what's happening NOW             | Start/end session, task done            |
-| `backlog/now.md`         | HOT: prod issues / focus / quick-wins / untriaged | New ideas, triage, completion           |
-| `backlog/active-epic.md` | HOT: current epic roadmap + phase                 | Phase progress                          |
-| `backlog/cold/*`         | COLD: theme queue + epic log                      | Grep-on-demand; route + update          |
-| `tracker/tasks/*`        | Small-item pool (Backlog.md store)                | Query via `pnpm tracker`; file + finish |
-| `tracker/docs/*`         | Theme/idea docs (shared search index)             | `pnpm tracker doc search/view/create`   |
+| File                      | Purpose                                           | Update When                             |
+| ------------------------- | ------------------------------------------------- | --------------------------------------- |
+| `CURRENT.md`              | Active session — what's happening NOW             | Start/end session, task done            |
+| `planning/now.md`         | HOT: prod issues / focus / quick-wins / untriaged | New ideas, triage, completion           |
+| `planning/active-epic.md` | HOT: current epic roadmap + phase                 | Phase progress                          |
+| `planning/cold/*`         | COLD: theme queue + epic log                      | Grep-on-demand; route + update          |
+| `tracker/tasks/*`         | Small-item pool (Backlog.md store)                | Query via `pnpm tracker`; file + finish |
+| `tracker/docs/*`          | Theme/idea docs (shared search index)             | `pnpm tracker doc search/view/create`   |
 
 **Tags**: 🏗️ `[LIFT]` refactor/debt | ✨ `[FEAT]` feature | 🐛 `[FIX]` bug | 🧹 `[CHORE]` maintenance
 
@@ -89,7 +89,7 @@ A theme doc (`tracker/docs/`, `Theme:`-titled) or the active epic is headed `###
 
 ### Intake (New Idea)
 
-Capture in **`backlog/now.md` › 📥 Untriaged** mid-session, then route per the granularity ladder (or file directly if the home is obvious):
+Capture in **`planning/now.md` › 📥 Untriaged** mid-session, then route per the granularity ladder (or file directly if the home is obvious):
 
 ```markdown
 - ✨ `[FEAT]` **Feature Name** - Brief description
@@ -97,7 +97,7 @@ Capture in **`backlog/now.md` › 📥 Untriaged** mid-session, then route per t
 
 ### Start Work (Pull)
 
-1. Take the task from `backlog/now.md` (Current Focus or Quick Wins), or promote a theme from `cold/queue.md`
+1. Take the task from `planning/now.md` (Current Focus or Quick Wins), or promote a theme from `cold/queue.md`
 2. Paste into CURRENT.md under **Active Task**
 3. Add checklist if needed
 4. Update **Session Goal**
@@ -106,7 +106,7 @@ Capture in **`backlog/now.md` › 📥 Untriaged** mid-session, then route per t
 
 1. Mark task complete in CURRENT.md
 2. Move to **Recent Highlights** (keep last 3-5)
-3. Remove the shipped item from `backlog/now.md` (removals gate)
+3. Remove the shipped item from `planning/now.md` (removals gate)
 4. Pull next task from `now.md` Current Focus / Quick Wins
 
 ## Documentation Standards
@@ -116,7 +116,7 @@ For doc placement, naming, and lifecycle rules, see `.claude/rules/07-documentat
 ## References
 
 - Current session: `CURRENT.md`
-- All work items: `backlog/now.md` + `backlog/active-epic.md` (HOT) → `backlog/cold/*` (COLD) → `tracker/` (the store, queried)
+- All work items: `planning/now.md` + `planning/active-epic.md` (HOT) → `planning/cold/*` (COLD) → `tracker/` (the store, queried)
 - Documentation standards: `.claude/rules/07-documentation.md`
 - Documentation audit: `.claude/skills/tzurot-doc-audit/SKILL.md`
 
@@ -125,7 +125,7 @@ For doc placement, naming, and lifecycle rules, see `.claude/rules/07-documentat
 A recurring owner ritual (session warm-up and pre-release); run it as a
 procedure, don't wait to be walked through it:
 
-1. **Hunt**: sweep `backlog/now.md` (Quick Wins, Untriaged) + the tracker pool
+1. **Hunt**: sweep `planning/now.md` (Quick Wins, Untriaged) + the tracker pool
    (oldest first — `pnpm ops backlog:digest` surfaces them; drill in with
    `pnpm tracker task list --search/-l`) for small-to-medium items that are
    build-ready (no pending decision, no design dependency).

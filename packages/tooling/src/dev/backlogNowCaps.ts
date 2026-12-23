@@ -1,15 +1,16 @@
 /**
- * `backlog/now.md` section cap checks
+ * `planning/now.md` section cap checks
  *
- * Parses `(max N)` markers from `### ` headings in `backlog/now.md` (e.g.
+ * Parses `(max N)` markers from `### ` headings in `planning/now.md` (e.g.
  * Current Focus ≤ 3, Quick Wins ≤ 5, Untriaged ≤ 10) and counts top-level
  * list items under each capped section so `backlogLint` can gate on caps.
  */
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { PLANNING_DIR } from './boardPaths.js';
 
-/** One capped `### ` section parsed from `backlog/now.md`. */
+/** One capped `### ` section parsed from `planning/now.md`. */
 export interface SectionCap {
   /** Section heading text, e.g. '🎯 Current Focus (max 3)' */
   section: string;
@@ -53,11 +54,11 @@ export function parseSectionCaps(nowMd: string): SectionCap[] {
   return caps;
 }
 
-/** Structural problems from `backlog/now.md` section caps. */
+/** Structural problems from `planning/now.md` section caps. */
 export function checkNowCaps(rootDir: string): string[] {
-  const nowPath = join(rootDir, 'backlog/now.md');
+  const nowPath = join(rootDir, PLANNING_DIR, 'now.md');
   if (!existsSync(nowPath)) {
-    return ['backlog/now.md not found'];
+    return [`${PLANNING_DIR}/now.md not found`];
   }
   return parseSectionCaps(readFileSync(nowPath, 'utf-8'))
     .filter(cap => cap.count > cap.cap)

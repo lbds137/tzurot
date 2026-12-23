@@ -178,6 +178,7 @@ const REPO_ESCAPE_MANIFEST: Record<string, ManifestEntry> = {
     why: 'DEFAULT_REPO_ROOT is hard-wired; the test calls it with the default',
   },
   'dev/backlogHalfFinished.test.ts': { reads: [QUEUE_REL_PATH] },
+  'dev/boardPaths.test.ts': { reads: ['backlog.config.yml'] },
   'dev/cadence.test.ts': { reads: [LEDGER_PATH] },
   'dev/check-boundaries.test.ts': {
     reads: ['packages/common-types/src'],

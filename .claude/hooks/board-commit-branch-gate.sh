@@ -1,7 +1,7 @@
 #!/bin/bash
 # PreToolUse hook: block a BOARD/DOC-ONLY `git commit` on a feature branch.
 #
-# Tracker/backlog/CURRENT/docs commits belong on `develop` (the direct-commit
+# Tracker/planning/CURRENT/docs commits belong on `develop` (the direct-commit
 # allowlist in 00-critical.md § Direct doc commits). Made on a feature branch,
 # they strand: the follow-up `git push origin develop` no-ops as "Everything
 # up-to-date" in silence, and the task/board state is invisible to every query
@@ -662,7 +662,7 @@ FILES=$(printf '%s\n' "$FILES" | sed '/^$/d')
 # commit and passes too, by the header's mixed-commit rule (probe: the
 # "conformance:" rows).
 NON_BOARD=$(printf '%s\n' "$FILES" | grep -vE \
-  '^(\./)?(tracker|backlog|docs)(/|$)|^(\./)?(BACKLOG|CURRENT)\.md$') || true
+  '^(\./)?(tracker|backlog|planning|docs)(/|$)|^(\./)?(BACKLOG|CURRENT)\.md$') || true
 CONFORMANCE=$(printf '%s\n' "$FILES" | grep -E \
   '^(\./)?docs/reference/conformance(/|$)') || true
 [ -n "$CONFORMANCE" ] && exit 0

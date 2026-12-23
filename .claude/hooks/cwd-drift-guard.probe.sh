@@ -49,6 +49,12 @@ check 0 "self-correcting: leading cd to root before the git command" \
   "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"cd \\\"\$CLAUDE_PROJECT_DIR\\\" && git add packages/tooling/src/x.ts\"},\"cwd\":\"$ROOT/packages/tooling\"}"
 check 2 "drift + .github pathspec (allowlist completeness)" \
   "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git add .github/workflows/ci.yml\"},\"cwd\":\"$ROOT/packages/tooling\"}"
+check 2 "drift + planning/ pathspec" \
+  "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git add planning/now.md\"},\"cwd\":\"$ROOT/packages/tooling\"}"
+check 2 "drift + tracker/ pathspec" \
+  "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git add tracker/tasks/x.md\"},\"cwd\":\"$ROOT/packages/tooling\"}"
+check 2 "drift + backlog/ pathspec" \
+  "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git add backlog/tasks/x.md\"},\"cwd\":\"$ROOT/packages/tooling\"}"
 # Two apostrophes STRADDLING a real pathspec. Under the two-pass sed strip this
 # replaces, they paired as a single-quoted span and deleted `packages/…` along
 # with everything else between them, so the drift went unwarned. The stateful

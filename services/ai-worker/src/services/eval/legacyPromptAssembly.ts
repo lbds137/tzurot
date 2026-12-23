@@ -45,7 +45,7 @@
  * the harness with DIFFERENT arms (current 2-message shape vs extracted
  * history), so it neither needs nor retires this one. Delete this file when
  * the under-powered gate is ruled out as not worth re-running — the authority
- * on both points is the caching epic entry in `backlog/active-epic.md`, not
+ * on both points is the caching epic entry in `planning/active-epic.md`, not
  * this comment. Reconstruction cost if deleted early is real but bounded: the
  * vendoring command is at the top of this block.
  */

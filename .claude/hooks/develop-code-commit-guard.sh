@@ -1012,7 +1012,7 @@ fi
 # so the two gates cannot drift apart.
 gate_classify() {
   grep -E '\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|py|prisma|sql|sh|yml|yaml|json|toml)$|(^|/)Dockerfile[^/]*$|^\.github/|^\.claude/(rules|skills|hooks)/' \
-    | grep -vxF 'backlog/cadence-ledger.json'
+    | grep -vxF 'planning/cadence-ledger.json'
 }
 
 # The version-bump exception, shared by both gates. Reads the gated file list
@@ -1138,7 +1138,7 @@ fi
 # --no-renames: a staged rename otherwise renders as one `R old -> new`
 # line and only the NEW path's extension gets checked — a gated→non-gated
 # rename would slip through; decomposed D/A lines check both sides.
-# The one exemption is backlog/cadence-ledger.json, a BOARD file that
+# The one exemption is planning/cadence-ledger.json, a BOARD file that
 # 00-critical.md § Direct doc commits lists as committable to develop without
 # a PR. It is dropped by EXACT repo-relative path (`grep -vxF`), never by
 # basename or directory: every other *.json — a cadence-ledger.json anywhere

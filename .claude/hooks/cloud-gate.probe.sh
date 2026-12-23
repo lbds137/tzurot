@@ -64,11 +64,30 @@ out=$(cd "$t/vm" && CLAUDE_CODE_REMOTE=true "$GATE" --session-start 2>&1); rc=$?
 # A fetch that stalls stops within CLOUD_GATE_FETCH_S instead of hanging past the hook's timeout.
 mkdir -p "$t/slowbin" && realgit=$(command -v git)
 printf '#!/bin/bash\nfor a; do [ "$a" = fetch ] && exec sleep 30; done\nexec %q "$@"\n' "$realgit" >"$t/slowbin/git" && chmod +x "$t/slowbin/git"
+git -C "$t/vm" update-ref -d refs/cloud-gate/usage-meter
 s0=$(date +%s)
 out=$(cd "$t/vm" && PATH="$t/slowbin:$PATH" CLOUD_GATE_FETCH_S=1 "$GATE" 2>&1); rc=$?
 el=$(($(date +%s) - s0))
 [ $rc = 1 ] && grep -q "timed out after 1 s" <<<"$out" && [ $el -lt 10 ] \
-  && ok "a stalled fetch stops in time (${el} s)" || bad "stalled fetch (rc $rc, ${el} s: $out)"
+  && ok "a stalled fetch with nothing fetched before stops in time (${el} s)" || bad "stalled fetch (rc $rc, ${el} s: $out)"
+# A stalled fetch after an earlier one judges the last reading fetched.
+(cd "$t/vm" && "$GATE" >/dev/null 2>&1)
+out=$(cd "$t/vm" && PATH="$t/slowbin:$PATH" CLOUD_GATE_FETCH_S=1 "$GATE" 2>&1); rc=$?
+[ $rc = 0 ] && grep -q "judging the last reading fetched" <<<"$out" && grep -q "go week=46%" <<<"$out" \
+  && ok "a timed-out fetch judges the last reading fetched" || bad "timeout fallback (rc $rc: $out)"
+# An outright fetch failure still refuses, with that earlier reading still in the ref.
+mkdir -p "$t/failbin"
+printf '#!/bin/bash\nfor a; do [ "$a" = fetch ] && exit 128; done\nexec %q "$@"\n' "$realgit" >"$t/failbin/git" && chmod +x "$t/failbin/git"
+out=$(cd "$t/vm" && PATH="$t/failbin:$PATH" "$GATE" 2>&1); rc=$?
+[ $rc = 1 ] && grep -q "git fetch origin usage-meter failed" <<<"$out" \
+  && git -C "$t/vm" rev-parse -q --verify refs/cloud-gate/usage-meter >/dev/null \
+  && ok "a fetch that fails outright refuses despite an earlier reading" || bad "outright failure (rc $rc: $out)"
+# The age limits still judge the kept reading.
+meter "$(reading go 8000 46)"
+(cd "$t/vm" && "$GATE" >/dev/null 2>&1)
+out=$(cd "$t/vm" && PATH="$t/slowbin:$PATH" CLOUD_GATE_FETCH_S=1 "$GATE" 2>&1); rc=$?
+[ $rc = 1 ] && grep -q "judging the last reading fetched" <<<"$out" && grep -q "past the 120 min limit" <<<"$out" \
+  && ok "a timed-out fetch refuses a kept reading over 2 h old" || bad "timeout fallback age (rc $rc: $out)"
 
 # Staleness tiers (default 30 min / 2 h).
 j=$t/u.json
@@ -85,12 +104,12 @@ out=$(tier go -86400); rc=$?; [ $rc = 1 ] && grep -q "in the future" <<<"$out" &
 # week through at or over that gate; a reading with no gate judges by the verdict alone.
 printf '{"as_of":%s,"verdict":"go","week_pct":63,"wind_down_pct":61}' "$(($(date +%s) - 60))" >"$j"
 out=$("$GATE" --file "$j" 2>&1); rc=$?
-[ $rc = 1 ] && grep -q "week=63% over the published gate 61%" <<<"$out" && ok "a fresh go over the reading's own gate still refuses" || bad "impl gate seam (rc $rc: $out)"
+[ $rc = 1 ] && grep -q "week=63% at or over the published gate 61%" <<<"$out" && ok "a fresh go over the reading's own gate still refuses" || bad "impl gate seam (rc $rc: $out)"
 # The published gate is inclusive (the code compares week >= wind): equality refuses, on the same
-# "over" wording the comparison produces.
+# "at or over" wording the comparison produces.
 printf '{"as_of":%s,"verdict":"go","week_pct":61,"wind_down_pct":61}' "$(($(date +%s) - 60))" >"$j"
 out=$("$GATE" --file "$j" 2>&1); rc=$?
-[ $rc = 1 ] && grep -q "week=61% over the published gate 61%" <<<"$out" && ok "the published gate is inclusive: week == gate refuses" || bad "impl gate == (rc $rc: $out)"
+[ $rc = 1 ] && grep -q "week=61% at or over the published gate 61%" <<<"$out" && ok "the published gate is inclusive: week == gate refuses" || bad "impl gate == (rc $rc: $out)"
 printf '{"as_of":%s,"verdict":"go","week_pct":44,"wind_down_pct":75}' "$(($(date +%s) - 60))" >"$j"
 out=$("$GATE" --file "$j" 2>&1); rc=$?
 [ $rc = 0 ] && grep -q "go week=44%" <<<"$out" && ok "a fresh go under the reading's own gate passes" || bad "impl under gate (rc $rc: $out)"
@@ -209,7 +228,7 @@ out=$(tce X=1 3000 stop 90 ''); rc=$?; [ $rc = 0 ] && grep -q "meter stale" <<<"
 # go (stale) line, so a regression to a stop exit or a stop-shaped message reddens this case.
 out=$(tce X=1 3000 stop 90 ''); rc=$?; [ $rc = 0 ] && grep -q "warning: meter stale since" <<<"$out" && grep -q "go (stale)" <<<"$out" \
   && ok "test-only: stale + STOP verdict + week under the stop warns and passes (no failure)" || bad "test-only stale warn not failure (rc $rc: $out)"
-out=$(tce X=1 3000 stop 99 ''); rc=$?; [ $rc = 1 ] && grep -q "is over the test-only stop 98%" <<<"$out" \
+out=$(tce X=1 3000 stop 99 ''); rc=$?; [ $rc = 1 ] && grep -q "is at or over the test-only stop 98%" <<<"$out" \
   && ok "test-only's warn band refuses over the stop" || bad "test-only stale 99 (rc $rc: $out)"
 out=$(tce X=1 8000 stop 90 ''); rc=$?; [ $rc = 1 ] && grep -q "past the 120 min limit" <<<"$out" \
   && ok "test-only keeps the 2 h staleness tier" || bad "test-only 2h (rc $rc: $out)"

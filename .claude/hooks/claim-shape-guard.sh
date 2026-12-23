@@ -65,8 +65,8 @@
 # as before. (A human watching an interactive terminal does get the earlier
 # moment.) Pre-commit is simply where a staged-diff scan belongs.
 #
-# Path exclusions: tracker/, backlog/, docs/, .claude/, .husky/, and ALL *.md
-# files. Markdown is prose that legitimately DESCRIBES these phrasings
+# Path exclusions: tracker/, backlog/, planning/, docs/, .claude/, .husky/, and
+# ALL *.md files. Markdown is prose that legitimately DESCRIBES these phrasings
 # (CLAUDE.md, CURRENT.md, READMEs — this hook's own source too);
 # the guarded surface is claims entering CODE. `.husky/` joins `.claude/` for
 # the same reason and was added after this guard flagged the comment in
@@ -109,7 +109,7 @@ MATCHES=$(git -c diff.mnemonicprefix=false -c core.quotepath=false diff --cached
 /^\+\+\+ /{
     path = substr($0, 5)
     sub(/^b\//, "", path)
-    skip = (path ~ /^(tracker|backlog|docs|\.claude|\.husky)\// || path ~ /\.md$/) ? 1 : 0
+    skip = (path ~ /^(tracker|backlog|planning|docs|\.claude|\.husky)\// || path ~ /\.md$/) ? 1 : 0
     next
 }
 /^\+/{

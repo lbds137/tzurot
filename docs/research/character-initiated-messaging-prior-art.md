@@ -42,7 +42,7 @@ Two products. The DM model is a scheduled background turn with a pacing policy a
 
 ## Actionable Items
 
-- Tracker `doc-86` Phase 0: scope v1 to the DM model, copy Nomi's cadence ladder and quiet hours, opt-in per user per character, user's own key or a capped owner budget; leave the channel model until doc-75's moderator controls exist. Build gate unchanged (`backlog/cold/queue.md` Phase C).
+- Tracker `doc-86` Phase 0: scope v1 to the DM model, copy Nomi's cadence ladder and quiet hours, opt-in per user per character, user's own key or a capped owner budget; leave the channel model until doc-75's moderator controls exist. Build gate unchanged (`planning/cold/queue.md` Phase C).
 
 ## Sources
 

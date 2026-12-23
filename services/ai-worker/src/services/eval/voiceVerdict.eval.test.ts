@@ -93,7 +93,7 @@ describe.skipIf(!ready)('voice-consistency verdict', () => {
       '',
       result.verdict === 'FAIL' && GATE_KIND === 'AB'
         ? 'Next: generate arm C (`VOICE_EVAL_ARMS=A,C pnpm eval:voice-replay`), judge, and re-gate with VOICE_EVAL_GATE_KIND=CA — the pre-decided remedy path.'
-        : 'Next: record the verdict + numbers in backlog/active-epic.md; owner sign-off on the unblinded report grants PASS.',
+        : 'Next: record the verdict + numbers in planning/active-epic.md; owner sign-off on the unblinded report grants PASS.',
     ];
     writeFileSync(join(WORK_DIR, 'report.md'), `${lines.join('\n')}\n`);
     console.log(lines.join('\n'));

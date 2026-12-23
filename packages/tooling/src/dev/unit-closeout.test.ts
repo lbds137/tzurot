@@ -12,6 +12,7 @@ import {
   UNIT_CLOSEOUT_MAX_BUFFER,
 } from './unit-closeout.js';
 import { parseTaskFile, type TrackerLoadResult, type TrackerTask } from './trackerTasks.js';
+import { CARD_TASKS_DIR } from './boardPaths.js';
 
 const FOLDED_TASK_TITLE =
   'Mechanize the worktree transfer and the unit close-out as ops commands (doc-99 lever 1)';
@@ -26,7 +27,7 @@ function taskLoadResult(overrides: Partial<TrackerTask> = {}): TrackerLoadResult
     labels: [],
     priority: '',
     body: '\n## Description\n',
-    file: 'tracker/tasks/task-934 - Title.md',
+    file: `${CARD_TASKS_DIR}/task-934 - Title.md`,
     ...overrides,
   };
   return { tasks: [task], problems: [] };
@@ -53,8 +54,8 @@ function happyOptions(overrides: Partial<Record<string, string>> = {}, sha = DEF
     'pull --ff-only origin develop': 'Already up to date.\n',
     [`rev-parse --verify ${sha}^{commit}`]: `${sha}\n`,
     [`merge-base --is-ancestor ${sha} HEAD`]: '',
-    'status --porcelain -z': 'M  tracker/tasks/task-934 - Title.md\0',
-    'add -A -- tracker/tasks': '',
+    'status --porcelain -z': `M  ${CARD_TASKS_DIR}/task-934 - Title.md\0`,
+    [`add -A -- ${CARD_TASKS_DIR}`]: '',
     'push origin develop': '',
   };
   for (const [key, value] of Object.entries(overrides)) {
@@ -97,7 +98,7 @@ describe('unitCloseout happy path', () => {
       `rev-parse --verify ${sha}^{commit}`,
       `merge-base --is-ancestor ${sha} HEAD`,
       'status --porcelain -z',
-      'add -A -- tracker/tasks',
+      `add -A -- ${CARD_TASKS_DIR}`,
       expect.stringMatching(/^commit -m /),
       'push origin develop',
     ]);
@@ -344,14 +345,13 @@ describe('unitCloseout refusals', () => {
     expect(result).toEqual({
       ok: false,
       check: 'tracker-file-count',
-      reason: 'expected exactly one changed file under tracker/tasks, saw 0: ',
+      reason: `expected exactly one changed file under ${CARD_TASKS_DIR}, saw 0: `,
     });
   });
 
   it('refuses when two tracker files changed', () => {
     const { runGit, runPnpm, log, now, loadTasks, sha } = happyOptions({
-      'status --porcelain -z':
-        'M  tracker/tasks/task-934 - Title.md\0M  tracker/tasks/task-1 - Other.md\0',
+      'status --porcelain -z': `M  ${CARD_TASKS_DIR}/task-934 - Title.md\0M  ${CARD_TASKS_DIR}/task-1 - Other.md\0`,
     });
     const result = unitCloseout({
       taskId: '934',
@@ -367,8 +367,8 @@ describe('unitCloseout refusals', () => {
       ok: false,
       check: 'tracker-file-count',
       reason:
-        'expected exactly one changed file under tracker/tasks, saw 2: ' +
-        'tracker/tasks/task-934 - Title.md, tracker/tasks/task-1 - Other.md',
+        `expected exactly one changed file under ${CARD_TASKS_DIR}, saw 2: ` +
+        `${CARD_TASKS_DIR}/task-934 - Title.md, ${CARD_TASKS_DIR}/task-1 - Other.md`,
     });
   });
 
@@ -389,7 +389,7 @@ describe('unitCloseout refusals', () => {
     expect(result).toEqual({
       ok: false,
       check: 'tracker-file-count',
-      reason: 'expected exactly one changed file under tracker/tasks, saw 1: backlog/now.md',
+      reason: `expected exactly one changed file under ${CARD_TASKS_DIR}, saw 1: backlog/now.md`,
     });
     const gitCalls = runGit.mock.calls.map(([args]) => args.join(' '));
     expect(gitCalls.some(c => c.startsWith('add'))).toBe(false);
@@ -400,7 +400,7 @@ describe('unitCloseout refusals', () => {
     const sha = '6bbfaeaa1faa683b91a6249095aa3ebe96bed0b7';
     const { runGit, runPnpm, log, now, loadTasks } = happyOptions(
       {
-        'status --porcelain -z': 'R  tracker/tasks/new - Title.md\0tracker/tasks/old - Title.md\0',
+        'status --porcelain -z': `R  ${CARD_TASKS_DIR}/new - Title.md\0${CARD_TASKS_DIR}/old - Title.md\0`,
       },
       sha
     );
@@ -557,7 +557,7 @@ describe('task-title refusal', () => {
   it('refuses with task-title when loadTasks throws, instead of propagating the exception', () => {
     const { runGit, runPnpm, log, now, sha } = happyOptions();
     const loadTasks = vi.fn((): TrackerLoadResult => {
-      throw new Error('tracker/tasks/ not found');
+      throw new Error(`${CARD_TASKS_DIR}/ not found`);
     });
     const result = unitCloseout({
       taskId: '934',
@@ -570,7 +570,7 @@ describe('task-title refusal', () => {
       loadTasks,
     });
     expect(result).toMatchObject({ check: 'task-title' });
-    expect(result.ok === false && result.reason).toContain('tracker/tasks/ not found');
+    expect(result.ok === false && result.reason).toContain(`${CARD_TASKS_DIR}/ not found`);
     expect(runPnpm).not.toHaveBeenCalled();
     const gitCalls = runGit.mock.calls.map(([args]) => args.join(' '));
     expect(gitCalls.some(c => c.startsWith('commit'))).toBe(false);
@@ -579,7 +579,7 @@ describe('task-title refusal', () => {
 
   it('refuses with task-title when the tracker store reports a structural problem for this task, before any tracker mutation', () => {
     const { runGit, runPnpm, log, now, sha } = happyOptions();
-    const problemText = 'tracker/tasks/task-934 - Title.md: frontmatter did not parse (task-934 )';
+    const problemText = `${CARD_TASKS_DIR}/task-934 - Title.md: frontmatter did not parse (task-934 )`;
     const loadTasks = vi.fn((): TrackerLoadResult => ({ tasks: [], problems: [problemText] }));
     const result = unitCloseout({
       taskId: '934',
@@ -608,7 +608,10 @@ status: To Do
 created_date: '2026-09-01 10:00'
 ---
 `;
-    const parsed = parseTaskFile(content, 'tracker/tasks/task-42 - Fix the flaky retry test.md');
+    const parsed = parseTaskFile(
+      content,
+      `${CARD_TASKS_DIR}/task-42 - Fix the flaky retry test.md`
+    );
     expect(parsed.ok).toBe(true);
     const title = parsed.ok ? parsed.task.title : '';
     expect(title).toBe('Fix the flaky retry test');
@@ -616,7 +619,7 @@ created_date: '2026-09-01 10:00'
     const sha = 'abc1234';
     const { runGit, runPnpm, log, now } = happyOptions(
       {
-        'status --porcelain -z': 'M  tracker/tasks/task-42 - Fix the flaky retry test.md\0',
+        'status --porcelain -z': `M  ${CARD_TASKS_DIR}/task-42 - Fix the flaky retry test.md\0`,
       },
       sha
     );

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runBacklogDigest } from './backlogDigest.js';
+import { CARD_ARCHIVE_TASKS_DIR, CARD_TASKS_DIR } from './boardPaths.js';
 import {
   computeBacklogTrend,
   diffSnapshots,
@@ -242,8 +243,8 @@ describe('computeBacklogTrend & runBacklogDigest (real git fixture repos)', () =
 
   function initRepo(dir: string): void {
     git(dir, ['init', '-b', 'main']);
-    mkdirSync(join(dir, 'tracker/tasks'), { recursive: true });
-    mkdirSync(join(dir, 'tracker/archive/tasks'), { recursive: true });
+    mkdirSync(join(dir, CARD_TASKS_DIR), { recursive: true });
+    mkdirSync(join(dir, CARD_ARCHIVE_TASKS_DIR), { recursive: true });
   }
 
   function writeTask(dir: string, relPath: string, content: string): void {
@@ -266,6 +267,22 @@ describe('computeBacklogTrend & runBacklogDigest (real git fixture repos)', () =
     }
   });
 
+  it.each(['tracker', 'backlog'])(
+    'reads history from %s/, counting its archived cards as not open',
+    store => {
+      const dir = makeTempDir();
+      git(dir, ['init', '-b', 'main']);
+      mkdirSync(join(dir, `${store}/tasks`), { recursive: true });
+      mkdirSync(join(dir, `${store}/archive/tasks`), { recursive: true });
+      writeTask(dir, `${store}/tasks/task-1 - live.md`, taskMarkdown({ id: 'TASK-1' }));
+      writeTask(dir, `${store}/archive/tasks/task-2 - old.md`, taskMarkdown({ id: 'TASK-2' }));
+      commitAll(dir, 'base commit', 10);
+
+      const trend = computeBacklogTrend(dir, [], NOW);
+      expect(trend.available && trend.sevenDaysAgo?.openCount).toBe(1);
+    }
+  );
+
   it('returns not-a-git-repo for a plain non-git directory', () => {
     const dir = makeTempDir();
     expect(computeBacklogTrend(dir, [], NOW)).toEqual({
@@ -277,7 +294,7 @@ describe('computeBacklogTrend & runBacklogDigest (real git fixture repos)', () =
   it('returns no-history for a young git repo whose oldest commit is less than 7 days ago', () => {
     const dir = makeTempDir();
     initRepo(dir);
-    writeTask(dir, 'tracker/tasks/task-1 - young.md', taskMarkdown({ id: 'TASK-1' }));
+    writeTask(dir, `${CARD_TASKS_DIR}/task-1 - young.md`, taskMarkdown({ id: 'TASK-1' }));
     commitAll(dir, 'initial commit', 3);
 
     const { tasks } = loadTrackerTasks(dir);
@@ -290,10 +307,10 @@ describe('computeBacklogTrend & runBacklogDigest (real git fixture repos)', () =
   it('handles partial history (10 days old): 7d available, 28d n/a, 1 weekly row', () => {
     const dir = makeTempDir();
     initRepo(dir);
-    writeTask(dir, 'tracker/tasks/task-1 - base.md', taskMarkdown({ id: 'TASK-1' }));
+    writeTask(dir, `${CARD_TASKS_DIR}/task-1 - base.md`, taskMarkdown({ id: 'TASK-1' }));
     commitAll(dir, 'base commit', 10);
 
-    writeTask(dir, 'tracker/tasks/task-2 - recent.md', taskMarkdown({ id: 'TASK-2' }));
+    writeTask(dir, `${CARD_TASKS_DIR}/task-2 - recent.md`, taskMarkdown({ id: 'TASK-2' }));
     commitAll(dir, 'add task 2', 2);
 
     const { tasks } = loadTrackerTasks(dir);
@@ -327,7 +344,7 @@ describe('computeBacklogTrend & runBacklogDigest (real git fixture repos)', () =
     // 30d ago (baseline visible at 28d ago):
     // Open: TASK-1 (non-ASCII filename + UTF-8 body), TASK-2, TASK-3, TASK-4 (4 open)
     // Closed: TASK-5 (Done)
-    const nonAsciiPath = 'tracker/tasks/task-1 — em-dash & ellipsis….md';
+    const nonAsciiPath = `${CARD_TASKS_DIR}/task-1 — em-dash & ellipsis….md`;
     writeTask(
       dir,
       nonAsciiPath,
@@ -337,12 +354,12 @@ describe('computeBacklogTrend & runBacklogDigest (real git fixture repos)', () =
         body: 'Notes with em-dash —, ellipsis …, emoji 🚀, and CJK 日本語.',
       })
     );
-    writeTask(dir, 'tracker/tasks/task-2 - close-done.md', taskMarkdown({ id: 'TASK-2' }));
-    writeTask(dir, 'tracker/tasks/task-3 - close-ruled-out.md', taskMarkdown({ id: 'TASK-3' }));
-    writeTask(dir, 'tracker/tasks/task-4 - archive-me.md', taskMarkdown({ id: 'TASK-4' }));
+    writeTask(dir, `${CARD_TASKS_DIR}/task-2 - close-done.md`, taskMarkdown({ id: 'TASK-2' }));
+    writeTask(dir, `${CARD_TASKS_DIR}/task-3 - close-ruled-out.md`, taskMarkdown({ id: 'TASK-3' }));
+    writeTask(dir, `${CARD_TASKS_DIR}/task-4 - archive-me.md`, taskMarkdown({ id: 'TASK-4' }));
     writeTask(
       dir,
-      'tracker/tasks/task-5 - reopen-me.md',
+      `${CARD_TASKS_DIR}/task-5 - reopen-me.md`,
       taskMarkdown({ id: 'TASK-5', status: 'Done' })
     );
     commitAll(dir, 'baseline 30d ago', 30);
@@ -353,33 +370,33 @@ describe('computeBacklogTrend & runBacklogDigest (real git fixture repos)', () =
     // - Close TASK-3 as Ruled Out
     // Snapshot at 21d ago: open = {TASK-1, TASK-4, TASK-6} (3 open)
     // Delta: filed 1, closed 2, reopened 0, net -1
-    writeTask(dir, 'tracker/tasks/task-6 - rename-me.md', taskMarkdown({ id: 'TASK-6' }));
+    writeTask(dir, `${CARD_TASKS_DIR}/task-6 - rename-me.md`, taskMarkdown({ id: 'TASK-6' }));
     writeTask(
       dir,
-      'tracker/tasks/task-2 - close-done.md',
+      `${CARD_TASKS_DIR}/task-2 - close-done.md`,
       taskMarkdown({ id: 'TASK-2', status: 'Done' })
     );
     writeTask(
       dir,
-      'tracker/tasks/task-3 - close-ruled-out.md',
+      `${CARD_TASKS_DIR}/task-3 - close-ruled-out.md`,
       taskMarkdown({ id: 'TASK-3', status: 'Ruled Out' })
     );
     commitAll(dir, 'week 4 changes', 24);
 
     // 17d ago (in 21d..14d window):
-    // - Archive TASK-4 (move to tracker/archive/tasks/ as Done)
+    // - Archive TASK-4 (move to the archive as Done)
     // - Rename TASK-6 file (same frontmatter id: TASK-6) -> must NOT count as filed/closed
     // Snapshot at 14d ago: open = {TASK-1, TASK-6} (2 open)
     // Delta: filed 0, closed 1, reopened 0, net -1
-    rmSync(join(dir, 'tracker/tasks/task-4 - archive-me.md'));
+    rmSync(join(dir, `${CARD_TASKS_DIR}/task-4 - archive-me.md`));
     writeTask(
       dir,
-      'tracker/archive/tasks/task-4 - archive-me.md',
+      `${CARD_ARCHIVE_TASKS_DIR}/task-4 - archive-me.md`,
       taskMarkdown({ id: 'TASK-4', status: 'Done' })
     );
     renameSync(
-      join(dir, 'tracker/tasks/task-6 - rename-me.md'),
-      join(dir, 'tracker/tasks/task-6 - renamed-title.md')
+      join(dir, `${CARD_TASKS_DIR}/task-6 - rename-me.md`),
+      join(dir, `${CARD_TASKS_DIR}/task-6 - renamed-title.md`)
     );
     commitAll(dir, 'week 3 changes', 17);
 
@@ -391,45 +408,45 @@ describe('computeBacklogTrend & runBacklogDigest (real git fixture repos)', () =
     // Delta: filed 2, closed 2, reopened 1, net +1
     writeTask(
       dir,
-      'tracker/tasks/task-7 - same-week-done.md',
+      `${CARD_TASKS_DIR}/task-7 - same-week-done.md`,
       taskMarkdown({ id: 'TASK-7', status: 'Done' })
     );
     writeTask(
       dir,
-      'tracker/archive/tasks/task-8 - same-week-archive.md',
+      `${CARD_ARCHIVE_TASKS_DIR}/task-8 - same-week-archive.md`,
       taskMarkdown({ id: 'TASK-8', status: 'Done' })
     );
     writeTask(
       dir,
-      'tracker/tasks/task-5 - reopen-me.md',
+      `${CARD_TASKS_DIR}/task-5 - reopen-me.md`,
       taskMarkdown({ id: 'TASK-5', status: 'To Do' })
     );
     commitAll(dir, 'week 2 changes', 10);
 
     // 3d ago (in 7d..now window):
     // - File TASK-9 as Deferred (open, with past after: trigger for end-to-end digest test)
-    // - Archive TASK-6 on disk (moved to tracker/archive/tasks/)
+    // - Archive TASK-6 on disk (moved to the archive)
     // - File TASK-10 straight into on-disk archive (verifies buildNowSnapshot reads archive)
     // Now snapshot: open = {TASK-1, TASK-5, TASK-9} (3 open)
     // Delta: filed 2 (TASK-9, TASK-10), closed 2 (TASK-6 archived, TASK-10 archived same week), reopened 0, net 0
     writeTask(
       dir,
-      'tracker/tasks/task-9 - deferred-open.md',
+      `${CARD_TASKS_DIR}/task-9 - deferred-open.md`,
       taskMarkdown({
         id: 'TASK-9',
         status: 'Deferred',
         body: 'Promote when: after:2026-12-15.',
       })
     );
-    rmSync(join(dir, 'tracker/tasks/task-6 - renamed-title.md'));
+    rmSync(join(dir, `${CARD_TASKS_DIR}/task-6 - renamed-title.md`));
     writeTask(
       dir,
-      'tracker/archive/tasks/task-6 - renamed-title.md',
+      `${CARD_ARCHIVE_TASKS_DIR}/task-6 - renamed-title.md`,
       taskMarkdown({ id: 'TASK-6', status: 'Done' })
     );
     writeTask(
       dir,
-      'tracker/archive/tasks/task-10 - archived-now.md',
+      `${CARD_ARCHIVE_TASKS_DIR}/task-10 - archived-now.md`,
       taskMarkdown({ id: 'TASK-10', status: 'Done' })
     );
     commitAll(dir, 'week 1 changes', 3);
