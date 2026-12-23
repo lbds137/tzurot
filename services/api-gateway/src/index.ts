@@ -126,6 +126,7 @@ import {
   disposeDeduplicationCache,
 } from './utils/deduplicationCache.js';
 import { syncAvatars } from './migrations/sync-avatars.js';
+import { removeOrphanAvatars } from './migrations/removeOrphanAvatars.js';
 import { createRequestLogger } from './middleware/requestLogger.js';
 
 const logger = createLogger('api-gateway');
@@ -512,6 +513,7 @@ async function main(): Promise<void> {
   validateRequiredEnvVars();
   await ensureAvatarDirectory();
   await syncAvatars();
+  await removeOrphanAvatars();
 
   // Create Express app with base middleware
   const app = express();

@@ -206,7 +206,7 @@ export async function ensureAvatarDir(slug: string): Promise<string | null> {
  * Attempts to delete a single avatar file, returning true on success
  * Silently ignores ENOENT (file already deleted)
  */
-async function tryDeleteAvatarFile(filePath: string, logContext: string): Promise<boolean> {
+export async function tryDeleteAvatarFile(filePath: string, logContext: string): Promise<boolean> {
   try {
     await unlink(filePath);
     return true;
