@@ -49,6 +49,7 @@ Related: `RedisDeduplicationCache` (existing per-message dedup), api-gateway `qu
 - Ordering: registration happens after `generate()` returns a jobId (multi-tag registers the group), so a never-submitted trigger leaves nothing registered.
 - Attachments: image descriptions are written by ai-worker per trigger job (`visionDescriptionWriter` targeting `triggerMessageId`); a skipped message keeps only its placeholder text. Voice transcripts are made in bot-client and are already in the row text.
 - Incognito: decided in ai-worker per job `userId` (`ConversationalRAGService.ts` `isIncognitoActive(context.userId, …)`) → must be evaluated per skipped author for their memory.
+  Changed 2026-12-23 (PR 3042): one reply runs under the strictest privacy mode among its people, so a no-trace person stops the memory for everyone in it. Otherwise each skipped author is still checked on their own.
 - Key/model: resolved per job from the trigger author (gateway `stampResolvedConfig` → `LlmConfigResolver.resolveConfig(userId, …)`; ai-worker `AuthStep`/`ApiKeyResolver` on `jobContext.userId`; guest mode can change the model). The survivor runs on the NEWEST author's key and model.
 
 **Owner rulings (2026-11-18, AskUserQuestion):** (1) "Newest author pays": the combined reply runs on the newest message author's key and model settings. (2) "Never skip them": a trigger carrying an image or file attachment always gets its own job, as today; only plain-text and voice chatter coalesces.
