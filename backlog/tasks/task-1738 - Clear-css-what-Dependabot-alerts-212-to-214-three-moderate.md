@@ -1,9 +1,10 @@
 ---
 id: TASK-1738
 title: Clear css-what Dependabot alerts 212 to 214, three moderate
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-10T01:34:12Z'
+updated_date: '2026-12-23T14:15:46Z'
 labels:
   - area:deps
   - size:S
