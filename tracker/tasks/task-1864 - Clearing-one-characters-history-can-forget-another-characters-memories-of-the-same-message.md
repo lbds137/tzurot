@@ -3,9 +3,10 @@ id: TASK-1864
 title: >-
   Clearing one characters history can forget another characters memories of the
   same message
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-22T18:30:42Z'
+updated_date: '2026-12-23T02:47:56Z'
 labels:
   - area:db
   - size:S

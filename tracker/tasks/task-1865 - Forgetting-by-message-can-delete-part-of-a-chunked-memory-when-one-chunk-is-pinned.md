@@ -3,9 +3,10 @@ id: TASK-1865
 title: >-
   Forgetting by message can delete part of a chunked memory when one chunk is
   pinned
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-22T18:32:48Z'
+updated_date: '2026-12-23T02:48:02Z'
 labels:
   - area:db
   - size:S
