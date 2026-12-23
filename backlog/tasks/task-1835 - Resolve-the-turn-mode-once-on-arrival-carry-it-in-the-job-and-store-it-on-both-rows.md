@@ -3,15 +3,14 @@ id: TASK-1835
 title: >-
   Resolve the turn mode once on arrival, carry it in the job, and store it on
   both rows
-status: In Progress
-assignee:
-  - tzurot-b
+status: To Do
+assignee: []
 created_date: '2026-12-21T23:21:12Z'
-updated_date: '2026-12-23T07:26:18Z'
+updated_date: '2026-12-23T12:05:20Z'
 labels:
   - area:ai-worker
   - size:L
-  - state:ready
+  - state:dependent
 dependencies: []
 priority: high
 ordinal: 1797000
@@ -54,5 +53,6 @@ B1 merged 2026-12-23 (PR 3038). B2 is split again: B2a is the reroll, the edit a
 B2a merged 2026-12-23 (PR 3040), with a test that the worker honours a reroll's `usesPast`. A reroll whose job carries no mode can still use the past: accepted, and stated in the PR.
 
 B2b is next, in a simpler shape than first planned: the bot takes the strictest value of each setting when it submits the job, and the gateway leaves alone a user row whose own stored mode leaves a trace. No new wire field.
-<!-- SECTION:NOTES:END -->
 
+B2b merged 2026-12-23 (PR 3042): a reply to several people runs under the strictest value of each setting, an unknown mode counts as no past and no trace, each user row keeps its own mode, and an anonymous summon sends all off in its job. Slice B is complete. Only slice C is left (the worker stops reading the mode store); it lands after release 3.1.0. PR 3042 review lows for it are in the carried-lows file.
+<!-- SECTION:NOTES:END -->
