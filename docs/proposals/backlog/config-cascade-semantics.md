@@ -65,7 +65,7 @@ Settled semantically here; built under the model-configuration-overhaul theme. A
 
 - **RouteDeps footgun**: `cascadeResolver`/`llmConfigResolver` become **required** in `RouteDeps`; the read endpoints that construct detached local resolvers (un-invalidated — a stale-cache bug waiting for traffic) switch to the injected singletons. (Existing follow-up row, promoted into this design's Phase 0.)
 - **Legacy shape cleanup**: the stale 3-field `ResolvedExtendedContextSettings` doc-shapes reconciled to the 11-field reality; dead LlmConfig columns remain the queued legacy-column Phase-A DROP (referenced, not duplicated).
-- The preset cascade's missing **character-tier pin UX** (theme item 1 — creators can't pin a default preset since #853) ships with this boulder's UX phase, including the shapes-import "set by import" provenance note.
+- The preset cascade's missing **character-tier pin UX** (theme item 1 — creators can't pin a default preset since #853) ships with this boulder's UX phase, including the shapes-import "set by import" provenance note (existing pins may still have come from the removed import; new ones cannot).
 
 ### D6. The "field #12" checklist (council — this is how the next sentinel bug arrives otherwise)
 

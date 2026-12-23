@@ -47,9 +47,8 @@ A sticker or an image on its own is enough; you don't need to add text.
   dashboard, and `/character avatar set` sets its face.
 - `/chat` talks to a character directly from any channel (`/random` picks
   one for you).
-- Coming from elsewhere? `/character import` accepts a JSON export (and
-  `/shapes import` migrates shapes.inc characters), while `/character export`
-  and `/character template` get you portable JSON back out.
+- Coming from elsewhere? `/character import` accepts a JSON export, while
+  `/character export` and `/character template` get you portable JSON back out.
 
 ## Tell characters who _you_ are
 
