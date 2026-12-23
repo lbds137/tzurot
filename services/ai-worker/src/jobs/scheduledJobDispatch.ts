@@ -12,7 +12,6 @@ import { createLogger } from '@tzurot/common-types/utils/logger';
 import { ConversationRetentionService } from '@tzurot/conversation-history';
 import { cleanupDiagnosticLogs } from './CleanupDiagnosticLogs.js';
 import { cleanupCommandEvents } from './CleanupCommandEvents.js';
-import { cleanupStuckImportJobs } from './cleanupStuckImportJobs.js';
 import { cleanupStuckExportJobs } from './cleanupStuckExportJobs.js';
 import { cleanupExpiredExports } from './cleanupExpiredExports.js';
 import { cleanupNotificationsRetention } from './cleanupNotificationsRetention.js';
@@ -72,10 +71,6 @@ export function buildScheduledJobHandlers(
     [SCHEDULED_JOBS.CLEANUP_DIAGNOSTIC_LOGS]: () => {
       logger.debug('Running diagnostic log cleanup');
       return cleanupDiagnosticLogs(deps.prisma);
-    },
-    [SCHEDULED_JOBS.CLEANUP_STUCK_IMPORTS]: () => {
-      logger.info('Running stuck import job cleanup');
-      return cleanupStuckImportJobs(deps.prisma);
     },
     [SCHEDULED_JOBS.CLEANUP_STUCK_EXPORTS]: () => {
       logger.info('Running stuck export job cleanup');

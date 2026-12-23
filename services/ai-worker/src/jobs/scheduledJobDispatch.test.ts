@@ -8,7 +8,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
-import { SCHEDULED_JOBS } from './scheduledJobSchedule.js';
+import { REPEATABLE_JOB_SCHEDULE, SCHEDULED_JOBS } from './scheduledJobSchedule.js';
 import {
   buildScheduledJobHandlers,
   dispatchScheduledJob,
@@ -39,11 +39,6 @@ vi.mock('./CleanupDiagnosticLogs.js', () => ({
 const mockCleanupCommandEvents = vi.hoisted(() => vi.fn());
 vi.mock('./CleanupCommandEvents.js', () => ({
   cleanupCommandEvents: mockCleanupCommandEvents,
-}));
-
-const mockCleanupStuckImportJobs = vi.hoisted(() => vi.fn());
-vi.mock('./cleanupStuckImportJobs.js', () => ({
-  cleanupStuckImportJobs: mockCleanupStuckImportJobs,
 }));
 
 const mockCleanupStuckExportJobs = vi.hoisted(() => vi.fn());
@@ -98,7 +93,6 @@ vi.mock('@tzurot/conversation-history', () => ({
 const ALL_SWEEP_MOCKS = {
   cleanupDiagnosticLogs: mockCleanupDiagnosticLogs,
   cleanupCommandEvents: mockCleanupCommandEvents,
-  cleanupStuckImportJobs: mockCleanupStuckImportJobs,
   cleanupStuckExportJobs: mockCleanupStuckExportJobs,
   cleanupExpiredExports: mockCleanupExpiredExports,
   cleanupNotificationsRetention: mockCleanupNotificationsRetention,
@@ -150,6 +144,9 @@ describe('scheduledJobDispatch', () => {
     const { deps } = buildDeps();
     const handlers = buildScheduledJobHandlers(deps);
     expect(Object.keys(handlers).sort()).toEqual(Object.values(SCHEDULED_JOBS).sort());
+    for (const { name } of REPEATABLE_JOB_SCHEDULE) {
+      expect(handlers, `handler for ${name}`).toHaveProperty([name]);
+    }
   });
 
   const wiringCases: {
@@ -163,10 +160,6 @@ describe('scheduledJobDispatch', () => {
     {
       jobName: SCHEDULED_JOBS.CLEANUP_COMMAND_EVENTS,
       calledMock: 'cleanupCommandEvents',
-    },
-    {
-      jobName: SCHEDULED_JOBS.CLEANUP_STUCK_IMPORTS,
-      calledMock: 'cleanupStuckImportJobs',
     },
     {
       jobName: SCHEDULED_JOBS.CLEANUP_STUCK_EXPORTS,

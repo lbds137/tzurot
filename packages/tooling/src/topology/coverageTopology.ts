@@ -120,9 +120,7 @@ const JOB_SCHEMA_BY_TYPE: Record<JobType, JobSchemaEntry | null> = {
     consumer: 'ai-worker',
   },
   [JobType.LLMGeneration]: { schemaRef: 'llmGenerationJobDataSchema', consumer: 'ai-worker' },
-  [JobType.ShapesImport]: null,
-  [JobType.ShapesExport]: null,
-  // Self-contained like the shapes jobs: status/results ride the export_jobs
+  // Self-contained: status/results ride the export_jobs
   // row (the real cross-service contract), not the payload — the two-uuid
   // payload schema exists for enqueue-side validation only.
   [JobType.AccountExport]: null,

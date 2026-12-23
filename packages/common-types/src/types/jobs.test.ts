@@ -35,16 +35,6 @@ import {
   ttsRegenerateJobDataSchema,
   type TtsRegenerateJobData,
 } from './jobs.js';
-import {
-  shapesImportJobDataSchema,
-  shapesImportResultSchema,
-  type ShapesImportJobData,
-  type ShapesImportJobResult,
-  shapesExportJobDataSchema,
-  type ShapesExportJobData,
-  type ShapesExportJobResult,
-  shapesExportResultSchema,
-} from './shapes-import.js';
 import { accountExportJobDataSchema } from './account-export.js';
 import { COALESCING } from '../constants/message.js';
 import { JobType, JobStatus } from '../constants/queue.js';
@@ -1391,171 +1381,6 @@ describe('BullMQ Job Contract Tests', () => {
     });
   });
 
-  describe('Schema Validation - Shapes Import Job', () => {
-    const validJobData: ShapesImportJobData = {
-      userId: '550e8400-e29b-41d4-a716-446655440000',
-      discordUserId: '123456789012345678',
-      sourceSlug: 'test-shape',
-      importJobId: '660e8400-e29b-41d4-a716-446655440000',
-      importType: 'full',
-    };
-
-    it('should validate a valid full import job', () => {
-      const result = shapesImportJobDataSchema.safeParse(validJobData);
-      expect(result.success).toBe(true);
-    });
-
-    it('should validate a memory_only import', () => {
-      const memoryOnlyJob: ShapesImportJobData = {
-        ...validJobData,
-        importType: 'memory_only',
-      };
-
-      const result = shapesImportJobDataSchema.safeParse(memoryOnlyJob);
-      expect(result.success).toBe(true);
-    });
-
-    it('should reject job with invalid importType', () => {
-      const invalidJob = { ...validJobData, importType: 'partial' };
-      const result = shapesImportJobDataSchema.safeParse(invalidJob);
-      expect(result.success).toBe(false);
-    });
-
-    it('should reject job with non-UUID userId', () => {
-      const invalidJob = { ...validJobData, userId: 'not-a-uuid' };
-      const result = shapesImportJobDataSchema.safeParse(invalidJob);
-      expect(result.success).toBe(false);
-    });
-
-    it('should reject job missing required fields', () => {
-      const invalidJob = { userId: validJobData.userId };
-      const result = shapesImportJobDataSchema.safeParse(invalidJob);
-      expect(result.success).toBe(false);
-    });
-
-    it('should reject job with empty sourceSlug', () => {
-      const invalidJob = { ...validJobData, sourceSlug: '' };
-      const result = shapesImportJobDataSchema.safeParse(invalidJob);
-      expect(result.success).toBe(false);
-    });
-  });
-
-  describe('Schema Validation - Shapes Import Result', () => {
-    it('should validate a successful import result', () => {
-      const validResult: ShapesImportJobResult = {
-        success: true,
-        personalityId: '550e8400-e29b-41d4-a716-446655440000',
-        personalitySlug: 'test-shape',
-        memoriesImported: 150,
-        memoriesFailed: 2,
-        importType: 'full',
-      };
-
-      const result = shapesImportResultSchema.safeParse(validResult);
-      expect(result.success).toBe(true);
-    });
-
-    it('should validate a failed import result', () => {
-      const failedResult: ShapesImportJobResult = {
-        success: false,
-        memoriesImported: 0,
-        memoriesFailed: 0,
-        importType: 'full',
-        error: 'No shapes.inc credentials found. Use /shapes auth first.',
-      };
-
-      const result = shapesImportResultSchema.safeParse(failedResult);
-      expect(result.success).toBe(true);
-    });
-
-    it('should reject result with negative memoriesImported', () => {
-      const invalidResult = {
-        success: true,
-        memoriesImported: -1,
-        memoriesFailed: 0,
-        importType: 'full',
-      };
-
-      const result = shapesImportResultSchema.safeParse(invalidResult);
-      expect(result.success).toBe(false);
-    });
-
-    it('should reject result missing required success field', () => {
-      const invalidResult = {
-        memoriesImported: 10,
-        memoriesFailed: 0,
-        importType: 'full',
-      };
-
-      const result = shapesImportResultSchema.safeParse(invalidResult);
-      expect(result.success).toBe(false);
-    });
-  });
-
-  describe('Schema Validation - Shapes Export Job', () => {
-    const validJobData: ShapesExportJobData = {
-      userId: '550e8400-e29b-41d4-a716-446655440000',
-      sourceSlug: 'test-shape',
-      exportJobId: '660e8400-e29b-41d4-a716-446655440000',
-    };
-
-    it('should validate a valid export job', () => {
-      const result = shapesExportJobDataSchema.safeParse(validJobData);
-      expect(result.success).toBe(true);
-    });
-
-    it('should reject job with non-UUID userId', () => {
-      const invalidJob = { ...validJobData, userId: 'not-a-uuid' };
-      const result = shapesExportJobDataSchema.safeParse(invalidJob);
-      expect(result.success).toBe(false);
-    });
-
-    it('should reject job missing required fields', () => {
-      const invalidJob = { userId: validJobData.userId };
-      const result = shapesExportJobDataSchema.safeParse(invalidJob);
-      expect(result.success).toBe(false);
-    });
-  });
-
-  describe('Schema Validation - Shapes Export Result', () => {
-    it('should validate a successful export result', () => {
-      const validResult: ShapesExportJobResult = {
-        success: true,
-        fileSizeBytes: 1048576,
-        memoriesCount: 150,
-        storiesCount: 5,
-      };
-
-      const result = shapesExportResultSchema.safeParse(validResult);
-      expect(result.success).toBe(true);
-    });
-
-    it('should validate a failed export result', () => {
-      const failedResult: ShapesExportJobResult = {
-        success: false,
-        fileSizeBytes: 0,
-        memoriesCount: 0,
-        storiesCount: 0,
-        error: 'No shapes.inc credentials found.',
-      };
-
-      const result = shapesExportResultSchema.safeParse(failedResult);
-      expect(result.success).toBe(true);
-    });
-
-    it('should reject result with negative memoriesCount', () => {
-      const invalidResult = {
-        success: true,
-        fileSizeBytes: 0,
-        memoriesCount: -1,
-        storiesCount: 0,
-      };
-
-      const result = shapesExportResultSchema.safeParse(invalidResult);
-      expect(result.success).toBe(false);
-    });
-  });
-
   describe('Retention Notify DM Job Contract', () => {
     const validPayload = {
       requestId: 'req-1',
@@ -1843,8 +1668,6 @@ describe('BullMQ Job Contract Tests', () => {
       [JobType.AudioTranscription]: audioTranscriptionJobDataSchema,
       [JobType.ImageDescription]: imageDescriptionJobDataSchema,
       [JobType.LLMGeneration]: llmGenerationJobDataSchema,
-      [JobType.ShapesImport]: shapesImportJobDataSchema,
-      [JobType.ShapesExport]: shapesExportJobDataSchema,
       [JobType.AccountExport]: accountExportJobDataSchema,
       [JobType.FactExtraction]: factExtractionJobDataSchema,
       [JobType.ReleaseBroadcastDm]: releaseBroadcastDmJobDataSchema,

@@ -525,7 +525,7 @@ async function main(): Promise<void> {
   // writes (user/assistant message) — tight, self-labeling DB timeouts so a
   // stuck single-row write fails fast + LOUD instead of hanging silently to
   // bot-client's ~20s write abort. The main pool above is untouched, so legit
-  // long ops (pgvector search, Shapes import/export, retention) are exempt by
+  // long ops (pgvector search, account export, retention) are exempt by
   // architecture. See poolConfig's fastPoolConnectionOptions.
   const fastCfg = fastPoolConnectionOptions();
   const { prisma: rawFastPrisma, dispose: disposeFastPrisma } = createPrismaClient({

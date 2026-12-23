@@ -116,9 +116,9 @@ function renderCard(card: RosterBlurbCard): string {
  * Build the summarizer prompt for one character card.
  *
  * TWO DEFENSES against the card's own register, both load-bearing.
- * `ShapesPersonalityMapper` populates `characterInfo` from an imported
- * character's `user_prompt`, so the field routinely reads "You are X. You
- * always…" — second-person instructions addressed to the character. A
+ * Characters imported from shapes.inc (importer since removed) had `characterInfo`
+ * filled from the card's `user_prompt`, so it routinely reads "You are X. You
+ * always…": second-person instructions addressed to the character. A
  * summarizer handed that text will comply with it unless stopped.
  *
  *  1. The card sits in a delimited block labelled as DATA about a character,
