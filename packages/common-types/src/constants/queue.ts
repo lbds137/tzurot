@@ -89,10 +89,6 @@ export const JOB_PREFIXES = {
   AUDIO_TRANSCRIPTION: 'audio-',
   /** Prefix for image description jobs */
   IMAGE_DESCRIPTION: 'image-',
-  /** Prefix for shapes.inc import jobs */
-  SHAPES_IMPORT: 'shapes-import-',
-  /** Prefix for shapes.inc export jobs */
-  SHAPES_EXPORT: 'shapes-export-',
   /** Prefix for full-account export jobs */
   ACCOUNT_EXPORT: 'account-export-',
   /** Prefix for TTS audio-regeneration jobs (the voice reattach after Edit Response or reroll) */
@@ -296,10 +292,6 @@ export enum JobType {
   ImageDescription = 'image-description',
   /** LLM generation job (may depend on preprocessing jobs) */
   LLMGeneration = 'llm-generation',
-  /** Shapes.inc character import job (personality + memories) */
-  ShapesImport = 'shapes-import',
-  /** Shapes.inc character data export job */
-  ShapesExport = 'shapes-export',
   /** Full-account data export job (data-rights; fills an export_jobs row) */
   AccountExport = 'account-export',
   /** Async fact extraction from verbatim episodes (memory Phase 2) */

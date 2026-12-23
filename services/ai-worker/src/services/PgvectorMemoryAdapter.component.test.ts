@@ -625,7 +625,6 @@ describe('PgvectorMemoryAdapter Component Test', () => {
         summaryType: null,
         channelId: null,
         guildId: null,
-        legacyShapesUserId: null,
         chunkGroupId: null,
         chunkIndex: null,
         totalChunks: null,
@@ -639,7 +638,6 @@ describe('PgvectorMemoryAdapter Component Test', () => {
         summaryType: 'conversation',
         channelId: '222222222222222222',
         guildId: '333333333333333333',
-        legacyShapesUserId: randomUUID(),
         chunkGroupId: randomUUID(),
         chunkIndex: 1,
         totalChunks: 3,
@@ -653,6 +651,17 @@ describe('PgvectorMemoryAdapter Component Test', () => {
 
       const row = await prisma.memory.findUniqueOrThrow({ where: { id } });
       expect(row).toMatchObject(values);
+    });
+
+    it('stores the import columns at their defaults', async () => {
+      const [id] = await adapter.addMemory({ text: shortText, metadata: metadata() });
+
+      const row = await prisma.memory.findUniqueOrThrow({ where: { id } });
+      expect(row).toMatchObject({
+        sourceSystem: 'tzurot-v3',
+        isSummarized: false,
+        legacyShapesUserId: null,
+      });
     });
   });
 

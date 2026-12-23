@@ -80,8 +80,9 @@ export async function processAccountExportJob(
     // remain (BullMQ retries only on a REJECTED processor promise; the row
     // stays in_progress and the next attempt re-marks it from the top), and
     // mark failed only on the final attempt so users never see a
-    // permanently stuck status. Attempt arithmetic mirrors
-    // handleShapesJobError.
+    // permanently stuck status. Re-throw while `attemptsMade < maxAttempts - 1`,
+    // i.e. on every attempt before the last permitted one; the last one writes
+    // the failed status.
     const maxAttempts = job.opts.attempts ?? 1;
     if (job.attemptsMade < maxAttempts - 1) {
       logger.warn(

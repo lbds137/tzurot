@@ -26,12 +26,6 @@ import {
 } from '@tzurot/common-types/types/jobs';
 import { type LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
 import {
-  type ShapesImportJobData,
-  type ShapesExportJobData,
-  type ShapesImportJobResult,
-  type ShapesExportJobResult,
-} from '@tzurot/common-types/types/shapes-import';
-import {
   type AccountExportJobData,
   type AccountExportJobResult,
 } from '@tzurot/common-types/types/account-export';
@@ -46,14 +40,12 @@ import {
   type ConfigCascadeResolver,
 } from '@tzurot/config-resolver';
 import { type PersonaResolver } from '@tzurot/identity';
-import { redisService, shapesFetchGate } from '../redis.js';
+import { redisService } from '../redis.js';
 import { cleanupOldJobResults } from './CleanupJobResults.js';
 import { processAudioTranscriptionJob } from './AudioTranscriptionJob.js';
 import { processImageDescriptionJob } from './ImageDescriptionJob.js';
 import { processTtsRegenerateJob } from './handlers/TtsRegenerateJob.js';
 import { LLMGenerationHandler } from './handlers/LLMGenerationHandler.js';
-import { processShapesImportJob } from './ShapesImportJob.js';
-import { processShapesExportJob } from './ShapesExportJob.js';
 import { processAccountExportJob } from './AccountExportJob.js';
 
 const logger = createLogger('AIJobProcessor');
@@ -97,7 +89,6 @@ interface AIJobProcessorOptions {
 
 export class AIJobProcessor {
   private prisma: PrismaClient;
-  private memoryManager?: PgvectorMemoryAdapter;
   private ragService: ConversationalRAGService;
   private llmGenerationHandler: LLMGenerationHandler;
   private apiKeyResolver: ApiKeyResolver;
@@ -122,7 +113,6 @@ export class AIJobProcessor {
     } = options;
 
     this.prisma = prisma;
-    this.memoryManager = memoryManager;
 
     // Use provided ApiKeyResolver (for testing) or create new one (for production)
     // ApiKeyResolver handles BYOK - looking up and decrypting user API keys.
@@ -175,20 +165,8 @@ export class AIJobProcessor {
   /**
    * Process a single AI job - routes to appropriate handler based on job type
    */
-  async processJob(
-    job: Job<AnyJobData>
-  ): Promise<
-    AnyJobResult | ShapesImportJobResult | ShapesExportJobResult | AccountExportJobResult
-  > {
-    // Shapes import/export jobs use job.name for routing (they don't extend BaseJobData)
-    if (job.name === (JobType.ShapesImport as string)) {
-      logger.info({ jobId: job.id, jobType: job.name }, LOG_PROCESSING_JOB);
-      return this.processShapesImportJobWrapper(job as unknown as Job<ShapesImportJobData>);
-    }
-    if (job.name === (JobType.ShapesExport as string)) {
-      logger.info({ jobId: job.id, jobType: job.name }, LOG_PROCESSING_JOB);
-      return this.processShapesExportJobWrapper(job as unknown as Job<ShapesExportJobData>);
-    }
+  async processJob(job: Job<AnyJobData>): Promise<AnyJobResult | AccountExportJobResult> {
+    // Account-export jobs use job.name for routing (they don't extend BaseJobData)
     if (job.name === (JobType.AccountExport as string)) {
       logger.info({ jobId: job.id, jobType: job.name }, LOG_PROCESSING_JOB);
       return processAccountExportJob(job as unknown as Job<AccountExportJobData>, this.prisma);
@@ -456,42 +434,5 @@ export class AIJobProcessor {
       // Don't throw - we still want BullMQ to mark the job as complete
       // The result is in the job's return value as fallback
     }
-  }
-
-  /**
-   * Wrapper for shapes.inc import job
-   *
-   * Import jobs are self-contained: they manage their own status tracking via
-   * ImportJob records and don't use Redis stream delivery. Results are stored
-   * directly in the ImportJob table.
-   */
-  private async processShapesImportJobWrapper(
-    job: Job<ShapesImportJobData>
-  ): Promise<ShapesImportJobResult> {
-    if (this.memoryManager === undefined) {
-      throw new Error('Memory manager not available - cannot process shapes import');
-    }
-
-    return processShapesImportJob(job, {
-      prisma: this.prisma,
-      memoryAdapter: this.memoryManager,
-      fetchGate: shapesFetchGate,
-    });
-  }
-
-  /**
-   * Wrapper for shapes.inc export processing
-   *
-   * Export jobs are self-contained: they manage their own status tracking via
-   * ExportJob records and don't use Redis stream delivery. Results are stored
-   * directly in the ExportJob table as file content.
-   */
-  private async processShapesExportJobWrapper(
-    job: Job<ShapesExportJobData>
-  ): Promise<ShapesExportJobResult> {
-    return processShapesExportJob(job, {
-      prisma: this.prisma,
-      fetchGate: shapesFetchGate,
-    });
   }
 }

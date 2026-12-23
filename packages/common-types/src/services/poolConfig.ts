@@ -35,7 +35,7 @@ export const DB_POOL_DEFAULTS = {
  * STAGGERED finite timeouts so a stuck single-row write fails fast + LOUD
  * (instead of hanging silently to bot-client's ~20s write-call abort) AND
  * self-labels its cause. The main pool stays untouched, so legit long
- * operations (pgvector search, Shapes import/export, retention batch) are
+ * operations (pgvector search, retention batch) are
  * exempt by architecture — no per-query exemption list to maintain.
  *
  * The ladder `lock < statement < query` makes the failure a diagnostic: whichever
@@ -89,7 +89,7 @@ export const FAST_POOL_DEFAULTS = {
  * bot-client's ~3s abort turned into a silently dropped @mention.
  *
  * Deliberately NO `statement_timeout` here: the main pool serves legitimately
- * long operations (pgvector search, Shapes import/export, retention batches)
+ * long operations (pgvector search, retention batches)
  * that a pool-wide ceiling would clip — that exemption-by-architecture is the
  * reason the fast pool exists as a separate pool at all. `lock_timeout` IS safe
  * pool-wide: a healthy op waits micro-to-milliseconds for locks; 3s of lock

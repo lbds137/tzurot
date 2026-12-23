@@ -150,8 +150,8 @@ async function initializeLocalEmbedding(): Promise<LocalEmbeddingService | undef
  * Create the main BullMQ worker with event handlers
  */
 function createMainWorker(jobProcessor: AIJobProcessor): Worker {
-  // Worker uses broad types because it handles both standard AI jobs (AnyJobData)
-  // and shapes-import jobs (ShapesImportJobData) which have different structures
+  // Worker uses broad types because it handles standard AI jobs (AnyJobData)
+  // and account-export jobs (AccountExportJobData), which have different structures
   const worker = new Worker(
     config.worker.queueName,
     async (job: Job) => jobProcessor.processJob(job as Job<AnyJobData>),

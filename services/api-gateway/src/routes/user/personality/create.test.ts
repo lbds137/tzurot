@@ -335,9 +335,7 @@ describe('POST /api/user/personality (create)', () => {
   it('does not create a personality_default_configs row on personality create', async () => {
     // New personalities cascade to the current global default at request time
     // via PersonalityService.loadPersonality. Auto-pinning was removed after
-    // it fossilized personalities against stale global defaults. Shapes
-    // imports still pin deliberately via their own upsert (ShapesImportHelpers.ts)
-    // — that path is unaffected by this change.
+    // it fossilized personalities against stale global defaults.
     mockPrisma.personality.create.mockResolvedValue(createMockPersonality());
 
     const handler = getCreateHandler();
