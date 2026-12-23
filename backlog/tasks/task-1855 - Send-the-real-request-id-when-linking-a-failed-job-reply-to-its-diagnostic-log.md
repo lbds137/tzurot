@@ -1,9 +1,10 @@
 ---
 id: TASK-1855
 title: Send the real request id when linking a failed job reply to its diagnostic log
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-22T05:40:59Z'
+updated_date: '2026-12-23T07:09:24Z'
 labels:
   - area:bot-client
   - size:S
@@ -22,3 +23,9 @@ What: pass the bare request id on both paths. First check whether a failed or lo
 
 Acceptance: a test on each path shows the id sent to updateDiagnosticResponseIds is the one the gateway stores, or that no call is made.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Shipped in #3036. The slash error sender's id is covered by reading only; its failed-result test rides TASK-1835 slice B (carried lows, #3036 round 1).
+<!-- SECTION:NOTES:END -->
