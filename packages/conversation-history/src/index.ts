@@ -57,4 +57,4 @@ export {
 } from './replyMemoryMatch.js';
 export { findUntriggeredMemoryCandidates } from './untriggeredMemoryCandidates.js';
 export { findSiblingCandidates, type SiblingCandidate } from './siblingCandidates.js';
-export { markDigestsPending } from './digestPending.js';
+export { markDigestsPending, clearDigestsUsingRows } from './digestPending.js';

@@ -25,6 +25,7 @@ import {
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { isBotOwner } from '@tzurot/common-types/utils/ownerMiddleware';
 import { countTextTokens } from '@tzurot/common-types/utils/tokenCounter';
+import { clearDigestsUsingRows } from '@tzurot/conversation-history';
 import type { AuthenticatedRequest } from '../../types.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { sendError, sendContractSuccess } from '../../utils/responseHelpers.js';
@@ -247,6 +248,7 @@ export const handleEditAssistantMessage = (deps: RouteDeps): RequestHandler => {
       sendRowChangedConflict(res);
       return;
     }
+    await clearDigestsUsingRows(prisma, { personalityId: row.personalityId, rowIds: [row.id] });
 
     // The history row is the source of truth and is already saved; a memory
     // failure must not turn a completed edit into an error.

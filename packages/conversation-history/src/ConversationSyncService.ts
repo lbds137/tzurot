@@ -24,6 +24,8 @@ import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { countTextTokens } from '@tzurot/common-types/utils/tokenCounter';
 import { forgetDeletedMessages } from './forgetDeletedMessages.js';
+import { clearDigestsUsingRows } from './digestPending.js';
+import { stripWhitespace } from './replyMemoryMatch.js';
 
 const logger = createLogger('ConversationSyncService');
 
@@ -152,6 +154,9 @@ export class ConversationSyncService {
     const dbRecordToChunks = groupObservedByDbRecord(observedMessages, dbMessages);
 
     let updated = 0;
+    // Rows whose wording changed, for the recap clear. A whitespace-only update
+    // (chunk joins lose newlines) is left out: ConversationSyncService.component.test.ts.
+    const rewordedIds: string[] = [];
     for (const [dbId, { dbMsg, chunks }] of dbRecordToChunks) {
       const collatedContent = collateChunksForSync(dbId, dbMsg, chunks);
       if (collatedContent === null) {
@@ -162,10 +167,14 @@ export class ConversationSyncService {
         const didUpdate = await this.updateMessageContent(dbId, collatedContent);
         if (didUpdate) {
           updated++;
+          if (stripWhitespace(collatedContent) !== stripWhitespace(dbMsg.content)) {
+            rewordedIds.push(dbId);
+          }
           logger.debug({ messageId: dbId, chunkCount: chunks.length }, 'Synced edited message');
         }
       }
     }
+    await clearDigestsUsingRows(this.prisma, { personalityId, rowIds: rewordedIds });
     return updated;
   }
 

@@ -14,6 +14,7 @@ function row(overrides: Partial<DigestSourceRow> & { index: number }): DigestSou
     createdAt: new Date(NOW.getTime() - index * 1000),
     channelId: 'c1',
     guildId: null,
+    editedAt: null,
     ...rest,
   };
 }
@@ -50,6 +51,14 @@ describe('buildDigestInput', () => {
     expect(result.truncated).toBe(true);
     expect(result.sourceRowCount).toBe(1);
     expect(result.sourceRowIds).toEqual(['row-0']);
+  });
+
+  it('returns each kept row editedAt parallel to sourceRowIds', () => {
+    const editedAt = new Date('2026-09-17T11:00:00.000Z');
+    const rows = [row({ index: 0 }), row({ index: 1, editedAt })];
+    const result = buildDigestInput({ rows, tz: 'UTC', names: NAMES });
+    expect(result.sourceRowIds).toEqual(['row-0', 'row-1']);
+    expect(result.sourceRowEditedAts).toEqual([null, editedAt]);
   });
 
   it('does not truncate when every row fits both caps', () => {

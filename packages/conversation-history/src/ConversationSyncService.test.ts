@@ -685,6 +685,12 @@ describe('ConversationSyncService', () => {
       expect(result).toEqual({ updated: 1, deleted: 0 });
       expect(update).toHaveBeenCalledWith('db-1', 'edited content');
       expect(softDelete).not.toHaveBeenCalled();
+      expect(mockPrismaClient.personaPersonalityDigest.updateMany).toHaveBeenCalledTimes(1);
+      expect(mockPrismaClient.personaPersonalityDigest.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { personalityId: 'p-1', sourceRowIds: { hasSome: ['db-1'] } },
+        })
+      );
     });
 
     it('does not update when content is unchanged', async () => {
@@ -699,6 +705,7 @@ describe('ConversationSyncService', () => {
 
       expect(result).toEqual({ updated: 0, deleted: 0 });
       expect(update).not.toHaveBeenCalled();
+      expect(mockPrismaClient.personaPersonalityDigest.updateMany).not.toHaveBeenCalled();
     });
 
     it('retains a record when at least ONE of its discord ids is still observed (some, not every)', async () => {

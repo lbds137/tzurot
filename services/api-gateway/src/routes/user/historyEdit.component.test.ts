@@ -111,6 +111,7 @@ describe('edit assistant reply (component, PGLite)', () => {
     await prisma.$executeRaw`DELETE FROM pending_memories`;
     await prisma.$executeRaw`DELETE FROM memories`;
     await prisma.$executeRaw`DELETE FROM conversation_history`;
+    await prisma.$executeRaw`DELETE FROM persona_personality_digests`;
     mockIsBotOwner.mockReturnValue(false);
 
     // One user message answered by two personalities (a shared trigger).
@@ -244,6 +245,31 @@ describe('edit assistant reply (component, PGLite)', () => {
     expect(rows[0].content).toBe('NEW-A');
     expect(rows[0].discordMessageId).toEqual([REPLY_A_DISCORD_ID, '444444444444444449']);
     expect(rows[0].editedAt).not.toBeNull();
+  });
+
+  it('clears the recap that used the edited row', async () => {
+    const recap = await prisma.personaPersonalityDigest.create({
+      data: {
+        id: '8d4f2a88-0000-4000-8000-00000000f401',
+        personaId: OWNER_PERSONA,
+        personalityId: PERSONALITY_A,
+        digestText: 'recap',
+        digestStatus: 'done',
+        sourceRowIds: [REPLY_A_ROW],
+      },
+    });
+
+    await patch(OWNER_DISCORD, REPLY_A_DISCORD_ID, {
+      rowId: REPLY_A_ROW,
+      content: 'NEW-A',
+      discordMessageIds: [REPLY_A_DISCORD_ID],
+    });
+
+    const stored = await prisma.personaPersonalityDigest.findUniqueOrThrow({
+      where: { id: recap.id },
+    });
+    expect(stored.digestText).toBeNull();
+    expect(stored.digestStatus).toBe('pending');
   });
 
   it('leaves the privacy mode and marks of the edited row unchanged', async () => {

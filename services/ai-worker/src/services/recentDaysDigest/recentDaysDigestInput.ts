@@ -24,6 +24,7 @@ export interface DigestSourceRow {
   createdAt: Date;
   channelId: string;
   guildId: string | null;
+  editedAt: Date | null;
 }
 
 export interface BuildDigestInputOptions {
@@ -38,6 +39,8 @@ export interface DigestInputWindow {
   windowStart: Date;
   sourceWatermark: Date;
   sourceRowIds: string[];
+  /** Parallel to `sourceRowIds`: each row's `editedAt` as read. */
+  sourceRowEditedAts: (Date | null)[];
   sourceRowCount: number;
   truncated: boolean;
 }
@@ -129,6 +132,7 @@ export function buildDigestInput(options: BuildDigestInputOptions): DigestInputW
     windowStart: oldest.createdAt,
     sourceWatermark: newest.createdAt,
     sourceRowIds: kept.map(row => row.id),
+    sourceRowEditedAts: kept.map(row => row.editedAt),
     sourceRowCount: kept.length,
     truncated,
   };

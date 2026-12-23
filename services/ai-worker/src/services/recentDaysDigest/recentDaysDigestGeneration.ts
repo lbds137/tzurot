@@ -45,6 +45,7 @@ export interface RawSourceRow {
   created_at: Date;
   channel_id: string;
   guild_id: string | null;
+  edited_at: Date | null;
 }
 
 /** Load one pair's window, newest-first, capped at `MAX_SOURCE_MESSAGES + 1`
@@ -58,7 +59,7 @@ export async function loadWindowRows(
   const windowFloor = new Date(now.getTime() - RECENT_DAYS_DIGEST.WINDOW_DAYS * 86_400_000);
   const floor = pair.epoch !== null && pair.epoch > windowFloor ? pair.epoch : windowFloor;
   const rows = await prisma.$queryRaw<RawSourceRow[]>`
-    SELECT id, role, content, created_at, channel_id, guild_id
+    SELECT id, role, content, created_at, channel_id, guild_id, edited_at
     FROM conversation_history
     WHERE persona_id = ${pair.personaId}::uuid AND personality_id = ${pair.personalityId}::uuid
       AND deleted_at IS NULL AND created_at >= ${floor}::timestamptz
@@ -73,6 +74,7 @@ export async function loadWindowRows(
     createdAt: row.created_at,
     channelId: row.channel_id,
     guildId: row.guild_id,
+    editedAt: row.edited_at,
   }));
 }
 

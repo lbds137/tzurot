@@ -120,6 +120,7 @@ function sourceRow(overrides: Record<string, unknown> = {}): Record<string, unkn
     created_at: new Date('2026-09-17T00:00:00.000Z'),
     channel_id: 'c1',
     guild_id: null,
+    edited_at: null,
     ...overrides,
   };
 }
@@ -349,6 +350,21 @@ describe('sweepRecentDaysDigests generation', () => {
     const stats = await sweepRecentDaysDigests(prisma, invoke);
     expect(stats.dead).toBe(1);
     expect(stats.failedBilled).toBe(0);
+  });
+
+  it('passes each source row id and editedAt to the success write', async () => {
+    setSettings();
+    selectDigestCandidatePairsMock.mockResolvedValue([makePair()]);
+    const editedAt = new Date('2026-09-17T01:00:00.000Z');
+    const prisma = fakePrisma([sourceRow({ edited_at: editedAt })]);
+    const invoke = makeInvoker('Jules and Nova talked.');
+
+    await sweepRecentDaysDigests(prisma, invoke);
+
+    expect(storeMocks.storeDigestSuccess).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ sourceRowIds: ['row-1'], sourceRowEditedAts: [editedAt] })
+    );
   });
 
   it('a 0-affected success write counts as a guard miss, not a generation', async () => {
