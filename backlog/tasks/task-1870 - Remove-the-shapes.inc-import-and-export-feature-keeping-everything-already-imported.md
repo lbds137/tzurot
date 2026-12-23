@@ -1,0 +1,38 @@
+---
+id: TASK-1870
+title: >-
+  Remove the shapes.inc import and export feature, keeping everything already
+  imported
+status: To Do
+assignee: []
+created_date: '2026-12-23T06:17:01Z'
+labels:
+  - area:ai-worker
+  - size:L
+  - state:ready
+dependencies: []
+priority: medium
+ordinal: 1830000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Why: Lila, 2026-12-23 01:13 EST (relayed by the Deck session): "I deleted my shapes.inc account and everything in it. they completely changed everything there so our old shapes exporter is probably dead. we should have Tzurot delete everything related to that feature". Not urgent; scheduled after joins (TASK-1158) and the settings slice (TASK-1763 4c).
+
+What goes: the /shapes command and all its subcommands; its gateway routes, client methods, schemas and conformance fixtures; the ai-worker import and export jobs, services/shapes, the queue job types, the fetch gate, and the import-job cleanup if nothing else uses it; README, getting-started, docs/commands.md:71, the feature page, and the shapes.inc line at docs/legal/PRIVACY_POLICY.md:107. The policy line goes live with the release that removes the feature, not before. A sweep for "shapes" also hits unrelated uses of the English word, so read each hit.
+
+What must survive:
+- Every imported character and memory. No memory row is deleted or changed. Baseline on 2026-12-23, dev and prod alike: 10,491 memories with source_system shapes-inc, all with legacy_shapes_user_id set. Recount after the change.
+- legacy_shapes_user_id and source_system on memories, as the record of where each memory came from.
+- shapes_persona_mappings (6 rows, 4 personas, dev and prod). services/ai-worker/src/services/reference/BatchResolvers.ts:31 reads it to resolve people by their shapes.inc ids, AccountExportAssembler.ts:458 exports it, and dev/prod sync copies it. No code writes it (searched services, packages and the schema for the model and table names). Keep it unless a separate check shows imported text no longer needs it.
+- ExportJob and its cleanup: account export uses the same table. Remove only the shapes side.
+
+Production data: there are no user_credentials rows at all in dev or prod, so there are no stored shapes.inc cookies to delete; recount before the release. import_jobs holds 2 completed rows in prod (1 user, last 2026-02-19) and 4 in dev. Dropping that table, or any other, needs a direct yes from Lila with fresh row counts, in a release after the code stops using it. The code removal does not wait for that.
+
+Checked: the conversation import (TASK-1174) has its own code in packages/tooling/src/memory/import-conversation*.ts and does not name shapes anywhere, so removing the import helpers does not affect it.
+
+Cards to settle when this ships: rule out TASK-259 and TASK-341 as obsolete; drop the shapes part of TASK-268, TASK-1719 and TASK-1720. TASK-133, 208, 273 and 958 are already Done. TASK-1176 (imported Lilith memories 4 to 5 hours late) stays open, because it is about data we keep.
+
+Acceptance: /shapes is gone from Discord; no route, job, client method or doc offers shapes.inc import or export; account export still works end to end in dev and still includes the mappings; a person mentioned by shapes.inc id in an imported memory still resolves to their persona; the memory counts above are unchanged.
+<!-- SECTION:DESCRIPTION:END -->
