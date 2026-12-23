@@ -3,9 +3,10 @@ id: TASK-1905
 title: >-
   Decide what to do about weigh-in memories left behind by purges before
   TASK-1859
-status: To Do
+status: Ruled Out
 assignee: []
 created_date: '2026-12-23T15:05:13Z'
+updated_date: '2026-12-23T17:51:01Z'
 labels:
   - area:api-gateway
   - size:S
@@ -27,3 +28,9 @@ Recommendation: No bulk cleanup - it would also delete memories people never ask
 
 Acceptance: the decision is recorded here. If the answer is yes, first count the purges the logs still show, then clean up only those channels, up to each purge time.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Owner ruling 2026-12-23 (AskUserQuestion): no bulk cleanup. A leftover cannot be told apart from a memory that is meant to outlive its history, so a cleanup would also delete memories nobody asked to remove. Anyone affected can delete them with the memory commands.
+<!-- SECTION:NOTES:END -->
