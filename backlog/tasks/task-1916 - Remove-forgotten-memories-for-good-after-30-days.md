@@ -27,6 +27,8 @@ Settle first:
 - Sync. memories is a synced table with a delete trigger, so a sweep in one environment removes the row in the other at the next sync.
 - TASK-1595: a reroll revive can bring back a deleted memory; the sweep must not race it.
 
+Owner ruling 2026-12-23: build it. Memories are erased about 30 days after they are forgotten. Forgotten facts keep their row, because it blocks relearning, and the policy says so. The /memory screens stay as they are. It ships switched off until the owner has seen the row count and said yes. The switch stays off in dev too: a delete in dev reaches prod at the next sync.
+
 Before the first prod run: count the rows it would delete (counts only), report the number to the owner, and wait for a direct yes. It is a prod data deletion.
 
 Acceptance: a PGLite test where a memory hidden 31 days ago is gone, one hidden 29 days ago stays, and a visible old one stays; the screens and the policy say what happens.
