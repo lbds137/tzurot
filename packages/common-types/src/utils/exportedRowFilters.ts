@@ -5,9 +5,12 @@ import type { Prisma } from '../services/prisma.js';
  * holds: conversation history, memories and memory facts for the given
  * personas. Deleted conversation rows (`deletedAt`) and deleted memories or
  * facts (`visibility: 'deleted'`) are left out; superseded facts with normal
- * visibility stay in. The export assembler and the export smoke's group-by
- * counts both read these filters, so the smoke's expected counts and the
- * export's contents come from one definition.
+ * visibility stay in. A fact can be forgotten in two ways: the `forgotten`
+ * flag, or `visibility: 'deleted'`. Both are left out, so a forgotten fact is
+ * in no part of the export. A fact replaced by a newer one stays in. The
+ * export assembler and the export smoke's group-by counts both read these
+ * filters, so the smoke's expected counts and the export's contents come from
+ * one definition.
  */
 export function exportedRowFilters(personaIds: string[]): {
   conversationHistory: Prisma.ConversationHistoryWhereInput;
@@ -27,6 +30,7 @@ export function exportedRowFilters(personaIds: string[]): {
   const memoryFact = {
     personaId: { in: personaIds },
     visibility: { not: 'deleted' },
+    forgotten: false,
   } satisfies Prisma.MemoryFactWhereInput;
 
   return { conversationHistory, memory, memoryFact };

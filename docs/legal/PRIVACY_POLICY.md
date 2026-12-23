@@ -54,7 +54,7 @@ still reach you:
 - **If we can reach you**, we first send you a DM naming a concrete deletion
   date **at least 30 days away**. Using the bot once — any command or chat
   message — resets your inactivity clock entirely and cancels the deletion.
-  The notice also points you at `/settings data export` (take a full copy of
+  The notice also points you at `/settings data export` (take a copy of
   your data) and `/settings data delete` (delete immediately instead of
   waiting). About a week before that date, if you still have not used the
   bot, we send one reminder DM restating the same deletion date; no other
@@ -118,12 +118,12 @@ We never sell your data.
 
 ## Your controls
 
-- **Memory**: browse, search, correct, and forget individual memories and facts (`/memory`); batch-delete or purge a character's memories. Honest detail: forgetting removes a memory from use and from view **immediately**, but the underlying row is kept, marked deleted. It is hard-erased only when you delete the associated persona or character, or when you delete your account (`/settings data delete`). Rows marked deleted are not in your data export. Deleting a character's reply in Discord also forgets the memory made from it, once the bot has re-read that part of the channel; pinned memories, and memories it cannot match to that reply with certainty, are kept. **Fresh mode** stops replies from using your memories, the recap of recent days and history from other channels for a session; **incognito mode** stops memory writes for a session, with retroactive forget. That marks the matching rows deleted, the same as any other forget.
+- **Memory**: browse, search, correct, and forget individual memories and facts (`/memory`); batch-delete or purge a character's memories. Honest detail: forgetting removes a memory from use and from view **immediately**, but the underlying row is kept, marked deleted. It is hard-erased when you delete the associated persona or character, or when your account is erased (by you with `/settings data delete`, or under the inactivity rule above). Forgotten memories and facts are not in your data export. Deleting a character's reply in Discord also forgets the memory made from it, once the bot has re-read that part of the channel; pinned memories, and memories it cannot match to that reply with certainty, are kept. **Fresh mode** stops replies from using your memories, the recap of recent days and history from other channels for a session; **incognito mode** stops memory writes for a session, with retroactive forget. That marks the matching rows deleted, the same as any other forget.
 - **History**: clear your conversation history (`/history clear` — a soft reset, with undo).
 - **Notifications**: release announcements are sent only to accounts that have actually used the bot (a real conversation, a connected key, or an explicit `/notifications` preference — never mere presence in a channel the bot can read), default to breaking-change releases only, and are opt-out (`/notifications disable`, or pick a level).
 - **Keys**: remove a connected API key at any time (immediate hard delete).
 - **Creations**: delete your personas and characters (deletion cascades to their conversation history and memories).
-- **Export everything**: export all data associated with your account in a portable format (`/settings data export`). Rows marked deleted are not in the export. A deleted message or rerolled reply is erased by a daily cleanup 30 days after it was deleted.
+- **Export everything**: export the data associated with your account in a portable format (`/settings data export`). Forgotten memories and facts, deleted messages and rerolled replies are not in the export. A deleted message or rerolled reply is erased by a daily cleanup at most about 30 days after it was deleted.
 - **Delete everything**: permanently erase all data associated with your account, with an explicit confirmation step (`/settings data delete`). Facts any character recorded about you are erased wherever they are tagged with your username, a persona name, or a preferred name; a different label, like a nickname someone else coined (say "Ali" for "Alice"), is not recognized and may persist — contact the operator to have one removed. Because the match is by name, facts tagged with a name another user also goes by may be removed along with yours. You can also contact the operator (see "Contact") to request removal of anything without a self-serve path.
 
 ## Age requirement

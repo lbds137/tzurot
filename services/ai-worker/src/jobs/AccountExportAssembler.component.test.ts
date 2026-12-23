@@ -425,6 +425,17 @@ describe('assembleAccountExport (component, PGLite)', () => {
         visibility: 'deleted',
       },
     });
+    await prisma.memoryFact.create({
+      data: {
+        id: nextId(),
+        personaId: personaC,
+        personalityId: PERSONALITY_X,
+        statement: 'FORGOTTEN-FACT-MARKER',
+        entityTags: ['user:carol'],
+        forgotten: true,
+        supersededAt: new Date(),
+      },
+    });
 
     const payload = await assembleAccountExport(prisma, userC);
 
@@ -436,6 +447,10 @@ describe('assembleAccountExport (component, PGLite)', () => {
     ]);
     const serialized = JSON.stringify(payload);
     expect(serialized).not.toContain('DELETED-');
+    expect(serialized).not.toContain('FORGOTTEN-FACT-MARKER');
     expect(Object.values(buildAccountExportFiles(payload)).join('\n')).not.toContain('DELETED-');
+    expect(Object.values(buildAccountExportFiles(payload)).join('\n')).not.toContain(
+      'FORGOTTEN-FACT-MARKER'
+    );
   });
 });

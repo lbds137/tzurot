@@ -114,8 +114,8 @@ voice, no setup. When you want more:
 
 ## Your data
 
-- `/settings data export` packages everything your account owns into a ZIP
-  (link lives 24 hours).
+- `/settings data export` packages the data in your account into a ZIP, except
+  what you have forgotten or deleted (link lives 24 hours).
 - `/settings data delete` permanently erases your account after a typed
   confirmation.
 - `/notifications` controls release-notes DMs — they only ever go to people

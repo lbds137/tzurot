@@ -385,7 +385,7 @@ describe('formatMemoriesMd', () => {
 });
 
 describe('formatFactsMd', () => {
-  it('buckets facts into current, superseded, and forgotten with details', () => {
+  it('buckets facts into current and superseded with details', () => {
     const md = formatFactsMd('Azura', [
       makeFactRow({ entityTags: ['user:alice', 'topic:tea'] }),
       makeFactRow({
@@ -393,15 +393,13 @@ describe('formatFactsMd', () => {
         statement: 'Alice liked coffee',
         supersededAt: new Date('2026-06-15T00:00:00Z'),
       }),
-      makeFactRow({ id: 'fact-3', statement: 'never mind', forgotten: true }),
     ]);
 
     expect(md).toContain('## Current (1)');
     expect(md).toContain('- Alice likes tea — _since 2026-06-01; tags: user:alice, topic:tea_');
     expect(md).toContain('## Superseded (1)');
     expect(md).toContain('superseded 2026-06-15');
-    expect(md).toContain('## Forgotten (1)');
-    expect(md).toContain('- never mind');
+    expect(md).not.toContain('## Forgotten');
   });
 
   it('omits empty buckets', () => {

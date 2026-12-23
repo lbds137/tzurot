@@ -15,6 +15,7 @@ describe('exportedRowFilters', () => {
       memoryFact: {
         personaId: { in: ['persona-1', 'persona-2'] },
         visibility: { not: 'deleted' },
+        forgotten: false,
       },
     });
   });
@@ -24,6 +25,10 @@ describe('exportedRowFilters', () => {
 
     expect(filters.conversationHistory).toEqual({ personaId: { in: [] }, deletedAt: null });
     expect(filters.memory).toEqual({ personaId: { in: [] }, visibility: { not: 'deleted' } });
-    expect(filters.memoryFact).toEqual({ personaId: { in: [] }, visibility: { not: 'deleted' } });
+    expect(filters.memoryFact).toEqual({
+      personaId: { in: [] },
+      visibility: { not: 'deleted' },
+      forgotten: false,
+    });
   });
 });

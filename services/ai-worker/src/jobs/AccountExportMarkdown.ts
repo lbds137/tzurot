@@ -283,15 +283,13 @@ function factBullet(fact: ExportFactRow): string {
 }
 
 export function formatFactsMd(characterName: string, rows: ExportFactRow[]): string {
-  const current = rows.filter(fact => !fact.forgotten && fact.supersededAt === null);
-  const superseded = rows.filter(fact => !fact.forgotten && fact.supersededAt !== null);
-  const forgotten = rows.filter(fact => fact.forgotten);
+  const current = rows.filter(fact => fact.supersededAt === null);
+  const superseded = rows.filter(fact => fact.supersededAt !== null);
 
   const lines = [`# Facts — ${characterName}`];
   const sections: [string, ExportFactRow[]][] = [
     ['Current', current],
     ['Superseded', superseded],
-    ['Forgotten', forgotten],
   ];
   for (const [heading, sectionRows] of sections) {
     if (sectionRows.length === 0) {
