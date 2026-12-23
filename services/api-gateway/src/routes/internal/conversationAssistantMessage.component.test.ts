@@ -13,8 +13,10 @@ import { createTestPGlite, loadPGliteSchema, seedUserWithPersona } from '@tzurot
 import { PrismaPGlite } from 'pglite-prisma-adapter';
 import { PrismaClient } from '@tzurot/common-types/services/prisma';
 import { selectDigestCandidatePairs } from '@tzurot/common-types/services/recentDaysDigestSelection';
-import { ConversationHistoryService } from '@tzurot/conversation-history';
+import { ConversationHistoryService, mergeMessageMetadata } from '@tzurot/conversation-history';
+import type { TurnMode } from '@tzurot/common-types/types/schemas/message';
 import { resolveStoredTurnMode } from '@tzurot/common-types/utils/storedTurnMode';
+import { generateConversationHistoryUuid } from '@tzurot/common-types/utils/deterministicUuid';
 import type { PGlite } from '@electric-sql/pglite';
 import { handlePersistUserMessage } from './conversationUserMessage.js';
 import { handlePersistAssistantMessage } from './conversationAssistantMessage.js';
@@ -161,7 +163,7 @@ describe('POST /internal/conversation/assistant-message (PGLite incognito trigge
   it.each([
     { name: 'all on', usesPast: true },
     { name: 'without past only', usesPast: false },
-  ])('turns a trigger row stored $name into no trace, keeping usesPast', async ({ usesPast }) => {
+  ])('keeps a trigger row stored $name as its own trace-leaving mode', async ({ usesPast }) => {
     const u1 = await request(app)
       .post('/internal/conversation/user-message')
       .send({
@@ -200,10 +202,148 @@ describe('POST /internal/conversation/assistant-message (PGLite incognito trigge
       where: { role: 'user' },
       select: { messageMetadata: true },
     });
+    // The row records its own mode, which leaves a trace: the reply's mode is not its author's.
+    expect(row.messageMetadata).toEqual({
+      turnMode: { usesPast, leavesTrace: true, knowsYou: true },
+      incognito: false,
+    });
     expect(resolveStoredTurnMode(row.messageMetadata)).toEqual({
       usesPast,
-      leavesTrace: false,
+      leavesTrace: true,
       knowsYou: true,
+    });
+  });
+
+  describe('a shared reply does not mark a row that records its own trace-leaving mode', () => {
+    const OWN_MODE = { usesPast: true, leavesTrace: true, knowsYou: true };
+    const NO_TRACE_MODE = { usesPast: false, leavesTrace: false, knowsYou: true };
+
+    async function storeUserRow(discordMessageId: string, secondsAgo: number): Promise<void> {
+      const response = await request(app)
+        .post('/internal/conversation/user-message')
+        .send({
+          channelId: CHANNEL_ID,
+          guildId: GUILD_ID,
+          personalityId: PERSONALITY_ID,
+          personaId: PERSONA_ID,
+          content: `Row ${discordMessageId}`,
+          discordMessageId,
+          messageTime: new Date(NOW.getTime() - secondsAgo * 1_000).toISOString(),
+        });
+      expect(response.status).toBe(200);
+    }
+
+    /** Stamps a stored row's own turn mode through the server-side merge, as production writes do. */
+    async function setRowMode(discordMessageId: string, turnMode: TurnMode): Promise<void> {
+      const row = await prisma.conversationHistory.findFirstOrThrow({
+        where: { discordMessageId: { has: discordMessageId } },
+        select: { id: true },
+      });
+      await mergeMessageMetadata(prisma, row.id, { turnMode }, { operation: 'test-row-mode' });
+    }
+
+    it('id branch: keeps an own trace-leaving row, and still marks a row with no mode and a row with a no-trace mode', async () => {
+      const ownId = '100000000000000031';
+      const plainId = '100000000000000032';
+      const noTraceId = '100000000000000033';
+      await storeUserRow(ownId, 30);
+      await storeUserRow(plainId, 20);
+      await storeUserRow(noTraceId, 10);
+      await setRowMode(ownId, OWN_MODE);
+      await setRowMode(noTraceId, NO_TRACE_MODE);
+
+      const response = await request(app)
+        .post('/internal/conversation/assistant-message')
+        .send({
+          channelId: CHANNEL_ID,
+          guildId: GUILD_ID,
+          personalityId: PERSONALITY_ID,
+          personaId: PERSONA_ID,
+          content: 'Shared, off the record.',
+          chunkMessageIds: ['100000000000000034'],
+          userMessageTime: new Date(NOW.getTime() - 5_000).toISOString(),
+          incognito: true,
+          incognitoKind: 'session',
+          triggerMessageIds: [ownId, plainId, noTraceId],
+        });
+      expect(response.status).toBe(200);
+
+      const metadataOf = async (discordMessageId: string) =>
+        (
+          await prisma.conversationHistory.findFirstOrThrow({
+            where: { discordMessageId: { has: discordMessageId } },
+            select: { messageMetadata: true },
+          })
+        ).messageMetadata;
+      expect(await metadataOf(ownId)).toEqual({ turnMode: OWN_MODE });
+      expect(await metadataOf(plainId)).toEqual({ incognito: true, incognitoKind: 'session' });
+      expect(await metadataOf(noTraceId)).toEqual({
+        turnMode: NO_TRACE_MODE,
+        incognito: true,
+        incognitoKind: 'session',
+      });
+    });
+
+    it('fallback branch: keeps the deterministic trigger row when it records its own trace-leaving mode', async () => {
+      const userTime = new Date(NOW.getTime() - 40_000);
+      const rowDiscordId = '100000000000000041';
+      await storeUserRow(rowDiscordId, 40);
+      await setRowMode(rowDiscordId, OWN_MODE);
+
+      const response = await request(app)
+        .post('/internal/conversation/assistant-message')
+        .send({
+          channelId: CHANNEL_ID,
+          guildId: GUILD_ID,
+          personalityId: PERSONALITY_ID,
+          personaId: PERSONA_ID,
+          content: 'Fallback, off the record.',
+          chunkMessageIds: ['100000000000000042'],
+          userMessageTime: userTime.toISOString(),
+          incognito: true,
+          incognitoKind: 'session',
+        });
+      expect(response.status).toBe(200);
+
+      const row = await prisma.conversationHistory.findFirstOrThrow({
+        where: { discordMessageId: { has: rowDiscordId } },
+        select: { id: true, messageMetadata: true },
+      });
+      // Positive control: the row is the deterministic one the fallback addresses.
+      expect(row.id).toBe(
+        generateConversationHistoryUuid(CHANNEL_ID, PERSONALITY_ID, PERSONA_ID, userTime)
+      );
+      expect(row.messageMetadata).toEqual({ turnMode: OWN_MODE });
+    });
+
+    it('fallback branch: marks the deterministic trigger row when it records no mode', async () => {
+      const userTime = new Date(NOW.getTime() - 50_000);
+      const rowDiscordId = '100000000000000051';
+      await storeUserRow(rowDiscordId, 50);
+
+      const response = await request(app)
+        .post('/internal/conversation/assistant-message')
+        .send({
+          channelId: CHANNEL_ID,
+          guildId: GUILD_ID,
+          personalityId: PERSONALITY_ID,
+          personaId: PERSONA_ID,
+          content: 'Fallback, unmoded row.',
+          chunkMessageIds: ['100000000000000052'],
+          userMessageTime: userTime.toISOString(),
+          incognito: true,
+          incognitoKind: 'session',
+        });
+      expect(response.status).toBe(200);
+
+      const row = await prisma.conversationHistory.findFirstOrThrow({
+        where: { discordMessageId: { has: rowDiscordId } },
+        select: { id: true, messageMetadata: true },
+      });
+      expect(row.id).toBe(
+        generateConversationHistoryUuid(CHANNEL_ID, PERSONALITY_ID, PERSONA_ID, userTime)
+      );
+      expect(row.messageMetadata).toEqual({ incognito: true, incognitoKind: 'session' });
     });
   });
 });
