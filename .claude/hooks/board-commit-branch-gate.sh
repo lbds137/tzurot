@@ -118,7 +118,7 @@
 #     bypassed count lands below the commit count and the comparison blocks.
 #     The documented form is the prefix on the `git commit` itself. Pinned by
 #     a probe case.
-# The threat model is the habitual mis-commit shape (plain `git add tracker/
+# The threat model is the habitual mis-commit shape (plain `git add backlog/
 # && git commit`, 3 observed incidents) — exotic spellings are not written by
 # accident.
 

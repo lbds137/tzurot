@@ -167,7 +167,7 @@ fi
 
 # The tracker store and the board belong to the MAIN checkout. A `pnpm tracker`
 # MUTATION run from a linked worktree writes the task file into that worktree's
-# own tracker/, where no query can reach it — and the id it is issued is the one
+# own backlog/, where no query can reach it — and the id it is issued is the one
 # the worktree's base knew about, so it collides with one develop already gave
 # out. `pnpm` is otherwise never blocked by this hook, so the match is narrow:
 # mutating subcommands only, read-only queries stay allowed.
@@ -250,7 +250,7 @@ if grep -qE "$TRACKER_MUTATION_RE" <<<"$CMD" \
 TRACKER WRITE FROM A WORKTREE — file it from the main checkout
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 The shell is inside a linked worktree ('$EFFECTIVE_CWD'), so this
-tracker write would land in THAT tree's tracker/ — invisible to every
+tracker write would land in THAT tree's backlog/ — invisible to every
 query until someone notices, and numbered from the ids this worktree's
 base happens to contain, so it can collide with one already issued.
 
