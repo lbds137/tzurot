@@ -1,10 +1,11 @@
 ---
 id: TASK-1861
 title: Reroll paths delete pending memory rows after the memory update
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot-b
 created_date: '2026-12-22T17:50:11Z'
-updated_date: '2026-12-23T14:11:34Z'
+updated_date: '2026-12-23T14:35:23Z'
 labels:
   - area:db
   - size:M
