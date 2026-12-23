@@ -71,6 +71,12 @@ interface BaseSettingFields {
    */
   plainDisplay?: boolean;
   /**
+   * For ENUM settings whose value can fail to load: shown in place of the value
+   * when the session has none for this setting, and the drill-down then renders
+   * no set buttons.
+   */
+  missingDisplay?: string;
+  /**
    * For TRI_STATE settings at tiers where enabling is disallowed: omits the
    * Enable button (rendering Use the default and Disable only) and rejects `:true` button
    * interactions before invoking the update handler.
@@ -126,6 +132,9 @@ export interface SettingValue<T = unknown> {
   source: SettingSource;
   /** What this field would resolve to if THIS tier's override were removed. */
   parentValue: T;
+  /** For a plain setting: the line saying why the value is what it is, shown
+   * where a cascade setting shows its status. Absent = no line. */
+  decidedText?: string;
 }
 
 /**
@@ -176,6 +185,11 @@ export interface SettingsDashboardSession {
   entityId: string;
   /** Display name for the entity */
   entityName: string;
+  /**
+   * The character's slug, set when a character dashboard opens. Absent on other
+   * dashboards and on sessions written before the field existed.
+   */
+  entitySlug?: string;
   /** Current settings data */
   data: SettingsData;
   /** Current view */
@@ -245,6 +259,12 @@ export interface SettingsPage {
    * dashboard whose pages carry no section prints no headings.
    */
   section?: string;
+  /**
+   * A paragraph the overview prints under its description while this page is
+   * open. It states the page's scope: on this page it replaces the config's
+   * `scopeNote` and `descriptionNote`.
+   */
+  note?: string;
   /** Ids of the settings shown on this page (must exist in config.settings) */
   settingIds: string[];
 }
@@ -286,8 +306,9 @@ export interface SettingsDashboardConfig {
   /**
    * States who this tier's settings affect and which tier overrides them.
    * Rendered on its own line in the overview embed. Required so a new
-   * dashboard cannot omit the scope statement. Receives the session's
-   * `entityName`; configs that don't need it ignore the parameter.
+   * dashboard cannot omit the scope statement. A page with its own `note`
+   * replaces it on that page. Receives the session's `entityName`; configs that
+   * don't need it ignore the parameter.
    */
   scopeNote: (entityName: string) => string;
   /**

@@ -49,9 +49,11 @@ export interface SettingsCommandHandlerOptions {
    */
   entityType: string;
   /**
-   * Dashboard configuration forwarded verbatim to the underlying handlers.
+   * Dashboard configuration forwarded to the underlying handlers. A function
+   * form is resolved on every interaction from the presser's user id, so a
+   * dashboard whose pages depend on who is looking never trusts the render.
    */
-  settingsConfig: SettingsDashboardConfig;
+  settingsConfig: SettingsDashboardConfig | ((userId: string) => SettingsDashboardConfig);
   /**
    * Build a per-interaction `SettingUpdateHandler` bound to a specific entity ID.
    * Called once per interaction with the entity ID extracted from the custom ID.
@@ -86,6 +88,10 @@ export function createSettingsCommandHandlers(
 ): SettingsCommandHandlers {
   const { entityType, settingsConfig, createUpdateHandler, createResetHandler } = options;
 
+  // Takes the interaction so a static config never reads the presser
+  const configFor = (interaction: { user: { id: string } }): SettingsDashboardConfig =>
+    typeof settingsConfig === 'function' ? settingsConfig(interaction.user.id) : settingsConfig;
+
   /**
    * Extract the entity ID from an interaction's custom ID. Returns null if the
    * custom ID doesn't belong to this dashboard OR if parsing fails.
@@ -104,7 +110,7 @@ export function createSettingsCommandHandlers(
       if (entityId === null) {
         return;
       }
-      await handleSettingsSelectMenu(interaction, settingsConfig);
+      await handleSettingsSelectMenu(interaction, configFor(interaction));
     },
 
     handleButton: async interaction => {
@@ -114,7 +120,7 @@ export function createSettingsCommandHandlers(
       }
       await handleSettingsButton(
         interaction,
-        settingsConfig,
+        configFor(interaction),
         createUpdateHandler(entityId),
         createResetHandler(entityId)
       );
@@ -125,7 +131,7 @@ export function createSettingsCommandHandlers(
       if (entityId === null) {
         return;
       }
-      await handleSettingsModal(interaction, settingsConfig, createUpdateHandler(entityId));
+      await handleSettingsModal(interaction, configFor(interaction), createUpdateHandler(entityId));
     },
 
     isInteraction: customId => isSettingsInteraction(customId, entityType),

@@ -214,6 +214,8 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/character/browseHelpers.ts | escapeMarkdown | 2 |
 | services/bot-client/src/commands/character/characterDashboardShared.ts | channelId | 1 |
 | services/bot-client/src/commands/character/characterDashboardShared.ts | id | 1 |
+| services/bot-client/src/commands/character/characterMemorySwitchSettings.ts | id | 2 |
+| services/bot-client/src/commands/character/characterMemorySwitchSettings.ts | user | 2 |
 | services/bot-client/src/commands/character/create.ts | channelId | 1 |
 | services/bot-client/src/commands/character/create.ts | id | 5 |
 | services/bot-client/src/commands/character/create.ts | user | 5 |
@@ -251,6 +253,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/character/sectionContext.ts | id | 2 |
 | services/bot-client/src/commands/character/sectionContext.ts | user | 2 |
 | services/bot-client/src/commands/character/sections.ts | escapeMarkdown | 3 |
+| services/bot-client/src/commands/character/settings.ts | id | 1 |
 | services/bot-client/src/commands/character/tagsRendering.ts | addFields | 1 |
 | services/bot-client/src/commands/character/tagsRendering.ts | escapeMarkdown | 1 |
 | services/bot-client/src/commands/character/truncationWarning.ts | id | 1 |
@@ -3306,4 +3309,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3236 entries across 7431 sites.
+Total: 3239 entries across 7436 sites.

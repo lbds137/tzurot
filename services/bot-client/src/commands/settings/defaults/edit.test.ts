@@ -503,7 +503,7 @@ describe('User Default Settings Dashboard', () => {
   });
 
   describe('Reset page / Reset all', () => {
-    const memoryPageSession = (extraData: Record<string, unknown> = {}) => ({
+    const ltmPageSession = (extraData: Record<string, unknown> = {}) => ({
       data: {
         userId: 'user-456',
         entityId: 'user-456',
@@ -548,7 +548,7 @@ describe('User Default Settings Dashboard', () => {
     });
 
     it("Reset page clears exactly the page's locally-set settings in one PATCH", async () => {
-      mockSessionManager.get.mockReturnValue(memoryPageSession());
+      mockSessionManager.get.mockReturnValue(ltmPageSession());
       const interaction = buttonWithReset(
         'user-defaults-settings::reset-confirm::user-456::page:ltm'
       );
@@ -566,7 +566,7 @@ describe('User Default Settings Dashboard', () => {
 
     it('Reset all clears every locally-set setting across pages in one PATCH', async () => {
       mockSessionManager.get.mockReturnValue(
-        memoryPageSession({
+        ltmPageSession({
           maxMessages: {
             localValue: 25,
             hasLocalOverride: true,
@@ -592,7 +592,7 @@ describe('User Default Settings Dashboard', () => {
     });
 
     it('a scope-less reset on this dashboard answers the out-of-date notice', async () => {
-      mockSessionManager.get.mockReturnValue(memoryPageSession());
+      mockSessionManager.get.mockReturnValue(ltmPageSession());
       const interaction = buttonWithReset('user-defaults-settings::reset::user-456');
 
       await handleUserDefaultsButton(interaction);
