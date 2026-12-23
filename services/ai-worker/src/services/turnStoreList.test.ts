@@ -51,7 +51,12 @@ function leadingWord(cell: string): string | undefined {
   return cell.startsWith('`') ? cell.split('`')[1] : undefined;
 }
 
-/** The first table under `heading`, read up to the next `##` heading. */
+/**
+ * Reads the table under `heading`. It takes every `|` line from the heading up to
+ * the next `##` heading, not only the first table: the first line is the header
+ * and the rest, minus the separator, are rows. A section with a second table would
+ * merge it into the first.
+ */
 function readTable(doc: string, heading: string): Table {
   const lines = doc.split('\n');
   const start = lines.indexOf(heading);
@@ -94,9 +99,12 @@ function outcomeCells(table: Table): { store: string; column: string; cell: stri
   );
 }
 
-/** Basenames of every file under each service's and package's src, minus node_modules and dist. */
-function codeFileNames(): Set<string> {
-  const names = new Set<string>();
+/**
+ * Every file under each service's and package's src, minus node_modules and dist,
+ * keyed by basename. A bare name in a Code column must resolve to exactly one file.
+ */
+function codeFilesByName(): Map<string, string[]> {
+  const byName = new Map<string, string[]>();
   for (const area of ['services', 'packages']) {
     const areaDir = resolve(REPO_ROOT, area);
     for (const pkg of readdirSync(areaDir, { withFileTypes: true })) {
@@ -109,12 +117,12 @@ function codeFileNames(): Set<string> {
           .split(sep)
           .some(segment => segment === 'node_modules' || segment === 'dist');
         if (entry.isFile() && !skipped) {
-          names.add(entry.name);
+          byName.set(entry.name, [...(byName.get(entry.name) ?? []), entry.parentPath]);
         }
       }
     }
   }
-  return names;
+  return byName;
 }
 
 describe('turn store list: rows match the content stores in the tables', () => {
@@ -214,14 +222,26 @@ describe('turn store list: columns and outcome words', () => {
 
 describe('turn store list: Code files exist', () => {
   it('every backticked file in a Code column exists', () => {
-    const bareNames = codeFileNames();
+    const byName = codeFilesByName();
     const problems = TABLES.flatMap(table =>
       table.rows.flatMap(row =>
-        backticked(cellOf(table, row, 'Code'))
-          .filter(name =>
-            name.includes('/') ? !existsSync(resolve(REPO_ROOT, name)) : !bareNames.has(name)
-          )
-          .map(name => `${table.name} / ${row.store} / Code: \`${name}\` does not exist`)
+        backticked(cellOf(table, row, 'Code')).flatMap(name => {
+          if (name.includes('/')) {
+            return existsSync(resolve(REPO_ROOT, name))
+              ? []
+              : [`${table.name} / ${row.store} / Code: \`${name}\` does not exist`];
+          }
+          const matches = byName.get(name) ?? [];
+          if (matches.length === 0) {
+            return [`${table.name} / ${row.store} / Code: \`${name}\` does not exist`];
+          }
+          // A bare name that several files share proves nothing about which one the row means.
+          return matches.length > 1
+            ? [
+                `${table.name} / ${row.store} / Code: \`${name}\` is ambiguous (${matches.length} files); give its path`,
+              ]
+            : [];
+        })
       )
     );
     expect(problems).toEqual([]);

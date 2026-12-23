@@ -154,6 +154,7 @@ async function deletePendingsAndReplan(
   replies: PlannedReply[]
 ): Promise<{ plans: DeletedReplyMemoryPlan[]; settled: PendingsSettled }> {
   const pendingIds = replies.flatMap(({ memory }) => memory.pendingIds);
+  // Only witnesses the order: its count and reason are the last delete's, not totals.
   let settled = pendingsLeft('no planned reply had one');
   if (pendingIds.length > 0) {
     settled = await deletePendings(tx, { id: { in: pendingIds } });

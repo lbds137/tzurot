@@ -165,10 +165,11 @@ export interface StoreDigestSuccessInput {
  * update counts as an edit here too, so it refuses that one store and the next
  * sweep tries again. These are pinned by recentDaysDigestStore.component.test.ts.
  *
- * The source rows are locked `FOR SHARE` in id order, so that a concurrent edit
- * either commits first (and the count then differs) or waits for this statement
- * (and then clears the stored recap). The waiting half is not verified: the
- * PGLite tests have one connection.
+ * The lock order is the history rows first (`FOR SHARE`, in id order), then the
+ * digest row. A concurrent edit either commits first (and the count then differs)
+ * or waits for this statement (and then clears the stored recap). No test pins the
+ * waiting half: it was checked by hand on Postgres, where a store that waited wrote
+ * 0 rows and an edit that waited cleared the recap. PGLite has one connection.
  */
 export async function storeDigestSuccess(
   prisma: PrismaClient,
@@ -176,7 +177,7 @@ export async function storeDigestSuccess(
 ): Promise<number> {
   return prisma.$executeRaw`
     WITH seen AS (
-      SELECT * FROM unnest(${input.sourceRowIds}::uuid[], ${input.sourceRowEditedAts}::timestamptz[])
+      SELECT * FROM unnest(${input.sourceRowIds}::uuid[], ${input.sourceRowEditedAts}::timestamp(3)[])
         AS s(id, edited_at)
     ),
     live AS (

@@ -202,6 +202,8 @@ describe('turn mode tables: every pinnedBy resolves to an existing test', () => 
     ]);
   });
 
+  // The title is read from the source text by regex. Not handled: `it.each` and
+  // `.concurrent` titles, escaped quotes inside a title, and commented-out tests.
   it.each(pinned)('%s is pinned by an existing test in services/ai-worker', (_name, pin) => {
     expect(pin.file.startsWith('services/ai-worker/')).toBe(true);
     const source = readFileSync(resolve(REPO_ROOT, pin.file), 'utf8');

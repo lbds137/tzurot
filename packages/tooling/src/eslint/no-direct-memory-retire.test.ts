@@ -90,6 +90,10 @@ describe('invalid — form b: memory deletes', () => {
     expect(lint(`tx.memory.deleteMany({ where: { personaId } });`)).toHaveLength(1);
   });
 
+  it('flags a Map held in a variable named memory (accepted false positive)', () => {
+    expect(lint(`const memory = new Map(); memory.delete('k');`)).toHaveLength(1);
+  });
+
   it('flags memory.delete()', () => {
     expect(lint(`this.prisma.memory.delete({ where: { id } });`)).toHaveLength(1);
   });
@@ -224,6 +228,20 @@ describe('valid — retirement-free writes are never flagged', () => {
   it('ignores an aliased receiver', () => {
     // Accepted gap: the alias is not traced back to the model.
     expect(lint(`const m = tx.memory; m.deleteMany({ where: {} });`)).toHaveLength(0);
+  });
+
+  it('ignores a schema-qualified table in raw SQL', () => {
+    // Accepted gap: the table name carries a schema prefix the statement check does not match.
+    expect(lint('tx.$executeRaw`DELETE FROM public.memories WHERE id = ${id}`;')).toHaveLength(0);
+  });
+
+  it('ignores an upsert-style raw UPDATE that sets visibility in its ON CONFLICT clause', () => {
+    // Accepted gap: only a bare `UPDATE memories` is matched, not `DO UPDATE SET`.
+    expect(
+      lint(
+        "tx.$executeRaw`INSERT INTO memories (id, visibility) VALUES (${id}, 'deleted') ON CONFLICT (id) DO UPDATE SET visibility = 'deleted'`;"
+      )
+    ).toHaveLength(0);
   });
 
   it('ignores a plain object that merely contains the shape', () => {

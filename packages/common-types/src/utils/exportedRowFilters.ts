@@ -7,7 +7,9 @@ import type { Prisma } from '../services/prisma.js';
  * facts (`visibility: 'deleted'`) are left out; superseded facts with normal
  * visibility stay in. A fact can be forgotten in two ways: the `forgotten`
  * flag, or `visibility: 'deleted'`. Both are left out, so a forgotten fact is
- * in no part of the export. A fact replaced by a newer one stays in. The
+ * in no part of the export. A fact replaced by a newer one stays in, and its
+ * `supersededById` can name a forgotten fact, which is not exported, so that
+ * pointer dangles in the export. The
  * export assembler and the export smoke's group-by counts both read these
  * filters, so the smoke's expected counts and the export's contents come from
  * one definition.
