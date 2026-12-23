@@ -38,6 +38,13 @@ vi.mock('./memoryDeletionPropagation.js', () => ({
   deletePendingMemoriesForMessages: mockDeletePendingMemoriesForMessages,
   propagateDeletionToFacts: mockPropagateDeletionToFacts,
 }));
+const { mockForgetUntriggeredMemories } = vi.hoisted(() => ({
+  mockForgetUntriggeredMemories: vi.fn(async () => undefined),
+}));
+vi.mock('./purgeUntriggeredMemories.js', () => ({
+  forgetUntriggeredMemories: mockForgetUntriggeredMemories,
+}));
+
 // Helper to create a mock Prisma client with transaction support
 function createMockPrismaClient() {
   const mockClient = {
@@ -363,6 +370,55 @@ describe('ConversationRetentionService', () => {
       await expect(service.cleanupOldHistory(30)).resolves.toBe(1);
 
       expect(mockPropagateDeletionToMemories).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('untriggered-memory seam', () => {
+    it.each([
+      ['a persona', 'persona-789'],
+      ['no persona', undefined],
+      ['an empty-string persona', ''],
+    ])('hands over the channel, character and %s', async (_label, personaId) => {
+      mockPrismaClient.conversationHistory.findMany.mockResolvedValue([]);
+
+      await service.clearHistory('channel-123', 'personality-456', personaId);
+
+      expect(mockForgetUntriggeredMemories).toHaveBeenCalledWith(mockPrismaClient, {
+        channelId: 'channel-123',
+        personalityId: 'personality-456',
+        personaId,
+      });
+    });
+
+    it('runs before the first batch is read', async () => {
+      mockPrismaClient.conversationHistory.findMany.mockResolvedValue([]);
+
+      await service.clearHistory('channel-123', 'personality-456');
+
+      expect(mockForgetUntriggeredMemories.mock.invocationCallOrder[0]).toBeLessThan(
+        mockPrismaClient.conversationHistory.findMany.mock.invocationCallOrder[0]
+      );
+    });
+
+    it('rejects the purge and deletes nothing when the step fails', async () => {
+      mockForgetUntriggeredMemories.mockRejectedValueOnce(new Error('refused'));
+
+      await expect(service.clearHistory('channel-123', 'personality-456')).rejects.toThrow(
+        'refused'
+      );
+
+      expect(mockPrismaClient.conversationHistory.findMany).not.toHaveBeenCalled();
+      expect(mockPrismaClient.conversationHistory.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('is not part of either scheduled cleanup', async () => {
+      mockPrismaClient.conversationHistory.findMany.mockResolvedValue([]);
+      mockPrismaClient.conversationHistory.deleteMany.mockResolvedValue({ count: 0 });
+
+      await service.cleanupOldHistory(30);
+      await service.cleanupSoftDeletedMessages(7);
+
+      expect(mockForgetUntriggeredMemories).not.toHaveBeenCalled();
     });
   });
 

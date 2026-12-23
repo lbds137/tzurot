@@ -8,7 +8,8 @@
  * so a deletion the user asked for isn't silently undone by retrieval pulling
  * the derived memory back into the next prompt.
  *
- * Serves BOTH deletion paths. A purge calls `deletePendingMemoriesForMessages`,
+ * Serves BOTH deletion paths. A purge calls `forgetUntriggeredMemories` (the
+ * memories with no trigger message), then `deletePendingMemoriesForMessages`,
  * then `propagateDeletionToMemories`; a sync-found deletion runs its own
  * transaction (`forgetDeletedMessages.ts`, which also forgets a deleted reply's
  * memory) and calls the fact cascade and the pinned-memory warning from here.

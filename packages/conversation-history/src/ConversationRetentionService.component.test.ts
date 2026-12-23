@@ -473,6 +473,329 @@ describe('ConversationRetentionService', () => {
     });
   });
 
+  describe('memories of turns without a trigger message', () => {
+    const otherPersonalityId = '00000000-0000-0000-000a-000000000001';
+    const otherPersonaId = '00000000-0000-0000-000a-000000000002';
+    const otherChannelId = '223456789012345678';
+    const foreignDiscordId = '900000000000000999';
+    /** The reply's history row, a memory stored after it, and one from before it. */
+    const REPLY_AT = new Date('2025-01-01T12:00:00Z');
+    const STORED_AT = new Date('2025-01-01T12:00:05Z');
+    const BEFORE_REPLY = new Date('2025-01-01T11:59:00Z');
+
+    let rowCounter = 0;
+
+    function nextId(): string {
+      return `00000000-0000-0000-000b-${String(rowCounter++).padStart(12, '0')}`;
+    }
+
+    beforeEach(async () => {
+      await prisma.pendingMemory.deleteMany();
+      await prisma.personality.create({
+        data: {
+          id: otherPersonalityId,
+          name: 'OtherPersonality',
+          slug: 'other-personality',
+          ownerId: testUserId,
+          characterInfo: 'A second character',
+          personalityTraits: 'Quiet',
+        },
+      });
+      await prisma.persona.create({
+        data: { id: otherPersonaId, name: 'Other', content: 'Other', ownerId: testUserId },
+      });
+    });
+
+    /** A weigh-in's reply row: no user row, and no message id on its memory. */
+    async function reply(
+      data: { personaId?: string; deletedAt?: Date } = {},
+      createdAt: Date = REPLY_AT
+    ): Promise<void> {
+      await prisma.conversationHistory.create({
+        data: {
+          id: nextId(),
+          channelId: testChannelId,
+          personalityId: testPersonalityId,
+          personaId: testPersonaId,
+          role: 'assistant',
+          content: 'A weigh-in reply',
+          discordMessageId: ['900000000000000801'],
+          createdAt,
+          ...data,
+        },
+      });
+    }
+
+    /** A stored weigh-in memory; `content` names it. Returns its id. */
+    async function weighIn(
+      content: string,
+      data: {
+        personaId?: string;
+        personalityId?: string;
+        channelId?: string;
+        createdAt?: Date;
+        messageIds?: string[];
+        isSummarized?: boolean;
+        type?: string;
+        isLocked?: boolean;
+        chunkGroupId?: string;
+        chunkIndex?: number;
+        totalChunks?: number;
+      } = {}
+    ): Promise<string> {
+      const id = nextId();
+      await prisma.memory.create({
+        data: {
+          id,
+          personaId: testPersonaId,
+          personalityId: testPersonalityId,
+          channelId: testChannelId,
+          content,
+          senders: ['tester'],
+          messageIds: [],
+          createdAt: STORED_AT,
+          ...data,
+        },
+      });
+      return id;
+    }
+
+    /** A waiting weigh-in memory; `text` names it. */
+    async function waitingTurn(
+      text: string,
+      data: {
+        personaId?: string;
+        personalityId?: string;
+        createdAt?: Date;
+        metadata?: { channelId: string; messageIds?: string[] };
+      } = {}
+    ): Promise<void> {
+      await prisma.pendingMemory.create({
+        data: {
+          id: nextId(),
+          personaId: testPersonaId,
+          personalityId: testPersonalityId,
+          text,
+          metadata: { channelId: testChannelId, messageIds: [] },
+          createdAt: STORED_AT,
+          ...data,
+        },
+      });
+    }
+
+    async function remembered(): Promise<string[]> {
+      const rows = await prisma.memory.findMany({
+        where: { visibility: 'normal' },
+        select: { content: true },
+        take: 100,
+      });
+      return rows.map(row => row.content).sort();
+    }
+
+    async function stillWaiting(): Promise<string[]> {
+      const rows = await prisma.pendingMemory.findMany({ select: { text: true }, take: 100 });
+      return rows.map(row => row.text).sort();
+    }
+
+    async function factOf(memoryId: string): Promise<string> {
+      const id = nextId();
+      await prisma.memoryFact.create({
+        data: {
+          id,
+          personalityId: testPersonalityId,
+          personaId: testPersonaId,
+          statement: 'A fact',
+          sourceMemoryIds: [memoryId],
+        },
+      });
+      return id;
+    }
+
+    async function factVisibility(id: string): Promise<string | undefined> {
+      const fact = await prisma.memoryFact.findUnique({
+        where: { id },
+        select: { visibility: true },
+      });
+      return fact?.visibility;
+    }
+
+    it('retires the memory of a weigh-in and the fact made from it', async () => {
+      await reply();
+      const swept = await factOf(await weighIn('weigh-in'));
+      const kept = await factOf(await weighIn('imported', { isSummarized: true }));
+
+      await service.clearHistory(testChannelId, testPersonalityId);
+
+      expect(await remembered()).toEqual(['imported']);
+      expect(await factVisibility(swept)).toBe('deleted');
+      expect(await factVisibility(kept)).toBe('normal');
+    });
+
+    it('keeps a pinned memory and every chunk of a group with one pinned chunk', async () => {
+      const pinnedGroup = { chunkGroupId: '00000000-0000-0000-000a-000000000011', totalChunks: 3 };
+      const freeGroup = { chunkGroupId: '00000000-0000-0000-000a-000000000012', totalChunks: 2 };
+      await reply();
+      await weighIn('control');
+      await weighIn('pinned', { isLocked: true });
+      await weighIn('chunk pinned', { ...pinnedGroup, chunkIndex: 0, isLocked: true });
+      await weighIn('chunk sibling 1', { ...pinnedGroup, chunkIndex: 1 });
+      await weighIn('chunk sibling 2', { ...pinnedGroup, chunkIndex: 2 });
+      await weighIn('control chunk 0', { ...freeGroup, chunkIndex: 0 });
+      await weighIn('control chunk 1', { ...freeGroup, chunkIndex: 1 });
+
+      await service.clearHistory(testChannelId, testPersonalityId);
+
+      expect(await remembered()).toEqual([
+        'chunk pinned',
+        'chunk sibling 1',
+        'chunk sibling 2',
+        'pinned',
+      ]);
+    });
+
+    it('keeps every memory that is outside the purge in one property', async () => {
+      await reply();
+      await weighIn('control');
+      await weighIn('other channel', { channelId: otherChannelId });
+      await weighIn('other character', { personalityId: otherPersonalityId });
+      await weighIn('other persona', { personaId: otherPersonaId });
+      await weighIn('imported', { isSummarized: true });
+      await weighIn('older than the history', { createdAt: BEFORE_REPLY });
+      await weighIn('knowledge', { type: 'knowledge' });
+      await weighIn('foreign message id', { messageIds: [foreignDiscordId] });
+
+      await service.clearHistory(testChannelId, testPersonalityId, testPersonaId);
+
+      expect(await remembered()).toEqual([
+        'foreign message id',
+        'imported',
+        'knowledge',
+        'older than the history',
+        'other channel',
+        'other character',
+        'other persona',
+      ]);
+    });
+
+    it.each([
+      ['no persona', undefined],
+      ['an empty-string persona', ''],
+    ])('takes every persona with %s', async (_label, personaId) => {
+      await reply();
+      await reply({ personaId: otherPersonaId });
+      await weighIn('first persona');
+      await weighIn('second persona', { personaId: otherPersonaId });
+      await waitingTurn('first persona waiting');
+      await waitingTurn('second persona waiting', { personaId: otherPersonaId });
+
+      await service.clearHistory(testChannelId, testPersonalityId, personaId);
+
+      expect(await remembered()).toEqual([]);
+      expect(await stillWaiting()).toEqual([]);
+    });
+
+    it('opens the window at a soft-deleted history row', async () => {
+      await reply({ deletedAt: new Date() });
+      await weighIn('weigh-in');
+
+      await service.clearHistory(testChannelId, testPersonalityId);
+
+      expect(await remembered()).toEqual([]);
+    });
+
+    it('deletes the waiting weigh-ins of the scope and no others', async () => {
+      await reply();
+      await waitingTurn('empty message ids');
+      await waitingTurn('no message ids key', { metadata: { channelId: testChannelId } });
+      await waitingTurn('other channel', {
+        metadata: { channelId: otherChannelId, messageIds: [] },
+      });
+      await waitingTurn('other character', { personalityId: otherPersonalityId });
+      await waitingTurn('other persona', { personaId: otherPersonaId });
+      await waitingTurn('older than the history', { createdAt: BEFORE_REPLY });
+
+      await service.clearHistory(testChannelId, testPersonalityId, testPersonaId);
+
+      expect(await stillWaiting()).toEqual([
+        'older than the history',
+        'other channel',
+        'other character',
+        'other persona',
+      ]);
+    });
+
+    it('keeps a waiting turn that names a message no purged row has', async () => {
+      await reply();
+      await waitingTurn('control');
+      await waitingTurn('foreign message id', {
+        metadata: { channelId: testChannelId, messageIds: [foreignDiscordId] },
+      });
+
+      await service.clearHistory(testChannelId, testPersonalityId);
+
+      expect(await stillWaiting()).toEqual(['foreign message id']);
+    });
+
+    it('touches nothing when the scope has no history rows', async () => {
+      await weighIn('weigh-in');
+      await waitingTurn('waiting');
+
+      await service.clearHistory(testChannelId, testPersonalityId);
+
+      expect(await remembered()).toEqual(['weigh-in']);
+      expect(await stillWaiting()).toEqual(['waiting']);
+
+      // The same rows do go once a history row opens the window.
+      await reply();
+      await service.clearHistory(testChannelId, testPersonalityId);
+
+      expect(await remembered()).toEqual([]);
+      expect(await stillWaiting()).toEqual([]);
+    });
+
+    it('rejects with everything left in place when the memory update fails', async () => {
+      await reply();
+      await weighIn('weigh-in');
+      await waitingTurn('waiting');
+      await pglite.exec(`
+        CREATE FUNCTION refuse_memory_update() RETURNS trigger LANGUAGE plpgsql
+          AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$;
+        CREATE TRIGGER refuse_memory_update BEFORE UPDATE ON memories
+          FOR EACH ROW EXECUTE FUNCTION refuse_memory_update();
+      `);
+
+      try {
+        await expect(service.clearHistory(testChannelId, testPersonalityId)).rejects.toThrow(
+          'refused'
+        );
+      } finally {
+        await pglite.exec(`
+          DROP TRIGGER refuse_memory_update ON memories;
+          DROP FUNCTION refuse_memory_update();
+        `);
+      }
+
+      expect(await prisma.conversationHistory.count()).toBe(1);
+      expect(await remembered()).toEqual(['weigh-in']);
+      // The pending delete ran first in the same transaction, and was rolled back.
+      expect(await stillWaiting()).toEqual(['waiting']);
+    });
+
+    it('keeps a weigh-in memory when its history row merely ages out', async () => {
+      await reply();
+      await weighIn('weigh-in');
+
+      expect(await service.cleanupOldHistory(30)).toBe(1);
+      expect(await remembered()).toEqual(['weigh-in']);
+
+      // The same memory does go when the user purges.
+      await reply();
+      await service.clearHistory(testChannelId, testPersonalityId);
+
+      expect(await remembered()).toEqual([]);
+    });
+  });
+
   describe('cleanupOldHistory', () => {
     it('should delete messages older than specified days', async () => {
       // Arrange: Create old and new messages
