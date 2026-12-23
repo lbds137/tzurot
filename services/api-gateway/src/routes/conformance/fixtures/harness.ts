@@ -95,7 +95,7 @@ export async function buildConformanceHarness(): Promise<ConformanceHarness> {
   const adapter = new PrismaPGlite(pglite);
   const prisma = new PrismaClient({ adapter }) as PrismaClient;
 
-  // Minimal BullMQ stand-in: enqueue handlers (shapes import/export start,
+  // Minimal BullMQ stand-in: enqueue handlers (account export start,
   // aiTranscribe) read back the returned job id, and aiJobStatus introspects
   // a job via getJob — the queue itself is exercised by the worker suites,
   // not here.

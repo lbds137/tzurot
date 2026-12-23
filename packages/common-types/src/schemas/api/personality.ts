@@ -441,7 +441,7 @@ const slugSchema = z
  * Byte ceiling on the serialized `customFields` bag. Arbitrary user-controlled
  * JSONB needs a bound the way every text field has one; there is no smaller
  * natural limit because the keys are open-ended. 16 KiB sits above the largest
- * realistic producer (the Shapes importer's bag: personality history, initial
+ * realistic producer (a character's bag: personality history, initial
  * message, keyword arrays) and below the ~27 KB the declared card text fields
  * already allow in total, so the unstructured bag can never dwarf the
  * structured character definition.

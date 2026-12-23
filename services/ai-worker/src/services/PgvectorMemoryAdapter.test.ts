@@ -278,12 +278,12 @@ describe('PgvectorMemoryAdapter', () => {
         $executeRaw: vi
           .fn()
           .mockImplementation((_strings: TemplateStringsArray, ...values: unknown[]) => {
-            // chunkGroupId is at index 16 in the VALUES (0-indexed)
-            // Based on SQL: id, persona_id, personality_id, source_system, content, embedding,
+            // chunkGroupId is at index 13 in the VALUES (0-indexed)
+            // Based on SQL: id, persona_id, personality_id, content, embedding,
             //               session_id, canon_scope, summary_type, channel_id, guild_id,
-            //               message_ids, senders, is_summarized, created_at,
-            //               legacy_shapes_user_id, chunk_group_id, ...
-            chunkGroupIds.push(values[16] as string | null);
+            //               message_ids, senders, created_at,
+            //               chunk_group_id, ...
+            chunkGroupIds.push(values[13] as string | null);
             return Promise.resolve(undefined);
           }),
       };
@@ -337,8 +337,8 @@ describe('PgvectorMemoryAdapter', () => {
       });
 
       expect(capturedSql[0]).toContain('thinking_content');
-      expect(capturedValues[0]).toHaveLength(22);
-      expect(capturedValues[0]?.[19]).toBe('Step-by-step reasoning');
+      expect(capturedValues[0]).toHaveLength(19);
+      expect(capturedValues[0]?.[16]).toBe('Step-by-step reasoning');
       expect(capturedValues[0]?.[0]).toBe(
         deterministicMemoryUuid(baseMetadata.personaId, baseMetadata.personalityId, shortText)
       );
@@ -357,8 +357,8 @@ describe('PgvectorMemoryAdapter', () => {
         $executeRaw: vi
           .fn()
           .mockImplementation((_strings: TemplateStringsArray, ...values: unknown[]) => {
-            const chunkIndex = values[17] as number;
-            const thinkingValue = values[19];
+            const chunkIndex = values[14] as number;
+            const thinkingValue = values[16];
             capturedByChunkIndex.set(chunkIndex, thinkingValue);
             return Promise.resolve(undefined);
           }),

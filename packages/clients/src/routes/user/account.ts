@@ -46,7 +46,7 @@ export const userAccountRoutes = {
     requiresProvisionedUser: true,
     meta: { safeRead: true },
     // No timeoutMs: GET defaults to DEFERRED — this is a local DB job-status
-    // read, same posture as the other export/import job-status reads.
+    // read, same posture as the other job-status reads.
   },
 
   /** Deletion impact preview: counts, per-character blast radius, phrase. */

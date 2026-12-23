@@ -40,8 +40,8 @@ function fitSlugToMaxLength(base: string, suffix: string, maxLength: number): st
   }
   // Defense-in-depth: an all-hyphen base backs off to empty, which would emit
   // a leading-hyphen slug. Not reachable via the character create/import paths
-  // (both leading-letter-gated), but the config-name-promotion and shapes-import
-  // callers are NOT gated the same way — keep this fallback.
+  // (both leading-letter-gated), but the config-name-promotion caller is NOT
+  // gated the same way — keep this fallback.
   const kept = keptEnd > 0 ? base.slice(0, keptEnd) : 'x';
   const removedTail = base.slice(keptEnd);
   // Non-security disambiguation hash (collision avoidance, not a credential).
@@ -118,8 +118,7 @@ export function normalizeSlugForUser(
   // would add schema surface for a failure mode with no damage vector.
   //
   // Split the existing suffix off and re-fit base+suffix (rather than fitting the
-  // whole string with an empty suffix) so an over-length already-suffixed slug —
-  // reachable via shapes imports, which don't length-cap before normalizing —
+  // whole string with an empty suffix) so an over-length already-suffixed slug
   // truncates only the BASE and keeps the `-username` provenance suffix intact,
   // exactly like the fresh-suffix path below.
   if (slug.endsWith(suffix)) {
@@ -157,40 +156,4 @@ export function suggestSlugExample(name: string): string {
   }
   cleaned = cleaned.slice(0, clampedEnd);
   return cleaned.length >= SLUG_MIN_LENGTH ? cleaned : 'my-character';
-}
-
-/**
- * Sanitize an externally-sourced identifier into SLUG_PATTERN shape for
- * internal writers that bypass the HTTP-layer slugSchema (e.g. the shapes
- * import job writes Personality.slug via Prisma directly, and shapes.inc
- * usernames may lead with digits). Leading non-letters are prefixed rather
- * than trimmed so distinct sources stay distinct ("123cat" → "s-123cat",
- * not "cat" which could collide with a different import).
- */
-export function sanitizeExternalSlug(source: string): string {
-  const collapsed = source.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
-  if (/^[a-z]/.test(collapsed)) {
-    return finishExternalSlug(collapsed);
-  }
-  // Drop leading hyphens, then prefix — "s-" keeps the original visible.
-  let start = 0;
-  while (start < collapsed.length && collapsed[start] === '-') {
-    start++;
-  }
-  const body = collapsed.slice(start);
-  return body.length > 0 ? finishExternalSlug(`s-${body}`) : 'imported';
-}
-
-/** Shared tail for sanitizeExternalSlug: trailing-hyphen trim + length floor. */
-function finishExternalSlug(slug: string): string {
-  // Trim trailing hyphens (consistency with suggestSlugExample; SLUG_PATTERN
-  // permits them but they read as artifacts).
-  let end = slug.length;
-  while (end > 0 && slug[end - 1] === '-') {
-    end--;
-  }
-  const trimmed = slug.slice(0, end);
-  // Length floor: bot-owner imports skip the username suffix, so a 1-2 char
-  // source would otherwise write a sub-min slug straight past slugSchema.
-  return trimmed.length >= SLUG_MIN_LENGTH ? trimmed : `imported-${trimmed}`;
 }

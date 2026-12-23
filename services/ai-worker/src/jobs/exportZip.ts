@@ -1,8 +1,8 @@
 /**
  * Export ZIP Helpers
  *
- * Turns a path → text-content map (as built by AccountExportFiles.ts and
- * ShapesExportFiles.ts) into a ZIP archive's raw bytes, and sanitizes
+ * Turns a path → text-content map (as built by AccountExportFiles.ts) into a
+ * ZIP archive's raw bytes, and sanitizes
  * user-controlled text into filename-safe stems.
  */
 
@@ -19,7 +19,7 @@ export function zipTextFiles(files: Record<string, string>): Uint8Array<ArrayBuf
 /**
  * Filename stem from user-controlled text (persona names, slugs).
  *
- * The archive filenames in AccountExportJob and ShapesExportJob, and every
+ * The archive filenames in AccountExportJob, and every
  * per-entity stem inside the account export's file map (`AccountExportFiles.ts`),
  * go through it, so one rule names every export path.
  */

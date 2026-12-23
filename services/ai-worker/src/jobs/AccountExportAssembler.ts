@@ -2,9 +2,8 @@
  * Account Export Assembler
  *
  * Pure DB-read assembly of a user's full-account export data (data
- * portability). Separated from the job wrapper for testability, mirroring
- * the ShapesExportFormatters split. AccountExportFiles turns this data into
- * the per-section ZIP file map.
+ * portability). Separated from the job wrapper for testability. AccountExportFiles
+ * turns this data into the per-section ZIP file map.
  *
  * Deliberate exclusions, each documented in the export README so the user
  * sees them: secret material (BYOK keys/credentials export metadata only —
