@@ -37,10 +37,17 @@ vi.mock('../../utils/asyncHandler.js', () => ({
   asyncHandler: vi.fn(fn => fn),
 }));
 
-vi.mock('@tzurot/conversation-history', () => ({
-  markHistoryWindowIncognito: vi.fn(),
-  propagateDeletionToFacts: vi.fn(),
-}));
+vi.mock('@tzurot/conversation-history', async importOriginal => {
+  const actual = await importOriginal<typeof import('@tzurot/conversation-history')>();
+  return {
+    deletePendings: actual.deletePendings,
+    retireMemoriesReturning: actual.retireMemoriesReturning,
+    pinnedGroupsWithin: actual.pinnedGroupsWithin,
+    keepPinnedGroups: actual.keepPinnedGroups,
+    markHistoryWindowIncognito: vi.fn(),
+    propagateDeletionToFacts: vi.fn(),
+  };
+});
 
 // Transaction client passed into `$transaction` callbacks intentionally omits
 // `personality`, pinning that `personality.findMany` runs outside the tx.
@@ -49,6 +56,7 @@ const mockTx = {
     deleteMany: vi.fn(),
   },
   memory: {
+    findMany: vi.fn(),
     updateManyAndReturn: vi.fn(),
   },
   personaPersonalityDigest: {
@@ -154,6 +162,7 @@ describe('/user/memory/incognito routes', () => {
       name: 'Test Personality',
     });
     mockPrisma.personality.findMany.mockResolvedValue([]);
+    mockPrisma.memory.findMany.mockResolvedValue([]);
     mockPrisma.memory.updateManyAndReturn.mockResolvedValue([]);
     mockPrisma.pendingMemory.deleteMany.mockResolvedValue({ count: 0 });
     mockPrisma.personaPersonalityDigest.deleteMany.mockResolvedValue({ count: 0 });
@@ -589,8 +598,9 @@ describe('/user/memory/incognito routes', () => {
           personalityId: TEST_PERSONALITY_ID,
           isLocked: false, // Should NOT delete locked memories
           visibility: 'normal',
+          AND: [{ OR: [{ chunkGroupId: null }, { chunkGroupId: { notIn: [] } }] }],
         }),
-        data: { visibility: 'deleted', updatedAt: new Date('2026-01-15T12:00:00.000Z') },
+        data: { visibility: 'deleted' },
         select: { personalityId: true },
       });
       expect(mockMarkHistoryWindowIncognito).toHaveBeenCalledWith(mockTx, {

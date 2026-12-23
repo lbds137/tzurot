@@ -65,6 +65,8 @@ export {
   deletePendingsOfOwner,
   pendingsLeft,
   retireMemories,
+  retireMemoriesReturning,
   type PendingsSettled,
 } from './retireMemories.js';
+export { keepPinnedGroups, pinnedGroupsWithin } from './pinnedChunkGroups.js';
 export { lockHistoryRows } from './lockHistoryRows.js';
