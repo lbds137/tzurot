@@ -7,7 +7,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ElevenLabsVoiceService } from './ElevenLabsVoiceService.js';
-import { ElevenLabsApiError } from './ElevenLabsClient.js';
+import { ElevenLabsApiError, ElevenLabsVoiceListUnavailableError } from './ElevenLabsClient.js';
 import type { EnvConfig } from '@tzurot/common-types/config/config';
 
 vi.mock('@tzurot/common-types/config/config', async () => {
@@ -74,6 +74,7 @@ describe('ElevenLabsVoiceService', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -213,14 +214,19 @@ describe('ElevenLabsVoiceService', () => {
     expect(voiceId).toBe('retry-v2');
   });
 
-  it('should proceed with clone when listVoices fails', async () => {
+  it('refuses to clone when listVoices fails, and fetches nothing', async () => {
+    vi.useFakeTimers();
     mockListVoices.mockRejectedValue(new Error('List failed'));
-    mockCloneVoice.mockResolvedValue({ voiceId: 'fallback-v1' });
 
-    const voiceId = await service.ensureVoiceCloned('fallbackbot', testApiKey);
+    const pending = service.ensureVoiceCloned('fallbackbot', testApiKey);
+    const assertion = expect(pending).rejects.toBeInstanceOf(ElevenLabsVoiceListUnavailableError);
+    await vi.runAllTimersAsync();
+    await assertion;
 
-    expect(voiceId).toBe('fallback-v1');
-    expect(mockCloneVoice).toHaveBeenCalled();
+    expect(mockCloneVoice).not.toHaveBeenCalled();
+    expect(mockDeleteVoice).not.toHaveBeenCalled();
+    expect(mockFetch).not.toHaveBeenCalled();
+    vi.useRealTimers();
   });
 
   it('should URL-encode slug in gateway request', async () => {
@@ -317,6 +323,22 @@ describe('ElevenLabsVoiceService', () => {
 
       await expect(service.ensureVoiceCloned('testbot', testApiKey)).resolves.toBe('new-clone-v1');
       expect(mockCloneVoice).toHaveBeenCalledTimes(1);
+    });
+
+    it('lookup hit, then a voice-limit clone may evict that voice', async () => {
+      mockListVoices.mockResolvedValueOnce([{ voiceId: 'lookup-v1', name: 'tzurot-lookedbot' }]);
+      await expect(service.findExistingVoice('lookedbot', testApiKey)).resolves.toBe('lookup-v1');
+
+      mockListVoices.mockResolvedValueOnce([{ voiceId: 'lookup-v1', name: 'tzurot-lookedbot' }]);
+      mockCloneVoice
+        .mockRejectedValueOnce(
+          new ElevenLabsApiError(400, 'You have reached the maximum number of voices')
+        )
+        .mockResolvedValueOnce({ voiceId: 'new-v1' });
+      mockDeleteVoice.mockResolvedValue(undefined);
+
+      await expect(service.ensureVoiceCloned('newbot', testApiKey)).resolves.toBe('new-v1');
+      expect(mockDeleteVoice).toHaveBeenCalledWith('lookup-v1', testApiKey);
     });
 
     it('ignores a negative entry left by a failed clone', async () => {
@@ -442,8 +464,8 @@ describe('ElevenLabsVoiceService', () => {
       expect(mockDeleteVoice).not.toHaveBeenCalled();
     });
 
-    it('should throw when voice list is empty (listing failed earlier)', async () => {
-      mockListVoices.mockRejectedValue(new Error('Network error'));
+    it('throws No evictable voices after a successful empty list, without deleting', async () => {
+      mockListVoices.mockResolvedValue([]);
       mockCloneVoice.mockRejectedValueOnce(voiceLimitError);
 
       await expect(service.ensureVoiceCloned('newbot', testApiKey)).rejects.toThrow(
@@ -463,6 +485,58 @@ describe('ElevenLabsVoiceService', () => {
         'No evictable voices'
       );
       expect(mockDeleteVoice).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('voice list retries', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    it('returns the voice when the list succeeds on the third attempt, without cloning', async () => {
+      mockListVoices
+        .mockRejectedValueOnce(new Error('blip 1'))
+        .mockRejectedValueOnce(new Error('blip 2'))
+        .mockResolvedValueOnce([{ voiceId: 'retried-v1', name: 'tzurot-retrybot' }]);
+
+      const pending = service.ensureVoiceCloned('retrybot', testApiKey);
+      await vi.runAllTimersAsync();
+
+      await expect(pending).resolves.toBe('retried-v1');
+      expect(mockListVoices).toHaveBeenCalledTimes(3);
+      expect(mockCloneVoice).not.toHaveBeenCalled();
+    });
+
+    it('does not retry a deterministic 401 list failure', async () => {
+      mockListVoices.mockRejectedValue(new ElevenLabsApiError(401, 'Unauthorized'));
+
+      const pending = service.ensureVoiceCloned('authbot', testApiKey);
+      const assertion = expect(pending).rejects.toBeInstanceOf(ElevenLabsVoiceListUnavailableError);
+      await vi.runAllTimersAsync();
+      await assertion;
+
+      expect(mockListVoices).toHaveBeenCalledTimes(1);
+      expect(mockCloneVoice).not.toHaveBeenCalled();
+    });
+
+    it('caches the list failure: a second call inside 5 minutes makes no list request', async () => {
+      mockListVoices.mockRejectedValue(new ElevenLabsApiError(503, 'Service Unavailable'));
+
+      const first = service.ensureVoiceCloned('cachedbot', testApiKey);
+      const firstAssertion = expect(first).rejects.toBeInstanceOf(
+        ElevenLabsVoiceListUnavailableError
+      );
+      await vi.runAllTimersAsync();
+      await firstAssertion;
+      mockListVoices.mockClear();
+
+      const second = service.ensureVoiceCloned('cachedbot', testApiKey);
+      const secondAssertion = expect(second).rejects.toThrow(/recently failed/);
+      await vi.runAllTimersAsync();
+      await secondAssertion;
+
+      expect(mockListVoices).not.toHaveBeenCalled();
+      expect(mockCloneVoice).not.toHaveBeenCalled();
     });
   });
 });
