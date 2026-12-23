@@ -92,13 +92,13 @@ describe('JobFailureListener', () => {
       const userMessageTime = new Date('2026-01-01T00:00:00.000Z');
       jobTracker.getContext.mockReturnValue({ channel: { id: 'channel-abc' }, userMessageTime });
 
-      await listener.handleTerminalEvent('failed', 'job-123', 'connection refused');
+      await listener.handleTerminalEvent('failed', 'llm-job-123', 'connection refused');
 
-      expect(multiTagCoordinator.ownsJob).toHaveBeenCalledWith('job-123');
-      expect(jobTracker.getContext).toHaveBeenCalledWith('job-123');
+      expect(multiTagCoordinator.ownsJob).toHaveBeenCalledWith('llm-job-123');
+      expect(jobTracker.getContext).toHaveBeenCalledWith('llm-job-123');
       expect(orderingService.handleResult).toHaveBeenCalledWith(
         'channel-abc',
-        'job-123',
+        'llm-job-123',
         { requestId: 'job-123', success: false, error: 'connection refused' },
         userMessageTime,
         expect.any(Function)
@@ -110,11 +110,11 @@ describe('JobFailureListener', () => {
       const userMessageTime = new Date('2026-01-02T00:00:00.000Z');
       jobTracker.getContext.mockReturnValue({ channel: { id: 'channel-xyz' }, userMessageTime });
 
-      await listener.handleTerminalEvent('removed', 'job-456');
+      await listener.handleTerminalEvent('removed', 'llm-job-456');
 
       expect(orderingService.handleResult).toHaveBeenCalledWith(
         'channel-xyz',
-        'job-456',
+        'llm-job-456',
         expect.objectContaining({ requestId: 'job-456' }),
         userMessageTime,
         expect.any(Function)
@@ -154,18 +154,18 @@ describe('JobFailureListener', () => {
         kind: 'slash',
       });
 
-      await listener.handleTerminalEvent('failed', 'slash-job-1', 'OpenRouter 502');
+      await listener.handleTerminalEvent('failed', 'llm-slash-job-1', 'OpenRouter 502');
 
       expect(orderingService.handleResult).toHaveBeenCalledWith(
         'channel-slash',
-        'slash-job-1',
+        'llm-slash-job-1',
         { requestId: 'slash-job-1', success: false, error: 'OpenRouter 502' },
         userMessageTime,
         expect.any(Function)
       );
       // The mocked handleResult invokes the captured deliverFn immediately —
       // assert it forwards to MessageHandler.handleJobResult with (jobId, result).
-      expect(messageHandler.handleJobResult).toHaveBeenCalledWith('slash-job-1', {
+      expect(messageHandler.handleJobResult).toHaveBeenCalledWith('llm-slash-job-1', {
         requestId: 'slash-job-1',
         success: false,
         error: 'OpenRouter 502',
@@ -181,16 +181,16 @@ describe('JobFailureListener', () => {
         kind: 'message',
       });
 
-      await listener.handleTerminalEvent('removed', 'dm-job-1');
+      await listener.handleTerminalEvent('removed', 'llm-dm-job-1');
 
       expect(orderingService.handleResult).toHaveBeenCalledWith(
         'channel-dm',
-        'dm-job-1',
+        'llm-dm-job-1',
         { requestId: 'dm-job-1', success: false, error: 'Job removed (no reason provided)' },
         userMessageTime,
         expect.any(Function)
       );
-      expect(messageHandler.handleJobResult).toHaveBeenCalledWith('dm-job-1', {
+      expect(messageHandler.handleJobResult).toHaveBeenCalledWith('llm-dm-job-1', {
         requestId: 'dm-job-1',
         success: false,
         error: 'Job removed (no reason provided)',
@@ -302,9 +302,9 @@ describe('JobFailureListener', () => {
       // so the group can flush as soon as all slots are terminal.
       multiTagCoordinator.ownsJob.mockReturnValue(true);
 
-      await listener.handleTerminalEvent('failed', 'multitag-job-1', 'OpenRouter 502');
+      await listener.handleTerminalEvent('failed', 'llm-multitag-job-1', 'OpenRouter 502');
 
-      expect(multiTagCoordinator.handleJobResult).toHaveBeenCalledWith('multitag-job-1', {
+      expect(multiTagCoordinator.handleJobResult).toHaveBeenCalledWith('llm-multitag-job-1', {
         requestId: 'multitag-job-1',
         success: false,
         error: 'OpenRouter 502',
@@ -324,9 +324,9 @@ describe('JobFailureListener', () => {
     it("synthesizes a default error when failedReason is missing (e.g., 'removed' event)", async () => {
       multiTagCoordinator.ownsJob.mockReturnValue(true);
 
-      await listener.handleTerminalEvent('removed', 'multitag-job-2');
+      await listener.handleTerminalEvent('removed', 'llm-multitag-job-2');
 
-      expect(multiTagCoordinator.handleJobResult).toHaveBeenCalledWith('multitag-job-2', {
+      expect(multiTagCoordinator.handleJobResult).toHaveBeenCalledWith('llm-multitag-job-2', {
         requestId: 'multitag-job-2',
         success: false,
         error: 'Job removed (no reason provided)',
@@ -398,7 +398,7 @@ describe('JobFailureListener', () => {
         jobId: string;
         failedReason: string;
       }) => void;
-      failedHandler({ jobId: 'job-from-event', failedReason: 'boom' });
+      failedHandler({ jobId: 'llm-job-from-event', failedReason: 'boom' });
 
       // handleTerminalEvent runs async via `void` in the listener. vi.waitFor
       // polls until the assertion passes (or its timeout fires) — survives any
@@ -407,7 +407,7 @@ describe('JobFailureListener', () => {
       await vi.waitFor(() =>
         expect(orderingService.handleResult).toHaveBeenCalledWith(
           'channel-1',
-          'job-from-event',
+          'llm-job-from-event',
           expect.objectContaining({ requestId: 'job-from-event' }),
           expect.any(Date),
           expect.any(Function)
@@ -427,12 +427,12 @@ describe('JobFailureListener', () => {
       const removedCall = mockQueueEventsOn.mock.calls.find(c => c[0] === 'removed');
       expect(removedCall).toBeDefined();
       const removedHandler = removedCall![1] as (arg: { jobId: string }) => void;
-      removedHandler({ jobId: 'job-removed' });
+      removedHandler({ jobId: 'llm-job-removed' });
 
       await vi.waitFor(() =>
         expect(orderingService.handleResult).toHaveBeenCalledWith(
           'channel-2',
-          'job-removed',
+          'llm-job-removed',
           expect.objectContaining({ requestId: 'job-removed' }),
           expect.any(Date),
           expect.any(Function)

@@ -293,9 +293,6 @@ export class RedisService {
    * TTL Rationale (1 hour):
    * - Long enough to cover: queue backlog, retries, and processing time
    * - Short enough to not block legitimate re-triggers (e.g., bot restart)
-   * - Message edits create new Discord events with the SAME message ID, so
-   *   edits within the TTL window will be deduplicated (intentional —
-   *   prevents spam)
    *
    * @param messageId Discord message ID that triggered the request
    * @param personalityId Personality being targeted by this specific job

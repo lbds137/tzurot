@@ -13,6 +13,7 @@
 import type { Queue } from 'bullmq';
 import { ApiErrorCategory, ApiErrorType } from '@tzurot/common-types/constants/error';
 import { type LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
+import { requestIdFromLlmJobId } from '@tzurot/common-types/utils/llmJobId';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import type { MessageHandler } from '../handlers/MessageHandler.js';
 import { confirmDelivery } from '../utils/gatewayServiceCalls.js';
@@ -104,7 +105,7 @@ export class OrphanedJobNotifier {
       context,
       jobId,
       buildSyntheticErrorResult(context.personality, {
-        requestId: jobId,
+        requestId: requestIdFromLlmJobId(jobId),
         category: ApiErrorCategory.TIMEOUT,
         type: ApiErrorType.TRANSIENT,
         technicalMessage: 'Response timed out',
@@ -112,7 +113,12 @@ export class OrphanedJobNotifier {
     );
   }
 
-  /** Whether a result was already delivered, or is buffered and will be. */
+  /**
+   * Whether a result was already delivered (the tracker no longer holds the
+   * job), or is buffered in the ordering service and will be. A real result
+   * that `ResultsListener` has read but the ordering service has not buffered
+   * yet is neither, so this reports the job as unanswered in that window.
+   */
   private isAnswered(context: PersistableJobContext, jobId: string): boolean {
     return (
       !this.deps.jobTracker.isTracking(jobId) ||

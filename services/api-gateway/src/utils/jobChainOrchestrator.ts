@@ -33,6 +33,7 @@ import { createLogger } from '@tzurot/common-types/utils/logger';
 import { filenameShape } from '@tzurot/common-types/utils/logContentPreview';
 import { isOwnPersonaVoice } from '@tzurot/common-types/utils/ownVoice';
 import { payerIdOf } from '@tzurot/common-types/utils/payerId';
+import { llmJobIdFor } from '@tzurot/common-types/utils/llmJobId';
 import type { LlmConfigResolver, VisionConfigResolver } from '@tzurot/config-resolver';
 import { flowProducer } from '../queue.js';
 import { assertJobIdShape } from './validatedQueue.js';
@@ -413,17 +414,6 @@ function collectPreprocessingJobs(
   }
 
   return { children, dependencies };
-}
-
-/**
- * Derive the LLM generation job id for a request id.
- *
- * The dedup reservation is written before the chain is built, so the route needs
- * the same derivation `createJobChain` uses — one source of truth keeps the two
- * call sites from drifting.
- */
-export function llmJobIdFor(requestId: string): string {
-  return `${JOB_PREFIXES.LLM_GENERATION}${requestId}`;
 }
 
 /**

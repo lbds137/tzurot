@@ -243,13 +243,19 @@ describe('MultiTagRecovery', () => {
       queue.getJob.mockResolvedValue(
         buildMockJob({ state: 'failed', failedReason: 'OpenRouter 502 Bad Gateway' })
       );
-      persistence.scanAllEntries.mockResolvedValue([buildSnapshot()]);
+      const snapshot = buildSnapshot();
+      persistence.scanAllEntries.mockResolvedValue([
+        {
+          ...snapshot,
+          slots: snapshot.slots.map(slot => ({ ...slot, jobId: 'llm-old-job-Alice' })),
+        },
+      ]);
 
       const stats = await recovery.run();
 
       expect(stats.slotsRecoveredFailed).toBe(1);
       expect(coordinator.handleJobResult).toHaveBeenCalledWith(
-        'old-job-Alice',
+        'llm-old-job-Alice',
         expect.objectContaining({
           requestId: 'old-job-Alice',
           success: false,
