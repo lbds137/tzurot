@@ -1,6 +1,6 @@
 # Current
 
-> **NEXT (2026-12-23)**: `TASK-1870` is merged (shapes.inc removal; export smoke and prod counts left), then `TASK-1901` and `TASK-1908`; plan in `planning/now.md`, 3.1.0 and 3.0.0 smoke items below. Then: re-count `TASK-1788` prod duplicate facts (incl. `superseded_by_id = id`) and ask owner via `ask_question`; `TASK-1760` r2; `TASK-1782`; `TASK-1862`; `TASK-1644` Fable waves (12-20→01-03); 12-06 triage queue (`1694..1696`, `1698..1700`). Waiting on owner: `TASK-1400` blind packet; the one-pass smoke list below.
+> **NEXT (2026-12-23)**: `TASK-1870` is merged (shapes.inc removal; export smoke and prod counts left), then `TASK-1908` and `TASK-1904`; `TASK-1910` is merged (PR 3055), and `TASK-1901`'s fact catch-up runs once 3.2.0 is in prod (Lila said yes 2026-12-23); plan in `planning/now.md`, 3.1.0 and 3.0.0 smoke items below. Then: re-count `TASK-1788` prod duplicate facts (incl. `superseded_by_id = id`) and ask owner via `ask_question`; `TASK-1760` r2; `TASK-1782`; `TASK-1862`; `TASK-1644` Fable waves (12-20→01-03); 12-06 triage queue (`1694..1696`, `1698..1700`). Waiting on owner: `TASK-1400` blind packet; the one-pass smoke list below.
 
 > **Version**: v3.1.0 — "steadier privacy modes and memory switches" — merged to `main` 2026-12-23 14:07 UTC (PR 3046; 19 PRs, 18 runtime; no migration). Earlier versions: the git tags.
 
