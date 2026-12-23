@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { leavesNoTrace, resolveStoredTurnMode, stricterTurnMode } from './storedTurnMode.js';
+import {
+  leavesNoTrace,
+  resolveStoredTurnMode,
+  sharedReplyTurnMode,
+  stricterTurnMode,
+} from './storedTurnMode.js';
 import { SQL_NULL, STORED_TURN_MODE_FIXTURES } from '../services/test/storedTurnModeFixtures.js';
 
 describe('resolveStoredTurnMode', () => {
@@ -33,6 +38,76 @@ describe('stricterTurnMode', () => {
     const both = { usesPast: false, leavesTrace: false, knowsYou: true };
     expect(stricterTurnMode(noPast, noTrace)).toEqual(both);
     expect(stricterTurnMode(noTrace, noPast)).toEqual(both);
+  });
+});
+
+describe('sharedReplyTurnMode', () => {
+  const on = { usesPast: true, leavesTrace: true, knowsYou: true };
+  const noPast = { usesPast: false, leavesTrace: true, knowsYou: true };
+  const noTrace = { usesPast: true, leavesTrace: false, knowsYou: true };
+  const unaware = { usesPast: true, leavesTrace: true, knowsYou: false };
+
+  it('returns the own mode unchanged when there are no other people, undefined included', () => {
+    expect(sharedReplyTurnMode(noPast, [])).toBe(noPast);
+    expect(sharedReplyTurnMode(undefined, [])).toBeUndefined();
+  });
+
+  it('keeps usesPast and leavesTrace on only when every mode has them on, with each field judged separately', () => {
+    expect(sharedReplyTurnMode(noPast, [noTrace])).toEqual({
+      usesPast: false,
+      leavesTrace: false,
+      knowsYou: true,
+    });
+    expect(sharedReplyTurnMode(noTrace, [noPast])).toEqual({
+      usesPast: false,
+      leavesTrace: false,
+      knowsYou: true,
+    });
+    expect(sharedReplyTurnMode(on, [noPast])).toEqual({
+      usesPast: false,
+      leavesTrace: true,
+      knowsYou: true,
+    });
+    expect(sharedReplyTurnMode(on, [noTrace])).toEqual({
+      usesPast: true,
+      leavesTrace: false,
+      knowsYou: true,
+    });
+    expect(sharedReplyTurnMode(on, [on])).toEqual(on);
+  });
+
+  it('takes knowsYou from the own mode and never merges it', () => {
+    expect(sharedReplyTurnMode(unaware, [on])).toEqual({
+      usesPast: true,
+      leavesTrace: true,
+      knowsYou: false,
+    });
+    expect(sharedReplyTurnMode(on, [unaware])).toEqual({
+      usesPast: true,
+      leavesTrace: true,
+      knowsYou: true,
+    });
+  });
+
+  it('fails closed on an unknown other mode, keeping the own knowsYou', () => {
+    expect(sharedReplyTurnMode(on, [undefined])).toEqual({
+      usesPast: false,
+      leavesTrace: false,
+      knowsYou: true,
+    });
+    expect(sharedReplyTurnMode(unaware, [undefined])).toEqual({
+      usesPast: false,
+      leavesTrace: false,
+      knowsYou: false,
+    });
+  });
+
+  it('fails closed on an unknown own mode, with knowsYou true', () => {
+    expect(sharedReplyTurnMode(undefined, [on])).toEqual({
+      usesPast: false,
+      leavesTrace: false,
+      knowsYou: true,
+    });
   });
 });
 

@@ -1547,7 +1547,7 @@ describe('ConversationalRAGService', () => {
       ]);
     });
 
-    it('checks incognito per skipped author independently of primary author incognito', async () => {
+    it('builds no skipped-author memory when the survivor leaves no trace, whatever the skipped authors are', async () => {
       const { redisService } = await import('../redis.js');
       // Primary author and user-skip-incog are in incognito; user-skip-public is NOT
       vi.mocked(redisService.isIncognitoActive).mockImplementation(
@@ -1595,7 +1595,64 @@ describe('ConversationalRAGService', () => {
       // Primary author was in incognito -> no primary deferredMemoryData
       expect(result.incognitoModeActive).toBe(true);
       expect(result.deferredMemoryData).toBeUndefined();
-      // Non-incognito skipped author still gets deferred memory built; incognito skipped author is excluded
+      // The job runs under a no-trace mode, so no skipped author's memory is built, the public one included
+      expect(result.skippedDeferredMemories).toBeUndefined();
+
+      vi.mocked(redisService.isIncognitoActive).mockResolvedValue(false);
+    });
+
+    it('builds skipped-author memory only for the permissive entry under a permissive survivor', async () => {
+      const { redisService } = await import('../redis.js');
+      vi.mocked(redisService.isIncognitoActive).mockResolvedValue(false);
+
+      getMemoryRetrieverMock().resolvePersonaForMemory.mockImplementation(
+        async (userId: string) => ({
+          personaId: `persona-for-${userId}`,
+          freshModeEnabled: false,
+        })
+      );
+
+      const personality = createMockPersonality();
+      const context = createMockContext({
+        userId: 'user-primary',
+        turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
+        triggerMessageId: 'msg-survivor',
+        skippedMessages: [
+          {
+            messageId: 'msg-skip-trace',
+            authorId: 'user-skip-trace',
+            turnMode: { usesPast: true, leavesTrace: false, knowsYou: true },
+          },
+          {
+            messageId: 'msg-skip-public',
+            authorId: 'user-skip-public',
+            turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
+          },
+        ],
+        rawConversationHistory: [
+          {
+            role: 'user',
+            content: 'No-trace skipped text',
+            discordMessageId: ['msg-skip-trace'],
+            personaId: 'persona-for-user-skip-trace',
+          },
+          {
+            role: 'user',
+            content: 'Public skipped text',
+            discordMessageId: ['msg-skip-public'],
+            personaId: 'persona-for-user-skip-public',
+          },
+        ],
+      });
+
+      const result = await service.generateResponse(personality, 'Survivor text', context, {
+        providerRoutingOptOut: false,
+        keyProvenance: 'user',
+        effectiveTier: 'paid',
+        skipMemoryStorage: true,
+      });
+
+      expect(result.incognitoModeActive).toBe(false);
       expect(result.skippedDeferredMemories).toEqual([
         {
           messageId: 'msg-skip-public',
@@ -1607,8 +1664,6 @@ describe('ConversationalRAGService', () => {
           },
         },
       ]);
-
-      vi.mocked(redisService.isIncognitoActive).mockResolvedValue(false);
     });
 
     it('drops a skipped message whose history row belongs to a different persona (ownership guard)', async () => {

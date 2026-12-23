@@ -32,10 +32,10 @@ async function isSkippedIncognito(
 /**
  * Build deferred memory data for each skipped activation trigger coalesced into
  * this follow-up turn. Resolves each skipped trigger's text from
- * `context.rawConversationHistory` via `buildHistoryEntryIndex` and checks
- * incognito per skipped author independently of the primary author: the
- * entry's own turn mode decides, and the store is read only when the entry
- * carries none.
+ * `context.rawConversationHistory` via `buildHistoryEntryIndex`. The caller
+ * builds none of these when the primary turn is incognito (`incognito.active`);
+ * otherwise each skipped author is checked on their own: the entry's own turn
+ * mode decides, and the store is read only when the entry carries none.
  */
 export async function buildSkippedDeferredMemories(
   deps: SkippedDeferredMemoryDeps,

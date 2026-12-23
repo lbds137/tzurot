@@ -169,7 +169,7 @@ describe('POST /api/internal/conversation/assistant-message', () => {
         role: MessageRole.User,
         discordMessageId: { hasSome: ['333333333333333333'] },
       },
-      select: { id: true },
+      select: { id: true, messageMetadata: true },
       take: SYNC_LIMITS.MAX_MESSAGE_BATCH,
     });
     expect(mockPrisma.$executeRaw).toHaveBeenCalledTimes(1);
@@ -200,6 +200,33 @@ describe('POST /api/internal/conversation/assistant-message', () => {
     expect(mockLogger.warn).toHaveBeenCalledWith(
       expect.objectContaining({ rowId: triggerRowId, outcome: 'missing' }),
       'Failed to apply incognito metadata to triggering user row'
+    );
+  });
+
+  it('warns when the trigger lookup returns a full page, since rows past the cap may stay unmarked', async () => {
+    const fullPage = Array.from({ length: SYNC_LIMITS.MAX_MESSAGE_BATCH }, (_, index) => ({
+      id: `row-${index}`,
+      messageMetadata: null,
+    }));
+    mockPrisma.conversationHistory.findMany.mockResolvedValue(fullPage);
+
+    const response = await request(app)
+      .post('/internal/conversation/assistant-message')
+      .send({
+        ...VALID_BODY,
+        incognito: true,
+        incognitoKind: 'session',
+        triggerMessageIds: ['333333333333333333'],
+      });
+
+    expect(response.status).toBe(200);
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ requested: 1, matched: SYNC_LIMITS.MAX_MESSAGE_BATCH }),
+      'Trigger row lookup hit the batch cap; some triggering user rows may not have been marked'
+    );
+    expect(mockLogger.warn).not.toHaveBeenCalledWith(
+      expect.anything(),
+      'Some triggering user row(s) were not found when applying incognito metadata'
     );
   });
 
