@@ -7,7 +7,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   getCachedPersonalities,
   getCachedPersonas,
-  getCachedShapes,
   invalidateUserCache,
   _clearCacheForTesting,
   _clearFreshCacheForTesting,
@@ -16,7 +15,7 @@ import {
 } from './autocompleteCache.js';
 import type { PersonalitySummary } from '@tzurot/common-types/schemas/api/personality';
 import type { UserClient } from '@tzurot/clients';
-import type { PersonaSummary, ShapesSummary } from './autocompleteCache.js';
+import type { PersonaSummary } from './autocompleteCache.js';
 import { makeOk, makeErr } from '../../test/gatewayClientStubs.js';
 
 // One shared logger instance rather than a fresh object per createLogger() call:
@@ -39,14 +38,12 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
 // via mockResolvedValue / mockRejectedValue.
 const mockListPersonalities = vi.fn();
 const mockListPersonas = vi.fn();
-const mockListShapes = vi.fn();
 
 function stubUser(userId: string): UserClient {
   return {
     actor: userId,
     listPersonalities: mockListPersonalities,
     listPersonas: mockListPersonas,
-    listShapes: mockListShapes,
   } as unknown as UserClient;
 }
 
@@ -226,60 +223,6 @@ describe('autocompleteCache', () => {
     });
   });
 
-  describe('getCachedShapes', () => {
-    const mockShapes: ShapesSummary[] = [
-      { name: 'My Shape', username: 'my-shape' },
-      { name: 'Other Shape', username: 'other-shape' },
-    ];
-
-    it('should fetch from gateway on cache miss', async () => {
-      mockListShapes.mockResolvedValue(makeOk({ shapes: mockShapes }));
-
-      const result = await getCachedShapes(testUser);
-
-      expect(mockListShapes).toHaveBeenCalled();
-      expect(result).toEqual({ kind: 'ok', value: mockShapes });
-    });
-
-    it('should return cached data on cache hit', async () => {
-      mockListShapes.mockResolvedValue(makeOk({ shapes: mockShapes }));
-
-      await getCachedShapes(testUser);
-      expect(mockListShapes).toHaveBeenCalledTimes(1);
-
-      const result = await getCachedShapes(testUser);
-      expect(mockListShapes).toHaveBeenCalledTimes(1);
-      expect(result).toEqual({ kind: 'ok', value: mockShapes });
-    });
-
-    it('should cache empty shapes list (not treat as cache miss)', async () => {
-      mockListShapes.mockResolvedValue(makeOk({ shapes: [] }));
-
-      await getCachedShapes(testUser);
-      expect(mockListShapes).toHaveBeenCalledTimes(1);
-
-      const result = await getCachedShapes(testUser);
-      expect(mockListShapes).toHaveBeenCalledTimes(1);
-      expect(result).toEqual({ kind: 'ok', value: [] });
-    });
-
-    it('should return error on gateway error', async () => {
-      mockListShapes.mockResolvedValue(makeErr(500, 'Gateway error'));
-
-      const result = await getCachedShapes(testUser);
-
-      expect(result).toEqual({ kind: 'error', error: 'Gateway error' });
-    });
-
-    it('should return error on exception', async () => {
-      mockListShapes.mockRejectedValue(new Error('Network error'));
-
-      const result = await getCachedShapes(testUser);
-
-      expect(result).toEqual({ kind: 'error', error: 'Unknown error' });
-    });
-  });
-
   describe('invalidateUserCache', () => {
     it('should remove user from cache', async () => {
       mockListPersonalities.mockResolvedValue(
@@ -363,40 +306,6 @@ describe('autocompleteCache', () => {
       expect(personalities).toEqual({ kind: 'ok', value: mockPersonalities });
       expect(personas).toEqual({ kind: 'ok', value: mockPersonas });
     });
-
-    it('should preserve personalities and personas when fetching shapes', async () => {
-      const mockPersonalities: PersonalitySummary[] = [
-        {
-          id: 'p1',
-          name: 'Test',
-          displayName: null,
-          slug: 'test',
-          isPublic: true,
-          isOwned: true,
-          ownerId: 'owner-1',
-          ownerDiscordId: 'discord-123',
-          tags: [],
-          permissions: { canEdit: true, canDelete: true },
-        },
-      ];
-      const mockShapes: ShapesSummary[] = [{ name: 'Shape', username: 'shape' }];
-
-      mockListPersonalities.mockResolvedValue(makeOk({ personalities: mockPersonalities }));
-      await getCachedPersonalities(testUser);
-
-      mockListShapes.mockResolvedValue(makeOk({ shapes: mockShapes }));
-      await getCachedShapes(testUser);
-
-      mockListPersonalities.mockClear();
-      mockListShapes.mockClear();
-      const personalities = await getCachedPersonalities(testUser);
-      const shapes = await getCachedShapes(testUser);
-
-      expect(mockListPersonalities).not.toHaveBeenCalled();
-      expect(mockListShapes).not.toHaveBeenCalled();
-      expect(personalities).toEqual({ kind: 'ok', value: mockPersonalities });
-      expect(shapes).toEqual({ kind: 'ok', value: mockShapes });
-    });
   });
 
   describe('stale cache fallback', () => {
@@ -425,7 +334,7 @@ describe('autocompleteCache', () => {
      * which doesn't respond to vitest fake timers without extra wiring.
      * Clearing fresh directly is functionally equivalent and simpler.
      *
-     * Personas and shapes share the same `fallbackToStale` code path, so
+     * Personas share the same `fallbackToStale` code path, so
      * exercising `personalities` alone is sufficient coverage.
      */
     async function primeStaleOnly(): Promise<void> {
@@ -500,47 +409,39 @@ describe('autocompleteCache', () => {
 
     /**
      * Pins the `commitFetchedField` carry-over invariant: when a single field
-     * is fetched, the other two fields are carried from stale into the new
-     * fresh entry (effectively resetting their TTL). This is intentional —
-     * keeps a user's autocomplete bundle cohesive in one tier — but trivially
-     * easy to break by removing the `...carryOver` spread in commitFetchedField.
-     * Behavioral proof: after the carry-over, reads of the other fields hit
-     * fresh and do not trigger a new gateway call.
+     * is fetched, the other field is carried from stale into the new fresh
+     * entry (effectively resetting its TTL). This is intentional — keeps a
+     * user's autocomplete bundle cohesive in one tier — but trivially easy to
+     * break by removing the `...carryOver` spread in commitFetchedField.
+     * Behavioral proof: after the carry-over, a read of the other field hits
+     * fresh and does not trigger a new gateway call.
      */
     it('carries other fields from stale into fresh when one field is fetched', async () => {
       const mockPersonas: PersonaSummary[] = [
         { id: 'persona-1', name: 'Default', preferredName: null, isDefault: true },
       ];
-      const mockShapes: ShapesSummary[] = [{ name: 'Shape', username: 'shape' }];
 
-      // 1. Prime personalities + personas into fresh (and stale via commitFetchedField)
+      // 1. Prime personalities into fresh (and stale via commitFetchedField)
       mockListPersonalities.mockResolvedValueOnce(makeOk({ personalities: mockPersonalities }));
       await getCachedPersonalities(testUser);
 
-      mockListPersonas.mockResolvedValueOnce(makeOk({ personas: mockPersonas }));
-      await getCachedPersonas(testUser);
-
-      // 2. Demote both to stale-only by clearing fresh
+      // 2. Demote it to stale-only by clearing fresh
       _clearFreshCacheForTesting();
       expect(_getCacheSizeForTesting()).toBe(0);
       expect(_getStaleCacheSizeForTesting()).toBe(1);
 
-      // 3. Fetch shapes — carry-over should pull personalities + personas into fresh
-      mockListShapes.mockResolvedValueOnce(makeOk({ shapes: mockShapes }));
-      await getCachedShapes(testUser);
+      // 3. Fetch personas — carry-over should pull personalities into fresh
+      mockListPersonas.mockResolvedValueOnce(makeOk({ personas: mockPersonas }));
+      await getCachedPersonas(testUser);
 
-      // 4. Behavioral proof: subsequent reads of the carried-over fields
-      //    must not trigger a gateway call (they're now in fresh).
+      // 4. Behavioral proof: the carried-over personalities read must not
+      //    trigger a gateway call (it is now in fresh).
       mockListPersonalities.mockClear();
-      mockListPersonas.mockClear();
 
       const personalitiesResult = await getCachedPersonalities(testUser);
-      const personasResult = await getCachedPersonas(testUser);
 
       expect(personalitiesResult).toEqual({ kind: 'ok', value: mockPersonalities });
-      expect(personasResult).toEqual({ kind: 'ok', value: mockPersonas });
       expect(mockListPersonalities).not.toHaveBeenCalled();
-      expect(mockListPersonas).not.toHaveBeenCalled();
     });
   });
 
@@ -572,12 +473,6 @@ describe('autocompleteCache', () => {
         fetchMock: mockListPersonas,
         call: getCachedPersonas,
         payload: { personas: [{ id: 'x1' }] },
-      },
-      {
-        field: 'shapes',
-        fetchMock: mockListShapes,
-        call: getCachedShapes,
-        payload: { shapes: [] },
       },
     ] as const;
 

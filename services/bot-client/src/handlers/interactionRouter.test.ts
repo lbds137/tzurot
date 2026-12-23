@@ -64,15 +64,15 @@ const FAMILY_FIXTURES = [
   {
     family: 'modal submit',
     guard: 'isModalSubmit',
-    customId: 'shapes::import-confirm::full',
+    customId: 'character::close::test-slug',
   },
   { family: 'autocomplete', guard: 'isAutocomplete', customId: undefined },
   {
     family: 'string select menu',
     guard: 'isStringSelectMenu',
-    customId: 'shapes::import-confirm::full',
+    customId: 'character::close::test-slug',
   },
-  { family: 'button', guard: 'isButton', customId: 'shapes::import-confirm::full' },
+  { family: 'button', guard: 'isButton', customId: 'character::close::test-slug' },
 ] as const;
 
 function makeInteraction(
