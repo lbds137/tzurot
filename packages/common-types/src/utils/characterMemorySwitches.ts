@@ -2,9 +2,11 @@
  * Per-character memory switches — the ONE place that decides whether condensed
  * memories and the recent-days recap are on for a character.
  *
- * Two stores feed the answer: the id-keyed `characterMemorySwitches` map (an
- * explicit choice) and the slug lists. An explicit choice always wins; a
- * character the map says nothing about follows its list.
+ * Settings that feed the answer: the id-keyed `characterMemorySwitches` map (an
+ * explicit choice), the recap's everyone switch, and the slug lists. An explicit
+ * choice always wins. A character the map says nothing about is decided, for the
+ * recap, by the everyone switch and then its list; for condensed memories, by
+ * its list.
  */
 
 import type { SystemSettings } from '../schemas/api/systemSettings.js';
@@ -24,11 +26,12 @@ export interface CondensedMemoriesResolution {
 export interface RecentDaysRecapResolution {
   enabled: boolean;
   /**
-   * 'explicit' = the map decided. 'legacy-list' = the slug is on the recap
-   * list, which does not record who added it, so it must never be worded as
-   * the owner's own choice. 'default' = neither.
+   * 'explicit' = the map decided. 'everyone' = the everyone switch is on,
+   * whether or not the slug is also listed. 'legacy-list' = the slug is on the
+   * recap list, which does not record who added it, so it must never be worded
+   * as the owner's own choice. 'default' = none of these.
    */
-  source: 'explicit' | 'legacy-list' | 'default';
+  source: 'explicit' | 'everyone' | 'legacy-list' | 'default';
 }
 
 /** Whether this character's older memories render condensed. */
@@ -48,16 +51,22 @@ export function resolveCondensedMemories(
   };
 }
 
-/** Whether this character gets the recent-days recap (generated and shown). */
+/**
+ * Whether this character gets the recent-days recap (generated and shown).
+ * The master switch `recentDaysDigestEnabled` is the caller's to check first.
+ */
 export function resolveRecentDaysRecap(
   character: MemorySwitchCharacter,
-  settings: Pick<SystemSettings, 'characterMemorySwitches'> & {
+  settings: Pick<SystemSettings, 'characterMemorySwitches' | 'recentDaysDigestForEveryone'> & {
     recentDaysDigestPersonalities: readonly string[];
   }
 ): RecentDaysRecapResolution {
   const choice = settings.characterMemorySwitches[character.id]?.recap;
   if (choice !== undefined) {
     return { enabled: choice === 'on', source: 'explicit' };
+  }
+  if (settings.recentDaysDigestForEveryone) {
+    return { enabled: true, source: 'everyone' };
   }
   return settings.recentDaysDigestPersonalities.includes(character.slug)
     ? { enabled: true, source: 'legacy-list' }
@@ -66,7 +75,8 @@ export function resolveRecentDaysRecap(
 
 /**
  * The explicit recap choices as two id sets, for a query that cannot call the
- * resolver row by row. The recap list still applies to every id in neither.
+ * resolver row by row. The everyone switch and the recap list still apply to
+ * every id in neither.
  */
 export function partitionRecapSwitches(switches: SystemSettings['characterMemorySwitches']): {
   onIds: string[];

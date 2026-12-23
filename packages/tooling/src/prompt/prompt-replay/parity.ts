@@ -35,7 +35,7 @@ export const DEV_SYNC_EXCLUSIONS: readonly DevSyncExclusion[] = [
     surface: 'admin_settings',
     synced: false,
     impact:
-      'Excluded from prod→dev sync (EXCLUDED_TABLES); runtime flags (rosterBlurbEnabled, recentDaysDigestEnabled, recentDaysDigestPersonalities, characterMemorySwitches, realMessagesEnabled, headerSpoofNeutralizeEnabled) are env-local to dev.',
+      'Excluded from prod→dev sync (EXCLUDED_TABLES); runtime flags (rosterBlurbEnabled, recentDaysDigestEnabled, recentDaysDigestForEveryone, recentDaysDigestPersonalities, characterMemorySwitches, realMessagesEnabled, headerSpoofNeutralizeEnabled) are env-local to dev.',
   },
   {
     surface: 'user_guild_infos',

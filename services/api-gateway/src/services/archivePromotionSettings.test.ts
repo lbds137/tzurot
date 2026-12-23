@@ -182,4 +182,12 @@ describe('characterMemorySwitches readers', () => {
       expect(readSwitchesSettingLenient({ characterMemorySwitches: value })).toEqual({});
     }
   );
+
+  it('strict refuses keys that differ only by case', () => {
+    const value = { [ID]: { condensed: 'off' }, [ID.toUpperCase()]: { condensed: 'on' } };
+
+    expect(() => readSwitchesSettingStrict({ characterMemorySwitches: value })).toThrow(
+      MalformedSettingsValue
+    );
+  });
 });

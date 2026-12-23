@@ -138,6 +138,17 @@ describe('Admin System Settings Routes', () => {
       expect(res.status).toBe(200);
       expect(res.body.systemSettings).toEqual({ zaiHeadroomPercent: 60, ...extra });
     });
+
+    it('leaves a malformed known key out instead of failing the read', async () => {
+      mockPrisma.adminSettings.upsert.mockResolvedValue(
+        settingsRow({ recentDaysDigestEnabled: 'yes', zaiHeadroomPercent: 60 })
+      );
+
+      const res = await request(app).get('/system');
+
+      expect(res.status).toBe(200);
+      expect(res.body.systemSettings).toEqual({ zaiHeadroomPercent: 60 });
+    });
   });
 
   describe('PATCH /api/admin/settings/system — wire validation', () => {
@@ -323,6 +334,23 @@ describe('Admin System Settings Routes', () => {
           updatedBy: MOCK_USER_UUID,
         },
       });
+    });
+
+    it('answers 200 beside a malformed other key, keeping it stored', async () => {
+      mockPrisma.adminSettings.upsert.mockResolvedValue(
+        settingsRow({ recentDaysDigestEnabled: 'yes' })
+      );
+
+      const res = await request(app)
+        .patch('/system')
+        .send(patchBody({ zaiHeadroomPercent: 50 }));
+
+      expect(res.status).toBe(200);
+      expect(mockPrisma.adminSettings.updateMany.mock.calls[0][0].data.systemSettings).toEqual({
+        recentDaysDigestEnabled: 'yes',
+        zaiHeadroomPercent: 50,
+      });
+      expect(res.body.systemSettings).not.toHaveProperty('recentDaysDigestEnabled');
     });
 
     it('returns 409 when the row moved since the client read it', async () => {

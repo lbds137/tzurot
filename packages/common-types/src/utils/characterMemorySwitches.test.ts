@@ -49,18 +49,25 @@ describe('resolveCondensedMemories', () => {
 
 describe('resolveRecentDaysRecap', () => {
   it.each([
-    { choice: 'on', listed: false, enabled: true, source: 'explicit' },
-    { choice: 'on', listed: true, enabled: true, source: 'explicit' },
-    { choice: 'off', listed: true, enabled: false, source: 'explicit' },
-    { choice: 'off', listed: false, enabled: false, source: 'explicit' },
-    { choice: undefined, listed: true, enabled: true, source: 'legacy-list' },
-    { choice: undefined, listed: false, enabled: false, source: 'default' },
+    { choice: 'on', everyone: false, listed: false, enabled: true, source: 'explicit' },
+    { choice: 'on', everyone: false, listed: true, enabled: true, source: 'explicit' },
+    { choice: 'on', everyone: true, listed: false, enabled: true, source: 'explicit' },
+    { choice: 'on', everyone: true, listed: true, enabled: true, source: 'explicit' },
+    { choice: 'off', everyone: false, listed: false, enabled: false, source: 'explicit' },
+    { choice: 'off', everyone: false, listed: true, enabled: false, source: 'explicit' },
+    { choice: 'off', everyone: true, listed: false, enabled: false, source: 'explicit' },
+    { choice: 'off', everyone: true, listed: true, enabled: false, source: 'explicit' },
+    { choice: undefined, everyone: false, listed: false, enabled: false, source: 'default' },
+    { choice: undefined, everyone: false, listed: true, enabled: true, source: 'legacy-list' },
+    { choice: undefined, everyone: true, listed: false, enabled: true, source: 'everyone' },
+    { choice: undefined, everyone: true, listed: true, enabled: true, source: 'everyone' },
   ] as const)(
-    'choice $choice, listed $listed -> enabled $enabled ($source)',
-    ({ choice, listed, enabled, source }) => {
+    'choice $choice, everyone $everyone, listed $listed -> enabled $enabled ($source)',
+    ({ choice, everyone, listed, enabled, source }) => {
       expect(
         resolveRecentDaysRecap(CHARACTER, {
           characterMemorySwitches: { [CHARACTER.id]: { recap: choice } },
+          recentDaysDigestForEveryone: everyone,
           recentDaysDigestPersonalities: listed ? ['other', 'lyra'] : ['other'],
         })
       ).toEqual({ enabled, source });
@@ -71,6 +78,7 @@ describe('resolveRecentDaysRecap', () => {
     expect(
       resolveRecentDaysRecap(CHARACTER, {
         characterMemorySwitches: { [CHARACTER.id]: { condensed: 'on' } },
+        recentDaysDigestForEveryone: false,
         recentDaysDigestPersonalities: [],
       })
     ).toEqual({ enabled: false, source: 'default' });

@@ -22,6 +22,7 @@ import {
 } from '@tzurot/common-types/utils/characterMemorySwitches';
 import { runArchivePromotion } from '../../services/archivePromotion.js';
 import { handleUpdateCharacterMemorySwitches } from './characterMemorySwitches.js';
+import { handleUpdateSystemSettings } from './systemSettings.js';
 import type { RouteDeps } from '../routeDeps.js';
 
 const USER_ID = 'a4c10000-0000-4000-8000-0000000000a1';
@@ -39,6 +40,7 @@ function appFor(client: PrismaClient): express.Express {
     next();
   });
   app.patch('/switches', handleUpdateCharacterMemorySwitches(deps));
+  app.patch('/system', handleUpdateSystemSettings(deps));
   return app;
 }
 
@@ -183,6 +185,50 @@ describe('character memory switch write (component, PGLite)', () => {
     expect(bag.futureKey).toBe('kept');
   });
 
+  it('makes a system-settings write holding the earlier token conflict', async () => {
+    // Cleared so the updatedBy assertion below can only be met by this write.
+    await prisma.adminSettings.update({
+      where: { id: ADMIN_SETTINGS_SINGLETON_ID },
+      data: { updatedBy: null },
+    });
+    const before = await prisma.adminSettings.findUniqueOrThrow({
+      where: { id: ADMIN_SETTINGS_SINGLETON_ID },
+    });
+
+    const written = await request(appFor(prisma))
+      .patch('/switches')
+      .send({ personalityId: PERSONALITY_ID, recap: 'off' });
+    expect(written.status).toBe(200);
+    expect(written.body.updatedAt).not.toBe(before.updatedAt.toISOString());
+
+    const stale = await request(appFor(prisma))
+      .patch('/system')
+      .send({
+        expectedUpdatedAt: before.updatedAt.toISOString(),
+        patch: { recentDaysDigestForEveryone: true },
+      });
+
+    expect(stale.status).toBe(409);
+    const row = await prisma.adminSettings.findUniqueOrThrow({
+      where: { id: ADMIN_SETTINGS_SINGLETON_ID },
+    });
+    expect(row.updatedBy).toBe(USER_ID);
+    expect(await readBag()).not.toHaveProperty('recentDaysDigestForEveryone');
+  });
+
+  it('MEM-ARCH-040: drops the entry of a character that has no row', async () => {
+    await resetBag({ characterMemorySwitches: { [randomUUID()]: { recap: 'off' } } });
+
+    const res = await request(appFor(prisma))
+      .patch('/switches')
+      .send({ personalityId: PERSONALITY_ID, recap: 'on' });
+
+    expect(res.status).toBe(200);
+    expect((await readBag()).characterMemorySwitches).toEqual({
+      [PERSONALITY_ID]: { recap: 'on' },
+    });
+  });
+
   describe.each([
     ['listed', [SLUG]],
     ['not listed', [] as string[]],
@@ -212,6 +258,8 @@ describe('character memory switch write (component, PGLite)', () => {
 
       const bag = await readBag();
       const settings = {
+        // Everyone off: the list and the stored choice alone decide the recap.
+        recentDaysDigestForEveryone: false,
         characterMemorySwitches: SystemSettingsSchema.shape.characterMemorySwitches.parse(
           bag.characterMemorySwitches
         ),

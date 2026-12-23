@@ -36,6 +36,7 @@ const {
   settingsState: {
     rosterBlurbEnabled: false,
     recentDaysDigestEnabled: false,
+    recentDaysDigestForEveryone: false,
     recentDaysDigestPersonalities: [] as string[],
     characterMemorySwitches: {} as Record<string, { recap?: 'on' | 'off' }>,
   },
@@ -1375,6 +1376,7 @@ describe('ContextStep recent-days digest', () => {
     vi.clearAllMocks();
     settingsState.rosterBlurbEnabled = false;
     settingsState.recentDaysDigestEnabled = false;
+    settingsState.recentDaysDigestForEveryone = false;
     settingsState.recentDaysDigestPersonalities = [];
     settingsState.characterMemorySwitches = {};
     mockExtractParticipants.mockReturnValue([]);
@@ -1426,6 +1428,45 @@ describe('ContextStep recent-days digest', () => {
     settingsState.characterMemorySwitches = { [TEST_PERSONALITY.id]: { recap: 'off' } };
     const { step, getRecentDaysDigest } = digestStep(
       {},
+      vi.fn().mockResolvedValue({ text: 'digest', generatedAt: new Date(), sourceEpoch: null })
+    );
+
+    await run(step);
+
+    expect(getRecentDaysDigest).not.toHaveBeenCalled();
+  });
+
+  it('queries with the everyone switch on, an empty list and no per-character choice', async () => {
+    settingsState.recentDaysDigestEnabled = true;
+    settingsState.recentDaysDigestForEveryone = true;
+    const { step, getRecentDaysDigest } = digestStep(
+      { activePersonaId: 'persona-asm' },
+      vi.fn().mockResolvedValue({ text: 'digest', generatedAt: new Date(), sourceEpoch: null })
+    );
+
+    await run(step);
+
+    expect(getRecentDaysDigest).toHaveBeenCalledWith('persona-asm', TEST_PERSONALITY.id);
+  });
+
+  it('does not query with the everyone switch on while the master switch is off', async () => {
+    settingsState.recentDaysDigestForEveryone = true;
+    const { step, getRecentDaysDigest } = digestStep(
+      { activePersonaId: 'persona-asm' },
+      vi.fn().mockResolvedValue({ text: 'digest', generatedAt: new Date(), sourceEpoch: null })
+    );
+
+    await run(step);
+
+    expect(getRecentDaysDigest).not.toHaveBeenCalled();
+  });
+
+  it('does not query with the everyone switch on for an explicit recap "off"', async () => {
+    settingsState.recentDaysDigestEnabled = true;
+    settingsState.recentDaysDigestForEveryone = true;
+    settingsState.characterMemorySwitches = { [TEST_PERSONALITY.id]: { recap: 'off' } };
+    const { step, getRecentDaysDigest } = digestStep(
+      { activePersonaId: 'persona-asm' },
       vi.fn().mockResolvedValue({ text: 'digest', generatedAt: new Date(), sourceEpoch: null })
     );
 

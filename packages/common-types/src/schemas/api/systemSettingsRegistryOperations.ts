@@ -1,6 +1,6 @@
 /**
- * System-settings registry entries for the `operations`, `memory-archive`,
- * and `recent-days` groups — split out of `systemSettingsRegistry.ts` purely
+ * System-settings registry entries for the memory-archive, operations and
+ * recent-days settings — split out of `systemSettingsRegistry.ts` purely
  * to stay under the `max-lines` limit as the registry grew past it. NOT a
  * re-export module: the entries here are spread directly into
  * `SYSTEM_SETTINGS_REGISTRY`, so this file is one more piece of that single
@@ -15,12 +15,7 @@ import {
   SEED_SOURCE_NEW,
   type OperationsRegistryKey,
   type SystemSettingMeta,
-  type SystemSettingGroup,
 } from './systemSettingsRegistryTypes.js';
-
-const GROUP_OPERATIONS: SystemSettingGroup = 'operations';
-const GROUP_MEMORY_ARCHIVE: SystemSettingGroup = 'memory-archive';
-const GROUP_RECENT_DAYS: SystemSettingGroup = 'recent-days';
 
 export const SYSTEM_SETTINGS_REGISTRY_OPERATIONS: {
   readonly [K in OperationsRegistryKey]: SystemSettingMeta<K>;
@@ -30,11 +25,6 @@ export const SYSTEM_SETTINGS_REGISTRY_OPERATIONS: {
     label: 'Characters with condensed memories',
     description:
       'These characters see their own side of older memories as short summaries, next to what the person said. Empty means nobody.',
-    // GROUP_MEMORY_ARCHIVE, not GROUP_OPERATIONS/GROUP_EXTRACTION: the
-    // memory-archive group holds this render switch beside the summarizer's
-    // own switches — a rendering-shape and a write-path knob that both govern
-    // the same feature, rather than splitting them across unrelated pages.
-    group: GROUP_MEMORY_ARCHIVE,
     control: 'list',
     liveness: 'live',
     fallback: [] as SystemSettings['archiveSplitRenderPersonalities'],
@@ -44,7 +34,6 @@ export const SYSTEM_SETTINGS_REGISTRY_OPERATIONS: {
     key: 'archiveSummaryEnqueueEnabled',
     label: 'Queue memories for summaries',
     description: 'Puts new memories in line to be summarized. Off means new ones are never queued.',
-    group: GROUP_MEMORY_ARCHIVE,
     control: 'boolean',
     liveness: 'live',
     fallback: false,
@@ -54,7 +43,6 @@ export const SYSTEM_SETTINGS_REGISTRY_OPERATIONS: {
     key: 'archiveSummaryModelEnabled',
     label: 'Write memory summaries',
     description: 'Writes the queued summaries, which uses the model. Off keeps them waiting.',
-    group: GROUP_MEMORY_ARCHIVE,
     control: 'boolean',
     liveness: 'live',
     fallback: false,
@@ -65,7 +53,6 @@ export const SYSTEM_SETTINGS_REGISTRY_OPERATIONS: {
     label: 'Memory summaries per day',
     description:
       'For all characters together, per UTC day. Above it, the rest wait and try again an hour later.',
-    group: GROUP_MEMORY_ARCHIVE,
     control: 'integer',
     liveness: 'live',
     fallback: 2000,
@@ -78,7 +65,6 @@ export const SYSTEM_SETTINGS_REGISTRY_OPERATIONS: {
     label: 'Turn on condensed memories automatically',
     description:
       'Adds a character to the condensed-memories and recent-days lists once enough of its memories have summaries. Off stops adding; both lists stay as they are.',
-    group: GROUP_MEMORY_ARCHIVE,
     control: 'boolean',
     liveness: 'live',
     // Defaults ON: promotion is the designed steady state for the archive
@@ -91,7 +77,6 @@ export const SYSTEM_SETTINGS_REGISTRY_OPERATIONS: {
     label: 'Never turn on automatically',
     description:
       'Characters the bot must not add to those lists by itself. Empty means any character can be added.',
-    group: GROUP_MEMORY_ARCHIVE,
     control: 'list',
     liveness: 'live',
     fallback: [] as SystemSettings['archivePromotionOptOutPersonalities'],
@@ -101,7 +86,6 @@ export const SYSTEM_SETTINGS_REGISTRY_OPERATIONS: {
     key: 'nightlySyncEnabled',
     label: 'Nightly copy between dev and prod',
     description: 'Only the prod bot runs it.',
-    group: GROUP_OPERATIONS,
     control: 'boolean',
     liveness: 'live',
     // Defaults ON: the scheduled sync is the mechanism that keeps dev usable as
@@ -116,7 +100,6 @@ export const SYSTEM_SETTINGS_REGISTRY_OPERATIONS: {
     key: 'nightlySyncHourUtc',
     label: 'Nightly copy: hour (UTC)',
     description: '7 is 3am US Eastern in summer, 2am in winter.',
-    group: GROUP_OPERATIONS,
     control: 'integer',
     liveness: 'live',
     fallback: 7,
@@ -130,7 +113,6 @@ export const SYSTEM_SETTINGS_REGISTRY_OPERATIONS: {
     label: 'Send chat as separate messages',
     description:
       'Sends the conversation to the model as real messages instead of one block of text.',
-    group: GROUP_OPERATIONS,
     control: 'boolean',
     liveness: 'live',
     // Defaults OFF: this is a staged rollout switch for a structural prompt
@@ -145,7 +127,6 @@ export const SYSTEM_SETTINGS_REGISTRY_OPERATIONS: {
     label: 'Block faked speaker names',
     description:
       'Stops someone from writing a line that looks like another speaker. Works only while "Send chat as separate messages" is on. It changes only what people write; cleaning up the character\'s own replies depends on that other setting alone.',
-    group: GROUP_OPERATIONS,
     control: 'boolean',
     liveness: 'live',
     // Defaults ON, unlike the rollout switch it rides: this is a hardening
@@ -161,8 +142,18 @@ export const SYSTEM_SETTINGS_REGISTRY_OPERATIONS: {
     key: 'recentDaysDigestEnabled',
     label: 'Recent-days recaps',
     description:
-      'Gives the characters listed below a short recap of their last few days. Off stops new recaps and hides the saved ones.',
-    group: GROUP_RECENT_DAYS,
+      'Lets characters have a short recap of their last few days. Off stops new recaps and hides the saved ones.',
+    control: 'boolean',
+    liveness: 'live',
+    fallback: false,
+    // No predecessor: this setting is new, not migrated from an env var.
+    seedSource: SEED_SOURCE_NEW,
+  },
+  recentDaysDigestForEveryone: {
+    key: 'recentDaysDigestForEveryone',
+    label: 'Recent-days recap for everyone',
+    description:
+      'Gives every character the recap, except the ones switched off on their own settings page. Needs recent-days recaps to be on.',
     control: 'boolean',
     liveness: 'live',
     fallback: false,
@@ -172,8 +163,8 @@ export const SYSTEM_SETTINGS_REGISTRY_OPERATIONS: {
   recentDaysDigestPersonalities: {
     key: 'recentDaysDigestPersonalities',
     label: 'Characters with a recent-days recap',
-    description: 'Only these characters get a recap and see it. Empty means nobody.',
-    group: GROUP_RECENT_DAYS,
+    description:
+      'Characters that get a recap while "for everyone" is off. Empty adds nobody. A character\'s own page can override this.',
     control: 'list',
     liveness: 'live',
     fallback: [] as SystemSettings['recentDaysDigestPersonalities'],
@@ -184,7 +175,6 @@ export const SYSTEM_SETTINGS_REGISTRY_OPERATIONS: {
     key: 'characterMemorySwitches',
     label: 'Memory switches per character',
     description: 'Explicit condensed-memories and recent-days choices for single characters.',
-    group: GROUP_MEMORY_ARCHIVE,
     control: 'internal',
     liveness: 'live',
     fallback: {},

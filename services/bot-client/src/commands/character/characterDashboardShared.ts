@@ -83,13 +83,17 @@ export async function openCharacterCascadeDashboard(
 
     const personality = result.data.personality;
 
-    const cascadeResult = await resolveCascade(
-      userClient,
-      personality.id,
-      // Null outside a guild/DM context — normalized so the query param is
-      // simply omitted.
-      context.interaction.channelId ?? undefined
-    );
+    // Independent reads, so they run together; `loadExtraData` must resolve on failure.
+    const [cascadeResult, extraData] = await Promise.all([
+      resolveCascade(
+        userClient,
+        personality.id,
+        // Null outside a guild/DM context — normalized so the query param is
+        // simply omitted.
+        context.interaction.channelId ?? undefined
+      ),
+      loadExtraData?.(context.interaction, personality),
+    ]);
 
     if (!cascadeResult.ok) {
       // Log the raw failure detail; the user copy is classified by kind
@@ -107,7 +111,6 @@ export async function openCharacterCascadeDashboard(
     }
 
     const cascadeData = convertCascadeToSettingsData(cascadeResult.data, sourceTier);
-    const extraData = await loadExtraData?.(context.interaction, personality);
 
     await createSettingsDashboard(context.interaction, {
       config: dashboardConfig,

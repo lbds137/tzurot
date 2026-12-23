@@ -51,9 +51,11 @@ export interface DigestCandidatePair {
 
 export interface SelectDigestCandidatePairsInput {
   personalitySlugs: string[];
+  /** The everyone switch: every character is in scope unless switched off. */
+  everyone: boolean;
   /** Characters explicitly switched on: due even when their slug is not listed. */
   onIds: string[];
-  /** Characters explicitly switched off: never due, even when their slug is listed. */
+  /** Characters explicitly switched off: never due, even when listed or with `everyone` on. */
   offIds: string[];
   promptVersion: number;
   limit: number;
@@ -109,8 +111,8 @@ function toCandidatePair(row: RawCandidateRow): DigestCandidatePair {
 /** The window CTE: every non-deleted `conversation_history` row that leaves a
  *  trace (see `leavesTraceSql`), inside the window and past the pair's epoch,
  *  narrowed by the caller's `scope` predicate over the joined `pl`/`pa`
- *  aliases — the ONLY thing the two callers differ on (a slug set vs. one
- *  named pair). */
+ *  aliases — the ONLY thing the two callers differ on (the due characters vs.
+ *  one named pair). */
 function candidateRowsCte(scope: Prisma.Sql, windowStart: Date): Prisma.Sql {
   return Prisma.sql`
     candidate_rows AS (
@@ -179,8 +181,8 @@ const PAIR_SELECT = Prisma.sql`
  * generation, ordered purge/refresh first, then never-generated, then
  * oldest-generated-first.
  *
- * A pair is due when: the personality's id is in `onIds`, or its slug is in
- * `personalitySlugs` and its id is not in `offIds`; at
+ * A pair is due when: the personality's id is in `onIds`, or `everyone` is on
+ * or its slug is in `personalitySlugs`, and its id is not in `offIds`; at
  * least one non-deleted `conversation_history` row falls inside the window
  * (and past the pair's epoch, when one is active); the pair either has no
  * digest row, has new rows past its watermark, was manually requested since
@@ -198,8 +200,8 @@ export async function selectDigestCandidatePairs(
   prisma: PrismaClient,
   input: SelectDigestCandidatePairsInput
 ): Promise<DigestCandidatePair[]> {
-  const { personalitySlugs, onIds, offIds, promptVersion, limit } = input;
-  if (personalitySlugs.length === 0 && onIds.length === 0) {
+  const { personalitySlugs, everyone, onIds, offIds, promptVersion, limit } = input;
+  if (!everyone && personalitySlugs.length === 0 && onIds.length === 0) {
     return [];
   }
   const now = input.now ?? new Date();
@@ -210,7 +212,7 @@ export async function selectDigestCandidatePairs(
   // let switched-off pairs use up the batch.
   const scope = Prisma.sql`(
     pl.id = ANY(${onIds}::uuid[])
-    OR (pl.slug = ANY(${personalitySlugs}::text[]) AND NOT (pl.id = ANY(${offIds}::uuid[])))
+    OR ((${everyone}::boolean OR pl.slug = ANY(${personalitySlugs}::text[])) AND NOT (pl.id = ANY(${offIds}::uuid[])))
   )`;
   const rows = await prisma.$queryRaw<RawCandidateRow[]>`
     WITH ${candidateRowsCte(scope, windowStart)},

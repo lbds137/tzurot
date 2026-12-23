@@ -140,7 +140,9 @@ export function readSwitchesSettingStrict(
     return SYSTEM_SETTINGS_REGISTRY.characterMemorySwitches.fallback;
   }
   const parsed = parseSwitches(value);
-  if (parsed === null) {
+  // The schema lowercases map keys, so two keys differing only by case would
+  // collapse into one and could drop an "off".
+  if (parsed === null || Object.keys(parsed).length !== Object.keys(value as object).length) {
     throw new MalformedSettingsValue('characterMemorySwitches');
   }
   return parsed;

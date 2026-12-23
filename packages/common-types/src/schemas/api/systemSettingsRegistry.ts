@@ -22,28 +22,17 @@ import { SYSTEM_SETTINGS_REGISTRY_OPERATIONS } from './systemSettingsRegistryOpe
 import {
   SEED_SOURCE_NEW,
   type OperationsRegistryKey,
-  type SystemSettingGroup,
   type SystemSettingMeta,
   type SystemSettingsRegistry,
   type VisibleSystemSettingKey,
 } from './systemSettingsRegistryTypes.js';
 
 // Re-exported for existing consumers that import these from this module.
-// SystemSettingControl/SystemSettingGroup/SystemSettingLiveness/SystemSettingModelMeta are NOT
+// SystemSettingControl/SystemSettingLiveness/SystemSettingModelMeta are NOT
 // re-exported here — nothing imports them via this path (only from
 // systemSettingsRegistryTypes.js), and a pure pass-through re-export with no
 // consumer trips knip's unused-export check.
 export { SEED_SOURCE_NEW, type SystemSettingMeta, type SystemSettingsRegistry };
-
-const GROUP_EXTRACTION: SystemSettingGroup = 'extraction';
-const GROUP_FAIR_SHARE: SystemSettingGroup = 'free-tier-fair-share';
-const GROUP_ZAI: SystemSettingGroup = 'free-tier-zai';
-/** The four fallback model floors. */
-const GROUP_MODELS: SystemSettingGroup = 'models';
-/** Numeric/behavioral ceilings: rate limit, sticker spend, multi-character cap. */
-const GROUP_LIMITS: SystemSettingGroup = 'limits';
-// GROUP_OPERATIONS and GROUP_MEMORY_ARCHIVE are declared in
-// systemSettingsRegistryOperations.ts, which owns every entry in both groups.
 
 /**
  * The core registry entries. The mapped type forces one entry per REMAINING
@@ -58,7 +47,6 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
     key: 'extractionEnabled',
     label: 'Learn facts from chats',
     description: 'Saves facts about people and events from conversations, in the background.',
-    group: GROUP_EXTRACTION,
     control: 'boolean',
     liveness: 'live',
     fallback: false,
@@ -69,7 +57,6 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
     label: 'Short character introductions',
     description:
       'Writes a short introduction for each character and shows it to the other characters. Off stops writing new ones and hides the saved ones.',
-    group: GROUP_EXTRACTION,
     control: 'boolean',
     liveness: 'live',
     fallback: false,
@@ -79,7 +66,6 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
     key: 'factsInPromptEnabled',
     label: 'Use learned facts in replies',
     description: 'Lets characters read the saved facts when they reply.',
-    group: GROUP_EXTRACTION,
     control: 'boolean',
     liveness: 'live',
     fallback: false,
@@ -90,7 +76,6 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
     label: 'Memories before learning facts',
     description:
       'How many new memories a character stores in one channel before facts are pulled from them.',
-    group: GROUP_EXTRACTION,
     control: 'integer',
     liveness: 'live',
     fallback: 6,
@@ -103,7 +88,6 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
     label: 'Model for background work',
     description:
       'Does all background work, including facts and introductions. Run `pnpm eval:extraction` before changing it: the quality check is per model.',
-    group: GROUP_EXTRACTION,
     control: 'model',
     liveness: 'live',
     fallback: MODEL_DEFAULTS.FACT_EXTRACTION,
@@ -120,7 +104,6 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
     label: 'Provider for background work',
     description:
       'Who bills all background work. z.ai needs ZAI_CODING_API_KEY on both ai-worker and api-gateway.',
-    group: GROUP_EXTRACTION,
     control: 'enum',
     liveness: 'live',
     fallback: 'openrouter',
@@ -132,7 +115,6 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
     label: 'Free requests per day',
     description:
       'For all guests together, plus anyone whose own credit ran out. z.ai guest requests are counted separately.',
-    group: GROUP_FAIR_SHARE,
     control: 'integer',
     liveness: 'live',
     fallback: 1000,
@@ -143,7 +125,6 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
     key: 'freeTierWindowMinutes',
     label: 'Free use: time window (minutes)',
     description: 'The limits per person below count requests inside this window.',
-    group: GROUP_FAIR_SHARE,
     control: 'integer',
     liveness: 'live',
     fallback: 60,
@@ -155,7 +136,6 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
     key: 'freeTierMinPerWindow',
     label: 'Free use: least per person',
     description: 'Everyone gets at least this many per window while the daily total lasts.',
-    group: GROUP_FAIR_SHARE,
     control: 'integer',
     liveness: 'live',
     fallback: 5,
@@ -166,7 +146,6 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
     key: 'freeTierMaxPerWindow',
     label: 'Free use: most per person',
     description: 'Nobody gets more than this per window, even when nobody else is asking.',
-    group: GROUP_FAIR_SHARE,
     control: 'integer',
     liveness: 'live',
     fallback: 30,
@@ -180,7 +159,6 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
     // /admin settings embed, so it must name whatever the piggyback constant
     // currently holds — a hand-written id drifts the moment it moves.
     description: `Lets guests use ${ZAI_FREE_TIER_MODEL} through the bot's own z.ai plan.`,
-    group: GROUP_ZAI,
     control: 'boolean',
     liveness: 'live',
     fallback: false,
@@ -190,7 +168,6 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
     key: 'stickerVisionEnabled',
     label: 'Look at stickers',
     description: 'Describes a sticker once so characters know what it shows. The bot pays for it.',
-    group: GROUP_LIMITS,
     control: 'boolean',
     liveness: 'live',
     // Defaults ON: the feature is the point, and the spend it authorizes is
@@ -206,7 +183,6 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
     key: 'zaiHeadroomPercent',
     label: 'Stop guests at this % of the z.ai plan',
     description: "Guests lose z.ai once the fuller of the plan's usage windows reaches this.",
-    group: GROUP_ZAI,
     control: 'integer',
     liveness: 'live',
     fallback: 90,
@@ -218,7 +194,6 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
     key: 'zaiGlobalDailyBudget',
     label: 'z.ai guest requests per day',
     description: 'For all guests together.',
-    group: GROUP_ZAI,
     control: 'integer',
     liveness: 'live',
     fallback: 1000,
@@ -229,7 +204,6 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
     key: 'publicRateLimitPerMin',
     label: 'Public API requests per minute',
     description: 'For each IP address.',
-    group: GROUP_LIMITS,
     control: 'integer',
     liveness: 'live',
     fallback: 60,
@@ -241,7 +215,6 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
     label: 'Characters per message',
     description:
       'How many characters can answer one message. Extra tagged characters are skipped, with a notice. Also caps the random pick for `/chime-in tag:`. `/random` always picks one.',
-    group: GROUP_LIMITS,
     control: 'integer',
     liveness: 'live',
     // The in-code constant IS the floor here — bot-client falls back to it
@@ -260,7 +233,6 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
     key: 'fallbackTextModel',
     label: 'Backup text model (paid)',
     description: 'Used when every other choice has failed. Pick something dependable.',
-    group: GROUP_MODELS,
     control: 'model',
     liveness: 'live',
     fallback: AUTO_ROUTER_MODEL,
@@ -276,7 +248,6 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
     key: 'fallbackVisionModel',
     label: 'Backup image model (paid)',
     description: 'Same, for messages with images. Must accept images.',
-    group: GROUP_MODELS,
     control: 'model',
     liveness: 'live',
     fallback: AUTO_ROUTER_MODEL,
@@ -293,7 +264,6 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
     label: 'Backup text model (free)',
     description:
       "The last resort for free requests, when the free default preset is missing, isn't free, or has failed. Free models only.",
-    group: GROUP_MODELS,
     control: 'model',
     liveness: 'live',
     fallback: FREE_ROUTER_MODEL,
@@ -310,7 +280,6 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
     label: 'Backup image model (free)',
     description:
       'The same last resort, for messages with images. Free models only; pick one that accepts images.',
-    group: GROUP_MODELS,
     control: 'model',
     liveness: 'live',
     fallback: FREE_ROUTER_MODEL,
@@ -326,9 +295,9 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
 };
 
 /**
- * The full registry: core entries above, plus the `operations` and
- * `memory-archive` group entries split into their own module purely to stay
- * under the `max-lines` limit (see that module's header comment).
+ * The full registry: core entries above, plus the memory-archive, operations
+ * and recent-days entries split into their own module purely to stay under the
+ * `max-lines` limit (see that module's header comment).
  */
 export const SYSTEM_SETTINGS_REGISTRY: SystemSettingsRegistry = {
   ...SYSTEM_SETTINGS_REGISTRY_CORE,
