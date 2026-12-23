@@ -6,11 +6,11 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-21T23:21:12Z'
-updated_date: '2026-12-23T12:05:20Z'
+updated_date: '2026-12-23T14:38:43Z'
 labels:
   - area:ai-worker
   - size:L
-  - state:dependent
+  - state:ready
 dependencies: []
 priority: high
 ordinal: 1797000

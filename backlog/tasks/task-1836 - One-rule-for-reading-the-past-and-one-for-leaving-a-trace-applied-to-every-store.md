@@ -3,11 +3,10 @@ id: TASK-1836
 title: >-
   One rule for reading the past and one for leaving a trace, applied to every
   store
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-12-21T23:23:04Z'
-updated_date: '2026-12-23T12:13:45Z'
+updated_date: '2026-12-23T14:38:25Z'
 labels:
   - area:ai-worker
   - size:M

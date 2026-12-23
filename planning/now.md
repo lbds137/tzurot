@@ -18,9 +18,9 @@ _Recently resolved items move to the GitHub release notes at ship time — this 
 
 _3.1.0 merged to `main` 2026-12-23 14:07 UTC (PR 3046, `b0baac54f`; no migration). New features bump the middle number, fixes the last, and the first changes only when something people use breaks, with Lila's yes._
 
-- **In already**: nothing yet.
+- **In already**: the privacy mode a turn ran under, shown in `/inspect` (PR 3044, closes `TASK-1836` with PR 3043).
 - **Waiting on**: `TASK-1870`, remove shapes.inc import and export (Lila asked 2026-12-23). Code is on the local branch `refactor/remove-shapes-command`; the docs, policy and terms unit is next. Everything already imported stays.
-- **Rides if ready**: `TASK-1835` slice C and the `/inspect` mode view (PR 3044) · `TASK-1869` (PR 3047) · `TASK-1861` (reroll order for pending memories) · `TASK-1863` · `TASK-1903` (`domutils`, website build only).
+- **Rides if ready**: `TASK-1835` slice C · in-bot fresh mode text · `TASK-1869` (PR 3047) · `TASK-1861` (reroll order for pending memories) · `TASK-1863` · `TASK-1903` (`domutils`, website build only).
 - **Explicitly NOT in**: dropping the shapes.inc tables (a later release, needs Lila's direct yes) · `TASK-1356` (BYOK rotation redesign: design first, security-critical) · `TASK-1347`/`1174` (design- or ops-sized) · recap on for everyone, which waits for the voice test (`TASK-1848`; Lila, 2026-12-22) · `TASK-1760` release 2, until its thresholds are read.
 - **Own `main`-cut PR, not this train**: `TASK-1862` (review-workflow port; its hand merge needs Lila's yes).
 - **Version**: 3.2.0, not 4.0.0 (Lila, 2026-12-23: nobody uses the shapes.inc commands).
