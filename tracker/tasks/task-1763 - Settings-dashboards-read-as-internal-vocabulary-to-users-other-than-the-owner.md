@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - tzurot
 created_date: '2026-12-14T06:17:33Z'
-updated_date: '2026-12-22T23:53:03Z'
+updated_date: '2026-12-23T03:02:58Z'
 labels:
   - area:bot-client
   - size:M
@@ -58,4 +58,6 @@ Ruled by Lila 2026-12-22 (AskUserQuestion, Yes, rename it): the settings label C
 Slice 4a merged 2026-12-22 as #3027 (d682782f4): readers resolve a per-character memory switch by id, explicit choice first, then the admin lists. No writer yet, nothing visible. Next: 4b-1 owner-only save route plus the six #3027 review lows; 4b-2 the page; 4c the recap default (off until TASK-1848).
 
 Slice 4b-1 merged 2026-12-22 (PR 3029, b14940323): owner-only PATCH /api/admin/settings/character-memory-switches saves one character's condensed/recap choice. No visible change yet. Next: 4b-2 (character settings page), then 4c (bot-wide recap default, off until TASK-1848; takes the four open #3029 lows).
+
+Slice 4c test gap (found while writing the 4b-2 PR): nothing asserts directly that saving a character memory switch moves admin_settings.updatedAt, so that a bot-wide settings page already open is refused on its next save. The refusal itself is pinned (systemSettings.component.test.ts, a stale token is rejected with 409). Add in 4c: PATCH character-memory-switches, then PATCH /system with the token read before it, expect 409.
 <!-- SECTION:NOTES:END -->
