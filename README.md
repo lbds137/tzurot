@@ -177,7 +177,6 @@ Tzurot is fully managed via Discord slash commands. For the complete reference (
 - **`/notifications`** — Release-notes DM preferences (enable/disable, severity level, DM cleanup)
 - **`/feedback`** — Send feedback to the developer from inside Discord
 - **`/inspect`** + **`/help`** — Diagnostic log browser (full LLM request flight recorder), also reachable from any exchange via the **Inspect Message** and **View Reasoning** message context menus; list all available commands
-- **`/shapes`** — Legacy Shapes.inc character migration
 - **`/admin`** + **`/deny`** — Owner-only monitoring, maintenance, denial management
 
 ### 📋 Planned

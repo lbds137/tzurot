@@ -259,19 +259,6 @@ describe('CommandHandler (component)', () => {
       handleButtonSpy.mockRestore();
     });
 
-    it('should route shapes:: customId to shapes command', async () => {
-      const shapesCommand = handler.getCommand('shapes');
-      expect(shapesCommand?.handleButton).toBeDefined();
-
-      const handleButtonSpy = vi.spyOn(shapesCommand!, 'handleButton');
-
-      const interaction = createMockButtonInteraction('shapes::auth-continue');
-      await handler.handleComponentInteraction(interaction);
-
-      expect(handleButtonSpy).toHaveBeenCalledWith(interaction);
-      handleButtonSpy.mockRestore();
-    });
-
     it('should return error for unregistered prefix', async () => {
       const interaction = createMockButtonInteraction('nonexistent::action::id');
       await handler.handleComponentInteraction(interaction);
@@ -385,7 +372,6 @@ describe('CommandHandler (component)', () => {
           'persona', // Persona command - entityType matches command name
           'preset',
           'settings', // Settings command - consolidates timezone, apikey, preset
-          'shapes', // Shapes command - import/export from shapes.inc
           'voice', // Voice command - TTS provider config + cloned-voice lifecycle
           'voice-voices', // Voice voices browse pagination (componentPrefixes alt)
         ])
