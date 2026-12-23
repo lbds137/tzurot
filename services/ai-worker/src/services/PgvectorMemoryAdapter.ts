@@ -308,10 +308,9 @@ export class PgvectorMemoryAdapter {
       // an explicit cast to its column type.
       await this.prisma.$executeRaw`
         INSERT INTO memories (
-          id, persona_id, personality_id, source_system, content, embedding,
+          id, persona_id, personality_id, content, embedding,
           session_id, canon_scope, summary_type, channel_id, guild_id,
-          message_ids, senders, is_summarized, created_at,
-          legacy_shapes_user_id,
+          message_ids, senders, created_at,
           chunk_group_id, chunk_index, total_chunks,
           thinking_content
         )
@@ -325,7 +324,6 @@ export class PgvectorMemoryAdapter {
           ${memoryId}::uuid,
           ${data.metadata.personaId}::uuid,
           ${data.metadata.personalityId}::uuid,
-          ${data.metadata.sourceSystem ?? 'tzurot-v3'}::text,
           ${data.text}::text,
           -- BGE-small-en-v1.5 local embedding (384 dimensions)
           ${`[${embedding.join(',')}]`}::vector(384),
@@ -336,9 +334,7 @@ export class PgvectorMemoryAdapter {
           ${normalized.guildId}::text,
           ${normalized.messageIds}::text[],
           ${normalized.senders}::text[],
-          ${data.metadata.isSummarized ?? false}::boolean,
           ${normalized.createdAt}::timestamptz,
-          ${data.metadata.legacyShapesUserId ?? null}::uuid,
           ${data.metadata.chunkGroupId ?? null}::uuid,
           ${data.metadata.chunkIndex ?? null}::integer,
           ${data.metadata.totalChunks ?? null}::integer,

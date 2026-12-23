@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { normalizeSlugForUser, suggestSlugExample, sanitizeExternalSlug } from './slugUtils.js';
+import { normalizeSlugForUser, suggestSlugExample } from './slugUtils.js';
 
 // Mock ownerMiddleware for isBotOwner control
 vi.mock('./ownerMiddleware.js', () => ({
@@ -93,8 +93,7 @@ describe('normalizeSlugForUser', () => {
     });
 
     it('preserves the username suffix intact when an already-suffixed slug is over-length', () => {
-      // Reachable via shapes imports (no length cap before normalization): a long
-      // slug that already ends in this user's suffix must truncate the BASE only —
+      // A long slug that already ends in this user's suffix must truncate the BASE only —
       // eating into the `-username` provenance tail would break the guarantee the
       // fresh-suffix path provides.
       const longBase = 'a'.repeat(60);
@@ -166,8 +165,8 @@ describe('normalizeSlugForUser', () => {
 
 describe('fitSlugToMaxLength all-hyphen fallback (via normalizeSlugForUser)', () => {
   it('substitutes a letter when truncation strips an all-hyphen base to empty', () => {
-    // Reachable in production via config-name promotion and shapes import,
-    // which are NOT leading-letter-gated like character create/import.
+    // Reachable in production via config-name promotion, which is NOT
+    // leading-letter-gated like character create/import.
     const result = normalizeSlugForUser('-'.repeat(60), 'user-456', 'someuser');
     expect(result).toMatch(/^[a-z]/);
     expect(result.length).toBeLessThanOrEqual(50);
@@ -203,29 +202,5 @@ describe('suggestSlugExample', () => {
     // trailing hyphen that must be re-trimmed.
     const suggestion = suggestSlugExample('a'.repeat(49) + '-' + 'b'.repeat(30));
     expect(suggestion.endsWith('-')).toBe(false);
-  });
-});
-
-describe('sanitizeExternalSlug', () => {
-  it('passes through already-valid slugs', () => {
-    expect(sanitizeExternalSlug('my-shape')).toBe('my-shape');
-  });
-
-  it('prefixes digit-leading identifiers instead of trimming (distinctness preserved)', () => {
-    expect(sanitizeExternalSlug('123cat')).toBe('s-123cat');
-  });
-
-  it('collapses invalid characters, lowercases, and trims trailing hyphens', () => {
-    expect(sanitizeExternalSlug('My Shape!')).toBe('my-shape');
-  });
-
-  it('floors short sources to the schema minimum (bot-owner imports skip the suffix)', () => {
-    expect(sanitizeExternalSlug('ab')).toBe('imported-ab');
-    expect(sanitizeExternalSlug('7')).toBe('s-7'); // prefix already reaches min length
-  });
-
-  it('handles hyphen-leading and all-invalid input', () => {
-    expect(sanitizeExternalSlug('--abc')).toBe('s-abc');
-    expect(sanitizeExternalSlug('---')).toBe('imported');
   });
 });

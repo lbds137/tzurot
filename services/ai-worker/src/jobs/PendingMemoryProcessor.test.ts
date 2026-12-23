@@ -240,6 +240,34 @@ describe('PendingMemoryProcessor', () => {
       );
     });
 
+    it('processes a pending row that still carries retired import keys instead of rejecting it', async () => {
+      const pendingMemory = {
+        id: 'pending-legacy-keys-1',
+        text: 'Legacy row content',
+        metadata: {
+          ...createValidMetadata(),
+          sourceSystem: 'shapes-inc',
+          isSummarized: true,
+        },
+        attempts: 0,
+        createdAt: new Date(),
+      };
+
+      mockPrisma.pendingMemory.findMany.mockResolvedValue([pendingMemory]);
+      mockMemoryAdapter.addMemory.mockResolvedValue(undefined);
+      mockPrisma.pendingMemory.deleteMany.mockResolvedValue({ count: 1 });
+
+      const processor = new PendingMemoryProcessor(
+        mockPrisma as unknown as PrismaClient,
+        mockMemoryAdapter as unknown as PgvectorMemoryAdapter
+      );
+
+      await processor.processPendingMemories();
+
+      expect(mockMemoryAdapter.addMemory).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.pendingMemory.deleteMany).toHaveBeenCalled();
+    });
+
     it('hands the pending row id to the memory insert', async () => {
       mockPrisma.pendingMemory.findMany.mockResolvedValue([
         {

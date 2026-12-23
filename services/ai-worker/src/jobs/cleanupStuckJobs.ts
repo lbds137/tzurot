@@ -2,8 +2,8 @@
  * Generic Stuck Job Cleanup
  *
  * Factory for creating cleanup functions that find jobs stuck in 'in_progress'
- * status for over an hour and mark them as failed. Used by both import and
- * export cleanup scheduled jobs.
+ * status for over an hour and mark them as failed. Used by the export cleanup
+ * scheduled job.
  */
 
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
@@ -27,11 +27,11 @@ interface StuckJob {
 }
 
 export interface CleanupConfig {
-  /** Logger name (e.g., 'cleanup-stuck-imports') */
+  /** Logger name (e.g., 'cleanup-stuck-exports') */
   loggerName: string;
-  /** Log prefix (e.g., '[StuckImportCleanup]') */
+  /** Log prefix (e.g., '[StuckExportCleanup]') */
   logPrefix: string;
-  /** Job ID field name in logs (e.g., 'importJobId') */
+  /** Job ID field name in logs (e.g., 'exportJobId') */
   jobIdLogField: string;
   /** User-facing error message */
   errorMessage: string;

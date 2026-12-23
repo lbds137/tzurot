@@ -120,7 +120,7 @@ describe('mainPoolConnectionOptions', () => {
   });
 
   it('deliberately sets NO statement_timeout (legit long ops stay exempt)', () => {
-    // The main pool serves pgvector search / Shapes import / retention batches;
+    // The main pool serves pgvector search and retention batches;
     // a pool-wide statement ceiling would clip them — that exemption is the
     // reason the fast pool exists as a separate pool.
     expect(mainPoolConnectionOptions({}).options).not.toContain('statement_timeout');
