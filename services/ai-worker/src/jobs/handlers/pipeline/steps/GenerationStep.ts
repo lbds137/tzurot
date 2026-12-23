@@ -151,8 +151,9 @@ async function storeMainDeferredMemory(
 }
 
 /**
- * Every memory/pending id this job wrote, for the reroll abort path. Reported
- * only for a reroll job (`context.reroll`): ordinary jobs carry no such field.
+ * Every memory/pending id this job wrote, plus the ids a retry of a listed
+ * pending row would write, for the reroll abort path. Reported only for a
+ * reroll job (`context.reroll`): ordinary jobs carry no such field.
  */
 function buildRerollMemory(
   reroll: RerollContext | undefined,

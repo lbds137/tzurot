@@ -86,6 +86,20 @@ describe('loadSiblingRows', () => {
     );
   });
 
+  it('reads pending rows before memories, so a retry finishing between the reads is seen', async () => {
+    const { prisma, memoryFindMany, pendingFindMany } = setup();
+
+    await loadSiblingRows(prisma, 'personality-1', candidates, {
+      triggerIds: ['t'],
+      memoryId: undefined,
+      pendingId: undefined,
+    });
+
+    expect(pendingFindMany.mock.invocationCallOrder[0]).toBeLessThan(
+      memoryFindMany.mock.invocationCallOrder[0]
+    );
+  });
+
   it('keeps the plain not for the primary rows when nothing is excluded', async () => {
     const { prisma, memoryFindMany } = setup();
 

@@ -1339,6 +1339,172 @@ describe('reroll assistant reply (component, PGLite)', () => {
       return row;
     }
 
+    describe('a storage retry of the old or an abandoned reply', () => {
+      const RETRIED_PENDING = '7c1e9b55-0000-4000-8000-00000000a702';
+      const RETRIED_MEMORY = '7c1e9b55-0000-4000-8000-00000000a20a';
+      const OLD_TEXT = '{user}: hi\n{assistant}: OLD-A';
+      type TransactionFn = (fn: unknown) => Promise<unknown>;
+
+      const seedPending = (
+        text: string,
+        metadata: { messageIds: string[]; channelId?: string } = {
+          messageIds: [TRIGGER_DISCORD_ID],
+        }
+      ) =>
+        prisma.pendingMemory.create({
+          data: {
+            id: RETRIED_PENDING,
+            personaId: OWNER_PERSONA,
+            personalityId: PERSONALITY_A,
+            text,
+            metadata,
+          },
+        });
+
+      const seedRetried = (
+        content: string,
+        over: { messageIds?: string[]; channelId?: string; isLocked?: boolean } = {}
+      ) =>
+        prisma.memory.create({
+          data: {
+            id: RETRIED_MEMORY,
+            personaId: OWNER_PERSONA,
+            personalityId: PERSONALITY_A,
+            content,
+            messageIds: [TRIGGER_DISCORD_ID],
+            senders: ['rerolluser'],
+            ...over,
+          },
+        });
+
+      /** Runs `write` after the route planned, before its transaction opens. */
+      async function afterPlanning<T>(
+        write: () => Promise<unknown>,
+        run: () => Promise<T>
+      ): Promise<T> {
+        const realTransaction = prisma.$transaction.bind(prisma) as unknown as TransactionFn;
+        const spy = vi
+          .spyOn(prisma, '$transaction')
+          .mockImplementationOnce(((fn: unknown) =>
+            write().then(() => realTransaction(fn))) as unknown as typeof prisma.$transaction);
+        try {
+          return await run();
+        } finally {
+          spy.mockRestore();
+        }
+      }
+
+      const pendingCount = () => prisma.pendingMemory.count({ where: { id: RETRIED_PENDING } });
+
+      /** What a finished retry leaves: the memory, and no pending row. */
+      const finishRetry = async (
+        content: string,
+        over: { messageIds?: string[]; channelId?: string } = {}
+      ) => {
+        await seedRetried(content, over);
+        await prisma.pendingMemory.deleteMany({ where: { id: RETRIED_PENDING } });
+      };
+
+      it('removes the memory a retry wrote between planning and commit', async () => {
+        await prisma.memory.delete({ where: { id: MEMORY_A } });
+        await seedPending(OLD_TEXT);
+
+        const { json } = await afterPlanning(
+          () => finishRetry(OLD_TEXT),
+          () => commit(commitBody())
+        );
+
+        expect(json).toHaveBeenCalledWith(expect.objectContaining({ removedMemories: 1 }));
+        expect(await visibility(RETRIED_MEMORY)).toBe('deleted');
+      });
+
+      it('removes it for an untriggered weigh-in reply too', async () => {
+        const channel = '123456789012345682';
+        const discordId = '444444444444444452';
+        const replyRow = '7c1e9b55-0000-4000-8000-00000000a111';
+        const text = '{user}: nudge\n{assistant}: WEIGH-IN';
+        await prisma.conversationHistory.create({
+          data: {
+            id: replyRow,
+            channelId: channel,
+            personalityId: PERSONALITY_A,
+            personaId: OWNER_PERSONA,
+            role: 'assistant',
+            content: 'WEIGH-IN',
+            discordMessageId: [discordId],
+            createdAt: new Date('2026-06-05T10:00:00.000Z'),
+          },
+        });
+        await seedPending(text, { channelId: channel, messageIds: [] });
+
+        const { json } = await afterPlanning(
+          () => finishRetry(text, { messageIds: [], channelId: channel }),
+          () => commit(commitBody({ rowId: replyRow, discordMessageIds: [discordId] }), discordId)
+        );
+
+        expect(json).toHaveBeenCalledWith(expect.objectContaining({ removedMemories: 1 }));
+        expect(await visibility(RETRIED_MEMORY)).toBe('deleted');
+      });
+
+      it('rolls the whole commit back, pending row included, when the replan is blocked', async () => {
+        await prisma.memory.delete({ where: { id: MEMORY_A } });
+        await seedPending(OLD_TEXT);
+
+        const { status, json } = await afterPlanning(
+          () => seedRetried(OLD_TEXT, { isLocked: true }),
+          () => commit(commitBody())
+        );
+
+        expect(status).toHaveBeenCalledWith(409);
+        expect(json).toHaveBeenCalledWith(expect.objectContaining({ code: 'MEMORY_BLOCKED' }));
+        expect((await oldRowMetadata()).deletedAt).toBeNull();
+        expect(await prisma.conversationHistory.count({ where: { content: 'NEW-A' } })).toBe(0);
+        expect(await pendingCount()).toBe(1);
+      });
+
+      it('answers ROW_CHANGED, not MEMORY_BLOCKED, when the row was replaced meanwhile', async () => {
+        await prisma.memory.delete({ where: { id: MEMORY_A } });
+        await seedPending(OLD_TEXT);
+
+        const { status, json } = await afterPlanning(
+          async () => {
+            await prisma.conversationHistory.updateMany({
+              where: { id: REPLY_A_ROW },
+              data: { deletedAt: new Date() },
+            });
+            await seedRetried(OLD_TEXT, { isLocked: true });
+          },
+          () => commit(commitBody())
+        );
+
+        expect(status).toHaveBeenCalledWith(409);
+        expect(json).toHaveBeenCalledWith(expect.objectContaining({ code: 'ROW_CHANGED' }));
+        expect(await pendingCount()).toBe(1);
+      });
+
+      it('an abort removes the memory a finished retry wrote', async () => {
+        await seedNewMemory();
+        await seedJobResult({ memoryIds: [NEW_MEMORY], pendingIds: [RETRIED_PENDING] });
+
+        const { json } = await abort(abortBody({ newPendingIds: [RETRIED_PENDING] }));
+
+        expect(json).toHaveBeenCalledWith(expect.objectContaining({ removedMemories: 1 }));
+        expect(await visibility(NEW_MEMORY)).toBe('deleted');
+      });
+
+      it('a commit sweeps the memory a finished retry wrote for an abandoned attempt', async () => {
+        await seedRetried('{user}: hi\n{assistant}: ABANDONED');
+        await seedJobResult(
+          { memoryIds: [RETRIED_MEMORY], pendingIds: [RETRIED_PENDING] },
+          { jobId: 'job-old', attemptId: 'attempt-old' }
+        );
+
+        await commit(commitBody());
+
+        expect(await visibility(RETRIED_MEMORY)).toBe('deleted');
+      });
+    });
+
     describe('a reroll keeps the reply’s privacy mode', () => {
       const allOn = { usesPast: true, leavesTrace: true, knowsYou: true };
       const allOff = { usesPast: false, leavesTrace: false, knowsYou: false };

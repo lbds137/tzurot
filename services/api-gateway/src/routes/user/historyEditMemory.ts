@@ -30,6 +30,7 @@ import { findPrimaryRows } from './historyEditMemoryPrimary.js';
 import {
   loadSiblingRows,
   memoryBlocker,
+  type MemoryPlanClient,
   type PlanExclusions,
   type PrimaryCoverage,
   type SiblingBlocker,
@@ -144,7 +145,7 @@ interface SiblingMatch {
  * candidate.
  */
 async function planSiblings(
-  prisma: PrismaClient,
+  prisma: MemoryPlanClient,
   row: EditedReplyRow,
   newReply: string | undefined,
   primary: PrimaryCoverage,
@@ -251,7 +252,7 @@ async function planSiblings(
  * alone, a reroll removes them.
  */
 export async function planExchangeMemorySync(
-  prisma: PrismaClient,
+  prisma: MemoryPlanClient,
   row: EditedReplyRow,
   newReply?: string,
   options: ExchangePlanOptions = {}

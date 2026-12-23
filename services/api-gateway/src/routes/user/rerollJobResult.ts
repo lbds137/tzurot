@@ -207,12 +207,14 @@ export async function sweepAbandonedAttempts(
       .filter(id => !keepPending.has(id))
       .forEach(id => pendingIds.add(id));
   }
+  // Must precede the memory update: the retry inserts only while its pending
+  // row exists.
+  await tx.pendingMemory.deleteMany({
+    where: { id: { in: [...pendingIds] }, personalityId: args.personalityId },
+  });
   const removed = await tx.memory.updateMany({
     where: { id: { in: [...memoryIds] }, personalityId: args.personalityId, isLocked: false },
     data: { visibility: 'deleted' },
-  });
-  await tx.pendingMemory.deleteMany({
-    where: { id: { in: [...pendingIds] }, personalityId: args.personalityId },
   });
   await tx.jobResult.updateMany({
     where: { jobId: { in: jobIds } },

@@ -211,6 +211,19 @@ describe('sweepAbandonedAttempts', () => {
     });
   });
 
+  it('deletes the pending rows before it updates the memories', async () => {
+    queryRaw.mockResolvedValue([abandoned('a', ['m1'], ['p1'])]);
+
+    await sweepAbandonedAttempts(tx, args);
+
+    expect(pendingDeleteMany.mock.invocationCallOrder[0]).toBeLessThan(
+      memoryUpdateMany.mock.invocationCallOrder[0]
+    );
+    expect(memoryUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { visibility: 'deleted' } })
+    );
+  });
+
   it('still marks a result delivered when its payload is unreadable, removing nothing for it', async () => {
     queryRaw.mockResolvedValue([{ job_id: 'bad', result: { metadata: {} } }]);
 

@@ -14,14 +14,13 @@ import {
   pendingMessageIds,
   storedReply,
 } from '@tzurot/conversation-history';
-import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import {
   planExchangeMemorySync,
   type EditedReplyRow,
   type MemorySyncBlockReason,
 } from './historyEditMemory.js';
-import { type PlanExclusions } from './historyEditMemorySiblings.js';
+import { type MemoryPlanClient, type PlanExclusions } from './historyEditMemorySiblings.js';
 
 const logger = createLogger('user-history-reroll-memory-plan');
 
@@ -33,7 +32,7 @@ export type RerollMemoryRemovalPlan =
 
 /** Plan the removal of `row`'s memories, leaving `excluded` rows (the new reply's) alone. Read-only. */
 export async function planRerollMemoryRemoval(
-  prisma: PrismaClient,
+  prisma: MemoryPlanClient,
   row: EditedReplyRow,
   excluded: PlanExclusions = {}
 ): Promise<RerollMemoryRemovalPlan> {
@@ -56,7 +55,7 @@ export async function planRerollMemoryRemoval(
 }
 
 async function planUntriggered(
-  prisma: PrismaClient,
+  prisma: MemoryPlanClient,
   row: EditedReplyRow,
   excluded: PlanExclusions
 ): Promise<RerollMemoryRemovalPlan> {

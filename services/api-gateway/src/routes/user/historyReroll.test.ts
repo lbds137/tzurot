@@ -422,6 +422,7 @@ describe('reroll routes', () => {
     it('always writes an explicit incognito boolean, keeping the old row other metadata but not its tombstones', async () => {
       historyFindUnique.mockResolvedValue({
         messageMetadata: { custom: 1, abortedRerollAttempts: ['older'] },
+        deletedAt: null,
       });
 
       await run(handleRerollAssistantMessage, commitBody);
@@ -435,7 +436,7 @@ describe('reroll routes', () => {
     it('locks the old row before reading its tombstones or writing anything', async () => {
       historyFindUnique.mockImplementation(async () => {
         callOrder.push('read');
-        return { messageMetadata: {} };
+        return { messageMetadata: {}, deletedAt: null };
       });
       historyUpdate.mockImplementation(async () => {
         callOrder.push('softDelete');

@@ -69,9 +69,10 @@ const errorInfoSchema = z.object({
 });
 
 /**
- * The memory rows a reroll job wrote, with the reroll they belong to. The
- * gateway reads this back from the stored job result and trusts the ids only
- * when `rowId` and `attemptId` match the route's.
+ * The memory rows a reroll job wrote, or that a retry of a listed pending row
+ * would write, with the reroll they belong to. The gateway reads this back from
+ * the stored job result and trusts the ids only when `rowId` and `attemptId`
+ * match the route's.
  */
 export const rerollMemoryReportSchema = z.object({
   /** From `context.reroll`. */
@@ -179,9 +180,10 @@ const generationPayloadSchema = z.object({
       /** Discord message ID that triggered the request (for idempotency tracking) */
       triggerMessageId: z.string().optional(),
       /**
-       * Memory rows this generation wrote. Set ONLY for reroll jobs (empty
-       * arrays when nothing was stored, e.g. incognito): the bot echoes them
-       * to the reroll commit/abort routes so a failed reroll can remove them.
+       * Memory rows this generation wrote, or that a retry of a listed pending
+       * row would write. Set ONLY for reroll jobs (empty arrays when nothing
+       * was stored, e.g. incognito): the bot echoes them to the reroll
+       * commit/abort routes so a failed reroll can remove them.
        */
       rerollMemory: rerollMemoryReportSchema.optional(),
       /** Reason processing was skipped (e.g., 'idempotency_check_failed') */

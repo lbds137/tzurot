@@ -17,6 +17,7 @@ import { generatePendingMemoryUuid } from '@tzurot/common-types/utils/determinis
 import { deterministicMemoryUuid } from '@tzurot/common-types/constants/memory';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import type { ConversationContext } from './ConversationalRAGTypes.js';
+import { plannedMemoryIds } from './memoryRowIds.js';
 
 const logger = createLogger('LongTermMemoryService');
 
@@ -33,7 +34,8 @@ export interface StoreLongTermInteractionOptions {
 /**
  * What a store wrote: the memory row id(s) (one, or every chunk of an oversized
  * memory) and the pending_memory id when that safety-net row was NOT deleted
- * (a failed store leaves it for retry).
+ * (a failed store leaves it for retry). Beside a pending id, a memory id may
+ * name a row not (yet) inserted: the one a retry of the pending row would write.
  */
 export interface StoredInteractionIds {
   memoryIds: string[];
@@ -66,6 +68,8 @@ export class LongTermMemoryService {
     const { prisma } = this;
     let pendingMemoryId: string | null = null;
     let memoryIds: string[] = [];
+    // Use {user} and {assistant} tokens - actual names injected at retrieval time
+    const interactionText = `{user}: ${userMessage}\n{assistant}: ${aiResponse}`;
 
     try {
       if (this.memoryManager === undefined) {
@@ -73,8 +77,6 @@ export class LongTermMemoryService {
         return null;
       }
 
-      // Use {user} and {assistant} tokens - actual names injected at retrieval time
-      const interactionText = `{user}: ${userMessage}\n{assistant}: ${aiResponse}`;
       const memoryMetadata = buildMemoryMetadata(personality, context, personaId, thinkingContent);
 
       // Create pending_memory record (safety net for vector storage)
@@ -130,13 +132,36 @@ export class LongTermMemoryService {
       }
 
       // Don't throw - this is a non-critical error. The surviving pending row
-      // (and any memory ids already written) are reported so a caller that must
-      // undo the store (reroll abort) can.
+      // and the memory ids are reported so a caller that must undo the store
+      // (reroll abort) can. With none written, the ids are those a retry of the
+      // pending row would write, so they may name rows not (yet) inserted.
       if (pendingMemoryId !== null && pendingMemoryId.length > 0) {
-        return { memoryIds, pendingIds: [pendingMemoryId] };
+        return {
+          memoryIds:
+            memoryIds.length > 0
+              ? memoryIds
+              : retryMemoryIds(
+                  { personaId, personalityId: personality.id, text: interactionText },
+                  pendingMemoryId
+                ),
+          pendingIds: [pendingMemoryId],
+        };
       }
       return memoryIds.length > 0 ? { memoryIds, pendingIds: [] } : null;
     }
+  }
+}
+
+/** The planned ids, or none when they cannot be derived: the caller's pending id must survive. */
+function retryMemoryIds(
+  memory: Parameters<typeof plannedMemoryIds>[0],
+  pendingMemoryId: string
+): string[] {
+  try {
+    return plannedMemoryIds(memory);
+  } catch (error) {
+    logger.error({ err: error, pendingMemoryId }, 'Failed to derive the ids a retry would write');
+    return [];
   }
 }
 

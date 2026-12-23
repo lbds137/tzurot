@@ -6,9 +6,13 @@
 
 import { describe, it, expect, vi } from 'vitest';
 
-vi.mock('@tzurot/conversation-history', () => ({ propagateDeletionToFacts: vi.fn() }));
+vi.mock('@tzurot/conversation-history', () => ({
+  propagateDeletionToFacts: vi.fn(),
+  mergeMessageMetadata: vi.fn().mockResolvedValue('updated'),
+}));
 
 import {
+  abortRerollAttempt,
   committedMode,
   committedRowMetadata,
   isTombstoned,
@@ -154,6 +158,45 @@ describe('committedMode', () => {
       incognitoKind: undefined,
       turnMode: fresh,
     });
+  });
+});
+
+describe('abortRerollAttempt', () => {
+  it('deletes the pending rows before it updates the memories', async () => {
+    const memoryUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const pendingDeleteMany = vi.fn().mockResolvedValue({ count: 1 });
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      conversationHistory: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        findUnique: vi
+          .fn()
+          .mockResolvedValue({ messageMetadata: {}, content: 'OLD', deletedAt: null }),
+      },
+      jobResult: { findUnique: vi.fn().mockResolvedValue(null) },
+      memory: { updateMany: memoryUpdateMany },
+      pendingMemory: { deleteMany: pendingDeleteMany },
+    };
+    const prisma = {
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      $transaction: vi.fn((fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
+    } as unknown as Parameters<typeof abortRerollAttempt>[0]['prisma'];
+
+    await abortRerollAttempt({
+      prisma,
+      rowId: '7c1e9b55-0000-4000-8000-00000000a102',
+      attemptId: 'attempt-1',
+      jobId: 'job-1',
+      ownerScope: {},
+      row: { personaId: 'persona-1', personalityId: 'personality-1', ownerId: 'owner-1' },
+      newMemoryIds: ['m1'],
+      newPendingIds: ['p1'],
+      keepMemoryIds: [],
+    });
+
+    expect(pendingDeleteMany.mock.invocationCallOrder[0]).toBeLessThan(
+      memoryUpdateMany.mock.invocationCallOrder[0]
+    );
   });
 });
 

@@ -10,9 +10,12 @@
  * is left out of every plan.
  */
 
-import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { storedReply, UNTRIGGERED_MEMORY_WINDOW_MS } from '@tzurot/conversation-history';
-import { idExclusion, type PlanExclusions } from './historyEditMemorySiblings.js';
+import {
+  idExclusion,
+  type MemoryPlanClient,
+  type PlanExclusions,
+} from './historyEditMemorySiblings.js';
 
 /** Rows read per table for one trigger; bounded, since orphans can pile up. */
 const PRIMARY_ROWS_TAKE = 10;
@@ -98,7 +101,7 @@ function blockReason<T extends Candidate>(rows: T[], ownCount: number): PrimaryB
  * the row's persona and personality, classified against the row's reply text.
  */
 export async function findPrimaryRows(
-  prisma: PrismaClient,
+  prisma: MemoryPlanClient,
   row: { personaId: string; personalityId: string; content: string },
   triggerIds: string[],
   options: PlanExclusions
@@ -106,6 +109,21 @@ export async function findPrimaryRows(
   const { personalityId, personaId } = row;
   const excludedMemory = idExclusion(undefined, options.excludeMemoryIds);
   const excludedPending = idExclusion(undefined, options.excludePendingIds);
+  // Pending rows first: a retry turns a pending row into a memory, so one that
+  // finishes between the two reads is seen as a memory, not missed in both.
+  const pendingRows = await prisma.pendingMemory.findMany({
+    where: {
+      personaId,
+      personalityId,
+      ...(excludedPending !== undefined && { id: excludedPending }),
+      OR: triggerIds.map(id => ({
+        metadata: { path: ['messageIds'], array_contains: [id] },
+      })),
+    },
+    select: { id: true, text: true, createdAt: true },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: PRIMARY_ROWS_TAKE,
+  });
   const memoryRows = await prisma.memory.findMany({
     where: {
       messageIds: { hasSome: triggerIds },
@@ -117,19 +135,6 @@ export async function findPrimaryRows(
       ...(excludedMemory !== undefined && { id: excludedMemory }),
     },
     select: { id: true, content: true, isLocked: true, chunkGroupId: true, createdAt: true },
-    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    take: PRIMARY_ROWS_TAKE,
-  });
-  const pendingRows = await prisma.pendingMemory.findMany({
-    where: {
-      personaId,
-      personalityId,
-      ...(excludedPending !== undefined && { id: excludedPending }),
-      OR: triggerIds.map(id => ({
-        metadata: { path: ['messageIds'], array_contains: [id] },
-      })),
-    },
-    select: { id: true, text: true, createdAt: true },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: PRIMARY_ROWS_TAKE,
   });

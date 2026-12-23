@@ -28,6 +28,12 @@ export interface PlanExclusions {
   excludePendingIds?: string[];
 }
 
+/** The tables a memory plan reads, so a plan can also run on a transaction client. */
+export type MemoryPlanClient = Pick<
+  PrismaClient,
+  'conversationHistory' | 'memory' | 'pendingMemory'
+>;
+
 /**
  * The `id` filter that leaves out `own` (a row the primary plan holds) and the
  * caller's excluded ids; undefined when there is nothing to leave out.
@@ -79,7 +85,7 @@ export interface SiblingRows {
  * other exchanges.
  */
 export async function loadSiblingRows(
-  prisma: PrismaClient,
+  prisma: MemoryPlanClient,
   personalityId: string,
   candidates: SiblingCandidate[],
   primary: PrimaryCoverage,
@@ -91,6 +97,23 @@ export async function loadSiblingRows(
   // triggers must not come back as a sibling (and read as ambiguous).
   const memoryId = idExclusion(primary.memoryId, exclusions.excludeMemoryIds);
   const pendingId = idExclusion(primary.pendingId, exclusions.excludePendingIds);
+  // Pending rows first: a retry turns a pending row into a memory, so one that
+  // finishes between the two reads is seen as a memory, not missed in both.
+  const pendings = await prisma.pendingMemory.findMany({
+    where: {
+      personalityId,
+      ...(pendingId !== undefined && { id: pendingId }),
+      ...(replyText !== undefined && { text: { contains: replyText } }),
+      OR: candidates.flatMap(candidate =>
+        candidate.discordMessageId.map(id => ({
+          personaId: candidate.personaId,
+          metadata: { path: ['messageIds'], array_contains: [id] },
+        }))
+      ),
+    },
+    select: { id: true, personaId: true, text: true, metadata: true },
+    take,
+  });
   const memories = await prisma.memory.findMany({
     where: {
       personalityId,
@@ -112,21 +135,6 @@ export async function loadSiblingRows(
       isLocked: true,
       chunkGroupId: true,
     },
-    take,
-  });
-  const pendings = await prisma.pendingMemory.findMany({
-    where: {
-      personalityId,
-      ...(pendingId !== undefined && { id: pendingId }),
-      ...(replyText !== undefined && { text: { contains: replyText } }),
-      OR: candidates.flatMap(candidate =>
-        candidate.discordMessageId.map(id => ({
-          personaId: candidate.personaId,
-          metadata: { path: ['messageIds'], array_contains: [id] },
-        }))
-      ),
-    },
-    select: { id: true, personaId: true, text: true, metadata: true },
     take,
   });
   return { memories, pendings };
