@@ -523,7 +523,7 @@ describe('MessageHandler', () => {
 
     it('stale-discard path reports `delivered`', async () => {
       // The system consciously gave this job up during a prior shutdown and
-      // the row must be reclaimable — it is a deliberate policy resolution,
+      // the row must be marked delivered — it is a deliberate policy resolution,
       // not a silent loss.
       mockCoordinatorState.staleCheckNeeded = true;
       // Once-variants for the same leak reason as the sibling test above —

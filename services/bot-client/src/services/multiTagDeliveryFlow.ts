@@ -241,8 +241,8 @@ export async function deliverGroup(entry: RuntimeEntry, deps: DeliveryFlowDeps):
   // slot-delivered marker is written inside the per-slot loop above, while
   // this fan-out runs after the whole loop and `deleteEntry` after that — so
   // a marker is not evidence the confirm for that slot ran, and skipping it
-  // could leave a genuinely delivered slot's row PENDING_DELIVERY, which
-  // nothing reclaims.
+  // could leave a genuinely delivered slot's row PENDING_DELIVERY, which is
+  // then held until the cleanup's age limit.
   await Promise.all(
     entry.slots
       .filter(slot => slot.status !== 'timedout')

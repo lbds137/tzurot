@@ -31,6 +31,7 @@ import {
 } from '@tzurot/common-types/types/account-export';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { payerIdOf } from '@tzurot/common-types/utils/payerId';
+import { isPrismaForeignKeyError } from '@tzurot/common-types/utils/prismaErrors';
 import { logGenerationUsage } from './usageLogging.js';
 import type { ExtractionTrigger } from '../services/extraction/ExtractionTrigger.js';
 import {
@@ -41,7 +42,6 @@ import {
 } from '@tzurot/config-resolver';
 import { type PersonaResolver } from '@tzurot/identity';
 import { redisService } from '../redis.js';
-import { cleanupOldJobResults } from './CleanupJobResults.js';
 import { processAudioTranscriptionJob } from './AudioTranscriptionJob.js';
 import { processImageDescriptionJob } from './ImageDescriptionJob.js';
 import { processTtsRegenerateJob } from './handlers/TtsRegenerateJob.js';
@@ -399,33 +399,20 @@ export class AIJobProcessor {
    * Persist job result to database and publish to Redis Stream
    * This enables async delivery pattern - results are stored until confirmed delivered
    */
-  private async persistAndPublishResult(job: Job<AnyJobData>, result: AnyJobResult): Promise<void> {
+  private async persistAndPublishResult(
+    job: Job<LLMGenerationJobData>,
+    result: AnyJobResult
+  ): Promise<void> {
     const jobId = job.id ?? job.data.requestId;
 
     try {
       // 1. Store result in database with PENDING_DELIVERY status
-      await this.prisma.jobResult.create({
-        data: {
-          jobId,
-          requestId: result.requestId,
-          result: result as unknown as Prisma.InputJsonValue,
-          status: 'PENDING_DELIVERY',
-          completedAt: new Date(),
-        },
-      });
-
-      logger.debug({ jobId }, 'Stored result in database');
+      await this.storeResult(jobId, job.data.context.userInternalId, result);
 
       // 2. Publish to Redis Stream for bot-client to consume
       await redisService.publishJobResult(jobId, result.requestId, result);
 
-      logger.info({ jobId }, 'Result persisted and published to Redis Stream');
-
-      // 3. Opportunistically clean up old delivered results (runs ~5% of the time)
-      // Non-blocking - don't await, let it run in background
-      void cleanupOldJobResults(this.prisma).catch(err => {
-        logger.error({ err }, 'Background cleanup failed (non-critical)');
-      });
+      logger.info({ jobId }, 'Result published to Redis Stream');
     } catch (error) {
       logger.error(
         { err: error, jobId },
@@ -433,6 +420,38 @@ export class AIJobProcessor {
       );
       // Don't throw - we still want BullMQ to mark the job as complete
       // The result is in the job's return value as fallback
+    }
+  }
+
+  /**
+   * Store a result under the AUTHOR of the message it answers, so deleting that
+   * account deletes the row. An author who no longer exists leaves nothing to
+   * store; every other failure is rethrown.
+   */
+  private async storeResult(
+    jobId: string,
+    authorUserId: string | undefined,
+    result: AnyJobResult
+  ): Promise<void> {
+    try {
+      await this.prisma.jobResult.create({
+        data: {
+          jobId,
+          requestId: result.requestId,
+          // An unknown author is stored as null: only the age-based cleanup removes it
+          userId: authorUserId === undefined || authorUserId.length === 0 ? null : authorUserId,
+          result: result as unknown as Prisma.InputJsonValue,
+          status: 'PENDING_DELIVERY',
+          completedAt: new Date(),
+        },
+      });
+      logger.debug({ jobId }, 'Stored result in database');
+    } catch (error) {
+      // userId is the only foreign key on job_results
+      if (!isPrismaForeignKeyError(error)) {
+        throw error;
+      }
+      logger.warn({ jobId }, 'Author account no longer exists; result not stored');
     }
   }
 }

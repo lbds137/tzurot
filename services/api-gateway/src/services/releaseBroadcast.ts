@@ -23,7 +23,7 @@ import { createLogger } from '@tzurot/common-types/utils/logger';
 import { getOutboundDmAllowlist } from '@tzurot/common-types/utils/outboundDmAllowlist';
 import type { BroadcastCompletionSummary } from '@tzurot/common-types/schemas/api/broadcast';
 import { addValidatedJob } from '../utils/validatedQueue.js';
-import { isPrismaUniqueConstraintError } from '../utils/prismaErrors.js';
+import { isPrismaUniqueConstraintError } from '@tzurot/common-types/utils/prismaErrors';
 
 const logger = createLogger('ReleaseBroadcast');
 

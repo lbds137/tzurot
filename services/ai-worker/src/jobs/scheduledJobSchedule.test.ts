@@ -38,6 +38,18 @@ describe('REPEATABLE_JOB_SCHEDULE', () => {
     expect(digestRow?.pattern).toBe(RECENT_DAYS_DIGEST_SWEEP_PATTERN);
   });
 
+  it('runs the job-result cleanup hourly on a minute no other row uses', () => {
+    const cleanupRow = REPEATABLE_JOB_SCHEDULE.find(
+      job => job.name === SCHEDULED_JOBS.CLEANUP_JOB_RESULTS
+    );
+    expect(cleanupRow?.pattern).toBe('18 * * * *');
+
+    const sharing = REPEATABLE_JOB_SCHEDULE.filter(job =>
+      job.pattern.split(' ')[0].split(',').includes('18')
+    ).map(job => job.name);
+    expect(sharing).toEqual([SCHEDULED_JOBS.CLEANUP_JOB_RESULTS]);
+  });
+
   it('shares no minute mark with the roster-blurb sweep', () => {
     const digestRow = REPEATABLE_JOB_SCHEDULE.find(
       job => job.name === SCHEDULED_JOBS.RECENT_DAYS_DIGEST_SWEEP

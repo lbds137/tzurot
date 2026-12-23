@@ -70,7 +70,7 @@ export const STORED: Record<Prisma.ModelName, StoreRule> = {
   JobResult: {
     keeps: 'content',
     when: 'every-mode',
-    why: 'Holds the reply until delivery, whatever the mode.',
+    why: 'Holds the reply for delivery, whatever the mode; the hourly cleanup removes it afterwards.',
   },
   LlmDiagnosticLog: {
     keeps: 'content',

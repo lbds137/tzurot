@@ -6,6 +6,9 @@
  * behavior change. `index.ts` imports `REPEATABLE_JOB_SCHEDULE` and
  * `registerRepeatableJobs` from this module; `SCHEDULED_JOBS` is imported by
  * `scheduledJobDispatch.ts`, which owns the name-to-handler map.
+ *
+ * Every repeatable job on this queue must be a row in the table below:
+ * registration prunes any repeat entry that has no matching row.
  */
 
 import type { Queue } from 'bullmq';
@@ -27,6 +30,7 @@ export const SCHEDULED_JOBS = {
   CLEANUP_CONVERSATION_RETENTION: 'cleanup-conversation-retention',
   CLEANUP_NOTIFICATIONS_RETENTION: 'cleanup-notifications-retention',
   CLEANUP_COMMAND_EVENTS: 'cleanup-command-events',
+  CLEANUP_JOB_RESULTS: 'cleanup-job-results',
   REEMBED_NULL_VECTORS: 'reembed-null-vectors',
   RELEASE_RECONCILE: 'release-reconcile',
   ROSTER_BLURB_SWEEP: 'roster-blurb-sweep',
@@ -50,17 +54,18 @@ export const REPEATABLE_JOB_SCHEDULE: readonly { name: string; pattern: string }
   { name: SCHEDULED_JOBS.CLEANUP_NOTIFICATIONS_RETENTION, pattern: '25 9 * * *' },
   { name: SCHEDULED_JOBS.CLEANUP_COMMAND_EVENTS, pattern: '35 9 * * *' },
   { name: SCHEDULED_JOBS.RELEASE_RECONCILE, pattern: '41 * * * *' },
+  { name: SCHEDULED_JOBS.CLEANUP_JOB_RESULTS, pattern: '18 * * * *' },
   // Every 10 minutes, on marks no other job in this list uses. The offset is
   // load-bearing, not cosmetic: a tick can run up to MAX_GENERATIONS_PER_SWEEP
   // sequential model calls at a 60s timeout each, and this worker sets no
   // concurrency (BullMQ default 1) — so any job sharing a mark queues behind a
   // generation storm rather than running.
   //
-  // The marks above occupy {0,7,10,13,20,22,25,30,35,37,40,41,50,52}. An
+  // The marks above occupy {0,7,10,13,18,20,22,25,30,35,37,40,41,50,52}. An
   // earlier revision used :3,13,… which dodged process-pending-memories and
   // landed squarely on reembed-null-vectors' :13 — so derive the free set from
   // the whole list rather than from the one job you are avoiding. The evenly
-  // spaced sets that miss everything are :4, :6, :8 and :9.
+  // spaced sets that miss everything are :4, :6 and :9.
   { name: SCHEDULED_JOBS.ROSTER_BLURB_SWEEP, pattern: '4,14,24,34,44,54 * * * *' },
   // Offset off the roster-blurb sweep's :04 marks so the two inline sweeps —
   // both of which can run a string of sequential model calls on this same
@@ -71,7 +76,7 @@ export const REPEATABLE_JOB_SCHEDULE: readonly { name: string; pattern: string }
   },
   // Daily at 09:48 UTC, alongside the other daily retention cleanups but on a
   // minute no recurring job above uses — the occupied marks are
-  // {0,4,6,7,10,13,14,16,20,22,24,25,26,30,34,35,36,37,40,41,44,46,50,52,54,56}.
+  // {0,4,6,7,10,13,14,16,18,20,22,24,25,26,30,34,35,36,37,40,41,44,46,50,52,54,56}.
   // One DELETE, so it costs the concurrency-1 worker nothing measurable.
   { name: SCHEDULED_JOBS.RECENT_DAYS_DIGEST_RETENTION, pattern: '48 9 * * *' },
 ];

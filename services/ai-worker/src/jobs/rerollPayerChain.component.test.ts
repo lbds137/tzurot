@@ -173,8 +173,6 @@ vi.mock('../redis.js', () => {
   };
 });
 
-vi.mock('./CleanupJobResults.js', () => ({ cleanupOldJobResults: async () => undefined }));
-
 vi.mock('../utils/imageToDataUrl.js', async () => {
   const actual = await vi.importActual<typeof import('../utils/imageToDataUrl.js')>(
     '../utils/imageToDataUrl.js'
@@ -329,6 +327,8 @@ interface Run {
   modelCalls: { model: string; apiKey: string | undefined }[];
   mistralAuthorizations: (string | null)[];
   childResultKeys: string[];
+  /** `job_results.user_id` of the row the generation job stored. */
+  storedResultUserId: string | null | undefined;
 }
 
 const unique = (values: string[]): string[] => [...new Set(values)];
@@ -561,6 +561,8 @@ describe('operator reroll of another user: who pays', () => {
         .filter(request => request.host === 'api.mistral.ai')
         .map(request => request.authorization),
       childResultKeys,
+      storedResultUserId: (await prisma.jobResult.findUnique({ where: { jobId: requestId } }))
+        ?.userId,
     };
   }
 
@@ -611,6 +613,10 @@ describe('operator reroll of another user: who pays', () => {
     it('records key failures under the payer', () => {
       expect(authorDoomKeys(run)).toEqual([]);
       expect(run.doomCacheKeyIds.some(id => id.includes(PAYER))).toBe(true);
+    });
+
+    it('stores the reply under the author, not the payer', () => {
+      expect(run.storedResultUserId).toBe(AUTHOR_INTERNAL_ID);
     });
 
     it('writes the usage row for the payer', () => {

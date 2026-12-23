@@ -49,10 +49,6 @@ vi.mock('./AccountExportJob.js', () => ({
   processAccountExportJob: vi.fn(),
 }));
 
-vi.mock('./CleanupJobResults.js', () => ({
-  cleanupOldJobResults: vi.fn().mockResolvedValue(undefined),
-}));
-
 // Mock LLMGenerationHandler with a mock processJob function we can control
 const mockProcessJob = vi.fn().mockResolvedValue({
   requestId: 'req-llm-123',
@@ -77,7 +73,6 @@ import { redisService } from '../redis.js';
 import { processAudioTranscriptionJob } from './AudioTranscriptionJob.js';
 import { processImageDescriptionJob } from './ImageDescriptionJob.js';
 import { processAccountExportJob } from './AccountExportJob.js';
-import { cleanupOldJobResults } from './CleanupJobResults.js';
 
 // Create mock factories
 function createMockPrisma(): PrismaClient {
@@ -1191,38 +1186,28 @@ describe('AIJobProcessor', () => {
     });
   });
 
-  describe('cleanup job results', () => {
-    it('should not fail when cleanup throws an error', async () => {
-      // Make cleanup throw an error
-      vi.mocked(cleanupOldJobResults).mockRejectedValueOnce(new Error('Cleanup failed'));
-
-      vi.mocked(processAudioTranscriptionJob).mockResolvedValue({
-        requestId: 'req-audio-123',
-        success: true,
-        content: 'Test transcript',
-      });
-
-      const audioJobData: AudioTranscriptionJobData = {
-        requestId: 'req-audio-123',
-        jobType: JobType.AudioTranscription,
-        attachment: {
-          url: 'https://example.com/audio.ogg',
-          contentType: CONTENT_TYPES.AUDIO_OGG,
-          name: 'voice.ogg',
-          size: 1024,
-        },
-        context: baseContext,
-        responseDestination: baseResponseDestination,
-      };
-      const job = createMockJob(audioJobData, 'audio-job-123');
-
-      // Should not throw - cleanup errors are non-critical
-      const result = await processor.processJob(job);
-      expect(result.success).toBe(true);
-    });
-  });
-
   describe('persistAndPublishResult - error handling', () => {
+    it('does not publish when the insert fails for anything but a missing user', async () => {
+      // A Prisma code that is not the foreign-key one, on a path that stores a row
+      vi.mocked(mockPrisma.jobResult.create).mockRejectedValue(
+        Object.assign(new Error('Unique constraint failed'), { code: 'P2002' })
+      );
+      const llmJobData = {
+        requestId: 'req-llm-123',
+        jobType: JobType.LLMGeneration,
+        message: 'Hello, AI!',
+        personality: { id: 'personality-123', name: 'TestBot', model: 'test-model' },
+        context: { ...baseContext, userInternalId: 'user-internal-uuid-123' },
+        responseDestination: baseResponseDestination,
+      } as unknown as LLMGenerationJobData;
+
+      const result = await processor.processJob(createMockJob(llmJobData, 'llm-job-123'));
+
+      expect(result.success).toBe(true);
+      expect(mockPrisma.jobResult.create).toHaveBeenCalledTimes(1);
+      expect(redisService.publishJobResult).not.toHaveBeenCalled();
+    });
+
     it('should not throw when database persistence fails', async () => {
       vi.mocked(processAudioTranscriptionJob).mockResolvedValue({
         requestId: 'req-audio-123',

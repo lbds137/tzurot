@@ -1111,10 +1111,10 @@ describe('MultiTagRecovery', () => {
   /**
    * A discarded entry never reaches `deliverGroup`, whose confirm fan-out is
    * what flips a slot's gateway `job_results` row from PENDING_DELIVERY to
-   * DELIVERED. Since the ai-worker cleanup job only deletes DELIVERED rows,
-   * an unconfirmed row for a slot the prior run actually sent is never
-   * reclaimed — so every discard path confirms its already-delivered slots,
-   * and only those.
+   * DELIVERED. The ai-worker cleanup holds an unconfirmed row until its age
+   * limit, far longer than a delivered one, even for a slot the prior run
+   * actually sent — so every discard path confirms its already-delivered
+   * slots, and only those.
    */
   describe('delivery confirmation on discard paths', () => {
     /**
