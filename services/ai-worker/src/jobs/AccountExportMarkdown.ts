@@ -178,10 +178,7 @@ function speakerName(
 }
 
 function messageMarkers(row: ExportConversationRow): string {
-  const markers = [
-    ...(row.deletedAt !== null ? ['deleted'] : []),
-    ...(row.editedAt !== null ? ['edited'] : []),
-  ];
+  const markers = row.editedAt !== null ? ['edited'] : [];
   return markers.length > 0 ? ` _(${markers.join(', ')})_` : '';
 }
 

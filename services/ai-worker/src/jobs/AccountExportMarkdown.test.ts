@@ -227,13 +227,12 @@ describe('formatConversationsMd', () => {
     expect(md).toContain('**[08:00] Vee:** second day');
   });
 
-  it('labels DM channels, marks deleted/edited rows, and falls back to You', () => {
+  it('labels DM channels, marks edited rows, and falls back to You', () => {
     const md = formatConversationsMd(
       'Azura',
       [
         makeConversationRow({
           personaId: 'unknown-persona',
-          deletedAt: new Date('2026-07-14T11:00:00Z'),
           editedAt: new Date('2026-07-14T10:30:00Z'),
         }),
         makeConversationRow({
@@ -248,7 +247,7 @@ describe('formatConversationsMd', () => {
 
     expect(md).toContain('## Direct messages (channel chan-1)');
     expect(md).toContain('## Channel chan-2 (server guild-9)');
-    expect(md).toContain('**[10:00] You:** _(deleted, edited)_ hello');
+    expect(md).toContain('**[10:00] You:** _(edited)_ hello');
   });
 
   it('renders a reasoning trace as a collapsed block directly under its turn', () => {

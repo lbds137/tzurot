@@ -341,4 +341,101 @@ describe('assembleAccountExport (component, PGLite)', () => {
     );
     expect(buildAccountExportFiles(asAdmin)['account/admin-settings.json']).toBeDefined();
   });
+
+  it('exports only live messages, memories and facts, plus a superseded fact with normal visibility', async () => {
+    // Own user + persona, so the counts pinned by the USER_A tests stay put.
+    const userC = 'ac0e0000-0000-4000-8000-0000000000d1';
+    const personaC = 'ac0e0000-0000-4000-8000-0000000000d2';
+    await seedUserWithPersona(prisma, {
+      userId: userC,
+      personaId: personaC,
+      discordId: '900000000000000063',
+      username: 'exportcarol',
+      personaName: 'Carol Persona',
+      personaPreferredName: 'Carol',
+      personaContent: 'Persona C content',
+    });
+
+    await prisma.conversationHistory.create({
+      data: {
+        id: nextId(),
+        personaId: personaC,
+        personalityId: PERSONALITY_X,
+        channelId: 'chan-c',
+        role: 'user',
+        content: 'live-message kept',
+      },
+    });
+    await prisma.conversationHistory.create({
+      data: {
+        id: nextId(),
+        personaId: personaC,
+        personalityId: PERSONALITY_X,
+        channelId: 'chan-c',
+        role: 'user',
+        content: 'DELETED-MESSAGE-MARKER',
+        deletedAt: new Date(),
+      },
+    });
+    await prisma.memory.create({
+      data: {
+        id: nextId(),
+        personaId: personaC,
+        personalityId: PERSONALITY_X,
+        content: 'live-memory kept',
+        senders: ['carol'],
+      },
+    });
+    await prisma.memory.create({
+      data: {
+        id: nextId(),
+        personaId: personaC,
+        personalityId: PERSONALITY_X,
+        content: 'DELETED-MEMORY-MARKER',
+        senders: ['carol'],
+        visibility: 'deleted',
+      },
+    });
+    await prisma.memoryFact.create({
+      data: {
+        id: nextId(),
+        personaId: personaC,
+        personalityId: PERSONALITY_X,
+        statement: 'live-fact kept',
+        entityTags: ['user:carol'],
+      },
+    });
+    await prisma.memoryFact.create({
+      data: {
+        id: nextId(),
+        personaId: personaC,
+        personalityId: PERSONALITY_X,
+        statement: 'superseded-fact kept',
+        entityTags: ['user:carol'],
+        supersededAt: new Date(),
+      },
+    });
+    await prisma.memoryFact.create({
+      data: {
+        id: nextId(),
+        personaId: personaC,
+        personalityId: PERSONALITY_X,
+        statement: 'DELETED-FACT-MARKER',
+        entityTags: ['user:carol'],
+        visibility: 'deleted',
+      },
+    });
+
+    const payload = await assembleAccountExport(prisma, userC);
+
+    expect(payload.conversationHistory.map(r => r.content)).toEqual(['live-message kept']);
+    expect(payload.memories.map(r => r.content)).toEqual(['live-memory kept']);
+    expect(payload.facts.map(r => r.statement).sort()).toEqual([
+      'live-fact kept',
+      'superseded-fact kept',
+    ]);
+    const serialized = JSON.stringify(payload);
+    expect(serialized).not.toContain('DELETED-');
+    expect(Object.values(buildAccountExportFiles(payload)).join('\n')).not.toContain('DELETED-');
+  });
 });
