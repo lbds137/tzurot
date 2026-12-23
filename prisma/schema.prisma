@@ -1139,7 +1139,9 @@ model MemoryFact {
   /// identical fact ids retain their pointer).
   supersededById String?   @map("superseded_by_id") @db.Uuid
   /// Terminal user-initiated removal (distinct from supersession-by-newer-fact);
-  /// forgotten facts never re-enter retrieval or supersession context.
+  /// forgotten facts never re-enter retrieval or supersession context. The same
+  /// statement stays forgotten even when newer evidence repeats it word for word;
+  /// only a reworded statement from evidence after the forgetting is learned again.
   forgotten      Boolean   @default(false)
 
   // Provenance
