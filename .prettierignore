@@ -25,16 +25,17 @@ pnpm-lock.yaml
 # JSDoc parser), so the codegen output is excluded from formatting.
 _generated/
 
-# Backlog section files are markdown tables whose column widths prettier
+# Planning files are markdown tables whose column widths prettier
 # auto-widens to the longest cell — so a one-line entry addition triggers a
 # whole-table reformat, drowning the real change in alignment noise. Column
 # widths drift naturally and have zero review value, so exclude them.
-backlog/
+planning/
 
-# The Backlog.md tracker store: the CLI owns these files' shape (frontmatter +
+# The Backlog.md card store (either folder name): the CLI owns these files' shape (frontmatter +
 # section markers, rewritten on every task edit) — prettier fighting it adds
 # noise to unrelated diffs and risks a shape the two tools don't agree on.
 tracker/
+backlog/
 
 # Auto-generated command manifest. Its drift guard compares the committed file
 # byte-for-byte against `JSON.stringify(…, 2)` output; prettier collapses arrays
