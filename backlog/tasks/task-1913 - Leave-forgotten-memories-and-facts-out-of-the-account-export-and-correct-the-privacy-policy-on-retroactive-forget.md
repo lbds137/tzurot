@@ -3,9 +3,10 @@ id: TASK-1913
 title: >-
   Leave forgotten memories and facts out of the account export, and correct the
   privacy policy on retroactive forget
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-23T18:40:54Z'
+updated_date: '2026-12-23T20:18:31Z'
 labels:
   - area:ai-worker
   - size:S
