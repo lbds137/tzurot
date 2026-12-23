@@ -521,6 +521,14 @@ export default tseslint.config(
       // is exempt. Syntactic, so it also runs in the test block below.
       '@tzurot/no-message-metadata-rmw': 'error',
 
+      // A memory is retired by deleting its waiting pending rows first, then
+      // soft-deleting the memories, and only through
+      // packages/conversation-history/src/retireMemories.ts: a retry stores a
+      // memory only while its pending row exists. Literal calls and raw SQL
+      // elsewhere need a reasoned disable. Syntactic; test files are off (they
+      // delete rows as cleanup), and retireMemories.ts has its own override.
+      '@tzurot/no-direct-memory-retire': 'error',
+
       // ============================================================================
       // SONARJS RULES - Additional code quality checks
       // ============================================================================
@@ -573,6 +581,15 @@ export default tseslint.config(
     files: ['services/bot-client/src/ux/render/reply.ts'],
     rules: {
       '@tzurot/no-raw-defer-update': 'off',
+    },
+  },
+
+  // The one module that writes the two retirement steps itself: pending rows
+  // first, then memories. Every other site goes through it or carries a reason.
+  {
+    files: ['packages/conversation-history/src/retireMemories.ts'],
+    rules: {
+      '@tzurot/no-direct-memory-retire': 'off',
     },
   },
 

@@ -27,6 +27,7 @@ const logger = createLogger('user-personality-delete');
  * `PendingMemory` has no relation to the character, so nothing cascades to it.
  */
 async function deletePendingMemories(prisma: PrismaClient, personalityId: string): Promise<number> {
+  // eslint-disable-next-line @tzurot/no-direct-memory-retire -- not moved to retireMemories yet (TASK-1869)
   const { count } = await prisma.pendingMemory.deleteMany({ where: { personalityId } });
   logger.debug({ personalityId, count }, 'Deleted PendingMemory records');
   return count;

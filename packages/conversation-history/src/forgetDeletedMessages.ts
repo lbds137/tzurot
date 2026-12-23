@@ -15,6 +15,12 @@ import { markDigestsPending } from './digestPending.js';
 import { lockHistoryRows } from './lockHistoryRows.js';
 import { propagateDeletionToFacts, warnLockedRetained } from './memoryDeletionPropagation.js';
 import { keepPinnedGroups, pinnedChunkGroups } from './pinnedChunkGroups.js';
+import {
+  deletePendings,
+  pendingsLeft,
+  retireMemories,
+  type PendingsSettled,
+} from './retireMemories.js';
 
 const logger = createLogger('forget-deleted-messages');
 
@@ -141,15 +147,16 @@ function distinct(ids: string[]): string[] {
  * Delete the planned pending rows, then read again what each of those replies
  * owns: a retry may have stored its memory since the plan was read. A reply with
  * no pending row keeps its plan. A pending row the reread finds is deleted too.
- * Returns the final plans, in order.
+ * Returns the final plans, in order, and the settled proof for the memory step.
  */
 async function deletePendingsAndReplan(
   tx: Prisma.TransactionClient,
   replies: PlannedReply[]
-): Promise<DeletedReplyMemoryPlan[]> {
+): Promise<{ plans: DeletedReplyMemoryPlan[]; settled: PendingsSettled }> {
   const pendingIds = replies.flatMap(({ memory }) => memory.pendingIds);
+  let settled = pendingsLeft('no planned reply had one');
   if (pendingIds.length > 0) {
-    await tx.pendingMemory.deleteMany({ where: { id: { in: pendingIds } } });
+    settled = await deletePendings(tx, { id: { in: pendingIds } });
   }
   const alsoForgottenIds = replies.map(({ row }) => row.id);
   const final: DeletedReplyMemoryPlan[] = [];
@@ -161,7 +168,7 @@ async function deletePendingsAndReplan(
     const replanned = await planDeletedReplyMemories(tx, row, alsoForgottenIds);
     // One enqueued since the first plan would store the memory after this pass.
     if (replanned.pendingIds.length > 0) {
-      await tx.pendingMemory.deleteMany({ where: { id: { in: replanned.pendingIds } } });
+      settled = await deletePendings(tx, { id: { in: replanned.pendingIds } });
     }
     final.push({
       ...replanned,
@@ -170,12 +177,17 @@ async function deletePendingsAndReplan(
       kept: keptAfterReplan(memory.kept, replanned.kept),
     });
   }
-  return final;
+  return { plans: final, settled };
 }
 
-/** Soft-delete the planned memories and those of the deleted messages. Returns how many changed. */
+/**
+ * Soft-delete the planned memories and those of the deleted messages. Returns how
+ * many changed. `settled` is the pending step's proof: it must come from
+ * `deletePendingsAndReplan` in this same transaction.
+ */
 async function deleteMemories(
   tx: Prisma.TransactionClient,
+  settled: PendingsSettled,
   replies: DeletedReplyMemoryPlan[],
   discordIds: string[]
 ): Promise<number> {
@@ -183,28 +195,23 @@ async function deleteMemories(
   const chunkGroupIds = replies.flatMap(reply => reply.chunkGroupIds);
   // A pin may land after the plan was read, so both memory writes re-assert it:
   // on the row itself, and on every chunk of a group holding a pinned one.
-  const unpinned = { visibility: 'normal', isLocked: false };
   const keepPinned = keepPinnedGroups(await pinnedChunkGroups(tx, chunkGroupIds, discordIds));
   let changed = 0;
   if (memoryIds.length > 0 || chunkGroupIds.length > 0) {
-    const { count } = await tx.memory.updateMany({
-      where: {
-        AND: [
-          { OR: [{ id: { in: memoryIds } }, { chunkGroupId: { in: chunkGroupIds } }] },
-          keepPinned,
-        ],
-        ...unpinned,
-      },
-      data: { visibility: 'deleted' },
+    changed += await retireMemories(tx, settled, {
+      AND: [
+        { OR: [{ id: { in: memoryIds } }, { chunkGroupId: { in: chunkGroupIds } }] },
+        keepPinned,
+      ],
+      visibility: 'normal',
     });
-    changed += count;
   }
   if (discordIds.length > 0) {
-    const { count } = await tx.memory.updateMany({
-      where: { messageIds: { hasSome: discordIds }, AND: [keepPinned], ...unpinned },
-      data: { visibility: 'deleted' },
+    changed += await retireMemories(tx, settled, {
+      messageIds: { hasSome: discordIds },
+      AND: [keepPinned],
+      visibility: 'normal',
     });
-    changed += count;
   }
   return changed;
 }
@@ -233,8 +240,8 @@ async function commitDeletion(
       tx,
       plan.rows.map(row => row.id)
     );
-    const replies = await deletePendingsAndReplan(tx, plan.replies);
-    const memoriesForgotten = await deleteMemories(tx, replies, discordIds);
+    const { plans: replies, settled } = await deletePendingsAndReplan(tx, plan.replies);
+    const memoriesForgotten = await deleteMemories(tx, settled, replies, discordIds);
     const { count } = await tx.conversationHistory.updateMany({
       where: { id: { in: plan.rows.map(row => row.id) }, deletedAt: null },
       data: { deletedAt: new Date() },

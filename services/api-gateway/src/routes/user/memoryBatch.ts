@@ -393,10 +393,12 @@ export const handlePurge = (deps: RouteDeps): RequestHandler => {
 
     // Memories still waiting for a storage retry. Must precede the memory update:
     // the retry inserts only while its pending row exists.
+    // eslint-disable-next-line @tzurot/no-direct-memory-retire -- not moved to retireMemories yet (TASK-1869)
     const pending = await prisma.pendingMemory.deleteMany({
       where: { personaId: { in: personaIds }, personalityId },
     });
 
+    // eslint-disable-next-line @tzurot/no-direct-memory-retire -- not moved to retireMemories yet (TASK-1869)
     const result = await prisma.memory.updateMany({
       where: {
         personaId: { in: personaIds },

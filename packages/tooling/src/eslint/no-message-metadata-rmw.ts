@@ -45,75 +45,17 @@
  */
 
 import type { Rule } from 'eslint';
-import type { Node } from 'estree';
+import { findProperty, memberCall, unwrap, type AnyNode } from './prisma-call-ast.js';
 
 const GUARDED_COLUMN = 'messageMetadata';
 const RECEIVER_NAME = 'conversationHistory';
 /** Methods whose payload key is `data`. */
 const DATA_METHODS = new Set(['update', 'updateMany', 'updateManyAndReturn']);
 
-type AnyNode = Node & Record<string, unknown>;
-
-/** TypeScript-only wrappers that leave the runtime value untouched. */
-const TS_WRAPPERS = new Set(['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression']);
-
-/** Strip `as` / `satisfies` / `!` wrappers around a payload or receiver. */
-function unwrap(node: AnyNode | undefined): AnyNode | undefined {
-  let current = node;
-  while (current !== undefined && TS_WRAPPERS.has(current.type)) {
-    current = current.expression as AnyNode | undefined;
-  }
-  return current;
-}
-
-/** The statically readable name of a property key, or undefined. */
-function keyName(property: AnyNode): string | undefined {
-  const key = property.key as AnyNode | undefined;
-  if (key === undefined) {
-    return undefined;
-  }
-  if (key.type === 'Identifier' && property.computed !== true) {
-    return key.name;
-  }
-  if (key.type === 'Literal' && typeof key.value === 'string') {
-    return key.value;
-  }
-  return undefined;
-}
-
-function findProperty(object: AnyNode, name: string): AnyNode | undefined {
-  const properties = object.properties as AnyNode[];
-  return properties.find(p => p.type === 'Property' && keyName(p) === name);
-}
-
 /** Name of the method when the callee is `<...>.conversationHistory.<method>`. */
 function guardedMethod(callee: AnyNode): string | undefined {
-  if (callee.type !== 'MemberExpression' || callee.computed === true) {
-    return undefined;
-  }
-  const method = callee.property as AnyNode;
-  if (method.type !== 'Identifier') {
-    return undefined;
-  }
-  const receiver = unwrap(callee.object as AnyNode);
-  if (receiver === undefined) {
-    return undefined;
-  }
-  // null only for the ESTree type: cooked is null solely in tagged templates, which this never is.
-  let receiverName: string | null | undefined;
-  if (receiver.type === 'Identifier') {
-    receiverName = receiver.name;
-  } else if (receiver.type === 'MemberExpression') {
-    const prop = receiver.property as AnyNode;
-    if (receiver.computed !== true && prop.type === 'Identifier') {
-      receiverName = prop.name;
-    } else if (prop.type === 'Literal' && typeof prop.value === 'string') {
-      receiverName = prop.value;
-    } else if (prop.type === 'TemplateLiteral' && prop.expressions.length === 0) {
-      receiverName = prop.quasis[0].value.cooked;
-    }
-  }
-  return receiverName === RECEIVER_NAME ? method.name : undefined;
+  const call = memberCall(callee);
+  return call?.receiverName === RECEIVER_NAME ? call.method : undefined;
 }
 
 const rule: Rule.RuleModule = {

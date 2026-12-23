@@ -128,6 +128,7 @@ export async function executeBatchDelete(params: ExecuteBatchDeleteParams): Prom
   // Memories still waiting for a storage retry. Ahead of the zero-match return
   // (nothing may be stored yet) and of the memory update (the retry inserts only
   // while its pending row exists).
+  // eslint-disable-next-line @tzurot/no-direct-memory-retire -- not moved to retireMemories yet (TASK-1869)
   const pending = await prisma.pendingMemory.deleteMany({
     where: {
       personaId: { in: personaIds },
@@ -173,6 +174,7 @@ export async function executeBatchDelete(params: ExecuteBatchDeleteParams): Prom
     },
   });
 
+  // eslint-disable-next-line @tzurot/no-direct-memory-retire -- not moved to retireMemories yet (TASK-1869)
   const result = await prisma.memory.updateMany({
     where,
     data: { visibility: 'deleted', updatedAt: new Date() },

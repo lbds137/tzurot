@@ -210,9 +210,11 @@ export async function sweepAbandonedAttempts(
   }
   // Must precede the memory update: the retry inserts only while its pending
   // row exists.
+  // eslint-disable-next-line @tzurot/no-direct-memory-retire -- not moved to retireMemories yet (TASK-1869)
   await tx.pendingMemory.deleteMany({
     where: { id: { in: [...pendingIds] }, personalityId: args.personalityId },
   });
+  // eslint-disable-next-line @tzurot/no-direct-memory-retire -- not moved to retireMemories yet (TASK-1869)
   const removed = await tx.memory.updateMany({
     where: { id: { in: [...memoryIds] }, personalityId: args.personalityId, isLocked: false },
     data: { visibility: 'deleted' },

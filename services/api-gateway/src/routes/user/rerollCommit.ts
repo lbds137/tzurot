@@ -94,6 +94,7 @@ async function settlePlannedPendings(
     throw new RowChangedError();
   }
   const deletePendings = (ids: string[]): Promise<unknown> =>
+    // eslint-disable-next-line @tzurot/no-direct-memory-retire -- not moved to retireMemories yet (TASK-1869)
     tx.pendingMemory.deleteMany({
       where: { id: { in: ids }, personalityId: row.personalityId },
     });
@@ -193,6 +194,7 @@ export async function commitReroll(args: CommitArgs): Promise<number> {
     // The ids come from a server-side plan, not the body, and include other
     // personas' sibling memories of a coalesced reply, so no persona filter:
     // the personality scope and the lock exclusion still apply.
+    // eslint-disable-next-line @tzurot/no-direct-memory-retire -- not moved to retireMemories yet (TASK-1869)
     const marked = await tx.memory.updateMany({
       where: {
         id: { in: memoryIds },

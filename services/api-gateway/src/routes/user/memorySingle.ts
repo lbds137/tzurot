@@ -392,6 +392,7 @@ export const handleDeleteMemory = (deps: RouteDeps): RequestHandler => {
     }
 
     // Soft delete by setting visibility to 'deleted'
+    // eslint-disable-next-line @tzurot/no-direct-memory-retire -- not moved to retireMemories yet (TASK-1869)
     await prisma.memory.update({
       where: { id: memoryId },
       data: {

@@ -98,6 +98,7 @@ async function executeForgetWindow(
 
     // Memories still waiting for a storage retry. Must precede the memory update:
     // the retry inserts only while its pending row exists.
+    // eslint-disable-next-line @tzurot/no-direct-memory-retire -- not moved to retireMemories yet (TASK-1869)
     const pending = await tx.pendingMemory.deleteMany({
       where: {
         personaId: { in: personaIds },
@@ -106,6 +107,7 @@ async function executeForgetWindow(
       },
     });
 
+    // eslint-disable-next-line @tzurot/no-direct-memory-retire -- not moved to retireMemories yet (TASK-1869)
     const deletedRows = await tx.memory.updateManyAndReturn({
       where: whereClause,
       data: { visibility: 'deleted', updatedAt: now },

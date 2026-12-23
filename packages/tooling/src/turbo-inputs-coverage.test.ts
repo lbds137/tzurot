@@ -255,6 +255,10 @@ const REPO_ESCAPE_MANIFEST: Record<string, ManifestEntry> = {
   },
   'eslint/entity-glyph-allowlist.test.ts': { reads: Object.keys(ENTITY_GLYPH_ALLOWLIST) },
   'eslint/inline-bullet-allowlist.test.ts': { reads: Object.keys(INLINE_BULLET_ALLOWLIST) },
+  'eslint/no-direct-memory-retire.test.ts': {
+    reads: ['eslint.config.js'],
+    why: 'resolves the real root ESLint config',
+  },
   'eslint/no-message-metadata-rmw.test.ts': {
     reads: ['eslint.config.js'],
     why: 'resolves the real root ESLint config',
