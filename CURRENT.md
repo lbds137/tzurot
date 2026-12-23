@@ -1,8 +1,15 @@
 # Current
 
-> **NEXT (2026-12-23)**: the 3.1.0 cut once `TASK-1835` B2b merges, and `TASK-1870` (remove shapes.inc); plan in `planning/now.md`, 3.0.0 smoke items below. Then: re-count `TASK-1788` prod duplicate facts (incl. `superseded_by_id = id`) and ask owner via `ask_question`; `TASK-1760` r2; `TASK-1782`; `TASK-1862`; `TASK-1644` Fable waves (12-20→01-03); 12-06 triage queue (`1694..1696`, `1698..1700`). Waiting on owner: `TASK-1400` blind packet; the one-pass smoke list below.
+> **NEXT (2026-12-23)**: the 3.1.0 cut is being prepared (Lila's yes to prepare; the merge into `main` needs its own); then `TASK-1870` (remove shapes.inc); plan in `planning/now.md`, 3.0.0 smoke items below. Then: re-count `TASK-1788` prod duplicate facts (incl. `superseded_by_id = id`) and ask owner via `ask_question`; `TASK-1760` r2; `TASK-1782`; `TASK-1862`; `TASK-1644` Fable waves (12-20→01-03); 12-06 triage queue (`1694..1696`, `1698..1700`). Waiting on owner: `TASK-1400` blind packet; the one-pass smoke list below.
 
 > **Version**: v3.0.0 — "plainer settings, steadier replies, and privacy fixes" — SHIPPED 2026-12-22 18:27 UTC (PR 3023; 33 PRs, 31 runtime; one additive migration, applied before the merge). Earlier versions: the git tags.
+
+## 🧪 3.1.0 smoke + watch (being cut 2026-12-23; run after it ships; tiers per /tzurot-testing)
+
+- **(needs-smoke, owner, prod)** Status: not run.
+  1. Reply to a real "joined the server" notice and tag a character (#3037): it knows who joined. No real join has been through the code yet.
+  2. `/character settings` → Memory switches on a character you own (#3030, #3041): each switch says what it is now and where that comes from.
+- **(watch, agent-checkable, prod post-deploy):** the other-channels block of one of the 18 characters that used to drop its own replies there shows them as summaries, and no stored summary appears in several blocks (#3026) · a shared reply can show the fresh or incognito tag because of someone else in it, and an unreadable mode shows both tags; neither is a bug (#3035, #3042) · an old bot-client may fail to parse one memory-promotion report during the swap (#3026).
 
 ## 🧪 3.0.0 smoke + watch (shipped 2026-12-22 18:27 UTC, PR 3023; tiers per /tzurot-testing)
 
