@@ -22,6 +22,7 @@
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import { REDIS_KEY_PREFIXES } from '@tzurot/common-types/constants/queue';
+import { turnModeOrAllOffSchema } from '@tzurot/common-types/types/schemas/message';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { DEFAULT_SCAN_COUNT, scanJsonEntries } from '../utils/scanJsonEntries.js';
 import {
@@ -92,6 +93,12 @@ const BasePersistedContextSchema = z.object({
    * `SingleJobPersistence.test.ts`, which fails if `.min(1)` is added here.
    */
   personaId: z.string(),
+  /**
+   * The privacy mode the turn ran under, stored on the rows it writes. Optional
+   * for snapshots written before this field existed. A present but malformed
+   * value reads back as all-off rather than dropping the snapshot.
+   */
+  turnMode: turnModeOrAllOffSchema.optional(),
   /**
    * The requesting user. Recovery needs it to re-load the personality
    * access-scoped, exactly as `MultiTagRecovery` does. The message variant
@@ -209,6 +216,7 @@ export function toPersistedContext(
     personalityId: context.personality.id,
     personalitySlug: context.personality.slug,
     personaId: context.personaId,
+    ...(context.turnMode !== undefined && { turnMode: context.turnMode }),
     startTime,
   };
 

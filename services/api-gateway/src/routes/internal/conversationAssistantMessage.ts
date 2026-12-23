@@ -241,7 +241,14 @@ export const handlePersistAssistantMessage = (deps: RouteDeps): RequestHandler =
       incognito,
       incognitoKind,
       triggerMessageIds,
+      turnMode,
     } = parseResult.data;
+    // The row's metadata: the old marks when the bot sent `incognito`, and the
+    // turn's mode whenever it was sent (even with no `incognito`).
+    const rowMetadata = {
+      ...(incognito !== undefined && incognitoMetadata(incognito, incognitoKind)),
+      ...(turnMode !== undefined && { turnMode }),
+    };
 
     // Assistant timestamp: user message + 1ms (chronological ordering).
     // Derived here, not client-side, so the deterministic UUID below is a
@@ -283,9 +290,7 @@ export const handlePersistAssistantMessage = (deps: RouteDeps): RequestHandler =
         discordMessageId: chunkMessageIds,
         timestamp: assistantTime,
         thinkingContent,
-        ...(incognito !== undefined && {
-          messageMetadata: incognitoMetadata(incognito, incognitoKind),
-        }),
+        ...(Object.keys(rowMetadata).length > 0 && { messageMetadata: rowMetadata }),
       });
     } catch (error) {
       // Only the unique-violation race gets the compare fallback: a duplicate

@@ -283,6 +283,12 @@ export const TURN_MODE_ALL_OFF = {
 } as const satisfies TurnMode;
 
 /**
+ * Read-side form of `turnModeSchema`: a malformed value reads as all off instead
+ * of failing the object that carries it.
+ */
+export const turnModeOrAllOffSchema = turnModeSchema.catch(() => ({ ...TURN_MODE_ALL_OFF }));
+
+/**
  * Message metadata schema
  * Structured metadata stored in conversation_history.message_metadata JSONB column
  * Separates semantic content (in 'content' column) from contextual data
@@ -336,7 +342,7 @@ export const messageMetadataSchema = z.object({
    * reads as all off rather than failing the whole blob, which would drop
    * `incognito` too. Read it through `resolveStoredTurnMode`, not directly.
    */
-  turnMode: turnModeSchema.catch(() => ({ ...TURN_MODE_ALL_OFF })).optional(),
+  turnMode: turnModeOrAllOffSchema.optional(),
   /**
    * Reroll attempt ids whose abort ran against this row (newest last, bounded
    * by `ABORTED_REROLL_ATTEMPTS_KEPT`). A commit refuses an attempt listed here.

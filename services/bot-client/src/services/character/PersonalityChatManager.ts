@@ -192,6 +192,7 @@ export class PersonalityChatManager {
         messageContent,
         attachments: context.attachments,
         embedsXml: triggerEmbedsXml,
+        turnMode: context.turnMode,
       });
     } catch (err) {
       logger.error(
@@ -328,6 +329,7 @@ export class PersonalityChatManager {
       personaId,
       userMessageContent: messageContent,
       isAutoResponse,
+      ...(context.turnMode !== undefined && { turnMode: context.turnMode }),
       ...(sameAuthorSkippedIds.length > 0 && { skippedTriggerMessageIds: sameAuthorSkippedIds }),
     };
 

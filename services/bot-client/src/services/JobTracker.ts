@@ -7,6 +7,7 @@
  */
 
 import { type TypingChannel } from '@tzurot/common-types/types/discord-types';
+import type { TurnMode } from '@tzurot/common-types/types/schemas/message';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import type { Message, MessageContextMenuCommandInteraction } from 'discord.js';
@@ -32,6 +33,12 @@ interface BaseJobContext {
   userMessageTime: Date;
   personality: LoadedPersonality;
   personaId: string;
+  /**
+   * The privacy mode the turn ran under. Carried on the context so a result
+   * that says nothing about the mode (a failure, an orphan notice) still writes
+   * its rows with it. Absent when the turn had no mode to record.
+   */
+  turnMode?: TurnMode;
 }
 
 /**

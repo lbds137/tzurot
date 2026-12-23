@@ -165,6 +165,22 @@ describe('toSnapshot', () => {
     clearTimeout(entry.timeoutHandle);
   });
 
+  it('keeps each slot’s own turn mode', () => {
+    const sessionMode = { usesPast: true, leavesTrace: false, knowsYou: true };
+    const freshMode = { usesPast: false, leavesTrace: true, knowsYou: true };
+    const entry = buildEntry({
+      slots: [
+        buildSlot('Alice', { slotIndex: 0, turnMode: sessionMode }),
+        buildSlot('Bob', { slotIndex: 1, turnMode: freshMode }),
+      ],
+    });
+
+    const snap = toSnapshot(entry);
+
+    expect(snap.slots.map(slot => slot.turnMode)).toEqual([sessionMode, freshMode]);
+    clearTimeout(entry.timeoutHandle);
+  });
+
   it('converts userMessageTime to ISO string', () => {
     const entry = buildEntry({ userMessageTime: new Date('2026-05-15T10:00:00.000Z') });
     const snap = toSnapshot(entry);

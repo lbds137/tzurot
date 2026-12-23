@@ -12,6 +12,7 @@ import {
   type ForwardedOrigin,
   type IncognitoKind,
   type MessageMetadata,
+  type TurnMode,
 } from '@tzurot/common-types/types/schemas/message';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { getServiceClient } from './gatewayClients.js';
@@ -44,6 +45,8 @@ interface AssistantMessageWriteParams {
   incognitoKind?: IncognitoKind;
   /** Discord message ID(s) of the triggering user row(s) to tag on incognito turns. */
   triggerMessageIds?: string[];
+  /** The turn's privacy mode, stored on the assistant row's metadata. */
+  turnMode?: TurnMode;
 }
 
 interface ObservedSyncSnapshotMessage {
@@ -173,6 +176,7 @@ function buildAssistantMessagePayload(params: AssistantMessageWriteParams): {
   incognito?: boolean;
   incognitoKind?: IncognitoKind;
   triggerMessageIds?: string[];
+  turnMode?: TurnMode;
 } {
   return {
     channelId: params.channelId,
@@ -190,6 +194,7 @@ function buildAssistantMessagePayload(params: AssistantMessageWriteParams): {
     ...(params.incognitoKind !== undefined && { incognitoKind: params.incognitoKind }),
     ...(params.triggerMessageIds !== undefined &&
       params.triggerMessageIds.length > 0 && { triggerMessageIds: params.triggerMessageIds }),
+    ...(params.turnMode !== undefined && { turnMode: params.turnMode }),
   };
 }
 

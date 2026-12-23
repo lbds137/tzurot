@@ -133,6 +133,28 @@ describe('SingleJobRecovery', () => {
       );
     });
 
+    it('restores each recovered job’s own turn mode, message and slash', async () => {
+      const sessionMode = { usesPast: true, leavesTrace: false, knowsYou: true };
+      const freshMode = { usesPast: false, leavesTrace: true, knowsYou: true };
+      persistence.scanAll.mockResolvedValue([
+        messageEntry({ turnMode: sessionMode }),
+        slashEntry({ turnMode: freshMode }),
+      ]);
+
+      await recovery.run();
+
+      expect(jobTracker.trackJob).toHaveBeenCalledWith(
+        'job-msg',
+        expect.objectContaining({ turnMode: sessionMode }),
+        expect.anything()
+      );
+      expect(jobTracker.trackJob).toHaveBeenCalledWith(
+        'job-slash',
+        expect.objectContaining({ turnMode: freshMode }),
+        expect.anything()
+      );
+    });
+
     it('restores skippedTriggerMessageIds on recovered message jobs and triggerMessageIds on recovered slash jobs', async () => {
       const msgWithSkips = messageEntry({
         jobId: 'job-msg-skips',
