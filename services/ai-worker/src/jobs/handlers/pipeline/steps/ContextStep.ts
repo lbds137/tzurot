@@ -357,6 +357,7 @@ export class ContextStep implements IPipelineStep {
     }
     const recap = resolveRecentDaysRecap(personality, {
       characterMemorySwitches: getSystemSetting('characterMemorySwitches'),
+      recentDaysDigestForEveryone: getSystemSetting('recentDaysDigestForEveryone'),
       recentDaysDigestPersonalities: getSystemSetting('recentDaysDigestPersonalities'),
     });
     if (!recap.enabled) {

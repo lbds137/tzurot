@@ -5,7 +5,14 @@ import {
   SYSTEM_SETTINGS_PAGES,
   isSystemSettingId,
 } from './systemSettingsConfig.js';
-import { SettingType } from './types.js';
+import { embedLength } from 'discord.js';
+import { buildOverviewEmbed, buildSettingsSelectMenu } from './SettingsDashboardBuilder.js';
+import {
+  DashboardView,
+  SettingType,
+  type SettingsDashboardConfig,
+  type SettingsDashboardSession,
+} from './types.js';
 
 describe('SYSTEM_SETTINGS_DEFINITIONS (registry derivation)', () => {
   it('derives one definition per visible registry key, in registry order', () => {
@@ -117,14 +124,63 @@ describe('SYSTEM_SETTINGS_PAGES', () => {
     expect(new Set(allIds).size).toBe(allIds.length);
   });
 
-  it('holds the table counts per page (Automatic memory work holds 12)', () => {
+  it('holds the table counts per page (Automatic memory work holds 13)', () => {
     const counts = Object.fromEntries(SYSTEM_SETTINGS_PAGES.map(p => [p.id, p.settingIds.length]));
     expect(counts).toEqual({
-      'sys-memory': 12,
+      'sys-memory': 13,
       'sys-models': 6,
       'sys-limits': 10,
       'sys-safety': 4,
     });
+  });
+
+  it('builds every system page inside the Discord embed and select limits', () => {
+    const config: SettingsDashboardConfig = {
+      level: 'global',
+      entityType: 'admin-settings',
+      titlePrefix: 'Global',
+      color: 0,
+      settings: SYSTEM_SETTINGS_DEFINITIONS,
+      pages: SYSTEM_SETTINGS_PAGES,
+      scopeNote: () => 'Applies to everyone, bot-wide.',
+    };
+    const longList = Array.from({ length: 10 }, (_, i) => `character-slug-${i}`);
+    const data = Object.fromEntries(
+      SYSTEM_SETTINGS_DEFINITIONS.map(def => {
+        const effectiveValue =
+          def.type === SettingType.LIST ? longList : def.type === SettingType.NUMERIC ? 1 : false;
+        const value = {
+          localValue: null,
+          hasLocalOverride: false,
+          effectiveValue,
+          source: 'hardcoded' as const,
+          parentValue: effectiveValue,
+        };
+        return [def.id, value];
+      })
+    );
+
+    for (const [page] of SYSTEM_SETTINGS_PAGES.entries()) {
+      const session = {
+        level: 'global' as const,
+        entityId: 'global',
+        entityName: 'Global',
+        data,
+        view: DashboardView.OVERVIEW,
+        page,
+      } as SettingsDashboardSession;
+      const embed = buildOverviewEmbed(config, session);
+      const menu = buildSettingsSelectMenu(config, session).toJSON().components[0] as {
+        options: { description?: string }[];
+      };
+
+      expect(embed.data.fields?.length ?? 0).toBeLessThanOrEqual(25);
+      expect(embedLength(embed.data)).toBeLessThanOrEqual(6000);
+      expect(menu.options.length).toBeLessThanOrEqual(25);
+      for (const option of menu.options) {
+        expect(option.description?.length ?? 0).toBeLessThanOrEqual(100);
+      }
+    }
   });
 });
 

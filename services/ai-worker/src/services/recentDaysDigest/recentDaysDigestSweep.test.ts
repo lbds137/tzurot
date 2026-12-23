@@ -63,6 +63,7 @@ const QUOTED_NGRAM = 'the quick brown fox jumps over the lazy';
 function setSettings(overrides: Record<string, unknown> = {}): void {
   const values: Record<string, unknown> = {
     recentDaysDigestEnabled: true,
+    recentDaysDigestForEveryone: false,
     recentDaysDigestPersonalities: ['nova'],
     characterMemorySwitches: {},
     ...overrides,
@@ -176,6 +177,28 @@ describe('sweepRecentDaysDigests gates', () => {
       expect.anything(),
       expect.objectContaining({ personalitySlugs: [], onIds: ['id-on'], offIds: ['id-off'] })
     );
+  });
+
+  it('everyone on with an empty list and no choices: selects with everyone true', async () => {
+    setSettings({ recentDaysDigestForEveryone: true, recentDaysDigestPersonalities: [] });
+    selectDigestCandidatePairsMock.mockResolvedValue([]);
+
+    const stats = await sweepRecentDaysDigests(fakePrisma(), makeInvoker('x'));
+
+    expect(stats.skipped).not.toBe('no_personalities');
+    expect(selectDigestCandidatePairsMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ everyone: true, personalitySlugs: [], onIds: [], offIds: [] })
+    );
+  });
+
+  it('master off with everyone on: disabled, nothing selected', async () => {
+    setSettings({ recentDaysDigestEnabled: false, recentDaysDigestForEveryone: true });
+
+    const stats = await sweepRecentDaysDigests(fakePrisma(), makeInvoker('x'));
+
+    expect(stats.skipped).toBe('disabled');
+    expect(selectDigestCandidatePairsMock).not.toHaveBeenCalled();
   });
 
   it('an OpenRouter route: skipped route, no write', async () => {

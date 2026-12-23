@@ -30,6 +30,7 @@ import {
   readSwitchesSettingStrict,
   MalformedSettingsValue,
 } from '../../services/archivePromotionSettings.js';
+import { toResponseSystemSettings } from '../../services/systemSettingsResponse.js';
 import { getOrCreateSettings, resolveUserUuid } from './systemSettings.js';
 import type { RouteDeps } from '../routeDeps.js';
 
@@ -60,6 +61,18 @@ function applyChange(map: SwitchMap, change: SwitchChange): SwitchMap {
   return Object.keys(entry).length === 0 ? others : { ...others, [change.personalityId]: entry };
 }
 
+/** The map without the entries of characters that no longer exist. */
+async function dropDeadEntries(prisma: PrismaClient, map: SwitchMap): Promise<SwitchMap> {
+  const ids = Object.keys(map);
+  const rows = await prisma.personality.findMany({
+    where: { id: { in: ids } },
+    select: { id: true },
+    take: ids.length,
+  });
+  const live = new Set(rows.map(row => row.id));
+  return Object.fromEntries(Object.entries(map).filter(([id]) => live.has(id)));
+}
+
 /**
  * Apply the change under the `updatedAt` guard. Returns false when every
  * attempt lost the race; throws `MalformedSettingsValue` without writing when
@@ -73,7 +86,8 @@ async function writeChange(
   for (let attempt = 0; attempt < MAX_WRITE_ATTEMPTS; attempt += 1) {
     const current = await getOrCreateSettings(prisma);
     const bag = asBag(current.systemSettings);
-    const characterMemorySwitches = applyChange(readSwitchesSettingStrict(bag), change);
+    const stored = await dropDeadEntries(prisma, readSwitchesSettingStrict(bag));
+    const characterMemorySwitches = applyChange(stored, change);
 
     const { count } = await prisma.adminSettings.updateMany({
       where: { id: ADMIN_SETTINGS_SINGLETON_ID, updatedAt: current.updatedAt },
@@ -143,7 +157,7 @@ export const handleUpdateCharacterMemorySwitches = (deps: RouteDeps): RequestHan
 
     const updated = await getOrCreateSettings(prisma);
     const response = GetSystemSettingsResponseSchema.parse({
-      systemSettings: asBag(updated.systemSettings),
+      systemSettings: toResponseSystemSettings(updated.systemSettings),
       updatedAt: updated.updatedAt.toISOString(),
     });
     sendCustomSuccess(res, response, StatusCodes.OK);

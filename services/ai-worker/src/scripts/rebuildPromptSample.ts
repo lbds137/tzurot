@@ -294,6 +294,7 @@ async function buildSingleRebuiltTurn(
     enrichmentGates: {
       rosterBlurbEnabled: settings.rosterBlurbEnabled,
       recentDaysDigestEnabled: settings.recentDaysDigestEnabled,
+      recentDaysDigestForEveryone: settings.recentDaysDigestForEveryone,
       recentDaysDigestPersonalities: settings.recentDaysDigestPersonalities,
       characterMemorySwitches: settings.characterMemorySwitches,
     },

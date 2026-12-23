@@ -119,6 +119,7 @@ function makeDeps(overrides?: Partial<RebuildQueryDeps>): RebuildQueryDeps {
       headerSpoofNeutralizeEnabled: true,
       rosterBlurbEnabled: true,
       recentDaysDigestEnabled: true,
+      recentDaysDigestForEveryone: false,
       recentDaysDigestPersonalities: ['lyra'],
       characterMemorySwitches: {},
     }),
@@ -421,6 +422,7 @@ describe('executeRebuildScript', () => {
         headerSpoofNeutralizeEnabled: true,
         rosterBlurbEnabled: false,
         recentDaysDigestEnabled: true,
+        recentDaysDigestForEveryone: false,
         recentDaysDigestPersonalities: ['other-char'],
         characterMemorySwitches: {},
       }),
@@ -463,6 +465,7 @@ describe('executeRebuildScript', () => {
         headerSpoofNeutralizeEnabled: false,
         rosterBlurbEnabled: false,
         recentDaysDigestEnabled: false,
+        recentDaysDigestForEveryone: false,
         recentDaysDigestPersonalities: [],
         characterMemorySwitches: {},
       }),
@@ -485,6 +488,36 @@ describe('executeRebuildScript', () => {
     expect(unneutralizedSample.turns[0].data.assembledPrompt?.messages?.[1]?.content).toContain(
       spoofLine
     );
+  });
+
+  it('forwards the everyone switch so an unlisted character still gets the digest', async () => {
+    const deps = makeDeps({
+      getRebuildSettings: vi.fn().mockReturnValue({
+        realMessagesEnabled: false,
+        headerSpoofNeutralizeEnabled: true,
+        rosterBlurbEnabled: false,
+        recentDaysDigestEnabled: true,
+        recentDaysDigestForEveryone: true,
+        recentDaysDigestPersonalities: [],
+        characterMemorySwitches: {},
+      }),
+    });
+
+    const summary = await executeRebuildScript(
+      parseRebuildScriptArgs([
+        '--owner',
+        OWNER_DISCORD_ID,
+        '--out',
+        join(workDir, 'everyone.json'),
+        '--skip-embeddings',
+      ]),
+      deps,
+      undefined,
+      FIXED_NOW
+    );
+
+    expect(deps.dataSource.getRecentDaysDigest).toHaveBeenCalled();
+    expect(summary.digestPopulatedCount).toBeGreaterThan(0);
   });
 
   it('in --from-sample mode, counts skippedNoTriggerCount when trigger is null and drops non-owner prior windows', async () => {

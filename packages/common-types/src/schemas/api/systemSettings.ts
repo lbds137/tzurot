@@ -85,9 +85,11 @@ export const SystemSettingsSchema = z.object({
   nightlySyncHourUtc: z.number().int().min(0).max(23),
   /** Global kill switch for the recent-days digest sweep: when off, no digest is generated. */
   recentDaysDigestEnabled: z.boolean(),
-  /** Personality slugs the recent-days digest is generated for — the same list gates rendering. Empty = no character has a digest. */
+  /** Give every character the recap unless its own switch says off. Below `recentDaysDigestEnabled`; above the slug list. */
+  recentDaysDigestForEveryone: z.boolean(),
+  /** Personality slugs the recent-days digest is generated for — the same list gates rendering. While the everyone switch is off, an empty list leaves only characters switched on individually. */
   recentDaysDigestPersonalities: z.array(z.string().regex(/^[a-z0-9-]+$/)),
-  /** Explicit per-character memory choices, keyed by personality id. An explicit choice beats the slug lists above; an absent character or switch follows them. Read through `utils/characterMemorySwitches`. */
+  /** Explicit per-character memory choices, keyed by personality id. An explicit choice beats the settings above, which decide for any character or switch with no entry (for the recap: the everyone switch, then the list). Read through `utils/characterMemorySwitches`. */
   characterMemorySwitches: z.record(
     // Keys are lowercased because the resolver looks a character up by id case-sensitively.
     z

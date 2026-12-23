@@ -1,6 +1,6 @@
 /**
  * System-settings dashboard definitions — DERIVED from SYSTEM_SETTINGS_REGISTRY
- * (labels, descriptions, groups, choices, bounds all come from the registry).
+ * (labels, descriptions, choices, bounds all come from the registry).
  * A new registry key must also be placed on a page in `SYSTEM_PAGE_OF`; typecheck
  * fails until it is.
  *
@@ -43,6 +43,7 @@ const SYSTEM_PAGE_OF = {
   archivePromotionEnabled: SYS_MEMORY,
   archivePromotionOptOutPersonalities: SYS_MEMORY,
   recentDaysDigestEnabled: SYS_MEMORY,
+  recentDaysDigestForEveryone: SYS_MEMORY,
   recentDaysDigestPersonalities: SYS_MEMORY,
   extractionModel: SYS_MODELS,
   extractionProvider: SYS_MODELS,
@@ -107,6 +108,7 @@ const SYSTEM_SETTING_EMOJI: Record<string, string> = {
   archivePromotionEnabled: '🎚️',
   archivePromotionOptOutPersonalities: '🚫',
   recentDaysDigestEnabled: '📆',
+  recentDaysDigestForEveryone: '🌐',
   recentDaysDigestPersonalities: '🗂️',
 };
 

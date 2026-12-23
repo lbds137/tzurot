@@ -70,6 +70,7 @@ export interface VoiceEnrichmentStatus {
 export interface VoiceEnrichmentGates {
   rosterBlurbEnabled: boolean;
   recentDaysDigestEnabled: boolean;
+  recentDaysDigestForEveryone: boolean;
   recentDaysDigestPersonalities: readonly string[];
   characterMemorySwitches: SystemSettings['characterMemorySwitches'];
 }
@@ -113,6 +114,7 @@ function resolveEnrichmentGates(explicit?: VoiceEnrichmentGates): VoiceEnrichmen
   return {
     rosterBlurbEnabled: getSystemSetting('rosterBlurbEnabled') === true,
     recentDaysDigestEnabled: getSystemSetting('recentDaysDigestEnabled') === true,
+    recentDaysDigestForEveryone: getSystemSetting('recentDaysDigestForEveryone') === true,
     recentDaysDigestPersonalities: getSystemSetting('recentDaysDigestPersonalities'),
     characterMemorySwitches: getSystemSetting('characterMemorySwitches'),
   };
@@ -130,7 +132,7 @@ function isRecapAllowed(
   if (slug !== undefined) {
     return resolveRecentDaysRecap({ id, slug }, gates).enabled;
   }
-  // No known slug: the slug list is withheld, so only the id-keyed choice can apply.
+  // No known slug: the slug list is withheld; the id-keyed choice and the everyone switch still apply.
   return resolveRecentDaysRecap({ id, slug: '' }, { ...gates, recentDaysDigestPersonalities: [] })
     .enabled;
 }

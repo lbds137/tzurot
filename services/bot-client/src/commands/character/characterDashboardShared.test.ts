@@ -98,6 +98,27 @@ describe('openCharacterCascadeDashboard', () => {
     expect(resolveCascade).not.toHaveBeenCalled();
   });
 
+  it('starts the extra-data load and the cascade read before either settles', async () => {
+    const never = () => new Promise<never>(() => undefined);
+    const resolveCascade = vi.fn(never);
+    const loadExtraData = vi.fn(never);
+
+    void openCharacterCascadeDashboard(makeContext(), 'ivy', {
+      dashboardConfig,
+      sourceTier: 'personality',
+      resolveCascade,
+      loadExtraData,
+      noun: 'settings',
+      logger,
+    });
+    await vi.waitFor(() => {
+      expect(resolveCascade).toHaveBeenCalled();
+      expect(loadExtraData).toHaveBeenCalled();
+    });
+
+    expect(mockCreateDashboard).not.toHaveBeenCalled();
+  });
+
   it('uses the spec noun in the catch-all error copy', async () => {
     mockCreateDashboard.mockRejectedValue(new Error('render exploded'));
     const context = makeContext();

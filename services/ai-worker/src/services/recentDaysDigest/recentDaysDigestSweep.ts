@@ -260,8 +260,9 @@ export async function sweepRecentDaysDigests(
     return stats;
   }
   const slugs = getSystemSetting('recentDaysDigestPersonalities');
+  const everyone = getSystemSetting('recentDaysDigestForEveryone');
   const { onIds, offIds } = partitionRecapSwitches(getSystemSetting('characterMemorySwitches'));
-  if (slugs.length === 0 && onIds.length === 0) {
+  if (!everyone && slugs.length === 0 && onIds.length === 0) {
     stats.skipped = 'no_personalities';
     return stats;
   }
@@ -275,6 +276,7 @@ export async function sweepRecentDaysDigests(
   const now = new Date();
   const pairs = await selectDigestCandidatePairs(prisma, {
     personalitySlugs: slugs,
+    everyone,
     onIds,
     offIds,
     promptVersion: RECENT_DAYS_DIGEST_PROMPT_VERSION,

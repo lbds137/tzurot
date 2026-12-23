@@ -59,14 +59,15 @@ function printCandidateLine(pair: DigestCandidatePair): void {
   );
 }
 
-/** Reads `recentDaysDigestEnabled`, `recentDaysDigestPersonalities` and the
- *  per-character recap switches the same
- *  way `summarize-sweep.ts` reads its own switches — via the service,
+/** Reads `recentDaysDigestEnabled`, `recentDaysDigestForEveryone`,
+ *  `recentDaysDigestPersonalities` and the per-character recap switches the
+ *  same way `summarize-sweep.ts` reads its own switches — via the service,
  *  reporting 'unavailable' rather than trusting the fallback constant
  *  silently when the settings row never loaded. */
 async function readDigestSettings(prisma: PrismaClient): Promise<{
   loaded: boolean;
   enabled: boolean | null;
+  forEveryone: boolean | null;
   personalitySlugs: string[];
   onIds: string[];
   offIds: string[];
@@ -77,6 +78,7 @@ async function readDigestSettings(prisma: PrismaClient): Promise<{
   return {
     loaded,
     enabled: loaded ? settings.get('recentDaysDigestEnabled') : null,
+    forEveryone: loaded ? settings.get('recentDaysDigestForEveryone') : null,
     personalitySlugs: loaded ? settings.get('recentDaysDigestPersonalities') : [],
     ...partitionRecapSwitches(loaded ? settings.get('characterMemorySwitches') : {}),
   };
@@ -89,10 +91,12 @@ export async function digestCandidates(options: DigestCandidatesOptions): Promis
 
   const { prisma, disconnect } = await getPrismaForEnv(options.env);
   try {
-    const { loaded, enabled, personalitySlugs, onIds, offIds } = await readDigestSettings(prisma);
+    const { loaded, enabled, forEveryone, personalitySlugs, onIds, offIds } =
+      await readDigestSettings(prisma);
 
     const limit = options.limit ?? RECENT_DAYS_DIGEST.MAX_GENERATIONS_PER_SWEEP;
     const pairs = await selectDigestCandidatePairs(prisma, {
+      everyone: forEveryone ?? false,
       personalitySlugs,
       onIds,
       offIds,
@@ -119,6 +123,7 @@ export async function digestCandidates(options: DigestCandidatesOptions): Promis
       `  estimate: ${pairs.length} pairs × ~2k tokens/generation ≈ ${estimatedTokens.toLocaleString()} tokens`
     );
     console.log(`  recentDaysDigestEnabled: ${loaded ? String(enabled) : 'unavailable'}`);
+    console.log(`  recentDaysDigestForEveryone: ${loaded ? String(forEveryone) : 'unavailable'}`);
   } finally {
     await disconnect();
   }

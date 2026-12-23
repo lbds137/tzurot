@@ -17,7 +17,7 @@ describe('selectDigestCandidatePairs', () => {
     const prisma = fakePrisma([]);
     const result = await selectDigestCandidatePairs(
       prisma as unknown as Parameters<typeof selectDigestCandidatePairs>[0],
-      { personalitySlugs: [], onIds: [], offIds: [], promptVersion: 1, limit: 10 }
+      { personalitySlugs: [], everyone: false, onIds: [], offIds: [], promptVersion: 1, limit: 10 }
     );
     expect(result).toEqual([]);
     expect(prisma.$queryRaw).not.toHaveBeenCalled();
@@ -49,7 +49,14 @@ describe('selectDigestCandidatePairs', () => {
     ]);
     const result = await selectDigestCandidatePairs(
       prisma as unknown as Parameters<typeof selectDigestCandidatePairs>[0],
-      { personalitySlugs: ['char-a'], onIds: [], offIds: [], promptVersion: 1, limit: 10 }
+      {
+        personalitySlugs: ['char-a'],
+        everyone: false,
+        onIds: [],
+        offIds: [],
+        promptVersion: 1,
+        limit: 10,
+      }
     );
     expect(result).toEqual([
       {
@@ -101,7 +108,14 @@ describe('selectDigestCandidatePairs', () => {
     ]);
     const result = await selectDigestCandidatePairs(
       prisma as unknown as Parameters<typeof selectDigestCandidatePairs>[0],
-      { personalitySlugs: ['char-a'], onIds: [], offIds: [], promptVersion: 1, limit: 10 }
+      {
+        personalitySlugs: ['char-a'],
+        everyone: false,
+        onIds: [],
+        offIds: [],
+        promptVersion: 1,
+        limit: 10,
+      }
     );
     expect(result).toEqual([expect.objectContaining({ ownerTimezone: null })]);
   });
