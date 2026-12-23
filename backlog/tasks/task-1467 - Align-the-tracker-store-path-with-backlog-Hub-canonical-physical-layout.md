@@ -1,11 +1,10 @@
 ---
 id: TASK-1467
 title: Align the tracker store path with backlog/ (Hub-canonical physical layout)
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-11-19T21:23:00Z'
-updated_date: '2026-12-23T03:49:52Z'
+updated_date: '2026-12-23T06:12:31Z'
 labels:
   - area:repo
   - size:L
@@ -38,4 +37,6 @@ Owner ruling (2026-11-20, AUQ): keep tracker/ (the recommendation); the physical
 Owner ruling 2026-12-22 14:53 EST, relayed by Deck (AskUserQuestion in Deck session): 'Move it (Recommended)'. This reverses the 2026-11-20 keep-tracker ruling. Reason given: 'it keeps biting us that Tzurot stores its backlog in a different folder'; sessions checking by hand look in backlog/ and miss Tzurot. Terms: one PR of its own, after feat/forget-deleted-replies merges, with no other branch open that touches tracker/; the planning files in backlog/ move elsewhere first; card numbers and history stay the same. Also in that PR: the 06-backlog.md line that says the store stays at tracker/, SYG_PR_BODY_TASK_PATHS set to the new paths in the settings, and a fleet_brief run after the move. The Recommendation above (keep tracker/) is superseded.
 
 Started 2026-12-22, owner ruling Move it. Two PRs because GitHub refuses to render a diff over 300 files: PR A moves the four planning files to planning/ and teaches every path list the new folders; PR B is the folder rename plus the config line. tracker/ and backlog/ are frozen on develop from the cut until PR B merges.
+
+Shipped 2026-12-23 in two PRs: PR 3033 moved the four planning files to planning/ and taught the path lists both folders; PR 3034 moved the 1,984 store files as a pure rename (all 100 percent identical, same git tree) plus the settings and docs. PR 3034 was merged by hand after a separate review, by owner ruling, because GitHub will not serve a diff over 300 files to claude-review. Acceptance: pnpm tracker, backlog:lint, backlog:digest and tracker:commit all run green on the new path; the Hub reads one store (691 open at de42b6085). One wording difference: the config is backlog.config.yml at the repo root, not backlog/config.yml; the CLI and the Hub both read the root file first. The remaining BACKLOG.md mentions are records of its retirement and test fixtures, not live pointers. Leftovers for the next process PR are in the PR body Residue section.
 <!-- SECTION:NOTES:END -->
