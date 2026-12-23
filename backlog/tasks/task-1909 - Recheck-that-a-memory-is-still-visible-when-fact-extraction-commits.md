@@ -21,4 +21,6 @@ Why: fact extraction reads normal memories, then waits for the model. If the use
 What: make the claim in factGroupCommit skip memories that are no longer normal, for the normal and the forced path. Decide what the rest of the group does: a fact built from several memories cannot be split, so the group is probably retried without the deleted ones. A retry must not bill twice for work already done.
 
 Acceptance: a component test hides a source memory between the read and the commit, and shows that no normal fact cites it afterwards; the other memories of the group still get their facts.
+
+Note 2026-12-23: PR 3055 (TASK-1910) moves the write of each fact from factGroupCommit.ts to factSupersessionWrite.ts (writePreparedFact). The claim on the source memories stays in factGroupCommit.ts. Start from develop after that PR merges.
 <!-- SECTION:DESCRIPTION:END -->
