@@ -613,6 +613,55 @@ describe('PersonalityChatManager', () => {
     });
   });
 
+  describe('turn mode', () => {
+    const arrivalMode = { usesPast: false, leavesTrace: true, knowsYou: true };
+
+    function builtContext(context: Record<string, unknown>) {
+      return {
+        context: { attachments: [], ...context },
+        personaId: 'persona-123',
+        messageContent: 'Hello AI',
+      };
+    }
+
+    it('saveUserMessage returns the mode the context was built with', async () => {
+      mockContextBuilder.buildContext.mockResolvedValueOnce(
+        builtContext({ turnMode: arrivalMode })
+      );
+
+      const saved = await manager.saveUserMessage({
+        message: createMockMessage(),
+        personality: createMockPersonality(),
+        content: 'Held trigger',
+      });
+
+      expect(saved).toEqual({ kind: 'saved', turnMode: arrivalMode });
+    });
+
+    it('submitChatJob hands its turnMode to the context builder', async () => {
+      await manager.submitChatJob({
+        message: createMockMessage(),
+        personality: createMockPersonality(),
+        content: 'Hello AI',
+        turnMode: arrivalMode,
+      });
+
+      expect(mockContextBuilder.buildContext.mock.calls[0][3]).toMatchObject({
+        turnMode: arrivalMode,
+      });
+    });
+
+    it('submitChatJob sends no turnMode option when it has none', async () => {
+      await manager.submitChatJob({
+        message: createMockMessage(),
+        personality: createMockPersonality(),
+        content: 'Hello AI',
+      });
+
+      expect(mockContextBuilder.buildContext.mock.calls[0][3]).not.toHaveProperty('turnMode');
+    });
+  });
+
   describe('submitChatJob - NSFW edge cases', () => {
     it('does not send confirmation when wasNewVerification is false', async () => {
       vi.mocked(nsfwVerification.handleNsfwVerification).mockResolvedValueOnce({

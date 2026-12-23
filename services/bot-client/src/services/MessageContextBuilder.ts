@@ -49,6 +49,19 @@ import {
 const logger = createLogger('MessageContextBuilder');
 
 /**
+ * The `turnMode` slice of a built context. The mode read at message arrival
+ * (when the caller holds one) wins over the freshly resolved one; with neither,
+ * the key is omitted.
+ */
+function turnModeSlice(
+  atArrival: MessageContext['turnMode'],
+  resolved: MessageContext['turnMode']
+): Pick<MessageContext, 'turnMode'> {
+  const turnMode = atArrival ?? resolved;
+  return turnMode !== undefined ? { turnMode } : {};
+}
+
+/**
  * Result of building message context
  */
 interface ContextBuildResult {
@@ -483,6 +496,7 @@ export class MessageContextBuilder {
       // Detect voice messages for TTS voice-only mode
       isVoiceMessage: hasVoiceAttachments(message),
       rawAssemblyInputs,
+      ...turnModeSlice(options.turnMode, userContext.turnMode),
     };
 
     logger.debug(

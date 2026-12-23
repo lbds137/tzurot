@@ -989,6 +989,31 @@ describe('BullMQ Job Contract Tests', () => {
 
     const minimalRawAssemblyInputs = { rawMessageContent: 'hello' };
 
+    const parseWithTurnMode = (extra: Record<string, unknown>) =>
+      llmGenerationJobDataSchema.safeParse(
+        buildLlmJob({
+          kind: 'envelope',
+          userId: 'user-123',
+          rawAssemblyInputs: minimalRawAssemblyInputs,
+          ...extra,
+        })
+      );
+
+    it('keeps a valid turnMode on the job context through the parse', () => {
+      const turnMode = { usesPast: false, leavesTrace: false, knowsYou: true };
+      expect(parseWithTurnMode({ turnMode }).data?.context.turnMode).toEqual(turnMode);
+    });
+
+    it('rejects a malformed job-context turnMode', () => {
+      expect(parseWithTurnMode({ turnMode: { usesPast: true } }).success).toBe(false);
+    });
+
+    it('accepts a job context without a turnMode', () => {
+      const result = parseWithTurnMode({});
+      expect(result.success).toBe(true);
+      expect(result.data?.context).not.toHaveProperty('turnMode');
+    });
+
     it('rejects an absent kind (the retired legacy-tolerance default)', () => {
       // The schema once defaulted an absent discriminant to 'legacy' so jobs
       // queued by a pre-cutover bot could still parse. Queue retention caps

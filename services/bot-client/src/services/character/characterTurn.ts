@@ -30,6 +30,7 @@ import {
   chimeInOptions,
 } from '@tzurot/common-types/generated/commandOptions';
 import { isTypingChannel, type TypingChannel } from '@tzurot/common-types/types/discord-types';
+import type { TurnMode } from '@tzurot/common-types/types/schemas/message';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import type { DeferredCommandContext } from '../../utils/commandContext/types.js';
@@ -220,6 +221,8 @@ interface BuildChatContextParams {
   /** Anonymity flag: skip persona + memory + epoch (the read-the-room framing
    *  stays under isWeighInMode). Defaults are resolved by the caller. */
   incognito: boolean;
+  /** The privacy mode read by the turn's first routing resolution. */
+  turnMode: TurnMode | undefined;
 }
 
 /**
@@ -236,6 +239,7 @@ async function buildChatContext(
     commandContext,
     isWeighInMode,
     incognito,
+    turnMode,
   } = params;
 
   const contextBuilder = getMessageContextBuilder();
@@ -250,6 +254,7 @@ async function buildChatContext(
       overrideMember: commandContext.member ?? null, // null for DMs
       isWeighInMode,
       incognito,
+      ...(turnMode !== undefined ? { turnMode } : {}),
     }
   );
 
@@ -536,6 +541,7 @@ export async function runCharacterTurn(
       commandContext: context,
       isWeighInMode,
       incognito,
+      turnMode: userContext.turnMode,
     });
 
     // 8. Submit job + register slash context. Result arrives via

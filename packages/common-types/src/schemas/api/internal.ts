@@ -11,6 +11,7 @@ import {
   forwardedOriginSchema,
   incognitoKindSchema,
   messageMetadataSchema,
+  turnModeSchema,
 } from '../../types/schemas/message.js';
 import { guildMemberInfoSchema } from '../../types/schemas/discord.js';
 import { SYNC_LIMITS } from '../../constants/timing.js';
@@ -431,6 +432,11 @@ export const RoutingContextResponseSchema = z.object({
   timezone: z.string(),
   /** STM context-epoch (last-reset) as ISO; null when no reset is recorded. */
   contextEpoch: z.string().datetime().nullable(),
+  /**
+   * The user's privacy mode for this turn, read once on arrival. Absent means
+   * the producer is older than this field; the worker then reads the store.
+   */
+  turnMode: turnModeSchema.optional(),
 });
 
 export type RoutingContextResponse = z.infer<typeof RoutingContextResponseSchema>;

@@ -960,6 +960,36 @@ describe('MemoryRetriever', () => {
       expect(mockMemoryManager.queryMemories).not.toHaveBeenCalled();
     });
 
+    describe.each([
+      { usesPast: false, storedFresh: false, skips: true },
+      { usesPast: true, storedFresh: true, skips: false },
+    ])(
+      'a job mode (usesPast=$usesPast) against an opposite store',
+      ({ usesPast, storedFresh, skips }) => {
+        it('follows the job and never reads the store', async () => {
+          const isFreshActive = vi.fn().mockResolvedValue(storedFresh);
+          const freshRetriever = new MemoryRetriever(
+            mockPrismaClient,
+            mockMemoryManager as unknown as PgvectorMemoryAdapter,
+            mockPersonaResolver as unknown as PersonaResolver,
+            { isFreshActive }
+          );
+          mockPersonaResolver.resolveForMemory.mockResolvedValue({ personaId: 'persona-123' });
+          (mockMemoryManager.queryMemories as any).mockResolvedValue([]);
+
+          const result = await freshRetriever.retrieveRelevantMemories(
+            mockPersonality,
+            'test query',
+            { ...context, turnMode: { usesPast, leavesTrace: true, knowsYou: true } }
+          );
+
+          expect(result.freshModeEnabled).toBe(skips);
+          expect(vi.mocked(mockMemoryManager.queryMemories).mock.calls.length > 0).toBe(!skips);
+          expect(isFreshActive).not.toHaveBeenCalled();
+        });
+      }
+    );
+
     it('should query memories normally when fresh mode is inactive', async () => {
       mockPersonaResolver.resolveForMemory.mockResolvedValue({
         personaId: 'persona-123',

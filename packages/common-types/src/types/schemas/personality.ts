@@ -14,7 +14,11 @@ import {
 } from './discord.js';
 import { rawAssemblyInputsSchema } from './rawEnvelope.js';
 import { THINKING_LEVELS } from '../../schemas/llmAdvancedParams.js';
-import { crossChannelHistoryGroupSchema, referencedMessageSchema } from './message.js';
+import {
+  crossChannelHistoryGroupSchema,
+  referencedMessageSchema,
+  turnModeSchema,
+} from './message.js';
 
 /**
  * Custom Fields Schema
@@ -219,6 +223,11 @@ export const referencedChannelSchema = z.object({
 export const skippedMessageSchema = z.object({
   messageId: z.string().min(1),
   authorId: z.string().min(1),
+  /**
+   * This entry's OWN author's privacy mode when their message arrived. Absent
+   * means the producer is older than this field; the worker then reads the store.
+   */
+  turnMode: turnModeSchema.optional(),
 });
 
 export type SkippedMessage = z.infer<typeof skippedMessageSchema>;
@@ -311,6 +320,11 @@ export const requestContextSchema = z.object({
   crossChannelHistory: z.array(crossChannelHistoryGroupSchema).optional(),
   // Whether the triggering message was a voice message (for voice-only TTS mode)
   isVoiceMessage: z.boolean().optional(),
+  /**
+   * The author's privacy mode when the triggering message arrived. Absent means
+   * the producer is older than this field; the worker then reads the store.
+   */
+  turnMode: turnModeSchema.optional(),
   // Raw Discord-origin assembly inputs the worker assembles context from.
   // Optional here like `kind`; the job-schema layer (llmGenerationContextSchema)
   // rejects a generation job without it.

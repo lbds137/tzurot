@@ -166,6 +166,43 @@ describe('jobChainOrchestrator (FlowProducer)', () => {
     });
   });
 
+  describe('turn mode', () => {
+    it('hands the flow the job turn mode and each skipped entry its own', async () => {
+      const turnMode = { usesPast: true, leavesTrace: true, knowsYou: true };
+      const skippedMessages = [
+        {
+          messageId: 'msg-1',
+          authorId: 'user-1',
+          turnMode: { usesPast: false, leavesTrace: true, knowsYou: true },
+        },
+        {
+          messageId: 'msg-2',
+          authorId: 'user-2',
+          turnMode: { usesPast: true, leavesTrace: false, knowsYou: true },
+        },
+      ];
+
+      await createJobChain({
+        requestId: 'req-mode',
+        personality: mockPersonality,
+        message: 'Hello',
+        context: {
+          kind: 'envelope',
+          rawAssemblyInputs: { rawMessageContent: 'hello' },
+          userId: 'user-123',
+          channelId: 'channel-123',
+          turnMode,
+          skippedMessages,
+        },
+        responseDestination: mockResponseDestination,
+      });
+
+      const call = vi.mocked(flowProducer.add).mock.calls[0]?.[0];
+      expect(call?.data.context.turnMode).toEqual(turnMode);
+      expect(call?.data.context.skippedMessages).toEqual(skippedMessages);
+    });
+  });
+
   describe('with attachments', () => {
     it('does NOT queue an ImageDescription job for a sticker when the switch is off', async () => {
       // The spend is committed HERE, not in ai-worker: this child job runs to

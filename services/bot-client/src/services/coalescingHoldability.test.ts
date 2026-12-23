@@ -5,6 +5,7 @@ import type { TypingChannel } from '@tzurot/common-types/types/discord-types';
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import {
   buildReleaseCyclePlan,
+  buildSubmitChatJobInput,
   createCoalescingHoldEntry,
   hasImageOrFileAttachment,
   isHoldableActivationSlot,
@@ -279,6 +280,80 @@ describe('buildReleaseCyclePlan', () => {
       kind: 'idle',
       lostCount: 4,
     });
+  });
+});
+
+describe('turn mode on the wire', () => {
+  const incognito = { usesPast: true, leavesTrace: false, knowsYou: true };
+  const fresh = { usesPast: false, leavesTrace: true, knowsYou: true };
+
+  const withMode = (id: string, turnMode: typeof incognito): HeldTriggerContext => ({
+    ...buildContext(buildMessage(id)),
+    turnMode,
+  });
+
+  it('records a displaced trigger with its own mode', () => {
+    const entry = buildEntry();
+    entry.newest = withMode('m-old', incognito);
+
+    recordHeldTriggerInEntry(entry, withMode('m-new', fresh));
+
+    expect(entry.skipped).toEqual([
+      { messageId: 'm-old', authorId: 'user-1', turnMode: incognito },
+    ]);
+  });
+
+  it('keeps each mode when lost contexts merge into the survivor release', () => {
+    const entry = buildEntry();
+    // Built in timestamp order: the merge sorts oldest first.
+    const lostCtx = withMode('m-lost', incognito);
+    const oldCtx = withMode('m-old', fresh);
+    entry.newest = buildContext(buildMessage('m-new'));
+    entry.skippedContexts = [oldCtx];
+    const lost: LostSkippedPayload = { skippedCount: 1, skippedContexts: [lostCtx] };
+
+    const plan = buildReleaseCyclePlan(entry, lost);
+
+    if (plan.kind !== 'release') {
+      throw new Error(`expected a release plan, got ${plan.kind}`);
+    }
+    expect(plan.skipped).toEqual([
+      { messageId: 'm-lost', authorId: 'user-1', turnMode: incognito },
+      { messageId: 'm-old', authorId: 'user-1', turnMode: fresh },
+    ]);
+  });
+
+  it('keeps each mode on the entries left behind by a promotion', () => {
+    const entry = buildEntry();
+    entry.skippedContexts = [withMode('m-older', incognito)];
+    const lost: LostSkippedPayload = {
+      skippedCount: 1,
+      skippedContexts: [withMode('m-promoted', fresh)],
+    };
+
+    const plan = buildReleaseCyclePlan(entry, lost);
+
+    if (plan.kind !== 'release') {
+      throw new Error(`expected a release plan, got ${plan.kind}`);
+    }
+    expect(plan.survivor.turnMode).toEqual(fresh);
+    expect(plan.skipped).toEqual([
+      { messageId: 'm-older', authorId: 'user-1', turnMode: incognito },
+    ]);
+  });
+
+  it('buildSubmitChatJobInput carries turnMode and never skippedContexts', () => {
+    const context = buildContext(buildMessage('m-1'));
+
+    const submit = buildSubmitChatJobInput(
+      context.input,
+      context.resolved,
+      vi.fn().mockResolvedValue('allowed'),
+      { skipUserMessageSave: true, skippedContexts: [context], turnMode: fresh }
+    );
+
+    expect(submit.turnMode).toEqual(fresh);
+    expect(submit).not.toHaveProperty('skippedContexts');
   });
 });
 

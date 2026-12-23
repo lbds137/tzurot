@@ -20,6 +20,7 @@ import {
   type LoadedPersonality,
   type SkippedMessage,
 } from '@tzurot/common-types/types/schemas/personality';
+import type { TurnMode } from '@tzurot/common-types/types/schemas/message';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { isBotOwner } from '@tzurot/common-types/utils/ownerMiddleware';
 import { generate } from '../../utils/gatewayServiceCalls.js';
@@ -62,10 +63,15 @@ export interface SubmitChatJobInput {
    * Forwarded to the gateway only when non-empty.
    */
   skippedMessages?: SkippedMessage[];
+  /**
+   * The privacy mode read when this trigger arrived; wins over the one resolved
+   * while the context is built.
+   */
+  turnMode?: TurnMode;
 }
 
 export type SaveUserMessageResult =
-  { kind: 'saved' } | Extract<SubmitChatJobResult, { kind: 'denied' }>;
+  { kind: 'saved'; turnMode?: TurnMode } | Extract<SubmitChatJobResult, { kind: 'denied' }>;
 
 export type SubmitChatJobResult =
   | {
@@ -219,7 +225,8 @@ export class PersonalityChatManager {
       botUserId,
     });
     await this.persistTriggerMessage(message, personality, buildResult);
-    return { kind: 'saved' };
+    const { turnMode } = buildResult.context;
+    return { kind: 'saved', ...(turnMode !== undefined ? { turnMode } : {}) };
   }
 
   /**
@@ -237,6 +244,7 @@ export class PersonalityChatManager {
       nsfwGate,
       skipUserMessageSave,
       skippedMessages,
+      turnMode,
     } = input;
 
     const preflight = await this.runPreflightGates(message, personality, nsfwGate);
@@ -266,6 +274,7 @@ export class PersonalityChatManager {
     const buildResult = await this.contextBuilder.buildContext(message, personality, content, {
       extendedContext: extendedContextSettings,
       botUserId,
+      ...(turnMode !== undefined ? { turnMode } : {}),
     });
     const { context, personaId, messageContent } = buildResult;
 

@@ -236,6 +236,23 @@ describe('MultiTagCoordinator', () => {
       expect(coordinator.ownsJob('job-unrelated')).toBe(false);
     });
 
+    it('hands each immediate tag submit no turnMode override', async () => {
+      const { input } = fanOut([
+        buildResolvedSlot(buildPersonality('Alice')),
+        buildResolvedSlot(buildPersonality('Bob')),
+      ]);
+
+      await coordinator.startFanOut(input);
+
+      // An override would replace the mode resolved for this message.
+      const submits = chatManager.submitChatJob.mock.calls.map(([submitInput]) => submitInput);
+      expect(submits).toHaveLength(2);
+      for (const submitInput of submits) {
+        expect(submitInput).toMatchObject({ message: input.message, content: 'hi everyone' });
+        expect(submitInput).not.toHaveProperty('turnMode');
+      }
+    });
+
     it('skips denied slots silently', async () => {
       const a = buildPersonality('Alice');
       const b = buildPersonality('Bob');

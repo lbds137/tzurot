@@ -216,6 +216,27 @@ describe('submitRerollTurn', () => {
     });
   });
 
+  it('seam: the turnMode buildContext returned reaches the submitted job context unchanged', async () => {
+    mocks.buildContext.mockResolvedValue({
+      context: {
+        marker: 'built-by-buildContext',
+        turnMode: { usesPast: false, leavesTrace: true, knowsYou: true },
+      } as unknown as MessageContext,
+      personaId: 'persona-1',
+    });
+    const fetch = vi.fn().mockResolvedValue({ id: TRIGGER_ID });
+
+    await submit({
+      interaction: makeInteraction(makeChannel(fetch)),
+      preflight: makePreflight(),
+      personality,
+      attemptId: 'attempt-1',
+    });
+
+    const submitted = mocks.generate.mock.calls[0][1] as MessageContext;
+    expect(submitted.turnMode).toEqual({ usesPast: false, leavesTrace: true, knowsYou: true });
+  });
+
   it('bills the clicker while building the context as the owner', async () => {
     await submit({
       interaction: makeInteraction(makeChannel(vi.fn().mockResolvedValue({ id: TRIGGER_ID }))),
