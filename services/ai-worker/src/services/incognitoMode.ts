@@ -18,6 +18,7 @@
  */
 
 import type { IncognitoKind } from '@tzurot/common-types/types/schemas/message';
+import { mayLeaveTrace } from '@tzurot/common-types/utils/storedTurnMode';
 import type { ConversationContext } from './ConversationalRAGTypes.js';
 
 export interface IncognitoResolution {
@@ -39,7 +40,7 @@ export async function resolveIncognito(
   const session =
     !summon &&
     (context.reroll?.skipMemoryWrite === true ||
-      (turnMode !== undefined ? !turnMode.leavesTrace : await isSessionActive()));
+      (turnMode !== undefined ? !mayLeaveTrace(turnMode) : await isSessionActive()));
   const kindOf = summon ? 'summon' : session ? 'session' : undefined;
   return { active: summon || session, kind: kindOf };
 }

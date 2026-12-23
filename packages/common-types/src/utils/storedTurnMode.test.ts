@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   leavesNoTrace,
+  mayLeaveTrace,
+  mayUsePast,
   resolveStoredTurnMode,
   sharedReplyTurnMode,
   stricterTurnMode,
@@ -120,5 +122,34 @@ describe('leavesNoTrace', () => {
     expect(leavesNoTrace({ incognito: false })).toBe(false);
     expect(leavesNoTrace({})).toBe(false);
     expect(leavesNoTrace(null)).toBe(false);
+  });
+});
+
+describe('mayUsePast and mayLeaveTrace', () => {
+  const ALL_ON = { usesPast: true, leavesTrace: true, knowsYou: true };
+  const ALL_OFF = { usesPast: false, leavesTrace: false, knowsYou: false };
+
+  it('answer true only when the field is on', () => {
+    expect(mayUsePast({ usesPast: true, leavesTrace: false, knowsYou: false })).toBe(true);
+    expect(mayLeaveTrace({ usesPast: false, leavesTrace: true, knowsYou: false })).toBe(true);
+  });
+
+  it('answer false when the field is off', () => {
+    expect(mayUsePast(ALL_OFF)).toBe(false);
+    expect(mayLeaveTrace(ALL_OFF)).toBe(false);
+  });
+
+  it('answer false for an absent mode', () => {
+    expect(mayUsePast(undefined)).toBe(false);
+    expect(mayLeaveTrace(undefined)).toBe(false);
+  });
+
+  it('ignore the other two fields', () => {
+    expect(mayUsePast({ usesPast: true, leavesTrace: false, knowsYou: false })).toBe(true);
+    expect(mayUsePast({ usesPast: false, leavesTrace: true, knowsYou: true })).toBe(false);
+    expect(mayLeaveTrace({ usesPast: true, leavesTrace: true, knowsYou: false })).toBe(true);
+    expect(mayLeaveTrace({ usesPast: true, leavesTrace: false, knowsYou: true })).toBe(false);
+    expect(mayUsePast(ALL_ON)).toBe(true);
+    expect(mayLeaveTrace(ALL_ON)).toBe(true);
   });
 });

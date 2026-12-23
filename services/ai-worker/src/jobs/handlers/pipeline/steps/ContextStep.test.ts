@@ -1369,8 +1369,11 @@ describe('ContextStep recent-days digest', () => {
     return { step, getRecentDaysDigest };
   }
 
-  const run = async (step: ContextStep, job = envelopeJob()) =>
-    (await step.process({ job, config } as unknown as GenerationContext)).preparedContext;
+  // A turn that may use the past, so the digest gate is open for these cases.
+  const run = async (
+    step: ContextStep,
+    job = envelopeJob({ turnMode: { usesPast: true, leavesTrace: true, knowsYou: true } })
+  ) => (await step.process({ job, config } as unknown as GenerationContext)).preparedContext;
 
   beforeEach(() => {
     vi.clearAllMocks();

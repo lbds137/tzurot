@@ -22,6 +22,7 @@ import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/perso
 import { formatMemoryTimestamp } from '@tzurot/common-types/utils/dateFormatting';
 import { contentPreview } from '@tzurot/common-types/utils/logContentPreview';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { mayUsePast } from '@tzurot/common-types/utils/storedTurnMode';
 import type {
   MemoryDocument,
   ConversationContext,
@@ -303,7 +304,7 @@ export class MemoryRetriever {
     // The job's turn mode answers first; the store is read only without one.
     const freshModeEnabled =
       context.turnMode !== undefined
-        ? !context.turnMode.usesPast
+        ? !mayUsePast(context.turnMode)
         : ((await this.freshChecker?.isFreshActive(context.userId, personality.id)) ?? false);
     if (freshModeEnabled) {
       logger.info(

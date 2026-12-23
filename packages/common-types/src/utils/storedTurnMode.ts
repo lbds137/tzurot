@@ -1,11 +1,31 @@
 /**
- * The one reader of a stored `conversation_history` row's turn mode, combining
- * the `turnMode` field with the older `incognito` / `incognitoKind` marks.
+ * The readers of a turn's mode. `resolveStoredTurnMode` is the one reader of a
+ * stored `conversation_history` row's turn mode, combining the `turnMode` field
+ * with the older `incognito` / `incognitoKind` marks.
  * `services/storedTurnModeSql.ts` states the include / exclude rule of this
- * resolver as database predicates.
+ * resolver as database predicates. `mayUsePast` and `mayLeaveTrace` read a job's
+ * `turnMode` field, the mode a reply runs under.
  */
 
 import { TURN_MODE_ALL_OFF, turnModeSchema, type TurnMode } from '../types/schemas/message.js';
+
+/**
+ * True when the turn may read the past: memories, facts, the recent-days digest
+ * and other channels. An absent mode answers false, since it cannot be shown to
+ * be permissive.
+ */
+export function mayUsePast(mode: TurnMode | undefined): boolean {
+  return mode?.usesPast === true;
+}
+
+/**
+ * True when the turn may leave a trace: be saved as memory and fed to the
+ * persona digest. An absent mode answers false, since it cannot be shown to be
+ * permissive.
+ */
+export function mayLeaveTrace(mode: TurnMode | undefined): boolean {
+  return mode?.leavesTrace === true;
+}
 
 /** The opinion of the old marks, or null when they give none. */
 function fromOldMarks(metadata: Record<string, unknown>): TurnMode | null {

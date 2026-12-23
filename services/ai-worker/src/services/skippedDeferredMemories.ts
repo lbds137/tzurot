@@ -6,6 +6,7 @@
  */
 
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { mayLeaveTrace } from '@tzurot/common-types/utils/storedTurnMode';
 import { buildHistoryEntryIndex } from '../jobs/utils/conversationUtils.js';
 import { redisService } from '../redis.js';
 import type { MemoryRetriever } from './MemoryRetriever.js';
@@ -25,7 +26,7 @@ async function isSkippedIncognito(
   personalityId: string
 ): Promise<boolean> {
   return skipped.turnMode !== undefined
-    ? !skipped.turnMode.leavesTrace
+    ? !mayLeaveTrace(skipped.turnMode)
     : redisService.isIncognitoActive(skipped.authorId, personalityId);
 }
 

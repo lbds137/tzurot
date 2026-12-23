@@ -58,6 +58,7 @@ import { renderCrossChannelHistory, toCrossChannelEntries } from './crossChannel
 import { recoverRelayEchoIdentities } from './relayEchoRecovery.js';
 import type { AssembledCore, ContextDataSource } from './types.js';
 import { isOwnPersonaVoice } from '@tzurot/common-types/utils/ownVoice';
+import { mayUsePast } from '@tzurot/common-types/utils/storedTurnMode';
 
 const logger = createLogger('ContextAssembler');
 
@@ -381,7 +382,14 @@ export class ContextAssembler {
     // type, no runtime guard needed. Framing (`isWeighIn`) is
     // deliberately not part of this decision. Undefined when disabled/incognito
     // (payload parity with the bot path); [] when enabled but nothing eligible.
-    if (!opts.crossChannelEnabled || summon.kind !== 'personal') {
+    // A turn whose mode does not allow reading the past (`usesPast` off, or the
+    // mode absent) reads no other channel. The `summon.kind` narrowing stays in
+    // the guard because it is what makes `summon.activePersonaId` non-null.
+    if (
+      !opts.crossChannelEnabled ||
+      !mayUsePast(jobContext.turnMode) ||
+      summon.kind !== 'personal'
+    ) {
       return undefined;
     }
     const groups = await this.deps.dataSource.getCrossChannelHistory({
@@ -502,11 +510,9 @@ export class ContextAssembler {
         ? structuredClone(raw.rawParticipantGuildInfo)
         : undefined;
 
-    const userMap =
-      usersToResolve.length > 0
-        ? await this.deps.userService.getOrCreateUsersInBatch(usersToResolve)
-        : new Map<string, string>();
+    let userMap = new Map<string, string>();
     if (usersToResolve.length > 0) {
+      userMap = await this.deps.userService.getOrCreateUsersInBatch(usersToResolve);
       // BEFORE the resolver remaps the map's keys in place: the raw map is
       // keyed by `discord:<snowflake>`, and `userMap` turns exactly those into
       // internal user ids. Doing it after the remap would mean persona ids,

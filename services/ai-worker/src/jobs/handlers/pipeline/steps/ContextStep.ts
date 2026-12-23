@@ -11,6 +11,7 @@ import { createLogger } from '@tzurot/common-types/utils/logger';
 import { attachmentUrlShape } from '@tzurot/common-types/utils/logContentPreview';
 import { getSystemSetting } from '@tzurot/common-types/services/SystemSettingsService';
 import { resolveRecentDaysRecap } from '@tzurot/common-types/utils/characterMemorySwitches';
+import { mayUsePast } from '@tzurot/common-types/utils/storedTurnMode';
 import { HARDCODED_CONFIG_DEFAULTS } from '@tzurot/common-types/schemas/api/configOverrides';
 import type { StructuredHistoryEntry } from '../../../utils/conversationTypes.js';
 import {
@@ -346,6 +347,9 @@ export class ContextStep implements IPipelineStep {
    *
    * A fetch failure omits the section rather than failing the turn — the
    * digest is background continuity, not load-bearing context.
+   *
+   * A turn whose mode does not allow reading the past (`usesPast` off, or the
+   * mode absent) reads no digest at all.
    */
   private async fetchRecentDaysDigest(
     jobContext: GenerationContext['job']['data']['context'],
@@ -366,7 +370,7 @@ export class ContextStep implements IPipelineStep {
     if (this.dataSource === undefined) {
       return undefined;
     }
-    if (jobContext.activePersonaId === undefined) {
+    if (!mayUsePast(jobContext.turnMode) || jobContext.activePersonaId === undefined) {
       return undefined;
     }
     try {
