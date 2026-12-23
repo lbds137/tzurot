@@ -3,7 +3,13 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { Collection, MessageFlags, MessageFlagsBitField, MessageReferenceType } from 'discord.js';
+import {
+  Collection,
+  MessageFlags,
+  MessageFlagsBitField,
+  MessageReferenceType,
+  MessageType,
+} from 'discord.js';
 import type { Message, MessageSnapshot } from 'discord.js';
 import { MessageFormatter } from './MessageFormatter.js';
 import { createMockMessage, createMockUser } from '../../test/mocks/Discord.mock.js';
@@ -177,6 +183,23 @@ describe('MessageFormatter', () => {
 
       const result = formatter.buildRawReference(message, 1).reference;
       expect(result.authorDisplayName).toBe('COLD · Tzurot');
+    });
+
+    it('should render a referenced member join as the join line, keeping its author', () => {
+      const message = createMockMessage({
+        content: '',
+        type: MessageType.UserJoin,
+        author: createMockUser({ id: 'joiner-1', username: 'jason_h', globalName: 'Jason' }),
+        member: null,
+        attachments: new Map() as any,
+        embeds: [],
+      });
+
+      const result = formatter.buildRawReference(message, 1).reference;
+
+      expect(result.content).toBe('[Jason joined the server]');
+      expect(result.authorUsername).toBe('jason_h');
+      expect(result.discordUserId).toBe('joiner-1');
     });
 
     it('should describe a sticker-only referenced message instead of rendering it blank', () => {

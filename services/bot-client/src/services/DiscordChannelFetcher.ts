@@ -22,6 +22,7 @@ import { buildMessageContent, hasMessageContent } from '../utils/MessageContentB
 import { getCachedForwardedOrigin } from '../utils/forwardedOriginCache.js';
 import { primeForwardOriginsForWindow } from './channelFetcher/forwardOriginPrePass.js';
 import { isUserContentMessage } from '../utils/messageTypeUtils.js';
+import { isMemberJoin } from '../utils/memberJoinDescription.js';
 import { collectExtendedContextAttachments } from './channelFetcher/extendedContextAttachmentCollector.js';
 import {
   buildMessageMetadata,
@@ -252,7 +253,8 @@ export class DiscordChannelFetcher {
 
     for (const msg of sortedMessages) {
       // Apply filters
-      if (!isUserContentMessage(msg)) {
+      // Joins are context only; the trigger path still rejects them.
+      if (!isUserContentMessage(msg) && !isMemberJoin(msg)) {
         continue;
       }
       if (!hasMessageContent(msg) && resolvedReferences?.has(msg.id) !== true) {
@@ -293,7 +295,8 @@ export class DiscordChannelFetcher {
         // the PRIMARY bot; the user it represents has no resolvable Discord
         // identity on a bot-authored message, so sweeping `msg.author` here would
         // register the bot (or a PluralKit webhook id) as a bogus participant.
-        const isRealUser = msg.author.bot !== true;
+        // A join alone is not participation: no account row for a silent joiner.
+        const isRealUser = msg.author.bot !== true && !isMemberJoin(msg);
 
         // Collect guild info for user participants
         const personaId = conversionResult.message.personaId;

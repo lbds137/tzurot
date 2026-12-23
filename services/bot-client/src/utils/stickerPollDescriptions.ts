@@ -26,7 +26,7 @@
 import type { Message, MessageSnapshot, Sticker } from 'discord.js';
 
 /** Collapse newlines so a description can't break the one-line bracket form. */
-function flatten(text: string): string {
+export function flatten(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 

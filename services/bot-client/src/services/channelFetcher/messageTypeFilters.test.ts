@@ -181,7 +181,7 @@ describe('messageTypeFilters', () => {
       });
     });
 
-    it('excludes each of the FIVE bot-message shapes', () => {
+    it('excludes each of the five reply, notice and transcript shapes', () => {
       const transcript = createMockMessage({
         authorId: botUserId,
         content: 'transcript text',
@@ -211,6 +211,14 @@ describe('messageTypeFilters', () => {
       expect(isContextExcludedBotMessage(releaseDm, botUserId)).toBe(true);
       expect(isContextExcludedBotMessage(retentionDm, botUserId)).toBe(true);
       expect(isContextExcludedBotMessage(ownCommandReply, botUserId)).toBe(true);
+    });
+
+    it("excludes our own member join but not another account's", () => {
+      const ownJoin = createMockMessage({ authorId: botUserId, type: MessageType.UserJoin });
+      const otherJoin = createMockMessage({ authorId: 'user-9', type: MessageType.UserJoin });
+
+      expect(isContextExcludedBotMessage(ownJoin, botUserId)).toBe(true);
+      expect(isContextExcludedBotMessage(otherJoin, botUserId)).toBe(false);
     });
 
     it('does NOT exclude another bot ContextMenuCommand reply (the admitted feature path)', () => {
