@@ -122,6 +122,28 @@ export class ElevenLabsApiError extends Error {
 }
 
 /**
+ * The account's voice list could not be read after its retries. Thrown by
+ * ElevenLabsVoiceService so the clone path never runs blind: without the list
+ * there is no way to tell whether the voice already exists, and a clone would
+ * add a duplicate.
+ *
+ * Not a TtsProviderError, so the dispatcher still treats it as fallback-eligible.
+ * `isTransient = true`: the list can recover, so the failure is cached for the
+ * usual window rather than treated as a permanent refusal.
+ */
+export class ElevenLabsVoiceListUnavailableError extends Error {
+  readonly isTransient = true;
+
+  constructor(detail: string) {
+    super(
+      `ElevenLabs voice list unavailable (${detail}); refusing to clone (would risk duplicate)`
+    );
+    this.name = 'ElevenLabsVoiceListUnavailableError';
+    Object.setPrototypeOf(this, ElevenLabsVoiceListUnavailableError.prototype);
+  }
+}
+
+/**
  * Shared fetch wrapper with timeout and xi-api-key header.
  */
 async function elevenLabsFetch(

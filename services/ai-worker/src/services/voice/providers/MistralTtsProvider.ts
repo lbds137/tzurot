@@ -39,6 +39,7 @@ import {
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { sha256Hex } from '@tzurot/common-types/utils/sha256Hex';
 import { CloneCacheKernel } from '../CloneCacheKernel.js';
+import { isDeterministicFailure } from '../deterministicFailure.js';
 import {
   mistralCloneVoice,
   mistralListVoices,
@@ -83,25 +84,6 @@ const MISTRAL_CAPABILITIES: TtsCapabilities = {
  * `Awaited<ReturnType<...>>` ceremony.
  */
 type ListResult = Awaited<ReturnType<typeof mistralListVoices>>;
-
-/**
- * Returns true if the error explicitly self-classifies as deterministic-from-input
- * (`isTransient === false`). Used to gate the 5-min negative cache: deterministic
- * failures don't benefit from caching because re-running with the same input
- * produces the same failure — the cache just adds 5-min delay before the same
- * error recurs.
- *
- * Errors without an `isTransient` field fall through to the "cache" default
- * (preserves old behavior for network blips, generic Error subclasses, etc.).
- */
-function isDeterministicFailure(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'isTransient' in error &&
-    error.isTransient === false
-  );
-}
 
 export class MistralTtsProvider implements TtsProvider {
   readonly id = PROVIDER_ID;
@@ -306,8 +288,8 @@ export class MistralTtsProvider implements TtsProvider {
    * `cloneCache.resolve` on purpose: the key is shared with the account
    * holder's own normal use, so a miss must not be negatively cached and an
    * in-flight lookup must not be joined by a caller that wants a clone. Writes
-   * no cache and does not read the negative one. Pinned by
-   * MistralTtsProvider.test.ts.
+   * no cache and does not read the negative one. Matches the ElevenLabs
+   * lookup; there is no eviction here. Pinned by MistralTtsProvider.test.ts.
    */
   private async findExistingVoice(slug: string, apiKey: string): Promise<string> {
     const cached = this.cloneCache.getCached(this.buildCacheKey(slug, apiKey));
@@ -315,6 +297,21 @@ export class MistralTtsProvider implements TtsProvider {
       return cached;
     }
 
+    const voiceId = await this.findVoiceIdByName(slug, apiKey);
+    if (voiceId === undefined) {
+      throw new Error(`No existing Mistral voice for "${slug}"`);
+    }
+    return voiceId;
+  }
+
+  /**
+   * List the account and find this slug's voice by name. Returns its id, or
+   * `undefined` when an exhaustive list has no match (safe to clone). Throws
+   * `MistralVoiceListUnavailableError('truncated')` when the pagination cap was
+   * hit without a match: later pages could still hold the voice, so cloning
+   * would risk a duplicate.
+   */
+  private async findVoiceIdByName(slug: string, apiKey: string): Promise<string | undefined> {
     const voiceName = `${TTS_VOICE_NAME_PREFIX}${slug}`;
     const listResult = await this.listVoicesWithRetry(slug, apiKey);
     const existing = listResult.voices.find(v => v.name === voiceName);
@@ -328,7 +325,7 @@ export class MistralTtsProvider implements TtsProvider {
         `${listResult.voices.length} voices listed`
       );
     }
-    throw new Error(`No existing Mistral voice for "${slug}"`);
+    return undefined;
   }
 
   private async doEnsureCloned(slug: string, apiKey: string): Promise<string> {
@@ -350,21 +347,9 @@ export class MistralTtsProvider implements TtsProvider {
     //    falling through to clone. The user sees an explicit error (cached
     //    by the negative cache for 5 min via the transient classifier) rather
     //    than a silent duplicate clone.
-    const listResult = await this.listVoicesWithRetry(slug, apiKey);
-    const existing = listResult.voices.find(v => v.name === voiceName);
-    if (existing !== undefined) {
-      logger.info({ slug, voiceId: existing.id }, 'Found existing Mistral voice');
-      return existing.id;
-    }
-    if (listResult.truncated) {
-      // Voice not found within the pagination cap (VOICE_LIST_MAX_PAGES windows),
-      // but there could be more on later pages. Cloning would risk a
-      // duplicate. Surface a typed error rather than silently adding to
-      // the duplicate count.
-      throw new MistralVoiceListUnavailableError(
-        'truncated',
-        `${listResult.voices.length} voices listed`
-      );
+    const existingId = await this.findVoiceIdByName(slug, apiKey);
+    if (existingId !== undefined) {
+      return existingId;
     }
     // Exhaustive list confirmed no match → safe to clone fresh.
 
@@ -425,13 +410,11 @@ export class MistralTtsProvider implements TtsProvider {
       // tolerating a future implementation change is cheaper than relying on
       // an invariant that lives in another module.
       const attempts = error instanceof RetryError ? error.attempts : 1;
-      logger.warn(
-        { err: listError, slug, attempts },
-        'Mistral voice list fetch failed — refusing to clone (would risk silent duplicate)'
-      );
+      logger.warn({ err: listError, slug, attempts }, 'Mistral voice list unavailable');
       // List failed all retries (or fast-failed on a deterministic error like
-      // 401 auth). Refuse to clone — repeated list failures would otherwise
-      // produce one duplicate voice per prepare call.
+      // 401 auth). Throw rather than return an empty list, so the clone path
+      // never runs — repeated list failures would otherwise produce one
+      // duplicate voice per prepare call.
       //
       // Note: this reclassifies deterministic underlying errors (e.g., 401)
       // as transient via MistralVoiceListUnavailableError(isTransient=true),
