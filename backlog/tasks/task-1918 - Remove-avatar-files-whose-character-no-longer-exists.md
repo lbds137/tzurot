@@ -1,9 +1,11 @@
 ---
 id: TASK-1918
 title: Remove avatar files whose character no longer exists
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot
 created_date: '2026-12-23T20:35:31Z'
+updated_date: '2026-12-23T22:56:23Z'
 labels:
   - area:api-gateway
   - size:S
