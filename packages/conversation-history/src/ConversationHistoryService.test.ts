@@ -1617,11 +1617,13 @@ describe('ConversationHistoryService - Token Count Caching', () => {
             personalityId: 'personality-1',
             channelId: { not: 'current-channel' },
             deletedAt: null,
-            OR: [
-              { messageMetadata: { path: ['incognito'], equals: Prisma.AnyNull } },
-              { messageMetadata: { path: ['incognito'], not: true } },
-            ],
             AND: [
+              {
+                OR: [
+                  { messageMetadata: { path: ['incognito'], equals: Prisma.AnyNull } },
+                  { messageMetadata: { path: ['incognito'], not: true } },
+                ],
+              },
               {
                 OR: [
                   { messageMetadata: { path: ['incognito'], equals: Prisma.AnyNull } },

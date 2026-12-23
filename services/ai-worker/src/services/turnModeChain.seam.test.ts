@@ -257,6 +257,21 @@ describe('turn mode through the real generation chain', () => {
     expect(mocks.isIncognitoActive).not.toHaveBeenCalled();
   });
 
+  it('queries no memory for a reroll whose job mode does not use the past', async () => {
+    const turnMode = mode(false, true);
+    storeOpposes(turnMode);
+
+    const response = await runTurn({
+      turnMode,
+      reroll: { rowId: 'row-1', attemptId: 'attempt-1', payerUserId: 'user-1' },
+    });
+
+    expect(queryMemories).not.toHaveBeenCalled();
+    expect(response.freshModeEnabled).toBe(true);
+    expect(response.deferredMemoryData).toBeDefined();
+    expect(mocks.isFreshActive).not.toHaveBeenCalled();
+  });
+
   it('lets an anonymous summon outrank a normal job mode', async () => {
     const turnMode = mode(true, true);
     storeOpposes(turnMode);
