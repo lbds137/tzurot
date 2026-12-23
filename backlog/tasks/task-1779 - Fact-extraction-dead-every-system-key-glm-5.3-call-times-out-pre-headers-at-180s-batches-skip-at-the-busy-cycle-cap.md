@@ -3,9 +3,10 @@ id: TASK-1779
 title: >-
   Fact extraction dead: every system-key glm-5.3 call times out pre-headers at
   180s, batches skip at the busy-cycle cap
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-17T22:24:03Z'
+updated_date: '2026-12-23T10:46:35Z'
 labels:
   - area:ai-worker
   - size:M
@@ -35,3 +36,9 @@ ARM (a) RESULT 2026-12-17 (docs/local/zai-key-probe-arm-a.ts, same key-injection
 RE-RUN RESULT 2026-12-17 (Lila ruled out a hand-built probe with real payloads — her rule: only her own conversations go into probes — and picked "re-run the backlog" through the bot's normal extraction path; approved in-pane via AskUserQuestion after the classifier blocked the prod enqueue): TRANSPORT RECOVERED but extraction STILL writes nothing. The re-run (39 windows over the 121 outage-window uncovered episodes, enqueued through the sanctioned backfill payload shape at 22:55:50Z) shows responses arriving fine now — 200, headers at ~142s for large batches (generation time, non-streaming), body ~25ms — but the response schema's facts cap (extractionPrompt.ts:31, z.array(extractedFactSchema).max(10), unchanged since shadow-mode 3c0c6fb91) rejects any response over 10 facts WHOLESALE: safeParse fails, parseResponse returns null, nothing written, job completes. The tuned prompt actively encourages splitting into more facts and never states the cap — prompt and response contract disagree. Evidence: window 0ab28f66/aff280f5 returned a 68,484-char JSON → "Extraction response failed schema — skipped" issues=[{path:[facts],code:too_big,maximum:10}]. First beta.258 schema-fail: 12-13 20:48Z, two minutes after the outage's first busy line (20:46Z) — same-moment onset suggests one server-side change (longer generation crossing the 180s timeout on big batches AND richer outputs crossing the cap); pre-outage occurrence untestable (no transport instrumentation before beta.259; beta.258 retention starts 12-13 evening). The 180s hang signature fired once mid-re-run — persists intermittently. Follow-up filed as TASK-1781 (the cap fix); the durable-fix question Deck flagged (should a busy-cap skip trigger a sooner backfill than passive skip-covered eligibility) rides here for the post-fix design pass.
 [2026-12-18] TASK-880's watch-read attributes the pre-header stalls to this series: 30 ~180s stalls on the TEXT/extraction lane in the 20:20Z→02:52Z window, absorbed by the busy-delay; the vision lane was clean on beta.260.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Closed 2026-12-23 on read-only prod evidence. The four ai-worker deployments since the TASK-1781 fix (2026-12-18 00:59Z to 2026-12-23 07:32Z) logged 84 completed extraction groups, 677 facts written, 0 busy-cap skips, 0 schema failures, 0 non-JSON responses. The 180 s timeouts still happen: 31 busy delays (30 timeout, 1 rate_limit), highest busyCycles 13 of the 48 allowed, so the delay absorbs them. All 33 groups still pending since 12-18 hold 1 to 5 episodes, below the threshold of 6. Both owner questions were answered on 2026-12-17. Older uncovered episodes have their own card.
+<!-- SECTION:NOTES:END -->
