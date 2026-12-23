@@ -34,5 +34,6 @@ export function messageJobContextToSlotContext(jobContext: MessageJobContext): S
       jobContext.skippedTriggerMessageIds.length > 0 && {
         skippedTriggerMessageIds: jobContext.skippedTriggerMessageIds,
       }),
+    ...(jobContext.turnMode !== undefined && { turnMode: jobContext.turnMode }),
   };
 }

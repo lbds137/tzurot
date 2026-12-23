@@ -7,7 +7,7 @@
  */
 
 import { MessageType, type Client, type Message } from 'discord.js';
-import { incognitoFields } from '../utils/incognitoFields.js';
+import { rowModeFields } from '../utils/incognitoFields.js';
 import { stripErrorSpoiler } from '@tzurot/common-types/constants/error';
 import { type MaintenanceFlag } from '@tzurot/common-types/services/MaintenanceFlag';
 import { type LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
@@ -384,6 +384,7 @@ export class MessageHandler {
       isWeighInMode,
       userId,
       triggerMessageIds,
+      turnMode,
     } = jobContext;
 
     try {
@@ -400,9 +401,10 @@ export class MessageHandler {
       // Persist the assistant response to conversation history — including
       // weigh-in/chime-in responses, so they survive once they age out of the
       // live-fetch window and stay part of cross-turn continuity. This is a
-      // history-only write: long-term MEMORY creation is gated separately on
-      // isWeighIn in the ai-worker (ConversationalRAGService), so persisting
-      // here keeps the incognito "no memories" semantics intact.
+      // history-only write: long-term MEMORY creation is gated in the ai-worker
+      // (ConversationalRAGService) on the turn's resolved anonymity and mode, not
+      // on isWeighInMode, so persisting here keeps the incognito "no memories"
+      // semantics intact.
       //
       // Isolated catch, same posture as SlotDeliveryService.persistDeliveredTurn:
       // the send above already succeeded, so a persist failure surviving the
@@ -420,7 +422,7 @@ export class MessageHandler {
           chunkMessageIds,
           userMessageTime,
           thinkingContent: result.metadata?.thinkingContent,
-          ...incognitoFields(result.metadata),
+          ...rowModeFields(turnMode, result.metadata),
           ...(triggerMessageIds !== undefined &&
             triggerMessageIds.length > 0 && { triggerMessageIds }),
         });
@@ -481,6 +483,7 @@ export class MessageHandler {
       userMessageTime,
       isWeighInMode,
       triggerMessageIds,
+      turnMode,
     } = jobContext;
 
     let errorChunkIds: string[] | null = null;
@@ -536,7 +539,7 @@ export class MessageHandler {
           personality,
           personaId,
           userMessageTime,
-          ...incognitoFields(result.metadata),
+          ...rowModeFields(turnMode, result.metadata),
           ...(triggerMessageIds !== undefined &&
             triggerMessageIds.length > 0 && { triggerMessageIds }),
           ...turn,

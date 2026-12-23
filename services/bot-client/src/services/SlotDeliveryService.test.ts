@@ -613,6 +613,26 @@ describe('SlotDeliveryService', () => {
       );
     });
 
+    it('records the slot’s turn mode on the partial row', async () => {
+      const turnMode = { usesPast: false, leavesTrace: true, knowsYou: true };
+      const partial = new PartialDeliveryError({
+        chunkMessageIds: ['id-1'],
+        deliveredContent: 'delivered text',
+        totalChunks: 2,
+        cause: new Error('boom'),
+      });
+
+      await service.persistPartialDelivery(
+        partial,
+        buildSuccessResult(),
+        buildSlotContext({ turnMode })
+      );
+
+      expect(persistence.saveAssistantMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ content: 'delivered text', turnMode })
+      );
+    });
+
     it('resolves (never throws) when the persist itself rejects', async () => {
       persistence.saveAssistantMessage.mockRejectedValue(new Error('db down'));
       const partial = new PartialDeliveryError({

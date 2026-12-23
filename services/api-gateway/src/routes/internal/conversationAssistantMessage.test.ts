@@ -114,6 +114,25 @@ describe('POST /api/internal/conversation/assistant-message', () => {
     });
   });
 
+  it('stores the sent turnMode on the created row, with and without incognito', async () => {
+    const turnMode = { usesPast: false, leavesTrace: false, knowsYou: true };
+
+    await request(app)
+      .post('/internal/conversation/assistant-message')
+      .send({ ...VALID_BODY, turnMode });
+    await request(app)
+      .post('/internal/conversation/assistant-message')
+      .send({ ...VALID_BODY, turnMode, incognito: true, incognitoKind: 'session' });
+
+    const calls = mockPrisma.conversationHistory.create.mock.calls;
+    expect(calls[0][0].data.messageMetadata).toEqual({ turnMode });
+    expect(calls[1][0].data.messageMetadata).toEqual({
+      incognito: true,
+      incognitoKind: 'session',
+      turnMode,
+    });
+  });
+
   it('writes messageMetadata.incognitoKind beside incognito: true, and never beside false', async () => {
     await request(app)
       .post('/internal/conversation/assistant-message')

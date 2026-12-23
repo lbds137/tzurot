@@ -186,6 +186,7 @@ export class SingleJobRecovery {
       userMessageTime: new Date(persisted.userMessageTime),
       personality,
       personaId: persisted.personaId,
+      ...(persisted.turnMode !== undefined && { turnMode: persisted.turnMode }),
     };
 
     if (persisted.kind === 'slash') {

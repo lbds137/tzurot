@@ -26,10 +26,11 @@
  */
 
 import type { Message } from 'discord.js';
-import { incognitoFields, type IncognitoFields } from '../utils/incognitoFields.js';
+import { rowModeFields, type RowModeFields } from '../utils/incognitoFields.js';
 import { stripErrorSpoiler } from '@tzurot/common-types/constants/error';
 import { type TypingChannel } from '@tzurot/common-types/types/discord-types';
 import { type LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
+import { type TurnMode } from '@tzurot/common-types/types/schemas/message';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import type { DiscordResponseSender } from './DiscordResponseSender.js';
@@ -79,6 +80,8 @@ export interface SlotDeliveryContext {
   recipientUserId: string;
   /** Same-author coalesced trigger message IDs held behind this turn. */
   skippedTriggerMessageIds?: string[];
+  /** The privacy mode this slot's turn ran under; stored on the slot's rows. */
+  turnMode?: TurnMode;
 }
 
 /**
@@ -197,7 +200,7 @@ export class SlotDeliveryService {
         // Persisting the reasoning trace here is what lets it outlive the 7d
         // diagnostic window.
         thinkingContent: result.metadata?.thinkingContent,
-        ...incognitoFields(result.metadata),
+        ...rowModeFields(slot.turnMode, result.metadata),
         ...(slot.skippedTriggerMessageIds !== undefined &&
           slot.skippedTriggerMessageIds.length > 0 && {
             extraTriggerMessageIds: slot.skippedTriggerMessageIds,
@@ -279,7 +282,7 @@ export class SlotDeliveryService {
           ? null
           : { content: stripErrorSpoiler(errorContent), chunkMessageIds: errorIds },
       persistErrorText: true,
-      save: turn => this.saveTurn(slot, turn, incognitoFields(result.metadata)),
+      save: turn => this.saveTurn(slot, turn, rowModeFields(slot.turnMode, result.metadata)),
       requestId: result.requestId,
       logContext: { personalityId: slot.personality.id },
     });
@@ -300,7 +303,7 @@ export class SlotDeliveryService {
       partial,
       errorTurn: null,
       persistErrorText: true,
-      save: turn => this.saveTurn(slot, turn, incognitoFields(result.metadata)),
+      save: turn => this.saveTurn(slot, turn, rowModeFields(slot.turnMode, result.metadata)),
       requestId: result.requestId,
       logContext: { personalityId: slot.personality.id },
     });
@@ -310,14 +313,14 @@ export class SlotDeliveryService {
   private saveTurn(
     slot: SlotDeliveryContext,
     turn: PersistableTurn,
-    incognito: IncognitoFields
+    rowFields: RowModeFields
   ): Promise<void> {
     return this.persistence.saveAssistantMessage({
       message: slot.message,
       personality: slot.personality,
       personaId: slot.personaId,
       userMessageTime: slot.userMessageTime,
-      ...incognito,
+      ...rowFields,
       ...(slot.skippedTriggerMessageIds !== undefined &&
         slot.skippedTriggerMessageIds.length > 0 && {
           extraTriggerMessageIds: slot.skippedTriggerMessageIds,

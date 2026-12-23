@@ -568,6 +568,29 @@ describe('PersistAssistantMessageRequestSchema', () => {
       }).success
     ).toBe(false);
   });
+
+  it('carries the turn mode through, and treats it as optional', () => {
+    const mode = { usesPast: false, leavesTrace: false, knowsYou: true };
+    const parsed = PersistAssistantMessageRequestSchema.safeParse({
+      ...VALID_PERSIST_REQUEST,
+      turnMode: mode,
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.turnMode).toEqual(mode);
+
+    const absent = PersistAssistantMessageRequestSchema.safeParse(VALID_PERSIST_REQUEST);
+    expect(absent.success).toBe(true);
+    expect(absent.data?.turnMode).toBeUndefined();
+  });
+
+  it('rejects a turn mode with a non-boolean flag', () => {
+    expect(
+      PersistAssistantMessageRequestSchema.safeParse({
+        ...VALID_PERSIST_REQUEST,
+        turnMode: { usesPast: 'yes', leavesTrace: false, knowsYou: true },
+      }).success
+    ).toBe(false);
+  });
 });
 
 describe('PersistAssistantMessageResponseSchema', () => {

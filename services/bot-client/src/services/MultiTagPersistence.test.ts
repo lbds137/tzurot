@@ -10,6 +10,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { Redis } from 'ioredis';
 import { MULTI_TAG } from '@tzurot/common-types/constants/message';
 import { REDIS_KEY_PREFIXES } from '@tzurot/common-types/constants/queue';
+import { TURN_MODE_ALL_OFF } from '@tzurot/common-types/types/schemas/message';
 import { MultiTagPersistence, type CoordinatorEntrySnapshot } from './MultiTagPersistence.js';
 
 vi.mock('@tzurot/common-types/utils/logger', async () => {
@@ -194,6 +195,35 @@ describe('MultiTagPersistence', () => {
 
       expect(result).toHaveLength(2);
       expect(result.map(e => e.groupId)).toEqual(['g-1', 'g-2']);
+    });
+
+    it('keeps each slot’s own turn mode, absent or malformed included', async () => {
+      const sessionMode = { usesPast: true, leavesTrace: false, knowsYou: true };
+      const freshMode = { usesPast: false, leavesTrace: true, knowsYou: true };
+      const [first, second] = buildEntry().slots;
+      const entry = buildEntry({
+        slots: [
+          { ...first, turnMode: sessionMode },
+          { ...second, turnMode: freshMode },
+          { ...first, slotIndex: 2, jobId: 'job-C' },
+          { ...second, slotIndex: 3, jobId: 'job-D', turnMode: { usesPast: 'yes' } as never },
+        ],
+      });
+      mockRedis.scan.mockResolvedValueOnce(['0', [`${REDIS_KEY_PREFIXES.MULTI_TAG_ENTRY}group-1`]]);
+      mockRedis.mget.mockResolvedValueOnce([JSON.stringify(entry)]);
+
+      const results = await persistence.scanAllEntries();
+
+      // A bad mode must not drop the snapshot.
+      expect(results).toHaveLength(1);
+      const [result] = results;
+      expect(result.slots.map(slot => slot.turnMode)).toEqual([
+        sessionMode,
+        freshMode,
+        undefined,
+        TURN_MODE_ALL_OFF,
+      ]);
+      expect(result.slots[2]).not.toHaveProperty('turnMode');
     });
 
     it('skips malformed JSON without crashing the scan', async () => {

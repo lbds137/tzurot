@@ -14,6 +14,7 @@ import { NO_TEXT_CONTENT_PLACEHOLDER } from '@tzurot/common-types/constants/mess
 import {
   type IncognitoKind,
   type MessageMetadata,
+  type TurnMode,
 } from '@tzurot/common-types/types/schemas/message';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { idPrefix } from '@tzurot/common-types/utils/logContentPreview';
@@ -62,6 +63,8 @@ interface SaveUserMessageOptions {
    * re-running `buildMessageContent`.
    */
   embedsXml?: string[];
+  /** The turn's privacy mode for this user's row; persisted into messageMetadata.turnMode. */
+  turnMode?: TurnMode;
 }
 
 /**
@@ -92,6 +95,8 @@ interface SaveAssistantMessageOptions {
   incognitoKind?: IncognitoKind;
   /** Additional triggering Discord message IDs beyond `message.id` (e.g. coalesced triggers). */
   extraTriggerMessageIds?: string[];
+  /** The turn's privacy mode, persisted into the assistant row's metadata. */
+  turnMode?: TurnMode;
 }
 
 /**
@@ -131,6 +136,8 @@ interface SaveUserMessageFromFieldsOptions {
   incognito?: boolean;
   /** How the incognito turn was anonymous; persisted beside `incognito: true`. */
   incognitoKind?: IncognitoKind;
+  /** The turn's privacy mode for this user's row; persisted into messageMetadata.turnMode. */
+  turnMode?: TurnMode;
 }
 
 /**
@@ -160,6 +167,8 @@ interface SaveAssistantMessageFromFieldsOptions {
   incognitoKind?: IncognitoKind;
   /** Discord message ID(s) of the triggering user row(s). */
   triggerMessageIds?: string[];
+  /** The turn's privacy mode, persisted into the assistant row's metadata. */
+  turnMode?: TurnMode;
 }
 
 /**
@@ -199,7 +208,7 @@ export class ConversationPersistence {
    *   here at all — ai-worker owns `messageMetadata.referencedMessages`
    */
   async saveUserMessage(options: SaveUserMessageOptions): Promise<void> {
-    const { message, personality, personaId, messageContent, attachments } = options;
+    const { message, personality, personaId, messageContent, attachments, turnMode } = options;
 
     const isForwarded = isForwardedMessage(message);
 
@@ -236,6 +245,7 @@ export class ConversationPersistence {
       isForwarded: isForwarded || undefined,
       embedsXml,
       timestamp: message.createdAt,
+      turnMode,
     });
 
     // AFTER the row exists, and deliberately not awaited. Recovering a
@@ -310,6 +320,7 @@ export class ConversationPersistence {
       incognito,
       incognitoKind,
       extraTriggerMessageIds,
+      turnMode,
     } = options;
 
     const triggerMessageIds =
@@ -330,6 +341,7 @@ export class ConversationPersistence {
       incognito,
       incognitoKind,
       triggerMessageIds,
+      turnMode,
     });
   }
 
@@ -358,6 +370,7 @@ export class ConversationPersistence {
       timestamp,
       incognito,
       incognitoKind,
+      turnMode,
     } = options;
 
     // Build content with placeholder descriptions (but NOT references - those go in metadata)
@@ -397,6 +410,13 @@ export class ConversationPersistence {
       if (incognito && incognitoKind !== undefined) {
         metadata.incognitoKind = incognitoKind;
       }
+    }
+
+    // The turn's mode, when the context carries one. Never defaulted: an absent
+    // mode leaves the key out and the row reads as no opinion.
+    if (turnMode !== undefined) {
+      metadata = metadata ?? {};
+      metadata.turnMode = turnMode;
     }
 
     // Use the Discord post time (falling back to now). The deterministic row
@@ -451,6 +471,7 @@ export class ConversationPersistence {
       incognito,
       incognitoKind,
       triggerMessageIds,
+      turnMode,
     } = options;
 
     // Invariant: history mirrors what is actually on Discord. A send that
@@ -502,6 +523,7 @@ export class ConversationPersistence {
       ...(incognito !== undefined && { incognito }),
       ...(incognitoKind !== undefined && { incognitoKind }),
       ...(triggerMessageIds !== undefined && triggerMessageIds.length > 0 && { triggerMessageIds }),
+      ...(turnMode !== undefined && { turnMode }),
     };
 
     // The gateway endpoint IS the write. Throws on failure.

@@ -22,6 +22,7 @@ import type { Message } from 'discord.js';
 import { ApiErrorCategory, ApiErrorType } from '@tzurot/common-types/constants/error';
 import { type TypingChannel } from '@tzurot/common-types/types/discord-types';
 import { type LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
+import { requestIdFromLlmJobId } from '@tzurot/common-types/utils/llmJobId';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import {
   reportJobError,
@@ -128,14 +129,11 @@ async function deliverSlot(
         'Slot result completed but content missing/empty — routing to error path'
       );
     }
-    // `requestId` here is the coordinator's groupId (a crypto UUID) rather
-    // than a BullMQ jobId, because the timeout/no-response path doesn't have
-    // a real per-slot job result to crib from. `SlotDeliveryService.deliverError`
-    // forwards this into the diagnostic-update fire-and-forget, so any
-    // `admin debug` lookup keyed on AI response IDs won't find these timeout-
-    // path error messages. Acceptable trade-off: timeouts are rare, the
-    // user-visible delivery still happens, and surfacing a synthesized
-    // requestId is preferable to leaving the field empty.
+    // The synthetic result takes the slot's own request id, as the failure
+    // listener, orphan sweep and recovery do, so the reference the user sees
+    // and the diagnostic update name this turn's request. That update only
+    // finds a row if ai-worker stored one for the request (not verified here).
+    // A slot with no job id falls back to the group id.
     //
     // Enrich the synthetic result with the personality's own `errorMessage`
     // and a structured `errorInfo` so `buildErrorContent` renders the
@@ -156,7 +154,7 @@ async function deliverSlot(
     const baseSynthetic: LLMGenerationResult =
       slot.result ??
       buildSyntheticErrorResult(slot.personality, {
-        requestId: entry.groupId,
+        requestId: slot.jobId.length > 0 ? requestIdFromLlmJobId(slot.jobId) : entry.groupId,
         category,
         type: isTimeout ? ApiErrorType.TRANSIENT : ApiErrorType.UNKNOWN,
         technicalMessage,

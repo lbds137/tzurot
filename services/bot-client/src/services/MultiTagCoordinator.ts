@@ -525,6 +525,7 @@ export class MultiTagCoordinator {
         jobId: result.jobId,
         personality: resolved.personality,
         personaId: result.trackingContext.personaId,
+        ...(result.trackingContext.turnMode && { turnMode: result.trackingContext.turnMode }),
         source: resolved.source,
         isAutoResponse: resolved.isAutoResponse,
       };
