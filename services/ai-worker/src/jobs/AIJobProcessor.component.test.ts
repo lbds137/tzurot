@@ -18,6 +18,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import { AIJobProcessor } from './AIJobProcessor.js';
+import { redisService } from '../redis.js';
 import type { ConversationalRAGService } from '../services/ConversationalRAGService.js';
 import type { RAGResponse } from '../services/ConversationalRAGTypes.js';
 import { JobType } from '@tzurot/common-types/constants/queue';
@@ -72,11 +73,6 @@ vi.mock('../redis.js', () => ({
     isEnabled: vi.fn().mockReturnValue(false),
   },
   zaiFreeTierFailureReactor: vi.fn().mockResolvedValue(undefined),
-}));
-
-// Mock cleanup function to avoid background processing during tests
-vi.mock('./CleanupJobResults.js', () => ({
-  cleanupOldJobResults: vi.fn().mockResolvedValue(undefined),
 }));
 
 // ContextStep is unit-tested separately (ContextStep.test.ts). Here it's stubbed
@@ -397,6 +393,89 @@ describe('AIJobProcessor Component Test', () => {
       } as unknown as Job;
 
       await expect(jobProcessor.processJob(mockJob)).rejects.toThrow('Unknown job type');
+    });
+  });
+
+  describe('Result Ownership', () => {
+    const AUTHOR_ID = generateUserUuid('test-discord-id');
+    const GONE_ID = generateUserUuid('deleted-discord-id');
+
+    function ownedJob(
+      jobId: string,
+      userInternalId: string | undefined
+    ): Job<LLMGenerationJobData> {
+      const data: LLMGenerationJobData = {
+        requestId: `req-${jobId}`,
+        jobType: JobType.LLMGeneration,
+        personality: {
+          id: 'personality-test-id',
+          name: 'TestComponent',
+          displayName: 'Test Component Bot',
+          slug: 'test-component',
+          ownerId: 'owner-uuid-test',
+          systemPrompt: 'You are a test assistant',
+          model: 'anthropic/claude-sonnet-4',
+          provider: 'openrouter',
+          temperature: 0.7,
+          maxTokens: 2000,
+          contextWindowTokens: 8192,
+          characterInfo: 'A test bot',
+          personalityTraits: 'Helpful',
+          voiceEnabled: false,
+        },
+        message: 'Who owns this?',
+        context: {
+          kind: 'envelope',
+          rawAssemblyInputs: { rawMessageContent: 'hello' },
+          userId: 'user-test-123',
+          userInternalId,
+        },
+        responseDestination: { type: 'discord', channelId: 'channel-test-123' },
+      };
+      return { id: jobId, data } as Job<LLMGenerationJobData>;
+    }
+
+    const publishesFor = (jobId: string): number =>
+      vi.mocked(redisService.publishJobResult).mock.calls.filter(call => call[0] === jobId).length;
+
+    it("stores the row under the author's id", async () => {
+      await jobProcessor.processJob(ownedJob('job-owned', AUTHOR_ID));
+
+      const row = await prisma.jobResult.findUnique({ where: { jobId: 'job-owned' } });
+      expect(row?.userId).toBe(AUTHOR_ID);
+    });
+
+    it.each([
+      { label: 'missing', jobId: 'job-no-id', userInternalId: undefined },
+      { label: 'empty', jobId: 'job-empty-id', userInternalId: '' },
+    ])('stores null for a $label id', async ({ jobId, userInternalId }) => {
+      await jobProcessor.processJob(ownedJob(jobId, userInternalId));
+
+      const row = await prisma.jobResult.findUnique({ where: { jobId } });
+      expect(row).not.toBeNull();
+      expect(row?.userId).toBeNull();
+      expect(publishesFor(jobId)).toBe(1);
+    });
+
+    it('reports an insert for a user that does not exist as P2003', async () => {
+      await expect(
+        prisma.jobResult.create({
+          data: {
+            jobId: 'job-probe',
+            requestId: 'req-probe',
+            userId: GONE_ID,
+            result: {},
+            status: 'PENDING_DELIVERY',
+          },
+        })
+      ).rejects.toMatchObject({ code: 'P2003' });
+    });
+
+    it('stores nothing and still publishes once when the author no longer exists', async () => {
+      await jobProcessor.processJob(ownedJob('job-gone-author', GONE_ID));
+
+      expect(await prisma.jobResult.findUnique({ where: { jobId: 'job-gone-author' } })).toBeNull();
+      expect(publishesFor('job-gone-author')).toBe(1);
     });
   });
 

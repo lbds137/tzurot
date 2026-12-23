@@ -27,7 +27,7 @@ import { newLlmConfigId } from '@tzurot/common-types/utils/deterministicUuid';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { type LlmConfigCacheInvalidationService } from '@tzurot/cache-invalidation';
 
-import { isPrismaUniqueConstraintErrorOn } from '../utils/prismaErrors.js';
+import { isPrismaUniqueConstraintErrorOn } from '@tzurot/common-types/utils/prismaErrors';
 import { CloneNameExhaustedError, AutoSuffixCollisionError } from './LlmConfigErrors.js';
 import { resolveNonCollidingName } from './llmConfigNameCollision.js';
 import { compareConfigsForList, derivePointerSets } from './llmConfigListHelpers.js';

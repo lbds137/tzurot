@@ -501,9 +501,10 @@ export interface DiscardEntryOptions {
  * **Why the confirm belongs here**: an adopted entry reaches `deliverGroup`,
  * whose own fan-out flips each slot's gateway `job_results` row from
  * `PENDING_DELIVERY` to `DELIVERED`. Every discard path bypasses
- * `deliverGroup`, and the ai-worker cleanup job deletes only `DELIVERED` rows
- * (`CleanupJobResults.cleanupOldJobResults`), so a discarded entry's
- * already-delivered slot would otherwise leave a row nothing ever reclaims.
+ * `deliverGroup`, and the ai-worker cleanup job (`cleanupJobResults`) holds an
+ * unconfirmed row until its age limit, far longer than a delivered one, so a
+ * discarded entry's already-delivered slot would otherwise keep its row that
+ * long.
  */
 export async function discardRecoveredEntry(opts: DiscardEntryOptions): Promise<void> {
   const { persistence, snapshot, reason, stats, deliveredJobIds } = opts;

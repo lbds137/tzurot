@@ -168,8 +168,8 @@ export class MessageHandler {
     // silently. Recovery already resolved this job's group; the 'delivered'
     // verdict below (which the caller turns into a confirm) is a deliberate
     // policy resolution of a job the system consciously gave up on, not an
-    // accidental drop — it also lets the ai-worker's `DELIVERED`-only cleanup
-    // reclaim the row, which nothing else would.
+    // accidental drop — it also lets the ai-worker's cleanup remove the row on
+    // the shorter `DELIVERED` window instead of holding it to the age limit.
     //
     // Fast-path short-circuit: in normal operation (no recent shutdown, no
     // recovery pending), the stale-jobs SET is empty and the Redis

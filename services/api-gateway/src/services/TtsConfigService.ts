@@ -40,7 +40,7 @@ import { createLogger } from '@tzurot/common-types/utils/logger';
 import { generateClonedName, stripCopySuffix } from '@tzurot/common-types/utils/presetCloneName';
 import { type TtsConfigCacheInvalidationService } from '@tzurot/cache-invalidation';
 
-import { isPrismaUniqueConstraintErrorOn } from '../utils/prismaErrors.js';
+import { isPrismaUniqueConstraintErrorOn } from '@tzurot/common-types/utils/prismaErrors';
 import { bootstrapTtsSystemGlobalsIfNeeded } from './TtsConfigBootstrap.js';
 import {
   deriveTtsDefaultPointers,

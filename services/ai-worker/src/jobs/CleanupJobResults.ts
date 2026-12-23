@@ -1,89 +1,66 @@
 /**
  * Cleanup Job Results
  *
- * Opportunistic cleanup of old delivered job results from the database.
- * Prevents unbounded growth of the job_results table.
+ * Removes stored job results (`job_results`) past their retention window.
+ * Called by the scheduled-jobs worker on an hourly basis.
  *
- * Called occasionally when publishing new job results (probabilistic approach).
+ * A row goes when either holds:
+ * - it is DELIVERED and was delivered more than
+ *   JOB_RESULT_DELIVERED_RETENTION_HOURS ago
+ * - it was created more than JOB_RESULT_MAX_AGE_HOURS ago, whatever its status
  */
 
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
+import {
+  JOB_RESULT_DELIVERED_RETENTION_HOURS,
+  JOB_RESULT_MAX_AGE_HOURS,
+} from '@tzurot/common-types/constants/jobResults';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 
-const logger = createLogger('CleanupJobResults');
+const logger = createLogger('cleanup-job-results');
 
-// Retention period - keep results for 24 hours after delivery
-const RETENTION_PERIOD_MS = 24 * 60 * 60 * 1000; // 24 hours
+const MS_PER_HOUR = 60 * 60 * 1000;
 
-// Cleanup probability - run cleanup ~5% of the time when publishing results
-const CLEANUP_PROBABILITY = 0.05;
-
-// Force cleanup when table has too many old results (prevents unbounded growth in low-volume scenarios)
-const CLEANUP_THRESHOLD = 10000;
+/** Result of cleanup operation */
+interface JobResultCleanupResult {
+  /** Number of job results deleted */
+  deletedCount: number;
+  /** Duration of cleanup in milliseconds */
+  durationMs: number;
+}
 
 /**
- * Opportunistically clean up old delivered job results
+ * Delete job results past their retention window.
  *
- * Uses probabilistic triggering to avoid running cleanup on every job.
- * Runs approximately 5% of the time when called.
- *
- * Also forces cleanup if too many old results exist (>10k rows) to prevent
- * unbounded growth in low-volume scenarios.
- *
- * @param prisma Prisma client for database access
- * @param force If true, always run cleanup (ignores probability and threshold)
+ * @param prisma - Prisma client for database operations
+ * @returns Cleanup result with count of deleted records
  */
-export async function cleanupOldJobResults(prisma: PrismaClient, force = false): Promise<void> {
+export async function cleanupJobResults(prisma: PrismaClient): Promise<JobResultCleanupResult> {
+  const startTime = Date.now();
+  const deliveredCutoff = new Date(startTime - JOB_RESULT_DELIVERED_RETENTION_HOURS * MS_PER_HOUR);
+  const maxAgeCutoff = new Date(startTime - JOB_RESULT_MAX_AGE_HOURS * MS_PER_HOUR);
+
   try {
-    const cutoffTime = new Date(Date.now() - RETENTION_PERIOD_MS);
-
-    // Check if cleanup is needed based on probability or threshold
-    let shouldCleanup = force || Math.random() <= CLEANUP_PROBABILITY;
-
-    // Force cleanup if too many old results exist (prevents unbounded growth)
-    if (!shouldCleanup) {
-      const oldResultsCount = await prisma.jobResult.count({
-        where: {
-          status: 'DELIVERED',
-          deliveredAt: {
-            lt: cutoffTime,
-          },
-        },
-      });
-
-      if (oldResultsCount > CLEANUP_THRESHOLD) {
-        logger.info(
-          { oldResultsCount, threshold: CLEANUP_THRESHOLD },
-          'Forcing cleanup due to threshold exceeded'
-        );
-        shouldCleanup = true;
-      }
-    }
-
-    // Skip cleanup if not needed
-    if (!shouldCleanup) {
-      return;
-    }
-
     const result = await prisma.jobResult.deleteMany({
       where: {
-        status: 'DELIVERED',
-        deliveredAt: {
-          lt: cutoffTime,
-        },
+        OR: [
+          { status: 'DELIVERED', deliveredAt: { lt: deliveredCutoff } },
+          { createdAt: { lt: maxAgeCutoff } },
+        ],
       },
     });
 
+    const durationMs = Date.now() - startTime;
+
     if (result.count > 0) {
-      logger.info(
-        { deletedCount: result.count, cutoffTime },
-        `Removed ${result.count} old job results delivered before ${cutoffTime.toISOString()}`
-      );
+      logger.info({ deletedCount: result.count, durationMs }, 'Cleanup completed');
     } else {
-      logger.debug({ cutoffTime }, 'No old job results to clean up');
+      logger.debug({ durationMs }, 'No job results to clean up');
     }
+
+    return { deletedCount: result.count, durationMs };
   } catch (error) {
-    logger.error({ err: error }, 'Failed to clean up old job results');
-    // Don't throw - this is best-effort cleanup
+    logger.error({ err: error }, 'Error during cleanup');
+    throw error;
   }
 }

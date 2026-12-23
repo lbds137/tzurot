@@ -41,6 +41,11 @@ vi.mock('./CleanupCommandEvents.js', () => ({
   cleanupCommandEvents: mockCleanupCommandEvents,
 }));
 
+const mockCleanupJobResults = vi.hoisted(() => vi.fn());
+vi.mock('./CleanupJobResults.js', () => ({
+  cleanupJobResults: mockCleanupJobResults,
+}));
+
 const mockCleanupStuckExportJobs = vi.hoisted(() => vi.fn());
 vi.mock('./cleanupStuckExportJobs.js', () => ({
   cleanupStuckExportJobs: mockCleanupStuckExportJobs,
@@ -93,6 +98,7 @@ vi.mock('@tzurot/conversation-history', () => ({
 const ALL_SWEEP_MOCKS = {
   cleanupDiagnosticLogs: mockCleanupDiagnosticLogs,
   cleanupCommandEvents: mockCleanupCommandEvents,
+  cleanupJobResults: mockCleanupJobResults,
   cleanupStuckExportJobs: mockCleanupStuckExportJobs,
   cleanupExpiredExports: mockCleanupExpiredExports,
   cleanupNotificationsRetention: mockCleanupNotificationsRetention,
@@ -160,6 +166,10 @@ describe('scheduledJobDispatch', () => {
     {
       jobName: SCHEDULED_JOBS.CLEANUP_COMMAND_EVENTS,
       calledMock: 'cleanupCommandEvents',
+    },
+    {
+      jobName: SCHEDULED_JOBS.CLEANUP_JOB_RESULTS,
+      calledMock: 'cleanupJobResults',
     },
     {
       jobName: SCHEDULED_JOBS.CLEANUP_STUCK_EXPORTS,

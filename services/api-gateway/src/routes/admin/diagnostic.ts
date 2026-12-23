@@ -30,7 +30,7 @@ import { asyncHandler } from '../../utils/asyncHandler.js';
 import { withManifestInput } from '../../utils/manifestInput.js';
 import { sendError, sendCustomSuccess } from '../../utils/responseHelpers.js';
 import { ErrorResponses } from '../../utils/errorResponses.js';
-import { isPrismaRecordNotFound } from '../../utils/prismaErrors.js';
+import { isPrismaRecordNotFound } from '@tzurot/common-types/utils/prismaErrors';
 import { getParam } from '../../utils/requestParams.js';
 import { sendZodError } from '../../utils/zodHelpers.js';
 import { estimateDiagnosticCost } from '../../services/diagnosticCost.js';

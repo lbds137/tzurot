@@ -12,7 +12,7 @@ import {
 } from '@tzurot/common-types/schemas/api/wallet';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { asyncHandler } from '../../utils/asyncHandler.js';
-import { isPrismaRecordNotFound } from '../../utils/prismaErrors.js';
+import { isPrismaRecordNotFound } from '@tzurot/common-types/utils/prismaErrors';
 import { resolveProvisionedUserId } from '../../utils/resolveProvisionedUserId.js';
 import { sendCustomSuccess, sendError } from '../../utils/responseHelpers.js';
 import { ErrorResponses } from '../../utils/errorResponses.js';

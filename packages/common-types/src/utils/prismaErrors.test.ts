@@ -4,6 +4,7 @@
 
 import { describe, it, expect } from 'vitest';
 import {
+  isPrismaForeignKeyError,
   isPrismaRecordNotFound,
   isPrismaUniqueConstraintError,
   isPrismaUniqueConstraintErrorOn,
@@ -102,5 +103,17 @@ describe('isPrismaUniqueConstraintErrorOn', () => {
   it('returns false for null / undefined', () => {
     expect(isPrismaUniqueConstraintErrorOn(null, ['owner_id'])).toBe(false);
     expect(isPrismaUniqueConstraintErrorOn(undefined, ['owner_id'])).toBe(false);
+  });
+});
+
+describe('isPrismaForeignKeyError', () => {
+  it('is true for a P2003 error', () => {
+    expect(isPrismaForeignKeyError(Object.assign(new Error('fk'), { code: 'P2003' }))).toBe(true);
+  });
+
+  it('is false for other codes and non-objects', () => {
+    expect(isPrismaForeignKeyError(Object.assign(new Error('dup'), { code: 'P2002' }))).toBe(false);
+    expect(isPrismaForeignKeyError(null)).toBe(false);
+    expect(isPrismaForeignKeyError('P2003')).toBe(false);
   });
 });

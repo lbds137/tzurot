@@ -49,10 +49,9 @@ export interface LateResultRecoveryDeps {
  * to deliver). 'dropped' means a real late reply was lost (personality
  * unloadable, channel missing, the send threw with nothing delivered, or any
  * unexpected throw such as loadPersonality rejecting), so the gateway row
- * stays PENDING_DELIVERY as an honest unconfirmed record. Nothing reclaims
- * PENDING_DELIVERY rows (the ai-worker cleanup deletes only DELIVERED ones),
- * so this trades a small row leak for a visible loss signal, the same trade
- * the unknown-job drop makes.
+ * stays PENDING_DELIVERY as an honest unconfirmed record until the ai-worker
+ * cleanup removes it at its age limit. That keeps a visible loss signal for
+ * that long, the same trade the unknown-job drop makes.
  *
  * A successful result is re-sent as a personality follow-up (its footer
  * carries the `late` tag).

@@ -12,6 +12,7 @@ import { createLogger } from '@tzurot/common-types/utils/logger';
 import { ConversationRetentionService } from '@tzurot/conversation-history';
 import { cleanupDiagnosticLogs } from './CleanupDiagnosticLogs.js';
 import { cleanupCommandEvents } from './CleanupCommandEvents.js';
+import { cleanupJobResults } from './CleanupJobResults.js';
 import { cleanupStuckExportJobs } from './cleanupStuckExportJobs.js';
 import { cleanupExpiredExports } from './cleanupExpiredExports.js';
 import { cleanupNotificationsRetention } from './cleanupNotificationsRetention.js';
@@ -90,6 +91,10 @@ export function buildScheduledJobHandlers(
     [SCHEDULED_JOBS.CLEANUP_COMMAND_EVENTS]: () => {
       logger.info('Running command-event telemetry cleanup');
       return cleanupCommandEvents(deps.prisma);
+    },
+    [SCHEDULED_JOBS.CLEANUP_JOB_RESULTS]: () => {
+      logger.debug('Running job result cleanup');
+      return cleanupJobResults(deps.prisma);
     },
     [SCHEDULED_JOBS.RELEASE_RECONCILE]: () => {
       // Thin authed trigger — the sweep itself runs in api-gateway, where

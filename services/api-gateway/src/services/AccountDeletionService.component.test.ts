@@ -390,6 +390,29 @@ describe('AccountDeletionService (component, PGLite)', () => {
   });
 
   it('erases the account with zero residue while the survivor keeps everything', async () => {
+    // A held reply per status for each account; asserted by jobId, since a row
+    // whose user id was merely nulled would pass a count by user id
+    await prisma.jobResult.createMany({
+      data: [
+        {
+          jobId: 'a-pending',
+          requestId: 'r1',
+          userId: USER_A,
+          result: {},
+          status: 'PENDING_DELIVERY',
+        },
+        { jobId: 'a-delivered', requestId: 'r2', userId: USER_A, result: {}, status: 'DELIVERED' },
+        {
+          jobId: 'b-pending',
+          requestId: 'r3',
+          userId: USER_B,
+          result: {},
+          status: 'PENDING_DELIVERY',
+        },
+        { jobId: 'b-delivered', requestId: 'r4', userId: USER_B, result: {}, status: 'DELIVERED' },
+      ],
+    });
+
     const summary = await service.deleteAccount(USER_A, DISCORD_A, 'self-serve');
 
     // --- Summary numbers match the seed ---
@@ -476,6 +499,9 @@ describe('AccountDeletionService (component, PGLite)', () => {
       })
     ).toBe(1);
     expect(await prisma.llmDiagnosticLog.count({ where: { userId: DISCORD_B } })).toBe(1);
+
+    const heldReplies = await prisma.jobResult.findMany({ take: 10, orderBy: { jobId: 'asc' } });
+    expect(heldReplies.map(row => row.jobId)).toEqual(['b-delivered', 'b-pending']);
 
     // --- SetNull audit columns: rows alive, attribution gone ---
     const channelSetting = await prisma.channelSettings.findUnique({
@@ -603,6 +629,27 @@ describe('AccountDeletionService retention mode (component, PGLite)', () => {
   });
 
   it('re-homes the cross-user character, deletes the solo one, and spares the other user', async () => {
+    await prisma.jobResult.createMany({
+      data: [
+        {
+          jobId: 'd-pending',
+          requestId: 'r1',
+          userId: USER_D,
+          result: {},
+          status: 'PENDING_DELIVERY',
+        },
+        { jobId: 'd-delivered', requestId: 'r2', userId: USER_D, result: {}, status: 'DELIVERED' },
+        {
+          jobId: 'e-pending',
+          requestId: 'r3',
+          userId: USER_E,
+          result: {},
+          status: 'PENDING_DELIVERY',
+        },
+        { jobId: 'e-delivered', requestId: 'r4', userId: USER_E, result: {}, status: 'DELIVERED' },
+      ],
+    });
+
     const summary = await service.deleteAccount(USER_D, DISCORD_D, 'retention');
 
     // Only the solo character is reported deleted; the shared one is re-homed.
@@ -630,6 +677,10 @@ describe('AccountDeletionService retention mode (component, PGLite)', () => {
     // The departed user is fully erased.
     expect(await prisma.user.findUnique({ where: { id: USER_D } })).toBeNull();
     expect(await prisma.persona.count({ where: { ownerId: USER_D } })).toBe(0);
+
+    // Held replies: the departed user's are gone, the survivor's stay.
+    const heldReplies = await prisma.jobResult.findMany({ take: 10, orderBy: { jobId: 'asc' } });
+    expect(heldReplies.map(row => row.jobId)).toEqual(['e-delivered', 'e-pending']);
 
     // The sentinel exists, is retention-exempt (never re-purged), and is NOT a superuser.
     const sentinel = await prisma.user.findUnique({ where: { id: SENTINEL_ID } });

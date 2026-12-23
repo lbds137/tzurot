@@ -26,7 +26,7 @@ import { asyncHandler } from '../../utils/asyncHandler.js';
 import { resolveProvisionedUserId } from '../../utils/resolveProvisionedUserId.js';
 import { sendError, sendCustomSuccess } from '../../utils/responseHelpers.js';
 import { ErrorResponses } from '../../utils/errorResponses.js';
-import { isPrismaUniqueConstraintError } from '../../utils/prismaErrors.js';
+import { isPrismaUniqueConstraintError } from '@tzurot/common-types/utils/prismaErrors';
 import { getRequiredParam } from '../../utils/requestParams.js';
 import {
   parseBodyOrSendError,

@@ -53,7 +53,7 @@ import { asyncHandler } from '../../utils/asyncHandler.js';
 import { sendError, sendContractSuccess } from '../../utils/responseHelpers.js';
 import { sendZodError } from '../../utils/zodHelpers.js';
 import { ErrorResponses } from '../../utils/errorResponses.js';
-import { isPrismaUniqueConstraintError } from '../../utils/prismaErrors.js';
+import { isPrismaUniqueConstraintError } from '@tzurot/common-types/utils/prismaErrors';
 import { enqueueExportJobOrMarkFailed } from '../../utils/enqueueExportJob.js';
 import { buildExportDownloadUrl } from '../../utils/exportDownloadUrl.js';
 import { ensureOrphanSentinel } from '../../services/OrphanSentinelBootstrap.js';

@@ -24,7 +24,7 @@ import { createLogger } from '@tzurot/common-types/utils/logger';
 import { asyncHandler } from '../../../utils/asyncHandler.js';
 import { sendCustomSuccess, sendError } from '../../../utils/responseHelpers.js';
 import { ErrorResponses } from '../../../utils/errorResponses.js';
-import { isPrismaUniqueConstraintError } from '../../../utils/prismaErrors.js';
+import { isPrismaUniqueConstraintError } from '@tzurot/common-types/utils/prismaErrors';
 import { sendZodError } from '../../../utils/zodHelpers.js';
 import { validateSlug, validateUuid } from '../../../utils/validators.js';
 import { getParam } from '../../../utils/requestParams.js';

@@ -48,3 +48,12 @@ export function isPrismaUniqueConstraintErrorOn(
   }
   return columns.every(col => target.includes(col));
 }
+
+/**
+ * Check if an error is a Prisma P2003 foreign key violation (a write that
+ * references a row which does not exist). The code does not say WHICH key
+ * failed: on a table with more than one foreign key, the caller cannot assume.
+ */
+export function isPrismaForeignKeyError(error: unknown): error is { code: 'P2003' } {
+  return error !== null && typeof error === 'object' && 'code' in error && error.code === 'P2003';
+}

@@ -28,7 +28,7 @@ import { resolveProvisionedUserId } from '../../../utils/resolveProvisionedUserI
 import { sendError, sendCustomSuccess } from '../../../utils/responseHelpers.js';
 import { parseBodyOrSendError } from '../../../utils/configRouteHelpers.js';
 import { ErrorResponses } from '../../../utils/errorResponses.js';
-import { isPrismaUniqueConstraintError } from '../../../utils/prismaErrors.js';
+import { isPrismaUniqueConstraintError } from '@tzurot/common-types/utils/prismaErrors';
 import { enqueueExportJobOrMarkFailed } from '../../../utils/enqueueExportJob.js';
 import { buildExportDownloadUrl } from '../../../utils/exportDownloadUrl.js';
 import type { ProvisionedRequest } from '../../../types.js';
