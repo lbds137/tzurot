@@ -140,7 +140,7 @@ export async function handleSettings(context: DeferredCommandContext): Promise<v
       entityId: 'global',
       entityName: 'Global Settings',
       userId,
-      descriptionNote: `Changes here stay on ${botName}. They don't copy to any other copy of the bot.`,
+      descriptionNote: `Changes here stay on **${botName}**. They don't copy to any other copy of the bot.`,
     });
 
     logger.info({ userId }, 'Dashboard opened');

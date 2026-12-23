@@ -1354,4 +1354,91 @@ describe('SettingsDashboardBuilder', () => {
       expect(setting?.helpText).toContain('more public');
     });
   });
+
+  describe('a plain enum that says why, and says when it could not load', () => {
+    const setting: SettingDefinition = {
+      id: 'mood',
+      label: 'Mood',
+      emoji: '🎭',
+      description: 'A mood.',
+      type: SettingType.ENUM,
+      plainDisplay: true,
+      missingDisplay: 'Could not load.',
+      choices: [{ value: 'calm', label: 'Calm', emoji: '🙂' }],
+    };
+    const config = (): SettingsDashboardConfig => ({
+      ...createTestConfig(),
+      settings: [setting],
+      pages: [
+        {
+          id: 'moods',
+          label: 'Moods',
+          emoji: '🎭',
+          note: 'A note for this page.',
+          settingIds: ['mood'],
+        },
+      ],
+    });
+    const loaded = (): SettingsDashboardSession =>
+      createTestSession({
+        mood: {
+          localValue: 'calm',
+          hasLocalOverride: false,
+          effectiveValue: 'calm',
+          source: 'admin',
+          parentValue: 'calm',
+          decidedText: 'Chosen by the list.',
+        },
+      });
+
+    it('shows the decided line, the choice buttons and the page note', () => {
+      const message = buildSettingMessage(config(), loaded(), setting);
+      expect(message.embeds[0].toJSON().fields).toContainEqual(
+        expect.objectContaining({ name: 'Who decided', value: 'Chosen by the list.' })
+      );
+      expect(message.components).toHaveLength(2);
+      expect(buildOverviewEmbed(config(), loaded()).toJSON().description).toContain(
+        'A note for this page.'
+      );
+    });
+
+    it('replaces the config scope text with the note, on the noted page only', () => {
+      const base = config();
+      const withSentinels: SettingsDashboardConfig = {
+        ...base,
+        scopeNote: () => 'SCOPE-SENTINEL',
+        descriptionNote: 'CONFIG-NOTE-SENTINEL',
+        pages: [
+          ...(base.pages ?? []),
+          { id: 'plain', label: 'Plain', emoji: '📄', settingIds: ['mood'] },
+        ],
+      };
+      const describeAt = (page: number): string =>
+        buildOverviewEmbed(withSentinels, {
+          ...loaded(),
+          descriptionNote: 'SESSION-SENTINEL',
+          page,
+        }).toJSON().description ?? '';
+
+      const noted = describeAt(0);
+      expect(noted).not.toContain('SCOPE-SENTINEL');
+      expect(noted).not.toContain('CONFIG-NOTE-SENTINEL');
+      expect(noted).toContain('SESSION-SENTINEL');
+      expect(noted).toContain('Select a setting below');
+
+      const plain = describeAt(1);
+      expect(plain).toContain('SCOPE-SENTINEL');
+      expect(plain).toContain('CONFIG-NOTE-SENTINEL');
+      expect(plain).toContain('SESSION-SENTINEL');
+    });
+
+    it('shows the could-not-load text and drops the choice buttons', () => {
+      const session = createTestSession();
+      const message = buildSettingMessage(config(), session, setting);
+      expect(message.embeds[0].toJSON().fields).toContainEqual(
+        expect.objectContaining({ name: 'Current Value', value: '**Could not load.**' })
+      );
+      expect(message.components).toHaveLength(1);
+    });
+  });
 });

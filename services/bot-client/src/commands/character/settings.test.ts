@@ -438,7 +438,7 @@ describe('Character Settings Dashboard', () => {
   describe('Reset page / Reset all', () => {
     const PERSONALITY_UUID = '765a9b5a-857f-5822-bc60-37cc8aada4ac';
 
-    const memoryPageSession = (extraData: Record<string, unknown> = {}) => ({
+    const ltmPageSession = (extraData: Record<string, unknown> = {}) => ({
       data: {
         userId: 'user-456',
         entityId: PERSONALITY_UUID,
@@ -483,7 +483,7 @@ describe('Character Settings Dashboard', () => {
     });
 
     it("Reset page clears exactly the page's locally-set settings in one PATCH", async () => {
-      mockSessionManager.get.mockReturnValue(memoryPageSession());
+      mockSessionManager.get.mockReturnValue(ltmPageSession());
       const customId = buildSettingsCustomId(
         'character-settings',
         'reset-confirm',
@@ -505,7 +505,7 @@ describe('Character Settings Dashboard', () => {
 
     it('Reset all clears every locally-set setting across pages in one PATCH', async () => {
       mockSessionManager.get.mockReturnValue(
-        memoryPageSession({
+        ltmPageSession({
           maxMessages: {
             localValue: 25,
             hasLocalOverride: true,

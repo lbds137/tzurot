@@ -186,6 +186,19 @@ describe('createSettingsUpdateHandler', () => {
     // sourceTier was 'personality', so maxMessages (source: 'personality') should be local
     expect(result.newData?.maxMessages.localValue).toBe(25);
   });
+
+  it('keeps session values the cascade does not resolve', async () => {
+    mockPatchFn.mockResolvedValueOnce({ ok: true, status: 200, data: {} });
+    mockResolveFn.mockResolvedValueOnce({ ok: true, status: 200, data: fullResolvedCascade });
+    const other = { localValue: 'on' };
+    const session = { data: { other } } as never;
+
+    const handler = createSettingsUpdateHandler(TEST_ENTITY_ID, TEST_CONFIG);
+    const result = await handler(mockInteraction, session, 'maxMessages', 50);
+
+    expect(result.newData?.other).toStrictEqual(other);
+    expect(result.newData?.maxMessages.localValue).toBe(25);
+  });
 });
 
 describe('createSettingsResetHandler', () => {

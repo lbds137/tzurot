@@ -64,6 +64,8 @@ interface CreateDashboardOptions {
    * shows it (the routers re-render with the base config).
    */
   descriptionNote?: string;
+  /** The character's slug, for dashboards opened on a character */
+  entitySlug?: string;
 }
 
 /**
@@ -75,13 +77,14 @@ export async function createSettingsDashboard(
   interaction: ChatInputCommandInteraction,
   options: CreateDashboardOptions
 ): Promise<void> {
-  const { config, data, entityId, entityName, userId, descriptionNote } = options;
+  const { config, data, entityId, entityName, userId, descriptionNote, entitySlug } = options;
 
   // Build the initial (landing) message
   const session: SettingsDashboardSession = {
     level: config.level,
     entityId,
     entityName,
+    entitySlug,
     data,
     view: resolveLandingView(config),
     page: 0,
