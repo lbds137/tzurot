@@ -6,12 +6,13 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-23T06:39:06Z'
+updated_date: '2026-12-23T06:48:04Z'
 labels:
   - area:rules
   - size:M
   - state:ready
 dependencies: []
-priority: medium
+priority: high
 ordinal: 1831000
 ---
 
@@ -24,3 +25,9 @@ What: move always-loaded passages that are procedure or reference, not constrain
 
 Acceptance: the always-loaded rule total drops by at least a third, every removed constraint is either still loaded at its decision point or has a hook or CI gate named, guards and lines baselines are updated in the same PR, and a fresh session start size is reported before and after.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-23: raised to high, runs right after TASK-1158 and before TASK-1763 slice 4c; Tzurot B may claim it if free sooner. Baseline measured by Deck (not re-derived here): 135 compactions since 12-22 01:45, median 6 calls apart, about 195k tokens loaded on the first call after each; other driver sessions get 17 to 30 calls. Fresh Tzurot session starts, last six: 116, 121, 69, 114, 111, 114k tokens. Until it lands, prefer /clear over /compact at unit boundaries.
+<!-- SECTION:NOTES:END -->
