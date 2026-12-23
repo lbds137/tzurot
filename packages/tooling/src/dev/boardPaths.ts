@@ -9,7 +9,7 @@
  */
 
 /** Card store directory in the working tree. */
-export const CARD_STORE_DIR = 'tracker';
+export const CARD_STORE_DIR = 'backlog';
 /** Live task files. */
 export const CARD_TASKS_DIR = `${CARD_STORE_DIR}/tasks`;
 /** Theme and idea docs. */
