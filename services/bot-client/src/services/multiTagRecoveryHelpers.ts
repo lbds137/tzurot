@@ -13,6 +13,7 @@
 import type { Queue } from 'bullmq';
 import { type LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
+import { requestIdFromLlmJobId } from '@tzurot/common-types/utils/llmJobId';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { confirmDelivery } from '../utils/gatewayServiceCalls.js';
 import type {
@@ -457,8 +458,9 @@ export async function pollPriorJobState(queue: Queue, jobId: string): Promise<Sl
  * false` triggers the `'errored'` slot transition, and `error` is rendered
  * by the deliverError path.
  *
- * The `requestId` is set to the jobId so log correlation still works
- * across processes. `content` is omitted because the success-path consumer
+ * The `requestId` is the request id behind the jobId (the job id minus its
+ * `llm-` prefix), so the error reply links to the diagnostic row, if ai-worker
+ * stored one under that id. `content` is omitted because the success-path consumer
  * wouldn't reach it anyway when `success === false`. The parameter is any
  * jobId carrier — both `SlotSnapshot` (recovery) and `RuntimeSlot`
  * (safety-timeout re-poll) satisfy it.
@@ -468,7 +470,7 @@ export function synthesizeFailureResult(
   error: string
 ): LLMGenerationResult {
   return {
-    requestId: slot.jobId,
+    requestId: requestIdFromLlmJobId(slot.jobId),
     success: false,
     error,
   };

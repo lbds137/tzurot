@@ -560,7 +560,10 @@ export class JobTracker {
    * resolves may have left its result buffered in the ordering service, so
    * nothing is released then. The sweep timer does not await this, so both a
    * synchronous throw and a rejection are caught (both pinned in
-   * JobTracker.test.ts).
+   * JobTracker.test.ts). Shutdown `cleanup()` does not wait for a running
+   * handler either: it clears `activeJobs`, so the handler's `isAnswered` check
+   * reads the job as answered once its poll resolves and routes nothing
+   * (pinned in OrphanedJobNotifier.test.ts).
    */
   private runOrphanHandler(handler: (jobId: string) => Promise<void>, tracked: TrackedJob): void {
     const { jobId } = tracked;

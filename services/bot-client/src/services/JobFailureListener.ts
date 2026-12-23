@@ -10,9 +10,9 @@
  *   1. **Multi-tag slot job**: route through `MultiTagCoordinator.handleJobResult`
  *      with a synthesized failure `LLMGenerationResult`. Without this, the
  *      slot stays in `'pending'` status until the coordinator's safety
- *      timeout fires after 10 min, at which point the user sees a generic
- *      bot error. Live-failure routing matches the rehydration-time
- *      synthesis path: same shape, same flush behavior.
+ *      timeout (`MULTI_TAG.COORDINATOR_TIMEOUT_MS`) fires, at which
+ *      point the user sees a generic bot error. Live-failure routing matches
+ *      the rehydration-time synthesis path: same shape, same flush behavior.
  *
  *   2. **Single-tag (legacy) job**: route the synthesized failure through
  *      `orderingService.handleResult`, the same channel-ordering entry point
@@ -32,6 +32,7 @@ import { getConfig } from '@tzurot/common-types/config/config';
 import { type LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { parseRedisUrl, createBullMQRedisConfig } from '@tzurot/common-types/utils/redis';
+import { requestIdFromLlmJobId } from '@tzurot/common-types/utils/llmJobId';
 import type { MessageHandler } from '../handlers/MessageHandler.js';
 import type { JobTracker } from './JobTracker.js';
 import type { MultiTagCoordinator } from './MultiTagCoordinator.js';
@@ -46,7 +47,7 @@ function buildSyntheticFailure(
   failedReason?: string
 ): LLMGenerationResult {
   return {
-    requestId: jobId,
+    requestId: requestIdFromLlmJobId(jobId),
     success: false,
     error: failedReason ?? `Job ${reason} (no reason provided)`,
   };
@@ -126,7 +127,7 @@ export class JobFailureListener {
     try {
       // Multi-tag path: synthesize a failure result and route through the
       // coordinator's normal delivery flow. This drives the slot to terminal
-      // immediately instead of waiting for the 10-min safety timeout.
+      // immediately instead of waiting for the safety timeout.
       if (this.multiTagCoordinator.ownsJob(jobId)) {
         const syntheticFailure = buildSyntheticFailure(reason, jobId, failedReason);
         logger.info(
