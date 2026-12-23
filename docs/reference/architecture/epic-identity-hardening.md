@@ -10,7 +10,7 @@
 >
 > **Type**: Living document. Update after each phase with outcomes, design
 > decisions, and next-phase entry points. This is the source of truth for
-> epic-level narrative — the backlog surfaces (`planning/`, `tracker/`) track structure, this tracks rationale.
+> epic-level narrative — the backlog surfaces (`planning/`, `backlog/`) track structure, this tracks rationale.
 
 ## Why this epic exists
 

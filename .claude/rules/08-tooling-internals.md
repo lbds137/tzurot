@@ -80,7 +80,7 @@ and a grown one UP in the same commit.
 `now.md`, cross-references, and tracker task files; `pnpm ops backlog:digest`
 is the session-start briefing and never gates. **The check list is
 `backlogLint.ts`'s `problems` array, not any prose enumeration** — read the
-array. Its warning naming an uncommitted file under `tracker/` is non-gating.
+array. Its warning naming an uncommitted file under `backlog/` is non-gating.
 
 ## Audit-tool infrastructure (Layers 1-3)
 

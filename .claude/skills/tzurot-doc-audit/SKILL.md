@@ -57,7 +57,7 @@ Stamp it when done: `pnpm ops cadence:mark memory-prune`, then commit
 - [ ] Reference subdirectory table matches actual subdirectories
 - [ ] Root-level documentation section references correct filenames
 
-> Note: this project tracks active work in `planning/` (HOT `now.md`/`active-epic.md` + COLD `cold/`) plus the `tracker/` backlog.md store (`.claude/rules/06-backlog.md` is the canonical topology), not `docs/proposals/active/` — that directory does not exist by design. If a doc still routes work through it — or through the retired root `BACKLOG.md` manifest — that's a LIVE pointer and is stale and should be removed; prose recording the retirement itself is expected.
+> Note: this project tracks active work in `planning/` (HOT `now.md`/`active-epic.md` + COLD `cold/`) plus the `backlog/` backlog.md store (`.claude/rules/06-backlog.md` is the canonical topology), not `docs/proposals/active/` — that directory does not exist by design. If a doc still routes work through it — or through the retired root `BACKLOG.md` manifest — that's a LIVE pointer and is stale and should be removed; prose recording the retirement itself is expected.
 
 ### 2. Rules Files (`.claude/rules/`)
 
@@ -69,7 +69,7 @@ Stamp it when done: `pnpm ops cadence:mark memory-prune`, then commit
 | `03-database.md`          | Protected indexes list current? (The cache TTL table lives in `durability-tiers.md` — § Existing cache implementations.)               |
 | `04-discord.md`           | Shared utilities table lists all browse/dashboard helpers?                                                                             |
 | `05-tooling.md`           | Decision-point triggers only? The command inventory is `OPS_CLI_REFERENCE.md` (guard:ops-doc-gated) — never re-add command lists here. |
-| `06-backlog.md`           | Surfaces match the actual `planning/` + `tracker/` layout; granularity ladder intact? Staleness rules intact?                          |
+| `06-backlog.md`           | Surfaces match the actual `planning/` + `backlog/` layout; granularity ladder intact? Staleness rules intact?                          |
 | `07-documentation.md`     | Placement table covers all `docs/reference/` subdirs? Lifecycle rules current?                                                         |
 | `08-tooling-internals.md` | Ratchet/guard rows match the CLI? Spot-check against `pnpm ops --help`.                                                                |
 | `09-interaction-style.md` | Interaction guidance still reflects current feedback (no premature-stopping, etc.)?                                                    |
@@ -185,7 +185,7 @@ owner restoring one line is cheaper than the corpus keeping ten.
 - [ ] All `proposals/active/` items are actually being worked on (check `planning/now.md` Current Focus)
 - [ ] No completed features still have active proposals (should be deleted)
 - [ ] Backlog proposals still relevant (not implemented, not abandoned)
-- [ ] `pnpm ops guard:proposal-links` is green (no orphan proposals — every `docs/proposals/backlog/*.md` has an inbound link from `planning/`, `docs/`, `tracker/docs/`, or `CURRENT.md`). This is structurally enforced in CI; running it during the doc audit catches a local drift before CI does.
+- [ ] `pnpm ops guard:proposal-links` is green (no orphan proposals — every `docs/proposals/backlog/*.md` has an inbound link from `planning/`, `docs/`, `backlog/docs/`, or `CURRENT.md`). This is structurally enforced in CI; running it during the doc audit catches a local drift before CI does.
 
 ### 6. Research Notes
 
@@ -243,7 +243,7 @@ Verify docs don't reference files that have been renamed or removed:
 # Check for references to deprecated root tracking files
 grep -r 'CURRENT_WORK\|ROADMAP\|BACKLOG\.md' docs/ .claude/ --include='*.md' -l
 
-# Canonical names: CURRENT.md, planning/ + tracker/ (06-backlog.md)
+# Canonical names: CURRENT.md, planning/ + backlog/ (06-backlog.md)
 # Hits are candidates: update LIVE pointers (text still routing work through them); prose recording the retirement stays
 ```
 
