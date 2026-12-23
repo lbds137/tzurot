@@ -3,10 +3,7 @@ import { mainPoolTransactionOptions } from '@tzurot/common-types/services/poolCo
 import { Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { forgetUntriggeredMemories } from './purgeUntriggeredMemories.js';
 
-const { mockLoggerInfo, mockPropagateDeletionToFacts } = vi.hoisted(() => ({
-  mockLoggerInfo: vi.fn(),
-  mockPropagateDeletionToFacts: vi.fn(),
-}));
+const { mockLoggerInfo } = vi.hoisted(() => ({ mockLoggerInfo: vi.fn() }));
 vi.mock('@tzurot/common-types/utils/logger', async importOriginal => {
   const actual = await importOriginal<typeof import('@tzurot/common-types/utils/logger')>();
   return {
@@ -14,18 +11,14 @@ vi.mock('@tzurot/common-types/utils/logger', async importOriginal => {
     createLogger: () => ({ debug: vi.fn(), info: mockLoggerInfo, warn: vi.fn(), error: vi.fn() }),
   };
 });
-vi.mock('./memoryDeletionPropagation.js', () => ({
-  propagateDeletionToFacts: mockPropagateDeletionToFacts,
-}));
 
-const NOW = new Date('2025-11-18T00:00:00Z');
 const OLDEST = new Date('2025-11-01T00:00:00Z');
 const SCOPE = { channelId: 'c1', personalityId: 'char-1', personaId: 'persona-1' };
 const WHO = { personalityId: 'char-1', personaId: 'persona-1' };
-const WINDOW = { gte: OLDEST, lte: NOW };
+// No upper bound: a memory stamped by a clock running ahead is in the window.
+const WINDOW = { gte: OLDEST };
 
 describe('forgetUntriggeredMemories', () => {
-  const events: string[] = [];
   const tx = {
     pendingMemory: { deleteMany: vi.fn() },
     memory: { findMany: vi.fn(), updateMany: vi.fn(), count: vi.fn() },
@@ -40,21 +33,14 @@ describe('forgetUntriggeredMemories', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.useFakeTimers();
-    vi.setSystemTime(NOW);
-    events.length = 0;
     findFirst.mockResolvedValue({ createdAt: OLDEST });
     tx.pendingMemory.deleteMany.mockResolvedValue({ count: 0 });
     tx.memory.findMany.mockResolvedValue([]);
     tx.memory.updateMany.mockResolvedValue({ count: 0 });
     tx.memory.count.mockResolvedValue(0);
-    $transaction.mockImplementation(async (run: (client: typeof tx) => Promise<unknown>) => {
-      const result = await run(tx);
-      events.push('committed');
-      return result;
-    });
-    mockPropagateDeletionToFacts.mockImplementation(async () => {
-      events.push('facts');
-    });
+    $transaction.mockImplementation(async (run: (client: typeof tx) => Promise<unknown>) =>
+      run(tx)
+    );
   });
 
   afterEach(() => {
@@ -77,7 +63,6 @@ describe('forgetUntriggeredMemories', () => {
     await forgetUntriggeredMemories(prisma, SCOPE);
 
     expect($transaction).not.toHaveBeenCalled();
-    expect(mockPropagateDeletionToFacts).not.toHaveBeenCalled();
   });
 
   it('deletes pending rows, then reads the pins, then updates the memories', async () => {
@@ -93,11 +78,6 @@ describe('forgetUntriggeredMemories', () => {
 
   it('bounds both writes by scope, channel and one window', async () => {
     tx.memory.findMany.mockResolvedValue([{ chunkGroupId: 'g1' }]);
-    // The clock moves during the first write: later writes must reuse the window.
-    tx.pendingMemory.deleteMany.mockImplementation(async () => {
-      vi.setSystemTime(new Date(NOW.getTime() + 60_000));
-      return { count: 0 };
-    });
 
     await forgetUntriggeredMemories(prisma, SCOPE);
 
@@ -170,29 +150,10 @@ describe('forgetUntriggeredMemories', () => {
     expect(tx.memory.updateMany.mock.calls[0][0].where).not.toHaveProperty('personaId');
   });
 
-  it('retires facts after the commit when a memory changed', async () => {
-    tx.memory.updateMany.mockResolvedValue({ count: 2 });
-
-    await forgetUntriggeredMemories(prisma, SCOPE);
-
-    expect(mockPropagateDeletionToFacts).toHaveBeenCalledWith(prisma);
-    expect(events).toEqual(['committed', 'facts']);
-  });
-
-  it('leaves facts alone when only pending rows went', async () => {
-    tx.pendingMemory.deleteMany.mockResolvedValue({ count: 1 });
-
-    await forgetUntriggeredMemories(prisma, SCOPE);
-
-    expect(mockPropagateDeletionToFacts).not.toHaveBeenCalled();
-  });
-
-  it('rejects and retires no facts when a write fails', async () => {
+  it('rejects when a write fails', async () => {
     tx.memory.updateMany.mockRejectedValue(new Error('refused'));
 
     await expect(forgetUntriggeredMemories(prisma, SCOPE)).rejects.toThrow('refused');
-
-    expect(mockPropagateDeletionToFacts).not.toHaveBeenCalled();
   });
 
   it('logs counts only', async () => {

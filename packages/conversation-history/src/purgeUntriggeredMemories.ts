@@ -2,16 +2,19 @@
  * The purge of memories that have no trigger message (a weigh-in stores EMPTY
  * `messageIds`), which a purge by message id cannot find. A memory is taken by
  * scope (channel, character, persona), not by matching it to a reply: every one
- * stored since the oldest history row of the scope goes, except imports and
- * rows of another type than `memory`. A pin on any chunk keeps its whole chunk
- * group. Tests: `purgeUntriggeredMemories.test.ts` and
+ * stored since the oldest history row of the scope goes, except summarized rows
+ * and rows of another type than `memory`. With no history row in scope nothing
+ * is touched. `isSummarized: false` leaves out old imported rows; rows from the
+ * current importer have no channel, so the channel filter leaves them out. A pin
+ * on any chunk keeps its whole chunk group; a pin that lands between the pin
+ * read and the write keeps its own chunk, while its siblings can still go.
+ * Tests: `purgeUntriggeredMemories.test.ts` and
  * `ConversationRetentionService.component.test.ts`.
  */
 
 import { mainPoolTransactionOptions } from '@tzurot/common-types/services/poolConfig';
 import { Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
-import { propagateDeletionToFacts } from './memoryDeletionPropagation.js';
 import { keepPinnedGroups, pinnedGroupsWithin } from './pinnedChunkGroups.js';
 
 const logger = createLogger('purge-untriggered-memories');
@@ -34,7 +37,7 @@ async function purgeWithin(
   tx: Prisma.TransactionClient,
   channelId: string,
   who: { personalityId: string; personaId?: string },
-  createdAt: { gte: Date; lte: Date }
+  createdAt: { gte: Date }
 ): Promise<PurgeCounts> {
   const pending = await tx.pendingMemory.deleteMany({
     where: {
@@ -96,17 +99,13 @@ export async function forgetUntriggeredMemories(
   if (oldest === null) {
     return;
   }
-  // Not verified: assumes the clock that stamps a memory and the one behind the
-  // history row's time agree.
-  const window = { gte: oldest.createdAt, lte: new Date() };
+  // Lower bound only. A memory is stamped after its reply is generated, by
+  // another service's clock; agreement of the clocks is not verified.
+  const window = { gte: oldest.createdAt };
   const counts = await prisma.$transaction(
     tx => purgeWithin(tx, channelId, who, window),
     mainPoolTransactionOptions()
   );
-  if (counts.memoriesForgotten > 0) {
-    // Catches its own errors.
-    await propagateDeletionToFacts(prisma);
-  }
   if (Object.values(counts).some(count => count > 0)) {
     logger.info({ ...counts }, 'Purged memories of turns without a trigger message');
   }
