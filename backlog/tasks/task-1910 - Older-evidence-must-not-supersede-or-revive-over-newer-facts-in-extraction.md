@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - Tzurot
 created_date: '2026-12-23T16:58:17Z'
-updated_date: '2026-12-23T17:03:44Z'
+updated_date: '2026-12-23T17:05:39Z'
 labels:
   - area:ai-worker
   - size:M
@@ -40,4 +40,6 @@ More for the spec:
 - Cover writeFactWithSupersessions, both ON CONFLICT branches and the forceReextract path. The PR needs a Mode contract table.
 - Earlier rulings to amend in the same PR: the revival docstring in FactStore.ts and the supersede-on-write row in docs/proposals/backlog/memory-architecture.md.
 - Repairing the 144 wrong retirements is separate and changes prod data: count again after the guard ships, then ask Lila.
+
+DECISION (Lila, 2026-12-23, question tool): "Keep it as history (Recommended)". When an older chat gives a fact that disagrees with a newer one, the newer stays current, and the older is saved already marked as replaced by the newer. The character does not state it as current, and the old chat can be flagged as out of date when it comes up.
 <!-- SECTION:NOTES:END -->

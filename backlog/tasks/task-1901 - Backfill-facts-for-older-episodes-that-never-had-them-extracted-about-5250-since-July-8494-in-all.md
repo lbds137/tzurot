@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-23T10:46:11Z'
-updated_date: '2026-12-23T17:03:41Z'
+updated_date: '2026-12-23T17:05:37Z'
 labels:
   - area:ai-worker
   - size:M
@@ -54,4 +54,8 @@ Corrections 2026-12-23, same day:
 - The 2,875 is weaker for July and August: usage rows had no character then, so about 1,330 of those episodes were matched by owner alone. The control shows that calls are found when they happened, not that every match is right, so read "a few percent" as covering September onward only.
 - That the July dev backfill already tried the 3,301 older episodes is an inference from totals, not a per-episode check.
 - Forgotten facts: 6 in prod, all 6 in 2 of the pairs a backfill would touch. Extraction sees forgotten facts neither in its context list nor in the similarity search, so it could write one again in new words. TASK-1910 covers this too.
+
+Checked 2026-12-23 (docs/local/task-1901-older.ts): the July dev backfill did try the older episodes. All 3,301 exist in dev, and for 48 of the 49 owners dev made at least as many extraction calls as there were windows (6,805 calls, 5,651 windows). One owner fell short (150 calls, 191 windows; 67 uncovered episodes). This compares totals per owner, since July usage rows name no character.
+
+DECISION (Lila, 2026-12-23, question tool): "Yes, and the older ones too". The prod backfill may run once TASK-1910 is live in prod: a small batch first, check the counts, then the rest, all 8,499 episodes, about 25M tokens. No --since flag is needed.
 <!-- SECTION:NOTES:END -->
