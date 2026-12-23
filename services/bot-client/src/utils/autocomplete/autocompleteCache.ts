@@ -1,7 +1,7 @@
 /**
  * Autocomplete Data Cache
  *
- * Caches personality, persona, and shapes lists to avoid HTTP requests on
+ * Caches personality and persona lists to avoid HTTP requests on
  * every keystroke. Discord autocomplete fires on each character typed, so
  * without caching we'd flood the gateway API and potentially saturate HTTP
  * connections.
@@ -17,7 +17,7 @@
  *     `freshCache`. Used ONLY when a subsequent fetch fails with a
  *     transient error (5xx / network / timeout). Protects users from
  *     seeing empty autocompletes during backend instability — they'd
- *     reasonably conclude "I have no personalities/personas/shapes" from
+ *     reasonably conclude "I have no personalities/personas" from
  *     an empty list, which is a silent lie.
  *
  * Permanent errors (4xx) intentionally skip the stale fallback: a 403 or
@@ -59,14 +59,6 @@ export interface PersonaSummary {
 }
 
 /**
- * Shapes summary type for autocomplete (matches gateway response)
- */
-export interface ShapesSummary {
-  name: string;
-  username: string;
-}
-
-/**
  * Cached data structure for a user's autocomplete options
  *
  * Uses undefined to indicate "not yet fetched" vs empty array for "fetched but empty".
@@ -76,7 +68,6 @@ export interface ShapesSummary {
 interface UserAutocompleteData {
   personalities: PersonalitySummary[] | undefined;
   personas: PersonaSummary[] | undefined;
-  shapes: ShapesSummary[] | undefined;
 }
 
 const CACHE_TTL_MS = 60 * 1000;
@@ -130,14 +121,14 @@ function updateStale(userId: string, data: UserAutocompleteData): void {
 
 /**
  * Merge a successfully-fetched field into both caches, preserving the other
- * two fields' existing values from whichever cache has them (fresh wins over
+ * field's existing value from whichever cache has it (fresh wins over
  * stale for reads).
  *
- * Tradeoff worth understanding: when the other fields are ONLY in the stale
- * tier (their fresh entry has expired), this carries them up into the new
- * fresh entry, effectively resetting their TTL for another 60s. That's
+ * Tradeoff worth understanding: when the other field is ONLY in the stale
+ * tier (its fresh entry has expired), this carries it up into the new
+ * fresh entry, effectively resetting its TTL for another 60s. That's
  * intentional — autocomplete data is low-stakes and keeping a user's full
- * personality/persona/shapes bundle cohesive in one cache tier avoids
+ * personality/persona bundle cohesive in one cache tier avoids
  * cache misses on the next keystroke for an unrelated field. If autocomplete
  * data ever becomes higher-stakes (e.g., billing-sensitive), this merge
  * would need a per-field TTL or a last-modified timestamp instead.
@@ -152,7 +143,6 @@ function commitFetchedField<K extends keyof UserAutocompleteData>(
   const carryOver = {
     personalities: existingFresh?.personalities ?? existingStale?.personalities,
     personas: existingFresh?.personas ?? existingStale?.personas,
-    shapes: existingFresh?.shapes ?? existingStale?.shapes,
   };
   const next: UserAutocompleteData = { ...carryOver, [field]: value };
   freshCache.set(userId, next);
@@ -290,55 +280,6 @@ export async function getCachedPersonas(
   } catch (error) {
     logger.error({ err: error, userId }, 'Error fetching personas');
     return fallbackToStale(userId, 'personas', UNKNOWN_FETCH_ERROR, 0);
-  }
-}
-
-/**
- * Get cached shapes for a user. Cache miss triggers a gateway fetch.
- *
- * `listShapes` carries an explicit `EXTERNAL_PROVIDER` (40s) pin so the client
- * outwaits the handler's call to the external shapes.inc catalog — a budget
- * sized for the deferred browse/import path, not for autocomplete. Discord
- * bounds the autocomplete side at 3s client-side regardless, so on a slow
- * catalog a cache-miss fetch can still be open long after the interaction has
- * expired — wasteful, not incorrect (the cache absorbs the retry).
- */
-export async function getCachedShapes(userClient: UserClient): Promise<ApiCheck<ShapesSummary[]>> {
-  const userId = userClient.actor;
-  const cached = freshCache.get(userId);
-  if (cached?.shapes !== undefined) {
-    logger.debug({ userId }, 'Shapes cache hit');
-    return { kind: 'ok', value: cached.shapes };
-  }
-
-  logger.debug({ userId }, 'Shapes cache miss, fetching');
-  const startedAt = Date.now();
-
-  try {
-    const result = await userClient.listShapes();
-
-    if (result.ok) {
-      commitFetchedField(userId, 'shapes', result.data.shapes);
-      logMissDuration(userId, 'shapes', startedAt, result.data.shapes.length);
-      return { kind: 'ok', value: result.data.shapes };
-    }
-
-    logger.warn(
-      {
-        userId,
-        error: result.error,
-        httpStatus: result.status,
-        durationMs: Date.now() - startedAt,
-      },
-      'Failed to fetch shapes'
-    );
-    if (isTransientHttpStatus(result.status)) {
-      return fallbackToStale(userId, 'shapes', result.error, result.status);
-    }
-    return { kind: 'error', error: result.error };
-  } catch (error) {
-    logger.error({ err: error, userId }, 'Error fetching shapes');
-    return fallbackToStale(userId, 'shapes', UNKNOWN_FETCH_ERROR, 0);
   }
 }
 

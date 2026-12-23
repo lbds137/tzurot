@@ -128,7 +128,6 @@ const SLASH_SECTION = [
   '- **`/notifications`** — Release-notes DM preferences',
   '- **`/feedback`** — Send feedback to the developer',
   '- **`/inspect`** + **`/help`** — Diagnostic log browser, also reachable via the **Inspect Message** and **View Reasoning** message context menus',
-  '- **`/shapes`** — Legacy Shapes.inc character migration',
   '- **`/admin`** + **`/deny`** — Owner-only monitoring',
   '',
   '### 📋 Planned',
@@ -152,7 +151,6 @@ const COMMAND_MODULES = [
   'preset',
   'random',
   'settings',
-  'shapes',
   'voice',
 ];
 

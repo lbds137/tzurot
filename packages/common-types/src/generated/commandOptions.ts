@@ -622,25 +622,6 @@ export const settingsApikeyRoutingOptions = defineTypedOptions({
 });
 
 // =============================================================================
-// SHAPES COMMAND
-// =============================================================================
-
-/**
- * /shapes import <slug, import-type>
- */
-export const shapesImportOptions = defineTypedOptions({
-  slug: { type: 'string', required: true },
-  'import-type': { type: 'string', required: false },
-});
-
-/**
- * /shapes export <slug>
- */
-export const shapesExportOptions = defineTypedOptions({
-  slug: { type: 'string', required: true },
-});
-
-// =============================================================================
 // VOICE COMMAND
 // =============================================================================
 

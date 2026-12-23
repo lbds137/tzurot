@@ -16,8 +16,8 @@
  * `interactionRouting.ts` ahead of the `isCharacterAliasInteraction`
  * catch-all). Remove-confirm state (scope/slug/alias) rides the confirmation
  * embed's footer (newline-delimited, alias LAST so its text is verbatim) —
- * alias text can approach 100 chars, which no customId budget survives;
- * the shapes import-confirm footer is the in-repo precedent.
+ * alias text can approach 100 chars, which no customId budget survives,
+ * so the footer carries it instead.
  */
 
 import {

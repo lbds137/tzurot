@@ -27,7 +27,7 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
 
 const OWN_APPLICATION_ID = '1111111111111111111';
 const FOREIGN_APPLICATION_ID = '2222222222222222222';
-const RAW_CUSTOM_ID = 'shapes::import-confirm::full';
+const RAW_CUSTOM_ID = 'character::close::test-slug';
 
 interface FamilyFixture {
   family: string;
@@ -177,7 +177,7 @@ describe('isForeignInteraction', () => {
       expect(message).toBe('Ignoring interaction addressed to another application');
       expect(fields.foreignApplicationId).toBe(FOREIGN_APPLICATION_ID);
       expect(fields.interactionType).toBe(fx.interactionType);
-      expect(fields.customIdPrefix).toBe('shapes');
+      expect(fields.customIdPrefix).toBe('character');
       for (const value of Object.values(fields)) {
         expect(value).not.toBe(RAW_CUSTOM_ID);
       }
