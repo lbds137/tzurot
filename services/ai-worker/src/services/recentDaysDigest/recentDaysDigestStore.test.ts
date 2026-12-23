@@ -60,6 +60,7 @@ describe('storeDigestSuccess', () => {
       windowStart: new Date(),
       sourceRowCount: 2,
       sourceRowIds: ['r1', 'r2'],
+      sourceRowEditedAts: [null, null],
       sourceEpoch: null,
     });
     expect(affected).toBe(0);

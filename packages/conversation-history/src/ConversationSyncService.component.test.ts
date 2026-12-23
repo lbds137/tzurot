@@ -88,6 +88,7 @@ describe('ConversationSyncService Integration Test', () => {
     // sync_tombstone trigger, so clear the ledger afterwards to stay isolated.
     await prisma.$executeRawUnsafe(`DELETE FROM conversation_history`);
     await prisma.$executeRawUnsafe(`DELETE FROM sync_tombstones`);
+    await prisma.$executeRawUnsafe(`DELETE FROM persona_personality_digests`);
   });
 
   afterAll(async () => {
@@ -631,6 +632,82 @@ describe('ConversationSyncService Integration Test', () => {
       );
 
       expect(result).toHaveLength(0);
+    });
+  });
+
+  describe('runSync edits and the recaps built from the edited rows', () => {
+    const postedAt = seededTimestamp(0);
+    const FIRST_ID = '1200000000000000001';
+    const SECOND_ID = '1200000000000000002';
+
+    /** One stored row plus a finished recap that used it. */
+    async function seedRowWithRecap(content: string, discordIds: string[]): Promise<string> {
+      await historyService.addMessage({
+        channelId: testChannelId,
+        personalityId: testPersonalityId,
+        personaId: testPersonaId,
+        role: MessageRole.Assistant,
+        content,
+        guildId: testGuildId,
+        discordMessageId: discordIds,
+        timestamp: postedAt,
+      });
+      const [row] = await fetchHistory(prisma, { channelId: testChannelId, cap: 10 });
+      await prisma.personaPersonalityDigest.create({
+        data: {
+          id: '00000000-0000-0000-0000-00000000d001',
+          personaId: testPersonaId,
+          personalityId: testPersonalityId,
+          digestText: 'recap',
+          digestStatus: 'done',
+          sourceRowIds: [row.id],
+        },
+      });
+      return row.id;
+    }
+
+    const sync = (contents: [string, string][]) =>
+      syncService.runSync(
+        testChannelId,
+        testPersonalityId,
+        contents.map(([id, content]) => ({ id, content, createdAt: postedAt }))
+      );
+
+    const recapText = async (): Promise<string | null> => {
+      const [recap] = await prisma.personaPersonalityDigest.findMany({ take: 1 });
+      return recap.digestText;
+    };
+
+    it('clears the recap that used a row the sync found edited', async () => {
+      await seedRowWithRecap('old wording', [FIRST_ID]);
+
+      const result = await sync([[FIRST_ID, 'new wording']]);
+
+      expect(result.updated).toBe(1);
+      expect(await recapText()).toBeNull();
+    });
+
+    it('leaves the recap alone when the sync finds no difference', async () => {
+      await seedRowWithRecap('old wording', [FIRST_ID]);
+
+      const result = await sync([[FIRST_ID, 'old wording']]);
+
+      expect(result.updated).toBe(0);
+      expect(await recapText()).toBe('recap');
+    });
+
+    it('updates a row that differs only in whitespace and leaves its recap alone', async () => {
+      const rowId = await seedRowWithRecap('part one\npart two', [FIRST_ID, SECOND_ID]);
+
+      const result = await sync([
+        [FIRST_ID, 'part one'],
+        [SECOND_ID, 'part two'],
+      ]);
+
+      expect(result.updated).toBe(1);
+      const stored = await prisma.conversationHistory.findUniqueOrThrow({ where: { id: rowId } });
+      expect(stored.content).not.toBe('part one\npart two');
+      expect(await recapText()).toBe('recap');
     });
   });
 

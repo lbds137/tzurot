@@ -95,8 +95,30 @@ describe('materializePendingRows', () => {
   });
 });
 
+const sourceRowId = (index: number): string => `4f9b0f66-2222-4000-8000-0000000001${index}0`;
+
+/** Insert one live history row per entry, returning the parallel store inputs. */
+async function seedSourceRows(
+  editedAts: (Date | null)[]
+): Promise<{ sourceRowIds: string[]; sourceRowEditedAts: (Date | null)[] }> {
+  const sourceRowIds = editedAts.map((_, index) => sourceRowId(index));
+  await prisma.conversationHistory.createMany({
+    data: editedAts.map((editedAt, index) => ({
+      id: sourceRowIds[index],
+      channelId: '300000000000000002',
+      personalityId: PERSONALITY_ID,
+      personaId: PERSONA_ID,
+      role: 'user',
+      content: `source ${index}`,
+      editedAt,
+    })),
+  });
+  return { sourceRowIds, sourceRowEditedAts: editedAts };
+}
+
 describe('storeDigestSuccess', () => {
   it('is a no-op when seenRequestedAt is stale (a purge landed between select and write)', async () => {
+    const source = await seedSourceRows([null, null, null]);
     const ids = await materializePendingRows(prisma, [
       { personaId: PERSONA_ID, personalityId: PERSONALITY_ID, digestId: null },
     ]);
@@ -115,7 +137,7 @@ describe('storeDigestSuccess', () => {
       sourceWatermark: new Date(),
       windowStart: new Date(),
       sourceRowCount: 3,
-      sourceRowIds: ['r1', 'r2', 'r3'],
+      ...source,
       sourceEpoch: null,
     });
 
@@ -126,6 +148,7 @@ describe('storeDigestSuccess', () => {
   });
 
   it('is a no-op against a deleted id', async () => {
+    const source = await seedSourceRows([null]);
     const affected = await storeDigestSuccess(prisma, {
       id: '4f9b0f66-2222-4000-8000-0000000000ff',
       seenRequestedAt: null,
@@ -135,13 +158,14 @@ describe('storeDigestSuccess', () => {
       sourceWatermark: new Date(),
       windowStart: new Date(),
       sourceRowCount: 1,
-      sourceRowIds: ['r1'],
+      ...source,
       sourceEpoch: null,
     });
     expect(affected).toBe(0);
   });
 
   it('writes the digest and clears failure state on a matching guard', async () => {
+    const source = await seedSourceRows([null]);
     const ids = await materializePendingRows(prisma, [
       { personaId: PERSONA_ID, personalityId: PERSONALITY_ID, digestId: null },
     ]);
@@ -157,7 +181,7 @@ describe('storeDigestSuccess', () => {
       sourceWatermark: watermark,
       windowStart: watermark,
       sourceRowCount: 1,
-      sourceRowIds: ['r1'],
+      ...source,
       sourceEpoch: null,
     });
 
@@ -166,6 +190,76 @@ describe('storeDigestSuccess', () => {
     expect(row?.digest_status).toBe('done');
     expect(row?.digest_text).toBe('Jules and Nova talked.');
     expect(row?.digest_attempts).toBe(0);
+  });
+
+  describe('source rows changed since they were read', () => {
+    const EDITED = new Date('2026-09-09T10:00:00.123Z');
+
+    async function store(source: {
+      sourceRowIds: string[];
+      sourceRowEditedAts: (Date | null)[];
+    }): Promise<{ affected: number; text: string | null | undefined }> {
+      const ids = await materializePendingRows(prisma, [
+        { personaId: PERSONA_ID, personalityId: PERSONALITY_ID, digestId: null },
+      ]);
+      const id = ids.get(`${PERSONA_ID}:${PERSONALITY_ID}`)!;
+      const affected = await storeDigestSuccess(prisma, {
+        id,
+        seenRequestedAt: null,
+        text: 'a digest',
+        model: 'z-ai/glm-5.2',
+        promptVersion: 1,
+        sourceWatermark: new Date(),
+        windowStart: new Date(),
+        sourceRowCount: source.sourceRowIds.length,
+        ...source,
+        sourceEpoch: null,
+      });
+      return { affected, text: (await readRow(id))?.digest_text };
+    }
+
+    it('stored when nothing changed, for rows with a null and with a set edited_at', async () => {
+      const source = await seedSourceRows([null, EDITED, null]);
+
+      await expect(store(source)).resolves.toEqual({ affected: 1, text: 'a digest' });
+    });
+
+    it('refused when one of several rows was edited since', async () => {
+      const source = await seedSourceRows([null, EDITED, null]);
+      await prisma.conversationHistory.update({
+        where: { id: source.sourceRowIds[1] },
+        data: { content: 'changed', editedAt: new Date('2026-09-09T10:00:00.124Z') },
+      });
+
+      await expect(store(source)).resolves.toEqual({ affected: 0, text: null });
+    });
+
+    it('refused when a never-edited row has been edited since', async () => {
+      const source = await seedSourceRows([null, null]);
+      await prisma.conversationHistory.update({
+        where: { id: source.sourceRowIds[0] },
+        data: { content: 'changed', editedAt: EDITED },
+      });
+
+      await expect(store(source)).resolves.toEqual({ affected: 0, text: null });
+    });
+
+    it('refused when one of several rows was soft-deleted since', async () => {
+      const source = await seedSourceRows([null, EDITED, null]);
+      await prisma.conversationHistory.update({
+        where: { id: source.sourceRowIds[2] },
+        data: { deletedAt: new Date() },
+      });
+
+      await expect(store(source)).resolves.toEqual({ affected: 0, text: null });
+    });
+
+    it('refused when one of several rows was hard-deleted since', async () => {
+      const source = await seedSourceRows([null, EDITED, null]);
+      await prisma.conversationHistory.delete({ where: { id: source.sourceRowIds[0] } });
+
+      await expect(store(source)).resolves.toEqual({ affected: 0, text: null });
+    });
   });
 });
 
@@ -301,6 +395,7 @@ describe('readRenderableDigest', () => {
     const id = ids.get(`${PERSONA_ID}:${PERSONALITY_ID}`)!;
     const watermark = new Date('2026-09-10T00:00:00.000Z');
     const sourceEpoch = new Date('2026-09-01T00:00:00.000Z');
+    const source = await seedSourceRows([null]);
     await storeDigestSuccess(prisma, {
       id,
       seenRequestedAt: null,
@@ -310,7 +405,7 @@ describe('readRenderableDigest', () => {
       sourceWatermark: watermark,
       windowStart: watermark,
       sourceRowCount: 1,
-      sourceRowIds: ['r1'],
+      ...source,
       sourceEpoch,
     });
 

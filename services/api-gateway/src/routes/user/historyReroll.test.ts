@@ -10,15 +10,23 @@ import type { Response } from 'express';
 import type { AuthenticatedRequest } from '../../types.js';
 import type { RouteDeps } from '../routeDeps.js';
 
-const { mockIsBotOwner, mockPlan, mockPropagate, mockFindTrigger, mockMerge, mockWarn } =
-  vi.hoisted(() => ({
-    mockWarn: vi.fn(),
-    mockMerge: vi.fn(),
-    mockIsBotOwner: vi.fn(() => false),
-    mockPlan: vi.fn(),
-    mockPropagate: vi.fn(),
-    mockFindTrigger: vi.fn(),
-  }));
+const {
+  mockIsBotOwner,
+  mockPlan,
+  mockPropagate,
+  mockFindTrigger,
+  mockMerge,
+  mockWarn,
+  mockClearDigests,
+} = vi.hoisted(() => ({
+  mockWarn: vi.fn(),
+  mockMerge: vi.fn(),
+  mockIsBotOwner: vi.fn(() => false),
+  mockPlan: vi.fn(),
+  mockPropagate: vi.fn(),
+  mockFindTrigger: vi.fn(),
+  mockClearDigests: vi.fn(),
+}));
 
 vi.mock('@tzurot/common-types/utils/ownerMiddleware', async () => {
   const actual = await vi.importActual<typeof import('@tzurot/common-types/utils/ownerMiddleware')>(
@@ -39,6 +47,7 @@ vi.mock('@tzurot/conversation-history', () => ({
   findImmediateTriggerRow: mockFindTrigger,
   propagateDeletionToFacts: mockPropagate,
   mergeMessageMetadata: mockMerge,
+  clearDigestsUsingRows: mockClearDigests,
 }));
 vi.mock('./rerollMemoryPlan.js', () => ({ planRerollMemoryRemoval: mockPlan }));
 
@@ -695,6 +704,45 @@ describe('reroll routes', () => {
       await run(handleRerollAssistantMessage, commitBody);
 
       expect(mockPropagate).not.toHaveBeenCalled();
+    });
+
+    it('clears the digests that used the old row, even with no memory removed', async () => {
+      mockPlan.mockResolvedValue({ kind: 'none' });
+      memoryUpdateMany.mockResolvedValue({ count: 0 });
+
+      const { json } = await run(handleRerollAssistantMessage, commitBody);
+
+      expect(json).toHaveBeenCalledWith({ id: expect.any(String), removedMemories: 0 });
+      expect(mockClearDigests).toHaveBeenCalledWith(prisma, {
+        personalityId: 'personality-1',
+        rowIds: ['row-1'],
+      });
+    });
+
+    it('clears no digest when the commit is refused', async () => {
+      historyUpdate.mockResolvedValueOnce({ count: 0 });
+
+      await run(handleRerollAssistantMessage, commitBody);
+
+      expect(mockClearDigests).not.toHaveBeenCalled();
+    });
+
+    it('clears the digests for the old row on a retry of a landed commit', async () => {
+      // The old row is gone; only the attempt's new row is live.
+      findFirst.mockImplementation(async (args: { where: { id?: unknown } }) => {
+        if (args.where.id === undefined) {
+          return ROW;
+        }
+        return args.where.id === 'row-1' ? null : { id: 'landed', personalityId: 'personality-1' };
+      });
+
+      await run(handleRerollAssistantMessage, commitBody);
+
+      expect(historyCreate).not.toHaveBeenCalled();
+      expect(mockClearDigests).toHaveBeenCalledWith(prisma, {
+        personalityId: 'personality-1',
+        rowIds: ['row-1'],
+      });
     });
   });
 

@@ -59,6 +59,7 @@ const ROW = {
 describe('history edit handlers', () => {
   const findFirst = vi.fn();
   const updateMany = vi.fn();
+  const digestUpdateMany = vi.fn();
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -70,7 +71,10 @@ describe('history edit handlers', () => {
 
   function deps(): RouteDeps {
     return {
-      prisma: { conversationHistory: { findFirst, updateMany } },
+      prisma: {
+        conversationHistory: { findFirst, updateMany },
+        personaPersonalityDigest: { updateMany: digestUpdateMany },
+      },
     } as unknown as RouteDeps;
   }
 
@@ -261,6 +265,32 @@ describe('history edit handlers', () => {
       expect(updateMany).not.toHaveBeenCalled();
       expect(mockPlan).not.toHaveBeenCalled();
       expect(mockApply).not.toHaveBeenCalled();
+    });
+
+    it('clears the digests that used the edited row, after the history write', async () => {
+      findFirst.mockResolvedValue(ROW);
+      const { req, res } = reqRes(CALLER, validBody);
+
+      await handleEditAssistantMessage(deps())(req, res, () => undefined);
+
+      expect(digestUpdateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { personalityId: 'personality-1', sourceRowIds: { hasSome: ['row-1'] } },
+        })
+      );
+      expect(updateMany.mock.invocationCallOrder[0]).toBeLessThan(
+        digestUpdateMany.mock.invocationCallOrder[0]
+      );
+    });
+
+    it('clears no digest when the history write matched no row', async () => {
+      findFirst.mockResolvedValue(ROW);
+      updateMany.mockResolvedValue({ count: 0 });
+      const { req, res } = reqRes(CALLER, validBody);
+
+      await handleEditAssistantMessage(deps())(req, res, () => undefined);
+
+      expect(digestUpdateMany).not.toHaveBeenCalled();
     });
 
     it('409s ROW_CHANGED when a concurrent soft-delete leaves updateMany count 0', async () => {

@@ -35,7 +35,11 @@ import { type IncognitoKind } from '@tzurot/common-types/types/schemas/message';
 import { generateRerolledConversationHistoryUuid } from '@tzurot/common-types/utils/deterministicUuid';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { resolveStoredTurnMode } from '@tzurot/common-types/utils/storedTurnMode';
-import { findImmediateTriggerRow, propagateDeletionToFacts } from '@tzurot/conversation-history';
+import {
+  clearDigestsUsingRows,
+  findImmediateTriggerRow,
+  propagateDeletionToFacts,
+} from '@tzurot/conversation-history';
 import type { AuthenticatedRequest } from '../../types.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { sendError, sendContractSuccess } from '../../utils/responseHelpers.js';
@@ -267,6 +271,46 @@ async function planCommit(
   return { plan, attemptMemoryIds, attemptPendingIds, vouched: recorded !== null };
 }
 
+/**
+ * For a retry of a commit that already landed: the first try may have stopped
+ * between its commit and clearing the digests that used the old row. The
+ * personality is read from the landed row.
+ */
+async function clearDigestsForLandedRetry(
+  prisma: RouteDeps['prisma'],
+  landedId: string,
+  oldRowId: string
+): Promise<void> {
+  const landed = await prisma.conversationHistory.findFirst({
+    where: { id: landedId },
+    select: { personalityId: true },
+  });
+  if (landed !== null) {
+    await clearDigestsUsingRows(prisma, {
+      personalityId: landed.personalityId,
+      rowIds: [oldRowId],
+    });
+  }
+}
+
+/**
+ * What follows a committed reroll for the data built from the old row. That row
+ * is retired, so its recaps are cleared whether or not a memory went with it.
+ */
+async function settleWhatUsedOldRow(
+  prisma: RouteDeps['prisma'],
+  oldRow: { id: string; personalityId: string },
+  removedMemories: number
+): Promise<void> {
+  await clearDigestsUsingRows(prisma, {
+    personalityId: oldRow.personalityId,
+    rowIds: [oldRow.id],
+  });
+  if (removedMemories > 0) {
+    await propagateDeletionToFacts(prisma);
+  }
+}
+
 /** Run the commit transaction; a rollback that maps to a 409 answers it and returns null. */
 async function commitOrConflict(res: Response, args: CommitArgs): Promise<number | null> {
   try {
@@ -322,6 +366,7 @@ export const handleRerollAssistantMessage = (deps: RouteDeps): RequestHandler =>
         resolved.ownerScope
       );
       if (landedId !== null) {
+        await clearDigestsForLandedRetry(prisma, landedId, body.rowId);
         sendContractSuccess(res, RerollAssistantMessageResponseSchema, {
           id: landedId,
           removedMemories: 0,
@@ -370,9 +415,7 @@ export const handleRerollAssistantMessage = (deps: RouteDeps): RequestHandler =>
     if (removedMemories === null) {
       return;
     }
-    if (removedMemories > 0) {
-      await propagateDeletionToFacts(prisma);
-    }
+    await settleWhatUsedOldRow(prisma, row, removedMemories);
     logger.info(
       {
         oldRowId: row.id,
