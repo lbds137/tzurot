@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import {
   CHUNK_PREFIX_LENGTH,
+  chunkPrefix,
   findUntriggeredMemoryCandidates,
   UNTRIGGERED_CANDIDATES,
 } from './untriggeredMemoryCandidates.js';
@@ -90,6 +91,13 @@ describe('findUntriggeredMemoryCandidates', () => {
     expect(pendingFindMany.mock.calls[0][0].where.text).toEqual({ contains: escaped });
   });
 
+  it('searches for a start that holds no half of a surrogate pair', async () => {
+    const head = 'a'.repeat(CHUNK_PREFIX_LENGTH - 1);
+    await findUntriggeredMemoryCandidates(prisma, { ...ROW, content: `${head}😀 tail` }, PREFILTER);
+
+    expect(memoryFindMany.mock.calls[0][0].where.OR[1].content).toEqual({ contains: head });
+  });
+
   it('reads the pending rows before the memories', async () => {
     await findUntriggeredMemoryCandidates(prisma, ROW, PREFILTER);
 
@@ -106,5 +114,15 @@ describe('findUntriggeredMemoryCandidates', () => {
 
     expect(memoryFindMany.mock.calls[0][0].where.id).toEqual({ notIn: ['m-x'] });
     expect(pendingFindMany.mock.calls[0][0].where.id).toEqual({ notIn: ['p-x'] });
+  });
+});
+
+describe('chunkPrefix', () => {
+  it('drops a surrogate pair that straddles the cut', () => {
+    expect(chunkPrefix(`${'a'.repeat(79)}😀 tail`)).toBe('a'.repeat(79));
+  });
+
+  it('keeps a surrogate pair that ends at the cut', () => {
+    expect(chunkPrefix(`${'a'.repeat(78)}😀 tail`)).toBe(`${'a'.repeat(78)}😀`);
   });
 });

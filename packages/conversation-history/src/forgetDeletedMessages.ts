@@ -12,6 +12,7 @@ import { type Prisma, type PrismaClient } from '@tzurot/common-types/services/pr
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { planDeletedReplyMemories, type DeletedReplyMemoryPlan } from './deletedReplyMemories.js';
 import { markDigestsPending } from './digestPending.js';
+import { lockHistoryRows } from './lockHistoryRows.js';
 import { propagateDeletionToFacts, warnLockedRetained } from './memoryDeletionPropagation.js';
 import { keepPinnedGroups, pinnedChunkGroups } from './pinnedChunkGroups.js';
 
@@ -54,10 +55,13 @@ async function planDeletion(
   const straddling = new Set(straddlingIds);
   const judged = assistant.filter(row => !overflow.has(row.id));
 
+  // Overflow and straddling replies are left out so they count as live twins.
+  const judgedForMemory = judged.filter(row => !straddling.has(row.id));
+  const alsoForgottenIds = judgedForMemory.map(row => row.id);
   // Sequential on purpose: the sync request runs before a reply is generated.
   const replies: PlannedReply[] = [];
-  for (const row of judged.filter(r => !straddling.has(r.id))) {
-    replies.push({ row, memory: await planDeletedReplyMemories(prisma, row) });
+  for (const row of judgedForMemory) {
+    replies.push({ row, memory: await planDeletedReplyMemories(prisma, row, alsoForgottenIds) });
   }
   return {
     rows: found.filter(row => !overflow.has(row.id)),
@@ -107,17 +111,29 @@ function carriedSiblingIds(
   first: DeletedReplyMemoryPlan,
   replanned: DeletedReplyMemoryPlan
 ): Pick<DeletedReplyMemoryPlan, 'siblingIds'> {
-  const siblingIds = [...new Set([...(first.siblingIds ?? []), ...(replanned.siblingIds ?? [])])];
-  return siblingIds.length > 0 ? { siblingIds } : {};
+  return { siblingIds: [...(first.siblingIds ?? []), ...(replanned.siblingIds ?? [])] };
 }
 
-/** How many planned ids were found only for the other messages a reply answered. */
+/**
+ * How many distinct planned ids were found only for the other messages a reply
+ * answered. One reply's own memory can be another's sibling in the same pass, so
+ * an id that is primary for any reply is not counted.
+ */
 function countSiblings(replies: DeletedReplyMemoryPlan[]): number {
-  return replies.reduce((total, reply) => {
-    const siblings = new Set(reply.siblingIds);
-    const planned = [...reply.memoryIds, ...reply.chunkGroupIds, ...reply.pendingIds];
-    return total + planned.filter(id => siblings.has(id)).length;
-  }, 0);
+  const primary = new Set<string>();
+  const sibling = new Set<string>();
+  for (const reply of replies) {
+    const found = new Set(reply.siblingIds);
+    for (const id of [...reply.memoryIds, ...reply.chunkGroupIds, ...reply.pendingIds]) {
+      (found.has(id) ? sibling : primary).add(id);
+    }
+  }
+  return [...sibling].filter(id => !primary.has(id)).length;
+}
+
+/** The ids without repeats: replies in one pass can plan the same row. */
+function distinct(ids: string[]): string[] {
+  return [...new Set(ids)];
 }
 
 /**
@@ -133,13 +149,14 @@ async function deletePendingsAndReplan(
   if (pendingIds.length > 0) {
     await tx.pendingMemory.deleteMany({ where: { id: { in: pendingIds } } });
   }
+  const alsoForgottenIds = replies.map(({ row }) => row.id);
   const final: DeletedReplyMemoryPlan[] = [];
   for (const { row, memory } of replies) {
     if (memory.pendingIds.length === 0) {
       final.push(memory);
       continue;
     }
-    const replanned = await planDeletedReplyMemories(tx, row);
+    const replanned = await planDeletedReplyMemories(tx, row, alsoForgottenIds);
     final.push({
       ...replanned,
       pendingIds: memory.pendingIds,
@@ -195,13 +212,21 @@ interface CommittedDeletion {
   replies: DeletedReplyMemoryPlan[];
 }
 
-/** The one transaction: pending rows, then memories, then the history rows. An error undoes all. */
+/**
+ * The one transaction: it locks the history rows first, as the reroll commit
+ * does, and in id order; then pending rows, then memories, then the history rows.
+ * An error undoes all.
+ */
 async function commitDeletion(
   prisma: PrismaClient,
   plan: DeletionPlan,
   discordIds: string[]
 ): Promise<CommittedDeletion> {
   return prisma.$transaction(async tx => {
+    await lockHistoryRows(
+      tx,
+      plan.rows.map(row => row.id)
+    );
     const replies = await deletePendingsAndReplan(tx, plan.replies);
     const memoriesForgotten = await deleteMemories(tx, replies, discordIds);
     const { count } = await tx.conversationHistory.updateMany({
@@ -243,6 +268,7 @@ export async function forgetDeletedMessages(
   messageIds: string[],
   straddlingIds: string[] = []
 ): Promise<number> {
+  const startedAt = Date.now();
   const found = await prisma.conversationHistory.findMany({
     where: { id: { in: messageIds }, deletedAt: null },
     select: {
@@ -289,9 +315,10 @@ export async function forgetDeletedMessages(
       unobservedKept: plan.unobservedKept,
       memoriesForgotten,
       siblingsForgotten: countSiblings(replies),
-      memoryIds: replies.flatMap(r => r.memoryIds),
-      chunkGroupIds: replies.flatMap(r => r.chunkGroupIds),
-      pendingIds: replies.flatMap(r => r.pendingIds),
+      memoryIds: distinct(replies.flatMap(r => r.memoryIds)),
+      chunkGroupIds: distinct(replies.flatMap(r => r.chunkGroupIds)),
+      pendingIds: distinct(replies.flatMap(r => r.pendingIds)),
+      durationMs: Date.now() - startedAt,
     },
     `Soft deleted ${deleted} messages`
   );

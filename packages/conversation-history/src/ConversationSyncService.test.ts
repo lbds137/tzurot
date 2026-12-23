@@ -55,6 +55,7 @@ const createMockPrismaClient = () => {
     personaPersonalityDigest: {
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
+    $queryRaw: vi.fn().mockResolvedValue([]),
     // $transaction executes a callback with the mock client as the transaction,
     // or resolves an array of operations
     $transaction: vi.fn(async (work: ((tx: unknown) => Promise<unknown>) | Promise<unknown>[]) => {
@@ -745,7 +746,7 @@ describe('ConversationSyncService', () => {
       const result = await service.runSync('ch-1', 'p-1', [observed('d1', 'still here')]);
 
       expect(result).toEqual({ updated: 0, deleted: 1 });
-      expect(softDelete).toHaveBeenCalledWith(['db-2']);
+      expect(softDelete).toHaveBeenCalledWith(['db-2'], []);
     });
 
     it('passes rows with a chunk older than the snapshot as straddling', async () => {

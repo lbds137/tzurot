@@ -63,10 +63,19 @@ describe('planSiblingReplyMemories', () => {
   const plan = (content = ROW.content) =>
     planSiblingReplyMemories(prisma, { ...ROW, content }, ['t1']);
 
+  /** The history read serves the candidate search and the live-twin check. */
+  const serveHistory = (candidates: unknown[], twins: { content: string }[] = []) =>
+    historyFindMany.mockImplementation(async ({ where }: { where: { role: string } }) =>
+      where.role === 'user' ? candidates : twins
+    );
+
+  const twinReads = () =>
+    historyFindMany.mock.calls.filter(([args]) => args.where.role === 'assistant');
+
   beforeEach(() => {
     vi.clearAllMocks();
     findFirst.mockResolvedValue(null);
-    historyFindMany.mockResolvedValue([X, Y]);
+    serveHistory([X, Y]);
     memoryFindMany.mockResolvedValue([]);
     pendingFindMany.mockResolvedValue([]);
   });
@@ -81,7 +90,7 @@ describe('planSiblingReplyMemories', () => {
   });
 
   it('reads neither table without a candidate', async () => {
-    historyFindMany.mockResolvedValue([]);
+    serveHistory([]);
 
     expect(await plan()).toEqual([nothing(), nothing()]);
 
@@ -98,7 +107,7 @@ describe('planSiblingReplyMemories', () => {
   });
 
   it('reads each table once for all candidates, with no text prefilter', async () => {
-    historyFindMany.mockResolvedValue([X, Y, { ...Y, discordMessageId: ['y1', 'y2'] }]);
+    serveHistory([X, Y, { ...Y, discordMessageId: ['y1', 'y2'] }]);
 
     await plan();
 
@@ -173,7 +182,7 @@ describe('planSiblingReplyMemories', () => {
   });
 
   it('lists a row two candidates own once', async () => {
-    historyFindMany.mockResolvedValue([X, { ...X, discordMessageId: ['x3'] }]);
+    serveHistory([X, { ...X, discordMessageId: ['x3'] }]);
     memoryFindMany.mockResolvedValue([memory('both', { messageIds: ['x1', 'x3'] })]);
 
     expect((await plan())[0].ids).toEqual(['both']);
@@ -262,5 +271,76 @@ describe('planSiblingReplyMemories', () => {
 
     pendingFindMany.mockResolvedValue(rows(SIBLING_ROWS_TAKE - 1));
     expect((await plan())[1].ids).toHaveLength(SIBLING_ROWS_TAKE - 1);
+  });
+
+  it('looks for no live twin when nothing was found', async () => {
+    await plan();
+
+    expect(twinReads()).toHaveLength(0);
+  });
+
+  it('looks for a live twin when only a pin was found', async () => {
+    memoryFindMany.mockResolvedValue([memory('pin', { isLocked: true })]);
+
+    await plan();
+
+    expect(twinReads()).toHaveLength(1);
+  });
+
+  it('plans nothing in either table beside an exact twin', async () => {
+    serveHistory([X, Y], [{ content: ROW.content }]);
+    memoryFindMany.mockResolvedValue([memory('mx')]);
+    pendingFindMany.mockResolvedValue([pending('px')]);
+
+    expect(await plan()).toEqual([nothing({ ambiguous: true }), nothing({ ambiguous: true })]);
+  });
+
+  it('drops a group but keeps an unchunked row beside a start twin', async () => {
+    serveHistory([X, Y], [{ content: `${LONG} another tail` }]);
+    memoryFindMany.mockResolvedValue([memory('exact', { content: text(LONG) }), chunk('c1', LONG)]);
+
+    expect((await plan(LONG))[0]).toEqual(nothing({ ids: ['exact'], ambiguous: true }));
+  });
+
+  it('leaves the replies forgotten in the same pass out of the twin read', async () => {
+    memoryFindMany.mockResolvedValue([memory('mx')]);
+
+    await planSiblingReplyMemories(prisma, ROW, ['t1'], ['reply-2']);
+
+    expect(twinReads()[0][0].where.id).toEqual({ notIn: ['reply-1', 'reply-2'] });
+  });
+
+  describe('a full candidate page', () => {
+    const full = Array.from({ length: 50 }, () => X);
+
+    it('still takes what it matched, as ambiguous', async () => {
+      serveHistory(full);
+      memoryFindMany.mockResolvedValue([memory('mx')]);
+
+      expect(await plan()).toEqual([
+        nothing({ ids: ['mx'], ambiguous: true }),
+        nothing({ ambiguous: true }),
+      ]);
+    });
+
+    it('is ambiguous without a match', async () => {
+      serveHistory(full);
+
+      expect(await plan()).toEqual([nothing({ ambiguous: true }), nothing({ ambiguous: true })]);
+    });
+
+    it('is ambiguous without a candidate', async () => {
+      serveHistory(Array.from({ length: 50 }, () => ({ ...X, discordMessageId: [] })));
+
+      expect(await plan()).toEqual([nothing({ ambiguous: true }), nothing({ ambiguous: true })]);
+      expect(memoryFindMany).not.toHaveBeenCalled();
+    });
+
+    it('is not ambiguous one row short of it', async () => {
+      serveHistory(full.slice(1));
+      memoryFindMany.mockResolvedValue([memory('mx')]);
+
+      expect(await plan()).toEqual([nothing({ ids: ['mx'] }), nothing()]);
+    });
   });
 });

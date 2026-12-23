@@ -4,7 +4,7 @@
  * runs in `forgetDeletedMessages.component.test.ts`.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import { SYNC_LIMITS } from '@tzurot/common-types/constants/timing';
 
@@ -80,6 +80,7 @@ function makePrisma(rows: ReturnType<typeof row>[]) {
     },
     pendingMemory: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     personaPersonalityDigest: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    $queryRaw: vi.fn().mockResolvedValue([]),
     $transaction: vi.fn(),
   };
   // The same mocks serve as the transaction client.
@@ -95,6 +96,10 @@ describe('forgetDeletedMessages', () => {
     mocks.plan.mockReset().mockResolvedValue(reply());
     mocks.facts.mockReset();
     mocks.lockedWarn.mockReset();
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
   });
 
   it('runs no transaction when no live row is found', async () => {
@@ -245,6 +250,8 @@ describe('forgetDeletedMessages', () => {
   });
 
   it('logs each count and the forgotten ids', async () => {
+    // A frozen clock pins the duration.
+    vi.useFakeTimers();
     mocks.plan
       .mockResolvedValueOnce(
         reply({ memoryIds: ['m1'], chunkGroupIds: ['g1'], pendingIds: ['p1'] })
@@ -271,9 +278,105 @@ describe('forgetDeletedMessages', () => {
         memoryIds: ['m2'],
         chunkGroupIds: ['g2'],
         pendingIds: ['p1'],
+        durationMs: 0,
       },
       'Soft deleted 5 messages'
     );
+  });
+
+  it('logs how long the pass took', async () => {
+    vi.useFakeTimers();
+    mocks.plan.mockImplementation(async () => {
+      vi.advanceTimersByTime(250);
+      return reply();
+    });
+    const { client } = makePrisma([row('a')]);
+
+    await forgetDeletedMessages(client, ['a']);
+
+    expect(mocks.info.mock.calls[0][0]).toMatchObject({ durationMs: 250 });
+  });
+
+  it('locks every history row it deletes, before any write of the transaction', async () => {
+    mocks.plan.mockResolvedValue(reply({ memoryIds: ['m1'], pendingIds: ['p1'] }));
+    const { prisma, client } = makePrisma([row('u', 'user'), row('a')]);
+
+    await forgetDeletedMessages(client, ['u', 'a']);
+
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.$queryRaw.mock.calls[0][1]).toEqual(['u', 'a']);
+    const lock = prisma.$queryRaw.mock.invocationCallOrder[0];
+    expect(lock).toBeGreaterThan(prisma.$transaction.mock.invocationCallOrder[0]);
+    expect(lock).toBeLessThan(prisma.pendingMemory.deleteMany.mock.invocationCallOrder[0]);
+    expect(lock).toBeLessThan(prisma.memory.updateMany.mock.invocationCallOrder[0]);
+    expect(lock).toBeLessThan(prisma.conversationHistory.updateMany.mock.invocationCallOrder[0]);
+  });
+
+  it('plans and replans with the ids of every reply judged this pass', async () => {
+    mocks.plan.mockResolvedValue(reply({ pendingIds: ['p1'] }));
+    const { client } = makePrisma([row('u', 'user'), row('a'), row('b'), row('s')]);
+
+    await forgetDeletedMessages(client, ['u', 'a', 'b', 's'], ['s']);
+
+    // Two plans and two rereads; the straddling reply counts as live.
+    expect(mocks.plan.mock.calls.map(call => call[2])).toEqual(Array(4).fill(['a', 'b']));
+  });
+
+  it('leaves the overflow replies out of the ids forgotten this pass', async () => {
+    const rows = Array.from({ length: CAP + 1 }, (_, i) => row(`a${i}`));
+    const { client } = makePrisma(rows);
+
+    await forgetDeletedMessages(
+      client,
+      rows.map(r => r.id)
+    );
+
+    expect(mocks.plan.mock.calls[0][2]).toEqual(rows.slice(0, CAP).map(r => r.id));
+  });
+
+  it('lists a shared id once, and counts no primary one as a sibling’s', async () => {
+    const shared = { memoryIds: ['m1'], chunkGroupIds: ['g1'] };
+    mocks.plan
+      .mockResolvedValueOnce(reply(shared))
+      .mockResolvedValueOnce(reply({ ...shared, siblingIds: ['m1', 'g1'] }));
+    const { client } = makePrisma([row('a'), row('b')]);
+
+    await forgetDeletedMessages(client, ['a', 'b']);
+
+    expect(mocks.info.mock.calls[0][0]).toMatchObject({
+      memoryIds: ['m1'],
+      chunkGroupIds: ['g1'],
+      siblingsForgotten: 0,
+    });
+  });
+
+  it('counts a sibling id two replies hold once, and lists a shared pending id once', async () => {
+    const found = { memoryIds: ['m-s'], siblingIds: ['m-s'] };
+    mocks.plan
+      .mockResolvedValueOnce(reply({ pendingIds: ['p1'] }))
+      .mockResolvedValueOnce(reply({ pendingIds: ['p1'] }))
+      .mockResolvedValueOnce(reply(found))
+      .mockResolvedValueOnce(reply(found));
+    const { client } = makePrisma([row('a'), row('b')]);
+
+    await forgetDeletedMessages(client, ['a', 'b']);
+
+    expect(mocks.info.mock.calls[0][0]).toMatchObject({
+      memoryIds: ['m-s'],
+      pendingIds: ['p1'],
+      siblingsForgotten: 1,
+    });
+  });
+
+  it('counts no sibling when neither read of a reply found one', async () => {
+    mocks.plan
+      .mockResolvedValueOnce(reply({ pendingIds: ['p1'] }))
+      .mockResolvedValueOnce(reply({ memoryIds: ['m1'] }));
+    const { client } = makePrisma([row('a')]);
+
+    await forgetDeletedMessages(client, ['a']);
+
+    expect(mocks.info.mock.calls[0][0]).toMatchObject({ siblingsForgotten: 0 });
   });
 
   it('counts the planned ids of each kind that were found for a sibling', async () => {
@@ -391,7 +494,6 @@ describe('forgetDeletedMessages', () => {
     const { prisma, client } = makePrisma([row('a')]);
 
     await forgetDeletedMessages(client, ['a']);
-    vi.unstubAllEnvs();
 
     expect(prisma.$transaction.mock.calls[0][1]).toEqual({ timeout: 50_000, maxWait: 10_000 });
   });

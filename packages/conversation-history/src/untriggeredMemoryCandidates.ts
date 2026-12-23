@@ -5,6 +5,7 @@
  */
 
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
+import { truncateToUtf16Units } from '@tzurot/common-types/utils/codePointTruncation';
 import { escapeLikeWildcards } from '@tzurot/common-types/utils/likeEscape';
 
 /** Candidates read per table, after the reply-text prefilter; more than one exact match is ambiguous. */
@@ -17,6 +18,14 @@ export const UNTRIGGERED_CANDIDATES = 3;
  * the reply would hide the group (then the plan finds nothing to block).
  */
 export const CHUNK_PREFIX_LENGTH = 80;
+
+/**
+ * The reply's start as chunk groups are looked up by it. It never ends in half
+ * a surrogate pair, which would not match the stored pair.
+ */
+export function chunkPrefix(reply: string): string {
+  return truncateToUtf16Units(reply, CHUNK_PREFIX_LENGTH);
+}
 
 export interface UntriggeredCandidates {
   memories: { id: string; content: string; isLocked: boolean; chunkGroupId: string | null }[];
@@ -51,7 +60,7 @@ export async function findUntriggeredMemoryCandidates(
   // `contains` reads `%`, `_` and `\` as LIKE syntax. Escaping comes after the
   // slice, which could otherwise cut an escape pair.
   const whole = escapeLikeWildcards(prefilterText);
-  const start = escapeLikeWildcards(row.content.slice(0, CHUNK_PREFIX_LENGTH));
+  const start = escapeLikeWildcards(chunkPrefix(row.content));
 
   // Pending rows first: a retry turns a pending row into a memory, so one that
   // finishes between the two reads is seen as a memory, not missed in both.
