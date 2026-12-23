@@ -134,17 +134,29 @@ export async function markHistoryWindowIncognito(
       ? Prisma.sql`AND personality_id = ${input.personalityId}::uuid`
       : Prisma.empty;
 
+  // The `locked` CTE takes the row locks in id order, the order
+  // `lockHistoryRows` uses. It exposes only `id`, so the bare column names in
+  // the UPDATE stay unambiguous. The unit test pins the SQL text; the locking
+  // between two sessions is not verified.
   const rows = await prisma.$queryRaw<{ personality_id: string }[]>`
+    WITH patch AS (SELECT ${RETROACTIVE_INCOGNITO_PATCH}::jsonb AS value),
+    locked AS (
+      SELECT id FROM conversation_history
+      WHERE persona_id = ANY(${input.personaIds}::uuid[])
+        AND created_at >= ${input.cutoff}
+        AND deleted_at IS NULL
+        AND (message_metadata->>'incognito') IS DISTINCT FROM 'true'
+        ${personalityFilter}
+      ORDER BY id
+      FOR UPDATE
+    )
     UPDATE conversation_history
     SET message_metadata = CASE WHEN jsonb_typeof(message_metadata) = 'object'
                                 THEN message_metadata ELSE '{}'::jsonb END
-                           || ${RETROACTIVE_INCOGNITO_PATCH}::jsonb,
+                           || patch.value,
         updated_at = NOW()
-    WHERE persona_id = ANY(${input.personaIds}::uuid[])
-      AND created_at >= ${input.cutoff}
-      AND deleted_at IS NULL
-      AND (message_metadata->>'incognito') IS DISTINCT FROM 'true'
-      ${personalityFilter}
+    FROM patch, locked
+    WHERE conversation_history.id = locked.id
     RETURNING personality_id
   `;
 

@@ -167,7 +167,7 @@ describe('DELETE /api/user/personality/:slug', () => {
         aliases: 2,
       },
     });
-    mockPrisma.pendingMemory.count.mockResolvedValue(10);
+    mockPrisma.pendingMemory.deleteMany.mockResolvedValue({ count: 10 });
 
     const handler = getDeleteHandler();
     const { req, res } = createMockReqRes({}, { slug: 'count-test' });
@@ -217,7 +217,7 @@ describe('DELETE /api/user/personality/:slug', () => {
     expect(parseResult.success).toBe(true);
   });
 
-  it('should skip PendingMemory deletion when count is 0', async () => {
+  it('always deletes pending rows and reports the number the delete removed', async () => {
     mockPrisma.personality.findUnique.mockResolvedValue({
       id: 'personality-no-pending',
       name: 'No Pending',
@@ -229,15 +229,23 @@ describe('DELETE /api/user/personality/:slug', () => {
         aliases: 0,
       },
     });
+    // A row a separate count would not have seen: the delete's own count is what counts.
     mockPrisma.pendingMemory.count.mockResolvedValue(0);
+    mockPrisma.pendingMemory.deleteMany.mockResolvedValue({ count: 1 });
 
     const handler = getDeleteHandler();
     const { req, res } = createMockReqRes({}, { slug: 'no-pending' });
 
     await handler(req, res);
 
-    // Should NOT call deleteMany when count is 0
-    expect(mockPrisma.pendingMemory.deleteMany).not.toHaveBeenCalled();
+    expect(mockPrisma.pendingMemory.deleteMany).toHaveBeenCalledWith({
+      where: { personalityId: 'personality-no-pending' },
+    });
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        deletedCounts: expect.objectContaining({ pendingMemories: 1 }),
+      })
+    );
     expect(mockPrisma.personality.delete).toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(200);
   });

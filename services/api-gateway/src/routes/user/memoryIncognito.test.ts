@@ -85,6 +85,7 @@ const mockRedis = {
 };
 
 import { markHistoryWindowIncognito, propagateDeletionToFacts } from '@tzurot/conversation-history';
+import { mainPoolTransactionOptions } from '@tzurot/common-types/services/poolConfig';
 import {
   handleGetIncognitoStatus,
   handleEnableIncognito,
@@ -484,7 +485,12 @@ describe('/user/memory/incognito routes', () => {
       );
     });
 
-    it('deletes the pending rows before the memory update', async () => {
+    it('locks history, then deletes pending rows, then memories, then digests', async () => {
+      // An affected personality, so the digest delete runs.
+      mockMarkHistoryWindowIncognito.mockResolvedValue({
+        markedCount: 1,
+        affectedPersonalityIds: [TEST_PERSONALITY_ID],
+      });
       const handler = handleIncognitoForget(modeDeps());
       const { req, res } = createMockReqRes({
         personalityId: TEST_PERSONALITY_ID,
@@ -493,10 +499,19 @@ describe('/user/memory/incognito routes', () => {
 
       await handler(req, res, vi.fn());
 
+      expect(mockPrisma.$transaction.mock.calls[0][1]).toEqual(mainPoolTransactionOptions());
+      expect(mockMarkHistoryWindowIncognito).toHaveBeenCalled();
       expect(mockPrisma.pendingMemory.deleteMany).toHaveBeenCalled();
       expect(mockPrisma.memory.updateManyAndReturn).toHaveBeenCalled();
+      expect(mockPrisma.personaPersonalityDigest.deleteMany).toHaveBeenCalled();
+      expect(mockMarkHistoryWindowIncognito.mock.invocationCallOrder[0]).toBeLessThan(
+        mockPrisma.pendingMemory.deleteMany.mock.invocationCallOrder[0]
+      );
       expect(mockPrisma.pendingMemory.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(
         mockPrisma.memory.updateManyAndReturn.mock.invocationCallOrder[0]
+      );
+      expect(mockPrisma.memory.updateManyAndReturn.mock.invocationCallOrder[0]).toBeLessThan(
+        mockPrisma.personaPersonalityDigest.deleteMany.mock.invocationCallOrder[0]
       );
     });
 

@@ -134,6 +134,17 @@ describe('markHistoryWindowIncognito', () => {
     expect(personalityFilter.values).toEqual([PERSONALITY_ID]);
   });
 
+  it('selects the rows FOR UPDATE in id order and updates only those', async () => {
+    await markHistoryWindowIncognito(prisma, {
+      personaIds: [PERSONA_ID],
+      cutoff: new Date('2026-01-15T11:45:00.000Z'),
+    });
+
+    const sql = (queryRaw.mock.calls[0][0] as string[]).join('');
+    expect(sql).toMatch(/SELECT id FROM conversation_history[\s\S]*ORDER BY id\s+FOR UPDATE\s+\)/);
+    expect(sql).toContain('WHERE conversation_history.id = locked.id');
+  });
+
   it('omits the personality filter when personalityId is undefined', async () => {
     const cutoff = new Date('2026-01-15T11:45:00.000Z');
 

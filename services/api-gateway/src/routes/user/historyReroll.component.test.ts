@@ -2210,6 +2210,40 @@ describe('reroll assistant reply (component, PGLite)', () => {
         expect(await visibility(SIBLING_MEMORY)).toBe('normal');
       });
 
+      const seedPendingFor = (personaId: string) =>
+        prisma.pendingMemory.create({
+          data: {
+            id: NEW_PENDING,
+            personaId,
+            personalityId: PERSONALITY_A,
+            text: '{user}: hi\n{assistant}: NEW-A',
+            metadata: { messageIds: [TRIGGER_DISCORD_ID] },
+          },
+        });
+
+      it("with no job result, a named pending row of the owner's other persona is removed", async () => {
+        const secondPersona = '7c1e9b55-0000-4000-8000-00000000a008';
+        await prisma.persona.upsert({
+          where: { id: secondPersona },
+          create: { id: secondPersona, name: 'Second Persona', content: '', ownerId: OWNER_USER },
+          update: {},
+        });
+        await seedPendingFor(secondPersona);
+
+        await abort(abortBody({ newPendingIds: [NEW_PENDING] }));
+
+        expect(await prisma.pendingMemory.count({ where: { id: NEW_PENDING } })).toBe(0);
+      });
+
+      it("with no job result, a named pending row of another user's persona is kept", async () => {
+        await seedPendingFor(OTHER_PERSONA);
+
+        const { json } = await abort(abortBody({ newPendingIds: [NEW_PENDING] }));
+
+        expect(json).toHaveBeenCalledWith(expect.objectContaining({ committed: false }));
+        expect(await prisma.pendingMemory.count({ where: { id: NEW_PENDING } })).toBe(1);
+      });
+
       it("a coalesced reroll's job result lists another user's memory: abort removes it", async () => {
         await seedSibling();
         await prisma.memory.create({
