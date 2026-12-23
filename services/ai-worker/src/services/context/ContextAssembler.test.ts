@@ -83,6 +83,7 @@ function makeJobContext(partial: Partial<JobContext> = {}): JobContext {
     userName: 'lbds137',
     channelId: 'chan-1',
     rawAssemblyInputs: { rawMessageContent: 'hello' },
+    turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
     ...partial,
   } as JobContext;
 }

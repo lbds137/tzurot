@@ -138,6 +138,7 @@ describe('cross-channel summary render (component)', () => {
       channelId: CURRENT_CHANNEL,
       serverId: GUILD_ID,
       rawAssemblyInputs: rawAssemblyInputsSchema.parse({ rawMessageContent: 'live trigger' }),
+      turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
     } as JobContext;
     const core = await assembler.assembleCore(jobContext, personality, {
       crossChannelHistoryEnabled: true,
