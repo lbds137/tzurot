@@ -2,6 +2,7 @@ import type { Message } from 'discord.js';
 import { DISCORD_LIMITS } from '@tzurot/common-types/constants/discord';
 import type { TypingChannel } from '@tzurot/common-types/types/discord-types';
 import { splitMessage } from '@tzurot/common-types/utils/discord';
+import type { TurnMode } from '@tzurot/common-types/types/schemas/message';
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { getConversationPersistence } from '../serviceRegistry.js';
@@ -18,6 +19,8 @@ export interface SendUserMessageParams {
   guildId: string | null;
   /** True for an anonymous summon carrying a message (`/random message:... incognito:true`). */
   incognito?: boolean;
+  /** The turn's row mode, stored on each echoed user row. */
+  turnMode?: TurnMode;
 }
 
 /**
@@ -37,7 +40,8 @@ export interface SendUserMessageParams {
 export async function sendAndPersistUserMessage(
   params: SendUserMessageParams
 ): Promise<{ anchorMessage: Message; triggerMessageIds: string[] }> {
-  const { channel, displayName, message, personality, personaId, guildId, incognito } = params;
+  const { channel, displayName, message, personality, personaId, guildId, incognito, turnMode } =
+    params;
 
   const prefix = `**${displayName}:** `;
   // decorateForcedSplits off: content wider than the budget is cut either way, but the
@@ -84,6 +88,7 @@ export async function sendAndPersistUserMessage(
         messageContent: content,
         timestamp: echo.createdAt,
         ...(incognito === true && { incognito: true, incognitoKind: 'summon' as const }),
+        ...(turnMode !== undefined && { turnMode }),
       });
     } catch (err) {
       logger.warn({ err, messageId: echo.id }, 'Failed to save user message');

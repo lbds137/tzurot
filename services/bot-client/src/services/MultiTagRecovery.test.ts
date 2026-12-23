@@ -186,6 +186,46 @@ describe('MultiTagRecovery', () => {
     });
   });
 
+  describe('turn mode', () => {
+    it('gives every rebuilt slot shape its own persisted mode', async () => {
+      // Three slot shapes: pending (rebuilt), finished, and access revoked.
+      const modes = [
+        { usesPast: true, leavesTrace: false, knowsYou: true },
+        { usesPast: false, leavesTrace: true, knowsYou: true },
+        { usesPast: false, leavesTrace: false, knowsYou: false },
+      ];
+      const [pending] = buildSnapshot().slots;
+      const slot = (index: number, name: string, status: SlotSnapshot['status']): SlotSnapshot => ({
+        ...pending,
+        slotIndex: index,
+        personalityId: `id-${name}`,
+        personalitySlug: name,
+        jobId: `old-job-${name}`,
+        status,
+        turnMode: modes[index],
+      });
+      persistence.scanAllEntries.mockResolvedValue([
+        buildSnapshot({
+          slots: [
+            slot(0, 'alice', 'pending'),
+            slot(1, 'bob', 'completed'),
+            slot(2, 'carol', 'pending'),
+          ],
+        }),
+      ]);
+      personalityService.loadPersonality.mockImplementation(async (nameOrId: string) =>
+        nameOrId.endsWith('carol') ? null : buildPersonality(nameOrId.replace('id-', ''))
+      );
+
+      await recovery.run();
+
+      const [entry] = coordinator.adoptRehydratedEntry.mock.calls[0] as [
+        { slots: { turnMode?: unknown }[] },
+      ];
+      expect(entry.slots.map(rebuilt => rebuilt.turnMode)).toEqual(modes);
+    });
+  });
+
   describe('completed-job recovery (synthetic delivery)', () => {
     it("polls BullMQ, finds 'completed' state, and delivers job.returnvalue via handleJobResult", async () => {
       const priorResult: LLMGenerationResult = {

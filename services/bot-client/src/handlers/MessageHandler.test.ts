@@ -2034,6 +2034,26 @@ describe('MessageHandler', () => {
       ]);
     });
 
+    it('updates diagnostic response IDs with the result requestId on the failed-result error path', async () => {
+      const ctx = createSlashContext();
+      mockJobTracker.getContext.mockReturnValue(ctx);
+      mockResponseSender.sendResponse.mockResolvedValue({ chunkMessageIds: ['err-1'] });
+
+      const disposition = await messageHandler.handleJobResult('job-fail-diag', {
+        requestId: 'req-slash',
+        success: false,
+        error: 'rate limited',
+      } as unknown as LLMGenerationResult);
+
+      expect(disposition).toBe('delivered');
+      // Wait a tick for the fire-and-forget update
+      await new Promise(resolve => setImmediate(resolve));
+
+      expect(mockGatewayClient.updateDiagnosticResponseIds).toHaveBeenCalledWith('req-slash', [
+        'err-1',
+      ]);
+    });
+
     it('routes explicit failure (success: false) through error path', async () => {
       const ctx = createSlashContext();
       mockJobTracker.getContext.mockReturnValue(ctx);

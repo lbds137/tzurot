@@ -207,6 +207,12 @@ export const PersistAssistantMessageRequestSchema = z.object({
   /** How the incognito turn was anonymous; persisted into `messageMetadata.incognitoKind`. */
   incognitoKind: incognitoKindSchema.optional(),
   /**
+   * The turn's privacy mode, stored as `messageMetadata.turnMode` on the
+   * assistant row. Sent whether or not `incognito` is set, so a row written
+   * under a non-incognito mode still records it.
+   */
+  turnMode: turnModeSchema.optional(),
+  /**
    * Discord message ID(s) of the user row(s) that triggered this reply. When
    * `incognito` is true, the gateway merges the same incognito metadata onto
    * matching user row(s) for `(channelId, personalityId, personaId)` so both

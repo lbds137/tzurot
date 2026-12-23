@@ -18,6 +18,7 @@ import {
 } from '@tzurot/common-types/constants/error';
 import type { TypingChannel } from '@tzurot/common-types/types/discord-types';
 import type { LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
+import type { TurnMode } from '@tzurot/common-types/types/schemas/message';
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import type { SlotDeliveryContext } from './SlotDeliveryService.js';
@@ -33,6 +34,11 @@ export interface RuntimeSlot {
   slotIndex: number;
   personality: LoadedPersonality;
   personaId: string;
+  /**
+   * The privacy mode this slot's turn ran under. Per slot, because one session
+   * can be per character, so two slots of one fan-out may differ.
+   */
+  turnMode?: TurnMode;
   source: SlotSource;
   isAutoResponse: boolean;
   jobId: string;
@@ -119,6 +125,7 @@ export function buildSlotContext(entry: RuntimeEntry, slot: RuntimeSlot): SlotDe
     clientId: entry.clientId,
     personality: slot.personality,
     personaId: slot.personaId,
+    ...(slot.turnMode !== undefined && { turnMode: slot.turnMode }),
     userMessageContent: entry.userMessageContent,
     userMessageTime: entry.userMessageTime,
     isAutoResponse: slot.isAutoResponse,
@@ -182,6 +189,7 @@ export function toSnapshot(entry: RuntimeEntry): CoordinatorEntrySnapshot {
       // historically-correct attribution instead of re-resolving (which would
       // need Prisma + could attribute to a since-changed current persona).
       personaId: s.personaId,
+      ...(s.turnMode !== undefined && { turnMode: s.turnMode }),
       source: s.source,
       isAutoResponse: s.isAutoResponse,
       jobId: s.jobId,
@@ -231,6 +239,8 @@ export type SlotOutcome =
       jobId: string;
       personality: LoadedPersonality;
       personaId: string;
+      /** The slot's privacy mode, from the submitted job's tracking context. */
+      turnMode?: TurnMode;
       source: SlotSource;
       isAutoResponse: boolean;
     }
@@ -311,6 +321,7 @@ export function partitionSlotSubmissions(slotSubmissions: SlotOutcome[]): {
       slotIndex: nextIndex++,
       personality: submission.personality,
       personaId: submission.personaId,
+      ...(submission.turnMode !== undefined && { turnMode: submission.turnMode }),
       source: submission.source,
       isAutoResponse: submission.isAutoResponse,
       jobId: submission.jobId,

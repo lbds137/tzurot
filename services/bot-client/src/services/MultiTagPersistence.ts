@@ -22,6 +22,7 @@ import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import { MULTI_TAG } from '@tzurot/common-types/constants/message';
 import { REDIS_KEY_PREFIXES } from '@tzurot/common-types/constants/queue';
+import { turnModeOrAllOffSchema, type TurnMode } from '@tzurot/common-types/types/schemas/message';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { scanJsonEntries } from '../utils/scanJsonEntries.js';
 import type { SlotSource } from './SlotResolver.js';
@@ -133,6 +134,12 @@ export interface SlotSnapshot {
    * re-resolves it (would need Prisma).
    */
   personaId?: string;
+  /**
+   * The privacy mode this slot's turn ran under. Optional for snapshots written
+   * before the field existed (their rows get no stored mode). A present but
+   * malformed value is normalised to all-off on read, never dropping the snapshot.
+   */
+  turnMode?: TurnMode;
   source: SlotSource;
   isAutoResponse: boolean;
   jobId: string;
@@ -506,6 +513,25 @@ export class MultiTagPersistence {
 }
 
 /**
+ * Fill or repair the per-slot fields an otherwise valid snapshot may lack or
+ * carry malformed. Mutates the freshly parsed slot.
+ */
+function normalizeSnapshotSlot(slot: SlotSnapshot): void {
+  // `SlotDeliveryContext.isAutoResponse` is a required boolean, and a snapshot
+  // written by an older build (or a malformed entry) can lack it. The field
+  // validation skips it because of this default. `false` means explicit user
+  // mention, not ambient.
+  if (typeof slot.isAutoResponse !== 'boolean') {
+    slot.isAutoResponse = false;
+  }
+  // Absent stays absent (a pre-field snapshot stores no mode); a present
+  // malformed value becomes all-off rather than dropping the snapshot.
+  if (slot.turnMode !== undefined) {
+    slot.turnMode = turnModeOrAllOffSchema.parse(slot.turnMode);
+  }
+}
+
+/**
  * Parse one Redis value into a snapshot, logging and skipping on any issue
  * (corrupt JSON, missing required fields). Returns null when the record
  * isn't usable. Extracted from `scanAllEntries` so the scan loop stays
@@ -566,20 +592,7 @@ function parseSnapshotOrLog(key: string, raw: string | null): CoordinatorEntrySn
       if (typeof parsed.maxTags !== 'number') {
         parsed.maxTags = MULTI_TAG.MAX_TAGS;
       }
-      // Same pattern for `isAutoResponse` on each slot. The
-      // `SlotDeliveryContext.isAutoResponse` field was narrowed from
-      // `boolean | undefined` to `boolean` — without this coercion, a
-      // pre-narrowing snapshot (or a malformed entry) would slip through
-      // the validation block above (which doesn't check this field
-      // because of this default), then surface as `undefined` downstream
-      // in `buildSlotContext`. Defaulting to `false` mirrors the
-      // pre-narrowing implicit behavior (false-ish = explicit user
-      // mention, not ambient).
-      for (const slot of parsed.slots) {
-        if (typeof slot.isAutoResponse !== 'boolean') {
-          slot.isAutoResponse = false;
-        }
-      }
+      parsed.slots.forEach(normalizeSnapshotSlot);
       return parsed;
     }
     logger.warn({ key }, 'Skipping malformed multi-tag entry (failed field validation)');

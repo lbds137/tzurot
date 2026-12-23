@@ -283,7 +283,9 @@ describe('deliverGroup', () => {
 
   it('routes timed-out slots through deliverError with a synthetic error', async () => {
     const entry = buildEntry({
-      slots: [buildSlot('Alice', { status: 'timedout', result: undefined })],
+      slots: [
+        buildSlot('Alice', { jobId: 'llm-req-Alice', status: 'timedout', result: undefined }),
+      ],
     });
 
     await deliverGroup(entry, deps);
@@ -297,6 +299,19 @@ describe('deliverGroup', () => {
     // generic bot fallback.
     expect(synthetic.errorInfo).toBeDefined();
     expect(synthetic.errorInfo.category).toBe('timeout');
+    expect(synthetic.requestId).toBe('req-Alice');
+    expect(synthetic.errorInfo.referenceId).toBe('req-Alice');
+  });
+
+  it('falls back to the group id for a timed-out slot with no job id', async () => {
+    const entry = buildEntry({
+      slots: [buildSlot('Alice', { jobId: '', status: 'timedout', result: undefined })],
+    });
+
+    await deliverGroup(entry, deps);
+
+    const synthetic = slotDelivery.deliverError.mock.calls[0][1];
+    expect(synthetic.requestId).toBe(entry.groupId);
     expect(synthetic.errorInfo.referenceId).toBe(entry.groupId);
   });
 

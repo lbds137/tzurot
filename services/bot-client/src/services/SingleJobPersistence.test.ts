@@ -11,6 +11,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { Redis } from 'ioredis';
 import type { Message, MessageContextMenuCommandInteraction } from 'discord.js';
 import { REDIS_KEY_PREFIXES } from '@tzurot/common-types/constants/queue';
+import { TURN_MODE_ALL_OFF } from '@tzurot/common-types/types/schemas/message';
 import {
   TRACKED_JOB_MAX_LIFETIME_MS,
   type MessageJobContext,
@@ -424,6 +425,54 @@ describe('write → recover sequencing', () => {
     // And the forget half removes exactly what record wrote.
     recorder.forget('job-seq');
     await vi.waitFor(() => expect(store.size).toBe(0));
+  });
+
+  const SESSION_MODE = { usesPast: true, leavesTrace: false, knowsYou: true };
+
+  async function roundTrip(
+    context: PendingJobContext,
+    tamper: (stored: Record<string, unknown>) => void = () => undefined
+  ): Promise<PersistedJobContext[]> {
+    const { store, redis } = createStoreBackedRedis();
+    const persistence = new SingleJobPersistence(redis);
+    new SingleJobContextRecorder(persistence).record('job-mode', context, 500);
+    await vi.waitFor(() => expect(store.size).toBe(1));
+    for (const [key, value] of store) {
+      const stored = JSON.parse(value) as Record<string, unknown>;
+      tamper(stored);
+      store.set(key, JSON.stringify(stored));
+    }
+    return persistence.scanAll();
+  }
+
+  it.each([
+    ['message', messageContext],
+    ['slash', slashContext],
+  ])('a %s context keeps its turn mode across the round trip', async (_kind, build) => {
+    const [recovered] = await roundTrip({ ...build(), turnMode: SESSION_MODE });
+
+    expect(recovered.turnMode).toEqual(SESSION_MODE);
+  });
+
+  it.each([
+    ['message', messageContext],
+    ['slash', slashContext],
+  ])('a %s context without a turn mode round-trips without one', async (_kind, build) => {
+    const [recovered] = await roundTrip(build());
+
+    expect(recovered).not.toHaveProperty('turnMode');
+  });
+
+  it.each([
+    ['message', messageContext],
+    ['slash', slashContext],
+  ])('a %s snapshot with a malformed mode reads back as all off', async (_kind, build) => {
+    const recovered = await roundTrip({ ...build(), turnMode: SESSION_MODE }, stored => {
+      stored.turnMode = { usesPast: 'yes' };
+    });
+
+    expect(recovered).toHaveLength(1);
+    expect(recovered[0].turnMode).toEqual(TURN_MODE_ALL_OFF);
   });
 
   it('a system-default persona survives the round trip', async () => {

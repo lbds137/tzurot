@@ -34,6 +34,7 @@ import type { TurnMode } from '@tzurot/common-types/types/schemas/message';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import type { DeferredCommandContext } from '../../utils/commandContext/types.js';
+import { summonRowMode } from '../../utils/incognitoFields.js';
 import {
   getPersonalityLoader,
   getMessageContextBuilder,
@@ -55,6 +56,9 @@ import { CATALOG } from '../../ux/catalog/catalog.js';
 import { renderSpec } from '../../ux/render/render.js';
 
 const logger = createLogger('character-turn');
+
+const UNSUPPORTED_CHANNEL_MESSAGE =
+  'This channel type is not supported. Try a text channel, thread, DM, or announcement channel.';
 
 /**
  * Validate that the channel supports the push-delivery surface
@@ -293,6 +297,8 @@ interface SubmitJobParams {
   userMessageTime: Date;
   userId: string;
   triggerMessageIds?: string[];
+  /** The turn's row mode, carried on the slash context for the result's rows. */
+  turnMode?: TurnMode;
 }
 
 async function submitAndTrackJob(params: SubmitJobParams): Promise<void> {
@@ -308,6 +314,7 @@ async function submitAndTrackJob(params: SubmitJobParams): Promise<void> {
     userMessageTime,
     userId,
     triggerMessageIds,
+    turnMode,
   } = params;
 
   const { jobId, requestId, duplicate } = await generate(personality, context);
@@ -332,6 +339,7 @@ async function submitAndTrackJob(params: SubmitJobParams): Promise<void> {
     isWeighInMode,
     userId,
     ...(triggerMessageIds !== undefined && triggerMessageIds.length > 0 && { triggerMessageIds }),
+    ...(turnMode !== undefined && { turnMode }),
   });
 }
 
@@ -479,10 +487,7 @@ export async function runCharacterTurn(
     // 2. Validate channel supports push delivery (covers Guild text/threads + DMs)
     const channel = validateChannel(context);
     if (!channel) {
-      await context.editReply({
-        content:
-          'This channel type is not supported. Try a text channel, thread, DM, or announcement channel.',
-      });
+      await context.editReply({ content: UNSUPPORTED_CHANNEL_MESSAGE });
       return;
     }
 
@@ -493,6 +498,8 @@ export async function runCharacterTurn(
       return;
     }
     const { userContext, displayName, extendedContextSettings } = prereqs;
+    // The turn's row mode, computed once. The job payload keeps userContext.turnMode.
+    const rowTurnMode = summonRowMode(incognito, userContext.turnMode);
 
     // 5. Replace the deferred "thinking..." indicator before sending messages.
     await finalizeDeferredReply(context, personality, isRandomPick);
@@ -513,6 +520,7 @@ export async function runCharacterTurn(
             personaId: userContext.personaId,
             guildId: context.guild?.id ?? null,
             incognito,
+            turnMode: rowTurnMode,
           }
     );
 
@@ -558,6 +566,7 @@ export async function runCharacterTurn(
       userMessageTime,
       userId,
       triggerMessageIds: anchorResult.triggerMessageIds,
+      turnMode: rowTurnMode,
     });
   } catch (error) {
     logger.error({ err: error, characterSlug }, 'Error processing chat');
