@@ -45,5 +45,10 @@ Split into three PRs. A: the mode is resolved on arrival and carried in the job 
 A merged 2026-12-23 (PR 3035). From its review, for B: `resolveTurnMode` always returns `knowsYou: true`, so set it from the summon anonymity BEFORE any row stores the mode; and `/routing-context` reads the mode a second time when the caller already has one, so a Redis failure there can fail a turn whose mode is known (skip the read, or accept it in the mode contract). Also correct the comment above the assistant-row persist in `MessageHandler.ts`: long-term memory is gated on resolved anonymity and the turn mode, not on isWeighIn.
 
 B is split again: B1 carries the mode on the bot-side job contexts and writes it on user, assistant, error and partial rows; B2 takes the old-mark patch paths, the reroll stricter-of, the strictest mode for a reply to several people, and the nestable `LEAVES_TRACE_WHERE`.
+
+B1 merged 2026-12-23 (PR 3038). B2 is split again: B2a is the reroll, the edit and patch pins and `LEAVES_TRACE_WHERE`; B2b is the strictest mode for a reply to several people. Left for later slices:
+
+- An anonymous summon still sends the gateway's mode, `knowsYou: true`, as `context.turnMode` in the job. It has no effect today because the worker's summon branch returns before it reads the mode. Send all off for it before the worker takes the mode from the job alone (B2b, at the latest C).
+- Before the old marks (`incognito`, `incognitoKind`) are retired, the two retroactive patches `markHistoryWindowIncognito` and `markTriggerUserRowsIncognito` must write `turnMode`; today they write only the marks.
 <!-- SECTION:NOTES:END -->
 
