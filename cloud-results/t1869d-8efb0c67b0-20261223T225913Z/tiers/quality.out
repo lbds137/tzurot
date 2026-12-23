@@ -1,0 +1,221 @@
+
+> tzurot@3.1.0 quality /home/user/tzurot
+> pnpm lint && pnpm format:check && pnpm ops codegen:routes --check && pnpm ops codegen:command-types --check && pnpm ops topology:check && pnpm knip && pnpm knip:dead && pnpm cpd && pnpm ops cpd:check && pnpm ops test:audit && pnpm depcruise && pnpm typecheck && pnpm typecheck:spec && pnpm backlog:lint && pnpm ops guard:test-taxonomy && pnpm ops guard:workflow-sync && pnpm ops guard:proposal-links && pnpm ops guard:audit-tool-docs && pnpm ops guard:claude-content-refs && pnpm ops guard:duplicate-exports && pnpm ops guard:no-export-star && pnpm ops guard:memory-content-writers && pnpm ops guard:build-scripts && pnpm ops guard:prompt-tags && pnpm ops guard:commands-doc && pnpm ops guard:ops-doc && pnpm ops guard:readme && pnpm ops guard:monitor-command && pnpm ops guard:commit-scope-sync && pnpm ops guard:hook-probes && pnpm ops guard:dockerfile-dist && pnpm ops db:check-safety && pnpm ops commands:audit && pnpm ops surface:inventory --check && pnpm ops xray --suppressions --check && pnpm ops lines:check && pnpm ops guard:gate-parity
+
+
+> tzurot@3.1.0 lint /home/user/tzurot
+> tsx packages/tooling/src/resource/exec.ts turbo run lint
+
+resource profile: full (CI) - turbo default, vitest 3, stryker 4
+
+   • Packages in scope: @tzurot/ai-worker, @tzurot/api-gateway, @tzurot/bot-client, @tzurot/cache-invalidation, @tzurot/clients, @tzurot/common-types, @tzurot/config-resolver, @tzurot/conversation-history, @tzurot/e2e, @tzurot/embeddings, @tzurot/identity, @tzurot/scripts, @tzurot/test-factories, @tzurot/test-utils, @tzurot/tooling, @tzurot/website
+   • Running lint in 16 packages
+   • Remote caching disabled
+
+@tzurot/test-utils:build: cache hit, replaying logs cadc45747d651141
+@tzurot/test-utils:build: 
+@tzurot/test-utils:build: > @tzurot/test-utils@3.1.0 build /home/user/tzurot/packages/test-utils
+@tzurot/test-utils:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/test-utils:build: 
+@tzurot/common-types:build: cache hit, replaying logs f853d87243f779d4
+@tzurot/common-types:build: 
+@tzurot/common-types:build: > @tzurot/common-types@3.1.0 build /home/user/tzurot/packages/common-types
+@tzurot/common-types:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/common-types:build: 
+@tzurot/embeddings:build: cache hit, replaying logs 41d06618724c92a6
+@tzurot/embeddings:build: 
+@tzurot/embeddings:build: > @tzurot/embeddings@3.1.0 build /home/user/tzurot/packages/embeddings
+@tzurot/embeddings:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/embeddings:build: 
+@tzurot/cache-invalidation:build: cache hit, replaying logs d2cbfbf608628544
+@tzurot/cache-invalidation:build: 
+@tzurot/cache-invalidation:build: > @tzurot/cache-invalidation@3.1.0 build /home/user/tzurot/packages/cache-invalidation
+@tzurot/cache-invalidation:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/cache-invalidation:build: 
+@tzurot/test-factories:build: cache hit, replaying logs f68105fe107606ba
+@tzurot/test-factories:build: 
+@tzurot/test-factories:build: > @tzurot/test-factories@3.1.0 build /home/user/tzurot/packages/test-factories
+@tzurot/test-factories:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/test-factories:build: 
+@tzurot/clients:build: cache hit, replaying logs 1a5593b06bad675a
+@tzurot/clients:build: 
+@tzurot/clients:build: > @tzurot/clients@3.1.0 build /home/user/tzurot/packages/clients
+@tzurot/clients:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/clients:build: 
+@tzurot/conversation-history:build: cache hit, replaying logs 137e91d712b1697e
+@tzurot/conversation-history:build: 
+@tzurot/conversation-history:build: > @tzurot/conversation-history@3.1.0 build /home/user/tzurot/packages/conversation-history
+@tzurot/conversation-history:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/conversation-history:build: 
+@tzurot/config-resolver:build: cache hit, replaying logs fea7ab34319e4240
+@tzurot/config-resolver:build: 
+@tzurot/config-resolver:build: > @tzurot/config-resolver@3.1.0 build /home/user/tzurot/packages/config-resolver
+@tzurot/config-resolver:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/config-resolver:build: 
+@tzurot/identity:build: cache hit, replaying logs ca9e63a8d8a437ca
+@tzurot/identity:build: 
+@tzurot/identity:build: > @tzurot/identity@3.1.0 build /home/user/tzurot/packages/identity
+@tzurot/identity:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/identity:build: 
+@tzurot/tooling:build: cache hit, replaying logs cfd07413965ec8c0
+@tzurot/tooling:build: 
+@tzurot/tooling:build: > @tzurot/tooling@3.1.0 build /home/user/tzurot/packages/tooling
+@tzurot/tooling:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/tooling:build: 
+@tzurot/api-gateway:build: cache hit, replaying logs a4a3b02b886a708e
+@tzurot/api-gateway:build: 
+@tzurot/api-gateway:build: > @tzurot/api-gateway@3.1.0 build /home/user/tzurot/services/api-gateway
+@tzurot/api-gateway:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/api-gateway:build: 
+@tzurot/test-factories:lint: cache miss, executing 8329e8381e3aa0e0
+@tzurot/ai-worker:lint: cache miss, executing 3ec187f8517ca9ae
+@tzurot/cache-invalidation:lint: cache miss, executing b27db646eea0f175
+@tzurot/tooling:lint: cache miss, executing 7eb0a4d41dd3a514
+@tzurot/ai-worker:build: cache hit, replaying logs fd30bff2f424db7b
+@tzurot/ai-worker:build: 
+@tzurot/ai-worker:build: > @tzurot/ai-worker@3.1.0 build /home/user/tzurot/services/ai-worker
+@tzurot/ai-worker:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/ai-worker:build: 
+@tzurot/clients:lint: cache miss, executing 67a708ebbc400413
+@tzurot/common-types:lint: cache miss, executing aafc67c1f1e3c414
+@tzurot/api-gateway:lint: cache miss, executing 2e88e190423a0782
+@tzurot/bot-client:build: cache hit, replaying logs d0f635843d193e3c
+@tzurot/bot-client:build: 
+@tzurot/bot-client:build: > @tzurot/bot-client@3.1.0 build /home/user/tzurot/services/bot-client
+@tzurot/bot-client:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/bot-client:build: 
+@tzurot/identity:lint: cache miss, executing 6974a3c7711a8c5b
+@tzurot/embeddings:lint: cache miss, executing b79e6a238dfa47a2
+@tzurot/config-resolver:lint: cache miss, executing a2ab110f85e172ba
+@tzurot/cache-invalidation:lint: 
+@tzurot/cache-invalidation:lint: > @tzurot/cache-invalidation@3.1.0 lint /home/user/tzurot/packages/cache-invalidation
+@tzurot/cache-invalidation:lint: > eslint src --max-warnings=0
+@tzurot/cache-invalidation:lint: 
+@tzurot/clients:lint: 
+@tzurot/clients:lint: > @tzurot/clients@3.1.0 lint /home/user/tzurot/packages/clients
+@tzurot/clients:lint: > eslint src --max-warnings=0
+@tzurot/clients:lint: 
+@tzurot/common-types:lint: 
+@tzurot/common-types:lint: > @tzurot/common-types@3.1.0 lint /home/user/tzurot/packages/common-types
+@tzurot/common-types:lint: > eslint src --max-warnings=0
+@tzurot/common-types:lint: 
+@tzurot/identity:lint: 
+@tzurot/identity:lint: > @tzurot/identity@3.1.0 lint /home/user/tzurot/packages/identity
+@tzurot/identity:lint: > eslint src --max-warnings=0
+@tzurot/identity:lint: 
+@tzurot/tooling:lint: 
+@tzurot/tooling:lint: > @tzurot/tooling@3.1.0 lint /home/user/tzurot/packages/tooling
+@tzurot/tooling:lint: > eslint src --max-warnings=0
+@tzurot/tooling:lint: 
+@tzurot/embeddings:lint: 
+@tzurot/embeddings:lint: > @tzurot/embeddings@3.1.0 lint /home/user/tzurot/packages/embeddings
+@tzurot/embeddings:lint: > eslint src --max-warnings=0
+@tzurot/embeddings:lint: 
+@tzurot/config-resolver:lint: 
+@tzurot/config-resolver:lint: > @tzurot/config-resolver@3.1.0 lint /home/user/tzurot/packages/config-resolver
+@tzurot/config-resolver:lint: > eslint src --max-warnings=0
+@tzurot/config-resolver:lint: 
+@tzurot/test-factories:lint: 
+@tzurot/test-factories:lint: > @tzurot/test-factories@3.1.0 lint /home/user/tzurot/packages/test-factories
+@tzurot/test-factories:lint: > eslint src --max-warnings=0
+@tzurot/test-factories:lint: 
+@tzurot/api-gateway:lint: 
+@tzurot/api-gateway:lint: > @tzurot/api-gateway@3.1.0 lint /home/user/tzurot/services/api-gateway
+@tzurot/api-gateway:lint: > eslint src --max-warnings=0
+@tzurot/api-gateway:lint: 
+@tzurot/ai-worker:lint: 
+@tzurot/ai-worker:lint: > @tzurot/ai-worker@3.1.0 lint /home/user/tzurot/services/ai-worker
+@tzurot/ai-worker:lint: > eslint src --max-warnings=0
+@tzurot/ai-worker:lint: 
+@tzurot/test-utils:lint: cache miss, executing ba4a65e40a7e60be
+@tzurot/bot-client:lint: cache miss, executing d2e8c34ac5877831
+@tzurot/test-utils:lint: 
+@tzurot/test-utils:lint: > @tzurot/test-utils@3.1.0 lint /home/user/tzurot/packages/test-utils
+@tzurot/test-utils:lint: > eslint src --max-warnings=0
+@tzurot/test-utils:lint: 
+@tzurot/conversation-history:lint: cache miss, executing 4e4011067a9565bc
+@tzurot/bot-client:lint: 
+@tzurot/bot-client:lint: > @tzurot/bot-client@3.1.0 lint /home/user/tzurot/services/bot-client
+@tzurot/bot-client:lint: > eslint src --max-warnings=0
+@tzurot/bot-client:lint: 
+@tzurot/conversation-history:lint: 
+@tzurot/conversation-history:lint: > @tzurot/conversation-history@3.1.0 lint /home/user/tzurot/packages/conversation-history
+@tzurot/conversation-history:lint: > eslint src --max-warnings=0
+@tzurot/conversation-history:lint: 
+@tzurot/website:lint: cache miss, executing 336d5c8a1a1644af
+@tzurot/website:lint: 
+@tzurot/website:lint: > @tzurot/website@3.1.0 lint /home/user/tzurot/services/website
+@tzurot/website:lint: > astro sync && eslint src --max-warnings=0
+@tzurot/website:lint: 
+@tzurot/website:lint: [2m23:05:02[22m [34m[content][39m Syncing content
+@tzurot/website:lint: [2m23:05:02[22m [34m[content][39m Synced content
+@tzurot/website:lint: [2m23:05:02[22m [34m[types][39m Generated [2m3.37s[22m
+@tzurot/ai-worker:lint: 
+@tzurot/ai-worker:lint: /home/user/tzurot/services/ai-worker/src/test/fakeTimers.ts
+@tzurot/ai-worker:lint:   0:0  error  Parsing error: /home/user/tzurot/services/ai-worker/src/test/fakeTimers.ts was not found by the project service. Consider either including it in the tsconfig.json or including it in allowDefaultProject
+@tzurot/ai-worker:lint: 
+@tzurot/ai-worker:lint: /home/user/tzurot/services/ai-worker/src/test/mocks/ContextWindowManager.mock.ts
+@tzurot/ai-worker:lint:   0:0  error  Parsing error: /home/user/tzurot/services/ai-worker/src/test/mocks/ContextWindowManager.mock.ts was not found by the project service. Consider either including it in the tsconfig.json or including it in allowDefaultProject
+@tzurot/ai-worker:lint: 
+@tzurot/ai-worker:lint: /home/user/tzurot/services/ai-worker/src/test/mocks/LLMInvoker.mock.ts
+@tzurot/ai-worker:lint:   0:0  error  Parsing error: /home/user/tzurot/services/ai-worker/src/test/mocks/LLMInvoker.mock.ts was not found by the project service. Consider either including it in the tsconfig.json or including it in allowDefaultProject
+@tzurot/ai-worker:lint: 
+@tzurot/ai-worker:lint: /home/user/tzurot/services/ai-worker/src/test/mocks/LongTermMemoryService.mock.ts
+@tzurot/ai-worker:lint:   0:0  error  Parsing error: /home/user/tzurot/services/ai-worker/src/test/mocks/LongTermMemoryService.mock.ts was not found by the project service. Consider either including it in the tsconfig.json or including it in allowDefaultProject
+@tzurot/ai-worker:lint: 
+@tzurot/ai-worker:lint: /home/user/tzurot/services/ai-worker/src/test/mocks/MemoryRetriever.mock.ts
+@tzurot/ai-worker:lint:   0:0  error  Parsing error: /home/user/tzurot/services/ai-worker/src/test/mocks/MemoryRetriever.mock.ts was not found by the project service. Consider either including it in the tsconfig.json or including it in allowDefaultProject
+@tzurot/ai-worker:lint: 
+@tzurot/ai-worker:lint: /home/user/tzurot/services/ai-worker/src/test/mocks/OwnerAlertFakes.mock.ts
+@tzurot/ai-worker:lint:   0:0  error  Parsing error: /home/user/tzurot/services/ai-worker/src/test/mocks/OwnerAlertFakes.mock.ts was not found by the project service. Consider either including it in the tsconfig.json or including it in allowDefaultProject
+@tzurot/ai-worker:lint: 
+@tzurot/ai-worker:lint: /home/user/tzurot/services/ai-worker/src/test/mocks/PendingMemoryPrisma.mock.ts
+@tzurot/ai-worker:lint:   0:0  error  Parsing error: /home/user/tzurot/services/ai-worker/src/test/mocks/PendingMemoryPrisma.mock.ts was not found by the project service. Consider either including it in the tsconfig.json or including it in allowDefaultProject
+@tzurot/ai-worker:lint: 
+@tzurot/ai-worker:lint: /home/user/tzurot/services/ai-worker/src/test/mocks/PromptBuilder.mock.ts
+@tzurot/ai-worker:lint:   0:0  error  Parsing error: /home/user/tzurot/services/ai-worker/src/test/mocks/PromptBuilder.mock.ts was not found by the project service. Consider either including it in the tsconfig.json or including it in allowDefaultProject
+@tzurot/ai-worker:lint: 
+@tzurot/ai-worker:lint: /home/user/tzurot/services/ai-worker/src/test/mocks/ReferencedMessageFormatter.mock.ts
+@tzurot/ai-worker:lint:   0:0  error  Parsing error: /home/user/tzurot/services/ai-worker/src/test/mocks/ReferencedMessageFormatter.mock.ts was not found by the project service. Consider either including it in the tsconfig.json or including it in allowDefaultProject
+@tzurot/ai-worker:lint: 
+@tzurot/ai-worker:lint: /home/user/tzurot/services/ai-worker/src/test/mocks/UserReferenceResolver.mock.ts
+@tzurot/ai-worker:lint:   0:0  error  Parsing error: /home/user/tzurot/services/ai-worker/src/test/mocks/UserReferenceResolver.mock.ts was not found by the project service. Consider either including it in the tsconfig.json or including it in allowDefaultProject
+@tzurot/ai-worker:lint: 
+@tzurot/ai-worker:lint: /home/user/tzurot/services/ai-worker/src/test/mocks/fixtures/context.ts
+@tzurot/ai-worker:lint:   0:0  error  Parsing error: /home/user/tzurot/services/ai-worker/src/test/mocks/fixtures/context.ts was not found by the project service. Consider either including it in the tsconfig.json or including it in allowDefaultProject
+@tzurot/ai-worker:lint: 
+@tzurot/ai-worker:lint: /home/user/tzurot/services/ai-worker/src/test/mocks/fixtures/index.ts
+@tzurot/ai-worker:lint:   0:0  error  Parsing error: /home/user/tzurot/services/ai-worker/src/test/mocks/fixtures/index.ts was not found by the project service. Consider either including it in the tsconfig.json or including it in allowDefaultProject
+@tzurot/ai-worker:lint: 
+@tzurot/ai-worker:lint: /home/user/tzurot/services/ai-worker/src/test/mocks/fixtures/personality.ts
+@tzurot/ai-worker:lint:   0:0  error  Parsing error: /home/user/tzurot/services/ai-worker/src/test/mocks/fixtures/personality.ts was not found by the project service. Consider either including it in the tsconfig.json or including it in allowDefaultProject
+@tzurot/ai-worker:lint: 
+@tzurot/ai-worker:lint: /home/user/tzurot/services/ai-worker/src/test/mocks/fixtures/webmHeaders.ts
+@tzurot/ai-worker:lint:   0:0  error  Parsing error: /home/user/tzurot/services/ai-worker/src/test/mocks/fixtures/webmHeaders.ts was not found by the project service. Consider either including it in the tsconfig.json or including it in allowDefaultProject
+@tzurot/ai-worker:lint: 
+@tzurot/ai-worker:lint: /home/user/tzurot/services/ai-worker/src/test/mocks/index.ts
+@tzurot/ai-worker:lint:   0:0  error  Parsing error: /home/user/tzurot/services/ai-worker/src/test/mocks/index.ts was not found by the project service. Consider either including it in the tsconfig.json or including it in allowDefaultProject
+@tzurot/ai-worker:lint: 
+@tzurot/ai-worker:lint: /home/user/tzurot/services/ai-worker/src/test/mocks/utils.mock.ts
+@tzurot/ai-worker:lint:   0:0  error  Parsing error: /home/user/tzurot/services/ai-worker/src/test/mocks/utils.mock.ts was not found by the project service. Consider either including it in the tsconfig.json or including it in allowDefaultProject
+@tzurot/ai-worker:lint: 
+@tzurot/ai-worker:lint: /home/user/tzurot/services/ai-worker/src/test/setup.ts
+@tzurot/ai-worker:lint:   0:0  error  Parsing error: /home/user/tzurot/services/ai-worker/src/test/setup.ts was not found by the project service. Consider either including it in the tsconfig.json or including it in allowDefaultProject
+@tzurot/ai-worker:lint: 
+@tzurot/ai-worker:lint: /home/user/tzurot/services/ai-worker/src/test/turnStoreTables.ts
+@tzurot/ai-worker:lint:   0:0  error  Parsing error: /home/user/tzurot/services/ai-worker/src/test/turnStoreTables.ts was not found by the project service. Consider either including it in the tsconfig.json or including it in allowDefaultProject
+@tzurot/ai-worker:lint: 
+@tzurot/ai-worker:lint: ✖ 18 problems (18 errors, 0 warnings)
+@tzurot/ai-worker:lint: 
+@tzurot/ai-worker:lint:  ELIFECYCLE  Command failed with exit code 1.
+@tzurot/bot-client:lint:  ELIFECYCLE  Command failed.
+@tzurot/ai-worker#lint:  ERROR  command (/home/user/tzurot/services/ai-worker) /opt/node24/bin/pnpm run lint exited (1)
+
+ Tasks:    24 successful, 27 total
+Cached:    13 cached, 27 total
+  Time:    1m8.384s 
+Failed:    @tzurot/ai-worker#lint
+
+ ERROR  run failed: command  exited (1)
+ ELIFECYCLE  Command failed with exit code 1.
+ ELIFECYCLE  Command failed with exit code 1.
