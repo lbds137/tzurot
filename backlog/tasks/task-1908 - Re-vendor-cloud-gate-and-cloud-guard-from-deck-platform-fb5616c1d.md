@@ -1,11 +1,10 @@
 ---
 id: TASK-1908
 title: Re-vendor cloud-gate and cloud-guard from deck-platform fb5616c1d
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-23T16:34:31Z'
-updated_date: '2026-12-23T19:16:35Z'
+updated_date: '2026-12-23T20:06:55Z'
 labels:
   - area:hooks
   - size:S
