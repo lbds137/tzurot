@@ -16,6 +16,7 @@
  */
 
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
+import type { TurnMode } from '@tzurot/common-types/types/schemas/message';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { DiagnosticCollector } from '../DiagnosticCollector.js';
 
@@ -66,6 +67,7 @@ export async function createDiagnosticCollectorForRequest(args: {
   personalityId: string;
   personalityName: string;
   personalityOwnerInternalId: string;
+  turnMode?: TurnMode;
 }): Promise<DiagnosticCollector> {
   const personalityOwnerDiscordId = await resolvePersonalityOwnerDiscordId(
     args.prisma,
@@ -80,5 +82,6 @@ export async function createDiagnosticCollectorForRequest(args: {
     userId: args.userId,
     guildId: args.serverId ?? null,
     channelId: args.channelId ?? '',
+    turnMode: args.turnMode,
   });
 }
