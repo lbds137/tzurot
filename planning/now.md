@@ -18,8 +18,8 @@ _Recently resolved items move to the GitHub release notes at ship time — this 
 
 _3.0.0 shipped 2026-12-22 18:27 UTC (PR 3023, `72decbe0e`; one additive migration, applied before the merge). 3.0.0 is the first stable release: new features bump the middle number, fixes the last, and the first changes only when something people use breaks, with Lila's yes._
 
-- **In already**: `TASK-1849`, one older-replies setting (PR 3026) · `TASK-1763` slices 4a, 4b-1 and 4b-2, the per-character memory switches page (PRs 3027, 3029, 3030) · `TASK-1467`, the card store moved to `backlog/` (PRs 3033, 3034; nothing users see, but it puts the release diff over GitHub's 300-file limit).
-- **Waiting on**: `TASK-1158` first slice, join messages in recent chat (Lila, 2026-12-22) · `TASK-1763` slice 4c, the bot-wide recap default.
+- **In already**: `TASK-1849`, one older-replies setting (PR 3026) · `TASK-1763` slices 4a, 4b-1 and 4b-2, the per-character memory switches page (PRs 3027, 3029, 3030) · `TASK-1467`, the card store moved to `backlog/` (PRs 3033, 3034; nothing users see, but it puts the release diff over GitHub's 300-file limit) · `TASK-1158` first slice, member joins in recent chat (PR 3037; smoke: reply to a real join and tag a character, no real join has been seen by the code yet).
+- **Waiting on**: `TASK-1763` slice 4c, the bot-wide recap default.
 - **Riding along if ready**: `TASK-1861` (reroll order for pending memories) · `TASK-1863` · `TASK-1760` release 2.
 - **Explicitly NOT in**: `TASK-1356` (BYOK rotation redesign: design first, security-critical) · `TASK-1347`/`1174` (design- or ops-sized) · recap on for everyone, which waits for the voice test (`TASK-1848`; Lila, 2026-12-22).
 - **Own `main`-cut PR, not this train**: `TASK-1862` (review-workflow port; its hand merge needs Lila's yes).

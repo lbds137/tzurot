@@ -1,6 +1,6 @@
 # Current
 
-> **NEXT (2026-12-23)**: `TASK-1158` member joins, then `TASK-1871` (trim rules), then `TASK-1763` slice 4c, then `TASK-1870` (remove shapes.inc); plan in `planning/now.md`, 3.0.0 smoke items below. Then: re-count `TASK-1788` prod duplicate facts (incl. `superseded_by_id = id`) and ask owner via `ask_question`; `TASK-1760` r2; `TASK-1782`; `TASK-1862`; `TASK-1644` Fable waves (12-20→01-03); 12-06 triage queue (`1694..1696`, `1698..1700`). Waiting on owner: `TASK-1400` blind packet; the one-pass smoke list below.
+> **NEXT (2026-12-23)**: `TASK-1871` (trim rules), then `TASK-1763` slice 4c, then `TASK-1870` (remove shapes.inc); plan in `planning/now.md`, 3.0.0 smoke items below. Then: re-count `TASK-1788` prod duplicate facts (incl. `superseded_by_id = id`) and ask owner via `ask_question`; `TASK-1760` r2; `TASK-1782`; `TASK-1862`; `TASK-1644` Fable waves (12-20→01-03); 12-06 triage queue (`1694..1696`, `1698..1700`). Waiting on owner: `TASK-1400` blind packet; the one-pass smoke list below.
 
 > **Version**: v3.0.0 — "plainer settings, steadier replies, and privacy fixes" — SHIPPED 2026-12-22 18:27 UTC (PR 3023; 33 PRs, 31 runtime; one additive migration, applied before the merge). Earlier versions: the git tags.
 
