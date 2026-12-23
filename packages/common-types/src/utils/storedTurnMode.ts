@@ -30,6 +30,20 @@ function fromTurnMode(metadata: Record<string, unknown>): TurnMode | null {
   return parsed.success ? parsed.data : { ...TURN_MODE_ALL_OFF };
 }
 
+/** The stricter of two modes, field by field. */
+export function stricterTurnMode(a: TurnMode, b: TurnMode): TurnMode {
+  return {
+    usesPast: a.usesPast && b.usesPast,
+    leavesTrace: a.leavesTrace && b.leavesTrace,
+    knowsYou: a.knowsYou && b.knowsYou,
+  };
+}
+
+/** True when the row's resolved mode leaves no trace; an unknown (null) mode is not one. */
+export function leavesNoTrace(metadata: unknown): boolean {
+  return resolveStoredTurnMode(metadata)?.leavesTrace === false;
+}
+
 /**
  * Resolve a row's `messageMetadata` to its turn mode.
  *
@@ -39,11 +53,10 @@ function fromTurnMode(metadata: Record<string, unknown>): TurnMode | null {
  *   leaves no trace elsewhere, any other or no kind = all off;
  *   `incognito: false` is all on; anything else gives no opinion.
  *
- * When both give an opinion the STRICTER one wins, field by field, rather than
- * `turnMode` taking precedence: three writers patch only the old marks onto
- * rows that may already carry `turnMode` (`RETROACTIVE_INCOGNITO_PATCH`,
- * `markTriggerUserRowsIncognito` through `incognitoMetadata`, and the reroll
- * commit, which keeps the old row's other keys).
+ * When both give an opinion the STRICTER one wins (`stricterTurnMode`), rather
+ * than `turnMode` taking precedence: two writers patch only the old marks onto
+ * rows that may already carry `turnMode` (`RETROACTIVE_INCOGNITO_PATCH`, and
+ * `markTriggerUserRowsIncognito` through `incognitoMetadata`).
  *
  * `incognito: false` recorded only the trace question, so an old fresh-mode
  * turn is not recognisable from it.
@@ -61,9 +74,5 @@ export function resolveStoredTurnMode(metadata: unknown): TurnMode | null {
   if (oldMarks === null || stored === null) {
     return oldMarks ?? stored;
   }
-  return {
-    usesPast: oldMarks.usesPast && stored.usesPast,
-    leavesTrace: oldMarks.leavesTrace && stored.leavesTrace,
-    knowsYou: oldMarks.knowsYou && stored.knowsYou,
-  };
+  return stricterTurnMode(oldMarks, stored);
 }

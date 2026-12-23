@@ -81,6 +81,8 @@ export const handleRoutingContextCreate = (deps: RouteDeps): RequestHandler => {
       return;
     }
 
+    // A caller that already holds a mode still pays this read and fails with it:
+    // accepted, because one endpoint answering one shape is simpler.
     let turnMode;
     try {
       // Sessions are keyed on the Discord id, not the internal user UUID

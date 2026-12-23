@@ -746,6 +746,34 @@ describe('History API Input Schema Tests', () => {
       expect(parse({ incognito: true, incognitoKind: 'other' })).toBe(false);
     });
 
+    it('keeps the turn mode on the check response and on the commit request', () => {
+      const turnMode = { usesPast: false, leavesTrace: true, knowsYou: true };
+      const response = {
+        rowId: 'row-1',
+        personalityId: 'pers-1',
+        personaId: 'persona-1',
+        ownerDiscordId: '900000000000000001',
+        incognito: false,
+        content: 'The reply',
+        discordMessageIds: ['111111111111111111'],
+        trigger: null,
+        memoryPlan: { kind: 'none' },
+      };
+
+      expect(RerollCheckResponseSchema.parse({ ...response, turnMode }).turnMode).toEqual(turnMode);
+      expect(RerollCheckResponseSchema.parse({ ...response, turnMode: 'bad' }).turnMode).toEqual({
+        usesPast: false,
+        leavesTrace: false,
+        knowsYou: false,
+      });
+      expect(RerollAssistantMessageRequestSchema.parse({ ...commit, turnMode }).turnMode).toEqual(
+        turnMode
+      );
+      expect(
+        RerollAssistantMessageRequestSchema.safeParse({ ...commit, turnMode: 'bad' }).success
+      ).toBe(false);
+    });
+
     it('accepts a commit response and rejects a negative count', () => {
       expect(
         RerollAssistantMessageResponseSchema.safeParse({ id: 'new', removedMemories: 0 }).success

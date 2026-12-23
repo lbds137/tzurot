@@ -21,6 +21,7 @@
 
 import { type Response, type RequestHandler } from 'express';
 import { MessageRole, ASSISTANT_ROW_OFFSET_MS } from '@tzurot/common-types/constants/message';
+import { SYNC_LIMITS } from '@tzurot/common-types/constants/timing';
 import {
   PersistAssistantMessageRequestSchema,
   PersistAssistantMessageResponseSchema,
@@ -124,6 +125,9 @@ async function markTriggerUserRowsIncognito(
           discordMessageId: { hasSome: triggerMessageIds },
         },
         select: { id: true },
+        // A user row is written with one Discord id, so the matches normally
+        // number at most the ids sent.
+        take: SYNC_LIMITS.MAX_MESSAGE_BATCH,
       });
       if (userRows.length < triggerMessageIds.length) {
         logger.warn(

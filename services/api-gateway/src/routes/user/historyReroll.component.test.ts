@@ -14,6 +14,8 @@ import { PrismaPGlite } from 'pglite-prisma-adapter';
 import { PrismaClient } from '@tzurot/common-types/services/prisma';
 import { generateRerolledConversationHistoryUuid } from '@tzurot/common-types/utils/deterministicUuid';
 import { sha256Hex } from '@tzurot/common-types/utils/sha256Hex';
+import { resolveStoredTurnMode } from '@tzurot/common-types/utils/storedTurnMode';
+import { markHistoryWindowIncognito } from '@tzurot/conversation-history';
 import { createTestPGlite, loadPGliteSchema, seedUserWithPersona } from '@tzurot/test-utils';
 import type { AuthenticatedRequest } from '../../types.js';
 import { asRouteHandler, stubRouteResolvers } from '../../test/shared-route-test-utils.js';
@@ -927,6 +929,35 @@ describe('reroll assistant reply (component, PGLite)', () => {
       expect(status).toHaveBeenCalledWith(404);
       expect(await visibility(NEW_MEMORY)).toBe('normal');
     });
+
+    it('leaves the old row’s turn mode and old marks as they were', async () => {
+      const stored = {
+        turnMode: { usesPast: false, leavesTrace: false, knowsYou: true },
+        incognito: true,
+        incognitoKind: 'session',
+      };
+      const json = JSON.stringify(stored);
+      await prisma.$executeRaw`UPDATE conversation_history SET message_metadata = ${json}::jsonb WHERE id = ${REPLY_A_ROW}::uuid`;
+
+      await abort({
+        rowId: REPLY_A_ROW,
+        attemptId: 'attempt-1',
+        jobId: 'job-1',
+        newMemoryIds: [],
+        newPendingIds: [],
+        keepMemoryIds: [],
+      });
+
+      const row = await prisma.conversationHistory.findUniqueOrThrow({
+        where: { id: REPLY_A_ROW },
+        select: { messageMetadata: true },
+      });
+      // The tombstone shows the abort did write this row.
+      expect(row.messageMetadata).toEqual({
+        ...stored,
+        abortedRerollAttempts: ['attempt-1'],
+      });
+    });
   });
 
   describe('review round 1', () => {
@@ -1307,6 +1338,115 @@ describe('reroll assistant reply (component, PGLite)', () => {
       });
       return row;
     }
+
+    describe('a reroll keeps the reply’s privacy mode', () => {
+      const allOn = { usesPast: true, leavesTrace: true, knowsYou: true };
+      const allOff = { usesPast: false, leavesTrace: false, knowsYou: false };
+      const noPast = { usesPast: false, leavesTrace: true, knowsYou: true };
+      const session = { usesPast: true, leavesTrace: false, knowsYou: true };
+
+      async function committedRowMetadataOf() {
+        const row = await prisma.conversationHistory.findUniqueOrThrow({
+          where: { id: generateRerolledConversationHistoryUuid(REPLY_A_ROW, 'attempt-1') },
+          select: { messageMetadata: true },
+        });
+        return row.messageMetadata;
+      }
+
+      it('the check reports the stored mode, and none for a row that records none', async () => {
+        const unmarked = await check(OWNER_DISCORD, REPLY_A_DISCORD_ID);
+        expect(unmarked.json.mock.calls[0][0]).not.toHaveProperty('turnMode');
+
+        await seedOldRowMetadata({ turnMode: noPast, incognito: false });
+        const marked = await check(OWNER_DISCORD, REPLY_A_DISCORD_ID);
+        expect(marked.json).toHaveBeenCalledWith(expect.objectContaining({ turnMode: noPast }));
+      });
+
+      it.each([
+        {
+          name: 'a no-past reply while the owner is back to normal',
+          stored: { turnMode: noPast, incognito: false },
+          body: { turnMode: noPast, incognito: false },
+          expected: { turnMode: noPast, incognito: false },
+        },
+        {
+          name: 'a normal reply while the owner has a no-trace session on',
+          stored: { turnMode: allOn, incognito: false },
+          body: { turnMode: session, incognito: true, incognitoKind: 'session' },
+          expected: { turnMode: session, incognito: true, incognitoKind: 'session' },
+        },
+        {
+          name: 'an anonymous summon reply',
+          stored: { turnMode: allOff, incognito: true, incognitoKind: 'summon' },
+          body: { turnMode: allOff, incognito: true, incognitoKind: 'summon' },
+          expected: { turnMode: allOff, incognito: true, incognitoKind: 'summon' },
+        },
+        {
+          name: 'a no-past reply committed by a caller that sends no mode',
+          stored: { turnMode: noPast, incognito: false },
+          body: { incognito: false },
+          expected: { turnMode: noPast, incognito: false },
+        },
+        {
+          name: 'a normal reply rerolled while the owner reads no past',
+          stored: { turnMode: allOn, incognito: false },
+          body: { turnMode: noPast, incognito: false },
+          expected: { turnMode: noPast, incognito: false },
+        },
+        {
+          name: 'a reply to a row that records no mode',
+          stored: {},
+          body: {},
+          expected: { incognito: false },
+        },
+      ])('stores $name no looser than before', async ({ stored, body, expected }) => {
+        await seedOldRowMetadata(stored);
+
+        await commit(commitBody(body));
+
+        expect(await committedRowMetadataOf()).toEqual(expected);
+      });
+
+      it('a row tightened between the check and the commit stores no trace', async () => {
+        await seedOldRowMetadata({ turnMode: allOn, incognito: false });
+        const checked = await check(OWNER_DISCORD, REPLY_A_DISCORD_ID);
+        expect(checked.json).toHaveBeenCalledWith(expect.objectContaining({ turnMode: allOn }));
+
+        await markHistoryWindowIncognito(prisma, {
+          personaIds: [OWNER_PERSONA],
+          cutoff: new Date(0),
+        });
+        await commit(commitBody({ turnMode: allOn, incognito: false }));
+
+        expect(await committedRowMetadataOf()).toEqual({
+          turnMode: session,
+          incognito: true,
+          incognitoKind: 'session',
+        });
+      });
+
+      it.each([
+        { name: 'all on', stored: allOn, usesPast: true },
+        { name: 'without past only', stored: noPast, usesPast: false },
+      ])(
+        'the retroactive window patch turns a row stored $name into no trace, keeping usesPast',
+        async ({ stored, usesPast }) => {
+          await seedOldRowMetadata({ turnMode: stored, incognito: false });
+
+          await markHistoryWindowIncognito(prisma, {
+            personaIds: [OWNER_PERSONA],
+            cutoff: new Date(0),
+          });
+
+          const { messageMetadata } = await oldRowMetadata();
+          expect(resolveStoredTurnMode(messageMetadata)).toEqual({
+            usesPast,
+            leavesTrace: false,
+            knowsYou: true,
+          });
+        }
+      );
+    });
 
     describe('M2: abort and commit serialize on the old row', () => {
       it('commit first: the abort reports committed and the new memories stay', async () => {

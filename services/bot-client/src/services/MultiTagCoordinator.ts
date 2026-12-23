@@ -520,12 +520,13 @@ export class MultiTagCoordinator {
       if (registration !== 'registered') {
         return { kind: registration, jobId: result.jobId, personality: resolved.personality };
       }
+      const { personaId, turnMode } = result.trackingContext;
       return {
         kind: 'submitted',
         jobId: result.jobId,
         personality: resolved.personality,
-        personaId: result.trackingContext.personaId,
-        ...(result.trackingContext.turnMode && { turnMode: result.trackingContext.turnMode }),
+        personaId,
+        ...(turnMode !== undefined && { turnMode }),
         source: resolved.source,
         isAutoResponse: resolved.isAutoResponse,
       };

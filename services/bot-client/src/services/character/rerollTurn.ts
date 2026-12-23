@@ -19,11 +19,18 @@
  * characterTurn helpers are reused as-is; this module only orchestrates.
  */
 
-import { SnowflakeUtil, type MessageContextMenuCommandInteraction, type User } from 'discord.js';
+import {
+  SnowflakeUtil,
+  type Message,
+  type MessageContextMenuCommandInteraction,
+  type User,
+} from 'discord.js';
 import { filterValidDiscordIds } from '@tzurot/common-types/constants/discord';
 import { isTypingChannel, type TypingChannel } from '@tzurot/common-types/types/discord-types';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { TURN_MODE_ALL_OFF, type TurnMode } from '@tzurot/common-types/types/schemas/message';
+import { stricterTurnMode } from '@tzurot/common-types/utils/storedTurnMode';
 import type { z } from 'zod';
 import type { RerollCheckResponseSchema } from '@tzurot/common-types/schemas/api/history';
 import { clientsForUser } from '../../utils/gatewayClients.js';
@@ -148,6 +155,50 @@ function splitIncognito(
 }
 
 /**
+ * The privacy mode this attempt runs under, written to the job's context for a
+ * turn that is not anonymous. Anonymous is all off (the context is left as
+ * built). Otherwise the turn owner's mode now, tightened by the replaced row's.
+ * When the context carries no mode it stays without one, since a present mode
+ * stops the worker reading the live session, and the row's mode is what the
+ * attempt is tracked under.
+ */
+function applyRerollMode(
+  context: { turnMode?: TurnMode },
+  preflight: RerollPreflight,
+  anonymous: boolean
+): TurnMode | undefined {
+  if (anonymous) {
+    return { ...TURN_MODE_ALL_OFF };
+  }
+  if (context.turnMode === undefined) {
+    return preflight.turnMode;
+  }
+  if (preflight.turnMode !== undefined) {
+    context.turnMode = stricterTurnMode(context.turnMode, preflight.turnMode);
+  }
+  return context.turnMode;
+}
+
+/**
+ * The message the reroll's context is built around: the trigger, or a synthetic
+ * one for a reply that had none. Null when the trigger cannot be fetched.
+ */
+async function rerollAnchor(
+  channel: TypingChannel,
+  preflight: RerollPreflight
+): Promise<Message | null> {
+  if (preflight.trigger === null) {
+    return createSyntheticWeighInAnchor(channel);
+  }
+  try {
+    return await channel.messages.fetch(preflight.trigger.discordMessageId);
+  } catch (err) {
+    logger.warn({ err, rowId: preflight.rowId }, 'Reroll trigger message could not be fetched');
+    return null;
+  }
+}
+
+/**
  * Build and submit the reroll job. Throws on infrastructure failures (gateway,
  * Discord); the caller releases the guard and renders the failure.
  *
@@ -185,16 +236,9 @@ export async function submitRerollTurn(input: {
   const botUserId = interaction.client.user.id;
   const { trigger } = preflight;
 
-  let anchor;
-  if (trigger !== null) {
-    try {
-      anchor = await channel.messages.fetch(trigger.discordMessageId);
-    } catch (err) {
-      logger.warn({ err, rowId: preflight.rowId }, 'Reroll trigger message could not be fetched');
-      return refused(TRIGGER_GONE_MESSAGE);
-    }
-  } else {
-    anchor = createSyntheticWeighInAnchor(channel);
+  const anchor = await rerollAnchor(channel, preflight);
+  if (anchor === null) {
+    return refused(TRIGGER_GONE_MESSAGE);
   }
 
   const isWeighInMode = trigger === null;
@@ -242,6 +286,7 @@ export async function submitRerollTurn(input: {
     ...bounds.history,
     ...(sessionIncognito ? { skipMemoryWrite: true } : {}),
   };
+  const turnMode = applyRerollMode(context, preflight, anonymous);
 
   const { jobId, requestId } = await generate(personality, context);
   // Tracked before anything else can throw: a running job without a tracker
@@ -258,6 +303,7 @@ export async function submitRerollTurn(input: {
     rowId: preflight.rowId,
     attemptId,
     preflight,
+    ...(turnMode !== undefined && { turnMode }),
   });
 
   await rememberRerollJob(redis, jobId, {

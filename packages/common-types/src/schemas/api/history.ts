@@ -5,7 +5,11 @@
  */
 
 import { z } from 'zod';
-import { incognitoKindSchema } from '../../types/schemas/message.js';
+import {
+  incognitoKindSchema,
+  turnModeOrAllOffSchema,
+  turnModeSchema,
+} from '../../types/schemas/message.js';
 import {
   EDIT_RESPONSE_MAX_CONTENT_LENGTH,
   MAX_REPLY_CHUNKS,
@@ -284,6 +288,11 @@ export const RerollCheckResponseSchema = z.object({
   incognito: z.boolean(),
   /** The row's stored anonymity kind; absent on legacy rows (a reroll then runs anonymous). */
   incognitoKind: incognitoKindSchema.optional(),
+  /**
+   * The row's resolved turn mode (`resolveStoredTurnMode`); a reroll is never
+   * looser. Absent when the row records no mode.
+   */
+  turnMode: turnModeOrAllOffSchema.optional(),
   /** The stored reply text, without bot-added footers or DM prefixes. */
   content: z.string(),
   discordMessageIds: z.array(z.string()).min(1),
@@ -316,6 +325,11 @@ export const RerollAssistantMessageRequestSchema = z.object({
   incognito: z.boolean().optional(),
   /** How the incognito reply was anonymous; copied onto the new row. */
   incognitoKind: incognitoKindSchema.optional(),
+  /**
+   * The mode the reroll ran under. The gateway stores the stricter of it, the
+   * old row's mode and what `incognito` implies.
+   */
+  turnMode: turnModeSchema.optional(),
   /**
    * Memories the new reply wrote; the commit must not treat them as the old
    * reply's. Fallback only: when the job's stored result vouches for this row

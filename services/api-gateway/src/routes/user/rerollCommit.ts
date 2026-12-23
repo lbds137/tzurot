@@ -7,13 +7,13 @@
 
 import { MessageRole } from '@tzurot/common-types/constants/message';
 import type { RerollAssistantMessageRequestSchema } from '@tzurot/common-types/schemas/api/history';
-import { type IncognitoKind } from '@tzurot/common-types/types/schemas/message';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { countTextTokens } from '@tzurot/common-types/utils/tokenCounter';
 import { propagateDeletionToFacts } from '@tzurot/conversation-history';
 import type { RouteDeps } from '../routeDeps.js';
 import {
   REROLL_TRANSACTION_OPTIONS,
+  committedMode,
   committedRowMetadata,
   isTombstoned,
   lockHistoryRow,
@@ -46,8 +46,6 @@ export interface CommitArgs {
   };
   body: RerollBody;
   newId: string;
-  incognito: boolean;
-  incognitoKind: IncognitoKind | undefined;
   memoryIds: string[];
   pendingIds: string[];
   /** What the committing attempt wrote (its job result's lists, else the body's). */
@@ -69,7 +67,7 @@ export interface CommitArgs {
  * the route runs once it has answered.
  */
 export async function commitReroll(args: CommitArgs): Promise<number> {
-  const { prisma, row, body, newId, incognito, incognitoKind, memoryIds, pendingIds } = args;
+  const { prisma, row, body, newId, memoryIds, pendingIds } = args;
   const thinking = body.thinkingContent ?? null;
   const now = new Date();
   return prisma.$transaction(async tx => {
@@ -92,6 +90,9 @@ export async function commitReroll(args: CommitArgs): Promise<number> {
     if (softDeleted.count !== 1) {
       throw new RowChangedError();
     }
+    // Decided from the row as re-read under the lock, so a patch that landed
+    // after the route's own read still tightens the new row.
+    const mode = committedMode(current?.messageMetadata, body);
     await tx.conversationHistory.create({
       data: {
         id: newId,
@@ -106,7 +107,12 @@ export async function commitReroll(args: CommitArgs): Promise<number> {
         // The new reply takes the old one's place in the timeline.
         createdAt: row.createdAt,
         thinkingContent: thinking === '' ? null : thinking,
-        messageMetadata: committedRowMetadata(current?.messageMetadata, incognito, incognitoKind),
+        messageMetadata: committedRowMetadata(
+          current?.messageMetadata,
+          mode.incognito,
+          mode.incognitoKind,
+          mode.turnMode
+        ),
       },
     });
     // The committing attempt's own memories are live. The worker reports an id

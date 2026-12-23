@@ -404,6 +404,12 @@ describe('reroll routes', () => {
         ...ROW,
         messageMetadata: { incognito: true, incognitoKind: 'summon' },
       });
+      // The commit decides the mode from the row as re-read under the lock.
+      historyFindUnique.mockResolvedValue({
+        messageMetadata: { incognito: true, incognitoKind: 'summon' },
+        content: 'OLD',
+        deletedAt: null,
+      });
 
       await run(handleRerollAssistantMessage, commitBody);
 
