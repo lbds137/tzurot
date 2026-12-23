@@ -36,11 +36,16 @@ Known gaps at filing (read in the code unless marked):
 
 Gaps found while fixing TASK-1861 (read in the code, none reproduced):
 - `personality/delete.ts` counts pending memories, then deletes them only when that count was above zero, so one created in between keeps its text after the character is gone. Drop the condition.
-- `memorySingle.ts` soft-deletes one memory and never looks at pending rows. Whether a pending row can still hold the same text there is not examined for chunked memories.
+- `memorySingle.ts` soft-deletes one memory and never looks at pending rows. Examined 2026-12-23 (code reading): no pending delete is needed. A pending row can outlive its stored memory, but the retry inserts under the same id with `ON CONFLICT (id) DO NOTHING` (`PgvectorMemoryAdapter.ts`), so a deleted memory stays deleted. A chunk that was never stored can still appear later; it was not part of what the user deleted.
 - A reroll abort with no usable job result deletes pending rows only for the row's own persona, but updates memories for all of the owner's personas. A pending row under another persona survives and can be stored later.
 - An edited reply rewrites a pending row's text in place. The retry then writes a memory id that differs from the one an earlier plan or job result named.
 - Memory and pending ids are hashes of the exchange text. When two exchanges, or two reroll attempts, have identical text, removing one removes the memory of the other. Reporting the existing pending id on a unique violation was considered and rejected: an abort would then delete a pending row owned by a different live exchange. The fix is an owner check, not a wider id list.
 - Forgetting a recent time window (`executeForgetWindow` in `memoryIncognito.ts`) updates memories first and history rows second. A reroll commit or abort locks the history row first and memories second. Run together on the same rows they can deadlock; Postgres then rolls one of them back with an error. Read in the code, not reproduced, and older than the TASK-1861 fix. The shared path should fix one lock order.
+
+Slices of the shared path (2026-12-23):
+- A: `retireMemories.ts` in packages/conversation-history (pending rows first, then memories), used by the package's own delete and purge, and a lint rule that makes any other site give a written reason.
+- B: reroll commit, abort and sweep move onto it.
+- C: the memory routes and `personality/delete.ts` move onto it. In the same slice, apply the TASK-1865 rule there: `memoryBatch.ts`, `memoryBatchHelpers.ts` and `memoryIncognito.ts` check the pin per row (read in the code, not reproduced), so a long memory with one pinned chunk loses its other chunks. A pin on any chunk keeps the whole memory.
 
 Order: the store list comes before TASK-1800 slices B and C. TASK-1859 and TASK-1861 go through the shared path unless 1861 is needed sooner.
 
