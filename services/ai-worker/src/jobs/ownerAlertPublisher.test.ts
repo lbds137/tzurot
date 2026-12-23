@@ -1,12 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
-import { JobType } from '@tzurot/common-types/constants/queue';
-import {
-  createOwnerAlertPublisher,
-  OWNER_ALERT_DEDUP_SECONDS,
-  type OwnerAlertInput,
-} from './ownerAlertPublisher.js';
+import { JobType, OWNER_ALERT_DEDUP_SECONDS } from '@tzurot/common-types/constants/queue';
+import { createOwnerAlertPublisher, type OwnerAlertInput } from './ownerAlertPublisher.js';
 import {
   createFakeOwnerAlertQueue,
   createFakeOwnerAlertRedis,

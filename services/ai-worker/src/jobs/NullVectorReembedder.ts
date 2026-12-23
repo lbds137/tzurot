@@ -36,10 +36,14 @@ export class NullVectorReembedder {
     private readonly memoryManager?: PgvectorMemoryAdapter
   ) {}
 
-  /** One sweep pass. Never throws — a failed row logs and counts. */
+  /**
+   * One sweep pass. A failed row logs and counts; the pass throws when there is
+   * no memory adapter or when every scanned row failed (pinned by
+   * `NullVectorReembedder.test.ts`).
+   */
   async sweep(): Promise<SweepStats> {
     if (this.memoryManager === undefined) {
-      return { scanned: 0, reembedded: 0, failed: 0 };
+      throw new Error('Memory adapter unavailable');
     }
 
     // Raw SQL: `embedding` is Unsupported("vector") in Prisma, so the typed
@@ -73,6 +77,9 @@ export class NullVectorReembedder {
     }
 
     logger.info({ scanned: rows.length, reembedded, failed }, 'NULL-vector sweep complete');
+    if (failed === rows.length) {
+      throw new Error('NULL-vector re-embed failed for every scanned row');
+    }
     return { scanned: rows.length, reembedded, failed };
   }
 }

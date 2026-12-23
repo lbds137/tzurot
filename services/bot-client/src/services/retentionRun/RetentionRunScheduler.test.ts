@@ -12,6 +12,7 @@ import type { Redis } from 'ioredis';
 import type { RetentionPreviewResponse } from '@tzurot/common-types/schemas/api/internal';
 import type { RetentionPreviewUser } from './types.js';
 import { PENDING_REPORT_KEY } from './retentionPendingReport.js';
+import { createFakeJobHealthRedis } from '../../test/mocks/jobHealthRedis.mock.js';
 
 let mockNodeEnv: 'production' | 'development' | 'test' = 'production';
 let mockAutorunEnabled = true;
@@ -130,9 +131,14 @@ function makeRedis(
   del: ReturnType<typeof vi.fn>;
 } {
   return {
-    get: vi.fn(async (key: string) =>
-      key === PENDING_REPORT_KEY ? pendingReportValue : cooldownValue
-    ),
+    // The job-health hash commands and the alert sentinel's `set`.
+    ...createFakeJobHealthRedis().redis,
+    get: vi.fn(async (key: string) => {
+      if (key === PENDING_REPORT_KEY) {
+        return pendingReportValue;
+      }
+      return key === 'retention-run:cooldown' ? cooldownValue : null;
+    }),
     setex: vi.fn().mockResolvedValue('OK'),
     del: vi.fn().mockResolvedValue(1),
   } as unknown as Redis & {
@@ -658,5 +664,100 @@ describe('runRetentionTick — never rejects', () => {
 
     await expect(runRetentionTick(client, redis)).resolves.toBeUndefined();
     expect(mockPostOwnerChannelEmbed).not.toHaveBeenCalled();
+  });
+});
+
+describe('runRetentionTick — job health', () => {
+  const HEALTH_KEY = 'scheduled-job:health:retention-run';
+
+  function statefulRedis() {
+    const fake = createFakeJobHealthRedis();
+    return { ...fake, client: fake.redis as unknown as Redis };
+  }
+
+  function postedTitles(): string[] {
+    return mockPostOwnerChannelEmbed.mock.calls.map(
+      call => (call[1] as { toJSON: () => { title?: string } }).toJSON().title ?? ''
+    );
+  }
+
+  it('alerts once for a run that crashes every day, across the cooldown ticks', async () => {
+    mockServiceClient.retentionPreview.mockRejectedValue(new TypeError('boom'));
+    const { client: redis, store } = statefulRedis();
+
+    await runRetentionTick(client, redis);
+    expect(mockPostOwnerChannelEmbed).not.toHaveBeenCalled();
+    store.set('retention-run:cooldown', 'armed');
+    await runRetentionTick(client, redis);
+    await runRetentionTick(client, redis);
+    store.delete('retention-run:cooldown');
+    await runRetentionTick(client, redis);
+
+    expect(postedTitles()).toEqual([expect.stringContaining('failing: retention-run')]);
+  });
+
+  it('counts a preview that is not ok as a failure', async () => {
+    mockServiceClient.retentionPreview.mockResolvedValue({ ok: false, error: 'gateway down' });
+    const { client: redis, hashes } = statefulRedis();
+
+    await runRetentionTick(client, redis);
+    await runRetentionTick(client, redis);
+
+    expect(hashes.get(HEALTH_KEY)?.failStreak).toBe('2');
+    expect(postedTitles()).toHaveLength(1);
+  });
+
+  it('counts a lease that cannot be taken as a failure', async () => {
+    mockServiceClient.retentionPreview.mockResolvedValue({ ok: true, data: makePreview([]) });
+    mockServiceClient.retentionRunBegin.mockResolvedValue({
+      ok: false,
+      kind: 'network',
+      error: 'ECONNREFUSED',
+      status: 0,
+    });
+    const { client: redis, hashes } = statefulRedis();
+
+    await runRetentionTick(client, redis);
+
+    expect(hashes.get(HEALTH_KEY)?.failStreak).toBe('1');
+  });
+
+  it('a completed live run records a success and resets the streak', async () => {
+    mockServiceClient.retentionPreview.mockResolvedValue({ ok: true, data: makePreview([]) });
+    mockServiceClient.retentionRunBegin.mockResolvedValue({
+      ok: true,
+      data: { runId: RUN_ID, leaseTtlMs: 600000 },
+    });
+    const { client: redis, hashes } = statefulRedis();
+    hashes.set(HEALTH_KEY, { failStreak: '1' });
+
+    await runRetentionTick(client, redis);
+
+    expect(hashes.get(HEALTH_KEY)).toEqual({
+      failStreak: '0',
+      lastSuccessAt: expect.any(String) as string,
+    });
+  });
+
+  it.each([
+    ['rehearsal', 'development', true],
+    ['nag', 'production', false],
+  ] as const)('a %s tick that returns normally records a success', async (_, env, autorun) => {
+    mockNodeEnv = env;
+    mockAutorunEnabled = autorun;
+    mockServiceClient.retentionPreview.mockResolvedValue({ ok: true, data: makePreview([]) });
+    const { client: redis, hashes } = statefulRedis();
+
+    await runRetentionTick(client, redis);
+
+    expect(hashes.get(HEALTH_KEY)?.lastSuccessAt).toBeDefined();
+  });
+
+  it('keeps the tick resolving when the health writes fail', async () => {
+    mockServiceClient.retentionPreview.mockRejectedValue(new Error('boom'));
+    const fake = statefulRedis();
+    fake.redis.hincrby.mockRejectedValue(new Error('redis down'));
+
+    await expect(runRetentionTick(client, fake.client)).resolves.toBeUndefined();
   });
 });

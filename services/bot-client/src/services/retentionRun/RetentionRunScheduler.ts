@@ -27,6 +27,14 @@ import type { Redis } from 'ioredis';
 import { getConfig } from '@tzurot/common-types/config/config';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { createIntervalScheduler } from '@tzurot/common-types/utils/intervalScheduler';
+import { RETENTION_RUN_JOB } from '@tzurot/common-types/constants/scheduledJobs';
+import {
+  FAILURE_STREAK_ALERT_THRESHOLD,
+  buildJobFailingAlert,
+  recordJobFailure,
+  recordJobSuccess,
+} from '@tzurot/common-types/utils/scheduledJobHealth';
+import { postJobAlert } from '../jobHealth/postJobAlert.js';
 import { getServiceClient } from '../../utils/gatewayClients.js';
 import { postOwnerChannelEmbed } from '../../utils/ownerChannel.js';
 import { beginRetentionRunLease, releaseRetentionRunLease } from './retentionRunLease.js';
@@ -80,15 +88,18 @@ export function stopRetentionRunScheduler(): void {
 }
 
 /**
- * One tick: resolve the mode fresh, dispatch to it, and swallow anything it
- * throws — the interval scheduler fires this unawaited, so a rejection here
- * would surface as an unhandled rejection.
+ * One tick: resolve the mode fresh, dispatch to it, record how it went, and
+ * swallow anything it throws — the interval scheduler fires this unawaited, so
+ * a rejection here would surface as an unhandled rejection.
  */
 export async function runRetentionTick(client: Client, redis: Redis): Promise<void> {
   const mode = resolveRetentionRunMode();
   try {
     if (mode === 'rehearsal') {
       await runRetentionRehearsal(client, redis);
+      // Non-live ticks count too, so that a switch to live mode does not start
+      // out overdue.
+      await noteRetentionSuccess(redis);
       return;
     }
     if (mode === 'nag') {
@@ -97,11 +108,44 @@ export async function runRetentionTick(client: Client, redis: Redis): Promise<vo
       // stash itself, so replay is the only path back to delivery.
       await replayPendingReport(client, redis);
       await runRetentionNagCheck(client, redis);
+      await noteRetentionSuccess(redis);
       return;
     }
-    await runLiveTick(client, redis);
+    if ((await runLiveTick(client, redis)) === 'failed') {
+      await noteRetentionFailure(client, redis, 'GatewayCallFailed');
+    }
   } catch (error) {
     logger.warn({ err: error, mode }, 'Retention job tick failed');
+    await noteRetentionFailure(client, redis, error instanceof Error ? error.name : typeof error);
+  }
+}
+
+/** Fail-open: a Redis error here never changes the tick's outcome. */
+async function noteRetentionSuccess(redis: Redis): Promise<void> {
+  try {
+    await recordJobSuccess(redis, RETENTION_RUN_JOB.name, new Date());
+  } catch (error) {
+    logger.warn({ err: error }, 'Could not record retention run success');
+  }
+}
+
+/** Count a failed tick, and alert the owner once the streak reaches the threshold. */
+async function noteRetentionFailure(
+  client: Client,
+  redis: Redis,
+  errorName: string
+): Promise<void> {
+  try {
+    const streak = await recordJobFailure(redis, RETENTION_RUN_JOB.name);
+    if (streak >= FAILURE_STREAK_ALERT_THRESHOLD) {
+      await postJobAlert(
+        client,
+        redis,
+        buildJobFailingAlert(RETENTION_RUN_JOB.name, streak, errorName)
+      );
+    }
+  } catch (error) {
+    logger.warn({ err: error }, 'Could not record retention run failure');
   }
 }
 
@@ -120,10 +164,15 @@ async function reportLiveRun(client: Client, redis: Redis, outcome: LiveRunOutco
 
 /**
  * The live-run tick: pre-run preview → take the run lease → arm the cooldown
- * → run notify/purge/reconcile → release the lease → report. Exported for
- * tests; dispatched to by `runRetentionTick` when the mode is `live`.
+ * → run notify/purge/reconcile → release the lease → record success → report.
+ * Exported for tests; dispatched to by `runRetentionTick` when the mode is
+ * `live`. A tick skipped for cooldown or a busy lease is `neutral`: it neither
+ * counts as a failure nor resets the streak.
  */
-export async function runLiveTick(client: Client, redis: Redis): Promise<void> {
+export async function runLiveTick(
+  client: Client,
+  redis: Redis
+): Promise<'ran' | 'neutral' | 'failed'> {
   // Replay before the cooldown read so a stashed report gets retried on
   // every hourly tick during the cooldown window — which is exactly when no
   // new report will be generated to take its place.
@@ -132,7 +181,7 @@ export async function runLiveTick(client: Client, redis: Redis): Promise<void> {
   const cooling = await redis.get(LIVE_COOLDOWN_KEY);
   if (cooling !== null) {
     logger.debug('Retention live run is in cooldown');
-    return;
+    return 'neutral';
   }
 
   const serviceClient = getServiceClient();
@@ -142,7 +191,7 @@ export async function runLiveTick(client: Client, redis: Redis): Promise<void> {
       { error: previewResult.error },
       'Retention preview fetch failed; skipping live run'
     );
-    return;
+    return 'failed';
   }
   const preview = previewResult.data;
 
@@ -152,14 +201,14 @@ export async function runLiveTick(client: Client, redis: Redis): Promise<void> {
       { holder: begin.holder },
       'Retention run lease is held by another run; skipping this tick'
     );
-    return;
+    return 'neutral';
   }
   if (begin.kind === 'failed') {
     logger.warn(
       { error: begin.error },
       'Failed to take the retention run lease; skipping this tick'
     );
-    return;
+    return 'failed';
   }
 
   const { runId } = begin;
@@ -174,5 +223,7 @@ export async function runLiveTick(client: Client, redis: Redis): Promise<void> {
     await releaseRetentionRunLease(serviceClient, runId);
   }
 
+  await noteRetentionSuccess(redis);
   await reportLiveRun(client, redis, outcome);
+  return 'ran';
 }

@@ -232,10 +232,21 @@ export const REDIS_KEY_PREFIXES = {
    * Per-alertKey "already alerted in this window" sentinel for generic owner
    * alerts. Key: `owner-alert:sent:{alertKey}`. Value: '1'. Set with NX and a
    * TTL (the dedup window), so a persistent condition re-alerts once per
-   * window. Consumer: ai-worker's owner-alert publisher.
+   * window. Consumers: ai-worker's owner-alert publisher, and bot-client's
+   * job alerts (which set it only after a delivered post).
    */
   OWNER_ALERT_SENTINEL: 'owner-alert:sent:',
+  /**
+   * Per-job health hash. Key: `scheduled-job:health:{jobName}`. Fields:
+   * `lastSuccessAt`, `firstSeenAt` (epoch ms), `failStreak`. No TTL — an
+   * expired record would read as a job never seen. Consumers: ai-worker's
+   * scheduled worker, bot-client's overdue check and retention tick.
+   */
+  SCHEDULED_JOB_HEALTH: 'scheduled-job:health:',
 } as const;
+
+/** Dedup window for owner alerts: one alert per alertKey per this many seconds */
+export const OWNER_ALERT_DEDUP_SECONDS = 86400;
 
 /**
  * Redis pub/sub channels
