@@ -6,10 +6,11 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-21T23:21:12Z'
+updated_date: '2026-12-23T06:15:52Z'
 labels:
   - area:ai-worker
   - size:L
-  - state:dependent
+  - state:ready
 dependencies: []
 priority: high
 ordinal: 1797000
@@ -37,4 +38,6 @@ Found while grounding TASK-1834 (read on develop at 03437cd53):
 - From the PR 3015 review: a turn that ends in an error or timeout notice reaches the save step with a synthetic result that has no metadata (`buildSyntheticErrorResult`, `synthesizeFailureResult`, read by `incognitoFields` in `SlotDeliveryService.saveTurn`). The notice row is then saved with no mark, and `markTriggersIfIncognito` in `conversationAssistantMessage.ts` leaves the triggering user row unmarked too. Take the mode from the job, not from the result, on every error path (failure listener, orphan sweep, multi-character timeout), with a test per path.
 
 - Carried from TASK-1840: `LEAVES_TRACE_WHERE` (`packages/common-types/src/services/storedTurnModeSql.ts`) is spread into a where clause and takes the caller's `OR`/`AND` keys. Make it nestable before giving it a second caller.
+
+Split into three PRs. A: the mode is resolved on arrival and carried in the job (branch feat/carry-turn-mode). B: the mode is written on the user, assistant, error and partial rows and on the old-mark-only paths above, a reroll or edit uses the stricter of stored and current, a reply answering several people uses the strictest. C, one release later: the worker stops reading the mode store. B also takes PR 2985 round 2 low (c) and PR 3018 round 1 low (a). Its dependency TASK-1834 is merged.
 <!-- SECTION:NOTES:END -->
