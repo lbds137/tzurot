@@ -20,7 +20,7 @@ Also added `importSource: 'shapes_inc'` and `shapesUsername: <slug>` to affected
 
 **Why manual**: This is a data normalization, not a schema change. Prisma migrations operate on schema (DDL), not data (DML). A seed script would be inappropriate since this should only run once.
 
-**Impact if not applied**: Strategy 3 of `ShapesImportResolver` (`shapesId` JSON path lookup) won't match script-imported personalities. The resolver falls through to its error message suggesting a full import first. No data corruption — just a missed lookup path.
+**Impact if not applied** (at the time; `ShapesImportResolver` has since been removed with the import feature): its Strategy 3 (`shapesId` JSON path lookup) wouldn't match script-imported personalities. The resolver fell through to its error message suggesting a full import first. No data corruption — just a missed lookup path.
 
 **SQL applied**:
 

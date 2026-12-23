@@ -59,7 +59,7 @@ There is no official discord.js guide page for user installs (the guide document
 
 - **No command declares either field** (`grep setIntegrationTypes|setContexts|integration_types|contexts` over `services/` → 0), so every command ships as guild install only. `defineCommand` (`services/bot-client/src/utils/defineCommand.ts`) has no per-command flag for it.
 - **A webhook-free render path already exists.** `DiscordResponseSender.ts` routes guild text channels to webhooks and everything else to a direct send that prefixes `**DisplayName:**`; chunking, TTS attachment, and message-id bookkeeping are shared. That direct path is the template, but it calls `channel.send()`; the user-install path must go through the interaction's reply and follow-ups and respect the five-follow-up cap.
-- **The commands that already run in bot DMs are the natural first wave**: `/chat`, `/memory`, `/settings`, `/history`, `/inspect`, `/notifications`, `/feedback`, `/persona`, `/character`, `/shapes`. Only `/channel *` and the guild scopes of `/deny` require a guild (`requireManageMessagesContext`).
+- **The commands that already run in bot DMs are the natural first wave**: `/chat`, `/memory`, `/settings`, `/history`, `/inspect`, `/notifications`, `/feedback`, `/persona`, `/character`. Only `/channel *` and the guild scopes of `/deny` require a guild (`requireManageMessagesContext`).
 - **Environment resolution collapses every non-guild channel into one `dm` shape** (`services/bot-client/src/utils/discordContext.ts`); a group DM currently reads as a direct message. It needs a third arm keyed on `interaction.context`, and the prompt's `<location>` needs a group-DM rendering.
 - **History keying survives intact.** Rows are keyed on `(channelId, personalityId, personaId)` with `guildId` null for DMs, and `channel_id` is on every interaction. "The character remembers this DM thread" works with no new plumbing. Do not key on recipients: the interaction's partial `channel` guarantees only `id` and `type`.
 - **Unaffected**: bot-DM behaviour (message events with content still arrive there), the DM pre-warmers, the DM session processor, the retention notice DMs. Those all concern DMs the bot is a participant of.
@@ -79,7 +79,6 @@ Grouped by the wave they belong to; each names the mechanism it rests on and its
 
 - `/memory`, `/settings` (including `data export` and `data delete`), `/persona`, `/character`, `/history`, `/inspect`, `/notifications`, `/feedback` from anywhere. Reuses everything as is. Data-rights access should not depend on being in the right server; this is the most defensible use of the surface. The export delivers as an attachment on the interaction response.
 - **Per-context persona auto-selection**: `interaction.context` distinguishes guild, bot DM, and private channel, so a "work" persona could present in guilds and a private one in DMs. Risk: a silently swapped identity is worse than a manual one; needs an indicator and an opt-out. Owner taste.
-- **`/shapes import` as an acquisition path**: someone sees a friend's character in a server Tzurot will never join, installs the app on their account, imports. Risk: growth outruns the privileged-intent review threshold.
 
 **Wave 2 — a character in a DM with a friend, or a group DM**
 

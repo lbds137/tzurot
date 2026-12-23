@@ -7,7 +7,7 @@
  * 3. Build the per-section file map (JSON + Markdown) and ZIP it
  * 4. Store the archive in ExportJob.fileData (BYTEA) and update status
  *
- * Self-contained like the shapes export: status lives on the ExportJob row;
+ * Self-contained (the shapes.inc export it once mirrored is removed): status lives on the ExportJob row;
  * the user downloads via the public /exports/:token route until expiry.
  */
 

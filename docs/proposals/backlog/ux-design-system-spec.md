@@ -32,7 +32,6 @@ Today the same entity changes emoji per view (character: 📚 browse / 👁️ v
 | Voice | 🎤 | voice | view currently 🎙️ — collapse to 🎤 |
 | API key | 💳 | API key | Keeps the established wallet identity — and avoids colliding with the 🔑 needs-key badge (collision rule below) |
 | Denylist entry | 🚫 | denial | |
-| Shapes | 🔗 | shapes.inc character | already stable — the exemplar |
 
 Title grammar: `{entity emoji} {Title}` — browse: `🎭 Characters` (plural noun, drop the "X Browser" suffix); detail: `🎭 {Name}`; edit: `🎭 Editing: {Name}`; search results: `🧠 Memory Search`. Status/outcome embeds keep action emoji (✅/⚠️/❌) — those are *outcome* surfaces, not entity surfaces.
 
@@ -113,7 +112,7 @@ Current state: four coexisting shapes for "you did a thing." Rule:
 | Multi-field result (import, sync report) | SUCCESS embed with payload fields |
 | Destructive completion | Plain catalog line + what was removed count |
 
-**Pending states (council catch, 2×)**: the deferral ack ("thinking…") covers the first seconds; any operation expected to run beyond ~10s (imports, purges, voice cloning, db-sync) sends progress edits at meaningful stage boundaries (`🔄 Importing — memories (2/4)…`), and its completion message states the outcome per this table. The shapes-import progress tracking is the in-repo exemplar; codified as the pattern for every long op. **Ephemerality rule (codified — currently implicit but 100% followed)**: all command replies are ephemeral; the only public outputs are persona/webhook content and explicitly social messages.
+**Pending states (council catch, 2×)**: the deferral ack ("thinking…") covers the first seconds; any operation expected to run beyond ~10s (imports, purges, voice cloning, db-sync) sends progress edits at meaningful stage boundaries (`🔄 Importing — memories (2/4)…`), and its completion message states the outcome per this table. The shapes-import progress tracking that was the in-repo exemplar has been removed, so the pattern has no in-repo exemplar now; codified as the pattern for every long op. **Ephemerality rule (codified — currently implicit but 100% followed)**: all command replies are ephemeral; the only public outputs are persona/webhook content and explicitly social messages.
 
 Hand-rolled success embeds (10 files duplicating the helper's output) are retired onto the catalog in part 1 Phase 1.
 
