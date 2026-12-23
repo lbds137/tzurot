@@ -17,7 +17,7 @@
   7. `/settings apikey routing` opt-out on, one reply, then `/settings apikey browse` (#2848, #2787): the reply works and the page loads with "Last validated". Turn the opt-out back off if unwanted.
   8. One reply from a character on a free OpenRouter model (#2934): normal reply. Prod had no free-model usage rows from 2026-12-14 to 2026-12-22.
 - **Closed without a manual run (2026-12-22):** long replies under the default cap (#2895; prod logged 388 generations over 2,000 output tokens since beta.257) · error spoilers in history (#2907) and pre-beta.257 footer lines (#2892), both pinned by unit tests.
-- **(watch, agent-checkable, prod post-deploy):** late replies arrive as a follow-up and none is posted twice (#3015) · first failed-memory sweep deletes 0, prod held 0 rows on 2026-12-22 (#3006) · a release DM hit by a bot-level block is retried once within 24 hours (#3007) · memories keep saving, and `pending_memories` does not grow (#3025) · nightly sync resumes at UTC hour 07.
+- **(watch, agent-checkable, prod post-deploy):** late replies arrive as a follow-up and none is posted twice (#3015) · first failed-memory sweep deletes 0, prod held 0 rows on 2026-12-22 (#3006) · a release DM hit by a bot-level block is retried once within 24 hours (#3007) · memories keep saving, and `pending_memories` does not grow (#3025) · nightly sync: DONE, ran 2026-12-23 07:14 UTC and posted its summary (175 rows to dev, 41 to prod, 3 warnings).
 
 ## 🧪 beta.261 smoke + watch (shipped 2026-12-20 15:39 UTC, PR 2981)
 
