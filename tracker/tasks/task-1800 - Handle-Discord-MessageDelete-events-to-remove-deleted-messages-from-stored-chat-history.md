@@ -27,4 +27,6 @@ Found while reading (2026-12-22, from code, not observed live): (a) softDeleteMe
 Owner ruling (2026-12-22): when a character answered several people with one message and that reply is deleted, forget it for everyone it answered: every unpinned memory of that reply and what was learned from it. Pinned memories stay. Edit Response and reroll already change everyone's copy.
 
 Acceptance: failing-first tests cover uncached single/bulk deletes, reply-triggered memory/fact forgetting (pinned preserved), reroll/self-delete exclusion, late-capture guard, and digest staleness; strong review completed (personal data); policy copy approved before merge.
+
+State 2026-12-22: slice A (the shared forget planner, used by the reconnect sync) is #3028. Left: slice B (live single and bulk delete events, plus the approved privacy policy sentence) and slice C (a retry that stores the memory while the delete runs, or is enqueued then for a reply that had none). Before B and C, list every store a turn writes and which outcome a delete has there.
 <!-- SECTION:DESCRIPTION:END -->
