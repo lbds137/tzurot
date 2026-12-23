@@ -3,10 +3,11 @@ id: TASK-1835
 title: >-
   Resolve the turn mode once on arrival, carry it in the job, and store it on
   both rows
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot-b
 created_date: '2026-12-21T23:21:12Z'
-updated_date: '2026-12-23T06:15:52Z'
+updated_date: '2026-12-23T07:26:18Z'
 labels:
   - area:ai-worker
   - size:L
@@ -42,4 +43,7 @@ Found while grounding TASK-1834 (read on develop at 03437cd53):
 Split into three PRs. A: the mode is resolved on arrival and carried in the job (branch feat/carry-turn-mode). B: the mode is written on the user, assistant, error and partial rows and on the old-mark-only paths above, a reroll or edit uses the stricter of stored and current, a reply answering several people uses the strictest. C, one release later: the worker stops reading the mode store. B also takes PR 2985 round 2 low (c) and PR 3018 round 1 low (a). Its dependency TASK-1834 is merged.
 
 A merged 2026-12-23 (PR 3035). From its review, for B: `resolveTurnMode` always returns `knowsYou: true`, so set it from the summon anonymity BEFORE any row stores the mode; and `/routing-context` reads the mode a second time when the caller already has one, so a Redis failure there can fail a turn whose mode is known (skip the read, or accept it in the mode contract). Also correct the comment above the assistant-row persist in `MessageHandler.ts`: long-term memory is gated on resolved anonymity and the turn mode, not on isWeighIn.
+
+B is split again: B1 carries the mode on the bot-side job contexts and writes it on user, assistant, error and partial rows; B2 takes the old-mark patch paths, the reroll stricter-of, the strictest mode for a reply to several people, and the nestable `LEAVES_TRACE_WHERE`.
 <!-- SECTION:NOTES:END -->
+
