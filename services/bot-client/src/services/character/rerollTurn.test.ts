@@ -269,6 +269,85 @@ describe('submitRerollTurn', () => {
     expect((mocks.generate.mock.calls[0][1] as MessageContext).incognito).toBe(true);
   });
 
+  describe('privacy mode', () => {
+    const allOn = { usesPast: true, leavesTrace: true, knowsYou: true };
+    const noPast = { usesPast: false, leavesTrace: true, knowsYou: true };
+    const noTrace = { usesPast: true, leavesTrace: false, knowsYou: true };
+    const allOff = { usesPast: false, leavesTrace: false, knowsYou: false };
+
+    const rerollWith = async (args: {
+      built?: object;
+      rowMode?: RerollPreflight['turnMode'];
+      preflight?: Partial<RerollPreflight>;
+    }) => {
+      mocks.buildContext.mockResolvedValue({
+        context: (args.built !== undefined
+          ? { turnMode: args.built }
+          : {}) as unknown as MessageContext,
+        personaId: 'persona-1',
+      });
+      await submit({
+        interaction: makeInteraction(makeChannel(vi.fn().mockResolvedValue({ id: TRIGGER_ID }))),
+        preflight: makePreflight({
+          ...args.preflight,
+          ...(args.rowMode !== undefined && { turnMode: args.rowMode }),
+        }),
+        personality,
+        attemptId: 'attempt-1',
+      });
+      return {
+        context: mocks.generate.mock.calls[0][1] as MessageContext,
+        tracked: mocks.trackJob.mock.calls[0][1] as { turnMode?: unknown },
+      };
+    };
+
+    it.each([
+      { name: 'the row is stricter', built: allOn, rowMode: noPast, expected: noPast },
+      { name: 'the owner now is stricter', built: noTrace, rowMode: allOn, expected: noTrace },
+      {
+        name: 'each withholds something',
+        built: noTrace,
+        rowMode: noPast,
+        expected: { usesPast: false, leavesTrace: false, knowsYou: true },
+      },
+      {
+        name: 'the row has no recorded mode',
+        built: noPast,
+        rowMode: undefined,
+        expected: noPast,
+      },
+    ])('submits and tracks the stricter mode when $name', async ({ built, rowMode, expected }) => {
+      const { context, tracked } = await rerollWith({ built, rowMode });
+
+      expect(context.turnMode).toEqual(expected);
+      expect(tracked.turnMode).toEqual(expected);
+    });
+
+    it('tracks an anonymous attempt as all off without writing it to the context', async () => {
+      const { context, tracked } = await rerollWith({
+        built: allOn,
+        rowMode: allOn,
+        preflight: { incognito: true, incognitoKind: 'summon' },
+      });
+
+      expect(context.turnMode).toEqual(allOn);
+      expect(tracked.turnMode).toEqual(allOff);
+    });
+
+    it('leaves a context without a mode alone and tracks the row mode', async () => {
+      const { context, tracked } = await rerollWith({ rowMode: noPast });
+
+      expect(context).not.toHaveProperty('turnMode');
+      expect(tracked.turnMode).toEqual(noPast);
+    });
+
+    it('tracks no mode when neither the context nor the row has one', async () => {
+      const { tracked } = await rerollWith({});
+
+      expect(tracked).not.toHaveProperty('turnMode');
+    });
+  });
+
   describe('anonymity kind', () => {
     const rerollWith = async (preflightOverrides: object, incognito?: boolean) => {
       const fetch = vi.fn().mockResolvedValue({ id: TRIGGER_ID });

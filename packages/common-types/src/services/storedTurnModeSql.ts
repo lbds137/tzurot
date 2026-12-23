@@ -41,15 +41,18 @@ export function leavesTraceSql(column: MetadataColumn): Prisma.Sql {
 
 /**
  * The same rule as a Prisma filter, to be SPREAD into a
- * `conversationHistory` where input (it owns that input's `OR` and `AND`).
+ * `conversationHistory` where input. It is one top-level `AND`, so it owns that
+ * input's `AND` only: a caller's own `OR` sits beside it.
  */
 export const LEAVES_TRACE_WHERE = {
-  // `not: true` alone never matches a missing key, hence the `AnyNull` branch.
-  OR: [
-    { messageMetadata: { path: ['incognito'], equals: Prisma.AnyNull } },
-    { messageMetadata: { path: ['incognito'], not: true } },
-  ],
   AND: [
+    // `not: true` alone never matches a missing key, hence the `AnyNull` branch.
+    {
+      OR: [
+        { messageMetadata: { path: ['incognito'], equals: Prisma.AnyNull } },
+        { messageMetadata: { path: ['incognito'], not: true } },
+      ],
+    },
     // The string "true" counts as true, as it does for the SQL `->>` form.
     {
       OR: [

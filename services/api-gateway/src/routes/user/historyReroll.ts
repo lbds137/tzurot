@@ -34,6 +34,7 @@ import {
 import { type IncognitoKind } from '@tzurot/common-types/types/schemas/message';
 import { generateRerolledConversationHistoryUuid } from '@tzurot/common-types/utils/deterministicUuid';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { resolveStoredTurnMode } from '@tzurot/common-types/utils/storedTurnMode';
 import { findImmediateTriggerRow, propagateDeletionToFacts } from '@tzurot/conversation-history';
 import type { AuthenticatedRequest } from '../../types.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
@@ -196,6 +197,7 @@ export const handleCheckRerollAssistantMessage = (deps: RouteDeps): RequestHandl
     }
 
     const memoryPlan = await planRerollMemoryRemoval(prisma, row, parsed.data);
+    const turnMode = resolveStoredTurnMode(row.messageMetadata);
     sendContractSuccess(res, RerollCheckResponseSchema, {
       rowId: row.id,
       personalityId: row.personalityId,
@@ -203,6 +205,7 @@ export const handleCheckRerollAssistantMessage = (deps: RouteDeps): RequestHandl
       ownerDiscordId: row.persona.owner.discordId,
       incognito: storedIncognito(row),
       ...optionalKind(storedIncognitoKind(row)),
+      ...(turnMode !== null && { turnMode }),
       content: row.content,
       discordMessageIds: row.discordMessageId,
       trigger: await findTrigger(prisma, row),
@@ -210,17 +213,6 @@ export const handleCheckRerollAssistantMessage = (deps: RouteDeps): RequestHandl
     });
   });
 };
-
-/** The incognito flag and kind the new row records: the body's when it names a flag, else the old row's. */
-function resolveIncognito(
-  body: RerollBody,
-  row: RerollRow
-): { incognito: boolean; incognitoKind: IncognitoKind | undefined } {
-  if (body.incognito === undefined) {
-    return { incognito: storedIncognito(row), incognitoKind: storedIncognitoKind(row) };
-  }
-  return { incognito: body.incognito, incognitoKind: body.incognitoKind };
-}
 
 /** Answer the 409 a commit-transaction rollback maps to; false when `error` is not one of them. */
 function sendCommitConflict(res: Response, error: unknown): boolean {
@@ -368,7 +360,6 @@ export const handleRerollAssistantMessage = (deps: RouteDeps): RequestHandler =>
       row,
       body,
       newId,
-      ...resolveIncognito(body, row),
       memoryIds: plan.kind === 'remove' ? plan.memoryIds : [],
       pendingIds: plan.kind === 'remove' ? plan.pendingIds : [],
       attemptMemoryIds,

@@ -9,6 +9,7 @@ import { describe, it, expect, vi } from 'vitest';
 vi.mock('@tzurot/conversation-history', () => ({ propagateDeletionToFacts: vi.fn() }));
 
 import {
+  committedMode,
   committedRowMetadata,
   isTombstoned,
   metadataRecord,
@@ -94,6 +95,64 @@ describe('committedRowMetadata', () => {
     expect(committedRowMetadata({}, true, 'summon')).toEqual({
       incognito: true,
       incognitoKind: 'summon',
+    });
+  });
+});
+
+describe('committedMode', () => {
+  const on = { usesPast: true, leavesTrace: true, knowsYou: true };
+  const off = { usesPast: false, leavesTrace: false, knowsYou: false };
+  const fresh = { usesPast: false, leavesTrace: true, knowsYou: true };
+  const session = { usesPast: true, leavesTrace: false, knowsYou: true };
+
+  it('takes the stricter of the row and the body, in either order', () => {
+    expect(committedMode({ turnMode: off }, { turnMode: on }).turnMode).toEqual(off);
+    expect(committedMode({ turnMode: on }, { turnMode: off }).turnMode).toEqual(off);
+    expect(committedMode({ turnMode: fresh }, { turnMode: session }).turnMode).toEqual({
+      usesPast: false,
+      leavesTrace: false,
+      knowsYou: true,
+    });
+  });
+
+  it('counts what the body incognito flag and kind imply', () => {
+    expect(committedMode({ turnMode: on }, { incognito: true, incognitoKind: 'session' })).toEqual({
+      incognito: true,
+      incognitoKind: 'session',
+      turnMode: session,
+    });
+    expect(committedMode({ turnMode: on }, { incognito: true })).toEqual({
+      incognito: true,
+      incognitoKind: 'summon',
+      turnMode: off,
+    });
+  });
+
+  it('never loosens a no-trace row for a body that says incognito: false', () => {
+    expect(
+      committedMode({ incognito: true, incognitoKind: 'summon' }, { incognito: false })
+    ).toEqual({ incognito: true, incognitoKind: 'summon', turnMode: undefined });
+    expect(committedMode({ turnMode: off }, { incognito: false }).incognito).toBe(true);
+  });
+
+  it('writes no turnMode when neither side carried one', () => {
+    expect(committedMode({ incognito: true }, { incognito: true })).toEqual({
+      incognito: true,
+      incognitoKind: undefined,
+      turnMode: undefined,
+    });
+    expect(committedMode({}, {})).toEqual({
+      incognito: false,
+      incognitoKind: undefined,
+      turnMode: undefined,
+    });
+  });
+
+  it('records a no-past mode an old bot cannot speak to', () => {
+    expect(committedMode({ turnMode: fresh }, { incognito: false })).toEqual({
+      incognito: false,
+      incognitoKind: undefined,
+      turnMode: fresh,
     });
   });
 });

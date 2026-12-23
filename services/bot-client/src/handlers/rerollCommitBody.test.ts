@@ -56,6 +56,21 @@ describe('buildCommitBody', () => {
     ).toBeNull();
   });
 
+  it('sends the mode the attempt ran under, and none when the attempt recorded none', () => {
+    const turnMode = { usesPast: false, leavesTrace: true, knowsYou: true };
+    const body = buildCommitBody({
+      jobId: 'job-1',
+      ctx: { ...ctx, turnMode },
+      result: result(),
+      current: preflight(),
+      content: 'new',
+      applied,
+    });
+
+    expect(body.turnMode).toEqual(turnMode);
+    expect(build(result())).not.toHaveProperty('turnMode');
+  });
+
   it('takes the incognito state from the new generation, else from the preflight, with a kind only when incognito', () => {
     const fromResult = build(result({ incognitoModeActive: true, incognitoKind: 'session' }));
     expect(fromResult).toMatchObject({ incognito: true, incognitoKind: 'session' });

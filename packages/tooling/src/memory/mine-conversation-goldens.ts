@@ -21,7 +21,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { leavesTraceSql } from '@tzurot/common-types/services/storedTurnModeSql';
-import { resolveStoredTurnMode } from '@tzurot/common-types/utils/storedTurnMode';
+import { leavesNoTrace } from '@tzurot/common-types/utils/storedTurnMode';
 import type { Environment } from '../utils/env-runner.js';
 import { pickEvenlySpaced } from './sampling.js';
 
@@ -214,11 +214,6 @@ export async function resolveOwnerPersonaSet(
   return ownerPersonaIds;
 }
 
-function isIncognitoMetadata(metadata: unknown): boolean {
-  const mode = resolveStoredTurnMode(metadata);
-  return mode !== null && !mode.leavesTrace;
-}
-
 /** A classified candidate user turn with the content needed to build a golden. */
 interface Candidate {
   id: string;
@@ -282,7 +277,7 @@ export async function fetchPriorHistory(
   if (priorRows.some(row => !ownerPersonaIds.has(row.persona_id))) {
     return { ok: false, reason: 'non-owner' };
   }
-  if (priorRows.some(row => isIncognitoMetadata(row.message_metadata))) {
+  if (priorRows.some(row => leavesNoTrace(row.message_metadata))) {
     return { ok: false, reason: 'incognito' };
   }
   return {

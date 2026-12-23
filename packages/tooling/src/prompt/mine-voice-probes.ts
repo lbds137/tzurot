@@ -28,7 +28,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { leavesTraceSql } from '@tzurot/common-types/services/storedTurnModeSql';
-import { resolveStoredTurnMode } from '@tzurot/common-types/utils/storedTurnMode';
+import { leavesNoTrace } from '@tzurot/common-types/utils/storedTurnMode';
 import type { Environment } from '../utils/env-runner.js';
 import { pickEvenlySpaced } from '../memory/sampling.js';
 import {
@@ -263,12 +263,6 @@ function toHistoryEntry(row: WindowRow): VoiceProbeHistoryEntry {
     tokenCount: row.token_count,
     messageMetadata: row.message_metadata,
   };
-}
-
-/** True when the row's stored turn mode says it leaves no trace; an unmarked
- * row (null mode) is not one. */
-function leavesNoTrace(metadata: unknown): boolean {
-  return resolveStoredTurnMode(metadata)?.leavesTrace === false;
 }
 
 /**
