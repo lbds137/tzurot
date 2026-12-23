@@ -9,6 +9,7 @@ import { JobStatus } from '@tzurot/common-types/constants/queue';
 import { AiGenerateResponseSchema } from '@tzurot/common-types/schemas/api/ai';
 import { generateRequestSchema } from '@tzurot/common-types/types/schemas/generation';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { isBotOwner } from '@tzurot/common-types/utils/ownerMiddleware';
 import { getDeduplicationCache } from '../../utils/deduplicationCache.js';
 import type { ReserveResult } from '../../utils/RedisDeduplicationCache.js';
 import { createJobChain, llmJobIdFor } from '../../utils/jobChainOrchestrator.js';
@@ -60,6 +61,43 @@ function buildEnvelopeJobContext(
 }
 
 /**
+ * A reroll is billed to the clicker, so only the turn's author or the bot owner
+ * may be named as its payer. Any other payer is refused before reservation.
+ */
+function isAllowedRerollPayer(authorId: string, payerId: string): boolean {
+  return payerId === authorId || isBotOwner(payerId);
+}
+
+/**
+ * Sends the 403 for a reroll billed to a third party and returns true, so the
+ * caller stops before any reservation. Returns false when there is nothing to refuse.
+ */
+function refuseThirdPartyReroll(
+  res: Response,
+  context: GenerateRequest['context'],
+  requestId: string
+): boolean {
+  const reroll = context.reroll;
+  if (reroll === undefined || isAllowedRerollPayer(context.userId, reroll.payerUserId)) {
+    return false;
+  }
+  logger.warn(
+    {
+      requestId,
+      userId: context.userId,
+      payerUserId: reroll.payerUserId,
+      rowId: reroll.rowId,
+    },
+    'Rejected reroll billed to a third party'
+  );
+  sendError(
+    res,
+    ErrorResponses.forbidden('Reroll payer must be the message author or the bot owner', requestId)
+  );
+  return true;
+}
+
+/**
  * POST /api/internal/ai/generate — create an AI generation job.
  *
  * Reads `deps.llmConfigResolver` to resolve the effective LLM config once at
@@ -98,6 +136,10 @@ export const handleAiGenerate = (deps: RouteDeps): RequestHandler =>
           requestId
         )
       );
+    }
+
+    if (refuseThirdPartyReroll(res, request.context, requestId)) {
+      return;
     }
 
     // Claim the deduplication window BEFORE anything is enqueued: a gateway that
