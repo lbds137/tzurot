@@ -95,7 +95,7 @@ describe('isNonRuntimeFile', () => {
 
 describe('classifyPr', () => {
   it('classifies non-runtime when every changed file is excluded', () => {
-    expect(classifyPr(['docs/README.md', 'backlog/now.md'])).toBe('non-runtime');
+    expect(classifyPr(['docs/README.md', 'planning/now.md'])).toBe('non-runtime');
   });
 
   it('classifies runtime when at least one changed file is not excluded', () => {
