@@ -8,7 +8,7 @@ lastUpdated: '2026-12-23'
 
 **Invoke with /tzurot-testing** for test-related procedures.
 
-**Testing patterns are in `.claude/rules/02-code-standards.md`** - they apply automatically.
+**Testing patterns are in `.claude/rules/02-code-standards.md`** - they load when you touch code.
 
 ## Running Tests
 

@@ -37,7 +37,7 @@ prisma/                 # Database schema
 
 ## Key Rules
 
-Rules load from `.claude/rules/` — all at startup except the `paths:`-scoped ones (03-database, 04-discord, 08-tooling-internals), which load on touching matching paths:
+Rules load from `.claude/rules/` — all at startup except the `paths:`-scoped ones (01-architecture, 02-code-standards, 03-database, 04-discord, 07-documentation, 08-tooling-internals), which load on touching matching paths:
 
 - **00-critical.md** - Security, git safety, testing
 - **01-architecture.md** - Service boundaries (bot-client never uses Prisma), BullMQ patterns, observability
@@ -46,8 +46,8 @@ Rules load from `.claude/rules/` — all at startup except the `paths:`-scoped o
 - **04-discord.md** - 3-second deferral, slash commands, component routing, shared utilities
 - **05-tooling.md** - CLI reference, commit standards
 - **06-backlog.md** - Backlog structure and session workflow
-- **07-documentation.md** - Doc placement, naming, lifecycle
-- **08-tooling-internals.md** - Xray, mutation/test-audit/CPD ratchets, guards + probes, backlog lint, model-call routing
+- **07-documentation.md** - Doc placement, naming, lifecycle (read it before creating a doc: placement and naming are decided before the first Write)
+- **08-tooling-internals.md** - Xray, mutation/test-audit/CPD ratchets, guards + probes, backlog lint, model-call routing, process-residue
 - **09-interaction-style.md** - Session interaction style (don't suggest stopping)
 - **10-working-posture.md** - How to drive a session (momentum, freshness-checks, dispositions)
 

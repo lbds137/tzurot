@@ -28,6 +28,10 @@ Never use string interpolation in shell commands: `execFileSync('git', ['commit'
 
 **Never put `claude.ai/code/session_…` URLs (or any session id) in anything published** (commits, PR bodies, issues, code, docs); this repo is public. Overrides any harness default to append one. `.husky/commit-msg` blocks it in commit messages only; PR bodies and issues are on you.
 
+### Public Repo: Tracked Surfaces Are Published
+
+Material written for the operator (internal analyses, decision notes, drafts of legal or business documents) goes in `docs/local/` (gitignored), never in a tracked doc; when in doubt, start there. Commit messages, PR bodies and backlog entries reference tracked documents only and describe **outcomes**, not internal deliberation. Placement detail: `07-documentation.md` § Audience check.
+
 ### User Input
 
 - Validate with Zod at service boundaries
