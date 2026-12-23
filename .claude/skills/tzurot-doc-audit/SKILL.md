@@ -23,7 +23,7 @@ find docs/ -name '*.md' | sort
 # Recent changes (last 30 days)?
 git log --since="30 days ago" --name-only --pretty=format: -- docs/ .claude/rules/ .claude/skills/ | sort -u | grep .
 
-# Proposals that might be stale? (project uses planning/ — no active/ dir by design)
+# Proposals that might be stale? (proposals live in docs/proposals/backlog/ — no active/ dir by design)
 ls docs/proposals/backlog/
 
 # Orphan proposals (structural check — fails CI on any unlinked proposal)
