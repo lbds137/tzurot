@@ -8,7 +8,12 @@
  */
 
 import type { ButtonInteraction, ModalSubmitInteraction } from 'discord.js';
-import { type SystemSettings } from '@tzurot/common-types/schemas/api/systemSettings';
+import type { z } from 'zod';
+import {
+  type SystemSettings,
+  UpdateCharacterMemorySwitchesRequestSchema,
+} from '@tzurot/common-types/schemas/api/systemSettings';
+import { SYSTEM_SETTINGS_FALLBACKS } from '@tzurot/common-types/schemas/api/systemSettingsRegistry';
 import {
   type CondensedMemoriesResolution,
   type MemorySwitchCharacter,
@@ -80,7 +85,7 @@ export const CHARACTER_MEMORY_SWITCH_SETTINGS: SettingDefinition[] = [
         value: 'default',
         label: 'Use the default',
         emoji: '🔄',
-        description: "Follows the bot's setting for everyone, which is off for now.",
+        description: "Follows the bot's setting for everyone.",
       },
       {
         value: 'on',
@@ -135,11 +140,29 @@ function condensedValue(resolution: CondensedMemoriesResolution): SettingValue<s
   );
 }
 
-function recapValue(resolution: RecentDaysRecapResolution): SettingValue<string> {
+/** `recapsOn` is the bot-wide master switch, which sits above every per-character source. */
+function recapValue(
+  resolution: RecentDaysRecapResolution,
+  recapsOn: boolean
+): SettingValue<string> {
   const { enabled, source } = resolution;
+  if (source === 'explicit') {
+    const note =
+      !recapsOn && enabled
+        ? 'Set on this page. Recaps are off for the whole bot right now.'
+        : 'Set on this page.';
+    return choiceValue(enabled ? 'on' : 'off', true, note);
+  }
+  if (!recapsOn) {
+    return choiceValue(
+      'default',
+      false,
+      'Off right now, because recaps are off for the whole bot.'
+    );
+  }
   switch (source) {
-    case 'explicit':
-      return choiceValue(enabled ? 'on' : 'off', true, 'Set on this page.');
+    case 'everyone':
+      return choiceValue('default', false, "On right now, from the bot's setting for everyone.");
     case 'legacy-list':
       return choiceValue(
         'default',
@@ -161,10 +184,15 @@ export function buildMemorySwitchData(
     characterMemorySwitches: systemSettings.characterMemorySwitches ?? {},
     archiveSplitRenderPersonalities: systemSettings.archiveSplitRenderPersonalities ?? [],
     recentDaysDigestPersonalities: systemSettings.recentDaysDigestPersonalities ?? [],
+    recentDaysDigestForEveryone:
+      systemSettings.recentDaysDigestForEveryone ??
+      SYSTEM_SETTINGS_FALLBACKS.recentDaysDigestForEveryone,
   };
+  const recapsOn =
+    systemSettings.recentDaysDigestEnabled ?? SYSTEM_SETTINGS_FALLBACKS.recentDaysDigestEnabled;
   return {
     [CONDENSED_ID]: condensedValue(resolveCondensedMemories(character, settings)),
-    [RECAP_ID]: recapValue(resolveRecentDaysRecap(character, settings)),
+    [RECAP_ID]: recapValue(resolveRecentDaysRecap(character, settings), recapsOn),
   };
 }
 
@@ -193,19 +221,23 @@ export async function loadMemorySwitchData(
   }
 }
 
+type SwitchChange = Pick<
+  z.input<typeof UpdateCharacterMemorySwitchesRequestSchema>,
+  'condensed' | 'recap'
+>;
+
 /** The one-key change for a switch press, or null when the value is not a choice of that setting. */
-function toSwitchChange(
-  settingId: string,
-  value: unknown
-): { condensed: 'automatic' | 'on' | 'off' } | { recap: 'default' | 'on' | 'off' } | null {
-  const setting = CHARACTER_MEMORY_SWITCH_SETTINGS.find(s => s.id === settingId);
-  const choice = setting?.choices?.find(c => c.value === value);
-  if (choice === undefined) {
-    return null;
+function toSwitchChange(settingId: string, value: unknown): SwitchChange | null {
+  const { condensed, recap } = UpdateCharacterMemorySwitchesRequestSchema.shape;
+  if (settingId === CONDENSED_ID) {
+    const parsed = condensed.safeParse(value);
+    return parsed.success && parsed.data !== undefined ? { condensed: parsed.data } : null;
   }
-  return settingId === CONDENSED_ID
-    ? { condensed: choice.value as 'automatic' | 'on' | 'off' }
-    : { recap: choice.value as 'default' | 'on' | 'off' };
+  if (settingId === RECAP_ID) {
+    const parsed = recap.safeParse(value);
+    return parsed.success && parsed.data !== undefined ? { recap: parsed.data } : null;
+  }
+  return null;
 }
 
 /** The save handler for the two switches of one character. */

@@ -94,11 +94,12 @@ export async function handleSettings(
   const options = characterSettingsOptions(context.interaction);
 
   const userId = context.user.id;
+  const isOwner = isBotOwner(userId);
 
   await openCharacterCascadeDashboard(context, options.character(), {
-    dashboardConfig: configForUser(userId),
+    dashboardConfig: getCharacterSettingsConfig(asIsAdmin(isOwner)),
     // The switch read uses the owner route, so it only happens for the owner
-    loadExtraData: isBotOwner(userId) ? loadMemorySwitchData : undefined,
+    loadExtraData: isOwner ? loadMemorySwitchData : undefined,
     sourceTier: 'personality',
     // 3-tier cascade (hardcoded → admin → personality) — the creator view.
     resolveCascade: (uc, id) => uc.resolvePersonalityCascade(id),

@@ -251,7 +251,7 @@ describe('Admin Settings Dashboard', () => {
       // Navigation only: page labels, no setting values.
       expect(embedJson.fields ?? []).toHaveLength(0);
       expect(embedJson.description).toContain('**Chat history** · 7 settings');
-      expect(embedJson.description).toContain('**Automatic memory work** · 12 settings');
+      expect(embedJson.description).toContain('**Automatic memory work** · 13 settings');
       expect(mockSessionManager.set.mock.calls.at(-1)?.[0].data.view).toBe('index');
     });
 

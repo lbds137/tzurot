@@ -1,8 +1,8 @@
 /**
  * System Settings Registry — shared types
  *
- * Split out of `systemSettingsRegistry.ts` so the registry's `operations`/
- * `memory-archive` entries can live in their own module
+ * Split out of `systemSettingsRegistry.ts` so the registry's operational and
+ * memory entries can live in their own module
  * (`systemSettingsRegistryOperations.ts`, split to stay under `max-lines`)
  * WITHOUT a runtime circular import: both `systemSettingsRegistry.ts` and
  * `systemSettingsRegistryOperations.ts` import from here, and this module
@@ -13,17 +13,6 @@
 
 import type { ModelSlot } from '../../constants/ai.js';
 import type { SystemSettings } from './systemSettings.js';
-
-/** Dashboard page-group assignment (concern grouping; the dashboard slice owns rendering). */
-export type SystemSettingGroup =
-  | 'extraction'
-  | 'free-tier-fair-share'
-  | 'free-tier-zai'
-  | 'models'
-  | 'limits'
-  | 'operations'
-  | 'memory-archive'
-  | 'recent-days';
 
 /**
  * `seedSource` for settings with no env-var predecessor — born as system
@@ -78,7 +67,6 @@ export interface SystemSettingMeta<K extends keyof SystemSettings = keyof System
   readonly label: string;
   /** One-line description shown on write surfaces. */
   readonly description: string;
-  readonly group: SystemSettingGroup;
   readonly control: SystemSettingControl;
   readonly liveness: SystemSettingLiveness;
   /**
@@ -123,5 +111,6 @@ export type OperationsRegistryKey =
   | 'realMessagesEnabled'
   | 'headerSpoofNeutralizeEnabled'
   | 'recentDaysDigestEnabled'
+  | 'recentDaysDigestForEveryone'
   | 'recentDaysDigestPersonalities'
   | 'characterMemorySwitches';

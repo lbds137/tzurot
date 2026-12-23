@@ -147,6 +147,7 @@ describe('POST /internal/conversation/assistant-message (PGLite incognito trigge
     // 5. Verify neither user rows nor assistant row trigger digest candidate selection.
     const digestCandidates = await selectDigestCandidatePairs(prisma, {
       personalitySlugs: [PERSONALITY_SLUG],
+      everyone: false,
       onIds: [],
       offIds: [],
       promptVersion: 1,

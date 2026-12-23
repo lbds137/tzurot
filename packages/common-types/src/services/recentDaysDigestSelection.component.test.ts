@@ -247,6 +247,7 @@ describe('selectDigestCandidatePairs', () => {
   it('returns [] without querying when personalitySlugs is empty', async () => {
     const result = await selectDigestCandidatePairs(prisma, {
       personalitySlugs: [],
+      everyone: false,
       onIds: [],
       offIds: [],
       promptVersion: PROMPT_VERSION,
@@ -260,6 +261,7 @@ describe('selectDigestCandidatePairs', () => {
     await seedSixPairs();
     const result = await selectDigestCandidatePairs(prisma, {
       personalitySlugs: ['char-a', 'char-b', 'char-c', 'char-e', 'char-f'],
+      everyone: false,
       onIds: [],
       offIds: [],
       promptVersion: PROMPT_VERSION,
@@ -274,6 +276,7 @@ describe('selectDigestCandidatePairs', () => {
     await seedSixPairs();
     const result = await selectDigestCandidatePairs(prisma, {
       personalitySlugs: ['char-a'],
+      everyone: false,
       onIds: [],
       offIds: [],
       promptVersion: PROMPT_VERSION,
@@ -287,6 +290,7 @@ describe('selectDigestCandidatePairs', () => {
     await seedSixPairs();
     const result = await selectDigestCandidatePairs(prisma, {
       personalitySlugs: ['char-b'],
+      everyone: false,
       onIds: [],
       offIds: [],
       promptVersion: PROMPT_VERSION,
@@ -300,6 +304,7 @@ describe('selectDigestCandidatePairs', () => {
     await seedSixPairs();
     const result = await selectDigestCandidatePairs(prisma, {
       personalitySlugs: ['char-c'],
+      everyone: false,
       onIds: [],
       offIds: [],
       promptVersion: PROMPT_VERSION,
@@ -313,6 +318,7 @@ describe('selectDigestCandidatePairs', () => {
     await seedSixPairs();
     const result = await selectDigestCandidatePairs(prisma, {
       personalitySlugs: ['char-a', 'char-b', 'char-c', 'char-e', 'char-f'],
+      everyone: false,
       onIds: [],
       offIds: [],
       promptVersion: PROMPT_VERSION,
@@ -326,6 +332,7 @@ describe('selectDigestCandidatePairs', () => {
     await seedSixPairs();
     const result = await selectDigestCandidatePairs(prisma, {
       personalitySlugs: ['char-e'],
+      everyone: false,
       onIds: [],
       offIds: [],
       promptVersion: PROMPT_VERSION,
@@ -339,6 +346,7 @@ describe('selectDigestCandidatePairs', () => {
     await seedSixPairs();
     const result = await selectDigestCandidatePairs(prisma, {
       personalitySlugs: ['char-f'],
+      everyone: false,
       onIds: [],
       offIds: [],
       promptVersion: PROMPT_VERSION,
@@ -379,6 +387,7 @@ describe('selectDigestCandidatePairs', () => {
 
     const result = await selectDigestCandidatePairs(prisma, {
       personalitySlugs: ['char-g', 'char-h', 'char-i'],
+      everyone: false,
       onIds: [],
       offIds: [],
       promptVersion: PROMPT_VERSION,
@@ -400,6 +409,7 @@ describe('selectDigestCandidatePairs', () => {
     `;
     const result = await selectDigestCandidatePairs(prisma, {
       personalitySlugs: ['char-j'],
+      everyone: false,
       onIds: [],
       offIds: [],
       promptVersion: PROMPT_VERSION,
@@ -413,6 +423,7 @@ describe('selectDigestCandidatePairs', () => {
     await seedSixPairs();
     const result = await selectDigestCandidatePairs(prisma, {
       personalitySlugs: ['char-a', 'char-b', 'char-c', 'char-e', 'char-f'],
+      everyone: false,
       onIds: [],
       offIds: [],
       promptVersion: PROMPT_VERSION,
@@ -437,6 +448,7 @@ describe('selectDigestCandidatePairs', () => {
     });
     const result = await selectDigestCandidatePairs(prisma, {
       personalitySlugs: ['char-k'],
+      everyone: false,
       onIds: [],
       offIds: [],
       promptVersion: PROMPT_VERSION,
@@ -461,6 +473,7 @@ describe('selectDigestCandidatePairs', () => {
     });
     const result = await selectDigestCandidatePairs(prisma, {
       personalitySlugs: ['char-l'],
+      everyone: false,
       onIds: [],
       offIds: [],
       promptVersion: PROMPT_VERSION,
@@ -485,6 +498,7 @@ describe('selectDigestCandidatePairs', () => {
     });
     const result = await selectDigestCandidatePairs(prisma, {
       personalitySlugs: ['char-m'],
+      everyone: false,
       onIds: [],
       offIds: [],
       promptVersion: PROMPT_VERSION,
@@ -512,6 +526,7 @@ describe('selectDigestCandidatePairs', () => {
     });
     const result = await selectDigestCandidatePairs(prisma, {
       personalitySlugs: ['char-n'],
+      everyone: false,
       onIds: [],
       offIds: [],
       promptVersion: PROMPT_VERSION,
@@ -539,6 +554,7 @@ describe('loadDigestPairForDryRun', () => {
 
     const swept = await selectDigestCandidatePairs(prisma, {
       personalitySlugs: ['char-o'],
+      everyone: false,
       onIds: [],
       offIds: [],
       promptVersion: PROMPT_VERSION,
@@ -603,6 +619,7 @@ describe('loadDigestPairForDryRun', () => {
 
     const onlyIncognito = await selectDigestCandidatePairs(prisma, {
       personalitySlugs: ['char-q'],
+      everyone: false,
       onIds: [],
       offIds: [],
       promptVersion: PROMPT_VERSION,
@@ -639,6 +656,7 @@ describe('loadDigestPairForDryRun', () => {
 
     const selected = await selectDigestCandidatePairs(prisma, {
       personalitySlugs: ['char-r'],
+      everyone: false,
       onIds: [],
       offIds: [],
       promptVersion: PROMPT_VERSION,
@@ -684,6 +702,7 @@ describe('loadDigestPairForDryRun', () => {
 
     const selected = await selectDigestCandidatePairs(prisma, {
       personalitySlugs: ['char-s'],
+      everyone: false,
       onIds: [],
       offIds: [],
       promptVersion: PROMPT_VERSION,
@@ -720,38 +739,65 @@ describe('selectDigestCandidatePairs with per-character recap switches', () => {
     await seedHistoryRow(letter, hoursAgo(1));
   }
 
-  it('agrees with resolveRecentDaysRecap on every combination', async () => {
-    for (const { letter } of COMBINATIONS) {
-      await seedDue(letter);
+  it.each([
+    { everyone: false, expected: ['char-t', 'char-u', 'char-x'] },
+    { everyone: true, expected: ['char-t', 'char-u', 'char-x', 'char-y'] },
+  ])(
+    'agrees with resolveRecentDaysRecap on every combination (everyone $everyone)',
+    async ({ everyone, expected }) => {
+      for (const { letter } of COMBINATIONS) {
+        await seedDue(letter);
+      }
+      const characterMemorySwitches = Object.fromEntries(
+        COMBINATIONS.flatMap(({ letter, recap }) =>
+          recap === undefined ? [] : [[personalityId(letter), { recap }]]
+        )
+      );
+      const recentDaysDigestPersonalities = COMBINATIONS.filter(c => c.listed).map(
+        c => `char-${c.letter}`
+      );
+
+      const result = await selectDigestCandidatePairs(prisma, {
+        personalitySlugs: recentDaysDigestPersonalities,
+        everyone,
+        ...partitionRecapSwitches(characterMemorySwitches),
+        promptVersion: PROMPT_VERSION,
+        limit: 10,
+        now: NOW,
+      });
+
+      const selected = new Set(result.map(r => r.personalityId));
+      const fromQuery = COMBINATIONS.map(c => [c.letter, selected.has(personalityId(c.letter))]);
+      const fromResolver = COMBINATIONS.map(c => [
+        c.letter,
+        resolveRecentDaysRecap(
+          { id: personalityId(c.letter), slug: `char-${c.letter}` },
+          {
+            characterMemorySwitches,
+            recentDaysDigestForEveryone: everyone,
+            recentDaysDigestPersonalities,
+          }
+        ).enabled,
+      ]);
+      expect(fromQuery).toEqual(fromResolver);
+      expect(result.map(r => r.personalitySlug).sort()).toEqual(expected);
     }
-    const characterMemorySwitches = Object.fromEntries(
-      COMBINATIONS.flatMap(({ letter, recap }) =>
-        recap === undefined ? [] : [[personalityId(letter), { recap }]]
-      )
-    );
-    const recentDaysDigestPersonalities = COMBINATIONS.filter(c => c.listed).map(
-      c => `char-${c.letter}`
-    );
+  );
+
+  it('selects a pair with everyone on, an empty slug list and no switches', async () => {
+    await seedDue('y');
 
     const result = await selectDigestCandidatePairs(prisma, {
-      personalitySlugs: recentDaysDigestPersonalities,
-      ...partitionRecapSwitches(characterMemorySwitches),
+      personalitySlugs: [],
+      everyone: true,
+      onIds: [],
+      offIds: [],
       promptVersion: PROMPT_VERSION,
       limit: 10,
       now: NOW,
     });
 
-    const selected = new Set(result.map(r => r.personalityId));
-    const fromQuery = COMBINATIONS.map(c => [c.letter, selected.has(personalityId(c.letter))]);
-    const fromResolver = COMBINATIONS.map(c => [
-      c.letter,
-      resolveRecentDaysRecap(
-        { id: personalityId(c.letter), slug: `char-${c.letter}` },
-        { characterMemorySwitches, recentDaysDigestPersonalities }
-      ).enabled,
-    ]);
-    expect(fromQuery).toEqual(fromResolver);
-    expect(result.map(r => r.personalitySlug).sort()).toEqual(['char-t', 'char-u', 'char-x']);
+    expect(result.map(r => r.personalitySlug)).toEqual(['char-y']);
   });
 
   it('selects a switched-on character when the slug list is empty', async () => {
@@ -759,6 +805,7 @@ describe('selectDigestCandidatePairs with per-character recap switches', () => {
 
     const result = await selectDigestCandidatePairs(prisma, {
       personalitySlugs: [],
+      everyone: false,
       onIds: [personalityId('u')],
       offIds: [],
       promptVersion: PROMPT_VERSION,
@@ -784,6 +831,7 @@ describe('selectDigestCandidatePairs with per-character recap switches', () => {
 
     const result = await selectDigestCandidatePairs(prisma, {
       personalitySlugs: ['char-v', 'char-x'],
+      everyone: false,
       onIds: [],
       offIds: [personalityId('v')],
       promptVersion: PROMPT_VERSION,

@@ -143,6 +143,7 @@ describe('fallbacks (the floor beneath the floor)', () => {
   it('the recent-days digest falls back OFF with an empty personality list (a lost DB never starts generating)', () => {
     expect(SYSTEM_SETTINGS_FALLBACKS.recentDaysDigestEnabled).toBe(false);
     expect(SYSTEM_SETTINGS_FALLBACKS.recentDaysDigestPersonalities).toEqual([]);
+    expect(SYSTEM_SETTINGS_FALLBACKS.recentDaysDigestForEveryone).toBe(false);
   });
 
   it('zaiHeadroomPercent falls back to 90', () => {
@@ -186,40 +187,36 @@ describe('admin-visible copy tracks the constants it describes', () => {
 });
 
 describe('realMessagesEnabled (prompt-assembly Phase 2 rollout switch)', () => {
-  it('is a live-toggling boolean in the operations group, falling back OFF', () => {
+  it('is a live-toggling boolean, falling back OFF', () => {
     const meta = SYSTEM_SETTINGS_REGISTRY.realMessagesEnabled;
     expect(meta.control).toBe('boolean');
-    expect(meta.group).toBe('operations');
     expect(meta.liveness).toBe('live');
     expect(meta.fallback).toBe(false);
   });
 });
 
 describe('headerSpoofNeutralizeEnabled (prompt-assembly kill switch)', () => {
-  it('is a live-toggling boolean in the operations group, falling back ON', () => {
+  it('is a live-toggling boolean, falling back ON', () => {
     const meta = SYSTEM_SETTINGS_REGISTRY.headerSpoofNeutralizeEnabled;
     expect(meta.control).toBe('boolean');
-    expect(meta.group).toBe('operations');
     expect(meta.liveness).toBe('live');
     expect(meta.fallback).toBe(true);
   });
 });
 
 describe('archiveSplitRenderPersonalities (memory-archive split render switch)', () => {
-  it('is a live-toggling list in the memory-archive group, falling back to an empty array', () => {
+  it('is a live-toggling list, falling back to an empty array', () => {
     const meta = SYSTEM_SETTINGS_REGISTRY.archiveSplitRenderPersonalities;
     expect(meta.control).toBe('list');
-    expect(meta.group).toBe('memory-archive');
     expect(meta.liveness).toBe('live');
     expect(meta.fallback).toEqual([]);
   });
 });
 
-describe('the archive-summary switches (memory-archive group)', () => {
+describe('the archive-summary switches', () => {
   it('archiveSummaryEnqueueEnabled falls back OFF', () => {
     const meta = SYSTEM_SETTINGS_REGISTRY.archiveSummaryEnqueueEnabled;
     expect(meta.control).toBe('boolean');
-    expect(meta.group).toBe('memory-archive');
     expect(meta.liveness).toBe('live');
     expect(meta.fallback).toBe(false);
   });
@@ -227,7 +224,6 @@ describe('the archive-summary switches (memory-archive group)', () => {
   it('archiveSummaryModelEnabled falls back OFF', () => {
     const meta = SYSTEM_SETTINGS_REGISTRY.archiveSummaryModelEnabled;
     expect(meta.control).toBe('boolean');
-    expect(meta.group).toBe('memory-archive');
     expect(meta.liveness).toBe('live');
     expect(meta.fallback).toBe(false);
   });
@@ -235,7 +231,6 @@ describe('the archive-summary switches (memory-archive group)', () => {
   it('archiveSummaryDailyCap is a bounded integer falling back to 2000', () => {
     const meta = SYSTEM_SETTINGS_REGISTRY.archiveSummaryDailyCap;
     expect(meta.control).toBe('integer');
-    expect(meta.group).toBe('memory-archive');
     expect(meta.min).toBe(1);
     expect(meta.max).toBe(100000);
     expect(meta.fallback).toBe(2000);

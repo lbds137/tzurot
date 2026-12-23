@@ -178,10 +178,9 @@ outright.
 **The three switches.** `archiveSummaryEnqueueEnabled` (job creation),
 `archiveSummaryModelEnabled` (model calls — separate from enqueue so a
 backlog can build before any spend), and `archiveSummaryDailyCap` (global,
-all characters combined, per UTC day). All three live in the new
-`memory-archive` system-settings group alongside slice A's own
-`archiveSplitRenderPersonalities` — the per-character RENDER switch is slice
-A's, not a new setting; B1 only adds the three write-side knobs.
+all characters combined, per UTC day). All three are system settings alongside
+slice A's own `archiveSplitRenderPersonalities` — the per-character RENDER
+switch is slice A's, not a new setting; B1 only adds the three write-side knobs.
 `archiveSummaryEnqueueEnabled` also gates slice C2's sweep, not just
 `ArchiveSummaryTrigger.enqueue` — see below.
 
@@ -470,8 +469,8 @@ bounded at 1000 rows.
 
 **The write.** A candidate is READY (share ≥ the gate over the 30-day window;
 a zero denominator is never ready), its slug is not on
-`archivePromotionOptOutPersonalities` (new registry list, group
-`memory-archive`), and it is not already fully converged — slug on BOTH
+`archivePromotionOptOutPersonalities` (new registry list), and it is not
+already fully converged — slug on BOTH
 render lists; a partial match (say, split-listed but not digest-listed) is
 still a candidate, for its missing append only. Per candidate, one
 transaction: re-read the settings singleton, append the slug to
@@ -488,3 +487,8 @@ The per-character switches (`characterMemorySwitches`) also bear on this write.
 An explicit condensed-memories `off` opts the character out of promotion, as the
 opt-out list does, so neither render list is appended. A present but malformed
 switch map refuses every promotion write, because it may hold a lost `off`.
+
+Whether a character gets the recent-days recap is decided in this order: its own
+explicit choice in `characterMemorySwitches`, then
+`recentDaysDigestForEveryone`, then `recentDaysDigestPersonalities`, otherwise
+off. `recentDaysDigestEnabled` sits above all of these.

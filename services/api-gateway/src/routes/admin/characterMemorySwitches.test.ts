@@ -20,12 +20,12 @@ const ROW_UPDATED_AT = new Date('2026-07-12T10:00:00.000Z');
 
 function createMockPrisma(): {
   adminSettings: { upsert: ReturnType<typeof vi.fn>; updateMany: ReturnType<typeof vi.fn> };
-  personality: { findUnique: ReturnType<typeof vi.fn> };
+  personality: { findUnique: ReturnType<typeof vi.fn>; findMany: ReturnType<typeof vi.fn> };
   user: { findFirst: ReturnType<typeof vi.fn> };
 } {
   return {
     adminSettings: { upsert: vi.fn(), updateMany: vi.fn() },
-    personality: { findUnique: vi.fn() },
+    personality: { findUnique: vi.fn(), findMany: vi.fn() },
     user: { findFirst: vi.fn() },
   };
 }
@@ -58,6 +58,7 @@ describe('PATCH character memory switches', () => {
     mockPrisma.user.findFirst.mockResolvedValue({ id: MOCK_USER_UUID });
     mockPrisma.personality.findUnique.mockResolvedValue({ id: CHARACTER_ID });
     mockPrisma.adminSettings.updateMany.mockResolvedValue({ count: 1 });
+    mockPrisma.personality.findMany.mockResolvedValue([{ id: CHARACTER_ID }, { id: OTHER_ID }]);
     storeBag({});
     mockInvalidation = { invalidateKeys: vi.fn().mockResolvedValue(undefined) };
 
@@ -179,6 +180,52 @@ describe('PATCH character memory switches', () => {
     expect(res.body.message).toContain('characterMemorySwitches');
     expect(mockPrisma.adminSettings.updateMany).not.toHaveBeenCalled();
     expect(mockInvalidation.invalidateKeys).not.toHaveBeenCalled();
+  });
+
+  it('MEM-ARCH-040: drops the entries of characters that no longer exist and keeps the rest', async () => {
+    const DEAD_ID = 'c1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
+    storeBag({
+      characterMemorySwitches: {
+        [OTHER_ID]: { condensed: 'off' },
+        [DEAD_ID]: { recap: 'off' },
+      },
+    });
+
+    await send({ personalityId: CHARACTER_ID, recap: 'on' });
+
+    expect(mockPrisma.personality.findMany).toHaveBeenCalledWith({
+      where: { id: { in: [OTHER_ID, DEAD_ID] } },
+      select: { id: true },
+      take: 2,
+    });
+    expect(writtenBag().characterMemorySwitches).toEqual({
+      [OTHER_ID]: { condensed: 'off' },
+      [CHARACTER_ID]: { recap: 'on' },
+    });
+  });
+
+  it('refuses a stored map whose keys differ only by case', async () => {
+    storeBag({
+      characterMemorySwitches: {
+        [OTHER_ID]: { condensed: 'off' },
+        [OTHER_ID.toUpperCase()]: { condensed: 'on' },
+      },
+    });
+
+    const res = await send({ personalityId: CHARACTER_ID, recap: 'on' });
+
+    expect(res.status).toBe(409);
+    expect(mockPrisma.adminSettings.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('answers 200 after a write beside a malformed other key, keeping it stored', async () => {
+    storeBag({ recentDaysDigestEnabled: 'yes' });
+
+    const res = await send({ personalityId: CHARACTER_ID, recap: 'on' });
+
+    expect(res.status).toBe(200);
+    expect(writtenBag().recentDaysDigestEnabled).toBe('yes');
+    expect(res.body.systemSettings).not.toHaveProperty('recentDaysDigestEnabled');
   });
 
   it('re-applies the change to the fresh bag after a lost race', async () => {

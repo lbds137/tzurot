@@ -33,6 +33,7 @@ export interface RebuildSystemSettings {
   headerSpoofNeutralizeEnabled: boolean;
   rosterBlurbEnabled: boolean;
   recentDaysDigestEnabled: boolean;
+  recentDaysDigestForEveryone: boolean;
   recentDaysDigestPersonalities: readonly string[];
   characterMemorySwitches: SystemSettings['characterMemorySwitches'];
 }
@@ -335,6 +336,7 @@ export async function createPrismaRebuildQueryDeps(
       headerSpoofNeutralizeEnabled: getSystemSetting('headerSpoofNeutralizeEnabled') === true,
       rosterBlurbEnabled: getSystemSetting('rosterBlurbEnabled') === true,
       recentDaysDigestEnabled: getSystemSetting('recentDaysDigestEnabled') === true,
+      recentDaysDigestForEveryone: getSystemSetting('recentDaysDigestForEveryone') === true,
       recentDaysDigestPersonalities: getSystemSetting('recentDaysDigestPersonalities'),
       characterMemorySwitches: getSystemSetting('characterMemorySwitches'),
     }),

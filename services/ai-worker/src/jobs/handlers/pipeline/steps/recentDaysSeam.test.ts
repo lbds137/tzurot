@@ -39,6 +39,7 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
 
 const settingsState = vi.hoisted(() => ({
   recentDaysDigestEnabled: true,
+  recentDaysDigestForEveryone: false,
   recentDaysDigestPersonalities: ['lilith'] as string[],
   characterMemorySwitches: {},
 }));
@@ -137,7 +138,22 @@ describe('recent-days digest seam: fetch+gate in ContextStep → render in Promp
   beforeEach(() => {
     vi.clearAllMocks();
     settingsState.recentDaysDigestEnabled = true;
+    settingsState.recentDaysDigestForEveryone = false;
     settingsState.recentDaysDigestPersonalities = ['lilith'];
+  });
+
+  it('renders the digest for an unlisted character while the everyone switch is on', async () => {
+    settingsState.recentDaysDigestForEveryone = true;
+    settingsState.recentDaysDigestPersonalities = [];
+    const getRecentDaysDigest = vi.fn().mockResolvedValue({
+      text: 'DIGEST SENTINEL 4a7b',
+      generatedAt: new Date(),
+      sourceEpoch: null,
+    });
+
+    const prefix = await renderThroughChain(getRecentDaysDigest);
+
+    expect(prefix).toContain('DIGEST SENTINEL 4a7b');
   });
 
   it('renders the digest inside <recent_days> when the row is in-window with a matching epoch', async () => {

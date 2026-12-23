@@ -219,6 +219,7 @@ describe('fetchVoiceEnrichments', () => {
   const ALL_ENABLED_GATES: VoiceEnrichmentGates = {
     rosterBlurbEnabled: true,
     recentDaysDigestEnabled: true,
+    recentDaysDigestForEveryone: false,
     recentDaysDigestPersonalities: ['lyra'],
     characterMemorySwitches: {},
   };
@@ -508,6 +509,27 @@ describe('fetchVoiceEnrichments', () => {
     });
   });
 
+  it('follows the everyone switch with no known slug, but not for an undefined ref', async () => {
+    const base = {
+      dataSource: createMockDataSource(),
+      historyEntries: SIBLING_HISTORY,
+      personality: { id: 'resp-id', name: 'Lyra' },
+      activePersonaId: 'persona-1',
+      internalUserId: 'internal-user-1',
+      now: FIXED_DATE,
+      enrichmentGates: { ...ALL_ENABLED_GATES, recentDaysDigestForEveryone: true },
+    };
+
+    const noSlug = await fetchVoiceEnrichments(base);
+    expect(noSlug.status.recentDaysDigest).toEqual({ status: 'included', count: 1 });
+
+    const undefinedRef = await fetchVoiceEnrichments({ ...base, personalityRef: undefined });
+    expect(undefinedRef.status.recentDaysDigest).toEqual({
+      status: 'omitted',
+      reason: 'not-allowlisted',
+    });
+  });
+
   it('respects live getSystemSetting values by default when enrichmentGates and bypassGates are omitted', async () => {
     const fakePrisma = {
       adminSettings: {
@@ -567,6 +589,7 @@ describe('fetchVoiceEnrichments', () => {
       enrichmentGates: {
         rosterBlurbEnabled: false,
         recentDaysDigestEnabled: false,
+        recentDaysDigestForEveryone: false,
         recentDaysDigestPersonalities: [],
         characterMemorySwitches: {},
       },

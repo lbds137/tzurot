@@ -39,6 +39,7 @@ import { sendError, sendCustomSuccess } from '../../utils/responseHelpers.js';
 import { ErrorResponses } from '../../utils/errorResponses.js';
 import { ModelCapabilityService } from '../../services/ModelCapabilityService.js';
 import { asBag } from '../../services/archivePromotionSettings.js';
+import { toResponseSystemSettings } from '../../services/systemSettingsResponse.js';
 import type { RouteDeps } from '../routeDeps.js';
 
 const logger = createLogger('admin-system-settings-routes');
@@ -210,7 +211,7 @@ export const handleGetSystemSettings = (deps: RouteDeps): RequestHandler => {
   return asyncHandler(async (_req: AuthenticatedRequest, res: Response) => {
     const settings = await getOrCreateSettings(prisma);
     const response = GetSystemSettingsResponseSchema.parse({
-      systemSettings: asBag(settings.systemSettings),
+      systemSettings: toResponseSystemSettings(settings.systemSettings),
       updatedAt: settings.updatedAt.toISOString(),
     });
     sendCustomSuccess(res, response, StatusCodes.OK);
@@ -289,7 +290,7 @@ export const handleUpdateSystemSettings = (deps: RouteDeps): RequestHandler => {
 
     const updated = await getOrCreateSettings(prisma);
     const response = UpdateSystemSettingsResponseSchema.parse({
-      systemSettings: asBag(updated.systemSettings),
+      systemSettings: toResponseSystemSettings(updated.systemSettings),
       updatedAt: updated.updatedAt.toISOString(),
       warnings: validation.warnings,
     });
