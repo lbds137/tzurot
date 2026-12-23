@@ -6,8 +6,8 @@
  * audit-class measurement, so no WHY.md / canary / baseline).
  *
  * Why this exists: the test-tier taxonomy drifted into three conflicting
- * definitions across `docs/reference/guides/TESTING.md`, the always-loaded
- * rule, and the testing skill — the always-loaded rule carried the thinnest
+ * definitions across `docs/reference/guides/TESTING.md`, the
+ * rule, and the testing skill — the rule carried the thinnest
  * model, which steered a whole epic's coverage decisions. The fix made
  * TESTING.md the single source of truth; the rule + skill carry a one-liner
  * and a link, not a competing table. This guard locks that contract so the
@@ -34,7 +34,7 @@ const CANONICAL_DOC = 'docs/reference/guides/TESTING.md';
 
 /**
  * Repo-relative paths that must point at the canonical block instead of
- * re-defining the tiers. The always-loaded rule and the testing skill are
+ * re-defining the tiers. The rule and the testing skill are
  * the two places the thin/competing definitions lived.
  */
 const POINTER_FILES = [

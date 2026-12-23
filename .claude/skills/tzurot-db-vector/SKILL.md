@@ -1,14 +1,14 @@
 ---
 name: tzurot-db-vector
 description: 'Database migration procedures. Invoke with /tzurot-db-vector for Prisma migrations, drift fixes, and pgvector operations.'
-lastUpdated: '2026-02-09'
+lastUpdated: '2026-12-23'
 ---
 
 # Database & Vector Procedures
 
 **Invoke with /tzurot-db-vector** for migration and database operations.
 
-**Rules for queries and caching are in `.claude/rules/03-database.md`** - they apply automatically.
+**Rules for queries and caching are in `.claude/rules/03-database.md`** - they load when a file matching its `paths:` is opened; Read it first otherwise.
 
 ## Migration Procedure
 

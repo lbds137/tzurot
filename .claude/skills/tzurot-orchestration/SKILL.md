@@ -1,7 +1,7 @@
 ---
 name: tzurot-orchestration
 description: 'Orchestrator mode: when to delegate implementation to a worker agent, the spec template every worker gets, and the full-diff review gate before any commit; and the cloud dispatch mode (one cloud unit beside one local unit). Invoke with /tzurot-orchestration at the start of any implementation unit run in orchestrator mode — the moment a task fix shape is known, before the first src Edit/Write.'
-lastUpdated: '2026-12-06'
+lastUpdated: '2026-12-23'
 ---
 
 # Orchestrator Mode
@@ -410,6 +410,8 @@ same broken setup.
 Every implementation spec carries these sections, by name. A missing section is
 a gap the worker will fill by guessing.
 
+Read `.claude/rules/01-architecture.md` and `.claude/rules/02-code-standards.md` before writing a spec for code: they load only when a matching file is opened, and a spec grounded through agents never opens one.
+
 1. **Task** — the design decisions already made. The worker executes; it never
    designs. Include a ledger under the exact heading `## Premise ledger`:
    every premise the spec asserts about RUNTIME behavior carries a one-line
@@ -707,6 +709,8 @@ exit reason, so the harness panel never shows an unbounded Running row behind
 an agent that already reported.
 
 ## When the worker reports
+
+If this session has not loaded 01 and 02 yet, Read them before the diff: `git diff` does not load a path-scoped rule.
 
 **Read the FULL diff before any commit — the orchestrator's OWN read, never
 delegated to a verifier subagent.** This gate is the reason the split works;

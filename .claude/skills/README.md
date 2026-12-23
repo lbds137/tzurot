@@ -1,7 +1,7 @@
 # Tzurot v3 Skills Index
 
 > **Layering**: constraints (rules) live in `.claude/rules/` and load automatically
-> every session. Skills are **pure procedures** — invoke with `/skill-name` for
+> at session start, or when a file they scope to is touched. Skills are **pure procedures** — invoke with `/skill-name` for
 > step-by-step workflows. The `skill-eval.sh` UserPromptSubmit hook nudges skill
 > loading when prompt keywords match.
 
@@ -25,20 +25,20 @@
 | [tzurot-orchestration](./tzurot-orchestration/SKILL.md)     | Delegation posture, worker spec template, full-diff review gate                | `/tzurot-orchestration`   |
 | [tzurot-usage-audit](./tzurot-usage-audit/SKILL.md)         | Weekly plan-usage measurement: weighted tokens, delegation ratio, drift ledger | `/tzurot-usage-audit`     |
 
-## Rules (Auto-Loaded)
+## Rules
 
-The following rules load at session start, except the `paths:`-scoped ones (03, 04, 08 — they load when a matching file is touched):
+The following rules load at session start, except the `paths:`-scoped ones (01, 02, 03, 04, 07, 08 — they load when a matching file is touched):
 
 | Rule                      | Content                                                                                                  |
 | ------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `00-critical.md`          | Security, git safety, testing                                                                            |
-| `01-architecture.md`      | Service boundaries, where code belongs                                                                   |
-| `02-code-standards.md`    | ESLint limits, TypeScript, testing patterns                                                              |
+| `01-architecture.md`      | Service boundaries, where code belongs (paths-scoped)                                                    |
+| `02-code-standards.md`    | ESLint limits, TypeScript, testing patterns (paths-scoped)                                               |
 | `03-database.md`          | Prisma, pgvector, caching (paths-scoped)                                                                 |
 | `04-discord.md`           | 3-second deferral, slash commands, component routing, shared utilities (paths-scoped)                    |
 | `05-tooling.md`           | CLI reference, commit standards                                                                          |
 | `06-backlog.md`           | Backlog structure, session workflow                                                                      |
-| `07-documentation.md`     | Doc placement, naming, lifecycle                                                                         |
+| `07-documentation.md`     | Doc placement, naming, lifecycle (paths-scoped)                                                          |
 | `08-tooling-internals.md` | Xray, mutation/test-audit/CPD ratchets, guards + probes, backlog lint, model-call routing (paths-scoped) |
 | `09-interaction-style.md` | Session interaction style                                                                                |
 | `10-working-posture.md`   | How to drive a session                                                                                   |

@@ -14,7 +14,8 @@
 # hardware, and re-measure again if a branch stops being a single grep.
 #
 # Only triggers for actual skills (`.claude/skills/` directories).
-# Rules (`.claude/rules/`) are always loaded and don't need reminders.
+# Rules (`.claude/rules/`) load at startup or on touching a matching path,
+# so they don't need reminders.
 
 # Exit if jq is not available, then if there is no prompt
 command -v jq &> /dev/null || exit 0
