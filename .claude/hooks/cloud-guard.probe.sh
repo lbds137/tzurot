@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Fixture check for .claude/hooks/cloud-guard.sh (TASK-383 L3) and the .claude/settings.json commands that register it.
-# Ported from deck-platform tests/cloud-guard.probe.sh at d2887a5e. Run it after ANY edit to either file.
+# Ported from deck-platform tests/cloud-guard.probe.sh at d2887a5e (base cases, not re-diffed here); the "a refused
+# test-only run is reported on its run branch" block is ported from the same path at fb5616c1d. Run it after ANY edit to either file.
 # Hermetic: a stub gate (CLOUD_GUARD_GATE_CMD), a throwaway CLOUD_GUARD_STATE, hook input JSON on stdin. Nothing is fetched.
 set -u
 # No case reads the runner's stdin unpiped; this keeps one that forgets its pipe from hanging the probe.
@@ -250,6 +251,32 @@ out=$(bash "$G" --status); rc=$?
 check "status picks the freshest record, not any allow (old allow + fresh deny): exit 1" '[ $rc -eq 1 ]'
 out=$(CLOUD_GUARD_FRESH_S=x bash "$G" --status 2>&1); rc=$?
 check "status, bad CLOUD_GUARD_FRESH_S: exit 2" '[ $rc -eq 2 ]'
+fresh
+printf '{"session_id":"c11","source":"clear"}' | CLAUDE_CODE_REMOTE=true bash "$G" --session-start
+out=$(bash "$G" --status); rc=$?
+check "status, newest record the needs-judgment sentinel: exit 1, record unchanged" \
+  '[ $rc -eq 1 ] && printf "%s" "$out" | grep -q "^cloud-guard: needs-judgment:" && grep -q "^needs-judgment	" "$CLOUD_GUARD_STATE/c11.decision"'
+fresh
+pre c12 >/dev/null
+# Back-date the record before creating the mark: on a filesystem with second-level mtime resolution
+# (the VM suite red on exactly this once; local ext4 ns passed it twice) two same-second stamps are a
+# tie and -newer sees nothing, so the ordering must be pinned, not raced (the suite-probe red, 12-03).
+touch -d '-5 seconds' "$CLOUD_GUARD_STATE/c12.decision"
+: >"$CLOUD_GUARD_STATE/c12.pending"
+out=$(bash "$G" --status); rc=$?
+check "status, a pending /clear mark newer than the allow: exit 1" '[ $rc -eq 1 ] && printf "%s" "$out" | grep -q "pending re-judgment"'
+fresh
+pre st6 >/dev/null
+# A mark left standing by a DIFFERENT session's failed /clear (the lock-race paths leave one) must
+# not stop-protocol this session: the pending check is scoped to the newest record's own session
+# (records are $sid.decision). Back-date the record so the other mark is strictly newer even on a
+# coarse-mtime filesystem (the c12 note above).
+touch -d '-5 seconds' "$CLOUD_GUARD_STATE/st6.decision"
+: >"$CLOUD_GUARD_STATE/other-unit.pending"
+out=$(bash "$G" --status); rc=$?
+check "status, a different session's pending mark newer than the allow: not this session's clear, exit 0" \
+  '[ $rc -eq 0 ] && printf "%s" "$out" | grep -q "^cloud-guard: allow:"'
+rm -f "$CLOUD_GUARD_STATE/other-unit.pending"
 
 # --- the registered settings commands, run as the harness runs them (bash -c, hook input on stdin)
 PRE=$(cmd PreToolUse | sed -n 1p); PREFAIL=$(cmd PreToolUse | sed -n 2p); PREMATCH=$(cmd PreToolUse | sed -n 3p)
@@ -278,6 +305,34 @@ check "settings PreToolUse, seam unset: judges through .claude/hooks/cloud-gate.
 rm -f "$T/p3/.claude/hooks/cloud-guard.sh" "$T/p3/.claude/hooks/cloud-gate.sh"
 so=$(hin k7 PreToolUse | GATE_MODE=stop CLAUDE_CODE_REMOTE=true CLAUDE_PROJECT_DIR="$T/p3" env -u CLOUD_GUARD_GATE_CMD bash -c "$PRE" 2>"$T/se"); rc=$?; se=$(cat "$T/se")
 check "hooks dropped, new session: the state bundle judges through its own cloud-gate (stop denies)" 'denied && [ "$(calls)" = 2 ] && grep -q "^deny	" "$CLOUD_GUARD_STATE/k7.decision"'
+
+# --- a refused test-only run is reported on its run branch by the hook itself (TASK-1073 AC 3)
+mr=$T/mrepo; git init -q --bare "$T/morigin.git"; git init -q "$mr"
+(cd "$mr" && echo a >a && mkdir -p .git/hooks && printf '#!/bin/sh\nexit 1\n' >.git/hooks/pre-push && chmod +x .git/hooks/pre-push \
+  && git add a && git -c user.name=p -c user.email=p@x commit -q -m a && git remote add origin "$T/morigin.git") >/dev/null 2>&1
+msha=$(git -C "$mr" rev-parse HEAD); mrun=lbl-0123456789-20261223T000000Z
+mprompt() { printf '{"session_id":"%s","prompt":"# Cloud unit: x\\nLaunch class: %s\\nRefusal marker: %s %s\\n"}' "$1" "$2" "$3" "$msha" | CLAUDE_CODE_REMOTE=true bash "$G" --user-prompt-submit; }
+mpre() { so=$(hin "$1" PreToolUse | CLAUDE_CODE_REMOTE=true CLAUDE_PROJECT_DIR="$mr" bash "$G" --pre-tool-use 2>"$T/se"); rc=$?; se=$(cat "$T/se"); }
+mrefs() { git -C "$T/morigin.git" for-each-ref --format='%(refname)' | wc -l; }
+fresh; mprompt m1 test-only "cloud-test/$mrun"; GATE_MODE=stop mpre m1
+mt=$(git -C "$T/morigin.git" show "cloud-test/$mrun:cloud-results/$mrun/refused.txt" 2>&1)
+check "refused test-only: denied, and the marker is on the run branch with the gate line" \
+  'denied && grep -q "refusal marker pushed to cloud-test/$mrun" <<<"$se" && grep -q "^cloud-gate: stop: week=77%" <<<"$mt"'
+check "the marker commit adds that one file to the base, and leaves the checkout alone" \
+  '[ "$(git -C "$T/morigin.git" rev-parse "cloud-test/$mrun^")" = "$msha" ] && [ "$(git -C "$T/morigin.git" diff --name-only "$msha" "cloud-test/$mrun")" = "cloud-results/$mrun/refused.txt" ] && [ -z "$(git -C "$mr" status --porcelain)" ] && [ "$(git -C "$mr" rev-parse HEAD)" = "$msha" ]'
+tip=$(git -C "$T/morigin.git" rev-parse "cloud-test/$mrun"); GATE_MODE=stop mpre m1
+check "the next denied call pushes nothing more" 'denied && [ "$(git -C "$T/morigin.git" rev-parse "cloud-test/$mrun")" = "$tip" ] && ! grep -q "refusal marker" <<<"$se"'
+n0=$(mrefs)
+fresh; mprompt m2 implementation "cloud-test/$mrun-b"; GATE_MODE=stop mpre m2
+check "a refused implementation unit pushes no marker" 'denied && [ "$(mrefs)" = "$n0" ]'
+fresh; mprompt m3 test-only main; GATE_MODE=stop mpre m3
+check "a marker line naming any branch outside cloud-test/ is ignored" 'denied && [ "$(mrefs)" = "$n0" ] && [ ! -e "$CLOUD_GUARD_STATE/m3.marker" ]'
+fresh; mprompt m4 test-only "cloud-test/$mrun-d"; GATE_MODE=go mpre m4
+check "an admitted run pushes no marker" '[ $rc -eq 0 ] && [ "$(mrefs)" = "$n0" ]'
+fresh; mprompt m5 test-only "cloud-test/$mrun-e"; git -C "$mr" remote set-url origin "$T/gone.git"; GATE_MODE=stop mpre m5
+check "a marker that can't be pushed still denies, and says so" 'denied && grep -q "refusal marker NOT pushed (exit" <<<"$se"'
+fresh; mprompt m6 test-only "cloud-test/$mrun-f"; hin m6 SessionStart ',"source":"clear"' | CLAUDE_CODE_REMOTE=true bash "$G" --session-start
+check "a /clear drops the marker with the class" '[ ! -e "$CLOUD_GUARD_STATE/m6.marker" ] && [ ! -e "$CLOUD_GUARD_STATE/m6.class" ]'
 
 # --- the vendor layout: .claude/hooks/cloud-guard.sh beside cloud-gate.sh (seyag, tzurot)
 mkdir -p "$T/p4/.claude/hooks" && cp "$G" "$T/p4/.claude/hooks/cloud-guard.sh" && cp "$T/stub/gate" "$T/p4/.claude/hooks/cloud-gate.sh"
