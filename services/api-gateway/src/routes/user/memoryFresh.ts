@@ -1,8 +1,9 @@
 /**
  * User Memory Fresh Routes
- * Fresh mode management - temporarily disable memory READING. The character
- * replies without using its long-term memories of the user; nothing is
- * deleted (the write-side sibling is incognito mode, which disables saving).
+ * Fresh mode management - temporarily disable memory READING. Replies skip the
+ * character's long-term memories of the user, the recent-days recap and history
+ * from other channels; nothing is deleted (the write-side sibling is incognito
+ * mode, which disables saving).
  *
  * GET /api/user/memory/fresh - Get current fresh status (optional
  *   `personalityId` query filters to sessions that apply to that character)
@@ -25,10 +26,10 @@ const freshHandlers = createMemoryModeHandlers(
     alreadyActive: name =>
       `Fresh mode is already active for ${name}. Disable it first to change duration.`,
     enabled: (name, durationLabel) =>
-      `🌱 Fresh mode enabled for ${name} (${durationLabel}). Replies won't use what they remember about you — memories are kept, just not used.`,
+      `🌱 Fresh mode enabled for ${name} (${durationLabel}). Replies won't use your memories, the recap of recent days or your history from other channels — memories are kept, just not used.`,
     notActive: name => `Fresh mode was not active for ${name}.`,
     disabled: name =>
-      `🌱 Fresh mode disabled for ${name}. Replies will use their memories of you again.`,
+      `🌱 Fresh mode disabled for ${name}. Replies will use your memories, the recap of recent days and your history from other channels again.`,
   },
   userRoutes.getFreshStatus
 );

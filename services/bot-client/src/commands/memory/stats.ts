@@ -61,7 +61,7 @@ export async function handleStats(context: DeferredCommandContext): Promise<void
 
     if (data.freshModeEnabled) {
       description +=
-        '\n\n**Fresh Mode Active** - Replies are not using your memories (they are kept).';
+        '\n\n**Fresh Mode Active** - Replies are not using your memories, the recap of recent days or your history from other channels (nothing is deleted).';
     }
 
     if (data.personaId === null) {

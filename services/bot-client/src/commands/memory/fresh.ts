@@ -2,9 +2,10 @@
  * Memory Fresh Mode Handlers
  * Handles /memory fresh enable|disable|status commands
  *
- * Fresh Mode disables LTM retrieval without deleting anything: the character
- * replies without using its long-term memories of you, and new memories keep
- * being saved. Every user-facing string here repeats that memories are KEPT —
+ * Fresh Mode skips LTM retrieval, the recent-days recap and cross-channel
+ * history without deleting anything: replies don't use your memories, the
+ * recap or other channels, and new memories keep being saved. Every
+ * user-facing string here repeats that memories are KEPT —
  * "fresh" alone doesn't say it, so the copy has to.
  *
  * This is the opposite of Incognito Mode:
@@ -81,7 +82,7 @@ export async function handleFreshEnable(context: DeferredCommandContext): Promis
         )
       : createSuccessEmbed(
           '🌱 Fresh Mode Enabled',
-          `Fresh mode is now **enabled** for **${target}** (${getDurationLabel(duration)}).\n\n**Replies won't use what they remember about you.** Your memories are kept — just not used — and new memories are still saved.\n\nUse \`/memory fresh disable\` to turn it off.`
+          `Fresh mode is now **enabled** for **${target}** (${getDurationLabel(duration)}).\n\n**Replies won't use your memories, the recap of recent days or your history from other channels.** Your memories are kept — just not used — and new memories are still saved.\n\nUse \`/memory fresh disable\` to turn it off.`
         );
 
     await context.editReply({ embeds: [embed] });
@@ -133,7 +134,7 @@ export async function handleFreshDisable(context: DeferredCommandContext): Promi
     const embed = data.disabled
       ? createSuccessEmbed(
           '🌱 Fresh Mode Disabled',
-          `Fresh mode is now **disabled** for **${target}**.\n\nReplies will use their memories of you again.`
+          `Fresh mode is now **disabled** for **${target}**.\n\nReplies will use your memories, the recap of recent days and your history from other channels again.`
         )
       : createInfoEmbed('🌱 Fresh Mode Not Active', `Fresh mode was not active for **${target}**.`);
 
@@ -185,7 +186,7 @@ export async function handleFreshStatus(context: DeferredCommandContext): Promis
     if (!data.active || data.sessions.length === 0) {
       const embed = createInfoEmbed(
         '🌱 Fresh Mode Status',
-        'Fresh mode is **not active**.\n\nReplies are using long-term memories normally.'
+        'Fresh mode is **not active**.\n\nReplies are using your memories, the recap of recent days and your history from other channels normally.'
       );
       await context.editReply({ embeds: [embed] });
       return;
@@ -204,7 +205,7 @@ export async function handleFreshStatus(context: DeferredCommandContext): Promis
 
     const embed = createWarningEmbed(
       '🌱 Fresh Mode Active',
-      `Fresh mode is currently **active**.\n\n**Active sessions:**\n${sessionLines.join('\n')}\n\nReplies won't use memories of you for these characters. Memories are kept — just not used — and new ones are still saved.`
+      `Fresh mode is currently **active**.\n\n**Active sessions:**\n${sessionLines.join('\n')}\n\nFor these characters, replies won't use your memories, the recap of recent days or your history from other channels. Memories are kept — just not used — and new ones are still saved.`
     );
 
     await context.editReply({ embeds: [embed] });
