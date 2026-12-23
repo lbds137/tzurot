@@ -12,14 +12,15 @@
 
 import type { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
-import { JobType, REDIS_KEY_PREFIXES } from '@tzurot/common-types/constants/queue';
+import {
+  JobType,
+  OWNER_ALERT_DEDUP_SECONDS,
+  REDIS_KEY_PREFIXES,
+} from '@tzurot/common-types/constants/queue';
 import { ownerAlertJobDataSchema } from '@tzurot/common-types/types/jobs';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 
 const logger = createLogger('OwnerAlertPublisher');
-
-/** Dedup window: one alert per alertKey per this many seconds */
-export const OWNER_ALERT_DEDUP_SECONDS = 86400;
 
 export interface OwnerAlertInput {
   alertKey: string;

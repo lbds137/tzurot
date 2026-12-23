@@ -18,6 +18,10 @@
     "./testLane": {
       "types": "./dist/testLane.d.ts",
       "default": "./dist/testLane.js"
+    },
+    "./redisHashFake": {
+      "types": "./dist/redisHashFake.d.ts",
+      "default": "./dist/redisHashFake.js"
     }
   },
   "scripts": {

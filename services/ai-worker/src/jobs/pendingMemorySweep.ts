@@ -1,7 +1,9 @@
 /**
  * Pending-memories scheduled sweep: delete expired rows, retry due rows, then
  * alert the owner while any row is stuck (invalid metadata, or past the retry
- * window and not yet deleted). An alert failure never fails the sweep.
+ * window and not yet deleted). Every step runs even when an earlier one throws,
+ * and the sweep then throws naming the failed steps; an alert failure never
+ * fails the sweep.
  */
 
 import { createLogger } from '@tzurot/common-types/utils/logger';
@@ -45,28 +47,57 @@ export function buildStuckAlert(
   };
 }
 
-export async function runPendingMemorySweep(
-  deps: PendingMemorySweepDeps,
-  now: () => Date = () => new Date()
-): Promise<unknown> {
+export async function runPendingMemorySweep(deps: PendingMemorySweepDeps): Promise<unknown> {
   const { pendingMemoryProcessor, ownerAlerts } = deps;
-  const deleted = await pendingMemoryProcessor.deleteExpired();
-  const stats = await pendingMemoryProcessor.processPendingMemories();
+  const failures: StepFailure[] = [];
+  const deleted = await runStep(failures, 'delete-expired', () =>
+    pendingMemoryProcessor.deleteExpired()
+  );
+  const stats = await runStep(failures, 'process-pending', () =>
+    pendingMemoryProcessor.processPendingMemories()
+  );
   // Backlog snapshot rides every run's completed log: stuck rows (the 999
   // invalid-metadata sentinel, or past the retry window) are otherwise
   // invisible until their text is deleted.
-  const backlog = await pendingMemoryProcessor.getStats();
-  const stuck = await pendingMemoryProcessor.getStuckStats();
+  const backlog = await runStep(failures, 'backlog-stats', () => pendingMemoryProcessor.getStats());
+  const stuck = await runStep(failures, 'stuck-stats', () =>
+    pendingMemoryProcessor.getStuckStats()
+  );
 
-  if (stuck.stuckCount > 0) {
+  if (stuck !== undefined && stuck.stuckCount > 0) {
     try {
       await ownerAlerts.publish(
-        buildStuckAlert(stuck.stuckCount, stuck.oldestStuckCreatedAt, now())
+        buildStuckAlert(stuck.stuckCount, stuck.oldestStuckCreatedAt, pendingMemoryProcessor.now())
       );
     } catch {
       logger.warn({ stuckCount: stuck.stuckCount }, 'Stuck pending-memories alert failed');
     }
   }
 
-  return { ...stats, backlog, deleted, stuckCount: stuck.stuckCount };
+  if (failures.length > 0) {
+    throw new Error(`Pending memory sweep steps failed: ${failures.map(f => f.step).join(', ')}`, {
+      cause: failures[0].error,
+    });
+  }
+
+  return { ...stats, backlog, deleted, stuckCount: stuck?.stuckCount };
+}
+
+interface StepFailure {
+  step: string;
+  error: unknown;
+}
+
+/** Run one sweep step, noting a throw so the remaining steps still run. */
+async function runStep<T>(
+  failures: StepFailure[],
+  step: string,
+  run: () => Promise<T>
+): Promise<T | undefined> {
+  try {
+    return await run();
+  } catch (error) {
+    failures.push({ step, error });
+    return undefined;
+  }
 }

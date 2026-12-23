@@ -18,12 +18,14 @@ import { NullVectorReembedder } from './jobs/NullVectorReembedder.js';
 import type { OwnerAlertPublisher } from './jobs/ownerAlertPublisher.js';
 import { setupBackgroundQueues, disposeBackgroundQueues } from './jobs/backgroundQueues.js';
 import type { ArchiveSummaryTrigger } from './services/archiveSummary/ArchiveSummaryTrigger.js';
-import { REPEATABLE_JOB_SCHEDULE, registerRepeatableJobs } from './jobs/scheduledJobSchedule.js';
-import { buildScheduledJobHandlers, dispatchScheduledJob } from './jobs/scheduledJobDispatch.js';
+import { registerRepeatableJobs } from './jobs/scheduledJobSchedule.js';
+import { buildScheduledJobHandlers } from './jobs/scheduledJobDispatch.js';
+import { runScheduledJob } from './jobs/scheduledJobRun.js';
 import { logZaiFreeTierBootCoherence } from './services/ZaiFreeTierAdmission.js';
 import { getConfig } from '@tzurot/common-types/config/config';
 import { CONTENT_TYPES } from '@tzurot/common-types/constants/media';
 import { QUEUE_CONFIG, SCHEDULED_QUEUE_NAME } from '@tzurot/common-types/constants/queue';
+import { REPEATABLE_JOB_SCHEDULE } from '@tzurot/common-types/constants/scheduledJobs';
 import { HealthStatus } from '@tzurot/common-types/constants/service';
 import { TIMEOUTS } from '@tzurot/common-types/constants/timing';
 import { createPrismaClient, type PrismaClient } from '@tzurot/common-types/services/prisma';
@@ -220,7 +222,8 @@ async function setupScheduledJobs(
   pendingMemoryProcessor: PendingMemoryProcessor,
   prisma: PrismaClient,
   nullVectorReembedder: NullVectorReembedder,
-  ownerAlerts: OwnerAlertPublisher
+  ownerAlerts: OwnerAlertPublisher,
+  cacheRedis: ReturnType<typeof createIORedisClient>
 ): Promise<ScheduledJobsResult> {
   const scheduledQueue = new Queue(SCHEDULED_QUEUE_NAME, { connection: config.redis });
 
@@ -233,7 +236,7 @@ async function setupScheduledJobs(
 
   const scheduledWorker = new Worker(
     SCHEDULED_QUEUE_NAME,
-    async (job: Job) => dispatchScheduledJob(handlers, job.name),
+    async (job: Job) => runScheduledJob({ handlers, redis: cacheRedis, ownerAlerts }, job.name),
     {
       connection: config.redis,
       removeOnComplete: { count: QUEUE_CONFIG.SCHEDULED_COMPLETED_LIMIT },
@@ -336,7 +339,6 @@ async function main(): Promise<void> {
     redisConfig,
     localEmbeddingService
   );
-  const factExtraction = backgroundQueues.factExtraction;
 
   // Initialize vector memory (depends on embedding service)
   // If embedding service failed, vector memory also cannot work
@@ -364,7 +366,7 @@ async function main(): Promise<void> {
     personaResolver,
     embeddingService: localEmbeddingService,
     cascadeResolver,
-    extractionTrigger: factExtraction?.trigger,
+    extractionTrigger: backgroundQueues.factExtraction?.trigger,
   });
   const worker = createMainWorker(jobProcessor);
 
@@ -386,7 +388,8 @@ async function main(): Promise<void> {
     pendingMemoryProcessor,
     prisma,
     nullVectorReembedder,
-    backgroundQueues.ownerAlerts.publisher
+    backgroundQueues.ownerAlerts.publisher,
+    cacheRedis
   );
 
   // Start health server if enabled

@@ -245,8 +245,8 @@ export const MAX_RESWEEPS_PER_RUN = 3;
 
 /**
  * How long after an announcement is created its failed_transient delivery
- * rows stay retryable. Each hourly reconcile run (ai-worker
- * scheduledJobSchedule.ts RELEASE_RECONCILE, cron '41 * * * *') re-opens
+ * rows stay retryable. Each hourly reconcile run (common-types
+ * scheduledJobs.ts RELEASE_RECONCILE, cron '41 * * * *') re-opens
  * them via reopenTransientFailures and the incomplete-broadcast sweep
  * re-enqueues them in the same run. Retries only start once the announcement
  * is past INCOMPLETE_WEDGE_THRESHOLD_MS, so a row gets at most 24 retries

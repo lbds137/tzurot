@@ -8,7 +8,10 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
-import { REPEATABLE_JOB_SCHEDULE, SCHEDULED_JOBS } from './scheduledJobSchedule.js';
+import {
+  REPEATABLE_JOB_SCHEDULE,
+  SCHEDULED_JOBS,
+} from '@tzurot/common-types/constants/scheduledJobs';
 import {
   buildScheduledJobHandlers,
   dispatchScheduledJob,

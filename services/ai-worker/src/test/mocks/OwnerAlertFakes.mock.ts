@@ -1,11 +1,14 @@
 /**
- * In-memory Redis and BullMQ-queue fakes for the owner-alert publisher.
+ * In-memory Redis and BullMQ-queue fakes for the owner-alert publisher and the
+ * scheduled-job health records.
  *
  * The Redis fake honors `SET key value EX seconds NX` (null when the key
- * exists) and `DEL`; the queue fake records every `add` call.
+ * exists), `DEL`, and the hash commands `HSET`, `HSETNX`, `HINCRBY` and
+ * `HGETALL`; the queue fake records every `add` call.
  */
 
 import { vi } from 'vitest';
+import { createRedisHashFake } from '@tzurot/test-utils/redisHashFake';
 
 export interface AddedJob {
   name: string;
@@ -13,11 +16,15 @@ export interface AddedJob {
   opts: unknown;
 }
 
+type FakeFn = ReturnType<typeof vi.fn>;
+
 export function createFakeOwnerAlertRedis(): {
-  redis: { set: ReturnType<typeof vi.fn>; del: ReturnType<typeof vi.fn> };
+  redis: Record<'set' | 'del' | 'hset' | 'hsetnx' | 'hincrby' | 'hgetall', FakeFn>;
   store: Map<string, string>;
+  hashes: Map<string, Record<string, string>>;
 } {
   const store = new Map<string, string>();
+  const hashFake = createRedisHashFake();
   const redis = {
     set: vi.fn((key: string, value: string, ...args: unknown[]) => {
       if (args.includes('NX') && store.has(key)) {
@@ -27,8 +34,12 @@ export function createFakeOwnerAlertRedis(): {
       return Promise.resolve('OK');
     }),
     del: vi.fn((key: string) => Promise.resolve(store.delete(key) ? 1 : 0)),
+    hset: vi.fn(hashFake.hset),
+    hsetnx: vi.fn(hashFake.hsetnx),
+    hincrby: vi.fn(hashFake.hincrby),
+    hgetall: vi.fn(hashFake.hgetall),
   };
-  return { redis, store };
+  return { redis, store, hashes: hashFake.hashes };
 }
 
 export function createFakeOwnerAlertQueue(): {

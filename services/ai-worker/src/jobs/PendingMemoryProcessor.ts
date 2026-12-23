@@ -39,7 +39,8 @@ export interface PendingMemoryProcessorOptions {
 
 export class PendingMemoryProcessor {
   private memoryAdapter: PgvectorMemoryAdapter | undefined;
-  private readonly now: () => Date;
+  /** Public so the sweep dates its alert with the same clock as the queries. */
+  readonly now: () => Date;
 
   constructor(
     private prisma: PrismaClient,
@@ -56,8 +57,8 @@ export class PendingMemoryProcessor {
   async processPendingMemories(): Promise<ProcessingStats> {
     const adapter = this.memoryAdapter;
     if (!adapter) {
-      logger.warn('Memory adapter unavailable, skipping processing');
-      return { processed: 0, succeeded: 0, failed: 0, skipped: 0 };
+      logger.warn('Memory adapter unavailable, failing the run');
+      throw new Error('Memory adapter unavailable');
     }
 
     try {
@@ -80,7 +81,7 @@ export class PendingMemoryProcessor {
       return stats;
     } catch (error) {
       logger.error({ err: error }, 'Failed to process pending memories');
-      return { processed: 0, succeeded: 0, failed: 0, skipped: 0 };
+      throw error;
     }
   }
 
@@ -199,7 +200,7 @@ export class PendingMemoryProcessor {
       return result.count;
     } catch (error) {
       logger.error({ err: error }, 'Failed to delete expired pending memories');
-      return 0;
+      throw error;
     }
   }
 
@@ -217,7 +218,7 @@ export class PendingMemoryProcessor {
       return { stuckCount, oldestStuckCreatedAt: oldest._min.createdAt };
     } catch (error) {
       logger.error({ err: error }, 'Failed to get stuck stats');
-      return { stuckCount: 0, oldestStuckCreatedAt: null };
+      throw error;
     }
   }
 
