@@ -43,12 +43,20 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
     createLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: mockWarn, error: vi.fn() }),
   };
 });
-vi.mock('@tzurot/conversation-history', () => ({
-  findImmediateTriggerRow: mockFindTrigger,
-  propagateDeletionToFacts: mockPropagate,
-  mergeMessageMetadata: mockMerge,
-  clearDigestsUsingRows: mockClearDigests,
-}));
+vi.mock('@tzurot/conversation-history', async importOriginal => {
+  const actual = await importOriginal<typeof import('@tzurot/conversation-history')>();
+  return {
+    deletePendings: actual.deletePendings,
+    deletePendingsOfOwner: actual.deletePendingsOfOwner,
+    lockHistoryRows: actual.lockHistoryRows,
+    pendingsLeft: actual.pendingsLeft,
+    retireMemories: actual.retireMemories,
+    findImmediateTriggerRow: mockFindTrigger,
+    propagateDeletionToFacts: mockPropagate,
+    mergeMessageMetadata: mockMerge,
+    clearDigestsUsingRows: mockClearDigests,
+  };
+});
 vi.mock('./rerollMemoryPlan.js', () => ({ planRerollMemoryRemoval: mockPlan }));
 
 import {
@@ -84,6 +92,7 @@ describe('reroll routes', () => {
   const historyCreate = vi.fn();
   const memoryUpdateMany = vi.fn();
   const pendingDeleteMany = vi.fn();
+  const executeRaw = vi.fn(async () => 1);
   const historyFindUnique = vi.fn();
   const historyFindMany = vi.fn();
   /** `tx.$queryRaw`: the row lock, and the commit's sweep query. */
@@ -102,9 +111,9 @@ describe('reroll routes', () => {
       findMany: historyFindMany,
       findFirst,
     },
+    $executeRaw: executeRaw,
     memory: { updateMany: memoryUpdateMany },
     pendingMemory: { deleteMany: pendingDeleteMany },
-    persona: { findMany: vi.fn(async () => [{ id: 'persona-1' }]) },
   };
   const prisma = {
     $queryRaw: preLockQueryRaw,
@@ -788,13 +797,13 @@ describe('reroll routes', () => {
         },
         data: { visibility: 'deleted' },
       });
-      expect(pendingDeleteMany).toHaveBeenCalledWith({
-        where: {
-          id: { in: ['p'] },
-          personaId: { in: ['persona-1'] },
-          personalityId: 'personality-1',
-        },
-      });
+      // No job result: the pending delete is limited to the owner's personas, bound as ids, personality, owner.
+      expect(executeRaw).toHaveBeenCalledTimes(1);
+      const [, ...values] = executeRaw.mock.calls[0] as unknown as [
+        TemplateStringsArray,
+        ...unknown[],
+      ];
+      expect(values).toEqual([['p'], 'personality-1', 'owner-1']);
       expect(json).toHaveBeenCalledWith({
         removedMemories: 1,
         committed: false,

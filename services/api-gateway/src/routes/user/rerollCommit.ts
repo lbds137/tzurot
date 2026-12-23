@@ -11,14 +11,20 @@ import type { RerollAssistantMessageRequestSchema } from '@tzurot/common-types/s
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { countTextTokens } from '@tzurot/common-types/utils/tokenCounter';
 import type { Prisma } from '@tzurot/common-types/services/prisma';
-import { propagateDeletionToFacts } from '@tzurot/conversation-history';
+import {
+  deletePendings,
+  lockHistoryRows,
+  pendingsLeft,
+  propagateDeletionToFacts,
+  retireMemories,
+  type PendingsSettled,
+} from '@tzurot/conversation-history';
 import type { RouteDeps } from '../routeDeps.js';
 import {
   REROLL_TRANSACTION_OPTIONS,
   committedMode,
   committedRowMetadata,
   isTombstoned,
-  lockHistoryRow,
 } from './rerollAttempt.js';
 import { sweepAbandonedAttempts } from './rerollJobResult.js';
 import { planRerollMemoryRemoval, type RerollMemoryRemovalPlan } from './rerollMemoryPlan.js';
@@ -74,31 +80,30 @@ export interface CommitArgs {
 }
 
 /**
- * The memory ids this commit removes. A planned pending row can be turned into
- * a memory by its retry at any time, so its rows are deleted here (the retry
- * inserts only while its pending row exists) and the removal is planned again.
+ * The memory ids this commit removes, and the settled step that removes their
+ * pending rows. A planned pending row can be turned into a memory by its retry
+ * at any time, so its rows are deleted here (the retry inserts only while its
+ * pending row exists) and the removal is planned again.
  */
 async function settlePlannedPendings(
   tx: Prisma.TransactionClient,
   args: CommitArgs,
   replaced: boolean
-): Promise<string[]> {
+): Promise<{ memoryIds: string[]; settled: PendingsSettled }> {
   const { row, pendingIds } = args;
   // The plan's ids, not the delete count below: a retry that finished first
   // leaves no pending row and a live memory the first plan never named.
   if (pendingIds.length === 0) {
-    return args.memoryIds;
+    return { memoryIds: args.memoryIds, settled: pendingsLeft('the plan named none') };
   }
   // Ahead of the replan: a replaced row must not read as a blocked memory.
   if (replaced) {
     throw new RowChangedError();
   }
-  const deletePendings = (ids: string[]): Promise<unknown> =>
-    // eslint-disable-next-line @tzurot/no-direct-memory-retire -- not moved to retireMemories yet (TASK-1869)
-    tx.pendingMemory.deleteMany({
-      where: { id: { in: ids }, personalityId: row.personalityId },
-    });
-  await deletePendings(pendingIds);
+  let settled = await deletePendings(tx, {
+    id: { in: pendingIds },
+    personalityId: row.personalityId,
+  });
   const replan = await planRerollMemoryRemoval(tx, row, {
     excludeMemoryIds: args.attemptMemoryIds,
     excludePendingIds: args.attemptPendingIds,
@@ -107,15 +112,18 @@ async function settlePlannedPendings(
     throw new MemoryBlockedError(replan.reason);
   }
   if (replan.kind === 'none') {
-    return [];
+    return { memoryIds: [], settled };
   }
   // With the planned rows gone, a young pending row of an abandoned attempt that
   // the first plan left out can be the only one left; it is deleted here, which
   // is wanted: no other attempt can commit once this one does.
   if (replan.pendingIds.length > 0) {
-    await deletePendings(replan.pendingIds);
+    settled = await deletePendings(tx, {
+      id: { in: replan.pendingIds },
+      personalityId: row.personalityId,
+    });
   }
-  return replan.memoryIds;
+  return { memoryIds: replan.memoryIds, settled };
 }
 
 /**
@@ -132,7 +140,7 @@ export async function commitReroll(args: CommitArgs): Promise<number> {
   return prisma.$transaction(async tx => {
     // The lock serializes this commit against an abort of the same row; the
     // tombstone read below is only meaningful under it.
-    await lockHistoryRow(tx, row.id);
+    await lockHistoryRows(tx, [row.id]);
     const current = await tx.conversationHistory.findUnique({
       where: { id: row.id },
       select: { messageMetadata: true, deletedAt: true },
@@ -140,7 +148,11 @@ export async function commitReroll(args: CommitArgs): Promise<number> {
     if (isTombstoned(current?.messageMetadata, body.attemptId)) {
       throw new AttemptAbortedError();
     }
-    const memoryIds = await settlePlannedPendings(tx, args, current?.deletedAt !== null);
+    const { memoryIds, settled } = await settlePlannedPendings(
+      tx,
+      args,
+      current?.deletedAt !== null
+    );
     // Conditional on the row still being live: a concurrent commit that got
     // here first leaves count 0 and this transaction rolls back.
     const softDeleted = await tx.conversationHistory.updateMany({
@@ -194,21 +206,16 @@ export async function commitReroll(args: CommitArgs): Promise<number> {
     // The ids come from a server-side plan, not the body, and include other
     // personas' sibling memories of a coalesced reply, so no persona filter:
     // the personality scope and the lock exclusion still apply.
-    // eslint-disable-next-line @tzurot/no-direct-memory-retire -- not moved to retireMemories yet (TASK-1869)
-    const marked = await tx.memory.updateMany({
-      where: {
-        id: { in: memoryIds },
-        personalityId: row.personalityId,
-        isLocked: false,
-      },
-      data: { visibility: 'deleted' },
+    const marked = await retireMemories(tx, settled, {
+      id: { in: memoryIds },
+      personalityId: row.personalityId,
     });
     // A memory locked after planning is left behind: refuse rather than
     // replace the row while it keeps the old reply.
-    if (marked.count !== memoryIds.length) {
+    if (marked !== memoryIds.length) {
       throw new MemoryBlockedError('locked');
     }
-    return marked.count;
+    return marked;
   }, REROLL_TRANSACTION_OPTIONS);
 }
 

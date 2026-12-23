@@ -58,3 +58,13 @@ export {
 export { findUntriggeredMemoryCandidates } from './untriggeredMemoryCandidates.js';
 export { findSiblingCandidates, type SiblingCandidate } from './siblingCandidates.js';
 export { markDigestsPending, clearDigestsUsingRows } from './digestPending.js';
+// The one way to retire a memory (see retireMemories.ts). `deletePendingsOfMessages`
+// has no caller outside this package, so it is not exported.
+export {
+  deletePendings,
+  deletePendingsOfOwner,
+  pendingsLeft,
+  retireMemories,
+  type PendingsSettled,
+} from './retireMemories.js';
+export { lockHistoryRows } from './lockHistoryRows.js';

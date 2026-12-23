@@ -36,20 +36,20 @@ an edit that would change a pinned memory is refused.
 
 ## One way to retire a memory
 
-`packages/conversation-history/src/retireMemories.ts` removes a memory on the delete
-and purge paths. Reroll and the memory commands still write the same two steps
-themselves (TASK-1869). The steps run in a fixed order:
+`packages/conversation-history/src/retireMemories.ts` removes a memory on the delete,
+purge and reroll paths. The memory commands and deleting a character still write the
+same two steps themselves. The steps run in a fixed order:
 
 1. Delete the waiting `pending_memories` rows for the messages (`deletePendings`,
-   `deletePendingsOfMessages`). A pending row left behind can still become a memory
-   after its memory was removed, so it goes first.
+   `deletePendingsOfOwner`, `deletePendingsOfMessages`). A pending row left behind
+   can still become a memory after its memory was removed, so it goes first.
 2. Soft-delete the memory (`retireMemories`): set `visibility` to `deleted` on rows
    that are not locked.
 
 `retireMemories` takes a `PendingsSettled` value, which only `deletePendings`,
-`deletePendingsOfMessages` or `pendingsLeft` produce. A caller therefore cannot skip
-the pending step by accident: it runs the delete, or calls `pendingsLeft` with the
-reason there is nothing to delete.
+`deletePendingsOfOwner`, `deletePendingsOfMessages` or `pendingsLeft` produce. A
+caller therefore cannot skip the pending step by accident: it runs the delete, or
+calls `pendingsLeft` with the reason there is nothing to delete.
 
 The module does not filter by visibility, keep pinned groups or cascade to facts.
 The first two go in the caller's `where`; the cascade runs after the caller commits.

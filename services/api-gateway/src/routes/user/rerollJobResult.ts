@@ -1,14 +1,14 @@
 /**
  * The memory ids a reroll attempt wrote, or that a storage retry would write,
  * read back from the generation job's stored result (`job_results`) instead of
- * trusted from the caller. The worker
- * writes the result before delivery, with `metadata.rerollMemory` carrying the
- * reroll's row and attempt ids beside the memory ids, so a caller can neither
- * name memories the attempt never wrote nor hide ones it did (the coalesced
- * reply's other-author memories among them).
+ * trusted from the caller. The worker writes the result before delivery, with
+ * `metadata.rerollMemory` carrying the reroll's row and attempt ids beside the
+ * memory ids, so a caller can neither name memories the attempt never wrote nor
+ * hide ones it did (the coalesced reply's other-author memories among them).
  */
 
 import type { Prisma } from '@tzurot/common-types/services/prisma';
+import { deletePendings, retireMemories } from '@tzurot/conversation-history';
 import { rerollMemoryReportSchema } from '@tzurot/common-types/types/schemas/generation';
 import { generateRerolledConversationHistoryUuid } from '@tzurot/common-types/utils/deterministicUuid';
 import { createLogger } from '@tzurot/common-types/utils/logger';
@@ -208,24 +208,23 @@ export async function sweepAbandonedAttempts(
       .filter(id => !keepPending.has(id))
       .forEach(id => pendingIds.add(id));
   }
-  // Must precede the memory update: the retry inserts only while its pending
+  // Must precede the memory removal: the retry inserts only while its pending
   // row exists.
-  // eslint-disable-next-line @tzurot/no-direct-memory-retire -- not moved to retireMemories yet (TASK-1869)
-  await tx.pendingMemory.deleteMany({
-    where: { id: { in: [...pendingIds] }, personalityId: args.personalityId },
+  const settled = await deletePendings(tx, {
+    id: { in: [...pendingIds] },
+    personalityId: args.personalityId,
   });
-  // eslint-disable-next-line @tzurot/no-direct-memory-retire -- not moved to retireMemories yet (TASK-1869)
-  const removed = await tx.memory.updateMany({
-    where: { id: { in: [...memoryIds] }, personalityId: args.personalityId, isLocked: false },
-    data: { visibility: 'deleted' },
+  const removed = await retireMemories(tx, settled, {
+    id: { in: [...memoryIds] },
+    personalityId: args.personalityId,
   });
   await tx.jobResult.updateMany({
     where: { jobId: { in: jobIds } },
     data: { status: 'DELIVERED', deliveredAt: new Date() },
   });
   logger.info(
-    { rowId: args.rowId, attempts: jobIds.length, removedMemories: removed.count },
+    { rowId: args.rowId, attempts: jobIds.length, removedMemories: removed },
     'Swept abandoned reroll attempts'
   );
-  return removed.count;
+  return removed;
 }
