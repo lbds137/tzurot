@@ -1,0 +1,87 @@
+# Turn Stores
+
+Every place that holds a conversation turn, or something made from one, and what
+happens there when the turn is retired.
+
+A turn is retired in one of five ways:
+
+- **Delete**: the message was deleted on Discord and the sync found it gone.
+- **Purge**: `/history purge` removed a channel's history.
+- **Edit**: the reply was edited through the bot.
+- **Discord edit**: the message was edited on Discord and the sync found new text.
+- **Reroll**: the reply was replaced by a new one.
+
+Two things are not retirement and are left out. Age-based cleanup removes old
+history rows and deliberately keeps the memories made from them
+(`memoryDeletionPropagation.ts`). Deleting an account has its own code path
+(`AccountDeletionService.ts`).
+
+## Outcomes
+
+Each cell starts with one of these words:
+
+| Word        | Meaning                                                                                         |
+| ----------- | ----------------------------------------------------------------------------------------------- |
+| `removed`   | Taken out of use at once. A soft-deleted row is no longer read by the bot                       |
+| `rewritten` | The stored text is replaced with the new text                                                   |
+| `rebuilt`   | The old text is cleared at once and made again from what is left                                |
+| `expires`   | Nothing acts on it; it goes by itself after the stated time                                     |
+| `partial`   | Handled, except for the case the cell names                                                     |
+| `gap`       | Nothing acts on it and no short time limit applies. A known defect or a choice still to be made |
+
+`gap` and `partial` record what the code does today. They are not approval of it.
+
+Pinned memories and facts are kept by a delete and a purge on purpose. A reroll or
+an edit that would change a pinned memory is refused.
+
+## Postgres
+
+Keyed by Prisma model name.
+
+| Store                      | Holds                                            | Delete                                                                        | Purge                                                               | Edit                             | Discord edit                     | Reroll                                                     | Code                                                                                                                             |
+| -------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------- | ------------------------------------------------------------------- | -------------------------------- | -------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `ConversationHistory`      | Message text and model thinking                  | `removed` (soft; the row itself goes after 30 days)                           | `removed`                                                           | `rewritten`                      | `rewritten`                      | `removed` (soft; a new row takes its place)                | `forgetDeletedMessages.ts`, `ConversationRetentionService.ts`, `historyEdit.ts`, `ConversationSyncService.ts`, `rerollCommit.ts` |
+| `Memory`                   | The exchange text, its summary and thinking      | `removed`                                                                     | `partial`: the memory of a reply nobody triggered stays (TASK-1859) | `rewritten`                      | `gap`: keeps the old text        | `removed`                                                  | `forgetDeletedMessages.ts`, `memoryDeletionPropagation.ts`, `historyEditMemory.ts`, `rerollCommit.ts`                            |
+| `PendingMemory`            | The exchange text, waiting to become a memory    | `partial`: goes with a deleted reply, stays when only the user's message goes | `partial`: the row of a reply nobody triggered stays (TASK-1859)    | `rewritten`                      | `gap`: keeps the old text        | `removed` (after the memories, the wrong order; TASK-1861) | `forgetDeletedMessages.ts`, `memoryDeletionPropagation.ts`, `historyEditMemory.ts`, `rerollCommit.ts`                            |
+| `MemoryFact`               | Statements extracted from memories               | `removed` with the memory                                                     | `partial`: stays wherever its memory stays                          | `gap`: keeps the old statement   | `gap`: keeps the old statement   | `removed` with the memory                                  | `memoryDeletionPropagation.ts`, `historyReroll.ts`                                                                               |
+| `PersonaPersonalityDigest` | A recap of recent days                           | `rebuilt`                                                                     | `rebuilt`                                                           | `gap`: old until a newer message | `gap`: old until a newer message | `gap`: old until a newer message                           | `digestPending.ts`, `history.ts`, `forgetDeletedMessages.ts`, `recentDaysDigestSelection.ts`                                     |
+| `JobResult`                | The reply, until it is delivered                 | `partial`: goes 24 hours after delivery; an undelivered row stays             | `partial`: as for delete                                            | `partial`: as for delete         | `partial`: as for delete         | `partial`: as for delete                                   | `CleanupJobResults.ts`                                                                                                           |
+| `LlmDiagnosticLog`         | The full request and response, for debugging     | `expires` after 7 days                                                        | `expires` after 7 days                                              | `expires` after 7 days           | `expires` after 7 days           | `expires` after 7 days                                     | `CleanupDiagnosticLogs.ts`                                                                                                       |
+| `ExportJob`                | A copy of the user's data, made at their request | `expires` after 24 hours                                                      | `expires` after 24 hours                                            | `expires` after 24 hours         | `expires` after 24 hours         | `expires` after 24 hours                                   | `cleanupExpiredExports.ts`                                                                                                       |
+
+## Redis keys
+
+Keyed by name in `REDIS_KEY_PREFIXES`. None of the five paths touches these.
+
+| Store                | Holds                                              | Every path                                                   | Code                        |
+| -------------------- | -------------------------------------------------- | ------------------------------------------------------------ | --------------------------- |
+| `JOB_RESULT`         | The full job result, reply text included           | `expires` after 1 hour                                       | `RedisService.ts`           |
+| `VOICE_TRANSCRIPT`   | The transcript of a voice message                  | `expires` after 1 hour                                       | `VoiceTranscriptCache.ts`   |
+| `VISION_CANONICAL`   | The description of an attached image               | `expires` after 1 hour                                       | `VisionDescriptionCache.ts` |
+| `TTS_AUDIO`          | The spoken reply                                   | `expires` after 30 minutes                                   | `RedisService.ts`           |
+| `MULTI_TAG_ENTRY`    | The user's message, while several characters reply | `expires` after 30 minutes, or once every reply is delivered | `MultiTagPersistence.ts`    |
+| `SINGLE_JOB_CONTEXT` | The user's message, while one character replies    | `expires` after 40 minutes                                   | `SingleJobPersistence.ts`   |
+
+## Kept by hand
+
+No list in the code covers these, so no test notices a new one. Add a row here
+when you add a store of this kind.
+
+| Store                           | Holds                                                   | Every path                                                                       | Code                                                   |
+| ------------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `job-results` stream            | Finished results, reply text included                   | `gap`: kept until about 10,000 newer results arrive, with no time limit          | `RedisService.ts`                                      |
+| AI job queue                    | The request and the result of finished jobs             | `gap`: kept until 10 newer completed or 50 newer failed jobs, with no time limit | `services/api-gateway/src/queue.ts`                    |
+| Reply coordinators              | Results held in memory until they can be sent           | `expires` on delivery, or at the 18-minute safety timeout                        | `MultiTagCoordinator.ts`, `ResponseOrderingService.ts` |
+| Held chatter                    | Messages held in memory while a reply is being written  | `expires` when the hold is released, by delivery or its own deadline             | `CoalescingHoldRegistry.ts`                            |
+| Development copy of diagnostics | The owner's own diagnostic rows, copied from production | `expires` after 7 days, by the development environment's own cleanup             | `ownerDiagnosticLogCopy.ts`                            |
+
+## How this list is held to the code
+
+`turnStoreList.test.ts` in ai-worker compares the first two tables with the stores
+that are marked as holding conversation content in `turnStoreTables.ts`. Those
+tables have to name every Prisma model and every Redis prefix. A new store
+therefore fails a test until someone says whether it holds content, and a store
+that does fails another until it has a row here with an outcome for each path.
+
+The test checks that the outcomes are stated and that the named files exist. It
+does not check that an outcome is true.
