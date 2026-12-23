@@ -479,9 +479,9 @@ describe('OrphanedJobNotifier', () => {
       failedReason: 'worker crashed',
     });
 
-    await unit.notifier.handle('job-1');
+    await unit.notifier.handle('llm-job-1');
 
-    expect(unit.messageHandler.handleJobResult).toHaveBeenCalledWith('job-1', {
+    expect(unit.messageHandler.handleJobResult).toHaveBeenCalledWith('llm-job-1', {
       requestId: 'job-1',
       success: false,
       error: 'worker crashed',
@@ -538,6 +538,47 @@ describe('OrphanedJobNotifier', () => {
       expect(gatewayMocks.confirmDelivery).not.toHaveBeenCalled();
     }
   );
+
+  it('posts the timeout notice with the request id behind the llm- job id', async () => {
+    const unit = buildUnit(dmContext());
+    unit.queue.getJob.mockResolvedValue(undefined);
+
+    await unit.notifier.handle('llm-job-1');
+
+    expect(unit.messageHandler.handleJobResult).toHaveBeenCalledWith(
+      'llm-job-1',
+      expect.objectContaining({ requestId: 'job-1', error: 'Response timed out' })
+    );
+  });
+
+  it('routes nothing when the tracker is cleaned up while the poll is in flight', async () => {
+    const unit = buildUnit(dmContext());
+    let resolvePoll: (job: unknown) => void = () => undefined;
+    unit.queue.getJob.mockReturnValue(
+      new Promise(resolve => {
+        resolvePoll = resolve;
+      })
+    );
+    // The real tracker, so `cleanup()` clears `activeJobs` exactly as shutdown does.
+    const tracker = new JobTracker();
+    tracker.trackJob('llm-job-1', dmContext());
+    const notifier = new OrphanedJobNotifier({
+      jobTracker: tracker,
+      orderingService: unit.orderingService,
+      messageHandler: unit.messageHandler,
+      queue: unit.queue,
+      persistence: unit.persistence,
+    } as unknown as OrphanedJobNotifierDeps);
+
+    const pending = notifier.handle('llm-job-1');
+    tracker.cleanup();
+    resolvePoll({ getState: vi.fn().mockResolvedValue('failed'), failedReason: 'worker crashed' });
+    await pending;
+
+    expect(unit.orderingService.handleResult).not.toHaveBeenCalled();
+    expect(unit.messageHandler.handleJobResult).not.toHaveBeenCalled();
+    expect(unit.persistence.markSyntheticTimeout).not.toHaveBeenCalled();
+  });
 
   it('treats an evicted job as possibly still arriving', async () => {
     const unit = buildUnit(dmContext());

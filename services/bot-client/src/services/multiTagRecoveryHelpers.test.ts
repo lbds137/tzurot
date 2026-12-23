@@ -193,8 +193,8 @@ describe('pollPriorJobState', () => {
 });
 
 describe('synthesizeFailureResult', () => {
-  it('builds a success:false LLMGenerationResult using the slot jobId as requestId', () => {
-    const slotSnap = buildSlotSnapshot();
+  it('builds a success:false LLMGenerationResult whose requestId is the job id minus its llm- prefix', () => {
+    const slotSnap = buildSlotSnapshot({ jobId: 'llm-old-job-Alice' });
 
     const result = synthesizeFailureResult(slotSnap, 'OpenRouter 500');
 

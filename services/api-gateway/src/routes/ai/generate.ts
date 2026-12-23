@@ -10,9 +10,10 @@ import { AiGenerateResponseSchema } from '@tzurot/common-types/schemas/api/ai';
 import { generateRequestSchema } from '@tzurot/common-types/types/schemas/generation';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { isBotOwner } from '@tzurot/common-types/utils/ownerMiddleware';
+import { llmJobIdFor } from '@tzurot/common-types/utils/llmJobId';
 import { getDeduplicationCache } from '../../utils/deduplicationCache.js';
 import type { ReserveResult } from '../../utils/RedisDeduplicationCache.js';
-import { createJobChain, llmJobIdFor } from '../../utils/jobChainOrchestrator.js';
+import { createJobChain } from '../../utils/jobChainOrchestrator.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { sendContractSuccess, sendError } from '../../utils/responseHelpers.js';
 import { ErrorResponses } from '../../utils/errorResponses.js';
@@ -63,6 +64,9 @@ function buildEnvelopeJobContext(
 /**
  * A reroll is billed to the clicker, so only the turn's author or the bot owner
  * may be named as its payer. Any other payer is refused before reservation.
+ *
+ * A consistency check, not caller authentication: both ids come from the body
+ * sent by bot-client, which this internal route trusts to name the clicker.
  */
 function isAllowedRerollPayer(authorId: string, payerId: string): boolean {
   return payerId === authorId || isBotOwner(payerId);

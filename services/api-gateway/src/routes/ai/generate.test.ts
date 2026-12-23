@@ -34,17 +34,9 @@ vi.mock('../../utils/deduplicationCache.js', () => ({
   getDeduplicationCache: vi.fn(() => mockDedupCache),
 }));
 
-// `llmJobIdFor` stays REAL: the route derives the reserved job id with it, and
-// mocking it would hide a drift between the route's id and the enqueued one.
-vi.mock('../../utils/jobChainOrchestrator.js', async () => {
-  const actual = await vi.importActual<typeof import('../../utils/jobChainOrchestrator.js')>(
-    '../../utils/jobChainOrchestrator.js'
-  );
-  return {
-    ...actual,
-    createJobChain: vi.fn().mockResolvedValue('llm-req-123'),
-  };
-});
+vi.mock('../../utils/jobChainOrchestrator.js', () => ({
+  createJobChain: vi.fn().mockResolvedValue('llm-req-123'),
+}));
 
 // `sendContractSuccess` is wrapped (delegating to the real one by default) so a
 // single test can make a POST-enqueue statement throw. Nothing else in the
@@ -308,6 +300,7 @@ describe('POST /api/internal/ai/generate', () => {
       expect(mockCreateJobChain).toHaveBeenCalledWith(
         expect.objectContaining({ context: expect.objectContaining({ reroll }) })
       );
+      expect(mockIsBotOwner).not.toHaveBeenCalled();
     });
 
     it('accepts a reroll paid by the bot owner who is not the author', async () => {
