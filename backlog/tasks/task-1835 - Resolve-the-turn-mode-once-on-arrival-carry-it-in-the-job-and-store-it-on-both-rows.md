@@ -50,5 +50,9 @@ B1 merged 2026-12-23 (PR 3038). B2 is split again: B2a is the reroll, the edit a
 
 - An anonymous summon still sends the gateway's mode, `knowsYou: true`, as `context.turnMode` in the job. It has no effect today because the worker's summon branch returns before it reads the mode. Send all off for it before the worker takes the mode from the job alone (B2b, at the latest C).
 - Before the old marks (`incognito`, `incognitoKind`) are retired, the two retroactive patches `markHistoryWindowIncognito` and `markTriggerUserRowsIncognito` must write `turnMode`; today they write only the marks.
+
+B2a merged 2026-12-23 (PR 3040), with a test that the worker honours a reroll's `usesPast`. A reroll whose job carries no mode can still use the past: accepted, and stated in the PR.
+
+B2b is next, in a simpler shape than first planned: the bot takes the strictest value of each setting when it submits the job, and the gateway leaves alone a user row whose own stored mode leaves a trace. No new wire field.
 <!-- SECTION:NOTES:END -->
 
