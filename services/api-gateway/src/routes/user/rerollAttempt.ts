@@ -38,6 +38,9 @@ import {
 
 const TOMBSTONE_KEY = 'abortedRerollAttempts';
 
+/** Most personas of one owner the abort's pending-row delete is limited to. */
+const OWNED_PERSONA_LOOKUP_CAP = 5000;
+
 /** A row's `messageMetadata` as a plain object (empty when absent or not an object). */
 export function metadataRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -259,12 +262,24 @@ export async function abortRerollAttempt(args: AbortArgs): Promise<AbortOutcome>
     const pendingIds = (recorded?.pendingIds ?? args.newPendingIds).filter(
       id => !keepPending.has(id)
     );
+    // `PendingMemory` has no persona relation, so the owner limit is by id list.
+    const ownerPersonaIds =
+      recorded === null
+        ? (
+            await tx.persona.findMany({
+              where: { ownerId: row.ownerId },
+              select: { id: true },
+              orderBy: { id: 'asc' },
+              take: OWNED_PERSONA_LOOKUP_CAP,
+            })
+          ).map(persona => persona.id)
+        : null;
     // Must precede the memory update: the retry inserts only while its pending
     // row exists.
     await tx.pendingMemory.deleteMany({
       where: {
         id: { in: pendingIds },
-        ...(recorded === null ? { personaId: row.personaId } : {}),
+        ...(ownerPersonaIds !== null ? { personaId: { in: ownerPersonaIds } } : {}),
         personalityId: row.personalityId,
       },
     });

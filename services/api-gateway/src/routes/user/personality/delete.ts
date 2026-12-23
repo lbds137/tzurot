@@ -22,15 +22,14 @@ const logger = createLogger('user-personality-delete');
 
 // --- Helper Functions ---
 
-async function deletePendingMemories(
-  prisma: PrismaClient,
-  personalityId: string,
-  count: number
-): Promise<void> {
-  if (count > 0) {
-    await prisma.pendingMemory.deleteMany({ where: { personalityId } });
-    logger.debug({ personalityId, count }, 'Deleted PendingMemory records');
-  }
+/**
+ * Delete the character's pending rows and return how many there were.
+ * `PendingMemory` has no relation to the character, so nothing cascades to it.
+ */
+async function deletePendingMemories(prisma: PrismaClient, personalityId: string): Promise<number> {
+  const { count } = await prisma.pendingMemory.deleteMany({ where: { personalityId } });
+  logger.debug({ personalityId, count }, 'Deleted PendingMemory records');
+  return count;
 }
 
 async function invalidateCacheSafely(
@@ -96,14 +95,12 @@ function createHandler(prisma: PrismaClient, cacheInvalidationService?: CacheInv
     }
     const { personality } = resolved;
 
-    const pendingMemoryCount = await prisma.pendingMemory.count({
-      where: { personalityId: personality.id },
-    });
+    const pendingMemories = await deletePendingMemories(prisma, personality.id);
 
     const deletedCounts = {
       conversationHistory: personality._count.conversationHistory,
       memories: personality._count.memories,
-      pendingMemories: pendingMemoryCount,
+      pendingMemories,
       channelSettings: personality._count.channelSettings,
       aliases: personality._count.aliases,
     };
@@ -113,7 +110,6 @@ function createHandler(prisma: PrismaClient, cacheInvalidationService?: CacheInv
       'Starting deletion'
     );
 
-    await deletePendingMemories(prisma, personality.id, pendingMemoryCount);
     await prisma.personality.delete({ where: { id: personality.id } });
     await deleteAllAvatarVersions(slug, 'Personality delete');
     await invalidateCacheSafely(cacheInvalidationService, personality.id);
