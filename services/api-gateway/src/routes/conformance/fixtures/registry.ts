@@ -21,7 +21,7 @@ import { userMemoryFixtures } from './userMemory.js';
 import { userFactFixtures } from './userFacts.js';
 import { userOwnershipFixtures } from './userOwnership.js';
 import { userResourceFixtures } from './userResources.js';
-import { userDiagnosticFixtures, userShapesFixtures } from './userShapesAndDiagnostics.js';
+import { userDiagnosticFixtures } from './userDiagnostics.js';
 
 export const CONFORMANCE_REGISTRY: Record<string, ConformanceEntry> = {
   ...userAccountFixtures,
@@ -35,6 +35,5 @@ export const CONFORMANCE_REGISTRY: Record<string, ConformanceEntry> = {
   ...userConfigOverrideFixtures,
   ...userMemoryFixtures,
   ...userFactFixtures,
-  ...userShapesFixtures,
   ...userDiagnosticFixtures,
 };

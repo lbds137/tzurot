@@ -9,7 +9,7 @@ import {
 
 describe('makeOk', () => {
   it('returns a discriminated ok=true result with the data attached', () => {
-    expect(makeOk({ shapes: [] })).toEqual({ ok: true, data: { shapes: [] } });
+    expect(makeOk({ personas: [] })).toEqual({ ok: true, data: { personas: [] } });
   });
 
   it('preserves the generic type at the type level (number)', () => {
@@ -60,7 +60,7 @@ describe('client cast helpers', () => {
   // useful in tests, not any runtime behavior.
 
   it('asUserClient returns the input unchanged', () => {
-    const stub = { listShapes: () => null };
+    const stub = { listPersonas: () => null };
     expect(asUserClient(stub)).toBe(stub);
   });
 

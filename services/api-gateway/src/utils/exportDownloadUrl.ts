@@ -1,16 +1,13 @@
 /**
  * Public export-download URL builder.
  *
- * Extracted from the near-identical `resolveBaseUrl` + download-URL template
- * duplicated between `user/account/export.ts` and `user/shapes/export.ts`.
- * Both call sites now go through this module so the base-URL resolution and
- * the `encodeURIComponent` SSRF guard on the token live in exactly one
+ * Owns the `resolveBaseUrl` + download-URL template so the base-URL resolution
+ * and the `encodeURIComponent` SSRF guard on the token live in exactly one
  * place.
  *
- * No module-level memoization here (both duplicated originals cached the
- * resolved base URL in a module-level variable): reading env config is
- * cheap, env vars don't change at runtime, and a plain function is
- * trivially testable without a `__resetForTesting` escape hatch.
+ * No module-level memoization here: reading env config is cheap, env vars
+ * don't change at runtime, and a plain function is trivially testable without
+ * a `__resetForTesting` escape hatch.
  */
 
 import { getConfig } from '@tzurot/common-types/config/config';
