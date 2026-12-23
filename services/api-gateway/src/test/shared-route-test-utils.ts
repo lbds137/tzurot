@@ -45,8 +45,8 @@ export const createMockUpdatedAt = (): Date => new Date('2024-01-02T00:00:00.000
  * call `resolveProvisionedUserId(req, userService)` hit the common-path
  * short-circuit and return the `provisionedUserId` directly.
  *
- * See `routes/user/shapes/auth.test.ts` for a reference caller using this
- * helper and the "migrate-this-file" TODO pattern.
+ * See `routes/user/channel/test-utils.ts` for a reference caller: it calls
+ * `createProvisionedMockReqRes`.
  */
 export function createProvisionedMockReqRes(
   body: Record<string, unknown> = {},

@@ -163,7 +163,7 @@ describe('central route manifest', () => {
 
   it('routes declaring externalCallBudgetMs give the client enough timeout to outwait it', () => {
     // The cross-layer timeout invariant. A route whose handler makes a synchronous
-    // external-provider call (key validation, voice-provider list, shapes fetch)
+    // external-provider call (key validation, voice-provider list)
     // declares that call's internal budget via externalCallBudgetMs. The CLIENT
     // timeout must exceed it by an overhead margin (auth + provisioning + DB +
     // network beyond the external call) — else the client aborts while the gateway

@@ -66,7 +66,7 @@ export const userOwnershipRoutes = {
     output: ListPersonalitiesResponseSchema,
     requiresProvisionedUser: true,
     meta: { safeRead: true },
-    // DEFERRED budget: dual-context like listPersonas/listShapes — the
+    // DEFERRED budget: dual-context like listPersonas — the
     // character browse path (fetchAllCharacters) reads it post-defer and can
     // list many characters; the autocomplete caller self-caps at Discord's 3s
     // deadline regardless of this value.

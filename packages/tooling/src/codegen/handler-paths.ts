@@ -44,10 +44,6 @@ const USER_MEMORY_SINGLE = '../user/memorySingle.js';
 const USER_MEMORY_FACTS = '../user/memoryFacts.js';
 const USER_CONFIG_OVERRIDES = '../user/config-overrides.js';
 const USER_PERSONALITY_CONFIG_OVERRIDES = '../user/personality-config-overrides.js';
-const USER_SHAPES_AUTH = '../user/shapes/auth.js';
-const USER_SHAPES_LIST = '../user/shapes/list.js';
-const USER_SHAPES_IMPORT = '../user/shapes/import.js';
-const USER_SHAPES_EXPORT = '../user/shapes/export.js';
 const USER_ACCOUNT_EXPORT = '../user/account/export.js';
 const USER_ACCOUNT_DELETE = '../user/account/delete.js';
 const USER_FEEDBACK = '../user/feedback.js';
@@ -317,15 +313,6 @@ const PATH_MAP: Readonly<Record<string, string>> = {
   resolvePersonalityCascade: USER_PERSONALITY_CONFIG_OVERRIDES,
   updatePersonalityConfigDefaults: USER_PERSONALITY_CONFIG_OVERRIDES,
 
-  // User shapes.inc BYOK
-  storeShapesAuth: USER_SHAPES_AUTH,
-  deleteShapesAuth: USER_SHAPES_AUTH,
-  getShapesAuthStatus: USER_SHAPES_AUTH,
-  listShapes: USER_SHAPES_LIST,
-  startShapesImport: USER_SHAPES_IMPORT,
-  listShapesImportJobs: USER_SHAPES_IMPORT,
-  startShapesExport: USER_SHAPES_EXPORT,
-  listShapesExportJobs: USER_SHAPES_EXPORT,
   startAccountExport: USER_ACCOUNT_EXPORT,
   getAccountExportStatus: USER_ACCOUNT_EXPORT,
   previewAccountDelete: USER_ACCOUNT_DELETE,

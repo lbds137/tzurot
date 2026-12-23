@@ -730,20 +730,6 @@
       ]
     },
     {
-      "id": "client:api-gateway:deleteShapesAuth",
-      "kind": "http-route",
-      "producer": "client",
-      "consumer": "api-gateway",
-      "schemaRef": "DELETE /shapes/auth",
-      "mechanism": "route-conformance",
-      "requiredTiers": [
-        "component"
-      ],
-      "actualTiers": [
-        "component"
-      ]
-    },
-    {
       "id": "client:api-gateway:deleteTtsOverride",
       "kind": "http-route",
       "producer": "client",
@@ -1276,20 +1262,6 @@
       ]
     },
     {
-      "id": "client:api-gateway:getShapesAuthStatus",
-      "kind": "http-route",
-      "producer": "client",
-      "consumer": "api-gateway",
-      "schemaRef": "GET /shapes/auth/status",
-      "mechanism": "route-conformance",
-      "requiredTiers": [
-        "component"
-      ],
-      "actualTiers": [
-        "component"
-      ]
-    },
-    {
       "id": "client:api-gateway:getStats",
       "kind": "http-route",
       "producer": "client",
@@ -1673,48 +1645,6 @@
       "producer": "client",
       "consumer": "api-gateway",
       "schemaRef": "GET /notifications/release-dms",
-      "mechanism": "route-conformance",
-      "requiredTiers": [
-        "component"
-      ],
-      "actualTiers": [
-        "component"
-      ]
-    },
-    {
-      "id": "client:api-gateway:listShapes",
-      "kind": "http-route",
-      "producer": "client",
-      "consumer": "api-gateway",
-      "schemaRef": "GET /shapes/list",
-      "mechanism": "route-conformance",
-      "requiredTiers": [
-        "component"
-      ],
-      "actualTiers": [
-        "component"
-      ]
-    },
-    {
-      "id": "client:api-gateway:listShapesExportJobs",
-      "kind": "http-route",
-      "producer": "client",
-      "consumer": "api-gateway",
-      "schemaRef": "GET /shapes/export/jobs",
-      "mechanism": "route-conformance",
-      "requiredTiers": [
-        "component"
-      ],
-      "actualTiers": [
-        "component"
-      ]
-    },
-    {
-      "id": "client:api-gateway:listShapesImportJobs",
-      "kind": "http-route",
-      "producer": "client",
-      "consumer": "api-gateway",
-      "schemaRef": "GET /shapes/import/jobs",
       "mechanism": "route-conformance",
       "requiredTiers": [
         "component"
@@ -2639,48 +2569,6 @@
       "producer": "client",
       "consumer": "api-gateway",
       "schemaRef": "POST /export-smoke/start",
-      "mechanism": "route-conformance",
-      "requiredTiers": [
-        "component"
-      ],
-      "actualTiers": [
-        "component"
-      ]
-    },
-    {
-      "id": "client:api-gateway:startShapesExport",
-      "kind": "http-route",
-      "producer": "client",
-      "consumer": "api-gateway",
-      "schemaRef": "POST /shapes/export",
-      "mechanism": "route-conformance",
-      "requiredTiers": [
-        "component"
-      ],
-      "actualTiers": [
-        "component"
-      ]
-    },
-    {
-      "id": "client:api-gateway:startShapesImport",
-      "kind": "http-route",
-      "producer": "client",
-      "consumer": "api-gateway",
-      "schemaRef": "POST /shapes/import",
-      "mechanism": "route-conformance",
-      "requiredTiers": [
-        "component"
-      ],
-      "actualTiers": [
-        "component"
-      ]
-    },
-    {
-      "id": "client:api-gateway:storeShapesAuth",
-      "kind": "http-route",
-      "producer": "client",
-      "consumer": "api-gateway",
-      "schemaRef": "POST /shapes/auth",
       "mechanism": "route-conformance",
       "requiredTiers": [
         "component"

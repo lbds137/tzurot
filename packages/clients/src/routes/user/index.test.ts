@@ -18,7 +18,6 @@ import {
   userMemoryRoutes,
   userFactRoutes,
   userConfigOverrideRoutes,
-  userShapesRoutes,
   userDiagnosticRoutes,
 } from './index.js';
 import type { AnyRouteDef } from '../types.js';
@@ -112,7 +111,6 @@ describe('user route manifest', () => {
       ['memory', userMemoryRoutes],
       ['facts', userFactRoutes],
       ['config-overrides', userConfigOverrideRoutes],
-      ['shapes', userShapesRoutes],
       ['diagnostics', userDiagnosticRoutes],
     ];
     for (let i = 0; i < subManifests.length; i++) {
@@ -137,7 +135,6 @@ describe('user route manifest', () => {
         Object.keys(userMemoryRoutes).length +
         Object.keys(userFactRoutes).length +
         Object.keys(userConfigOverrideRoutes).length +
-        Object.keys(userShapesRoutes).length +
         Object.keys(userDiagnosticRoutes).length
     );
   });
