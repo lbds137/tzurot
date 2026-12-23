@@ -125,10 +125,6 @@ import { handleGetFreshStatus, handleEnableFresh, handleDisableFresh } from '../
 import { handleListFacts, handleGetFact, handleCorrectFact, handleForgetFact, handleSetFactLock } from '../user/memoryFacts.js';
 import { handleResolveUserDefaults, handleGetUserDefaults, handleUpdateUserDefaults, handleClearUserDefaults, handleResolveCascade, handleResolveChannelCascade, handleUpdatePersonalityOverrides, handleClearPersonalityOverrides } from '../user/config-overrides.js';
 import { handleResolvePersonalityCascade, handleUpdatePersonalityConfigDefaults } from '../user/personality-config-overrides.js';
-import { handleStoreShapesAuth, handleDeleteShapesAuth, handleGetShapesAuthStatus } from '../user/shapes/auth.js';
-import { handleListShapes } from '../user/shapes/list.js';
-import { handleStartShapesImport, handleListShapesImportJobs } from '../user/shapes/import.js';
-import { handleStartShapesExport, handleListShapesExportJobs } from '../user/shapes/export.js';
 
 export function mountInternalRoutes(app: Express, deps: RouteDeps): void {
   app.post('/api/internal/ai/generate', handleAiGenerate(deps));
@@ -279,14 +275,6 @@ export function mountUserRoutes(app: Express, deps: RouteDeps): void {
   app.get('/api/user/config-overrides/defaults', requireUserAuth(), requireProvisionedUser(deps.prisma), handleGetUserDefaults(deps));
   app.patch('/api/user/config-overrides/defaults', requireUserAuth(), requireProvisionedUser(deps.prisma), handleUpdateUserDefaults(deps));
   app.delete('/api/user/config-overrides/defaults', requireUserAuth(), requireProvisionedUser(deps.prisma), handleClearUserDefaults(deps));
-  app.post('/api/user/shapes/auth', requireUserAuth(), requireProvisionedUser(deps.prisma), handleStoreShapesAuth(deps));
-  app.delete('/api/user/shapes/auth', requireUserAuth(), requireProvisionedUser(deps.prisma), handleDeleteShapesAuth(deps));
-  app.get('/api/user/shapes/auth/status', requireUserAuth(), requireProvisionedUser(deps.prisma), handleGetShapesAuthStatus(deps));
-  app.get('/api/user/shapes/list', requireUserAuth(), requireProvisionedUser(deps.prisma), handleListShapes(deps));
-  app.post('/api/user/shapes/import', requireUserAuth(), requireProvisionedUser(deps.prisma), handleStartShapesImport(deps));
-  app.get('/api/user/shapes/import/jobs', requireUserAuth(), requireProvisionedUser(deps.prisma), handleListShapesImportJobs(deps));
-  app.post('/api/user/shapes/export', requireUserAuth(), requireProvisionedUser(deps.prisma), handleStartShapesExport(deps));
-  app.get('/api/user/shapes/export/jobs', requireUserAuth(), requireProvisionedUser(deps.prisma), handleListShapesExportJobs(deps));
   app.get('/api/user/diagnostic/recent', requireUserAuth(), handleGetRecentDiagnostics(deps));
   app.get('/api/user/llm-config/:id', requireUserAuth(), requireProvisionedUser(deps.prisma), handleGetUserLlmConfig(deps));
   app.put('/api/user/llm-config/:id', requireUserAuth(), requireProvisionedUser(deps.prisma), handleUpdateUserLlmConfig(deps));

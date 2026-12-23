@@ -169,7 +169,7 @@ export const GATEWAY_TIMEOUTS = {
    *  calls — sequential or parallel; what matters is the worst-case internal
    *  budget, not the call count (`listVoices` fans out to two providers in
    *  parallel, so its ceiling is the slowest single call, not their sum).
-   *  Used by key validation, voice-provider list, shapes fetch.
+   *  Used by key validation, voice-provider list.
    *  Must exceed the handler's internal call budget (the VALIDATION_TIMEOUTS.* —
    *  ≤30s today) plus auth/provisioning/DB/network overhead, so the client
    *  outwaits the gateway instead of aborting while it's still succeeding. Pair

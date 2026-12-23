@@ -4,7 +4,7 @@
  * POST /api/user/account/export        - Start a full-account export job
  * GET  /api/user/account/export/status - Latest account export job state
  *
- * Rides the shapes-export spine: an export_jobs row (sentinel
+ * Rides the shared export_jobs spine: an export_jobs row (sentinel
  * sourceService='account') filled asynchronously by ai-worker, downloaded
  * via the public GET /exports/:token route, expiring after 24 hours.
  */
@@ -36,7 +36,7 @@ import type { RouteDeps } from '../../routeDeps.js';
 
 const logger = createLogger('account-export');
 
-/** Export jobs expire after 24 hours (mirrors the shapes-export policy). */
+/** Export jobs expire after 24 hours. */
 export const EXPORT_EXPIRY_HOURS = 24;
 
 /** Account exports are a ZIP archive (JSON + Markdown per section) from v2 on. */
