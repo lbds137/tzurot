@@ -1,9 +1,11 @@
 ---
 id: TASK-1904
 title: Delete an account's undelivered replies from job_results
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-23T14:10:54Z'
+updated_date: '2026-12-23T20:14:59Z'
 labels:
   - area:api-gateway
   - size:M
