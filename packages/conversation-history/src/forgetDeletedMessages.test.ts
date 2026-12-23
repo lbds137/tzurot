@@ -409,6 +409,21 @@ describe('forgetDeletedMessages', () => {
     expect(mocks.info.mock.calls[0][0]).toMatchObject({ siblingsForgotten: 2 });
   });
 
+  it('deletes a pending row that only the reread finds, and logs it', async () => {
+    mocks.plan
+      .mockResolvedValueOnce(reply({ pendingIds: ['p1'] }))
+      .mockResolvedValueOnce(reply({ pendingIds: ['p-late'] }));
+    const { prisma, client } = makePrisma([row('a')]);
+
+    await forgetDeletedMessages(client, ['a']);
+
+    expect(prisma.pendingMemory.deleteMany.mock.calls).toEqual([
+      [{ where: { id: { in: ['p1'] } } }],
+      [{ where: { id: { in: ['p-late'] } } }],
+    ]);
+    expect(mocks.info.mock.calls[0][0]).toMatchObject({ pendingIds: ['p1', 'p-late'] });
+  });
+
   it('marks no extra digest for a sibling’s memory', async () => {
     mocks.plan.mockResolvedValue(reply({ memoryIds: ['m-s'], siblingIds: ['m-s'] }));
     const { prisma, client } = makePrisma([row('a')]);

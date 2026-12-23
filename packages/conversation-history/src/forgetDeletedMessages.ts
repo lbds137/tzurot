@@ -51,6 +51,7 @@ async function planDeletion(
   straddlingIds: string[]
 ): Promise<DeletionPlan> {
   const assistant = found.filter(row => row.role === (MessageRole.Assistant as string));
+  // Straddling replies use up places too: they go this pass, only unjudged.
   const overflow = new Set(assistant.slice(SYNC_LIMITS.MAX_REPLY_FORGETS_PER_PASS).map(r => r.id));
   const straddling = new Set(straddlingIds);
   const judged = assistant.filter(row => !overflow.has(row.id));
@@ -139,7 +140,8 @@ function distinct(ids: string[]): string[] {
 /**
  * Delete the planned pending rows, then read again what each of those replies
  * owns: a retry may have stored its memory since the plan was read. A reply with
- * no pending row keeps its plan. Returns the final plans, in order.
+ * no pending row keeps its plan. A pending row the reread finds is deleted too.
+ * Returns the final plans, in order.
  */
 async function deletePendingsAndReplan(
   tx: Prisma.TransactionClient,
@@ -157,9 +159,13 @@ async function deletePendingsAndReplan(
       continue;
     }
     const replanned = await planDeletedReplyMemories(tx, row, alsoForgottenIds);
+    // One enqueued since the first plan would store the memory after this pass.
+    if (replanned.pendingIds.length > 0) {
+      await tx.pendingMemory.deleteMany({ where: { id: { in: replanned.pendingIds } } });
+    }
     final.push({
       ...replanned,
-      pendingIds: memory.pendingIds,
+      pendingIds: [...memory.pendingIds, ...replanned.pendingIds],
       ...carriedSiblingIds(memory, replanned),
       kept: keptAfterReplan(memory.kept, replanned.kept),
     });
