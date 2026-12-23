@@ -374,7 +374,7 @@ describe('unitCloseout refusals', () => {
 
   it('refuses when the one changed file is outside tracker/tasks/, naming the path', () => {
     const { runGit, runPnpm, log, now, loadTasks, sha } = happyOptions({
-      'status --porcelain -z': '?? backlog/now.md\0',
+      'status --porcelain -z': '?? planning/now.md\0',
     });
     const result = unitCloseout({
       taskId: '934',
@@ -389,7 +389,7 @@ describe('unitCloseout refusals', () => {
     expect(result).toEqual({
       ok: false,
       check: 'tracker-file-count',
-      reason: `expected exactly one changed file under ${CARD_TASKS_DIR}, saw 1: backlog/now.md`,
+      reason: `expected exactly one changed file under ${CARD_TASKS_DIR}, saw 1: planning/now.md`,
     });
     const gitCalls = runGit.mock.calls.map(([args]) => args.join(' '));
     expect(gitCalls.some(c => c.startsWith('add'))).toBe(false);

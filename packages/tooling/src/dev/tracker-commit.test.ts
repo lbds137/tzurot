@@ -56,8 +56,8 @@ describe('trackerCommit — current checkout holds develop', () => {
     );
     const porcelain = [
       'M  tracker/tasks/task-1332 - Board commit command.md',
-      ' M backlog/now.md',
-      'M  backlog/cold/queue.md',
+      ' M planning/now.md',
+      'M  planning/cold/queue.md',
       'M  CURRENT.md',
       ' M src/foo.ts',
       '?? docs/other.md',
@@ -72,10 +72,10 @@ describe('trackerCommit — current checkout holds develop', () => {
       [`${MAIN_TREE}::merge-base --is-ancestor origin/develop develop`]: () => '',
       [`${MAIN_TREE}::rev-list --count origin/develop..develop`]: () => '0\n',
       [`${MAIN_TREE}::status --porcelain -z`]: () => porcelain,
-      [`${MAIN_TREE}::add -- tracker/tasks/task-1332 - Board commit command.md backlog/now.md backlog/cold/queue.md CURRENT.md`]:
+      [`${MAIN_TREE}::add -- tracker/tasks/task-1332 - Board commit command.md planning/now.md planning/cold/queue.md CURRENT.md`]:
         () => '',
       [`${MAIN_TREE}::commit`]: () => '',
-      [`${MAIN_TREE}::reset -q -- tracker/tasks/task-1332 - Board commit command.md backlog/now.md backlog/cold/queue.md CURRENT.md`]:
+      [`${MAIN_TREE}::reset -q -- tracker/tasks/task-1332 - Board commit command.md planning/now.md planning/cold/queue.md CURRENT.md`]:
         () => '',
       [`${MAIN_TREE}::push origin develop`]: () => '',
     });
@@ -92,9 +92,9 @@ describe('trackerCommit — current checkout holds develop', () => {
       `${MAIN_TREE}::merge-base --is-ancestor origin/develop develop`,
       `${MAIN_TREE}::rev-list --count origin/develop..develop`,
       `${MAIN_TREE}::status --porcelain -z`,
-      `${MAIN_TREE}::add -- tracker/tasks/task-1332 - Board commit command.md backlog/now.md backlog/cold/queue.md CURRENT.md`,
+      `${MAIN_TREE}::add -- tracker/tasks/task-1332 - Board commit command.md planning/now.md planning/cold/queue.md CURRENT.md`,
       `${MAIN_TREE}::commit -m <message>`,
-      `${MAIN_TREE}::reset -q -- tracker/tasks/task-1332 - Board commit command.md backlog/now.md backlog/cold/queue.md CURRENT.md`,
+      `${MAIN_TREE}::reset -q -- tracker/tasks/task-1332 - Board commit command.md planning/now.md planning/cold/queue.md CURRENT.md`,
       `${MAIN_TREE}::push origin develop`,
     ]);
 
@@ -103,8 +103,8 @@ describe('trackerCommit — current checkout holds develop', () => {
       'add',
       '--',
       'tracker/tasks/task-1332 - Board commit command.md',
-      'backlog/now.md',
-      'backlog/cold/queue.md',
+      'planning/now.md',
+      'planning/cold/queue.md',
       'CURRENT.md',
     ]);
     expect(addCallArgs).not.toContain('src/foo.ts');
@@ -201,10 +201,10 @@ describe('trackerCommit — another checkout holds develop', () => {
       [`${MAIN_TREE}::rev-list --count origin/develop..develop`]: () => '0\n',
       [`${WORKTREE}::status --porcelain -z`]: () => ' M src/feature.ts\0',
       [`${MAIN_TREE}::status --porcelain -z`]: () =>
-        'M  tracker/tasks/task-1332 - Title.md\0M  backlog/now.md\0',
-      [`${MAIN_TREE}::add -- tracker/tasks/task-1332 - Title.md backlog/now.md`]: () => '',
+        'M  tracker/tasks/task-1332 - Title.md\0M  planning/now.md\0',
+      [`${MAIN_TREE}::add -- tracker/tasks/task-1332 - Title.md planning/now.md`]: () => '',
       [`${MAIN_TREE}::commit`]: () => '',
-      [`${MAIN_TREE}::reset -q -- tracker/tasks/task-1332 - Title.md backlog/now.md`]: () => '',
+      [`${MAIN_TREE}::reset -q -- tracker/tasks/task-1332 - Title.md planning/now.md`]: () => '',
       [`${MAIN_TREE}::push origin develop`]: () => '',
     });
 
@@ -220,9 +220,9 @@ describe('trackerCommit — another checkout holds develop', () => {
       `${MAIN_TREE}::rev-list --count origin/develop..develop`,
       `${WORKTREE}::status --porcelain -z`,
       `${MAIN_TREE}::status --porcelain -z`,
-      `${MAIN_TREE}::add -- tracker/tasks/task-1332 - Title.md backlog/now.md`,
+      `${MAIN_TREE}::add -- tracker/tasks/task-1332 - Title.md planning/now.md`,
       `${MAIN_TREE}::commit -m <message>`,
-      `${MAIN_TREE}::reset -q -- tracker/tasks/task-1332 - Title.md backlog/now.md`,
+      `${MAIN_TREE}::reset -q -- tracker/tasks/task-1332 - Title.md planning/now.md`,
       `${MAIN_TREE}::push origin develop`,
     ]);
     expect(runGit.mock.calls[8]?.[1]).toBe(MAIN_TREE);
@@ -639,14 +639,14 @@ describe('trackerCommit — pre-write check refusals', () => {
         [`${MAIN_TREE}::rev-parse --verify --quiet refs/heads/develop`]: () => 'aaa111\n',
         [`${MAIN_TREE}::merge-base --is-ancestor origin/develop develop`]: () => '',
         [`${MAIN_TREE}::rev-list --count origin/develop..develop`]: () => '0\n',
-        [`${MAIN_TREE}::status --porcelain -z`]: () => `${xy} CURRENT.md\0M  backlog/now.md\0`,
+        [`${MAIN_TREE}::status --porcelain -z`]: () => `${xy} CURRENT.md\0M  planning/now.md\0`,
       });
 
       const result = trackerCommit({ subject: SUBJECT, runGit, log: vi.fn() });
 
       expect(result).toMatchObject({ ok: false, check: 'unmerged' });
       expect(result.ok === false && result.reason).toContain('CURRENT.md');
-      expect(result.ok === false && result.reason).not.toContain('backlog/now.md');
+      expect(result.ok === false && result.reason).not.toContain('planning/now.md');
     }
   });
 
