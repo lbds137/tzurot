@@ -4,6 +4,7 @@ title: doc-14 Phase 3 remainder PR-7/8/9-10 - Fable weeks 2026-12-20 to 2027-01-
 status: To Do
 assignee: []
 created_date: '2026-12-03T22:33:11Z'
+updated_date: '2026-12-23T06:21:26Z'
 labels:
   - area:bot-client
   - size:L
@@ -27,3 +28,9 @@ Attached design items ride when their wave opens: long-running job progress feed
 
 Promote when: the 2026-12-20 window opens; production issues preempt. If doc-11 stability work still holds the lanes at window open, the owner decides the swap. Related: doc-14, TASK-1643 (enforcement, B lane, now).
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Scope change 2026-12-23: shapes.inc import and export are being removed (TASK-1870), so the shapes part of this card is dropped. The rest stands.
+<!-- SECTION:NOTES:END -->

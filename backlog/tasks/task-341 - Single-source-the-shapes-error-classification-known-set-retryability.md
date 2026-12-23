@@ -1,14 +1,14 @@
 ---
 id: TASK-341
 title: Single-source the shapes error classification (known-set + retryability)
-status: To Do
+status: Ruled Out
 assignee: []
-created_date: '2026-07-28 14:00'
-updated_date: '2026-09-04 19:36'
+created_date: '2026-07-28T14:00:00Z'
+updated_date: '2026-12-23T06:21:03Z'
 labels:
-  - 'area:ai-worker'
-  - 'size:S'
-  - 'state:ready'
+  - area:ai-worker
+  - size:S
+  - state:ready
 dependencies: []
 priority: low
 ordinal: 341000
@@ -23,6 +23,12 @@ Fix shape: one registry colocated with the error classes — e.g. a Map/array of
 
 Promote when: the next shapes error type is added, or the next touch of classifyShapesError.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Obsolete 2026-12-23: Lila is removing the shapes.inc import and export feature (TASK-1870), and said its related backlog tasks are defunct too. The two error lists this would merge are both deleted by that work.
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 

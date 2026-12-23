@@ -4,6 +4,7 @@ title: Standard progress surface for long-running jobs (export, import)
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:10:27Z'
+updated_date: '2026-12-23T06:21:21Z'
 labels:
   - area:bot-client
   - size:L
@@ -21,3 +22,9 @@ What: design one progress surface every long-running job uses (status message li
 Acceptance: an accepted design, and every import/export job reports progress through it.
 Related: TASK-7, TASK-133, TASK-273, TASK-282, doc-5.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Scope change 2026-12-23: shapes.inc import and export are being removed (TASK-1870), so the shapes part of this card is dropped. The rest stands.
+<!-- SECTION:NOTES:END -->
