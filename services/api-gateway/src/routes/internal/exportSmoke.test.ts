@@ -258,7 +258,11 @@ describe('POST /api/internal/export-smoke/start', () => {
       (mockPrisma.memoryFact as { groupBy: ReturnType<typeof vi.fn> }).groupBy
     ).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { personaId: { in: ['persona-1'] }, visibility: { not: 'deleted' } },
+        where: {
+          personaId: { in: ['persona-1'] },
+          visibility: { not: 'deleted' },
+          forgotten: false,
+        },
       })
     );
   });
