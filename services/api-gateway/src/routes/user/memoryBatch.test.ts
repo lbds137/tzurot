@@ -67,9 +67,16 @@ vi.mock('../../services/ActionTokenService.js', () => ({
   }),
 }));
 
-vi.mock('@tzurot/conversation-history', () => ({
-  propagateDeletionToFacts: vi.fn(),
-}));
+vi.mock('@tzurot/conversation-history', async importOriginal => {
+  const actual = await importOriginal<typeof import('@tzurot/conversation-history')>();
+  return {
+    deletePendings: actual.deletePendings,
+    retireMemories: actual.retireMemories,
+    pinnedGroupsWithin: actual.pinnedGroupsWithin,
+    keepPinnedGroups: actual.keepPinnedGroups,
+    propagateDeletionToFacts: vi.fn(),
+  };
+});
 
 import {
   handleBatchDelete,
@@ -104,6 +111,7 @@ const mockPrisma = {
   },
   memory: {
     count: vi.fn(),
+    findMany: vi.fn(),
     updateMany: vi.fn(),
   },
   persona: {
@@ -166,6 +174,7 @@ describe('memoryBatch handlers', () => {
     mockParseTimeframeFilter.mockReturnValue({ filter: null });
     mockPrisma.persona.findUnique.mockResolvedValue(defaultPersona);
     mockPrisma.memory.count.mockResolvedValue(0);
+    mockPrisma.memory.findMany.mockResolvedValue([]);
     mockPrisma.memory.updateMany.mockResolvedValue({ count: 0 });
     mockPrisma.pendingMemory.deleteMany.mockResolvedValue({ count: 0 });
 
@@ -361,11 +370,9 @@ describe('memoryBatch handlers', () => {
           personalityId: TEST_PERSONALITY_ID,
           visibility: 'normal',
           isLocked: false,
+          AND: [{ OR: [{ chunkGroupId: null }, { chunkGroupId: { notIn: [] } }] }],
         }),
-        data: expect.objectContaining({
-          visibility: 'deleted',
-          updatedAt: expect.any(Date),
-        }),
+        data: { visibility: 'deleted' },
       });
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -641,11 +648,9 @@ describe('memoryBatch handlers', () => {
           personalityId: TEST_PERSONALITY_ID,
           visibility: 'normal',
           isLocked: false,
+          AND: [{ OR: [{ chunkGroupId: null }, { chunkGroupId: { notIn: [] } }] }],
         },
-        data: expect.objectContaining({
-          visibility: 'deleted',
-          updatedAt: expect.any(Date),
-        }),
+        data: { visibility: 'deleted' },
       });
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({

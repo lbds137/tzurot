@@ -125,3 +125,19 @@ export async function retireMemories(
   });
   return count;
 }
+
+/**
+ * The same write as `retireMemories`, returning the `personalityId` of each
+ * memory it changed.
+ */
+export async function retireMemoriesReturning(
+  db: MemoryDb,
+  _settled: PendingsSettled,
+  where: Prisma.MemoryWhereInput
+): Promise<{ personalityId: string }[]> {
+  return db.memory.updateManyAndReturn({
+    where: { ...where, isLocked: false },
+    data: { visibility: 'deleted' },
+    select: { personalityId: true },
+  });
+}

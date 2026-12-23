@@ -46,9 +46,14 @@ vi.mock('../../services/EmbeddingService.js', () => ({
   formatAsVector: (embedding: number[]) => `[${embedding.join(',')}]`,
 }));
 
-vi.mock('@tzurot/conversation-history', () => ({
-  propagateDeletionToFacts: vi.fn(),
-}));
+vi.mock('@tzurot/conversation-history', async importOriginal => {
+  const actual = await importOriginal<typeof import('@tzurot/conversation-history')>();
+  return {
+    pendingsLeft: actual.pendingsLeft,
+    retireMemories: actual.retireMemories,
+    propagateDeletionToFacts: vi.fn(),
+  };
+});
 
 import {
   handleGetMemory,
@@ -75,6 +80,7 @@ const mockPrisma = {
     findFirst: vi.fn(),
     findUnique: vi.fn(),
     update: vi.fn(),
+    updateMany: vi.fn(),
   },
   $executeRaw: vi.fn(),
   $transaction: vi.fn(),
@@ -735,15 +741,14 @@ describe('memorySingle handlers', () => {
     });
 
     it('should soft delete memory by setting visibility', async () => {
+      mockPrisma.memory.updateMany.mockResolvedValue({ count: 1 });
       const { req, res } = createMockReqRes({ id: TEST_MEMORY_ID });
 
       await handleDeleteMemory(deps())(req, res, () => undefined);
 
-      expect(mockPrisma.memory.update).toHaveBeenCalledWith({
-        where: { id: TEST_MEMORY_ID },
-        data: expect.objectContaining({
-          visibility: 'deleted',
-        }),
+      expect(mockPrisma.memory.updateMany).toHaveBeenCalledWith({
+        where: { id: TEST_MEMORY_ID, isLocked: false },
+        data: { visibility: 'deleted' },
       });
       // R8 fact layer rides every memory deletion.
       expect(mockPropagateDeletionToFacts).toHaveBeenCalledWith(mockPrisma);
@@ -755,15 +760,21 @@ describe('memorySingle handlers', () => {
       );
     });
 
-    it('should update the updatedAt timestamp when deleting', async () => {
-      const beforeDelete = Date.now();
+    it('should forbid the delete and run no cascade when the write retires nothing', async () => {
+      // Locked between the ownership check and the write: the lock guard in the
+      // retire keeps the row, so the count is 0.
+      mockPrisma.memory.updateMany.mockResolvedValue({ count: 0 });
       const { req, res } = createMockReqRes({ id: TEST_MEMORY_ID });
 
       await handleDeleteMemory(deps())(req, res, () => undefined);
 
-      const updateCall = mockPrisma.memory.update.mock.calls[0][0];
-      const updatedAtDate = updateCall.data.updatedAt as Date;
-      expect(updatedAtDate.getTime()).toBeGreaterThanOrEqual(beforeDelete);
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: expect.stringContaining('Cannot delete a locked memory'),
+        })
+      );
+      expect(mockPropagateDeletionToFacts).not.toHaveBeenCalled();
     });
 
     it('should verify ownership before delete', async () => {

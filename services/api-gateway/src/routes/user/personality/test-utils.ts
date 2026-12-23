@@ -63,7 +63,7 @@ export function createMockPrisma(): {
     findUnique: ReturnType<typeof vi.fn>;
   };
   personalityAlias: { findMany: ReturnType<typeof vi.fn> };
-  pendingMemory: { count: ReturnType<typeof vi.fn>; deleteMany: ReturnType<typeof vi.fn> };
+  pendingMemory: { deleteMany: ReturnType<typeof vi.fn> };
   systemPrompt: { findFirst: ReturnType<typeof vi.fn> };
   llmConfig: { findFirst: ReturnType<typeof vi.fn> };
   personalityDefaultConfig: {
@@ -103,7 +103,6 @@ export function createMockPrisma(): {
       findMany: vi.fn(),
     },
     pendingMemory: {
-      count: vi.fn(),
       deleteMany: vi.fn(),
     },
     systemPrompt: {
@@ -184,7 +183,6 @@ export function setupStandardMocks(mockPrisma: ReturnType<typeof createMockPrism
   // Reverse-shadow probe on create/rename: no global aliases shadowed.
   mockPrisma.personalityAlias.findMany.mockResolvedValue([]);
   mockPrisma.llmConfig.findFirst.mockResolvedValue(null);
-  mockPrisma.pendingMemory.count.mockResolvedValue(0);
   mockPrisma.pendingMemory.deleteMany.mockResolvedValue({ count: 0 });
   mockPrisma.personality.delete.mockResolvedValue({});
 }
