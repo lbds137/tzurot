@@ -1,14 +1,15 @@
 ---
 id: TASK-1467
 title: Align the tracker store path with backlog/ (Hub-canonical physical layout)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-11-19T21:23:00Z'
-updated_date: '2026-12-22T19:56:31Z'
+updated_date: '2026-12-23T03:49:52Z'
 labels:
   - area:repo
   - size:L
-  - state:dependent
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 1467000
@@ -35,4 +36,6 @@ Owner ruling (2026-11-20, AUQ): keep tracker/ (the recommendation); the physical
 
 <!-- SECTION:NOTES:BEGIN -->
 Owner ruling 2026-12-22 14:53 EST, relayed by Deck (AskUserQuestion in Deck session): 'Move it (Recommended)'. This reverses the 2026-11-20 keep-tracker ruling. Reason given: 'it keeps biting us that Tzurot stores its backlog in a different folder'; sessions checking by hand look in backlog/ and miss Tzurot. Terms: one PR of its own, after feat/forget-deleted-replies merges, with no other branch open that touches tracker/; the planning files in backlog/ move elsewhere first; card numbers and history stay the same. Also in that PR: the 06-backlog.md line that says the store stays at tracker/, SYG_PR_BODY_TASK_PATHS set to the new paths in the settings, and a fleet_brief run after the move. The Recommendation above (keep tracker/) is superseded.
+
+Started 2026-12-22, owner ruling Move it. Two PRs because GitHub refuses to render a diff over 300 files: PR A moves the four planning files to planning/ and teaches every path list the new folders; PR B is the folder rename plus the config line. tracker/ and backlog/ are frozen on develop from the cut until PR B merges.
 <!-- SECTION:NOTES:END -->
