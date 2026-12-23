@@ -30,7 +30,7 @@ What:
 - Correct the policy bullet: retroactive forget marks rows deleted, and rows marked deleted are not in the export. Say in the release notes that both changed.
 - Sweep any other user-facing route that returns memories or facts.
 
-Not decided here: soft-deleted chat messages (conversation_history.deleted_at) are also exported, marked "deleted", until the daily cleanup removes them after 30 days. The ruling was about memories; this goes to the owner separately.
+Owner ruling, 2026-12-23: soft-deleted chat messages (conversation_history.deleted_at set) stay out of the export too. Because the export then no longer shows them, the export notes and the privacy policy both say that a deleted message or a rerolled reply is kept, marked deleted, until the daily cleanup removes it after 30 days (DAYS_TO_KEEP_SOFT_DELETED). Drop the "deleted" marker in messageMarkers as well.
 
-Acceptance: a test exports a persona with live and deleted memories and facts, gets only the live ones, and goes red without either filter; the privacy policy describes retroactive forget as it works; the sweep is listed in the PR.
+Acceptance: a test exports a persona with live and deleted memories, facts and chat messages, gets only the live ones, and goes red without any one of the three filters; the privacy policy describes retroactive forget as it works; the sweep is listed in the PR.
 <!-- SECTION:DESCRIPTION:END -->
