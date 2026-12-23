@@ -3,9 +3,10 @@ id: TASK-1805
 title: >-
   Sweep stale pipeline timeout and edit-event comments in JobFailureListener and
   RedisService
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-20T16:43:23Z'
+updated_date: '2026-12-23T07:09:26Z'
 labels:
   - area:bot-client
   - size:S
@@ -24,3 +25,9 @@ What: update the stale timeout and edit-event comments in JobFailureListener.ts 
 
 Acceptance: comments accurately reflect the 18-minute coordinator timeout and current event handling.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Shipped in #3036.
+<!-- SECTION:NOTES:END -->
