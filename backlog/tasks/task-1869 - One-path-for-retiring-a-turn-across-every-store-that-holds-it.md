@@ -1,11 +1,10 @@
 ---
 id: TASK-1869
 title: One path for retiring a turn across every store that holds it
-status: In Progress
-assignee:
-  - Tzurot B
+status: Done
+assignee: []
 created_date: '2026-12-23T06:14:51Z'
-updated_date: '2026-12-23T14:11:15Z'
+updated_date: '2026-12-23T23:46:01Z'
 labels:
   - area:db
   - size:L
@@ -58,7 +57,7 @@ Acceptance:
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Shipped: store list and table test (PR 3047), shared module and lint rule (PR 3061), reroll (PR 3062), memory commands and character deletion (PR 3063). Edits do not use the module because they rewrite a memory and do not remove it; turn-stores.md says so.
+Shipped: store list and table test, with its red runs (PR 3047), shared module and lint rule (PR 3061), reroll (PR 3062), memory commands and character deletion (PR 3063), review follow-ups (PR 3066). Edits do not use the module because they rewrite a memory and do not remove it; turn-stores.md says so.
 
 What became of each gap (2026-12-23):
 - Digests stale after an edit or a reroll: shipped (PR 3056).
@@ -71,4 +70,5 @@ What became of each gap (2026-12-23):
 - Reroll abort leaving another persona's pending row: shipped (`deletePendingsOfOwner`).
 - An edited pending row gets another memory id, and exchanges with identical text share one: TASK-1920.
 - Lock order when forgetting a time window: shipped, history rows are locked first. A test pins the order; two sessions at once were not tested.
+- A waiting memory stays when only the user's message is deleted (`partial` in the list): TASK-1858.
 <!-- SECTION:NOTES:END -->
