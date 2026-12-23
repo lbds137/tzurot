@@ -12,6 +12,9 @@
  * 3. Cache miss after expiry: list user's voices → find by name → re-cache
  *    (no re-clone — cloned voices persist in ElevenLabs account)
  *
+ * If the list cannot be read (after retries), no clone is attempted: the call
+ * throws ElevenLabsVoiceListUnavailableError and the dispatcher falls back.
+ *
  * `findExistingVoice` is the lookup-only entry point: step 2 or 3, never step 1.
  *
  * Voice naming: "tzurot-{slug}" — identifiable in ElevenLabs dashboard.
@@ -20,14 +23,17 @@
 import { TTS_VOICE_NAME_PREFIX } from '@tzurot/common-types/constants/ai';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { sha256Hex } from '@tzurot/common-types/utils/sha256Hex';
+import { withRetry, RetryError } from '../../utils/retry.js';
 import { CloneCacheKernel } from './CloneCacheKernel.js';
 import {
   elevenLabsCloneVoice,
   elevenLabsListVoices,
   elevenLabsDeleteVoice,
   ElevenLabsApiError,
+  ElevenLabsVoiceListUnavailableError,
   type ElevenLabsVoiceInfo,
 } from './ElevenLabsClient.js';
+import { isDeterministicFailure } from './deterministicFailure.js';
 import { fetchVoiceReference } from './voiceReferenceHelper.js';
 
 const logger = createLogger('ElevenLabsVoiceService');
@@ -38,6 +44,12 @@ const CLONE_CACHE_TTL_MS = 30 * 60 * 1000;
 const NEGATIVE_CACHE_TTL_MS = 5 * 60 * 1000;
 /** Max cached entries */
 const CACHE_MAX_SIZE = 200;
+/**
+ * Global budget for the voice-list retries. The check runs only before an
+ * attempt starts, and one list call can take up to 15 s, so the worst case is
+ * about 30 s. Not pinned by a test.
+ */
+const LIST_GLOBAL_TIMEOUT_MS = 20_000;
 
 interface EvictAndCloneOptions {
   slug: string;
@@ -60,6 +72,7 @@ export class ElevenLabsVoiceService {
    * Ensure a voice is cloned for the given personality slug.
    *
    * @returns The ElevenLabs voice_id to use for TTS
+   * @throws ElevenLabsVoiceListUnavailableError if the account list cannot be read (no clone attempted)
    * @throws Error if reference audio cannot be fetched or clone fails
    */
   async ensureVoiceCloned(slug: string, apiKey: string): Promise<string> {
@@ -74,6 +87,15 @@ export class ElevenLabsVoiceService {
         if (error instanceof ElevenLabsApiError && error.isRateLimited) {
           logger.warn({ slug, reason }, 'ElevenLabs voice clone rate limited (not cached)');
           return null;
+        }
+        if (error instanceof ElevenLabsVoiceListUnavailableError) {
+          // No clone was attempted. Cache for the usual 5 min so an outage does
+          // not repeat the list retries on every reply.
+          logger.warn(
+            { slug, reason },
+            'ElevenLabs voice list unavailable — no clone attempted, cached for 5 min'
+          );
+          return reason;
         }
         logger.warn({ slug, reason }, 'ElevenLabs voice clone failed — cached for 5 min');
         return reason;
@@ -90,8 +112,13 @@ export class ElevenLabsVoiceService {
    * account holder's own normal use, so a miss here must not be negatively
    * cached (it would block their next clone), and an in-flight lookup must not
    * be joined by a caller that wants a clone. Nothing is written to any cache,
-   * and the negative cache is not read. Pinned by
-   * ElevenLabsVoiceService.test.ts.
+   * and the negative cache is not read.
+   *
+   * The positive cache must not be written either. A cached voice counts as
+   * warm, and `evictAndClone` skips warm voices, so a lookup by another person
+   * would shield the voice from the account holder's own eviction. Pinned by
+   * ElevenLabsVoiceService.test.ts ("lookup hit, then a voice-limit clone may
+   * evict that voice").
    *
    * @throws Error when the account holds no such voice; list errors propagate
    */
@@ -114,23 +141,14 @@ export class ElevenLabsVoiceService {
   private async doEnsureCloned(slug: string, apiKey: string): Promise<string> {
     const voiceName = `${TTS_VOICE_NAME_PREFIX}${slug}`;
 
-    // 1. List voices → find existing → cache & return
+    // 1. List voices → find existing → cache & return. A failed list throws
+    // ElevenLabsVoiceListUnavailableError: no clone is attempted without the list.
     // Captured here for eviction fallback if clone hits voice limit (step 3)
-    let voices: ElevenLabsVoiceInfo[] = [];
-    try {
-      voices = await elevenLabsListVoices(apiKey);
-      const existing = voices.find(v => v.name === voiceName);
-      if (existing !== undefined) {
-        logger.info({ slug, voiceId: existing.voiceId }, 'Found existing ElevenLabs voice');
-        return existing.voiceId;
-      }
-    } catch (error) {
-      // Edge case: if listing fails, voices stays []. This means:
-      // 1. We may clone duplicates (no existing-voice check)
-      // 2. If the clone then hits the voice limit, evictAndClone gets an empty
-      //    list → "No evictable voices" → negatively cached for 5 min.
-      // Low probability — listing is a simple GET.
-      logger.warn({ err: error, slug }, 'Failed to list ElevenLabs voices, attempting clone');
+    const voices = await this.listVoicesWithRetry(slug, apiKey);
+    const existing = voices.find(v => v.name === voiceName);
+    if (existing !== undefined) {
+      logger.info({ slug, voiceId: existing.voiceId }, 'Found existing ElevenLabs voice');
+      return existing.voiceId;
     }
 
     // 2. Fetch reference audio from api-gateway
@@ -245,6 +263,35 @@ export class ElevenLabsVoiceService {
 
     logger.info({ slug, voiceId, evictedVoice: victim.name }, 'Voice cloned after eviction');
     return voiceId;
+  }
+
+  /**
+   * List the account's voices, retrying transient failures. A deterministic
+   * failure (`isTransient === false`, e.g. a 401) is not retried. Throws
+   * ElevenLabsVoiceListUnavailableError once the list cannot be read.
+   */
+  private async listVoicesWithRetry(slug: string, apiKey: string): Promise<ElevenLabsVoiceInfo[]> {
+    try {
+      const result = await withRetry(() => elevenLabsListVoices(apiKey), {
+        maxAttempts: 3,
+        initialDelayMs: 500,
+        maxDelayMs: 4000,
+        globalTimeoutMs: LIST_GLOBAL_TIMEOUT_MS,
+        operationName: `ElevenLabs voice list (${slug})`,
+        logger,
+        shouldRetry: error => !isDeterministicFailure(error),
+      });
+      return result.value;
+    } catch (error) {
+      // withRetry wraps both exhaustion and fast-fail in RetryError; `attempts`
+      // is the honest count for either.
+      const listError = error instanceof RetryError ? error.lastError : error;
+      const attempts = error instanceof RetryError ? error.attempts : 1;
+      logger.warn({ err: listError, slug, attempts }, 'ElevenLabs voice list unavailable');
+      throw new ElevenLabsVoiceListUnavailableError(
+        listError instanceof Error ? listError.message : String(listError)
+      );
+    }
   }
 
   /** Build a cache key that includes the API key digest (different users = different entries) */
