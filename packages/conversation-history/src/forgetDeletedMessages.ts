@@ -161,7 +161,7 @@ async function deletePendingsAndReplan(
     const replanned = await planDeletedReplyMemories(tx, row, alsoForgottenIds);
     // One enqueued since the first plan would store the memory after this pass.
     if (replanned.pendingIds.length > 0) {
-      await tx.pendingMemory.deleteMany({ where: { id: { in: replanned.pendingIds } } });
+      await tx.pendingMemory.deleteMany({ where: { id: { in: memory.pendingIds } } });
     }
     final.push({
       ...replanned,
@@ -229,11 +229,11 @@ async function commitDeletion(
   discordIds: string[]
 ): Promise<CommittedDeletion> {
   return prisma.$transaction(async tx => {
+    const replies = await deletePendingsAndReplan(tx, plan.replies);
     await lockHistoryRows(
       tx,
       plan.rows.map(row => row.id)
     );
-    const replies = await deletePendingsAndReplan(tx, plan.replies);
     const memoriesForgotten = await deleteMemories(tx, replies, discordIds);
     const { count } = await tx.conversationHistory.updateMany({
       where: { id: { in: plan.rows.map(row => row.id) }, deletedAt: null },

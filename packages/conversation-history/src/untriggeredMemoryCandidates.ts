@@ -24,7 +24,7 @@ export const CHUNK_PREFIX_LENGTH = 80;
  * a surrogate pair, which would not match the stored pair.
  */
 export function chunkPrefix(reply: string): string {
-  return truncateToUtf16Units(reply, CHUNK_PREFIX_LENGTH);
+  return truncateToUtf16Units(reply.slice(0, CHUNK_PREFIX_LENGTH), CHUNK_PREFIX_LENGTH);
 }
 
 export interface UntriggeredCandidates {
