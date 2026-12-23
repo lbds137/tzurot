@@ -1,17 +1,20 @@
 /**
  * The memories a deleted reply left under the OTHER messages it answered: a
  * coalesced reply stores one memory (or pending row) per message, under that
- * message's persona and Discord id, each with the same reply text. The rules
- * are pinned in `siblingReplyMemories.test.ts`.
+ * message's persona and Discord id, each with the same reply text. Every user
+ * message in the held-message window is a candidate, so a live reply with the
+ * same text holds matches back (`liveTwins.ts`). The rules are pinned in
+ * `siblingReplyMemories.test.ts`.
  */
 
+import { findLiveTwin, holdBackForTwin } from './liveTwins.js';
 import {
   hasProvableStart,
   holdsReply,
   holdsReplyStart,
   pendingMessageIds,
 } from './replyMemoryMatch.js';
-import { findSiblingCandidates, type SiblingCandidate } from './siblingCandidates.js';
+import { findHeldMessageCandidates, type SiblingCandidate } from './siblingCandidates.js';
 import {
   forgetUnlessLocked,
   mergeChoices,
@@ -79,24 +82,12 @@ function chooseSibling(
   );
 }
 
-/**
- * Plan the sibling memories and pending rows of `row`, as `[memories,
- * pendings]`. Read-only; a database error propagates. Chunk groups are not
- * checked for a pin here: the caller does that over the merged choice.
- */
-export async function planSiblingReplyMemories(
+/** Read both tables for the candidates and choose, as `[memories, pendings]`. */
+async function chooseFromTables(
   prisma: PlanClient,
   row: DeletedReplyRow,
-  primaryTriggerIds: string[]
+  candidates: SiblingCandidate[]
 ): Promise<[TableChoice, TableChoice]> {
-  // An empty reply identifies nothing.
-  if (row.content.trim() === '') {
-    return [nothing(), nothing()];
-  }
-  const candidates = await findSiblingCandidates(prisma, row, primaryTriggerIds);
-  if (candidates.length === 0) {
-    return [nothing(), nothing()];
-  }
   const scope = {
     personalityId: row.personalityId,
     personaId: { in: [...new Set(candidates.map(candidate => candidate.personaId))] },
@@ -150,4 +141,43 @@ export async function planSiblingReplyMemories(
       row.content
     ),
   ];
+}
+
+/**
+ * Plan the sibling memories and pending rows of `row`, as `[memories,
+ * pendings]`. `alsoForgottenIds` are replies being forgotten in the same pass,
+ * which do not count as live twins. A truncated candidate read still gives up
+ * what it matched, and is ambiguous. Read-only; a database error propagates.
+ * Chunk groups are not checked for a pin here: the caller does that over the
+ * merged choice.
+ */
+export async function planSiblingReplyMemories(
+  prisma: PlanClient,
+  row: DeletedReplyRow,
+  primaryTriggerIds: string[],
+  alsoForgottenIds: string[] = []
+): Promise<[TableChoice, TableChoice]> {
+  // An empty reply identifies nothing.
+  if (row.content.trim() === '') {
+    return [nothing(), nothing()];
+  }
+  const { candidates, truncated } = await findHeldMessageCandidates(prisma, row, primaryTriggerIds);
+  if (candidates.length === 0) {
+    return [nothing({ ambiguous: truncated }), nothing({ ambiguous: truncated })];
+  }
+  let [memories, pendings] = await chooseFromTables(prisma, row, candidates);
+  const found = [memories, pendings].some(
+    choice => choice.ids.length > 0 || choice.groupIds.length > 0 || choice.pinned
+  );
+  if (found) {
+    const twin = await findLiveTwin(prisma, row, alsoForgottenIds);
+    [memories, pendings] = [holdBackForTwin(memories, twin), holdBackForTwin(pendings, twin)];
+  }
+  if (truncated) {
+    return [
+      { ...memories, ambiguous: true },
+      { ...pendings, ambiguous: true },
+    ];
+  }
+  return [memories, pendings];
 }

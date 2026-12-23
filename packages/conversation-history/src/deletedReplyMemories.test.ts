@@ -88,7 +88,7 @@ describe('planDeletedReplyMemories', () => {
           type: 'memory',
           isSummarized: false,
         },
-        select: { id: true, content: true, isLocked: true, chunkGroupId: true, createdAt: true },
+        select: { id: true, content: true, isLocked: true, chunkGroupId: true },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: PAGE,
       });
@@ -100,7 +100,7 @@ describe('planDeletedReplyMemories', () => {
             { metadata: { path: ['messageIds'], array_contains: ['t2'] } },
           ],
         },
-        select: { id: true, text: true, createdAt: true },
+        select: { id: true, text: true },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: PAGE,
       });
@@ -120,7 +120,7 @@ describe('planDeletedReplyMemories', () => {
       await expect(plan()).rejects.toThrow('db down');
     });
 
-    it('takes exact matches and stale orphans, leaving young ones and chunk groups', async () => {
+    it('takes only the exact matches, whatever the other rows’ age', async () => {
       memoryFindMany.mockResolvedValue([
         memory('exact', 'OLD'),
         memory('stale', 'OTHER', { createdAt: STALE }),
@@ -129,7 +129,21 @@ describe('planDeletedReplyMemories', () => {
         memory('chunk', 'OTHER', { chunkGroupId: 'g1', createdAt: STALE }),
       ]);
 
-      expect(await plan()).toEqual({ ...EMPTY, memoryIds: ['exact', 'stale'], kept: 'ambiguous' });
+      expect(await plan()).toEqual({ ...EMPTY, memoryIds: ['exact'], kept: 'ambiguous' });
+    });
+
+    it('keeps an old row of another reply, or an old chunk group, beside an exact match', async () => {
+      memoryFindMany.mockResolvedValue([
+        memory('exact', 'OLD'),
+        memory('old', 'OTHER', { createdAt: STALE }),
+      ]);
+      expect(await plan()).toEqual({ ...EMPTY, memoryIds: ['exact'], kept: 'ambiguous' });
+
+      memoryFindMany.mockResolvedValue([
+        memory('exact', 'OLD'),
+        memory('c1', 'x', { chunkGroupId: 'g1', createdAt: STALE }),
+      ]);
+      expect(await plan()).toEqual({ ...EMPTY, memoryIds: ['exact'], kept: 'ambiguous' });
     });
 
     it('says what an exact match left behind: a young row, or a chunk group', async () => {
@@ -176,22 +190,22 @@ describe('planDeletedReplyMemories', () => {
       expect(await plan({ ...ROW, content: spaced })).toEqual({ ...EMPTY, kept: 'ambiguous' });
     });
 
-    it('keeps a locked exact match but still takes the stale orphans beside it', async () => {
+    it('keeps a locked exact match and the stale row beside it', async () => {
       memoryFindMany.mockResolvedValue([
         memory('exact', 'OLD', { isLocked: true }),
         memory('stale', 'OTHER', { createdAt: STALE }),
       ]);
 
-      expect(await plan()).toEqual({ ...EMPTY, memoryIds: ['stale'], kept: 'pinned' });
+      expect(await plan()).toEqual({ ...EMPTY, kept: 'ambiguous' });
     });
 
-    it('keeps a locked stale orphan and says so', async () => {
+    it('leaves a locked stale row of another reply, as ambiguous', async () => {
       memoryFindMany.mockResolvedValue([
         memory('exact', 'OLD'),
         memory('stale', 'OTHER', { createdAt: STALE, isLocked: true }),
       ]);
 
-      expect(await plan()).toEqual({ ...EMPTY, memoryIds: ['exact'], kept: 'pinned' });
+      expect(await plan()).toEqual({ ...EMPTY, memoryIds: ['exact'], kept: 'ambiguous' });
     });
 
     it('takes the row whose reply differs only in whitespace, in both tables', async () => {
@@ -310,7 +324,7 @@ describe('planDeletedReplyMemories', () => {
 
       expect(await plan()).toEqual({
         ...EMPTY,
-        pendingIds: ['p-exact', 'p-stale'],
+        pendingIds: ['p-exact'],
         kept: 'ambiguous',
       });
     });
@@ -493,9 +507,27 @@ describe('planDeletedReplyMemories', () => {
       );
     }
 
+    /** The history read serves the candidate search and the live-twin check. */
+    const serveCandidates = (personaId: string) =>
+      candidateFindMany.mockImplementation(async ({ where }: { where: { role: string } }) =>
+        where.role === 'user' ? [{ personaId, discordMessageId: ['s1'] }] : []
+      );
+
     beforeEach(() => {
       findFirstTrigger.mockResolvedValue({ role: 'user', discordMessageId: ['t1'] });
-      candidateFindMany.mockResolvedValue([{ personaId: 'persona-2', discordMessageId: ['s1'] }]);
+      serveCandidates('persona-2');
+    });
+
+    it('leaves the replies forgotten in the same pass out of the twin read', async () => {
+      reads({ siblings: [sibling('theirs')] });
+
+      await planDeletedReplyMemories(prisma, ROW, ['reply-2']);
+
+      const twinReads = candidateFindMany.mock.calls.filter(
+        ([args]) => args.where.role === 'assistant'
+      );
+      expect(twinReads).toHaveLength(1);
+      expect(twinReads[0][0].where.id).toEqual({ notIn: ['reply-1', 'reply-2'] });
     });
 
     it('plans a sibling memory and pending row beside the primary’s', async () => {
@@ -553,7 +585,7 @@ describe('planDeletedReplyMemories', () => {
     });
 
     it('lists an id both sides hold once, and not as a sibling’s', async () => {
-      candidateFindMany.mockResolvedValue([{ personaId: 'persona-1', discordMessageId: ['s1'] }]);
+      serveCandidates('persona-1');
       reads({
         primary: [memory('both', 'OLD')],
         siblings: [sibling('both', 'OLD', { personaId: 'persona-1', messageIds: ['t1', 's1'] })],
@@ -570,7 +602,7 @@ describe('planDeletedReplyMemories', () => {
     });
 
     it('checks a group both sides plan for a pin once', async () => {
-      candidateFindMany.mockResolvedValue([{ personaId: 'persona-1', discordMessageId: ['s1'] }]);
+      serveCandidates('persona-1');
       const chunk = memory('c1', LONG, { chunkGroupId: 'g1' });
       reads({
         primary: [chunk],

@@ -17,7 +17,6 @@ import {
   pendingMessageIds,
   resemblesReply,
   storedReply,
-  UNTRIGGERED_MEMORY_WINDOW_MS,
 } from './replyMemoryMatch.js';
 import { planSiblingReplyMemories } from './siblingReplyMemories.js';
 import {
@@ -29,7 +28,7 @@ import {
   type TableChoice,
 } from './tableChoice.js';
 import {
-  CHUNK_PREFIX_LENGTH,
+  chunkPrefix,
   findUntriggeredMemoryCandidates,
   UNTRIGGERED_CANDIDATES,
   type UntriggeredCandidates,
@@ -55,7 +54,6 @@ export interface DeletedReplyMemoryPlan {
 interface TriggeredRow {
   id: string;
   text: string;
-  createdAt: Date;
   isLocked: boolean;
   chunkGroupId: string | null;
 }
@@ -68,15 +66,11 @@ function chooseTriggered(rows: TriggeredRow[], reply: string): TableChoice {
   const unchunked = rows.filter(row => row.chunkGroupId === null);
   const groups = [...new Set(rows.flatMap(row => row.chunkGroupId ?? []))];
 
-  if (unchunked.some(row => holdsReply(row.text, reply))) {
-    // The reply's own rows, plus orphans too old to belong to a reroll in flight.
-    const now = Date.now();
-    const taken = unchunked.filter(
-      row =>
-        holdsReply(row.text, reply) || now - row.createdAt.getTime() > UNTRIGGERED_MEMORY_WINDOW_MS
-    );
-    // A young non-matching row or a chunk group left behind might be the reply's.
-    return { ...forgetUnlessLocked(taken), ambiguous: taken.length < rows.length };
+  const exact = unchunked.filter(row => holdsReply(row.text, reply));
+  if (exact.length > 0) {
+    // Any other row under the trigger may be a reroll's, in flight or abandoned,
+    // and nothing tells whose it is, so it stays.
+    return { ...forgetUnlessLocked(exact), ambiguous: exact.length < rows.length };
   }
   if (unchunked.length + groups.length > 1) {
     return nothing({ ambiguous: true });
@@ -167,7 +161,7 @@ async function chooseByTrigger(
       ...scope,
       OR: triggerIds.map(id => ({ metadata: { path: ['messageIds'], array_contains: [id] } })),
     },
-    select: { id: true, text: true, createdAt: true },
+    select: { id: true, text: true },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: TRIGGERED_ROWS_TAKE,
   });
@@ -179,7 +173,7 @@ async function chooseByTrigger(
       type: 'memory',
       isSummarized: false,
     },
-    select: { id: true, content: true, isLocked: true, chunkGroupId: true, createdAt: true },
+    select: { id: true, content: true, isLocked: true, chunkGroupId: true },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: TRIGGERED_ROWS_TAKE,
   });
@@ -208,7 +202,7 @@ async function chooseByReplyText(
   const { memories, pendings } = await findUntriggeredMemoryCandidates(
     prisma,
     row,
-    row.content.slice(0, CHUNK_PREFIX_LENGTH)
+    chunkPrefix(row.content)
   );
   return [
     chooseUntriggeredMemory(memories, row.content),
@@ -227,10 +221,15 @@ function keptReason(choices: TableChoice[], reply: string): DeletedReplyMemoryPl
   return planned || reply.trim() === '' ? 'none' : 'unmatched';
 }
 
-/** Plan what forgetting `row` removes. Read-only; a database error propagates. */
+/**
+ * Plan what forgetting `row` removes. `alsoForgottenIds` are the other replies
+ * being forgotten in the same pass, so they do not count as live twins.
+ * Read-only; a database error propagates.
+ */
 export async function planDeletedReplyMemories(
   prisma: PlanClient,
-  row: DeletedReplyRow
+  row: DeletedReplyRow,
+  alsoForgottenIds: string[] = []
 ): Promise<DeletedReplyMemoryPlan> {
   const trigger = await findImmediateTriggerRow(prisma, {
     channelId: row.channelId,
@@ -245,7 +244,8 @@ export async function planDeletedReplyMemories(
   const [siblingMemory, siblingPending] = await planSiblingReplyMemories(
     prisma,
     row,
-    trigger?.discordMessageId ?? []
+    trigger?.discordMessageId ?? [],
+    alsoForgottenIds
   );
   const checked = await dropPinnedGroups(prisma, mergeChoices(memory, siblingMemory));
   const pendings = mergeChoices(pending, siblingPending);

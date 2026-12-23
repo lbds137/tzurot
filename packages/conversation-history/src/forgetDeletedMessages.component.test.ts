@@ -744,6 +744,113 @@ describe('forgetting a deleted reply (component)', () => {
       expect(await pendingIds()).toEqual([]);
       expect(summaries()[0]).toMatchObject({ siblingsForgotten: 2, memoryIds: [stored] });
     });
+
+    /** A reply at `seconds` to `personaId`, stored under that persona. */
+    async function answered(seconds: number, personaId: string, text: string): Promise<string> {
+      const id = idAt(seconds);
+      await addRow(MessageRole.Assistant, text, at(seconds), [id], personaId);
+      return id;
+    }
+
+    /** The memory `personaId` holds of `reply`, triggered by the message `messageId`. */
+    async function heard(reply: string, messageId: string, personaId: string): Promise<string> {
+      return memory(asMemory(reply), { messageIds: [messageId], personaId });
+    }
+
+    it('forgets a held message’s memory although another reply landed in between', async () => {
+      const held = await said(1, OTHER_PERSONA);
+      const mention = await said(2, THIRD_PERSONA);
+      const mentionReply = await answered(3, THIRD_PERSONA, 'an answer for one');
+      const trigger = await said(4, PERSONA);
+      await weighIn(5, 'one reply to the pair');
+      const theirs = await heard('one reply to the pair', held, OTHER_PERSONA);
+      const own = await heard('one reply to the pair', trigger, PERSONA);
+      const other = await heard('an answer for one', mention, THIRD_PERSONA);
+
+      expect((await syncSeeing([held, mention, mentionReply, trigger])).deleted).toBe(1);
+
+      expect(await visibility(theirs)).toBe('deleted');
+      expect(await visibility(own)).toBe('deleted');
+      expect(await visibility(other)).toBe('normal');
+    });
+
+    it.each([
+      ['before', 2, 3, 4],
+      ['after', 4, 2, 3],
+    ])(
+      'leaves a memory a live reply with the same text, sent %s, could own',
+      async (_, twinAt, triggerAt, replyAt) => {
+        const other = await said(1, OTHER_PERSONA);
+        const twin = await answered(twinAt, OTHER_PERSONA, 'the very same words');
+        const trigger = await said(triggerAt, PERSONA);
+        await weighIn(replyAt, 'the very same words');
+        const theirs = await heard('the very same words', other, OTHER_PERSONA);
+        const own = await heard('the very same words', trigger, PERSONA);
+
+        expect((await syncSeeing([other, twin, trigger])).deleted).toBe(1);
+
+        expect(await visibility(theirs)).toBe('normal');
+        expect(await visibility(own)).toBe('deleted');
+        expect(summaries()[0]).toMatchObject({ ambiguousKept: 1 });
+      }
+    );
+
+    it('leaves a chunk group a live reply with the same start could own', async () => {
+      const twinText = `${LONG_REPLY.slice(0, 80)}but this one ends differently`;
+      const other = await said(1, OTHER_PERSONA);
+      const twin = await answered(2, OTHER_PERSONA, twinText);
+      const trigger = await said(3, PERSONA);
+      await weighIn(4, LONG_REPLY);
+      const opts = { messageIds: [other], personaId: OTHER_PERSONA, chunkGroupId: GROUP };
+      const head = await memory(asMemory(twinText.slice(0, 100)), opts);
+      const tail = await memory(twinText.slice(100), opts);
+      const own = await heard(LONG_REPLY, trigger, PERSONA);
+
+      expect((await syncSeeing([other, twin, trigger])).deleted).toBe(1);
+
+      expect(await visibility(head)).toBe('normal');
+      expect(await visibility(tail)).toBe('normal');
+      expect(await visibility(own)).toBe('deleted');
+      expect(summaries()[0]).toMatchObject({ ambiguousKept: 1 });
+    });
+
+    it('does not count replies deleted in the same pass as live twins', async () => {
+      const text = 'said twice over';
+      const firstOther = await said(1, OTHER_PERSONA);
+      const firstTrigger = await said(2, PERSONA);
+      await weighIn(3, text);
+      const secondOther = await said(4, THIRD_PERSONA);
+      const secondTrigger = await said(5, FOURTH_PERSONA);
+      await answered(6, FOURTH_PERSONA, text);
+      const memories = [
+        await heard(text, firstOther, OTHER_PERSONA),
+        await heard(text, firstTrigger, PERSONA),
+        await heard(text, secondOther, THIRD_PERSONA),
+        await heard(text, secondTrigger, FOURTH_PERSONA),
+      ];
+
+      const users = [firstOther, firstTrigger, secondOther, secondTrigger];
+      expect((await syncSeeing(users)).deleted).toBe(2);
+
+      for (const id of memories) {
+        expect(await visibility(id)).toBe('deleted');
+      }
+    });
+
+    it('forgets the memory of an answered message that was deleted earlier', async () => {
+      const other = await said(1, OTHER_PERSONA);
+      const trigger = await said(2, PERSONA);
+      await weighIn(3, 'one reply to the pair');
+      await prisma.conversationHistory.updateMany({
+        where: { discordMessageId: { has: other } },
+        data: { deletedAt: new Date() },
+      });
+      const theirs = await heard('one reply to the pair', other, OTHER_PERSONA);
+
+      expect((await syncSeeing([trigger])).deleted).toBe(1);
+
+      expect(await visibility(theirs)).toBe('deleted');
+    });
   });
 
   describe('pending memories', () => {
