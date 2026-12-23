@@ -1,9 +1,11 @@
 ---
 id: TASK-1910
 title: Older evidence must not supersede or revive over newer facts in extraction
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot
 created_date: '2026-12-23T16:58:17Z'
+updated_date: '2026-12-23T17:03:44Z'
 labels:
   - area:ai-worker
   - size:M
@@ -24,3 +26,18 @@ What: newest evidence wins. A fact may supersede only targets whose valid_from i
 
 Acceptance: component tests on PGLite show (1) an older episode does not retire a newer fact, by model index and by similarity; (2) re-extracting a replaced statement from an older episode leaves it superseded; (3) Seattle, Denver, Seattle in date order still ends with Seattle active; (4) each test goes red when its guard is removed.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Observed in prod, read-only counts 2026-12-23 (docs/local/task-1910-dates.ts, local only): 144 retired facts point at a replacement with older evidence, 128 of them retired in July 2026, the month of the bulk backfill, and 112 of those by more than a day. So this is no longer only a code reading. valid_from can be trusted: no active observed fact is dated later than its newest source memory (24,884 rows).
+Chain shapes a guard must handle: 934 retired facts whose replacement is itself retired, 2 with no pointer that are not forgotten, 90 that point at themselves (the old path fixed in TASK-1787; also the count TASK-1788 asked for), and the 60 cycles counted under TASK-671.
+
+More for the spec:
+- Compare a revival against the end of the chain, not the next link. episodeSupersessionQuery.ts already walks it with cycle and depth guards.
+- A forgotten fact must stay forgotten when an episode from before the forgetting says the same thing in new words.
+- The known-facts list shows the model facts newer than the excerpts, and the prompt tells it to supersede on contradiction.
+- Cover writeFactWithSupersessions, both ON CONFLICT branches and the forceReextract path. The PR needs a Mode contract table.
+- Earlier rulings to amend in the same PR: the revival docstring in FactStore.ts and the supersede-on-write row in docs/proposals/backlog/memory-architecture.md.
+- Repairing the 144 wrong retirements is separate and changes prod data: count again after the guard ships, then ask Lila.
+<!-- SECTION:NOTES:END -->

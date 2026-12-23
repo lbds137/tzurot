@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-23T10:46:11Z'
-updated_date: '2026-12-23T16:59:01Z'
+updated_date: '2026-12-23T17:03:41Z'
 labels:
   - area:ai-worker
   - size:M
@@ -49,4 +49,9 @@ Scope lean: only episodes since 2026-07-11. memory:backfill-facts has no date op
 Blocked by TASK-1910: extraction does not compare evidence dates, and 640 of the 1,042 windows are older than an active fact of the same pair, so a run today could retire newer facts. The covered-skip of TASK-1787 is live in prod, so finished episodes are not run twice; TASK-1788 does not block this.
 
 The acceptance line on groups under the threshold is out of date: the command groups across channels and also sends windows under six.
+
+Corrections 2026-12-23, same day:
+- The 2,875 is weaker for July and August: usage rows had no character then, so about 1,330 of those episodes were matched by owner alone. The control shows that calls are found when they happened, not that every match is right, so read "a few percent" as covering September onward only.
+- That the July dev backfill already tried the 3,301 older episodes is an inference from totals, not a per-episode check.
+- Forgotten facts: 6 in prod, all 6 in 2 of the pairs a backfill would touch. Extraction sees forgotten facts neither in its context list nor in the similarity search, so it could write one again in new words. TASK-1910 covers this too.
 <!-- SECTION:NOTES:END -->
