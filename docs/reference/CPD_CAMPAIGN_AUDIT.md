@@ -46,7 +46,6 @@ Categories (per GLM's audit framework):
 | `ai-worker/services/KeyValidationService.ts` (self)                                   | 27    | 2      | 🔵 In-file           | ai-worker service.                                                                                                                        |
 | `bot-client/utils/subcommandContextRouter.ts` ↔ `subcommandRouter.ts`                 | 26    | 1      | 🟣 Worth-later       | Two router utilities that may want consolidation; bot-client architecture.                                                                |
 | `packages/tooling/utils/env-runner.ts` (self)                                         | 25    | 1      | 🔵 In-file           | Tooling utility.                                                                                                                          |
-| `api-gateway/routes/user/shapes/export.ts` ↔ `shapes/import.ts`                       | 24    | 2      | 🟡 Out-of-scope      | Different domain (Shapes import/export flow).                                                                                             |
 | `api-gateway/routes/user/voices.ts` (self)                                            | 24    | 1      | 🔵 In-file           | Voice routes.                                                                                                                             |
 | `api-gateway/services/LlmConfigService.ts` ↔ `TtsConfigService.ts`                    | 24    | 2      | 🟣 Worth-later       | Parallel service implementations. Future "service helpers" campaign target (sibling to this one but at the service layer).                |
 | `api-gateway/routes/user/config-overrides.ts` (self)                                  | 23    | 2      | 🔵 In-file           | Override route internals.                                                                                                                 |
@@ -58,10 +57,10 @@ Categories (per GLM's audit framework):
 | Category                           | Pairs                 | Lines      | Clones |
 | ---------------------------------- | --------------------- | ---------- | ------ |
 | 🟢 Campaign-resolved               | 3                     | 159        | 10     |
-| 🟡 Out-of-scope (different domain) | 7                     | 332        | 16     |
+| 🟡 Out-of-scope (different domain) | 6                     | 308        | 14     |
 | 🔵 In-file duplication             | 10                    | 339        | 19     |
 | 🟣 Worth-later (parallel siblings) | 4                     | 116        | 7      |
-| **Top 25 covered**                 | **24**                | **946**    | **52** |
+| **Top 25 covered**                 | **23**                | **922**    | **50** |
 | (Long tail not enumerated)         | ~85 pairs / 57 clones | ~806 lines | —      |
 
 Note: filtered-line sums in the right columns represent the post-filter "expanded" count (sum of `.lines` per clone, with overlap counted multiply). This differs from jscpd's deduplicated `duplicatedLines` stat by ~70 lines, but is the metric the ratchet uses for consistency.

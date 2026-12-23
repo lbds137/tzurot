@@ -2,7 +2,7 @@
 
 **Status: In effect.**
 
-_Last updated: 2026-07-16_
+_Last updated: 2026-12-23_
 
 These terms govern your use of Tzurot, a Discord bot for conversations with AI characters, operated by an individual developer ("the operator", "we"). By using the bot, you agree to them. If you don't agree, don't use the bot.
 
@@ -48,7 +48,7 @@ The operator may block or mute any user or server, silently, at any time, with o
 
 ## 8. Service availability
 
-Tzurot is a personal project provided **as-is, without warranty of any kind**. There is no uptime guarantee, no SLA, and no commitment that features, characters, or stored data will remain available. Keep copies of what matters to you — character definitions and shapes.inc data have export commands, and `/settings data export` exports everything your account owns. The service may change or shut down; material changes are announced through the bot's release notes.
+Tzurot is a personal project provided **as-is, without warranty of any kind**. There is no uptime guarantee, no SLA, and no commitment that features, characters, or stored data will remain available. Keep copies of what matters to you — character definitions have export commands, and `/settings data export` exports everything your account owns. The service may change or shut down; material changes are announced through the bot's release notes.
 
 ## 9. Liability
 

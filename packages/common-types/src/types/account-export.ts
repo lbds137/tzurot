@@ -1,11 +1,12 @@
 /**
  * Account-export job contract.
  *
- * The full-account export rides the shapes export spine: an `export_jobs`
- * row (24h expiry, public /exports/:jobId download) filled by an ai-worker
- * job. The sentinels below distinguish account exports inside the shared
- * table — `sourceService`/`sourceSlug` are shapes-shaped column names, so
- * the constant definitions are where that naming stretch is documented.
+ * The full-account export rides the `export_jobs` table (24h expiry, public
+ * /exports/:jobId download), which was built for the shapes.inc export since
+ * removed; an ai-worker job fills it. The sentinels below distinguish account
+ * exports inside the shared table — `sourceService`/`sourceSlug` are
+ * shapes-shaped column names that account export still uses, so the constant
+ * definitions are where that naming stretch is documented.
  */
 
 import { z } from 'zod';

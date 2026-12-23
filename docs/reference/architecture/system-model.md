@@ -73,9 +73,6 @@
    sync prerequisite [`conversation-history-sync-unification.md`](../../proposals/backlog/conversation-history-sync-unification.md).
 7. **Release comms.** GitHub release webhook → broadcast queue → bot-client DM worker →
    per-recipient delivery ledger; an hourly reconcile sweep catches missed releases.
-8. **Shapes.inc migration.** BYOK auth, then two one-way doors: IMPORT ingests a
-   shapes character + its memories into the platform; EXPORT just hands users their
-   shapes data to download — a portability courtesy, nothing is ingested.
 
 ## 3. Invariants, and why they hold (the layer no generator can produce)
 
