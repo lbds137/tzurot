@@ -19,6 +19,7 @@ import {
   deletePendingMemoriesForMessages,
   propagateDeletionToMemories,
 } from './memoryDeletionPropagation.js';
+import { forgetUntriggeredMemories } from './purgeUntriggeredMemories.js';
 
 const logger = createLogger('ConversationRetentionService');
 
@@ -114,6 +115,10 @@ export class ConversationRetentionService {
    * rather than after the fact, because the hard delete destroys the only rows
    * that map a memory back to its source message.
    *
+   * Memories of turns without a trigger message hold no message id, so they go
+   * by scope before the first batch (`forgetUntriggeredMemories`); if that step
+   * fails, nothing is deleted (ConversationRetentionService.component.test.ts).
+   *
    * @param channelId Channel ID
    * @param personalityId Personality ID
    * @param personaId Optional persona ID - if provided, only deletes messages for that persona
@@ -133,6 +138,10 @@ export class ConversationRetentionService {
       // Both memory deletions stay within the purged character (and persona):
       // ConversationRetentionService.component.test.ts.
       const scope = { personalityId, personaId };
+
+      // May throw: nothing is deleted yet, so a failure leaves everything for a
+      // retry, and the history rows it reads its window from are still there.
+      await forgetUntriggeredMemories(this.prisma, { channelId, ...scope });
 
       const count = await deleteMessagesInBatches(this.prisma, where, async discordMessageIds => {
         // Order matters: pending rows first, then the memories. ai-worker's
