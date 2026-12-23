@@ -1,9 +1,11 @@
 ---
 id: TASK-1858
 title: Keep a PluralKit message and its memory when the proxy replaces the original
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot B
 created_date: '2026-12-22T13:32:48Z'
+updated_date: '2026-12-23T23:54:26Z'
 labels:
   - area:bot-client
   - size:M
