@@ -1,6 +1,7 @@
 /**
- * The memory ids a reroll attempt wrote, read back from the generation job's
- * stored result (`job_results`) instead of trusted from the caller. The worker
+ * The memory ids a reroll attempt wrote, or that a storage retry would write,
+ * read back from the generation job's stored result (`job_results`) instead of
+ * trusted from the caller. The worker
  * writes the result before delivery, with `metadata.rerollMemory` carrying the
  * reroll's row and attempt ids beside the memory ids, so a caller can neither
  * name memories the attempt never wrote nor hide ones it did (the coalesced

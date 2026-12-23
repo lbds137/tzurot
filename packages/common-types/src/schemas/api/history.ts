@@ -254,8 +254,8 @@ const RerollMemoryIdsSchema = z.array(z.string().min(1)).max(100);
  * POST /user/history/message/:messageId/reroll-check
  *
  * The body is optional: the post-generation re-check passes the ids of the
- * memories the new reply just wrote, so the plan does not mistake them for
- * memories of the OLD reply.
+ * memories the new reply just wrote, or that a storage retry would write, so
+ * the plan does not mistake them for memories of the OLD reply.
  */
 export const RerollCheckRequestSchema = z.object({
   excludeMemoryIds: RerollMemoryIdsSchema.optional(),
@@ -331,9 +331,10 @@ export const RerollAssistantMessageRequestSchema = z.object({
    */
   turnMode: turnModeSchema.optional(),
   /**
-   * Memories the new reply wrote; the commit must not treat them as the old
-   * reply's. Fallback only: when the job's stored result vouches for this row
-   * and attempt, the gateway uses its lists instead of these.
+   * Memories the new reply wrote, or that a storage retry would write; the
+   * commit must not treat them as the old reply's. Fallback only: when the job's
+   * stored result vouches for this row and attempt, the gateway uses its lists
+   * instead of these.
    */
   newMemoryIds: RerollMemoryIdsSchema,
   newPendingIds: RerollMemoryIdsSchema,
@@ -348,7 +349,8 @@ export const RerollAssistantMessageResponseSchema = z.object({
 /**
  * POST /user/history/message/:messageId/reroll-abort
  *
- * Undoes what a failed reroll left behind: the memories its new reply wrote.
+ * Undoes what a failed reroll left behind: the memories its new reply wrote, or
+ * that a storage retry would write.
  * `keepMemoryIds` are the rows the preflight planned to remove; they stay
  * (a reply identical to the old one dedupes onto the old memory's id).
  * `attemptId` lets the gateway tell a failed attempt from one whose commit
