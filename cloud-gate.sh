@@ -108,11 +108,20 @@ else
 	ref=refs/cloud-gate/usage-meter
 	err=$(GIT_TERMINAL_PROMPT=0 timeout -k 5 "$fetch_s" git fetch -q --no-write-fetch-head origin "+refs/heads/usage-meter:$ref" 2>&1)
 	frc=$?
+	kept=
 	if [ $frc -ne 0 ]; then
 		# 124: TERM on time; 137: KILL after the grace, for a fetch that ignored TERM.
 		case $frc in 124 | 137) err="timed out after $fetch_s s" ;; esac
-		echo "cloud-gate: stop: no usage reading (git fetch origin usage-meter failed: $(printf '%s' "$err" | sed -E 's#//[^@/]*@#//***@#g' | head -c 200))"
-		exit 1
+		# A slow machine is not a missing reading: after a time-out the last one fetched is judged instead. Its
+		# as_of still says how old it is, so the age limits below decide whether it may be used.
+		case $frc in
+		124 | 137) git rev-parse -q --verify "$ref^{commit}" >/dev/null 2>&1 && kept=1 ;;
+		esac
+		if [ -z "$kept" ]; then
+			echo "cloud-gate: stop: no usage reading (git fetch origin usage-meter failed: $(printf '%s' "$err" | sed -E 's#//[^@/]*@#//***@#g' | head -c 200))"
+			exit 1
+		fi
+		echo "cloud-gate: note: the usage fetch $err; judging the last reading fetched" >&2
 	fi
 	reading=$(git show "$ref:usage.json" 2>/dev/null) || { echo "cloud-gate: stop: usage-meter has no usage.json"; exit 1; }
 fi
