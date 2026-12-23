@@ -75,6 +75,11 @@ el=$(($(date +%s) - s0))
 out=$(cd "$t/vm" && PATH="$t/slowbin:$PATH" CLOUD_GATE_FETCH_S=1 "$GATE" 2>&1); rc=$?
 [ $rc = 0 ] && grep -q "judging the last reading fetched" <<<"$out" && grep -q "go week=46%" <<<"$out" \
   && ok "a timed-out fetch judges the last reading fetched" || bad "timeout fallback (rc $rc: $out)"
+# A timed-out fetch that left its ref lock names that lock, so the next fetch's failure has a visible cause.
+lockf=$t/vm/.git/refs/cloud-gate/usage-meter.lock; : >"$lockf"
+out=$(cd "$t/vm" && PATH="$t/slowbin:$PATH" CLOUD_GATE_FETCH_S=1 "$GATE" 2>&1); rc=$?; rm -f "$lockf"
+[ $rc = 0 ] && grep -q "left a lock that blocks the next one, delete it: .*usage-meter.lock" <<<"$out" \
+  && ok "a timed-out fetch names the lock it left" || bad "leftover lock (rc $rc: $out)"
 # An outright fetch failure still refuses, with that earlier reading still in the ref.
 mkdir -p "$t/failbin"
 printf '#!/bin/bash\nfor a; do [ "$a" = fetch ] && exit 128; done\nexec %q "$@"\n' "$realgit" >"$t/failbin/git" && chmod +x "$t/failbin/git"
@@ -190,7 +195,8 @@ for group in json.load(open(sys.argv[1]))["hooks"]["SessionStart"]:
 ' "$SETTINGS" && ok "settings.json SessionStart has no cloud-gate command (cloud-guard runs the gate)" || bad "settings.json SessionStart carries a cloud-gate command"
 
 # --class: usage errors, then test-only (the cloud-test exemption). test-only judges week_pct against the week hard
-# stop (CLOUD_GATE_WEEK_STOP, else 98): never the reading's verdict, never its stop_pct (the posture soft stop).
+# stop (CLOUD_GATE_WEEK_STOP, else 98 or the reading's stop_pct when that is higher, at most 99): never the reading's
+# verdict, and never a stop_pct under 98 (the posture soft stop).
 # The age tiers and the malformed-reading checks still apply.
 "$GATE" --class bogus >/dev/null 2>&1; [ $? = 2 ] && ok "an unknown --class exits 2" || bad "unknown class"
 "$GATE" --class >/dev/null 2>&1; [ $? = 2 ] && ok "--class with no value exits 2" || bad "class no value"
@@ -210,8 +216,17 @@ out=$(tce X=1 60 stop 95 ',"stop_pct":90'); rc=$?; [ $rc = 0 ] && grep -q "go we
   && ok "a real reading's soft stop_pct (90) does not judge test-only (the hard stop 98 does)" || bad "reading soft stop ignored (rc $rc: $out)"
 out=$(tce X=1 60 stop 90 ',"stop_pct":95'); rc=$?; [ $rc = 0 ] && grep -q "go week=90% stop 98%, test-only" <<<"$out" \
   && ok "a reading carrying stop_pct still judges 98" || bad "reading stop_pct fig (rc $rc: $out)"
-out=$(tce X=1 60 go 98 ',"stop_pct":99'); rc=$?; [ $rc = 1 ] && grep -q "stop: week=98% stop 98%, test-only" <<<"$out" \
-  && ok "a stop_pct over 98 cannot loosen the hard stop (refuse at week 98)" || bad "stop_pct refuse side (rc $rc: $out)"
+# TASK-1073 reverses F3's upper half: a raised stop (a banked reset, 99) carries test-only with it, never past 99.
+out=$(tce X=1 60 stop 98 ',"stop_pct":99'); rc=$?; [ $rc = 0 ] && grep -q "go week=98% stop 99%, test-only" <<<"$out" \
+  && ok "a raised stop_pct (99) raises test-only: week 98 passes" || bad "stop_pct 99 pass side (rc $rc: $out)"
+out=$(tce X=1 60 go 99 ',"stop_pct":99'); rc=$?; [ $rc = 1 ] && grep -q "stop: week=99% stop 99%, test-only" <<<"$out" \
+  && ok "with stop_pct 99, week 99 refuses" || bad "stop_pct 99 refuse side (rc $rc: $out)"
+out=$(tce X=1 60 go 99 ',"stop_pct":100'); rc=$?; [ $rc = 1 ] && grep -q "stop: week=99% stop 99%, test-only" <<<"$out" \
+  && ok "a stop_pct of 100 is held at 99" || bad "stop_pct 100 (rc $rc: $out)"
+out=$(tce X=1 60 stop 98 ',"stop_pct":80'); rc=$?; [ $rc = 1 ] && grep -q "stop: week=98% stop 98%, test-only" <<<"$out" \
+  && ok "a stop_pct of 80 leaves the stop at 98: week 98 refuses" || bad "stop_pct 80 refuse side (rc $rc: $out)"
+out=$(tce X=1 60 stop 97 ',"stop_pct":80'); rc=$?; [ $rc = 0 ] && grep -q "go week=97% stop 98%, test-only" <<<"$out" \
+  && ok "a stop_pct of 80 leaves the stop at 98: week 97 passes" || bad "stop_pct 80 pass side (rc $rc: $out)"
 out=$(tce CLOUD_GATE_WEEK_STOP=85 60 stop 90 ''); rc=$?; [ $rc = 1 ] && grep -q "stop: week=90% stop 85%, test-only" <<<"$out" \
   && ok "CLOUD_GATE_WEEK_STOP overrides the default (refuse side)" || bad "seam 85 (rc $rc: $out)"
 out=$(tce CLOUD_GATE_WEEK_STOP=95 60 stop 90 ''); rc=$?; [ $rc = 0 ] && grep -q "go week=90% stop 95%" <<<"$out" \

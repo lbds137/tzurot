@@ -19,7 +19,10 @@ usage: cloud-guard --pre-tool-use | --user-prompt-submit | --session-start | --s
   --user-prompt-submit  record the launch class from a line `Launch class: test-only|implementation` in the
                         prompt (a unit's first prompt only; no line = implementation, the strict class). A
                         /clear resets the launch class with the unit: the new unit's own line registers, else
-                        implementation. Never blocks.
+                        implementation. A line `Refusal marker: cloud-test/RUN SHA` is recorded the same way:
+                        when the gate then refuses a test-only run, this hook itself pushes SHA plus
+                        cloud-results/RUN/refused.txt to that branch, so `cloud-test status` reports the run
+                        refused (the refused session has no tool left to do it). Never blocks.
   --session-start       a continuing session (source compact or resume) with no decision on this VM is
                         recorded allow: a unit already running carries on past the wind-down line, and its
                         existing record (a deny included) stands. /clear ends the unit: the decision record
@@ -51,7 +54,9 @@ case $state in /*) ;; *) state=$PWD/$state ;; esac   # absolute: the gate runs a
 fresh=${CLOUD_GUARD_FRESH_S-60}
 case $fresh in '' | *[!0-9]*) die2 "CLOUD_GUARD_FRESH_S must be an integer" ;; esac
 fresh=$((10#$fresh))   # base 10: a leading zero (08) is not octal
-gate_s=${CLOUD_GUARD_GATE_S-60}   # the gate's budget, inside the hook's 120 s with room for the 80 s lock wait's tail
+# The judging call runs the gate, then may push a refusal marker (up to 25 s, push_marker): together they must stay
+# inside the hook's 120 s, with room for the 80 s lock wait's tail. Past it the call is still blocked, but the marker is lost.
+gate_s=${CLOUD_GUARD_GATE_S-60}
 case $gate_s in [1-9] | [1-9][0-9]) ;; *) die2 "CLOUD_GUARD_GATE_S must be 1 to 99 (seconds)" ;; esac
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || die2 "can't resolve the script directory"
 # deck-platform keeps the pair as bin/cloud-gate + bin/cloud-guard; vendors keep .claude/hooks/cloud-gate.sh +
@@ -70,7 +75,11 @@ if [ "$mode" = --status ]; then
 		exit 1
 	fi
 	# A /clear mark newer than the newest record outranks it: the unit was cleared after that judgment.
-	pendnew=$(find "$state" -maxdepth 1 -type f -name '*.pending' -newer "$newest" -print -quit 2>/dev/null)
+	# Scoped to that record's own session (records are $sid.decision): a mark left standing by a
+	# different session's failed /clear (the lock-race paths leave one) must not stop-protocol this one.
+	pendnew=
+	pend_sid=${newest%.decision}.pending
+	[ -f "$pend_sid" ] && [ "$pend_sid" -nt "$newest" ] && pendnew=$pend_sid
 	if [ -n "$pendnew" ]; then
 		echo "cloud-guard: a /clear is pending re-judgment (newer than the newest decision record)"
 		exit 1
@@ -101,20 +110,25 @@ if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", sid):
     sys.exit(3)
 src = s("source")
 src = src if src in ("startup", "compact", "resume", "clear") else ""
-cls = ""
+cls = mk = ""
 for ln in s("prompt").splitlines():
     ln = ln.strip()
     if ln.startswith("Launch class:"):
         cls = ln[len("Launch class:"):].strip().strip("`")
         break
+for ln in s("prompt").splitlines():
+    m = re.fullmatch(r"Refusal marker: (cloud-test/[A-Za-z0-9][A-Za-z0-9._-]{0,199} [0-9a-f]{40})", ln.strip())
+    if m:
+        mk = m.group(1)
+        break
 cls = cls if cls in ("test-only", "implementation") else ""
-print(sid); print(src); print(cls)' 2>/dev/null); prc=$?
+print(sid); print(src); print(cls); print(mk)' 2>/dev/null); prc=$?
 case $prc in
 0) ;;
 3) die2 "hook input has no usable session_id" ;;
 *) die2 "can't parse the hook input as a JSON object (status $prc)" ;;
 esac
-{ IFS= read -r sid; IFS= read -r src; IFS= read -r pcls; } <<<"$fields"
+{ IFS= read -r sid; IFS= read -r src; IFS= read -r pcls; IFS= read -r pmk; } <<<"$fields"
 case $sid in '' | *[!A-Za-z0-9_-]*) die2 "hook input has no usable session_id ('$sid')" ;; esac
 
 # Mode 700 on creation only (an existing dir keeps its mode); the parent separately, since -p -m sets only the leaf.
@@ -132,7 +146,8 @@ for b in cloud-gate cloud-guard; do
 done
 rec=$state/$sid.decision
 clsf=$state/$sid.class
-pend=$state/$sid.pending   # a /clear's re-judgment mark: existence is the signal, content never read
+mkf=$state/$sid.marker   # the run branch and base sha a refused test-only run is reported on
+pend=$state/$sid.pending   # a /clear's re-judgment mark: existence is the signal, content never read; identity (inode+mtime, captured at judgment start) gates its consumption
 
 record() { # decision, line: written whole, then renamed, so a reader never sees half a record
 	local tmp; tmp=$(mktemp "$state/.rec.XXXXXX") || return 1
@@ -154,7 +169,12 @@ case $mode in
 	# new unit's own line registers and a stale test-only class cannot loosen a later unit.
 	if needs_judging && [ ! -e "$clsf" ] && [ -n "$pcls" ]; then
 		tmpk=$(mktemp "$state/.cls.XXXXXX") && printf '%s\n' "$pcls" >"$tmpk" && mv -f "$tmpk" "$clsf" \
-			|| rm -f "${tmpk:-}"
+			|| { rm -f "${tmpk:-}"; exit 0; }
+		# Only once the class is in place, and written the same way: the marker belongs to the prompt that set it.
+		if [ -n "$pmk" ]; then
+			tmpk=$(mktemp "$state/.mk.XXXXXX") && printf '%s\n' "$pmk" >"$tmpk" && mv -f "$tmpk" "$mkf" \
+				|| rm -f "${tmpk:-}"
+		fi
 	fi
 	exit 0 ;;
 --session-start)
@@ -191,7 +211,7 @@ case $mode in
 		# motivating failure ran on the wrong class's gate).
 		rm -f "$pend" 2>/dev/null
 		: >"$pend" 2>/dev/null || die2 "can't write the re-judgment mark $pend"
-		rm -f "$clsf" 2>/dev/null
+		rm -f "$clsf" "$mkf" 2>/dev/null
 		exec 9>"$state/$sid.lock" || die2 "can't open the lock $state/$sid.lock"
 		flock -w 5 9 || die2 "can't take the session lock: the re-judgment mark stands, the session's next tool call judges"
 		record needs-judgment "unit cleared (/clear): the session's next tool call judges afresh" \
@@ -209,6 +229,32 @@ deny() {
 	exit 2
 }
 
+# The refusal, made visible to the launcher (TASK-1073 AC 3): one commit on the launch's base holding only the
+# marker, built in a temp index so the checkout is untouched, pushed without force to the run's own scratch branch.
+# Prints what happened; a failure changes nothing about the deny.
+push_marker() { # $1 the refusing line, $2 "BRANCH SHA" as recorded at the judgment
+	local b sha run idx blob tree c e
+	IFS=' ' read -r b sha <<<"$2"
+	run=${b#cloud-test/}
+	cd "$dir" 2>/dev/null || return 1
+	idx=$(mktemp -u "$state/.idx.XXXXXX")
+	e=$( {
+		blob=$(printf 'cloud-guard: the usage gate\n%s\n' "$1" \
+			| sed -E -e 's#://[^/@[:space:]]+@#://#g' -e 's#(gh[a-z]_|github_pat_|sk-ant-)[A-Za-z0-9_-]{10,}#[stripped]#g' \
+			| git hash-object -w --stdin) \
+		&& GIT_INDEX_FILE=$idx git read-tree "$sha" \
+		&& GIT_INDEX_FILE=$idx git update-index --add --cacheinfo "100644,$blob,cloud-results/$run/refused.txt" \
+		&& tree=$(GIT_INDEX_FILE=$idx git write-tree --missing-ok) \
+		&& c=$(GIT_AUTHOR_NAME=cloud-guard GIT_AUTHOR_EMAIL=cloud-guard@invalid GIT_COMMITTER_NAME=cloud-guard \
+			GIT_COMMITTER_EMAIL=cloud-guard@invalid git commit-tree "$tree" -p "$sha" -m "test: suite refused") \
+		&& GIT_TERMINAL_PROMPT=0 timeout -k 5 20 git -c core.hooksPath=/dev/null push -q origin "${c:?}:refs/heads/$b"
+	} 2>&1 >/dev/null </dev/null ); local rc=$?
+	rm -f "$idx" "$idx.lock"
+	if [ $rc -eq 0 ]; then printf 'refusal marker pushed to %s' "$b"
+	else printf 'refusal marker NOT pushed (exit %s): %s' "$rc" "$(printf '%s' "$e" | tr '\n\t' '  ' | sed -E 's#://[^/@[:space:]]+@#://#g' | cut -c1-200)"; fi
+}
+
+refused_now=
 if needs_judging; then
 	exec 9>"$state/$sid.lock" || die2 "can't open the lock $state/$sid.lock"
 	# Parallel tool calls each run this hook: one judges, the rest wait and reuse its record.
@@ -248,6 +294,8 @@ if needs_judging; then
 			record allow "$line" || die2 "can't write $rec"
 		else
 			record deny "${line:-cloud-gate printed nothing}${err:+ [stderr: $err]} (exit $rc)" || die2 "can't write $rec"
+			# Read under the lock: a /clear after it can't swap another unit's marker in.
+			[ "$cls" = test-only ] && [ -s "$mkf" ] && IFS= read -r refused_now <"$mkf"
 		fi
 		# Only the exact mark the judgment started with is consumed (the capture above): one rewritten
 		# mid-flight — a second /clear — survives for the next call. A vanished mark reads as empty and
@@ -266,15 +314,15 @@ allow)
 	# accepts only a record touched seconds ago, which a record restored from an older snapshot is not.
 	touch "$rec" 2>/dev/null
 	exit 0 ;;   # no output: the call goes on through the normal permission flow
-deny) deny "$line" ;;
+deny)
+	# Only the call that judged pushes, and after the lock is gone: the deny is on record, so parallel calls don't wait.
+	[ -z "$refused_now" ] || line="$line [$(push_marker "$line" "$refused_now")]"
+	deny "$line" ;;
 needs-judgment)
 	# Reachable through the TOCTOU the comment above names — the unlocked check saw a decision and a
 	# /clear swapped in the sentinel before this read — and also when a /clear took the lock the
 	# moment this call's own judgment released it, recording after this read. Deny the call (fail
 	# closed) in words that say what happened, not the corruption-shaped backstop.
-	# Unprobed: no case in cloud-guard.probe.sh drives this arm — the racing window (a /clear
-	# landing between the unlocked needs_judging and this read) is not reproducible in the
-	# sequential probe, so the deny wording here is unverified by any probe.
 	die2 "a /clear landed during this call: it is blocked, and the session's next tool call judges afresh" ;;
 *) die2 "bad decision record $rec ('$dec')" ;;
 esac
