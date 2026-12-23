@@ -148,11 +148,13 @@ describe('retentionNag runRetentionNagCheck', () => {
     expect(mockPostOwnerChannelEmbed).toHaveBeenCalledTimes(1);
   });
 
-  it('swallows a failed preview fetch (next daily tick retries)', async () => {
+  it('throws a fixed message on a failed preview fetch, without the gateway text', async () => {
     mockRetentionPreview.mockResolvedValue({ ok: false, error: 'gateway down' });
     const redis = makeRedis(null);
 
-    await expect(runRetentionNagCheck(client, redis)).resolves.toBeUndefined();
+    await expect(runRetentionNagCheck(client, redis)).rejects.toThrow(
+      /^Retention preview fetch failed$/
+    );
     expect(mockPostOwnerChannelEmbed).not.toHaveBeenCalled();
   });
 

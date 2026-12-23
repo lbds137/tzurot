@@ -57,6 +57,10 @@ import {
   stopRetentionRunScheduler,
 } from './services/retentionRun/RetentionRunScheduler.js';
 import {
+  startJobOverdueScheduler,
+  stopJobOverdueScheduler,
+} from './services/jobHealth/JobOverdueScheduler.js';
+import {
   startExportSmokeScheduler,
   stopExportSmokeScheduler,
 } from './services/ExportSmokeScheduler.js';
@@ -151,6 +155,7 @@ client.once(Events.ClientReady, () => {
   // nag; elsewhere a weekly dry-run rehearsal. See RetentionRunScheduler for
   // the mode table.
   startRetentionRunScheduler(client, services.cacheRedis);
+  startJobOverdueScheduler(client, services.cacheRedis);
 
   // Daily check, weekly real export-path smoke → owner-channel nag on
   // failure only (silent on a clean pass; see ExportSmokeScheduler).
@@ -267,6 +272,7 @@ async function disposeBotClient(): Promise<void> {
     stopSecretRotationNagScheduler();
     stopReleaseFlagNagScheduler();
     stopRetentionRunScheduler();
+    stopJobOverdueScheduler();
     stopExportSmokeScheduler();
     stopArchivePromotionScheduler();
     stopNightlyDbSyncScheduler();

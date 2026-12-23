@@ -114,20 +114,15 @@ describe('PendingMemoryProcessor', () => {
   });
 
   describe('processPendingMemories', () => {
-    it('should return early if memory adapter is unavailable', async () => {
+    it('should throw without querying if memory adapter is unavailable', async () => {
       const processor = new PendingMemoryProcessor(
         mockPrisma as unknown as PrismaClient,
         undefined // No memory adapter
       );
 
-      const result = await processor.processPendingMemories();
-
-      expect(result).toEqual({
-        processed: 0,
-        succeeded: 0,
-        failed: 0,
-        skipped: 0,
-      });
+      await expect(processor.processPendingMemories()).rejects.toThrow(
+        'Memory adapter unavailable'
+      );
       expect(mockPrisma.pendingMemory.findMany).not.toHaveBeenCalled();
     });
 
@@ -526,7 +521,7 @@ describe('PendingMemoryProcessor', () => {
       expect(result.failed).toBe(1);
     });
 
-    it('should handle findMany errors gracefully', async () => {
+    it('rethrows findMany errors', async () => {
       mockPrisma.pendingMemory.findMany.mockRejectedValue(new Error('Database error'));
 
       const processor = new PendingMemoryProcessor(
@@ -534,14 +529,7 @@ describe('PendingMemoryProcessor', () => {
         mockMemoryAdapter as unknown as PgvectorMemoryAdapter
       );
 
-      const result = await processor.processPendingMemories();
-
-      expect(result).toEqual({
-        processed: 0,
-        succeeded: 0,
-        failed: 0,
-        skipped: 0,
-      });
+      await expect(processor.processPendingMemories()).rejects.toThrow('Database error');
     });
   });
 
@@ -682,7 +670,7 @@ describe('PendingMemoryProcessor', () => {
       });
     });
 
-    it('returns zeroes when the database errors', async () => {
+    it('rethrows when the database errors', async () => {
       const failing = {
         pendingMemory: {
           count: vi.fn().mockRejectedValue(new Error('db down')),
@@ -691,10 +679,7 @@ describe('PendingMemoryProcessor', () => {
       };
       const processor = new PendingMemoryProcessor(failing as unknown as PrismaClient, undefined);
 
-      expect(await processor.getStuckStats()).toEqual({
-        stuckCount: 0,
-        oldestStuckCreatedAt: null,
-      });
+      await expect(processor.getStuckStats()).rejects.toThrow('db down');
     });
   });
 
@@ -740,11 +725,11 @@ describe('PendingMemoryProcessor', () => {
       expect(delegate.deleteMany).not.toHaveBeenCalled();
     });
 
-    it('returns 0 when the database errors', async () => {
+    it('rethrows when the database errors', async () => {
       const failing = { pendingMemory: { findMany: vi.fn().mockRejectedValue(new Error('down')) } };
       const processor = new PendingMemoryProcessor(failing as unknown as PrismaClient, undefined);
 
-      expect(await processor.deleteExpired()).toBe(0);
+      await expect(processor.deleteExpired()).rejects.toThrow('down');
     });
   });
 

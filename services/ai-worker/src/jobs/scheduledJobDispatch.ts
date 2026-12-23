@@ -20,15 +20,16 @@ import { triggerReleaseReconcile } from './releaseReconcile.js';
 import { sweepRosterBlurbs } from './rosterBlurbSweep.js';
 import { sweepRecentDaysDigests } from '../services/recentDaysDigest/recentDaysDigestSweep.js';
 import { sweepStaleRecentDaysDigests } from '../services/recentDaysDigest/recentDaysDigestRetention.js';
-import { SCHEDULED_JOBS } from './scheduledJobSchedule.js';
+import {
+  SCHEDULED_JOBS,
+  type ScheduledJobName,
+} from '@tzurot/common-types/constants/scheduledJobs';
 import type { PendingMemoryProcessor } from './PendingMemoryProcessor.js';
 import type { NullVectorReembedder } from './NullVectorReembedder.js';
 import type { OwnerAlertPublisher } from './ownerAlertPublisher.js';
 import { runPendingMemorySweep } from './pendingMemorySweep.js';
 
 const logger = createLogger('scheduledJobDispatch');
-
-export type ScheduledJobName = (typeof SCHEDULED_JOBS)[keyof typeof SCHEDULED_JOBS];
 
 export interface ScheduledJobDeps {
   pendingMemoryProcessor: PendingMemoryProcessor;
@@ -124,7 +125,7 @@ export function buildScheduledJobHandlers(
   };
 }
 
-function isScheduledJobName(name: string): name is ScheduledJobName {
+export function isScheduledJobName(name: string): name is ScheduledJobName {
   return (Object.values(SCHEDULED_JOBS) as string[]).includes(name);
 }
 

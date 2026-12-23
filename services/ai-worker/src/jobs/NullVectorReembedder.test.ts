@@ -64,11 +64,27 @@ describe('NullVectorReembedder', () => {
     expect(stats).toEqual({ scanned: 2, reembedded: 1, failed: 1 });
   });
 
-  it('no-ops cleanly with no rows or no memory manager', async () => {
+  it('no-ops cleanly with no rows', async () => {
     const empty = new NullVectorReembedder(makePrisma([]), makeAdapter());
     await expect(empty.sweep()).resolves.toEqual({ scanned: 0, reembedded: 0, failed: 0 });
+  });
 
+  it('throws with no memory manager', async () => {
     const noManager = new NullVectorReembedder(makePrisma([{ id: 'x', content: 'y' }]));
-    await expect(noManager.sweep()).resolves.toEqual({ scanned: 0, reembedded: 0, failed: 0 });
+    await expect(noManager.sweep()).rejects.toThrow('Memory adapter unavailable');
+  });
+
+  it('throws when every scanned row fails', async () => {
+    const adapter = makeAdapter(() => Promise.reject(new Error('embed down')));
+    const sweeper = new NullVectorReembedder(
+      makePrisma([
+        { id: 'mem-1', content: 'a' },
+        { id: 'mem-2', content: 'b' },
+      ]),
+      adapter
+    );
+
+    await expect(sweeper.sweep()).rejects.toThrow('failed for every scanned row');
+    expect(adapter.reembedMemory).toHaveBeenCalledTimes(2);
   });
 });

@@ -164,6 +164,7 @@ export const CACHED: Record<keyof typeof REDIS_KEY_PREFIXES, StoreRule> = {
   MULTI_TAG_SLOT_DELIVERED: { keeps: 'ids' },
   MULTI_TAG_SYNTHETIC_TIMEOUT: { keeps: 'ids' },
   FEEDBACK_DAILY: { keeps: 'ids' },
+  SCHEDULED_JOB_HEALTH: { keeps: 'ids' },
   // Settings, credentials, cooldowns and sentinels.
   OPENROUTER_MODELS: { keeps: 'nothing' },
   SESSION: { keeps: 'nothing' },

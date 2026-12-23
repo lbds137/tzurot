@@ -332,6 +332,9 @@ async function findStale(prisma: PrismaClient): Promise<{ id: string }[]> {
 /**
  * One sweep tick.
  *
+ * Per-row provider errors still count as a successful tick: a provider outage
+ * is not a broken job.
+ *
  * @param invokeModel injectable model seam (tests, eval harness).
  */
 export async function sweepRosterBlurbs(

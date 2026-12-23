@@ -98,7 +98,7 @@ export async function runRetentionNagCheck(client: Client, redis: Redis): Promis
   const result = await getServiceClient().retentionPreview();
   if (!result.ok) {
     logger.warn({ error: result.error }, 'Retention preview fetch failed; skipping check');
-    return;
+    throw new Error('Retention preview fetch failed');
   }
   const preview = result.data;
   // Nag when EITHER branch needs the operator: a purge-eligible cohort, or

@@ -57,6 +57,9 @@ function row(
   };
 }
 
+/** An adapter for cases where no row is due for a retry. */
+const idleAdapter = { addMemory: vi.fn() } as unknown as PgvectorMemoryAdapter;
+
 describe('pending-memories sweep', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -118,7 +121,7 @@ describe('pending-memories sweep', () => {
 
   it('publish failure does not fail the sweep', async () => {
     const fakePrisma = createFakePendingMemoryPrisma([row('stuck-10d', 10, 4, 8 * HOUR)]);
-    const processor = new PendingMemoryProcessor(fakePrisma.prisma, undefined);
+    const processor = new PendingMemoryProcessor(fakePrisma.prisma, idleAdapter);
     const ownerAlerts: OwnerAlertPublisher = {
       publish: vi.fn().mockRejectedValue(new Error('publisher exploded')),
     };
@@ -134,7 +137,7 @@ describe('pending-memories sweep', () => {
 
   it('no alert when nothing is stuck', async () => {
     const fakePrisma = createFakePendingMemoryPrisma([row('fresh-3d', 3, 1, 2 * HOUR)]);
-    const processor = new PendingMemoryProcessor(fakePrisma.prisma, undefined);
+    const processor = new PendingMemoryProcessor(fakePrisma.prisma, idleAdapter);
     const publish = vi.fn().mockResolvedValue(true);
 
     const result = await runPendingMemorySweep({
@@ -151,14 +154,28 @@ describe('pending-memories sweep', () => {
     const processor = new PendingMemoryProcessor(fakePrisma.prisma, undefined);
     const publish = vi.fn().mockResolvedValue(true);
 
-    const result = await runPendingMemorySweep({
-      pendingMemoryProcessor: processor,
-      ownerAlerts: { publish },
-    });
+    await expect(
+      runPendingMemorySweep({ pendingMemoryProcessor: processor, ownerAlerts: { publish } })
+    ).rejects.toThrow('Pending memory sweep steps failed: process-pending');
 
     expect(fakePrisma.rows).toEqual([]);
-    expect(result).toEqual(expect.objectContaining({ deleted: 1, stuckCount: 0 }));
     expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('still publishes the stuck alert when earlier steps throw, then names them', async () => {
+    const fakePrisma = createFakePendingMemoryPrisma([row('stuck-10d', 10, 4, 8 * HOUR)]);
+    const cause = new Error('query down');
+    fakePrisma.delegate.findMany.mockRejectedValue(cause);
+    const processor = new PendingMemoryProcessor(fakePrisma.prisma, idleAdapter);
+    const publish = vi.fn().mockResolvedValue(true);
+
+    await expect(
+      runPendingMemorySweep({ pendingMemoryProcessor: processor, ownerAlerts: { publish } })
+    ).rejects.toMatchObject({
+      message: 'Pending memory sweep steps failed: delete-expired, process-pending',
+      cause,
+    });
+    expect(publish).toHaveBeenCalledTimes(1);
   });
 });
 

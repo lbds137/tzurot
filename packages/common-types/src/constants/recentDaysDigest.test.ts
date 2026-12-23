@@ -2,7 +2,7 @@
  * Recent-days digest constants — pins the status vocabulary and the sweep
  * cron pattern. `structure.test.ts` exempts `constants/` from requiring a
  * colocated test, but this pair is cheap to pin and the schedule test
- * (`scheduledJobSchedule.test.ts`) leans on `RECENT_DAYS_DIGEST_SWEEP_PATTERN`
+ * (`scheduledJobs.test.ts`) leans on `RECENT_DAYS_DIGEST_SWEEP_PATTERN`
  * being the exact string wired into the schedule.
  */
 

@@ -251,6 +251,9 @@ async function processOnePair(args: ProcessOnePairArgs): Promise<void> {
 /**
  * One sweep tick.
  *
+ * Per-row provider errors and the `route` skip still count as a successful
+ * tick: a provider outage is not a broken job.
+ *
  * @param invokeModel injectable model seam (tests, eval harness).
  */
 export async function sweepRecentDaysDigests(
