@@ -371,6 +371,21 @@ describe('FactStore (component, PGLite)', () => {
     expect(corrected?.supersededAt).toBeNull(); // still active — user assertion outranks the model
   });
 
+  it('yields an older statement to the newer target it names', async () => {
+    const newerId = await seedFact({
+      statement: 'The user lives in Denver',
+      embedText: 'The user lives in Denver',
+      validFrom: '2026-09-01T00:00:00Z',
+    });
+
+    const olderId = await extractionSupersede('The user lives in Boston', newerId);
+
+    const newer = await prisma.memoryFact.findUnique({ where: { id: newerId } });
+    expect(newer?.supersededAt).toBeNull();
+    const older = await prisma.memoryFact.findUnique({ where: { id: olderId } });
+    expect(older?.supersededById).toBe(newerId);
+  });
+
   it('writes valid_from as the provided EVIDENCE time, not the write time', async () => {
     const evidenceTime = new Date('2025-11-03T00:00:00.000Z');
     const anchorId = await seedFact({ statement: 'anchor', embedText: 'anchor' });
@@ -387,7 +402,12 @@ describe('FactStore (component, PGLite)', () => {
   it('revival refreshes valid_from to the NEW evidence time', async () => {
     // Seattle→Denver→Seattle: the revived Seattle fact must carry the
     // re-assertion's evidence time, not its original (older) one.
-    const anchorId = await seedFact({ statement: 'revival anchor', embedText: 'revival anchor' });
+    // The anchor predates every write below, so each one retires its target.
+    const anchorId = await seedFact({
+      statement: 'revival anchor',
+      embedText: 'revival anchor',
+      validFrom: '2024-01-01T00:00:00Z',
+    });
     const seattleId = await extractionSupersede(
       'The user lives in Seattle',
       anchorId,

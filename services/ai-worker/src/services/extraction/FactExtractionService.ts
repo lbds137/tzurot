@@ -38,13 +38,12 @@ import {
   type SystemModelResult,
 } from '../systemModel/systemModelCall.js';
 import type { ExtractionBudget } from './ExtractionBudget.js';
+import { type FactStore, type FactForContext } from './FactStore.js';
 import {
   isProtectedFromAutoSupersession,
-  type FactStore,
-  type FactForContext,
   type NewFact,
   type PreparedFact,
-} from './FactStore.js';
+} from './factSupersessionWrite.js';
 import {
   buildExtractionPrompt,
   extractionResponseSchema,
@@ -331,7 +330,10 @@ export class FactExtractionService {
     // neither partial facts nor facts_extracted_at stamps land.
     const prepared: PreparedFact[] = [];
     for (const fact of parsed) {
-      prepared.push(await this.prepareExtractedFact(job, group, knownFacts, fact, extractionJobId));
+      const ready = await this.prepareExtractedFact(job, group, knownFacts, fact, extractionJobId);
+      if (ready !== null) {
+        prepared.push(ready);
+      }
     }
 
     // Zero-result extractions (`parsed.length === 0`) still commit with
@@ -431,8 +433,11 @@ export class FactExtractionService {
   }
 
   /**
-   * Resolve supersession targets (LLM index + always-on similarity fallback)
-   * and precompute the embedding before the group commit transaction opens.
+   * Resolve conflict targets (LLM index + always-on similarity fallback) and
+   * precompute the embedding before the group commit transaction opens.
+   *
+   * @returns null when the statement restates a fact the user forgot after this
+   * evidence, so it is not written
    */
   private async prepareExtractedFact(
     job: FactExtractionJobData,
@@ -440,24 +445,29 @@ export class FactExtractionService {
     knownFacts: FactForContext[],
     fact: ExtractedFact,
     extractionJobId: string
-  ): Promise<PreparedFact> {
+  ): Promise<PreparedFact | null> {
     const excludeSourceIds = job.forceReextract === true ? group.ids : undefined;
     const factId = generateMemoryFactUuid(job.personalityId, group.personaId, fact.statement);
     const supersededIds = new Set<string>();
+    // Locked facts and user-authored corrections are never retired, only
+    // yielded to when their evidence is newer.
+    const protectedConflictIds = new Set<string>();
+    const addConflict = (target: { id: string; isLocked: boolean; tier: string }): void => {
+      // Never self: verbatim re-assertion produces the same deterministic id.
+      if (target.id === factId) {
+        return;
+      }
+      (isProtectedFromAutoSupersession(target) ? protectedConflictIds : supersededIds).add(
+        target.id
+      );
+    };
 
     // LLM-named target: index into the injected list, bounds-checked (an
-    // out-of-range index is model noise, not a crash). Never supersede self
-    // (verbatim re-assertion produces the same deterministic id), locked facts,
-    // or user-authored corrections.
+    // out-of-range index is model noise, not a crash).
     if (fact.supersedesIndex !== null && fact.supersedesIndex < knownFacts.length) {
-      const target = knownFacts[fact.supersedesIndex];
-      if (target.id !== factId && !isProtectedFromAutoSupersession(target)) {
-        supersededIds.add(target.id);
-      }
+      addConflict(knownFacts[fact.supersedesIndex]);
     }
 
-    // Always-on similarity fallback: catches targets outside the injected
-    // window. High floor + entity-tag overlap guard against 384-dim noise.
     const newFact: NewFact = {
       personalityId: job.personalityId,
       personaId: group.personaId,
@@ -471,6 +481,12 @@ export class FactExtractionService {
     };
 
     const embedding = await this.factStore.embedStatement(fact.statement);
+    if (await this.restatesForgottenFact(newFact, embedding)) {
+      return null;
+    }
+
+    // Always-on similarity fallback: catches targets outside the injected
+    // window. High floor + entity-tag overlap guard against 384-dim noise.
     const candidates =
       excludeSourceIds === undefined
         ? await this.factStore.findSimilarActiveFacts(embedding, job.personalityId, group.personaId)
@@ -482,24 +498,55 @@ export class FactExtractionService {
             excludeSourceIds
           );
     for (const candidate of candidates) {
-      if (
-        candidate.id === factId ||
-        supersededIds.has(candidate.id) ||
-        isProtectedFromAutoSupersession(candidate)
-      ) {
-        continue;
+      // Candidates are similarity-ordered, but each is checked (defensive).
+      // The tag overlap keeps "Bob likes tea" off "Alice likes tea".
+      if (isSameSubjectMatch(fact.entityTags, candidate)) {
+        addConflict(candidate);
       }
-      if (candidate.similarity < SIMILARITY_SUPERSESSION_THRESHOLD) {
-        continue; // candidates are similarity-ordered, but check each (defensive)
-      }
-      if (!hasEntityOverlap(fact.entityTags, candidate.entityTags)) {
-        continue; // "Bob likes tea" must not supersede "Alice likes tea"
-      }
-      supersededIds.add(candidate.id);
     }
 
-    return { fact: newFact, supersededIds: [...supersededIds], embedding };
+    return {
+      fact: newFact,
+      supersededIds: [...supersededIds],
+      protectedConflictIds: [...protectedConflictIds],
+      embedding,
+    };
   }
+
+  /** True when a near-identical fact was forgotten after this fact's evidence. */
+  private async restatesForgottenFact(fact: NewFact, embedding: number[]): Promise<boolean> {
+    const forgotten = await this.factStore.findForgottenFacts(
+      embedding,
+      fact.personalityId,
+      fact.personaId,
+      fact.validFrom
+    );
+    const match = forgotten.find(candidate => isSameSubjectMatch(fact.entityTags, candidate));
+    if (match === undefined) {
+      return false;
+    }
+    logger.info(
+      {
+        personalityId: fact.personalityId,
+        personaId: fact.personaId,
+        forgottenFactId: match.id,
+        episodeCount: fact.sourceMemoryIds.length,
+      },
+      'Extracted fact dropped — it restates a forgotten fact'
+    );
+    return true;
+  }
+}
+
+/** Similar enough, and about an overlapping subject, to be the same matter. */
+function isSameSubjectMatch(
+  entityTags: string[],
+  candidate: { similarity: number; entityTags: string[] }
+): boolean {
+  return (
+    candidate.similarity >= SIMILARITY_SUPERSESSION_THRESHOLD &&
+    hasEntityOverlap(entityTags, candidate.entityTags)
+  );
 }
 
 /** Entity-tag overlap guard for similarity-based supersession. */

@@ -1,13 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import { generateMemoryFactUuid } from '@tzurot/common-types/utils/deterministicUuid';
-import {
-  buildFactUpsertSql,
-  commitExtractionGroup,
-  ConcurrentExtractionConflictError,
-  type NewFact,
-  type PreparedFact,
-} from './factGroupCommit.js';
+import { commitExtractionGroup, ConcurrentExtractionConflictError } from './factGroupCommit.js';
+import type { NewFact, PreparedFact } from './factSupersessionWrite.js';
 
 const PERSONALITY_ID = '00000000-0000-4000-8000-000000000001';
 const PERSONA_ID = '00000000-0000-4000-8000-000000000002';
@@ -35,6 +30,7 @@ function makePrepared(overrides: Partial<PreparedFact> = {}): PreparedFact {
   return {
     fact: makeFact(),
     supersededIds: [],
+    protectedConflictIds: [],
     embedding: [0.1, 0.2, 0.3],
     ...overrides,
   };
@@ -42,10 +38,20 @@ function makePrepared(overrides: Partial<PreparedFact> = {}): PreparedFact {
 
 function makeMockPrisma() {
   const tx = {
-    $queryRaw: vi.fn(),
+    // Claim queries are queued per test; the chain walk falls through to [].
+    $queryRaw: vi.fn().mockResolvedValue([]),
     $executeRaw: vi.fn().mockResolvedValue(1),
     memoryFact: {
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn().mockResolvedValue({ forgotten: false, sourceMemoryIds: [EP1] }),
+      findMany: vi.fn().mockResolvedValue([
+        {
+          id: OLD_FACT_ID,
+          validFrom: new Date('2026-06-19T10:00:00Z'),
+          isLocked: false,
+          tier: 'observed',
+        },
+      ]),
     },
   };
   const prisma = {
@@ -53,31 +59,6 @@ function makeMockPrisma() {
   } as unknown as PrismaClient;
   return { prisma, tx };
 }
-
-describe('buildFactUpsertSql', () => {
-  it('builds a parameterized upsert preserving locked, forgotten, and corrected rows', () => {
-    const sql = buildFactUpsertSql(OLD_FACT_ID, makeFact(), [0.25, 0.5], NOW);
-    expect(sql.sql).toContain('INSERT INTO memory_facts');
-    expect(sql.sql).toContain('ON CONFLICT (id) DO UPDATE SET');
-    expect(sql.sql).toContain("'[0.25,0.5]'::vector");
-    expect(sql.sql).toContain('AND memory_facts.forgotten = false');
-    expect(sql.sql).toContain('AND memory_facts.is_locked = false');
-    expect(sql.sql).toContain("AND memory_facts.tier != 'corrected'");
-    expect(sql.values).toContain(OLD_FACT_ID);
-    expect(sql.values).toContain('The user plays cello');
-  });
-
-  it('merges source_memory_ids on active conflict when mergeActiveSources is true', () => {
-    const sql = buildFactUpsertSql(OLD_FACT_ID, makeFact(), [0.25, 0.5], NOW, {
-      mergeActiveSources: true,
-    });
-    expect(sql.sql).toContain('memory_facts.source_memory_ids || EXCLUDED.source_memory_ids');
-    expect(sql.sql).toContain('entity_tags = EXCLUDED.entity_tags');
-    expect(sql.sql).toContain('memory_facts.forgotten = false');
-    expect(sql.sql).toContain('memory_facts.is_locked = false');
-    expect(sql.sql).toContain("memory_facts.tier != 'corrected'");
-  });
-});
 
 describe('commitExtractionGroup', () => {
   beforeEach(() => {
@@ -120,6 +101,7 @@ describe('commitExtractionGroup', () => {
         isLocked: false,
         forgotten: false,
         tier: { not: 'corrected' },
+        validFrom: { lte: new Date('2026-12-19T10:00:00Z') },
       },
       data: expect.objectContaining({ supersededAt: NOW }),
     });

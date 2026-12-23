@@ -1128,7 +1128,8 @@ model MemoryFact {
 
   // Supersession chain (forward-only log; never un-supersede)
   validFrom      DateTime  @default(now()) @map("valid_from")
-  /// Null while the fact is current; populated when a newer fact supersedes it
+  /// Null while the fact is current; populated when a newer fact supersedes it,
+  /// or at insert, when it is older than the fact it conflicts with,
   /// or /memory forget terminates it (state machine — never reverts).
   supersededAt   DateTime? @map("superseded_at")
   /// The superseding fact's id; null for current facts, terminal

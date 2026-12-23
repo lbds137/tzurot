@@ -11,32 +11,9 @@
 import { Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { generateMemoryFactUuid } from '@tzurot/common-types/utils/deterministicUuid';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { writePreparedFact, type PreparedFact } from './factSupersessionWrite.js';
 
 const logger = createLogger('factGroupCommit');
-
-/** Input for a new fact write. */
-export interface NewFact {
-  personalityId: string;
-  personaId: string | null;
-  statement: string;
-  entityTags: string[];
-  salience: number;
-  isFiction: boolean;
-  sourceMemoryIds: string[];
-  extractionJobId: string;
-  /** When the fact's EVIDENCE is from (newest source episode's createdAt), not
-   * when the extractor ran. A bulk backfill of months-old episodes must not
-   * mint facts that look fresh to the recency tiebreak — 57% of the store once
-   * carried write-time stamps months newer than their sources. */
-  validFrom: Date;
-}
-
-/** One extracted fact with its precomputed embedding and supersession targets. */
-export interface PreparedFact {
-  fact: NewFact;
-  supersededIds: string[];
-  embedding: number[];
-}
 
 /** Input to {@link commitExtractionGroup}. */
 export interface CommitExtractionGroupInput {
@@ -75,92 +52,6 @@ export class ConcurrentExtractionConflictError extends Error {
     );
     this.name = 'ConcurrentExtractionConflictError';
   }
-}
-
-/**
- * Shared raw SQL for upserting one `memory_facts` row with revival semantics.
- * Used by {@link commitExtractionGroup} (production extraction) and
- * {@link FactStore.writeFactWithSupersessions} (single-fact / test-seeding
- * helper) so there is a single source of truth.
- *
- * When `options.mergeActiveSources` is true (used by `forceReextract`), a
- * conflict against an already-active, non-locked, non-forgotten, non-corrected
- * row merges `EXCLUDED.source_memory_ids` into `memory_facts.source_memory_ids`
- * so re-asserting a multi-group fact preserves provenance after the strip pass.
- */
-export function buildFactUpsertSql(
-  id: string,
-  fact: NewFact,
-  embedding: number[],
-  now: Date,
-  options?: { mergeActiveSources?: boolean }
-): Prisma.Sql {
-  const embeddingVector = `[${embedding.join(',')}]`;
-  const conflictClause =
-    options?.mergeActiveSources === true
-      ? Prisma.sql`
-        ON CONFLICT (id) DO UPDATE SET
-          superseded_at = CASE
-            WHEN memory_facts.superseded_at IS NOT NULL OR memory_facts.visibility = 'deleted'
-            THEN NULL ELSE memory_facts.superseded_at END,
-          superseded_by_id = CASE
-            WHEN memory_facts.superseded_at IS NOT NULL OR memory_facts.visibility = 'deleted'
-            THEN NULL ELSE memory_facts.superseded_by_id END,
-          visibility = CASE
-            WHEN memory_facts.superseded_at IS NOT NULL OR memory_facts.visibility = 'deleted'
-            THEN 'normal' ELSE memory_facts.visibility END,
-          entity_tags = EXCLUDED.entity_tags,
-          salience = EXCLUDED.salience,
-          valid_from = CASE
-            WHEN memory_facts.superseded_at IS NOT NULL OR memory_facts.visibility = 'deleted'
-            THEN EXCLUDED.valid_from ELSE memory_facts.valid_from END,
-          source_memory_ids = CASE
-            WHEN memory_facts.superseded_at IS NOT NULL OR memory_facts.visibility = 'deleted'
-            THEN EXCLUDED.source_memory_ids
-            ELSE ARRAY(
-              SELECT DISTINCT elem
-              FROM unnest(memory_facts.source_memory_ids || EXCLUDED.source_memory_ids) AS elem
-            ) END,
-          extraction_job_id = EXCLUDED.extraction_job_id,
-          updated_at = EXCLUDED.updated_at
-        WHERE memory_facts.forgotten = false
-          AND memory_facts.is_locked = false
-          AND memory_facts.tier != 'corrected'
-      `
-      : Prisma.sql`
-        ON CONFLICT (id) DO UPDATE SET
-          superseded_at = NULL,
-          superseded_by_id = NULL,
-          visibility = 'normal',
-          salience = EXCLUDED.salience,
-          valid_from = EXCLUDED.valid_from,
-          source_memory_ids = EXCLUDED.source_memory_ids,
-          extraction_job_id = EXCLUDED.extraction_job_id,
-          updated_at = EXCLUDED.updated_at
-        WHERE (memory_facts.superseded_at IS NOT NULL OR memory_facts.visibility = 'deleted')
-          AND memory_facts.forgotten = false
-          AND memory_facts.is_locked = false
-          AND memory_facts.tier != 'corrected'
-      `;
-
-  return Prisma.join(
-    [
-      Prisma.sql`
-        INSERT INTO memory_facts
-          (id, personality_id, persona_id, pool, is_fiction, statement, embedding,
-           entity_tags, salience, tier, valid_from, source_memory_ids, extraction_job_id,
-           created_at, updated_at)
-        VALUES
-          (${id}::uuid, ${fact.personalityId}::uuid, ${fact.personaId}::uuid, 'private',
-           ${fact.isFiction}, ${fact.statement}, `,
-      Prisma.raw(`'${embeddingVector}'::vector`),
-      Prisma.sql`,
-           ${fact.entityTags}::text[], ${fact.salience}, 'observed', ${fact.validFrom}, ${fact.sourceMemoryIds}::text[],
-           ${fact.extractionJobId}, ${now}, ${now})`,
-      conflictClause,
-    ],
-    ''
-  );
 }
 
 interface ReplacePriorObservedParams {
@@ -322,26 +213,11 @@ export async function commitExtractionGroup(
       }
 
       let writtenCount = 0;
-      for (const { id, fact, supersededIds, embedding } of preparedWithIds) {
-        const affected = await tx.$executeRaw(
-          buildFactUpsertSql(id, fact, embedding, now, { mergeActiveSources: forceReextract })
-        );
-        writtenCount += affected;
-        const targetIds = supersededIds.filter(sid => sid !== id);
-        if (targetIds.length > 0) {
-          await tx.memoryFact.updateMany({
-            // DB-level protection guard: extraction must NEVER self-supersede
-            // or auto-supersede a user-locked fact or a user-authored correction.
-            where: {
-              id: { in: targetIds, not: id },
-              supersededAt: null,
-              isLocked: false,
-              forgotten: false,
-              tier: { not: 'corrected' },
-            },
-            data: { supersededAt: now, supersededById: id },
-          });
-        }
+      for (const { id, ...prepared } of preparedWithIds) {
+        const { written } = await writePreparedFact(tx, prepared, id, now, {
+          mergeActiveSources: forceReextract,
+        });
+        writtenCount += written;
       }
 
       return { claimedCount: claimed.length, writtenCount };
