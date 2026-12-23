@@ -48,21 +48,20 @@ export interface RowModeFields extends IncognitoFields {
 
 /**
  * What a persisted turn row carries. `turnMode` is the context's mode, omitted
- * when undefined; it is never defaulted. The old marks come from the result
- * when it has an opinion (`incognitoModeActive` is a boolean). When it has
- * none and the context's mode leaves no trace, the marks are `incognito: true`,
- * kind `session` when the mode knows the user and `summon` otherwise.
+ * when undefined; it is never defaulted. A result saying the turn ran incognito
+ * marks the row with its own kind, whatever the mode says. Otherwise a mode
+ * that leaves no trace marks the row `incognito: true`, even over a result
+ * saying `false`: kind `session` when the mode knows the user, `summon` when
+ * not. Otherwise the marks are the result's, or none when it has no opinion.
  */
 export function rowModeFields(
   turnMode: TurnMode | undefined,
   metadata: { incognitoModeActive?: boolean; incognitoKind?: IncognitoKind } | undefined
 ): RowModeFields {
   const marks: IncognitoFields =
-    typeof metadata?.incognitoModeActive === 'boolean'
-      ? incognitoFields(metadata)
-      : turnMode !== undefined && !turnMode.leavesTrace
-        ? { incognito: true, incognitoKind: turnMode.knowsYou ? 'session' : 'summon' }
-        : {};
+    turnMode !== undefined && !turnMode.leavesTrace && metadata?.incognitoModeActive !== true
+      ? { incognito: true, incognitoKind: turnMode.knowsYou ? 'session' : 'summon' }
+      : incognitoFields(metadata);
   return {
     ...marks,
     ...(turnMode !== undefined && { turnMode }),

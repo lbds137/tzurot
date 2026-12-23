@@ -14,6 +14,7 @@ import { PrismaPGlite } from 'pglite-prisma-adapter';
 import { PrismaClient } from '@tzurot/common-types/services/prisma';
 import { selectDigestCandidatePairs } from '@tzurot/common-types/services/recentDaysDigestSelection';
 import { ConversationHistoryService } from '@tzurot/conversation-history';
+import { resolveStoredTurnMode } from '@tzurot/common-types/utils/storedTurnMode';
 import type { PGlite } from '@electric-sql/pglite';
 import { handlePersistUserMessage } from './conversationUserMessage.js';
 import { handlePersistAssistantMessage } from './conversationAssistantMessage.js';
@@ -154,5 +155,54 @@ describe('POST /internal/conversation/assistant-message (PGLite incognito trigge
       now: NOW,
     });
     expect(digestCandidates).toEqual([]);
+  });
+
+  it.each([
+    { name: 'all on', usesPast: true },
+    { name: 'without past only', usesPast: false },
+  ])('turns a trigger row stored $name into no trace, keeping usesPast', async ({ usesPast }) => {
+    const u1 = await request(app)
+      .post('/internal/conversation/user-message')
+      .send({
+        channelId: CHANNEL_ID,
+        guildId: GUILD_ID,
+        personalityId: PERSONALITY_ID,
+        personaId: PERSONA_ID,
+        content: 'Recorded before the session began',
+        discordMessageId: '100000000000000011',
+        messageTime: new Date(NOW.getTime() - 10_000).toISOString(),
+      });
+    expect(u1.status).toBe(200);
+    const stored = JSON.stringify({
+      turnMode: { usesPast, leavesTrace: true, knowsYou: true },
+      incognito: false,
+    });
+    await prisma.$executeRaw`UPDATE conversation_history SET message_metadata = ${stored}::jsonb`;
+
+    const a1 = await request(app)
+      .post('/internal/conversation/assistant-message')
+      .send({
+        channelId: CHANNEL_ID,
+        guildId: GUILD_ID,
+        personalityId: PERSONALITY_ID,
+        personaId: PERSONA_ID,
+        content: 'Off the record.',
+        chunkMessageIds: ['100000000000000013'],
+        userMessageTime: new Date(NOW.getTime() - 5_000).toISOString(),
+        incognito: true,
+        incognitoKind: 'session',
+        triggerMessageIds: ['100000000000000011'],
+      });
+    expect(a1.status).toBe(200);
+
+    const row = await prisma.conversationHistory.findFirstOrThrow({
+      where: { role: 'user' },
+      select: { messageMetadata: true },
+    });
+    expect(resolveStoredTurnMode(row.messageMetadata)).toEqual({
+      usesPast,
+      leavesTrace: false,
+      knowsYou: true,
+    });
   });
 });

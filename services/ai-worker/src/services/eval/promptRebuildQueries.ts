@@ -11,7 +11,7 @@ import { Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma'
 import { getSystemSetting } from '@tzurot/common-types/services/SystemSettingsService';
 import type { SystemSettings } from '@tzurot/common-types/schemas/api/systemSettings';
 import { leavesTraceSql } from '@tzurot/common-types/services/storedTurnModeSql';
-import { resolveStoredTurnMode } from '@tzurot/common-types/utils/storedTurnMode';
+import { leavesNoTrace } from '@tzurot/common-types/utils/storedTurnMode';
 import { LocalEmbeddingService } from '@tzurot/embeddings';
 import { PersonalityService } from '@tzurot/identity';
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
@@ -120,7 +120,7 @@ export function hasNonOwnerUserRow(
  * trace. Unmarked rows (null mode) do not count.
  */
 export function hasNoTraceRow(rows: readonly Pick<HistoryDbRow, 'message_metadata'>[]): boolean {
-  return rows.some(row => resolveStoredTurnMode(row.message_metadata)?.leavesTrace === false);
+  return rows.some(row => leavesNoTrace(row.message_metadata));
 }
 
 export function toStructuredHistoryEntry(row: HistoryDbRow): StructuredHistoryEntry {

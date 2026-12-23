@@ -84,6 +84,17 @@ describe('stored turn mode parity', () => {
     expect(storedByName.size).toBe(STORED_TURN_MODE_FIXTURES.length);
   });
 
+  it('keeps the exclusion when a caller spreads it beside an OR of its own', async () => {
+    const rows = await prisma.conversationHistory.findMany({
+      where: { ...LEAVES_TRACE_WHERE, OR: [{ role: 'user' }, { role: 'assistant' }] },
+      select: { content: true },
+      take: STORED_TURN_MODE_FIXTURES.length,
+    });
+
+    expect(rows.map(r => r.content).sort()).toEqual([...keptByWhere].sort());
+    expect(keptByWhere.size).toBeLessThan(STORED_TURN_MODE_FIXTURES.length);
+  });
+
   it.each(STORED_TURN_MODE_FIXTURES)('$name', ({ name, included }) => {
     const resolved = resolveStoredTurnMode(storedByName.get(name));
 

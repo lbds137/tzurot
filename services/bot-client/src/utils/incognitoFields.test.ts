@@ -35,19 +35,20 @@ describe('rowModeFields', () => {
     expect(rowModeFields(FRESH_MODE, undefined)).toEqual({ turnMode: FRESH_MODE });
   });
 
-  it('takes the old marks from the result when it has an opinion', () => {
+  it('lets a no-trace mode outrank a not-incognito result, and keeps a true result’s kind', () => {
     expect(
       rowModeFields(SESSION_MODE, { incognitoModeActive: false, incognitoKind: 'summon' })
-    ).toEqual({ incognito: false, turnMode: SESSION_MODE });
+    ).toEqual({ incognito: true, incognitoKind: 'session', turnMode: SESSION_MODE });
     expect(
       rowModeFields(NORMAL_MODE, { incognitoModeActive: true, incognitoKind: 'summon' })
     ).toEqual({ incognito: true, incognitoKind: 'summon', turnMode: NORMAL_MODE });
   });
 
-  it('still resolves to no trace when the result says not incognito', () => {
+  it('marks the row no trace when the result says not incognito', () => {
     const row = rowModeFields(SESSION_MODE, { incognitoModeActive: false });
 
-    expect(row.incognito).toBe(false);
+    expect(row.incognito).toBe(true);
+    expect(row.incognitoKind).toBe('session');
     expect(resolveStoredTurnMode(row)?.leavesTrace).toBe(false);
   });
 

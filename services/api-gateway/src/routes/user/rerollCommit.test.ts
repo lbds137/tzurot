@@ -70,8 +70,6 @@ describe('commitReroll', () => {
       newPendingIds: [],
     },
     newId: 'new-row',
-    incognito: false,
-    incognitoKind: undefined,
     memoryIds: ['old-mem'],
     pendingIds: ['old-pend'],
     attemptMemoryIds: ['new-mem'],
@@ -124,6 +122,23 @@ describe('commitReroll', () => {
     });
     expect(result).toBe(1);
     expect(mocks.sweep).not.toHaveBeenCalled();
+  });
+
+  it('decides the mode from the row read under the lock, not the one the route read', async () => {
+    const allOn = { usesPast: true, leavesTrace: true, knowsYou: true };
+    findUnique.mockResolvedValue({
+      messageMetadata: { turnMode: allOn, incognito: true, incognitoKind: 'session' },
+    });
+    // The row the route read before a retroactive patch tightened it.
+    const staleRow = { ...row, messageMetadata: { turnMode: allOn } };
+
+    await commitReroll({ ...args, row: staleRow, body: { ...args.body, turnMode: allOn } });
+
+    expect(historyCreate.mock.calls[0][0].data.messageMetadata).toEqual({
+      incognito: true,
+      incognitoKind: 'session',
+      turnMode: { usesPast: true, leavesTrace: false, knowsYou: true },
+    });
   });
 
   describe('sweepAfterCommit', () => {

@@ -330,6 +330,7 @@ export class PersonalityChatManager {
       userMessageContent: messageContent,
       isAutoResponse,
       ...(context.turnMode !== undefined && { turnMode: context.turnMode }),
+      // Filtered from the hold's skipped list, so it inherits the hold registry's cap.
       ...(sameAuthorSkippedIds.length > 0 && { skippedTriggerMessageIds: sameAuthorSkippedIds }),
     };
 

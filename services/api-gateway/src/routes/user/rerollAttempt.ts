@@ -18,8 +18,13 @@ import {
   ABORTED_REROLL_ATTEMPTS_KEPT,
   incognitoKindSchema,
   type IncognitoKind,
+  type TurnMode,
 } from '@tzurot/common-types/types/schemas/message';
-import { resolveStoredTurnMode } from '@tzurot/common-types/utils/storedTurnMode';
+import {
+  leavesNoTrace,
+  resolveStoredTurnMode,
+  stricterTurnMode,
+} from '@tzurot/common-types/utils/storedTurnMode';
 import { generateRerolledConversationHistoryUuid } from '@tzurot/common-types/utils/deterministicUuid';
 import { mergeMessageMetadata, propagateDeletionToFacts } from '@tzurot/conversation-history';
 import type { RouteDeps } from '../routeDeps.js';
@@ -42,8 +47,7 @@ export function metadataRecord(value: unknown): Record<string, unknown> {
 
 /** Whether the stored turn mode (see `resolveStoredTurnMode`) leaves no trace. */
 export function storedIncognito(row: { messageMetadata: unknown }): boolean {
-  const mode = resolveStoredTurnMode(row.messageMetadata);
-  return mode !== null && !mode.leavesTrace;
+  return leavesNoTrace(row.messageMetadata);
 }
 
 /**
@@ -64,16 +68,61 @@ export function storedIncognitoKind(row: { messageMetadata: unknown }): Incognit
   return mode.knowsYou ? 'session' : 'summon';
 }
 
+/** The mode fields the new row records. */
+export interface CommittedMode {
+  incognito: boolean;
+  incognitoKind: IncognitoKind | undefined;
+  turnMode: TurnMode | undefined;
+}
+
+/**
+ * The new row's mode: the stricter of every opinion present (the old row's
+ * resolved mode, the body's `turnMode`, and what the body's `incognito` and kind
+ * imply). `oldMetadata` must be the row as read under the lock. `turnMode` is
+ * returned only when the row or the body carried one: the old marks alone cannot
+ * say whether the past was used. The kind is returned only for an incognito
+ * reply whose row or body gave a kind or a `turnMode`.
+ */
+export function committedMode(
+  oldMetadata: unknown,
+  body: { incognito?: boolean; incognitoKind?: IncognitoKind; turnMode?: TurnMode }
+): CommittedMode {
+  const old = metadataRecord(oldMetadata);
+  const opinions = [
+    resolveStoredTurnMode(oldMetadata),
+    body.turnMode ?? null,
+    body.incognito === undefined
+      ? null
+      : resolveStoredTurnMode({
+          incognito: body.incognito,
+          incognitoKind: body.incognitoKind,
+        }),
+  ].filter(opinion => opinion !== null);
+  const mode = opinions.length === 0 ? null : opinions.reduce(stricterTurnMode);
+  const carriedTurnMode = old.turnMode !== undefined || body.turnMode !== undefined;
+  const gaveKind =
+    carriedTurnMode ||
+    body.incognitoKind !== undefined ||
+    incognitoKindSchema.safeParse(old.incognitoKind).success;
+  const incognito = mode !== null && !mode.leavesTrace;
+  return {
+    incognito,
+    incognitoKind: incognito && gaveKind ? (mode.knowsYou ? 'session' : 'summon') : undefined,
+    turnMode: carriedTurnMode ? (mode ?? undefined) : undefined,
+  };
+}
+
 /**
  * The new row's metadata: the old row's keys (minus its abort tombstones, which
  * name attempts against THAT row) with an explicit `incognito` boolean, so a
  * non-incognito reply never reads back as a legacy row. The kind is written only
- * for an incognito reply.
+ * for an incognito reply. An omitted `turnMode` leaves the old row's key as is.
  */
 export function committedRowMetadata(
   oldMetadata: unknown,
   incognito: boolean,
-  kind: IncognitoKind | undefined
+  kind: IncognitoKind | undefined,
+  turnMode?: TurnMode
 ): Prisma.InputJsonObject {
   const {
     [TOMBSTONE_KEY]: _tombstones,
@@ -84,6 +133,7 @@ export function committedRowMetadata(
     ...kept,
     incognito,
     ...(incognito && kind !== undefined ? { incognitoKind: kind } : {}),
+    ...(turnMode !== undefined ? { turnMode } : {}),
   };
 }
 

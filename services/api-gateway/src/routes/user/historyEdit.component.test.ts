@@ -246,6 +246,27 @@ describe('edit assistant reply (component, PGLite)', () => {
     expect(rows[0].editedAt).not.toBeNull();
   });
 
+  it('leaves the privacy mode and marks of the edited row unchanged', async () => {
+    const stored = {
+      turnMode: { usesPast: false, leavesTrace: false, knowsYou: true },
+      incognito: true,
+      incognitoKind: 'session',
+    };
+    await prisma.$executeRaw`UPDATE conversation_history SET message_metadata = ${JSON.stringify(stored)}::jsonb WHERE id = ${REPLY_A_ROW}::uuid`;
+
+    await patch(OWNER_DISCORD, REPLY_A_DISCORD_ID, {
+      rowId: REPLY_A_ROW,
+      content: 'NEW-A',
+      discordMessageIds: [REPLY_A_DISCORD_ID],
+    });
+
+    const row = await prisma.conversationHistory.findUniqueOrThrow({
+      where: { id: REPLY_A_ROW },
+      select: { content: true, messageMetadata: true },
+    });
+    expect(row).toEqual({ content: 'NEW-A', messageMetadata: stored });
+  });
+
   it('rewrites only the edited personality memory when two share a trigger', async () => {
     await patch(OWNER_DISCORD, REPLY_A_DISCORD_ID, {
       rowId: REPLY_A_ROW,

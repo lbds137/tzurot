@@ -49,6 +49,7 @@ export function buildCommitBody(
     thinkingContent: boundedTrace(result.metadata?.thinkingContent),
     incognito,
     ...(incognitoKind !== undefined ? { incognitoKind } : {}),
+    ...(ctx.turnMode !== undefined ? { turnMode: ctx.turnMode } : {}),
     ...reportedMemory(result),
   };
 }

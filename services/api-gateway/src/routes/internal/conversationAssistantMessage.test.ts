@@ -6,6 +6,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import { MessageRole } from '@tzurot/common-types/constants/message';
+import { SYNC_LIMITS } from '@tzurot/common-types/constants/timing';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { generateConversationHistoryUuid } from '@tzurot/common-types/utils/deterministicUuid';
 import { type ConversationHistoryClient } from '@tzurot/conversation-history';
@@ -169,6 +170,7 @@ describe('POST /api/internal/conversation/assistant-message', () => {
         discordMessageId: { hasSome: ['333333333333333333'] },
       },
       select: { id: true },
+      take: SYNC_LIMITS.MAX_MESSAGE_BATCH,
     });
     expect(mockPrisma.$executeRaw).toHaveBeenCalledTimes(1);
     const rawArgs = mockPrisma.$executeRaw.mock.calls[0];
