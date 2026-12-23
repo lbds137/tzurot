@@ -14,19 +14,19 @@ _Recently resolved items move to the GitHub release notes at ship time — this 
 
 ---
 
-### 🚢 Next Release — 3.1.0 (theme: one switch per character, one older-replies setting)
+### 🚢 Next Release — 3.2.0 (theme: shapes.inc import and export removed)
 
-_3.0.0 shipped 2026-12-22 18:27 UTC (PR 3023, `72decbe0e`; one additive migration, applied before the merge). 3.0.0 is the first stable release: new features bump the middle number, fixes the last, and the first changes only when something people use breaks, with Lila's yes._
+_3.1.0 merged to `main` 2026-12-23 14:07 UTC (PR 3046, `b0baac54f`; no migration). New features bump the middle number, fixes the last, and the first changes only when something people use breaks, with Lila's yes._
 
-- **In (18 PRs, #3026 to #3043; `pnpm ops release:range`)**: `TASK-1849`, one older-replies setting (PR 3026) · `TASK-1763` slice 4, the per-character memory switches page and the bot-wide recap switch, off by default (PRs 3027, 3029, 3030, 3041) · privacy mode: decided when the message arrives, stored on every row, kept by rerolls, strictest one for shared replies (`TASK-1835` slices A to B2b, PRs 3035, 3038, 3040, 3042), and one rule for every store (`TASK-1836` first part, PR 3043) · `TASK-1800` slice A, a reply deleted in Discord is forgotten (PR 3028) · `TASK-1158` first slice, member joins (PR 3037) · reroll billing, ElevenLabs duplicates, failure ids (PRs 3031, 3032, 3036) · `TASK-1467`, the card store moved to `backlog/` (PRs 3033, 3034; it puts the release diff over GitHub's 300-file limit) · smaller rules at session start (PR 3039).
-- **Waiting on**: nothing. Lila approved preparing the cut on 2026-12-23; `develop` is frozen until it ships. The merge into `main` needs her separate yes.
-- **Moved to the next train**: `TASK-1861` (reroll order for pending memories) · `TASK-1863` · `TASK-1760` release 2.
-- **Explicitly NOT in**: `TASK-1356` (BYOK rotation redesign: design first, security-critical) · `TASK-1347`/`1174` (design- or ops-sized) · recap on for everyone, which waits for the voice test (`TASK-1848`; Lila, 2026-12-22).
+- **In already**: nothing yet.
+- **Waiting on**: `TASK-1870`, remove shapes.inc import and export (Lila asked 2026-12-23). Code is on the local branch `refactor/remove-shapes-command`; the docs, policy and terms unit is next. Everything already imported stays.
+- **Rides if ready**: `TASK-1835` slice C and the `/inspect` mode view (PR 3044) · `TASK-1869` (PR 3047) · `TASK-1861` (reroll order for pending memories) · `TASK-1863` · `TASK-1903` (`domutils`, website build only).
+- **Explicitly NOT in**: dropping the shapes.inc tables (a later release, needs Lila's direct yes) · `TASK-1356` (BYOK rotation redesign: design first, security-critical) · `TASK-1347`/`1174` (design- or ops-sized) · recap on for everyone, which waits for the voice test (`TASK-1848`; Lila, 2026-12-22) · `TASK-1760` release 2, until its thresholds are read.
 - **Own `main`-cut PR, not this train**: `TASK-1862` (review-workflow port; its hand merge needs Lila's yes).
-- **Owner decisions**: `TASK-1782`, `TASK-1788`.
-- **Deploy notes**: The admin `sameChannelRenderMode` is `summarized` in dev and prod (re-read 2026-12-23), as the release needs: 18 characters and 2 per-user overrides that drop their own cross-channel replies today start following it (`TASK-1849`). After the deploy, read one of those characters' cross-channel block in a prod trace, and check in the same trace whether one stored summary shows up in several prompt blocks (PR 3026 review, last low). While services swap, an old bot-client may fail to parse one memory-promotion report from the new gateway; it only affects the owner-channel message and the next six-hourly run repeats it. No migration in this release. A job queued by an old gateway during the swap carries no privacy mode, so that one reply gets no recap and no cross-channel history (PR 3043, intended). When `main` holds commits `develop` lacks (a `main`-cut workflow change), GitHub may refuse the release merge ("can't be rebased"). For 3.0.0 it still refused after `develop` was rebased onto `main` (cause not established); `git push origin develop:main` as a fast-forward worked and marked the PR merged. The prod migration, the merge or push to `main`, and any force-push each need their own yes.
-- **Cut when**: now; both backstops fired (17 runtime PRs, over 2,400 files). The merge needs Lila's explicit yes.
-- **After (`vNext+1` sketch)**: `TASK-1870`, remove shapes.inc import and export (Lila asked 2026-12-23; built alongside the open highs, ships after 3.1.0) · privacy-mode updates · 12-06 triage queue (`TASK-1694..1696`, `1698..1700`, owner tasks `1704`/`1705`) · `TASK-1644` Fable waves PR-7..10 (`2026-12-20 → 2027-01-03`) · `TASK-880` watch on the next z.ai timeout.
+- **Owner decisions**: the version number, because removing a command people could use may count as a break (3.2.0 or 4.0.0) · `TASK-1782`, `TASK-1788`.
+- **Deploy notes**: before the cut, count memories by `source_system`, `import_jobs`, `user_credentials` and `shapes_persona_mappings` in prod, check for shapes jobs in flight, and count again after the deploy. The merge or push to `main`, any prod migration and any force-push each need their own yes. The 3.1.0 release PR rebase-merged normally; the fast-forward fallback was not needed.
+- **Cut when**: `TASK-1870` is merged and its counts are read, or a backstop fires (`pnpm ops release:range`; 0 PRs at the 3.1.0 cut).
+- **After (`vNext+1` sketch)**: shapes.inc table drops · 12-06 triage queue (`TASK-1694..1696`, `1698..1700`, owner tasks `1704`/`1705`) · `TASK-1644` Fable waves PR-7..10 (`2026-12-20 → 2027-01-03`) · `TASK-880` watch on the next z.ai timeout.
 
 ### 🎯 Current Focus (max 3)
 
