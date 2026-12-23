@@ -23,7 +23,8 @@ _3.1.0 merged to `main` 2026-12-23 14:07 UTC (PR 3046, `b0baac54f`; no migration
 - **Rides if ready**: `TASK-1835` slice C and the `/inspect` mode view (PR 3044) · `TASK-1869` (PR 3047) · `TASK-1861` (reroll order for pending memories) · `TASK-1863` · `TASK-1903` (`domutils`, website build only).
 - **Explicitly NOT in**: dropping the shapes.inc tables (a later release, needs Lila's direct yes) · `TASK-1356` (BYOK rotation redesign: design first, security-critical) · `TASK-1347`/`1174` (design- or ops-sized) · recap on for everyone, which waits for the voice test (`TASK-1848`; Lila, 2026-12-22) · `TASK-1760` release 2, until its thresholds are read.
 - **Own `main`-cut PR, not this train**: `TASK-1862` (review-workflow port; its hand merge needs Lila's yes).
-- **Owner decisions**: the version number, because removing a command people could use may count as a break (3.2.0 or 4.0.0) · `TASK-1782`, `TASK-1788`.
+- **Version**: 3.2.0, not 4.0.0 (Lila, 2026-12-23: nobody uses the shapes.inc commands).
+- **Owner decisions**: `TASK-1782`, `TASK-1788`.
 - **Deploy notes**: before the cut, count memories by `source_system`, `import_jobs`, `user_credentials` and `shapes_persona_mappings` in prod, check for shapes jobs in flight, and count again after the deploy. The merge or push to `main`, any prod migration and any force-push each need their own yes. The 3.1.0 release PR rebase-merged normally; the fast-forward fallback was not needed.
 - **Cut when**: `TASK-1870` is merged and its counts are read, or a backstop fires (`pnpm ops release:range`; 0 PRs at the 3.1.0 cut).
 - **After (`vNext+1` sketch)**: shapes.inc table drops · 12-06 triage queue (`TASK-1694..1696`, `1698..1700`, owner tasks `1704`/`1705`) · `TASK-1644` Fable waves PR-7..10 (`2026-12-20 → 2027-01-03`) · `TASK-880` watch on the next z.ai timeout.
