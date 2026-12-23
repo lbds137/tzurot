@@ -250,14 +250,24 @@ export async function abortRerollAttempt(args: AbortArgs): Promise<AbortOutcome>
       owned.pendingIds.forEach(id => keepPending.add(id));
     }
     const recorded = await readAttemptMemory(tx, { jobId: args.jobId, rowId, attemptId });
-    // A matching job result names every memory the attempt wrote, whatever
-    // persona (a coalesced reply writes other users' memories), so only the
-    // personality and the lock bound the delete. Without one, the caller's ids
-    // are limited to the requesting user's personas.
+    // A matching job result names every memory the attempt wrote (or a retry of
+    // a listed pending row would write), whatever persona (a coalesced reply
+    // writes other users' memories), so only the personality and the lock bound
+    // the delete. Without one, the caller's ids are limited to the requesting
+    // user's personas.
     const memoryIds = (recorded?.memoryIds ?? args.newMemoryIds).filter(id => !keep.has(id));
     const pendingIds = (recorded?.pendingIds ?? args.newPendingIds).filter(
       id => !keepPending.has(id)
     );
+    // Must precede the memory update: the retry inserts only while its pending
+    // row exists.
+    await tx.pendingMemory.deleteMany({
+      where: {
+        id: { in: pendingIds },
+        ...(recorded === null ? { personaId: row.personaId } : {}),
+        personalityId: row.personalityId,
+      },
+    });
     const removed = await tx.memory.updateMany({
       where: {
         id: { in: memoryIds },
@@ -266,13 +276,6 @@ export async function abortRerollAttempt(args: AbortArgs): Promise<AbortOutcome>
         isLocked: false,
       },
       data: { visibility: 'deleted' },
-    });
-    await tx.pendingMemory.deleteMany({
-      where: {
-        id: { in: pendingIds },
-        ...(recorded === null ? { personaId: row.personaId } : {}),
-        personalityId: row.personalityId,
-      },
     });
     return {
       committed: false,

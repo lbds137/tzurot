@@ -52,6 +52,16 @@ describe('historyEditMemoryPrimary', () => {
     expect(pendingFindMany).toHaveBeenCalledWith(expect.objectContaining({ take: 10 }));
   });
 
+  it('reads pending rows before memories, so a retry finishing between the reads is seen', async () => {
+    memoryFindMany.mockResolvedValue([]);
+
+    await findPrimaryRows(prisma, ROW, ['t1'], {});
+
+    expect(pendingFindMany.mock.invocationCallOrder[0]).toBeLessThan(
+      memoryFindMany.mock.invocationCallOrder[0]
+    );
+  });
+
   it('treats a lone row as the reply own whatever its text', async () => {
     memoryFindMany.mockResolvedValue([memory('m1', 'DRIFTED', STALE)]);
 

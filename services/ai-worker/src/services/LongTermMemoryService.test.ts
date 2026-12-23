@@ -12,6 +12,18 @@ import type { PgvectorMemoryAdapter } from './PgvectorMemoryAdapter.js';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import type { ConversationContext } from './ConversationalRAGTypes.js';
+import { deterministicMemoryUuid } from '@tzurot/common-types/constants/memory';
+import { splitTextByTokens } from '@tzurot/common-types/utils/textChunker';
+import { plannedMemoryIds } from './memoryRowIds.js';
+
+// A pass-through spy, so one test can make the derivation fail.
+vi.mock('./memoryRowIds.js', async () => {
+  const actual = await vi.importActual<typeof import('./memoryRowIds.js')>('./memoryRowIds.js');
+  return {
+    memoryRowId: actual.memoryRowId,
+    plannedMemoryIds: vi.fn(actual.plannedMemoryIds),
+  };
+});
 
 // Mock Prisma client (injected via constructor)
 const mockPendingMemoryCreate = vi.fn();
@@ -302,11 +314,54 @@ describe('LongTermMemoryService', () => {
         expect(mockPendingMemoryDelete).toHaveBeenCalledWith({ where: { id: 'pending-1' } });
       });
 
-      it('returns the surviving pending id when the vector store fails', async () => {
+      it('returns the surviving pending id and the planned memory id when the vector store fails', async () => {
         mockMemoryManager.addMemory = vi.fn().mockRejectedValue(new Error('down'));
 
         await expect(service.storeInteraction(opts)).resolves.toEqual({
+          memoryIds: [
+            deterministicMemoryUuid(
+              'persona-1',
+              'personality-1',
+              '{user}: Message\n{assistant}: Response'
+            ),
+          ],
+          pendingIds: ['pending-1'],
+        });
+      });
+
+      it('reports every chunk id of an oversized text that failed to store', async () => {
+        mockMemoryManager.addMemory = vi.fn().mockRejectedValue(new Error('down'));
+        const userMessage = 'a long sentence about nothing in particular. '.repeat(2000);
+        const text = `{user}: ${userMessage}\n{assistant}: Response`;
+        const { chunks } = splitTextByTokens(text);
+        expect(chunks.length).toBeGreaterThan(1);
+
+        const result = await service.storeInteraction({ ...opts, userMessage });
+
+        expect(result?.memoryIds).toEqual(
+          chunks.map((chunk, i) =>
+            deterministicMemoryUuid('persona-1', 'personality-1', `${chunk}::chunk::${i}`)
+          )
+        );
+      });
+
+      it('still reports the pending id when the planned ids cannot be derived', async () => {
+        mockMemoryManager.addMemory = vi.fn().mockRejectedValue(new Error('down'));
+        vi.mocked(plannedMemoryIds).mockImplementationOnce(() => {
+          throw new Error('tokenizer');
+        });
+
+        await expect(service.storeInteraction(opts)).resolves.toEqual({
           memoryIds: [],
+          pendingIds: ['pending-1'],
+        });
+      });
+
+      it('keeps the written ids when a later step fails', async () => {
+        mockPendingMemoryDelete.mockRejectedValue(new Error('db down'));
+
+        await expect(service.storeInteraction(opts)).resolves.toEqual({
+          memoryIds: ['mem-1'],
           pendingIds: ['pending-1'],
         });
       });

@@ -14,7 +14,6 @@ import type { IEmbeddingService } from '@tzurot/embeddings';
 import {
   EMBEDDING_DIMENSION,
   isValidId,
-  deterministicMemoryUuid,
   normalizeMetadata,
   mapQueryResultToDocument,
 } from '../utils/memoryUtils.js';
@@ -25,6 +24,7 @@ import {
 } from './PgvectorQueryBuilder.js';
 import { expandWithSiblings } from './PgvectorSiblingExpander.js';
 import { waterfallMemoryQuery } from './PgvectorChannelScoping.js';
+import { memoryRowId } from './memoryRowIds.js';
 import type { ArchiveSummaryTrigger } from './archiveSummary/ArchiveSummaryTrigger.js';
 
 import type {
@@ -292,16 +292,12 @@ export class PgvectorMemoryAdapter {
       const embedding = await this.generateEmbedding(data.text);
 
       // For chunked memories, include chunkIndex in the hash for deterministic UUIDs
-      const contentForHash =
-        data.metadata.chunkIndex !== undefined
-          ? `${data.text}::chunk::${data.metadata.chunkIndex}`
-          : data.text;
-
-      const memoryId = deterministicMemoryUuid(
-        data.metadata.personaId,
-        data.metadata.personalityId,
-        contentForHash
-      );
+      const memoryId = memoryRowId({
+        personaId: data.metadata.personaId,
+        personalityId: data.metadata.personalityId,
+        text: data.text,
+        chunkIndex: data.metadata.chunkIndex,
+      });
       const normalized = normalizeMetadata(data.metadata);
 
       // INSERT ... SELECT rather than VALUES: with a SELECT every parameter needs

@@ -1,14 +1,16 @@
 /**
  * The reroll commit transaction: one transaction replaces the old row with the
- * new reply and removes the old reply's memories. It rolls back (by throwing
- * one of the errors below) rather than leave a half-replaced row. The row's
- * abandoned attempts are swept afterwards, in a transaction of their own.
+ * new reply and removes the old reply's memories, replanning them when some are
+ * still waiting for a storage retry. It rolls back (by throwing one of the
+ * errors below) rather than leave a half-replaced row. The row's abandoned
+ * attempts are swept afterwards, in a transaction of their own.
  */
 
 import { MessageRole } from '@tzurot/common-types/constants/message';
 import type { RerollAssistantMessageRequestSchema } from '@tzurot/common-types/schemas/api/history';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { countTextTokens } from '@tzurot/common-types/utils/tokenCounter';
+import type { Prisma } from '@tzurot/common-types/services/prisma';
 import { propagateDeletionToFacts } from '@tzurot/conversation-history';
 import type { RouteDeps } from '../routeDeps.js';
 import {
@@ -19,13 +21,17 @@ import {
   lockHistoryRow,
 } from './rerollAttempt.js';
 import { sweepAbandonedAttempts } from './rerollJobResult.js';
+import { planRerollMemoryRemoval } from './rerollMemoryPlan.js';
 
 const logger = createLogger('user-history-reroll-commit');
 
 /** Thrown inside the commit transaction to roll it back when the old row was already replaced. */
 export class RowChangedError extends Error {}
 
-/** Thrown inside the commit transaction when a planned memory could not be removed (locked since planning). */
+/**
+ * Thrown inside the commit transaction when the old reply's memory could not be
+ * removed: a planned memory was locked since planning, or the replan is blocked.
+ */
 export class MemoryBlockedError extends Error {}
 
 /** Thrown inside the commit transaction when an abort already tombstoned this attempt. */
@@ -42,13 +48,17 @@ export interface CommitArgs {
     guildId: string | null;
     personalityId: string;
     personaId: string;
+    content: string;
     createdAt: Date;
   };
   body: RerollBody;
   newId: string;
   memoryIds: string[];
   pendingIds: string[];
-  /** What the committing attempt wrote (its job result's lists, else the body's). */
+  /**
+   * What the committing attempt wrote, or a retry of its listed pending rows
+   * would write (its job result's lists, else the body's).
+   */
   attemptMemoryIds: string[];
   attemptPendingIds: string[];
   /**
@@ -60,14 +70,55 @@ export interface CommitArgs {
 }
 
 /**
- * The commit transaction: replace the row and remove the planned memories.
- * Rolls back (throwing) when the old row was already replaced or a planned
- * memory could not be removed. Returns how many of the old reply's memories it
+ * The memory ids this commit removes. A planned pending row can be turned into
+ * a memory by its retry at any time, so its rows are deleted here (the retry
+ * inserts only while its pending row exists) and the removal is planned again.
+ */
+async function settlePlannedPendings(
+  tx: Prisma.TransactionClient,
+  args: CommitArgs,
+  replaced: boolean
+): Promise<string[]> {
+  const { row, pendingIds } = args;
+  // The plan's ids, not the delete count below: a retry that finished first
+  // leaves no pending row and a live memory the first plan never named.
+  if (pendingIds.length === 0) {
+    return args.memoryIds;
+  }
+  // Ahead of the replan: a replaced row must not read as a blocked memory.
+  if (replaced) {
+    throw new RowChangedError();
+  }
+  const deletePendings = (ids: string[]): Promise<unknown> =>
+    tx.pendingMemory.deleteMany({
+      where: { id: { in: ids }, personalityId: row.personalityId },
+    });
+  await deletePendings(pendingIds);
+  const replan = await planRerollMemoryRemoval(tx, row, {
+    excludeMemoryIds: args.attemptMemoryIds,
+    excludePendingIds: args.attemptPendingIds,
+  });
+  if (replan.kind === 'blocked') {
+    throw new MemoryBlockedError();
+  }
+  if (replan.kind === 'none') {
+    return [];
+  }
+  if (replan.pendingIds.length > 0) {
+    await deletePendings(replan.pendingIds);
+  }
+  return replan.memoryIds;
+}
+
+/**
+ * The commit transaction: replace the row and remove the old reply's memories.
+ * Rolls back (throwing) when the old row was already replaced or its memory
+ * could not be removed. Returns how many of the old reply's memories it
  * removed; the abandoned-attempt sweep is a separate step (`sweepAfterCommit`)
  * the route runs once it has answered.
  */
 export async function commitReroll(args: CommitArgs): Promise<number> {
-  const { prisma, row, body, newId, memoryIds, pendingIds } = args;
+  const { prisma, row, body, newId } = args;
   const thinking = body.thinkingContent ?? null;
   const now = new Date();
   return prisma.$transaction(async tx => {
@@ -76,11 +127,12 @@ export async function commitReroll(args: CommitArgs): Promise<number> {
     await lockHistoryRow(tx, row.id);
     const current = await tx.conversationHistory.findUnique({
       where: { id: row.id },
-      select: { messageMetadata: true },
+      select: { messageMetadata: true, deletedAt: true },
     });
     if (isTombstoned(current?.messageMetadata, body.attemptId)) {
       throw new AttemptAbortedError();
     }
+    const memoryIds = await settlePlannedPendings(tx, args, current?.deletedAt !== null);
     // Conditional on the row still being live: a concurrent commit that got
     // here first leaves count 0 and this transaction rolls back.
     const softDeleted = await tx.conversationHistory.updateMany({
@@ -131,7 +183,7 @@ export async function commitReroll(args: CommitArgs): Promise<number> {
         data: { visibility: 'normal' },
       });
     }
-    // The ids come from the server-side plan, not the body, and include other
+    // The ids come from a server-side plan, not the body, and include other
     // personas' sibling memories of a coalesced reply, so no persona filter:
     // the personality scope and the lock exclusion still apply.
     const marked = await tx.memory.updateMany({
@@ -147,12 +199,6 @@ export async function commitReroll(args: CommitArgs): Promise<number> {
     if (marked.count !== memoryIds.length) {
       throw new MemoryBlockedError();
     }
-    await tx.pendingMemory.deleteMany({
-      where: {
-        id: { in: pendingIds },
-        personalityId: row.personalityId,
-      },
-    });
     return marked.count;
   }, REROLL_TRANSACTION_OPTIONS);
 }

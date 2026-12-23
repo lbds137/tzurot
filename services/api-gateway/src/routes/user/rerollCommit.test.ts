@@ -10,9 +10,15 @@ import {
 } from './rerollCommit.js';
 import { REROLL_TRANSACTION_OPTIONS } from './rerollAttempt.js';
 
-const mocks = vi.hoisted(() => ({ sweep: vi.fn(), propagate: vi.fn(), warn: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  sweep: vi.fn(),
+  propagate: vi.fn(),
+  warn: vi.fn(),
+  plan: vi.fn(),
+}));
 
 vi.mock('./rerollJobResult.js', () => ({ sweepAbandonedAttempts: mocks.sweep }));
+vi.mock('./rerollMemoryPlan.js', () => ({ planRerollMemoryRemoval: mocks.plan }));
 vi.mock('@tzurot/conversation-history', () => ({
   propagateDeletionToFacts: mocks.propagate,
   mergeMessageMetadata: vi.fn(),
@@ -33,6 +39,7 @@ const row = {
   guildId: 'guild-1',
   personalityId: 'personality-1',
   personaId: 'persona-1',
+  content: 'OLD',
   createdAt: new Date('2026-06-04T12:00:00.000Z'),
 };
 
@@ -86,8 +93,9 @@ describe('commitReroll', () => {
     });
     findUnique.mockImplementation(async () => {
       order.push('read');
-      return { messageMetadata: {} };
+      return { messageMetadata: {}, deletedAt: null };
     });
+    mocks.plan.mockResolvedValue({ kind: 'remove', memoryIds: ['old-mem'], pendingIds: [] });
     historyUpdateMany.mockImplementation(async () => {
       order.push('softDelete');
       return { count: 1 };
@@ -128,6 +136,7 @@ describe('commitReroll', () => {
     const allOn = { usesPast: true, leavesTrace: true, knowsYou: true };
     findUnique.mockResolvedValue({
       messageMetadata: { turnMode: allOn, incognito: true, incognitoKind: 'session' },
+      deletedAt: null,
     });
     // The row the route read before a retroactive patch tightened it.
     const staleRow = { ...row, messageMetadata: { turnMode: allOn } };
@@ -187,7 +196,10 @@ describe('commitReroll', () => {
   });
 
   it('rolls back with AttemptAbortedError, writing nothing, when the attempt is tombstoned', async () => {
-    findUnique.mockResolvedValue({ messageMetadata: { abortedRerollAttempts: ['attempt-1'] } });
+    findUnique.mockResolvedValue({
+      messageMetadata: { abortedRerollAttempts: ['attempt-1'] },
+      deletedAt: null,
+    });
 
     await expect(commitReroll(args)).rejects.toBeInstanceOf(AttemptAbortedError);
     expect(historyUpdateMany).not.toHaveBeenCalled();
@@ -207,5 +219,89 @@ describe('commitReroll', () => {
 
     await expect(commitReroll(args)).rejects.toBeInstanceOf(MemoryBlockedError);
     expect(mocks.sweep).not.toHaveBeenCalled();
+  });
+
+  describe('planned pending rows', () => {
+    /** The memory update that hides rows (the revive is an updateMany too). */
+    const removalCall = (): number =>
+      memoryUpdateMany.mock.calls.findIndex(([a]) => a.data.visibility === 'deleted');
+
+    it('deletes them before it updates the memories', async () => {
+      await commitReroll(args);
+
+      expect(pendingDeleteMany.mock.invocationCallOrder[0]).toBeLessThan(
+        memoryUpdateMany.mock.invocationCallOrder[removalCall()]
+      );
+    });
+
+    it('replans on the transaction once they are deleted, excluding the attempt rows', async () => {
+      await commitReroll(args);
+
+      expect(mocks.plan).toHaveBeenCalledWith(tx, row, {
+        excludeMemoryIds: ['new-mem'],
+        excludePendingIds: ['new-pend'],
+      });
+      expect(pendingDeleteMany.mock.invocationCallOrder[0]).toBeLessThan(
+        mocks.plan.mock.invocationCallOrder[0]
+      );
+    });
+
+    it('does not replan when the plan holds no pending row, and removes the planned memories', async () => {
+      await commitReroll({ ...args, pendingIds: [] });
+
+      expect(mocks.plan).not.toHaveBeenCalled();
+      expect(pendingDeleteMany).not.toHaveBeenCalled();
+      expect(memoryUpdateMany.mock.calls[removalCall()][0].where.id).toEqual({ in: ['old-mem'] });
+    });
+
+    it('replans even when the pending row was already gone', async () => {
+      pendingDeleteMany.mockResolvedValue({ count: 0 });
+      mocks.plan.mockResolvedValue({ kind: 'remove', memoryIds: ['late-mem'], pendingIds: [] });
+
+      await commitReroll(args);
+
+      expect(memoryUpdateMany.mock.calls[removalCall()][0].where.id).toEqual({ in: ['late-mem'] });
+    });
+
+    it('removes nothing when the replan finds nothing', async () => {
+      mocks.plan.mockResolvedValue({ kind: 'none' });
+      memoryUpdateMany.mockResolvedValue({ count: 0 });
+
+      await expect(commitReroll(args)).resolves.toBe(0);
+      expect(memoryUpdateMany.mock.calls[removalCall()][0].where.id).toEqual({ in: [] });
+    });
+
+    it('deletes further pending rows the replan finds before updating the memories', async () => {
+      mocks.plan.mockResolvedValue({
+        kind: 'remove',
+        memoryIds: ['old-mem'],
+        pendingIds: ['late-pend'],
+      });
+
+      await commitReroll(args);
+
+      expect(pendingDeleteMany).toHaveBeenNthCalledWith(2, {
+        where: { id: { in: ['late-pend'] }, personalityId: 'personality-1' },
+      });
+      expect(pendingDeleteMany.mock.invocationCallOrder[1]).toBeLessThan(
+        memoryUpdateMany.mock.invocationCallOrder[removalCall()]
+      );
+    });
+
+    it('rolls back with MemoryBlockedError before the soft-delete when the replan is blocked', async () => {
+      mocks.plan.mockResolvedValue({ kind: 'blocked', reason: 'locked' });
+
+      await expect(commitReroll(args)).rejects.toBeInstanceOf(MemoryBlockedError);
+      expect(historyUpdateMany).not.toHaveBeenCalled();
+    });
+
+    it('reports an already replaced row over a blocked replan, deleting and planning nothing', async () => {
+      findUnique.mockResolvedValue({ messageMetadata: {}, deletedAt: new Date() });
+      mocks.plan.mockResolvedValue({ kind: 'blocked', reason: 'locked' });
+
+      await expect(commitReroll(args)).rejects.toBeInstanceOf(RowChangedError);
+      expect(mocks.plan).not.toHaveBeenCalled();
+      expect(pendingDeleteMany).not.toHaveBeenCalled();
+    });
   });
 });

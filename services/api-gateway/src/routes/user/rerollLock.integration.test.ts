@@ -1,18 +1,22 @@
 /**
- * The reroll row lock, proven on two real connections.
+ * The reroll row locks, proven on two real connections.
  *
  * Commit and abort both `SELECT … FOR UPDATE` the OLD history row before they
- * decide anything. The component tier cannot show that: PGLite is a single
- * in-process connection, so a second transaction can never wait on a first
- * (the cache-invalidation integration test records the same limit). Here one
- * raw connection plays the competing transaction and holds the lock open while
- * the real route code runs on the Prisma pool; the assertions are
+ * decide anything. A memory storage retry holds `FOR KEY SHARE` on its pending
+ * row while it inserts, and a commit deletes that row before it updates
+ * memories, so it waits for the insert. The component tier cannot show either:
+ * PGLite is a single in-process connection, so a second transaction can never
+ * wait on a first (the cache-invalidation integration test records the same
+ * limit). Here one raw connection plays the competing transaction and holds its
+ * lock open while the real route code runs on the Prisma pool; the assertions
+ * are
  *
  *  - from `pg_stat_activity` / `pg_blocking_pids`: the route's backend is
  *    waiting on the holder's backend (polled to a bounded deadline, no sleeps);
  *  - from the outcome: the route decided AFTER the holder committed. Under
- *    READ COMMITTED without the lock it would have read the pre-commit state
- *    and answered differently, so a missing lock fails these tests.
+ *    READ COMMITTED without the wait it would have read the pre-commit state
+ *    and answered differently, so a missing lock or a wrong order fails these
+ *    tests.
  *
  * Needs a real migrated Postgres (CI provides one); never run locally. See
  * vitest.integration.config.ts.
@@ -36,6 +40,9 @@ const personaId = randomUUID();
 const personalityId = randomUUID();
 const oldRowId = randomUUID();
 const memoryId = randomUUID();
+const lateMemoryId = randomUUID();
+const pendingId = randomUUID();
+const OLD_EXCHANGE = '{user}: hi\n{assistant}: OLD';
 const discordId = `9${randomUUID().replace(/\D/g, '').padEnd(18, '0').slice(0, 18)}`;
 const channelId = `8${randomUUID().replace(/\D/g, '').padEnd(18, '0').slice(0, 18)}`;
 const oldMessageId = `7${randomUUID().replace(/\D/g, '').padEnd(18, '0').slice(0, 18)}`;
@@ -103,7 +110,8 @@ async function seed(): Promise<void> {
 async function cleanup(): Promise<void> {
   const db = conn(monitor);
   await db.query('ROLLBACK');
-  await db.query('DELETE FROM memories WHERE id = $1', [memoryId]);
+  await db.query('DELETE FROM memories WHERE persona_id = $1', [personaId]);
+  await db.query('DELETE FROM pending_memories WHERE persona_id = $1', [personaId]);
   await db.query('DELETE FROM job_results WHERE job_id = $1', [JOB_ID]);
   await db.query('DELETE FROM conversation_history WHERE id = ANY($1::uuid[])', [
     [oldRowId, newRowId],
@@ -126,10 +134,10 @@ async function holdRowLock(): Promise<number> {
 }
 
 /**
- * Poll until a backend running a `FOR UPDATE` statement is blocked by the
- * holder's backend. `expect.poll` owns the interval and the deadline.
+ * Poll until a backend running a matching statement is blocked by the holder's
+ * backend. `expect.poll` owns the interval and the deadline.
  */
-async function waitUntilBlockedBy(holderPid: number): Promise<void> {
+async function waitUntilBlockedBy(holderPid: number, statement = '%FOR UPDATE%'): Promise<void> {
   await expect
     .poll(
       async () => {
@@ -137,8 +145,8 @@ async function waitUntilBlockedBy(holderPid: number): Promise<void> {
           `SELECT pid FROM pg_stat_activity
            WHERE datname = current_database()
              AND $1::int = ANY(pg_blocking_pids(pid))
-             AND query ILIKE '%FOR UPDATE%'`,
-          [holderPid]
+             AND query ILIKE $2`,
+          [holderPid, statement]
         );
         return blocked.rowCount ?? 0;
       },
@@ -147,12 +155,42 @@ async function waitUntilBlockedBy(holderPid: number): Promise<void> {
     .toBeGreaterThan(0);
 }
 
-async function memoryVisibility(): Promise<string | undefined> {
+async function memoryVisibility(id = memoryId): Promise<string | undefined> {
   const rows = await conn(monitor).query<{ visibility: string }>(
     'SELECT visibility FROM memories WHERE id = $1',
-    [memoryId]
+    [id]
   );
   return rows.rows.at(0)?.visibility;
+}
+
+/** The route's commit of the old reply, started and left for the caller to await. */
+function startCommit() {
+  const json = vi.fn().mockReturnThis();
+  const status = vi.fn().mockReturnThis();
+  const handled = handleRerollAssistantMessage({ prisma: prismaOf() } as RouteDeps)(
+    {
+      userId: discordId,
+      params: { messageId: oldMessageId },
+      query: {},
+      body: {
+        rowId: oldRowId,
+        attemptId: ATTEMPT_ID,
+        jobId: JOB_ID,
+        content: 'NEW',
+        discordMessageIds: [oldMessageId],
+        newMemoryIds: [],
+        newPendingIds: [],
+      },
+    } as unknown as Request,
+    { status, json } as unknown as Response,
+    () => undefined
+  );
+  // `asyncHandler` types its return as unknown; it is the handler's promise.
+  const committing = Promise.resolve(handled);
+  // A branch that swallows a rejection, so a failed poll cannot leave this
+  // promise to reject unhandled; awaiting `committing` still sees it.
+  committing.catch(() => undefined);
+  return { committing, json, status };
 }
 
 describe('reroll row lock (real Postgres, two connections)', () => {
@@ -246,28 +284,7 @@ describe('reroll row lock (real Postgres, two connections)', () => {
       [oldRowId, ATTEMPT_ID]
     );
 
-    const json = vi.fn().mockReturnThis();
-    const status = vi.fn().mockReturnThis();
-    const committing = handleRerollAssistantMessage({ prisma: prismaOf() } as RouteDeps)(
-      {
-        userId: discordId,
-        params: { messageId: oldMessageId },
-        query: {},
-        body: {
-          rowId: oldRowId,
-          attemptId: ATTEMPT_ID,
-          jobId: JOB_ID,
-          content: 'NEW',
-          discordMessageIds: [oldMessageId],
-          newMemoryIds: [],
-          newPendingIds: [],
-        },
-      } as unknown as Request,
-      { status, json } as unknown as Response,
-      () => undefined
-    );
-    // `asyncHandler` types its return as unknown; it is the handler's promise.
-    Promise.resolve(committing).catch(() => undefined);
+    const { committing, json, status } = startCommit();
     await waitUntilBlockedBy(holderPid);
     expect(status).not.toHaveBeenCalled();
 
@@ -280,5 +297,47 @@ describe('reroll row lock (real Postgres, two connections)', () => {
       newRowId,
     ]);
     expect(created.rowCount).toBe(0);
+  });
+
+  it('a commit waits for a storage retry mid-insert, then removes the memory it wrote', async () => {
+    // The old reply has no trigger message, so its pending row links by channel.
+    await conn(monitor).query(
+      `INSERT INTO pending_memories (id, persona_id, personality_id, text, metadata, created_at)
+       VALUES ($1, $2, $3, $4, $5::jsonb, NOW())`,
+      [
+        pendingId,
+        personaId,
+        personalityId,
+        OLD_EXCHANGE,
+        JSON.stringify({ channelId, messageIds: [] }),
+      ]
+    );
+    // The retry: the insert guarded by its pending row, not yet committed. It
+    // does not lock the history row.
+    const db = conn(holder);
+    await db.query('BEGIN');
+    await db.query(
+      `INSERT INTO memories
+         (id, persona_id, personality_id, content, channel_id, message_ids, senders, created_at, updated_at)
+       SELECT $1::uuid, $2::uuid, $3::uuid, $4, $5, ARRAY[]::text[], ARRAY['fixture']::text[], NOW(), NOW()
+       WHERE EXISTS (SELECT 1 FROM pending_memories WHERE id = $6::uuid FOR KEY SHARE)`,
+      [lateMemoryId, personaId, personalityId, OLD_EXCHANGE, channelId, pendingId]
+    );
+    const holderPid = (await db.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]
+      .pid;
+
+    const { committing, status } = startCommit();
+    await waitUntilBlockedBy(holderPid, '%DELETE%pending_memories%');
+    expect(status).not.toHaveBeenCalled();
+
+    await db.query('COMMIT');
+    await committing;
+
+    expect(status).not.toHaveBeenCalledWith(409);
+    expect(await memoryVisibility(lateMemoryId)).toBe('deleted');
+    const pendings = await conn(monitor).query('SELECT id FROM pending_memories WHERE id = $1', [
+      pendingId,
+    ]);
+    expect(pendings.rowCount).toBe(0);
   });
 });
