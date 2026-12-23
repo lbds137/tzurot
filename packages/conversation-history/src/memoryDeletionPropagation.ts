@@ -31,7 +31,12 @@
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { keepPinnedGroups, pinnedChunkGroups } from './pinnedChunkGroups.js';
-import { deletePendingsOfMessages, pendingsLeft, retireMemories } from './retireMemories.js';
+import {
+  deletePendingsOfMessages,
+  pendingsLeft,
+  retireMemories,
+  type PendingsSettled,
+} from './retireMemories.js';
 
 const logger = createLogger('memory-deletion-propagation');
 
@@ -70,9 +75,14 @@ function scopeWhere(scope?: DeletionScope): { personalityId?: string; personaId?
  * that called it. The rows the user asked to delete are already gone; failing
  * the whole operation because the derived-memory cleanup stumbled would be a
  * worse outcome than a logged miss.
+ *
+ * `settled` is the pending step's proof, from `deletePendingMemoriesForMessages`.
+ * The memory step runs even when that step failed: skipping it would keep the
+ * memories the user asked to delete (memoryDeletionPropagation.test.ts).
  */
 export async function propagateDeletionToMemories(
   prisma: PrismaClient,
+  settled: PendingsSettled,
   discordMessageIds: string[],
   scope?: DeletionScope
 ): Promise<void> {
@@ -82,16 +92,12 @@ export async function propagateDeletionToMemories(
   }
   try {
     const pinned = await pinnedChunkGroups(prisma, [], ids);
-    const count = await retireMemories(
-      prisma,
-      pendingsLeft('clearHistory deleted them just before'),
-      {
-        messageIds: { hasSome: ids },
-        visibility: 'normal',
-        ...scopeWhere(scope),
-        ...(pinned.length > 0 && { AND: [keepPinnedGroups(pinned)] }),
-      }
-    );
+    const count = await retireMemories(prisma, settled, {
+      messageIds: { hasSome: ids },
+      visibility: 'normal',
+      ...scopeWhere(scope),
+      ...(pinned.length > 0 && { AND: [keepPinnedGroups(pinned)] }),
+    });
     if (count > 0) {
       logger.info(
         { memoriesDeleted: count, sourceMessages: ids.length },
@@ -144,34 +150,38 @@ export async function warnLockedRetained(
  * the purged character, and to one persona when `personaId` is non-empty.
  * Without a scope every waiting row of the messages goes.
  *
- * Non-fatal, like the memory propagation above.
+ * Non-fatal, like the memory propagation above. The returned proof is settled on
+ * every path, a failed delete included: the caller passes it on either way, and
+ * the memory step still runs (`propagateDeletionToMemories`).
  */
 export async function deletePendingMemoriesForMessages(
   prisma: PrismaClient,
   discordMessageIds: string[],
   scope?: DeletionScope
-): Promise<void> {
+): Promise<PendingsSettled> {
   const ids = discordMessageIds.filter(id => id.length > 0);
   if (ids.length === 0) {
-    return;
+    return pendingsLeft('no message ids');
   }
   const personalityId = scope?.personalityId ?? null;
   const personaId =
     scope?.personaId !== undefined && scope.personaId.length > 0 ? scope.personaId : null;
   try {
-    const { count: deleted } = await deletePendingsOfMessages(prisma, {
+    const settled = await deletePendingsOfMessages(prisma, {
       messageIds: ids,
       personalityId,
       personaId,
     });
-    if (deleted > 0) {
+    if (settled.count > 0) {
       logger.info(
-        { pendingDeleted: deleted, sourceMessages: ids.length },
+        { pendingDeleted: settled.count, sourceMessages: ids.length },
         'Deleted pending memories of purged messages'
       );
     }
+    return settled;
   } catch (error) {
     logger.error({ err: error }, 'Pending memory deletion failed (non-fatal)');
+    return pendingsLeft('the pending delete failed; see the error log');
   }
 }
 

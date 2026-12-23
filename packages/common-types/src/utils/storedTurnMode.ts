@@ -12,7 +12,10 @@ import { TURN_MODE_ALL_OFF, turnModeSchema, type TurnMode } from '../types/schem
 /**
  * True when the turn may read the past: memories, facts, the recent-days digest
  * and other channels. An absent mode answers false, since it cannot be shown to
- * be permissive.
+ * be permissive. The callers differ on an absent mode: memory and fact retrieval
+ * (MemoryRetriever) fall back to the Redis fresh-mode store, while the
+ * recent-days digest (ContextStep) and cross-channel history (ContextAssembler)
+ * refuse outright.
  */
 export function mayUsePast(mode: TurnMode | undefined): boolean {
   return mode?.usesPast === true;
@@ -21,7 +24,9 @@ export function mayUsePast(mode: TurnMode | undefined): boolean {
 /**
  * True when the turn may leave a trace: be saved as memory and fed to the
  * persona digest. An absent mode answers false, since it cannot be shown to be
- * permissive.
+ * permissive. The callers fall back to the Redis incognito or session store on an
+ * absent mode (incognitoMode, skippedDeferredMemories), so the answer is not
+ * final there.
  */
 export function mayLeaveTrace(mode: TurnMode | undefined): boolean {
   return mode?.leavesTrace === true;
