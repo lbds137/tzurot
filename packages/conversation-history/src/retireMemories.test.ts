@@ -11,6 +11,7 @@ import {
   deletePendingsOfOwner,
   pendingsLeft,
   retireMemories,
+  retireMemoriesReturning,
 } from './retireMemories.js';
 
 function pendingDb(deleteMany = vi.fn().mockResolvedValue({ count: 2 })) {
@@ -152,5 +153,49 @@ describe('retireMemories', () => {
     const { db } = memoryDb(vi.fn().mockRejectedValue(new Error('update failed')));
 
     await expect(retireMemories(db, pendingsLeft('test'), {})).rejects.toThrow('update failed');
+  });
+});
+
+describe('retireMemoriesReturning', () => {
+  function memoryReturningDb(
+    updateManyAndReturn = vi.fn().mockResolvedValue([{ personalityId: 'p-1' }])
+  ) {
+    return {
+      updateManyAndReturn,
+      db: { memory: { updateManyAndReturn } } as unknown as Pick<
+        Prisma.TransactionClient,
+        'memory'
+      >,
+    };
+  }
+
+  it('soft-deletes with the same where and data as retireMemories, selecting personalityId', async () => {
+    const { updateManyAndReturn, db } = memoryReturningDb();
+    const where = { messageIds: { hasSome: ['d-1'] }, visibility: 'normal' as const };
+
+    const rows = await retireMemoriesReturning(db, pendingsLeft('test'), where);
+
+    expect(updateManyAndReturn).toHaveBeenCalledWith({
+      where: { messageIds: { hasSome: ['d-1'] }, visibility: 'normal', isLocked: false },
+      data: { visibility: 'deleted' },
+      select: { personalityId: true },
+    });
+    expect(rows).toEqual([{ personalityId: 'p-1' }]);
+  });
+
+  it('keeps isLocked false when the caller asks for a locked memory', async () => {
+    const { updateManyAndReturn, db } = memoryReturningDb();
+
+    await retireMemoriesReturning(db, pendingsLeft('test'), { isLocked: true });
+
+    expect(updateManyAndReturn.mock.calls[0][0].where.isLocked).toBe(false);
+  });
+
+  it('rejects on a DB error', async () => {
+    const { db } = memoryReturningDb(vi.fn().mockRejectedValue(new Error('update failed')));
+
+    await expect(retireMemoriesReturning(db, pendingsLeft('test'), {})).rejects.toThrow(
+      'update failed'
+    );
   });
 });

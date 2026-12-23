@@ -36,9 +36,9 @@ an edit that would change a pinned memory is refused.
 
 ## One way to retire a memory
 
-`packages/conversation-history/src/retireMemories.ts` removes a memory on the delete,
-purge and reroll paths. The memory commands and deleting a character still write the
-same two steps themselves. The steps run in a fixed order:
+`packages/conversation-history/src/retireMemories.ts` removes a memory on every delete,
+purge, forget and reroll path, including the memory commands and deleting a character.
+Each caller runs the same two steps in a fixed order:
 
 1. Delete the waiting `pending_memories` rows for the messages (`deletePendings`,
    `deletePendingsOfOwner`, `deletePendingsOfMessages`). A pending row left behind
@@ -54,11 +54,19 @@ calls `pendingsLeft` with the reason there is nothing to delete.
 The module does not filter by visibility, keep pinned groups or cascade to facts.
 The first two go in the caller's `where`; the cascade runs after the caller commits.
 
+A memory stored in several chunks is kept whole when any chunk is locked. Batch
+delete, purge and forget therefore add `keepPinnedGroups(pinnedGroupsWithin(...))`
+to their `where`. The batch scope is resolved in
+`services/api-gateway/src/routes/user/memoryRetireScope.ts`. The pin read ignores the
+timeframe, so a locked chunk outside the window still protects its siblings inside
+it. Single delete writes one row and checks `isLocked` itself, so it has no group to
+keep.
+
 The ESLint rule `@tzurot/no-direct-memory-retire` reports, outside
 `retireMemories.ts`, a delete on `pendingMemory` or `memory`, an update of `memory`
 that sets `visibility` to anything but `normal`, and raw SQL that does either. It
 sees only calls written out literally. A site with a real reason disables it and
-states the reason; the ones that name `TASK-1869` are not moved yet.
+states the reason.
 The edit paths do not use the module, because an edit rewrites a memory's text
 and does not remove it.
 

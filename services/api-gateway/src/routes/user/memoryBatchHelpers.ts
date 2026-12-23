@@ -9,13 +9,18 @@
 import type { Response } from 'express';
 import type { Redis } from 'ioredis';
 import { StatusCodes } from 'http-status-codes';
-import { type Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
+import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
-import { propagateDeletionToFacts } from '@tzurot/conversation-history';
+import {
+  deletePendings,
+  propagateDeletionToFacts,
+  retireMemories,
+} from '@tzurot/conversation-history';
 import type { RouteDeps } from '../routeDeps.js';
 import { sendError, sendCustomSuccess } from '../../utils/responseHelpers.js';
 import { ErrorResponses } from '../../utils/errorResponses.js';
 import { getOwnedPersonaIds, parseTimeframeFilter } from './memoryHelpers.js';
+import { resolveRetireScope } from './memoryRetireScope.js';
 
 const logger = createLogger('memory-batch-helpers');
 
@@ -109,35 +114,24 @@ export async function executeBatchDelete(params: ExecuteBatchDeleteParams): Prom
   const { prisma, res, discordUserId, personalityId, personalityName, personaIds, timeframe } =
     params;
 
-  const where: Prisma.MemoryWhereInput = {
-    personaId: { in: personaIds },
-    personalityId,
-    visibility: 'normal',
-    isLocked: false,
-  };
-
   const timeframeParsed = parseTimeframeFilter(timeframe);
   if (timeframeParsed.error !== undefined) {
     sendError(res, ErrorResponses.validationError(timeframeParsed.error));
     return;
   }
-  if (timeframeParsed.filter !== null) {
-    where.createdAt = timeframeParsed.filter;
-  }
+  const createdAt = timeframeParsed.filter ?? undefined;
 
   // Memories still waiting for a storage retry. Ahead of the zero-match return
   // (nothing may be stored yet) and of the memory update (the retry inserts only
   // while its pending row exists).
-  // eslint-disable-next-line @tzurot/no-direct-memory-retire -- not moved to retireMemories yet (TASK-1869)
-  const pending = await prisma.pendingMemory.deleteMany({
-    where: {
-      personaId: { in: personaIds },
-      personalityId,
-      ...(timeframeParsed.filter !== null ? { createdAt: timeframeParsed.filter } : {}),
-    },
+  const pending = await deletePendings(prisma, {
+    personaId: { in: personaIds },
+    personalityId,
+    ...(createdAt !== undefined ? { createdAt } : {}),
   });
 
-  const countToDelete = await prisma.memory.count({ where });
+  const scope = await resolveRetireScope(prisma, { personaIds, personalityId, createdAt });
+  const countToDelete = await prisma.memory.count({ where: scope.deletable });
 
   if (countToDelete === 0) {
     if (pending.count > 0) {
@@ -164,23 +158,11 @@ export async function executeBatchDelete(params: ExecuteBatchDeleteParams): Prom
     return;
   }
 
-  const lockedCount = await prisma.memory.count({
-    where: {
-      personaId: { in: personaIds },
-      personalityId,
-      visibility: 'normal',
-      isLocked: true,
-      ...(timeframeParsed.filter !== null ? { createdAt: timeframeParsed.filter } : {}),
-    },
-  });
+  const lockedCount = await prisma.memory.count({ where: scope.kept });
 
-  // eslint-disable-next-line @tzurot/no-direct-memory-retire -- not moved to retireMemories yet (TASK-1869)
-  const result = await prisma.memory.updateMany({
-    where,
-    data: { visibility: 'deleted', updatedAt: new Date() },
-  });
+  const deletedCount = await retireMemories(prisma, pending, scope.deletable);
 
-  if (result.count > 0) {
+  if (deletedCount > 0) {
     // R8 fact layer: retire facts whose sources just died (fail-soft inside).
     await propagateDeletionToFacts(prisma);
   }
@@ -192,7 +174,7 @@ export async function executeBatchDelete(params: ExecuteBatchDeleteParams): Prom
       personalityName,
       personaCount: personaIds.length,
       timeframe: timeframe ?? 'all',
-      deletedCount: result.count,
+      deletedCount,
       skippedLocked: lockedCount,
       pendingDeleted: pending.count,
     },
@@ -202,14 +184,14 @@ export async function executeBatchDelete(params: ExecuteBatchDeleteParams): Prom
   sendCustomSuccess(
     res,
     {
-      deletedCount: result.count,
+      deletedCount,
       skippedLocked: lockedCount,
       personalityId,
       personalityName,
       message:
         lockedCount > 0
-          ? `Deleted ${result.count} memories. ${lockedCount} locked memories were skipped.`
-          : `Deleted ${result.count} memories.`,
+          ? `Deleted ${deletedCount} memories. ${lockedCount} locked memories were skipped.`
+          : `Deleted ${deletedCount} memories.`,
     },
     StatusCodes.OK
   );

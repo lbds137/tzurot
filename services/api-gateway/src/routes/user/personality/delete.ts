@@ -9,6 +9,7 @@ import { DeletePersonalityResponseSchema } from '@tzurot/common-types/schemas/ap
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { type CacheInvalidationService } from '@tzurot/cache-invalidation';
+import { deletePendings } from '@tzurot/conversation-history';
 import { asyncHandler } from '../../../utils/asyncHandler.js';
 import { sendCustomSuccess, sendError } from '../../../utils/responseHelpers.js';
 import { ErrorResponses } from '../../../utils/errorResponses.js';
@@ -27,8 +28,7 @@ const logger = createLogger('user-personality-delete');
  * `PendingMemory` has no relation to the character, so nothing cascades to it.
  */
 async function deletePendingMemories(prisma: PrismaClient, personalityId: string): Promise<number> {
-  // eslint-disable-next-line @tzurot/no-direct-memory-retire -- not moved to retireMemories yet (TASK-1869)
-  const { count } = await prisma.pendingMemory.deleteMany({ where: { personalityId } });
+  const { count } = await deletePendings(prisma, { personalityId });
   logger.debug({ personalityId, count }, 'Deleted PendingMemory records');
   return count;
 }

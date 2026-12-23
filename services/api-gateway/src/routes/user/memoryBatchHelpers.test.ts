@@ -18,9 +18,16 @@ vi.mock('./memoryHelpers.js', () => ({
   parseTimeframeFilter: vi.fn(),
   getOwnedPersonaIds: vi.fn(),
 }));
-vi.mock('@tzurot/conversation-history', () => ({
-  propagateDeletionToFacts: vi.fn(),
-}));
+vi.mock('@tzurot/conversation-history', async importOriginal => {
+  const actual = await importOriginal<typeof import('@tzurot/conversation-history')>();
+  return {
+    deletePendings: actual.deletePendings,
+    retireMemories: actual.retireMemories,
+    pinnedGroupsWithin: actual.pinnedGroupsWithin,
+    keepPinnedGroups: actual.keepPinnedGroups,
+    propagateDeletionToFacts: vi.fn(),
+  };
+});
 
 import { stubRouteResolvers } from '../../test/shared-route-test-utils.js';
 import { propagateDeletionToFacts } from '@tzurot/conversation-history';
@@ -168,6 +175,7 @@ describe('executeBatchDelete', () => {
       pendingMemory: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
       memory: {
         count: vi.fn().mockResolvedValue(0),
+        findMany: vi.fn().mockResolvedValue([]),
         updateMany: vi.fn(),
       },
     } as unknown as PrismaClient;
@@ -211,7 +219,11 @@ describe('executeBatchDelete', () => {
 
     await runBatchDelete({
       pendingMemory: { deleteMany },
-      memory: { count: vi.fn().mockResolvedValue(1), updateMany },
+      memory: {
+        count: vi.fn().mockResolvedValue(1),
+        findMany: vi.fn().mockResolvedValue([]),
+        updateMany,
+      },
     });
 
     expect(deleteMany).toHaveBeenCalled();
@@ -226,7 +238,11 @@ describe('executeBatchDelete', () => {
 
     await runBatchDelete({
       pendingMemory: { deleteMany: vi.fn().mockResolvedValue({ count: 2 }) },
-      memory: { count: vi.fn().mockResolvedValue(0), updateMany: vi.fn() },
+      memory: {
+        count: vi.fn().mockResolvedValue(0),
+        findMany: vi.fn().mockResolvedValue([]),
+        updateMany: vi.fn(),
+      },
     });
 
     expect(mockWarn).toHaveBeenCalledWith(

@@ -13,7 +13,9 @@
  *   POST /api/user/memory/purge/token     → confirmation phrase + purgeToken
  *   POST /api/user/memory/purge           → consumes purgeToken, soft-deletes
  *
- * Locked memories are always skipped (never touched by either flow).
+ * Locked memories are always skipped (never touched by either flow). A memory
+ * stored in several chunks is skipped whole when any of its chunks is locked:
+ * the chunk group is kept as a unit (see memoryRetireScope.ts).
  *
  * Handlers follow the (deps: RouteDeps) => RequestHandler shape so codegen
  * can wire them up from the route manifest. The ActionTokenService is
@@ -31,7 +33,11 @@ import {
 } from '@tzurot/common-types/schemas/api/memory';
 import { type Prisma } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
-import { propagateDeletionToFacts } from '@tzurot/conversation-history';
+import {
+  deletePendings,
+  propagateDeletionToFacts,
+  retireMemories,
+} from '@tzurot/conversation-history';
 import type { RouteDeps } from '../routeDeps.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { sendError, sendCustomSuccess } from '../../utils/responseHelpers.js';
@@ -46,6 +52,7 @@ import {
   verifyPersonaOwnership,
   executeBatchDelete,
 } from './memoryBatchHelpers.js';
+import { resolveRetireScope } from './memoryRetireScope.js';
 import { ActionTokenService } from '../../services/ActionTokenService.js';
 
 const logger = createLogger('memory-batch');
@@ -91,33 +98,20 @@ export const handleBatchDeletePreview = (deps: RouteDeps): RequestHandler => {
       return;
     }
 
-    const where: Prisma.MemoryWhereInput = {
-      personaId: { in: personaIds },
-      personalityId,
-      visibility: 'normal',
-      isLocked: false,
-    };
-
     const timeframeParsed = parseTimeframeFilter(timeframe);
     if (timeframeParsed.error !== undefined) {
       sendError(res, ErrorResponses.validationError(timeframeParsed.error));
       return;
     }
-    if (timeframeParsed.filter !== null) {
-      where.createdAt = timeframeParsed.filter;
-    }
 
+    const scope = await resolveRetireScope(prisma, {
+      personaIds,
+      personalityId,
+      createdAt: timeframeParsed.filter ?? undefined,
+    });
     const [wouldDelete, lockedWouldSkip] = await Promise.all([
-      prisma.memory.count({ where }),
-      prisma.memory.count({
-        where: {
-          personaId: { in: personaIds },
-          personalityId,
-          visibility: 'normal',
-          isLocked: true,
-          ...(timeframeParsed.filter !== null ? { createdAt: timeframeParsed.filter } : {}),
-        },
-      }),
+      prisma.memory.count({ where: scope.deletable }),
+      prisma.memory.count({ where: scope.kept }),
     ]);
 
     // The token binds the caller's REQUEST (an explicit persona, or none meaning
@@ -310,16 +304,18 @@ export const handleIssuePurgeToken = (deps: RouteDeps): RequestHandler => {
   });
 };
 
-/** Stored memories in a purge scope: all visible ones, and the locked subset. */
+/** Stored memories in a purge scope: all visible ones, and the kept subset. */
 function countPurgeScope(
   prisma: RouteDeps['prisma'],
   personaIds: string[],
-  personalityId: string
+  personalityId: string,
+  kept: Prisma.MemoryWhereInput
 ): Promise<[number, number]> {
-  const where = { personaId: { in: personaIds }, personalityId, visibility: 'normal' };
   return Promise.all([
-    prisma.memory.count({ where }),
-    prisma.memory.count({ where: { ...where, isLocked: true } }),
+    prisma.memory.count({
+      where: { personaId: { in: personaIds }, personalityId, visibility: 'normal' },
+    }),
+    prisma.memory.count({ where: kept }),
   ]);
 }
 
@@ -389,27 +385,21 @@ export const handlePurge = (deps: RouteDeps): RequestHandler => {
       return;
     }
 
-    const [totalCount, lockedCount] = await countPurgeScope(prisma, personaIds, personalityId);
-
     // Memories still waiting for a storage retry. Must precede the memory update:
     // the retry inserts only while its pending row exists.
-    // eslint-disable-next-line @tzurot/no-direct-memory-retire -- not moved to retireMemories yet (TASK-1869)
-    const pending = await prisma.pendingMemory.deleteMany({
-      where: { personaId: { in: personaIds }, personalityId },
-    });
+    const pending = await deletePendings(prisma, { personaId: { in: personaIds }, personalityId });
 
-    // eslint-disable-next-line @tzurot/no-direct-memory-retire -- not moved to retireMemories yet (TASK-1869)
-    const result = await prisma.memory.updateMany({
-      where: {
-        personaId: { in: personaIds },
-        personalityId,
-        visibility: 'normal',
-        isLocked: false,
-      },
-      data: { visibility: 'deleted', updatedAt: new Date() },
-    });
+    const scope = await resolveRetireScope(prisma, { personaIds, personalityId });
+    const [totalCount, lockedCount] = await countPurgeScope(
+      prisma,
+      personaIds,
+      personalityId,
+      scope.kept
+    );
 
-    if (result.count > 0) {
+    const deletedCount = await retireMemories(prisma, pending, scope.deletable);
+
+    if (deletedCount > 0) {
       // R8 fact layer: retire facts whose sources just died (fail-soft inside).
       await propagateDeletionToFacts(prisma);
     }
@@ -422,7 +412,7 @@ export const handlePurge = (deps: RouteDeps): RequestHandler => {
         personaScope: tokenPersonaId !== undefined ? 'one' : 'all',
         personaCount: personaIds.length,
         totalBefore: totalCount,
-        deletedCount: result.count,
+        deletedCount,
         lockedPreserved: lockedCount,
         pendingDeleted: pending.count,
       },
@@ -432,14 +422,14 @@ export const handlePurge = (deps: RouteDeps): RequestHandler => {
     sendCustomSuccess(
       res,
       {
-        deletedCount: result.count,
+        deletedCount,
         lockedPreserved: lockedCount,
         personalityId,
         personalityName: personality.name,
         message:
           lockedCount > 0
-            ? `Purged ${result.count} memories for ${personality.name}. ${lockedCount} locked (core) memories were preserved.`
-            : `Purged all ${result.count} memories for ${personality.name}.`,
+            ? `Purged ${deletedCount} memories for ${personality.name}. ${lockedCount} locked (core) memories were preserved.`
+            : `Purged all ${deletedCount} memories for ${personality.name}.`,
       },
       StatusCodes.OK
     );

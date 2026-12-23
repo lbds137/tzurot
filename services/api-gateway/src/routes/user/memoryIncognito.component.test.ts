@@ -530,4 +530,120 @@ describe('handleIncognitoForget (component, PGLite)', () => {
     const left = await prisma.pendingMemory.findMany({ select: { text: true }, take: 100 });
     expect(left.map(row => row.text).sort()).toEqual(['other character', 'other user', 'too old']);
   });
+
+  describe('chunk groups', () => {
+    async function seedChunk(opts: {
+      id: string;
+      chunkGroupId: string;
+      createdAt: Date;
+      isLocked?: boolean;
+    }): Promise<void> {
+      await prisma.$executeRaw`
+        INSERT INTO memories
+          (id, personality_id, persona_id, content, message_ids, senders, is_locked, visibility, chunk_group_id, created_at, updated_at)
+        VALUES
+          (${opts.id}::uuid, ${PERSONALITY_A}::uuid, ${PERSONA}::uuid, 'chunk text',
+           '{}'::text[], '{}'::text[], ${opts.isLocked ?? false}, 'normal',
+           ${opts.chunkGroupId}::uuid, ${opts.createdAt}, ${opts.createdAt})
+      `;
+    }
+
+    async function visibilityOf(ids: string[]): Promise<Record<string, string>> {
+      const rows = await prisma.memory.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, visibility: true },
+      });
+      return Object.fromEntries(rows.map(row => [row.id, row.visibility]));
+    }
+
+    const GROUP_LOCKED_IN_WINDOW = '6b2d0f66-0000-4000-8000-00000000f501';
+    const GROUP_UNLOCKED = '6b2d0f66-0000-4000-8000-00000000f502';
+    const GROUP_LOCKED_OUTSIDE_WINDOW = '6b2d0f66-0000-4000-8000-00000000f503';
+    const CHUNKS_LOCKED_IN_WINDOW = [
+      '6b2d0f66-0000-4000-8000-00000000f511',
+      '6b2d0f66-0000-4000-8000-00000000f512',
+      '6b2d0f66-0000-4000-8000-00000000f513',
+    ];
+    const CHUNKS_UNLOCKED = [
+      '6b2d0f66-0000-4000-8000-00000000f521',
+      '6b2d0f66-0000-4000-8000-00000000f522',
+      '6b2d0f66-0000-4000-8000-00000000f523',
+    ];
+    const CHUNKS_OUTSIDE_LOCK = [
+      '6b2d0f66-0000-4000-8000-00000000f531',
+      '6b2d0f66-0000-4000-8000-00000000f532',
+      '6b2d0f66-0000-4000-8000-00000000f533',
+    ];
+
+    it('keeps all three chunks of a memory when one of them is locked', async () => {
+      const fiveMinAgo = new Date(Date.now() - 5 * 60_000);
+      await seedChunk({
+        id: CHUNKS_LOCKED_IN_WINDOW[0],
+        chunkGroupId: GROUP_LOCKED_IN_WINDOW,
+        createdAt: fiveMinAgo,
+      });
+      await seedChunk({
+        id: CHUNKS_LOCKED_IN_WINDOW[1],
+        chunkGroupId: GROUP_LOCKED_IN_WINDOW,
+        createdAt: fiveMinAgo,
+        isLocked: true,
+      });
+      await seedChunk({
+        id: CHUNKS_LOCKED_IN_WINDOW[2],
+        chunkGroupId: GROUP_LOCKED_IN_WINDOW,
+        createdAt: fiveMinAgo,
+      });
+
+      const { req, res } = reqRes({ personalityId: PERSONALITY_A, timeframe: '15m' });
+      await handleIncognitoForget({ prisma })(req as unknown as Request, res, vi.fn());
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      const visibility = await visibilityOf(CHUNKS_LOCKED_IN_WINDOW);
+      expect(Object.values(visibility)).toEqual(['normal', 'normal', 'normal']);
+    });
+
+    it('deletes every chunk of a memory when none of them is locked', async () => {
+      const fiveMinAgo = new Date(Date.now() - 5 * 60_000);
+      for (const id of CHUNKS_UNLOCKED) {
+        await seedChunk({ id, chunkGroupId: GROUP_UNLOCKED, createdAt: fiveMinAgo });
+      }
+
+      const { req, res } = reqRes({ personalityId: PERSONALITY_A, timeframe: '15m' });
+      await handleIncognitoForget({ prisma })(req as unknown as Request, res, vi.fn());
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      const visibility = await visibilityOf(CHUNKS_UNLOCKED);
+      expect(Object.values(visibility)).toEqual(['deleted', 'deleted', 'deleted']);
+    });
+
+    it('keeps in-window siblings of a locked chunk that sits outside the window', async () => {
+      const fiveMinAgo = new Date(Date.now() - 5 * 60_000);
+      const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60_000);
+      await seedChunk({
+        id: CHUNKS_OUTSIDE_LOCK[0],
+        chunkGroupId: GROUP_LOCKED_OUTSIDE_WINDOW,
+        createdAt: fiveMinAgo,
+      });
+      await seedChunk({
+        id: CHUNKS_OUTSIDE_LOCK[1],
+        chunkGroupId: GROUP_LOCKED_OUTSIDE_WINDOW,
+        createdAt: fiveMinAgo,
+      });
+      await seedChunk({
+        id: CHUNKS_OUTSIDE_LOCK[2],
+        chunkGroupId: GROUP_LOCKED_OUTSIDE_WINDOW,
+        createdAt: twoHoursAgo,
+        isLocked: true,
+      });
+
+      const { req, res } = reqRes({ personalityId: PERSONALITY_A, timeframe: '15m' });
+      await handleIncognitoForget({ prisma })(req as unknown as Request, res, vi.fn());
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      const visibility = await visibilityOf(CHUNKS_OUTSIDE_LOCK);
+      expect(visibility[CHUNKS_OUTSIDE_LOCK[0]]).toBe('normal');
+      expect(visibility[CHUNKS_OUTSIDE_LOCK[1]]).toBe('normal');
+      expect(visibility[CHUNKS_OUTSIDE_LOCK[2]]).toBe('normal');
+    });
+  });
 });

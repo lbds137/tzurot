@@ -21,7 +21,14 @@ import { type Prisma, type PrismaClient } from '@tzurot/common-types/services/pr
 import { IncognitoForgetRequestSchema } from '@tzurot/common-types/types/memory-modes';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { userRoutes } from '@tzurot/clients';
-import { markHistoryWindowIncognito, propagateDeletionToFacts } from '@tzurot/conversation-history';
+import {
+  deletePendings,
+  keepPinnedGroups,
+  markHistoryWindowIncognito,
+  pinnedGroupsWithin,
+  propagateDeletionToFacts,
+  retireMemoriesReturning,
+} from '@tzurot/conversation-history';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { sendError, sendCustomSuccess } from '../../utils/responseHelpers.js';
 import { ErrorResponses } from '../../utils/errorResponses.js';
@@ -72,9 +79,9 @@ interface ForgetWindowResult {
  */
 async function executeForgetWindow(
   prisma: PrismaClient,
-  params: { personaIds: string[]; personalityId: string; cutoff: Date; now: Date }
+  params: { personaIds: string[]; personalityId: string; cutoff: Date }
 ): Promise<ForgetWindowResult> {
-  const { personaIds, personalityId, cutoff, now } = params;
+  const { personaIds, personalityId, cutoff } = params;
   const whereClause: Prisma.MemoryWhereInput = {
     personaId: { in: personaIds },
     createdAt: { gte: cutoff },
@@ -98,20 +105,21 @@ async function executeForgetWindow(
 
     // Memories still waiting for a storage retry. Must precede the memory update:
     // the retry inserts only while its pending row exists.
-    // eslint-disable-next-line @tzurot/no-direct-memory-retire -- not moved to retireMemories yet (TASK-1869)
-    const pending = await tx.pendingMemory.deleteMany({
-      where: {
-        personaId: { in: personaIds },
-        createdAt: { gte: cutoff },
-        ...(personalityId !== 'all' ? { personalityId } : {}),
-      },
+    const pending = await deletePendings(tx, {
+      personaId: { in: personaIds },
+      createdAt: { gte: cutoff },
+      ...(personalityId !== 'all' ? { personalityId } : {}),
     });
 
-    // eslint-disable-next-line @tzurot/no-direct-memory-retire -- not moved to retireMemories yet (TASK-1869)
-    const deletedRows = await tx.memory.updateManyAndReturn({
-      where: whereClause,
-      data: { visibility: 'deleted', updatedAt: now },
-      select: { personalityId: true },
+    // Read right before the write. No window here: a locked chunk outside the
+    // cutoff still protects its siblings inside it.
+    const pinned = await pinnedGroupsWithin(tx, {
+      personaId: { in: personaIds },
+      ...(personalityId !== 'all' ? { personalityId } : {}),
+    });
+    const deletedRows = await retireMemoriesReturning(tx, pending, {
+      ...whereClause,
+      AND: [keepPinnedGroups(pinned)],
     });
 
     const memoryPIds = [...new Set(deletedRows.map(row => row.personalityId))];
@@ -189,7 +197,7 @@ async function handleForget(
   const cutoff = new Date(now.getTime() - TIMEFRAME_MS[timeframe]);
 
   const { deletedCount, memoryPersonalityIds, historyMarkedCount, digestsCleared, pendingDeleted } =
-    await executeForgetWindow(prisma, { personaIds, personalityId, cutoff, now });
+    await executeForgetWindow(prisma, { personaIds, personalityId, cutoff });
 
   if (deletedCount > 0) {
     // R8 fact layer: retire facts sourced from the deleted memories (fail-soft
