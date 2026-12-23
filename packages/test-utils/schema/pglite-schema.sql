@@ -485,6 +485,7 @@ CREATE TABLE "shapes_persona_mappings" (
 CREATE TABLE "job_results" (
     "job_id" VARCHAR(255) NOT NULL,
     "request_id" VARCHAR(255) NOT NULL,
+    "user_id" UUID,
     "result" JSONB NOT NULL,
     "status" VARCHAR(50) NOT NULL,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -924,6 +925,9 @@ CREATE INDEX "shapes_persona_mappings_persona_id_idx" ON "shapes_persona_mapping
 CREATE INDEX "job_results_status_completed_at_idx" ON "job_results"("status", "completed_at");
 
 -- CreateIndex
+CREATE INDEX "job_results_user_id_idx" ON "job_results"("user_id");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "llm_diagnostic_logs_request_id_key" ON "llm_diagnostic_logs"("request_id");
 
 -- CreateIndex
@@ -1159,6 +1163,9 @@ ALTER TABLE "memory_facts" ADD CONSTRAINT "memory_facts_superseded_by_id_fkey" F
 
 -- AddForeignKey
 ALTER TABLE "shapes_persona_mappings" ADD CONSTRAINT "shapes_persona_mappings_persona_id_fkey" FOREIGN KEY ("persona_id") REFERENCES "personas"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "job_results" ADD CONSTRAINT "job_results_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "user_credentials" ADD CONSTRAINT "user_credentials_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
