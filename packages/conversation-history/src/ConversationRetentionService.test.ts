@@ -400,6 +400,24 @@ describe('ConversationRetentionService', () => {
       );
     });
 
+    it.each([
+      ['an empty history', []],
+      ['a history with rows', [{ id: 'msg-1' }]],
+    ])('retires facts once, between the two, over %s', async (_label, rows) => {
+      mockPrismaClient.conversationHistory.findMany.mockResolvedValue(rows);
+      mockPrismaClient.conversationHistory.deleteMany.mockResolvedValue({ count: rows.length });
+
+      await service.clearHistory('channel-123', 'personality-456');
+
+      expect(mockPropagateDeletionToFacts).toHaveBeenCalledTimes(1);
+      expect(mockPropagateDeletionToFacts).toHaveBeenCalledWith(mockPrismaClient);
+      const factsAt = mockPropagateDeletionToFacts.mock.invocationCallOrder[0];
+      expect(mockForgetUntriggeredMemories.mock.invocationCallOrder[0]).toBeLessThan(factsAt);
+      expect(factsAt).toBeLessThan(
+        mockPrismaClient.conversationHistory.findMany.mock.invocationCallOrder[0]
+      );
+    });
+
     it('rejects the purge and deletes nothing when the step fails', async () => {
       mockForgetUntriggeredMemories.mockRejectedValueOnce(new Error('refused'));
 
@@ -407,6 +425,7 @@ describe('ConversationRetentionService', () => {
         'refused'
       );
 
+      expect(mockPropagateDeletionToFacts).not.toHaveBeenCalled();
       expect(mockPrismaClient.conversationHistory.findMany).not.toHaveBeenCalled();
       expect(mockPrismaClient.conversationHistory.deleteMany).not.toHaveBeenCalled();
     });

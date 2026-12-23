@@ -17,6 +17,7 @@ import { idPrefix } from '@tzurot/common-types/utils/logContentPreview';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import {
   deletePendingMemoriesForMessages,
+  propagateDeletionToFacts,
   propagateDeletionToMemories,
 } from './memoryDeletionPropagation.js';
 import { forgetUntriggeredMemories } from './purgeUntriggeredMemories.js';
@@ -118,6 +119,7 @@ export class ConversationRetentionService {
    * Memories of turns without a trigger message hold no message id, so they go
    * by scope before the first batch (`forgetUntriggeredMemories`); if that step
    * fails, nothing is deleted (ConversationRetentionService.component.test.ts).
+   * The fact cascade then runs on every purge, history rows or not.
    *
    * @param channelId Channel ID
    * @param personalityId Personality ID
@@ -142,6 +144,9 @@ export class ConversationRetentionService {
       // May throw: nothing is deleted yet, so a failure leaves everything for a
       // retry, and the history rows it reads its window from are still there.
       await forgetUntriggeredMemories(this.prisma, { channelId, ...scope });
+      // Runs on every purge, so a repeat retires facts an interrupted one
+      // missed. Catches its own errors.
+      await propagateDeletionToFacts(this.prisma);
 
       const count = await deleteMessagesInBatches(this.prisma, where, async discordMessageIds => {
         // Order matters: pending rows first, then the memories. ai-worker's

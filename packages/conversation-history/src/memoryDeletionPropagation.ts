@@ -9,10 +9,11 @@
  * the derived memory back into the next prompt.
  *
  * Serves BOTH deletion paths. A purge calls `forgetUntriggeredMemories` (the
- * memories with no trigger message), then `deletePendingMemoriesForMessages`,
- * then `propagateDeletionToMemories`; a sync-found deletion runs its own
- * transaction (`forgetDeletedMessages.ts`, which also forgets a deleted reply's
- * memory) and calls the fact cascade and the pinned-memory warning from here.
+ * memories with no trigger message), then `propagateDeletionToFacts`, then per
+ * batch `deletePendingMemoriesForMessages` and `propagateDeletionToMemories`; a
+ * sync-found deletion runs its own transaction (`forgetDeletedMessages.ts`,
+ * which also forgets a deleted reply's memory) and calls the fact cascade and
+ * the pinned-memory warning from here.
  * A purge must propagate itself: it hard-deletes the very rows a later sync
  * would resolve message ids from.
  *

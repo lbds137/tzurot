@@ -532,10 +532,11 @@ describe('ConversationRetentionService', () => {
       data: {
         personaId?: string;
         personalityId?: string;
-        channelId?: string;
+        channelId?: string | null;
         createdAt?: Date;
         messageIds?: string[];
         isSummarized?: boolean;
+        visibility?: string;
         type?: string;
         isLocked?: boolean;
         chunkGroupId?: string;
@@ -751,6 +752,34 @@ describe('ConversationRetentionService', () => {
 
       expect(await remembered()).toEqual([]);
       expect(await stillWaiting()).toEqual([]);
+    });
+
+    it('retires on a repeat the facts of an interrupted purge, with no history left', async () => {
+      const fact = await factOf(await weighIn('already forgotten', { visibility: 'deleted' }));
+      expect(await factVisibility(fact)).toBe('normal');
+
+      await service.clearHistory(testChannelId, testPersonalityId);
+
+      expect(await factVisibility(fact)).toBe('deleted');
+    });
+
+    it('keeps a row shaped as the conversation importer writes it', async () => {
+      await reply();
+      await weighIn('control');
+      await weighIn('imported', { channelId: null, isSummarized: false, type: 'memory' });
+
+      await service.clearHistory(testChannelId, testPersonalityId);
+
+      expect(await remembered()).toEqual(['imported']);
+    });
+
+    it('forgets a memory stamped by a clock running ahead', async () => {
+      await reply();
+      await weighIn('stamped ahead', { createdAt: new Date(Date.now() + 5 * 60_000) });
+
+      await service.clearHistory(testChannelId, testPersonalityId);
+
+      expect(await remembered()).toEqual([]);
     });
 
     it('rejects with everything left in place when the memory update fails', async () => {
