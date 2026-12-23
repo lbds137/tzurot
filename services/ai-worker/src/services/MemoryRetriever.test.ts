@@ -866,7 +866,7 @@ describe('MemoryRetriever', () => {
         );
 
         expect(findMany).not.toHaveBeenCalled();
-        expect(result.get('persona-1')?.timezone).toBeUndefined();
+        expect(result.size).toBe(0);
       });
     });
   });

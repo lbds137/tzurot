@@ -81,7 +81,12 @@ function job(): Job<LLMGenerationJobData> {
       jobType: JobType.LLMGeneration,
       personality: RESPONDER,
       message: 'hey',
-      context: { kind: 'envelope', userId: 'u-1', rawAssemblyInputs: { rawMessageContent: 'hey' } },
+      context: {
+        kind: 'envelope',
+        userId: 'u-1',
+        rawAssemblyInputs: { rawMessageContent: 'hey' },
+        turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
+      },
     },
   } as unknown as Job<LLMGenerationJobData>;
 }

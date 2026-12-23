@@ -167,6 +167,7 @@ describe('RawEnvelope contract — consumer derivation over PGLite', () => {
       channelId: CHANNEL_ID,
       serverId: GUILD_ID,
       rawAssemblyInputs,
+      turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
     }) as JobContext;
 
   it('base fixture: trigger content passes through + identity resolves from DB', async () => {

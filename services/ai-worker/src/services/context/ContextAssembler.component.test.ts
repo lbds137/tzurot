@@ -191,6 +191,7 @@ describe('ContextAssembler.assembleCore — PGLite component', () => {
       channelId: CHANNEL_ID,
       serverId: GUILD_ID,
       rawAssemblyInputs: rawAssemblyInputsSchema.parse({ rawMessageContent: 'live trigger' }),
+      turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
       ...partial,
     } as JobContext;
   }
