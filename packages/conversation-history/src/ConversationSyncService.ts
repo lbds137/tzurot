@@ -275,10 +275,7 @@ export class ConversationSyncService {
       return 0;
     }
 
-    const deleteCount =
-      straddlingIds.length > 0
-        ? await this.softDeleteMessages(deletedMessageIds, straddlingIds)
-        : await this.softDeleteMessages(deletedMessageIds);
+    const deleteCount = await this.softDeleteMessages(deletedMessageIds, straddlingIds);
     logger.info(
       { channelId, deletedCount: deleteCount },
       'Soft deleted messages not found in Discord'
@@ -297,7 +294,7 @@ export class ConversationSyncService {
    *   but their reply memory is not judged
    * @returns Number of messages successfully soft deleted
    */
-  async softDeleteMessages(messageIds: string[], straddlingIds?: string[]): Promise<number> {
+  async softDeleteMessages(messageIds: string[], straddlingIds: string[] = []): Promise<number> {
     if (messageIds.length === 0) {
       return 0;
     }

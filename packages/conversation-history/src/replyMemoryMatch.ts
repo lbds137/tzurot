@@ -4,15 +4,16 @@
  */
 
 import { splitMemoryContent } from '@tzurot/common-types/utils/memoryContentSplit';
-import { CHUNK_PREFIX_LENGTH } from './untriggeredMemoryCandidates.js';
+import { chunkPrefix } from './untriggeredMemoryCandidates.js';
 
 /**
  * How long after a reply row's `createdAt` an untriggered memory of it can
  * still appear: the bot tracks a job for at most 40 minutes
  * (`TRACKED_JOB_MAX_LIFETIME_MS` in bot-client's `JobTracker`), so the worker
- * cannot store a memory for the reply later than that. Also the age past
- * which a same-trigger memory with another reply text can no longer belong to
- * a reroll in flight.
+ * cannot store a memory for the reply later than that. The gateway's
+ * edit/reroll plan (`historyEditMemoryPrimary.ts`) alone also uses it as an age
+ * rule: the age past which a same-trigger memory with another reply text can no
+ * longer belong to a reroll in flight.
  */
 export const UNTRIGGERED_MEMORY_WINDOW_MS = 40 * 60 * 1000;
 
@@ -64,7 +65,7 @@ export function holdsReply(text: string, reply: string): boolean {
 
 /** Whether a chunk holds the reply's start, ignoring whitespace. */
 export function holdsReplyStart(text: string, reply: string): boolean {
-  const start = stripWhitespace(reply.slice(0, CHUNK_PREFIX_LENGTH));
+  const start = stripWhitespace(chunkPrefix(reply));
   return start !== '' && stripWhitespace(text).includes(start);
 }
 
