@@ -446,7 +446,7 @@ describe('Admin Settings Dashboard', () => {
   });
 
   describe('Reset page (admin has no Reset all)', () => {
-    const memoryPageSession = () => ({
+    const ltmPageSession = () => ({
       data: {
         userId: 'user-456',
         entityId: 'global',
@@ -486,7 +486,7 @@ describe('Admin Settings Dashboard', () => {
       };
 
     it("Reset page clears exactly the page's locally-set settings in one PATCH", async () => {
-      mockSessionManager.get.mockReturnValue(memoryPageSession());
+      mockSessionManager.get.mockReturnValue(ltmPageSession());
       const interaction = buttonWithReset('admin-settings::reset-confirm::global::page:ltm');
       stub.updateAdminSettings.mockResolvedValue(ok({ ...mockSettings, configDefaults: null }));
 
@@ -501,7 +501,7 @@ describe('Admin Settings Dashboard', () => {
       expect(rendered.title).toContain('Long-term memory');
     });
 
-    it('Reset page renders on exactly the three cascade pages, never on a System page', () => {
+    it('Reset page renders on exactly the four cascade pages, never on a System page', () => {
       const session: SettingsDashboardSession = {
         level: 'global',
         entityId: 'global',
@@ -561,7 +561,7 @@ describe('Admin Settings Dashboard', () => {
     });
 
     it('a forged Reset page on a System page answers the out-of-date notice', async () => {
-      mockSessionManager.get.mockReturnValue(memoryPageSession());
+      mockSessionManager.get.mockReturnValue(ltmPageSession());
       const interaction = buttonWithReset('admin-settings::reset-confirm::global::page:sys-memory');
 
       await handleAdminSettingsButton(interaction);

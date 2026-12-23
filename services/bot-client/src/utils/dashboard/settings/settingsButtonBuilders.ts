@@ -1,7 +1,7 @@
 /**
  * Settings dashboard button-row builders — the per-setting-type control rows
  * (tri-state / boolean / enum / edit), the navigation rows (back /
- * pagination) and the reset rows (Reset page on an overview page, Reset all
+ * home) and the reset rows (Reset page on an overview page, Reset all
  * on the home page). Extracted from SettingsDashboardBuilder to keep it within the
  * max-lines budget; the Builder's message assemblers compose these.
  */

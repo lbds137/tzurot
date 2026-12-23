@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3236,
-    "sites": 7431
+    "entries": 3239,
+    "sites": 7436
   },
   "entries": [
     {
@@ -1206,6 +1206,18 @@
     },
     {
       "category": "client-methods",
+      "file": "services/bot-client/src/commands/character/characterMemorySwitchSettings.ts",
+      "symbol": "id",
+      "count": 2
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/character/characterMemorySwitchSettings.ts",
+      "symbol": "user",
+      "count": 2
+    },
+    {
+      "category": "client-methods",
       "file": "services/bot-client/src/commands/character/create.ts",
       "symbol": "channelId",
       "count": 1
@@ -1425,6 +1437,12 @@
       "file": "services/bot-client/src/commands/character/sections.ts",
       "symbol": "escapeMarkdown",
       "count": 3
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/character/settings.ts",
+      "symbol": "id",
+      "count": 1
     },
     {
       "category": "client-methods",
