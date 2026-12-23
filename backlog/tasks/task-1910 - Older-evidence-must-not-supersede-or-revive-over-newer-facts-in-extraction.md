@@ -42,4 +42,7 @@ More for the spec:
 - Repairing the 144 wrong retirements is separate and changes prod data: count again after the guard ships, then ask Lila.
 
 DECISION (Lila, 2026-12-23, question tool): "Keep it as history (Recommended)". When an older chat gives a fact that disagrees with a newer one, the newer stays current, and the older is saved already marked as replaced by the newer. The character does not state it as current, and the old chat can be flagged as out of date when it comes up.
+
+STATE 2026-12-23: built and committed as 312687ef0 on fix/newest-evidence-wins, in the worktree .claude/worktrees/agent-af82d711378964c19 (branch is in place, no transfer needed). Cloud run task1910-312687ef0d-20261223T174425Z. Next: record the green run, push, PR to develop, monitor, review, merge.
+After the release: count the wrong retirements again (docs/local/task-1910-dates.ts), then ask Lila about the repair. That count will also show a few correct rows: a statement that stays history keeps its old date, and can retire an older conflict from newer evidence. TASK-1912 holds the known gap (a repeat does not refresh the date).
 <!-- SECTION:NOTES:END -->
