@@ -75,6 +75,7 @@ function makeSetup(options: {
   budgetAllowed?: boolean;
   /** tier defaults to 'observed' — set 'corrected' to exercise the tier shield. */
   similarFacts?: (Omit<SimilarFact, 'tier'> & { tier?: string })[];
+  forgottenFacts?: { id: string; entityTags: string[]; similarity: number }[];
   knownFacts?: {
     id: string;
     statement: string;
@@ -117,6 +118,7 @@ function makeSetup(options: {
   const factStore = {
     getRecentActiveFacts: vi.fn().mockResolvedValue(withTier(options.knownFacts ?? [])),
     findSimilarActiveFacts: vi.fn().mockResolvedValue(withTier(options.similarFacts ?? [])),
+    findForgottenFacts: vi.fn().mockResolvedValue(options.forgottenFacts ?? []),
     embedStatement: vi.fn().mockResolvedValue(new Array(384).fill(0.1)),
     commitExtractionGroup: commitMock,
   } as unknown as FactStore;
@@ -423,7 +425,12 @@ describe('FactExtractionService', () => {
 
     expect(s.commitMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        facts: [expect.objectContaining({ supersededIds: [] })],
+        facts: [
+          expect.objectContaining({
+            supersededIds: [],
+            protectedConflictIds: ['locked-fact', 'locked-similar'],
+          }),
+        ],
       })
     );
   });
@@ -469,7 +476,12 @@ describe('FactExtractionService', () => {
 
     expect(s.commitMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        facts: [expect.objectContaining({ supersededIds: [] })],
+        facts: [
+          expect.objectContaining({
+            supersededIds: [],
+            protectedConflictIds: ['corrected-fact', 'corrected-similar'],
+          }),
+        ],
       })
     );
   });
@@ -513,6 +525,39 @@ describe('FactExtractionService', () => {
       expect.objectContaining({
         facts: [expect.objectContaining({ supersededIds: ['similar-overlap'] })],
       })
+    );
+  });
+
+  it('drops a restatement of a forgotten fact but still commits the group', async () => {
+    const s = makeSetup({
+      forgottenFacts: [{ id: 'forgotten-1', entityTags: ['user:alice'], similarity: 0.95 }],
+    });
+
+    await s.service.processBatch(job);
+
+    expect(s.factStore.findForgottenFacts).toHaveBeenCalledWith(
+      expect.any(Array),
+      PERSONALITY,
+      PERSONA_A,
+      new Date('2026-01-12T00:00:00Z')
+    );
+    expect(s.commitMock).toHaveBeenCalledWith(
+      expect.objectContaining({ memoryIds: [MEM(1), MEM(2)], facts: [] })
+    );
+  });
+
+  it('keeps a fact whose forgotten neighbor is below the floor or about another subject', async () => {
+    const s = makeSetup({
+      forgottenFacts: [
+        { id: 'far', entityTags: ['user:alice'], similarity: 0.5 },
+        { id: 'other-subject', entityTags: ['user:bob'], similarity: 0.95 },
+      ],
+    });
+
+    await s.service.processBatch(job);
+
+    expect(s.commitMock).toHaveBeenCalledWith(
+      expect.objectContaining({ facts: [expect.any(Object)] })
     );
   });
 

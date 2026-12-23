@@ -29,19 +29,21 @@ import {
   type EpisodeSupersessionRow,
 } from './episodeSupersessionQuery.js';
 import {
-  buildFactUpsertSql,
   commitExtractionGroup as commitExtractionGroupTx,
   type CommitExtractionGroupInput,
   type CommitExtractionGroupResult,
-  type NewFact,
 } from './factGroupCommit.js';
+import {
+  queryForgottenFacts,
+  writePreparedFact,
+  type ForgottenFactMatch,
+  type NewFact,
+} from './factSupersessionWrite.js';
 
 export {
   ConcurrentExtractionConflictError,
   type CommitExtractionGroupInput,
   type CommitExtractionGroupResult,
-  type NewFact,
-  type PreparedFact,
 } from './factGroupCommit.js';
 
 const logger = createLogger('FactStore');
@@ -90,15 +92,6 @@ export interface LinkedFact {
   statement: string;
   salience: number;
   sourceMemoryIds: string[];
-}
-
-/** User protections extraction must honor when resolving supersession targets:
- * an explicit lock, or a user-authored correction (tier outranks the model). */
-export function isProtectedFromAutoSupersession(fact: {
-  isLocked: boolean;
-  tier: string;
-}): boolean {
-  return fact.isLocked || fact.tier === 'corrected';
 }
 
 export class FactStore {
@@ -418,6 +411,20 @@ export class FactStore {
   }
 
   /**
+   * Forgotten same-scope facts near `embedding`, forgotten after
+   * `forgottenAfter`, so extraction can keep a removed fact from returning in
+   * new words.
+   */
+  async findForgottenFacts(
+    embedding: number[],
+    personalityId: string,
+    personaId: string | null,
+    forgottenAfter: Date
+  ): Promise<ForgottenFactMatch[]> {
+    return queryForgottenFacts(this.prisma, embedding, personalityId, personaId, forgottenAfter);
+  }
+
+  /**
    * Write one fact and mark its supersessions, atomically.
    *
    * The row insert uses raw SQL because Prisma can't write Unsupported
@@ -431,14 +438,19 @@ export class FactStore {
    * previously-SUPERSEDED statement collides with its dead row — the conflict
    * branch REACTIVATES it (clears the supersession marks), otherwise a
    * Seattle→Denver→Seattle sequence would end with no active fact at all.
+   * Revival happens only when the row's chain does not end in an active fact
+   * with newer evidence (pinned by FactExtractionService.component.test.ts); a
+   * conflicting fact with newer evidence also turns the written row into
+   * history (pinned by FactStore.component.test.ts). Both rules live in
+   * factSupersessionWrite.ts.
    * The same branch revives a row the memory-deletion cascade retired
    * (visibility='deleted'): re-telling the fact in a new conversation is
    * fresh, freely-given evidence, and the source replacement below means the
    * revived row cites only the NEW memory — the cascade's self-heal sweep
    * won't re-kill it over the deleted original.
    * Revival also refreshes valid_from to the NEW evidence time — the
-   * re-assertion is newer evidence, and a revived fact must not sort by its
-   * original (possibly ancient) source time. FORGOTTEN facts stay dead (user
+   * re-assertion is the evidence now behind it, and a revived fact must not sort
+   * by its original (possibly ancient) source time. FORGOTTEN facts stay dead (user
    * removal is terminal), and locked or corrected-tier rows are never touched
    * (user-authored state outranks the model); a same-batch retry of an ACTIVE
    * fact no-ops as before.
@@ -454,28 +466,15 @@ export class FactStore {
     embedding: number[]
   ): Promise<string> {
     const id = generateMemoryFactUuid(fact.personalityId, fact.personaId, fact.statement);
-    const targetIds = supersededIds.filter(sid => sid !== id);
     const now = new Date();
+    const prepared = { fact, supersededIds, protectedConflictIds: [], embedding };
 
-    await this.prisma.$transaction([
-      this.prisma.$executeRaw(buildFactUpsertSql(id, fact, embedding, now)),
-      this.prisma.memoryFact.updateMany({
-        // DB-level protection guard: extraction must NEVER self-supersede or
-        // auto-supersede a user-locked fact or a user-authored correction even
-        // if caller pre-filtering regresses — the invariant is enforced here too.
-        where: {
-          id: { in: targetIds, not: id },
-          supersededAt: null,
-          isLocked: false,
-          forgotten: false,
-          tier: { not: 'corrected' },
-        },
-        data: { supersededAt: now, supersededById: id },
-      }),
-    ]);
+    await this.prisma.$transaction(async tx => {
+      await writePreparedFact(tx, prepared, id, now, { mergeActiveSources: false });
+    });
 
     logger.debug(
-      { factId: id, supersededCount: targetIds.length },
+      { factId: id, supersededCount: supersededIds.filter(sid => sid !== id).length },
       'Fact written with supersessions'
     );
     return id;

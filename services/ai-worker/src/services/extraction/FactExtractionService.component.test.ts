@@ -103,13 +103,14 @@ describe('FactExtractionService (component, PGLite)', () => {
     return new ExtractionBudget(redis, allowed ? 100 : 1);
   }
 
-  async function seedEpisode(text: string): Promise<string> {
+  async function seedEpisode(text: string, createdAt?: string): Promise<string> {
+    const createdSql = createdAt === undefined ? 'NOW()' : `'${createdAt}'::timestamp`;
     const id = deterministicMemoryUuid(PERSONA, PERSONALITY, text);
     const vec = await embeddings.getEmbedding(text);
     const vecLiteral = `[${Array.from(vec ?? []).join(',')}]`;
     await prisma.$executeRawUnsafe(
       `INSERT INTO memories (id, persona_id, personality_id, content, embedding, created_at, updated_at)
-       VALUES ('${id}', '${PERSONA}', '${PERSONALITY}', $1, '${vecLiteral}'::vector, NOW(), NOW())
+       VALUES ('${id}', '${PERSONA}', '${PERSONALITY}', $1, '${vecLiteral}'::vector, ${createdSql}, NOW())
        ON CONFLICT (id) DO NOTHING`,
       text
     );
@@ -775,6 +776,7 @@ describe('FactExtractionService (component, PGLite)', () => {
               validFrom: new Date(),
             },
             supersededIds: [],
+            protectedConflictIds: [],
             embedding,
           },
         ],
@@ -935,5 +937,393 @@ describe('FactExtractionService (component, PGLite)', () => {
     expect(
       (await prisma.memory.findUniqueOrThrow({ where: { id: ep } })).factsExtractedAt
     ).toBeNull();
+  });
+
+  describe('newest evidence wins', () => {
+    const JAN = '2026-01-15T00:00:00.000Z';
+    const MAR = '2026-03-15T00:00:00.000Z';
+    const MAY = '2026-05-15T00:00:00.000Z';
+    const JUN = '2026-06-15T00:00:00.000Z';
+    const AUG = '2026-08-15T00:00:00.000Z';
+    const SEP = '2026-09-15T00:00:00.000Z';
+    const DEC = '2026-12-15T00:00:00.000Z';
+
+    interface FactSeed {
+      tags?: string[];
+      sources?: string[];
+    }
+
+    async function seedFact(
+      statement: string,
+      validFrom: string,
+      { tags = ['user'], sources = [] }: FactSeed = {}
+    ): Promise<string> {
+      return factStore.writeFactWithSupersessions(
+        {
+          personalityId: PERSONALITY,
+          personaId: PERSONA,
+          statement,
+          entityTags: tags,
+          salience: 0.6,
+          isFiction: false,
+          sourceMemoryIds: sources,
+          extractionJobId: 'seed',
+          validFrom: new Date(validFrom),
+        },
+        [],
+        await factStore.embedStatement(statement)
+      );
+    }
+
+    async function markSuperseded(id: string, successorId: string): Promise<void> {
+      await prisma.memoryFact.update({
+        where: { id },
+        data: { supersededAt: new Date(SEP), supersededById: successorId },
+      });
+    }
+
+    async function markForgotten(id: string, at: string): Promise<void> {
+      await prisma.memoryFact.update({
+        where: { id },
+        data: { forgotten: true, supersededAt: new Date(at) },
+      });
+    }
+
+    const usageRows = () => prisma.usageLog.count({ where: { userId: USER } });
+    const row = (id: string) => prisma.memoryFact.findUniqueOrThrow({ where: { id } });
+    const byStatement = (statement: string) =>
+      prisma.memoryFact.findFirstOrThrow({ where: { statement } });
+    const activeStatements = async (): Promise<string[]> =>
+      (await prisma.memoryFact.findMany({ where: { supersededAt: null, forgotten: false } }))
+        .map(f => f.statement)
+        .sort();
+    const stamp = async (ep: string): Promise<Date | null> =>
+      (await prisma.memory.findUniqueOrThrow({ where: { id: ep } })).factsExtractedAt;
+
+    async function similarityTo(statement: string, id: string): Promise<number> {
+      const vector = await factStore.embedStatement(statement);
+      const [{ similarity }] = await prisma.$queryRawUnsafe<{ similarity: number }[]>(
+        `SELECT 1 - (embedding <=> '[${vector.join(',')}]'::vector) AS similarity
+         FROM memory_facts WHERE id = '${id}'`
+      );
+      return similarity;
+    }
+
+    /** Runs one episode through the real chain with only the model faked. */
+    async function extract(
+      createdAt: string,
+      statement: string,
+      options: {
+        /** Statement of the known fact the model names as superseded. */
+        supersedes?: string;
+        tags?: string[];
+        force?: string;
+      } = {}
+    ): Promise<{ ep: string; written: number; consumed: number; refunded: number }> {
+      const ep =
+        options.force ?? (await seedEpisode(`{user}: ${statement} (${createdAt})`, createdAt));
+      const invoker = vi.fn<SystemModelInvoker>().mockImplementation(async prompt => {
+        let supersedesIndex: number | null = null;
+        if (options.supersedes !== undefined) {
+          const named = prompt
+            .split('\n')
+            .map(line => /^\[(\d+)\] (.*)$/.exec(line.trim()))
+            .find(m => m?.[2] === options.supersedes);
+          if (named === null || named === undefined) {
+            throw new Error(`"${options.supersedes}" is not in the known-facts list`);
+          }
+          supersedesIndex = Number(named[1]);
+        }
+        return {
+          content: JSON.stringify({
+            facts: [
+              {
+                statement,
+                entityTags: options.tags ?? ['user'],
+                salience: 0.7,
+                supersedesIndex,
+              },
+            ],
+          }),
+          tokensIn: 10,
+          tokensOut: 5,
+          provider: AIProvider.OpenRouter,
+          model: 'z-ai/glm-5.2',
+        };
+      });
+      const budget = makeBudget();
+      const consume = vi.spyOn(budget, 'tryConsume');
+      const refund = vi.spyOn(budget, 'refund');
+      const service = new FactExtractionService(prisma, factStore, budget, invoker);
+      const written = await service.processBatch(
+        makeJob([ep], options.force === undefined ? {} : { forceReextract: true })
+      );
+      return {
+        ep,
+        written,
+        consumed: consume.mock.calls.length,
+        refunded: refund.mock.calls.length,
+      };
+    }
+
+    const DENVER = 'The user lives in Denver';
+    const BOSTON = 'The user lives in Boston';
+
+    it('stores an older statement named against a newer fact as history', async () => {
+      const denverId = await seedFact(DENVER, DEC);
+      const before = await row(denverId);
+
+      const usageBefore = await usageRows();
+      const { ep, consumed, refunded } = await extract(AUG, BOSTON, { supersedes: DENVER });
+
+      expect({ consumed, refunded }).toEqual({ consumed: 1, refunded: 0 });
+      expect((await usageRows()) - usageBefore).toBe(1);
+
+      expect(await row(denverId)).toEqual(before);
+      const boston = await byStatement(BOSTON);
+      expect(boston.supersededAt).not.toBeNull();
+      expect(boston.supersededById).toBe(denverId);
+      expect(await activeStatements()).toEqual([DENVER]);
+      expect(await stamp(ep)).not.toBeNull();
+    });
+
+    it('applies the same rule to a target found by similarity alone', async () => {
+      const newer = 'The user favorite color is blue';
+      const older = 'The user favorite color is navy blue';
+      const newerId = await seedFact(newer, DEC, { tags: ['user', 'color'] });
+      expect(await similarityTo(older, newerId)).toBeGreaterThanOrEqual(0.88);
+
+      await extract(AUG, older, { tags: ['user', 'color'] });
+
+      expect((await byStatement(older)).supersededById).toBe(newerId);
+      expect(await activeStatements()).toEqual([newer]);
+    });
+
+    it('does not revive a replaced fact from evidence older than its replacement', async () => {
+      const aId = await seedFact(BOSTON, JAN);
+      const bId = await seedFact(DENVER, DEC);
+      await markSuperseded(aId, bId);
+      const before = await row(aId);
+
+      const { written } = await extract(MAY, BOSTON);
+
+      expect(written).toBe(0);
+      expect(await row(aId)).toEqual(before);
+      expect(await activeStatements()).toEqual([DENVER]);
+    });
+
+    it('compares with the end of the chain, not the next link', async () => {
+      const aId = await seedFact(BOSTON, JAN);
+      const bId = await seedFact('The user lives in Chicago', MAR);
+      const cId = await seedFact(DENVER, DEC);
+      await markSuperseded(aId, bId);
+      await markSuperseded(bId, cId);
+
+      await extract(MAY, BOSTON);
+
+      expect((await row(aId)).supersededById).toBe(bId);
+      expect(await activeStatements()).toEqual([DENVER]);
+    });
+
+    it('retires an older conflict even when the statement itself stays history', async () => {
+      const chicago = 'The user lives in Chicago';
+      const aId = await seedFact(BOSTON, JAN);
+      const bId = await seedFact(DENVER, DEC);
+      await markSuperseded(aId, bId);
+      const cId = await seedFact(chicago, MAR);
+
+      await extract(MAY, BOSTON, { supersedes: chicago });
+
+      expect((await row(cId)).supersededById).toBe(aId);
+      expect((await row(aId)).supersededById).toBe(bId);
+      expect(await activeStatements()).toEqual([DENVER]);
+    });
+
+    it('revives a soft-deleted fact, then yields it to a newer conflicting one', async () => {
+      const aId = await seedFact(BOSTON, JAN);
+      await prisma.memoryFact.update({ where: { id: aId }, data: { visibility: 'deleted' } });
+      const bId = await seedFact(DENVER, DEC);
+
+      await extract(MAY, BOSTON, { supersedes: DENVER });
+
+      const a = await row(aId);
+      expect(a.visibility).toBe('normal');
+      expect(a.supersededById).toBe(bId);
+      expect(await activeStatements()).toEqual([DENVER]);
+    });
+
+    it('revives a soft-deleted fact as active when nothing conflicts', async () => {
+      const aId = await seedFact(BOSTON, JAN);
+      await prisma.memoryFact.update({ where: { id: aId }, data: { visibility: 'deleted' } });
+
+      await extract(MAY, BOSTON);
+
+      const a = await row(aId);
+      expect(a.visibility).toBe('normal');
+      expect(a.supersededAt).toBeNull();
+    });
+
+    it('retires the older conflict and yields to the newer one in the same write', async () => {
+      const olderId = await seedFact('The user lives in Chicago', JAN);
+      const newerId = await seedFact(DENVER, DEC);
+      const ep = await seedEpisode('{user}: I live in Boston\n{assistant}: ok', JUN);
+
+      await factStore.commitExtractionGroup({
+        personalityId: PERSONALITY,
+        personaId: PERSONA,
+        memoryIds: [ep],
+        facts: [
+          {
+            fact: {
+              personalityId: PERSONALITY,
+              personaId: PERSONA,
+              statement: BOSTON,
+              entityTags: ['user'],
+              salience: 0.7,
+              isFiction: false,
+              sourceMemoryIds: [ep],
+              extractionJobId: 'job-both',
+              validFrom: new Date(JUN),
+            },
+            supersededIds: [olderId, newerId],
+            protectedConflictIds: [],
+            embedding: await factStore.embedStatement(BOSTON),
+          },
+        ],
+      });
+
+      const boston = await byStatement(BOSTON);
+      expect((await row(olderId)).supersededById).toBe(boston.id);
+      expect(boston.supersededById).toBe(newerId);
+      expect(await activeStatements()).toEqual([DENVER]);
+    });
+
+    it.each([
+      ['corrected', { tier: 'corrected' }],
+      ['locked', { isLocked: true }],
+    ])('yields to a newer %s fact without modifying it', async (_label, protection) => {
+      const denverId = await seedFact(DENVER, DEC);
+      await prisma.memoryFact.update({ where: { id: denverId }, data: protection });
+      const before = await row(denverId);
+
+      await extract(AUG, BOSTON, { supersedes: DENVER });
+
+      expect(await row(denverId)).toEqual(before);
+      expect((await byStatement(BOSTON)).supersededById).toBe(denverId);
+      expect(await activeStatements()).toEqual([DENVER]);
+    });
+
+    it('leaves an older locked fact and the newer statement both active', async () => {
+      const denverId = await seedFact(DENVER, JAN);
+      await prisma.memoryFact.update({ where: { id: denverId }, data: { isLocked: true } });
+
+      await extract(AUG, BOSTON, { supersedes: DENVER });
+
+      expect(await activeStatements()).toEqual([BOSTON, DENVER]);
+    });
+
+    const ALLERGY = 'The user has a peanut allergy';
+    const REWORDED = 'The user has an allergy to peanuts';
+
+    it('drops a forgotten fact reworded from evidence before the forgetting', async () => {
+      const id = await seedFact(ALLERGY, JAN, { tags: ['user', 'allergy'] });
+      await markForgotten(id, JUN);
+      expect(await similarityTo(REWORDED, id)).toBeGreaterThanOrEqual(0.88);
+
+      const usageBefore = await usageRows();
+      const { ep, written, consumed, refunded } = await extract(MAR, REWORDED, {
+        tags: ['user', 'allergy'],
+      });
+
+      expect({ consumed, refunded }).toEqual({ consumed: 1, refunded: 0 });
+      expect((await usageRows()) - usageBefore).toBe(1);
+
+      expect(written).toBe(0);
+      expect(await prisma.memoryFact.count()).toBe(1);
+      expect(await stamp(ep)).not.toBeNull();
+    });
+
+    it('learns it again from evidence after the forgetting', async () => {
+      const id = await seedFact(ALLERGY, JAN, { tags: ['user', 'allergy'] });
+      await markForgotten(id, JUN);
+
+      await extract(SEP, REWORDED, { tags: ['user', 'allergy'] });
+
+      expect(await activeStatements()).toEqual([REWORDED]);
+    });
+
+    it('retires nothing when the written row is the forgotten one', async () => {
+      const id = await seedFact(ALLERGY, JAN);
+      await markForgotten(id, JUN);
+      await seedFact(DENVER, MAR);
+
+      await extract(SEP, ALLERGY, { supersedes: DENVER });
+
+      expect((await row(id)).forgotten).toBe(true);
+      expect(await activeStatements()).toEqual([DENVER]);
+    });
+
+    it('refreshes the date and sources of a re-asserted fact that retires another', async () => {
+      const oldSource = '00000000-0000-4000-8000-000000000009';
+      const eId = await seedFact(DENVER, JAN, { sources: [oldSource] });
+      const tId = await seedFact(BOSTON, JUN);
+
+      const { ep } = await extract(DEC, DENVER, { supersedes: BOSTON });
+
+      expect((await row(tId)).supersededById).toBe(eId);
+      const e = await row(eId);
+      expect(e.supersededAt).toBeNull();
+      expect(e.validFrom).toEqual(new Date(DEC));
+      expect([...e.sourceMemoryIds].sort()).toEqual([oldSource, ep].sort());
+    });
+
+    it('lets the new fact win when the evidence dates are equal', async () => {
+      const denverId = await seedFact(DENVER, AUG);
+
+      await extract(AUG, BOSTON, { supersedes: DENVER });
+
+      expect((await row(denverId)).supersededById).toBe((await byStatement(BOSTON)).id);
+      expect(await activeStatements()).toEqual([BOSTON]);
+    });
+
+    it('keeps the newer fact active through a forced re-extraction of an older episode', async () => {
+      const denverId = await seedFact(DENVER, DEC);
+      const ep = await seedEpisode('{user}: I live in Boston\n{assistant}: ok', AUG);
+      await prisma.memory.update({ where: { id: ep }, data: { factsExtractedAt: new Date(SEP) } });
+
+      await extract(AUG, BOSTON, { supersedes: DENVER, force: ep });
+
+      expect((await row(denverId)).supersededAt).toBeNull();
+      expect((await byStatement(BOSTON)).supersededById).toBe(denverId);
+    });
+
+    it('ends with the last statement active when a move is undone in date order', async () => {
+      const SEATTLE = 'The user lives in Seattle';
+      await extract(JAN, SEATTLE);
+      await extract(MAR, DENVER, { supersedes: SEATTLE });
+      await extract(MAY, SEATTLE, { supersedes: DENVER });
+
+      expect(await activeStatements()).toEqual([SEATTLE]);
+    });
+
+    it('revives a self-pointing row, which has no active end', async () => {
+      const id = await seedFact(BOSTON, JAN);
+      await markSuperseded(id, id);
+
+      await extract(MAY, BOSTON);
+
+      expect((await row(id)).supersededAt).toBeNull();
+    });
+
+    it('revives a row in a two-row cycle, which has no active end', async () => {
+      const aId = await seedFact(BOSTON, JAN);
+      const bId = await seedFact(DENVER, DEC);
+      await markSuperseded(aId, bId);
+      await markSuperseded(bId, aId);
+
+      await extract(MAY, BOSTON);
+
+      expect((await row(aId)).supersededAt).toBeNull();
+    });
   });
 });

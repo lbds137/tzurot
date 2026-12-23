@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import type { LocalEmbeddingService } from '@tzurot/embeddings';
-import { FactStore, type NewFact } from './FactStore.js';
+import { FactStore } from './FactStore.js';
+import type { NewFact } from './factSupersessionWrite.js';
 import {
   EPISODE_FACT_MATCH_THRESHOLD,
   SUPERSESSION_CHAIN_MAX_DEPTH,
@@ -45,16 +46,20 @@ interface PrismaMocks {
 
 function makePrisma(findManyRows: unknown[] = []): PrismaMocks {
   const findManyMock = vi.fn().mockResolvedValue(findManyRows);
-  const updateManyMock = vi.fn().mockReturnValue({ __op: 'updateMany' });
-  const executeRawMock = vi.fn().mockReturnValue({ __op: 'executeRaw' });
-  const transactionMock = vi.fn().mockResolvedValue([1, { count: 1 }]);
+  const updateManyMock = vi.fn().mockResolvedValue({ count: 1 });
+  const executeRawMock = vi.fn().mockResolvedValue(1);
+  // Runs the interactive-transaction callback against the same mocked client.
+  const transactionMock = vi.fn();
+  const findUniqueMock = vi.fn().mockResolvedValue({ forgotten: false, sourceMemoryIds: [] });
+  const prisma = {
+    memoryFact: { findMany: findManyMock, updateMany: updateManyMock, findUnique: findUniqueMock },
+    $executeRaw: executeRawMock,
+    $queryRaw: vi.fn().mockResolvedValue([]),
+    $transaction: transactionMock,
+  } as unknown as PrismaClient;
+  transactionMock.mockImplementation(async (cb: (tx: unknown) => Promise<unknown>) => cb(prisma));
   return {
-    prisma: {
-      memoryFact: { findMany: findManyMock, updateMany: updateManyMock },
-      $executeRaw: executeRawMock,
-      $queryRaw: vi.fn().mockResolvedValue([]),
-      $transaction: transactionMock,
-    } as unknown as PrismaClient,
+    prisma,
     findManyMock,
     updateManyMock,
     transactionMock,
@@ -126,17 +131,24 @@ describe('FactStore', () => {
 
   describe('writeFactWithSupersessions', () => {
     it('writes the fact and marks supersessions in ONE transaction', async () => {
-      const m = makePrisma();
+      const targetId = '4f9b0f66-0000-4000-8000-000000000002';
+      const m = makePrisma([
+        {
+          id: targetId,
+          validFrom: new Date('2026-01-01T00:00:00.000Z'),
+          isLocked: false,
+          tier: 'observed',
+        },
+      ]);
       const store = new FactStore(m.prisma, makeEmbeddingService());
-      const supersededIds = ['4f9b0f66-0000-4000-8000-000000000002'];
+      const supersededIds = [targetId];
 
       const embedding = await store.embedStatement(baseFact.statement);
       const id = await store.writeFactWithSupersessions(baseFact, supersededIds, embedding);
 
-      // Both operations passed to a single $transaction call.
+      // Upsert and supersession mark run inside a single interactive transaction.
       expect(m.transactionMock).toHaveBeenCalledTimes(1);
-      const ops = m.transactionMock.mock.calls[0][0] as unknown[];
-      expect(ops).toHaveLength(2);
+      expect(m.executeRawMock).toHaveBeenCalledTimes(1);
 
       // The supersession arm: only still-active, UNLOCKED, non-forgotten rows,
       // stamped with the new id. The lock/forgotten predicates are the
@@ -149,6 +161,7 @@ describe('FactStore', () => {
           isLocked: false,
           forgotten: false,
           tier: { not: 'corrected' },
+          validFrom: { lte: baseFact.validFrom },
         },
         data: { supersededAt: new Date('2026-07-06T12:00:00.000Z'), supersededById: id },
       });
