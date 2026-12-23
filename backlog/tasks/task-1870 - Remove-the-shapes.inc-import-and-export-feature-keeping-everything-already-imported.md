@@ -43,4 +43,8 @@ Acceptance: /shapes is gone from Discord; no route, job, client method or doc of
 
 <!-- SECTION:NOTES:BEGIN -->
 Backlog sweep 2026-12-23 (Lila asked for every related task): TASK-259 and TASK-341 are ruled out now; the shapes part is dropped from TASK-268, 1719, 1720, 1644 and 939 (939 keeps the preset page and loses the shapes provenance line only for new pins; existing pins may still have come from an import). The dead ideas in doc-2, doc-14, doc-53, doc-92, doc-94 and the shapes.inc auth-cookie idea are marked. The removal PR also deletes the shapes.inc auth-cookie idea and docs/proposals/backlog/shapes-inc-auth-cookie-migration.md, updates docs/legal/TERMS_OF_SERVICE.md:51 (it promises a shapes.inc export command; goes live with the release, like the privacy line), and updates planning/active-epic.md:25, docs/README.md:64 and docs/proposals/backlog/ux-design-system-spec.md:35,116.
+
+2026-12-23, merged as PRs 3051 and 3053. Checked in dev after the deploy: memories by source_system are shapes-inc 10,491 (all with legacy_shapes_user_id), tzurot-v3 38,951, external-import 44; 6 mappings over 4 personas; import_jobs 4 completed; user_credentials 0. The new worker removed the cleanup-stuck-imports repeat entry at startup. The merged export code, run read-only from a checkout against the dev database for the 4 accounts that hold mappings, puts the mappings and the shapes-inc memories in every archive.
+
+Left before Done: (1) the queue and download half of account export has not run since the change; the weekly export smoke in dev covers it on a system account and was in cooldown on 2026-12-23, so read its next result; (2) prod counts before and after the 3.2.0 deploy; (3) /shapes gone from Discord in prod.
 <!-- SECTION:NOTES:END -->
