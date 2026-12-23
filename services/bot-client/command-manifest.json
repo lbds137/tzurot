@@ -1477,12 +1477,12 @@
           {
             "type": 2,
             "name": "fresh",
-            "description": "Fresh-start mode — replies stop using memories of you (nothing is deleted)",
+            "description": "Fresh-start mode — replies skip memories of you, recent days and other channels (nothing is deleted)",
             "options": [
               {
                 "type": 1,
                 "name": "enable",
-                "description": "Start fresh — the character stops using its memories of you (kept, not deleted)",
+                "description": "Start fresh — replies skip memories, the recent-days recap and other channels (all kept)",
                 "options": [
                   {
                     "autocomplete": true,
@@ -1520,7 +1520,7 @@
               {
                 "type": 1,
                 "name": "disable",
-                "description": "End fresh mode — the character uses its memories of you again",
+                "description": "End fresh mode — replies use memories, recent days and other channels again",
                 "options": [
                   {
                     "autocomplete": true,

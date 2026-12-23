@@ -119,6 +119,16 @@ describe('/user/memory/fresh routes', () => {
           message: expect.stringContaining('memories are kept, just not used'),
         })
       );
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: expect.stringContaining('recap of recent days'),
+        })
+      );
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: expect.stringContaining('other channels'),
+        })
+      );
     });
 
     it('supports the global "all" scope', async () => {
@@ -152,7 +162,9 @@ describe('/user/memory/fresh routes', () => {
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
           disabled: true,
-          message: expect.stringContaining('will use their memories of you again'),
+          message: expect.stringContaining(
+            'will use your memories, the recap of recent days and your history from other channels again'
+          ),
         })
       );
     });

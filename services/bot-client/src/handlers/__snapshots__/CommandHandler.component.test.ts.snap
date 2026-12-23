@@ -1845,13 +1845,13 @@ exports[`CommandHandler (component) > command structure snapshots > has a stable
     "type": 1,
   },
   {
-    "description": "Fresh-start mode — replies stop using memories of you (nothing is deleted)",
+    "description": "Fresh-start mode — replies skip memories of you, recent days and other channels (nothing is deleted)",
     "description_localizations": undefined,
     "name": "fresh",
     "name_localizations": undefined,
     "options": [
       {
-        "description": "Start fresh — the character stops using its memories of you (kept, not deleted)",
+        "description": "Start fresh — replies skip memories, the recent-days recap and other channels (all kept)",
         "description_localizations": undefined,
         "name": "enable",
         "name_localizations": undefined,
@@ -1905,7 +1905,7 @@ exports[`CommandHandler (component) > command structure snapshots > has a stable
         "type": 1,
       },
       {
-        "description": "End fresh mode — the character uses its memories of you again",
+        "description": "End fresh mode — replies use memories, recent days and other channels again",
         "description_localizations": undefined,
         "name": "disable",
         "name_localizations": undefined,

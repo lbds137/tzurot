@@ -7,7 +7,8 @@
  *
  * - Incognito Mode: memory WRITING disabled — nothing new is saved.
  * - Fresh Mode: memory READING disabled — the character replies without
- *   using its long-term memories; nothing is deleted.
+ *   using its long-term memories, the recent-days recap or history from
+ *   other channels; nothing is deleted.
  */
 
 import { z } from 'zod';

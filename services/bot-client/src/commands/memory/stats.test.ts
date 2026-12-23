@@ -132,6 +132,14 @@ describe('handleStats', () => {
       'Memory Statistics',
       expect.stringContaining('Fresh Mode Active')
     );
+    expect(mockCreateInfoEmbed).toHaveBeenCalledWith(
+      'Memory Statistics',
+      expect.stringContaining('recap of recent days')
+    );
+    expect(mockCreateInfoEmbed).toHaveBeenCalledWith(
+      'Memory Statistics',
+      expect.stringContaining('other channels')
+    );
   });
 
   it('should show no profile message when personaId is null', async () => {

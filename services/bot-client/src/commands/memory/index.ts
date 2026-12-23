@@ -8,8 +8,8 @@
  * - /memory search <query> [personality] [limit] - Semantic search of memories
  * - /memory delete <personality> [timeframe] - Batch delete memories (skips locked)
  * - /memory purge <personality> - Purge ALL memories for personality (typed confirmation)
- * - /memory fresh enable <personality> <duration> - Disable LTM retrieval (memories kept, not used)
- * - /memory fresh disable <personality> - Re-enable LTM retrieval
+ * - /memory fresh enable <personality> <duration> - Skip memories, recent-days recap, other channels (kept)
+ * - /memory fresh disable <personality> - Use all three again
  * - /memory fresh status [personality] - Overview of active fresh sessions
  * - /memory incognito enable <personality> <duration> - Disable LTM writing (memories not saved)
  * - /memory incognito disable <personality> - Re-enable LTM writing
@@ -260,13 +260,13 @@ export default defineCommand({
       group
         .setName('fresh')
         .setDescription(
-          'Fresh-start mode — replies stop using memories of you (nothing is deleted)'
+          'Fresh-start mode — replies skip memories of you, recent days and other channels (nothing is deleted)'
         )
         .addSubcommand(subcommand =>
           subcommand
             .setName('enable')
             .setDescription(
-              'Start fresh — the character stops using its memories of you (kept, not deleted)'
+              'Start fresh — replies skip memories, the recent-days recap and other channels (all kept)'
             )
             .addStringOption(option =>
               option
@@ -286,7 +286,9 @@ export default defineCommand({
         .addSubcommand(subcommand =>
           subcommand
             .setName('disable')
-            .setDescription('End fresh mode — the character uses its memories of you again')
+            .setDescription(
+              'End fresh mode — replies use memories, recent days and other channels again'
+            )
             .addStringOption(option =>
               option
                 .setName('character')

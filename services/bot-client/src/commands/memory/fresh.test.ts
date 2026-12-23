@@ -126,6 +126,14 @@ describe('Memory Fresh Handlers', () => {
         '🌱 Fresh Mode Enabled',
         expect.stringContaining('memories are kept')
       );
+      expect(mockCreateSuccessEmbed).toHaveBeenCalledWith(
+        '🌱 Fresh Mode Enabled',
+        expect.stringContaining('recap of recent days')
+      );
+      expect(mockCreateSuccessEmbed).toHaveBeenCalledWith(
+        '🌱 Fresh Mode Enabled',
+        expect.stringContaining('other channels')
+      );
       expect(mockEditReply).toHaveBeenCalledWith({ embeds: [expect.anything()] });
     });
 
@@ -188,7 +196,9 @@ describe('Memory Fresh Handlers', () => {
       expect(stub.disableFresh).toHaveBeenCalledWith({ personalityId: 'personality-uuid-123' });
       expect(mockCreateSuccessEmbed).toHaveBeenCalledWith(
         '🌱 Fresh Mode Disabled',
-        expect.stringContaining('use their memories of you again')
+        expect.stringContaining(
+          'will use your memories, the recap of recent days and your history from other channels again'
+        )
       );
     });
 
@@ -233,6 +243,14 @@ describe('Memory Fresh Handlers', () => {
       expect(mockCreateWarningEmbed).toHaveBeenCalledWith(
         '🌱 Fresh Mode Active',
         expect.stringContaining('Memories are kept')
+      );
+      expect(mockCreateWarningEmbed).toHaveBeenCalledWith(
+        '🌱 Fresh Mode Active',
+        expect.stringContaining('recap of recent days')
+      );
+      expect(mockCreateWarningEmbed).toHaveBeenCalledWith(
+        '🌱 Fresh Mode Active',
+        expect.stringContaining('other channels')
       );
     });
 
