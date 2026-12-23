@@ -431,7 +431,7 @@ export const internalFixtures: Record<string, ConformanceEntry> = {
 
   // Both export-smoke routes operate on locally-stored rows (export_jobs +
   // a BullMQ enqueue the harness's fake queue absorbs) — no external round
-  // trip, so they run for real like the user-tier account/shapes export
+  // trip, so they run for real like the user-tier account export
   // routes. `startExportSmoke` self-heals the Orphaned-Characters sentinel
   // via `ensureOrphanSentinel`, so no seed is needed for it to reach its
   // success path.
@@ -461,8 +461,8 @@ export const internalFixtures: Record<string, ConformanceEntry> = {
           fileName: 'conf-export-smoke.zip',
           fileSizeBytes: 42,
           // download_token is UNIQUE and conformance fixtures share one
-          // database — 'e'.repeat(64) and 'f'.repeat(64) are already taken
-          // (listShapesExportJobs, getAccountExportStatus).
+          // database — 'f'.repeat(64) is already taken by the user-tier
+          // account export fixture (userAccount.ts).
           downloadToken: 'd'.repeat(64),
           completedAt: new Date(),
           expiresAt: new Date(Date.now() + 3600 * 1000),

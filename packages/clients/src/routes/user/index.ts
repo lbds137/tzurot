@@ -1,14 +1,14 @@
 /**
  * User-audience route registry (composed).
  *
- * Seven source files contribute:
+ * Source files contribute:
+ *   - account.ts, feedback.ts, facts.ts
  *   - configs.ts: timezone, LLM/TTS config + overrides, model override, STT override
  *   - ownership.ts: personality, persona, persona-override CRUD
  *   - resources.ts: channel, wallet, voice resolution, voices CRUD,
  *     usage, NSFW, history
  *   - memory.ts: memory CRUD + incognito mode
  *   - config-overrides.ts: user-tier + personality-tier config cascade overrides
- *   - shapes.ts: shapes.inc BYOK (credentials, listing, async import/export)
  *   - diagnostics.ts: /diagnostic/* GETs (acceptsSubject for owner inspection)
  *
  * Split is purely a max-lines / max-imports concern; semantically it is
@@ -31,7 +31,6 @@ import { userResourceRoutes } from './resources.js';
 import { userMemoryRoutes } from './memory.js';
 import { userFactRoutes } from './facts.js';
 import { userConfigOverrideRoutes } from './config-overrides.js';
-import { userShapesRoutes } from './shapes.js';
 import { userDiagnosticRoutes } from './diagnostics.js';
 
 export const userRoutes = {
@@ -43,7 +42,6 @@ export const userRoutes = {
   ...userMemoryRoutes,
   ...userFactRoutes,
   ...userConfigOverrideRoutes,
-  ...userShapesRoutes,
   ...userDiagnosticRoutes,
 } as const satisfies Record<string, RouteDef>;
 // Re-export the sub-manifests so tests + future tooling can inspect them
@@ -57,6 +55,5 @@ export {
   userMemoryRoutes,
   userFactRoutes,
   userConfigOverrideRoutes,
-  userShapesRoutes,
   userDiagnosticRoutes,
 };

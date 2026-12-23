@@ -36,10 +36,10 @@ export async function enqueueExportJobOrMarkFailed(opts: {
         where: { id: exportJobId },
         data: {
           status: 'failed',
-          // Deliberately generic: the shapes list route returns errorMessage
-          // verbatim to the user, so a raw enqueue error (which can carry
-          // connection detail) must not be written here. The full error is
-          // warn-logged below for the operator.
+          // Deliberately generic: the account export archive includes the
+          // user's export_jobs rows, errorMessage among them, so a raw enqueue
+          // error (which can carry connection detail) must not be written
+          // here. The full error is warn-logged below for the operator.
           errorMessage: 'Failed to queue the export job — please retry.',
         },
       });

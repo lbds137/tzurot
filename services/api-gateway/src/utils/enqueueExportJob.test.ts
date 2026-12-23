@@ -59,9 +59,9 @@ describe('enqueueExportJobOrMarkFailed', () => {
     await expect(enqueueExportJobOrMarkFailed(OPTS)).rejects.toThrow('redis connection refused');
 
     // The whole point: the pending row must not be left to 409 until expiry.
-    // The stored message must be GENERIC — the shapes list route returns
-    // errorMessage verbatim to users, so the raw error (which can carry
-    // connection detail) must never be written to the row.
+    // The stored message must be GENERIC — the account export archive includes
+    // the row's errorMessage, so the raw error (which can carry connection
+    // detail) must never be written to it.
     expect(exportJobUpdate).toHaveBeenCalledWith({
       where: { id: 'export-1' },
       data: {
