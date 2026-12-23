@@ -16,6 +16,7 @@
 
 import { type Response, type RequestHandler } from 'express';
 import { StatusCodes } from 'http-status-codes';
+import { mainPoolTransactionOptions } from '@tzurot/common-types/services/poolConfig';
 import { type Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { IncognitoForgetRequestSchema } from '@tzurot/common-types/types/memory-modes';
 import { createLogger } from '@tzurot/common-types/utils/logger';
@@ -85,6 +86,16 @@ async function executeForgetWindow(
   };
 
   return prisma.$transaction(async tx => {
+    // History first: the reroll commit and abort and the forget-deleted-messages
+    // path also lock history before memories. The test "locks history, then
+    // deletes pending rows, then memories, then digests" pins this order; it
+    // does not show what two concurrent sessions do.
+    const historyResult = await markHistoryWindowIncognito(tx, {
+      personaIds,
+      ...(personalityId !== 'all' ? { personalityId } : {}),
+      cutoff,
+    });
+
     // Memories still waiting for a storage retry. Must precede the memory update:
     // the retry inserts only while its pending row exists.
     const pending = await tx.pendingMemory.deleteMany({
@@ -99,12 +110,6 @@ async function executeForgetWindow(
       where: whereClause,
       data: { visibility: 'deleted', updatedAt: now },
       select: { personalityId: true },
-    });
-
-    const historyResult = await markHistoryWindowIncognito(tx, {
-      personaIds,
-      ...(personalityId !== 'all' ? { personalityId } : {}),
-      cutoff,
     });
 
     const memoryPIds = [...new Set(deletedRows.map(row => row.personalityId))];
@@ -136,7 +141,7 @@ async function executeForgetWindow(
       digestsCleared: digestResult.count,
       pendingDeleted: pending.count,
     };
-  });
+  }, mainPoolTransactionOptions());
 }
 
 /**

@@ -176,6 +176,7 @@ describe('abortRerollAttempt', () => {
       jobResult: { findUnique: vi.fn().mockResolvedValue(null) },
       memory: { updateMany: memoryUpdateMany },
       pendingMemory: { deleteMany: pendingDeleteMany },
+      persona: { findMany: vi.fn().mockResolvedValue([{ id: 'persona-1' }]) },
     };
     const prisma = {
       $queryRaw: vi.fn().mockResolvedValue([]),

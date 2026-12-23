@@ -104,6 +104,7 @@ describe('reroll routes', () => {
     },
     memory: { updateMany: memoryUpdateMany },
     pendingMemory: { deleteMany: pendingDeleteMany },
+    persona: { findMany: vi.fn(async () => [{ id: 'persona-1' }]) },
   };
   const prisma = {
     $queryRaw: preLockQueryRaw,
@@ -698,11 +699,12 @@ describe('reroll routes', () => {
     });
 
     it('skips fact propagation when no memory was removed', async () => {
-      mockPlan.mockResolvedValueOnce({ kind: 'none' });
-      memoryUpdateMany.mockResolvedValueOnce({ count: 0 });
+      mockPlan.mockResolvedValue({ kind: 'none' });
+      memoryUpdateMany.mockResolvedValue({ count: 0 });
 
-      await run(handleRerollAssistantMessage, commitBody);
+      const { json } = await run(handleRerollAssistantMessage, commitBody);
 
+      expect(json).toHaveBeenCalledWith({ id: expect.any(String), removedMemories: 0 });
       expect(mockPropagate).not.toHaveBeenCalled();
     });
 
@@ -787,7 +789,11 @@ describe('reroll routes', () => {
         data: { visibility: 'deleted' },
       });
       expect(pendingDeleteMany).toHaveBeenCalledWith({
-        where: { id: { in: ['p'] }, personaId: 'persona-1', personalityId: 'personality-1' },
+        where: {
+          id: { in: ['p'] },
+          personaId: { in: ['persona-1'] },
+          personalityId: 'personality-1',
+        },
       });
       expect(json).toHaveBeenCalledWith({
         removedMemories: 1,
