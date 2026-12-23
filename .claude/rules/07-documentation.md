@@ -1,12 +1,24 @@
+---
+paths:
+  - 'docs/**'
+  - '.claude/rules/**'
+  - '.claude/skills/**'
+  - 'README.md'
+  - 'CLAUDE.md'
+  - 'services/*/CLAUDE.md'
+  - 'services/*/README.md'
+  - 'packages/*/README.md'
+---
+
 # Documentation Standards
 
 ## Three-Layer System
 
-| Layer     | Directory         | Purpose              | Loaded    |
-| --------- | ----------------- | -------------------- | --------- |
-| Rules     | `.claude/rules/`  | Constraints ("what") | Always    |
-| Skills    | `.claude/skills/` | Procedures ("how")   | On invoke |
-| Reference | `docs/`           | Rationale ("why")    | On read   |
+| Layer     | Directory         | Purpose              | Loaded                                                        |
+| --------- | ----------------- | -------------------- | ------------------------------------------------------------- |
+| Rules     | `.claude/rules/`  | Constraints ("what") | Always, or on touching a matching path (`paths:` frontmatter) |
+| Skills    | `.claude/skills/` | Procedures ("how")   | On invoke                                                     |
+| Reference | `docs/`           | Rationale ("why")    | On read                                                       |
 
 Each layer points down. No upward references. No duplicated content.
 

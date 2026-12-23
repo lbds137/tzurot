@@ -1,3 +1,18 @@
+---
+paths:
+  - 'services/**'
+  - 'packages/**'
+  - 'prisma/**'
+  - 'scripts/**'
+  - 'tests/**'
+  - '.claude/hooks/**'
+  - '.husky/**'
+  - 'eslint.config.js'
+  - 'vitest*.ts'
+  - 'package.json'
+  - 'pnpm-workspace.yaml'
+---
+
 # Code Standards
 
 ## ESLint Limits (CI Enforced)

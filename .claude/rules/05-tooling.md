@@ -17,15 +17,10 @@ hash via the `@tzurot/tooling#build` dependency and need no entry of their own.
 
 ### After a branch switch, and stale dist
 
-- **After every branch switch in the main tree**, run `pnpm --filter "./packages/**" build` (~1 min) before any gate, not just common-types. Alternating the checkout between two PR branches leaves `clients`/`conversation-history` dist built from the other branch (symptoms: 155 bot-client files failing `Cannot find package '@tzurot/common-types/schemas/api/<file>'`, ai-worker typecheck missing an export). After ANY common-types edit, `pnpm --filter @tzurot/common-types build` before dependent tests. A new constant read from stale dist is `undefined`, so `size >= undefined` silently no-ops while the suite stays green; assert new limits through the constant, never a hardcoded copy.
-- **Schema-divergent branches:** the generated Prisma client (`packages/common-types/src/generated/prisma/`) keeps whichever branch last ran `prisma generate`. Symptoms: component tests failing `The column X does not exist in the current database`, or TS2353 unknown-property errors. After switching: `npx prisma generate && cd packages/common-types && pnpm build`.
-- **Hooks read dist, not src.** The pre-commit `codegen:routes` regenerates route clients from BUILT `packages/clients` dist, so a transferred diff that adds a route commits generated `user-client.ts`/`mounts.ts` WITHOUT it, silently. Before committing a transferred diff touching `packages/clients/src/routes/**`: `pnpm --filter @tzurot/clients build`, `pnpm ops codegen:routes`, and compare the route count to the orchestrator's report. In reverse, a pre-push on another branch rebuilds `clients` without this branch's route, and the api-gateway conformance test (`ROUTE_MANIFEST` from dist) fails with "no matching manifest route" until `clients` is rebuilt.
-- **Stale dist despite clean-first builds** (dist `.d.ts` shows an old signature while `src/` is right; tsc no-ops via tsbuildinfo): purge cache, dist and tsbuildinfo TOGETHER, then rebuild. Partial remedies each failed.
-  ```bash
-  safe-clean .turbo                   # turbo 2 caches only here; safe-clean refuses anything but known cache names
-  pnpm --filter @tzurot/<pkg> build   # clean-first: the build script removes dist and tsbuildinfo itself
-  ```
-  Worktrees share the main tree's turbo cache, and a restored `tooling#build` artifact can lack `dist/eslint/` (`ERR_MODULE_NOT_FOUND …/tooling/dist/eslint/index.js`). `--force` isn't durable across commits, so for a worktree that will push more than once: `safe-clean <main>/.turbo <wt>/packages/tooling/.turbo` then `npx turbo run build --filter=@tzurot/tooling --force` (the tooling build is clean-first, so its dist and tsbuildinfo go with it). Package builds stay clean-first (`rm -rf dist tsconfig.tsbuildinfo && tsc`; TASK-489).
+- **After every branch switch in the main tree**, run `pnpm --filter "./packages/**" build` (~1 min) before any gate, not just common-types. When the two branches' Prisma schemas differ, run `npx prisma generate` first. After ANY common-types edit, `pnpm --filter @tzurot/common-types build` before dependent tests.
+- A new constant read from stale dist is `undefined`, so `size >= undefined` silently no-ops while the suite stays green; assert new limits through the constant, never a hardcoded copy.
+- **Hooks read dist, not src.** Before committing a transferred diff touching `packages/clients/src/routes/**`: `pnpm --filter @tzurot/clients build`, `pnpm ops codegen:routes`, and compare the route count to the orchestrator's report; skipping this commits generated clients without the new route, silently.
+- **Suspect stale build output** on a missing export, `Cannot find package '@tzurot/…'`, `The column X does not exist`, "no matching manifest route", `ERR_MODULE_NOT_FOUND …/tooling/dist/eslint/index.js`, or an old signature in `dist`. Fix per symptom: [`local-gates.md`](../../docs/reference/tooling/local-gates.md) § Stale build output.
 
 ## Resource Constraints (CRITICAL)
 
@@ -35,11 +30,11 @@ The Deck (~14 GB RAM) OOM-kills the IDE and Claude Code under heavy commands.
 - **Commit before any heavy command.**
 - Never run heavy commands in parallel (`pnpm test`, `test:component`, `quality`, `typecheck`). Never run `pnpm test:int` locally; CI is its gate.
 - Run heavy gates in the FOREGROUND, in ≤10-minute chunks; background runs get killed by the harness memory stop.
-- **`pnpm quality`:** first warm lint with `npx turbo run lint --concurrency=1 --output-logs=errors-only`, then `RESOURCE_PROFILE=low NODE_OPTIONS=--max-old-space-size=3072 pnpm quality`. The NODE_OPTIONS export stays alongside the profile: quality's chain runs children the wrapper doesn't front (depcruise, cpd, knip:dead), so the cap must reach the whole chain; `knip` itself is the second OOM site and the lint warm-up doesn't protect it. If the chain still dies, run it in four sequential pieces with the cap exported: (1) lint, format:check, both `codegen:*` `--check`, topology:check; (2) knip; (3) knip:dead, cpd, `ops cpd:check`, `ops test:audit`, depcruise; (4) typecheck, typecheck:spec, backlog:lint and the `guard:*` commands. Read `package.json` `scripts.quality` for the current composition, and say plainly in the report that the pieces were run rather than implying the one command passed.
-- **Full test suite:** after one watchdog kill of `pnpm test`/`test:low-mem`, go straight to the per-package loop: `for p in common-types api-gateway ai-worker bot-client tooling; do pnpm --filter @tzurot/$p test --run --maxWorkers=1; done`. Never pass `--`: pnpm 10 forwards literal `--` to vitest, which drops every flag and path arg after it on both `"vitest"` and `"vitest run"` scripts; `--run` prevents watch mode on non-tooling packages in an interactive terminal (non-TTY agent shells already run once), and the same no-`--` form handles both `--maxWorkers=1` and scoped path args: `pnpm --filter @tzurot/<pkg> test --run --maxWorkers=1 [path]`. Cap workers with `--maxWorkers=1` — since the low profile itself runs vitest at 2, the post-kill fallback must lower the knob the killed run used, or it is not a lower-memory path (one package at a time is no longer lighter by itself: turbo already runs at concurrency 1). Never `--poolOptions.forks.maxForks` (vitest's CAC rejects it). Root `pnpm test` runs through the resource-profile wrapper (`packages/tooling/src/resource/exec.ts`), which resolves `RESOURCE_PROFILE`/`LOW_RESOURCE_MODE` first, else auto (CI → full, ≤16 GiB → low, ≤4 CPUs → cloud, else full; `low` on the Deck), and caps turbo concurrency and vitest workers (Stryker configs read the same resolver); `pnpm test:low-mem` pins the low profile (`docs/reference/tooling/resource-profiles.md`).
-- **Pre-push first-attempt flake** (bare `husky - pre-push script failed (code 1)`): retry once; if it persists, lower a knob BELOW the auto-resolved profile in the SHELL for that push: `VITEST_MAX_WORKERS=1 git push` (and/or a tighter `NODE_OPTIONS` heap exported the same way) — shell-env knobs DO override the table, while `.env` knob values for these keys are deliberately ignored (`preDotenvEnv.ts`), so `RESOURCE_PROFILE=low` in `.env` stays a no-op wherever auto already resolves low (that key IS read from `.env`). The ai-worker full-run flake isn't cured by the profile or the worker cap: run `pnpm --filter @tzurot/ai-worker test --run` alone, and if green, rerun the full suite once.
+- **`pnpm quality`:** first warm lint with `npx turbo run lint --concurrency=1 --output-logs=errors-only`, then `RESOURCE_PROFILE=low NODE_OPTIONS=--max-old-space-size=3072 pnpm quality`. If the chain still dies, run it in four pieces (`local-gates.md` § `pnpm quality` in pieces) and say plainly in the report that the pieces were run.
+- **Tests:** `pnpm --filter @tzurot/<pkg> test --run --maxWorkers=1 [path]`. Never pass `--` (pnpm 10 forwards it and vitest drops every flag and path after it), never `--poolOptions.forks.maxForks`. After one watchdog kill of `pnpm test`/`test:low-mem`, go straight to the per-package loop (`local-gates.md` § Full test suite after a memory kill).
+- **Pre-push first-attempt flake** (bare `husky - pre-push script failed (code 1)`): retry once; if it persists, `VITEST_MAX_WORKERS=1 git push`. More: `local-gates.md` § Pre-push first-attempt flake.
 - **Capture exit codes directly:** `cmd > log 2>&1; echo EXIT=$?`, never `| tee log; echo $?` (that reports tee's status), and send full-run output to a file so the failing test name survives.
-- **Before blaming the agents for a lockup,** read `journalctl -k -o cat` and rank the OOM dump's `[pid]` rows by rss+swapents×4KB, and ask what else was open. The last measured lockup was a browser at a 7.6 GB peak with zero node processes in the dump.
+- **Before blaming the agents for a lockup,** read the kernel OOM dump (`local-gates.md` § Reading a lockup).
 
 ## Ops CLI (`pnpm ops`)
 
@@ -75,24 +70,7 @@ REQUIRED; stage semantics and the single-shot 401 window:
 
 ### Security Advisories
 
-`pnpm ops security:advisories` classifies each open Dependabot advisory into
-six scopes from workspace manifests and the resolved lockfile: **direct**
-(declared, no vulnerable lockfile copy; Dependabot auto-PRs the fix),
-**direct-stale-lockfile** (every vulnerable copy satisfies a workspace
-declaration — fix via a normal direct bump or lockfile refresh, no
-`pnpm.overrides` needed), **transitive** (undeclared) and
-**direct+transitive** (declared, but a vulnerable transitive copy resolves
-outside workspace declarations — Dependabot cannot PR either; fix via a manual
-`pnpm.overrides` bump), **legacy-manifest** (excluded directory such as
-`tzurot-legacy/package.json`, outside root `pnpm.overrides` reach — edit that
-manifest directly or deliberately defer), and **fixed-on-develop-pending-release**
-(open on `main`, vulnerable range absent from `origin/develop`'s lockfile —
-already fixed on `develop`, closes once merged to `main`, excluded from
-`--strict`). **Decision-point trigger:** the release security-preflight
-(`/tzurot-git-workflow` § Release) — ride fixable `direct-stale-lockfile`
-bumps/lockfile refreshes, `transitive`/`direct+transitive` `pnpm.overrides`
-bumps, and `legacy-manifest` direct edits (or deliberate deferrals) into the
-release.
+`pnpm ops security:advisories` classifies each open Dependabot advisory by how it can be fixed. **Decision-point trigger:** the release security-preflight (`/tzurot-git-workflow` § Release) — ride the fixable ones into the release. Scope definitions: `OPS_CLI_REFERENCE.md`, below the `security:advisories` rows.
 
 ### Gate and count traps
 

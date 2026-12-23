@@ -60,7 +60,7 @@
 ## Test Tier Taxonomy
 
 > **This section is the single source of truth for Tzurot's test tiers.** The
-> always-loaded rule (`.claude/rules/02-code-standards.md`) and the testing
+> rule (`.claude/rules/02-code-standards.md`) and the testing
 > skill (`/tzurot-testing`) link _here_ rather than re-defining the tiers —
 > `pnpm ops guard:test-taxonomy` fails CI if either stops linking, or if this
 > table drops a tier. Change a tier here AND in `CANONICAL_TEST_TIERS`

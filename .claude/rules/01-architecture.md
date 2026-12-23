@@ -1,3 +1,13 @@
+---
+paths:
+  - 'services/**'
+  - 'packages/**'
+  - 'prisma/**'
+  - 'scripts/**'
+  - 'tests/**'
+  - '.dependency-cruiser.cjs'
+---
+
 # Architecture Rules
 
 ## Service Boundaries
