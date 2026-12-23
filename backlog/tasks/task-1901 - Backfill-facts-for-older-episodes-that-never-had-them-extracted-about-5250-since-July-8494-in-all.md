@@ -6,12 +6,13 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-23T10:46:11Z'
-updated_date: '2026-12-23T10:49:31Z'
+updated_date: '2026-12-23T16:59:01Z'
 labels:
   - area:ai-worker
   - size:M
-  - state:ready
-dependencies: []
+  - state:dependent
+dependencies:
+  - TASK-1910
 priority: medium
 ordinal: 1860000
 ---
@@ -31,3 +32,21 @@ Once the cause and the cost are recorded here, switch this to state:owner and as
 
 Acceptance: the cause split and the plan cost are recorded here; after an approved run, the uncovered count is only groups under the threshold.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Cause split, read-only prod counts 2026-12-23 (scripts docs/local/task-1901-split.ts, -cap.ts, -windows.ts, -dev.ts; local only). 8,499 live episodes without a stamp:
+- 3,301 are older than the live feature (first prod extraction call 2026-07-11): 2,664 bot episodes, 630 imported, 7 chunked. The July dev backfill already went over that history (7,031 calls in dev, 797 left no fact, median 543 output tokens, so mostly empty answers), and its facts synced to prod. The stamp migration of 12-19 marks only episodes that a fact cites, so an empty answer from before then looks the same as never run.
+- 5,198 since then: 2,875 had a call but no surviving fact, 2,269 sat in a chat that never reached six episodes in seven days (TASK-1911), 33 have no call found, 21 are chunked (also TASK-1911).
+- Why the 2,875 calls left nothing is inferred, not logged: from September on, calls without facts wrote about 8,000 output tokens at the median against about 5,000 for calls with facts, which fits the 10-fact cap throwing away the longest answers (fixed by TASK-1781). July looks more like real empty answers (median 622). Since the fix, 41 of 89 groups hold exactly 10 facts.
+- How the match was made: the trigger was replayed over episode metadata and each full window matched to a usage row of the same owner and character within 24 h. Control: the same rules put 117 of 7,465 covered episodes in the under-six group, so the split is off by a few percent.
+
+Cost: calls since 12-18 average 4,561 tokens in and 10,089 out. Since 2026-07-11: 1,042 windows, about 15M tokens, roughly 0.3 to 0.5 percent of a z.ai plan week (week taken as 3 to 5 billion tokens, the 12-18 calibration). Everything: 1,718 windows when split at that date, about 25M tokens. The worker runs one job at a time, live jobs first.
+
+Scope lean: only episodes since 2026-07-11. memory:backfill-facts has no date option, so it needs a --since flag first.
+
+Blocked by TASK-1910: extraction does not compare evidence dates, and 640 of the 1,042 windows are older than an active fact of the same pair, so a run today could retire newer facts. The covered-skip of TASK-1787 is live in prod, so finished episodes are not run twice; TASK-1788 does not block this.
+
+The acceptance line on groups under the threshold is out of date: the command groups across channels and also sends windows under six.
+<!-- SECTION:NOTES:END -->
