@@ -1,9 +1,11 @@
 ---
 id: TASK-1869
 title: One path for retiring a turn across every store that holds it
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot B
 created_date: '2026-12-23T06:14:51Z'
+updated_date: '2026-12-23T14:11:15Z'
 labels:
   - area:db
   - size:L
