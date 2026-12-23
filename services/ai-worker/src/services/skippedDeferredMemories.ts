@@ -19,11 +19,23 @@ export interface SkippedDeferredMemoryDeps {
   memoryPersistence: Pick<MemoryPersistenceService, 'buildDeferredMemoryData'>;
 }
 
+/** The entry's own turn mode decides; the store is read only without one. */
+async function isSkippedIncognito(
+  skipped: NonNullable<ConversationContext['skippedMessages']>[number],
+  personalityId: string
+): Promise<boolean> {
+  return skipped.turnMode !== undefined
+    ? !skipped.turnMode.leavesTrace
+    : redisService.isIncognitoActive(skipped.authorId, personalityId);
+}
+
 /**
  * Build deferred memory data for each skipped activation trigger coalesced into
  * this follow-up turn. Resolves each skipped trigger's text from
  * `context.rawConversationHistory` via `buildHistoryEntryIndex` and checks
- * incognito per skipped author independently of the primary author.
+ * incognito per skipped author independently of the primary author: the
+ * entry's own turn mode decides, and the store is read only when the entry
+ * carries none.
  */
 export async function buildSkippedDeferredMemories(
   deps: SkippedDeferredMemoryDeps,
@@ -69,11 +81,7 @@ export async function buildSkippedDeferredMemories(
         continue;
       }
 
-      const isSkippedIncognito = await redisService.isIncognitoActive(
-        skipped.authorId,
-        personalityId
-      );
-      if (isSkippedIncognito) {
+      if (await isSkippedIncognito(skipped, personalityId)) {
         logger.info(
           { userId: skipped.authorId, personalityId, messageId: skipped.messageId },
           'Incognito mode active for skipped author - skipping LTM storage'
@@ -85,6 +93,7 @@ export async function buildSkippedDeferredMemories(
         ...context,
         userId: skipped.authorId,
         triggerMessageId: skipped.messageId,
+        turnMode: skipped.turnMode,
       };
       const deferredData = await deps.memoryPersistence.buildDeferredMemoryData({
         context: skippedContext,

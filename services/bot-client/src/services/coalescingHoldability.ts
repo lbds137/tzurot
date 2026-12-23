@@ -13,6 +13,7 @@
 import type { Message } from 'discord.js';
 import { AttachmentType, CONTENT_TYPES } from '@tzurot/common-types/constants/media';
 import { COALESCING } from '@tzurot/common-types/constants/message';
+import type { TurnMode } from '@tzurot/common-types/types/schemas/message';
 import type { SkippedMessage } from '@tzurot/common-types/types/schemas/personality';
 import { classifyForPreprocessing } from '@tzurot/common-types/utils/attachmentPreprocessingPlan';
 import { createLogger } from '@tzurot/common-types/utils/logger';
@@ -32,6 +33,25 @@ const logger = createLogger('coalescingHoldability');
 export interface HeldTriggerContext {
   input: StartFanOutInput;
   resolved: ResolvedSlot;
+  /** This trigger's author's privacy mode, read when the trigger was saved. */
+  turnMode?: TurnMode;
+}
+
+/** How a released survivor's submission differs from a fresh one. */
+export interface SurvivorSubmitOpts {
+  skipUserMessageSave?: boolean;
+  skippedMessages?: SkippedMessage[];
+  skippedContexts?: HeldTriggerContext[];
+  turnMode?: TurnMode;
+}
+
+/** The wire entry for one skipped trigger, carrying that trigger's own mode. */
+function toSkippedMessage(context: HeldTriggerContext): SkippedMessage {
+  return {
+    messageId: context.input.message.id,
+    authorId: context.input.message.author.id,
+    ...(context.turnMode !== undefined ? { turnMode: context.turnMode } : {}),
+  };
 }
 
 /** Reason a coalescing hold cycle transitioned or tore down. */
@@ -141,6 +161,8 @@ export interface PendingSurvivorRelease {
   skippedMessages: SkippedMessage[];
   /** Full in-memory contexts backing `skippedMessages`, for survivor promotion. */
   skippedContexts: HeldTriggerContext[];
+  /** The survivor's own privacy mode. */
+  turnMode?: TurnMode;
 }
 
 /** Input payload for transitioning a pair into a released survivor cycle. */
@@ -266,10 +288,7 @@ export function pushToSkippedLists(
   },
   context: HeldTriggerContext
 ): void {
-  entry.skipped.push({
-    messageId: context.input.message.id,
-    authorId: context.input.message.author.id,
-  });
+  entry.skipped.push(toSkippedMessage(context));
   entry.skippedContexts.push(context);
   if (entry.skipped.length > COALESCING.MAX_SKIPPED_MESSAGES) {
     const droppedCount = entry.skipped.length - COALESCING.MAX_SKIPPED_MESSAGES;
@@ -312,10 +331,7 @@ export function mergeSkippedForSurvivor(
       'Dropped oldest skipped coalesced triggers at the cap'
     );
   }
-  const skipped = skippedContexts.map(c => ({
-    messageId: c.input.message.id,
-    authorId: c.input.message.author.id,
-  }));
+  const skipped = skippedContexts.map(toSkippedMessage);
   return { skipped, skippedContexts };
 }
 
@@ -416,10 +432,7 @@ export function buildReleaseCyclePlan(
         kind: 'release',
         promoted: true,
         survivor: promoted,
-        skipped: remaining.map(c => ({
-          messageId: c.input.message.id,
-          authorId: c.input.message.author.id,
-        })),
+        skipped: remaining.map(toSkippedMessage),
         skippedContexts: remaining,
         previousJobId: null,
       };
@@ -484,7 +497,7 @@ export function buildSubmitChatJobInput(
   input: StartFanOutInput,
   resolved: ResolvedSlot,
   nsfwGate: NsfwGate,
-  extra?: { skipUserMessageSave?: boolean; skippedMessages?: SkippedMessage[] }
+  extra?: SurvivorSubmitOpts
 ): SubmitChatJobInput {
   const nonEmptySkipped =
     extra?.skippedMessages !== undefined && extra.skippedMessages.length > 0
@@ -498,5 +511,6 @@ export function buildSubmitChatJobInput(
     nsfwGate,
     ...(extra?.skipUserMessageSave === true ? { skipUserMessageSave: true } : {}),
     ...(nonEmptySkipped !== undefined ? { skippedMessages: nonEmptySkipped } : {}),
+    ...(extra?.turnMode !== undefined ? { turnMode: extra.turnMode } : {}),
   };
 }

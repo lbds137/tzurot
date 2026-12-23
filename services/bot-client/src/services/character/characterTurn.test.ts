@@ -495,6 +495,21 @@ describe('Character Turn Engine (push delivery)', () => {
       );
     });
 
+    it('builds the context under the mode the first user resolve returned', async () => {
+      const turnMode = { usesPast: false, leavesTrace: true, knowsYou: true };
+      const channel = createMockChannel(ChannelType.GuildText);
+      const ctx = createMockContext('test-char', 'Hi', channel);
+      mockPersonalityService.loadPersonality.mockResolvedValue(createMockPersonality());
+      mockGatewayClient.generate.mockResolvedValue({ jobId: 'job-1', requestId: 'req-1' });
+      mockResolveUserContext.mockResolvedValueOnce(buildUserContext({ turnMode }));
+
+      await handleChat(ctx);
+
+      expect(mockMessageContextBuilder.buildContext.mock.calls[0][3]).toMatchObject({
+        turnMode,
+      });
+    });
+
     it('uses preferredName when persona has one', async () => {
       const channel = createMockChannel(ChannelType.GuildText);
       const ctx = createMockContext('test-char', 'Hi', channel);

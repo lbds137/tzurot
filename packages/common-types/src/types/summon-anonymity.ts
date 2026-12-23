@@ -13,8 +13,10 @@
  *
  * NOT to be confused with the Redis `/memory incognito` *session*
  * (`MemoryModeSession` in `./memory-modes.ts`): that is a user-toggled, time-bounded
- * "don't remember this conversation" mode checked separately at write time. This
- * union is the per-summon framing decided when a `/character` command runs.
+ * "don't remember this conversation" mode. The gateway reads it when the message
+ * arrives and the job carries it as its turn mode; the ai-worker reads the
+ * session only for a job with no turn mode. This union is the per-summon framing
+ * decided when a `/character` command runs.
  *
  * `isWeighIn` (read-the-room FRAMING) is deliberately NOT part of this union — it
  * is orthogonal to anonymity. A *personal weigh-in* (incognito off, weigh-in

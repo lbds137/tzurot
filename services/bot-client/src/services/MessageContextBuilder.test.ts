@@ -134,7 +134,21 @@ vi.mock('./CrossChannelHistoryFetcher.js', () => ({
   })),
 }));
 
+// Only the turn-mode chain case submits a job; these stand in for the gateway.
+vi.mock('../utils/gatewayServiceCalls.js', () => ({
+  generate: vi.fn(),
+}));
+vi.mock('../utils/gatewayClients.js', () => ({
+  clientsForUser: vi.fn(() => ({
+    userClient: {
+      resolveUserLlmConfig: vi.fn().mockResolvedValue({ ok: false, error: 'unavailable' }),
+    },
+  })),
+}));
+
 // Import after mocks
+import { generate } from '../utils/gatewayServiceCalls.js';
+import { PersonalityChatManager } from './character/PersonalityChatManager.js';
 import { extractDiscordEnvironment } from '../utils/discordContext.js';
 import { extractAttachments } from '../utils/attachmentExtractor.js';
 import { MessageReferenceExtractor as _MessageReferenceExtractor } from '../handlers/MessageReferenceExtractor.js';
@@ -255,6 +269,108 @@ describe('MessageContextBuilder', () => {
       mentionedUsers: [],
       mentionedChannels: [],
       mentionedRoles: [],
+    });
+  });
+
+  describe('turn mode', () => {
+    const resolvedMode = { usesPast: true, leavesTrace: false, knowsYou: true };
+    const arrivalMode = { usesPast: false, leavesTrace: true, knowsYou: true };
+
+    beforeEach(() => {
+      mockExtractReferencesWithReplacement.mockResolvedValue({
+        rawReferences: [],
+        updatedContent: 'Hello world',
+      });
+    });
+
+    function resolveWithMode(turnMode: typeof resolvedMode | undefined): void {
+      mockResolveUserContext.mockResolvedValue({
+        internalUserId: 'internal-user-uuid',
+        discordUserId: 'user-123',
+        personaId: 'persona-123',
+        personaName: 'Test Persona',
+        userTimezone: undefined,
+        contextEpoch: undefined,
+        history: [],
+        turnMode,
+      });
+    }
+
+    it('puts the resolved mode on the context', async () => {
+      resolveWithMode(resolvedMode);
+
+      const result = await builder.buildContext(mockMessage, mockPersonality, 'Hello world');
+
+      expect(result.context.turnMode).toEqual(resolvedMode);
+    });
+
+    it('lets the option win over a different resolved mode', async () => {
+      resolveWithMode(resolvedMode);
+
+      const result = await builder.buildContext(mockMessage, mockPersonality, 'Hello world', {
+        turnMode: arrivalMode,
+      });
+
+      expect(result.context.turnMode).toEqual(arrivalMode);
+    });
+
+    it('omits the key when neither the option nor the gateway supplies a mode', async () => {
+      resolveWithMode(undefined);
+
+      const result = await builder.buildContext(mockMessage, mockPersonality, 'Hello world');
+
+      expect(result.context).not.toHaveProperty('turnMode');
+    });
+
+    it('carries the mode read at save time into the generated context through the real chain', async () => {
+      const actual = await vi.importActual<
+        typeof import('./contextBuilder/UserContextResolver.js')
+      >('./contextBuilder/UserContextResolver.js');
+      mockResolveUserContext.mockImplementation(actual.resolveUserContext);
+      const routingData = {
+        userId: 'internal-user-uuid',
+        personaId: 'persona-123',
+        personaName: 'Test Persona',
+        timezone: 'UTC',
+        contextEpoch: null,
+      };
+      const routingContextCreate = vi
+        .fn()
+        .mockResolvedValueOnce({ ok: true, data: { ...routingData, turnMode: arrivalMode } })
+        .mockResolvedValueOnce({ ok: true, data: { ...routingData, turnMode: resolvedMode } });
+      mockFetchRecentMessages.mockResolvedValue({ messages: [], fetchedCount: 0, keptCount: 0 });
+      vi.mocked(generate).mockResolvedValue({
+        jobId: 'job-1',
+        requestId: 'req-1',
+        duplicate: false,
+      });
+      const manager = new PersonalityChatManager({
+        contextBuilder: new MessageContextBuilder({ routingContextCreate } as any),
+        persistence: { saveUserMessage: vi.fn() } as any,
+      });
+      const message = { ...mockMessage, client: { user: { id: 'bot-1' } } } as unknown as Message;
+      const input = {
+        message,
+        personality: mockPersonality,
+        content: 'Hello world',
+        nsfwGate: async () => true,
+      };
+
+      const saved = await manager.saveUserMessage(input);
+      expect(saved).toEqual({ kind: 'saved', turnMode: arrivalMode });
+      if (saved.kind !== 'saved') return;
+
+      await manager.submitChatJob({
+        ...input,
+        skipUserMessageSave: true,
+        turnMode: saved.turnMode,
+      });
+
+      expect(routingContextCreate).toHaveBeenCalledTimes(2);
+      expect(generate).toHaveBeenCalledWith(
+        mockPersonality,
+        expect.objectContaining({ turnMode: arrivalMode })
+      );
     });
   });
 

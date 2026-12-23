@@ -4,6 +4,7 @@
  */
 
 import type { ResolvedExtendedContextSettings } from '@tzurot/common-types/schemas/api/adminSettings';
+import type { TurnMode } from '@tzurot/common-types/types/schemas/message';
 import type { GuildMember, User } from 'discord.js';
 
 export interface ContextBuildOptions {
@@ -58,4 +59,9 @@ export interface ContextBuildOptions {
    * the trigger message. The same id bounds the opportunistic sync.
    */
   liveFetchBefore?: string;
+  /**
+   * The privacy mode read when the message arrived. Wins over the one freshly
+   * resolved while this context is built.
+   */
+  turnMode?: TurnMode;
 }

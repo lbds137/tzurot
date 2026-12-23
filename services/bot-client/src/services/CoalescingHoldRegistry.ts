@@ -29,7 +29,6 @@
  */
 
 import { COALESCING } from '@tzurot/common-types/constants/message';
-import { type SkippedMessage } from '@tzurot/common-types/types/schemas/personality';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import type {
   PersonalityChatManager,
@@ -51,6 +50,7 @@ import {
   type HeldTriggerContext,
   type LostSkippedPayload,
   type PendingSurvivorRelease,
+  type SurvivorSubmitOpts,
 } from './coalescingHoldability.js';
 import { startBoundedPendingSaveDrain, teardownFailedDrainCycle } from './coalescingSaveDrain.js';
 import type { RuntimeEntry, StartFanOutInput } from './multiTagCoordinatorHelpers.js';
@@ -132,6 +132,7 @@ export class CoalescingHoldRegistry {
         skipUserMessageSave: true,
         skippedMessages: releaseContext.skippedMessages,
         skippedContexts: releaseContext.skippedContexts,
+        turnMode: releaseContext.turnMode,
       });
     }
 
@@ -159,6 +160,7 @@ export class CoalescingHoldRegistry {
     });
     existing.pendingSaves.add(saveDone);
     const epochAtArrival = this.clearEpoch;
+    let savedTurnMode: HeldTriggerContext['turnMode'];
 
     try {
       const saveResult = await this.chatManager.saveUserMessage({
@@ -170,6 +172,7 @@ export class CoalescingHoldRegistry {
       if (saveResult.kind === 'denied') {
         return saveResult;
       }
+      savedTurnMode = saveResult.turnMode;
 
       // Check clearEpoch BEFORE reading or mutating any entry: if clear() ran
       // during the await (graceful shutdown) and a new entry was later created
@@ -183,7 +186,7 @@ export class CoalescingHoldRegistry {
         // Policy: any save finishing before a draining cycle finalizes joins
         // that closing cycle; any save still in flight at finalization carries
         // onto the successor cycle in beginSurvivorCycle.
-        recordHeldTriggerInEntry(current, { input, resolved });
+        recordHeldTriggerInEntry(current, { input, resolved, turnMode: saveResult.turnMode });
 
         logger.info(
           {
@@ -214,6 +217,7 @@ export class CoalescingHoldRegistry {
     const freshEntry = this.createInFlightEntry(channelId, personalityId);
     return this.submitInFlightCycle(freshEntry.cycleId, input, resolved, nsfwGate, {
       skipUserMessageSave: true,
+      turnMode: savedTurnMode,
     });
   }
 
@@ -311,11 +315,7 @@ export class CoalescingHoldRegistry {
     input: StartFanOutInput,
     resolved: ResolvedSlot,
     nsfwGate: NsfwGate,
-    releaseOpts?: {
-      skipUserMessageSave?: boolean;
-      skippedMessages?: SkippedMessage[];
-      skippedContexts?: HeldTriggerContext[];
-    }
+    releaseOpts?: SurvivorSubmitOpts
   ): Promise<SubmitChatJobResult> {
     const channelId = input.channel.id;
     const personalityId = resolved.personality.id;
@@ -337,10 +337,7 @@ export class CoalescingHoldRegistry {
     };
     try {
       const result = await this.chatManager.submitChatJob(
-        buildSubmitChatJobInput(input, resolved, nsfwGate, {
-          skipUserMessageSave: releaseOpts?.skipUserMessageSave,
-          skippedMessages: skippedList,
-        })
+        buildSubmitChatJobInput(input, resolved, nsfwGate, releaseOpts)
       );
       if (result.kind === 'submitted') {
         const current = this.entries.get(key);
@@ -513,6 +510,7 @@ export class CoalescingHoldRegistry {
       survivorMessageId: survivor.input.message.id,
       skippedMessages: skipped,
       skippedContexts,
+      turnMode: survivor.turnMode,
     };
     this.pendingReleases.set(key, handoff);
 

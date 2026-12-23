@@ -1726,4 +1726,137 @@ describe('CoalescingHoldRegistry', () => {
       skippedMessages: [{ messageId: 'm2', authorId: 'u2' }],
     });
   });
+
+  describe('turn mode', () => {
+    const normal = { usesPast: true, leavesTrace: true, knowsYou: true };
+    const incognito = { usesPast: true, leavesTrace: false, knowsYou: true };
+    const fresh = { usesPast: false, leavesTrace: true, knowsYou: true };
+    const modesByMessage: Record<string, typeof normal> = {
+      m2: normal,
+      m3: incognito,
+      m4: normal,
+      m5: fresh,
+    };
+    const authorsByMessage: Record<string, string> = {
+      m2: 'u1',
+      m3: 'u2',
+      m4: 'u1',
+      m5: 'u3',
+    };
+
+    function saveWithModes(): void {
+      chatManager.saveUserMessage.mockImplementation(async ({ message }) => ({
+        kind: 'saved',
+        turnMode: modesByMessage[message.id as string],
+      }));
+    }
+
+    async function holdBurst(): Promise<void> {
+      const slot = buildSlot('activation');
+      await registry.submitOrHoldSlot(
+        buildFanOutInput(buildMessage('m1', 'u1', [], [], 1_000), slot),
+        slot,
+        nsfwGate
+      );
+      for (const [index, id] of ['m2', 'm3', 'm4', 'm5'].entries()) {
+        const message = buildMessage(id, authorsByMessage[id], [], [], 2_000 + index);
+        await registry.submitOrHoldSlot(buildFanOutInput(message, slot), slot, nsfwGate);
+      }
+    }
+
+    async function releaseFirstJob(): Promise<void> {
+      await registry.release('channel-1', 'pers-1', 'job-1-m1');
+      await flushDetachedFanOut();
+    }
+
+    it('submits the survivor with its hold-time mode and each skipped entry with its own', async () => {
+      saveWithModes();
+      await holdBurst();
+
+      await releaseFirstJob();
+
+      const submitted = chatManager.submitChatJob.mock.calls[1][0];
+      expect(submitted.message.id).toBe('m5');
+      expect(submitted.turnMode).toEqual(fresh);
+      expect(submitted.skippedMessages).toEqual([
+        { messageId: 'm2', authorId: 'u1', turnMode: normal },
+        { messageId: 'm3', authorId: 'u2', turnMode: incognito },
+        { messageId: 'm4', authorId: 'u1', turnMode: normal },
+      ]);
+    });
+
+    it('submits a promoted trigger with its own mode after the survivor is denied', async () => {
+      saveWithModes();
+      await holdBurst();
+      chatManager.submitChatJob.mockResolvedValueOnce({
+        kind: 'denied',
+        reason: 'denylisted',
+        silent: true,
+      });
+
+      await releaseFirstJob();
+
+      const promoted = chatManager.submitChatJob.mock.calls[2][0];
+      expect(promoted.message.id).toBe('m4');
+      expect(promoted.turnMode).toEqual(normal);
+      // A promotion lists what is left behind newest first.
+      expect(promoted.skippedMessages).toEqual([
+        { messageId: 'm3', authorId: 'u2', turnMode: incognito },
+        { messageId: 'm2', authorId: 'u1', turnMode: normal },
+      ]);
+    });
+
+    it('passes the saved mode when a late save falls back to an immediate submit', async () => {
+      const slot = buildSlot('activation');
+      const boundedRegistry = new CoalescingHoldRegistry(
+        chatManager as unknown as CoalescingChatManagerPort,
+        async releasedInput => {
+          for (const s of releasedInput.slots) {
+            await boundedRegistry.submitOrHoldSlot(releasedInput, s, nsfwGate);
+          }
+        },
+        COALESCING.HOLD_DEADLINE_MS,
+        5_000
+      );
+      await boundedRegistry.submitOrHoldSlot(
+        buildFanOutInput(buildMessage('m1', 'u1', [], [], 1_000), slot),
+        slot,
+        nsfwGate
+      );
+      let resolveLate!: (value: unknown) => void;
+      chatManager.saveUserMessage.mockImplementationOnce(
+        () => new Promise(resolve => (resolveLate = resolve))
+      );
+      const lateHold = boundedRegistry.submitOrHoldSlot(
+        buildFanOutInput(buildMessage('m-late', 'u2', [], [], 2_000), slot),
+        slot,
+        nsfwGate
+      );
+      await boundedRegistry.release('channel-1', 'pers-1', 'job-1-m1');
+      await vi.advanceTimersByTimeAsync(5_000);
+      await flushDetachedFanOut();
+      expect(boundedRegistry.getEntry('channel-1', 'pers-1')).toBeUndefined();
+
+      resolveLate({ kind: 'saved', turnMode: incognito });
+      await lateHold;
+
+      const fallback = chatManager.submitChatJob.mock.calls[1][0];
+      expect(fallback.message.id).toBe('m-late');
+      expect(fallback.turnMode).toEqual(incognito);
+      boundedRegistry.clear();
+    });
+
+    it('adds no turnMode key anywhere when the gateway sent no mode', async () => {
+      await holdBurst();
+
+      await releaseFirstJob();
+
+      const submitted = chatManager.submitChatJob.mock.calls[1][0];
+      expect(submitted).not.toHaveProperty('turnMode');
+      expect(submitted.skippedMessages).toHaveLength(3);
+      for (const entry of submitted.skippedMessages) {
+        expect(entry).not.toHaveProperty('turnMode');
+      }
+    });
+  });
 });

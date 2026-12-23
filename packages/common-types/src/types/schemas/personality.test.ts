@@ -9,7 +9,27 @@ import {
   visionTierParamsSchema,
   VISION_TIER_PARAM_KEYS,
   pickVisionTierParams,
+  requestContextSchema,
+  skippedMessageSchema,
 } from './personality.js';
+
+describe.each([
+  ['requestContextSchema', requestContextSchema, { userId: 'user-1' }],
+  ['skippedMessageSchema', skippedMessageSchema, { messageId: 'msg-1', authorId: 'user-1' }],
+] as const)('%s turnMode', (_name, schema, valid) => {
+  it('keeps a valid turnMode through the parse', () => {
+    const turnMode = { usesPast: true, leavesTrace: false, knowsYou: true };
+    expect(schema.parse({ ...valid, turnMode }).turnMode).toEqual(turnMode);
+  });
+
+  it('rejects a malformed turnMode', () => {
+    expect(schema.safeParse({ ...valid, turnMode: { usesPast: true } }).success).toBe(false);
+  });
+
+  it('accepts an absent turnMode', () => {
+    expect(schema.parse(valid)).not.toHaveProperty('turnMode');
+  });
+});
 
 describe('visionTierParamsSchema', () => {
   it('accepts an empty object (all fields optional)', () => {

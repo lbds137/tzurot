@@ -21,10 +21,10 @@ import { ApiError } from '../utils/apiErrorParser.js';
 const logger = createLogger('RedisService');
 
 /**
- * The two session-backed memory modes the worker gates on: incognito blocks
- * memory WRITES (checked before persistence), fresh blocks memory READS
- * (checked before retrieval). Sessions are written by the api-gateway's
- * MemoryModeSessionManager; the key shape must stay in lockstep.
+ * The two session-backed memory modes: incognito blocks memory WRITES, fresh
+ * blocks memory READS. The worker reads these sessions only for a job (or
+ * skipped entry) that carries no turn mode. Sessions are written by the
+ * api-gateway's MemoryModeSessionManager; the key shape must stay in lockstep.
  */
 const MEMORY_MODE_PREFIXES = {
   incognito: REDIS_KEY_PREFIXES.INCOGNITO,
@@ -38,10 +38,13 @@ type MemoryMode = keyof typeof MEMORY_MODE_PREFIXES;
  * Carries `ApiErrorCategory.UNKNOWN` so the pipeline fails the turn with the
  * standard try-again notice rather than guessing a mode or retargeting models.
  *
- * Trade-off: `isIncognitoActive` currently runs post-generation (before LTM
- * storage), so a sustained Redis outage drops an already-billed completion
- * instead of guessing mode on delivery. Moving mode resolution ahead of
- * generation is tracked as TASK-1835, with arrival-time mode decisions.
+ * Applies only to a job (or skipped entry) with no turn mode. One that carries
+ * a mode uses what the gateway read on arrival and never asks this store.
+ *
+ * Trade-off for a job with no turn mode: `isIncognitoActive` runs
+ * post-generation (before LTM storage), so a sustained Redis outage drops an
+ * already-billed completion instead of guessing mode on delivery. TASK-1835
+ * owns removing this fallback.
  */
 export class ModeStoreUnavailableError extends ApiError {
   constructor(mode: MemoryMode, cause: unknown) {

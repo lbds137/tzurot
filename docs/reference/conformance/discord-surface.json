@@ -7,7 +7,7 @@
   },
   "totals": {
     "entries": 3239,
-    "sites": 7436
+    "sites": 7430
   },
   "entries": [
     {
@@ -8534,7 +8534,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/coalescingHoldability.ts",
       "symbol": "author",
-      "count": 3
+      "count": 1
     },
     {
       "category": "client-methods",
@@ -8546,7 +8546,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/coalescingHoldability.ts",
       "symbol": "id",
-      "count": 6
+      "count": 2
     },
     {
       "category": "client-methods",

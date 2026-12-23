@@ -84,6 +84,25 @@ describe('resolveUserContext', () => {
     });
   });
 
+  it('passes the gateway turnMode through', async () => {
+    const turnMode = { usesPast: false, leavesTrace: true, knowsYou: true };
+    const deps = depsWith(vi.fn().mockResolvedValue({ ok: true, data: { ...OK_DATA, turnMode } }));
+    const user = { id: 'discord-123', username: 'alice' };
+
+    const result = await resolveUserContext(user, createMockPersonality(), 'Alice', deps);
+
+    expect(result.turnMode).toEqual(turnMode);
+  });
+
+  it('leaves turnMode undefined when an older gateway sends none', async () => {
+    const deps = depsWith(vi.fn().mockResolvedValue({ ok: true, data: OK_DATA }));
+    const user = { id: 'discord-123', username: 'alice' };
+
+    const result = await resolveUserContext(user, createMockPersonality(), 'Alice', deps);
+
+    expect(result.turnMode).toBeUndefined();
+  });
+
   it('parses an ISO contextEpoch into a Date', async () => {
     const deps = depsWith(
       vi.fn().mockResolvedValue({

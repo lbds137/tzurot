@@ -79,7 +79,7 @@ export class ConversationalRAGService {
     extractionTrigger?: ExtractionTrigger
   ) {
     this.llmInvoker = new LLMInvoker();
-    // redisService doubles as the fresh-mode read-gate checker (FreshModeChecker seam)
+    // redisService doubles as the fresh-mode fallback for a job with no turn mode (FreshModeChecker seam)
     this.memoryRetriever = new MemoryRetriever(
       prisma,
       memoryManager,
@@ -331,7 +331,8 @@ export class ConversationalRAGService {
       // A chime-in/random summon is incognito by default (skip storage, set the
       // footer flag); a personal summon records memories. The summon's anonymity
       // was resolved once in buildConversationContext. The user's own /memory
-      // incognito Redis session still forces incognito regardless.
+      // incognito session forces incognito too, as recorded in the job's turn
+      // mode (the Redis session is read only when the job carries none).
       const incognito = await resolveIncognito(context, () =>
         redisService.isIncognitoActive(context.userId, personality.id)
       );

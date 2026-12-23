@@ -44,6 +44,59 @@ describe('resolveIncognito', () => {
     expect(isSessionActive).not.toHaveBeenCalled();
   });
 
+  const mode = (leavesTrace: boolean): Ctx['turnMode'] => ({
+    usesPast: true,
+    leavesTrace,
+    knowsYou: true,
+  });
+
+  it.each([
+    { leavesTrace: false, stored: false, active: true },
+    { leavesTrace: true, stored: true, active: false },
+  ])(
+    'follows the job mode (leavesTrace=$leavesTrace) over an opposite store, without reading it',
+    async ({ leavesTrace, stored, active }) => {
+      const isSessionActive = vi.fn(async () => stored);
+
+      const result = await resolveIncognito(
+        { ...personal, turnMode: mode(leavesTrace) },
+        isSessionActive
+      );
+
+      expect(result.active).toBe(active);
+      expect(isSessionActive).not.toHaveBeenCalled();
+    }
+  );
+
+  it('lets the store decide when the job carries no mode', async () => {
+    const isSessionActive = vi.fn(async () => true);
+
+    const result = await resolveIncognito(personal, isSessionActive);
+
+    expect(result.active).toBe(true);
+    expect(isSessionActive).toHaveBeenCalledTimes(1);
+  });
+
+  it('is a summon over a job mode that leaves a trace', async () => {
+    const result = await resolveIncognito(
+      { ...anonymous, turnMode: mode(true) },
+      async () => false
+    );
+
+    expect(result).toEqual({ active: true, summon: true, kind: 'summon' });
+  });
+
+  it('stays incognito for a reroll carrying skipMemoryWrite even when the mode leaves a trace', async () => {
+    const reroll = { rowId: 'r', attemptId: 'a', payerUserId: 'p', skipMemoryWrite: true };
+
+    const result = await resolveIncognito(
+      { ...ctx('personal', reroll), turnMode: mode(true) },
+      async () => false
+    );
+
+    expect(result).toEqual({ active: true, summon: false, kind: 'session' });
+  });
+
   it('is a summon, outranking a live session, without asking Redis', async () => {
     const isSessionActive = vi.fn(async () => true);
 

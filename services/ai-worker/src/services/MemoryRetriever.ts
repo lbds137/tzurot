@@ -54,9 +54,10 @@ export interface MemoryRetrievalResult {
 }
 
 /**
- * Narrow seam for the fresh-mode read gate: satisfied by RedisService.
- * Injected (rather than importing the redis singleton) so unit tests never
- * touch a live connection; absent checker = fresh treated as inactive.
+ * Narrow seam for the fresh-mode fallback, asked only when the job carries no
+ * turn mode: satisfied by RedisService. Injected (rather than importing the
+ * redis singleton) so unit tests never touch a live connection; absent checker =
+ * fresh treated as inactive.
  */
 export interface FreshModeChecker {
   isFreshActive(userId: string, personalityId: string): Promise<boolean>;
@@ -299,8 +300,11 @@ export class MemoryRetriever {
     // Fresh mode (user-toggled Redis session, specific-or-global) — skip
     // retrieval but continue saving memories. Checked before persona
     // resolution so an active session short-circuits the extra queries.
+    // The job's turn mode answers first; the store is read only without one.
     const freshModeEnabled =
-      (await this.freshChecker?.isFreshActive(context.userId, personality.id)) ?? false;
+      context.turnMode !== undefined
+        ? !context.turnMode.usesPast
+        : ((await this.freshChecker?.isFreshActive(context.userId, personality.id)) ?? false);
     if (freshModeEnabled) {
       logger.info(
         {

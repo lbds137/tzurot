@@ -129,6 +129,52 @@ describe('buildSkippedDeferredMemories', () => {
     expect(mockBuildDeferred).not.toHaveBeenCalled();
   });
 
+  const mode = (leavesTrace: boolean) => ({ usesPast: true, leavesTrace, knowsYou: true });
+
+  it.each([
+    { entry: false, survivor: true, stored: false, built: 0 },
+    { entry: true, survivor: false, stored: true, built: 1 },
+  ])(
+    'follows the entry mode (leavesTrace=$entry) over the survivor and the store',
+    async ({ entry, survivor, stored, built }) => {
+      mockIsIncognitoActive.mockResolvedValue(stored);
+      const context = {
+        ...makeContext([historyRow()], undefined),
+        turnMode: mode(survivor),
+        skippedMessages: [{ messageId: 'm-1', authorId: 'author-1', turnMode: mode(entry) }],
+      };
+
+      const result = await buildSkippedDeferredMemories(deps, 'p1', context, 'r', undefined);
+
+      expect(result ?? []).toHaveLength(built);
+      expect(mockBuildDeferred).toHaveBeenCalledTimes(built);
+      expect(mockIsIncognitoActive).not.toHaveBeenCalled();
+    }
+  );
+
+  it('builds the entry context under the entry mode, not the survivor mode', async () => {
+    const context = {
+      ...makeContext([historyRow()], undefined),
+      turnMode: mode(false),
+      skippedMessages: [{ messageId: 'm-1', authorId: 'author-1', turnMode: mode(true) }],
+    };
+
+    await buildSkippedDeferredMemories(deps, 'p1', context, 'r', undefined);
+
+    expect(mockBuildDeferred.mock.calls[0][0].context.turnMode).toEqual(mode(true));
+  });
+
+  it('lets the store decide for an entry without a mode, whatever the survivor mode says', async () => {
+    mockIsIncognitoActive.mockResolvedValue(true);
+    const context = {
+      ...makeContext([historyRow()], [{ messageId: 'm-1', authorId: 'author-1' }]),
+      turnMode: mode(true),
+    };
+
+    expect(await buildSkippedDeferredMemories(deps, 'p1', context, 'r', undefined)).toBeUndefined();
+    expect(mockIsIncognitoActive).toHaveBeenCalledWith('author-1', 'p1');
+  });
+
   it('catches a per-trigger failure and keeps the remaining triggers', async () => {
     mockBuildDeferred.mockRejectedValueOnce(new Error('boom'));
     const context = makeContext(

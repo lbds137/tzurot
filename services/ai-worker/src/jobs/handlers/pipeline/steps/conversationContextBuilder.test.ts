@@ -74,6 +74,20 @@ describe('buildConversationContext', () => {
     expect(result.reroll).toEqual(reroll);
   });
 
+  it('forwards the job turnMode', () => {
+    const turnMode = { usesPast: false, leavesTrace: true, knowsYou: true };
+    const jobContext = { ...createMinimalJobContext(), turnMode };
+
+    const result = buildConversationContext(
+      jobContext,
+      createMinimalPreparedContext(),
+      undefined,
+      TEST_REQUEST_ID
+    );
+
+    expect(result.turnMode).toEqual(turnMode);
+  });
+
   it('forwards skippedMessages from the job context for coalesced activation turns', () => {
     const skippedMessages = [
       { messageId: '810000000000000010', authorId: 'user-a' },

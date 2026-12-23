@@ -10,6 +10,7 @@
  */
 
 import { type ConversationMessage } from '@tzurot/common-types/types/conversationMessage';
+import type { TurnMode } from '@tzurot/common-types/types/schemas/message';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import type { ServiceClient } from '@tzurot/clients';
@@ -25,6 +26,8 @@ interface UserContextResult {
   userTimezone: string | undefined;
   contextEpoch: Date | undefined;
   history: ConversationMessage[];
+  /** Privacy mode the gateway read for this user; undefined when it sends none. */
+  turnMode: TurnMode | undefined;
 }
 
 /** User info for context resolution. */
@@ -76,7 +79,7 @@ export async function resolveUserContext(
     throw new Error(`Failed to resolve routing context (status ${result.status}): ${result.error}`);
   }
 
-  const { userId, personaId, personaName, timezone, contextEpoch } = result.data;
+  const { userId, personaId, personaName, timezone, contextEpoch, turnMode } = result.data;
   // contextEpoch is the STM-reset timestamp; the gateway returns it as an ISO
   // string (or null). History filtering downstream still wants a Date.
   const resolvedEpoch = contextEpoch !== null ? new Date(contextEpoch) : undefined;
@@ -111,5 +114,6 @@ export async function resolveUserContext(
     // History is fetched later in buildContext (it chooses personality-filtered
     // vs full channel history based on options), so this stays empty here.
     history: [],
+    turnMode,
   };
 }
