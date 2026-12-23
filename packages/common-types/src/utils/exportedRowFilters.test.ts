@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { exportedRowFilters } from './exportedRowFilters.js';
 
 describe('exportedRowFilters', () => {
-  it('returns the exact where objects for conversation history, memories and facts', () => {
+  it('returns the exact where objects, scoped to the given persona ids and nothing else', () => {
     expect(exportedRowFilters(['persona-1', 'persona-2'])).toEqual({
       conversationHistory: {
         personaId: { in: ['persona-1', 'persona-2'] },
@@ -18,14 +18,11 @@ describe('exportedRowFilters', () => {
         forgotten: false,
       },
     });
-  });
 
-  it('scopes every section to the given persona ids and nothing else', () => {
-    const filters = exportedRowFilters([]);
-
-    expect(filters.conversationHistory).toEqual({ personaId: { in: [] }, deletedAt: null });
-    expect(filters.memory).toEqual({ personaId: { in: [] }, visibility: { not: 'deleted' } });
-    expect(filters.memoryFact).toEqual({
+    const empty = exportedRowFilters([]);
+    expect(empty.conversationHistory).toEqual({ personaId: { in: [] }, deletedAt: null });
+    expect(empty.memory).toEqual({ personaId: { in: [] }, visibility: { not: 'deleted' } });
+    expect(empty.memoryFact).toEqual({
       personaId: { in: [] },
       visibility: { not: 'deleted' },
       forgotten: false,

@@ -28,11 +28,18 @@ const {
   mockPropagateDeletionToMemories,
   mockDeletePendingMemoriesForMessages,
   mockPropagateDeletionToFacts,
-} = vi.hoisted(() => ({
-  mockPropagateDeletionToMemories: vi.fn(async () => undefined),
-  mockDeletePendingMemoriesForMessages: vi.fn(async () => undefined),
-  mockPropagateDeletionToFacts: vi.fn(async () => undefined),
-}));
+  mockPendingSettled,
+} = vi.hoisted(() => {
+  // The pending step's proof, a stand-in object: the purge must hand this exact
+  // value to the memory step (the test below checks it by identity).
+  const pendingSettled = { count: 0, reason: 'from the mocked pending step' };
+  return {
+    mockPropagateDeletionToMemories: vi.fn(async () => undefined),
+    mockDeletePendingMemoriesForMessages: vi.fn(async () => pendingSettled),
+    mockPropagateDeletionToFacts: vi.fn(async () => undefined),
+    mockPendingSettled: pendingSettled,
+  };
+});
 vi.mock('./memoryDeletionPropagation.js', () => ({
   propagateDeletionToMemories: mockPropagateDeletionToMemories,
   deletePendingMemoriesForMessages: mockDeletePendingMemoriesForMessages,
@@ -114,9 +121,12 @@ describe('ConversationRetentionService', () => {
       await service.clearHistory('channel-123', 'personality-456');
 
       const ids = ['d-1', 'd-2', 'd-3'];
-      expect(mockPropagateDeletionToMemories).toHaveBeenCalledWith(mockPrismaClient, ids, {
-        personalityId: 'personality-456',
-      });
+      expect(mockPropagateDeletionToMemories).toHaveBeenCalledWith(
+        mockPrismaClient,
+        mockPendingSettled,
+        ids,
+        { personalityId: 'personality-456' }
+      );
       expect(mockDeletePendingMemoriesForMessages).toHaveBeenCalledWith(mockPrismaClient, ids, {
         personalityId: 'personality-456',
       });
@@ -319,6 +329,7 @@ describe('ConversationRetentionService', () => {
 
       expect(mockPropagateDeletionToMemories).toHaveBeenCalledWith(
         expect.anything(),
+        mockPendingSettled,
         ['d1', 'd2'],
         {
           personalityId: 'personality-456',
@@ -339,6 +350,24 @@ describe('ConversationRetentionService', () => {
       });
       expect(mockDeletePendingMemoriesForMessages.mock.invocationCallOrder[0]).toBeLessThan(
         mockPropagateDeletionToMemories.mock.invocationCallOrder[0]
+      );
+    });
+
+    it('runs the memory step even when the pending step reports a failed delete', async () => {
+      mockPrismaClient.conversationHistory.findMany.mockResolvedValue([
+        { id: 'm1', discordMessageId: ['d1'] },
+      ]);
+      mockPrismaClient.conversationHistory.deleteMany.mockResolvedValue({ count: 1 });
+      const failed = { count: 0, reason: 'the pending delete failed; see the error log' };
+      mockDeletePendingMemoriesForMessages.mockResolvedValueOnce(failed);
+
+      await service.clearHistory('channel-123', 'personality-456');
+
+      expect(mockPropagateDeletionToMemories).toHaveBeenCalledWith(
+        mockPrismaClient,
+        failed,
+        ['d1'],
+        { personalityId: 'personality-456' }
       );
     });
 

@@ -380,8 +380,10 @@ export class ContextAssembler {
     // `summon.kind === 'personal'` makes `summon.activePersonaId` non-null BY
     // TYPE below — "cross-channel with a null persona" is unrepresentable by
     // type, no runtime guard needed. Framing (`isWeighIn`) is
-    // deliberately not part of this decision. Undefined when disabled/incognito
-    // (payload parity with the bot path); [] when enabled but nothing eligible.
+    // deliberately not part of this decision. Undefined when disabled or an
+    // anonymous summon (payload parity with the bot path); [] when enabled but
+    // nothing eligible. A `/memory incognito` turn still reads cross-channel
+    // history: its mode has `usesPast` on (api-gateway turnModeResolver).
     // A turn whose mode does not allow reading the past (`usesPast` off, or the
     // mode absent) reads no other channel. The `summon.kind` narrowing stays in
     // the guard because it is what makes `summon.activePersonaId` non-null.

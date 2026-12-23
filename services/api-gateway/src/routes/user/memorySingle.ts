@@ -404,7 +404,8 @@ export const handleDeleteMemory = (deps: RouteDeps): RequestHandler => {
       { id: memoryId }
     );
     if (retired === 0) {
-      // Locked between the check above and this write.
+      // Locked, or removed for good, between the check above and this write. Both
+      // answer "locked": telling them apart would take another read.
       sendError(res, ErrorResponses.forbidden('Cannot delete a locked memory'));
       return;
     }

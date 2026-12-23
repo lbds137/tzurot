@@ -54,6 +54,20 @@
       "cache": true,
       "env": ["CI", "NODE_ENV"]
     },
+    "@tzurot/ai-worker#test:coverage": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "src/**",
+        "*.config.ts",
+        "vitest.config.ts",
+        "../../docs/reference/architecture/turn-stores.md",
+        "../../services/*/src/**",
+        "../../packages/*/src/**"
+      ],
+      "outputs": ["coverage/**"],
+      "cache": true,
+      "env": ["CI", "NODE_ENV"]
+    },
     "@tzurot/test-utils#test": {
       "dependsOn": ["^build"],
       "inputs": ["src/**", "*.config.ts", "vitest.config.ts", "fixtures/**"],

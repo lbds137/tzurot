@@ -23,6 +23,7 @@ import {
   propagateDeletionToFacts,
   propagateDeletionToMemories,
 } from './memoryDeletionPropagation.js';
+import { pendingsLeft } from './retireMemories.js';
 
 describe('deletePendingMemoriesForMessages', () => {
   beforeEach(() => {
@@ -57,7 +58,10 @@ describe('deletePendingMemoriesForMessages', () => {
     const error = new Error('boom');
     const { prisma } = pendingPrisma(vi.fn().mockRejectedValue(error));
 
-    await expect(deletePendingMemoriesForMessages(prisma, ['m1'])).resolves.toBeUndefined();
+    await expect(deletePendingMemoriesForMessages(prisma, ['m1'])).resolves.toMatchObject({
+      count: 0,
+      reason: 'the pending delete failed; see the error log',
+    });
 
     expect(mockError).toHaveBeenCalledWith(
       { err: error },
@@ -68,7 +72,9 @@ describe('deletePendingMemoriesForMessages', () => {
   it('does not query without ids', async () => {
     const { prisma, executeRaw } = pendingPrisma();
 
-    await deletePendingMemoriesForMessages(prisma, []);
+    await expect(deletePendingMemoriesForMessages(prisma, [])).resolves.toMatchObject({
+      reason: 'no message ids',
+    });
     await deletePendingMemoriesForMessages(prisma, ['']);
 
     expect(executeRaw).not.toHaveBeenCalled();
@@ -107,10 +113,29 @@ describe('propagateDeletionToMemories', () => {
     vi.clearAllMocks();
   });
 
+  it('still runs the memory step when the pending delete failed', async () => {
+    // The purge hands the memory step whatever the pending step returned. A
+    // failed pending delete must not keep the memories the user asked to delete.
+    const { prisma, updateMany, $executeRaw } = makePrisma();
+    $executeRaw.mockRejectedValueOnce(new Error('boom'));
+
+    const settled = await deletePendingMemoriesForMessages(prisma, ['m1']);
+    await propagateDeletionToMemories(prisma, settled, ['m1']);
+
+    expect(settled.reason).toBe('the pending delete failed; see the error log');
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { messageIds: { hasSome: ['m1'] }, visibility: 'normal', isLocked: false },
+      data: { visibility: 'deleted' },
+    });
+  });
+
   it('soft-deletes the memories linked to the deleted turns', async () => {
     const { prisma, updateMany } = makePrisma();
 
-    await propagateDeletionToMemories(prisma, ['m1', 'm2']);
+    await propagateDeletionToMemories(prisma, pendingsLeft('no pending rows in this test'), [
+      'm1',
+      'm2',
+    ]);
 
     expect(updateMany).toHaveBeenCalledWith({
       where: { messageIds: { hasSome: ['m1', 'm2'] }, visibility: 'normal', isLocked: false },
@@ -123,7 +148,7 @@ describe('propagateDeletionToMemories', () => {
   it('never touches locked memories — a user pin outranks source deletion', async () => {
     const { prisma, updateMany } = makePrisma();
 
-    await propagateDeletionToMemories(prisma, ['m1']);
+    await propagateDeletionToMemories(prisma, pendingsLeft('no pending rows in this test'), ['m1']);
 
     expect(updateMany.mock.calls[0][0].where.isLocked).toBe(false);
   });
@@ -131,8 +156,8 @@ describe('propagateDeletionToMemories', () => {
   it('does nothing when there are no ids to propagate', async () => {
     const { prisma, updateMany, count } = makePrisma();
 
-    await propagateDeletionToMemories(prisma, []);
-    await propagateDeletionToMemories(prisma, ['']);
+    await propagateDeletionToMemories(prisma, pendingsLeft('no pending rows in this test'), []);
+    await propagateDeletionToMemories(prisma, pendingsLeft('no pending rows in this test'), ['']);
 
     expect(updateMany).not.toHaveBeenCalled();
     expect(count).not.toHaveBeenCalled();
@@ -142,7 +167,9 @@ describe('propagateDeletionToMemories', () => {
     it('counts exactly the locked, still-normal memories for those turns', async () => {
       const { prisma, count } = makePrisma({ lockedCount: 2 });
 
-      await propagateDeletionToMemories(prisma, ['m1']);
+      await propagateDeletionToMemories(prisma, pendingsLeft('no pending rows in this test'), [
+        'm1',
+      ]);
 
       // The mirror image of the update's filter. If this query drifted — wrong
       // isLocked, wrong visibility, missing id scope — the warning would report
@@ -156,7 +183,9 @@ describe('propagateDeletionToMemories', () => {
     it('warns, with the count, when pinned memories survive a source deletion', async () => {
       const { prisma } = makePrisma({ lockedCount: 3 });
 
-      await propagateDeletionToMemories(prisma, ['m1']);
+      await propagateDeletionToMemories(prisma, pendingsLeft('no pending rows in this test'), [
+        'm1',
+      ]);
 
       expect(mockWarn).toHaveBeenCalledTimes(1);
       expect(mockWarn.mock.calls[0][0]).toMatchObject({ lockedRetained: 3 });
@@ -165,7 +194,9 @@ describe('propagateDeletionToMemories', () => {
     it('stays quiet when nothing was pinned — the warning must mean something', async () => {
       const { prisma } = makePrisma({ lockedCount: 0 });
 
-      await propagateDeletionToMemories(prisma, ['m1']);
+      await propagateDeletionToMemories(prisma, pendingsLeft('no pending rows in this test'), [
+        'm1',
+      ]);
 
       expect(mockWarn).not.toHaveBeenCalled();
     });
@@ -175,7 +206,9 @@ describe('propagateDeletionToMemories', () => {
     it('reports how many memories were retired', async () => {
       const { prisma } = makePrisma({ updateCount: 4 });
 
-      await propagateDeletionToMemories(prisma, ['m1']);
+      await propagateDeletionToMemories(prisma, pendingsLeft('no pending rows in this test'), [
+        'm1',
+      ]);
 
       expect(mockInfo).toHaveBeenCalledTimes(1);
       expect(mockInfo.mock.calls[0][0]).toMatchObject({ memoriesDeleted: 4 });
@@ -186,7 +219,9 @@ describe('propagateDeletionToMemories', () => {
       // a zero on every purged batch would bury the lines that matter.
       const { prisma } = makePrisma({ updateCount: 0 });
 
-      await propagateDeletionToMemories(prisma, ['m1']);
+      await propagateDeletionToMemories(prisma, pendingsLeft('no pending rows in this test'), [
+        'm1',
+      ]);
 
       expect(mockInfo).not.toHaveBeenCalled();
     });
@@ -200,7 +235,9 @@ describe('propagateDeletionToMemories', () => {
     const { prisma } = makePrisma();
     (prisma.memory.updateMany as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('db down'));
 
-    await expect(propagateDeletionToMemories(prisma, ['m1'])).resolves.toBeUndefined();
+    await expect(
+      propagateDeletionToMemories(prisma, pendingsLeft('no pending rows in this test'), ['m1'])
+    ).resolves.toBeUndefined();
 
     expect(mockError).toHaveBeenCalledTimes(1);
     expect(mockError.mock.calls[0][0]).toMatchObject({ err: expect.any(Error) });
@@ -213,7 +250,12 @@ describe('propagateDeletionToMemories', () => {
     it('narrows both the write and the pinned count to the scope', async () => {
       const { prisma, updateMany, count } = makePrisma();
 
-      await propagateDeletionToMemories(prisma, ['m1'], scope);
+      await propagateDeletionToMemories(
+        prisma,
+        pendingsLeft('no pending rows in this test'),
+        ['m1'],
+        scope
+      );
 
       expect(updateMany.mock.calls[0][0].where).toEqual({ ...base, isLocked: false, ...scope });
       expect(count).toHaveBeenCalledWith({ where: { ...base, isLocked: true, ...scope } });
@@ -222,7 +264,12 @@ describe('propagateDeletionToMemories', () => {
     it('adds no persona filter for an empty persona id', async () => {
       const { prisma, updateMany } = makePrisma();
 
-      await propagateDeletionToMemories(prisma, ['m1'], { ...scope, personaId: '' });
+      await propagateDeletionToMemories(
+        prisma,
+        pendingsLeft('no pending rows in this test'),
+        ['m1'],
+        { ...scope, personaId: '' }
+      );
 
       expect(updateMany.mock.calls[0][0].where).toEqual({
         ...base,
@@ -237,7 +284,9 @@ describe('propagateDeletionToMemories', () => {
       const { prisma, updateMany, findMany } = makePrisma();
       findMany.mockResolvedValue([{ chunkGroupId: 'g1' }]);
 
-      await propagateDeletionToMemories(prisma, ['m1']);
+      await propagateDeletionToMemories(prisma, pendingsLeft('no pending rows in this test'), [
+        'm1',
+      ]);
 
       expect(updateMany.mock.calls[0][0].where.AND).toEqual([
         { OR: [{ chunkGroupId: null }, { chunkGroupId: { notIn: ['g1'] } }] },
@@ -247,7 +296,9 @@ describe('propagateDeletionToMemories', () => {
     it('adds no filter when nothing is pinned', async () => {
       const { prisma, updateMany } = makePrisma();
 
-      await propagateDeletionToMemories(prisma, ['m1']);
+      await propagateDeletionToMemories(prisma, pendingsLeft('no pending rows in this test'), [
+        'm1',
+      ]);
 
       expect(updateMany.mock.calls[0][0].where).not.toHaveProperty('AND');
     });
@@ -257,7 +308,9 @@ describe('propagateDeletionToMemories', () => {
     it('runs the fact cascade when memories were retired', async () => {
       const { prisma, $executeRaw } = makePrisma({ updateCount: 2 });
 
-      await propagateDeletionToMemories(prisma, ['m1']);
+      await propagateDeletionToMemories(prisma, pendingsLeft('no pending rows in this test'), [
+        'm1',
+      ]);
 
       expect($executeRaw).toHaveBeenCalledTimes(1);
     });
@@ -267,7 +320,9 @@ describe('propagateDeletionToMemories', () => {
       // pure overhead on the message-delete sync path.
       const { prisma, $executeRaw } = makePrisma({ updateCount: 0 });
 
-      await propagateDeletionToMemories(prisma, ['m1']);
+      await propagateDeletionToMemories(prisma, pendingsLeft('no pending rows in this test'), [
+        'm1',
+      ]);
 
       expect($executeRaw).not.toHaveBeenCalled();
     });

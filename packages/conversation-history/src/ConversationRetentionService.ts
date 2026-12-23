@@ -152,8 +152,12 @@ export class ConversationRetentionService {
         // Order matters: pending rows first, then the memories. ai-worker's
         // guarded insert checks the pending row, so a retry that committed ahead
         // of the first delete is caught by the memory update that follows.
-        await deletePendingMemoriesForMessages(this.prisma, discordMessageIds, scope);
-        await propagateDeletionToMemories(this.prisma, discordMessageIds, scope);
+        const settled = await deletePendingMemoriesForMessages(
+          this.prisma,
+          discordMessageIds,
+          scope
+        );
+        await propagateDeletionToMemories(this.prisma, settled, discordMessageIds, scope);
       });
 
       logger.info(

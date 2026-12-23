@@ -33,7 +33,13 @@
  * - a spread (`{ ...patch }`) carrying `visibility`;
  * - an aliased receiver (`const m = tx.memory; m.updateMany(...)`);
  * - a non-literal computed receiver (`tx[model].delete(...)`);
- * - dynamic SQL: a statement assembled from variables or concatenation.
+ * - dynamic SQL: a statement assembled from variables or concatenation;
+ * - a schema-qualified table (`public.memories`) in raw SQL;
+ * - `INSERT ... ON CONFLICT DO UPDATE SET visibility`, which the UPDATE check does
+ *   not match.
+ *
+ * Accepted false positive: any receiver named `memory` or `pendingMemory`, such as
+ * a `Map`, is read as the Prisma model, because the rule cannot tell them apart.
  */
 
 import type { Rule } from 'eslint';
