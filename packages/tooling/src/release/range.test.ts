@@ -72,6 +72,10 @@ describe('isNonRuntimeFile', () => {
     expect(isNonRuntimeFile('.husky/pre-push')).toBe(true);
   });
 
+  it('excludes planning/', () => {
+    expect(isNonRuntimeFile('planning/now.md')).toBe(true);
+  });
+
   it('excludes root-level markdown files', () => {
     expect(isNonRuntimeFile('CLAUDE.md')).toBe(true);
     expect(isNonRuntimeFile('CURRENT.md')).toBe(true);

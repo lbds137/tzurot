@@ -1,8 +1,8 @@
 /**
  * Backlog Trend
  *
- * Derives a 28-day backlog trend from git history of `tracker/tasks/` and
- * `tracker/archive/tasks/` without adding any persisted state. Rendered as the
+ * Derives a 28-day backlog trend from git history of the card store's live and
+ * archived task directories, without adding any persisted state. Rendered as the
  * `## Trend` block at the top of `pnpm ops backlog:digest`:
  *  - Open task count now vs 7 days ago vs 28 days ago (with signed net deltas)
  *  - Weekly filed-vs-closed counts over the last 4 weeks (newest first),
@@ -19,15 +19,21 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { dayNumber, localDateString } from './cadence.js';
-import { openTasks, parseTaskFile, TRACKER_TASKS_DIR, type TrackerTask } from './trackerTasks.js';
+import { CARD_ARCHIVE_TASKS_DIR, CARD_STORE_DIRS_ANY_REF } from './boardPaths.js';
+import { openTasks, parseTaskFile, type TrackerTask } from './trackerTasks.js';
 
 const TREND_GIT_TIMEOUT_MS = 15_000;
 const TREND_GIT_MAX_BUFFER = 64 * 1024 * 1024;
 const TREND_WEEKS = 4;
 const DAYS_PER_WEEK = 7;
 const MS_PER_DAY = 86_400_000;
-const ARCHIVE_TASKS_DIR = 'tracker/archive/tasks';
-const ARCHIVE_PATH_PREFIX = 'tracker/archive/';
+/** Archive prefixes of a path read from history, in either place of the store. */
+const ARCHIVE_PATH_PREFIXES = CARD_STORE_DIRS_ANY_REF.map(dir => `${dir}/archive/`);
+/** Task pathspecs for a history read, in either place of the store. */
+const HISTORY_TASK_PATHSPECS = CARD_STORE_DIRS_ANY_REF.flatMap(dir => [
+  `${dir}/tasks/`,
+  `${dir}/archive/tasks/`,
+]);
 const REASON_NOT_A_GIT_REPO = 'not-a-git-repo' as const;
 
 /** Task-id sets observed at a single point in time (uppercased IDs). */
@@ -244,17 +250,13 @@ function resolveCommitAtDaysAgo(rootDir: string, now: Date, daysAgo: number): st
 
 function listTaskBlobsAtCommit(rootDir: string, sha: string): TreeEntry[] | null {
   try {
-    const raw = execFileSync(
-      'git',
-      ['ls-tree', '-r', '-z', sha, '--', `${TRACKER_TASKS_DIR}/`, `${ARCHIVE_TASKS_DIR}/`],
-      {
-        cwd: rootDir,
-        encoding: 'utf-8',
-        stdio: ['ignore', 'pipe', 'pipe'],
-        timeout: TREND_GIT_TIMEOUT_MS,
-        maxBuffer: TREND_GIT_MAX_BUFFER,
-      }
-    );
+    const raw = execFileSync('git', ['ls-tree', '-r', '-z', sha, '--', ...HISTORY_TASK_PATHSPECS], {
+      cwd: rootDir,
+      encoding: 'utf-8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: TREND_GIT_TIMEOUT_MS,
+      maxBuffer: TREND_GIT_MAX_BUFFER,
+    });
     const entries: TreeEntry[] = [];
     for (const record of raw.split('\0')) {
       if (record.length === 0) {
@@ -322,7 +324,7 @@ function buildHistoricalSnapshot(
       continue;
     }
     allIds.add(meta.id);
-    if (!path.startsWith(ARCHIVE_PATH_PREFIX) && meta.statusOpen) {
+    if (!ARCHIVE_PATH_PREFIXES.some(prefix => path.startsWith(prefix)) && meta.statusOpen) {
       openIds.add(meta.id);
     }
   }
@@ -332,13 +334,13 @@ function buildHistoricalSnapshot(
 function buildNowSnapshot(rootDir: string, currentTasks: readonly TrackerTask[]): TaskSnapshot {
   const openIds = new Set(openTasks([...currentTasks]).map(t => t.id.toUpperCase()));
   const allIds = new Set(currentTasks.map(t => t.id.toUpperCase()));
-  const archiveDir = join(rootDir, ARCHIVE_TASKS_DIR);
+  const archiveDir = join(rootDir, CARD_ARCHIVE_TASKS_DIR);
   if (existsSync(archiveDir)) {
     for (const name of readdirSync(archiveDir)) {
       if (!name.endsWith('.md')) {
         continue;
       }
-      const file = `${ARCHIVE_TASKS_DIR}/${name}`;
+      const file = `${CARD_ARCHIVE_TASKS_DIR}/${name}`;
       const parsed = parseTaskFile(readFileSync(join(archiveDir, name), 'utf-8'), file);
       if (parsed.ok) {
         allIds.add(parsed.task.id.toUpperCase());

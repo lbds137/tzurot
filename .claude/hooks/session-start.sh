@@ -49,7 +49,7 @@ fi
 
 echo "=== CURRENT.md (auto-injected by session-start hook) ==="
 cat "$ROOT/CURRENT.md" 2>/dev/null || echo "(CURRENT.md not found)"
-echo "=== End CURRENT.md — next: read backlog/now.md (+ active-epic.md) before pulling work ==="
+echo "=== End CURRENT.md — next: read planning/now.md (+ active-epic.md) before pulling work ==="
 
 # Overdue periodic passes: fail-open but VISIBLE. Any failure (no pnpm on PATH,
 # a broken ledger, the timeout) prints the unavailable line instead of silence;
@@ -60,7 +60,7 @@ echo "=== End CURRENT.md — next: read backlog/now.md (+ active-epic.md) before
 CADENCE=$(cd "$ROOT" && DOTENV_CONFIG_QUIET=true timeout 15 pnpm -s ops cadence:status --overdue-only 2>/dev/null) \
   || CADENCE="(cadence status unavailable — run: pnpm ops cadence:status)"
 if [ -n "$CADENCE" ]; then
-  echo "=== Overdue periodic passes (backlog/cadence-ledger.json) ==="
+  echo "=== Overdue periodic passes (planning/cadence-ledger.json) ==="
   printf '%s\n' "$CADENCE"
 fi
 

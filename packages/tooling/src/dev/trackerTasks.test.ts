@@ -9,6 +9,7 @@ import {
   startableTasks,
   type TrackerTask,
 } from './trackerTasks.js';
+import { CARD_TASKS_DIR } from './boardPaths.js';
 
 vi.mock('node:fs', () => ({
   existsSync: vi.fn(),
@@ -172,7 +173,7 @@ describe('loadTrackerTasks', () => {
     vi.mocked(existsSync).mockReturnValue(false);
     expect(loadTrackerTasks('/repo')).toEqual({
       tasks: [],
-      problems: ['tracker/tasks/ not found'],
+      problems: [`${CARD_TASKS_DIR}/ not found`],
     });
   });
 
@@ -197,7 +198,7 @@ describe('loadTrackerTasks', () => {
 
     const { tasks, problems } = loadTrackerTasks('/repo');
     expect(tasks.map(t => t.id)).toEqual(['TASK-1']);
-    expect(problems).toEqual(['tracker/tasks/task-2 - broken.md: no frontmatter block']);
+    expect(problems).toEqual([`${CARD_TASKS_DIR}/task-2 - broken.md: no frontmatter block`]);
     // notes.txt is not a task file and must not be read at all
     expect(
       vi.mocked(readFileSync).mock.calls.every(([p]) => !String(p).endsWith('notes.txt'))

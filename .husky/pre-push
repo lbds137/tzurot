@@ -45,7 +45,7 @@ if [ "$BRANCH" != "develop" ] && [ "$BRANCH" != "main" ]; then
     fi
 fi
 
-# 1b. Uncommitted tracker/ files gate — decision logic (and its probe) live in
+# 1b. Uncommitted card-store files gate — decision logic (and its probe) live in
 # the hook script; this file stays a composer. Bypass:
 # TZUROT_ALLOW_UNCOMMITTED_TRACKER=1 git push ...
 .claude/hooks/tracker-dirty-push-gate.sh || exit 1
@@ -84,7 +84,7 @@ fi
 # Code class: sources, plus config that changes what gets built or checked
 # (package.json, pnpm-lock.yaml, tsconfig*.json, turbo.json, pnpm-workspace.yaml,
 # .npmrc, .node-version, knip.json, Dockerfiles, the Prisma schema). Docs,
-# tracker/, backlog/ and .github/baselines/*.json stay docs-class.
+# tracker/, backlog/, planning/ and .github/baselines/*.json stay docs-class.
 CODE_FILES=$(echo "$CHANGED_FILES" | grep -E '\.(ts|tsx|js|jsx|mjs|cjs|d\.ts)$|package\.json$|pnpm-lock\.yaml$|(^|/)(tsconfig[^/]*\.json|turbo\.json|pnpm-workspace\.yaml|\.npmrc|\.node-version|knip\.json|Dockerfile[^/]*|schema\.prisma)$' || true)
 # Turbo's affected filter selects no package for these root files (measured with
 # --dry=json), and they change what every package builds or checks.
@@ -113,7 +113,7 @@ elif [ -z "$CODE_FILES" ] && [ -z "$PYTHON_FILES" ]; then
         exit 1
     fi
     # CI's lint job (this guard's only other runner) is skipped on board-only
-    # develop pushes, and the guard reads backlog/, tracker/docs/, CURRENT.md,
+    # develop pushes, and the guard reads planning/, tracker/docs/, CURRENT.md,
     # so a board edit can orphan a proposal link unseen.
     if ! pnpm ops guard:proposal-links; then
         echo "${RED}Proposal-link guard failed!${NC}"

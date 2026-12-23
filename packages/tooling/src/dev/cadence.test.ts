@@ -35,11 +35,11 @@ afterEach(() => {
   }
 });
 
-/** A throwaway repo root holding `backlog/cadence-ledger.json` with the given body. */
+/** A throwaway repo root holding `planning/cadence-ledger.json` with the given body. */
 function ledgerRoot(body: string): string {
   const root = mkdtempSync(join(tmpdir(), 'cadence-'));
   fixtures.push(root);
-  mkdirSync(join(root, 'backlog'));
+  mkdirSync(join(root, 'planning'));
   writeFileSync(join(root, LEDGER_PATH), body);
   return root;
 }

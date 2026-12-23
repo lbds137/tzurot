@@ -538,6 +538,23 @@ else
   FAILURES=$((FAILURES + 1))
 fi
 
+# planning/ is a board folder too
+DIR=$(make_repo feat/x)
+mkdir -p "$DIR/planning"
+echo p > "$DIR/planning/now.md"
+(
+  cd "$DIR" || exit 99
+  jq -n '{tool_name:"Bash",tool_input:{command:"git add planning/ && git commit -m msg"}}' \
+    | "$HOOK" >/dev/null 2>&1
+)
+actual=$?
+if [ "$actual" -eq 2 ]; then
+  printf 'PASS  (exit 2)  planning-only add blocks\n'
+else
+  printf 'FAIL  (exit %d, expected 2)  planning-only add blocks\n' "$actual"
+  FAILURES=$((FAILURES + 1))
+fi
+
 # BARE directory pathspec (no trailing slash) — git treats `add tracker`
 # identically to `add tracker/`, so it must still block
 DIR=$(make_repo feat/x)

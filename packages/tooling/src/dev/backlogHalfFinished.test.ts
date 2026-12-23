@@ -411,7 +411,7 @@ describe('checkHalfFinished / loadHalfFinishedRows (filesystem)', () => {
     ]);
   });
 
-  it('parses the live repo backlog/cold/queue.md cleanly with zero lint problems', () => {
+  it('parses the live repo planning/cold/queue.md cleanly with zero lint problems', () => {
     expect(checkHalfFinished(REPO_ROOT)).toEqual([]);
     const rows = loadHalfFinishedRows(REPO_ROOT);
     expect(rows.length).toBeGreaterThan(0);

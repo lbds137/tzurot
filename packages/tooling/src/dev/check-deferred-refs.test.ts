@@ -23,6 +23,7 @@ import {
 } from './check-deferred-refs.js';
 import type { TrackerTask } from './trackerTasks.js';
 import type { DeferredMatch, DeferredRef } from './check-deferred-refs.js';
+import { CARD_TASKS_DIR } from './boardPaths.js';
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -400,7 +401,7 @@ describe('checkDeferredRefs (CLI entry)', () => {
     expect(output).toContain('Backlog tasks reference files');
     expect(output).toContain('MemoryRetriever.ts');
     expect(output).toContain('TASK-1');
-    expect(output).toContain('tracker/tasks/task-1 - sample.md');
+    expect(output).toContain(`${CARD_TASKS_DIR}/task-1 - sample.md`);
   });
 
   it('excludes Done tasks from the reminder surface', async () => {

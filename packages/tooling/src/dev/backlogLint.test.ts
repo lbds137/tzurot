@@ -12,6 +12,12 @@ import {
 } from './backlogLint.js';
 import type { OriginTaskListing } from './originTaskReads.js';
 import type { TrackerTask } from './trackerTasks.js';
+import {
+  CARD_ARCHIVE_DIR,
+  CARD_ARCHIVE_TASKS_DIR,
+  CARD_DOCS_DIR,
+  CARD_TASKS_DIR,
+} from './boardPaths.js';
 
 vi.mock('node:fs', () => ({
   existsSync: vi.fn(),
@@ -144,6 +150,19 @@ describe('checkOriginIdCollisions', () => {
       checkOriginIdCollisions(
         [task({ id: 'TASK-451', file: 'tracker/tasks/task-451 - same.md' })],
         resolvable(['tracker/tasks/task-451 - same.md']),
+        unreadable
+      )
+    ).toEqual([]);
+  });
+
+  it.each([
+    ['backlog/tasks/task-451 - same.md', 'tracker/tasks/task-451 - same.md'],
+    ['tracker/tasks/task-451 - same.md', 'backlog/tasks/task-451 - same.md'],
+  ])('passes %s when origin holds the same card at %s', (local, onOrigin) => {
+    expect(
+      checkOriginIdCollisions(
+        [task({ id: 'TASK-451', file: local })],
+        resolvable([onOrigin]),
         unreadable
       )
     ).toEqual([]);
@@ -464,8 +483,8 @@ describe('checkArchiveIdConflicts', () => {
       ['task-544 - Some-task.md']
     );
     expect(problem).toContain('task-544 is BOTH live and archived');
-    expect(problem).toContain('tracker/tasks/task-544 - Some-task.md');
-    expect(problem).toContain('tracker/archive/tasks/task-544 - Some-task.md');
+    expect(problem).toContain(`${CARD_TASKS_DIR}/task-544 - Some-task.md`);
+    expect(problem).toContain(`${CARD_ARCHIVE_TASKS_DIR}/task-544 - Some-task.md`);
   });
 
   it('catches the overlap when the two copies were renamed apart', () => {
@@ -512,9 +531,9 @@ describe('checkArchiveIdConflicts', () => {
     // FULL paths, asserted with their directory prefix — a bare-filename
     // assertion passes whether or not the second copy is prefixed, which is
     // exactly how the missing prefix survived into review.
-    expect(liveProblem).toContain('tracker/archive/tasks/task-7 - one.md');
-    expect(liveProblem).toContain('tracker/archive/tasks/task-7 - two.md');
-    expect(liveProblem).toContain('tracker/tasks/task-7 - live.md');
+    expect(liveProblem).toContain(`${CARD_ARCHIVE_TASKS_DIR}/task-7 - one.md`);
+    expect(liveProblem).toContain(`${CARD_ARCHIVE_TASKS_DIR}/task-7 - two.md`);
+    expect(liveProblem).toContain(`${CARD_TASKS_DIR}/task-7 - live.md`);
   });
 });
 
@@ -544,10 +563,10 @@ describe('runBacklogLint', () => {
   });
 
   /**
-   * Directory listings for the recursive `backlog/` walk, keyed by
+   * Directory listings for the recursive `planning/` walk, keyed by
    * repo-relative directory. Empty by default, which makes `existsSync` report
-   * `backlog/` as absent so the walk skips it — that is what keeps every test
-   * predating the backlog scan unaffected.
+   * `planning/` as absent so the walk skips it — that is what keeps every test
+   * predating the planning scan unaffected.
    */
   type DirTree = Record<string, Array<{ name: string; dir?: boolean }>>;
 
@@ -560,7 +579,7 @@ describe('runBacklogLint', () => {
   ): void {
     vi.mocked(existsSync).mockImplementation(p => {
       const path = String(p);
-      if (path.endsWith('tracker/docs') || path.endsWith('tracker/tasks')) {
+      if (path.endsWith(CARD_DOCS_DIR) || path.endsWith(CARD_TASKS_DIR)) {
         return true;
       }
       // The shared fs mock never modeled the config file, so every test here
@@ -605,7 +624,7 @@ describe('runBacklogLint', () => {
       const entries: Array<{ name: string; dir?: boolean }> =
         treeKey !== undefined
           ? backlogTree[treeKey]
-          : (path.endsWith('tracker/tasks') ? Object.keys(trackerFiles) : docFiles).map(name => ({
+          : (path.endsWith(CARD_TASKS_DIR) ? Object.keys(trackerFiles) : docFiles).map(name => ({
               name,
             }));
       const wantsFileTypes =
@@ -625,8 +644,8 @@ describe('runBacklogLint', () => {
   it('passes clean when caps respected, doc refs resolve, and tasks parse', async () => {
     mockFs(
       {
-        'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
-        'backlog/cold/queue.md': `- **Foo** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
+        'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
+        'planning/cold/queue.md': `- **Foo** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
       },
       ['doc-1 - Foo.md']
     );
@@ -641,8 +660,8 @@ describe('runBacklogLint', () => {
   it('fails the run when a live task filename id disagrees with its frontmatter id', async () => {
     mockFs(
       {
-        'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
-        'backlog/cold/queue.md': `- **Foo** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
+        'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
+        'planning/cold/queue.md': `- **Foo** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
       },
       ['doc-1 - Foo.md'],
       { 'task-12 - Foo.md': VALID_TASK.replace('id: TASK-1', 'id: TASK-13') }
@@ -658,8 +677,8 @@ describe('runBacklogLint', () => {
   it('fails the run when a Deferred task carries no checkable trigger', async () => {
     mockFs(
       {
-        'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
-        'backlog/cold/queue.md': `- **Foo** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
+        'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
+        'planning/cold/queue.md': `- **Foo** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
       },
       ['doc-1 - Foo.md'],
       { 'task-1 - valid.md': VALID_TASK, 'task-2 - parked.md': DEFERRED_NO_TRIGGER_TASK }
@@ -669,7 +688,7 @@ describe('runBacklogLint', () => {
 
     const out = logSpy.mock.calls.flat().join('\n');
     expect(out).toContain(
-      'tracker/tasks/task-2 - parked.md: Deferred task has no checkable trigger'
+      `${CARD_TASKS_DIR}/task-2 - parked.md: Deferred task has no checkable trigger`
     );
     expect(process.exitCode).toBe(1);
   });
@@ -678,21 +697,21 @@ describe('runBacklogLint', () => {
     const archivedMismatch = VALID_TASK.replace('id: TASK-1', 'id: TASK-13');
     mockFs(
       {
-        'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
-        'backlog/cold/queue.md': `- **Foo** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
-        'tracker/archive/tasks/task-12 - Foo.md': archivedMismatch,
+        'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
+        'planning/cold/queue.md': `- **Foo** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
+        [`${CARD_ARCHIVE_TASKS_DIR}/task-12 - Foo.md`]: archivedMismatch,
       },
       ['doc-1 - Foo.md'],
       undefined,
       {},
-      { 'tracker/archive/tasks': [{ name: 'task-12 - Foo.md' }] }
+      { [CARD_ARCHIVE_TASKS_DIR]: [{ name: 'task-12 - Foo.md' }] }
     );
 
     await runBacklogLint({ rootDir: '/repo', origin: NO_ORIGIN_FILES });
 
     const out = logSpy.mock.calls.flat().join('\n');
     expect(out).toContain(
-      'tracker/archive/tasks/task-12 - Foo.md: filename id task-12 does not match frontmatter id TASK-13'
+      `${CARD_ARCHIVE_TASKS_DIR}/task-12 - Foo.md: filename id task-12 does not match frontmatter id TASK-13`
     );
     expect(process.exitCode).toBe(1);
   });
@@ -700,40 +719,40 @@ describe('runBacklogLint', () => {
   it('reports an UNPARSABLE archived task file by name and fails the run', async () => {
     mockFs(
       {
-        'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
-        'backlog/cold/queue.md': `- **Foo** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
-        'tracker/archive/tasks/task-12 - Foo.md': 'no frontmatter here\n',
+        'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
+        'planning/cold/queue.md': `- **Foo** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
+        [`${CARD_ARCHIVE_TASKS_DIR}/task-12 - Foo.md`]: 'no frontmatter here\n',
       },
       ['doc-1 - Foo.md'],
       undefined,
       {},
-      { 'tracker/archive/tasks': [{ name: 'task-12 - Foo.md' }] }
+      { [CARD_ARCHIVE_TASKS_DIR]: [{ name: 'task-12 - Foo.md' }] }
     );
 
     await runBacklogLint({ rootDir: '/repo', origin: NO_ORIGIN_FILES });
 
     const out = logSpy.mock.calls.flat().join('\n');
-    expect(out).toContain('tracker/archive/tasks/task-12 - Foo.md: no frontmatter block');
+    expect(out).toContain(`${CARD_ARCHIVE_TASKS_DIR}/task-12 - Foo.md: no frontmatter block`);
     expect(process.exitCode).toBe(1);
   });
 
   it('warns on an uncommitted tracker file but does not set a non-zero exit code', async () => {
     mockFs(
       {
-        'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
-        'backlog/cold/queue.md': `- **Foo** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
+        'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
+        'planning/cold/queue.md': `- **Foo** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
       },
       ['doc-1 - Foo.md']
     );
     // NUL-terminated: readTrackerGitStatus passes `-z` (see trackerGitStatus.ts).
-    vi.mocked(execFileSync).mockReturnValue('?? tracker/tasks/task-537 - new.md\0');
+    vi.mocked(execFileSync).mockReturnValue(`?? ${CARD_TASKS_DIR}/task-537 - new.md\0`);
 
     await runBacklogLint({ rootDir: '/repo', origin: NO_ORIGIN_FILES });
 
     const out = logSpy.mock.calls.flat().join('\n');
     expect(out).toContain('Backlog layout in sync');
     expect(out).toContain('Uncommitted tracker files');
-    expect(out).toContain('tracker/tasks/task-537 - new.md (untracked)');
+    expect(out).toContain(`${CARD_TASKS_DIR}/task-537 - new.md (untracked)`);
     expect(process.exitCode).not.toBe(1);
   });
 
@@ -743,8 +762,8 @@ describe('runBacklogLint', () => {
     // and an unresolvable git call is uninteresting, so silence is correct.
     mockFs(
       {
-        'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
-        'backlog/cold/queue.md': `- **Foo** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
+        'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
+        'planning/cold/queue.md': `- **Foo** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
       },
       ['doc-1 - Foo.md']
     );
@@ -761,7 +780,7 @@ describe('runBacklogLint', () => {
   });
 
   it('flags a cap violation and sets a non-zero exit code', async () => {
-    mockFs({ 'backlog/now.md': '### ⚡ Quick Wins (max 2)\n- a\n- b\n- c\n' }, []);
+    mockFs({ 'planning/now.md': '### ⚡ Quick Wins (max 2)\n- a\n- b\n- c\n' }, []);
 
     await runBacklogLint({ rootDir: '/repo', origin: NO_ORIGIN_FILES });
 
@@ -774,14 +793,14 @@ describe('runBacklogLint', () => {
     // warning never does — but every other test exercises one branch with the
     // other quiet. This pins that a failing run still names the uncommitted
     // file rather than the warning being swallowed by the problem report.
-    mockFs({ 'backlog/now.md': '### ⚡ Quick Wins (max 2)\n- a\n- b\n- c\n' }, []);
-    vi.mocked(execFileSync).mockReturnValue('?? tracker/tasks/task-537 - new.md\0');
+    mockFs({ 'planning/now.md': '### ⚡ Quick Wins (max 2)\n- a\n- b\n- c\n' }, []);
+    vi.mocked(execFileSync).mockReturnValue(`?? ${CARD_TASKS_DIR}/task-537 - new.md\0`);
 
     await runBacklogLint({ rootDir: '/repo', origin: NO_ORIGIN_FILES });
 
     const out = logSpy.mock.calls.flat().join('\n');
     expect(out).toContain('has 3 items (cap 2)');
-    expect(out).toContain('tracker/tasks/task-537 - new.md (untracked)');
+    expect(out).toContain(`${CARD_TASKS_DIR}/task-537 - new.md (untracked)`);
     expect(process.exitCode).toBe(1);
   });
 
@@ -790,8 +809,8 @@ describe('runBacklogLint', () => {
     // space-delimited exact, not startsWith.
     mockFs(
       {
-        'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n',
-        'backlog/cold/queue.md': `- **Gone** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
+        'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n',
+        'planning/cold/queue.md': `- **Gone** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
       },
       ['doc-14 - Other.md']
     );
@@ -803,12 +822,12 @@ describe('runBacklogLint', () => {
     // Repo-relative, the same convention checkDocIdRefs uses. A bare `queue.md:`
     // prefix reads as a different kind of location than its sibling's full path,
     // for a finding about the same convention.
-    expect(out).toContain('backlog/cold/queue.md: dangling doc reference → doc-1');
+    expect(out).toContain('planning/cold/queue.md: dangling doc reference → doc-1');
     expect(process.exitCode).toBe(1);
   });
 
   it('passes silently when queue.md is absent (cold/queue.md is optional)', async () => {
-    mockFs({ 'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' }, []);
+    mockFs({ 'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' }, []);
 
     await runBacklogLint({ rootDir: '/repo', origin: NO_ORIGIN_FILES });
 
@@ -819,8 +838,8 @@ describe('runBacklogLint', () => {
   it('flags a queue.md missing the ### Half-finished section and sets exitCode = 1', async () => {
     mockFs(
       {
-        'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n',
-        'backlog/cold/queue.md': '- **Foo** (`doc-1`)\n',
+        'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n',
+        'planning/cold/queue.md': '- **Foo** (`doc-1`)\n',
       },
       ['doc-1 - Foo.md']
     );
@@ -828,15 +847,15 @@ describe('runBacklogLint', () => {
     await runBacklogLint({ rootDir: '/repo', origin: NO_ORIGIN_FILES });
 
     const out = logSpy.mock.calls.flat().join('\n');
-    expect(out).toContain("backlog/cold/queue.md: missing '### Half-finished' section");
+    expect(out).toContain("planning/cold/queue.md: missing '### Half-finished' section");
     expect(process.exitCode).toBe(1);
   });
 
   it('flags a Half-finished row with an unknown bin and sets exitCode = 1', async () => {
     mockFs(
       {
-        'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n',
-        'backlog/cold/queue.md': [
+        'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n',
+        'planning/cold/queue.md': [
           '- **Foo** (`doc-1`)',
           '',
           '### Half-finished — epics with shipped work and no slot',
@@ -860,8 +879,8 @@ describe('runBacklogLint', () => {
   it('passes a queue.md containing a pivoted → drain Half-finished row', async () => {
     mockFs(
       {
-        'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n',
-        'backlog/cold/queue.md': [
+        'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n',
+        'planning/cold/queue.md': [
           '- **Foo** (`doc-1`)',
           '',
           '### Half-finished — epics with shipped work and no slot',
@@ -885,7 +904,7 @@ describe('runBacklogLint', () => {
     // Pins the WIRING of the gate, not just the parser: a broken task file
     // must reach `problems` and flip the exit code end-to-end — a task that
     // can't parse silently vanishes from the digest and every query.
-    mockFs({ 'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' }, [], {
+    mockFs({ 'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' }, [], {
       'task-1 - valid.md': VALID_TASK,
       'task-2 - broken.md': 'no frontmatter here, just prose',
     });
@@ -917,7 +936,7 @@ describe('runBacklogLint', () => {
       '',
       'No owner lines in this body.',
     ].join('\n');
-    mockFs({ 'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' }, [], {
+    mockFs({ 'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' }, [], {
       'task-1 - valid.md': VALID_TASK,
       'task-2 - owner.md': OWNER_TASK_MISSING_LINES,
     });
@@ -935,12 +954,12 @@ describe('runBacklogLint', () => {
   });
 
   it('flags a missing tracker store (the store is load-bearing post-flip)', async () => {
-    vi.mocked(existsSync).mockImplementation(p => String(p).endsWith('backlog/now.md'));
+    vi.mocked(existsSync).mockImplementation(p => String(p).endsWith('planning/now.md'));
     vi.mocked(readFileSync).mockReturnValue('### 🎯 Current Focus (max 3)\n1. a\n');
 
     await runBacklogLint({ rootDir: '/repo', origin: NO_ORIGIN_FILES });
 
-    expect(logSpy.mock.calls.flat().join('\n')).toContain('tracker/tasks/ not found');
+    expect(logSpy.mock.calls.flat().join('\n')).toContain(`${CARD_TASKS_DIR}/ not found`);
     expect(process.exitCode).toBe(1);
   });
 
@@ -948,7 +967,7 @@ describe('runBacklogLint', () => {
     // Same id, different file and title — what two branches each filing a task
     // produce once they merge.
     const duplicate = VALID_TASK.replace("title: 'A valid task'", "title: 'The other one'");
-    mockFs({ 'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' }, [], {
+    mockFs({ 'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' }, [], {
       'task-1 - valid.md': VALID_TASK,
       'task-1 - other.md': duplicate,
     });
@@ -961,13 +980,13 @@ describe('runBacklogLint', () => {
   });
 
   it('flags a new local task reusing an id origin/develop already carries', async () => {
-    mockFs({ 'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' }, [], {
+    mockFs({ 'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' }, [], {
       'task-1 - valid.md': VALID_TASK,
     });
 
     await runBacklogLint({
       rootDir: '/repo',
-      origin: { resolvable: true, files: ['tracker/tasks/task-1 - filed-on-develop.md'] },
+      origin: { resolvable: true, files: [`${CARD_TASKS_DIR}/task-1 - filed-on-develop.md`] },
     });
 
     const out = logSpy.mock.calls.flat().join('\n');
@@ -982,11 +1001,11 @@ describe('runBacklogLint', () => {
     // The backlogTree entry alone makes the archive directory exist AND supplies
     // its listing — a `files` entry for the same path would be dead weight.
     mockFs(
-      { 'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' },
+      { 'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' },
       [],
       { 'task-1 - valid.md': VALID_TASK },
       {},
-      { 'tracker/archive/tasks': [{ name: 'task-1 - valid.md' }] }
+      { [CARD_ARCHIVE_TASKS_DIR]: [{ name: 'task-1 - valid.md' }] }
     );
 
     await runBacklogLint({ rootDir: '/repo', origin: NO_ORIGIN_FILES });
@@ -999,7 +1018,7 @@ describe('runBacklogLint', () => {
   it('stays clean when the archive directory does not exist at all', async () => {
     // The ordinary shape for any checkout without an archive: absent must read
     // as "nothing archived", never as a crash or a finding.
-    mockFs({ 'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' }, [], {
+    mockFs({ 'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' }, [], {
       'task-1 - valid.md': VALID_TASK,
     });
 
@@ -1011,7 +1030,7 @@ describe('runBacklogLint', () => {
   });
 
   it('notes the skip and stays clean when origin/develop is unresolvable', async () => {
-    mockFs({ 'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' }, [], {
+    mockFs({ 'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' }, [], {
       'task-1 - valid.md': VALID_TASK,
     });
 
@@ -1026,14 +1045,14 @@ describe('runBacklogLint', () => {
   it('bypasses the origin-collision check (only) when the env var is set', async () => {
     // The rename escape hatch: the same colliding setup as above must NOT block
     // once the bypass is set, so a legitimate rename branch is not deadlocked.
-    mockFs({ 'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' }, [], {
+    mockFs({ 'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' }, [], {
       'task-1 - valid.md': VALID_TASK,
     });
     process.env[ALLOW_ORIGIN_ID_COLLISION_ENV] = '1';
     try {
       await runBacklogLint({
         rootDir: '/repo',
-        origin: { resolvable: true, files: ['tracker/tasks/task-1 - filed-on-develop.md'] },
+        origin: { resolvable: true, files: [`${CARD_TASKS_DIR}/task-1 - filed-on-develop.md`] },
       });
     } finally {
       delete process.env[ALLOW_ORIGIN_ID_COLLISION_ENV];
@@ -1049,7 +1068,7 @@ describe('runBacklogLint', () => {
     it('passes when a tracker/docs relative link resolves on disk', async () => {
       mockFs(
         {
-          'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n',
+          'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n',
           'docs/existing.md': '',
         },
         ['doc-1 - Foo.md'],
@@ -1065,7 +1084,7 @@ describe('runBacklogLint', () => {
 
     it('flags a tracker/docs relative link that does not resolve, naming file and target', async () => {
       mockFs(
-        { 'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' },
+        { 'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' },
         ['doc-1 - Foo.md'],
         undefined,
         { 'doc-1 - Foo.md': '[text](../../docs/missing.md)' }
@@ -1075,7 +1094,7 @@ describe('runBacklogLint', () => {
 
       const out = logSpy.mock.calls.flat().join('\n');
       expect(out).toContain(
-        'tracker/docs/doc-1 - Foo.md: dangling relative link → ../../docs/missing.md'
+        `${CARD_DOCS_DIR}/doc-1 - Foo.md: dangling relative link → ../../docs/missing.md`
       );
       expect(out).toContain('resolved: docs/missing.md');
       expect(process.exitCode).toBe(1);
@@ -1084,7 +1103,7 @@ describe('runBacklogLint', () => {
     it('strips a trailing #fragment before resolving — passes when the file exists', async () => {
       mockFs(
         {
-          'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n',
+          'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n',
           'docs/existing.md': '',
         },
         ['doc-1 - Foo.md'],
@@ -1100,7 +1119,7 @@ describe('runBacklogLint', () => {
 
     it('flags a #fragment link whose underlying file is missing', async () => {
       mockFs(
-        { 'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' },
+        { 'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' },
         ['doc-1 - Foo.md'],
         undefined,
         { 'doc-1 - Foo.md': '[text](../../docs/missing.md#section)' }
@@ -1118,7 +1137,7 @@ describe('runBacklogLint', () => {
     it('resolves a percent-encoded link to a file whose name contains spaces', async () => {
       mockFs(
         {
-          'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n',
+          'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n',
           'docs/doc-20 - Theme.md': '',
         },
         ['doc-1 - Foo.md'],
@@ -1137,7 +1156,7 @@ describe('runBacklogLint', () => {
     // `%20` string would be the pre-fix behavior wearing the post-fix label.
     it('reports a dangling encoded link against the decoded path, not the raw one', async () => {
       mockFs(
-        { 'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' },
+        { 'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' },
         ['doc-1 - Foo.md'],
         undefined,
         { 'doc-1 - Foo.md': '[text](../../docs/doc-20%20-%20Missing.md)' }
@@ -1154,7 +1173,7 @@ describe('runBacklogLint', () => {
     it('resolves the angle-bracket form of the same spaced filename', async () => {
       mockFs(
         {
-          'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n',
+          'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n',
           'docs/doc-20 - Theme.md': '',
         },
         ['doc-1 - Foo.md'],
@@ -1174,7 +1193,7 @@ describe('runBacklogLint', () => {
     it('flags a bare-spaced target as non-rendering even though the file exists', async () => {
       mockFs(
         {
-          'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n',
+          'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n',
           'docs/doc-20 - Theme.md': '',
         },
         ['doc-1 - Foo.md'],
@@ -1192,7 +1211,7 @@ describe('runBacklogLint', () => {
 
     it('never reports absolute URLs, mailto, or bare anchors', async () => {
       mockFs(
-        { 'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' },
+        { 'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' },
         ['doc-1 - Foo.md'],
         undefined,
         {
@@ -1216,7 +1235,7 @@ describe('runBacklogLint', () => {
         'Body.',
         'See [x](../../docs/missing-from-task.md) for detail.'
       );
-      mockFs({ 'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' }, [], {
+      mockFs({ 'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' }, [], {
         'task-1 - valid.md': taskWithLink,
       });
 
@@ -1224,7 +1243,7 @@ describe('runBacklogLint', () => {
 
       const out = logSpy.mock.calls.flat().join('\n');
       expect(out).toContain(
-        'tracker/tasks/task-1 - valid.md: dangling relative link → ../../docs/missing-from-task.md'
+        `${CARD_TASKS_DIR}/task-1 - valid.md: dangling relative link → ../../docs/missing-from-task.md`
       );
       expect(process.exitCode).toBe(1);
     });
@@ -1232,8 +1251,8 @@ describe('runBacklogLint', () => {
     it('resolves a sibling ./foo.md form against the same directory', async () => {
       mockFs(
         {
-          'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n',
-          'tracker/docs/sibling.md': '',
+          'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n',
+          [`${CARD_DOCS_DIR}/sibling.md`]: '',
         },
         ['doc-1 - Foo.md'],
         undefined,
@@ -1246,27 +1265,27 @@ describe('runBacklogLint', () => {
       expect(process.exitCode).not.toBe(1);
     });
 
-    it('scans backlog/ too, recursing into backlog/cold/', async () => {
+    it('scans planning/ too, recursing into planning/cold/', async () => {
       mockFs(
         {
-          'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n',
-          'backlog/cold/epic-log.md': '[gone](../missing-target.md)',
+          'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n',
+          'planning/cold/epic-log.md': '[gone](../missing-target.md)',
         },
         ['doc-1 - Foo.md'],
         undefined,
         {},
-        { backlog: [{ name: 'cold', dir: true }], 'backlog/cold': [{ name: 'epic-log.md' }] }
+        { planning: [{ name: 'cold', dir: true }], 'planning/cold': [{ name: 'epic-log.md' }] }
       );
 
       await runBacklogLint({ rootDir: '/repo', origin: NO_ORIGIN_FILES });
 
-      // Resolved against the FILE's directory (backlog/cold/../) rather than
+      // Resolved against the FILE's directory (planning/cold/../) rather than
       // the scan root — the depth distinction the recursion introduces.
       const out = logSpy.mock.calls.flat().join('\n');
       expect(out).toContain(
-        'backlog/cold/epic-log.md: dangling relative link → ../missing-target.md'
+        'planning/cold/epic-log.md: dangling relative link → ../missing-target.md'
       );
-      expect(out).toContain('resolved: backlog/missing-target.md');
+      expect(out).toContain('resolved: planning/missing-target.md');
       expect(process.exitCode).toBe(1);
     });
 
@@ -1275,7 +1294,7 @@ describe('runBacklogLint', () => {
       // renumber or delete used to leave these dangling everywhere except
       // queue.md, which is the same rot the relative-link check exists to close.
       mockFs(
-        { 'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' },
+        { 'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' },
         ['doc-1 - Foo.md'],
         undefined,
         { 'doc-1 - Foo.md': 'Parked behind `doc-99`.' }
@@ -1285,13 +1304,13 @@ describe('runBacklogLint', () => {
 
       const out = logSpy.mock.calls.flat().join('\n');
       expect(out).toContain('dangling doc reference → doc-99');
-      expect(out).toContain('tracker/docs/doc-1 - Foo.md');
+      expect(out).toContain(`${CARD_DOCS_DIR}/doc-1 - Foo.md`);
       expect(process.exitCode).toBe(1);
     });
 
     it('accepts a `doc-N` reference that resolves', async () => {
       mockFs(
-        { 'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' },
+        { 'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n' },
         ['doc-1 - Foo.md'],
         undefined,
         { 'doc-1 - Foo.md': 'See `doc-1` for the theme.' }
@@ -1310,31 +1329,47 @@ describe('runBacklogLint', () => {
       // tracker/archive is absent from RELATIVE_LINK_SCAN_DIRS.
       mockFs(
         {
-          'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n',
-          'tracker/archive/old.md': '[gone](../nowhere.md)',
+          'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n',
+          [`${CARD_ARCHIVE_DIR}/old.md`]: '[gone](../nowhere.md)',
         },
         ['doc-1 - Foo.md'],
         undefined,
         {},
-        { 'tracker/archive': [{ name: 'old.md' }] }
+        { [CARD_ARCHIVE_DIR]: [{ name: 'old.md' }] }
       );
 
       await runBacklogLint({ rootDir: '/repo', origin: NO_ORIGIN_FILES });
 
-      expect(logSpy.mock.calls.flat().join('\n')).not.toContain('tracker/archive');
+      expect(logSpy.mock.calls.flat().join('\n')).not.toContain(CARD_ARCHIVE_DIR);
       expect(process.exitCode).not.toBe(1);
     });
 
-    it('passes when a backlog/ relative link resolves', async () => {
+    it('does NOT scan backlog/ as a planning directory', async () => {
       mockFs(
         {
-          'backlog/now.md': '### 🎯 Current Focus (max 3)\n1. a\n[ref](../docs/real.md)\n',
+          'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n',
+          'backlog/archive/old.md': '[gone](../nowhere.md)',
+        },
+        [],
+        undefined,
+        {},
+        { backlog: [{ name: 'archive', dir: true }], 'backlog/archive': [{ name: 'old.md' }] }
+      );
+      await runBacklogLint({ rootDir: '/repo', origin: NO_ORIGIN_FILES });
+
+      expect(logSpy.mock.calls.flat().join('\n')).not.toContain('backlog/archive/old.md');
+    });
+
+    it('passes when a planning/ relative link resolves', async () => {
+      mockFs(
+        {
+          'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n[ref](../docs/real.md)\n',
           'docs/real.md': '',
         },
         ['doc-1 - Foo.md'],
         undefined,
         {},
-        { backlog: [{ name: 'now.md' }] }
+        { planning: [{ name: 'now.md' }] }
       );
 
       await runBacklogLint({ rootDir: '/repo', origin: NO_ORIGIN_FILES });
@@ -1421,4 +1456,26 @@ describe('readOriginTaskFiles', () => {
       expect(call.options).toMatchObject({ timeout: ORIGIN_TASKS_TIMEOUT_MS });
     }
   });
+});
+
+describe('readOriginTaskFiles across the places of the card store', () => {
+  afterEach(() => {
+    vi.doUnmock('node:child_process');
+    vi.resetModules();
+  });
+
+  it.each(['tracker/tasks/task-1 - a.md', 'backlog/tasks/task-1 - a.md'])(
+    'lists a card file stored at %s on the ref',
+    async file => {
+      vi.resetModules();
+      vi.doMock('node:child_process', () => ({
+        // Answers like git: a file is listed only under a requested pathspec.
+        execFileSync: (_cmd: string, args: string[]) =>
+          args[0] === 'ls-tree' && args.some(spec => file.startsWith(spec)) ? `${file}\n` : '',
+      }));
+      const { readOriginTaskFiles } = await import('./originTaskReads.js');
+
+      expect(readOriginTaskFiles('/repo').files).toEqual([file]);
+    }
+  );
 });

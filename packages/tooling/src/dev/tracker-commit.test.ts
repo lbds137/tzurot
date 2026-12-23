@@ -681,10 +681,12 @@ describe('trackerCommit — pre-write check refusals', () => {
 });
 
 describe('isBoardPath and parsePorcelainZEntries', () => {
-  it('matches tracker/**, backlog/**, and CURRENT.md only', () => {
+  it('matches tracker/**, backlog/**, planning/**, and CURRENT.md only', () => {
     expect(isBoardPath('tracker/tasks/task-1 - Foo.md')).toBe(true);
     expect(isBoardPath('backlog/now.md')).toBe(true);
     expect(isBoardPath('backlog/cadence-ledger.json')).toBe(true);
+    expect(isBoardPath('planning/now.md')).toBe(true);
+    expect(isBoardPath('planning-extra/foo.md')).toBe(false);
     expect(isBoardPath('BACKLOG.md')).toBe(false);
     expect(isBoardPath('CURRENT.md')).toBe(true);
     expect(isBoardPath('src/foo.ts')).toBe(false);

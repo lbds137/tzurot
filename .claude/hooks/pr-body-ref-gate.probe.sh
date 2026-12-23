@@ -38,6 +38,26 @@ make_repo() {
   echo "task" >"$repo/tracker/tasks/task-100 - Real Task.md"
   echo "archived" >"$repo/tracker/archive/tasks/task-112 - Archived Task.md"
   echo "doc" >"$repo/tracker/docs/doc-11 - Theme Doc.md"
+  mkdir -p "$repo/tracker/archive/docs"
+  echo "archived doc" >"$repo/tracker/archive/docs/doc-12 - Archived Doc.md"
+  git -C "$repo" add -A
+  git -C "$repo" commit -qm init
+  git -C "$repo" update-ref refs/remotes/origin/develop HEAD
+  printf '%s' "$repo"
+}
+
+# Fixture repo whose card store is at backlog/ and nowhere else, one card in
+# each accepted folder.
+make_repo_backlog() {
+  local repo="$TMPDIR_PROBE/$1"
+  mkdir -p "$repo/backlog/tasks" "$repo/backlog/archive/tasks" "$repo/backlog/docs" "$repo/backlog/archive/docs"
+  git -C "$repo" init -q
+  git -C "$repo" config user.email probe@example.invalid
+  git -C "$repo" config user.name probe
+  echo "task" >"$repo/backlog/tasks/task-200 - Real Task.md"
+  echo "archived" >"$repo/backlog/archive/tasks/task-212 - Archived Task.md"
+  echo "doc" >"$repo/backlog/docs/doc-21 - Theme Doc.md"
+  echo "archived doc" >"$repo/backlog/archive/docs/doc-22 - Archived Doc.md"
   git -C "$repo" add -A
   git -C "$repo" commit -qm init
   git -C "$repo" update-ref refs/remotes/origin/develop HEAD
@@ -254,6 +274,23 @@ assert_pass "bare mention with no claim verb passes"
 REPO_NOTRACKER=$(make_repo_no_tracker notracker)
 run_hook "$REPO_NOTRACKER" 'gh pr create --base develop --title "feat: x" --body "Filed as TASK-99999 for the follow-up."'
 assert_pass "empty tracker/ listing fails open"
+
+# ---- Store placement: every accepted folder resolves ------------------------
+run_hook "$REPO" 'gh pr create --body "Tracked in doc-12."'
+assert_pass "doc in tracker/archive/docs resolves"
+REPO_BACKLOG=$(make_repo_backlog backlogstore)
+run_hook "$REPO_BACKLOG" 'gh pr create --body "Filed as TASK-200."'
+assert_pass "task in backlog/tasks resolves"
+run_hook "$REPO_BACKLOG" 'gh pr create --body "Filed as TASK-212."'
+assert_pass "task in backlog/archive/tasks resolves"
+run_hook "$REPO_BACKLOG" 'gh pr create --body "Tracked in doc-21."'
+assert_pass "doc in backlog/docs resolves"
+run_hook "$REPO_BACKLOG" 'gh pr create --body "Tracked in doc-22."'
+assert_pass "doc in backlog/archive/docs resolves"
+run_hook "$REPO_BACKLOG" 'gh pr create --body "Filed as TASK-99999."'
+assert_blocks "missing task in a backlog/ store blocks, verify command names backlog/tasks" "backlog/tasks/"
+run_hook "$REPO_BACKLOG" 'gh pr create --body "Tracked in doc-99999."'
+assert_blocks "missing doc in a backlog/ store blocks, verify command names backlog/docs" "backlog/docs/"
 
 # ---- Case 17: mixed refs, one resolves one doesn't → block ------------------
 run_hook "$REPO" 'gh pr create --body "Closes TASK-100 and filed as TASK-99999."'

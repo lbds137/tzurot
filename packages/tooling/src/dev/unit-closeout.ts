@@ -16,6 +16,7 @@
 import { execFileSync } from 'node:child_process';
 
 import { execErrorOutput } from '../utils/execErrorOutput.js';
+import { CARD_TASKS_DIR } from './boardPaths.js';
 import { loadTrackerTasks, type TrackerLoadResult } from './trackerTasks.js';
 
 /** Bound on each git/pnpm shell-out this command makes; every call is local. */
@@ -269,18 +270,18 @@ export function unitCloseout(opts: CloseoutOptions): CloseoutResult {
       `tracker-file-count: git command failed: ${execErrorOutput(error)}`
     );
   }
-  const outsideTracker = paths.filter(p => !p.startsWith('tracker/tasks/'));
+  const outsideTracker = paths.filter(p => !p.startsWith(`${CARD_TASKS_DIR}/`));
   if (paths.length !== 1 || outsideTracker.length > 0) {
     return refuse(
       'tracker-file-count',
-      `expected exactly one changed file under tracker/tasks, saw ${paths.length}: ${paths.join(', ')}`
+      `expected exactly one changed file under ${CARD_TASKS_DIR}, saw ${paths.length}: ${paths.join(', ')}`
     );
   }
 
   const message = buildCommitMessage(bareId, opts.pr, title, resolvedSha.slice(0, 7));
 
   try {
-    runGit(['add', '-A', '--', 'tracker/tasks']);
+    runGit(['add', '-A', '--', CARD_TASKS_DIR]);
     runGit(['commit', '-m', message]);
   } catch (error) {
     return refuse(

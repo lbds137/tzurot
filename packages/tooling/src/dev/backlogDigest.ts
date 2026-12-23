@@ -20,7 +20,7 @@
  *    `Owner question:` plus a `Recommendation:` (`06-backlog.md` § State). The
  *    lint (`checkOwnerQueue`) gates on both lines being present; this section
  *    renders the current queue so the owner sees exactly what's waiting.
- *  - **Half-finished epics** — rows from `backlog/cold/queue.md` § Half-finished
+ *  - **Half-finished epics** — rows from `planning/cold/queue.md` § Half-finished
  *    (epics with shipped work and no active slot, binned as `gated`, `owner`, or
  *    `pivoted`), rendered after the Owner queue so cold-file remainders stay
  *    visible at session start.
@@ -140,7 +140,7 @@ function formatFiredTriggersSection(fired: readonly FiredAfterTrigger[]): string
 function formatHalfFinishedSection(rootDir: string): string[] {
   const rows = loadHalfFinishedRows(rootDir);
   return [
-    '## Half-finished epics (backlog/cold/queue.md — bin: gated | owner | pivoted)',
+    '## Half-finished epics (planning/cold/queue.md — bin: gated | owner | pivoted)',
     ...(rows.length === 0 ? ['- (none)'] : rows.map(renderHalfFinishedLine)),
     '',
   ];

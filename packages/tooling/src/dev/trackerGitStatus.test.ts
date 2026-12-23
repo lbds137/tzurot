@@ -6,6 +6,7 @@ import {
   readTrackerGitStatus,
   TRACKER_STATUS_TIMEOUT_MS,
 } from './trackerGitStatus.js';
+import { CARD_STORE_DIR } from './boardPaths.js';
 
 vi.mock('node:child_process', () => ({
   execFileSync: vi.fn(),
@@ -163,7 +164,7 @@ describe('readTrackerGitStatus', () => {
       '-z',
       '--untracked-files=all',
       '--',
-      'tracker/',
+      `${CARD_STORE_DIR}/`,
     ]);
     // `cwd` has no type-level enforcement — drop it and git silently reports on
     // whatever directory the process happens to be in, which for a tool that

@@ -1,7 +1,7 @@
 /**
- * Half-finished epics table (`backlog/cold/queue.md`)
+ * Half-finished epics table (`planning/cold/queue.md`)
  *
- * `backlog/cold/queue.md` tracks epics with shipped work and a remaining slice
+ * `planning/cold/queue.md` tracks epics with shipped work and a remaining slice
  * that currently hold no active slot under a `### Half-finished` heading. Each
  * row assigns the remainder to one of three bins:
  *  - `gated` — blocked on a named trigger
@@ -9,7 +9,7 @@
  *  - `pivoted` (or `pivoted → <disposition>`) — slot moved on; drain remainder
  *
  * `backlogLint` gates on the section and table existing whenever
- * `backlog/cold/queue.md` is present, and checks that every row has four
+ * `planning/cold/queue.md` is present, and checks that every row has four
  * columns, a non-empty Epic cell, and a valid bin. `backlogDigest` loads the
  * parsed rows and renders them after the Owner queue so half-finished epics
  * stay visible at session start.
@@ -17,9 +17,10 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { PLANNING_DIR } from './boardPaths.js';
 
 /** Repo-relative path of the cold theme queue. */
-export const QUEUE_REL_PATH = 'backlog/cold/queue.md';
+export const QUEUE_REL_PATH = `${PLANNING_DIR}/cold/queue.md`;
 
 /** Accepted base bin names for Half-finished table rows. */
 export const HALF_FINISHED_BINS = ['gated', 'owner', 'pivoted'] as const;
@@ -288,8 +289,8 @@ export function checkHalfFinishedContent(queueMd: string, relPath = QUEUE_REL_PA
 }
 
 /**
- * Structural problems in `backlog/cold/queue.md` under `rootDir`. Returns `[]`
- * when `backlog/cold/queue.md` does not exist (matching optional queue rules).
+ * Structural problems in `planning/cold/queue.md` under `rootDir`. Returns `[]`
+ * when `planning/cold/queue.md` does not exist (matching optional queue rules).
  */
 export function checkHalfFinished(rootDir: string): string[] {
   const queuePath = join(rootDir, QUEUE_REL_PATH);
@@ -300,7 +301,7 @@ export function checkHalfFinished(rootDir: string): string[] {
 }
 
 /**
- * Parsed rows from `backlog/cold/queue.md`'s `### Half-finished` table, or
+ * Parsed rows from `planning/cold/queue.md`'s `### Half-finished` table, or
  * `[]` when the file, section, or table is absent.
  */
 export function loadHalfFinishedRows(rootDir: string): readonly HalfFinishedRow[] {

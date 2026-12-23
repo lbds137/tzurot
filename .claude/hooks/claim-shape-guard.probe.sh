@@ -2,7 +2,7 @@
 # Fixture check for claim-shape-guard.sh — run after ANY edit to the hook.
 # Asserts the fire/silent table over the shapes that matter: a claim-shaped
 # line STAGED in a code file fires; the same line under an excluded meta path
-# (tracker/, backlog/, docs/, .claude/) or in any *.md stays silent; a staged
+# (tracker/, backlog/, planning/, docs/, .claude/) or in any *.md stays silent; a staged
 # change with no claim shapes stays silent; an empty index stays silent.
 #
 # The hook reads real git state (`git diff --cached`), so the fixtures are
@@ -85,6 +85,10 @@ check 0 fire "claim-shaped comment staged in a .ts file"
 
 stage_fixture 'tracker/task-1.md' '// this field is always populated by the enqueue path'
 check 0 silent "same claim line under tracker/ (excluded meta path)"
+
+# Non-markdown on purpose, for the same reason as the .claude/ case below.
+stage_fixture 'planning/note.ts' '// this field is always populated by the enqueue path'
+check 0 silent "claim line under planning/ (excluded meta path, non-markdown)"
 
 stage_fixture 'docs/reference/notes.md' 'The producer guarantees the id is never null here.'
 check 0 silent "claim line under docs/ (excluded meta path)"

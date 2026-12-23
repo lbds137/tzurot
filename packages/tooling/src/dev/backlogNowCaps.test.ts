@@ -44,8 +44,8 @@ describe('checkNowCaps', () => {
     const root = mkdtempSync(join(tmpdir(), 'backlog-now-caps-'));
     tempDirs.push(root);
     if (nowMd !== undefined) {
-      mkdirSync(join(root, 'backlog'), { recursive: true });
-      writeFileSync(join(root, 'backlog/now.md'), nowMd, 'utf-8');
+      mkdirSync(join(root, 'planning'), { recursive: true });
+      writeFileSync(join(root, 'planning/now.md'), nowMd, 'utf-8');
     }
     return root;
   }
@@ -59,9 +59,9 @@ describe('checkNowCaps', () => {
     }
   });
 
-  it('reports missing backlog/now.md', () => {
+  it('reports missing planning/now.md', () => {
     const root = makeRoot();
-    expect(checkNowCaps(root)).toEqual(['backlog/now.md not found']);
+    expect(checkNowCaps(root)).toEqual(['planning/now.md not found']);
   });
 
   it('passes when sections are under or exactly at their cap', () => {
