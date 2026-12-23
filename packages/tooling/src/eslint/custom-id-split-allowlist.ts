@@ -29,7 +29,7 @@ export const CUSTOM_ID_SPLIT_ALLOWLIST: Readonly<Record<string, number>> = {
   'services/bot-client/src/commands/inspect/customIds.ts': 2,
   'services/bot-client/src/commands/memory/detail.ts': 1,
   'services/bot-client/src/commands/memory/factsDetail.ts': 1,
-  'services/bot-client/src/utils/customIds.ts': 4,
+  'services/bot-client/src/utils/customIds.ts': 3,
   'services/bot-client/src/utils/dashboard/settings/types.ts': 1,
   'services/bot-client/src/utils/dashboard/types.ts': 1,
   'services/bot-client/src/utils/overrideBrowse.ts': 2,
