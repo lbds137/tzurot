@@ -27,7 +27,7 @@ import {
   PersistAssistantMessageResponseSchema,
   type PersistAssistantMessageResponse,
 } from '@tzurot/common-types/schemas/api/internal';
-import { type IncognitoKind } from '@tzurot/common-types/types/schemas/message';
+import { turnModeSchema, type IncognitoKind } from '@tzurot/common-types/types/schemas/message';
 import { generateConversationHistoryUuid } from '@tzurot/common-types/utils/deterministicUuid';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import {
@@ -93,12 +93,52 @@ function chunkIdsMatch(a: string[], b: string[]): boolean {
 }
 
 /**
+ * True when a user row records a valid trace-leaving mode of its own: its
+ * author's mode at arrival, which a shared reply's stricter mode does not
+ * change. Reads the `turnMode` key alone, not the resolved mode, so an old
+ * `incognito` mark never counts.
+ */
+function recordsOwnTraceMode(messageMetadata: unknown): boolean {
+  if (typeof messageMetadata !== 'object' || messageMetadata === null) {
+    return false;
+  }
+  const parsed = turnModeSchema.safeParse((messageMetadata as Record<string, unknown>).turnMode);
+  return parsed.success && parsed.data.leavesTrace;
+}
+
+/** Warn when the trigger-row lookup came back short, or hit its batch cap. */
+function warnOnTriggerLookup(fields: {
+  channelId: string;
+  personalityId: string;
+  requested: number;
+  matched: number;
+}): void {
+  if (fields.matched < fields.requested) {
+    logger.warn(
+      { ...fields },
+      'Some triggering user row(s) were not found when applying incognito metadata'
+    );
+  }
+  // The lookup is capped and unordered: a full page can hide rows that stay unmarked.
+  if (fields.matched === SYNC_LIMITS.MAX_MESSAGE_BATCH) {
+    logger.warn(
+      { ...fields },
+      'Trigger row lookup hit the batch cap; some triggering user rows may not have been marked'
+    );
+  }
+}
+
+/**
  * Merge incognito metadata onto the triggering user row(s) once an incognito
  * assistant result returns. Uses `mergeMessageMetadata` (server-side JSONB `||`)
  * so concurrent metadata writers (`forwardedFrom`, `referencedMessages`) are
  * never clobbered. Best-effort: logs warnings on lookup failure, unmatched
  * trigger IDs, or non-`'updated'` merge outcomes without aborting the
  * assistant-message persist response.
+ *
+ * A row that records its own trace-leaving mode is not marked: its author
+ * chose that mode, and a shared reply's stricter mode is not theirs. Every
+ * other row (no mode, no-trace mode, malformed mode) is marked as before.
  */
 async function markTriggerUserRowsIncognito(
   prisma: RouteDeps['prisma'],
@@ -124,23 +164,19 @@ async function markTriggerUserRowsIncognito(
           role: MessageRole.User,
           discordMessageId: { hasSome: triggerMessageIds },
         },
-        select: { id: true },
+        select: { id: true, messageMetadata: true },
         // A user row is written with one Discord id, so the matches normally
         // number at most the ids sent.
         take: SYNC_LIMITS.MAX_MESSAGE_BATCH,
       });
-      if (userRows.length < triggerMessageIds.length) {
-        logger.warn(
-          {
-            channelId,
-            personalityId,
-            requested: triggerMessageIds.length,
-            matched: userRows.length,
-          },
-          'Some triggering user row(s) were not found when applying incognito metadata'
-        );
-      }
-      for (const row of userRows) {
+      warnOnTriggerLookup({
+        channelId,
+        personalityId,
+        requested: triggerMessageIds.length,
+        matched: userRows.length,
+      });
+      const markableRows = userRows.filter(row => !recordsOwnTraceMode(row.messageMetadata));
+      for (const row of markableRows) {
         const outcome = await mergeMessageMetadata(prisma, row.id, metadata, {
           operation: 'incognito-trigger-mark',
         });
@@ -171,6 +207,15 @@ async function markTriggerUserRowsIncognito(
       personaId,
       userMessageTime
     );
+    // Read first: a row that records its own trace-leaving mode is not marked.
+    // A missing row reads as null and falls through to the merge, unwarned as before.
+    const existing = await prisma.conversationHistory.findUnique({
+      where: { id: userRowId },
+      select: { messageMetadata: true },
+    });
+    if (existing !== null && recordsOwnTraceMode(existing.messageMetadata)) {
+      return;
+    }
     const outcome = await mergeMessageMetadata(prisma, userRowId, metadata, {
       operation: 'incognito-trigger-mark',
     });

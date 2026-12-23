@@ -52,16 +52,21 @@ export interface RowModeFields extends IncognitoFields {
  * marks the row with its own kind, whatever the mode says. Otherwise a mode
  * that leaves no trace marks the row `incognito: true`, even over a result
  * saying `false`: kind `session` when the mode knows the user, `summon` when
- * not. Otherwise the marks are the result's, or none when it has no opinion.
+ * not. A result saying incognito with no kind gets that same mode-derived kind,
+ * since the mode is known and leaves no trace. Otherwise the marks are the
+ * result's, or none when it has no opinion.
  */
 export function rowModeFields(
   turnMode: TurnMode | undefined,
   metadata: { incognitoModeActive?: boolean; incognitoKind?: IncognitoKind } | undefined
 ): RowModeFields {
-  const marks: IncognitoFields =
-    turnMode !== undefined && !turnMode.leavesTrace && metadata?.incognitoModeActive !== true
-      ? { incognito: true, incognitoKind: turnMode.knowsYou ? 'session' : 'summon' }
-      : incognitoFields(metadata);
+  const leavesNoTrace = turnMode !== undefined && !turnMode.leavesTrace;
+  const fillsFromMode =
+    leavesNoTrace &&
+    (metadata?.incognitoModeActive !== true || metadata.incognitoKind === undefined);
+  const marks: IncognitoFields = fillsFromMode
+    ? { incognito: true, incognitoKind: turnMode.knowsYou ? 'session' : 'summon' }
+    : incognitoFields(metadata);
   return {
     ...marks,
     ...(turnMode !== undefined && { turnMode }),

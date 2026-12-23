@@ -958,6 +958,22 @@ describe('Character Turn Engine (push delivery)', () => {
         })
       );
     });
+
+    it('builds an anonymous summon context all off, so the job itself carries no past and no trace', async () => {
+      const channel = createMockChannel(ChannelType.GuildText);
+      const ctx = createMockContext('test-char', 'Secret question', channel);
+
+      await runCharacterTurn(ctx, {
+        characterArg: 'test-char',
+        message: 'Secret question',
+        filters: { excludePrivate: false, onlyMine: false },
+        incognitoOption: true,
+      });
+
+      expect(mockMessageContextBuilder.buildContext.mock.calls[0][3]).toMatchObject({
+        turnMode: { usesPast: false, leavesTrace: false, knowsYou: false },
+      });
+    });
   });
 
   describe('error handling', () => {

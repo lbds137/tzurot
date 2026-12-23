@@ -15,6 +15,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { AIMessage } from '@langchain/core/messages';
 import { AIProvider } from '@tzurot/common-types/constants/ai';
+import { buildFooterLines } from '@tzurot/common-types/constants/footerLines';
+import { FOOTER_MODE_TAGS } from '@tzurot/common-types/constants/footerVocabulary';
 import { SYSTEM_SETTINGS_FALLBACKS } from '@tzurot/common-types/schemas/api/systemSettingsRegistry';
 import {
   registerSystemSettings,
@@ -272,6 +274,63 @@ describe('turn mode through the real generation chain', () => {
     expect(mocks.isFreshActive).not.toHaveBeenCalled();
   });
 
+  it('reads no memory or facts, and writes none, under a merged no-past, no-trace job with a permissive skipped person', async () => {
+    const merged = mode(false, false);
+    storeOpposes(merged);
+    registerSystemSettings({
+      get: (key: keyof typeof SYSTEM_SETTINGS_FALLBACKS) =>
+        key === 'factsInPromptEnabled' ? true : SYSTEM_SETTINGS_FALLBACKS[key],
+    } as unknown as SystemSettingsService);
+
+    const response = await runTurn({
+      turnMode: merged,
+      skippedMessages: [{ messageId: 'm-a', authorId: 'author-a', turnMode: mode(true, true) }],
+    });
+
+    expect(queryMemories).not.toHaveBeenCalled();
+    // The fresh skip returns before persona resolution, so no personaId reaches the fact path.
+    expect(personaResolver.resolveForMemory).not.toHaveBeenCalled();
+    expect(response.deferredMemoryData).toBeUndefined();
+    expect(response.skippedDeferredMemories).toBeUndefined();
+    expect(mocks.isFreshActive).not.toHaveBeenCalled();
+    expect(mocks.isIncognitoActive).not.toHaveBeenCalled();
+  });
+
+  it('footer shows fresh and incognito when one of two people set the no-past, no-trace mode', async () => {
+    // The job carries the merged mode: the one person who set no-past and no-trace is the strictest.
+    const response = await runTurn({
+      turnMode: mode(false, false),
+      skippedMessages: [{ messageId: 'm-a', authorId: 'author-a', turnMode: mode(true, true) }],
+    });
+
+    expect(response.freshModeEnabled).toBe(true);
+    expect(response.incognitoModeActive).toBe(true);
+    const footer = buildFooterLines({
+      style: 'words',
+      freshModeEnabled: response.freshModeEnabled,
+      incognitoModeActive: response.incognitoModeActive,
+    }).join('\n');
+    expect(footer).toContain(FOOTER_MODE_TAGS.fresh.word);
+    expect(footer).toContain(FOOTER_MODE_TAGS.incognito.word);
+  });
+
+  it('footer shows no fresh or incognito tag when nobody set the mode', async () => {
+    const response = await runTurn({
+      turnMode: mode(true, true),
+      skippedMessages: [{ messageId: 'm-a', authorId: 'author-a', turnMode: mode(true, true) }],
+    });
+
+    expect(response.freshModeEnabled).toBe(false);
+    expect(response.incognitoModeActive).toBe(false);
+    const footer = buildFooterLines({
+      style: 'words',
+      freshModeEnabled: response.freshModeEnabled,
+      incognitoModeActive: response.incognitoModeActive,
+    }).join('\n');
+    expect(footer).not.toContain(FOOTER_MODE_TAGS.fresh.word);
+    expect(footer).not.toContain(FOOTER_MODE_TAGS.incognito.word);
+  });
+
   it('lets an anonymous summon outrank a normal job mode', async () => {
     const turnMode = mode(true, true);
     storeOpposes(turnMode);
@@ -291,7 +350,7 @@ describe('turn mode through the real generation chain', () => {
 
   it.each([
     { survivor: mode(true, true), a: false, b: true, expected: ['author-b'] },
-    { survivor: mode(true, false), a: true, b: false, expected: ['author-a'] },
+    { survivor: mode(true, true), a: true, b: false, expected: ['author-a'] },
   ])(
     'writes each skipped entry under its own mode (a=$a, b=$b)',
     async ({ survivor, a, b, expected }) => {
@@ -310,6 +369,20 @@ describe('turn mode through the real generation chain', () => {
     }
   );
 
+  it('builds no skipped-author memory under a no-trace survivor, even for a permissive entry, and still queries recall', async () => {
+    const survivor = mode(true, false);
+    storeOpposes(survivor);
+
+    const response = await runTurn({
+      turnMode: survivor,
+      skippedMessages: [{ messageId: 'm-a', authorId: 'author-a', turnMode: mode(true, true) }],
+    });
+
+    expect(queryMemories).toHaveBeenCalled();
+    expect(response.skippedDeferredMemories).toBeUndefined();
+    expect(mocks.isIncognitoActive).not.toHaveBeenCalled();
+  });
+
   it.each([
     {
       fresh: true,
@@ -317,17 +390,20 @@ describe('turn mode through the real generation chain', () => {
       queried: false,
       written: true,
       skipped: ['author-b'],
+      checked: 'author-b',
     },
     {
       fresh: false,
       incognitoUsers: ['user-1', 'author-b'],
       queried: true,
       written: false,
-      skipped: ['author-a'],
+      skipped: [],
+      checked: 'user-1',
+      notChecked: 'author-a',
     },
   ])(
     'lets the store decide when the job has no mode (fresh=$fresh, incognito=$incognitoUsers)',
-    async ({ fresh, incognitoUsers, queried, written, skipped }) => {
+    async ({ fresh, incognitoUsers, queried, written, skipped, checked, notChecked }) => {
       mocks.isFreshActive.mockResolvedValue(fresh);
       mocks.isIncognitoActive.mockImplementation(async (userId: string) =>
         incognitoUsers.includes(userId)
@@ -345,7 +421,10 @@ describe('turn mode through the real generation chain', () => {
       expect((response.skippedDeferredMemories ?? []).map(entry => entry.authorId)).toEqual(
         skipped
       );
-      expect(mocks.isIncognitoActive).toHaveBeenCalledWith('author-a', PERSONALITY.id);
+      expect(mocks.isIncognitoActive).toHaveBeenCalledWith(checked, PERSONALITY.id);
+      if (notChecked !== undefined) {
+        expect(mocks.isIncognitoActive).not.toHaveBeenCalledWith(notChecked, PERSONALITY.id);
+      }
     }
   );
 });
