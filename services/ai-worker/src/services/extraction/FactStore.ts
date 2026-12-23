@@ -474,7 +474,7 @@ export class FactStore {
     });
 
     logger.debug(
-      { factId: id, supersededCount: supersededIds.filter(sid => sid !== id).length },
+      { factId: id, targetCount: supersededIds.filter(sid => sid !== id).length },
       'Fact written with supersessions'
     );
     return id;

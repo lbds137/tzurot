@@ -1139,6 +1139,28 @@ describe('FactExtractionService (component, PGLite)', () => {
       expect(await activeStatements()).toEqual([DENVER]);
     });
 
+    it('retires an older conflict of an active fact repeated from still older evidence', async () => {
+      const denverId = await seedFact(DENVER, DEC);
+      const bostonId = await seedFact(BOSTON, SEP);
+
+      await extract(AUG, DENVER, { supersedes: BOSTON });
+
+      expect((await row(bostonId)).supersededById).toBe(denverId);
+      expect((await row(denverId)).supersededAt).toBeNull();
+      expect((await row(denverId)).validFrom).toEqual(new Date(DEC));
+      expect(await activeStatements()).toEqual([DENVER]);
+    });
+
+    it('yields an active fact repeated from older evidence to a conflict newer than both', async () => {
+      const denverId = await seedFact(DENVER, SEP);
+      const bostonId = await seedFact(BOSTON, DEC);
+
+      await extract(AUG, DENVER, { supersedes: BOSTON });
+
+      expect((await row(denverId)).supersededById).toBe(bostonId);
+      expect(await activeStatements()).toEqual([BOSTON]);
+    });
+
     it('revives a soft-deleted fact, then yields it to a newer conflicting one', async () => {
       const aId = await seedFact(BOSTON, JAN);
       await prisma.memoryFact.update({ where: { id: aId }, data: { visibility: 'deleted' } });

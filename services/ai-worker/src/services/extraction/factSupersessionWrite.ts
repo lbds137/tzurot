@@ -200,12 +200,15 @@ async function resolveConflicts(
 
   const row = await tx.memoryFact.findUnique({
     where: { id },
-    select: { forgotten: true, sourceMemoryIds: true },
+    select: { forgotten: true, validFrom: true, sourceMemoryIds: true },
   });
   // A forgotten row retires nothing.
   if (row === null || row.forgotten) {
     return;
   }
+  // An active row repeated by older evidence keeps its own, newer, date, so the
+  // row's evidence date is the newer of what it already carried and this episode.
+  const evidenceDate = row.validFrom > fact.validFrom ? row.validFrom : fact.validFrom;
 
   const conflicts = await tx.memoryFact.findMany({
     where: { id: { in: conflictIds }, supersededAt: null, forgotten: false, visibility: 'normal' },
@@ -213,13 +216,12 @@ async function resolveConflicts(
     take: conflictIds.length,
   });
   const newest = conflicts
-    .filter(c => c.validFrom > fact.validFrom)
+    .filter(c => c.validFrom > evidenceDate)
     .sort((a, b) => b.validFrom.getTime() - a.validFrom.getTime() || a.id.localeCompare(b.id))[0];
   const retirable = new Set(supersededIds);
   const olderIds = conflicts
     .filter(
-      c =>
-        retirable.has(c.id) && !isProtectedFromAutoSupersession(c) && c.validFrom <= fact.validFrom
+      c => retirable.has(c.id) && !isProtectedFromAutoSupersession(c) && c.validFrom <= evidenceDate
     )
     .map(c => c.id);
 
@@ -244,7 +246,7 @@ async function resolveConflicts(
         isLocked: false,
         forgotten: false,
         tier: { not: 'corrected' },
-        validFrom: { lte: fact.validFrom },
+        validFrom: { lte: evidenceDate },
       },
       data: { supersededAt: now, supersededById: id },
     });

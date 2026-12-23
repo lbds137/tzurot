@@ -47,6 +47,7 @@ function conflict(id: string, validFrom: string, isLocked = false) {
 function makeTx(options: {
   chainEnd?: string;
   forgotten?: boolean;
+  rowDate?: string;
   conflicts?: ReturnType<typeof conflict>[];
   retired?: number;
 }) {
@@ -60,6 +61,7 @@ function makeTx(options: {
     memoryFact: {
       findUnique: vi.fn().mockResolvedValue({
         forgotten: options.forgotten ?? false,
+        validFrom: options.rowDate === undefined ? EVIDENCE : new Date(options.rowDate),
         sourceMemoryIds: ['ep-old'],
       }),
       findMany: vi.fn().mockResolvedValue(options.conflicts ?? []),
@@ -133,6 +135,26 @@ describe('writePreparedFact', () => {
     );
   });
 
+  it('judges an older conflict against the row date when the row is newer than this episode', async () => {
+    const rowDate = '2026-12-01T00:00:00Z';
+    const { tx, mocks } = makeTx({
+      rowDate,
+      conflicts: [conflict(OTHER_ID, '2026-07-01T00:00:00Z')],
+    });
+
+    await write(tx, makePrepared({ supersededIds: [OTHER_ID] }));
+
+    expect(mocks.memoryFact.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ validFrom: { lte: new Date(rowDate) } }),
+        data: { supersededAt: NOW, supersededById: FACT_ID },
+      })
+    );
+    const calls = mocks.memoryFact.updateMany.mock.calls;
+    expect(calls.filter(([arg]) => arg.data.supersededById === FACT_ID)).toHaveLength(1);
+    expect(calls.some(([arg]) => arg.data.supersededById === OTHER_ID)).toBe(false);
+  });
+
   it('yields to the newest conflict, the lowest id breaking a tie', async () => {
     const { tx, mocks } = makeTx({
       conflicts: [
@@ -161,6 +183,9 @@ describe('writePreparedFact', () => {
     await write(tx, makePrepared({ supersededIds: [OTHER_ID] }));
 
     expect(mocks.memoryFact.updateMany).toHaveBeenCalledTimes(1);
+    expect(mocks.memoryFact.updateMany.mock.calls.some(([arg]) => 'validFrom' in arg.data)).toBe(
+      false
+    );
   });
 
   it('retires nothing when the written row is forgotten', async () => {
