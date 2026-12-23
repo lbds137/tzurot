@@ -31,6 +31,7 @@ import noRawDeferUpdate from './no-raw-defer-update.js';
 import noRegexTagStrip from './no-regex-tag-strip.js';
 import noRawLogContent from './no-raw-log-content.js';
 import noMessageMetadataRmw from './no-message-metadata-rmw.js';
+import noDirectMemoryRetire from './no-direct-memory-retire.js';
 import { noTierFlagBranching } from './no-tier-flag-branching.js';
 
 const plugin = {
@@ -52,6 +53,7 @@ const plugin = {
     'no-regex-tag-strip': noRegexTagStrip,
     'no-raw-log-content': noRawLogContent,
     'no-message-metadata-rmw': noMessageMetadataRmw,
+    'no-direct-memory-retire': noDirectMemoryRetire,
     'no-tier-flag-branching': noTierFlagBranching,
   },
 };

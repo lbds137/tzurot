@@ -31,6 +31,7 @@
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { keepPinnedGroups, pinnedChunkGroups } from './pinnedChunkGroups.js';
+import { deletePendingsOfMessages, pendingsLeft, retireMemories } from './retireMemories.js';
 
 const logger = createLogger('memory-deletion-propagation');
 
@@ -81,19 +82,19 @@ export async function propagateDeletionToMemories(
   }
   try {
     const pinned = await pinnedChunkGroups(prisma, [], ids);
-    const result = await prisma.memory.updateMany({
-      where: {
+    const count = await retireMemories(
+      prisma,
+      pendingsLeft('clearHistory deleted them just before'),
+      {
         messageIds: { hasSome: ids },
         visibility: 'normal',
-        isLocked: false,
         ...scopeWhere(scope),
         ...(pinned.length > 0 && { AND: [keepPinnedGroups(pinned)] }),
-      },
-      data: { visibility: 'deleted' },
-    });
-    if (result.count > 0) {
+      }
+    );
+    if (count > 0) {
       logger.info(
-        { memoriesDeleted: result.count, sourceMessages: ids.length },
+        { memoriesDeleted: count, sourceMessages: ids.length },
         'Propagated message deletion to linked memories'
       );
       await propagateDeletionToFacts(prisma);
@@ -158,14 +159,11 @@ export async function deletePendingMemoriesForMessages(
   const personaId =
     scope?.personaId !== undefined && scope.personaId.length > 0 ? scope.personaId : null;
   try {
-    // The type check keeps `?|` to arrays: it also matches object keys and scalar strings.
-    const deleted = await prisma.$executeRaw`
-      DELETE FROM pending_memories
-      WHERE jsonb_typeof(metadata->'messageIds') = 'array'
-        AND metadata->'messageIds' ?| ${ids}::text[]
-        AND (${personalityId}::uuid IS NULL OR personality_id = ${personalityId}::uuid)
-        AND (${personaId}::uuid IS NULL OR persona_id = ${personaId}::uuid)
-    `;
+    const { count: deleted } = await deletePendingsOfMessages(prisma, {
+      messageIds: ids,
+      personalityId,
+      personaId,
+    });
     if (deleted > 0) {
       logger.info(
         { pendingDeleted: deleted, sourceMessages: ids.length },

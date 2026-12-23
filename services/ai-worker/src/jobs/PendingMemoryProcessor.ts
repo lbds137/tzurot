@@ -111,6 +111,7 @@ export class PendingMemoryProcessor {
         { text: pending.text, metadata: validationResult.data },
         { pendingMemoryId: pending.id }
       );
+      // eslint-disable-next-line @tzurot/no-direct-memory-retire -- the guarded insert stored the memory under this row just before; this removes the row after a successful store
       const removed = await this.prisma.pendingMemory.deleteMany({ where: { id: pending.id } });
       if (removed.count === 0) {
         stats.skipped++;
@@ -190,6 +191,7 @@ export class PendingMemoryProcessor {
       if (expired.length === 0) {
         return 0;
       }
+      // eslint-disable-next-line @tzurot/no-direct-memory-retire -- expired rows are given up without a memory, so there is no memory to retire
       const result = await this.prisma.pendingMemory.deleteMany({
         where: { id: { in: expired.map(row => row.id) } },
       });

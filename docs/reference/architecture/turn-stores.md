@@ -34,6 +34,34 @@ Each cell starts with one of these words:
 Pinned memories and facts are kept by a delete and a purge on purpose. A reroll or
 an edit that would change a pinned memory is refused.
 
+## One way to retire a memory
+
+`packages/conversation-history/src/retireMemories.ts` removes a memory on the delete
+and purge paths. Reroll and the memory commands still write the same two steps
+themselves (TASK-1869). The steps run in a fixed order:
+
+1. Delete the waiting `pending_memories` rows for the messages (`deletePendings`,
+   `deletePendingsOfMessages`). A pending row left behind can still become a memory
+   after its memory was removed, so it goes first.
+2. Soft-delete the memory (`retireMemories`): set `visibility` to `deleted` on rows
+   that are not locked.
+
+`retireMemories` takes a `PendingsSettled` value, which only `deletePendings`,
+`deletePendingsOfMessages` or `pendingsLeft` produce. A caller therefore cannot skip
+the pending step by accident: it runs the delete, or calls `pendingsLeft` with the
+reason there is nothing to delete.
+
+The module does not filter by visibility, keep pinned groups or cascade to facts.
+The first two go in the caller's `where`; the cascade runs after the caller commits.
+
+The ESLint rule `@tzurot/no-direct-memory-retire` reports, outside
+`retireMemories.ts`, a delete on `pendingMemory` or `memory`, an update of `memory`
+that sets `visibility` to anything but `normal`, and raw SQL that does either. It
+sees only calls written out literally. A site with a real reason disables it and
+states the reason; the ones that name `TASK-1869` are not moved yet.
+The edit paths do not use the module, because an edit rewrites a memory's text
+and does not remove it.
+
 ## Postgres
 
 Keyed by Prisma model name.
@@ -41,8 +69,8 @@ Keyed by Prisma model name.
 | Store                      | Holds                                            | Delete                                                                        | Purge                     | Edit                           | Discord edit                   | Reroll                                      | Code                                                                                                                                                             |
 | -------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------- | ------------------------- | ------------------------------ | ------------------------------ | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ConversationHistory`      | Message text and model thinking                  | `removed` (soft; the row itself goes after 30 days)                           | `removed`                 | `rewritten`                    | `rewritten`                    | `removed` (soft; a new row takes its place) | `forgetDeletedMessages.ts`, `ConversationRetentionService.ts`, `historyEdit.ts`, `ConversationSyncService.ts`, `rerollCommit.ts`                                 |
-| `Memory`                   | The exchange text, its summary and thinking      | `removed`                                                                     | `removed`                 | `rewritten`                    | `gap`: keeps the old text      | `removed`                                   | `forgetDeletedMessages.ts`, `memoryDeletionPropagation.ts`, `purgeUntriggeredMemories.ts`, `historyEditMemory.ts`, `rerollCommit.ts`                             |
-| `PendingMemory`            | The exchange text, waiting to become a memory    | `partial`: goes with a deleted reply, stays when only the user's message goes | `removed`                 | `rewritten`                    | `gap`: keeps the old text      | `removed`                                   | `forgetDeletedMessages.ts`, `memoryDeletionPropagation.ts`, `purgeUntriggeredMemories.ts`, `historyEditMemory.ts`, `rerollCommit.ts`                             |
+| `Memory`                   | The exchange text, its summary and thinking      | `removed`                                                                     | `removed`                 | `rewritten`                    | `gap`: keeps the old text      | `removed`                                   | `retireMemories.ts`, `forgetDeletedMessages.ts`, `memoryDeletionPropagation.ts`, `purgeUntriggeredMemories.ts`, `historyEditMemory.ts`, `rerollCommit.ts`        |
+| `PendingMemory`            | The exchange text, waiting to become a memory    | `partial`: goes with a deleted reply, stays when only the user's message goes | `removed`                 | `rewritten`                    | `gap`: keeps the old text      | `removed`                                   | `retireMemories.ts`, `forgetDeletedMessages.ts`, `memoryDeletionPropagation.ts`, `purgeUntriggeredMemories.ts`, `historyEditMemory.ts`, `rerollCommit.ts`        |
 | `MemoryFact`               | Statements extracted from memories               | `removed` with the memory                                                     | `removed` with the memory | `gap`: keeps the old statement | `gap`: keeps the old statement | `removed` with the memory                   | `memoryDeletionPropagation.ts`, `ConversationRetentionService.ts`, `historyReroll.ts`                                                                            |
 | `PersonaPersonalityDigest` | A recap of recent days                           | `rebuilt`                                                                     | `rebuilt`                 | `rebuilt`                      | `rebuilt`                      | `rebuilt`                                   | `digestPending.ts`, `history.ts`, `forgetDeletedMessages.ts`, `recentDaysDigestSelection.ts`, `historyEdit.ts`, `ConversationSyncService.ts`, `historyReroll.ts` |
 | `JobResult`                | The reply, until it is delivered                 | `partial`: goes 24 hours after delivery, 7 days if never delivered            | `partial`: as for delete  | `partial`: as for delete       | `partial`: as for delete       | `partial`: as for delete                    | `CleanupJobResults.ts`                                                                                                                                           |
@@ -53,6 +81,12 @@ Purge column: a purge reaches a memory with no trigger message only if it is no
 older than the oldest history row being purged. Older ones stay, and with no
 history row left all of them stay. That includes the ones left by purges made
 before such memories were handled (TASK-1905).
+
+A digest shows `rebuilt` after an edit or a reroll, but the rebuild runs after the
+commit, so it can be missed until a newer message arrives.
+
+A weigh-in whose pending row existed at the purge, but whose reply is saved after
+the purge, keeps the reply and loses the memory.
 
 ## Redis keys
 

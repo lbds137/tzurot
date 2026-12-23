@@ -179,6 +179,7 @@ async function sweepLooseRefs(
 
   // pending_memories has loose refs with no user FK — both arms, so no
   // orphaned rows survive against the user's personas OR dead characters.
+  // eslint-disable-next-line @tzurot/no-direct-memory-retire -- account erasure removes the user's rows wholesale; the pending rows go with the rest of the account, not as a retirement
   const pendingMemories = await tx.pendingMemory.deleteMany({ where: scope });
 
   // Diagnostic logs key on the loose Discord-ID string, not the user FK.

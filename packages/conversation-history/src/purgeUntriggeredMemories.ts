@@ -16,6 +16,7 @@ import { mainPoolTransactionOptions } from '@tzurot/common-types/services/poolCo
 import { Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { keepPinnedGroups, pinnedGroupsWithin } from './pinnedChunkGroups.js';
+import { deletePendings, retireMemories } from './retireMemories.js';
 
 const logger = createLogger('purge-untriggered-memories');
 
@@ -32,28 +33,30 @@ interface PurgeCounts {
   pinnedKept: number;
 }
 
-/** Pending rows first, then the memories: ai-worker's guarded insert checks the pending row. */
+/**
+ * Pending rows first, then the memories: ai-worker's guarded insert checks the
+ * pending row. This is one unbatched transaction, while `clearHistory` batches;
+ * weigh-ins are expected to be few (not measured).
+ */
 async function purgeWithin(
   tx: Prisma.TransactionClient,
   channelId: string,
   who: { personalityId: string; personaId?: string },
   createdAt: { gte: Date }
 ): Promise<PurgeCounts> {
-  const pending = await tx.pendingMemory.deleteMany({
-    where: {
-      ...who,
-      createdAt,
-      AND: [
-        { metadata: { path: ['channelId'], equals: channelId } },
-        {
-          OR: [
-            { metadata: { path: ['messageIds'], equals: [] } },
-            // A missing key.
-            { metadata: { path: ['messageIds'], equals: Prisma.DbNull } },
-          ],
-        },
-      ],
-    },
+  const pending = await deletePendings(tx, {
+    ...who,
+    createdAt,
+    AND: [
+      { metadata: { path: ['channelId'], equals: channelId } },
+      {
+        OR: [
+          { metadata: { path: ['messageIds'], equals: [] } },
+          // A missing key.
+          { metadata: { path: ['messageIds'], equals: Prisma.DbNull } },
+        ],
+      },
+    ],
   });
   const reach = { ...who, channelId, createdAt };
   const untriggered = {
@@ -66,12 +69,12 @@ async function purgeWithin(
   // Read right before the write, and `isLocked` stays on the write itself: a pin
   // may land at any time.
   const pinned = await pinnedGroupsWithin(tx, reach);
-  const memories = await tx.memory.updateMany({
-    where: { ...untriggered, isLocked: false, AND: [keepPinnedGroups(pinned)] },
-    data: { visibility: 'deleted' },
+  const memoriesForgotten = await retireMemories(tx, pending, {
+    ...untriggered,
+    AND: [keepPinnedGroups(pinned)],
   });
   return {
-    memoriesForgotten: memories.count,
+    memoriesForgotten,
     pendingDeleted: pending.count,
     // Whatever matches and is still normal is what a pin kept.
     pinnedKept: await tx.memory.count({ where: untriggered }),

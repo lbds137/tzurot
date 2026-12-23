@@ -102,6 +102,7 @@ export class LongTermMemoryService {
       );
 
       // Success! Delete the pending_memory
+      // eslint-disable-next-line @tzurot/no-direct-memory-retire -- the memory was stored under this row just before; the row is removed after the successful store
       await prisma.pendingMemory.deleteMany({
         where: { id: pendingMemoryId },
       });

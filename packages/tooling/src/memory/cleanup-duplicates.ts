@@ -167,6 +167,7 @@ export async function deleteDuplicates(
 
   for (let i = 0; i < idsToDelete.length; i += BATCH_SIZE) {
     const batch = idsToDelete.slice(i, i + BATCH_SIZE);
+    // eslint-disable-next-line @tzurot/no-direct-memory-retire -- operator dedupe of past retry duplicates, not a user deletion; no waiting pending row is retired here
     const result = await prisma.memory.deleteMany({
       where: { id: { in: batch } },
     });
