@@ -3,10 +3,11 @@ id: TASK-1158
 title: >-
   Channel system events (pin, thread rename) never reach the model: log them
   into extended context with metadata, without triggering a character
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-10-04T16:45:00Z'
-updated_date: '2026-12-23T06:12:37Z'
+updated_date: '2026-12-23T06:55:27Z'
 labels:
   - area:bot-client
   - size:M
