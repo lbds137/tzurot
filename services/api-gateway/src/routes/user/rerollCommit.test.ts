@@ -19,10 +19,18 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('./rerollJobResult.js', () => ({ sweepAbandonedAttempts: mocks.sweep }));
 vi.mock('./rerollMemoryPlan.js', () => ({ planRerollMemoryRemoval: mocks.plan }));
-vi.mock('@tzurot/conversation-history', () => ({
-  propagateDeletionToFacts: mocks.propagate,
-  mergeMessageMetadata: vi.fn(),
-}));
+vi.mock('@tzurot/conversation-history', async importOriginal => {
+  const actual = await importOriginal<typeof import('@tzurot/conversation-history')>();
+  return {
+    deletePendings: actual.deletePendings,
+    deletePendingsOfOwner: actual.deletePendingsOfOwner,
+    lockHistoryRows: actual.lockHistoryRows,
+    pendingsLeft: actual.pendingsLeft,
+    retireMemories: actual.retireMemories,
+    propagateDeletionToFacts: mocks.propagate,
+    mergeMessageMetadata: vi.fn(),
+  };
+});
 vi.mock('@tzurot/common-types/utils/logger', async () => {
   const actual = await vi.importActual<typeof import('@tzurot/common-types/utils/logger')>(
     '@tzurot/common-types/utils/logger'

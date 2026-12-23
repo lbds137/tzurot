@@ -6,10 +6,18 @@
 
 import { describe, it, expect, vi } from 'vitest';
 
-vi.mock('@tzurot/conversation-history', () => ({
-  propagateDeletionToFacts: vi.fn(),
-  mergeMessageMetadata: vi.fn().mockResolvedValue('updated'),
-}));
+vi.mock('@tzurot/conversation-history', async importOriginal => {
+  const actual = await importOriginal<typeof import('@tzurot/conversation-history')>();
+  return {
+    deletePendings: actual.deletePendings,
+    deletePendingsOfOwner: actual.deletePendingsOfOwner,
+    lockHistoryRows: actual.lockHistoryRows,
+    pendingsLeft: actual.pendingsLeft,
+    retireMemories: actual.retireMemories,
+    propagateDeletionToFacts: vi.fn(),
+    mergeMessageMetadata: vi.fn().mockResolvedValue('updated'),
+  };
+});
 
 import {
   abortRerollAttempt,
@@ -161,43 +169,96 @@ describe('committedMode', () => {
   });
 });
 
-describe('abortRerollAttempt', () => {
-  it('deletes the pending rows before it updates the memories', async () => {
-    const memoryUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
-    const pendingDeleteMany = vi.fn().mockResolvedValue({ count: 1 });
-    const tx = {
-      $queryRaw: vi.fn().mockResolvedValue([]),
-      conversationHistory: {
-        findFirst: vi.fn().mockResolvedValue(null),
-        findUnique: vi
-          .fn()
-          .mockResolvedValue({ messageMetadata: {}, content: 'OLD', deletedAt: null }),
-      },
-      jobResult: { findUnique: vi.fn().mockResolvedValue(null) },
-      memory: { updateMany: memoryUpdateMany },
-      pendingMemory: { deleteMany: pendingDeleteMany },
-      persona: { findMany: vi.fn().mockResolvedValue([{ id: 'persona-1' }]) },
-    };
-    const prisma = {
-      $queryRaw: vi.fn().mockResolvedValue([]),
-      $transaction: vi.fn((fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
-    } as unknown as Parameters<typeof abortRerollAttempt>[0]['prisma'];
+const ROW_ID = '7c1e9b55-0000-4000-8000-00000000a102';
 
-    await abortRerollAttempt({
+/** A transaction mock for an abort: `storedResult` is the job's stored result (null when absent). */
+function abortFixture(storedResult: unknown = null) {
+  const memoryUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+  const pendingDeleteMany = vi.fn().mockResolvedValue({ count: 1 });
+  const executeRaw = vi.fn().mockResolvedValue(1);
+  const tx = {
+    $queryRaw: vi.fn().mockResolvedValue([]),
+    $executeRaw: executeRaw,
+    conversationHistory: {
+      findFirst: vi.fn().mockResolvedValue(null),
+      findUnique: vi
+        .fn()
+        .mockResolvedValue({ messageMetadata: {}, content: 'OLD', deletedAt: null }),
+    },
+    jobResult: {
+      findUnique: vi
+        .fn()
+        .mockResolvedValue(storedResult === null ? null : { result: storedResult }),
+    },
+    memory: { updateMany: memoryUpdateMany },
+    pendingMemory: { deleteMany: pendingDeleteMany },
+  };
+  const prisma = {
+    $queryRaw: vi.fn().mockResolvedValue([]),
+    $transaction: vi.fn((fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
+  } as unknown as Parameters<typeof abortRerollAttempt>[0]['prisma'];
+  const run = (newPendingIds: string[]) =>
+    abortRerollAttempt({
       prisma,
-      rowId: '7c1e9b55-0000-4000-8000-00000000a102',
+      rowId: ROW_ID,
       attemptId: 'attempt-1',
       jobId: 'job-1',
       ownerScope: {},
       row: { personaId: 'persona-1', personalityId: 'personality-1', ownerId: 'owner-1' },
       newMemoryIds: ['m1'],
-      newPendingIds: ['p1'],
+      newPendingIds,
       keepMemoryIds: [],
     });
+  return { tx, executeRaw, pendingDeleteMany, memoryUpdateMany, run };
+}
 
-    expect(pendingDeleteMany.mock.invocationCallOrder[0]).toBeLessThan(
+const storedReport = {
+  metadata: {
+    rerollMemory: { rowId: ROW_ID, attemptId: 'attempt-1', memoryIds: ['m1'], pendingIds: ['p1'] },
+  },
+};
+
+describe('abortRerollAttempt', () => {
+  it('deletes the pending rows before it updates the memories', async () => {
+    const { executeRaw, memoryUpdateMany, run } = abortFixture();
+
+    await run(['p1']);
+
+    expect(executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
       memoryUpdateMany.mock.invocationCallOrder[0]
     );
+  });
+
+  it('runs no pending delete and no persona query when the attempt listed no pending ids', async () => {
+    // The fixture has no `persona` delegate: a persona query would throw inside the transaction.
+    const { executeRaw, pendingDeleteMany, run } = abortFixture();
+
+    await run([]);
+
+    expect(executeRaw).not.toHaveBeenCalled();
+    expect(pendingDeleteMany).not.toHaveBeenCalled();
+  });
+
+  it('deletes the pending rows of a stored job result by id and personality, with no owner limit', async () => {
+    const { executeRaw, pendingDeleteMany, run } = abortFixture(storedReport);
+
+    await run(['p1']);
+
+    expect(pendingDeleteMany).toHaveBeenCalledWith({
+      where: { id: { in: ['p1'] }, personalityId: 'personality-1' },
+    });
+    expect(executeRaw).not.toHaveBeenCalled();
+  });
+
+  it('limits the pending rows to the owner when there is no stored job result', async () => {
+    const { executeRaw, pendingDeleteMany, run } = abortFixture();
+
+    await run(['p1']);
+
+    expect(pendingDeleteMany).not.toHaveBeenCalled();
+    expect(executeRaw).toHaveBeenCalledTimes(1);
+    const [, ...values] = executeRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
+    expect(values).toEqual([['p1'], 'personality-1', 'owner-1']);
   });
 });
 

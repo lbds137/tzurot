@@ -72,6 +72,25 @@ export async function deletePendingsOfMessages(
 }
 
 /**
+ * Delete the pending rows among `ids` that belong to `personalityId` and to a
+ * persona `ownerId` owns. Pending rows have no persona relation in the schema,
+ * so the owner limit is a subquery on `personas`. The limit is a security
+ * boundary, because the ids come from a request body.
+ */
+export async function deletePendingsOfOwner(
+  db: RawDb,
+  { ids, personalityId, ownerId }: { ids: string[]; personalityId: string; ownerId: string }
+): Promise<PendingsSettled> {
+  const deleted = await db.$executeRaw`
+      DELETE FROM pending_memories
+      WHERE id = ANY(${ids}::uuid[])
+        AND personality_id = ${personalityId}::uuid
+        AND persona_id IN (SELECT id FROM personas WHERE owner_id = ${ownerId}::uuid)
+    `;
+  return new PendingsSettledProof(deleted, null);
+}
+
+/**
  * A settled step for a caller with no pending rows to delete, or whose rows an
  * earlier step deleted. `reason` is for the reader at the call site.
  */

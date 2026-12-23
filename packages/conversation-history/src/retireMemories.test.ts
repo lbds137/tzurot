@@ -8,6 +8,7 @@ import type { Prisma } from '@tzurot/common-types/services/prisma';
 import {
   deletePendings,
   deletePendingsOfMessages,
+  deletePendingsOfOwner,
   pendingsLeft,
   retireMemories,
 } from './retireMemories.js';
@@ -77,6 +78,34 @@ describe('deletePendingsOfMessages', () => {
     await expect(
       deletePendingsOfMessages(db, { messageIds: ['m-1'], personalityId: null, personaId: null })
     ).rejects.toThrow('raw failed');
+  });
+});
+
+describe('deletePendingsOfOwner', () => {
+  it('limits the delete to the owner through a personas subquery, binding ids, personality and owner in order', async () => {
+    const { executeRaw, db } = rawDb();
+
+    const settled = await deletePendingsOfOwner(db, {
+      ids: ['p-1', 'p-2'],
+      personalityId: 'char-1',
+      ownerId: 'owner-1',
+    });
+
+    expect(executeRaw).toHaveBeenCalledTimes(1);
+    const [strings, ...values] = executeRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
+    const sql = strings.join('?');
+    expect(sql).toContain('DELETE FROM pending_memories');
+    expect(sql).toContain('SELECT id FROM personas WHERE owner_id =');
+    expect(values).toEqual([['p-1', 'p-2'], 'char-1', 'owner-1']);
+    expect(settled.count).toBe(4);
+  });
+
+  it('rejects on a DB error', async () => {
+    const { db } = rawDb(vi.fn().mockRejectedValue(new Error('owner delete failed')));
+
+    await expect(
+      deletePendingsOfOwner(db, { ids: ['p-1'], personalityId: 'char-1', ownerId: 'owner-1' })
+    ).rejects.toThrow('owner delete failed');
   });
 });
 

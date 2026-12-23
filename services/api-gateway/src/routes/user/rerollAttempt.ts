@@ -26,7 +26,16 @@ import {
   stricterTurnMode,
 } from '@tzurot/common-types/utils/storedTurnMode';
 import { generateRerolledConversationHistoryUuid } from '@tzurot/common-types/utils/deterministicUuid';
-import { mergeMessageMetadata, propagateDeletionToFacts } from '@tzurot/conversation-history';
+import {
+  deletePendings,
+  deletePendingsOfOwner,
+  lockHistoryRows,
+  mergeMessageMetadata,
+  pendingsLeft,
+  propagateDeletionToFacts,
+  retireMemories,
+  type PendingsSettled,
+} from '@tzurot/conversation-history';
 import type { RouteDeps } from '../routeDeps.js';
 import { mainPoolTransactionOptions } from '@tzurot/common-types/services/poolConfig';
 import { sha256Hex } from '@tzurot/common-types/utils/sha256Hex';
@@ -37,9 +46,6 @@ import {
 } from './rerollJobResult.js';
 
 const TOMBSTONE_KEY = 'abortedRerollAttempts';
-
-/** Most personas of one owner the abort's pending-row delete is limited to. */
-const OWNED_PERSONA_LOOKUP_CAP = 5000;
 
 /** A row's `messageMetadata` as a plain object (empty when absent or not an object). */
 export function metadataRecord(value: unknown): Record<string, unknown> {
@@ -158,11 +164,6 @@ export function nextTombstones(metadata: unknown, attemptId: string): string[] {
 
 type Tx = Prisma.TransactionClient;
 
-/** Lock the history row for the rest of the transaction; commit and abort queue behind each other here. */
-export async function lockHistoryRow(tx: Tx, rowId: string): Promise<void> {
-  await tx.$queryRaw`SELECT id FROM conversation_history WHERE id = ${rowId}::uuid FOR UPDATE`;
-}
-
 /** The new row id when this attempt's commit already landed (its deterministic row is live), else null. */
 export async function findCommittedAttempt(
   db: Pick<Tx, 'conversationHistory'>,
@@ -222,7 +223,7 @@ export async function abortRerollAttempt(args: AbortArgs): Promise<AbortOutcome>
   const { prisma, rowId, attemptId, ownerScope, row } = args;
   const successorCandidates = await readSuccessorCandidates(prisma, { rowId, attemptId });
   const result = await prisma.$transaction(async tx => {
-    await lockHistoryRow(tx, rowId);
+    await lockHistoryRows(tx, [rowId]);
     if ((await findCommittedAttempt(tx, rowId, attemptId, ownerScope)) !== null) {
       // The commit soft-deleted the old row.
       return { committed: true, removedMemories: 0, oldRowLive: false, oldRowContentDigest: null };
@@ -262,41 +263,31 @@ export async function abortRerollAttempt(args: AbortArgs): Promise<AbortOutcome>
     const pendingIds = (recorded?.pendingIds ?? args.newPendingIds).filter(
       id => !keepPending.has(id)
     );
-    // `PendingMemory` has no persona relation, so the owner limit is by id list.
-    const ownerPersonaIds =
-      recorded === null
-        ? (
-            await tx.persona.findMany({
-              where: { ownerId: row.ownerId },
-              select: { id: true },
-              orderBy: { id: 'asc' },
-              take: OWNED_PERSONA_LOOKUP_CAP,
+    // Must precede the memory removal: the retry inserts only while its pending
+    // row exists. Without a job result the owner limit is a subquery on the
+    // requesting user's personas (`deletePendingsOfOwner`).
+    let settled: PendingsSettled = pendingsLeft('the attempt listed none');
+    if (pendingIds.length > 0) {
+      settled =
+        recorded === null
+          ? await deletePendingsOfOwner(tx, {
+              ids: pendingIds,
+              personalityId: row.personalityId,
+              ownerId: row.ownerId,
             })
-          ).map(persona => persona.id)
-        : null;
-    // Must precede the memory update: the retry inserts only while its pending
-    // row exists.
-    // eslint-disable-next-line @tzurot/no-direct-memory-retire -- not moved to retireMemories yet (TASK-1869)
-    await tx.pendingMemory.deleteMany({
-      where: {
-        id: { in: pendingIds },
-        ...(ownerPersonaIds !== null ? { personaId: { in: ownerPersonaIds } } : {}),
-        personalityId: row.personalityId,
-      },
-    });
-    // eslint-disable-next-line @tzurot/no-direct-memory-retire -- not moved to retireMemories yet (TASK-1869)
-    const removed = await tx.memory.updateMany({
-      where: {
-        id: { in: memoryIds },
-        personalityId: row.personalityId,
-        ...(recorded === null ? { persona: { ownerId: row.ownerId } } : {}),
-        isLocked: false,
-      },
-      data: { visibility: 'deleted' },
+          : await deletePendings(tx, {
+              id: { in: pendingIds },
+              personalityId: row.personalityId,
+            });
+    }
+    const removed = await retireMemories(tx, settled, {
+      id: { in: memoryIds },
+      personalityId: row.personalityId,
+      ...(recorded === null ? { persona: { ownerId: row.ownerId } } : {}),
     });
     return {
       committed: false,
-      removedMemories: removed.count,
+      removedMemories: removed,
       oldRowLive,
       oldRowContentDigest: oldRowLive && current !== null ? sha256Hex(current.content) : null,
     };
