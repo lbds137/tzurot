@@ -1,0 +1,33 @@
+---
+id: TASK-1916
+title: Remove forgotten memories for good after 30 days
+status: To Do
+assignee: []
+created_date: '2026-12-23T20:32:27Z'
+labels:
+  - area:db
+  - size:M
+  - state:ready
+dependencies: []
+priority: high
+ordinal: 1875000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Why: forgetting a memory hides the row (visibility = deleted) and nothing ever removes it, while chat rows go after 30 days. The screens say the delete is permanent. Owner ruling 2026-12-20: "Yes, after 30 days" - hidden right away, removed for good after 30 days like chat messages.
+
+What: a daily sweep that deletes memories whose visibility is deleted once they have been hidden for 30 days, plus the screen texts and the PRIVACY_POLICY.md retention row to match.
+
+Settle first:
+- Age. A memory row has no deletion time, only updated_at, which any Prisma write bumps. Check every writer that can touch a deleted row, or add a column.
+- Facts. A forgotten fact row is what stops the fact being learned again (services/ai-worker/src/services/extraction/FactStore.ts:447), and the fact screen promises that. The ruling names memories; whether a fact row keeps its text is a separate owner question.
+- Facts that cite a removed memory: memory_facts.source_memory_ids is an array with no foreign key.
+- Sync. memories is a synced table with a delete trigger, so a sweep in one environment removes the row in the other at the next sync.
+- TASK-1595: a reroll revive can bring back a deleted memory; the sweep must not race it.
+
+Before the first prod run: count the rows it would delete (counts only), report the number to the owner, and wait for a direct yes. It is a prod data deletion.
+
+Acceptance: a PGLite test where a memory hidden 31 days ago is gone, one hidden 29 days ago stays, and a visible old one stays; the screens and the policy say what happens.
+<!-- SECTION:DESCRIPTION:END -->
