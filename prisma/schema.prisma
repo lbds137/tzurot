@@ -143,6 +143,7 @@ model User {
   personaHistoryConfigs UserPersonaHistoryConfig[]
   personalityAliases    PersonalityAlias[]         @relation("UserAliases")
   guildInfos            UserGuildInfo[]
+  jobResults            JobResult[]
 
   @@index([discordId])
   @@index([defaultLlmConfigId])
@@ -1191,16 +1192,24 @@ model ShapesPersonaMapping {
   @@map("shapes_persona_mappings")
 }
 
+/// A generated reply held until the bot confirms it was delivered.
 model JobResult {
   jobId       String    @id @map("job_id") @db.VarChar(255)
   requestId   String    @map("request_id") @db.VarChar(255)
+  /// Internal id of the AUTHOR of the message being answered, never the payer
+  /// of a reroll. Deleting that account deletes the row. Null means the author
+  /// is unknown (the job carried no id, or the row predates this column): no
+  /// account deletion can reach such a row, only the age-based cleanup.
+  userId      String?   @map("user_id") @db.Uuid
   result      Json
   status      String    @db.VarChar(50) // PENDING_DELIVERY, DELIVERED
   createdAt   DateTime  @default(now()) @map("created_at")
   completedAt DateTime? @map("completed_at")
   deliveredAt DateTime? @map("delivered_at")
+  user        User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([status, completedAt])
+  @@index([userId]) // Backs the cascade lookup when a users row is deleted
   @@map("job_results")
 }
 
