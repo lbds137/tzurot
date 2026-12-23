@@ -13,6 +13,7 @@ import { type EnvConfig } from '@tzurot/common-types/config/config';
 import { DISCORD_COLORS } from '@tzurot/common-types/constants/discord';
 import { characterSettingsOptions } from '@tzurot/common-types/generated/commandOptions';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { asIsAdmin, isBotOwner, type IsAdmin } from '@tzurot/common-types/utils/ownerMiddleware';
 import type { DeferredCommandContext } from '../../utils/commandContext/types.js';
 import {
   type SettingsDashboardConfig,
@@ -29,6 +30,13 @@ import {
   type SettingUpdateConfig,
 } from '../../utils/dashboard/settings/settingsUpdateFactory.js';
 import { openCharacterCascadeDashboard } from './characterDashboardShared.js';
+import {
+  CHARACTER_MEMORY_SWITCH_PAGE,
+  CHARACTER_MEMORY_SWITCH_SETTINGS,
+  createMemorySwitchUpdateHandler,
+  isMemorySwitchId,
+  loadMemorySwitchData,
+} from './characterMemorySwitchSettings.js';
 
 const logger = createLogger('character-settings');
 
@@ -59,6 +67,23 @@ export const CHARACTER_SETTINGS_CONFIG: SettingsDashboardConfig = {
   descriptionNote: VOICE_ENABLED_DESCRIPTION_NOTE,
 };
 
+/** The bot owner's view: the same dashboard with the Memory switches page last. */
+const OWNER_SETTINGS_CONFIG: SettingsDashboardConfig = {
+  ...CHARACTER_SETTINGS_CONFIG,
+  settings: [...CASCADE_PAGES.settings, ...CHARACTER_MEMORY_SWITCH_SETTINGS],
+  pages: [...CASCADE_PAGES.pages, CHARACTER_MEMORY_SWITCH_PAGE],
+  overviewDescription:
+    "This character's defaults. On a character someone else made, you can only change the Memory switches page.",
+};
+
+/** The dashboard this viewer gets; only the bot owner's carries the memory switches. */
+export function getCharacterSettingsConfig(isAdmin: IsAdmin): SettingsDashboardConfig {
+  return isAdmin ? OWNER_SETTINGS_CONFIG : CHARACTER_SETTINGS_CONFIG;
+}
+
+const configForUser = (userId: string): SettingsDashboardConfig =>
+  getCharacterSettingsConfig(asIsAdmin(isBotOwner(userId)));
+
 /**
  * Handle /character settings command - shows interactive dashboard
  */
@@ -68,8 +93,12 @@ export async function handleSettings(
 ): Promise<void> {
   const options = characterSettingsOptions(context.interaction);
 
+  const userId = context.user.id;
+
   await openCharacterCascadeDashboard(context, options.character(), {
-    dashboardConfig: CHARACTER_SETTINGS_CONFIG,
+    dashboardConfig: configForUser(userId),
+    // The switch read uses the owner route, so it only happens for the owner
+    loadExtraData: isBotOwner(userId) ? loadMemorySwitchData : undefined,
     sourceTier: 'personality',
     // 3-tier cascade (hardcoded → admin → personality) — the creator view.
     resolveCascade: (uc, id) => uc.resolvePersonalityCascade(id),
@@ -86,8 +115,17 @@ const CHARACTER_SETTINGS_UPDATE_CONFIG: SettingUpdateConfig = {
   logContext: '[Character Settings]',
 };
 
+/** Memory switches save through their own route; every other setting is a cascade write. */
 function createUpdateHandler(personalityId: string): SettingUpdateHandler {
-  return createSettingsUpdateHandler(personalityId, CHARACTER_SETTINGS_UPDATE_CONFIG);
+  const saveCascade = createSettingsUpdateHandler(personalityId, CHARACTER_SETTINGS_UPDATE_CONFIG);
+  const saveSwitch = createMemorySwitchUpdateHandler(personalityId);
+  return (interaction, session, settingId, newValue) =>
+    (isMemorySwitchId(settingId) ? saveSwitch : saveCascade)(
+      interaction,
+      session,
+      settingId,
+      newValue
+    );
 }
 
 function createResetHandler(personalityId: string): SettingsResetHandler {
@@ -99,7 +137,7 @@ function createResetHandler(personalityId: string): SettingsResetHandler {
 // services/bot-client/src/utils/dashboard/settings/createSettingsCommandHandlers.ts
 const characterSettingsHandlers = createSettingsCommandHandlers({
   entityType: ENTITY_TYPE,
-  settingsConfig: CHARACTER_SETTINGS_CONFIG,
+  settingsConfig: configForUser,
   createUpdateHandler,
   createResetHandler,
 });

@@ -24,7 +24,9 @@ import {
 import { ADMIN_SETTINGS_CONFIG } from '../../../commands/admin/settings.js';
 import { CHANNEL_SETTINGS_CONFIG } from '../../../commands/channel/settings.js';
 import { CHARACTER_OVERRIDES_CONFIG } from '../../../commands/character/overrides.js';
-import { CHARACTER_SETTINGS_CONFIG } from '../../../commands/character/settings.js';
+import { getCharacterSettingsConfig } from '../../../commands/character/settings.js';
+import { asIsAdmin } from '@tzurot/common-types/utils/ownerMiddleware';
+import { buildMemorySwitchData } from '../../../commands/character/characterMemorySwitchSettings.js';
 import { USER_DEFAULTS_CONFIG } from '../../../commands/settings/defaults/edit.js';
 import {
   type SettingDefinition,
@@ -66,7 +68,8 @@ const USER_ID = '278863839632818186';
 
 const DASHBOARDS: readonly SettingsDashboardConfig[] = [
   ADMIN_SETTINGS_CONFIG,
-  CHARACTER_SETTINGS_CONFIG,
+  // The owner's view: a superset of everyone else's
+  getCharacterSettingsConfig(asIsAdmin(true)),
   CHARACTER_OVERRIDES_CONFIG,
   CHANNEL_SETTINGS_CONFIG,
   USER_DEFAULTS_CONFIG,
@@ -97,7 +100,8 @@ function makeSession(config: SettingsDashboardConfig): SettingsDashboardSession 
     level: config.level,
     entityId: WORST_CASE_ENTITY_ID,
     entityName: 'Ratchet Entity',
-    data: {},
+    // A memory switch renders its value buttons only once its state has loaded
+    data: buildMemorySwitchData({ id: WORST_CASE_ENTITY_ID, slug: 'ratchet' }, {}),
     view: DashboardView.OVERVIEW,
     page: 0,
     userId: USER_ID,
@@ -357,6 +361,17 @@ describe('settings dashboard customId length ratchet', () => {
             WORST_CASE_ENTITY_ID,
             'shareHistoryAcrossPersonalities:guilds-only'
           )
+        );
+      }
+    });
+
+    it('contains a value button of each owner memory switch', () => {
+      for (const extra of [
+        'characterCondensedMemories:automatic',
+        'characterRecentDaysRecap:off',
+      ]) {
+        expect(allCustomIds).toContain(
+          buildSettingsCustomId('character-settings', 'set', WORST_CASE_ENTITY_ID, extra)
         );
       }
     });

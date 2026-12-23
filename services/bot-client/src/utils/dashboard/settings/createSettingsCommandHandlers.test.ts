@@ -330,6 +330,36 @@ describe('createSettingsCommandHandlers', () => {
     });
   });
 
+  describe('a per-presser config', () => {
+    it('resolves the config from the presser on all three routers', async () => {
+      vi.mocked(isSettingsInteraction).mockReturnValue(true);
+      vi.mocked(parseSettingsCustomId).mockReturnValue({
+        entityType: TEST_ENTITY_TYPE,
+        action: 'button',
+        entityId: 'entity-abc',
+      });
+      const otherConfig = { ...testConfig, titlePrefix: 'Other' };
+      const settingsConfig = vi.fn((userId: string) =>
+        userId === 'owner' ? testConfig : otherConfig
+      );
+      const handlers = createSettingsCommandHandlers({
+        entityType: TEST_ENTITY_TYPE,
+        settingsConfig,
+        createUpdateHandler: mockCreateUpdateHandler,
+        createResetHandler: vi.fn(() => vi.fn()),
+      });
+      const as = <T>(userId: string): T => ({ customId: 'x', user: { id: userId } }) as T;
+
+      await handlers.handleButton(as<ButtonInteraction>('owner'));
+      await handlers.handleSelectMenu(as<StringSelectMenuInteraction>('someone'));
+      await handlers.handleModal(as<ModalSubmitInteraction>('owner'));
+
+      expect(vi.mocked(handleSettingsButton).mock.calls[0][1]).toBe(testConfig);
+      expect(vi.mocked(handleSettingsSelectMenu).mock.calls[0][1]).toBe(otherConfig);
+      expect(vi.mocked(handleSettingsModal).mock.calls[0][1]).toBe(testConfig);
+    });
+  });
+
   describe('createUpdateHandler invocation', () => {
     it('calls createUpdateHandler exactly once per interaction with the parsed entityId', async () => {
       vi.mocked(isSettingsInteraction).mockReturnValue(true);

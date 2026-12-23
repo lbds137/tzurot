@@ -95,7 +95,13 @@ export function convertCascadeToSettingsData(
  * written (one setting, or the reset's id set) for the log lines.
  */
 async function applyCascadePatch(
-  interaction: ButtonInteraction | ModalSubmitInteraction,
+  {
+    interaction,
+    session,
+  }: {
+    interaction: ButtonInteraction | ModalSubmitInteraction;
+    session: SettingsDashboardSession;
+  },
   entityId: string,
   config: SettingUpdateConfig,
   body: Record<string, unknown>,
@@ -132,7 +138,12 @@ async function applyCascadePatch(
       return { success: false, error: 'Failed to fetch updated settings' };
     }
 
-    const newData = convertCascadeToSettingsData(cascadeResult.data, config.sourceTier);
+    // Merged over the session's data: a dashboard can carry values that do not
+    // come from the cascade, and a cascade write must not drop them.
+    const newData = {
+      ...session.data,
+      ...convertCascadeToSettingsData(cascadeResult.data, config.sourceTier),
+    };
 
     logger.info({ ...logFields, entityId, userId }, `${config.logContext} Setting updated`);
 
@@ -157,7 +168,7 @@ export function createSettingsUpdateHandler(
 ): SettingUpdateHandler {
   return async (
     interaction: ButtonInteraction | ModalSubmitInteraction,
-    _session: SettingsDashboardSession,
+    session: SettingsDashboardSession,
     settingId: string,
     newValue: unknown
   ): Promise<SettingUpdateResult> => {
@@ -166,7 +177,10 @@ export function createSettingsUpdateHandler(
     if (body === null) {
       return { success: false, error: 'Unknown setting' };
     }
-    return applyCascadePatch(interaction, entityId, config, body, { settingId, newValue });
+    return applyCascadePatch({ interaction, session }, entityId, config, body, {
+      settingId,
+      newValue,
+    });
   };
 }
 
@@ -181,13 +195,13 @@ export function createSettingsResetHandler(
 ): SettingsResetHandler {
   return async (
     interaction: ButtonInteraction,
-    _session: SettingsDashboardSession,
+    session: SettingsDashboardSession,
     settingIds: string[]
   ): Promise<SettingUpdateResult> => {
     const body = buildClearBody(settingIds);
     if (body === null) {
       return { success: false, error: 'Unknown setting' };
     }
-    return applyCascadePatch(interaction, entityId, config, body, { settingIds });
+    return applyCascadePatch({ interaction, session }, entityId, config, body, { settingIds });
   };
 }

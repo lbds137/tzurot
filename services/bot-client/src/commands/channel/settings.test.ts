@@ -413,7 +413,7 @@ describe('Channel Settings Dashboard', () => {
           expect.stringContaining('Images to look at'),
           expect.stringContaining('Read other channels'),
           expect.stringContaining('Messages from other channels'),
-          expect.stringContaining("Character's older replies"),
+          expect.stringContaining('Older character replies'),
           expect.stringContaining('Keep word for word'),
           expect.stringContaining('Share memories between characters'),
           expect.stringContaining("See each other's chat"),

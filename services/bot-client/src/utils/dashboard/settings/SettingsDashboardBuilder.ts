@@ -60,10 +60,11 @@ function formatListValue(value: unknown): string {
 /**
  * Format a setting value for display.
  *
- * `status` is null in 'plain' mode (non-cascading bags — override/inherit
- * semantics would be false) and when the value is missing entirely (a session
- * written by pre-deploy code can lack keys added since; render a placeholder
- * for the 15-min TTL window instead of crashing mid-render).
+ * In 'plain' mode (non-cascading bags — override/inherit semantics would be
+ * false) `status` is the value's `decidedText`, else null. A missing value
+ * renders the definition's `missingDisplay`, else a placeholder (a session
+ * written by pre-deploy code can lack keys added since; render it for the
+ * 15-min TTL window instead of crashing mid-render), with no status.
  */
 function formatSettingValue(
   config: SettingsDashboardConfig,
@@ -72,7 +73,7 @@ function formatSettingValue(
   botName: string | undefined
 ): { display: string; status: string | null } {
   if (value === undefined) {
-    return { display: '—', status: null };
+    return { display: setting.missingDisplay ?? '—', status: null };
   }
   const { hasLocalOverride, effectiveValue, source } = value;
 
@@ -114,7 +115,7 @@ function formatSettingValue(
   }
 
   if (isPlainSetting(config, setting)) {
-    status = null;
+    status = value.decidedText ?? null;
   } else {
     status = describeWhoDecided({ level: config.level, source, hasLocalOverride, botName });
   }
@@ -167,12 +168,16 @@ export function resolveBaseTitle(
  * content: the escaped entity name, the base description (custom or the
  * default naming the entity), and the required `scopeNote` statement. Shared
  * by the overview (which appends its "select a setting" instruction after
- * this) and the index (which appends its page list and hint instead) so
- * neither view can omit the scope disclosure `scopeNote` exists to guarantee.
+ * this) and the index (which appends its page list and hint instead).
+ *
+ * The scope rule: a view states its scope with `scopeNote`, except a page that
+ * carries its own `note`, which states its own scope. There (`ownScope`) the
+ * note replaces `scopeNote` and the config-level `descriptionNote`.
  */
 export function buildDescriptionPreamble(
   config: SettingsDashboardConfig,
-  session: SettingsDashboardSession
+  session: SettingsDashboardSession,
+  ownScope = false
 ): { safeName: string; text: string } {
   // Entity names are user-chosen free text (a character name has no markdown
   // restriction in its schema) and reach this render site raw — escape once here so masked-link
@@ -181,7 +186,8 @@ export function buildDescriptionPreamble(
   const safeName = escapeMarkdown(session.entityName, { maskedLink: true });
   const baseDescription =
     config.overviewDescription ?? `Configure the settings for **${safeName}**.`;
-  return { safeName, text: `${baseDescription}\n${config.scopeNote(safeName)}` };
+  const text = ownScope ? baseDescription : `${baseDescription}\n${config.scopeNote(safeName)}`;
+  return { safeName, text };
 }
 
 /**
@@ -190,13 +196,16 @@ export function buildDescriptionPreamble(
  * session note is per-invocation context, a config note is standing guidance
  * — neither should mask the other). The routers re-render with the base
  * config, so a per-invocation note has to ride the session to survive past
- * the opening render.
+ * the opening render. On a page that states its own scope (`ownScope`), only
+ * the session note remains.
  */
 export function resolveDescriptionNote(
   config: SettingsDashboardConfig,
-  session: SettingsDashboardSession
+  session: SettingsDashboardSession,
+  ownScope = false
 ): string | undefined {
-  const notes = [session.descriptionNote, config.descriptionNote].filter(
+  const configNote = ownScope ? undefined : config.descriptionNote;
+  const notes = [session.descriptionNote, configNote].filter(
     (n): n is string => n !== undefined && n.length > 0
   );
   if (notes.length === 0) {
@@ -212,15 +221,20 @@ export function buildOverviewEmbed(
   config: SettingsDashboardConfig,
   session: SettingsDashboardSession
 ): EmbedBuilder {
-  const { text: preamble } = buildDescriptionPreamble(config, session);
+  const page = clampPage(config, session.page);
+  const { title, footerText } = resolvePageChrome(config, page, session.botName);
+  const pageNote = config.pages?.[page]?.note;
+  const ownScope = pageNote !== undefined;
+
+  const { text: preamble } = buildDescriptionPreamble(config, session, ownScope);
   let description = `${preamble}\nSelect a setting below to modify it.`;
-  const note = resolveDescriptionNote(config, session);
+  const note = resolveDescriptionNote(config, session, ownScope);
   if (note !== undefined && note.length > 0) {
     description += `\n\n${note}`;
   }
-
-  const page = clampPage(config, session.page);
-  const { title, footerText } = resolvePageChrome(config, page, session.botName);
+  if (pageNote !== undefined) {
+    description += `\n\n${pageNote}`;
+  }
 
   const embed = new EmbedBuilder()
     .setTitle(title)
@@ -464,7 +478,10 @@ export function buildSettingMessage(
   } else if (setting.type === SettingType.BOOLEAN) {
     components.push(buildBooleanButtons(config, session, setting));
   } else if (setting.type === SettingType.ENUM) {
-    components.push(buildEnumButtons(config, session, setting));
+    // A value that failed to load has nothing to highlight or change from
+    if (setting.missingDisplay === undefined || session.data[setting.id] !== undefined) {
+      components.push(buildEnumButtons(config, session, setting));
+    }
   } else {
     components.push(buildEditButtons(config, session, setting));
   }

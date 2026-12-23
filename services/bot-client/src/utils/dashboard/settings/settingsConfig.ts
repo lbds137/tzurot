@@ -87,12 +87,12 @@ export const MEMORY_SETTINGS: SettingDefinition[] = [
     nullDisplay: 'Same as "Recent messages to read"',
     helpText:
       'Applies only when "Read other channels" is on. This is a total across channels, not per channel. ' +
-      'If "Character\'s older replies" is set to "Leave them out", the character sees fewer, ' +
+      'If "Older character replies" is set to "Leave them out", the character sees fewer, ' +
       'because its replies are dropped after counting.',
   },
   {
     id: 'sameChannelRenderMode',
-    label: "Character's older replies",
+    label: 'Older character replies',
     emoji: '📜',
     description:
       'How older replies by characters appear when a character rereads this channel, and how its own replies from other channels appear.',
@@ -132,7 +132,7 @@ export const MEMORY_SETTINGS: SettingDefinition[] = [
     max: 50,
     placeholder: 'Enter a number (1-50) or "default"',
     nullDisplay: '10 (built-in default)',
-    helpText: 'Has no effect while "Character\'s older replies" is set to "Full text".',
+    helpText: 'Has no effect while "Older character replies" is set to "Full text".',
   },
   {
     id: 'shareLtmAcrossPersonalities',

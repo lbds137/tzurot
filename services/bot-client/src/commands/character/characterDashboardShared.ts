@@ -20,6 +20,7 @@ import { classifyGatewayFailure, type GatewayResultFailure } from '../../ux/cata
 import { renderSpec } from '../../ux/render/render.js';
 import {
   type SettingsDashboardConfig,
+  type SettingsData,
   createSettingsDashboard,
 } from '../../utils/dashboard/settings/index.js';
 import { convertCascadeToSettingsData } from '../../utils/dashboard/settings/settingsUpdateFactory.js';
@@ -41,6 +42,12 @@ export interface CharacterDashboardSpec {
   /** Error-copy noun — narrowed so a future caller can't typo it silently. */
   noun: 'overrides' | 'settings';
   logger: Logger;
+  /** Values shown beside the cascade's, read at open. Must resolve on failure
+   *  (with no values) so the dashboard still opens. */
+  loadExtraData?: (
+    interaction: DeferredCommandContext['interaction'],
+    character: { id: string; slug: string }
+  ) => Promise<SettingsData>;
 }
 
 /** Open a character cascade dashboard: slug → personality → cascade → dashboard. */
@@ -49,7 +56,7 @@ export async function openCharacterCascadeDashboard(
   characterSlug: string,
   spec: CharacterDashboardSpec
 ): Promise<void> {
-  const { dashboardConfig, sourceTier, resolveCascade, noun, logger } = spec;
+  const { dashboardConfig, sourceTier, resolveCascade, noun, logger, loadExtraData } = spec;
   const userId = context.user.id;
 
   logger.debug({ characterSlug, userId }, 'Opening dashboard');
@@ -99,12 +106,14 @@ export async function openCharacterCascadeDashboard(
       return;
     }
 
-    const data = convertCascadeToSettingsData(cascadeResult.data, sourceTier);
+    const cascadeData = convertCascadeToSettingsData(cascadeResult.data, sourceTier);
+    const extraData = await loadExtraData?.(context.interaction, personality);
 
     await createSettingsDashboard(context.interaction, {
       config: dashboardConfig,
-      data,
+      data: { ...cascadeData, ...extraData },
       entityId: personality.id,
+      entitySlug: personality.slug,
       entityName: `${personality.name} (${personality.slug})`,
       userId,
     });
