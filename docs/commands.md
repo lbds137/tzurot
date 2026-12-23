@@ -52,11 +52,13 @@ TTS + STT provider selection and cloned-voice library lifecycle. Per-character T
 | `/memory`  | `browse` `search` `stats`                          | Browse and search long-term memories; a memory's detail view shows 🧠 **Reasoning** when the character's reasoning for that reply was kept; **Select several** locks or deletes a batch at once |
 |            | `facts` (`tag`, query)                             | Browse/correct facts a character learned about you; `tag:` narrows to one entity tag (e.g. `commitment:promise`), `query` filters by text; **Select several** locks or forgets a batch at once  |
 |            | `delete` `purge`                                   | Memory management operations                                                                                                                                                                    |
-|            | `fresh` (`enable` `disable` `status`)              | Fresh-start mode — replies stop using memories of you (they are kept)                                                                                                                           |
+|            | `fresh` (`enable` `disable` `status`)              | Fresh-start mode: replies stop using memories of you, the recap of recent days and history from other channels (all kept)                                                                       |
 |            | `incognito` (`enable` `disable` `status` `forget`) | Privacy mode (no LTM writes)                                                                                                                                                                    |
 | `/history` | `clear` `stats` `undo` `purge` (`scope`)           | Conversation history management                                                                                                                                                                 |
 
 > **`/history purge` scope**: deletes only your own conversation history with the character in that channel by default; `scope: Everyone's` deletes every user's, and needs the **Manage Messages** permission in that channel (or bot owner). Long-term memories derived from the deleted turns are retired too, with pinned memories kept.
+>
+> **Deleting a reply in Discord**: when a character's reply is deleted in Discord, its memory is forgotten too, the next time the bot re-reads that part of the channel. Pinned memories are kept, and so is a memory the bot cannot match to the reply with certainty.
 
 ## Settings & Tools
 

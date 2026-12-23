@@ -79,7 +79,8 @@ yours to inspect:
   one of your personas has memories, purge asks which one to clear, or all of
   them.
 - **Fresh mode** (`/memory fresh`) temporarily stops a character from
-  _reading_ its long-term memories of you — they're kept, just not used;
+  _reading_ its long-term memories of you, its recap of recent days and your
+  history from other channels — they're kept, just not used;
   **incognito mode** (`/memory incognito`) stops it from _writing_ new
   memories, with a retroactive forget when you turn it off.
 - `/history clear` resets the recent conversation with a character everywhere
