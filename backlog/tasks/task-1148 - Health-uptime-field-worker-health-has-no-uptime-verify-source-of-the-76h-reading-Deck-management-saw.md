@@ -3,13 +3,14 @@ id: TASK-1148
 title: >-
   Health uptime field: worker /health has no uptime; verify source of the 76h
   reading Deck management saw
-status: To Do
+status: Ruled Out
 assignee: []
-created_date: '2026-09-30 22:38'
+created_date: '2026-09-30T22:38:00Z'
+updated_date: '2026-12-23T06:15:48Z'
 labels:
-  - 'area:observability'
-  - 'size:S'
-  - 'state:ready'
+  - area:observability
+  - size:S
+  - state:ready
 dependencies: []
 priority: low
 ordinal: 1140000
@@ -26,3 +27,9 @@ Acceptance: the endpoint Deck management actually probed reports true process up
 
 RESOLUTION 2026-09-30 ~22:50 UTC (Deck management): thread (1) CLOSED as reporter error - the reading was `curl http://localhost:3000/health` direct on the Deck at 22:34:31Z, field "uptime":274704 MILLISECONDS = 4.6 minutes on the freshly restored process, read as seconds and mis-scaled to 76h. The gateway computation (Date.now() - startTime) was correct and always was. REMAINING WORK: thread (3) only - decide whether ai-worker /health gains an uptime field for parity with the gateway contract, or the contract documents its absence.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Ruled out by the owner, 2026-12-22. The odd reading was milliseconds read as seconds; the gateway value is correct. What was left, an uptime field on the ai-worker health endpoint, has no reader.
+<!-- SECTION:NOTES:END -->

@@ -1,9 +1,10 @@
 ---
 id: TASK-1857
 title: Check on the gateway that a reroll payer is the author or the bot owner
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-22T13:24:48Z'
+updated_date: '2026-12-23T06:15:27Z'
 labels:
   - area:api-gateway
   - size:S
@@ -22,3 +23,9 @@ What: refuse a reroll whose payerUserId is neither context.userId nor the bot ow
 
 Acceptance: tests cover author, bot owner and a third party (refused, nothing queued), and the refusal puts the original reply back like any other failed reroll.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Shipped in PR 3031.
+<!-- SECTION:NOTES:END -->

@@ -3,13 +3,14 @@ id: TASK-901
 title: >-
   claude-review posts nothing on test-heavy PRs: the reviewer spends its turns
   on denied pnpm test calls
-status: To Do
+status: Done
 assignee: []
-created_date: '2026-09-06 04:31'
+created_date: '2026-09-06T04:31:00Z'
+updated_date: '2026-12-23T06:15:41Z'
 labels:
-  - 'area:ci'
-  - 'size:S'
-  - 'state:ready'
+  - area:ci
+  - size:S
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 899000
@@ -30,3 +31,9 @@ Third data point: #2351 (a 55-file runtime PR, six review rounds) — silent on 
 Fourth data point: the beta.219 release PR #2359 (189 files, the holistic second look the release process exists for) — silent on its first run, failed at Verify a review was posted at 4m17s; rerun issued. Every feature PR of the day (#2352, #2356, #2357, #2358) posted on every run, so the silent shape now correlates with diff size rather than with test-heaviness alone. The fix still rides a main-cut branch; #2353 (the pending claude-code-action bump) is the natural vehicle since it already edits both workflow files.
 
 Scheduled by the 2026-09-09 mining run (proposal R9): ride the NEXT main-cut PR. Nine silent completions across two windows since filing; detection works every time, only the fix is missing, and it keeps slipping because it cannot land develop-first.
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+The review prompt on main tells the reviewer that CI runs the tests and that it must not run them (.github/workflows/claude-code-review.yml, grep 'Do NOT run').
+<!-- SECTION:NOTES:END -->
