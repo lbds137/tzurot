@@ -31,7 +31,7 @@ Import V2/V3 character cards (PNG with embedded metadata). SillyTavern compatibi
 
 #### ✨ Shapes.inc Import
 
-Phases 1-4 shipped (PRs #593-#662): schema, data fetcher, import pipeline, `/shapes` commands. Remaining backlogged phases:
+**[Obsolete 2026-12-23: shapes.inc import and export are being removed, TASK-1870]** Phases 1-4 shipped (PRs #593-#662): schema, data fetcher, import pipeline, `/shapes` commands. Remaining backlogged phases:
 
 - [ ] Phase 5: Sidecar prompt injection (depends on "User System Prompts" feature)
 - [ ] Phase 6: Voice/image field import (voice tracked in Voice Engine Phase 5; image deferred)

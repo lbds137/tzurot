@@ -4,6 +4,7 @@ title: UX audit of every import and export entry point
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:10:03Z'
+updated_date: '2026-12-23T06:21:15Z'
 labels:
   - area:bot-client
   - size:M
@@ -21,3 +22,9 @@ What: inventory every import/export entry point (account export, shapes import/e
 Acceptance: a findings table per entry point plus a ranked fix list, filed as members of the standard-progress-surface task where they overlap.
 Related: TASK-7, TASK-133, TASK-273, TASK-282, doc-5; backlog/active-epic.md (long-running job progress feedback, design first).
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Scope change 2026-12-23: shapes.inc import and export are being removed (TASK-1870), so the shapes part of this card is dropped. The rest stands.
+<!-- SECTION:NOTES:END -->

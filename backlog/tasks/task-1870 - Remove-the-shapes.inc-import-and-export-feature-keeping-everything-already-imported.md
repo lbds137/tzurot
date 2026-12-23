@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-23T06:17:01Z'
+updated_date: '2026-12-23T06:21:34Z'
 labels:
   - area:ai-worker
   - size:L
@@ -36,3 +37,9 @@ Cards to settle when this ships: rule out TASK-259 and TASK-341 as obsolete; dro
 
 Acceptance: /shapes is gone from Discord; no route, job, client method or doc offers shapes.inc import or export; account export still works end to end in dev and still includes the mappings; a person mentioned by shapes.inc id in an imported memory still resolves to their persona; the memory counts above are unchanged.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Backlog sweep 2026-12-23 (Lila asked for every related task): TASK-259 and TASK-341 are ruled out now; the shapes part is dropped from TASK-268, 1719, 1720, 1644 and 939 (939 keeps the preset page and loses the shapes provenance line only for new pins; existing pins may still have come from an import). The dead ideas in doc-2, doc-14, doc-53, doc-92, doc-94 and doc-118 are marked. The removal PR also deletes doc-118 and docs/proposals/backlog/shapes-inc-auth-cookie-migration.md, updates docs/legal/TERMS_OF_SERVICE.md:51 (it promises a shapes.inc export command; goes live with the release, like the privacy line), and updates planning/active-epic.md:25, docs/README.md:64 and docs/proposals/backlog/ux-design-system-spec.md:35,116.
+<!-- SECTION:NOTES:END -->

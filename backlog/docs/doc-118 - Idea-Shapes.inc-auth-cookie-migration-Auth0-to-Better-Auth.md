@@ -5,6 +5,8 @@ type: other
 created_date: '2026-11-20T00:12:00Z'
 ---
 
+**[Obsolete 2026-12-23: shapes.inc import and export are being removed, TASK-1870]** 
+
 ## Why
 
 shapes.inc migrated its auth library from `@auth0/nextjs-auth0` to Better Auth, so the
