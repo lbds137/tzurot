@@ -3,10 +3,11 @@ id: TASK-1871
 title: >-
   Trim the always-loaded rules so driver sessions stop compacting every few
   calls
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot
 created_date: '2026-12-23T06:39:06Z'
-updated_date: '2026-12-23T06:48:04Z'
+updated_date: '2026-12-23T08:16:36Z'
 labels:
   - area:rules
   - size:M
