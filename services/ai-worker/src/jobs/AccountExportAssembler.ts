@@ -147,7 +147,8 @@ export const EXPORT_NOTES = [
   'Avatar images and voice-reference audio binaries are not included; avatars remain downloadable from the bot while the character exists.',
   'Stored export/import file contents are not re-embedded; only job metadata is listed.',
   'Usage is an aggregate summary per provider/model; raw per-request logs are not included.',
-  "Memory rows omit internal bookkeeping (summarization status, attempt counts, internal error text, summarizer model and prompt-version stamps, request/completion timestamps, content hashes, and retrieval counters with their timestamps); every memory's content and its summary are included.",
+  'Memory rows omit internal bookkeeping (summarization status, attempt counts, internal error text, summarizer model and prompt-version stamps, request/completion timestamps, content hashes, and retrieval counters with their timestamps); memories you have not forgotten are included, with their content and summary.',
+  'Forgotten memories and facts, and deleted messages and rerolled replies, are not included. A deleted message or rerolled reply is erased by a daily cleanup once 30 days have passed since its deletion. A forgotten memory or fact stays stored, marked deleted, until its persona or character, or the account, is deleted.',
 ];
 
 /**
@@ -431,7 +432,7 @@ export async function assembleAccountExport(
 
   const conversationHistory = await sweep(cursor =>
     prisma.conversationHistory.findMany({
-      where: { personaId: { in: personaIds } },
+      where: { personaId: { in: personaIds }, deletedAt: null },
       ...pageArgs(cursor),
     })
   );
@@ -440,7 +441,7 @@ export async function assembleAccountExport(
   // never returns them, so no omit is needed for the "no embeddings" note.
   const memories = await sweep(cursor =>
     prisma.memory.findMany({
-      where: { personaId: { in: personaIds } },
+      where: { personaId: { in: personaIds }, visibility: { not: 'deleted' } },
       omit: MEMORY_EXPORT_OMIT,
       ...pageArgs(cursor),
     })
@@ -448,7 +449,7 @@ export async function assembleAccountExport(
 
   const facts = await sweep(cursor =>
     prisma.memoryFact.findMany({
-      where: { personaId: { in: personaIds } },
+      where: { personaId: { in: personaIds }, visibility: { not: 'deleted' } },
       ...pageArgs(cursor),
     })
   );

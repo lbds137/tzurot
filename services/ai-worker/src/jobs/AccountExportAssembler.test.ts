@@ -268,6 +268,36 @@ describe('assembleAccountExport', () => {
     expect(call.omit).not.toHaveProperty('thinkingContent');
   });
 
+  it('excludes deleted rows from the history, memory and fact fetches, keeping superseded facts', async () => {
+    prisma.persona.findMany?.mockResolvedValue([{ id: 'persona-1' }]);
+
+    await assembleAccountExport(prisma as unknown as PrismaClient, 'user-1');
+
+    expect(prisma.conversationHistory.findMany?.mock.calls[0][0].where).toEqual({
+      personaId: { in: ['persona-1'] },
+      deletedAt: null,
+    });
+    expect(prisma.memory.findMany?.mock.calls[0][0].where).toEqual({
+      personaId: { in: ['persona-1'] },
+      visibility: { not: 'deleted' },
+    });
+    // No supersededAt filter: a superseded fact with normal visibility stays in.
+    expect(prisma.memoryFact.findMany?.mock.calls[0][0].where).toEqual({
+      personaId: { in: ['persona-1'] },
+      visibility: { not: 'deleted' },
+    });
+  });
+
+  it('states in the notes that forgotten and deleted rows are not exported', async () => {
+    const payload = await assembleAccountExport(prisma as unknown as PrismaClient, 'user-1');
+
+    const notes = payload.meta.notes.join(' ');
+    expect(notes).toContain(
+      'Forgotten memories and facts, and deleted messages and rerolled replies, are not included.'
+    );
+    expect(notes).toContain('memories you have not forgotten are included');
+  });
+
   it('falls back to unknown-<id8> for directory ids that no longer resolve', async () => {
     prisma.persona.findMany?.mockResolvedValue([{ id: 'persona-1' }]);
     prisma.memory.findMany?.mockResolvedValue([
