@@ -44,7 +44,7 @@
 #   mentions inside staged files, exactly the hits this hook exists to
 #   print (probe case (ab) pins this).
 # - Excluded surfaces, with the reason stated: .claude/hooks/ and .husky/
-#   (wiring, not prose); tracker/ and backlog/ (task and doc bodies
+#   (wiring, not prose); tracker/, backlog/ and planning/ (task and doc bodies
 #   legitimately NARRATE removed mechanisms — event records, not
 #   invariants; their drift guards are backlog lint + the digest);
 #   CHANGELOG* and .md under docs/incidents/ (event records too). The REST
@@ -144,6 +144,7 @@ BEGIN {
     if (path ~ /^\.husky\//) next
     if (path ~ /^tracker\//) next
     if (path ~ /^backlog\//) next
+    if (path ~ /^planning\//) next
     if (path ~ /(^|\/)CHANGELOG/) next
     if (path ~ /^docs\/incidents\/.*\.md$/) next
     trimmed = content

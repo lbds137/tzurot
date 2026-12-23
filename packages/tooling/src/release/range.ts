@@ -11,7 +11,7 @@
  *
  * Classification follows `.claude/rules/10-working-posture.md` § Ship in
  * bounded units: runtime is everything EXCEPT changes confined to the
- * tooling/test-support packages, `.claude/`, `docs/`, `backlog/`,
+ * tooling/test-support packages, `.claude/`, `docs/`, `planning/`, `backlog/`,
  * `tracker/`, `.github/`, and root markdown files. A PR counts as
  * `runtime` the moment ANY changed file falls outside those exclusions.
  */
@@ -46,6 +46,8 @@ const NON_RUNTIME_PREFIXES = [
   'packages/test-factories/',
   '.claude/',
   'docs/',
+  // A range can hold commits from before or after a move, so every place stays.
+  'planning/',
   'backlog/',
   'tracker/',
   '.github/',

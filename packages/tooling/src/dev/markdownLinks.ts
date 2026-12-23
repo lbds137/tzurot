@@ -30,7 +30,7 @@ function stripCode(markdown: string): string {
  *
  * A dot prefix is NOT required — CommonMark treats `[t](foo.md)` as relative
  * exactly like `[t](./foo.md)`, and the bare form is the dominant style for
- * sibling cross-references in `tracker/docs/`. Scoping to the dotted forms
+ * sibling cross-references in the card store docs. Scoping to the dotted forms
  * alone made this check blind to that whole class.
  *
  * A bare target additionally has to look like a FILE — a `.ext` suffix
@@ -114,7 +114,7 @@ export function extractRelativeLinks(markdown: string): string[] {
  * that actually renders these files, rather than a second CommonMark
  * implementation that merely ought to agree: `[t](doc - x.md)` comes back as
  * the literal text `[t](doc - x.md)`, while both `[t](<doc - x.md>)` and
- * `[t](doc%20-%20x.md)` come back as anchors. Every filename under `tracker/`
+ * `[t](doc%20-%20x.md)` come back as anchors. Every filename in the card store
  * carries spaces, so the unwrapped form is the one an author reaches for first
  * and the one that silently produces no link.
  *

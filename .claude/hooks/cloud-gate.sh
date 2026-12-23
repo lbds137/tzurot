@@ -4,11 +4,13 @@
 # branch holding one usage.json; publisher: bin/usage-publish in lbds137/deck-platform, every 10 min) and this
 # script judges that reading by age:
 #   under 30 min old   judged, by class (below);
-#   30 min to 2 h      test-only: warn "meter stale since HH:MM", fail only if the week is over the
+#   30 min to 2 h      test-only: warn "meter stale since HH:MM", fail only if the week is at or over the
 #                      test-only stop (the verdict never judges this class);
 #                      implementation: refuse — the reserve moves under the meter (TASK-514);
 #   over 2 h, missing  refuse (fail closed); so does a reading dated more than 5 min in the future.
 # Age is measured from the reading's as_of (when the meter was read), not the commit time.
+# A usage fetch that times out is judged on the last reading fetched, under the same age limits; any other fetch
+# failure refuses (both cases: cloud-gate.probe.sh).
 # --class implementation (the default) judges the published verdict on a fresh reading, re-deriving the
 # week gate from the reading's own wind_down_pct; --class test-only judges week_pct against
 # the week hard stop (CLOUD_GATE_WEEK_STOP, else 98). cloud-guard.sh beside this script runs the gate per session.
@@ -18,7 +20,7 @@
 # digest; on the VM, cloud-guard.sh enforces this gate's verdict by denying every tool call of a refused session,
 # and passes --class from the launch prompt's `Launch class:` line.
 # VENDORED: the body below the header matches deck-platform's bin/cloud-gate; change it there first.
-# body-sha256: e8c39f09cdb4cf01 (first 16 hex of sha256 over every line after this one; the probe checks it)
+# body-sha256: 6e40c860afcad804 (first 16 hex of sha256 over every line after this one; the probe checks it)
 set -u
 
 usage() {
@@ -31,9 +33,9 @@ usage: cloud-gate [--file PATH] [--class implementation|test-only] [--quiet] [--
                as claude-usage --ok — the verdict and week_pct against the reading's wind_down_pct — on a
                reading up to 30 min old; an older one refuses, because the reserve moves under the meter
                (TASK-514). test-only: judges week_pct against the week hard stop (see CLOUD_GATE_WEEK_STOP
-               below) — fresh, the verdict is ignored (it is the implementation class's own judgment); in the
-               30 min-2 h warn tier a published stop verdict refuses too, and week over the stop refuses at
-               either age. The age tiers and the malformed-reading checks still apply to both.
+               below) — fresh, the verdict is ignored (it is the implementation class's own judgment);
+               week at or over the stop refuses at either age. The age tiers and the malformed-reading
+               checks still apply to both.
   --quiet      no stdout on pass.
   --session-start  the repo SessionStart hook: does nothing unless CLAUDE_CODE_REMOTE=true, or when the hook input
                on stdin names a continuing session (source compact or resume); otherwise it runs the gate and
@@ -129,11 +131,20 @@ else
 	ref=refs/cloud-gate/usage-meter
 	err=$(GIT_TERMINAL_PROMPT=0 timeout -k 5 "$fetch_s" git fetch -q --no-write-fetch-head origin "+refs/heads/usage-meter:$ref" 2>&1)
 	frc=$?
+	kept=
 	if [ $frc -ne 0 ]; then
 		# 124: TERM on time; 137: KILL after the grace, for a fetch that ignored TERM.
 		case $frc in 124 | 137) err="timed out after $fetch_s s" ;; esac
-		echo "cloud-gate: stop: no usage reading (git fetch origin usage-meter failed: $(printf '%s' "$err" | sed -E 's#//[^@/]*@#//***@#g' | head -c 200))"
-		exit 1
+		# A slow machine is not a missing reading: after a time-out the last one fetched is judged instead. Its
+		# as_of still says how old it is, so the age limits below decide whether it may be used.
+		case $frc in
+		124 | 137) git rev-parse -q --verify "$ref^{commit}" >/dev/null 2>&1 && kept=1 ;;
+		esac
+		if [ -z "$kept" ]; then
+			echo "cloud-gate: stop: no usage reading (git fetch origin usage-meter failed: $(printf '%s' "$err" | sed -E 's#//[^@/]*@#//***@#g' | head -c 200))"
+			exit 1
+		fi
+		echo "cloud-gate: note: the usage fetch $err; judging the last reading fetched" >&2
 	fi
 	reading=$(git show "$ref:usage.json" 2>/dev/null) || { echo "cloud-gate: stop: usage-meter has no usage.json"; exit 1; }
 fi
@@ -187,7 +198,7 @@ if cls == "test-only":
     over = week >= eff
     if age > warn:
         if over:
-            out(1, f"stop: meter stale since {since} ({age // 60} min) and week={week}% is over the test-only stop {eff}% ({fig})")
+            out(1, f"stop: meter stale since {since} ({age // 60} min) and week={week}% is at or over the test-only stop {eff}% ({fig})")
         print(f"cloud-gate: warning: meter stale since {since} ({age // 60} min); week under the test-only stop ({fig})", file=sys.stderr)
         out(0, f"go (stale) {fig}")
     if over:
@@ -204,6 +215,6 @@ if age > warn:
 if verdict == "stop":
     out(1, f"stop: the published verdict was stop ({fig}; reading {age // 60} min old)")
 if wind is not None and week >= wind:
-    out(1, f"stop: week={week}% over the published gate {wind}% (reading {age // 60} min old)")
+    out(1, f"stop: week={week}% at or over the published gate {wind}% (reading {age // 60} min old)")
 out(0, f"go {fig} (reading {age // 60} min old)")
 PY

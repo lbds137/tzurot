@@ -5,25 +5,25 @@
  *  - `now.md` section caps: Current Focus ≤ 3, Quick Wins ≤ 5, Untriaged ≤ 10
  *    (caps are parsed from the `(max N)` in each section heading).
  *  - `cold/queue.md` doc references (`doc-N`) all resolve to a real file in
- *    `tracker/docs/` (theme content lives there since the themes/ideas→docs
+ *    the card store docs (theme content lives there since the themes/ideas→docs
  *    migration; queue.md carries only the ordering).
  *  - `cold/queue.md` `### Half-finished` table (when `queue.md` exists): the
  *    section and markdown table are present, every row has four columns and a
  *    non-empty Epic cell, and every row names a bin from `gated` / `owner` /
  *    `pivoted` (or `pivoted → <disposition>`) (`backlogHalfFinished.ts`).
- *  - Relative markdown links (`[text](../foo.md)`) inside `tracker/docs/`,
- *    `tracker/tasks/`, and `backlog/` (recursively) resolve on disk. The
- *    migration that moved theme content into `tracker/docs/` depth-rewrote
+ *  - Relative markdown links (`[text](../foo.md)`) inside the card store docs,
+ *    the live tasks, and `planning/` (recursively) resolve on disk. The
+ *    migration that moved theme content into the card store docs depth-rewrote
  *    every outbound relative link once; nothing gated future rot until this
- *    check. `tracker/archive/` is deliberately NOT scanned — archived content
+ *    check. The archive is deliberately NOT scanned — archived content
  *    is frozen, so gating on it would block a PR over a document nobody is
  *    going to fix.
- *  - `tracker/tasks/` integrity: every task file parses with an id, title, and
+ *  - Task integrity: every task file parses with an id, title, and
  *    created_date. A task that fails these silently vanishes from the digest,
  *    search, and the aging surface — the same content-destroying failure the
  *    old markdown table had (a merged row hid a real item for a month), so it
  *    gates rather than warns.
- *  - `tracker/tasks/` triage: every OPEN task carries the labels
+ *  - Task triage: every OPEN task carries the labels
  *    `06-backlog.md` requires at filing — at least one `area:*`, exactly one
  *    `size:S|M|L`, and a high/medium/low priority. A task that is not Deferred
  *    additionally carries exactly one `state:*`. Those fields are what every
@@ -33,13 +33,13 @@
  *    the pool. Deferred tasks are open, so they keep area, size and priority,
  *    and are checked for a checkable trigger instead of the state axis (see
  *    `backlogDeferredChecks.ts`).
- *  - `tracker/tasks/` and `tracker/archive/tasks/` are disjoint by id, and the
+ *  - The live and archived task directories are disjoint by id, and the
  *    archive itself holds one file per id. An archived task whose live copy
  *    survived still answers every open-pool query while the operator believes
  *    it superseded, and both halves parse cleanly, so nothing else surfaces it.
  *
  * Separately, and NOT gating: a warning naming any uncommitted file under
- * `tracker/`. Everything above parses the tracker tree off disk, so a task git
+ * the card store. Everything above parses the store off disk, so a task git
  * has never seen passes every check — green while invisible to the digest and
  * to every query. That one is advisory because a half-written task file is a
  * legitimate working state.
@@ -57,6 +57,13 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import chalk from 'chalk';
+import {
+  CARD_ARCHIVE_TASKS_DIR,
+  CARD_DOCS_DIR,
+  CARD_TASKS_DIR,
+  PLANNING_DIR,
+  storeRelativePath,
+} from './boardPaths.js';
 import { checkDeferredTasks, STATE_LABEL_PREFIX } from './backlogDeferredChecks.js';
 import { checkBacklogConfig } from './backlogConfigGate.js';
 import { checkHalfFinished } from './backlogHalfFinished.js';
@@ -70,7 +77,6 @@ import {
   loadTrackerTasks,
   openTasks,
   parseTaskFile,
-  TRACKER_TASKS_DIR,
   type TrackerLoadResult,
   type TrackerTask,
 } from './trackerTasks.js';
@@ -105,20 +111,20 @@ interface LintOptions {
 }
 
 /**
- * The `doc-N` ids that currently exist as files in `tracker/docs/`.
+ * The `doc-N` ids that currently exist as files in the card store docs.
  *
  * Filenames are `doc-N - Title.md`; matching on the space-delimited id prefix
  * is what stops `doc-1` from matching `doc-14 - …`.
  */
 function existingDocIds(rootDir: string): Set<string> {
-  const docsDir = join(rootDir, 'tracker/docs');
+  const docsDir = join(rootDir, CARD_DOCS_DIR);
   const files = existsSync(docsDir) ? readdirSync(docsDir) : [];
   return new Set(files.map(f => String(f).split(' ')[0]));
 }
 
-/** queue.md doc references that don't resolve to a file in tracker/docs/. */
+/** queue.md doc references that don't resolve to a file in the card store docs. */
 function checkQueueDocRefs(rootDir: string): string[] {
-  const queuePath = join(rootDir, 'backlog/cold/queue.md');
+  const queuePath = join(rootDir, PLANNING_DIR, 'cold/queue.md');
   if (!existsSync(queuePath)) {
     return [];
   }
@@ -134,7 +140,7 @@ function checkQueueDocRefs(rootDir: string): string[] {
   const queueRel = relative(rootDir, queuePath);
   return extractQueueDocRefs(readFileSync(queuePath, 'utf-8'))
     .filter(ref => !existingIds.has(ref))
-    .map(ref => `${queueRel}: dangling doc reference → ${ref} (no tracker/docs/ file)`);
+    .map(ref => `${queueRel}: dangling doc reference → ${ref} (no ${CARD_DOCS_DIR}/ file)`);
 }
 
 /**
@@ -165,7 +171,7 @@ function checkDocIdRefs(rootDir: string): string[] {
       if (rel.endsWith('cold/queue.md')) continue;
       for (const ref of extractQueueDocRefs(readFileSync(abs, 'utf-8'))) {
         if (!existingIds.has(ref)) {
-          problems.push(`${rel}: dangling doc reference → ${ref} (no tracker/docs/ file)`);
+          problems.push(`${rel}: dangling doc reference → ${ref} (no ${CARD_DOCS_DIR}/ file)`);
         }
       }
     }
@@ -175,10 +181,10 @@ function checkDocIdRefs(rootDir: string): string[] {
 
 /**
  * The directories whose markdown bodies carry outbound relative links.
- * `backlog` is scanned recursively (`backlog/cold/` holds the queue and epic
- * log); the tracker directories are flat but go through the same walk.
+ * `planning/` is scanned recursively (`planning/cold/` holds the queue and epic
+ * log); the card store directories are flat but go through the same walk.
  */
-const RELATIVE_LINK_SCAN_DIRS = ['tracker/docs', TRACKER_TASKS_DIR, 'backlog'];
+const RELATIVE_LINK_SCAN_DIRS = [CARD_DOCS_DIR, CARD_TASKS_DIR, PLANNING_DIR];
 
 /** Every `.md` file under `dir`, recursively, paired with its repo-relative path. */
 function collectMarkdownFiles(dir: string, relDir: string): { abs: string; rel: string }[] {
@@ -198,8 +204,8 @@ function collectMarkdownFiles(dir: string, relDir: string): { abs: string; rel: 
 /**
  * Relative markdown links in the scanned directories that don't resolve to a
  * file on disk. Each target resolves against the directory of the file that
- * contains it, not the scan root — `backlog/cold/queue.md` and
- * `backlog/now.md` sit at different depths and their `../` means different
+ * contains it, not the scan root — `planning/cold/queue.md` and
+ * `planning/now.md` sit at different depths and their `../` means different
  * things.
  *
  * Reports a second class alongside the dangling ones: a destination whose
@@ -393,8 +399,6 @@ export function checkDuplicateTaskIds(tasks: TrackerTask[]): string[] {
     );
 }
 
-const ARCHIVE_TASKS_DIR = 'tracker/archive/tasks';
-
 /**
  * Markdown filenames in one task directory, or `[]` when it does not exist.
  *
@@ -418,12 +422,12 @@ function readTaskFileNames(rootDir: string, dir: string): string[] {
 
 /** @internal Exported for testing */
 export function readArchivedTaskFiles(rootDir: string): string[] {
-  return readTaskFileNames(rootDir, ARCHIVE_TASKS_DIR);
+  return readTaskFileNames(rootDir, CARD_ARCHIVE_TASKS_DIR);
 }
 
 /** @internal Exported for testing */
 export function readLiveTaskFiles(rootDir: string): string[] {
-  return readTaskFileNames(rootDir, TRACKER_TASKS_DIR);
+  return readTaskFileNames(rootDir, CARD_TASKS_DIR);
 }
 
 /**
@@ -437,7 +441,7 @@ function loadArchivedTasks(rootDir: string): TrackerLoadResult {
   const tasks: TrackerTask[] = [];
   const problems: string[] = [];
   for (const name of readArchivedTaskFiles(rootDir)) {
-    const file = `${ARCHIVE_TASKS_DIR}/${name}`;
+    const file = `${CARD_ARCHIVE_TASKS_DIR}/${name}`;
     const result = parseTaskFile(readFileSync(join(rootDir, file), 'utf-8'), file);
     if (result.ok) {
       tasks.push(result.task);
@@ -449,8 +453,8 @@ function loadArchivedTasks(rootDir: string): TrackerLoadResult {
 }
 
 /**
- * Any task id answered by more than one file: across `tracker/tasks/` and
- * `tracker/archive/tasks/`, or twice within the archive itself.
+ * Any task id answered by more than one file: across the live task directory and
+ * the archived one, or twice within the archive itself.
  *
  * The archive is how an item exits the pool, so the two directories must be
  * disjoint and the archive must hold one file per id — and each copy parses
@@ -486,7 +490,7 @@ export function checkArchiveIdConflicts(liveFiles: string[], archivedFiles: stri
     .filter(([, names]) => names.length > 1)
     .map(
       ([id, names]) =>
-        `${id} appears ${names.length} times inside ${ARCHIVE_TASKS_DIR}/: ${names.join(', ')} — ` +
+        `${id} appears ${names.length} times inside ${CARD_ARCHIVE_TASKS_DIR}/: ${names.join(', ')} — ` +
         'the archive is meant to hold one file per id. Delete or renumber the duplicates.'
     );
 
@@ -496,11 +500,11 @@ export function checkArchiveIdConflicts(liveFiles: string[], archivedFiles: stri
       .filter((hit): hit is { name: string; archived: string[] } => hit.archived !== undefined)
       .map(
         hit =>
-          `${fileIdToken(hit.name)} is BOTH live and archived: ${TRACKER_TASKS_DIR}/${hit.name} ` +
+          `${fileIdToken(hit.name)} is BOTH live and archived: ${CARD_TASKS_DIR}/${hit.name} ` +
           // Prefixed PER FILE, not once before the join: every path in this
           // message has to be copy-pasteable, and an id with two archived
           // copies would otherwise print the second as a bare filename.
-          `and ${hit.archived.map(name => `${ARCHIVE_TASKS_DIR}/${name}`).join(', ')} — ` +
+          `and ${hit.archived.map(name => `${CARD_ARCHIVE_TASKS_DIR}/${name}`).join(', ')} — ` +
           'the live copy answers every ' +
           'open-pool query, and every id lookup is ambiguous. If the live copy is a leftover ' +
           'from an archive move, delete it; if it is genuinely new work that was handed a ' +
@@ -551,7 +555,8 @@ export function checkOriginIdCollisions(
   if (!origin.resolvable) {
     return [];
   }
-  const originPaths = new Set(origin.files);
+  // The store can sit in a different place on the ref than in this tree.
+  const originPaths = new Set(origin.files.map(storeRelativePath));
   // Accumulate ALL origin paths per id, not last-write-wins: if origin/develop
   // already carries a pre-existing duplicate id (which checkDuplicateTaskIds
   // cannot see — it scans only the local tree), the message should name every
@@ -565,7 +570,7 @@ export function checkOriginIdCollisions(
   }
 
   return tasks
-    .filter(task => !originPaths.has(task.file))
+    .filter(task => !originPaths.has(storeRelativePath(task.file)))
     .flatMap(task => {
       // onOrigin is drawn from origin.files; the filter above dropped every
       // task whose file is on origin, so a lookup hit here names a

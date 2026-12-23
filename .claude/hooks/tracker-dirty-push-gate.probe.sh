@@ -1,8 +1,8 @@
 #!/bin/bash
 # Fixture check for tracker-dirty-push-gate.sh — run after ANY edit to the hook.
 #
-# The hook decides ONE thing: block the push when tracker/ has uncommitted or
-# untracked files (unless bypassed). Every case runs it inside a THROWAWAY git
+# The hook decides ONE thing: block the push when the card store (tracker/ or
+# backlog/) has uncommitted or untracked files (unless bypassed). Every case runs it inside a THROWAWAY git
 # repo built here — the probe never reads or mutates the real repository, so a
 # dirty real-world tracker/ cannot flip a probe result and vice versa.
 #
@@ -51,8 +51,8 @@ assert_pass() { # $1 = label
 }
 
 assert_blocks() { # $1 = label, $2 = substring the message must carry
-    if [ "$RC" != 1 ] || [[ "$OUT" != *"Uncommitted tracker/"* ]] || [[ "$OUT" != *"$2"* ]]; then
-        echo "FAIL [exit=$RC want=1 | banner=$([[ "$OUT" == *"Uncommitted tracker/"* ]] && echo yes || echo no) | substr($2)=$([[ "$OUT" == *"$2"* ]] && echo yes || echo no)]: $1"
+    if [ "$RC" != 1 ] || [[ "$OUT" != *"Uncommitted card-store"* ]] || [[ "$OUT" != *"$2"* ]]; then
+        echo "FAIL [exit=$RC want=1 | banner=$([[ "$OUT" == *"Uncommitted card-store"* ]] && echo yes || echo no) | substr($2)=$([[ "$OUT" == *"$2"* ]] && echo yes || echo no)]: $1"
         [ -n "$OUT" ] && printf '     got: %s\n' "$OUT"
         fail=1
     else
@@ -110,5 +110,26 @@ mkdir -p "$NOREPO"
 OUT=$(cd "$NOREPO" && GIT_CEILING_DIRECTORIES="$TMPDIR_PROBE" "$HOOK" 2>&1)
 RC=$?
 assert_pass "outside any git repo passes (fail open)"
+
+# ---- Case 9: store at backlog/ with a dirty card → block --------------------
+REPO="$TMPDIR_PROBE/backlogstore"
+mkdir -p "$REPO/backlog/tasks"
+git -C "$REPO" init -q
+git -C "$REPO" config user.email probe@example.invalid
+git -C "$REPO" config user.name probe
+echo "committed task" >"$REPO/backlog/tasks/task-1 - Committed.md"
+git -C "$REPO" add -A
+git -C "$REPO" commit -qm init
+echo "new" >"$REPO/backlog/tasks/task-5 - Renamed Store.md"
+run_hook "$REPO"
+assert_blocks "dirty card in a backlog/ store blocks" "task-5 - Renamed Store.md"
+
+# ---- Case 10: dirty tree with neither store folder → pass -------------------
+REPO="$TMPDIR_PROBE/neither"
+mkdir -p "$REPO"
+git -C "$REPO" init -q
+echo "wip" >"$REPO/unrelated.ts"
+run_hook "$REPO"
+assert_pass "dirty repo with neither store folder passes"
 
 exit $fail

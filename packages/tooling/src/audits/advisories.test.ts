@@ -1345,7 +1345,7 @@ describe('collectOpenAdvisories', () => {
       if (refSpec === 'origin/develop:package.json' || refSpec === 'origin/main:package.json') {
         return JSON.stringify({ version: '3.0.0-beta.260' });
       }
-      if (refSpec === 'origin/develop:backlog/now.md') {
+      if (refSpec === 'origin/develop:planning/now.md') {
         return '## Now\n\n### 🚢 Next Release — beta.261 (theme: stream watchdog)\n';
       }
       throw new Error(`unexpected refSpec: ${refSpec}`);
@@ -1360,6 +1360,55 @@ describe('collectOpenAdvisories', () => {
     expect(Object.hasOwn(globAdv, 'pendingRelease')).toBe(false);
     expect(crossAdv.scope).toBe('fixed-on-develop-pending-release');
     expect(crossAdv.pendingRelease).toBe('beta.261');
+  });
+
+  const releaseFromNowMd = (nowMd: Record<string, string>): string | undefined => {
+    const ndjson = rawAlertLine({
+      package: 'cross-spawn',
+      severity: 'critical',
+      vulnerableRange: '< 7.0.5',
+      firstPatched: '7.0.5',
+      ghsaId: 'GHSA-cross',
+    });
+
+    vi.mocked(execFileSync).mockImplementation(((cmd: string, args: string[]) => {
+      if (cmd === 'gh') return ndjson;
+      const refSpec = args[3];
+      if (refSpec === 'origin/main:pnpm-lock.yaml') {
+        return 'packages:\n  cross-spawn@7.0.3:\n    resolution: {}\n';
+      }
+      if (refSpec === 'origin/develop:pnpm-lock.yaml') {
+        return 'packages:\n  cross-spawn@7.0.6:\n    resolution: {}\n';
+      }
+      if (refSpec in nowMd) return nowMd[refSpec];
+      throw new Error('ref missing');
+    }) as unknown as typeof execFileSync);
+
+    const surface = collectOpenAdvisories('/repo');
+    if (!surface.available) throw new Error('expected available');
+    return surface.advisories[0].pendingRelease;
+  };
+  const nextRelease = (version: string): string => `### 🚢 Next Release — ${version} (theme: x)\n`;
+
+  it('reads now.md from planning/ on the ref', () => {
+    expect(releaseFromNowMd({ 'origin/develop:planning/now.md': nextRelease('beta.270') })).toBe(
+      'beta.270'
+    );
+  });
+
+  it('falls back to backlog/now.md for a ref that has no planning/ file', () => {
+    expect(releaseFromNowMd({ 'origin/develop:backlog/now.md': nextRelease('beta.269') })).toBe(
+      'beta.269'
+    );
+  });
+
+  it('does not fall back when planning/now.md reads as empty', () => {
+    expect(
+      releaseFromNowMd({
+        'origin/develop:planning/now.md': '',
+        'origin/develop:backlog/now.md': nextRelease('beta.269'),
+      })
+    ).toBeUndefined();
   });
 
   it('derives pendingRelease from origin/develop:package.json when bumped ahead of origin/main:package.json', () => {

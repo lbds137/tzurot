@@ -1,7 +1,7 @@
 /**
  * Tracker task store access
  *
- * The backlog's small-item pool lives in `tracker/tasks/*.md` — one Backlog.md
+ * The backlog's small-item pool lives in the card store's tasks directory — one Backlog.md
  * (`pnpm tracker`) task file per item: YAML frontmatter + markdown body. This
  * module is the single parser for every tool that reads the store (the digest,
  * the backlog lint, the deferred-refs tripwire), so the shape assumptions live
@@ -19,15 +19,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
-
-/**
- * Store location relative to the repo root. Matches `backlog.config.yml`.
- *
- * Exported because `backlogLint` also addresses this directory (to compare it
- * against the archive); a second local copy of the literal would be a second
- * source of truth kept in step by hand.
- */
-export const TRACKER_TASKS_DIR = 'tracker/tasks';
+import { CARD_TASKS_DIR } from './boardPaths.js';
 
 /** @internal Exported for testing */
 export interface TrackerTask {
@@ -162,9 +154,9 @@ export interface TrackerLoadResult {
  * are reported per-file so one broken task never hides the rest.
  */
 export function loadTrackerTasks(rootDir: string): TrackerLoadResult {
-  const dir = join(rootDir, TRACKER_TASKS_DIR);
+  const dir = join(rootDir, CARD_TASKS_DIR);
   if (!existsSync(dir)) {
-    return { tasks: [], problems: [`${TRACKER_TASKS_DIR}/ not found`] };
+    return { tasks: [], problems: [`${CARD_TASKS_DIR}/ not found`] };
   }
 
   const tasks: TrackerTask[] = [];
@@ -172,7 +164,7 @@ export function loadTrackerTasks(rootDir: string): TrackerLoadResult {
   for (const name of readdirSync(dir)
     .filter(f => f.endsWith('.md'))
     .sort()) {
-    const file = `${TRACKER_TASKS_DIR}/${name}`;
+    const file = `${CARD_TASKS_DIR}/${name}`;
     const result = parseTaskFile(readFileSync(join(dir, name), 'utf-8'), file);
     if (result.ok) {
       tasks.push(result.task);

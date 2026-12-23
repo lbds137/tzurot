@@ -2,8 +2,8 @@
 
 ## Structure
 
-- **One store: `tracker/`** — a backlog.md-format store run by the pinned CLI (`pnpm tracker`), queried on demand, never loaded wholesale. The store stays at `tracker/`, not `backlog/` (TASK-1467 owns the physical alignment, owner-gated).
-- **Planning surfaces.** HOT — `backlog/now.md` (🚨 production issues, fixed before features · 🚢 next release · focus · quick wins · untriaged) and `backlog/active-epic.md`, read at session start; COLD — `backlog/cold/`, grep-on-demand; theme/idea content lives in `tracker/docs/` (`doc-N`), `backlog/cold/queue.md` is its ordered index, and `pnpm tracker doc search|view|create` queries it; `CURRENT.md` is owned by `/tzurot-docs`.
+- **One store: `tracker/`** — a backlog.md-format store run by the pinned CLI (`pnpm tracker`), queried on demand, never loaded wholesale.
+- **Planning surfaces** (in `planning/`). HOT — `planning/now.md` (🚨 production issues, fixed before features · 🚢 next release · focus · quick wins · untriaged) and `planning/active-epic.md`, read at session start; COLD — `planning/cold/`, grep-on-demand; theme/idea content lives in `tracker/docs/` (`doc-N`), `planning/cold/queue.md` is its ordered index, and `pnpm tracker doc search|view|create` queries it; `CURRENT.md` is owned by `/tzurot-docs`.
 - This section is the canonical backlog topology.
 
 ## The tracker store (small items)
@@ -27,7 +27,7 @@ multi-paragraph description** (`pnpm ops backlog` cannot see a mangled body).
 - **State** (set at filing; exactly one on startable tasks — a Deferred task carries no `state:*` label except `state:owner`, enforced by `backlogDeferredChecks.ts` / `backlogLint.ts`) — the _reachability_ axis: `state:ready` (startable today) · `state:observable` (legacy since the Deferred status — new watches file as Deferred with a checkable trigger) · `state:dependent` (a named internal blocker) · `state:owner` (the owner's decision queue). None of size, priority, state substitutes for another. The drain query: `pnpm tracker task list -s "To Do" -l state:ready -l size:S --priority high --plain`. `state:owner` tasks also carry `Owner question: <one sentence>` and `Recommendation: <pick> — <reason>` lines (gated by `pnpm ops backlog`, rendered by the digest's Owner queue).
   - There is deliberately no state for "the only trigger is next time someone touches this" — that is the admission bar's **do it now** case; such an item belongs in the diff that surfaced it, not in the pool.
 - **Prefer CLI edits over hand edits for frontmatter** (`pnpm ops backlog` fails on unparsable files and missing axes).
-- **Finishing**: `-s Done` at ship; a deliberate no is `-s "Ruled Out"` with the rationale in the task body (§ Staleness) — **the digest's itemized surfaces (By area, Oldest 20, Newest 10) show startable work only** (Done, Ruled Out, and Deferred excluded); Deferred tasks still appear in the Owner queue (when labeled `state:owner`), in `## Fired triggers` (past-due `after:` triggers), and via `pnpm tracker task list -s Deferred --plain`, while `task list` does NOT self-exclude Done, so every selection query needs an explicit `-s "To Do"`. Archive (`pnpm tracker task archive <id>`) during periodic sweeps, naming the reason.
+- **Finishing**: `-s Done` at ship; a deliberate no is `-s "Ruled Out"` with the rationale in the task body (§ Staleness) — **the digest's itemized surfaces (By area, Oldest 20, Newest 10) show startable work only** (Done, Ruled Out, and Deferred excluded); Deferred tasks still appear in the Owner queue (when labeled `state:owner`), in `## Fired triggers` (past-due `after:` triggers), and via `pnpm tracker task list -s Deferred --plain`. `task list` does NOT self-exclude Done, so every selection query needs an explicit `-s "To Do"`. Archive (`pnpm tracker task archive <id>`) during periodic sweeps, naming the reason.
 
 ### The admission bar
 
@@ -42,7 +42,7 @@ multi-paragraph description** (`pnpm ops backlog` cannot see a mangled body).
 
 ### The process-residue default
 
-**Low-priority residue from process work is dispositioned in the PR body, not filed.** Process work is a PR whose substance lies under `.claude/`, `.husky/`, `packages/tooling/`, or `.github/`, with bookkeeping under `tracker/`, `backlog/`, `docs/`, or the root markdown files free to ride along; a diff that touches any runtime file (runtime as `10-working-posture.md` § Ship in bounded units defines it, plus `packages/test-utils/` and `packages/test-factories/`) is not process work, and its residue files. Residue is the tail such PRs leave — a fail-open branch, an unprobed guard arm, a "tune it if it proves noisy" watch, the nits at a review-round cap — whose only trigger is the next touch of the same file, so a task for it is pool weight no query surfaces (a **carried** item's trigger is instead the next process-work PR, below). File it only when it earns `medium` or above on the priority axis: `medium` for a cost measured rather than hypothesized, `high` for a prod-correctness or data-rights dimension.
+**Low-priority residue from process work is dispositioned in the PR body, not filed.** Process work is a PR whose substance lies under `.claude/`, `.husky/`, `packages/tooling/`, or `.github/`, with bookkeeping under `tracker/`, `backlog/`, `planning/`, `docs/`, or the root markdown files free to ride along; a diff that touches any runtime file (runtime as `10-working-posture.md` § Ship in bounded units defines it, plus `packages/test-utils/` and `packages/test-factories/`) is not process work, and its residue files. Residue is the tail such PRs leave — a fail-open branch, an unprobed guard arm, a "tune it if it proves noisy" watch, the nits at a review-round cap — whose only trigger is the next touch of the same file, so a task for it is pool weight no query surfaces (a **carried** item's trigger is instead the next process-work PR, below). File it only when it earns `medium` or above on the priority axis: `medium` for a cost measured rather than hypothesized, `high` for a prod-correctness or data-rights dimension.
 
 In the PR body: a `## Residue` section, one line per item — what it is, its file in backticks, and exactly one disposition: **fixed** here, **declined** with the technical reason (the ruled-out bar below applies unchanged — merit, not effort; "pre-existing" is never the reason), **filed** as `TASK-N` with the sentence that earns it `medium` or above, or **carried**. A carried item:
 
@@ -76,15 +76,15 @@ The ruled-out exit is deliberately narrow — merit-vs-cost and the owner-call b
 ### Starting a Session
 
 1. `CURRENT.md` is injected by the session-start hook; don't re-Read it.
-2. Read `backlog/now.md` — 🚨 Production Issues fix first; then continue 🎯 Current Focus
+2. Read `planning/now.md` — 🚨 Production Issues fix first; then continue 🎯 Current Focus
 3. Run `pnpm ops backlog:digest` for the tracker briefing (areas · oldest · newest)
 4. When two entries share a symptom, check whether they're one seam.
-5. If Current Focus is empty, pull from ⚡ Quick Wins (in `now.md`), `backlog/active-epic.md`, or the digest's oldest surface
-6. **Repo-state sweep** — the owner should never discover these mid-session: `gh pr list --author app/dependabot` (waiting dependabot PRs); `git fetch -p && git branch -r --no-merged origin/develop` (dangling remote branches — grep `tracker/` and `backlog/` for the branch name for a recorded parked disposition before flagging one); any red or silently-empty workflow run on open PRs (`pnpm ops gh:runs-for-sha --sha <head> --branch <branch>` per PR; `docs/reference/tooling/pr-monitoring.md` § Outcomes); and any overdue periodic pass the session-start hook prints (`pnpm ops cadence:status` for the full ledger). Surface findings in the session-start summary.
+5. If Current Focus is empty, pull from ⚡ Quick Wins (in `now.md`), `planning/active-epic.md`, or the digest's oldest surface
+6. **Repo-state sweep** — the owner should never discover these mid-session: `gh pr list --author app/dependabot` (waiting dependabot PRs); `git fetch -p && git branch -r --no-merged origin/develop` (dangling remote branches — grep `tracker/` and `planning/` for the branch name for a recorded parked disposition before flagging one); any red or silently-empty workflow run on open PRs (`pnpm ops gh:runs-for-sha --sha <head> --branch <branch>` per PR; `docs/reference/tooling/pr-monitoring.md` § Outcomes); and any overdue periodic pass the session-start hook prints (`pnpm ops cadence:status` for the full ledger). Surface findings in the session-start summary.
 
 ## Out-of-Scope Items Must Be Tracked
 
-Harness `core.md` § Fix what you touch, file what you find / § Everything not done gets a disposition when you decide governs. Tzurot destination: a tracker task or `backlog/**/*.md`; the one exception is process residue in the PR body's `## Residue` (and, for a carry, its surface — § The process-residue default). **The promise ledger — file at the moment of utterance**: the reply that files it names the id ("filed as TASK-N"); Seyag's `promise-ledger-check` (Stop hook) blocks a turn-end that promises deferred work with no same-turn backlog write.
+Harness `core.md` § Fix what you touch, file what you find / § Everything not done gets a disposition when you decide governs. Tzurot destination: a tracker task or `planning/**/*.md`; the one exception is process residue in the PR body's `## Residue` (and, for a carry, its surface — § The process-residue default). **The promise ledger — file at the moment of utterance**: the reply that files it names the id ("filed as TASK-N"); Seyag's `promise-ledger-check` (Stop hook) blocks a turn-end that promises deferred work with no same-turn backlog write.
 
 ### Plan-level requirement
 
@@ -105,4 +105,4 @@ After the admission bar:
 7. A multi-phase initiative → tracker theme doc (`'Theme: …'`) + a `cold/queue.md` bullet
 8. Mid-session untriaged → `now.md` 📥 (≤10), route later
 
-Granularity ladder: one-sentence → task · paragraph → idea doc · epic → theme doc + queue bullet. Tags on backlog markdown: 🏗️ `[LIFT]` · ✨ `[FEAT]` · 🐛 `[FIX]` · 🧹 `[CHORE]` (tracker tasks use `area:*` labels instead).
+Granularity ladder: one-sentence → task · paragraph → idea doc · epic → theme doc + queue bullet. Tags on planning files: 🏗️ `[LIFT]` · ✨ `[FEAT]` · 🐛 `[FIX]` · 🧹 `[CHORE]` (tracker tasks use `area:*` labels instead).

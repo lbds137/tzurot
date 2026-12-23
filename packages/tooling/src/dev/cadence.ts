@@ -14,9 +14,10 @@
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { PLANNING_DIR } from './boardPaths.js';
 
-/** Repo-relative ledger path. Under `backlog/` so a stamp commits straight to develop. */
-export const LEDGER_PATH = 'backlog/cadence-ledger.json';
+/** Repo-relative ledger path. Under `planning/` so a stamp commits straight to develop. */
+export const LEDGER_PATH = `${PLANNING_DIR}/cadence-ledger.json`;
 
 export interface CadencePass {
   name: string;

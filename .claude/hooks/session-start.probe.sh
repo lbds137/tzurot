@@ -88,6 +88,8 @@ run_hook "$DIR" startup
 expect "startup still injects CURRENT.md" present "CURRENT-MARKER"
 expect "overdue result prints the header" present "$HEADER"
 expect "overdue result prints the row" present "$OVERDUE_ROW"
+expect "overdue header names the ledger under planning/" present "(planning/cadence-ledger.json)"
+expect "CURRENT.md footer points at planning/now.md" present "read planning/now.md"
 expect "a correct invocation is not reported unavailable" absent "$UNAVAILABLE"
 
 # ---- Case c: stub prints nothing → no header ----------------------------------

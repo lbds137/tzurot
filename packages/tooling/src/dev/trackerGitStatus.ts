@@ -13,6 +13,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
+import { CARD_STORE_DIR } from './boardPaths.js';
 
 /** Entries in `-z` output are NUL-TERMINATED, so the split yields a trailing ''. */
 export const PORCELAIN_ENTRY_SEPARATOR = '\0';
@@ -35,7 +36,7 @@ export const TRACKER_STATUS_TIMEOUT_MS = 15_000;
  * Every flag here was settled by running the command, not by reading docs:
  *
  * - `-z` is the load-bearing one. Without it git C-quotes and backslash-escapes
- *   any path containing a space — which EVERY `tracker/` filename has, being
+ *   any path containing a space — which EVERY card filename has, being
  *   `task-N - title.md` — plus non-ASCII bytes under the default `quotePath`,
  *   and the em dash / `→` / `↔` are common in this corpus. With `-z`, entries
  *   are NUL-terminated and git applies no quoting, so nothing downstream has to
@@ -48,7 +49,7 @@ export const TRACKER_STATUS_TIMEOUT_MS = 15_000;
  * is a byte string, not necessarily valid UTF-8, and `encoding: 'utf-8'` below
  * makes Node substitute U+FFFD for any invalid sequence. Measured — a file
  * named with a raw `0xFF` byte is emitted by git verbatim and read back as
- * `tracker/bad�name.md`. So "git applies no encoding" is true of git and
+ * `<store>/bad�name.md`. So "git applies no encoding" is true of git and
  * NOT true end to end. Left as-is deliberately: reading a Buffer would make the
  * round-trip lossless but every consumer (chalk, `console.log`) would then need
  * byte-wise output to print it, and the degradation here is one replacement
@@ -65,7 +66,7 @@ export const TRACKER_STATUS_TIMEOUT_MS = 15_000;
  *   runs inside `pnpm quality` and the pre-push hook alongside husky, and
  *   losing that race would degrade to a silent skip of the warning.
  * - `--untracked-files=all` because the default collapses a wholly-untracked
- *   DIRECTORY into one `?? tracker/newdir/` entry (measured) instead of listing
+ *   DIRECTORY into one `?? <dir>/newdir/` entry (measured) instead of listing
  *   what is inside it, and this warning's contract is to name the uncommitted
  *   *files*.
  */
@@ -82,7 +83,7 @@ export function readTrackerGitStatus(rootDir: string): string | null {
         '-z',
         '--untracked-files=all',
         '--',
-        'tracker/',
+        `${CARD_STORE_DIR}/`,
       ],
       {
         cwd: rootDir,

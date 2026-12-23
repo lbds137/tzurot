@@ -47,7 +47,7 @@ fi
 # association — the branch might coincidentally have an open PR, but the push
 # is about tags, not that PR. Exit early to avoid spurious reminders.
 #
-# Specific-ref tag pushes (`git push origin v3.0.0-beta.XX`) aren't caught by
+# Specific-ref tag pushes (`git push origin vX.Y.Z`) aren't caught by
 # this filter — they look like a normal ref push — but they're implicitly
 # handled downstream: release tags are pushed from `main`, and `gh pr list
 # --head main` returns empty since main is always a target branch, so the

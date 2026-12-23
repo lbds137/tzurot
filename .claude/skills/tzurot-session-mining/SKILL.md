@@ -1,7 +1,7 @@
 ---
 name: tzurot-session-mining
 description: 'Mine Claude session logs in two lenses — owner friction (user turns) and the agent-side record (misses the owner never remarked on, AND moves that worked and should recur) — and convert every finding into a structural disposition: rule, skill, hook, ops command, or a recorded load-bearing guard. Invoke with /tzurot-session-mining periodically, around a driver handoff, or when a pattern feels recurrent but unquantified.'
-lastUpdated: '2026-10-11'
+lastUpdated: '2026-12-23'
 ---
 
 # Session Mining — two lenses
@@ -178,7 +178,7 @@ Ladder (rule → skill → hook/script → memory), the mirror ladder for positi
 - Session-end: any deferred finding gets a backlog entry per `06-backlog.md`
   — a report row is not a tracking surface.
 - Stamp the run: `pnpm ops cadence:mark session-mining`, then commit
-  `backlog/cadence-ledger.json` to develop.
+  `planning/cadence-ledger.json` to develop.
 
 ## Anti-patterns
 

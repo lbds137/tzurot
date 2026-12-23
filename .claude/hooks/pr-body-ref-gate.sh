@@ -46,7 +46,7 @@
 # alone.
 #
 # Fail-open throughout: a missing origin/develop ref, a git error, an empty
-# tracker/ listing, or an unsupported grep dialect all pass the command
+# store listing, or an unsupported grep dialect all pass the command
 # through rather than block it. A broken gate must never block a real PR.
 # An unreadable --body-file is the one degraded case rather than a pass: the
 # file's content is dropped from BODY_TEXT, rule 1's command-text scan still
@@ -377,11 +377,12 @@ fi
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || return 0
 git -C "$ROOT" rev-parse --verify --quiet origin/develop >/dev/null 2>&1 || return 0
 
-TASK_LIST=$(git -C "$ROOT" ls-tree -r --name-only origin/develop -- tracker/tasks/ tracker/archive/tasks/ 2>/dev/null) || return 0
-DOC_LIST=$(git -C "$ROOT" ls-tree -r --name-only origin/develop -- tracker/docs/ tracker/archive/docs/ 2>/dev/null) || return 0
+# The card store is read at both of its folder names, tracker/ and backlog/.
+TASK_LIST=$(git -C "$ROOT" ls-tree -r --name-only origin/develop -- tracker/tasks/ tracker/archive/tasks/ backlog/tasks/ backlog/archive/tasks/ 2>/dev/null) || return 0
+DOC_LIST=$(git -C "$ROOT" ls-tree -r --name-only origin/develop -- tracker/docs/ tracker/archive/docs/ backlog/docs/ backlog/archive/docs/ 2>/dev/null) || return 0
 
 # Empty listing fail-open, per-kind: an empty listing is an infrastructure
-# signal (no tracker dir on that ref, a shallow clone), never evidence that a
+# signal (no store dir on that ref, a shallow clone), never evidence that a
 # specific id is missing. Ids of an empty-listing kind are SKIPPED rather than
 # the whole check abandoned, so the other kind still resolves against its own
 # populated listing.
@@ -437,8 +438,8 @@ done <<<"$IDS"
   while IFS= read -r miss; do
     [ -z "$miss" ] && continue
     case "$miss" in
-      task-*) VERIFY_DIR="tracker/tasks/" ;;
-      *) VERIFY_DIR="tracker/docs/" ;;
+      task-*) VERIFY_DIR="tracker/tasks/ backlog/tasks/" ;;
+      *) VERIFY_DIR="tracker/docs/ backlog/docs/" ;;
     esac
     printf '  git ls-tree -r --name-only origin/develop -- %s | grep %s\n' "$VERIFY_DIR" "$miss"
   done <<<"$MISSING"

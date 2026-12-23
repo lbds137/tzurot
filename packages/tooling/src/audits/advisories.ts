@@ -30,6 +30,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import chalk from 'chalk';
+import { PLANNING_DIR } from '../dev/boardPaths.js';
 import { GH_TIMEOUT_MS, describeGhFailure } from './health-extras.js';
 import {
   type AdvisoryScope,
@@ -389,7 +390,10 @@ export function collectOpenAdvisories(rootDir: string): AdvisorySurface {
       const pendingRelease = derivePendingRelease(
         readGitRefFile(rootDir, 'origin/develop:package.json'),
         readGitRefFile(rootDir, 'origin/main:package.json'),
-        readGitRefFile(rootDir, 'origin/develop:backlog/now.md')
+        // Either place the file can be on the ref. `??` falls through on a
+        // failed read only, so an empty file at the first place still counts.
+        readGitRefFile(rootDir, `origin/develop:${PLANNING_DIR}/now.md`) ??
+          readGitRefFile(rootDir, 'origin/develop:backlog/now.md')
       );
       for (const advisory of advisories) {
         if (pendingRelease !== undefined && advisory.scope === FIXED_ON_DEVELOP_PENDING_RELEASE) {

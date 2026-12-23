@@ -12,6 +12,7 @@ import {
   isSingleSegmentSlug,
 } from './check-proposal-orphans.js';
 import { parseSummary } from './summary.js';
+import { CARD_DOCS_DIR } from '../dev/boardPaths.js';
 
 async function withTempRepo<T>(fn: (root: string) => T | Promise<T>): Promise<T> {
   const root = mkdtempSync(join(tmpdir(), 'orphan-check-'));
@@ -58,7 +59,7 @@ describe('findProposalOrphans', () => {
       scaffold(root, {
         'docs/proposals/backlog/foo-proposal.md': '# Foo proposal',
         'docs/proposals/backlog/bar-proposal.md': '# Bar proposal',
-        'backlog/cold/queue.md':
+        'planning/cold/queue.md':
           'See [foo](../docs/proposals/backlog/foo-proposal.md) and bar-proposal.',
       });
       const result = findProposalOrphans(root);
@@ -73,7 +74,7 @@ describe('findProposalOrphans', () => {
       scaffold(root, {
         'docs/proposals/backlog/linked-proposal.md': '# Linked',
         'docs/proposals/backlog/orphan-proposal.md': '# Orphan',
-        'backlog/cold/queue.md': 'Mentions linked-proposal but not the other.',
+        'planning/cold/queue.md': 'Mentions linked-proposal but not the other.',
       });
       const result = findProposalOrphans(root);
       expect(result.totalProposals).toBe(2);
@@ -123,12 +124,25 @@ describe('findProposalOrphans', () => {
     await withTempRepo(root => {
       scaffold(root, {
         'docs/proposals/backlog/foo-proposal.md': '# Foo',
-        'tracker/docs/doc-1 - Theme-Foo.md': 'Design artifact: foo-proposal.',
+        [`${CARD_DOCS_DIR}/doc-1 - Theme-Foo.md`]: 'Design artifact: foo-proposal.',
       });
       const result = findProposalOrphans(root);
       expect(result.orphans).toEqual([]);
     });
   });
+
+  it.each(['tracker/tasks/task-1 - x.md', 'backlog/tasks/task-1 - x.md'])(
+    'does not count a mention in the card file %s',
+    async cardFile => {
+      await withTempRepo(root => {
+        scaffold(root, {
+          'docs/proposals/backlog/foo-proposal.md': '# Foo',
+          [cardFile]: 'Mentions foo-proposal.',
+        });
+        expect(findProposalOrphans(root).orphans).toHaveLength(1);
+      });
+    }
+  );
 
   it('accepts inbound link from any non-proposal docs subdir', async () => {
     // docs/research/, docs/incidents/, docs/README.md, etc. all count.
@@ -170,7 +184,7 @@ describe('findProposalOrphans', () => {
     await withTempRepo(root => {
       scaffold(root, {
         'docs/proposals/backlog/GIT_HOOK_IMPROVEMENTS.md': '# Git hook improvements',
-        'backlog/cold/queue.md': 'See git_hook_improvements (lowercased).',
+        'planning/cold/queue.md': 'See git_hook_improvements (lowercased).',
       });
       const result = findProposalOrphans(root);
       expect(result.orphans).toEqual([]);
@@ -181,7 +195,7 @@ describe('findProposalOrphans', () => {
     await withTempRepo(root => {
       scaffold(root, {
         'docs/proposals/backlog/memory-redesign-plan.md': '# Memory',
-        'backlog/cold/queue.md': 'See Memory-Redesign-Plan in the queue.',
+        'planning/cold/queue.md': 'See Memory-Redesign-Plan in the queue.',
       });
       const result = findProposalOrphans(root);
       expect(result.orphans).toEqual([]);
@@ -197,11 +211,11 @@ describe('findProposalOrphans', () => {
     });
   });
 
-  it('finds orphans across nested backlog subdirectories', async () => {
+  it('finds orphans across nested planning subdirectories', async () => {
     await withTempRepo(root => {
       scaffold(root, {
         'docs/proposals/backlog/foo-proposal.md': '# Foo',
-        'backlog/sections/nested.md': 'Mentions foo-proposal.',
+        'planning/sections/nested.md': 'Mentions foo-proposal.',
       });
       const result = findProposalOrphans(root);
       expect(result.orphans).toEqual([]);
@@ -218,7 +232,7 @@ describe('findProposalOrphans', () => {
         'docs/proposals/backlog/memory.md': '# Memory',
         'docs/proposals/backlog/api.md': '# API',
         'docs/proposals/backlog/valid-name.md': '# Valid',
-        'backlog/cold/queue.md': 'See valid-name.',
+        'planning/cold/queue.md': 'See valid-name.',
       });
       const result = findProposalOrphans(root);
       expect(result.totalProposals).toBe(3);
@@ -236,7 +250,7 @@ describe('findProposalOrphans', () => {
     await withTempRepo(root => {
       scaffold(root, {
         'docs/proposals/backlog/memory.md': '# Memory',
-        'backlog/cold/queue.md': 'See [memory](../docs/proposals/backlog/memory.md) in the queue.',
+        'planning/cold/queue.md': 'See [memory](../docs/proposals/backlog/memory.md) in the queue.',
       });
       const result = findProposalOrphans(root);
       expect(result.singleSegmentProposals).toHaveLength(1);
@@ -284,7 +298,7 @@ describe('checkProposalOrphans (CLI entry point with --summary)', () => {
     await withTempRepo(async root => {
       scaffold(root, {
         'docs/proposals/backlog/foo-proposal.md': '# Foo',
-        'backlog/cold/queue.md': 'See foo-proposal.',
+        'planning/cold/queue.md': 'See foo-proposal.',
       });
       const captured: string[] = [];
       const consoleSpy = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
@@ -390,7 +404,7 @@ describe('checkProposalOrphans (CLI entry point, non-summary path)', () => {
         expect(allOutput).toContain('unlinked-proposal.md');
         expect(allOutput).toContain('orphan proposal');
         // Help paragraph naming the search roots
-        expect(allOutput).toMatch(/backlog\/\*\*\/\*\.md/);
+        expect(allOutput).toMatch(/planning\/\*\*\/\*\.md/);
         expect(allOutput).toContain('CURRENT.md');
         expect(allOutput).not.toContain('BACKLOG.md');
         expect(exitSpy).toHaveBeenCalledWith(1);
@@ -438,7 +452,7 @@ describe('findProposalOrphans (against real repo)', () => {
     expect(
       result.orphans,
       `Found unlinked proposals: ${result.orphans.join(', ')}. ` +
-        `Link them from backlog/, any non-proposal subdir of docs/, ` +
+        `Link them from planning/, any non-proposal subdir of docs/, ` +
         `or CURRENT.md — or delete them if the work shipped.`
     ).toEqual([]);
     expect(

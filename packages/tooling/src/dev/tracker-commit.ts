@@ -1,7 +1,7 @@
 /**
  * Tracker Commit
  *
- * Lands dirty tracker and board files (`tracker/**`, `backlog/**`,
+ * Lands dirty tracker and board files (`tracker/**`, `backlog/**`, `planning/**`,
  * `CURRENT.md`) on `develop` and pushes them to `origin` from
  * any checkout — whether `develop` is checked out in the current working tree,
  * in a sibling worktree, or in no worktree at all.
@@ -38,11 +38,13 @@ export const TRACKER_COMMIT_PUSH_TIMEOUT_MS = 600_000;
 export const TRACKER_COMMIT_MAX_BUFFER = 64 * 1024 * 1024;
 
 /**
- * Board roots: `tracker/**`, `backlog/**`, and `CURRENT.md`. Mirrors the
+ * Board roots: `tracker/**`, `backlog/**`, `planning/**`, and `CURRENT.md`. Both
+ * places of the card store are listed, so a move of the store keeps both
+ * landable. Mirrors the
  * board-path shape in `.claude/hooks/board-commit-branch-gate.sh`, except
  * that the hook still carries a dead `BACKLOG` alternative (TASK-1474).
  */
-const BOARD_PATH_RE = /^(?:\.\/)?(?:(?:tracker|backlog)(?:\/|$)|CURRENT\.md$)/;
+const BOARD_PATH_RE = /^(?:\.\/)?(?:(?:tracker|backlog|planning)(?:\/|$)|CURRENT\.md$)/;
 
 const DEVELOP_REF = 'refs/heads/develop';
 
@@ -99,7 +101,7 @@ function refuse(check: TrackerCommitCheckName, reason: string): TrackerCommitRes
 
 /**
  * True when `filePath` is in the board allowlist (`tracker/**`, `backlog/**`,
- * `CURRENT.md`).
+ * `planning/**`, `CURRENT.md`).
  * @internal Exported for testing
  */
 export function isBoardPath(filePath: string): boolean {

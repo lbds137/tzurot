@@ -68,11 +68,11 @@ export function resolvePublicLog(
  * Pruned (hard-gated per-PR on every path they read), so the weekly row can
  * never be first to red: `guard:audit-tool-docs`, `guard:claude-content-refs`,
  * `db:check-safety`. Each is a hard gate in ci.yml's lint job AND
- * `pnpm quality`, and none reads tracker/, backlog/ or CURRENT.md, the only
+ * `pnpm quality`, and none reads the card store, planning/ or CURRENT.md, the only
  * paths a develop push skips CI for (ci.yml `board_only`). They stayed green
  * in every retained weekly log that ran them.
  *
- * Kept, deliberately: `guard:proposal-links` reads backlog/, tracker/docs and
+ * Kept, deliberately: `guard:proposal-links` reads planning/, the card store docs and
  * CURRENT.md, which board-only pushes change without CI. Do not prune it on
  * the same reasoning.
  */
