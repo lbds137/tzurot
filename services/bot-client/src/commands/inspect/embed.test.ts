@@ -1023,4 +1023,27 @@ describe('buildDiagnosticEmbed', () => {
     const memoryField = embed.toJSON().fields?.find(f => f.name.includes('Memory'));
     expect(memoryField?.value).toContain('Found:** 2 (scores 0.55–0.84)');
   });
+
+  it('ends the Memory field with the turn-mode line when the entry carries a mode', () => {
+    const payload = createMockPayload();
+    payload.meta.turnMode = { usesPast: true, leavesTrace: false, knowsYou: true };
+
+    const embed = buildDiagnosticEmbed(payload);
+    const memoryField = embed.toJSON().fields?.find(f => f.name.includes('Memory'));
+    const lines = memoryField?.value.split('\n') ?? [];
+    expect(lines.at(-1)).toBe(
+      '**Uses the past:** Yes · **Leaves a trace:** No · **Knows the person:** Yes'
+    );
+    expect(lines.at(-2)).toMatch(/^\*\*Fresh Mode:\*\*/);
+  });
+
+  it('renders the Memory field with no turn-mode line for an old entry', () => {
+    const payload = createMockPayload();
+
+    const embed = buildDiagnosticEmbed(payload);
+    const memoryField = embed.toJSON().fields?.find(f => f.name.includes('Memory'));
+    const lines = memoryField?.value.split('\n') ?? [];
+    expect(memoryField?.value).not.toContain('Uses the past');
+    expect(lines.at(-1)).toMatch(/^\*\*Fresh Mode:\*\*/);
+  });
 });

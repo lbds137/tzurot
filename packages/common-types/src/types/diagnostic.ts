@@ -10,6 +10,7 @@
 
 import type { TtsProviderId } from '../services/tts/TtsProvider.js';
 import type { ApiErrorCategory } from '../constants/error.js';
+import type { TurnMode } from './schemas/message.js';
 
 /**
  * Top-level diagnostic payload stored in the database.
@@ -94,6 +95,9 @@ export interface DiagnosticMeta {
   channelId: string;
   /** ISO timestamp of request start */
   timestamp: string;
+  /** The privacy mode the turn ran under. Absent on entries written before it
+   *  was recorded and on jobs that carried none. */
+  turnMode?: TurnMode;
 }
 
 /**

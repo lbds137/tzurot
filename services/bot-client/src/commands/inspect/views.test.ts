@@ -259,6 +259,29 @@ describe('buildMemoryInspectorView', () => {
     expect(desc).toContain('**Fresh:** off');
   });
 
+  it('places the turn-mode line directly under the search query line', () => {
+    const payload = createMockPayload();
+    payload.meta.turnMode = { usesPast: false, leavesTrace: true, knowsYou: false };
+    const result = buildMemoryInspectorView(payload, 'req-123', OWNER_CTX);
+
+    const lines = (result.embeds![0].data.description ?? '').split('\n');
+    const queryIndex = lines.findIndex(line => line.includes('**Search Query:**'));
+    expect(queryIndex).toBeGreaterThanOrEqual(0);
+    expect(lines[queryIndex + 1]).toBe(
+      '**Uses the past:** No · **Leaves a trace:** Yes · **Knows the person:** No'
+    );
+  });
+
+  it('renders the search query line with no turn-mode line for an old entry', () => {
+    const payload = createMockPayload();
+    const result = buildMemoryInspectorView(payload, 'req-123', OWNER_CTX);
+
+    const desc = result.embeds![0].data.description ?? '';
+    expect(desc).not.toContain('Uses the past');
+    expect(desc).toContain('**Search Query:**');
+    expect(desc).toContain('**Fresh:** off');
+  });
+
   it('should include memory table with scores and status', () => {
     const payload = createMockPayload();
     const result = buildMemoryInspectorView(payload, 'req-123', OWNER_CTX);

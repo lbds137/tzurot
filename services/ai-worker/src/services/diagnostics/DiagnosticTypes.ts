@@ -6,6 +6,7 @@
  */
 
 import type { ThinkingLevel } from '@tzurot/common-types/schemas/llmAdvancedParams';
+import type { TurnMode } from '@tzurot/common-types/types/schemas/message';
 import type { ProcessedAttachment } from '../MultimodalProcessor.js';
 import type { MemoryDocument } from '../ConversationalRAGTypes.js';
 
@@ -26,6 +27,8 @@ export interface DiagnosticCollectorOptions {
   userId: string;
   guildId: string | null;
   channelId: string;
+  /** The privacy mode the turn runs under; copied into meta.turnMode at creation. */
+  turnMode?: TurnMode;
 }
 
 /**
