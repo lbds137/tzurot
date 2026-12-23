@@ -19,10 +19,11 @@ usage: cloud-gate [--file PATH] [--class implementation|test-only] [--quiet] [--
                prints its line, plus on stop an instruction to start no work; always exits 0. /clear starts a
                new unit and is judged.
   CLOUD_GATE_WARN_S (default 1800) and CLOUD_GATE_MAX_S (default 7200) move the two age tiers; WARN may not
-  exceed MAX. CLOUD_GATE_FETCH_S (default 20, 1 to 40) bounds the git fetch: a stalled fetch stops rather than hangs.
+  exceed MAX. CLOUD_GATE_FETCH_S (default 20, 1 to 40) bounds the git fetch: after a time-out the last reading
+  fetched is judged by its own age, and with none the gate stops.
   CLOUD_GATE_WEEK_STOP (integer 1-99) overrides the week hard stop judged by --class test-only; without
-  it 98 — the fleet week hard stop — judges. The reading's stop_pct (the posture soft stop) never
-  judges test-only.
+  it 98 judges, or the reading's stop_pct when that is higher (at most 99). A stop_pct under 98 (the
+  posture soft stop) never judges test-only.
 EOF
 }
 
@@ -86,14 +87,13 @@ case "$warn" in '' | *[!0-9]*) echo "cloud-gate: CLOUD_GATE_WARN_S must be an in
 case "$max" in '' | *[!0-9]*) echo "cloud-gate: CLOUD_GATE_MAX_S must be an integer" >&2; exit 2 ;; esac
 [ "$warn" -le "$max" ] || { echo "cloud-gate: CLOUD_GATE_WARN_S ($warn) must not exceed CLOUD_GATE_MAX_S ($max)" >&2; exit 2; }
 # 1 to 40 s: with the 5 s kill grace below, the worst case is 45 s — inside cloud-guard's own gate budget
-# (CLOUD_GUARD_GATE_S, default 60 s) and every hook timeout around it, so a stalled fetch stops the gate instead
-# of stalling session start or the launch for minutes. `00` and other zero spellings are refused, since
-# `timeout 0` means no timeout at all.
+# (CLOUD_GUARD_GATE_S, default 60 s) and every hook timeout around it, so a stalled fetch ends here (on the last
+# reading fetched, else a stop) instead of stalling session start or the launch for minutes. `00` and other zero
+# spellings are refused, since `timeout 0` means no timeout at all.
 fetch_s=${CLOUD_GATE_FETCH_S-20}
 case "$fetch_s" in [1-9] | [1-3][0-9] | 40) ;; *) echo "cloud-gate: CLOUD_GATE_FETCH_S must be 1 to 40 (seconds)" >&2; exit 2 ;; esac
-# The week hard stop for --class test-only (see the header): the seam, when set, overrides; else the
-# fleet hard stop 98. Unset stays empty (no validation), and the reading's stop_pct — the posture
-# soft stop — is not consulted on this path at all.
+# The week hard stop for --class test-only (see the header): the seam, when set, overrides; unset stays
+# empty (no validation), and the judge below takes 98 or the reading's higher stop.
 week_stop=${CLOUD_GATE_WEEK_STOP-}
 if [ -n "${CLOUD_GATE_WEEK_STOP+x}" ]; then
 	case "$week_stop" in '' | *[!0-9]*) echo "cloud-gate: CLOUD_GATE_WEEK_STOP must be an integer" >&2; exit 2 ;; esac
@@ -103,15 +103,20 @@ fi
 if [ -n "$file" ]; then
 	reading=$(cat -- "$file" 2>&1) || { echo "cloud-gate: stop: cannot read $file"; exit 1; }
 else
-	# Bounded, so a stalled fetch stops here instead of outliving the hook's timeout (that would start the session
-	# with no STOP). Into a ref of its own, so the checkout's FETCH_HEAD is never touched.
+	# Bounded, so a stalled fetch ends here instead of outliving the hook's timeout (that would start the session
+	# with no verdict). Into a ref of its own, so the checkout's FETCH_HEAD is never touched.
 	ref=refs/cloud-gate/usage-meter
 	err=$(GIT_TERMINAL_PROMPT=0 timeout -k 5 "$fetch_s" git fetch -q --no-write-fetch-head origin "+refs/heads/usage-meter:$ref" 2>&1)
 	frc=$?
 	kept=
 	if [ $frc -ne 0 ]; then
 		# 124: TERM on time; 137: KILL after the grace, for a fetch that ignored TERM.
-		case $frc in 124 | 137) err="timed out after $fetch_s s" ;; esac
+		case $frc in 124 | 137)
+			err="timed out after $fetch_s s"
+			# A killed fetch can leave its lock on the ref, and every later fetch then fails on it.
+			lock=$(git rev-parse --git-path "$ref.lock" 2>/dev/null)
+			[ -n "$lock" ] && [ -e "$lock" ] && err="$err and left a lock that blocks the next one, delete it: $lock" ;;
+		esac
 		# A slow machine is not a missing reading: after a time-out the last one fetched is judged instead. Its
 		# as_of still says how old it is, so the age limits below decide whether it may be used.
 		case $frc in
@@ -152,17 +157,16 @@ if (verdict not in ("go", "stop") or not num(as_of) or not 1 <= as_of < 1e11
 as_of = int(as_of)
 age = now - as_of
 since = time.strftime("%H:%M %Z", time.localtime(as_of))
-# stop_pct: the posture SOFT stop published with the reading; null in a reading whose posture line
-# did not parse. Validated below for reading integrity, but it judges nothing in test-only:
-# test-only judges week_pct against CLOUD_GATE_WEEK_STOP (the seam, when set) > 98 — never against
-# this field (the posture soft stop, 80 on a standing week) and never against the verdict, which is
-# the implementation class's own judgment (the wind-down tiers); importing either here would hollow
-# the exemption (every fresh reading at week >= wind-down is stop).
+# stop_pct: the machine's week stop published with the reading; null in a reading whose posture line did
+# not parse. test-only judges week_pct against CLOUD_GATE_WEEK_STOP (the seam, when set), else 98 or this
+# field when it is higher, at most 99 — never a lower one (the posture soft stop, 80 on a standing week)
+# and never the verdict, which is the implementation class's own judgment (the wind-down tiers); importing
+# either of those would hollow the exemption (every fresh reading at week >= wind-down is stop).
 rsp = r.get("stop_pct")
 if rsp is not None and (not num(rsp) or not 0 <= rsp <= 100):
     out(1, "stop: the usage reading is malformed")
 if cls == "test-only":
-    eff = week_stop if week_stop is not None else 98
+    eff = week_stop if week_stop is not None else min(99, max(98, int(rsp or 0)))
     fig = f"week={week}% stop {eff}%, test-only"
 else:
     fig = f"week={week}%" + (f" gate {wind}%" if wind is not None else "")
@@ -182,7 +186,7 @@ if cls == "test-only":
         out(1, f"stop: {fig} (reading {age // 60} min old)")
     out(0, f"go {fig} (reading {age // 60} min old)")
 # implementation (TASK-514): the reserve is judged live locally and moves under the meter (the pace line
-# steps, a raise collapses on a stale meter reading, a bank tap re-anchors), so only a fresh reading
+# steps, a raise collapses on a stale meter reading), so only a fresh reading
 # judges it: past the warn tier the gate stops instead of passing on a stale go, and the week judgment is
 # re-derived from the reading's own wind_down_pct — the same gate the publisher's verdict was judged by —
 # so a verdict contradicting its own published gate cannot pass. The published judgment is the plain
