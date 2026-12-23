@@ -34,6 +34,7 @@ import { extractStickerImages } from './stickerAttachments.js';
 import { EmbedParser } from './EmbedParser.js';
 import { describeStickersAndPoll, hasStickerOrPoll } from './stickerPollDescriptions.js';
 import { hasVoiceMessageFlag } from './voiceAttachment.js';
+import { describeMemberJoin } from './memberJoinDescription.js';
 import {
   isForwardedMessage,
   hasForwardedSnapshots,
@@ -283,6 +284,12 @@ export async function buildMessageContent(
   // row (no metadata plumbing needed).
   contentParts.push(...describeStickersAndPoll(message));
 
+  // A member join has no text either; this line is its whole content.
+  const joinLine = describeMemberJoin(message);
+  if (joinLine.length > 0) {
+    contentParts.push(joinLine);
+  }
+
   // Extract and combine attachments from all sources:
   // 1. Forwarded message snapshot attachments (extracted above)
   // 2. Regular attachments on the main message
@@ -414,6 +421,8 @@ export function hasMessageContent(message: Message): boolean {
     // else. This predicate runs as the extended-context pre-filter, BEFORE
     // buildMessageContent, so omitting them here drops the message before it
     // can ever be described — the earlier of the two gates wins.
-    hasStickerOrPoll(message)
+    hasStickerOrPoll(message) ||
+    // Same for a member join, which carries no text at all.
+    describeMemberJoin(message).length > 0
   );
 }

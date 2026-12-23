@@ -8,7 +8,10 @@
  * This ensures consistent behavior:
  * - Both admit real channel content (Default, Reply, Forward, and the
  *   ChatInputCommand/ContextMenuCommand shapes app-bots use to answer commands)
- * - Both ignore system messages (ThreadCreated, ChannelPinnedMessage, UserJoin, etc.)
+ * - This predicate rejects system messages (ThreadCreated, ChannelPinnedMessage,
+ *   UserJoin, etc.), so none of them can wake a character
+ * - The context fetch additionally admits one: a member join, via `isMemberJoin`
+ *   (memberJoinDescription.ts)
  *
  * Admitting a message is not the same as replying to it: bot-authored messages pass
  * this filter and are then dropped by BotMessageFilter on the trigger path, while

@@ -8,6 +8,7 @@
 import { type Message, MessageType } from 'discord.js';
 import { isReleaseNotesDm } from '../releaseDm/releaseDmContext.js';
 import { isRetentionNoticeDm } from '../retentionNotice/noticeContent.js';
+import { isMemberJoin } from '../../utils/memberJoinDescription.js';
 
 /**
  * Check if a message is a thinking block output
@@ -81,8 +82,9 @@ export function isOwnCommandReply(msg: Message, botUserId: string): boolean {
  * must never enter model context: transcript replies (content duplicated via
  * TranscriptRetriever), thinking blocks (display-only reasoning),
  * release-notes and retention-notice DMs (notifications that would otherwise
- * classify as relay-echoes and read as user speech), and our own command
- * replies (same relay-echo hazard; other bots' command replies stay admitted).
+ * classify as relay-echoes and read as user speech), our own command
+ * replies (same relay-echo hazard; other bots' command replies stay admitted),
+ * and our own member join.
  */
 export function isContextExcludedBotMessage(msg: Message, botUserId: string): boolean {
   return (
@@ -90,6 +92,8 @@ export function isContextExcludedBotMessage(msg: Message, botUserId: string): bo
     isThinkingBlockMessage(msg) ||
     isReleaseNotesDm(msg, botUserId) ||
     isRetentionNoticeDm(msg, botUserId) ||
-    isOwnCommandReply(msg, botUserId)
+    isOwnCommandReply(msg, botUserId) ||
+    // Our own join would otherwise classify as a relay-echo and read as user speech.
+    (msg.author.id === botUserId && isMemberJoin(msg))
   );
 }

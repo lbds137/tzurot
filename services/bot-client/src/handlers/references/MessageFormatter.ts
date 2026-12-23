@@ -16,6 +16,7 @@ import { extractStickerImages } from '../../utils/stickerAttachments.js';
 import { EmbedParser } from '../../utils/EmbedParser.js';
 import { withStickerAndPollDescriptions } from '../../utils/stickerPollDescriptions.js';
 import { hasVoiceMessageFlag } from '../../utils/voiceAttachment.js';
+import { withMemberJoinDescription } from '../../utils/memberJoinDescription.js';
 import { classifyReferenceAuthorRole } from './authorRole.js';
 import {
   isForwardedMessage,
@@ -84,8 +85,12 @@ export class MessageFormatter {
     const stickerImages = extractStickerImages(message);
     return {
       // Without the descriptions, replying to a sticker-only or poll-only
-      // message renders an empty [Reference N] block.
-      content: withStickerAndPollDescriptions(message, stripBotFooters(message.content)),
+      // message renders an empty [Reference N] block. A reply to a member join
+      // is the same case, covered by the join line.
+      content: withMemberJoinDescription(
+        message,
+        withStickerAndPollDescriptions(message, stripBotFooters(message.content))
+      ),
       attachments: [
         ...(regularAttachments ?? []),
         ...(embedImages ?? []),

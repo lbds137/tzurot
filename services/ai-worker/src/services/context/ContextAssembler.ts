@@ -502,8 +502,11 @@ export class ContextAssembler {
         ? structuredClone(raw.rawParticipantGuildInfo)
         : undefined;
 
+    const userMap =
+      usersToResolve.length > 0
+        ? await this.deps.userService.getOrCreateUsersInBatch(usersToResolve)
+        : new Map<string, string>();
     if (usersToResolve.length > 0) {
-      const userMap = await this.deps.userService.getOrCreateUsersInBatch(usersToResolve);
       // BEFORE the resolver remaps the map's keys in place: the raw map is
       // keyed by `discord:<snowflake>`, and `userMap` turns exactly those into
       // internal user ids. Doing it after the remap would mean persona ids,
@@ -527,14 +530,16 @@ export class ContextAssembler {
       ).catch((err: unknown) => {
         logger.warn({ err }, 'Participant guild-info write-through failed');
       });
-      await resolveExtendedContextPersonaIds(
-        messages,
-        userMap,
-        personalityId,
-        this.deps.personaResolver,
-        participantGuildInfo
-      );
     }
+    // Runs even with nobody to provision: it also strips `discord:` placeholders,
+    // which a join line or a bot-authored message carries with no user to resolve.
+    await resolveExtendedContextPersonaIds(
+      messages,
+      userMap,
+      personalityId,
+      this.deps.personaResolver,
+      participantGuildInfo
+    );
 
     // Recover the human behind relay-echoes AFTER persona resolution (which strips
     // their unresolvable bot personaId to ''), so they re-unify with the human's

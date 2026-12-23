@@ -571,6 +571,38 @@ describe('ConversationSyncService', () => {
       createdAt: new Date('2026-06-01T00:00:00Z'),
     });
 
+    // A member join is fetched with the channel but never stored: empty
+    // content, and an id no row carries.
+    it.each([
+      { position: 'newest', joinId: '400000000000000000', joinIso: '2026-06-01T00:02:00Z' },
+      { position: 'oldest', joinId: '50000000000000000', joinIso: '2026-05-31T23:59:00Z' },
+    ])(
+      'neither edits nor deletes anything for a join that is the $position observed message',
+      async ({ joinId, joinIso }) => {
+        const first = dbRow('row-1', ['100000000000000000'], 'hello');
+        const second = dbRow('row-2', ['200000000000000000'], 'world');
+        vi.spyOn(service, 'getMessagesByDiscordIds').mockResolvedValue(
+          new Map([
+            ['100000000000000000', first],
+            ['200000000000000000', second],
+          ])
+        );
+        vi.spyOn(service, 'getMessagesInTimeWindow').mockResolvedValue([first, second]);
+        const deleteSpy = vi.spyOn(service, 'softDeleteMessages').mockResolvedValue(0);
+        const updateSpy = vi.spyOn(service, 'updateMessageContent').mockResolvedValue(true);
+
+        const result = await service.runSync('ch-1', 'p-1', [
+          observed('100000000000000000', 'hello'),
+          observed('200000000000000000', 'world', '2026-06-01T00:01:00Z'),
+          observed(joinId, '', joinIso),
+        ]);
+
+        expect(result).toEqual({ updated: 0, deleted: 0 });
+        expect(deleteSpy).not.toHaveBeenCalled();
+        expect(updateSpy).not.toHaveBeenCalled();
+      }
+    );
+
     it('returns zero counts for an empty snapshot without touching the DB', async () => {
       const spy = vi.spyOn(service, 'getMessagesByDiscordIds');
 

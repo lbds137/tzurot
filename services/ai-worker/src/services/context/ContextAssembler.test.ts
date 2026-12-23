@@ -19,6 +19,7 @@ import { type ConversationMessage } from '@tzurot/common-types/types/conversatio
 import { type JobContext } from '@tzurot/common-types/types/jobs';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { rawAssemblyInputsSchema } from '@tzurot/common-types/types/schemas/rawEnvelope';
+import { formatConversationHistoryAsXml } from '../../jobs/utils/conversationUtils.js';
 import { ContextAssembler, type ContextAssemblerDeps } from './ContextAssembler.js';
 import type { ContextDataSource } from './types.js';
 
@@ -1779,5 +1780,161 @@ describe('ContextAssembler — history isolation vs extended context (seam)', ()
     // collapse "the fetch never ran" into "the fetch observed nothing".
     expect(absent.participantGuildInfo).toBeUndefined();
     expect(empty.participantGuildInfo).toEqual({});
+  });
+});
+
+/**
+ * A member join arrives as an extended-context user-role row whose author is
+ * deliberately left out of the extended-context user list (a join alone creates
+ * no account), so its `discord:<id>` placeholder has nothing to resolve to.
+ */
+describe('ContextAssembler — member join lines in extended context', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const JOIN = {
+    id: 'd-join',
+    role: MessageRole.User,
+    content: '[Jason joined the server]',
+    createdAt: '2026-06-02T00:00:00.000Z',
+    personaId: 'discord:555',
+    personaName: 'Jason',
+    discordMessageId: ['d-join'],
+  };
+
+  type Raw = NonNullable<JobContext['rawAssemblyInputs']>;
+
+  function assemble(
+    deps: ContextAssemblerDeps,
+    raw: Partial<Raw>,
+    partial: Partial<JobContext> = {}
+  ) {
+    return new ContextAssembler(deps).assembleCore(
+      makeJobContext({
+        ...partial,
+        rawAssemblyInputs: { rawMessageContent: 'hello', ...raw } as Raw,
+      }),
+      PERSONALITY,
+      undefined
+    );
+  }
+
+  function render(history: ConversationMessage[]): string {
+    return formatConversationHistoryAsXml(
+      history.map(m => ({ ...m, createdAt: m.createdAt.toISOString() })),
+      PERSONALITY.name
+    );
+  }
+
+  it('strips the placeholder when a join is the only message, without provisioning anyone', async () => {
+    const deps = makeDeps();
+
+    const core = await assemble(deps, { rawExtendedContextMessages: [JOIN] });
+    const prompt = render(core.history);
+
+    expect(prompt).toContain('[Jason joined the server]');
+    expect(prompt).not.toContain('discord:');
+    expect(core.history[0]?.personaId).toBe('');
+    expect(deps.userService.getOrCreateUsersInBatch).not.toHaveBeenCalled();
+  });
+
+  it('resolves a human speaker and strips the join beside them', async () => {
+    const deps = makeDeps({
+      userService: {
+        getOrCreateUser: vi.fn().mockResolvedValue({ userId: 'internal-1' }),
+        getOrCreateUsersInBatch: vi.fn().mockResolvedValue(new Map([['777', 'internal-777']])),
+      },
+      personaResolver: {
+        resolve: vi
+          .fn()
+          .mockResolvedValue({ config: { personaId: 'persona-777', preferredName: 'Ana' } }),
+      },
+    });
+
+    const core = await assemble(deps, {
+      rawExtendedContextMessages: [
+        JOIN,
+        {
+          id: 'd-human',
+          role: MessageRole.User,
+          content: 'welcome!',
+          createdAt: '2026-06-02T00:01:00.000Z',
+          personaId: 'discord:777',
+          discordMessageId: ['d-human'],
+        },
+      ],
+      rawExtendedContextUsers: [{ discordId: '777', username: 'ana', displayName: 'Ana' }],
+    });
+
+    expect(core.history.find(m => m.id === 'd-human')?.personaId).toBe('persona-777');
+    expect(core.history.find(m => m.id === 'd-join')?.personaId).toBe('');
+    expect(render(core.history)).not.toContain('discord:');
+  });
+
+  it("strips the placeholder when the only user-role message is another bot's", async () => {
+    const deps = makeDeps();
+
+    const core = await assemble(deps, {
+      rawExtendedContextMessages: [
+        {
+          id: 'd-bot',
+          role: MessageRole.User,
+          content: 'beep',
+          createdAt: '2026-06-02T00:00:00.000Z',
+          personaId: 'discord:888',
+          personaName: 'OtherBot',
+          discordMessageId: ['d-bot'],
+        },
+      ],
+    });
+
+    expect(core.history[0]?.personaId).toBe('');
+    expect(render(core.history)).not.toContain('discord:');
+  });
+
+  it('records no guild info when there is nobody to provision', async () => {
+    const record = vi.fn().mockResolvedValue(undefined);
+    const deps = makeDeps({ guildInfoRecorder: { record } });
+
+    await assemble(
+      deps,
+      {
+        rawExtendedContextMessages: [JOIN],
+        rawParticipantGuildInfo: { 'discord:555': { roles: ['Admin'] } },
+      },
+      { serverId: '123456789012345678' }
+    );
+
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it('creates no account row for the joiner when a reply quotes their join', async () => {
+    const deps = makeDeps();
+
+    const core = await assemble(deps, {
+      rawReferencedMessages: [
+        {
+          referenceNumber: 1,
+          discordMessageId: 'd-join',
+          discordUserId: '555',
+          authorUsername: 'jason',
+          authorDisplayName: 'Jason',
+          content: '[Jason joined the server]',
+          embeds: '',
+          timestamp: '2026-06-02T00:00:00.000Z',
+          locationContext: '',
+        },
+      ],
+    });
+
+    expect(core.referencedMessages?.[0]?.content).toBe('[Jason joined the server]');
+    expect(deps.userService.getOrCreateUsersInBatch).not.toHaveBeenCalled();
+    expect(deps.userService.getOrCreateUser).not.toHaveBeenCalledWith(
+      '555',
+      expect.anything(),
+      expect.anything(),
+      expect.anything()
+    );
   });
 });

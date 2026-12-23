@@ -1380,9 +1380,9 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/channelFetcher/SyncExecutor.ts | content | 1 |
 | services/bot-client/src/services/channelFetcher/SyncExecutor.ts | createdAt | 1 |
 | services/bot-client/src/services/channelFetcher/SyncExecutor.ts | id | 1 |
-| services/bot-client/src/services/channelFetcher/messageTypeFilters.ts | author | 2 |
+| services/bot-client/src/services/channelFetcher/messageTypeFilters.ts | author | 3 |
 | services/bot-client/src/services/channelFetcher/messageTypeFilters.ts | content | 2 |
-| services/bot-client/src/services/channelFetcher/messageTypeFilters.ts | id | 2 |
+| services/bot-client/src/services/channelFetcher/messageTypeFilters.ts | id | 3 |
 | services/bot-client/src/services/channelFetcher/messageTypeFilters.ts | messageId | 1 |
 | services/bot-client/src/services/channelFetcher/messageTypeFilters.ts | reference | 1 |
 | services/bot-client/src/services/channelFetcher/messageTypeFilters.ts | type | 2 |
@@ -1959,6 +1959,12 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/maintenanceResponses.ts | mentions | 1 |
 | services/bot-client/src/utils/maintenanceResponses.ts | react | 1 |
 | services/bot-client/src/utils/maintenanceResponses.ts | user | 1 |
+| services/bot-client/src/utils/memberJoinDescription.ts | author | 2 |
+| services/bot-client/src/utils/memberJoinDescription.ts | displayName | 1 |
+| services/bot-client/src/utils/memberJoinDescription.ts | globalName | 1 |
+| services/bot-client/src/utils/memberJoinDescription.ts | member | 1 |
+| services/bot-client/src/utils/memberJoinDescription.ts | type | 1 |
+| services/bot-client/src/utils/memberJoinDescription.ts | username | 1 |
 | services/bot-client/src/utils/messageCharacterLookup.ts | content | 1 |
 | services/bot-client/src/utils/messageCharacterLookup.ts | id | 2 |
 | services/bot-client/src/utils/messageCharacterLookup.ts | targetMessage | 1 |
@@ -2444,6 +2450,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/embedComponents.ts | ComponentType.Thumbnail | 1 |
 | services/bot-client/src/utils/forwardedMessageUtils.ts | ChannelType.DM | 1 |
 | services/bot-client/src/utils/forwardedMessageUtils.ts | MessageReferenceType.Forward | 1 |
+| services/bot-client/src/utils/memberJoinDescription.ts | MessageType.UserJoin | 1 |
 | services/bot-client/src/utils/messageTypeUtils.ts | MessageType.ChatInputCommand | 1 |
 | services/bot-client/src/utils/messageTypeUtils.ts | MessageType.ContextMenuCommand | 1 |
 | services/bot-client/src/utils/messageTypeUtils.ts | MessageType.Default | 1 |
@@ -3309,4 +3316,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3239 entries across 7430 sites.
+Total: 3246 entries across 7440 sites.
