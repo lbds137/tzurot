@@ -3,10 +3,11 @@ id: TASK-1870
 title: >-
   Remove the shapes.inc import and export feature, keeping everything already
   imported
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-23T06:17:01Z'
-updated_date: '2026-12-23T06:21:34Z'
+updated_date: '2026-12-23T11:14:16Z'
 labels:
   - area:ai-worker
   - size:L
