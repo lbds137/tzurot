@@ -130,48 +130,11 @@ multi-line sibling drops something.
 
 ## Lossy steps are for known output shapes
 
-A filter pipe is only the most visible member of the class: ANY lossy step
-between fresh data and your eyes converts a failure signal into "no data".
-The observed shapes: grep/sed/tail/head pipes; `2>/dev/null` (a malformed
-identifier's error vanishes, leaving empty stdout that reads as absence);
-an encoding transform between writing and searching (`json.dumps` escapes
-`—` to `\u2014`, so a literal grep misses a marker that IS present); and
-grepping for a form your own extraction normalized rather than the form
-actually on disk. Run a first-run or diagnostic command raw, stderr
-attached; add lossy steps only once the output shape — including its
-FAILURE shape — is known.
+Harness `core.md` § Lossy steps are for known output shapes governs; this copy keeps the checks for readers without it. Run a first-run or diagnostic command raw, stderr attached; add a lossy step (a filter pipe, `2>/dev/null`, an encoding transform) only once the output shape, FAILURE shape included, is known.
 
-The read-side tell is the actual moment of failure: an empty or oddly short
-result indicts your own invocation before it says anything about the data.
-Check, in order: (a) did I suppress or filter stderr, (b) am I searching for
-a form I produced rather than the stored form, (c) is every identifier and
-argument complete and well-formed, (d) am I querying the branch I mean. A
-working-tree read — `grep`, `ls`, `git grep` with no ref, the tracker CLI —
-answers for the CURRENT checkout, and it misleads in BOTH directions: from a
-feature branch, everything committed to `develop` since the cut reads as
-absent; from `develop`, the branch's own new files read as absent. Name a ref
-(`git grep <pat> origin/develop`, `git show <ref>:<path>`,
-`git ls-tree -r --name-only <ref>`) whenever the answer has to hold somewhere
-other than the checkout you are standing in. Only after those pass does "the
-data isn't there" become a hypothesis — and stating it is governed by
-harness `core.md` § Lossy steps are for known output shapes (its "List why it
-could come back empty before blaming the store" bullet). Seyag's
-`lossy-pipe-guard` (where the plugin is enabled) blocks only two write-side
-shapes pre-hoc — a filtered `git commit`/`push`, and a `gh` read truncated by
-head/tail/`sed -n`; for everything else the read-side check above is yours to
-run (no hook can carry it: it needs the command's result).
-
-That tell only fires on a result that LOOKS wrong; the costlier half of this
-class produces a plausible one — a window that hides the deciding section, or
-an aggregate summed from the visible rows and reported as the total. So this
-half triggers at CLAIM time. Before stating what a file says or does not say,
-read it whole or state the window you read. Before stating a count, sum, or
-ranking as complete, derive it from the whole result set rather than the part
-on screen — and RE-derive it whenever the thing it counts changes (a rebase, a
-trim, more cases), not only when first written. An exit code read through a
-pipeline is the same seam: `PIPESTATUS` is indexed per stage, so `[0]` is the
-FIRST command's status, not the one whose result you want — index the stage you
-mean, or do not pipe.
+- **An empty or oddly short result** indicts your own invocation first. Check, in order: (a) did I suppress or filter stderr, (b) am I searching for a form I produced rather than the stored form, (c) is every identifier and argument complete and well-formed, (d) am I querying the branch I mean.
+- **A working-tree read** (`grep`, `ls`, `git grep` with no ref, the tracker CLI) answers for the CURRENT checkout only, and misleads in both directions: from a feature branch, everything committed to `develop` since the cut reads as absent; from `develop`, the branch's own new files do. Name a ref (`git grep <pat> origin/develop`, `git show <ref>:<path>`, `git ls-tree -r --name-only <ref>`) when the answer has to hold elsewhere.
+- **At claim time**, a plausible partial result is the costlier half. Before stating what a file says or does not say, read it whole or state the window you read. Derive a count, sum or ranking from the whole result set, and RE-derive it whenever the thing it counts changes. `PIPESTATUS[0]` is the FIRST command's status: index the stage you mean, or do not pipe.
 
 ## Reviews are collaborators, not gates to survive
 

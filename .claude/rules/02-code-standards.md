@@ -1,3 +1,18 @@
+---
+paths:
+  - 'services/**'
+  - 'packages/**'
+  - 'prisma/**'
+  - 'scripts/**'
+  - 'tests/**'
+  - '.claude/hooks/**'
+  - '.husky/**'
+  - 'eslint.config.js'
+  - 'vitest*.ts'
+  - 'package.json'
+  - 'pnpm-workspace.yaml'
+---
+
 # Code Standards
 
 ## ESLint Limits (CI Enforced)
@@ -71,7 +86,7 @@ value for a repeated flag", "the timeout means it was delivered": probe (a
 
 In CODE files the VALUE half (`never null`, `always populated`, `cannot be
 <value>`) is caught mechanically by `claim-shape-guard.sh`, which skips `*.md`
-and the `.claude/` tree — so a value claim in prose is this rule's too. The
+and the `.claude/` tree. The
 rest (behavioral, algorithmic, security) is judgment.
 
 ## A New Branch Beside an Old One Needs a Two-Way Sweep

@@ -43,6 +43,7 @@ Proven across the full accepted-artifact set in `docs/proposals/backlog/`.
 
 ### 2. Draft (decision table + open calls)
 
+- Read `.claude/rules/01-architecture.md` (and `03-database.md` when the design touches schema) first; both are path-scoped and design work may never open a matching file.
 - One artifact in `docs/proposals/backlog/<slug>.md`. Header: Status (Draft),
   what it supersedes/extends, owner directives verbatim, grounding provenance.
 - Body: the system-as-is (verified facts only) → numbered decisions (D1..Dn),

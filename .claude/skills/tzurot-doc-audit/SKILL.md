@@ -75,7 +75,7 @@ Stamp it when done: `pnpm ops cadence:mark memory-prune`, then commit
 | `09-interaction-style.md` | Interaction guidance still reflects current feedback (no premature-stopping, etc.)?                                                    |
 | `10-working-posture.md`   | Each posture still names a trigger → behavior? Cross-references to rules/skills resolve?                                               |
 
-**Scoped-rules glob check (03, 04, 08):** do the `paths:` globs still match where each rule's domain lives? A package move silently un-scopes a rule — this is the recorded mitigation for the declined glob-validation guard (per-file dispositions: `docs/local/task-815-design.md` on the owning checkout).
+**Scoped-rules glob check (01, 02, 03, 04, 07, 08):** do the `paths:` globs still match where each rule's domain lives? A package move silently un-scopes a rule — this is the recorded mitigation for the declined glob-validation guard.
 
 **How to verify 05-tooling.md:** 05 carries decision-point triggers only — do NOT diff it against `pnpm ops --help` (that finds false "missing" commands and invites re-bloating always-loaded 05; `guard:ops-doc` already pins the inventory to `OPS_CLI_REFERENCE.md`). Spot-check that each named trigger's command still exists (`pnpm quality --help` for the quality description).
 

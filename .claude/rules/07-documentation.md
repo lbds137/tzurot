@@ -1,12 +1,24 @@
+---
+paths:
+  - 'docs/**'
+  - '.claude/rules/**'
+  - '.claude/skills/**'
+  - 'README.md'
+  - 'CLAUDE.md'
+  - 'services/*/CLAUDE.md'
+  - 'services/*/README.md'
+  - 'packages/*/README.md'
+---
+
 # Documentation Standards
 
 ## Three-Layer System
 
-| Layer     | Directory         | Purpose              | Loaded    |
-| --------- | ----------------- | -------------------- | --------- |
-| Rules     | `.claude/rules/`  | Constraints ("what") | Always    |
-| Skills    | `.claude/skills/` | Procedures ("how")   | On invoke |
-| Reference | `docs/`           | Rationale ("why")    | On read   |
+| Layer     | Directory         | Purpose              | Loaded                                                        |
+| --------- | ----------------- | -------------------- | ------------------------------------------------------------- |
+| Rules     | `.claude/rules/`  | Constraints ("what") | Always, or on touching a matching path (`paths:` frontmatter) |
+| Skills    | `.claude/skills/` | Procedures ("how")   | On invoke                                                     |
+| Reference | `docs/`           | Rationale ("why")    | On read                                                       |
 
 Each layer points down. No upward references. No duplicated content.
 
@@ -54,6 +66,8 @@ Two corollaries: tracked surfaces (commit messages, PR bodies, backlog entries) 
 ## Command Blocks Are Code
 
 A command block in a rule, skill, or reference doc is code that a future session runs verbatim. It ships only after it has been executed in the state it is written for, including the failure or edge state it exists to detect, not only the ordinary one. The prose beside it records what that run observed, not what the author expected. Reading cannot substitute for running, because the reader brings the same model of the command that the author used when writing it. An example commit message, branch name, or config snippet counts as a command too: run it through the hook or validator that will judge it. This is the documentation form of the execute-before-trust rules in `00-critical.md` (the end-to-end dev exercise for ops tooling, and the probe before an external-system claim).
+
+A value claim in prose (`never null`, `always populated`, `cannot be <value>`) needs the same probe or a hedge: `claim-shape-guard.sh` skips `*.md` and `.claude/`, so nothing mechanical catches it here.
 
 ## Reference Root Files
 
