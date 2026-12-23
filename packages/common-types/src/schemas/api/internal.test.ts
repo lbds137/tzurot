@@ -884,6 +884,21 @@ describe('RoutingContextResponseSchema', () => {
       RoutingContextResponseSchema.safeParse({ ...valid, contextEpoch: 'yesterday' }).success
     ).toBe(false);
   });
+
+  it('keeps a valid turnMode through the parse', () => {
+    const turnMode = { usesPast: false, leavesTrace: true, knowsYou: true };
+    expect(RoutingContextResponseSchema.parse({ ...valid, turnMode }).turnMode).toEqual(turnMode);
+  });
+
+  it('rejects a malformed turnMode', () => {
+    expect(
+      RoutingContextResponseSchema.safeParse({ ...valid, turnMode: { usesPast: true } }).success
+    ).toBe(false);
+  });
+
+  it('accepts an absent turnMode', () => {
+    expect(RoutingContextResponseSchema.parse(valid)).not.toHaveProperty('turnMode');
+  });
 });
 
 describe('SecretRotationStatusResponseSchema', () => {

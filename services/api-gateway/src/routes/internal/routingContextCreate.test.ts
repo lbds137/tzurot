@@ -10,6 +10,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
+import type { Redis } from 'ioredis';
 
 const mockResolveRoutingContext = vi.fn();
 
@@ -42,6 +43,7 @@ vi.mock('@tzurot/identity', async () => {
 
 import { handleRoutingContextCreate } from './routingContextCreate.js';
 import { stubRouteResolvers } from '../../test/shared-route-test-utils.js';
+import { MemoryModeSessionManager } from '../../services/MemoryModeSessionManager.js';
 
 const VALID_BODY = {
   discordId: '278863839632818186',
@@ -58,7 +60,16 @@ const RESOLVED = {
   contextEpoch: '2026-06-20T00:00:00.000Z',
 };
 
-function buildApp(): express.Express {
+const store = new Map<string, string>();
+const fakeRedis = {
+  get: vi.fn((key: string) => Promise.resolve(store.get(key) ?? null)),
+  setex: vi.fn((key: string, _ttl: number, value: string) =>
+    Promise.resolve(store.set(key, value))
+  ),
+};
+const redis = fakeRedis as unknown as Redis;
+
+function buildApp(redisClient: Redis | null = redis): express.Express {
   const app = express();
   app.use(express.json());
   app.post(
@@ -66,14 +77,79 @@ function buildApp(): express.Express {
     handleRoutingContextCreate({
       prisma: {} as unknown as PrismaClient,
       ...stubRouteResolvers(),
+      redis: redisClient ?? undefined,
     })
   );
   return app;
 }
 
+/** Seed an incognito session the way the gateway writes one: under the Discord id. */
+async function enableIncognito(): Promise<void> {
+  await new MemoryModeSessionManager(redis, 'incognito').enable(
+    VALID_BODY.discordId,
+    VALID_BODY.personalityId,
+    '1h'
+  );
+}
+
 describe('POST /api/internal/v1/routing-context', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    store.clear();
+    fakeRedis.get.mockImplementation((key: string) => Promise.resolve(store.get(key) ?? null));
+  });
   afterEach(() => vi.restoreAllMocks());
+
+  it('returns the turn mode stored under the Discord id', async () => {
+    mockResolveRoutingContext.mockResolvedValue(RESOLVED);
+    await enableIncognito();
+
+    const response = await request(buildApp())
+      .post('/internal/v1/routing-context')
+      .send(VALID_BODY);
+
+    expect(response.status).toBe(200);
+    expect(response.body.turnMode).toEqual({
+      usesPast: true,
+      leavesTrace: false,
+      knowsYou: true,
+    });
+  });
+
+  it('returns 503 and no mode when the store fails twice', async () => {
+    mockResolveRoutingContext.mockResolvedValue(RESOLVED);
+    fakeRedis.get.mockRejectedValue(new Error('store down'));
+
+    const response = await request(buildApp())
+      .post('/internal/v1/routing-context')
+      .send(VALID_BODY);
+
+    expect(response.status).toBe(503);
+    expect(response.body).not.toHaveProperty('turnMode');
+  });
+
+  it('returns the right mode when one store read fails', async () => {
+    mockResolveRoutingContext.mockResolvedValue(RESOLVED);
+    await enableIncognito();
+    fakeRedis.get.mockRejectedValueOnce(new Error('connection reset'));
+
+    const response = await request(buildApp())
+      .post('/internal/v1/routing-context')
+      .send(VALID_BODY);
+
+    expect(response.status).toBe(200);
+    expect(response.body.turnMode).toMatchObject({ usesPast: true, leavesTrace: false });
+  });
+
+  it('returns 503 when there is no Redis client', async () => {
+    mockResolveRoutingContext.mockResolvedValue(RESOLVED);
+
+    const response = await request(buildApp(null))
+      .post('/internal/v1/routing-context')
+      .send(VALID_BODY);
+
+    expect(response.status).toBe(503);
+  });
 
   it('resolves and returns the routing bundle', async () => {
     mockResolveRoutingContext.mockResolvedValue(RESOLVED);
@@ -103,6 +179,8 @@ describe('POST /api/internal/v1/routing-context', () => {
 
     expect(response.status).toBe(400);
     expect(response.body.error).toBeDefined();
+    // A refused provisioning never reaches the session store
+    expect(fakeRedis.get).not.toHaveBeenCalled();
   });
 
   it('returns 400 when the request body is invalid', async () => {

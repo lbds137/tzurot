@@ -36,6 +36,7 @@ import {
   CONFIG_SOURCE_IDS,
   type ConfigSourceId,
 } from './schemas/index.js';
+import { turnModeSchema, type TurnMode } from './schemas/message.js';
 import { COALESCING } from '../constants/message.js';
 import { JobType, JobStatus } from '../constants/queue.js';
 import { DiscordSnowflakeSchema, RetentionNoticeKindSchema } from '../schemas/api/internal.js';
@@ -113,6 +114,11 @@ export interface JobContext {
   crossChannelHistory?: CrossChannelHistoryGroupEntry[];
   /** Whether the triggering message was a voice message (used for voice-only TTS mode) */
   isVoiceMessage?: boolean;
+  /**
+   * The author's privacy mode when the triggering message arrived. Absent means
+   * the producer is older than this field; the worker then reads the store.
+   */
+  turnMode?: TurnMode;
   /**
    * Raw Discord-origin assembly inputs, the source worker-side context
    * assembly derives the job's context from. See rawAssemblyInputsSchema.
@@ -495,6 +501,8 @@ const jobContextBaseSchema = z.object({
   incognito: z.boolean().optional(),
   crossChannelHistory: z.array(crossChannelHistoryGroupSchema).optional(),
   isVoiceMessage: z.boolean().optional(),
+  /** Privacy mode at arrival; absent means an older producer and the worker reads the store. */
+  turnMode: turnModeSchema.optional(),
   rawAssemblyInputs: rawAssemblyInputsSchema.optional(),
   skippedMessages: z.array(skippedMessageSchema).max(COALESCING.MAX_SKIPPED_MESSAGES).optional(),
   reroll: rerollContextSchema.optional(),

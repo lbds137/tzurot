@@ -4,9 +4,14 @@
  * Two independent causes skip the long-term-memory write:
  * - an anonymous summon (`summonAnonymity.kind === 'incognito'`): the persona is
  *   stripped as well;
- * - the requester's `/memory incognito` Redis session: a personal turn that keeps
- *   its persona. A reroll of such a turn carries the skip explicitly
+ * - the requester's `/memory incognito` session: a personal turn that keeps
+ *   its persona. The job's turn mode (`turnMode.leavesTrace`, the session as it
+ *   stood when the message arrived) decides; the Redis session is read only when
+ *   the job carries no mode. A reroll of such a turn carries the skip explicitly
  *   (`reroll.skipMemoryWrite`), because the session may have ended since.
+ *
+ * TASK-1835 owns removing the store fallback at all three reads (here, fresh
+ * mode in MemoryRetriever, and each skipped author in skippedDeferredMemories).
  *
  * The kind is reported with the result so the history row can record it and a
  * later reroll reproduces it; anonymity outranks a session when both hold.
@@ -25,12 +30,15 @@ export interface IncognitoResolution {
 }
 
 export async function resolveIncognito(
-  context: Pick<ConversationContext, 'summonAnonymity' | 'reroll' | 'userId'>,
+  context: Pick<ConversationContext, 'summonAnonymity' | 'reroll' | 'userId' | 'turnMode'>,
   isSessionActive: () => Promise<boolean>
 ): Promise<IncognitoResolution> {
   const summon = context.summonAnonymity?.kind === 'incognito';
+  const { turnMode } = context;
   const session =
-    !summon && (context.reroll?.skipMemoryWrite === true || (await isSessionActive()));
+    !summon &&
+    (context.reroll?.skipMemoryWrite === true ||
+      (turnMode !== undefined ? !turnMode.leavesTrace : await isSessionActive()));
   const kindOf = summon ? 'summon' : session ? 'session' : undefined;
   return { active: summon || session, summon, kind: kindOf };
 }

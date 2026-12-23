@@ -9,10 +9,11 @@
  * POST /api/user/memory/fresh - Enable fresh mode
  * DELETE /api/user/memory/fresh - Disable fresh mode
  *
- * All three are the shared memory-mode handlers (see memoryModeHandlers.ts);
- * the ai-worker checks the `fresh:` Redis keys at retrieval time. The
- * generated mounts.ts registers the handler exports directly — there is no
- * local router factory.
+ * All three are the shared memory-mode handlers (see memoryModeHandlers.ts).
+ * The gateway reads the session when a message arrives and the job carries the
+ * result as its turn mode; the ai-worker reads the `fresh:` Redis keys only for
+ * a job with no turn mode. The generated mounts.ts registers the handler
+ * exports directly — there is no local router factory.
  */
 
 import { userRoutes } from '@tzurot/clients';

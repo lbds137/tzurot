@@ -1435,9 +1435,9 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/character/slashChatGates.ts | id | 3 |
 | services/bot-client/src/services/character/slashChatGates.ts | type | 1 |
 | services/bot-client/src/services/character/tagPool.ts | escapeMarkdown | 1 |
-| services/bot-client/src/services/coalescingHoldability.ts | author | 3 |
+| services/bot-client/src/services/coalescingHoldability.ts | author | 1 |
 | services/bot-client/src/services/coalescingHoldability.ts | createdTimestamp | 7 |
-| services/bot-client/src/services/coalescingHoldability.ts | id | 6 |
+| services/bot-client/src/services/coalescingHoldability.ts | id | 2 |
 | services/bot-client/src/services/contextBuilder/GuildMemberResolver.ts | author | 1 |
 | services/bot-client/src/services/contextBuilder/GuildMemberResolver.ts | cache | 1 |
 | services/bot-client/src/services/contextBuilder/GuildMemberResolver.ts | displayHexColor | 2 |
@@ -3309,4 +3309,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3239 entries across 7436 sites.
+Total: 3239 entries across 7430 sites.

@@ -14,6 +14,7 @@ import type {
   IncognitoKind,
   ReferencedMessage,
   StoredReferencedMessage,
+  TurnMode,
 } from '@tzurot/common-types/types/schemas/message';
 import type {
   LoadedPersonality,
@@ -193,6 +194,13 @@ export interface ConversationContext {
   /** Set when this turn regenerates an existing reply; `skipMemoryWrite` carries a session-incognito reroll. */
   reroll?: RerollContext;
   /**
+   * The privacy mode `userId` had when the triggering message arrived, as
+   * carried by the job. It decides memory retrieval and the memory write.
+   * Absent means the producer is older than this field, and the stored session
+   * is read instead.
+   */
+  turnMode?: TurnMode;
+  /**
    * Skipped activation triggers coalesced into this follow-up turn. Each entry
    * produces an additional deferred-memory interaction attributed to its own
    * author and resolved against `rawConversationHistory` by `messageId`.
@@ -207,7 +215,8 @@ export interface ConversationContext {
    * `incognito ?? isWeighIn`, which is what let the anonymity decision drift
    * across sites. Optional so unrelated tests need not declare it —
    * absent reads as a personal summon (the safe default: memory works). Distinct
-   * from the Redis `/memory incognito` session checked separately at write time.
+   * from the `/memory incognito` session, which arrives as `turnMode` (the
+   * Redis session is read only when the job carries no turn mode).
    */
   summonAnonymity?: SummonAnonymity;
   activePersonaId?: string;

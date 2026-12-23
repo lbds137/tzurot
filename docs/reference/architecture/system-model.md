@@ -31,7 +31,7 @@
 1. **A message becomes a character reply** (the spine). MessageCreate → filter gates
    (bot/denylist/empty) → trigger match (reply-to-webhook · activated channel · @tags ·
    DM session · /chat-random-chime) → one consolidated routing-context read (provisions
-   the user on first contact) → persist the user turn → enqueue `llm-generation` (with
+   the user on first contact, reads their privacy mode for the turn) → persist the user turn → enqueue `llm-generation` (with
    `audio-transcription`/`image-description` as dependency jobs) → ai-worker assembles
    context and invokes the model → result lands via Redis → bot-client delivers through
    a per-character webhook → confirm-delivery → persist the assistant turn. Multi-tag

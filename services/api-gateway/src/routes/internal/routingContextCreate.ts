@@ -14,6 +14,10 @@
  * bot-client. The orchestration lives in `resolveRoutingContext` (identity)
  * so it is unit-tested independently of HTTP.
  *
+ * The response also carries `turnMode`, the user's privacy mode read from the
+ * session store here so one value can travel with the turn. When the store
+ * cannot be read the route answers 503 rather than omit or guess a mode.
+ *
  * **Authentication**: `X-Service-Auth` enforcement happens upstream via the
  * global `requireServiceAuth()` on `/internal/*` in api-gateway's index.
  */
@@ -31,6 +35,7 @@ import { sendContractSuccess, sendError } from '../../utils/responseHelpers.js';
 import { ErrorResponses } from '../../utils/errorResponses.js';
 import { sendZodError } from '../../utils/zodHelpers.js';
 import { getOrCreateUserService } from '../../services/AuthMiddleware.js';
+import { resolveTurnMode, TurnModeUnavailableError } from '../../services/turnModeResolver.js';
 import type { RouteDeps } from '../routeDeps.js';
 
 const logger = createLogger('internal-routing-context');
@@ -67,10 +72,38 @@ export const handleRoutingContextCreate = (deps: RouteDeps): RequestHandler => {
       return;
     }
 
+    const unavailable = (): void => {
+      sendError(res, ErrorResponses.serviceUnavailable('Privacy mode is temporarily unavailable'));
+    };
+    if (deps.redis === undefined) {
+      logger.error({ userId: result.userId }, 'No Redis client, cannot resolve turn mode');
+      unavailable();
+      return;
+    }
+
+    let turnMode;
+    try {
+      // Sessions are keyed on the Discord id, not the internal user UUID
+      turnMode = await resolveTurnMode(
+        deps.redis,
+        parseResult.data.discordId,
+        parseResult.data.personalityId
+      );
+    } catch (error) {
+      if (!(error instanceof TurnModeUnavailableError)) {
+        throw error;
+      }
+      unavailable();
+      return;
+    }
+
     logger.debug(
       { userId: result.userId, personaId: result.personaId },
       'Routing context resolved'
     );
-    sendContractSuccess(res, RoutingContextResponseSchema, result satisfies RoutingContextResponse);
+    sendContractSuccess(res, RoutingContextResponseSchema, {
+      ...result,
+      turnMode,
+    } satisfies RoutingContextResponse);
   });
 };

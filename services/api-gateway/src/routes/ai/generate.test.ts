@@ -384,6 +384,34 @@ describe('POST /api/internal/ai/generate', () => {
       expect(passedContext?.skippedMessages).toBeUndefined();
     });
 
+    it('carries the turn mode and each skipped entry its own mode into the job context', async () => {
+      const turnMode = { usesPast: true, leavesTrace: true, knowsYou: true };
+      const skipped = [
+        {
+          messageId: 'msg-1',
+          authorId: 'user-1',
+          turnMode: { usesPast: false, leavesTrace: true, knowsYou: true },
+        },
+        {
+          messageId: 'msg-2',
+          authorId: 'user-2',
+          turnMode: { usesPast: true, leavesTrace: false, knowsYou: true },
+        },
+      ];
+
+      const response = await request(app)
+        .post('/generate')
+        .send({
+          ...validBody,
+          context: { ...validBody.context, turnMode, skippedMessages: skipped },
+        });
+
+      expect(response.status).toBe(202);
+      const passedContext = mockCreateJobChain.mock.calls[0]?.[0]?.context;
+      expect(passedContext?.turnMode).toEqual(turnMode);
+      expect(passedContext?.skippedMessages).toEqual(skipped);
+    });
+
     it('rejects skippedMessages exceeding COALESCING.MAX_SKIPPED_MESSAGES with 400', async () => {
       const overCap = Array.from({ length: COALESCING.MAX_SKIPPED_MESSAGES + 1 }, (_, i) => ({
         messageId: `msg-${i}`,

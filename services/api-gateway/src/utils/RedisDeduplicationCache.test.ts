@@ -536,6 +536,25 @@ describe('RedisDeduplicationCache', () => {
       expect(keyA).not.toBe(keyB);
     });
 
+    it('should hash requests that differ only in turnMode identically', async () => {
+      const base = createMockRequest('Hello world');
+      const withMode = (leavesTrace: boolean) => {
+        const turnMode = { usesPast: true, leavesTrace, knowsYou: true };
+        return {
+          ...base,
+          context: {
+            ...base.context,
+            turnMode,
+            skippedMessages: [{ messageId: 'msg-1', authorId: 'user-1', turnMode }],
+          },
+        };
+      };
+
+      const [keyTraced, keyUntraced] = await reserveKeys(withMode(true), withMode(false));
+
+      expect(keyTraced).toBe(keyUntraced);
+    });
+
     it('should treat undefined and empty skippedMessages arrays identically', async () => {
       const base = createMockRequest('Hello world');
       const [keyUndefined, keyEmpty] = await reserveKeys(base, {

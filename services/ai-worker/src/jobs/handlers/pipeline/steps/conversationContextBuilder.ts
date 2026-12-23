@@ -55,6 +55,7 @@ export function buildConversationContext(
     isWeighIn: jobContext.isWeighIn,
     summonAnonymity,
     reroll: jobContext.reroll,
+    turnMode: jobContext.turnMode,
     activePersonaId: jobContext.activePersonaId,
     activePersonaName: jobContext.activePersonaName,
     // Guild-specific info for participants (roles, color, join date)
