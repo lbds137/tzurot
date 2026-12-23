@@ -34,6 +34,13 @@ Known gaps at filing (read in the code unless marked):
 - `llm_diagnostic_logs` (7 days) and `job_results` (delivered rows, 24 hours) are removed by age only. Undelivered `job_results` rows are not removed by that job.
 - Still to read: the buffers in `MultiTagCoordinator` and `ResponseOrderingService`, kept failed BullMQ jobs, the dev copy of the owner diagnostic rows (`ownerDiagnosticLogCopy.ts`), and the memory preview filter in Redis.
 
+Gaps found while fixing TASK-1861 (read in the code, none reproduced):
+- `personality/delete.ts` counts pending memories, then deletes them only when that count was above zero, so one created in between keeps its text after the character is gone. Drop the condition.
+- `memorySingle.ts` soft-deletes one memory and never looks at pending rows. Whether a pending row can still hold the same text there is not examined for chunked memories.
+- A reroll abort with no usable job result deletes pending rows only for the row's own persona, but updates memories for all of the owner's personas. A pending row under another persona survives and can be stored later.
+- An edited reply rewrites a pending row's text in place. The retry then writes a memory id that differs from the one an earlier plan or job result named.
+- Memory and pending ids are hashes of the exchange text. When two exchanges, or two reroll attempts, have identical text, removing one removes the memory of the other. Reporting the existing pending id on a unique violation was considered and rejected: an abort would then delete a pending row owned by a different live exchange. The fix is an owner check, not a wider id list.
+
 Order: the store list comes before TASK-1800 slices B and C. TASK-1859 and TASK-1861 go through the shared path unless 1861 is needed sooner.
 
 Acceptance:
