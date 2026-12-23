@@ -9,7 +9,6 @@
     "Preset",
     "Settings",
     "Voice",
-    "Shapes",
     "Memory",
     "History",
     "Channel",
@@ -2528,96 +2527,6 @@
         ],
         "name": "settings",
         "description": "Manage your account settings",
-        "type": 1
-      }
-    },
-    {
-      "name": "shapes",
-      "category": "Shapes",
-      "description": "Import and export character data from shapes.inc",
-      "handlers": {
-        "execute": true,
-        "autocomplete": true,
-        "selectMenu": true,
-        "button": true,
-        "modal": true
-      },
-      "componentPrefixes": [],
-      "data": {
-        "options": [
-          {
-            "type": 1,
-            "name": "auth",
-            "description": "Authenticate with your shapes.inc session cookie",
-            "options": []
-          },
-          {
-            "type": 1,
-            "name": "logout",
-            "description": "Remove your stored shapes.inc credentials",
-            "options": []
-          },
-          {
-            "type": 1,
-            "name": "browse",
-            "description": "Browse your owned shapes.inc characters",
-            "options": []
-          },
-          {
-            "type": 1,
-            "name": "import",
-            "description": "Import a shapes.inc character",
-            "options": [
-              {
-                "autocomplete": true,
-                "type": 3,
-                "name": "slug",
-                "description": "The shapes.inc character username/slug",
-                "required": true,
-                "max_length": 100
-              },
-              {
-                "type": 3,
-                "choices": [
-                  {
-                    "name": "Full Character",
-                    "value": "full"
-                  },
-                  {
-                    "name": "Memory Only",
-                    "value": "memory_only"
-                  }
-                ],
-                "name": "import-type",
-                "description": "Import type (default: full)",
-                "required": false
-              }
-            ]
-          },
-          {
-            "type": 1,
-            "name": "export",
-            "description": "Export a shapes.inc character data",
-            "options": [
-              {
-                "autocomplete": true,
-                "type": 3,
-                "name": "slug",
-                "description": "The shapes.inc character username/slug",
-                "required": true,
-                "max_length": 100
-              }
-            ]
-          },
-          {
-            "type": 1,
-            "name": "status",
-            "description": "View credential status and import history",
-            "options": []
-          }
-        ],
-        "name": "shapes",
-        "description": "Import and export character data from shapes.inc",
         "type": 1
       }
     },

@@ -43,8 +43,6 @@ export const ENTITY_GLYPH_ALLOWLIST: Readonly<Record<string, number>> = {
   'services/bot-client/src/commands/preset/config.ts': 2,
   'services/bot-client/src/commands/preset/presetSections.ts': 2,
   'services/bot-client/src/commands/settings/defaults/edit.ts': 1,
-  'services/bot-client/src/commands/shapes/detail.ts': 1,
-  'services/bot-client/src/commands/shapes/status.ts': 1,
   'services/bot-client/src/commands/voice/stt/set.ts': 1,
   'services/bot-client/src/commands/voice/view.ts': 1,
   'services/bot-client/src/processors/PersonalityTriggerProcessor.ts': 1,

@@ -2,8 +2,8 @@
  * Browse Select Menu Factory
  *
  * Shared factory for constructing Discord select menus across browse-style
- * commands (character, preset, persona, inspect, deny, shapes, admin servers,
- * memory). Replaces ~8 near-identical inline implementations with one
+ * commands (character, preset, persona, inspect, deny, admin servers,
+ * memory). Replaces near-identical inline implementations with one
  * standardized builder.
  *
  * Design notes (see PR review for full rationale):

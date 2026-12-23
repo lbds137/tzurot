@@ -154,8 +154,8 @@ export async function handlePurgeHistory(context: DeferredCommandContext): Promi
       // Only the channelId (a ≤20-char snowflake) rides the customId — the
       // slug can reach SLUG_MAX_LENGTH (50), which blows Discord's 100-char
       // customId budget and made setCustomId THROW for long-slugged
-      // characters. The slug rides the embed footer instead (the shapes
-      // pattern) and is read back from the parent message in the handlers.
+      // characters. The slug rides the embed footer instead and is
+      // read back from the parent message in the handlers.
       entityId: channelId,
       footerText: `slug:${personalitySlug}`,
     });

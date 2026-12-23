@@ -30,7 +30,6 @@ export type UxEntityKind =
   | 'voice'
   | 'apiKey'
   | 'denial'
-  | 'shapes'
   | 'alias';
 
 /**
@@ -55,7 +54,6 @@ export const ENTITY_EMOJI: Readonly<Record<UxEntityKind, string>> = {
   voice: '🎤',
   apiKey: '💳',
   denial: '🚫',
-  shapes: '🔗',
   // Post-spec entity: character aliases became a first-class browsable surface
   // after the spec's table was authored; 🏷️ was established with that surface.
   alias: '🏷️',

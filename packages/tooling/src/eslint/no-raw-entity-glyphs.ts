@@ -63,7 +63,6 @@ export const ENTITY_GLYPHS: readonly string[] = [
   '🎤', // voice
   '💳', // apiKey
   '🚫', // denial
-  '🔗', // shapes
   '🏷️', // alias
 ];
 
