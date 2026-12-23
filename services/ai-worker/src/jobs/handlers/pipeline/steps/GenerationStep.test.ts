@@ -789,6 +789,79 @@ describe('GenerationStep', () => {
           quotaFallbackResultTransform.fn = null;
         }
       });
+
+      it('stores the job turn mode in the diagnostic payload meta', async () => {
+        const create = vi.fn().mockResolvedValue(undefined);
+        const prisma = {
+          user: { findUnique: vi.fn().mockResolvedValue(null) },
+          llmDiagnosticLog: { create },
+        } as unknown as PrismaClient;
+        const localStep = new GenerationStep(mockRAGService, prisma);
+        const turnMode = { usesPast: true, leavesTrace: false, knowsYou: false };
+
+        vi.mocked(mockRAGService.generateResponse).mockResolvedValue({
+          content: '',
+          retrievedMemories: 0,
+          tokensIn: 1,
+          tokensOut: 1,
+        });
+
+        await localStep.process({
+          job: createMockJob({ context: { ...createValidJobData().context, turnMode } }),
+          startTime: Date.now(),
+          config: baseConfig,
+          auth: baseAuth,
+          preparedContext: basePreparedContext,
+        });
+
+        await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+        expect(create).toHaveBeenCalledWith({
+          data: expect.objectContaining({
+            data: expect.objectContaining({ meta: expect.objectContaining({ turnMode }) }),
+          }),
+        });
+      });
+
+      it('stores a reroll diagnostic under the author userId, not the payer', async () => {
+        const create = vi.fn().mockResolvedValue(undefined);
+        const prisma = {
+          user: { findUnique: vi.fn().mockResolvedValue(null) },
+          llmDiagnosticLog: { create },
+        } as unknown as PrismaClient;
+        const localStep = new GenerationStep(mockRAGService, prisma);
+        const data = createValidJobData();
+        data.context.reroll = {
+          rowId: 'row-1',
+          attemptId: 'attempt-1',
+          payerUserId: 'operator-999',
+        };
+
+        vi.mocked(mockRAGService.generateResponse).mockResolvedValue({
+          content: '',
+          retrievedMemories: 0,
+          tokensIn: 1,
+          tokensOut: 1,
+        });
+
+        await localStep.process({
+          job: createMockJob(data),
+          startTime: Date.now(),
+          config: baseConfig,
+          auth: baseAuth,
+          preparedContext: basePreparedContext,
+        });
+
+        await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+        expect(create).toHaveBeenCalledWith({
+          data: expect.objectContaining({
+            userId: data.context.userId,
+            data: expect.objectContaining({
+              meta: expect.objectContaining({ userId: data.context.userId }),
+            }),
+          }),
+        });
+        expect(data.context.userId).not.toBe('operator-999');
+      });
     });
 
     describe('fallthroughTriggered metadata propagation', () => {

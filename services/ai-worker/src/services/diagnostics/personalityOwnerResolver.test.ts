@@ -126,6 +126,34 @@ describe('createDiagnosticCollectorForRequest', () => {
     const payload = collector.finalize();
     expect(payload.meta.guildId).toBeNull();
   });
+
+  it('records the turn mode in meta at creation', async () => {
+    mockFindUnique.mockResolvedValue({ discordId: '999' });
+    const turnMode = { usesPast: false, leavesTrace: false, knowsYou: true };
+    const collector = await createDiagnosticCollectorForRequest({
+      prisma: mockPrisma,
+      requestId: 'r1',
+      personalityId: 'p1',
+      personalityName: 'TestPersonality',
+      personalityOwnerInternalId: 'owner-uuid',
+      userId: 'user-discord-id',
+      turnMode,
+    });
+    expect(collector.finalize().meta.turnMode).toEqual(turnMode);
+  });
+
+  it('leaves meta.turnMode undefined when the job carried no mode', async () => {
+    mockFindUnique.mockResolvedValue({ discordId: '999' });
+    const collector = await createDiagnosticCollectorForRequest({
+      prisma: mockPrisma,
+      requestId: 'r1',
+      personalityId: 'p1',
+      personalityName: 'TestPersonality',
+      personalityOwnerInternalId: 'owner-uuid',
+      userId: 'user-discord-id',
+    });
+    expect(collector.finalize().meta.turnMode).toBeUndefined();
+  });
 });
 
 /**

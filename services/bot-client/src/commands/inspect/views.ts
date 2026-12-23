@@ -27,6 +27,7 @@ import type {
   DiagnosticMemoryEntry,
 } from '@tzurot/common-types/types/diagnostic';
 import type { ViewContext } from './viewContext.js';
+import { formatTurnModeLine } from './turnModeLine.js';
 import { escapeFenceBreaks } from '../../utils/fenceEscape.js';
 import {
   DEFAULT_MEMORY_STATE,
@@ -359,8 +360,10 @@ export function buildMemoryInspectorView(
   const budgetDropped = tokenBudget.memoriesDropped;
   const dedupDropped = Math.max(0, allMemories.length - includedTotal - budgetDropped);
 
+  const turnModeLine = formatTurnModeLine(payload.meta.turnMode);
   const lines: string[] = [
     `**Search Query:** ${inputProcessing.searchQuery !== null ? `"${inputProcessing.searchQuery}"` : UX_SENTINELS.NOT_SET} · **Fresh:** ${memoryRetrieval.freshModeEnabled ? 'on' : 'off'}`,
+    ...(turnModeLine !== undefined ? [turnModeLine] : []),
   ];
 
   // State annotation and filter buttons only make sense when there's something

@@ -105,6 +105,8 @@ export class DiagnosticCollector {
       guildId: options.guildId,
       channelId: options.channelId,
       timestamp: new Date().toISOString(),
+      // Recorded at creation so a failed turn's entry carries the mode too.
+      turnMode: options.turnMode,
     };
   }
 

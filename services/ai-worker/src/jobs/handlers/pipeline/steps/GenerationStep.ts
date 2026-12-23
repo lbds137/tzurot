@@ -234,6 +234,7 @@ export class GenerationStep implements IPipelineStep {
       personalityId: effectivePersonality.id,
       personalityName: effectivePersonality.name,
       personalityOwnerInternalId: effectivePersonality.ownerId,
+      turnMode: jobContext.turnMode,
     });
     // Stash on context so downstream pipeline stages can append data
     // before the orchestrator stores the final diagnostic log.
