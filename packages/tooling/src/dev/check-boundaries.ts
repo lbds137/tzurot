@@ -86,6 +86,8 @@ export const BOT_CLIENT_BANNED_COMMON_TYPES_PRISMA_SYMBOLS = [
   // bot-client runs no queries; its reader is utils/storedTurnMode.
   'leavesTraceSql',
   'LEAVES_TRACE_WHERE',
+  // utils/exportedRowFilters — Prisma filters for the account export and its smoke check.
+  'exportedRowFilters',
 ] as const;
 
 // The specifier arm spans ANY @tzurot/common-types subpath: the package's
