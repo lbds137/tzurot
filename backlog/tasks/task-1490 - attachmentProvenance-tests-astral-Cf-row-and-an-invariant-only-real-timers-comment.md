@@ -3,9 +3,10 @@ id: TASK-1490
 title: >-
   attachmentProvenance tests: astral Cf row and an invariant-only real-timers
   comment
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-21T03:31:00Z'
+updated_date: '2026-12-23T06:37:00Z'
 labels:
   - area:common-types
   - size:S
@@ -23,4 +24,6 @@ Why: PR #2775 (TASK-1375) review round 5 left two test nits. The format-characte
 What: add an astral Cf row (U+E0001) to the table; reword the beforeEach comment to state only the invariant (wall-clock timing needs real timers).
 
 Acceptance: the astral row passes on the fixed regex; the comment carries no present-state claim.
+
+Folded into TASK-1886 (2026-12-23): same code as its sibling cards, so they ship in one PR. The work is not done yet; TASK-1886 tracks it.
 <!-- SECTION:DESCRIPTION:END -->

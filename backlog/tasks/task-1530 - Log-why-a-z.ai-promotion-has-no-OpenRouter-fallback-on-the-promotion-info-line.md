@@ -1,9 +1,10 @@
 ---
 id: TASK-1530
 title: Log why a z.ai promotion has no OpenRouter fallback on the promotion info line
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-24T14:30:00Z'
+updated_date: '2026-12-23T06:39:51Z'
 labels:
   - area:ai-worker
   - size:S
@@ -21,4 +22,6 @@ Why: a fallback skipped because the OpenRouter catalog confirms the model absent
 What: add fallbackSkipReason (catalog-absent | or-key-failed) to the Auto-promoting info log in services/ai-worker/src/services/ProviderRouter.ts (grep fallbackAvailable: promotedRoute.fallback), set by attachPromotedFallback.
 
 Acceptance: a ProviderRouter test asserts the info log carries each reason.
+
+Folded into TASK-1895 (2026-12-23): same code as its sibling cards, so they ship in one PR. The work is not done yet; TASK-1895 tracks it.
 <!-- SECTION:DESCRIPTION:END -->

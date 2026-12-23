@@ -12,7 +12,7 @@ labels:
   - 'size:M'
   - 'state:ready'
 dependencies: []
-priority: low
+priority: medium
 ordinal: 1119000
 ---
 

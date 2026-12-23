@@ -1,9 +1,10 @@
 ---
 id: TASK-1340
 title: 'tracker:commit: AD/RD entries, shared porcelain parser, accurate refusal names'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-02T05:54:00Z'
+updated_date: '2026-12-23T06:40:32Z'
 labels:
   - area:tooling
   - size:S
@@ -21,4 +22,6 @@ Why: review on PR 2695 left these in packages/tooling/src/dev/tracker-commit.ts.
 What: handle AD and RD with a real-git test, move the parser and trailer builder to one shared module used by both commands, refuse only R as mixed-rename, give status failures their own check name, and isolate the test config.
 
 Acceptance: a real-git AD case passes; unit-closeout.ts and tracker-commit.ts share one parser.
+
+Folded into TASK-1897 (2026-12-23): same code as its sibling cards, so they ship in one PR. The work is not done yet; TASK-1897 tracks it.
 <!-- SECTION:DESCRIPTION:END -->

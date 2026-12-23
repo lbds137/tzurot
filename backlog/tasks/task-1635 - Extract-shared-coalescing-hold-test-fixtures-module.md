@@ -1,9 +1,10 @@
 ---
 id: TASK-1635
 title: Extract shared coalescing-hold test fixtures module
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-03T05:47:00Z'
+updated_date: '2026-12-23T06:36:08Z'
 labels:
   - area:bot-client
   - size:S
@@ -20,4 +21,6 @@ Why: claude-review nit on PR 2872 (TASK-1500 structure round) - the colocation m
 What: a small test-only module (coalescingTestFixtures.ts or similar) carrying the shared fixture builders + logger mock; both test files import it.
 Acceptance: both test files consume the shared module, all three suites green, cpd:filtered shows no new pair.
 Promote when: next touch of either test file, or a CPD hit on the fixtures.
+
+Folded into TASK-1883 (2026-12-23): same code as its sibling cards, so they ship in one PR. The work is not done yet; TASK-1883 tracks it.
 <!-- SECTION:DESCRIPTION:END -->

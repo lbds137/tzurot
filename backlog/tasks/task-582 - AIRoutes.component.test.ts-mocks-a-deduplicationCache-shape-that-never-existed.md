@@ -1,10 +1,10 @@
 ---
 id: TASK-582
 title: AIRoutes.component.test.ts mocks a deduplicationCache shape that never existed
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-08-13 11:13'
-updated_date: '2026-09-04 19:37'
+updated_date: '2026-12-23T06:31:26Z'
 labels:
   - 'area:api-gateway'
   - 'size:S'
@@ -24,6 +24,8 @@ Currently inert and verified so: every /generate case in that file (empty body, 
 Fix shape: correct the mock to export getDeduplicationCache returning an object with reserve/release, matching generate.test.ts. Landmine for whoever next adds a happy-path /generate case to this file - it will fail with a confusing TypeError rather than an obvious mock gap.
 
 Acceptance: the mock shape matches the real module, and a happy-path /generate case can be added to the component file without touching the mock. Source: PR 2085 review round 3, Low.
+
+Folded into TASK-1899 (2026-12-23): same code as its sibling cards, so they ship in one PR. The work is not done yet; TASK-1899 tracks it.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Comments

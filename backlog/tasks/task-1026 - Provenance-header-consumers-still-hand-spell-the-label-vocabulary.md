@@ -1,9 +1,10 @@
 ---
 id: TASK-1026
 title: Provenance-header consumers still hand-spell the label vocabulary
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-09-20 19:36'
+updated_date: '2026-12-23T06:38:44Z'
 labels:
   - 'area:ai-worker'
   - 'size:S'
@@ -31,4 +32,6 @@ How it arose: PR for TASK-1025 plus TASK-841 hoisted the emitters and their sani
 Fix shape: export a derived matcher beside HEADER_LABELS rather than exporting the raw array to each parser, so the escaping lives in one place too. Something like a `headerLabelPattern()` returning the alternation with each label regex-escaped, plus a SQL-safe form if `mine-attachment-goldens` still needs one. Re-point both sites at it. Add one test asserting that appending a label to HEADER_LABELS changes the derived pattern, which is the assertion that makes the drift impossible rather than merely unlikely.
 
 Acceptance: neither `allocationArms.ts` nor `mine-attachment-goldens.ts` contains a hand-spelled provenance label; a test fails if a label added to HEADER_LABELS does not reach the derived matcher; the three deliberately-excluded prose sites above are unchanged.
+
+Folded into TASK-1891 (2026-12-23): same code as its sibling cards, so they ship in one PR. The work is not done yet; TASK-1891 tracks it.
 <!-- SECTION:DESCRIPTION:END -->

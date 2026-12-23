@@ -3,10 +3,10 @@ id: TASK-803
 title: >-
   Alert-embed polish from the #2245 review tail — displayName vs name, plus
   three nits
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-08-28 23:24'
-updated_date: '2026-09-04 19:39'
+updated_date: '2026-12-23T06:31:43Z'
 labels:
   - 'area:bot-client'
   - 'size:S'
@@ -38,6 +38,8 @@ Acceptance: items 2, 3 and 4 closed or explicitly declined with a reason. Item 1
 Owner question: Now that item 1 is answered (keep personality.name), should this task be relabelled state:ready and scheduled, since items 2, 3 and 4 are agent-callable?
 Recommendation: Relabel to state:ready and schedule items 2-4 — the task's own text marks item 1 ANSWERED and describes the remainder as agent-callable, so nothing left in it is waiting on an owner decision.
 Resolved 2026-09-02: relabelled state:ready in the PR that introduced this convention; item 1 was answered by the owner on 2026-08-28 and items 2-4 are agent-callable.
+
+Folded into TASK-1872 (2026-12-23): same code as its sibling cards, so they ship in one PR. The work is not done yet; TASK-1872 tracks it.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Comments

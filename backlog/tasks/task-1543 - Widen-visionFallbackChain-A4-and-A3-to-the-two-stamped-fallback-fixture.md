@@ -1,9 +1,10 @@
 ---
 id: TASK-1543
 title: Widen visionFallbackChain A4 and A3 to the two-stamped fallback fixture
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-25T15:24:00Z'
+updated_date: '2026-12-23T06:37:20Z'
 labels:
   - area:ai-worker
   - size:S
@@ -21,4 +22,6 @@ Why: PR 2809 review round 6, finding 1. A3 and A4 in services/ai-worker/src/serv
 What: parameterize A4 (and A3) over the one- and two-stamped fixtures.
 
 Acceptance: the two-stamped A4 case exists, and a canary that removes the keyless filter for the floor turns it red.
+
+Folded into TASK-1887 (2026-12-23): same code as its sibling cards, so they ship in one PR. The work is not done yet; TASK-1887 tracks it.
 <!-- SECTION:DESCRIPTION:END -->

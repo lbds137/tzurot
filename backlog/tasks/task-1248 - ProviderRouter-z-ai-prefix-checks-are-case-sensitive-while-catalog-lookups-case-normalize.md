@@ -3,9 +3,10 @@ id: TASK-1248
 title: >-
   ProviderRouter z-ai/ prefix checks are case-sensitive while catalog lookups
   case-normalize
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-10-18 23:32'
+updated_date: '2026-12-23T06:39:51Z'
 labels:
   - 'area:ai-worker'
   - 'size:S'
@@ -23,4 +24,6 @@ Why: ProviderRouter (services/ai-worker/src/services/ProviderRouter.ts, tryAutoP
 What: count rows first (read-only: SELECT model FROM llm_configs WHERE model ILIKE 'z-ai/%' AND model NOT LIKE 'z-ai/%'). If any, normalize the prefix check (case-insensitive startsWith, keep the bare-name case) in the helper and both router sites; else decide whether to normalize at save time instead.
 
 Acceptance: an uppercase-prefixed model routes and falls through like the lowercase one, pinned by tests.
+
+Folded into TASK-1895 (2026-12-23): same code as its sibling cards, so they ship in one PR. The work is not done yet; TASK-1895 tracks it.
 <!-- SECTION:DESCRIPTION:END -->

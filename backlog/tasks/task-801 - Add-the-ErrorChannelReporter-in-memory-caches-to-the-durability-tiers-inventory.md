@@ -3,10 +3,10 @@ id: TASK-801
 title: >-
   Add the ErrorChannelReporter in-memory caches to the durability-tiers
   inventory
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-08-28 22:56'
-updated_date: '2026-09-04 19:38'
+updated_date: '2026-12-23T06:31:43Z'
 labels:
   - 'area:bot-client'
   - 'size:S'
@@ -28,6 +28,8 @@ Worth doing as a small pass rather than a three-row append: the same review note
 Also record the process-lifetime bound already written into the OCCURRENCE_TTL_MS comment: the counter resets on every bot-client deploy, so a #1 on a card is not proof the failure is novel.
 
 Acceptance: the three caches appear in the inventory with their tier and TTL, and the doc states whether it aims to be exhaustive.
+
+Folded into TASK-1872 (2026-12-23): same code as its sibling cards, so they ship in one PR. The work is not done yet; TASK-1872 tracks it.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Comments

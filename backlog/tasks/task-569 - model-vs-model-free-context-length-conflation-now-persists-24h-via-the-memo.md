@@ -1,10 +1,10 @@
 ---
 id: TASK-569
 title: 'model vs model:free context-length conflation now persists 24h via the memo'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-08-12 22:38'
-updated_date: '2026-09-04 19:37'
+updated_date: '2026-12-23T06:40:15Z'
 labels:
   - 'area:ai-worker'
   - 'size:S'
@@ -22,6 +22,8 @@ Why: normalizeModelId strips :free and the catalog find accepts EITHER id withou
 Fix shape: prefer the exact-id match in the find; verify whether any configured :free model actually diverges (if none, document and downgrade).
 
 Source: 2026-08-12 review, ai-worker LOW-4 PLAUSIBLE (needs a catalog check for a real divergent pair).
+
+Folded into TASK-1896 (2026-12-23): same code as its sibling cards, so they ship in one PR. The work is not done yet; TASK-1896 tracks it.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Comments

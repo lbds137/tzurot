@@ -1,9 +1,10 @@
 ---
 id: TASK-1545
 title: Upload unit coverage for the six packages-cell packages Codecov never receives
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-25T15:43:00Z'
+updated_date: '2026-12-23T06:37:41Z'
 labels:
   - area:ci
   - size:S
@@ -23,4 +24,6 @@ What: one upload per package, each under its own flag with paths in codecov.yml 
 Design input (PR 2811 review, finding 3): TASK-1535's step hardcodes one path and one flag, and six more copies would be near-identical. Decide before building: drive the uploads from a matrix list field (one codecov CLI invocation per package in a script step), or keep per-step copies adjacent. Upload-step if: conditions should match the existing cell upload either way.
 
 Acceptance: Codecov shows each of the six flags from its own unit run, and the project status stays green.
+
+Folded into TASK-1888 (2026-12-23): same code as its sibling cards, so they ship in one PR. The work is not done yet; TASK-1888 tracks it.
 <!-- SECTION:DESCRIPTION:END -->

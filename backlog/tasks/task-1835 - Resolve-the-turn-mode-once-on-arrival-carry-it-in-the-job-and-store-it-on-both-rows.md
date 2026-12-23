@@ -40,4 +40,6 @@ Found while grounding TASK-1834 (read on develop at 03437cd53):
 - Carried from TASK-1840: `LEAVES_TRACE_WHERE` (`packages/common-types/src/services/storedTurnModeSql.ts`) is spread into a where clause and takes the caller's `OR`/`AND` keys. Make it nestable before giving it a second caller.
 
 Split into three PRs. A: the mode is resolved on arrival and carried in the job (branch feat/carry-turn-mode). B: the mode is written on the user, assistant, error and partial rows and on the old-mark-only paths above, a reroll or edit uses the stricter of stored and current, a reply answering several people uses the strictest. C, one release later: the worker stops reading the mode store. B also takes PR 2985 round 2 low (c) and PR 3018 round 1 low (a). Its dependency TASK-1834 is merged.
+
+A merged 2026-12-23 (PR 3035). From its review, for B: `resolveTurnMode` always returns `knowsYou: true`, so set it from the summon anonymity BEFORE any row stores the mode; and `/routing-context` reads the mode a second time when the caller already has one, so a Redis failure there can fail a turn whose mode is known (skip the read, or accept it in the mode contract). Also correct the comment above the assistant-row persist in `MessageHandler.ts`: long-term memory is gated on resolved anonymity and the turn mode, not on isWeighIn.
 <!-- SECTION:NOTES:END -->

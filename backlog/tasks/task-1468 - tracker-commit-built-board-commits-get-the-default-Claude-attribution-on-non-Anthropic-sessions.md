@@ -3,9 +3,10 @@ id: TASK-1468
 title: >-
   tracker:commit-built board commits get the default Claude attribution on
   non-Anthropic sessions
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-19T21:44:00Z'
+updated_date: '2026-12-23T06:40:32Z'
 labels:
   - area:tooling
   - size:S
@@ -23,4 +24,6 @@ Why: tracker:commit builds a subject-only message, so the commit-msg hook append
 What: tracker:commit gains the driving session attribution (a --trailer flag, or it composes the trailer itself from env the commit-msg hook honors), so a board commit from a non-Anthropic session ends with that session trailer.
 
 Acceptance: a tracker:commit run from a GLM session produces a commit whose trailers name GLM-5.3-Flash (z.ai) via Claude Code, verified with git interpret-trailers.
+
+Folded into TASK-1897 (2026-12-23): same code as its sibling cards, so they ship in one PR. The work is not done yet; TASK-1897 tracks it.
 <!-- SECTION:DESCRIPTION:END -->

@@ -1,10 +1,10 @@
 ---
 id: TASK-591
 title: Character import validates the update path against PersonalityCreateSchema
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-08-13 18:56'
-updated_date: '2026-09-04 19:39'
+updated_date: '2026-12-23T06:31:59Z'
 labels:
   - 'area:bot-client'
   - 'size:S'
@@ -24,6 +24,8 @@ Fix shape: not the one-liner it looks like. Validating before touching the API i
 Acceptance: the update path is validated against PersonalityUpdateSchema, with a test asserting a payload valid under Update but invalid under Create reaches updatePersonality; and whichever error-precedence behaviour is chosen is pinned by a test.
 
 Source: 2026-08-13 claude-review round 3 on PR #2090 (TASK-565), non-blocking observation 1.
+
+Folded into TASK-1873 (2026-12-23): same code as its sibling cards, so they ship in one PR. The work is not done yet; TASK-1873 tracks it.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Comments
