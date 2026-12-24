@@ -82,5 +82,5 @@ export function buildStrangerNotice(displayName: string, hasMessage: boolean): s
 
 /** The private notice for a tag fan-out of several characters the person chose a stranger for. */
 export function buildStrangerTagNotice(): string {
-  return `${FOOTER_MODE_TAGS.stranger.emoji} **These characters were asked by a stranger.** They aren't given your persona or their memories of you, and they won't remember this.`;
+  return `${FOOTER_MODE_TAGS.stranger.emoji} **You summoned these characters as a stranger.** They aren't given your persona or their memories of you, and they won't remember this.`;
 }

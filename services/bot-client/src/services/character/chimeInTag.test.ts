@@ -456,7 +456,7 @@ describe('runTagChimeIn', () => {
 
 describe('stranger notice (chosen as: stranger)', () => {
   const STRANGER_TAG_NOTICE =
-    "🫥 **These characters were asked by a stranger.** They aren't given your persona or their memories of you, and they won't remember this.";
+    "🫥 **You summoned these characters as a stranger.** They aren't given your persona or their memories of you, and they won't remember this.";
 
   it('appends the tag notice to the sampling notice in one edit when the pool is sampled', async () => {
     mockGetMultiTagCap.mockResolvedValue(2);
@@ -542,7 +542,7 @@ describe('stranger notice (chosen as: stranger)', () => {
     await runTagChimeIn(ctx, { tag: 'fantasy', incognitoOption: null });
 
     const { content } = vi.mocked(ctx.editReply).mock.calls[0][0] as { content: string };
-    expect(content).not.toContain('asked by a stranger');
+    expect(content).not.toContain('summoned these characters as a stranger');
     expect(content).not.toContain('summoned as a stranger');
   });
 

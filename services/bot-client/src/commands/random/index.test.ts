@@ -29,6 +29,7 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
 });
 
 import randomCommand from './index.js';
+import { SUMMON_AS_OPTION_NAME } from '../../services/character/summonAs.js';
 import { handleRandom } from '../../services/character/characterTurn.js';
 
 describe('/random command', () => {
@@ -60,6 +61,11 @@ describe('/random command', () => {
       expect(asOption).toMatchObject({
         choices: [{ value: 'me' }, { value: 'stranger' }],
       });
+    });
+
+    it('names the as option with the literal SUMMON_AS_OPTION_NAME', () => {
+      const json = randomCommand.data.toJSON();
+      expect(json.options?.map(opt => opt.name)).toContain(SUMMON_AS_OPTION_NAME);
     });
 
     it('offers autocomplete on the tag option', () => {

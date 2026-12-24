@@ -129,7 +129,7 @@ describe('buildStrangerNotice', () => {
 describe('buildStrangerTagNotice', () => {
   it('states the tag notice exactly', () => {
     expect(buildStrangerTagNotice()).toBe(
-      `${STRANGER_EMOJI} **These characters were asked by a stranger.** They aren't given your persona or their memories of you, and they won't remember this.`
+      `${STRANGER_EMOJI} **You summoned these characters as a stranger.** They aren't given your persona or their memories of you, and they won't remember this.`
     );
   });
 });
