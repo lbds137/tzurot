@@ -7,6 +7,7 @@
 
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { deletePendings, isTurnDeleted } from '@tzurot/conversation-history';
 import { type PgvectorMemoryAdapter } from '../services/PgvectorMemoryAdapter.js';
 import { MemoryMetadataSchema } from '../services/PgvectorTypes.js';
 import {
@@ -107,6 +108,21 @@ export class PendingMemoryProcessor {
     }
 
     try {
+      // Same check as storeInteraction: a turn whose trigger message was deleted
+      // is not stored. A throw here reaches handleStorageFailure.
+      const { personaId, personalityId, messageIds } = validationResult.data;
+      if (
+        await isTurnDeleted(this.prisma, {
+          personaId,
+          personalityId,
+          messageIds: messageIds ?? [],
+        })
+      ) {
+        await deletePendings(this.prisma, { id: pending.id });
+        stats.skipped++;
+        logger.info({ pendingMemoryId: pending.id }, 'Skipped pending memory for a deleted turn');
+        return;
+      }
       // The pending id makes the insert conditional on the row still existing.
       await adapter.addMemory(
         { text: pending.text, metadata: validationResult.data },

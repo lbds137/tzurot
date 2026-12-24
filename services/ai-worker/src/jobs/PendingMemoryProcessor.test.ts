@@ -76,6 +76,8 @@ describe('PendingMemoryProcessor', () => {
       groupBy: ReturnType<typeof vi.fn>;
     };
     $disconnect: ReturnType<typeof vi.fn>;
+    // The deleted-turn guard's read; the default resolves no rows.
+    $queryRaw: ReturnType<typeof vi.fn>;
   };
 
   let mockMemoryAdapter: {
@@ -100,6 +102,7 @@ describe('PendingMemoryProcessor', () => {
         groupBy: vi.fn(),
       },
       $disconnect: vi.fn(),
+      $queryRaw: vi.fn().mockResolvedValue([]),
     };
 
     mockMemoryAdapter = {
@@ -287,6 +290,54 @@ describe('PendingMemoryProcessor', () => {
         expect.objectContaining({ text: 'Test memory content' }),
         { pendingMemoryId: 'pending-arg' }
       );
+    });
+
+    describe('deleted-turn guard', () => {
+      const turnRow = {
+        id: 'pending-turn',
+        text: 'Test memory content',
+        metadata: { ...createValidMetadata(), messageIds: ['810000000000000042'] },
+        attempts: 0,
+        createdAt: new Date(),
+      };
+
+      it('does not store a deleted turn: pending row deleted, counted as skipped', async () => {
+        mockPrisma.pendingMemory.findMany.mockResolvedValue([turnRow]);
+        mockPrisma.$queryRaw.mockResolvedValue([
+          { id: 'history-1', deleted_at: new Date('2026-01-02T00:00:00Z') },
+        ]);
+        mockPrisma.pendingMemory.deleteMany.mockResolvedValue({ count: 1 });
+
+        const processor = new PendingMemoryProcessor(
+          mockPrisma as unknown as PrismaClient,
+          mockMemoryAdapter as unknown as PgvectorMemoryAdapter
+        );
+
+        const result = await processor.processPendingMemories();
+
+        expect(result).toEqual({ processed: 1, succeeded: 0, failed: 0, skipped: 1 });
+        expect(mockMemoryAdapter.addMemory).not.toHaveBeenCalled();
+        expect(mockPrisma.pendingMemory.deleteMany).toHaveBeenCalledWith({
+          where: { id: 'pending-turn' },
+        });
+      });
+
+      it('counts a guard rejection as failed and keeps the pending row', async () => {
+        mockPrisma.pendingMemory.findMany.mockResolvedValue([turnRow]);
+        mockPrisma.$queryRaw.mockRejectedValue(new Error('connection lost'));
+        mockPrisma.pendingMemory.updateMany.mockResolvedValue({ count: 1 });
+
+        const processor = new PendingMemoryProcessor(
+          mockPrisma as unknown as PrismaClient,
+          mockMemoryAdapter as unknown as PgvectorMemoryAdapter
+        );
+
+        const result = await processor.processPendingMemories();
+
+        expect(result).toEqual({ processed: 1, succeeded: 0, failed: 1, skipped: 0 });
+        expect(mockMemoryAdapter.addMemory).not.toHaveBeenCalled();
+        expect(mockPrisma.pendingMemory.deleteMany).not.toHaveBeenCalled();
+      });
     });
 
     it('counts a row deleted during the save as skipped and continues the batch', async () => {
