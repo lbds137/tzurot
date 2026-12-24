@@ -245,11 +245,27 @@ describe('real chain', () => {
       chunkMessageIds: ['m1'],
       personaId: 'persona-1',
     });
-    // Known gap, owned by TASK-1835: the notice row carries no privacy mark.
+    // A context tracked without a mode records none, so the row carries no privacy mark.
     expect(saved).not.toHaveProperty('incognito');
     expect(saved).not.toHaveProperty('incognitoKind');
     expect(gatewayMocks.updateDiagnosticResponseIds).toHaveBeenCalledTimes(1);
     expect(gatewayMocks.updateDiagnosticResponseIds).toHaveBeenCalledWith('job-dm-1', ['m1']);
+  });
+
+  it('marks the timeout notice row of a swept no-trace job as incognito, with the tracked mode', async () => {
+    const channel = buildChannel('dm-1', ChannelType.DM);
+    const turnMode = { usesPast: true, leavesTrace: false, knowsYou: true };
+    chain.tracker.trackJob('job-dm-trace', { ...messageContext(channel), turnMode });
+
+    await vi.advanceTimersByTimeAsync(PAST_SWEEP_MS);
+
+    expect(chain.persistence.saveAssistantMessage).toHaveBeenCalledTimes(1);
+    const [saved] = vi.mocked(chain.persistence.saveAssistantMessage).mock.calls[0];
+    expect(saved).toMatchObject({
+      incognito: true,
+      incognitoKind: 'session',
+      turnMode,
+    });
   });
 
   it('posts one timeout notice for a swept slash job and releases the slot', async () => {

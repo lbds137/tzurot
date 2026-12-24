@@ -1621,6 +1621,7 @@ describe('retrieveMemoriesAndFacts — episode supersession filtering', () => {
       searchQuery: 'what happened in #general?',
       context: {
         userId: 'discord-user-1',
+        turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
         referencedChannels: [{ channelId, channelName: '#general' }],
       } as never,
       configOverrides: { memoryLimit: 10, memoryScoreThreshold: 0.5 } as never,

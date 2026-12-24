@@ -14,7 +14,6 @@ import { TimeoutError } from '@tzurot/common-types/utils/errors';
 import { RetryError } from '../../../../utils/retry.js';
 import { ApiErrorCategory, ApiErrorType } from '@tzurot/common-types/constants/error';
 import { ApiError } from '../../../../utils/apiErrorParser.js';
-import { ModeStoreUnavailableError } from '../../../../services/RedisService.js';
 import { stampLlmDeadline } from './llmBudget.js';
 import {
   runWithAutoPromotionFallback,
@@ -104,23 +103,6 @@ describe('runWithAutoPromotionFallback', () => {
     // and note: NO maxLlmAttempts:1 override (plain passthrough call shape).
     expect(attempt).toHaveBeenCalledTimes(1);
     expect(attempt.mock.calls[0][0]).toEqual(baseOpts);
-  });
-
-  it('rethrows ModeStoreUnavailableError immediately without retrying on OpenRouter fallback', async () => {
-    const modeErr = new ModeStoreUnavailableError('incognito', new Error('ECONNREFUSED'));
-    const attempt = vi.fn().mockRejectedValueOnce(modeErr).mockResolvedValueOnce(successResult);
-
-    await expect(
-      runWithAutoPromotionFallback(attempt, baseOpts, {
-        apiKey: 'sk-or-fallback',
-        source: 'user',
-        provider: 'openrouter',
-        model: 'z-ai/glm-5.1',
-        isGuestMode: false,
-      })
-    ).rejects.toBe(modeErr);
-
-    expect(attempt).toHaveBeenCalledTimes(1);
   });
 
   it('should pass through directly when fallback is undefined', async () => {

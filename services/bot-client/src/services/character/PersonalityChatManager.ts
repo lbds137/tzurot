@@ -35,6 +35,31 @@ import type { MessageJobContext } from '../JobTracker.js';
 
 const logger = createLogger('PersonalityChatManager');
 
+/**
+ * Warns once when a shared reply merges a mode it cannot know: the survivor's
+ * or a skipped person's is absent. Ids only; the merge itself is unchanged.
+ */
+function warnUnknownSharedModes(
+  personalityId: string,
+  messageId: string,
+  survivorMode: TurnMode | undefined,
+  skipped: readonly SkippedMessage[]
+): void {
+  const unknownSkipped = skipped.filter(entry => entry.turnMode === undefined);
+  if (survivorMode !== undefined && unknownSkipped.length === 0) {
+    return;
+  }
+  logger.warn(
+    {
+      personalityId,
+      messageId,
+      skippedMessageIds: unknownSkipped.map(entry => entry.messageId),
+      survivorModeUnknown: survivorMode === undefined,
+    },
+    'Shared reply merges a turn with no privacy mode'
+  );
+}
+
 export interface PersonalityChatManagerDeps {
   contextBuilder: MessageContextBuilder;
   persistence: ConversationPersistence;
@@ -291,6 +316,9 @@ export class PersonalityChatManager {
     // A shared reply runs under the strictest mode among its people. The user row
     // above was saved with context.turnMode, so the merged mode goes only to the job
     // and the tracking context below.
+    if (nonEmptySkipped !== undefined) {
+      warnUnknownSharedModes(personality.id, message.id, context.turnMode, nonEmptySkipped);
+    }
     const jobContext =
       nonEmptySkipped !== undefined
         ? {

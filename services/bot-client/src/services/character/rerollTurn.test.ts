@@ -6,6 +6,7 @@ import {
   CANT_REROLL_MESSAGE,
   PERSONA_CHANGED_MESSAGE,
   TRIGGER_GONE_MESSAGE,
+  rerollTurnMode,
   submitRerollTurn,
   type RerollPreflight,
 } from './rerollTurn.js';
@@ -206,6 +207,8 @@ describe('submitRerollTurn', () => {
     expect(mocks.generate.mock.calls[0][1]).toEqual({
       ...built,
       incognito: false,
+      // The built context carries no mode, so the reroll runs fail-closed.
+      turnMode: { usesPast: false, leavesTrace: false, knowsYou: true },
       triggerMessageId: TRIGGER_ID,
       reroll: {
         rowId: 'row-1',
@@ -323,28 +326,52 @@ describe('submitRerollTurn', () => {
       expect(tracked.turnMode).toEqual(expected);
     });
 
-    it('tracks an anonymous attempt as all off without writing it to the context', async () => {
+    it('sends and tracks an anonymous attempt as all off', async () => {
       const { context, tracked } = await rerollWith({
         built: allOn,
         rowMode: allOn,
         preflight: { incognito: true, incognitoKind: 'summon' },
       });
 
-      expect(context.turnMode).toEqual(allOn);
+      expect(context.turnMode).toEqual(allOff);
       expect(tracked.turnMode).toEqual(allOff);
     });
 
-    it('leaves a context without a mode alone and tracks the row mode', async () => {
+    it('fails closed when the built context carries no mode, tightened by the row mode', async () => {
       const { context, tracked } = await rerollWith({ rowMode: noPast });
 
-      expect(context).not.toHaveProperty('turnMode');
-      expect(tracked.turnMode).toEqual(noPast);
+      expect(context.turnMode).toEqual({ usesPast: false, leavesTrace: false, knowsYou: true });
+      expect(tracked.turnMode).toEqual({ usesPast: false, leavesTrace: false, knowsYou: true });
     });
 
-    it('tracks no mode when neither the context nor the row has one', async () => {
-      const { tracked } = await rerollWith({});
+    it('fails closed when neither the built context nor the row has a mode', async () => {
+      const { context, tracked } = await rerollWith({});
 
-      expect(tracked).not.toHaveProperty('turnMode');
+      expect(context.turnMode).toEqual({ usesPast: false, leavesTrace: false, knowsYou: true });
+      expect(tracked.turnMode).toEqual({ usesPast: false, leavesTrace: false, knowsYou: true });
+    });
+  });
+
+  describe('rerollTurnMode', () => {
+    const allOn = { usesPast: true, leavesTrace: true, knowsYou: true };
+    const noPast = { usesPast: false, leavesTrace: true, knowsYou: true };
+    const preflightWith = (turnMode?: RerollPreflight['turnMode']) =>
+      makePreflight(turnMode !== undefined ? { turnMode } : {});
+
+    it('is all off for an anonymous attempt, whatever the built and row modes are', () => {
+      expect(rerollTurnMode(allOn, preflightWith(allOn), true)).toEqual({
+        usesPast: false,
+        leavesTrace: false,
+        knowsYou: false,
+      });
+    });
+
+    it('takes the built mode when the row has none', () => {
+      expect(rerollTurnMode(noPast, preflightWith(undefined), false)).toEqual(noPast);
+    });
+
+    it('keeps the stricter of the built and row modes', () => {
+      expect(rerollTurnMode(allOn, preflightWith(noPast), false)).toEqual(noPast);
     });
   });
 

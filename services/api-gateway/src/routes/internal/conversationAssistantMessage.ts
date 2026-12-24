@@ -120,7 +120,12 @@ function warnOnTriggerLookup(fields: {
     );
   }
   // The lookup is capped and unordered: a full page can hide rows that stay unmarked.
-  if (fields.matched === SYNC_LIMITS.MAX_MESSAGE_BATCH) {
+  // A cap-sized match when exactly the cap was requested is not warned about. One
+  // id can match several rows, so `matched` is not bounded by `requested`.
+  if (
+    fields.matched === SYNC_LIMITS.MAX_MESSAGE_BATCH &&
+    fields.requested !== SYNC_LIMITS.MAX_MESSAGE_BATCH
+  ) {
     logger.warn(
       { ...fields },
       'Trigger row lookup hit the batch cap; some triggering user rows may not have been marked'

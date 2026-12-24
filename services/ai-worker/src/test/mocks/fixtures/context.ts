@@ -32,6 +32,9 @@ export function createMockContext(overrides?: Partial<ConversationContext>): Con
       activePersonaId: 'persona-default',
       activePersonaName: 'TestUser',
     },
+    // Default to an all-on mode (past, trace, knows you): the turn runs as a normal
+    // one. Tests for a restricted or absent mode override it.
+    turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
     ...overrides,
   };
 }

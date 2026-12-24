@@ -41,7 +41,6 @@ import {
   type EffectiveTier,
   type KeyProvenance,
 } from '../../../../services/effectiveTier.js';
-import { ModeStoreUnavailableError } from '../../../../services/RedisService.js';
 import { hasBudgetForAttempt } from './llmBudget.js';
 
 const logger = createLogger('AutoPromotionFallback');
@@ -217,12 +216,6 @@ export async function runWithAutoPromotionFallback(
     // burning the full ~3×retry budget (a z.ai 429 can take ~110s per attempt).
     return await attempt({ ...opts, maxLlmAttempts: 1 });
   } catch (originalError) {
-    // A mode-store outage is not a provider failure — retrying on OpenRouter
-    // would re-bill the turn and fail at the same store check.
-    if (originalError instanceof ModeStoreUnavailableError) {
-      throw originalError;
-    }
-
     logger.warn(
       {
         jobId: opts.jobId,

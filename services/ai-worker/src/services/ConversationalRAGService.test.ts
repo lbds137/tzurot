@@ -14,6 +14,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { AIMessage, HumanMessage, SystemMessage, type BaseMessage } from '@langchain/core/messages';
 import { ConversationalRAGService } from './ConversationalRAGService.js';
+import type { MemoryPersistenceService } from './MemoryPersistenceService.js';
 import { promptHash } from './cacheObservability.js';
 import type { MemoryDocument } from './ConversationalRAGTypes.js';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
@@ -124,9 +125,6 @@ vi.mock('./UserReferenceResolver.js', async () => {
   return mockUserReferenceResolver;
 });
 vi.mock('../redis.js', () => ({
-  redisService: {
-    isIncognitoActive: vi.fn().mockResolvedValue(false),
-  },
   visionDescriptionCache: {
     tryAcquireInflight: vi.fn().mockResolvedValue(true),
     isInflight: vi.fn().mockResolvedValue(false),
@@ -1230,17 +1228,15 @@ describe('ConversationalRAGService', () => {
     });
 
     it('should skip LTM storage when incognito mode is active', async () => {
-      // Import the mock to control it
-      const { redisService } = await import('../redis.js');
-      vi.mocked(redisService.isIncognitoActive).mockResolvedValue(true);
-
       getMemoryRetrieverMock().resolvePersonaForMemory.mockResolvedValue({
         personaId: 'persona-123',
         freshModeEnabled: false,
       });
 
       const personality = createMockPersonality();
-      const context = createMockContext();
+      const context = createMockContext({
+        turnMode: { usesPast: true, leavesTrace: false, knowsYou: true },
+      });
 
       const result = await service.generateResponse(personality, 'Test', context, {
         providerRoutingOptOut: false,
@@ -1252,9 +1248,6 @@ describe('ConversationalRAGService', () => {
       expect(getLongTermMemoryServiceMock().storeInteraction).not.toHaveBeenCalled();
       // Response should indicate incognito mode was active
       expect(result.incognitoModeActive).toBe(true);
-
-      // Reset mock to default
-      vi.mocked(redisService.isIncognitoActive).mockResolvedValue(false);
     });
 
     describe('incognitoKind', () => {
@@ -1264,43 +1257,31 @@ describe('ConversationalRAGService', () => {
         providerRoutingOptOut: false,
       } as const;
 
-      async function withSession(active: boolean) {
-        const { redisService } = await import('../redis.js');
-        vi.mocked(redisService.isIncognitoActive).mockResolvedValue(active);
-        return redisService;
-      }
+      const LEAVES_NO_TRACE = { usesPast: true, leavesTrace: false, knowsYou: true };
 
       it('is session for the requester /memory incognito session', async () => {
-        const redisService = await withSession(true);
-
         const result = await service.generateResponse(
           createMockPersonality(),
           'Test',
-          createMockContext(),
+          createMockContext({ turnMode: LEAVES_NO_TRACE }),
           options
         );
 
         expect(result.incognitoKind).toBe('session');
-        vi.mocked(redisService.isIncognitoActive).mockResolvedValue(false);
       });
 
       it('is summon for an anonymous summon, even beside a live session', async () => {
-        const redisService = await withSession(true);
-
         const result = await service.generateResponse(
           createMockPersonality(),
           'Test',
-          createMockContext({ summonAnonymity: { kind: 'incognito' } }),
+          createMockContext({ summonAnonymity: { kind: 'incognito' }, turnMode: LEAVES_NO_TRACE }),
           options
         );
 
         expect(result.incognitoKind).toBe('summon');
-        vi.mocked(redisService.isIncognitoActive).mockResolvedValue(false);
       });
 
       it('is absent when the turn was not incognito', async () => {
-        await withSession(false);
-
         const result = await service.generateResponse(
           createMockPersonality(),
           'Test',
@@ -1312,7 +1293,6 @@ describe('ConversationalRAGService', () => {
       });
 
       it('a reroll with skipMemoryWrite skips storage, reports session, and keeps the persona', async () => {
-        await withSession(false);
         const context = createMockContext({
           reroll: {
             rowId: 'row-1',
@@ -1436,16 +1416,15 @@ describe('ConversationalRAGService', () => {
     });
 
     it('should not return deferredMemoryData when incognito mode is active', async () => {
-      const { redisService } = await import('../redis.js');
-      vi.mocked(redisService.isIncognitoActive).mockResolvedValue(true);
-
       getMemoryRetrieverMock().resolvePersonaForMemory.mockResolvedValue({
         personaId: 'persona-123',
         freshModeEnabled: false,
       });
 
       const personality = createMockPersonality();
-      const context = createMockContext();
+      const context = createMockContext({
+        turnMode: { usesPast: true, leavesTrace: false, knowsYou: true },
+      });
 
       const result = await service.generateResponse(personality, 'Test', context, {
         providerRoutingOptOut: false,
@@ -1457,9 +1436,6 @@ describe('ConversationalRAGService', () => {
       // Even with skipMemoryStorage: true, no deferredMemoryData when incognito
       expect(result.deferredMemoryData).toBeUndefined();
       expect(result.incognitoModeActive).toBe(true);
-
-      // Reset mock
-      vi.mocked(redisService.isIncognitoActive).mockResolvedValue(false);
     });
 
     it('should not return deferredMemoryData when no persona found', async () => {
@@ -1493,9 +1469,17 @@ describe('ConversationalRAGService', () => {
         userId: 'user-survivor',
         triggerMessageId: 'msg-survivor',
         skippedMessages: [
-          { messageId: 'msg-skip-1', authorId: 'user-skip-1' },
+          {
+            messageId: 'msg-skip-1',
+            authorId: 'user-skip-1',
+            turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
+          },
           { messageId: 'msg-missing', authorId: 'user-missing' },
-          { messageId: 'msg-skip-2', authorId: 'user-skip-2' },
+          {
+            messageId: 'msg-skip-2',
+            authorId: 'user-skip-2',
+            turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
+          },
         ],
         rawConversationHistory: [
           {
@@ -1548,12 +1532,6 @@ describe('ConversationalRAGService', () => {
     });
 
     it('builds no skipped-author memory when the survivor leaves no trace, whatever the skipped authors are', async () => {
-      const { redisService } = await import('../redis.js');
-      // Primary author and user-skip-incog are in incognito; user-skip-public is NOT
-      vi.mocked(redisService.isIncognitoActive).mockImplementation(
-        async (userId: string) => userId === 'user-primary-incog' || userId === 'user-skip-incog'
-      );
-
       getMemoryRetrieverMock().resolvePersonaForMemory.mockImplementation(
         async (userId: string) => ({
           personaId: `persona-for-${userId}`,
@@ -1564,10 +1542,19 @@ describe('ConversationalRAGService', () => {
       const personality = createMockPersonality();
       const context = createMockContext({
         userId: 'user-primary-incog',
+        turnMode: { usesPast: true, leavesTrace: false, knowsYou: true },
         triggerMessageId: 'msg-survivor',
         skippedMessages: [
-          { messageId: 'msg-skip-incog', authorId: 'user-skip-incog' },
-          { messageId: 'msg-skip-public', authorId: 'user-skip-public' },
+          {
+            messageId: 'msg-skip-incog',
+            authorId: 'user-skip-incog',
+            turnMode: { usesPast: true, leavesTrace: false, knowsYou: true },
+          },
+          {
+            messageId: 'msg-skip-public',
+            authorId: 'user-skip-public',
+            turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
+          },
         ],
         rawConversationHistory: [
           {
@@ -1597,14 +1584,9 @@ describe('ConversationalRAGService', () => {
       expect(result.deferredMemoryData).toBeUndefined();
       // The job runs under a no-trace mode, so no skipped author's memory is built, the public one included
       expect(result.skippedDeferredMemories).toBeUndefined();
-
-      vi.mocked(redisService.isIncognitoActive).mockResolvedValue(false);
     });
 
     it('builds skipped-author memory only for the permissive entry under a permissive survivor', async () => {
-      const { redisService } = await import('../redis.js');
-      vi.mocked(redisService.isIncognitoActive).mockResolvedValue(false);
-
       getMemoryRetrieverMock().resolvePersonaForMemory.mockImplementation(
         async (userId: string) => ({
           personaId: `persona-for-${userId}`,
@@ -1667,9 +1649,6 @@ describe('ConversationalRAGService', () => {
     });
 
     it('drops a skipped message whose history row belongs to a different persona (ownership guard)', async () => {
-      const { redisService } = await import('../redis.js');
-      vi.mocked(redisService.isIncognitoActive).mockResolvedValue(false);
-
       getMemoryRetrieverMock().resolvePersonaForMemory.mockImplementation(
         async (userId: string) => ({
           personaId: `persona-for-${userId}`,
@@ -1682,10 +1661,15 @@ describe('ConversationalRAGService', () => {
         userId: 'user-survivor',
         triggerMessageId: 'msg-survivor',
         skippedMessages: [
-          { messageId: 'msg-skip-good', authorId: 'user-skip-good' },
+          {
+            messageId: 'msg-skip-good',
+            authorId: 'user-skip-good',
+            turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
+          },
           {
             messageId: 'msg-skip-collided',
             authorId: 'user-skip-other',
+            turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
           },
         ],
         rawConversationHistory: [
@@ -1732,18 +1716,21 @@ describe('ConversationalRAGService', () => {
         }),
         expect.any(String)
       );
-
-      vi.mocked(redisService.isIncognitoActive).mockResolvedValue(false);
     });
 
     it('isolates per-item rejections during skipped-memory build, dropping failing items with a counts-only log while returning the generation response and surviving items', async () => {
-      const { redisService } = await import('../redis.js');
-      vi.mocked(redisService.isIncognitoActive).mockImplementation(async (userId: string) => {
-        if (userId === 'user-skip-redis-err') {
-          throw new Error('Redis connection blip');
-        }
-        return false;
-      });
+      // The skipped author's memory build rejects; the other entries build normally.
+      const persistence = (service as unknown as { memoryPersistence: MemoryPersistenceService })
+        .memoryPersistence;
+      const realBuildDeferred = persistence.buildDeferredMemoryData.bind(persistence);
+      const buildDeferredSpy = vi
+        .spyOn(persistence, 'buildDeferredMemoryData')
+        .mockImplementation(async args => {
+          if (args.context.userId === 'user-skip-redis-err') {
+            throw new Error('Persistence blip');
+          }
+          return realBuildDeferred(args);
+        });
 
       getMemoryRetrieverMock().resolvePersonaForMemory.mockImplementation(
         async (userId: string) => {
@@ -1762,9 +1749,21 @@ describe('ConversationalRAGService', () => {
         userId: 'user-survivor',
         triggerMessageId: 'msg-survivor',
         skippedMessages: [
-          { messageId: 'msg-skip-redis-err', authorId: 'user-skip-redis-err' },
-          { messageId: 'msg-skip-ok', authorId: 'user-skip-ok' },
-          { messageId: 'msg-skip-db-err', authorId: 'user-skip-db-err' },
+          {
+            messageId: 'msg-skip-redis-err',
+            authorId: 'user-skip-redis-err',
+            turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
+          },
+          {
+            messageId: 'msg-skip-ok',
+            authorId: 'user-skip-ok',
+            turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
+          },
+          {
+            messageId: 'msg-skip-db-err',
+            authorId: 'user-skip-db-err',
+            turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
+          },
         ],
         rawConversationHistory: [
           {
@@ -1837,7 +1836,7 @@ describe('ConversationalRAGService', () => {
         expect.any(String)
       );
 
-      vi.mocked(redisService.isIncognitoActive).mockResolvedValue(false);
+      buildDeferredSpy.mockRestore();
     });
   });
 

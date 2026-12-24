@@ -5,11 +5,10 @@
  * `ConversationalRAGService.generateResponse`, with the real MemoryRetriever,
  * resolveIncognito, skipped-trigger assembly and MemoryPersistenceService.
  * Faked at the external boundaries only: the model client, Prisma, the
- * memory/vector adapter, the persona lookup, the system settings source and the
- * `../redis.js` store.
+ * memory/vector adapter, the persona lookup and the system settings source.
  *
- * Wherever the job carries a mode, the fake store answers the OPPOSITE, so an
- * outcome that follows the store is visible.
+ * The worker keeps no mode store: the job is the only source of the mode, and
+ * an absent mode leaves no past and no trace.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -35,8 +34,6 @@ import type { PgvectorMemoryAdapter } from './PgvectorMemoryAdapter.js';
 
 const mocks = vi.hoisted(() => ({
   modelInvoke: vi.fn(),
-  isFreshActive: vi.fn(),
-  isIncognitoActive: vi.fn(),
 }));
 
 // EXTERNAL BOUNDARY: the model client.
@@ -50,12 +47,8 @@ vi.mock('@langchain/openai', () => ({
   },
 }));
 
-// EXTERNAL BOUNDARY: Redis.
+// EXTERNAL BOUNDARY: Redis (the caches the model path touches; the worker reads no mode store).
 vi.mock('../redis.js', () => ({
-  redisService: {
-    isFreshActive: (...args: unknown[]) => mocks.isFreshActive(...args),
-    isIncognitoActive: (...args: unknown[]) => mocks.isIncognitoActive(...args),
-  },
   visionDescriptionCache: {
     get: vi.fn().mockResolvedValue(null),
     getCanonical: vi.fn().mockResolvedValue(null),
@@ -127,18 +120,6 @@ function mode(usesPast: boolean, leavesTrace: boolean): TurnMode {
   return { usesPast, leavesTrace, knowsYou: true };
 }
 
-/** The store answering the reverse of the job's mode for every user. */
-function storeOpposes(turnMode: TurnMode): void {
-  mocks.isFreshActive.mockResolvedValue(turnMode.usesPast);
-  mocks.isIncognitoActive.mockResolvedValue(turnMode.leavesTrace);
-}
-
-/** The store answering what the job's mode says, for every user. */
-function storeAgrees(turnMode: TurnMode): void {
-  mocks.isFreshActive.mockResolvedValue(!turnMode.usesPast);
-  mocks.isIncognitoActive.mockResolvedValue(!turnMode.leavesTrace);
-}
-
 type JobContext = LLMGenerationJobData['context'];
 
 function makeJobContext(job: Partial<JobContext>): JobContext {
@@ -204,86 +185,67 @@ describe('turn mode through the real generation chain', () => {
     { label: 'fresh', turnMode: mode(false, true), queried: false, written: true },
     { label: 'incognito', turnMode: mode(true, false), queried: true, written: false },
     { label: 'fresh and incognito', turnMode: mode(false, false), queried: false, written: false },
-  ])('follows a $label job mode over an opposite store', async ({ turnMode, queried, written }) => {
-    storeOpposes(turnMode);
-
+  ])('follows a $label job mode', async ({ turnMode, queried, written }) => {
     const response = await runTurn({ turnMode });
 
     expect(queryMemories.mock.calls.length > 0).toBe(queried);
     expect(response.deferredMemoryData !== undefined).toBe(written);
     expect(response.incognitoModeActive).toBe(!written);
     expect(response.freshModeEnabled).toBe(!queried);
-    expect(mocks.isFreshActive).not.toHaveBeenCalled();
-    expect(mocks.isIncognitoActive).not.toHaveBeenCalled();
   });
 
   it.each([
     { label: 'normal', usesPast: true, leavesTrace: true },
     { label: 'fresh', usesPast: false, leavesTrace: true },
     { label: 'incognito', usesPast: true, leavesTrace: false },
-  ])(
-    'gives a retried $label job the same outcome after the store flips',
-    async ({ usesPast, leavesTrace }) => {
-      const jobContext = makeJobContext({ turnMode: mode(usesPast, leavesTrace) });
-      const attempt = async () => {
-        queryMemories.mockClear();
-        const response = await runJob(jobContext);
-        return {
-          queried: queryMemories.mock.calls.length > 0,
-          written: response.deferredMemoryData !== undefined,
-        };
+  ])('gives a retried $label job the same outcome', async ({ usesPast, leavesTrace }) => {
+    const jobContext = makeJobContext({ turnMode: mode(usesPast, leavesTrace) });
+    const attempt = async () => {
+      queryMemories.mockClear();
+      const response = await runJob(jobContext);
+      return {
+        queried: queryMemories.mock.calls.length > 0,
+        written: response.deferredMemoryData !== undefined,
       };
+    };
 
-      storeAgrees(mode(usesPast, leavesTrace));
-      const first = await attempt();
-      storeOpposes(mode(usesPast, leavesTrace));
-      const retry = await attempt();
+    const first = await attempt();
+    const retry = await attempt();
 
-      expect(first, 'first attempt').toEqual({ queried: usesPast, written: leavesTrace });
-      expect(retry, 'retry').toEqual({ queried: usesPast, written: leavesTrace });
-      expect(jobContext.turnMode).toEqual(mode(usesPast, leavesTrace));
-    }
-  );
+    expect(first, 'first attempt').toEqual({ queried: usesPast, written: leavesTrace });
+    expect(retry, 'retry').toEqual({ queried: usesPast, written: leavesTrace });
+    expect(jobContext.turnMode).toEqual(mode(usesPast, leavesTrace));
+  });
 
   it('writes no memory for a reroll whose job mode leaves no trace', async () => {
-    const turnMode = mode(true, false);
-    storeOpposes(turnMode);
-
     const response = await runTurn({
-      turnMode,
+      turnMode: mode(true, false),
       reroll: { rowId: 'row-1', attemptId: 'attempt-1', payerUserId: 'user-1' },
     });
 
     expect(response.deferredMemoryData).toBeUndefined();
     expect(response.incognitoKind).toBe('session');
-    expect(mocks.isIncognitoActive).not.toHaveBeenCalled();
   });
 
   it('queries no memory for a reroll whose job mode does not use the past', async () => {
-    const turnMode = mode(false, true);
-    storeOpposes(turnMode);
-
     const response = await runTurn({
-      turnMode,
+      turnMode: mode(false, true),
       reroll: { rowId: 'row-1', attemptId: 'attempt-1', payerUserId: 'user-1' },
     });
 
     expect(queryMemories).not.toHaveBeenCalled();
     expect(response.freshModeEnabled).toBe(true);
     expect(response.deferredMemoryData).toBeDefined();
-    expect(mocks.isFreshActive).not.toHaveBeenCalled();
   });
 
   it('reads no memory or facts, and writes none, under a merged no-past, no-trace job with a permissive skipped person', async () => {
-    const merged = mode(false, false);
-    storeOpposes(merged);
     registerSystemSettings({
       get: (key: keyof typeof SYSTEM_SETTINGS_FALLBACKS) =>
         key === 'factsInPromptEnabled' ? true : SYSTEM_SETTINGS_FALLBACKS[key],
     } as unknown as SystemSettingsService);
 
     const response = await runTurn({
-      turnMode: merged,
+      turnMode: mode(false, false),
       skippedMessages: [{ messageId: 'm-a', authorId: 'author-a', turnMode: mode(true, true) }],
     });
 
@@ -292,8 +254,6 @@ describe('turn mode through the real generation chain', () => {
     expect(personaResolver.resolveForMemory).not.toHaveBeenCalled();
     expect(response.deferredMemoryData).toBeUndefined();
     expect(response.skippedDeferredMemories).toBeUndefined();
-    expect(mocks.isFreshActive).not.toHaveBeenCalled();
-    expect(mocks.isIncognitoActive).not.toHaveBeenCalled();
   });
 
   it('footer shows fresh and incognito when one of two people set the no-past, no-trace mode', async () => {
@@ -333,7 +293,6 @@ describe('turn mode through the real generation chain', () => {
 
   it('lets an anonymous summon outrank a normal job mode', async () => {
     const turnMode = mode(true, true);
-    storeOpposes(turnMode);
 
     const response = await runTurn({
       turnMode,
@@ -354,8 +313,6 @@ describe('turn mode through the real generation chain', () => {
   ])(
     'writes each skipped entry under its own mode (a=$a, b=$b)',
     async ({ survivor, a, b, expected }) => {
-      storeOpposes(survivor);
-
       const response = await runTurn({
         turnMode: survivor,
         skippedMessages: [
@@ -365,66 +322,45 @@ describe('turn mode through the real generation chain', () => {
       });
 
       expect(response.skippedDeferredMemories?.map(entry => entry.authorId)).toEqual(expected);
-      expect(mocks.isIncognitoActive).not.toHaveBeenCalled();
     }
   );
 
   it('builds no skipped-author memory under a no-trace survivor, even for a permissive entry, and still queries recall', async () => {
-    const survivor = mode(true, false);
-    storeOpposes(survivor);
-
     const response = await runTurn({
-      turnMode: survivor,
+      turnMode: mode(true, false),
       skippedMessages: [{ messageId: 'm-a', authorId: 'author-a', turnMode: mode(true, true) }],
     });
 
     expect(queryMemories).toHaveBeenCalled();
     expect(response.skippedDeferredMemories).toBeUndefined();
-    expect(mocks.isIncognitoActive).not.toHaveBeenCalled();
   });
 
-  it.each([
-    {
-      fresh: true,
-      incognitoUsers: ['author-a'],
-      queried: false,
-      written: true,
-      skipped: ['author-b'],
-      checked: 'author-b',
-    },
-    {
-      fresh: false,
-      incognitoUsers: ['user-1', 'author-b'],
-      queried: true,
-      written: false,
-      skipped: [],
-      checked: 'user-1',
-      notChecked: 'author-a',
-    },
-  ])(
-    'lets the store decide when the job has no mode (fresh=$fresh, incognito=$incognitoUsers)',
-    async ({ fresh, incognitoUsers, queried, written, skipped, checked, notChecked }) => {
-      mocks.isFreshActive.mockResolvedValue(fresh);
-      mocks.isIncognitoActive.mockImplementation(async (userId: string) =>
-        incognitoUsers.includes(userId)
-      );
+  it('an absent mode: no memory read, no memory written, kind session, and a skipped entry without a mode builds no memory', async () => {
+    const response = await runTurn({
+      skippedMessages: [
+        { messageId: 'm-a', authorId: 'author-a' },
+        { messageId: 'm-b', authorId: 'author-b' },
+      ],
+    });
 
-      const response = await runTurn({
-        skippedMessages: [
-          { messageId: 'm-a', authorId: 'author-a' },
-          { messageId: 'm-b', authorId: 'author-b' },
-        ],
-      });
+    expect(queryMemories).not.toHaveBeenCalled();
+    expect(response.freshModeEnabled).toBe(true);
+    expect(response.incognitoKind).toBe('session');
+    expect(response.deferredMemoryData).toBeUndefined();
+    expect(response.skippedDeferredMemories).toBeUndefined();
+  });
 
-      expect(queryMemories.mock.calls.length > 0).toBe(queried);
-      expect(response.deferredMemoryData !== undefined).toBe(written);
-      expect((response.skippedDeferredMemories ?? []).map(entry => entry.authorId)).toEqual(
-        skipped
-      );
-      expect(mocks.isIncognitoActive).toHaveBeenCalledWith(checked, PERSONALITY.id);
-      if (notChecked !== undefined) {
-        expect(mocks.isIncognitoActive).not.toHaveBeenCalledWith(notChecked, PERSONALITY.id);
-      }
-    }
-  );
+  it('under a permissive survivor, writes the skipped entry with a mode and drops the one without', async () => {
+    // A permissive survivor does not skip the entries by its own mode, so only the
+    // entry's own mode decides: the entry with no mode must not be written.
+    const response = await runTurn({
+      turnMode: mode(true, true),
+      skippedMessages: [
+        { messageId: 'm-a', authorId: 'author-a' },
+        { messageId: 'm-b', authorId: 'author-b', turnMode: mode(true, true) },
+      ],
+    });
+
+    expect(response.skippedDeferredMemories?.map(entry => entry.authorId)).toEqual(['author-b']);
+  });
 });

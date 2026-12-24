@@ -35,6 +35,7 @@ const OK_DATA = {
   personaName: 'Alice',
   timezone: 'America/New_York',
   contextEpoch: null as string | null,
+  turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
 };
 
 function depsWith(routingContextCreate: ReturnType<typeof vi.fn>): {
@@ -61,6 +62,7 @@ describe('resolveUserContext', () => {
       userTimezone: 'America/New_York',
       contextEpoch: undefined,
       history: [],
+      turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
     });
   });
 
@@ -92,15 +94,6 @@ describe('resolveUserContext', () => {
     const result = await resolveUserContext(user, createMockPersonality(), 'Alice', deps);
 
     expect(result.turnMode).toEqual(turnMode);
-  });
-
-  it('leaves turnMode undefined when an older gateway sends none', async () => {
-    const deps = depsWith(vi.fn().mockResolvedValue({ ok: true, data: OK_DATA }));
-    const user = { id: 'discord-123', username: 'alice' };
-
-    const result = await resolveUserContext(user, createMockPersonality(), 'Alice', deps);
-
-    expect(result.turnMode).toBeUndefined();
   });
 
   it('parses an ISO contextEpoch into a Date', async () => {

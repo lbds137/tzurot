@@ -225,7 +225,7 @@ export const skippedMessageSchema = z.object({
   authorId: z.string().min(1),
   /**
    * This entry's OWN author's privacy mode when their message arrived. Absent
-   * means the producer is older than this field; the worker then reads the store.
+   * leaves no past and no trace.
    */
   turnMode: turnModeSchema.optional(),
 });
@@ -321,8 +321,8 @@ export const requestContextSchema = z.object({
   // Whether the triggering message was a voice message (for voice-only TTS mode)
   isVoiceMessage: z.boolean().optional(),
   /**
-   * The author's privacy mode when the triggering message arrived. Absent means
-   * the producer is older than this field; the worker then reads the store.
+   * The author's privacy mode when the triggering message arrived. Absent leaves
+   * no past and no trace.
    */
   turnMode: turnModeSchema.optional(),
   // Raw Discord-origin assembly inputs the worker assembles context from.

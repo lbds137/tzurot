@@ -26,8 +26,8 @@ interface UserContextResult {
   userTimezone: string | undefined;
   contextEpoch: Date | undefined;
   history: ConversationMessage[];
-  /** Privacy mode the gateway read for this user; undefined when it sends none. */
-  turnMode: TurnMode | undefined;
+  /** Privacy mode the gateway read for this user, on arrival. */
+  turnMode: TurnMode;
 }
 
 /** User info for context resolution. */

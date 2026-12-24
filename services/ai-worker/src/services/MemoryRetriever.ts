@@ -55,16 +55,6 @@ export interface MemoryRetrievalResult {
 }
 
 /**
- * Narrow seam for the fresh-mode fallback, asked only when the job carries no
- * turn mode: satisfied by RedisService. Injected (rather than importing the
- * redis singleton) so unit tests never touch a live connection; absent checker =
- * fresh treated as inactive.
- */
-export interface FreshModeChecker {
-  isFreshActive(userId: string, personalityId: string): Promise<boolean>;
-}
-
-/**
  * Decide whether a newly-seen sighting of an ALREADY-mapped resolvedPersonaId
  * should be skipped in favor of the existing entry — a legitimate dedup (the
  * SAME user seen under two different display names: persona name from DB
@@ -144,20 +134,17 @@ function applyRetrievalOptions(
 export class MemoryRetriever {
   private memoryManager?: PgvectorMemoryAdapter;
   private personaResolver: PersonaResolver;
-  private freshChecker?: FreshModeChecker;
 
   constructor(
     private readonly prisma: PrismaClient,
     memoryManager?: PgvectorMemoryAdapter,
-    personaResolver?: PersonaResolver,
-    freshChecker?: FreshModeChecker
+    personaResolver?: PersonaResolver
   ) {
     this.memoryManager = memoryManager;
     // When not provided, fall back to the process-shared, invalidation-subscribed
     // instance rather than a private one — a locally-constructed resolver would
     // never hear the persona-cache pub/sub events and could serve stale data.
     this.personaResolver = personaResolver ?? getOrCreatePersonaResolver(prisma);
-    this.freshChecker = freshChecker;
   }
 
   /**
@@ -298,14 +285,10 @@ export class MemoryRetriever {
       return { memories: [], freshModeEnabled: false };
     }
 
-    // Fresh mode (user-toggled Redis session, specific-or-global) — skip
-    // retrieval but continue saving memories. Checked before persona
-    // resolution so an active session short-circuits the extra queries.
-    // The job's turn mode answers first; the store is read only without one.
-    const freshModeEnabled =
-      context.turnMode !== undefined
-        ? !mayUsePast(context.turnMode)
-        : ((await this.freshChecker?.isFreshActive(context.userId, personality.id)) ?? false);
+    // Fresh mode (the job's turn mode) — skip retrieval but continue saving
+    // memories. Checked before persona resolution so an active session
+    // short-circuits the extra queries. An absent mode reads as no past.
+    const freshModeEnabled = !mayUsePast(context.turnMode);
     if (freshModeEnabled) {
       logger.info(
         {

@@ -6,68 +6,11 @@
  */
 
 import type { Redis } from 'ioredis';
-import {
-  ApiErrorCategory,
-  ApiErrorType,
-  USER_ERROR_MESSAGES,
-  generateErrorReferenceId,
-} from '@tzurot/common-types/constants/error';
 import { MULTI_TAG } from '@tzurot/common-types/constants/message';
 import { REDIS_KEY_PREFIXES } from '@tzurot/common-types/constants/queue';
-import { MemoryModeSessionSchema } from '@tzurot/common-types/types/memory-modes';
 import { createLogger } from '@tzurot/common-types/utils/logger';
-import { ApiError } from '../utils/apiErrorParser.js';
 
 const logger = createLogger('RedisService');
-
-/**
- * The two session-backed memory modes: incognito blocks memory WRITES, fresh
- * blocks memory READS. The worker reads these sessions only for a job (or
- * skipped entry) that carries no turn mode. Sessions are written by the
- * api-gateway's MemoryModeSessionManager; the key shape must stay in lockstep.
- */
-const MEMORY_MODE_PREFIXES = {
-  incognito: REDIS_KEY_PREFIXES.INCOGNITO,
-  fresh: REDIS_KEY_PREFIXES.FRESH,
-} as const;
-
-type MemoryMode = keyof typeof MEMORY_MODE_PREFIXES;
-
-/**
- * Thrown when the mode store cannot be read after a single retry.
- * Carries `ApiErrorCategory.UNKNOWN` so the pipeline fails the turn with the
- * standard try-again notice rather than guessing a mode or retargeting models.
- *
- * Applies only to a job (or skipped entry) with no turn mode. One that carries
- * a mode uses what the gateway read on arrival and never asks this store.
- *
- * Trade-off for a job with no turn mode: `isIncognitoActive` runs
- * post-generation (before LTM storage), so a sustained Redis outage drops an
- * already-billed completion instead of guessing mode on delivery. TASK-1835
- * owns removing this fallback.
- */
-export class ModeStoreUnavailableError extends ApiError {
-  constructor(mode: MemoryMode, cause: unknown) {
-    super(`Memory mode store unavailable while checking ${mode} mode`, {
-      type: ApiErrorType.TRANSIENT,
-      category: ApiErrorCategory.UNKNOWN,
-      userMessage: USER_ERROR_MESSAGES[ApiErrorCategory.UNKNOWN],
-      technicalMessage: `Memory mode store unavailable while checking ${mode} mode`,
-      referenceId: generateErrorReferenceId(),
-      shouldRetry: false,
-    });
-    this.name = 'ModeStoreUnavailableError';
-    this.cause = cause;
-  }
-}
-
-/**
- * Build Redis key for a memory-mode session
- * @param personalityId - Personality UUID or 'all' for a global session
- */
-function buildModeKey(mode: MemoryMode, userId: string, personalityId: string): string {
-  return `${MEMORY_MODE_PREFIXES[mode]}${userId}:${personalityId}`;
-}
 
 export class RedisService {
   constructor(private redis: Redis) {}
@@ -153,108 +96,6 @@ export class RedisService {
       logger.error({ err: error, jobId }, 'Failed to get job result');
       return null;
     }
-  }
-
-  /**
-   * Read and validate both specific and global session keys once.
-   */
-  private async readModeActiveOnce(
-    mode: MemoryMode,
-    userId: string,
-    personalityId: string
-  ): Promise<boolean> {
-    const [specificKey, globalKey] = [
-      buildModeKey(mode, userId, personalityId),
-      buildModeKey(mode, userId, 'all'),
-    ];
-
-    const [specificSession, globalSession] = await Promise.all([
-      this.redis.get(specificKey),
-      this.redis.get(globalKey),
-    ]);
-
-    let isActive = false;
-
-    if (specificSession !== null) {
-      try {
-        MemoryModeSessionSchema.parse(JSON.parse(specificSession));
-        isActive = true;
-      } catch {
-        // Invalid session data - clean up
-        await this.redis.del(specificKey);
-        logger.warn({ mode, key: specificKey }, 'Cleaned up invalid memory-mode session');
-      }
-    }
-
-    if (!isActive && globalSession !== null) {
-      try {
-        MemoryModeSessionSchema.parse(JSON.parse(globalSession));
-        isActive = true;
-      } catch {
-        // Invalid session data - clean up
-        await this.redis.del(globalKey);
-        logger.warn({ mode, key: globalKey }, 'Cleaned up invalid memory-mode session');
-      }
-    }
-
-    if (isActive) {
-      logger.debug({ mode, userId, personalityId }, 'Memory mode active');
-    }
-
-    return isActive;
-  }
-
-  /**
-   * Check if a memory mode is active for a user and personality.
-   * Checks both the specific personality and 'all' (global session).
-   * Retries once on store error, then fails closed by throwing
-   * {@link ModeStoreUnavailableError} so the turn never runs under a guessed mode.
-   */
-  private async isModeActive(
-    mode: MemoryMode,
-    userId: string,
-    personalityId: string
-  ): Promise<boolean> {
-    try {
-      return await this.readModeActiveOnce(mode, userId, personalityId);
-    } catch (firstError) {
-      logger.warn(
-        { err: firstError, mode, userId, personalityId },
-        'Error checking memory-mode status — retrying once'
-      );
-      try {
-        return await this.readModeActiveOnce(mode, userId, personalityId);
-      } catch (retryError) {
-        logger.error(
-          { err: retryError, mode, userId, personalityId },
-          'Error checking memory-mode status after retry — failing closed'
-        );
-        throw new ModeStoreUnavailableError(mode, retryError);
-      }
-    }
-  }
-
-  /**
-   * Check if incognito mode is active (memory WRITES should be skipped)
-   *
-   * @param userId Discord user ID
-   * @param personalityId Personality ID
-   * @returns true if incognito is active
-   */
-  async isIncognitoActive(userId: string, personalityId: string): Promise<boolean> {
-    return this.isModeActive('incognito', userId, personalityId);
-  }
-
-  /**
-   * Check if fresh mode is active (memory READS should be skipped —
-   * memories are kept, just not used)
-   *
-   * @param userId Discord user ID
-   * @param personalityId Personality ID
-   * @returns true if fresh mode is active
-   */
-  async isFreshActive(userId: string, personalityId: string): Promise<boolean> {
-    return this.isModeActive('fresh', userId, personalityId);
   }
 
   /**

@@ -72,7 +72,7 @@ async function lookupContextEpoch(
 export async function resolveRoutingContext(
   deps: RoutingContextDeps,
   request: RoutingContextRequest
-): Promise<RoutingContextResponse | null> {
+): Promise<Omit<RoutingContextResponse, 'turnMode'> | null> {
   const { userService, personaResolver, prisma } = deps;
   const { discordId, username, displayName, isBot, personalityId } = request;
 

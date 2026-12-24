@@ -155,28 +155,25 @@ function splitIncognito(
 }
 
 /**
- * The privacy mode this attempt runs under, written to the job's context for a
- * turn that is not anonymous. Anonymous is all off (the context is left as
- * built). Otherwise the turn owner's mode now, tightened by the replaced row's.
- * When the context carries no mode it stays without one, since a present mode
- * stops the worker reading the live session, and the row's mode is what the
- * attempt is tracked under.
+ * The privacy mode one reroll attempt runs under, sent on its job and tracked
+ * under. Pure: it mutates nothing.
+ *
+ * - Anonymous: all off.
+ * - The built context carries no mode (the type allows it; the gateway always
+ *   sends one): no past and no trace, still tightened by the replaced row's mode.
+ * - Otherwise the turn owner's built mode, tightened by the replaced row's mode
+ *   when the row has one.
  */
-function applyRerollMode(
-  context: { turnMode?: TurnMode },
+export function rerollTurnMode(
+  built: TurnMode | undefined,
   preflight: RerollPreflight,
   anonymous: boolean
-): TurnMode | undefined {
+): TurnMode {
   if (anonymous) {
     return { ...TURN_MODE_ALL_OFF };
   }
-  if (context.turnMode === undefined) {
-    return preflight.turnMode;
-  }
-  if (preflight.turnMode !== undefined) {
-    context.turnMode = stricterTurnMode(context.turnMode, preflight.turnMode);
-  }
-  return context.turnMode;
+  const base = built ?? { usesPast: false, leavesTrace: false, knowsYou: true };
+  return preflight.turnMode !== undefined ? stricterTurnMode(base, preflight.turnMode) : base;
 }
 
 /**
@@ -286,7 +283,8 @@ export async function submitRerollTurn(input: {
     ...bounds.history,
     ...(sessionIncognito ? { skipMemoryWrite: true } : {}),
   };
-  const turnMode = applyRerollMode(context, preflight, anonymous);
+  const turnMode = rerollTurnMode(context.turnMode, preflight, anonymous);
+  context.turnMode = turnMode;
 
   const { jobId, requestId } = await generate(personality, context);
   // Tracked before anything else can throw: a running job without a tracker
@@ -303,7 +301,7 @@ export async function submitRerollTurn(input: {
     rowId: preflight.rowId,
     attemptId,
     preflight,
-    ...(turnMode !== undefined && { turnMode }),
+    turnMode,
   });
 
   await rememberRerollJob(redis, jobId, {

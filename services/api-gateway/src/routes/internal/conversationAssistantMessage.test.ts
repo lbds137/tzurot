@@ -230,6 +230,33 @@ describe('POST /api/internal/conversation/assistant-message', () => {
     );
   });
 
+  it('does not warn about the batch cap when exactly the cap was requested and matched', async () => {
+    const triggerMessageIds = Array.from({ length: SYNC_LIMITS.MAX_MESSAGE_BATCH }, (_, index) =>
+      `${index + 1}`.padStart(18, '3')
+    );
+    const exactPage = triggerMessageIds.map((discordMessageId, index) => ({
+      id: `row-${index}`,
+      messageMetadata: null,
+      discordMessageId,
+    }));
+    mockPrisma.conversationHistory.findMany.mockResolvedValue(exactPage);
+
+    const response = await request(app)
+      .post('/internal/conversation/assistant-message')
+      .send({
+        ...VALID_BODY,
+        incognito: true,
+        incognitoKind: 'session',
+        triggerMessageIds,
+      });
+
+    expect(response.status).toBe(200);
+    expect(mockLogger.warn).not.toHaveBeenCalledWith(
+      expect.anything(),
+      'Trigger row lookup hit the batch cap; some triggering user rows may not have been marked'
+    );
+  });
+
   it('does not query or update user rows when incognito is false or omitted', async () => {
     await request(app)
       .post('/internal/conversation/assistant-message')

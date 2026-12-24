@@ -7,8 +7,11 @@
 
 import { type LLMGenerationJobData } from '@tzurot/common-types/types/jobs';
 import { resolveSummonAnonymity } from '@tzurot/common-types/types/summon-anonymity';
+import { createLogger } from '@tzurot/common-types/utils/logger';
 import type { ConversationContext } from '../../../../services/ConversationalRAGTypes.js';
 import type { PreparedContext, PreprocessingResults } from '../types.js';
+
+const logger = createLogger('conversationContextBuilder');
 
 /**
  * Build the conversation context for RAG service.
@@ -41,6 +44,14 @@ export function buildConversationContext(
     activePersonaId: jobContext.activePersonaId,
     activePersonaName: jobContext.activePersonaName ?? null,
   });
+  // Every producer sends the mode; an absent one is a producer bug, and the turn
+  // runs with no past and no trace (the context stays undefined).
+  if (jobContext.turnMode === undefined && summonAnonymity.kind !== 'incognito') {
+    logger.error(
+      { requestId, channelId: jobContext.channelId },
+      'Job carries no turn mode; running it with no past and no trace'
+    );
+  }
   return {
     userId: jobContext.userId,
     requestId,

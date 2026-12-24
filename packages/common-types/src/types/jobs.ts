@@ -115,8 +115,8 @@ export interface JobContext {
   /** Whether the triggering message was a voice message (used for voice-only TTS mode) */
   isVoiceMessage?: boolean;
   /**
-   * The author's privacy mode when the triggering message arrived. Absent means
-   * the producer is older than this field; the worker then reads the store.
+   * The author's privacy mode when the triggering message arrived. Every
+   * producer sends it; absent leaves no past and no trace.
    */
   turnMode?: TurnMode;
   /**
@@ -501,7 +501,7 @@ const jobContextBaseSchema = z.object({
   incognito: z.boolean().optional(),
   crossChannelHistory: z.array(crossChannelHistoryGroupSchema).optional(),
   isVoiceMessage: z.boolean().optional(),
-  /** Privacy mode at arrival; absent means an older producer and the worker reads the store. */
+  /** Privacy mode at arrival; absent leaves no past and no trace. */
   turnMode: turnModeSchema.optional(),
   rawAssemblyInputs: rawAssemblyInputsSchema.optional(),
   skippedMessages: z.array(skippedMessageSchema).max(COALESCING.MAX_SKIPPED_MESSAGES).optional(),
