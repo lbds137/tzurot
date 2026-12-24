@@ -29,7 +29,7 @@ const freshHandlers = createMemoryModeHandlers(
       `🌱 Fresh mode enabled for ${name} (${durationLabel}). Replies won't use your memories, the recap of recent days or your history from other channels — memories are kept, just not used.`,
     notActive: name => `Fresh mode was not active for ${name}.`,
     disabled: name =>
-      `🌱 Fresh mode disabled for ${name}. Replies will use your memories, the recap of recent days and your history from other channels again.`,
+      `🌱 Fresh mode disabled for ${name}. Replies will use your memories again, plus the recap of recent days and your history from other channels where those are turned on.`,
   },
   userRoutes.getFreshStatus
 );
