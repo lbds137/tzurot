@@ -77,8 +77,9 @@ export const handlePersistUserMessage = (deps: RouteDeps): RequestHandler => {
       // messageMetadata from the same bot-side object, so metadata divergence
       // could only come from serialization differences — not worth a deep
       // JSONB comparison for a drift signal.
+      // Any of the row's ids: a row moved to a proxy's copy holds the copy's id first.
       const matched =
-        existing.content === content && existing.discordMessageId[0] === discordMessageId;
+        existing.content === content && existing.discordMessageId.includes(discordMessageId);
       if (!matched) {
         logger.warn(
           { id, channelId, contentMatch: existing.content === content },

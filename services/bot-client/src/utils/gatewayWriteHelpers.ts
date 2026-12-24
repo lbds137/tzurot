@@ -53,6 +53,8 @@ interface ObservedSyncSnapshotMessage {
   id: string;
   content: string;
   createdAt: Date;
+  /** A webhook post not known to be ours (see `ObservedSyncMessage.foreignWebhook`). */
+  foreignWebhook?: { applicationId?: string };
 }
 
 interface UserMessageWriteParams {
@@ -220,7 +222,12 @@ function buildSyncSnapshotPayload(
 ): {
   channelId: string;
   personalityId: string;
-  observedMessages: { discordMessageId: string; content: string; createdAt: string }[];
+  observedMessages: {
+    discordMessageId: string;
+    content: string;
+    createdAt: string;
+    foreignWebhook?: { applicationId?: string };
+  }[];
   observedBefore?: string;
 } {
   const dropped = observedMessages.length - SYNC_LIMITS.MAX_DISCORD_ID_LOOKUP;
@@ -242,6 +249,7 @@ function buildSyncSnapshotPayload(
       discordMessageId: m.id,
       content: m.content,
       createdAt: m.createdAt.toISOString(),
+      ...(m.foreignWebhook !== undefined && { foreignWebhook: m.foreignWebhook }),
     })),
     ...(observedBefore !== undefined && dropped <= 0 ? { observedBefore } : {}),
   };

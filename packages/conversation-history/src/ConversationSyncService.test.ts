@@ -2,10 +2,11 @@
  * Tests for ConversationSyncService - Opportunistic Sync with Discord
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ConversationSyncService } from './ConversationSyncService.js';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { SYNC_LIMITS } from '@tzurot/common-types/constants/timing';
+import { unexpectedLookup } from './test/componentTestHelpers.js';
 
 // Hoisted so several branches below — reachable only through their log line,
 // since the return value is identical either way — can be asserted on.
@@ -56,6 +57,7 @@ const createMockPrismaClient = () => {
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     $queryRaw: vi.fn().mockResolvedValue([]),
+    $executeRaw: vi.fn().mockResolvedValue(0),
     // $transaction executes a callback with the mock client as the transaction,
     // or resolves an array of operations
     $transaction: vi.fn(async (work: ((tx: unknown) => Promise<unknown>) | Promise<unknown>[]) => {
@@ -68,6 +70,7 @@ const createMockPrismaClient = () => {
 describe('ConversationSyncService', () => {
   let service: ConversationSyncService;
   let mockPrismaClient: ReturnType<typeof createMockPrismaClient>;
+  const noLookup = unexpectedLookup();
 
   beforeEach(() => {
     // Clear mock call history / return values between tests (matches the
@@ -75,7 +78,15 @@ describe('ConversationSyncService', () => {
     vi.clearAllMocks();
     // Create fresh mocks for each test
     mockPrismaClient = createMockPrismaClient();
-    service = new ConversationSyncService(mockPrismaClient as unknown as PrismaClient);
+    service = new ConversationSyncService(
+      mockPrismaClient as unknown as PrismaClient,
+      noLookup.lookup
+    );
+  });
+
+  // The judge catches a throwing lookup, so an unwanted one shows only in the count.
+  afterEach(() => {
+    noLookup.assertUnused();
   });
 
   describe('softDeleteMessages', () => {
@@ -262,6 +273,7 @@ describe('ConversationSyncService', () => {
         },
         select: {
           id: true,
+          role: true,
           content: true,
           discordMessageId: true,
           deletedAt: true,
@@ -464,6 +476,7 @@ describe('ConversationSyncService', () => {
         },
         select: {
           id: true,
+          role: true,
           discordMessageId: true,
           createdAt: true,
         },
@@ -565,6 +578,7 @@ describe('ConversationSyncService', () => {
 
     const dbRow = (id: string, discordIds: string[], content: string) => ({
       id,
+      role: 'assistant',
       discordMessageId: discordIds,
       content,
       deletedAt: null,
@@ -675,7 +689,7 @@ describe('ConversationSyncService', () => {
       const row = dbRow('db-1', ['d1'], 'original content');
       vi.spyOn(service, 'getMessagesByDiscordIds').mockResolvedValue(new Map([['d1', row]]));
       vi.spyOn(service, 'getMessagesInTimeWindow').mockResolvedValue([
-        { id: 'db-1', discordMessageId: ['d1'], createdAt: row.createdAt },
+        { id: 'db-1', role: 'assistant', discordMessageId: ['d1'], createdAt: row.createdAt },
       ]);
       const update = vi.spyOn(service, 'updateMessageContent').mockResolvedValue(true);
       const softDelete = vi.spyOn(service, 'softDeleteMessages');
@@ -697,7 +711,7 @@ describe('ConversationSyncService', () => {
       const row = dbRow('db-1', ['d1'], 'same content');
       vi.spyOn(service, 'getMessagesByDiscordIds').mockResolvedValue(new Map([['d1', row]]));
       vi.spyOn(service, 'getMessagesInTimeWindow').mockResolvedValue([
-        { id: 'db-1', discordMessageId: ['d1'], createdAt: row.createdAt },
+        { id: 'db-1', role: 'assistant', discordMessageId: ['d1'], createdAt: row.createdAt },
       ]);
       const update = vi.spyOn(service, 'updateMessageContent');
 
@@ -712,7 +726,7 @@ describe('ConversationSyncService', () => {
       const row = dbRow('db-1', ['d1', 'd2'], 'same content');
       vi.spyOn(service, 'getMessagesByDiscordIds').mockResolvedValue(new Map([['d1', row]]));
       vi.spyOn(service, 'getMessagesInTimeWindow').mockResolvedValue([
-        { id: 'db-1', discordMessageId: ['d1', 'd2'], createdAt: row.createdAt },
+        { id: 'db-1', role: 'assistant', discordMessageId: ['d1', 'd2'], createdAt: row.createdAt },
       ]);
       const softDelete = vi.spyOn(service, 'softDeleteMessages');
 
@@ -728,7 +742,7 @@ describe('ConversationSyncService', () => {
       const row = dbRow('db-1', ['d1', 'd2'], 'part one part two');
       vi.spyOn(service, 'getMessagesByDiscordIds').mockResolvedValue(new Map([['d1', row]]));
       vi.spyOn(service, 'getMessagesInTimeWindow').mockResolvedValue([
-        { id: 'db-1', discordMessageId: ['d1', 'd2'], createdAt: row.createdAt },
+        { id: 'db-1', role: 'assistant', discordMessageId: ['d1', 'd2'], createdAt: row.createdAt },
       ]);
       const update = vi.spyOn(service, 'updateMessageContent').mockResolvedValue(true);
 
@@ -747,7 +761,7 @@ describe('ConversationSyncService', () => {
         ])
       );
       vi.spyOn(service, 'getMessagesInTimeWindow').mockResolvedValue([
-        { id: 'db-1', discordMessageId: ['d1', 'd2'], createdAt: row.createdAt },
+        { id: 'db-1', role: 'assistant', discordMessageId: ['d1', 'd2'], createdAt: row.createdAt },
       ]);
       const update = vi.spyOn(service, 'updateMessageContent');
 
@@ -777,8 +791,13 @@ describe('ConversationSyncService', () => {
       const row = dbRow('db-1', ['d1'], 'still here');
       vi.spyOn(service, 'getMessagesByDiscordIds').mockResolvedValue(new Map([['d1', row]]));
       vi.spyOn(service, 'getMessagesInTimeWindow').mockResolvedValue([
-        { id: 'db-1', discordMessageId: ['d1'], createdAt: row.createdAt },
-        { id: 'db-2', discordMessageId: ['d-deleted'], createdAt: row.createdAt },
+        { id: 'db-1', role: 'assistant', discordMessageId: ['d1'], createdAt: row.createdAt },
+        {
+          id: 'db-2',
+          role: 'assistant',
+          discordMessageId: ['d-deleted'],
+          createdAt: row.createdAt,
+        },
       ]);
       const softDelete = vi.spyOn(service, 'softDeleteMessages').mockResolvedValue(1);
 
@@ -796,12 +815,23 @@ describe('ConversationSyncService', () => {
       vi.spyOn(service, 'getMessagesInTimeWindow').mockResolvedValue([
         {
           id: 'db-straddling',
+          role: 'assistant',
           discordMessageId: ['100000000000000000', '300000000000000000'],
           createdAt: row.createdAt,
         },
-        { id: 'db-inside', discordMessageId: ['250000000000000000'], createdAt: row.createdAt },
+        {
+          id: 'db-inside',
+          role: 'assistant',
+          discordMessageId: ['250000000000000000'],
+          createdAt: row.createdAt,
+        },
         // Not a Discord id: it never counts as older than the snapshot.
-        { id: 'db-invalid', discordMessageId: ['discord-2'], createdAt: row.createdAt },
+        {
+          id: 'db-invalid',
+          role: 'assistant',
+          discordMessageId: ['discord-2'],
+          createdAt: row.createdAt,
+        },
       ]);
       const softDelete = vi.spyOn(service, 'softDeleteMessages').mockResolvedValue(3);
 
@@ -973,7 +1003,7 @@ describe('ConversationSyncService', () => {
       const row = dbRow('db-1', ['d1'], 'original content');
       vi.spyOn(service, 'getMessagesByDiscordIds').mockResolvedValue(new Map([['d1', row]]));
       vi.spyOn(service, 'getMessagesInTimeWindow').mockResolvedValue([
-        { id: 'db-1', discordMessageId: ['d1'], createdAt: row.createdAt },
+        { id: 'db-1', role: 'assistant', discordMessageId: ['d1'], createdAt: row.createdAt },
       ]);
       vi.spyOn(service, 'updateMessageContent').mockResolvedValue(true);
 
@@ -993,8 +1023,13 @@ describe('ConversationSyncService', () => {
       const row = dbRow('db-1', ['d1'], 'still here');
       vi.spyOn(service, 'getMessagesByDiscordIds').mockResolvedValue(new Map([['d1', row]]));
       vi.spyOn(service, 'getMessagesInTimeWindow').mockResolvedValue([
-        { id: 'db-1', discordMessageId: ['d1'], createdAt: row.createdAt },
-        { id: 'db-2', discordMessageId: ['d-deleted'], createdAt: row.createdAt },
+        { id: 'db-1', role: 'assistant', discordMessageId: ['d1'], createdAt: row.createdAt },
+        {
+          id: 'db-2',
+          role: 'assistant',
+          discordMessageId: ['d-deleted'],
+          createdAt: row.createdAt,
+        },
       ]);
       vi.spyOn(service, 'softDeleteMessages').mockResolvedValue(1);
 
@@ -1010,7 +1045,7 @@ describe('ConversationSyncService', () => {
       const row = dbRow('db-1', ['d1'], 'same content');
       vi.spyOn(service, 'getMessagesByDiscordIds').mockResolvedValue(new Map([['d1', row]]));
       vi.spyOn(service, 'getMessagesInTimeWindow').mockResolvedValue([
-        { id: 'db-1', discordMessageId: ['d1'], createdAt: row.createdAt },
+        { id: 'db-1', role: 'assistant', discordMessageId: ['d1'], createdAt: row.createdAt },
       ]);
 
       await service.runSync('ch-1', 'p-1', [observed('d1', 'same content')]);
@@ -1029,7 +1064,7 @@ describe('ConversationSyncService', () => {
       const row = dbRow('db-1', ['d1'], 'original content');
       vi.spyOn(service, 'getMessagesByDiscordIds').mockResolvedValue(new Map([['d1', row]]));
       vi.spyOn(service, 'getMessagesInTimeWindow').mockResolvedValue([
-        { id: 'db-1', discordMessageId: ['d1'], createdAt: row.createdAt },
+        { id: 'db-1', role: 'assistant', discordMessageId: ['d1'], createdAt: row.createdAt },
       ]);
       vi.spyOn(service, 'updateMessageContent').mockResolvedValue(true);
 
@@ -1065,7 +1100,7 @@ describe('ConversationSyncService', () => {
       const row = dbRow('db-1', ['d1', 'd2'], 'part one part two');
       vi.spyOn(service, 'getMessagesByDiscordIds').mockResolvedValue(new Map([['d1', row]]));
       vi.spyOn(service, 'getMessagesInTimeWindow').mockResolvedValue([
-        { id: 'db-1', discordMessageId: ['d1', 'd2'], createdAt: row.createdAt },
+        { id: 'db-1', role: 'assistant', discordMessageId: ['d1', 'd2'], createdAt: row.createdAt },
       ]);
 
       await service.runSync('ch-1', 'p-1', [observed('d1', 'part one edited')]);
@@ -1078,7 +1113,7 @@ describe('ConversationSyncService', () => {
       const row = dbRow('db-1', ['d1'], 'original content');
       vi.spyOn(service, 'getMessagesByDiscordIds').mockResolvedValue(new Map([['d1', row]]));
       vi.spyOn(service, 'getMessagesInTimeWindow').mockResolvedValue([
-        { id: 'db-1', discordMessageId: ['d1'], createdAt: row.createdAt },
+        { id: 'db-1', role: 'assistant', discordMessageId: ['d1'], createdAt: row.createdAt },
       ]);
       mockPrismaClient.conversationHistory.update.mockRejectedValue(new Error('db down'));
 

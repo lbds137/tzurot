@@ -11,7 +11,8 @@
  */
 
 import { isValidDiscordId } from '@tzurot/common-types/constants/discord';
-import { SYNC_LIMITS } from '@tzurot/common-types/constants/timing';
+import { MessageRole } from '@tzurot/common-types/constants/message';
+import { PROXY_REPOST, SYNC_LIMITS } from '@tzurot/common-types/constants/timing';
 import {
   collateChunksForSync,
   contentsDiffer,
@@ -20,11 +21,14 @@ import {
   isWithinObservedSpan,
   type ObservedSyncMessage,
 } from '@tzurot/common-types/services/conversationSyncDiff';
+import { type ProxyMessageLookup } from '@tzurot/common-types/services/pluralKitMessageLookup';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { countTextTokens } from '@tzurot/common-types/utils/tokenCounter';
+import { TTLCache } from '@tzurot/common-types/utils/TTLCache';
 import { forgetDeletedMessages } from './forgetDeletedMessages.js';
 import { clearDigestsUsingRows } from './digestPending.js';
+import { judgeMissingUserRows, type SettledCopies, type SettledCopy } from './proxyReposts.js';
 import { stripWhitespace } from './replyMemoryMatch.js';
 
 const logger = createLogger('ConversationSyncService');
@@ -40,6 +44,7 @@ export interface ConversationSyncResult {
 /** DB record shape used by the edit-detection pass. */
 interface SyncDbMessage {
   id: string;
+  role: string;
   content: string;
   discordMessageId: string[];
   deletedAt: Date | null;
@@ -73,8 +78,30 @@ function groupObservedByDbRecord(
   return dbRecordToChunks;
 }
 
+/**
+ * A user row holds one Discord id when it is stored; `moveRowsToCopy` adds the
+ * id of the copy that a message proxy posted.
+ */
+function isMovedUserRow(row: { role: string; discordMessageId: string[] }): boolean {
+  return row.role === (MessageRole.User as string) && row.discordMessageId.length > 1;
+}
+
 export class ConversationSyncService {
-  constructor(private prisma: PrismaClient) {}
+  /** Settled answers about webhook posts, so a pass does not ask again what an earlier one learned. */
+  private readonly settledCopies: SettledCopies = new TTLCache<SettledCopy>({
+    ttl: PROXY_REPOST.SETTLED_TTL_MS,
+    maxSize: PROXY_REPOST.SETTLED_MAX_ENTRIES,
+  });
+
+  /**
+   * @param lookup Asks the message proxy about a webhook post. Required, so a
+   *   caller that leaves it out does not compile instead of forgetting messages
+   *   that were only reposted.
+   */
+  constructor(
+    private prisma: PrismaClient,
+    private lookup: ProxyMessageLookup
+  ) {}
 
   /**
    * Run the full opportunistic edit/delete sync for one channel+personality
@@ -130,7 +157,8 @@ export class ConversationSyncService {
   /**
    * Edit-detection pass: group observed messages by their DB record (chunked
    * assistant replies span several Discord messages), collate, and update
-   * rows whose content genuinely differs.
+   * rows whose content genuinely differs. A user row moved to a proxy's copy is
+   * skipped: its two ids are one message, not two chunks, and its stored text stays.
    */
   private async applyEdits(
     channelId: string,
@@ -158,6 +186,9 @@ export class ConversationSyncService {
     // (chunk joins lose newlines) is left out: ConversationSyncService.component.test.ts.
     const rewordedIds: string[] = [];
     for (const [dbId, { dbMsg, chunks }] of dbRecordToChunks) {
+      if (isMovedUserRow(dbMsg)) {
+        continue;
+      }
       const collatedContent = collateChunksForSync(dbId, dbMsg, chunks);
       if (collatedContent === null) {
         continue;
@@ -227,6 +258,10 @@ export class ConversationSyncService {
    * message deleted after the snapshot newest is judged by a later snapshot
    * that spans it' and the unit test 'falls back to the newest observed
    * snowflake when observedBefore is not a snowflake'.
+   *
+   * A missing USER row is judged once more before it is deleted: PluralKit may
+   * have replaced the message with a copy (`judgeMissingUserRows`). Only a row it
+   * calls gone goes on; a moved or undecided one stays live.
    */
   private async applyDeletes(
     channelId: string,
@@ -262,29 +297,37 @@ export class ConversationSyncService {
     );
 
     const observedIdSet = new Set(observedMessages.map(m => m.id));
-    const deletedMessageIds: string[] = [];
-    // A row with an id below the snapshot's oldest has a chunk that is merely
-    // unobserved, so its absence says nothing about that chunk.
-    const straddlingIds: string[] = [];
-    for (const dbMsg of dbMessagesInWindow) {
-      const hasMatchingDiscordId = dbMsg.discordMessageId.some(id => observedIdSet.has(id));
-      if (!hasMatchingDiscordId) {
-        deletedMessageIds.push(dbMsg.id);
-        const belowSpan = dbMsg.discordMessageId.some(
-          id =>
-            isValidDiscordId(id) && lowerSnowflakeBound !== null && BigInt(id) < lowerSnowflakeBound
-        );
-        if (belowSpan) {
-          straddlingIds.push(dbMsg.id);
-        }
-      }
-    }
-
-    if (deletedMessageIds.length === 0) {
+    const missing = dbMessagesInWindow.filter(
+      dbMsg => !dbMsg.discordMessageId.some(id => observedIdSet.has(id))
+    );
+    const { kept, deferred } = await judgeMissingUserRows({
+      prisma: this.prisma,
+      lookup: this.lookup,
+      settled: this.settledCopies,
+      channelId,
+      rows: missing.filter(dbMsg => dbMsg.role === (MessageRole.User as string)),
+      observedMessages,
+      upperBound: upperSnowflakeBound,
+      now: Date.now(),
+    });
+    const spared = new Set([...kept, ...deferred]);
+    const deleted = missing.filter(dbMsg => !spared.has(dbMsg.id));
+    if (deleted.length === 0) {
       return 0;
     }
 
-    const deleteCount = await this.softDeleteMessages(deletedMessageIds, straddlingIds);
+    // A row with an id below the snapshot's oldest has a chunk that is merely
+    // unobserved, so its absence says nothing about that chunk.
+    const straddling = deleted.filter(dbMsg =>
+      dbMsg.discordMessageId.some(
+        id =>
+          isValidDiscordId(id) && lowerSnowflakeBound !== null && BigInt(id) < lowerSnowflakeBound
+      )
+    );
+    const deleteCount = await this.softDeleteMessages(
+      deleted.map(dbMsg => dbMsg.id),
+      straddling.map(dbMsg => dbMsg.id)
+    );
     logger.info(
       { channelId, deletedCount: deleteCount },
       'Soft deleted messages not found in Discord'
@@ -297,6 +340,10 @@ export class ConversationSyncService {
    * forgetting their memories in the same transaction (see
    * `forgetDeletedMessages`). Rows past the batch bound or the per-pass reply
    * cap are left live for a later sync.
+   *
+   * It does not ask whether a message proxy reposted a user message: it deletes
+   * what it is given. A caller holding a Discord deletion judges it first, as
+   * `applyDeletes` does with `judgeMissingUserRows`.
    *
    * @param messageIds Array of internal database message IDs to soft delete
    * @param straddlingIds Rows with a chunk older than the observed span: deleted,
@@ -361,18 +408,7 @@ export class ConversationSyncService {
     discordMessageIds: string[],
     channelId?: string,
     personalityId?: string
-  ): Promise<
-    Map<
-      string,
-      {
-        id: string;
-        content: string;
-        discordMessageId: string[];
-        deletedAt: Date | null;
-        createdAt: Date;
-      }
-    >
-  > {
+  ): Promise<Map<string, SyncDbMessage>> {
     if (discordMessageIds.length === 0) {
       return new Map();
     }
@@ -386,6 +422,7 @@ export class ConversationSyncService {
         },
         select: {
           id: true,
+          role: true,
           content: true,
           discordMessageId: true,
           deletedAt: true,
@@ -405,16 +442,7 @@ export class ConversationSyncService {
 
       // Create a map from Discord message ID to message data
       // Note: A DB message can have multiple Discord IDs (chunked messages)
-      const resultMap = new Map<
-        string,
-        {
-          id: string;
-          content: string;
-          discordMessageId: string[];
-          deletedAt: Date | null;
-          createdAt: Date;
-        }
-      >();
+      const resultMap = new Map<string, SyncDbMessage>();
 
       // Use Set for O(1) lookup instead of O(n) array includes
       const requestedIds = new Set(discordMessageIds);
@@ -481,6 +509,7 @@ export class ConversationSyncService {
   ): Promise<
     {
       id: string;
+      role: string;
       discordMessageId: string[];
       createdAt: Date;
     }[]
@@ -499,6 +528,7 @@ export class ConversationSyncService {
         },
         select: {
           id: true,
+          role: true,
           discordMessageId: true,
           createdAt: true,
         },

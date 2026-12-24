@@ -37,6 +37,43 @@ describe('toObservedSyncMessages', () => {
   it('returns an empty array for an empty collection', () => {
     expect(toObservedSyncMessages(new Collection<string, Message>())).toEqual([]);
   });
+
+  describe('foreignWebhook marker', () => {
+    const OUR_APP = '100000000000000001';
+    const OTHER_APP = '466378653216014359';
+
+    /** The mapped message for a post with these webhook fields. */
+    function mapped(fields: { webhookId?: string | null; applicationId?: string | null }) {
+      const message = {
+        ...createMockMessage('d1', 'hello', new Date('2026-06-01T00:00:00Z')),
+        client: { user: { id: OUR_APP } },
+        ...fields,
+      } as unknown as Message;
+      return toObservedSyncMessages(new Collection([['d1', message]]))[0];
+    }
+
+    it('names the application of another app’s webhook post', () => {
+      expect(mapped({ webhookId: '5', applicationId: OTHER_APP }).foreignWebhook).toEqual({
+        applicationId: OTHER_APP,
+      });
+    });
+
+    it('marks a webhook post without an application id, leaving the id out', () => {
+      const { foreignWebhook } = mapped({ webhookId: '5', applicationId: null });
+
+      expect(foreignWebhook).toEqual({});
+      expect(foreignWebhook).not.toHaveProperty('applicationId');
+    });
+
+    it.each([
+      ['our own webhook post', { webhookId: '5', applicationId: OUR_APP }],
+      ['a person’s message', { webhookId: null, applicationId: null }],
+      ['another bot’s ordinary message', { webhookId: null, applicationId: OTHER_APP }],
+      ['an empty webhook id', { webhookId: '', applicationId: OTHER_APP }],
+    ])('sets no marker on %s', (_, fields) => {
+      expect(mapped(fields)).not.toHaveProperty('foreignWebhook');
+    });
+  });
 });
 
 describe('executeDatabaseSync', () => {

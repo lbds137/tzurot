@@ -338,6 +338,12 @@ export const ConversationSyncRequestSchema = z.object({
         /** Raw Discord content. May be empty (e.g. voice messages). */
         content: z.string(),
         createdAt: z.string().datetime(),
+        /**
+         * A webhook post that is not known to be ours (see
+         * `ObservedSyncMessage.foreignWebhook`). Optional because services
+         * deploy in parallel: an older client does not send it.
+         */
+        foreignWebhook: z.object({ applicationId: DiscordSnowflakeSchema.optional() }).optional(),
       })
     )
     .min(1)
