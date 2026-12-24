@@ -163,7 +163,7 @@ describe('/user/memory/fresh routes', () => {
         expect.objectContaining({
           disabled: true,
           message: expect.stringContaining(
-            'will use your memories, the recap of recent days and your history from other channels again'
+            'will use your memories again, plus the recap of recent days and your history from other channels where those are turned on'
           ),
         })
       );

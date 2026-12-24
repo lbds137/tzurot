@@ -134,7 +134,7 @@ export async function handleFreshDisable(context: DeferredCommandContext): Promi
     const embed = data.disabled
       ? createSuccessEmbed(
           '🌱 Fresh Mode Disabled',
-          `Fresh mode is now **disabled** for **${target}**.\n\nReplies will use your memories, the recap of recent days and your history from other channels again.`
+          `Fresh mode is now **disabled** for **${target}**.\n\nReplies will use your memories again, plus the recap of recent days and your history from other channels where those are turned on.`
         )
       : createInfoEmbed('🌱 Fresh Mode Not Active', `Fresh mode was not active for **${target}**.`);
 
@@ -186,7 +186,7 @@ export async function handleFreshStatus(context: DeferredCommandContext): Promis
     if (!data.active || data.sessions.length === 0) {
       const embed = createInfoEmbed(
         '🌱 Fresh Mode Status',
-        'Fresh mode is **not active**.\n\nReplies are using your memories, the recap of recent days and your history from other channels normally.'
+        'Fresh mode is **not active**.\n\nReplies can use your memories, plus the recap of recent days and your history from other channels where those are turned on.'
       );
       await context.editReply({ embeds: [embed] });
       return;

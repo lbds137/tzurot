@@ -158,7 +158,7 @@ A modern, scalable Discord bot with customizable AI characters, powered by a mic
 - **Channel Activation**: Characters can auto-respond to messages in a channel; a burst sent while one is still replying gets a single reply to the newest message
 - **NSFW Verification**: Age verification via Discord's native age-gated channels
 - **DM Chat**: Chat with characters in DMs by replying to bot messages
-- **Data Rights**: `/settings data export` (full account export) and `/settings data delete` (account erasure), per the [Privacy Policy](https://tzurot.org/privacy)
+- **Data Rights**: `/settings data export` (account export, without what you forgot or deleted) and `/settings data delete` (account erasure), per the [Privacy Policy](https://tzurot.org/privacy)
 - **Release Notifications**: Opt-out DM announcements for new releases, tunable by severity via `/notifications`
 - **Diagnostic Surface**: `/inspect` shows the full LLM request flight recorder (memory retrieval, token budget, prompt assembly, response, post-processing) for debugging and transparency
 

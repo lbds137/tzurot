@@ -4,6 +4,13 @@
 
 > **Version**: v3.1.0 — "steadier privacy modes and memory switches" — merged to `main` 2026-12-23 14:07 UTC (PR 3046; 19 PRs, 18 runtime; no migration). Earlier versions: the git tags.
 
+## 🧪 3.2.0 smoke + watch (not released yet; tiers per /tzurot-testing)
+
+- **(needs-smoke, owner, prod)** Status: not run.
+  1. `/character import` with a file whose slug belongs to a character you own (#3075): it asks "Replace This Character?", and Cancel leaves the character unchanged.
+  2. Tag two characters in one message (#3073): both answer, once each.
+- **(watch, agent-checkable, prod post-deploy):** `/shapes` is gone from Discord and the counts hold: 10,491 shapes-inc memories, 6 mappings (#3051, #3053) · the first hourly cleanup removes the 10 old undelivered replies (#3060) · the avatar sweep logs 2 orphans (#3065) · "Forgotten memories due for erase" logs a count once a day and nothing is erased (#3067) · at most one alert a day per failing job, none for a healthy one (#3064) · reroll commit latency, transaction timeouts and new MEMORY_BLOCKED (409) answers (#3052) · "Unreadable memory-mode session value" stays rare (#3078).
+
 ## 🧪 3.1.0 smoke + watch (merged 2026-12-23 14:07 UTC, PR 3046; tiers per /tzurot-testing)
 
 - **(needs-smoke, owner, prod)** Status: not run.
