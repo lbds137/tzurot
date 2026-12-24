@@ -29,4 +29,6 @@ Owner ruling (2026-12-22): when a character answered several people with one mes
 Acceptance: failing-first tests cover uncached single/bulk deletes, reply-triggered memory/fact forgetting (pinned preserved), reroll/self-delete exclusion, late-capture guard, and digest staleness; strong review completed (personal data); policy copy approved before merge.
 
 State 2026-12-22: slice A (the shared forget planner, used by the reconnect sync) is #3028. Left: slice B (live single and bulk delete events, plus the approved privacy policy sentence) and slice C (a retry that stores the memory while the delete runs, or is enqueued then for a reply that had none). Before B and C, list every store a turn writes and which outcome a delete has there.
+
+From TASK-1858 (2026-12-23): a live delete event for a user message must be judged by `judgeMissingUserRows` (packages/conversation-history/src/proxyReposts.ts) before anything is forgotten, because PluralKit deletes the original too. `softDeleteMessages` does not ask; it deletes what it is given. The event can arrive before the copy, so an undecided message has to be judged again later: a sync only does that while the message is still in the fetched history.
 <!-- SECTION:DESCRIPTION:END -->
