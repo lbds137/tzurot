@@ -81,6 +81,7 @@ import { handleSubmitFeedback } from '../user/feedback.js';
 import { handleGetTimezone, handleSetTimezone } from '../user/timezone.js';
 import { handleGetNotificationPrefs, handleUpdateNotificationPrefs, handleListReleaseDms, handleMarkReleaseDmsDeleted } from '../user/notifications.js';
 import { handleListUserLlmConfigs, handleGetUserLlmConfig, handleCreateUserLlmConfig, handleUpdateUserLlmConfig, handleDeleteUserLlmConfig, handleResolveUserLlmConfig } from '../user/llm-config.js';
+import { handleGetUserLlmConfigDeleteUsage } from '../user/llm-config-usage.js';
 import { handleListUserTtsConfigs, handleGetUserTtsConfig, handleCreateUserTtsConfig, handleUpdateUserTtsConfig, handleDeleteUserTtsConfig } from '../user/tts-config.js';
 import { handleListTtsOverrides, handleSetTtsOverride, handleDeleteTtsOverride, handleGetTtsDefaultConfig, handleSetTtsDefaultConfig, handleClearTtsDefaultConfig } from '../user/tts-override.js';
 import { handleGetSttDefaultProvider, handleSetSttDefaultProvider, handleClearSttDefaultProvider } from '../user/stt-override.js';
@@ -280,6 +281,7 @@ export function mountUserRoutes(app: Express, deps: RouteDeps): void {
   app.delete('/api/user/config-overrides/defaults', requireUserAuth(), requireProvisionedUser(deps.prisma), handleClearUserDefaults(deps));
   app.get('/api/user/diagnostic/recent', requireUserAuth(), handleGetRecentDiagnostics(deps));
   app.get('/api/user/llm-config/:id', requireUserAuth(), requireProvisionedUser(deps.prisma), handleGetUserLlmConfig(deps));
+  app.get('/api/user/llm-config/:id/delete-usage', requireUserAuth(), requireProvisionedUser(deps.prisma), handleGetUserLlmConfigDeleteUsage(deps));
   app.put('/api/user/llm-config/:id', requireUserAuth(), requireProvisionedUser(deps.prisma), handleUpdateUserLlmConfig(deps));
   app.delete('/api/user/llm-config/:id', requireUserAuth(), requireProvisionedUser(deps.prisma), handleDeleteUserLlmConfig(deps));
   app.get('/api/user/tts-config/:id', requireUserAuth(), requireProvisionedUser(deps.prisma), handleGetUserTtsConfig(deps));

@@ -261,6 +261,35 @@ export const DeleteLlmConfigResponseSchema = z.object({
 export type DeleteLlmConfigResponse = z.infer<typeof DeleteLlmConfigResponseSchema>;
 
 // ============================================================================
+// GET /user/llm-config/:id/delete-usage
+// What deleting a preset would clear. Plain booleans, never counts: the owner
+// of a preset must not learn how many people use it, so the screen can say
+// "other people use this preset" without saying how many or who.
+// ============================================================================
+
+/**
+ * Each flag is true when the preset is referenced by that kind of setting.
+ * - ownDefaultChat / ownDefaultVision: the requesting user's own default chat / vision preset
+ * - ownCharacterChat / ownCharacterVision: the requesting user's per-character override
+ * - characterChatDefault / characterVisionDefault: a character's default (bot-wide) setting
+ * - otherPeople: some other user's setting points at this preset
+ * The response carries no counts because the owner of a preset must not learn how many people use it.
+ */
+export const LlmConfigDeleteUsageResponseSchema = z.object({
+  usage: z.object({
+    ownDefaultChat: z.boolean(),
+    ownDefaultVision: z.boolean(),
+    ownCharacterChat: z.boolean(),
+    ownCharacterVision: z.boolean(),
+    characterChatDefault: z.boolean(),
+    characterVisionDefault: z.boolean(),
+    otherPeople: z.boolean(),
+  }),
+});
+
+export type LlmConfigDeleteUsageResponse = z.infer<typeof LlmConfigDeleteUsageResponseSchema>;
+
+// ============================================================================
 // GET /admin/llm-config/:id and GET /user/llm-config/:id
 // Returns a single config (admin: global; user: ownership-checked).
 // ============================================================================

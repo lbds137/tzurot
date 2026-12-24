@@ -11,7 +11,11 @@
 import { MessageFlags, type ButtonInteraction } from 'discord.js';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { clientsFor } from '../../utils/gatewayClients.js';
-import { buildDeleteConfirmation } from '../../utils/confirmation/confirmAction.js';
+import {
+  buildDeleteConfirmation,
+  type DeleteConfirmationOptions,
+} from '../../utils/confirmation/confirmAction.js';
+import { describeDeleteUsage } from './deleteUsage.js';
 import {
   handleDashboardClose,
   getSessionManager,
@@ -219,6 +223,33 @@ export async function handleToggleGlobalButton(
 }
 
 /**
+ * What the delete confirmation should say the delete also clears. A failed or
+ * thrown lookup never blocks the delete: the screen still shows, with a warning.
+ */
+async function loadDeleteUsage(
+  interaction: ButtonInteraction,
+  entityId: string
+): Promise<Pick<DeleteConfirmationOptions, 'clearedItems' | 'additionalWarning'>> {
+  const unknownUsage = {
+    additionalWarning: 'I could not check where this preset is used.',
+  };
+  try {
+    const { userClient } = clientsFor(interaction);
+    const result = await userClient.getUserLlmConfigDeleteUsage(entityId);
+    if (result.ok) {
+      return { clearedItems: describeDeleteUsage(result.data.usage) };
+    }
+    logger.warn(
+      { userId: interaction.user.id, entityId, status: result.status },
+      'Failed to load preset delete usage'
+    );
+  } catch (error) {
+    logger.warn({ userId: interaction.user.id, entityId, err: error }, 'Preset delete usage threw');
+  }
+  return unknownUsage;
+}
+
+/**
  * Handle delete button - show confirmation dialog.
  *
  * Defers first (`deferUpdate`) to protect Discord's 3-second interaction
@@ -250,12 +281,15 @@ export async function handleDeleteButton(
     return;
   }
 
+  const usage = await loadDeleteUsage(interaction, entityId);
+
   // Build confirmation dialog using shared utility
   const { embed, components } = buildDeleteConfirmation({
     entityType: 'Preset',
     entityName: data.name,
     confirmCustomId: `preset::confirm-delete::${entityId}`,
     cancelCustomId: `preset::cancel-delete::${entityId}`,
+    ...usage,
   });
 
   // `editReply` replaces the dashboard message in place — same visual effect

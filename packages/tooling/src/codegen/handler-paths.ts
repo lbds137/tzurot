@@ -34,6 +34,7 @@ const USER_HISTORY = '../user/history.js';
 const USER_HISTORY_EDIT = '../user/historyEdit.js';
 const USER_HISTORY_REROLL = '../user/historyReroll.js';
 const USER_LLM_CONFIG = '../user/llm-config.js';
+const USER_LLM_CONFIG_USAGE = '../user/llm-config-usage.js';
 const USER_MEMORY = '../user/memory.js';
 const USER_MEMORY_BATCH = '../user/memoryBatch.js';
 const USER_MEMORY_INCOGNITO = '../user/memoryIncognito.js';
@@ -172,6 +173,7 @@ const PATH_MAP: Readonly<Record<string, string>> = {
   createUserLlmConfig: USER_LLM_CONFIG,
   deleteUserLlmConfig: USER_LLM_CONFIG,
   getUserLlmConfig: USER_LLM_CONFIG,
+  getUserLlmConfigDeleteUsage: USER_LLM_CONFIG_USAGE,
   listUserLlmConfigs: USER_LLM_CONFIG,
   resolveUserLlmConfig: USER_LLM_CONFIG,
   updateUserLlmConfig: USER_LLM_CONFIG,

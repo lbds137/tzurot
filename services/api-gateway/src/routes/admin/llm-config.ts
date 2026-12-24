@@ -19,7 +19,6 @@ import {
   isFreeTierEligibleModel,
   ZAI_FREE_TIER_MODEL,
 } from '@tzurot/common-types/constants/ai';
-import { ADMIN_SETTINGS_SINGLETON_ID } from '@tzurot/common-types/schemas/api/adminSettings';
 import {
   LlmConfigCreateSchema,
   LlmConfigUpdateSchema,
@@ -34,6 +33,10 @@ import { ErrorResponses } from '../../utils/errorResponses.js';
 import { getRequiredParam } from '../../utils/requestParams.js';
 import type { AuthenticatedRequest } from '../../types.js';
 import { LlmConfigService } from '../../services/LlmConfigService.js';
+import {
+  buildOccupiedSlotsMessage,
+  findOccupiedDefaultSlots,
+} from '../../services/llmConfigUsage.js';
 import type { OpenRouterModelCache } from '../../services/OpenRouterModelCache.js';
 import { ModelCapabilityService } from '../../services/ModelCapabilityService.js';
 import { enrichWithModelContext } from '../../utils/modelValidation.js';
@@ -57,13 +60,6 @@ const logger = createLogger('admin-llm-config');
 const CONFIG_RESOURCE = 'Config';
 /** Plural label used in the isGlobal-guard messages. */
 const CONFIG_LABEL = 'configs';
-/** Human label for each AdminSettings default pointer, named in the delete-guard message. */
-const DEFAULT_SLOT_LABELS = {
-  globalDefaultLlmConfigId: 'global chat default',
-  globalDefaultVisionConfigId: 'global vision default',
-  freeDefaultLlmConfigId: 'free-tier chat default',
-  freeDefaultVisionConfigId: 'free-tier vision default',
-} as const;
 
 // --- Handler Factories ---
 
@@ -370,34 +366,15 @@ function createDeleteConfigHandler(service: LlmConfigService, prisma: PrismaClie
       return;
     }
 
-    // Block deletion if this config occupies any global/free default slot on the
-    // AdminSettings singleton. The FK is `onDelete: SetNull`, so a delete wouldn't
-    // error — it would silently null the pointer and drop that default to the
-    // hardcoded floor (e.g. breaking the guest free-tier LLM). Force the admin to
-    // repoint the slot first. The 400 message names every occupied slot.
+    // Block deletion while this config occupies a global/free default slot. The
+    // slot lookup and the message live in llmConfigUsage (shared with the user route).
     // Replaces the old per-kind isDefault/isFreeDefault flag guards now that
     // defaults live on the pointers.
-    const settings = await prisma.adminSettings.findUnique({
-      where: { id: ADMIN_SETTINGS_SINGLETON_ID },
-      select: {
-        globalDefaultLlmConfigId: true,
-        globalDefaultVisionConfigId: true,
-        freeDefaultLlmConfigId: true,
-        freeDefaultVisionConfigId: true,
-      },
-    });
-    const occupiedSlots =
-      settings === null
-        ? []
-        : (Object.keys(DEFAULT_SLOT_LABELS) as (keyof typeof DEFAULT_SLOT_LABELS)[])
-            .filter(field => settings[field] === configId)
-            .map(field => DEFAULT_SLOT_LABELS[field]);
+    const occupiedSlots = await findOccupiedDefaultSlots(prisma, configId);
     if (occupiedSlots.length > 0) {
       return sendError(
         res,
-        ErrorResponses.validationError(
-          `Cannot delete a config that is set as a global or free-tier default (config ${configId} occupies: ${occupiedSlots.join(', ')}). Point ${occupiedSlots.length === 1 ? 'that default' : 'those defaults'} at another config first.`
-        )
+        ErrorResponses.validationError(buildOccupiedSlotsMessage(configId, occupiedSlots))
       );
     }
 

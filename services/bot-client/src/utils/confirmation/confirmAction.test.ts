@@ -106,6 +106,24 @@ describe('buildDeleteConfirmation', () => {
     expect(embed.data.description).toContain('• 5 memories');
   });
 
+  it('renders cleared items under "This will also clear:"', () => {
+    const { embed } = buildDeleteConfirmation({
+      ...baseOptions,
+      clearedItems: ['Your default chat preset', 'Settings of other people who use this preset'],
+    });
+
+    expect(embed.data.description).toContain('**This will also clear:**');
+    expect(embed.data.description).toContain('• Your default chat preset');
+    expect(embed.data.description).toContain('• Settings of other people who use this preset');
+    expect(embed.data.description).not.toContain('**This will also delete:**');
+  });
+
+  it('adds no cleared-items section for an empty list', () => {
+    const { embed } = buildDeleteConfirmation({ ...baseOptions, clearedItems: [] });
+
+    expect(embed.data.description).not.toContain('This will also clear');
+  });
+
   it('keeps Cancel→Danger order with the delete emoji on the Danger button', () => {
     const { components } = buildDeleteConfirmation(baseOptions);
     const [cancel, confirm] = rowButtons(components);

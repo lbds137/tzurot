@@ -95,6 +95,8 @@ export interface DeleteConfirmationOptions {
   additionalWarning?: string;
   /** List of items that will be deleted (optional). */
   deletedItems?: string[];
+  /** Settings the delete will also clear, shown under "This will also clear:" (optional). */
+  clearedItems?: string[];
   /** Custom title (optional, defaults to "Delete {entityType}?"). */
   title?: string;
   /** Custom confirm button label (optional). */
@@ -129,6 +131,7 @@ export function buildDeleteConfirmation(options: DeleteConfirmationOptions): {
     cancelCustomId,
     additionalWarning,
     deletedItems,
+    clearedItems,
     title = DASHBOARD_MESSAGES.DELETE_CONFIRM_TITLE(entityType),
     confirmLabel = DASHBOARD_MESSAGES.DELETE_LABEL,
     cancelLabel,
@@ -144,6 +147,11 @@ export function buildDeleteConfirmation(options: DeleteConfirmationOptions): {
   if (deletedItems !== undefined && deletedItems.length > 0) {
     description += '\n\n**This will also delete:**\n';
     description += deletedItems.map(item => `• ${item}`).join('\n');
+  }
+
+  if (clearedItems !== undefined && clearedItems.length > 0) {
+    description += '\n\n**This will also clear:**\n';
+    description += clearedItems.map(item => `• ${item}`).join('\n');
   }
 
   return buildConfirmAction({
