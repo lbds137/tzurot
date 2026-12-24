@@ -26,4 +26,6 @@ Do this before FORGOTTEN_MEMORY_ERASE_ENABLED is turned on anywhere.
 Acceptance:
 - A component test erases a memory, reruns the import, and the memory stays gone.
 - The case past the tombstone window has a stated answer, with a test.
+
+Decision (Lila, 2026-12-24): if every memory of an imported file was deleted and the deletion records have expired, a rerun looks like a first import and would bring them back. The warning line the import tool already prints for that case is enough; deletion records are not kept longer.
 <!-- SECTION:DESCRIPTION:END -->
