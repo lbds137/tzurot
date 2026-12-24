@@ -22,6 +22,8 @@ Why: PluralKit deletes a person's original Discord message and reposts it throug
 
 Owner ruling (2026-12-22): a deleted original that a proxy reposts counts as moved, not deleted. Keep the message and its memory, tied to the reposted copy. If the copy is later deleted, everything is forgotten as normal.
 
+Owner ruling (2026-12-23): the bot may ask PluralKit's public API whether a webhook post replaced a stored message that vanished, also for people who never linked PluralKit. It sends only the id of the copy, keeps only the original id from the answer, and identifies itself as Tzurot (tzurot.org). This widens the D3 lookup contract for this one check.
+
 What: when a stored user message is deleted, check whether a proxy webhook reposted it, and if so move the row and its memory link to the id of the copy. Apply it in the history sync and in the live deletion handling of TASK-1800. Design input: docs/proposals/backlog/pluralkit-interop.md, sections D3 and D4. Only messages the bot already stored are in scope; proxied triggers stay in that proposal.
 
 Also here (held back from TASK-1800 slice A): deleting the pending_memories rows whose metadata.messageIds name a deleted user message. Sync leaves them alone until a repost can be told from a deletion, because clearing them would lose the proxied turn for good.
