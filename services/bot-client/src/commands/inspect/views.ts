@@ -362,7 +362,7 @@ export function buildMemoryInspectorView(
 
   const turnModeLine = formatTurnModeLine(payload.meta.turnMode);
   const lines: string[] = [
-    `**Search Query:** ${inputProcessing.searchQuery !== null ? `"${inputProcessing.searchQuery}"` : UX_SENTINELS.NOT_SET} · **Memories skipped:** ${memoriesSkipped(memoryRetrieval.freshModeEnabled, payload.meta.turnMode) ? 'on' : 'off'}`,
+    `**Search Query:** ${inputProcessing.searchQuery !== null ? `"${inputProcessing.searchQuery}"` : UX_SENTINELS.NOT_SET} · **Memories skipped:** ${memoriesSkipped(memoryRetrieval.freshModeEnabled, payload.meta.turnMode) ? 'Yes' : 'No'}`,
     ...(turnModeLine !== undefined ? [turnModeLine] : []),
   ];
 

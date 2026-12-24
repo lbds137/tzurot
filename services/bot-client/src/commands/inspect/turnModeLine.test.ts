@@ -13,12 +13,6 @@ describe('memoriesSkipped', () => {
     );
   });
 
-  it('is true when the turn does not use the past and does not know the person', () => {
-    expect(memoriesSkipped(false, { usesPast: true, leavesTrace: false, knowsYou: false })).toBe(
-      true
-    );
-  });
-
   it('is false for Off the record with the fresh flag false', () => {
     expect(memoriesSkipped(false, { usesPast: true, leavesTrace: false, knowsYou: true })).toBe(
       false

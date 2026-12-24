@@ -169,19 +169,12 @@ export async function setSessionMode(
   const value = JSON.stringify(session);
 
   const [freshKey, incognitoKey] = keysFor(discordUserId, personalityId);
-  const ops: [string, string | null][] = [
-    [freshKey, switches.fresh ? value : null],
-    [incognitoKey, switches.incognito ? value : null],
-  ];
-  // SETs are queued before DELs: Redis does not roll back a MULTI when one
-  // command fails, so a failed SET must never leave the user with fewer switches on.
+  // MULTI is not a rollback: if a SET fails while running, a queued DEL still
+  // applies. A rejected expiry would do that; `expiresAt` is always now plus a
+  // fixed duration. Out of memory is refused before anything runs.
   const tx = redis.multi();
-  for (const [key, switchValue] of ops.filter(([, v]) => v !== null)) {
-    queueSwitch(tx, key, switchValue, expiresAt);
-  }
-  for (const [key, switchValue] of ops.filter(([, v]) => v === null)) {
-    queueSwitch(tx, key, switchValue, expiresAt);
-  }
+  queueSwitch(tx, freshKey, switches.fresh ? value : null, expiresAt);
+  queueSwitch(tx, incognitoKey, switches.incognito ? value : null, expiresAt);
   const replies = await tx.exec();
   if (replies === null) {
     throw new Error('Memory mode write was not applied');
