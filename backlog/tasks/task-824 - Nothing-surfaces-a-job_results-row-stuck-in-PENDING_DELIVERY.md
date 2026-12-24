@@ -29,4 +29,6 @@ Acceptance: a job whose reply was never delivered becomes visible to the operato
 Provenance: reviewer-raised on PR 2253, filed as the accepted backlog disposition — counts against the drain net.
 
 Update 2026-12-23 (PR 3060): the ai-worker cleanup is now hourly and also deletes any row 7 days after it was created, delivered or not. So an undelivered row is no longer kept for good, and whatever this task builds has to act inside those 7 days. Measured in prod before that release: 10 undelivered rows, created between 02-11 and 07-24; the first hourly run after 3.2.0 deploys removes them.
+
+Update 2026-12-24 (TASK-1793): three pieces were deferred to this card on the measured rate (10 undelivered rows in over five months): a reconciler that resends undelivered replies, a bounded retry of failed stream entries, and acknowledging a buffered result only after its delivery. Revisit them if the cleanup warning for undelivered rows appears in prod for rows created after 3.2.0.
 <!-- SECTION:DESCRIPTION:END -->
