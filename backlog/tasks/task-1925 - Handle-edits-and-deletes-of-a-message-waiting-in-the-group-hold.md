@@ -23,4 +23,9 @@ What: first show it with a test through CoalescingHoldRegistry and the release p
 Acceptance:
 - A test edits a message during the hold; the prompt and the history row carry the same text.
 - A test deletes a message during the hold; it is not answered.
+
+Grounding 2026-12-24 (code reading on develop, not reproduced at runtime):
+- Edit half: the premise above is wrong for the text. The hold keeps `input.content`; on release `submitChatJob` hands that same string to `buildContext`, and `extractReferencesWithReplacement` (MessageReferenceExtractor.ts) uses it in preference to the refetched message. So prompt and history row already agree on the OLD text, and the edit is ignored. Only embeds and attachments come from the refetched message.
+- Delete half: right. `refetchMessage` in the same file catches the failed fetch and returns the old message, so a message deleted during the hold is still answered.
+- Fix shape: check the survivor once at release, before submitting. Unknown Message (10008): drop it and take the next newest held message, or none. Any other fetch error: submit as today. Edited text: use the new text for the prompt AND update the stored row, or leave as is; decide when writing the spec. First test: a delete during the hold is answered on the unfixed code.
 <!-- SECTION:DESCRIPTION:END -->
