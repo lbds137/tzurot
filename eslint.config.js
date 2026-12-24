@@ -74,9 +74,9 @@ const SEND_TYPING_RULES = [
 // awaitModalSubmit / createMessageComponentCollector) race with CommandHandler
 // — the loser produces "Unknown interaction" 10062 errors at random under load.
 //
-// Exception: collectors may be used INSIDE exported handler functions as a
-// secondary mechanism (e.g., a timeout-bounded confirmation wait). Suppress with:
-//   // eslint-disable-next-line no-restricted-syntax -- secondary collector inside exported handler; see 04-discord.md
+// A command that must wait for a yes/no click uses `askConfirmation`
+// (utils/confirmation/askConfirmation.ts), which the router answers through;
+// no collector is needed.
 const COMPONENT_ROUTING_RULES = [
   {
     selector: "CallExpression[callee.property.name='awaitMessageComponent']",

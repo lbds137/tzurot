@@ -245,6 +245,8 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/character/import.ts | setTitle | 1 |
 | services/bot-client/src/commands/character/import.ts | url | 5 |
 | services/bot-client/src/commands/character/import.ts | username | 1 |
+| services/bot-client/src/commands/character/importConfirmation.ts | escapeMarkdown | 1 |
+| services/bot-client/src/commands/character/importConfirmation.ts | id | 2 |
 | services/bot-client/src/commands/character/index.ts | addChoices | 2 |
 | services/bot-client/src/commands/character/index.ts | setDescription | 39 |
 | services/bot-client/src/commands/character/index.ts | setMaxLength | 1 |
@@ -484,11 +486,8 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/inspectMessage.ts | user | 1 |
 | services/bot-client/src/commands/memory/autocomplete.ts | getFocused | 1 |
 | services/bot-client/src/commands/memory/autocomplete.ts | options | 1 |
-| services/bot-client/src/commands/memory/batchDelete.ts | awaitMessageComponent | 1 |
-| services/bot-client/src/commands/memory/batchDelete.ts | customId | 1 |
 | services/bot-client/src/commands/memory/batchDelete.ts | escapeMarkdown | 4 |
-| services/bot-client/src/commands/memory/batchDelete.ts | id | 2 |
-| services/bot-client/src/commands/memory/batchDelete.ts | user | 1 |
+| services/bot-client/src/commands/memory/batchDelete.ts | id | 1 |
 | services/bot-client/src/commands/memory/browse.ts | channelId | 1 |
 | services/bot-client/src/commands/memory/browse.ts | customId | 1 |
 | services/bot-client/src/commands/memory/browse.ts | escapeMarkdown | 2 |
@@ -929,11 +928,11 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/voice/voices/subcommandBuilder.ts | setName | 5 |
 | services/bot-client/src/commands/voice/voices/subcommandBuilder.ts | setRequired | 1 |
 | services/bot-client/src/handlers/CommandHandler.ts | commandName | 10 |
-| services/bot-client/src/handlers/CommandHandler.ts | customId | 2 |
+| services/bot-client/src/handlers/CommandHandler.ts | customId | 3 |
 | services/bot-client/src/handlers/CommandHandler.ts | deferred | 1 |
 | services/bot-client/src/handlers/CommandHandler.ts | guildId | 2 |
 | services/bot-client/src/handlers/CommandHandler.ts | id | 1 |
-| services/bot-client/src/handlers/CommandHandler.ts | isButton | 1 |
+| services/bot-client/src/handlers/CommandHandler.ts | isButton | 2 |
 | services/bot-client/src/handlers/CommandHandler.ts | isStringSelectMenu | 1 |
 | services/bot-client/src/handlers/CommandHandler.ts | name | 14 |
 | services/bot-client/src/handlers/CommandHandler.ts | replied | 1 |
@@ -1591,6 +1590,9 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/commandHelpers.ts | setTitle | 5 |
 | services/bot-client/src/utils/componentRouter.ts | customId | 2 |
 | services/bot-client/src/utils/configValidation.ts | addFields | 1 |
+| services/bot-client/src/utils/confirmation/askConfirmation.ts | customId | 1 |
+| services/bot-client/src/utils/confirmation/askConfirmation.ts | id | 1 |
+| services/bot-client/src/utils/confirmation/askConfirmation.ts | user | 1 |
 | services/bot-client/src/utils/confirmation/confirmAction.ts | addComponents | 1 |
 | services/bot-client/src/utils/confirmation/confirmAction.ts | escapeMarkdown | 1 |
 | services/bot-client/src/utils/confirmation/confirmAction.ts | setColor | 1 |
@@ -2234,7 +2236,6 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/inspect/memoryInspectorState.ts | ButtonStyle.Primary | 3 |
 | services/bot-client/src/commands/inspect/memoryInspectorState.ts | ButtonStyle.Secondary | 3 |
 | services/bot-client/src/commands/inspectMessage.ts | ApplicationCommandType.Message | 1 |
-| services/bot-client/src/commands/memory/batchDelete.ts | ComponentType.Button | 1 |
 | services/bot-client/src/commands/memory/detail.ts | ButtonStyle.Danger | 2 |
 | services/bot-client/src/commands/memory/detail.ts | ButtonStyle.Primary | 2 |
 | services/bot-client/src/commands/memory/detail.ts | ButtonStyle.Secondary | 5 |
@@ -2393,6 +2394,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/character/chimeInTag.ts | MessageFlags.Ephemeral | 1 |
 | services/bot-client/src/utils/browse/pageLoadFailure.ts | MessageFlags.Ephemeral | 1 |
 | services/bot-client/src/utils/chunkedReply.ts | MessageFlags.Ephemeral | 4 |
+| services/bot-client/src/utils/confirmation/askConfirmation.ts | MessageFlags.Ephemeral | 2 |
 | services/bot-client/src/utils/confirmation/confirmDestructive.ts | MessageFlags.Ephemeral | 4 |
 | services/bot-client/src/utils/dashboard/ackWithTimeoutCatch.ts | MessageFlags.Ephemeral | 1 |
 | services/bot-client/src/utils/dashboard/genericSelectMenuHandler.ts | MessageFlags.Ephemeral | 3 |
@@ -2460,6 +2462,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/character/dashboardDeleteHandlers.ts | editReply | 1 |
 | services/bot-client/src/commands/character/dashboardDeleteHandlers.ts | followUp | 2 |
 | services/bot-client/src/commands/character/dashboardDeleteHandlers.ts | update | 1 |
+| services/bot-client/src/commands/character/importConfirmation.ts | update | 1 |
 | services/bot-client/src/commands/character/view.ts | deferReply | 1 |
 | services/bot-client/src/commands/character/view.ts | editReply | 6 |
 | services/bot-client/src/commands/character/viewEdit.ts | editReply | 1 |
@@ -2566,6 +2569,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/commandContext/factories.ts | followUp | 1 |
 | services/bot-client/src/utils/commandContext/factories.ts | reply | 2 |
 | services/bot-client/src/utils/commandContext/factories.ts | showModal | 2 |
+| services/bot-client/src/utils/confirmation/askConfirmation.ts | reply | 2 |
 | services/bot-client/src/utils/confirmation/confirmDestructive.ts | editReply | 3 |
 | services/bot-client/src/utils/confirmation/confirmDestructive.ts | reply | 4 |
 | services/bot-client/src/utils/confirmation/confirmDestructive.ts | showModal | 1 |
@@ -2851,6 +2855,9 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/character/dashboardDeleteHandlers.ts | content | 3 |
 | services/bot-client/src/commands/character/dashboardDeleteHandlers.ts | embeds | 2 |
 | services/bot-client/src/commands/character/dashboardDeleteHandlers.ts | flags | 2 |
+| services/bot-client/src/commands/character/importConfirmation.ts | components | 1 |
+| services/bot-client/src/commands/character/importConfirmation.ts | content | 1 |
+| services/bot-client/src/commands/character/importConfirmation.ts | embeds | 1 |
 | services/bot-client/src/commands/character/view.ts | components | 4 |
 | services/bot-client/src/commands/character/view.ts | content | 1 |
 | services/bot-client/src/commands/character/view.ts | embeds | 2 |
@@ -2992,6 +2999,8 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/chunkedReply.ts | embeds | 1 |
 | services/bot-client/src/utils/chunkedReply.ts | files | 1 |
 | services/bot-client/src/utils/chunkedReply.ts | flags | 4 |
+| services/bot-client/src/utils/confirmation/askConfirmation.ts | content | 2 |
+| services/bot-client/src/utils/confirmation/askConfirmation.ts | flags | 2 |
 | services/bot-client/src/utils/confirmation/confirmDestructive.ts | components | 6 |
 | services/bot-client/src/utils/confirmation/confirmDestructive.ts | content | 10 |
 | services/bot-client/src/utils/confirmation/confirmDestructive.ts | embeds | 6 |
@@ -3076,11 +3085,9 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/admin/presence.ts | activities | 2 |
 | services/bot-client/src/commands/admin/presence.ts | type | 1 |
 | services/bot-client/src/commands/admin/servers.ts | size | 1 |
+| services/bot-client/src/commands/character/importConfirmation.ts | maskedLink | 1 |
 | services/bot-client/src/commands/history/index.ts | ephemeral | 1 |
 | services/bot-client/src/commands/history/purge.ts | maskedLink | 1 |
-| services/bot-client/src/commands/memory/batchDelete.ts | componentType | 1 |
-| services/bot-client/src/commands/memory/batchDelete.ts | filter | 1 |
-| services/bot-client/src/commands/memory/batchDelete.ts | time | 1 |
 | services/bot-client/src/commands/memory/purge.ts | * | 1 |
 | services/bot-client/src/commands/settings/defaults/edit.ts | maskedLink | 1 |
 | services/bot-client/src/handlers/CommandHandler.ts | Collection | 2 |
@@ -3148,4 +3155,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3078 entries across 7073 sites.
+Total: 3085 entries across 7086 sites.

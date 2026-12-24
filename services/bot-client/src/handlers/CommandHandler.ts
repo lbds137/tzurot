@@ -46,6 +46,7 @@ import {
 } from '../utils/defineCommand.js';
 import { getCommandFromCustomId } from '../utils/customIds.js';
 import { getCommandFiles } from '../utils/commandFileUtils.js';
+import { settleConfirmation } from '../utils/confirmation/askConfirmation.js';
 
 const logger = createLogger('CommandHandler');
 
@@ -421,6 +422,23 @@ export class CommandHandler {
   }
 
   /**
+   * Answer a click if it belongs to a waited confirmation. Returns true when the
+   * click is handled here. A failure is logged and still counts as handled, so
+   * the click never reaches a command.
+   */
+  private async answerWaitedConfirmation(interaction: ButtonInteraction): Promise<boolean> {
+    try {
+      return await settleConfirmation(interaction);
+    } catch (error) {
+      logger.error(
+        { err: error, customId: interaction.customId },
+        'Failed to answer confirmation click'
+      );
+      return true;
+    }
+  }
+
+  /**
    * Handle a component interaction (select menu or button)
    *
    * Routes based on customId prefix using the prefixToCommand map.
@@ -430,6 +448,13 @@ export class CommandHandler {
     interaction: StringSelectMenuInteraction | ButtonInteraction
   ): Promise<void> {
     const customId = interaction.customId;
+
+    // A click on a waited confirmation is answered by the command waiting for
+    // it, never by a second listener (see utils/confirmation/askConfirmation.ts).
+    if (interaction.isButton() && (await this.answerWaitedConfirmation(interaction))) {
+      return;
+    }
+
     const prefix = getCommandFromCustomId(customId) ?? customId;
 
     // Look up command by prefix
