@@ -30,7 +30,7 @@ export function nothing(held: Partial<TableChoice> = {}): TableChoice {
   return { ids: [], groupIds: [], pinned: false, ambiguous: false, ...held };
 }
 
-/** One row the caller has established is the reply's: forgotten unless pinned. */
+/** Rows the caller has established are the reply's: each is forgotten unless pinned. */
 export function forgetUnlessLocked(rows: { id: string; isLocked: boolean }[]): TableChoice {
   return nothing({
     ids: rows.filter(row => !row.isLocked).map(row => row.id),
