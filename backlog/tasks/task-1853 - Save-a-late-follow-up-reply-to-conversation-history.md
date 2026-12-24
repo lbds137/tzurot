@@ -4,10 +4,11 @@ title: Save a late follow-up reply to conversation history
 status: To Do
 assignee: []
 created_date: '2026-12-22T04:30:56Z'
+updated_date: '2026-12-24T08:59:06Z'
 labels:
   - area:bot-client
   - size:M
-  - state:dependent
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 1814000

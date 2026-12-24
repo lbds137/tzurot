@@ -4,10 +4,11 @@ title: Add /memory mode with four session modes and an as option on summons
 status: To Do
 assignee: []
 created_date: '2026-12-21T23:28:23Z'
+updated_date: '2026-12-24T08:59:02Z'
 labels:
   - area:bot-client
   - size:L
-  - state:dependent
+  - state:ready
 dependencies: []
 priority: high
 ordinal: 1801000
