@@ -1,11 +1,10 @@
 ---
 id: TASK-1903
 title: Clear the six domutils advisories in the website build
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-23T13:17:54Z'
-updated_date: '2026-12-23T15:10:51Z'
+updated_date: '2026-12-24T15:31:41Z'
 labels:
   - area:website
   - size:S
@@ -37,4 +36,6 @@ Acceptance: alerts 218 to 223 are closed by a fixed lockfile version, or the tas
 Fix merged to develop in PR #3048 (2026-12-23). Mark Done once the next release reaches main and alerts 218 to 223 show as closed.
 
 When to remove the override: once svgo or css-select asks for domutils 4.1.0 or later itself. It is keyed on the whole workspace, so any later dependency that needs domutils 2 or 3 is also forced to 4.
+
+Done 2026-12-24: v3.2.0 reached main and GitHub reports alerts 218 to 223 as fixed.
 <!-- SECTION:NOTES:END -->
