@@ -81,6 +81,7 @@ function makePrisma(rows: ReturnType<typeof row>[]) {
     pendingMemory: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     personaPersonalityDigest: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     $queryRaw: vi.fn().mockResolvedValue([]),
+    $executeRaw: vi.fn().mockResolvedValue(0),
     $transaction: vi.fn(),
   };
   // The same mocks serve as the transaction client.
@@ -197,6 +198,28 @@ describe('forgetDeletedMessages', () => {
       prisma.conversationHistory.updateMany.mock.invocationCallOrder[0],
     ];
     expect(steps).toEqual([...steps].sort((a, b) => a - b));
+  });
+
+  it('deletes the pending rows of the deleted user messages once per pair, before the memories', async () => {
+    const other = { personaId: 'persona-2', personalityId: 'personality-2' };
+    const { prisma, client } = makePrisma([
+      row('u1', 'user'),
+      row('u2', 'user', { discordMessageId: ['d-copy', 'd-u2'] }),
+      row('u3', 'user', other),
+      row('no-id', 'user', { personaId: 'persona-3', discordMessageId: [''] }),
+      row('a'),
+    ]);
+
+    await forgetDeletedMessages(client, ['u1', 'u2', 'u3', 'no-id', 'a']);
+
+    // The bound values of each statement, without its text.
+    const values = prisma.$executeRaw.mock.calls.map(call => call.slice(1));
+    expect(values).toEqual([
+      [['d-u1', 'd-copy', 'd-u2'], 'personality-1', 'personality-1', 'persona-1', 'persona-1'],
+      [['d-u3'], 'personality-2', 'personality-2', 'persona-2', 'persona-2'],
+    ]);
+    const [lastDelete] = prisma.$executeRaw.mock.invocationCallOrder.slice(-1);
+    expect(lastDelete).toBeLessThan(prisma.memory.updateMany.mock.invocationCallOrder[0]);
   });
 
   it('plans one reply at a time', async () => {

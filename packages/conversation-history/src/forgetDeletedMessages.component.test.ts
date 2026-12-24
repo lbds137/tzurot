@@ -5,7 +5,7 @@
  * logger is mocked, to assert what a pass reports.
  */
 
-import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 
 const { mockInfo } = vi.hoisted(() => ({ mockInfo: vi.fn() }));
 vi.mock('@tzurot/common-types/utils/logger', async importOriginal => {
@@ -24,6 +24,7 @@ import { MessageRole } from '@tzurot/common-types/constants/message';
 import { PrismaClient } from '@tzurot/common-types/services/prisma';
 import { ConversationSyncService } from './ConversationSyncService.js';
 import { ConversationHistoryService } from './ConversationHistoryService.js';
+import { unexpectedLookup } from './test/componentTestHelpers.js';
 
 const uuid = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
 const USER = uuid(1);
@@ -57,6 +58,7 @@ describe('forgetting a deleted reply (component)', () => {
   let base: number;
   let nextId: number;
   const known = new Map<string, { content: string; createdAt: Date }>();
+  const noLookup = unexpectedLookup();
 
   const at = (seconds: number) => new Date(base + seconds * 1000);
   const idAt = (seconds: number) => snowflakeAt(at(seconds));
@@ -96,7 +98,7 @@ describe('forgetting a deleted reply (component)', () => {
       `);
     }
 
-    sync = new ConversationSyncService(prisma);
+    sync = new ConversationSyncService(prisma, noLookup.lookup);
     history = new ConversationHistoryService(prisma);
   }, 30000);
 
@@ -115,6 +117,11 @@ describe('forgetting a deleted reply (component)', () => {
     known.clear();
     base = Date.now() - 60 * 60_000;
     nextId = 100;
+  });
+
+  // The judge catches a throwing lookup, so an unwanted one shows only in the count.
+  afterEach(() => {
+    noLookup.assertUnused();
   });
 
   afterAll(async () => {
@@ -411,7 +418,11 @@ describe('forgetting a deleted reply (component)', () => {
         },
       });
 
-      await syncSeeing([first.triggerId], undefined, new ConversationSyncService(racing));
+      await syncSeeing(
+        [first.triggerId],
+        undefined,
+        new ConversationSyncService(racing, noLookup.lookup)
+      );
 
       expect(await visibility(open)).toBe('normal');
       expect(await visibility(later)).toBe('normal');
@@ -737,7 +748,11 @@ describe('forgetting a deleted reply (component)', () => {
         },
       });
 
-      await syncSeeing([sibling, trigger], undefined, new ConversationSyncService(racing));
+      await syncSeeing(
+        [sibling, trigger],
+        undefined,
+        new ConversationSyncService(racing, noLookup.lookup)
+      );
 
       expect(stored).not.toBe('');
       expect(await visibility(stored)).toBe('deleted');
@@ -884,7 +899,11 @@ describe('forgetting a deleted reply (component)', () => {
         },
       });
 
-      await syncSeeing([first.triggerId], undefined, new ConversationSyncService(racing));
+      await syncSeeing(
+        [first.triggerId],
+        undefined,
+        new ConversationSyncService(racing, noLookup.lookup)
+      );
 
       expect(stored).not.toBe('');
       expect(await visibility(stored)).toBe('deleted');
@@ -892,15 +911,22 @@ describe('forgetting a deleted reply (component)', () => {
       expect(summaries()[0]).toMatchObject({ repliesForgotten: 1, memoryIds: [stored] });
     });
 
-    it('keeps the pending row when only the user message was deleted', async () => {
+    it('deletes the pending row when only the user message was deleted', async () => {
       const first = await exchange(10);
-      const queued = await pending(asMemory(first.replyText), [first.triggerId]);
+      await pending(asMemory(first.replyText), [first.triggerId]);
+      // The same message for another persona, whose own row is not deleted here.
+      const other = await pending(
+        asMemory(first.replyText),
+        [first.triggerId],
+        CHANNEL,
+        OTHER_PERSONA
+      );
       known.set(idAt(5), { content: 'unstored message', createdAt: at(5) });
 
       expect((await syncSeeing([idAt(5), ...first.replyIds])).deleted).toBe(1);
 
       expect(await rowDeletedAt(first.triggerId)).toBeInstanceOf(Date);
-      expect(await pendingIds()).toEqual([queued]);
+      expect(await pendingIds()).toEqual([other]);
     });
   });
 

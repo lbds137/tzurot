@@ -220,6 +220,23 @@ describe('syncConversationViaGateway', () => {
     expect(payload).not.toHaveProperty('observedBefore');
   });
 
+  it('carries the foreign-webhook marker of each message, and adds no key to the others', async () => {
+    mockServiceClient.syncConversation.mockResolvedValue(ok({ updated: 0, deleted: 0 }));
+
+    await syncConversationViaGateway('chan-1', 'pers-1', [
+      { ...OBSERVED[0], foreignWebhook: { applicationId: '466378653216014359' } },
+      { ...OBSERVED[0], id: '111111111111111112', foreignWebhook: {} },
+      { ...OBSERVED[0], id: '111111111111111113' },
+    ]);
+
+    const payload = mockServiceClient.syncConversation.mock.calls.at(-1)?.[0];
+    expect(payload.observedMessages[0].foreignWebhook).toEqual({
+      applicationId: '466378653216014359',
+    });
+    expect(payload.observedMessages[1].foreignWebhook).toEqual({});
+    expect(payload.observedMessages[2]).not.toHaveProperty('foreignWebhook');
+  });
+
   describe('wire-cap truncation', () => {
     const many = (count: number) =>
       Array.from({ length: count }, (_, i) => ({

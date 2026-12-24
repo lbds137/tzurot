@@ -15,7 +15,8 @@
 
 import { z } from 'zod';
 import { MODEL_MODALITIES } from '@tzurot/common-types/constants/ai';
-import { TIMEOUTS, VALIDATION_TIMEOUTS } from '@tzurot/common-types/constants/timing';
+import { GATEWAY_TIMEOUTS } from '@tzurot/common-types/constants/discord';
+import { PROXY_REPOST, TIMEOUTS, VALIDATION_TIMEOUTS } from '@tzurot/common-types/constants/timing';
 import { DiagnosticUpdateSchema } from '@tzurot/common-types/schemas/api/admin';
 import {
   ReleaseBroadcastDeliveriesInputSchema,
@@ -373,7 +374,8 @@ const baseInternalRoutes = {
    * Opportunistic edit/delete sync: bot-client ships its fetched Discord
    * snapshot; the gateway diffs against DB state and applies content updates
    * + soft-deletes. Idempotent — an already-applied snapshot
-   * yields { updated: 0, deleted: 0 }.
+   * yields { updated: 0, deleted: 0 }. The budget is for the PluralKit
+   * lookups the delete pass may make before it forgets a missing message.
    */
   syncConversation: {
     audience: 'internal',
@@ -383,6 +385,8 @@ const baseInternalRoutes = {
     input: ConversationSyncRequestSchema,
     output: ConversationSyncResponseSchema,
     serviceOnly: true,
+    timeoutMs: GATEWAY_TIMEOUTS.WRITE,
+    externalCallBudgetMs: PROXY_REPOST.LOOKUP_BUDGET_MS,
   },
 
   /**

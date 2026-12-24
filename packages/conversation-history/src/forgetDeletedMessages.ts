@@ -1,7 +1,7 @@
 /**
  * Soft-delete the rows a sync found deleted in Discord, forgetting the
- * memories that go with them: a deleted user message's linked memory, and a
- * deleted character reply's own unpinned memory. The pinned tests are in
+ * memories that go with them: a deleted user message's linked memory and waiting
+ * pending rows, and a deleted character reply's own unpinned memory. The pinned tests are in
  * `forgetDeletedMessages.test.ts` and `forgetDeletedMessages.component.test.ts`.
  */
 
@@ -17,6 +17,7 @@ import { propagateDeletionToFacts, warnLockedRetained } from './memoryDeletionPr
 import { keepPinnedGroups, pinnedChunkGroups } from './pinnedChunkGroups.js';
 import {
   deletePendings,
+  deletePendingsOfMessages,
   pendingsLeft,
   retireMemories,
   type PendingsSettled,
@@ -78,8 +79,8 @@ async function planDeletion(
   };
 }
 
-/** The distinct persona and personality pairs whose digest these rows may have produced. */
-function digestPairs(rows: DeletedRow[]): { personaId: string; personalityId: string }[] {
+/** The distinct persona and personality pairs of these rows. */
+function distinctPairs(rows: DeletedRow[]): { personaId: string; personalityId: string }[] {
   const pairs = new Map(
     rows.map(({ personaId, personalityId }) => [
       `${personaId}:${personalityId}`,
@@ -89,8 +90,9 @@ function digestPairs(rows: DeletedRow[]): { personaId: string; personalityId: st
   return [...pairs.values()];
 }
 
+/** Mark the digests these rows may have produced. */
 async function markAll(prisma: PrismaClient, rows: DeletedRow[]): Promise<void> {
-  for (const pair of digestPairs(rows)) {
+  for (const pair of distinctPairs(rows)) {
     await markDigestsPending(prisma, pair);
   }
 }
@@ -182,9 +184,33 @@ async function deletePendingsAndReplan(
 }
 
 /**
+ * Delete the pending rows that wait on the deleted USER messages, within each
+ * row's own character and persona, so a retry stores no memory of a message that
+ * is gone. Returns the last delete's proof, or `settled` when no user row has an id.
+ */
+async function deleteUserPendings(
+  tx: Prisma.TransactionClient,
+  settled: PendingsSettled,
+  rows: DeletedRow[]
+): Promise<PendingsSettled> {
+  const userRows = rows.filter(row => row.role === (MessageRole.User as string));
+  let last = settled;
+  for (const { personaId, personalityId } of distinctPairs(userRows)) {
+    const messageIds = userRows
+      .filter(row => row.personaId === personaId && row.personalityId === personalityId)
+      .flatMap(row => row.discordMessageId)
+      .filter(id => id.length > 0);
+    if (messageIds.length > 0) {
+      last = await deletePendingsOfMessages(tx, { messageIds, personalityId, personaId });
+    }
+  }
+  return last;
+}
+
+/**
  * Soft-delete the planned memories and those of the deleted messages. Returns how
- * many changed. `settled` is the pending step's proof: it must come from
- * `deletePendingsAndReplan` in this same transaction.
+ * many changed. `settled` is the pending steps' proof: it must come from
+ * `deletePendingsAndReplan` and `deleteUserPendings` in this same transaction.
  */
 async function deleteMemories(
   tx: Prisma.TransactionClient,
@@ -241,7 +267,11 @@ async function commitDeletion(
       tx,
       plan.rows.map(row => row.id)
     );
-    const { plans: replies, settled } = await deletePendingsAndReplan(tx, plan.replies);
+    const { plans: replies, settled: repliesSettled } = await deletePendingsAndReplan(
+      tx,
+      plan.replies
+    );
+    const settled = await deleteUserPendings(tx, repliesSettled, plan.rows);
     const memoriesForgotten = await deleteMemories(tx, settled, replies, discordIds);
     const { count } = await tx.conversationHistory.updateMany({
       where: { id: { in: plan.rows.map(row => row.id) }, deletedAt: null },

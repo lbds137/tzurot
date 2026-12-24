@@ -240,6 +240,7 @@ export class ServiceClient {
       path: fullPath,
       body: input,
       outputSchema: ROUTE_MANIFEST.syncConversation.output,
+      timeoutMs: ROUTE_MANIFEST.syncConversation.timeoutMs,
     });
   }
 
