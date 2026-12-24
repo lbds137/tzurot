@@ -215,7 +215,8 @@ describe('a memory for a turn whose trigger was deleted (real Postgres)', () => 
               `SELECT 1 FROM pg_stat_activity
                WHERE datname = current_database()
                  AND wait_event_type = 'Lock'
-                 AND query LIKE '%FROM conversation_history%'`
+                 AND query LIKE '%FROM conversation_history%'
+                 AND query LIKE '%FOR SHARE%'`
             );
             return waiting.rowCount === 0 ? 'running' : 'waiting';
           },
