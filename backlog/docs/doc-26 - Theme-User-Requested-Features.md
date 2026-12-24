@@ -150,7 +150,7 @@ lives in doc-75.
 
 #### ✨ PluralKit Interop — system import/sync + proxied-message persona pairing
 
-**DESIGN ACCEPTED 2026-07-05**: [`docs/proposals/backlog/pluralkit-interop.md`](../../docs/proposals/backlog/pluralkit-interop.md) — uuid-keyed mapping table, link/import/sync (tokens never stored), name-prefilter pairing with the discard privacy contract, hold+idempotency trigger dance; phases: import → pairing → triggers. Build when prioritized.
+**DESIGN ACCEPTED 2026-07-05**: [`docs/proposals/backlog/pluralkit-interop.md`](../../docs/proposals/backlog/pluralkit-interop.md) — uuid-keyed mapping table, link/import/sync (tokens never stored), name-prefilter pairing with the discard privacy contract, hold+idempotency trigger dance; phases: import → pairing → triggers. **UNFROZEN 2026-12-23 (owner)**: starts after the deletion work (TASK-1858, TASK-1800) with phases 1 and 2; phase 3 is decided after them. The design gets a refresh review first (its "proxied messages cannot trigger characters" was disproved on dev: the original does, before the proxy deletes it).
 
 User request 2026-07-05 (recalled from earlier thinking). Three connected parts for plural systems using PluralKit alongside Tzurot:
 

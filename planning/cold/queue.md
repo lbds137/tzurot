@@ -65,6 +65,10 @@ _One row per epic whose theme doc has a done step and a not-done step and which 
 
 - **Seyag collaboration — extract project-agnostic tooling** (`doc-115`) — extraction audit first; behind doc-114 scoping; coordinated with the Seyag session directly.
 
+### Owner-seeded 2026-12-23 (after the deletion work: TASK-1858, TASK-1800)
+
+- **PluralKit interop** (`doc-26` § PluralKit Interop) — unfrozen by the owner; design refresh review first, then phases 1 (link + import) and 2 (pairing); phase 3 (proxied triggers) is decided after those.
+
 ### Unscheduled pool (pick by dependency + value when a slot opens)
 
 - **Platform decoupling** (`doc-79`) — precondition: end-user auth before any browser exposure.
