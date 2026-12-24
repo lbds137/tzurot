@@ -46,6 +46,7 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
 
 import chimeInCommand from './index.js';
 import { handleChimeIn } from '../../services/character/characterTurn.js';
+import { SUMMON_AS_OPTION_NAME } from '../../services/character/summonAs.js';
 
 /**
  * A context whose interaction answers the typed-option readers. The generated
@@ -118,6 +119,11 @@ describe('/chime-in command', () => {
         choices: [{ value: 'me' }, { value: 'stranger' }],
       });
       expect(byName.get('incognito')).toBeUndefined();
+    });
+
+    it('names the as option with the literal SUMMON_AS_OPTION_NAME', () => {
+      const json = chimeInCommand.data.toJSON();
+      expect(json.options?.map(opt => opt.name)).toContain(SUMMON_AS_OPTION_NAME);
     });
 
     it("keeps the as description within Discord's 100-character limit", () => {

@@ -462,4 +462,52 @@ describe('finalizeDeferredReply', () => {
       content: expect.stringContaining('fallback-name'),
     });
   });
+
+  it('adds the stranger notice under the random pick line, without a message line', async () => {
+    const ctx = makeContext();
+
+    await finalizeDeferredReply(ctx, personality, true, true, false);
+
+    expect(ctx.editReply).toHaveBeenCalledTimes(1);
+    expect(ctx.editReply).toHaveBeenCalledWith({
+      content:
+        "🎲 Picked **Fancy Name** at random!\n🫥 **Fancy Name was summoned as a stranger.** It isn't given your persona or its memories of you, and it won't remember this.",
+    });
+    expect(ctx.deleteReply).not.toHaveBeenCalled();
+  });
+
+  it('adds the stranger notice and the message line under the random pick line when there is a message', async () => {
+    const ctx = makeContext();
+
+    await finalizeDeferredReply(ctx, personality, true, true, true);
+
+    expect(ctx.editReply).toHaveBeenCalledTimes(1);
+    expect(ctx.editReply).toHaveBeenCalledWith({
+      content:
+        "🎲 Picked **Fancy Name** at random!\n🫥 **Fancy Name was summoned as a stranger.** It isn't given your persona or its memories of you, and it won't remember this.\nYour message is posted here under your persona's name (or your Discord name if you have none), so people in the channel can see it. The character doesn't know who you are for this reply. Later on, it can still read that message in this channel, with the name on it.",
+    });
+    expect(ctx.deleteReply).not.toHaveBeenCalled();
+  });
+
+  it('edits the explicit pick reply to the stranger notice alone, without a message line', async () => {
+    const ctx = makeContext();
+
+    await finalizeDeferredReply(ctx, personality, false, true, false);
+
+    expect(ctx.editReply).toHaveBeenCalledTimes(1);
+    expect(ctx.editReply).toHaveBeenCalledWith({
+      content:
+        "🫥 **Fancy Name was summoned as a stranger.** It isn't given your persona or its memories of you, and it won't remember this.",
+    });
+    expect(ctx.deleteReply).not.toHaveBeenCalled();
+  });
+
+  it('deletes the explicit pick reply when there is a message but no stranger choice', async () => {
+    const ctx = makeContext();
+
+    await finalizeDeferredReply(ctx, personality, false, false, true);
+
+    expect(ctx.deleteReply).toHaveBeenCalled();
+    expect(ctx.editReply).not.toHaveBeenCalled();
+  });
 });

@@ -117,6 +117,7 @@ export default defineCommand({
         .setRequired(false)
         .setAutocomplete(true)
     )
+    // Literal on purpose: the command-options codegen reads only literal names. index.test pins it to SUMMON_AS_OPTION_NAME.
     .addStringOption(option =>
       option
         .setName('as')
