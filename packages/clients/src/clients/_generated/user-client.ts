@@ -2225,6 +2225,47 @@ export class UserClient {
 
   /**
    * @safeRead Server-side has no observable mutation — safe to cache client-side.
+   */
+  async getSessionModes(options: { personalityId?: string } = {}): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.getSessionModes.output>>> {
+    const fullPath = '/api/user/memory/mode' + buildQueryString([['personalityId', options.personalityId]]);
+    return callGateway({
+      baseUrl: this.baseUrl,
+      serviceSecret: this.serviceSecret,
+      method: 'GET',
+      path: fullPath,
+      headers: {
+        'X-User-Id': this.actor,
+        'X-User-Username': encodeURIComponent(this.user.username),
+        'X-User-DisplayName': encodeURIComponent(this.user.displayName),
+        'X-User-Is-Bot': String(this.user.isBot),
+      },
+      outputSchema: ROUTE_MANIFEST.getSessionModes.output,
+    });
+  }
+
+  /**
+   * @idempotent Replaying the exact same request lands the same final state — safe to retry on network failure.
+   */
+  async setSessionMode(input: z.input<typeof ROUTE_MANIFEST.setSessionMode.input>): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.setSessionMode.output>>> {
+    const fullPath = '/api/user/memory/mode';
+    return callGateway({
+      baseUrl: this.baseUrl,
+      serviceSecret: this.serviceSecret,
+      method: 'PUT',
+      path: fullPath,
+      headers: {
+        'X-User-Id': this.actor,
+        'X-User-Username': encodeURIComponent(this.user.username),
+        'X-User-DisplayName': encodeURIComponent(this.user.displayName),
+        'X-User-Is-Bot': String(this.user.isBot),
+      },
+      body: input,
+      outputSchema: ROUTE_MANIFEST.setSessionMode.output,
+    });
+  }
+
+  /**
+   * @safeRead Server-side has no observable mutation — safe to cache client-side.
    * @softDeleteAware Resource has a soft-delete column; soft-deleted rows may be returned or filtered depending on handler semantics.
    */
   async listFacts(options: { personalityId: string; limit?: string; offset?: string; tag?: string; query?: string }): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.listFacts.output>>> {

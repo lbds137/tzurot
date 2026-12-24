@@ -11,8 +11,6 @@
 
 import { type Response, type RequestHandler } from 'express';
 import { StatusCodes } from 'http-status-codes';
-import type { Redis } from 'ioredis';
-import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import {
   getDurationLabel,
   EnableMemoryModeRequestSchema,
@@ -29,10 +27,7 @@ import {
   MemoryModeSessionManager,
   type MemoryMode,
 } from '../../services/MemoryModeSessionManager.js';
-import type { RouteDeps } from '../routeDeps.js';
-
-/** Memory-mode handlers touch only prisma + redis. */
-export type MemoryModeDeps = Pick<RouteDeps, 'prisma' | 'redis'>;
+import { getPersonalityName, requireModeRedis, type MemoryModeDeps } from './memoryModeShared.js';
 
 const logger = createLogger('user-memory-modes');
 
@@ -42,36 +37,6 @@ export interface MemoryModeRouteCopy {
   enabled: (personalityName: string, durationLabel: string) => string;
   notActive: (personalityName: string) => string;
   disabled: (personalityName: string) => string;
-}
-
-/**
- * Get personality name by ID
- */
-async function getPersonalityName(
-  prisma: PrismaClient,
-  personalityId: string
-): Promise<string | null> {
-  if (personalityId === 'all') {
-    return 'all personalities';
-  }
-
-  const personality = await prisma.personality.findUnique({
-    where: { id: personalityId },
-    select: { name: true },
-  });
-
-  return personality?.name ?? null;
-}
-
-function requireRedis(deps: MemoryModeDeps, res: Response): Redis | null {
-  if (deps.redis === undefined) {
-    sendError(
-      res,
-      ErrorResponses.serviceUnavailable('Redis required for memory modes is not configured')
-    );
-    return null;
-  }
-  return deps.redis;
 }
 
 const FALLBACK_NAME = 'this personality';
@@ -93,7 +58,7 @@ function buildStatusHandler(
 ): (deps: MemoryModeDeps) => RequestHandler {
   return (deps: MemoryModeDeps): RequestHandler =>
     withManifestInput(statusRoute, async (req: AuthenticatedRequest, res: Response, { query }) => {
-      const redis = requireRedis(deps, res);
+      const redis = requireModeRedis(deps, res);
       if (redis === null) {
         return;
       }
@@ -145,7 +110,7 @@ function buildEnableHandler(
 ): (deps: MemoryModeDeps) => RequestHandler {
   return (deps: MemoryModeDeps): RequestHandler =>
     asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
-      const redis = requireRedis(deps, res);
+      const redis = requireModeRedis(deps, res);
       if (redis === null) {
         return;
       }
@@ -214,7 +179,7 @@ function buildDisableHandler(
 ): (deps: MemoryModeDeps) => RequestHandler {
   return (deps: MemoryModeDeps): RequestHandler =>
     asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
-      const redis = requireRedis(deps, res);
+      const redis = requireModeRedis(deps, res);
       if (redis === null) {
         return;
       }

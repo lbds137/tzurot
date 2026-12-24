@@ -20,8 +20,14 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
   return { ...actual, createLogger: () => mockLogger };
 });
 
+import { REDIS_KEY_PREFIXES } from '@tzurot/common-types/constants/queue';
 import { MemoryModeSessionManager } from './MemoryModeSessionManager.js';
 import { resolveTurnMode, TurnModeUnavailableError } from './turnModeResolver.js';
+import { setSessionMode } from './sessionModeStore.js';
+import {
+  createMemoryModeRedisDouble,
+  type MemoryModeRedisDouble,
+} from '../test/memoryModeRedisDouble.js';
 
 const USER_ID = '278863839632818186';
 const PERSONALITY_ID = '550e8400-e29b-41d4-a716-446655440002';
@@ -35,6 +41,7 @@ function createFakeRedis() {
       Promise.resolve(store.set(key, value))
     ),
     del: vi.fn((key: string) => Promise.resolve(store.delete(key) ? 1 : 0)),
+    mget: vi.fn((keys: string[]) => Promise.resolve(keys.map(key => store.get(key) ?? null))),
   };
 }
 
@@ -97,35 +104,90 @@ describe('resolveTurnMode', () => {
 
   it('retries once after a failed read and returns the stored mode', async () => {
     await enable('fresh');
-    fake.get.mockRejectedValueOnce(new Error('connection reset'));
+    fake.mget.mockRejectedValueOnce(new Error('connection reset'));
 
     await expect(resolve()).resolves.toMatchObject({ usesPast: false, leavesTrace: true });
 
-    // Each attempt reads four keys (two modes, specific and global)
-    expect(fake.get).toHaveBeenCalledTimes(8);
+    // Each attempt is one MGET of the four keys (two modes, specific and global)
+    expect(fake.mget).toHaveBeenCalledTimes(2);
+    expect(fake.get).not.toHaveBeenCalled();
     expect(mockLogger.warn).toHaveBeenCalledTimes(1);
     expect(mockLogger.error).not.toHaveBeenCalled();
   });
 
   it('throws the typed error, with its cause, when both attempts fail', async () => {
     const failure = new Error('store down');
-    fake.get.mockRejectedValue(failure);
+    fake.mget.mockRejectedValue(failure);
 
     const error = await resolve().catch((thrown: unknown) => thrown);
 
     expect(error).toBeInstanceOf(TurnModeUnavailableError);
     expect((error as Error).cause).toBe(failure);
-    expect(fake.get).toHaveBeenCalledTimes(8);
+    expect(fake.mget).toHaveBeenCalledTimes(2);
   });
 
   it('logs only the ids and the error', async () => {
     const failure = new Error('store down');
-    fake.get.mockRejectedValue(failure);
+    fake.mget.mockRejectedValue(failure);
 
     await expect(resolve()).rejects.toThrow(TurnModeUnavailableError);
 
     const fields = { err: failure, discordUserId: USER_ID, personalityId: PERSONALITY_ID };
     expect(mockLogger.warn).toHaveBeenCalledWith(fields, expect.any(String));
     expect(mockLogger.error).toHaveBeenCalledWith(fields, expect.any(String));
+  });
+});
+
+describe('resolveTurnMode over the stateful Redis double', () => {
+  let double: MemoryModeRedisDouble;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    double = createMemoryModeRedisDouble();
+  });
+
+  it('never answers a private turn as unprotected while Off the record becomes Fresh', async () => {
+    const freshKey = `${REDIS_KEY_PREFIXES.FRESH}${USER_ID}:${PERSONALITY_ID}`;
+    const incognitoKey = `${REDIS_KEY_PREFIXES.INCOGNITO}${USER_ID}:${PERSONALITY_ID}`;
+    // The stored Fresh value, taken from the real writer on a scratch double
+    const scratch = createMemoryModeRedisDouble();
+    await setSessionMode(scratch.redis, USER_ID, PERSONALITY_ID, 'fresh', '1h');
+    const freshValue = scratch.peek(freshKey);
+    expect(freshValue).not.toBeNull();
+    const expiryMs = Date.now() + 3_600_000;
+
+    // Sweep the tick at which the MULTI that switches Off the record to Fresh
+    // lands between the resolver's reads. The write is one exec(), so it is
+    // atomic in the double; only its position relative to the reads varies.
+    for (let delay = 0; delay <= 12; delay += 1) {
+      await setSessionMode(double.redis, USER_ID, PERSONALITY_ID, 'offRecord', '1h');
+
+      const pending = resolveTurnMode(double.redis, USER_ID, PERSONALITY_ID);
+      const write = double.redis.multi();
+      write.del(incognitoKey);
+      write.set(freshKey, freshValue ?? '', 'PXAT', expiryMs);
+      for (let tick = 0; tick < delay; tick += 1) {
+        await Promise.resolve();
+      }
+      await write.exec();
+
+      const mode = await pending;
+      expect(mode.usesPast && mode.leavesTrace).toBe(false);
+    }
+  });
+
+  it('counts an unreadable value under either prefix as on, and deletes nothing', async () => {
+    const freshKey = `${REDIS_KEY_PREFIXES.FRESH}${USER_ID}:${PERSONALITY_ID}`;
+    const incognitoKey = `${REDIS_KEY_PREFIXES.INCOGNITO}${USER_ID}:all`;
+    double.seed(freshKey, 'not json');
+    double.seed(incognitoKey, '{"truncated"');
+
+    await expect(resolveTurnMode(double.redis, USER_ID, PERSONALITY_ID)).resolves.toEqual({
+      usesPast: false,
+      leavesTrace: false,
+      knowsYou: true,
+    });
+    expect(double.peek(freshKey)).toBe('not json');
+    expect(double.peek(incognitoKey)).toBe('{"truncated"');
   });
 });
