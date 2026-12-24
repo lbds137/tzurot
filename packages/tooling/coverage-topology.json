@@ -1262,6 +1262,20 @@
       ]
     },
     {
+      "id": "client:api-gateway:getSessionModes",
+      "kind": "http-route",
+      "producer": "client",
+      "consumer": "api-gateway",
+      "schemaRef": "GET /memory/mode",
+      "mechanism": "route-conformance",
+      "requiredTiers": [
+        "component"
+      ],
+      "actualTiers": [
+        "component"
+      ]
+    },
+    {
       "id": "client:api-gateway:getStats",
       "kind": "http-route",
       "producer": "client",
@@ -2429,6 +2443,20 @@
       "producer": "client",
       "consumer": "api-gateway",
       "schemaRef": "PUT /persona/override/:personalitySlug",
+      "mechanism": "route-conformance",
+      "requiredTiers": [
+        "component"
+      ],
+      "actualTiers": [
+        "component"
+      ]
+    },
+    {
+      "id": "client:api-gateway:setSessionMode",
+      "kind": "http-route",
+      "producer": "client",
+      "consumer": "api-gateway",
+      "schemaRef": "PUT /memory/mode",
       "mechanism": "route-conformance",
       "requiredTiers": [
         "component"

@@ -122,6 +122,7 @@ import { handleBatchDeletePreview, handleBatchDelete, handleIssuePurgeToken, han
 import { handleGetMemory, handleUpdateMemory, handleDeleteMemory, handleSetMemoryLock } from '../user/memorySingle.js';
 import { handleGetIncognitoStatus, handleEnableIncognito, handleDisableIncognito, handleIncognitoForget } from '../user/memoryIncognito.js';
 import { handleGetFreshStatus, handleEnableFresh, handleDisableFresh } from '../user/memoryFresh.js';
+import { handleGetSessionModes, handleSetSessionMode } from '../user/memoryMode.js';
 import { handleListFacts, handleGetFact, handleCorrectFact, handleForgetFact, handleSetFactLock } from '../user/memoryFacts.js';
 import { handleResolveUserDefaults, handleGetUserDefaults, handleUpdateUserDefaults, handleClearUserDefaults, handleResolveCascade, handleResolveChannelCascade, handleUpdatePersonalityOverrides, handleClearPersonalityOverrides } from '../user/config-overrides.js';
 import { handleResolvePersonalityCascade, handleUpdatePersonalityConfigDefaults } from '../user/personality-config-overrides.js';
@@ -270,6 +271,8 @@ export function mountUserRoutes(app: Express, deps: RouteDeps): void {
   app.get('/api/user/memory/fresh', requireUserAuth(), requireProvisionedUser(deps.prisma), handleGetFreshStatus(deps));
   app.post('/api/user/memory/fresh', requireUserAuth(), requireProvisionedUser(deps.prisma), handleEnableFresh(deps));
   app.delete('/api/user/memory/fresh', requireUserAuth(), requireProvisionedUser(deps.prisma), handleDisableFresh(deps));
+  app.get('/api/user/memory/mode', requireUserAuth(), requireProvisionedUser(deps.prisma), handleGetSessionModes(deps));
+  app.put('/api/user/memory/mode', requireUserAuth(), requireProvisionedUser(deps.prisma), handleSetSessionMode(deps));
   app.get('/api/user/fact/list', requireUserAuth(), requireProvisionedUser(deps.prisma), handleListFacts(deps));
   app.get('/api/user/config-overrides/resolve-defaults', requireUserAuth(), requireProvisionedUser(deps.prisma), handleResolveUserDefaults(deps));
   app.get('/api/user/config-overrides/defaults', requireUserAuth(), requireProvisionedUser(deps.prisma), handleGetUserDefaults(deps));

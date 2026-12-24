@@ -9,6 +9,9 @@ import {
   DisableMemoryModeResponseSchema,
   IncognitoForgetResponseSchema,
   MemoryModeSessionWithRemainingSchema,
+  GetSessionModesResponseSchema,
+  SessionModeEntrySchema,
+  SetSessionModeResponseSchema,
 } from './memoryModes.js';
 
 const sampleSession = {
@@ -127,6 +130,43 @@ describe('Memory Mode API Contract Tests', () => {
     it('rejects negative deletedCount', () => {
       const data = { deletedCount: -1, personalities: [], message: '' };
       expect(IncognitoForgetResponseSchema.safeParse(data).success).toBe(false);
+    });
+  });
+
+  describe('named-mode response contracts', () => {
+    const entry = {
+      personalityId: 'p1',
+      mode: 'incognito' as const,
+      expiresAt: '2026-05-25T01:00:00.000Z',
+      nextMode: 'offRecord' as const,
+    };
+
+    it('accepts a timed entry and a forever entry', () => {
+      expect(SessionModeEntrySchema.safeParse(entry).success).toBe(true);
+      expect(
+        SessionModeEntrySchema.safeParse({ ...entry, expiresAt: null, nextMode: null }).success
+      ).toBe(true);
+    });
+
+    it('rejects a mode name outside the four named modes', () => {
+      expect(SessionModeEntrySchema.safeParse({ ...entry, mode: 'private' }).success).toBe(false);
+    });
+
+    it('accepts a get response with no character and a null effective mode', () => {
+      expect(
+        GetSessionModesResponseSchema.safeParse({ sessions: [entry], effectiveMode: null }).success
+      ).toBe(true);
+    });
+
+    it('accepts a set response for all with a null personality name', () => {
+      const response = {
+        personalityId: 'all',
+        personalityName: null,
+        previousMode: 'normal',
+        entry: { personalityId: 'all', mode: 'normal', expiresAt: null, nextMode: null },
+        effectiveMode: 'normal',
+      };
+      expect(SetSessionModeResponseSchema.safeParse(response).success).toBe(true);
     });
   });
 });

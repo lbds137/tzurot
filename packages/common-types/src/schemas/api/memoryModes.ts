@@ -11,7 +11,7 @@
  */
 
 import { z } from 'zod';
-import { MemoryModeSessionSchema } from '../../types/memory-modes.js';
+import { MemoryModeSessionSchema, SESSION_MODES } from '../../types/memory-modes.js';
 
 /**
  * A session enriched with `timeRemaining` (human-formatted string) computed
@@ -71,4 +71,37 @@ export const IncognitoForgetResponseSchema = z.object({
   deletedCount: z.number().int().nonnegative(),
   personalities: z.array(z.string()),
   message: z.string(),
+});
+
+// ============================================================================
+// GET /user/memory/mode · PUT /user/memory/mode (named privacy modes)
+// No message text: bot-client owns the wording.
+// ============================================================================
+
+/** One target's current named mode, when it ends, and the mode after that end. */
+export const SessionModeEntrySchema = z.object({
+  personalityId: z.string(),
+  mode: z.enum(SESSION_MODES),
+  /** When `mode` stops being this target's mode: the earliest end among its present keys; null when none ends. */
+  expiresAt: z.string().nullable(),
+  /** The mode left after `expiresAt`; null when `expiresAt` is null. */
+  nextMode: z.enum(SESSION_MODES).nullable(),
+});
+
+export const GetSessionModesResponseSchema = z.object({
+  /** Targets with a present key; never holds `normal`. */
+  sessions: z.array(SessionModeEntrySchema),
+  /** Effective mode for the requested character; null when no character was named. */
+  effectiveMode: z.enum(SESSION_MODES).nullable(),
+});
+
+export const SetSessionModeResponseSchema = z.object({
+  personalityId: z.string(),
+  /** Character name; null for `all`. */
+  personalityName: z.string().nullable(),
+  /** The target's mode before this request. */
+  previousMode: z.enum(SESSION_MODES),
+  entry: SessionModeEntrySchema,
+  /** Effective mode for the target, including a global `all` session. */
+  effectiveMode: z.enum(SESSION_MODES),
 });

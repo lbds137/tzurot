@@ -35,7 +35,8 @@ import { ErrorResponses } from '../../utils/errorResponses.js';
 import type { ProvisionedRequest } from '../../types.js';
 import { resolveProvisionedUserId } from '../../utils/resolveProvisionedUserId.js';
 import { getOwnedPersonaIds } from './memoryHelpers.js';
-import { createMemoryModeHandlers, type MemoryModeDeps } from './memoryModeHandlers.js';
+import { createMemoryModeHandlers } from './memoryModeHandlers.js';
+import type { MemoryModeDeps } from './memoryModeShared.js';
 
 const logger = createLogger('user-memory-incognito');
 

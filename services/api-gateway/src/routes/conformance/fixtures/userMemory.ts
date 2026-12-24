@@ -264,4 +264,15 @@ export const userMemoryFixtures: Record<string, ConformanceEntry> = {
       return { body: { personalityId: personality.id } };
     },
   },
+
+  // ---- Named modes ------------------------------------------------------------
+
+  getSessionModes: {},
+
+  setSessionMode: {
+    seed: async ctx => {
+      const personality = await createPersonality(ctx, 'conf-mode-set');
+      return { body: { personalityId: personality.id, mode: 'fresh', duration: '30m' } };
+    },
+  },
 };
