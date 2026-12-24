@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { Redis } from 'ioredis';
+import { createRedisHashFake } from '@tzurot/test-utils/redisHashFake';
 import { ownerAlertJobDataSchema } from '../types/jobs.js';
 import { JobType } from '../constants/queue.js';
 import {
@@ -18,34 +19,14 @@ const NOW = new Date('2030-06-15T12:34:56.000Z');
 const HOUR = 60 * 60 * 1000;
 
 function createFakeRedis() {
-  const hashes = new Map<string, Record<string, string>>();
-  const hashAt = (key: string): Record<string, string> => {
-    const hash = hashes.get(key) ?? {};
-    hashes.set(key, hash);
-    return hash;
-  };
+  const fake = createRedisHashFake();
   const redis = {
-    hset: vi.fn((key: string, values: Record<string, string>) => {
-      Object.assign(hashAt(key), values);
-      return Promise.resolve(Object.keys(values).length);
-    }),
-    hsetnx: vi.fn((key: string, field: string, value: string) => {
-      const hash = hashAt(key);
-      if (field in hash) {
-        return Promise.resolve(0);
-      }
-      hash[field] = value;
-      return Promise.resolve(1);
-    }),
-    hincrby: vi.fn((key: string, field: string, by: number) => {
-      const hash = hashAt(key);
-      const next = Number(hash[field] ?? 0) + by;
-      hash[field] = String(next);
-      return Promise.resolve(next);
-    }),
-    hgetall: vi.fn((key: string) => Promise.resolve({ ...hashAt(key) })),
+    hset: vi.fn(fake.hset),
+    hsetnx: vi.fn(fake.hsetnx),
+    hincrby: vi.fn(fake.hincrby),
+    hgetall: vi.fn(fake.hgetall),
   };
-  return { redis: redis as unknown as Redis, hashes };
+  return { redis: redis as unknown as Redis, hashes: fake.hashes };
 }
 
 /** What the owner-alert queue schema would reject, the publisher silently drops. */

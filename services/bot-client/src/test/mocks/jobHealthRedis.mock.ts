@@ -5,6 +5,7 @@
  */
 
 import { vi } from 'vitest';
+import { createRedisHashFake } from '@tzurot/test-utils/redisHashFake';
 
 type FakeFn = ReturnType<typeof vi.fn>;
 
@@ -17,12 +18,7 @@ export function createFakeJobHealthRedis(): {
   hashes: Map<string, Record<string, string>>;
 } {
   const store = new Map<string, string>();
-  const hashes = new Map<string, Record<string, string>>();
-  const hashAt = (key: string): Record<string, string> => {
-    const hash = hashes.get(key) ?? {};
-    hashes.set(key, hash);
-    return hash;
-  };
+  const hashFake = createRedisHashFake();
   const redis = {
     get: vi.fn((key: string) => Promise.resolve(store.get(key) ?? null)),
     set: vi.fn((key: string, value: string) => {
@@ -34,25 +30,10 @@ export function createFakeJobHealthRedis(): {
       return Promise.resolve('OK');
     }),
     del: vi.fn((key: string) => Promise.resolve(store.delete(key) ? 1 : 0)),
-    hset: vi.fn((key: string, values: Record<string, string>) => {
-      Object.assign(hashAt(key), values);
-      return Promise.resolve(Object.keys(values).length);
-    }),
-    hsetnx: vi.fn((key: string, field: string, value: string) => {
-      const hash = hashAt(key);
-      if (field in hash) {
-        return Promise.resolve(0);
-      }
-      hash[field] = value;
-      return Promise.resolve(1);
-    }),
-    hincrby: vi.fn((key: string, field: string, by: number) => {
-      const hash = hashAt(key);
-      const next = Number(hash[field] ?? 0) + by;
-      hash[field] = String(next);
-      return Promise.resolve(next);
-    }),
-    hgetall: vi.fn((key: string) => Promise.resolve({ ...hashAt(key) })),
+    hset: vi.fn(hashFake.hset),
+    hsetnx: vi.fn(hashFake.hsetnx),
+    hincrby: vi.fn(hashFake.hincrby),
+    hgetall: vi.fn(hashFake.hgetall),
   };
-  return { redis, store, hashes };
+  return { redis, store, hashes: hashFake.hashes };
 }

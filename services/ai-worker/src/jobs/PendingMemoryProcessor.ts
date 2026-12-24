@@ -57,7 +57,7 @@ export class PendingMemoryProcessor {
   async processPendingMemories(): Promise<ProcessingStats> {
     const adapter = this.memoryAdapter;
     if (!adapter) {
-      logger.warn('Memory adapter unavailable, skipping processing');
+      logger.warn('Memory adapter unavailable, failing the run');
       throw new Error('Memory adapter unavailable');
     }
 
