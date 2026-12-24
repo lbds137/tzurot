@@ -216,12 +216,12 @@ export const chatOptions = defineTypedOptions({
 // =============================================================================
 
 /**
- * /chime-in <character, tag, incognito>
+ * /chime-in <character, tag, as>
  */
 export const chimeInOptions = defineTypedOptions({
   character: { type: 'string', required: false },
   tag: { type: 'string', required: false },
-  incognito: { type: 'boolean', required: false },
+  as: { type: 'string', required: false },
 });
 
 // =============================================================================
@@ -572,11 +572,11 @@ export const presetImportOptions = defineTypedOptions({
 // =============================================================================
 
 /**
- * /random <message, incognito, exclude-private, only-mine, tag>
+ * /random <message, as, exclude-private, only-mine, tag>
  */
 export const randomOptions = defineTypedOptions({
   message: { type: 'string', required: false },
-  incognito: { type: 'boolean', required: false },
+  as: { type: 'string', required: false },
   'exclude-private': { type: 'boolean', required: false },
   'only-mine': { type: 'boolean', required: false },
   tag: { type: 'string', required: false },

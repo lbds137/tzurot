@@ -62,6 +62,7 @@ import { CATALOG } from '../../ux/catalog/catalog.js';
 import { classifyGatewayFailure } from '../../ux/catalog/classify.js';
 import { renderSpec } from '../../ux/render/render.js';
 import { runCharacterTurn } from './characterTurn.js';
+import { buildStrangerNotice, buildStrangerTagNotice } from './summonAs.js';
 import { denylistVerdictFor, runSlashNsfwGate } from './slashChatGates.js';
 import { filterByTag, sampleUpTo, emptyTagPoolDetail, tagPoolDisplayName } from './tagPool.js';
 
@@ -121,10 +122,91 @@ export function sharedReplyContext(context: DeferredCommandContext): DeferredCom
  * way but must escape, because its needle matched nothing and so inherits none
  * of that guarantee.
  */
-function buildSamplingNotice(tag: string, poolSize: number, sampled: PersonalitySummary[]): string {
+function buildSamplingNotice(
+  tag: string,
+  poolSize: number,
+  sampled: PersonalitySummary[],
+  reservedChars: number
+): string {
   const head = `🎲 ${poolSize} characters carry \`${tag}\` — picked ${sampled.length} at random: `;
   const names = sampled.map(p => escapeMarkdown(tagPoolDisplayName(p)));
-  return head + joinNamesWithinBudget(names, DISCORD_LIMITS.MESSAGE_LENGTH - head.length);
+  return (
+    head + joinNamesWithinBudget(names, DISCORD_LIMITS.MESSAGE_LENGTH - head.length - reservedChars)
+  );
+}
+
+/**
+ * The private notice for a fan-out the person chose a stranger for. One sampled
+ * character gets the single-character text; several get the tag text.
+ */
+function strangerNoticeFor(sampled: PersonalitySummary[]): string {
+  const only = sampled[0];
+  if (sampled.length === 1 && only !== undefined) {
+    return buildStrangerNotice(tagPoolDisplayName(only), false);
+  }
+  return buildStrangerTagNotice();
+}
+
+/**
+ * Claim the deferred reply with the sampling notice, and with the stranger notice
+ * appended on its own line when the person chose a stranger. Fail-soft: the notice
+ * is context, not the answer, so a rejected edit is logged and the turns still run.
+ */
+async function postSamplingNotice(
+  context: DeferredCommandContext,
+  params: { tag: string; poolSize: number; sampled: PersonalitySummary[]; stranger: boolean }
+): Promise<void> {
+  const { tag, poolSize, sampled, stranger } = params;
+  // The stranger notice is appended on its own line, so the names budget leaves
+  // room for it and the whole content stays within the message limit.
+  const notice = stranger ? strangerNoticeFor(sampled) : null;
+  const reserved = notice === null ? 0 : notice.length + 1;
+  const samplingNotice = buildSamplingNotice(tag, poolSize, sampled, reserved);
+  try {
+    await context.editReply({
+      content: notice === null ? samplingNotice : `${samplingNotice}\n${notice}`,
+    });
+  } catch (error) {
+    // Losing the notice must not abort N turns that have not run yet — they
+    // deliver through the push path, which never touches this interaction.
+    logger.warn(
+      {
+        err: error,
+        tagPreview: contentPreview(tag, TAG_LIMITS.MAX_LENGTH),
+        tagLength: tag.length,
+        userId: context.user.id,
+      },
+      'Could not post the tag fan-out sampling notice'
+    );
+  }
+}
+
+/**
+ * Whole pool responds: no sampling happened, so there is nothing to announce.
+ * Drop the "thinking..." indicator the way an explicit-pick chime-in does rather
+ * than leaving it stale beside the replies. A chosen stranger's notice takes the
+ * reply's place instead. Fail-soft: the update is cosmetic, so a failure is logged
+ * and the fan-out still runs.
+ */
+async function replaceDeferredReply(
+  context: DeferredCommandContext,
+  sampled: PersonalitySummary[],
+  stranger: boolean
+): Promise<void> {
+  try {
+    if (stranger) {
+      await context.editReply({ content: strangerNoticeFor(sampled) });
+    } else {
+      await context.deleteReply();
+    }
+  } catch (error) {
+    // A stale indicator ages out on its own, so its failure must not abort N turns
+    // that haven't run yet.
+    logger.debug(
+      { err: error, userId: context.user.id },
+      'Could not update the deferred reply before the tag fan-out'
+    );
+  }
 }
 
 /**
@@ -213,7 +295,7 @@ async function loadAccessiblePool(
 /**
  * `/chime-in tag:` — fan the weigh-in out across the characters carrying `tag`.
  *
- * @param incognitoOption The raw `incognito` option (null when unset); each turn
+ * @param incognitoOption The resolved `as` choice (null when unset); each turn
  *   applies the same default a single-character chime-in would.
  */
 export async function runTagChimeIn(
@@ -226,6 +308,8 @@ export async function runTagChimeIn(
   // user's raw casing/whitespace instead of the tag that was actually matched.
   const tag = normalizeTag(params.tag);
   const { incognitoOption } = params;
+  // Only a stranger the person CHOSE gets the notice; a default stranger is silent.
+  const stranger = incognitoOption === true;
 
   const loaded = await loadAccessiblePool(context);
   if (loaded.kind === 'error') {
@@ -257,37 +341,9 @@ export async function runTagChimeIn(
   // Claim the deferred reply BEFORE any turn runs — from here on every turn
   // uses the shared-reply view, which can no longer reach this message.
   if (sampled.length < pool.length) {
-    try {
-      await context.editReply({ content: buildSamplingNotice(tag, pool.length, sampled) });
-    } catch (error) {
-      // Same posture as the delete branch below: the notice is context, not the
-      // answer. Losing it must not abort N turns that have not run yet — they
-      // deliver through the push path, which never touches this interaction.
-      logger.warn(
-        {
-          err: error,
-          tagPreview: contentPreview(tag, TAG_LIMITS.MAX_LENGTH),
-          tagLength: tag.length,
-          userId: context.user.id,
-        },
-        'Could not post the tag fan-out sampling notice'
-      );
-    }
+    await postSamplingNotice(context, { tag, poolSize: pool.length, sampled, stranger });
   } else {
-    // Whole pool responds: no sampling happened, so there is nothing to
-    // announce. Drop the "thinking..." indicator the way an explicit-pick
-    // chime-in does rather than leaving it stale beside the replies.
-    try {
-      await context.deleteReply();
-    } catch (error) {
-      // Recovery path: proceed with the fan-out. The delete is cosmetic — a
-      // stale indicator ages out on its own — so its failure must not abort
-      // N turns that haven't run yet.
-      logger.debug(
-        { err: error, userId: context.user.id },
-        'Could not delete the deferred reply before the tag fan-out'
-      );
-    }
+    await replaceDeferredReply(context, sampled, stranger);
   }
 
   logger.info(

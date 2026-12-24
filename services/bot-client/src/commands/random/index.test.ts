@@ -46,8 +46,20 @@ describe('/random command', () => {
     it('has every option optional (bare /random reads the room)', () => {
       const json = randomCommand.data.toJSON();
       const names = json.options?.map(opt => opt.name).sort();
-      expect(names).toEqual(['exclude-private', 'incognito', 'message', 'only-mine', 'tag']);
+      expect(names).toEqual(['as', 'exclude-private', 'message', 'only-mine', 'tag']);
       expect(json.options?.every(opt => opt.required !== true)).toBe(true);
+    });
+
+    it('offers the as option with the random description and the two summon choices', () => {
+      const json = randomCommand.data.toJSON();
+      const asOption = json.options?.find(opt => opt.name === 'as');
+      expect(asOption?.description).toBe(
+        'Who the character thinks is asking. Default: a stranger, or you if you send a message.'
+      );
+      expect(asOption?.description.length).toBeLessThanOrEqual(100);
+      expect(asOption).toMatchObject({
+        choices: [{ value: 'me' }, { value: 'stranger' }],
+      });
     });
 
     it('offers autocomplete on the tag option', () => {

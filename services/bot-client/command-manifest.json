@@ -722,10 +722,20 @@
             "required": false
           },
           {
-            "name": "incognito",
-            "description": "Anonymous by default (no persona/memories). Set False to use your persona + memories.",
-            "required": false,
-            "type": 5
+            "type": 3,
+            "choices": [
+              {
+                "name": "Me — my persona and memories",
+                "value": "me"
+              },
+              {
+                "name": "A stranger — no persona, no memories, nothing kept",
+                "value": "stranger"
+              }
+            ],
+            "name": "as",
+            "description": "Who the character thinks is asking. Default: a stranger.",
+            "required": false
           }
         ],
         "name": "chime-in",
@@ -2300,10 +2310,20 @@
             "max_length": 4000
           },
           {
-            "name": "incognito",
-            "description": "Hide your persona & memories. Defaults on with no message, off when you send one.",
-            "required": false,
-            "type": 5
+            "type": 3,
+            "choices": [
+              {
+                "name": "Me — my persona and memories",
+                "value": "me"
+              },
+              {
+                "name": "A stranger — no persona, no memories, nothing kept",
+                "value": "stranger"
+              }
+            ],
+            "name": "as",
+            "description": "Who the character thinks is asking. Default: a stranger, or you if you send a message.",
+            "required": false
           },
           {
             "name": "exclude-private",
