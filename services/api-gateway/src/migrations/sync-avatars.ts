@@ -18,7 +18,7 @@
  * in the deployment.
  */
 
-import { writeFile, access, unlink } from 'fs/promises';
+import { writeFile, access } from 'fs/promises';
 import { basename } from 'path';
 import { DB_POOL_DEFAULTS } from '@tzurot/common-types/services/poolConfig';
 import { createPrismaClient } from '@tzurot/common-types/services/prisma';
@@ -31,27 +31,11 @@ import {
   getAvatarSubdir,
   ensureAvatarDir,
   globToArray,
+  tryDeleteAvatarFile,
   AVATAR_ROOT,
 } from '../utils/avatarPaths.js';
 
 const logger = createLogger('avatar-sync');
-
-/**
- * Attempts to delete a single avatar file, returning true on success
- * Silently ignores ENOENT (file already deleted)
- */
-async function tryDeleteFile(filePath: string, filename: string): Promise<boolean> {
-  try {
-    await unlink(filePath);
-    return true;
-  } catch (error) {
-    const errCode = (error as NodeJS.ErrnoException).code;
-    if (errCode !== 'ENOENT') {
-      logger.warn({ err: error, filename }, 'Failed to delete old version');
-    }
-    return false;
-  }
-}
 
 /**
  * Cleanup old avatar versions for a slug during sync
@@ -84,7 +68,7 @@ async function cleanupOldVersionsSync(slug: string, currentTimestamp: number): P
 
       // Delete legacy files (no timestamp) and old versions
       // Security: filePath comes from glob on a validated pattern (no path traversal)
-      if (await tryDeleteFile(filePath, filename)) {
+      if (await tryDeleteAvatarFile(filePath, 'Avatar sync')) {
         deletedCount++;
         logger.debug({ slug, filename }, 'Deleted old version');
       }

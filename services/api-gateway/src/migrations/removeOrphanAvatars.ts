@@ -2,16 +2,18 @@
  * Orphan avatar sweep: remove cached avatar files whose character no longer
  * exists in the database.
  *
- * A wrong removal costs a re-fetch from the database, but every doubtful case
- * still keeps the file.
+ * A wrong removal of a file in the avatar layout costs a re-fetch from the
+ * database. A PNG outside that layout could not be fetched again, so it is kept,
+ * as is every other doubtful case.
  */
 
-import { basename, resolve } from 'path';
+import { basename, dirname, resolve } from 'path';
 import { DB_POOL_DEFAULTS } from '@tzurot/common-types/services/poolConfig';
 import { createPrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import {
   extractSlugFromFilename,
+  getAvatarSubdir,
   isValidSlug,
   globToArray,
   tryDeleteAvatarFile,
@@ -54,12 +56,16 @@ async function readExistingSlugs(): Promise<Set<string> | null> {
 /**
  * True when no reading of the filename is an existing slug. A legacy file of a
  * slug ending in `-<13 digits>` parses as a shorter, versioned slug, so the
- * whole name minus `.png` is checked as well.
+ * whole name minus `.png` is checked as well. A file outside its slug's letter
+ * folder (see getAvatarSubdir) is never an orphan: no avatar write puts it there.
  */
 function isOrphan(filePath: string, slugs: Set<string>): boolean {
   const filename = basename(filePath);
   const parsed = extractSlugFromFilename(filename);
   if (parsed === null || !isValidSlug(parsed)) {
+    return false;
+  }
+  if (basename(dirname(filePath)) !== getAvatarSubdir(parsed)) {
     return false;
   }
   return !slugs.has(parsed) && !slugs.has(basename(filename, '.png'));
