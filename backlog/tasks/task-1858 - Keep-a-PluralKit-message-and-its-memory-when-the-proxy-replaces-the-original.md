@@ -18,7 +18,7 @@ ordinal: 1819000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Why: PluralKit deletes a person's original Discord message and reposts it through a webhook. The bot is triggered by the original and stores the turn under its id (BotMessageFilter drops the webhook copy), so the history sync treats the turn as deleted and removes it and its memory. This is from reading the code; it has not been observed live. TASK-1800 would make the loss immediate.
+Why: PluralKit deletes a person's original Discord message and reposts it through a webhook. The bot is triggered by the original and stores the turn under its id (BotMessageFilter drops the webhook copy), so the history sync treats the turn as deleted and removes it and its memory. Confirmed on dev (2026-12-23) with a real proxied message: the row carried the original's id, the copy appeared 0.7 s later, and after the person's next message the row and its memory were marked deleted. PluralKit's lookup returned both ids whichever one was asked about. TASK-1800 would make the loss immediate.
 
 Owner ruling (2026-12-22): a deleted original that a proxy reposts counts as moved, not deleted. Keep the message and its memory, tied to the reposted copy. If the copy is later deleted, everything is forgotten as normal.
 
@@ -28,5 +28,5 @@ What: when a stored user message is deleted, check whether a proxy webhook repos
 
 Also here (held back from TASK-1800 slice A): deleting the pending_memories rows whose metadata.messageIds name a deleted user message. Sync leaves them alone until a repost can be told from a deletion, because clearing them would lose the proxied turn for good.
 
-Acceptance: first confirm the loss on dev with a real proxied message. Then tests cover: original deleted and reposted (row and memory kept, new id), original deleted with no copy (forgotten), copy later deleted (forgotten), and lookup failure (no silent wrong deletion; the outcome is stated).
+Acceptance: tests cover: original deleted and reposted (row and memory kept, new id), original deleted with no copy (forgotten), copy later deleted (forgotten), and lookup failure (no silent wrong deletion; the outcome is stated).
 <!-- SECTION:DESCRIPTION:END -->
