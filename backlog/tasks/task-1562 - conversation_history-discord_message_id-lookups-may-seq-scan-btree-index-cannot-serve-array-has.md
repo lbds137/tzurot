@@ -22,5 +22,7 @@ Why: PR 2819 review (nit 8). getMessageByDiscordId filters discordMessageId with
 
 What: run EXPLAIN ANALYZE on the lookup against dev; if it seq-scans, add a GIN index (the memories.message_ids GIN is the precedent) in a migration with the query named per 03-database.md, and decide whether the btree stays.
 
+Another caller (PR 3074, 2026-12-24): isTurnDeleted in packages/conversation-history/src/deletedTurnGuard.ts, an array overlap within one persona and character, run on every memory store and retry. Include it in the EXPLAIN.
+
 Acceptance: EXPLAIN output recorded; the index lands with its query or the task closes with the plan showing an index scan.
 <!-- SECTION:DESCRIPTION:END -->
