@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 
 import { createMockPersonality } from '../test/mocks/fixtures/personality.js';
@@ -12,7 +12,9 @@ import {
   type PersonaDbRow,
   type RebuildQueryDeps,
 } from '../services/eval/promptRebuildQueries.js';
+import { defaultPromptAssemblyModules } from '../services/eval/promptRebuild.js';
 import {
+  executeRebuildAndDispose,
   executeRebuildScript,
   formatRebuildConsoleSummary,
   parseRebuildScriptArgs,
@@ -123,6 +125,7 @@ function makeDeps(overrides?: Partial<RebuildQueryDeps>): RebuildQueryDeps {
       recentDaysDigestPersonalities: ['lyra'],
       characterMemorySwitches: {},
     }),
+    dispose: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   };
 }
@@ -765,5 +768,64 @@ describe('executeRebuildScript trace gate', () => {
 
     expect(written.turns).toHaveLength(0);
     expect(summary.droppedNoTraceCount).toBe(1);
+  });
+});
+
+describe('executeRebuildAndDispose', () => {
+  let workDir: string;
+
+  beforeEach(() => {
+    workDir = mkdtempSync(join(tmpdir(), 'rebuild-dispose-'));
+  });
+
+  afterEach(() => {
+    rmSync(workDir, { recursive: true, force: true });
+  });
+
+  function parsedArgs() {
+    return parseRebuildScriptArgs([
+      '--owner',
+      OWNER_DISCORD_ID,
+      '--out',
+      join(workDir, 'out.json'),
+      '--skip-embeddings',
+    ]);
+  }
+
+  it('returns the summary and disposes once, after the last dependency call', async () => {
+    const deps = makeDeps();
+
+    const summary = await executeRebuildAndDispose(
+      parsedArgs(),
+      deps,
+      defaultPromptAssemblyModules()
+    );
+
+    expect(summary.outPath).toBe(join(workDir, 'out.json'));
+    expect(deps.dispose).toHaveBeenCalledTimes(1);
+    const depMocks = [
+      deps.resolveOwner,
+      deps.fetchHistoryCandidates,
+      deps.fetchTriggerForSampleTurn,
+      deps.fetchPriorWindow,
+      deps.fetchParticipantPersonas,
+      deps.loadPersonality,
+      deps.getRebuildSettings,
+    ] as unknown as Mock[];
+    const lastDepCall = Math.max(...depMocks.flatMap(fn => fn.mock.invocationCallOrder));
+    const disposeCall = vi.mocked(deps.dispose).mock.invocationCallOrder[0] ?? 0;
+    expect(disposeCall).toBeGreaterThan(lastDepCall);
+  });
+
+  it('rethrows the same error from a rejecting dependency and still disposes once', async () => {
+    const failure = new Error('owner lookup failed');
+    const deps = makeDeps({
+      resolveOwner: vi.fn<RebuildQueryDeps['resolveOwner']>().mockRejectedValue(failure),
+    });
+
+    await expect(
+      executeRebuildAndDispose(parsedArgs(), deps, defaultPromptAssemblyModules())
+    ).rejects.toBe(failure);
+    expect(deps.dispose).toHaveBeenCalledTimes(1);
   });
 });

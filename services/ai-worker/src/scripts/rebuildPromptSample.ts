@@ -591,6 +591,19 @@ export async function executeRebuildScript(
   };
 }
 
+/** Runs the rebuild, then disposes the query deps whether it succeeded or threw. */
+export async function executeRebuildAndDispose(
+  args: RebuildScriptArgs,
+  deps: RebuildQueryDeps,
+  modules: PromptAssemblyModules
+): Promise<RebuildExecutionSummary> {
+  try {
+    return await executeRebuildScript(args, deps, modules);
+  } finally {
+    await deps.dispose();
+  }
+}
+
 export function formatRebuildConsoleSummary(summary: RebuildExecutionSummary): string[] {
   const lines = [
     `Rebuilt ${summary.rebuiltCount} turns → ${summary.outPath} (LOCAL-ONLY, gitignored, mode 600).`,
@@ -629,7 +642,7 @@ async function main(): Promise<void> {
         ? await loadPromptAssemblyModulesFromRoot(args.aiWorkerRoot)
         : defaultPromptAssemblyModules();
     const deps = await createPrismaRebuildQueryDeps(prisma, args.skipEmbeddings);
-    const summary = await executeRebuildScript(args, deps, modules);
+    const summary = await executeRebuildAndDispose(args, deps, modules);
     for (const line of formatRebuildConsoleSummary(summary)) {
       console.log(line);
     }
