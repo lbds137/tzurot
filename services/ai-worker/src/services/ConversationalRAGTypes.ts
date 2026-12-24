@@ -196,8 +196,7 @@ export interface ConversationContext {
   /**
    * The privacy mode `userId` had when the triggering message arrived, as
    * carried by the job. It decides memory retrieval and the memory write.
-   * Absent means the producer is older than this field, and the stored session
-   * is read instead.
+   * Absent leaves no past and no trace.
    */
   turnMode?: TurnMode;
   /**
@@ -215,8 +214,7 @@ export interface ConversationContext {
    * `incognito ?? isWeighIn`, which is what let the anonymity decision drift
    * across sites. Optional so unrelated tests need not declare it —
    * absent reads as a personal summon (the safe default: memory works). Distinct
-   * from the `/memory incognito` session, which arrives as `turnMode` (the
-   * Redis session is read only when the job carries no turn mode).
+   * from the `/memory incognito` session, which arrives as `turnMode`.
    */
   summonAnonymity?: SummonAnonymity;
   activePersonaId?: string;

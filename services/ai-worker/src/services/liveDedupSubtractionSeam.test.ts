@@ -4,7 +4,7 @@
  * These two steps run back-to-back in `ConversationalRAGService.generateResponse`
  * and they do not call each other — they communicate by writing and reading a
  * field on a shared mutable object (`context.rawConversationHistory`). Per
- * `02-code-standards.md` § "A shared mutable context is a seam too", that is a
+ * `tzurot-testing` SKILL.md ("A shared mutable context is a seam too"), that is a
  * seam with no mock in it: enrichment's unit tests build the history themselves,
  * and the formatter's unit tests build the carried-enrichment set themselves, so
  * neither can observe what the other actually produced.

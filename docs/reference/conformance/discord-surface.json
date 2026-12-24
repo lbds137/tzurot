@@ -7,7 +7,7 @@
   },
   "totals": {
     "entries": 3077,
-    "sites": 7072
+    "sites": 7073
   },
   "entries": [
     {
@@ -7682,7 +7682,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/character/PersonalityChatManager.ts",
       "symbol": "id",
-      "count": 12
+      "count": 13
     },
     {
       "category": "client-methods",

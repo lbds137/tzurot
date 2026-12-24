@@ -112,20 +112,28 @@ describe('shared reply through the real hold, release and submit chain', () => {
     }));
     persistence = { saveUserMessage: vi.fn().mockResolvedValue(undefined) };
     const contextBuilder = {
-      buildContext: vi.fn(async (message: Message) => ({
-        context: {
-          attachments: [],
+      // Like the real builder: the arrival mode passed in options wins over the stored row.
+      buildContext: vi.fn(
+        async (
+          message: Message,
+          _personality: unknown,
+          _content: unknown,
+          options?: { turnMode?: TurnMode }
+        ) => ({
+          context: {
+            attachments: [],
+            referencedMessages: [],
+            conversationHistory: [],
+            turnMode: options?.turnMode ?? modes.get(message.author.id),
+          },
+          personaId: `persona-${message.author.id}`,
+          messageContent: 'hello',
+          triggerMessage: message,
+          triggerEmbedsXml: undefined,
           referencedMessages: [],
           conversationHistory: [],
-          turnMode: modes.get(message.author.id),
-        },
-        personaId: `persona-${message.author.id}`,
-        messageContent: 'hello',
-        triggerMessage: message,
-        triggerEmbedsXml: undefined,
-        referencedMessages: [],
-        conversationHistory: [],
-      })),
+        })
+      ),
     };
     manager = new PersonalityChatManager({
       contextBuilder: contextBuilder as any,
@@ -147,49 +155,44 @@ describe('shared reply through the real hold, release and submit chain', () => {
     vi.useRealTimers();
   });
 
+  function triggerInput(message: Message) {
+    return {
+      message,
+      channel: message.channel,
+      slots: [slot],
+      content: message.id,
+      truncated: false,
+      maxTags: 5,
+    } as any;
+  }
+
+  /**
+   * m1 is submitted at once and becomes the awaited job. m2 and m3 are then held
+   * behind it, so m2 becomes skipped when m3 (the survivor) arrives. `beforeRelease`
+   * runs after the holds and before the release.
+   */
+  async function holdThreeAndRelease(beforeRelease?: () => void): Promise<void> {
+    const first = buildMessage('m1', 'user-0', 1_700_000_000_001);
+    await registry.submitOrHoldSlot(triggerInput(first), slot, nsfwGate);
+    const second = buildMessage('m2', 'author-a', 1_700_000_000_002);
+    const third = buildMessage('m3', 'author-b', 1_700_000_000_003);
+    for (const message of [second, third]) {
+      await registry.submitOrHoldSlot(triggerInput(message), slot, nsfwGate);
+    }
+    beforeRelease?.();
+    registry.release(SHARED_CHANNEL, PERSONALITY_ID, 'job-1');
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(0);
+    await Promise.resolve();
+  }
+
   it('runs the reply under the strictest mode, and each person keeps their own row mode', async () => {
     modes.set('user-0', PERMISSIVE);
     modes.set('author-a', NO_TRACE);
     modes.set('author-b', NO_PAST);
     const submitSpy = vi.spyOn(manager, 'submitChatJob');
 
-    // The first trigger is submitted at once and becomes the awaited job.
-    const first = buildMessage('m1', 'user-0', 1_700_000_000_001);
-    await registry.submitOrHoldSlot(
-      {
-        message: first,
-        channel: first.channel,
-        slots: [slot],
-        content: 'one',
-        truncated: false,
-        maxTags: 5,
-      } as any,
-      slot,
-      nsfwGate
-    );
-
-    // Two held triggers: m2 (no-trace person) becomes skipped when m3 (no-past person) arrives.
-    const second = buildMessage('m2', 'author-a', 1_700_000_000_002);
-    const third = buildMessage('m3', 'author-b', 1_700_000_000_003);
-    for (const message of [second, third]) {
-      await registry.submitOrHoldSlot(
-        {
-          message,
-          channel: message.channel,
-          slots: [slot],
-          content: message.id,
-          truncated: false,
-          maxTags: 5,
-        } as any,
-        slot,
-        nsfwGate
-      );
-    }
-
-    registry.release(SHARED_CHANNEL, PERSONALITY_ID, 'job-1');
-    await vi.advanceTimersByTimeAsync(0);
-    await vi.advanceTimersByTimeAsync(0);
-    await Promise.resolve();
+    await holdThreeAndRelease();
 
     // The survivor's submit is the second chat submission.
     const survivorCall = vi.mocked(generate).mock.calls[1];
@@ -216,5 +219,37 @@ describe('shared reply through the real hold, release and submit chain', () => {
     expect(savedMode('m3')[0][0]).toMatchObject({ turnMode: NO_PAST });
     expect(savedMode('m2')).toHaveLength(1);
     expect(savedMode('m2')[0][0]).toMatchObject({ turnMode: NO_TRACE });
+  });
+
+  it('control: when everyone is all on, the reply and the skipped entry are all on', async () => {
+    modes.set('user-0', PERMISSIVE);
+    modes.set('author-a', PERMISSIVE);
+    modes.set('author-b', PERMISSIVE);
+
+    await holdThreeAndRelease();
+
+    const survivorCall = vi.mocked(generate).mock.calls[1];
+    expect(survivorCall[1]).toMatchObject({
+      triggerMessageId: 'm3',
+      turnMode: PERMISSIVE,
+    });
+    expect(survivorCall[1]).toMatchObject({
+      skippedMessages: [{ messageId: 'm2', authorId: 'author-a', turnMode: PERMISSIVE }],
+    });
+  });
+
+  it('submits the survivor with the mode it arrived with, not one set during the hold', async () => {
+    modes.set('user-0', PERMISSIVE);
+    modes.set('author-a', PERMISSIVE);
+    modes.set('author-b', NO_PAST);
+
+    // The survivor (author-b) is held under NO_PAST; its stored mode changes before the release.
+    await holdThreeAndRelease(() => modes.set('author-b', PERMISSIVE));
+
+    const survivorCall = vi.mocked(generate).mock.calls[1];
+    expect(survivorCall[1]).toMatchObject({
+      triggerMessageId: 'm3',
+      turnMode: { usesPast: false, leavesTrace: true, knowsYou: true },
+    });
   });
 });

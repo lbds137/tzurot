@@ -10,9 +10,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { ModeStoreUnavailableError, RedisService } from './RedisService.js';
+import { RedisService } from './RedisService.js';
 import type { Redis } from 'ioredis';
-import { ApiErrorCategory, USER_ERROR_MESSAGES } from '@tzurot/common-types/constants/error';
 import { MULTI_TAG } from '@tzurot/common-types/constants/message';
 import { REDIS_KEY_PREFIXES } from '@tzurot/common-types/constants/queue';
 
@@ -245,127 +244,6 @@ describe('RedisService', () => {
       expect(result).toEqual(storedResult);
       expect(result?.status).toBe('success');
       expect(result?.tokens).toBe(150);
-    });
-  });
-
-  describe('isIncognitoActive', () => {
-    const validSession = JSON.stringify({
-      userId: 'user-123',
-      personalityId: 'personality-456',
-      enabledAt: '2026-01-15T12:00:00.000Z',
-      expiresAt: '2026-01-15T13:00:00.000Z',
-      duration: '1h',
-    });
-
-    const validGlobalSession = JSON.stringify({
-      userId: 'user-123',
-      personalityId: 'all',
-      enabledAt: '2026-01-15T12:00:00.000Z',
-      expiresAt: null,
-      duration: 'forever',
-    });
-
-    it('should return true when specific personality session exists', async () => {
-      mockRedis.get.mockImplementation(async (key: string) => {
-        if (key.endsWith(':personality-456')) return validSession;
-        return null;
-      });
-
-      const result = await redisService.isIncognitoActive('user-123', 'personality-456');
-
-      expect(result).toBe(true);
-    });
-
-    it('should return true when global "all" session exists', async () => {
-      mockRedis.get.mockImplementation(async (key: string) => {
-        if (key.endsWith(':all')) return validGlobalSession;
-        return null;
-      });
-
-      const result = await redisService.isIncognitoActive('user-123', 'any-personality');
-
-      expect(result).toBe(true);
-    });
-
-    it('should return false when no sessions exist', async () => {
-      mockRedis.get.mockResolvedValue(null);
-
-      const result = await redisService.isIncognitoActive('user-123', 'personality-456');
-
-      expect(result).toBe(false);
-    });
-
-    it('should clean up invalid session data and return false', async () => {
-      mockRedis.get.mockResolvedValue('invalid json');
-      mockRedis.del.mockResolvedValue(1);
-
-      const result = await redisService.isIncognitoActive('user-123', 'personality-456');
-
-      expect(result).toBe(false);
-      expect(mockRedis.del).toHaveBeenCalled();
-    });
-
-    it('should clean up session with wrong schema and return false', async () => {
-      mockRedis.get.mockResolvedValue(JSON.stringify({ foo: 'bar' }));
-      mockRedis.del.mockResolvedValue(1);
-
-      const result = await redisService.isIncognitoActive('user-123', 'personality-456');
-
-      expect(result).toBe(false);
-      expect(mockRedis.del).toHaveBeenCalled();
-    });
-
-    it('should check both specific and global keys in parallel', async () => {
-      mockRedis.get.mockResolvedValue(null);
-
-      await redisService.isIncognitoActive('user-123', 'personality-456');
-
-      expect(mockRedis.get).toHaveBeenCalledTimes(2);
-      expect(mockRedis.get).toHaveBeenCalledWith(
-        `${REDIS_KEY_PREFIXES.INCOGNITO}user-123:personality-456`
-      );
-      expect(mockRedis.get).toHaveBeenCalledWith(`${REDIS_KEY_PREFIXES.INCOGNITO}user-123:all`);
-    });
-
-    it('should retry once on transient Redis error and return the recovered mode state', async () => {
-      mockRedis.get
-        .mockRejectedValueOnce(new Error('Transient connection drop'))
-        .mockRejectedValueOnce(new Error('Transient connection drop'))
-        .mockResolvedValueOnce(validSession)
-        .mockResolvedValueOnce(null);
-
-      const result = await redisService.isIncognitoActive('user-123', 'personality-456');
-
-      expect(result).toBe(true);
-      expect(mockRedis.get).toHaveBeenCalledTimes(4);
-    });
-
-    it('should fail closed with ModeStoreUnavailableError after retry fails on incognito check', async () => {
-      mockRedis.get.mockRejectedValue(new Error('Connection lost'));
-
-      const err = await redisService
-        .isIncognitoActive('user-123', 'personality-456')
-        .catch((e: unknown) => e);
-
-      expect(err).toBeInstanceOf(ModeStoreUnavailableError);
-      const modeErr = err as ModeStoreUnavailableError;
-      expect(modeErr.info.category).toBe(ApiErrorCategory.UNKNOWN);
-      expect(modeErr.info.userMessage).toBe(USER_ERROR_MESSAGES[ApiErrorCategory.UNKNOWN]);
-      expect(modeErr.info.shouldRetry).toBe(false);
-    });
-
-    it('should fail closed with ModeStoreUnavailableError after retry fails on fresh check', async () => {
-      mockRedis.get.mockRejectedValue(new Error('Connection lost'));
-
-      const err = await redisService
-        .isFreshActive('user-123', 'personality-456')
-        .catch((e: unknown) => e);
-
-      expect(err).toBeInstanceOf(ModeStoreUnavailableError);
-      const modeErr = err as ModeStoreUnavailableError;
-      expect(modeErr.info.category).toBe(ApiErrorCategory.UNKNOWN);
-      expect(modeErr.info.userMessage).toBe(USER_ERROR_MESSAGES[ApiErrorCategory.UNKNOWN]);
-      expect(modeErr.info.shouldRetry).toBe(false);
     });
   });
 

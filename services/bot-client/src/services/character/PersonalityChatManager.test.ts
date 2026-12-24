@@ -8,6 +8,21 @@ import type { Message } from 'discord.js';
 import { ChannelType } from 'discord.js';
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 
+const { mockLogger } = vi.hoisted(() => ({
+  mockLogger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}));
+
+// The module logger is the hoisted mock, so the shared-reply mode warning can be asserted.
+vi.mock('@tzurot/common-types/utils/logger', async () => {
+  const actual = await vi.importActual<typeof import('@tzurot/common-types/utils/logger')>(
+    '@tzurot/common-types/utils/logger'
+  );
+  return {
+    ...actual,
+    createLogger: () => mockLogger,
+  };
+});
+
 // Mock NSFW verification — defaults to allow-through
 vi.mock('../../utils/nsfwVerification.js', () => ({
   handleNsfwVerification: vi.fn().mockResolvedValue({ allowed: true, wasNewVerification: false }),
@@ -714,6 +729,103 @@ describe('PersonalityChatManager', () => {
       });
 
       expect(mockContextBuilder.buildContext.mock.calls[0][3]).not.toHaveProperty('turnMode');
+    });
+  });
+
+  describe('shared reply with a turn that has no privacy mode', () => {
+    const allOn = { usesPast: true, leavesTrace: true, knowsYou: true };
+    const skippedWith = (messageId: string, turnMode?: typeof allOn) => ({
+      messageId,
+      authorId: `author-${messageId}`,
+      ...(turnMode !== undefined && { turnMode }),
+    });
+
+    beforeEach(() => {
+      mockLogger.warn.mockClear();
+    });
+
+    it('stays silent when the survivor and every skipped entry carry a mode', async () => {
+      mockContextBuilder.buildContext.mockResolvedValueOnce({
+        context: { attachments: [], turnMode: allOn },
+        personaId: 'persona-123',
+        messageContent: 'Hello AI',
+      });
+
+      await manager.submitChatJob({
+        message: createMockMessage(),
+        personality: createMockPersonality(),
+        content: 'Survivor',
+        skipUserMessageSave: true,
+        skippedMessages: [skippedWith('msg-skip-1', allOn)],
+      });
+
+      expect(mockLogger.warn).not.toHaveBeenCalled();
+    });
+
+    it('warns naming the skipped entry that has no mode', async () => {
+      mockContextBuilder.buildContext.mockResolvedValueOnce({
+        context: { attachments: [], turnMode: allOn },
+        personaId: 'persona-123',
+        messageContent: 'Hello AI',
+      });
+
+      await manager.submitChatJob({
+        message: createMockMessage(),
+        personality: createMockPersonality(),
+        content: 'Survivor',
+        skipUserMessageSave: true,
+        skippedMessages: [skippedWith('msg-skip-1', allOn), skippedWith('msg-skip-2')],
+      });
+
+      expect(mockLogger.warn).toHaveBeenCalledTimes(1);
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          messageId: 'message-123',
+          skippedMessageIds: ['msg-skip-2'],
+          survivorModeUnknown: false,
+        }),
+        'Shared reply merges a turn with no privacy mode'
+      );
+    });
+
+    it('warns that the survivor has no mode when the built context carries none', async () => {
+      mockContextBuilder.buildContext.mockResolvedValueOnce({
+        context: { attachments: [] },
+        personaId: 'persona-123',
+        messageContent: 'Hello AI',
+      });
+
+      await manager.submitChatJob({
+        message: createMockMessage(),
+        personality: createMockPersonality(),
+        content: 'Survivor',
+        skipUserMessageSave: true,
+        skippedMessages: [skippedWith('msg-skip-1', allOn)],
+      });
+
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({ skippedMessageIds: [], survivorModeUnknown: true }),
+        'Shared reply merges a turn with no privacy mode'
+      );
+    });
+  });
+
+  describe('submitChatJob - routing context failure', () => {
+    it('rejects with the build error and submits nothing when the routing context cannot be resolved', async () => {
+      mockContextBuilder.buildContext.mockRejectedValueOnce(
+        new Error('Failed to resolve routing context (status 503): x')
+      );
+
+      await expect(
+        manager.submitChatJob({
+          message: createMockMessage(),
+          personality: createMockPersonality(),
+          content: 'Hello AI',
+        })
+      ).rejects.toThrow('Failed to resolve routing context (status 503): x');
+
+      expect(vi.mocked(generate)).not.toHaveBeenCalled();
+      expect(mockPersistence.saveUserMessage).not.toHaveBeenCalled();
     });
   });
 

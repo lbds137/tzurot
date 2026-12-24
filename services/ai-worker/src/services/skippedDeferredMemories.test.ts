@@ -7,14 +7,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { buildSkippedDeferredMemories } from './skippedDeferredMemories.js';
 import type { ConversationContext } from './ConversationalRAGTypes.js';
 
-const { mockIsIncognitoActive } = vi.hoisted(() => ({
-  mockIsIncognitoActive: vi.fn(),
-}));
-
-vi.mock('../redis.js', () => ({
-  redisService: { isIncognitoActive: mockIsIncognitoActive },
-}));
-
 const mockResolvePersona = vi.fn();
 const mockBuildDeferred = vi.fn();
 const deps = {
@@ -32,9 +24,12 @@ function historyRow(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/** A skipped entry's mode that leaves a trace, so the entry builds memory. */
+const TRACE_MODE = { usesPast: true, leavesTrace: true, knowsYou: true };
+
 function makeContext(
   history: unknown[],
-  skipped: { messageId: string; authorId: string }[] | undefined
+  skipped: { messageId: string; authorId: string; turnMode?: typeof TRACE_MODE }[] | undefined
 ): ConversationContext {
   return {
     userId: 'primary',
@@ -47,7 +42,6 @@ function makeContext(
 describe('buildSkippedDeferredMemories', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockIsIncognitoActive.mockResolvedValue(false);
     mockResolvePersona.mockResolvedValue({ personaId: 'persona-a' });
     mockBuildDeferred.mockResolvedValue({ payload: 'deferred' });
   });
@@ -63,7 +57,10 @@ describe('buildSkippedDeferredMemories', () => {
   });
 
   it('builds deferred data for a skipped trigger found in history and forwards the arguments', async () => {
-    const context = makeContext([historyRow()], [{ messageId: 'm-1', authorId: 'author-1' }]);
+    const context = makeContext(
+      [historyRow()],
+      [{ messageId: 'm-1', authorId: 'author-1', turnMode: TRACE_MODE }]
+    );
 
     const result = await buildSkippedDeferredMemories(deps, 'p1', context, 'the reply', 'thoughts');
 
@@ -86,8 +83,8 @@ describe('buildSkippedDeferredMemories', () => {
     const context = makeContext(
       [historyRow({ discordMessageId: ['m-2'], content: '   ' })],
       [
-        { messageId: 'm-1', authorId: 'author-1' },
-        { messageId: 'm-2', authorId: 'author-2' },
+        { messageId: 'm-1', authorId: 'author-1', turnMode: TRACE_MODE },
+        { messageId: 'm-2', authorId: 'author-2', turnMode: TRACE_MODE },
       ]
     );
 
@@ -120,24 +117,31 @@ describe('buildSkippedDeferredMemories', () => {
     expect(mockBuildDeferred).not.toHaveBeenCalled();
   });
 
-  it('skips an author with incognito active without building data', async () => {
-    mockIsIncognitoActive.mockResolvedValue(true);
-    const context = makeContext([historyRow()], [{ messageId: 'm-1', authorId: 'author-1' }]);
+  const mode = (leavesTrace: boolean) => ({ usesPast: true, leavesTrace, knowsYou: true });
+
+  it('skips an entry whose own mode leaves no trace, without building data', async () => {
+    const context = {
+      ...makeContext([historyRow()], undefined),
+      turnMode: mode(true),
+      skippedMessages: [
+        {
+          messageId: 'm-1',
+          authorId: 'author-1',
+          turnMode: { usesPast: false, leavesTrace: false, knowsYou: true },
+        },
+      ],
+    };
 
     expect(await buildSkippedDeferredMemories(deps, 'p1', context, 'r', undefined)).toBeUndefined();
-    expect(mockIsIncognitoActive).toHaveBeenCalledWith('author-1', 'p1');
     expect(mockBuildDeferred).not.toHaveBeenCalled();
   });
 
-  const mode = (leavesTrace: boolean) => ({ usesPast: true, leavesTrace, knowsYou: true });
-
   it.each([
-    { entry: false, survivor: true, stored: false, built: 0 },
-    { entry: true, survivor: false, stored: true, built: 1 },
+    { entry: false, survivor: true, built: 0 },
+    { entry: true, survivor: false, built: 1 },
   ])(
-    'follows the entry mode (leavesTrace=$entry) over the survivor and the store',
-    async ({ entry, survivor, stored, built }) => {
-      mockIsIncognitoActive.mockResolvedValue(stored);
+    'follows the entry mode (leavesTrace=$entry) over the survivor mode',
+    async ({ entry, survivor, built }) => {
       const context = {
         ...makeContext([historyRow()], undefined),
         turnMode: mode(survivor),
@@ -148,7 +152,6 @@ describe('buildSkippedDeferredMemories', () => {
 
       expect(result ?? []).toHaveLength(built);
       expect(mockBuildDeferred).toHaveBeenCalledTimes(built);
-      expect(mockIsIncognitoActive).not.toHaveBeenCalled();
     }
   );
 
@@ -164,15 +167,14 @@ describe('buildSkippedDeferredMemories', () => {
     expect(mockBuildDeferred.mock.calls[0][0].context.turnMode).toEqual(mode(true));
   });
 
-  it('lets the store decide for an entry without a mode, whatever the survivor mode says', async () => {
-    mockIsIncognitoActive.mockResolvedValue(true);
+  it('an absent entry mode: no memory is built, whatever the survivor mode says', async () => {
     const context = {
       ...makeContext([historyRow()], [{ messageId: 'm-1', authorId: 'author-1' }]),
       turnMode: mode(true),
     };
 
     expect(await buildSkippedDeferredMemories(deps, 'p1', context, 'r', undefined)).toBeUndefined();
-    expect(mockIsIncognitoActive).toHaveBeenCalledWith('author-1', 'p1');
+    expect(mockBuildDeferred).not.toHaveBeenCalled();
   });
 
   it('catches a per-trigger failure and keeps the remaining triggers', async () => {
@@ -180,8 +182,8 @@ describe('buildSkippedDeferredMemories', () => {
     const context = makeContext(
       [historyRow(), historyRow({ discordMessageId: ['m-2'], content: 'second' })],
       [
-        { messageId: 'm-1', authorId: 'author-1' },
-        { messageId: 'm-2', authorId: 'author-2' },
+        { messageId: 'm-1', authorId: 'author-1', turnMode: TRACE_MODE },
+        { messageId: 'm-2', authorId: 'author-2', turnMode: TRACE_MODE },
       ]
     );
 
@@ -194,7 +196,10 @@ describe('buildSkippedDeferredMemories', () => {
 
   it('omits a trigger when buildDeferredMemoryData returns null', async () => {
     mockBuildDeferred.mockResolvedValue(null);
-    const context = makeContext([historyRow()], [{ messageId: 'm-1', authorId: 'author-1' }]);
+    const context = makeContext(
+      [historyRow()],
+      [{ messageId: 'm-1', authorId: 'author-1', turnMode: TRACE_MODE }]
+    );
 
     expect(await buildSkippedDeferredMemories(deps, 'p1', context, 'r', undefined)).toBeUndefined();
   });

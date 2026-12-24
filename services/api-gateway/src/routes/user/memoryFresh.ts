@@ -12,9 +12,9 @@
  *
  * All three are the shared memory-mode handlers (see memoryModeHandlers.ts).
  * The gateway reads the session when a message arrives and the job carries the
- * result as its turn mode; the ai-worker reads the `fresh:` Redis keys only for
- * a job with no turn mode. The generated mounts.ts registers the handler
- * exports directly — there is no local router factory.
+ * result as its turn mode; the ai-worker never reads the `fresh:` Redis keys.
+ * The generated mounts.ts registers the handler exports directly — there is no
+ * local router factory.
  */
 
 import { userRoutes } from '@tzurot/clients';

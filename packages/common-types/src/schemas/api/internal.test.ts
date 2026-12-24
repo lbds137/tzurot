@@ -873,6 +873,7 @@ describe('RoutingContextResponseSchema', () => {
     personaName: 'Nyx',
     timezone: 'UTC',
     contextEpoch: '2026-06-20T00:00:00.000Z',
+    turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
   };
 
   it('accepts a fully-populated bundle', () => {
@@ -919,8 +920,9 @@ describe('RoutingContextResponseSchema', () => {
     ).toBe(false);
   });
 
-  it('accepts an absent turnMode', () => {
-    expect(RoutingContextResponseSchema.parse(valid)).not.toHaveProperty('turnMode');
+  it('rejects an absent turnMode (the gateway always sends the mode read on arrival)', () => {
+    const { turnMode: _omitted, ...withoutMode } = valid;
+    expect(RoutingContextResponseSchema.safeParse(withoutMode).success).toBe(false);
   });
 });
 

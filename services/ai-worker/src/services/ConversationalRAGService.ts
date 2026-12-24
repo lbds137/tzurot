@@ -31,7 +31,6 @@ import { type PersonaResolver } from '@tzurot/identity';
 import { UserReferenceResolver } from './UserReferenceResolver.js';
 import { ContentBudgetManager } from './ContentBudgetManager.js';
 import { buildAttachmentDescriptions } from './RAGUtils.js';
-import { redisService } from '../redis.js';
 import { resolveEffectiveContextWindow } from './contextWindowResolver.js';
 import { ResponsePostProcessor } from './ResponsePostProcessor.js';
 import { ConversationInputProcessor } from './ConversationInputProcessor.js';
@@ -79,13 +78,7 @@ export class ConversationalRAGService {
     extractionTrigger?: ExtractionTrigger
   ) {
     this.llmInvoker = new LLMInvoker();
-    // redisService doubles as the fresh-mode fallback for a job with no turn mode (FreshModeChecker seam)
-    this.memoryRetriever = new MemoryRetriever(
-      prisma,
-      memoryManager,
-      personaResolver,
-      redisService
-    );
+    this.memoryRetriever = new MemoryRetriever(prisma, memoryManager, personaResolver);
     // Fact retrieval (Phase 2 slice 4a); undefined without a memory manager,
     // gated at call time by the runtime factsInPromptEnabled setting.
     this.factRetriever = createFactRetriever(prisma, memoryManager);
@@ -332,10 +325,8 @@ export class ConversationalRAGService {
       // footer flag); a personal summon records memories. The summon's anonymity
       // was resolved once in buildConversationContext. The user's own /memory
       // incognito session forces incognito too, as recorded in the job's turn
-      // mode (the Redis session is read only when the job carries none).
-      const incognito = await resolveIncognito(context, () =>
-        redisService.isIncognitoActive(context.userId, personality.id)
-      );
+      // mode.
+      const incognito = resolveIncognito(context);
 
       // Build deferred memory data for potential later storage
       let deferredMemoryData: DeferredMemoryData | undefined;

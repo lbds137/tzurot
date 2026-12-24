@@ -8,7 +8,6 @@
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { mayLeaveTrace } from '@tzurot/common-types/utils/storedTurnMode';
 import { buildHistoryEntryIndex } from '../jobs/utils/conversationUtils.js';
-import { redisService } from '../redis.js';
 import type { MemoryRetriever } from './MemoryRetriever.js';
 import type { MemoryPersistenceService } from './MemoryPersistenceService.js';
 import type { ConversationContext, SkippedDeferredMemoryData } from './ConversationalRAGTypes.js';
@@ -20,23 +19,13 @@ export interface SkippedDeferredMemoryDeps {
   memoryPersistence: Pick<MemoryPersistenceService, 'buildDeferredMemoryData'>;
 }
 
-/** The entry's own turn mode decides; the store is read only without one. */
-async function isSkippedIncognito(
-  skipped: NonNullable<ConversationContext['skippedMessages']>[number],
-  personalityId: string
-): Promise<boolean> {
-  return skipped.turnMode !== undefined
-    ? !mayLeaveTrace(skipped.turnMode)
-    : redisService.isIncognitoActive(skipped.authorId, personalityId);
-}
-
 /**
  * Build deferred memory data for each skipped activation trigger coalesced into
  * this follow-up turn. Resolves each skipped trigger's text from
  * `context.rawConversationHistory` via `buildHistoryEntryIndex`. The caller
  * builds none of these when the primary turn is incognito (`incognito.active`);
- * otherwise each skipped author is checked on their own: the entry's own turn
- * mode decides, and the store is read only when the entry carries none.
+ * otherwise each skipped author is checked on their own against the entry's
+ * own turn mode. An entry with no mode leaves no trace.
  */
 export async function buildSkippedDeferredMemories(
   deps: SkippedDeferredMemoryDeps,
@@ -82,7 +71,7 @@ export async function buildSkippedDeferredMemories(
         continue;
       }
 
-      if (await isSkippedIncognito(skipped, personalityId)) {
+      if (!mayLeaveTrace(skipped.turnMode)) {
         logger.info(
           { userId: skipped.authorId, personalityId, messageId: skipped.messageId },
           'Incognito mode active for skipped author - skipping LTM storage'

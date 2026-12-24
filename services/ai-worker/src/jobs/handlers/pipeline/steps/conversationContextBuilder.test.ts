@@ -2,12 +2,27 @@
  * Tests for Conversation Context Builder
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { buildConversationContext } from './conversationContextBuilder.js';
 import { AttachmentType } from '@tzurot/common-types/constants/media';
 import { MessageRole } from '@tzurot/common-types/constants/message';
 import { type LLMGenerationJobData } from '@tzurot/common-types/types/jobs';
 import type { PreparedContext, PreprocessingResults } from '../types.js';
+
+const { mockLogger } = vi.hoisted(() => ({
+  mockLogger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}));
+
+// The module logger is the hoisted mock, so the no-mode error can be asserted.
+vi.mock('@tzurot/common-types/utils/logger', async () => {
+  const actual = await vi.importActual<typeof import('@tzurot/common-types/utils/logger')>(
+    '@tzurot/common-types/utils/logger'
+  );
+  return {
+    ...actual,
+    createLogger: () => mockLogger,
+  };
+});
 
 /** Correlation id the job payload carries alongside (not inside) its context. */
 const TEST_REQUEST_ID = 'req-test-0001';
@@ -211,6 +226,64 @@ describe('buildConversationContext', () => {
   // This is the single resolution boundary for the memory consumers: the wire
   // flags (incognito/isWeighIn) become a SummonAnonymity union exactly once here,
   // so MemoryRetriever/ConversationalRAGService can't re-derive it differently.
+  describe('a job with no turn mode', () => {
+    beforeEach(() => {
+      mockLogger.error.mockClear();
+    });
+
+    it('logs one error and runs with no mode when the turn is not anonymous', () => {
+      // A persona makes the summon personal; without one it resolves to incognito.
+      const jobContext = {
+        ...createMinimalJobContext(),
+        activePersonaId: 'persona-1',
+        activePersonaName: 'Vee',
+      };
+      const result = buildConversationContext(
+        jobContext,
+        createMinimalPreparedContext(),
+        undefined,
+        TEST_REQUEST_ID
+      );
+
+      expect(result.turnMode).toBeUndefined();
+      expect(mockLogger.error).toHaveBeenCalledTimes(1);
+      expect(mockLogger.error).toHaveBeenCalledWith(
+        { requestId: TEST_REQUEST_ID, channelId: 'channel-456' },
+        'Job carries no turn mode; running it with no past and no trace'
+      );
+    });
+
+    it('stays silent for an anonymous turn, whose mode is all off by its anonymity', () => {
+      const jobContext = { ...createMinimalJobContext(), incognito: true };
+
+      buildConversationContext(
+        jobContext,
+        createMinimalPreparedContext(),
+        undefined,
+        TEST_REQUEST_ID
+      );
+
+      expect(mockLogger.error).not.toHaveBeenCalled();
+    });
+
+    it('stays silent when the job carries a mode', () => {
+      const jobContext = {
+        ...createMinimalJobContext(),
+        activePersonaId: 'persona-1',
+        turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
+      };
+
+      buildConversationContext(
+        jobContext,
+        createMinimalPreparedContext(),
+        undefined,
+        TEST_REQUEST_ID
+      );
+
+      expect(mockLogger.error).not.toHaveBeenCalled();
+    });
+  });
+
   describe('summonAnonymity resolution', () => {
     it('resolves a personal summon when no anonymity flags are set', () => {
       const jobContext = createMinimalJobContext();

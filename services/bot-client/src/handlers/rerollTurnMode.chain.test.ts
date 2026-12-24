@@ -249,7 +249,7 @@ describe('a reroll keeps its privacy mode from submit to commit', () => {
         trigger: null,
       },
       ownerNow: allOn,
-      sent: allOn,
+      sent: allOff,
       committed: allOff,
     },
     {

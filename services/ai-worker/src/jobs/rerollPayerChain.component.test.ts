@@ -108,8 +108,6 @@ vi.mock('../redis.js', () => {
       getJobResult: async (key: string) => recorded.jobResults.get(key) ?? null,
       markMessageProcessing: async () => true,
       releaseMessageLock: async () => undefined,
-      isIncognitoActive: async () => false,
-      isFreshActive: async () => false,
     },
     voiceTranscriptCache: { get: async () => null, store: async () => undefined },
     visionDescriptionCache: {
@@ -503,6 +501,7 @@ describe('operator reroll of another user: who pays', () => {
       message: 'Hello there',
       context: {
         kind: 'envelope',
+        turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
         userId: AUTHOR,
         channelId: CHANNEL_ID,
         attachments: [AUDIO, IMAGE],

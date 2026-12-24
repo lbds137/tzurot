@@ -67,7 +67,7 @@ export interface ResolvedPersona extends CorePersonaConfig {
  * and is now read from ResolvedConfigOverrides instead of the persona.
  * Fresh mode (LTM retrieval suspension) is a Redis session, not persona/config
  * state. The gateway reads it when the message arrives and the job carries the
- * result; the ai-worker reads the session only for a job with no turn mode.
+ * result. The ai-worker takes the mode from the job and never reads the session.
  */
 export interface PersonaMemoryInfo {
   personaId: string;

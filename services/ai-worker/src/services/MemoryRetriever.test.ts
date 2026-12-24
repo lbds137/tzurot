@@ -193,6 +193,7 @@ describe('MemoryRetriever', () => {
       );
 
       const context: ConversationContext = {
+        turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
         userId: 'user-123',
         participants: [{ personaId: 'persona-1', personaName: 'User One', isActive: true }],
       };
@@ -208,6 +209,7 @@ describe('MemoryRetriever', () => {
 
     it('should return empty map if no participants provided', async () => {
       const context: ConversationContext = {
+        turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
         userId: 'user-123',
         participants: [],
       };
@@ -219,6 +221,7 @@ describe('MemoryRetriever', () => {
 
     it('should return empty map if participants is undefined', async () => {
       const context: ConversationContext = {
+        turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
         userId: 'user-123',
       };
 
@@ -236,6 +239,7 @@ describe('MemoryRetriever', () => {
         .mockResolvedValueOnce(personaFixture('Persona 2 content', 'owner-2'));
 
       const context: ConversationContext = {
+        turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
         userId: 'user-123',
         participants: [
           { personaId: 'persona-1', personaName: 'User One', isActive: true },
@@ -270,6 +274,7 @@ describe('MemoryRetriever', () => {
         .mockResolvedValueOnce(personaFixture('Other user content', 'owner-2'));
 
       const context: ConversationContext = {
+        turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
         userId: 'user-123',
         participants: [
           { personaId: 'discord:123456789', personaName: 'Grace', isActive: true },
@@ -307,6 +312,7 @@ describe('MemoryRetriever', () => {
       );
 
       const context: ConversationContext = {
+        turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
         userId: 'user-123',
         participants: [
           { personaId: 'discord:111111111', personaName: 'Registered User', isActive: true },
@@ -329,6 +335,7 @@ describe('MemoryRetriever', () => {
         .mockResolvedValueOnce(null);
 
       const context: ConversationContext = {
+        turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
         userId: 'user-123',
         participants: [
           { personaId: 'persona-1', personaName: 'Has Content', isActive: true },
@@ -355,6 +362,7 @@ describe('MemoryRetriever', () => {
       );
 
       const context: ConversationContext = {
+        turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
         userId: 'user-123',
         participants: [{ personaId: 'persona-1', personaName: 'User One', isActive: true }],
         activePersonaGuildInfo: {
@@ -391,6 +399,7 @@ describe('MemoryRetriever', () => {
         .mockResolvedValueOnce(personaFixture('Inactive user content', 'owner-2'));
 
       const context: ConversationContext = {
+        turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
         userId: 'user-123',
         participants: [
           { personaId: 'discord:user1', personaName: 'Active User', isActive: true },
@@ -432,6 +441,7 @@ describe('MemoryRetriever', () => {
         .mockResolvedValueOnce(personaFixture('Inactive user content', 'owner-2'));
 
       const context: ConversationContext = {
+        turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
         userId: 'user-123',
         participants: [
           { personaId: 'discord:user1', personaName: 'Active User', isActive: true },
@@ -464,6 +474,7 @@ describe('MemoryRetriever', () => {
       );
 
       const context: ConversationContext = {
+        turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
         userId: 'user-123',
         participants: [
           { personaId: 'pre-resolution-id', personaName: 'Inactive User', isActive: false },
@@ -488,6 +499,7 @@ describe('MemoryRetriever', () => {
         .mockResolvedValueOnce(personaFixture('Inactive user content', 'owner-2'));
 
       const context: ConversationContext = {
+        turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
         userId: 'user-123',
         participants: [
           { personaId: 'discord:user1', personaName: 'Active User', isActive: true },
@@ -517,6 +529,7 @@ describe('MemoryRetriever', () => {
       );
 
       const context: ConversationContext = {
+        turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
         userId: 'user-123',
         participants: [{ personaId: 'persona-empty', personaName: 'New User', isActive: true }],
       };
@@ -538,6 +551,7 @@ describe('MemoryRetriever', () => {
       mockPersonaResolver.getPersonaForPrompt.mockResolvedValueOnce(null);
 
       const context: ConversationContext = {
+        turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
         userId: 'user-123',
         participants: [
           { personaId: 'persona-missing', personaName: 'Ghost User', isActive: false },
@@ -562,6 +576,7 @@ describe('MemoryRetriever', () => {
         .mockResolvedValueOnce(personaFixture('Alice #2 content', 'owner-2'));
 
       const context: ConversationContext = {
+        turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
         userId: 'user-123',
         participants: [
           { personaId: 'persona-alice-1', personaName: 'Alice', isActive: false },
@@ -587,6 +602,7 @@ describe('MemoryRetriever', () => {
         );
 
         const context: ConversationContext = {
+          turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
           userId: 'user-123',
           participants: [
             { personaId: 'persona-lila', personaName: 'Lila', isActive: true },
@@ -612,6 +628,7 @@ describe('MemoryRetriever', () => {
         );
 
         const context: ConversationContext = {
+          turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
           userId: 'user-123',
           participants: [
             { personaId: 'persona-lila', personaName: 'Lila', isActive: false },
@@ -639,6 +656,7 @@ describe('MemoryRetriever', () => {
           .mockResolvedValueOnce(personaFixture('Lila v2', 'owner-2'));
 
         const context: ConversationContext = {
+          turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
           userId: 'user-123',
           participants: [
             { personaId: 'persona-lila', personaName: 'Lila Shabbat Nachiel', isActive: false },
@@ -665,6 +683,7 @@ describe('MemoryRetriever', () => {
         );
 
         const context: ConversationContext = {
+          turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
           userId: 'user-123',
           participants: [
             { personaId: 'persona-lila', personaName: 'Lila', isActive: false },
@@ -687,6 +706,7 @@ describe('MemoryRetriever', () => {
           .mockResolvedValueOnce(personaFixture('Lila content v2', 'owner-2'));
 
         const context: ConversationContext = {
+          turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
           userId: 'user-123',
           participants: [
             { personaId: 'persona-lila', personaName: 'Lila', isActive: false },
@@ -716,6 +736,7 @@ describe('MemoryRetriever', () => {
           .mockResolvedValueOnce(personaFixture('Lila v2', 'owner-2'));
 
         const context: ConversationContext = {
+          turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
           userId: 'user-123',
           participants: [
             { personaId: 'persona-lila', personaName: 'Lila', isActive: false },
@@ -765,6 +786,7 @@ describe('MemoryRetriever', () => {
           .mockResolvedValueOnce(personaFixture('Lila v2', 'owner-3'));
 
         const context: ConversationContext = {
+          turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
           userId: 'user-123',
           participants: [
             { personaId: 'persona-lila', personaName: 'Lila', isActive: false },
@@ -873,6 +895,7 @@ describe('MemoryRetriever', () => {
 
   describe('retrieveRelevantMemories', () => {
     const context: ConversationContext = {
+      turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
       userId: 'discord-user-123',
     };
 
@@ -917,6 +940,7 @@ describe('MemoryRetriever', () => {
       // The summon is personal, so LTM retrieval proceeds. isWeighIn is framing
       // only and does not force anonymity — the persona-presence union decides.
       const personalWeighIn: ConversationContext = {
+        turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
         userId: 'discord-user-123',
         isWeighIn: true,
         summonAnonymity: {
@@ -937,58 +961,46 @@ describe('MemoryRetriever', () => {
       expect(mockMemoryManager.queryMemories).toHaveBeenCalled();
     });
 
-    it('should return empty array when fresh mode is enabled', async () => {
-      const isFreshActive = vi.fn().mockResolvedValue(true);
-      const freshRetriever = new MemoryRetriever(
-        mockPrismaClient,
-        mockMemoryManager as unknown as PgvectorMemoryAdapter,
-        mockPersonaResolver as unknown as PersonaResolver,
-        { isFreshActive }
-      );
-
-      const result = await freshRetriever.retrieveRelevantMemories(
-        mockPersonality,
-        'test query',
-        context
-      );
+    it('should return empty array when the job mode does not use the past', async () => {
+      const result = await retriever.retrieveRelevantMemories(mockPersonality, 'test query', {
+        ...context,
+        turnMode: { usesPast: false, leavesTrace: true, knowsYou: true },
+      });
 
       expect(result).toEqual({ memories: [], freshModeEnabled: true });
-      // The checker is consulted with the interacting user + personality
-      expect(isFreshActive).toHaveBeenCalledWith('discord-user-123', 'personality-123');
       // Should NOT query memories (or even resolve the persona) when fresh mode is on
       expect(mockPersonaResolver.resolveForMemory).not.toHaveBeenCalled();
       expect(mockMemoryManager.queryMemories).not.toHaveBeenCalled();
     });
 
     describe.each([
-      { usesPast: false, storedFresh: false, skips: true },
-      { usesPast: true, storedFresh: true, skips: false },
-    ])(
-      'a job mode (usesPast=$usesPast) against an opposite store',
-      ({ usesPast, storedFresh, skips }) => {
-        it('follows the job and never reads the store', async () => {
-          const isFreshActive = vi.fn().mockResolvedValue(storedFresh);
-          const freshRetriever = new MemoryRetriever(
-            mockPrismaClient,
-            mockMemoryManager as unknown as PgvectorMemoryAdapter,
-            mockPersonaResolver as unknown as PersonaResolver,
-            { isFreshActive }
-          );
-          mockPersonaResolver.resolveForMemory.mockResolvedValue({ personaId: 'persona-123' });
-          (mockMemoryManager.queryMemories as any).mockResolvedValue([]);
+      { usesPast: false, skips: true },
+      { usesPast: true, skips: false },
+    ])('a job mode (usesPast=$usesPast)', ({ usesPast, skips }) => {
+      it('follows the job mode', async () => {
+        mockPersonaResolver.resolveForMemory.mockResolvedValue({ personaId: 'persona-123' });
+        (mockMemoryManager.queryMemories as any).mockResolvedValue([]);
 
-          const result = await freshRetriever.retrieveRelevantMemories(
-            mockPersonality,
-            'test query',
-            { ...context, turnMode: { usesPast, leavesTrace: true, knowsYou: true } }
-          );
-
-          expect(result.freshModeEnabled).toBe(skips);
-          expect(vi.mocked(mockMemoryManager.queryMemories).mock.calls.length > 0).toBe(!skips);
-          expect(isFreshActive).not.toHaveBeenCalled();
+        const result = await retriever.retrieveRelevantMemories(mockPersonality, 'test query', {
+          ...context,
+          turnMode: { usesPast, leavesTrace: true, knowsYou: true },
         });
-      }
-    );
+
+        expect(result.freshModeEnabled).toBe(skips);
+        expect(vi.mocked(mockMemoryManager.queryMemories).mock.calls.length > 0).toBe(!skips);
+      });
+    });
+
+    it('an absent mode reads no past: no persona, no memory query', async () => {
+      const result = await retriever.retrieveRelevantMemories(mockPersonality, 'test query', {
+        ...context,
+        turnMode: undefined,
+      });
+
+      expect(result).toEqual({ memories: [], freshModeEnabled: true });
+      expect(mockPersonaResolver.resolveForMemory).not.toHaveBeenCalled();
+      expect(mockMemoryManager.queryMemories).not.toHaveBeenCalled();
+    });
 
     it('should query memories normally when fresh mode is inactive', async () => {
       mockPersonaResolver.resolveForMemory.mockResolvedValue({
