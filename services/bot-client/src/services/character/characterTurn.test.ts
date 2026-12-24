@@ -210,7 +210,9 @@ describe('Character Turn Engine (push delivery)', () => {
     channel = createMockChannel(),
     guild: { id: string; name: string } | null = createMockGuild(),
     /** The `/random tag:` option value, or null when the user gave none. */
-    tag: string | null = null
+    tag: string | null = null,
+    /** The `as` choice, and the old `incognito` boolean a stale client may still send. */
+    summonOptions: { as?: string | null; incognito?: boolean | null } = {}
   ): DeferredCommandContext => {
     const mockMember = { displayName: 'TestUser' } as GuildMember;
     const mockUser = { id: 'user-123', displayName: 'TestUser' };
@@ -222,9 +224,12 @@ describe('Character Turn Engine (push delivery)', () => {
           if (name === 'character') return characterSlug;
           if (name === 'message') return message;
           if (name === 'tag') return tag;
+          if (name === 'as') return summonOptions.as ?? null;
           return null;
         }),
-        getBoolean: vi.fn(() => null),
+        getBoolean: vi.fn((name: string) =>
+          name === 'incognito' ? (summonOptions.incognito ?? null) : null
+        ),
       },
       replied: false,
       deferred: true,
@@ -1129,6 +1134,173 @@ describe('Character Turn Engine (push delivery)', () => {
       expect(ctx.editReply).toHaveBeenCalledWith({
         content: expect.stringContaining('No characters carry the tag'),
       });
+    });
+  });
+
+  // The `as` wiring through the real handlers: the resolver runs inside
+  // handleChimeIn/handleRandom, so these go through readSummonIncognito, not a
+  // hand-passed incognitoOption.
+  describe('summon as option (stranger notice and resolver wiring)', () => {
+    it('/chime-in as: stranger edits the reply once with the notice, no delete, and an all-off job', async () => {
+      const ctx = createMockContext(
+        'test-char',
+        null,
+        createMockChannel(ChannelType.GuildText),
+        createMockGuild(),
+        null,
+        { as: 'stranger' }
+      );
+      mockPersonalityService.loadPersonality.mockResolvedValue(createMockPersonality());
+      mockGatewayClient.generate.mockResolvedValue({ jobId: 'job-cs1', requestId: 'req-cs1' });
+
+      await handleChimeIn(ctx, 'test-char');
+
+      expect(ctx.editReply).toHaveBeenCalledTimes(1);
+      expect(ctx.editReply).toHaveBeenCalledWith({
+        content: expect.stringContaining('was summoned as a stranger'),
+      });
+      expect(ctx.deleteReply).not.toHaveBeenCalled();
+      expect(mockMessageContextBuilder.buildContext.mock.calls[0][3]).toMatchObject({
+        turnMode: { usesPast: false, leavesTrace: false, knowsYou: false },
+      });
+      expect(mockGatewayClient.generate).toHaveBeenCalledWith(
+        expect.objectContaining({ slug: 'test-char' }),
+        expect.objectContaining({ incognito: true })
+      );
+    });
+
+    it('/chime-in with nothing chosen deletes the reply, no notice, and an all-off job', async () => {
+      const ctx = createMockContext('test-char', null);
+      mockPersonalityService.loadPersonality.mockResolvedValue(createMockPersonality());
+      mockGatewayClient.generate.mockResolvedValue({ jobId: 'job-cs2', requestId: 'req-cs2' });
+
+      await handleChimeIn(ctx, 'test-char');
+
+      expect(ctx.deleteReply).toHaveBeenCalledTimes(1);
+      expect(ctx.editReply).not.toHaveBeenCalledWith({
+        content: expect.stringContaining('summoned as a stranger'),
+      });
+      expect(mockMessageContextBuilder.buildContext.mock.calls[0][3]).toMatchObject({
+        turnMode: { usesPast: false, leavesTrace: false, knowsYou: false },
+      });
+    });
+
+    it('/chime-in as: me deletes the reply with no notice and submits the persona-carrying job', async () => {
+      const ctx = createMockContext(
+        'test-char',
+        null,
+        createMockChannel(ChannelType.GuildText),
+        createMockGuild(),
+        null,
+        { as: 'me' }
+      );
+      mockPersonalityService.loadPersonality.mockResolvedValue(createMockPersonality());
+      mockGatewayClient.generate.mockResolvedValue({ jobId: 'job-cs3', requestId: 'req-cs3' });
+
+      await handleChimeIn(ctx, 'test-char');
+
+      expect(ctx.deleteReply).toHaveBeenCalledTimes(1);
+      expect(ctx.editReply).not.toHaveBeenCalledWith({
+        content: expect.stringContaining('summoned as a stranger'),
+      });
+      expect(mockGatewayClient.generate).toHaveBeenCalledWith(
+        expect.objectContaining({ slug: 'test-char' }),
+        expect.objectContaining({ incognito: false })
+      );
+    });
+
+    it('the old incognito=true alone behaves like as: stranger', async () => {
+      const ctx = createMockContext(
+        'test-char',
+        null,
+        createMockChannel(ChannelType.GuildText),
+        createMockGuild(),
+        null,
+        { incognito: true }
+      );
+      mockPersonalityService.loadPersonality.mockResolvedValue(createMockPersonality());
+      mockGatewayClient.generate.mockResolvedValue({ jobId: 'job-cs4', requestId: 'req-cs4' });
+
+      await handleChimeIn(ctx, 'test-char');
+
+      expect(ctx.editReply).toHaveBeenCalledTimes(1);
+      expect(ctx.editReply).toHaveBeenCalledWith({
+        content: expect.stringContaining('was summoned as a stranger'),
+      });
+      expect(ctx.deleteReply).not.toHaveBeenCalled();
+      expect(mockGatewayClient.generate).toHaveBeenCalledWith(
+        expect.objectContaining({ slug: 'test-char' }),
+        expect.objectContaining({ incognito: true })
+      );
+    });
+
+    it('/random with nothing chosen shows the Picked line alone, and still an all-off job', async () => {
+      const channel = createMockChannel(ChannelType.GuildText);
+      const ctx = createMockContext(null, null, channel, createMockGuild(), null, {});
+      mockPersonalityService.loadPersonality.mockResolvedValue(createMockPersonality());
+      mockGatewayClient.generate.mockResolvedValue({ jobId: 'job-cs6', requestId: 'req-cs6' });
+      mockGetCachedPersonalities.mockResolvedValueOnce({
+        kind: 'ok',
+        value: [
+          {
+            name: 'test-char',
+            slug: 'test-char',
+            displayName: 'Test Character',
+            isOwned: true,
+            isGlobal: false,
+          },
+        ],
+      });
+
+      await handleRandom(ctx);
+
+      expect(ctx.editReply).toHaveBeenCalledTimes(1);
+      expect(ctx.editReply).toHaveBeenCalledWith({
+        content: expect.stringMatching(/^🎲 Picked \*\*.+\*\* at random!$/),
+      });
+      expect(mockMessageContextBuilder.buildContext.mock.calls[0][3]).toMatchObject({
+        turnMode: { usesPast: false, leavesTrace: false, knowsYou: false },
+      });
+      expect(mockGatewayClient.generate).toHaveBeenCalledWith(
+        expect.objectContaining({ slug: 'test-char' }),
+        expect.objectContaining({ incognito: true })
+      );
+    });
+
+    it('/random with a message and as: stranger edits once with the Picked line, the notice and the message line; the user row stays a summon', async () => {
+      const channel = createMockChannel(ChannelType.GuildText);
+      const ctx = createMockContext(null, 'Hi', channel, createMockGuild(), null, {
+        as: 'stranger',
+      });
+      mockPersonalityService.loadPersonality.mockResolvedValue(createMockPersonality());
+      mockGatewayClient.generate.mockResolvedValue({ jobId: 'job-cs5', requestId: 'req-cs5' });
+      mockGetCachedPersonalities.mockResolvedValueOnce({
+        kind: 'ok',
+        value: [
+          {
+            name: 'test-char',
+            slug: 'test-char',
+            displayName: 'Test Character',
+            isOwned: true,
+            isGlobal: false,
+          },
+        ],
+      });
+
+      await handleRandom(ctx);
+
+      expect(ctx.editReply).toHaveBeenCalledTimes(1);
+      const { content } = (ctx.editReply as ReturnType<typeof vi.fn>).mock.calls[0][0] as {
+        content: string;
+      };
+      expect(content).toMatch(
+        /^🎲 Picked \*\*.+\*\* at random!\n🫥 \*\*.+ was summoned as a stranger\./
+      );
+      expect(content).toContain("Your message is posted here under your persona's name");
+      expect(ctx.deleteReply).not.toHaveBeenCalled();
+      expect(mockConversationPersistence.saveUserMessageFromFields).toHaveBeenCalledWith(
+        expect.objectContaining({ incognitoKind: 'summon' })
+      );
     });
   });
 });

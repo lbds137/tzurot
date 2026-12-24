@@ -19,6 +19,7 @@ import { CATALOG } from '../../ux/catalog/catalog.js';
 import { classifyGatewayFailure } from '../../ux/catalog/classify.js';
 import { renderSpec } from '../../ux/render/render.js';
 import { filterByTag, emptyTagPoolDetail } from './tagPool.js';
+import { buildStrangerNotice } from './summonAs.js';
 
 const logger = createLogger('character-random-pick');
 
@@ -161,14 +162,24 @@ export async function resolveCharacterSlug(
 export async function finalizeDeferredReply(
   context: DeferredCommandContext,
   personality: LoadedPersonality,
-  isRandomPick: boolean
+  isRandomPick: boolean,
+  strangerNotice = false,
+  hasMessage = false
 ): Promise<void> {
+  const notice = strangerNotice
+    ? buildStrangerNotice(personality.displayName ?? personality.name, hasMessage)
+    : null;
   if (isRandomPick) {
     // Escaped for the same reason the tag fan-out's notice escapes its names:
     // display names are author-authored, and this notice is bold-wrapped, so an
     // unescaped `**` in a name reformats the whole sentence.
     const pickedDisplayName = escapeMarkdown(personality.displayName ?? personality.name);
-    await context.editReply({ content: `🎲 Picked **${pickedDisplayName}** at random!` });
+    const picked = `🎲 Picked **${pickedDisplayName}** at random!`;
+    await context.editReply({ content: notice === null ? picked : `${picked}\n${notice}` });
+    return;
+  }
+  if (notice !== null) {
+    await context.editReply({ content: notice });
     return;
   }
   await context.deleteReply();

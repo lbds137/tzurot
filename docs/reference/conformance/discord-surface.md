@@ -304,6 +304,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/chat/index.ts | setMaxLength | 1 |
 | services/bot-client/src/commands/chat/index.ts | setName | 3 |
 | services/bot-client/src/commands/chat/index.ts | setRequired | 2 |
+| services/bot-client/src/commands/chime-in/index.ts | addChoices | 1 |
 | services/bot-client/src/commands/chime-in/index.ts | setDescription | 4 |
 | services/bot-client/src/commands/chime-in/index.ts | setName | 4 |
 | services/bot-client/src/commands/chime-in/index.ts | setRequired | 3 |
@@ -773,6 +774,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/preset/override/set.ts | setTimestamp | 1 |
 | services/bot-client/src/commands/preset/override/set.ts | setTitle | 1 |
 | services/bot-client/src/commands/preset/warningsEmbed.ts | escapeMarkdown | 1 |
+| services/bot-client/src/commands/random/index.ts | addChoices | 1 |
 | services/bot-client/src/commands/random/index.ts | setDescription | 6 |
 | services/bot-client/src/commands/random/index.ts | setMaxLength | 1 |
 | services/bot-client/src/commands/random/index.ts | setName | 6 |
@@ -1337,6 +1339,9 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/character/slashChatGates.ts | channelId | 1 |
 | services/bot-client/src/services/character/slashChatGates.ts | id | 3 |
 | services/bot-client/src/services/character/slashChatGates.ts | type | 1 |
+| services/bot-client/src/services/character/summonAs.ts | escapeMarkdown | 1 |
+| services/bot-client/src/services/character/summonAs.ts | getBoolean | 1 |
+| services/bot-client/src/services/character/summonAs.ts | getString | 1 |
 | services/bot-client/src/services/character/tagPool.ts | escapeMarkdown | 1 |
 | services/bot-client/src/services/coalescingHoldability.ts | author | 1 |
 | services/bot-client/src/services/coalescingHoldability.ts | createdTimestamp | 7 |
@@ -2020,9 +2025,10 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/chat/index.ts | addStringOption | 2 |
 | services/bot-client/src/commands/chat/index.ts | setAutocomplete | 1 |
 | services/bot-client/src/commands/chime-in/index.ts | SlashCommandBuilder | 1 |
-| services/bot-client/src/commands/chime-in/index.ts | addBooleanOption | 1 |
-| services/bot-client/src/commands/chime-in/index.ts | addStringOption | 2 |
+| services/bot-client/src/commands/chime-in/index.ts | addStringOption | 3 |
+| services/bot-client/src/commands/chime-in/index.ts | name | 1 |
 | services/bot-client/src/commands/chime-in/index.ts | setAutocomplete | 2 |
+| services/bot-client/src/commands/chime-in/index.ts | value | 1 |
 | services/bot-client/src/commands/chimeInMessage.ts | ContextMenuCommandBuilder | 1 |
 | services/bot-client/src/commands/deny/index.ts | SlashCommandBuilder | 1 |
 | services/bot-client/src/commands/deny/index.ts | addChannelOption | 1 |
@@ -2083,9 +2089,11 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/preset/index.ts | setAutocomplete | 9 |
 | services/bot-client/src/commands/preset/index.ts | value | 7 |
 | services/bot-client/src/commands/random/index.ts | SlashCommandBuilder | 1 |
-| services/bot-client/src/commands/random/index.ts | addBooleanOption | 3 |
-| services/bot-client/src/commands/random/index.ts | addStringOption | 2 |
+| services/bot-client/src/commands/random/index.ts | addBooleanOption | 2 |
+| services/bot-client/src/commands/random/index.ts | addStringOption | 3 |
+| services/bot-client/src/commands/random/index.ts | name | 1 |
 | services/bot-client/src/commands/random/index.ts | setAutocomplete | 1 |
+| services/bot-client/src/commands/random/index.ts | value | 1 |
 | services/bot-client/src/commands/rerollMessage.ts | ContextMenuCommandBuilder | 1 |
 | services/bot-client/src/commands/settings/index.ts | SlashCommandBuilder | 1 |
 | services/bot-client/src/commands/settings/index.ts | addBooleanOption | 1 |
@@ -3155,4 +3163,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3085 entries across 7086 sites.
+Total: 3093 entries across 7095 sites.

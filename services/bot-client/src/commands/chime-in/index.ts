@@ -9,7 +9,7 @@
  *
  * The summon carries no message from the invoker (weigh-in semantics:
  * anonymous by default — no persona attachment, no long-term-memory
- * read/write; the `incognito` option overrides the anonymity).
+ * read/write; the `as` option overrides the anonymity).
  *
  * Two selectors, exactly one of which must be given:
  *  - `character` — that one character weighs in.
@@ -38,6 +38,11 @@ import {
   CHIME_IN_SELECTOR_USAGE_DETAIL,
 } from '../../services/character/chimeInTag.js';
 import {
+  readSummonIncognito,
+  SUMMON_AS_CHOICES,
+  SUMMON_AS_DESCRIPTION_CHIME_IN,
+} from '../../services/character/summonAs.js';
+import {
   handlePersonalityAutocomplete,
   handleTagAutocomplete,
 } from '../../utils/autocomplete/index.js';
@@ -60,7 +65,10 @@ async function execute(ctx: SafeCommandContext): Promise<void> {
     return;
   }
   if (tag !== null && character === null) {
-    await runTagChimeIn(context, { tag, incognitoOption: options.incognito() });
+    await runTagChimeIn(context, {
+      tag,
+      incognitoOption: readSummonIncognito(context.interaction),
+    });
     return;
   }
   await context.editReply({
@@ -109,13 +117,12 @@ export default defineCommand({
         .setRequired(false)
         .setAutocomplete(true)
     )
-    .addBooleanOption(option =>
+    .addStringOption(option =>
       option
-        .setName('incognito')
-        .setDescription(
-          'Anonymous by default (no persona/memories). Set False to use your persona + memories.'
-        )
+        .setName('as')
+        .setDescription(SUMMON_AS_DESCRIPTION_CHIME_IN)
         .setRequired(false)
+        .addChoices(...SUMMON_AS_CHOICES)
     ),
   execute,
   autocomplete,
