@@ -7,7 +7,7 @@ created_date: '2026-12-24T01:31:02Z'
 labels:
   - area:api-gateway
   - size:M
-  - state:owner
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 1883000
@@ -31,6 +31,5 @@ Found while grounding, 2026-12-24:
 - The confirmation is shown before the delete call, so the bot needs a read of the usage first (a new GET route); the delete response comes too late.
 - The admin route refuses to delete a preset that is a global or free-tier default (services/api-gateway/src/routes/admin/llm-config.ts, the `occupiedSlots` check). The user route has no such check, and it is the only delete route the bot calls. From reading the code, not from a run: a bot owner who deletes such a preset in the dashboard empties that default silently. Move the check into the service so both routes refuse.
 
-Owner question: when someone deletes a preset they shared, may the confirmation tell them that other people use it?
-Recommendation: yes, but without a number: name their own uses exactly and say "other people's setups" for the rest, while the bot owner sees counts. It warns them that the delete affects others and gives away nothing about who or how many.
+Ruling (Lila, 2026-12-24): yes, without a number. The confirmation says that other people use the preset, never how many or who.
 <!-- SECTION:DESCRIPTION:END -->
