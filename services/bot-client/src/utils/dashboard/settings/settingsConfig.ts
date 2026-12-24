@@ -228,7 +228,7 @@ export const DISPLAY_SETTINGS: SettingDefinition[] = [
         label: 'Compact',
         emoji: '🔣',
         description:
-          'The model, with modes as emoji: 🌱 fresh, 👻 incognito, 📍 auto-reply, 🆓 free, ⏰ late.',
+          'The model, with modes as emoji: 🌱 fresh, 🤫 off the record, 👻 incognito, 🫥 stranger, 📍 auto-reply, 🆓 free, ⏰ late.',
       },
       {
         value: 'words',

@@ -1034,7 +1034,8 @@ describe('buildDiagnosticEmbed', () => {
     expect(lines.at(-1)).toBe(
       '**Uses the past:** Yes · **Leaves a trace:** No · **Knows the person:** Yes'
     );
-    expect(lines.at(-2)).toMatch(/^\*\*Fresh Mode:\*\*/);
+    expect(lines.at(-2)).toBe('**Mode:** Off the record');
+    expect(lines.at(-3)).toMatch(/^\*\*Memories skipped:\*\*/);
   });
 
   it('renders the Memory field with no turn-mode line for an old entry', () => {
@@ -1044,6 +1045,15 @@ describe('buildDiagnosticEmbed', () => {
     const memoryField = embed.toJSON().fields?.find(f => f.name.includes('Memory'));
     const lines = memoryField?.value.split('\n') ?? [];
     expect(memoryField?.value).not.toContain('Uses the past');
-    expect(lines.at(-1)).toMatch(/^\*\*Fresh Mode:\*\*/);
+    expect(lines.at(-1)).toMatch(/^\*\*Memories skipped:\*\*/);
+  });
+
+  it('reports memories skipped for a Stranger turn whose fresh flag is false', () => {
+    const payload = createMockPayload();
+    payload.meta.turnMode = { usesPast: false, leavesTrace: false, knowsYou: false };
+
+    const embed = buildDiagnosticEmbed(payload);
+    const memoryField = embed.toJSON().fields?.find(f => f.name.includes('Memory'));
+    expect(memoryField?.value).toContain('**Memories skipped:** Yes');
   });
 });

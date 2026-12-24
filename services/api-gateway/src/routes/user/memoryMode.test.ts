@@ -191,6 +191,22 @@ describe('named-mode routes', () => {
         effectiveMode: null,
       });
     });
+
+    it('answers 400 for an empty personalityId', async () => {
+      const { req, res } = createMockReqRes({}, { personalityId: '' });
+
+      await handleGetSessionModes(deps)(req, res, vi.fn());
+
+      await vi.waitFor(() => expect(statusOf(res)).toBe(400));
+    });
+
+    it('answers 400 for a malformed personalityId', async () => {
+      const { req, res } = createMockReqRes({}, { personalityId: 'not-a-uuid' });
+
+      await handleGetSessionModes(deps)(req, res, vi.fn());
+
+      await vi.waitFor(() => expect(statusOf(res)).toBe(400));
+    });
   });
 
   describe('GET with a character past the scan bound', () => {

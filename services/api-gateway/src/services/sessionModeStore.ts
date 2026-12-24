@@ -148,6 +148,9 @@ export async function setSessionMode(
   mode: SessionMode,
   duration: MemoryModeDuration | undefined
 ): Promise<SetSessionModeResult> {
+  // previousMode and effectiveMode come from a read made before the write, so a
+  // concurrent change can make them stale; turns are unaffected because they
+  // read the keys themselves.
   const before = await readSwitches(redis, discordUserId, personalityId);
   const previousMode = modeOf(before.character);
 
@@ -166,9 +169,19 @@ export async function setSessionMode(
   const value = JSON.stringify(session);
 
   const [freshKey, incognitoKey] = keysFor(discordUserId, personalityId);
+  const ops: [string, string | null][] = [
+    [freshKey, switches.fresh ? value : null],
+    [incognitoKey, switches.incognito ? value : null],
+  ];
+  // SETs are queued before DELs: Redis does not roll back a MULTI when one
+  // command fails, so a failed SET must never leave the user with fewer switches on.
   const tx = redis.multi();
-  queueSwitch(tx, freshKey, switches.fresh ? value : null, expiresAt);
-  queueSwitch(tx, incognitoKey, switches.incognito ? value : null, expiresAt);
+  for (const [key, switchValue] of ops.filter(([, v]) => v !== null)) {
+    queueSwitch(tx, key, switchValue, expiresAt);
+  }
+  for (const [key, switchValue] of ops.filter(([, v]) => v === null)) {
+    queueSwitch(tx, key, switchValue, expiresAt);
+  }
   const replies = await tx.exec();
   if (replies === null) {
     throw new Error('Memory mode write was not applied');

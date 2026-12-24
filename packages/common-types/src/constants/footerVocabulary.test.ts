@@ -16,7 +16,6 @@ import {
   FOOTER_LABELS,
   FOOTER_MODE_TAG_ORDER,
   FOOTER_MODE_TAGS,
-  FOOTER_READ_ONLY_MODE_TAGS,
   FOOTER_STYLES,
   FOOTER_TRANSCRIPT_PREFIX,
   FOOTER_UNAVAILABLE,
@@ -43,28 +42,28 @@ describe('mode-tag order matches the tag table', () => {
 
 describe('mode-tag tokens hold no whitespace', () => {
   it('every word and emoji token is whitespace-free', () => {
-    const entries = Object.entries({ ...FOOTER_MODE_TAGS, ...FOOTER_READ_ONLY_MODE_TAGS });
-    for (const [tag, { word, emoji }] of entries) {
+    for (const [tag, { word, emoji }] of Object.entries(FOOTER_MODE_TAGS)) {
       expect(word, tag).not.toMatch(/\s/);
       expect(emoji, tag).not.toMatch(/\s/);
     }
   });
 });
 
-describe('read-only mode tags', () => {
-  it('share no key, word or emoji with the written tags', () => {
-    const tables = [FOOTER_MODE_TAGS, FOOTER_READ_ONLY_MODE_TAGS];
-    const keys = tables.flatMap(table => Object.keys(table));
-    const tokens = tables.flatMap(table =>
-      Object.values(table).flatMap(({ word, emoji }) => [word, emoji])
-    );
+describe('mode-tag tokens are unique', () => {
+  it('no key, word or emoji repeats across the tag table', () => {
+    const keys = Object.keys(FOOTER_MODE_TAGS);
+    const tokens = Object.values(FOOTER_MODE_TAGS).flatMap(({ word, emoji }) => [word, emoji]);
     expect(new Set(keys).size).toBe(keys.length);
     expect(new Set(tokens).size).toBe(tokens.length);
   });
+});
+
+describe('privacy mode tags', () => {
+  const PRIVACY_TAGS = ['fresh', 'offRecord', 'incognito', 'stranger'] as const;
 
   it('use emoji with no variation selector', () => {
-    for (const { emoji } of Object.values(FOOTER_READ_ONLY_MODE_TAGS)) {
-      expect(emoji).not.toContain('\uFE0F');
+    for (const tag of PRIVACY_TAGS) {
+      expect(FOOTER_MODE_TAGS[tag].emoji, tag).not.toContain('\uFE0F');
     }
   });
 });

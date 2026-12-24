@@ -8,8 +8,7 @@ import { describe, it, expect } from 'vitest';
 import { Collection, MessageReferenceType, type Message } from 'discord.js';
 import {
   FOOTER_MODE_TAGS,
-  FOOTER_READ_ONLY_MODE_TAGS,
-  type FooterReadableModeTag,
+  type FooterModeTag,
 } from '@tzurot/common-types/constants/footerVocabulary';
 import { footerHasModeTag } from '@tzurot/common-types/constants/footerLines';
 import { normalizeMessageForContext, stripBotFooters } from '@tzurot/common-types/utils/discord';
@@ -24,7 +23,7 @@ const MODEL_HEAD =
 interface FooterRow {
   line: string;
   /** Modes the line states. */
-  tags: readonly FooterReadableModeTag[];
+  tags: readonly FooterModeTag[];
   /** A standalone pre-vocabulary line, which `footerHasModeTag` does not read. */
   legacy?: boolean;
   /** Where a single-tag row puts its token; the completeness check reads these. */
@@ -32,11 +31,11 @@ interface FooterRow {
   token?: string;
 }
 
-function afterModel(token: string, tag: FooterReadableModeTag): FooterRow {
+function afterModel(token: string, tag: FooterModeTag): FooterRow {
   return { line: `${MODEL_HEAD}${token}`, tags: [tag], position: 'model', token };
 }
 
-function alone(token: string, tag: FooterReadableModeTag): FooterRow {
+function alone(token: string, tag: FooterModeTag): FooterRow {
   return { line: `-# Mode: ${token}`, tags: [tag], position: 'alone', token };
 }
 
@@ -78,10 +77,10 @@ const ROWS: readonly FooterRow[] = [
   { line: '-# Mode: fresh · off-record', tags: ['fresh', 'offRecord'] },
 ];
 
-const NO_TRACE_TAGS: readonly FooterReadableModeTag[] = ['incognito', 'stranger', 'offRecord'];
+const NO_TRACE_TAGS: readonly FooterModeTag[] = ['incognito', 'stranger', 'offRecord'];
 
-function vocabulary(): Record<FooterReadableModeTag, { word: string; emoji: string }> {
-  return { ...FOOTER_MODE_TAGS, ...FOOTER_READ_ONLY_MODE_TAGS };
+function vocabulary(): Record<FooterModeTag, { word: string; emoji: string }> {
+  return FOOTER_MODE_TAGS;
 }
 
 function forwardOf(content: string): Message {
@@ -116,7 +115,7 @@ describe.each(ROWS)('footer line $line', ({ line, tags, legacy }) => {
   });
 
   it.runIf(legacy !== true)('reports exactly its own tags from footerHasModeTag', () => {
-    const found = (Object.keys(vocabulary()) as FooterReadableModeTag[]).filter(tag =>
+    const found = (Object.keys(vocabulary()) as FooterModeTag[]).filter(tag =>
       footerHasModeTag(content, tag)
     );
     expect(found.sort()).toEqual([...tags].sort());

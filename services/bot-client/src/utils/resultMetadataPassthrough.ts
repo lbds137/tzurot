@@ -18,6 +18,7 @@
 import { type QuotaFallbackCategoryValue } from '@tzurot/common-types/constants/error';
 import { type FooterStyle } from '@tzurot/common-types/constants/footerVocabulary';
 import { type LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
+import { type IncognitoKind } from '@tzurot/common-types/types/schemas/message';
 
 export interface ResultMetadataPassthrough {
   modelUsed?: string;
@@ -37,6 +38,7 @@ export interface ResultMetadataPassthrough {
   isGuestMode?: boolean;
   freshModeEnabled?: boolean;
   incognitoModeActive?: boolean;
+  incognitoKind?: IncognitoKind;
   footerStyle?: FooterStyle;
   /** Error turns only: the failure the footer's `Failed:` line names. */
   failure?: { category: string; referenceId?: string };
@@ -61,6 +63,7 @@ export function buildResultMetadataPassthrough(
     isGuestMode: result.metadata?.isGuestMode,
     freshModeEnabled: result.metadata?.freshModeEnabled,
     incognitoModeActive: result.metadata?.incognitoModeActive,
+    incognitoKind: result.metadata?.incognitoKind,
     footerStyle: result.metadata?.footerStyle,
     ttsAudioKey: result.metadata?.ttsAudioKey,
     ttsAudioContentType: result.metadata?.ttsAudioContentType,

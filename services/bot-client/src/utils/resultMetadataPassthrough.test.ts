@@ -28,7 +28,8 @@ describe('buildResultMetadataPassthrough', () => {
         piggybackModel: 'z-ai/glm-5.3-flash',
         isGuestMode: true,
         freshModeEnabled: false,
-        incognitoModeActive: false,
+        incognitoModeActive: true,
+        incognitoKind: 'summon',
         thinkingContent: 'thoughts',
         footerStyle: 'compact',
         ttsAudioKey: 'tts-audio:job-1',
@@ -49,6 +50,7 @@ describe('buildResultMetadataPassthrough', () => {
     expect(passthrough.quotaFallback?.category).toBe('credit_exhaustion');
     expect(passthrough.piggybackSkipped).toBe(true);
     expect(passthrough.piggybackModel).toBe('z-ai/glm-5.3-flash');
+    expect(passthrough.incognitoKind).toBe('summon');
     expect(passthrough.ttsNotices).toEqual(['notice']);
     // thinkingContent is deliberately not delivery metadata — persistence
     // reads it from result.metadata directly, so the builder must not forward it.

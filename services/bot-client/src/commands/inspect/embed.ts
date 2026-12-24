@@ -14,7 +14,7 @@ import { isAnthropicFamilyModelId, isRouterAliasModel } from '@tzurot/common-typ
 import { type DiagnosticPayload } from '@tzurot/common-types/types/diagnostic';
 import type { EstimatedCost } from '@tzurot/common-types/schemas/api/diagnostic';
 import { formatEstimatedCost } from './costLine.js';
-import { formatTurnModeLine } from './turnModeLine.js';
+import { formatTurnModeLine, memoriesSkipped } from './turnModeLine.js';
 
 /**
  * Determine embed color based on diagnostic state
@@ -372,7 +372,7 @@ export function buildDiagnosticEmbed(
         value: [
           formatMemoryFoundLine(memoryRetrieval.memoriesFound),
           `**Included:** ${memoryRetrieval.memoriesFound.filter(m => m.includedInPrompt).length}`,
-          `**Fresh Mode:** ${memoryRetrieval.freshModeEnabled ? 'Yes' : 'No'}`,
+          `**Memories skipped:** ${memoriesSkipped(memoryRetrieval.freshModeEnabled, meta.turnMode) ? 'Yes' : 'No'}`,
           formatTurnModeLine(meta.turnMode),
         ]
           .filter((line): line is string => line !== undefined)
