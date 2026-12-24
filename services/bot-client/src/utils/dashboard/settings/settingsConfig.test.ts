@@ -42,7 +42,7 @@ const EXPECTED_CHOICE_LINES: Record<string, readonly string[]> = {
     '🔒 **Never**: Each character reads only its own conversation with that person.',
   ],
   footerStyle: [
-    '🔣 **Compact**: The model, with modes as emoji: 🌱 fresh, 🤫 off the record, 👻 incognito, 🫥 stranger, 📍 auto-reply, 🆓 free, ⏰ late.',
+    '🔣 **Compact**: The model, with modes as emoji: 🌱 fresh, 🤫 off-record, 👻 incognito, 🫥 stranger, 📍 auto-reply, 🆓 free, ⏰ late.',
     '🔤 **Words**: The model, with every mode spelled out.',
     '🚫 **Off**: Hides the model line. If Off is your default, voice messages also drop the line saying who wrote the transcript.',
   ],

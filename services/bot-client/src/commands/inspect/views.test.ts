@@ -256,16 +256,16 @@ describe('buildMemoryInspectorView', () => {
 
     const desc = result.embeds![0].data.description ?? '';
     expect(desc).toContain('"hello"');
-    expect(desc).toContain('**Memories skipped:** off');
+    expect(desc).toContain('**Memories skipped:** No');
   });
 
-  it('reports memories skipped on for a Stranger turn whose fresh flag is false', () => {
+  it('reports memories skipped Yes for a Stranger turn whose fresh flag is false', () => {
     const payload = createMockPayload();
     payload.meta.turnMode = { usesPast: false, leavesTrace: false, knowsYou: false };
     const result = buildMemoryInspectorView(payload, 'req-123', OWNER_CTX);
 
     const desc = result.embeds![0].data.description ?? '';
-    expect(desc).toContain('**Memories skipped:** on');
+    expect(desc).toContain('**Memories skipped:** Yes');
   });
 
   it('places the turn-mode line directly under the search query line', () => {
@@ -288,7 +288,7 @@ describe('buildMemoryInspectorView', () => {
     const desc = result.embeds![0].data.description ?? '';
     expect(desc).not.toContain('Uses the past');
     expect(desc).toContain('**Search Query:**');
-    expect(desc).toContain('**Memories skipped:** off');
+    expect(desc).toContain('**Memories skipped:** No');
   });
 
   it('should include memory table with scores and status', () => {

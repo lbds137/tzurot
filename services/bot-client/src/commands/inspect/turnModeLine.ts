@@ -32,7 +32,7 @@ export function memoriesSkipped(
   freshModeEnabled: boolean,
   turnMode: TurnMode | undefined
 ): boolean {
-  return freshModeEnabled || turnMode?.usesPast === false || turnMode?.knowsYou === false;
+  return freshModeEnabled || turnMode?.usesPast === false;
 }
 
 /**
