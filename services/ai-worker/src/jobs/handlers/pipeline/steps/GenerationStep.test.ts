@@ -2232,7 +2232,7 @@ describe('GenerationStep', () => {
         expect(mockRAGService.generateResponse).toHaveBeenCalledTimes(2);
       });
 
-      it('should return leaked response as-is when all attempts produce leaked thinking', async () => {
+      it('should fail as EMPTY_RESPONSE, not send, when all attempts produce leaked thinking', async () => {
         const leakedResponse1: RAGResponse = {
           content: 'The user is asking about X.\nI should respond with Y.',
           retrievedMemories: 2,
@@ -2273,10 +2273,126 @@ describe('GenerationStep', () => {
 
         const result = await step.process(context);
 
-        // Bad response > no response: final attempt's leaked content is returned
-        expect(result.result?.success).toBe(true);
-        expect(result.result?.content).toBe(leakedResponse3.content);
+        // Leaked chain-of-thought is never sent: the exhausted run fails as an
+        // EMPTY_RESPONSE, and the leaked text appears nowhere in the result.
+        expect(result.result?.success).toBe(false);
+        expect(result.result?.errorInfo?.category).toBe(ApiErrorCategory.EMPTY_RESPONSE);
+        expect(JSON.stringify(result.result)).not.toContain('Let me think about this');
         expect(mockRAGService.generateResponse).toHaveBeenCalledTimes(3);
+      });
+    });
+
+    describe('rejected replies are delivered but not remembered', () => {
+      const LEAK = 'The user is asking about X.\nI should respond with Y.';
+      const PRIOR_REPLY = '*slow smile* I accept that victory graciously. Well played, my friend.';
+      const ECHO_MESSAGE =
+        'Tell me about the garden you were describing yesterday, the one behind the old chapel.';
+      const withHistory: PreparedContext = {
+        ...basePreparedContext,
+        rawConversationHistory: [
+          { role: 'user', content: 'Previous message' },
+          { role: 'assistant', content: PRIOR_REPLY },
+        ],
+      };
+      const skippedDeferred = {
+        messageId: 'msg-skip-1',
+        authorId: 'user-skip-1',
+        deferredData: {
+          contentForEmbedding: 'skipped text',
+          responseContent: 'reply',
+          personaId: 'persona-skip-1',
+        },
+      };
+      const withMemory = (content: string, onlyThinkingProduced = false): RAGResponse => ({
+        content,
+        retrievedMemories: 2,
+        tokensIn: 100,
+        tokensOut: 50,
+        modelUsed: 'test-model',
+        onlyThinkingProduced,
+        deferredMemoryData: {
+          contentForEmbedding: 'User message',
+          responseContent: content,
+          personaId: 'persona-123',
+        },
+        skippedDeferredMemories: [skippedDeferred],
+      });
+      const run = (job: Job<LLMGenerationJobData>, preparedContext: PreparedContext) =>
+        step.process({
+          job,
+          startTime: Date.now(),
+          config: baseConfig,
+          auth: baseAuth,
+          preparedContext,
+        });
+
+      it('fails as EMPTY_RESPONSE and stores no memory when every attempt is leaked', async () => {
+        vi.mocked(mockRAGService.generateResponse).mockResolvedValue(withMemory(LEAK, true));
+
+        const out = await run(createMockJob(), basePreparedContext);
+
+        expect(out.result?.success).toBe(false);
+        expect(out.result?.errorInfo?.category).toBe(ApiErrorCategory.EMPTY_RESPONSE);
+        expect(out.result?.errorInfo?.technicalMessage).toContain('leaked chain-of-thought');
+        expect(JSON.stringify(out.result)).not.toContain('I should respond with Y');
+        expect(mockRAGService.storeDeferredMemory).not.toHaveBeenCalled();
+      });
+
+      it('delivers a duplicate that exhausted the retries and stores neither memory', async () => {
+        vi.mocked(mockRAGService.generateResponse).mockResolvedValue(withMemory(PRIOR_REPLY));
+
+        const out = await run(createMockJob(), withHistory);
+
+        expect(out.result?.success).toBe(true);
+        expect(out.result?.content).toBe(PRIOR_REPLY);
+        expect(mockRAGService.generateResponse).toHaveBeenCalledTimes(3);
+        expect(mockRAGService.storeDeferredMemory).not.toHaveBeenCalled();
+      });
+
+      it('delivers an echo that exhausted the retries and stores neither memory', async () => {
+        vi.mocked(mockRAGService.generateResponse).mockResolvedValue(withMemory(ECHO_MESSAGE));
+
+        const out = await run(createMockJob({ message: ECHO_MESSAGE }), basePreparedContext);
+
+        expect(out.result?.success).toBe(true);
+        expect(out.result?.content).toBe(ECHO_MESSAGE);
+        expect(mockRAGService.generateResponse).toHaveBeenCalledTimes(3);
+        expect(mockRAGService.storeDeferredMemory).not.toHaveBeenCalled();
+      });
+
+      it('stores both the main and the skipped memory once a duplicate is followed by a good reply', async () => {
+        vi.mocked(mockRAGService.generateResponse)
+          .mockResolvedValueOnce(withMemory(PRIOR_REPLY))
+          .mockResolvedValueOnce(
+            withMemory('A fresh and totally different reply about another topic entirely')
+          );
+
+        const out = await run(createMockJob(), withHistory);
+
+        expect(out.result?.success).toBe(true);
+        expect(out.result?.content).toContain('totally different');
+        expect(mockRAGService.storeDeferredMemory).toHaveBeenCalledTimes(2);
+      });
+
+      it('reports empty id arrays for a reroll job whose duplicate exhausted the retries', async () => {
+        vi.mocked(mockRAGService.generateResponse).mockResolvedValue(withMemory(PRIOR_REPLY));
+        const data = createValidJobData();
+        data.context.reroll = {
+          rowId: 'row-1',
+          attemptId: 'attempt-1',
+          payerUserId: 'operator-999',
+        };
+
+        const out = await run(createMockJob(data), withHistory);
+
+        expect(out.result?.success).toBe(true);
+        expect(mockRAGService.storeDeferredMemory).not.toHaveBeenCalled();
+        expect(out.result?.metadata?.rerollMemory).toEqual({
+          rowId: 'row-1',
+          attemptId: 'attempt-1',
+          memoryIds: [],
+          pendingIds: [],
+        });
       });
     });
 

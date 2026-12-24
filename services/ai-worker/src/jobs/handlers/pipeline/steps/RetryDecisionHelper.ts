@@ -43,22 +43,23 @@ export function restoreThinking(response: RAGResponse, preserved: string | undef
 }
 
 /**
- * Fallback quality ranking: duplicate > leaked-thinking > echo > empty.
- * - duplicate: in-character content, just repeated
- * - leaked-thinking: has content, just wrong kind (raw CoT)
- * - echo: the user's own words handed back — model-authored nothing, but still text
+ * Fallback quality ranking: duplicate > echo > leaked-thinking > empty.
+ * - duplicate: in-character content, just repeated; sendable
+ * - echo: the user's own words handed back — model-authored nothing, but still text; sendable
+ * - leaked-thinking: raw chain-of-thought; never sendable, so it ranks below the
+ *   two replies that can be sent and cannot displace one of them
  * - empty: no content at all
  */
 const FALLBACK_RANK: Record<FallbackResponse['reason'], number> = {
   duplicate: 3,
-  'leaked-thinking': 2,
-  echo: 1,
+  echo: 2,
+  'leaked-thinking': 1,
   empty: 0,
 };
 
 /**
  * Select the better fallback between existing and candidate.
- * Uses quality ranking (duplicate > leaked-thinking > echo > empty).
+ * Uses quality ranking (duplicate > echo > leaked-thinking > empty).
  * At equal rank, prefers the more recent attempt (escalated params).
  */
 export function selectBetterFallback(
