@@ -53,18 +53,24 @@ import { handleChimeIn } from '../../services/character/characterTurn.js';
  * answers by option name.
  */
 const makeContext = (
-  values: { character?: string | null; tag?: string | null; incognito?: boolean | null } = {}
+  values: {
+    character?: string | null;
+    tag?: string | null;
+    as?: string | null;
+    incognito?: boolean | null;
+  } = {}
 ): SafeCommandContext => {
   const resolved = {
     character: values.character ?? null,
     tag: values.tag ?? null,
+    as: values.as ?? null,
     incognito: values.incognito ?? null,
   };
   return {
     interaction: {
       options: {
-        getString: (name: string) => resolved[name as 'character' | 'tag'] ?? null,
-        getBoolean: () => resolved.incognito,
+        getString: (name: string) => resolved[name as 'character' | 'tag' | 'as'] ?? null,
+        getBoolean: (name: string) => (name === 'incognito' ? resolved.incognito : null),
       },
     },
     editReply: vi.fn().mockResolvedValue(undefined),
@@ -103,10 +109,24 @@ describe('/chime-in command', () => {
       expect(byName.get('tag')).toMatchObject({ autocomplete: true });
     });
 
-    it('keeps incognito optional', () => {
+    it('offers an optional as option with the two summon choices', () => {
       const json = chimeInCommand.data.toJSON();
       const byName = new Map(json.options?.map(opt => [opt.name, opt]));
-      expect(byName.get('incognito')?.required).not.toBe(true);
+      expect(byName.get('as')?.required).not.toBe(true);
+      expect(byName.get('as')).toMatchObject({ type: 3 });
+      expect(byName.get('as')).toMatchObject({
+        choices: [{ value: 'me' }, { value: 'stranger' }],
+      });
+      expect(byName.get('incognito')).toBeUndefined();
+    });
+
+    it("keeps the as description within Discord's 100-character limit", () => {
+      const json = chimeInCommand.data.toJSON();
+      const asOption = json.options?.find(opt => opt.name === 'as');
+      expect(asOption?.description).toBe(
+        'Who the character thinks is asking. Default: a stranger.'
+      );
+      expect(asOption?.description.length).toBeLessThanOrEqual(100);
     });
   });
 
@@ -122,8 +142,8 @@ describe('/chime-in command', () => {
       expect(mockRunTagChimeIn).not.toHaveBeenCalled();
     });
 
-    it('routes a tag to the fan-out, forwarding the incognito option', async () => {
-      const context = makeContext({ tag: 'fantasy', incognito: false });
+    it('routes a tag to the fan-out, forwarding the as choice as the anonymity flag', async () => {
+      const context = makeContext({ tag: 'fantasy', as: 'me' });
 
       await chimeInCommand.execute(context);
 
@@ -132,6 +152,17 @@ describe('/chime-in command', () => {
         incognitoOption: false,
       });
       expect(handleChimeIn).not.toHaveBeenCalled();
+    });
+
+    it('routes a tag with the old incognito option alone, as a fallback', async () => {
+      const context = makeContext({ tag: 'fantasy', incognito: false });
+
+      await chimeInCommand.execute(context);
+
+      expect(mockRunTagChimeIn).toHaveBeenCalledWith(context, {
+        tag: 'fantasy',
+        incognitoOption: false,
+      });
     });
 
     it('rejects both selectors at once', async () => {
@@ -192,7 +223,7 @@ describe('/chime-in command', () => {
     it('responds with an empty list when neither handler claims the option', async () => {
       mockHandlePersonalityAutocomplete.mockResolvedValue(false);
       mockHandleTagAutocomplete.mockResolvedValue(false);
-      const interaction = makeInteraction('incognito');
+      const interaction = makeInteraction('as');
 
       await chimeInCommand.autocomplete!(interaction);
 

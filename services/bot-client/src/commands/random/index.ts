@@ -24,6 +24,10 @@ import {
   type SafeCommandContext,
 } from '../../utils/defineCommand.js';
 import { handleRandom } from '../../services/character/characterTurn.js';
+import {
+  SUMMON_AS_CHOICES,
+  SUMMON_AS_DESCRIPTION_RANDOM,
+} from '../../services/character/summonAs.js';
 import { handleTagAutocomplete } from '../../utils/autocomplete/index.js';
 import { runGuardedAutocomplete } from '../../utils/autocomplete/guardedAutocomplete.js';
 
@@ -57,13 +61,12 @@ export default defineCommand({
         .setRequired(false)
         .setMaxLength(DISCORD_LIMITS.CHAT_MESSAGE_INPUT_MAX_LENGTH)
     )
-    .addBooleanOption(option =>
+    .addStringOption(option =>
       option
-        .setName('incognito')
-        .setDescription(
-          'Hide your persona & memories. Defaults on with no message, off when you send one.'
-        )
+        .setName('as')
+        .setDescription(SUMMON_AS_DESCRIPTION_RANDOM)
         .setRequired(false)
+        .addChoices(...SUMMON_AS_CHOICES)
     )
     .addBooleanOption(option =>
       option

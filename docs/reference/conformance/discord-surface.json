@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3085,
-    "sites": 7090
+    "entries": 3093,
+    "sites": 7099
   },
   "entries": [
     {
@@ -1743,6 +1743,12 @@
       "file": "services/bot-client/src/commands/chat/index.ts",
       "symbol": "setRequired",
       "count": 2
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/chime-in/index.ts",
+      "symbol": "addChoices",
+      "count": 1
     },
     {
       "category": "client-methods",
@@ -4556,6 +4562,12 @@
       "category": "client-methods",
       "file": "services/bot-client/src/commands/preset/warningsEmbed.ts",
       "symbol": "escapeMarkdown",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/random/index.ts",
+      "symbol": "addChoices",
       "count": 1
     },
     {
@@ -7940,6 +7952,24 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/character/slashChatGates.ts",
       "symbol": "type",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/character/summonAs.ts",
+      "symbol": "escapeMarkdown",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/character/summonAs.ts",
+      "symbol": "getBoolean",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/character/summonAs.ts",
+      "symbol": "getString",
       "count": 1
     },
     {
@@ -12013,20 +12043,26 @@
     {
       "category": "command-options",
       "file": "services/bot-client/src/commands/chime-in/index.ts",
-      "symbol": "addBooleanOption",
-      "count": 1
+      "symbol": "addStringOption",
+      "count": 3
     },
     {
       "category": "command-options",
       "file": "services/bot-client/src/commands/chime-in/index.ts",
-      "symbol": "addStringOption",
-      "count": 2
+      "symbol": "name",
+      "count": 1
     },
     {
       "category": "command-options",
       "file": "services/bot-client/src/commands/chime-in/index.ts",
       "symbol": "setAutocomplete",
       "count": 2
+    },
+    {
+      "category": "command-options",
+      "file": "services/bot-client/src/commands/chime-in/index.ts",
+      "symbol": "value",
+      "count": 1
     },
     {
       "category": "command-options",
@@ -12392,18 +12428,30 @@
       "category": "command-options",
       "file": "services/bot-client/src/commands/random/index.ts",
       "symbol": "addBooleanOption",
-      "count": 3
-    },
-    {
-      "category": "command-options",
-      "file": "services/bot-client/src/commands/random/index.ts",
-      "symbol": "addStringOption",
       "count": 2
     },
     {
       "category": "command-options",
       "file": "services/bot-client/src/commands/random/index.ts",
+      "symbol": "addStringOption",
+      "count": 3
+    },
+    {
+      "category": "command-options",
+      "file": "services/bot-client/src/commands/random/index.ts",
+      "symbol": "name",
+      "count": 1
+    },
+    {
+      "category": "command-options",
+      "file": "services/bot-client/src/commands/random/index.ts",
       "symbol": "setAutocomplete",
+      "count": 1
+    },
+    {
+      "category": "command-options",
+      "file": "services/bot-client/src/commands/random/index.ts",
+      "symbol": "value",
       "count": 1
     },
     {

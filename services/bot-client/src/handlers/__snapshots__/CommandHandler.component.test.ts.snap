@@ -891,12 +891,27 @@ exports[`CommandHandler (component) > command structure snapshots > has a stable
     "type": 3,
   },
   {
-    "description": "Anonymous by default (no persona/memories). Set False to use your persona + memories.",
+    "autocomplete": undefined,
+    "choices": [
+      {
+        "name": "Me — my persona and memories",
+        "name_localizations": undefined,
+        "value": "me",
+      },
+      {
+        "name": "A stranger — no persona, no memories, nothing kept",
+        "name_localizations": undefined,
+        "value": "stranger",
+      },
+    ],
+    "description": "Who the character thinks is asking. Default: a stranger.",
     "description_localizations": undefined,
-    "name": "incognito",
+    "max_length": undefined,
+    "min_length": undefined,
+    "name": "as",
     "name_localizations": undefined,
     "required": false,
-    "type": 5,
+    "type": 3,
   },
 ]
 `;
@@ -2909,12 +2924,27 @@ exports[`CommandHandler (component) > command structure snapshots > has a stable
     "type": 3,
   },
   {
-    "description": "Hide your persona & memories. Defaults on with no message, off when you send one.",
+    "autocomplete": undefined,
+    "choices": [
+      {
+        "name": "Me — my persona and memories",
+        "name_localizations": undefined,
+        "value": "me",
+      },
+      {
+        "name": "A stranger — no persona, no memories, nothing kept",
+        "name_localizations": undefined,
+        "value": "stranger",
+      },
+    ],
+    "description": "Who the character thinks is asking. Default: a stranger, or you if you send a message.",
     "description_localizations": undefined,
-    "name": "incognito",
+    "max_length": undefined,
+    "min_length": undefined,
+    "name": "as",
     "name_localizations": undefined,
     "required": false,
-    "type": 5,
+    "type": 3,
   },
   {
     "description": "Only consider public characters (skip your private ones)",

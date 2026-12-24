@@ -24,11 +24,7 @@
  */
 
 import { Collection, escapeMarkdown, type Message } from 'discord.js';
-import {
-  chatOptions,
-  randomOptions,
-  chimeInOptions,
-} from '@tzurot/common-types/generated/commandOptions';
+import { chatOptions, randomOptions } from '@tzurot/common-types/generated/commandOptions';
 import { isTypingChannel, type TypingChannel } from '@tzurot/common-types/types/discord-types';
 import type { TurnMode } from '@tzurot/common-types/types/schemas/message';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
@@ -52,6 +48,7 @@ import { runSlashChatGates } from './slashChatGates.js';
 import { generate } from '../../utils/gatewayServiceCalls.js';
 import type { MessageContext } from '../../types.js';
 import { resolveCharacterSlug, finalizeDeferredReply } from './randomPick.js';
+import { readSummonIncognito } from './summonAs.js';
 import { CATALOG } from '../../ux/catalog/catalog.js';
 import { renderSpec } from '../../ux/render/render.js';
 
@@ -441,14 +438,17 @@ export async function runCharacterTurn(
     /** Random-pick filters — only meaningful when characterArg is null. */
     filters: RandomPickFilters;
     /**
-     * The `incognito` option from chime-in/random (null when unset). null →
-     * default to weigh-in mode (no-message summons are anonymous, with-message
-     * are personal); explicit true/false overrides. Absent for /chat.
+     * The resolved `as` choice from chime-in/random (see `readSummonIncognito`;
+     * null when unset). null → default to weigh-in mode (no-message summons are
+     * anonymous, with-message are personal); explicit true/false overrides.
+     * Absent for /chat.
      */
     incognitoOption?: boolean | null;
+    /** True when the person chose a stranger; the summon then gets the private notice. */
+    strangerNotice?: boolean;
   }
 ): Promise<void> {
-  const { characterArg, message, filters, incognitoOption } = params;
+  const { characterArg, message, filters, incognitoOption, strangerNotice = false } = params;
   const userId = context.user.id;
   const isWeighInMode = message === null || message.trim().length === 0;
   // Anonymity flag (separate from the read-the-room framing). Defaults to
@@ -503,7 +503,7 @@ export async function runCharacterTurn(
     const turnModeForTurn = summonRowMode(incognito, userContext.turnMode);
 
     // 5. Replace the deferred "thinking..." indicator before sending messages.
-    await finalizeDeferredReply(context, personality, isRandomPick);
+    await finalizeDeferredReply(context, personality, isRandomPick, strangerNotice, !isWeighInMode);
 
     // 6. Get a Discord Message object to use for context building with extended context.
     //    For a non-weigh-in turn this posts the echo, whose real Discord timestamp anchors
@@ -595,11 +595,13 @@ export async function handleChat(context: DeferredCommandContext): Promise<void>
  */
 export async function handleRandom(context: DeferredCommandContext): Promise<void> {
   const options = randomOptions(context.interaction);
+  const incognito = readSummonIncognito(context.interaction);
   await runCharacterTurn(context, {
     characterArg: null, // null forces the random pick in resolveCharacterSlug
     message: options.message(),
     filters: readRandomPickFilters(options),
-    incognitoOption: options.incognito(),
+    incognitoOption: incognito,
+    strangerNotice: incognito === true,
   });
 }
 
@@ -617,12 +619,13 @@ export async function handleChimeIn(
   context: DeferredCommandContext,
   characterSlug: string
 ): Promise<void> {
-  const options = chimeInOptions(context.interaction);
+  const incognito = readSummonIncognito(context.interaction);
   await runCharacterTurn(context, {
     characterArg: characterSlug,
     message: null, // no message → weigh-in mode
     filters: { excludePrivate: false, onlyMine: false },
-    incognitoOption: options.incognito(),
+    incognitoOption: incognito,
+    strangerNotice: incognito === true,
   });
 }
 
