@@ -4,6 +4,13 @@
 
 > **Version**: v3.1.0 — "steadier privacy modes and memory switches" — merged to `main` 2026-12-23 14:07 UTC (PR 3046; 19 PRs, 18 runtime; no migration). Earlier versions: the git tags.
 
+## 🧪 3.2.0 smoke + watch (not released yet; tiers per /tzurot-testing)
+
+- **(needs-smoke, owner, prod)** Status: not run.
+  1. `/character import` with a file whose slug belongs to a character you own (#3075): it asks "Replace This Character?", and Cancel leaves the character unchanged.
+  2. Tag two characters in one message (#3073): both answer, once each.
+- **(watch, agent-checkable, prod post-deploy):** `/shapes` is gone from Discord and the counts hold: 10,491 shapes-inc memories, 6 mappings (#3051, #3053) · the first hourly cleanup removes the 10 old undelivered replies (#3060) · the avatar sweep logs 2 orphans (#3065) · "Forgotten memories due for erase" logs a count once a day and nothing is erased (#3067) · at most one alert a day per failing job, none for a healthy one (#3064) · reroll commit latency, transaction timeouts and new MEMORY_BLOCKED (409) answers (#3052) · "Unreadable memory-mode session value" stays rare (#3078).
+
 ## 🧪 3.1.0 smoke + watch (merged 2026-12-23 14:07 UTC, PR 3046; tiers per /tzurot-testing)
 
 - **(needs-smoke, owner, prod)** Status: not run.
@@ -26,26 +33,14 @@
 - **Closed without a manual run (2026-12-22):** long replies under the default cap (#2895; prod logged 388 generations over 2,000 output tokens since beta.257) · error spoilers in history (#2907) and pre-beta.257 footer lines (#2892), both pinned by unit tests.
 - **(watch, agent-checkable, prod post-deploy):** late replies arrive as a follow-up and none is posted twice (#3015) · first failed-memory sweep deletes 0, prod held 0 rows on 2026-12-22 (#3006) · a release DM hit by a bot-level block is retried once within 24 hours (#3007) · memories keep saving, and `pending_memories` does not grow (#3025) · nightly sync: DONE, ran 2026-12-23 07:14 UTC and posted its summary (175 rows to dev, 41 to prod, 3 warnings).
 
-## 🧪 beta.261 smoke + watch (shipped 2026-12-20 15:39 UTC, PR 2981)
+## 🧪 beta.261 → beta.256 watch (shipped 2026-12-05 … 2026-12-20; tiers per /tzurot-testing)
 
-- **(watch, agent-checkable) Extraction idempotency & runtime fixes (#2964, #2969, #2971, #2972, #2977):** after prod deploy (0 prod digests written in 15:30Z→deploy window, none need regen), confirm new fact extractions stamp `memories.facts_extracted_at` without `ConcurrentExtractionConflictError` spikes, then re-count `TASK-1788` duplicates; monitor ai-worker/api-gateway/bot-client logs for `#2969` (OpenRouter 200-error-body surfacing), `#2971` (incognito anonymous row exclusion), `#2972` (glm-5.3-flash pin drop), and `#2977` (personality cache invalidation).
-
-## 🧪 beta.260 watch (shipped 2026-12-18 00:57 UTC, PR 2954)
-
-- **(watch, agent-checkable) Extraction fact cap (#2952, TASK-1781):** post-deploy fact-extraction responses write at most 20 facts (schema backstop; the prompt asks ≤10); responses over 20 are skipped wholesale. TASK-1782's warn-log would make overshoots visible — until then silence is healthy (no runaway fact writes; per-response fact counts sit at ≤10).
-
-## 🧪 beta.259 smoke + watch (shipped 2026-12-14 10:20 EST, PR 2944)
-
-- **(watch, driver) Free-route streams:** ai-worker stream timing lines and `truncated`/`cancelled` warns (a week sets TASK-1760's thresholds); mid-stream 429 → RATE_LIMIT (#2938); free vision tiers stream too, so read #2932's tier line beside them (TASK-880; free-route `bodyMs` spans the whole stream). GLM-flash routing anomaly → #2921 (`open-inference` dropped). Status: open.
-
-## 🧪 beta.257 smoke (shipped to main 2026-12-10 01:28Z UTC, PR 2905; tiers per /tzurot-testing)
-
-- **Watch, agent-checkable:** (a) Dependabot alerts #210/#211 (glob/minimatch) close now that #2903 is on main; (b) `/usage` per-model rows split OpenRouter (`z-ai/glm-…`) from z.ai-direct bare slugs, as #2892 intends.
-
-## 🧪 beta.256 smoke (shipped to main 2026-12-05 ~02:50Z, PR 2886; folds beta.255 leftovers — one pass; tiers per /tzurot-testing)
-
-- **Watch:** TASK-1560 closes on the post-deploy <2m cache-bucket reading (#2866).
-- **Watch, agent-checkable from logs/CLI:** (a) nightly `db-sync` cleared the 12-01 schema-version mismatch via `20261130044407_byok_provider_routing_opt_out` (verify on the next nightly run); (b) `pnpm ops security:advisories` open advisories — cross-spawn override #2861 held (closes #206/#2858/#207), but the 12-05 wrap probe found **2 open transitive advisories**: glob GHSA-c6wh-w8c3-cv3g (MEDIUM) and minimatch GHSA-3924-r96c-gp9w (LOW), both `pnpm.overrides`-only fixes — TASK-1666 rides them into beta.257; (c) bot-client logs clean on pre-inflight reroll aborts (`#2857`), sync row-limit lead-budget (`#2841`), and prod deps (`#2850`); (d) next weekly-audit CI log shows advisory count only, no package/GHSA detail (`#2854`, TASK-1611).
+- **(watch, agent-checkable) beta.261 (2026-12-20 15:39 UTC, PR 2981), extraction idempotency & runtime fixes (#2964, #2969, #2971, #2972, #2977):** after prod deploy (0 prod digests written in 15:30Z→deploy window, none need regen), confirm new fact extractions stamp `memories.facts_extracted_at` without `ConcurrentExtractionConflictError` spikes, then re-count `TASK-1788` duplicates; monitor ai-worker/api-gateway/bot-client logs for `#2969` (OpenRouter 200-error-body surfacing), `#2971` (incognito anonymous row exclusion), `#2972` (glm-5.3-flash pin drop), and `#2977` (personality cache invalidation).
+- **(watch, agent-checkable) beta.260 (2026-12-18 00:57 UTC, PR 2954), extraction fact cap (#2952, TASK-1781):** post-deploy fact-extraction responses write at most 20 facts (schema backstop; the prompt asks ≤10); responses over 20 are skipped wholesale. TASK-1782's warn-log would make overshoots visible — until then silence is healthy (no runaway fact writes; per-response fact counts sit at ≤10).
+- **(watch, driver) beta.259 (2026-12-14 10:20 EST, PR 2944), free-route streams:** ai-worker stream timing lines and `truncated`/`cancelled` warns (a week sets TASK-1760's thresholds); mid-stream 429 → RATE_LIMIT (#2938); free vision tiers stream too, so read #2932's tier line beside them (TASK-880; free-route `bodyMs` spans the whole stream). GLM-flash routing anomaly → #2921 (`open-inference` dropped). Status: open.
+- **(watch, agent-checkable) beta.257 (2026-12-10 01:28 UTC, PR 2905):** (a) Dependabot alerts #210/#211 (glob/minimatch) close now that #2903 is on main; (b) `/usage` per-model rows split OpenRouter (`z-ai/glm-…`) from z.ai-direct bare slugs, as #2892 intends.
+- **(watch) beta.256 (2026-12-05 ~02:50 UTC, PR 2886; includes beta.255 leftovers):** TASK-1560 closes on the post-deploy <2m cache-bucket reading (#2866).
+- **(watch, agent-checkable from logs/CLI) beta.256:** (a) nightly `db-sync` cleared the 12-01 schema-version mismatch via `20261130044407_byok_provider_routing_opt_out` (verify on the next nightly run); (b) `pnpm ops security:advisories` open advisories — cross-spawn override #2861 held (closes #206/#2858/#207), but the 12-05 wrap probe found **2 open transitive advisories**: glob GHSA-c6wh-w8c3-cv3g (MEDIUM) and minimatch GHSA-3924-r96c-gp9w (LOW), both `pnpm.overrides`-only fixes — TASK-1666 rides them into beta.257; (c) bot-client logs clean on pre-inflight reroll aborts (`#2857`), sync row-limit lead-budget (`#2841`), and prod deps (`#2850`); (d) next weekly-audit CI log shows advisory count only, no package/GHSA detail (`#2854`, TASK-1611).
 
 ## 🧪 beta.252 smoke (shipped to main 2026-11-28 01:07Z; tiers per /tzurot-testing)
 

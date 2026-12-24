@@ -197,7 +197,7 @@ describe('Memory Fresh Handlers', () => {
       expect(mockCreateSuccessEmbed).toHaveBeenCalledWith(
         '🌱 Fresh Mode Disabled',
         expect.stringContaining(
-          'will use your memories, the recap of recent days and your history from other channels again'
+          'will use your memories again, plus the recap of recent days and your history from other channels where those are turned on'
         )
       );
     });
@@ -225,7 +225,7 @@ describe('Memory Fresh Handlers', () => {
       expect(stub.getFreshStatus).toHaveBeenCalledWith({ personalityId: undefined });
       expect(mockCreateInfoEmbed).toHaveBeenCalledWith(
         '🌱 Fresh Mode Status',
-        expect.stringContaining('not active')
+        expect.stringMatching(/not active.*where those are turned on/s)
       );
     });
 
