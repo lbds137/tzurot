@@ -8,7 +8,7 @@
 import { RETRY_CONFIG } from '@tzurot/common-types/constants/timing';
 import type { ConversationalRAGService } from '../../../../services/ConversationalRAGService.js';
 import type { RAGResponse } from '../../../../services/ConversationalRAGTypes.js';
-import type { GenerateAttemptOpts } from './autoPromotionFallback.js';
+import type { GenerateAttemptOpts, GenerateAttemptResult } from './autoPromotionFallback.js';
 import {
   buildRetryConfig,
   type EmbeddingServiceInterface,
@@ -31,6 +31,30 @@ import { hasBudgetForAttempt } from './llmBudget.js';
 
 const logger = createLogger('duplicateRetry');
 
+/** Attempt counters, reported on every exit whether the reply was accepted or rejected. */
+interface RetryCounters {
+  duplicateRetries: number;
+  emptyRetries: number;
+  echoRetries: number;
+  leakedThinkingRetries: number;
+}
+
+/**
+ * The single exit for a REJECTED reply: returns the best response seen and
+ * why it was rejected. The caller needs the reason (it never remembers a
+ * rejected reply and never delivers leaked thinking), so
+ * every rejected exit goes through here and none can return a reply without
+ * its reason.
+ */
+function returnRejected(
+  best: FallbackResponse,
+  counters: RetryCounters,
+  preservedThinking: string | undefined
+): GenerateAttemptResult {
+  restoreThinking(best.response, preservedThinking);
+  return { response: best.response, ...counters, rejectedAs: best.reason };
+}
+
 /**
  * Generate response with cross-turn duplication and empty response retry.
  * Treats duplicate and empty responses as retryable failures, matching LLM retry pattern.
@@ -40,6 +64,9 @@ const logger = createLogger('duplicateRetry');
  * - Empty content after post-processing (e.g., model produced only thinking blocks)
  * - Content that merely echoes the user's own message back
  * - Duplicate responses matching recent assistant messages (up to 5)
+ *
+ * When every attempt is rejected, returns the best rejected response with
+ * `rejectedAs` set to its reason; an accepted reply carries no `rejectedAs`.
  */
 // eslint-disable-next-line sonarjs/cognitive-complexity, complexity, max-lines-per-function, max-statements -- single cohesive retry loop; extracting sub-steps would scatter the state machine across files
 export async function generateWithDuplicateRetry(
@@ -49,13 +76,7 @@ export async function generateWithDuplicateRetry(
   // contract to the same attempt function, and a locally redeclared copy can
   // drift by one field without the compiler noticing at either end.
   opts: GenerateAttemptOpts
-): Promise<{
-  response: RAGResponse;
-  duplicateRetries: number;
-  emptyRetries: number;
-  echoRetries: number;
-  leakedThinkingRetries: number;
-}> {
+): Promise<GenerateAttemptResult> {
   const {
     personality,
     message,
@@ -103,14 +124,11 @@ export async function generateWithDuplicateRetry(
       if (prior === undefined) {
         throw new Error('[GenerationStep] Unexpected: no response generated');
       }
-      restoreThinking(prior.response, preservedThinking);
-      return {
-        response: prior.response,
-        duplicateRetries,
-        emptyRetries,
-        echoRetries,
-        leakedThinkingRetries,
-      };
+      return returnRejected(
+        prior,
+        { duplicateRetries, emptyRetries, echoRetries, leakedThinkingRetries },
+        preservedThinking
+      );
     }
 
     // Reset diagnostic timing to prevent stale end timestamps from a prior
@@ -158,14 +176,11 @@ export async function generateWithDuplicateRetry(
       // instead of propagating the error and losing valid content.
       if (fallback !== undefined) {
         logFallbackUsed(fallback, jobId);
-        restoreThinking(fallback.response, preservedThinking);
-        return {
-          response: fallback.response,
-          duplicateRetries,
-          emptyRetries,
-          echoRetries,
-          leakedThinkingRetries,
-        };
+        return returnRejected(
+          fallback,
+          { duplicateRetries, emptyRetries, echoRetries, leakedThinkingRetries },
+          preservedThinking
+        );
       }
       // No fallback available - rethrow to preserve existing error behavior
       throw error;
@@ -187,8 +202,11 @@ export async function generateWithDuplicateRetry(
     }
     if (emptyAction === 'return') {
       emptyRetries++;
-      restoreThinking(response, preservedThinking);
-      return { response, duplicateRetries, emptyRetries, echoRetries, leakedThinkingRetries };
+      return returnRejected(
+        selectBetterFallback(fallback, { response, reason: 'empty', attempt }),
+        { duplicateRetries, emptyRetries, echoRetries, leakedThinkingRetries },
+        preservedThinking
+      );
     }
 
     // Echoed input: content that is the user's own message back. Checked after
@@ -210,27 +228,31 @@ export async function generateWithDuplicateRetry(
     }
     if (echoAction === 'return') {
       echoRetries++;
-      restoreThinking(response, preservedThinking);
-      return { response, duplicateRetries, emptyRetries, echoRetries, leakedThinkingRetries };
+      return returnRejected(
+        selectBetterFallback(fallback, { response, reason: 'echo', attempt }),
+        { duplicateRetries, emptyRetries, echoRetries, leakedThinkingRetries },
+        preservedThinking
+      );
     }
 
     // Leaked chain-of-thought (reasoning glitch) — retry with fallback
     if (response.onlyThinkingProduced === true) {
       leakedThinkingRetries++;
+      fallback = selectBetterFallback(fallback, { response, reason: 'leaked-thinking', attempt });
       if (attempt < maxAttempts) {
         logger.warn({ jobId, attempt }, 'Leaked chain-of-thought — retrying');
-        fallback = selectBetterFallback(fallback, {
-          response,
-          reason: 'leaked-thinking',
-          attempt,
-        });
         continue;
       }
-      // Final attempt also leaked — log for flight recorder, then fall through
-      // to duplicate check. Bad response > no response.
+      // Final attempt also leaked. Leaked chain-of-thought is never a sendable
+      // reply, so this exits as rejected without reaching the duplicate check.
       logger.error(
         { jobId, attempt, contentLength: response.content.length },
         'All attempts produced leaked chain-of-thought'
+      );
+      return returnRejected(
+        fallback,
+        { duplicateRetries, emptyRetries, echoRetries, leakedThinkingRetries },
+        preservedThinking
       );
     }
     // Check for duplicate responses (async: includes semantic embedding layer)
@@ -273,8 +295,11 @@ export async function generateWithDuplicateRetry(
       isGuestMode,
     });
     if (dupAction === 'return') {
-      restoreThinking(response, preservedThinking);
-      return { response, duplicateRetries, emptyRetries, echoRetries, leakedThinkingRetries };
+      return returnRejected(
+        fallback,
+        { duplicateRetries, emptyRetries, echoRetries, leakedThinkingRetries },
+        preservedThinking
+      );
     }
   }
 

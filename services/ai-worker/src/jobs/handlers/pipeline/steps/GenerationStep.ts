@@ -5,12 +5,6 @@
  */
 
 import { type AIProvider } from '@tzurot/common-types/constants/ai';
-import {
-  ApiErrorCategory,
-  ApiErrorType,
-  generateErrorReferenceId,
-  USER_ERROR_MESSAGES,
-} from '@tzurot/common-types/constants/error';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { type MessageContent } from '@tzurot/common-types/types/ai';
 import {
@@ -36,12 +30,12 @@ import {
   type QuotaFallbackDeps,
 } from './quotaFallbackRunner.js';
 import { composeGenerationFailureResult } from './generationFailureResult.js';
+import { exhaustedResponseFailure } from './exhaustedResponseFailure.js';
 import { validatePrerequisites, enforceGuestFreeTierQuota } from './generationStepValidation.js';
 import { generateWithDuplicateRetry } from './duplicateRetry.js';
 import { piggybackFields } from './guestModeOverrides.js';
 import { logDuplicateDetectionSetup } from './duplicateDetectionDiagnostics.js';
 import { getRecentAssistantMessages } from '../../../../utils/conversationHistoryUtils.js';
-import { storeDiagnosticLog } from './diagnosticStorage.js';
 import { buildConversationContext } from './conversationContextBuilder.js';
 import { stampLlmDeadline } from './llmBudget.js';
 
@@ -315,6 +309,7 @@ export class GenerationStep implements IPipelineStep {
         emptyRetries,
         echoRetries,
         leakedThinkingRetries,
+        rejectedAs,
         effectiveProviderUsed,
         effectiveIsGuestMode,
         quotaFallback: reactiveQuotaFallback,
@@ -368,75 +363,30 @@ export class GenerationStep implements IPipelineStep {
       );
 
       // Final check for empty content (fallback after retry loop exhausted)
-      // This handles the case where all retries still produced empty responses
-      if (response.content.length === 0) {
-        const emptyErrorMessage = 'LLM returned empty response after all retry attempts';
-        const emptyReferenceId = generateErrorReferenceId();
-
-        logger.warn(
-          {
-            jobId: job.id,
-            hasThinking: response.thinkingContent !== undefined,
-            thinkingLength: response.thinkingContent?.length ?? 0,
-            emptyRetries,
-          },
-          'All retry attempts produced empty content'
-        );
-
-        // Record error for diagnostic flight recorder
-        diagnosticCollector.recordError({
-          message: emptyErrorMessage,
-          category: ApiErrorCategory.EMPTY_RESPONSE,
-          referenceId: emptyReferenceId,
-          failedAtStage: 'GenerationStep (empty after retries)',
-        });
-
-        // Store diagnostic data for failures (fire-and-forget)
-        storeDiagnosticLog(
-          this.prisma,
+      // This handles the case where all retries still produced empty responses.
+      // A final leaked-thinking attempt carries the leaked text as content but is
+      // not sendable, so it takes this same EMPTY_RESPONSE failure. The leaked
+      // text never enters the result, the logs or the error message.
+      if (response.content.length === 0 || rejectedAs === 'leaked-thinking') {
+        return exhaustedResponseFailure({
+          context,
+          requestId,
+          jobId: job.id,
+          personalityErrorMessage: personality.errorMessage,
+          response,
+          rejectedAs,
+          emptyRetries,
+          processingTimeMs,
+          configSource,
+          auth,
+          effectiveIsGuestMode,
+          servedProvider,
+          fallbackFromProvider,
+          fallthroughTriggered: effectiveFallthrough,
+          quotaFallbackInfo,
           diagnosticCollector,
-          response.modelUsed ?? 'unknown',
-          servedProvider ?? 'unknown'
-        );
-
-        return {
-          ...context,
-          result: {
-            requestId,
-            success: false,
-            error: emptyErrorMessage,
-            personalityErrorMessage: personality.errorMessage,
-            errorInfo: {
-              type: ApiErrorType.TRANSIENT,
-              category: ApiErrorCategory.EMPTY_RESPONSE,
-              userMessage: USER_ERROR_MESSAGES[ApiErrorCategory.EMPTY_RESPONSE],
-              technicalMessage: emptyErrorMessage,
-              referenceId: emptyReferenceId,
-              shouldRetry: false, // Already retried with escalated params - model consistently produces empty
-            },
-            metadata: {
-              processingTimeMs,
-              modelUsed: response.modelUsed,
-              providerUsed: servedProvider,
-              fallbackFromProvider,
-              fallthroughTriggered: effectiveFallthrough,
-              configSource,
-              // Effective guest-mode after any mid-turn credential swap (a
-              // credit-exhausted BYOK request retargeted onto the system key
-              // ran with guest semantics) — mirrors providerUsed above; the
-              // usage row's byok column derives from this.
-              isGuestMode: effectiveIsGuestMode ?? isGuestMode,
-              // Include thinking content so it can be shown even on failure
-              thinkingContent: response.thinkingContent,
-              footerStyle: context.configOverrides?.footerStyle,
-              // A retarget may have fired even though the new model then
-              // produced only empty responses — the swap still happened and
-              // must still be announced (never silent).
-              quotaFallback: quotaFallbackInfo,
-              ...piggybackFields(auth),
-            },
-          },
-        };
+          prisma: this.prisma,
+        });
       }
 
       // Success-path diagnostic store happens in LLMGenerationHandler
@@ -450,22 +400,33 @@ export class GenerationStep implements IPipelineStep {
       // duplicate memory bug - see memory:cleanup command). Wrapped in
       // try-catch: memory storage failure shouldn't fail the job since the
       // user already has their validated response.
-      const mainStored = await storeMainDeferredMemory(
-        this.ragService,
-        effectivePersonality,
-        conversationContext,
-        response,
-        job.id
-      );
+      // A rejected reply (every attempt was rejected; this is the best of them)
+      // is delivered but never remembered, so neither store runs for it.
+      let storedMemories: (StoredInteractionIds | null)[] = [];
+      if (rejectedAs === undefined) {
+        const mainStored = await storeMainDeferredMemory(
+          this.ragService,
+          effectivePersonality,
+          conversationContext,
+          response,
+          job.id
+        );
 
-      const skippedStored = await storeSkippedDeferredMemories(
-        this.ragService,
-        effectivePersonality,
-        conversationContext,
-        response.skippedDeferredMemories,
-        job.id
-      );
-      const rerollMemory = buildRerollMemory(jobContext.reroll, [mainStored, ...skippedStored]);
+        const skippedStored = await storeSkippedDeferredMemories(
+          this.ragService,
+          effectivePersonality,
+          conversationContext,
+          response.skippedDeferredMemories,
+          job.id
+        );
+        storedMemories = [mainStored, ...skippedStored];
+      } else {
+        logger.info(
+          { jobId: job.id, reason: rejectedAs },
+          'Skipping memory storage for a rejected reply'
+        );
+      }
+      const rerollMemory = buildRerollMemory(jobContext.reroll, storedMemories);
 
       return {
         ...context,

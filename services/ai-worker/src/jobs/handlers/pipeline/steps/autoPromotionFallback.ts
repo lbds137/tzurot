@@ -42,6 +42,7 @@ import {
   type KeyProvenance,
 } from '../../../../services/effectiveTier.js';
 import { hasBudgetForAttempt } from './llmBudget.js';
+import type { FallbackResponse } from './RetryDecisionHelper.js';
 
 const logger = createLogger('AutoPromotionFallback');
 
@@ -92,6 +93,13 @@ export interface GenerateAttemptResult {
   emptyRetries: number;
   echoRetries: number;
   leakedThinkingRetries: number;
+  /**
+   * Why the retry loop rejected the reply it returns, set only when every
+   * attempt was rejected and this is the best of them. Absent when the reply
+   * was accepted. A rejected reply is never remembered; a repeat or echo is
+   * still delivered, leaked thinking and an empty reply are not.
+   */
+  rejectedAs?: FallbackResponse['reason'];
   /**
    * The provider that actually served the request when it differs from the
    * configured/promoted provider — set to `OpenRouter` only when the fallback

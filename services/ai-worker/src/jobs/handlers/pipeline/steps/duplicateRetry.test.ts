@@ -224,4 +224,142 @@ describe('generateWithDuplicateRetry', () => {
       expect(result.duplicateRetries).toBe(1);
     });
   });
+
+  describe('rejectedAs: why the returned reply was rejected', () => {
+    const DUP = 'this response is stuck on repeat saying the very same thing every attempt';
+    const LEAK =
+      'The user is asking about X.\nKey elements: tone, style.\nI should respond with Y.';
+    const ECHO_MESSAGE =
+      'Tell me about the garden you were describing yesterday, the one behind the old chapel.';
+    const GOOD = 'a fresh and totally different reply about another topic entirely';
+
+    const leakedResponse = (content: string): RAGResponse =>
+      ({ ...ragResponse(content), onlyThinkingProduced: true }) as RAGResponse;
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('leaked x3 is rejected as leaked-thinking', async () => {
+      const ragService = ragServiceReturning(
+        leakedResponse(LEAK),
+        leakedResponse(LEAK),
+        leakedResponse(LEAK)
+      );
+
+      const result = await generateWithDuplicateRetry(ragService, undefined, baseOpts());
+
+      expect(result.rejectedAs).toBe('leaked-thinking');
+      expect(result.leakedThinkingRetries).toBe(3);
+    });
+
+    it('duplicate x3 is rejected as duplicate', async () => {
+      const ragService = ragServiceReturning(ragResponse(DUP), ragResponse(DUP), ragResponse(DUP));
+
+      const result = await generateWithDuplicateRetry(ragService, undefined, baseOpts([DUP]));
+
+      expect(result.rejectedAs).toBe('duplicate');
+    });
+
+    it('echo x3 is rejected as echo', async () => {
+      const ragService = ragServiceReturning(
+        ragResponse(ECHO_MESSAGE),
+        ragResponse(ECHO_MESSAGE),
+        ragResponse(ECHO_MESSAGE)
+      );
+
+      const result = await generateWithDuplicateRetry(ragService, undefined, {
+        ...baseOpts(),
+        message: ECHO_MESSAGE as MessageContent,
+      });
+
+      expect(result.rejectedAs).toBe('echo');
+    });
+
+    it('echo, then leaked twice: the ECHO is returned, not the later leaked attempt', async () => {
+      const ragService = ragServiceReturning(
+        ragResponse(ECHO_MESSAGE),
+        leakedResponse(LEAK),
+        leakedResponse(LEAK)
+      );
+
+      const result = await generateWithDuplicateRetry(ragService, undefined, {
+        ...baseOpts(),
+        message: ECHO_MESSAGE as MessageContent,
+      });
+
+      expect(result.response.content).toBe(ECHO_MESSAGE);
+      expect(result.rejectedAs).toBe('echo');
+    });
+
+    it('duplicate, then empty twice: the DUPLICATE is returned', async () => {
+      const ragService = ragServiceReturning(ragResponse(DUP), ragResponse(''), ragResponse(''));
+
+      const result = await generateWithDuplicateRetry(ragService, undefined, baseOpts([DUP]));
+
+      expect(result.response.content).toBe(DUP);
+      expect(result.rejectedAs).toBe('duplicate');
+    });
+
+    it('leaked, then the LLM call throws: the leaked fallback is returned as leaked-thinking', async () => {
+      const generateResponse = vi
+        .fn()
+        .mockResolvedValueOnce(leakedResponse(LEAK))
+        .mockRejectedValueOnce(new Error('provider failed'));
+      const ragService = { generateResponse } as unknown as ConversationalRAGService;
+
+      const result = await generateWithDuplicateRetry(ragService, undefined, baseOpts());
+
+      expect(result.rejectedAs).toBe('leaked-thinking');
+    });
+
+    it('duplicate, then a spent budget: the duplicate is returned as duplicate', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(Date.now());
+      const deadline = stampLlmDeadline();
+      const spend = TIMEOUTS.LLM_JOB_BUDGET - TIMEOUTS.LLM_PER_ATTEMPT + 50_000;
+      const generateResponse = vi.fn().mockImplementationOnce(async () => {
+        vi.advanceTimersByTime(spend);
+        return ragResponse(DUP);
+      });
+      const ragService = { generateResponse } as unknown as ConversationalRAGService;
+
+      const result = await generateWithDuplicateRetry(ragService, undefined, {
+        ...baseOpts([DUP]),
+        llmDeadline: deadline,
+      });
+
+      expect(generateResponse).toHaveBeenCalledTimes(1);
+      expect(result.rejectedAs).toBe('duplicate');
+    });
+
+    it('leaked, then a spent budget: the leaked reply is returned as leaked-thinking', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(Date.now());
+      const deadline = stampLlmDeadline();
+      const spend = TIMEOUTS.LLM_JOB_BUDGET - TIMEOUTS.LLM_PER_ATTEMPT + 50_000;
+      const generateResponse = vi.fn().mockImplementationOnce(async () => {
+        vi.advanceTimersByTime(spend);
+        return leakedResponse(LEAK);
+      });
+      const ragService = { generateResponse } as unknown as ConversationalRAGService;
+
+      const result = await generateWithDuplicateRetry(ragService, undefined, {
+        ...baseOpts(),
+        llmDeadline: deadline,
+      });
+
+      expect(generateResponse).toHaveBeenCalledTimes(1);
+      expect(result.rejectedAs).toBe('leaked-thinking');
+    });
+
+    it('duplicate, then a good reply: the accepted reply carries no rejectedAs', async () => {
+      const ragService = ragServiceReturning(ragResponse(DUP), ragResponse(GOOD));
+
+      const result = await generateWithDuplicateRetry(ragService, undefined, baseOpts([DUP]));
+
+      expect(result.response.content).toBe(GOOD);
+      expect(result).not.toHaveProperty('rejectedAs');
+    });
+  });
 });

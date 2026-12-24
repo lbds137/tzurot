@@ -265,7 +265,7 @@ describe('logDuplicateDetection', () => {
 
 describe('selectBetterFallback', () => {
   function createFallback(
-    reason: 'empty' | 'duplicate' | 'leaked-thinking',
+    reason: 'empty' | 'duplicate' | 'leaked-thinking' | 'echo',
     attempt: number,
     content = 'fallback content'
   ): FallbackResponse {
@@ -345,6 +345,19 @@ describe('selectBetterFallback', () => {
     const result = selectBetterFallback(existing, candidate);
     // leaked-thinking ranks higher than empty regardless of attempt order
     expect(result).toBe(existing);
+  });
+
+  it('should prefer echo over leaked-thinking when the leak came later', () => {
+    const existing = createFallback('echo', 1, 'The echoed user message');
+    const candidate = createFallback('leaked-thinking', 2);
+    // A sendable echo must not be displaced by raw chain-of-thought
+    expect(selectBetterFallback(existing, candidate)).toBe(existing);
+  });
+
+  it('should prefer echo over leaked-thinking when the echo came later', () => {
+    const existing = createFallback('leaked-thinking', 1, 'Analytical content');
+    const candidate = createFallback('echo', 2, 'The echoed user message');
+    expect(selectBetterFallback(existing, candidate)).toBe(candidate);
   });
 });
 
