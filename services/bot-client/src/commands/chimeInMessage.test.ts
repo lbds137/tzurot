@@ -79,6 +79,24 @@ describe('Chime In context-menu command', () => {
     );
   });
 
+  it('a private reply summons privately but gets no stranger notice (the notice is for a chosen as: stranger)', async () => {
+    lookupMock.mockResolvedValue({
+      personalityId: 'pers-1',
+      personalityName: 'Lila',
+      personalitySlug: 'lila',
+      role: 'assistant',
+      incognito: true,
+    });
+    const interaction = makeInteraction();
+
+    await chimeInMessageCommand.execute(interaction);
+
+    expect(runCharacterTurnMock).toHaveBeenCalledTimes(1);
+    const [, params] = runCharacterTurnMock.mock.calls[0] as [unknown, Record<string, unknown>];
+    expect(params.incognitoOption).toBe(true);
+    expect(params).not.toHaveProperty('strangerNotice');
+  });
+
   it('non-incognito reply → non-incognito turn: carries incognito=false from history into runCharacterTurn', async () => {
     lookupMock.mockResolvedValue({
       personalityId: 'pers-1',

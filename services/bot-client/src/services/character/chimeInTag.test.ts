@@ -454,6 +454,118 @@ describe('runTagChimeIn', () => {
   });
 });
 
+describe('stranger notice (chosen as: stranger)', () => {
+  const STRANGER_TAG_NOTICE =
+    "🫥 **These characters were asked by a stranger.** They aren't given your persona or their memories of you, and they won't remember this.";
+
+  it('appends the tag notice to the sampling notice in one edit when the pool is sampled', async () => {
+    mockGetMultiTagCap.mockResolvedValue(2);
+    mockGetCachedPersonalities.mockResolvedValue({
+      kind: 'ok',
+      value: [
+        makeSummary('a', { tags: ['fantasy'] }),
+        makeSummary('b', { tags: ['fantasy'] }),
+        makeSummary('c', { tags: ['fantasy'] }),
+      ],
+    });
+    const ctx = makeContext();
+
+    await runTagChimeIn(ctx, { tag: 'fantasy', incognitoOption: true });
+
+    expect(ctx.editReply).toHaveBeenCalledTimes(1);
+    const { content } = vi.mocked(ctx.editReply).mock.calls[0][0] as { content: string };
+    expect(content).toMatch(/^🎲 3 characters carry `fantasy` — picked 2 at random: .+\n/u);
+    expect(content.endsWith(`\n${STRANGER_TAG_NOTICE}`)).toBe(true);
+    expect(ctx.deleteReply).not.toHaveBeenCalled();
+  });
+
+  it('keeps the combined sampling and stranger content inside the Discord message ceiling', async () => {
+    const longName = 'N'.repeat(255);
+    mockGetMultiTagCap.mockResolvedValue(9);
+    mockGetCachedPersonalities.mockResolvedValue({
+      kind: 'ok',
+      value: Array.from({ length: 12 }, (_unused, i) =>
+        makeSummary(`slug-${i}`, { displayName: `${longName}${i}`, tags: ['fantasy'] })
+      ),
+    });
+    const ctx = makeContext();
+
+    await runTagChimeIn(ctx, { tag: 'fantasy', incognitoOption: true });
+
+    const { content } = vi.mocked(ctx.editReply).mock.calls[0][0] as { content: string };
+    expect(content.length).toBeLessThanOrEqual(DISCORD_LIMITS.MESSAGE_LENGTH);
+    expect(content).toMatch(/…and \d+ more\n/u);
+    expect(content.endsWith(`\n${STRANGER_TAG_NOTICE}`)).toBe(true);
+  });
+
+  it('replaces the deleted reply with the tag notice when the whole pool responds', async () => {
+    mockGetCachedPersonalities.mockResolvedValue({
+      kind: 'ok',
+      value: [makeSummary('a', { tags: ['fantasy'] }), makeSummary('b', { tags: ['fantasy'] })],
+    });
+    const ctx = makeContext();
+
+    await runTagChimeIn(ctx, { tag: 'fantasy', incognitoOption: true });
+
+    expect(ctx.editReply).toHaveBeenCalledTimes(1);
+    expect(ctx.editReply).toHaveBeenCalledWith({ content: STRANGER_TAG_NOTICE });
+    expect(ctx.deleteReply).not.toHaveBeenCalled();
+  });
+
+  it('uses the one-character text, naming the character, when one character is sampled', async () => {
+    mockGetCachedPersonalities.mockResolvedValue({
+      kind: 'ok',
+      value: [makeSummary('ana', { displayName: 'Ana', tags: ['fantasy'] })],
+    });
+    const ctx = makeContext();
+
+    await runTagChimeIn(ctx, { tag: 'fantasy', incognitoOption: true });
+
+    expect(ctx.editReply).toHaveBeenCalledWith({
+      content: expect.stringContaining('🫥 **Ana was summoned as a stranger.**'),
+    });
+    expect(ctx.deleteReply).not.toHaveBeenCalled();
+  });
+
+  it('posts no stranger notice when the stranger was only the default', async () => {
+    mockGetMultiTagCap.mockResolvedValue(2);
+    mockGetCachedPersonalities.mockResolvedValue({
+      kind: 'ok',
+      value: [
+        makeSummary('a', { tags: ['fantasy'] }),
+        makeSummary('b', { tags: ['fantasy'] }),
+        makeSummary('c', { tags: ['fantasy'] }),
+      ],
+    });
+    const ctx = makeContext();
+
+    await runTagChimeIn(ctx, { tag: 'fantasy', incognitoOption: null });
+
+    const { content } = vi.mocked(ctx.editReply).mock.calls[0][0] as { content: string };
+    expect(content).not.toContain('asked by a stranger');
+    expect(content).not.toContain('summoned as a stranger');
+  });
+
+  it('never hands the notice to a per-character turn', async () => {
+    mockGetMultiTagCap.mockResolvedValue(2);
+    mockGetCachedPersonalities.mockResolvedValue({
+      kind: 'ok',
+      value: [
+        makeSummary('a', { tags: ['fantasy'] }),
+        makeSummary('b', { tags: ['fantasy'] }),
+        makeSummary('c', { tags: ['fantasy'] }),
+      ],
+    });
+
+    await runTagChimeIn(makeContext(), { tag: 'fantasy', incognitoOption: true });
+
+    expect(mockRunCharacterTurn).toHaveBeenCalledTimes(2);
+    for (const call of mockRunCharacterTurn.mock.calls) {
+      expect(call[1]).not.toHaveProperty('strangerNotice');
+    }
+  });
+});
+
 describe('pre-sample gates', () => {
   describe('denylist filtering', () => {
     it('excludes a denied character from the pool before it ever reaches a turn', async () => {
