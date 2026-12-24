@@ -1,11 +1,10 @@
 ---
 id: TASK-1930
 title: Drop stored quotes of a message that was deleted on Discord
-status: In Progress
-assignee:
-  - Tzurot
+status: To Do
+assignee: []
 created_date: '2026-12-24T01:52:28Z'
-updated_date: '2026-12-24T07:52:41Z'
+updated_date: '2026-12-24T18:40:09Z'
 labels:
   - area:ai-worker
   - size:S
@@ -26,3 +25,9 @@ Acceptance:
 - A test quotes a stored message, deletes the source, and the next prompt does not carry the quoted text.
 - A quote whose source still exists is unchanged.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- 2026-12-24: spec is ready (docs/local), but PR 3070 changes the same forgetDeletedMessages.ts; build this after 3070 merges.
+<!-- SECTION:NOTES:END -->

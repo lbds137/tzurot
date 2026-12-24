@@ -1,9 +1,11 @@
 ---
 id: TASK-1928
 title: Load the whole denylist, in a fixed order
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot
 created_date: '2026-12-24T01:32:49Z'
+updated_date: '2026-12-24T18:40:04Z'
 labels:
   - area:api-gateway
   - size:S

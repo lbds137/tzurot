@@ -28,3 +28,14 @@ What: (1) give the vector search its own longer timeout and one retry, since the
 
 Acceptance: a unit test covers the timeout and the single retry; one week of prod logs shows no reply generated without memories because of a timeout.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Evidence, 2026-12-24.
+
+- Confirmed: all 6 failures were refused at commit (P2028, operation commit, 5,009 to 10,578 ms), so the search had finished and its rows were thrown away. Not a wait for a pool connection: that error has an empty meta (probed). All 6 are the largest persona (23.9k memories) on the search across all characters.
+- Supported, not proven: cold disk reads. Prod plans, read-only: 841 of 907 ms and 961 of 1,008 ms were disk reads on first runs of single-character searches; repeats took 29 and 37 ms. The all-character search took 212 to 287 ms with data mostly cached. No 5 to 10 s run was reproduced, and that persona may simply be the busiest.
+- For part (3): the embedding column is stored out of line (attstorage e), so each candidate row costs extra page fetches: about 119k buffer accesses for one all-character search. Repeated runs still read about 10.5k blocks from outside shared_buffers. That search is a sequential scan and does not use the vector index, so dropping the index does not shrink it.
+- Count acceptance on the adapter line "Failed to query memories": the shared helper also serves facts and /memory search, so its own error line over-counts replies without memories.
+<!-- SECTION:NOTES:END -->
