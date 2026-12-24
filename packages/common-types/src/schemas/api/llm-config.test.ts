@@ -12,6 +12,7 @@ import {
   ListLlmConfigsResponseSchema,
   CreateLlmConfigResponseSchema,
   DeleteLlmConfigResponseSchema,
+  LlmConfigDeleteUsageResponseSchema,
   GetLlmConfigResponseSchema,
   UpdateLlmConfigResponseSchema,
   SetDefaultLlmConfigResponseSchema,
@@ -339,6 +340,39 @@ describe('LLM Config API Contract Tests', () => {
       const response = { success: true };
 
       const result = DeleteLlmConfigResponseSchema.safeParse(response);
+      expect(result.success).toBe(false);
+    });
+  });
+
+  describe('LlmConfigDeleteUsageResponseSchema', () => {
+    const validUsage = {
+      ownDefaultChat: true,
+      ownDefaultVision: false,
+      ownCharacterChat: true,
+      ownCharacterVision: false,
+      characterChatDefault: false,
+      characterVisionDefault: true,
+      otherPeople: false,
+    };
+
+    it('should validate a response with all seven flags', () => {
+      const result = LlmConfigDeleteUsageResponseSchema.safeParse({ usage: validUsage });
+      expect(result.success).toBe(true);
+    });
+
+    it.each(Object.keys(validUsage))('should reject a response missing %s', flag => {
+      const usage: Record<string, boolean> = { ...validUsage };
+      delete usage[flag];
+
+      const result = LlmConfigDeleteUsageResponseSchema.safeParse({ usage });
+      expect(result.success).toBe(false);
+    });
+
+    it('should reject a number in place of a boolean', () => {
+      // Booleans only: the owner of a preset must not learn how many people use it
+      const result = LlmConfigDeleteUsageResponseSchema.safeParse({
+        usage: { ...validUsage, otherPeople: 3 },
+      });
       expect(result.success).toBe(false);
     });
   });
