@@ -1,15 +1,14 @@
 ---
 id: TASK-1926
 title: Sticker descriptions are paid by the bot, with a daily limit
-status: In Progress
-assignee:
-  - Tzurot
+status: To Do
+assignee: []
 created_date: '2026-12-24T01:32:07Z'
-updated_date: '2026-12-24T19:07:16Z'
+updated_date: '2026-12-24T19:37:09Z'
 labels:
   - area:ai-worker
   - size:M
-  - state:ready
+  - state:dependent
 dependencies: []
 priority: medium
 ordinal: 1885000
@@ -34,4 +33,8 @@ Counts taken 2026-12-24 from the prod ai-worker logs (read-only, the "tier serve
 - Together about 300 paid in about 3.4 days, so roughly 90 a day for ALL images. That is a ceiling for stickers, not the sticker count: the line does not say whether the image was a sticker.
 - First step: add an isSticker field to that log line, ship it with the next ai-worker change, and take the limit from a few days of it.
 - The counter is services/ai-worker/src/services/VisionFallbackQuota.ts (100 per user per UTC day, fails open). It counts per user; a sticker limit for the whole bot needs its own key.
+
+2026-12-24: the first step shipped to develop in PR 3086 (isSticker on the "tier served" line). Next: a few days of prod logs after the release that carries it. How to count:
+- Paid sticker descriptions are the lines with isSticker true and fromCache false.
+- Only successes are counted. A paid attempt that fails is logged on other lines (the exhausted-chain warning and the per-tier failures), which do not carry isSticker. Add it there in the main change, so the limit covers spend and not only served descriptions.
 <!-- SECTION:DESCRIPTION:END -->
