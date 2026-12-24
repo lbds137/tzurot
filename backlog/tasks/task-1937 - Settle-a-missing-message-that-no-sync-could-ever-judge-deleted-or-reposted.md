@@ -4,10 +4,11 @@ title: Settle a missing message that no sync could ever judge deleted or reposte
 status: To Do
 assignee: []
 created_date: '2026-12-24T04:24:53Z'
+updated_date: '2026-12-24T14:01:14Z'
 labels:
   - area:db
   - size:M
-  - state:owner
+  - state:dependent
 dependencies: []
 priority: medium
 ordinal: 1895000
@@ -22,6 +23,7 @@ What: remember which rows were deferred and when, judge them again without needi
 
 Acceptance: a component test defers a row, lets it leave the fetched history, and finds it settled after the set age; a reposted message in the same test is still kept.
 
-Owner question: when PluralKit still gives no answer after a day of retries, should the message and its memory be forgotten?
-Recommendation: yes, forget after 24 hours of retries - by then an outage is unlikely, and keeping what someone deleted is worse than losing one reposted message.
+Decided by the owner, 2026-12-24: when PluralKit still gives no answer after 24 hours, forget the message and its memory. By then an outage is unlikely, and keeping what someone deleted is worse than losing one reposted message.
+
+Blocked by: TASK-1858 (PR 3070) must be on develop first; it adds the deferred verdict this settles.
 <!-- SECTION:DESCRIPTION:END -->
