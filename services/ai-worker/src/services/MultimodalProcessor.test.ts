@@ -1342,4 +1342,97 @@ describe('MultimodalProcessor', () => {
       expect(mockCreateChatModel).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe('bot-paid marker (botPays) on the no-auth describe path', () => {
+    const FREE_VISION = 'gemma/free-vision:free';
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      mockCreateChatModel.mockClear();
+      systemSettingMock.mockImplementation(key => {
+        if (key === 'fallbackVisionModel') {
+          return SYSTEM_SETTINGS_FALLBACKS.fallbackVisionModel;
+        }
+        if (key === 'fallbackVisionModelFree') {
+          return FREE_VISION;
+        }
+        return undefined;
+      });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('a STICKER with no visionAuth reaches createChatModel with botPays true', async () => {
+      const sticker: AttachmentMetadata = {
+        id: '111222333444555666',
+        url: 'https://cdn.discordapp.com/stickers/111222333444555666.png',
+        name: 'partyblob',
+        contentType: CONTENT_TYPES.IMAGE_PNG,
+        isSticker: true,
+      };
+
+      const promise = processAttachments([sticker], mockPersonality, {
+        isGuestMode: false,
+      });
+      await vi.runAllTimersAsync();
+      await promise;
+
+      expect(mockCreateChatModel).toHaveBeenCalled();
+      expect(mockCreateChatModel.mock.calls[0][0]).toEqual(
+        expect.objectContaining({ botPays: true })
+      );
+    });
+
+    it('a USER image never reaches createChatModel marked botPays', async () => {
+      const userImage: AttachmentMetadata = {
+        url: 'https://cdn.discordapp.com/photo.png',
+        name: 'photo.png',
+        contentType: CONTENT_TYPES.IMAGE_PNG,
+        size: 1024,
+      };
+
+      const promise = processAttachments([userImage], mockPersonality, {
+        isGuestMode: false,
+        userApiKey: 'user-test-key-12345',
+      });
+      await vi.runAllTimersAsync();
+      await promise;
+
+      expect(mockCreateChatModel).toHaveBeenCalled();
+      for (const call of mockCreateChatModel.mock.calls) {
+        expect((call[0] as { botPays?: true }).botPays).toBeUndefined();
+      }
+    });
+
+    it('a GUEST user image on the no-auth path resolves to the free vision model, never a paid one, and is not marked', async () => {
+      // AuthStep's error-recovery guest auth reaches this path with isGuestMode
+      // true and no key. selectVisionModel must free-force the paid configured model.
+      const paidVisionPersonality: LoadedPersonality = {
+        ...mockPersonality,
+        visionModel: 'paid/vision-model',
+      };
+      const userImage: AttachmentMetadata = {
+        url: 'https://cdn.discordapp.com/photo.png',
+        name: 'photo.png',
+        contentType: CONTENT_TYPES.IMAGE_PNG,
+        size: 1024,
+      };
+
+      const promise = processAttachments([userImage], paidVisionPersonality, {
+        isGuestMode: true,
+      });
+      await vi.runAllTimersAsync();
+      await promise;
+
+      expect(mockCreateChatModel).toHaveBeenCalled();
+      const args = mockCreateChatModel.mock.calls[0][0] as {
+        modelName?: string;
+        botPays?: true;
+      };
+      expect(args.modelName).toBe(FREE_VISION);
+      expect(args.botPays).toBeUndefined();
+    });
+  });
 });

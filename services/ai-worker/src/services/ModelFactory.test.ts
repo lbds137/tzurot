@@ -86,7 +86,7 @@ vi.mock('../utils/reasoningModelUtils.js', () => ({
   isReasoningModel: (modelName: string) => mockIsReasoningModel(modelName),
 }));
 
-import { AIProvider } from '@tzurot/common-types/constants/ai';
+import { AIProvider, FREE_ROUTER_MODEL } from '@tzurot/common-types/constants/ai';
 import { OPENROUTER_ROUTING } from '@tzurot/common-types/constants/openrouterRouting';
 import {
   AdvancedParamsSchema,
@@ -184,6 +184,7 @@ describe('ModelFactory', () => {
     it('should pass topP to ChatOpenAI', () => {
       const config: ModelConfig = {
         modelName: 'test-model',
+        apiKey: 'test-api-key',
         topP: 0.95,
       };
 
@@ -199,6 +200,7 @@ describe('ModelFactory', () => {
     it('should pass frequencyPenalty to ChatOpenAI', () => {
       const config: ModelConfig = {
         modelName: 'test-model',
+        apiKey: 'test-api-key',
         frequencyPenalty: 0.5,
       };
 
@@ -214,6 +216,7 @@ describe('ModelFactory', () => {
     it('should pass presencePenalty to ChatOpenAI', () => {
       const config: ModelConfig = {
         modelName: 'test-model',
+        apiKey: 'test-api-key',
         presencePenalty: 0.3,
       };
 
@@ -229,6 +232,7 @@ describe('ModelFactory', () => {
     it('should pass maxTokens to ChatOpenAI', () => {
       const config: ModelConfig = {
         modelName: 'test-model',
+        apiKey: 'test-api-key',
         maxTokens: 4096,
       };
 
@@ -244,6 +248,7 @@ describe('ModelFactory', () => {
     it('should pass topK via modelKwargs', () => {
       const config: ModelConfig = {
         modelName: 'test-model',
+        apiKey: 'test-api-key',
         topK: 40,
       };
 
@@ -261,6 +266,7 @@ describe('ModelFactory', () => {
     it('should pass repetitionPenalty via modelKwargs', () => {
       const config: ModelConfig = {
         modelName: 'test-model',
+        apiKey: 'test-api-key',
         repetitionPenalty: 1.1,
       };
 
@@ -310,6 +316,7 @@ describe('ModelFactory', () => {
     it('should pass undefined temperature when not provided (let model decide)', () => {
       const config: ModelConfig = {
         modelName: 'test-model',
+        apiKey: 'test-api-key',
       };
 
       createChatModel(config);
@@ -323,6 +330,7 @@ describe('ModelFactory', () => {
     it('should not include modelKwargs when topK and repetitionPenalty are undefined', () => {
       const config: ModelConfig = {
         modelName: 'test-model',
+        apiKey: 'test-api-key',
         temperature: 0.8,
       };
 
@@ -335,6 +343,7 @@ describe('ModelFactory', () => {
     it('should include OpenRouter base URL configuration', () => {
       const config: ModelConfig = {
         modelName: 'test-model',
+        apiKey: 'test-api-key',
       };
 
       createChatModel(config);
@@ -355,6 +364,7 @@ describe('ModelFactory', () => {
     it('should pass minP via modelKwargs', () => {
       const config: ModelConfig = {
         modelName: 'test-model',
+        apiKey: 'test-api-key',
         minP: 0.1,
       };
 
@@ -372,6 +382,7 @@ describe('ModelFactory', () => {
     it('should pass topA via modelKwargs', () => {
       const config: ModelConfig = {
         modelName: 'test-model',
+        apiKey: 'test-api-key',
         topA: 0.5,
       };
 
@@ -389,6 +400,7 @@ describe('ModelFactory', () => {
     it('should pass seed via modelKwargs', () => {
       const config: ModelConfig = {
         modelName: 'test-model',
+        apiKey: 'test-api-key',
         seed: 12345,
       };
 
@@ -410,6 +422,7 @@ describe('ModelFactory', () => {
     it('should pass logitBias via modelKwargs', () => {
       const config: ModelConfig = {
         modelName: 'test-model',
+        apiKey: 'test-api-key',
         logitBias: { '1234': 50, '5678': -50 },
       };
 
@@ -427,6 +440,7 @@ describe('ModelFactory', () => {
     it('should pass responseFormat via modelKwargs', () => {
       const config: ModelConfig = {
         modelName: 'test-model',
+        apiKey: 'test-api-key',
         responseFormat: { type: 'json_object' },
       };
 
@@ -453,7 +467,7 @@ describe('ModelFactory', () => {
       ['xhigh', 'xhigh'],
       ['max', 'max'],
     ] as const)('translates thinking=%s to reasoning.effort=%s', (thinking, effort) => {
-      createChatModel({ modelName: 'test-model', thinking });
+      createChatModel({ modelName: 'test-model', apiKey: 'test-api-key', thinking });
 
       const callArgs = mockChatOpenAI.mock.calls[0]?.[0] as {
         modelKwargs?: Record<string, unknown>;
@@ -467,7 +481,7 @@ describe('ModelFactory', () => {
     });
 
     it("translates thinking=off to OpenRouter's effort=none", () => {
-      createChatModel({ modelName: 'test-model', thinking: 'off' });
+      createChatModel({ modelName: 'test-model', apiKey: 'test-api-key', thinking: 'off' });
 
       const callArgs = mockChatOpenAI.mock.calls[0]?.[0] as {
         modelKwargs?: Record<string, unknown>;
@@ -477,7 +491,7 @@ describe('ModelFactory', () => {
     });
 
     it('sends no reasoning object at all when the level is absent (provider default)', () => {
-      createChatModel({ modelName: 'test-model', temperature: 0.7 });
+      createChatModel({ modelName: 'test-model', apiKey: 'test-api-key', temperature: 0.7 });
 
       const callArgs = mockChatOpenAI.mock.calls[0]?.[0] as {
         modelKwargs?: Record<string, unknown>;
@@ -489,7 +503,7 @@ describe('ModelFactory', () => {
     });
 
     it('never sends exclude — both providers default to returning the trace', () => {
-      createChatModel({ modelName: 'test-model', thinking: 'high' });
+      createChatModel({ modelName: 'test-model', apiKey: 'test-api-key', thinking: 'high' });
 
       const callArgs = mockChatOpenAI.mock.calls[0]?.[0] as {
         modelKwargs?: Record<string, unknown>;
@@ -506,6 +520,7 @@ describe('ModelFactory', () => {
     it('should use custom fetch for a thinking config (needed for response interception)', () => {
       const config: ModelConfig = {
         modelName: 'test-model',
+        apiKey: 'test-api-key',
         thinking: 'medium',
       };
 
@@ -524,6 +539,7 @@ describe('ModelFactory', () => {
     it('should use custom fetch for transforms', () => {
       const config: ModelConfig = {
         modelName: 'test-model',
+        apiKey: 'test-api-key',
         transforms: ['middle-out'],
       };
 
@@ -540,6 +556,7 @@ describe('ModelFactory', () => {
     it('should use custom fetch for route', () => {
       const config: ModelConfig = {
         modelName: 'test-model',
+        apiKey: 'test-api-key',
         route: 'fallback',
       };
 
@@ -555,6 +572,7 @@ describe('ModelFactory', () => {
     it('should use custom fetch for verbosity', () => {
       const config: ModelConfig = {
         modelName: 'test-model',
+        apiKey: 'test-api-key',
         verbosity: 'low',
       };
 
@@ -571,7 +589,7 @@ describe('ModelFactory', () => {
       // Vision calls (VisionProcessor.invokeVisionModel) carry only sampling knobs
       // (VisionTierParams), never routing extras or a reasoning config — the custom
       // fetch's response-side recovery must still run on this path.
-      const config: ModelConfig = { modelName: 'test-model' };
+      const config: ModelConfig = { modelName: 'test-model', apiKey: 'test-api-key' };
 
       createChatModel(config);
 
@@ -621,6 +639,7 @@ describe('ModelFactory', () => {
     it('marks the system message with a per-block cache_control (no root directive) for an anthropic id with the conversation opt-in flag', async () => {
       const parsed = await captureInjectedBody({
         modelName: 'anthropic/claude-sonnet-4',
+        apiKey: 'test-api-key',
         promptCaching: true,
       });
       const messages = parsed.messages as { content: { cache_control?: unknown }[] | string }[];
@@ -634,13 +653,17 @@ describe('ModelFactory', () => {
     });
 
     it('injects no cache_control for an anthropic id WITHOUT the flag (vision/system one-shot shape)', async () => {
-      const parsed = await captureInjectedBody({ modelName: 'anthropic/claude-sonnet-4' });
+      const parsed = await captureInjectedBody({
+        modelName: 'anthropic/claude-sonnet-4',
+        apiKey: 'test-api-key',
+      });
       expect(JSON.stringify(parsed)).not.toContain('cache_control');
     });
 
     it('injects no cache_control for a non-anthropic id even with the flag (family gate still binds)', async () => {
       const parsed = await captureInjectedBody({
         modelName: 'openai/gpt-5.1',
+        apiKey: 'test-api-key',
         promptCaching: true,
       });
       expect(JSON.stringify(parsed)).not.toContain('cache_control');
@@ -649,6 +672,7 @@ describe('ModelFactory', () => {
     it('marks the system message for a mixed-case anthropic prefix with the flag (family check tolerates case, id sent verbatim)', async () => {
       const parsed = await captureInjectedBody({
         modelName: 'ANTHROPIC/claude-sonnet-4',
+        apiKey: 'test-api-key',
         promptCaching: true,
       });
       const messages = parsed.messages as { content: { cache_control?: unknown }[] }[];
@@ -660,6 +684,7 @@ describe('ModelFactory', () => {
     it('threads a config sessionId through to the request-root session_id when the gate fires', async () => {
       const parsed = await captureInjectedBody({
         modelName: 'anthropic/claude-sonnet-4',
+        apiKey: 'test-api-key',
         promptCaching: true,
         sessionId: 'channel-123',
       });
@@ -669,6 +694,7 @@ describe('ModelFactory', () => {
     it('injects no session_id when the config carries none even with the flag', async () => {
       const parsed = await captureInjectedBody({
         modelName: 'anthropic/claude-sonnet-4',
+        apiKey: 'test-api-key',
         promptCaching: true,
       });
       expect(parsed).not.toHaveProperty('session_id');
@@ -677,6 +703,7 @@ describe('ModelFactory', () => {
     it('injects no session_id for a non-anthropic id even with flag + sessionId (gate binds both)', async () => {
       const parsed = await captureInjectedBody({
         modelName: 'openai/gpt-5.1',
+        apiKey: 'test-api-key',
         promptCaching: true,
         sessionId: 'channel-123',
       });
@@ -687,6 +714,7 @@ describe('ModelFactory', () => {
     it('injects no cache_control for a google family id even with the flag (family gate still binds)', async () => {
       const parsed = await captureInjectedBody({
         modelName: 'google/gemini-2.5-pro',
+        apiKey: 'test-api-key',
         promptCaching: true,
       });
       expect(JSON.stringify(parsed)).not.toContain('cache_control');
@@ -697,7 +725,10 @@ describe('ModelFactory', () => {
     // only the global fetch mocked — the body read here is the body that
     // would reach OpenRouter.
     it('pins z-ai/glm-5.3-flash to the measured only-list on the wire (real fetch chain)', async () => {
-      const parsed = await captureInjectedBody({ modelName: 'z-ai/glm-5.3-flash' });
+      const parsed = await captureInjectedBody({
+        modelName: 'z-ai/glm-5.3-flash',
+        apiKey: 'test-api-key',
+      });
       const provider = parsed.provider as Record<string, unknown>;
       expect(provider).toBeDefined();
       expect(provider.only).toEqual(
@@ -712,6 +743,7 @@ describe('ModelFactory', () => {
     it('omits the provider block entirely when skipProviderRouting is set, for a pinned id (real fetch chain)', async () => {
       const parsed = await captureInjectedBody({
         modelName: 'z-ai/glm-5.3-flash',
+        apiKey: 'test-api-key',
         skipProviderRouting: true,
       });
       expect(parsed).not.toHaveProperty('provider');
@@ -720,6 +752,7 @@ describe('ModelFactory', () => {
     it('omits provider but still injects the other tuning params when skipProviderRouting is set', async () => {
       const parsed = await captureInjectedBody({
         modelName: 'anthropic/claude-haiku-4.5',
+        apiKey: 'test-api-key',
         skipProviderRouting: true,
         transforms: ['middle-out'],
       });
@@ -730,13 +763,17 @@ describe('ModelFactory', () => {
     it('keeps the provider block when skipProviderRouting is explicitly false', async () => {
       const parsed = await captureInjectedBody({
         modelName: 'z-ai/glm-5.3-flash',
+        apiKey: 'test-api-key',
         skipProviderRouting: false,
       });
       expect(parsed.provider).toBeDefined();
     });
 
     it('sends the ignore shape (data_collection deny, no only-list) for an unpinned id (real fetch chain)', async () => {
-      const parsed = await captureInjectedBody({ modelName: 'anthropic/claude-haiku-4.5' });
+      const parsed = await captureInjectedBody({
+        modelName: 'anthropic/claude-haiku-4.5',
+        apiKey: 'test-api-key',
+      });
       const provider = parsed.provider as Record<string, unknown>;
       expect(provider).toBeDefined();
       expect(provider.ignore).toEqual(
@@ -756,7 +793,7 @@ describe('ModelFactory', () => {
         get: (key: string) => (key === 'fallbackTextModel' ? 'z-ai/glm-5.3-flash' : undefined),
       } as unknown as SystemSettingsService);
       try {
-        const parsed = await captureInjectedBody({});
+        const parsed = await captureInjectedBody({ apiKey: 'test-api-key' });
         const provider = parsed.provider as Record<string, unknown>;
         // The probe body cannot carry the resolved id (the harness stringifies
         // the raw config), so the pin firing on `{}` IS the assertion: routing
@@ -773,7 +810,7 @@ describe('ModelFactory', () => {
       // The 'Creating model' debug line fires on every model build; a pinned
       // call's `provider.only` is ~30 entries, so the log summarizes it
       // (summarizeExtraParamsForLog) instead of repeating the list verbatim.
-      createChatModel({ modelName: 'z-ai/glm-5.3-flash' });
+      createChatModel({ modelName: 'z-ai/glm-5.3-flash', apiKey: 'test-api-key' });
 
       const debugCalls = mockLogger.debug.mock.calls as [Record<string, unknown>, string][];
       const last = debugCalls.filter(([, message]) => message === 'Creating model').at(-1);
@@ -822,6 +859,7 @@ describe('ModelFactory', () => {
     it('should pass all advanced parameters together', () => {
       const config: ModelConfig = {
         modelName: 'test-model',
+        apiKey: 'test-api-key',
         // Advanced sampling
         minP: 0.1,
         topA: 0.5,
@@ -860,10 +898,82 @@ describe('ModelFactory', () => {
   // Param filtering by route
   // ===================================
 
+  describe('OpenRouter key selection (botPays)', () => {
+    // The system key is mockConfigData.OPENROUTER_API_KEY. A paid model may use
+    // it only when the caller states the bot pays (botPays), never by default.
+    const SYSTEM_KEY = 'test-openrouter-key';
+    const PAID_REFUSAL =
+      'An API key is required for a paid OpenRouter model (the system key serves free models and bot-paid calls only)';
+
+    beforeEach(() => {
+      mockConfigData.OPENROUTER_API_KEY = SYSTEM_KEY;
+    });
+
+    it('a free model with no key takes the system key', () => {
+      createChatModel({ modelName: 'gemma/other-model:free' });
+
+      expect(mockChatOpenAI).toHaveBeenCalledWith(expect.objectContaining({ apiKey: SYSTEM_KEY }));
+    });
+
+    it('the free router with no key takes the system key', () => {
+      createChatModel({ modelName: FREE_ROUTER_MODEL });
+
+      expect(mockChatOpenAI).toHaveBeenCalledWith(expect.objectContaining({ apiKey: SYSTEM_KEY }));
+    });
+
+    it('a paid model with botPays and no key takes the system key', () => {
+      createChatModel({ modelName: 'openai/gpt-4o', botPays: true });
+
+      expect(mockChatOpenAI).toHaveBeenCalledWith(expect.objectContaining({ apiKey: SYSTEM_KEY }));
+    });
+
+    it('a paid model with no key throws, and never builds a client on the system key', () => {
+      expect(() => createChatModel({ modelName: 'openai/gpt-4o' })).toThrow(PAID_REFUSAL);
+      expect(mockChatOpenAI).not.toHaveBeenCalled();
+    });
+
+    it('a paid model with an EMPTY key throws rather than taking the system key', () => {
+      expect(() => createChatModel({ modelName: 'openai/gpt-4o', apiKey: '' })).toThrow(
+        PAID_REFUSAL
+      );
+      expect(mockChatOpenAI).not.toHaveBeenCalled();
+    });
+
+    it('a paid model with its own key uses that key, never the system key', () => {
+      createChatModel({ modelName: 'openai/gpt-4o', apiKey: 'user-key' });
+
+      expect(mockChatOpenAI).toHaveBeenCalledWith(expect.objectContaining({ apiKey: 'user-key' }));
+      expect(mockChatOpenAI).not.toHaveBeenCalledWith(
+        expect.objectContaining({ apiKey: SYSTEM_KEY })
+      );
+    });
+
+    it('a paid model with its own key ignores botPays and never uses the system key', () => {
+      createChatModel({ modelName: 'openai/gpt-4o', apiKey: 'user-key', botPays: true });
+
+      expect(mockChatOpenAI).toHaveBeenCalledWith(expect.objectContaining({ apiKey: 'user-key' }));
+      expect(mockChatOpenAI).not.toHaveBeenCalledWith(
+        expect.objectContaining({ apiKey: SYSTEM_KEY })
+      );
+    });
+
+    it('an allowed call with no system key still throws the existing missing-key error', () => {
+      mockConfigData.OPENROUTER_API_KEY = undefined as unknown as string;
+      try {
+        expect(() => createChatModel({ modelName: 'gemma/other-model:free' })).toThrow(
+          'OPENROUTER_API_KEY is required for AI generation'
+        );
+      } finally {
+        mockConfigData.OPENROUTER_API_KEY = SYSTEM_KEY;
+      }
+    });
+  });
+
   describe('param filtering by route', () => {
     it('passes every sampling param through on the OpenRouter route', () => {
       const config: ModelConfig = {
         modelName: 'anthropic/claude-sonnet-4.5',
+        apiKey: 'test-api-key',
         frequencyPenalty: 0.5,
         presencePenalty: 0.3,
         seed: 42,
@@ -933,6 +1043,7 @@ describe('ModelFactory', () => {
       // params, and the OpenRouter route gets no param filter at all.
       const config: ModelConfig = {
         modelName: 'z-ai/glm-4.7',
+        apiKey: 'test-api-key',
         // provider not set → uses env-level default (openrouter in this test)
         seed: 42,
       };
@@ -955,6 +1066,7 @@ describe('ModelFactory', () => {
 
       const config: ModelConfig = {
         modelName: 'deepseek/deepseek-r1',
+        apiKey: 'test-api-key',
         maxTokens: 8000,
         thinking: 'high',
       };
@@ -970,6 +1082,7 @@ describe('ModelFactory', () => {
 
       const config: ModelConfig = {
         modelName: 'deepseek/deepseek-r1',
+        apiKey: 'test-api-key',
         thinking: 'medium',
       };
 
@@ -984,6 +1097,7 @@ describe('ModelFactory', () => {
 
       const config: ModelConfig = {
         modelName: 'kimi/kimi-k2-thinking',
+        apiKey: 'test-api-key',
         thinking: 'high',
       };
 
@@ -998,6 +1112,7 @@ describe('ModelFactory', () => {
 
       const config: ModelConfig = {
         modelName: 'kimi/kimi-k2-thinking',
+        apiKey: 'test-api-key',
         thinking: 'xhigh',
       };
 
@@ -1012,6 +1127,7 @@ describe('ModelFactory', () => {
 
       const config: ModelConfig = {
         modelName: 'openai/o1-preview',
+        apiKey: 'test-api-key',
         thinking: 'low',
       };
 
@@ -1026,6 +1142,7 @@ describe('ModelFactory', () => {
 
       const config: ModelConfig = {
         modelName: 'anthropic/claude-sonnet-4.5',
+        apiKey: 'test-api-key',
         thinking: 'high',
       };
 
@@ -1040,6 +1157,7 @@ describe('ModelFactory', () => {
 
       const config: ModelConfig = {
         modelName: 'deepseek/deepseek-r1',
+        apiKey: 'test-api-key',
         // No thinking level set
       };
 
@@ -1054,6 +1172,7 @@ describe('ModelFactory', () => {
 
       const config: ModelConfig = {
         modelName: 'openrouter/auto',
+        apiKey: 'test-api-key',
       };
 
       createChatModel(config);
@@ -1070,6 +1189,7 @@ describe('ModelFactory', () => {
 
       createChatModel({
         modelName,
+        apiKey: 'test-api-key',
         thinking: 'medium',
         supportsReasoning: true,
       });
@@ -1096,6 +1216,7 @@ describe('ModelFactory', () => {
 
       createChatModel({
         modelName,
+        apiKey: 'test-api-key',
         thinking: 'high',
         supportsReasoning: false,
       });
@@ -1123,6 +1244,7 @@ describe('ModelFactory', () => {
 
       const config: ModelConfig = {
         modelName: 'deepseek/deepseek-r1',
+        apiKey: 'test-api-key',
         thinking: 'off',
       };
 
@@ -1137,6 +1259,7 @@ describe('ModelFactory', () => {
 
       const config: ModelConfig = {
         modelName: 'openai/o1',
+        apiKey: 'test-api-key',
         thinking: 'max',
       };
 
@@ -1155,6 +1278,7 @@ describe('ModelFactory', () => {
     it('should skip reasoning params when supportsReasoning is false', () => {
       const config: ModelConfig = {
         modelName: 'meta-llama/llama-3-70b',
+        apiKey: 'test-api-key',
         thinking: 'high',
         supportsReasoning: false,
       };
@@ -1171,6 +1295,7 @@ describe('ModelFactory', () => {
     it('should pass reasoning params when supportsReasoning is true', () => {
       const config: ModelConfig = {
         modelName: 'deepseek/deepseek-r1',
+        apiKey: 'test-api-key',
         thinking: 'high',
         supportsReasoning: true,
       };
@@ -1186,6 +1311,7 @@ describe('ModelFactory', () => {
     it('should pass reasoning params when supportsReasoning is undefined (backward compat)', () => {
       const config: ModelConfig = {
         modelName: 'deepseek/deepseek-r1',
+        apiKey: 'test-api-key',
         thinking: 'medium',
         // supportsReasoning not set
       };
@@ -1201,6 +1327,7 @@ describe('ModelFactory', () => {
     it('still installs the custom fetch when reasoning is gated out', () => {
       const config: ModelConfig = {
         modelName: 'meta-llama/llama-3-70b',
+        apiKey: 'test-api-key',
         thinking: 'high',
         supportsReasoning: false,
       };
@@ -1226,7 +1353,7 @@ describe('ModelFactory', () => {
     it('should pass ASCII app title as X-Title header', () => {
       mockConfigData.OPENROUTER_APP_TITLE = 'MyBot';
 
-      createChatModel({ modelName: 'test-model' });
+      createChatModel({ modelName: 'test-model', apiKey: 'test-api-key' });
 
       const callArgs = mockChatOpenAI.mock.calls[0]?.[0] as {
         configuration?: { defaultHeaders?: Record<string, string> };
@@ -1237,7 +1364,11 @@ describe('ModelFactory', () => {
     it('appends appTitleSuffix so background workloads attribute as a distinct app', () => {
       mockConfigData.OPENROUTER_APP_TITLE = 'MyBot';
 
-      createChatModel({ modelName: 'test-model', appTitleSuffix: 'Extraction' });
+      createChatModel({
+        modelName: 'test-model',
+        apiKey: 'test-api-key',
+        appTitleSuffix: 'Extraction',
+      });
 
       const callArgs = mockChatOpenAI.mock.calls[0]?.[0] as {
         configuration?: { defaultHeaders?: Record<string, string> };
@@ -1248,7 +1379,7 @@ describe('ModelFactory', () => {
     it('should strip non-Latin characters from X-Title header', () => {
       mockConfigData.OPENROUTER_APP_TITLE = 'צורות Bot';
 
-      createChatModel({ modelName: 'test-model' });
+      createChatModel({ modelName: 'test-model', apiKey: 'test-api-key' });
 
       const callArgs = mockChatOpenAI.mock.calls[0]?.[0] as {
         configuration?: { defaultHeaders?: Record<string, string> };
@@ -1259,7 +1390,7 @@ describe('ModelFactory', () => {
     it('should omit headers when title is entirely non-ASCII and no URL', () => {
       mockConfigData.OPENROUTER_APP_TITLE = 'צורות';
 
-      createChatModel({ modelName: 'test-model' });
+      createChatModel({ modelName: 'test-model', apiKey: 'test-api-key' });
 
       const callArgs = mockChatOpenAI.mock.calls[0]?.[0] as {
         configuration?: { defaultHeaders?: Record<string, string> };
@@ -1271,7 +1402,7 @@ describe('ModelFactory', () => {
       mockConfigData.OPENROUTER_APP_TITLE = undefined;
       mockConfigData.OPENROUTER_APP_URL = undefined;
 
-      createChatModel({ modelName: 'test-model' });
+      createChatModel({ modelName: 'test-model', apiKey: 'test-api-key' });
 
       const callArgs = mockChatOpenAI.mock.calls[0]?.[0] as {
         configuration?: { defaultHeaders?: Record<string, string> };
@@ -1282,7 +1413,7 @@ describe('ModelFactory', () => {
     it('should set HTTP-Referer header when OPENROUTER_APP_URL is set', () => {
       mockConfigData.OPENROUTER_APP_URL = 'https://myapp.example.com';
 
-      createChatModel({ modelName: 'test-model' });
+      createChatModel({ modelName: 'test-model', apiKey: 'test-api-key' });
 
       const callArgs = mockChatOpenAI.mock.calls[0]?.[0] as {
         configuration?: { defaultHeaders?: Record<string, string> };
@@ -1296,7 +1427,7 @@ describe('ModelFactory', () => {
       mockConfigData.OPENROUTER_APP_TITLE = 'MyBot';
       mockConfigData.OPENROUTER_APP_URL = 'https://myapp.example.com';
 
-      createChatModel({ modelName: 'test-model' });
+      createChatModel({ modelName: 'test-model', apiKey: 'test-api-key' });
 
       const callArgs = mockChatOpenAI.mock.calls[0]?.[0] as {
         configuration?: { defaultHeaders?: Record<string, string> };
@@ -1316,7 +1447,7 @@ describe('ModelFactory', () => {
     it('should throw when AI_PROVIDER is set to ElevenLabs (voice-only provider)', () => {
       mockConfigData.AI_PROVIDER = 'elevenlabs';
 
-      expect(() => createChatModel({ modelName: 'test-model' })).toThrow(
+      expect(() => createChatModel({ modelName: 'test-model', apiKey: 'test-api-key' })).toThrow(
         'ElevenLabs is a voice provider, not an LLM provider'
       );
     });
@@ -1559,7 +1690,7 @@ describe('ModelFactory', () => {
 
     it('still sends OpenRouter the reasoning object for the same level', () => {
       // The inverse half: translation is provider-aware, not a blanket rename.
-      createChatModel({ modelName: 'glm-4.7', thinking: 'high' });
+      createChatModel({ modelName: 'glm-4.7', apiKey: 'test-api-key', thinking: 'high' });
 
       expect(kwargsFromLastCall()?.reasoning).toEqual({ effort: 'high' });
     });
@@ -1601,6 +1732,7 @@ describe('ModelFactory', () => {
       // reasoning object entirely; this pins that the route gets no filter.
       createChatModel({
         modelName: 'z-ai/glm-4.7',
+        apiKey: 'test-api-key',
         thinking: 'high',
       });
 

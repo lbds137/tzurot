@@ -354,3 +354,23 @@ describe('getModelCacheKey API-key isolation', () => {
     expect(getModelCacheKey({ ...base, apiKey: 'short' })).not.toBe(getModelCacheKey(base));
   });
 });
+
+describe('getModelCacheKey botPays isolation', () => {
+  // A keyless marked call must not seed the instance an unmarked paid call
+  // reuses: the factory reads botPays only when the key is missing.
+  const base: ModelConfig = { modelName: 'model-1' };
+
+  it('keys a marked and an unmarked keyless config apart', () => {
+    expect(getModelCacheKey({ ...base, botPays: true })).not.toBe(getModelCacheKey(base));
+  });
+
+  it('keys a marked keyless config with the env-botpays segment', () => {
+    expect(getModelCacheKey({ ...base, botPays: true })).toContain('-env-botpays-');
+  });
+
+  it('keys a marked and an unmarked config identically when a key is present', () => {
+    expect(getModelCacheKey({ ...base, apiKey: 'user-key', botPays: true })).toBe(
+      getModelCacheKey({ ...base, apiKey: 'user-key' })
+    );
+  });
+});

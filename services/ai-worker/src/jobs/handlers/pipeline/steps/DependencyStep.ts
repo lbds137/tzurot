@@ -77,11 +77,12 @@ export class DependencyStep implements IPipelineStep {
     const personality = config?.effectivePersonality ?? job.data.personality;
 
     // Auth should be available (AuthStep runs before DependencyStep)
-    // If not available, log warning and continue without BYOK (fallback to system key)
+    // If not available, log warning and continue without BYOK (the system key serves
+    // only a free model; a paid one with no key throws in ModelFactory)
     if (!auth) {
       logger.warn(
         { jobId: job.id },
-        'Auth context not available - inline processing will use system API key'
+        'Auth context not available - inline processing has no user key; only a free model can use the system key'
       );
     }
 

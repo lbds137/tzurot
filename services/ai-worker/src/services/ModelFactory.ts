@@ -14,6 +14,7 @@ import {
   AIProvider,
   AI_DEFAULTS,
   AI_ENDPOINTS,
+  isFreeModel,
   toZaiWireModelId,
 } from '@tzurot/common-types/constants/ai';
 import { createLogger } from '@tzurot/common-types/utils/logger';
@@ -430,10 +431,19 @@ function buildOpenRouterModel(
   modelConfig: ModelConfig,
   shared: SharedChatModelParams
 ): ChatModelResult {
-  const apiKey =
+  const ownKey =
     modelConfig.apiKey !== undefined && modelConfig.apiKey.length > 0
       ? modelConfig.apiKey
-      : config.OPENROUTER_API_KEY;
+      : undefined;
+  // The system key pays only for free models and for calls that state the bot
+  // pays (`botPays`). A paid model with no key of its own is refused, never
+  // billed to the operator's key by default.
+  if (ownKey === undefined && !isFreeModel(modelName) && modelConfig.botPays !== true) {
+    throw new Error(
+      'An API key is required for a paid OpenRouter model (the system key serves free models and bot-paid calls only)'
+    );
+  }
+  const apiKey = ownKey ?? config.OPENROUTER_API_KEY;
   if (apiKey === undefined || apiKey.length === 0) {
     throw new Error('OPENROUTER_API_KEY is required for AI generation');
   }

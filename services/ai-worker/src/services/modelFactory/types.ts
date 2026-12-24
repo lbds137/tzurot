@@ -17,10 +17,21 @@ export interface ModelConfig extends ConvertedLlmParams {
   modelName?: string;
   /**
    * Key for the endpoint: a user-provided key (BYOK) or an operator system key
-   * a caller resolved; absent falls back to the env-level key. Which one it is
-   * is the caller's `keyProvenance`, not something this field says.
+   * a caller resolved. Absent or empty, OpenRouter models fall back to the
+   * env-level system key only when the model is free (`isFreeModel`) or the
+   * caller set `botPays`; a paid OpenRouter model with no key throws. Which
+   * key this is, when present, is the caller's `keyProvenance`, not something
+   * this field says.
    */
   apiKey?: string;
+  /**
+   * The caller states that the bot's own OpenRouter key may pay for this paid
+   * model. Only read when `apiKey` is missing or empty. Never set it for a call
+   * made on a user's behalf. Out of scope: an explicit system key passed WITH a
+   * paid model is not caught here, because the factory cannot tell whose key it
+   * is; the caller that resolves that key owns that decision.
+   */
+  botPays?: true;
   /**
    * When `true`, the OpenRouter request carries no `provider` routing block
    * (the user's per-key opt-out). Set only through `providerRoutingFields`

@@ -155,6 +155,8 @@ describe('invokeSystemModel provider seam', () => {
     expect(args.provider).toBe('openrouter');
     expect(args).not.toHaveProperty('apiKey');
     expect(args.appTitleSuffix).toBe('Test');
+    // The bot's own OpenRouter key pays for operator-initiated system calls.
+    expect(args.botPays).toBe(true);
   });
 
   it('forwards the prompt and timeout across the model seam (generate, via invokeModelGuarded)', async () => {

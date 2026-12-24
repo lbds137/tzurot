@@ -118,7 +118,8 @@ export interface ProcessAttachmentOptions {
    * skip `describeImage` — serving a valid model-agnostic canonical cache hit
    * when present, or immediately rendering `visionAuthFailFastDescription` on a
    * miss — so neither a cross-provider main key nor `ModelFactory`'s system
-   * OpenRouter fallback is invoked. Audio, file attachments, and instance-funded
+   * OpenRouter key is invoked (a free model would still take that key, so the
+   * skip is what keeps user images off it). Audio, file attachments, and instance-funded
    * shared assets (stickers) are unaffected.
    */
   visionUnavailable?: boolean;
@@ -134,6 +135,8 @@ type LegacyDescribeDispatch = Pick<
 > & {
   provider: AIProvider | undefined;
   model: string | undefined;
+  /** Set only on the instance-funded shared-asset arm; the user arm never carries it. */
+  botPays?: true;
 };
 
 /**
@@ -316,6 +319,9 @@ async function processImageAttachment(
         // Instance-funded: never a user key, so the pinned routing stays.
         keyProvenance: 'system',
         providerRoutingOptOut: false,
+        // The bot's own OpenRouter key pays on the no-auth describe path (a
+        // shared asset with no visionAuth), where no per-tier key is resolved.
+        botPays: true,
       }
     : {
         isGuestMode,
@@ -353,6 +359,7 @@ async function processImageAttachment(
         model: dispatch.model,
         keyProvenance: dispatch.keyProvenance,
         providerRoutingOptOut: dispatch.providerRoutingOptOut,
+        botPays: dispatch.botPays,
         onAttribution: a => {
           attribution = a;
         },
