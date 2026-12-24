@@ -71,3 +71,6 @@ export {
 } from './retireMemories.js';
 export { keepPinnedGroups, pinnedGroupsWithin } from './pinnedChunkGroups.js';
 export { lockHistoryRows } from './lockHistoryRows.js';
+// Asked before a memory is stored: a turn whose trigger message was deleted
+// stores nothing. Structural client, like the lock above.
+export { isTurnDeleted, type DeletedTurnQuery } from './deletedTurnGuard.js';

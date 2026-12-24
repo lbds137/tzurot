@@ -70,6 +70,12 @@ states the reason.
 The edit paths do not use the module, because an edit rewrites a memory's text
 and does not remove it.
 
+A memory is stored after its reply, so the user's message can be deleted first.
+`isTurnDeleted` (`packages/conversation-history/src/deletedTurnGuard.ts`) covers
+that: before a memory is stored, or a waiting one is retried, it looks up the
+message's history rows. When there are rows and all are soft-deleted, the pending
+row is deleted and nothing is stored.
+
 ## Postgres
 
 Keyed by Prisma model name.

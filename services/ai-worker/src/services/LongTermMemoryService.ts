@@ -16,6 +16,7 @@ import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/perso
 import { generatePendingMemoryUuid } from '@tzurot/common-types/utils/deterministicUuid';
 import { deterministicMemoryUuid } from '@tzurot/common-types/constants/memory';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { deletePendings, isTurnDeleted } from '@tzurot/conversation-history';
 import type { ConversationContext } from './ConversationalRAGTypes.js';
 import { plannedMemoryIds } from './memoryRowIds.js';
 
@@ -59,7 +60,9 @@ export class LongTermMemoryService {
    *
    * @param options Interaction content, conversation context, resolved persona ID, and optional reasoning trace
    * @returns the ids written, or null when nothing was stored or tracked
-   *   (storage disabled, or the pending row itself could not be created)
+   *   (storage disabled, the pending row itself could not be created, or the
+   *   trigger message was deleted meanwhile: no memory, no episode; pinned by
+   *   `LongTermMemoryService.test.ts` and `LongTermMemoryService.component.test.ts`)
    */
   async storeInteraction(
     options: StoreLongTermInteractionOptions
@@ -95,6 +98,14 @@ export class LongTermMemoryService {
       pendingMemoryId = pendingMemory.id;
       logger.debug({ pendingMemoryId }, 'Created pending_memory');
 
+      // The check is its own statement after the pending row exists, so a delete
+      // that commits later finds the row. Folding it into the create would take
+      // the two locks in the opposite order from that delete and can deadlock.
+      // A throw here reaches the catch below: the pending row stays for retry.
+      if (await dropDeletedTurn(prisma, pendingMemoryId, memoryMetadata)) {
+        return null;
+      }
+
       // Try to store to vector database
       memoryIds = await this.memoryManager.addMemory(
         { text: interactionText, metadata: memoryMetadata },
@@ -117,12 +128,13 @@ export class LongTermMemoryService {
       // (oversized) episodes hash with a chunk suffix, so this derived id
       // won't match their rows and they silently skip extraction — rare and
       // acceptable; the worker tolerates missing ids by design.
-      if (this.extractionTrigger !== undefined && context.channelId !== undefined) {
-        const episodeId = deterministicMemoryUuid(personaId, personality.id, interactionText);
-        void this.extractionTrigger
-          .recordEpisode(context.channelId, personality.id, episodeId)
-          .catch((err: unknown) => logger.debug({ err }, 'Extraction tail rejected'));
-      }
+      recordEpisodeTail(
+        this.extractionTrigger,
+        context,
+        personaId,
+        personality.id,
+        interactionText
+      );
       return { memoryIds, pendingIds: [] };
     } catch (error) {
       logger.error({ err: error }, 'Failed to store interaction to vector database');
@@ -151,6 +163,49 @@ export class LongTermMemoryService {
       return memoryIds.length > 0 ? { memoryIds, pendingIds: [] } : null;
     }
   }
+}
+
+/** Hand a stored turn to the extraction batching tail; see the call site in storeInteraction. */
+function recordEpisodeTail(
+  trigger: ExtractionTrigger | undefined,
+  context: ConversationContext,
+  personaId: string,
+  personalityId: string,
+  interactionText: string
+): void {
+  if (trigger === undefined || context.channelId === undefined) {
+    return;
+  }
+  const episodeId = deterministicMemoryUuid(personaId, personalityId, interactionText);
+  void trigger
+    .recordEpisode(context.channelId, personalityId, episodeId)
+    .catch((err: unknown) => logger.debug({ err }, 'Extraction tail rejected'));
+}
+
+/**
+ * Drop a turn whose trigger message was deleted: its pending row goes and nothing
+ * is stored. Returns true when the turn was dropped. Pinned by the deleted-turn
+ * tests in `LongTermMemoryService.test.ts` and `LongTermMemoryService.component.test.ts`.
+ */
+async function dropDeletedTurn(
+  prisma: PrismaClient,
+  pendingMemoryId: string,
+  memory: MemoryMetadata
+): Promise<boolean> {
+  const deleted = await isTurnDeleted(prisma, {
+    personaId: memory.personaId,
+    personalityId: memory.personalityId,
+    messageIds: memory.messageIds ?? [],
+  });
+  if (!deleted) {
+    return false;
+  }
+  await deletePendings(prisma, { id: pendingMemoryId });
+  logger.info(
+    { pendingMemoryId, personaId: memory.personaId, personalityId: memory.personalityId },
+    'Skipped memory for a deleted turn'
+  );
+  return true;
 }
 
 /** The planned ids, or none when they cannot be derived: the caller's pending id must survive. */
