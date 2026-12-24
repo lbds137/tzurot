@@ -9,7 +9,9 @@
 
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
-import { ConversationRetentionService } from '@tzurot/conversation-history';
+import { CLEANUP_DEFAULTS } from '@tzurot/common-types/constants/timing';
+import { getConfig } from '@tzurot/common-types/config/config';
+import { ConversationRetentionService, eraseForgottenMemories } from '@tzurot/conversation-history';
 import { cleanupDiagnosticLogs } from './CleanupDiagnosticLogs.js';
 import { cleanupCommandEvents } from './CleanupCommandEvents.js';
 import { cleanupJobResults } from './CleanupJobResults.js';
@@ -53,9 +55,14 @@ async function runConversationRetention(deps: ScheduledJobDeps): Promise<unknown
   const retention = new ConversationRetentionService(deps.prisma);
   const oldHistory = await retention.cleanupOldHistory();
   const softDeleted = await retention.cleanupSoftDeletedMessages();
+  // Switch off, the erase only counts the due rows.
+  const forgottenMemories = await eraseForgottenMemories(deps.prisma, {
+    enabled: getConfig().FORGOTTEN_MEMORY_ERASE_ENABLED,
+    daysToKeep: CLEANUP_DEFAULTS.DAYS_TO_KEEP_FORGOTTEN_MEMORIES,
+  });
   // Returned object lands in the worker's `completed` log line — the
   // per-table counts are what make a daily run verifiable in Railway logs.
-  return { oldHistory, softDeleted };
+  return { oldHistory, softDeleted, forgottenMemories };
 }
 
 /**

@@ -15,7 +15,7 @@ export function buildWhereConditions(options: MemoryQueryOptions): Prisma.Sql[] 
   const conditions: Prisma.Sql[] = [
     Prisma.sql`m.persona_id = ${options.personaId}::uuid`,
     // Soft-deleted/hidden/archived memories must never reach RAG retrieval —
-    // every deletion path in the app is a soft delete (visibility='deleted'),
+    // a user's delete only sets visibility='deleted' and the row stays for weeks,
     // so omitting this filter silently violates the user's explicit deletion.
     Prisma.sql`m.visibility = 'normal'`,
   ];

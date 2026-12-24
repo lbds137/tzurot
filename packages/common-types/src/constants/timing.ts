@@ -245,6 +245,11 @@ export const CLEANUP_DEFAULTS = {
    * the incomplete-broadcast sweep, not retention.
    */
   DAYS_TO_KEEP_SETTLED_DELIVERIES: 90,
+  /**
+   * Days a memory stays hidden (`visibility = 'deleted'`) before the daily
+   * retention job erases it, when FORGOTTEN_MEMORY_ERASE_ENABLED is on.
+   */
+  DAYS_TO_KEEP_FORGOTTEN_MEMORIES: 30,
   /** Minimum allowed days to keep (1 day) */
   MIN_DAYS: 1,
   /** Maximum allowed days to keep (365 days) */

@@ -251,6 +251,17 @@ export const envSchema = z.object({
     .string()
     .transform(val => val === 'true')
     .default(true),
+  /**
+   * Switch for the daily erase of forgotten memories (ai-worker's conversation
+   * retention job). Off (the default) means the job only counts the memories
+   * that are due. Only the exact string 'true' turns it on. On erases the rows
+   * for good, and because `memories` is synced, turning it on in dev also
+   * erases them in prod; each erased row leaves a sync tombstone.
+   */
+  FORGOTTEN_MEMORY_ERASE_ENABLED: z
+    .string()
+    .transform(val => val === 'true')
+    .default(false),
 
   // BYOK (Bring Your Own Key) Configuration
   API_KEY_ENCRYPTION_KEY: optionalEncryptionKey(), // 32-byte hex key for AES-256-GCM encryption
@@ -497,6 +508,7 @@ export function createTestConfig(overrides: Partial<EnvConfig> = {}): EnvConfig 
     LOG_PROMPT_ASSEMBLY: false,
     LOG_CONTENT_PREVIEWS: false,
     RETENTION_AUTORUN_ENABLED: true,
+    FORGOTTEN_MEMORY_ERASE_ENABLED: false,
 
     // BYOK
     API_KEY_ENCRYPTION_KEY: undefined,

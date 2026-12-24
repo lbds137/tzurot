@@ -25,10 +25,12 @@
  * **Not called by time-based retention.** `cleanupOldHistory` ages conversation
  * rows out on a schedule; long-term memory is meant to OUTLIVE that window, and
  * propagating there would quietly delete every memory whose source turn got old.
- * The trigger is a user asking for deletion, never the clock.
+ * The trigger is a user asking for deletion, never the clock. The one clock-driven
+ * caller of the fact step is the erase of forgotten memories
+ * (`forgottenMemoryErase.ts`), which runs it for rows the user already forgot.
  */
 
-import { type PrismaClient } from '@tzurot/common-types/services/prisma';
+import { type Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { keepPinnedGroups, pinnedChunkGroups } from './pinnedChunkGroups.js';
 import {
@@ -39,6 +41,9 @@ import {
 } from './retireMemories.js';
 
 const logger = createLogger('memory-deletion-propagation');
+
+/** The client the fact cascade runs on: the app client or a transaction. */
+type FactCascadeDb = Pick<Prisma.TransactionClient, '$executeRaw' | '$queryRaw'>;
 
 /**
  * Narrows a deletion to the purged character, and to one persona when
@@ -207,38 +212,48 @@ export async function deletePendingMemoriesForMessages(
  * because that can use the GIN index on `source_memory_ids`, which a
  * `= ANY` join could not.
  *
- * Same non-fatal contract as the memory propagation above: a cascade failure
- * must never break the deletion that triggered it.
+ * Throws on a DB error. `propagateDeletionToFacts` is the non-fatal wrapper; the
+ * forgotten-memory erase runs this one inside its batch transaction, so a failed
+ * cascade rolls the batch back and nothing in it is erased.
+ */
+export async function retireFactsOfDeletedMemories(db: FactCascadeDb): Promise<void> {
+  const retired = await db.$executeRaw`
+    UPDATE memory_facts
+    SET visibility = 'deleted', updated_at = NOW()
+    WHERE memory_facts.visibility = 'normal'
+      AND memory_facts.forgotten = false
+      AND memory_facts.superseded_at IS NULL
+      AND memory_facts.is_locked = false
+      AND memory_facts.tier <> 'corrected'
+      AND memory_facts.source_memory_ids && (SELECT COALESCE(array_agg(id::text), '{}') FROM memories WHERE visibility = 'deleted')
+  `;
+  if (retired > 0) {
+    // Counted only when the cascade actually fired: curation-retained rows
+    // persist across invocations, and re-warning about the same rows on
+    // every no-op sweep would bury the lines that matter.
+    const curationRetained = await db.$queryRaw<{ count: number }[]>`
+      SELECT COUNT(*)::int AS count FROM memory_facts
+      WHERE visibility = 'normal'
+        AND forgotten = false
+        AND superseded_at IS NULL
+        AND (is_locked = true OR tier = 'corrected')
+        AND memory_facts.source_memory_ids && (SELECT COALESCE(array_agg(id::text), '{}') FROM memories WHERE visibility = 'deleted')
+    `;
+    logger.info(
+      { factsRetired: retired, curationRetained: curationRetained[0]?.count ?? 0 },
+      'Propagated memory deletion to derived facts'
+    );
+  }
+}
+
+/**
+ * The non-fatal wrapper of `retireFactsOfDeletedMemories`, with the same
+ * contract as the memory propagation above: a cascade failure must never break
+ * the deletion that triggered it.
  */
 export async function propagateDeletionToFacts(prisma: PrismaClient): Promise<void> {
   try {
-    const retired = await prisma.$executeRaw`
-      UPDATE memory_facts
-      SET visibility = 'deleted', updated_at = NOW()
-      WHERE memory_facts.visibility = 'normal'
-        AND memory_facts.forgotten = false
-        AND memory_facts.superseded_at IS NULL
-        AND memory_facts.is_locked = false
-        AND memory_facts.tier <> 'corrected'
-        AND memory_facts.source_memory_ids && (SELECT COALESCE(array_agg(id::text), '{}') FROM memories WHERE visibility = 'deleted')
-    `;
-    if (retired > 0) {
-      // Counted only when the cascade actually fired: curation-retained rows
-      // persist across invocations, and re-warning about the same rows on
-      // every no-op sweep would bury the lines that matter.
-      const curationRetained = await prisma.$queryRaw<{ count: number }[]>`
-        SELECT COUNT(*)::int AS count FROM memory_facts
-        WHERE visibility = 'normal'
-          AND forgotten = false
-          AND superseded_at IS NULL
-          AND (is_locked = true OR tier = 'corrected')
-          AND memory_facts.source_memory_ids && (SELECT COALESCE(array_agg(id::text), '{}') FROM memories WHERE visibility = 'deleted')
-      `;
-      logger.info(
-        { factsRetired: retired, curationRetained: curationRetained[0]?.count ?? 0 },
-        'Propagated memory deletion to derived facts'
-      );
-    }
+    await retireFactsOfDeletedMemories(prisma);
   } catch (error) {
     logger.error({ err: error }, 'Fact deletion propagation failed (non-fatal)');
   }
