@@ -3,9 +3,8 @@
  *
  * The age and visibility conditions, the fact cascade inside the batch, and the
  * re-check of a row revived between the pick and the delete are SQL semantics,
- * so they run against PGlite. The pre-generated PGlite schema carries no
- * `sync_tombstone_memories` trigger, so the tombstone of each erased row is not
- * asserted here.
+ * so they run against PGlite. Its schema carries the real sync tombstone triggers,
+ * so the tombstone each erased row leaves for db-sync is asserted too.
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
@@ -70,6 +69,7 @@ describe('eraseForgottenMemories (component)', () => {
   beforeEach(async () => {
     await prisma.$executeRawUnsafe('DELETE FROM memory_facts');
     await prisma.$executeRawUnsafe('DELETE FROM memories');
+    await prisma.$executeRawUnsafe('DELETE FROM sync_tombstones'); // the line above fires the trigger
     await seedMemory(OLD31, 'deleted', 31);
     await seedMemory(HIDDEN29, 'deleted', 29);
     await seedMemory(VISIBLE_OLD, 'normal', 60);
@@ -128,6 +128,8 @@ describe('eraseForgottenMemories (component)', () => {
 
     expect(result).toEqual({ enabled: true, due: 1, erased: 1 });
     expect(await memoryExists(OLD31)).toBe(false);
+    const tombstones = await prisma.$queryRaw`SELECT table_name, row_pk FROM sync_tombstones`;
+    expect(tombstones).toEqual([{ table_name: 'memories', row_pk: OLD31 }]);
   });
 
   it('keeps a memory hidden 29 days', async () => {
