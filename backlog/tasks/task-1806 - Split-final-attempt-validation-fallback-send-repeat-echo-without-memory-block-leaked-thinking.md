@@ -3,9 +3,11 @@ id: TASK-1806
 title: >-
   Split final-attempt validation fallback: send repeat/echo without memory,
   block leaked thinking
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot
 created_date: '2026-12-20T16:54:23Z'
+updated_date: '2026-12-24T03:39:10Z'
 labels:
   - area:ai-worker
   - size:S
