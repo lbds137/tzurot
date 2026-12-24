@@ -8,20 +8,16 @@
 
 import { MessageType, type Client, type Message } from 'discord.js';
 import { rowModeFields } from '../utils/incognitoFields.js';
-import { stripErrorSpoiler } from '@tzurot/common-types/constants/error';
 import { type MaintenanceFlag } from '@tzurot/common-types/services/MaintenanceFlag';
 import { type LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
 import { createLogger } from '@tzurot/common-types/utils/logger';
-import { buildErrorContent, stripFooterCarriedSpoiler } from '../utils/buildErrorContent.js';
+import { buildErrorContent } from '../utils/buildErrorContent.js';
 import {
   reportDeliveryFailure,
   reportJobError,
   reportQuotaFallbackRescue,
 } from '../observability/ErrorChannelReporter.js';
-import {
-  buildErrorResultMetadataPassthrough,
-  buildResultMetadataPassthrough,
-} from '../utils/resultMetadataPassthrough.js';
+import { buildResultMetadataPassthrough } from '../utils/resultMetadataPassthrough.js';
 import { acknowledgeMessageDuringMaintenance } from '../utils/maintenanceResponses.js';
 import type { IMessageProcessor } from '../processors/IMessageProcessor.js';
 import { isUserContentMessage } from '../utils/messageTypeUtils.js';
@@ -40,7 +36,8 @@ import type { SlotDeliveryService } from '../services/SlotDeliveryService.js';
 import type { MultiTagCoordinator } from '../services/MultiTagCoordinator.js';
 import type { IPersonalityLoader } from '../types/IPersonalityLoader.js';
 import { messageJobContextToSlotContext } from './messageJobContextToSlotContext.js';
-import { PartialDeliveryError, settleErrorPathTurn } from '../services/partialDelivery.js';
+import { PartialDeliveryError } from '../services/partialDelivery.js';
+import { deliverSlashErrorNotice } from './slashErrorResponse.js';
 
 const logger = createLogger('MessageHandler');
 
@@ -159,8 +156,11 @@ export class MessageHandler {
     // stale — it was just registered in this process — so the order is
     // semantically equivalent.
     if (this.coordinator.ownsJob(jobId)) {
+      // 'deferred': the coordinator buffers this slot and confirms it itself
+      // once its group is sent (or, for a slot it cannot deliver, leaves it
+      // unconfirmed on purpose). Confirming here would precede the send.
       await this.coordinator.handleJobResult(jobId, result);
-      return 'delivered';
+      return 'deferred';
     }
 
     // Pre-restart stale check: if the jobId was marked stale during a prior
@@ -239,26 +239,28 @@ export class MessageHandler {
 
     // Clears the typing indicator and removes from tracker. The durable recovery
     // record is kept until the send settles, so a crash mid-send re-adopts the
-    // job; the finally below forgets it on every outcome.
+    // job; the finally below forgets it on every outcome (a failed send is a
+    // recorded loss and is not resent).
     this.jobTracker.completeJob(jobId, { keepRecoveryRecord: true });
 
+    let disposition: JobResultDisposition;
     try {
       if (jobContext.kind === 'reroll') {
         // Edits the old reply in place; never reaches assistant persistence.
         await handleRerollJobResult(jobId, result, jobContext);
-        return 'delivered';
+        disposition = 'delivered';
+      } else if (jobContext.kind === 'slash') {
+        disposition = await this.handleSlashJobResult(jobId, result, jobContext);
+      } else {
+        disposition = await this.handleMessageJobResult(jobId, result, jobContext);
       }
-
-      if (jobContext.kind === 'slash') {
-        await this.handleSlashJobResult(jobId, result, jobContext);
-        return 'delivered';
-      }
-
-      await this.handleMessageJobResult(jobId, result, jobContext);
-      return 'delivered';
     } finally {
       this.jobTracker.forgetRecoveryRecord(jobId);
     }
+    if (disposition === 'dropped') {
+      logger.error({ jobId }, 'Job result reached no one — dropped, NOT confirming delivery');
+    }
+    return disposition;
   }
 
   /**
@@ -271,7 +273,7 @@ export class MessageHandler {
     jobId: string,
     result: LLMGenerationResult,
     jobContext: MessageJobContext
-  ): Promise<void> {
+  ): Promise<JobResultDisposition> {
     const slotContext = messageJobContextToSlotContext(jobContext);
 
     try {
@@ -282,8 +284,12 @@ export class MessageHandler {
           'Job failed with error from ai-worker'
         );
         reportJobError(result, jobContext.personality.name);
-        await this.slotDelivery.deliverError(buildErrorContent(result), result, slotContext);
-        return;
+        const noticeSent = await this.slotDelivery.deliverError(
+          buildErrorContent(result),
+          result,
+          slotContext
+        );
+        return noticeSent ? 'delivered' : 'dropped';
       }
 
       // BOUNDARY VALIDATION: validate result has usable content before delivery.
@@ -305,8 +311,12 @@ export class MessageHandler {
         // expected outcome — same owner-visibility class as the success:false
         // branch above (category resolves to 'unknown' here, never deny-listed).
         reportJobError(result, jobContext.personality.name);
-        await this.slotDelivery.deliverError(buildErrorContent(result), result, slotContext);
-        return;
+        const noticeSent = await this.slotDelivery.deliverError(
+          buildErrorContent(result),
+          result,
+          slotContext
+        );
+        return noticeSent ? 'delivered' : 'dropped';
       }
 
       reportQuotaFallbackRescue(result, jobContext.personality.name);
@@ -320,6 +330,7 @@ export class MessageHandler {
           { jobId, chunks: chunkMessageIds.length },
           'Async job result delivered successfully'
         );
+        return 'delivered';
       } catch (error) {
         logger.error({ err: error, jobId }, 'Error handling job result');
         reportDeliveryFailure(error, result, jobContext.personality.name);
@@ -328,9 +339,10 @@ export class MessageHandler {
         // chunks already on Discord — route it through the partial-aware
         // error path so the turn's single persisted row includes them, rather
         // than losing the delivered text under the 3-arg `deliverError` path.
-        await (error instanceof PartialDeliveryError
+        const reached = await (error instanceof PartialDeliveryError
           ? this.slotDelivery.deliverErrorAfterPartial(error, errorContent, result, slotContext)
           : this.slotDelivery.deliverError(errorContent, result, slotContext));
+        return reached ? 'delivered' : 'dropped';
       }
     } finally {
       await this.coordinator.releaseHold(jobContext.channel.id, jobContext.personality.id, jobId);
@@ -353,15 +365,20 @@ export class MessageHandler {
     jobId: string,
     result: LLMGenerationResult,
     jobContext: SlashJobContext
-  ): Promise<void> {
+  ): Promise<JobResultDisposition> {
     if (result.success === false) {
       logger.error(
         { jobId, error: result.error, errorInfo: result.errorInfo },
         'Slash job failed; surfacing error to channel'
       );
       reportJobError(result, jobContext.personality.name);
-      await this.sendSlashErrorResponse(jobId, buildErrorContent(result), result, jobContext);
-      return;
+      const reached = await this.sendSlashErrorResponse(
+        jobId,
+        buildErrorContent(result),
+        result,
+        jobContext
+      );
+      return reached ? 'delivered' : 'dropped';
     }
 
     // Narrow content via real if-check rather than assertion — both
@@ -374,8 +391,13 @@ export class MessageHandler {
       );
       // Same undeliverable-"success" class as the message path above.
       reportJobError(result, jobContext.personality.name);
-      await this.sendSlashErrorResponse(jobId, buildErrorContent(result), result, jobContext);
-      return;
+      const reached = await this.sendSlashErrorResponse(
+        jobId,
+        buildErrorContent(result),
+        result,
+        jobContext
+      );
+      return reached ? 'delivered' : 'dropped';
     }
 
     reportQuotaFallbackRescue(result, jobContext.personality.name);
@@ -449,109 +471,35 @@ export class MessageHandler {
         { jobId, chunks: chunkMessageIds.length, isWeighInMode },
         'Slash job result delivered successfully'
       );
+      return 'delivered';
     } catch (error) {
       logger.error({ err: error, jobId }, 'Error handling slash job result');
       reportDeliveryFailure(error, result, jobContext.personality.name);
-      await this.sendSlashErrorResponse(
+      const reached = await this.sendSlashErrorResponse(
         jobId,
         buildErrorContent(result),
         result,
         jobContext,
         error
       );
+      return reached ? 'delivered' : 'dropped';
     }
   }
 
   /**
-   * Slash-error response. No Message to reply to — the deferred interaction
-   * reply was already finalized when the job was submitted, so the only
-   * delivery surface is `channel.send` (or the response sender for
-   * webhook/DM-aware delivery with the error embed shape).
-   *
-   * `cause` is the error that sent `handleSlashJobResult` here — when it's a
-   * `PartialDeliveryError` (the success send delivered chunks before
-   * failing), its delivered text rides into the turn's single persisted row
-   * alongside the error notice, via `settleErrorPathTurn`.
+   * Slash-error notice; the body lives in `slashErrorResponse.ts`. See
+   * `deliverSlashErrorNotice` for the `cause` and return contract.
    */
-  private async sendSlashErrorResponse(
+  private sendSlashErrorResponse(
     jobId: string,
     errorContent: string,
     result: LLMGenerationResult,
     jobContext: SlashJobContext,
     cause?: unknown
-  ): Promise<void> {
-    const {
-      channel,
-      guildId,
-      clientId,
-      personality,
-      personaId,
-      userMessageTime,
-      isWeighInMode,
-      triggerMessageIds,
-      turnMode,
-    } = jobContext;
-
-    let errorChunkIds: string[] | null = null;
-    try {
-      ({ chunkMessageIds: errorChunkIds } = await this.responseSender.sendResponse({
-        // The footer's Failed line carries the reference id.
-        content: stripFooterCarriedSpoiler(errorContent, result),
-        personality,
-        channel,
-        guildId,
-        clientId,
-        ...buildErrorResultMetadataPassthrough(result),
-      }));
-    } catch (sendError) {
-      logger.error(
-        { err: sendError, jobId },
-        'Failed to send slash error via responseSender, falling back to channel.send'
-      );
-      // No Message anchor; channel.send is the only fallback path.
-      // TypingChannel guarantees `.send` exists, so no duck-type guard needed.
-      await channel.send(errorContent).catch(() => {
-        // Last-resort: silently drop. We've already logged the primary failure.
-      });
-    }
-
-    // Persist the (spoiler-stripped) error to conversation history so the
-    // slash-error path matches the @mention error path's behavior. The
-    // trade-off: the error becomes visible to the next turn's LLM context.
-    // Acceptable because (a) it mirrors what users see on screen, and (b)
-    // divergence between the two paths would be more surprising than the
-    // parity cost. `persistErrorText: !isWeighInMode` keeps the error TEXT
-    // out of history exactly as before in weigh-in mode — but a partial
-    // send's delivered text is still persisted even there: it's part of the
-    // reply the user actually saw, not a system error notice.
-    //
-    // `settleErrorPathTurn` never throws, so a persist failure surviving the
-    // retry can't fall into an outer catch and post a SECOND error message —
-    // pinned by "a persist failure after a delivered ERROR send does not post
-    // a second error message" in MessageHandler.test.ts. Diagnostics are
-    // preserved too: after a successful error send, the error ids (plus any
-    // partial ids) reach `updateDiagnosticResponseIds`, even in weigh-in mode.
-    await settleErrorPathTurn({
-      partial: cause instanceof PartialDeliveryError ? cause : undefined,
-      errorTurn:
-        errorChunkIds === null
-          ? null
-          : { content: stripErrorSpoiler(errorContent), chunkMessageIds: errorChunkIds },
-      persistErrorText: !isWeighInMode,
-      save: turn =>
-        this.persistence.saveAssistantMessageFromFields({
-          channelId: channel.id,
-          guildId,
-          personality,
-          personaId,
-          userMessageTime,
-          ...rowModeFields(turnMode, result.metadata),
-          ...(triggerMessageIds !== undefined &&
-            triggerMessageIds.length > 0 && { triggerMessageIds }),
-          ...turn,
-        }),
-      requestId: result.requestId,
-      logContext: { jobId },
-    });
+  ): Promise<boolean> {
+    return deliverSlashErrorNotice(
+      { responseSender: this.responseSender, persistence: this.persistence },
+      { jobId, errorContent, result, jobContext, cause }
+    );
   }
 }

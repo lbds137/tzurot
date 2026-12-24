@@ -17,10 +17,12 @@ import {
   deliverAllFailedNotice,
   deliverGroup,
   deliverErroredOutcomes,
+  handleAllSlotsUnavailable,
+  degradeAndDeliverEarlySlots,
   type DeliveryFlowDeps,
   type ErroredSlotOutcome,
 } from './multiTagDeliveryFlow.js';
-import type { RuntimeEntry, RuntimeSlot } from './multiTagCoordinatorHelpers.js';
+import type { RuntimeEntry, RuntimeSlot, SlotOutcome } from './multiTagCoordinatorHelpers.js';
 import { confirmDelivery, setDmSessionPersonality } from '../utils/gatewayServiceCalls.js';
 import { reportJobError } from '../observability/ErrorChannelReporter.js';
 import { PartialDeliveryError } from './partialDelivery.js';
@@ -159,7 +161,7 @@ describe('deliverGroup', () => {
     vi.mocked(setDmSessionPersonality).mockResolvedValue(undefined);
     slotDelivery = {
       deliverSuccess: vi.fn().mockResolvedValue({ chunkMessageIds: ['m1'] }),
-      deliverError: vi.fn().mockResolvedValue(undefined),
+      deliverError: vi.fn().mockResolvedValue(true),
       persistPartialDelivery: vi.fn().mockResolvedValue(undefined),
     };
     persistence = {
@@ -526,8 +528,9 @@ describe('deliverGroup', () => {
     await deliverGroup(entry, deps);
 
     expect(slotDelivery.deliverSuccess).toHaveBeenCalledTimes(2);
-    // Cleanup still runs for both slots.
-    expect(vi.mocked(confirmDelivery)).toHaveBeenCalledWith('job-Alice');
+    // Alice's send threw, so nothing of her reply reached Discord: her row
+    // stays unconfirmed. Bob's reached it, so he is confirmed.
+    expect(vi.mocked(confirmDelivery)).not.toHaveBeenCalledWith('job-Alice');
     expect(vi.mocked(confirmDelivery)).toHaveBeenCalledWith('job-Bob');
   });
 
@@ -572,6 +575,44 @@ describe('deliverGroup', () => {
     await deliverGroup(entry, deps);
 
     expect(slotDelivery.persistPartialDelivery).not.toHaveBeenCalled();
+  });
+
+  it('does not mark or confirm a slot whose error notice never reached Discord', async () => {
+    slotDelivery.deliverError.mockResolvedValueOnce(false);
+    const entry = buildEntry({
+      slots: [
+        buildSlot('Alice', {
+          status: 'errored',
+          jobId: 'job-Alice',
+          result: { requestId: 'req-Alice', success: false, error: 'x' } as LLMGenerationResult,
+        }),
+      ],
+    });
+
+    await deliverGroup(entry, deps);
+
+    expect(slotDelivery.deliverError).toHaveBeenCalledOnce();
+    expect(persistence.markSlotDelivered).not.toHaveBeenCalled();
+    expect(vi.mocked(confirmDelivery)).not.toHaveBeenCalled();
+  });
+
+  it('confirms a slot whose send was a PartialDeliveryError (its chunks reached Discord)', async () => {
+    const partial = new PartialDeliveryError({
+      chunkMessageIds: ['id-1'],
+      deliveredContent: 'delivered text',
+      totalChunks: 2,
+      cause: new Error('boom'),
+    });
+    slotDelivery.deliverSuccess.mockRejectedValueOnce(partial);
+    const entry = buildEntry({
+      slots: [buildSlot('Alice', { jobId: 'job-Alice' })],
+    });
+
+    await deliverGroup(entry, deps);
+
+    expect(slotDelivery.persistPartialDelivery).toHaveBeenCalledOnce();
+    expect(persistence.markSlotDelivered).toHaveBeenCalledWith('job-Alice');
+    expect(vi.mocked(confirmDelivery)).toHaveBeenCalledWith('job-Alice');
   });
 
   it('appends a truncation notice when entry.truncated is true', async () => {
@@ -727,6 +768,118 @@ describe('deliverGroup', () => {
   });
 });
 
+describe('degradeAndDeliverEarlySlots', () => {
+  let slotDelivery: {
+    deliverSuccess: ReturnType<typeof vi.fn>;
+    deliverError: ReturnType<typeof vi.fn>;
+    persistPartialDelivery: ReturnType<typeof vi.fn>;
+  };
+  let persistence: { markSlotDelivered: ReturnType<typeof vi.fn> };
+  let deps: DeliveryFlowDeps;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(confirmDelivery).mockResolvedValue(undefined);
+    slotDelivery = {
+      deliverSuccess: vi.fn().mockResolvedValue({ chunkMessageIds: ['m1'] }),
+      deliverError: vi.fn().mockResolvedValue(true),
+      persistPartialDelivery: vi.fn().mockResolvedValue(undefined),
+    };
+    persistence = { markSlotDelivered: vi.fn().mockResolvedValue(undefined) };
+    deps = {
+      slotDelivery: slotDelivery as unknown as DeliveryFlowDeps['slotDelivery'],
+      persistence: persistence as unknown as DeliveryFlowDeps['persistence'],
+    };
+  });
+
+  /** Ordering service whose handleResult runs the delivery callback at once. */
+  function orderingThatDelivers(failFirstWith?: Error) {
+    let calls = 0;
+    return {
+      registerJob: vi.fn(),
+      handleResult: vi.fn(
+        async (
+          _channelId: string,
+          jobId: string,
+          result: LLMGenerationResult,
+          _time: Date,
+          deliverFn: (jobId: string, result: LLMGenerationResult) => Promise<void>
+        ) => {
+          calls += 1;
+          if (failFirstWith !== undefined && calls === 1) {
+            throw failFirstWith;
+          }
+          await deliverFn(jobId, result);
+        }
+      ),
+    };
+  }
+
+  function degradeOpts(
+    entry: RuntimeEntry,
+    orderingService: ReturnType<typeof orderingThatDelivers>
+  ): Parameters<typeof degradeAndDeliverEarlySlots>[0] {
+    return {
+      entry,
+      assembling: { submittedJobIds: new Set(), earlyResults: new Map() },
+      userMessageTime: new Date('2026-05-15T10:00:00Z'),
+      err: new Error('putEntry failed'),
+      entries: new Map(),
+      jobToGroup: new Map(),
+      orderingService,
+      holdRegistry: { releaseEntrySlots: vi.fn().mockResolvedValue(undefined) },
+      deps,
+    };
+  }
+
+  it('confirms an early slot exactly once after it is sent, and not one whose send throws', async () => {
+    slotDelivery.deliverSuccess
+      .mockResolvedValueOnce({ chunkMessageIds: ['m-a'] })
+      .mockRejectedValueOnce(new Error('send boom'));
+    const entry = buildEntry({
+      slots: [
+        buildSlot('Alice', { jobId: 'job-Alice' }),
+        buildSlot('Bob', { slotIndex: 1, jobId: 'job-Bob' }),
+      ],
+    });
+
+    await degradeAndDeliverEarlySlots(degradeOpts(entry, orderingThatDelivers()));
+
+    expect(vi.mocked(confirmDelivery)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(confirmDelivery)).toHaveBeenCalledWith('job-Alice');
+    expect(vi.mocked(confirmDelivery)).not.toHaveBeenCalledWith('job-Bob');
+  });
+
+  it('skips a still-pending slot: no delivery and no confirm for it', async () => {
+    const entry = buildEntry({
+      slots: [buildSlot('Alice', { jobId: 'job-Alice', status: 'pending', result: undefined })],
+    });
+
+    await degradeAndDeliverEarlySlots(degradeOpts(entry, orderingThatDelivers()));
+
+    expect(slotDelivery.deliverSuccess).not.toHaveBeenCalled();
+    expect(vi.mocked(confirmDelivery)).not.toHaveBeenCalled();
+  });
+
+  it('contains a per-slot ordering failure and still delivers and confirms the next slot', async () => {
+    const entry = buildEntry({
+      slots: [
+        buildSlot('Alice', { jobId: 'job-Alice' }),
+        buildSlot('Bob', { slotIndex: 1, jobId: 'job-Bob' }),
+      ],
+    });
+
+    await degradeAndDeliverEarlySlots(
+      degradeOpts(entry, orderingThatDelivers(new Error('ordering boom')))
+    );
+
+    // Alice's ordering call threw before her delivery ran: not sent, not confirmed.
+    expect(slotDelivery.deliverSuccess).toHaveBeenCalledOnce();
+    expect(vi.mocked(confirmDelivery)).toHaveBeenCalledOnce();
+    expect(vi.mocked(confirmDelivery)).toHaveBeenCalledWith('job-Bob');
+  });
+});
+
 describe('deliverErroredOutcomes', () => {
   it('contains a rejecting delivery — the sibling character still speaks', async () => {
     // The allSettled containment is the guarantee the coordinator's
@@ -876,5 +1029,53 @@ describe('deliverAllFailedNotice', () => {
       expect.stringContaining('None of the tagged characters are currently available')
     );
     expect(deliverErrorNoPersist).not.toHaveBeenCalled();
+  });
+});
+
+describe('handleAllSlotsUnavailable', () => {
+  const channel = { id: 'channel-1' } as unknown as TypingChannel;
+
+  function buildSourceMessage(): Message {
+    return {
+      id: 'msg-source',
+      guildId: 'guild-1',
+      client: { user: { id: 'client-1' } },
+      reply: vi.fn(),
+    } as unknown as Message;
+  }
+
+  it('stays silent when every slot was a silent denial (suppression computed from the submissions)', async () => {
+    const deliverErrorNoPersist = vi.fn().mockResolvedValue(undefined);
+    const message = buildSourceMessage();
+    const silentDenial = {
+      kind: 'denied',
+      silent: true,
+      personality: buildPersonality('Alice'),
+    } as unknown as SlotOutcome;
+
+    await handleAllSlotsUnavailable({ message, channel }, [silentDenial], [], {
+      slotDelivery: { deliverErrorNoPersist } as unknown as DeliveryFlowDeps['slotDelivery'],
+    });
+
+    // The suppression decision is made from the submissions, so no notice posts.
+    expect(message.reply).not.toHaveBeenCalled();
+    expect(deliverErrorNoPersist).not.toHaveBeenCalled();
+  });
+
+  it('routes errored outcomes to their in-character delivery instead of the notice', async () => {
+    const deliverErrorNoPersist = vi.fn().mockResolvedValue(undefined);
+    const message = buildSourceMessage();
+    const erroredOutcome: ErroredSlotOutcome = {
+      personality: buildPersonality('Alice'),
+      isAutoResponse: false,
+      spec: { requestId: 'req-Alice', success: false, error: 'boom' } as LLMGenerationResult,
+    };
+
+    await handleAllSlotsUnavailable({ message, channel }, [], [erroredOutcome], {
+      slotDelivery: { deliverErrorNoPersist } as unknown as DeliveryFlowDeps['slotDelivery'],
+    });
+
+    expect(deliverErrorNoPersist).toHaveBeenCalledTimes(1);
+    expect(message.reply).not.toHaveBeenCalled();
   });
 });

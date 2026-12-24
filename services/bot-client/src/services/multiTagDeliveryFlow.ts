@@ -43,7 +43,11 @@ import {
   type RuntimeSlot,
   type SlotOutcome,
 } from './multiTagCoordinatorHelpers.js';
-import type { SlotDeliveryService, EphemeralErrorContext } from './SlotDeliveryService.js';
+import type {
+  SlotDeliveryContext,
+  SlotDeliveryService,
+  EphemeralErrorContext,
+} from './SlotDeliveryService.js';
 import { PartialDeliveryError } from './partialDelivery.js';
 import { confirmDelivery, setDmSessionPersonality } from '../utils/gatewayServiceCalls.js';
 import type { MultiTagPersistence } from './MultiTagPersistence.js';
@@ -78,15 +82,87 @@ function hasUsableContent(slot: { status: string; result?: LLMGenerationResult }
 }
 
 /**
+ * Send the error notice for a slot with no usable success content. Builds the
+ * persona-voiced synthetic result, reports it, and delivers it. The slot is
+ * marked delivered only when the notice reached Discord.
+ *
+ * @returns true when the error notice was sent.
+ */
+async function deliverSlotErrorNotice(
+  entry: RuntimeEntry,
+  slot: RuntimeSlot,
+  deps: DeliveryFlowDeps,
+  slotContext: SlotDeliveryContext
+): Promise<boolean> {
+  // The synthetic result takes the slot's own request id, as the failure
+  // listener, orphan sweep and recovery do, so the reference the user sees
+  // and the diagnostic update name this turn's request. That update only
+  // finds a row if ai-worker stored one for the request (not verified here).
+  // A slot with no job id falls back to the group id.
+  //
+  // Enrich the synthetic result with the personality's own `errorMessage`
+  // and a structured `errorInfo` so `buildErrorContent` renders the
+  // character's voice instead of the generic bot fallback. Without this,
+  // safety-timeout flushes show "Sorry, I encountered an error..." even
+  // when the persona has a configured error message.
+  const isTimeout = slot.status === 'timedout';
+  const category = isTimeout ? ApiErrorCategory.TIMEOUT : ApiErrorCategory.UNKNOWN;
+  const technicalMessage = isTimeout ? 'Response timed out' : 'No response received';
+  // When `slot.result` is defined but lacks `personalityErrorMessage`, the
+  // unguarded `??` would short-circuit and `buildErrorContent` would render
+  // the generic DEFAULT_ERROR instead of the persona-voice fallback. This
+  // applies to two paths: (a) `JobFailureListener` / `MultiTagRecovery`
+  // synthesize a failure result without enriching it; (b) ai-worker rarely
+  // emits an empty-content success result that fails `hasUsableContent`
+  // but lacks the error metadata. Overlay the personality's `errorMessage`
+  // before passing through so the user sees the character's voice.
+  const baseSynthetic: LLMGenerationResult =
+    slot.result ??
+    buildSyntheticErrorResult(slot.personality, {
+      requestId: slot.jobId.length > 0 ? requestIdFromLlmJobId(slot.jobId) : entry.groupId,
+      category,
+      type: isTimeout ? ApiErrorType.TRANSIENT : ApiErrorType.UNKNOWN,
+      technicalMessage,
+    });
+  const synthetic: LLMGenerationResult =
+    baseSynthetic.personalityErrorMessage === undefined &&
+    slot.personality.errorMessage !== undefined
+      ? { ...baseSynthetic, personalityErrorMessage: slot.personality.errorMessage }
+      : baseSynthetic;
+  // Owner-channel visibility for the prefix-trigger path: MessageHandler's
+  // two job-result handlers report before their deliverError calls, and this
+  // slot-error branch is the multi-tag equivalent — without it, a persona
+  // erroring at a user via `&tag` never reaches the error channel (the
+  // beta.207 smoke test caught exactly this). Skip-listed expected
+  // categories are filtered inside reportJobError itself.
+  reportJobError(synthetic, slot.personality.name);
+  const reached = await deps.slotDelivery.deliverError(
+    buildErrorContent(synthetic),
+    synthetic,
+    slotContext
+  );
+  // Marked only when the notice reached Discord. A notice that failed to
+  // send leaves the slot unmarked; the marker is not written for it here.
+  if (reached) {
+    await deps.persistence.markSlotDelivered(slot.jobId);
+  }
+  return reached;
+}
+
+/**
  * Deliver a single slot's response (success or error), error-contained
  * so a failing slot can't block its siblings in the burst. Shared by
  * `deliverGroup` and `deliverDegradedEarlySlots`.
+ *
+ * @returns true when this slot's content reached Discord (or a prior run
+ * already sent it): the success send, an error notice that was sent, or a
+ * partial send's chunks. Callers confirm the slot's gateway row only on true.
  */
 async function deliverSlot(
   entry: RuntimeEntry,
   slot: RuntimeSlot,
   deps: DeliveryFlowDeps
-): Promise<void> {
+): Promise<boolean> {
   if (slot.alreadyDelivered === true) {
     // Set by MultiTagRecovery from the prior process's slot-delivered marker.
     // The user already has this slot's message; re-sending it here would turn
@@ -95,9 +171,12 @@ async function deliverSlot(
       { groupId: entry.groupId, slotIndex: slot.slotIndex, jobId: slot.jobId },
       'Slot already delivered by a prior run — skipping re-send'
     );
-    return;
+    return true;
   }
   const slotContext = buildSlotContext(entry, slot);
+  // Set once the slot's content has reached Discord, so a bookkeeping throw
+  // after that send (the marker write) still reports the slot as delivered.
+  let reached = false;
   try {
     // Parity with MessageHandler.handleSinglePersonalityResult: a slot
     // marked `completed` with `success !== false` can still carry empty
@@ -114,8 +193,9 @@ async function deliverSlot(
         slot.result as LLMGenerationResult & { success: true },
         slotContext
       );
+      reached = true;
       await deps.persistence.markSlotDelivered(slot.jobId);
-      return;
+      return true;
     }
     if (slot.status === 'completed' && slot.result !== undefined) {
       logger.warn(
@@ -129,50 +209,8 @@ async function deliverSlot(
         'Slot result completed but content missing/empty — routing to error path'
       );
     }
-    // The synthetic result takes the slot's own request id, as the failure
-    // listener, orphan sweep and recovery do, so the reference the user sees
-    // and the diagnostic update name this turn's request. That update only
-    // finds a row if ai-worker stored one for the request (not verified here).
-    // A slot with no job id falls back to the group id.
-    //
-    // Enrich the synthetic result with the personality's own `errorMessage`
-    // and a structured `errorInfo` so `buildErrorContent` renders the
-    // character's voice instead of the generic bot fallback. Without this,
-    // safety-timeout flushes show "Sorry, I encountered an error..." even
-    // when the persona has a configured error message.
-    const isTimeout = slot.status === 'timedout';
-    const category = isTimeout ? ApiErrorCategory.TIMEOUT : ApiErrorCategory.UNKNOWN;
-    const technicalMessage = isTimeout ? 'Response timed out' : 'No response received';
-    // When `slot.result` is defined but lacks `personalityErrorMessage`, the
-    // unguarded `??` would short-circuit and `buildErrorContent` would render
-    // the generic DEFAULT_ERROR instead of the persona-voice fallback. This
-    // applies to two paths: (a) `JobFailureListener` / `MultiTagRecovery`
-    // synthesize a failure result without enriching it; (b) ai-worker rarely
-    // emits an empty-content success result that fails `hasUsableContent`
-    // but lacks the error metadata. Overlay the personality's `errorMessage`
-    // before passing through so the user sees the character's voice.
-    const baseSynthetic: LLMGenerationResult =
-      slot.result ??
-      buildSyntheticErrorResult(slot.personality, {
-        requestId: slot.jobId.length > 0 ? requestIdFromLlmJobId(slot.jobId) : entry.groupId,
-        category,
-        type: isTimeout ? ApiErrorType.TRANSIENT : ApiErrorType.UNKNOWN,
-        technicalMessage,
-      });
-    const synthetic: LLMGenerationResult =
-      baseSynthetic.personalityErrorMessage === undefined &&
-      slot.personality.errorMessage !== undefined
-        ? { ...baseSynthetic, personalityErrorMessage: slot.personality.errorMessage }
-        : baseSynthetic;
-    // Owner-channel visibility for the prefix-trigger path: MessageHandler's
-    // two job-result handlers report before their deliverError calls, and this
-    // slot-error branch is the multi-tag equivalent — without it, a persona
-    // erroring at a user via `&tag` never reaches the error channel (the
-    // beta.207 smoke test caught exactly this). Skip-listed expected
-    // categories are filtered inside reportJobError itself.
-    reportJobError(synthetic, slot.personality.name);
-    await deps.slotDelivery.deliverError(buildErrorContent(synthetic), synthetic, slotContext);
-    await deps.persistence.markSlotDelivered(slot.jobId);
+    reached = await deliverSlotErrorNotice(entry, slot, deps, slotContext);
+    return reached;
   } catch (err) {
     logger.error(
       {
@@ -198,7 +236,28 @@ async function deliverSlot(
       await deps.slotDelivery.persistPartialDelivery(err, slot.result, slotContext);
       await deps.persistence.markSlotDelivered(slot.jobId);
     }
+    // A partial send's chunks already reached Discord, so it counts as
+    // delivered even though its tail failed. Otherwise, a throw after the
+    // content reached Discord keeps `reached`; any other throw reports false.
+    return reached || err instanceof PartialDeliveryError;
   }
+}
+
+/**
+ * Confirm one slot's gateway row (`PENDING_DELIVERY` → `DELIVERED`). Skips
+ * `timedout` slots: ai-worker wrote no job result for them, so the call would
+ * be a guaranteed 404. Best-effort: failures are logged, never thrown.
+ */
+async function confirmSlot(entry: RuntimeEntry, slot: RuntimeSlot): Promise<void> {
+  if (slot.status === 'timedout') {
+    return;
+  }
+  await confirmDelivery(slot.jobId).catch(err => {
+    logger.warn(
+      { err, jobId: slot.jobId, groupId: entry.groupId },
+      'confirmDelivery failed after multi-tag flush'
+    );
+  });
 }
 
 /**
@@ -207,8 +266,11 @@ async function deliverSlot(
  * channel message is waiting).
  */
 export async function deliverGroup(entry: RuntimeEntry, deps: DeliveryFlowDeps): Promise<void> {
+  const reachedSlots: RuntimeSlot[] = [];
   for (const slot of entry.slots) {
-    await deliverSlot(entry, slot, deps);
+    if (await deliverSlot(entry, slot, deps)) {
+      reachedSlots.push(slot);
+    }
   }
 
   // If the resolver's cap dropped tagged personalities, append a one-line
@@ -229,12 +291,13 @@ export async function deliverGroup(entry: RuntimeEntry, deps: DeliveryFlowDeps):
     }
   }
 
-  // Best-effort delivery confirmation (clears Redis stream entries).
-  // Skip slots synthesized on safety-timeout (`status === 'timedout'`):
-  // ai-worker never wrote a JobResult row for them, so confirmDelivery is a
-  // guaranteed 404. Their real confirmation happens in deliverJobResult, and
-  // only when late-result recovery (handlers/lateResultRecovery.ts) returns
-  // 'delivered' if/when the result eventually lands.
+  // Best-effort delivery confirmation (clears Redis stream entries), for the
+  // slots whose content reached Discord (`deliverSlot` returned true). A slot
+  // whose send threw, or whose error notice failed, is not confirmed: its row
+  // stays PENDING_DELIVERY as the record of an unreceived reply. Skipping
+  // `timedout` slots happens inside `confirmSlot`: ai-worker never wrote a
+  // JobResult row for them. Their real confirmation happens only if a
+  // late result lands and is delivered (handlers/lateResultRecovery.ts).
   //
   // Slots an earlier process already sent (`alreadyDelivered`) are NOT
   // skipped, despite looking like the same redundant-call class. The
@@ -243,18 +306,7 @@ export async function deliverGroup(entry: RuntimeEntry, deps: DeliveryFlowDeps):
   // a marker is not evidence the confirm for that slot ran, and skipping it
   // could leave a genuinely delivered slot's row PENDING_DELIVERY, which is
   // then held until the cleanup's age limit.
-  await Promise.all(
-    entry.slots
-      .filter(slot => slot.status !== 'timedout')
-      .map(slot =>
-        confirmDelivery(slot.jobId).catch(err => {
-          logger.warn(
-            { err, jobId: slot.jobId, groupId: entry.groupId },
-            'confirmDelivery failed after multi-tag flush'
-          );
-        })
-      )
-  );
+  await Promise.all(reachedSlots.map(slot => confirmSlot(entry, slot)));
 
   // For DM channels, record the new active personality so the next bare
   // DM message routes to the textually-last-tagged character. Best-effort
@@ -303,7 +355,11 @@ export async function deliverGroup(entry: RuntimeEntry, deps: DeliveryFlowDeps):
   });
 
   logger.info(
-    { groupId: entry.groupId, deliveredCount: entry.slots.length },
+    {
+      groupId: entry.groupId,
+      deliveredCount: reachedSlots.length,
+      slotCount: entry.slots.length,
+    },
     'Multi-tag group delivered and cleaned up'
   );
 }
@@ -360,11 +416,12 @@ export async function degradeAndDeliverEarlySlots(opts: {
  * `putEntry` failed and the group degraded to per-slot ordering.
  *
  * Those slots were already accepted by `MultiTagCoordinator.handleJobResult`
- * (and confirmed by `deliverJobResult`), so they will never be redelivered
- * through `ResultsListener`. Routing each resolved slot through
- * `orderingService.handleResult` after `degradeToPerSlotOrdering` registered
- * its jobId preserves cross-message channel ordering and clears its pending
- * ordering entry instead of stranding the channel queue.
+ * (which answered 'deferred' and did not confirm them), so they will never be
+ * redelivered through `ResultsListener`. Each one is confirmed here, once, right
+ * after its own `deliverSlot` reports it reached Discord. Routing each resolved
+ * slot through `orderingService.handleResult` after `degradeToPerSlotOrdering`
+ * registered its jobId preserves cross-message channel ordering and clears its
+ * pending ordering entry instead of stranding the channel queue.
  */
 async function deliverDegradedEarlySlots(
   entry: RuntimeEntry,
@@ -391,7 +448,9 @@ async function deliverDegradedEarlySlots(
         slot.result,
         userMessageTime,
         async () => {
-          await deliverSlot(entry, slot, deps);
+          if (await deliverSlot(entry, slot, deps)) {
+            await confirmSlot(entry, slot);
+          }
         }
       );
     } catch (err) {

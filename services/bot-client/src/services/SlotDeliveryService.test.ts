@@ -24,6 +24,13 @@ vi.mock('../utils/gatewayServiceCalls.js', () => ({
   updateDiagnosticResponseIds: vi.fn(),
 }));
 
+// The error-log assertions below read the logger's `error` fn; the other
+// logger methods are inert stubs.
+const { mockLoggerError } = vi.hoisted(() => ({ mockLoggerError: vi.fn() }));
+vi.mock('@tzurot/common-types/utils/logger', () => ({
+  createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: mockLoggerError, debug: vi.fn() }),
+}));
+
 // Only needed for the wiring test's REAL DiscordResponseSender — every other
 // test in this file mocks `responseSender` directly and never imports the
 // module that pulls these in.
@@ -388,6 +395,44 @@ describe('SlotDeliveryService', () => {
       // ...and the reply fallback MUST NOT fire, since the user already saw it.
       expect(slot.message.reply).not.toHaveBeenCalled();
     });
+
+    it('returns true when the webhook error notice was sent', async () => {
+      const slot = buildSlotContext();
+      const failResult = { requestId: 'req-1', success: false, error: 'x' } as LLMGenerationResult;
+
+      await expect(service.deliverError('Error occurred', failResult, slot)).resolves.toBe(true);
+      expect(slot.message.reply).not.toHaveBeenCalled();
+    });
+
+    it('returns true when the webhook failed and the message.reply fallback was sent', async () => {
+      responseSender.sendResponse.mockRejectedValue(new Error('webhook 500'));
+      const slot = buildSlotContext();
+      const failResult = { requestId: 'req-1', success: false, error: 'x' } as LLMGenerationResult;
+
+      await expect(service.deliverError('Error occurred', failResult, slot)).resolves.toBe(true);
+      expect(slot.message.reply).toHaveBeenCalledWith('Error occurred');
+    });
+
+    it('returns false and logs when both the webhook and the reply fallback fail', async () => {
+      const replyError = new Error('reply forbidden');
+      responseSender.sendResponse.mockRejectedValue(new Error('webhook 500'));
+      const slot = buildSlotContext({
+        message: {
+          id: 'msg-1',
+          author: { id: 'user-1' },
+          reply: vi.fn().mockRejectedValue(replyError),
+        } as unknown as Message,
+      });
+      const failResult = { requestId: 'req-1', success: false, error: 'x' } as LLMGenerationResult;
+
+      await expect(service.deliverError('Error occurred', failResult, slot)).resolves.toBe(false);
+      expect(mockLoggerError).toHaveBeenCalledWith(
+        expect.objectContaining({ err: replyError, personalityId: 'pid-1' }),
+        'Error notice fallback failed too; nothing reached the user'
+      );
+      // Nothing was persisted: no chunk IDs and no error text.
+      expect(persistence.saveAssistantMessage).not.toHaveBeenCalled();
+    });
   });
 
   describe('deliverErrorNoPersist', () => {
@@ -481,6 +526,31 @@ describe('SlotDeliveryService', () => {
           content: 'delivered text',
           chunkMessageIds: ['id-1'],
         })
+      );
+    });
+
+    it('returns true even when both the webhook and the reply fallback fail (the chunks already reached Discord)', async () => {
+      responseSender.sendResponse.mockRejectedValue(new Error('webhook 500 again'));
+      const partial = new PartialDeliveryError({
+        chunkMessageIds: ['id-1'],
+        deliveredContent: 'delivered text',
+        totalChunks: 2,
+        cause: new Error('boom'),
+      });
+      const slot = buildSlotContext({
+        message: {
+          id: 'msg-1',
+          author: { id: 'user-1' },
+          reply: vi.fn().mockRejectedValue(new Error('reply forbidden')),
+        } as unknown as Message,
+      });
+      const failResult = { requestId: 'req-1', success: false, error: 'x' } as LLMGenerationResult;
+
+      await expect(
+        service.deliverErrorAfterPartial(partial, 'Error occurred', failResult, slot)
+      ).resolves.toBe(true);
+      expect(persistence.saveAssistantMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ content: 'delivered text' })
       );
     });
 
