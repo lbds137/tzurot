@@ -7,7 +7,7 @@
   },
   "totals": {
     "entries": 3085,
-    "sites": 7086
+    "sites": 7090
   },
   "entries": [
     {
@@ -4226,7 +4226,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/commands/preset/dashboardButtons.ts",
       "symbol": "id",
-      "count": 13
+      "count": 15
     },
     {
       "category": "client-methods",
@@ -4238,7 +4238,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/commands/preset/dashboardButtons.ts",
       "symbol": "user",
-      "count": 11
+      "count": 13
     },
     {
       "category": "client-methods",

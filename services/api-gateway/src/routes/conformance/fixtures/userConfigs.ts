@@ -94,6 +94,13 @@ export const userConfigFixtures: Record<string, ConformanceEntry> = {
     },
   },
 
+  getUserLlmConfigDeleteUsage: {
+    seed: async ctx => {
+      const config = await createLlmConfig(ctx, 'Conf LLM Delete Usage');
+      return { params: { id: config.id } };
+    },
+  },
+
   createUserLlmConfig: {
     body: { name: 'Conf LLM Create', model: 'anthropic/claude-sonnet-4' },
   },

@@ -42,6 +42,10 @@ import {
 } from '../../services/LlmConfigService.js';
 import type { OpenRouterModelCache } from '../../services/OpenRouterModelCache.js';
 import { ModelCapabilityService } from '../../services/ModelCapabilityService.js';
+import {
+  buildOccupiedSlotsMessage,
+  findOccupiedDefaultSlots,
+} from '../../services/llmConfigUsage.js';
 import { enrichWithModelContext, computeRequiresZaiKey } from '../../utils/modelValidation.js';
 import { validateLlmConfigModelFields } from '../../utils/llmConfigValidation.js';
 import { userHasActiveApiKey } from '../../utils/userHasActiveApiKey.js';
@@ -446,7 +450,7 @@ function createUpdateHandler(
   };
 }
 
-function createDeleteHandler(service: LlmConfigService) {
+function createDeleteHandler(service: LlmConfigService, prisma: PrismaClient) {
   return async (req: ProvisionedRequest, res: Response) => {
     const discordUserId = req.userId;
     const configId = getRequiredParam(req.params.id, 'id');
@@ -472,6 +476,16 @@ function createDeleteHandler(service: LlmConfigService) {
       return sendError(res, ErrorResponses.forbidden('You can only delete your own configs'));
     }
     const isAdminBypass = config.ownerId !== userId;
+
+    // A preset that is a global/free default cannot be deleted from the bot, by
+    // its owner or by the bot owner. The message is the admin route's own.
+    const occupiedSlots = await findOccupiedDefaultSlots(prisma, configId);
+    if (occupiedSlots.length > 0) {
+      return sendError(
+        res,
+        ErrorResponses.validationError(buildOccupiedSlotsMessage(configId, occupiedSlots))
+      );
+    }
 
     // Check delete constraints using service. Bot owner deleting another
     // user's preset BYPASSES the in-use blocker — the underlying FK constraints
@@ -523,4 +537,4 @@ export const handleUpdateUserLlmConfig = (deps: RouteDeps): RequestHandler =>
   asyncHandler(createUpdateHandler(buildService(deps), deps.prisma, deps.modelCache));
 
 export const handleDeleteUserLlmConfig = (deps: RouteDeps): RequestHandler =>
-  asyncHandler(createDeleteHandler(buildService(deps)));
+  asyncHandler(createDeleteHandler(buildService(deps), deps.prisma));

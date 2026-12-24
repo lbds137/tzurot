@@ -32,9 +32,11 @@ const asMutation = (preset: unknown, warnings: string[] = []) => ({ preset, warn
 // Sentinel returned by mocked `clientsFor`; flows through to mocked api.ts helpers
 // so tests assert calls receive the same sentinel rather than a legacy GatewayUser.
 const mockDeleteUserLlmConfig = vi.fn();
+const mockGetUserLlmConfigDeleteUsage = vi.fn();
 const TEST_USER_CLIENT = {
   actor: 'user-123',
   deleteUserLlmConfig: mockDeleteUserLlmConfig,
+  getUserLlmConfigDeleteUsage: mockGetUserLlmConfigDeleteUsage,
 };
 const TEST_OWNER_CLIENT = { actor: 'bot-owner' };
 const TEST_USER = TEST_USER_CLIENT;
@@ -236,6 +238,21 @@ describe('Preset Dashboard Buttons', () => {
     // updatePreset return, so an unstubbed bare vi.fn() would crash the flow
     // rather than exercise it. Tests asserting specific warnings override this.
     mockUpdatePreset.mockResolvedValue(asMutation({ id: 'updated-preset' }));
+    // Default delete-usage lookup: nothing points at the preset.
+    mockGetUserLlmConfigDeleteUsage.mockResolvedValue({
+      ok: true,
+      data: {
+        usage: {
+          ownDefaultChat: false,
+          ownDefaultVision: false,
+          ownCharacterChat: false,
+          ownCharacterVision: false,
+          characterChatDefault: false,
+          characterVisionDefault: false,
+          otherPeople: false,
+        },
+      },
+    });
   });
 
   const createMockFlattenedPreset = (
@@ -613,6 +630,85 @@ describe('Preset Dashboard Buttons', () => {
         content: expect.stringContaining('delete presets'),
         flags: expect.any(Number),
       });
+    });
+
+    it('lists what the delete will clear in the confirmation embed', async () => {
+      const mockInteraction = createMockButtonInteraction('preset::delete::preset-123');
+      mockSessionManager.get.mockResolvedValue({
+        data: createMockFlattenedPreset({ isOwned: true, canDelete: true }),
+      });
+      mockGetUserLlmConfigDeleteUsage.mockResolvedValue({
+        ok: true,
+        data: {
+          usage: {
+            ownDefaultChat: true,
+            ownDefaultVision: false,
+            ownCharacterChat: false,
+            ownCharacterVision: false,
+            characterChatDefault: false,
+            characterVisionDefault: false,
+            otherPeople: true,
+          },
+        },
+      });
+
+      await handleDeleteButton(mockInteraction, 'preset-123');
+
+      expect(mockGetUserLlmConfigDeleteUsage).toHaveBeenCalledWith('preset-123');
+      const [payload] = vi.mocked(mockInteraction.editReply).mock.calls[0] as [
+        { embeds: { data: { description: string } }[] },
+      ];
+      const description = payload.embeds[0].data.description;
+      expect(description).toContain('**This will also clear:**');
+      expect(description).toContain('• Your default chat preset');
+      expect(description).toContain('• Settings of other people who use this preset');
+      expect(description).not.toContain('could not check');
+    });
+
+    it('still shows the confirmation with a warning when the lookup fails', async () => {
+      const mockInteraction = createMockButtonInteraction('preset::delete::preset-123');
+      mockSessionManager.get.mockResolvedValue({
+        data: createMockFlattenedPreset({ isOwned: true, canDelete: true }),
+      });
+      mockGetUserLlmConfigDeleteUsage.mockResolvedValue({ ok: false, status: 500 });
+
+      await handleDeleteButton(mockInteraction, 'preset-123');
+
+      const [payload] = vi.mocked(mockInteraction.editReply).mock.calls[0] as [
+        { embeds: { data: { description: string } }[] },
+      ];
+      expect(payload.embeds[0].data.description).toContain(
+        'I could not check where this preset is used.'
+      );
+      expect(mockInteraction.followUp).not.toHaveBeenCalled();
+    });
+
+    it('still shows the confirmation with a warning when the lookup throws', async () => {
+      const mockInteraction = createMockButtonInteraction('preset::delete::preset-123');
+      mockSessionManager.get.mockResolvedValue({
+        data: createMockFlattenedPreset({ isOwned: true, canDelete: true }),
+      });
+      mockGetUserLlmConfigDeleteUsage.mockRejectedValue(new Error('gateway unreachable'));
+
+      await handleDeleteButton(mockInteraction, 'preset-123');
+
+      const [payload] = vi.mocked(mockInteraction.editReply).mock.calls[0] as [
+        { embeds: { data: { description: string } }[] },
+      ];
+      expect(payload.embeds[0].data.description).toContain(
+        'I could not check where this preset is used.'
+      );
+    });
+
+    it('does not look up delete usage when the user cannot delete', async () => {
+      const mockInteraction = createMockButtonInteraction('preset::delete::preset-123');
+      mockSessionManager.get.mockResolvedValue({
+        data: createMockFlattenedPreset({ isOwned: false, canDelete: false }),
+      });
+
+      await handleDeleteButton(mockInteraction, 'preset-123');
+
+      expect(mockGetUserLlmConfigDeleteUsage).not.toHaveBeenCalled();
     });
 
     it('should follow up with session-expired error if session is null', async () => {

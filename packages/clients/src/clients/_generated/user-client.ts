@@ -325,6 +325,27 @@ export class UserClient {
     });
   }
 
+  /**
+   * @safeRead Server-side has no observable mutation — safe to cache client-side.
+   */
+  async getUserLlmConfigDeleteUsage(id: string): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.getUserLlmConfigDeleteUsage.output>>> {
+    const fullPath = `/api/user/llm-config/${encodeURIComponent(id)}/delete-usage`;
+    return callGateway({
+      baseUrl: this.baseUrl,
+      serviceSecret: this.serviceSecret,
+      method: 'GET',
+      path: fullPath,
+      headers: {
+        'X-User-Id': this.actor,
+        'X-User-Username': encodeURIComponent(this.user.username),
+        'X-User-DisplayName': encodeURIComponent(this.user.displayName),
+        'X-User-Is-Bot': String(this.user.isBot),
+      },
+      outputSchema: ROUTE_MANIFEST.getUserLlmConfigDeleteUsage.output,
+      timeoutMs: ROUTE_MANIFEST.getUserLlmConfigDeleteUsage.timeoutMs,
+    });
+  }
+
   async createUserLlmConfig(input: z.input<typeof ROUTE_MANIFEST.createUserLlmConfig.input>): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.createUserLlmConfig.output>>> {
     const fullPath = '/api/user/llm-config';
     return callGateway({
