@@ -1,9 +1,11 @@
 ---
 id: TASK-1945
 title: prompt:replay rebuild never exits when embeddings are on
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot
 created_date: '2026-12-24T18:14:47Z'
+updated_date: '2026-12-24T18:50:39Z'
 labels:
   - area:ai-worker
   - size:S
