@@ -162,24 +162,22 @@ describe('shouldRetryEchoResponse', () => {
     expect(result).toBe('retry');
   });
 
-  it.each(['-# Mode: off-record'])(
-    'should retry an echo that carries the footer line %s',
-    footer => {
-      // Just over the echo check's 40-character minimum, so the footer moves
-      // the similarity: with USER_MESSAGE (86 chars) it stays above
-      // the threshold even unstripped. The emoji line does so at every length measured (40-86).
-      const shortMessage = 'Tell me about the garden behind the chapel.';
-      const response = createMockResponse(`${shortMessage}\n${footer}`);
-      const result = shouldRetryEchoResponse({
-        response,
-        userMessage: shortMessage,
-        attempt: 1,
-        maxAttempts: 3,
-        jobId: 'test-job',
-      });
-      expect(result).toBe('retry');
-    }
-  );
+  it('should retry an echo that carries the footer line -# Mode: off-record', () => {
+    const footer = '-# Mode: off-record';
+    // Just over the echo check's 40-character minimum, so the footer moves
+    // the similarity: with USER_MESSAGE (86 chars) it stays above
+    // the threshold even unstripped. The emoji line does so at every length measured (40-86).
+    const shortMessage = 'Tell me about the garden behind the chapel.';
+    const response = createMockResponse(`${shortMessage}\n${footer}`);
+    const result = shouldRetryEchoResponse({
+      response,
+      userMessage: shortMessage,
+      attempt: 1,
+      maxAttempts: 3,
+      jobId: 'test-job',
+    });
+    expect(result).toBe('retry');
+  });
 
   it('should return "continue" when a SHORT user message is echoed back', () => {
     // Short inputs can legitimately be repeated as a stylistic reply.

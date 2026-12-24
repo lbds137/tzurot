@@ -116,6 +116,12 @@ export const SESSION_MODE_LABELS: Record<SessionMode, string> = {
   incognito: 'Incognito',
 };
 
+/**
+ * Display name for a turn with no persona, no memories and nothing kept. Not a
+ * session mode: only a summon chosen as a stranger runs this way.
+ */
+export const STRANGER_LABEL = 'Stranger';
+
 /** The named mode for a pair of switches; the inverse of SESSION_MODE_SWITCHES. */
 export function sessionModeFor(switches: { fresh: boolean; incognito: boolean }): SessionMode {
   if (switches.fresh) {

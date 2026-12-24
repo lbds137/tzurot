@@ -1,14 +1,19 @@
 /**
- * One-line summary of a diagnostic entry's privacy mode for /inspect.
+ * Summary of a diagnostic entry's privacy mode for /inspect: a line of Yes/No
+ * behaviours, with a `**Mode:**` line above it when they match a named mode.
  *
- * Yes/No words for the three behaviours, plus a `**Mode:**` line naming the
- * mode when the three behaviours match one. Named: `Knows the person` yes gives
- * the named mode of its switches; all three no is Stranger. Any other mix with
- * `Knows the person` no has no name, so no Mode line.
+ * The three behaviours are in Yes/No words; the Mode line names the mode when
+ * they match one. Named: `Knows the person` yes gives the named mode of its
+ * switches; all three no is Stranger. Any other mix with `Knows the person` no
+ * has no name, so no Mode line.
  */
 
-import { SESSION_MODE_LABELS, sessionModeFor } from '@tzurot/common-types/types/memory-modes';
-import type { TurnMode } from '@tzurot/common-types/types/schemas/message';
+import {
+  SESSION_MODE_LABELS,
+  STRANGER_LABEL,
+  sessionModeFor,
+} from '@tzurot/common-types/types/memory-modes';
+import { turnModeSchema, type TurnMode } from '@tzurot/common-types/types/schemas/message';
 
 const yesNo = (value: boolean): string => (value ? 'Yes' : 'No');
 
@@ -19,7 +24,7 @@ function modeName(turnMode: TurnMode): string | undefined {
       sessionModeFor({ fresh: !turnMode.usesPast, incognito: !turnMode.leavesTrace })
     ];
   }
-  return !turnMode.usesPast && !turnMode.leavesTrace ? 'Stranger' : undefined;
+  return !turnMode.usesPast && !turnMode.leavesTrace ? STRANGER_LABEL : undefined;
 }
 
 /**
@@ -37,14 +42,20 @@ export function memoriesSkipped(
 
 /**
  * Returns the summary line, or undefined when the entry carries no mode (written
- * before the mode was recorded, or by a job that carried none). Callers render
- * no line at all on undefined.
+ * before the mode was recorded, or by a job that carried none). Also undefined
+ * when the stored value does not parse (null, a non-object, a partial object);
+ * no writer produces those today. Callers render no line at all on undefined.
  */
-export function formatTurnModeLine(turnMode: TurnMode | undefined): string | undefined {
+export function formatTurnModeLine(turnMode: unknown): string | undefined {
   if (turnMode === undefined) {
     return undefined;
   }
-  const behaviours = `**Uses the past:** ${yesNo(turnMode.usesPast)} · **Leaves a trace:** ${yesNo(turnMode.leavesTrace)} · **Knows the person:** ${yesNo(turnMode.knowsYou)}`;
-  const name = modeName(turnMode);
+  const parsed = turnModeSchema.safeParse(turnMode);
+  if (!parsed.success) {
+    return undefined;
+  }
+  const mode = parsed.data;
+  const behaviours = `**Uses the past:** ${yesNo(mode.usesPast)} · **Leaves a trace:** ${yesNo(mode.leavesTrace)} · **Knows the person:** ${yesNo(mode.knowsYou)}`;
+  const name = modeName(mode);
   return name === undefined ? behaviours : `**Mode:** ${name}\n${behaviours}`;
 }
