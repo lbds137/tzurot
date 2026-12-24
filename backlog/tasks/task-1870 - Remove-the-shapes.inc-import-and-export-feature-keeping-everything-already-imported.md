@@ -29,6 +29,7 @@ What must survive:
 - legacy_shapes_user_id and source_system on memories, as the record of where each memory came from.
 - shapes_persona_mappings (6 rows, 4 personas, dev and prod). services/ai-worker/src/services/reference/BatchResolvers.ts:31 reads it to resolve people by their shapes.inc ids, AccountExportAssembler.ts:458 exports it, and dev/prod sync copies it. No code writes it (searched services, packages and the schema for the model and table names). Keep it unless a separate check shows imported text no longer needs it.
 - ExportJob and its cleanup: account export uses the same table. Remove only the shapes side.
+- custom_fields on personalities: 69 imported characters hold shapes data there (dev and prod, 2026-12-24), such as personalityHistory and keywords.
 
 Production data: there are no user_credentials rows at all in dev or prod, so there are no stored shapes.inc cookies to delete; recount before the release. import_jobs holds 2 completed rows in prod (1 user, last 2026-02-19) and 4 in dev. Dropping that table, or any other, needs a direct yes from Lila with fresh row counts, in a release after the code stops using it. The code removal does not wait for that.
 
@@ -49,4 +50,6 @@ Backlog sweep 2026-12-23 (Lila asked for every related task): TASK-259 and TASK-
 Left before Done: (1) the queue and download half of account export has not run since the change; the weekly export smoke in dev covers it on a system account and was in cooldown on 2026-12-23, so read its next result; (2) prod counts before and after the 3.2.0 deploy; (3) /shapes gone from Discord in prod.
 
 2026-12-24 after the 3.2.0 deploy: prod counts hold (10,491 shapes-inc memories, 6 mappings) and /shapes is no longer registered, so items (2) and (3) are done. Only (1) is left: the dev export smoke was still in cooldown at 14:45 UTC; its next daily check is about 14:45 UTC on 2026-12-25.
+
+2026-12-24, checked at the Deck session's request: does the removal keep imported custom_fields? Yes. No migration drops the column, the removal PRs 3051 and 3053 contain no schema or SQL file, and sync, the character edit routes and account export still carry it. The key customFields.sidecarPrompt never existed: 0 rows in dev and prod, and no commit ever wrote it in code. doc-26 described a plan as shipped and is corrected. The per-user text (backstory) only went into the files the old export produced.
 <!-- SECTION:NOTES:END -->

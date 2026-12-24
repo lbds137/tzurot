@@ -23,12 +23,11 @@ Allow multiple personalities active in a single channel. Prior design work: [`do
 
 #### ✨ User System Prompts (Sidecar Prompts)
 
-Per-user text injected into the system message, shaping how characters interact with that specific user. Shapes.inc calls this "user personalization" — a freeform backstory (~3KB) the user writes about themselves per character. During shapes.inc import, this data is preserved in `customFields.sidecarPrompt` JSONB.
+Per-user text injected into the system message, shaping how characters interact with that specific user. Shapes.inc calls this "user personalization" — a freeform backstory (~3KB) the user writes about themselves per character. The shapes.inc import was planned to keep this text in `customFields.sidecarPrompt` but never did: no code wrote the key and no row holds it (dev and prod, 2026-12-24). It exists only in files from the old shapes.inc export, which had a `user-personalization` file.
 
 - [ ] Add `sidecarPrompt` field to `UserPersonalityConfig` (per-user-per-character) or `User` (global)
 - [ ] Prompt assembly: inject sidecar text into system message (after character profile, before conversation)
 - [ ] `/persona` dashboard upgrade to edit sidecar prompt
-- [ ] Migration: move shapes.inc imported `customFields.sidecarPrompt` to proper field
 
 🔺 **DEMAND SIGNAL 2026-08-31 — a second user asked, and the owner steered toward prioritizing.** The ask arrived in a different shape than this entry describes: a user wanted the bots to stop emitting roleplay actions, which the owner answered needs a prompting change that keeps losing to bug fixes. Same layer, wider purpose — a user-overrides slot is not only "tell the character about me", it is also "tell the character how to behave toward me". Worth widening the framing above before the schema is picked, because a backstory field and a behavior-directive field may not want the same UI even if they share storage.
 
