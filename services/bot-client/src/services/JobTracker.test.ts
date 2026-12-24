@@ -918,6 +918,28 @@ describe('JobTracker', () => {
       tracker.cleanup();
     });
 
+    it('keeps the mirror when completeJob is asked to, while untracking the job', () => {
+      const recorder = createRecorder();
+      const tracker = new JobTracker(undefined, recorder);
+
+      tracker.trackJob('job-kept', createMockContext(createTypingChannel()));
+      tracker.completeJob('job-kept', { keepRecoveryRecord: true });
+
+      expect(recorder.forget).not.toHaveBeenCalled();
+      expect(tracker.isTracking('job-kept')).toBe(false);
+      tracker.cleanup();
+    });
+
+    it('forgetRecoveryRecord drops the mirror on demand', () => {
+      const recorder = createRecorder();
+      const tracker = new JobTracker(undefined, recorder);
+
+      tracker.forgetRecoveryRecord('job-later');
+
+      expect(recorder.forget).toHaveBeenCalledWith('job-later');
+      tracker.cleanup();
+    });
+
     it('does NOT record a job whose recovery state another component owns', () => {
       // Multi-tag slots are persisted by MultiTagPersistence. A second entry
       // here would let both recovery paths adopt the same job on the next

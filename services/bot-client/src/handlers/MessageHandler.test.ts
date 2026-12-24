@@ -102,6 +102,7 @@ const mockPersistence = {
 const mockJobTracker = {
   getContext: vi.fn(),
   completeJob: vi.fn(),
+  forgetRecoveryRecord: vi.fn(),
 };
 
 // Slot-delivery surface. Mocked directly (no threading-through): tests
@@ -613,8 +614,9 @@ describe('MessageHandler', () => {
       // Should get job context
       expect(mockJobTracker.getContext).toHaveBeenCalledWith(jobId);
 
-      // Should complete the job (clear typing, remove from tracker)
-      expect(mockJobTracker.completeJob).toHaveBeenCalledWith(jobId);
+      // Should complete the job (clear typing, remove from tracker), keeping
+      // the recovery record until the send settles
+      expect(mockJobTracker.completeJob).toHaveBeenCalledWith(jobId, { keepRecoveryRecord: true });
 
       // Should hand off to SlotDeliveryService with the right slot + result.
       // (Inner persistence/sendResponse details are covered by
@@ -1165,7 +1167,7 @@ describe('MessageHandler', () => {
       await expect(messageHandler.handleJobResult(jobId, result)).resolves.toBe('delivered');
 
       // Should still complete the job
-      expect(mockJobTracker.completeJob).toHaveBeenCalledWith(jobId);
+      expect(mockJobTracker.completeJob).toHaveBeenCalledWith(jobId, { keepRecoveryRecord: true });
 
       // Should fall through to deliverError so the user sees a fallback
       // error message instead of silence.
@@ -1775,6 +1777,91 @@ describe('MessageHandler', () => {
     });
   });
 
+  describe('handleJobResult - recovery record is forgotten after the send', () => {
+    const successResult = {
+      requestId: 'req-rec',
+      success: true,
+      content: 'Reply text',
+    } as unknown as LLMGenerationResult;
+
+    function createMessageContext() {
+      return {
+        kind: 'message' as const,
+        channel: { id: 'channel-rec' } as any,
+        guildId: 'guild-rec',
+        clientId: 'bot-rec',
+        message: { id: 'msg-rec', author: { id: 'user-rec' } } as Message,
+        personality: { id: 'personality-rec', name: 'RecBot' },
+        personaId: 'persona-rec',
+        userMessageContent: 'User message',
+        userMessageTime: new Date('2026-05-08T10:00:00Z'),
+      };
+    }
+
+    function createSlashContextFixture() {
+      return {
+        kind: 'slash' as const,
+        channel: {
+          id: 'channel-rec-slash',
+          send: vi.fn().mockResolvedValue({ id: 'fb-1' }),
+        } as any,
+        guildId: 'guild-rec',
+        clientId: 'bot-rec',
+        userMessageTime: new Date('2026-05-08T10:00:00Z'),
+        personality: { id: 'personality-rec', name: 'RecBot' } as any,
+        personaId: 'persona-rec',
+        characterSlug: 'rec-char',
+        isWeighInMode: false,
+        userId: 'user-rec',
+      };
+    }
+
+    it('forgets the record after the message send, not before it', async () => {
+      mockJobTracker.getContext.mockReturnValue(createMessageContext());
+      mockSlotDelivery.deliverSuccess.mockResolvedValue({ chunkMessageIds: ['m-1'] });
+
+      await messageHandler.handleJobResult('job-rec-msg', successResult);
+
+      expect(mockJobTracker.forgetRecoveryRecord).toHaveBeenCalledWith('job-rec-msg');
+      expect(mockSlotDelivery.deliverSuccess.mock.invocationCallOrder[0]).toBeLessThan(
+        mockJobTracker.forgetRecoveryRecord.mock.invocationCallOrder[0] ?? Infinity
+      );
+    });
+
+    it('still forgets the record when the message send throws', async () => {
+      mockJobTracker.getContext.mockReturnValue(createMessageContext());
+      mockSlotDelivery.deliverSuccess.mockRejectedValue(new Error('Discord send failed'));
+
+      await expect(messageHandler.handleJobResult('job-rec-msg-fail', successResult)).resolves.toBe(
+        'delivered'
+      );
+
+      expect(mockJobTracker.forgetRecoveryRecord).toHaveBeenCalledWith('job-rec-msg-fail');
+    });
+
+    it('forgets the record after the slash send, not before it', async () => {
+      mockJobTracker.getContext.mockReturnValue(createSlashContextFixture());
+      mockResponseSender.sendResponse.mockResolvedValue({ chunkMessageIds: ['m-1'] });
+
+      await messageHandler.handleJobResult('job-rec-slash', successResult);
+
+      expect(mockJobTracker.forgetRecoveryRecord).toHaveBeenCalledWith('job-rec-slash');
+      expect(mockResponseSender.sendResponse.mock.invocationCallOrder[0]).toBeLessThan(
+        mockJobTracker.forgetRecoveryRecord.mock.invocationCallOrder[0] ?? Infinity
+      );
+    });
+
+    it('still forgets the record when the slash send throws', async () => {
+      mockJobTracker.getContext.mockReturnValue(createSlashContextFixture());
+      mockResponseSender.sendResponse.mockRejectedValue(new Error('Discord send failed'));
+
+      // A slash send failure may propagate; the finally must run either way.
+      await messageHandler.handleJobResult('job-rec-slash-fail', successResult).catch(() => {});
+
+      expect(mockJobTracker.forgetRecoveryRecord).toHaveBeenCalledWith('job-rec-slash-fail');
+    });
+  });
+
   describe('handleJobResult - Slash dispatch', () => {
     function createSlashContext(overrides: Record<string, unknown> = {}) {
       return {
@@ -2199,7 +2286,9 @@ describe('MessageHandler', () => {
       } as unknown as LLMGenerationResult);
 
       expect(disposition).toBe('delivered');
-      expect(mockJobTracker.completeJob).toHaveBeenCalledWith('job-complete');
+      expect(mockJobTracker.completeJob).toHaveBeenCalledWith('job-complete', {
+        keepRecoveryRecord: true,
+      });
     });
 
     it('routes truthy-but-empty content (success=true, content="") through the error path', async () => {

@@ -477,6 +477,39 @@ describe('AIJobProcessor Component Test', () => {
       expect(await prisma.jobResult.findUnique({ where: { jobId: 'job-gone-author' } })).toBeNull();
       expect(publishesFor('job-gone-author')).toBe(1);
     });
+
+    it('has exactly one foreign key, so P2003 can only mean the author', async () => {
+      const foreignKeys = await prisma.$queryRaw<Array<{ name: string }>>`
+        SELECT conname::text AS name FROM pg_constraint
+        WHERE conrelid = 'job_results'::regclass AND contype = 'f'
+      `;
+
+      expect(foreignKeys).toHaveLength(1);
+      expect(foreignKeys[0]?.name).toContain('user_id');
+    });
+
+    // A real Postgres unique violation (not the mocked P2002) must reach
+    // refreshPendingRow: a retry over an existing row either refreshes it or
+    // leaves a delivered row alone.
+    it.each([
+      { status: 'PENDING_DELIVERY', publishes: 1 },
+      { status: 'DELIVERED', publishes: 0 },
+    ])(
+      'retry over an existing $status row publishes $publishes time(s)',
+      async ({ status, publishes }) => {
+        const jobId = `job-retry-${status.toLowerCase()}`;
+        await prisma.jobResult.create({
+          data: { jobId, requestId: 'req-first-attempt', result: {}, status },
+        });
+
+        await jobProcessor.processJob(ownedJob(jobId, AUTHOR_ID));
+
+        const row = await prisma.jobResult.findUnique({ where: { jobId } });
+        expect(row?.status).toBe(status);
+        expect(row?.requestId).toBe(status === 'DELIVERED' ? 'req-first-attempt' : `req-${jobId}`);
+        expect(publishesFor(jobId)).toBe(publishes);
+      }
+    );
   });
 
   describe('Result Persistence', () => {
