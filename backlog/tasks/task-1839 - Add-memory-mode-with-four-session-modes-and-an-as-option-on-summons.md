@@ -1,10 +1,11 @@
 ---
 id: TASK-1839
 title: Add /memory mode with four session modes and an as option on summons
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot-b
 created_date: '2026-12-21T23:28:23Z'
-updated_date: '2026-12-24T08:59:02Z'
+updated_date: '2026-12-24T09:12:01Z'
 labels:
   - area:bot-client
   - size:L
