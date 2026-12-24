@@ -1,10 +1,10 @@
 # Current
 
-> **NEXT (2026-12-23)**: `TASK-1870` is merged (shapes.inc removal; export smoke and prod counts left), then `TASK-1908` and `TASK-1904`; `TASK-1910` is merged (PR 3055), and `TASK-1901`'s fact catch-up runs once 3.2.0 is in prod (Lila said yes 2026-12-23); plan in `planning/now.md`, 3.1.0 and 3.0.0 smoke items below. Then: re-count `TASK-1788` prod duplicate facts (incl. `superseded_by_id = id`) and ask owner via `ask_question`; `TASK-1760` r2; `TASK-1782`; `TASK-1862`; `TASK-1644` Fable waves (12-20→01-03); 12-06 triage queue (`1694..1696`, `1698..1700`). Waiting on owner: `TASK-1400` blind packet; the one-pass smoke list below.
+> **NEXT (2026-12-24)**: watch the 3.2.0 deploy (list below), then the `TASK-1901` fact catch-up (Lila said yes 2026-12-23; small batch first) and the `TASK-1914` recount; plan for 3.3.0 in `planning/now.md`. Then: re-count `TASK-1788` prod duplicate facts (incl. `superseded_by_id = id`) and ask owner via `ask_question`; `TASK-1760` r2; `TASK-1782`; `TASK-1862`; `TASK-1644` Fable waves (12-20→01-03); 12-06 triage queue (`1694..1696`, `1698..1700`). Waiting on owner: `TASK-1400` blind packet; the smoke lists below.
 
-> **Version**: v3.1.0 — "steadier privacy modes and memory switches" — merged to `main` 2026-12-23 14:07 UTC (PR 3046; 19 PRs, 18 runtime; no migration). Earlier versions: the git tags.
+> **Version**: v3.2.0 — "shapes.inc removal, steadier privacy and memory" — merged to `main` 2026-12-24 15:16 UTC (PR 3082; 31 PRs, 30 runtime; one migration, applied first). Earlier versions: the git tags.
 
-## 🧪 3.2.0 smoke + watch (not released yet; tiers per /tzurot-testing)
+## 🧪 3.2.0 smoke + watch (merged 2026-12-24 15:16 UTC, PR 3082; tiers per /tzurot-testing)
 
 - **(needs-smoke, owner, prod)** Status: not run.
   1. `/character import` with a file whose slug belongs to a character you own (#3075): it asks "Replace This Character?", and Cancel leaves the character unchanged.

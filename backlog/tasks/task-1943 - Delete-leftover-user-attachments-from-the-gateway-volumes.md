@@ -1,13 +1,13 @@
 ---
 id: TASK-1943
 title: Delete leftover user attachments from the gateway volumes
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-24T13:49:19Z'
+updated_date: '2026-12-24T15:18:49Z'
 labels:
   - area:api-gateway
   - size:S
-  - state:owner
 dependencies: []
 priority: high
 ordinal: 1901000
@@ -27,3 +27,9 @@ Recommendation: yes - nothing uses them, and people would not expect them to be 
 
 Acceptance: the folder is gone on both volumes, the avatar file count is unchanged, and any volume backups that still hold the files are named with their expiry.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Done 2026-12-24 with the direct yes of the owner. Recounted first (prod 1,355 files, dev 10), then emptied /data/temp-attachments on both volumes over railway ssh: both now count 0, and the empty folder itself stays. Prod avatars: 408 files before and after. Backups: the prod gateway volume has none; dev has six daily ones (2026-12-19 to 2026-12-24) that still hold its 10 files, the last expiring 2026-12-30. The question whether an earlier account deletion or export should have covered these files was not researched: no file is left for either to cover.
+<!-- SECTION:NOTES:END -->
