@@ -109,7 +109,7 @@ Groups, switches and fronting · TupperBox (deferred by the owner 2026-12-23, ve
 
 | Phase | Contents | Value |
 | --- | --- | --- |
-| **0: TASK-1858, TASK-1800** | shared PluralKit client; one moved-or-deleted check; ids kept as `[copy, original]` | A proxied message and its memory survive |
+| **0: TASK-1858 (shipped, PR 3070), TASK-1800 (draft PR 3074)** | shared PluralKit client; one moved-or-deleted check — the history-sync half shipped in PR 3070 (2026-12-24), the live-deletion half is TASK-1800; ids kept as `[copy, original]` | A proxied message and its memory survive |
 | **1: link, import, sync** | the five commands, both tables | Personas match the system |
 | **2: the member on a triggering turn** | D4 | The character knows which member is talking to it |
 | **3: background chatter** | D5 | Characters know who else is speaking |

@@ -70,5 +70,5 @@ What became of each gap (2026-12-23):
 - Reroll abort leaving another persona's pending row: shipped (`deletePendingsOfOwner`).
 - An edited pending row gets another memory id, and exchanges with identical text share one: TASK-1920.
 - Lock order when forgetting a time window: shipped, history rows are locked first. A test pins the order; two sessions at once were not tested.
-- A waiting memory stays when only the user's message is deleted (`partial` in the list): TASK-1858.
+- A repost moves the pending row and its memory to the copy, and the memory stays; a true deletion clears the waiting row: shipped (PR 3070, TASK-1858).
 <!-- SECTION:NOTES:END -->
