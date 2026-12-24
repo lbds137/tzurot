@@ -93,3 +93,41 @@ export function getDurationLabel(duration: MemoryModeDuration): string {
       return 'until manually disabled';
   }
 }
+
+/** The four named privacy modes a user picks with one command. */
+export const SESSION_MODES = ['normal', 'fresh', 'offRecord', 'incognito'] as const;
+
+/** One of the four named privacy modes. */
+export type SessionMode = (typeof SESSION_MODES)[number];
+
+/** Which of the two Redis switches each named mode turns on. */
+export const SESSION_MODE_SWITCHES: Record<SessionMode, { fresh: boolean; incognito: boolean }> = {
+  normal: { fresh: false, incognito: false },
+  fresh: { fresh: true, incognito: false },
+  offRecord: { fresh: false, incognito: true },
+  incognito: { fresh: true, incognito: true },
+};
+
+/** The named mode for a pair of switches; the inverse of SESSION_MODE_SWITCHES. */
+export function sessionModeFor(switches: { fresh: boolean; incognito: boolean }): SessionMode {
+  if (switches.fresh) {
+    return switches.incognito ? 'incognito' : 'fresh';
+  }
+  return switches.incognito ? 'offRecord' : 'normal';
+}
+
+/**
+ * Request body for setting a named mode on one character or on `all`.
+ * `duration` is required for every mode except `normal`; one sent with
+ * `normal` is ignored.
+ */
+export const SetSessionModeRequestSchema = z
+  .object({
+    personalityId: z.union([z.string().uuid(), z.literal('all')]),
+    mode: z.enum(SESSION_MODES),
+    duration: z.enum(['30m', '1h', '4h', 'forever']).optional(),
+  })
+  .refine(request => request.mode === 'normal' || request.duration !== undefined, {
+    message: 'duration is required unless mode is normal',
+    path: ['duration'],
+  });

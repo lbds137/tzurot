@@ -63,6 +63,7 @@ const RESOLVED = {
 const store = new Map<string, string>();
 const fakeRedis = {
   get: vi.fn((key: string) => Promise.resolve(store.get(key) ?? null)),
+  mget: vi.fn((keys: string[]) => Promise.resolve(keys.map(key => store.get(key) ?? null))),
   setex: vi.fn((key: string, _ttl: number, value: string) =>
     Promise.resolve(store.set(key, value))
   ),
@@ -96,7 +97,7 @@ describe('POST /api/internal/v1/routing-context', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     store.clear();
-    fakeRedis.get.mockImplementation((key: string) => Promise.resolve(store.get(key) ?? null));
+    fakeRedis.mget.mockImplementation(async keys => keys.map(key => store.get(key) ?? null));
   });
   afterEach(() => vi.restoreAllMocks());
 
@@ -118,7 +119,7 @@ describe('POST /api/internal/v1/routing-context', () => {
 
   it('returns 503 and no mode when the store fails twice', async () => {
     mockResolveRoutingContext.mockResolvedValue(RESOLVED);
-    fakeRedis.get.mockRejectedValue(new Error('store down'));
+    fakeRedis.mget.mockRejectedValue(new Error('store down'));
 
     const response = await request(buildApp())
       .post('/internal/v1/routing-context')
@@ -131,7 +132,7 @@ describe('POST /api/internal/v1/routing-context', () => {
   it('returns the right mode when one store read fails', async () => {
     mockResolveRoutingContext.mockResolvedValue(RESOLVED);
     await enableIncognito();
-    fakeRedis.get.mockRejectedValueOnce(new Error('connection reset'));
+    fakeRedis.mget.mockRejectedValueOnce(new Error('connection reset'));
 
     const response = await request(buildApp())
       .post('/internal/v1/routing-context')
@@ -180,7 +181,7 @@ describe('POST /api/internal/v1/routing-context', () => {
     expect(response.status).toBe(400);
     expect(response.body.error).toBeDefined();
     // A refused provisioning never reaches the session store
-    expect(fakeRedis.get).not.toHaveBeenCalled();
+    expect(fakeRedis.mget).not.toHaveBeenCalled();
   });
 
   it('returns 400 when the request body is invalid', async () => {

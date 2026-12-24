@@ -6,7 +6,7 @@
 import type { Redis } from 'ioredis';
 import type { TurnMode } from '@tzurot/common-types/types/schemas/message';
 import { createLogger } from '@tzurot/common-types/utils/logger';
-import { MemoryModeSessionManager } from './MemoryModeSessionManager.js';
+import { effectiveSwitches, readSwitches } from './sessionModeStore.js';
 
 const logger = createLogger('turnModeResolver');
 
@@ -30,15 +30,10 @@ export async function resolveTurnMode(
   discordUserId: string,
   personalityId: string
 ): Promise<TurnMode> {
-  const freshSessions = new MemoryModeSessionManager(redis, 'fresh');
-  const incognitoSessions = new MemoryModeSessionManager(redis, 'incognito');
-
   const read = async (): Promise<TurnMode> => {
-    const [fresh, incognito] = await Promise.all([
-      freshSessions.isActive(discordUserId, personalityId),
-      incognitoSessions.isActive(discordUserId, personalityId),
-    ]);
-    return { usesPast: !fresh, leavesTrace: !incognito, knowsYou: true };
+    // One MGET for both switches, so a read cannot straddle a mode change
+    const switches = effectiveSwitches(await readSwitches(redis, discordUserId, personalityId));
+    return { usesPast: !switches.fresh, leavesTrace: !switches.incognito, knowsYou: true };
   };
 
   try {

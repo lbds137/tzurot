@@ -27,7 +27,7 @@ const logger = createLogger('memory-batch-helpers');
 /**
  * 503-guard for Redis-dependent batch routes. Returns the Redis client if
  * configured, otherwise sends a 503 and returns null. Mirrors the pattern
- * in memoryIncognito.ts's `requireRedis`.
+ * in memoryModeShared.ts's `requireModeRedis`.
  */
 export function requireRedis(deps: RouteDeps, res: Response): Redis | null {
   if (deps.redis === undefined) {
