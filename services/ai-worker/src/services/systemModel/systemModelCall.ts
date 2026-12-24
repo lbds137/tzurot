@@ -119,6 +119,9 @@ export async function invokeSystemModel(
     appTitleSuffix: options.appTitleSuffix,
     provider: route.provider,
     ...(route.apiKey !== undefined ? { apiKey: route.apiKey } : {}),
+    // Operator-initiated background calls: the bot's own OpenRouter key pays
+    // when no route key is given. The z.ai route ignores the marker.
+    botPays: true,
     ...(options.thinking !== undefined ? { thinking: options.thinking } : {}),
     maxTokens: options.maxTokens,
   });

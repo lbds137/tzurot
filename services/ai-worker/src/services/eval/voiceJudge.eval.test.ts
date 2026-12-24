@@ -121,6 +121,8 @@ describe.skipIf(!ready)('voice-consistency judge (REAL judge-model spend)', () =
       temperature: 0,
       maxTokens: 1024,
       appTitleSuffix: 'VoiceEvalJudge',
+      // Operator eval: the bot's own OpenRouter key pays for the judge.
+      botPays: true,
     });
     const result = await model.invoke([new HumanMessage(prompt)]);
     const text =

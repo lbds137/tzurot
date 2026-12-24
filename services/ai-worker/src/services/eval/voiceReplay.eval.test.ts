@@ -385,6 +385,8 @@ describe.skipIf(!ready)('voice-consistency replay (REAL model spend)', () => {
             appTitleSuffix: 'VoiceEval',
             apiKey:
               personality.provider === 'zai-coding' ? process.env.ZAI_CODING_API_KEY : undefined,
+            // Operator eval: the bot's own OpenRouter key pays when no key is passed.
+            botPays: true,
           });
           const result = await model.invoke([
             new SystemMessage(messages.system),

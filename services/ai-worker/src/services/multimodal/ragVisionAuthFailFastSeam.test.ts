@@ -16,7 +16,7 @@
  * Verifies that when `resolveVisionConfig` fails fast (e.g., `VisionFallbackQuota`
  * daily cap exhausted, no system fallback key) or throws, NO RAG vision call site
  * leaks a main-provider key cross-provider or reaches `createChatModel` (which
- * would otherwise substitute `config.OPENROUTER_API_KEY` and bypass quota).
+ * would otherwise take `config.OPENROUTER_API_KEY` for a free model and bypass quota).
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';

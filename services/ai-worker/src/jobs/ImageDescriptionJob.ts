@@ -59,10 +59,11 @@ interface ImageProcessResult {
  */
 function resolveVisionApiKey(): VisionConfigResult {
   // Legacy/no-resolver path: proceed with no user key. `describeImage`
-  // self-selects the model (model omitted) and `createChatModel` falls back
-  // to the env-default provider — same as the pre-unification behavior for
-  // this branch. The resolver-wired path never reaches here (it hands the
-  // auth INPUTS to the fallback loop instead — see resolveImageJobAuth).
+  // self-selects the model (model omitted). `createChatModel` takes the system
+  // OpenRouter key only for a FREE model; this call is not marked `botPays`,
+  // so a self-selected paid model with no key throws rather than billing the
+  // bot. The resolver-wired path never reaches here (it hands the auth INPUTS
+  // to the fallback loop instead — see resolveImageJobAuth).
   return {
     kind: 'resolved',
     config: {

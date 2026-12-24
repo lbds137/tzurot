@@ -60,7 +60,8 @@ export interface ResolvedVisionAuth {
    * threw. Callers MUST NOT invoke `describeImage` for user-attributed images when
    * this is set — neither with `mainApiKey` (which would send a main-provider key
    * cross-provider) nor with `undefined` (which `ModelFactory` substitutes with
-   * `config.OPENROUTER_API_KEY`, bypassing `VisionFallbackQuota`) — and must skip
+   * `config.OPENROUTER_API_KEY` for a FREE model, bypassing `VisionFallbackQuota`;
+   * a paid model with no key throws instead) — and must skip
    * vision or render a fail-fast placeholder instead.
    */
   unavailable?: true;

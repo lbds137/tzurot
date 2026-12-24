@@ -154,6 +154,12 @@ export interface DescribeImageOptions {
    * `false` (pinned). Only honored for a user-sourced OpenRouter call.
    */
   providerRoutingOptOut?: boolean;
+  /**
+   * The bot's own OpenRouter key may pay for this call when no key is passed
+   * (forwarded to `createChatModel`'s `botPays`). Set only by a caller acting
+   * for the instance, never on a user's behalf. Omitted → not marked.
+   */
+  botPays?: true;
 }
 
 /**
@@ -224,6 +230,8 @@ interface InvokeVisionModelOptions {
   keyProvenance: KeyProvenance;
   /** The user's routing opt-out (`describeImage` defaults it to `false`). */
   providerRoutingOptOut: boolean;
+  /** Forwarded from `DescribeImageOptions.botPays` — see there. */
+  botPays?: true;
 }
 
 /**
@@ -287,6 +295,7 @@ async function invokeVisionModel(
   const { model, expectsRawResponse } = createChatModel({
     modelName,
     apiKey: userApiKey,
+    botPays: options.botPays,
     provider,
     // A call whose provider is undefined stays pinned: the skip requires provider === OpenRouter explicitly.
     ...providerRoutingFields(options),
@@ -682,6 +691,7 @@ export async function describeImage(
         onAttribution: options.onAttribution,
         keyProvenance: options.keyProvenance ?? 'system',
         providerRoutingOptOut: options.providerRoutingOptOut ?? false,
+        botPays: options.botPays,
       },
       options.throwOnFailure === true
     );

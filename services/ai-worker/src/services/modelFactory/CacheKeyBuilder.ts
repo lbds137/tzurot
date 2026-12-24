@@ -44,9 +44,16 @@ export function getModelCacheKey(modelConfig: ModelConfig): string {
   });
 
   // Whole-key digest, never a substring: vendor keys share a long prefix.
+  // A keyless call's instance depends on `botPays` (the factory reads it only
+  // when the key is missing), so a marked call must not seed an instance that
+  // an unmarked paid call later reuses.
   const apiKey = modelConfig.apiKey;
   const apiKeyDigest =
-    apiKey !== undefined && apiKey.length > 0 ? sha256Hex(apiKey, { length: 16 }) : 'env';
+    apiKey !== undefined && apiKey.length > 0
+      ? sha256Hex(apiKey, { length: 16 })
+      : modelConfig.botPays === true
+        ? 'env-botpays'
+        : 'env';
 
   // Build params key from all config values (no defaults - undefined is a valid state)
   const paramsKey = [
