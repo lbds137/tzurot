@@ -1,9 +1,11 @@
 ---
 id: TASK-1927
 title: Let the model factory use the system key only when a caller asks for it
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot
 created_date: '2026-12-24T01:32:27Z'
+updated_date: '2026-12-24T06:54:19Z'
 labels:
   - area:ai-worker
   - size:S

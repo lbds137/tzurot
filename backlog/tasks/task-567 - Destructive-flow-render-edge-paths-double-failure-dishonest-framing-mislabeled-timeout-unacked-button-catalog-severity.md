@@ -32,4 +32,10 @@ created: 2026-09-04 19:37
 ---
 Pass 2026-09-04 (TASK-888 half 1, priority-low digest): KEEP. All four confirmed-mechanism findings still reproduce in current source. Evidence: `grep -n "timed out\|awaitMessageComponent" services/bot-client/src/commands/memory/batchDelete.ts` → the generic `catch` still renders "confirmation timed out" for any rejection; `grep -n "destructiveApplied" services/bot-client/src/ux/catalog/catalog.ts` → `destructiveApplied` still lives under `CATALOG.error.*` with `severity: 'success'`.
 ---
+
+author: Tzurot
+created: 2026-12-24 02:25
+---
+Item (2) shipped in PR 3075: `/memory` batch delete no longer uses `awaitMessageComponent`; it waits through `askConfirmation` and shows "timed out" only on a real timeout. Items (1), (3) and (4) stay open.
+---
 <!-- COMMENTS:END -->
