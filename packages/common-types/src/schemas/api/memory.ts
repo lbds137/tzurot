@@ -5,6 +5,7 @@
  */
 
 import { z } from 'zod';
+import { SESSION_MODES } from '../../types/memory-modes.js';
 
 const PERSONALITY_ID_REQUIRED = 'personalityId is required';
 
@@ -177,6 +178,12 @@ export const MemoryStatsResponseSchema = z.object({
   oldestMemory: z.string().nullable(),
   newestMemory: z.string().nullable(),
   freshModeEnabled: z.boolean(),
+  /**
+   * The named privacy mode in effect for this character (the character's own
+   * switches or the global ones). Absent from an older gateway, which reports
+   * only `freshModeEnabled`.
+   */
+  effectiveMode: z.enum(SESSION_MODES).optional(),
   /**
    * The caller's owned personas holding at least one live memory for this
    * personality, sorted by name then id. Empty when none. Counts here are

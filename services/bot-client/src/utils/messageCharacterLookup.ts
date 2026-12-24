@@ -17,7 +17,7 @@ import type {
 } from 'discord.js';
 import { BOT_FOOTER_PATTERNS } from '@tzurot/common-types/constants/discord';
 import { footerHasModeTag } from '@tzurot/common-types/constants/footerLines';
-import { type FooterReadableModeTag } from '@tzurot/common-types/constants/footerVocabulary';
+import { type FooterModeTag } from '@tzurot/common-types/constants/footerVocabulary';
 import { MessageRole } from '@tzurot/common-types/constants/message';
 import { CATALOG } from '../ux/catalog/catalog.js';
 import { renderSpec } from '../ux/render/render.js';
@@ -35,7 +35,7 @@ export interface ResolvedMessageCharacter {
 }
 
 /** Modes under which a reply left no trace (`footerReaders.test.ts` pins the set). */
-const NO_TRACE_MODE_TAGS: readonly FooterReadableModeTag[] = ['incognito', 'stranger', 'offRecord'];
+const NO_TRACE_MODE_TAGS: readonly FooterModeTag[] = ['incognito', 'stranger', 'offRecord'];
 
 /**
  * Check whether a Discord message's rendered content says the reply left no

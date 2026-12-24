@@ -404,6 +404,26 @@ describe('DiscordResponseSender', () => {
       );
     });
 
+    it('should add the off-record tag for a session incognito turn with fresh off', async () => {
+      expect(
+        await sendWebhookWith({
+          modelUsed: 'test-model',
+          incognitoModeActive: true,
+          incognitoKind: 'session',
+        })
+      ).toBe('Response content' + `\n-# [test-model](<${TEST_MODEL_URL}>) · 🤫`);
+    });
+
+    it('should add the stranger tag for a summoned incognito turn', async () => {
+      expect(
+        await sendWebhookWith({
+          modelUsed: 'test-model',
+          incognitoModeActive: true,
+          incognitoKind: 'summon',
+        })
+      ).toBe('Response content' + `\n-# [test-model](<${TEST_MODEL_URL}>) · 🫥`);
+    });
+
     it('should add model, free, fresh, incognito and auto-reply on one line', async () => {
       expect(
         await sendWebhookWith({

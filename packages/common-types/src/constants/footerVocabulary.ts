@@ -7,8 +7,6 @@
  * from. A footer word added here reaches both the builder and the strip
  * patterns at once; a word the builder renders but the patterns do not know
  * would silently leave footer text in the history fed back to the model.
- * {@link FOOTER_READ_ONLY_MODE_TAGS} is the one table the patterns read and
- * the builder does not.
  *
  * This module imports nothing from `discord.ts`, so `discord.ts` can import it
  * without a cycle.
@@ -37,14 +35,29 @@ export const FOOTER_SEPARATOR = ' · ';
 /**
  * Mode tags — the per-turn modes a reply ran under. Rendered as words in the
  * `words` style and as the emoji in the `compact` style, in this order.
+ *
+ * Each service carries its own copy of this vocabulary, so a new tag must be
+ * readable by every service one release before the builder writes it.
+ * Readers (the strip patterns and footer readers) recognise every tag here;
+ * the builder writes only the ones `footerLines.ts` sets.
  */
 export const FOOTER_MODE_TAGS = {
   /** A free model served the turn (guest mode, or a `:free` model). */
   free: { word: 'free', emoji: '🆓' },
-  /** Fresh mode: long-term memory retrieval skipped. */
+  /**
+   * Fresh: the reply did not use memories, the recent-days recap or history
+   * from other channels. Nothing is deleted.
+   */
   fresh: { word: 'fresh', emoji: '🌱' },
-  /** Incognito mode: no long-term memory written. */
+  /** Off the record: the reply ran with memory writing off, so the chat is not kept. */
+  offRecord: { word: 'off-record', emoji: '🤫' },
+  /**
+   * Incognito: no memory used and nothing kept. Older replies carried this tag
+   * for "not kept" alone; readers treat it as no-trace either way.
+   */
   incognito: { word: 'incognito', emoji: '👻' },
+  /** Stranger: a summoned, anonymous reply with no trace. */
+  stranger: { word: 'stranger', emoji: '🫥' },
   /** The reply arrived after the turn had already timed out. */
   late: { word: 'late', emoji: '⏰' },
   /** Channel auto-response rather than a direct mention. */
@@ -58,30 +71,12 @@ export type FooterModeTag = keyof typeof FOOTER_MODE_TAGS;
 export const FOOTER_MODE_TAG_ORDER: readonly FooterModeTag[] = [
   'free',
   'fresh',
+  'offRecord',
   'incognito',
+  'stranger',
   'late',
   'autoReply',
 ];
-
-/**
- * Mode tags that are read but not yet written: the strip patterns in
- * `discord.ts` and `footerHasModeTag` recognise them, and the builder cannot
- * render them (pinned by the read-only tag case in `footerLines.test.ts`).
- * Each service carries its own copy of this vocabulary, so an entry moves to
- * {@link FOOTER_MODE_TAGS} only once every service reads it.
- */
-export const FOOTER_READ_ONLY_MODE_TAGS = {
-  /** The stranger privacy mode. */
-  stranger: { word: 'stranger', emoji: '🫥' },
-  /** The off-record privacy mode. */
-  offRecord: { word: 'off-record', emoji: '🤫' },
-} as const;
-
-/** One read-only mode tag key. */
-export type FooterReadOnlyModeTag = keyof typeof FOOTER_READ_ONLY_MODE_TAGS;
-
-/** Any mode tag a footer reader recognises. */
-export type FooterReadableModeTag = FooterModeTag | FooterReadOnlyModeTag;
 
 /** Route tags — always words, in every style. */
 export const FOOTER_ROUTE_TAGS = {

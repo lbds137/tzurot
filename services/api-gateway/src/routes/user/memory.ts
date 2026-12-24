@@ -14,8 +14,9 @@ import { StatusCodes } from 'http-status-codes';
 import { idPrefix } from '@tzurot/common-types/utils/logContentPreview';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { userRoutes } from '@tzurot/clients';
+import { sessionModeFor } from '@tzurot/common-types/types/memory-modes';
 import type { RouteDeps } from '../routeDeps.js';
-import { MemoryModeSessionManager } from '../../services/MemoryModeSessionManager.js';
+import { effectiveSwitches, readSwitches } from '../../services/sessionModeStore.js';
 import { withManifestInput } from '../../utils/manifestInput.js';
 import { sendCustomSuccess } from '../../utils/responseHelpers.js';
 import type { ProvisionedRequest } from '../../types.js';
@@ -107,15 +108,14 @@ export const handleGetStats = (deps: RouteDeps): RequestHandler => {
         select: { personaId: true },
       });
 
-      // Fresh mode is a Redis session (specific-or-global); without Redis the
-      // honest answer for a stats display is "not active".
-      const freshModeEnabled =
+      // The two privacy switches are Redis sessions (specific-or-global); without
+      // Redis the honest answer for a stats display is "not active" (normal).
+      const switches =
         deps.redis !== undefined
-          ? await new MemoryModeSessionManager(deps.redis, 'fresh').isActive(
-              discordUserId,
-              personalityId
-            )
-          : false;
+          ? effectiveSwitches(await readSwitches(deps.redis, discordUserId, personalityId))
+          : { fresh: false, incognito: false };
+      const freshModeEnabled = switches.fresh;
+      const effectiveMode = sessionModeFor(switches);
 
       // Counts span every owned persona; the wire `personaId` field stays the
       // persona the user would be acting as (override, else default, else first owned).
@@ -137,6 +137,7 @@ export const handleGetStats = (deps: RouteDeps): RequestHandler => {
             oldestMemory: null,
             newestMemory: null,
             freshModeEnabled,
+            effectiveMode,
             personas: [],
           },
           StatusCodes.OK
@@ -185,6 +186,7 @@ export const handleGetStats = (deps: RouteDeps): RequestHandler => {
           oldestMemory: oldestMemory?.createdAt?.toISOString() ?? null,
           newestMemory: newestMemory?.createdAt?.toISOString() ?? null,
           freshModeEnabled,
+          effectiveMode,
           personas,
         },
         StatusCodes.OK

@@ -17,6 +17,7 @@ import {
   type FooterStyle,
 } from '@tzurot/common-types/constants/footerVocabulary';
 import { type QuotaFallbackCategoryValue } from '@tzurot/common-types/constants/error';
+import { type IncognitoKind } from '@tzurot/common-types/types/schemas/message';
 import { isBotOwner } from '@tzurot/common-types/utils/ownerMiddleware';
 
 /** The response options that decide what the footer says. */
@@ -79,6 +80,8 @@ export interface ResponseFooterOptions {
   freshModeEnabled?: boolean;
   /** Whether incognito mode was active (LTM storage skipped) */
   incognitoModeActive?: boolean;
+  /** Which kind of incognito turn ran; absent from a result that predates the field. */
+  incognitoKind?: IncognitoKind;
   /** Whether the reply arrived after its turn had timed out (`late` tag). */
   isLateReply?: boolean;
   /** The user's resolved footer style (config cascade); absent means the default. */
@@ -140,6 +143,7 @@ export function buildResponseFooter(options: ResponseFooterOptions): string {
     isAutoResponse: options.isAutoResponse,
     freshModeEnabled: options.freshModeEnabled,
     incognitoModeActive: options.incognitoModeActive,
+    incognitoKind: options.incognitoKind,
     isLateReply: options.isLateReply,
   });
   return lines.map(line => `\n-# ${line}`).join('') + buildOwnerOnlyVoiceLine(options);

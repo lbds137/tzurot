@@ -10,7 +10,6 @@ import {
   FOOTER_MODEL_URL_ORIGINS,
   FOOTER_MODE_TAGS,
   FOOTER_MODE_TAG_ORDER,
-  FOOTER_READ_ONLY_MODE_TAGS,
   FOOTER_SEPARATOR,
   FOOTER_TRANSCRIPT_PREFIX,
   FOOTER_UNAVAILABLE,
@@ -413,11 +412,8 @@ export function toInertCodeSpan(value: string): string {
   return `\`${value.replace(/`/g, '').replace(/\r\n|\r|\n/g, ' ')}\``;
 }
 
-/** Every readable mode tag (written and read-only) as a regex alternation, word and emoji forms. */
-const MODE_TAG_ALTERNATION = [
-  ...FOOTER_MODE_TAG_ORDER.map(tag => FOOTER_MODE_TAGS[tag]),
-  ...Object.values(FOOTER_READ_ONLY_MODE_TAGS),
-]
+/** Every mode tag as a regex alternation, word and emoji forms. */
+const MODE_TAG_ALTERNATION = FOOTER_MODE_TAG_ORDER.map(tag => FOOTER_MODE_TAGS[tag])
   .flatMap(({ word, emoji }) => [word, emoji])
   .map(escapeFooterRegex)
   .join('|');
@@ -450,9 +446,8 @@ const TRANSCRIPT_INFO_URLS = STT_PROVIDERS.map(p => escapeFooterRegex(sttProvide
  * user content. Users can legitimately use `-#` for small text formatting.
  * The current-format patterns (MODE, FALLBACK, FAILED) are generated from the
  * closed vocabulary in `footerVocabulary.ts` — the same tables the builder in
- * `footerLines.ts` composes from, plus the read-only mode tags the builder
- * does not render yet — so a user's own `-# Mode: whatever` line survives,
- * and a footer word cannot be added to the builder without the pattern
+ * `footerLines.ts` composes from — so a user's own `-# Mode: whatever` line
+ * survives, and a footer word cannot be added to the builder without the pattern
  * learning it. Bounded caveat: a user line built entirely from
  * vocabulary words (`-# Mode: free`, `-# Mode: late · fresh`) does strip —
  * the same accepted-widening class as MODEL/FALLBACK, and the cost when it
