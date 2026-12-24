@@ -9,11 +9,13 @@
  * 2. Group consecutive user/assistant pairs per (channelId, personalityId, personaId)
  * 3. Format as "{user}: <content>\n{assistant}: <content>" (matching LongTermMemoryService)
  * 4. Deduplicate via deterministic UUID
- * 5. Generate embeddings via LocalEmbeddingService
- * 6. Insert with ON CONFLICT DO NOTHING (idempotent)
- *
- * A rerun over old history can bring back a memory the forgotten-memory erase
- * has removed: once its row is gone, nothing blocks the insert.
+ * 5. Leave out pairs with a deletion record in sync_tombstones (the memory was
+ *    hard-deleted); those are never embedded or written
+ * 6. Refuse (unless --restore-missing) when a remaining pair is older than the
+ *    deletion-record window and has no row: its deletion may have outlived the
+ *    record, so a rerun could write back a deleted memory
+ * 7. Generate embeddings via LocalEmbeddingService
+ * 8. Insert with ON CONFLICT DO NOTHING (idempotent)
  */
 
 import chalk from 'chalk';
@@ -25,7 +27,15 @@ import {
 } from '../utils/env-runner.js';
 import { getPrismaForEnv } from './prisma-env.js';
 import { parseDateRange, printDryRunPreview } from './backfill-cli-helpers.js';
-import { describeError, insertMemoryRow, withLocalEmbeddings } from './memory-row-insert.js';
+import {
+  describeError,
+  findDeletedMemoryIds,
+  findExistingIds,
+  insertMemoryRow,
+  withLocalEmbeddings,
+} from './memory-row-insert.js';
+import { UsageError } from '../utils/errors.js';
+import { CLEANUP_DEFAULTS } from '@tzurot/common-types/constants/timing';
 import { deterministicMemoryUuid } from '@tzurot/common-types/constants/memory';
 import { Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { leavesTraceSql } from '@tzurot/common-types/services/storedTurnModeSql';
@@ -37,6 +47,8 @@ export interface BackfillOptions {
   dryRun?: boolean;
   personalityId?: string;
   force?: boolean;
+  /** Also write pairs older than the deletion-record window that have no row (see the header). */
+  restoreMissing?: boolean;
 }
 
 export interface ConversationRow {
@@ -305,8 +317,56 @@ async function embedAndInsert(
   });
 }
 
+type UniquePairs = Map<string, { pair: MemoryPair; content: string }>;
+
+/** Length of the deletion-record window (sync_tombstones retention), in ms. */
+const RECORD_WINDOW_MS = CLEANUP_DEFAULTS.DAYS_TO_KEEP_SYNC_TOMBSTONES * 24 * 60 * 60 * 1000;
+
+/** Drop the pairs with a deletion record. Returns the rest and how many were dropped. */
+async function removeDeletedPairs(
+  prisma: PrismaClient,
+  uniquePairs: UniquePairs
+): Promise<{ pending: UniquePairs; deleted: number }> {
+  const deletedIds = await findDeletedMemoryIds(prisma, [...uniquePairs.keys()]);
+  const pending: UniquePairs = new Map([...uniquePairs].filter(([id]) => !deletedIds.has(id)));
+  return { pending, deleted: uniquePairs.size - pending.size };
+}
+
+/**
+ * Pending pairs older than the record window with no row. A memory cannot be
+ * deleted before it was made, so a younger pair always still has its record;
+ * an older pair with no row may have lost its record to pruning.
+ */
+async function findUncoveredPairIds(prisma: PrismaClient, pending: UniquePairs): Promise<string[]> {
+  const cutoff = Date.now() - RECORD_WINDOW_MS;
+  const olderIds = [...pending]
+    .filter(([, { pair }]) => pair.createdAt.getTime() < cutoff)
+    .map(([id]) => id);
+  if (olderIds.length === 0) {
+    return [];
+  }
+  const existing = await findExistingIds(prisma, olderIds);
+  return olderIds.filter(id => !existing.has(id));
+}
+
+function uncoveredMessage(count: number): string {
+  return (
+    `${count} pairs are older than the ${CLEANUP_DEFAULTS.DAYS_TO_KEEP_SYNC_TOMBSTONES}-day ` +
+    `deletion-record window and have no memory row, so no record can show whether they were deleted. ` +
+    `Narrow --from to after the window, or pass --restore-missing to write them.`
+  );
+}
+
 export async function backfillLongTermMemories(options: BackfillOptions): Promise<void> {
-  const { env, from, to, dryRun = false, personalityId, force = false } = options;
+  const {
+    env,
+    from,
+    to,
+    dryRun = false,
+    personalityId,
+    force = false,
+    restoreMissing = false,
+  } = options;
 
   validateEnvironment(env);
   showEnvironmentBanner(env);
@@ -352,13 +412,27 @@ export async function backfillLongTermMemories(options: BackfillOptions): Promis
       chalk.dim(`   ${uniquePairs.size} unique memories (${dupCount} duplicates skipped)`)
     );
 
+    const { pending, deleted } = await removeDeletedPairs(prisma, uniquePairs);
+    console.log(chalk.dim(`   Deleted earlier, left out: ${deleted}`));
+    const uncovered = await findUncoveredPairIds(prisma, pending);
+    if (uncovered.length > 0 && !restoreMissing && !dryRun) {
+      throw new UsageError(uncoveredMessage(uncovered.length));
+    }
+    if (uncovered.length > 0 && dryRun && !restoreMissing) {
+      console.log(chalk.yellow(`   ⚠ ${uncoveredMessage(uncovered.length)}`));
+    }
+
     if (dryRun) {
-      printDryRunPreview(uniquePairs);
+      printDryRunPreview(pending);
+      return;
+    }
+    if (pending.size === 0) {
+      console.log(chalk.yellow('\n   Nothing left to insert.'));
       return;
     }
 
-    console.log(chalk.cyan(`\n   Inserting ${uniquePairs.size} memories...`));
-    const { inserted, skipped, failed } = await embedAndInsert(prisma, uniquePairs);
+    console.log(chalk.cyan(`\n   Inserting ${pending.size} memories...`));
+    const { inserted, skipped, failed } = await embedAndInsert(prisma, pending);
 
     console.log(chalk.green(`\n✅ Backfill complete`));
     console.log(chalk.dim(`   Inserted: ${inserted}`));
@@ -366,7 +440,7 @@ export async function backfillLongTermMemories(options: BackfillOptions): Promis
     if (failed > 0) {
       console.log(chalk.yellow(`   Failed: ${failed}`));
     }
-    console.log(chalk.dim(`   Total processed: ${uniquePairs.size}`));
+    console.log(chalk.dim(`   Total processed: ${pending.size}`));
   } finally {
     await disconnect();
   }

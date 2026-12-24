@@ -112,7 +112,8 @@ describe('eraseForgottenMemories', () => {
     });
 
     it('picks in batches of RETENTION_BATCH_SIZE with a take bound', async () => {
-      const { prisma, findMany } = makePrisma();
+      const { prisma, countMemories, findMany } = makePrisma();
+      countMemories.mockResolvedValue(0);
       findMany.mockResolvedValue([]);
 
       await eraseForgottenMemories(prisma, { enabled: true, daysToKeep: DAYS_TO_KEEP });

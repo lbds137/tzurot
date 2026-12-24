@@ -14,6 +14,7 @@
  * needs a bespoke soft-delete-time tombstone).
  */
 
+import { CLEANUP_DEFAULTS } from '@tzurot/common-types/constants/timing';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { SYNC_TABLE_ORDER, SYNC_CONFIG } from '../config/syncTables.js';
@@ -25,7 +26,7 @@ const logger = createLogger('db-sync-tombstones');
 const TOMBSTONE_BATCH_SIZE = 1000;
 
 /** Tombstones older than this are pruned once both sides have synced. */
-export const TOMBSTONE_RETENTION_DAYS = 30;
+export const TOMBSTONE_RETENTION_DAYS = CLEANUP_DEFAULTS.DAYS_TO_KEEP_SYNC_TOMBSTONES;
 
 /** One propagated deletion: the row named by (tableName, rowKey) must be
  * removed from the side that still holds it. */

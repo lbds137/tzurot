@@ -55,6 +55,18 @@ describe('memory:import-conversation --personality', () => {
     );
   });
 
+  it('wires --restore-missing to restoreMissing (absent by default)', async () => {
+    await run(['--personality', 'slug', '--restore-missing']);
+    expect(importConversation).toHaveBeenLastCalledWith(
+      expect.objectContaining({ restoreMissing: true })
+    );
+
+    await run(['--personality', 'slug']);
+    expect(importConversation).toHaveBeenLastCalledWith(
+      expect.objectContaining({ restoreMissing: undefined })
+    );
+  });
+
   it('rejects a missing --personality without importing', async () => {
     await expect(run([])).rejects.toThrow('--personality is required');
     expect(importConversation).not.toHaveBeenCalled();

@@ -234,6 +234,12 @@ export const CLEANUP_DEFAULTS = {
    */
   DAYS_TO_KEEP_SOFT_DELETED: 30,
   /**
+   * Minimum days a deletion record (sync_tombstones row) is kept; db-sync
+   * prunes older ones. The memory import tools rely on it: a memory with a
+   * record is never re-written, and one without may be re-written.
+   */
+  DAYS_TO_KEEP_SYNC_TOMBSTONES: 30,
+  /**
    * Days to keep HANDLED feedback (status read/archived). Untriaged rows
    * (status 'new') are never purged — the owner hasn't seen them yet.
    */

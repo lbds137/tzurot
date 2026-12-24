@@ -38,10 +38,64 @@ export function describeError(error: unknown): string {
   return 'Unknown';
 }
 
+/** The raw-query slice of a Prisma client or transaction client (both lookups run in either). */
+export type RawQueryClient = Pick<PrismaClient, '$queryRawUnsafe'>;
+
 /** The slice of the embedding service the insert loops use. */
 export type EmbeddingProvider = Pick<LocalEmbeddingService, 'getEmbedding'>;
 
-/** Insert one memory with its embedding via raw SQL (idempotent). Returns true when a row was written. */
+/**
+ * Ids (of `ids`) already present in `memories`. Bounded by the id count;
+ * callers pass one import file's worth of ids.
+ */
+export async function findExistingIds(prisma: RawQueryClient, ids: string[]): Promise<Set<string>> {
+  const rows = await prisma.$queryRawUnsafe<{ id: string }[]>(
+    'SELECT id FROM memories WHERE id = ANY($1::uuid[]) LIMIT $2::int',
+    ids,
+    ids.length
+  );
+  return new Set(rows.map(row => row.id));
+}
+
+/** Ids per tombstone lookup: keeps each query's bound array small. */
+const DELETED_LOOKUP_CHUNK = 1000;
+
+/**
+ * Ids (of `ids`) that have a deletion record in `sync_tombstones` and no row
+ * in `memories`: memories hard-deleted since the record was written. Records
+ * are pruned after 30 days, so an id missing from the result may be a memory
+ * deleted longer ago, or one never written at all.
+ */
+export async function findDeletedMemoryIds(
+  prisma: RawQueryClient,
+  ids: string[]
+): Promise<Set<string>> {
+  const deleted = new Set<string>();
+  for (let start = 0; start < ids.length; start += DELETED_LOOKUP_CHUNK) {
+    const chunk = ids.slice(start, start + DELETED_LOOKUP_CHUNK);
+    const rows = await prisma.$queryRawUnsafe<{ id: string }[]>(
+      `SELECT row_pk AS id FROM sync_tombstones
+       WHERE table_name = 'memories' AND row_pk = ANY($1::text[])
+         AND NOT EXISTS (SELECT 1 FROM memories WHERE memories.id::text = sync_tombstones.row_pk)
+       LIMIT $2::int`,
+      chunk,
+      chunk.length
+    );
+    for (const row of rows) {
+      deleted.add(row.id);
+    }
+  }
+  return deleted;
+}
+
+/**
+ * Insert one memory with its embedding via raw SQL (idempotent). Returns true when a row was written.
+ *
+ * The row is skipped when a deletion record exists for its id (the memory was
+ * hard-deleted), so a rerun never brings back a deleted memory. The
+ * `sync_tombstones` check is part of the INSERT, so it cannot race a delete
+ * that lands between a lookup and the write.
+ */
 export async function insertMemoryRow(
   prisma: PrismaClient,
   row: MemoryRowInsert
@@ -60,13 +114,17 @@ export async function insertMemoryRow(
       channel_id, guild_id, message_ids, senders,
       created_at, updated_at, source_system, type, is_locked, visibility,
       thinking_content
-    ) VALUES (
+    )
+    SELECT
       ${row.id}::uuid, ${row.personaId}::uuid, ${row.personalityId}::uuid,
-      ${row.content}, ${embeddingStr}::vector,
+      ${row.content}::text, ${embeddingStr}::vector,
       false, NULL, 'personal', NULL,
-      ${row.channelId}, ${row.guildId}, ${row.messageIds}, ARRAY[]::text[],
-      ${row.createdAt}, ${now}, ${row.sourceSystem}, 'memory', false, 'normal',
-      ${thinkingContent}
+      ${row.channelId}::text, ${row.guildId}::text, ${row.messageIds}::text[], ARRAY[]::text[],
+      ${row.createdAt}::timestamp, ${now}::timestamp, ${row.sourceSystem}::text, 'memory', false, 'normal',
+      ${thinkingContent}::text
+    WHERE NOT EXISTS (
+      SELECT 1 FROM sync_tombstones
+      WHERE table_name = 'memories' AND row_pk = ${row.id}::text
     )
     ON CONFLICT (id) DO NOTHING
   `;

@@ -208,6 +208,10 @@ export function registerMemoryCommands(cli: CAC): void {
     .option('--to <date>', 'End date (YYYY-MM-DD, exclusive — use day after last desired date)')
     .option('--dry-run', 'Show what would be backfilled without inserting')
     .option('--personality-id <id>', 'Filter to a specific personality UUID')
+    .option(
+      '--restore-missing',
+      'Also write missing memories that may have been deleted longer ago than the deletion records are kept (30 days); a memory with a record is never written'
+    )
     .option('--force', FORCE_OPTION_DESC)
     .action(
       async (options: {
@@ -216,6 +220,7 @@ export function registerMemoryCommands(cli: CAC): void {
         to?: string;
         dryRun?: boolean;
         personalityId?: string;
+        restoreMissing?: boolean;
         force?: boolean;
       }) => {
         if (!options.from || !options.to) {
@@ -229,6 +234,7 @@ export function registerMemoryCommands(cli: CAC): void {
           dryRun: options.dryRun,
           personalityId: options.personalityId,
           force: options.force,
+          restoreMissing: options.restoreMissing,
         });
       }
     );
