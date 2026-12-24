@@ -813,6 +813,7 @@ describe('executeRebuildAndDispose', () => {
       deps.getRebuildSettings,
     ] as unknown as Mock[];
     const lastDepCall = Math.max(...depMocks.flatMap(fn => fn.mock.invocationCallOrder));
+    expect(lastDepCall).toBeGreaterThan(0);
     const disposeCall = vi.mocked(deps.dispose).mock.invocationCallOrder[0] ?? 0;
     expect(disposeCall).toBeGreaterThan(lastDepCall);
   });
@@ -827,5 +828,34 @@ describe('executeRebuildAndDispose', () => {
       executeRebuildAndDispose(parsedArgs(), deps, defaultPromptAssemblyModules())
     ).rejects.toBe(failure);
     expect(deps.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('rethrows the rebuild error and prints a rejecting dispose instead of replacing it', async () => {
+    const failure = new Error('owner lookup failed');
+    const deps = makeDeps({
+      resolveOwner: vi.fn<RebuildQueryDeps['resolveOwner']>().mockRejectedValue(failure),
+      dispose: vi.fn().mockRejectedValue(new Error('pool close failed')),
+    });
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    try {
+      await expect(
+        executeRebuildAndDispose(parsedArgs(), deps, defaultPromptAssemblyModules())
+      ).rejects.toBe(failure);
+      expect(consoleError).toHaveBeenCalledWith('pool close failed');
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it('propagates a dispose error when the rebuild succeeds', async () => {
+    const disposeFailure = new Error('pool close failed');
+    const deps = makeDeps({
+      dispose: vi.fn().mockRejectedValue(disposeFailure),
+    });
+
+    await expect(
+      executeRebuildAndDispose(parsedArgs(), deps, defaultPromptAssemblyModules())
+    ).rejects.toBe(disposeFailure);
   });
 });
