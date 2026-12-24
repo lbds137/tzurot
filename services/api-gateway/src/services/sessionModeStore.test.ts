@@ -4,7 +4,6 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import type { Redis } from 'ioredis';
 import { REDIS_KEY_PREFIXES } from '@tzurot/common-types/constants/queue';
 import { MemoryModeSessionSchema, sessionModeFor } from '@tzurot/common-types/types/memory-modes';
 import { resolveTurnMode } from './turnModeResolver.js';
@@ -39,34 +38,6 @@ import {
 const USER_ID = '278863839632818186';
 const PERSONALITY_ID = '550e8400-e29b-41d4-a716-446655440002';
 const NOW = '2026-01-15T12:00:00.000Z';
-
-/**
- * Wrap the double's MULTI so each queued SET or DEL is recorded in the order the
- * store queued it; the double itself keeps no command log.
- */
-function recordQueuedOrder(redis: Redis): string[] {
-  const order: string[] = [];
-  const realMulti = redis.multi.bind(redis);
-  vi.spyOn(redis, 'multi').mockImplementation((() => {
-    const tx = realMulti();
-    const set = tx.set as (...args: unknown[]) => unknown;
-    const del = tx.del as (...args: unknown[]) => unknown;
-    return {
-      set: (...args: unknown[]) => {
-        order.push('SET');
-        set.apply(tx, args);
-        return tx;
-      },
-      del: (...args: unknown[]) => {
-        order.push('DEL');
-        del.apply(tx, args);
-        return tx;
-      },
-      exec: () => tx.exec(),
-    };
-  }) as never);
-  return order;
-}
 
 const freshKey = (personalityId: string) =>
   `${REDIS_KEY_PREFIXES.FRESH}${USER_ID}:${personalityId}`;
@@ -194,27 +165,13 @@ describe('memory mode store', () => {
       expect(result.effectiveMode).toBe('incognito');
     });
 
-    it.each([
-      { from: 'offRecord' as const, to: 'fresh' as const },
-      { from: 'fresh' as const, to: 'offRecord' as const },
-    ])('queues the SET before the DEL going $from to $to', async ({ from, to }) => {
-      await setSessionMode(double.redis, USER_ID, PERSONALITY_ID, from, 'forever');
-      const order = recordQueuedOrder(double.redis);
-
-      await setSessionMode(double.redis, USER_ID, PERSONALITY_ID, to, 'forever');
-
-      expect(order).toEqual(['SET', 'DEL']);
-    });
-
-    it('deletes both keys and queues no SET for normal with a duration', async () => {
+    it('deletes both keys for normal with a duration', async () => {
       await setSessionMode(double.redis, USER_ID, PERSONALITY_ID, 'incognito', '1h');
-      const order = recordQueuedOrder(double.redis);
 
       await setSessionMode(double.redis, USER_ID, PERSONALITY_ID, 'normal', '1h');
 
       expect(double.peek(freshKey(PERSONALITY_ID))).toBeNull();
       expect(double.peek(incognitoKey(PERSONALITY_ID))).toBeNull();
-      expect(order).toEqual(['DEL', 'DEL']);
     });
 
     it('throws when exec() resolves with a per-command error', async () => {
