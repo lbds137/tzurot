@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - tzurot
 created_date: '2026-12-22T03:22:47Z'
-updated_date: '2026-12-24T18:15:07Z'
+updated_date: '2026-12-24T21:12:07Z'
 labels:
   - area:tooling
   - size:M
@@ -41,4 +41,6 @@ Before switching the recap on for everyone (PR 3041 review, 2026-12-23): run pnp
 2026-12-24: arms A, C and D are running on glm-5.4 as prompt:replay runs t1848-cold (6 characters, 8 invented openings, no history, memories, facts or digest) and t1848-normal (24 rebuilt turns with full context, for the key comparison). The rules were fixed before the first call. The characters are the same in all arms; the samples are built by a local script from rebuilt turns, so no new code was needed. Still open: arm E needs a client for a non-GLM model and a price, then a yes from Lila. B and F stay skipped.
 
 2026-12-24, normal arm finished: 16 of 45 base replies (36%) used a listed word, 2.7 per 1,000 words. Neither prompt line showed an effect (line 1: 8 of 23 replies, p = 0.62; line 2: 8 of 20, p = 1.0). With 24 turns, only a large effect could have shown. The cold arm runs until the evening; the key comparison waits for it.
+
+2026-12-24, cold arm finished (384 of 384 calls usable). Cold base: 22 of 192 replies (11.5%) used a listed word, 0.94 per 1,000 words, against 35.6% and 2.71 with full context. The ratio is 0.35, which the rule fixed beforehand calls "context feeds it". The size is loose (95% interval about 0.12 to 0.95, computed afterwards), and the cold openings are also lighter topics than the real turns. The habit is not zero cold: two of six characters never showed it, one still did in 28% of replies. Prompt line 1: no shown effect (p = 0.87). Prompt line 2: hits fell from 11.5% to 5.2% (exact p = 0.047) with no effect in the normal arm, so it needs the blind voice read before anyone recommends it. Open: that read, and arm E.
 <!-- SECTION:NOTES:END -->
