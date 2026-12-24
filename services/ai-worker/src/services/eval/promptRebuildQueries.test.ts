@@ -1,6 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import { leavesTraceSql } from '@tzurot/common-types/services/storedTurnModeSql';
+import { PgvectorMemoryAdapter } from '../PgvectorMemoryAdapter.js';
+import { FactRetriever } from '../FactRetriever.js';
+import type { PgvectorMemoryDocument } from '../PgvectorTypes.js';
+import type { SimilarFact } from '../extraction/FactStore.js';
 
 // Explicit factory: LocalEmbeddingService is replaced with spies on initialize/shutdown.
 // LOCAL_EMBEDDING_DIMENSIONS is kept from the actual module because FactStore reads it at runtime.
@@ -351,5 +355,71 @@ describe('createPrismaRebuildQueryDeps dispose', () => {
     expect(embeddingSpies.construct).not.toHaveBeenCalled();
     expect(embeddingSpies.initialize).not.toHaveBeenCalled();
     expect(embeddingSpies.shutdown).not.toHaveBeenCalled();
+  });
+});
+
+describe('createPrismaRebuildQueryDeps retrieveContextMemory', () => {
+  const prisma = { $queryRaw: vi.fn().mockResolvedValue([]) } as unknown as PrismaClient;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    embeddingSpies.initialize.mockResolvedValue(true);
+    embeddingSpies.shutdown.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('queries memories and facts with the given query and ids, and maps each fact to four fields', async () => {
+    const memories = [
+      {
+        pageContent: 'Remembered the rooftop garden.',
+        metadata: { personaId: 'persona-1' },
+      },
+    ] satisfies PgvectorMemoryDocument[];
+    const facts = [
+      {
+        id: 'fact-1',
+        statement: '{user} likes rooftop gardens.',
+        personalityId: 'pers-1',
+        personalityName: 'Lyra',
+        entityTags: ['garden'],
+        similarity: 0.91,
+        isLocked: false,
+        tier: 'observed',
+      },
+    ] satisfies SimilarFact[];
+    const queryMemories = vi
+      .spyOn(PgvectorMemoryAdapter.prototype, 'queryMemories')
+      .mockResolvedValue(memories);
+    const retrieveFacts = vi
+      .spyOn(FactRetriever.prototype, 'retrieveFacts')
+      .mockResolvedValue(facts);
+
+    const deps = await createPrismaRebuildQueryDeps(prisma, false);
+    const result = await deps.retrieveContextMemory?.({
+      searchQuery: 'rooftop gardens',
+      personaId: 'persona-1',
+      personalityId: 'pers-1',
+    });
+
+    expect(queryMemories).toHaveBeenCalledWith('rooftop gardens', {
+      personaId: 'persona-1',
+      personalityId: 'pers-1',
+      limit: 10,
+    });
+    expect(retrieveFacts).toHaveBeenCalledWith('rooftop gardens', 'pers-1', 'persona-1');
+    expect(result).toEqual({
+      memories,
+      facts: [
+        {
+          id: 'fact-1',
+          statement: '{user} likes rooftop gardens.',
+          personalityId: 'pers-1',
+          personalityName: 'Lyra',
+        },
+      ],
+    });
   });
 });

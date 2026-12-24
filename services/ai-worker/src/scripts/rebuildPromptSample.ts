@@ -591,17 +591,27 @@ export async function executeRebuildScript(
   };
 }
 
-/** Runs the rebuild, then disposes the query deps whether it succeeded or threw. */
+/**
+ * Runs the rebuild, then disposes the query deps. When the rebuild throws, a
+ * dispose failure is printed and the rebuild error is the one rethrown; when
+ * the rebuild succeeds, a dispose failure propagates.
+ */
 export async function executeRebuildAndDispose(
   args: RebuildScriptArgs,
   deps: RebuildQueryDeps,
   modules: PromptAssemblyModules
 ): Promise<RebuildExecutionSummary> {
+  let summary: RebuildExecutionSummary;
   try {
-    return await executeRebuildScript(args, deps, modules);
-  } finally {
-    await deps.dispose();
+    summary = await executeRebuildScript(args, deps, modules);
+  } catch (rebuildError) {
+    await deps.dispose().catch((disposeError: unknown) => {
+      console.error(disposeError instanceof Error ? disposeError.message : String(disposeError));
+    });
+    throw rebuildError;
   }
+  await deps.dispose();
+  return summary;
 }
 
 export function formatRebuildConsoleSummary(summary: RebuildExecutionSummary): string[] {
