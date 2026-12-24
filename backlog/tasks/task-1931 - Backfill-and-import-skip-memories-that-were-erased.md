@@ -1,11 +1,10 @@
 ---
 id: TASK-1931
 title: Backfill and import skip memories that were erased
-status: In Progress
-assignee:
-  - Tzurot
+status: Done
+assignee: []
 created_date: '2026-12-24T02:02:01Z'
-updated_date: '2026-12-24T02:53:37Z'
+updated_date: '2026-12-24T04:42:43Z'
 labels:
   - area:tooling
   - size:S

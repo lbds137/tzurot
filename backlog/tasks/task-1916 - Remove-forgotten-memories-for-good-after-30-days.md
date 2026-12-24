@@ -34,7 +34,7 @@ Owner ruling 2026-12-23: build it. Memories are erased about 30 days after they 
 Before the first prod run: count the rows it would delete (counts only), report the number to the owner, and wait for a direct yes. It is a prod data deletion.
 
 Before the switch goes on, in this order:
-1. TASK-1931 is merged, so a rerun of an import cannot bring an erased memory back.
+1. Done 2026-12-23 (PR 3069): TASK-1931 is merged, so a rerun of an import cannot bring an erased memory back.
 2. The prod count is reported and the owner has said yes (above).
 3. PRIVACY_POLICY.md says that forgotten memories are erased by a daily cleanup about 30 days later, in the retention table and in the Memory bullet, and that text is live. Until then the policy says the row is kept, which is what the code does with the switch off (PR 3067 review).
 
