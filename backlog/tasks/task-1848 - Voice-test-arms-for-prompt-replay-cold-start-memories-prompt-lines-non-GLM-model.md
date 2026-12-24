@@ -39,4 +39,6 @@ Key comparison, added 2026-12-21: arm A (no history, no memories) against a norm
 Before switching the recap on for everyone (PR 3041 review, 2026-12-23): run pnpm ops digest:candidates --env prod with the switch counted as on, and EXPLAIN the candidate query on prod. The sweep makes at most 10 recaps per run, one run every 10 minutes, so past about 120 active user-and-character pairs each recap refreshes more slowly than the 2 h design; decide then whether to raise the interval or the cap.
 
 2026-12-24: arms A, C and D are running on glm-5.4 as prompt:replay runs t1848-cold (6 characters, 8 invented openings, no history, memories, facts or digest) and t1848-normal (24 rebuilt turns with full context, for the key comparison). The rules were fixed before the first call. The characters are the same in all arms; the samples are built by a local script from rebuilt turns, so no new code was needed. Still open: arm E needs a client for a non-GLM model and a price, then a yes from Lila. B and F stay skipped.
+
+2026-12-24, normal arm finished: 16 of 45 base replies (36%) used a listed word, 2.7 per 1,000 words. Neither prompt line showed an effect (line 1: 8 of 23 replies, p = 0.62; line 2: 8 of 20, p = 1.0). With 24 turns, only a large effect could have shown. The cold arm runs until the evening; the key comparison waits for it.
 <!-- SECTION:NOTES:END -->

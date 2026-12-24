@@ -3,11 +3,10 @@ id: TASK-1772
 title: >-
   Prompt replay command - test prompt variations from Claude Code without a
   deploy
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-17T12:31:20Z'
-updated_date: '2026-12-24T18:15:52Z'
+updated_date: '2026-12-24T19:31:38Z'
 labels:
   - area:prompting
   - size:L
@@ -58,4 +57,6 @@ Slice 2 shipped: PR #2973 rebase-merged 2026-12-20 (1ce477980 + fd3dfbb17, R2 cl
 Deferred trigger: after:2026-12-24 — z.ai week reopen for the live >=20-turn replay acceptance run (or earlier on owner go-ahead).
 
 2026-12-24: the live acceptance run is t1848-normal: 24 rebuilt turns, two wording changes, base twice.
+
+Acceptance run finished 2026-12-24: 88 of 96 calls usable (8 failed: network errors and one rate limit). It printed the comparison against base and the base-versus-base noise floor, on 21, 22 and 19 turn pairs of the 24 saved turns. All acceptance clauses met.
 <!-- SECTION:NOTES:END -->
