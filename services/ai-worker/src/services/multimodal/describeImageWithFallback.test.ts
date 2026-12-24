@@ -590,6 +590,7 @@ describe('describeImageWithFallback', () => {
       // Exact object: pins that no description text or filename rides along.
       expect(servedCalls()[0][0]).toEqual({
         attachmentId: attachment.id,
+        isSticker: false,
         tierIndex: 0,
         model: 'primary/model',
         routedModel: undefined,
@@ -611,13 +612,15 @@ describe('describeImageWithFallback', () => {
           return 'tier-a description';
         });
 
-      await describeImageWithFallback(attachment, personality, makeAuthOptions({ personality }), {
+      const sticker = { ...attachment, isSticker: true };
+      await describeImageWithFallback(sticker, personality, makeAuthOptions({ personality }), {
         model: 'primary/model',
       });
 
       expect(servedCalls()).toHaveLength(1);
       expect(servedCalls()[0][0]).toEqual({
         attachmentId: attachment.id,
+        isSticker: true,
         tierIndex: 1,
         model: 'tier-a',
         routedModel: 'vendor/tier-a-served',
