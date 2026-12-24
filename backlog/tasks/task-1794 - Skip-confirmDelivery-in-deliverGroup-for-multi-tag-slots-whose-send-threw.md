@@ -1,11 +1,10 @@
 ---
 id: TASK-1794
 title: Skip confirmDelivery in deliverGroup for multi-tag slots whose send threw
-status: In Progress
-assignee:
-  - Tzurot
+status: Done
+assignee: []
 created_date: '2026-12-20T16:28:44Z'
-updated_date: '2026-12-24T05:35:52Z'
+updated_date: '2026-12-24T06:43:35Z'
 labels:
   - area:bot-client
   - size:M
