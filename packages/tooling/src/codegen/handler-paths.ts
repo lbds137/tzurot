@@ -38,6 +38,7 @@ const USER_MEMORY = '../user/memory.js';
 const USER_MEMORY_BATCH = '../user/memoryBatch.js';
 const USER_MEMORY_INCOGNITO = '../user/memoryIncognito.js';
 const USER_MEMORY_FRESH = '../user/memoryFresh.js';
+const USER_MEMORY_MODE = '../user/memoryMode.js';
 const USER_MEMORY_LIST = '../user/memoryList.js';
 const USER_MEMORY_SEARCH = '../user/memorySearch.js';
 const USER_MEMORY_SINGLE = '../user/memorySingle.js';
@@ -272,6 +273,8 @@ const PATH_MAP: Readonly<Record<string, string>> = {
   getFreshStatus: USER_MEMORY_FRESH,
   enableFresh: USER_MEMORY_FRESH,
   disableFresh: USER_MEMORY_FRESH,
+  getSessionModes: USER_MEMORY_MODE,
+  setSessionMode: USER_MEMORY_MODE,
 
   // User memory (stats — handler in memory.ts)
   getStats: USER_MEMORY,

@@ -22,9 +22,14 @@ import {
   type MemoryModeDuration,
   type MemoryModeStatusResponse,
   MEMORY_MODE_DURATIONS,
-  MemoryModeSessionSchema,
 } from '@tzurot/common-types/types/memory-modes';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import {
+  MAX_SESSIONS_PER_USER,
+  buildSessionKey,
+  parseSessionValue,
+  scanSessionKeys,
+} from './memoryModeSessionKeys.js';
 
 const logger = createLogger('MemoryModeSessionManager');
 
@@ -60,30 +65,7 @@ export class MemoryModeSessionManager {
 
   /** Build the Redis key for a session */
   private buildKey(userId: string, personalityId: string): string {
-    return `${this.prefix}${userId}:${personalityId}`;
-  }
-
-  /**
-   * Scan for keys matching a pattern without blocking Redis
-   *
-   * Unlike KEYS which blocks the server, SCAN uses a cursor to iterate
-   * incrementally. Each iteration only blocks for a few milliseconds.
-   *
-   * @param pattern - Redis key pattern (e.g., "incognito:123:*")
-   * @returns Array of matching keys
-   */
-  private async scanKeys(pattern: string): Promise<string[]> {
-    const keys: string[] = [];
-    let cursor = '0';
-
-    do {
-      // SCAN returns [nextCursor, keys[]]
-      const [nextCursor, batch] = await this.redis.scan(cursor, 'MATCH', pattern, 'COUNT', 100);
-      cursor = nextCursor;
-      keys.push(...batch);
-    } while (cursor !== '0');
-
-    return keys;
+    return buildSessionKey(this.prefix, userId, personalityId);
   }
 
   /**
@@ -173,16 +155,8 @@ export class MemoryModeSessionManager {
       return null;
     }
 
-    try {
-      const parsed = JSON.parse(data) as unknown;
-      // Trust Redis TTL for expiration - if the key exists, the session is active
-      return MemoryModeSessionSchema.parse(parsed);
-    } catch (error) {
-      logger.warn({ err: error, key }, 'Failed to parse session data');
-      // Invalid data - clean it up
-      await this.redis.del(key);
-      return null;
-    }
+    // Trust Redis TTL for expiration - if the key exists, the session is active
+    return parseSessionValue(key, data, userId, personalityId);
   }
 
   /**
@@ -222,12 +196,6 @@ export class MemoryModeSessionManager {
   }
 
   /**
-   * Maximum number of sessions to fetch per user (bounded query)
-   * A user realistically has at most a few sessions (specific personalities + 'all')
-   */
-  private static readonly MAX_SESSIONS_PER_USER = 100;
-
-  /**
    * Get all active sessions of this mode for a user
    *
    * @param userId - Discord user ID
@@ -235,37 +203,31 @@ export class MemoryModeSessionManager {
    */
   async getStatus(userId: string): Promise<MemoryModeStatusResponse> {
     const pattern = `${this.prefix}${userId}:*`;
-    const allKeys = await this.scanKeys(pattern);
+    const allKeys = await scanSessionKeys(this.redis, pattern);
 
     if (allKeys.length === 0) {
       return { active: false, sessions: [] };
     }
 
     // Bound the query to prevent memory issues from malicious key creation
-    const keys = allKeys.slice(0, MemoryModeSessionManager.MAX_SESSIONS_PER_USER);
-    if (allKeys.length > MemoryModeSessionManager.MAX_SESSIONS_PER_USER) {
+    const keys = allKeys.slice(0, MAX_SESSIONS_PER_USER);
+    if (allKeys.length > MAX_SESSIONS_PER_USER) {
       logger.warn(
         { mode: this.mode, userId, total: allKeys.length, fetched: keys.length },
         'User has excessive sessions - truncating'
       );
     }
 
-    const sessions: MemoryModeSession[] = [];
-
-    // Fetch sessions in parallel (bounded)
+    // One MGET; a present key counts as on, even when its value is unreadable
     const values = await this.redis.mget(keys);
-
-    for (const value of values) {
+    const sessions: MemoryModeSession[] = [];
+    values.forEach((value, index) => {
       if (value !== null) {
-        try {
-          const parsed = JSON.parse(value) as unknown;
-          const validated = MemoryModeSessionSchema.parse(parsed);
-          sessions.push(validated);
-        } catch {
-          // Skip invalid entries
-        }
+        const key = keys[index];
+        const personalityId = key.slice(this.prefix.length + userId.length + 1);
+        sessions.push(parseSessionValue(key, value, userId, personalityId));
       }
-    }
+    });
 
     return {
       active: sessions.length > 0,
@@ -281,15 +243,15 @@ export class MemoryModeSessionManager {
    */
   async disableAll(userId: string): Promise<number> {
     const pattern = `${this.prefix}${userId}:*`;
-    const allKeys = await this.scanKeys(pattern);
+    const allKeys = await scanSessionKeys(this.redis, pattern);
 
     if (allKeys.length === 0) {
       return 0;
     }
 
     // Bound the deletion to prevent issues from malicious key creation
-    const keys = allKeys.slice(0, MemoryModeSessionManager.MAX_SESSIONS_PER_USER);
-    if (allKeys.length > MemoryModeSessionManager.MAX_SESSIONS_PER_USER) {
+    const keys = allKeys.slice(0, MAX_SESSIONS_PER_USER);
+    if (allKeys.length > MAX_SESSIONS_PER_USER) {
       logger.warn(
         { mode: this.mode, userId, total: allKeys.length, deleting: keys.length },
         'User has excessive sessions - only deleting first batch'
