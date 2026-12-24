@@ -1,0 +1,27 @@
+---
+id: TASK-1937
+title: Settle a missing message that no sync could ever judge deleted or reposted
+status: To Do
+assignee: []
+created_date: '2026-12-24T04:24:53Z'
+labels:
+  - area:db
+  - size:M
+  - state:owner
+dependencies: []
+priority: medium
+ordinal: 1895000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Why: since TASK-1858 a user message that vanished from Discord stays stored, with its memory, while it is unknown whether PluralKit reposted it (judgeMissingUserRows in packages/conversation-history/src/proxyReposts.ts returns deferred). The next sync judges it again. If the message falls out of the fetched history first, no sync looks at it again, so a message its author really deleted can stay stored for good. It needs a webhook post within 10 s after it plus an unanswered PluralKit lookup, or a snapshot that ends inside those 10 s with no later sync that still covers it. Review finding on PR 3070.
+
+What: remember which rows were deferred and when, judge them again without needing a snapshot that covers them, and settle them after a set age.
+
+Acceptance: a component test defers a row, lets it leave the fetched history, and finds it settled after the set age; a reposted message in the same test is still kept.
+
+Owner question: when PluralKit still gives no answer after a day of retries, should the message and its memory be forgotten?
+Recommendation: yes, forget after 24 hours of retries - by then an outage is unlikely, and keeping what someone deleted is worse than losing one reposted message.
+<!-- SECTION:DESCRIPTION:END -->
