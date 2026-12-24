@@ -3,10 +3,11 @@ id: TASK-1835
 title: >-
   Resolve the turn mode once on arrival, carry it in the job, and store it on
   both rows
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot-b
 created_date: '2026-12-21T23:21:12Z'
-updated_date: '2026-12-23T14:38:43Z'
+updated_date: '2026-12-24T00:50:48Z'
 labels:
   - area:ai-worker
   - size:L
