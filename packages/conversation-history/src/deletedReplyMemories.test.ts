@@ -292,6 +292,29 @@ describe('planDeletedReplyMemories', () => {
       expect(await plan()).toEqual({ ...EMPTY, kept: 'ambiguous' });
     });
 
+    it('keeps two long unchunked rows that share the reply’s start but not its text', async () => {
+      const start = 'S'.repeat(80);
+      const longer = { ...ROW, content: `${start} and a tail` };
+      memoryFindMany.mockResolvedValue([
+        memory('first', `${start} first tail`),
+        memory('second', `${start} second tail`),
+      ]);
+
+      expect(await plan(longer)).toEqual({ ...EMPTY, kept: 'ambiguous' });
+    });
+
+    it('keeps a long unchunked row beside a chunk group, when neither is exact', async () => {
+      const start = 'S'.repeat(80);
+      const longer = { ...ROW, content: `${start} and a tail` };
+      memoryFindMany.mockResolvedValue([
+        memory('unchunked', `${start} first tail`),
+        memory('c1', start, { chunkGroupId: 'g1' }),
+        memory('c2', 'x', { chunkGroupId: 'g1' }),
+      ]);
+
+      expect(await plan(longer)).toEqual({ ...EMPTY, kept: 'ambiguous' });
+    });
+
     it('treats a full page as ambiguous, one row short as readable', async () => {
       const rows = (count: number) =>
         Array.from({ length: count }, (_, i) => memory(`m${i}`, 'OLD'));

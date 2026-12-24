@@ -46,6 +46,46 @@ describe('deletePendingMemoriesForMessages', () => {
     );
   });
 
+  it('binds the scope’s persona when it has one, and null when it is empty or absent', async () => {
+    const withPersona = pendingPrisma();
+    await deletePendingMemoriesForMessages(withPersona.prisma, ['m1'], {
+      personalityId: 'personality-1',
+      personaId: 'persona-1',
+    });
+    expect(withPersona.executeRaw.mock.calls[0].slice(1)).toEqual([
+      ['m1'],
+      'personality-1',
+      'personality-1',
+      'persona-1',
+      'persona-1',
+    ]);
+
+    const emptyPersona = pendingPrisma();
+    await deletePendingMemoriesForMessages(emptyPersona.prisma, ['m1'], {
+      personalityId: 'personality-1',
+      personaId: '',
+    });
+    expect(emptyPersona.executeRaw.mock.calls[0].slice(1)).toEqual([
+      ['m1'],
+      'personality-1',
+      'personality-1',
+      null,
+      null,
+    ]);
+
+    const noPersona = pendingPrisma();
+    await deletePendingMemoriesForMessages(noPersona.prisma, ['m1'], {
+      personalityId: 'personality-1',
+    });
+    expect(noPersona.executeRaw.mock.calls[0].slice(1)).toEqual([
+      ['m1'],
+      'personality-1',
+      'personality-1',
+      null,
+      null,
+    ]);
+  });
+
   it('logs nothing when no row matched', async () => {
     const { prisma } = pendingPrisma(vi.fn().mockResolvedValue(0));
 

@@ -70,6 +70,12 @@ describe('replyMemoryMatch', () => {
     expect(hasProvableStart('a '.repeat(80))).toBe(true);
   });
 
+  it('takes two texts of exactly 80 characters as alike when they are equal', () => {
+    const exact = 'a'.repeat(80);
+    expect(resemblesReply(exact, exact)).toBe(true);
+    expect(resemblesReply(exact, `${exact.slice(0, 79)}b`)).toBe(false);
+  });
+
   it('compares the first 80 characters and no further', () => {
     const start = 'a'.repeat(79);
     expect(resemblesReply(`${start}bX`, `${start}bY`)).toBe(true);
