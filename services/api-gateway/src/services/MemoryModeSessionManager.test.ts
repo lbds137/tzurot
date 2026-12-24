@@ -130,22 +130,33 @@ describe('MemoryModeSessionManager', () => {
       expect(session).toBeNull();
     });
 
-    it('deletes and returns null for invalid session data', async () => {
+    it('reads an unparseable session as on and does not delete it', async () => {
       vi.mocked(redis.get).mockResolvedValue('invalid json{');
 
       const session = await manager.getSession('user123', 'corrupted');
 
-      expect(session).toBeNull();
-      expect(redis.del).toHaveBeenCalled();
+      expect(session).toEqual({
+        userId: 'user123',
+        personalityId: 'corrupted',
+        enabledAt: expect.any(String),
+        expiresAt: null,
+        duration: 'forever',
+      });
+      expect(redis.del).not.toHaveBeenCalled();
     });
 
-    it('deletes and returns null for session with wrong schema', async () => {
+    it('reads a session with the wrong schema as on and does not delete it', async () => {
       vi.mocked(redis.get).mockResolvedValue(JSON.stringify({ foo: 'bar' }));
 
       const session = await manager.getSession('user123', 'wrong-schema');
 
-      expect(session).toBeNull();
-      expect(redis.del).toHaveBeenCalled();
+      expect(session).toMatchObject({
+        userId: 'user123',
+        personalityId: 'wrong-schema',
+        expiresAt: null,
+        duration: 'forever',
+      });
+      expect(redis.del).not.toHaveBeenCalled();
     });
 
     it('trusts Redis TTL for expiration - returns session if key exists', async () => {
@@ -323,7 +334,7 @@ describe('MemoryModeSessionManager', () => {
       expect(status.sessions).toHaveLength(0);
     });
 
-    it('skips invalid session data', async () => {
+    it('lists an unparseable session as on and does not delete it', async () => {
       vi.mocked(redis.scan).mockResolvedValue([
         '0',
         [`${REDIS_KEY_PREFIXES.INCOGNITO}user123:p1`, `${REDIS_KEY_PREFIXES.INCOGNITO}user123:p2`],
@@ -342,8 +353,10 @@ describe('MemoryModeSessionManager', () => {
 
       const status = await manager.getStatus('user123');
 
-      expect(status.sessions).toHaveLength(1);
-      expect(status.sessions[0].personalityId).toBe('p2');
+      expect(status.active).toBe(true);
+      expect(status.sessions.map(session => session.personalityId)).toEqual(['p1', 'p2']);
+      expect(status.sessions[0]).toMatchObject({ expiresAt: null, duration: 'forever' });
+      expect(redis.del).not.toHaveBeenCalled();
     });
 
     it('iterates through multiple SCAN batches', async () => {

@@ -90,6 +90,8 @@ const mockPrisma = {
 };
 
 import { handleGetStats } from './memory.js';
+import { handleSetSessionMode } from './memoryMode.js';
+import { createMemoryModeRedisDouble } from '../../test/memoryModeRedisDouble.js';
 import { handleSearch } from './memorySearch.js';
 import { handleList } from './memoryList.js';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
@@ -397,6 +399,44 @@ describe('/user/memory routes', () => {
           freshModeEnabled: true,
         })
       );
+    });
+
+    it('follows the named mode set through PUT /memory/mode over the Redis double', async () => {
+      // A valid UUID: the PUT body schema rejects the all-zero fixture ids
+      const modePersonalityId = '550e8400-e29b-41d4-a716-446655440002';
+      const double = createMemoryModeRedisDouble();
+      const deps = {
+        ...stubRouteResolvers(),
+        prisma: mockPrisma as unknown as PrismaClient,
+        redis: double.redis,
+      } as unknown as Parameters<typeof handleGetStats>[0];
+      const putMode = handleSetSessionMode(deps);
+      const getStats = handleGetStats(deps);
+
+      const statsFor = async (): Promise<unknown> => {
+        const { req, res } = createMockReqRes({}, { personalityId: modePersonalityId });
+        await getStats(req, res, vi.fn());
+        return vi.mocked(res.json).mock.calls[0]?.[0];
+      };
+
+      const incognito = createMockReqRes({
+        personalityId: modePersonalityId,
+        mode: 'incognito',
+        duration: '1h',
+      });
+      await putMode(incognito.req, incognito.res, vi.fn());
+      expect(incognito.res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ effectiveMode: 'incognito' })
+      );
+      await expect(statsFor()).resolves.toMatchObject({ freshModeEnabled: true });
+
+      const offRecord = createMockReqRes({
+        personalityId: modePersonalityId,
+        mode: 'offRecord',
+        duration: 'forever',
+      });
+      await putMode(offRecord.req, offRecord.res, vi.fn());
+      await expect(statsFor()).resolves.toMatchObject({ freshModeEnabled: false });
     });
   });
 

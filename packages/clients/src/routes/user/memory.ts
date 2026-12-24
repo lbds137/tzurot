@@ -29,17 +29,21 @@ import {
   DisableMemoryModeResponseSchema,
   EnableMemoryModeResponseSchema,
   GetMemoryModeStatusResponseSchema,
+  GetSessionModesResponseSchema,
   IncognitoForgetResponseSchema,
+  SetSessionModeResponseSchema,
 } from '@tzurot/common-types/schemas/api/memoryModes';
 import {
   DisableMemoryModeRequestSchema,
   EnableMemoryModeRequestSchema,
   IncognitoForgetRequestSchema,
+  SetSessionModeRequestSchema,
 } from '@tzurot/common-types/types/memory-modes';
 import type { RouteDef } from '../types.js';
 
 const MEMORY_INCOGNITO_PATH = '/memory/incognito';
 const MEMORY_FRESH_PATH = '/memory/fresh';
+const MEMORY_MODE_PATH = '/memory/mode';
 /** `/memory/:id` is reused by GET / PATCH / DELETE — extracted to satisfy
  *  sonarjs/no-duplicate-string. */
 const MEMORY_BY_ID_PATH = '/memory/:id';
@@ -276,6 +280,32 @@ export const userMemoryRoutes = {
     id: 'disableFresh',
     input: DisableMemoryModeRequestSchema,
     output: DisableMemoryModeResponseSchema,
+    requiresProvisionedUser: true,
+  },
+
+  // ============================================================================
+  // Named privacy modes (normal · fresh · offRecord · incognito)
+  // ============================================================================
+
+  getSessionModes: {
+    audience: 'user',
+    method: 'get',
+    path: MEMORY_MODE_PATH,
+    id: 'getSessionModes',
+    query: { personalityId: z.string().optional() },
+    output: GetSessionModesResponseSchema,
+    requiresProvisionedUser: true,
+    meta: { safeRead: true },
+  },
+
+  // Not idempotent: a replay moves the end time of the session.
+  setSessionMode: {
+    audience: 'user',
+    method: 'put',
+    path: MEMORY_MODE_PATH,
+    id: 'setSessionMode',
+    input: SetSessionModeRequestSchema,
+    output: SetSessionModeResponseSchema,
     requiresProvisionedUser: true,
   },
 } as const satisfies Record<string, RouteDef>;
