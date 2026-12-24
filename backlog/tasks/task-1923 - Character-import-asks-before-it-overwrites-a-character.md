@@ -1,10 +1,11 @@
 ---
 id: TASK-1923
 title: Character import asks before it overwrites a character
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot
 created_date: '2026-12-24T01:30:35Z'
-updated_date: '2026-12-24T04:37:59Z'
+updated_date: '2026-12-24T06:17:01Z'
 labels:
   - area:bot-client
   - size:S

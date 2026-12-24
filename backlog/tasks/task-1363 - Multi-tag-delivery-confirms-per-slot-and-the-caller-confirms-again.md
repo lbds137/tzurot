@@ -1,9 +1,11 @@
 ---
 id: TASK-1363
 title: Multi-tag delivery confirms per slot and the caller confirms again
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot
 created_date: '2026-11-08T16:52:00Z'
+updated_date: '2026-12-24T06:17:17Z'
 labels:
   - area:bot-client
   - size:S

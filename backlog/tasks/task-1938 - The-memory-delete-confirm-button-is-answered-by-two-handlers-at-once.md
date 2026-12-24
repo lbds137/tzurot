@@ -1,9 +1,11 @@
 ---
 id: TASK-1938
 title: The memory delete confirm button is answered by two handlers at once
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot
 created_date: '2026-12-24T04:37:22Z'
+updated_date: '2026-12-24T06:16:59Z'
 labels:
   - area:bot-client
   - size:S
