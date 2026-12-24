@@ -1,9 +1,11 @@
 ---
 id: TASK-1946
 title: Replies lose all long-term memories when the memory search passes 5 seconds
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot
 created_date: '2026-12-24T18:18:07Z'
+updated_date: '2026-12-24T18:27:36Z'
 labels:
   - area:ai-worker
   - size:M
