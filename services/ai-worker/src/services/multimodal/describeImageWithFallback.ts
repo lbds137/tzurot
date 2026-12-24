@@ -616,6 +616,7 @@ async function walkFallbackChain(
         logger.info(
           {
             attachmentId: attachment.id,
+            isSticker: attachment.isSticker === true,
             tierIndex,
             model: attribution.model,
             routedModel: attribution.routedModel,
