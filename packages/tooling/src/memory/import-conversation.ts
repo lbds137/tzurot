@@ -12,8 +12,10 @@
  *
  * Idempotent: ids derive from the pair's identity, inserts are
  * ON CONFLICT (id) DO NOTHING, and ids already present are not re-embedded.
- * A rerun over old history can bring back a memory the forgotten-memory erase
- * has removed: once its row is gone, nothing blocks the insert.
+ * A memory hard-deleted while its deletion record (sync_tombstones) is kept is
+ * never written again. A pair with no row and no record may have been deleted
+ * longer ago than the records are kept, so it is written only with
+ * --restore-missing.
  */
 
 import { readFile } from 'node:fs/promises';
@@ -27,7 +29,14 @@ import {
 import { UsageError } from '../utils/errors.js';
 import { getBotOwnerDiscordIdForEnv } from '../utils/gateway-client.js';
 import { getPrismaForEnv } from './prisma-env.js';
-import { describeError, insertMemoryRow, withLocalEmbeddings } from './memory-row-insert.js';
+import {
+  describeError,
+  findDeletedMemoryIds,
+  findExistingIds,
+  insertMemoryRow,
+  withLocalEmbeddings,
+} from './memory-row-insert.js';
+import { CLEANUP_DEFAULTS } from '@tzurot/common-types/constants/timing';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import { idPrefix } from '@tzurot/common-types/utils/logContentPreview';
 import {
@@ -50,6 +59,16 @@ export interface ImportConversationOptions {
   apply?: boolean;
   verify?: boolean;
   force?: boolean;
+  /** Also write pairs with no row and no deletion record (see the header note). */
+  restoreMissing?: boolean;
+}
+
+/** Id sets from one lookup of the file's expected ids. */
+interface PresenceCounts {
+  existing: number;
+  deleted: number;
+  /** Pairs with neither a row nor a deletion record. */
+  missing: number;
 }
 
 /** Where the target persona came from: a per-personality override, or the user's default. */
@@ -119,20 +138,11 @@ async function resolveTarget(
   return { personalityId: personalities[0].id, personaId, personaSource };
 }
 
-async function findExistingIds(prisma: PrismaClient, ids: string[]): Promise<Set<string>> {
-  const rows = await prisma.$queryRawUnsafe<{ id: string }[]>(
-    'SELECT id FROM memories WHERE id = ANY($1::uuid[]) LIMIT $2::int',
-    ids,
-    ids.length
-  );
-  return new Set(rows.map(row => row.id));
-}
-
 function printSummary(
   pairs: ImportPair[],
   slug: string,
   target: Target,
-  existing: number,
+  counts: PresenceCounts,
   apply: boolean
 ): void {
   console.log(chalk.cyan('\n📥 Conversation import'));
@@ -144,21 +154,54 @@ function printSummary(
   );
   console.log(chalk.dim(`   Personality: ${slug}`));
   console.log(chalk.dim(`   Persona: ${idPrefix(target.personaId)}… (${target.personaSource})`));
-  console.log(chalk.dim(`   Already imported: ${existing}`));
+  console.log(chalk.dim(`   Already imported: ${counts.existing}`));
+  console.log(chalk.dim(`   Deleted earlier, left out: ${counts.deleted}`));
   if (!apply) {
     console.log(chalk.blue('\n   DRY RUN — pass --apply to write'));
   }
 }
 
-/** Embed and insert the rows not yet present, sequentially (single in-process ONNX model). */
+/** Refusal text for a partial import: the missing pairs may be memories deleted longer ago than the records are kept. */
+function missingPairsMessage(missing: number): string {
+  return (
+    `${missing} pairs are missing with no deletion record; they may have been deleted more than ` +
+    `${CLEANUP_DEFAULTS.DAYS_TO_KEEP_SYNC_TOMBSTONES} days ago (the deletion-record retention), ` +
+    `or come from an interrupted import or an edited file; pass --restore-missing to write them.`
+  );
+}
+
+/**
+ * Report the missing pairs. A file with some rows present or deleted was
+ * imported before, so a missing pair is suspect; a file with neither looks
+ * like a first import.
+ */
+function printMissingNotice(counts: PresenceCounts, warnPartial: boolean): void {
+  const partial = counts.missing > 0 && (counts.existing > 0 || counts.deleted > 0);
+  if (partial) {
+    if (warnPartial) {
+      console.log(chalk.yellow(`\n   ⚠ ${missingPairsMessage(counts.missing)}`));
+    }
+    return;
+  }
+  if (counts.existing === 0 && counts.deleted === 0 && counts.missing > 0) {
+    console.log(
+      chalk.dim(
+        '   If this file was imported before and every memory was deleted long ago, --apply brings them back.'
+      )
+    );
+  }
+}
+
+/** Embed and insert the rows not yet present or deleted, sequentially (single in-process ONNX model). */
 async function embedAndInsert(
   prisma: PrismaClient,
   rows: ExpectedRow[],
   existing: Set<string>,
+  deleted: Set<string>,
   target: Target
 ): Promise<{ inserted: number; alreadyExisted: number; failed: number }> {
-  const todo = rows.filter(row => !existing.has(row.id));
-  const alreadyPresent = rows.length - todo.length;
+  const todo = rows.filter(row => !existing.has(row.id) && !deleted.has(row.id));
+  const alreadyPresent = rows.filter(row => existing.has(row.id)).length;
   if (todo.length === 0) {
     return { inserted: 0, alreadyExisted: alreadyPresent, failed: 0 };
   }
@@ -208,13 +251,20 @@ async function verifyImport(
   target: Target
 ): Promise<void> {
   const ids = expected.map(row => row.id);
-  const { actual, extraTaggedIds } = await prisma.$transaction(async tx => {
+  const { actual, extraTaggedIds, deleted } = await prisma.$transaction(async tx => {
     await tx.$executeRawUnsafe('SET TRANSACTION READ ONLY');
     const found = await tx.$queryRawUnsafe<ActualRow[]>(
       `SELECT id, content, created_at, personality_id, persona_id
        FROM memories WHERE id = ANY($1::uuid[]) LIMIT $2::int`,
       ids,
       ids.length
+    );
+    // Deleted pairs are expected to be absent: recomputed in this transaction so the
+    // verdict matches the rows the same snapshot shows.
+    const foundIds = new Set(found.map(row => row.id));
+    const deletedIds = await findDeletedMemoryIds(
+      tx,
+      ids.filter(id => !foundIds.has(id))
     );
     // Extras = tagged rows for this target inside THIS file's prompt range that this
     // file does not produce (e.g. pairs removed from an edited file). Other imports
@@ -233,11 +283,20 @@ async function verifyImport(
       expected[expected.length - 1].createdAt,
       EXTRAS_QUERY_LIMIT
     );
-    return { actual: found, extraTaggedIds: extras.map(row => row.id) };
+    return { actual: found, extraTaggedIds: extras.map(row => row.id), deleted: deletedIds };
   });
 
-  const checks = compareVerifyRows({ expected, actual, extraTaggedIds, target });
+  const expectedPresent = expected.filter(row => !deleted.has(row.id));
+  const checks = compareVerifyRows({
+    expected: expectedPresent,
+    actual,
+    extraTaggedIds,
+    target,
+  });
   console.log(chalk.cyan('\n🔍 Verify'));
+  if (deleted.size > 0) {
+    console.log(chalk.dim(`   Deleted earlier, not expected: ${deleted.size}`));
+  }
   for (const [i, line] of formatVerifyLines(checks).entries()) {
     console.log(checks[i].pass ? chalk.green(`   ${line}`) : chalk.red(`   ${line}`));
   }
@@ -247,7 +306,15 @@ async function verifyImport(
 }
 
 export async function importConversation(options: ImportConversationOptions): Promise<void> {
-  const { env, file, personality, apply = false, verify = false, force = false } = options;
+  const {
+    env,
+    file,
+    personality,
+    apply = false,
+    verify = false,
+    force = false,
+    restoreMissing = false,
+  } = options;
 
   validateEnvironment(env);
   showEnvironmentBanner(env);
@@ -258,11 +325,25 @@ export async function importConversation(options: ImportConversationOptions): Pr
   try {
     const target = await resolveTarget(prisma, env, personality);
     const expected = buildExpectedRows(pairs, target.personaId, target.personalityId);
-    const existing = await findExistingIds(
+    const ids = expected.map(row => row.id);
+    const existing = await findExistingIds(prisma, ids);
+    const deleted = await findDeletedMemoryIds(
       prisma,
-      expected.map(row => row.id)
+      ids.filter(id => !existing.has(id))
     );
-    printSummary(pairs, personality, target, existing.size, apply);
+    const counts: PresenceCounts = {
+      existing: existing.size,
+      deleted: deleted.size,
+      missing: expected.filter(row => !existing.has(row.id) && !deleted.has(row.id)).length,
+    };
+    printSummary(pairs, personality, target, counts, apply);
+    printMissingNotice(counts, !apply && !restoreMissing);
+
+    const partial = counts.missing > 0 && (counts.existing > 0 || counts.deleted > 0);
+    if (apply && partial && !restoreMissing) {
+      // Refused before the prod confirmation and before any embedding.
+      throw new UsageError(missingPairsMessage(counts.missing));
+    }
 
     if (apply) {
       if (env === 'prod' && !force) {
@@ -272,11 +353,13 @@ export async function importConversation(options: ImportConversationOptions): Pr
         prisma,
         expected,
         existing,
+        deleted,
         target
       );
       console.log(chalk.green('\n✅ Import complete'));
       console.log(chalk.dim(`   Inserted: ${inserted}`));
       console.log(chalk.dim(`   Already existed: ${alreadyExisted}`));
+      console.log(chalk.dim(`   Deleted earlier, left out: ${deleted.size}`));
       if (failed > 0) {
         console.log(chalk.yellow(`   Failed: ${failed}`));
         process.exitCode = 1;

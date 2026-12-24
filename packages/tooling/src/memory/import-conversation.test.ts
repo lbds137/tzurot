@@ -84,6 +84,8 @@ const EXPECTED = buildExpectedRows(
 function routeLookups(
   opts: {
     existing?: string[];
+    /** Ids with a deletion record and no row (the sync_tombstones lookup). */
+    deleted?: string[];
     slug?: boolean;
     user?: boolean;
     persona?: boolean;
@@ -91,8 +93,10 @@ function routeLookups(
     override?: { persona_id: string | null };
   } = {}
 ) {
-  const { existing = [], slug = true, user = true, persona = true, override } = opts;
+  const { existing = [], deleted = [], slug = true, user = true, persona = true, override } = opts;
   mocks.queryRawUnsafe.mockImplementation(async (sql: string, ...params: unknown[]) => {
+    // Checked first: the tombstone query also names `memories` in its NOT EXISTS.
+    if (sql.includes('FROM sync_tombstones')) return deleted.map(id => ({ id }));
     if (sql.includes('FROM personalities')) return slug ? [{ id: PERSONALITY_ID }] : [];
     if (sql.includes('FROM users')) {
       return user ? [{ id: USER_ID, default_persona_id: PERSONA_ID }] : [];
@@ -186,14 +190,63 @@ describe('importConversation', () => {
     expect(lines.join('\n')).toContain('Already existed: 2');
   });
 
-  it('only embeds the pairs that are not yet present', async () => {
+  it('only embeds the pairs that are not yet present (with --restore-missing)', async () => {
     captureConsole();
     routeLookups({ existing: [EXPECTED[0].id] });
 
-    await importConversation({ ...base, apply: true });
+    await importConversation({ ...base, apply: true, restoreMissing: true });
 
     expect(mocks.getEmbedding).toHaveBeenCalledTimes(1);
     expect(mocks.getEmbedding).toHaveBeenCalledWith(EXPECTED[1].content);
+  });
+
+  it('refuses a partial import without --restore-missing, before any embedding or confirmation', async () => {
+    captureConsole();
+    routeLookups({ existing: [EXPECTED[0].id] });
+
+    await expect(importConversation({ ...base, env: 'prod', apply: true })).rejects.toThrow(
+      UsageError
+    );
+    await expect(importConversation({ ...base, apply: true })).rejects.toThrow(
+      /1 pairs are missing with no deletion record.*--restore-missing/
+    );
+    expect(mocks.executeRaw).not.toHaveBeenCalled();
+    expect(mocks.getEmbedding).not.toHaveBeenCalled();
+    expect(mocks.confirm).not.toHaveBeenCalled();
+  });
+
+  it('leaves out deleted pairs and never writes them, even with --restore-missing', async () => {
+    const lines = captureConsole();
+    routeLookups({ deleted: [EXPECTED[0].id] });
+
+    await importConversation({ ...base, apply: true, restoreMissing: true });
+
+    expect(mocks.getEmbedding).toHaveBeenCalledTimes(1);
+    expect(mocks.getEmbedding).toHaveBeenCalledWith(EXPECTED[1].content);
+    expect(mocks.executeRaw).toHaveBeenCalledTimes(1);
+    expect(mocks.executeRaw.mock.calls[0][1]).toBe(EXPECTED[1].id);
+    const out = lines.join('\n');
+    expect(out).toContain('Deleted earlier, left out: 1');
+    expect(out).toContain('Inserted: 1');
+  });
+
+  it('a dry run warns about a partial import and writes nothing', async () => {
+    const lines = captureConsole();
+    routeLookups({ existing: [EXPECTED[0].id] });
+
+    await importConversation(base);
+
+    expect(mocks.executeRaw).not.toHaveBeenCalled();
+    expect(lines.join('\n')).toContain('1 pairs are missing with no deletion record');
+  });
+
+  it('a first import with nothing present prints the brings-back line and writes every pair', async () => {
+    const lines = captureConsole();
+
+    await importConversation({ ...base, apply: true });
+
+    expect(mocks.executeRaw).toHaveBeenCalledTimes(2);
+    expect(lines.join('\n')).toContain('--apply brings them back');
   });
 
   describe('persona resolution', () => {
@@ -392,6 +445,30 @@ describe('importConversation', () => {
       expect(extrasCall?.[5]).toEqual(EXPECTED[0].createdAt);
       expect(extrasCall?.[6]).toEqual(EXPECTED[EXPECTED.length - 1].createdAt);
       expect(extrasCall?.[7]).toBe(EXTRAS_QUERY_LIMIT);
+    });
+
+    it('expects a deleted pair to be absent: PASS, and it is counted as not expected', async () => {
+      const lines = captureConsole();
+      mocks.txQueryRawUnsafe.mockImplementation(async (sql: string) => {
+        if (sql.includes('id <> ALL')) return [];
+        if (sql.includes('FROM sync_tombstones')) return [{ id: EXPECTED[0].id }];
+        return [
+          {
+            id: EXPECTED[1].id,
+            content: EXPECTED[1].content,
+            created_at: EXPECTED[1].createdAt,
+            personality_id: PERSONALITY_ID,
+            persona_id: PERSONA_ID,
+          },
+        ];
+      });
+
+      await importConversation({ ...base, verify: true });
+
+      const out = lines.join('\n');
+      expect(out).toContain('Deleted earlier, not expected: 1');
+      expect(out).toContain('PASS (a) count: 1/1 rows, 0 extra');
+      expect(process.exitCode).toBeUndefined();
     });
 
     it('exits 1 on a FAIL', async () => {

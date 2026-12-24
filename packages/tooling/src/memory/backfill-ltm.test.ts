@@ -572,6 +572,7 @@ describe('backfill-ltm', () => {
             makeRow({ id: 'r1', role: 'user', content: 'Hello there' }),
             makeRow({ id: 'r2', role: 'assistant', content: 'Hi!', discord_message_id: ['m2'] }),
           ]),
+        $queryRawUnsafe: vi.fn().mockResolvedValue([]),
         $executeRaw: vi.fn().mockRejectedValue(new Error(marker)),
       };
       mocks.getPrismaForEnv.mockResolvedValue({
@@ -586,6 +587,7 @@ describe('backfill-ltm', () => {
           env: 'local',
           from: '2026-02-09',
           to: '2026-02-17',
+          restoreMissing: true,
         });
 
         const errorOutput = errorSpy.mock.calls.flat().join('\n');
@@ -595,6 +597,136 @@ describe('backfill-ltm', () => {
         expect(logSpy.mock.calls.flat().join('\n')).not.toContain(marker);
       } finally {
         errorSpy.mockRestore();
+        logSpy.mockRestore();
+      }
+    });
+  });
+
+  describe('backfillLongTermMemories deletion records', () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const OLD = new Date(Date.now() - 200 * DAY_MS);
+    const YOUNG = new Date(Date.now() - 2 * DAY_MS);
+
+    /** Two user/assistant pairs with the given created_at; returns the prisma mock and the two pair ids. */
+    function setup(opts: { createdAt: Date }) {
+      const rows = [
+        makeRow({ id: 'a1', role: 'user', content: 'Hello there', created_at: opts.createdAt }),
+        makeRow({
+          id: 'a2',
+          role: 'assistant',
+          content: 'Hi!',
+          discord_message_id: ['m2'],
+          created_at: opts.createdAt,
+        }),
+        makeRow({
+          id: 'b1',
+          role: 'user',
+          content: 'Second question',
+          created_at: opts.createdAt,
+        }),
+        makeRow({
+          id: 'b2',
+          role: 'assistant',
+          content: 'Second answer',
+          discord_message_id: ['m4'],
+          created_at: opts.createdAt,
+        }),
+      ];
+      const idOf = (user: string, assistant: string) =>
+        deterministicMemoryUuid(
+          'persona-1',
+          'pers-1',
+          `{user}: ${user}\n{assistant}: ${assistant}`
+        );
+      const pairIds = [idOf('Hello there', 'Hi!'), idOf('Second question', 'Second answer')];
+      const mockPrisma = {
+        $queryRaw: vi.fn().mockResolvedValue(rows),
+        // Default: no deletion records and no existing rows; each test overrides what it needs.
+        $queryRawUnsafe: vi.fn().mockResolvedValue([]),
+        $executeRaw: vi.fn().mockResolvedValue(1),
+      };
+      mocks.getPrismaForEnv.mockResolvedValue({
+        prisma: mockPrisma,
+        disconnect: vi.fn().mockResolvedValue(undefined),
+      });
+      return { mockPrisma, pairIds };
+    }
+
+    const range = { env: 'local' as const, from: '2026-01-01', to: '2026-12-31' };
+
+    it('leaves out a pair with a deletion record and writes the other', async () => {
+      const { mockPrisma, pairIds } = setup({ createdAt: YOUNG });
+      mockPrisma.$queryRawUnsafe.mockImplementation(async (sql: string) =>
+        sql.includes('FROM sync_tombstones') ? [{ id: pairIds[0] }] : []
+      );
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+      try {
+        await backfillLongTermMemories(range);
+
+        expect(mockPrisma.$executeRaw).toHaveBeenCalledTimes(1);
+        expect(mockPrisma.$executeRaw.mock.calls[0][1]).toBe(pairIds[1]);
+        expect(logSpy.mock.calls.flat().join('\n')).toContain('Deleted earlier, left out: 1');
+      } finally {
+        logSpy.mockRestore();
+      }
+    });
+
+    it('refuses pairs older than the window with no row, before any write', async () => {
+      const { mockPrisma } = setup({ createdAt: OLD });
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+      try {
+        await expect(backfillLongTermMemories(range)).rejects.toThrow(
+          /2 pairs are older than the 30-day deletion-record window.*--restore-missing/
+        );
+        expect(mockPrisma.$executeRaw).not.toHaveBeenCalled();
+      } finally {
+        logSpy.mockRestore();
+      }
+    });
+
+    it('does not refuse older pairs that already have a row (the existence check decides)', async () => {
+      const { mockPrisma, pairIds } = setup({ createdAt: OLD });
+      mockPrisma.$queryRawUnsafe.mockImplementation(async (sql: string) =>
+        sql.includes('FROM sync_tombstones') ? [] : pairIds.map(id => ({ id }))
+      );
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+      try {
+        await backfillLongTermMemories(range);
+
+        expect(mockPrisma.$executeRaw).toHaveBeenCalledTimes(2);
+      } finally {
+        logSpy.mockRestore();
+      }
+    });
+
+    it('writes pairs younger than the window without a record, without refusing', async () => {
+      const { mockPrisma } = setup({ createdAt: YOUNG });
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+      try {
+        await backfillLongTermMemories(range);
+
+        expect(mockPrisma.$executeRaw).toHaveBeenCalledTimes(2);
+      } finally {
+        logSpy.mockRestore();
+      }
+    });
+
+    it('a dry run warns about older pairs with no row and writes nothing', async () => {
+      const { mockPrisma } = setup({ createdAt: OLD });
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+      try {
+        await backfillLongTermMemories({ ...range, dryRun: true });
+
+        expect(mockPrisma.$executeRaw).not.toHaveBeenCalled();
+        expect(logSpy.mock.calls.flat().join('\n')).toContain(
+          '2 pairs are older than the 30-day deletion-record window'
+        );
+      } finally {
         logSpy.mockRestore();
       }
     });

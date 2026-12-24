@@ -72,7 +72,12 @@ describe('insertMemoryRow', () => {
     expect(sql).toContain('ARRAY[]::text[]');
     expect(sql).toContain("'memory', false, 'normal'");
     expect(sql).toContain('ON CONFLICT (id) DO NOTHING');
-    expect(values).toHaveLength(12);
+    expect(sql).toContain(
+      "WHERE NOT EXISTS (\n      SELECT 1 FROM sync_tombstones\n      WHERE table_name = 'memories' AND row_pk = "
+    );
+    // 12 column values plus the id bound again for the deletion-record check.
+    expect(values).toHaveLength(13);
+    expect(values[12]).toBe(ROW.id);
     expect(values.slice(0, 8)).toEqual([
       ROW.id,
       ROW.personaId,
