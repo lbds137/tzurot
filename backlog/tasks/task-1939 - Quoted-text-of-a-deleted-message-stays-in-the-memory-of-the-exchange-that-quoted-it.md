@@ -28,3 +28,13 @@ Acceptance:
 
 Ruling (Lila, 2026-12-24): yes, cut only the quoted text out of other memories; the rest of each memory stays.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Grounding 2026-12-24 (code reading on develop, not reproduced):
+- Build after PR 3070 merges: the cut belongs beside forgetDeletedMessages.ts, which that PR changes. TASK-1930 waits for the same reason and covers the copy on the history row; do them together or one after the other.
+- The source ids may not need a new column. A memory's message_ids lead to the user row in conversation_history, and its messageMetadata.referencedMessages entries carry discordMessageId (StoredReferencedMessage in common-types message.ts). Limits: this works only while that row is kept; triggerReferenceWriter.ts can write to the most recent row instead of the trigger; a weigh-in memory has empty message_ids. Count how many memories holding "[Referenced content:" can be linked this way before choosing.
+- All quotes of a turn are joined into one block (searchText in ReferencedMessageFormatter.ts), so with several quotes only the deleted one's text may go.
+- An edit of the text must also cover: the embedding, the stored summary and its hash (made from the old text), facts extracted from the memory, oversized memories split into chunks, and waiting pending_memories rows. Pinned memories are kept by every delete path today; whether the cut applies to them is not covered by the ruling.
+<!-- SECTION:NOTES:END -->
