@@ -1,9 +1,11 @@
 ---
 id: TASK-1926
 title: Sticker descriptions are paid by the bot, with a daily limit
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot
 created_date: '2026-12-24T01:32:07Z'
+updated_date: '2026-12-24T19:07:16Z'
 labels:
   - area:ai-worker
   - size:M
