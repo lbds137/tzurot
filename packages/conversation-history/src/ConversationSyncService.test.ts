@@ -6,6 +6,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ConversationSyncService } from './ConversationSyncService.js';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { SYNC_LIMITS } from '@tzurot/common-types/constants/timing';
+import { PLURALKIT_APP_ID } from '@tzurot/common-types/constants/proxyBots';
+import { type ProxyMessageLookup } from '@tzurot/common-types/services/pluralKitMessageLookup';
 import { unexpectedLookup } from './test/componentTestHelpers.js';
 
 // Hoisted so several branches below — reachable only through their log line,
@@ -1120,6 +1122,206 @@ describe('ConversationSyncService', () => {
       const result = await service.runSync('ch-1', 'p-1', [observed('d1', 'edited content')]);
 
       expect(result.updated).toBe(0);
+    });
+  });
+
+  describe('PluralKit reposts seen by the sync', () => {
+    const T = Date.parse('2026-06-01T00:00:00Z');
+    const snowflake = (ms: number) => ((BigInt(ms) - 1420070400000n) << 22n).toString();
+    const ORIGINAL = snowflake(T);
+    const COPY = snowflake(T + 1000);
+    const EARLIER = snowflake(T - 2000);
+    const pluralKitPost = (id: string) => ({
+      id,
+      content: 'copy',
+      createdAt: new Date(T),
+      foreignWebhook: { applicationId: PLURALKIT_APP_ID },
+    });
+    const snapshot = [
+      { id: EARLIER, content: 'earlier', createdAt: new Date(T - 2000) },
+      pluralKitPost(COPY),
+    ];
+
+    /** A service whose window holds one row missing from the snapshot. */
+    function serviceWithMissingRow(
+      lookup: ProxyMessageLookup,
+      role: 'user' | 'assistant'
+    ): ConversationSyncService {
+      const svc = new ConversationSyncService(mockPrismaClient as unknown as PrismaClient, lookup);
+      vi.spyOn(svc, 'getMessagesByDiscordIds').mockResolvedValue(new Map());
+      vi.spyOn(svc, 'getMessagesInTimeWindow').mockResolvedValue([
+        { id: 'db-row', role, discordMessageId: [ORIGINAL], createdAt: new Date(T) },
+      ]);
+      return svc;
+    }
+
+    it('does not ask about a missing assistant row, though a PluralKit post follows it', async () => {
+      // The candidate check runs only when the row is judged: its own-post query must answer
+      // so a judged assistant row would reach the lookup and fail the afterEach hook.
+      mockPrismaClient.conversationHistory.findMany.mockResolvedValue([]);
+      const svc = serviceWithMissingRow(noLookup.lookup, 'assistant');
+      const deleteSpy = vi.spyOn(svc, 'softDeleteMessages').mockResolvedValue(1);
+
+      const result = await svc.runSync('ch-1', 'p-1', snapshot);
+
+      expect(result).toEqual({ updated: 0, deleted: 1 });
+      expect(deleteSpy).toHaveBeenCalledWith(['db-row'], []);
+    });
+
+    it('keeps a missing user row that PluralKit reposted, moved to the copy', async () => {
+      const lookup = vi
+        .fn<ProxyMessageLookup>()
+        .mockResolvedValue({ kind: 'found', copyId: COPY, originalId: ORIGINAL });
+      const svc = serviceWithMissingRow(lookup, 'user');
+      const deleteSpy = vi.spyOn(svc, 'softDeleteMessages');
+      mockPrismaClient.conversationHistory.findMany
+        .mockResolvedValueOnce([]) // our own posts
+        .mockResolvedValueOnce([{ id: 'db-row' }]) // rows to move
+        .mockResolvedValueOnce([{ id: 'db-row', discordMessageId: [ORIGINAL] }]); // re-read under the lock
+
+      const result = await svc.runSync('ch-1', 'p-1', snapshot);
+
+      expect(result).toEqual({ updated: 0, deleted: 0 });
+      expect(deleteSpy).not.toHaveBeenCalled();
+      expect(mockPrismaClient.conversationHistory.update).toHaveBeenCalledWith({
+        where: { id: 'db-row' },
+        data: { discordMessageId: { set: [COPY, ORIGINAL] } },
+      });
+    });
+
+    it('leaves a missing user row live when its lookup is unavailable', async () => {
+      const lookup = vi
+        .fn<ProxyMessageLookup>()
+        .mockResolvedValue({ kind: 'unavailable', rateLimited: false });
+      const svc = serviceWithMissingRow(lookup, 'user');
+      const deleteSpy = vi.spyOn(svc, 'softDeleteMessages');
+      mockPrismaClient.conversationHistory.findMany.mockResolvedValue([]);
+
+      const result = await svc.runSync('ch-1', 'p-1', snapshot);
+
+      expect(result).toEqual({ updated: 0, deleted: 0 });
+      expect(lookup).toHaveBeenCalledWith(COPY);
+      expect(deleteSpy).not.toHaveBeenCalled();
+      expect(mockPrismaClient.conversationHistory.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('edit pass and moved user rows', () => {
+    const T = Date.parse('2026-06-01T00:00:00Z');
+    const snowflake = (ms: number) => ((BigInt(ms) - 1420070400000n) << 22n).toString();
+    const ORIGINAL = snowflake(T);
+    const COPY = snowflake(T + 1000);
+
+    /** A service whose snapshot reads the given stored row under each of its ids. */
+    function serviceWithRow(role: 'user' | 'assistant', discordMessageId: string[]) {
+      const row = {
+        id: 'db-row',
+        role,
+        discordMessageId,
+        content: 'old text',
+        deletedAt: null,
+        createdAt: new Date(T),
+      };
+      const svc = new ConversationSyncService(
+        mockPrismaClient as unknown as PrismaClient,
+        noLookup.lookup
+      );
+      vi.spyOn(svc, 'getMessagesByDiscordIds').mockResolvedValue(
+        new Map(discordMessageId.map(id => [id, row]))
+      );
+      vi.spyOn(svc, 'getMessagesInTimeWindow').mockResolvedValue([]);
+      return svc;
+    }
+
+    it('does not edit a moved user row, though both of its ids are observed with new text', async () => {
+      const svc = serviceWithRow('user', [COPY, ORIGINAL]);
+      const updateSpy = vi.spyOn(svc, 'updateMessageContent').mockResolvedValue(true);
+
+      await svc.runSync('ch-1', 'p-1', [
+        { id: ORIGINAL, content: 'new text', createdAt: new Date(T) },
+        { id: COPY, content: 'new text', createdAt: new Date(T) },
+      ]);
+
+      expect(updateSpy).not.toHaveBeenCalled();
+    });
+
+    it('edits a user row whose two ids ascend, since it is two chunks and not a moved row', async () => {
+      const svc = serviceWithRow('user', [ORIGINAL, COPY]);
+      const updateSpy = vi.spyOn(svc, 'updateMessageContent').mockResolvedValue(true);
+
+      await svc.runSync('ch-1', 'p-1', [
+        { id: ORIGINAL, content: 'part one', createdAt: new Date(T) },
+        { id: COPY, content: 'part two', createdAt: new Date(T) },
+      ]);
+
+      expect(updateSpy).toHaveBeenCalledWith('db-row', 'part onepart two');
+    });
+
+    it.each([
+      ['first id is not a snowflake', ['nope', ORIGINAL], 'part twopart one'],
+      ['last id is not a snowflake', [COPY, 'nope'], 'part onepart two'],
+    ])('edits a user row whose %s, since it cannot be a moved row', async (_, ids, expected) => {
+      const svc = serviceWithRow('user', ids);
+      const updateSpy = vi.spyOn(svc, 'updateMessageContent').mockResolvedValue(true);
+
+      await svc.runSync('ch-1', 'p-1', [
+        { id: ORIGINAL, content: 'part one', createdAt: new Date(T) },
+        { id: COPY, content: 'part one', createdAt: new Date(T) },
+        { id: 'nope', content: 'part two', createdAt: new Date(T) },
+      ]);
+
+      expect(updateSpy).toHaveBeenCalledWith('db-row', expected);
+    });
+
+    it('clears digests only when an edit changed the wording, not for whitespace alone', async () => {
+      const svc = serviceWithRow('assistant', [ORIGINAL]);
+      vi.spyOn(svc, 'updateMessageContent').mockResolvedValue(true);
+
+      await svc.runSync('ch-1', 'p-1', [
+        { id: ORIGINAL, content: 'old\ntext', createdAt: new Date(T) },
+      ]);
+      expect(mockPrismaClient.personaPersonalityDigest.updateMany).not.toHaveBeenCalled();
+
+      await svc.runSync('ch-1', 'p-1', [
+        { id: ORIGINAL, content: 'new text', createdAt: new Date(T) },
+      ]);
+      expect(mockPrismaClient.personaPersonalityDigest.updateMany).toHaveBeenCalledTimes(1);
+    });
+
+    it('edits an assistant row whose ids descend, as chunks in stored order', async () => {
+      const svc = serviceWithRow('assistant', [COPY, ORIGINAL]);
+      const updateSpy = vi.spyOn(svc, 'updateMessageContent').mockResolvedValue(true);
+
+      await svc.runSync('ch-1', 'p-1', [
+        { id: ORIGINAL, content: 'part one', createdAt: new Date(T) },
+        { id: COPY, content: 'part two', createdAt: new Date(T) },
+      ]);
+
+      expect(updateSpy).toHaveBeenCalledWith('db-row', 'part twopart one');
+    });
+  });
+
+  describe('a snapshot with no valid Discord id', () => {
+    it('deletes nothing, since no observed id places the delete window', async () => {
+      const T = Date.parse('2026-06-01T00:00:00Z');
+      mockPrismaClient.conversationHistory.findMany.mockResolvedValue([
+        {
+          id: 'db-x',
+          role: 'assistant',
+          content: 'x',
+          deletedAt: null,
+          discordMessageId: ['100000000000000000'],
+          createdAt: new Date(T),
+        },
+      ]);
+      const deleteSpy = vi.spyOn(service, 'softDeleteMessages').mockResolvedValue(1);
+
+      const result = await service.runSync('ch-1', 'p-1', [
+        { id: 'nope', content: 'x', createdAt: new Date(T) },
+      ]);
+
+      expect(result).toEqual({ updated: 0, deleted: 0 });
+      expect(deleteSpy).not.toHaveBeenCalled();
     });
   });
 });

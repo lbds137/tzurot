@@ -16,9 +16,28 @@ import type {
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import { TTLCache } from '@tzurot/common-types/utils/TTLCache';
 
+// Hoisted so the info line's counts can be asserted on.
+const { mockLoggerInfo, mockLoggerError } = vi.hoisted(() => ({
+  mockLoggerInfo: vi.fn(),
+  mockLoggerError: vi.fn(),
+}));
+vi.mock('@tzurot/common-types/utils/logger', async importOriginal => {
+  const actual = await importOriginal<typeof import('@tzurot/common-types/utils/logger')>();
+  return {
+    ...actual,
+    createLogger: () => ({
+      debug: vi.fn(),
+      info: mockLoggerInfo,
+      warn: vi.fn(),
+      error: mockLoggerError,
+    }),
+  };
+});
+
 vi.mock('./lockHistoryRows.js', () => ({ lockHistoryRows: vi.fn() }));
 
-import { judgeMissingUserRows, type SettledCopy } from './proxyReposts.js';
+import { judgeMissingUserRows, moveRowsToCopy, type SettledCopy } from './proxyReposts.js';
+import { lockHistoryRows } from './lockHistoryRows.js';
 
 const CHANNEL = 'channel-1';
 const NOW = Date.parse('2026-06-01T12:00:00.000Z');
@@ -61,7 +80,7 @@ function setup() {
       now: NOW,
       ...over,
     });
-  return { judge, lookup, findMany, update, $transaction, settled };
+  return { judge, lookup, findMany, update, $transaction, settled, prisma };
 }
 
 const GONE = { kept: [], deferred: [], gone: ['row'] };
@@ -171,6 +190,8 @@ describe('judgeMissingUserRows', () => {
     it('when the row has no valid Discord id', async () => {
       const rows = [{ id: 'row', discordMessageId: ['', 'nope'] }];
       expect(await t.judge({ rows })).toEqual(DEFERRED);
+      // Without a newest id it has no candidate, so no query for our own posts either.
+      expect(t.findMany).not.toHaveBeenCalled();
     });
 
     it('when the move fails', async () => {
@@ -205,5 +226,227 @@ describe('judgeMissingUserRows', () => {
   it('calls the row gone when each nearby copy belongs to another message', async () => {
     t.lookup.mockResolvedValue(found(idAt(1), idAt(-5)));
     expect(await t.judge()).toEqual(GONE);
+  });
+
+  describe('settled answers', () => {
+    it('reuses a settled copy of this row without asking', async () => {
+      t.settled.set(idAt(1), { originalId: ORIGINAL });
+      expect(await t.judge()).toEqual(KEPT);
+      expect(t.lookup).not.toHaveBeenCalled();
+    });
+
+    it('reuses a settled "no copy" without asking', async () => {
+      t.settled.set(idAt(1), { originalId: null });
+      expect(await t.judge()).toEqual(GONE);
+      expect(t.lookup).not.toHaveBeenCalled();
+    });
+
+    it('stores a found copy under its original', async () => {
+      t.lookup.mockResolvedValue(found(idAt(1)));
+      expect(await t.judge()).toEqual(KEPT);
+      expect(t.settled.get(idAt(1))).toEqual({ originalId: ORIGINAL });
+    });
+
+    it('stores an old not-found as no copy', async () => {
+      expect(await t.judge()).toEqual(GONE);
+      expect(t.settled.get(idAt(1))).toEqual({ originalId: null });
+    });
+
+    it('does not store a young not-found, and defers', async () => {
+      const postMs = BASE + 1000;
+      expect(await t.judge({ now: postMs + PROXY_REPOST.LOOKUP_GRACE_MS - 1 })).toEqual(DEFERRED);
+      expect(t.settled.get(idAt(1))).toBeNull();
+    });
+
+    it('counts a not-found exactly at the grace limit as old', async () => {
+      const postMs = BASE + 1000;
+      expect(await t.judge({ now: postMs + PROXY_REPOST.LOOKUP_GRACE_MS })).toEqual(GONE);
+      expect(t.settled.get(idAt(1))).toEqual({ originalId: null });
+    });
+
+    it('does not store an unavailable answer, and defers', async () => {
+      t.lookup.mockResolvedValue({ kind: 'unavailable', rateLimited: false });
+      expect(await t.judge()).toEqual(DEFERRED);
+      expect(t.settled.get(idAt(1))).toBeNull();
+    });
+
+    it('asks a shared post once per pass, so a second row reads the same answer', async () => {
+      const copy = post(idAt(1));
+      const rows = [
+        { id: 'row-a', discordMessageId: [ORIGINAL] },
+        { id: 'row-b', discordMessageId: [idAt(-1)] },
+      ];
+      // Not exact (another copy id), so it is not settled: only the pass's memo can answer for row-b.
+      t.lookup.mockResolvedValue(found(idAt(2), ORIGINAL));
+
+      expect(await t.judge({ rows, observedMessages: [copy] })).toEqual({
+        kept: [],
+        deferred: ['row-a'],
+        gone: ['row-b'],
+      });
+      expect(t.lookup).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('the lookups of one pass', () => {
+    const CAP = PROXY_REPOST.MAX_LOOKUPS_PER_PASS;
+
+    it('asks at most the cap, then defers the row', async () => {
+      const observedMessages = Array.from({ length: CAP + 1 }, (_, i) => post(idAt(i + 1)));
+
+      expect(await t.judge({ observedMessages })).toEqual(DEFERRED);
+      expect(t.lookup.mock.calls).toEqual(Array.from({ length: CAP }, (_, i) => [idAt(i + 1)]));
+    });
+
+    it('asks nothing more after a rate limit', async () => {
+      t.lookup.mockResolvedValueOnce({ kind: 'unavailable', rateLimited: true });
+
+      expect(await t.judge({ observedMessages: [post(idAt(1)), post(idAt(2))] })).toEqual(DEFERRED);
+      expect(t.lookup.mock.calls).toEqual([[idAt(1)]]);
+    });
+
+    it('asks the next post after an unavailable answer that is not a rate limit', async () => {
+      t.lookup
+        .mockResolvedValueOnce({ kind: 'unavailable', rateLimited: false })
+        .mockResolvedValueOnce(found(idAt(2)));
+
+      expect(await t.judge({ observedMessages: [post(idAt(1)), post(idAt(2))] })).toEqual(KEPT);
+      expect(t.lookup.mock.calls).toEqual([[idAt(1)], [idAt(2)]]);
+    });
+  });
+
+  describe('which post is a candidate', () => {
+    it.each([
+      ['newest first', [idAt(5), ORIGINAL]],
+      ['newest last', [ORIGINAL, idAt(5)]],
+    ])('judges a row by its newest id (%s)', async (_, discordMessageId) => {
+      t.lookup.mockResolvedValue(found(idAt(6), idAt(5)));
+
+      const verdicts = await t.judge({
+        rows: [{ id: 'row', discordMessageId }],
+        observedMessages: [post(idAt(1)), post(idAt(6))],
+      });
+
+      expect(verdicts).toEqual(KEPT);
+      expect(t.lookup.mock.calls).toEqual([[idAt(6)]]);
+    });
+
+    it('takes no post at the row’s own id as a copy', async () => {
+      expect(
+        await t.judge({
+          rows: [{ id: 'row', discordMessageId: [idAt(1)] }],
+          observedMessages: [post(idAt(1))],
+        })
+      ).toEqual(GONE);
+      expect(t.lookup).not.toHaveBeenCalled();
+    });
+
+    it('asks the posts after the row nearest first, whatever the snapshot order', async () => {
+      await t.judge({ observedMessages: [4, 2, 3, 1].map(s => post(idAt(s))) });
+
+      expect(t.lookup.mock.calls).toEqual([[idAt(1)], [idAt(2)], [idAt(3)], [idAt(4)]]);
+    });
+  });
+
+  describe('the snapshot end', () => {
+    it('calls the row gone when the snapshot ends exactly at the copy window end', async () => {
+      const end = snowflake(BASE + PROXY_REPOST.REPOST_WINDOW_MS);
+      expect(await t.judge({ observedMessages: [], upperBound: end })).toEqual(GONE);
+    });
+
+    it('defers when the snapshot ends 1 ms before the copy window end', async () => {
+      const beforeEnd = snowflake(BASE + PROXY_REPOST.REPOST_WINDOW_MS - 1);
+      expect(await t.judge({ observedMessages: [], upperBound: beforeEnd })).toEqual(DEFERRED);
+    });
+  });
+
+  describe('our own posts', () => {
+    it('reads only the ids of replies holding the candidate ids, up to the limit plus one', async () => {
+      await t.judge({ observedMessages: [post(idAt(1))] });
+
+      expect(t.findMany).toHaveBeenCalledWith({
+        where: {
+          channelId: CHANNEL,
+          role: MessageRole.Assistant,
+          discordMessageId: { hasSome: [idAt(1)] },
+        },
+        select: { discordMessageId: true },
+        take: SYNC_LIMITS.MAX_DISCORD_ID_LOOKUP + 1,
+      });
+    });
+
+    it('keeps judging when exactly the limit of replies hold other ids', async () => {
+      const replies = Array.from({ length: SYNC_LIMITS.MAX_DISCORD_ID_LOOKUP }, (_, i) => ({
+        discordMessageId: [idAt(100 + i)],
+      }));
+      t.findMany.mockResolvedValueOnce(replies);
+
+      expect(await t.judge()).toEqual(GONE);
+      expect(t.lookup.mock.calls).toEqual([[idAt(1)]]);
+    });
+  });
+
+  describe('moveRowsToCopy', () => {
+    it('reads the unmoved rows, locks them in order, and updates only the rows the second read returns', async () => {
+      t.findMany
+        .mockResolvedValueOnce([{ id: 'a' }, { id: 'b' }])
+        .mockResolvedValueOnce([{ id: 'a', discordMessageId: [ORIGINAL] }]);
+      const where = {
+        channelId: CHANNEL,
+        role: MessageRole.User,
+        deletedAt: null,
+        discordMessageId: { has: ORIGINAL },
+        NOT: { discordMessageId: { has: idAt(1) } },
+      };
+
+      const moved = await moveRowsToCopy(t.prisma as unknown as PrismaClient, {
+        channelId: CHANNEL,
+        originalId: ORIGINAL,
+        copyId: idAt(1),
+      });
+
+      expect(moved).toBe(1);
+      expect(t.findMany).toHaveBeenNthCalledWith(1, {
+        where,
+        select: { id: true },
+        orderBy: { id: 'asc' },
+        take: SYNC_LIMITS.MAX_MESSAGE_BATCH,
+      });
+      expect(lockHistoryRows).toHaveBeenCalledWith(t.prisma, ['a', 'b']);
+      expect(t.findMany).toHaveBeenNthCalledWith(2, {
+        where: { ...where, id: { in: ['a', 'b'] } },
+        select: { id: true, discordMessageId: true },
+        take: SYNC_LIMITS.MAX_MESSAGE_BATCH,
+      });
+      expect(t.update).toHaveBeenCalledTimes(1);
+      expect(t.update).toHaveBeenCalledWith({
+        where: { id: 'a' },
+        data: { discordMessageId: { set: [idAt(1), ORIGINAL] } },
+      });
+    });
+  });
+
+  describe('the info log', () => {
+    it('counts the lookups that came back unavailable, and logs no answer', async () => {
+      mockLoggerInfo.mockClear();
+      t.lookup.mockResolvedValue({ kind: 'unavailable', rateLimited: false });
+
+      expect(await t.judge({ observedMessages: [post(idAt(1)), post(idAt(2))] })).toEqual(DEFERRED);
+      expect(mockLoggerInfo).toHaveBeenCalledWith(
+        expect.objectContaining({ lookups: 2, lookupsUnavailable: 2, deferredCount: 1 }),
+        'Kept missing user messages that were or may have been reposted'
+      );
+    });
+
+    it('counts no unavailable lookups for a found answer', async () => {
+      mockLoggerInfo.mockClear();
+      t.lookup.mockResolvedValue(found(idAt(1)));
+
+      expect(await t.judge()).toEqual(KEPT);
+      expect(mockLoggerInfo).toHaveBeenCalledWith(
+        expect.objectContaining({ lookups: 1, lookupsUnavailable: 0, keptCount: 1 }),
+        'Kept missing user messages that were or may have been reposted'
+      );
+    });
   });
 });

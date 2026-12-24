@@ -222,6 +222,41 @@ describe('forgetDeletedMessages', () => {
     expect(lastDelete).toBeLessThan(prisma.memory.updateMany.mock.invocationCallOrder[0]);
   });
 
+  it('deletes a user message’s pending rows only under its own personality, not a persona’s other one', async () => {
+    const { prisma, client } = makePrisma([
+      row('u1', 'user'),
+      row('u4', 'user', { personalityId: 'personality-2', discordMessageId: ['d-u4'] }),
+      row('u5', 'user', { personaId: 'persona-2', discordMessageId: ['d-u5'] }),
+    ]);
+
+    await forgetDeletedMessages(client, ['u1', 'u4', 'u5']);
+
+    const values = prisma.$executeRaw.mock.calls.map(call => call.slice(1));
+    expect(values).toEqual([
+      [['d-u1'], 'personality-1', 'personality-1', 'persona-1', 'persona-1'],
+      [['d-u4'], 'personality-2', 'personality-2', 'persona-1', 'persona-1'],
+      [['d-u5'], 'personality-1', 'personality-1', 'persona-2', 'persona-2'],
+    ]);
+  });
+
+  it('deletes no pending row for a reread that finds none', async () => {
+    mocks.plan.mockResolvedValueOnce(reply({ pendingIds: ['p1'] })).mockResolvedValueOnce(reply());
+    const { prisma, client } = makePrisma([row('a')]);
+
+    await forgetDeletedMessages(client, ['a']);
+
+    expect(prisma.pendingMemory.deleteMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts no sibling forgotten when neither plan names a sibling', async () => {
+    mocks.plan.mockResolvedValueOnce(reply({ pendingIds: ['p1'] })).mockResolvedValueOnce(reply());
+    const { client } = makePrisma([row('a')]);
+
+    await forgetDeletedMessages(client, ['a']);
+
+    expect(mocks.info.mock.calls[0][0]).toMatchObject({ siblingsForgotten: 0 });
+  });
+
   it('plans one reply at a time', async () => {
     let running = 0;
     let peak = 0;
