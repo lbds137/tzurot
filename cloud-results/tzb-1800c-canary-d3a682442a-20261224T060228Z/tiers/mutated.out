@@ -1,0 +1,49 @@
+
+> tzurot@3.1.0 test:integration /home/user/tzurot
+> vitest run --config vitest.integration.config.ts tests/e2e/deletedTurnMemory.integration.test.ts
+
+[33m(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - `__dirname` (vitest.integration.config.ts:9:45). Use `import.meta.dirname` instead
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.[39m
+
+ RUN  v4.1.12 /home/user/tzurot
+
+{"level":30,"time":1798092277468,"pid":2967,"hostname":"vm","name":"PrismaService","max":2,"connectionTimeoutMillis":10000,"msg":"Prisma client initialized with configured pg.Pool"}
+{"level":30,"time":1798092277486,"pid":2967,"hostname":"vm","name":"PgvectorMemoryAdapter","embeddingDimension":384,"msg":"Pgvector Memory Adapter initialized with local embedding service"}
+{"level":30,"time":1798092277586,"pid":2967,"hostname":"vm","name":"PrismaService","total":1,"idle":0,"waiting":0,"msg":"pg.Pool established a new connection"}
+{"level":30,"time":1798092277718,"pid":2967,"hostname":"vm","name":"LongTermMemoryService","canonScope":"personal","personalityName":"Deleted Turn Fixture","personaId":"c58e4236-4530-47f2-aa53-9290f5c050a3","msg":"Stored interaction to LTM"}
+{"level":30,"time":1798092279509,"pid":2967,"hostname":"vm","name":"PgvectorMemoryAdapter","embeddingDimension":384,"msg":"Pgvector Memory Adapter initialized with local embedding service"}
+{"level":30,"time":1798092279521,"pid":2967,"hostname":"vm","name":"LongTermMemoryService","canonScope":"personal","personalityName":"Deleted Turn Fixture","personaId":"c58e4236-4530-47f2-aa53-9290f5c050a3","msg":"Stored interaction to LTM"}
+{"level":30,"time":1798092279568,"pid":2967,"hostname":"vm","name":"forget-deleted-messages","count":1,"repliesForgotten":0,"pinnedKept":0,"ambiguousKept":0,"unmatchedKept":0,"unobservedKept":0,"memoriesForgotten":1,"siblingsForgotten":0,"memoryIds":[],"chunkGroupIds":[],"pendingIds":[],"durationMs":45,"msg":"Soft deleted 1 messages"}
+{"level":30,"time":1798092279572,"pid":2967,"hostname":"vm","name":"PrismaService","msg":"Prisma client disconnected"}
+ ❯ tests/e2e/deletedTurnMemory.integration.test.ts (2 tests | 1 failed) 2166ms
+     × stores nothing when an uncommitted delete commits while the check waits 2024ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/e2e/deletedTurnMemory.integration.test.ts > a memory for a turn whose trigger was deleted (real Postgres) > stores nothing when an uncommitted delete commits while the check waits
+AssertionError: expected 'finished' to be 'waiting' // Object.is equality
+
+Expected: "waiting"
+Received: "finished"
+
+ ❯ tests/e2e/deletedTurnMemory.integration.test.ts:224:10
+    222|           { timeout: 2000, interval: 25 }
+    223|         )
+    224|         .toBe('waiting');
+       |          ^
+    225|       await db().query('UPDATE conversation_history SET deleted_at = N…
+    226|         historyRowId,
+
+Caused by: Error: Matcher did not succeed in time.
+ ❯ tests/e2e/deletedTurnMemory.integration.test.ts:206:7
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 1 passed (2)
+   Start at  06:04:36
+   Duration  3.17s (transform 582ms, setup 0ms, import 870ms, tests 2.17s, environment 0ms)
+
+ ELIFECYCLE  Command failed with exit code 1.

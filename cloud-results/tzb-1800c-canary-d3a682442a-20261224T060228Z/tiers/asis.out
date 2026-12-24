@@ -1,0 +1,24 @@
+
+> tzurot@3.1.0 test:integration /home/user/tzurot
+> vitest run --config vitest.integration.config.ts tests/e2e/deletedTurnMemory.integration.test.ts
+
+[33m(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - `__dirname` (vitest.integration.config.ts:9:45). Use `import.meta.dirname` instead
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.[39m
+
+ RUN  v4.1.12 /home/user/tzurot
+
+{"level":30,"time":1798092273295,"pid":2871,"hostname":"vm","name":"PrismaService","max":2,"connectionTimeoutMillis":10000,"msg":"Prisma client initialized with configured pg.Pool"}
+{"level":30,"time":1798092273318,"pid":2871,"hostname":"vm","name":"PgvectorMemoryAdapter","embeddingDimension":384,"msg":"Pgvector Memory Adapter initialized with local embedding service"}
+{"level":30,"time":1798092273415,"pid":2871,"hostname":"vm","name":"PrismaService","total":1,"idle":0,"waiting":0,"msg":"pg.Pool established a new connection"}
+{"level":30,"time":1798092273445,"pid":2871,"hostname":"vm","name":"LongTermMemoryService","pendingMemoryId":"4b5e761c-d220-5d64-9ff7-de6b165b886d","personaId":"4ae4a679-ecb8-4536-8ccb-11fe34755b9a","personalityId":"e3bfadcb-f170-48c3-8f4e-050d3d69d0a5","msg":"Skipped memory for a deleted turn"}
+{"level":30,"time":1798092273453,"pid":2871,"hostname":"vm","name":"PgvectorMemoryAdapter","embeddingDimension":384,"msg":"Pgvector Memory Adapter initialized with local embedding service"}
+{"level":30,"time":1798092273561,"pid":2871,"hostname":"vm","name":"LongTermMemoryService","canonScope":"personal","personalityName":"Deleted Turn Fixture","personaId":"4ae4a679-ecb8-4536-8ccb-11fe34755b9a","msg":"Stored interaction to LTM"}
+{"level":30,"time":1798092273627,"pid":2871,"hostname":"vm","name":"forget-deleted-messages","count":1,"repliesForgotten":0,"pinnedKept":0,"ambiguousKept":0,"unmatchedKept":0,"unobservedKept":0,"memoriesForgotten":1,"siblingsForgotten":0,"memoryIds":[],"chunkGroupIds":[],"pendingIds":[],"durationMs":65,"msg":"Soft deleted 1 messages"}
+{"level":30,"time":1798092273632,"pid":2871,"hostname":"vm","name":"PrismaService","msg":"Prisma client disconnected"}
+
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+   Start at  06:04:32
+   Duration  1.36s (transform 567ms, setup 0ms, import 832ms, tests 401ms, environment 0ms)
+

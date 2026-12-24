@@ -1,0 +1,12 @@
+diff --git a/packages/conversation-history/src/deletedTurnGuard.ts b/packages/conversation-history/src/deletedTurnGuard.ts
+index 305fc8e66..5ad80f4d6 100644
+--- a/packages/conversation-history/src/deletedTurnGuard.ts
++++ b/packages/conversation-history/src/deletedTurnGuard.ts
+@@ -46,7 +46,6 @@ export async function isTurnDeleted(
+       AND personality_id = ${personalityId}::uuid
+       AND discord_message_id && ${ids}::text[]
+     ORDER BY id
+-    FOR SHARE
+   `;
+   return rows.length > 0 && rows.every(row => row.deleted_at !== null);
+ }

@@ -1,0 +1,4 @@
+
+> @tzurot/conversation-history@3.1.0 build /home/user/tzurot/packages/conversation-history
+> rm -rf dist tsconfig.tsbuildinfo && tsc
+
