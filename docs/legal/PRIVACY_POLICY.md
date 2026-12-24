@@ -2,7 +2,7 @@
 
 **Status: In effect.**
 
-_Last updated: 2026-12-23_
+_Last updated: 2026-12-24_
 
 Tzurot is a Discord bot that lets you talk with AI characters. It is operated by an individual developer ("the operator", "we"). This policy explains what data the bot stores, why, where it goes, and what control you have over it. It is written to describe what the software actually does — nothing more.
 
