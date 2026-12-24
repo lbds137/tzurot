@@ -3,11 +3,10 @@ id: TASK-1793
 title: >-
   Reconcile and redeliver PENDING_DELIVERY job_results rows after measuring
   stuck-row volume
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-20T16:27:26Z'
-updated_date: '2026-12-24T04:26:54Z'
+updated_date: '2026-12-24T05:24:20Z'
 labels:
   - area:bot-client
   - size:M
