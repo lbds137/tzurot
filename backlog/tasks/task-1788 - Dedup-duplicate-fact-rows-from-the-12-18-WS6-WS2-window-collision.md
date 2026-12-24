@@ -4,7 +4,7 @@ title: Dedup duplicate fact rows from the 12-18 WS6/WS2 window collision
 status: To Do
 assignee: []
 created_date: '2026-12-19T05:27:58Z'
-updated_date: '2026-12-23T17:03:47Z'
+updated_date: '2026-12-24T18:18:26Z'
 labels:
   - area:db
   - size:S
@@ -34,4 +34,6 @@ PR #2964 review note (2026-12-19): when preparing TASK-1788's read-only dry-run 
 Sequencing (Deck 2026-12-19): TASK-1787 (PR #2964) is only on develop — prod can still create new duplicates until the release carrying 1787 is live in prod, so the 33-episode / 77-row count can move. Keep TASK-1788 untouched until that release is live in prod; then re-run the read-only count (including any superseded_by_id = id self-superseded rows) and ask Lila directly via ask_question with: exact row count, what happens to each row, how it is backed up or undone, and recommendation.
 
 Count 2026-12-23, read-only: 90 facts in prod point at themselves as their replacement, so they are retired with nothing in their place. Include them in the ask.
+
+Recount 2026-12-24, read-only, four days after the fix (PR 2964) went live: still 33 episodes cited by more than one extraction job, newest 2026-12-19 05:28 UTC, 0 since the deploy; still 90 self-superseded facts, 0 new. The count is stable, so the ask to Lila can go out once the dry-run list and the undo plan are written.
 <!-- SECTION:NOTES:END -->
