@@ -79,11 +79,17 @@ function groupObservedByDbRecord(
 }
 
 /**
- * A user row holds one Discord id when it is stored; `moveRowsToCopy` adds the
- * id of the copy that a message proxy posted.
+ * A user row moved to a message proxy's copy holds the copy's id first, then its
+ * original's: the copy is newer, so the first id is newer than the last. A stored
+ * user row is never that shape: it holds one id, or ids in ascending order.
  */
 function isMovedUserRow(row: { role: string; discordMessageId: string[] }): boolean {
-  return row.role === (MessageRole.User as string) && row.discordMessageId.length > 1;
+  if (row.role !== (MessageRole.User as string) || row.discordMessageId.length < 2) {
+    return false;
+  }
+  const first = row.discordMessageId[0];
+  const last = row.discordMessageId[row.discordMessageId.length - 1];
+  return isValidDiscordId(first) && isValidDiscordId(last) && BigInt(first) > BigInt(last);
 }
 
 export class ConversationSyncService {

@@ -76,6 +76,8 @@ interface CopyAnswer extends SettledCopy {
  */
 class PassLookups {
   calls = 0;
+  /** Lookups that came back `unavailable`: the copy stays unknown this pass. */
+  unavailable = 0;
   private rateLimited = false;
   private readonly answers = new Map<string, CopyAnswer | null>();
 
@@ -111,6 +113,7 @@ class PassLookups {
       return { originalId: result.originalId, exact: result.copyId === copyId };
     }
     if (result.kind === 'unavailable') {
+      this.unavailable++;
       this.rateLimited ||= result.rateLimited;
       return null;
     }
@@ -281,6 +284,7 @@ export async function judgeMissingUserRows(input: JudgeInput): Promise<RepostVer
         deferredCount: deferred.length,
         goneCount: gone.length,
         lookups: lookups.calls,
+        lookupsUnavailable: lookups.unavailable,
       },
       'Kept missing user messages that were or may have been reposted'
     );
