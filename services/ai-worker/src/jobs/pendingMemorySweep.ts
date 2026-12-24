@@ -59,7 +59,7 @@ export async function runPendingMemorySweep(deps: PendingMemorySweepDeps): Promi
   // Backlog snapshot rides every run's completed log: stuck rows (the 999
   // invalid-metadata sentinel, or past the retry window) are otherwise
   // invisible until their text is deleted.
-  const backlog = await pendingMemoryProcessor.getStats();
+  const backlog = await runStep(failures, 'backlog-stats', () => pendingMemoryProcessor.getStats());
   const stuck = await runStep(failures, 'stuck-stats', () =>
     pendingMemoryProcessor.getStuckStats()
   );

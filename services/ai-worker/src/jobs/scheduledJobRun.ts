@@ -61,6 +61,22 @@ async function noteSuccess(deps: ScheduledJobRunDeps, jobName: string): Promise<
   }
 }
 
+/**
+ * The class name the failing alert shows. A generic `Error` that wraps a
+ * specific cause (the sweep's aggregate error) reports the cause's class, one
+ * level deep. Only a class name is returned, never a message, since messages
+ * can carry row text.
+ */
+function failureClassName(failure: unknown): string {
+  if (!(failure instanceof Error)) {
+    return typeof failure;
+  }
+  if (failure.name === 'Error' && failure.cause instanceof Error) {
+    return failure.cause.name;
+  }
+  return failure.name;
+}
+
 async function noteFailure(
   deps: ScheduledJobRunDeps,
   jobName: string,
@@ -69,7 +85,7 @@ async function noteFailure(
   try {
     const streak = await recordJobFailure(deps.redis, jobName);
     if (streak >= FAILURE_STREAK_ALERT_THRESHOLD) {
-      const errorName = failure instanceof Error ? failure.name : typeof failure;
+      const errorName = failureClassName(failure);
       await deps.ownerAlerts.publish(buildJobFailingAlert(jobName, streak, errorName));
     }
   } catch (error) {

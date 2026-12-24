@@ -124,6 +124,43 @@ describe('runScheduledJob', () => {
     await expect(runScheduledJob(deps, JOB)).rejects.toBe(original);
     expect(added).toHaveLength(0);
   });
+
+  it('names the cause class for a generic Error wrapping a TypeError, never a message', async () => {
+    const wrapped = () =>
+      Promise.reject(new Error('outer row text', { cause: new TypeError('inner row text') }));
+    const { deps, added } = setup(wrapped);
+
+    await expect(runScheduledJob(deps, JOB)).rejects.toThrow('outer row text');
+    await expect(runScheduledJob(deps, JOB)).rejects.toThrow('outer row text');
+
+    expect(added).toHaveLength(1);
+    expect(added[0].data).toMatchObject({
+      fields: [
+        { name: 'Failures in a row', value: '2' },
+        { name: 'Error', value: 'TypeError' },
+      ],
+    });
+    const serialized = JSON.stringify(added[0].data);
+    expect(serialized).not.toContain('outer row text');
+    expect(serialized).not.toContain('inner row text');
+  });
+
+  it('keeps a specific error class as the alert name even when it has a cause', async () => {
+    const specific = () =>
+      Promise.reject(new RangeError('range row text', { cause: new TypeError('inner row text') }));
+    const { deps, added } = setup(specific);
+
+    await expect(runScheduledJob(deps, JOB)).rejects.toThrow('range row text');
+    await expect(runScheduledJob(deps, JOB)).rejects.toThrow('range row text');
+
+    expect(added).toHaveLength(1);
+    expect(added[0].data).toMatchObject({
+      fields: [
+        { name: 'Failures in a row', value: '2' },
+        { name: 'Error', value: 'RangeError' },
+      ],
+    });
+  });
 });
 
 describe('runScheduledJob over the pending-memories sweep', () => {
@@ -155,5 +192,40 @@ describe('runScheduledJob over the pending-memories sweep', () => {
     expect(added.map(a => (a.data as { alertKey: string }).alertKey)).toEqual([
       `scheduled-job:${job}`,
     ]);
+  });
+
+  it('names the TypeError class in the alert when the sweep main query throws a TypeError', async () => {
+    const fakePrisma = createFakePendingMemoryPrisma([]);
+    fakePrisma.delegate.findMany.mockImplementation((args: { select?: unknown }) =>
+      args.select === undefined
+        ? Promise.reject(new TypeError('boom row text'))
+        : Promise.resolve([])
+    );
+    const processor = new PendingMemoryProcessor(fakePrisma.prisma, {
+      addMemory: vi.fn(),
+    } as unknown as PgvectorMemoryAdapter);
+    const { deps, added } = setup(failing);
+    const job = SCHEDULED_JOBS.PROCESS_PENDING_MEMORIES;
+    deps.handlers = {
+      [job]: () =>
+        runPendingMemorySweep({
+          pendingMemoryProcessor: processor,
+          ownerAlerts: deps.ownerAlerts,
+        }),
+    } as unknown as ScheduledJobRunDeps['handlers'];
+
+    for (let i = 0; i < 2; i++) {
+      await expect(runScheduledJob(deps, job)).rejects.toThrow(
+        'Pending memory sweep steps failed: process-pending'
+      );
+    }
+
+    expect(added).toHaveLength(1);
+    expect(added[0].data).toMatchObject({
+      fields: [
+        { name: 'Failures in a row', value: '2' },
+        { name: 'Error', value: 'TypeError' },
+      ],
+    });
   });
 });

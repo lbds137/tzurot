@@ -177,6 +177,22 @@ describe('pending-memories sweep', () => {
     });
     expect(publish).toHaveBeenCalledTimes(1);
   });
+
+  it('a throwing backlog snapshot is a named step failure and still publishes the stuck alert', async () => {
+    const fakePrisma = createFakePendingMemoryPrisma([row('stuck-10d', 10, 4, 8 * HOUR)]);
+    const processor = new PendingMemoryProcessor(fakePrisma.prisma, idleAdapter);
+    const cause = new Error('backlog query down');
+    vi.spyOn(processor, 'getStats').mockRejectedValue(cause);
+    const publish = vi.fn().mockResolvedValue(true);
+
+    await expect(
+      runPendingMemorySweep({ pendingMemoryProcessor: processor, ownerAlerts: { publish } })
+    ).rejects.toMatchObject({
+      message: 'Pending memory sweep steps failed: backlog-stats',
+      cause,
+    });
+    expect(publish).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('buildStuckAlert', () => {

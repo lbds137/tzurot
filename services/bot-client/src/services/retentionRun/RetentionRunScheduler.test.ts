@@ -722,6 +722,25 @@ describe('runRetentionTick — job health', () => {
     expect(hashes.get(HEALTH_KEY)?.failStreak).toBe('1');
   });
 
+  it('a tick skipped for a busy lease neither counts as a failure nor resets the streak', async () => {
+    mockServiceClient.retentionPreview.mockResolvedValue({ ok: true, data: makePreview([]) });
+    mockServiceClient.retentionRunBegin.mockResolvedValue({
+      ok: false,
+      kind: 'http',
+      error: 'Another retention run is in progress',
+      status: 409,
+      code: 'RUN_IN_PROGRESS',
+    });
+    const { client: redis, hashes } = statefulRedis();
+    hashes.set(HEALTH_KEY, { failStreak: '1' });
+
+    await runRetentionTick(client, redis);
+
+    expect(mockServiceClient.retentionRunBegin).toHaveBeenCalledTimes(1);
+    expect(hashes.get(HEALTH_KEY)).toEqual({ failStreak: '1' });
+    expect(mockPostOwnerChannelEmbed).not.toHaveBeenCalled();
+  });
+
   it('a completed live run records a success and resets the streak', async () => {
     mockServiceClient.retentionPreview.mockResolvedValue({ ok: true, data: makePreview([]) });
     mockServiceClient.retentionRunBegin.mockResolvedValue({

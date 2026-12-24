@@ -39,7 +39,9 @@ export class NullVectorReembedder {
   /**
    * One sweep pass. A failed row logs and counts; the pass throws when there is
    * no memory adapter or when every scanned row failed (pinned by
-   * `NullVectorReembedder.test.ts`).
+   * `NullVectorReembedder.test.ts`). A batch made only of rows that can never
+   * embed therefore fails every run, and the owner is alerted until those rows
+   * are fixed. That is intended: those memories are invisible.
    */
   async sweep(): Promise<SweepStats> {
     if (this.memoryManager === undefined) {
