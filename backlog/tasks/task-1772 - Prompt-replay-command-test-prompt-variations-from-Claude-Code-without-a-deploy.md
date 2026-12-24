@@ -7,10 +7,11 @@ status: In Progress
 assignee:
   - tzurot
 created_date: '2026-12-17T12:31:20Z'
-updated_date: '2026-12-24T18:15:10Z'
+updated_date: '2026-12-24T18:15:52Z'
 labels:
   - area:prompting
   - size:L
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 1736000
