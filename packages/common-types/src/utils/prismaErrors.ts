@@ -57,3 +57,28 @@ export function isPrismaUniqueConstraintErrorOn(
 export function isPrismaForeignKeyError(error: unknown): error is { code: 'P2003' } {
   return error !== null && typeof error === 'object' && 'code' in error && error.code === 'P2003';
 }
+
+/**
+ * Check if an error is a Prisma P2028 interactive/batch transaction that
+ * expired **after it started** (its `meta.timeTaken` is set). The commit was
+ * refused, so the work inside it is discarded and a retry re-runs it.
+ *
+ * P2028 also covers a transaction that never started (no connection free
+ * within `maxWait`). That shape has no numeric `timeTaken`, so this returns
+ * false for it: retrying a pool wait adds load to a starved pool.
+ */
+export function isPrismaTransactionExpiredError(error: unknown): boolean {
+  if (error === null || typeof error !== 'object' || !('code' in error)) {
+    return false;
+  }
+  if (error.code !== 'P2028') {
+    return false;
+  }
+  const meta = (error as { meta?: unknown }).meta;
+  return (
+    meta !== null &&
+    typeof meta === 'object' &&
+    'timeTaken' in meta &&
+    typeof meta.timeTaken === 'number'
+  );
+}

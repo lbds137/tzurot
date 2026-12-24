@@ -6,9 +6,49 @@ import { describe, it, expect } from 'vitest';
 import {
   isPrismaForeignKeyError,
   isPrismaRecordNotFound,
+  isPrismaTransactionExpiredError,
   isPrismaUniqueConstraintError,
   isPrismaUniqueConstraintErrorOn,
 } from './prismaErrors.js';
+
+describe('isPrismaTransactionExpiredError', () => {
+  it('returns true for a P2028 carrying a numeric meta.timeTaken (expired after start)', () => {
+    const error = Object.assign(new Error('Transaction expired'), {
+      code: 'P2028',
+      meta: { operation: 'commit', timeout: 5000, timeTaken: 6023 },
+    });
+    expect(isPrismaTransactionExpiredError(error)).toBe(true);
+  });
+
+  it('returns false for a P2028 without meta (no timing evidence)', () => {
+    expect(isPrismaTransactionExpiredError(Object.assign(new Error('x'), { code: 'P2028' }))).toBe(
+      false
+    );
+  });
+
+  it('returns false for a P2028 whose meta has no timeTaken (transaction never started)', () => {
+    // A pool wait gives P2028 with empty meta. Retrying it adds load to a starved pool.
+    const error = Object.assign(new Error('Unable to start a transaction'), {
+      code: 'P2028',
+      meta: {},
+    });
+    expect(isPrismaTransactionExpiredError(error)).toBe(false);
+  });
+
+  it('returns false when timeTaken is present but not a number', () => {
+    const error = Object.assign(new Error('x'), { code: 'P2028', meta: { timeTaken: '6023' } });
+    expect(isPrismaTransactionExpiredError(error)).toBe(false);
+  });
+
+  it('returns false for another code that carries timeTaken', () => {
+    const error = Object.assign(new Error('x'), { code: 'P2034', meta: { timeTaken: 6023 } });
+    expect(isPrismaTransactionExpiredError(error)).toBe(false);
+  });
+
+  it.each([null, undefined, 'P2028', 2028, true])('returns false for non-object %p', value => {
+    expect(isPrismaTransactionExpiredError(value)).toBe(false);
+  });
+});
 
 describe('isPrismaRecordNotFound', () => {
   it('returns true for an error carrying code P2025', () => {
