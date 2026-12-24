@@ -24,6 +24,7 @@ import {
   type ChannelHistoryWindowResult,
 } from '@tzurot/conversation-history';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { resolveStoredTurnMode } from '@tzurot/common-types/utils/storedTurnMode';
 import { getOrCreateUserService, type UserService } from '@tzurot/identity';
 import {
   readRenderableDigest,
@@ -239,6 +240,7 @@ export class PrismaContextDataSource implements ContextDataSource {
       select: {
         discordMessageId: true,
         personaId: true,
+        messageMetadata: true,
         persona: {
           select: {
             name: true,
@@ -257,6 +259,7 @@ export class PrismaContextDataSource implements ContextDataSource {
         personaId: row.personaId,
         personaName: row.persona.preferredName ?? row.persona.name,
         discordUsername: row.persona.owner.username,
+        turnMode: resolveStoredTurnMode(row.messageMetadata),
       };
       for (const id of row.discordMessageId) {
         // first row wins for a given id (findMany has no inherent ordering, but a

@@ -1436,6 +1436,53 @@ describe('MessageContextBuilder', () => {
       expect(rawContents).toEqual(['newer', 'older']);
     });
 
+    describe('anonymous summon ships no server details or zone', () => {
+      beforeEach(() => {
+        mockResolveUserContext.mockResolvedValue({
+          internalUserId: 'user-uuid-123',
+          discordUserId: 'user-123',
+          personaId: 'persona-123',
+          personaName: 'Test Persona',
+          userTimezone: 'America/New_York',
+          contextEpoch: undefined,
+          history: [],
+        });
+      });
+
+      it.each([
+        ['ordinary turn', {}],
+        ['personal weigh-in', { isWeighInMode: true, incognito: false }],
+      ])('%s keeps the member info and the zone (control)', async (_label, options) => {
+        const result = await builder.buildContext(mockMessage, mockPersonality, 'Hello', {
+          ...options,
+          botUserId: 'bot-123',
+        });
+
+        expect(result.context.userTimezone).toBe('America/New_York');
+        expect(result.context.rawAssemblyInputs?.rawActiveGuildMemberInfo).toBeDefined();
+      });
+
+      it('incognito summon ships neither the member info nor the zone', async () => {
+        const result = await builder.buildContext(mockMessage, mockPersonality, 'Hello', {
+          incognito: true,
+          botUserId: 'bot-123',
+        });
+
+        expect(result.context.userTimezone).toBeUndefined();
+        expect(result.context.rawAssemblyInputs?.rawActiveGuildMemberInfo).toBeUndefined();
+      });
+
+      it('weigh-in summon (anonymous by default) ships neither the member info nor the zone', async () => {
+        const result = await builder.buildContext(mockMessage, mockPersonality, 'Weigh in', {
+          isWeighInMode: true,
+          botUserId: 'bot-123',
+        });
+
+        expect(result.context.userTimezone).toBeUndefined();
+        expect(result.context.rawAssemblyInputs?.rawActiveGuildMemberInfo).toBeUndefined();
+      });
+    });
+
     describe('opportunistic sync anchor (observedBefore)', () => {
       const runWithRawMessages = async (
         isWeighInMode: boolean,

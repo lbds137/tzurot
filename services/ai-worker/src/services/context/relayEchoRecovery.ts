@@ -40,7 +40,8 @@ function hasResolvedPersonaId(personaId: string | undefined): boolean {
  * are left untouched (graceful fallback to the bot-name attribution).
  *
  * MUTATES the `messages` elements in place (personaId / personaName /
- * discordUsername); callers must not alias elements they need to keep pristine.
+ * discordUsername, and messageMetadata.turnMode when the matched row carries a
+ * turn mode); callers must not alias elements they need to keep pristine.
  * Safe as long as callers always fetch fresh per-request rows; a caller passing
  * objects from a shared cache (e.g. an L2 in-memory history layer) must clone them
  * first.
@@ -67,6 +68,12 @@ export async function recoverRelayEchoIdentities(
         message.personaId = identity.personaId;
         message.personaName = identity.personaName;
         message.discordUsername = identity.discordUsername;
+        // The stored turn mode travels with the identity so an anonymous summon's
+        // live copy keeps its mark for the roster gate, and a row without one keeps
+        // its metadata as it was.
+        if (identity.turnMode !== null) {
+          message.messageMetadata = { ...message.messageMetadata, turnMode: identity.turnMode };
+        }
         break;
       }
     }

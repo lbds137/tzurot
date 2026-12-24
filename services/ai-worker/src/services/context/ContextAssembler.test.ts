@@ -631,6 +631,32 @@ describe('ContextAssembler.assembleCore', () => {
     expect(deps.dataSource.getCrossChannelHistory).not.toHaveBeenCalled();
   });
 
+  it('gives an anonymous summon the default clock and reads no zone', async () => {
+    const deps = makeDeps({
+      dataSource: { getUserTimezone: vi.fn().mockResolvedValue('America/New_York') },
+    });
+    const core = await new ContextAssembler(deps).assembleCore(
+      makeJobContext({ incognito: true }),
+      PERSONALITY,
+      undefined
+    );
+    expect(core.userTimezone).toBe('UTC');
+    expect(deps.dataSource.getUserTimezone).not.toHaveBeenCalled();
+  });
+
+  it('reads the personal summoner zone for a non-anonymous turn (control)', async () => {
+    const deps = makeDeps({
+      dataSource: { getUserTimezone: vi.fn().mockResolvedValue('America/New_York') },
+    });
+    const core = await new ContextAssembler(deps).assembleCore(
+      makeJobContext({ incognito: false }),
+      PERSONALITY,
+      undefined
+    );
+    expect(core.userTimezone).toBe('America/New_York');
+    expect(deps.dataSource.getUserTimezone).toHaveBeenCalled();
+  });
+
   it('enables cross-channel for a PERSONAL weigh-in (incognito=false keeps the persona)', async () => {
     // Cross-channel and the persona are a unit: a personal weigh-in
     // (isWeighIn=true, incognito=false) keeps its persona, so cross-channel runs.
@@ -1224,16 +1250,19 @@ describe('ContextAssembler — relay-echo identity recovery', () => {
   it('recovers the human behind a relay-echo (empty personaId) from the persisted row', async () => {
     const deps = makeDeps({
       dataSource: {
-        getUserIdentitiesByDiscordIds: vi
-          .fn()
-          .mockResolvedValue(
-            new Map([
-              [
-                'd-relay',
-                { personaId: 'persona-uuid', personaName: 'Lila', discordUsername: 'lbds137' },
-              ],
-            ])
-          ),
+        getUserIdentitiesByDiscordIds: vi.fn().mockResolvedValue(
+          new Map([
+            [
+              'd-relay',
+              {
+                personaId: 'persona-uuid',
+                personaName: 'Lila',
+                discordUsername: 'lbds137',
+                turnMode: null,
+              },
+            ],
+          ])
+        ),
       },
     });
     const ctx = extCtx([

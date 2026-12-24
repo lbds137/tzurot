@@ -19,16 +19,19 @@ describe('recoverRelayEchoIdentities', () => {
   it('recovers the human identity for an unresolved relay-echo', async () => {
     const messages = [relayEcho()];
     const dataSource = {
-      getUserIdentitiesByDiscordIds: vi
-        .fn()
-        .mockResolvedValue(
-          new Map([
-            [
-              'd-relay',
-              { personaId: 'persona-uuid', personaName: 'Lila', discordUsername: 'lbds137' },
-            ],
-          ])
-        ),
+      getUserIdentitiesByDiscordIds: vi.fn().mockResolvedValue(
+        new Map([
+          [
+            'd-relay',
+            {
+              personaId: 'persona-uuid',
+              personaName: 'Lila',
+              discordUsername: 'lbds137',
+              turnMode: null,
+            },
+          ],
+        ])
+      ),
     };
 
     await recoverRelayEchoIdentities(messages, dataSource);
@@ -45,7 +48,12 @@ describe('recoverRelayEchoIdentities', () => {
       getUserIdentitiesByDiscordIds: vi
         .fn()
         .mockResolvedValue(
-          new Map([['d-raw', { personaId: 'p', personaName: 'Lila', discordUsername: 'lbds137' }]])
+          new Map([
+            [
+              'd-raw',
+              { personaId: 'p', personaName: 'Lila', discordUsername: 'lbds137', turnMode: null },
+            ],
+          ])
         ),
     };
 
@@ -88,16 +96,19 @@ describe('recoverRelayEchoIdentities', () => {
     // multiple ids; the loop must skip a non-matching one and recover from a later one.
     const messages = [relayEcho({ discordMessageId: ['d-miss', 'd-hit'] })];
     const dataSource = {
-      getUserIdentitiesByDiscordIds: vi
-        .fn()
-        .mockResolvedValue(
-          new Map([
-            [
-              'd-hit',
-              { personaId: 'persona-uuid', personaName: 'Lila', discordUsername: 'lbds137' },
-            ],
-          ])
-        ),
+      getUserIdentitiesByDiscordIds: vi.fn().mockResolvedValue(
+        new Map([
+          [
+            'd-hit',
+            {
+              personaId: 'persona-uuid',
+              personaName: 'Lila',
+              discordUsername: 'lbds137',
+              turnMode: null,
+            },
+          ],
+        ])
+      ),
     };
 
     await recoverRelayEchoIdentities(messages, dataSource);
@@ -114,11 +125,21 @@ describe('recoverRelayEchoIdentities', () => {
         new Map([
           [
             'd-first',
-            { personaId: 'first-uuid', personaName: 'Lila', discordUsername: 'first-user' },
+            {
+              personaId: 'first-uuid',
+              personaName: 'Lila',
+              discordUsername: 'first-user',
+              turnMode: null,
+            },
           ],
           [
             'd-second',
-            { personaId: 'second-uuid', personaName: 'Lila', discordUsername: 'second-user' },
+            {
+              personaId: 'second-uuid',
+              personaName: 'Lila',
+              discordUsername: 'second-user',
+              turnMode: null,
+            },
           ],
         ])
       ),
@@ -128,5 +149,57 @@ describe('recoverRelayEchoIdentities', () => {
 
     expect(messages[0].personaId).toBe('first-uuid');
     expect(messages[0].discordUsername).toBe('first-user');
+  });
+
+  it('copies the stored turn mode onto the recovered message, keeping its other metadata', async () => {
+    const turnMode = { usesPast: false, leavesTrace: false, knowsYou: false };
+    const messages = [
+      relayEcho({
+        messageMetadata: { referencedMessages: [] } as ConversationMessage['messageMetadata'],
+      }),
+    ];
+    const dataSource = {
+      getUserIdentitiesByDiscordIds: vi.fn().mockResolvedValue(
+        new Map([
+          [
+            'd-relay',
+            {
+              personaId: 'persona-uuid',
+              personaName: 'Lila',
+              discordUsername: 'lbds137',
+              turnMode,
+            },
+          ],
+        ])
+      ),
+    };
+
+    await recoverRelayEchoIdentities(messages, dataSource);
+
+    expect(messages[0].messageMetadata?.turnMode).toEqual(turnMode);
+    expect(messages[0].messageMetadata?.referencedMessages).toEqual([]);
+  });
+
+  it('leaves messageMetadata unset when the matched row carries no turn mode', async () => {
+    const messages = [relayEcho()];
+    const dataSource = {
+      getUserIdentitiesByDiscordIds: vi.fn().mockResolvedValue(
+        new Map([
+          [
+            'd-relay',
+            {
+              personaId: 'persona-uuid',
+              personaName: 'Lila',
+              discordUsername: 'lbds137',
+              turnMode: null,
+            },
+          ],
+        ])
+      ),
+    };
+
+    await recoverRelayEchoIdentities(messages, dataSource);
+
+    expect(messages[0].messageMetadata).toBeUndefined();
   });
 });

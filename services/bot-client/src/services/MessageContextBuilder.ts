@@ -49,6 +49,34 @@ import {
 const logger = createLogger('MessageContextBuilder');
 
 /**
+ * The invoker's history reset point, server details and timezone, as this turn
+ * uses and ships them. An anonymous summon withholds all three. The server
+ * details are also what the worker stores as the invoker's guild info.
+ */
+function shippedSummonSurfaces(
+  isAnonymousSummon: boolean,
+  guildMemberInfo: ReturnType<typeof extractGuildMemberInfo>,
+  userContext: { contextEpoch: Date | undefined; userTimezone: string | undefined }
+): {
+  contextEpoch: Date | undefined;
+  rawActiveGuildMemberInfo: ReturnType<typeof extractGuildMemberInfo>;
+  userTimezone: string | undefined;
+} {
+  if (isAnonymousSummon) {
+    return {
+      contextEpoch: undefined,
+      rawActiveGuildMemberInfo: undefined,
+      userTimezone: undefined,
+    };
+  }
+  return {
+    contextEpoch: userContext.contextEpoch,
+    rawActiveGuildMemberInfo: guildMemberInfo,
+    userTimezone: userContext.userTimezone,
+  };
+}
+
+/**
  * The `turnMode` slice of a built context. The mode read at message arrival
  * (when the caller holds one) wins over the freshly resolved one; with neither,
  * the key is omitted.
@@ -382,14 +410,14 @@ export class MessageContextBuilder {
       displayName,
       { serviceClient: this.serviceClient }
     );
-    const { internalUserId, discordUserId, personaId, personaName, userTimezone } = userContext;
+    const { internalUserId, discordUserId, personaId, personaName } = userContext;
     // An incognito (anonymous) summon must NOT bound the shared channel history
     // by the invoking user's persona-scoped STM-reset epoch (a recent
     // /conversation reset would otherwise silently truncate it). A personal
     // summon keeps the epoch. Mirror of the worker-side
     // ContextAssembler.resolvePersonaContext incognito handling.
-    const contextEpoch =
-      (options.incognito ?? options.isWeighInMode) === true ? undefined : userContext.contextEpoch;
+    const isAnonymousSummon = (options.incognito ?? options.isWeighInMode) === true;
+    const shipped = shippedSummonSurfaces(isAnonymousSummon, guildMemberInfo, userContext);
 
     // Step 3: Fetch extended context from Discord (if enabled).
     // bot-client no longer reads channel history from Postgres — the worker's
@@ -407,7 +435,7 @@ export class MessageContextBuilder {
       message,
       personality,
       history: [],
-      contextEpoch,
+      contextEpoch: shipped.contextEpoch,
       options,
       invokerDiscordId: this.resolveInvokerDiscordId(effectiveUser, options.botUserId),
     });
@@ -454,7 +482,7 @@ export class MessageContextBuilder {
       rawMentionedChannels: refsAndMentions.rawMentionedChannels,
       rawMentionedRoles: refsAndMentions.rawMentionedRoles,
       rawAuthorDisplayName: displayName,
-      rawActiveGuildMemberInfo: guildMemberInfo,
+      rawActiveGuildMemberInfo: shipped.rawActiveGuildMemberInfo,
       rawBlockDeniedDiscordIds: buildBlockDeniedIds(this.denylistCache, message, personality.id),
       rawMessageEmbedsXml:
         refsAndMentions.refreshedMessage !== undefined &&
@@ -483,7 +511,6 @@ export class MessageContextBuilder {
       userInternalId: internalUserId,
       userName: effectiveUser.username,
       discordUsername: effectiveUser.username, // For collision detection in prompt building
-      userTimezone: userTimezone, // User's timezone preference for date/time formatting
       channelId: message.channel.id,
       serverId: message.guild?.id,
       messageContent,
@@ -496,6 +523,7 @@ export class MessageContextBuilder {
       // Detect voice messages for TTS voice-only mode
       isVoiceMessage: hasVoiceAttachments(message),
       rawAssemblyInputs,
+      userTimezone: shipped.userTimezone, // User's timezone preference for date/time formatting
       ...turnModeSlice(options.turnMode, userContext.turnMode),
     };
 
