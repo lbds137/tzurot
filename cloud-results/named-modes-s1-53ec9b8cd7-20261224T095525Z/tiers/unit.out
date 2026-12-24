@@ -1,0 +1,1105 @@
+
+> tzurot@3.1.0 test /home/user/tzurot
+> tsx packages/tooling/src/resource/exec.ts turbo run test
+
+resource profile: full (CI) - turbo default, vitest 3, stryker 4
+
+   • Packages in scope: @tzurot/ai-worker, @tzurot/api-gateway, @tzurot/bot-client, @tzurot/cache-invalidation, @tzurot/clients, @tzurot/common-types, @tzurot/config-resolver, @tzurot/conversation-history, @tzurot/e2e, @tzurot/embeddings, @tzurot/identity, @tzurot/scripts, @tzurot/test-factories, @tzurot/test-utils, @tzurot/tooling, @tzurot/website
+   • Running test in 16 packages
+   • Remote caching disabled
+
+@tzurot/test-utils:test: cache miss, executing c9346c38c6d3c782
+@tzurot/website:test: cache miss, executing 0f475839ff564d80
+@tzurot/test-utils:build: cache hit, replaying logs c7919c6808b94e26
+@tzurot/test-utils:build: 
+@tzurot/test-utils:build: > @tzurot/test-utils@3.1.0 build /home/user/tzurot/packages/test-utils
+@tzurot/test-utils:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/test-utils:build: 
+@tzurot/common-types:build: cache hit, replaying logs bd92a0ea0a686fa9
+@tzurot/common-types:build: 
+@tzurot/common-types:build: > @tzurot/common-types@3.1.0 build /home/user/tzurot/packages/common-types
+@tzurot/common-types:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/common-types:build: 
+@tzurot/common-types:test: cache miss, executing 6030f1715a73e18b
+@tzurot/conversation-history:test: cache miss, executing f5cc3b15b48b93a8
+@tzurot/identity:build: cache hit, replaying logs 0bde641794639d15
+@tzurot/identity:build: 
+@tzurot/identity:build: > @tzurot/identity@3.1.0 build /home/user/tzurot/packages/identity
+@tzurot/identity:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/identity:build: 
+@tzurot/config-resolver:build: cache hit, replaying logs 0a9b8a4f422f7541
+@tzurot/config-resolver:build: 
+@tzurot/config-resolver:build: > @tzurot/config-resolver@3.1.0 build /home/user/tzurot/packages/config-resolver
+@tzurot/config-resolver:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/config-resolver:build: 
+@tzurot/conversation-history:build: cache hit, replaying logs 7bc0bbe771f5f036
+@tzurot/conversation-history:build: 
+@tzurot/conversation-history:build: > @tzurot/conversation-history@3.1.0 build /home/user/tzurot/packages/conversation-history
+@tzurot/conversation-history:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/conversation-history:build: 
+@tzurot/identity:test: cache miss, executing c1b8a7c78115591a
+@tzurot/config-resolver:test: cache miss, executing 76c58a065da96415
+@tzurot/clients:test: cache miss, executing 149874f66d9790e6
+@tzurot/embeddings:test: cache miss, executing 2e3738262682e3ac
+@tzurot/cache-invalidation:test: cache miss, executing ed80ed71ad25d685
+@tzurot/cache-invalidation:build: cache hit, replaying logs 075c32377cd3afa3
+@tzurot/cache-invalidation:build: 
+@tzurot/cache-invalidation:build: > @tzurot/cache-invalidation@3.1.0 build /home/user/tzurot/packages/cache-invalidation
+@tzurot/cache-invalidation:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/cache-invalidation:build: 
+@tzurot/embeddings:build: cache hit, replaying logs f814a617733a81a6
+@tzurot/embeddings:build: 
+@tzurot/embeddings:build: > @tzurot/embeddings@3.1.0 build /home/user/tzurot/packages/embeddings
+@tzurot/embeddings:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/embeddings:build: 
+@tzurot/test-factories:test: cache miss, executing 7edfddd90358e8d7
+@tzurot/test-factories:test: 
+@tzurot/test-factories:test: > @tzurot/test-factories@3.1.0 test /home/user/tzurot/packages/test-factories
+@tzurot/test-factories:test: > vitest
+@tzurot/test-factories:test: 
+@tzurot/test-utils:test: 
+@tzurot/test-utils:test: > @tzurot/test-utils@3.1.0 test /home/user/tzurot/packages/test-utils
+@tzurot/test-utils:test: > vitest
+@tzurot/test-utils:test: 
+@tzurot/website:test: 
+@tzurot/website:test: > @tzurot/website@3.1.0 test /home/user/tzurot/services/website
+@tzurot/website:test: > vitest
+@tzurot/website:test: 
+@tzurot/identity:test: 
+@tzurot/identity:test: > @tzurot/identity@3.1.0 pretest /home/user/tzurot/packages/identity
+@tzurot/identity:test: > npm run clean
+@tzurot/identity:test: 
+@tzurot/cache-invalidation:test: 
+@tzurot/cache-invalidation:test: > @tzurot/cache-invalidation@3.1.0 pretest /home/user/tzurot/packages/cache-invalidation
+@tzurot/cache-invalidation:test: > npm run clean
+@tzurot/cache-invalidation:test: 
+@tzurot/conversation-history:test: 
+@tzurot/conversation-history:test: > @tzurot/conversation-history@3.1.0 pretest /home/user/tzurot/packages/conversation-history
+@tzurot/conversation-history:test: > npm run clean
+@tzurot/conversation-history:test: 
+@tzurot/config-resolver:test: 
+@tzurot/config-resolver:test: > @tzurot/config-resolver@3.1.0 pretest /home/user/tzurot/packages/config-resolver
+@tzurot/config-resolver:test: > npm run clean
+@tzurot/config-resolver:test: 
+@tzurot/identity:test: npm warn Unknown env config "verify-deps-before-run". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/embeddings:test: 
+@tzurot/embeddings:test: > @tzurot/embeddings@3.1.0 pretest /home/user/tzurot/packages/embeddings
+@tzurot/embeddings:test: > npm run clean
+@tzurot/embeddings:test: 
+@tzurot/identity:test: npm warn Unknown env config "npm-globalconfig". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/identity:test: npm warn Unknown env config "_jsr-registry". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/clients:test: 
+@tzurot/clients:test: > @tzurot/clients@3.1.0 pretest /home/user/tzurot/packages/clients
+@tzurot/clients:test: > npm run clean
+@tzurot/clients:test: 
+@tzurot/identity:test: 
+@tzurot/identity:test: > @tzurot/identity@3.1.0 clean
+@tzurot/identity:test: > find src -name '*.js' -type f -delete && find src -name '*.js.map' -type f -delete
+@tzurot/identity:test: 
+@tzurot/common-types:test: 
+@tzurot/common-types:test: > @tzurot/common-types@3.1.0 pretest /home/user/tzurot/packages/common-types
+@tzurot/common-types:test: > npm run clean
+@tzurot/common-types:test: 
+@tzurot/identity:test: 
+@tzurot/identity:test: > @tzurot/identity@3.1.0 test /home/user/tzurot/packages/identity
+@tzurot/identity:test: > vitest
+@tzurot/identity:test: 
+@tzurot/conversation-history:test: npm warn Unknown env config "verify-deps-before-run". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/conversation-history:test: npm warn Unknown env config "npm-globalconfig". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/conversation-history:test: npm warn Unknown env config "_jsr-registry". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/conversation-history:test: 
+@tzurot/conversation-history:test: > @tzurot/conversation-history@3.1.0 clean
+@tzurot/conversation-history:test: > find src -name '*.js' -type f -delete && find src -name '*.js.map' -type f -delete
+@tzurot/conversation-history:test: 
+@tzurot/config-resolver:test: npm warn Unknown env config "verify-deps-before-run". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/config-resolver:test: npm warn Unknown env config "npm-globalconfig". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/config-resolver:test: npm warn Unknown env config "_jsr-registry". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/conversation-history:test: 
+@tzurot/conversation-history:test: > @tzurot/conversation-history@3.1.0 test /home/user/tzurot/packages/conversation-history
+@tzurot/conversation-history:test: > vitest
+@tzurot/conversation-history:test: 
+@tzurot/config-resolver:test: 
+@tzurot/config-resolver:test: > @tzurot/config-resolver@3.1.0 clean
+@tzurot/config-resolver:test: > find src -name '*.js' -type f -delete && find src -name '*.js.map' -type f -delete
+@tzurot/config-resolver:test: 
+@tzurot/cache-invalidation:test: npm warn Unknown env config "verify-deps-before-run". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/cache-invalidation:test: npm warn Unknown env config "npm-globalconfig". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/cache-invalidation:test: npm warn Unknown env config "_jsr-registry". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/config-resolver:test: 
+@tzurot/config-resolver:test: > @tzurot/config-resolver@3.1.0 test /home/user/tzurot/packages/config-resolver
+@tzurot/config-resolver:test: > vitest
+@tzurot/config-resolver:test: 
+@tzurot/cache-invalidation:test: 
+@tzurot/cache-invalidation:test: > @tzurot/cache-invalidation@3.1.0 clean
+@tzurot/cache-invalidation:test: > find src -name '*.js' -type f -delete && find src -name '*.js.map' -type f -delete
+@tzurot/cache-invalidation:test: 
+@tzurot/clients:test: npm warn Unknown env config "verify-deps-before-run". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/clients:test: npm warn Unknown env config "npm-globalconfig". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/clients:test: npm warn Unknown env config "_jsr-registry". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/embeddings:test: npm warn Unknown env config "verify-deps-before-run". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/embeddings:test: npm warn Unknown env config "npm-globalconfig". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/embeddings:test: npm warn Unknown env config "_jsr-registry". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/cache-invalidation:test: 
+@tzurot/cache-invalidation:test: > @tzurot/cache-invalidation@3.1.0 test /home/user/tzurot/packages/cache-invalidation
+@tzurot/cache-invalidation:test: > vitest
+@tzurot/cache-invalidation:test: 
+@tzurot/clients:test: 
+@tzurot/clients:test: > @tzurot/clients@3.1.0 clean
+@tzurot/clients:test: > find src -name '*.js' -type f -delete && find src -name '*.js.map' -type f -delete
+@tzurot/clients:test: 
+@tzurot/embeddings:test: 
+@tzurot/embeddings:test: > @tzurot/embeddings@3.1.0 clean
+@tzurot/embeddings:test: > find src -name '*.js' -type f -delete && find src -name '*.js.map' -type f -delete
+@tzurot/embeddings:test: 
+@tzurot/clients:test: 
+@tzurot/clients:test: > @tzurot/clients@3.1.0 test /home/user/tzurot/packages/clients
+@tzurot/clients:test: > vitest
+@tzurot/clients:test: 
+@tzurot/embeddings:test: 
+@tzurot/embeddings:test: > @tzurot/embeddings@3.1.0 test /home/user/tzurot/packages/embeddings
+@tzurot/embeddings:test: > vitest
+@tzurot/embeddings:test: 
+@tzurot/common-types:test: npm warn Unknown env config "verify-deps-before-run". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/common-types:test: npm warn Unknown env config "npm-globalconfig". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/common-types:test: npm warn Unknown env config "_jsr-registry". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/common-types:test: 
+@tzurot/common-types:test: > @tzurot/common-types@3.1.0 clean
+@tzurot/common-types:test: > find src -name '*.js' -type f -delete && find src -name '*.js.map' -type f -delete
+@tzurot/common-types:test: 
+@tzurot/common-types:test: 
+@tzurot/common-types:test: > @tzurot/common-types@3.1.0 test /home/user/tzurot/packages/common-types
+@tzurot/common-types:test: > vitest
+@tzurot/common-types:test: 
+@tzurot/test-utils:test: 
+@tzurot/test-utils:test: [1m[30m[46m RUN [49m[39m[22m [36mv4.1.12 [39m[90m/home/user/tzurot/packages/test-utils[39m
+@tzurot/test-utils:test: 
+@tzurot/test-factories:test: 
+@tzurot/test-factories:test: [1m[30m[46m RUN [49m[39m[22m [36mv4.1.12 [39m[90m/home/user/tzurot/packages/test-factories[39m
+@tzurot/test-factories:test: 
+@tzurot/identity:test: 
+@tzurot/identity:test: [1m[30m[46m RUN [49m[39m[22m [36mv4.1.12 [39m[90m/home/user/tzurot/packages/identity[39m
+@tzurot/identity:test: 
+@tzurot/website:test: 
+@tzurot/website:test: [1m[30m[46m RUN [49m[39m[22m [36mv4.1.12 [39m[90m/home/user/tzurot/services/website[39m
+@tzurot/website:test: 
+@tzurot/conversation-history:test: 
+@tzurot/conversation-history:test: [1m[30m[46m RUN [49m[39m[22m [36mv4.1.12 [39m[90m/home/user/tzurot/packages/conversation-history[39m
+@tzurot/conversation-history:test: 
+@tzurot/website:test:  [32m✓[39m src/lib/legalDocBranding.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 50[2mms[22m[39m
+@tzurot/website:test: 
+@tzurot/website:test: [2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+@tzurot/website:test: [2m      Tests [22m [1m[32m7 passed[39m[22m[90m (7)[39m
+@tzurot/website:test: [2m   Start at [22m 09:57:53
+@tzurot/website:test: [2m   Duration [22m 476ms[2m (transform 48ms, setup 0ms, import 106ms, tests 50ms, environment 0ms)[22m
+@tzurot/website:test: 
+@tzurot/website:test: JUNIT report written to /home/user/tzurot/services/website/junit.xml
+@tzurot/clients:test: 
+@tzurot/clients:test: [1m[30m[46m RUN [49m[39m[22m [36mv4.1.12 [39m[90m/home/user/tzurot/packages/clients[39m
+@tzurot/clients:test: 
+@tzurot/test-factories:build: cache hit, replaying logs ec4c50a008d916e8
+@tzurot/test-factories:build: 
+@tzurot/test-factories:build: > @tzurot/test-factories@3.1.0 build /home/user/tzurot/packages/test-factories
+@tzurot/test-factories:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/test-factories:build: 
+@tzurot/clients:build: cache hit, replaying logs 18a1bbf5ce7dbeae
+@tzurot/clients:build: 
+@tzurot/clients:build: > @tzurot/clients@3.1.0 build /home/user/tzurot/packages/clients
+@tzurot/clients:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/clients:build: 
+@tzurot/ai-worker:build: cache hit, replaying logs 1bcfb4ae8f6321d9
+@tzurot/ai-worker:build: 
+@tzurot/ai-worker:build: > @tzurot/ai-worker@3.1.0 build /home/user/tzurot/services/ai-worker
+@tzurot/ai-worker:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/ai-worker:build: 
+@tzurot/scripts:test: cache miss, executing 1074b998fed5d26f
+@tzurot/cache-invalidation:test: 
+@tzurot/cache-invalidation:test: [1m[30m[46m RUN [49m[39m[22m [36mv4.1.12 [39m[90m/home/user/tzurot/packages/cache-invalidation[39m
+@tzurot/cache-invalidation:test: 
+@tzurot/config-resolver:test: 
+@tzurot/config-resolver:test: [1m[30m[46m RUN [49m[39m[22m [36mv4.1.12 [39m[90m/home/user/tzurot/packages/config-resolver[39m
+@tzurot/common-types:test: 
+@tzurot/common-types:test: [1m[30m[46m RUN [49m[39m[22m [36mv4.1.12 [39m[90m/home/user/tzurot/packages/common-types[39m
+@tzurot/embeddings:test: 
+@tzurot/embeddings:test: [1m[30m[46m RUN [49m[39m[22m [36mv4.1.12 [39m[90m/home/user/tzurot/packages/embeddings[39m
+@tzurot/embeddings:test: 
+@tzurot/config-resolver:test: 
+@tzurot/common-types:test: 
+@tzurot/test-factories:test:  [32m✓[39m src/factoryUtils.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 28[2mms[22m[39m
+@tzurot/test-utils:test:  [32m✓[39m src/testLane.test.ts [2m([22m[2m68 tests[22m[2m)[22m[32m 195[2mms[22m[39m
+@tzurot/test-utils:test:  [32m✓[39m src/setup-pglite.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 142[2mms[22m[39m
+@tzurot/test-utils:test:  [32m✓[39m src/jobContextArbitraries.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 457[2mms[22m[39m
+@tzurot/scripts:test: 
+@tzurot/scripts:test: > @tzurot/scripts@3.1.0 test /home/user/tzurot/scripts
+@tzurot/scripts:test: > echo "No tests yet"
+@tzurot/scripts:test: 
+@tzurot/scripts:test: No tests yet
+@tzurot/ai-worker:test: cache miss, executing 521ac38ef70d2dd3
+@tzurot/identity:test:  [32m✓[39m src/resolvers/PersonaResolver.test.ts [2m([22m[2m46 tests[22m[2m)[22m[33m 477[2mms[22m[39m
+@tzurot/embeddings:test:  [32m✓[39m src/inputWindow.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 35[2mms[22m[39m
+@tzurot/test-utils:test:  [32m✓[39m src/contractFixtures.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 40[2mms[22m[39m
+@tzurot/test-utils:test:  [32m✓[39m src/redisHashFake.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 63[2mms[22m[39m
+@tzurot/test-factories:test:  [32m✓[39m src/factories.test.ts [2m([22m[2m31 tests[22m[2m)[22m[33m 348[2mms[22m[39m
+@tzurot/test-factories:test: 
+@tzurot/test-factories:test: [2m Test Files [22m [1m[32m2 passed[39m[22m[90m (2)[39m
+@tzurot/test-factories:test: [2m      Tests [22m [1m[32m41 passed[39m[22m[90m (41)[39m
+@tzurot/test-factories:test: [2m   Start at [22m 09:57:53
+@tzurot/test-factories:test: [2m   Duration [22m 3.67s[2m (transform 1.70s, setup 0ms, import 2.92s, tests 376ms, environment 0ms)[22m
+@tzurot/test-factories:test: 
+@tzurot/test-utils:test:  [32m✓[39m src/invokeMockChatModel.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 141[2mms[22m[39m
+@tzurot/test-factories:test: JUNIT report written to /home/user/tzurot/packages/test-factories/junit.xml
+@tzurot/bot-client:build: cache hit, replaying logs 0cd4df6820fbebf9
+@tzurot/bot-client:build: 
+@tzurot/bot-client:build: > @tzurot/bot-client@3.1.0 build /home/user/tzurot/services/bot-client
+@tzurot/bot-client:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/bot-client:build: 
+@tzurot/api-gateway:test: cache miss, executing 7d5ffec864895488
+@tzurot/embeddings:test:  [32m✓[39m src/LocalEmbeddingService.test.ts [2m([22m[2m25 tests[22m[2m)[22m[32m 113[2mms[22m[39m
+@tzurot/cache-invalidation:test:  [32m✓[39m src/DenylistCacheInvalidationService.test.ts [2m([22m[2m38 tests[22m[2m)[22m[32m 264[2mms[22m[39m
+@tzurot/cache-invalidation:test:  [32m✓[39m src/CacheInvalidationService.test.ts [2m([22m[2m40 tests[22m[2m)[22m[33m 324[2mms[22m[39m
+@tzurot/identity:test: {"level":40,"time":1798106277592,"pid":767,"hostname":"vm","name":"UserService","discordId":"unknown","msg":"Refusing to provision a non-snowflake discordId"}
+@tzurot/clients:test:  [32m✓[39m src/clients/transport.test.ts [2m([22m[2m38 tests[22m[2m)[22m[33m 542[2mms[22m[39m
+@tzurot/cache-invalidation:test:  [32m✓[39m src/BaseCacheInvalidationService.test.ts [2m([22m[2m85 tests[22m[2m)[22m[33m 471[2mms[22m[39m
+@tzurot/embeddings:test:  [32m✓[39m src/embeddingWorker.test.ts [2m([22m[2m15 tests[22m[2m)[22m[33m 1149[2mms[22m[39m
+@tzurot/embeddings:test: 
+@tzurot/embeddings:test: [2m Test Files [22m [1m[32m3 passed[39m[22m[90m (3)[39m
+@tzurot/embeddings:test: [2m      Tests [22m [1m[32m47 passed[39m[22m[90m (47)[39m
+@tzurot/embeddings:test: [2m   Start at [22m 09:57:54
+@tzurot/embeddings:test: [2m   Duration [22m 3.02s[2m (transform 1.89s, setup 0ms, import 2.69s, tests 1.30s, environment 0ms)[22m
+@tzurot/embeddings:test: 
+@tzurot/identity:test:  [32m✓[39m src/personality/PersonalityLoader.test.ts [2m([22m[2m60 tests[22m[2m)[22m[32m 229[2mms[22m[39m
+@tzurot/test-utils:test:  [32m✓[39m src/testRedisUrl.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 18[2mms[22m[39m
+@tzurot/test-utils:test:  [32m✓[39m src/seededTimestamp.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 17[2mms[22m[39m
+@tzurot/test-utils:test: 
+@tzurot/test-utils:test: [2m Test Files [22m [1m[32m8 passed[39m[22m[90m (8)[39m
+@tzurot/test-utils:test: [2m      Tests [22m [1m[32m97 passed[39m[22m[90m (97)[39m
+@tzurot/test-utils:test: [2m   Start at [22m 09:57:53
+@tzurot/test-utils:test: [2m   Duration [22m 4.79s[2m (transform 1.32s, setup 0ms, import 2.84s, tests 1.07s, environment 11ms)[22m
+@tzurot/test-utils:test: 
+@tzurot/embeddings:test: JUNIT report written to /home/user/tzurot/packages/embeddings/junit.xml
+@tzurot/conversation-history:test:  [32m✓[39m src/deletedReplyMemories.test.ts [2m([22m[2m49 tests[22m[2m)[22m[32m 290[2mms[22m[39m
+@tzurot/ai-worker:test: 
+@tzurot/ai-worker:test: > @tzurot/ai-worker@3.1.0 pretest /home/user/tzurot/services/ai-worker
+@tzurot/ai-worker:test: > npm run clean
+@tzurot/ai-worker:test: 
+@tzurot/test-utils:test: JUNIT report written to /home/user/tzurot/packages/test-utils/junit.xml
+@tzurot/bot-client:test: cache miss, executing d0771d2a74a73bb1
+@tzurot/tooling:build: cache hit, replaying logs cd2ef23b611375d2
+@tzurot/tooling:build: 
+@tzurot/tooling:build: > @tzurot/tooling@3.1.0 build /home/user/tzurot/packages/tooling
+@tzurot/tooling:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/tooling:build: 
+@tzurot/api-gateway:build: cache hit, replaying logs c4eb0ae9c7b0d8ba
+@tzurot/api-gateway:build: 
+@tzurot/api-gateway:build: > @tzurot/api-gateway@3.1.0 build /home/user/tzurot/services/api-gateway
+@tzurot/api-gateway:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/api-gateway:build: 
+@tzurot/tooling:test: cache miss, executing aa8708ed4b518065
+@tzurot/ai-worker:test: npm warn Unknown env config "verify-deps-before-run". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/ai-worker:test: npm warn Unknown env config "npm-globalconfig". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/ai-worker:test: npm warn Unknown env config "_jsr-registry". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/ai-worker:test: 
+@tzurot/ai-worker:test: > @tzurot/ai-worker@3.1.0 clean
+@tzurot/ai-worker:test: > find src -name '*.js' -type f -delete && find src -name '*.js.map' -type f -delete
+@tzurot/ai-worker:test: 
+@tzurot/ai-worker:test: 
+@tzurot/ai-worker:test: > @tzurot/ai-worker@3.1.0 test /home/user/tzurot/services/ai-worker
+@tzurot/ai-worker:test: > vitest
+@tzurot/ai-worker:test: 
+@tzurot/conversation-history:test:  [32m✓[39m src/ConversationSyncService.test.ts [2m([22m[2m55 tests[22m[2m)[22m[33m 520[2mms[22m[39m
+@tzurot/cache-invalidation:test:  [32m✓[39m src/PersonaCacheInvalidationService.test.ts [2m([22m[2m26 tests[22m[2m)[22m[32m 172[2mms[22m[39m
+@tzurot/common-types:test:  [32m✓[39m src/utils/attachmentProvenance.test.ts [2m([22m[2m617 tests[22m[2m)[22m[33m 965[2mms[22m[39m
+@tzurot/clients:test:  [32m✓[39m src/clients/errors.test.ts [2m([22m[2m17 tests[22m[2m)[22m[33m 366[2mms[22m[39m
+@tzurot/cache-invalidation:test:  [32m✓[39m src/LlmConfigCacheInvalidationService.test.ts [2m([22m[2m23 tests[22m[2m)[22m[32m 114[2mms[22m[39m
+@tzurot/identity:test: {"level":40,"time":1798106277594,"pid":767,"hostname":"vm","name":"UserService","discordId":"","msg":"Refusing to provision a non-snowflake discordId"}
+@tzurot/identity:test: {"level":40,"time":1798106277594,"pid":767,"hostname":"vm","name":"UserService","discordId":"user-123","msg":"Refusing to provision a non-snowflake discordId"}
+@tzurot/identity:test: {"level":40,"time":1798106277594,"pid":767,"hostname":"vm","name":"UserService","discordId":"1234567890123456","msg":"Refusing to provision a non-snowflake discordId"}
+@tzurot/identity:test: {"level":40,"time":1798106277594,"pid":767,"hostname":"vm","name":"UserService","discordId":"123456789012345678901","msg":"Refusing to provision a non-snowflake discordId"}
+@tzurot/identity:test: {"level":40,"time":1798106277752,"pid":767,"hostname":"vm","name":"UserService","err":{"type":"Error","message":"db blip","stack":"Error: db blip\n    at /home/user/tzurot/packages/identity/src/UserService.test.ts:282:52\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20\n    at new Promise (<anonymous>)\n    at runWithTimeout (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2272:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2956:64"},"discordId":"900000000000123456","msg":"Failed to stamp lastActiveAt (non-fatal)"}
+@tzurot/identity:test: {"level":30,"time":1798106277960,"pid":767,"hostname":"vm","name":"UserService","userId":"existing-user-id","discordId":"900000000000123456","oldUsername":"900000000000123456","newUsername":"realusername","personasRenamed":1,"msg":"Updated placeholder username and renamed shell placeholder persona"}
+@tzurot/identity:test: {"level":30,"time":1798106277984,"pid":767,"hostname":"vm","name":"UserService","userId":"existing-user-id","discordId":"900000000000123456","oldUsername":"900000000000123456","newUsername":"lbds137","personasRenamed":1,"msg":"Updated placeholder username and renamed shell placeholder persona"}
+@tzurot/identity:test: {"level":30,"time":1798106278067,"pid":767,"hostname":"vm","name":"UserService","userId":"test-user-uuid","discordId":"900000000000123456","personaId":"test-persona-uuid","msg":"Created user with default persona"}
+@tzurot/identity:test: {"level":30,"time":1798106278080,"pid":767,"hostname":"vm","name":"UserService","userId":"test-user-uuid","discordId":"900000000999888777","msg":"Bot owner auto-promoted to superuser"}
+@tzurot/identity:test: {"level":30,"time":1798106278080,"pid":767,"hostname":"vm","name":"UserService","userId":"test-user-uuid","discordId":"900000000999888777","personaId":"test-persona-uuid","msg":"Created user with default persona"}
+@tzurot/identity:test: {"level":30,"time":1798106278149,"pid":767,"hostname":"vm","name":"UserService","userId":"test-user-uuid","discordId":"900000000111222333","personaId":"test-persona-uuid","msg":"Created user with default persona"}
+@tzurot/identity:test: {"level":30,"time":1798106278184,"pid":767,"hostname":"vm","name":"UserService","userId":"existing-user-id","discordId":"900000000999888777","msg":"Promoted existing user to superuser"}
+@tzurot/identity:test: {"level":50,"time":1798106278212,"pid":767,"hostname":"vm","name":"UserService","err":{"type":"Error","message":"CTE failed","stack":"Error: CTE failed\n    at /home/user/tzurot/packages/identity/src/UserService.test.ts:621:52\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20\n    at new Promise (<anonymous>)\n    at runWithTimeout (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2272:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2956:64"},"discordId":"900000000000123456","msg":"Failed to get/create user"}
+@tzurot/identity:test: {"level":40,"time":1798106278268,"pid":767,"hostname":"vm","name":"UserService","discordId":"900000000000123456","msg":"Race condition detected during user creation, fetching existing user"}
+@tzurot/identity:test: {"level":40,"time":1798106278271,"pid":767,"hostname":"vm","name":"UserService","discordId":"900000000000123456","msg":"Race condition detected during user creation, fetching existing user"}
+@tzurot/identity:test: {"level":50,"time":1798106278272,"pid":767,"hostname":"vm","name":"UserService","err":{"type":"Error","message":"User not found after P2002 error for discordId: 900000000000123456","stack":"Error: User not found after P2002 error for discordId: 900000000000123456\n    at UserService.fetchExistingUserAfterRace (/home/user/tzurot/packages/identity/src/UserService.ts:399:13)","cause":{"type":"Object","_nonErrorObject":true,"code":"P2002","meta":{"target":["discord_id"]}}},"discordId":"900000000000123456","msg":"Failed to get/create user"}
+@tzurot/identity:test: {"level":50,"time":1798106278333,"pid":767,"hostname":"vm","name":"UserService","err":{"type":"Object","_nonErrorObject":true,"code":"P2002","meta":{"target":["owner_id","name"]}},"discordId":"900000000000123456","msg":"Failed to get/create user"}
+@tzurot/identity:test: {"level":50,"time":1798106278355,"pid":767,"hostname":"vm","name":"UserService","err":{"type":"Object","_nonErrorObject":true,"code":"P2002","meta":{"target":["legacy_discord_id"]}},"discordId":"900000000000123456","msg":"Failed to get/create user"}
+@tzurot/identity:test: {"level":40,"time":1798106278378,"pid":767,"hostname":"vm","name":"UserService","discordId":"900000000000123456","msg":"Race condition detected during user creation, fetching existing user"}
+@tzurot/identity:test: {"level":40,"time":1798106278381,"pid":767,"hostname":"vm","name":"UserService","discordId":"900000000000123456","msg":"Race condition detected during user creation, fetching existing user"}
+@tzurot/identity:test: {"level":50,"time":1798106278412,"pid":767,"hostname":"vm","name":"UserService","err":{"type":"Object","_nonErrorObject":true,"code":"P2002","meta":{"target":"some_other_column"}},"discordId":"900000000000123456","msg":"Failed to get/create user"}
+@tzurot/identity:test: {"level":50,"time":1798106278456,"pid":767,"hostname":"vm","name":"UserService","err":{"type":"Object","_nonErrorObject":true,"code":"P2002","meta":{}},"discordId":"900000000000123456","msg":"Failed to get/create user"}
+@tzurot/identity:test: {"level":50,"time":1798106278476,"pid":767,"hostname":"vm","name":"UserService","err":{"type":"Object","_nonErrorObject":true,"code":"P1001"},"discordId":"900000000000123456","msg":"Failed to get/create user"}
+@tzurot/identity:test: {"level":50,"time":1798106278495,"pid":767,"hostname":"vm","name":"UserService","err":{"type":"null","value":null},"discordId":"900000000000123456","msg":"Failed to get/create user"}
+@tzurot/identity:test: {"level":50,"time":1798106278510,"pid":767,"hostname":"vm","name":"UserService","err":{"type":"string","value":"boom-not-an-object"},"discordId":"900000000000123456","msg":"Failed to get/create user"}
+@tzurot/identity:test: {"level":50,"time":1798106278528,"pid":767,"hostname":"vm","name":"UserService","err":{"type":"Object","_nonErrorObject":true,"message":"no code here"},"discordId":"900000000000123456","msg":"Failed to get/create user"}
+@tzurot/identity:test: {"level":50,"time":1798106278581,"pid":767,"hostname":"vm","name":"UserService","err":{"type":"Object","_nonErrorObject":true,"code":"P2002","meta":null},"discordId":"900000000000123456","msg":"Failed to get/create user"}
+@tzurot/identity:test: {"level":50,"time":1798106278602,"pid":767,"hostname":"vm","name":"UserService","err":{"type":"Object","_nonErrorObject":true,"code":"P2002","meta":"not-an-object"},"discordId":"900000000000123456","msg":"Failed to get/create user"}
+@tzurot/identity:test: {"level":50,"time":1798106278605,"pid":767,"hostname":"vm","name":"UserService","err":{"type":"Object","_nonErrorObject":true,"code":"P2002","meta":{"target":42}},"discordId":"900000000000123456","msg":"Failed to get/create user"}
+@tzurot/identity:test: {"level":50,"time":1798106278652,"pid":767,"hostname":"vm","name":"UserService","err":{"type":"Error","message":"Database error","stack":"Error: Database error\n    at /home/user/tzurot/packages/identity/src/UserService.test.ts:900:52\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20\n    at new Promise (<anonymous>)\n    at runWithTimeout (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2272:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2956:64"},"discordId":"900000000000123456","msg":"Failed to get/create user"}
+@tzurot/identity:test: {"level":30,"time":1798106278677,"pid":767,"hostname":"vm","name":"UserService","userId":"test-user-uuid","discordId":"900000000000123456","personaId":"test-persona-uuid","msg":"Created user with default persona"}
+@tzurot/identity:test: {"level":30,"time":1798106278696,"pid":767,"hostname":"vm","name":"UserService","userId":"test-user-uuid","discordId":"900000000000123456","personaId":"test-persona-uuid","msg":"Created user with default persona"}
+@tzurot/identity:test: {"level":30,"time":1798106278712,"pid":767,"hostname":"vm","name":"UserService","userId":"test-user-uuid","discordId":"900000000000123456","personaId":"test-persona-uuid","msg":"Created user with default persona"}
+@tzurot/identity:test: {"level":30,"time":1798106278801,"pid":767,"hostname":"vm","name":"UserService","userId":"test-user-uuid","discordId":"900000000000123456","personaId":"test-persona-uuid","msg":"Created user with default persona"}
+@tzurot/identity:test: {"level":30,"time":1798106278826,"pid":767,"hostname":"vm","name":"UserService","userId":"test-user-uuid","discordId":"900000000000123456","personaId":"test-persona-uuid","msg":"Created user with default persona"}
+@tzurot/identity:test: {"level":50,"time":1798106278875,"pid":767,"hostname":"vm","name":"UserService","err":{"type":"Error","message":"Database error","stack":"Error: Database error\n    at /home/user/tzurot/packages/identity/src/UserService.test.ts:1042:52\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20\n    at new Promise (<anonymous>)\n    at runWithTimeout (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2272:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2956:64"},"msg":"Failed to get timezone for user user-123"}
+@tzurot/identity:test: {"level":50,"time":1798106279149,"pid":767,"hostname":"vm","name":"UserService","err":{"type":"Error","message":"Database error for bob","stack":"Error: Database error for bob\n    at /home/user/tzurot/packages/identity/src/UserService.test.ts:1249:32\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20\n    at new Promise (<anonymous>)\n    at runWithTimeout (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2272:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2956:64"},"discordId":"900000000000000822","msg":"Failed to get/create user"}
+@tzurot/identity:test: {"level":40,"time":1798106279149,"pid":767,"hostname":"vm","name":"UserService","err":{"type":"Error","message":"Database error for bob","stack":"Error: Database error for bob\n    at /home/user/tzurot/packages/identity/src/UserService.test.ts:1249:32\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20\n    at new Promise (<anonymous>)\n    at runWithTimeout (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2272:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2956:64"},"discordId":"900000000000000822","msg":"Failed to get/create user in batch, continuing with others"}
+@tzurot/identity:test: {"level":30,"time":1798106279165,"pid":767,"hostname":"vm","name":"UserService","userId":"test-user-uuid","discordId":"900000000000000801","personaId":"test-persona-uuid","msg":"Created user with default persona"}
+@tzurot/identity:test:  [32m✓[39m src/UserService.test.ts [2m([22m[2m72 tests[22m[2m)[22m[33m 1856[2mms[22m[39m
+@tzurot/identity:test: {"level":50,"time":1798106279291,"pid":767,"hostname":"vm","name":"UserService","err":{"type":"Error","message":"Database error","stack":"Error: Database error\n    at /home/user/tzurot/packages/identity/src/UserService.test.ts:1334:55\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20\n    at new Promise (<anonymous>)\n    at runWithTimeout (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2272:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2956:64"},"msg":"Failed to get persona name for persona-123"}
+@tzurot/identity:test: {"level":40,"time":1798106279407,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"[PersonalityDefaults] No PUBLIC_GATEWAY_URL or GATEWAY_URL configured, cannot derive avatar URL"}
+@tzurot/config-resolver:test:  [32m✓[39m src/ConfigCascadeResolver.test.ts [2m([22m[2m56 tests[22m[2m)[22m[33m 533[2mms[22m[39m
+@tzurot/cache-invalidation:test:  [32m✓[39m src/ApiKeyCacheInvalidationService.test.ts [2m([22m[2m23 tests[22m[2m)[22m[32m 230[2mms[22m[39m
+@tzurot/config-resolver:test:  [32m✓[39m src/LlmConfigResolver.test.ts [2m([22m[2m53 tests[22m[2m)[22m[33m 509[2mms[22m[39m
+@tzurot/identity:test: {"level":30,"time":1798106279751,"pid":767,"hostname":"vm","name":"PersonalityLoader","model":"sentinel-global-default-model","msg":"[PersonalityLoader] Loaded global default LLM config"}
+@tzurot/identity:test: {"level":30,"time":1798106279408,"pid":767,"hostname":"vm","name":"PersonalityService","id":"00000000-0000-0000-0000-000000000001","name":"TestPersonality","model":"test-model","usedGlobalDefault":false,"msg":"Loaded personality with config"}
+@tzurot/identity:test: {"level":40,"time":1798106279409,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"[PersonalityDefaults] No PUBLIC_GATEWAY_URL or GATEWAY_URL configured, cannot derive avatar URL"}
+@tzurot/identity:test: {"level":30,"time":1798106279410,"pid":767,"hostname":"vm","name":"PersonalityService","id":"00000000-0000-0000-0000-000000000001","name":"TestPersonality","model":"test-model","usedGlobalDefault":false,"msg":"Loaded personality with config"}
+@tzurot/identity:test: {"level":40,"time":1798106279471,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"[PersonalityDefaults] No PUBLIC_GATEWAY_URL or GATEWAY_URL configured, cannot derive avatar URL"}
+@tzurot/identity:test: {"level":30,"time":1798106279471,"pid":767,"hostname":"vm","name":"PersonalityService","id":"c0b36b1b-0c5b-59ac-a6e2-5d50d0e2036a","name":"COLD","model":"test-model","usedGlobalDefault":false,"msg":"Loaded personality with config"}
+@tzurot/identity:test: {"level":40,"time":1798106279471,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"[PersonalityDefaults] No PUBLIC_GATEWAY_URL or GATEWAY_URL configured, cannot derive avatar URL"}
+@tzurot/identity:test: {"level":30,"time":1798106279471,"pid":767,"hostname":"vm","name":"PersonalityService","id":"c0b36b1b-0c5b-59ac-a6e2-5d50d0e2036a","name":"COLD","model":"test-model","usedGlobalDefault":false,"msg":"Loaded personality with config"}
+@tzurot/identity:test: {"level":40,"time":1798106279479,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"[PersonalityDefaults] No PUBLIC_GATEWAY_URL or GATEWAY_URL configured, cannot derive avatar URL"}
+@tzurot/identity:test: {"level":30,"time":1798106279494,"pid":767,"hostname":"vm","name":"PersonalityService","id":"00000000-0000-0000-0000-000000000011","name":"TestPersonality1","model":"test-model","usedGlobalDefault":false,"msg":"Loaded personality with config"}
+@tzurot/identity:test: {"level":40,"time":1798106279494,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"[PersonalityDefaults] No PUBLIC_GATEWAY_URL or GATEWAY_URL configured, cannot derive avatar URL"}
+@tzurot/identity:test: {"level":30,"time":1798106279495,"pid":767,"hostname":"vm","name":"PersonalityService","id":"00000000-0000-0000-0000-000000000022","name":"TestPersonality2","model":"test-model","usedGlobalDefault":false,"msg":"Loaded personality with config"}
+@tzurot/identity:test: {"level":30,"time":1798106279495,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"Invalidated all personality cache entries"}
+@tzurot/identity:test: {"level":40,"time":1798106279495,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"[PersonalityDefaults] No PUBLIC_GATEWAY_URL or GATEWAY_URL configured, cannot derive avatar URL"}
+@tzurot/identity:test: {"level":30,"time":1798106279495,"pid":767,"hostname":"vm","name":"PersonalityService","id":"00000000-0000-0000-0000-000000000011","name":"TestPersonality1","model":"test-model","usedGlobalDefault":false,"msg":"Loaded personality with config"}
+@tzurot/identity:test: {"level":40,"time":1798106279495,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"[PersonalityDefaults] No PUBLIC_GATEWAY_URL or GATEWAY_URL configured, cannot derive avatar URL"}
+@tzurot/identity:test: {"level":30,"time":1798106279495,"pid":767,"hostname":"vm","name":"PersonalityService","id":"00000000-0000-0000-0000-000000000022","name":"TestPersonality2","model":"test-model","usedGlobalDefault":false,"msg":"Loaded personality with config"}
+@tzurot/identity:test: {"level":30,"time":1798106279496,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"Invalidated all personality cache entries"}
+@tzurot/identity:test: {"level":40,"time":1798106279496,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"[PersonalityDefaults] No PUBLIC_GATEWAY_URL or GATEWAY_URL configured, cannot derive avatar URL"}
+@tzurot/identity:test: {"level":30,"time":1798106279496,"pid":767,"hostname":"vm","name":"PersonalityService","id":"00000000-0000-0000-0000-000000000099","name":"PrivatePersonality","model":"test-model","usedGlobalDefault":false,"msg":"Loaded personality with config"}
+@tzurot/identity:test: {"level":40,"time":1798106279497,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"[PersonalityDefaults] No PUBLIC_GATEWAY_URL or GATEWAY_URL configured, cannot derive avatar URL"}
+@tzurot/identity:test: {"level":30,"time":1798106279497,"pid":767,"hostname":"vm","name":"PersonalityService","id":"00000000-0000-0000-0000-000000000099","name":"PrivatePersonality","model":"test-model","usedGlobalDefault":false,"msg":"Loaded personality with config"}
+@tzurot/identity:test: {"level":40,"time":1798106279570,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"[PersonalityDefaults] No PUBLIC_GATEWAY_URL or GATEWAY_URL configured, cannot derive avatar URL"}
+@tzurot/identity:test: {"level":30,"time":1798106279570,"pid":767,"hostname":"vm","name":"PersonalityService","id":"00000000-0000-0000-0000-000000000099","name":"PrivatePersonality","model":"test-model","usedGlobalDefault":false,"msg":"Loaded personality with config"}
+@tzurot/identity:test: {"level":40,"time":1798106279583,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"[PersonalityDefaults] No PUBLIC_GATEWAY_URL or GATEWAY_URL configured, cannot derive avatar URL"}
+@tzurot/identity:test: {"level":30,"time":1798106279583,"pid":767,"hostname":"vm","name":"PersonalityService","id":"00000000-0000-0000-0000-000000000099","name":"PrivatePersonality","model":"test-model","usedGlobalDefault":false,"msg":"Loaded personality with config"}
+@tzurot/identity:test: {"level":40,"time":1798106279584,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"[PersonalityDefaults] No PUBLIC_GATEWAY_URL or GATEWAY_URL configured, cannot derive avatar URL"}
+@tzurot/identity:test: {"level":30,"time":1798106279584,"pid":767,"hostname":"vm","name":"PersonalityService","id":"00000000-0000-0000-0000-000000000099","name":"PrivatePersonality","model":"test-model","usedGlobalDefault":false,"msg":"Loaded personality with config"}
+@tzurot/identity:test: {"level":40,"time":1798106279585,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"[PersonalityDefaults] No PUBLIC_GATEWAY_URL or GATEWAY_URL configured, cannot derive avatar URL"}
+@tzurot/identity:test: {"level":30,"time":1798106279585,"pid":767,"hostname":"vm","name":"PersonalityService","id":"00000000-0000-0000-0000-000000000099","name":"PrivatePersonality","model":"test-model","usedGlobalDefault":false,"msg":"Loaded personality with config"}
+@tzurot/identity:test: {"level":40,"time":1798106279585,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"[PersonalityDefaults] No PUBLIC_GATEWAY_URL or GATEWAY_URL configured, cannot derive avatar URL"}
+@tzurot/identity:test: {"level":30,"time":1798106279585,"pid":767,"hostname":"vm","name":"PersonalityService","id":"00000000-0000-0000-0000-000000000099","name":"PrivatePersonality","model":"test-model","usedGlobalDefault":false,"msg":"Loaded personality with config"}
+@tzurot/identity:test: {"level":40,"time":1798106279689,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"[PersonalityDefaults] No PUBLIC_GATEWAY_URL or GATEWAY_URL configured, cannot derive avatar URL"}
+@tzurot/identity:test: {"level":30,"time":1798106279689,"pid":767,"hostname":"vm","name":"PersonalityService","id":"test-id","name":"TestPersonality","model":"test-model","usedGlobalDefault":false,"msg":"Loaded personality with config"}
+@tzurot/identity:test: {"level":30,"time":1798106279689,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"Invalidated all personality cache entries"}
+@tzurot/identity:test: {"level":40,"time":1798106279710,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"[PersonalityDefaults] No PUBLIC_GATEWAY_URL or GATEWAY_URL configured, cannot derive avatar URL"}
+@tzurot/identity:test: {"level":30,"time":1798106279710,"pid":767,"hostname":"vm","name":"PersonalityService","id":"00000000-0000-0000-0000-000000000101xx","name":"00000000-0000-0000-0000-000000000101xx","model":"a1-model","usedGlobalDefault":false,"msg":"Loaded personality with config"}
+@tzurot/identity:test: {"level":40,"time":1798106279734,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"[PersonalityDefaults] No PUBLIC_GATEWAY_URL or GATEWAY_URL configured, cannot derive avatar URL"}
+@tzurot/identity:test: {"level":30,"time":1798106279734,"pid":767,"hostname":"vm","name":"PersonalityService","id":"00000000-0000-0000-0000-000000000101xx","name":"00000000-0000-0000-0000-000000000101xx","model":"a1-model","usedGlobalDefault":false,"msg":"Loaded personality with config"}
+@tzurot/identity:test: {"level":40,"time":1798106279735,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"[PersonalityDefaults] No PUBLIC_GATEWAY_URL or GATEWAY_URL configured, cannot derive avatar URL"}
+@tzurot/identity:test: {"level":30,"time":1798106279736,"pid":767,"hostname":"vm","name":"PersonalityService","id":"xx00000000-0000-0000-0000-000000000102","name":"xx00000000-0000-0000-0000-000000000102","model":"a2-model","usedGlobalDefault":false,"msg":"Loaded personality with config"}
+@tzurot/identity:test: {"level":40,"time":1798106279736,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"[PersonalityDefaults] No PUBLIC_GATEWAY_URL or GATEWAY_URL configured, cannot derive avatar URL"}
+@tzurot/identity:test: {"level":30,"time":1798106279736,"pid":767,"hostname":"vm","name":"PersonalityService","id":"xx00000000-0000-0000-0000-000000000102","name":"xx00000000-0000-0000-0000-000000000102","model":"a2-model","usedGlobalDefault":false,"msg":"Loaded personality with config"}
+@tzurot/identity:test: {"level":40,"time":1798106279751,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"[PersonalityDefaults] No PUBLIC_GATEWAY_URL or GATEWAY_URL configured, cannot derive avatar URL"}
+@tzurot/identity:test: {"level":30,"time":1798106279751,"pid":767,"hostname":"vm","name":"PersonalityService","id":"00000000-0000-0000-0000-000000000201","name":"NoLink","model":"sentinel-global-default-model","usedGlobalDefault":true,"msg":"Loaded personality with config"}
+@tzurot/identity:test: {"level":40,"time":1798106279779,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"[PersonalityDefaults] No PUBLIC_GATEWAY_URL or GATEWAY_URL configured, cannot derive avatar URL"}
+@tzurot/identity:test: {"level":30,"time":1798106279779,"pid":767,"hostname":"vm","name":"PersonalityService","id":"00000000-0000-0000-0000-000000000202","name":"HasLink","model":"own-model","usedGlobalDefault":false,"msg":"Loaded personality with config"}
+@tzurot/identity:test: {"level":40,"time":1798106279781,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"[PersonalityDefaults] No PUBLIC_GATEWAY_URL or GATEWAY_URL configured, cannot derive avatar URL"}
+@tzurot/identity:test: {"level":40,"time":1798106279781,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"[PersonalityDefaults] No PUBLIC_GATEWAY_URL or GATEWAY_URL configured, cannot derive avatar URL"}
+@tzurot/identity:test: {"level":30,"time":1798106279781,"pid":767,"hostname":"vm","name":"PersonalityService","count":2,"msg":"Loaded personalities from database"}
+@tzurot/identity:test: {"level":40,"time":1798106279807,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"[PersonalityDefaults] No PUBLIC_GATEWAY_URL or GATEWAY_URL configured, cannot derive avatar URL"}
+@tzurot/identity:test: {"level":40,"time":1798106279807,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"[PersonalityDefaults] No PUBLIC_GATEWAY_URL or GATEWAY_URL configured, cannot derive avatar URL"}
+@tzurot/identity:test: {"level":40,"time":1798106279810,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"[PersonalityDefaults] No PUBLIC_GATEWAY_URL or GATEWAY_URL configured, cannot derive avatar URL"}
+@tzurot/identity:test: {"level":30,"time":1798106279810,"pid":767,"hostname":"vm","name":"PersonalityService","count":3,"msg":"Loaded personalities from database"}
+@tzurot/identity:test: {"level":40,"time":1798106279819,"pid":767,"hostname":"vm","name":"PersonalityService","msg":"[PersonalityDefaults] No PUBLIC_GATEWAY_URL or GATEWAY_URL configured, cannot derive avatar URL"}
+@tzurot/identity:test: {"level":30,"time":1798106279819,"pid":767,"hostname":"vm","name":"PersonalityService","count":1,"msg":"Loaded personalities from database"}
+@tzurot/identity:test: {"level":30,"time":1798106279781,"pid":767,"hostname":"vm","name":"PersonalityLoader","count":2,"msg":"Loaded personalities from database"}
+@tzurot/identity:test: {"level":30,"time":1798106279807,"pid":767,"hostname":"vm","name":"PersonalityLoader","count":3,"msg":"Loaded personalities from database"}
+@tzurot/identity:test: {"level":30,"time":1798106279807,"pid":767,"hostname":"vm","name":"PersonalityLoader","model":"sentinel-global-default-model","msg":"[PersonalityLoader] Loaded global default LLM config"}
+@tzurot/identity:test: {"level":30,"time":1798106279818,"pid":767,"hostname":"vm","name":"PersonalityLoader","count":1,"msg":"Loaded personalities from database"}
+@tzurot/identity:test:  [32m✓[39m src/personality/PersonalityService.test.ts [2m([22m[2m19 tests[22m[2m)[22m[33m 443[2mms[22m[39m
+@tzurot/common-types:test:  [32m✓[39m src/schemas/api/personality.test.ts [2m([22m[2m153 tests[22m[2m)[22m[33m 658[2mms[22m[39m
+@tzurot/conversation-history:test:  [32m✓[39m src/forgetDeletedMessages.test.ts [2m([22m[2m34 tests[22m[2m)[22m[33m 424[2mms[22m[39m
+@tzurot/api-gateway:test: 
+@tzurot/api-gateway:test: > @tzurot/api-gateway@3.1.0 pretest /home/user/tzurot/services/api-gateway
+@tzurot/api-gateway:test: > npm run clean
+@tzurot/api-gateway:test: 
+@tzurot/common-types:test:  [32m✓[39m src/schemas/api/internal.test.ts [2m([22m[2m229 tests[22m[2m)[22m[33m 606[2mms[22m[39m
+@tzurot/bot-client:test: 
+@tzurot/bot-client:test: > @tzurot/bot-client@3.1.0 pretest /home/user/tzurot/services/bot-client
+@tzurot/bot-client:test: > npm run clean
+@tzurot/bot-client:test: 
+@tzurot/conversation-history:test:  [32m✓[39m src/ConversationHistoryService.test.ts [2m([22m[2m82 tests[22m[2m)[22m[33m 650[2mms[22m[39m
+@tzurot/identity:test:  [32m✓[39m src/personality/PersonalityDefaults.test.ts [2m([22m[2m39 tests[22m[2m)[22m[32m 175[2mms[22m[39m
+@tzurot/config-resolver:test:  [32m✓[39m src/VisionConfigResolver.test.ts [2m([22m[2m38 tests[22m[2m)[22m[33m 359[2mms[22m[39m
+@tzurot/api-gateway:test: npm warn Unknown env config "verify-deps-before-run". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/api-gateway:test: npm warn Unknown env config "npm-globalconfig". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/api-gateway:test: npm warn Unknown env config "_jsr-registry". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/tooling:test: 
+@tzurot/tooling:test: > @tzurot/tooling@3.1.0 test /home/user/tzurot/packages/tooling
+@tzurot/tooling:test: > vitest run
+@tzurot/tooling:test: 
+@tzurot/bot-client:test: npm warn Unknown env config "verify-deps-before-run". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/cache-invalidation:test:  [32m✓[39m src/ChannelActivationCacheInvalidationService.test.ts [2m([22m[2m17 tests[22m[2m)[22m[32m 229[2mms[22m[39m
+@tzurot/api-gateway:test: 
+@tzurot/api-gateway:test: > @tzurot/api-gateway@3.1.0 clean
+@tzurot/api-gateway:test: > find src -name '*.js' -type f -delete && find src -name '*.js.map' -type f -delete
+@tzurot/api-gateway:test: 
+@tzurot/bot-client:test: npm warn Unknown env config "npm-globalconfig". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/bot-client:test: npm warn Unknown env config "_jsr-registry". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+@tzurot/bot-client:test: 
+@tzurot/bot-client:test: > @tzurot/bot-client@3.1.0 clean
+@tzurot/bot-client:test: > find src -name '*.js' -type f -delete && find src -name '*.js.map' -type f -delete
+@tzurot/bot-client:test: 
+@tzurot/api-gateway:test: 
+@tzurot/api-gateway:test: > @tzurot/api-gateway@3.1.0 test /home/user/tzurot/services/api-gateway
+@tzurot/api-gateway:test: > vitest
+@tzurot/api-gateway:test: 
+@tzurot/bot-client:test: 
+@tzurot/bot-client:test: > @tzurot/bot-client@3.1.0 test /home/user/tzurot/services/bot-client
+@tzurot/bot-client:test: > vitest
+@tzurot/bot-client:test: 
+@tzurot/cache-invalidation:test:  [32m✓[39m src/SystemSettingsCacheInvalidationService.test.ts [2m([22m[2m25 tests[22m[2m)[22m[32m 44[2mms[22m[39m
+@tzurot/cache-invalidation:test:  [32m✓[39m src/ConfigCascadeCacheInvalidationService.test.ts [2m([22m[2m20 tests[22m[2m)[22m[32m 153[2mms[22m[39m
+@tzurot/common-types:test:  [32m✓[39m src/utils/discord.test.ts [2m([22m[2m108 tests[22m[2m)[22m[32m 194[2mms[22m[39m
+@tzurot/clients:test:  [32m✓[39m src/routes/user/facts.test.ts [2m([22m[2m18 tests[22m[2m)[22m[32m 149[2mms[22m[39m
+@tzurot/conversation-history:test:  [32m✓[39m src/ConversationRetentionService.test.ts [2m([22m[2m31 tests[22m[2m)[22m[32m 187[2mms[22m[39m
+@tzurot/config-resolver:test:  [32m✓[39m src/BaseConfigResolver.test.ts [2m([22m[2m18 tests[22m[2m)[22m[32m 160[2mms[22m[39m
+@tzurot/ai-worker:test: 
+@tzurot/ai-worker:test: [1m[30m[46m RUN [49m[39m[22m [36mv4.1.12 [39m[90m/home/user/tzurot/services/ai-worker[39m
+@tzurot/ai-worker:test: 
+@tzurot/conversation-history:test:  [32m✓[39m src/memoryDeletionPropagation.test.ts [2m([22m[2m26 tests[22m[2m)[22m[32m 140[2mms[22m[39m
+@tzurot/identity:test:  [32m✓[39m src/RoutingContextResolver.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 71[2mms[22m[39m
+@tzurot/config-resolver:test:  [32m✓[39m src/SttResolver.test.ts [2m([22m[2m20 tests[22m[2m)[22m[32m 131[2mms[22m[39m
+@tzurot/clients:test:  [31m❯[39m src/routes/manifest.test.ts [2m([22m[2m23 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[33m 397[2mms[22m[39m
+@tzurot/clients:test:      [32m✓[39m has at least one entry from each audience[32m 49[2mms[22m[39m
+@tzurot/clients:test:      [32m✓[39m contains every entry from every audience manifest[32m 0[2mms[22m[39m
+@tzurot/clients:test:      [32m✓[39m no duplicate route IDs across audiences[32m 1[2mms[22m[39m
+@tzurot/clients:test:      [32m✓[39m no duplicate (audience, method, path) tuples[32m 1[2mms[22m[39m
+@tzurot/clients:test:      [32m✓[39m serviceOnly only appears on internal audience[32m 1[2mms[22m[39m
+@tzurot/clients:test:      [32m✓[39m requiresProvisionedUser only appears on user audience[32m 41[2mms[22m[39m
+@tzurot/clients:test:      [32m✓[39m acceptsSubject only appears on admin or user audiences[32m 5[2mms[22m[39m
+@tzurot/clients:test:      [32m✓[39m object keys match route.id for every entry (no merge-key drift)[32m 42[2mms[22m[39m
+@tzurot/clients:test:      [32m✓[39m audience values are one of the three known audiences[32m 70[2mms[22m[39m
+@tzurot/clients:test:      [32m✓[39m every entry has a path that starts with "/"[32m 3[2mms[22m[39m
+@tzurot/clients:test:      [32m✓[39m acceptsSubject routes do not also declare userId in their query schema[32m 0[2mms[22m[39m
+@tzurot/clients:test:      [32m✓[39m timeoutMs values are integers in [1000, 60_000] (LONG_SYNC exemptions aside)[32m 35[2mms[22m[39m
+@tzurot/clients:test:      [32m✓[39m routes declaring externalCallBudgetMs give the client enough timeout to outwait it[32m 4[2mms[22m[39m
+@tzurot/clients:test:      [32m✓[39m only AUTOCOMPLETE_TIER routes use the tight AUTOCOMPLETE budget[32m 0[2mms[22m[39m
+@tzurot/clients:test:      [32m✓[39m AUTOCOMPLETE_TIER contains no stale entries (every id exists and declares AUTOCOMPLETE)[32m 0[2mms[22m[39m
+@tzurot/clients:test:      [32m✓[39m mutation routes allow at least the WRITE budget (20s) — no sub-floor writes[32m 1[2mms[22m[39m
+@tzurot/clients:test:      [32m✓[39m retentionPurge outwaits the WRITE default with the 60s erasure-transaction budget[32m 0[2mms[22m[39m
+@tzurot/clients:test:      [32m✓[39m GET routes do not declare an input body schema[32m 1[2mms[22m[39m
+@tzurot/clients:test:      [32m✓[39m GET routes declare meta.safeRead: true[32m 23[2mms[22m[39m
+@tzurot/clients:test: [31m     [31m×[31m PUT routes declare meta.idempotent: true[39m[32m 35[2mms[22m[39m
+@tzurot/clients:test:      [32m✓[39m meta.safeRead and meta.idempotent are not both true on the same route[32m 47[2mms[22m[39m
+@tzurot/clients:test:      [32m✓[39m meta.safeRead and meta.atMostOnce are not both true on the same route[32m 3[2mms[22m[39m
+@tzurot/clients:test:      [32m✓[39m meta.idempotent and meta.atMostOnce are not both true on the same route[32m 11[2mms[22m[39m
+@tzurot/conversation-history:test:  [32m✓[39m src/ConversationMessageMapper.test.ts [2m([22m[2m42 tests[22m[2m)[22m[32m 190[2mms[22m[39m
+@tzurot/config-resolver:test:  [32m✓[39m src/TtsConfigResolver.test.ts [2m([22m[2m23 tests[22m[2m)[22m[32m 169[2mms[22m[39m
+@tzurot/config-resolver:test: 
+@tzurot/config-resolver:test: [2m Test Files [22m [1m[32m6 passed[39m[22m[90m (6)[39m
+@tzurot/config-resolver:test: [2m      Tests [22m [1m[32m208 passed[39m[22m[90m (208)[39m
+@tzurot/config-resolver:test: [2m   Start at [22m 09:57:54
+@tzurot/config-resolver:test: [2m   Duration [22m 7.39s[2m (transform 5.63s, setup 0ms, import 11.21s, tests 1.86s, environment 1ms)[22m
+@tzurot/config-resolver:test: 
+@tzurot/identity:test:  [32m✓[39m src/personality/PersonalityValidator.test.ts [2m([22m[2m21 tests[22m[2m)[22m[32m 86[2mms[22m[39m
+@tzurot/identity:test:  [32m✓[39m src/resolvers/BaseConfigResolver.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 79[2mms[22m[39m
+@tzurot/identity:test: 
+@tzurot/identity:test: [2m Test Files [22m [1m[32m8 passed[39m[22m[90m (8)[39m
+@tzurot/identity:test: [2m      Tests [22m [1m[32m270 passed[39m[22m[90m (270)[39m
+@tzurot/identity:test: [2m   Start at [22m 09:57:53
+@tzurot/identity:test: [2m   Duration [22m 8.84s[2m (transform 4.57s, setup 0ms, import 13.35s, tests 3.41s, environment 1ms)[22m
+@tzurot/identity:test: 
+@tzurot/common-types:test:  [32m✓[39m src/types/jobs.test.ts [2m([22m[2m86 tests[22m[2m)[22m[33m 399[2mms[22m[39m
+@tzurot/cache-invalidation:test:  [32m✓[39m src/SttResolverCacheInvalidationService.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 73[2mms[22m[39m
+@tzurot/cache-invalidation:test:  [32m✓[39m src/TtsConfigCacheInvalidationService.test.ts [2m([22m[2m13 tests[22m[2m)[22m[32m 118[2mms[22m[39m
+@tzurot/config-resolver:test: JUNIT report written to /home/user/tzurot/packages/config-resolver/junit.xml
+@tzurot/clients:test:  [32m✓[39m src/clients/generated-encoding.test.ts [2m([22m[2m24 tests[22m[2m)[22m[33m 553[2mms[22m[39m
+@tzurot/cache-invalidation:test:  [32m✓[39m src/UserCacheInvalidationService.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 85[2mms[22m[39m
+@tzurot/common-types:test:  [32m✓[39m src/schemas/api/configOverrides.test.ts [2m([22m[2m106 tests[22m[2m)[22m[33m 365[2mms[22m[39m
+@tzurot/cache-invalidation:test: 
+@tzurot/cache-invalidation:test: [2m Test Files [22m [1m[32m12 passed[39m[22m[90m (12)[39m
+@tzurot/cache-invalidation:test: [2m      Tests [22m [1m[32m324 passed[39m[22m[90m (324)[39m
+@tzurot/cache-invalidation:test: [2m   Start at [22m 09:57:54
+@tzurot/cache-invalidation:test: [2m   Duration [22m 8.27s[2m (transform 3.60s, setup 0ms, import 8.82s, tests 2.28s, environment 1ms)[22m
+@tzurot/cache-invalidation:test: 
+@tzurot/identity:test: JUNIT report written to /home/user/tzurot/packages/identity/junit.xml
+@tzurot/clients:test:  [32m✓[39m src/routes/types.test.ts [2m([22m[2m17 tests[22m[2m)[22m[32m 50[2mms[22m[39m
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [1m[30m[46m RUN [49m[39m[22m [36mv4.1.12 [39m[90m/home/user/tzurot/packages/tooling[39m
+@tzurot/tooling:test: 
+@tzurot/common-types:test:  [32m✓[39m src/utils/deterministicUuid.test.ts [2m([22m[2m86 tests[22m[2m)[22m[32m 131[2mms[22m[39m
+@tzurot/conversation-history:test:  [32m✓[39m src/siblingReplyMemories.test.ts [2m([22m[2m27 tests[22m[2m)[22m[32m 151[2mms[22m[39m
+@tzurot/cache-invalidation:test: JUNIT report written to /home/user/tzurot/packages/cache-invalidation/junit.xml
+@tzurot/bot-client:test: 
+@tzurot/api-gateway:test: 
+@tzurot/bot-client:test: [1m[30m[46m RUN [49m[39m[22m [36mv4.1.12 [39m[90m/home/user/tzurot/services/bot-client[39m
+@tzurot/bot-client:test: 
+@tzurot/api-gateway:test: [1m[30m[46m RUN [49m[39m[22m [36mv4.1.12 [39m[90m/home/user/tzurot/services/api-gateway[39m
+@tzurot/api-gateway:test: 
+@tzurot/clients:test:  [32m✓[39m src/clients/resultHelpers.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 41[2mms[22m[39m
+@tzurot/conversation-history:test:  [32m✓[39m src/triggerReferenceWriter.test.ts [2m([22m[2m17 tests[22m[2m)[22m[32m 88[2mms[22m[39m
+@tzurot/conversation-history:test: {"level":30,"time":1798027200000,"pid":785,"hostname":"vm","name":"forgotten-memory-erase","due":3,"daysToKeep":30,"msg":"Forgotten memories due for erase (switch off, none erased)"}
+@tzurot/conversation-history:test: {"level":30,"time":1798027200000,"pid":785,"hostname":"vm","name":"forgotten-memory-erase","due":2,"erased":2,"daysToKeep":30,"msg":"Erased forgotten memories"}
+@tzurot/conversation-history:test: {"level":30,"time":1798027200000,"pid":785,"hostname":"vm","name":"forgotten-memory-erase","due":2,"erased":2,"daysToKeep":30,"msg":"Erased forgotten memories"}
+@tzurot/conversation-history:test: {"level":30,"time":1798027200000,"pid":785,"hostname":"vm","name":"forgotten-memory-erase","due":0,"erased":0,"daysToKeep":30,"msg":"Erased forgotten memories"}
+@tzurot/conversation-history:test: {"level":30,"time":1798027200000,"pid":785,"hostname":"vm","name":"forgotten-memory-erase","due":2003,"erased":2003,"daysToKeep":30,"msg":"Erased forgotten memories"}
+@tzurot/conversation-history:test: {"level":30,"time":1798027200000,"pid":785,"hostname":"vm","name":"forgotten-memory-erase","due":1000,"erased":0,"daysToKeep":30,"msg":"Erased forgotten memories"}
+@tzurot/conversation-history:test: {"level":30,"time":1798027200000,"pid":785,"hostname":"vm","name":"forgotten-memory-erase","due":0,"erased":0,"daysToKeep":30,"msg":"Erased forgotten memories"}
+@tzurot/conversation-history:test:  [32m✓[39m src/forgottenMemoryErase.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 125[2mms[22m[39m
+@tzurot/conversation-history:test:  [32m✓[39m src/historyWindow.test.ts [2m([22m[2m16 tests[22m[2m)[22m[33m 1046[2mms[22m[39m
+@tzurot/conversation-history:test:      [33m[2m✓[22m[39m keeps take within (cap - chunk, cap] once full [33m 863[2mms[22m[39m
+@tzurot/common-types:test:  [32m✓[39m src/constants/ai.test.ts [2m([22m[2m78 tests[22m[2m)[22m[32m 140[2mms[22m[39m
+@tzurot/common-types:test:  [32m✓[39m src/schemas/llmAdvancedParams.test.ts [2m([22m[2m89 tests[22m[2m)[22m[32m 241[2mms[22m[39m
+@tzurot/common-types:test:  [32m✓[39m src/schemas/api/history.test.ts [2m([22m[2m83 tests[22m[2m)[22m[33m 383[2mms[22m[39m
+@tzurot/clients:test:  [32m✓[39m src/routes/user/index.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 125[2mms[22m[39m
+@tzurot/clients:test:  [32m✓[39m src/routes/internalRetention.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 49[2mms[22m[39m
+@tzurot/conversation-history:test:  [32m✓[39m src/legacyIncognitoEvidence.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 95[2mms[22m[39m
+@tzurot/conversation-history:test:  [32m✓[39m src/retireMemories.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 100[2mms[22m[39m
+@tzurot/common-types:test:  [32m✓[39m src/utils/logSanitizer.test.ts [2m([22m[2m69 tests[22m[2m)[22m[32m 125[2mms[22m[39m
+@tzurot/clients:test:  [32m✓[39m src/routes/internal.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 56[2mms[22m[39m
+@tzurot/conversation-history:test: {"level":40,"time":1798106285972,"pid":785,"hostname":"vm","name":"MessageMetadataMerge","err":{"type":"Error","message":"connection reset","stack":"Error: connection reset\n    at /home/user/tzurot/packages/conversation-history/src/messageMetadataMerge.test.ts:77:34\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20\n    at new Promise (<anonymous>)\n    at runWithTimeout (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2272:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2956:64"},"id":"a3f1c2d4-0000-4000-8000-000000000001","operation":"test","msg":"Metadata merge failed"}
+@tzurot/common-types:test:  [32m✓[39m src/constants/footerLines.test.ts [2m([22m[2m185 tests[22m[2m)[22m[32m 211[2mms[22m[39m
+@tzurot/conversation-history:test:  [32m✓[39m src/messageMetadataMerge.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 84[2mms[22m[39m
+@tzurot/common-types:test:  [32m✓[39m src/schemas/api/llm-config.test.ts [2m([22m[2m61 tests[22m[2m)[22m[32m 231[2mms[22m[39m
+@tzurot/clients:test:  [32m✓[39m src/routes/user/resources.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 39[2mms[22m[39m
+@tzurot/clients:test:  [32m✓[39m src/routes/admin.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 73[2mms[22m[39m
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mmarkSecretRotated[2m > [22m[2mcreates with the owner-decided default intervals (180d BYOK, 365d rest)
+@tzurot/tooling:test: [22m[39m✅ ledger: byok-encryption-key marked rotated (interval 180d, dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mmarkSecretRotated[2m > [22m[2mcreates with the owner-decided default intervals (180d BYOK, 365d rest)
+@tzurot/tooling:test: [22m[39m✅ ledger: internal-service-secret marked rotated (interval 365d, dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mmarkSecretRotated[2m > [22m[2mwrites intervalDays on update ONLY when explicitly provided (customization survives)
+@tzurot/tooling:test: [22m[39m✅ ledger: byok-encryption-key marked rotated (interval 90d, dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 2 re-encrypts previous-key rows to the current key and leaves current rows alone
+@tzurot/tooling:test: [22m[39m  Redeployed "api-gateway" (new-svc-api-gateway); waiting for SUCCESS…
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 2 re-encrypts previous-key rows to the current key and leaves current rows alone
+@tzurot/tooling:test: [22m[39m  Service "api-gateway" (new-svc-api-gateway) status: SUCCESS
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 2 re-encrypts previous-key rows to the current key and leaves current rows alone
+@tzurot/tooling:test: [22m[39m  Redeployed "ai-worker" (new-svc-ai-worker); waiting for SUCCESS…
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 2 re-encrypts previous-key rows to the current key and leaves current rows alone
+@tzurot/tooling:test: [22m[39m  Service "ai-worker" (new-svc-ai-worker) status: SUCCESS
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 2 re-encrypts previous-key rows to the current key and leaves current rows alone
+@tzurot/tooling:test: [22m[39m  userApiKey: 1 re-encrypted, 1 already current, 0 changed concurrently (skipped), 0 unreadable
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 2 re-encrypts previous-key rows to the current key and leaves current rows alone
+@tzurot/tooling:test: [22m[39m  userCredential: 0 re-encrypted, 0 already current, 0 changed concurrently (skipped), 0 unreadable
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 2 re-encrypts previous-key rows to the current key and leaves current rows alone
+@tzurot/tooling:test: [22m[39m
+@tzurot/tooling:test: All rows verified on the current key. Run stage 3 (finalize).
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 1 (upsert 3 fails — PREVIOUS on first service): honest may-or-may-not-have-applied message, re-run stage 1
+@tzurot/tooling:test: [22m[39m  api-gateway (dev) runs c0ffee000000, which decrypts with API_KEY_ENCRYPTION_KEY_NEXT
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 1 (upsert 3 fails — PREVIOUS on first service): honest may-or-may-not-have-applied message, re-run stage 1
+@tzurot/tooling:test: [22m[39m  ai-worker (dev) runs c0ffee000000, which decrypts with API_KEY_ENCRYPTION_KEY_NEXT
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 1 (upsert 3 fails — PREVIOUS on first service): honest may-or-may-not-have-applied message, re-run stage 1
+@tzurot/tooling:test: [22m[39m  generated a fresh API_KEY_ENCRYPTION_KEY_NEXT (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 1 (upsert 3 fails — PREVIOUS on first service): honest may-or-may-not-have-applied message, re-run stage 1
+@tzurot/tooling:test: [22m[39m  set API_KEY_ENCRYPTION_KEY_NEXT on api-gateway (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 1 (upsert 3 fails — PREVIOUS on first service): honest may-or-may-not-have-applied message, re-run stage 1
+@tzurot/tooling:test: [22m[39m  set API_KEY_ENCRYPTION_KEY_NEXT on ai-worker (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 1 (upsert 3 fails — PREVIOUS on first service): honest may-or-may-not-have-applied message, re-run stage 1
+@tzurot/tooling:test: [22m[39m  Redeployed "api-gateway" (new-svc-api-gateway); waiting for SUCCESS…
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 1 (upsert 3 fails — PREVIOUS on first service): honest may-or-may-not-have-applied message, re-run stage 1
+@tzurot/tooling:test: [22m[39m  Service "api-gateway" (new-svc-api-gateway) status: SUCCESS
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 1 (upsert 3 fails — PREVIOUS on first service): honest may-or-may-not-have-applied message, re-run stage 1
+@tzurot/tooling:test: [22m[39m  api-gateway previous deployment old-svc-api-gateway: REMOVED
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 1 (upsert 3 fails — PREVIOUS on first service): honest may-or-may-not-have-applied message, re-run stage 1
+@tzurot/tooling:test: [22m[39m  Redeployed "ai-worker" (new-svc-ai-worker); waiting for SUCCESS…
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 1 (upsert 3 fails — PREVIOUS on first service): honest may-or-may-not-have-applied message, re-run stage 1
+@tzurot/tooling:test: [22m[39m  Service "ai-worker" (new-svc-ai-worker) status: SUCCESS
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 1 (upsert 3 fails — PREVIOUS on first service): honest may-or-may-not-have-applied message, re-run stage 1
+@tzurot/tooling:test: [22m[39m  ai-worker previous deployment old-svc-ai-worker: REMOVED
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 1 (upsert 3 fails — PREVIOUS on first service): honest may-or-may-not-have-applied message, re-run stage 1
+@tzurot/tooling:test: [22m[39m  api-gateway (dev) runs c0ffee000000, which decrypts with API_KEY_ENCRYPTION_KEY_NEXT
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 1 (upsert 3 fails — PREVIOUS on first service): honest may-or-may-not-have-applied message, re-run stage 1
+@tzurot/tooling:test: [22m[39m  ai-worker (dev) runs c0ffee000000, which decrypts with API_KEY_ENCRYPTION_KEY_NEXT
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 2 (upsert 4 fails — PREVIOUS on second service): honest may-or-may-not-have-applied message, re-run stage 1
+@tzurot/tooling:test: [22m[39m  api-gateway (dev) runs c0ffee000000, which decrypts with API_KEY_ENCRYPTION_KEY_NEXT
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 2 (upsert 4 fails — PREVIOUS on second service): honest may-or-may-not-have-applied message, re-run stage 1
+@tzurot/tooling:test: [22m[39m  ai-worker (dev) runs c0ffee000000, which decrypts with API_KEY_ENCRYPTION_KEY_NEXT
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 2 (upsert 4 fails — PREVIOUS on second service): honest may-or-may-not-have-applied message, re-run stage 1
+@tzurot/tooling:test: [22m[39m  generated a fresh API_KEY_ENCRYPTION_KEY_NEXT (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 2 (upsert 4 fails — PREVIOUS on second service): honest may-or-may-not-have-applied message, re-run stage 1
+@tzurot/tooling:test: [22m[39m  set API_KEY_ENCRYPTION_KEY_NEXT on api-gateway (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 2 (upsert 4 fails — PREVIOUS on second service): honest may-or-may-not-have-applied message, re-run stage 1
+@tzurot/tooling:test: [22m[39m  set API_KEY_ENCRYPTION_KEY_NEXT on ai-worker (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 2 (upsert 4 fails — PREVIOUS on second service): honest may-or-may-not-have-applied message, re-run stage 1
+@tzurot/tooling:test: [22m[39m  Redeployed "api-gateway" (new-svc-api-gateway); waiting for SUCCESS…
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 2 (upsert 4 fails — PREVIOUS on second service): honest may-or-may-not-have-applied message, re-run stage 1
+@tzurot/tooling:test: [22m[39m  Service "api-gateway" (new-svc-api-gateway) status: SUCCESS
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 2 (upsert 4 fails — PREVIOUS on second service): honest may-or-may-not-have-applied message, re-run stage 1
+@tzurot/tooling:test: [22m[39m  api-gateway previous deployment old-svc-api-gateway: REMOVED
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 2 (upsert 4 fails — PREVIOUS on second service): honest may-or-may-not-have-applied message, re-run stage 1
+@tzurot/tooling:test: [22m[39m  Redeployed "ai-worker" (new-svc-ai-worker); waiting for SUCCESS…
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 2 (upsert 4 fails — PREVIOUS on second service): honest may-or-may-not-have-applied message, re-run stage 1
+@tzurot/tooling:test: [22m[39m  Service "ai-worker" (new-svc-ai-worker) status: SUCCESS
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 2 (upsert 4 fails — PREVIOUS on second service): honest may-or-may-not-have-applied message, re-run stage 1
+@tzurot/tooling:test: [22m[39m  ai-worker previous deployment old-svc-ai-worker: REMOVED
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 2 (upsert 4 fails — PREVIOUS on second service): honest may-or-may-not-have-applied message, re-run stage 1
+@tzurot/tooling:test: [22m[39m  api-gateway (dev) runs c0ffee000000, which decrypts with API_KEY_ENCRYPTION_KEY_NEXT
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 2 (upsert 4 fails — PREVIOUS on second service): honest may-or-may-not-have-applied message, re-run stage 1
+@tzurot/tooling:test: [22m[39m  ai-worker (dev) runs c0ffee000000, which decrypts with API_KEY_ENCRYPTION_KEY_NEXT
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 2 (upsert 4 fails — PREVIOUS on second service): honest may-or-may-not-have-applied message, re-run stage 1
+@tzurot/tooling:test: [22m[39m  set API_KEY_ENCRYPTION_KEY_PREVIOUS on api-gateway (dev)
+@tzurot/tooling:test: 
+@tzurot/common-types:test: {"level":30,"time":1798106287121,"pid":900,"hostname":"vm","name":"HistoryMerger","messageId":"msg-1","contentLength":30,"msg":"Recovered empty DB message content from extended context"}
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 3 (upsert 5 fails — CURRENT on first service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  api-gateway (dev) runs c0ffee000000, which decrypts with API_KEY_ENCRYPTION_KEY_NEXT
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 3 (upsert 5 fails — CURRENT on first service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  ai-worker (dev) runs c0ffee000000, which decrypts with API_KEY_ENCRYPTION_KEY_NEXT
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 3 (upsert 5 fails — CURRENT on first service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  generated a fresh API_KEY_ENCRYPTION_KEY_NEXT (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 3 (upsert 5 fails — CURRENT on first service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  set API_KEY_ENCRYPTION_KEY_NEXT on api-gateway (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 3 (upsert 5 fails — CURRENT on first service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  set API_KEY_ENCRYPTION_KEY_NEXT on ai-worker (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 3 (upsert 5 fails — CURRENT on first service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  Redeployed "api-gateway" (new-svc-api-gateway); waiting for SUCCESS…
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 3 (upsert 5 fails — CURRENT on first service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  Service "api-gateway" (new-svc-api-gateway) status: SUCCESS
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 3 (upsert 5 fails — CURRENT on first service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  api-gateway previous deployment old-svc-api-gateway: REMOVED
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 3 (upsert 5 fails — CURRENT on first service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  Redeployed "ai-worker" (new-svc-ai-worker); waiting for SUCCESS…
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 3 (upsert 5 fails — CURRENT on first service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  Service "ai-worker" (new-svc-ai-worker) status: SUCCESS
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 3 (upsert 5 fails — CURRENT on first service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  ai-worker previous deployment old-svc-ai-worker: REMOVED
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 3 (upsert 5 fails — CURRENT on first service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  api-gateway (dev) runs c0ffee000000, which decrypts with API_KEY_ENCRYPTION_KEY_NEXT
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 3 (upsert 5 fails — CURRENT on first service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  ai-worker (dev) runs c0ffee000000, which decrypts with API_KEY_ENCRYPTION_KEY_NEXT
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 3 (upsert 5 fails — CURRENT on first service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  set API_KEY_ENCRYPTION_KEY_PREVIOUS on api-gateway (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 3 (upsert 5 fails — CURRENT on first service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  set API_KEY_ENCRYPTION_KEY_PREVIOUS on ai-worker (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 4 (upsert 6 fails — CURRENT on second service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  api-gateway (dev) runs c0ffee000000, which decrypts with API_KEY_ENCRYPTION_KEY_NEXT
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 4 (upsert 6 fails — CURRENT on second service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  ai-worker (dev) runs c0ffee000000, which decrypts with API_KEY_ENCRYPTION_KEY_NEXT
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 4 (upsert 6 fails — CURRENT on second service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  generated a fresh API_KEY_ENCRYPTION_KEY_NEXT (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 4 (upsert 6 fails — CURRENT on second service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  set API_KEY_ENCRYPTION_KEY_NEXT on api-gateway (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 4 (upsert 6 fails — CURRENT on second service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  set API_KEY_ENCRYPTION_KEY_NEXT on ai-worker (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 4 (upsert 6 fails — CURRENT on second service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  Redeployed "api-gateway" (new-svc-api-gateway); waiting for SUCCESS…
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 4 (upsert 6 fails — CURRENT on second service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  Service "api-gateway" (new-svc-api-gateway) status: SUCCESS
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 4 (upsert 6 fails — CURRENT on second service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  api-gateway previous deployment old-svc-api-gateway: REMOVED
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 4 (upsert 6 fails — CURRENT on second service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  Redeployed "ai-worker" (new-svc-ai-worker); waiting for SUCCESS…
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 4 (upsert 6 fails — CURRENT on second service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  Service "ai-worker" (new-svc-ai-worker) status: SUCCESS
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 4 (upsert 6 fails — CURRENT on second service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  ai-worker previous deployment old-svc-ai-worker: REMOVED
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 4 (upsert 6 fails — CURRENT on second service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  api-gateway (dev) runs c0ffee000000, which decrypts with API_KEY_ENCRYPTION_KEY_NEXT
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 4 (upsert 6 fails — CURRENT on second service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  ai-worker (dev) runs c0ffee000000, which decrypts with API_KEY_ENCRYPTION_KEY_NEXT
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 4 (upsert 6 fails — CURRENT on second service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  set API_KEY_ENCRYPTION_KEY_PREVIOUS on api-gateway (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 4 (upsert 6 fails — CURRENT on second service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  set API_KEY_ENCRYPTION_KEY_PREVIOUS on ai-worker (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 failure state 4 (upsert 6 fails — CURRENT on second service): re-run stage 1 and follow what it reports, with deploy:redeploy commands
+@tzurot/tooling:test: [22m[39m  set API_KEY_ENCRYPTION_KEY on api-gateway (dev)
+@tzurot/tooling:test: 
+@tzurot/common-types:test: {"level":30,"time":1798106287131,"pid":900,"hostname":"vm","name":"HistoryMerger","messageId":"msg-1","contentLength":21,"msg":"Recovered empty DB message content from extended context"}
+@tzurot/common-types:test: {"level":30,"time":1798106287132,"pid":900,"hostname":"vm","name":"HistoryMerger","messageId":"msg-1","contentLength":40,"msg":"Recovered empty DB message content from extended context"}
+@tzurot/conversation-history:test:  [32m✓[39m src/forwardedOriginWriter.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 73[2mms[22m[39m
+@tzurot/common-types:test:  [32m✓[39m src/utils/historyMerger.test.ts [2m([22m[2m25 tests[22m[2m)[22m[32m 81[2mms[22m[39m
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 attempts both redeploys and throws when one service fails to redeploy
+@tzurot/tooling:test: [22m[39m  api-gateway (dev) runs c0ffee000000, which decrypts with API_KEY_ENCRYPTION_KEY_NEXT
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 attempts both redeploys and throws when one service fails to redeploy
+@tzurot/tooling:test: [22m[39m  ai-worker (dev) runs c0ffee000000, which decrypts with API_KEY_ENCRYPTION_KEY_NEXT
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 attempts both redeploys and throws when one service fails to redeploy
+@tzurot/tooling:test: [22m[39m  generated a fresh API_KEY_ENCRYPTION_KEY_NEXT (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 attempts both redeploys and throws when one service fails to redeploy
+@tzurot/tooling:test: [22m[39m  set API_KEY_ENCRYPTION_KEY_NEXT on api-gateway (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 attempts both redeploys and throws when one service fails to redeploy
+@tzurot/tooling:test: [22m[39m  set API_KEY_ENCRYPTION_KEY_NEXT on ai-worker (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 attempts both redeploys and throws when one service fails to redeploy
+@tzurot/tooling:test: [22m[39m  Redeployed "api-gateway" (new-svc-api-gateway); waiting for SUCCESS…
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 attempts both redeploys and throws when one service fails to redeploy
+@tzurot/tooling:test: [22m[39m  Service "api-gateway" (new-svc-api-gateway) status: SUCCESS
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 attempts both redeploys and throws when one service fails to redeploy
+@tzurot/tooling:test: [22m[39m  api-gateway previous deployment old-svc-api-gateway: REMOVED
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 attempts both redeploys and throws when one service fails to redeploy
+@tzurot/tooling:test: [22m[39m  Redeployed "ai-worker" (new-svc-ai-worker); waiting for SUCCESS…
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 attempts both redeploys and throws when one service fails to redeploy
+@tzurot/tooling:test: [22m[39m  Service "ai-worker" (new-svc-ai-worker) status: SUCCESS
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 attempts both redeploys and throws when one service fails to redeploy
+@tzurot/tooling:test: [22m[39m  ai-worker previous deployment old-svc-ai-worker: REMOVED
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 attempts both redeploys and throws when one service fails to redeploy
+@tzurot/tooling:test: [22m[39m  api-gateway (dev) runs c0ffee000000, which decrypts with API_KEY_ENCRYPTION_KEY_NEXT
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 attempts both redeploys and throws when one service fails to redeploy
+@tzurot/tooling:test: [22m[39m  ai-worker (dev) runs c0ffee000000, which decrypts with API_KEY_ENCRYPTION_KEY_NEXT
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 attempts both redeploys and throws when one service fails to redeploy
+@tzurot/tooling:test: [22m[39m  set API_KEY_ENCRYPTION_KEY_PREVIOUS on api-gateway (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 attempts both redeploys and throws when one service fails to redeploy
+@tzurot/tooling:test: [22m[39m  set API_KEY_ENCRYPTION_KEY_PREVIOUS on ai-worker (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 attempts both redeploys and throws when one service fails to redeploy
+@tzurot/tooling:test: [22m[39m  set API_KEY_ENCRYPTION_KEY on api-gateway (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 attempts both redeploys and throws when one service fails to redeploy
+@tzurot/tooling:test: [22m[39m  set API_KEY_ENCRYPTION_KEY on ai-worker (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 attempts both redeploys and throws when one service fails to redeploy
+@tzurot/tooling:test: [22m[39m  deleted API_KEY_ENCRYPTION_KEY_NEXT on api-gateway (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 attempts both redeploys and throws when one service fails to redeploy
+@tzurot/tooling:test: [22m[39m  deleted API_KEY_ENCRYPTION_KEY_NEXT on ai-worker (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 1 attempts both redeploys and throws when one service fails to redeploy
+@tzurot/tooling:test: [22m[39m  redeployed ai-worker (dev)
+@tzurot/tooling:test:   failed to redeploy api-gateway (dev): redeploy boom
+@tzurot/tooling:test: 
+@tzurot/tooling:test: Both services hold both keys in Railway, but api-gateway failed to redeploy and still runs its old process until redeployed. Run stage 2 once both services' latest deployments have settled: it redeploys both services itself and waits for each new deployment to reach SUCCESS before touching any row. If a service's latest deployment is FAILED, CRASHED, REMOVED or SKIPPED, fix it in the Railway dashboard until its latest deployment is SUCCESS first, because stage 2's readiness check refuses it (`pnpm ops deploy:redeploy` refuses it too).
+@tzurot/tooling:test: 
+@tzurot/common-types:test:  [32m✓[39m src/constants/error.test.ts [2m([22m[2m65 tests[22m[2m)[22m[32m 212[2mms[22m[39m
+@tzurot/conversation-history:test:  [32m✓[39m src/purgeUntriggeredMemories.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 126[2mms[22m[39m
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 2 through the real redeploy wait (only the Railway API mocked)[2m > [22m[2mstage 2 skips (never overwrites) a row that changed between snapshot and write
+@tzurot/tooling:test: [22m[39m  Redeployed "api-gateway" (new-svc-api-gateway); waiting for SUCCESS…
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 2 through the real redeploy wait (only the Railway API mocked)[2m > [22m[2mstage 2 skips (never overwrites) a row that changed between snapshot and write
+@tzurot/tooling:test: [22m[39m  Service "api-gateway" (new-svc-api-gateway) status: SUCCESS
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 2 through the real redeploy wait (only the Railway API mocked)[2m > [22m[2mstage 2 skips (never overwrites) a row that changed between snapshot and write
+@tzurot/tooling:test: [22m[39m  Redeployed "ai-worker" (new-svc-ai-worker); waiting for SUCCESS…
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 2 through the real redeploy wait (only the Railway API mocked)[2m > [22m[2mstage 2 skips (never overwrites) a row that changed between snapshot and write
+@tzurot/tooling:test: [22m[39m  Service "ai-worker" (new-svc-ai-worker) status: SUCCESS
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 2 through the real redeploy wait (only the Railway API mocked)[2m > [22m[2mstage 2 skips (never overwrites) a row that changed between snapshot and write
+@tzurot/tooling:test: [22m[39m  userApiKey: 0 re-encrypted, 0 already current, 1 changed concurrently (skipped), 0 unreadable
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 2 through the real redeploy wait (only the Railway API mocked)[2m > [22m[2mstage 2 skips (never overwrites) a row that changed between snapshot and write
+@tzurot/tooling:test: [22m[39m  userCredential: 0 re-encrypted, 0 already current, 0 changed concurrently (skipped), 0 unreadable
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 2 through the real redeploy wait (only the Railway API mocked)[2m > [22m[2mstage 2 skips (never overwrites) a row that changed between snapshot and write
+@tzurot/tooling:test: [22m[39m
+@tzurot/tooling:test: All rows verified on the current key. Run stage 3 (finalize).
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 2 through the real redeploy wait (only the Railway API mocked)[2m > [22m[2mstage 2 refuses, writing no row, when only ai-worker CURRENT changes during the waits
+@tzurot/tooling:test: [22m[39m  Redeployed "api-gateway" (new-svc-api-gateway); waiting for SUCCESS…
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 2 through the real redeploy wait (only the Railway API mocked)[2m > [22m[2mstage 2 refuses, writing no row, when only ai-worker CURRENT changes during the waits
+@tzurot/tooling:test: [22m[39m  Service "api-gateway" (new-svc-api-gateway) status: SUCCESS
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 2 through the real redeploy wait (only the Railway API mocked)[2m > [22m[2mstage 2 refuses, writing no row, when only ai-worker CURRENT changes during the waits
+@tzurot/tooling:test: [22m[39m  Redeployed "ai-worker" (new-svc-ai-worker); waiting for SUCCESS…
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 2 through the real redeploy wait (only the Railway API mocked)[2m > [22m[2mstage 2 refuses, writing no row, when only ai-worker CURRENT changes during the waits
+@tzurot/tooling:test: [22m[39m  Service "ai-worker" (new-svc-ai-worker) status: SUCCESS
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 deletes PREVIOUS on both services via the API, redeploys both, then stamps the ledger
+@tzurot/tooling:test: [22m[39m  deleted API_KEY_ENCRYPTION_KEY_PREVIOUS on api-gateway (dev)
+@tzurot/tooling:test: 
+@tzurot/common-types:test:  [32m✓[39m src/utils/encryption.test.ts [2m([22m[2m60 tests[22m[2m)[22m[33m 304[2mms[22m[39m
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 deletes PREVIOUS on both services via the API, redeploys both, then stamps the ledger
+@tzurot/tooling:test: [22m[39m  deleted API_KEY_ENCRYPTION_KEY_PREVIOUS on ai-worker (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 deletes PREVIOUS on both services via the API, redeploys both, then stamps the ledger
+@tzurot/tooling:test: [22m[39m  API_KEY_ENCRYPTION_KEY_NEXT already absent on api-gateway (dev)
+@tzurot/tooling:test:   API_KEY_ENCRYPTION_KEY_NEXT already absent on ai-worker (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 deletes PREVIOUS on both services via the API, redeploys both, then stamps the ledger
+@tzurot/tooling:test: [22m[39m  redeployed api-gateway (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 deletes PREVIOUS on both services via the API, redeploys both, then stamps the ledger
+@tzurot/tooling:test: [22m[39m  redeployed ai-worker (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 deletes PREVIOUS on both services via the API, redeploys both, then stamps the ledger
+@tzurot/tooling:test: [22m[39m✅ ledger: byok-encryption-key marked rotated (interval 180d, dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 deletes PREVIOUS on both services via the API, redeploys both, then stamps the ledger
+@tzurot/tooling:test: [22m[39m
+@tzurot/tooling:test: Stage 3 complete — PREVIOUS (and any leftover NEXT) deleted, redeploys requested, ledger stamped. The window is closed in the running services once both new deployments are live.
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 skips the delete when PREVIOUS is already absent but still redeploys and stamps
+@tzurot/tooling:test: [22m[39m  API_KEY_ENCRYPTION_KEY_PREVIOUS already absent on api-gateway (dev)
+@tzurot/tooling:test:   API_KEY_ENCRYPTION_KEY_PREVIOUS already absent on ai-worker (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 skips the delete when PREVIOUS is already absent but still redeploys and stamps
+@tzurot/tooling:test: [22m[39m  API_KEY_ENCRYPTION_KEY_NEXT already absent on api-gateway (dev)
+@tzurot/tooling:test:   API_KEY_ENCRYPTION_KEY_NEXT already absent on ai-worker (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 skips the delete when PREVIOUS is already absent but still redeploys and stamps
+@tzurot/tooling:test: [22m[39m  redeployed api-gateway (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 skips the delete when PREVIOUS is already absent but still redeploys and stamps
+@tzurot/tooling:test: [22m[39m  redeployed ai-worker (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 skips the delete when PREVIOUS is already absent but still redeploys and stamps
+@tzurot/tooling:test: [22m[39m✅ ledger: byok-encryption-key marked rotated (interval 180d, dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 skips the delete when PREVIOUS is already absent but still redeploys and stamps
+@tzurot/tooling:test: [22m[39m
+@tzurot/tooling:test: Stage 3 complete — PREVIOUS (and any leftover NEXT) deleted, redeploys requested, ledger stamped. The window is closed in the running services once both new deployments are live.
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 still deletes PREVIOUS when it is present as an empty string on both services
+@tzurot/tooling:test: [22m[39m  deleted API_KEY_ENCRYPTION_KEY_PREVIOUS on api-gateway (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 still deletes PREVIOUS when it is present as an empty string on both services
+@tzurot/tooling:test: [22m[39m  deleted API_KEY_ENCRYPTION_KEY_PREVIOUS on ai-worker (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 still deletes PREVIOUS when it is present as an empty string on both services
+@tzurot/tooling:test: [22m[39m  API_KEY_ENCRYPTION_KEY_NEXT already absent on api-gateway (dev)
+@tzurot/tooling:test:   API_KEY_ENCRYPTION_KEY_NEXT already absent on ai-worker (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 still deletes PREVIOUS when it is present as an empty string on both services
+@tzurot/tooling:test: [22m[39m  redeployed api-gateway (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 still deletes PREVIOUS when it is present as an empty string on both services
+@tzurot/tooling:test: [22m[39m  redeployed ai-worker (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 still deletes PREVIOUS when it is present as an empty string on both services
+@tzurot/tooling:test: [22m[39m✅ ledger: byok-encryption-key marked rotated (interval 180d, dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 still deletes PREVIOUS when it is present as an empty string on both services
+@tzurot/tooling:test: [22m[39m
+@tzurot/tooling:test: Stage 3 complete — PREVIOUS (and any leftover NEXT) deleted, redeploys requested, ledger stamped. The window is closed in the running services once both new deployments are live.
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 does not stamp the ledger when a redeploy fails, and its repair names the redeploy + mark-rotated commands
+@tzurot/tooling:test: [22m[39m  deleted API_KEY_ENCRYPTION_KEY_PREVIOUS on api-gateway (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 does not stamp the ledger when a redeploy fails, and its repair names the redeploy + mark-rotated commands
+@tzurot/tooling:test: [22m[39m  deleted API_KEY_ENCRYPTION_KEY_PREVIOUS on ai-worker (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 does not stamp the ledger when a redeploy fails, and its repair names the redeploy + mark-rotated commands
+@tzurot/tooling:test: [22m[39m  API_KEY_ENCRYPTION_KEY_NEXT already absent on api-gateway (dev)
+@tzurot/tooling:test:   API_KEY_ENCRYPTION_KEY_NEXT already absent on ai-worker (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 does not stamp the ledger when a redeploy fails, and its repair names the redeploy + mark-rotated commands
+@tzurot/tooling:test: [22m[39m  redeployed api-gateway (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 does not stamp the ledger when a redeploy fails, and its repair names the redeploy + mark-rotated commands
+@tzurot/tooling:test: [22m[39m  failed to redeploy ai-worker (dev): redeploy boom
+@tzurot/tooling:test: 
+@tzurot/tooling:test: API_KEY_ENCRYPTION_KEY_PREVIOUS is deleted from Railway, but ai-worker still holds it in memory until it restarts. Redeploy ai-worker with `pnpm ops deploy:redeploy --env dev --service ai-worker --yes`, wait for each redeploy to reach SUCCESS, then stamp the ledger: `pnpm ops secrets:mark-rotated byok-encryption-key --env dev`.
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 sends a REFUSED redeploy to the dashboard first and keeps the command only as the retry
+@tzurot/tooling:test: [22m[39m  deleted API_KEY_ENCRYPTION_KEY_PREVIOUS on api-gateway (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 sends a REFUSED redeploy to the dashboard first and keeps the command only as the retry
+@tzurot/tooling:test: [22m[39m  deleted API_KEY_ENCRYPTION_KEY_PREVIOUS on ai-worker (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 sends a REFUSED redeploy to the dashboard first and keeps the command only as the retry
+@tzurot/tooling:test: [22m[39m  API_KEY_ENCRYPTION_KEY_NEXT already absent on api-gateway (dev)
+@tzurot/tooling:test:   API_KEY_ENCRYPTION_KEY_NEXT already absent on ai-worker (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 sends a REFUSED redeploy to the dashboard first and keeps the command only as the retry
+@tzurot/tooling:test: [22m[39m  redeployed api-gateway (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 sends a REFUSED redeploy to the dashboard first and keeps the command only as the retry
+@tzurot/tooling:test: [22m[39m  failed to redeploy ai-worker (dev): ai-worker's latest deployment is BUILDING
+@tzurot/tooling:test: 
+@tzurot/tooling:test: API_KEY_ENCRYPTION_KEY_PREVIOUS is deleted from Railway, but ai-worker still holds it in memory until it restarts. ai-worker: the redeploy was refused because the latest deployment is not SUCCESS — wait for it to settle, or fix it in the Railway dashboard, then redeploy it with `pnpm ops deploy:redeploy --env dev --service ai-worker --yes`, wait for it to reach SUCCESS, then stamp the ledger: `pnpm ops secrets:mark-rotated byok-encryption-key --env dev`.
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 attempts both redeploys and names both services when both redeploys fail
+@tzurot/tooling:test: [22m[39m  deleted API_KEY_ENCRYPTION_KEY_PREVIOUS on api-gateway (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 attempts both redeploys and names both services when both redeploys fail
+@tzurot/tooling:test: [22m[39m  deleted API_KEY_ENCRYPTION_KEY_PREVIOUS on ai-worker (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 attempts both redeploys and names both services when both redeploys fail
+@tzurot/tooling:test: [22m[39m  API_KEY_ENCRYPTION_KEY_NEXT already absent on api-gateway (dev)
+@tzurot/tooling:test:   API_KEY_ENCRYPTION_KEY_NEXT already absent on ai-worker (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 attempts both redeploys and names both services when both redeploys fail
+@tzurot/tooling:test: [22m[39m  failed to redeploy api-gateway (dev): redeploy boom
+@tzurot/tooling:test:   failed to redeploy ai-worker (dev): redeploy boom
+@tzurot/tooling:test: 
+@tzurot/tooling:test: API_KEY_ENCRYPTION_KEY_PREVIOUS is deleted from Railway, but api-gateway, ai-worker still hold it in memory until they restart. Redeploy api-gateway, ai-worker with `pnpm ops deploy:redeploy --env dev --service api-gateway --yes`; `pnpm ops deploy:redeploy --env dev --service ai-worker --yes`, wait for each redeploy to reach SUCCESS, then stamp the ledger: `pnpm ops secrets:mark-rotated byok-encryption-key --env dev`.
+@tzurot/tooling:test: 
+@tzurot/conversation-history:test:  [32m✓[39m src/assistantSummaryLookup.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 173[2mms[22m[39m
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 stops with the var-delete repair when a delete fails
+@tzurot/tooling:test: [22m[39m  deleted API_KEY_ENCRYPTION_KEY_PREVIOUS on api-gateway (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage 3 records an already-absent service in absentNow when a later delete fails
+@tzurot/tooling:test: [22m[39m  API_KEY_ENCRYPTION_KEY_PREVIOUS already absent on api-gateway (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage finalize with resume: true skips the delete when PREVIOUS is already absent and finishes with a redeploy and a stamp
+@tzurot/tooling:test: [22m[39m  API_KEY_ENCRYPTION_KEY_PREVIOUS already absent on api-gateway (dev)
+@tzurot/tooling:test:   API_KEY_ENCRYPTION_KEY_PREVIOUS already absent on ai-worker (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage finalize with resume: true skips the delete when PREVIOUS is already absent and finishes with a redeploy and a stamp
+@tzurot/tooling:test: [22m[39m  API_KEY_ENCRYPTION_KEY_NEXT already absent on api-gateway (dev)
+@tzurot/tooling:test:   API_KEY_ENCRYPTION_KEY_NEXT already absent on ai-worker (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage finalize with resume: true skips the delete when PREVIOUS is already absent and finishes with a redeploy and a stamp
+@tzurot/tooling:test: [22m[39m  redeployed api-gateway (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage finalize with resume: true skips the delete when PREVIOUS is already absent and finishes with a redeploy and a stamp
+@tzurot/tooling:test: [22m[39m  redeployed ai-worker (dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage finalize with resume: true skips the delete when PREVIOUS is already absent and finishes with a redeploy and a stamp
+@tzurot/tooling:test: [22m[39m✅ ledger: byok-encryption-key marked rotated (interval 180d, dev)
+@tzurot/tooling:test: 
+@tzurot/tooling:test: [90mstdout[2m | src/secrets/rotation.test.ts[2m > [22m[2mrotateByokKey[2m > [22m[2mstage finalize with resume: true skips the delete when PREVIOUS is already absent and finishes with a redeploy and a stamp
+@tzurot/tooling:test: [22m[39m
+@tzurot/tooling:test: Stage 3 complete — PREVIOUS (and any leftover NEXT) deleted, redeploys requested, ledger stamped. The window is closed in the running services once both new deployments are live.
+@tzurot/tooling:test: 
+@tzurot/clients:test:  [32m✓[39m src/routes/user/configs.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 38[2mms[22m[39m
+@tzurot/tooling:test:  [32m✓[39m src/dev/backlogLint.test.ts [2m([22m[2m89 tests[22m[2m)[22m[33m 785[2mms[22m[39m
+@tzurot/tooling:test:  [32m✓[39m src/secrets/rotation.test.ts [2m([22m[2m82 tests[22m[2m)[22m[33m 935[2mms[22m[39m
+@tzurot/clients:test:  [32m✓[39m src/routes/user/memory.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 44[2mms[22m[39m
+@tzurot/clients:test:  [32m✓[39m src/routes/user/ownership.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 30[2mms[22m[39m
+@tzurot/tooling:test:  [32m✓[39m src/audits/advisories.test.ts [2m([22m[2m73 tests[22m[2m)[22m[33m 582[2mms[22m[39m
+@tzurot/conversation-history:test:  [32m✓[39m src/siblingCandidates.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 148[2mms[22m[39m
+@tzurot/conversation-history:test:  [32m✓[39m src/untriggeredMemoryCandidates.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 81[2mms[22m[39m
+@tzurot/conversation-history:test:  [32m✓[39m src/liveTwins.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 85[2mms[22m[39m
+@tzurot/ai-worker:test:  [32m✓[39m src/services/ReferencedMessageFormatter.test.ts [2m([22m[2m93 tests[22m[2m)[22m[33m 474[2mms[22m[39m
+@tzurot/common-types:test:  [32m✓[39m src/schemas/api/memory.test.ts [2m([22m[2m73 tests[22m[2m)[22m[32m 224[2mms[22m[39m
+@tzurot/clients:test:  [32m✓[39m src/routes/user/diagnostics.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 22[2mms[22m[39m
+@tzurot/common-types:test:  [32m✓[39m src/types/api-types.test.ts [2m([22m[2m27 tests[22m[2m)[22m[32m 189[2mms[22m[39m
+@tzurot/conversation-history:test:  [32m✓[39m src/replyMemoryMatch.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 68[2mms[22m[39m
+@tzurot/clients:test:  [32m✓[39m src/routes/user/config-overrides.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 63[2mms[22m[39m
+@tzurot/tooling:test:  [32m✓[39m src/test/generate-schema.test.ts [2m([22m[2m54 tests[22m[2m)[22m[33m 422[2mms[22m[39m
+@tzurot/clients:test:  [32m✓[39m src/routes/user/account.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 32[2mms[22m[39m
+@tzurot/conversation-history:test:  [32m✓[39m src/pinnedChunkGroups.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 64[2mms[22m[39m
+@tzurot/api-gateway:test:  [32m✓[39m src/utils/jobChainOrchestrator.test.ts [2m([22m[2m53 tests[22m[2m)[22m[33m 509[2mms[22m[39m
+@tzurot/common-types:test:  [32m✓[39m src/config/config.test.ts [2m([22m[2m49 tests[22m[2m)[22m[33m 352[2mms[22m[39m
+@tzurot/ai-worker:test:  [32m✓[39m src/jobs/handlers/pipeline/steps/GenerationStep.test.ts [2m([22m[2m92 tests[22m[2m)[22m[33m 922[2mms[22m[39m
+@tzurot/conversation-history:test:  [32m✓[39m src/clientCapability.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+@tzurot/api-gateway:test:  [32m✓[39m src/routes/user/llm-config.test.ts [2m([22m[2m56 tests[22m[2m)[22m[33m 770[2mms[22m[39m
+@tzurot/common-types:test:  [32m✓[39m src/utils/extendedContextPersonaResolver.test.ts [2m([22m[2m17 tests[22m[2m)[22m[32m 97[2mms[22m[39m
+@tzurot/conversation-history:test:  [32m✓[39m src/digestPending.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 39[2mms[22m[39m
+@tzurot/tooling:test:  [32m✓[39m src/gh/ci-gate.test.ts [2m([22m[2m87 tests[22m[2m)[22m[33m 1127[2mms[22m[39m
+@tzurot/tooling:test:  [32m✓[39m src/deployment/railway-api.test.ts [2m([22m[2m63 tests[22m[2m)[22m[33m 438[2mms[22m[39m
+@tzurot/conversation-history:test:  [32m✓[39m src/tableChoice.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 51[2mms[22m[39m
+@tzurot/clients:test:  [32m✓[39m src/routes/user/feedback.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 20[2mms[22m[39m
+@tzurot/clients:test: 
+@tzurot/clients:test: [31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+@tzurot/clients:test: 
+@tzurot/clients:test: [41m[1m FAIL [22m[49m src/routes/manifest.test.ts[2m > [22mcentral route manifest[2m > [22mPUT routes declare meta.idempotent: true
+@tzurot/clients:test: [31m[1mAssertionError[22m: setSessionMode (PUT) should declare meta.idempotent: true — PUT is idempotent by HTTP convention: expected undefined to be true // Object.is equality[39m
+@tzurot/clients:test: 
+@tzurot/clients:test: [32m- Expected:[39m
+@tzurot/clients:test: true
+@tzurot/clients:test: 
+@tzurot/clients:test: [31m+ Received:[39m
+@tzurot/clients:test: undefined
+@tzurot/clients:test: 
+@tzurot/clients:test: [36m [2m❯[22m src/routes/manifest.test.ts:[2m319:11[22m[39m
+@tzurot/clients:test:     [90m317|[39m           route[33m.[39mmeta[33m?.[39midempotent[33m,[39m
+@tzurot/clients:test:     [90m318|[39m           `${key} (PUT) should declare meta.idempotent: true — PUT is …
+@tzurot/clients:test:     [90m319|[39m         )[33m.[39m[34mtoBe[39m([35mtrue[39m)[33m;[39m
+@tzurot/clients:test:     [90m   |[39m           [31m^[39m
+@tzurot/clients:test:     [90m320|[39m       }
+@tzurot/clients:test:     [90m321|[39m     }
+@tzurot/clients:test: 
+@tzurot/clients:test: 
+@tzurot/clients:test: [31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+@tzurot/clients:test: 
+@tzurot/clients:test: [2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m18 passed[39m[22m[90m (19)[39m
+@tzurot/clients:test: [2m      Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m223 passed[39m[22m[90m (224)[39m
+@tzurot/clients:test: [2m   Start at [22m 09:57:54
+@tzurot/clients:test: [2m   Duration [22m 16.94s[2m (transform 8.20s, setup 0ms, import 25.64s, tests 2.69s, environment 2ms)[22m
+@tzurot/clients:test: 
+@tzurot/clients:test: JUNIT report written to /home/user/tzurot/packages/clients/junit.xml
+@tzurot/conversation-history:test:  [32m✓[39m src/lockHistoryRows.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+@tzurot/conversation-history:test: 
+@tzurot/conversation-history:test: [2m Test Files [22m [1m[32m26 passed[39m[22m[90m (26)[39m
+@tzurot/conversation-history:test: [2m      Tests [22m [1m[32m505 passed[39m[22m[90m (505)[39m
+@tzurot/conversation-history:test: [2m   Start at [22m 09:57:53
+@tzurot/conversation-history:test: [2m   Duration [22m 17.63s[2m (transform 8.51s, setup 0ms, import 19.61s, tests 5.02s, environment 15ms)[22m
+@tzurot/conversation-history:test: 
+@tzurot/clients:test:  ELIFECYCLE  Test failed. See above for more details.
+@tzurot/common-types:test:  [32m✓[39m src/schemas/api/persona.test.ts [2m([22m[2m54 tests[22m[2m)[22m[32m 187[2mms[22m[39m
+@tzurot/common-types:test:  ELIFECYCLE  Test failed. See above for more details.
+@tzurot/conversation-history:test:  ELIFECYCLE  Test failed. See above for more details.
+@tzurot/tooling:test:  ELIFECYCLE  Test failed. See above for more details.
+@tzurot/ai-worker:test:  ELIFECYCLE  Test failed. See above for more details.
+@tzurot/api-gateway:test:  ELIFECYCLE  Test failed. See above for more details.
+@tzurot/bot-client:test:  ELIFECYCLE  Test failed. See above for more details.
+@tzurot/clients#test:  ERROR  command (/home/user/tzurot/packages/clients) /opt/node24/bin/pnpm run test exited (1)
+
+ Tasks:    21 successful, 28 total
+Cached:    13 cached, 28 total
+  Time:    20.915s 
+Failed:    @tzurot/clients#test
+
+ WARNING  no output files found for task @tzurot/scripts#test. Please check your `outputs` key in `turbo.json`
+ ERROR  run failed: command  exited (1)
+ ELIFECYCLE  Test failed. See above for more details.
