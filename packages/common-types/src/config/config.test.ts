@@ -414,6 +414,16 @@ describe('config', () => {
         envSchema.parse({ RETENTION_AUTORUN_ENABLED: 'False' }).RETENTION_AUTORUN_ENABLED
       ).toBe(false);
     });
+
+    it('defaults FORGOTTEN_MEMORY_ERASE_ENABLED to false and only the exact string "true" turns it on', () => {
+      expect(envSchema.parse({}).FORGOTTEN_MEMORY_ERASE_ENABLED).toBe(false);
+      expect(
+        envSchema.parse({ FORGOTTEN_MEMORY_ERASE_ENABLED: 'true' }).FORGOTTEN_MEMORY_ERASE_ENABLED
+      ).toBe(true);
+      expect(
+        envSchema.parse({ FORGOTTEN_MEMORY_ERASE_ENABLED: '1' }).FORGOTTEN_MEMORY_ERASE_ENABLED
+      ).toBe(false);
+    });
   });
 
   describe('assertDeployedNodeEnv', () => {

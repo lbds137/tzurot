@@ -12,6 +12,8 @@
  *
  * Idempotent: ids derive from the pair's identity, inserts are
  * ON CONFLICT (id) DO NOTHING, and ids already present are not re-embedded.
+ * A rerun over old history can bring back a memory the forgotten-memory erase
+ * has removed: once its row is gone, nothing blocks the insert.
  */
 
 import { readFile } from 'node:fs/promises';

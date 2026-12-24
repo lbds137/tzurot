@@ -11,6 +11,9 @@
  * 4. Deduplicate via deterministic UUID
  * 5. Generate embeddings via LocalEmbeddingService
  * 6. Insert with ON CONFLICT DO NOTHING (idempotent)
+ *
+ * A rerun over old history can bring back a memory the forgotten-memory erase
+ * has removed: once its row is gone, nothing blocks the insert.
  */
 
 import chalk from 'chalk';

@@ -86,6 +86,7 @@ vi.mock('../services/recentDaysDigest/recentDaysDigestRetention.js', () => ({
 
 const mockCleanupOldHistory = vi.hoisted(() => vi.fn());
 const mockCleanupSoftDeletedMessages = vi.hoisted(() => vi.fn());
+const mockEraseForgottenMemories = vi.hoisted(() => vi.fn());
 vi.mock('@tzurot/conversation-history', () => ({
   // A regular `function` (not an arrow) so it can be invoked with `new` —
   // returning an object from a constructor call overrides the bound `this`.
@@ -95,7 +96,15 @@ vi.mock('@tzurot/conversation-history', () => ({
       cleanupSoftDeletedMessages: mockCleanupSoftDeletedMessages,
     };
   }),
+  eraseForgottenMemories: mockEraseForgottenMemories,
 }));
+
+// The switch value is read from config; each test sets it.
+const mockGetConfig = vi.hoisted(() => vi.fn());
+vi.mock('@tzurot/common-types/config/config', async importOriginal => {
+  const actual = await importOriginal<typeof import('@tzurot/common-types/config/config')>();
+  return { ...actual, getConfig: mockGetConfig };
+});
 
 /** Every mocked sweep function, keyed by a readable label for iteration/reset. */
 const ALL_SWEEP_MOCKS = {
@@ -273,6 +282,8 @@ describe('scheduledJobDispatch', () => {
     const built = buildDeps();
     mockCleanupOldHistory.mockResolvedValue(7);
     mockCleanupSoftDeletedMessages.mockResolvedValue(2);
+    mockGetConfig.mockReturnValue({ FORGOTTEN_MEMORY_ERASE_ENABLED: false });
+    mockEraseForgottenMemories.mockResolvedValue({ enabled: false, due: 3, erased: 0 });
     const handlers = buildScheduledJobHandlers(built.deps);
 
     const result = await dispatchScheduledJob(
@@ -282,13 +293,50 @@ describe('scheduledJobDispatch', () => {
 
     expect(mockCleanupOldHistory).toHaveBeenCalledTimes(1);
     expect(mockCleanupSoftDeletedMessages).toHaveBeenCalledTimes(1);
-    expect(result).toEqual({ oldHistory: 7, softDeleted: 2 });
+    expect(result).toEqual({
+      oldHistory: 7,
+      softDeleted: 2,
+      forgottenMemories: { enabled: false, due: 3, erased: 0 },
+    });
     for (const [label, mock] of Object.entries(ALL_SWEEP_MOCKS)) {
       if (label === 'cleanupOldHistory' || label === 'cleanupSoftDeletedMessages') {
         continue;
       }
       expect(mock).not.toHaveBeenCalled();
     }
+  });
+
+  it('passes the forgotten-memory switch from config to the erase, with the 30-day window', async () => {
+    const built = buildDeps();
+    mockCleanupOldHistory.mockResolvedValue(0);
+    mockCleanupSoftDeletedMessages.mockResolvedValue(0);
+    mockGetConfig.mockReturnValue({ FORGOTTEN_MEMORY_ERASE_ENABLED: true });
+    mockEraseForgottenMemories.mockResolvedValue({ enabled: true, due: 5, erased: 5 });
+    const handlers = buildScheduledJobHandlers(built.deps);
+
+    const result = await dispatchScheduledJob(
+      handlers,
+      SCHEDULED_JOBS.CLEANUP_CONVERSATION_RETENTION
+    );
+
+    expect(mockEraseForgottenMemories).toHaveBeenCalledWith(built.deps.prisma, {
+      enabled: true,
+      daysToKeep: 30,
+    });
+    expect(result).toMatchObject({ forgottenMemories: { enabled: true, due: 5, erased: 5 } });
+  });
+
+  it('rejects the job when the erase fails', async () => {
+    const built = buildDeps();
+    mockCleanupOldHistory.mockResolvedValue(0);
+    mockCleanupSoftDeletedMessages.mockResolvedValue(0);
+    mockGetConfig.mockReturnValue({ FORGOTTEN_MEMORY_ERASE_ENABLED: false });
+    mockEraseForgottenMemories.mockRejectedValue(new Error('db down'));
+    const handlers = buildScheduledJobHandlers(built.deps);
+
+    await expect(
+      dispatchScheduledJob(handlers, SCHEDULED_JOBS.CLEANUP_CONVERSATION_RETENTION)
+    ).rejects.toThrow('db down');
   });
 
   it('resolves null and logs a warning for an unknown job name', async () => {
