@@ -6,7 +6,7 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3077,
+    "entries": 3078,
     "sites": 7073
   },
   "entries": [
@@ -5558,13 +5558,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/handlers/MessageHandler.ts",
       "symbol": "id",
-      "count": 8
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/handlers/MessageHandler.ts",
-      "symbol": "send",
-      "count": 1
+      "count": 7
     },
     {
       "category": "client-methods",
@@ -6110,6 +6104,18 @@
       "category": "client-methods",
       "file": "services/bot-client/src/handlers/rerollSettle.ts",
       "symbol": "users",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/handlers/slashErrorResponse.ts",
+      "symbol": "id",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/handlers/slashErrorResponse.ts",
+      "symbol": "send",
       "count": 1
     },
     {

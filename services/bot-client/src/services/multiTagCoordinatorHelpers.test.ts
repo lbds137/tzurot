@@ -19,6 +19,8 @@ import {
 import {
   buildSlotContext,
   buildSyntheticErrorResult,
+  buildRuntimeEntry,
+  markTimedOutSlots,
   logAllDeniedDecision,
   partitionSlotSubmissions,
   shouldSuppressAllFailedNotice,
@@ -505,5 +507,111 @@ describe('logAllDeniedDecision', () => {
       true
     );
     expect(loggerMock.info).not.toHaveBeenCalled();
+  });
+});
+
+describe('buildRuntimeEntry', () => {
+  it('projects the start-fan-out input onto the runtime entry', () => {
+    const message = {
+      id: 'msg-source',
+      guildId: 'guild-1',
+      client: { user: { id: 'bot-1' } },
+      author: { id: 'user-1' },
+    };
+    const channel = { id: 'channel-1' };
+    const slots = [{ jobId: 'job-Alice' }] as unknown as RuntimeSlot[];
+    const userMessageTime = new Date('2026-01-01T00:00:00Z');
+    const timeoutHandle = setTimeout(() => {}, 0);
+
+    const entry = buildRuntimeEntry({
+      groupId: 'group-1',
+      input: {
+        message,
+        channel,
+        content: 'hi there',
+        truncated: true,
+        maxTags: 3,
+      } as unknown as Parameters<typeof buildRuntimeEntry>[0]['input'],
+      slots,
+      userMessageTime,
+      timeoutHandle,
+    });
+
+    expect(entry).toMatchObject({
+      groupId: 'group-1',
+      sourceMessageId: 'msg-source',
+      guildId: 'guild-1',
+      clientId: 'bot-1',
+      userId: 'user-1',
+      userMessageContent: 'hi there',
+      truncated: true,
+      maxTags: 3,
+      userMessageTime,
+      timeoutHandle,
+    });
+    expect(entry.slots).toBe(slots);
+    expect(entry.channel).toBe(channel);
+    clearTimeout(timeoutHandle);
+  });
+});
+
+describe('markTimedOutSlots', () => {
+  function buildTimeoutDeps() {
+    return {
+      jobTracker: { completeJob: vi.fn() },
+      persistence: { markSyntheticTimeout: vi.fn().mockResolvedValue(undefined) },
+    };
+  }
+
+  function buildEntry(): RuntimeEntry {
+    return {
+      groupId: 'group-1',
+      channel: { id: 'channel-1' },
+      guildId: 'guild-1',
+      clientId: 'bot-1',
+      userId: 'user-1',
+    } as unknown as RuntimeEntry;
+  }
+
+  function buildPending(name: string): RuntimeSlot {
+    return {
+      jobId: `job-${name}`,
+      personality: { id: `id-${name}`, slug: name.toLowerCase() },
+      isAutoResponse: false,
+      status: 'pending',
+    } as unknown as RuntimeSlot;
+  }
+
+  it('marks each still-pending slot timedout, completes its job, and writes its recovery marker', () => {
+    const deps = buildTimeoutDeps();
+    const alice = buildPending('Alice');
+    const bob = buildPending('Bob');
+
+    markTimedOutSlots(buildEntry(), [alice, bob], deps);
+
+    expect(alice.status).toBe('timedout');
+    expect(bob.status).toBe('timedout');
+    expect(deps.jobTracker.completeJob.mock.calls.map(c => c[0])).toEqual(['job-Alice', 'job-Bob']);
+    expect(deps.persistence.markSyntheticTimeout).toHaveBeenCalledWith('job-Alice', {
+      channelId: 'channel-1',
+      guildId: 'guild-1',
+      clientId: 'bot-1',
+      personalitySlug: 'alice',
+      recipientUserId: 'user-1',
+      isAutoResponse: false,
+    });
+  });
+
+  it('leaves slots outside stillPending untouched', () => {
+    const deps = buildTimeoutDeps();
+    const done = { ...buildPending('Carol'), status: 'completed' } as unknown as RuntimeSlot;
+
+    const alice = buildPending('Alice');
+
+    markTimedOutSlots({ ...buildEntry(), slots: [done, alice] }, [alice], deps);
+
+    expect(done.status).toBe('completed');
+    expect(deps.jobTracker.completeJob.mock.calls.map(c => c[0])).toEqual(['job-Alice']);
+    expect(deps.persistence.markSyntheticTimeout).toHaveBeenCalledTimes(1);
   });
 });

@@ -193,8 +193,10 @@ describe('MessageHandler', () => {
     // targeting deliverError fallback / persistence behavior, override the
     // implementation per-test.)
     mockSlotDelivery.deliverSuccess.mockResolvedValue({ chunkMessageIds: ['m1', 'm2'] });
-    mockSlotDelivery.deliverError.mockResolvedValue(undefined);
-    mockSlotDelivery.deliverErrorAfterPartial.mockResolvedValue(undefined);
+    // `true`: the error notice reached Discord. An undefined resolve would read
+    // as "nothing reached the user" and turn every error-path test into a drop.
+    mockSlotDelivery.deliverError.mockResolvedValue(true);
+    mockSlotDelivery.deliverErrorAfterPartial.mockResolvedValue(true);
   });
 
   describe('handleMessage - Chain of Responsibility', () => {
@@ -497,9 +499,10 @@ describe('MessageHandler', () => {
   });
 
   describe('handleJobResult - coordinator-owned and stale branches', () => {
-    it('multi-tag ownsJob fast-path reports `delivered`', async () => {
-      // The coordinator delivers the group's reply and owns its own
-      // confirmation, so the caller must not record this as a loss.
+    it('multi-tag ownsJob fast-path reports `deferred`, not `delivered`', async () => {
+      // The coordinator buffers this slot and confirms it itself after its
+      // group is sent. `deferred` keeps deliverJobResult from confirming before
+      // the send; `delivered` here would confirm the row too early.
       // `mockReturnValueOnce` (not `mockReturnValue`) — `vi.clearAllMocks()`
       // in `beforeEach` clears call history but NOT a persistent
       // implementation, and nothing else in this suite resets `ownsJob`
@@ -513,7 +516,7 @@ describe('MessageHandler', () => {
         content: 'group slot content',
       } as LLMGenerationResult);
 
-      expect(disposition).toBe('delivered');
+      expect(disposition).toBe('deferred');
       expect(mockCoordinator.handleJobResult).toHaveBeenCalledWith(
         'job-multitag',
         expect.objectContaining({ requestId: 'req-multitag' })
@@ -1855,10 +1858,158 @@ describe('MessageHandler', () => {
       mockJobTracker.getContext.mockReturnValue(createSlashContextFixture());
       mockResponseSender.sendResponse.mockRejectedValue(new Error('Discord send failed'));
 
-      // A slash send failure may propagate; the finally must run either way.
-      await messageHandler.handleJobResult('job-rec-slash-fail', successResult).catch(() => {});
+      // The success send and the error notice both go through sendResponse and
+      // both fail; the channel.send fallback then delivers the error notice,
+      // so the real disposition is 'delivered'. The finally must run either way.
+      await expect(
+        messageHandler.handleJobResult('job-rec-slash-fail', successResult)
+      ).resolves.toBe('delivered');
 
       expect(mockJobTracker.forgetRecoveryRecord).toHaveBeenCalledWith('job-rec-slash-fail');
+    });
+  });
+
+  describe('handleJobResult - delivery disposition (confirm only what reached Discord)', () => {
+    const successResult = {
+      requestId: 'req-disp',
+      success: true,
+      content: 'Reply text',
+    } as unknown as LLMGenerationResult;
+    const failedResult = {
+      requestId: 'req-disp',
+      success: false,
+      error: 'upstream broke',
+    } as unknown as LLMGenerationResult;
+
+    function messageContext() {
+      return {
+        kind: 'message' as const,
+        channel: { id: 'channel-disp' } as any,
+        guildId: 'guild-disp',
+        clientId: 'bot-disp',
+        message: { id: 'msg-disp', author: { id: 'user-disp' } } as Message,
+        personality: { id: 'personality-disp', name: 'DispBot' },
+        personaId: 'persona-disp',
+        userMessageContent: 'User message',
+        userMessageTime: new Date('2026-05-08T10:00:00Z'),
+      };
+    }
+
+    /** A slash context whose channel.send fallback is up or down per the test. */
+    function slashContext(channelSendWorks: boolean) {
+      return {
+        kind: 'slash' as const,
+        channel: {
+          id: 'channel-disp-slash',
+          send: channelSendWorks
+            ? vi.fn().mockResolvedValue({ id: 'fb-disp' })
+            : vi.fn().mockRejectedValue(new Error('channel send down')),
+        } as any,
+        guildId: 'guild-disp',
+        clientId: 'bot-disp',
+        userMessageTime: new Date('2026-05-08T10:00:00Z'),
+        personality: { id: 'personality-disp', name: 'DispBot' } as any,
+        personaId: 'persona-disp',
+        characterSlug: 'disp-char',
+        isWeighInMode: false,
+        userId: 'user-disp',
+      };
+    }
+
+    /** The real gate: handleJobResult wired into deliverJobResult's confirm. */
+    function viaRealGate(jobId: string, result: LLMGenerationResult) {
+      return deliverJobResult(
+        {
+          handleJobResult: (id, r) => messageHandler.handleJobResult(id, r),
+          confirmDelivery: mockGatewayClient.confirmDelivery,
+        },
+        jobId,
+        result
+      );
+    }
+
+    it('message: reply and error notice both fail -> dropped, and the row is NOT confirmed', async () => {
+      mockJobTracker.getContext.mockReturnValue(messageContext());
+      mockSlotDelivery.deliverSuccess.mockRejectedValue(new Error('reply send failed'));
+      mockSlotDelivery.deliverError.mockResolvedValueOnce(false);
+
+      const disposition = await viaRealGate('job-disp-msg-lost', successResult);
+
+      expect(disposition).toBe('dropped');
+      expect(mockGatewayClient.confirmDelivery).not.toHaveBeenCalled();
+    });
+
+    it('message: reply fails but the error notice works -> delivered and confirmed once', async () => {
+      mockJobTracker.getContext.mockReturnValue(messageContext());
+      mockSlotDelivery.deliverSuccess.mockRejectedValue(new Error('reply send failed'));
+      mockSlotDelivery.deliverError.mockResolvedValueOnce(true);
+
+      const disposition = await viaRealGate('job-disp-msg-notice', successResult);
+
+      expect(disposition).toBe('delivered');
+      expect(mockGatewayClient.confirmDelivery).toHaveBeenCalledTimes(1);
+      expect(mockGatewayClient.confirmDelivery).toHaveBeenCalledWith('job-disp-msg-notice');
+    });
+
+    it('message: success:false whose error notice fails to send -> dropped, not confirmed', async () => {
+      mockJobTracker.getContext.mockReturnValue(messageContext());
+      mockSlotDelivery.deliverError.mockResolvedValueOnce(false);
+
+      const disposition = await viaRealGate('job-disp-msg-failed', failedResult);
+
+      expect(disposition).toBe('dropped');
+      expect(mockGatewayClient.confirmDelivery).not.toHaveBeenCalled();
+    });
+
+    it('slash: reply and channel.send fallback both fail -> dropped, not confirmed', async () => {
+      mockJobTracker.getContext.mockReturnValue(slashContext(false));
+      mockResponseSender.sendResponse.mockRejectedValue(new Error('Discord send failed'));
+
+      const disposition = await viaRealGate('job-disp-slash-lost', successResult);
+
+      expect(disposition).toBe('dropped');
+      expect(mockGatewayClient.confirmDelivery).not.toHaveBeenCalled();
+    });
+
+    it('slash: reply fails but the error notice works -> delivered and confirmed once', async () => {
+      mockJobTracker.getContext.mockReturnValue(slashContext(true));
+      mockResponseSender.sendResponse
+        .mockRejectedValueOnce(new Error('reply send failed'))
+        .mockResolvedValueOnce({ chunkMessageIds: ['err-disp'] });
+
+      const disposition = await viaRealGate('job-disp-slash-notice', successResult);
+
+      expect(disposition).toBe('delivered');
+      expect(mockGatewayClient.confirmDelivery).toHaveBeenCalledTimes(1);
+      expect(mockGatewayClient.confirmDelivery).toHaveBeenCalledWith('job-disp-slash-notice');
+    });
+
+    it('slash: partial send, then the error notice and its fallback fail -> delivered (chunks reached the user)', async () => {
+      mockJobTracker.getContext.mockReturnValue(slashContext(false));
+      const partial = new PartialDeliveryError({
+        chunkMessageIds: ['id-disp-1'],
+        deliveredContent: 'delivered text',
+        totalChunks: 2,
+        cause: new Error('boom'),
+      });
+      mockResponseSender.sendResponse
+        .mockRejectedValueOnce(partial)
+        .mockRejectedValueOnce(new Error('notice send failed'));
+
+      const disposition = await viaRealGate('job-disp-slash-partial', successResult);
+
+      expect(disposition).toBe('delivered');
+      expect(mockGatewayClient.confirmDelivery).toHaveBeenCalledWith('job-disp-slash-partial');
+    });
+
+    it('slash: success:false whose error notice and fallback both fail -> dropped, not confirmed', async () => {
+      mockJobTracker.getContext.mockReturnValue(slashContext(false));
+      mockResponseSender.sendResponse.mockRejectedValue(new Error('Discord send failed'));
+
+      const disposition = await viaRealGate('job-disp-slash-failed', failedResult);
+
+      expect(disposition).toBe('dropped');
+      expect(mockGatewayClient.confirmDelivery).not.toHaveBeenCalled();
     });
   });
 

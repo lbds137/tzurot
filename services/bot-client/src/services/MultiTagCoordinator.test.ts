@@ -139,7 +139,7 @@ describe('MultiTagCoordinator', () => {
     };
     slotDelivery = {
       deliverSuccess: vi.fn().mockResolvedValue({ chunkMessageIds: ['x'] }),
-      deliverError: vi.fn().mockResolvedValue(undefined),
+      deliverError: vi.fn().mockResolvedValue(true),
       deliverErrorNoPersist: vi.fn().mockResolvedValue(undefined),
     };
     persistence = {
@@ -1219,6 +1219,40 @@ describe('MultiTagCoordinator', () => {
     });
   });
 
+  describe('startFanOut — putEntry failure with a slot still pending', () => {
+    it('drops ownership of every slot and confirms nothing when putEntry throws before any result', async () => {
+      persistence.putEntry.mockRejectedValueOnce(new Error('redis down'));
+      const a = buildPersonality('Alice');
+      const b = buildPersonality('Bob');
+      const { input } = fanOut([buildResolvedSlot(a), buildResolvedSlot(b)]);
+
+      await coordinator.startFanOut(input);
+      await vi.advanceTimersByTimeAsync(0);
+
+      // Both slots were handed to per-slot ordering, so a later result no longer
+      // takes the coordinator branch (ownsJob is false for both).
+      expect(coordinator.ownsJob('job-Alice')).toBe(false);
+      expect(coordinator.ownsJob('job-Bob')).toBe(false);
+      expect(vi.mocked(confirmDelivery)).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('startFanOut — failure after a slot registered', () => {
+    it('releases ownership of a registered slot when building the group entry throws', async () => {
+      // No `client` on the message: buildRuntimeEntry throws after registration.
+      const message = { ...buildMessage(), client: undefined } as unknown as Message;
+      const { input } = fanOut([buildResolvedSlot(buildPersonality('Alice'))], { message });
+
+      await expect(coordinator.startFanOut(input)).rejects.toThrow(TypeError);
+
+      expect(chatManager.submitChatJob).toHaveBeenCalledTimes(1);
+      expect(jobTracker.trackJob).toHaveBeenCalledTimes(1);
+      // The finally in startFanOut must release the job's ownership.
+      expect(coordinator.ownsJob('job-Alice')).toBe(false);
+      expect(vi.mocked(confirmDelivery)).not.toHaveBeenCalled();
+    });
+  });
+
   describe('handleJobResult — buffering and ordered flush', () => {
     it('buffers a single slot result, then flushes when last slot arrives', async () => {
       const a = buildPersonality('Alice');
@@ -1354,8 +1388,9 @@ describe('MultiTagCoordinator', () => {
 
       // Both attempts fired — Alice threw, Bob succeeded.
       expect(slotDelivery.deliverSuccess).toHaveBeenCalledTimes(2);
-      // Group still cleaned up (confirmDelivery for both).
-      expect(vi.mocked(confirmDelivery)).toHaveBeenCalledWith('job-Alice');
+      // Group still cleaned up. Alice's send threw before reaching Discord, so
+      // her row is NOT confirmed (it stays PENDING_DELIVERY); Bob's is.
+      expect(vi.mocked(confirmDelivery)).not.toHaveBeenCalledWith('job-Alice');
       expect(vi.mocked(confirmDelivery)).toHaveBeenCalledWith('job-Bob');
       // Entry deleted from in-memory map even though one slot threw.
       expect(coordinator.ownsJob('job-Alice')).toBe(false);
@@ -2423,7 +2458,7 @@ describe('MultiTagCoordinator — all-terminal adoption drains the REAL ordering
     const realOrdering = new ResponseOrderingService(false);
     const slotDelivery = {
       deliverSuccess: vi.fn().mockResolvedValue({ chunkMessageIds: ['x'] }),
-      deliverError: vi.fn().mockResolvedValue(undefined),
+      deliverError: vi.fn().mockResolvedValue(true),
       deliverErrorNoPersist: vi.fn().mockResolvedValue(undefined),
     };
     const coordinator = new MultiTagCoordinator({
@@ -2512,7 +2547,7 @@ describe('MultiTagCoordinator — all-terminal adoption drains the REAL ordering
     const realOrdering = new ResponseOrderingService();
     const slotDeliveryLocal = {
       deliverSuccess: vi.fn().mockResolvedValue(undefined),
-      deliverError: vi.fn().mockResolvedValue(undefined),
+      deliverError: vi.fn().mockResolvedValue(true),
       deliverErrorNoPersist: vi.fn().mockResolvedValue(undefined),
     };
     const jobTrackerLocal = {
@@ -2616,7 +2651,7 @@ describe('MultiTagCoordinator — all-terminal adoption drains the REAL ordering
     const realOrdering = new ResponseOrderingService();
     const slotDeliveryLocal = {
       deliverSuccess: vi.fn().mockResolvedValue(undefined),
-      deliverError: vi.fn().mockResolvedValue(undefined),
+      deliverError: vi.fn().mockResolvedValue(true),
       deliverErrorNoPersist: vi.fn().mockResolvedValue(undefined),
     };
     const jobTrackerLocal = {

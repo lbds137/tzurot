@@ -19,18 +19,23 @@ import { type LLMGenerationResult } from '@tzurot/common-types/types/schemas/gen
 /**
  * What became of a job result handed to `handleJobResult`.
  *
- * `'delivered'` means the result reached a path that produced a user-visible
- * outcome (including a partial send where some chunks reached the user), one
- * that owns its own delivery confirmation, or a job the system deliberately
- * resolved where confirming records no loss (stale-discard after a restart; a
- * failed/empty late result whose user already saw the synthetic-timeout
- * message). `'dropped'` means a real reply was lost: nothing, or only a
- * synthetic stand-in (the synthetic-timeout message), reached the user — the
- * caller MUST NOT confirm delivery for it, because a confirmed row records a
- * reply the user never received and nothing ever revisits `PENDING_DELIVERY`
- * rows to notice.
+ * `'delivered'` means something for this job reached the user: the reply, a
+ * part of it (a partial send), or an error notice. It also covers a job the
+ * system deliberately resolved where confirming records no loss (stale-discard
+ * after a restart; a failed/empty late result whose user already saw the
+ * synthetic-timeout message). Only `'delivered'` lets the caller confirm.
+ *
+ * `'deferred'` means another owner (the multi-tag coordinator) has taken the
+ * result and confirms the job itself after its group is sent. The caller must
+ * not confirm it here.
+ *
+ * `'dropped'` means a real reply was lost: nothing for it reached the user,
+ * including the case where both the reply and its error notice failed to send
+ * (or only a synthetic stand-in reached the user). The caller MUST NOT confirm
+ * it, because a confirmed row records a reply the user never received and
+ * nothing ever revisits `PENDING_DELIVERY` rows to notice.
  */
-export type JobResultDisposition = 'delivered' | 'dropped';
+export type JobResultDisposition = 'delivered' | 'deferred' | 'dropped';
 
 /**
  * The two collaborators the gate sits between. Injected rather than imported

@@ -343,7 +343,7 @@ describe('MultiTagCoordinator + PersonalityChatManager NSFW gate (wiring)', () =
     };
     slotDelivery = {
       deliverSuccess: vi.fn().mockResolvedValue({ chunkMessageIds: ['x'] }),
-      deliverError: vi.fn().mockResolvedValue(undefined),
+      deliverError: vi.fn().mockResolvedValue(true),
       deliverErrorNoPersist: vi.fn().mockResolvedValue(undefined),
     };
     persistence = {

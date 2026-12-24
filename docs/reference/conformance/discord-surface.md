@@ -939,8 +939,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/handlers/CommandHandler.ts | replied | 1 |
 | services/bot-client/src/handlers/CommandHandler.ts | user | 1 |
 | services/bot-client/src/handlers/MessageHandler.ts | author | 1 |
-| services/bot-client/src/handlers/MessageHandler.ts | id | 8 |
-| services/bot-client/src/handlers/MessageHandler.ts | send | 1 |
+| services/bot-client/src/handlers/MessageHandler.ts | id | 7 |
 | services/bot-client/src/handlers/MessageHandler.ts | tag | 1 |
 | services/bot-client/src/handlers/MessageHandler.ts | type | 2 |
 | services/bot-client/src/handlers/MessageReferenceExtractor.ts | channel | 4 |
@@ -1032,6 +1031,8 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/handlers/rerollSettle.ts | id | 2 |
 | services/bot-client/src/handlers/rerollSettle.ts | user | 1 |
 | services/bot-client/src/handlers/rerollSettle.ts | users | 1 |
+| services/bot-client/src/handlers/slashErrorResponse.ts | id | 1 |
+| services/bot-client/src/handlers/slashErrorResponse.ts | send | 1 |
 | services/bot-client/src/index.ts | author | 2 |
 | services/bot-client/src/index.ts | bot | 1 |
 | services/bot-client/src/index.ts | cache | 1 |
@@ -3147,4 +3148,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3077 entries across 7073 sites.
+Total: 3078 entries across 7073 sites.

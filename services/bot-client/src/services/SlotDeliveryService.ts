@@ -232,13 +232,17 @@ export class SlotDeliveryService {
    * successful content to render as audio), so the gate is moot here. The
    * omission is intentional and preserves pre-PR behavior from
    * `sendErrorResponse`.
+   *
+   * @returns true when anything for this turn reached Discord: the webhook
+   * error notice, or the `message.reply` fallback. False when both failed,
+   * in which case the failure is logged and nothing reached the user.
    */
   async deliverError(
     errorContent: string,
     result: LLMGenerationResult,
     slot: SlotDeliveryContext
-  ): Promise<void> {
-    await this.deliverErrorTurn(errorContent, result, slot, undefined);
+  ): Promise<boolean> {
+    return this.deliverErrorTurn(errorContent, result, slot, undefined);
   }
 
   /**
@@ -249,14 +253,17 @@ export class SlotDeliveryService {
    * the error text — the turn's single conversation-history row — rather than
    * the error text alone. When the error-notice send itself fails too, only
    * the delivered text is persisted.
+   *
+   * @returns true whenever anything reached Discord. The delivered chunks
+   * already did, so this is true even when both notice sends fail.
    */
   async deliverErrorAfterPartial(
     partial: PartialDeliveryError,
     errorContent: string,
     result: LLMGenerationResult,
     slot: SlotDeliveryContext
-  ): Promise<void> {
-    await this.deliverErrorTurn(errorContent, result, slot, partial);
+  ): Promise<boolean> {
+    return this.deliverErrorTurn(errorContent, result, slot, partial);
   }
 
   /**
@@ -267,25 +274,33 @@ export class SlotDeliveryService {
    * alone when there is no partial. Persistence and diagnostic-update
    * failures are logged but never trigger the reply fallback (would
    * double-send); `settleErrorPathTurn` itself never throws.
+   *
+   * @returns whether anything for the turn reached Discord (see the two
+   * public methods above).
    */
   private async deliverErrorTurn(
     errorContent: string,
     result: LLMGenerationResult,
     slot: SlotDeliveryContext,
     partial: PartialDeliveryError | undefined
-  ): Promise<void> {
-    const errorIds = await this.sendErrorViaWebhook(errorContent, result, slot);
+  ): Promise<boolean> {
+    const { chunkMessageIds, reachedUser } = await this.sendErrorViaWebhook(
+      errorContent,
+      result,
+      slot
+    );
     await settleErrorPathTurn({
       partial,
       errorTurn:
-        errorIds === null
+        chunkMessageIds === null
           ? null
-          : { content: stripErrorSpoiler(errorContent), chunkMessageIds: errorIds },
+          : { content: stripErrorSpoiler(errorContent), chunkMessageIds },
       persistErrorText: true,
       save: turn => this.saveTurn(slot, turn, rowModeFields(slot.turnMode, result.metadata)),
       requestId: result.requestId,
       logContext: { personalityId: slot.personality.id },
     });
+    return reachedUser || partial !== undefined;
   }
 
   /**
@@ -355,14 +370,18 @@ export class SlotDeliveryService {
 
   /**
    * Shared webhook send + reply-fallback for both error-delivery paths.
-   * Returns the sent chunk IDs on webhook success, or `null` if the webhook
-   * threw (in which case the plain-reply fallback has already been attempted).
+   *
+   * `chunkMessageIds` is the webhook's sent chunk IDs, or `null` when the
+   * webhook threw (the plain-reply fallback has then been attempted).
+   * `reachedUser` is true when either the webhook notice or the reply fallback
+   * was sent. When the reply fallback fails too, that failure is logged and
+   * nothing for the error reached the user.
    */
   private async sendErrorViaWebhook(
     errorContent: string,
     result: LLMGenerationResult,
     slot: EphemeralErrorContext
-  ): Promise<string[] | null> {
+  ): Promise<{ chunkMessageIds: string[] | null; reachedUser: boolean }> {
     try {
       const sendResult = await this.responseSender.sendResponse({
         // The footer's Failed line carries the reference id.
@@ -374,16 +393,22 @@ export class SlotDeliveryService {
         ...buildErrorResultMetadataPassthrough(result),
         isAutoResponse: slot.isAutoResponse,
       });
-      return sendResult.chunkMessageIds;
+      return { chunkMessageIds: sendResult.chunkMessageIds, reachedUser: true };
     } catch (sendError) {
       logger.error(
         { err: sendError, personalityId: slot.personality.id },
         'Failed to send error via webhook, falling back to reply'
       );
-      await slot.message.reply(errorContent).catch(() => {
-        // Already logged the webhook error; ignore reply failure to avoid noise.
-      });
-      return null;
+      try {
+        await slot.message.reply(errorContent);
+        return { chunkMessageIds: null, reachedUser: true };
+      } catch (replyError) {
+        logger.error(
+          { err: replyError, personalityId: slot.personality.id },
+          'Error notice fallback failed too; nothing reached the user'
+        );
+        return { chunkMessageIds: null, reachedUser: false };
+      }
     }
   }
 }
