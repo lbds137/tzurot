@@ -1,1 +1,1 @@
-{"as_of": 1798149498, "schema": 1, "source": "api", "stop_pct": 83, "verdict": "go", "week_pct": 72, "week_resets_at": 1798351200, "wind_down_pct": 73}
+{"as_of": 1798149979, "schema": 1, "source": "api", "stop_pct": 83, "verdict": "stop", "week_pct": 73, "week_resets_at": 1798351200, "wind_down_pct": 73}
