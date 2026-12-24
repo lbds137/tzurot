@@ -746,6 +746,32 @@ describe('ConversationSyncRequestSchema', () => {
     ).toBe(false);
   });
 
+  it.each([
+    ['with an application id', { applicationId: '466378653216014359' }],
+    ['without an application id', {}],
+  ])('keeps a foreign-webhook marker %s', (_, foreignWebhook) => {
+    const parsed = ConversationSyncRequestSchema.safeParse({
+      ...VALID_SYNC_REQUEST,
+      observedMessages: [{ ...VALID_SYNC_REQUEST.observedMessages[0], foreignWebhook }],
+    });
+
+    expect(parsed.data?.observedMessages[0].foreignWebhook).toEqual(foreignWebhook);
+  });
+
+  it('rejects a foreign-webhook marker whose application id is not a snowflake', () => {
+    expect(
+      ConversationSyncRequestSchema.safeParse({
+        ...VALID_SYNC_REQUEST,
+        observedMessages: [
+          {
+            ...VALID_SYNC_REQUEST.observedMessages[0],
+            foreignWebhook: { applicationId: 'pluralkit' },
+          },
+        ],
+      }).success
+    ).toBe(false);
+  });
+
   it('accepts a snowflake observedBefore', () => {
     expect(
       ConversationSyncRequestSchema.safeParse({

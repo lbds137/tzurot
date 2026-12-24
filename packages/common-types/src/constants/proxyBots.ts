@@ -1,3 +1,6 @@
+/** PluralKit's Discord application id: confirmed present on a real proxied reference in our logs. */
+export const PLURALKIT_APP_ID = '466378653216014359';
+
 /**
  * Discord application IDs of message-proxy systems (PluralKit, TupperBox, …) that
  * re-post HUMAN messages via webhooks. A referenced message whose owning
@@ -12,6 +15,6 @@
  * (or a strong public-knowledge basis) is what justifies an entry.
  */
 export const KNOWN_PROXY_APP_IDS: readonly string[] = [
-  '466378653216014359', // PluralKit — confirmed present on a real proxied reference in our logs
+  PLURALKIT_APP_ID,
   '431544605209788416', // TupperBox — operator-confirmed public app id; same app-owned-webhook proxy behavior as PluralKit
 ];

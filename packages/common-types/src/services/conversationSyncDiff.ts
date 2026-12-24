@@ -24,6 +24,12 @@ export interface ObservedSyncMessage {
   /** Raw Discord content. May be empty (e.g. voice messages). */
   content: string;
   createdAt: Date;
+  /**
+   * Set on a webhook post that is not known to be ours: it may be a message
+   * proxy's copy of a deleted original. `applicationId` is there only when
+   * Discord filled it. Absent on every other message, and from an older client.
+   */
+  foreignWebhook?: { applicationId?: string };
 }
 
 /**

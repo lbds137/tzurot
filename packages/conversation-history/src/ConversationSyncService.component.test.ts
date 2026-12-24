@@ -9,7 +9,7 @@
  * - Ensures edit detection and bulk operations work correctly
  */
 
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import type { PGlite } from '@electric-sql/pglite';
 import { PrismaPGlite } from 'pglite-prisma-adapter';
 import {
@@ -21,12 +21,18 @@ import {
 } from '@tzurot/test-utils';
 import { ConversationSyncService } from './ConversationSyncService.js';
 import { ConversationHistoryService } from './ConversationHistoryService.js';
-import { SYNC_LIMITS } from '@tzurot/common-types/constants/timing';
+import { PROXY_REPOST, SYNC_LIMITS } from '@tzurot/common-types/constants/timing';
 import { MessageRole } from '@tzurot/common-types/constants/message';
 import { PrismaClient } from '@tzurot/common-types/services/prisma';
-import { fetchHistory } from './test/componentTestHelpers.js';
+import { fetchHistory, unexpectedLookup } from './test/componentTestHelpers.js';
 
 describe('ConversationSyncService Integration Test', () => {
+  // The judge catches a throwing lookup, so an unwanted one shows only in the count.
+  const noLookup = unexpectedLookup();
+  afterEach(() => {
+    noLookup.assertUnused();
+  });
+
   let prisma: PrismaClient;
   let pglite: PGlite;
   let syncService: ConversationSyncService;
@@ -79,7 +85,7 @@ describe('ConversationSyncService Integration Test', () => {
     `);
 
     // Create service instances
-    syncService = new ConversationSyncService(prisma);
+    syncService = new ConversationSyncService(prisma, noLookup.lookup);
     historyService = new ConversationHistoryService(prisma);
   }, 30000); // 30 second timeout for PGlite WASM initialization
 
@@ -201,9 +207,8 @@ describe('ConversationSyncService Integration Test', () => {
       expect(memories.map(m => m.visibility)).toEqual(['deleted', 'normal', 'normal']);
     });
 
-    // A sync-found deletion can be a proxy bot reposting the turn, so the
-    // queued memory must survive it.
-    it('leaves a pending memory of the deleted turn in place', async () => {
+    // A turn a proxy bot reposted does not get this far: the sync judges it first.
+    it('deletes a pending memory of the deleted turn', async () => {
       const pendingId = '00000000-0000-0000-0000-00000000b001';
       await prisma.pendingMemory.create({
         data: {
@@ -229,8 +234,7 @@ describe('ConversationSyncService Integration Test', () => {
 
       expect(await syncService.softDeleteMessages([row.id])).toBe(1);
 
-      expect(await prisma.pendingMemory.count({ where: { id: pendingId } })).toBe(1);
-      await prisma.pendingMemory.delete({ where: { id: pendingId } });
+      expect(await prisma.pendingMemory.count({ where: { id: pendingId } })).toBe(0);
     });
   });
 
@@ -754,7 +758,7 @@ describe('ConversationSyncService Integration Test', () => {
     };
 
     const sync = (observed: ReturnType<typeof observedFor>[], observedBefore?: string) =>
-      new ConversationSyncService(prisma).runSync(
+      new ConversationSyncService(prisma, noLookup.lookup).runSync(
         testChannelId,
         testPersonalityId,
         observed,
@@ -762,7 +766,7 @@ describe('ConversationSyncService Integration Test', () => {
       );
 
     it('soft-deletes a message deleted strictly inside the snapshot span', async () => {
-      const [t0, t1, t2] = [seededTimestamp(0), seededTimestamp(1), seededTimestamp(2)];
+      const [t0, t1, t2] = [seededTimestamp(0), seededTimestamp(20), seededTimestamp(40)];
       const [a, b, c] = [snowflakeAt(t0), snowflakeAt(t1), snowflakeAt(t2)];
       await seedRow('A', t0, a);
       await seedRow('B', t1, b);
@@ -775,6 +779,25 @@ describe('ConversationSyncService Integration Test', () => {
       expect(state.get(b)).not.toBeNull();
       expect(state.get(a)).toBeNull();
       expect(state.get(c)).toBeNull();
+    });
+
+    it('defers a missing user message while its copy may lie past the snapshot, and forgets it after', async () => {
+      const t0 = seededTimestamp(0);
+      const tDeleted = seededTimestamp(20);
+      const [a, deleted] = [snowflakeAt(t0), snowflakeAt(tDeleted)];
+      const boundAt = (ms: number): string => snowflakeAt(plusMs(tDeleted, ms));
+      await seedRow('A', t0, a);
+      await seedRow('D', tDeleted, deleted);
+      const observed = [observedFor(a, 'A', t0)];
+
+      // The anchor is exclusive: at the window's exact end the snapshot stops just short of it.
+      const short = await sync(observed, boundAt(PROXY_REPOST.REPOST_WINDOW_MS));
+      expect(short.deleted).toBe(0);
+      expect((await deletedAtByDiscordId()).get(deleted)).toBeNull();
+
+      const past = await sync(observed, boundAt(PROXY_REPOST.REPOST_WINDOW_MS + 1));
+      expect(past.deleted).toBe(1);
+      expect((await deletedAtByDiscordId()).get(deleted)).not.toBeNull();
     });
 
     it('a before-bounded snapshot (triggered reroll) leaves the trigger and reply rows live', async () => {
@@ -811,7 +834,7 @@ describe('ConversationSyncService Integration Test', () => {
     });
 
     it('soft-deletes a deleted row whose createdAt trails its own post', async () => {
-      const [t0, t1, t2] = [seededTimestamp(0), seededTimestamp(1), seededTimestamp(2)];
+      const [t0, t1, t2] = [seededTimestamp(0), seededTimestamp(20), seededTimestamp(40)];
       const [a, b, c] = [snowflakeAt(t0), snowflakeAt(t1), snowflakeAt(t2)];
       await seedRow('A', t0, a);
       await seedRow('B', plusMs(t2, 500), b);
@@ -840,7 +863,7 @@ describe('ConversationSyncService Integration Test', () => {
     });
 
     it('soft-deletes a deleted row stamped before the snapshot oldest when its snowflake is inside the span', async () => {
-      const [tsX, tsY, tsTrigger] = [20, 22, 23].map(seededTimestamp);
+      const [tsX, tsY, tsTrigger] = [20, 40, 41].map(seededTimestamp);
       const [x, y, trigger] = [tsX, tsY, tsTrigger].map(snowflakeAt);
       // R was stamped 10 s before its own post: its createdAt trails the
       // snapshot's oldest (X) while its snowflake lies strictly between X and Y.
@@ -861,7 +884,7 @@ describe('ConversationSyncService Integration Test', () => {
     it('a lead-budget straddler with a deleted in-span chunk is soft-deleted and its live twin survives', async () => {
       const [tsX, tsY, tsTrigger] = [20, 22, 23].map(seededTimestamp);
       const [x, y, trigger] = [tsX, tsY, tsTrigger].map(snowflakeAt);
-      // S and L are two-chunk messages stamped 10 s before the snapshot oldest
+      // S and L are two-chunk replies stamped 10 s before the snapshot oldest
       // (inside the lead budget). Each has one chunk below X and one strictly
       // between X and Y; only L's in-span chunk is in the snapshot.
       const sBelow = snowflakeAt(plusMs(tsX, -5_000));
@@ -869,9 +892,9 @@ describe('ConversationSyncService Integration Test', () => {
       const lBelow = snowflakeAt(plusMs(tsX, -6_000));
       const lIn = snowflakeAt(plusMs(tsX, 1500));
       await seedRow('X', tsX, x);
-      await seedRow('S', plusMs(tsX, -10_000), [sBelow, sIn]);
+      await seedRow('S', plusMs(tsX, -10_000), [sBelow, sIn], MessageRole.Assistant);
       // createdAt seeds the row id, so L gets its own ms within the same band.
-      await seedRow('L', plusMs(tsX, -9_000), [lBelow, lIn]);
+      await seedRow('L', plusMs(tsX, -9_000), [lBelow, lIn], MessageRole.Assistant);
       await seedRow('Y', tsY, y);
 
       const result = await sync(
@@ -892,7 +915,7 @@ describe('ConversationSyncService Integration Test', () => {
     });
 
     it('a deleted row stamped beyond the lead budget before the snapshot oldest is left unjudged', async () => {
-      const [tsX, tsY, tsTrigger] = [20, 22, 23].map(seededTimestamp);
+      const [tsX, tsY, tsTrigger] = [20, 40, 41].map(seededTimestamp);
       const [x, y, trigger] = [tsX, tsY, tsTrigger].map(snowflakeAt);
       // R's snowflake lies strictly between X and Y, but its createdAt trails the
       // snapshot's oldest by more than the prefilter's lead budget.
@@ -911,7 +934,7 @@ describe('ConversationSyncService Integration Test', () => {
     });
 
     it('soft-deletes a message deleted between the snapshot newest and the anchor', async () => {
-      const ts = [0, 1, 2, 3].map(seededTimestamp);
+      const ts = [0, 1, 20, 40].map(seededTimestamp);
       const [a, b, d, trigger] = ts.map(snowflakeAt);
       await seedRow('A', ts[0], a);
       await seedRow('B', ts[1], b);
@@ -931,7 +954,7 @@ describe('ConversationSyncService Integration Test', () => {
     });
 
     it('without an anchor, a message deleted after the snapshot newest is judged by a later snapshot that spans it', async () => {
-      const ts = [0, 1, 2, 3].map(seededTimestamp);
+      const ts = [0, 1, 20, 40].map(seededTimestamp);
       const [a, b, d, e] = ts.map(snowflakeAt);
       await seedRow('A', ts[0], a);
       await seedRow('B', ts[1], b);

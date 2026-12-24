@@ -125,6 +125,20 @@ describe('POST /api/internal/conversation/user-message', () => {
     expect(mockPrisma.conversationHistory.create).not.toHaveBeenCalled();
   });
 
+  it('reports matched=true on a replay after the row moved to a repost of the message', async () => {
+    mockPrisma.conversationHistory.findUnique.mockResolvedValue({
+      content: VALID_BODY.content,
+      discordMessageId: ['999999999999999999', VALID_BODY.discordMessageId],
+    });
+
+    const response = await request(app)
+      .post('/internal/conversation/user-message')
+      .send(VALID_BODY);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ id: EXPECTED_ID, created: false, matched: true });
+  });
+
   it('reports matched=false when the existing row diverges (replay drift signal)', async () => {
     mockPrisma.conversationHistory.findUnique.mockResolvedValue({
       content: 'different content',

@@ -94,6 +94,29 @@ describe('POST /api/internal/conversation/sync', () => {
     );
   });
 
+  it('forwards the foreign-webhook marker of an observed message', async () => {
+    const [message] = VALID_BODY.observedMessages;
+    const response = await request(app)
+      .post('/internal/conversation/sync')
+      .send({
+        ...VALID_BODY,
+        observedMessages: [
+          { ...message, foreignWebhook: { applicationId: '466378653216014359' } },
+          { ...message, discordMessageId: '111111111111111112', foreignWebhook: {} },
+        ],
+      });
+
+    expect(response.status).toBe(200);
+    const observed = runSyncSpy.mock.calls[0]?.[2];
+    expect(observed).toEqual([
+      expect.objectContaining({
+        id: '111111111111111111',
+        foreignWebhook: { applicationId: '466378653216014359' },
+      }),
+      expect.objectContaining({ id: '111111111111111112', foreignWebhook: {} }),
+    ]);
+  });
+
   it('rejects a non-snowflake observedBefore with 400', async () => {
     const response = await request(app)
       .post('/internal/conversation/sync')

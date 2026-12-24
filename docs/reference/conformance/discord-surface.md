@@ -1282,9 +1282,11 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/channelFetcher/ReactionProcessor.ts | reactions | 2 |
 | services/bot-client/src/services/channelFetcher/ReactionProcessor.ts | username | 1 |
 | services/bot-client/src/services/channelFetcher/ReactionProcessor.ts | users | 1 |
+| services/bot-client/src/services/channelFetcher/SyncExecutor.ts | client | 1 |
 | services/bot-client/src/services/channelFetcher/SyncExecutor.ts | content | 1 |
 | services/bot-client/src/services/channelFetcher/SyncExecutor.ts | createdAt | 1 |
-| services/bot-client/src/services/channelFetcher/SyncExecutor.ts | id | 1 |
+| services/bot-client/src/services/channelFetcher/SyncExecutor.ts | id | 2 |
+| services/bot-client/src/services/channelFetcher/SyncExecutor.ts | user | 1 |
 | services/bot-client/src/services/channelFetcher/messageTypeFilters.ts | author | 3 |
 | services/bot-client/src/services/channelFetcher/messageTypeFilters.ts | content | 2 |
 | services/bot-client/src/services/channelFetcher/messageTypeFilters.ts | id | 3 |
@@ -3163,4 +3165,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3093 entries across 7099 sites.
+Total: 3095 entries across 7102 sites.

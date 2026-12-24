@@ -13,17 +13,37 @@ import { syncConversationViaGateway } from '../../utils/gatewayWriteHelpers.js';
 import type { SyncResult } from './types.js';
 
 /**
+ * The marker for a webhook post that is not known to be ours, else undefined.
+ * Discord does not fill `applicationId` on every webhook post, so one of our own
+ * can carry the marker too; the gateway sorts those out by their stored rows.
+ */
+function foreignWebhookMarker(message: Message): ObservedSyncMessage['foreignWebhook'] {
+  const { webhookId, applicationId } = message;
+  if (typeof webhookId !== 'string' || webhookId.length === 0) {
+    return undefined;
+  }
+  if (typeof applicationId !== 'string') {
+    return {};
+  }
+  return applicationId === message.client.user?.id ? undefined : { applicationId };
+}
+
+/**
  * Map a fetched Discord message Collection to the plain shape the sync
  * algorithm (and the gateway sync endpoint) consumes.
  */
 export function toObservedSyncMessages(
   discordMessages: Collection<string, Message>
 ): ObservedSyncMessage[] {
-  return [...discordMessages.values()].map(m => ({
-    id: m.id,
-    content: m.content,
-    createdAt: m.createdAt,
-  }));
+  return [...discordMessages.values()].map(m => {
+    const foreignWebhook = foreignWebhookMarker(m);
+    return {
+      id: m.id,
+      content: m.content,
+      createdAt: m.createdAt,
+      ...(foreignWebhook !== undefined && { foreignWebhook }),
+    };
+  });
 }
 
 /**
