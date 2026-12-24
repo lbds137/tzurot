@@ -21,6 +21,7 @@ import { createLogger } from '@tzurot/common-types/utils/logger';
 import type { DeferredCommandContext } from '../../utils/commandContext/types.js';
 import type { UserClient } from '@tzurot/clients';
 import { clientsFor } from '../../utils/gatewayClients.js';
+import { confirmReplacement } from './importConfirmation.js';
 import { CATALOG } from '../../ux/catalog/catalog.js';
 import { classifyGatewayFailure } from '../../ux/catalog/classify.js';
 import { renderSpec } from '../../ux/render/render.js';
@@ -36,6 +37,38 @@ import {
 } from '../../utils/importValidation.js';
 
 const logger = createLogger('character-import');
+
+/**
+ * True when the import may save: a new character, or an existing one the user
+ * confirmed. Otherwise the confirmation has already answered the flow.
+ */
+function proceedWithReplacement(
+  context: DeferredCommandContext,
+  slug: string,
+  existing: { exists: false } | { exists: true; displayName: string }
+): Promise<boolean> {
+  if (!existing.exists) {
+    return Promise.resolve(true);
+  }
+  return confirmReplacement(context, slug, existing.displayName);
+}
+
+/** The action named in a save-failure message: updating or creating. */
+function saveFailedAction(isUpdate: boolean): string {
+  return isUpdate ? 'update the character' : 'import the character';
+}
+
+/**
+ * Show the success embed. On the update path it also clears the progress text
+ * the confirmation left on the message.
+ */
+function replySuccess(
+  context: DeferredCommandContext,
+  embed: EmbedBuilder,
+  isUpdate: boolean
+): Promise<unknown> {
+  return context.editReply(isUpdate ? { content: '', embeds: [embed] } : { embeds: [embed] });
+}
 
 // ============================================================================
 // TYPES
@@ -285,17 +318,23 @@ function validatePayloadFields(payload: Record<string, unknown>): string | null 
 // ============================================================================
 
 /**
- * Check if character exists and user can edit it
- * Returns: { exists: false } | { exists: true, canEdit: boolean }
+ * Check if character exists and user can edit it. When it exists, also returns
+ * the stored display name (falling back to its name) for the replace prompt.
+ * Returns: { exists: false } | { exists: true, canEdit: boolean, displayName: string }
  */
 async function checkExistingCharacter(
   slug: string,
   userClient: UserClient
-): Promise<{ exists: false } | { exists: true; canEdit: boolean }> {
+): Promise<{ exists: false } | { exists: true; canEdit: boolean; displayName: string }> {
   const result = await userClient.getPersonality(slug);
 
   if (result.ok) {
-    return { exists: true, canEdit: result.data.canEdit };
+    const stored = result.data.personality;
+    return {
+      exists: true,
+      canEdit: result.data.canEdit,
+      displayName: stored.displayName ?? stored.name,
+    };
   }
 
   // 404 means the slug genuinely isn't claimed in the caller's view —
@@ -450,22 +489,29 @@ export async function handleImport(
       return;
     }
 
+    // Step 6b: replacing an existing character needs the user's confirmation.
+    // Nothing is saved until the click is acknowledged.
+    if (!(await proceedWithReplacement(context, slug, existingCheck))) {
+      return;
+    }
+
     // Step 7: Create or update character
     const saveResult = await saveCharacter(slug, userClient, payload, existingCheck.exists);
     if (!saveResult.ok) {
       await context.editReply(
         renderSpec(
           classifyGatewayFailure(saveResult.failure, 'character', {
-            failedAction: existingCheck.exists ? 'update the character' : 'import the character',
+            failedAction: saveFailedAction(existingCheck.exists),
           })
         )
       );
       return;
     }
 
-    // Step 8: Send success response
+    // Step 8: Send success response. On the update path this also clears the
+    // progress text the confirmation left on the message.
     const embed = buildSuccessEmbed(payload, slug, existingCheck.exists);
-    await context.editReply({ embeds: [embed] });
+    await replySuccess(context, embed, existingCheck.exists);
 
     // Reverse-shadow advisory (warn-don't-block): the imported name/slug
     // shadows existing global aliases at resolution time.

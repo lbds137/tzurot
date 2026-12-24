@@ -4,14 +4,14 @@
  * Uses a confirmation flow with danger button
  */
 
-import { ComponentType, escapeMarkdown, type ButtonInteraction } from 'discord.js';
+import { escapeMarkdown } from 'discord.js';
 import { memoryDeleteOptions } from '@tzurot/common-types/generated/commandOptions';
 import { Duration, DurationParseError } from '@tzurot/common-types/utils/Duration';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import type { DeferredCommandContext } from '../../utils/commandContext/types.js';
 import { clientsFor } from '../../utils/gatewayClients.js';
 import { createSuccessEmbed } from '../../utils/commandHelpers.js';
-import { buildConfirmAction } from '../../utils/confirmation/confirmAction.js';
+import { askConfirmation } from '../../utils/confirmation/askConfirmation.js';
 import { resolveRequiredPersonality } from './resolveHelpers.js';
 import { CATALOG } from '../../ux/catalog/catalog.js';
 import { classifyGatewayFailure } from '../../ux/catalog/classify.js';
@@ -19,9 +19,6 @@ import { renderSpec } from '../../ux/render/render.js';
 import { ackUpdate } from '../../ux/render/reply.js';
 
 const logger = createLogger('memory-batch-delete');
-
-/** Timeout for confirmation buttons (60 seconds) */
-const CONFIRMATION_TIMEOUT = 60_000;
 
 /** Format timeframe for display using shared Duration class */
 function formatTimeframe(timeframe: string | null): string {
@@ -189,33 +186,18 @@ export async function handleBatchDelete(context: DeferredCommandContext): Promis
 
     description += '\n\n**This action cannot be undone.**';
 
-    const { embed, components } = buildConfirmAction({
+    // Only a real timeout may render the "confirmation timed out" message —
+    // everything past this point has its own phase-aware handling.
+    const outcome = await askConfirmation({
       title: 'Confirm Deletion',
       description,
-      confirmCustomId: 'memory-batch-delete::confirm',
-      cancelCustomId: 'memory-batch-delete::cancel',
       confirmLabel: `Delete ${preview.wouldDelete} Memories`,
       confirmEmoji: '🗑️',
+      userId,
+      send: message => context.editReply(message),
     });
 
-    const response = await context.editReply({
-      embeds: [embed],
-      components,
-    });
-
-    // Wait for button interaction. Narrowly scoped: only a collector-wait
-    // failure (an actual timeout) may render the "confirmation timed out"
-    // message — everything past this point has its own phase-aware handling.
-    let buttonInteraction: ButtonInteraction;
-    try {
-      // eslint-disable-next-line no-restricted-syntax -- Secondary collector inside an exported handler — documented exception in `.claude/rules/04-discord.md`. The customIds use the `command::action::id` format and the parent flow IS routed through CommandHandler; this collector is just the timeout-bounded confirmation wait.
-      buttonInteraction = await response.awaitMessageComponent({
-        componentType: ComponentType.Button,
-        filter: (i: ButtonInteraction) => i.user.id === userId,
-        time: CONFIRMATION_TIMEOUT,
-      });
-    } catch {
-      // Timeout - clear components
+    if (outcome.kind === 'timeout') {
       await context.editReply({
         content: 'Deletion cancelled - confirmation timed out.',
         embeds: [],
@@ -224,7 +206,9 @@ export async function handleBatchDelete(context: DeferredCommandContext): Promis
       return;
     }
 
-    if (buttonInteraction.customId === 'memory-batch-delete::cancel') {
+    const buttonInteraction = outcome.interaction;
+
+    if (outcome.kind === 'cancelled') {
       // 'cancelled' before the ack: a throw during the ack must confirm the
       // cancellation, never render a delete-failure (nothing will be written).
       phase = 'cancelled';

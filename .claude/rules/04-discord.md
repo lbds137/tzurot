@@ -101,9 +101,9 @@ deployments, and race with CommandHandler's global interaction handler.
 `history::destructive::confirm_button::history-purge::<channelId>` carries the channel id; the slug is in
 the embed footer (`slug:my-character`) to stay within Discord's 100-char custom ID limit.
 
-**Exception:** Collectors may be used INSIDE exported handler functions as a
-secondary mechanism (e.g., memory batch delete timeout), but the initial routing
-MUST go through CommandHandler.
+**A command that waits for a yes/no click** uses `askConfirmation`
+(`utils/confirmation/askConfirmation.ts`), not a collector: the router hands it
+the click, and a click after a restart or timeout is told so.
 
 ## Shared Utilities
 

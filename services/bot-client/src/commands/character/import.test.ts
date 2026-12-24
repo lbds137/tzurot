@@ -4,8 +4,11 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import { EmbedBuilder } from 'discord.js';
-import type { Attachment } from 'discord.js';
+import type { Attachment, ButtonInteraction } from 'discord.js';
 import { handleImport, CHARACTER_JSON_TEMPLATE, REQUIRED_IMPORT_FIELDS } from './import.js';
+import { settleConfirmation } from '../../utils/confirmation/askConfirmation.js';
+import { classifyGatewayFailure } from '../../ux/catalog/classify.js';
+import { renderSpec } from '../../ux/render/render.js';
 import { DISCORD_LIMITS } from '@tzurot/common-types/constants/discord';
 import {
   PersonalityCreateSchema,
@@ -203,12 +206,77 @@ function mockUpdateScenario(
 ) {
   const getResponse = {
     ok: true,
-    data: { personality: { id: 'existing-id' }, canEdit },
+    data: {
+      personality: { id: 'existing-id', name: 'Stored Name', displayName: 'Stored Display' },
+      canEdit,
+    },
   };
   stub.getPersonality.mockResolvedValueOnce(getResponse);
   if (updateResponse) {
     stub.updatePersonality.mockResolvedValueOnce(updateResponse);
   }
+}
+
+/** A click on the replace confirmation: a button stand-in whose ack can be made to fail. */
+interface ClickStub {
+  customId: string;
+  user: { id: string };
+  reply: Mock;
+  update: Mock;
+}
+
+function makeClick(action: 'confirm' | 'cancel', ackFails = false): ClickStub {
+  return {
+    customId: action,
+    user: { id: 'owner-123' },
+    reply: vi.fn().mockResolvedValue(undefined),
+    update: ackFails
+      ? vi.fn().mockRejectedValue(new Error('ack failed'))
+      : vi.fn().mockResolvedValue(undefined),
+  };
+}
+
+/**
+ * Answer every confirmation this context posts with `click`. The click reaches
+ * the real confirmation wait while the confirmation is being posted, the way
+ * the router delivers it. `onPosted` runs at the post, before the click.
+ * Without a click the confirmation is left unanswered (for timeouts).
+ */
+function answerConfirmationWith(
+  context: Parameters<typeof handleImport>[0],
+  click: ClickStub | undefined,
+  onPosted?: () => void
+): void {
+  (context.editReply as Mock).mockImplementation(async (payload: unknown) => {
+    const embeds = (payload as { embeds?: unknown[] } | null)?.embeds;
+    const components = (payload as { components?: unknown[] } | null)?.components;
+    if (Array.isArray(embeds) && Array.isArray(components) && components.length > 0) {
+      onPosted?.();
+      if (click !== undefined) {
+        const row = (
+          components[0] as { toJSON(): { components: Array<{ custom_id: string }> } }
+        ).toJSON();
+        const postedId = row.components
+          .map(component => component.custom_id)
+          .find(id => id.split('::')[1] === click.customId);
+        if (postedId === undefined) {
+          throw new Error(`no posted button for ${click.customId}`);
+        }
+        await settleConfirmation({ ...click, customId: postedId } as unknown as ButtonInteraction);
+      }
+    }
+    return undefined;
+  });
+}
+
+/** Answer the replace confirmation with a confirm click (the update-path default). */
+function confirmFirst(context: Parameters<typeof handleImport>[0]): void {
+  answerConfirmationWith(context, makeClick('confirm'));
+}
+
+/** The last reply the context received (the confirmation, then the result). */
+function lastReply(context: Parameters<typeof handleImport>[0]): unknown {
+  return (context.editReply as Mock).mock.lastCall?.[0];
 }
 
 describe('Character Import Constants', () => {
@@ -787,6 +855,7 @@ describe('handleImport', () => {
         text: () => Promise.resolve(JSON.stringify(characterData)),
       });
       mockUpdateScenario(true, { ok: true, data: { id: 'existing-id' } });
+      confirmFirst(context);
 
       await handleImport(context, mockConfig);
 
@@ -814,6 +883,7 @@ describe('handleImport', () => {
         text: () => Promise.resolve(JSON.stringify(exportedShape)),
       });
       mockUpdateScenario(true, { ok: true, data: { id: 'existing-id' } });
+      confirmFirst(context);
 
       await handleImport(context, mockConfig);
 
@@ -875,15 +945,17 @@ describe('handleImport', () => {
         text: () => Promise.resolve(JSON.stringify(exportedShape)),
       });
       mockUpdateScenario(true, { ok: true, data: { id: 'existing-id' } });
+      confirmFirst(context);
 
       await handleImport(context, mockConfig);
 
-      const embed = vi.mocked(context.editReply).mock.calls[0][0] as {
+      const embed = lastReply(context) as {
         embeds: { data: { fields?: { name: string; value: string }[] } }[];
       };
       const importedFields = embed.embeds[0].data.fields?.find(
         f => f.name === 'Imported Fields'
       )?.value;
+      expect(importedFields).toBeDefined();
       expect(importedFields).not.toContain('Tone');
       expect(importedFields).not.toContain('Tags');
     });
@@ -1268,6 +1340,7 @@ describe('handleImport', () => {
         text: () => Promise.resolve(JSON.stringify(createValidCharacterData())),
       });
       mockUpdateScenario(true, { ok: true, data: { id: 'existing-id' } });
+      confirmFirst(context);
 
       await handleImport(context, mockConfig);
 
@@ -1290,10 +1363,11 @@ describe('handleImport', () => {
         text: () => Promise.resolve(JSON.stringify(createValidCharacterData())),
       });
       mockUpdateScenario(true, { ok: true, data: { id: 'existing-id' } });
+      confirmFirst(context);
 
       await handleImport(context, mockConfig);
 
-      const embedArg = (context.editReply as Mock).mock.calls[0][0];
+      const embedArg = lastReply(context) as { embeds: EmbedBuilder[] };
       const embed = embedArg.embeds[0];
       const json = embed.toJSON();
       expect(json.title).toBe('Character Updated Successfully');
@@ -1332,10 +1406,11 @@ describe('handleImport', () => {
         error: 'Database error',
         status: 500,
       });
+      confirmFirst(context);
 
       await handleImport(context, mockConfig);
 
-      const editReplyArg = (context.editReply as Mock).mock.calls[0][0];
+      const editReplyArg = lastReply(context);
       expect(editReplyArg).toContain('Database error');
     });
 
@@ -1368,6 +1443,149 @@ describe('handleImport', () => {
       // The thrown existence-check error carries the wrapper format, so the
       // classifier surfaces the gateway's own message — better than a generic.
       expect(editReplyArg).toContain('Gateway timeout');
+    });
+  });
+
+  describe('replace confirmation', () => {
+    /** Every reply that carried confirm buttons (the confirmation posts). */
+    type ConfirmationPost = {
+      embeds: { toJSON(): { description?: string } }[];
+      components: unknown[];
+    };
+
+    function confirmationPosts(context: Parameters<typeof handleImport>[0]): ConfirmationPost[] {
+      const posts: ConfirmationPost[] = [];
+      for (const call of (context.editReply as Mock).mock.calls) {
+        const payload = call[0] as Partial<ConfirmationPost> | string;
+        if (typeof payload === 'object' && Array.isArray(payload.components)) {
+          if (payload.components.length > 0) {
+            posts.push(payload as ConfirmationPost);
+          }
+        }
+      }
+      return posts;
+    }
+
+    function arrangeExistingImport(): ReturnType<typeof createMockContext> {
+      const context = createMockContext();
+      mockFetch.mockResolvedValue({
+        ok: true,
+        text: () => Promise.resolve(JSON.stringify(createValidCharacterData())),
+      });
+      mockUpdateScenario(true, { ok: true, data: { id: 'existing-id' } });
+      return context;
+    }
+
+    it('names the stored display name in the replace confirmation, not the file name', async () => {
+      const context = arrangeExistingImport();
+      answerConfirmationWith(context, makeClick('cancel'));
+
+      await handleImport(context, mockConfig);
+
+      const [posted] = confirmationPosts(context);
+      const description = posted.embeds[0].toJSON().description ?? '';
+      expect(description).toContain('Stored Display');
+      expect(description).not.toContain('Test Character');
+    });
+
+    it('saves nothing before the click and saves once on confirm', async () => {
+      const context = arrangeExistingImport();
+      // Saves already made when the confirmation is posted; -1 means it never posted.
+      let savesAtPost = -1;
+      answerConfirmationWith(context, makeClick('confirm'), () => {
+        savesAtPost = stub.updatePersonality.mock.calls.length;
+      });
+
+      await handleImport(context, mockConfig);
+
+      expect(savesAtPost).toBe(0);
+      expect(stub.updatePersonality).toHaveBeenCalledTimes(1);
+    });
+
+    it('cancel saves nothing and shows the cancelled text', async () => {
+      const context = arrangeExistingImport();
+      const click = makeClick('cancel');
+      answerConfirmationWith(context, click);
+
+      await handleImport(context, mockConfig);
+
+      expect(stub.updatePersonality).not.toHaveBeenCalled();
+      expect(click.update).toHaveBeenCalledWith({
+        content: 'ℹ️ Import cancelled. Nothing was changed.',
+        embeds: [],
+        components: [],
+      });
+    });
+
+    it('timeout saves nothing and shows the timed-out text', async () => {
+      const context = arrangeExistingImport();
+      vi.useFakeTimers();
+      try {
+        const run = handleImport(context, mockConfig);
+        await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0));
+        await vi.advanceTimersByTimeAsync(60_000);
+        await run;
+      } finally {
+        vi.useRealTimers();
+      }
+
+      expect(stub.updatePersonality).not.toHaveBeenCalled();
+      expect(lastReply(context)).toEqual({
+        content: 'ℹ️ Import cancelled - confirmation timed out. Nothing was changed.',
+        embeds: [],
+        components: [],
+      });
+    });
+
+    it('cancel acknowledgement throwing still shows the cancelled text', async () => {
+      const context = arrangeExistingImport();
+      answerConfirmationWith(context, makeClick('cancel', true));
+
+      await handleImport(context, mockConfig);
+
+      expect(stub.updatePersonality).not.toHaveBeenCalled();
+      expect(lastReply(context)).toEqual({
+        content: 'ℹ️ Import cancelled. Nothing was changed.',
+        embeds: [],
+        components: [],
+      });
+    });
+
+    it('confirm acknowledgement throwing saves nothing and clears the confirmation', async () => {
+      const context = arrangeExistingImport();
+      answerConfirmationWith(context, makeClick('confirm', true));
+
+      await handleImport(context, mockConfig);
+
+      expect(stub.updatePersonality).not.toHaveBeenCalled();
+      const reply = lastReply(context) as {
+        content: unknown;
+        embeds: unknown;
+        components: unknown;
+      };
+      expect(reply.embeds).toEqual([]);
+      expect(reply.components).toEqual([]);
+      expect(reply.content).toBe(
+        renderSpec(
+          classifyGatewayFailure(new Error('ack failed'), 'character', {
+            failedAction: 'import the character',
+          })
+        )
+      );
+    });
+
+    it('a new character shows no confirmation', async () => {
+      const context = createMockContext();
+      mockFetch.mockResolvedValue({
+        ok: true,
+        text: () => Promise.resolve(JSON.stringify(createValidCharacterData())),
+      });
+      mockCreateScenario({ ok: true, data: { id: 'new-id' } });
+
+      await handleImport(context, mockConfig);
+
+      expect(confirmationPosts(context)).toEqual([]);
+      expect(stub.createPersonality).toHaveBeenCalledTimes(1);
     });
   });
 });

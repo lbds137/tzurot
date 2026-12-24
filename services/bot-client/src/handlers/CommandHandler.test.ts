@@ -512,6 +512,59 @@ describe('CommandHandler', () => {
       expect(interaction.editReply).not.toHaveBeenCalled();
       expect(interaction.reply).not.toHaveBeenCalled();
     });
+
+    it('answers a confirmation click nobody waits on with "no longer active", never "Unknown interaction!"', async () => {
+      const mockInteraction = {
+        customId: 'confirm-wait::confirm::no-one-waits',
+        isStringSelectMenu: () => false,
+        isButton: () => true,
+        reply: vi.fn().mockResolvedValue(undefined),
+        followUp: vi.fn(),
+        replied: false,
+        deferred: false,
+      } as unknown as ButtonInteraction;
+
+      await handler.handleComponentInteraction(mockInteraction);
+
+      expect(mockInteraction.reply).toHaveBeenCalledTimes(1);
+      expect(mockInteraction.reply).toHaveBeenCalledWith(
+        expect.objectContaining({ content: expect.stringContaining('no longer active') })
+      );
+      expect(mockInteraction.reply).not.toHaveBeenCalledWith(
+        expect.objectContaining({ content: expect.stringContaining('Unknown interaction') })
+      );
+    });
+
+    it('still routes an ordinary command button to its handler', async () => {
+      const handleButton = vi.fn().mockResolvedValue(undefined);
+      const mockCommand: Command = {
+        data: {
+          name: 'button-ok',
+          description: 'Command with a button handler',
+        } as unknown as SlashCommandBuilder,
+        execute: vi.fn(),
+        handleButton,
+        componentPrefixes: ['button-ok'],
+      };
+
+      handler.getCommands().set('button-ok', mockCommand);
+      (handler as any).prefixToCommand.set('button-ok', mockCommand);
+
+      const mockInteraction = {
+        customId: 'button-ok::action::1',
+        isStringSelectMenu: () => false,
+        isButton: () => true,
+        reply: vi.fn(),
+        followUp: vi.fn(),
+        replied: false,
+        deferred: false,
+      } as unknown as ButtonInteraction;
+
+      await handler.handleComponentInteraction(mockInteraction);
+
+      expect(handleButton).toHaveBeenCalledWith(mockInteraction);
+      expect(mockInteraction.reply).not.toHaveBeenCalled();
+    });
   });
 
   describe('getCommands', () => {

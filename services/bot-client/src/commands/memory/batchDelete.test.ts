@@ -12,6 +12,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handleBatchDelete } from './batchDelete.js';
 import type { ButtonInteraction } from 'discord.js';
 import { makeOk, makeErr, asUserClient } from '../../test/gatewayClientStubs.js';
+import { settleConfirmation } from '../../utils/confirmation/askConfirmation.js';
 import { GatewayApiError } from '@tzurot/clients';
 
 vi.mock('@tzurot/common-types/utils/logger', async () => {
@@ -60,19 +61,90 @@ function createStub(): MemoryClientStub {
   };
 }
 
+/** A confirmation payload is the editReply that carries the confirm/cancel row. */
+interface SentConfirmation {
+  components: Array<{ toJSON(): { components: Array<{ custom_id: string }> } }>;
+}
+
+function isConfirmationPayload(payload: unknown): payload is SentConfirmation {
+  return (
+    typeof payload === 'object' &&
+    payload !== null &&
+    'components' in payload &&
+    Array.isArray(payload.components) &&
+    payload.components.length > 0
+  );
+}
+
 describe('handleBatchDelete', () => {
   const mockEditReply = vi.fn();
-  const mockAwaitMessageComponent = vi.fn();
   let stub: MemoryClientStub;
+  /** The click queued for the next posted confirmation, if the test answers it. */
+  let queuedClick: ButtonInteraction | undefined;
+  /** Resolves once the confirmation embed has been posted. */
+  let confirmationPosted: Promise<void>;
+  let markConfirmationPosted: () => void;
+
+  /**
+   * Stand-in for Discord posting the message. When the confirmation is posted,
+   * a queued click is delivered to the real confirmation wait, which is
+   * registered before the post, the same way the router delivers it. The
+   * click's `customId` starts as the action word and is rewritten to the
+   * posted button's real id.
+   */
+  async function postMessage(payload: unknown): Promise<Record<string, never>> {
+    if (isConfirmationPayload(payload)) {
+      markConfirmationPosted();
+      const click = queuedClick;
+      queuedClick = undefined;
+      if (click !== undefined) {
+        const row = payload.components[0].toJSON();
+        const postedId = row.components
+          .map(component => component.custom_id)
+          .find(id => id.split('::')[1] === click.customId);
+        if (postedId === undefined) {
+          throw new Error(`no posted button for action ${click.customId}`);
+        }
+        Object.assign(click, { customId: postedId });
+        await settleConfirmation(click);
+      }
+    }
+    return {};
+  }
+
+  /** Answer the next posted confirmation with this click. */
+  function answerWith(click: ButtonInteraction): void {
+    queuedClick = click;
+  }
+
+  /**
+   * Run the handler with no click, under fake timers, and advance past the
+   * confirmation's wait budget so it times out.
+   */
+  async function runUntilTimeout(context: Parameters<typeof handleBatchDelete>[0]): Promise<void> {
+    vi.useFakeTimers();
+    try {
+      const run = handleBatchDelete(context);
+      await confirmationPosted;
+      await vi.waitFor(() => {
+        expect(vi.getTimerCount()).toBeGreaterThan(0);
+      });
+      await vi.advanceTimersByTimeAsync(60_000);
+      await run;
+    } finally {
+      vi.useRealTimers();
+    }
+  }
 
   beforeEach(() => {
     vi.clearAllMocks();
     stub = createStub();
     clientsForMock.mockReturnValue({ userClient: asUserClient(stub) });
-    // Default: editReply returns message with awaitMessageComponent
-    mockEditReply.mockResolvedValue({
-      awaitMessageComponent: mockAwaitMessageComponent,
+    queuedClick = undefined;
+    confirmationPosted = new Promise(resolve => {
+      markConfirmationPosted = resolve;
     });
+    mockEditReply.mockImplementation(postMessage);
   });
 
   function createMockContext(personality = 'lilith', timeframe: string | null = null) {
@@ -239,10 +311,9 @@ describe('handleBatchDelete', () => {
     });
 
     it('should show confirmation embed with memory count', async () => {
-      mockAwaitMessageComponent.mockRejectedValue(new Error('timeout'));
       const context = createMockContext();
 
-      await handleBatchDelete(context);
+      await runUntilTimeout(context);
 
       // Verify editReply was called with embeds and components (buttons)
       expect(mockEditReply).toHaveBeenCalledWith({
@@ -252,8 +323,8 @@ describe('handleBatchDelete', () => {
     });
 
     it('should cancel when user clicks cancel button', async () => {
-      const buttonInteraction = createMockButtonInteraction('memory-batch-delete::cancel');
-      mockAwaitMessageComponent.mockResolvedValue(buttonInteraction);
+      const buttonInteraction = createMockButtonInteraction('cancel');
+      answerWith(buttonInteraction);
 
       const context = createMockContext();
       await handleBatchDelete(context);
@@ -266,10 +337,8 @@ describe('handleBatchDelete', () => {
     });
 
     it('should handle confirmation timeout', async () => {
-      mockAwaitMessageComponent.mockRejectedValue(new Error('timeout'));
-
       const context = createMockContext();
-      await handleBatchDelete(context);
+      await runUntilTimeout(context);
 
       // After timeout, should clear the confirmation dialog
       expect(mockEditReply).toHaveBeenLastCalledWith({
@@ -306,8 +375,8 @@ describe('handleBatchDelete', () => {
         })
       );
 
-      const buttonInteraction = createMockButtonInteraction('memory-batch-delete::confirm');
-      mockAwaitMessageComponent.mockResolvedValue(buttonInteraction);
+      const buttonInteraction = createMockButtonInteraction('confirm');
+      answerWith(buttonInteraction);
 
       const context = createMockContext();
       await handleBatchDelete(context);
@@ -343,8 +412,8 @@ describe('handleBatchDelete', () => {
         })
       );
 
-      const buttonInteraction = createMockButtonInteraction('memory-batch-delete::confirm');
-      mockAwaitMessageComponent.mockResolvedValue(buttonInteraction);
+      const buttonInteraction = createMockButtonInteraction('confirm');
+      answerWith(buttonInteraction);
 
       const context = createMockContext('lilith', '7d');
       await handleBatchDelete(context);
@@ -370,8 +439,8 @@ describe('handleBatchDelete', () => {
       );
       stub.batchDelete.mockResolvedValue(makeErr(500, 'Database error'));
 
-      const buttonInteraction = createMockButtonInteraction('memory-batch-delete::confirm');
-      mockAwaitMessageComponent.mockResolvedValue(buttonInteraction);
+      const buttonInteraction = createMockButtonInteraction('confirm');
+      answerWith(buttonInteraction);
 
       const context = createMockContext();
       await handleBatchDelete(context);
@@ -404,8 +473,8 @@ describe('handleBatchDelete', () => {
         })
       );
 
-      const buttonInteraction = createMockButtonInteraction('memory-batch-delete::confirm');
-      mockAwaitMessageComponent.mockResolvedValue(buttonInteraction);
+      const buttonInteraction = createMockButtonInteraction('confirm');
+      answerWith(buttonInteraction);
 
       const context = createMockContext();
       await handleBatchDelete(context);
@@ -477,11 +546,11 @@ describe('handleBatchDelete', () => {
         })
       );
 
-      const buttonInteraction = createMockButtonInteraction('memory-batch-delete::confirm');
+      const buttonInteraction = createMockButtonInteraction('confirm');
       // The success-path editReply on the button interaction rejects AFTER
       // the delete already applied.
       buttonInteraction.editReply.mockRejectedValue(new Error('Discord API blip'));
-      mockAwaitMessageComponent.mockResolvedValue(buttonInteraction);
+      answerWith(buttonInteraction);
 
       const context = createMockContext();
       await handleBatchDelete(context);
@@ -514,11 +583,11 @@ describe('handleBatchDelete', () => {
         })
       );
 
-      const buttonInteraction = createMockButtonInteraction('memory-batch-delete::cancel');
+      const buttonInteraction = createMockButtonInteraction('cancel');
       // The cancel ack itself fails — the cancellation is still effective
       // (no write will run), so the fallback must confirm it.
       buttonInteraction.update.mockRejectedValue(new Error('Discord API blip'));
-      mockAwaitMessageComponent.mockResolvedValue(buttonInteraction);
+      answerWith(buttonInteraction);
 
       const context = createMockContext();
       await handleBatchDelete(context);
@@ -549,11 +618,11 @@ describe('handleBatchDelete', () => {
         })
       );
 
-      const buttonInteraction = createMockButtonInteraction('memory-batch-delete::confirm');
+      const buttonInteraction = createMockButtonInteraction('confirm');
       // ackUpdate() awaits interaction.deferUpdate() first — throw there so
       // the failure happens before userClient.batchDelete is ever called.
       buttonInteraction.deferUpdate.mockRejectedValue(new Error('Discord API blip'));
-      mockAwaitMessageComponent.mockResolvedValue(buttonInteraction);
+      answerWith(buttonInteraction);
 
       const context = createMockContext();
       await handleBatchDelete(context);
@@ -585,11 +654,11 @@ describe('handleBatchDelete', () => {
       );
       stub.batchDelete.mockResolvedValue(makeErr(500, 'internal error'));
 
-      const buttonInteraction = createMockButtonInteraction('memory-batch-delete::confirm');
+      const buttonInteraction = createMockButtonInteraction('confirm');
       // The !ok classified-failure render itself throws — the second trigger
       // site that lands in the confirm-phase catch.
       buttonInteraction.editReply.mockRejectedValue(new Error('Discord API blip'));
-      mockAwaitMessageComponent.mockResolvedValue(buttonInteraction);
+      answerWith(buttonInteraction);
 
       const context = createMockContext();
       await handleBatchDelete(context);
