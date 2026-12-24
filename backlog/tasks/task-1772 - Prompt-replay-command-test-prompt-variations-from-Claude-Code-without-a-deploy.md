@@ -3,10 +3,11 @@ id: TASK-1772
 title: >-
   Prompt replay command - test prompt variations from Claude Code without a
   deploy
-status: Deferred
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-17T12:31:20Z'
-updated_date: '2026-12-20T08:46:10Z'
+updated_date: '2026-12-24T18:15:10Z'
 labels:
   - area:prompting
   - size:L
@@ -54,4 +55,6 @@ Slice 1 shipped: PR #2958 rebase-merged 2026-12-18 (automerge on the claude-revi
 Slice 2 shipped: PR #2973 rebase-merged 2026-12-20 (1ce477980 + fd3dfbb17, R2 claude-review PASS; 5 R2 lows logged in docs/local/next-pr-lows.md; 4 carried #2958 lows folded & fixed; closed TASK-1010). Rebuilt-prompt replay verified live read-only on dev DB (18/20 exact turns matched within 300s trigger window, 18/18 byte parity on S0/S1 static sections, --ref origin/develop worktree clean, prompt:replay run --dry-run verified). Remains: live >=20-turn z.ai replay acceptance run (deferred to z.ai week reopen Thu 2026-12-24 or owner go-ahead).
 
 Deferred trigger: after:2026-12-24 — z.ai week reopen for the live >=20-turn replay acceptance run (or earlier on owner go-ahead).
+
+2026-12-24: the live acceptance run is t1848-normal: 24 rebuilt turns, two wording changes, base twice.
 <!-- SECTION:NOTES:END -->

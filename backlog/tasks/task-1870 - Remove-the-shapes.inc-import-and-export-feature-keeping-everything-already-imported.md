@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - tzurot
 created_date: '2026-12-23T06:17:01Z'
-updated_date: '2026-12-23T11:14:16Z'
+updated_date: '2026-12-24T18:15:05Z'
 labels:
   - area:ai-worker
   - size:L
@@ -47,4 +47,6 @@ Backlog sweep 2026-12-23 (Lila asked for every related task): TASK-259 and TASK-
 2026-12-23, merged as PRs 3051 and 3053. Checked in dev after the deploy: memories by source_system are shapes-inc 10,491 (all with legacy_shapes_user_id), tzurot-v3 38,951, external-import 44; 6 mappings over 4 personas; import_jobs 4 completed; user_credentials 0. The new worker removed the cleanup-stuck-imports repeat entry at startup. The merged export code, run read-only from a checkout against the dev database for the 4 accounts that hold mappings, puts the mappings and the shapes-inc memories in every archive.
 
 Left before Done: (1) the queue and download half of account export has not run since the change; the weekly export smoke in dev covers it on a system account and was in cooldown on 2026-12-23, so read its next result; (2) prod counts before and after the 3.2.0 deploy; (3) /shapes gone from Discord in prod.
+
+2026-12-24 after the 3.2.0 deploy: prod counts hold (10,491 shapes-inc memories, 6 mappings) and /shapes is no longer registered, so items (2) and (3) are done. Only (1) is left: the dev export smoke was still in cooldown at 14:45 UTC; its next daily check is about 14:45 UTC on 2026-12-25.
 <!-- SECTION:NOTES:END -->

@@ -3,10 +3,11 @@ id: TASK-1848
 title: >-
   Voice test arms for prompt:replay: cold start, memories, prompt lines, non-GLM
   model
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-22T03:22:47Z'
-updated_date: '2026-12-23T10:49:06Z'
+updated_date: '2026-12-24T18:15:07Z'
 labels:
   - area:tooling
   - size:M
@@ -36,4 +37,6 @@ Acceptance: outputs for A, C, D and E in reports/prompt-replay/, scored by word 
 Key comparison, added 2026-12-21: arm A (no history, no memories) against a normal-context arm. If A shows the habit at the usual rate, context is not the driver and summaries will not fix it. Prior evidence: TASK-1346 v3 found no gain from removing tic sentences from context on glm-5.4 (1.38 vs 1.22 per 100 sentences). TASK-1852 waits on this result. Untested idea proposed by the Characters session, not approved by the owner: rewrite only the offending sentences of a new reply before sending; trial offline on past replies first.
 
 Before switching the recap on for everyone (PR 3041 review, 2026-12-23): run pnpm ops digest:candidates --env prod with the switch counted as on, and EXPLAIN the candidate query on prod. The sweep makes at most 10 recaps per run, one run every 10 minutes, so past about 120 active user-and-character pairs each recap refreshes more slowly than the 2 h design; decide then whether to raise the interval or the cap.
+
+2026-12-24: arms A, C and D are running on glm-5.4 as prompt:replay runs t1848-cold (6 characters, 8 invented openings, no history, memories, facts or digest) and t1848-normal (24 rebuilt turns with full context, for the key comparison). The rules were fixed before the first call. The characters are the same in all arms; the samples are built by a local script from rebuilt turns, so no new code was needed. Still open: arm E needs a client for a non-GLM model and a price, then a yes from Lila. B and F stay skipped.
 <!-- SECTION:NOTES:END -->
