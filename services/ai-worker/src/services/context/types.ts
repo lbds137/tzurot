@@ -31,6 +31,7 @@ import type { GuildMemberInfo } from '@tzurot/common-types/types/schemas/discord
 import type {
   CrossChannelHistoryGroupEntry,
   ReferencedMessage,
+  TurnMode,
 } from '@tzurot/common-types/types/schemas/message';
 import type {
   MentionedPersona,
@@ -168,6 +169,12 @@ export interface RelayEchoUserIdentity {
   personaId: string;
   personaName: string;
   discordUsername: string;
+  /**
+   * The turn mode the matched row was stored under, resolved from its metadata.
+   * Null means the row carries no mark, so its mode is unknown; it does not mean
+   * the turn was normal.
+   */
+  turnMode: TurnMode | null;
 }
 
 /** The core surfaces the assembler re-derives. */

@@ -8,6 +8,7 @@
 import { MessageRole, MESSAGE_LIMITS } from '@tzurot/common-types/constants/message';
 import { HEADER_ID_TAG_WIDTHS } from '@tzurot/common-types/constants/headerIdTags';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { resolveStoredTurnMode } from '@tzurot/common-types/utils/storedTurnMode';
 import type { StructuredHistoryEntry } from './conversationTypes.js';
 
 const logger = createLogger('participantUtils');
@@ -192,6 +193,21 @@ export function isRoleMatch(actual: string | MessageRole, expected: MessageRole)
 }
 
 /**
+ * Whether a history row may give its person a persona card. A row whose stored
+ * turn mode says `knowsYou: false` is an anonymous summon: its name stays on the
+ * message, but the row earns its person no card. An unmarked row
+ * (null) gets the card, as it always has: it is an ordinary row from before modes
+ * were recorded, or an ordinary live copy.
+ */
+function rowAllowsPersonaCard(messageMetadata: unknown): boolean {
+  const mode = resolveStoredTurnMode(messageMetadata);
+  if (mode === null) {
+    return true;
+  }
+  return mode.knowsYou;
+}
+
+/**
  * Participant information extracted from conversation history
  */
 interface Participant {
@@ -205,7 +221,10 @@ interface Participant {
  * Returns list of all personas involved in the conversation
  */
 export function extractParticipants(
-  history: Pick<StructuredHistoryEntry, 'role' | 'content' | 'personaId' | 'personaName'>[],
+  history: Pick<
+    StructuredHistoryEntry,
+    'role' | 'content' | 'personaId' | 'personaName' | 'messageMetadata'
+  >[],
   activePersonaId?: string,
   activePersonaName?: string
 ): Participant[] {
@@ -237,7 +256,8 @@ export function extractParticipants(
       msg.personaId !== undefined &&
       msg.personaId.length > 0 &&
       msg.personaName !== undefined &&
-      msg.personaName.length > 0
+      msg.personaName.length > 0 &&
+      rowAllowsPersonaCard(msg.messageMetadata)
     ) {
       uniquePersonas.set(msg.personaId, msg.personaName);
     }

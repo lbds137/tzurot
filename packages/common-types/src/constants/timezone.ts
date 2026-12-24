@@ -4,6 +4,9 @@
  * Centralized timezone definitions for consistent UX across services.
  */
 
+/** The zone used for a person who never set one. */
+export const DEFAULT_USER_TIMEZONE = 'UTC';
+
 /**
  * Timezone option for UI dropdowns
  */

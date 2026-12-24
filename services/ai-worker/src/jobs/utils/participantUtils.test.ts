@@ -219,6 +219,99 @@ describe('extractParticipants', () => {
     expect(result).toEqual([{ personaId: 'p9', personaName: 'Newcomer', isActive: true }]);
   });
 
+  describe('anonymous summon rows (turn mode knowsYou false)', () => {
+    const summonMetadata = {
+      incognito: true,
+      incognitoKind: 'summon',
+      turnMode: { usesPast: false, leavesTrace: false, knowsYou: false },
+    };
+    const ordinaryMetadata = {
+      turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
+    };
+    // The stored row's messageMetadata carries turnMode, which the history entry
+    // type does not declare, so the fixtures are passed through as the entry type.
+    const asHistory = (rows: unknown[]): Parameters<typeof extractParticipants>[0] =>
+      rows as Parameters<typeof extractParticipants>[0];
+
+    it('gives no card to a person whose only row is a summon row', () => {
+      const history = [
+        {
+          role: MessageRole.User,
+          content: 'summoned',
+          personaId: 'p-summoner',
+          personaName: 'Summoner',
+          messageMetadata: summonMetadata,
+        },
+      ];
+      expect(extractParticipants(asHistory(history), 'p-speaker', 'Speaker')).toEqual([
+        { personaId: 'p-speaker', personaName: 'Speaker', isActive: true },
+      ]);
+    });
+
+    it('gives a card when the person also has an ordinary row', () => {
+      const history = [
+        {
+          role: MessageRole.User,
+          content: 'summoned',
+          personaId: 'p-summoner',
+          personaName: 'Summoner',
+          messageMetadata: summonMetadata,
+        },
+        {
+          role: MessageRole.User,
+          content: 'ordinary',
+          personaId: 'p-summoner',
+          personaName: 'Summoner',
+          messageMetadata: ordinaryMetadata,
+        },
+      ];
+      const result = extractParticipants(asHistory(history), 'p-speaker', 'Speaker');
+      expect(result.map(p => p.personaId)).toContain('p-summoner');
+    });
+
+    it('gives a card to an ordinary row (control)', () => {
+      const history = [
+        {
+          role: MessageRole.User,
+          content: 'ordinary',
+          personaId: 'p-summoner',
+          personaName: 'Summoner',
+          messageMetadata: ordinaryMetadata,
+        },
+      ];
+      const result = extractParticipants(asHistory(history), 'p-speaker', 'Speaker');
+      expect(result.map(p => p.personaId)).toContain('p-summoner');
+    });
+
+    it('gives a card to an unmarked row, which carries no turn mode at all', () => {
+      const history = [
+        {
+          role: MessageRole.User,
+          content: 'unmarked',
+          personaId: 'p-summoner',
+          personaName: 'Summoner',
+          messageMetadata: {},
+        },
+      ];
+      const result = extractParticipants(asHistory(history), 'p-speaker', 'Speaker');
+      expect(result.map(p => p.personaId)).toContain('p-summoner');
+    });
+
+    it('gives the active speaker a card even when their own row is a summon row', () => {
+      const history = [
+        {
+          role: MessageRole.User,
+          content: 'summoned',
+          personaId: 'p-speaker',
+          personaName: 'Speaker',
+          messageMetadata: summonMetadata,
+        },
+      ];
+      const result = extractParticipants(asHistory(history), 'p-speaker', 'Speaker');
+      expect(result).toEqual([{ personaId: 'p-speaker', personaName: 'Speaker', isActive: true }]);
+    });
+  });
+
   describe('logging omits persona display names', () => {
     beforeEach(() => {
       vi.clearAllMocks();

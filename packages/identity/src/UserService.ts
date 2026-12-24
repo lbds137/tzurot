@@ -14,6 +14,7 @@
 
 import { isValidDiscordId } from '@tzurot/common-types/constants/discord';
 import { DEFAULT_PERSONA_DESCRIPTION } from '@tzurot/common-types/constants/persona';
+import { DEFAULT_USER_TIMEZONE } from '@tzurot/common-types/constants/timezone';
 import { type PrismaClient, type Prisma } from '@tzurot/common-types/services/prisma';
 import {
   generateUserUuid,
@@ -584,10 +585,10 @@ export class UserService {
         where: { id: userId },
         select: { timezone: true },
       });
-      return user?.timezone ?? 'UTC';
+      return user?.timezone ?? DEFAULT_USER_TIMEZONE;
     } catch (error) {
       logger.error({ err: error }, `Failed to get timezone for user ${userId}`);
-      return 'UTC'; // Default to UTC on error
+      return DEFAULT_USER_TIMEZONE; // Default on error
     }
   }
 

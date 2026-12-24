@@ -410,10 +410,50 @@ describe('PrismaContextDataSource', () => {
         new Map([
           [
             'd-relay-1',
-            { personaId: 'persona-uuid', personaName: 'Lila', discordUsername: 'lbds137' },
+            {
+              personaId: 'persona-uuid',
+              personaName: 'Lila',
+              discordUsername: 'lbds137',
+              turnMode: null,
+            },
           ],
         ])
       );
+    });
+
+    it('carries the turn mode resolved from the matched row metadata, null when unmarked', async () => {
+      mockConversationHistoryFindMany.mockResolvedValue([
+        {
+          discordMessageId: ['d-summon'],
+          personaId: 'persona-uuid',
+          messageMetadata: {
+            incognito: true,
+            incognitoKind: 'summon',
+            turnMode: { usesPast: false, leavesTrace: false, knowsYou: false },
+          },
+          persona: { name: 'lila', preferredName: 'Lila', owner: { username: 'lbds137' } },
+        },
+        {
+          discordMessageId: ['d-plain'],
+          personaId: 'persona-uuid',
+          messageMetadata: {},
+          persona: { name: 'lila', preferredName: 'Lila', owner: { username: 'lbds137' } },
+        },
+      ]);
+
+      const result = await source.getUserIdentitiesByDiscordIds(['d-summon', 'd-plain']);
+
+      expect(mockConversationHistoryFindMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          select: expect.objectContaining({ messageMetadata: true }),
+        })
+      );
+      expect(result.get('d-summon')?.turnMode).toEqual({
+        usesPast: false,
+        leavesTrace: false,
+        knowsYou: false,
+      });
+      expect(result.get('d-plain')?.turnMode).toBeNull();
     });
 
     it('falls back to persona.name when preferredName is null', async () => {

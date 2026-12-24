@@ -56,6 +56,7 @@ import { enrichEnvelopeRefs } from './envelopeReferenceEnrichment.js';
 import { filterCrossChannelGroupReferences } from './referenceScopeFilter.js';
 import { renderCrossChannelHistory, toCrossChannelEntries } from './crossChannelRender.js';
 import { recoverRelayEchoIdentities } from './relayEchoRecovery.js';
+import { resolveAssemblyTimezone } from './assemblyTimezone.js';
 import type { AssembledCore, ContextDataSource } from './types.js';
 import { isOwnPersonaVoice } from '@tzurot/common-types/utils/ownVoice';
 import { mayUsePast } from '@tzurot/common-types/utils/storedTurnMode';
@@ -162,7 +163,7 @@ export class ContextAssembler {
     );
     const activePersonaId = summon.kind === 'personal' ? summon.activePersonaId : null;
     const activePersonaName = summon.kind === 'personal' ? summon.activePersonaName : null;
-    const userTimezone = await this.deps.dataSource.getUserTimezone(user.userId);
+    const userTimezone = await resolveAssemblyTimezone(summon, user.userId, this.deps.dataSource);
 
     const { dbHistory, historyWindowMeta, cap, isolatedDm, deniedScope } =
       await hydrateChannelHistory({
