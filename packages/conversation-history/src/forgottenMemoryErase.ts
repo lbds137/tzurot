@@ -8,6 +8,9 @@
  * later. The background raw-SQL writers leave `updated_at` alone, so they keep no
  * hidden row young. A reroll revive sets the row back to normal, which takes it
  * out of the sweep.
+ * The lint rule `no-direct-memory-retire` holds that line except for a raw
+ * `INSERT ... ON CONFLICT DO UPDATE SET visibility`, which it does not catch. Such
+ * a write must set `updated_at` too, or the row is erased early.
  *
  * Each batch runs the fact step and then the delete in one transaction. The
  * delete repeats both conditions, so a row revived between the pick and the

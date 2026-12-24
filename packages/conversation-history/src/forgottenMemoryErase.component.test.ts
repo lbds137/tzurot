@@ -4,7 +4,8 @@
  * The age and visibility conditions, the fact cascade inside the batch, and the
  * re-check of a row revived between the pick and the delete are SQL semantics,
  * so they run against PGlite. Its schema carries the real sync tombstone triggers,
- * so the tombstone each erased row leaves for db-sync is asserted too.
+ * so the tombstone each erased row leaves for db-sync is asserted too. So is the
+ * rollback of a batch whose delete fails after the fact step has run.
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
@@ -13,6 +14,19 @@ import { PrismaPGlite } from 'pglite-prisma-adapter';
 import { createTestPGlite, loadPGliteSchema, seedUserWithPersona } from '@tzurot/test-utils';
 import { PrismaClient, type Prisma } from '@tzurot/common-types/services/prisma';
 import { eraseForgottenMemories } from './forgottenMemoryErase.js';
+
+/** A transaction client whose hard delete throws; every other call passes through. */
+function withFailingDelete(tx: Prisma.TransactionClient): Prisma.TransactionClient {
+  return new Proxy(tx, {
+    get(target, prop) {
+      if (prop === 'memory') {
+        return { deleteMany: () => Promise.reject(new Error('delete failed')) };
+      }
+      const value: unknown = Reflect.get(target, prop, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
 
 describe('eraseForgottenMemories (component)', () => {
   let prisma: PrismaClient;
@@ -240,5 +254,26 @@ describe('eraseForgottenMemories (component)', () => {
     expect(result).toEqual({ enabled: true, due: 2, erased: 1 });
     expect(await memoryExists(OLD31)).toBe(false);
     expect(await memoryExists(TOUCHED31)).toBe(true);
+  });
+
+  it('rolls the batch back when the delete fails after the fact step ran', async () => {
+    await seedFact(FACT, [OLD31]);
+    // The fact step runs on the real transaction; only the hard delete is made to fail.
+    const deleteFailingPrisma = {
+      memory: prisma.memory,
+      $executeRaw: prisma.$executeRaw.bind(prisma),
+      $queryRaw: prisma.$queryRaw.bind(prisma),
+      $transaction: (
+        fn: (tx: Prisma.TransactionClient) => Promise<number>,
+        options: Parameters<PrismaClient['$transaction']>[1]
+      ) => prisma.$transaction(tx => fn(withFailingDelete(tx)), options),
+    } as unknown as PrismaClient;
+
+    await expect(
+      eraseForgottenMemories(deleteFailingPrisma, { enabled: true, daysToKeep: DAYS })
+    ).rejects.toThrow('delete failed');
+
+    expect(await memoryExists(OLD31)).toBe(true);
+    expect(await factVisibility(FACT)).toBe('normal');
   });
 });
