@@ -1,11 +1,10 @@
 ---
 id: TASK-1924
 title: Deleting a preset shows what else it clears
-status: In Progress
-assignee:
-  - Tzurot
+status: Done
+assignee: []
 created_date: '2026-12-24T01:31:02Z'
-updated_date: '2026-12-24T19:07:11Z'
+updated_date: '2026-12-24T20:20:51Z'
 labels:
   - area:api-gateway
   - size:M
