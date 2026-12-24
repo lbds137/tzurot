@@ -288,6 +288,27 @@ export const SYNC_LIMITS = {
 } as const;
 
 /**
+ * How the sync's delete pass tells a message PluralKit reposted from one that
+ * was really deleted, and how hard it may ask PluralKit about it.
+ */
+export const PROXY_REPOST = {
+  /** Longest gap between an original and its copy that is considered (0.68 s measured once; not a distribution) */
+  REPOST_WINDOW_MS: 10_000,
+  /** A 404 for a copy younger than this is not trusted: PluralKit may not have stored it yet */
+  LOOKUP_GRACE_MS: 60_000,
+  /** Timeout for one lookup */
+  LOOKUP_TIMEOUT_MS: 2_000,
+  /** Most lookups one sync pass makes, over all its rows */
+  MAX_LOOKUPS_PER_PASS: 5,
+  /** Longest one pass spends on lookups: LOOKUP_TIMEOUT_MS times MAX_LOOKUPS_PER_PASS (pinned in timing.test.ts) */
+  LOOKUP_BUDGET_MS: 10_000,
+  /** How long a settled answer about a copy is remembered between passes (1 hour) */
+  SETTLED_TTL_MS: 3_600_000,
+  /** Most settled answers remembered at once */
+  SETTLED_MAX_ENTRIES: 1_000,
+} as const;
+
+/**
  * External API timeouts for audio-provider operations
  */
 export const VALIDATION_TIMEOUTS = {

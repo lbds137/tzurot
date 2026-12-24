@@ -487,6 +487,29 @@ describe('HistoryMerger', () => {
       expect(result.some(m => m.content === 'Extended content')).toBe(false);
     });
 
+    it('drops the observed copy of a reposted message whose row holds both ids', () => {
+      const result = mergeWithHistory(
+        [
+          createMockMessage({
+            id: 'ext-copy',
+            discordMessageId: ['copy-1'],
+            content: 'Copy as observed',
+            createdAt: new Date('2024-01-01T12:00:01Z'),
+          }),
+        ],
+        [
+          createMockMessage({
+            id: 'db-moved',
+            discordMessageId: ['copy-1', 'original-1'],
+            content: 'Stored text',
+            createdAt: new Date('2024-01-01T12:00:00Z'),
+          }),
+        ]
+      );
+
+      expect(result.map(m => m.content)).toEqual(['Stored text']);
+    });
+
     it('collapses duplicate DB rows sharing a Discord id (multi-personality user turn)', () => {
       // A user @-pinged two characters: the trigger is persisted once per
       // responding personality → two rows, SAME discordMessageId. The

@@ -20,6 +20,7 @@ import {
   ConversationSyncResponseSchema,
   type ConversationSyncResponse,
 } from '@tzurot/common-types/schemas/api/internal';
+import { lookupPluralKitMessage } from '@tzurot/common-types/services/pluralKitMessageLookup';
 import { ConversationSyncService } from '@tzurot/conversation-history';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { sendContractSuccess } from '../../utils/responseHelpers.js';
@@ -28,7 +29,8 @@ import type { RouteDeps } from '../routeDeps.js';
 
 /** POST /api/internal/conversation/sync — apply edit/delete sync from a Discord snapshot. */
 export const handleSyncConversation = (deps: RouteDeps): RequestHandler => {
-  const syncService = new ConversationSyncService(deps.prisma);
+  // One service for the route's lifetime: it remembers settled lookups between requests.
+  const syncService = new ConversationSyncService(deps.prisma, lookupPluralKitMessage);
 
   return asyncHandler(async (req, res: Response) => {
     const parseResult = ConversationSyncRequestSchema.safeParse(req.body);
@@ -47,6 +49,7 @@ export const handleSyncConversation = (deps: RouteDeps): RequestHandler => {
         id: m.discordMessageId,
         content: m.content,
         createdAt: new Date(m.createdAt),
+        ...(m.foreignWebhook !== undefined && { foreignWebhook: m.foreignWebhook }),
       })),
       observedBefore
     );
