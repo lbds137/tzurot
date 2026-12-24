@@ -3,11 +3,10 @@ id: TASK-1835
 title: >-
   Resolve the turn mode once on arrival, carry it in the job, and store it on
   both rows
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-12-21T23:21:12Z'
-updated_date: '2026-12-24T00:50:48Z'
+updated_date: '2026-12-24T02:33:19Z'
 labels:
   - area:ai-worker
   - size:L
@@ -56,4 +55,6 @@ B2a merged 2026-12-23 (PR 3040), with a test that the worker honours a reroll's 
 B2b is next, in a simpler shape than first planned: the bot takes the strictest value of each setting when it submits the job, and the gateway leaves alone a user row whose own stored mode leaves a trace. No new wire field.
 
 B2b merged 2026-12-23 (PR 3042): a reply to several people runs under the strictest value of each setting, an unknown mode counts as no past and no trace, each user row keeps its own mode, and an anonymous summon sends all off in its job. Slice B is complete. Only slice C is left (the worker stops reading the mode store); it lands after release 3.1.0. PR 3042 review lows for it are in the carried-lows file.
+
+C merged 2026-12-23 (PR 3068): the worker takes the mode from the job and no longer reads the mode store; a job without a mode uses no past and leaves no trace. All three slices are done. PR 3068 review lows are in the carried-lows file. Still true for whoever retires the old marks (incognito, incognitoKind): the two retroactive patches markHistoryWindowIncognito and markTriggerUserRowsIncognito must write turnMode first.
 <!-- SECTION:NOTES:END -->
