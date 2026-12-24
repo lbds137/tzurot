@@ -1,11 +1,10 @@
 ---
 id: TASK-1837
 title: Withhold timezone and server details from summons that hide the persona
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-12-21T23:25:00Z'
-updated_date: '2026-12-24T07:51:25Z'
+updated_date: '2026-12-24T08:57:40Z'
 labels:
   - area:bot-client
   - size:S
