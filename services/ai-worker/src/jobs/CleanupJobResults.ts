@@ -23,8 +23,10 @@ const MS_PER_HOUR = 60 * 60 * 1000;
 
 /** Result of cleanup operation */
 interface JobResultCleanupResult {
-  /** Number of job results deleted */
+  /** Number of job results deleted (delivered and undelivered together) */
   deletedCount: number;
+  /** Of those, rows that were never confirmed delivered (lost replies) */
+  undeliveredCount: number;
   /** Duration of cleanup in milliseconds */
   durationMs: number;
 }
@@ -41,6 +43,11 @@ export async function cleanupJobResults(prisma: PrismaClient): Promise<JobResult
   const maxAgeCutoff = new Date(startTime - JOB_RESULT_MAX_AGE_HOURS * MS_PER_HOUR);
 
   try {
+    // Count the never-confirmed rows first: each one is a reply that may have
+    // been lost, which the delivered-only count would hide.
+    const undelivered = await prisma.jobResult.deleteMany({
+      where: { status: 'PENDING_DELIVERY', createdAt: { lt: maxAgeCutoff } },
+    });
     const result = await prisma.jobResult.deleteMany({
       where: {
         OR: [
@@ -50,15 +57,24 @@ export async function cleanupJobResults(prisma: PrismaClient): Promise<JobResult
       },
     });
 
+    const deletedCount = undelivered.count + result.count;
+    const undeliveredCount = undelivered.count;
     const durationMs = Date.now() - startTime;
 
-    if (result.count > 0) {
-      logger.info({ deletedCount: result.count, durationMs }, 'Cleanup completed');
+    if (undeliveredCount > 0) {
+      logger.warn(
+        { undeliveredCount, durationMs },
+        'Removed job results that were never confirmed delivered'
+      );
+    }
+
+    if (deletedCount > 0) {
+      logger.info({ deletedCount, durationMs }, 'Cleanup completed');
     } else {
       logger.debug({ durationMs }, 'No job results to clean up');
     }
 
-    return { deletedCount: result.count, durationMs };
+    return { deletedCount, undeliveredCount, durationMs };
   } catch (error) {
     logger.error({ err: error }, 'Error during cleanup');
     throw error;

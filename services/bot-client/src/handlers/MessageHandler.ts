@@ -237,22 +237,28 @@ export class MessageHandler {
       return 'dropped';
     }
 
-    // Complete the job (clears typing indicator and removes from tracker)
-    this.jobTracker.completeJob(jobId);
+    // Clears the typing indicator and removes from tracker. The durable recovery
+    // record is kept until the send settles, so a crash mid-send re-adopts the
+    // job; the finally below forgets it on every outcome.
+    this.jobTracker.completeJob(jobId, { keepRecoveryRecord: true });
 
-    if (jobContext.kind === 'reroll') {
-      // Edits the old reply in place; never reaches assistant persistence.
-      await handleRerollJobResult(jobId, result, jobContext);
+    try {
+      if (jobContext.kind === 'reroll') {
+        // Edits the old reply in place; never reaches assistant persistence.
+        await handleRerollJobResult(jobId, result, jobContext);
+        return 'delivered';
+      }
+
+      if (jobContext.kind === 'slash') {
+        await this.handleSlashJobResult(jobId, result, jobContext);
+        return 'delivered';
+      }
+
+      await this.handleMessageJobResult(jobId, result, jobContext);
       return 'delivered';
+    } finally {
+      this.jobTracker.forgetRecoveryRecord(jobId);
     }
-
-    if (jobContext.kind === 'slash') {
-      await this.handleSlashJobResult(jobId, result, jobContext);
-      return 'delivered';
-    }
-
-    await this.handleMessageJobResult(jobId, result, jobContext);
-    return 'delivered';
   }
 
   /**

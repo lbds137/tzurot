@@ -254,7 +254,8 @@ export function toPersistedContext(
  *
  * Both methods are deliberately fire-and-forget: `trackJob` sits on the
  * per-request hot path (a Redis round-trip there would delay job submission)
- * and `completeJob` runs immediately before a Discord send. Losing either
+ * and `forget` runs once a Discord send has settled (the send-then-forget order
+ * is pinned by the MessageHandler `finally` test). Losing either
  * write degrades to today's behaviour — a dropped result on restart, or an
  * entry that expires via TTL — never to a failed request.
  */

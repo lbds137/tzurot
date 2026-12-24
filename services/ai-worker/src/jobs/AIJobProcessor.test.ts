@@ -79,6 +79,7 @@ function createMockPrisma(): PrismaClient {
   return {
     jobResult: {
       create: vi.fn().mockResolvedValue({ id: 'result-123' }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     usageLog: {
       create: vi.fn().mockResolvedValue({ id: 'usage-123' }),
@@ -1187,11 +1188,7 @@ describe('AIJobProcessor', () => {
   });
 
   describe('persistAndPublishResult - error handling', () => {
-    it('does not publish when the insert fails for anything but a missing user', async () => {
-      // A Prisma code that is not the foreign-key one, on a path that stores a row
-      vi.mocked(mockPrisma.jobResult.create).mockRejectedValue(
-        Object.assign(new Error('Unique constraint failed'), { code: 'P2002' })
-      );
+    describe('store failures never suppress the reply', () => {
       const llmJobData = {
         requestId: 'req-llm-123',
         jobType: JobType.LLMGeneration,
@@ -1201,11 +1198,73 @@ describe('AIJobProcessor', () => {
         responseDestination: baseResponseDestination,
       } as unknown as LLMGenerationJobData;
 
-      const result = await processor.processJob(createMockJob(llmJobData, 'llm-job-123'));
+      it('publishes when the insert fails with a plain connection error', async () => {
+        vi.mocked(mockPrisma.jobResult.create).mockRejectedValue(
+          new Error('Connection terminated unexpectedly')
+        );
 
-      expect(result.success).toBe(true);
-      expect(mockPrisma.jobResult.create).toHaveBeenCalledTimes(1);
-      expect(redisService.publishJobResult).not.toHaveBeenCalled();
+        const result = await processor.processJob(createMockJob(llmJobData, 'llm-job-123'));
+
+        expect(mockPrisma.jobResult.create).toHaveBeenCalledTimes(1);
+        expect(mockPrisma.jobResult.updateMany).not.toHaveBeenCalled();
+        expect(redisService.publishJobResult).toHaveBeenCalledTimes(1);
+        expect(redisService.publishJobResult).toHaveBeenCalledWith(
+          'llm-job-123',
+          'req-llm-123',
+          result
+        );
+      });
+
+      it('refreshes a pending row on a retry and publishes it', async () => {
+        vi.mocked(mockPrisma.jobResult.create).mockRejectedValue(
+          Object.assign(new Error('Unique constraint failed'), { code: 'P2002' })
+        );
+        vi.mocked(mockPrisma.jobResult.updateMany).mockResolvedValue({ count: 1 });
+
+        const result = await processor.processJob(createMockJob(llmJobData, 'llm-job-123'));
+
+        expect(mockPrisma.jobResult.updateMany).toHaveBeenCalledTimes(1);
+        const updateArgs = vi.mocked(mockPrisma.jobResult.updateMany).mock.calls[0]?.[0];
+        expect(updateArgs?.where).toEqual({ jobId: 'llm-job-123', status: 'PENDING_DELIVERY' });
+        expect(updateArgs?.data).not.toHaveProperty('status');
+        expect(updateArgs?.data).toMatchObject({
+          requestId: 'req-llm-123',
+          userId: 'user-internal-uuid-123',
+          result,
+        });
+        expect(redisService.publishJobResult).toHaveBeenCalledTimes(1);
+      });
+
+      it('does not publish when the row was already delivered', async () => {
+        vi.mocked(mockPrisma.jobResult.create).mockRejectedValue(
+          Object.assign(new Error('Unique constraint failed'), { code: 'P2002' })
+        );
+        vi.mocked(mockPrisma.jobResult.updateMany).mockResolvedValue({ count: 0 });
+
+        const result = await processor.processJob(createMockJob(llmJobData, 'llm-job-123'));
+
+        expect(result.success).toBe(true);
+        expect(mockPrisma.jobResult.updateMany).toHaveBeenCalledTimes(1);
+        expect(redisService.publishJobResult).not.toHaveBeenCalled();
+      });
+
+      it('publishes when the retry refresh itself fails', async () => {
+        vi.mocked(mockPrisma.jobResult.create).mockRejectedValue(
+          Object.assign(new Error('Unique constraint failed'), { code: 'P2002' })
+        );
+        vi.mocked(mockPrisma.jobResult.updateMany).mockRejectedValue(
+          new Error('Connection terminated unexpectedly')
+        );
+
+        const result = await processor.processJob(createMockJob(llmJobData, 'llm-job-123'));
+
+        expect(result.success).toBe(true);
+        expect(redisService.publishJobResult).toHaveBeenCalledWith(
+          'llm-job-123',
+          'req-llm-123',
+          result
+        );
+      });
     });
 
     it('should not throw when database persistence fails', async () => {

@@ -36,6 +36,7 @@ describe('cleanupJobResults (component, PGLite)', () => {
   }, 30000);
 
   async function seed(row: {
+    jobId?: string;
     status: 'PENDING_DELIVERY' | 'DELIVERED';
     createdAt: Date;
     deliveredAt?: Date;
@@ -44,6 +45,27 @@ describe('cleanupJobResults (component, PGLite)', () => {
       data: { jobId: 'job', requestId: 'req', result: {}, ...row },
     });
   }
+
+  it('counts the never-delivered rows apart from the delivered ones it removes', async () => {
+    await seed({ jobId: 'old-pending-1', status: 'PENDING_DELIVERY', createdAt: ago(8 * DAY_MS) });
+    await seed({ jobId: 'old-pending-2', status: 'PENDING_DELIVERY', createdAt: ago(9 * DAY_MS) });
+    // Old enough to fall under the max-age window too, so only the status
+    // filter stops the undelivered sweep from counting it.
+    await seed({
+      jobId: 'old-delivered',
+      status: 'DELIVERED',
+      createdAt: ago(9 * DAY_MS),
+      deliveredAt: ago(8 * DAY_MS),
+    });
+    await seed({ jobId: 'fresh-pending', status: 'PENDING_DELIVERY', createdAt: ago(HOUR_MS) });
+
+    const result = await cleanupJobResults(prisma);
+
+    expect(result.undeliveredCount).toBe(2);
+    expect(result.deletedCount).toBe(3);
+    const survivors = await prisma.jobResult.findMany({ select: { jobId: true } });
+    expect(survivors.map(row => row.jobId)).toEqual(['fresh-pending']);
+  });
 
   it.each([
     {

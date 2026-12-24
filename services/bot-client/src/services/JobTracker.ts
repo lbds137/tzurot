@@ -159,7 +159,7 @@ export type PersistableJobContext = MessageJobContext | SlashJobContext;
  * across a restart can be re-adopted.
  *
  * Both methods are synchronous and must not throw: `record` runs on the
- * per-request submission path and `forget` immediately before a Discord send,
+ * per-request submission path and `forget` once a Discord send has settled,
  * so neither may add latency or a failure mode to those paths. The
  * implementation (`SingleJobContextRecorder`) fires the Redis write without
  * awaiting it. Declared here rather than imported so the dependency points
@@ -391,8 +391,12 @@ export class JobTracker {
   /**
    * Stop tracking a job and clear typing indicator
    * Returns the channel if job was tracked, null otherwise
+   *
+   * `keepRecoveryRecord` leaves the durable mirror in place; the caller must
+   * call `forgetRecoveryRecord` once the reply is out, so a crash before the
+   * send still leaves a record to re-adopt.
    */
-  completeJob(jobId: string): TypingChannel | null {
+  completeJob(jobId: string, options: { keepRecoveryRecord?: boolean } = {}): TypingChannel | null {
     const tracked = this.activeJobs.get(jobId);
 
     if (!tracked) {
@@ -428,14 +432,25 @@ export class JobTracker {
 
     this.activeJobs.delete(jobId);
 
-    // Drop the durable mirror too. Unconditional: a multi-tag slot never had
+    // Drop the durable mirror too, unless the caller still needs it for a send
+    // that may not finish. Unconditional otherwise: a multi-tag slot never had
     // one written (so the delete is a harmless no-op key miss), and leaving a
     // stale entry would have the next boot re-adopt a job that is already
     // done. Deliberately NOT done in `cleanup()` — a shutdown must LEAVE the
     // entries behind, since re-adopting them is the whole point.
-    this.recorder?.forget(jobId);
+    if (options.keepRecoveryRecord !== true) {
+      this.recorder?.forget(jobId);
+    }
 
     return tracked.channel;
+  }
+
+  /**
+   * Drop the durable mirror of a job after its reply has been sent (or its
+   * send has definitively failed). Pair with `completeJob(id, { keepRecoveryRecord: true })`.
+   */
+  forgetRecoveryRecord(jobId: string): void {
+    this.recorder?.forget(jobId);
   }
 
   /**

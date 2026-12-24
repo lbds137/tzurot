@@ -31,7 +31,10 @@ import {
 } from '@tzurot/common-types/types/account-export';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { payerIdOf } from '@tzurot/common-types/utils/payerId';
-import { isPrismaForeignKeyError } from '@tzurot/common-types/utils/prismaErrors';
+import {
+  isPrismaForeignKeyError,
+  isPrismaUniqueConstraintError,
+} from '@tzurot/common-types/utils/prismaErrors';
 import { logGenerationUsage } from './usageLogging.js';
 import type { ExtractionTrigger } from '../services/extraction/ExtractionTrigger.js';
 import {
@@ -50,6 +53,17 @@ import { processAccountExportJob } from './AccountExportJob.js';
 
 const logger = createLogger('AIJobProcessor');
 const LOG_PROCESSING_JOB = '[AIJobProcessor] Processing job';
+
+/** `'already-delivered'`: a retry found its row already confirmed; do not publish. */
+type StoreOutcome = 'ready' | 'already-delivered';
+
+/** Row fields written on both the first insert and a retry's refresh. */
+interface StoredResultFields {
+  requestId: string;
+  userId: string | null;
+  result: Prisma.InputJsonValue;
+  completedAt: Date;
+}
 
 /**
  * Map the generation result's guest-mode flag onto the tri-state `byok`
@@ -405,10 +419,13 @@ export class AIJobProcessor {
   ): Promise<void> {
     const jobId = job.id ?? job.data.requestId;
 
-    try {
-      // 1. Store result in database with PENDING_DELIVERY status
-      await this.storeResult(jobId, job.data.context.userInternalId, result);
+    // 1. Store the row. A store failure never throws, so the reply still goes out.
+    const storeOutcome = await this.storeResult(jobId, job.data.context.userInternalId, result);
+    if (storeOutcome === 'already-delivered') {
+      return;
+    }
 
+    try {
       // 2. Publish to Redis Stream for bot-client to consume
       await redisService.publishJobResult(jobId, result.requestId, result);
 
@@ -426,32 +443,73 @@ export class AIJobProcessor {
   /**
    * Store a result under the AUTHOR of the message it answers, so deleting that
    * account deletes the row. An author who no longer exists leaves nothing to
-   * store; every other failure is rethrown.
+   * store. Never throws: a failed write is logged and the reply is still
+   * delivered without a row. `'already-delivered'` means a retry of a job whose
+   * row was already confirmed, so the reply must not be sent again.
    */
   private async storeResult(
     jobId: string,
     authorUserId: string | undefined,
     result: AnyJobResult
-  ): Promise<void> {
+  ): Promise<StoreOutcome> {
+    const fields = {
+      requestId: result.requestId,
+      // An unknown author is stored as null: only the age-based cleanup removes it
+      userId: authorUserId === undefined || authorUserId.length === 0 ? null : authorUserId,
+      result: result as unknown as Prisma.InputJsonValue,
+      completedAt: new Date(),
+    };
     try {
       await this.prisma.jobResult.create({
-        data: {
-          jobId,
-          requestId: result.requestId,
-          // An unknown author is stored as null: only the age-based cleanup removes it
-          userId: authorUserId === undefined || authorUserId.length === 0 ? null : authorUserId,
-          result: result as unknown as Prisma.InputJsonValue,
-          status: 'PENDING_DELIVERY',
-          completedAt: new Date(),
-        },
+        data: { jobId, ...fields, status: 'PENDING_DELIVERY' },
       });
       logger.debug({ jobId }, 'Stored result in database');
+      return 'ready';
     } catch (error) {
       // userId is the only foreign key on job_results
-      if (!isPrismaForeignKeyError(error)) {
-        throw error;
+      if (isPrismaForeignKeyError(error)) {
+        logger.warn(
+          { jobId },
+          'Author account no longer exists; result not stored, so its delivery confirm will get a 404'
+        );
+        return 'ready';
       }
-      logger.warn({ jobId }, 'Author account no longer exists; result not stored');
+      if (isPrismaUniqueConstraintError(error)) {
+        return this.refreshPendingRow(jobId, fields);
+      }
+      logger.error(
+        { err: error, jobId },
+        'Failed to store result; publishing anyway (without a row, its delivery confirm gets a 404)'
+      );
+      return 'ready';
+    }
+  }
+
+  /**
+   * A retry of the same job hit the `job_id` key. Refresh the row only while it
+   * is still PENDING_DELIVERY: a DELIVERED row must not go back to pending, so
+   * an unmatched update means the reply was already confirmed.
+   */
+  private async refreshPendingRow(
+    jobId: string,
+    fields: StoredResultFields
+  ): Promise<StoreOutcome> {
+    try {
+      const updated = await this.prisma.jobResult.updateMany({
+        where: { jobId, status: 'PENDING_DELIVERY' },
+        data: fields,
+      });
+      if (updated.count > 0) {
+        return 'ready';
+      }
+      logger.info({ jobId }, 'Result already delivered; not publishing again');
+      return 'already-delivered';
+    } catch (error) {
+      logger.error(
+        { err: error, jobId },
+        'Failed to store result; publishing anyway (without a row, its delivery confirm gets a 404)'
+      );
+      return 'ready';
     }
   }
 }

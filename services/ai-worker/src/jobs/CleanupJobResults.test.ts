@@ -30,21 +30,30 @@ function prismaWith(deleteMany: ReturnType<typeof vi.fn>): PrismaClient {
 }
 
 describe('cleanupJobResults', () => {
-  it('returns how many rows were deleted', async () => {
-    const deleteMany = vi.fn().mockResolvedValue({ count: 4 });
+  it('returns how many rows were deleted, and how many of them were never delivered', async () => {
+    // First call: the undelivered sweep. Second call: the existing delete.
+    const deleteMany = vi
+      .fn()
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 3 });
 
     const result = await cleanupJobResults(prismaWith(deleteMany));
 
     expect(result.deletedCount).toBe(4);
+    expect(result.undeliveredCount).toBe(1);
     expect(result.durationMs).toBeGreaterThanOrEqual(0);
   });
 
   it('returns a zero count when nothing is due', async () => {
-    const deleteMany = vi.fn().mockResolvedValue({ count: 0 });
+    const deleteMany = vi
+      .fn()
+      .mockResolvedValueOnce({ count: 0 })
+      .mockResolvedValueOnce({ count: 0 });
 
     const result = await cleanupJobResults(prismaWith(deleteMany));
 
     expect(result.deletedCount).toBe(0);
+    expect(result.undeliveredCount).toBe(0);
   });
 
   it('rethrows a delete failure', async () => {
