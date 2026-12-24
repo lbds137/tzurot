@@ -13,8 +13,7 @@
  *   on a denied piggyback. Notices render in every style, `off` included.
  *
  * Every word comes from `footerVocabulary.ts`. The strip patterns in
- * `discord.ts` are generated from the same tables, plus the read-only mode tags
- * the builder cannot render.
+ * `discord.ts` are generated from the same tables.
  */
 
 import {
@@ -34,15 +33,14 @@ import {
   FOOTER_LABELS,
   FOOTER_MODE_TAGS,
   FOOTER_MODE_TAG_ORDER,
-  FOOTER_READ_ONLY_MODE_TAGS,
   FOOTER_ROUTE_TAGS,
   FOOTER_SEPARATOR,
   FOOTER_UNAVAILABLE,
   FOOTER_ZAI_ROUTE_PREFIX,
   type FooterModeTag,
-  type FooterReadableModeTag,
   type FooterStyle,
 } from './footerVocabulary.js';
+import { type IncognitoKind } from '../types/schemas/message.js';
 
 /** Visible-character budget for the words-style model line before tags drop. */
 export const WORDS_LINE_BUDGET = 60;
@@ -73,6 +71,11 @@ export interface FooterInput {
   isAutoResponse?: boolean;
   freshModeEnabled?: boolean;
   incognitoModeActive?: boolean;
+  /**
+   * Which kind of incognito turn ran. Absent on a result from a worker that
+   * predates this field; that case keeps the older tags.
+   */
+  incognitoKind?: IncognitoKind;
   /** The reply was delivered after its turn had timed out. */
   isLateReply?: boolean;
 }
@@ -100,6 +103,25 @@ function resolveServed(
   return { served: routedModel, routerTag };
 }
 
+/**
+ * The privacy tags a turn carries, from the two switches and the incognito
+ * kind. An absent kind comes from a worker that predates the field, so it
+ * keeps the tags that field-less results always got.
+ */
+function privacyTags(input: FooterInput): FooterModeTag[] {
+  const fresh = input.freshModeEnabled === true;
+  if (input.incognitoModeActive !== true) {
+    return fresh ? ['fresh'] : [];
+  }
+  if (input.incognitoKind === 'summon') {
+    return ['stranger'];
+  }
+  if (input.incognitoKind === 'session') {
+    return fresh ? ['incognito'] : ['offRecord'];
+  }
+  return fresh ? ['fresh', 'incognito'] : ['incognito'];
+}
+
 /** The mode tags this turn carries, in render order. */
 function activeModeTags(
   input: FooterInput,
@@ -108,13 +130,16 @@ function activeModeTags(
 ): FooterModeTag[] {
   const freeModel = served !== undefined && isFreeModel(served);
   const freeAlias = isFreeModel(input.modelUsed ?? '');
+  const privacy = new Set(privacyTags(input));
   const flags: Record<FooterModeTag, boolean> = {
     // `free router` already says free; the free ROUTE discloses, but `off` hides the model line so its route tag cannot render — a free alias under the configured model keeps the tag even when the routed id is not free-suffixed.
     free:
       routerTag !== FOOTER_ROUTE_TAGS.freeRouter &&
       (input.isGuestMode === true || freeModel || freeAlias),
-    fresh: input.freshModeEnabled === true,
-    incognito: input.incognitoModeActive === true,
+    fresh: privacy.has('fresh'),
+    offRecord: privacy.has('offRecord'),
+    incognito: privacy.has('incognito'),
+    stranger: privacy.has('stranger'),
     late: input.isLateReply === true,
     autoReply: input.isAutoResponse === true,
   };
@@ -291,8 +316,8 @@ const TAG_LINE_HEAD = /^-# (?:[^:[\n]+: )?(?:[^\n[]*→ )?(?:\[[^\]]*\]\(<[^>]*>
  * before the token split, so their words never read as mode words (pinned by
  * the route-tag negative case in the `footerHasModeTag` tests).
  */
-export function footerHasModeTag(content: string, tag: FooterReadableModeTag): boolean {
-  const { word, emoji } = { ...FOOTER_MODE_TAGS, ...FOOTER_READ_ONLY_MODE_TAGS }[tag];
+export function footerHasModeTag(content: string, tag: FooterModeTag): boolean {
+  const { word, emoji } = FOOTER_MODE_TAGS[tag];
   return content.split('\n').some(raw => {
     const line = raw.trimEnd();
     if (!MODE_TAG_LINE_MATCHERS.some(matcher => matcher.test(line))) {

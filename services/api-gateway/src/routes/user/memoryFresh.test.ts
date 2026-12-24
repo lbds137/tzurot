@@ -131,6 +131,25 @@ describe('/user/memory/fresh routes', () => {
       );
     });
 
+    it('answers already active and leaves an unreadable stored value in place', async () => {
+      const freshKey = `${REDIS_KEY_PREFIXES.FRESH}${TEST_DISCORD_USER_ID}:${TEST_PERSONALITY_ID}`;
+      mockRedis.get.mockImplementation((key: string) =>
+        Promise.resolve(key === freshKey ? 'not-json{' : null)
+      );
+      const handler = handleEnableFresh(modeDeps());
+      const { req, res } = createMockReqRes({
+        personalityId: TEST_PERSONALITY_ID,
+        duration: '1h',
+      });
+
+      await handler(req, res, vi.fn());
+
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ wasAlreadyActive: true }));
+      expect(mockRedis.setex).not.toHaveBeenCalled();
+      expect(mockRedis.set).not.toHaveBeenCalled();
+      expect(mockRedis.del).not.toHaveBeenCalled();
+    });
+
     it('supports the global "all" scope', async () => {
       const handler = handleEnableFresh(modeDeps());
       const { req, res } = createMockReqRes({ personalityId: 'all', duration: 'forever' });

@@ -378,10 +378,13 @@ describe('/user/memory routes', () => {
         duration: 'forever',
       });
       const mockRedis = {
-        get: vi
+        // The stats read is one MGET over the character and all keys, in that order
+        mget: vi
           .fn()
-          .mockImplementation((key: string) =>
-            Promise.resolve(key.endsWith(`:${TEST_PERSONALITY_ID}`) ? freshSession : null)
+          .mockImplementation((keys: string[]) =>
+            Promise.resolve(
+              keys.map(key => (key.endsWith(`:${TEST_PERSONALITY_ID}`) ? freshSession : null))
+            )
           ),
       };
 
@@ -428,7 +431,10 @@ describe('/user/memory routes', () => {
       expect(incognito.res.json).toHaveBeenCalledWith(
         expect.objectContaining({ effectiveMode: 'incognito' })
       );
-      await expect(statsFor()).resolves.toMatchObject({ freshModeEnabled: true });
+      await expect(statsFor()).resolves.toMatchObject({
+        freshModeEnabled: true,
+        effectiveMode: 'incognito',
+      });
 
       const offRecord = createMockReqRes({
         personalityId: modePersonalityId,
@@ -436,7 +442,36 @@ describe('/user/memory routes', () => {
         duration: 'forever',
       });
       await putMode(offRecord.req, offRecord.res, vi.fn());
-      await expect(statsFor()).resolves.toMatchObject({ freshModeEnabled: false });
+      await expect(statsFor()).resolves.toMatchObject({
+        freshModeEnabled: false,
+        effectiveMode: 'offRecord',
+      });
+    });
+
+    it('reports the global all session as the effective mode when only all is set', async () => {
+      const double = createMemoryModeRedisDouble();
+      const deps = {
+        ...stubRouteResolvers(),
+        prisma: mockPrisma as unknown as PrismaClient,
+        redis: double.redis,
+      } as unknown as Parameters<typeof handleGetStats>[0];
+      const putMode = handleSetSessionMode(deps);
+      const getStats = handleGetStats(deps);
+      const modePersonalityId = '550e8400-e29b-41d4-a716-446655440002';
+
+      const allFresh = createMockReqRes({
+        personalityId: 'all',
+        mode: 'fresh',
+        duration: 'forever',
+      });
+      await putMode(allFresh.req, allFresh.res, vi.fn());
+
+      const { req, res } = createMockReqRes({}, { personalityId: modePersonalityId });
+      await getStats(req, res, vi.fn());
+
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ freshModeEnabled: true, effectiveMode: 'fresh' })
+      );
     });
   });
 

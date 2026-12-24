@@ -1,12 +1,12 @@
 /**
  * Memory Mode Types
  *
- * Shared session machinery for the two user-facing memory modes. Both are
- * Redis-TTL sessions keyed per (user, personality-or-'all'); they differ
- * only in which memory gate they close:
+ * Shared session machinery for the memory privacy modes. Each mode is two
+ * stored Redis-TTL switches keyed per (user, personality-or-'all'), so a
+ * user has two switches and sees four named modes (see SESSION_MODES):
  *
- * - Incognito Mode: memory WRITING disabled — nothing new is saved.
- * - Fresh Mode: memory READING disabled — the character replies without
+ * - Incognito switch: memory WRITING disabled — nothing new is saved.
+ * - Fresh switch: memory READING disabled — the character replies without
  *   using its long-term memories, the recent-days recap or history from
  *   other channels; nothing is deleted.
  */
@@ -108,6 +108,14 @@ export const SESSION_MODE_SWITCHES: Record<SessionMode, { fresh: boolean; incogn
   incognito: { fresh: true, incognito: true },
 };
 
+/** Display name for each named mode, as shown to the user. */
+export const SESSION_MODE_LABELS: Record<SessionMode, string> = {
+  normal: 'Normal',
+  fresh: 'Fresh',
+  offRecord: 'Off the record',
+  incognito: 'Incognito',
+};
+
 /** The named mode for a pair of switches; the inverse of SESSION_MODE_SWITCHES. */
 export function sessionModeFor(switches: { fresh: boolean; incognito: boolean }): SessionMode {
   if (switches.fresh) {
@@ -116,6 +124,9 @@ export function sessionModeFor(switches: { fresh: boolean; incognito: boolean })
   return switches.incognito ? 'offRecord' : 'normal';
 }
 
+/** A character's id (a UUID) or the global `all` target. */
+export const SessionPersonalityIdSchema = z.union([z.string().uuid(), z.literal('all')]);
+
 /**
  * Request body for setting a named mode on one character or on `all`.
  * `duration` is required for every mode except `normal`; one sent with
@@ -123,7 +134,7 @@ export function sessionModeFor(switches: { fresh: boolean; incognito: boolean })
  */
 export const SetSessionModeRequestSchema = z
   .object({
-    personalityId: z.union([z.string().uuid(), z.literal('all')]),
+    personalityId: SessionPersonalityIdSchema,
     mode: z.enum(SESSION_MODES),
     duration: z.enum(['30m', '1h', '4h', 'forever']).optional(),
   })

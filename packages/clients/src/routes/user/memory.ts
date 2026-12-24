@@ -37,6 +37,7 @@ import {
   DisableMemoryModeRequestSchema,
   EnableMemoryModeRequestSchema,
   IncognitoForgetRequestSchema,
+  SessionPersonalityIdSchema,
   SetSessionModeRequestSchema,
 } from '@tzurot/common-types/types/memory-modes';
 import type { RouteDef } from '../types.js';
@@ -292,7 +293,7 @@ export const userMemoryRoutes = {
     method: 'get',
     path: MEMORY_MODE_PATH,
     id: 'getSessionModes',
-    query: { personalityId: z.string().optional() },
+    query: { personalityId: SessionPersonalityIdSchema.optional() },
     output: GetSessionModesResponseSchema,
     requiresProvisionedUser: true,
     meta: { safeRead: true },

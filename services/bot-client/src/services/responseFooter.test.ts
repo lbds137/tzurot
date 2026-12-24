@@ -6,6 +6,10 @@ vi.mock('@tzurot/common-types/utils/ownerMiddleware', () => ({
 }));
 
 import { buildResponseFooter } from './responseFooter.js';
+import { buildResultMetadataPassthrough } from '../utils/resultMetadataPassthrough.js';
+import { footerIsIncognito } from '../utils/messageCharacterLookup.js';
+import { type LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
+import { stripBotFooters } from '@tzurot/common-types/utils/discord';
 
 describe('buildResponseFooter', () => {
   it('is empty when nothing asks for a footer', () => {
@@ -80,5 +84,26 @@ describe('buildResponseFooter', () => {
   it('drops TTS notices when there is no recipient (fail closed)', () => {
     mockIsBotOwner.mockReturnValue(true);
     expect(buildResponseFooter({ ttsNotices: ['skipped'] })).toBe('');
+  });
+});
+
+describe('incognitoKind through the real passthrough and footer', () => {
+  it('a summoned incognito reply shows the stranger tag, strips, and reads as incognito', () => {
+    const result = {
+      requestId: 'r1',
+      success: true,
+      content: 'Hi',
+      metadata: {
+        modelUsed: 'test-model',
+        incognitoModeActive: true,
+        incognitoKind: 'summon',
+      },
+    } as unknown as LLMGenerationResult;
+
+    const footer = buildResponseFooter(buildResultMetadataPassthrough(result));
+
+    expect(footer).toContain('🫥');
+    expect(stripBotFooters('Hi' + footer)).toBe('Hi');
+    expect(footerIsIncognito('Hi' + footer)).toBe(true);
   });
 });

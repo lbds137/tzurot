@@ -130,7 +130,7 @@ describe('handleStats', () => {
 
     expect(mockCreateInfoEmbed).toHaveBeenCalledWith(
       'Memory Statistics',
-      expect.stringContaining('Fresh Mode Active')
+      expect.stringContaining('**Fresh is on.**')
     );
     expect(mockCreateInfoEmbed).toHaveBeenCalledWith(
       'Memory Statistics',
@@ -140,6 +140,81 @@ describe('handleStats', () => {
       'Memory Statistics',
       expect.stringContaining('other channels')
     );
+  });
+
+  it.each([
+    { mode: 'fresh' as const, paragraph: '**Fresh is on.**', label: 'Fresh' },
+    {
+      mode: 'offRecord' as const,
+      paragraph: '**Off the record is on.**',
+      label: 'Off the record',
+    },
+    { mode: 'incognito' as const, paragraph: '**Incognito is on.**', label: 'Incognito' },
+    { mode: 'normal' as const, paragraph: undefined, label: 'Normal' },
+  ])('names the $mode mode and its paragraph', async ({ mode, paragraph, label }) => {
+    const mockEmbed = { addFields: vi.fn().mockReturnThis() };
+    mockCreateInfoEmbed.mockReturnValue(mockEmbed);
+    mockResolvePersonalityId.mockResolvedValue({ kind: 'found', id: 'personality-uuid-123' });
+
+    stub.getStats.mockResolvedValue(
+      makeOk({
+        personalityId: 'personality-uuid-123',
+        personalityName: 'Lilith',
+        personaId: 'persona-123',
+        totalCount: 10,
+        lockedCount: 2,
+        oldestMemory: null,
+        newestMemory: null,
+        freshModeEnabled: mode === 'fresh' || mode === 'incognito',
+        effectiveMode: mode,
+        personas: [],
+      })
+    );
+
+    await handleStats(createMockContext());
+
+    const description = (mockCreateInfoEmbed.mock.calls[0] as unknown as [unknown, string])[1];
+    if (paragraph === undefined) {
+      expect(description).not.toContain('is on.**');
+    } else {
+      expect(description).toContain(paragraph);
+    }
+    const fields = (mockEmbed.addFields.mock.calls[0] ?? []) as unknown as Array<{
+      name: string;
+      value: string;
+    }>;
+    expect(fields.find(field => field.name === 'Mode')?.value).toBe(label);
+  });
+
+  it('falls back to freshModeEnabled when an older gateway omits effectiveMode', async () => {
+    const mockEmbed = { addFields: vi.fn().mockReturnThis() };
+    mockCreateInfoEmbed.mockReturnValue(mockEmbed);
+    mockResolvePersonalityId.mockResolvedValue({ kind: 'found', id: 'personality-uuid-123' });
+
+    stub.getStats.mockResolvedValue(
+      makeOk({
+        personalityId: 'personality-uuid-123',
+        personalityName: 'Lilith',
+        personaId: 'persona-123',
+        totalCount: 10,
+        lockedCount: 2,
+        oldestMemory: null,
+        newestMemory: null,
+        freshModeEnabled: true,
+        personas: [],
+      })
+    );
+
+    await handleStats(createMockContext());
+
+    expect(mockCreateInfoEmbed).toHaveBeenCalledWith(
+      'Memory Statistics',
+      expect.stringContaining('**Fresh is on.**')
+    );
+    const modeField = (
+      mockEmbed.addFields.mock.calls as Array<Array<{ name: string; value: string }>>
+    )[0].find(field => field.name === 'Mode');
+    expect(modeField?.value).toBe('Fresh');
   });
 
   it('should show no profile message when personaId is null', async () => {

@@ -44,7 +44,7 @@ export function handleGetSessionModes(deps: MemoryModeDeps): RequestHandler {
 
       const { personalityId } = query;
 
-      if (personalityId === undefined || personalityId === '') {
+      if (personalityId === undefined) {
         const sessions = await listSessionModes(redis, req.userId);
         sendCustomSuccess(res, { sessions, effectiveMode: null }, StatusCodes.OK);
         return;

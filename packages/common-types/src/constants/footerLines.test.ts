@@ -16,8 +16,8 @@ import {
 import {
   FOOTER_FALLBACK_REASON,
   FOOTER_FAILURE_ONLY_REASON,
-  FOOTER_READ_ONLY_MODE_TAGS,
   FOOTER_STYLES,
+  type FooterModeTag,
   type FooterStyle,
 } from './footerVocabulary.js';
 import { ApiErrorCategory, GUEST_MODE_CATEGORY, QUOTA_FALLBACK_CATEGORIES } from './error.js';
@@ -397,6 +397,32 @@ describe('fitWordsLine drop order (words budget)', () => {
     expect(lines).toEqual([headOnly]);
     expect(visibleFooterLength(lines[0])).toBeGreaterThan(60);
   });
+
+  it.each([
+    { name: 'fresh', privacy: { freshModeEnabled: true }, word: 'fresh' },
+    {
+      name: 'off-record',
+      privacy: { incognitoModeActive: true, incognitoKind: 'session' as const },
+      word: 'off-record',
+    },
+    {
+      name: 'incognito',
+      privacy: {
+        freshModeEnabled: true,
+        incognitoModeActive: true,
+        incognitoKind: 'session' as const,
+      },
+      word: 'incognito',
+    },
+    {
+      name: 'stranger',
+      privacy: { incognitoModeActive: true, incognitoKind: 'summon' as const },
+      word: 'stranger',
+    },
+  ])('an over-budget words line still carries the $name privacy word', ({ privacy, word }) => {
+    const lines = visible({ ...OVERFLOWING, ...privacy });
+    expect(lines[0]).toContain(word);
+  });
 });
 
 describe('visibleFooterLength', () => {
@@ -425,6 +451,14 @@ describe('round trip: stripBotFooters(content + footer) === content', () => {
     },
     { modelUsed: 'vendor/a-model-name-well-past-the-compact-cap', freshModeEnabled: true },
     { ...ALL_MODES },
+    { modelUsed: HAIKU, incognitoModeActive: true, incognitoKind: 'summon' },
+    { modelUsed: HAIKU, incognitoModeActive: true, incognitoKind: 'session' },
+    {
+      modelUsed: HAIKU,
+      incognitoModeActive: true,
+      incognitoKind: 'session',
+      freshModeEnabled: true,
+    },
     ...QUOTA_FALLBACK_CATEGORIES.map((category): FooterInput => ({
       modelUsed: 'z-ai/glm-5.2',
       providerUsed: AIProvider.OpenRouter,
@@ -509,23 +543,53 @@ describe('footerHasModeTag', () => {
   });
 });
 
-describe('read-only mode tags', () => {
-  it.each(FOOTER_STYLES)('are never emitted by the builder in the %s style', style => {
-    const tokens = Object.values(FOOTER_READ_ONLY_MODE_TAGS).flatMap(({ word, emoji }) => [
-      word,
-      emoji,
-    ]);
-    const inputs: FooterInput[] = [
-      { ...ALL_MODES, style },
-      { ...ALL_MODES, style, modelUsed: HAIKU, providerUsed: AIProvider.ZaiCoding },
-      { ...ALL_MODES, ...GUEST_ROUTER, style },
-    ];
+describe('privacy tags from the switches and the incognito kind', () => {
+  // One row per branch of the privacy-tag table in footerLines.ts.
+  const ROWS: { name: string; input: FooterInput; tags: FooterModeTag[] }[] = [
+    { name: 'not active, fresh on', input: { freshModeEnabled: true }, tags: ['fresh'] },
+    { name: 'not active, fresh off', input: {}, tags: [] },
+    {
+      name: 'summon, fresh on',
+      input: { incognitoModeActive: true, incognitoKind: 'summon', freshModeEnabled: true },
+      tags: ['stranger'],
+    },
+    {
+      name: 'summon, fresh off',
+      input: { incognitoModeActive: true, incognitoKind: 'summon' },
+      tags: ['stranger'],
+    },
+    {
+      name: 'session, fresh on',
+      input: { incognitoModeActive: true, incognitoKind: 'session', freshModeEnabled: true },
+      tags: ['incognito'],
+    },
+    {
+      name: 'session, fresh off',
+      input: { incognitoModeActive: true, incognitoKind: 'session' },
+      tags: ['offRecord'],
+    },
+    {
+      name: 'absent kind, fresh on (as today)',
+      input: { incognitoModeActive: true, freshModeEnabled: true },
+      tags: ['fresh', 'incognito'],
+    },
+    {
+      name: 'absent kind, fresh off (as today)',
+      input: { incognitoModeActive: true },
+      tags: ['incognito'],
+    },
+  ];
+  const PRIVACY_TAGS: FooterModeTag[] = ['fresh', 'offRecord', 'incognito', 'stranger'];
 
-    const output = inputs.flatMap(input => buildFooterLines(input)).join('\n');
-
-    expect(output).not.toBe('');
-    for (const token of tokens) {
-      expect(output, token).not.toContain(token);
+  it.each(ROWS.flatMap(row => FOOTER_STYLES.map(style => ({ ...row, style }))))(
+    '$name in the $style style',
+    ({ input, tags, style }) => {
+      const content = buildFooterLines({ ...input, style, modelUsed: HAIKU })
+        .map(line => `-# ${line}`)
+        .join('\n');
+      for (const tag of PRIVACY_TAGS) {
+        expect(footerHasModeTag(content, tag), tag).toBe(tags.includes(tag));
+      }
     }
-  });
+  );
 });
