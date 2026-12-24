@@ -1,11 +1,10 @@
 ---
 id: TASK-1917
 title: Alert the owner when a scheduled job keeps failing or stops running
-status: In Progress
-assignee:
-  - Tzurot
+status: Done
+assignee: []
 created_date: '2026-12-23T20:34:35Z'
-updated_date: '2026-12-23T21:43:24Z'
+updated_date: '2026-12-24T00:42:35Z'
 labels:
   - area:ai-worker
   - size:M
