@@ -24,4 +24,12 @@ Acceptance:
 - A test shows a sticker in the job path uses the system key and the operator model, and an ordinary image still uses the key of its sender.
 - A test shows the plain fallback past the daily limit.
 - The PR states the limit and the counts behind it.
+
+Counts taken 2026-12-24 from the prod ai-worker logs (read-only, the "tier served" line, three deployments):
+- 2026-12-20 23:11Z to 12-22 18:27Z: 622 descriptions served, 193 of them paid (fromCache=false).
+- 2026-12-22 18:27Z to 12-23 14:07Z: 204 served, 75 paid.
+- 2026-12-23 14:07Z to 12-24 08:10Z: 48 served, 32 paid.
+- Together about 300 paid in about 3.4 days, so roughly 90 a day for ALL images. That is a ceiling for stickers, not the sticker count: the line does not say whether the image was a sticker.
+- First step: add an isSticker field to that log line, ship it with the next ai-worker change, and take the limit from a few days of it.
+- The counter is services/ai-worker/src/services/VisionFallbackQuota.ts (100 per user per UTC day, fails open). It counts per user; a sticker limit for the whole bot needs its own key.
 <!-- SECTION:DESCRIPTION:END -->
