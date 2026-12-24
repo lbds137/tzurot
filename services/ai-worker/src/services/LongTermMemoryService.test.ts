@@ -29,6 +29,8 @@ vi.mock('./memoryRowIds.js', async () => {
 const mockPendingMemoryCreate = vi.fn();
 const mockPendingMemoryDelete = vi.fn();
 const mockPendingMemoryUpdate = vi.fn();
+// The deleted-turn guard's read; the default resolves no rows (no history row is not a deletion).
+const mockQueryRaw = vi.fn();
 
 const mockPrismaClient = {
   pendingMemory: {
@@ -36,6 +38,7 @@ const mockPrismaClient = {
     deleteMany: mockPendingMemoryDelete,
     updateMany: mockPendingMemoryUpdate,
   },
+  $queryRaw: mockQueryRaw,
 } as unknown as PrismaClient;
 
 // Mock dependencies
@@ -92,6 +95,7 @@ describe('LongTermMemoryService', () => {
     mockPendingMemoryCreate.mockResolvedValue({ id: 'pending-1' });
     mockPendingMemoryDelete.mockResolvedValue(undefined);
     mockPendingMemoryUpdate.mockResolvedValue(undefined);
+    mockQueryRaw.mockResolvedValue([]);
 
     service = new LongTermMemoryService(mockPrismaClient, mockMemoryManager);
   });
@@ -619,6 +623,78 @@ describe('LongTermMemoryService', () => {
           personaId: 'persona-1',
         })
       ).resolves.toEqual({ memoryIds: ['mem-1'], pendingIds: [] });
+    });
+  });
+
+  describe('deleted-turn guard', () => {
+    const DELETED_ROW = { id: 'row-1', deleted_at: new Date('2026-01-02T00:00:00Z') };
+    const turnContext: ConversationContext = {
+      ...baseContext,
+      triggerMessageId: '810000000000000042',
+    };
+    const storeOptions = {
+      personality: testPersonality,
+      userMessage: 'Hello',
+      aiResponse: 'Hi there!',
+      context: turnContext,
+      personaId: 'persona-1',
+    };
+
+    it('stores nothing for a deleted turn: pending row deleted by id, no episode', async () => {
+      mockQueryRaw.mockResolvedValue([DELETED_ROW]);
+      // deletePendings reads { count } from deleteMany, as Prisma returns it.
+      mockPendingMemoryDelete.mockResolvedValueOnce({ count: 1 });
+      const recordEpisode = vi.fn().mockResolvedValue(undefined);
+      const trigger = { recordEpisode } as unknown as ExtractionTrigger;
+      const withTrigger = new LongTermMemoryService(mockPrismaClient, mockMemoryManager, trigger);
+
+      const result = await withTrigger.storeInteraction(storeOptions);
+
+      expect(mockMemoryManager.addMemory).not.toHaveBeenCalled();
+      expect(mockPendingMemoryDelete).toHaveBeenCalledWith({ where: { id: 'pending-1' } });
+      expect(recordEpisode).not.toHaveBeenCalled();
+      expect(result).toBeNull();
+    });
+
+    it('asks the guard with the persona, personality and trigger id', async () => {
+      await service.storeInteraction(storeOptions);
+
+      expect(mockQueryRaw).toHaveBeenCalledTimes(1);
+      const [, ...values] = mockQueryRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
+      expect(values).toEqual(['persona-1', 'personality-1', ['810000000000000042']]);
+    });
+
+    it('stores nothing and keeps the pending row when the guard rejects', async () => {
+      mockQueryRaw.mockRejectedValue(new Error('connection lost'));
+
+      const result = await service.storeInteraction(storeOptions);
+
+      expect(mockMemoryManager.addMemory).not.toHaveBeenCalled();
+      expect(mockPendingMemoryDelete).not.toHaveBeenCalled();
+      expect(mockPendingMemoryUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'pending-1' } })
+      );
+      expect(result).toEqual(expect.objectContaining({ pendingIds: ['pending-1'] }));
+    });
+
+    it('stores a live turn as before', async () => {
+      mockQueryRaw.mockResolvedValue([{ id: 'row-1', deleted_at: null }]);
+
+      await service.storeInteraction(storeOptions);
+
+      expect(mockMemoryManager.addMemory).toHaveBeenCalledWith(expect.anything(), {
+        pendingMemoryId: 'pending-1',
+      });
+    });
+
+    it('runs the guard after the pending row is created and before the insert', async () => {
+      await service.storeInteraction(storeOptions);
+
+      const created = mockPendingMemoryCreate.mock.invocationCallOrder[0] ?? Number.NaN;
+      const guarded = mockQueryRaw.mock.invocationCallOrder[0] ?? Number.NaN;
+      const inserted = vi.mocked(mockMemoryManager.addMemory).mock.invocationCallOrder[0] ?? NaN;
+      expect(created).toBeLessThan(guarded);
+      expect(guarded).toBeLessThan(inserted);
     });
   });
 

@@ -151,10 +151,17 @@ export class MemoryPersistenceService {
       personaId: deferredData.personaId,
       thinkingContent: deferredData.thinkingContent,
     });
-    logger.info(
-      { userId: context.userId, personalityId: personality.id, personaId: deferredData.personaId },
-      'Stored deferred memory to LTM'
-    );
+    // A null result stored nothing and tracked nothing (a deleted turn included), so no line.
+    if (stored !== null) {
+      logger.info(
+        {
+          userId: context.userId,
+          personalityId: personality.id,
+          personaId: deferredData.personaId,
+        },
+        'Stored deferred memory to LTM'
+      );
+    }
     return stored;
   }
 }

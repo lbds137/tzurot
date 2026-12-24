@@ -93,6 +93,8 @@ describe('LongTermMemoryService', () => {
     // Clear tables. The Restrict FK means we delete users first — the
     // Cascade on persona.owner_id removes personas in the same statement.
     await prisma.pendingMemory.deleteMany();
+    // History rows reference the persona, so they go before the user delete below.
+    await prisma.conversationHistory.deleteMany();
     await prisma.personality.deleteMany();
     await prisma.user.deleteMany();
 
@@ -303,6 +305,71 @@ describe('LongTermMemoryService', () => {
       // With deterministic UUIDs, duplicate creates should fail with unique constraint
       // But the service catches errors, so we just verify at least one exists
       expect(pendingMemories.length).toBeGreaterThanOrEqual(1);
+    });
+  });
+
+  describe('deleted-turn guard (real history rows)', () => {
+    const TRIGGER_ID = '810000000000000042';
+    const DELETED_ROW_ID = '00000000-0000-0000-0005-000000000001';
+    const LIVE_ROW_ID = '00000000-0000-0000-0005-000000000002';
+
+    async function seedTriggerRow(id: string, deleted: boolean): Promise<void> {
+      await prisma.conversationHistory.create({
+        data: {
+          id,
+          channelId: testChannelId,
+          personalityId: testPersonalityId,
+          personaId: testPersonaId,
+          role: 'user',
+          content: 'the trigger message',
+          discordMessageId: [TRIGGER_ID],
+          deletedAt: deleted ? new Date('2026-01-02T00:00:00Z') : null,
+        },
+      });
+    }
+
+    const triggerContext: ConversationContext = { ...testContext, triggerMessageId: TRIGGER_ID };
+
+    it('stores nothing when the trigger message was soft-deleted', async () => {
+      await seedTriggerRow(DELETED_ROW_ID, true);
+      const mockMemoryManager = {
+        addMemory: vi.fn().mockResolvedValue(['mem-1']),
+      } as unknown as PgvectorMemoryAdapter;
+      const service = new LongTermMemoryService(prisma, mockMemoryManager);
+
+      const result = await service.storeInteraction({
+        personality: testPersonality,
+        userMessage: 'Hello',
+        aiResponse: 'Hi there!',
+        context: triggerContext,
+        personaId: testPersonaId,
+      });
+
+      expect(mockMemoryManager.addMemory).not.toHaveBeenCalled();
+      expect(result).toBeNull();
+      expect(await prisma.memory.count()).toBe(0);
+      expect(await prisma.pendingMemory.count()).toBe(0);
+    });
+
+    it('stores the memory when the trigger message is live', async () => {
+      await seedTriggerRow(LIVE_ROW_ID, false);
+      const mockMemoryManager = {
+        addMemory: vi.fn().mockResolvedValue(['mem-1']),
+      } as unknown as PgvectorMemoryAdapter;
+      const service = new LongTermMemoryService(prisma, mockMemoryManager);
+
+      await service.storeInteraction({
+        personality: testPersonality,
+        userMessage: 'Hello',
+        aiResponse: 'Hi there!',
+        context: triggerContext,
+        personaId: testPersonaId,
+      });
+
+      // The memory adapter is mocked here, so no memories row is written; the
+      // insert call is the observable store. The pending row is removed after it.
+      expect(mockMemoryManager.addMemory).toHaveBeenCalledTimes(1);
+      expect(await prisma.pendingMemory.count()).toBe(0);
     });
   });
 });
