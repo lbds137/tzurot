@@ -1,9 +1,10 @@
 ---
 id: TASK-1947
 title: Clean up outdated model settings on imported characters
-status: To Do
+status: Ruled Out
 assignee: []
 created_date: '2026-12-24T19:18:03Z'
+updated_date: '2026-12-24T19:21:10Z'
 labels:
   - area:db
   - size:M
@@ -25,4 +26,6 @@ Limits: changing production rows needs a yes from Lila, given with the counts. S
 Acceptance:
 - The counts and the answer to what a reply does with such a preset are on this card.
 - Either Lila has approved a cleanup and it ran, or the card says why none is needed.
+
+Ruled out as a separate card 2026-12-24: folded into TASK-1624. Imported model settings are ordinary presets, and that card already covers every preset and the character settings pointing at them.
 <!-- SECTION:DESCRIPTION:END -->

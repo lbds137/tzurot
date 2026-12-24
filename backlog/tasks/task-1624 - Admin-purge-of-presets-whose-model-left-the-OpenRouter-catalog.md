@@ -4,13 +4,14 @@ title: Admin purge of presets whose model left the OpenRouter catalog
 status: To Do
 assignee: []
 created_date: '2026-12-01T16:58:00Z'
+updated_date: '2026-12-24T19:20:58Z'
 labels:
   - area:bot-client
   - size:M
   - state:ready
 dependencies:
   - TASK-1182
-priority: low
+priority: medium
 ordinal: 1609000
 ---
 
@@ -33,4 +34,14 @@ Required (Lila 2026-12-01): the purge also clears every user override that point
 Scope (Lila 2026-12-01): ALL presets, global and user-owned alike. TASK-1182's check covered admin-default, free-default and global presets only, so the list needs the same resolver run over user presets too. The list should show each preset's owner.
 
 Design note: reuse TASK-1182's resolver so "unresolved" means the same thing in the alert and the list, and a catalog outage never reads as "all unresolved".
+
+Second request (Lila, 2026-12-24, via Deck): "also at some point I need to clean up all OpenRouter presets that don't have their backing models anymore. ideally I could just do it in bulk idk". Priority raised from low to medium by the Deck session; Lila has not set one.
+
+Also covers imported characters (Lila, 2026-12-24, via Deck): "at some later point we may want to clean up e.g. model settings that were imported that are way out of date". The removed shapes.inc importer made one preset per imported character and set it as that character's default (personality_default_configs), so the same resolver and count find them. TASK-1947 was folded in here.
+
+First step, read-only, dev and prod, counts and model ids only:
+- presets whose model no longer resolves, split into global, user-owned and made by the importer, and how many people own them;
+- user overrides, user defaults and character settings that point at them;
+- imported presets whose model still resolves but is very old: list the model ids, because this check would not flag them.
+The counts tell whether a screen is needed at all. Purging anything in prod is Lila's decision, with the counts in front of her.
 <!-- SECTION:DESCRIPTION:END -->
