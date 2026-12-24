@@ -1,11 +1,10 @@
 ---
 id: TASK-1928
 title: Load the whole denylist, in a fixed order
-status: In Progress
-assignee:
-  - Tzurot
+status: Done
+assignee: []
 created_date: '2026-12-24T01:32:49Z'
-updated_date: '2026-12-24T18:40:04Z'
+updated_date: '2026-12-24T19:19:43Z'
 labels:
   - area:api-gateway
   - size:S
@@ -23,4 +22,6 @@ Why: the cache load in services/api-gateway/src/routes/admin/denylist.ts reads a
 What: read the rows in pages until the end, ordered by id.
 
 Acceptance: a test with more rows than one page loads all of them.
+
+Shipped in PR 3084. Declined from its review: reading all pages in one RepeatableRead transaction, because the bot replays add and remove events that arrive during a load.
 <!-- SECTION:DESCRIPTION:END -->
