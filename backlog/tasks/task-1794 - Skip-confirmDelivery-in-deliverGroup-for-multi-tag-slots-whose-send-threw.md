@@ -6,7 +6,7 @@ assignee: []
 created_date: '2026-12-20T16:28:44Z'
 labels:
   - area:bot-client
-  - size:S
+  - size:M
   - state:ready
 dependencies: []
 priority: medium
@@ -21,4 +21,6 @@ Why: deliverSlot (services/bot-client/src/services/multiTagDeliveryFlow.ts:77-20
 What: have deliverSlot return whether anything reached Discord (including partial deliveries) and only call confirmDelivery for slots that actually delivered. Fold TASK-1363 if clean.
 
 Acceptance: a unit test in multiTagDeliveryFlow.test.ts verifies confirmDelivery is skipped when deliverSuccess/deliverError throws without partial delivery, and still runs on delivered and PartialDeliveryError slots.
+
+Scope extended 2026-12-23 while grounding TASK-1793: the single-job paths have the same defect. `sendErrorViaWebhook` and `sendSlashErrorResponse` swallow both send failures, and `MessageHandler.handleJobResult` returns delivered for the message and slash branches whatever the send did, so a reply that reached nobody is recorded as DELIVERED. Fix all of them in one unit: each delivery path reports whether anything reached Discord, and only that confirms the row. A failed send stays a recorded loss and is not resent. Added acceptance: tests for a message job and a slash job where the reply and the error notice both fail, asserting the row is not confirmed.
 <!-- SECTION:DESCRIPTION:END -->
