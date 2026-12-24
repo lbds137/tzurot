@@ -189,6 +189,33 @@ describe('removeOrphanAvatars', () => {
     expect(mockUnlink).not.toHaveBeenCalled();
   });
 
+  it('keeps a PNG in a folder that is not a letter folder', async () => {
+    listFiles('/data/avatars/Pictures/holiday.png', '/data/avatars/g/gone.png');
+    existingSlugs('cold');
+
+    await removeOrphanAvatars();
+
+    expect(removedFiles()).toEqual(['/data/avatars/g/gone.png']);
+  });
+
+  it('keeps a PNG in the wrong letter folder', async () => {
+    listFiles('/data/avatars/x/gone.png', '/data/avatars/g/gone.png');
+    existingSlugs('cold');
+
+    await removeOrphanAvatars();
+
+    expect(removedFiles()).toEqual(['/data/avatars/g/gone.png']);
+  });
+
+  it('removes an orphan with an uppercase slug from its lowercase folder', async () => {
+    listFiles('/data/avatars/g/Gone.png');
+    existingSlugs('cold');
+
+    await removeOrphanAvatars();
+
+    expect(removedFiles()).toEqual(['/data/avatars/g/Gone.png']);
+  });
+
   it('does not read the database when there are no files', async () => {
     listFiles();
 
@@ -250,6 +277,7 @@ describe('removeOrphanAvatars', () => {
     await expect(removeOrphanAvatars()).resolves.toBeUndefined();
 
     expect(mockUnlink).not.toHaveBeenCalled();
+    expect(mockWarn).toHaveBeenCalled();
   });
 
   it('removes nothing and resolves when disposing the client rejects', async () => {
@@ -260,6 +288,7 @@ describe('removeOrphanAvatars', () => {
     await expect(removeOrphanAvatars()).resolves.toBeUndefined();
 
     expect(mockUnlink).not.toHaveBeenCalled();
+    expect(mockWarn).toHaveBeenCalled();
   });
 
   it('removes nothing and resolves when listing the files fails', async () => {
