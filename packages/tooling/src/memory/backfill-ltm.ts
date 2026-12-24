@@ -335,7 +335,10 @@ async function removeDeletedPairs(
 /**
  * Pending pairs older than the record window with no row. A memory cannot be
  * deleted before it was made, so a younger pair always still has its record;
- * an older pair with no row may have lost its record to pruning.
+ * an older pair with no row may have lost its record to pruning. Identical
+ * text is dated by its oldest occurrence (`deduplicatePairs` keeps the first
+ * in created_at order), so a recent repeat of an old pair can be refused;
+ * that errs on the safe side.
  */
 async function findUncoveredPairIds(prisma: PrismaClient, pending: UniquePairs): Promise<string[]> {
   const cutoff = Date.now() - RECORD_WINDOW_MS;
@@ -380,10 +383,6 @@ export async function backfillLongTermMemories(options: BackfillOptions): Promis
   }
   if (dryRun) {
     console.log(chalk.blue('   Mode: DRY RUN'));
-  }
-
-  if (env === 'prod' && !dryRun && !force) {
-    await requireProductionConfirmation('backfill memories');
   }
 
   const { prisma, disconnect } = await getPrismaForEnv(env);
@@ -431,6 +430,9 @@ export async function backfillLongTermMemories(options: BackfillOptions): Promis
       return;
     }
 
+    if (env === 'prod' && !force) {
+      await requireProductionConfirmation('backfill memories');
+    }
     console.log(chalk.cyan(`\n   Inserting ${pending.size} memories...`));
     const { inserted, skipped, failed } = await embedAndInsert(prisma, pending);
 

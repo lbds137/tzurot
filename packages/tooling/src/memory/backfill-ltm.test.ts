@@ -5,8 +5,9 @@
  * pairMessages, deduplicatePairs, queryConversationHistory, insertMemory.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { hashContent, deterministicMemoryUuid } from '@tzurot/common-types/constants/memory';
+import { requireProductionConfirmation } from '../utils/env-runner.js';
 
 const mocks = vi.hoisted(() => ({
   getPrismaForEnv: vi.fn(),
@@ -657,7 +658,7 @@ describe('backfill-ltm', () => {
     it('leaves out a pair with a deletion record and writes the other', async () => {
       const { mockPrisma, pairIds } = setup({ createdAt: YOUNG });
       mockPrisma.$queryRawUnsafe.mockImplementation(async (sql: string) =>
-        sql.includes('FROM sync_tombstones') ? [{ id: pairIds[0] }] : []
+        sql.includes('sync_tombstones') ? [{ id: pairIds[0] }] : []
       );
       const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
 
@@ -689,7 +690,7 @@ describe('backfill-ltm', () => {
     it('does not refuse older pairs that already have a row (the existence check decides)', async () => {
       const { mockPrisma, pairIds } = setup({ createdAt: OLD });
       mockPrisma.$queryRawUnsafe.mockImplementation(async (sql: string) =>
-        sql.includes('FROM sync_tombstones') ? [] : pairIds.map(id => ({ id }))
+        sql.includes('sync_tombstones') ? [] : pairIds.map(id => ({ id }))
       );
       const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
 
@@ -729,6 +730,86 @@ describe('backfill-ltm', () => {
       } finally {
         logSpy.mockRestore();
       }
+    });
+
+    describe('production confirmation', () => {
+      const prodRange = { env: 'prod' as const, from: '2026-01-01', to: '2026-12-31' };
+      const confirm = vi.mocked(requireProductionConfirmation);
+
+      beforeEach(() => {
+        confirm.mockReset();
+      });
+
+      it('a refusal never asks for confirmation', async () => {
+        const { mockPrisma } = setup({ createdAt: OLD });
+        const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+        try {
+          await expect(backfillLongTermMemories(prodRange)).rejects.toThrow(
+            /older than the 30-day deletion-record window/
+          );
+          expect(confirm).not.toHaveBeenCalled();
+          expect(mockPrisma.$executeRaw).not.toHaveBeenCalled();
+        } finally {
+          logSpy.mockRestore();
+        }
+      });
+
+      it('a dry run never asks for confirmation', async () => {
+        const { mockPrisma } = setup({ createdAt: YOUNG });
+        const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+        try {
+          await backfillLongTermMemories({ ...prodRange, dryRun: true });
+          expect(confirm).not.toHaveBeenCalled();
+          expect(mockPrisma.$executeRaw).not.toHaveBeenCalled();
+        } finally {
+          logSpy.mockRestore();
+        }
+      });
+
+      it('a run that will write asks before the first insert', async () => {
+        const { mockPrisma } = setup({ createdAt: YOUNG });
+        const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+        try {
+          await backfillLongTermMemories(prodRange);
+          expect(confirm).toHaveBeenCalledTimes(1);
+          expect(confirm).toHaveBeenCalledWith('backfill memories');
+          expect(mockPrisma.$executeRaw).toHaveBeenCalledTimes(2);
+          expect(confirm.mock.invocationCallOrder[0]).toBeLessThan(
+            mockPrisma.$executeRaw.mock.invocationCallOrder[0]
+          );
+        } finally {
+          logSpy.mockRestore();
+        }
+      });
+
+      it('a rejected confirmation writes nothing', async () => {
+        const { mockPrisma } = setup({ createdAt: YOUNG });
+        confirm.mockRejectedValueOnce(new Error('declined'));
+        const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+        try {
+          await expect(backfillLongTermMemories(prodRange)).rejects.toThrow('declined');
+          expect(mockPrisma.$executeRaw).not.toHaveBeenCalled();
+        } finally {
+          logSpy.mockRestore();
+        }
+      });
+
+      it('force skips the confirmation and still writes', async () => {
+        const { mockPrisma } = setup({ createdAt: YOUNG });
+        const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+        try {
+          await backfillLongTermMemories({ ...prodRange, force: true });
+          expect(confirm).not.toHaveBeenCalled();
+          expect(mockPrisma.$executeRaw).toHaveBeenCalledTimes(2);
+        } finally {
+          logSpy.mockRestore();
+        }
+      });
     });
   });
 });

@@ -96,7 +96,7 @@ function routeLookups(
   const { existing = [], deleted = [], slug = true, user = true, persona = true, override } = opts;
   mocks.queryRawUnsafe.mockImplementation(async (sql: string, ...params: unknown[]) => {
     // Checked first: the tombstone query also names `memories` in its NOT EXISTS.
-    if (sql.includes('FROM sync_tombstones')) return deleted.map(id => ({ id }));
+    if (sql.includes('sync_tombstones')) return deleted.map(id => ({ id }));
     if (sql.includes('FROM personalities')) return slug ? [{ id: PERSONALITY_ID }] : [];
     if (sql.includes('FROM users')) {
       return user ? [{ id: USER_ID, default_persona_id: PERSONA_ID }] : [];
@@ -451,7 +451,7 @@ describe('importConversation', () => {
       const lines = captureConsole();
       mocks.txQueryRawUnsafe.mockImplementation(async (sql: string) => {
         if (sql.includes('id <> ALL')) return [];
-        if (sql.includes('FROM sync_tombstones')) return [{ id: EXPECTED[0].id }];
+        if (sql.includes('sync_tombstones')) return [{ id: EXPECTED[0].id }];
         return [
           {
             id: EXPECTED[1].id,

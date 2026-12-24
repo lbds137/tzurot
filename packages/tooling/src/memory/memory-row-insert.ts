@@ -44,21 +44,39 @@ export type RawQueryClient = Pick<PrismaClient, '$queryRawUnsafe'>;
 /** The slice of the embedding service the insert loops use. */
 export type EmbeddingProvider = Pick<LocalEmbeddingService, 'getEmbedding'>;
 
+/** Ids per lookup query, shared by both lookups: keeps each query's bound array small. */
+const LOOKUP_CHUNK = 1000;
+
 /**
- * Ids (of `ids`) already present in `memories`. Bounded by the id count;
- * callers pass one import file's worth of ids.
+ * Run `query` over `ids` in chunks of `LOOKUP_CHUNK` and concatenate the
+ * matched ids. An empty `ids` runs no query.
  */
-export async function findExistingIds(prisma: RawQueryClient, ids: string[]): Promise<Set<string>> {
-  const rows = await prisma.$queryRawUnsafe<{ id: string }[]>(
-    'SELECT id FROM memories WHERE id = ANY($1::uuid[]) LIMIT $2::int',
-    ids,
-    ids.length
-  );
-  return new Set(rows.map(row => row.id));
+async function lookupInChunks(
+  ids: string[],
+  query: (chunk: string[]) => Promise<string[]>
+): Promise<string[]> {
+  const matched: string[] = [];
+  for (let start = 0; start < ids.length; start += LOOKUP_CHUNK) {
+    matched.push(...(await query(ids.slice(start, start + LOOKUP_CHUNK))));
+  }
+  return matched;
 }
 
-/** Ids per tombstone lookup: keeps each query's bound array small. */
-const DELETED_LOOKUP_CHUNK = 1000;
+/**
+ * Ids (of `ids`) already present in `memories`. Queried in chunks, so any
+ * number of ids is safe.
+ */
+export async function findExistingIds(prisma: RawQueryClient, ids: string[]): Promise<Set<string>> {
+  const matched = await lookupInChunks(ids, async chunk => {
+    const rows = await prisma.$queryRawUnsafe<{ id: string }[]>(
+      'SELECT id FROM memories WHERE id = ANY($1::uuid[]) LIMIT $2::int',
+      chunk,
+      chunk.length
+    );
+    return rows.map(row => row.id);
+  });
+  return new Set(matched);
+}
 
 /**
  * Ids (of `ids`) that have a deletion record in `sync_tombstones` and no row
@@ -70,22 +88,22 @@ export async function findDeletedMemoryIds(
   prisma: RawQueryClient,
   ids: string[]
 ): Promise<Set<string>> {
-  const deleted = new Set<string>();
-  for (let start = 0; start < ids.length; start += DELETED_LOOKUP_CHUNK) {
-    const chunk = ids.slice(start, start + DELETED_LOOKUP_CHUNK);
+  // Compared as uuid, not as text: `memories.id` is the primary key, so the
+  // `=` on it can use the index. The tombstone row_pk is the lowercase uuid
+  // text the trigger writes, which `::text` of a uuid reproduces.
+  const matched = await lookupInChunks(ids, async chunk => {
     const rows = await prisma.$queryRawUnsafe<{ id: string }[]>(
-      `SELECT row_pk AS id FROM sync_tombstones
-       WHERE table_name = 'memories' AND row_pk = ANY($1::text[])
-         AND NOT EXISTS (SELECT 1 FROM memories WHERE memories.id::text = sync_tombstones.row_pk)
+      `SELECT c.id::text AS id
+       FROM unnest($1::uuid[]) AS c(id)
+       JOIN sync_tombstones t ON t.table_name = 'memories' AND t.row_pk = c.id::text
+       WHERE NOT EXISTS (SELECT 1 FROM memories m WHERE m.id = c.id)
        LIMIT $2::int`,
       chunk,
       chunk.length
     );
-    for (const row of rows) {
-      deleted.add(row.id);
-    }
-  }
-  return deleted;
+    return rows.map(row => row.id);
+  });
+  return new Set(matched);
 }
 
 /**

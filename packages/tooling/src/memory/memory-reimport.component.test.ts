@@ -21,7 +21,7 @@ import { createTestPGlite, loadPGliteSchema, seedUserWithPersona } from '@tzurot
 import { importConversation } from './import-conversation.js';
 import { buildExpectedRows, pairTurns } from './import-conversation-core.js';
 import { backfillLongTermMemories } from './backfill-ltm.js';
-import { insertMemoryRow } from './memory-row-insert.js';
+import { findDeletedMemoryIds, insertMemoryRow } from './memory-row-insert.js';
 import { UsageError } from '../utils/errors.js';
 
 const state = vi.hoisted(() => ({
@@ -311,6 +311,107 @@ describe('memory re-import never brings back a deleted memory (component, PGLite
       await backfillLongTermMemories(range());
 
       expect(await memoryIds()).toEqual([backfillId(PAIR_B.user, PAIR_B.assistant)]);
+    });
+
+    it('with --restore-missing, an old pair with no row and no record is written', async () => {
+      await seedHistory({ user: 'old question', assistant: 'old answer', at: OLD });
+
+      await backfillLongTermMemories({ ...range(), restoreMissing: true });
+
+      expect(await memoryIds()).toEqual([backfillId('old question', 'old answer')]);
+    });
+
+    it('with --restore-missing, an old pair whose record is live stays out while another old pair with no record is written', async () => {
+      const OLD_A = { user: 'old question a', assistant: 'old answer a', at: OLD };
+      // A later stamp: equal created_at would let pairing tie-break on random ids and mispair the turns.
+      const OLD_B = {
+        user: 'old question b',
+        assistant: 'old answer b',
+        at: new Date(OLD.getTime() + 60_000),
+      };
+      await seedHistory(OLD_A);
+      await backfillLongTermMemories({ ...range(), restoreMissing: true });
+      await deleteMemory(backfillId(OLD_A.user, OLD_A.assistant));
+      await seedHistory(OLD_B);
+
+      await backfillLongTermMemories({ ...range(), restoreMissing: true });
+
+      expect(await memoryIds()).toEqual([backfillId(OLD_B.user, OLD_B.assistant)]);
+    });
+  });
+
+  describe('findDeletedMemoryIds', () => {
+    function rowFor(id: string) {
+      return {
+        id,
+        personaId: PERSONA_ID,
+        personalityId: PERSONALITY_ID,
+        content: '{user}: hi\n{assistant}: hello',
+        embedding: new Float32Array(384).fill(0.01),
+        channelId: null,
+        guildId: null,
+        messageIds: [],
+        createdAt: new Date('2026-02-10T12:00:00.000Z'),
+        sourceSystem: 'external-import',
+      };
+    }
+
+    const DELETED_ROW = '00000000-0000-4000-8000-0000000000d1';
+    const LIVE_WITH_RECORD = '00000000-0000-4000-8000-0000000000d2';
+    const LIVE_NO_RECORD = '00000000-0000-4000-8000-0000000000d3';
+    const NEVER_WRITTEN = '00000000-0000-4000-8000-0000000000d4';
+
+    /** Record and no row for DELETED_ROW; record and live row for LIVE_WITH_RECORD; no record for the rest. */
+    async function seedLookupFixture() {
+      await insertMemoryRow(prisma, rowFor(DELETED_ROW));
+      await deleteMemory(DELETED_ROW);
+      await insertMemoryRow(prisma, rowFor(LIVE_WITH_RECORD));
+      await prisma.$executeRawUnsafe(
+        "INSERT INTO sync_tombstones (table_name, row_pk, deleted_at) VALUES ('memories', $1, now())",
+        LIVE_WITH_RECORD
+      );
+      await insertMemoryRow(prisma, rowFor(LIVE_NO_RECORD));
+    }
+
+    it('returns only ids with a deletion record and no row', async () => {
+      await seedLookupFixture();
+
+      const deleted = await findDeletedMemoryIds(prisma, [
+        DELETED_ROW,
+        LIVE_WITH_RECORD,
+        LIVE_NO_RECORD,
+        NEVER_WRITTEN,
+      ]);
+
+      expect([...deleted]).toEqual([DELETED_ROW]);
+    });
+
+    it('uses the memories primary key for the lookup (EXPLAIN with sequential scans disabled)', async () => {
+      await seedLookupFixture();
+      // Capture the exact SQL and parameters the lookup sends, then EXPLAIN that same statement.
+      const captured: { sql: string; params: unknown[] }[] = [];
+      const recording = {
+        $queryRawUnsafe: (sql: string, ...params: unknown[]) => {
+          captured.push({ sql, params });
+          return prisma.$queryRawUnsafe(sql, ...params);
+        },
+      };
+      await findDeletedMemoryIds(recording as never, [DELETED_ROW, LIVE_NO_RECORD]);
+      expect(captured).toHaveLength(1);
+
+      await pglite.exec('BEGIN');
+      try {
+        await pglite.exec('SET LOCAL enable_seqscan = off');
+        const { sql, params } = captured[0];
+        const plan = await pglite.query<{ 'QUERY PLAN': string }>(`EXPLAIN ${sql}`, params);
+        const planText = plan.rows.map(row => row['QUERY PLAN']).join('\n');
+        // A bare index scan on memories_pkey (no condition) also names the index, so the
+        // assertion also requires the id equality as the index condition.
+        expect(planText).toMatch(/Index (Only )?Scan using memories_pkey on memories/);
+        expect(planText).toContain('Index Cond: (id = c.id)');
+      } finally {
+        await pglite.exec('ROLLBACK');
+      }
     });
   });
 
