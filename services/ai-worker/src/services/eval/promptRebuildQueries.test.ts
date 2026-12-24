@@ -1,6 +1,30 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import { leavesTraceSql } from '@tzurot/common-types/services/storedTurnModeSql';
+
+// Explicit factory: LocalEmbeddingService is replaced with spies on initialize/shutdown.
+// LOCAL_EMBEDDING_DIMENSIONS is kept from the actual module because FactStore reads it at runtime.
+const embeddingSpies = vi.hoisted(() => ({
+  construct: vi.fn(),
+  initialize: vi.fn(),
+  shutdown: vi.fn(),
+}));
+
+vi.mock('@tzurot/embeddings', async () => {
+  const actual = await vi.importActual<typeof import('@tzurot/embeddings')>('@tzurot/embeddings');
+  return {
+    LOCAL_EMBEDDING_DIMENSIONS: actual.LOCAL_EMBEDDING_DIMENSIONS,
+    LocalEmbeddingService: class {
+      constructor() {
+        embeddingSpies.construct();
+      }
+      initialize = embeddingSpies.initialize;
+      shutdown = embeddingSpies.shutdown;
+      // PgvectorMemoryAdapter reads the dimension in its constructor.
+      getDimensions = () => actual.LOCAL_EMBEDDING_DIMENSIONS;
+    },
+  };
+});
 
 import {
   SAMPLE_TRIGGER_LOOKBACK_SECONDS,
@@ -288,5 +312,44 @@ describe('trace filter placement in the rebuild queries', () => {
       limit: 5,
     });
     expect(captureSql(window.queryRaw)).not.toContain(fragmentToken);
+  });
+});
+
+describe('createPrismaRebuildQueryDeps dispose', () => {
+  const prisma = { $queryRaw: vi.fn().mockResolvedValue([]) } as unknown as PrismaClient;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    embeddingSpies.initialize.mockResolvedValue(true);
+    embeddingSpies.shutdown.mockResolvedValue(undefined);
+  });
+
+  it('shuts the embedding worker down on dispose when embeddings are on', async () => {
+    const deps = await createPrismaRebuildQueryDeps(prisma, false);
+
+    expect(embeddingSpies.construct).toHaveBeenCalledTimes(1);
+    expect(embeddingSpies.shutdown).not.toHaveBeenCalled();
+
+    await deps.dispose();
+
+    expect(embeddingSpies.shutdown).toHaveBeenCalledTimes(1);
+  });
+
+  it('shuts the worker down and rejects with the existing message when initialize returns false', async () => {
+    embeddingSpies.initialize.mockResolvedValue(false);
+
+    await expect(createPrismaRebuildQueryDeps(prisma, false)).rejects.toThrow(
+      'Local embedding model failed to initialize — pass --skip-embeddings to skip.'
+    );
+    expect(embeddingSpies.shutdown).toHaveBeenCalledTimes(1);
+  });
+
+  it('constructs no embedding service and resolves dispose when embeddings are skipped', async () => {
+    const deps = await createPrismaRebuildQueryDeps(prisma, true);
+
+    await expect(deps.dispose()).resolves.toBeUndefined();
+    expect(embeddingSpies.construct).not.toHaveBeenCalled();
+    expect(embeddingSpies.initialize).not.toHaveBeenCalled();
+    expect(embeddingSpies.shutdown).not.toHaveBeenCalled();
   });
 });

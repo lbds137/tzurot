@@ -100,6 +100,8 @@ export interface RebuildQueryDeps {
   }) => Promise<{ memories: MemoryDocument[]; facts: FactForPrompt[] }>;
   dataSource: VoiceEnrichmentDataSource;
   getRebuildSettings: () => RebuildSystemSettings;
+  /** Stops the embedding worker thread, which otherwise keeps the process alive. */
+  dispose(): Promise<void>;
 }
 
 /**
@@ -158,30 +160,36 @@ export function toParticipantInfoMap(
   return result;
 }
 
-async function createMemoryRetriever(
-  prisma: PrismaClient
-): Promise<NonNullable<RebuildQueryDeps['retrieveContextMemory']>> {
+async function createMemoryRetriever(prisma: PrismaClient): Promise<{
+  retrieve: NonNullable<RebuildQueryDeps['retrieveContextMemory']>;
+  dispose: () => Promise<void>;
+}> {
   const embeddings = new LocalEmbeddingService();
   const ok = await embeddings.initialize();
   if (!ok) {
+    // initialize() can fail after the worker thread was started, so stop it before throwing.
+    await embeddings.shutdown();
     throw new Error('Local embedding model failed to initialize — pass --skip-embeddings to skip.');
   }
   const adapter = new PgvectorMemoryAdapter(prisma, embeddings);
   const factRetriever = new FactRetriever(new FactStore(prisma, embeddings));
-  return async ({ searchQuery, personaId, personalityId }) => {
-    const [memories, rawFacts] = await Promise.all([
-      adapter.queryMemories(searchQuery, { personaId, personalityId, limit: MEMORY_LIMIT }),
-      factRetriever.retrieveFacts(searchQuery, personalityId, personaId),
-    ]);
-    return {
-      memories,
-      facts: rawFacts.map(fact => ({
-        id: fact.id,
-        statement: fact.statement,
-        personalityId: fact.personalityId,
-        personalityName: fact.personalityName,
-      })),
-    };
+  return {
+    retrieve: async ({ searchQuery, personaId, personalityId }) => {
+      const [memories, rawFacts] = await Promise.all([
+        adapter.queryMemories(searchQuery, { personaId, personalityId, limit: MEMORY_LIMIT }),
+        factRetriever.retrieveFacts(searchQuery, personalityId, personaId),
+      ]);
+      return {
+        memories,
+        facts: rawFacts.map(fact => ({
+          id: fact.id,
+          statement: fact.statement,
+          personalityId: fact.personalityId,
+          personalityName: fact.personalityName,
+        })),
+      };
+    },
+    dispose: () => embeddings.shutdown(),
   };
 }
 
@@ -327,7 +335,7 @@ export async function createPrismaRebuildQueryDeps(
   const dataSource = new PrismaContextDataSource(prisma);
   const personalityService = new PersonalityService(prisma);
   const personalityCache = new Map<string, LoadedPersonality | null>();
-  const retrieveContextMemory = skipEmbeddings ? undefined : await createMemoryRetriever(prisma);
+  const memory = skipEmbeddings ? undefined : await createMemoryRetriever(prisma);
 
   return {
     dataSource,
@@ -353,6 +361,9 @@ export async function createPrismaRebuildQueryDeps(
       personalityCache.set(personalityId, loaded);
       return loaded;
     },
-    retrieveContextMemory,
+    retrieveContextMemory: memory?.retrieve,
+    async dispose() {
+      await memory?.dispose();
+    },
   };
 }
