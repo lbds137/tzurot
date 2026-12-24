@@ -23,7 +23,7 @@ Allow multiple personalities active in a single channel. Prior design work: [`do
 
 #### ✨ User System Prompts (Sidecar Prompts)
 
-Per-user text injected into the system message, shaping how characters interact with that specific user. Shapes.inc calls this "user personalization" — a freeform backstory (~3KB) the user writes about themselves per character. The shapes.inc import was planned to keep this text in `customFields.sidecarPrompt` but never did: no code wrote the key and no row holds it (dev and prod, 2026-12-24). It exists only in files from the old shapes.inc export, which had a `user-personalization` file.
+Per-user text injected into the system message, shaping how characters interact with that specific user. Shapes.inc calls this "user personalization" — a freeform backstory (~3KB) the user writes about themselves per character. The shapes.inc import was planned to keep this text in `customFields.sidecarPrompt` but never did: no code wrote the key and no row holds it (dev and prod, 2026-12-24). The owner's saved shapes.inc exports include the `user-personalization` files; an import would start from those.
 
 - [ ] Add `sidecarPrompt` field to `UserPersonalityConfig` (per-user-per-character) or `User` (global)
 - [ ] Prompt assembly: inject sidecar text into system message (after character profile, before conversation)
