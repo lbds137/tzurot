@@ -16,6 +16,8 @@ vi.mock('@tzurot/embeddings', () => ({
 
 import {
   describeError,
+  findDeletedMemoryIds,
+  findExistingIds,
   insertMemoryRow,
   withLocalEmbeddings,
   type MemoryRowInsert,
@@ -148,5 +150,55 @@ describe('withLocalEmbeddings', () => {
     ).rejects.toThrow('boom');
 
     expect(mocks.shutdown).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('id lookups', () => {
+  // 2,500 ids: more than one 1,000-id chunk, so each lookup must split into three queries.
+  const IDS = Array.from(
+    { length: 2500 },
+    (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`
+  );
+
+  /** A fake client whose every query reports the first id of the chunk it was given. */
+  function makeLookupPrisma() {
+    return {
+      $queryRawUnsafe: vi.fn(async (_sql: string, chunk: string[]) => [{ id: chunk[0] }]),
+    };
+  }
+
+  it('findExistingIds splits a long list into chunks and merges the results', async () => {
+    const prisma = makeLookupPrisma();
+
+    const found = await findExistingIds(prisma as never, IDS);
+
+    expect(prisma.$queryRawUnsafe).toHaveBeenCalledTimes(3);
+    const chunkLengths = prisma.$queryRawUnsafe.mock.calls.map(
+      call => (call[1] as string[]).length
+    );
+    expect(chunkLengths).toEqual([1000, 1000, 500]);
+    expect([...found].sort()).toEqual([IDS[0], IDS[1000], IDS[2000]].sort());
+  });
+
+  it('findDeletedMemoryIds splits a long list into chunks and merges the results', async () => {
+    const prisma = makeLookupPrisma();
+
+    const deleted = await findDeletedMemoryIds(prisma as never, IDS);
+
+    expect(prisma.$queryRawUnsafe).toHaveBeenCalledTimes(3);
+    const chunkLengths = prisma.$queryRawUnsafe.mock.calls.map(
+      call => (call[1] as string[]).length
+    );
+    expect(chunkLengths).toEqual([1000, 1000, 500]);
+    expect([...deleted].sort()).toEqual([IDS[0], IDS[1000], IDS[2000]].sort());
+  });
+
+  it('both lookups run no query for an empty list', async () => {
+    const prisma = makeLookupPrisma();
+
+    expect(await findExistingIds(prisma as never, [])).toEqual(new Set());
+    expect(await findDeletedMemoryIds(prisma as never, [])).toEqual(new Set());
+
+    expect(prisma.$queryRawUnsafe).not.toHaveBeenCalled();
   });
 });
