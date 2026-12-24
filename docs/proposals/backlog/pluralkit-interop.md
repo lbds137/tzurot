@@ -1,95 +1,144 @@
 # PluralKit Interop — Design
 
-> **Status**: ACCEPTED 2026-07-05 — trio council pass (lookup-paradox rebuild + phase reorder folded, §7); owner sign-off 2026-07-05
-> **Theme**: `user-requested-features.md` (`doc-26`) (owner request 2026-07-05: system import/sync + stable identity + proxied-message pairing) · Sibling artifact: [`message-actions.md`](message-actions.md) (shared grounding wave)
-> **Grounding** (2026-07-05): PK API verification (message-lookup endpoint, member model, privacy, rate limits) · our proxy-handling trace (`isProxyMessage` = producer-less scaffolding reaching PromptBuilder; `BotMessageFilter` drops all proxied messages; extended context includes them name-only; participants/memories exclude them) · v2 legacy PK handling doc (delete/repost dance) · `ShapesPersonaMapping` precedent.
+> **Status**: ACCEPTED 2026-07-05, REVISED 2026-12-23 (one fresh design review against the code, a live test on dev, and three owner decisions; what changed is in §7). Not built yet.
+> **Theme**: `user-requested-features.md` (`doc-26`) (owner request 2026-07-05: system import/sync + stable identity + proxied-message pairing) · Sibling artifact: [`message-actions.md`](message-actions.md)
+> **Comes first**: TASK-1858 (a proxied message and its memory must survive) and TASK-1800. They build the PluralKit client and the moved-or-deleted check this design reuses.
 
-## 1. Today's reality (verified)
+## 1. Today's reality
 
-PK-proxied messages **cannot trigger characters** (`BotMessageFilter` drops webhook/bot authors before anything runs). In extended context they appear as `role: user` with **name-only identity** (webhook display name; the shared webhook ID as pseudo-id — unstable across renames, collides across members). They're **excluded from participants** and **accrue no memories**. The `isProxyMessage` flag is dormant scaffolding: schema → job payload → `PromptBuilder` real-speaker prefix, with **no producer anywhere**. The only live PK code is reply-reference classification via `KNOWN_PROXY_APP_IDS`.
+**The original triggers, the copy does not.** When a PluralKit user writes to a character, the bot sees the original message and answers it. PluralKit then deletes the original and posts a copy through a webhook; `BotMessageFilter` drops that copy, so there is no second reply. The turn runs as the account's own persona, not the member's.
 
-**PK API facts (verified)**: `GET /messages/{webhook_msg_id}` — anonymous, indefinite retention, dedicated 10/s limit — returns the **real sender's Discord account ID** + full member/system objects. Member **`uuid` is the lifetime-stable key** (the 5–6-char `hid` can be admin-rerolled and recycled after deletion — never key on it). A system is addressable **by its owner's Discord snowflake** (no copy-paste for public systems; `pk;token` for private). Export files carry the same data as the live API — import-by-API is primary, file import unnecessary.
+What is missing:
+
+- **The stored message does not survive.** The row holds the original's id. The next turn's sync sees that id gone and forgets the row and its memory (confirmed live on dev, 2026-12-23; TASK-1858).
+- **The member's identity.** The character does not learn which member spoke.
+- **Clean text.** The original probably still carries its proxy tags when it triggers (inferred, not checked).
+
+In extended context, copies appear as `role: user` with only a display name. They are left out of participants. `isProxyMessage` is dormant: it is read down to `PromptBuilder`, and nothing sets it. The only live PluralKit code is reply classification through `KNOWN_PROXY_APP_IDS`, which also holds TupperBox.
+
+**PluralKit API** (public docs read 2026-12-23; the message lookups also tried live):
+
+- `GET /messages/{id}` accepts the copy's id or the original's. The original's id works for 30 minutes only: live, both worked about a minute after sending, and at 31 minutes the copy still answered while the original gave a 404.
+- It returns `id`, `original`, `sender` (the real Discord account), and nullable `system` and `member`.
+- Limits: message lookups 10/s, other reads 10/s, writes 3/s, with `X-RateLimit-*` headers. A User-Agent is required.
+- A member's `uuid` is stable for life. The short id can change and be reused, so never key on it.
+- A system can be addressed by a linked Discord account id. Private fields arrive as null; a private member list answers 403.
+- Not stated in the docs: how long copies stay known, and whether limits are per address or per token.
 
 ## 2. Decisions
 
-### D1. Identity model: mapping table keyed on PK member UUID
+### D1. Identity model
 
-`PkMemberPersonaMapping` following the `ShapesPersonaMapping` precedent:
+Two tables. Ids come from the deterministic generators, as for every model in `prisma/schema.prisma`; columns get the usual `@map` and `@db.Uuid`.
 
-```prisma
-model PkMemberPersonaMapping {
-  id           String   @id @default(uuid())
-  /// PK member uuid — the lifetime-stable key (hid can be rerolled/recycled).
-  pkMemberUuid String   @unique @db.Uuid
-  pkSystemUuid String   @db.Uuid
-  personaId    String   @unique
-  persona      Persona  @relation(fields: [personaId], references: [id], onDelete: Cascade)
-  /// Discord user who linked the system (must be a PK-verified account of that system).
-  mappedBy     String   @db.VarChar(20)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-  @@index([pkSystemUuid])
-  @@map("pk_member_persona_mappings")
-}
-```
+- **`PkSystemLink`**, one row per linked account: the user (internal id), the system uuid, the link time. Without it, `link`, `status` and `unlink` have nothing to act on when no member was imported.
+- **`PkMemberPersonaMapping`**, one row per imported member: member uuid, persona, link, and the synced fields the sync screen and the name match need: name, display name, pronouns, a digest of the description, and the time of the last sync.
 
-Display names live on the persona (`preferredName`) and survive PK renames because sync keys on uuid. Personas stay ordinary personas — editable, usable without PK, owned by the linking user (provisioned against the **real sender's Discord ID**, which is what #1464's human-users-only invariant requires; the webhook never gets a user row).
+Rules:
 
-### D2. Link + import/sync: live API, explicit consent, per-member selection
+- Store the mapped fields only, never the member JSON. A private field fetched with a token must not reach the database, the dev/prod sync or an export.
+- A member's identity is used only when the lookup's `sender` is the account that owns the persona. Two accounts can share a system; the second must never land on the first one's persona.
+- Personas are unique per owner and name. An import that collides asks: use the existing persona, or pick another name.
+- Personas stay ordinary: editable, usable without PluralKit, owned by the linking user. The webhook never gets a user row.
+- Both tables are registered for sync (with their deletion records), account export, account deletion and the turn-store table.
 
-`/pluralkit link` — resolves the invoker's system **by their own Discord snowflake**, which is simultaneously the proof-of-ownership (you can only link a system your account belongs to — Kimi's impersonation concern is structurally closed). Private systems prompt for a `pk;token` — **used for that invocation and discarded, never stored** (council: Qwen challenged necessity — public systems need no token at all; Kimi: don't hold the breach surface; storage reconsidered only if background auto-sync ever becomes a feature). Multi-account systems: any member account can link; personas are owned by the linking account (co-ownership across the system's accounts = deferred, trigger: a real system asks — GLM's lock-in caveat, documented not solved). Linking is the consent gate for identity **use**; see D3 for the honest lookup contract.
+### D2. Link, import, sync
 
-`/pluralkit import` — lists members (respecting member privacy: private fields arrive null and are skipped), user **selects which members become personas** (a system may have dozens; no bulk-create by default). Field mapping: `display_name ?? name` → persona name/preferredName, `description` → content seed, `pronouns` → pronouns. Avatar: personas have no avatar field — **not** added in v1 (personas don't render avatars anywhere today; revisit if a persona-avatar feature lands).
+`/pluralkit link` finds the system by the invoker's own Discord account and shows the current state in its reply. A private system asks for a `pk;token`, **used for that one call and never stored**. Before a token's data is trusted, its system uuid is compared with the one found by the invoker's account; that a token alone proves ownership is unverified. Co-ownership across a system's accounts is deferred until a system asks.
 
-`/pluralkit sync` — re-fetch, diff by uuid, confirm before applying. Conflict rule (council-simplified from the draft's full three-way merge — 2:1 "a diff/merge UI is a bug farm at this scale"): **field-domain split** — identity fields (name/preferredName, pronouns) are PK-owned and sync PK-wins (shown in the diff); **persona `content` is seeded once at import and never auto-synced** — a changed PK description surfaces as "description changed — update content? [view diff]" requiring explicit confirmation, because content is where users invest RP-specific curation. The mapping row stores the last-synced PK member JSON (cheap snapshot, powers the diffs). Renames/deletions surface explicitly (deleted member → unlink-or-keep; kept personas note their PK member is gone — a recycled hid will NOT reconnect, uuid is the key).
+`/pluralkit import` lists the members and the user picks which become personas. `display_name ?? name` becomes the persona name, `description` the first content, `pronouns` the pronouns. Avatars are not imported; personas have none.
 
-### D3. Passive pairing: attribute proxied messages in context (council-rebuilt)
+`/pluralkit sync` fetches again, compares by uuid, and confirms before applying. PluralKit owns the name and pronouns. Persona content is seeded once and never overwritten on its own: a changed description is shown and asks for a yes. A member that is gone asks: unlink or keep.
 
-The draft's "no lookups for unlinked systems ever" was **self-contradictory** — all three council models caught it: a webhook message's system is unknowable without the lookup. The fixed mechanism is a **local prefilter, then lookup, then discard**:
+`/pluralkit status` shows the link and the imported members. `/pluralkit unlink` removes the link and mappings and keeps the personas.
 
-1. Webhook message matches `KNOWN_PROXY_APP_IDS` → **local DB check**: does the webhook display name match a linked member's name/display-name (mapping table + synced member names)? No match → **no API call at all** (unlinked systems cost zero lookups in the common case and keep today's name-only behavior).
-2. Name matches → `GET /messages/{id}` to confirm (protects against cross-system name collisions) → uuid mapped → the context message gets the **persona's identity** (personaName/personaId → the existing attribution machinery: langchainConverter speaker lines, participants section, and the `isProxyMessage` real-speaker prefix — the prompt mechanism is the existing one, now fed real identity), sender joins participants, memories accrue to the member's persona by construction. Uuid not mapped (collision) → discard immediately, negative-cache.
-3. Guards (council, all three): in-process TTL cache per message id; negative cache per (webhook-name, channel); **negative caches invalidated on `/pluralkit link|import|sync`** (else a fresh link looks broken for the TTL); 429 backoff; every failure degrades to name-only — the PK API is never load-bearing for message flow.
+### D3. When the bot may ask PluralKit
 
-Privacy contract, stated plainly: lookups fire only on a linked-member name match or rare collision; results for unlinked systems are discarded unused; unlinked users keep exactly the anonymity PK gave them. **This also forces the phase order: import must precede pairing** (the prefilter needs member names) — the council was unanimous the draft had it backwards.
+The bot cannot know who is behind a proxied message without asking. Owner decision, 2026-12-23:
 
-### D4. Proxied triggers (Phase 3 — the full exclusion fix)
+| Situation | Who | Lookup | What is kept |
+| --- | --- | --- | --- |
+| A message to a character vanished, and a PluralKit post followed it | anyone | yes, to connect original and copy | not linked: the copy's id only, the rest discarded. Linked: also the member, for that turn |
+| Background chatter | only when the shown name matches an imported member | yes, to confirm | the member's identity if mapped; otherwise discarded |
+| Anything else, a plain deletion included | nobody | no | nothing |
 
-Let mapped members **invoke characters through their proxies**: detection → pairing → resolve sender → auth/session/BYOK as that user → generate, reply to the webhook message. The **delete/repost dance**: council split three ways (hold / hold+dedup / drop-originals-outright); synthesis = **hold ~2s + idempotency**: a message from a linked user matching their own synced `proxy_tags` is held ~2s — deleted (PK reposted) → the webhook copy is canonical; NOT deleted (PK down, autoproxy off, tag misfire) → process the original normally, **no lost triggers** (this safety property is why Qwen's zero-latency drop-the-original variant was declined for v1 — it loses the message on any PK misfire; noted as an optimization if the hold latency ever bothers anyone, it only affects proxy-tagged messages that also invoke characters). Belt-and-braces idempotency key on (sender, content-hash, channel, short window) kills any residual double-response (Kimi). PK-side `pk;edit`/deletes of proxied messages reconcile via the existing heal-on-read machinery, same as human edits (live context fetch picks up edits immediately; persisted trigger rows heal on next sync pass). Rate limits: trigger-path lookups share the 10/s bucket — queue with jitter + backoff; degrade to not-a-trigger, never to a hang.
+Two people can share a name, so a stranger's message is sometimes looked up in the second row, and the answer is discarded. Every failure (timeout, 429, error) falls back to today's behaviour. PluralKit is never needed for a reply to go out.
 
-**Requirement — denylist follows the proxy.** The denylist context filter keys on the Discord user id of a message's author, which for a proxied (webhook) message is the webhook, not the person. Once a proxied message is tied to its real user (D3 pairing), BLOCK and MUTE must apply to that user's proxied messages too: live fetch, replies, links and stored history.
+### D4. The member on a triggering turn
 
-### D5. What stays out
+This replaces the July plan of holding a tagged message for about 2 seconds. The bot already waits 2.5 seconds and fetches the trigger again before every reply (`EMBED_PROCESSING_DELAY`, `refetchMessage` in `MessageReferenceExtractor.ts`); today a vanished trigger is ignored there.
 
-Groups/switches/fronting (import members only — fronter-awareness is a fascinating v2+ with a real trigger: a plural user asks for it) · autoproxy awareness · Tupperbox interop (same architecture would extend; PK first, trigger: demand) · writing anything back to PK (read-only integration, forever — their data, our copy).
+- Trigger still there: carry on as today. No message is lost when PluralKit is down or a tag does not match.
+- Trigger gone and a PluralKit post followed: look up by the original's id, which is fresh. Keep the copy's id as the message id.
+- The sender is linked and the member is mapped: the turn runs as that member's persona, with the copy's text.
+- Not linked or not mapped: the turn runs as the account's persona, as today.
+
+This needs no stored proxy tags, adds no waiting, and works with autoproxy. No duplicate guard is needed, because the copy cannot trigger. The persona is chosen **before the row is stored**: the history merge prefers stored rows over live messages, so an identity found later would lose to the stored one.
+
+To settle when specced: whether every path stores the row after the re-check, what the reply attaches to once the original is gone, and several characters on one message.
+
+### D5. Background chatter
+
+1. A webhook post by PluralKit's own application id. Not `KNOWN_PROXY_APP_IDS`, which includes TupperBox.
+2. The shown name matches an imported member's name or display name, with a system tag after it ignored. Server nicknames that match nothing are missed; accepted by the owner.
+3. Look up the copy, check `sender`, then give the live message the member's persona.
+
+It plugs in beside `recoverRelayEchoIdentities` in `ContextAssembler.ts`, before the block filter that follows it. That makes a linked person's BLOCK apply to their copies too. The live context sent to the worker carries no application id today, so it needs one. Lookups are shared by three services: one client in a shared package, and a Redis cache or none, never an in-process one.
+
+Background chatter creates no memories. Memories are stored only for the turn that triggered.
+
+### D6. Privacy modes
+
+| Setting off | Effect here |
+| --- | --- |
+| `knowsYou` | no member persona and no member name; the lookup still connects the ids |
+| `leavesTrace` | nothing remembered from the turn, as for any other message |
+| `usesPast` | no change here; the turn reads no past whichever persona it runs as |
+
+### D7. What stays out
+
+Groups, switches and fronting · TupperBox (deferred by the owner 2026-12-23, very low priority) · avatars · co-ownership · writing anything to PluralKit, ever.
+
+**Known gap:** someone who is blocked and never linked is not recognised behind a proxied copy in background context (inferred from `DiscordChannelFetcher.ts`, which checks the author's id). Closing it would need a lookup for every proxied message, which D3 rules out.
 
 ## 3. Command surface
 
-`/pluralkit link | import | sync | unlink | status` — spelled out (design-system: no jargon abbreviations in command names; "PluralKit" is the product's name). All ephemeral, design-system patterns (browse-select for member import, diff-confirm for sync, destructive-confirm for unlink).
+`/pluralkit link | import | sync | unlink | status`, all five in the first release (owner decision, 2026-12-23). All replies are ephemeral: a select list for import, a confirmation for sync, a destructive confirmation for unlink.
 
 ## 4. Phasing
 
 | Phase | Contents | Value |
 | --- | --- | --- |
-| **1 — link + import/sync** | `/pluralkit link/import/sync/unlink/status`, mapping table, proxy-tag + member-name storage (council-reordered: pairing's prefilter needs these) | Personas match the system |
-| **2 — passive pairing** | D3 prefilter+lookup in context assembly, `isProxyMessage` producer, participants + memory attribution | Scene fidelity: characters know who's speaking |
-| **3 — proxied triggers** | D4 (hold+idempotency dance, auth-as-sender) | Plural users no longer excluded from invoking characters |
-| **v2+ (triggered)** | Fronting awareness · Tupperbox (the KNOWN_PROXY_APP_IDS path stays a clean no-op for it meanwhile) · persona avatars · co-ownership | |
+| **0: TASK-1858, TASK-1800** | shared PluralKit client; one moved-or-deleted check; ids kept as `[copy, original]` | A proxied message and its memory survive |
+| **1: link, import, sync** | the five commands, both tables | Personas match the system |
+| **2: the member on a triggering turn** | D4 | The character knows which member is talking to it |
+| **3: background chatter** | D5 | Characters know who else is speaking |
+
+The July order had background chatter second. It moved last because the stored identity wins for every message that triggered, so chatter alone would leave the main case wrong. Whether phase 3 is built is decided after phase 2.
+
+Phase 0 must not store the sender, member or system, change a persona, let copies past `BotMessageFilter`, match names, or silently replace stored text.
 
 ## 5. Interactions with accepted designs
 
-Prompt-assembly: paired messages are attributed user-role speakers (its multi-party mapping handles them; the real-speaker prefix is its S-tier text). Memory: persona scoping + the social matrix apply unchanged — a mapped member IS a persona. Message-actions: the Info card on a proxied-adjacent turn can show the member attribution. #1464: strengthened, not weakened — the human sender is the account of record everywhere.
+Prompt assembly: paired messages are attributed user-role speakers. Memory: a mapped member is a persona, so persona scoping applies unchanged. TASK-1925 ("deleted while held is not answered") must use the moved-or-deleted check, or it would drop every proxied message that was held.
 
-## 6. Open calls — post-council status
+## 6. Owner calls
 
 | # | Call | Resolution |
 | --- | --- | --- |
-| 1 | Consent boundary | **Rebuilt** (draft was self-contradictory, all 3 caught it): local name-prefilter → lookup → discard-if-unlinked; privacy contract stated in D3 — **CONFIRMED 2026-07-05** |
-| 2 | Sync conflict | **Field-domain split** (identity PK-wins; content seed-once + manual-confirm) — simpler than the draft's three-way merge, per council 2:1 — **CONFIRMED 2026-07-05** |
-| 3 | Phase order | **Import first — unanimous** (draft had it backwards; pairing needs mappings + names) |
-| 4 | Trigger dance | **Hold ~2s + idempotency** (safety over Qwen's zero-latency drop — no lost triggers on PK misfire) — **CONFIRMED 2026-07-05** |
-| 5 | Tokens | **Never stored** (per-invocation use + discard; public systems need none) — **CONFIRMED 2026-07-05** |
+| 1 | When to look up | **Decided 2026-12-23**: the table in D3. The July rule (name match only) stays for background chatter and is widened for vanished messages |
+| 2 | Sync conflict | PluralKit owns name and pronouns; content is seeded once, then asks. **Confirmed 2026-07-05** |
+| 3 | Phase order | Import first. The member on a triggering turn comes before background chatter (2026-12-23, from the review) |
+| 4 | Trigger handling | **Changed 2026-12-23**: the existing re-check replaces the 2-second hold confirmed in July |
+| 5 | Tokens | Never stored. **Confirmed 2026-07-05** |
+| 6 | First release | All five commands. **Decided 2026-12-23** |
 
-## 7. Council record (2026-07-05 — GLM 5.2 · Kimi K2.7-code · Qwen 3.7 Max)
+## 7. What the December revision corrected
 
-The lookup-paradox catch (all three) forced D3's rebuild and the phase reorder — the round's load-bearing correction. Also adopted: negative-cache invalidation on link (GLM+Kimi); rate-limit guards + PK-API-never-load-bearing degradation (Kimi+Qwen); snapshot-on-mapping-row for diffs; link-by-own-snowflake as proof-of-ownership (Kimi's impersonation concern); system-owner lock-in documented (GLM); PK-side edit/delete reconciliation via heal-on-read (Qwen — mostly a non-issue since context is live-fetched, noted explicitly); prompt-injection mechanism named explicitly (Qwen — it's the existing attribution machinery, fed real identity).
+- "Proxied messages cannot trigger characters" was wrong: the original triggers. The hold and the duplicate guard rested on it and are gone.
+- Pairing in context alone would not have fixed the speaker of a message that triggered, because the stored row wins the merge.
+- "Memories accrue by construction" was wrong for background chatter.
+- The July table used random ids, stored a Discord id where the codebase uses internal ones, and had no row for the link itself.
+- The privacy modes did not exist in July; D6 is new.
+
+The July review by three outside models is in this file's git history. Its lasting results: import before pairing, tokens never stored, content seeded once, and PluralKit never needed for a reply.

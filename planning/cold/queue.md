@@ -67,7 +67,7 @@ _One row per epic whose theme doc has a done step and a not-done step and which 
 
 ### Owner-seeded 2026-12-23 (after the deletion work: TASK-1858, TASK-1800)
 
-- **PluralKit interop** (`doc-26` § PluralKit Interop) — unfrozen by the owner; design refresh review first, then phases 1 (link + import) and 2 (pairing); phase 3 (proxied triggers) is decided after those.
+- **PluralKit interop** (`doc-26` § PluralKit Interop) — design revised 2026-12-23; after TASK-1858 and TASK-1800: phase 1 (link, import, sync), then phase 2 (the member on a triggering turn); phase 3 (background chatter) is decided after those.
 
 ### Unscheduled pool (pick by dependency + value when a slot opens)
 
