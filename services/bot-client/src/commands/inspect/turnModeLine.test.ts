@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { STRANGER_LABEL } from '@tzurot/common-types/types/memory-modes';
 import { formatTurnModeLine, memoriesSkipped } from './turnModeLine.js';
 
 describe('memoriesSkipped', () => {
@@ -27,6 +28,14 @@ describe('memoriesSkipped', () => {
 describe('formatTurnModeLine', () => {
   it('returns undefined when the entry carries no mode', () => {
     expect(formatTurnModeLine(undefined)).toBeUndefined();
+  });
+
+  it.each([
+    ['null', null],
+    ['a string', 'yes'],
+    ['a partial object', { usesPast: true }],
+  ])('returns undefined when the stored value is %s', (_label, stored) => {
+    expect(formatTurnModeLine(stored)).toBeUndefined();
   });
 
   it('renders all three fields in Yes/No words, in order', () => {
@@ -64,7 +73,7 @@ describe('formatTurnModeLine', () => {
     ['Fresh', { usesPast: false, leavesTrace: true, knowsYou: true }],
     ['Incognito', { usesPast: false, leavesTrace: false, knowsYou: true }],
     ['Off the record', { usesPast: true, leavesTrace: false, knowsYou: true }],
-    ['Stranger', { usesPast: false, leavesTrace: false, knowsYou: false }],
+    [STRANGER_LABEL, { usesPast: false, leavesTrace: false, knowsYou: false }],
   ])('names the %s mode on its own Mode line before the behaviours', (name, turnMode) => {
     const line = formatTurnModeLine(turnMode) ?? '';
     expect(line.split('\n')[0]).toBe(`**Mode:** ${name}`);
