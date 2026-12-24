@@ -210,8 +210,114 @@ describe('Denylist Admin Routes', () => {
       expect(response.status).toBe(200);
       expect(response.body.entries).toEqual([]);
       expect(mockPrisma.denylistedEntity.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ take: 10_000 })
+        expect.objectContaining({ orderBy: { id: 'asc' }, take: expect.any(Number) })
       );
+    });
+
+    describe('paging through the full denylist', () => {
+      type CacheRow = { id: string; type: string; discordId: string };
+      type FindManyArgs = {
+        where?: { id?: { gt?: string } };
+        orderBy: { id: 'asc' };
+        take: number;
+      };
+
+      /** Makes rows with ids in deliberately shuffled order (the fake must sort them) */
+      function makeRows(count: number): CacheRow[] {
+        const rows = Array.from({ length: count }, (_, i) => ({
+          id: `row-${String(i).padStart(5, '0')}`,
+          type: 'USER',
+          discordId: String(100_000 + i),
+        }));
+        return rows.reverse();
+      }
+
+      /** In-memory findMany that really applies where.id.gt, orderBy id asc and take */
+      function serveFrom(getRows: () => CacheRow[]) {
+        return (args: FindManyArgs): Promise<CacheRow[]> => {
+          const gt = args.where?.id?.gt;
+          const matching = getRows()
+            .filter(row => gt === undefined || row.id > gt)
+            .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+          return Promise.resolve(matching.slice(0, args.take));
+        };
+      }
+
+      /** Learns the page size from the first query's `take`, so no test copies the number */
+      async function learnPageSize(): Promise<number> {
+        mockPrisma.denylistedEntity.findMany.mockResolvedValue([]);
+        await request(app).get('/api/internal/denylist/cache');
+        const take = (mockPrisma.denylistedEntity.findMany.mock.calls[0]?.[0] as FindManyArgs).take;
+        mockPrisma.denylistedEntity.findMany.mockReset();
+        return take;
+      }
+
+      it('returns every row, each once, when there are more rows than one page', async () => {
+        const pageSize = await learnPageSize();
+        const rows = makeRows(pageSize + 3);
+        mockPrisma.denylistedEntity.findMany.mockImplementation(serveFrom(() => rows));
+
+        const response = await request(app).get('/api/internal/denylist/cache');
+
+        expect(response.status).toBe(200);
+        const ids = (response.body.entries as CacheRow[]).map(row => row.id);
+        expect(ids).toHaveLength(pageSize + 3);
+        expect(new Set(ids).size).toBe(pageSize + 3);
+        expect([...ids].sort()).toEqual(rows.map(row => row.id).sort());
+      });
+
+      it('ends the loop on the empty page after exactly one full page', async () => {
+        const pageSize = await learnPageSize();
+        const rows = makeRows(pageSize);
+        mockPrisma.denylistedEntity.findMany.mockImplementation(serveFrom(() => rows));
+
+        const response = await request(app).get('/api/internal/denylist/cache');
+
+        expect(response.body.entries).toHaveLength(pageSize);
+        expect(mockPrisma.denylistedEntity.findMany).toHaveBeenCalledTimes(2);
+        const secondCall = mockPrisma.denylistedEntity.findMany.mock.calls[1]?.[0] as FindManyArgs;
+        // The rows are exactly one page, so the last id of page one is the largest id
+        const sortedIds = rows.map(row => row.id).sort();
+        expect(secondCall.where).toEqual({ id: { gt: sortedIds.at(-1) } });
+      });
+
+      it('keeps the rows after a row removed between two pages', async () => {
+        const pageSize = await learnPageSize();
+        let rows = makeRows(pageSize + 3);
+        const serve = serveFrom(() => rows);
+        // After page one is served, delete the row that ended it before page two runs
+        mockPrisma.denylistedEntity.findMany
+          .mockImplementationOnce(async (args: FindManyArgs) => {
+            const page = await serve(args);
+            const lastId = page.at(-1)?.id;
+            rows = rows.filter(row => row.id !== lastId);
+            return page;
+          })
+          .mockImplementation(serve);
+
+        const response = await request(app).get('/api/internal/denylist/cache');
+
+        const ids = (response.body.entries as CacheRow[]).map(row => row.id);
+        expect(new Set(ids).size).toBe(ids.length);
+        // The removed row was already delivered on page one, so every original row still arrives once
+        const originalIds = makeRows(pageSize + 3).map(row => row.id);
+        expect(rows).toHaveLength(pageSize + 2);
+        expect([...ids].sort()).toEqual(originalIds.sort());
+      });
+
+      it('sends orderBy id asc on every query', async () => {
+        const pageSize = await learnPageSize();
+        const rows = makeRows(pageSize + 3);
+        mockPrisma.denylistedEntity.findMany.mockImplementation(serveFrom(() => rows));
+
+        await request(app).get('/api/internal/denylist/cache');
+
+        const calls = mockPrisma.denylistedEntity.findMany.mock.calls;
+        expect(calls.length).toBeGreaterThan(1);
+        for (const [args] of calls) {
+          expect((args as FindManyArgs).orderBy).toEqual({ id: 'asc' });
+        }
+      });
     });
   });
 

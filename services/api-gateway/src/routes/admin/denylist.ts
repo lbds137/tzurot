@@ -33,8 +33,10 @@ import type { RouteDeps } from '../routeDeps.js';
 
 const logger = createLogger('admin-denylist');
 
-/** Max entries returned for bot-client cache hydration (all entries) */
-const CACHE_HYDRATION_MAX_ENTRIES = 10_000;
+/** Rows per query when reading the full denylist for bot-client cache hydration */
+const CACHE_HYDRATION_PAGE_SIZE = 1_000;
+
+type DenylistRow = Awaited<ReturnType<PrismaClient['denylistedEntity']['findMany']>>[number];
 
 /**
  * Handle POST / — Add or update a denylist entry
@@ -128,13 +130,20 @@ export const handleListDenylistEntries = (deps: RouteDeps): RequestHandler => {
 export const handleGetDenylistCache = (deps: RouteDeps): RequestHandler => {
   const { prisma } = deps;
   return asyncHandler(async (_req: Request, res: Response) => {
-    const entries = await prisma.denylistedEntity.findMany({ take: CACHE_HYDRATION_MAX_ENTRIES });
-    if (entries.length >= CACHE_HYDRATION_MAX_ENTRIES) {
-      logger.warn(
-        { count: entries.length, limit: CACHE_HYDRATION_MAX_ENTRIES },
-        'Cache hydration hit max entry limit — some entries may not be cached'
-      );
-    }
+    // Keyset pages on id, not cursor + skip: a row deleted between two pages
+    // must not shift the rows after it out of the next page.
+    const entries: DenylistRow[] = [];
+    let page: DenylistRow[];
+    let lastId: string | undefined;
+    do {
+      page = await prisma.denylistedEntity.findMany({
+        where: lastId === undefined ? undefined : { id: { gt: lastId } },
+        orderBy: { id: 'asc' },
+        take: CACHE_HYDRATION_PAGE_SIZE,
+      });
+      entries.push(...page);
+      lastId = page.at(-1)?.id;
+    } while (page.length === CACHE_HYDRATION_PAGE_SIZE);
     sendCustomSuccess(res, { entries });
   });
 };
