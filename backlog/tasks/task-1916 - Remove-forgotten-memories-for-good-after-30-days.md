@@ -1,11 +1,10 @@
 ---
 id: TASK-1916
 title: Remove forgotten memories for good after 30 days
-status: In Progress
-assignee:
-  - Tzurot
+status: To Do
+assignee: []
 created_date: '2026-12-23T20:32:27Z'
-updated_date: '2026-12-24T00:56:43Z'
+updated_date: '2026-12-25T04:56:40Z'
 labels:
   - area:db
   - size:M
