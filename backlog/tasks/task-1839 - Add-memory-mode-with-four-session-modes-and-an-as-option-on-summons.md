@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - tzurot-b
 created_date: '2026-12-21T23:28:23Z'
-updated_date: '2026-12-24T09:12:01Z'
+updated_date: '2026-12-25T03:03:08Z'
 labels:
   - area:bot-client
   - size:L
@@ -24,3 +24,9 @@ What: /memory mode set and status; the as option replaces incognito on /chime-in
 
 Acceptance: one mode at a time; stricter setting wins when all-characters and one-character sessions overlap; depends on TASK-1836 and TASK-1838; ships one release after TASK-1838. Out of scope: the persistent per-character setting (doc-46), which would sit under these session modes.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-24: Slice 4 merged (PR #3089, 1a9c3ba01): /memory mode set|status, old /memory fresh and /memory incognito commands repointed for one release, ended-line footer reader. Remaining: privacy-policy lines naming the new modes (Needs Lila) and one-release-later removal of old commands.
+<!-- SECTION:NOTES:END -->
