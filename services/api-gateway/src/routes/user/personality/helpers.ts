@@ -118,30 +118,7 @@ export async function hasUserDataWithPersonality(
   return memory !== null || history !== null || fact !== null;
 }
 
-/**
- * Prisma where-clause for all personalities visible to `userId` (open public,
- * owned/co-owned, or closed public with existing user data). Mirrors
- * `PersonalityLoader.buildAccessFilter` so alias shadow probes agree with the
- * resolver's visibility rules.
- */
-export function buildUserVisiblePersonalityWhere(userId: string): Prisma.PersonalityWhereInput {
-  return {
-    OR: [
-      { isPublic: true, closedToNewUsers: false },
-      { ownerId: userId },
-      { owners: { some: { userId } } },
-      {
-        isPublic: true,
-        closedToNewUsers: true,
-        OR: [
-          { memories: { some: { persona: { ownerId: userId } } } },
-          { conversationHistory: { some: { persona: { ownerId: userId } } } },
-          { memoryFacts: { some: { persona: { ownerId: userId } } } },
-        ],
-      },
-    ],
-  };
-}
+export { buildUserVisiblePersonalityWhere } from '@tzurot/identity';
 
 /**
  * Check if user has view access to a personality

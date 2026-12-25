@@ -19,7 +19,11 @@ export {
   PersonaResolver,
   getOrCreatePersonaResolver,
 } from './resolvers/index.js';
-export { PersonalityService } from './personality/index.js';
+export {
+  PersonalityService,
+  buildClosedPublicUserAccessWhere,
+  buildUserVisiblePersonalityWhere,
+} from './personality/index.js';
 // Canonical public avatar-URL derivation (PUBLIC_GATEWAY_URL + cache-busting
 // timestamp). Exported so gateway responses and webhook payloads share ONE
 // URL shape — hand-built variants have shipped unreachable internal URLs.

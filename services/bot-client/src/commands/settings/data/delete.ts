@@ -15,6 +15,7 @@ import { ACCOUNT_DELETE_CONFIRMATION_PHRASE } from '@tzurot/common-types/schemas
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { type UserClient } from '@tzurot/clients';
 import type { DeferredCommandContext } from '../../../utils/commandContext/types.js';
+import { invalidateUserCache } from '../../../utils/autocomplete/autocompleteCache.js';
 import { clientsFor } from '../../../utils/gatewayClients.js';
 import { createSuccessEmbed } from '../../../utils/commandHelpers.js';
 import {
@@ -247,6 +248,8 @@ async function executeDeleteHandshake(
       ),
     };
   }
+
+  invalidateUserCache(userId);
 
   const summary = deleteResult.data.summary;
   const keptNames = summary.keptCharacterNames;

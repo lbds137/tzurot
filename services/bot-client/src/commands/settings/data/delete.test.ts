@@ -29,6 +29,11 @@ vi.mock('../../../utils/gatewayClients.js', () => ({
   clientsFor: clientsForMock,
 }));
 
+const mockInvalidateUserCache = vi.hoisted(() => vi.fn());
+vi.mock('../../../utils/autocomplete/autocompleteCache.js', () => ({
+  invalidateUserCache: mockInvalidateUserCache,
+}));
+
 const PREVIEW_SHARED_ONLY = {
   confirmationPhrase: 'DELETE MY ACCOUNT',
   ownedCharacters: [{ id: 'x1', name: 'XBot', otherUsersWithData: 2 }],
@@ -279,6 +284,7 @@ describe('handleDataDeleteModal', () => {
       confirmationPhrase: 'delete my account',
     });
     expect(stub.deleteAccount).toHaveBeenCalledWith({ deleteToken: 'acctdel_tok' });
+    expect(mockInvalidateUserCache).toHaveBeenCalledWith('123456789');
 
     const embed = mockEditReply.mock.calls[0][0].embeds[0];
     expect(embed.data.title).toContain('Account Deleted');
@@ -368,5 +374,6 @@ describe('handleDataDeleteModal', () => {
     const call = mockEditReply.mock.calls[0][0];
     expect(call.embeds).toEqual([]);
     expect(call.content).toBeTruthy();
+    expect(mockInvalidateUserCache).not.toHaveBeenCalled();
   });
 });

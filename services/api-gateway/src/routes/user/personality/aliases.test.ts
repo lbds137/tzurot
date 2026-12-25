@@ -75,6 +75,8 @@ const EXPECTED_CALLER_VISIBILITY_WHERE = {
       isPublic: true,
       closedToNewUsers: true,
       OR: [
+        { ownerId: MOCK_USER_ID },
+        { owners: { some: { userId: MOCK_USER_ID } } },
         { memories: { some: { persona: { ownerId: MOCK_USER_ID } } } },
         { conversationHistory: { some: { persona: { ownerId: MOCK_USER_ID } } } },
         { memoryFacts: { some: { persona: { ownerId: MOCK_USER_ID } } } },

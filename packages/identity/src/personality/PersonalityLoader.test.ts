@@ -604,6 +604,8 @@ describe('PersonalityLoader', () => {
                     isPublic: true,
                     closedToNewUsers: true,
                     OR: [
+                      { ownerId: 'user-uuid-9' },
+                      { owners: { some: { userId: 'user-uuid-9' } } },
                       { memories: { some: { persona: { ownerId: 'user-uuid-9' } } } },
                       { conversationHistory: { some: { persona: { ownerId: 'user-uuid-9' } } } },
                       { memoryFacts: { some: { persona: { ownerId: 'user-uuid-9' } } } },
@@ -1293,6 +1295,8 @@ describe('PersonalityLoader', () => {
                     isPublic: true,
                     closedToNewUsers: true,
                     OR: [
+                      { ownerId: userUuid },
+                      { owners: { some: { userId: userUuid } } },
                       { memories: { some: { persona: { ownerId: userUuid } } } },
                       { conversationHistory: { some: { persona: { ownerId: userUuid } } } },
                       { memoryFacts: { some: { persona: { ownerId: userUuid } } } },
@@ -1453,6 +1457,8 @@ describe('PersonalityLoader', () => {
                     isPublic: true,
                     closedToNewUsers: true,
                     OR: [
+                      { ownerId: userUuid },
+                      { owners: { some: { userId: userUuid } } },
                       { memories: { some: { persona: { ownerId: userUuid } } } },
                       { conversationHistory: { some: { persona: { ownerId: userUuid } } } },
                       { memoryFacts: { some: { persona: { ownerId: userUuid } } } },

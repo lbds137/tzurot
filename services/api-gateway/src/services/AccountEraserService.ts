@@ -22,6 +22,7 @@ import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import {
   type CacheInvalidationService,
+  type ChannelActivationCacheInvalidationService,
   type UserCacheInvalidationService,
 } from '@tzurot/cache-invalidation';
 import { deleteAllAvatarVersions } from '../utils/avatarPaths.js';
@@ -45,6 +46,8 @@ export interface AccountEraserDeps {
   readonly cacheInvalidationService?: CacheInvalidationService;
   /** User provisioning-cache pub/sub — the injected singleton the gateway builds once at boot. */
   readonly userCacheInvalidation?: UserCacheInvalidationService;
+  /** Channel-activation cache pub/sub — evicted when self-serve re-home clears departing user activations. */
+  readonly channelActivationInvalidation?: ChannelActivationCacheInvalidationService;
 }
 
 export interface AccountEraseOptions {
@@ -62,6 +65,7 @@ export interface OffDbCleanupTargets {
   readonly characterSlugs: string[];
   readonly characterIds: string[];
   readonly reHomedCharacterIds?: string[];
+  readonly clearedChannelIds?: string[];
 }
 
 export class AccountEraserService {
@@ -155,7 +159,7 @@ export class AccountEraserService {
    * the erase returned.
    */
   async cleanupOffDb(discordUserId: string, summary: OffDbCleanupTargets): Promise<boolean> {
-    const { redis, cacheInvalidationService } = this.deps;
+    const { redis, cacheInvalidationService, channelActivationInvalidation } = this.deps;
     // Every task resolves to whether it succeeded; none reject. Failing loudly
     // here would abort the sibling tasks, and the account is already gone — the
     // right response to a failure is to record it, not to stop cleaning up.
@@ -192,6 +196,18 @@ export class AccountEraserService {
           }
         }
       ),
+      ...(summary.clearedChannelIds ?? []).map(async channelId => {
+        try {
+          await channelActivationInvalidation?.invalidateChannel(channelId);
+          return true;
+        } catch (error) {
+          logger.warn(
+            { err: error, channelId },
+            'Post-deletion channel-activation cache invalidation failed'
+          );
+          return false;
+        }
+      }),
       // Avatars are served filesystem-first; without the unlink, deleted
       // characters' avatars stay publicly downloadable forever. (Re-homed
       // survivors aren't in `characterSlugs`, so their avatars stay.)

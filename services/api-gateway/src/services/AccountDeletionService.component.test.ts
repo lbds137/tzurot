@@ -360,8 +360,24 @@ describe('AccountDeletionService (component, PGLite)', () => {
     });
 
     // SetNull audit columns: rows survive, attribution nulls out.
-    await prisma.channelSettings.create({
-      data: { id: nextId(), channelId: 'chan-set-1', createdBy: USER_A },
+    // Self-serve re-home clears A's own activation on re-homed XBot while
+    // preserving B's activation on XBot intact.
+    await prisma.channelSettings.createMany({
+      data: [
+        { id: nextId(), channelId: 'chan-set-1', createdBy: USER_A },
+        {
+          id: nextId(),
+          channelId: 'chan-set-a-shared',
+          createdBy: USER_A,
+          activatedPersonalityId: PERSONALITY_X,
+        },
+        {
+          id: nextId(),
+          channelId: 'chan-set-b-shared',
+          createdBy: USER_B,
+          activatedPersonalityId: PERSONALITY_X,
+        },
+      ],
     });
     await prisma.adminSettings.create({
       data: { id: nextId(), updatedBy: USER_A },
@@ -430,6 +446,7 @@ describe('AccountDeletionService (component, PGLite)', () => {
     expect(summary.charactersReHomed).toBe(2);
     expect([...summary.keptCharacterNames].sort()).toEqual(['XBot', 'ZBot']);
     expect([...summary.reHomedCharacterIds].sort()).toEqual([PERSONALITY_X, PERSONALITY_Z].sort());
+    expect(summary.clearedChannelIds).toEqual(['chan-set-a-shared']);
     expect(summary.conversationMessages).toBe(2);
     expect(summary.memories).toBe(2);
     // Persona-scoped facts: 2 PA
@@ -549,12 +566,22 @@ describe('AccountDeletionService (component, PGLite)', () => {
     const heldReplies = await prisma.jobResult.findMany({ take: 10, orderBy: { jobId: 'asc' } });
     expect(heldReplies.map(row => row.jobId)).toEqual(['b-delivered', 'b-pending']);
 
-    // --- SetNull audit columns: rows alive, attribution gone ---
+    // --- SetNull audit columns & channel activation clearing ---
     const channelSetting = await prisma.channelSettings.findUnique({
       where: { channelId: 'chan-set-1' },
     });
     expect(channelSetting).not.toBeNull();
     expect(channelSetting?.createdBy).toBeNull();
+    const clearedActivation = await prisma.channelSettings.findUnique({
+      where: { channelId: 'chan-set-a-shared' },
+    });
+    expect(clearedActivation?.activatedPersonalityId).toBeNull();
+    expect(clearedActivation?.createdBy).toBeNull();
+    const preservedActivation = await prisma.channelSettings.findUnique({
+      where: { channelId: 'chan-set-b-shared' },
+    });
+    expect(preservedActivation?.activatedPersonalityId).toBe(PERSONALITY_X);
+    expect(preservedActivation?.createdBy).toBe(USER_B);
     const adminSettings = await prisma.adminSettings.findFirst();
     expect(adminSettings?.updatedBy).toBeNull();
   });

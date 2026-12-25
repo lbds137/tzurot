@@ -13,6 +13,7 @@ import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { isBotOwner } from '@tzurot/common-types/utils/ownerMiddleware';
 import { computePersonalityPermissions } from '@tzurot/common-types/utils/permissions';
+import { buildClosedPublicUserAccessWhere } from '@tzurot/identity';
 import { asyncHandler } from '../../../utils/asyncHandler.js';
 import { resolveProvisionedUserId } from '../../../utils/resolveProvisionedUserId.js';
 import { sendCustomSuccess } from '../../../utils/responseHelpers.js';
@@ -98,17 +99,7 @@ async function fetchUserPersonalities(
   // Get closed public personalities this user already has access to (owner,
   // co-owner, or existing memories/history/facts)
   const closedPublicPersonalities = await prisma.personality.findMany({
-    where: {
-      isPublic: true,
-      closedToNewUsers: true,
-      OR: [
-        { ownerId: userId },
-        { owners: { some: { userId } } },
-        { memories: { some: { persona: { ownerId: userId } } } },
-        { conversationHistory: { some: { persona: { ownerId: userId } } } },
-        { memoryFacts: { some: { persona: { ownerId: userId } } } },
-      ],
-    },
+    where: buildClosedPublicUserAccessWhere(userId),
     select: PERSONALITY_LIST_SELECT,
     orderBy: { name: 'asc' },
     take: 500, // Bounded query - prevents OOM with large datasets

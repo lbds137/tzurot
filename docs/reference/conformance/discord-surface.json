@@ -7,7 +7,7 @@
   },
   "totals": {
     "entries": 3136,
-    "sites": 7178
+    "sites": 7180
   },
   "entries": [
     {
@@ -1310,13 +1310,13 @@
       "category": "client-methods",
       "file": "services/bot-client/src/commands/character/dashboardDeleteHandlers.ts",
       "symbol": "id",
-      "count": 5
+      "count": 6
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/character/dashboardDeleteHandlers.ts",
       "symbol": "user",
-      "count": 5
+      "count": 6
     },
     {
       "category": "client-methods",

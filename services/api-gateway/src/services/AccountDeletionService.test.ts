@@ -35,6 +35,10 @@ function makeTx(overrides: Record<string, unknown> = {}): Record<string, unknown
     memory: { count: vi.fn().mockResolvedValue(2) },
     memoryFact: { count: vi.fn().mockResolvedValue(1) },
     pendingMemory: { deleteMany: vi.fn().mockResolvedValue({ count: 2 }) },
+    channelSettings: {
+      findMany: vi.fn().mockResolvedValue([]),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+    },
     llmDiagnosticLog: { deleteMany: vi.fn().mockResolvedValue({ count: 1 }) },
     commandEvent: { deleteMany: vi.fn().mockResolvedValue({ count: 2 }) },
     retentionPurgeLog: { create: vi.fn().mockResolvedValue({ id: 'audit-1' }) },
@@ -197,12 +201,17 @@ describe('AccountDeletionService.deleteAccount', () => {
         characterSlugs: ['xbot'],
         characterIds: ['x1'],
         reHomedCharacterIds: [],
+        clearedChannelIds: [],
       })
     );
   });
 
-  it('re-homes shared characters with originalOwnerDiscordId=null and closedToNewUsers=true in self-serve mode', async () => {
+  it('re-homes shared characters with originalOwnerDiscordId=null and closedToNewUsers=true in self-serve mode and clears departing user activations', async () => {
     const personalityUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const channelSettingsFindMany = vi
+      .fn()
+      .mockResolvedValue([{ channelId: 'ch-user-1' }, { channelId: 'ch-user-2' }]);
+    const channelSettingsUpdateMany = vi.fn().mockResolvedValue({ count: 2 });
     const sharedTx = makeTx({
       personality: {
         findMany: vi.fn().mockResolvedValue([
@@ -210,6 +219,10 @@ describe('AccountDeletionService.deleteAccount', () => {
           { id: 'z1', name: 'Solo', slug: 'solo' },
         ]),
         updateMany: personalityUpdateMany,
+      },
+      channelSettings: {
+        findMany: channelSettingsFindMany,
+        updateMany: channelSettingsUpdateMany,
       },
       $queryRaw: vi.fn().mockResolvedValue([{ personalityId: 'x1', otherUsers: 2 }]),
     });
@@ -230,12 +243,22 @@ describe('AccountDeletionService.deleteAccount', () => {
         closedToNewUsers: true,
       },
     });
+    // Clears only the departing user's own activations on re-homed characters
+    expect(channelSettingsFindMany).toHaveBeenCalledWith({
+      where: { activatedPersonalityId: { in: ['x1'] }, createdBy: 'user-1' },
+      select: { channelId: true },
+    });
+    expect(channelSettingsUpdateMany).toHaveBeenCalledWith({
+      where: { activatedPersonalityId: { in: ['x1'] }, createdBy: 'user-1' },
+      data: { activatedPersonalityId: null },
+    });
     expect(summary.characters).toBe(1);
     expect(summary.characterIds).toEqual(['z1']);
     expect(summary.characterNames).toEqual(['Solo']);
     expect(summary.characterSlugs).toEqual(['solo']);
     expect(summary.keptCharacterNames).toEqual(['Shared']);
     expect(summary.reHomedCharacterIds).toEqual(['x1']);
+    expect(summary.clearedChannelIds).toEqual(['ch-user-1', 'ch-user-2']);
     expect(summary.charactersReHomed).toBe(1);
     // Pending sweep only includes deleted character z1 (not re-homed x1)
     const pendingWhere = (sharedTx.pendingMemory as { deleteMany: ReturnType<typeof vi.fn> })
@@ -289,8 +312,12 @@ describe('AccountDeletionService.deleteAccount (retention mode)', () => {
     expect(summary.characterNames).toEqual(['Solo']);
     expect(summary.keptCharacterNames).toEqual(['Shared']);
     expect(summary.reHomedCharacterIds).toEqual(['x1']);
+    expect(summary.clearedChannelIds).toEqual([]);
     expect(summary.charactersReHomed).toBe(1);
     expect(summary.characters).toBe(1);
+    expect(
+      (tx.channelSettings as { findMany: ReturnType<typeof vi.fn> }).findMany
+    ).not.toHaveBeenCalled();
 
     const pendingWhere = (tx.pendingMemory as { deleteMany: ReturnType<typeof vi.fn> }).deleteMany
       .mock.calls[0][0].where;

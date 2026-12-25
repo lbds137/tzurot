@@ -38,7 +38,7 @@ const logger = createLogger('AccountDeletionService');
 
 /** The cascade is a single statement, but the pre-sweeps and counts make the
  *  transaction non-trivial; Prisma's 5s default has no headroom. */
-const DELETION_TX_TIMEOUT_MS = 60_000;
+export const DELETION_TX_TIMEOUT_MS = 60_000;
 
 type OwnedCharacterImpact = z.infer<typeof OwnedCharacterImpactSchema>;
 
@@ -86,6 +86,7 @@ export interface AccountDeletionSummary {
   characterSlugs: string[];
   characterIds: string[];
   reHomedCharacterIds: string[];
+  clearedChannelIds: string[];
   /** The `retention_purge_log` row this erasure wrote, so the caller can settle
    *  its off-DB reconciliation status. Null for self-serve, which is not audited
    *  through the retention ledger (the user asked for it; there is no cohort). */
@@ -205,6 +206,36 @@ async function sweepLooseRefs(
   };
 }
 
+/**
+ * Clear channel activations the departing user created on re-homed characters
+ * so their channels stop auto-responding after they lose access. Runs inside
+ * the deletion transaction BEFORE `tx.user.delete` nulls `createdBy` via
+ * `ON DELETE SET NULL`. Activations created by other users remain intact.
+ */
+async function clearDepartingUserActivations(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  reHomedIds: string[]
+): Promise<string[]> {
+  if (reHomedIds.length === 0) {
+    return [];
+  }
+  // Intentionally unbounded (exception to the bounded-findMany rule): every
+  // activation created by the departing user on a re-homed character must be
+  // cleared so no channel stays bound to a character they can no longer access.
+  const activations = await tx.channelSettings.findMany({
+    where: { activatedPersonalityId: { in: reHomedIds }, createdBy: userId },
+    select: { channelId: true },
+  });
+  if (activations.length > 0) {
+    await tx.channelSettings.updateMany({
+      where: { activatedPersonalityId: { in: reHomedIds }, createdBy: userId },
+      data: { activatedPersonalityId: null },
+    });
+  }
+  return activations.map(row => row.channelId);
+}
+
 export class AccountDeletionService {
   constructor(private readonly prisma: PrismaClient) {}
 
@@ -270,108 +301,14 @@ export class AccountDeletionService {
     const sentinelId = await ensureOrphanSentinel(this.prisma);
 
     const summary = await this.prisma.$transaction(
-      async tx => {
-        await tx.$executeRaw`SET CONSTRAINTS ALL DEFERRED`;
-
-        const user = await tx.user.findUniqueOrThrow({
-          where: { id: userId },
-          select: { username: true, isSuperuser: true },
-        });
-        if (user.isSuperuser) {
-          throw new SuperuserDeletionError();
-        }
-
-        // TOCTOU close (D4): the cohort was selected earlier, so re-evaluate
-        // eligibility HERE, inside the transaction — a user who became active
-        // in between has cleared their unreachable flag or bumped
-        // last_active_at, and erasing them would delete a live account. The
-        // throw is what rolls this transaction back.
-        if (mode === 'retention' && !(await isStillEligibleForPurge(tx, userId))) {
-          throw new RetentionIneligibleError();
-        }
-
-        // Intentionally unbounded (exception to the bounded-findMany rule):
-        // the cascade scope, tag vocabulary, and pending-memories arms all
-        // require the COMPLETE owned set — a partial page would orphan rows.
-        const personas = await tx.persona.findMany({
-          where: { ownerId: userId },
-          select: { id: true, name: true, preferredName: true },
-        });
-        const ownedCharacters = await tx.personality.findMany({
-          where: { ownerId: userId },
-          select: { id: true, name: true, slug: true },
-        });
-        const personaIds = personas.map(persona => persona.id);
-
-        // Characters other users have data with are re-homed to the sentinel
-        // (surviving the cascade) rather than deleted in BOTH modes:
-        // - retention: keeps originalOwnerDiscordId for reclamation, stays open
-        // - self-serve: clears originalOwnerDiscordId, closes to new users
-        // Only the rest ('deletedCharacters') die with the account, and only
-        // THEIR personality-scoped rows enter the sweep scope — a re-homed
-        // survivor's other-user data is never touched.
-        const { deletedCharacters, reHomedCharacters, charactersReHomed } =
-          await reHomeCrossUserCharacters(tx, {
-            userId,
-            originalOwnerDiscordId: mode === 'retention' ? discordUserId : null,
-            closedToNewUsers: mode === 'self-serve',
-            sentinelId,
-            ownedCharacters,
-          });
-        const deletedIds = deletedCharacters.map(character => character.id);
-        const scope = blastRadiusFilter(personaIds, deletedIds);
-
-        const [conversationMessages, memories, facts] = await Promise.all([
-          tx.conversationHistory.count({ where: scope }),
-          tx.memory.count({ where: scope }),
-          tx.memoryFact.count({ where: scope }),
-        ]);
-
-        const swept = await sweepLooseRefs(tx, {
-          username: user.username,
-          personas,
-          scope,
+      tx =>
+        executeAccountDeletionTx(tx, {
+          userId,
           discordUserId,
-        });
-
-        // Everything else is one cascade.
-        await tx.user.delete({ where: { id: userId } });
-
-        const characterSlugs = deletedCharacters.map(character => character.slug);
-        const counts = {
-          personas: personaIds.length,
-          characters: deletedIds.length,
-          conversationMessages,
-          memories,
-          facts,
-          ...swept,
-          charactersReHomed,
-        };
-
-        // Audit row inside the transaction (D14): written after the cascade so
-        // it records real counts, and INSIDE so a process death between commit
-        // and log-write cannot produce a purged account with no ledger entry.
-        // `retention_purge_log` has no FK to users, so it survives the cascade.
-        const auditLogId =
-          mode === 'retention'
-            ? await recordPurgeSuccess(tx, {
-                targetDiscordId: discordUserId,
-                runContext,
-                deletionCounts: counts,
-                offDbPending: { characterSlugs },
-              })
-            : null;
-
-        return {
-          ...counts,
-          characterNames: deletedCharacters.map(character => character.name),
-          keptCharacterNames: reHomedCharacters.map(character => character.name),
-          characterSlugs,
-          characterIds: deletedIds,
-          reHomedCharacterIds: reHomedCharacters.map(character => character.id),
-          auditLogId,
-        };
-      },
+          mode,
+          runContext,
+          sentinelId,
+        }),
       { timeout: DELETION_TX_TIMEOUT_MS }
     );
 
@@ -394,4 +331,121 @@ export class AccountDeletionService {
 
     return summary;
   }
+}
+
+async function executeAccountDeletionTx(
+  tx: Prisma.TransactionClient,
+  params: {
+    userId: string;
+    discordUserId: string;
+    mode: AccountDeletionMode;
+    runContext: string | null;
+    sentinelId: string;
+  }
+): Promise<AccountDeletionSummary> {
+  const { userId, discordUserId, mode, runContext, sentinelId } = params;
+  await tx.$executeRaw`SET CONSTRAINTS ALL DEFERRED`;
+
+  const user = await tx.user.findUniqueOrThrow({
+    where: { id: userId },
+    select: { username: true, isSuperuser: true },
+  });
+  if (user.isSuperuser) {
+    throw new SuperuserDeletionError();
+  }
+
+  // TOCTOU close (D4): the cohort was selected earlier, so re-evaluate
+  // eligibility HERE, inside the transaction — a user who became active
+  // in between has cleared their unreachable flag or bumped
+  // last_active_at, and erasing them would delete a live account. The
+  // throw is what rolls this transaction back.
+  if (mode === 'retention' && !(await isStillEligibleForPurge(tx, userId))) {
+    throw new RetentionIneligibleError();
+  }
+
+  // Intentionally unbounded (exception to the bounded-findMany rule):
+  // the cascade scope, tag vocabulary, and pending-memories arms all
+  // require the COMPLETE owned set — a partial page would orphan rows.
+  const personas = await tx.persona.findMany({
+    where: { ownerId: userId },
+    select: { id: true, name: true, preferredName: true },
+  });
+  const ownedCharacters = await tx.personality.findMany({
+    where: { ownerId: userId },
+    select: { id: true, name: true, slug: true },
+  });
+  const personaIds = personas.map(persona => persona.id);
+
+  // Characters other users have data with are re-homed to the sentinel
+  // (surviving the cascade) rather than deleted in BOTH modes:
+  // - retention: keeps originalOwnerDiscordId for reclamation, stays open
+  // - self-serve: clears originalOwnerDiscordId, closes to new users
+  // Only the rest ('deletedCharacters') die with the account, and only
+  // THEIR personality-scoped rows enter the sweep scope — a re-homed
+  // survivor's other-user data is never touched.
+  const { deletedCharacters, reHomedCharacters, charactersReHomed } =
+    await reHomeCrossUserCharacters(tx, {
+      userId,
+      originalOwnerDiscordId: mode === 'retention' ? discordUserId : null,
+      closedToNewUsers: mode === 'self-serve',
+      sentinelId,
+      ownedCharacters,
+    });
+  const deletedIds = deletedCharacters.map(character => character.id);
+  const reHomedIds = reHomedCharacters.map(character => character.id);
+  const clearedChannelIds =
+    mode === 'self-serve' ? await clearDepartingUserActivations(tx, userId, reHomedIds) : [];
+  const scope = blastRadiusFilter(personaIds, deletedIds);
+
+  const [conversationMessages, memories, facts] = await Promise.all([
+    tx.conversationHistory.count({ where: scope }),
+    tx.memory.count({ where: scope }),
+    tx.memoryFact.count({ where: scope }),
+  ]);
+
+  const swept = await sweepLooseRefs(tx, {
+    username: user.username,
+    personas,
+    scope,
+    discordUserId,
+  });
+
+  // Everything else is one cascade.
+  await tx.user.delete({ where: { id: userId } });
+
+  const characterSlugs = deletedCharacters.map(character => character.slug);
+  const counts = {
+    personas: personaIds.length,
+    characters: deletedIds.length,
+    conversationMessages,
+    memories,
+    facts,
+    ...swept,
+    charactersReHomed,
+  };
+
+  // Audit row inside the transaction (D14): written after the cascade so
+  // it records real counts, and INSIDE so a process death between commit
+  // and log-write cannot produce a purged account with no ledger entry.
+  // `retention_purge_log` has no FK to users, so it survives the cascade.
+  const auditLogId =
+    mode === 'retention'
+      ? await recordPurgeSuccess(tx, {
+          targetDiscordId: discordUserId,
+          runContext,
+          deletionCounts: counts,
+          offDbPending: { characterSlugs },
+        })
+      : null;
+
+  return {
+    ...counts,
+    characterNames: deletedCharacters.map(character => character.name),
+    keptCharacterNames: reHomedCharacters.map(character => character.name),
+    characterSlugs,
+    characterIds: deletedIds,
+    reHomedCharacterIds: reHomedIds,
+    clearedChannelIds,
+    auditLogId,
+  };
 }

@@ -2,34 +2,42 @@
  * GET    /api/user/personality/:slug/delete-preview
  * DELETE /api/user/personality/:slug
  *
- * Preview and delete a personality (owned personalities only).
- * Shared characters (with cross-user data) are retained on the Orphaned
- * Characters holding account and closed to new users while the former owner's
- * own data is wiped. Unused characters and bot-owner deletes of held
- * characters hard-delete completely.
+ * Preview and delete a personality (primary owner or bot owner only; co-owners
+ * cannot delete).
+ * Shared characters (with cross-user data) deleted by their primary owner are
+ * retained on the Orphaned Characters holding account and closed to new users
+ * while the former owner's own data and channel activations are wiped. Unused
+ * characters and bot-owner moderation/held-character deletes hard-delete
+ * completely.
  */
 
 import { type Response, type RequestHandler } from 'express';
 import { StatusCodes } from 'http-status-codes';
+import { ORPHAN_SENTINEL_DISCORD_ID } from '@tzurot/common-types/constants/persona';
 import {
   DeletePersonalityResponseSchema,
   PersonalityDeletePreviewResponseSchema,
 } from '@tzurot/common-types/schemas/api/personality';
+import { mainPoolTransactionOptions } from '@tzurot/common-types/services/poolConfig';
 import { type Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
+import { generateUserUuid } from '@tzurot/common-types/utils/deterministicUuid';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { isBotOwner } from '@tzurot/common-types/utils/ownerMiddleware';
-import { type CacheInvalidationService } from '@tzurot/cache-invalidation';
+import {
+  type CacheInvalidationService,
+  type ChannelActivationCacheInvalidationService,
+} from '@tzurot/cache-invalidation';
 import { deletePendings } from '@tzurot/conversation-history';
 import { asyncHandler } from '../../../utils/asyncHandler.js';
 import { resolveProvisionedUserId } from '../../../utils/resolveProvisionedUserId.js';
 import { sendCustomSuccess, sendError } from '../../../utils/responseHelpers.js';
 import { ErrorResponses } from '../../../utils/errorResponses.js';
 import { deleteAllAvatarVersions } from '../../../utils/avatarPaths.js';
+import { DELETION_TX_TIMEOUT_MS } from '../../../services/AccountDeletionService.js';
 import { ensureOrphanSentinel } from '../../../services/OrphanSentinelBootstrap.js';
 import { countCrossUserReach } from '../../../services/retention/crossUserReach.js';
 import type { ProvisionedRequest } from '../../../types.js';
 import { getParam } from '../../../utils/requestParams.js';
-import { resolvePersonalityForEdit } from './helpers.js';
 import type { RouteDeps } from '../../routeDeps.js';
 
 const logger = createLogger('user-personality-delete');
@@ -42,7 +50,53 @@ interface DeletedCounts {
   aliases: number;
 }
 
+interface DeleteTransactionOutcome {
+  retained: boolean;
+  deletedCounts: DeletedCounts;
+  clearedChannelIds: string[];
+}
+
 // --- Helper Functions ---
+
+/**
+ * Look up a personality by slug and verify DELETE authorization.
+ * Only the primary owner (`personality.ownerId`) or the bot owner may delete;
+ * `PersonalityOwner` co-owners are explicitly denied (403).
+ */
+async function resolvePersonalityForDelete<T extends { id: string; ownerId: string }>(params: {
+  prisma: PrismaClient;
+  req: ProvisionedRequest;
+  slug: string;
+  res: Response;
+  select: Prisma.PersonalitySelect & { id: true; ownerId: true };
+}): Promise<{ personality: T; callerUserId: string; callerIsOwner: boolean } | null> {
+  const { prisma, req, slug, res, select } = params;
+  const callerUserId = resolveProvisionedUserId(req);
+
+  const personality = await prisma.personality.findUnique({ where: { slug }, select });
+  if (personality === null) {
+    sendError(res, ErrorResponses.notFound('Personality'));
+    return null;
+  }
+
+  const callerIsOwner = callerUserId === (personality as { ownerId: string }).ownerId;
+  const callerIsBotOwner = isBotOwner(req.userId);
+  if (!callerIsOwner && !callerIsBotOwner) {
+    sendError(
+      res,
+      ErrorResponses.forbidden('You do not have permission to delete this personality')
+    );
+    return null;
+  }
+
+  // Cast through unknown: Prisma's full model type doesn't structurally overlap with T,
+  // but the select clause ensures only the requested fields are present at runtime.
+  return {
+    personality: personality as unknown as T,
+    callerUserId,
+    callerIsOwner,
+  };
+}
 
 async function invalidateCacheSafely(
   cacheInvalidationService: CacheInvalidationService | undefined,
@@ -60,17 +114,37 @@ async function invalidateCacheSafely(
   }
 }
 
+async function invalidateChannelActivationsSafely(
+  channelActivationInvalidation: ChannelActivationCacheInvalidationService | undefined,
+  channelIds: string[]
+): Promise<void> {
+  if (channelActivationInvalidation === undefined || channelIds.length === 0) {
+    return;
+  }
+
+  await Promise.all(
+    channelIds.map(async channelId => {
+      try {
+        await channelActivationInvalidation.invalidateChannel(channelId);
+      } catch (error) {
+        logger.warn({ err: error, channelId }, 'Channel-activation cache broadcast failed');
+      }
+    })
+  );
+}
+
 /**
- * Wipe only the deleting caller's own data with a shared character, then
- * re-home the character to the Orphaned Characters holding account closed to
- * new users. Runs inside the delete transaction so partial wipes roll back.
+ * Wipe only the deleting primary owner's own data and channel activations with
+ * a shared character, then re-home the character to the Orphaned Characters
+ * holding account closed to new users. Runs inside the delete transaction so
+ * partial wipes roll back.
  */
 async function retainSharedPersonality(
   tx: Prisma.TransactionClient,
   personalityId: string,
   callerUserId: string,
   sentinelId: string
-): Promise<DeletedCounts> {
+): Promise<{ deletedCounts: DeletedCounts; clearedChannelIds: string[] }> {
   // Intentionally unbounded (exception to the bounded-findMany rule): every
   // persona belonging to the former owner must be wiped so no orphaned rows
   // survive under the retained character.
@@ -124,6 +198,20 @@ async function retainSharedPersonality(
     where: { userId: callerUserId, personalityId },
   });
 
+  // Intentionally unbounded (exception to the bounded-findMany rule): every
+  // channel activation created by the former owner on this character must be
+  // cleared; activations created by other users stay intact.
+  const ownedActivations = await tx.channelSettings.findMany({
+    where: { activatedPersonalityId: personalityId, createdBy: callerUserId },
+    select: { channelId: true },
+  });
+  if (ownedActivations.length > 0) {
+    await tx.channelSettings.updateMany({
+      where: { activatedPersonalityId: personalityId, createdBy: callerUserId },
+      data: { activatedPersonalityId: null },
+    });
+  }
+
   await tx.personality.update({
     where: { id: personalityId },
     data: {
@@ -134,11 +222,14 @@ async function retainSharedPersonality(
   });
 
   return {
-    conversationHistory,
-    memories,
-    pendingMemories,
-    channelSettings: 0,
-    aliases: aliasResult.count,
+    deletedCounts: {
+      conversationHistory,
+      memories,
+      pendingMemories,
+      channelSettings: ownedActivations.length,
+      aliases: aliasResult.count,
+    },
+    clearedChannelIds: ownedActivations.map(row => row.channelId),
   };
 }
 
@@ -146,13 +237,12 @@ async function retainSharedPersonality(
 
 function createPreviewHandler(prisma: PrismaClient) {
   return async (req: ProvisionedRequest, res: Response) => {
-    const discordUserId = req.userId;
     const slug = getParam(req.params.slug);
     if (slug === undefined || slug === '') {
       return sendError(res, ErrorResponses.validationError('slug is required'));
     }
 
-    const resolved = await resolvePersonalityForEdit<{
+    const resolved = await resolvePersonalityForDelete<{
       id: string;
       name: string;
       ownerId: string;
@@ -161,21 +251,19 @@ function createPreviewHandler(prisma: PrismaClient) {
       req,
       slug,
       res,
-      options: {
-        select: { id: true, name: true, ownerId: true },
-        action: 'delete',
-      },
+      select: { id: true, name: true, ownerId: true },
     });
     if (resolved === null) {
       return;
     }
-    const { personality } = resolved;
-    const callerUserId = resolveProvisionedUserId(req);
-    const sentinelId = await ensureOrphanSentinel(prisma);
-    const isBotOwnerDeletingHeld = isBotOwner(discordUserId) && personality.ownerId === sentinelId;
-    const reach = await countCrossUserReach(prisma, callerUserId, [personality.id]);
+    const { personality, callerIsOwner } = resolved;
+    // Read-only route (`safeRead`): derive the deterministic sentinel UUID in
+    // memory without invoking the write-side sentinel bootstrap CTE.
+    const sentinelId = generateUserUuid(ORPHAN_SENTINEL_DISCORD_ID);
+    const reach = await countCrossUserReach(prisma, personality.ownerId, [personality.id]);
     const otherUsersWithData = reach.get(personality.id) ?? 0;
-    const willRetain = otherUsersWithData > 0 && !isBotOwnerDeletingHeld;
+    const willRetain =
+      callerIsOwner && personality.ownerId !== sentinelId && otherUsersWithData > 0;
 
     const validated = PersonalityDeletePreviewResponseSchema.parse({
       slug,
@@ -200,32 +288,43 @@ interface DeletePersonalityRow {
 }
 
 /**
- * Execute the transactional half of personality delete: re-check cross-user
- * reach inside the transaction and either retain+close on the holding account
- * or hard-delete the character completely.
+ * Execute the transactional half of personality delete: for primary-owner
+ * deletes of non-held characters, re-check cross-user reach inside the
+ * transaction and either retain+close on the holding account or hard-delete
+ * the character completely. Bot-owner moderation/held deletes hard-delete.
  */
-async function executeDeleteTransaction(
-  prisma: PrismaClient,
-  personality: DeletePersonalityRow,
-  callerUserId: string,
-  discordUserId: string,
-  sentinelId: string
-): Promise<{ retained: boolean; deletedCounts: DeletedCounts }> {
-  return prisma.$transaction(async tx => {
-    const isBotOwnerDeletingHeld = isBotOwner(discordUserId) && personality.ownerId === sentinelId;
-    // Re-compute cross-user reach inside the transaction so a user arriving
-    // between preview and confirm is protected.
-    const reach = await countCrossUserReach(tx, callerUserId, [personality.id]);
-    const otherUsersWithData = reach.get(personality.id) ?? 0;
+async function executeDeleteTransaction(params: {
+  prisma: PrismaClient;
+  personality: DeletePersonalityRow;
+  callerUserId: string;
+  callerIsOwner: boolean;
+  sentinelId: string;
+}): Promise<DeleteTransactionOutcome> {
+  const { prisma, personality, callerUserId, callerIsOwner, sentinelId } = params;
+  const baseTxOptions = mainPoolTransactionOptions();
+  const txOptions = {
+    ...baseTxOptions,
+    timeout: Math.max(baseTxOptions.timeout, DELETION_TX_TIMEOUT_MS),
+  };
 
-    if (!isBotOwnerDeletingHeld && otherUsersWithData > 0) {
-      const deletedCounts = await retainSharedPersonality(
-        tx,
-        personality.id,
-        callerUserId,
-        sentinelId
-      );
-      return { retained: true, deletedCounts };
+  return prisma.$transaction(async tx => {
+    if (callerIsOwner && personality.ownerId !== sentinelId) {
+      // Re-checking reach inside the transaction closes the preview-to-confirm
+      // gap. Under Postgres READ COMMITTED, a concurrent write committed
+      // between this reach query and `personality.delete` remains a narrow
+      // accepted window.
+      const reach = await countCrossUserReach(tx, personality.ownerId, [personality.id]);
+      const otherUsersWithData = reach.get(personality.id) ?? 0;
+
+      if (otherUsersWithData > 0) {
+        const { deletedCounts, clearedChannelIds } = await retainSharedPersonality(
+          tx,
+          personality.id,
+          callerUserId,
+          sentinelId
+        );
+        return { retained: true, deletedCounts, clearedChannelIds };
+      }
     }
 
     const { count: pendingMemories } = await deletePendings(tx, {
@@ -241,14 +340,13 @@ async function executeDeleteTransaction(
         channelSettings: personality._count.channelSettings,
         aliases: personality._count.aliases,
       },
+      clearedChannelIds: [],
     };
-  });
+  }, txOptions);
 }
 
-function createDeleteHandler(
-  prisma: PrismaClient,
-  cacheInvalidationService?: CacheInvalidationService
-) {
+function createDeleteHandler(deps: RouteDeps) {
+  const { prisma, cacheInvalidationService, channelActivationInvalidation } = deps;
   return async (req: ProvisionedRequest, res: Response) => {
     const discordUserId = req.userId;
     const slug = getParam(req.params.slug);
@@ -256,50 +354,52 @@ function createDeleteHandler(
       return sendError(res, ErrorResponses.validationError('slug is required'));
     }
 
-    const resolved = await resolvePersonalityForEdit<DeletePersonalityRow>({
+    const resolved = await resolvePersonalityForDelete<DeletePersonalityRow>({
       prisma,
       req,
       slug,
       res,
-      options: {
-        select: {
-          id: true,
-          name: true,
-          ownerId: true,
-          _count: {
-            select: {
-              conversationHistory: true,
-              memories: true,
-              channelSettings: true,
-              aliases: true,
-            },
+      select: {
+        id: true,
+        name: true,
+        ownerId: true,
+        _count: {
+          select: {
+            conversationHistory: true,
+            memories: true,
+            channelSettings: true,
+            aliases: true,
           },
         },
-        action: 'delete',
       },
     });
     if (resolved === null) {
       return;
     }
-    const { personality } = resolved;
-    const callerUserId = resolveProvisionedUserId(req);
+    const { personality, callerUserId, callerIsOwner } = resolved;
 
-    // Ensure the holding account exists BEFORE the transaction (its circular-FK
-    // bootstrap CTE runs as its own statement outside the delete tx).
-    const sentinelId = await ensureOrphanSentinel(prisma);
+    // Only bootstrap the holding account when the caller can enter the retain
+    // path; bot-owner moderation/held hard-deletes derive the UUID in memory.
+    const sentinelId = callerIsOwner
+      ? await ensureOrphanSentinel(prisma)
+      : generateUserUuid(ORPHAN_SENTINEL_DISCORD_ID);
 
-    const outcome = await executeDeleteTransaction(
+    const outcome = await executeDeleteTransaction({
       prisma,
       personality,
       callerUserId,
-      discordUserId,
-      sentinelId
-    );
+      callerIsOwner,
+      sentinelId,
+    });
 
     if (!outcome.retained) {
       await deleteAllAvatarVersions(slug, 'Personality delete');
     }
     await invalidateCacheSafely(cacheInvalidationService, personality.id);
+    await invalidateChannelActivationsSafely(
+      channelActivationInvalidation,
+      outcome.clearedChannelIds
+    );
 
     logger.info(
       {
@@ -331,4 +431,4 @@ export const handleGetPersonalityDeletePreview = (deps: RouteDeps): RequestHandl
   asyncHandler(createPreviewHandler(deps.prisma));
 
 export const handleDeletePersonality = (deps: RouteDeps): RequestHandler =>
-  asyncHandler(createDeleteHandler(deps.prisma, deps.cacheInvalidationService));
+  asyncHandler(createDeleteHandler(deps));

@@ -231,8 +231,8 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/character/dashboardButtons.ts | message | 1 |
 | services/bot-client/src/commands/character/dashboardButtons.ts | user | 4 |
 | services/bot-client/src/commands/character/dashboardDeleteHandlers.ts | escapeMarkdown | 2 |
-| services/bot-client/src/commands/character/dashboardDeleteHandlers.ts | id | 5 |
-| services/bot-client/src/commands/character/dashboardDeleteHandlers.ts | user | 5 |
+| services/bot-client/src/commands/character/dashboardDeleteHandlers.ts | id | 6 |
+| services/bot-client/src/commands/character/dashboardDeleteHandlers.ts | user | 6 |
 | services/bot-client/src/commands/character/edit.ts | escapeMarkdown | 2 |
 | services/bot-client/src/commands/character/edit.ts | id | 2 |
 | services/bot-client/src/commands/character/export.ts | id | 1 |
@@ -3206,4 +3206,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3136 entries across 7178 sites.
+Total: 3136 entries across 7180 sites.
