@@ -38,6 +38,8 @@ export const EXCLUDED_TABLES: Record<string, string> = {
   export_jobs: 'Transient export job tracking (environment-specific, retryable)',
   job_results:
     'Transient per-job delivery state (PENDING_DELIVERY/DELIVERED; delivered rows and then any aged row are auto-cleaned) — environment-specific, never synced',
+  preset_change_notices:
+    'Ephemeral per-user delivery state (one-time preset-change notes; delivered rows are deleted via the post-send ack, unpicked rows die at lookup) — environment-specific, never synced',
   user_guild_infos:
     "Cache of Discord guild membership that either environment re-observes for itself; syncing would propagate one env's staleness to the other, and its write frequency would dominate last-write-wins reconciliation",
 

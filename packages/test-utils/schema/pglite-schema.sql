@@ -167,6 +167,18 @@ CREATE TABLE "llm_configs" (
 );
 
 -- CreateTable
+CREATE TABLE "preset_change_notices" (
+    "id" UUID NOT NULL,
+    "user_id" UUID NOT NULL,
+    "llm_config_id" UUID NOT NULL,
+    "preset_name" TEXT NOT NULL,
+    "change_kind" TEXT NOT NULL,
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "preset_change_notices_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
 CREATE TABLE "personality_default_configs" (
     "personality_id" UUID NOT NULL,
     "llm_config_id" UUID NOT NULL,
@@ -737,6 +749,9 @@ CREATE INDEX "llm_configs_is_global_idx" ON "llm_configs"("is_global");
 CREATE UNIQUE INDEX "llm_configs_owner_id_name_key" ON "llm_configs"("owner_id", "name");
 
 -- CreateIndex
+CREATE INDEX "preset_change_notices_user_id_created_at_idx" ON "preset_change_notices"("user_id", "created_at");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "personality_default_configs_personality_id_key" ON "personality_default_configs"("personality_id");
 
 -- CreateIndex
@@ -1059,6 +1074,12 @@ ALTER TABLE "personas" ADD CONSTRAINT "personas_owner_id_fkey" FOREIGN KEY ("own
 
 -- AddForeignKey
 ALTER TABLE "llm_configs" ADD CONSTRAINT "llm_configs_owner_id_fkey" FOREIGN KEY ("owner_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "preset_change_notices" ADD CONSTRAINT "preset_change_notices_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "preset_change_notices" ADD CONSTRAINT "preset_change_notices_llm_config_id_fkey" FOREIGN KEY ("llm_config_id") REFERENCES "llm_configs"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "personality_default_configs" ADD CONSTRAINT "personality_default_configs_llm_config_id_fkey" FOREIGN KEY ("llm_config_id") REFERENCES "llm_configs"("id") ON DELETE CASCADE ON UPDATE CASCADE;
