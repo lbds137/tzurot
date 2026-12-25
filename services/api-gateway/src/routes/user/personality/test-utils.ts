@@ -40,8 +40,7 @@ export function createMockReqRes(
 // Mock isBotOwner - must be before vi.mock to be hoisted
 export const mockIsBotOwner = createMockIsBotOwner();
 
-// Mock Prisma client with UserService dependencies
-export function createMockPrisma(): {
+export interface MockPersonalityPrisma {
   user: {
     findFirst: ReturnType<typeof vi.fn>;
     findUnique: ReturnType<typeof vi.fn>;
@@ -50,6 +49,7 @@ export function createMockPrisma(): {
   };
   persona: {
     create: ReturnType<typeof vi.fn>;
+    findMany: ReturnType<typeof vi.fn>;
   };
   personality: {
     findMany: ReturnType<typeof vi.fn>;
@@ -61,8 +61,33 @@ export function createMockPrisma(): {
   personalityOwner: {
     findMany: ReturnType<typeof vi.fn>;
     findUnique: ReturnType<typeof vi.fn>;
+    deleteMany: ReturnType<typeof vi.fn>;
   };
-  personalityAlias: { findMany: ReturnType<typeof vi.fn> };
+  personalityAlias: {
+    findMany: ReturnType<typeof vi.fn>;
+    deleteMany: ReturnType<typeof vi.fn>;
+  };
+  conversationHistory: {
+    findFirst: ReturnType<typeof vi.fn>;
+    deleteMany: ReturnType<typeof vi.fn>;
+  };
+  memory: {
+    findFirst: ReturnType<typeof vi.fn>;
+    deleteMany: ReturnType<typeof vi.fn>;
+  };
+  memoryFact: {
+    findFirst: ReturnType<typeof vi.fn>;
+    deleteMany: ReturnType<typeof vi.fn>;
+  };
+  personaPersonalityDigest: {
+    deleteMany: ReturnType<typeof vi.fn>;
+  };
+  userPersonalityConfig: {
+    deleteMany: ReturnType<typeof vi.fn>;
+  };
+  userPersonaHistoryConfig: {
+    deleteMany: ReturnType<typeof vi.fn>;
+  };
   pendingMemory: { deleteMany: ReturnType<typeof vi.fn> };
   systemPrompt: { findFirst: ReturnType<typeof vi.fn> };
   llmConfig: { findFirst: ReturnType<typeof vi.fn> };
@@ -75,9 +100,13 @@ export function createMockPrisma(): {
     upsert: ReturnType<typeof vi.fn>;
     deleteMany: ReturnType<typeof vi.fn>;
   };
+  $queryRaw: ReturnType<typeof vi.fn>;
   $executeRaw: ReturnType<typeof vi.fn>;
   $transaction: ReturnType<typeof vi.fn>;
-} {
+}
+
+// Mock Prisma client with UserService dependencies
+export function createMockPrisma(): MockPersonalityPrisma {
   const client = {
     user: {
       findFirst: vi.fn(),
@@ -87,6 +116,7 @@ export function createMockPrisma(): {
     },
     persona: {
       create: vi.fn().mockResolvedValue({ id: 'test-persona-uuid' }),
+      findMany: vi.fn(),
     },
     personality: {
       findMany: vi.fn(),
@@ -98,9 +128,32 @@ export function createMockPrisma(): {
     personalityOwner: {
       findMany: vi.fn(),
       findUnique: vi.fn(),
+      deleteMany: vi.fn(),
     },
     personalityAlias: {
       findMany: vi.fn(),
+      deleteMany: vi.fn(),
+    },
+    conversationHistory: {
+      findFirst: vi.fn(),
+      deleteMany: vi.fn(),
+    },
+    memory: {
+      findFirst: vi.fn(),
+      deleteMany: vi.fn(),
+    },
+    memoryFact: {
+      findFirst: vi.fn(),
+      deleteMany: vi.fn(),
+    },
+    personaPersonalityDigest: {
+      deleteMany: vi.fn(),
+    },
+    userPersonalityConfig: {
+      deleteMany: vi.fn(),
+    },
+    userPersonaHistoryConfig: {
+      deleteMany: vi.fn(),
     },
     pendingMemory: {
       deleteMany: vi.fn(),
@@ -120,6 +173,7 @@ export function createMockPrisma(): {
       upsert: vi.fn(),
       deleteMany: vi.fn(),
     },
+    $queryRaw: vi.fn(),
   };
   return attachMockTransaction(client);
 }
@@ -148,6 +202,7 @@ export function createMockPersonality(
     birthYear: null,
     isPublic: false,
     definitionPublic: false,
+    closedToNewUsers: false,
     voiceEnabled: false,
     imageEnabled: false,
     ownerId: MOCK_USER_ID,
@@ -178,11 +233,25 @@ export function setupStandardMocks(mockPrisma: ReturnType<typeof createMockPrism
   });
   mockPrisma.personality.findMany.mockResolvedValue([]);
   mockPrisma.personality.findUnique.mockResolvedValue(null);
+  mockPrisma.personality.update.mockResolvedValue({});
   mockPrisma.personalityOwner.findMany.mockResolvedValue([]);
   mockPrisma.personalityOwner.findUnique.mockResolvedValue(null);
+  mockPrisma.personalityOwner.deleteMany.mockResolvedValue({ count: 0 });
   // Reverse-shadow probe on create/rename: no global aliases shadowed.
   mockPrisma.personalityAlias.findMany.mockResolvedValue([]);
+  mockPrisma.personalityAlias.deleteMany.mockResolvedValue({ count: 0 });
+  mockPrisma.persona.findMany.mockResolvedValue([]);
+  mockPrisma.conversationHistory.findFirst.mockResolvedValue(null);
+  mockPrisma.conversationHistory.deleteMany.mockResolvedValue({ count: 0 });
+  mockPrisma.memory.findFirst.mockResolvedValue(null);
+  mockPrisma.memory.deleteMany.mockResolvedValue({ count: 0 });
+  mockPrisma.memoryFact.findFirst.mockResolvedValue(null);
+  mockPrisma.memoryFact.deleteMany.mockResolvedValue({ count: 0 });
+  mockPrisma.personaPersonalityDigest.deleteMany.mockResolvedValue({ count: 0 });
+  mockPrisma.userPersonalityConfig.deleteMany.mockResolvedValue({ count: 0 });
+  mockPrisma.userPersonaHistoryConfig.deleteMany.mockResolvedValue({ count: 0 });
   mockPrisma.llmConfig.findFirst.mockResolvedValue(null);
   mockPrisma.pendingMemory.deleteMany.mockResolvedValue({ count: 0 });
   mockPrisma.personality.delete.mockResolvedValue({});
+  mockPrisma.$queryRaw.mockResolvedValue([]);
 }

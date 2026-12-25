@@ -42,6 +42,21 @@ const logger = createLogger('user-voice-resolution');
 /** Cap inline preview slugs at this many to keep the dashboard embed compact. */
 const MAX_PREVIEW_SLUGS = 5;
 
+async function buildClonedVoicesSummary(
+  keysResult: Awaited<ReturnType<typeof resolveAudioProviderKeys>> | undefined
+): Promise<ClonedVoicesSummary> {
+  if (keysResult === undefined || !('keys' in keysResult) || keysResult.keys.size === 0) {
+    return { tzurotCount: 0, totalVoices: 0, previewSlugs: [] };
+  }
+  const { voices, totalVoicesByProvider } = await fetchAllTzurotVoices(keysResult.keys);
+  const totalVoices = Array.from(totalVoicesByProvider.values()).reduce((a, b) => a + b, 0);
+  return {
+    tzurotCount: voices.length,
+    totalVoices,
+    previewSlugs: voices.slice(0, MAX_PREVIEW_SLUGS).map(v => v.slug),
+  };
+}
+
 /**
  * GET /api/user/voice-resolution?personalityId=X[&channelId=Y][&skipVoices=true|false]
  * Aggregate summary: personality name + voiceEnabled, resolved voiceResponseMode
@@ -70,7 +85,14 @@ export const handleGetVoiceResolution = (deps: RouteDeps): RequestHandler => {
       const [personality, userExists] = await Promise.all([
         prisma.personality.findFirst({
           where: { id: personalityId },
-          select: { id: true, name: true, voiceEnabled: true, isPublic: true, ownerId: true },
+          select: {
+            id: true,
+            name: true,
+            voiceEnabled: true,
+            isPublic: true,
+            closedToNewUsers: true,
+            ownerId: true,
+          },
         }),
         prisma.user.findUnique({
           where: { id: userId },
@@ -89,6 +111,7 @@ export const handleGetVoiceResolution = (deps: RouteDeps): RequestHandler => {
         userId,
         personalityId: personality.id,
         isPublic: personality.isPublic,
+        closedToNewUsers: personality.closedToNewUsers,
         ownerId: personality.ownerId,
         discordUserId,
       });
@@ -126,21 +149,7 @@ export const handleGetVoiceResolution = (deps: RouteDeps): RequestHandler => {
       };
 
       const sttView: ResolvedSttView = sttResult;
-
-      let voicesSummary: ClonedVoicesSummary = {
-        tzurotCount: 0,
-        totalVoices: 0,
-        previewSlugs: [],
-      };
-      if (keysResult !== undefined && 'keys' in keysResult && keysResult.keys.size > 0) {
-        const { voices, totalVoicesByProvider } = await fetchAllTzurotVoices(keysResult.keys);
-        const totalVoices = Array.from(totalVoicesByProvider.values()).reduce((a, b) => a + b, 0);
-        voicesSummary = {
-          tzurotCount: voices.length,
-          totalVoices,
-          previewSlugs: voices.slice(0, MAX_PREVIEW_SLUGS).map(v => v.slug),
-        };
-      }
+      const voicesSummary = await buildClonedVoicesSummary(keysResult);
 
       const response: GetVoiceResolutionResponse = {
         personalityName: personality.name,

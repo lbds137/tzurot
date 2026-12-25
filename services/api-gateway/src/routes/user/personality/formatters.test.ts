@@ -35,6 +35,7 @@ function createMockPersonality(overrides: Record<string, unknown> = {}) {
     birthYear: 2000,
     isPublic: true,
     definitionPublic: false,
+    closedToNewUsers: false,
     voiceEnabled: false,
     imageEnabled: true,
     ownerId: 'owner-123',

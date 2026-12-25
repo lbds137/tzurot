@@ -200,6 +200,7 @@ describe('/user/config-overrides routes', () => {
       slug: 'test-personality',
       name: 'Test Personality',
       isPublic: true,
+      closedToNewUsers: false,
       ownerId: 'some-other-owner',
     } satisfies VisiblePersonality);
     mockPrisma.personalityOwner.findUnique.mockResolvedValue(null);
@@ -893,6 +894,7 @@ describe('/user/config-overrides routes', () => {
         slug: 'test-personality',
         name: 'Test Personality',
         isPublic: false,
+        closedToNewUsers: false,
         ownerId: 'some-other-owner',
       } satisfies VisiblePersonality);
       mockPrisma.personalityOwner.findUnique.mockResolvedValue(null);
@@ -912,7 +914,14 @@ describe('/user/config-overrides routes', () => {
       // Seam assertion: the gate loads the personality by the route's ID param.
       expect(mockPrisma.personality.findUnique).toHaveBeenCalledWith({
         where: { id: TEST_PERSONALITY_ID },
-        select: { id: true, slug: true, name: true, ownerId: true, isPublic: true },
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          ownerId: true,
+          isPublic: true,
+          closedToNewUsers: true,
+        },
       });
       expect(mockPrisma.userPersonalityConfig.findUnique).not.toHaveBeenCalled();
       expect(mockPrisma.userPersonalityConfig.upsert).not.toHaveBeenCalled();
@@ -926,6 +935,7 @@ describe('/user/config-overrides routes', () => {
         slug: 'test-personality',
         name: 'Test Personality',
         isPublic: false,
+        closedToNewUsers: false,
         ownerId: 'internal-user-id',
       } satisfies VisiblePersonality);
 
@@ -1016,6 +1026,7 @@ describe('/user/config-overrides routes', () => {
         slug: 'test-personality',
         name: 'Test Personality',
         isPublic: false,
+        closedToNewUsers: false,
         ownerId: 'some-other-owner',
       } satisfies VisiblePersonality);
       mockPrisma.userPersonalityConfig.findUnique.mockResolvedValue({

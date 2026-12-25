@@ -58,15 +58,37 @@ import type { RouteDeps } from '../../routeDeps.js';
 const PERSONALITY = {
   id: 'a1b2c3d4-0000-4000-8000-000000000001',
   slug: 'lila-elyona',
+  name: 'Lila Elyona',
   ownerId: MOCK_USER_ID,
   isPublic: false,
+  closedToNewUsers: false,
 };
 const OTHER_OWNER_ID = 'c1d2e3f4-0000-4000-8000-000000000002';
 const CREATED_AT = new Date('2026-07-17T00:00:00.000Z');
 
+const EXPECTED_CALLER_VISIBILITY_WHERE = {
+  OR: [
+    { isPublic: true, closedToNewUsers: false },
+    { ownerId: MOCK_USER_ID },
+    { owners: { some: { userId: MOCK_USER_ID } } },
+    {
+      isPublic: true,
+      closedToNewUsers: true,
+      OR: [
+        { memories: { some: { persona: { ownerId: MOCK_USER_ID } } } },
+        { conversationHistory: { some: { persona: { ownerId: MOCK_USER_ID } } } },
+        { memoryFacts: { some: { persona: { ownerId: MOCK_USER_ID } } } },
+      ],
+    },
+  ],
+};
+
 const mockPrisma = {
   personality: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn() },
   personalityOwner: { findUnique: vi.fn() },
+  memory: { findFirst: vi.fn() },
+  conversationHistory: { findFirst: vi.fn() },
+  memoryFact: { findFirst: vi.fn() },
   personalityAlias: {
     findMany: vi.fn(),
     findFirst: vi.fn(),
@@ -92,6 +114,9 @@ describe('personality alias routes', () => {
     vi.clearAllMocks();
     mockPrisma.personality.findUnique.mockResolvedValue(PERSONALITY);
     mockPrisma.personalityOwner.findUnique.mockResolvedValue(null);
+    mockPrisma.memory.findFirst.mockResolvedValue(null);
+    mockPrisma.conversationHistory.findFirst.mockResolvedValue(null);
+    mockPrisma.memoryFact.findFirst.mockResolvedValue(null);
     mockPrisma.personalityAlias.count.mockResolvedValue(0);
     mockIsBotOwner.mockReturnValue(false);
     mockInvalidate.mockResolvedValue(undefined);
@@ -125,6 +150,21 @@ describe('personality alias routes', () => {
           personalityId_userId: { personalityId: PERSONALITY.id, userId: MOCK_USER_ID },
         },
       });
+      expect(mockPrisma.personalityAlias.findMany).not.toHaveBeenCalled();
+    });
+
+    it('404s for a CLOSED public character when the caller has no data with it', async () => {
+      mockPrisma.personality.findUnique.mockResolvedValue({
+        ...PERSONALITY,
+        ownerId: OTHER_OWNER_ID,
+        isPublic: true,
+        closedToNewUsers: true,
+      });
+      const { req, res } = createMockReqRes({}, { slug: PERSONALITY.slug });
+
+      await handleListPersonalityAliases(deps())(req, res, vi.fn());
+
+      expect(res.status).toHaveBeenCalledWith(404);
       expect(mockPrisma.personalityAlias.findMany).not.toHaveBeenCalled();
     });
 
@@ -231,8 +271,9 @@ describe('personality alias routes', () => {
       await handleAddPersonalityAlias(deps())(req, res, vi.fn());
 
       // Seam: the shadow probe must use the resolver's own predicates —
-      // case-insensitive name / lowercased slug — AND its public-or-owned
-      // access scope, so an invisible private character can't be probed.
+      // case-insensitive name / lowercased slug — AND its caller-visibility
+      // access scope (including closed-character rules), so an invisible
+      // private or closed character can't be probed.
       expect(mockPrisma.personality.findFirst).toHaveBeenCalledWith(
         expect.objectContaining({
           where: {
@@ -240,7 +281,7 @@ describe('personality alias routes', () => {
               {
                 OR: [{ name: { equals: 'Sapphomet', mode: 'insensitive' } }, { slug: 'sapphomet' }],
               },
-              { OR: [{ isPublic: true }, { ownerId: MOCK_USER_ID }] },
+              EXPECTED_CALLER_VISIBILITY_WHERE,
             ],
           },
         })
@@ -496,7 +537,7 @@ describe('personality alias routes', () => {
         })
       );
       // Seam: shadow probe is batched over the page's alias texts and
-      // scoped to the caller's visible characters.
+      // scoped to the caller's visible characters (including closed-character rules).
       expect(mockPrisma.personality.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: {
@@ -507,7 +548,7 @@ describe('personality alias routes', () => {
                   { slug: { in: ['mommy', 'sapph'] } },
                 ],
               },
-              { OR: [{ isPublic: true }, { ownerId: MOCK_USER_ID }] },
+              EXPECTED_CALLER_VISIBILITY_WHERE,
             ],
           },
         })

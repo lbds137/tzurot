@@ -175,6 +175,7 @@
         "maxImages": 2
       },
       "originalOwnerDiscordId": null,
+      "closedToNewUsers": false,
       "tags": [
         "fantasy",
         "sea"

@@ -46,6 +46,15 @@ vi.mock('./api.js', async () => {
 vi.mock('../../utils/gatewayClients.js', () => ({
   clientsFor: vi.fn(() => ({
     userClient: {
+      getPersonalityDeletePreview: vi.fn().mockResolvedValue({
+        ok: true,
+        data: {
+          slug: 'stub',
+          name: 'stub',
+          otherUsersWithData: 0,
+          willRetain: false,
+        },
+      }),
       deletePersonality: vi.fn().mockResolvedValue({
         ok: true,
         data: {
@@ -58,6 +67,7 @@ vi.mock('../../utils/gatewayClients.js', () => ({
           },
           deletedName: 'stub',
           deletedSlug: 'stub',
+          retained: false,
         },
       }),
     },

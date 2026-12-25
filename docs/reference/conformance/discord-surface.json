@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3135,
-    "sites": 7168
+    "entries": 3136,
+    "sites": 7178
   },
   "entries": [
     {
@@ -1303,14 +1303,20 @@
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/character/dashboardDeleteHandlers.ts",
+      "symbol": "escapeMarkdown",
+      "count": 2
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/character/dashboardDeleteHandlers.ts",
       "symbol": "id",
-      "count": 4
+      "count": 5
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/character/dashboardDeleteHandlers.ts",
       "symbol": "user",
-      "count": 4
+      "count": 5
     },
     {
       "category": "client-methods",
@@ -4898,7 +4904,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/commands/settings/data/delete.ts",
       "symbol": "escapeMarkdown",
-      "count": 2
+      "count": 4
     },
     {
       "category": "client-methods",
@@ -14240,7 +14246,7 @@
       "category": "flags",
       "file": "services/bot-client/src/commands/character/dashboardDeleteHandlers.ts",
       "symbol": "MessageFlags.Ephemeral",
-      "count": 2
+      "count": 3
     },
     {
       "category": "flags",
@@ -14786,7 +14792,7 @@
       "category": "interaction-acks",
       "file": "services/bot-client/src/commands/character/dashboardDeleteHandlers.ts",
       "symbol": "followUp",
-      "count": 2
+      "count": 3
     },
     {
       "category": "interaction-acks",
@@ -17078,7 +17084,7 @@
       "category": "message-options",
       "file": "services/bot-client/src/commands/character/dashboardDeleteHandlers.ts",
       "symbol": "content",
-      "count": 3
+      "count": 4
     },
     {
       "category": "message-options",
@@ -17090,7 +17096,7 @@
       "category": "message-options",
       "file": "services/bot-client/src/commands/character/dashboardDeleteHandlers.ts",
       "symbol": "flags",
-      "count": 2
+      "count": 3
     },
     {
       "category": "message-options",

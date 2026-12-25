@@ -199,7 +199,14 @@ describe('persona override routes', () => {
       // Seam: the gate loads the personality by slug with the visibility select.
       expect(mockPrisma.personality.findUnique).toHaveBeenCalledWith({
         where: { slug: 'lilith' },
-        select: { id: true, slug: true, name: true, ownerId: true, isPublic: true },
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          ownerId: true,
+          isPublic: true,
+          closedToNewUsers: true,
+        },
       });
       expect(res.status).toHaveBeenCalledWith(404);
       expect(res.json).toHaveBeenCalledWith(
@@ -747,7 +754,14 @@ describe('persona override routes', () => {
       // Seam: the gate loads the personality by the request's personalityId.
       expect(mockPrisma.personality.findUnique).toHaveBeenCalledWith({
         where: { id: MOCK_PERSONALITY_ID },
-        select: { id: true, slug: true, name: true, ownerId: true, isPublic: true },
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          ownerId: true,
+          isPublic: true,
+          closedToNewUsers: true,
+        },
       });
       expect(res.status).toHaveBeenCalledWith(404);
       expect(res.json).toHaveBeenCalledWith(

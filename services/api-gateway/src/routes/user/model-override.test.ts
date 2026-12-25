@@ -339,6 +339,7 @@ describe('/user/model-override routes', () => {
         name: 'Lilith',
         ownerId: 'owner-uuid-1',
         isPublic: true,
+        closedToNewUsers: false,
       } satisfies VisiblePersonality);
       mockPrisma.llmConfig.findFirst.mockResolvedValue(null);
 
@@ -368,6 +369,7 @@ describe('/user/model-override routes', () => {
         name: 'Lilith',
         ownerId: 'owner-uuid-1',
         isPublic: true,
+        closedToNewUsers: false,
       } satisfies VisiblePersonality);
       mockPrisma.llmConfig.findFirst.mockResolvedValue({
         id: '22222222-2222-4222-a222-222222222222',
@@ -435,6 +437,7 @@ describe('/user/model-override routes', () => {
         name: 'Lilith',
         ownerId: 'owner-uuid-1',
         isPublic: true,
+        closedToNewUsers: false,
       } satisfies VisiblePersonality);
       mockPrisma.llmConfig.findFirst.mockResolvedValue({
         id: '22222222-2222-4222-a222-222222222222',
@@ -500,6 +503,7 @@ describe('/user/model-override routes', () => {
         name: 'Lilith',
         ownerId: 'owner-uuid-1',
         isPublic: true,
+        closedToNewUsers: false,
       } satisfies VisiblePersonality);
       mockPrisma.llmConfig.findFirst.mockResolvedValue({
         id: '22222222-2222-4222-a222-222222222222',
@@ -554,6 +558,7 @@ describe('/user/model-override routes', () => {
         name: 'Lilith',
         ownerId: 'owner-uuid-1',
         isPublic: true,
+        closedToNewUsers: false,
       } satisfies VisiblePersonality);
       mockPrisma.llmConfig.findFirst.mockResolvedValue({
         id: '22222222-2222-4222-a222-222222222222',
@@ -600,6 +605,7 @@ describe('/user/model-override routes', () => {
         name: 'Lilith',
         ownerId: 'owner-uuid-1',
         isPublic: true,
+        closedToNewUsers: false,
       } satisfies VisiblePersonality);
       mockPrisma.llmConfig.findFirst.mockResolvedValue({
         id: '22222222-2222-4222-a222-222222222222',
@@ -679,6 +685,7 @@ describe('/user/model-override routes', () => {
         name: 'Lilith',
         ownerId: 'owner-uuid-1',
         isPublic: true,
+        closedToNewUsers: false,
       } satisfies VisiblePersonality);
       mockPrisma.llmConfig.findFirst.mockResolvedValue({
         id: '22222222-2222-4222-a222-222222222222',
@@ -721,6 +728,7 @@ describe('/user/model-override routes', () => {
         name: 'Lilith',
         ownerId: 'owner-uuid-1',
         isPublic: true,
+        closedToNewUsers: false,
       } satisfies VisiblePersonality);
       mockPrisma.llmConfig.findFirst.mockResolvedValue({
         id: '22222222-2222-4222-a222-222222222222',
@@ -781,6 +789,7 @@ describe('/user/model-override routes', () => {
         name: 'SecretLilith',
         ownerId: 'owner-uuid-private',
         isPublic: false,
+        closedToNewUsers: false,
       } satisfies VisiblePersonality);
       // No co-ownership row either — the caller has no visibility path.
       mockPrisma.personalityOwner.findUnique.mockResolvedValue(null);
@@ -799,7 +808,14 @@ describe('/user/model-override routes', () => {
       // Seam: the gate loads the personality by the request's personalityId.
       expect(mockPrisma.personality.findUnique).toHaveBeenCalledWith({
         where: { id: '11111111-1111-4111-a111-111111111111' },
-        select: { id: true, slug: true, name: true, ownerId: true, isPublic: true },
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          ownerId: true,
+          isPublic: true,
+          closedToNewUsers: true,
+        },
       });
       expect(res.status).toHaveBeenCalledWith(404);
       expect(json).toHaveBeenCalledWith(

@@ -69,6 +69,7 @@ function characterRow(): unknown {
     voiceReferenceType: null,
     configDefaults: null,
     originalOwnerDiscordId: null,
+    closedToNewUsers: false,
     tags: [],
     rosterBlurb: null,
     rosterBlurbSourceHash: null,

@@ -24,6 +24,7 @@ import type { Response } from 'express';
 import {
   canUserEditPersonality,
   canUserViewPersonality,
+  hasUserDataWithPersonality,
   requireVisiblePersonality,
   resolvePersonalityForEdit,
   type VisiblePersonality,
@@ -47,6 +48,15 @@ describe('personality route helpers', () => {
     personalityOwner: {
       findUnique: vi.fn(),
     },
+    memory: {
+      findFirst: vi.fn(),
+    },
+    conversationHistory: {
+      findFirst: vi.fn(),
+    },
+    memoryFact: {
+      findFirst: vi.fn(),
+    },
     $executeRaw: vi.fn().mockResolvedValue(1),
     $transaction: vi.fn().mockImplementation(async (callback: (tx: unknown) => Promise<void>) => {
       const mockTx = {
@@ -67,6 +77,9 @@ describe('personality route helpers', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockIsBotOwner.mockReturnValue(false);
+    mockPrisma.memory.findFirst.mockResolvedValue(null);
+    mockPrisma.conversationHistory.findFirst.mockResolvedValue(null);
+    mockPrisma.memoryFact.findFirst.mockResolvedValue(null);
   });
 
   // getOrCreateInternalUser tests are in userHelpers.test.ts (canonical location)
@@ -248,6 +261,54 @@ describe('personality route helpers', () => {
     });
   });
 
+  describe('hasUserDataWithPersonality', () => {
+    it('returns true when user has a memory with the personality', async () => {
+      mockPrisma.memory.findFirst.mockResolvedValue({ id: 'mem-1' });
+
+      const result = await hasUserDataWithPersonality(
+        mockPrisma as unknown as PrismaClient,
+        'user-id',
+        'personality-id'
+      );
+
+      expect(result).toBe(true);
+    });
+
+    it('returns true when user has conversation history with the personality', async () => {
+      mockPrisma.conversationHistory.findFirst.mockResolvedValue({ id: 'hist-1' });
+
+      const result = await hasUserDataWithPersonality(
+        mockPrisma as unknown as PrismaClient,
+        'user-id',
+        'personality-id'
+      );
+
+      expect(result).toBe(true);
+    });
+
+    it('returns true when user has a memory fact with the personality', async () => {
+      mockPrisma.memoryFact.findFirst.mockResolvedValue({ id: 'fact-1' });
+
+      const result = await hasUserDataWithPersonality(
+        mockPrisma as unknown as PrismaClient,
+        'user-id',
+        'personality-id'
+      );
+
+      expect(result).toBe(true);
+    });
+
+    it('returns false when user has no memories, history, or facts with the personality', async () => {
+      const result = await hasUserDataWithPersonality(
+        mockPrisma as unknown as PrismaClient,
+        'user-id',
+        'personality-id'
+      );
+
+      expect(result).toBe(false);
+    });
+  });
+
   describe('canUserViewPersonality', () => {
     it('should return true for bot owner', async () => {
       mockIsBotOwner.mockReturnValue(true);
@@ -257,6 +318,7 @@ describe('personality route helpers', () => {
         userId: 'user-id',
         personalityId: 'personality-id',
         isPublic: false, // not public
+        closedToNewUsers: true,
         ownerId: 'other-owner-id',
         discordUserId: 'bot-owner-discord-id',
       });
@@ -265,18 +327,19 @@ describe('personality route helpers', () => {
       expect(mockIsBotOwner).toHaveBeenCalledWith('bot-owner-discord-id');
     });
 
-    it('should return true for public personality', async () => {
+    it('should return true for open public personality', async () => {
       const result = await canUserViewPersonality({
         prisma: mockPrisma as unknown as PrismaClient,
         userId: 'user-id',
         personalityId: 'personality-id',
         isPublic: true, // public
+        closedToNewUsers: false,
         ownerId: 'other-owner-id',
         discordUserId: 'regular-discord-id',
       });
 
       expect(result).toBe(true);
-      // Should not query database for public personalities
+      // Should not query database for open public personalities
       expect(mockPrisma.personalityOwner.findUnique).not.toHaveBeenCalled();
     });
 
@@ -286,6 +349,7 @@ describe('personality route helpers', () => {
         userId: 'user-id',
         personalityId: 'personality-id',
         isPublic: false,
+        closedToNewUsers: false,
         ownerId: 'user-id', // user is owner
         discordUserId: 'regular-discord-id',
       });
@@ -304,6 +368,7 @@ describe('personality route helpers', () => {
         userId: 'user-id',
         personalityId: 'personality-id',
         isPublic: false,
+        closedToNewUsers: false,
         ownerId: 'other-owner-id',
         discordUserId: 'regular-discord-id',
       });
@@ -325,6 +390,7 @@ describe('personality route helpers', () => {
         userId: null, // null user
         personalityId: 'personality-id',
         isPublic: false,
+        closedToNewUsers: false,
         ownerId: 'other-owner-id',
         discordUserId: 'regular-discord-id',
       });
@@ -332,7 +398,7 @@ describe('personality route helpers', () => {
       expect(result).toBe(false);
     });
 
-    it('should return false when user has no access', async () => {
+    it('should return false when user has no access to private personality', async () => {
       mockPrisma.personalityOwner.findUnique.mockResolvedValue(null);
 
       const result = await canUserViewPersonality({
@@ -340,11 +406,77 @@ describe('personality route helpers', () => {
         userId: 'user-id',
         personalityId: 'personality-id',
         isPublic: false,
+        closedToNewUsers: false,
         ownerId: 'other-owner-id',
         discordUserId: 'regular-discord-id',
       });
 
       expect(result).toBe(false);
+    });
+
+    it('allows a user with existing data to view a closed public personality', async () => {
+      mockPrisma.personalityOwner.findUnique.mockResolvedValue(null);
+      mockPrisma.memory.findFirst.mockResolvedValue({ id: 'mem-1' });
+
+      const result = await canUserViewPersonality({
+        prisma: mockPrisma as unknown as PrismaClient,
+        userId: 'user-id',
+        personalityId: 'personality-id',
+        isPublic: true,
+        closedToNewUsers: true,
+        ownerId: 'sentinel-id',
+        discordUserId: 'regular-discord-id',
+      });
+
+      expect(result).toBe(true);
+    });
+
+    it('blocks a new user with no data from viewing a closed public personality', async () => {
+      mockPrisma.personalityOwner.findUnique.mockResolvedValue(null);
+
+      const result = await canUserViewPersonality({
+        prisma: mockPrisma as unknown as PrismaClient,
+        userId: 'user-id',
+        personalityId: 'personality-id',
+        isPublic: true,
+        closedToNewUsers: true,
+        ownerId: 'sentinel-id',
+        discordUserId: 'regular-discord-id',
+      });
+
+      expect(result).toBe(false);
+    });
+
+    it('blocks a null userId from viewing a closed public personality', async () => {
+      const result = await canUserViewPersonality({
+        prisma: mockPrisma as unknown as PrismaClient,
+        userId: null,
+        personalityId: 'personality-id',
+        isPublic: true,
+        closedToNewUsers: true,
+        ownerId: 'sentinel-id',
+        discordUserId: 'regular-discord-id',
+      });
+
+      expect(result).toBe(false);
+    });
+
+    it('blocks a non-owner with historical data from viewing a closed PRIVATE personality', async () => {
+      mockPrisma.personalityOwner.findUnique.mockResolvedValue(null);
+      mockPrisma.memory.findFirst.mockResolvedValue({ id: 'mem-1' });
+
+      const result = await canUserViewPersonality({
+        prisma: mockPrisma as unknown as PrismaClient,
+        userId: 'user-id',
+        personalityId: 'personality-id',
+        isPublic: false,
+        closedToNewUsers: true,
+        ownerId: 'sentinel-id',
+        discordUserId: 'regular-discord-id',
+      });
+
+      expect(result).toBe(false);
+      expect(mockPrisma.memory.findFirst).not.toHaveBeenCalled();
     });
   });
 
@@ -381,7 +513,14 @@ describe('personality route helpers', () => {
       );
       expect(mockPrisma.personality.findUnique).toHaveBeenCalledWith({
         where: { id: 'personality-id' },
-        select: { id: true, slug: true, name: true, ownerId: true, isPublic: true },
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          ownerId: true,
+          isPublic: true,
+          closedToNewUsers: true,
+        },
       });
     });
 
@@ -391,6 +530,7 @@ describe('personality route helpers', () => {
         slug: 'personality-slug',
         name: 'Ivy',
         isPublic: false,
+        closedToNewUsers: false,
         ownerId: 'other-owner-id',
       } satisfies VisiblePersonality);
       // No PersonalityOwner row either
@@ -411,12 +551,61 @@ describe('personality route helpers', () => {
       );
     });
 
+    it('returns null and sends 404 for a closed public personality when caller has no data with it', async () => {
+      mockPrisma.personality.findUnique.mockResolvedValue({
+        id: 'personality-id',
+        slug: 'personality-slug',
+        name: 'Ivy',
+        isPublic: true,
+        closedToNewUsers: true,
+        ownerId: 'sentinel-id',
+      } satisfies VisiblePersonality);
+      mockPrisma.personalityOwner.findUnique.mockResolvedValue(null);
+      const res = createMockRes();
+
+      const result = await requireVisiblePersonality(
+        mockPrisma as unknown as PrismaClient,
+        createMockReq(),
+        res,
+        { id: 'personality-id' }
+      );
+
+      expect(result).toBeNull();
+      expect(res.status).toHaveBeenCalledWith(404);
+    });
+
+    it('returns the row for a closed public personality when caller has existing data', async () => {
+      const row = {
+        id: 'personality-id',
+        slug: 'personality-slug',
+        name: 'Ivy',
+        isPublic: true,
+        closedToNewUsers: true,
+        ownerId: 'sentinel-id',
+      } satisfies VisiblePersonality;
+      mockPrisma.personality.findUnique.mockResolvedValue(row);
+      mockPrisma.personalityOwner.findUnique.mockResolvedValue(null);
+      mockPrisma.conversationHistory.findFirst.mockResolvedValue({ id: 'hist-1' });
+      const res = createMockRes();
+
+      const result = await requireVisiblePersonality(
+        mockPrisma as unknown as PrismaClient,
+        createMockReq(),
+        res,
+        { id: 'personality-id' }
+      );
+
+      expect(result).toEqual(row);
+      expect(res.status).not.toHaveBeenCalled();
+    });
+
     it('returns the row for a public personality without sending a response', async () => {
       const row = {
         id: 'personality-id',
         slug: 'personality-slug',
         name: 'Ivy',
         isPublic: true,
+        closedToNewUsers: false,
         ownerId: 'other-owner-id',
       } satisfies VisiblePersonality;
       mockPrisma.personality.findUnique.mockResolvedValue(row);
@@ -441,6 +630,7 @@ describe('personality route helpers', () => {
         slug: 'personality-slug',
         name: 'Ivy',
         isPublic: false,
+        closedToNewUsers: false,
         ownerId: 'user-id', // equals provisionedUserId
       } satisfies VisiblePersonality;
       mockPrisma.personality.findUnique.mockResolvedValue(row);
@@ -463,6 +653,7 @@ describe('personality route helpers', () => {
         slug: 'personality-slug',
         name: 'Ivy',
         isPublic: false,
+        closedToNewUsers: false,
         ownerId: 'other-owner-id',
       } satisfies VisiblePersonality;
       mockPrisma.personality.findUnique.mockResolvedValue(row);
@@ -490,6 +681,7 @@ describe('personality route helpers', () => {
         slug: 'personality-slug',
         name: 'Ivy',
         isPublic: false,
+        closedToNewUsers: false,
         ownerId: 'other-owner-id',
       } satisfies VisiblePersonality;
       mockPrisma.personality.findUnique.mockResolvedValue(row);
@@ -518,6 +710,7 @@ describe('personality route helpers', () => {
         slug: 'personality-slug',
         name: 'Ivy',
         isPublic: true,
+        closedToNewUsers: false,
         ownerId: 'other-owner-id',
       };
       mockPrisma.personality.findUnique.mockResolvedValue(row);
@@ -532,7 +725,14 @@ describe('personality route helpers', () => {
 
       expect(mockPrisma.personality.findUnique).toHaveBeenCalledWith({
         where: { slug: 'personality-slug' },
-        select: { id: true, slug: true, name: true, ownerId: true, isPublic: true },
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          ownerId: true,
+          isPublic: true,
+          closedToNewUsers: true,
+        },
       });
       expect(result).toEqual(row);
     });

@@ -15,6 +15,7 @@ import {
   ListPersonalitiesResponseSchema,
   CreatePersonalityResponseSchema,
   GetPersonalityResponseSchema,
+  PersonalityDeletePreviewResponseSchema,
   DeletePersonalityResponseSchema,
   PersonalityCreateSchema,
   PersonalityUpdateSchema,
@@ -905,12 +906,64 @@ describe('Personality API Contract Tests', () => {
     });
   });
 
+  describe('PersonalityDeletePreviewResponseSchema', () => {
+    it('should validate a preview where the character will be deleted', () => {
+      const result = PersonalityDeletePreviewResponseSchema.safeParse({
+        slug: 'test-character',
+        name: 'Test Character',
+        otherUsersWithData: 0,
+        willRetain: false,
+      });
+      expect(result.success).toBe(true);
+    });
+
+    it('should validate a preview where the character will be retained', () => {
+      const result = PersonalityDeletePreviewResponseSchema.safeParse({
+        slug: 'shared-character',
+        name: 'Shared Character',
+        otherUsersWithData: 3,
+        willRetain: true,
+      });
+      expect(result.success).toBe(true);
+    });
+
+    it('should reject negative otherUsersWithData', () => {
+      const result = PersonalityDeletePreviewResponseSchema.safeParse({
+        slug: 'test-character',
+        name: 'Test Character',
+        otherUsersWithData: -1,
+        willRetain: false,
+      });
+      expect(result.success).toBe(false);
+    });
+
+    it('should reject non-integer otherUsersWithData', () => {
+      const result = PersonalityDeletePreviewResponseSchema.safeParse({
+        slug: 'test-character',
+        name: 'Test Character',
+        otherUsersWithData: 1.5,
+        willRetain: true,
+      });
+      expect(result.success).toBe(false);
+    });
+
+    it('should reject missing willRetain', () => {
+      const result = PersonalityDeletePreviewResponseSchema.safeParse({
+        slug: 'test-character',
+        name: 'Test Character',
+        otherUsersWithData: 2,
+      });
+      expect(result.success).toBe(false);
+    });
+  });
+
   describe('DeletePersonalityResponseSchema', () => {
-    it('should validate delete response with counts', () => {
+    it('should validate delete response with counts (not retained)', () => {
       const data = {
         success: true as const,
         deletedSlug: 'test-character',
         deletedName: 'Test Character',
+        retained: false,
         deletedCounts: {
           conversationHistory: 42,
           memories: 10,
@@ -921,6 +974,30 @@ describe('Personality API Contract Tests', () => {
       };
       const result = DeletePersonalityResponseSchema.safeParse(data);
       expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.retained).toBe(false);
+      }
+    });
+
+    it('should validate delete response with retained: true', () => {
+      const data = {
+        success: true as const,
+        deletedSlug: 'shared-character',
+        deletedName: 'Shared Character',
+        retained: true,
+        deletedCounts: {
+          conversationHistory: 0,
+          memories: 0,
+          pendingMemories: 0,
+          channelSettings: 0,
+          aliases: 0,
+        },
+      };
+      const result = DeletePersonalityResponseSchema.safeParse(data);
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.retained).toBe(true);
+      }
     });
 
     it('should validate delete response with zero counts', () => {
@@ -928,6 +1005,7 @@ describe('Personality API Contract Tests', () => {
         success: true as const,
         deletedSlug: 'empty-char',
         deletedName: 'Empty Character',
+        retained: false,
         deletedCounts: {
           conversationHistory: 0,
           memories: 0,
@@ -940,11 +1018,29 @@ describe('Personality API Contract Tests', () => {
       expect(result.success).toBe(true);
     });
 
+    it('should reject missing retained', () => {
+      const data = {
+        success: true as const,
+        deletedSlug: 'test',
+        deletedName: 'Test',
+        deletedCounts: {
+          conversationHistory: 0,
+          memories: 0,
+          pendingMemories: 0,
+          channelSettings: 0,
+          aliases: 0,
+        },
+      };
+      const result = DeletePersonalityResponseSchema.safeParse(data);
+      expect(result.success).toBe(false);
+    });
+
     it('should reject negative counts', () => {
       const data = {
         success: true as const,
         deletedSlug: 'test',
         deletedName: 'Test',
+        retained: false,
         deletedCounts: {
           conversationHistory: -1,
           memories: 0,
@@ -962,6 +1058,7 @@ describe('Personality API Contract Tests', () => {
         success: false,
         deletedSlug: 'test',
         deletedName: 'Test',
+        retained: false,
         deletedCounts: {
           conversationHistory: 0,
           memories: 0,
@@ -979,6 +1076,7 @@ describe('Personality API Contract Tests', () => {
         success: true as const,
         deletedSlug: 'test',
         deletedName: 'Test',
+        retained: false,
       };
       const result = DeletePersonalityResponseSchema.safeParse(data);
       expect(result.success).toBe(false);
@@ -993,6 +1091,10 @@ describe('Personality API Contract Tests', () => {
 
     it('should include avatarData for filesystem caching', () => {
       expect(PERSONALITY_DETAIL_SELECT).toHaveProperty('avatarData', true);
+    });
+
+    it('should include closedToNewUsers for access gating', () => {
+      expect(PERSONALITY_DETAIL_SELECT).toHaveProperty('closedToNewUsers', true);
     });
   });
 

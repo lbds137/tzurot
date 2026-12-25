@@ -18,29 +18,59 @@ function makeTx(reach: { personalityId: string }[]) {
   };
 }
 
-const ARGS = {
+const RETENTION_ARGS = {
   userId: 'departed-uuid',
-  discordUserId: '900000000000000001',
+  originalOwnerDiscordId: '900000000000000001' as string | null,
+  closedToNewUsers: false,
   sentinelId: SENTINEL,
 };
 
 describe('reHomeCrossUserCharacters', () => {
-  it('re-points only the reach-holding characters and stamps provenance', async () => {
+  it('re-points only the reach-holding characters with retention provenance and stays open', async () => {
     const { tx, updateMany } = makeTx([{ personalityId: 'x1' }]);
 
     const result = await reHomeCrossUserCharacters(tx, {
-      ...ARGS,
+      ...RETENTION_ARGS,
       ownedCharacters: [SHARED, SOLO],
     });
 
     expect(updateMany).toHaveBeenCalledWith({
       where: { id: { in: ['x1'] } },
-      data: { ownerId: SENTINEL, originalOwnerDiscordId: '900000000000000001' },
+      data: {
+        ownerId: SENTINEL,
+        originalOwnerDiscordId: '900000000000000001',
+        closedToNewUsers: false,
+      },
     });
     // The re-homed one is EXCLUDED from the delete set — otherwise the cascade
     // would take it (and every other user's data on it) anyway, making the
     // ownership change pointless.
     expect(result.deletedCharacters).toEqual([SOLO]);
+    expect(result.reHomedCharacters).toEqual([SHARED]);
+    expect(result.charactersReHomed).toBe(1);
+  });
+
+  it('clears originalOwnerDiscordId and sets closedToNewUsers=true for self-serve mode', async () => {
+    const { tx, updateMany } = makeTx([{ personalityId: 'x1' }]);
+
+    const result = await reHomeCrossUserCharacters(tx, {
+      userId: 'departed-uuid',
+      originalOwnerDiscordId: null,
+      closedToNewUsers: true,
+      sentinelId: SENTINEL,
+      ownedCharacters: [SHARED, SOLO],
+    });
+
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['x1'] } },
+      data: {
+        ownerId: SENTINEL,
+        originalOwnerDiscordId: null,
+        closedToNewUsers: true,
+      },
+    });
+    expect(result.deletedCharacters).toEqual([SOLO]);
+    expect(result.reHomedCharacters).toEqual([SHARED]);
     expect(result.charactersReHomed).toBe(1);
   });
 
@@ -48,33 +78,39 @@ describe('reHomeCrossUserCharacters', () => {
     const { tx, updateMany } = makeTx([]);
 
     const result = await reHomeCrossUserCharacters(tx, {
-      ...ARGS,
+      ...RETENTION_ARGS,
       ownedCharacters: [SOLO],
     });
 
     expect(updateMany).not.toHaveBeenCalled();
     expect(result.deletedCharacters).toEqual([SOLO]);
+    expect(result.reHomedCharacters).toEqual([]);
     expect(result.charactersReHomed).toBe(0);
   });
 
   it('short-circuits for a user who owns no characters', async () => {
     const { tx } = makeTx([]);
 
-    const result = await reHomeCrossUserCharacters(tx, { ...ARGS, ownedCharacters: [] });
+    const result = await reHomeCrossUserCharacters(tx, { ...RETENTION_ARGS, ownedCharacters: [] });
 
     expect(tx.$queryRaw).not.toHaveBeenCalled();
-    expect(result).toEqual({ deletedCharacters: [], charactersReHomed: 0 });
+    expect(result).toEqual({
+      deletedCharacters: [],
+      reHomedCharacters: [],
+      charactersReHomed: 0,
+    });
   });
 
   it('deletes nothing when EVERY owned character has reach', async () => {
     const { tx } = makeTx([{ personalityId: 'x1' }, { personalityId: 'z1' }]);
 
     const result = await reHomeCrossUserCharacters(tx, {
-      ...ARGS,
+      ...RETENTION_ARGS,
       ownedCharacters: [SHARED, SOLO],
     });
 
     expect(result.deletedCharacters).toEqual([]);
+    expect(result.reHomedCharacters).toEqual([SHARED, SOLO]);
     expect(result.charactersReHomed).toBe(2);
   });
 });

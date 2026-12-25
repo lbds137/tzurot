@@ -23,6 +23,8 @@ interface CanUserViewPersonalityOptions {
   personalityId: string;
   /** Whether the personality is public */
   isPublic: boolean;
+  /** Whether the personality is closed to new users (retained on holding account) */
+  closedToNewUsers: boolean;
   /** Owner ID of the personality */
   ownerId: string;
   /** Discord user ID (for bot owner check) */
@@ -98,29 +100,75 @@ export async function canUserEditPersonality(
 }
 
 /**
+ * Check whether `userId` already has any data (memories, conversation history,
+ * or extracted facts) with `personalityId` under any of their personas.
+ * Single-source rule matching `crossUserReach.ts` and `PersonalityLoader.buildAccessFilter`.
+ */
+export async function hasUserDataWithPersonality(
+  prisma: PrismaClient,
+  userId: string,
+  personalityId: string
+): Promise<boolean> {
+  const where = { personalityId, persona: { ownerId: userId } };
+  const [memory, history, fact] = await Promise.all([
+    prisma.memory.findFirst({ where, select: { id: true } }),
+    prisma.conversationHistory.findFirst({ where, select: { id: true } }),
+    prisma.memoryFact.findFirst({ where, select: { id: true } }),
+  ]);
+  return memory !== null || history !== null || fact !== null;
+}
+
+/**
+ * Prisma where-clause for all personalities visible to `userId` (open public,
+ * owned/co-owned, or closed public with existing user data). Mirrors
+ * `PersonalityLoader.buildAccessFilter` so alias shadow probes agree with the
+ * resolver's visibility rules.
+ */
+export function buildUserVisiblePersonalityWhere(userId: string): Prisma.PersonalityWhereInput {
+  return {
+    OR: [
+      { isPublic: true, closedToNewUsers: false },
+      { ownerId: userId },
+      { owners: { some: { userId } } },
+      {
+        isPublic: true,
+        closedToNewUsers: true,
+        OR: [
+          { memories: { some: { persona: { ownerId: userId } } } },
+          { conversationHistory: { some: { persona: { ownerId: userId } } } },
+          { memoryFacts: { some: { persona: { ownerId: userId } } } },
+        ],
+      },
+    ],
+  };
+}
+
+/**
  * Check if user has view access to a personality
  * Access is granted if:
  * - User is bot owner (admin bypass)
- * - Personality is public
+ * - Personality is open public (isPublic && !closedToNewUsers)
  * - User owns the personality directly
  * - User is in PersonalityOwner table
+ * - Personality is closed public (isPublic && closedToNewUsers) and user already has data with it
  */
 export async function canUserViewPersonality(
   options: CanUserViewPersonalityOptions
 ): Promise<boolean> {
-  const { prisma, userId, personalityId, isPublic, ownerId, discordUserId } = options;
+  const { prisma, userId, personalityId, isPublic, closedToNewUsers, ownerId, discordUserId } =
+    options;
 
   // Bot owner can view any personality
   if (isBotOwner(discordUserId)) {
     return true;
   }
 
-  // Public personalities are viewable by everyone
-  if (isPublic) {
+  // Open public personalities are viewable by everyone
+  if (isPublic && !closedToNewUsers) {
     return true;
   }
 
-  // User must exist and be owner
+  // Closed public and private personalities require an existing user
   if (userId === null) {
     return false;
   }
@@ -139,8 +187,17 @@ export async function canUserViewPersonality(
       },
     },
   });
+  if (ownerEntry !== null) {
+    return true;
+  }
 
-  return ownerEntry !== null;
+  // Closed public personalities remain visible to users who already have data with them.
+  // Private personalities are owner/co-owner only (never data-holder).
+  if (isPublic && closedToNewUsers) {
+    return hasUserDataWithPersonality(prisma, userId, personalityId);
+  }
+
+  return false;
 }
 
 /**
@@ -154,6 +211,7 @@ export interface VisiblePersonality {
   name: string;
   ownerId: string;
   isPublic: boolean;
+  closedToNewUsers: boolean;
 }
 
 /**
@@ -174,7 +232,14 @@ export async function requireVisiblePersonality(
 ): Promise<VisiblePersonality | null> {
   const personality = await prisma.personality.findUnique({
     where,
-    select: { id: true, slug: true, name: true, ownerId: true, isPublic: true },
+    select: {
+      id: true,
+      slug: true,
+      name: true,
+      ownerId: true,
+      isPublic: true,
+      closedToNewUsers: true,
+    },
   });
   if (personality === null) {
     sendError(res, ErrorResponses.notFound('Personality'));
@@ -186,6 +251,7 @@ export async function requireVisiblePersonality(
     userId: resolveProvisionedUserId(req),
     personalityId: personality.id,
     isPublic: personality.isPublic,
+    closedToNewUsers: personality.closedToNewUsers,
     ownerId: personality.ownerId,
     discordUserId: req.userId ?? '',
   });
