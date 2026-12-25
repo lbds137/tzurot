@@ -144,6 +144,7 @@ model User {
   personalityAliases    PersonalityAlias[]         @relation("UserAliases")
   guildInfos            UserGuildInfo[]
   jobResults            JobResult[]
+  presetChangeNotices   PresetChangeNotice[]
 
   @@index([discordId])
   @@index([defaultLlmConfigId])
@@ -391,11 +392,37 @@ model LlmConfig {
   adminGlobalVisionDefault          AdminSettings[]                  @relation("AdminGlobalDefaultVisionConfig")
   adminFreeLlmDefault               AdminSettings[]                  @relation("AdminFreeDefaultLlmConfig")
   adminFreeVisionDefault            AdminSettings[]                  @relation("AdminFreeDefaultVisionConfig")
+  presetChangeNotices               PresetChangeNotice[]
 
   @@unique([ownerId, name], map: "llm_configs_owner_id_name_key")
   @@index([ownerId])
   @@index([isGlobal])
   @@map("llm_configs")
+}
+
+/// One-time preset-change notices (TASK-1922): a row per picker per
+/// notice-worthy edit (model/provider change, or isGlobal true -> false) of a
+/// preset they picked. Delivered once on the picker's next reply, then deleted
+/// via the post-send ack; a row whose config the user no longer picks is
+/// deleted at lookup. Ephemeral per-user delivery state — the table stays out
+/// of the bidirectional LWW sync (EXCLUDED_TABLES in syncTables.ts), so
+/// @default(uuid()) like LlmDiagnosticLog.
+model PresetChangeNotice {
+  id          String   @id @default(uuid()) @db.Uuid
+  /// Internal user id of the picker (User.id); the Discord snowflake never appears here
+  userId      String   @map("user_id") @db.Uuid
+  llmConfigId String   @map("llm_config_id") @db.Uuid
+  /// Config name snapshot taken at write time; survives later renames
+  presetName  String   @map("preset_name")
+  /// 'updated' (model or provider changed) or 'unshared' (isGlobal true -> false); values enforced in code
+  changeKind  String   @map("change_kind")
+  createdAt   DateTime @default(now()) @map("created_at")
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  llmConfig   LlmConfig @relation(fields: [llmConfigId], references: [id], onDelete: Cascade)
+
+  /// Backs the reply-time lookup (WHERE user_id ORDER BY created_at, id)
+  @@index([userId, createdAt])
+  @@map("preset_change_notices")
 }
 
 model PersonalityDefaultConfig {
