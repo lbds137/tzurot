@@ -350,10 +350,6 @@ export const PersonalityDeletePreviewResponseSchema = z.object({
   willRetain: z.boolean(),
 });
 
-export type PersonalityDeletePreviewResponse = z.infer<
-  typeof PersonalityDeletePreviewResponseSchema
->;
-
 // ============================================================================
 // DELETE /user/personality/:slug
 // Deletes a personality (or retains it on the holding account when other
