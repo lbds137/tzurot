@@ -540,7 +540,7 @@ describe('ResultsListener - JobResult Construction', () => {
             consumer: 'bot-client-primary',
             group: 'bot-client-results',
           },
-          'Boot-time XAUTOCLAIM failed; continuing with consume loop'
+          'XAUTOCLAIM failed; continuing with consume loop'
         );
         expect(redis.xreadgroup).toHaveBeenCalled();
       } finally {
@@ -548,10 +548,31 @@ describe('ResultsListener - JobResult Construction', () => {
         await Promise.resolve();
       }
     });
+
+    it('suppresses xautoclaim error warning when listener has already stopped', async () => {
+      const listener = new ResultsListener();
+      const redis = getLastStreamRedis();
+      const claimStarted = createDeferred<void>();
+      const claimDeferred = createDeferred<[string, string[], string[]]>();
+
+      redis.xautoclaim.mockImplementationOnce(async () => {
+        claimStarted.resolve(undefined);
+        return claimDeferred.promise;
+      });
+
+      const startPromise = listener.start(vi.fn().mockResolvedValue(undefined));
+      await claimStarted.promise;
+
+      await listener.stop();
+      claimDeferred.reject(new Error('Connection is closed'));
+      await startPromise;
+
+      expect(mockLogger.warn).not.toHaveBeenCalled();
+    });
   });
 
   describe('pending poison-entry handling, retries, and pagination', () => {
-    it('immediately ACKs trimmed (null fields), missing-result, and unparseable JSON entries without invoking onResult', async () => {
+    it('immediately ACKs trimmed (null fields), missing/blank jobId, missing-result, and unparseable JSON entries without invoking onResult', async () => {
       const listener = new ResultsListener();
       const redis = getLastStreamRedis();
       const onResult = vi.fn().mockResolvedValue(undefined);
@@ -566,6 +587,11 @@ describe('ResultsListener - JobResult Construction', () => {
               ['1700000000001-0', null],
               ['1700000000002-0', ['jobId', 'job-bad-json', 'result', '{not-valid-json']],
               ['1700000000003-0', ['jobId', 'job-missing-result']],
+              ['1700000000004-0', ['result', JSON.stringify({ content: 'no job id' })]],
+              [
+                '1700000000005-0',
+                ['jobId', '   ', 'result', JSON.stringify({ content: 'blank job id' })],
+              ],
             ],
           ],
         ])
@@ -579,7 +605,7 @@ describe('ResultsListener - JobResult Construction', () => {
         await done.promise;
 
         expect(onResult).not.toHaveBeenCalled();
-        expect(redis.xack).toHaveBeenCalledTimes(3);
+        expect(redis.xack).toHaveBeenCalledTimes(5);
         expect(redis.xack).toHaveBeenNthCalledWith(
           1,
           'job-results',
@@ -598,6 +624,18 @@ describe('ResultsListener - JobResult Construction', () => {
           'bot-client-results',
           '1700000000003-0'
         );
+        expect(redis.xack).toHaveBeenNthCalledWith(
+          4,
+          'job-results',
+          'bot-client-results',
+          '1700000000004-0'
+        );
+        expect(redis.xack).toHaveBeenNthCalledWith(
+          5,
+          'job-results',
+          'bot-client-results',
+          '1700000000005-0'
+        );
         expect(mockLogger.warn).toHaveBeenCalledWith(
           { messageId: '1700000000001-0' },
           'Acknowledging trimmed/null Redis Stream entry'
@@ -609,6 +647,14 @@ describe('ResultsListener - JobResult Construction', () => {
         expect(mockLogger.error).toHaveBeenCalledWith(
           { err: expect.any(Error), messageId: '1700000000003-0', jobId: 'job-missing-result' },
           'Acknowledging unparseable job result entry'
+        );
+        expect(mockLogger.error).toHaveBeenCalledWith(
+          { messageId: '1700000000004-0', jobId: undefined },
+          'Acknowledging job result entry with missing jobId'
+        );
+        expect(mockLogger.error).toHaveBeenCalledWith(
+          { messageId: '1700000000005-0', jobId: '   ' },
+          'Acknowledging job result entry with missing jobId'
         );
       } finally {
         const stopPromise = listener.stop();
@@ -1192,6 +1238,419 @@ describe('ResultsListener - JobResult Construction', () => {
       );
       expect(streamRedis.disconnect).toHaveBeenCalledTimes(1);
       expect(leaseRedis.quit).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('cross-channel concurrent delivery', () => {
+    function makeRawEntry(messageId: string, jobId: string, content: string): [string, string[]] {
+      return [
+        messageId,
+        [
+          'jobId',
+          jobId,
+          'requestId',
+          `req-${jobId}`,
+          'result',
+          JSON.stringify({ content, success: true }),
+          'completedAt',
+          '2025-11-15T08:00:00.000Z',
+        ],
+      ];
+    }
+
+    it('delivers and ACKs channel B while slow channel A is blocked in the same batch', async () => {
+      const listener = new ResultsListener();
+      const redis = getLastStreamRedis();
+      const aStarted = createDeferred<void>();
+      const finishA = createDeferred<void>();
+      const bAcked = createDeferred<void>();
+      const aAcked = createDeferred<void>();
+      const holdBlock = createDeferred<null>();
+
+      const channelByJob: Record<string, string> = {
+        'job-a': 'channel-a',
+        'job-b': 'channel-b',
+      };
+
+      const onResult = vi.fn(async (jobId: string) => {
+        if (jobId === 'job-a') {
+          aStarted.resolve(undefined);
+          await finishA.promise;
+        }
+      });
+
+      redis.xack.mockImplementation(async (_stream: string, _group: string, messageId: string) => {
+        if (messageId === '1700000000602-0') {
+          bAcked.resolve(undefined);
+        }
+        if (messageId === '1700000000601-0') {
+          aAcked.resolve(undefined);
+        }
+        return 1;
+      });
+
+      redis.xreadgroup
+        .mockResolvedValueOnce([
+          [
+            'job-results',
+            [
+              makeRawEntry('1700000000601-0', 'job-a', 'slow'),
+              makeRawEntry('1700000000602-0', 'job-b', 'fast'),
+            ],
+          ],
+        ])
+        .mockImplementation(async () => holdBlock.promise);
+
+      try {
+        await listener.start(onResult, {
+          resolveChannelKey: jobId => channelByJob[jobId],
+        });
+
+        await aStarted.promise;
+        await bAcked.promise;
+
+        // Channel B completed and ACKed while channel A is still blocked
+        expect(onResult).toHaveBeenCalledWith('job-b', { content: 'fast', success: true });
+        expect(redis.xack).toHaveBeenCalledWith(
+          'job-results',
+          'bot-client-results',
+          '1700000000602-0'
+        );
+        expect(redis.xack).not.toHaveBeenCalledWith(
+          'job-results',
+          'bot-client-results',
+          '1700000000601-0'
+        );
+
+        finishA.resolve(undefined);
+        await aAcked.promise;
+        expect(redis.xack).toHaveBeenCalledWith(
+          'job-results',
+          'bot-client-results',
+          '1700000000601-0'
+        );
+      } finally {
+        finishA.resolve(undefined);
+        const stopPromise = listener.stop();
+        holdBlock.resolve(null);
+        await stopPromise;
+      }
+    });
+
+    it('delivers and ACKs channel B from a subsequent batch while channel A from batch 1 is still blocked', async () => {
+      const listener = new ResultsListener();
+      const redis = getLastStreamRedis();
+      const aStarted = createDeferred<void>();
+      const finishA = createDeferred<void>();
+      const bAcked = createDeferred<void>();
+      const aAcked = createDeferred<void>();
+      const holdBlock = createDeferred<null>();
+
+      const channelByJob: Record<string, string> = {
+        'job-a': 'channel-a',
+        'job-b': 'channel-b',
+      };
+
+      const onResult = vi.fn(async (jobId: string) => {
+        if (jobId === 'job-a') {
+          aStarted.resolve(undefined);
+          await finishA.promise;
+        }
+      });
+
+      redis.xack.mockImplementation(async (_stream: string, _group: string, messageId: string) => {
+        if (messageId === '1700000000612-0') {
+          bAcked.resolve(undefined);
+        }
+        if (messageId === '1700000000611-0') {
+          aAcked.resolve(undefined);
+        }
+        return 1;
+      });
+
+      redis.xreadgroup
+        // Pass 1 pending: empty
+        .mockResolvedValueOnce([['job-results', []]])
+        // Pass 1 new ('>'): slow channel A
+        .mockResolvedValueOnce([makeStreamEntry('1700000000611-0', 'job-a', 'slow')])
+        // Pass 2 pending: empty
+        .mockResolvedValueOnce([['job-results', []]])
+        // Pass 2 new ('>'): fast channel B
+        .mockResolvedValueOnce([makeStreamEntry('1700000000612-0', 'job-b', 'fast')])
+        .mockImplementation(async () => holdBlock.promise);
+
+      try {
+        await listener.start(onResult, {
+          resolveChannelKey: jobId => channelByJob[jobId],
+        });
+
+        await aStarted.promise;
+        await bAcked.promise;
+
+        expect(redis.xack).toHaveBeenCalledWith(
+          'job-results',
+          'bot-client-results',
+          '1700000000612-0'
+        );
+        expect(redis.xack).not.toHaveBeenCalledWith(
+          'job-results',
+          'bot-client-results',
+          '1700000000611-0'
+        );
+
+        finishA.resolve(undefined);
+        await aAcked.promise;
+        expect(redis.xack).toHaveBeenCalledWith(
+          'job-results',
+          'bot-client-results',
+          '1700000000611-0'
+        );
+      } finally {
+        finishA.resolve(undefined);
+        const stopPromise = listener.stop();
+        holdBlock.resolve(null);
+        await stopPromise;
+      }
+    });
+
+    it('serializes two deliveries in the same channel in order until the first completes and ACKs', async () => {
+      const listener = new ResultsListener();
+      const redis = getLastStreamRedis();
+      const a1Started = createDeferred<void>();
+      const finishA1 = createDeferred<void>();
+      const a2Acked = createDeferred<void>();
+      const holdBlock = createDeferred<null>();
+      const events: string[] = [];
+
+      const onResult = vi.fn(async (jobId: string) => {
+        events.push(`start:${jobId}`);
+        if (jobId === 'job-a1') {
+          a1Started.resolve(undefined);
+          await finishA1.promise;
+        }
+        events.push(`end:${jobId}`);
+      });
+
+      redis.xack.mockImplementation(async (_stream: string, _group: string, messageId: string) => {
+        events.push(`xack:${messageId}`);
+        if (messageId === '1700000000622-0') {
+          a2Acked.resolve(undefined);
+        }
+        return 1;
+      });
+
+      redis.xreadgroup
+        .mockResolvedValueOnce([
+          [
+            'job-results',
+            [
+              makeRawEntry('1700000000621-0', 'job-a1', 'first'),
+              makeRawEntry('1700000000622-0', 'job-a2', 'second'),
+            ],
+          ],
+        ])
+        .mockImplementation(async () => holdBlock.promise);
+
+      try {
+        await listener.start(onResult, {
+          resolveChannelKey: () => 'channel-a',
+        });
+
+        await a1Started.promise;
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(events).toEqual(['start:job-a1']);
+
+        finishA1.resolve(undefined);
+        await a2Acked.promise;
+
+        expect(events).toEqual([
+          'start:job-a1',
+          'end:job-a1',
+          'xack:1700000000621-0',
+          'start:job-a2',
+          'end:job-a2',
+          'xack:1700000000622-0',
+        ]);
+      } finally {
+        finishA1.resolve(undefined);
+        const stopPromise = listener.stop();
+        holdBlock.resolve(null);
+        await stopPromise;
+      }
+    });
+
+    it('caps concurrent deliveries across distinct channels at maxConcurrency', async () => {
+      const listener = new ResultsListener();
+      const redis = getLastStreamRedis();
+      const finishA = createDeferred<void>();
+      const finishB = createDeferred<void>();
+      const finishC = createDeferred<void>();
+      const twoStarted = createDeferred<void>();
+      const cStarted = createDeferred<void>();
+      const allAcked = createDeferred<void>();
+      const holdBlock = createDeferred<null>();
+      const started: string[] = [];
+      let ackCount = 0;
+
+      const channelByJob: Record<string, string> = {
+        'job-a': 'channel-a',
+        'job-b': 'channel-b',
+        'job-c': 'channel-c',
+      };
+
+      const onResult = vi.fn(async (jobId: string) => {
+        started.push(jobId);
+        if (started.length === 2) {
+          twoStarted.resolve(undefined);
+        }
+        if (jobId === 'job-c') {
+          cStarted.resolve(undefined);
+          await finishC.promise;
+          return;
+        }
+        if (jobId === 'job-a') {
+          await finishA.promise;
+          return;
+        }
+        await finishB.promise;
+      });
+
+      redis.xack.mockImplementation(async () => {
+        ackCount += 1;
+        if (ackCount === 3) {
+          allAcked.resolve(undefined);
+        }
+        return 1;
+      });
+
+      redis.xreadgroup
+        .mockResolvedValueOnce([
+          [
+            'job-results',
+            [
+              makeRawEntry('1700000000631-0', 'job-a', 'a'),
+              makeRawEntry('1700000000632-0', 'job-b', 'b'),
+              makeRawEntry('1700000000633-0', 'job-c', 'c'),
+            ],
+          ],
+        ])
+        .mockImplementation(async () => holdBlock.promise);
+
+      try {
+        await listener.start(onResult, {
+          resolveChannelKey: jobId => channelByJob[jobId],
+          maxConcurrency: 2,
+        });
+
+        await twoStarted.promise;
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(started).toEqual(['job-a', 'job-b']);
+
+        finishA.resolve(undefined);
+        await cStarted.promise;
+        expect(started).toEqual(['job-a', 'job-b', 'job-c']);
+
+        finishB.resolve(undefined);
+        finishC.resolve(undefined);
+        await allAcked.promise;
+        expect(redis.xack).toHaveBeenCalledTimes(3);
+      } finally {
+        finishA.resolve(undefined);
+        finishB.resolve(undefined);
+        finishC.resolve(undefined);
+        const stopPromise = listener.stop();
+        holdBlock.resolve(null);
+        await stopPromise;
+      }
+    });
+
+    it('skips re-dispatching an in-flight messageId on subsequent pending XREADGROUP 0 re-reads while delivering channel B', async () => {
+      const listener = new ResultsListener();
+      const redis = getLastStreamRedis();
+      const aStarted = createDeferred<void>();
+      const finishA = createDeferred<void>();
+      const bAcked = createDeferred<void>();
+      const aAcked = createDeferred<void>();
+      const holdBlock = createDeferred<null>();
+
+      const channelByJob: Record<string, string> = {
+        'job-a': 'channel-a',
+        'job-b': 'channel-b',
+      };
+
+      const onResult = vi.fn(async (jobId: string) => {
+        if (jobId === 'job-a') {
+          aStarted.resolve(undefined);
+          await finishA.promise;
+        }
+      });
+
+      redis.xack.mockImplementation(async (_stream: string, _group: string, messageId: string) => {
+        if (messageId === '1700000000642-0') {
+          bAcked.resolve(undefined);
+        }
+        if (messageId === '1700000000641-0') {
+          aAcked.resolve(undefined);
+        }
+        return 1;
+      });
+
+      redis.xreadgroup
+        // Pass 1 pending ('0'): slow channel A enters in-flight
+        .mockResolvedValueOnce([makeStreamEntry('1700000000641-0', 'job-a', 'slow')])
+        // Pass 1 new ('>'): null
+        .mockResolvedValueOnce(null)
+        // Pass 2 pending ('1700000000641-0'): empty -> resets cursor to '0'
+        .mockResolvedValueOnce([['job-results', []]])
+        // Pass 2 new ('>'): null
+        .mockResolvedValueOnce(null)
+        // Pass 3 pending ('0'): returns same in-flight entry A alongside channel B
+        .mockResolvedValueOnce([
+          [
+            'job-results',
+            [
+              makeRawEntry('1700000000641-0', 'job-a', 'slow'),
+              makeRawEntry('1700000000642-0', 'job-b', 'fast'),
+            ],
+          ],
+        ])
+        .mockImplementation(async () => holdBlock.promise);
+
+      try {
+        await listener.start(onResult, {
+          resolveChannelKey: jobId => channelByJob[jobId],
+        });
+
+        await aStarted.promise;
+        await bAcked.promise;
+
+        const jobACalls = onResult.mock.calls.filter(call => call[0] === 'job-a');
+        const jobBCalls = onResult.mock.calls.filter(call => call[0] === 'job-b');
+        expect(jobACalls).toHaveLength(1);
+        expect(jobBCalls).toHaveLength(1);
+
+        finishA.resolve(undefined);
+        await aAcked.promise;
+        // Drain pending microtasks so any un-deduplicated queued duplicate for
+        // channel A would be pumped and delivered once the first delivery finishes.
+        await new Promise<void>(resolve => setImmediate(resolve));
+        expect(onResult.mock.calls.filter(call => call[0] === 'job-a')).toHaveLength(1);
+        expect(redis.xack).toHaveBeenCalledTimes(2);
+        expect(redis.xack).toHaveBeenCalledWith(
+          'job-results',
+          'bot-client-results',
+          '1700000000641-0'
+        );
+      } finally {
+        finishA.resolve(undefined);
+        const stopPromise = listener.stop();
+        holdBlock.resolve(null);
+        await stopPromise;
+      }
     });
   });
 });

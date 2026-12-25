@@ -257,4 +257,89 @@ describe('ResultsLeaseCoordinator', () => {
     await Promise.resolve();
     expect(lease.isHeld).toBe(false);
   });
+
+  it('anchors lastRenewedAt to renewal send time rather than slow reply arrival time', async () => {
+    vi.useFakeTimers();
+    const redis = createMockRedis();
+    let resolveSlowRenewal!: (value: number) => void;
+    const slowRenewal = new Promise<number>(resolve => {
+      resolveSlowRenewal = resolve;
+    });
+    const hungNextRenewal = new Promise<number>(() => undefined);
+
+    redis.set.mockResolvedValueOnce('OK');
+    redis.eval.mockReturnValueOnce(slowRenewal).mockReturnValueOnce(hungNextRenewal);
+
+    const lease = new ResultsLeaseCoordinator(
+      redis as unknown as IORedis,
+      'bot-client-primary',
+      () => true
+    );
+
+    await lease.tryAcquire();
+
+    // +10s: renewal starts (sentAt = 10_000) and stays in flight
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(redis.eval).toHaveBeenCalledTimes(1);
+
+    // +22s (12s later): slow renewal resolves with 1; lastRenewedAt anchors at 10_000
+    await vi.advanceTimersByTimeAsync(12_000);
+    resolveSlowRenewal(1);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(lease.isHeld).toBe(true);
+
+    // +29.999s (19.999s after sentAt = 10s): still held
+    await vi.advanceTimersByTimeAsync(7_999);
+    expect(lease.isHeld).toBe(true);
+
+    // +30s (20s after sentAt = 10s): expires locally even though reply arrived only 8s ago
+    await vi.advanceTimersByTimeAsync(1);
+    expect(lease.isHeld).toBe(false);
+
+    await lease.release();
+  });
+
+  it('invokes onLeaseLost when renewal returns 0 and when renewal fails near TTL expiry', async () => {
+    vi.useFakeTimers();
+
+    // Branch 1: renewal returns 0
+    const redisLost = createMockRedis();
+    redisLost.set.mockResolvedValueOnce('OK');
+    redisLost.eval.mockResolvedValueOnce(0);
+    const onLeaseLostZero = vi.fn();
+
+    const leaseZero = new ResultsLeaseCoordinator(
+      redisLost as unknown as IORedis,
+      'bot-client-primary',
+      () => true,
+      onLeaseLostZero
+    );
+
+    await leaseZero.tryAcquire();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(leaseZero.isHeld).toBe(false);
+    expect(onLeaseLostZero).toHaveBeenCalledTimes(1);
+
+    // Branch 2: repeated renewal errors reach near-TTL expiry
+    const redisErr = createMockRedis();
+    redisErr.set.mockResolvedValueOnce('OK');
+    redisErr.eval.mockRejectedValue(new Error('Redis timeout'));
+    const onLeaseLostError = vi.fn();
+
+    const leaseErr = new ResultsLeaseCoordinator(
+      redisErr as unknown as IORedis,
+      'bot-client-primary',
+      () => true,
+      onLeaseLostError
+    );
+
+    await leaseErr.tryAcquire();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(onLeaseLostError).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(leaseErr.isHeld).toBe(false);
+    expect(onLeaseLostError).toHaveBeenCalledTimes(1);
+  });
 });

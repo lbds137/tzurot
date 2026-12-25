@@ -13,8 +13,14 @@ import { getConfig } from '@tzurot/common-types/config/config';
 import { type LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { parseRedisUrl, createBullMQRedisConfig } from '@tzurot/common-types/utils/redis';
+import {
+  DEFAULT_CHANNEL_KEY,
+  parseDeliveryEntry,
+  resolveStreamDeliveryAttempts,
+  ResultsDeliveryDispatcher,
+} from './resultsDeliveryDispatcher.js';
 import { LEASE_RETRY_MS, ResultsLeaseCoordinator, sleepUnref } from './resultsListenerLease.js';
-import { extractStreamEntries, parseFieldPairs, type StreamEntry } from './resultsStreamParsing.js';
+import { extractStreamEntries, type StreamEntry } from './resultsStreamParsing.js';
 
 const logger = createLogger('ResultsListener');
 const config = getConfig();
@@ -39,14 +45,20 @@ const AUTOCLAIM_MIN_IDLE_MS = 60_000;
 const AUTOCLAIM_COUNT = 100;
 const MAX_AUTOCLAIM_BATCHES = 100;
 
+export interface ResultsListenerStartOptions {
+  resolveChannelKey?: (jobId: string) => string | undefined;
+  maxConcurrency?: number;
+}
+
 export class ResultsListener {
   private redis: IORedis;
   private leaseRedis: IORedis;
   private isListening = false;
   private onResult?: (jobId: string, result: LLMGenerationResult) => Promise<void>;
+  private resolveChannelKey?: (jobId: string) => string | undefined;
+  private dispatcher?: ResultsDeliveryDispatcher;
   private readonly lease: ResultsLeaseCoordinator;
   private readonly failedAttempts = new Map<string, number>();
-  private activeProcessPromise: Promise<void> | null = null;
 
   constructor() {
     // Create dedicated Redis connection for consuming stream
@@ -94,18 +106,28 @@ export class ResultsListener {
     this.lease = new ResultsLeaseCoordinator(
       this.leaseRedis,
       CONSUMER_NAME,
-      () => this.isListening
+      () => this.isListening,
+      () => {
+        this.dispatcher?.wakeWaiters();
+      }
     );
   }
 
   /**
    * Start listening for job results
    * @param onResult Callback to handle completed results
+   * @param options Optional channel key resolver and concurrency cap
    */
   async start(
-    onResult: (jobId: string, result: LLMGenerationResult) => Promise<void>
+    onResult: (jobId: string, result: LLMGenerationResult) => Promise<void>,
+    options?: ResultsListenerStartOptions
   ): Promise<void> {
     this.onResult = onResult;
+    this.resolveChannelKey = options?.resolveChannelKey;
+    this.dispatcher = new ResultsDeliveryDispatcher({
+      maxConcurrency: options?.maxConcurrency,
+      canDispatch: () => this.isListening && this.lease.isHeld,
+    });
 
     try {
       // Connect to Redis (manual since lazyConnect is true)
@@ -179,12 +201,9 @@ export class ResultsListener {
    */
   async stop(): Promise<void> {
     this.isListening = false;
-    const inFlight = this.activeProcessPromise;
-    if (inFlight !== null) {
-      const drained = await Promise.race([
-        inFlight.catch(() => undefined).then(() => true),
-        sleepUnref(STOP_DRAIN_TIMEOUT_MS).then(() => false),
-      ]);
+    this.dispatcher?.wakeWaiters();
+    if (this.dispatcher !== undefined) {
+      const drained = await this.dispatcher.drain(STOP_DRAIN_TIMEOUT_MS);
       if (!drained) {
         logger.warn(
           { timeoutMs: STOP_DRAIN_TIMEOUT_MS },
@@ -197,16 +216,6 @@ export class ResultsListener {
     this.redis.disconnect();
     await this.leaseRedis.quit();
     logger.info('Stopped listening');
-  }
-
-  private runProcessEntries(entries: StreamEntry[]): Promise<void> {
-    const work = this.processEntries(entries).finally(() => {
-      if (this.activeProcessPromise === work) {
-        this.activeProcessPromise = null;
-      }
-    });
-    this.activeProcessPromise = work;
-    return work;
   }
 
   private async waitForLeaseAndConsume(): Promise<void> {
@@ -252,9 +261,12 @@ export class ResultsListener {
         }
       }
     } catch (error) {
+      if (!this.isListening) {
+        return;
+      }
       logger.warn(
         { err: error, consumer: CONSUMER_NAME, group: CONSUMER_GROUP },
-        'Boot-time XAUTOCLAIM failed; continuing with consume loop'
+        'XAUTOCLAIM failed; continuing with consume loop'
       );
       return;
     }
@@ -307,22 +319,41 @@ export class ResultsListener {
     }
   }
 
+  private readStreamGroup(cursor: string, count: number, blockMs?: number): Promise<unknown> {
+    if (blockMs !== undefined) {
+      return this.redis.xreadgroup(
+        'GROUP',
+        CONSUMER_GROUP,
+        CONSUMER_NAME,
+        'COUNT',
+        count,
+        'BLOCK',
+        blockMs,
+        'STREAMS',
+        STREAM_NAME,
+        cursor
+      );
+    }
+    return this.redis.xreadgroup(
+      'GROUP',
+      CONSUMER_GROUP,
+      CONSUMER_NAME,
+      'COUNT',
+      count,
+      'STREAMS',
+      STREAM_NAME,
+      cursor
+    );
+  }
+
   private async consumeBatch(pendingCursor: string): Promise<string> {
+    await this.dispatcher?.waitForCapacity();
     if (!this.isListening || !this.lease.isHeld) {
       return '0';
     }
 
     // Read pending messages first (messages that were read but not ACKed)
-    const pendingMessages = await this.redis.xreadgroup(
-      'GROUP',
-      CONSUMER_GROUP,
-      CONSUMER_NAME,
-      'COUNT',
-      PENDING_READ_COUNT,
-      'STREAMS',
-      STREAM_NAME,
-      pendingCursor
-    );
+    const pendingMessages = await this.readStreamGroup(pendingCursor, PENDING_READ_COUNT);
 
     if (!this.isListening || !this.lease.isHeld) {
       return '0';
@@ -332,83 +363,76 @@ export class ResultsListener {
     let nextPendingCursor = '0';
 
     if (pendingEntries.length > 0) {
-      await this.runProcessEntries(pendingEntries);
+      await this.dispatchEntries(pendingEntries);
       if (!this.isListening || !this.lease.isHeld) {
         return '0';
       }
       nextPendingCursor = pendingEntries[pendingEntries.length - 1][0];
     }
 
+    await this.dispatcher?.waitForCapacity();
+    if (!this.isListening || !this.lease.isHeld) {
+      return '0';
+    }
+
     // Read new messages; skip BLOCK while draining a pending backlog so large
     // cutover queues drain rapidly without 5s pauses between batches.
-    const newMessages =
-      nextPendingCursor !== '0'
-        ? await this.redis.xreadgroup(
-            'GROUP',
-            CONSUMER_GROUP,
-            CONSUMER_NAME,
-            'COUNT',
-            READ_COUNT,
-            'STREAMS',
-            STREAM_NAME,
-            '>'
-          )
-        : await this.redis.xreadgroup(
-            'GROUP',
-            CONSUMER_GROUP,
-            CONSUMER_NAME,
-            'COUNT',
-            READ_COUNT,
-            'BLOCK',
-            BLOCK_MS,
-            'STREAMS',
-            STREAM_NAME,
-            '>'
-          );
+    const newMessages = await this.readStreamGroup(
+      '>',
+      READ_COUNT,
+      nextPendingCursor !== '0' ? undefined : BLOCK_MS
+    );
 
     const newEntries = extractStreamEntries(newMessages);
     if (newEntries.length > 0 && this.isListening && this.lease.isHeld) {
-      await this.runProcessEntries(newEntries);
+      await this.dispatchEntries(newEntries);
     }
 
     return this.isListening && this.lease.isHeld ? nextPendingCursor : '0';
   }
 
-  private async processEntries(entries: StreamEntry[]): Promise<void> {
+  private async dispatchEntries(entries: StreamEntry[]): Promise<void> {
     for (const [messageId, fields] of entries) {
       if (!this.isListening || !this.lease.isHeld) {
         break;
       }
-      await this.processEntry(messageId, fields);
+      if (this.dispatcher?.isInFlight(messageId) === true) {
+        continue;
+      }
+      const parsed = parseDeliveryEntry(fields);
+      if (parsed.kind !== 'valid') {
+        if (parsed.kind === 'trimmed') {
+          logger.warn({ messageId }, 'Acknowledging trimmed/null Redis Stream entry');
+        } else if (parsed.kind === 'missing-job-id') {
+          logger.error(
+            { messageId, jobId: parsed.jobId },
+            'Acknowledging job result entry with missing jobId'
+          );
+        } else {
+          logger.error(
+            { err: parsed.error, messageId, jobId: parsed.jobId },
+            'Acknowledging unparseable job result entry'
+          );
+        }
+        await this.redis.xack(STREAM_NAME, CONSUMER_GROUP, messageId);
+        this.failedAttempts.delete(messageId);
+        continue;
+      }
+
+      const channelKey = this.resolveChannelKey?.(parsed.jobId) ?? DEFAULT_CHANNEL_KEY;
+      this.dispatcher?.enqueue({
+        messageId,
+        channelKey,
+        run: () => this.deliverAndAck(messageId, parsed.jobId, parsed.result),
+      });
     }
   }
 
-  private async processEntry(messageId: string, fields: unknown): Promise<void> {
-    if (!Array.isArray(fields)) {
-      logger.warn({ messageId }, 'Acknowledging trimmed/null Redis Stream entry');
-      await this.redis.xack(STREAM_NAME, CONSUMER_GROUP, messageId);
-      this.failedAttempts.delete(messageId);
-      return;
-    }
-
-    const messageObj = parseFieldPairs(fields);
-    let parsedResult: LLMGenerationResult;
-    try {
-      if (typeof messageObj.result !== 'string') {
-        throw new Error('Missing result field in Redis Stream entry');
-      }
-      parsedResult = JSON.parse(messageObj.result) as LLMGenerationResult;
-    } catch (error) {
-      logger.error(
-        { err: error, messageId, jobId: messageObj.jobId },
-        'Acknowledging unparseable job result entry'
-      );
-      await this.redis.xack(STREAM_NAME, CONSUMER_GROUP, messageId);
-      this.failedAttempts.delete(messageId);
-      return;
-    }
-
-    const jobId = messageObj.jobId ?? '';
+  private async deliverAndAck(
+    messageId: string,
+    jobId: string,
+    parsedResult: LLMGenerationResult
+  ): Promise<void> {
     logger.info({ jobId, messageId }, 'Received job result');
 
     try {
@@ -420,9 +444,22 @@ export class ResultsListener {
       return;
     }
 
-    await this.redis.xack(STREAM_NAME, CONSUMER_GROUP, messageId);
-    this.failedAttempts.delete(messageId);
-    logger.debug({ messageId }, 'Acknowledged message');
+    if (await this.ackSafely(messageId)) {
+      logger.debug({ messageId }, 'Acknowledged message');
+    }
+  }
+
+  private async ackSafely(messageId: string): Promise<boolean> {
+    try {
+      await this.redis.xack(STREAM_NAME, CONSUMER_GROUP, messageId);
+      this.failedAttempts.delete(messageId);
+      return true;
+    } catch (error) {
+      if (this.isListening) {
+        logger.warn({ err: error, messageId }, 'Failed to acknowledge job result entry');
+      }
+      return false;
+    }
   }
 
   private async handleDeliveryFailure(
@@ -430,47 +467,23 @@ export class ResultsListener {
     jobId: string,
     error: unknown
   ): Promise<void> {
-    const attempts = await this.resolveDeliveryAttempts(messageId);
+    const attempts = await resolveStreamDeliveryAttempts({
+      redis: this.redis,
+      streamName: STREAM_NAME,
+      consumerGroup: CONSUMER_GROUP,
+      messageId,
+      failedAttempts: this.failedAttempts,
+      warn: (obj, msg) => logger.warn(obj, msg),
+    });
     if (attempts >= MAX_DELIVERY_ATTEMPTS) {
       logger.error(
         { err: error, messageId, jobId, attempts },
         'Dropping job result after max delivery attempts'
       );
-      await this.redis.xack(STREAM_NAME, CONSUMER_GROUP, messageId);
-      this.failedAttempts.delete(messageId);
+      await this.ackSafely(messageId);
       return;
     }
 
     logger.error({ err: error, messageId, attempts }, 'Error processing message - will retry');
-  }
-
-  private async resolveDeliveryAttempts(messageId: string): Promise<number> {
-    const localAttempts = (this.failedAttempts.get(messageId) ?? 0) + 1;
-    let attempts = localAttempts;
-
-    try {
-      const pendingReply: unknown = await this.redis.xpending(
-        STREAM_NAME,
-        CONSUMER_GROUP,
-        messageId,
-        messageId,
-        1
-      );
-      if (Array.isArray(pendingReply) && Array.isArray(pendingReply[0])) {
-        const entry = pendingReply[0] as unknown[];
-        const deliveryCount = entry[3];
-        if (typeof deliveryCount === 'number') {
-          attempts = Math.max(deliveryCount, localAttempts);
-        }
-      }
-    } catch (error) {
-      logger.warn(
-        { err: error, messageId },
-        'Failed to query XPENDING delivery count; falling back to in-memory counter'
-      );
-    }
-
-    this.failedAttempts.set(messageId, attempts);
-    return attempts;
   }
 }
