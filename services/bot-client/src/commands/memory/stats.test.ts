@@ -140,6 +140,10 @@ describe('handleStats', () => {
       'Memory Statistics',
       expect.stringContaining('other channels')
     );
+    expect(mockCreateInfoEmbed).toHaveBeenCalledWith(
+      'Memory Statistics',
+      expect.stringContaining('Memories are kept.')
+    );
   });
 
   it.each([

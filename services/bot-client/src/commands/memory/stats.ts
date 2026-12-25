@@ -25,7 +25,7 @@ const logger = createLogger('memory-stats');
 const MODE_PARAGRAPHS: Record<SessionMode, string | null> = {
   normal: null,
   fresh:
-    "**Fresh is on.** Replies aren't using your memories, the recap of recent days or your history from other channels. Nothing is deleted.",
+    "**Fresh is on.** Replies aren't using your memories, the recap of recent days or your history from other channels. Memories are kept.",
   offRecord: "**Off the record is on.** Replies still use your memories, but this chat isn't kept.",
   incognito:
     "**Incognito is on.** Replies aren't using your memories, the recap of recent days or your history from other channels, and this chat isn't kept.",

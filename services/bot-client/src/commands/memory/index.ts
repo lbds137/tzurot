@@ -8,12 +8,14 @@
  * - /memory search <query> [personality] [limit] - Semantic search of memories
  * - /memory delete <personality> [timeframe] - Batch delete memories (skips locked)
  * - /memory purge <personality> - Purge ALL memories for personality (typed confirmation)
- * - /memory fresh enable <personality> <duration> - Skip memories, recent-days recap, other channels (kept)
- * - /memory fresh disable <personality> - Use all three again
- * - /memory fresh status [personality] - Overview of active fresh sessions
- * - /memory incognito enable <personality> <duration> - Disable LTM writing (memories not saved)
- * - /memory incognito disable <personality> - Re-enable LTM writing
- * - /memory incognito status - Check incognito mode status
+ * - /memory mode set <mode> <character> [timeframe] - Set privacy mode (Normal, Fresh, Off the record, Incognito)
+ * - /memory mode status [character] - Overview of active privacy modes
+ * - /memory fresh enable <personality> <duration> - Repointed to /memory mode
+ * - /memory fresh disable <personality> - Repointed to /memory mode
+ * - /memory fresh status [personality] - Repointed to /memory mode
+ * - /memory incognito enable <personality> <duration> - Repointed to /memory mode
+ * - /memory incognito disable <personality> - Repointed to /memory mode
+ * - /memory incognito status - Repointed to /memory mode
  * - /memory incognito forget <personality> <timeframe> - Retroactively delete recent memories
  */
 
@@ -31,13 +33,21 @@ import { createTypedSubcommandRouter } from '../../utils/subcommandRouter.js';
 import { handleStats } from './stats.js';
 import { handleBrowse, MEMORY_BROWSE_PREFIX } from './browse.js';
 import { handleSearch, MEMORY_SEARCH_PREFIX } from './search.js';
-import { handleFreshEnable, handleFreshDisable, handleFreshStatus } from './fresh.js';
 import {
+  buildFreshSubcommandGroup,
+  handleFreshEnable,
+  handleFreshDisable,
+  handleFreshStatus,
+} from './fresh.js';
+import {
+  buildIncognitoSubcommandGroup,
   handleIncognitoEnable,
   handleIncognitoDisable,
   handleIncognitoStatus,
   handleIncognitoForget,
 } from './incognito.js';
+import { handleModeSet, handleModeStatus } from './mode.js';
+import { buildModeSubcommandGroup } from './modeCommandGroups.js';
 import { handleBatchDelete } from './batchDelete.js';
 import { handlePurge } from './purge.js';
 import { handlePersonalityAutocomplete, handleFactTagAutocomplete } from './autocomplete.js';
@@ -47,6 +57,17 @@ import { FACT_DETAIL_PREFIX } from './factsDetail.js';
 import { handleButton, handleModal, handleSelectMenu } from './interactionHandlers.js';
 
 const logger = createLogger('memory-command');
+
+/**
+ * Mode subcommand router (typed for DeferredCommandContext)
+ */
+const modeRouter = createTypedSubcommandRouter(
+  {
+    set: handleModeSet,
+    status: handleModeStatus,
+  },
+  { logger, logPrefix: '[Memory/Mode]' }
+);
 
 /**
  * Fresh subcommand router (typed for DeferredCommandContext)
@@ -85,7 +106,9 @@ async function execute(ctx: SafeCommandContext): Promise<void> {
   const subcommandGroup = context.getSubcommandGroup();
   const subcommand = context.getSubcommand();
 
-  if (subcommandGroup === 'fresh') {
+  if (subcommandGroup === 'mode') {
+    await modeRouter(context);
+  } else if (subcommandGroup === 'fresh') {
     await freshRouter(context);
   } else if (subcommandGroup === 'incognito') {
     await incognitoRouter(context);
@@ -134,13 +157,6 @@ const DELETE_TIMEFRAME_CHOICES: { name: string; value: string }[] = [
   { name: 'Last 30 days', value: '30d' },
   { name: 'Last year', value: '1y' },
   { name: 'All time', value: 'all' },
-];
-
-const MODE_TIMEFRAME_CHOICES: { name: string; value: string }[] = [
-  { name: '30 minutes', value: '30m' },
-  { name: '1 hour', value: '1h' },
-  { name: '4 hours', value: '4h' },
-  { name: 'Until manually disabled', value: 'forever' },
 ];
 
 export default defineCommand({
@@ -256,135 +272,9 @@ export default defineCommand({
             .setAutocomplete(true)
         )
     )
-    .addSubcommandGroup(group =>
-      group
-        .setName('fresh')
-        .setDescription(
-          'Fresh-start mode — replies skip memories of you, recent days and other channels (nothing is deleted)'
-        )
-        .addSubcommand(subcommand =>
-          subcommand
-            .setName('enable')
-            .setDescription(
-              'Start fresh — replies skip memories, the recent-days recap and other channels (all kept)'
-            )
-            .addStringOption(option =>
-              option
-                .setName('character')
-                .setDescription(`${SELECTOR_DESCRIPTION.character} — or "all" for every character`)
-                .setRequired(true)
-                .setAutocomplete(true)
-            )
-            .addStringOption(option =>
-              option
-                .setName('timeframe')
-                .setDescription('How long to stay fresh')
-                .setRequired(true)
-                .addChoices(...MODE_TIMEFRAME_CHOICES)
-            )
-        )
-        .addSubcommand(subcommand =>
-          subcommand
-            .setName('disable')
-            .setDescription(
-              'End fresh mode — replies use memories, recent days and other channels again'
-            )
-            .addStringOption(option =>
-              option
-                .setName('character')
-                .setDescription(
-                  `${SELECTOR_DESCRIPTION.character} — or "all" to end a global session`
-                )
-                .setRequired(true)
-                .setAutocomplete(true)
-            )
-        )
-        .addSubcommand(subcommand =>
-          subcommand
-            .setName('status')
-            .setDescription('See where fresh mode is active')
-            .addStringOption(option =>
-              option
-                .setName('character')
-                .setDescription(`${SELECTOR_DESCRIPTION.character} — omit for all active sessions`)
-                .setRequired(false)
-                .setAutocomplete(true)
-            )
-        )
-    )
-    .addSubcommandGroup(group =>
-      group
-        .setName('incognito')
-        .setDescription('Manage incognito mode (disable memory saving)')
-        .addSubcommand(subcommand =>
-          subcommand
-            .setName('enable')
-            .setDescription('Enable incognito mode - new memories will NOT be saved')
-            .addStringOption(option =>
-              option
-                .setName('character')
-                .setDescription(`${SELECTOR_DESCRIPTION.character} — or "all" for global incognito`)
-                .setRequired(true)
-                .setAutocomplete(true)
-            )
-            .addStringOption(option =>
-              option
-                .setName('timeframe')
-                .setDescription('How long to stay in incognito mode')
-                .setRequired(true)
-                .addChoices(...MODE_TIMEFRAME_CHOICES)
-            )
-        )
-        .addSubcommand(subcommand =>
-          subcommand
-            .setName('disable')
-            .setDescription('Disable incognito mode - resume saving memories')
-            .addStringOption(option =>
-              option
-                .setName('character')
-                .setDescription(
-                  `${SELECTOR_DESCRIPTION.character} — or "all" to disable global incognito`
-                )
-                .setRequired(true)
-                .setAutocomplete(true)
-            )
-        )
-        .addSubcommand(subcommand =>
-          subcommand
-            .setName('status')
-            .setDescription('Check current incognito mode status')
-            .addStringOption(option =>
-              option
-                .setName('character')
-                .setDescription(`${SELECTOR_DESCRIPTION.character} — omit for all active sessions`)
-                .setRequired(false)
-                .setAutocomplete(true)
-            )
-        )
-        .addSubcommand(subcommand =>
-          subcommand
-            .setName('forget')
-            .setDescription('Retroactively delete recent memories')
-            .addStringOption(option =>
-              option
-                .setName('character')
-                .setDescription(`${SELECTOR_DESCRIPTION.character} — or "all" for all characters`)
-                .setRequired(true)
-                .setAutocomplete(true)
-            )
-            .addStringOption(option =>
-              option
-                .setName('timeframe')
-                .setDescription('How far back to delete memories')
-                .setRequired(true)
-                .addChoices(
-                  { name: 'Last 5 minutes', value: '5m' },
-                  { name: 'Last 15 minutes', value: '15m' },
-                  { name: 'Last hour', value: '1h' }
-                )
-            )
-        )
-    ),
+    .addSubcommandGroup(buildModeSubcommandGroup)
+    .addSubcommandGroup(buildFreshSubcommandGroup)
+    .addSubcommandGroup(buildIncognitoSubcommandGroup),
   execute,
   autocomplete,
   handleButton,

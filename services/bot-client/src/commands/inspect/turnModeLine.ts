@@ -17,6 +17,15 @@ import { turnModeSchema, type TurnMode } from '@tzurot/common-types/types/schema
 
 const yesNo = (value: boolean): string => (value ? 'Yes' : 'No');
 
+/** Parse a stored turnMode value once so callers never disagree on malformed data. */
+function parseTurnMode(turnMode: unknown): TurnMode | undefined {
+  if (turnMode === undefined) {
+    return undefined;
+  }
+  const parsed = turnModeSchema.safeParse(turnMode);
+  return parsed.success ? parsed.data : undefined;
+}
+
 /** The mode's name, or undefined when the three behaviours match no named mode. */
 function modeName(turnMode: TurnMode): string | undefined {
   if (turnMode.knowsYou) {
@@ -33,11 +42,8 @@ function modeName(turnMode: TurnMode): string | undefined {
  * but reports the fresh flag as false (MemoryRetriever returns it that way), so
  * the turn mode can still show the skip.
  */
-export function memoriesSkipped(
-  freshModeEnabled: boolean,
-  turnMode: TurnMode | undefined
-): boolean {
-  return freshModeEnabled || turnMode?.usesPast === false;
+export function memoriesSkipped(freshModeEnabled: boolean, turnMode: unknown): boolean {
+  return freshModeEnabled || parseTurnMode(turnMode)?.usesPast === false;
 }
 
 /**
@@ -47,14 +53,10 @@ export function memoriesSkipped(
  * no writer produces those today. Callers render no line at all on undefined.
  */
 export function formatTurnModeLine(turnMode: unknown): string | undefined {
-  if (turnMode === undefined) {
+  const mode = parseTurnMode(turnMode);
+  if (mode === undefined) {
     return undefined;
   }
-  const parsed = turnModeSchema.safeParse(turnMode);
-  if (!parsed.success) {
-    return undefined;
-  }
-  const mode = parsed.data;
   const behaviours = `**Uses the past:** ${yesNo(mode.usesPast)} · **Leaves a trace:** ${yesNo(mode.leavesTrace)} · **Knows the person:** ${yesNo(mode.knowsYou)}`;
   const name = modeName(mode);
   return name === undefined ? behaviours : `**Mode:** ${name}\n${behaviours}`;

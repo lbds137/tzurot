@@ -26,6 +26,8 @@ interface FooterRow {
   tags: readonly FooterModeTag[];
   /** A standalone pre-vocabulary line, which `footerHasModeTag` does not read. */
   legacy?: boolean;
+  /** A standalone notice line (not a mode-tag line), which `footerHasModeTag` does not read. */
+  notice?: boolean;
   /** Where a single-tag row puts its token; the completeness check reads these. */
   position?: 'model' | 'alone';
   token?: string;
@@ -75,6 +77,32 @@ const ROWS: readonly FooterRow[] = [
 
   { line: '-# Mode: 🌱 🫥', tags: ['fresh', 'stranger'] },
   { line: '-# Mode: fresh · off-record', tags: ['fresh', 'offRecord'] },
+
+  {
+    line: '-# 👻 Incognito for Lilith ended <t:1766613600:R>. From this reply on, chats are remembered again.',
+    tags: [],
+    notice: true,
+  },
+  {
+    line: '-# 🤫 Off the record with Lilith ended <t:1766613600:R>. From this reply on, chats are remembered again.',
+    tags: [],
+    notice: true,
+  },
+  {
+    line: '-# 🌱 Fresh mode for Lilith ended <t:1766613600:R>. From this reply on, it uses what it remembers about you.',
+    tags: [],
+    notice: true,
+  },
+  {
+    line: "-# 👻 Incognito for Lilith ended <t:1766613600:R>. You're still off the record.",
+    tags: [],
+    notice: true,
+  },
+  {
+    line: '-# 👻 Incognito for Lilith ended <t:1766613600:R>. Fresh mode is still on; chats are remembered again.',
+    tags: [],
+    notice: true,
+  },
 ];
 
 const NO_TRACE_TAGS: readonly FooterModeTag[] = ['incognito', 'stranger', 'offRecord'];
@@ -91,7 +119,7 @@ function forwardOf(content: string): Message {
   } as unknown as Message;
 }
 
-describe.each(ROWS)('footer line $line', ({ line, tags, legacy }) => {
+describe.each(ROWS)('footer line $line', ({ line, tags, legacy, notice }) => {
   const content = `${BODY}\n${line}`;
 
   it('is stripped by stripBotFooters', () => {
@@ -114,12 +142,15 @@ describe.each(ROWS)('footer line $line', ({ line, tags, legacy }) => {
     expect(extractTrailingFooter(content)).toBe(`\n${line}`);
   });
 
-  it.runIf(legacy !== true)('reports exactly its own tags from footerHasModeTag', () => {
-    const found = (Object.keys(vocabulary()) as FooterModeTag[]).filter(tag =>
-      footerHasModeTag(content, tag)
-    );
-    expect(found.sort()).toEqual([...tags].sort());
-  });
+  it.runIf(legacy !== true && notice !== true)(
+    'reports exactly its own tags from footerHasModeTag',
+    () => {
+      const found = (Object.keys(vocabulary()) as FooterModeTag[]).filter(tag =>
+        footerHasModeTag(content, tag)
+      );
+      expect(found.sort()).toEqual([...tags].sort());
+    }
+  );
 
   it('is read as incognito by footerIsIncognito only for a no-trace mode', () => {
     expect(footerIsIncognito(content)).toBe(tags.some(tag => NO_TRACE_TAGS.includes(tag)));

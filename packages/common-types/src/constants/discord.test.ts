@@ -216,6 +216,60 @@ describe('BOT_FOOTER_PATTERNS — legacy shapes still strip', () => {
   });
 });
 
+describe('BOT_FOOTER_PATTERNS.MODE_ENDED', () => {
+  const APPROVED_LINES: readonly string[] = [
+    '-# 👻 Incognito for Lilith ended <t:1766613600:R>. From this reply on, chats are remembered again.',
+    '-# 🤫 Off the record with Dr. Alice (v2) ended <t:1766613600:R>. From this reply on, chats are remembered again.',
+    '-# 🌱 Fresh mode for Lunar Fox, Esq. ended <t:1766613600:R>. From this reply on, it uses what it remembers about you.',
+    "-# 👻 Incognito for Lilith ended <t:1766613600:R>. You're still off the record.",
+    "-# 👻 Incognito for Captain O'Malley ended <t:1766613600:R>. Fresh mode is still on; chats are remembered again.",
+  ];
+
+  it.each(APPROVED_LINES)('matches and strips approved ended line %s', line => {
+    const matcher = new RegExp(`^(?:${BOT_FOOTER_PATTERNS.MODE_ENDED.source})$`);
+    expect(matcher.test(line)).toBe(true);
+    expect(stripBotFooters(`Hello world!\n${line}`)).toBe('Hello world!');
+  });
+
+  const REJECTED_LINES: ReadonlyArray<readonly [string, string]> = [
+    [
+      'fresh emoji with incognito suffix',
+      '-# 🌱 Fresh mode for Lilith ended <t:1766613600:R>. From this reply on, chats are remembered again.',
+    ],
+    [
+      'off-record emoji with incognito-only suffix',
+      "-# 🤫 Off the record with Lilith ended <t:1766613600:R>. You're still off the record.",
+    ],
+    [
+      'incognito emoji with fresh suffix',
+      '-# 👻 Incognito for Lilith ended <t:1766613600:R>. From this reply on, it uses what it remembers about you.',
+    ],
+    [
+      'wrong preposition on off-record',
+      '-# 🤫 Off the record for Lilith ended <t:1766613600:R>. From this reply on, chats are remembered again.',
+    ],
+    [
+      'missing "mode" word on fresh',
+      '-# 🌱 Fresh for Lilith ended <t:1766613600:R>. From this reply on, it uses what it remembers about you.',
+    ],
+    [
+      'non-relative Discord timestamp style',
+      '-# 👻 Incognito for Lilith ended <t:1766613600:D>. From this reply on, chats are remembered again.',
+    ],
+    [
+      'extra trailing prose after approved line',
+      "-# 👻 Incognito for Lilith ended <t:1766613600:R>. You're still off the record. Just kidding.",
+    ],
+    ['user prose starting with ghost emoji', '-# 👻 spoooky whisper from the user'],
+  ];
+
+  it.each(REJECTED_LINES)('does not match or strip %s', (_label, line) => {
+    const matcher = new RegExp(`^(?:${BOT_FOOTER_PATTERNS.MODE_ENDED.source})$`);
+    expect(matcher.test(line)).toBe(false);
+    expect(stripBotFooters(`Hello world!\n${line}`)).toBe(`Hello world!\n${line}`);
+  });
+});
+
 describe('footer text sanitizers', () => {
   describe('stripMarkdownDelimiters', () => {
     it('removes the characters that build a masked link or an angle-bracket URL', () => {

@@ -3,7 +3,12 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { resolveOptionalPersonality, resolveRequiredPersonality } from './resolveHelpers.js';
+import {
+  ALL_PERSONALITIES_LABEL,
+  resolveMemoryModeTargetOrReply,
+  resolveOptionalPersonality,
+  resolveRequiredPersonality,
+} from './resolveHelpers.js';
 import {
   AUTOCOMPLETE_ERROR_SENTINEL,
   AUTOCOMPLETE_UNAVAILABLE_MESSAGE,
@@ -21,10 +26,12 @@ function mkUser(discordId = 'user-123'): UserClient {
 // Mock the autocomplete module
 vi.mock('./autocomplete.js', () => ({
   resolvePersonalityId: vi.fn(),
+  getPersonalityName: vi.fn(),
 }));
 
-import { resolvePersonalityId } from './autocomplete.js';
+import { getPersonalityName, resolvePersonalityId } from './autocomplete.js';
 const mockResolvePersonalityId = vi.mocked(resolvePersonalityId);
+const mockGetPersonalityName = vi.mocked(getPersonalityName);
 
 const mockEditReply = vi.fn().mockResolvedValue(undefined);
 
@@ -154,5 +161,48 @@ describe('resolveRequiredPersonality', () => {
       content: AUTOCOMPLETE_UNAVAILABLE_MESSAGE,
     });
     expect(mockResolvePersonalityId).not.toHaveBeenCalled();
+  });
+});
+
+describe('resolveMemoryModeTargetOrReply', () => {
+  let context: ReturnType<typeof createMockContext>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    context = createMockContext();
+  });
+
+  it('resolves "all" (case-insensitive) without calling resolvePersonalityId', async () => {
+    const result = await resolveMemoryModeTargetOrReply(context, mkUser(), 'ALL');
+    expect(result).toEqual({ id: 'all', name: ALL_PERSONALITIES_LABEL });
+    expect(mockResolvePersonalityId).not.toHaveBeenCalled();
+  });
+
+  it('resolves a character and returns its display name', async () => {
+    mockResolvePersonalityId.mockResolvedValue({ kind: 'found', id: 'pers-1' });
+    mockGetPersonalityName.mockResolvedValue('Lilith');
+
+    const result = await resolveMemoryModeTargetOrReply(context, mkUser(), 'lilith');
+    expect(result).toEqual({ id: 'pers-1', name: 'Lilith' });
+  });
+
+  it('replies with autocomplete unavailable on sentinel or unavailable', async () => {
+    expect(
+      await resolveMemoryModeTargetOrReply(context, mkUser(), AUTOCOMPLETE_ERROR_SENTINEL)
+    ).toBeNull();
+    expect(mockEditReply).toHaveBeenCalledWith({ content: AUTOCOMPLETE_UNAVAILABLE_MESSAGE });
+
+    vi.clearAllMocks();
+    mockResolvePersonalityId.mockResolvedValue({ kind: 'unavailable' });
+    expect(await resolveMemoryModeTargetOrReply(context, mkUser(), 'lilith')).toBeNull();
+    expect(mockEditReply).toHaveBeenCalledWith({ content: AUTOCOMPLETE_UNAVAILABLE_MESSAGE });
+  });
+
+  it('replies with not-found hint mentioning "all" when character does not exist', async () => {
+    mockResolvePersonalityId.mockResolvedValue({ kind: 'not-found' });
+    expect(await resolveMemoryModeTargetOrReply(context, mkUser(), 'missing')).toBeNull();
+    expect(mockEditReply).toHaveBeenCalledWith({
+      content: expect.stringContaining('type "all" for all characters'),
+    });
   });
 });
