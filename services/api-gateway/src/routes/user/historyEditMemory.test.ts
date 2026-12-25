@@ -727,11 +727,10 @@ describe('exchange memory sync', () => {
       });
 
       it.each(['', '   \n'])(
-        'blocks ambiguous for an empty or whitespace-only untriggered reply (%j) without querying',
+        'returns none for an empty or whitespace-only untriggered reply (%j) without querying',
         async content => {
           expect(await planExchangeMemorySync(prisma, { ...ROW, content }, 'NEW')).toEqual({
-            kind: 'blocked',
-            reason: 'ambiguous',
+            kind: 'none',
           });
           expect(memoryFindMany).not.toHaveBeenCalled();
           expect(pendingFindMany).not.toHaveBeenCalled();
@@ -749,7 +748,7 @@ describe('exchange memory sync', () => {
         });
       });
 
-      it('falls back to untriggered memory when a trigger row exists with no memory or pending rows under it', async () => {
+      it('falls back to untriggered memory bounded by REPLY_PAIRING_WINDOW_MS when a trigger row exists with no memory or pending rows under it', async () => {
         triggerFindFirst.mockResolvedValue(TRIGGER);
         memoryFindMany.mockImplementation(
           ({ where }: { where: { messageIds?: { isEmpty?: boolean } } }) =>
@@ -765,6 +764,54 @@ describe('exchange memory sync', () => {
           memoryIds: ['mem-w'],
           pendingIds: [],
         });
+        const expectedWindow = {
+          gte: ROW.createdAt,
+          lte: new Date(ROW.createdAt.getTime() + REPLY_PAIRING_WINDOW_MS),
+        };
+        expect(memoryFindMany).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            where: expect.objectContaining({
+              messageIds: { isEmpty: true },
+              createdAt: expectedWindow,
+            }),
+          })
+        );
+        expect(pendingFindMany).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            where: expect.objectContaining({
+              createdAt: expectedWindow,
+            }),
+          })
+        );
+      });
+
+      it('skips the untriggered fallback when allowUntriggeredFallback is false', async () => {
+        triggerFindFirst.mockResolvedValue(TRIGGER);
+        memoryFindMany.mockResolvedValue([]);
+        pendingFindMany.mockResolvedValue([]);
+
+        expect(
+          await planExchangeMemorySync(prisma, ROW, undefined, {
+            allowUntriggeredFallback: false,
+            caller: 'reroll',
+          })
+        ).toEqual({ kind: 'none' });
+        expect(memoryFindMany).toHaveBeenCalledTimes(1);
+        expect(pendingFindMany).toHaveBeenCalledTimes(1);
+      });
+
+      it('does not run the untriggered fallback when a triggered primary memory matches', async () => {
+        triggerFindFirst.mockResolvedValue(TRIGGER);
+        memoryFindMany.mockResolvedValue([memory()]);
+        pendingFindMany.mockResolvedValue([]);
+
+        expect(await planExchangeMemorySync(prisma, ROW, 'NEW')).toEqual({
+          kind: 'sync',
+          memoryIds: ['mem-1'],
+          pendingIds: [],
+        });
+        expect(memoryFindMany).toHaveBeenCalledTimes(1);
+        expect(pendingFindMany).toHaveBeenCalledTimes(1);
       });
 
       it.each(['', '   \n'])(

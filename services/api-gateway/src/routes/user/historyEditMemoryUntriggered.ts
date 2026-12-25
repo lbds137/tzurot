@@ -69,6 +69,12 @@ export function primaryBlockReason(
   return blocks.find(block => block !== REPLY_OFF_TEMPLATE) ?? blocks.at(0) ?? null;
 }
 
+/** Options for untriggered exchange planning: exclusions, window cap, and log caller label. */
+interface UntriggeredPlanOptions extends PlanExclusions {
+  maxCreatedAt?: Date;
+  caller?: 'edit' | 'reroll';
+}
+
 /**
  * Plan the memory sync (or removal) for a reply whose memory has no trigger
  * message id (e.g. a personal weigh-in). Matches by exact pre-edit reply text.
@@ -77,17 +83,23 @@ export async function planUntriggeredExchange(
   prisma: MemoryPlanClient,
   row: EditedReplyRow,
   newReply: string | undefined,
-  excluded: PlanExclusions = {}
+  options: UntriggeredPlanOptions = {}
 ): Promise<ExchangeMemoryPlan> {
+  const caller = options.caller ?? 'edit';
+
   // An empty reply identifies nothing: `contains: ''` matches every untriggered
   // memory, so refuse rather than match them all.
   if (row.content.trim() === '') {
-    logger.warn({ rowId: row.id }, 'Untriggered memory plan for an empty reply; blocked');
+    logger.warn({ rowId: row.id }, `Untriggered memory plan for an empty reply; ${caller} blocked`);
     return { kind: 'blocked', reason: 'ambiguous' };
   }
 
   const { memories: memoryCandidates, pendings: pendingCandidates } =
-    await findUntriggeredMemoryCandidates(prisma, row, row.content, excluded);
+    await findUntriggeredMemoryCandidates(prisma, row, row.content, {
+      excludeMemoryIds: options.excludeMemoryIds,
+      excludePendingIds: options.excludePendingIds,
+      maxCreatedAt: options.maxCreatedAt,
+    });
 
   // Any chunk candidate blocks the plan.
   if (memoryCandidates.some(memory => memory.chunkGroupId !== null)) {
@@ -103,7 +115,7 @@ export async function planUntriggeredExchange(
   if (memories.length > 1 || pendings.length > 1) {
     logger.warn(
       { rowId: row.id, memoryMatches: memories.length, pendingMatches: pendings.length },
-      'Ambiguous untriggered memory match; blocked'
+      `Ambiguous untriggered memory match; ${caller} blocked`
     );
     return { kind: 'blocked', reason: 'ambiguous' };
   }
@@ -115,7 +127,7 @@ export async function planUntriggeredExchange(
     if (reason !== 'locked' && reason !== 'chunked') {
       logger.warn(
         { rowId: row.id, memoryId: memory?.id, pendingId: pending?.id, reason },
-        'Untriggered exchange memory cannot follow the edit; edit blocked'
+        `Untriggered exchange memory cannot follow the ${caller}; ${caller} blocked`
       );
     }
     return { kind: 'blocked', reason };

@@ -115,6 +115,14 @@ describe('findUntriggeredMemoryCandidates', () => {
     expect(memoryFindMany.mock.calls[0][0].where.id).toEqual({ notIn: ['m-x'] });
     expect(pendingFindMany.mock.calls[0][0].where.id).toEqual({ notIn: ['p-x'] });
   });
+
+  it('caps the createdAt window at maxCreatedAt when provided', async () => {
+    const cap = new Date('2026-06-04T13:01:00.000Z');
+    await findUntriggeredMemoryCandidates(prisma, ROW, PREFILTER, { maxCreatedAt: cap });
+
+    expect(memoryFindMany.mock.calls[0][0].where.createdAt).toEqual({ gte: CREATED, lte: cap });
+    expect(pendingFindMany.mock.calls[0][0].where.createdAt).toEqual({ gte: CREATED, lte: cap });
+  });
 });
 
 describe('chunkPrefix', () => {

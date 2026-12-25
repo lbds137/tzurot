@@ -112,7 +112,7 @@ describe('planUntriggeredExchange', () => {
     pendingFindMany.mockResolvedValue([]);
   });
 
-  it('warns and blocks ambiguous on empty reply without querying', async () => {
+  it('warns with edit label and blocks ambiguous on empty reply without querying by default', async () => {
     expect(await planUntriggeredExchange(prisma, { ...ROW, content: '  ' }, 'NEW')).toEqual({
       kind: 'blocked',
       reason: 'ambiguous',
@@ -121,7 +121,78 @@ describe('planUntriggeredExchange', () => {
     expect(pendingFindMany).not.toHaveBeenCalled();
     expect(mockLogger.warn).toHaveBeenCalledWith(
       { rowId: ROW.id },
-      'Untriggered memory plan for an empty reply; blocked'
+      'Untriggered memory plan for an empty reply; edit blocked'
+    );
+  });
+
+  it('warns with reroll label on empty reply when caller is reroll', async () => {
+    expect(
+      await planUntriggeredExchange(prisma, { ...ROW, content: '' }, undefined, {
+        caller: 'reroll',
+      })
+    ).toEqual({
+      kind: 'blocked',
+      reason: 'ambiguous',
+    });
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      { rowId: ROW.id },
+      'Untriggered memory plan for an empty reply; reroll blocked'
+    );
+  });
+
+  it.each([
+    ['default edit', undefined, 'edit'],
+    ['explicit reroll', 'reroll', 'reroll'],
+  ] as const)(
+    'warns with %s caller label on ambiguous untriggered matches',
+    async (_case, caller, label) => {
+      memoryFindMany.mockResolvedValue([
+        {
+          id: 'mem-1',
+          content: '{user}: nudge\n{assistant}: WEIGH-IN',
+          isLocked: false,
+          chunkGroupId: null,
+        },
+        {
+          id: 'mem-2',
+          content: '{user}: second\n{assistant}: WEIGH-IN',
+          isLocked: false,
+          chunkGroupId: null,
+        },
+      ]);
+
+      expect(
+        await planUntriggeredExchange(
+          prisma,
+          ROW,
+          caller === 'reroll' ? undefined : 'NEW',
+          caller === undefined ? {} : { caller }
+        )
+      ).toEqual({
+        kind: 'blocked',
+        reason: 'ambiguous',
+      });
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        { rowId: ROW.id, memoryMatches: 2, pendingMatches: 0 },
+        `Ambiguous untriggered memory match; ${label} blocked`
+      );
+    }
+  );
+
+  it('forwards maxCreatedAt to findUntriggeredMemoryCandidates', async () => {
+    const cap = new Date('2026-06-04T12:01:00.000Z');
+
+    await planUntriggeredExchange(prisma, ROW, 'NEW', { maxCreatedAt: cap });
+
+    expect(memoryFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ createdAt: { gte: ROW.createdAt, lte: cap } }),
+      })
+    );
+    expect(pendingFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ createdAt: { gte: ROW.createdAt, lte: cap } }),
+      })
     );
   });
 
@@ -149,25 +220,38 @@ describe('planUntriggeredExchange', () => {
     });
   });
 
-  it('warns and blocks reply-off-template when newReply breaks the template', async () => {
-    memoryFindMany.mockResolvedValue([
-      {
-        id: 'mem-1',
-        content: '{user}: nudge\n{assistant}: WEIGH-IN',
-        isLocked: false,
-        chunkGroupId: null,
-      },
-    ]);
+  it.each([
+    ['default edit', undefined, 'edit'],
+    ['explicit reroll', 'reroll', 'reroll'],
+  ] as const)(
+    'warns with %s caller label and blocks reply-off-template when newReply breaks the template',
+    async (_case, caller, label) => {
+      memoryFindMany.mockResolvedValue([
+        {
+          id: 'mem-1',
+          content: '{user}: nudge\n{assistant}: WEIGH-IN',
+          isLocked: false,
+          chunkGroupId: null,
+        },
+      ]);
 
-    expect(await planUntriggeredExchange(prisma, ROW, 'x\n{assistant}: y')).toEqual({
-      kind: 'blocked',
-      reason: 'reply-off-template',
-    });
-    expect(mockLogger.warn).toHaveBeenCalledWith(
-      { rowId: ROW.id, memoryId: 'mem-1', pendingId: undefined, reason: 'reply-off-template' },
-      'Untriggered exchange memory cannot follow the edit; edit blocked'
-    );
-  });
+      expect(
+        await planUntriggeredExchange(
+          prisma,
+          ROW,
+          'x\n{assistant}: y',
+          caller === undefined ? {} : { caller }
+        )
+      ).toEqual({
+        kind: 'blocked',
+        reason: 'reply-off-template',
+      });
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        { rowId: ROW.id, memoryId: 'mem-1', pendingId: undefined, reason: 'reply-off-template' },
+        `Untriggered exchange memory cannot follow the ${label}; ${label} blocked`
+      );
+    }
+  );
 
   it('returns none when no untriggered rows match', async () => {
     expect(await planUntriggeredExchange(prisma, ROW, 'NEW')).toEqual({ kind: 'none' });
