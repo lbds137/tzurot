@@ -68,6 +68,7 @@ import {
   handleEditAssistantMessage,
   handleGetEditableMessage,
 } from './historyEdit.js';
+import { planRerollMemoryRemoval } from './rerollMemoryPlan.js';
 
 describe('edit assistant reply (component, PGLite)', () => {
   let pglite: PGlite;
@@ -942,6 +943,157 @@ describe('edit assistant reply (component, PGLite)', () => {
       expect(patchRes.json).toHaveBeenCalledWith({ edited: true, memory: { kind: 'synced' } });
       expect(await content('memories', weighInAfterUnansweredMemory)).toBe(
         '{user}: nudge\n{assistant}: WEIGH-IN-UNANSWERED-NEW'
+      );
+    });
+
+    it('leaves a later unrelated weigh-in memory with identical text untouched on Edit and Reroll of a memory-less triggered reply', async () => {
+      const hazardChannel = '123456789012345692';
+      const u1RowId = '8d4f2a88-0000-4000-8000-00000000f505';
+      const r1RowId = '8d4f2a88-0000-4000-8000-00000000f506';
+      const r2RowId = '8d4f2a88-0000-4000-8000-00000000f507';
+      const m2Id = '8d4f2a88-0000-4000-8000-00000000f605';
+      const r1DiscordId = '444444444444444483';
+      const r2DiscordId = '444444444444444484';
+      const t0 = new Date('2026-06-05T11:00:00.000Z');
+      const r1Time = new Date(t0.getTime() + 2_000);
+      const r2Time = new Date(t0.getTime() + 5 * 60_000);
+
+      await prisma.conversationHistory.createMany({
+        data: [
+          {
+            id: u1RowId,
+            channelId: hazardChannel,
+            personalityId: PERSONALITY_A,
+            personaId: OWNER_PERSONA,
+            role: 'user',
+            content: 'quick question',
+            discordMessageId: ['999999999999999902'],
+            createdAt: t0,
+          },
+          {
+            id: r1RowId,
+            channelId: hazardChannel,
+            personalityId: PERSONALITY_A,
+            personaId: OWNER_PERSONA,
+            role: 'assistant',
+            content: 'Yes.',
+            discordMessageId: [r1DiscordId],
+            createdAt: r1Time,
+          },
+          {
+            id: r2RowId,
+            channelId: hazardChannel,
+            personalityId: PERSONALITY_A,
+            personaId: OWNER_PERSONA,
+            role: 'assistant',
+            content: 'Yes.',
+            discordMessageId: [r2DiscordId],
+            createdAt: r2Time,
+          },
+        ],
+      });
+      await prisma.memory.create({
+        data: {
+          id: m2Id,
+          personaId: OWNER_PERSONA,
+          personalityId: PERSONALITY_A,
+          channelId: hazardChannel,
+          content: '{user}: nudge\n{assistant}: Yes.',
+          messageIds: [],
+          senders: ['edituser'],
+          createdAt: new Date(r2Time.getTime() + 5_000),
+        },
+      });
+
+      const r1Row = {
+        id: r1RowId,
+        content: 'Yes.',
+        channelId: hazardChannel,
+        personaId: OWNER_PERSONA,
+        personalityId: PERSONALITY_A,
+        createdAt: r1Time,
+      };
+      expect(await planRerollMemoryRemoval(prisma, r1Row)).toEqual({ kind: 'none' });
+
+      const checkRes = await editCheck(OWNER_DISCORD, r1DiscordId, r1RowId, 'No.');
+      expect(checkRes.json).toHaveBeenCalledWith(
+        expect.objectContaining({ rowId: r1RowId, memorySync: { kind: 'none' } })
+      );
+
+      const patchRes = await patch(OWNER_DISCORD, r1DiscordId, {
+        rowId: r1RowId,
+        content: 'No.',
+        discordMessageIds: [r1DiscordId],
+      });
+      expect(patchRes.json).toHaveBeenCalledWith({ edited: true, memory: { kind: 'none' } });
+      expect(await content('conversation_history', r1RowId)).toBe('No.');
+      expect(await content('memories', m2Id)).toBe('{user}: nudge\n{assistant}: Yes.');
+    });
+
+    it('keeps Edit unblocked for a blank-content reply with no trigger while keeping Reroll blocked as ambiguous', async () => {
+      const blankChannel = '123456789012345693';
+      const blankRowId = '8d4f2a88-0000-4000-8000-00000000f508';
+      const blankDiscordId = '444444444444444485';
+      const unrelatedMemoryId = '8d4f2a88-0000-4000-8000-00000000f606';
+      const blankTime = new Date('2026-06-05T12:00:00.000Z');
+
+      await prisma.conversationHistory.create({
+        data: {
+          id: blankRowId,
+          channelId: blankChannel,
+          personalityId: PERSONALITY_A,
+          personaId: OWNER_PERSONA,
+          role: 'assistant',
+          content: '',
+          discordMessageId: [blankDiscordId],
+          createdAt: blankTime,
+        },
+      });
+      await prisma.memory.create({
+        data: {
+          id: unrelatedMemoryId,
+          personaId: OWNER_PERSONA,
+          personalityId: PERSONALITY_A,
+          channelId: blankChannel,
+          content: '{user}: nudge\n{assistant}: OTHER-REPLY',
+          messageIds: [],
+          senders: ['edituser'],
+          createdAt: new Date(blankTime.getTime() + 5_000),
+        },
+      });
+
+      const blankRow = {
+        id: blankRowId,
+        content: '',
+        channelId: blankChannel,
+        personaId: OWNER_PERSONA,
+        personalityId: PERSONALITY_A,
+        createdAt: blankTime,
+      };
+      expect(await planRerollMemoryRemoval(prisma, blankRow)).toEqual({
+        kind: 'blocked',
+        reason: 'ambiguous',
+      });
+
+      const getRes = await getEditable(OWNER_DISCORD, blankDiscordId);
+      expect(getRes.json).toHaveBeenCalledWith(
+        expect.objectContaining({ rowId: blankRowId, memorySync: { kind: 'none' } })
+      );
+
+      const checkRes = await editCheck(OWNER_DISCORD, blankDiscordId, blankRowId, 'FILLED-IN');
+      expect(checkRes.json).toHaveBeenCalledWith(
+        expect.objectContaining({ rowId: blankRowId, memorySync: { kind: 'none' } })
+      );
+
+      const patchRes = await patch(OWNER_DISCORD, blankDiscordId, {
+        rowId: blankRowId,
+        content: 'FILLED-IN',
+        discordMessageIds: [blankDiscordId],
+      });
+      expect(patchRes.json).toHaveBeenCalledWith({ edited: true, memory: { kind: 'none' } });
+      expect(await content('conversation_history', blankRowId)).toBe('FILLED-IN');
+      expect(await content('memories', unrelatedMemoryId)).toBe(
+        '{user}: nudge\n{assistant}: OTHER-REPLY'
       );
     });
   });

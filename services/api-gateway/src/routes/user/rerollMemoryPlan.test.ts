@@ -87,6 +87,8 @@ describe('planRerollMemoryRemoval', () => {
       expect(mockPlan).toHaveBeenCalledWith(prisma, ROW, undefined, {
         excludeMemoryIds: ['new'],
         includeStaleOrphans: true,
+        allowUntriggeredFallback: false,
+        caller: 'reroll',
       });
       expect(plan).toEqual({ kind: 'remove', memoryIds: ['m'], pendingIds: ['p'] });
       expect(memoryFindMany).not.toHaveBeenCalled();

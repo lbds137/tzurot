@@ -48,13 +48,18 @@ export async function findUntriggeredMemoryCandidates(
     createdAt: Date;
   },
   prefilterText: string,
-  excluded: { excludeMemoryIds?: string[]; excludePendingIds?: string[] } = {}
+  excluded: {
+    excludeMemoryIds?: string[];
+    excludePendingIds?: string[];
+    maxCreatedAt?: Date;
+  } = {}
 ): Promise<UntriggeredCandidates> {
-  // Open-ended on purpose: a committed reroll keeps the old row's createdAt
+  // Open-ended by default: a committed reroll keeps the old row's createdAt
   // while its memory is stamped at store time, so the memory of a row rerolled
-  // N times can sit arbitrarily far after `row.createdAt`. The reply-text
-  // prefilter and the callers' own reply match keep the read narrow.
-  const window = { gte: row.createdAt, lte: new Date() };
+  // N times can sit arbitrarily far after `row.createdAt`. Callers on a
+  // fallback path can pass `maxCreatedAt` to bound the window tightly. The
+  // reply-text prefilter and the callers' own reply match keep the read narrow.
+  const window = { gte: row.createdAt, lte: excluded.maxCreatedAt ?? new Date() };
   const excludedMemory = excluded.excludeMemoryIds ?? [];
   const excludedPending = excluded.excludePendingIds ?? [];
   // `contains` reads `%`, `_` and `\` as LIKE syntax. Escaping comes after the

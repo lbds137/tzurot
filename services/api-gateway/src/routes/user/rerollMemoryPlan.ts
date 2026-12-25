@@ -41,8 +41,13 @@ export async function planRerollMemoryRemoval(
       ? await planExchangeMemorySync(prisma, row, undefined, {
           ...excluded,
           includeStaleOrphans: true,
+          allowUntriggeredFallback: false,
+          caller: 'reroll',
         })
-      : await planUntriggeredExchange(prisma, row, undefined, excluded);
+      : await planUntriggeredExchange(prisma, row, undefined, {
+          ...excluded,
+          caller: 'reroll',
+        });
   return plan.kind === 'sync'
     ? { kind: 'remove', memoryIds: plan.memoryIds, pendingIds: plan.pendingIds }
     : plan;

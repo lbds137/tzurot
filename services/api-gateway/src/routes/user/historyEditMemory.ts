@@ -12,9 +12,12 @@
  *
  * An untriggered reply (such as a personal weigh-in / chime-in) stores a
  * memory with empty `messageIds` and a pending row with empty
- * `metadata.messageIds`. When no immediate trigger row exists, or when a
- * preceding user row has no memory or pending rows under it, planning falls
- * back to `planUntriggeredExchange` to match by the exact pre-edit reply text.
+ * `metadata.messageIds`. On Edit, when no immediate trigger row exists and the
+ * reply is non-blank, planning delegates to `planUntriggeredExchange` across
+ * `[row.createdAt, now]`; when a preceding user row exists with no linked
+ * memory or pending rows, Edit falls back to `planUntriggeredExchange` bounded
+ * to `[row.createdAt, row.createdAt + REPLY_PAIRING_WINDOW_MS]` (Reroll
+ * disables that fallback via `allowUntriggeredFallback: false`).
  *
  * Two steps: `planExchangeMemorySync` decides (read-only), and
  * `applyExchangeMemorySync` writes what the plan names. A blocked plan means the
@@ -27,6 +30,7 @@ import {
   pendingMessageIds,
   storedReply,
 } from '@tzurot/conversation-history';
+import { REPLY_PAIRING_WINDOW_MS } from '@tzurot/common-types/constants/message';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { rewriteReplyInExchangeText } from '@tzurot/common-types/utils/memoryReplyRewrite';
 import { createLogger } from '@tzurot/common-types/utils/logger';
@@ -54,9 +58,13 @@ export type { EditedReplyRow, ExchangeMemoryPlan, MemorySyncBlockReason };
 
 const logger = createLogger('user-history-edit-memory');
 
-/** What a plan leaves out of its queries, and whether it takes stale orphans along. */
+/** What a plan leaves out of its queries, whether it takes stale orphans along, and fallback/log controls. */
 export interface ExchangePlanOptions extends PlanExclusions {
   includeStaleOrphans?: boolean;
+  /** Whether a triggered reply with no linked memory falls back to bounded untriggered lookup (default `true`). */
+  allowUntriggeredFallback?: boolean;
+  /** Caller label for block warning logs (default `'edit'`). */
+  caller?: 'edit' | 'reroll';
 }
 
 interface SiblingPlan {
@@ -198,6 +206,23 @@ function combineIds(
 /**
  * Decide how the exchange's memory follows an edit of `row`. Read-only.
  *
+ * When `trigger === null`: blank content (`row.content.trim() === ''`) returns
+ * `{ kind: 'none' }` on Edit so slow (>60s) or post-assistant blank replies
+ * remain editable (Reroll calls `planUntriggeredExchange` directly when
+ * `trigger === null` and keeps `{ kind: 'blocked', reason: 'ambiguous' }` for
+ * blank replies); non-blank content delegates to `planUntriggeredExchange` over
+ * the open-ended `[row.createdAt, now]` window.
+ *
+ * When `trigger !== null` and no primary, sibling, or orphan memory matches: if
+ * `allowUntriggeredFallback !== false` and `row.content.trim() !== ''`, falls
+ * back to `planUntriggeredExchange` with
+ * `maxCreatedAt: new Date(row.createdAt.getTime() + REPLY_PAIRING_WINDOW_MS)`
+ * so a weigh-in right after an unanswered user row is synced while a later,
+ * unrelated weigh-in with the same text is left untouched (pinned by
+ * `historyEdit.component.test.ts`). Reroll passes
+ * `allowUntriggeredFallback: false` and skips untriggered fallback queries on
+ * triggered replies.
+ *
  * @param newReply when given, an edit that would make a stored text
  * unparseable is `off-template`; without it only the stored shape is checked.
  * @param options row ids to leave out of every query (primary, pending and
@@ -206,7 +231,9 @@ function combineIds(
  * ambiguity. `includeStaleOrphans` adds the unlocked, unchunked rows under the
  * same trigger that hold another reply and are older than the job lifetime
  * (a reroll's abandoned attempts) to a `sync` plan; Edit Response leaves them
- * alone, a reroll removes them.
+ * alone, a reroll removes them. `allowUntriggeredFallback` (default `true`)
+ * gates the bounded triggered-to-untriggered fallback; `caller` (default
+ * `'edit'`) labels block warning logs.
  */
 export async function planExchangeMemorySync(
   prisma: MemoryPlanClient,
@@ -214,6 +241,7 @@ export async function planExchangeMemorySync(
   newReply?: string,
   options: ExchangePlanOptions = {}
 ): Promise<ExchangeMemoryPlan> {
+  const caller = options.caller ?? 'edit';
   const { channelId, personalityId, personaId } = row;
   // personaId is scoped too: a shared channel can hold another persona's turn
   // just before this reply, and its memory is not this one.
@@ -225,7 +253,14 @@ export async function planExchangeMemorySync(
   });
 
   if (trigger === null) {
-    return planUntriggeredExchange(prisma, row, newReply, options);
+    if (row.content.trim() === '') {
+      return { kind: 'none' };
+    }
+    return planUntriggeredExchange(prisma, row, newReply, {
+      excludeMemoryIds: options.excludeMemoryIds,
+      excludePendingIds: options.excludePendingIds,
+      caller,
+    });
   }
 
   const { memories, pendings, orphanMemoryIds, orphanPendingIds, blocked } = await findPrimaryRows(
@@ -239,7 +274,7 @@ export async function planExchangeMemorySync(
   if (blocked !== null) {
     logger.warn(
       { rowId: row.id, reason: blocked },
-      'Exchange memory rows under the trigger cannot be told apart; edit blocked'
+      `Exchange memory rows under the trigger cannot be told apart; ${caller} blocked`
     );
     return { kind: 'blocked', reason: blocked };
   }
@@ -247,7 +282,7 @@ export async function planExchangeMemorySync(
   if (memories.length > 1 || pendings.length > 1) {
     logger.warn(
       { rowId: row.id, memoryMatches: memories.length, pendingMatches: pendings.length },
-      'Ambiguous exchange memory match; edit blocked'
+      `Ambiguous exchange memory match; ${caller} blocked`
     );
     return { kind: 'blocked', reason: 'ambiguous' };
   }
@@ -259,7 +294,7 @@ export async function planExchangeMemorySync(
     if (reason !== 'locked' && reason !== 'chunked') {
       logger.warn(
         { rowId: row.id, memoryId: memory?.id, pendingId: pending?.id, reason },
-        'Exchange memory cannot follow the edit; edit blocked'
+        `Exchange memory cannot follow the ${caller}; ${caller} blocked`
       );
     }
     return { kind: 'blocked', reason };
@@ -278,7 +313,7 @@ export async function planExchangeMemorySync(
   if (siblings.blocked !== null) {
     logger.warn(
       { rowId: row.id, reason: siblings.blocked },
-      'A sibling exchange memory cannot follow the edit; edit blocked'
+      `A sibling exchange memory cannot follow the ${caller}; ${caller} blocked`
     );
     return { kind: 'blocked', reason: siblings.blocked };
   }
@@ -288,10 +323,15 @@ export async function planExchangeMemorySync(
   if (memoryIds.length > 0 || pendingIds.length > 0) {
     return { kind: 'sync', memoryIds, pendingIds };
   }
-  if (row.content.trim() === '') {
+  if (options.allowUntriggeredFallback === false || row.content.trim() === '') {
     return { kind: 'none' };
   }
-  return planUntriggeredExchange(prisma, row, newReply, options);
+  return planUntriggeredExchange(prisma, row, newReply, {
+    excludeMemoryIds: options.excludeMemoryIds,
+    excludePendingIds: options.excludePendingIds,
+    caller,
+    maxCreatedAt: new Date(row.createdAt.getTime() + REPLY_PAIRING_WINDOW_MS),
+  });
 }
 
 /**
