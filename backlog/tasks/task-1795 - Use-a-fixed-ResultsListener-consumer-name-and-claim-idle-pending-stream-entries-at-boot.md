@@ -3,9 +3,10 @@ id: TASK-1795
 title: >-
   Use a fixed ResultsListener consumer name and claim idle pending stream
   entries at boot
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-20T16:29:48Z'
+updated_date: '2026-12-25T07:31:47Z'
 labels:
   - area:bot-client
   - size:S
@@ -24,3 +25,9 @@ What: replace bot-PID with a fixed deliberate consumer name, claim idle pending 
 
 Acceptance: ResultsListener uses a fixed consumer name, claims idle pending entries on startup (unit-tested), and system-model.md records the non-overlapping deploy requirement.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Shipped in PR #3094 (65be0f3ab); 4 r4 lows logged in next-pr-lows.md for TASK-1796.
+<!-- SECTION:NOTES:END -->

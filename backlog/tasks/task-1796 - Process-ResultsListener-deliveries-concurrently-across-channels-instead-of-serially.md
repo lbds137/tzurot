@@ -3,9 +3,11 @@ id: TASK-1796
 title: >-
   Process ResultsListener deliveries concurrently across channels instead of
   serially
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot-b
 created_date: '2026-12-20T16:31:16Z'
+updated_date: '2026-12-25T07:31:51Z'
 labels:
   - area:bot-client
   - size:M
