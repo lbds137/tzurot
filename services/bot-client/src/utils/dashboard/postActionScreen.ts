@@ -8,7 +8,7 @@
 // `outcome: { kind: 'success', banner: ... }` on success and
 // `{ kind: 'error', content: ... }` on failure.
 
-import type { ButtonInteraction } from 'discord.js';
+import type { ButtonInteraction, ModalSubmitInteraction } from 'discord.js';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { renderTerminalScreen, type TerminalScreenSession } from './terminalScreen.js';
 import { getBrowseRebuilder } from './browseRebuilderRegistry.js';
@@ -33,8 +33,8 @@ export type PostActionOutcome =
   { kind: 'success'; banner: string } | { kind: 'error'; content: string };
 
 export interface PostActionScreenOptions {
-  /** Already-deferred button interaction. */
-  interaction: ButtonInteraction;
+  /** Already-deferred button or modal submit interaction. */
+  interaction: ButtonInteraction | ModalSubmitInteraction;
   /**
    * The session descriptor. May be `null` for unusual flows where no session
    * was ever created — in that case only the terminal-cleanup path is

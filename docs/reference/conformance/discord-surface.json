@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3137,
-    "sites": 7167
+    "entries": 3135,
+    "sites": 7163
   },
   "entries": [
     {
@@ -4004,7 +4004,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/commands/persona/deleteFlow.ts",
       "symbol": "customId",
-      "count": 3
+      "count": 4
     },
     {
       "category": "client-methods",
@@ -4016,13 +4016,13 @@
       "category": "client-methods",
       "file": "services/bot-client/src/commands/persona/deleteFlow.ts",
       "symbol": "id",
-      "count": 6
+      "count": 5
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/persona/deleteFlow.ts",
       "symbol": "user",
-      "count": 6
+      "count": 5
     },
     {
       "category": "client-methods",
@@ -9721,12 +9721,6 @@
     {
       "category": "client-methods",
       "file": "services/bot-client/src/utils/confirmation/confirmDestructive.ts",
-      "symbol": "content",
-      "count": 2
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/utils/confirmation/confirmDestructive.ts",
       "symbol": "customId",
       "count": 6
     },
@@ -9734,12 +9728,6 @@
       "category": "client-methods",
       "file": "services/bot-client/src/utils/confirmation/confirmDestructive.ts",
       "symbol": "edit",
-      "count": 1
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/utils/confirmation/confirmDestructive.ts",
-      "symbol": "embeds",
       "count": 1
     },
     {

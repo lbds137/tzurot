@@ -308,6 +308,39 @@ describe('handleDestructiveCancel', () => {
       expect.objectContaining({ flags: MessageFlags.Ephemeral })
     );
   });
+
+  it('runs a custom cancel handler with the parsed customId and skips default update', async () => {
+    const interaction = buttonInteraction(
+      DestructiveCustomIds.cancelButton('persona', 'persona-delete', 'ent-42')
+    );
+    const onCancel = vi.fn().mockResolvedValue(undefined);
+
+    await handleDestructiveCancel(interaction, onCancel);
+
+    expect(onCancel).toHaveBeenCalledWith({
+      source: 'persona',
+      action: 'cancel_button',
+      operation: 'persona-delete',
+      entityId: 'ent-42',
+    });
+    expect(interaction.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects a non-invoker before running a custom cancel handler', async () => {
+    const interaction = buttonInteraction(
+      DestructiveCustomIds.cancelButton('persona', 'persona-delete', 'ent-42'),
+      OTHER_USER
+    );
+    const onCancel = vi.fn().mockResolvedValue(undefined);
+
+    await handleDestructiveCancel(interaction, onCancel);
+
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(interaction.update).not.toHaveBeenCalled();
+    expect(interaction.reply).toHaveBeenCalledWith(
+      expect.objectContaining({ flags: MessageFlags.Ephemeral })
+    );
+  });
 });
 
 describe('validateConfirmationPhrase', () => {
@@ -448,6 +481,28 @@ describe('handleDestructiveModalSubmit', () => {
     );
   });
 
+  it('delegates to renderResult on success instead of default editReply', async () => {
+    const interaction = modalInteraction(modalId, 'DELETE');
+    const renderResult = vi.fn().mockResolvedValue(undefined);
+    const executeOperation = vi.fn().mockResolvedValue({ success: true, renderResult });
+
+    await handleDestructiveModalSubmit(interaction, 'DELETE', executeOperation);
+
+    expect(renderResult).toHaveBeenCalledWith(interaction);
+    expect(interaction.editReply).not.toHaveBeenCalled();
+  });
+
+  it('delegates to renderResult on error instead of default editReply', async () => {
+    const interaction = modalInteraction(modalId, 'DELETE');
+    const renderResult = vi.fn().mockResolvedValue(undefined);
+    const executeOperation = vi.fn().mockResolvedValue({ success: false, renderResult });
+
+    await handleDestructiveModalSubmit(interaction, 'DELETE', executeOperation);
+
+    expect(renderResult).toHaveBeenCalledWith(interaction);
+    expect(interaction.editReply).not.toHaveBeenCalled();
+  });
+
   it('renders the catalog fallback when a failure has no errorMessage', async () => {
     const interaction = modalInteraction(modalId, 'DELETE');
     const executeOperation = vi.fn().mockResolvedValue({ success: false });
@@ -516,6 +571,29 @@ describe('handleDestructiveModalSubmit', () => {
       // The failure arm has no try/catch, so it never runs the applied-fallback
       // logger.error path — only the SUCCESS branch's catch is instrumented.
       expect(mockLoggerError).not.toHaveBeenCalled();
+    });
+
+    it('renders appliedNotice when custom renderResult throws on success', async () => {
+      const interaction = modalInteraction(modalId, 'DELETE');
+      const renderResult = vi.fn().mockRejectedValue(new Error('Post-action render blew up'));
+      const executeOperation = vi.fn().mockResolvedValue({ success: true, renderResult });
+
+      await handleDestructiveModalSubmit(interaction, 'DELETE', executeOperation, {
+        appliedNotice: {
+          whatApplied: 'The persona was deleted',
+          verifySteer: 'Run `/persona browse` to verify.',
+        },
+      });
+
+      expect(renderResult).toHaveBeenCalledWith(interaction);
+      expect(interaction.editReply).toHaveBeenCalledWith({
+        content: expect.stringContaining(
+          'The persona was deleted, but showing the result failed. Run `/persona browse` to verify.'
+        ),
+        embeds: [],
+        components: [],
+      });
+      expect(mockLoggerError).toHaveBeenCalledTimes(1);
     });
 
     it('lets a double-failure (fallback editReply also throws) propagate', async () => {
