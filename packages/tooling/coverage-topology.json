@@ -1234,6 +1234,20 @@
       ]
     },
     {
+      "id": "client:api-gateway:getPersonalityDeletePreview",
+      "kind": "http-route",
+      "producer": "client",
+      "consumer": "api-gateway",
+      "schemaRef": "GET /personality/:slug/delete-preview",
+      "mechanism": "route-conformance",
+      "requiredTiers": [
+        "component"
+      ],
+      "actualTiers": [
+        "component"
+      ]
+    },
+    {
       "id": "client:api-gateway:getPersonaOverride",
       "kind": "http-route",
       "producer": "client",
