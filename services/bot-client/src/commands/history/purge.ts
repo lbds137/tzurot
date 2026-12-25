@@ -144,7 +144,9 @@ export async function handlePurgeHistory(context: DeferredCommandContext): Promi
             'This includes:\n' +
             '• Your messages\n' +
             '• The character’s responses to you\n' +
-            '• Any hidden messages from context clears',
+            '• Any hidden messages from context clears\n\n' +
+            'Long-term memories derived from your messages in this channel are retired too ' +
+            '(pinned memories are kept).',
       // 'history-purge' replaced the historical 'hard-delete' token when the
       // subcommand was renamed. Safe rename class: destructive-confirm
       // customIds live only minutes and FAIL CLOSED — an in-flight confirm
