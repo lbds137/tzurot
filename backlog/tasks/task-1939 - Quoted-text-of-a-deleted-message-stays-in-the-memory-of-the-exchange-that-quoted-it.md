@@ -3,11 +3,10 @@ id: TASK-1939
 title: >-
   Quoted text of a deleted message stays in the memory of the exchange that
   quoted it
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-24T06:36:35Z'
-updated_date: '2026-12-25T06:44:04Z'
+updated_date: '2026-12-25T09:04:33Z'
 labels:
   - area:ai-worker
   - size:M
