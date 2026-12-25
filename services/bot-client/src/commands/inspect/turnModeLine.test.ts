@@ -49,13 +49,13 @@ describe('formatTurnModeLine', () => {
 
   it('renders all three fields in Yes/No words, in order', () => {
     expect(formatTurnModeLine({ usesPast: true, leavesTrace: false, knowsYou: true })).toBe(
-      '**Mode:** Off the record\n**Uses the past:** Yes · **Leaves a trace:** No · **Knows the person:** Yes'
+      '**Mode:** Off the record\n**Uses the past:** Yes\n**Leaves a trace:** No\n**Knows the person:** Yes'
     );
   });
 
   it('renders the all-off mode as Stranger with every field No', () => {
     expect(formatTurnModeLine({ usesPast: false, leavesTrace: false, knowsYou: false })).toBe(
-      '**Mode:** Stranger\n**Uses the past:** No · **Leaves a trace:** No · **Knows the person:** No'
+      '**Mode:** Stranger\n**Uses the past:** No\n**Leaves a trace:** No\n**Knows the person:** No'
     );
   });
 
@@ -91,7 +91,7 @@ describe('formatTurnModeLine', () => {
 
   it('gives an unnamed mix no Mode line', () => {
     expect(formatTurnModeLine({ usesPast: true, leavesTrace: false, knowsYou: false })).toBe(
-      '**Uses the past:** Yes · **Leaves a trace:** No · **Knows the person:** No'
+      '**Uses the past:** Yes\n**Leaves a trace:** No\n**Knows the person:** No'
     );
   });
 });
