@@ -31,6 +31,7 @@ import {
   seedUserWithPersona,
   type TestEnvironment,
 } from '@tzurot/test-utils';
+import { stubRouteResolvers } from '../../test/shared-route-test-utils.js';
 
 // Test user Discord ID (must be <= 20 chars for varchar(20))
 const TEST_DISCORD_ID = '12345678901234567890';
@@ -90,9 +91,7 @@ describe('LLM Config Resolution Integration', () => {
         prisma,
         cascadeResolver: new ConfigCascadeResolver(prisma, { enableCleanup: false }),
         llmConfigResolver: new LlmConfigResolver(prisma, { enableCleanup: false }),
-        conversationSync: {} as NonNullable<
-          import('../routeDeps.js').RouteDeps['conversationSync']
-        >,
+        conversationSync: stubRouteResolvers().conversationSync,
       })
     );
   }, 30000);
