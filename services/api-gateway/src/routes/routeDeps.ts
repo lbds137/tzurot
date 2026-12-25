@@ -50,6 +50,7 @@ import type {
 import type {
   ConversationHistoryClient,
   ConversationRetentionService,
+  ConversationSyncService,
 } from '@tzurot/conversation-history';
 import type { OpenRouterModelCache } from '../services/OpenRouterModelCache.js';
 
@@ -99,6 +100,8 @@ export interface RouteDeps {
 
   /** Conversation retention sweep — used by admin cleanup. */
   readonly retentionService?: ConversationRetentionService;
+  /** Shared conversation sync + live-delete service so both routes share `settledCopies` and `editHooks`. */
+  readonly conversationSync: ConversationSyncService;
   /** Cascade-overrides resolver — the pub/sub-invalidated singleton. Required
    * at the type level: a locally-constructed fallback would never hear
    * invalidation events and serve stale config, so a miswiring (production or

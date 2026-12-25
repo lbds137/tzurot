@@ -44,6 +44,25 @@ describe('messageMetadataSchema turnMode', () => {
   });
 });
 
+describe('messageMetadataSchema deletedMessageIds', () => {
+  it('accepts valid snowflake ids and leaves absent key absent', () => {
+    const parsed = messageMetadataSchema.parse({
+      deletedMessageIds: ['123456789012345678', '9876543210987654321'],
+    });
+    expect(parsed.deletedMessageIds).toEqual(['123456789012345678', '9876543210987654321']);
+
+    const absent = messageMetadataSchema.parse({ incognito: false });
+    expect('deletedMessageIds' in absent).toBe(false);
+  });
+
+  it('rejects non-snowflake entries in deletedMessageIds', () => {
+    expect(
+      messageMetadataSchema.safeParse({ deletedMessageIds: ['not-a-snowflake'] }).success
+    ).toBe(false);
+    expect(messageMetadataSchema.safeParse({ deletedMessageIds: ['12345'] }).success).toBe(false);
+  });
+});
+
 describe('crossChannelMessageSchema', () => {
   it('should accept a valid message with all fields', () => {
     const msg: CrossChannelMessage = {

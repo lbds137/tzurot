@@ -8,6 +8,7 @@
 import { vi } from 'vitest';
 import type { Request, RequestHandler, Response } from 'express';
 import type { ConfigCascadeResolver, LlmConfigResolver } from '@tzurot/config-resolver';
+import type { ConversationSyncService } from '@tzurot/conversation-history';
 
 /**
  * Create a typed vi.fn mock for isBotOwner.
@@ -106,15 +107,17 @@ export function asRouteHandler(
 }
 
 /**
- * Stub resolvers for the two REQUIRED RouteDeps fields. Route tests that
- * don't exercise the cascade/LLM-resolution paths still need the fields to
- * satisfy the compile-level contract (required precisely so a test-only
- * miswiring surfaces at compile time — see routeDeps.ts). Tests that DO
- * exercise resolution keep providing their own real or per-test mocks.
+ * Stub services for the three REQUIRED RouteDeps fields (`cascadeResolver`,
+ * `llmConfigResolver`, `conversationSync`). Route tests that don't exercise
+ * those paths still need the fields to satisfy the compile-level contract
+ * (required precisely so a test-only miswiring surfaces at compile time — see
+ * routeDeps.ts). Tests that DO exercise them keep providing their own real or
+ * per-test mocks.
  */
 export function stubRouteResolvers(): {
   cascadeResolver: ConfigCascadeResolver;
   llmConfigResolver: LlmConfigResolver;
+  conversationSync: ConversationSyncService;
 } {
   return {
     // Method names mirror the REAL classes — the `as unknown` cast means the
@@ -132,6 +135,15 @@ export function stubRouteResolvers(): {
     llmConfigResolver: {
       resolveConfig: vi.fn().mockResolvedValue(null),
     } as unknown as LlmConfigResolver,
+    conversationSync: {
+      runSync: vi.fn().mockResolvedValue({ updated: 0, deleted: 0 }),
+      applyLiveDeletes: vi.fn().mockResolvedValue({
+        forgotten: 0,
+        needsEvidence: [],
+        deferred: [],
+        unmatched: [],
+      }),
+    } as unknown as ConversationSyncService,
   };
 }
 

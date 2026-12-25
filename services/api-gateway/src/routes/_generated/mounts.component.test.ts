@@ -30,14 +30,15 @@ import { mountInternalRoutes, mountAdminRoutes, mountUserRoutes } from './mounts
 import type { RouteDeps } from '../routeDeps.js';
 
 // The handlers all close over `deps.prisma`. The Prisma client isn't called
-// by the auth-failure paths we're testing, so a typed-stub is enough. The two
-// resolvers are compile-required on RouteDeps (type-level, not runtime) but the
-// auth-failure paths never invoke them — inert stubs satisfy the wiring check.
+// by the auth-failure paths we're testing, so a typed-stub is enough. The
+// required services on RouteDeps are compile-required (type-level, not runtime)
+// and the auth-failure paths never invoke them — inert stubs satisfy the wiring check.
 function buildStubDeps(): RouteDeps {
   return {
     prisma: {} as RouteDeps['prisma'],
     cascadeResolver: {} as NonNullable<RouteDeps['cascadeResolver']>,
     llmConfigResolver: {} as NonNullable<RouteDeps['llmConfigResolver']>,
+    conversationSync: {} as NonNullable<RouteDeps['conversationSync']>,
   };
 }
 

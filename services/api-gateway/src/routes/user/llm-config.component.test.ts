@@ -90,6 +90,9 @@ describe('LLM Config Resolution Integration', () => {
         prisma,
         cascadeResolver: new ConfigCascadeResolver(prisma, { enableCleanup: false }),
         llmConfigResolver: new LlmConfigResolver(prisma, { enableCleanup: false }),
+        conversationSync: {} as NonNullable<
+          import('../routeDeps.js').RouteDeps['conversationSync']
+        >,
       })
     );
   }, 30000);

@@ -27,11 +27,17 @@ import { createLogger } from '@tzurot/common-types/utils/logger';
 import { countTextTokens } from '@tzurot/common-types/utils/tokenCounter';
 import { TTLCache } from '@tzurot/common-types/utils/TTLCache';
 import { forgetDeletedMessages } from './forgetDeletedMessages.js';
+import {
+  applyLiveDeletes,
+  type ApplyLiveDeletesInput,
+  type ApplyLiveDeletesResult,
+} from './applyLiveDeletes.js';
 import { clearDigestsUsingRows } from './digestPending.js';
 import {
   propagateUserEditToMemories,
   type ConversationSyncEditHooks,
 } from './memoryEditPropagation.js';
+import { isMovedUserRow } from './movedUserRow.js';
 import { judgeMissingUserRows, type SettledCopies, type SettledCopy } from './proxyReposts.js';
 import { stripWhitespace } from './replyMemoryMatch.js';
 
@@ -83,20 +89,6 @@ function groupObservedByDbRecord(
   return dbRecordToChunks;
 }
 
-/**
- * A user row moved to a message proxy's copy holds the copy's id first, then its
- * original's: the copy is newer, so the first id is newer than the last. A stored
- * user row is never that shape: it holds one id, or ids in ascending order.
- */
-function isMovedUserRow(row: { role: string; discordMessageId: string[] }): boolean {
-  if (row.role !== (MessageRole.User as string) || row.discordMessageId.length < 2) {
-    return false;
-  }
-  const first = row.discordMessageId[0];
-  const last = row.discordMessageId[row.discordMessageId.length - 1];
-  return isValidDiscordId(first) && isValidDiscordId(last) && BigInt(first) > BigInt(last);
-}
-
 export class ConversationSyncService {
   /** Settled answers about webhook posts, so a pass does not ask again what an earlier one learned. */
   private readonly settledCopies: SettledCopies = new TTLCache<SettledCopy>({
@@ -114,6 +106,23 @@ export class ConversationSyncService {
     private lookup: ProxyMessageLookup,
     private readonly editHooks?: ConversationSyncEditHooks
   ) {}
+
+  /**
+   * Apply live Discord MESSAGE_DELETE / MESSAGE_DELETE_BULK events immediately
+   * across all characters and personas in the channel, sharing `settledCopies`
+   * and `editHooks` with opportunistic sync. Throws on pre-commit errors.
+   */
+  applyLiveDeletes(input: ApplyLiveDeletesInput): Promise<ApplyLiveDeletesResult> {
+    return applyLiveDeletes(
+      {
+        prisma: this.prisma,
+        lookup: this.lookup,
+        settled: this.settledCopies,
+        editHooks: this.editHooks,
+      },
+      input
+    );
+  }
 
   /**
    * Run the full opportunistic edit/delete sync for one channel+personality
