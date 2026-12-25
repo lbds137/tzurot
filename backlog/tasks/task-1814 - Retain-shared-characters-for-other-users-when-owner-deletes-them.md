@@ -1,9 +1,11 @@
 ---
 id: TASK-1814
 title: Retain shared characters for other users when owner deletes them
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot-b
 created_date: '2026-12-20T18:29:05Z'
+updated_date: '2026-12-25T11:57:51Z'
 labels:
   - area:api-gateway
   - area:bot-client
