@@ -23,8 +23,6 @@ export const MemoryModeSessionWithRemainingSchema = MemoryModeSessionSchema.exte
   timeRemaining: z.string().min(1),
 });
 
-export type MemoryModeSessionWithRemaining = z.infer<typeof MemoryModeSessionWithRemainingSchema>;
-
 // ============================================================================
 // GET /user/memory/incognito · GET /user/memory/fresh
 // ============================================================================
