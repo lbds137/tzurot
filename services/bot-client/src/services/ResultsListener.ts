@@ -14,6 +14,7 @@ import { type LLMGenerationResult } from '@tzurot/common-types/types/schemas/gen
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { parseRedisUrl, createBullMQRedisConfig } from '@tzurot/common-types/utils/redis';
 import { LEASE_RETRY_MS, ResultsLeaseCoordinator, sleepUnref } from './resultsListenerLease.js';
+import { extractStreamEntries, parseFieldPairs, type StreamEntry } from './resultsStreamParsing.js';
 
 const logger = createLogger('ResultsListener');
 const config = getConfig();
@@ -38,46 +39,14 @@ const AUTOCLAIM_MIN_IDLE_MS = 60_000;
 const AUTOCLAIM_COUNT = 100;
 const MAX_AUTOCLAIM_BATCHES = 100;
 
-type StreamEntry = [messageId: string, fields: unknown];
-
-function extractStreamEntries(messages: unknown): StreamEntry[] {
-  if (!Array.isArray(messages)) {
-    return [];
-  }
-
-  const entries: StreamEntry[] = [];
-  for (const streamResult of messages) {
-    if (!Array.isArray(streamResult) || !Array.isArray(streamResult[1])) {
-      continue;
-    }
-    for (const entry of streamResult[1]) {
-      if (Array.isArray(entry) && typeof entry[0] === 'string') {
-        entries.push([entry[0], entry[1]]);
-      }
-    }
-  }
-  return entries;
-}
-
-function parseFieldPairs(fields: unknown[]): Record<string, string | undefined> {
-  const messageObj: Record<string, string | undefined> = {};
-  for (let i = 0; i + 1 < fields.length; i += 2) {
-    const key = fields[i];
-    const value = fields[i + 1];
-    if (typeof key === 'string' && typeof value === 'string') {
-      messageObj[key] = value;
-    }
-  }
-  return messageObj;
-}
-
 export class ResultsListener {
   private redis: IORedis;
+  private leaseRedis: IORedis;
   private isListening = false;
   private onResult?: (jobId: string, result: LLMGenerationResult) => Promise<void>;
   private readonly lease: ResultsLeaseCoordinator;
   private readonly failedAttempts = new Map<string, number>();
-  private loopPromise: Promise<void> | null = null;
+  private activeProcessPromise: Promise<void> | null = null;
 
   constructor() {
     // Create dedicated Redis connection for consuming stream
@@ -98,7 +67,7 @@ export class ResultsListener {
       // private network; REDIS_IP_FAMILY overrides for IPv4-only dev hosts.
     });
 
-    this.redis = new IORedis({
+    const redisOptions = {
       host: ioredisConfig.host,
       port: ioredisConfig.port,
       password: ioredisConfig.password,
@@ -110,13 +79,23 @@ export class ResultsListener {
       keepAlive: ioredisConfig.keepAlive,
       lazyConnect: true, // Connect manually in start()
       enableReadyCheck: ioredisConfig.enableReadyCheck,
-    });
+    };
+
+    this.redis = new IORedis(redisOptions);
+    this.leaseRedis = new IORedis(redisOptions);
 
     this.redis.on('error', (error: Error) => {
       logger.error({ err: error }, 'Redis client error');
     });
+    this.leaseRedis.on('error', (error: Error) => {
+      logger.error({ err: error }, 'Redis lease client error');
+    });
 
-    this.lease = new ResultsLeaseCoordinator(this.redis, CONSUMER_NAME, () => this.isListening);
+    this.lease = new ResultsLeaseCoordinator(
+      this.leaseRedis,
+      CONSUMER_NAME,
+      () => this.isListening
+    );
   }
 
   /**
@@ -130,7 +109,7 @@ export class ResultsListener {
 
     try {
       // Connect to Redis (manual since lazyConnect is true)
-      await this.redis.connect();
+      await Promise.all([this.redis.connect(), this.leaseRedis.connect()]);
       logger.info('Connected to Redis (ioredis)');
 
       // Create consumer group (idempotent - won't error if exists)
@@ -171,7 +150,7 @@ export class ResultsListener {
         'Boot-time consumer lease acquisition failed; waiting before consuming'
       );
       if (this.isListening) {
-        this.launchLoop(() => this.waitForLeaseAndConsume());
+        void this.waitForLeaseAndConsume();
       }
       return;
     }
@@ -183,7 +162,7 @@ export class ResultsListener {
     if (acquired) {
       await this.claimIdlePendingEntries();
       if (this.isListening) {
-        this.launchLoop(() => this.consumeLoop());
+        void this.consumeLoop();
       }
       return;
     }
@@ -192,7 +171,7 @@ export class ResultsListener {
       { consumer: CONSUMER_NAME },
       'Consumer lease held by another instance; waiting before consuming'
     );
-    this.launchLoop(() => this.waitForLeaseAndConsume());
+    void this.waitForLeaseAndConsume();
   }
 
   /**
@@ -200,23 +179,34 @@ export class ResultsListener {
    */
   async stop(): Promise<void> {
     this.isListening = false;
-    const loop = this.loopPromise;
-    if (loop !== null) {
-      await Promise.race([loop, sleepUnref(STOP_DRAIN_TIMEOUT_MS)]);
+    const inFlight = this.activeProcessPromise;
+    if (inFlight !== null) {
+      const drained = await Promise.race([
+        inFlight.catch(() => undefined).then(() => true),
+        sleepUnref(STOP_DRAIN_TIMEOUT_MS).then(() => false),
+      ]);
+      if (!drained) {
+        logger.warn(
+          { timeoutMs: STOP_DRAIN_TIMEOUT_MS },
+          'Timed out waiting for in-flight result delivery during shutdown; releasing lease'
+        );
+      }
     }
     await this.lease.release();
     this.failedAttempts.clear();
-    await this.redis.quit();
+    this.redis.disconnect();
+    await this.leaseRedis.quit();
     logger.info('Stopped listening');
   }
 
-  private launchLoop(run: () => Promise<void>): void {
-    const loop = run().finally(() => {
-      if (this.loopPromise === loop) {
-        this.loopPromise = null;
+  private runProcessEntries(entries: StreamEntry[]): Promise<void> {
+    const work = this.processEntries(entries).finally(() => {
+      if (this.activeProcessPromise === work) {
+        this.activeProcessPromise = null;
       }
     });
-    this.loopPromise = loop;
+    this.activeProcessPromise = work;
+    return work;
   }
 
   private async waitForLeaseAndConsume(): Promise<void> {
@@ -307,6 +297,9 @@ export class ResultsListener {
       try {
         pendingCursor = await this.consumeBatch(pendingCursor);
       } catch (error) {
+        if (!this.isListening) {
+          break;
+        }
         logger.error({ err: error }, 'Error in consume loop');
         // Sleep briefly before retrying to avoid tight error loop
         await sleepUnref(LEASE_RETRY_MS);
@@ -339,7 +332,7 @@ export class ResultsListener {
     let nextPendingCursor = '0';
 
     if (pendingEntries.length > 0) {
-      await this.processEntries(pendingEntries);
+      await this.runProcessEntries(pendingEntries);
       if (!this.isListening || !this.lease.isHeld) {
         return '0';
       }
@@ -375,7 +368,7 @@ export class ResultsListener {
 
     const newEntries = extractStreamEntries(newMessages);
     if (newEntries.length > 0 && this.isListening && this.lease.isHeld) {
-      await this.processEntries(newEntries);
+      await this.runProcessEntries(newEntries);
     }
 
     return this.isListening && this.lease.isHeld ? nextPendingCursor : '0';
