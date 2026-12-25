@@ -7,7 +7,7 @@
   },
   "totals": {
     "entries": 3132,
-    "sites": 7151
+    "sites": 7152
   },
   "entries": [
     {
@@ -6242,7 +6242,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/index.ts",
       "symbol": "id",
-      "count": 6
+      "count": 7
     },
     {
       "category": "client-methods",

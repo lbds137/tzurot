@@ -360,34 +360,37 @@ async function startResultsListener(): Promise<void> {
     confirmDelivery,
   };
 
-  await services.resultsListener.start(async (jobId, result) => {
-    try {
-      // Get context to know channel and timing
-      const context = services.jobTracker.getContext(jobId);
+  await services.resultsListener.start(
+    async (jobId, result) => {
+      try {
+        // Get context to know channel and timing
+        const context = services.jobTracker.getContext(jobId);
 
-      if (!context) {
-        // Job not tracked here — it may still be owned by the multi-tag
-        // coordinator or covered by a late-result recovery marker, so hand it
-        // to the handler and let IT report what happened.
-        logger.warn({ jobId }, 'Result for unknown job - delivering immediately');
-        await deliverJobResult(delivery, jobId, result);
-        return;
-      }
-
-      // Route through ordering service to maintain message order per channel
-      await services.responseOrderingService.handleResult(
-        context.channel.id,
-        jobId,
-        result,
-        context.userMessageTime,
-        async (jId, res) => {
-          await deliverJobResult(delivery, jId, res);
+        if (!context) {
+          // Job not tracked here — it may still be owned by the multi-tag
+          // coordinator or covered by a late-result recovery marker, so hand it
+          // to the handler and let IT report what happened.
+          logger.warn({ jobId }, 'Result for unknown job - delivering immediately');
+          await deliverJobResult(delivery, jobId, result);
+          return;
         }
-      );
-    } catch (error) {
-      logger.error({ err: error, jobId }, 'Error delivering result to Discord');
-    }
-  });
+
+        // Route through ordering service to maintain message order per channel
+        await services.responseOrderingService.handleResult(
+          context.channel.id,
+          jobId,
+          result,
+          context.userMessageTime,
+          async (jId, res) => {
+            await deliverJobResult(delivery, jId, res);
+          }
+        );
+      } catch (error) {
+        logger.error({ err: error, jobId }, 'Error delivering result to Discord');
+      }
+    },
+    { resolveChannelKey: jobId => services.jobTracker.getContext(jobId)?.channel.id }
+  );
   logger.info('Results listener started');
 
   // Failure listener subscribes to BullMQ QueueEvents and delivers a

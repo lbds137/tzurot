@@ -1053,7 +1053,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/index.ts | destroy | 1 |
 | services/bot-client/src/index.ts | global | 1 |
 | services/bot-client/src/index.ts | guilds | 1 |
-| services/bot-client/src/index.ts | id | 6 |
+| services/bot-client/src/index.ts | id | 7 |
 | services/bot-client/src/index.ts | leave | 2 |
 | services/bot-client/src/index.ts | limit | 1 |
 | services/bot-client/src/index.ts | login | 1 |
@@ -3202,4 +3202,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3132 entries across 7151 sites.
+Total: 3132 entries across 7152 sites.

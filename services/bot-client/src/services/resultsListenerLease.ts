@@ -65,7 +65,8 @@ export class ResultsLeaseCoordinator {
   constructor(
     private readonly redis: IORedis,
     private readonly consumerName: string,
-    private readonly isActive: () => boolean
+    private readonly isActive: () => boolean,
+    private readonly onLeaseLost?: () => void
   ) {}
 
   get isHeld(): boolean {
@@ -77,9 +78,10 @@ export class ResultsLeaseCoordinator {
   }
 
   async tryAcquire(): Promise<boolean> {
+    const sentAt = Date.now();
     if (await tryAcquireResultsLease(this.redis, this.token)) {
       this.held = true;
-      this.lastRenewedAt = Date.now();
+      this.lastRenewedAt = sentAt;
       this.startRenewal();
       return true;
     }
@@ -93,13 +95,14 @@ export class ResultsLeaseCoordinator {
     }
 
     try {
+      const sentAt = Date.now();
       if (await tryAcquireResultsLease(this.redis, this.token)) {
         if (!this.isActive()) {
           await releaseResultsLease(this.redis, this.token);
           return false;
         }
         this.held = true;
-        this.lastRenewedAt = Date.now();
+        this.lastRenewedAt = sentAt;
         this.startRenewal();
         return true;
       }
@@ -121,6 +124,11 @@ export class ResultsLeaseCoordinator {
 
   private startRenewal(): void {
     this.stopRenewal();
+    // Intentional exception to 01-architecture.md § Timer Patterns: this lease
+    // heartbeat must run inside the owning process to prove per-instance
+    // liveness, which a BullMQ repeatable job on a shared queue does not
+    // represent. Unref'd and cleared on release or lease loss (pinned in
+    // resultsListenerLease.test.ts).
     this.renewTimer = setInterval(() => {
       void this.handleRenewalTick();
     }, LEASE_RENEW_INTERVAL_MS);
@@ -141,12 +149,13 @@ export class ResultsLeaseCoordinator {
 
     try {
       this.renewInFlight = true;
+      const sentAt = Date.now();
       const renewed = await renewResultsLease(this.redis, this.token);
       if (!this.held || !this.isActive()) {
         return;
       }
       if (renewed) {
-        this.lastRenewedAt = Date.now();
+        this.lastRenewedAt = sentAt;
         return;
       }
       logger.warn(
@@ -155,6 +164,7 @@ export class ResultsLeaseCoordinator {
       );
       this.held = false;
       this.stopRenewal();
+      this.onLeaseLost?.();
     } catch (error) {
       if (!this.isActive() || !this.held) {
         return;
@@ -167,6 +177,7 @@ export class ResultsLeaseCoordinator {
         );
         this.held = false;
         this.stopRenewal();
+        this.onLeaseLost?.();
         return;
       }
       logger.warn({ err: error, consumer: this.consumerName }, 'Error renewing consumer lease');
