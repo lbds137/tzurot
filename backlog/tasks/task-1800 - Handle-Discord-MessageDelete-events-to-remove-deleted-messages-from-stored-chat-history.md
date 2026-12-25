@@ -3,11 +3,10 @@ id: TASK-1800
 title: >-
   Handle Discord single and bulk message deletions in history, memories, facts,
   and recent digests
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-12-20T16:35:18Z'
-updated_date: '2026-12-25T18:21:38Z'
+updated_date: '2026-12-25T19:50:46Z'
 labels:
   - area:bot-client
   - size:L
