@@ -1,9 +1,11 @@
 ---
 id: TASK-1813
 title: Show impact counts and require typed confirmation when deleting a persona
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@tzurot-b'
 created_date: '2026-12-20T18:28:07Z'
+updated_date: '2026-12-25T06:52:27Z'
 labels:
   - area:bot-client
   - area:api-gateway

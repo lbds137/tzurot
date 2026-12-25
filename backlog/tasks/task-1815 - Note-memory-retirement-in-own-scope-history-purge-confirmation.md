@@ -1,9 +1,10 @@
 ---
 id: TASK-1815
 title: Note memory retirement in own-scope /history purge confirmation
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-20T18:29:55Z'
+updated_date: '2026-12-25T06:52:18Z'
 labels:
   - area:bot-client
   - size:S
@@ -22,3 +23,9 @@ What: add the same memory-retirement sentence (noting pinned/locked memories are
 
 Acceptance: unit test pins the updated own-scope confirmation copy.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Shipped in PR #3096 (e6ec3a037): own-scope /history purge confirmation now includes owner-approved memory-retirement notice and unit test pins both scopes.
+<!-- SECTION:NOTES:END -->
