@@ -35,7 +35,6 @@ const ENFORCED_FILES = [
 const POST_ACTION_ENFORCED_FILES = [
   'services/bot-client/src/commands/preset/dashboardButtons.ts',
   'services/bot-client/src/commands/character/dashboardDeleteHandlers.ts',
-  'services/bot-client/src/commands/persona/dashboard.ts',
   'services/bot-client/src/commands/deny/detail.ts',
 ];
 

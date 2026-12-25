@@ -38,7 +38,7 @@ import {
   AUTOCOMPLETE_UNAVAILABLE_MESSAGE,
   isAutocompleteErrorSentinel,
 } from '../../utils/apiCheck.js';
-import { PersonaCustomIds } from '../../utils/customIds.js';
+import { DestructiveCustomIds, PersonaCustomIds } from '../../utils/customIds.js';
 
 // Persona handlers
 import { handleViewPersona, handleExpandContent } from './view.js';
@@ -68,6 +68,11 @@ import {
   handleModalSubmit as handleDashboardModalSubmit,
   isPersonaDashboardInteraction,
 } from './dashboard.js';
+import {
+  PERSONA_DELETE_OPERATION,
+  handlePersonaDeleteButton,
+  handlePersonaDeleteModal,
+} from './deleteFlow.js';
 
 const logger = createLogger('persona-command');
 
@@ -140,6 +145,15 @@ async function execute(context: SafeCommandContext): Promise<void> {
 async function handleModal(interaction: ModalSubmitInteraction): Promise<void> {
   const customId = interaction.customId;
 
+  // Check for Tier-B destructive confirmation modal submissions
+  if (DestructiveCustomIds.isDestructive(customId)) {
+    const destructive = DestructiveCustomIds.parse(customId);
+    if (destructive?.operation === PERSONA_DELETE_OPERATION) {
+      await handlePersonaDeleteModal(interaction);
+      return;
+    }
+  }
+
   // Check for persona dashboard modal submissions first
   if (isPersonaDashboardInteraction(customId)) {
     await handleDashboardModalSubmit(interaction);
@@ -190,6 +204,15 @@ async function autocomplete(interaction: AutocompleteInteraction): Promise<void>
  */
 async function handleButton(interaction: ButtonInteraction): Promise<void> {
   const customId = interaction.customId;
+
+  // Check for Tier-B destructive confirmation buttons (Cancel / Delete Forever)
+  if (DestructiveCustomIds.isDestructive(customId)) {
+    const destructive = DestructiveCustomIds.parse(customId);
+    if (destructive?.operation === PERSONA_DELETE_OPERATION) {
+      await handlePersonaDeleteButton(interaction);
+      return;
+    }
+  }
 
   // Try-again for a failed create-modal submission (prefilled reopen).
   // Two stash kinds share the 'persona' prefix: the plain create and the

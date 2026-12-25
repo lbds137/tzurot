@@ -10,7 +10,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import { API_ERROR_SUBCODE } from '@tzurot/common-types/constants/error';
-import { ListPersonasResponseSchema } from '@tzurot/common-types/schemas/api/persona';
+import {
+  ListPersonasResponseSchema,
+  PersonaDeleteImpactResponseSchema,
+} from '@tzurot/common-types/schemas/api/persona';
 import { stubRouteResolvers } from '../../../test/shared-route-test-utils.js';
 import {
   createMockPrisma,
@@ -52,6 +55,7 @@ vi.mock('../../../utils/asyncHandler.js', () => ({
 import {
   handleListPersonas,
   handleGetPersona,
+  handleGetPersonaDeleteImpact,
   handleCreatePersona,
   handleUpdatePersona,
   handleDeletePersona,
@@ -247,6 +251,68 @@ describe('persona CRUD routes', () => {
           error: 'VALIDATION_ERROR',
         })
       );
+    });
+  });
+
+  describe('GET /api/user/persona/:id/delete-impact', () => {
+    it('should return live message, memory, and locked-memory counts for the persona', async () => {
+      mockPrisma.persona.findFirst.mockResolvedValue({ id: MOCK_PERSONA_ID_2 });
+      mockPrisma.conversationHistory.count.mockResolvedValue(12);
+      mockPrisma.memory.count.mockResolvedValueOnce(7).mockResolvedValueOnce(2);
+
+      const handler = handleGetPersonaDeleteImpact({
+        ...stubRouteResolvers(),
+        prisma: mockPrisma as unknown as PrismaClient,
+      });
+
+      const { req, res } = createMockReqRes({}, { id: MOCK_PERSONA_ID_2 });
+      await handler(req, res, vi.fn());
+
+      expect(mockPrisma.conversationHistory.count).toHaveBeenCalledWith({
+        where: { personaId: MOCK_PERSONA_ID_2, deletedAt: null },
+      });
+      expect(mockPrisma.memory.count).toHaveBeenNthCalledWith(1, {
+        where: { personaId: MOCK_PERSONA_ID_2, visibility: 'normal' },
+      });
+      expect(mockPrisma.memory.count).toHaveBeenNthCalledWith(2, {
+        where: { personaId: MOCK_PERSONA_ID_2, visibility: 'normal', isLocked: true },
+      });
+
+      const response = (res.json as ReturnType<typeof vi.fn>).mock.calls[0][0] as unknown;
+      expect(PersonaDeleteImpactResponseSchema.parse(response)).toEqual({
+        messages: 12,
+        memories: 7,
+        lockedMemories: 2,
+      });
+    });
+
+    it('should return 404 when persona not found', async () => {
+      mockPrisma.persona.findFirst.mockResolvedValue(null);
+      const handler = handleGetPersonaDeleteImpact({
+        ...stubRouteResolvers(),
+        prisma: mockPrisma as unknown as PrismaClient,
+      });
+
+      const { req, res } = createMockReqRes({}, { id: NONEXISTENT_UUID });
+      await handler(req, res, vi.fn());
+
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: 'NOT_FOUND' }));
+      expect(mockPrisma.conversationHistory.count).not.toHaveBeenCalled();
+      expect(mockPrisma.memory.count).not.toHaveBeenCalled();
+    });
+
+    it('should return 400 for invalid UUID format', async () => {
+      const handler = handleGetPersonaDeleteImpact({
+        ...stubRouteResolvers(),
+        prisma: mockPrisma as unknown as PrismaClient,
+      });
+
+      const { req, res } = createMockReqRes({}, { id: 'not-a-uuid' });
+      await handler(req, res, vi.fn());
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: 'VALIDATION_ERROR' }));
     });
   });
 
@@ -510,11 +576,12 @@ describe('persona CRUD routes', () => {
   });
 
   describe('DELETE /api/user/persona/:id', () => {
-    it('should delete persona', async () => {
+    it('should delete pending memories and persona atomically inside a transaction', async () => {
       // Delete a non-default persona (MOCK_PERSONA_ID_2) — provisioning
       // middleware sets req.provisionedDefaultPersonaId = MOCK_PERSONA_ID,
       // so deleting that id would trip the "can't delete default" guard.
       mockPrisma.persona.findFirst.mockResolvedValue({ id: MOCK_PERSONA_ID_2 });
+      mockPrisma.pendingMemory.deleteMany.mockResolvedValue({ count: 3 });
       mockPrisma.persona.delete.mockResolvedValue({});
 
       const handler = handleDeletePersona({
@@ -525,7 +592,14 @@ describe('persona CRUD routes', () => {
       const { req, res } = createMockReqRes({}, { id: MOCK_PERSONA_ID_2 });
       await handler(req, res, vi.fn());
 
+      expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.pendingMemory.deleteMany).toHaveBeenCalledWith({
+        where: { personaId: MOCK_PERSONA_ID_2 },
+      });
       expect(mockPrisma.persona.delete).toHaveBeenCalledWith({ where: { id: MOCK_PERSONA_ID_2 } });
+      expect(mockPrisma.pendingMemory.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(
+        mockPrisma.persona.delete.mock.invocationCallOrder[0]
+      );
       expect(res.json).toHaveBeenCalledWith({ message: 'Persona deleted' });
     });
 
@@ -546,6 +620,9 @@ describe('persona CRUD routes', () => {
           message: expect.stringContaining('default'),
         })
       );
+      expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+      expect(mockPrisma.pendingMemory.deleteMany).not.toHaveBeenCalled();
+      expect(mockPrisma.persona.delete).not.toHaveBeenCalled();
     });
 
     it('should return 404 for non-existent persona', async () => {

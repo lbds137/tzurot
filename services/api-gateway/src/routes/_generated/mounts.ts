@@ -94,7 +94,7 @@ import { handleSetPersonalityVisibility } from '../user/personality/visibility.j
 import { handleDeletePersonality } from '../user/personality/delete.js';
 import { handleSetPersonalityDefaultConfig, handleClearPersonalityDefaultConfig } from '../user/personality/default-config.js';
 import { handleListPersonalityAliases, handleAddPersonalityAlias, handleRemovePersonalityAlias, handleListMyAliases } from '../user/personality/aliases.js';
-import { handleListPersonas, handleGetPersona, handleCreatePersona, handleUpdatePersona, handleDeletePersona } from '../user/persona/crud.js';
+import { handleListPersonas, handleGetPersona, handleGetPersonaDeleteImpact, handleCreatePersona, handleUpdatePersona, handleDeletePersona } from '../user/persona/crud.js';
 import { handleSetPersonaDefault } from '../user/persona/default.js';
 import { handleListPersonaOverrides, handleGetPersonaOverride, handleSetPersonaOverride, handleClearPersonaOverride, handleCreatePersonaOverride } from '../user/persona/override.js';
 import { handleActivateChannel } from '../user/channel/activate.js';
@@ -298,6 +298,7 @@ export function mountUserRoutes(app: Express, deps: RouteDeps): void {
   app.get('/api/user/personality/:slug/aliases', requireUserAuth(), requireProvisionedUser(deps.prisma), handleListPersonalityAliases(deps));
   app.post('/api/user/personality/:slug/aliases', requireUserAuth(), requireProvisionedUser(deps.prisma), handleAddPersonalityAlias(deps));
   app.get('/api/user/persona/:id', requireUserAuth(), requireProvisionedUser(deps.prisma), handleGetPersona(deps));
+  app.get('/api/user/persona/:id/delete-impact', requireUserAuth(), requireProvisionedUser(deps.prisma), handleGetPersonaDeleteImpact(deps));
   app.put('/api/user/persona/:id', requireUserAuth(), requireProvisionedUser(deps.prisma), handleUpdatePersona(deps));
   app.delete('/api/user/persona/:id', requireUserAuth(), requireProvisionedUser(deps.prisma), handleDeletePersona(deps));
   app.patch('/api/user/persona/:id/default', requireUserAuth(), requireProvisionedUser(deps.prisma), handleSetPersonaDefault(deps));
