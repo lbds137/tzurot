@@ -158,4 +158,60 @@ describe('ResultsLeaseCoordinator', () => {
       expect.any(String)
     );
   });
+
+  it('drops lease ownership when repeated renewal errors reach 20s since last renewal', async () => {
+    vi.useFakeTimers();
+    const redis = createMockRedis();
+    const transientError = new Error('Redis timeout');
+
+    redis.set.mockResolvedValueOnce('OK');
+    // +10s: fail (elapsed 10s -> keep), +20s: succeed (resets lastRenewedAt),
+    // +30s: fail (elapsed 10s -> keep), +40s: fail (elapsed 20s -> drop)
+    redis.eval
+      .mockRejectedValueOnce(transientError)
+      .mockResolvedValueOnce(1)
+      .mockRejectedValueOnce(transientError)
+      .mockRejectedValueOnce(transientError);
+
+    const lease = new ResultsLeaseCoordinator(
+      redis as unknown as IORedis,
+      'bot-client-primary',
+      () => true
+    );
+
+    await lease.tryAcquire();
+    expect(lease.isHeld).toBe(true);
+
+    // First error at +10s (< 20s since acquire): keep lease
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(lease.isHeld).toBe(true);
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      { err: transientError, consumer: 'bot-client-primary' },
+      'Error renewing consumer lease'
+    );
+
+    // Successful renewal at +20s refreshes lastRenewedAt
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(lease.isHeld).toBe(true);
+
+    // Error at +30s (10s since last successful renewal): still held
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(lease.isHeld).toBe(true);
+
+    // Second consecutive error at +40s (20s since last successful renewal): drop lease
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(lease.isHeld).toBe(false);
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      {
+        err: transientError,
+        consumer: 'bot-client-primary',
+        elapsedSinceRenewalMs: 20_000,
+      },
+      'Consumer lease renewal failed near TTL expiry; pausing consumption until re-acquired'
+    );
+
+    // Renewal interval was cleared so subsequent ticks do not call eval again
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(redis.eval).toHaveBeenCalledTimes(4);
+  });
 });

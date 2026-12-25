@@ -58,6 +58,7 @@ async function releaseResultsLease(redis: IORedis, token: string): Promise<void>
 export class ResultsLeaseCoordinator {
   private readonly token = randomUUID();
   private held = false;
+  private lastRenewedAt = 0;
   private renewTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(
@@ -73,6 +74,7 @@ export class ResultsLeaseCoordinator {
   async tryAcquire(): Promise<boolean> {
     if (await tryAcquireResultsLease(this.redis, this.token)) {
       this.held = true;
+      this.lastRenewedAt = Date.now();
       this.startRenewal();
       return true;
     }
@@ -92,6 +94,7 @@ export class ResultsLeaseCoordinator {
           return false;
         }
         this.held = true;
+        this.lastRenewedAt = Date.now();
         this.startRenewal();
         return true;
       }
@@ -104,6 +107,7 @@ export class ResultsLeaseCoordinator {
 
   async release(): Promise<void> {
     this.stopRenewal();
+    this.lastRenewedAt = 0;
     if (this.held) {
       this.held = false;
       await releaseResultsLease(this.redis, this.token);
@@ -132,7 +136,9 @@ export class ResultsLeaseCoordinator {
 
     try {
       const renewed = await renewResultsLease(this.redis, this.token);
-      if (!renewed && this.isActive()) {
+      if (renewed) {
+        this.lastRenewedAt = Date.now();
+      } else if (this.isActive()) {
         logger.warn(
           { consumer: this.consumerName },
           'Lost consumer lease during renewal; pausing consumption until re-acquired'
@@ -141,6 +147,19 @@ export class ResultsLeaseCoordinator {
         this.stopRenewal();
       }
     } catch (error) {
+      if (!this.isActive()) {
+        return;
+      }
+      const elapsedSinceRenewalMs = Date.now() - this.lastRenewedAt;
+      if (elapsedSinceRenewalMs >= LEASE_TTL_MS - LEASE_RENEW_INTERVAL_MS) {
+        logger.warn(
+          { err: error, consumer: this.consumerName, elapsedSinceRenewalMs },
+          'Consumer lease renewal failed near TTL expiry; pausing consumption until re-acquired'
+        );
+        this.held = false;
+        this.stopRenewal();
+        return;
+      }
       logger.warn({ err: error, consumer: this.consumerName }, 'Error renewing consumer lease');
     }
   }

@@ -131,7 +131,8 @@
   `ResultsListener` uses a fixed Redis Stream consumer (`bot-client-primary`, with
   boot-time `XAUTOCLAIM` of idle PEL entries) guarded by a Redis consumer lease
   (`bot-client:results-listener:lease`) so overlapping rollout instances wait rather than
-  double-consuming the shared PEL.
+  double-consuming the shared PEL; after a crash/SIGKILL without graceful lease release,
+  result delivery waits up to the 30s lease TTL before the replacement begins consuming.
 - Voice config depth (per-character voice overrides, ElevenLabs) is underused and
   therefore latent-bug-prone — one voice command sat broken for a while because
   nobody used it. The used voice paths, by contrast, run flawlessly.

@@ -24,7 +24,12 @@ const CONSUMER_NAME = 'bot-client-primary';
 const BLOCK_MS = 5000; // Block for 5s waiting for new messages
 const READ_COUNT = 10; // Read up to 10 new messages at a time
 const PENDING_READ_COUNT = 100; // Drain pending backlog in larger batches
+// Delivery retry cap before dropping and ACKing a failing entry (there is no
+// separate DLQ stream). The production `onResult` callback in `index.ts`
+// catches and logs delivery errors internally, so retries trigger only when a
+// caller lets an error propagate.
 const MAX_DELIVERY_ATTEMPTS = 5;
+const STOP_DRAIN_TIMEOUT_MS = 6_000;
 // On the initial cutover from per-PID consumer names (`bot-<pid>`), entries
 // read within the prior process's final 60s remain below this idle threshold
 // until a subsequent restart; once all instances use the fixed consumer name,
@@ -72,6 +77,7 @@ export class ResultsListener {
   private onResult?: (jobId: string, result: LLMGenerationResult) => Promise<void>;
   private readonly lease: ResultsLeaseCoordinator;
   private readonly failedAttempts = new Map<string, number>();
+  private loopPromise: Promise<void> | null = null;
 
   constructor() {
     // Create dedicated Redis connection for consuming stream
@@ -143,19 +149,7 @@ export class ResultsListener {
       }
 
       this.isListening = true;
-
-      if (await this.lease.tryAcquire()) {
-        await this.claimIdlePendingEntries();
-        if (this.isListening) {
-          void this.consumeLoop();
-        }
-      } else {
-        logger.info(
-          { consumer: CONSUMER_NAME },
-          'Consumer lease held by another instance; waiting before consuming'
-        );
-        void this.waitForLeaseAndConsume();
-      }
+      await this.startConsumption();
 
       logger.info(
         { consumer: CONSUMER_NAME, group: CONSUMER_GROUP },
@@ -167,15 +161,62 @@ export class ResultsListener {
     }
   }
 
+  private async startConsumption(): Promise<void> {
+    let acquired: boolean;
+    try {
+      acquired = await this.lease.tryAcquire();
+    } catch (error) {
+      logger.warn(
+        { err: error, consumer: CONSUMER_NAME },
+        'Boot-time consumer lease acquisition failed; waiting before consuming'
+      );
+      if (this.isListening) {
+        this.launchLoop(() => this.waitForLeaseAndConsume());
+      }
+      return;
+    }
+
+    if (!this.isListening) {
+      return;
+    }
+
+    if (acquired) {
+      await this.claimIdlePendingEntries();
+      if (this.isListening) {
+        this.launchLoop(() => this.consumeLoop());
+      }
+      return;
+    }
+
+    logger.info(
+      { consumer: CONSUMER_NAME },
+      'Consumer lease held by another instance; waiting before consuming'
+    );
+    this.launchLoop(() => this.waitForLeaseAndConsume());
+  }
+
   /**
    * Stop listening and disconnect
    */
   async stop(): Promise<void> {
     this.isListening = false;
+    const loop = this.loopPromise;
+    if (loop !== null) {
+      await Promise.race([loop, sleepUnref(STOP_DRAIN_TIMEOUT_MS)]);
+    }
     await this.lease.release();
     this.failedAttempts.clear();
     await this.redis.quit();
     logger.info('Stopped listening');
+  }
+
+  private launchLoop(run: () => Promise<void>): void {
+    const loop = run().finally(() => {
+      if (this.loopPromise === loop) {
+        this.loopPromise = null;
+      }
+    });
+    this.loopPromise = loop;
   }
 
   private async waitForLeaseAndConsume(): Promise<void> {
@@ -274,6 +315,10 @@ export class ResultsListener {
   }
 
   private async consumeBatch(pendingCursor: string): Promise<string> {
+    if (!this.isListening || !this.lease.isHeld) {
+      return '0';
+    }
+
     // Read pending messages first (messages that were read but not ACKed)
     const pendingMessages = await this.redis.xreadgroup(
       'GROUP',
@@ -286,19 +331,19 @@ export class ResultsListener {
       pendingCursor
     );
 
+    if (!this.isListening || !this.lease.isHeld) {
+      return '0';
+    }
+
     const pendingEntries = extractStreamEntries(pendingMessages);
     let nextPendingCursor = '0';
 
     if (pendingEntries.length > 0) {
+      await this.processEntries(pendingEntries);
       if (!this.isListening || !this.lease.isHeld) {
         return '0';
       }
-      await this.processEntries(pendingEntries);
       nextPendingCursor = pendingEntries[pendingEntries.length - 1][0];
-    }
-
-    if (!this.isListening || !this.lease.isHeld) {
-      return nextPendingCursor;
     }
 
     // Read new messages; skip BLOCK while draining a pending backlog so large
@@ -333,11 +378,14 @@ export class ResultsListener {
       await this.processEntries(newEntries);
     }
 
-    return nextPendingCursor;
+    return this.isListening && this.lease.isHeld ? nextPendingCursor : '0';
   }
 
   private async processEntries(entries: StreamEntry[]): Promise<void> {
     for (const [messageId, fields] of entries) {
+      if (!this.isListening || !this.lease.isHeld) {
+        break;
+      }
       await this.processEntry(messageId, fields);
     }
   }
@@ -393,7 +441,7 @@ export class ResultsListener {
     if (attempts >= MAX_DELIVERY_ATTEMPTS) {
       logger.error(
         { err: error, messageId, jobId, attempts },
-        'Dead-lettering job result after max delivery attempts'
+        'Dropping job result after max delivery attempts'
       );
       await this.redis.xack(STREAM_NAME, CONSUMER_GROUP, messageId);
       this.failedAttempts.delete(messageId);
