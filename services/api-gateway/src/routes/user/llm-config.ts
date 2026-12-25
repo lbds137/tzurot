@@ -43,7 +43,7 @@ import {
 import type { OpenRouterModelCache } from '../../services/OpenRouterModelCache.js';
 import { ModelCapabilityService } from '../../services/ModelCapabilityService.js';
 import {
-  buildOccupiedSlotsMessage,
+  buildUserOccupiedSlotsMessage,
   findOccupiedDefaultSlots,
 } from '../../services/llmConfigUsage.js';
 import { enrichWithModelContext, computeRequiresZaiKey } from '../../utils/modelValidation.js';
@@ -478,12 +478,12 @@ function createDeleteHandler(service: LlmConfigService, prisma: PrismaClient) {
     const isAdminBypass = config.ownerId !== userId;
 
     // A preset that is a global/free default cannot be deleted from the bot, by
-    // its owner or by the bot owner. The message is the admin route's own.
+    // its owner or by the bot owner. This route's refusal text carries no config id.
     const occupiedSlots = await findOccupiedDefaultSlots(prisma, configId);
     if (occupiedSlots.length > 0) {
       return sendError(
         res,
-        ErrorResponses.validationError(buildOccupiedSlotsMessage(configId, occupiedSlots))
+        ErrorResponses.validationError(buildUserOccupiedSlotsMessage(occupiedSlots))
       );
     }
 

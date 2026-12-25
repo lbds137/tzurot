@@ -1417,73 +1417,73 @@ describe('/user/llm-config routes', () => {
     });
   });
 
-  describe('DELETE refused while the preset occupies a default slot', () => {
-    const NO_SLOTS = {
-      globalDefaultLlmConfigId: null,
-      globalDefaultVisionConfigId: null,
-      freeDefaultLlmConfigId: null,
-      freeDefaultVisionConfigId: null,
-    };
-
-    function presetOwnedBy(ownerId: string): void {
-      mockPrisma.llmConfig.findUnique.mockResolvedValue({
-        id: 'config-123',
-        ownerId,
-        isGlobal: false,
-        name: 'Bot Default Preset',
-        memoryScoreThreshold: { toNumber: () => 0.5 },
-        memoryLimit: 20,
-      });
-    }
-
-    it('refuses the owner deleting their own preset that is the global chat default', async () => {
-      presetOwnedBy('user-uuid-123');
-      mockPrisma.adminSettings.findUnique.mockResolvedValueOnce({
-        ...NO_SLOTS,
-        globalDefaultLlmConfigId: 'config-123',
-      });
-
-      const handler = buildHandler(handleDeleteUserLlmConfig, mockDeps);
-      const { req, res } = createMockReqRes({}, { id: 'config-123' });
-
-      await handler(req, res);
-
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: expect.stringContaining('occupies: global chat default'),
-        })
-      );
-      expect(mockPrisma.llmConfig.delete).not.toHaveBeenCalled();
-    });
-
-    it('refuses the bot owner deleting another user preset that is the global vision default', async () => {
-      vi.mocked(computeLlmConfigPermissions).mockReturnValueOnce({
-        canEdit: true,
-        canDelete: true,
-      });
-      presetOwnedBy('other-user');
-      mockPrisma.adminSettings.findUnique.mockResolvedValueOnce({
-        ...NO_SLOTS,
-        globalDefaultVisionConfigId: 'config-123',
-      });
-
-      const handler = buildHandler(handleDeleteUserLlmConfig, mockDeps);
-      const { req, res } = createMockReqRes({}, { id: 'config-123' });
-
-      await handler(req, res);
-
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: expect.stringContaining('occupies: global vision default'),
-        })
-      );
-      expect(mockPrisma.llmConfig.delete).not.toHaveBeenCalled();
-    });
-  });
-
   describe('DELETE /api/user/llm-config/:id', () => {
+    describe('DELETE refused while the preset occupies a default slot', () => {
+      const NO_SLOTS = {
+        globalDefaultLlmConfigId: null,
+        globalDefaultVisionConfigId: null,
+        freeDefaultLlmConfigId: null,
+        freeDefaultVisionConfigId: null,
+      };
+
+      function presetOwnedBy(ownerId: string): void {
+        mockPrisma.llmConfig.findUnique.mockResolvedValue({
+          id: 'config-123',
+          ownerId,
+          isGlobal: false,
+          name: 'Bot Default Preset',
+          memoryScoreThreshold: { toNumber: () => 0.5 },
+          memoryLimit: 20,
+        });
+      }
+
+      it('refuses the owner deleting their own preset that is the global chat default', async () => {
+        presetOwnedBy('user-uuid-123');
+        mockPrisma.adminSettings.findUnique.mockResolvedValueOnce({
+          ...NO_SLOTS,
+          globalDefaultLlmConfigId: 'config-123',
+        });
+
+        const handler = buildHandler(handleDeleteUserLlmConfig, mockDeps);
+        const { req, res } = createMockReqRes({}, { id: 'config-123' });
+
+        await handler(req, res);
+
+        expect(res.status).toHaveBeenCalledWith(400);
+        const callArgs = vi.mocked(res.json).mock.calls[0]?.[0] as { message?: string } | undefined;
+        const message = callArgs?.message;
+        expect(message).toContain('set as a global or free-tier default');
+        expect(message).toContain('global chat default');
+        expect(message).not.toContain('config-123');
+        expect(mockPrisma.llmConfig.delete).not.toHaveBeenCalled();
+      });
+
+      it('refuses the bot owner deleting another user preset that is the global vision default', async () => {
+        vi.mocked(computeLlmConfigPermissions).mockReturnValueOnce({
+          canEdit: true,
+          canDelete: true,
+        });
+        presetOwnedBy('other-user');
+        mockPrisma.adminSettings.findUnique.mockResolvedValueOnce({
+          ...NO_SLOTS,
+          globalDefaultVisionConfigId: 'config-123',
+        });
+
+        const handler = buildHandler(handleDeleteUserLlmConfig, mockDeps);
+        const { req, res } = createMockReqRes({}, { id: 'config-123' });
+
+        await handler(req, res);
+
+        expect(res.status).toHaveBeenCalledWith(400);
+        const callArgs = vi.mocked(res.json).mock.calls[0]?.[0] as { message?: string } | undefined;
+        const message = callArgs?.message;
+        expect(message).toContain('set as a global or free-tier default');
+        expect(message).toContain('global vision default');
+        expect(message).not.toContain('config-123');
+        expect(mockPrisma.llmConfig.delete).not.toHaveBeenCalled();
+      });
+    });
+
     it('should return 404 when user not found', async () => {
       mockPrisma.user.findFirst.mockResolvedValue(null);
 
@@ -1576,11 +1576,34 @@ describe('/user/llm-config routes', () => {
       await handler(req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: expect.stringContaining('used by'),
-        })
-      );
+      const callArgs = vi.mocked(res.json).mock.calls[0]?.[0] as { message?: string } | undefined;
+      const message = callArgs?.message;
+      expect(message).toContain('used by');
+      expect(message).not.toMatch(/\d/);
+    });
+
+    it('should reject deleting config used as a personality default without leaking counts', async () => {
+      mockPrisma.llmConfig.findUnique.mockResolvedValue({
+        id: 'config-123',
+        ownerId: 'user-uuid-123',
+        isGlobal: false,
+        name: 'My Config',
+        memoryScoreThreshold: { toNumber: () => 0.5 },
+        memoryLimit: 20,
+      });
+      mockPrisma.personalityDefaultConfig.count.mockResolvedValue(1);
+      mockPrisma.userPersonalityConfig.count.mockResolvedValue(0);
+
+      const handler = buildHandler(handleDeleteUserLlmConfig, mockDeps);
+      const { req, res } = createMockReqRes({}, { id: 'config-123' });
+
+      await handler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      const callArgs = vi.mocked(res.json).mock.calls[0]?.[0] as { message?: string } | undefined;
+      const message = callArgs?.message;
+      expect(message).toContain('personality');
+      expect(message).not.toMatch(/\d/);
     });
 
     it('should delete owned config', async () => {

@@ -13,6 +13,7 @@ import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import { ADMIN_SETTINGS_SINGLETON_ID } from '@tzurot/common-types/schemas/api/adminSettings';
 import {
   buildOccupiedSlotsMessage,
+  buildUserOccupiedSlotsMessage,
   findOccupiedDefaultSlots,
   getLlmConfigDeleteUsage,
 } from './llmConfigUsage.js';
@@ -199,5 +200,28 @@ describe('buildOccupiedSlotsMessage', () => {
 
     expect(message).toContain('occupies: global chat default, free-tier vision default)');
     expect(message).toContain('Point those defaults at another config first.');
+  });
+});
+
+describe('buildUserOccupiedSlotsMessage', () => {
+  it('names the slot, says "that default" for one slot, and carries no config id or count', () => {
+    const message = buildUserOccupiedSlotsMessage(['global chat default']);
+
+    expect(message).toContain('global chat default');
+    expect(message).toContain('Point that default at another config first.');
+    expect(message).not.toContain(CONFIG_ID);
+    expect(message).not.toMatch(/\d/);
+  });
+
+  it('comma-joins two slots and says "those defaults"', () => {
+    const message = buildUserOccupiedSlotsMessage([
+      'global chat default',
+      'free-tier vision default',
+    ]);
+
+    expect(message).toContain('global chat default, free-tier vision default');
+    expect(message).toContain('Point those defaults at another config first.');
+    expect(message).not.toContain(CONFIG_ID);
+    expect(message).not.toMatch(/\d/);
   });
 });

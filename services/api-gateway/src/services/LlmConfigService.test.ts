@@ -766,7 +766,8 @@ describe('LlmConfigService', () => {
 
       const result = await service.checkDeleteConstraints('config-123');
 
-      expect(result.blocker).toContain('3 personality');
+      expect(result.blocker).toContain('personality');
+      expect(result.blocker).not.toMatch(/\d/);
       expect(result.warning).toBeNull();
     });
 
@@ -777,7 +778,8 @@ describe('LlmConfigService', () => {
 
       const result = await service.checkDeleteConstraints('config-123');
 
-      expect(result.blocker).toContain('5 user override');
+      expect(result.blocker).toContain('user override');
+      expect(result.blocker).not.toMatch(/\d/);
       expect(result.warning).toBeNull();
     });
 
@@ -805,7 +807,8 @@ describe('LlmConfigService', () => {
 
       const result = await service.checkDeleteConstraints('config-123');
 
-      expect(result.blocker).toContain('2 personality');
+      expect(result.blocker).toContain('personality');
+      expect(result.blocker).not.toMatch(/\d/);
       expect(result.warning).toContain('7 user');
     });
   });
