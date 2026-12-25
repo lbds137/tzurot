@@ -3,11 +3,10 @@ id: TASK-1800
 title: >-
   Handle Discord single and bulk message deletions in history, memories, facts,
   and recent digests
-status: In Progress
-assignee:
-  - tzurot-b
+status: To Do
+assignee: []
 created_date: '2026-12-20T16:35:18Z'
-updated_date: '2026-12-24T05:32:55Z'
+updated_date: '2026-12-25T06:40:37Z'
 labels:
   - area:bot-client
   - size:L
@@ -33,4 +32,6 @@ Acceptance: failing-first tests cover uncached single/bulk deletes, reply-trigge
 State 2026-12-22: slice A (the shared forget planner, used by the reconnect sync) is #3028. Left: slice B (live single and bulk delete events, plus the approved privacy policy sentence) and slice C (a retry that stores the memory while the delete runs, or is enqueued then for a reply that had none). Before B and C, list every store a turn writes and which outcome a delete has there.
 
 From TASK-1858 (2026-12-23): a live delete event for a user message must be judged by `judgeMissingUserRows` (packages/conversation-history/src/proxyReposts.ts) before anything is forgotten, because PluralKit deletes the original too. `softDeleteMessages` does not ask; it deletes what it is given. The event can arrive before the copy, so an undecided message has to be judged again later: a sync only does that while the message is still in the fetched history.
+
+State 2026-12-25 (unassigned at Deck's ask; idle 25h — last slice-C activity was run tzb-1800c-r3 on 12-24 06:25, assignee moved to TASK-1816/1817): slices B and C remain. The TASK-1858 judge shipped (PR 3070 merged 12-24 23:50Z), so live user-message deletes can already route through it. Still owed before B: the approved privacy-policy sentence (owner review via Deck) and the store inventory both slices need.
 <!-- SECTION:DESCRIPTION:END -->
