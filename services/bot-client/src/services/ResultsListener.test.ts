@@ -1,27 +1,28 @@
 /**
  * Tests for ResultsListener
  *
- * Tests the critical JobResult construction logic from Redis Stream messages.
- * Focus: Ensuring the bug where `result` field was missing is prevented.
+ * Tests the critical JobResult construction logic from Redis Stream messages,
+ * startup consumer identity, PEL recovery, poison-entry handling, and single-
+ * active-consumer lease coordination.
  *
  * Uses ioredis (unified Redis client for all services - BullMQ requires it anyway)
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Redis } from 'ioredis';
-import { ResultsListener } from './ResultsListener.js';
 import { JobStatus } from '@tzurot/common-types/constants/queue';
 import { type LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
 
-/**
- * Local interface for documenting the expected JobResult structure
- * as constructed by ResultsListener
- */
-interface JobResultForTest {
-  jobId: string;
-  status: JobStatus;
-  result?: LLMGenerationResult;
-}
+const mockLogger = vi.hoisted(() => ({
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
+  debug: vi.fn(),
+}));
+
+vi.mock('@tzurot/common-types/utils/logger', () => ({
+  createLogger: () => mockLogger,
+}));
 
 // Mock ioredis to prevent actual connections during tests. The factory must
 // stay CONSTRUCTIBLE (a `function`, not an arrow): ResultsListener's
@@ -33,10 +34,13 @@ vi.mock('ioredis', () => ({
       on: vi.fn(),
       connect: vi.fn().mockResolvedValue(undefined),
       quit: vi.fn().mockResolvedValue(undefined),
+      set: vi.fn().mockResolvedValue('OK'),
+      eval: vi.fn().mockResolvedValue(1),
       xgroup: vi.fn().mockResolvedValue(undefined),
       xautoclaim: vi.fn().mockResolvedValue(['0-0', [], []]),
       xreadgroup: vi.fn().mockResolvedValue(null),
       xack: vi.fn().mockResolvedValue(1),
+      xpending: vi.fn().mockResolvedValue([]),
     };
   }),
 }));
@@ -55,7 +59,84 @@ vi.mock('@tzurot/common-types/config/config', async () => {
   };
 });
 
+import { ResultsListener } from './ResultsListener.js';
+
+/**
+ * Local interface for documenting the expected JobResult structure
+ * as constructed by ResultsListener
+ */
+interface JobResultForTest {
+  jobId: string;
+  status: JobStatus;
+  result?: LLMGenerationResult;
+}
+
+interface MockRedisInstance {
+  on: ReturnType<typeof vi.fn>;
+  connect: ReturnType<typeof vi.fn>;
+  quit: ReturnType<typeof vi.fn>;
+  set: ReturnType<typeof vi.fn>;
+  eval: ReturnType<typeof vi.fn>;
+  xgroup: ReturnType<typeof vi.fn>;
+  xautoclaim: ReturnType<typeof vi.fn>;
+  xreadgroup: ReturnType<typeof vi.fn>;
+  xack: ReturnType<typeof vi.fn>;
+  xpending: ReturnType<typeof vi.fn>;
+}
+
+function getLastMockRedis(): MockRedisInstance {
+  const result = vi.mocked(Redis).mock.results.at(-1);
+  if (result === undefined || result.type !== 'return') {
+    throw new Error('Expected mocked Redis constructor to have returned an instance');
+  }
+  return result.value as unknown as MockRedisInstance;
+}
+
+function createDeferred<T = unknown>(): {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+} {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(res => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+function makeStreamEntry(
+  messageId: string,
+  jobId: string,
+  content: string
+): [string, [string, string[]][]] {
+  return [
+    'job-results',
+    [
+      [
+        messageId,
+        [
+          'jobId',
+          jobId,
+          'requestId',
+          `req-${jobId}`,
+          'result',
+          JSON.stringify({ content, success: true }),
+          'completedAt',
+          '2025-11-15T08:00:00.000Z',
+        ],
+      ],
+    ],
+  ];
+}
+
 describe('ResultsListener - JobResult Construction', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   /**
    * This test documents the CRITICAL BUG that was fixed:
    * ResultsListener was parsing the Redis Stream's `result` field
@@ -256,28 +337,9 @@ describe('ResultsListener - JobResult Construction', () => {
   });
 
   describe('startup consumer identity and boot-time PEL claim', () => {
-    interface MockRedisInstance {
-      on: ReturnType<typeof vi.fn>;
-      connect: ReturnType<typeof vi.fn>;
-      quit: ReturnType<typeof vi.fn>;
-      xgroup: ReturnType<typeof vi.fn>;
-      xautoclaim: ReturnType<typeof vi.fn>;
-      xreadgroup: ReturnType<typeof vi.fn>;
-      xack: ReturnType<typeof vi.fn>;
-    }
-
-    function getLastMockRedis(): MockRedisInstance {
-      const result = vi.mocked(Redis).mock.results.at(-1);
-      if (result === undefined || result.type !== 'return') {
-        throw new Error('Expected mocked Redis constructor to have returned an instance');
-      }
-      return result.value as unknown as MockRedisInstance;
-    }
-
     it('uses fixed consumer name bot-client-primary in xautoclaim and xreadgroup', async () => {
       const listener = new ResultsListener();
       const redis = getLastMockRedis();
-      const pidConsumer = `bot-${process.pid}`;
 
       try {
         await listener.start(vi.fn().mockResolvedValue(undefined));
@@ -287,15 +349,12 @@ describe('ResultsListener - JobResult Construction', () => {
         expect(redis.xautoclaim).toHaveBeenCalled();
         const autoclaimConsumer = redis.xautoclaim.mock.calls[0]?.[2];
         expect(autoclaimConsumer).toBe('bot-client-primary');
-        expect(autoclaimConsumer).not.toBe(pidConsumer);
 
         expect(redis.xreadgroup.mock.calls.length).toBeGreaterThanOrEqual(2);
         const pendingReadCall = redis.xreadgroup.mock.calls.find(call => call.at(-1) === '0');
         const newReadCall = redis.xreadgroup.mock.calls.find(call => call.at(-1) === '>');
         expect(pendingReadCall?.[2]).toBe('bot-client-primary');
-        expect(pendingReadCall?.[2]).not.toBe(pidConsumer);
         expect(newReadCall?.[2]).toBe('bot-client-primary');
-        expect(newReadCall?.[2]).not.toBe(pidConsumer);
       } finally {
         await listener.stop();
         await Promise.resolve();
@@ -339,7 +398,7 @@ describe('ResultsListener - JobResult Construction', () => {
       }
     });
 
-    it('follows multi-batch xautoclaim pagination until cursor returns 0-0', async () => {
+    it('follows multi-batch xautoclaim pagination until cursor returns 0-0 and logs claimedCount', async () => {
       const listener = new ResultsListener();
       const redis = getLastMockRedis();
 
@@ -388,13 +447,22 @@ describe('ResultsListener - JobResult Construction', () => {
         expect(redis.xautoclaim.mock.invocationCallOrder[2]).toBeLessThan(
           redis.xreadgroup.mock.invocationCallOrder[0]
         );
+        expect(mockLogger.info).toHaveBeenCalledWith(
+          {
+            consumer: 'bot-client-primary',
+            group: 'bot-client-results',
+            claimedCount: 3,
+          },
+          'Claimed idle pending job results on startup'
+        );
+        expect(mockLogger.warn).not.toHaveBeenCalled();
       } finally {
         await listener.stop();
         await Promise.resolve();
       }
     });
 
-    it('stops cleanly at MAX_AUTOCLAIM_BATCHES (100) when cursor never returns 0-0', async () => {
+    it('stops cleanly at MAX_AUTOCLAIM_BATCHES (100) and logs truncation warning', async () => {
       const listener = new ResultsListener();
       const redis = getLastMockRedis();
       let batch = 0;
@@ -412,9 +480,471 @@ describe('ResultsListener - JobResult Construction', () => {
         expect(redis.xautoclaim.mock.calls[1]?.[4]).toBe('1700000000000-1');
         expect(redis.xautoclaim.mock.calls[99]?.[4]).toBe('1700000000000-99');
         expect(redis.xreadgroup).toHaveBeenCalled();
+        expect(mockLogger.warn).toHaveBeenCalledWith(
+          {
+            consumer: 'bot-client-primary',
+            group: 'bot-client-results',
+            batches: 100,
+            claimedCount: 100,
+          },
+          'Reached max XAUTOCLAIM batch limit on startup; remaining idle entries left unclaimed'
+        );
+        expect(mockLogger.info).toHaveBeenCalledWith(
+          {
+            consumer: 'bot-client-primary',
+            group: 'bot-client-results',
+            claimedCount: 100,
+          },
+          'Claimed idle pending job results on startup'
+        );
       } finally {
         await listener.stop();
         await Promise.resolve();
+      }
+    });
+
+    it('treats boot-time xautoclaim error as best-effort and still starts consumeLoop', async () => {
+      const listener = new ResultsListener();
+      const redis = getLastMockRedis();
+      const claimError = new Error('ERR xautoclaim failed');
+      redis.xautoclaim.mockRejectedValueOnce(claimError);
+
+      try {
+        await expect(listener.start(vi.fn().mockResolvedValue(undefined))).resolves.toBeUndefined();
+
+        expect(mockLogger.warn).toHaveBeenCalledWith(
+          {
+            err: claimError,
+            consumer: 'bot-client-primary',
+            group: 'bot-client-results',
+          },
+          'Boot-time XAUTOCLAIM failed; continuing with consume loop'
+        );
+        expect(redis.xreadgroup).toHaveBeenCalled();
+      } finally {
+        await listener.stop();
+        await Promise.resolve();
+      }
+    });
+  });
+
+  describe('pending poison-entry handling, retries, and pagination', () => {
+    it('immediately ACKs trimmed (null fields), missing-result, and unparseable JSON entries without invoking onResult', async () => {
+      const listener = new ResultsListener();
+      const redis = getLastMockRedis();
+      const onResult = vi.fn().mockResolvedValue(undefined);
+      const done = createDeferred<void>();
+      const holdBlock = createDeferred<null>();
+
+      redis.xreadgroup
+        .mockResolvedValueOnce([
+          [
+            'job-results',
+            [
+              ['1700000000001-0', null],
+              ['1700000000002-0', ['jobId', 'job-bad-json', 'result', '{not-valid-json']],
+              ['1700000000003-0', ['jobId', 'job-missing-result']],
+            ],
+          ],
+        ])
+        .mockImplementation(async () => {
+          done.resolve(undefined);
+          return holdBlock.promise;
+        });
+
+      try {
+        await listener.start(onResult);
+        await done.promise;
+
+        expect(onResult).not.toHaveBeenCalled();
+        expect(redis.xack).toHaveBeenCalledTimes(3);
+        expect(redis.xack).toHaveBeenNthCalledWith(
+          1,
+          'job-results',
+          'bot-client-results',
+          '1700000000001-0'
+        );
+        expect(redis.xack).toHaveBeenNthCalledWith(
+          2,
+          'job-results',
+          'bot-client-results',
+          '1700000000002-0'
+        );
+        expect(redis.xack).toHaveBeenNthCalledWith(
+          3,
+          'job-results',
+          'bot-client-results',
+          '1700000000003-0'
+        );
+        expect(mockLogger.warn).toHaveBeenCalledWith(
+          { messageId: '1700000000001-0' },
+          'Acknowledging trimmed/null Redis Stream entry'
+        );
+        expect(mockLogger.error).toHaveBeenCalledWith(
+          { err: expect.any(Error), messageId: '1700000000002-0', jobId: 'job-bad-json' },
+          'Acknowledging unparseable job result entry'
+        );
+        expect(mockLogger.error).toHaveBeenCalledWith(
+          { err: expect.any(Error), messageId: '1700000000003-0', jobId: 'job-missing-result' },
+          'Acknowledging unparseable job result entry'
+        );
+      } finally {
+        await listener.stop();
+        holdBlock.resolve(null);
+      }
+    });
+
+    it('retries failing onResult while deliveryCount < 5 and dead-letters/ACKs once deliveryCount >= 5', async () => {
+      const listener = new ResultsListener();
+      const redis = getLastMockRedis();
+      const deliveryError = new Error('Discord delivery error');
+      const onResult = vi.fn().mockRejectedValue(deliveryError);
+      const done = createDeferred<void>();
+      const holdBlock = createDeferred<null>();
+
+      // Pass 1 pending: id-retry with XPENDING deliveryCount = 4 -> should NOT ACK
+      // Pass 1 new ('>'): null
+      // Pass 2 pending (cursor id-retry): empty -> resets cursor to '0'
+      // Pass 2 new ('>' BLOCK): null
+      // Pass 3 pending (cursor '0'): id-retry with XPENDING deliveryCount = 5 -> dead-letter & ACK
+      redis.xpending
+        .mockResolvedValueOnce([['1700000000010-0', 'bot-client-primary', 1000, 4]])
+        .mockResolvedValueOnce([['1700000000010-0', 'bot-client-primary', 2000, 5]]);
+
+      redis.xreadgroup
+        .mockResolvedValueOnce([makeStreamEntry('1700000000010-0', 'job-retry', 'hello')])
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce([['job-results', []]])
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce([makeStreamEntry('1700000000010-0', 'job-retry', 'hello')])
+        .mockImplementation(async () => {
+          done.resolve(undefined);
+          return holdBlock.promise;
+        });
+
+      try {
+        await listener.start(onResult);
+        await done.promise;
+
+        expect(onResult).toHaveBeenCalledTimes(2);
+        expect(redis.xpending).toHaveBeenCalledTimes(2);
+        expect(redis.xpending).toHaveBeenCalledWith(
+          'job-results',
+          'bot-client-results',
+          '1700000000010-0',
+          '1700000000010-0',
+          1
+        );
+        // Only ACKed on the 5th attempt, not the 4th
+        expect(redis.xack).toHaveBeenCalledTimes(1);
+        expect(redis.xack).toHaveBeenCalledWith(
+          'job-results',
+          'bot-client-results',
+          '1700000000010-0'
+        );
+        expect(mockLogger.error).toHaveBeenCalledWith(
+          { err: deliveryError, messageId: '1700000000010-0', attempts: 4 },
+          'Error processing message - will retry'
+        );
+        expect(mockLogger.error).toHaveBeenCalledWith(
+          {
+            err: deliveryError,
+            messageId: '1700000000010-0',
+            jobId: 'job-retry',
+            attempts: 5,
+          },
+          'Dead-lettering job result after max delivery attempts'
+        );
+      } finally {
+        await listener.stop();
+        holdBlock.resolve(null);
+      }
+    });
+
+    it('falls back to in-memory attempt counter when XPENDING fails or returns empty', async () => {
+      const listener = new ResultsListener();
+      const redis = getLastMockRedis();
+      const onResult = vi.fn().mockRejectedValue(new Error('Persistent failure'));
+      const done = createDeferred<void>();
+      const holdBlock = createDeferred<null>();
+
+      redis.xpending.mockRejectedValueOnce(new Error('XPENDING error')).mockResolvedValue([]);
+
+      let pendingReads = 0;
+      redis.xreadgroup.mockImplementation(async (...args: unknown[]) => {
+        const cursor = args.at(-1);
+        if (cursor === '>') {
+          if (pendingReads >= 5) {
+            done.resolve(undefined);
+            return holdBlock.promise;
+          }
+          return null;
+        }
+        if (cursor === '0') {
+          pendingReads += 1;
+          return [makeStreamEntry('1700000000020-0', 'job-fallback', 'retry me')];
+        }
+        // Cursor > '0' returns empty so next pass resets to '0'
+        return [['job-results', []]];
+      });
+
+      try {
+        await listener.start(onResult);
+        await done.promise;
+
+        expect(onResult).toHaveBeenCalledTimes(5);
+        expect(redis.xack).toHaveBeenCalledTimes(1);
+        expect(redis.xack).toHaveBeenCalledWith(
+          'job-results',
+          'bot-client-results',
+          '1700000000020-0'
+        );
+        expect(mockLogger.warn).toHaveBeenCalledWith(
+          { err: expect.any(Error), messageId: '1700000000020-0' },
+          'Failed to query XPENDING delivery count; falling back to in-memory counter'
+        );
+      } finally {
+        await listener.stop();
+        holdBlock.resolve(null);
+      }
+    });
+
+    it('advances pendingCursor past an un-ACKed failing entry and skips BLOCK while draining pending backlog', async () => {
+      const listener = new ResultsListener();
+      const redis = getLastMockRedis();
+      const onResult = vi.fn(async (jobId: string) => {
+        if (jobId === 'job-failing') {
+          throw new Error('Transient handler error');
+        }
+      });
+      const done = createDeferred<void>();
+      const holdBlock = createDeferred<null>();
+
+      redis.xpending.mockResolvedValue([['1700000000100-0', 'bot-client-primary', 500, 1]]);
+
+      redis.xreadgroup
+        // Pass 1 pending ('0'): returns failing entry id-100
+        .mockResolvedValueOnce([makeStreamEntry('1700000000100-0', 'job-failing', 'fail')])
+        // Pass 1 new ('>' without BLOCK): null
+        .mockResolvedValueOnce(null)
+        // Pass 2 pending ('1700000000100-0'): returns later healthy entry id-200
+        .mockResolvedValueOnce([makeStreamEntry('1700000000200-0', 'job-healthy', 'ok')])
+        // Pass 2 new ('>' without BLOCK): null
+        .mockResolvedValueOnce(null)
+        // Pass 3 pending ('1700000000200-0'): empty -> resets cursor to '0'
+        .mockResolvedValueOnce([['job-results', []]])
+        // Pass 3 new ('>' WITH BLOCK 5000): stop here
+        .mockImplementation(async () => {
+          done.resolve(undefined);
+          return holdBlock.promise;
+        });
+
+      try {
+        await listener.start(onResult);
+        await done.promise;
+
+        // Pending reads used COUNT 100 and paged from '0' -> '1700000000100-0' -> '1700000000200-0'
+        expect(redis.xreadgroup).toHaveBeenNthCalledWith(
+          1,
+          'GROUP',
+          'bot-client-results',
+          'bot-client-primary',
+          'COUNT',
+          100,
+          'STREAMS',
+          'job-results',
+          '0'
+        );
+        // Pass 1 '>' skipped BLOCK while draining pending backlog
+        expect(redis.xreadgroup).toHaveBeenNthCalledWith(
+          2,
+          'GROUP',
+          'bot-client-results',
+          'bot-client-primary',
+          'COUNT',
+          10,
+          'STREAMS',
+          'job-results',
+          '>'
+        );
+        expect(redis.xreadgroup).toHaveBeenNthCalledWith(
+          3,
+          'GROUP',
+          'bot-client-results',
+          'bot-client-primary',
+          'COUNT',
+          100,
+          'STREAMS',
+          'job-results',
+          '1700000000100-0'
+        );
+        // Pass 2 '>' skipped BLOCK
+        expect(redis.xreadgroup).toHaveBeenNthCalledWith(
+          4,
+          'GROUP',
+          'bot-client-results',
+          'bot-client-primary',
+          'COUNT',
+          10,
+          'STREAMS',
+          'job-results',
+          '>'
+        );
+        expect(redis.xreadgroup).toHaveBeenNthCalledWith(
+          5,
+          'GROUP',
+          'bot-client-results',
+          'bot-client-primary',
+          'COUNT',
+          100,
+          'STREAMS',
+          'job-results',
+          '1700000000200-0'
+        );
+        // Pass 3 '>' restored BLOCK 5000 once pending cursor reset to '0'
+        expect(redis.xreadgroup).toHaveBeenNthCalledWith(
+          6,
+          'GROUP',
+          'bot-client-results',
+          'bot-client-primary',
+          'COUNT',
+          10,
+          'BLOCK',
+          5000,
+          'STREAMS',
+          'job-results',
+          '>'
+        );
+
+        // Failing entry stayed un-ACKed, while later pending entry was delivered and ACKed
+        expect(onResult).toHaveBeenCalledWith('job-failing', { content: 'fail', success: true });
+        expect(onResult).toHaveBeenCalledWith('job-healthy', { content: 'ok', success: true });
+        expect(redis.xack).toHaveBeenCalledTimes(1);
+        expect(redis.xack).toHaveBeenCalledWith(
+          'job-results',
+          'bot-client-results',
+          '1700000000200-0'
+        );
+      } finally {
+        await listener.stop();
+        holdBlock.resolve(null);
+      }
+    });
+  });
+
+  describe('overlapping consumer lease coordination', () => {
+    it('resolves start() immediately when lease is held, consumes once acquired, and releases on stop()', async () => {
+      vi.useFakeTimers();
+
+      const listener = new ResultsListener();
+      const redis = getLastMockRedis();
+      const holdBlock = createDeferred<null>();
+
+      // First two attempts see another instance holding the lease; third succeeds
+      redis.set.mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValueOnce('OK');
+
+      redis.xreadgroup.mockImplementation(async (...args: unknown[]) => {
+        if (args.at(-1) === '>') {
+          return holdBlock.promise;
+        }
+        return [['job-results', []]];
+      });
+
+      try {
+        await expect(listener.start(vi.fn().mockResolvedValue(undefined))).resolves.toBeUndefined();
+
+        expect(redis.set).toHaveBeenCalledTimes(1);
+        expect(redis.xautoclaim).not.toHaveBeenCalled();
+        expect(redis.xreadgroup).not.toHaveBeenCalled();
+        expect(mockLogger.info).toHaveBeenCalledWith(
+          { consumer: 'bot-client-primary' },
+          'Consumer lease held by another instance; waiting before consuming'
+        );
+
+        // First retry still returns null -> still waiting
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(redis.set).toHaveBeenCalledTimes(2);
+        expect(redis.xautoclaim).not.toHaveBeenCalled();
+        expect(redis.xreadgroup).not.toHaveBeenCalled();
+
+        // Second retry returns 'OK' -> claims idle entries and starts consuming
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(redis.set).toHaveBeenCalledTimes(3);
+        expect(redis.xautoclaim).toHaveBeenCalledTimes(1);
+        expect(redis.xreadgroup).toHaveBeenCalled();
+
+        const leaseToken = redis.set.mock.calls[0]?.[1];
+        expect(typeof leaseToken).toBe('string');
+
+        await listener.stop();
+        holdBlock.resolve(null);
+
+        expect(redis.eval).toHaveBeenCalledWith(
+          expect.stringContaining('DEL'),
+          1,
+          'bot-client:results-listener:lease',
+          leaseToken
+        );
+        expect(redis.quit).toHaveBeenCalledTimes(1);
+      } finally {
+        holdBlock.resolve(null);
+      }
+    });
+
+    it('renews lease periodically and re-enters acquisition if renewal reports lost ownership', async () => {
+      vi.useFakeTimers();
+
+      const listener = new ResultsListener();
+      const redis = getLastMockRedis();
+      const firstBlock = createDeferred<null>();
+      const secondBlock = createDeferred<null>();
+      let blockCalls = 0;
+
+      redis.set.mockResolvedValueOnce('OK').mockResolvedValueOnce('OK');
+      // Renewal returns 0 (lost ownership), then shutdown release returns 1
+      redis.eval.mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+
+      redis.xreadgroup.mockImplementation(async (...args: unknown[]) => {
+        if (args.at(-1) === '>') {
+          blockCalls += 1;
+          return blockCalls === 1 ? firstBlock.promise : secondBlock.promise;
+        }
+        return [['job-results', []]];
+      });
+
+      try {
+        await listener.start(vi.fn().mockResolvedValue(undefined));
+        await Promise.resolve();
+
+        expect(redis.xautoclaim).toHaveBeenCalledTimes(1);
+        const leaseToken = redis.set.mock.calls[0]?.[1];
+
+        // Advance to renewal interval -> eval returns 0 -> lease dropped
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(redis.eval).toHaveBeenCalledWith(
+          expect.stringContaining('PEXPIRE'),
+          1,
+          'bot-client:results-listener:lease',
+          leaseToken,
+          '30000'
+        );
+        expect(mockLogger.warn).toHaveBeenCalledWith(
+          { consumer: 'bot-client-primary' },
+          'Lost consumer lease during renewal; pausing consumption until re-acquired'
+        );
+
+        // Unblock the in-flight xreadgroup so consumeLoop notices !hasLease and re-acquires
+        firstBlock.resolve(null);
+        await Promise.resolve();
+        await vi.advanceTimersByTimeAsync(1_000);
+
+        expect(redis.set).toHaveBeenCalledTimes(2);
+        expect(redis.xautoclaim).toHaveBeenCalledTimes(2);
+        expect(blockCalls).toBe(2);
+      } finally {
+        await listener.stop();
+        firstBlock.resolve(null);
+        secondBlock.resolve(null);
       }
     });
   });

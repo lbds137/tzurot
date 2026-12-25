@@ -126,11 +126,12 @@
 
 ## 4. Known lies and drift (listing them is what keeps the map trusted)
 
-- `bot-client` requires a **single-replica, non-overlapping deploy** setting (zero deploy
-  overlap, at most one live instance at a time) — a known horizontal-scaling blocker:
-  both `ResponseOrderingService`'s in-memory channel queues (flagged in-code) and
-  `ResultsListener`'s fixed Redis Stream consumer (`bot-client-primary`, with boot-time
-  `XAUTOCLAIM` of idle PEL entries) assume no two instances run concurrently.
+- `bot-client` requires a **single-replica** deploy setting — a known horizontal-scaling
+  blocker (`ResponseOrderingService`'s in-memory channel queues assume one live instance).
+  `ResultsListener` uses a fixed Redis Stream consumer (`bot-client-primary`, with
+  boot-time `XAUTOCLAIM` of idle PEL entries) guarded by a Redis consumer lease
+  (`bot-client:results-listener:lease`) so overlapping rollout instances wait rather than
+  double-consuming the shared PEL.
 - Voice config depth (per-character voice overrides, ElevenLabs) is underused and
   therefore latent-bug-prone — one voice command sat broken for a while because
   nobody used it. The used voice paths, by contrast, run flawlessly.

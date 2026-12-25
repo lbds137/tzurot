@@ -1,0 +1,147 @@
+/**
+ * Redis consumer lease for ResultsListener.
+ *
+ * Prevents overlapping bot-client rollout instances from concurrently consuming
+ * the shared `bot-client-primary` pending entries list (PEL). Atomic Lua
+ * compare-and-expire / compare-and-delete ensures an instance only renews or
+ * releases the lease it owns.
+ */
+
+import { randomUUID } from 'node:crypto';
+import { type Redis as IORedis } from 'ioredis';
+import { createLogger } from '@tzurot/common-types/utils/logger';
+
+const logger = createLogger('ResultsListenerLease');
+
+const LEASE_KEY = 'bot-client:results-listener:lease';
+const LEASE_TTL_MS = 30_000;
+const LEASE_RENEW_INTERVAL_MS = 10_000;
+
+/** Wait interval between lease acquisition retries and error backoff sleeps. */
+export const LEASE_RETRY_MS = 1_000;
+
+const RENEW_LEASE_LUA =
+  'if redis.call("GET", KEYS[1]) == ARGV[1] then return redis.call("PEXPIRE", KEYS[1], ARGV[2]) else return 0 end';
+
+const RELEASE_LEASE_LUA =
+  'if redis.call("GET", KEYS[1]) == ARGV[1] then return redis.call("DEL", KEYS[1]) else return 0 end';
+
+export function sleepUnref(ms: number): Promise<void> {
+  return new Promise(resolve => {
+    const timer = setTimeout(resolve, ms);
+    timer.unref();
+  });
+}
+
+async function tryAcquireResultsLease(redis: IORedis, token: string): Promise<boolean> {
+  const reply = await redis.set(LEASE_KEY, token, 'PX', LEASE_TTL_MS, 'NX');
+  return reply === 'OK';
+}
+
+async function renewResultsLease(redis: IORedis, token: string): Promise<boolean> {
+  const reply = await redis.eval(RENEW_LEASE_LUA, 1, LEASE_KEY, token, String(LEASE_TTL_MS));
+  return reply === 1;
+}
+
+async function releaseResultsLease(redis: IORedis, token: string): Promise<void> {
+  try {
+    await redis.eval(RELEASE_LEASE_LUA, 1, LEASE_KEY, token);
+  } catch (error) {
+    logger.warn({ err: error }, 'Failed to release results listener consumer lease on shutdown');
+  }
+}
+
+/**
+ * Coordinates acquisition, periodic atomic renewal, and best-effort release of
+ * the single-active-consumer Redis lease.
+ */
+export class ResultsLeaseCoordinator {
+  private readonly token = randomUUID();
+  private held = false;
+  private renewTimer: ReturnType<typeof setInterval> | null = null;
+
+  constructor(
+    private readonly redis: IORedis,
+    private readonly consumerName: string,
+    private readonly isActive: () => boolean
+  ) {}
+
+  get isHeld(): boolean {
+    return this.held;
+  }
+
+  async tryAcquire(): Promise<boolean> {
+    if (await tryAcquireResultsLease(this.redis, this.token)) {
+      this.held = true;
+      this.startRenewal();
+      return true;
+    }
+    return false;
+  }
+
+  async waitStepAndAcquire(): Promise<boolean> {
+    await sleepUnref(LEASE_RETRY_MS);
+    if (!this.isActive()) {
+      return false;
+    }
+
+    try {
+      if (await tryAcquireResultsLease(this.redis, this.token)) {
+        if (!this.isActive()) {
+          await releaseResultsLease(this.redis, this.token);
+          return false;
+        }
+        this.held = true;
+        this.startRenewal();
+        return true;
+      }
+    } catch (error) {
+      logger.warn({ err: error, consumer: this.consumerName }, 'Error acquiring consumer lease');
+    }
+
+    return false;
+  }
+
+  async release(): Promise<void> {
+    this.stopRenewal();
+    if (this.held) {
+      this.held = false;
+      await releaseResultsLease(this.redis, this.token);
+    }
+  }
+
+  private startRenewal(): void {
+    this.stopRenewal();
+    this.renewTimer = setInterval(() => {
+      void this.handleRenewalTick();
+    }, LEASE_RENEW_INTERVAL_MS);
+    this.renewTimer.unref();
+  }
+
+  private stopRenewal(): void {
+    if (this.renewTimer !== null) {
+      clearInterval(this.renewTimer);
+      this.renewTimer = null;
+    }
+  }
+
+  private async handleRenewalTick(): Promise<void> {
+    if (!this.isActive() || !this.held) {
+      return;
+    }
+
+    try {
+      const renewed = await renewResultsLease(this.redis, this.token);
+      if (!renewed && this.isActive()) {
+        logger.warn(
+          { consumer: this.consumerName },
+          'Lost consumer lease during renewal; pausing consumption until re-acquired'
+        );
+        this.held = false;
+        this.stopRenewal();
+      }
+    } catch (error) {
+      logger.warn({ err: error, consumer: this.consumerName }, 'Error renewing consumer lease');
+    }
+  }
+}
