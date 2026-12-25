@@ -1114,7 +1114,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/ArchivePromotionScheduler.ts | setTimestamp | 2 |
 | services/bot-client/src/services/ArchivePromotionScheduler.ts | setTitle | 2 |
 | services/bot-client/src/services/CoalescingHoldRegistry.ts | createdTimestamp | 1 |
-| services/bot-client/src/services/CoalescingHoldRegistry.ts | id | 8 |
+| services/bot-client/src/services/CoalescingHoldRegistry.ts | id | 6 |
 | services/bot-client/src/services/ConversationPersistence.ts | channel | 3 |
 | services/bot-client/src/services/ConversationPersistence.ts | createdAt | 1 |
 | services/bot-client/src/services/ConversationPersistence.ts | embeds | 1 |
@@ -1377,8 +1377,9 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/dmWorkerReadyGate.ts | once | 1 |
 | services/bot-client/src/services/heldMessageCheck.ts | channel | 1 |
 | services/bot-client/src/services/heldMessageCheck.ts | code | 1 |
+| services/bot-client/src/services/heldMessageCheck.ts | createdTimestamp | 1 |
 | services/bot-client/src/services/heldMessageCheck.ts | fetch | 1 |
-| services/bot-client/src/services/heldMessageCheck.ts | id | 7 |
+| services/bot-client/src/services/heldMessageCheck.ts | id | 13 |
 | services/bot-client/src/services/heldMessageCheck.ts | messages | 3 |
 | services/bot-client/src/services/multiTagCoordinatorHelpers.ts | author | 1 |
 | services/bot-client/src/services/multiTagCoordinatorHelpers.ts | client | 1 |
@@ -3173,4 +3174,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3103 entries across 7118 sites.
+Total: 3104 entries across 7123 sites.

@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3103,
-    "sites": 7118
+    "entries": 3104,
+    "sites": 7123
   },
   "entries": [
     {
@@ -6608,7 +6608,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/CoalescingHoldRegistry.ts",
       "symbol": "id",
-      "count": 8
+      "count": 6
     },
     {
       "category": "client-methods",
@@ -8185,6 +8185,12 @@
     {
       "category": "client-methods",
       "file": "services/bot-client/src/services/heldMessageCheck.ts",
+      "symbol": "createdTimestamp",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/heldMessageCheck.ts",
       "symbol": "fetch",
       "count": 1
     },
@@ -8192,7 +8198,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/heldMessageCheck.ts",
       "symbol": "id",
-      "count": 7
+      "count": 13
     },
     {
       "category": "client-methods",
