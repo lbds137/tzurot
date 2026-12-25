@@ -56,7 +56,12 @@ function toSkippedMessage(context: HeldTriggerContext): SkippedMessage {
 
 /** Reason a coalescing hold cycle transitioned or tore down. */
 export type CoalescingReleaseReason =
-  'completion' | 'deadline' | 'submit-denied' | 'submit-duplicate' | 'submit-error';
+  | 'completion'
+  | 'deadline'
+  | 'message-gone'
+  | 'submit-denied'
+  | 'submit-duplicate'
+  | 'submit-error';
 
 /** Carried skipped-trigger payload from a failed survivor submission. */
 export interface LostSkippedPayload {

@@ -26,6 +26,10 @@
  *   while carrying the capped skippedMessages list for per-author deferred memory.
  * - Attachment-bearing triggers (image or file/document) never coalesce; they submit
  *   immediately and leave any existing hold entry untouched.
+ * - Deleted survivors: a held message deleted during the hold is not answered,
+ *   unless its proxy reposted it (the original was replaced by a copy that
+ *   still exists); the next newest held trigger is promoted in its place, or
+ *   the cycle idles out.
  */
 
 import { COALESCING } from '@tzurot/common-types/constants/message';
@@ -53,6 +57,7 @@ import {
   type SurvivorSubmitOpts,
 } from './coalescingHoldability.js';
 import { startBoundedPendingSaveDrain, teardownFailedDrainCycle } from './coalescingSaveDrain.js';
+import { handleReleasedSurvivor } from './heldMessageCheck.js';
 import type { RuntimeEntry, StartFanOutInput } from './multiTagCoordinatorHelpers.js';
 import type { ResolvedSlot } from './SlotResolver.js';
 
@@ -128,11 +133,10 @@ export class CoalescingHoldRegistry {
       this.entries.get(key)?.cycleId === releaseContext.cycleId
     ) {
       this.pendingReleases.delete(key);
-      return this.submitInFlightCycle(releaseContext.cycleId, input, resolved, nsfwGate, {
-        skipUserMessageSave: true,
-        skippedMessages: releaseContext.skippedMessages,
-        skippedContexts: releaseContext.skippedContexts,
-        turnMode: releaseContext.turnMode,
+      return handleReleasedSurvivor(input, personalityId, releaseContext, {
+        onGone: this.releaseCycle.bind(this),
+        onAlive: opts =>
+          this.submitInFlightCycle(releaseContext.cycleId, input, resolved, nsfwGate, opts),
       });
     }
 
@@ -365,8 +369,8 @@ export class CoalescingHoldRegistry {
    * cycle immediately; when saves are pending it enters
    * `startBoundedPendingSaveDrain` — bounded by `DEFAULT_SAVE_DRAIN_TIMEOUT_MS`
    * as a single cutoff — and finalizes at settle-or-cutoff.
-   * `lost` carries the failed survivor's skipped payload (counts for the warn,
-   * full contexts for promotion); absent on completion/deadline paths.
+   * `lost` carries the dropped or failed survivor's skipped payload (counts for
+   * the warn, full contexts for promotion); absent on completion/deadline paths.
    */
   private releaseCycle(
     channelId: string,
@@ -382,8 +386,8 @@ export class CoalescingHoldRegistry {
     }
 
     if (entry.drainingRelease) {
-      // Preserve failure metadata if submit-denied/submit-error arrives after
-      // another trigger (e.g. deadline) already started draining this cycle.
+      // Preserve lost-survivor metadata if submit-denied/submit-error/message-gone
+      // arrives after another trigger (e.g. deadline) already started draining this cycle.
       if (lost !== undefined) {
         entry.pendingReleaseLost = mergeLostPayloads(entry.pendingReleaseLost, lost);
         entry.pendingReleaseReason = reason;
@@ -439,8 +443,8 @@ export class CoalescingHoldRegistry {
 
     if (plan.kind === 'idle') {
       // No promotable context: counts-only warn (ids/content never logged) —
-      // skipped rows (from a failed survivor or older-than-survivor arrivals)
-      // are dropped with the cycle.
+      // skipped rows (from a dropped/failed survivor or older-than-survivor
+      // arrivals) are dropped with the cycle.
       if (plan.lostCount > 0) {
         logger.warn(
           { channelId, personalityId, skippedCount: plan.lostCount, reason },
@@ -463,7 +467,9 @@ export class CoalescingHoldRegistry {
           remainingCount: plan.skipped.length,
           reason,
         },
-        'Promoting newest skipped trigger after failed survivor submission'
+        reason === 'message-gone'
+          ? 'Promoting newest skipped trigger after deleted survivor'
+          : 'Promoting newest skipped trigger after failed survivor submission'
       );
     }
 
@@ -482,7 +488,7 @@ export class CoalescingHoldRegistry {
   /**
    * Transition into a new in-flight cycle whose survivor is `survivor`: swap
    * the entry (stamping its createdTimestamp), write the handoff, and fire the
-   * detached fan-out. Shared by the release path and the failed-survivor
+   * detached fan-out. Shared by the release path and the dropped/failed-survivor
    * promotion path (whose remaining skipped contexts derive their wire ids).
    */
   private beginSurvivorCycle(opts: BeginSurvivorCycleOpts): void {
