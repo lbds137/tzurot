@@ -49,6 +49,11 @@ export function buildOccupiedSlotsMessage(configId: string, occupiedSlots: strin
   return `Cannot delete a config that is set as a global or free-tier default (config ${configId} occupies: ${occupiedSlots.join(', ')}). Point ${occupiedSlots.length === 1 ? 'that default' : 'those defaults'} at another config first.`;
 }
 
+/** The user-facing 400 text for a preset that occupies default slots: no config id, no counts. */
+export function buildUserOccupiedSlotsMessage(occupiedSlots: string[]): string {
+  return `Cannot delete a preset that is set as a global or free-tier default (${occupiedSlots.join(', ')}). Point ${occupiedSlots.length === 1 ? 'that default' : 'those defaults'} at another config first.`;
+}
+
 interface DeleteUsageOptions {
   configId: string;
   /** Internal User.id of the requesting user. */

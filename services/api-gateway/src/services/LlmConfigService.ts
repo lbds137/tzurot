@@ -545,12 +545,12 @@ export class LlmConfigService {
     };
   }
 
-  /** Returns { blocker, warning }: blocker stops deletion; warning advises N users will have personal default SET NULL. Mirror of TtsConfigService.checkDeleteConstraints. */
+  /** Returns { blocker, warning }: blocker stops deletion and is count-free (the user route surfaces it verbatim); warning is admin-only and keeps counts. */
   async checkDeleteConstraints(
     configId: string
   ): Promise<{ blocker: string | null; warning: string | null }> {
     // users.default_llm_config_id is ON DELETE SET NULL — delete works regardless,
-    // but surfacing the count lets the admin confirm before silent-nulling N users.
+    // but surfacing the WARNING count lets the admin confirm before silent-nulling N users.
     const [personalityCount, userOverrideCount, usersWithAsPersonalDefault] = await Promise.all([
       this.prisma.personalityDefaultConfig.count({
         where: { llmConfigId: configId },
@@ -565,9 +565,9 @@ export class LlmConfigService {
 
     let blocker: string | null = null;
     if (personalityCount > 0) {
-      blocker = `Cannot delete: config is used as default by ${personalityCount} personality(ies)`;
+      blocker = 'Cannot delete: config is used as a default by at least one personality';
     } else if (userOverrideCount > 0) {
-      blocker = `Cannot delete: config is used by ${userOverrideCount} user override(s)`;
+      blocker = 'Cannot delete: config is used by at least one user override';
     }
 
     const warning =

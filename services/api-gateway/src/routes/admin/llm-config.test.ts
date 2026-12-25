@@ -1267,7 +1267,8 @@ describe('Admin LLM Config Routes', () => {
       const response = await request(app).delete('/admin/llm-config/config-id');
 
       expect(response.status).toBe(400);
-      expect(response.body.message).toMatch(/3 personality/i);
+      expect(response.body.message).toMatch(/personality/i);
+      expect(response.body.message).not.toMatch(/\d/);
     });
 
     it('should reject deleting config in use by user overrides', async () => {
@@ -1282,7 +1283,8 @@ describe('Admin LLM Config Routes', () => {
       const response = await request(app).delete('/admin/llm-config/config-id');
 
       expect(response.status).toBe(400);
-      expect(response.body.message).toMatch(/5 user override/i);
+      expect(response.body.message).toMatch(/user override/i);
+      expect(response.body.message).not.toMatch(/\d/);
     });
 
     it('should propagate non-null warning to response body when users adopt config as personal default', async () => {
@@ -1321,7 +1323,8 @@ describe('Admin LLM Config Routes', () => {
       const response = await request(app).delete('/admin/llm-config/config-id');
 
       expect(response.status).toBe(400);
-      expect(response.body.message).toMatch(/2 personality/i);
+      expect(response.body.message).toMatch(/personality/i);
+      expect(response.body.message).not.toMatch(/\d/);
       expect(response.body.warning).toBeUndefined();
     });
   });
