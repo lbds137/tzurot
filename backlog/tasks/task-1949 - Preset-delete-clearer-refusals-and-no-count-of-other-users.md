@@ -1,9 +1,11 @@
 ---
 id: TASK-1949
 title: 'Preset delete: clearer refusals, and no count of other users'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot
 created_date: '2026-12-24T20:12:48Z'
+updated_date: '2026-12-25T09:20:38Z'
 labels:
   - area:api-gateway
   - size:S
@@ -26,3 +28,7 @@ What:
 
 Acceptance: no raw id and no count in either refusal, each pinned by a test; the row count is recorded.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Notes
+
+- Row count (item 3), 2026-12-25 04:40: dev `user_personality_configs` = **0 rows** (dev-psql). Prod probe blocked by the auto-mode prod-read rule (only the user naming the prod target clears it) — pending Lila running `pnpm ops db:inspect --env prod --table user_personality_configs`. Until the count lands, **no index ships**: the card gates the index on the count, and the queries are `findFirst` existence probes on interactive delete confirmations only, so a small-table seq scan is acceptable. Needs Lila bullet filed same morning.
