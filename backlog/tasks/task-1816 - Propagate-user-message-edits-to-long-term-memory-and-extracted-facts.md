@@ -1,10 +1,10 @@
 ---
 id: TASK-1816
 title: Propagate user message edits to long-term memory and extracted facts
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-20T18:31:05Z'
-updated_date: '2026-12-23T17:50:56Z'
+updated_date: '2026-12-25T05:08:24Z'
 labels:
   - area:conversation-history
   - area:ai-worker
