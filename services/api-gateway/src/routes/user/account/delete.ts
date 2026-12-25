@@ -180,6 +180,7 @@ export const handleDeleteAccount = (deps: RouteDeps): RequestHandler =>
       characterSlugs: _slugs,
       characterIds: _ids,
       reHomedCharacterIds: _reHomedIds,
+      clearedChannelIds: _clearedChannelIds,
       ...clientSummary
     } = summary;
     sendCustomSuccess(res, { success: true, summary: clientSummary }, StatusCodes.OK);

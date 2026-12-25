@@ -16,6 +16,7 @@ import { type Prisma, type PrismaClient } from '@tzurot/common-types/services/pr
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { isBotOwner } from '@tzurot/common-types/utils/ownerMiddleware';
 import type { DatabasePersonality } from './PersonalityValidator.js';
+import { buildUserVisiblePersonalityWhere } from './accessFilter.js';
 
 const logger = createLogger('PersonalityLoader');
 
@@ -95,22 +96,7 @@ export class PersonalityLoader {
     }
 
     // User must have access: open public, owned/co-owned, or closed public with existing data
-    return {
-      OR: [
-        { isPublic: true, closedToNewUsers: false },
-        { ownerId: ownerUuid },
-        { owners: { some: { userId: ownerUuid } } },
-        {
-          isPublic: true,
-          closedToNewUsers: true,
-          OR: [
-            { memories: { some: { persona: { ownerId: ownerUuid } } } },
-            { conversationHistory: { some: { persona: { ownerId: ownerUuid } } } },
-            { memoryFacts: { some: { persona: { ownerId: ownerUuid } } } },
-          ],
-        },
-      ],
-    };
+    return buildUserVisiblePersonalityWhere(ownerUuid);
   }
 
   /**

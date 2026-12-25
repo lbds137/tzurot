@@ -88,6 +88,10 @@ export interface MockPersonalityPrisma {
   userPersonaHistoryConfig: {
     deleteMany: ReturnType<typeof vi.fn>;
   };
+  channelSettings: {
+    findMany: ReturnType<typeof vi.fn>;
+    updateMany: ReturnType<typeof vi.fn>;
+  };
   pendingMemory: { deleteMany: ReturnType<typeof vi.fn> };
   systemPrompt: { findFirst: ReturnType<typeof vi.fn> };
   llmConfig: { findFirst: ReturnType<typeof vi.fn> };
@@ -154,6 +158,10 @@ export function createMockPrisma(): MockPersonalityPrisma {
     },
     userPersonaHistoryConfig: {
       deleteMany: vi.fn(),
+    },
+    channelSettings: {
+      findMany: vi.fn(),
+      updateMany: vi.fn(),
     },
     pendingMemory: {
       deleteMany: vi.fn(),
@@ -250,6 +258,8 @@ export function setupStandardMocks(mockPrisma: ReturnType<typeof createMockPrism
   mockPrisma.personaPersonalityDigest.deleteMany.mockResolvedValue({ count: 0 });
   mockPrisma.userPersonalityConfig.deleteMany.mockResolvedValue({ count: 0 });
   mockPrisma.userPersonaHistoryConfig.deleteMany.mockResolvedValue({ count: 0 });
+  mockPrisma.channelSettings.findMany.mockResolvedValue([]);
+  mockPrisma.channelSettings.updateMany.mockResolvedValue({ count: 0 });
   mockPrisma.llmConfig.findFirst.mockResolvedValue(null);
   mockPrisma.pendingMemory.deleteMany.mockResolvedValue({ count: 0 });
   mockPrisma.personality.delete.mockResolvedValue({});

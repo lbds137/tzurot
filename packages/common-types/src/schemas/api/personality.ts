@@ -376,8 +376,12 @@ export const DeletePersonalityResponseSchema = z.object({
   deletedSlug: z.string(),
   /** The name of the deleted (or retained) personality (for user-friendly feedback) */
   deletedName: z.string(),
-  /** True when the character was retained on the holding account instead of hard-deleted */
-  retained: z.boolean(),
+  /**
+   * True when the character was retained on the holding account instead of hard-deleted.
+   * `.default(false)` keeps a new bot-client parsing an older gateway response during a
+   * rolling deploy instead of failing response validation.
+   */
+  retained: z.boolean().default(false),
   /** Counts of deleted related records */
   deletedCounts: DeletedCountsSchema,
 });

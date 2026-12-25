@@ -45,6 +45,14 @@ vi.mock('@tzurot/common-types/utils/ownerMiddleware', async () => {
   };
 });
 
+const { mockEnsureOrphanSentinel } = vi.hoisted(() => ({
+  mockEnsureOrphanSentinel: vi.fn(),
+}));
+
+vi.mock('../../../services/OrphanSentinelBootstrap.js', () => ({
+  ensureOrphanSentinel: (...args: unknown[]) => mockEnsureOrphanSentinel(...args),
+}));
+
 vi.mock('../../../utils/asyncHandler.js', () => ({
   asyncHandler: vi.fn(fn => fn),
 }));
@@ -70,6 +78,7 @@ function createAsyncGenerator(items: string[]): AsyncGenerator<string> {
 }
 
 import { handleDeletePersonality, handleGetPersonalityDeletePreview } from './delete.js';
+import { DELETION_TX_TIMEOUT_MS } from '../../../services/AccountDeletionService.js';
 import type { RouteDeps } from '../../routeDeps.js';
 import { asRouteHandler, stubRouteResolvers } from '../../../test/shared-route-test-utils.js';
 
@@ -89,6 +98,7 @@ describe('GET /api/user/personality/:slug/delete-preview', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     setupStandardMocks(mockPrisma);
+    mockEnsureOrphanSentinel.mockResolvedValue(SENTINEL_ID);
   });
 
   it('returns 404 when personality does not exist', async () => {
@@ -98,6 +108,7 @@ describe('GET /api/user/personality/:slug/delete-preview', () => {
     await getPreviewHandler()(req, res);
 
     expect(res.status).toHaveBeenCalledWith(404);
+    expect(mockEnsureOrphanSentinel).not.toHaveBeenCalled();
   });
 
   it('returns 403 when user cannot delete personality', async () => {
@@ -111,19 +122,39 @@ describe('GET /api/user/personality/:slug/delete-preview', () => {
     await getPreviewHandler()(req, res);
 
     expect(res.status).toHaveBeenCalledWith(403);
+    expect(mockEnsureOrphanSentinel).not.toHaveBeenCalled();
   });
 
-  it('reports willRetain=false when no other users have data with the character', async () => {
+  it('returns 403 for a co-owner (PersonalityOwner row, not primary ownerId)', async () => {
+    mockPrisma.personality.findUnique.mockResolvedValue({
+      id: 'p-coowned',
+      name: 'Co-owned Char',
+      ownerId: 'other-user-uuid',
+    });
+    mockPrisma.personalityOwner.findUnique.mockResolvedValue({
+      userId: MOCK_USER_ID,
+      personalityId: 'p-coowned',
+    });
+
+    const { req, res } = createMockReqRes({}, { slug: 'coowned-char' });
+    await getPreviewHandler()(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(mockEnsureOrphanSentinel).not.toHaveBeenCalled();
+  });
+
+  it('reports willRetain=false when no other users have data and never bootstraps sentinel', async () => {
     mockPrisma.personality.findUnique.mockResolvedValue({
       id: 'p-unused',
       name: 'Unused Char',
       ownerId: MOCK_USER_ID,
     });
-    mockPrisma.$queryRaw.mockResolvedValueOnce([{ created: false }]).mockResolvedValueOnce([]);
+    mockPrisma.$queryRaw.mockResolvedValueOnce([]);
 
     const { req, res } = createMockReqRes({}, { slug: 'unused-char' });
     await getPreviewHandler()(req, res);
 
+    expect(mockEnsureOrphanSentinel).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(200);
     const payload = vi.mocked(res.json).mock.calls[0][0];
     expect(PersonalityDeletePreviewResponseSchema.parse(payload)).toEqual({
@@ -134,25 +165,51 @@ describe('GET /api/user/personality/:slug/delete-preview', () => {
     });
   });
 
-  it('reports willRetain=true when other users have data with the character', async () => {
+  it('reports willRetain=true when other users have data and never bootstraps sentinel', async () => {
     mockPrisma.personality.findUnique.mockResolvedValue({
       id: 'p-shared',
       name: 'Shared Char',
       ownerId: MOCK_USER_ID,
     });
-    mockPrisma.$queryRaw
-      .mockResolvedValueOnce([{ created: false }])
-      .mockResolvedValueOnce([{ personalityId: 'p-shared', otherUsers: 2 }]);
+    mockPrisma.$queryRaw.mockResolvedValueOnce([{ personalityId: 'p-shared', otherUsers: 2 }]);
 
     const { req, res } = createMockReqRes({}, { slug: 'shared-char' });
     await getPreviewHandler()(req, res);
 
+    expect(mockEnsureOrphanSentinel).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json).toHaveBeenCalledWith({
       slug: 'shared-char',
       name: 'Shared Char',
       otherUsersWithData: 2,
       willRetain: true,
+    });
+  });
+
+  it('reports willRetain=false for bot-owner moderation preview of another user shared character (reach relative to ownerId, no sentinel bootstrap)', async () => {
+    mockIsBotOwner.mockReturnValue(true);
+    mockPrisma.personality.findUnique.mockResolvedValue({
+      id: 'p-user-shared',
+      name: 'User Shared Char',
+      ownerId: 'primary-owner-uuid',
+    });
+    mockPrisma.$queryRaw.mockResolvedValueOnce([{ personalityId: 'p-user-shared', otherUsers: 2 }]);
+
+    const { req, res } = createMockReqRes({}, { slug: 'user-shared-char' });
+    await getPreviewHandler()(req, res);
+
+    expect(mockEnsureOrphanSentinel).not.toHaveBeenCalled();
+    // Reach query must exclude personality.ownerId ('primary-owner-uuid'), not callerUserId
+    expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(1);
+    const rawValues = mockPrisma.$queryRaw.mock.calls[0].slice(1);
+    expect(rawValues).toContain('primary-owner-uuid');
+    expect(rawValues).not.toContain(MOCK_USER_ID);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json).toHaveBeenCalledWith({
+      slug: 'user-shared-char',
+      name: 'User Shared Char',
+      otherUsersWithData: 2,
+      willRetain: false,
     });
   });
 
@@ -163,13 +220,12 @@ describe('GET /api/user/personality/:slug/delete-preview', () => {
       name: 'Held Char',
       ownerId: SENTINEL_ID,
     });
-    mockPrisma.$queryRaw
-      .mockResolvedValueOnce([{ created: false }])
-      .mockResolvedValueOnce([{ personalityId: 'p-held', otherUsers: 3 }]);
+    mockPrisma.$queryRaw.mockResolvedValueOnce([{ personalityId: 'p-held', otherUsers: 3 }]);
 
     const { req, res } = createMockReqRes({}, { slug: 'held-char' });
     await getPreviewHandler()(req, res);
 
+    expect(mockEnsureOrphanSentinel).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json).toHaveBeenCalledWith({
       slug: 'held-char',
@@ -185,19 +241,22 @@ describe('DELETE /api/user/personality/:slug', () => {
 
   /** The bare handler export — the shape routes/_generated/mounts.ts mounts. */
   const getDeleteHandler = (
-    cacheInvalidationService?: RouteDeps['cacheInvalidationService']
+    cacheInvalidationService?: RouteDeps['cacheInvalidationService'],
+    channelActivationInvalidation?: RouteDeps['channelActivationInvalidation']
   ): ReturnType<typeof asRouteHandler> =>
     asRouteHandler(
       handleDeletePersonality({
         ...stubRouteResolvers(),
         prisma: mockPrisma as unknown as PrismaClient,
         cacheInvalidationService,
+        channelActivationInvalidation,
       })
     );
 
   beforeEach(() => {
     vi.clearAllMocks();
     setupStandardMocks(mockPrisma);
+    mockEnsureOrphanSentinel.mockResolvedValue(SENTINEL_ID);
     mockUnlink.mockReset();
     mockMkdir.mockReset();
     mockGlob.mockReset();
@@ -263,6 +322,15 @@ describe('DELETE /api/user/personality/:slug', () => {
     expect(mockPrisma.personality.delete).toHaveBeenCalledWith({
       where: { id: 'personality-owned' },
     });
+    expect(mockPrisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+      timeout: expect.any(Number),
+      maxWait: expect.any(Number),
+    });
+    const txOptions = mockPrisma.$transaction.mock.calls[0][1] as {
+      timeout: number;
+      maxWait: number;
+    };
+    expect(txOptions.timeout).toBeGreaterThanOrEqual(DELETION_TX_TIMEOUT_MS);
     expect(res.status).toHaveBeenCalledWith(200);
   });
 
@@ -303,7 +371,7 @@ describe('DELETE /api/user/personality/:slug', () => {
   });
 
   describe('shared character retention (re-home & close)', () => {
-    it('re-homes a shared character to sentinel closed to new users, wipes only caller data, keeps avatars, and invalidates cache', async () => {
+    it('re-homes a shared character to sentinel closed to new users, wipes caller data + owned channel activations, keeps avatars, and invalidates caches', async () => {
       mockPrisma.personality.findUnique.mockResolvedValue({
         id: 'personality-shared',
         name: 'Shared Character',
@@ -315,25 +383,36 @@ describe('DELETE /api/user/personality/:slug', () => {
           aliases: 10,
         },
       });
-      mockPrisma.$queryRaw
-        .mockResolvedValueOnce([{ created: false }])
-        .mockResolvedValueOnce([{ personalityId: 'personality-shared', otherUsers: 2 }]);
+      mockPrisma.$queryRaw.mockResolvedValueOnce([
+        { personalityId: 'personality-shared', otherUsers: 2 },
+      ]);
       mockPrisma.persona.findMany.mockResolvedValue([{ id: 'persona-1' }, { id: 'persona-2' }]);
       mockPrisma.pendingMemory.deleteMany.mockResolvedValue({ count: 1 });
       mockPrisma.conversationHistory.deleteMany.mockResolvedValue({ count: 4 });
       mockPrisma.memory.deleteMany.mockResolvedValue({ count: 3 });
       mockPrisma.personalityAlias.deleteMany.mockResolvedValue({ count: 2 });
+      mockPrisma.channelSettings.findMany.mockResolvedValue([
+        { channelId: 'ch-owned-1' },
+        { channelId: 'ch-owned-2' },
+      ]);
 
       const mockCacheInvalidationService = {
         invalidatePersonality: vi.fn().mockResolvedValue(undefined),
       } as unknown as import('@tzurot/cache-invalidation').CacheInvalidationService;
+      const mockChannelActivationInvalidation = {
+        invalidateChannel: vi.fn().mockResolvedValue(undefined),
+      } as unknown as import('@tzurot/cache-invalidation').ChannelActivationCacheInvalidationService;
 
-      const handler = getDeleteHandler(mockCacheInvalidationService);
+      const handler = getDeleteHandler(
+        mockCacheInvalidationService,
+        mockChannelActivationInvalidation
+      );
       const { req, res } = createMockReqRes({}, { slug: 'shared-char' });
 
       await handler(req, res);
 
       expect(res.status).toHaveBeenCalledWith(200);
+      expect(mockEnsureOrphanSentinel).toHaveBeenCalledTimes(1);
       // Must NOT hard-delete the personality or unlink avatars
       expect(mockPrisma.personality.delete).not.toHaveBeenCalled();
       expect(mockGlob).not.toHaveBeenCalled();
@@ -381,6 +460,15 @@ describe('DELETE /api/user/personality/:slug', () => {
       expect(mockPrisma.personalityOwner.deleteMany).toHaveBeenCalledWith({
         where: { userId: MOCK_USER_ID, personalityId: 'personality-shared' },
       });
+      // Must clear only former owner's own channel activations
+      expect(mockPrisma.channelSettings.findMany).toHaveBeenCalledWith({
+        where: { activatedPersonalityId: 'personality-shared', createdBy: MOCK_USER_ID },
+        select: { channelId: true },
+      });
+      expect(mockPrisma.channelSettings.updateMany).toHaveBeenCalledWith({
+        where: { activatedPersonalityId: 'personality-shared', createdBy: MOCK_USER_ID },
+        data: { activatedPersonalityId: null },
+      });
       // Must re-home to sentinel with no originalOwnerDiscordId and closedToNewUsers: true
       expect(mockPrisma.personality.update).toHaveBeenCalledWith({
         where: { id: 'personality-shared' },
@@ -390,9 +478,15 @@ describe('DELETE /api/user/personality/:slug', () => {
           closedToNewUsers: true,
         },
       });
-      // Cache must still be invalidated since ownerId/closedToNewUsers changed
+      // Both personality and channel-activation caches must be invalidated
       expect(mockCacheInvalidationService.invalidatePersonality).toHaveBeenCalledWith(
         'personality-shared'
+      );
+      expect(mockChannelActivationInvalidation.invalidateChannel).toHaveBeenCalledWith(
+        'ch-owned-1'
+      );
+      expect(mockChannelActivationInvalidation.invalidateChannel).toHaveBeenCalledWith(
+        'ch-owned-2'
       );
       // Counts reflect ONLY the caller's deleted rows, not whole personality _count
       expect(res.json).toHaveBeenCalledWith({
@@ -404,13 +498,45 @@ describe('DELETE /api/user/personality/:slug', () => {
           conversationHistory: 4,
           memories: 3,
           pendingMemories: 1,
-          channelSettings: 0,
+          channelSettings: 2,
           aliases: 2,
         },
       });
     });
 
-    it('hard-deletes a held (sentinel-owned) character when the bot owner deletes it even if other users have data', async () => {
+    it('succeeds when channelActivationInvalidation throws during shared-character retention', async () => {
+      mockPrisma.personality.findUnique.mockResolvedValue({
+        id: 'personality-shared',
+        name: 'Shared Character',
+        ownerId: MOCK_USER_ID,
+        _count: {
+          conversationHistory: 10,
+          memories: 5,
+          channelSettings: 1,
+          aliases: 0,
+        },
+      });
+      mockPrisma.$queryRaw.mockResolvedValueOnce([
+        { personalityId: 'personality-shared', otherUsers: 1 },
+      ]);
+      mockPrisma.channelSettings.findMany.mockResolvedValue([{ channelId: 'ch-owned-1' }]);
+
+      const mockChannelActivationInvalidation = {
+        invalidateChannel: vi.fn().mockRejectedValue(new Error('redis down')),
+      } as unknown as import('@tzurot/cache-invalidation').ChannelActivationCacheInvalidationService;
+
+      const handler = getDeleteHandler(undefined, mockChannelActivationInvalidation);
+      const { req, res } = createMockReqRes({}, { slug: 'shared-char' });
+
+      await handler(req, res);
+
+      expect(mockChannelActivationInvalidation.invalidateChannel).toHaveBeenCalledWith(
+        'ch-owned-1'
+      );
+      expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    it('hard-deletes a held (sentinel-owned) character when the bot owner deletes it and never bootstraps sentinel', async () => {
       mockIsBotOwner.mockReturnValue(true);
       mockPrisma.personality.findUnique.mockResolvedValue({
         id: 'personality-held',
@@ -423,18 +549,54 @@ describe('DELETE /api/user/personality/:slug', () => {
           aliases: 2,
         },
       });
-      mockPrisma.$queryRaw
-        .mockResolvedValueOnce([{ created: false }])
-        .mockResolvedValueOnce([{ personalityId: 'personality-held', otherUsers: 3 }]);
 
       const handler = getDeleteHandler();
       const { req, res } = createMockReqRes({}, { slug: 'held-char' });
 
       await handler(req, res);
 
+      expect(mockEnsureOrphanSentinel).not.toHaveBeenCalled();
+      expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
       expect(mockPrisma.personality.update).not.toHaveBeenCalled();
       expect(mockPrisma.personality.delete).toHaveBeenCalledWith({
         where: { id: 'personality-held' },
+      });
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          success: true,
+          retained: false,
+        })
+      );
+    });
+
+    it('hard-deletes another user shared character when the bot owner performs a moderation delete (never retains or bootstraps sentinel)', async () => {
+      mockIsBotOwner.mockReturnValue(true);
+      mockPrisma.personality.findUnique.mockResolvedValue({
+        id: 'personality-user-shared',
+        name: 'User Shared Character',
+        ownerId: 'primary-owner-uuid',
+        _count: {
+          conversationHistory: 12,
+          memories: 6,
+          channelSettings: 2,
+          aliases: 1,
+        },
+      });
+      // Even if reach would have returned other users, bot-owner moderation delete skips retain
+      mockPrisma.$queryRaw.mockResolvedValueOnce([
+        { personalityId: 'personality-user-shared', otherUsers: 4 },
+      ]);
+
+      const handler = getDeleteHandler();
+      const { req, res } = createMockReqRes({}, { slug: 'user-shared-char' });
+
+      await handler(req, res);
+
+      expect(mockEnsureOrphanSentinel).not.toHaveBeenCalled();
+      expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+      expect(mockPrisma.personality.update).not.toHaveBeenCalled();
+      expect(mockPrisma.personality.delete).toHaveBeenCalledWith({
+        where: { id: 'personality-user-shared' },
       });
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -532,7 +694,7 @@ describe('DELETE /api/user/personality/:slug', () => {
     expect(res.status).toHaveBeenCalledWith(200);
   });
 
-  it('should allow co-owner (PersonalityOwner table) to delete personality', async () => {
+  it('should deny co-owner (PersonalityOwner table, not primary ownerId) with 403 on DELETE', async () => {
     // Personality owned by different user
     mockPrisma.personality.findUnique.mockResolvedValue({
       id: 'personality-coowned',
@@ -556,8 +718,10 @@ describe('DELETE /api/user/personality/:slug', () => {
 
     await handler(req, res);
 
-    expect(mockPrisma.personality.delete).toHaveBeenCalled();
-    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(mockPrisma.personality.delete).not.toHaveBeenCalled();
+    expect(mockPrisma.personality.update).not.toHaveBeenCalled();
+    expect(mockEnsureOrphanSentinel).not.toHaveBeenCalled();
   });
 
   describe('avatar cache deletion', () => {

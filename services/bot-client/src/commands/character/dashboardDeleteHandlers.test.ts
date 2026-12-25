@@ -73,6 +73,11 @@ vi.mock('../../utils/dashboard/postActionScreen.js', () => ({
   renderPostActionScreen: (...args: unknown[]) => mockRenderPostActionScreen(...args),
 }));
 
+const mockInvalidateUserCache = vi.fn();
+vi.mock('../../utils/autocomplete/autocompleteCache.js', () => ({
+  invalidateUserCache: (...args: unknown[]) => mockInvalidateUserCache(...args),
+}));
+
 vi.mock('@tzurot/common-types/utils/logger', async () => {
   const actual = await vi.importActual<typeof import('@tzurot/common-types/utils/logger')>(
     '@tzurot/common-types/utils/logger'
@@ -323,6 +328,7 @@ describe('dashboardDeleteHandlers', () => {
         components: [],
       });
       expect(stub.deletePersonality).not.toHaveBeenCalled();
+      expect(mockInvalidateUserCache).not.toHaveBeenCalled();
     });
 
     it('should delete character when confirmed (retained=false)', async () => {
@@ -348,6 +354,7 @@ describe('dashboardDeleteHandlers', () => {
       // Ack via deferUpdate (no intermediate progress message).
       expect(interaction.deferUpdate).toHaveBeenCalled();
       expect(stub.deletePersonality).toHaveBeenCalledWith('test-char');
+      expect(mockInvalidateUserCache).toHaveBeenCalledWith('user-123');
       // Success goes through renderPostActionScreen — the helper decides
       // success-with-rebuild vs clean-terminal based on browseContext.
       expect(mockRenderPostActionScreen).toHaveBeenCalledWith(
@@ -385,6 +392,7 @@ describe('dashboardDeleteHandlers', () => {
 
       await handleDeleteButton(interaction, 'shared-char', true);
 
+      expect(mockInvalidateUserCache).toHaveBeenCalledWith('user-123');
       expect(mockRenderPostActionScreen).toHaveBeenCalledWith(
         expect.objectContaining({
           outcome: {
@@ -434,6 +442,7 @@ describe('dashboardDeleteHandlers', () => {
 
       await handleDeleteButton(interaction, 'test-char', true);
 
+      expect(mockInvalidateUserCache).not.toHaveBeenCalled();
       expect(mockRenderPostActionScreen).toHaveBeenCalledWith(
         expect.objectContaining({
           outcome: expect.objectContaining({
@@ -461,6 +470,7 @@ describe('dashboardDeleteHandlers', () => {
 
       await handleDeleteButton(interaction, 'test-char', true);
 
+      expect(mockInvalidateUserCache).not.toHaveBeenCalled();
       expect(mockRenderPostActionScreen).toHaveBeenCalledWith(
         expect.objectContaining({
           outcome: expect.objectContaining({

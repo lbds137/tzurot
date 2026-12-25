@@ -18,6 +18,7 @@ import { DASHBOARD_MESSAGES, formatSuccessBanner } from '../../utils/dashboard/m
 import { getSessionManager } from '../../utils/dashboard/SessionManager.js';
 import { renderPostActionScreen } from '../../utils/dashboard/postActionScreen.js';
 import { CharacterCustomIds } from '../../utils/customIds.js';
+import { invalidateUserCache } from '../../utils/autocomplete/autocompleteCache.js';
 import { clientsFor } from '../../utils/gatewayClients.js';
 import { fetchCharacter } from './api.js';
 import type { CharacterData } from './characterTypes.js';
@@ -246,6 +247,10 @@ export async function handleDeleteButton(
       });
       return;
     }
+
+    // Evict this user's autocomplete cache so the removed character drops
+    // from slash-command suggestions immediately.
+    invalidateUserCache(interaction.user.id);
 
     // Response shape is already validated by the typed client against
     // DeletePersonalityResponseSchema (route manifest's `output`).

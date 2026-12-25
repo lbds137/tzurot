@@ -1018,7 +1018,7 @@ describe('Personality API Contract Tests', () => {
       expect(result.success).toBe(true);
     });
 
-    it('should reject missing retained', () => {
+    it('should default retained to false when omitted (rolling-deploy compatibility)', () => {
       const data = {
         success: true as const,
         deletedSlug: 'test',
@@ -1031,8 +1031,8 @@ describe('Personality API Contract Tests', () => {
           aliases: 0,
         },
       };
-      const result = DeletePersonalityResponseSchema.safeParse(data);
-      expect(result.success).toBe(false);
+      const parsed = DeletePersonalityResponseSchema.parse(data);
+      expect(parsed.retained).toBe(false);
     });
 
     it('should reject negative counts', () => {

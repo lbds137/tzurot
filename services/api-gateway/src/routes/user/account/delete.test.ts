@@ -96,6 +96,9 @@ function makeDeps(overrides: Partial<RouteDeps> = {}): RouteDeps {
     userCacheInvalidation: {
       invalidateUser: broadcastInvalidateMock,
     } as unknown as RouteDeps['userCacheInvalidation'],
+    channelActivationInvalidation: {
+      invalidateChannel: vi.fn().mockResolvedValue(undefined),
+    } as unknown as RouteDeps['channelActivationInvalidation'],
     ...overrides,
   } as RouteDeps;
 }
@@ -133,6 +136,7 @@ const SUMMARY = {
   characterSlugs: ['xbot'],
   characterIds: ['x1'],
   reHomedCharacterIds: ['shared-1'],
+  clearedChannelIds: ['ch-cleared-1'],
   auditLogId: null,
 };
 
@@ -240,6 +244,9 @@ describe('Account Deletion Routes', () => {
       expect(memoryModeMock.disableAll).toHaveBeenCalledWith('discord-user-123');
       expect(deps.cacheInvalidationService?.invalidatePersonality).toHaveBeenCalledWith('x1');
       expect(deps.cacheInvalidationService?.invalidatePersonality).toHaveBeenCalledWith('shared-1');
+      expect(deps.channelActivationInvalidation?.invalidateChannel).toHaveBeenCalledWith(
+        'ch-cleared-1'
+      );
       expect(deleteAvatarsMock).toHaveBeenCalledTimes(1);
       expect(deleteAvatarsMock).toHaveBeenCalledWith('xbot', 'Account delete');
       // The provisioning cache must be evicted so the next request re-creates
@@ -256,6 +263,7 @@ describe('Account Deletion Routes', () => {
       expect(payload.summary.characterSlugs).toBeUndefined();
       expect(payload.summary.characterIds).toBeUndefined();
       expect(payload.summary.reHomedCharacterIds).toBeUndefined();
+      expect(payload.summary.clearedChannelIds).toBeUndefined();
     });
 
     it('best-effort cleanup failures never fail the response', async () => {

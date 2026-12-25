@@ -375,6 +375,45 @@ describe('GET /api/user/personality (list)', () => {
       );
     });
 
+    it('returns closed characters (closedToNewUsers: true) for bot owner via unfiltered admin query', async () => {
+      const closedHeldCharacter = {
+        id: 'personality-closed-held',
+        name: 'Closed Held Character',
+        displayName: 'Closed Held',
+        slug: 'closed-held-char',
+        ownerId: 'sentinel-user-id',
+        isPublic: true,
+        closedToNewUsers: true,
+        tags: [],
+        owner: { discordId: 'orphaned-characters' },
+      };
+      mockPrisma.personality.findMany.mockResolvedValueOnce([closedHeldCharacter]);
+
+      const handler = getListHandler();
+      const { req, res } = createMockReqRes();
+
+      await handler(req, res);
+
+      // fetchAdminPersonalities omits `where` so closed characters are never excluded
+      expect(mockPrisma.personality.findMany).toHaveBeenCalledTimes(1);
+      const findManyArg = mockPrisma.personality.findMany.mock.calls[0][0] as Record<
+        string,
+        unknown
+      >;
+      expect(findManyArg).not.toHaveProperty('where');
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({
+        personalities: [
+          expect.objectContaining({
+            id: 'personality-closed-held',
+            slug: 'closed-held-char',
+            isOwned: false,
+            permissions: { canEdit: true, canDelete: true },
+          }),
+        ],
+      });
+    });
+
     it('should return ownerDiscordId for personalities with owner', async () => {
       const personalityWithOwner = {
         id: 'personality-with-owner',

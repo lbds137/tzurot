@@ -4,3 +4,7 @@
  */
 
 export { PersonalityService } from './PersonalityService.js';
+export {
+  buildClosedPublicUserAccessWhere,
+  buildUserVisiblePersonalityWhere,
+} from './accessFilter.js';

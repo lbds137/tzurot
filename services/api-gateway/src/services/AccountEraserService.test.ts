@@ -61,6 +61,7 @@ function makeSummary(overrides: Partial<AccountDeletionSummary> = {}): AccountDe
     characterSlugs: ['xbot', 'ybot'],
     characterIds: ['x1', 'x2'],
     reHomedCharacterIds: [],
+    clearedChannelIds: [],
     auditLogId: null,
     ...overrides,
   };
@@ -69,8 +70,14 @@ function makeSummary(overrides: Partial<AccountDeletionSummary> = {}): AccountDe
 function makeDeps({
   withRedis = true,
   withUserCacheInvalidation = true,
-}: { withRedis?: boolean; withUserCacheInvalidation?: boolean } = {}) {
+  withChannelActivationInvalidation = true,
+}: {
+  withRedis?: boolean;
+  withUserCacheInvalidation?: boolean;
+  withChannelActivationInvalidation?: boolean;
+} = {}) {
   const invalidatePersonality = vi.fn().mockResolvedValue(undefined);
+  const invalidateChannel = vi.fn().mockResolvedValue(undefined);
   const deps = {
     prisma: {} as PrismaClient,
     redis: withRedis ? ({} as Redis) : undefined,
@@ -78,8 +85,11 @@ function makeDeps({
     userCacheInvalidation: withUserCacheInvalidation
       ? ({ invalidateUser: mockUserCacheInvalidate } as never)
       : undefined,
+    channelActivationInvalidation: withChannelActivationInvalidation
+      ? ({ invalidateChannel } as never)
+      : undefined,
   };
-  return { deps, invalidatePersonality };
+  return { deps, invalidatePersonality, invalidateChannel };
 }
 
 describe('AccountEraserService.erase', () => {
@@ -207,5 +217,47 @@ describe('AccountEraserService.erase', () => {
     expect(mockUserCacheInvalidate).not.toHaveBeenCalled();
     // Synchronous in-process eviction is unaffected by the broadcast dep.
     expect(mockProvisioningInvalidate).toHaveBeenCalledWith('d1');
+  });
+
+  it('invalidates channelActivationInvalidation for each clearedChannelId', async () => {
+    const { deps, invalidateChannel } = makeDeps();
+    const ok = await new AccountEraserService(deps).cleanupOffDb('d1', {
+      characterSlugs: [],
+      characterIds: [],
+      reHomedCharacterIds: ['shared-id'],
+      clearedChannelIds: ['ch-1', 'ch-2'],
+    });
+
+    expect(ok).toBe(true);
+    expect(invalidateChannel).toHaveBeenCalledWith('ch-1');
+    expect(invalidateChannel).toHaveBeenCalledWith('ch-2');
+    expect(invalidateChannel).toHaveBeenCalledTimes(2);
+  });
+
+  it('swallows channelActivationInvalidation errors and returns false from cleanupOffDb', async () => {
+    const { deps, invalidateChannel } = makeDeps();
+    invalidateChannel.mockRejectedValueOnce(new Error('redis down'));
+
+    const ok = await new AccountEraserService(deps).cleanupOffDb('d1', {
+      characterSlugs: [],
+      characterIds: [],
+      clearedChannelIds: ['ch-1'],
+    });
+
+    expect(ok).toBe(false);
+    expect(invalidateChannel).toHaveBeenCalledWith('ch-1');
+  });
+
+  it('swallows personality cacheInvalidationService errors and returns false from cleanupOffDb', async () => {
+    const { deps, invalidatePersonality } = makeDeps();
+    invalidatePersonality.mockRejectedValueOnce(new Error('redis down'));
+
+    const ok = await new AccountEraserService(deps).cleanupOffDb('d1', {
+      characterSlugs: [],
+      characterIds: ['char-1'],
+    });
+
+    expect(ok).toBe(false);
+    expect(invalidatePersonality).toHaveBeenCalledWith('char-1');
   });
 });
