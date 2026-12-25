@@ -1,21 +1,21 @@
 {
   "surfaces": {
     "rules": {
-      "lines": 1559,
+      "lines": 1494,
       "graceMargin": 150,
-      "bytes": 121692,
+      "bytes": 115091,
       "bytesGraceMargin": 12000
     },
     "current": {
-      "lines": 135,
+      "lines": 110,
       "graceMargin": 20,
-      "bytes": 29732,
+      "bytes": 27626,
       "bytesGraceMargin": 4000
     },
     "skills": {
-      "lines": 3602,
+      "lines": 3465,
       "graceMargin": 250,
-      "bytes": 234726,
+      "bytes": 222507,
       "bytesGraceMargin": 17000
     }
   },
@@ -23,7 +23,7 @@
     "toolVersion": "lines-check/3",
     "configHash": "3631b168bcb2",
     "nodeVersion": "v24.21.0",
-    "generatedFromSha": "add8d272c20473f935387866d1802e19e161187b",
-    "generatedAt": "2026-12-25T19:30:07.773Z"
+    "generatedFromSha": "31a8ab993b8e848a6584cbc4dd49609a2e5a1944",
+    "generatedAt": "2026-11-27T21:30:46.345Z"
   }
 }
