@@ -32,3 +32,4 @@ Acceptance: no raw id and no count in either refusal, each pinned by a test; the
 ## Notes
 
 - Row count (item 3), 2026-12-25 04:40: dev `user_personality_configs` = **0 rows** (dev-psql). Prod probe blocked by the auto-mode prod-read rule (only the user naming the prod target clears it) — pending Lila running `pnpm ops db:inspect --env prod --table user_personality_configs`. Until the count lands, **no index ships**: the card gates the index on the count, and the queries are `findFirst` existence probes on interactive delete confirmations only, so a small-table seq scan is acceptable. Needs Lila bullet filed same morning.
+- PR 3100 merged 2026-12-25 10:15Z via automerge (mergeCommit 20f394a98). claude-review PASS, nothing blocking; its 3 Lows carried to `docs/local/next-pr-lows.md` (#3100). What-items 1, 2, 4 shipped; item 3 awaits the prod probe — task stays In Progress for that clause only.
