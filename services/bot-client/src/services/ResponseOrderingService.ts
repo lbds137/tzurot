@@ -35,6 +35,7 @@ interface BufferedResult {
   userMessageTime: Date;
   receivedAt: number; // Date.now() for timeout calculation
   deliverFn: DeliverFn;
+  timeoutTimer?: ReturnType<typeof setTimeout>;
 }
 
 /**
@@ -225,10 +226,36 @@ export class ResponseOrderingService {
   }
 
   /**
+   * Cancel any pending per-entry ordering timeout timer.
+   */
+  private clearEntryTimer(entry: BufferedResult): void {
+    if (entry.timeoutTimer !== undefined) {
+      clearTimeout(entry.timeoutTimer);
+      entry.timeoutTimer = undefined;
+    }
+  }
+
+  /**
+   * Arm a per-entry timeout timer so a buffered result releases at MAX_WAIT_MS
+   * even in a quiet channel with no further arrivals.
+   */
+  private armTimeoutTimer(channelId: string, entry: BufferedResult): void {
+    if (entry.timeoutTimer !== undefined) {
+      return;
+    }
+    const delayMs = Math.max(0, this.MAX_WAIT_MS - (Date.now() - entry.receivedAt));
+    entry.timeoutTimer = setTimeout(() => {
+      entry.timeoutTimer = undefined;
+      void this.processQueue(channelId);
+    }, delayMs);
+    entry.timeoutTimer.unref();
+  }
+
+  /**
    * Process the queue, delivering results that are ready.
    * A result is ready when:
    * - No pending jobs have an earlier userMessageTime, OR
-   * - The result has been waiting longer than MAX_WAIT_MS (timeout escape)
+   * - The result has been waiting at least MAX_WAIT_MS (timeout escape)
    */
   private async processQueue(channelId: string): Promise<void> {
     const queue = this.channelQueues.get(channelId);
@@ -249,7 +276,7 @@ export class ResponseOrderingService {
 
       // Check timeout: if waiting too long, deliver anyway
       const waitTime = now - oldest.receivedAt;
-      const isTimedOut = waitTime > this.MAX_WAIT_MS;
+      const isTimedOut = waitTime >= this.MAX_WAIT_MS;
 
       // Can deliver if:
       // 1. No older pending jobs exist, OR
@@ -259,7 +286,10 @@ export class ResponseOrderingService {
         oldestPendingTime === null || oldestTime <= oldestPendingTime || isTimedOut;
 
       if (!canDeliver) {
-        // Blocked by an older pending job - stop processing
+        // Blocked by an older pending job - arm per-entry timers and stop processing
+        for (const entry of queue.bufferedResults) {
+          this.armTimeoutTimer(channelId, entry);
+        }
         logger.debug(
           {
             channelId,
@@ -274,8 +304,9 @@ export class ResponseOrderingService {
         break;
       }
 
-      // Remove from buffer
+      // Remove from buffer and cancel any pending timeout timer
       queue.bufferedResults.shift();
+      this.clearEntryTimer(oldest);
 
       // Remove from pending (it's no longer pending, it's being delivered)
       queue.pendingJobs.delete(oldest.jobId);
@@ -387,6 +418,12 @@ export class ResponseOrderingService {
       { channelCount: this.channelQueues.size },
       'Shutting down - delivering all buffered results'
     );
+
+    for (const queue of this.channelQueues.values()) {
+      for (const buffered of queue.bufferedResults) {
+        this.clearEntryTimer(buffered);
+      }
+    }
 
     for (const [channelId, queue] of this.channelQueues) {
       // Sort by userMessageTime and deliver all

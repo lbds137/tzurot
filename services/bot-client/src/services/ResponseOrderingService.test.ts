@@ -300,6 +300,83 @@ describe('ResponseOrderingService', () => {
       // Job 2 should have been delivered due to timeout (job-1 still pending but timed out)
       expect(deliveredResults.some(r => r.result.content === 'Second')).toBe(true);
     });
+
+    it('should deliver buffered result promptly at MAX_WAIT_MS in a quiet channel', async () => {
+      const channelId = 'channel-1';
+      const time1 = new Date('2024-01-01T10:00:00Z');
+      const time2 = new Date('2024-01-01T10:01:00Z');
+
+      service.registerJob(channelId, 'job-1', time1);
+      service.registerJob(channelId, 'job-2', time2);
+
+      // Job 2 completes while job 1 is still pending (no further arrivals, cleanup disabled)
+      await service.handleResult(channelId, 'job-2', createResult('Second'), time2, deliverFn);
+      expect(deliveredResults).toHaveLength(0);
+
+      // One millisecond before MAX_WAIT_MS: still buffered
+      await vi.advanceTimersByTimeAsync(MULTI_TAG.ORDERING_MAX_WAIT_MS - 1);
+      expect(deliveredResults).toHaveLength(0);
+
+      // At exact MAX_WAIT_MS (well before 1.5x stale cleanup): releases promptly
+      await vi.advanceTimersByTimeAsync(1);
+      expect(deliveredResults).toHaveLength(1);
+      expect(deliveredResults[0].jobId).toBe('job-2');
+      expect(deliveredResults[0].result.content).toBe('Second');
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('should clear timeout timer on normal delivery before MAX_WAIT_MS', async () => {
+      const channelId = 'channel-1';
+      const time1 = new Date('2024-01-01T10:00:00Z');
+      const time2 = new Date('2024-01-01T10:01:00Z');
+
+      service.registerJob(channelId, 'job-1', time1);
+      service.registerJob(channelId, 'job-2', time2);
+
+      // Job 2 buffers and arms its timeout timer
+      await service.handleResult(channelId, 'job-2', createResult('Second'), time2, deliverFn);
+      expect(deliveredResults).toHaveLength(0);
+      expect(vi.getTimerCount()).toBe(1);
+
+      // Job 1 arrives before MAX_WAIT_MS -> both deliver in order and timer is cleared
+      await vi.advanceTimersByTimeAsync(60 * 1000);
+      await service.handleResult(channelId, 'job-1', createResult('First'), time1, deliverFn);
+
+      expect(deliveredResults).toHaveLength(2);
+      expect(deliveredResults[0].result.content).toBe('First');
+      expect(deliveredResults[1].result.content).toBe('Second');
+      expect(vi.getTimerCount()).toBe(0);
+
+      // Advancing past MAX_WAIT_MS causes no extra delivery
+      await vi.advanceTimersByTimeAsync(PAST_ORDERING_TIMEOUT_MS);
+      expect(deliveredResults).toHaveLength(2);
+      expect(deliverFn).toHaveBeenCalledTimes(2);
+    });
+
+    it('should clear timeout timers on shutdown without duplicate delivery', async () => {
+      const channelId = 'channel-1';
+      const time1 = new Date('2024-01-01T10:00:00Z');
+      const time2 = new Date('2024-01-01T10:01:00Z');
+
+      service.registerJob(channelId, 'job-1', time1);
+      service.registerJob(channelId, 'job-2', time2);
+
+      // Job 2 buffers and arms its timeout timer
+      await service.handleResult(channelId, 'job-2', createResult('Second'), time2, deliverFn);
+      expect(deliveredResults).toHaveLength(0);
+      expect(vi.getTimerCount()).toBe(1);
+
+      // Shutdown delivers once and clears the armed timer
+      await service.shutdown();
+      expect(deliveredResults).toHaveLength(1);
+      expect(deliveredResults[0].result.content).toBe('Second');
+      expect(vi.getTimerCount()).toBe(0);
+
+      // Advancing past MAX_WAIT_MS causes no duplicate delivery
+      await vi.advanceTimersByTimeAsync(PAST_ORDERING_TIMEOUT_MS);
+      expect(deliveredResults).toHaveLength(1);
+      expect(deliverFn).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('job failure handling', () => {
@@ -600,14 +677,18 @@ describe('ResponseOrderingService', () => {
       service.registerJob(channelId, 'job-1', time1);
       service.registerJob(channelId, 'job-2', time2);
 
+      // Advance before job-2 finishes so job-2 buffers within MAX_WAIT_MS when
+      // total registration age crosses PAST_STALE_MS
+      vi.advanceTimersByTime(WITHIN_STALE_MS);
+
       // Job-2 completes (buffered waiting for job-1)
       await service.handleResult(channelId, 'job-2', createResult('Second'), time2, deliverFn);
       expect(deliveredResults).toHaveLength(0);
 
-      // Advance time past threshold
-      vi.advanceTimersByTime(PAST_STALE_MS);
+      // Cross stale threshold for registration while job-2's buffer timer has not fired
+      vi.advanceTimersByTime(PAST_STALE_MS - WITHIN_STALE_MS);
 
-      // Clean up stale job-1
+      // Clean up stale pending jobs
       service.cleanupStaleJobs();
 
       // Channel queue should still exist (has buffered result)
