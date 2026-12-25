@@ -83,9 +83,10 @@ never really used would be noise, not information.
 Erasure is complete — everything `/settings data delete` removes, this removes.
 As with self-serve deletion, a character you created that **other users have
 talked to** is transferred to a holding account instead of being deleted, so
-other people's conversations and memories are not erased with it. The only
-difference from self-serve deletion is that the inactivity rule keeps a record
-of who created the character so it can be returned if you come back.
+other people's conversations and memories are not erased with it. Unlike
+self-serve deletion, the inactivity rule leaves the character open to new
+people and keeps a record of who created it so it can be returned if you come
+back.
 
 The same protection applies when you delete a character yourself, or delete your whole account with `/settings data delete`. If other people have conversations or memories with a character you made, it moves to the holding account and is closed to new people: only those who already have data with it can keep using it. Your own history, memories, settings, and aliases with it are deleted, and we don't keep your Discord ID on it. Characters nobody else has data with are deleted completely. If a shared character contains something private, edit it out before deleting, or ask the bot owner to remove it.
 
