@@ -22,8 +22,13 @@ import { createTestPGlite, loadPGliteSchema, seedUserWithPersona } from '@tzurot
 import { SYNC_LIMITS } from '@tzurot/common-types/constants/timing';
 import { MessageRole } from '@tzurot/common-types/constants/message';
 import { PrismaClient } from '@tzurot/common-types/services/prisma';
+import {
+  type MessageMetadata,
+  type StoredReferencedMessage,
+} from '@tzurot/common-types/types/schemas/message';
 import { ConversationSyncService } from './ConversationSyncService.js';
 import { ConversationHistoryService } from './ConversationHistoryService.js';
+import { removeStoredQuotes } from './messageMetadataMerge.js';
 import { unexpectedLookup } from './test/componentTestHelpers.js';
 
 const uuid = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
@@ -989,5 +994,321 @@ describe('forgetting a deleted reply (component)', () => {
     expect(await sync.softDeleteMessages([userRow, replyRow])).toBe(1);
 
     expect(await rowDeletedAt(first.triggerId)).toEqual(firstStamp);
+  });
+
+  describe('stored quotes of deleted messages', () => {
+    const OLD_STAMP = new Date('2020-01-01T00:00:00.000Z');
+
+    function quoteOf(discordMessageId: string, content: string): StoredReferencedMessage {
+      return {
+        discordMessageId,
+        sourceChannelId: CHANNEL,
+        authorUsername: 'testuser',
+        authorDisplayName: 'Test User',
+        content,
+        timestamp: at(0).toISOString(),
+        locationContext: 'test',
+      };
+    }
+
+    async function addRowWithMeta(opts: {
+      role?: MessageRole;
+      content: string;
+      seconds: number;
+      discordIds: string[];
+      metadata?: MessageMetadata;
+      channelId?: string;
+      personalityId?: string;
+      personaId?: string;
+      guildId?: string | null;
+    }): Promise<string> {
+      const channelId = opts.channelId ?? CHANNEL;
+      const personalityId = opts.personalityId ?? PERSONALITY;
+      const createdAt = at(opts.seconds);
+      await history.addMessage({
+        channelId,
+        personalityId,
+        personaId: opts.personaId ?? PERSONA,
+        role: opts.role ?? MessageRole.User,
+        content: opts.content,
+        guildId: opts.guildId === undefined ? GUILD : opts.guildId,
+        discordMessageId: opts.discordIds,
+        timestamp: createdAt,
+        messageMetadata: opts.metadata,
+      });
+      if (channelId === CHANNEL && personalityId === PERSONALITY) {
+        for (const id of opts.discordIds) {
+          known.set(id, { content: opts.content, createdAt });
+        }
+      }
+      const created = await prisma.conversationHistory.findFirstOrThrow({
+        where: { discordMessageId: { has: opts.discordIds[0] } },
+        select: { id: true },
+      });
+      return created.id;
+    }
+
+    async function rowMetaAndUpdatedAt(rowId: string) {
+      return prisma.conversationHistory.findUniqueOrThrow({
+        where: { id: rowId },
+        select: { messageMetadata: true, updatedAt: true },
+      });
+    }
+
+    async function setUpdatedAt(rowId: string, value: Date): Promise<void> {
+      await prisma.$executeRaw`
+        UPDATE conversation_history SET updated_at = ${value} WHERE id = ${rowId}::uuid
+      `;
+    }
+
+    it('removes a stored quote of a deleted message through runSync', async () => {
+      const openerId = idAt(0);
+      const aId = idAt(10);
+      const bId = idAt(20);
+      await addRow(MessageRole.User, 'opener', at(0), [openerId]);
+      await addRow(MessageRole.User, 'message A', at(10), [aId]);
+      const bRowId = await addRowWithMeta({
+        content: 'reply quoting A',
+        seconds: 20,
+        discordIds: [bId],
+        metadata: { referencedMessages: [quoteOf(aId, 'message A')] },
+      });
+
+      const result = await syncSeeing([openerId, bId]);
+
+      expect(result.deleted).toBe(1);
+      expect(await rowDeletedAt(aId)).toBeInstanceOf(Date);
+      expect(await rowDeletedAt(bId)).toBeNull();
+      const { messageMetadata } = await rowMetaAndUpdatedAt(bRowId);
+      expect(messageMetadata).toEqual({});
+      expect(messageMetadata).not.toHaveProperty('referencedMessages');
+      expect(summaries()[0]).toMatchObject({ quotesRemoved: 1 });
+    });
+
+    it('keeps remaining quoted messages in their original order when one is deleted', async () => {
+      const openerId = idAt(0);
+      const c1Id = idAt(5);
+      const aId = idAt(10);
+      const c2Id = idAt(15);
+      const bId = idAt(20);
+      await addRow(MessageRole.User, 'opener', at(0), [openerId]);
+      await addRow(MessageRole.User, 'message C1', at(5), [c1Id]);
+      await addRow(MessageRole.User, 'message A', at(10), [aId]);
+      await addRow(MessageRole.User, 'message C2', at(15), [c2Id]);
+      const quoteC1 = quoteOf(c1Id, 'message C1');
+      const quoteC2 = quoteOf(c2Id, 'message C2');
+      const bRowId = await addRowWithMeta({
+        content: 'quoting C1, A, and C2',
+        seconds: 20,
+        discordIds: [bId],
+        metadata: { referencedMessages: [quoteC1, quoteOf(aId, 'message A'), quoteC2] },
+      });
+
+      expect((await syncSeeing([openerId, c1Id, c2Id, bId])).deleted).toBe(1);
+
+      const { messageMetadata } = await rowMetaAndUpdatedAt(bRowId);
+      expect(messageMetadata).toEqual({ referencedMessages: [quoteC1, quoteC2] });
+    });
+
+    it('preserves sibling metadata keys when removing the last quote', async () => {
+      const openerId = idAt(0);
+      const aId = idAt(10);
+      const bId = idAt(20);
+      await addRow(MessageRole.User, 'opener', at(0), [openerId]);
+      await addRow(MessageRole.User, 'message A', at(10), [aId]);
+      const bRowId = await addRowWithMeta({
+        content: 'forwarded row quoting A',
+        seconds: 20,
+        discordIds: [bId],
+        metadata: {
+          isForwarded: true,
+          forwardedFrom: { authorName: 'Alice' },
+          referencedMessages: [quoteOf(aId, 'message A')],
+        },
+      });
+
+      expect((await syncSeeing([openerId, bId])).deleted).toBe(1);
+
+      const { messageMetadata } = await rowMetaAndUpdatedAt(bRowId);
+      expect(messageMetadata).toEqual({
+        isForwarded: true,
+        forwardedFrom: { authorName: 'Alice' },
+      });
+      expect(messageMetadata).not.toHaveProperty('referencedMessages');
+    });
+
+    it('leaves a quote of a still-visible message unchanged without moving updated_at', async () => {
+      const openerId = idAt(0);
+      const aId = idAt(10);
+      const cId = idAt(15);
+      const bId = idAt(20);
+      await addRow(MessageRole.User, 'opener', at(0), [openerId]);
+      await addRow(MessageRole.User, 'deleted A', at(10), [aId]);
+      await addRow(MessageRole.User, 'visible C', at(15), [cId]);
+      const quoteC = quoteOf(cId, 'visible C');
+      const bRowId = await addRowWithMeta({
+        content: 'quoting visible C only',
+        seconds: 20,
+        discordIds: [bId],
+        metadata: { referencedMessages: [quoteC] },
+      });
+      await setUpdatedAt(bRowId, OLD_STAMP);
+
+      expect((await syncSeeing([openerId, cId, bId])).deleted).toBe(1);
+
+      const { messageMetadata, updatedAt } = await rowMetaAndUpdatedAt(bRowId);
+      expect(messageMetadata).toEqual({ referencedMessages: [quoteC] });
+      expect(updatedAt.getTime()).toBe(OLD_STAMP.getTime());
+      expect(summaries()[0]).toMatchObject({ quotesRemoved: 0 });
+    });
+
+    it('cleans a quote stored on another personality’s row in the same channel', async () => {
+      const openerId = idAt(0);
+      const aId = idAt(10);
+      const bId = idAt(20);
+      await addRow(MessageRole.User, 'opener', at(0), [openerId]);
+      await addRow(MessageRole.User, 'message A', at(10), [aId]);
+      const bRowId = await addRowWithMeta({
+        content: 'other bot row quoting A',
+        seconds: 20,
+        discordIds: [bId],
+        personalityId: OTHER_PERSONALITY,
+        metadata: { referencedMessages: [quoteOf(aId, 'message A')] },
+      });
+
+      expect((await syncSeeing([openerId])).deleted).toBe(1);
+
+      const { messageMetadata } = await rowMetaAndUpdatedAt(bRowId);
+      expect(messageMetadata).toEqual({});
+      expect(summaries()[0]).toMatchObject({ quotesRemoved: 1 });
+    });
+
+    it('cleans a quote stored on a row in another channel', async () => {
+      const openerId = idAt(0);
+      const aId = idAt(10);
+      const bId = idAt(20);
+      await addRow(MessageRole.User, 'opener', at(0), [openerId]);
+      await addRow(MessageRole.User, 'message A', at(10), [aId]);
+      const bRowId = await addRowWithMeta({
+        content: 'DM row quoting guild message A',
+        seconds: 20,
+        discordIds: [bId],
+        channelId: OTHER_CHANNEL,
+        guildId: null,
+        metadata: { referencedMessages: [quoteOf(aId, 'message A')] },
+      });
+
+      expect((await syncSeeing([openerId])).deleted).toBe(1);
+
+      const { messageMetadata } = await rowMetaAndUpdatedAt(bRowId);
+      expect(messageMetadata).toEqual({});
+      expect(summaries()[0]).toMatchObject({ quotesRemoved: 1 });
+    });
+
+    it('cleans a quote referencing the second Discord id of a two-message reply', async () => {
+      const openerId = idAt(0);
+      const bId = idAt(20);
+      await addRow(MessageRole.User, 'opener', at(0), [openerId]);
+      const first = await exchange(10, { replyIds: [idAt(11), idAt(12)] });
+      const bRowId = await addRowWithMeta({
+        content: 'quoting second chunk of reply',
+        seconds: 20,
+        discordIds: [bId],
+        metadata: { referencedMessages: [quoteOf(first.replyIds[1], first.replyText)] },
+      });
+
+      expect((await syncSeeing([openerId, first.triggerId, bId])).deleted).toBe(1);
+
+      expect(await rowDeletedAt(first.replyIds[0])).toBeInstanceOf(Date);
+      const { messageMetadata } = await rowMetaAndUpdatedAt(bRowId);
+      expect(messageMetadata).toEqual({});
+    });
+
+    it('keeps a stored quote entry that has no discordMessageId', async () => {
+      const openerId = idAt(0);
+      const aId = idAt(10);
+      const bId = idAt(20);
+      await addRow(MessageRole.User, 'opener', at(0), [openerId]);
+      await addRow(MessageRole.User, 'message A', at(10), [aId]);
+      const bRowId = await addRowWithMeta({
+        content: 'row with an id-less quote entry',
+        seconds: 20,
+        discordIds: [bId],
+      });
+      const idLessEntry = {
+        authorUsername: 'legacy',
+        authorDisplayName: 'Legacy',
+        content: 'kept without id',
+        timestamp: at(0).toISOString(),
+        locationContext: 'test',
+      };
+      const rawMetadata = JSON.stringify({
+        referencedMessages: [quoteOf(aId, 'message A'), idLessEntry],
+      });
+      await prisma.$executeRaw`
+        UPDATE conversation_history
+        SET message_metadata = ${rawMetadata}::jsonb
+        WHERE id = ${bRowId}::uuid
+      `;
+
+      expect((await syncSeeing([openerId, bId])).deleted).toBe(1);
+
+      const { messageMetadata } = await rowMetaAndUpdatedAt(bRowId);
+      expect(messageMetadata).toEqual({ referencedMessages: [idLessEntry] });
+    });
+
+    it('does not throw when referencedMessages is not an array', async () => {
+      const openerId = idAt(0);
+      const aId = idAt(10);
+      const corruptId = idAt(15);
+      const bId = idAt(20);
+      await addRow(MessageRole.User, 'opener', at(0), [openerId]);
+      await addRow(MessageRole.User, 'message A', at(10), [aId]);
+      const corruptRowId = await addRowWithMeta({
+        content: 'corrupt metadata row',
+        seconds: 15,
+        discordIds: [corruptId],
+      });
+      await prisma.$executeRaw`
+        UPDATE conversation_history
+        SET message_metadata = '{"referencedMessages": "not-an-array", "isForwarded": true}'::jsonb
+        WHERE id = ${corruptRowId}::uuid
+      `;
+      const bRowId = await addRowWithMeta({
+        content: 'normal row quoting A',
+        seconds: 20,
+        discordIds: [bId],
+        metadata: { referencedMessages: [quoteOf(aId, 'message A')] },
+      });
+
+      expect((await syncSeeing([openerId, corruptId, bId])).deleted).toBe(1);
+
+      expect((await rowMetaAndUpdatedAt(corruptRowId)).messageMetadata).toEqual({
+        referencedMessages: 'not-an-array',
+        isForwarded: true,
+      });
+      expect((await rowMetaAndUpdatedAt(bRowId)).messageMetadata).toEqual({});
+      expect(await removeStoredQuotes(prisma, [corruptRowId], [aId])).toBe(0);
+    });
+
+    it('moves updated_at on a row whose stored quote was removed', async () => {
+      const openerId = idAt(0);
+      const aId = idAt(10);
+      const bId = idAt(20);
+      await addRow(MessageRole.User, 'opener', at(0), [openerId]);
+      await addRow(MessageRole.User, 'message A', at(10), [aId]);
+      const bRowId = await addRowWithMeta({
+        content: 'row quoting A',
+        seconds: 20,
+        discordIds: [bId],
+        metadata: { referencedMessages: [quoteOf(aId, 'message A')] },
+      });
+      await setUpdatedAt(bRowId, OLD_STAMP);
+
+      expect((await syncSeeing([openerId, bId])).deleted).toBe(1);
+
+      const { updatedAt } = await rowMetaAndUpdatedAt(bRowId);
+      expect(updatedAt.getTime()).toBeGreaterThan(OLD_STAMP.getTime());
+    });
   });
 });

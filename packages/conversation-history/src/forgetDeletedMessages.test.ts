@@ -332,6 +332,7 @@ describe('forgetDeletedMessages', () => {
         unmatchedKept: 0,
         unobservedKept: 1,
         memoriesForgotten: 0,
+        quotesRemoved: 0,
         siblingsForgotten: 0,
         memoryIds: ['m2'],
         chunkGroupIds: ['g2'],
@@ -355,19 +356,88 @@ describe('forgetDeletedMessages', () => {
     expect(mocks.info.mock.calls[0][0]).toMatchObject({ durationMs: 250 });
   });
 
-  it('locks every history row it deletes, before any write of the transaction', async () => {
+  it('locks every planned and quoting history row once, before any write of the transaction', async () => {
     mocks.plan.mockResolvedValue(reply({ memoryIds: ['m1'], pendingIds: ['p1'] }));
     const { prisma, client } = makePrisma([row('u', 'user'), row('a')]);
+    prisma.$queryRaw.mockResolvedValueOnce([{ id: 'q1' }]).mockResolvedValueOnce([]);
 
     await forgetDeletedMessages(client, ['u', 'a']);
 
-    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
-    expect(prisma.$queryRaw.mock.calls[0][1]).toEqual(['u', 'a']);
-    const lock = prisma.$queryRaw.mock.invocationCallOrder[0];
+    const lockCallIndices = prisma.$queryRaw.mock.calls
+      .map((call, idx) => ((call[0] as string[]).join('').includes('FOR UPDATE') ? idx : -1))
+      .filter(idx => idx >= 0);
+    expect(lockCallIndices).toHaveLength(1);
+    const lockIdx = lockCallIndices[0];
+    expect(prisma.$queryRaw.mock.calls[lockIdx][1]).toEqual(['u', 'a', 'q1']);
+    const lock = prisma.$queryRaw.mock.invocationCallOrder[lockIdx];
     expect(lock).toBeGreaterThan(prisma.$transaction.mock.invocationCallOrder[0]);
     expect(lock).toBeLessThan(prisma.pendingMemory.deleteMany.mock.invocationCallOrder[0]);
     expect(lock).toBeLessThan(prisma.memory.updateMany.mock.invocationCallOrder[0]);
     expect(lock).toBeLessThan(prisma.conversationHistory.updateMany.mock.invocationCallOrder[0]);
+    const quoteWriteIdx = prisma.$executeRaw.mock.calls.findIndex(call =>
+      (call[0] as string[]).join('').includes('referencedMessages')
+    );
+    expect(quoteWriteIdx).toBeGreaterThanOrEqual(0);
+    expect(lock).toBeLessThan(prisma.$executeRaw.mock.invocationCallOrder[quoteWriteIdx]);
+  });
+
+  it('finds quoting rows from the oldest planned createdAt minus the lead budget and strips quotes after memory writes', async () => {
+    mocks.plan.mockResolvedValue(reply({ memoryIds: ['m1'] }));
+    const newer = new Date('2026-01-15T12:05:00.000Z');
+    const older = new Date('2026-01-15T12:00:00.000Z');
+    const { prisma, client } = makePrisma([
+      row('a', 'assistant', { createdAt: newer }),
+      row('b', 'user', { createdAt: older }),
+    ]);
+    prisma.$queryRaw.mockResolvedValueOnce([{ id: 'q1' }, { id: 'q2' }]).mockResolvedValueOnce([]);
+    // First $executeRaw is deleteUserPendings; second is removeStoredQuotes.
+    prisma.$executeRaw.mockResolvedValueOnce(0).mockResolvedValueOnce(2);
+
+    await forgetDeletedMessages(client, ['a', 'b']);
+
+    // Call 0: findRowsQuoting with oldest planned createdAt minus lead budget and all discordIds.
+    expect(prisma.$queryRaw.mock.calls[0][1]).toEqual(
+      new Date(older.getTime() - SYNC_LIMITS.SYNC_CREATED_AT_LEAD_BUDGET_MS)
+    );
+    expect(prisma.$queryRaw.mock.calls[0][2]).toEqual(['d-a', 'd-b']);
+
+    // removeStoredQuotes runs after memory.updateMany with quoting row ids and discordIds.
+    const quoteWriteIdx = prisma.$executeRaw.mock.calls.findIndex(call =>
+      (call[0] as string[]).join('').includes('referencedMessages')
+    );
+    expect(quoteWriteIdx).toBeGreaterThanOrEqual(0);
+    expect(prisma.$executeRaw.mock.calls[quoteWriteIdx].slice(1)).toEqual([
+      ['q1', 'q2'],
+      ['d-a', 'd-b'],
+      ['d-a', 'd-b'],
+    ]);
+    expect(prisma.$executeRaw.mock.invocationCallOrder[quoteWriteIdx]).toBeGreaterThan(
+      prisma.memory.updateMany.mock.invocationCallOrder[0]
+    );
+    expect(mocks.info.mock.calls[0][0]).toMatchObject({ quotesRemoved: 2 });
+  });
+
+  it('deduplicates ids in the lock when a planned row also quoted another deleted row', async () => {
+    const { prisma, client } = makePrisma([row('u', 'user'), row('a')]);
+    prisma.$queryRaw.mockResolvedValueOnce([{ id: 'a' }, { id: 'q1' }]).mockResolvedValueOnce([]);
+
+    await forgetDeletedMessages(client, ['u', 'a']);
+
+    const lockCall = prisma.$queryRaw.mock.calls.find(call =>
+      (call[0] as string[]).join('').includes('FOR UPDATE')
+    );
+    expect(lockCall?.[1]).toEqual(['u', 'a', 'q1']);
+  });
+
+  it('skips quote lookup and removal when no planned row has a Discord id', async () => {
+    const { prisma, client } = makePrisma([row('a', 'assistant', { discordMessageId: [''] })]);
+
+    await forgetDeletedMessages(client, ['a']);
+
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect((prisma.$queryRaw.mock.calls[0][0] as string[]).join('')).toContain('FOR UPDATE');
+    expect(prisma.$executeRaw).not.toHaveBeenCalled();
+    expect(mocks.info.mock.calls[0][0]).toMatchObject({ quotesRemoved: 0 });
   });
 
   it('plans and replans with the ids of every reply judged this pass', async () => {
