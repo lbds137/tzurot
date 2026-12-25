@@ -1,10 +1,11 @@
 ---
 id: TASK-1925
 title: Handle edits and deletes of a message waiting in the group hold
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot
 created_date: '2026-12-24T01:31:28Z'
-updated_date: '2026-12-24T19:42:01Z'
+updated_date: '2026-12-25T01:20:16Z'
 labels:
   - area:bot-client
   - size:M
@@ -31,4 +32,5 @@ Grounding 2026-12-24 (code reading on develop, not reproduced at runtime):
 - Fix shape: check the survivor once at release, before submitting. Unknown Message (10008): drop it and take the next newest held message, or none. Any other fetch error: submit as today. Edited text: use the new text for the prompt AND update the stored row, or leave as is; decide when writing the spec. First test: a delete during the hold is answered on the unfixed code.
 - Where the delete check goes (code reading, 2026-12-24): the survivor step of `submitOrHoldSlot` in CoalescingHoldRegistry.ts, after the handoff is consumed and before `submitInFlightCycle`. If the message is gone, release the cycle with the skipped messages as the `lost` payload, as `failCurrentCycle` does for a denied submit; that path already promotes the newest skipped message, which then gets the same check. Needs its own release reason in the logs and a result kind that shows the user no error. `held` fits: `shouldSuppressAllFailedNotice` (multiTagCoordinatorHelpers.ts) skips it.
 - Waits for TASK-1858 (2026-12-24, code reading): the plain check above would stop replies to PluralKit users. BotMessageFilter drops the reposted copy, so the bot is triggered by the original, and PluralKit deletes that original at once. A held message from such a user would therefore look deleted at release. The delete check has to tell a repost from a real deletion with the lookup TASK-1858 builds, and answer when it cannot tell. Needs a test with a reposted original.
+- Spec (2026-12-24, `docs/local/dispatch/task-1925-WAITS-FOR-1858.md`, local): the repost half is resolved with `lookupPluralKitMessage` (`packages/common-types/src/services/pluralKitMessageLookup.ts`, Prisma-free, importable from bot-client) — at release, UnknownMessage + a `found` lookup answers as today; `not-found` drops; `unavailable` answers.
 <!-- SECTION:DESCRIPTION:END -->
