@@ -35,15 +35,14 @@ import { sendContractSuccess } from '../../utils/responseHelpers.js';
 import { addValidatedJob } from '../../utils/validatedQueue.js';
 import { sendZodError } from '../../utils/zodHelpers.js';
 import type { RouteDeps } from '../routeDeps.js';
-import { writeMemoryContent } from '../user/memorySingle.js';
+import { writeMemoryContentIfUnlocked } from '../user/memorySingle.js';
 
 const logger = createLogger('internal-conversation-sync');
 
 function buildConversationSyncEditHooks(deps: RouteDeps): ConversationSyncEditHooks {
   return {
-    writeMemoryContent: async (memoryId, content) => {
-      await writeMemoryContent(deps.prisma, memoryId, content, { clearFactsExtractedAt: true });
-    },
+    writeMemoryContent: (memoryId, content) =>
+      writeMemoryContentIfUnlocked(deps.prisma, memoryId, content, { clearFactsExtractedAt: true }),
     enqueueFactExtraction: async ({ channelId, personalityId, sourceMemoryIds }) => {
       if (sourceMemoryIds.length === 0) {
         return;

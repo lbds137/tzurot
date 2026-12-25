@@ -1334,7 +1334,7 @@ describe('ConversationSyncService', () => {
     const MSG_ID = ((BigInt(T) - 1420070400000n) << 22n).toString();
 
     function makeServiceWithHooks(role: 'user' | 'assistant', content = 'old wording') {
-      const writeMemoryContent = vi.fn().mockResolvedValue(undefined);
+      const writeMemoryContent = vi.fn().mockResolvedValue(true);
       const enqueueFactExtraction = vi.fn().mockResolvedValue(undefined);
       const svc = new ConversationSyncService(
         mockPrismaClient as unknown as PrismaClient,
@@ -1417,6 +1417,23 @@ describe('ConversationSyncService', () => {
       expect(writeMemoryContent).not.toHaveBeenCalled();
       expect(enqueueFactExtraction).not.toHaveBeenCalled();
       expect(mockPrismaClient.$queryRaw).not.toHaveBeenCalled();
+    });
+
+    it('keeps runSync succeeding when propagateUserEditToMemories rejects', async () => {
+      mockPrismaClient.memory.findMany.mockRejectedValueOnce(new Error('memory lookup failed'));
+      const { svc, writeMemoryContent, enqueueFactExtraction } = makeServiceWithHooks('user');
+
+      const result = await svc.runSync('ch-1', 'p-1', [
+        { id: MSG_ID, content: 'new wording', createdAt: new Date(T) },
+      ]);
+
+      expect(result.updated).toBe(1);
+      expect(writeMemoryContent).not.toHaveBeenCalled();
+      expect(enqueueFactExtraction).not.toHaveBeenCalled();
+      expect(mockLoggerError).toHaveBeenCalledWith(
+        expect.objectContaining({ messageId: 'db-row', channelId: 'ch-1', personalityId: 'p-1' }),
+        'Failed to propagate user edit to memories'
+      );
     });
   });
 });

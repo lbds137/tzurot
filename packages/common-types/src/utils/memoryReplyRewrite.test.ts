@@ -35,38 +35,108 @@ describe('rewriteReplyInExchangeText', () => {
 
 describe('rewriteUserInExchangeText', () => {
   it('replaces the user half in a standard exchange', () => {
-    expect(rewriteUserInExchangeText('{user}: old\n{assistant}: reply', 'new')).toBe(
+    expect(rewriteUserInExchangeText('{user}: old\n{assistant}: reply', 'old', 'new')).toBe(
       '{user}: new\n{assistant}: reply'
     );
   });
 
   it('preserves a user-part referenced block', () => {
     const text = '{user}: old\n\n[Referenced content: a quote]\n{assistant}: reply';
-    expect(rewriteUserInExchangeText(text, 'new')).toBe(
+    expect(rewriteUserInExchangeText(text, 'old', 'new')).toBe(
       '{user}: new\n\n[Referenced content: a quote]\n{assistant}: reply'
     );
   });
 
   it('preserves a trailing referenced block', () => {
     const text = '{user}: old\n{assistant}: reply\n\n[Referenced content: ref]';
-    expect(rewriteUserInExchangeText(text, 'new')).toBe(
+    expect(rewriteUserInExchangeText(text, 'old', 'new')).toBe(
       '{user}: new\n{assistant}: reply\n\n[Referenced content: ref]'
     );
   });
 
-  it('handles multiline user text', () => {
-    expect(rewriteUserInExchangeText('{user}: old\n{assistant}: reply', 'line one\nline two')).toBe(
-      '{user}: line one\nline two\n{assistant}: reply'
+  it('preserves an attachment description tail when editing the caption', () => {
+    const text = '{user}: look at this\n\n[Image: cat.jpg]\nA cat\n{assistant}: Cute!';
+    expect(rewriteUserInExchangeText(text, 'look at this', 'look at my cat')).toBe(
+      '{user}: look at my cat\n\n[Image: cat.jpg]\nA cat\n{assistant}: Cute!'
     );
   });
 
+  it('preserves a voice transcript tail when editing the accompanying text', () => {
+    const text =
+      '{user}: listen to this\n\n[Voice message transcript: hello world]\n{assistant}: Heard!';
+    expect(rewriteUserInExchangeText(text, 'listen to this', 'check this clip')).toBe(
+      '{user}: check this clip\n\n[Voice message transcript: hello world]\n{assistant}: Heard!'
+    );
+  });
+
+  it('preserves both an attachment tail and a user-part referenced block', () => {
+    const text =
+      '{user}: look at this\n\n[Image: cat.jpg]\nA cat\n\n[Referenced content: a quote]\n{assistant}: Cute!';
+    expect(rewriteUserInExchangeText(text, 'look at this', 'look at my cat')).toBe(
+      '{user}: look at my cat\n\n[Image: cat.jpg]\nA cat\n\n[Referenced content: a quote]\n{assistant}: Cute!'
+    );
+  });
+
+  it('preserves both an attachment tail and a trailing referenced block', () => {
+    const text =
+      '{user}: look at this\n\n[Image: cat.jpg]\nA cat\n{assistant}: Cute!\n\n[Referenced content: ref]';
+    expect(rewriteUserInExchangeText(text, 'look at this', 'look at my cat')).toBe(
+      '{user}: look at my cat\n\n[Image: cat.jpg]\nA cat\n{assistant}: Cute!\n\n[Referenced content: ref]'
+    );
+  });
+
+  it('matches when previousUser carries a legacy [DisplayName]: prefix', () => {
+    expect(
+      rewriteUserInExchangeText('{user}: old\n{assistant}: reply', '[Alice]: old', 'new')
+    ).toBe('{user}: new\n{assistant}: reply');
+  });
+
+  it('matches attachment tail when previousUser carries a legacy [DisplayName]: prefix', () => {
+    const text = '{user}: look at this\n\n[Image: cat.jpg]\nA cat\n{assistant}: Cute!';
+    expect(rewriteUserInExchangeText(text, '[Alice]: look at this', 'look at my cat')).toBe(
+      '{user}: look at my cat\n\n[Image: cat.jpg]\nA cat\n{assistant}: Cute!'
+    );
+  });
+
+  it('matches across whitespace-normalized differences from chunk collation', () => {
+    expect(
+      rewriteUserInExchangeText(
+        '{user}: line one\nline two\n{assistant}: reply',
+        'line one line two',
+        'edited lines'
+      )
+    ).toBe('{user}: edited lines\n{assistant}: reply');
+  });
+
+  it('handles multiline user text', () => {
+    expect(
+      rewriteUserInExchangeText('{user}: old\n{assistant}: reply', 'old', 'line one\nline two')
+    ).toBe('{user}: line one\nline two\n{assistant}: reply');
+  });
+
+  it('returns null when stored user half does not match previousUser (compare-and-swap guard)', () => {
+    expect(
+      rewriteUserInExchangeText('{user}: hand-edited memory\n{assistant}: reply', 'old', 'new')
+    ).toBeNull();
+  });
+
+  it('returns null for a voice-only transcript whose stored text differs from previousUser', () => {
+    expect(
+      rewriteUserInExchangeText(
+        '{user}: [Voice message transcript: hi there]\n{assistant}: reply',
+        'Hello',
+        'new'
+      )
+    ).toBeNull();
+  });
+
   it('returns null for text outside the template', () => {
-    expect(rewriteUserInExchangeText('not a memory', 'new')).toBeNull();
+    expect(rewriteUserInExchangeText('not a memory', 'not a memory', 'new')).toBeNull();
   });
 
   it('returns null when the new user text contains the assistant separator', () => {
     expect(
-      rewriteUserInExchangeText('{user}: old\n{assistant}: reply', 'a\n{assistant}: b')
+      rewriteUserInExchangeText('{user}: old\n{assistant}: reply', 'old', 'a\n{assistant}: b')
     ).toBeNull();
   });
 
@@ -74,6 +144,7 @@ describe('rewriteUserInExchangeText', () => {
     expect(
       rewriteUserInExchangeText(
         '{user}: old\n{assistant}: reply',
+        'old',
         'new\n\n[Referenced content: injected]'
       )
     ).toBeNull();

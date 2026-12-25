@@ -21,8 +21,12 @@ const logger = createLogger('memory-edit-propagation');
 /** Upper bound on rows fetched per user message edit (single turn typically links 1 memory). */
 const MAX_LINKED_ROWS = 100;
 
-/** Callback that writes new `memories.content` through the allowlisted writer. */
-type MemoryContentWriter = (memoryId: string, content: string) => Promise<void>;
+/**
+ * Callback that writes new `memories.content` through the allowlisted writer.
+ * Returns `true` if the row was updated, or `false` if skipped because the
+ * memory became concurrently locked or unavailable.
+ */
+type MemoryContentWriter = (memoryId: string, content: string) => Promise<boolean>;
 
 /** Callback that schedules fact re-extraction for rewritten memories. */
 type FactReextractionEnqueuer = (params: {
@@ -42,6 +46,7 @@ interface EditPropagationParams {
   readonly personalityId: string;
   readonly personaId: string;
   readonly discordMessageIds: string[];
+  readonly previousUserContent: string;
   readonly newUserContent: string;
 }
 
@@ -51,7 +56,9 @@ interface EditPropagationParams {
  * Uses the GIN-indexed array overlap operator (`&&`) and mirrors the curation
  * carve-outs of `retireFactsOfDeletedMemories`: locked (`is_locked = true`) and
  * hand-corrected (`tier = 'corrected'`) facts are retained, and already
- * forgotten or superseded facts keep their existing state.
+ * forgotten or superseded facts keep their existing state. Multi-source facts
+ * overlapping an edited memory are intentionally retired on overlap rather than
+ * keeping a partially stale merged claim, matching the deletion cascade.
  */
 export async function retireFactsOfMemories(
   db: FactCascadeDb,
@@ -93,7 +100,7 @@ async function rewritePendingMemories(
   params: EditPropagationParams,
   ids: string[]
 ): Promise<void> {
-  const { channelId, personalityId, personaId, newUserContent } = params;
+  const { channelId, personalityId, personaId, previousUserContent, newUserContent } = params;
   const pendingRows = await prisma.$queryRaw<{ id: string; text: string }[]>`
     SELECT id, text FROM pending_memories
     WHERE personality_id = ${personalityId}::uuid
@@ -104,11 +111,11 @@ async function rewritePendingMemories(
   `;
 
   for (const row of pendingRows) {
-    const rewritten = rewriteUserInExchangeText(row.text, newUserContent);
+    const rewritten = rewriteUserInExchangeText(row.text, previousUserContent, newUserContent);
     if (rewritten === null) {
       logger.warn(
         { pendingMemoryId: row.id, channelId, personalityId },
-        'Skipping user-edit pending memory rewrite: text does not match exchange template'
+        'Skipping user-edit pending memory rewrite: text does not match exchange template or previous content'
       );
       continue;
     }
@@ -130,7 +137,7 @@ async function rewriteLongTermMemories(
   ids: string[],
   writeMemoryContent: MemoryContentWriter
 ): Promise<{ rewrittenIds: string[]; previouslyExtractedIds: string[] }> {
-  const { channelId, personalityId, personaId, newUserContent } = params;
+  const { channelId, personalityId, personaId, previousUserContent, newUserContent } = params;
   const memories = await prisma.memory.findMany({
     where: {
       personalityId,
@@ -169,11 +176,15 @@ async function rewriteLongTermMemories(
       );
       continue;
     }
-    const rewritten = rewriteUserInExchangeText(memory.content, newUserContent);
+    const rewritten = rewriteUserInExchangeText(
+      memory.content,
+      previousUserContent,
+      newUserContent
+    );
     if (rewritten === null) {
       logger.warn(
         { memoryId: memory.id, channelId, personalityId },
-        'Skipping user-edit memory rewrite: content does not match exchange template'
+        'Skipping user-edit memory rewrite: content does not match exchange template or previous content'
       );
       continue;
     }
@@ -181,7 +192,14 @@ async function rewriteLongTermMemories(
       continue;
     }
     try {
-      await writeMemoryContent(memory.id, rewritten);
+      const didWrite = await writeMemoryContent(memory.id, rewritten);
+      if (!didWrite) {
+        logger.info(
+          { memoryId: memory.id, channelId, personalityId },
+          'Skipping user-edit memory rewrite: memory became locked or unavailable'
+        );
+        continue;
+      }
       rewrittenIds.push(memory.id);
       if (memory.factsExtractedAt !== null) {
         previouslyExtractedIds.push(memory.id);
@@ -239,12 +257,11 @@ export async function propagateUserEditToMemories(
     );
   }
 
-  const reextractIds =
-    previouslyExtractedIds.length > 0
-      ? previouslyExtractedIds
-      : retiredCount > 0
-        ? rewrittenIds
-        : [];
+  // When any derived facts were retired, re-extract every rewritten memory so
+  // unstamped legacy memories whose facts were retired are included alongside
+  // stamped ones. An edit racing an in-flight first extraction (factsExtractedAt
+  // still null and 0 retired facts) is an accepted race window.
+  const reextractIds = retiredCount > 0 ? rewrittenIds : previouslyExtractedIds;
 
   if (reextractIds.length > 0 && hooks.enqueueFactExtraction !== undefined) {
     try {

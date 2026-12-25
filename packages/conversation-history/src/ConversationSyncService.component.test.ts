@@ -1073,6 +1073,7 @@ describe('ConversationSyncService Integration Test', () => {
             where: { id: memoryId },
             data: { content, factsExtractedAt: null },
           });
+          return true;
         },
         enqueueFactExtraction: async params => {
           enqueued.push(params);
@@ -1242,6 +1243,94 @@ describe('ConversationSyncService Integration Test', () => {
       expect(result.updated).toBe(1);
       const mem = await prisma.memory.findUniqueOrThrow({ where: { id: MEM_ID } });
       expect(mem.content).toBe('{user}: hi\n{assistant}: Old assistant reply');
+      expect(mem.factsExtractedAt).not.toBeNull();
+      const fact = await prisma.memoryFact.findUniqueOrThrow({ where: { id: FACT_ID } });
+      expect(fact.visibility).toBe('normal');
+      expect(enqueued).toEqual([]);
+    });
+
+    it('preserves an attachment-description tail when a user edits their caption', async () => {
+      await historyService.addMessage({
+        channelId: testChannelId,
+        personalityId: testPersonalityId,
+        personaId: testPersonaId,
+        role: MessageRole.User,
+        content: 'look at this',
+        guildId: testGuildId,
+        discordMessageId: FIRST_ID,
+        timestamp: postedAt,
+      });
+      await prisma.memory.create({
+        data: {
+          id: MEM_ID,
+          personaId: testPersonaId,
+          personalityId: testPersonalityId,
+          content: '{user}: look at this\n\n[Image: cat.jpg]\nA cat\n{assistant}: Cute!',
+          messageIds: [FIRST_ID],
+          senders: [],
+          factsExtractedAt: new Date('2026-01-01T00:00:00Z'),
+        },
+      });
+
+      const { service, enqueued } = makeSyncedService();
+      const result = await service.runSync(testChannelId, testPersonalityId, [
+        { id: FIRST_ID, content: 'look at my cat', createdAt: postedAt },
+      ]);
+
+      expect(result.updated).toBe(1);
+      const mem = await prisma.memory.findUniqueOrThrow({ where: { id: MEM_ID } });
+      expect(mem.content).toBe(
+        '{user}: look at my cat\n\n[Image: cat.jpg]\nA cat\n{assistant}: Cute!'
+      );
+      expect(enqueued).toEqual([
+        {
+          channelId: testChannelId,
+          personalityId: testPersonalityId,
+          sourceMemoryIds: [MEM_ID],
+        },
+      ]);
+    });
+
+    it('leaves a hand-edited memory untouched and keeps its facts normal on compare-and-swap mismatch', async () => {
+      await historyService.addMessage({
+        channelId: testChannelId,
+        personalityId: testPersonalityId,
+        personaId: testPersonaId,
+        role: MessageRole.User,
+        content: 'original discord message',
+        guildId: testGuildId,
+        discordMessageId: FIRST_ID,
+        timestamp: postedAt,
+      });
+      await prisma.memory.create({
+        data: {
+          id: MEM_ID,
+          personaId: testPersonaId,
+          personalityId: testPersonalityId,
+          content: '{user}: user hand-edited this memory\n{assistant}: reply',
+          messageIds: [FIRST_ID],
+          senders: [],
+          factsExtractedAt: new Date('2026-01-01T00:00:00Z'),
+        },
+      });
+      await prisma.memoryFact.create({
+        data: {
+          id: FACT_ID,
+          personalityId: testPersonalityId,
+          personaId: testPersonaId,
+          statement: 'Fact from hand-edited memory',
+          sourceMemoryIds: [MEM_ID],
+        },
+      });
+
+      const { service, enqueued } = makeSyncedService();
+      const result = await service.runSync(testChannelId, testPersonalityId, [
+        { id: FIRST_ID, content: 'edited discord message', createdAt: postedAt },
+      ]);
+
+      expect(result.updated).toBe(1);
+      const mem = await prisma.memory.findUniqueOrThrow({ where: { id: MEM_ID } });
+      expect(mem.content).toBe('{user}: user hand-edited this memory\n{assistant}: reply');
       expect(mem.factsExtractedAt).not.toBeNull();
       const fact = await prisma.memoryFact.findUniqueOrThrow({ where: { id: FACT_ID } });
       expect(fact.visibility).toBe('normal');

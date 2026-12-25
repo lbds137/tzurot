@@ -12,6 +12,7 @@ import { StatusCodes } from 'http-status-codes';
 import { MemoryUpdateSchema, SetMemoryLockSchema } from '@tzurot/common-types/schemas/api/memory';
 import { type Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { isPrismaRecordNotFound } from '@tzurot/common-types/utils/prismaErrors';
 import {
   pendingsLeft,
   propagateDeletionToFacts,
@@ -235,13 +236,14 @@ export async function writeMemoryContent(
   prisma: PrismaClient,
   memoryId: string,
   content: string,
-  options?: { readonly clearFactsExtractedAt?: boolean }
+  options?: { readonly clearFactsExtractedAt?: boolean; readonly onlyIfUnlocked?: boolean }
 ): Promise<Prisma.MemoryGetPayload<{ include: typeof PERSONALITY_INCLUDE }>> {
   const vector = await computeMemoryVector(memoryId, content);
   const [memory] = await prisma.$transaction([
     // @spec MEM-ARCH-024
     prisma.memory.update({
-      where: { id: memoryId },
+      where:
+        options?.onlyIfUnlocked === true ? { id: memoryId, isLocked: false } : { id: memoryId },
       data: {
         content,
         updatedAt: new Date(),
@@ -269,6 +271,33 @@ export async function writeMemoryContent(
       : prisma.$executeRaw`UPDATE memories SET embedding = ${vector}::vector WHERE id = ${memoryId}::uuid`,
   ]);
   return memory;
+}
+
+/**
+ * Atomically write `memories.content` only when the memory is still unlocked
+ * (`isLocked: false`), returning `false` when it became locked or disappeared
+ * instead of throwing Prisma P2025. Routes through `writeMemoryContent` so this
+ * file keeps a single allowlisted `memories.content` writer and the content +
+ * embedding transaction rolls back together on P2025.
+ */
+export async function writeMemoryContentIfUnlocked(
+  prisma: PrismaClient,
+  memoryId: string,
+  content: string,
+  options?: { readonly clearFactsExtractedAt?: boolean }
+): Promise<boolean> {
+  try {
+    await writeMemoryContent(prisma, memoryId, content, {
+      ...options,
+      onlyIfUnlocked: true,
+    });
+    return true;
+  } catch (error) {
+    if (isPrismaRecordNotFound(error)) {
+      return false;
+    }
+    throw error;
+  }
 }
 
 /**
