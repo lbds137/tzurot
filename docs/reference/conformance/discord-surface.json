@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3123,
-    "sites": 7130
+    "entries": 3132,
+    "sites": 7151
   },
   "entries": [
     {
@@ -6686,7 +6686,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/CoalescingHoldRegistry.ts",
       "symbol": "id",
-      "count": 8
+      "count": 6
     },
     {
       "category": "client-methods",
@@ -8247,6 +8247,42 @@
       "file": "services/bot-client/src/services/dmWorkerReadyGate.ts",
       "symbol": "once",
       "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/heldMessageCheck.ts",
+      "symbol": "channel",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/heldMessageCheck.ts",
+      "symbol": "code",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/heldMessageCheck.ts",
+      "symbol": "createdTimestamp",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/heldMessageCheck.ts",
+      "symbol": "fetch",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/heldMessageCheck.ts",
+      "symbol": "id",
+      "count": 13
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/heldMessageCheck.ts",
+      "symbol": "messages",
+      "count": 3
     },
     {
       "category": "client-methods",
@@ -13626,6 +13662,12 @@
     },
     {
       "category": "discord-enums",
+      "file": "services/bot-client/src/services/heldMessageCheck.ts",
+      "symbol": "RESTJSONErrorCodes.UnknownMessage",
+      "count": 1
+    },
+    {
+      "category": "discord-enums",
       "file": "services/bot-client/src/utils/EmbedParser.ts",
       "symbol": "EmbedType.Rich",
       "count": 1
@@ -18489,6 +18531,18 @@
       "file": "services/bot-client/src/services/character/characterTurn.ts",
       "symbol": "Collection",
       "count": 3
+    },
+    {
+      "category": "unclassified",
+      "file": "services/bot-client/src/services/heldMessageCheck.ts",
+      "symbol": "force",
+      "count": 1
+    },
+    {
+      "category": "unclassified",
+      "file": "services/bot-client/src/services/heldMessageCheck.ts",
+      "symbol": "message",
+      "count": 1
     },
     {
       "category": "unclassified",
