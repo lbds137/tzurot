@@ -10,6 +10,8 @@ import type {
   ModalSubmitInteraction,
 } from 'discord.js';
 import { DestructiveCustomIds } from '../customIds.js';
+import { CATALOG } from '../../ux/catalog/catalog.js';
+import { renderSpec } from '../../ux/render/render.js';
 import {
   buildDestructiveWarning,
   buildConfirmationModal,
@@ -606,6 +608,53 @@ describe('handleDestructiveModalSubmit', () => {
       ).rejects.toThrow('still broken');
 
       expect(interaction.editReply).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('failure-arm renderResult fallback', () => {
+    beforeEach(() => {
+      mockLoggerError.mockClear();
+    });
+
+    it('logs and falls back to errorMessage via editReply when renderResult rejects on failure', async () => {
+      const interaction = modalInteraction(modalId, 'DELETE');
+      const renderResult = vi.fn().mockRejectedValue(new Error('Post-action render failed'));
+      const executeOperation = vi.fn().mockResolvedValue({
+        success: false,
+        errorMessage: 'Gateway rejected delete.',
+        renderResult,
+      });
+
+      await handleDestructiveModalSubmit(interaction, 'DELETE', executeOperation);
+
+      expect(renderResult).toHaveBeenCalledWith(interaction);
+      expect(mockLoggerError).toHaveBeenCalledTimes(1);
+      expect(interaction.editReply).toHaveBeenCalledTimes(1);
+      expect(interaction.editReply).toHaveBeenCalledWith({
+        content: 'Gateway rejected delete.',
+        embeds: [],
+        components: [],
+      });
+    });
+
+    it('logs and falls back to catalog operationFailed when renderResult rejects and errorMessage is omitted', async () => {
+      const interaction = modalInteraction(modalId, 'DELETE');
+      const renderResult = vi.fn().mockRejectedValue(new Error('Post-action render failed'));
+      const executeOperation = vi.fn().mockResolvedValue({
+        success: false,
+        renderResult,
+      });
+
+      await handleDestructiveModalSubmit(interaction, 'DELETE', executeOperation);
+
+      expect(renderResult).toHaveBeenCalledWith(interaction);
+      expect(mockLoggerError).toHaveBeenCalledTimes(1);
+      expect(interaction.editReply).toHaveBeenCalledTimes(1);
+      expect(interaction.editReply).toHaveBeenCalledWith({
+        content: renderSpec(CATALOG.error.operationFailed('operation')),
+        embeds: [],
+        components: [],
+      });
     });
   });
 

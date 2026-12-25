@@ -240,6 +240,19 @@ describe('persona delete impact and cleanup (component, real mounts over PGLite)
     });
   });
 
+  it('GET /api/user/persona/:id/delete-impact returns 404 when requested by a different user', async () => {
+    const res = await request(harness.app)
+      .get(`/api/user/persona/${targetPersonaId}/delete-impact`)
+      .set({
+        'X-User-Id': '90000000000000000002',
+        'X-User-Username': encodeURIComponent('other-tester'),
+        'X-User-DisplayName': encodeURIComponent('Other Tester'),
+      });
+
+    expect(res.status).toBe(404);
+    expect(res.body).toMatchObject({ error: 'NOT_FOUND' });
+  });
+
   it('DELETE /api/user/persona/:id deletes cascaded rows and orphaned pending_memories without touching other personas', async () => {
     const res = await request(harness.app)
       .delete(`/api/user/persona/${targetPersonaId}`)

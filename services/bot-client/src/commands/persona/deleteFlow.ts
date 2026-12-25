@@ -171,15 +171,19 @@ export async function handlePersonaDeleteModal(interaction: ModalSubmitInteracti
     const result = await deletePersona(entityId, userClient, interaction.user.id);
 
     if (!result.success) {
+      const errorContent = renderSpec(
+        CATALOG.error.gatewayRejection(result.error ?? 'Delete failed')
+      );
       return {
         success: false,
+        errorMessage: errorContent,
         renderResult: async modalInteraction => {
           await renderPostActionScreen({
             interaction: modalInteraction,
             session: postActionSession,
             outcome: {
               kind: 'error',
-              content: renderSpec(CATALOG.error.gatewayRejection(result.error ?? 'Delete failed')),
+              content: errorContent,
             },
           });
         },

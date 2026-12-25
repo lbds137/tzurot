@@ -36,6 +36,14 @@ import type { RouteDeps } from '../../routeDeps.js';
 const logger = createLogger('user-persona-crud');
 
 /**
+ * Deleting a persona cascades conversation_history, pgvector memories,
+ * memory_facts, and related rows; Prisma's 5 s default interactive
+ * transaction timeout has no headroom for large personas (mirrors
+ * AccountDeletionService's DELETION_TX_TIMEOUT_MS).
+ */
+const PERSONA_DELETE_TX_TIMEOUT_MS = 60_000;
+
+/**
  * Broadcast a persona-cache eviction for this user. Swallowed on failure: the
  * write already committed, so the request must still succeed. Blast radius of a
  * failed broadcast is one resolver TTL of staleness in other processes.
@@ -322,10 +330,13 @@ export const handleDeletePersona = (deps: RouteDeps): RequestHandler => {
       );
     }
 
-    await prisma.$transaction(async tx => {
-      await deletePendings(tx, { personaId: persona.id });
-      await tx.persona.delete({ where: { id: persona.id } });
-    });
+    await prisma.$transaction(
+      async tx => {
+        await deletePendings(tx, { personaId: persona.id });
+        await tx.persona.delete({ where: { id: persona.id } });
+      },
+      { timeout: PERSONA_DELETE_TX_TIMEOUT_MS }
+    );
     logger.info({ userId: user.id, personaId: persona.id }, 'Deleted persona');
 
     await broadcastPersonaInvalidation(deps, req.userId);

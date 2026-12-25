@@ -593,6 +593,9 @@ describe('persona CRUD routes', () => {
       await handler(req, res, vi.fn());
 
       expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+        timeout: 60_000,
+      });
       expect(mockPrisma.pendingMemory.deleteMany).toHaveBeenCalledWith({
         where: { personaId: MOCK_PERSONA_ID_2 },
       });
