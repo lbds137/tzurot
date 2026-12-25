@@ -572,6 +572,30 @@ describe('handlePersonaDeleteModal', () => {
     });
   });
 
+  it('falls back to gateway rejection error via editReply when renderPostActionScreen throws on failure', async () => {
+    stub.deletePersona.mockResolvedValue(
+      makeErr(400, 'Cannot delete your default persona. Set a different default first.')
+    );
+    mockSessionDelete.mockRejectedValue(new Error('redis down'));
+    const interaction = createModalInteraction(
+      DestructiveCustomIds.modalSubmit('persona', PERSONA_DELETE_OPERATION, TEST_PERSONA_ID),
+      'DELETE'
+    );
+
+    await handlePersonaDeleteModal(
+      interaction as unknown as Parameters<typeof handlePersonaDeleteModal>[0]
+    );
+
+    expect(stub.deletePersona).toHaveBeenCalledWith(TEST_PERSONA_ID);
+    expect(mockSessionDelete).toHaveBeenCalledWith(TEST_USER_ID, 'persona', TEST_PERSONA_ID);
+    expect(interaction.editReply).toHaveBeenCalledTimes(1);
+    expect(interaction.editReply).toHaveBeenCalledWith({
+      content: expect.stringContaining('Cannot delete your default persona'),
+      embeds: [],
+      components: [],
+    });
+  });
+
   it('replies with validation error when modal customId has no entityId', async () => {
     const interaction = createModalInteraction(
       DestructiveCustomIds.modalSubmit('persona', PERSONA_DELETE_OPERATION),

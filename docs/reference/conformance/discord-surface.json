@@ -7,7 +7,7 @@
   },
   "totals": {
     "entries": 3135,
-    "sites": 7163
+    "sites": 7168
   },
   "entries": [
     {
@@ -9722,7 +9722,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/utils/confirmation/confirmDestructive.ts",
       "symbol": "customId",
-      "count": 6
+      "count": 7
     },
     {
       "category": "client-methods",
@@ -15446,7 +15446,7 @@
       "category": "interaction-acks",
       "file": "services/bot-client/src/utils/confirmation/confirmDestructive.ts",
       "symbol": "editReply",
-      "count": 3
+      "count": 4
     },
     {
       "category": "interaction-acks",
@@ -17972,19 +17972,19 @@
       "category": "message-options",
       "file": "services/bot-client/src/utils/confirmation/confirmDestructive.ts",
       "symbol": "components",
-      "count": 6
+      "count": 7
     },
     {
       "category": "message-options",
       "file": "services/bot-client/src/utils/confirmation/confirmDestructive.ts",
       "symbol": "content",
-      "count": 10
+      "count": 11
     },
     {
       "category": "message-options",
       "file": "services/bot-client/src/utils/confirmation/confirmDestructive.ts",
       "symbol": "embeds",
-      "count": 6
+      "count": 7
     },
     {
       "category": "message-options",

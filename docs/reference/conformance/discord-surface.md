@@ -1633,7 +1633,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/confirmation/confirmAction.ts | setStyle | 2 |
 | services/bot-client/src/utils/confirmation/confirmAction.ts | setTitle | 1 |
 | services/bot-client/src/utils/confirmation/confirmDestructive.ts | addComponents | 3 |
-| services/bot-client/src/utils/confirmation/confirmDestructive.ts | customId | 6 |
+| services/bot-client/src/utils/confirmation/confirmDestructive.ts | customId | 7 |
 | services/bot-client/src/utils/confirmation/confirmDestructive.ts | edit | 1 |
 | services/bot-client/src/utils/confirmation/confirmDestructive.ts | escapeMarkdown | 2 |
 | services/bot-client/src/utils/confirmation/confirmDestructive.ts | fields | 2 |
@@ -2617,7 +2617,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/commandContext/factories.ts | reply | 2 |
 | services/bot-client/src/utils/commandContext/factories.ts | showModal | 2 |
 | services/bot-client/src/utils/confirmation/askConfirmation.ts | reply | 2 |
-| services/bot-client/src/utils/confirmation/confirmDestructive.ts | editReply | 3 |
+| services/bot-client/src/utils/confirmation/confirmDestructive.ts | editReply | 4 |
 | services/bot-client/src/utils/confirmation/confirmDestructive.ts | reply | 4 |
 | services/bot-client/src/utils/confirmation/confirmDestructive.ts | showModal | 1 |
 | services/bot-client/src/utils/confirmation/confirmDestructive.ts | update | 2 |
@@ -3048,9 +3048,9 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/chunkedReply.ts | flags | 4 |
 | services/bot-client/src/utils/confirmation/askConfirmation.ts | content | 2 |
 | services/bot-client/src/utils/confirmation/askConfirmation.ts | flags | 2 |
-| services/bot-client/src/utils/confirmation/confirmDestructive.ts | components | 6 |
-| services/bot-client/src/utils/confirmation/confirmDestructive.ts | content | 10 |
-| services/bot-client/src/utils/confirmation/confirmDestructive.ts | embeds | 6 |
+| services/bot-client/src/utils/confirmation/confirmDestructive.ts | components | 7 |
+| services/bot-client/src/utils/confirmation/confirmDestructive.ts | content | 11 |
+| services/bot-client/src/utils/confirmation/confirmDestructive.ts | embeds | 7 |
 | services/bot-client/src/utils/confirmation/confirmDestructive.ts | flags | 4 |
 | services/bot-client/src/utils/dashboard/ackWithTimeoutCatch.ts | content | 1 |
 | services/bot-client/src/utils/dashboard/ackWithTimeoutCatch.ts | flags | 1 |
@@ -3205,4 +3205,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3135 entries across 7163 sites.
+Total: 3135 entries across 7168 sites.

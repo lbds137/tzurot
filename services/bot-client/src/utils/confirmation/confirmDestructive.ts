@@ -323,7 +323,9 @@ export interface DestructiveOperationResult {
   /**
    * Optional custom renderer that replaces the default `interaction.editReply`
    * on both success (wrapped in the `appliedNotice` try/catch so a render
-   * throw never reads as a failed operation) and error.
+   * throw never reads as a failed operation) and error (wrapped in a try/catch
+   * that logs and falls back to plain `interaction.editReply` with
+   * `errorMessage` or the catalog fallback).
    */
   renderResult?: (interaction: ModalSubmitInteraction) => Promise<void>;
 }
@@ -458,7 +460,19 @@ export async function handleDestructiveModalSubmit(
       });
     }
   } else if (result.renderResult !== undefined) {
-    await result.renderResult(interaction);
+    try {
+      await result.renderResult(interaction);
+    } catch (err) {
+      logger.error(
+        { err, customId: interaction.customId },
+        'Destructive operation failed and result render failed'
+      );
+      await interaction.editReply({
+        content: result.errorMessage ?? renderSpec(CATALOG.error.operationFailed('operation')),
+        embeds: [],
+        components: [],
+      });
+    }
   } else {
     await interaction.editReply({
       content: result.errorMessage ?? renderSpec(CATALOG.error.operationFailed('operation')),
