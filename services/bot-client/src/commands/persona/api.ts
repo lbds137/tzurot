@@ -5,7 +5,10 @@
  * gateway client.
  */
 
-import { type PersonaUpdateInput } from '@tzurot/common-types/schemas/api/persona';
+import {
+  type PersonaDeleteImpactResponse,
+  type PersonaUpdateInput,
+} from '@tzurot/common-types/schemas/api/persona';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { GatewayApiError, nullOn404, type UserClient } from '@tzurot/clients';
 import type { PersonaDetails, PersonaSummary } from './types.js';
@@ -83,6 +86,32 @@ export async function updatePersona(
   }
 
   return result.data.persona;
+}
+
+/**
+ * Fetch delete-impact counts for a persona.
+ * Throws GatewayApiError on failure so the caller can classify and surface it.
+ */
+export async function fetchPersonaDeleteImpact(
+  personaId: string,
+  userClient: UserClient,
+  userId: string
+): Promise<PersonaDeleteImpactResponse> {
+  const result = await userClient.getPersonaDeleteImpact(personaId);
+
+  if (!result.ok) {
+    logger.warn(
+      { userId, personaId, status: result.status, error: result.error },
+      'Failed to fetch persona delete impact'
+    );
+    throw new GatewayApiError(
+      `Failed to fetch persona delete impact: ${result.status} - ${result.error ?? 'Unknown'}`,
+      result.status,
+      result.kind
+    );
+  }
+
+  return result.data;
 }
 
 /**

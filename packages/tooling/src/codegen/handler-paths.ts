@@ -222,6 +222,7 @@ const PATH_MAP: Readonly<Record<string, string>> = {
   createPersonaOverride: USER_PERSONA_OVERRIDE,
   deletePersona: USER_PERSONA_CRUD,
   getPersona: USER_PERSONA_CRUD,
+  getPersonaDeleteImpact: USER_PERSONA_CRUD,
   getPersonaOverride: USER_PERSONA_OVERRIDE,
   listPersonaOverrides: USER_PERSONA_OVERRIDE,
   listPersonas: USER_PERSONA_CRUD,

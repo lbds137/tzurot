@@ -141,6 +141,13 @@ export const userOwnershipFixtures: Record<string, ConformanceEntry> = {
     },
   },
 
+  getPersonaDeleteImpact: {
+    seed: async ctx => {
+      const persona = await createPersona(ctx, 'Conf Delete Impact Persona');
+      return { params: { id: persona.id } };
+    },
+  },
+
   createPersona: {
     body: personaBody('Conf Create Persona'),
   },

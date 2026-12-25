@@ -14,6 +14,7 @@ import {
   GetPersonaResponseSchema,
   CreatePersonaResponseSchema,
   UpdatePersonaResponseSchema,
+  PersonaDeleteImpactResponseSchema,
   DeletePersonaResponseSchema,
   SetDefaultPersonaResponseSchema,
   OverrideInfoResponseSchema,
@@ -180,6 +181,87 @@ describe('Persona API Contract Tests', () => {
     it('should reject missing persona field', () => {
       const data = { success: true as const };
       expect(UpdatePersonaResponseSchema.safeParse(data).success).toBe(false);
+    });
+  });
+
+  describe('PersonaDeleteImpactResponseSchema', () => {
+    it('should accept zero counts', () => {
+      const result = PersonaDeleteImpactResponseSchema.safeParse({
+        messages: 0,
+        memories: 0,
+        lockedMemories: 0,
+      });
+      expect(result.success).toBe(true);
+    });
+
+    it('should accept positive integer counts', () => {
+      const result = PersonaDeleteImpactResponseSchema.safeParse({
+        messages: 42,
+        memories: 15,
+        lockedMemories: 3,
+      });
+      expect(result.success).toBe(true);
+    });
+
+    it('should reject negative counts', () => {
+      expect(
+        PersonaDeleteImpactResponseSchema.safeParse({
+          messages: -1,
+          memories: 0,
+          lockedMemories: 0,
+        }).success
+      ).toBe(false);
+      expect(
+        PersonaDeleteImpactResponseSchema.safeParse({
+          messages: 0,
+          memories: -2,
+          lockedMemories: 0,
+        }).success
+      ).toBe(false);
+      expect(
+        PersonaDeleteImpactResponseSchema.safeParse({
+          messages: 0,
+          memories: 0,
+          lockedMemories: -1,
+        }).success
+      ).toBe(false);
+    });
+
+    it('should reject non-integer counts', () => {
+      expect(
+        PersonaDeleteImpactResponseSchema.safeParse({
+          messages: 1.5,
+          memories: 0,
+          lockedMemories: 0,
+        }).success
+      ).toBe(false);
+      expect(
+        PersonaDeleteImpactResponseSchema.safeParse({
+          messages: 0,
+          memories: 2.5,
+          lockedMemories: 0,
+        }).success
+      ).toBe(false);
+      expect(
+        PersonaDeleteImpactResponseSchema.safeParse({
+          messages: 0,
+          memories: 0,
+          lockedMemories: 0.5,
+        }).success
+      ).toBe(false);
+    });
+
+    it('should reject missing fields', () => {
+      expect(PersonaDeleteImpactResponseSchema.safeParse({}).success).toBe(false);
+      expect(
+        PersonaDeleteImpactResponseSchema.safeParse({ messages: 1, memories: 2 }).success
+      ).toBe(false);
+      expect(
+        PersonaDeleteImpactResponseSchema.safeParse({ messages: 1, lockedMemories: 0 }).success
+      ).toBe(false);
+      expect(
+        PersonaDeleteImpactResponseSchema.safeParse({ memories: 2, lockedMemories: 0 }).success
+      ).toBe(false);
     });
   });
 

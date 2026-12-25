@@ -12,8 +12,9 @@ import {
   isPersonaDashboardInteraction,
 } from './dashboard.js';
 import { handleDashboardClose } from '../../utils/dashboard/closeHandler.js';
-import { buildDeleteConfirmation } from '../../utils/confirmation/confirmAction.js';
 import { DASHBOARD_MESSAGES, formatSessionExpiredMessage } from '../../utils/dashboard/messages.js';
+import { DestructiveCustomIds } from '../../utils/customIds.js';
+import { PERSONA_DELETE_OPERATION } from './deleteFlow.js';
 import { mockGetPersonaResponse, mockListPersonasResponse } from '@tzurot/test-factories';
 import { makeOk, makeErr, asUserClient } from '../../test/gatewayClientStubs.js';
 
@@ -253,13 +254,6 @@ vi.mock('../../utils/dashboard/closeHandler.js', () => ({
   handleDashboardClose: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock('../../utils/confirmation/confirmAction.js', () => ({
-  buildDeleteConfirmation: vi.fn().mockReturnValue({
-    embed: { data: {} },
-    components: [],
-  }),
-}));
-
 const mockRefreshDashboardUI = vi
   .fn()
   .mockImplementation(
@@ -294,6 +288,7 @@ vi.mock('@tzurot/common-types/constants/discord', async () => {
     DISCORD_COLORS: {
       BLURPLE: 0x5865f2,
       WARNING: 0xfee75c,
+      ERROR: 0xed4245,
       // Truncation gate's "Ready to edit" embed uses SUCCESS — required
       // by buildReadyToEditEmbed (utils/dashboard/truncationGate/embeds.ts).
       SUCCESS: 0x00ff00,
@@ -314,6 +309,7 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
 interface PersonaClientStub {
   listPersonas: ReturnType<typeof vi.fn>;
   getPersona: ReturnType<typeof vi.fn>;
+  getPersonaDeleteImpact: ReturnType<typeof vi.fn>;
   updatePersona: ReturnType<typeof vi.fn>;
   deletePersona: ReturnType<typeof vi.fn>;
 }
@@ -322,6 +318,7 @@ function makeStub(): PersonaClientStub {
   return {
     listPersonas: vi.fn(),
     getPersona: vi.fn(),
+    getPersonaDeleteImpact: vi.fn(),
     updatePersona: vi.fn(),
     deletePersona: vi.fn(),
   };
@@ -677,7 +674,7 @@ describe('handleButton', () => {
     );
   });
 
-  it('should show confirmation using shared delete confirmation builder', async () => {
+  it('should fetch delete impact and show Tier-B destructive warning', async () => {
     mockSessionGet.mockResolvedValue({
       data: { name: 'Test Persona', isDefault: false },
     });
@@ -687,19 +684,50 @@ describe('handleButton', () => {
         mockListPersonasResponse([{ id: TEST_PERSONA_ID, name: 'Test Persona', isDefault: false }])
       )
     );
+    stub.getPersonaDeleteImpact.mockResolvedValue(
+      makeOk({ messages: 12, memories: 5, lockedMemories: 2 })
+    );
 
     await handleButton(createMockButtonInteraction(`persona::delete::${TEST_PERSONA_ID}`));
 
-    // Verify the shared delete confirmation builder was called
-    expect(buildDeleteConfirmation).toHaveBeenCalledWith(
-      expect.objectContaining({
-        entityType: 'Persona',
-        entityName: 'Test Persona',
-      })
-    );
-    // Ack-first: the confirm dialog now renders via editReply (post-deferUpdate).
     expect(mockDeferUpdate).toHaveBeenCalled();
-    expect(mockEditReply).toHaveBeenCalled();
+    expect(stub.getPersonaDeleteImpact).toHaveBeenCalledWith(TEST_PERSONA_ID);
+    expect(mockEditReply).toHaveBeenCalledTimes(1);
+
+    const replyArg = mockEditReply.mock.calls[0][0] as {
+      embeds: Array<{ toJSON: () => { title: string; description: string } }>;
+      components: Array<{ toJSON: () => { components: Array<{ custom_id: string }> } }>;
+    };
+    const embedJson = replyArg.embeds[0].toJSON();
+    expect(embedJson.title).toBe('Delete Persona: Test Persona');
+    expect(embedJson.description).toContain('• **12** conversation message(s)');
+    expect(embedJson.description).toContain('• **5** long-term memories (including **2** pinned)');
+    expect(replyArg.components[0].toJSON().components[1].custom_id).toBe(
+      DestructiveCustomIds.confirmButton('persona', PERSONA_DELETE_OPERATION, TEST_PERSONA_ID)
+    );
+  });
+
+  it('should followUp with classified read error when delete impact fetch fails', async () => {
+    mockSessionGet.mockResolvedValue({
+      data: { name: 'Test Persona', isDefault: false },
+    });
+    stub.listPersonas.mockResolvedValue(
+      makeOk(
+        mockListPersonasResponse([{ id: TEST_PERSONA_ID, name: 'Test Persona', isDefault: false }])
+      )
+    );
+    stub.getPersonaDeleteImpact.mockResolvedValue(
+      makeErr(0, 'Request timeout', undefined, 'timeout')
+    );
+
+    await handleButton(createMockButtonInteraction(`persona::delete::${TEST_PERSONA_ID}`));
+
+    expect(mockDeferUpdate).toHaveBeenCalled();
+    expect(mockEditReply).not.toHaveBeenCalled();
+    expect(mockFollowUp).toHaveBeenCalledWith({
+      content: expect.stringContaining('persona deletion preview'),
+      flags: MessageFlags.Ephemeral,
+    });
   });
 
   it('should block delete of default persona', async () => {
@@ -724,6 +752,7 @@ describe('handleButton', () => {
       content: expect.stringContaining('Cannot delete your default'),
       flags: MessageFlags.Ephemeral,
     });
+    expect(stub.getPersonaDeleteImpact).not.toHaveBeenCalled();
     expect(mockEditReply).not.toHaveBeenCalled();
   });
 
@@ -740,67 +769,6 @@ describe('handleButton', () => {
     });
   });
 
-  it('should route confirm-delete success through renderPostActionScreen', async () => {
-    mockSessionGet.mockResolvedValue({
-      data: { name: 'Test Persona' },
-    });
-    stub.deletePersona.mockResolvedValue(makeOk({ message: 'Deleted' }));
-
-    await handleButton(createMockButtonInteraction(`persona::confirm-delete::${TEST_PERSONA_ID}`));
-
-    expect(mockDeferUpdate).toHaveBeenCalled();
-    expect(stub.deletePersona).toHaveBeenCalledWith(TEST_PERSONA_ID);
-    // Success routes through renderPostActionScreen with a formatted banner.
-    // The helper decides success-with-rebuild vs clean-terminal based on
-    // the session's browseContext; tested independently.
-    expect(mockRenderPostActionScreen).toHaveBeenCalledWith(
-      expect.objectContaining({
-        session: expect.objectContaining({
-          entityType: 'persona',
-          entityId: TEST_PERSONA_ID,
-        }),
-        outcome: expect.objectContaining({
-          kind: 'success',
-          banner: expect.stringContaining('Test Persona'),
-        }),
-      })
-    );
-  });
-
-  it('should carry browseContext from session into the post-action screen on confirm-delete', async () => {
-    const browseContext = { source: 'browse', page: 1, filter: 'all', sort: 'name' };
-    mockSessionGet.mockResolvedValue({
-      data: { name: 'Test Persona', browseContext },
-    });
-    stub.deletePersona.mockResolvedValue(makeOk({ message: 'Deleted' }));
-
-    await handleButton(createMockButtonInteraction(`persona::confirm-delete::${TEST_PERSONA_ID}`));
-
-    expect(mockRenderPostActionScreen).toHaveBeenCalledWith(
-      expect.objectContaining({
-        session: expect.objectContaining({ browseContext }),
-      })
-    );
-  });
-
-  it('should route confirm-delete failure through renderPostActionScreen as an error outcome', async () => {
-    mockSessionGet.mockResolvedValue({
-      data: { name: 'Test Persona' },
-    });
-    stub.deletePersona.mockResolvedValue(makeErr(500, 'Delete failed'));
-
-    await handleButton(createMockButtonInteraction(`persona::confirm-delete::${TEST_PERSONA_ID}`));
-
-    expect(mockRenderPostActionScreen).toHaveBeenCalledWith(
-      expect.objectContaining({
-        outcome: expect.objectContaining({
-          kind: 'error',
-          content: expect.stringContaining('Delete failed'),
-        }),
-      })
-    );
-  });
-
   it('should route back button through handleSharedBackButton', async () => {
     await handleButton(createMockButtonInteraction(`persona::back::${TEST_PERSONA_ID}`));
 
@@ -810,30 +778,6 @@ describe('handleButton', () => {
       'persona',
       TEST_PERSONA_ID
     );
-  });
-
-  it('should return to dashboard on cancel-delete button', async () => {
-    mockSessionGet.mockResolvedValue({
-      data: { name: 'Test Persona', isDefault: false },
-    });
-
-    await handleButton(createMockButtonInteraction(`persona::cancel-delete::${TEST_PERSONA_ID}`));
-
-    expect(mockDeferUpdate).toHaveBeenCalled();
-    expect(mockBuildDashboardEmbed).toHaveBeenCalled();
-    expect(mockEditReply).toHaveBeenCalled();
-  });
-
-  it('should show error on cancel-delete when session expired', async () => {
-    mockSessionGet.mockResolvedValue(null);
-
-    await handleButton(createMockButtonInteraction(`persona::cancel-delete::${TEST_PERSONA_ID}`));
-
-    expect(mockEditReply).toHaveBeenCalledWith({
-      content: expect.stringContaining('Session expired'),
-      embeds: [],
-      components: [],
-    });
   });
 
   it('should ignore non-persona button interactions', async () => {
@@ -982,12 +926,6 @@ describe('isPersonaDashboardInteraction', () => {
       isPersonaDashboardInteraction('persona::delete::b2c3d4e5-f6a7-8901-bcde-f12345678901')
     ).toBe(true);
     expect(
-      isPersonaDashboardInteraction('persona::confirm-delete::b2c3d4e5-f6a7-8901-bcde-f12345678901')
-    ).toBe(true);
-    expect(
-      isPersonaDashboardInteraction('persona::cancel-delete::b2c3d4e5-f6a7-8901-bcde-f12345678901')
-    ).toBe(true);
-    expect(
       isPersonaDashboardInteraction('persona::back::b2c3d4e5-f6a7-8901-bcde-f12345678901')
     ).toBe(true);
     // Truncation gate actions.
@@ -1033,5 +971,20 @@ describe('isPersonaDashboardInteraction', () => {
     expect(isPersonaDashboardInteraction('persona::browse-select::0::name')).toBe(false);
     expect(isPersonaDashboardInteraction('persona::create')).toBe(false);
     expect(isPersonaDashboardInteraction('persona::override-create::personality-id')).toBe(false);
+    expect(
+      isPersonaDashboardInteraction('persona::confirm-delete::b2c3d4e5-f6a7-8901-bcde-f12345678901')
+    ).toBe(false);
+    expect(
+      isPersonaDashboardInteraction('persona::cancel-delete::b2c3d4e5-f6a7-8901-bcde-f12345678901')
+    ).toBe(false);
+    expect(
+      isPersonaDashboardInteraction(
+        DestructiveCustomIds.confirmButton(
+          'persona',
+          PERSONA_DELETE_OPERATION,
+          'b2c3d4e5-f6a7-8901-bcde-f12345678901'
+        )
+      )
+    ).toBe(false);
   });
 });

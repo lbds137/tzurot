@@ -6,6 +6,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   fetchPersona,
   fetchDefaultPersona,
+  fetchPersonaDeleteImpact,
   updatePersona,
   deletePersona,
   isDefaultPersona,
@@ -35,6 +36,7 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
 
 interface PersonaClientStub {
   getPersona: ReturnType<typeof vi.fn>;
+  getPersonaDeleteImpact: ReturnType<typeof vi.fn>;
   listPersonas: ReturnType<typeof vi.fn>;
   updatePersona: ReturnType<typeof vi.fn>;
   deletePersona: ReturnType<typeof vi.fn>;
@@ -43,6 +45,7 @@ interface PersonaClientStub {
 function makeStub(): PersonaClientStub {
   return {
     getPersona: vi.fn(),
+    getPersonaDeleteImpact: vi.fn(),
     listPersonas: vi.fn(),
     updatePersona: vi.fn(),
     deletePersona: vi.fn(),
@@ -235,6 +238,55 @@ describe('updatePersona', () => {
         TEST_USER_ID
       )
     ).rejects.toMatchObject({ name: 'GatewayApiError', status: 0, kind: 'timeout' });
+  });
+});
+
+describe('fetchPersonaDeleteImpact', () => {
+  let stub: PersonaClientStub;
+
+  beforeEach(() => {
+    stub = makeStub();
+  });
+
+  it('should return delete-impact counts on success', async () => {
+    stub.getPersonaDeleteImpact.mockResolvedValue(
+      makeOk({ messages: 42, memories: 10, lockedMemories: 3 })
+    );
+
+    const result = await fetchPersonaDeleteImpact(
+      TEST_PERSONA_ID,
+      asUserClient(stub),
+      TEST_USER_ID
+    );
+
+    expect(stub.getPersonaDeleteImpact).toHaveBeenCalledWith(TEST_PERSONA_ID);
+    expect(result).toEqual({ messages: 42, memories: 10, lockedMemories: 3 });
+  });
+
+  it('throws GatewayApiError carrying gateway status and message on HTTP failure', async () => {
+    stub.getPersonaDeleteImpact.mockResolvedValue(makeErr(404, 'Persona not found'));
+
+    await expect(
+      fetchPersonaDeleteImpact(TEST_PERSONA_ID, asUserClient(stub), TEST_USER_ID)
+    ).rejects.toMatchObject({
+      name: 'GatewayApiError',
+      status: 404,
+      message: 'Failed to fetch persona delete impact: 404 - Persona not found',
+    });
+  });
+
+  it('throws GatewayApiError with status 0 and kind timeout on client abort', async () => {
+    stub.getPersonaDeleteImpact.mockResolvedValue(
+      makeErr(0, 'Request timeout', undefined, 'timeout')
+    );
+
+    await expect(
+      fetchPersonaDeleteImpact(TEST_PERSONA_ID, asUserClient(stub), TEST_USER_ID)
+    ).rejects.toMatchObject({
+      name: 'GatewayApiError',
+      status: 0,
+      kind: 'timeout',
+    });
   });
 });
 

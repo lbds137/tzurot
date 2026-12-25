@@ -2,6 +2,7 @@
  * Persona CRUD Routes
  * - GET /api/user/persona - List user's personas
  * - GET /api/user/persona/:id - Get a specific persona
+ * - GET /api/user/persona/:id/delete-impact - Preview delete impact counts
  * - POST /api/user/persona - Create a new persona
  * - PUT /api/user/persona/:id - Update a persona
  * - DELETE /api/user/persona/:id - Delete a persona
@@ -11,6 +12,7 @@ import { type Response, type RequestHandler } from 'express';
 import { StatusCodes } from 'http-status-codes';
 import {
   PersonaCreateSchema,
+  PersonaDeleteImpactResponseSchema,
   PersonaUpdateSchema,
   PERSONA_SELECT,
   type PersonaSummary,
@@ -19,6 +21,7 @@ import {
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { generatePersonaUuid } from '@tzurot/common-types/utils/deterministicUuid';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { deletePendings } from '@tzurot/conversation-history';
 import { asyncHandler } from '../../../utils/asyncHandler.js';
 import { sendCustomSuccess, sendError } from '../../../utils/responseHelpers.js';
 import { ErrorResponses } from '../../../utils/errorResponses.js';
@@ -156,6 +159,39 @@ export const handleGetPersona = (deps: RouteDeps): RequestHandler => {
   });
 };
 
+export const handleGetPersonaDeleteImpact = (deps: RouteDeps): RequestHandler => {
+  const { prisma } = deps;
+  return asyncHandler(async (req: ProvisionedRequest, res: Response) => {
+    const id = getParam(req.params.id);
+
+    const resolved = await resolveOwnedPersona(prisma, req, id, res);
+    if (resolved === null) {
+      return;
+    }
+    const { persona } = resolved;
+
+    const [messages, memories, lockedMemories] = await Promise.all([
+      prisma.conversationHistory.count({
+        where: { personaId: persona.id, deletedAt: null },
+      }),
+      prisma.memory.count({
+        where: { personaId: persona.id, visibility: 'normal' },
+      }),
+      prisma.memory.count({
+        where: { personaId: persona.id, visibility: 'normal', isLocked: true },
+      }),
+    ]);
+
+    const payload = PersonaDeleteImpactResponseSchema.parse({
+      messages,
+      memories,
+      lockedMemories,
+    });
+
+    sendCustomSuccess(res, payload);
+  });
+};
+
 export const handleCreatePersona = (deps: RouteDeps): RequestHandler => {
   const { prisma } = deps;
   return asyncHandler(async (req: ProvisionedRequest, res: Response) => {
@@ -286,7 +322,10 @@ export const handleDeletePersona = (deps: RouteDeps): RequestHandler => {
       );
     }
 
-    await prisma.persona.delete({ where: { id: persona.id } });
+    await prisma.$transaction(async tx => {
+      await deletePendings(tx, { personaId: persona.id });
+      await tx.persona.delete({ where: { id: persona.id } });
+    });
     logger.info({ userId: user.id, personaId: persona.id }, 'Deleted persona');
 
     await broadcastPersonaInvalidation(deps, req.userId);
