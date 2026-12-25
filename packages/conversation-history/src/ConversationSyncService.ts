@@ -28,6 +28,10 @@ import { countTextTokens } from '@tzurot/common-types/utils/tokenCounter';
 import { TTLCache } from '@tzurot/common-types/utils/TTLCache';
 import { forgetDeletedMessages } from './forgetDeletedMessages.js';
 import { clearDigestsUsingRows } from './digestPending.js';
+import {
+  propagateUserEditToMemories,
+  type ConversationSyncEditHooks,
+} from './memoryEditPropagation.js';
 import { judgeMissingUserRows, type SettledCopies, type SettledCopy } from './proxyReposts.js';
 import { stripWhitespace } from './replyMemoryMatch.js';
 
@@ -45,6 +49,7 @@ export interface ConversationSyncResult {
 interface SyncDbMessage {
   id: string;
   role: string;
+  personaId: string;
   content: string;
   discordMessageId: string[];
   deletedAt: Date | null;
@@ -106,7 +111,8 @@ export class ConversationSyncService {
    */
   constructor(
     private prisma: PrismaClient,
-    private lookup: ProxyMessageLookup
+    private lookup: ProxyMessageLookup,
+    private readonly editHooks?: ConversationSyncEditHooks
   ) {}
 
   /**
@@ -196,23 +202,51 @@ export class ConversationSyncService {
         continue;
       }
       const collatedContent = collateChunksForSync(dbId, dbMsg, chunks);
-      if (collatedContent === null) {
+      if (collatedContent === null || !contentsDiffer(collatedContent, dbMsg.content)) {
         continue;
       }
-
-      if (contentsDiffer(collatedContent, dbMsg.content)) {
-        const didUpdate = await this.updateMessageContent(dbId, collatedContent);
-        if (didUpdate) {
-          updated++;
-          if (stripWhitespace(collatedContent) !== stripWhitespace(dbMsg.content)) {
-            rewordedIds.push(dbId);
-          }
-          logger.debug({ messageId: dbId, chunkCount: chunks.length }, 'Synced edited message');
-        }
+      if (!(await this.updateMessageContent(dbId, collatedContent))) {
+        continue;
       }
+      updated++;
+      if (stripWhitespace(collatedContent) !== stripWhitespace(dbMsg.content)) {
+        rewordedIds.push(dbId);
+        await this.propagateUserEdit(channelId, personalityId, dbMsg, collatedContent);
+      }
+      logger.debug({ messageId: dbId, chunkCount: chunks.length }, 'Synced edited message');
     }
     await clearDigestsUsingRows(this.prisma, { personalityId, rowIds: rewordedIds });
     return updated;
+  }
+
+  /** Propagate a non-whitespace user edit to linked memories non-fatally. */
+  private async propagateUserEdit(
+    channelId: string,
+    personalityId: string,
+    dbMsg: SyncDbMessage,
+    newUserContent: string
+  ): Promise<void> {
+    if (dbMsg.role !== (MessageRole.User as string) || this.editHooks === undefined) {
+      return;
+    }
+    try {
+      await propagateUserEditToMemories(
+        this.prisma,
+        {
+          channelId,
+          personalityId,
+          personaId: dbMsg.personaId,
+          discordMessageIds: dbMsg.discordMessageId,
+          newUserContent,
+        },
+        this.editHooks
+      );
+    } catch (error) {
+      logger.error(
+        { err: error, messageId: dbMsg.id, channelId, personalityId },
+        'Failed to propagate user edit to memories'
+      );
+    }
   }
 
   /**
@@ -429,6 +463,7 @@ export class ConversationSyncService {
         select: {
           id: true,
           role: true,
+          personaId: true,
           content: true,
           discordMessageId: true,
           deletedAt: true,

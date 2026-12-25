@@ -28,7 +28,11 @@
 import type { Queue } from 'bullmq';
 import chalk from 'chalk';
 import { UsageError } from '../utils/errors.js';
-import { FACT_EXTRACTION_QUEUE_NAME, JobType } from '@tzurot/common-types/constants/queue';
+import {
+  FACT_EXTRACTION_QUEUE_NAME,
+  FACT_EXTRACTION_RETENTION,
+  JobType,
+} from '@tzurot/common-types/constants/queue';
 import { generateFactExtractionJobUuid } from '@tzurot/common-types/utils/deterministicUuid';
 import type { FactExtractionJobData } from '@tzurot/common-types/types/jobs';
 import {
@@ -57,11 +61,11 @@ const MAX_WINDOW_SIZE = 100;
 
 const ENQUEUE_PROGRESS_INTERVAL = 500;
 
-/** Must match ExtractionTrigger's removeOnComplete.age (24h). */
-const COMPLETED_RETENTION_AGE_SECONDS = 24 * 3600;
+/** Shared completed-job retention age (24h). */
+const COMPLETED_RETENTION_AGE_SECONDS = FACT_EXTRACTION_RETENTION.COMPLETED.age;
 
-/** Must match ExtractionTrigger's removeOnFail.age (7d). */
-const FAILED_RETENTION_AGE_SECONDS = 7 * 24 * 3600;
+/** Shared failed-job retention age (7d). */
+const FAILED_RETENTION_AGE_SECONDS = FACT_EXTRACTION_RETENTION.FAILED.age;
 
 const CLEAN_BATCH_LIMIT = 1000;
 const MAX_CLEAN_PASSES = 50;
@@ -296,8 +300,8 @@ async function enqueueBackfillWindows(
         priority: BACKFILL_JOB_PRIORITY,
         attempts: 3,
         backoff: { type: 'exponential', delay: 5000 },
-        removeOnComplete: { count: 50, age: COMPLETED_RETENTION_AGE_SECONDS },
-        removeOnFail: { count: 100, age: FAILED_RETENTION_AGE_SECONDS },
+        removeOnComplete: FACT_EXTRACTION_RETENTION.COMPLETED,
+        removeOnFail: FACT_EXTRACTION_RETENTION.FAILED,
       });
       enqueued += 1;
     }

@@ -60,6 +60,7 @@ import {
   handleUpdateMemory,
   handleSetMemoryLock,
   handleDeleteMemory,
+  writeMemoryContent,
 } from './memorySingle.js';
 import { getOwnedPersonaIds } from './memoryHelpers.js';
 import { resolveProvisionedUserId } from '../../utils/resolveProvisionedUserId.js';
@@ -804,6 +805,35 @@ describe('memorySingle handlers', () => {
         })
       );
       expect(mockPrisma.memory.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('writeMemoryContent', () => {
+    it('sets factsExtractedAt to null alongside all 9 summary columns when clearFactsExtractedAt is true', async () => {
+      await writeMemoryContent(
+        mockPrisma as unknown as PrismaClient,
+        TEST_MEMORY_ID,
+        'edited content',
+        { clearFactsExtractedAt: true }
+      );
+
+      const updateArgs = mockPrisma.memory.update.mock.calls[0][0] as {
+        data: Record<string, unknown>;
+      };
+      expect(updateArgs.data).toEqual({
+        content: 'edited content',
+        updatedAt: expect.any(Date),
+        assistantSummary: null,
+        summaryStatus: null,
+        summaryAttempts: 0,
+        summaryModel: null,
+        summaryPromptVersion: null,
+        sourceContentHash: null,
+        summaryRequestedAt: null,
+        summaryCompletedAt: null,
+        summaryLastError: null,
+        factsExtractedAt: null,
+      });
     });
   });
 });

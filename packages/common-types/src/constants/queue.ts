@@ -30,12 +30,25 @@ export const QUEUE_CONFIG = {
 export const SCHEDULED_QUEUE_NAME = 'scheduled-jobs';
 
 /**
- * Queue for async fact-extraction jobs (memory Phase 2). Worker-internal to
- * ai-worker (it both enqueues and consumes); separate from the main AI queue
- * so background extraction never competes with user-facing generation
- * concurrency, and the kill switch can stop the worker cleanly.
+ * Queue for async fact-extraction jobs (memory Phase 2). Produced by
+ * `ai-worker` (live batching) and `api-gateway` (user-edit re-extraction),
+ * consumed by `ai-worker`. Separate from the main AI queue so background
+ * extraction never competes with user-facing generation concurrency, and the
+ * kill switch can stop the worker cleanly.
  */
 export const FACT_EXTRACTION_QUEUE_NAME = 'fact-extraction';
+
+/**
+ * Shared BullMQ retention bounds for `FACT_EXTRACTION_QUEUE_NAME`, used by
+ * ai-worker (`ExtractionTrigger`), api-gateway (`factExtractionQueue` and
+ * user-edit re-extraction), and tooling (`memory:backfill-facts`).
+ */
+export const FACT_EXTRACTION_RETENTION = {
+  /** Retain up to 50 completed jobs or 24 hours of completed history. */
+  COMPLETED: { count: 50, age: 24 * 3600 },
+  /** Retain up to 100 failed jobs or 7 days of failed history. */
+  FAILED: { count: 100, age: 7 * 24 * 3600 },
+} as const;
 
 /**
  * Queue for async memory-archive summarization jobs. Worker-internal to

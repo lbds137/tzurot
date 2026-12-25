@@ -6,10 +6,17 @@
  * and result pass-through.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import type { Queue } from 'bullmq';
 import express from 'express';
 import request from 'supertest';
+import { FACT_EXTRACTION_RETENTION, JobType } from '@tzurot/common-types/constants/queue';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
+import {
+  SystemSettingsService,
+  registerSystemSettings,
+  resetSystemSettingsRegistration,
+} from '@tzurot/common-types/services/SystemSettingsService';
 import { ConversationSyncService } from '@tzurot/conversation-history';
 import { handleSyncConversation } from './conversationSync.js';
 import { stubRouteResolvers } from '../../test/shared-route-test-utils.js';
@@ -59,6 +66,10 @@ describe('POST /api/internal/conversation/sync', () => {
         ...stubRouteResolvers(),
       })
     );
+  });
+
+  afterEach(() => {
+    resetSystemSettingsRegistration();
   });
 
   it('delegates to runSync with Date-mapped observed messages', async () => {
@@ -156,5 +167,155 @@ describe('POST /api/internal/conversation/sync', () => {
 
     expect(response.status).toBe(400);
     expect(runSyncSpy).not.toHaveBeenCalled();
+  });
+
+  describe('user edit propagation hooks wiring', () => {
+    const MEMORY_ID = '550e8400-e29b-41d4-a716-446655440099';
+
+    function makeEditPrisma() {
+      const memoryUpdate = vi.fn().mockResolvedValue({
+        id: MEMORY_ID,
+        content: '{user}: edited\n{assistant}: reply',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        personalityId: VALID_BODY.personalityId,
+        isLocked: false,
+        assistantSummary: null,
+        summaryStatus: null,
+        thinkingContent: null,
+        personality: { name: 'bot', displayName: 'Bot' },
+      });
+      const executeRaw = vi.fn().mockResolvedValue(1);
+      const prisma = {
+        adminSettings: {
+          findUnique: vi.fn().mockResolvedValue({ systemSettings: { extractionEnabled: true } }),
+        },
+        conversationHistory: {
+          findMany: vi.fn().mockImplementation((args: { where: { deletedAt?: unknown } }) =>
+            Promise.resolve(
+              args.where.deletedAt === null
+                ? []
+                : [
+                    {
+                      id: 'row-1',
+                      role: 'user',
+                      personaId: '550e8400-e29b-41d4-a716-446655440011',
+                      content: 'original content',
+                      discordMessageId: ['111111111111111111'],
+                      deletedAt: null,
+                      createdAt: new Date('2026-06-04T12:00:00.000Z'),
+                    },
+                  ]
+            )
+          ),
+          update: vi.fn().mockResolvedValue({}),
+        },
+        personaPersonalityDigest: {
+          updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        },
+        pendingMemory: {
+          updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        },
+        memory: {
+          findMany: vi.fn().mockResolvedValue([
+            {
+              id: MEMORY_ID,
+              content: '{user}: original content\n{assistant}: reply',
+              isLocked: false,
+              chunkGroupId: null,
+              factsExtractedAt: new Date('2026-06-01T00:00:00.000Z'),
+            },
+          ]),
+          update: memoryUpdate,
+        },
+        $queryRaw: vi.fn().mockResolvedValue([]),
+        $executeRaw: executeRaw,
+        $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
+      };
+      return { prisma, memoryUpdate, executeRaw };
+    }
+
+    it('rewrites memory with clearFactsExtractedAt and enqueues validated FactExtraction when extractionEnabled is true', async () => {
+      runSyncSpy.mockRestore();
+      const { prisma, memoryUpdate } = makeEditPrisma();
+      const settings = new SystemSettingsService(prisma as unknown as PrismaClient);
+      await settings.prime();
+      registerSystemSettings(settings);
+      const queueAdd = vi.fn().mockResolvedValue({ id: 'job-1' });
+      const testApp = express();
+      testApp.use(express.json());
+      testApp.post(
+        '/internal/conversation/sync',
+        handleSyncConversation({
+          prisma: prisma as unknown as PrismaClient,
+          factExtractionQueue: { add: queueAdd } as unknown as Queue,
+          ...stubRouteResolvers(),
+        })
+      );
+
+      const response = await request(testApp).post('/internal/conversation/sync').send(VALID_BODY);
+
+      expect(response.status).toBe(200);
+      expect(memoryUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: MEMORY_ID },
+          data: expect.objectContaining({
+            content: '{user}: observed content\n{assistant}: reply',
+            factsExtractedAt: null,
+          }),
+        })
+      );
+      expect(queueAdd).toHaveBeenCalledTimes(1);
+      const [jobType, jobData, jobOpts] = queueAdd.mock.calls[0] as [
+        string,
+        Record<string, unknown>,
+        Record<string, unknown>,
+      ];
+      expect(jobType).toBe(JobType.FactExtraction);
+      expect(jobOpts.jobId).toMatch(/^fact-extract-edit-[0-9a-f-]+$/);
+      expect(jobOpts).toMatchObject({
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 5000 },
+        removeOnComplete: FACT_EXTRACTION_RETENTION.COMPLETED,
+        removeOnFail: FACT_EXTRACTION_RETENTION.FAILED,
+      });
+      expect(jobData).toEqual({
+        requestId: jobOpts.jobId,
+        jobType: JobType.FactExtraction,
+        responseDestination: { type: 'api' },
+        version: 1,
+        channelId: VALID_BODY.channelId,
+        personalityId: VALID_BODY.personalityId,
+        sourceMemoryIds: [MEMORY_ID],
+        windowStart: MEMORY_ID,
+      });
+    });
+
+    it('skips enqueueing FactExtraction when extractionEnabled is false', async () => {
+      runSyncSpy.mockRestore();
+      const { prisma } = makeEditPrisma();
+      prisma.adminSettings.findUnique.mockResolvedValue({
+        systemSettings: { extractionEnabled: false },
+      });
+      const settings = new SystemSettingsService(prisma as unknown as PrismaClient);
+      await settings.prime();
+      registerSystemSettings(settings);
+      const queueAdd = vi.fn().mockResolvedValue({ id: 'job-1' });
+      const testApp = express();
+      testApp.use(express.json());
+      testApp.post(
+        '/internal/conversation/sync',
+        handleSyncConversation({
+          prisma: prisma as unknown as PrismaClient,
+          factExtractionQueue: { add: queueAdd } as unknown as Queue,
+          ...stubRouteResolvers(),
+        })
+      );
+
+      const response = await request(testApp).post('/internal/conversation/sync').send(VALID_BODY);
+
+      expect(response.status).toBe(200);
+      expect(queueAdd).not.toHaveBeenCalled();
+    });
   });
 });

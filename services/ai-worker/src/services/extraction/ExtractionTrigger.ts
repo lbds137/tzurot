@@ -27,7 +27,7 @@
 import type { Redis } from 'ioredis';
 import type { Queue } from 'bullmq';
 import { CACHE_KEY_PREFIXES } from '@tzurot/common-types/constants/redis-keys';
-import { JobType } from '@tzurot/common-types/constants/queue';
+import { FACT_EXTRACTION_RETENTION, JobType } from '@tzurot/common-types/constants/queue';
 import { generateFactExtractionJobUuid } from '@tzurot/common-types/utils/deterministicUuid';
 import type { FactExtractionJobData } from '@tzurot/common-types/types/jobs';
 import { createLogger } from '@tzurot/common-types/utils/logger';
@@ -143,8 +143,8 @@ export class ExtractionTrigger {
         jobId, // deterministic over full pendingIds — identical retry dedups, widened batch does not
         attempts: 3,
         backoff: { type: 'exponential', delay: 5000 },
-        removeOnComplete: { count: 50, age: 24 * 3600 },
-        removeOnFail: { count: 100, age: 7 * 24 * 3600 },
+        removeOnComplete: FACT_EXTRACTION_RETENTION.COMPLETED,
+        removeOnFail: FACT_EXTRACTION_RETENTION.FAILED,
       });
 
       await this.redis.eval(

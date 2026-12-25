@@ -14,13 +14,13 @@ Five BullMQ queues exist. Names are defined in
 the `QUEUE_NAME` env var (default `ai-requests`) — so always resolve it from the
 environment rather than hardcoding it.
 
-| Queue               | Constant                       | Producer    | Consumer   | Carries                                                     |
-| ------------------- | ------------------------------ | ----------- | ---------- | ----------------------------------------------------------- |
-| `ai-requests`       | `QUEUE_NAME` (env, default)    | api-gateway | ai-worker  | LLM generation + audio/image preprocessing, imports/exports |
-| `scheduled-jobs`    | `SCHEDULED_QUEUE_NAME`         | ai-worker   | ai-worker  | Repeatable cron: pending-memory processing, cleanup         |
-| `fact-extraction`   | `FACT_EXTRACTION_QUEUE_NAME`   | ai-worker   | ai-worker  | Async fact extraction from episodes                         |
-| `release-broadcast` | `RELEASE_BROADCAST_QUEUE_NAME` | api-gateway | bot-client | Release-notes / broadcast DM delivery                       |
-| `retention-notify`  | `RETENTION_NOTIFY_QUEUE_NAME`  | api-gateway | bot-client | Retention warning-DM delivery                               |
+| Queue               | Constant                       | Producer               | Consumer   | Carries                                                     |
+| ------------------- | ------------------------------ | ---------------------- | ---------- | ----------------------------------------------------------- |
+| `ai-requests`       | `QUEUE_NAME` (env, default)    | api-gateway            | ai-worker  | LLM generation + audio/image preprocessing, imports/exports |
+| `scheduled-jobs`    | `SCHEDULED_QUEUE_NAME`         | ai-worker              | ai-worker  | Repeatable cron: pending-memory processing, cleanup         |
+| `fact-extraction`   | `FACT_EXTRACTION_QUEUE_NAME`   | ai-worker, api-gateway | ai-worker  | Async fact extraction from episodes                         |
+| `release-broadcast` | `RELEASE_BROADCAST_QUEUE_NAME` | api-gateway            | bot-client | Release-notes / broadcast DM delivery                       |
+| `retention-notify`  | `RETENTION_NOTIFY_QUEUE_NAME`  | api-gateway            | bot-client | Retention warning-DM delivery                               |
 
 bot-client also opens a `QUEUE_NAME` handle for multi-tag state.
 

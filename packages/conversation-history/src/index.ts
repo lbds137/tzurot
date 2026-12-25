@@ -48,6 +48,13 @@ export { writeTriggerReferences } from './triggerReferenceWriter.js';
 export { ConversationRetentionService } from './ConversationRetentionService.js';
 export { ConversationSyncService } from './ConversationSyncService.js';
 export { propagateDeletionToFacts } from './memoryDeletionPropagation.js';
+export {
+  propagateUserEditToMemories,
+  retireFactsOfMemories,
+  type ConversationSyncEditHooks,
+  type FactReextractionEnqueuer,
+  type MemoryContentWriter,
+} from './memoryEditPropagation.js';
 export { eraseForgottenMemories } from './forgottenMemoryErase.js';
 export { findUsableAssistantSummariesByTriggerIds } from './assistantSummaryLookup.js';
 export { findImmediateTriggerRow, triggerMemoryExists } from './legacyIncognitoEvidence.js';

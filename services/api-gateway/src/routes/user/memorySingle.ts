@@ -216,9 +216,9 @@ export const handleUpdateMemory = (deps: RouteDeps): RequestHandler => {
 
 /**
  * The single `memories.content` writer (guard:memory-content-writers allowlists
- * this file only): every content edit — the memory PATCH route and the
- * conversation-reply edit — goes through here so the summary reset and the
- * re-embed can never be skipped.
+ * this file only): every content edit — the memory PATCH route, the
+ * conversation-reply edit, and user-message edit sync — goes through here so
+ * the summary reset and the re-embed can never be skipped.
  *
  * Re-embeds the edited content so semantic search matches what the memory
  * now says: editing content while keeping the old vector makes retrieval
@@ -227,12 +227,15 @@ export const handleUpdateMemory = (deps: RouteDeps): RequestHandler => {
  * wrongly matched) is computed BEFORE the write so content and embedding
  * commit in one transaction; a partial commit would resurrect the exact
  * stale-vector bug this route guards against. Callers pass already-trimmed
- * content where trimming matters (the PATCH schema trims).
+ * content where trimming matters (the PATCH schema trims). Pass
+ * `{ clearFactsExtractedAt: true }` when derived facts are retired and the
+ * memory must become eligible for re-extraction.
  */
 export async function writeMemoryContent(
   prisma: PrismaClient,
   memoryId: string,
-  content: string
+  content: string,
+  options?: { readonly clearFactsExtractedAt?: boolean }
 ): Promise<Prisma.MemoryGetPayload<{ include: typeof PERSONALITY_INCLUDE }>> {
   const vector = await computeMemoryVector(memoryId, content);
   const [memory] = await prisma.$transaction([
@@ -254,6 +257,7 @@ export async function writeMemoryContent(
         summaryRequestedAt: null,
         summaryCompletedAt: null,
         summaryLastError: null,
+        ...(options?.clearFactsExtractedAt === true ? { factsExtractedAt: null } : {}),
         // Not cleared on edit: the trace records how the model reasoned when
         // it replied, and sync's keepNonNullColumns relies on no write path
         // clearing it.
