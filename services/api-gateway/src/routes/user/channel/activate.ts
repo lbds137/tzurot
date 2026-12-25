@@ -119,7 +119,13 @@ export const handleActivateChannel = (deps: RouteDeps): RequestHandler => {
     // Look up personality by slug
     const personality = await prisma.personality.findUnique({
       where: { slug: personalitySlug },
-      select: { id: true, displayName: true, isPublic: true, ownerId: true },
+      select: {
+        id: true,
+        displayName: true,
+        isPublic: true,
+        closedToNewUsers: true,
+        ownerId: true,
+      },
     });
 
     if (personality === null) {
@@ -134,6 +140,7 @@ export const handleActivateChannel = (deps: RouteDeps): RequestHandler => {
       userId: user.id,
       personalityId: personality.id,
       isPublic: personality.isPublic,
+      closedToNewUsers: personality.closedToNewUsers,
       ownerId: personality.ownerId,
       discordUserId,
     });

@@ -158,10 +158,11 @@ export const handleDeleteAccount = (deps: RouteDeps): RequestHandler =>
 
     let summary: AccountDeletionSummary;
     try {
-      // self-serve mode: deletes owned characters for everyone (the user is
-      // warned loudly at token-issue time). The service owns both the DB
-      // transaction and the off-DB cleanup (avatar unlink, cache eviction +
-      // broadcast) — see AccountEraserService.
+      // self-serve mode: re-homes shared characters to the holding account
+      // (closed to new users, no Discord ID retained) and deletes unused
+      // characters along with all of the user's own data. The service owns
+      // both the DB transaction and off-DB cleanup (avatar unlink, cache
+      // eviction + broadcast) — see AccountEraserService.
       summary = await new AccountEraserService(deps).erase({
         userId,
         discordUserId,
@@ -175,6 +176,11 @@ export const handleDeleteAccount = (deps: RouteDeps): RequestHandler =>
       throw error;
     }
 
-    const { characterSlugs: _slugs, characterIds: _ids, ...clientSummary } = summary;
+    const {
+      characterSlugs: _slugs,
+      characterIds: _ids,
+      reHomedCharacterIds: _reHomedIds,
+      ...clientSummary
+    } = summary;
     sendCustomSuccess(res, { success: true, summary: clientSummary }, StatusCodes.OK);
   });

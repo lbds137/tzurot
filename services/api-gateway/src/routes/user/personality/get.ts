@@ -8,46 +8,17 @@ import { StatusCodes } from 'http-status-codes';
 import { PERSONALITY_DETAIL_SELECT } from '@tzurot/common-types/schemas/api/personality';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
-import { isBotOwner } from '@tzurot/common-types/utils/ownerMiddleware';
 import { asyncHandler } from '../../../utils/asyncHandler.js';
 import { resolveProvisionedUserId } from '../../../utils/resolveProvisionedUserId.js';
 import { sendCustomSuccess, sendError } from '../../../utils/responseHelpers.js';
 import { ErrorResponses } from '../../../utils/errorResponses.js';
 import type { ProvisionedRequest } from '../../../types.js';
 import { getParam } from '../../../utils/requestParams.js';
-import { canUserEditPersonality } from './helpers.js';
+import { canUserEditPersonality, canUserViewPersonality } from './helpers.js';
 import { formatPersonalityResponse } from './formatters.js';
 import type { RouteDeps } from '../../routeDeps.js';
 
 const logger = createLogger('user-personality-get');
-
-// --- Helper Functions ---
-
-async function checkUserAccess(
-  prisma: PrismaClient,
-  userId: string,
-  personality: { id: string; isPublic: boolean; ownerId: string },
-  discordUserId: string
-): Promise<boolean> {
-  if (isBotOwner(discordUserId)) {
-    return true;
-  }
-  if (personality.isPublic) {
-    return true;
-  }
-  if (personality.ownerId === userId) {
-    return true;
-  }
-
-  const ownerEntry = await prisma.personalityOwner.findUnique({
-    where: { personalityId_userId: { personalityId: personality.id, userId } },
-  });
-  if (ownerEntry !== null) {
-    return true;
-  }
-
-  return false;
-}
 
 // --- Handler Factory ---
 
@@ -67,7 +38,15 @@ function createHandler(prisma: PrismaClient) {
       return sendError(res, ErrorResponses.notFound('Personality'));
     }
 
-    const hasAccess = await checkUserAccess(prisma, userId, personality, discordUserId);
+    const hasAccess = await canUserViewPersonality({
+      prisma,
+      userId,
+      personalityId: personality.id,
+      isPublic: personality.isPublic,
+      closedToNewUsers: personality.closedToNewUsers,
+      ownerId: personality.ownerId,
+      discordUserId,
+    });
     if (!hasAccess) {
       return sendError(res, ErrorResponses.forbidden('You do not have access to this personality'));
     }

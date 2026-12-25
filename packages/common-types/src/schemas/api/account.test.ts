@@ -151,23 +151,60 @@ describe('IssueAccountDeleteTokenSchema', () => {
 });
 
 describe('DeleteAccountResponseSchema', () => {
-  it('accepts the deletion summary shape (no slugs/ids leak to the wire)', () => {
+  const BASE_SUMMARY = {
+    personas: 1,
+    characters: 1,
+    conversationMessages: 2,
+    memories: 3,
+    facts: 4,
+    factsSweptByTag: 5,
+    pendingMemories: 6,
+    diagnosticLogs: 7,
+    commandEvents: 8,
+    characterNames: ['XBot'],
+  };
+
+  it('accepts the deletion summary shape and defaults keptCharacterNames and charactersReHomed when omitted', () => {
+    const parsed = DeleteAccountResponseSchema.safeParse({
+      success: true,
+      summary: BASE_SUMMARY,
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.summary.keptCharacterNames).toEqual([]);
+      expect(parsed.data.summary.charactersReHomed).toBe(0);
+    }
+  });
+
+  it('preserves explicit keptCharacterNames and charactersReHomed values', () => {
     const parsed = DeleteAccountResponseSchema.safeParse({
       success: true,
       summary: {
-        personas: 1,
-        characters: 1,
-        conversationMessages: 2,
-        memories: 3,
-        facts: 4,
-        factsSweptByTag: 5,
-        pendingMemories: 6,
-        diagnosticLogs: 7,
-        commandEvents: 8,
-        characterNames: ['XBot'],
+        ...BASE_SUMMARY,
+        keptCharacterNames: ['SharedBot', 'HelperBot'],
+        charactersReHomed: 2,
       },
     });
     expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.summary.keptCharacterNames).toEqual(['SharedBot', 'HelperBot']);
+      expect(parsed.data.summary.charactersReHomed).toBe(2);
+    }
+  });
+
+  it('rejects negative or non-integer charactersReHomed', () => {
+    expect(
+      DeleteAccountResponseSchema.safeParse({
+        success: true,
+        summary: { ...BASE_SUMMARY, charactersReHomed: -1 },
+      }).success
+    ).toBe(false);
+    expect(
+      DeleteAccountResponseSchema.safeParse({
+        success: true,
+        summary: { ...BASE_SUMMARY, charactersReHomed: 1.5 },
+      }).success
+    ).toBe(false);
   });
 });
 

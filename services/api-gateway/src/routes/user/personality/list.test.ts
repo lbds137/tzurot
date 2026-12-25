@@ -100,6 +100,7 @@ describe('GET /api/user/personality (list)', () => {
     };
     mockPrisma.personality.findMany
       .mockResolvedValueOnce([publicPersonality])
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([]);
 
     const handler = getListHandler();
@@ -107,6 +108,28 @@ describe('GET /api/user/personality (list)', () => {
 
     await handler(req, res);
 
+    expect(mockPrisma.personality.findMany).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        where: { isPublic: true, closedToNewUsers: false },
+      })
+    );
+    expect(mockPrisma.personality.findMany).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        where: {
+          isPublic: true,
+          closedToNewUsers: true,
+          OR: [
+            { ownerId: MOCK_USER_ID },
+            { owners: { some: { userId: MOCK_USER_ID } } },
+            { memories: { some: { persona: { ownerId: MOCK_USER_ID } } } },
+            { conversationHistory: { some: { persona: { ownerId: MOCK_USER_ID } } } },
+            { memoryFacts: { some: { persona: { ownerId: MOCK_USER_ID } } } },
+          ],
+        },
+      })
+    );
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -123,6 +146,53 @@ describe('GET /api/user/personality (list)', () => {
     );
   });
 
+  it('deduplicates and sorts open public, closed public with data, and private owned alphabetically by name', async () => {
+    const openChar = {
+      id: 'p-z',
+      name: 'Zara',
+      displayName: 'Zara',
+      slug: 'zara',
+      ownerId: 'other-user',
+      isPublic: true,
+      tags: [],
+      owner: { discordId: 'other-discord-id' },
+    };
+    const closedChar = {
+      id: 'p-a',
+      name: 'Aria',
+      displayName: 'Aria',
+      slug: 'aria',
+      ownerId: 'sentinel-user',
+      isPublic: true,
+      tags: [],
+      owner: { discordId: 'sentinel-discord-id' },
+    };
+    const privateChar = {
+      id: 'p-m',
+      name: 'Mina',
+      displayName: 'Mina',
+      slug: 'mina',
+      ownerId: MOCK_USER_ID,
+      isPublic: false,
+      tags: [],
+      owner: { discordId: 'discord-123456789' },
+    };
+    mockPrisma.personality.findMany
+      .mockResolvedValueOnce([openChar])
+      .mockResolvedValueOnce([closedChar, openChar]) // duplicate id should dedupe
+      .mockResolvedValueOnce([privateChar]);
+
+    const handler = getListHandler();
+    const { req, res } = createMockReqRes();
+
+    await handler(req, res);
+
+    const payload = vi.mocked(res.json).mock.calls[0][0] as {
+      personalities: { id: string; name: string }[];
+    };
+    expect(payload.personalities.map(p => p.name)).toEqual(['Aria', 'Mina', 'Zara']);
+  });
+
   it('should return owned personalities with isOwned=true', async () => {
     const ownedPersonality = {
       id: 'personality-2',
@@ -134,6 +204,7 @@ describe('GET /api/user/personality (list)', () => {
       owner: { discordId: 'discord-123456789' },
     };
     mockPrisma.personality.findMany
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([ownedPersonality]);
 
@@ -171,6 +242,7 @@ describe('GET /api/user/personality (list)', () => {
           owner: { discordId: 'other-discord-id' },
         },
       ])
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([]);
 
     const handler = getListHandler();

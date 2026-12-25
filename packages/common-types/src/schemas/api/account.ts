@@ -81,14 +81,15 @@ export const AccountDeleteTokenSchema = z
   .regex(/^acctdel_[A-Za-z0-9_-]{16,64}$/, 'Invalid account delete token format')
   .brand<'AccountDeleteToken'>();
 
-/** One owned character with its cross-user blast radius. */
+/** One owned character with its cross-user reach. */
 export const OwnedCharacterImpactSchema = z.object({
   id: z.string(),
   name: z.string(),
   /** Distinct OTHER users with data involving this character (memories,
    *  history, or facts — or an explicit co-ownership grant). Same reach
-   *  definition the retention purge uses to decide re-home vs delete;
-   *  deleting the account deletes the character and that data for everyone. */
+   *  definition the retention purge uses to decide re-home vs delete:
+   *  shared characters are kept on the holding account and closed to new
+   *  people, while unused characters are deleted. */
   otherUsersWithData: z.number().int(),
 });
 
@@ -135,7 +136,11 @@ export const DeleteAccountResponseSchema = z.object({
     pendingMemories: z.number().int(),
     diagnosticLogs: z.number().int(),
     commandEvents: z.number().int(),
-    /** Names of the owned characters that were deleted for everyone. */
+    /** Names of the owned characters that were deleted (unused by other people). */
     characterNames: z.array(z.string()),
+    /** Names of the owned shared characters kept on the holding account and closed to new people. */
+    keptCharacterNames: z.array(z.string()).default([]),
+    /** Number of owned shared characters re-homed to the holding account. */
+    charactersReHomed: z.number().int().nonnegative().default(0),
   }),
 });

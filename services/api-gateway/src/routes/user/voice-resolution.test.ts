@@ -124,6 +124,7 @@ describe('user/voice-resolution route', () => {
       name: 'Alice',
       voiceEnabled: true,
       isPublic: true,
+      closedToNewUsers: false,
       ownerId: 'owner-uuid-1',
     });
     mockPrisma.user.findUnique.mockResolvedValue({ id: 'user-uuid-1' });
@@ -172,6 +173,7 @@ describe('user/voice-resolution route', () => {
       name: 'Alice',
       voiceEnabled: false,
       isPublic: true,
+      closedToNewUsers: false,
       ownerId: 'owner-uuid-1',
     });
     mockPrisma.user.findUnique.mockResolvedValue({ id: 'user-uuid-1' });
@@ -226,6 +228,7 @@ describe('user/voice-resolution route', () => {
       name: 'Alice',
       voiceEnabled: true,
       isPublic: true,
+      closedToNewUsers: false,
       ownerId: 'owner-uuid-1',
     });
     mockPrisma.user.findUnique.mockResolvedValue({ id: 'user-uuid-1' });
@@ -255,6 +258,7 @@ describe('user/voice-resolution route', () => {
       name: 'Alice',
       voiceEnabled: true,
       isPublic: true,
+      closedToNewUsers: false,
       ownerId: 'owner-uuid-1',
     });
     mockPrisma.user.findUnique.mockResolvedValue({ id: 'user-uuid-1' });
@@ -295,6 +299,7 @@ describe('user/voice-resolution route', () => {
       name: 'SecretAlice',
       voiceEnabled: true,
       isPublic: false,
+      closedToNewUsers: false,
       ownerId: 'other-user-uuid',
     });
     mockPrisma.user.findUnique.mockResolvedValue({ id: 'user-uuid-1' });
@@ -333,6 +338,7 @@ describe('user/voice-resolution route', () => {
       name: 'SecretAlice',
       voiceEnabled: true,
       isPublic: false,
+      closedToNewUsers: false,
       ownerId: 'other-user-uuid',
     });
     mockPrisma.user.findUnique.mockResolvedValue({ id: 'user-uuid-1' });
@@ -373,6 +379,7 @@ describe('user/voice-resolution route', () => {
       name: 'MyPrivateAlice',
       voiceEnabled: true,
       isPublic: false,
+      closedToNewUsers: false,
       ownerId: 'user-uuid-1',
     });
     mockPrisma.user.findUnique.mockResolvedValue({ id: 'user-uuid-1' });
@@ -404,6 +411,7 @@ describe('user/voice-resolution route', () => {
       name: 'CoOwnedAlice',
       voiceEnabled: true,
       isPublic: false,
+      closedToNewUsers: false,
       ownerId: 'other-user-uuid',
     });
     mockPrisma.user.findUnique.mockResolvedValue({ id: 'user-uuid-1' });
@@ -445,6 +453,7 @@ describe('user/voice-resolution route', () => {
       name: 'Alice',
       voiceEnabled: true,
       isPublic: true,
+      closedToNewUsers: false,
       ownerId: 'owner-uuid-1',
     });
     mockPrisma.user.findUnique.mockResolvedValue({ id: 'user-uuid-1' });
@@ -479,6 +488,7 @@ describe('user/voice-resolution route', () => {
       name: 'Alice',
       voiceEnabled: true,
       isPublic: true,
+      closedToNewUsers: false,
       ownerId: 'owner-uuid-1',
     });
     mockPrisma.user.findUnique.mockResolvedValue({ id: 'user-uuid-1' });

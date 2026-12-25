@@ -37,6 +37,7 @@ import {
   ListPersonalitiesResponseSchema,
   ListPersonalityAliasesResponseSchema,
   PersonalityCreateSchema,
+  PersonalityDeletePreviewResponseSchema,
   PersonalityUpdateSchema,
   RemovePersonalityAliasResponseSchema,
   SetVisibilitySchema,
@@ -121,6 +122,18 @@ export const userOwnershipRoutes = {
     input: SetVisibilitySchema,
     output: GetPersonalityResponseSchema,
     requiresProvisionedUser: true,
+  },
+
+  getPersonalityDeletePreview: {
+    audience: 'user',
+    method: 'get',
+    path: '/personality/:slug/delete-preview',
+    id: 'getPersonalityDeletePreview',
+    params: { slug: z.string() },
+    output: PersonalityDeletePreviewResponseSchema,
+    requiresProvisionedUser: true,
+    meta: { safeRead: true },
+    timeoutMs: GATEWAY_TIMEOUTS.DEFERRED,
   },
 
   deletePersonality: {

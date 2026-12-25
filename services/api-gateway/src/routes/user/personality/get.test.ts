@@ -68,6 +68,7 @@ describe('GET /api/user/personality/:slug', () => {
       name: 'Private',
       slug: 'private-char',
       isPublic: false,
+      closedToNewUsers: false,
       ownerId: 'other-user',
       avatarData: null,
       voiceReferenceType: null,
@@ -81,6 +82,79 @@ describe('GET /api/user/personality/:slug', () => {
     await handler(req, res);
 
     expect(res.status).toHaveBeenCalledWith(403);
+  });
+
+  it('should return 403 for closed public personality when caller has no data with it', async () => {
+    mockPrisma.personality.findUnique.mockResolvedValue({
+      id: 'personality-closed-1',
+      name: 'Closed Character',
+      slug: 'closed-char',
+      isPublic: true,
+      closedToNewUsers: true,
+      ownerId: 'sentinel-user',
+      avatarData: null,
+      voiceReferenceType: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const handler = getPersonalityHandler();
+    const { req, res } = createMockReqRes({}, { slug: 'closed-char' });
+
+    await handler(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(403);
+  });
+
+  it('should return 200 for closed public personality when caller already has data with it', async () => {
+    mockPrisma.personality.findUnique.mockResolvedValue({
+      id: 'personality-closed-2',
+      name: 'Closed Character',
+      displayName: 'Closed',
+      slug: 'closed-char',
+      characterInfo: 'Closed info',
+      personalityTraits: 'Calm',
+      personalityTone: null,
+      personalityAge: null,
+      personalityAppearance: null,
+      personalityLikes: null,
+      personalityDislikes: null,
+      conversationalGoals: null,
+      conversationalExamples: null,
+      errorMessage: null,
+      birthMonth: null,
+      birthDay: null,
+      birthYear: null,
+      isPublic: true,
+      definitionPublic: false,
+      closedToNewUsers: true,
+      voiceEnabled: false,
+      imageEnabled: false,
+      ownerId: 'sentinel-user',
+      avatarData: null,
+      voiceReferenceType: null,
+      customFields: null,
+      tags: [],
+      systemPromptId: null,
+      voiceSettings: null,
+      imageSettings: null,
+      createdAt: new Date('2024-01-01'),
+      updatedAt: new Date('2024-01-02'),
+    });
+    mockPrisma.memory.findFirst.mockResolvedValue({ id: 'mem-1' });
+
+    const handler = getPersonalityHandler();
+    const { req, res } = createMockReqRes({}, { slug: 'closed-char' });
+
+    await handler(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        personality: expect.objectContaining({ id: 'personality-closed-2' }),
+        canEdit: false,
+      })
+    );
   });
 
   it('should return public personality', async () => {
@@ -104,6 +178,7 @@ describe('GET /api/user/personality/:slug', () => {
       birthYear: null,
       isPublic: true,
       definitionPublic: false,
+      closedToNewUsers: false,
       voiceEnabled: false,
       imageEnabled: false,
       ownerId: 'other-user',
@@ -158,6 +233,7 @@ describe('GET /api/user/personality/:slug', () => {
       birthYear: null,
       isPublic: true,
       definitionPublic: true,
+      closedToNewUsers: false,
       voiceEnabled: false,
       imageEnabled: false,
       ownerId: 'other-user',
@@ -205,6 +281,7 @@ describe('GET /api/user/personality/:slug', () => {
       birthYear: null,
       isPublic: false,
       definitionPublic: false,
+      closedToNewUsers: false,
       voiceEnabled: false,
       imageEnabled: false,
       ownerId: MOCK_USER_ID,

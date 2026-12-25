@@ -12,7 +12,7 @@ import {
   mapLlmConfigFromDb,
   type MappedLlmConfig,
 } from '@tzurot/common-types/services/LlmConfigMapper';
-import { type PrismaClient } from '@tzurot/common-types/services/prisma';
+import { type Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { isBotOwner } from '@tzurot/common-types/utils/ownerMiddleware';
 import type { DatabasePersonality } from './PersonalityValidator.js';
@@ -75,27 +75,41 @@ export class PersonalityLoader {
    *
    * Access is granted if:
    * - No ownerUuid provided (internal operations or bot owner bypass)
-   * - Personality is public OR user is owner
+   * - Personality is open public (`isPublic: true, closedToNewUsers: false`)
+   * - User owns or co-owns the personality
+   * - Personality is closed public (`isPublic: true, closedToNewUsers: true`) AND
+   *   user already has memories, conversation history, or extracted facts with it
    *
-   * @param ownerUuid - User's database UUID for ownership check (optional)
+   * @param ownerUuid - User's database UUID for ownership/data check (optional)
    * @returns Prisma where clause for access control, or undefined if no filtering needed
    */
-  private buildAccessFilter(
-    ownerUuid?: string
-  ): { OR: ({ isPublic: boolean } | { ownerId: string })[] } | { isPublic: true } | undefined {
+  private buildAccessFilter(ownerUuid?: string): Prisma.PersonalityWhereInput | undefined {
     if (ownerUuid === undefined || ownerUuid === '') {
       // No access control - internal operations or bot owner bypass
       return undefined;
     }
 
-    // User not in database - can only access public personalities
+    // User not in database - can only access open public personalities
     if (ownerUuid === PersonalityLoader.PUBLIC_ONLY_SENTINEL) {
-      return { isPublic: true };
+      return { isPublic: true, closedToNewUsers: false };
     }
 
-    // User must have access: personality is public OR user is owner
+    // User must have access: open public, owned/co-owned, or closed public with existing data
     return {
-      OR: [{ isPublic: true }, { ownerId: ownerUuid }],
+      OR: [
+        { isPublic: true, closedToNewUsers: false },
+        { ownerId: ownerUuid },
+        { owners: { some: { userId: ownerUuid } } },
+        {
+          isPublic: true,
+          closedToNewUsers: true,
+          OR: [
+            { memories: { some: { persona: { ownerId: ownerUuid } } } },
+            { conversationHistory: { some: { persona: { ownerId: ownerUuid } } } },
+            { memoryFacts: { some: { persona: { ownerId: ownerUuid } } } },
+          ],
+        },
+      ],
     };
   }
 
@@ -228,8 +242,10 @@ export class PersonalityLoader {
    *
    * Access Control:
    * When userId is provided, only returns personalities that are:
-   * - Public (isPublic = true), OR
-   * - Owned by the requesting user (ownerId = userId), OR
+   * - Open public (isPublic = true, closedToNewUsers = false), OR
+   * - Owned or co-owned by the requesting user, OR
+   * - Closed public (isPublic = true, closedToNewUsers = true) where the user
+   *   already has memories, conversation history, or extracted facts, OR
    * - Requested by the bot owner (admin bypass)
    *
    * @param nameOrId - Personality name, UUID, slug, or alias

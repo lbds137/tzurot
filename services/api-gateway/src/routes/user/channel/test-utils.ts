@@ -113,6 +113,7 @@ export function createMockPersonality(
     displayName: 'Test Character',
     slug: 'test-character',
     isPublic: true,
+    closedToNewUsers: false,
     ownerId: MOCK_USER_UUID,
     ...overrides,
   };

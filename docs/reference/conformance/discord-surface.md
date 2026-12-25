@@ -230,8 +230,9 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/character/dashboardButtons.ts | id | 5 |
 | services/bot-client/src/commands/character/dashboardButtons.ts | message | 1 |
 | services/bot-client/src/commands/character/dashboardButtons.ts | user | 4 |
-| services/bot-client/src/commands/character/dashboardDeleteHandlers.ts | id | 4 |
-| services/bot-client/src/commands/character/dashboardDeleteHandlers.ts | user | 4 |
+| services/bot-client/src/commands/character/dashboardDeleteHandlers.ts | escapeMarkdown | 2 |
+| services/bot-client/src/commands/character/dashboardDeleteHandlers.ts | id | 5 |
+| services/bot-client/src/commands/character/dashboardDeleteHandlers.ts | user | 5 |
 | services/bot-client/src/commands/character/edit.ts | escapeMarkdown | 2 |
 | services/bot-client/src/commands/character/edit.ts | id | 2 |
 | services/bot-client/src/commands/character/export.ts | id | 1 |
@@ -825,7 +826,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/settings/apikey/test.ts | setTimestamp | 3 |
 | services/bot-client/src/commands/settings/apikey/test.ts | setTitle | 3 |
 | services/bot-client/src/commands/settings/data/delete.ts | customId | 2 |
-| services/bot-client/src/commands/settings/data/delete.ts | escapeMarkdown | 2 |
+| services/bot-client/src/commands/settings/data/delete.ts | escapeMarkdown | 4 |
 | services/bot-client/src/commands/settings/data/delete.ts | id | 2 |
 | services/bot-client/src/commands/settings/data/delete.ts | user | 1 |
 | services/bot-client/src/commands/settings/data/export.ts | RelativeTime | 1 |
@@ -2404,7 +2405,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/character/create.ts | MessageFlags.Ephemeral | 1 |
 | services/bot-client/src/commands/character/dashboard.ts | MessageFlags.Ephemeral | 3 |
 | services/bot-client/src/commands/character/dashboardActions.ts | MessageFlags.Ephemeral | 2 |
-| services/bot-client/src/commands/character/dashboardDeleteHandlers.ts | MessageFlags.Ephemeral | 2 |
+| services/bot-client/src/commands/character/dashboardDeleteHandlers.ts | MessageFlags.Ephemeral | 3 |
 | services/bot-client/src/commands/character/view.ts | MessageFlags.Ephemeral | 1 |
 | services/bot-client/src/commands/character/view.ts | MessageFlags.IsComponentsV2 | 3 |
 | services/bot-client/src/commands/character/viewEdit.ts | MessageFlags.IsComponentsV2 | 1 |
@@ -2505,7 +2506,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/character/dashboardActions.ts | reply | 2 |
 | services/bot-client/src/commands/character/dashboardButtons.ts | editReply | 1 |
 | services/bot-client/src/commands/character/dashboardDeleteHandlers.ts | editReply | 1 |
-| services/bot-client/src/commands/character/dashboardDeleteHandlers.ts | followUp | 2 |
+| services/bot-client/src/commands/character/dashboardDeleteHandlers.ts | followUp | 3 |
 | services/bot-client/src/commands/character/dashboardDeleteHandlers.ts | update | 1 |
 | services/bot-client/src/commands/character/importConfirmation.ts | update | 1 |
 | services/bot-client/src/commands/character/view.ts | deferReply | 1 |
@@ -2897,9 +2898,9 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/character/dashboardButtons.ts | components | 1 |
 | services/bot-client/src/commands/character/dashboardButtons.ts | embeds | 1 |
 | services/bot-client/src/commands/character/dashboardDeleteHandlers.ts | components | 2 |
-| services/bot-client/src/commands/character/dashboardDeleteHandlers.ts | content | 3 |
+| services/bot-client/src/commands/character/dashboardDeleteHandlers.ts | content | 4 |
 | services/bot-client/src/commands/character/dashboardDeleteHandlers.ts | embeds | 2 |
-| services/bot-client/src/commands/character/dashboardDeleteHandlers.ts | flags | 2 |
+| services/bot-client/src/commands/character/dashboardDeleteHandlers.ts | flags | 3 |
 | services/bot-client/src/commands/character/importConfirmation.ts | components | 1 |
 | services/bot-client/src/commands/character/importConfirmation.ts | content | 1 |
 | services/bot-client/src/commands/character/importConfirmation.ts | embeds | 1 |
@@ -3202,4 +3203,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3132 entries across 7152 sites.
+Total: 3133 entries across 7162 sites.

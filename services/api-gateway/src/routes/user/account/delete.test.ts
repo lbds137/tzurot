@@ -126,9 +126,14 @@ const SUMMARY = {
   factsSweptByTag: 2,
   pendingMemories: 1,
   diagnosticLogs: 1,
+  commandEvents: 0,
   characterNames: ['XBot'],
+  keptCharacterNames: ['SharedBot'],
+  charactersReHomed: 1,
   characterSlugs: ['xbot'],
   characterIds: ['x1'],
+  reHomedCharacterIds: ['shared-1'],
+  auditLogId: null,
 };
 
 describe('Account Deletion Routes', () => {
@@ -234,6 +239,8 @@ describe('Account Deletion Routes', () => {
       expect(memoryModeMock.disableAll).toHaveBeenCalledTimes(2);
       expect(memoryModeMock.disableAll).toHaveBeenCalledWith('discord-user-123');
       expect(deps.cacheInvalidationService?.invalidatePersonality).toHaveBeenCalledWith('x1');
+      expect(deps.cacheInvalidationService?.invalidatePersonality).toHaveBeenCalledWith('shared-1');
+      expect(deleteAvatarsMock).toHaveBeenCalledTimes(1);
       expect(deleteAvatarsMock).toHaveBeenCalledWith('xbot', 'Account delete');
       // The provisioning cache must be evicted so the next request re-creates
       // the row instead of returning the dead userId (FK-violation guard):
@@ -244,8 +251,11 @@ describe('Account Deletion Routes', () => {
       const payload = (res.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
       expect(payload.success).toBe(true);
       expect(payload.summary.characterNames).toEqual(['XBot']);
+      expect(payload.summary.keptCharacterNames).toEqual(['SharedBot']);
+      expect(payload.summary.charactersReHomed).toBe(1);
       expect(payload.summary.characterSlugs).toBeUndefined();
       expect(payload.summary.characterIds).toBeUndefined();
+      expect(payload.summary.reHomedCharacterIds).toBeUndefined();
     });
 
     it('best-effort cleanup failures never fail the response', async () => {

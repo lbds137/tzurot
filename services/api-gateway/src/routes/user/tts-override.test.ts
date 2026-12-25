@@ -222,6 +222,7 @@ describe('user/tts-override routes', () => {
         name: 'Alice',
         ownerId: 'owner-uuid-1',
         isPublic: true,
+        closedToNewUsers: false,
       } satisfies VisiblePersonality);
       vi.mocked(mockPrisma.ttsConfig.findFirst).mockResolvedValue(null);
       const handler = buildHandler(handleSetTtsOverride);
@@ -246,6 +247,7 @@ describe('user/tts-override routes', () => {
         name: 'Alice',
         ownerId: 'owner-uuid-1',
         isPublic: true,
+        closedToNewUsers: false,
       } satisfies VisiblePersonality);
       vi.mocked(mockPrisma.ttsConfig.findFirst).mockResolvedValue({
         id: VALID_UUID_B,
@@ -286,6 +288,7 @@ describe('user/tts-override routes', () => {
         name: 'SecretAlice',
         ownerId: 'owner-uuid-private',
         isPublic: false,
+        closedToNewUsers: false,
       } satisfies VisiblePersonality);
       // No co-ownership row either — the caller has no visibility path.
       vi.mocked(mockPrisma.personalityOwner.findUnique).mockResolvedValue(null);
@@ -301,7 +304,14 @@ describe('user/tts-override routes', () => {
       // Seam: the gate loads the personality by the request's personalityId.
       expect(mockPrisma.personality.findUnique).toHaveBeenCalledWith({
         where: { id: VALID_UUID_A },
-        select: { id: true, slug: true, name: true, ownerId: true, isPublic: true },
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          ownerId: true,
+          isPublic: true,
+          closedToNewUsers: true,
+        },
       });
       expect(status).toHaveBeenCalledWith(404);
       expect(json).toHaveBeenCalledWith(

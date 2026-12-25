@@ -338,8 +338,26 @@ export const ListPersonalitiesResponseSchema = z.object({
 export type ListPersonalitiesResponse = z.infer<typeof ListPersonalitiesResponseSchema>;
 
 // ============================================================================
+// GET /user/personality/:slug/delete-preview
+// Previews whether deleting a personality will remove it or retain it
+// on the holding account for other active users
+// ============================================================================
+
+export const PersonalityDeletePreviewResponseSchema = z.object({
+  slug: z.string(),
+  name: z.string(),
+  otherUsersWithData: z.number().int().nonnegative(),
+  willRetain: z.boolean(),
+});
+
+export type PersonalityDeletePreviewResponse = z.infer<
+  typeof PersonalityDeletePreviewResponseSchema
+>;
+
+// ============================================================================
 // DELETE /user/personality/:slug
-// Deletes a personality and all associated data
+// Deletes a personality (or retains it on the holding account when other
+// users have data with it)
 // ============================================================================
 
 /** Counts of deleted related records for user feedback */
@@ -358,10 +376,12 @@ const DeletedCountsSchema = z.object({
 
 export const DeletePersonalityResponseSchema = z.object({
   success: z.literal(true),
-  /** The slug of the deleted personality */
+  /** The slug of the deleted (or retained) personality */
   deletedSlug: z.string(),
-  /** The name of the deleted personality (for user-friendly feedback) */
+  /** The name of the deleted (or retained) personality (for user-friendly feedback) */
   deletedName: z.string(),
+  /** True when the character was retained on the holding account instead of hard-deleted */
+  retained: z.boolean(),
   /** Counts of deleted related records */
   deletedCounts: DeletedCountsSchema,
 });
@@ -647,6 +667,7 @@ export const PERSONALITY_DETAIL_SELECT = {
   birthYear: true,
   isPublic: true,
   definitionPublic: true,
+  closedToNewUsers: true,
   voiceEnabled: true,
   imageEnabled: true,
   ownerId: true,

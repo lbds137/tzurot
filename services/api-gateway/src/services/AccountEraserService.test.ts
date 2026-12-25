@@ -57,8 +57,10 @@ function makeSummary(overrides: Partial<AccountDeletionSummary> = {}): AccountDe
     commandEvents: 0,
     charactersReHomed: 0,
     characterNames: ['XBot', 'YBot'],
+    keptCharacterNames: [],
     characterSlugs: ['xbot', 'ybot'],
     characterIds: ['x1', 'x2'],
+    reHomedCharacterIds: [],
     auditLogId: null,
     ...overrides,
   };
@@ -123,6 +125,33 @@ describe('AccountEraserService.erase', () => {
     });
 
     expect(mockDeleteAccount).toHaveBeenCalledWith('u1', 'd1', 'self-serve', null);
+  });
+
+  it('invalidates personality cache for BOTH deleted and re-homed characters without unlinking re-homed avatars', async () => {
+    const summary = makeSummary({
+      characters: 1,
+      charactersReHomed: 1,
+      characterNames: ['Solo'],
+      keptCharacterNames: ['Shared'],
+      characterSlugs: ['solo'],
+      characterIds: ['solo-id'],
+      reHomedCharacterIds: ['shared-id'],
+    });
+    mockDeleteAccount.mockResolvedValue(summary);
+    const { deps, invalidatePersonality } = makeDeps();
+
+    await new AccountEraserService(deps).erase({
+      userId: 'u1',
+      discordUserId: 'd1',
+      mode: 'self-serve',
+    });
+
+    expect(invalidatePersonality).toHaveBeenCalledWith('solo-id');
+    expect(invalidatePersonality).toHaveBeenCalledWith('shared-id');
+    expect(invalidatePersonality).toHaveBeenCalledTimes(2);
+    // Avatars are unlinked ONLY for deleted characters, never re-homed survivors.
+    expect(mockDeleteAvatars).toHaveBeenCalledTimes(1);
+    expect(mockDeleteAvatars).toHaveBeenCalledWith('solo', expect.any(String));
   });
 
   it('still succeeds when the cross-process broadcast throws (best-effort swallow)', async () => {

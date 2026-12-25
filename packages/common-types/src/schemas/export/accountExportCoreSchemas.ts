@@ -134,6 +134,7 @@ export const ExportCharacterSchema = z
     voiceReferenceType: z.string().nullable(),
     configDefaults: z.unknown().nullable(),
     originalOwnerDiscordId: z.string().nullable(),
+    closedToNewUsers: z.boolean(),
     tags: z.array(z.string()),
     rosterBlurb: z.string().nullable(),
     rosterBlurbSourceHash: z.string().nullable(),

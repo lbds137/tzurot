@@ -913,6 +913,27 @@ export class UserClient {
     });
   }
 
+  /**
+   * @safeRead Server-side has no observable mutation — safe to cache client-side.
+   */
+  async getPersonalityDeletePreview(slug: string): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.getPersonalityDeletePreview.output>>> {
+    const fullPath = `/api/user/personality/${encodeURIComponent(slug)}/delete-preview`;
+    return callGateway({
+      baseUrl: this.baseUrl,
+      serviceSecret: this.serviceSecret,
+      method: 'GET',
+      path: fullPath,
+      headers: {
+        'X-User-Id': this.actor,
+        'X-User-Username': encodeURIComponent(this.user.username),
+        'X-User-DisplayName': encodeURIComponent(this.user.displayName),
+        'X-User-Is-Bot': String(this.user.isBot),
+      },
+      outputSchema: ROUTE_MANIFEST.getPersonalityDeletePreview.output,
+      timeoutMs: ROUTE_MANIFEST.getPersonalityDeletePreview.timeoutMs,
+    });
+  }
+
   async deletePersonality(slug: string): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.deletePersonality.output>>> {
     const fullPath = `/api/user/personality/${encodeURIComponent(slug)}`;
     return callGateway({

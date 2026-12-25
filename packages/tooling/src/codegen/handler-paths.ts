@@ -51,6 +51,7 @@ const USER_ACCOUNT_DELETE = '../user/account/delete.js';
 const USER_FEEDBACK = '../user/feedback.js';
 const USER_MODEL_OVERRIDE = '../user/model-override.js';
 const USER_PERSONALITY_DEFAULT_CONFIG = '../user/personality/default-config.js';
+const USER_PERSONALITY_DELETE = '../user/personality/delete.js';
 const USER_PERSONA_CRUD = '../user/persona/crud.js';
 const USER_PERSONA_OVERRIDE = '../user/persona/override.js';
 const ADMIN_BROADCAST = '../admin/broadcast.js';
@@ -209,8 +210,9 @@ const PATH_MAP: Readonly<Record<string, string>> = {
   // User personality
   clearPersonalityDefaultConfig: USER_PERSONALITY_DEFAULT_CONFIG,
   createPersonality: '../user/personality/create.js',
-  deletePersonality: '../user/personality/delete.js',
+  deletePersonality: USER_PERSONALITY_DELETE,
   getPersonality: '../user/personality/get.js',
+  getPersonalityDeletePreview: USER_PERSONALITY_DELETE,
   listPersonalities: '../user/personality/list.js',
   setPersonalityDefaultConfig: USER_PERSONALITY_DEFAULT_CONFIG,
   setPersonalityVisibility: '../user/personality/visibility.js',

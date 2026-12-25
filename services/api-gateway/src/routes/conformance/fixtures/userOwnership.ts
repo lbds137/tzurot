@@ -65,6 +65,13 @@ export const userOwnershipFixtures: Record<string, ConformanceEntry> = {
     body: { isPublic: true },
   },
 
+  getPersonalityDeletePreview: {
+    seed: async ctx => {
+      await createPersonality(ctx, 'conf-delete-preview-personality');
+    },
+    params: { slug: 'conf-delete-preview-personality' },
+  },
+
   deletePersonality: {
     seed: async ctx => {
       await createPersonality(ctx, 'conf-delete-personality');
