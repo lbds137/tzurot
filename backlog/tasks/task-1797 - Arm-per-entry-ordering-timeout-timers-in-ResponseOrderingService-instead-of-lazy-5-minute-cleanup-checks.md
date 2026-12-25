@@ -3,11 +3,11 @@ id: TASK-1797
 title: >-
   Arm per-entry ordering timeout timers in ResponseOrderingService instead of
   lazy 5-minute cleanup checks
-status: In Progress
+status: Done
 assignee:
   - tzurot-b
 created_date: '2026-12-20T16:32:14Z'
-updated_date: '2026-12-25T05:16:01Z'
+updated_date: '2026-12-25T07:02:04Z'
 labels:
   - area:bot-client
   - size:S
@@ -26,3 +26,9 @@ What: arm a per-entry timer when a result is buffered so it releases at MAX_WAIT
 
 Acceptance: fake-timer unit test proves a buffered reply in a quiet channel releases promptly at MAX_WAIT_MS rather than 1.5x MAX_WAIT_MS, with no timer leaks on normal delivery or shutdown.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Shipped in PR #3095 (68241f8a6): single per-channel head timer on ChannelQueue, per-channel channelLocks serialization, timeout callback error logging, and fake-timer regression tests. Carried 3 r2 lows to next-pr-lows.md.
+<!-- SECTION:NOTES:END -->
