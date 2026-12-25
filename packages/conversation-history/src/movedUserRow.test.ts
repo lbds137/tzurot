@@ -10,8 +10,11 @@ describe('isMovedUserRow', () => {
     expect(isMovedUserRow({ role: MessageRole.User, discordMessageId: [NEWER, OLDER] })).toBe(true);
   });
 
-  it('returns false for a single-id user row or ascending user ids', () => {
+  it('returns false for a single-id user row, equal ids, or ascending user ids', () => {
     expect(isMovedUserRow({ role: MessageRole.User, discordMessageId: [OLDER] })).toBe(false);
+    expect(isMovedUserRow({ role: MessageRole.User, discordMessageId: [OLDER, OLDER] })).toBe(
+      false
+    );
     expect(isMovedUserRow({ role: MessageRole.User, discordMessageId: [OLDER, NEWER] })).toBe(
       false
     );

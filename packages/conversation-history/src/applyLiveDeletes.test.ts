@@ -8,6 +8,7 @@ import { MessageRole } from '@tzurot/common-types/constants/message';
 import { PLURALKIT_APP_ID } from '@tzurot/common-types/constants/proxyBots';
 import { PROXY_REPOST, SYNC_LIMITS } from '@tzurot/common-types/constants/timing';
 import { type ProxyMessageLookup } from '@tzurot/common-types/services/pluralKitMessageLookup';
+import { mainPoolTransactionOptions } from '@tzurot/common-types/services/poolConfig';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { msToSnowflake } from '@tzurot/common-types/utils/snowflakeTime';
 import { TTLCache } from '@tzurot/common-types/utils/TTLCache';
@@ -17,11 +18,19 @@ const {
   mockLockHistoryRows,
   mockMergeMessageMetadata,
   mockJudgeMissingUserRows,
+  mockLoggerDebug,
+  mockLoggerInfo,
+  mockLoggerWarn,
+  mockLoggerError,
 } = vi.hoisted(() => ({
   mockForgetDeletedMessages: vi.fn(),
   mockLockHistoryRows: vi.fn(),
   mockMergeMessageMetadata: vi.fn(),
   mockJudgeMissingUserRows: vi.fn(),
+  mockLoggerDebug: vi.fn(),
+  mockLoggerInfo: vi.fn(),
+  mockLoggerWarn: vi.fn(),
+  mockLoggerError: vi.fn(),
 }));
 
 vi.mock('./forgetDeletedMessages.js', () => ({
@@ -45,10 +54,10 @@ vi.mock('@tzurot/common-types/utils/logger', async importOriginal => {
   return {
     ...actual,
     createLogger: () => ({
-      debug: vi.fn(),
-      info: vi.fn(),
-      warn: vi.fn(),
-      error: vi.fn(),
+      debug: mockLoggerDebug,
+      info: mockLoggerInfo,
+      warn: mockLoggerWarn,
+      error: mockLoggerError,
     }),
   };
 });
@@ -141,22 +150,59 @@ describe('applyLiveDeletes (unit)', () => {
       deferred: [],
       unmatched: [unknownId],
     });
-    expect(mocks.prisma.conversationHistory.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          channelId: CHANNEL_ID,
-          deletedAt: null,
-          discordMessageId: { hasSome: [sharedId, unknownId] },
-        },
-        take: SYNC_LIMITS.MAX_DISCORD_ID_LOOKUP,
-      })
-    );
+    expect(mocks.prisma.conversationHistory.findMany).toHaveBeenCalledWith({
+      where: {
+        channelId: CHANNEL_ID,
+        deletedAt: null,
+        discordMessageId: { hasSome: [sharedId, unknownId] },
+      },
+      select: {
+        id: true,
+        role: true,
+        discordMessageId: true,
+        messageMetadata: true,
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: SYNC_LIMITS.MAX_DISCORD_ID_LOOKUP,
+    });
+    expect(mockLoggerWarn).not.toHaveBeenCalled();
+    expect(mocks.prisma.$transaction).not.toHaveBeenCalled();
+    expect(mockJudgeMissingUserRows).not.toHaveBeenCalled();
     expect(mockForgetDeletedMessages).toHaveBeenCalledWith(
       deps.prisma,
       ['row-char-a', 'row-char-b'],
       [],
       undefined
     );
+  });
+
+  it('warns when the lookup hits MAX_DISCORD_ID_LOOKUP and stays silent below the cap', async () => {
+    const atCapRows = Array.from({ length: SYNC_LIMITS.MAX_DISCORD_ID_LOOKUP }, (_, i) => ({
+      id: `cap-row-${i}`,
+      role: MessageRole.Assistant,
+      discordMessageId: [sf(10)],
+      messageMetadata: null,
+    }));
+    mocks.prisma.conversationHistory.findMany.mockResolvedValueOnce(atCapRows);
+
+    await applyLiveDeletes(deps, { channelId: CHANNEL_ID, deletedMessageIds: [sf(10)] });
+
+    expect(mockLoggerWarn).toHaveBeenCalledTimes(1);
+    expect(mockLoggerWarn).toHaveBeenCalledWith(
+      {
+        channelId: CHANNEL_ID,
+        requestedCount: 1,
+        cap: SYNC_LIMITS.MAX_DISCORD_ID_LOOKUP,
+      },
+      'Live delete lookup hit row cap; remaining rows deferred to sync'
+    );
+
+    mockLoggerWarn.mockClear();
+    mocks.prisma.conversationHistory.findMany.mockResolvedValueOnce(atCapRows.slice(0, -1));
+
+    await applyLiveDeletes(deps, { channelId: CHANNEL_ID, deletedMessageIds: [sf(10)] });
+
+    expect(mockLoggerWarn).not.toHaveBeenCalled();
   });
 
   it('T4: batches assistant rows in chunks of MAX_REPLY_FORGETS_PER_PASS (50)', async () => {
@@ -438,6 +484,7 @@ describe('applyLiveDeletes (unit)', () => {
       unmatched: [],
     });
     expect(mockMergeMessageMetadata).not.toHaveBeenCalled();
+    expect(mockLockHistoryRows).not.toHaveBeenCalled();
     expect(mockForgetDeletedMessages).not.toHaveBeenCalled();
 
     // Reporting copyId without evidence: asks for evidence on copyId
@@ -494,5 +541,774 @@ describe('applyLiveDeletes (unit)', () => {
     await expect(
       applyLiveDeletes(deps, { channelId: CHANNEL_ID, deletedMessageIds: [id1] })
     ).rejects.toThrow('db write failed');
+  });
+
+  it('sorts locked partial candidate ids and passes exact query shape and transaction options', async () => {
+    const id1 = sf(1);
+    const id2 = sf(2);
+    const id3 = sf(3);
+    mocks.prisma.conversationHistory.findMany.mockResolvedValueOnce([
+      {
+        id: 'row-b',
+        role: MessageRole.Assistant,
+        discordMessageId: [id1, id2],
+        messageMetadata: null,
+      },
+      {
+        id: 'row-a',
+        role: MessageRole.Assistant,
+        discordMessageId: [id1, id3],
+        messageMetadata: null,
+      },
+    ]);
+    mocks.tx.conversationHistory.findMany.mockResolvedValueOnce([
+      {
+        id: 'row-a',
+        role: MessageRole.Assistant,
+        deletedAt: null,
+        discordMessageId: [id1, id3],
+        messageMetadata: null,
+      },
+      {
+        id: 'row-b',
+        role: MessageRole.Assistant,
+        deletedAt: null,
+        discordMessageId: [id1, id2],
+        messageMetadata: null,
+      },
+    ]);
+
+    const result = await applyLiveDeletes(deps, {
+      channelId: CHANNEL_ID,
+      deletedMessageIds: [id1],
+    });
+
+    expect(mocks.prisma.$transaction).toHaveBeenCalledWith(
+      expect.any(Function),
+      mainPoolTransactionOptions()
+    );
+    expect(mockLockHistoryRows).toHaveBeenCalledWith(mocks.tx, ['row-a', 'row-b']);
+    expect(mocks.tx.conversationHistory.findMany).toHaveBeenCalledWith({
+      where: { id: { in: ['row-a', 'row-b'] } },
+      select: {
+        id: true,
+        role: true,
+        deletedAt: true,
+        discordMessageId: true,
+        messageMetadata: true,
+      },
+      take: 2,
+    });
+    expect(mockForgetDeletedMessages).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      forgotten: 0,
+      needsEvidence: [],
+      deferred: [id1],
+      unmatched: [],
+    });
+  });
+
+  describe('locked partial-row re-read and classifyRow edge cases', () => {
+    it('skips a row soft-deleted concurrently under lock without merging, promoting, or deferring', async () => {
+      const id1 = sf(1);
+      const id2 = sf(2);
+      mocks.prisma.conversationHistory.findMany.mockResolvedValueOnce([
+        {
+          id: 'row-deleted',
+          role: MessageRole.Assistant,
+          discordMessageId: [id1, id2],
+          messageMetadata: null,
+        },
+      ]);
+      mocks.tx.conversationHistory.findMany.mockResolvedValueOnce([
+        {
+          id: 'row-deleted',
+          role: MessageRole.Assistant,
+          deletedAt: new Date(BASE_MS),
+          discordMessageId: [id1, id2],
+          messageMetadata: null,
+        },
+      ]);
+
+      const result = await applyLiveDeletes(deps, {
+        channelId: CHANNEL_ID,
+        deletedMessageIds: [id1],
+      });
+
+      expect(result).toEqual({
+        forgotten: 0,
+        needsEvidence: [],
+        deferred: [],
+        unmatched: [],
+      });
+      expect(mockMergeMessageMetadata).not.toHaveBeenCalled();
+      expect(mockForgetDeletedMessages).not.toHaveBeenCalled();
+    });
+
+    it('defers only the requested original id when a row concurrently moved to a PluralKit copy under lock', async () => {
+      const origId = sf(10);
+      const copyId = sf(11);
+      mocks.prisma.conversationHistory.findMany.mockResolvedValueOnce([
+        {
+          id: 'row-raced-move',
+          role: MessageRole.User,
+          discordMessageId: [origId, copyId],
+          messageMetadata: null,
+        },
+      ]);
+      // Under lock, PluralKit moved the row so copyId is first and origId is last.
+      mocks.tx.conversationHistory.findMany.mockResolvedValueOnce([
+        {
+          id: 'row-raced-move',
+          role: MessageRole.User,
+          deletedAt: null,
+          discordMessageId: [copyId, origId],
+          messageMetadata: null,
+        },
+      ]);
+
+      const result = await applyLiveDeletes(deps, {
+        channelId: CHANNEL_ID,
+        deletedMessageIds: [origId],
+      });
+
+      expect(result).toEqual({
+        forgotten: 0,
+        needsEvidence: [],
+        deferred: [origId],
+        unmatched: [],
+      });
+      expect(mockMergeMessageMetadata).not.toHaveBeenCalled();
+      expect(mockForgetDeletedMessages).not.toHaveBeenCalled();
+    });
+
+    it('leaves deferred empty when a concurrent delete promotes the only partial row', async () => {
+      const id1 = sf(1);
+      const id2 = sf(2);
+      mocks.prisma.conversationHistory.findMany.mockResolvedValueOnce([
+        {
+          id: 'row-promoted-only',
+          role: MessageRole.Assistant,
+          discordMessageId: [id1, id2],
+          messageMetadata: null,
+        },
+      ]);
+      mocks.tx.conversationHistory.findMany.mockResolvedValueOnce([
+        {
+          id: 'row-promoted-only',
+          role: MessageRole.Assistant,
+          deletedAt: null,
+          discordMessageId: [id1, id2],
+          messageMetadata: { deletedMessageIds: [id2] },
+        },
+      ]);
+
+      const result = await applyLiveDeletes(deps, {
+        channelId: CHANNEL_ID,
+        deletedMessageIds: [id1],
+      });
+
+      expect(result).toEqual({
+        forgotten: 1,
+        needsEvidence: [],
+        deferred: [],
+        unmatched: [],
+      });
+      expect(mockMergeMessageMetadata).not.toHaveBeenCalled();
+      expect(mockForgetDeletedMessages).toHaveBeenCalledWith(
+        deps.prisma,
+        ['row-promoted-only'],
+        [],
+        undefined
+      );
+    });
+  });
+
+  describe('neededIdsForRow and readRecordedDeletedIds', () => {
+    it('filters empty strings out of discordMessageId so a single real id forgets the row', async () => {
+      const id1 = sf(5);
+      mocks.prisma.conversationHistory.findMany.mockResolvedValueOnce([
+        {
+          id: 'row-empty-slot',
+          role: MessageRole.Assistant,
+          discordMessageId: ['', id1],
+          messageMetadata: null,
+        },
+      ]);
+
+      const result = await applyLiveDeletes(deps, {
+        channelId: CHANNEL_ID,
+        deletedMessageIds: [id1],
+      });
+
+      expect(result).toEqual({
+        forgotten: 1,
+        needsEvidence: [],
+        deferred: [],
+        unmatched: [],
+      });
+      expect(mockForgetDeletedMessages).toHaveBeenCalledWith(
+        deps.prisma,
+        ['row-empty-slot'],
+        [],
+        undefined
+      );
+    });
+
+    it.each([
+      ['null', null],
+      ['undefined', undefined],
+      ['primitive string', 'invalid'],
+      ['plain array', []],
+      [
+        'array carrying deletedMessageIds property',
+        Object.assign([], { deletedMessageIds: [sf(2)] }),
+      ],
+      ['non-array deletedMessageIds', { deletedMessageIds: 'not-array' }],
+    ])('safely ignores malformed messageMetadata (%s)', async (_label, messageMetadata) => {
+      const id1 = sf(1);
+      const id2 = sf(2);
+      mocks.prisma.conversationHistory.findMany.mockResolvedValueOnce([
+        {
+          id: 'row-bad-meta',
+          role: MessageRole.Assistant,
+          discordMessageId: [id1, id2],
+          messageMetadata,
+        },
+      ]);
+      mocks.tx.conversationHistory.findMany.mockResolvedValueOnce([
+        {
+          id: 'row-bad-meta',
+          role: MessageRole.Assistant,
+          deletedAt: null,
+          discordMessageId: [id1, id2],
+          messageMetadata,
+        },
+      ]);
+
+      const result = await applyLiveDeletes(deps, {
+        channelId: CHANNEL_ID,
+        deletedMessageIds: [id1],
+      });
+
+      expect(result).toEqual({
+        forgotten: 0,
+        needsEvidence: [],
+        deferred: [id1],
+        unmatched: [],
+      });
+      expect(mockForgetDeletedMessages).not.toHaveBeenCalled();
+      expect(mockMergeMessageMetadata).toHaveBeenCalledWith(
+        mocks.tx,
+        'row-bad-meta',
+        { deletedMessageIds: [id1] },
+        { operation: 'live-delete-partial-chunk' }
+      );
+    });
+
+    it('ignores non-string, invalid-snowflake, and stale surplus chunk ids in deletedMessageIds', async () => {
+      const id1 = sf(1);
+      const id2 = sf(2);
+      const staleSurplusId = sf(99);
+      const messyMetadata = { deletedMessageIds: [123, 'bad-id', staleSurplusId] };
+
+      mocks.prisma.conversationHistory.findMany.mockResolvedValueOnce([
+        {
+          id: 'row-surplus',
+          role: MessageRole.Assistant,
+          discordMessageId: [id1, id2],
+          messageMetadata: messyMetadata,
+        },
+      ]);
+      mocks.tx.conversationHistory.findMany.mockResolvedValueOnce([
+        {
+          id: 'row-surplus',
+          role: MessageRole.Assistant,
+          deletedAt: null,
+          discordMessageId: [id1, id2],
+          messageMetadata: messyMetadata,
+        },
+      ]);
+
+      const result = await applyLiveDeletes(deps, {
+        channelId: CHANNEL_ID,
+        deletedMessageIds: [id1],
+      });
+
+      expect(result).toEqual({
+        forgotten: 0,
+        needsEvidence: [],
+        deferred: [id1],
+        unmatched: [],
+      });
+      expect(mockForgetDeletedMessages).not.toHaveBeenCalled();
+      expect(mockMergeMessageMetadata).toHaveBeenCalledWith(
+        mocks.tx,
+        'row-surplus',
+        { deletedMessageIds: [id1] },
+        { operation: 'live-delete-partial-chunk' }
+      );
+
+      // Even when a row's own discordMessageId contains a non-snowflake entry,
+      // readRecordedDeletedIds rejects it via isValidDiscordId so the row stays partial.
+      mockMergeMessageMetadata.mockClear();
+      mocks.prisma.conversationHistory.findMany.mockResolvedValueOnce([
+        {
+          id: 'row-invalid-needed',
+          role: MessageRole.Assistant,
+          discordMessageId: ['bad-id', id1],
+          messageMetadata: { deletedMessageIds: ['bad-id'] },
+        },
+      ]);
+      mocks.tx.conversationHistory.findMany.mockResolvedValueOnce([
+        {
+          id: 'row-invalid-needed',
+          role: MessageRole.Assistant,
+          deletedAt: null,
+          discordMessageId: ['bad-id', id1],
+          messageMetadata: { deletedMessageIds: ['bad-id'] },
+        },
+      ]);
+
+      const invalidNeededResult = await applyLiveDeletes(deps, {
+        channelId: CHANNEL_ID,
+        deletedMessageIds: [id1],
+      });
+
+      expect(invalidNeededResult).toEqual({
+        forgotten: 0,
+        needsEvidence: [],
+        deferred: [id1],
+        unmatched: [],
+      });
+      expect(mockForgetDeletedMessages).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('newestValidId, findOldestPageId, and handleReadyUserRows boundaries', () => {
+    it.each([
+      ['ascending [older, newer]', [sf(10), sf(20)]],
+      ['peak in middle [older, newer, mid]', [sf(10), sf(20), sf(15)]],
+      ['descending with trailing invalid [newer, older, bad]', [sf(20), sf(10), 'not-a-snowflake']],
+    ])(
+      'selects the true newest valid snowflake regardless of order (%s)',
+      async (_label, rowIds) => {
+        const newer = sf(20);
+        const afterNewer = sf(30);
+
+        // When observedBefore === newer, the row's newest id is at the exclusive
+        // upper bound and must be deferred (even though older < observedBefore).
+        mocks.prisma.conversationHistory.findMany.mockResolvedValueOnce([
+          {
+            id: 'row-multi',
+            role: MessageRole.User,
+            discordMessageId: rowIds,
+            messageMetadata: null,
+          },
+        ]);
+        const deferredRes = await applyLiveDeletes(deps, {
+          channelId: CHANNEL_ID,
+          deletedMessageIds: rowIds,
+          evidence: { observedBefore: newer, complete: true, messages: [] },
+        });
+        expect(deferredRes).toEqual({
+          forgotten: 0,
+          needsEvidence: [],
+          deferred: rowIds,
+          unmatched: [],
+        });
+        expect(mockJudgeMissingUserRows).not.toHaveBeenCalled();
+
+        // When observedBefore > newer, the row is eligible and judged.
+        mocks.prisma.conversationHistory.findMany.mockResolvedValueOnce([
+          {
+            id: 'row-multi',
+            role: MessageRole.User,
+            discordMessageId: rowIds,
+            messageMetadata: null,
+          },
+        ]);
+        mockJudgeMissingUserRows.mockResolvedValueOnce({
+          kept: [],
+          deferred: [],
+          gone: ['row-multi'],
+        });
+        const judgedRes = await applyLiveDeletes(deps, {
+          channelId: CHANNEL_ID,
+          deletedMessageIds: rowIds,
+          evidence: { observedBefore: afterNewer, complete: true, messages: [] },
+        });
+        expect(judgedRes).toEqual({
+          forgotten: 1,
+          needsEvidence: [],
+          deferred: [],
+          unmatched: [],
+        });
+        expect(mockJudgeMissingUserRows).toHaveBeenCalledTimes(1);
+        mockJudgeMissingUserRows.mockClear();
+      }
+    );
+
+    it('defers a user row whose discordMessageId entries are all invalid snowflakes', async () => {
+      mocks.prisma.conversationHistory.findMany.mockResolvedValueOnce([
+        {
+          id: 'row-invalid-user',
+          role: MessageRole.User,
+          discordMessageId: ['not-a-snowflake'],
+          messageMetadata: null,
+        },
+      ]);
+
+      const result = await applyLiveDeletes(deps, {
+        channelId: CHANNEL_ID,
+        deletedMessageIds: ['not-a-snowflake'],
+        evidence: { observedBefore: sf(30), complete: true, messages: [] },
+      });
+
+      expect(result).toEqual({
+        forgotten: 0,
+        needsEvidence: [],
+        deferred: ['not-a-snowflake'],
+        unmatched: [],
+      });
+      expect(mockJudgeMissingUserRows).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['[newer, older]', [sf(25), sf(15)]],
+      ['[older, newer]', [sf(15), sf(25)]],
+    ])(
+      'computes oldestPageId accurately regardless of evidence message order (%s)',
+      async (_label, pageIds) => {
+        const targetId = sf(20);
+        mocks.prisma.conversationHistory.findMany.mockResolvedValueOnce([
+          {
+            id: 'row-in-page',
+            role: MessageRole.User,
+            discordMessageId: [targetId],
+            messageMetadata: null,
+          },
+        ]);
+        mockJudgeMissingUserRows.mockResolvedValueOnce({
+          kept: [],
+          deferred: [],
+          gone: ['row-in-page'],
+        });
+
+        const result = await applyLiveDeletes(deps, {
+          channelId: CHANNEL_ID,
+          deletedMessageIds: [targetId],
+          evidence: {
+            observedBefore: sf(40),
+            complete: false,
+            messages: pageIds.map(discordMessageId => ({ discordMessageId })),
+          },
+        });
+
+        expect(result).toEqual({
+          forgotten: 1,
+          needsEvidence: [],
+          deferred: [],
+          unmatched: [],
+        });
+        expect(mockJudgeMissingUserRows).toHaveBeenCalledTimes(1);
+        mockJudgeMissingUserRows.mockClear();
+      }
+    );
+
+    it('defers a multi-chunk user row when even one chunk is still present on the evidence page', async () => {
+      const u1 = sf(10);
+      const u2 = sf(11);
+      mocks.prisma.conversationHistory.findMany.mockResolvedValueOnce([
+        {
+          id: 'row-two-chunk-user',
+          role: MessageRole.User,
+          discordMessageId: [u1, u2],
+          messageMetadata: null,
+        },
+      ]);
+
+      const result = await applyLiveDeletes(deps, {
+        channelId: CHANNEL_ID,
+        deletedMessageIds: [u1, u2],
+        evidence: {
+          observedBefore: sf(30),
+          complete: true,
+          messages: [{ discordMessageId: u1 }],
+        },
+      });
+
+      expect(result).toEqual({
+        forgotten: 0,
+        needsEvidence: [],
+        deferred: [u1, u2],
+        unmatched: [],
+      });
+      expect(mockJudgeMissingUserRows).not.toHaveBeenCalled();
+    });
+
+    it('defers at the exact observedBefore boundary (newest === observedBefore)', async () => {
+      const idAtBound = sf(20);
+      mocks.prisma.conversationHistory.findMany.mockResolvedValueOnce([
+        {
+          id: 'row-at-bound',
+          role: MessageRole.User,
+          discordMessageId: [idAtBound],
+          messageMetadata: null,
+        },
+      ]);
+
+      const result = await applyLiveDeletes(deps, {
+        channelId: CHANNEL_ID,
+        deletedMessageIds: [idAtBound],
+        evidence: { observedBefore: idAtBound, complete: true, messages: [] },
+      });
+
+      expect(result).toEqual({
+        forgotten: 0,
+        needsEvidence: [],
+        deferred: [idAtBound],
+        unmatched: [],
+      });
+      expect(mockJudgeMissingUserRows).not.toHaveBeenCalled();
+    });
+
+    it('judges an incomplete-page row at the exact oldestPageId boundary (newest === oldestPageId)', async () => {
+      // Zero-padded 19-digit string shares the exact BigInt value as the 18-digit
+      // row id without matching pageIdSet's string check, isolating newest < oldestPageId.
+      const rowId = '100000000000000000';
+      const sameValuePageId = '0100000000000000000';
+      const observedBefore = '200000000000000000';
+      mocks.prisma.conversationHistory.findMany.mockResolvedValueOnce([
+        {
+          id: 'row-at-oldest',
+          role: MessageRole.User,
+          discordMessageId: [rowId],
+          messageMetadata: null,
+        },
+      ]);
+      mockJudgeMissingUserRows.mockResolvedValueOnce({
+        kept: [],
+        deferred: [],
+        gone: ['row-at-oldest'],
+      });
+
+      const result = await applyLiveDeletes(deps, {
+        channelId: CHANNEL_ID,
+        deletedMessageIds: [rowId],
+        evidence: {
+          observedBefore,
+          complete: false,
+          messages: [{ discordMessageId: sameValuePageId }],
+        },
+      });
+
+      expect(result).toEqual({
+        forgotten: 1,
+        needsEvidence: [],
+        deferred: [],
+        unmatched: [],
+      });
+      expect(mockJudgeMissingUserRows).toHaveBeenCalledTimes(1);
+    });
+
+    it('forwards exact judgeMissingUserRows params, omitting foreignWebhook when absent, and ignores unknown verdict ids', async () => {
+      const userId = sf(10);
+      const webhookMsgId = sf(12);
+      const plainMsgId = sf(13);
+      const observedBefore = sf(30);
+      const editHooks = {
+        writeMemoryContent: vi.fn().mockResolvedValue(true),
+        enqueueFactExtraction: vi.fn().mockResolvedValue(undefined),
+      };
+      const depsWithHooks: ApplyLiveDeletesDeps = { ...deps, editHooks };
+
+      mocks.prisma.conversationHistory.findMany.mockResolvedValueOnce([
+        {
+          id: 'row-user',
+          role: MessageRole.User,
+          discordMessageId: [userId],
+          messageMetadata: null,
+        },
+      ]);
+      mockJudgeMissingUserRows.mockResolvedValueOnce({
+        kept: [],
+        deferred: ['unrecognized-row-id'],
+        gone: ['row-user'],
+      });
+
+      const result = await applyLiveDeletes(depsWithHooks, {
+        channelId: CHANNEL_ID,
+        deletedMessageIds: [userId],
+        evidence: {
+          observedBefore,
+          complete: true,
+          messages: [
+            {
+              discordMessageId: webhookMsgId,
+              foreignWebhook: { applicationId: PLURALKIT_APP_ID },
+            },
+            { discordMessageId: plainMsgId },
+          ],
+        },
+      });
+
+      expect(result).toEqual({
+        forgotten: 1,
+        needsEvidence: [],
+        deferred: [],
+        unmatched: [],
+      });
+      expect(mockJudgeMissingUserRows).toHaveBeenCalledTimes(1);
+      const judgeArg = mockJudgeMissingUserRows.mock.calls[0]?.[0] as {
+        prisma: unknown;
+        lookup: unknown;
+        settled: unknown;
+        channelId: string;
+        rows: unknown;
+        observedMessages: Record<string, unknown>[];
+        upperBound: bigint;
+        now: number;
+      };
+      expect(judgeArg.prisma).toBe(depsWithHooks.prisma);
+      expect(judgeArg.lookup).toBe(depsWithHooks.lookup);
+      expect(judgeArg.settled).toBe(depsWithHooks.settled);
+      expect(judgeArg.channelId).toBe(CHANNEL_ID);
+      expect(judgeArg.rows).toEqual([{ id: 'row-user', discordMessageId: [userId] }]);
+      expect(judgeArg.observedMessages).toStrictEqual([
+        { id: webhookMsgId, foreignWebhook: { applicationId: PLURALKIT_APP_ID } },
+        { id: plainMsgId },
+      ]);
+      expect('foreignWebhook' in judgeArg.observedMessages[1]).toBe(false);
+      expect(judgeArg.upperBound).toBe(BigInt(observedBefore) - 1n);
+      expect(typeof judgeArg.now).toBe('number');
+      expect(mockForgetDeletedMessages).toHaveBeenCalledWith(
+        depsWithHooks.prisma,
+        ['row-user'],
+        [],
+        editHooks
+      );
+    });
+
+    it('never invokes judgeMissingUserRows for assistant-only deletes even when evidence is supplied', async () => {
+      const assistantId = sf(10);
+      mocks.prisma.conversationHistory.findMany.mockResolvedValueOnce([
+        {
+          id: 'row-assistant',
+          role: MessageRole.Assistant,
+          discordMessageId: [assistantId],
+          messageMetadata: null,
+        },
+      ]);
+
+      const result = await applyLiveDeletes(deps, {
+        channelId: CHANNEL_ID,
+        deletedMessageIds: [assistantId],
+        evidence: { observedBefore: sf(30), complete: true, messages: [] },
+      });
+
+      expect(result).toEqual({
+        forgotten: 1,
+        needsEvidence: [],
+        deferred: [],
+        unmatched: [],
+      });
+      expect(mockJudgeMissingUserRows).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('findUnmatchedIds and logger.info summary guard', () => {
+    it('does not leak an unrequested sibling chunk id into unmatched or deferred', async () => {
+      const id1 = sf(1);
+      const id2 = sf(2);
+      mocks.prisma.conversationHistory.findMany.mockResolvedValueOnce([
+        {
+          id: 'row-two-chunks',
+          role: MessageRole.Assistant,
+          discordMessageId: [id1, id2],
+          messageMetadata: null,
+        },
+      ]);
+      mocks.tx.conversationHistory.findMany.mockResolvedValueOnce([
+        {
+          id: 'row-two-chunks',
+          role: MessageRole.Assistant,
+          deletedAt: null,
+          discordMessageId: [id1, id2],
+          messageMetadata: null,
+        },
+      ]);
+
+      const result = await applyLiveDeletes(deps, {
+        channelId: CHANNEL_ID,
+        deletedMessageIds: [id1],
+      });
+
+      expect(result).toEqual({
+        forgotten: 0,
+        needsEvidence: [],
+        deferred: [id1],
+        unmatched: [],
+      });
+    });
+
+    it('omits the summary info log when only unmatched ids exist, and emits it for each individual positive bucket', async () => {
+      // 1. Only unmatched -> no logger.info
+      const unknownId = sf(1);
+      mocks.prisma.conversationHistory.findMany.mockResolvedValueOnce([]);
+      const unmatchedRes = await applyLiveDeletes(deps, {
+        channelId: CHANNEL_ID,
+        deletedMessageIds: [unknownId],
+      });
+      expect(unmatchedRes).toEqual({
+        forgotten: 0,
+        needsEvidence: [],
+        deferred: [],
+        unmatched: [unknownId],
+      });
+      expect(mockLoggerInfo).not.toHaveBeenCalled();
+
+      // 2. forgotten > 0 alone -> logger.info called
+      const assistantId = sf(2);
+      mocks.prisma.conversationHistory.findMany.mockResolvedValueOnce([
+        {
+          id: 'row-a',
+          role: MessageRole.Assistant,
+          discordMessageId: [assistantId],
+          messageMetadata: null,
+        },
+      ]);
+      await applyLiveDeletes(deps, { channelId: CHANNEL_ID, deletedMessageIds: [assistantId] });
+      expect(mockLoggerInfo).toHaveBeenCalledTimes(1);
+
+      // 3. needsEvidence.length > 0 alone -> logger.info called
+      mockLoggerInfo.mockClear();
+      const userId = sf(3);
+      mocks.prisma.conversationHistory.findMany.mockResolvedValueOnce([
+        {
+          id: 'row-u',
+          role: MessageRole.User,
+          discordMessageId: [userId],
+          messageMetadata: null,
+        },
+      ]);
+      await applyLiveDeletes(deps, { channelId: CHANNEL_ID, deletedMessageIds: [userId] });
+      expect(mockLoggerInfo).toHaveBeenCalledTimes(1);
+
+      // 4. deferred.length > 0 alone -> logger.info called
+      mockLoggerInfo.mockClear();
+      const origId = sf(10);
+      const copyId = sf(11);
+      mocks.prisma.conversationHistory.findMany.mockResolvedValueOnce([
+        {
+          id: 'row-moved',
+          role: MessageRole.User,
+          discordMessageId: [copyId, origId],
+          messageMetadata: null,
+        },
+      ]);
+      await applyLiveDeletes(deps, { channelId: CHANNEL_ID, deletedMessageIds: [origId] });
+      expect(mockLoggerInfo).toHaveBeenCalledTimes(1);
+    });
   });
 });

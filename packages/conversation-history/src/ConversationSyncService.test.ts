@@ -1436,4 +1436,149 @@ describe('ConversationSyncService', () => {
       );
     });
   });
+
+  describe('applyLiveDeletes', () => {
+    const T = Date.parse('2026-06-01T00:00:00Z');
+    const snowflake = (ms: number) => ((BigInt(ms) - 1420070400000n) << 22n).toString();
+    const ORIGINAL_1 = snowflake(T);
+    const ORIGINAL_2 = snowflake(T + 500);
+    const COPY = snowflake(T + 1_000);
+    const OBSERVED_BEFORE = snowflake(T + 20_000);
+
+    it('forwards channelId, deletedMessageIds, and evidence through shared prisma, lookup, settledCopies, and editHooks', async () => {
+      const lookup = vi.fn<ProxyMessageLookup>().mockResolvedValue({ kind: 'not-found' });
+      const writeMemoryContent = vi.fn().mockResolvedValue(true);
+      const enqueueFactExtraction = vi.fn().mockResolvedValue(undefined);
+      const svc = new ConversationSyncService(mockPrismaClient as unknown as PrismaClient, lookup, {
+        writeMemoryContent,
+        enqueueFactExtraction,
+      });
+
+      // Pass 1: deletes ORIGINAL_1 with a PluralKit webhook message on the page;
+      // a surviving quoting row exercises editHooks via cutQuotesFromMemories.
+      mockPrismaClient.conversationHistory.findMany
+        .mockResolvedValueOnce([
+          {
+            id: 'row-u1',
+            role: 'user',
+            discordMessageId: [ORIGINAL_1],
+            messageMetadata: null,
+          },
+        ])
+        .mockResolvedValueOnce([]) // judgeMissingUserRows own-post check
+        .mockResolvedValueOnce([
+          {
+            id: 'row-u1',
+            role: 'user',
+            content: 'secret quote',
+            channelId: 'ch-1',
+            personaId: 'persona-1',
+            personalityId: 'p-1',
+            createdAt: new Date(T),
+            discordMessageId: [ORIGINAL_1],
+          },
+        ])
+        .mockResolvedValueOnce([
+          {
+            channelId: 'ch-1',
+            personalityId: 'p-1',
+            personaId: 'persona-1',
+            discordMessageId: ['d-quote-1'],
+            messageMetadata: {
+              referencedMessages: [{ discordMessageId: ORIGINAL_1, content: 'secret quote' }],
+            },
+          },
+        ]);
+      mockPrismaClient.$queryRaw.mockImplementation((strings: TemplateStringsArray) => {
+        const sql = strings.join('?');
+        if (sql.includes('FROM conversation_history') && sql.includes('referencedMessages')) {
+          return Promise.resolve([{ id: 'quoting-row' }]);
+        }
+        return Promise.resolve([]);
+      });
+      mockPrismaClient.memory.findMany
+        .mockResolvedValueOnce([]) // pinnedChunkGroups
+        .mockResolvedValueOnce([
+          {
+            id: 'mem-1',
+            content: '{user}: reply\n\n[Referenced content: secret quote]\n{assistant}: answer',
+            messageIds: ['d-quote-1'],
+            isLocked: false,
+            chunkGroupId: null,
+            factsExtractedAt: new Date(T),
+          },
+        ]);
+      mockPrismaClient.conversationHistory.updateMany.mockResolvedValue({ count: 1 });
+
+      const evidence = {
+        observedBefore: OBSERVED_BEFORE,
+        complete: true,
+        messages: [{ discordMessageId: COPY, foreignWebhook: { applicationId: PLURALKIT_APP_ID } }],
+      };
+
+      const first = await svc.applyLiveDeletes({
+        channelId: 'ch-1',
+        deletedMessageIds: [ORIGINAL_1],
+        evidence,
+      });
+
+      expect(first).toEqual({
+        forgotten: 1,
+        needsEvidence: [],
+        deferred: [],
+        unmatched: [],
+      });
+      expect(lookup).toHaveBeenCalledTimes(1);
+      expect(lookup).toHaveBeenCalledWith(COPY);
+      expect(writeMemoryContent).toHaveBeenCalledWith(
+        'mem-1',
+        '{user}: reply\n{assistant}: answer'
+      );
+      expect(enqueueFactExtraction).toHaveBeenCalledWith({
+        channelId: 'ch-1',
+        personalityId: 'p-1',
+        sourceMemoryIds: ['mem-1'],
+      });
+
+      // Pass 2: another user delete referencing the same COPY reuses settledCopies
+      // without re-calling lookup.
+      mockPrismaClient.$queryRaw.mockResolvedValue([]);
+      mockPrismaClient.conversationHistory.findMany
+        .mockResolvedValueOnce([
+          {
+            id: 'row-u2',
+            role: 'user',
+            discordMessageId: [ORIGINAL_2],
+            messageMetadata: null,
+          },
+        ])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([
+          {
+            id: 'row-u2',
+            role: 'user',
+            content: 'second message',
+            channelId: 'ch-1',
+            personaId: 'persona-1',
+            personalityId: 'p-1',
+            createdAt: new Date(T + 500),
+            discordMessageId: [ORIGINAL_2],
+          },
+        ]);
+
+      const second = await svc.applyLiveDeletes({
+        channelId: 'ch-1',
+        deletedMessageIds: [ORIGINAL_2],
+        evidence,
+      });
+
+      expect(second).toEqual({
+        forgotten: 1,
+        needsEvidence: [],
+        deferred: [],
+        unmatched: [],
+      });
+      expect(lookup).toHaveBeenCalledTimes(1);
+    });
+  });
 });
