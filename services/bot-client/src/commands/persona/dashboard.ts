@@ -13,6 +13,7 @@ import {
   type ButtonInteraction,
   type ModalSubmitInteraction,
 } from 'discord.js';
+import type { PersonaDeleteImpactResponse } from '@tzurot/common-types/schemas/api/persona';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { handleDashboardClose } from '../../utils/dashboard/closeHandler.js';
 import { createRefreshHandler, refreshDashboardUI } from '../../utils/dashboard/refreshHandler.js';
@@ -287,7 +288,7 @@ async function handleDeleteButton(interaction: ButtonInteraction, entityId: stri
     return;
   }
 
-  let impact;
+  let impact: PersonaDeleteImpactResponse;
   try {
     impact = await fetchPersonaDeleteImpact(entityId, userClient, interaction.user.id);
   } catch (error) {

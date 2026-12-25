@@ -9,7 +9,7 @@
 // process memory and is populated at module-load time via
 // `registerBrowseRebuilder` calls at the bottom of each command's browse.ts.
 
-import type { ButtonInteraction, MessageEditOptions } from 'discord.js';
+import type { ButtonInteraction, MessageEditOptions, ModalSubmitInteraction } from 'discord.js';
 import type { BrowseCapableEntityType } from './terminalScreen.js';
 import type { BrowseContext } from './types.js';
 
@@ -32,7 +32,7 @@ export type BrowseRebuildResult = Pick<MessageEditOptions, 'content' | 'embeds' 
  * payload for `editReply`, or `null` if the rebuild itself failed.
  */
 export type BrowseRebuilder = (
-  interaction: ButtonInteraction,
+  interaction: ButtonInteraction | ModalSubmitInteraction,
   browseContext: BrowseContext,
   successBanner?: string
 ) => Promise<BrowseRebuildResult | null>;
