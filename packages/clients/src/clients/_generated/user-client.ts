@@ -1091,6 +1091,27 @@ export class UserClient {
     });
   }
 
+  /**
+   * @safeRead Server-side has no observable mutation — safe to cache client-side.
+   */
+  async getPersonaDeleteImpact(id: string): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.getPersonaDeleteImpact.output>>> {
+    const fullPath = `/api/user/persona/${encodeURIComponent(id)}/delete-impact`;
+    return callGateway({
+      baseUrl: this.baseUrl,
+      serviceSecret: this.serviceSecret,
+      method: 'GET',
+      path: fullPath,
+      headers: {
+        'X-User-Id': this.actor,
+        'X-User-Username': encodeURIComponent(this.user.username),
+        'X-User-DisplayName': encodeURIComponent(this.user.displayName),
+        'X-User-Is-Bot': String(this.user.isBot),
+      },
+      outputSchema: ROUTE_MANIFEST.getPersonaDeleteImpact.output,
+      timeoutMs: ROUTE_MANIFEST.getPersonaDeleteImpact.timeoutMs,
+    });
+  }
+
   async createPersona(input: z.input<typeof ROUTE_MANIFEST.createPersona.input>): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.createPersona.output>>> {
     const fullPath = '/api/user/persona';
     return callGateway({

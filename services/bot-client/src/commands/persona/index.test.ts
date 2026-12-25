@@ -8,6 +8,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { DestructiveCustomIds } from '../../utils/customIds.js';
 import personaCommand from './index.js';
 
 // Destructure from default export
@@ -81,6 +82,12 @@ vi.mock('./dashboard.js', () => ({
           customId.includes('::refresh::') ||
           customId.includes('::delete::'))
     ),
+}));
+
+vi.mock('./deleteFlow.js', () => ({
+  PERSONA_DELETE_OPERATION: 'persona-delete',
+  handlePersonaDeleteButton: vi.fn().mockResolvedValue(undefined),
+  handlePersonaDeleteModal: vi.fn().mockResolvedValue(undefined),
 }));
 
 // Mock logger
@@ -303,6 +310,34 @@ describe('Persona Command Index', () => {
         'a1b2c3d4-e5f6-7890-abcd-ef1234567890'
       );
     });
+
+    it('should route destructive persona-delete modals to deleteFlow handler', async () => {
+      const { handlePersonaDeleteModal } = await import('./deleteFlow.js');
+
+      const interaction = {
+        customId: DestructiveCustomIds.modalSubmit(
+          'persona',
+          'persona-delete',
+          'a1b2c3d4-e5f6-7890-abcd-ef1234567890'
+        ),
+      } as any;
+
+      await handleModal(interaction);
+
+      expect(handlePersonaDeleteModal).toHaveBeenCalledWith(interaction);
+    });
+
+    it('should not route unrelated destructive modal operations to deleteFlow handler', async () => {
+      const { handlePersonaDeleteModal } = await import('./deleteFlow.js');
+
+      const interaction = {
+        customId: DestructiveCustomIds.modalSubmit('persona', 'other-op', 'entity-1'),
+      } as any;
+
+      await handleModal(interaction);
+
+      expect(handlePersonaDeleteModal).not.toHaveBeenCalled();
+    });
   });
 
   describe('handleButton - button routing', () => {
@@ -378,6 +413,43 @@ describe('Persona Command Index', () => {
 
       expect(rebuild('override-create', {}, undefined)).toBeNull();
       expect(rebuild('retired-kind', {})).toBeNull();
+    });
+
+    it('should route destructive persona-delete confirm and cancel buttons to deleteFlow handler', async () => {
+      const { handlePersonaDeleteButton } = await import('./deleteFlow.js');
+
+      const confirmInteraction = {
+        customId: DestructiveCustomIds.confirmButton(
+          'persona',
+          'persona-delete',
+          'a1b2c3d4-e5f6-7890-abcd-ef1234567890'
+        ),
+      } as any;
+      const cancelInteraction = {
+        customId: DestructiveCustomIds.cancelButton(
+          'persona',
+          'persona-delete',
+          'a1b2c3d4-e5f6-7890-abcd-ef1234567890'
+        ),
+      } as any;
+
+      await handleButton(confirmInteraction);
+      await handleButton(cancelInteraction);
+
+      expect(handlePersonaDeleteButton).toHaveBeenNthCalledWith(1, confirmInteraction);
+      expect(handlePersonaDeleteButton).toHaveBeenNthCalledWith(2, cancelInteraction);
+    });
+
+    it('should not route unrelated destructive button operations to deleteFlow handler', async () => {
+      const { handlePersonaDeleteButton } = await import('./deleteFlow.js');
+
+      const interaction = {
+        customId: DestructiveCustomIds.confirmButton('persona', 'other-op', 'entity-1'),
+      } as any;
+
+      await handleButton(interaction);
+
+      expect(handlePersonaDeleteButton).not.toHaveBeenCalled();
     });
   });
 

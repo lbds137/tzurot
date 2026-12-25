@@ -107,6 +107,19 @@ export const UpdatePersonaResponseSchema = z.object({
 });
 
 // ============================================================================
+// GET /user/persona/:id/delete-impact
+// Returns counts of live data permanently deleted with a persona
+// ============================================================================
+
+export const PersonaDeleteImpactResponseSchema = z.object({
+  messages: z.number().int().nonnegative(),
+  memories: z.number().int().nonnegative(),
+  lockedMemories: z.number().int().nonnegative(),
+});
+
+export type PersonaDeleteImpactResponse = z.infer<typeof PersonaDeleteImpactResponseSchema>;
+
+// ============================================================================
 // DELETE /user/persona/:id — delete an owned persona (not the default)
 // ============================================================================
 

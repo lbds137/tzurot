@@ -676,10 +676,14 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/persona/create.ts | id | 4 |
 | services/bot-client/src/commands/persona/create.ts | user | 1 |
 | services/bot-client/src/commands/persona/dashboard.ts | customId | 9 |
-| services/bot-client/src/commands/persona/dashboard.ts | id | 9 |
-| services/bot-client/src/commands/persona/dashboard.ts | user | 9 |
+| services/bot-client/src/commands/persona/dashboard.ts | id | 6 |
+| services/bot-client/src/commands/persona/dashboard.ts | user | 6 |
 | services/bot-client/src/commands/persona/dashboard.ts | values | 1 |
 | services/bot-client/src/commands/persona/default.ts | id | 1 |
+| services/bot-client/src/commands/persona/deleteFlow.ts | customId | 3 |
+| services/bot-client/src/commands/persona/deleteFlow.ts | escapeMarkdown | 1 |
+| services/bot-client/src/commands/persona/deleteFlow.ts | id | 6 |
+| services/bot-client/src/commands/persona/deleteFlow.ts | user | 6 |
 | services/bot-client/src/commands/persona/edit.ts | id | 2 |
 | services/bot-client/src/commands/persona/index.ts | customId | 3 |
 | services/bot-client/src/commands/persona/index.ts | getFocused | 1 |
@@ -2425,7 +2429,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/memory/search.ts | MessageFlags.Ephemeral | 2 |
 | services/bot-client/src/commands/models/browse.ts | MessageFlags.Ephemeral | 3 |
 | services/bot-client/src/commands/persona/create.ts | MessageFlags.Ephemeral | 2 |
-| services/bot-client/src/commands/persona/dashboard.ts | MessageFlags.Ephemeral | 3 |
+| services/bot-client/src/commands/persona/dashboard.ts | MessageFlags.Ephemeral | 4 |
 | services/bot-client/src/commands/persona/override/set.ts | MessageFlags.Ephemeral | 4 |
 | services/bot-client/src/commands/persona/view.ts | MessageFlags.Ephemeral | 1 |
 | services/bot-client/src/commands/preset/browse.ts | MessageFlags.Ephemeral | 1 |
@@ -2561,7 +2565,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/persona/create.ts | deferReply | 1 |
 | services/bot-client/src/commands/persona/create.ts | editReply | 1 |
 | services/bot-client/src/commands/persona/dashboard.ts | editReply | 1 |
-| services/bot-client/src/commands/persona/dashboard.ts | followUp | 2 |
+| services/bot-client/src/commands/persona/dashboard.ts | followUp | 3 |
 | services/bot-client/src/commands/persona/dashboard.ts | reply | 1 |
 | services/bot-client/src/commands/persona/index.ts | respond | 1 |
 | services/bot-client/src/commands/persona/override/set.ts | deferReply | 1 |
@@ -2990,9 +2994,9 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/persona/create.ts | embeds | 1 |
 | services/bot-client/src/commands/persona/create.ts | flags | 1 |
 | services/bot-client/src/commands/persona/dashboard.ts | components | 1 |
-| services/bot-client/src/commands/persona/dashboard.ts | content | 3 |
+| services/bot-client/src/commands/persona/dashboard.ts | content | 4 |
 | services/bot-client/src/commands/persona/dashboard.ts | embeds | 1 |
-| services/bot-client/src/commands/persona/dashboard.ts | flags | 3 |
+| services/bot-client/src/commands/persona/dashboard.ts | flags | 4 |
 | services/bot-client/src/commands/persona/override/set.ts | content | 6 |
 | services/bot-client/src/commands/persona/override/set.ts | flags | 1 |
 | services/bot-client/src/commands/persona/view.ts | flags | 1 |
@@ -3134,6 +3138,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/history/index.ts | ephemeral | 1 |
 | services/bot-client/src/commands/history/purge.ts | maskedLink | 1 |
 | services/bot-client/src/commands/memory/purge.ts | * | 1 |
+| services/bot-client/src/commands/persona/deleteFlow.ts | maskedLink | 1 |
 | services/bot-client/src/commands/settings/defaults/edit.ts | maskedLink | 1 |
 | services/bot-client/src/handlers/CommandHandler.ts | Collection | 2 |
 | services/bot-client/src/handlers/MessageReferenceExtractor.ts | force | 1 |
@@ -3202,4 +3207,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3132 entries across 7152 sites.
+Total: 3137 entries across 7167 sites.

@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3132,
-    "sites": 7152
+    "entries": 3137,
+    "sites": 7167
   },
   "entries": [
     {
@@ -3980,13 +3980,13 @@
       "category": "client-methods",
       "file": "services/bot-client/src/commands/persona/dashboard.ts",
       "symbol": "id",
-      "count": 9
+      "count": 6
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/persona/dashboard.ts",
       "symbol": "user",
-      "count": 9
+      "count": 6
     },
     {
       "category": "client-methods",
@@ -3999,6 +3999,30 @@
       "file": "services/bot-client/src/commands/persona/default.ts",
       "symbol": "id",
       "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/persona/deleteFlow.ts",
+      "symbol": "customId",
+      "count": 3
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/persona/deleteFlow.ts",
+      "symbol": "escapeMarkdown",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/persona/deleteFlow.ts",
+      "symbol": "id",
+      "count": 6
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/persona/deleteFlow.ts",
+      "symbol": "user",
+      "count": 6
     },
     {
       "category": "client-methods",
@@ -14354,7 +14378,7 @@
       "category": "flags",
       "file": "services/bot-client/src/commands/persona/dashboard.ts",
       "symbol": "MessageFlags.Ephemeral",
-      "count": 3
+      "count": 4
     },
     {
       "category": "flags",
@@ -15110,7 +15134,7 @@
       "category": "interaction-acks",
       "file": "services/bot-client/src/commands/persona/dashboard.ts",
       "symbol": "followUp",
-      "count": 2
+      "count": 3
     },
     {
       "category": "interaction-acks",
@@ -17624,7 +17648,7 @@
       "category": "message-options",
       "file": "services/bot-client/src/commands/persona/dashboard.ts",
       "symbol": "content",
-      "count": 3
+      "count": 4
     },
     {
       "category": "message-options",
@@ -17636,7 +17660,7 @@
       "category": "message-options",
       "file": "services/bot-client/src/commands/persona/dashboard.ts",
       "symbol": "flags",
-      "count": 3
+      "count": 4
     },
     {
       "category": "message-options",
@@ -18428,6 +18452,12 @@
       "category": "unclassified",
       "file": "services/bot-client/src/commands/memory/purge.ts",
       "symbol": "*",
+      "count": 1
+    },
+    {
+      "category": "unclassified",
+      "file": "services/bot-client/src/commands/persona/deleteFlow.ts",
+      "symbol": "maskedLink",
       "count": 1
     },
     {
