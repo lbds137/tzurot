@@ -157,19 +157,34 @@ describe('exchange memory sync', () => {
       expect(pendingFindMany.mock.calls[0][0].where).not.toHaveProperty('id');
     });
 
-    it('is none without a memory lookup when the preceding row is not a user turn', async () => {
+    it('falls back to untriggered lookup and returns none when the preceding row is not a user turn and no untriggered memory matches', async () => {
       triggerFindFirst.mockResolvedValue({ role: 'assistant', discordMessageId: ['1'] });
+      memoryFindMany.mockResolvedValue([]);
 
       expect(await planExchangeMemorySync(prisma, ROW, 'NEW')).toEqual({ kind: 'none' });
-      expect(memoryFindMany).not.toHaveBeenCalled();
-      expect(pendingFindMany).not.toHaveBeenCalled();
+      expect(memoryFindMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            personaId: ROW.personaId,
+            personalityId: ROW.personalityId,
+            channelId: ROW.channelId,
+            messageIds: { isEmpty: true },
+          }),
+        })
+      );
+      expect(pendingFindMany).toHaveBeenCalledTimes(1);
     });
 
-    it('is none when the trigger has no discord ids', async () => {
+    it('falls back to untriggered lookup and returns none when the trigger has no discord ids and no untriggered memory matches', async () => {
       triggerFindFirst.mockResolvedValue({ role: 'user', discordMessageId: [] });
+      memoryFindMany.mockResolvedValue([]);
 
       expect(await planExchangeMemorySync(prisma, ROW, 'NEW')).toEqual({ kind: 'none' });
-      expect(memoryFindMany).not.toHaveBeenCalled();
+      expect(memoryFindMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ messageIds: { isEmpty: true } }),
+        })
+      );
     });
 
     it('is none when neither a memory nor a pending row matches', async () => {
@@ -347,10 +362,15 @@ describe('exchange memory sync', () => {
     describe('sibling memories of a coalesced reply', () => {
       const SIBLING_TRIGGER = { personaId: 'persona-2', discordMessageId: ['444444444444444444'] };
 
-      /** Primary query (no OR) gets `primary`; the batched sibling query gets `siblings`. */
+      /** Primary query (no OR) gets `primary`; sibling query gets `siblings`; untriggered fallback gets `[]`. */
       function stubMemories(primary: unknown[], siblings: unknown[]) {
-        memoryFindMany.mockImplementation(({ where }: { where: { OR?: unknown } }) =>
-          Promise.resolve(where.OR === undefined ? primary : siblings)
+        memoryFindMany.mockImplementation(
+          ({ where }: { where: { OR?: unknown; messageIds?: { isEmpty?: boolean } } }) => {
+            if (where.messageIds?.isEmpty === true) {
+              return Promise.resolve([]);
+            }
+            return Promise.resolve(where.OR === undefined ? primary : siblings);
+          }
         );
       }
 
@@ -598,6 +618,167 @@ describe('exchange memory sync', () => {
         });
         expect(memoryFindMany).toHaveBeenCalledTimes(1);
       });
+    });
+
+    describe('untriggered replies (weigh-in / chime-in)', () => {
+      beforeEach(() => {
+        triggerFindFirst.mockResolvedValue(null);
+        memoryFindMany.mockResolvedValue([]);
+        pendingFindMany.mockResolvedValue([]);
+      });
+
+      it('plans a sync for a matching untriggered memory and untriggered pending row', async () => {
+        memoryFindMany.mockResolvedValue([
+          memory({ id: 'mem-w', content: '{user}: nudge\n{assistant}: OLD' }),
+          memory({ id: 'mem-other', content: '{user}: nudge\n{assistant}: DIFFERENT' }),
+        ]);
+        pendingFindMany.mockResolvedValue([
+          pending({
+            id: 'pend-w',
+            text: '{user}: nudge\n{assistant}: OLD',
+            metadata: { messageIds: [] },
+          }),
+          pending({
+            id: 'pend-triggered',
+            text: '{user}: nudge\n{assistant}: OLD',
+            metadata: { messageIds: ['999'] },
+          }),
+        ]);
+
+        expect(await planExchangeMemorySync(prisma, ROW, 'NEW')).toEqual({
+          kind: 'sync',
+          memoryIds: ['mem-w'],
+          pendingIds: ['pend-w'],
+        });
+      });
+
+      it('plans a sync for an untriggered pending-only exchange', async () => {
+        pendingFindMany.mockResolvedValue([
+          pending({
+            id: 'pend-w',
+            text: '{user}: nudge\n{assistant}: OLD',
+            metadata: { messageIds: [] },
+          }),
+        ]);
+
+        expect(await planExchangeMemorySync(prisma, ROW, 'NEW')).toEqual({
+          kind: 'sync',
+          memoryIds: [],
+          pendingIds: ['pend-w'],
+        });
+      });
+
+      it('blocks locked on a locked untriggered memory', async () => {
+        memoryFindMany.mockResolvedValue([
+          memory({ id: 'mem-w', content: '{user}: nudge\n{assistant}: OLD', isLocked: true }),
+        ]);
+
+        expect(await planExchangeMemorySync(prisma, ROW, 'NEW')).toEqual({
+          kind: 'blocked',
+          reason: 'locked',
+        });
+      });
+
+      it('blocks chunked when any untriggered candidate has a chunkGroupId', async () => {
+        memoryFindMany.mockResolvedValue([
+          memory({
+            id: 'chunk-0',
+            content: '{user}: nudge\n{assistant}: PARTIAL',
+            chunkGroupId: 'group-w',
+          }),
+        ]);
+
+        expect(await planExchangeMemorySync(prisma, ROW, 'NEW')).toEqual({
+          kind: 'blocked',
+          reason: 'chunked',
+        });
+      });
+
+      it('blocks ambiguous when two untriggered memories match', async () => {
+        memoryFindMany.mockResolvedValue([
+          memory({ id: 'mem-w1', content: '{user}: nudge\n{assistant}: OLD' }),
+          memory({ id: 'mem-w2', content: '{user}: other\n{assistant}: OLD' }),
+        ]);
+
+        expect(await planExchangeMemorySync(prisma, ROW, 'NEW')).toEqual({
+          kind: 'blocked',
+          reason: 'ambiguous',
+        });
+      });
+
+      it('blocks ambiguous when two untriggered pending rows match', async () => {
+        pendingFindMany.mockResolvedValue([
+          pending({
+            id: 'pend-w1',
+            text: '{user}: nudge\n{assistant}: OLD',
+            metadata: { messageIds: [] },
+          }),
+          pending({
+            id: 'pend-w2',
+            text: '{user}: other\n{assistant}: OLD',
+            metadata: { messageIds: [] },
+          }),
+        ]);
+
+        expect(await planExchangeMemorySync(prisma, ROW, 'NEW')).toEqual({
+          kind: 'blocked',
+          reason: 'ambiguous',
+        });
+      });
+
+      it.each(['', '   \n'])(
+        'blocks ambiguous for an empty or whitespace-only untriggered reply (%j) without querying',
+        async content => {
+          expect(await planExchangeMemorySync(prisma, { ...ROW, content }, 'NEW')).toEqual({
+            kind: 'blocked',
+            reason: 'ambiguous',
+          });
+          expect(memoryFindMany).not.toHaveBeenCalled();
+          expect(pendingFindMany).not.toHaveBeenCalled();
+        }
+      );
+
+      it('blocks reply-off-template when newReply breaks an untriggered memory template', async () => {
+        memoryFindMany.mockResolvedValue([
+          memory({ id: 'mem-w', content: '{user}: nudge\n{assistant}: OLD' }),
+        ]);
+
+        expect(await planExchangeMemorySync(prisma, ROW, 'bad\n{assistant}: injected')).toEqual({
+          kind: 'blocked',
+          reason: 'reply-off-template',
+        });
+      });
+
+      it('falls back to untriggered memory when a trigger row exists with no memory or pending rows under it', async () => {
+        triggerFindFirst.mockResolvedValue(TRIGGER);
+        memoryFindMany.mockImplementation(
+          ({ where }: { where: { messageIds?: { isEmpty?: boolean } } }) =>
+            Promise.resolve(
+              where.messageIds?.isEmpty === true
+                ? [memory({ id: 'mem-w', content: '{user}: nudge\n{assistant}: OLD' })]
+                : []
+            )
+        );
+
+        expect(await planExchangeMemorySync(prisma, ROW, 'NEW')).toEqual({
+          kind: 'sync',
+          memoryIds: ['mem-w'],
+          pendingIds: [],
+        });
+      });
+
+      it.each(['', '   \n'])(
+        'returns none without blocking when a trigger exists, no memory exists under it, and reply content is blank (%j)',
+        async content => {
+          triggerFindFirst.mockResolvedValue(TRIGGER);
+
+          expect(await planExchangeMemorySync(prisma, { ...ROW, content }, 'NEW')).toEqual({
+            kind: 'none',
+          });
+          expect(memoryFindMany).toHaveBeenCalledTimes(1);
+          expect(pendingFindMany).toHaveBeenCalledTimes(1);
+        }
+      );
     });
   });
 
