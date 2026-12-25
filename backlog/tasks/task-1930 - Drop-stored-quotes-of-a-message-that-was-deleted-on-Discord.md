@@ -1,10 +1,10 @@
 ---
 id: TASK-1930
 title: Drop stored quotes of a message that was deleted on Discord
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-24T01:52:28Z'
-updated_date: '2026-12-24T18:40:09Z'
+updated_date: '2026-12-25T01:01:54Z'
 labels:
   - area:ai-worker
   - size:S
