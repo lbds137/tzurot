@@ -680,10 +680,10 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/persona/dashboard.ts | user | 6 |
 | services/bot-client/src/commands/persona/dashboard.ts | values | 1 |
 | services/bot-client/src/commands/persona/default.ts | id | 1 |
-| services/bot-client/src/commands/persona/deleteFlow.ts | customId | 3 |
+| services/bot-client/src/commands/persona/deleteFlow.ts | customId | 4 |
 | services/bot-client/src/commands/persona/deleteFlow.ts | escapeMarkdown | 1 |
-| services/bot-client/src/commands/persona/deleteFlow.ts | id | 6 |
-| services/bot-client/src/commands/persona/deleteFlow.ts | user | 6 |
+| services/bot-client/src/commands/persona/deleteFlow.ts | id | 5 |
+| services/bot-client/src/commands/persona/deleteFlow.ts | user | 5 |
 | services/bot-client/src/commands/persona/edit.ts | id | 2 |
 | services/bot-client/src/commands/persona/index.ts | customId | 3 |
 | services/bot-client/src/commands/persona/index.ts | getFocused | 1 |
@@ -1633,10 +1633,8 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/confirmation/confirmAction.ts | setStyle | 2 |
 | services/bot-client/src/utils/confirmation/confirmAction.ts | setTitle | 1 |
 | services/bot-client/src/utils/confirmation/confirmDestructive.ts | addComponents | 3 |
-| services/bot-client/src/utils/confirmation/confirmDestructive.ts | content | 2 |
 | services/bot-client/src/utils/confirmation/confirmDestructive.ts | customId | 6 |
 | services/bot-client/src/utils/confirmation/confirmDestructive.ts | edit | 1 |
-| services/bot-client/src/utils/confirmation/confirmDestructive.ts | embeds | 1 |
 | services/bot-client/src/utils/confirmation/confirmDestructive.ts | escapeMarkdown | 2 |
 | services/bot-client/src/utils/confirmation/confirmDestructive.ts | fields | 2 |
 | services/bot-client/src/utils/confirmation/confirmDestructive.ts | getTextInputValue | 2 |
@@ -3208,7 +3206,11 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
 <<<<<<< HEAD
+<<<<<<< HEAD
 Total: 3132 entries across 7152 sites.
 =======
 Total: 3137 entries across 7166 sites.
 >>>>>>> b6f06ec52 (feat: show persona delete impact counts and require typed confirmation)
+=======
+Total: 3135 entries across 7162 sites.
+>>>>>>> 9c01c6418 (fix(bot-client): clamp delete title and restore persona post-action flows)

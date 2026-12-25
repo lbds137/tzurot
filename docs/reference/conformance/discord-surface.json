@@ -7,12 +7,17 @@
   },
   "totals": {
 <<<<<<< HEAD
+<<<<<<< HEAD
     "entries": 3132,
     "sites": 7152
 =======
     "entries": 3137,
     "sites": 7166
 >>>>>>> b6f06ec52 (feat: show persona delete impact counts and require typed confirmation)
+=======
+    "entries": 3135,
+    "sites": 7162
+>>>>>>> 9c01c6418 (fix(bot-client): clamp delete title and restore persona post-action flows)
   },
   "entries": [
     {
@@ -4009,7 +4014,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/commands/persona/deleteFlow.ts",
       "symbol": "customId",
-      "count": 3
+      "count": 4
     },
     {
       "category": "client-methods",
@@ -4021,13 +4026,13 @@
       "category": "client-methods",
       "file": "services/bot-client/src/commands/persona/deleteFlow.ts",
       "symbol": "id",
-      "count": 6
+      "count": 5
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/persona/deleteFlow.ts",
       "symbol": "user",
-      "count": 6
+      "count": 5
     },
     {
       "category": "client-methods",
@@ -9726,12 +9731,6 @@
     {
       "category": "client-methods",
       "file": "services/bot-client/src/utils/confirmation/confirmDestructive.ts",
-      "symbol": "content",
-      "count": 2
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/utils/confirmation/confirmDestructive.ts",
       "symbol": "customId",
       "count": 6
     },
@@ -9739,12 +9738,6 @@
       "category": "client-methods",
       "file": "services/bot-client/src/utils/confirmation/confirmDestructive.ts",
       "symbol": "edit",
-      "count": 1
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/utils/confirmation/confirmDestructive.ts",
-      "symbol": "embeds",
       "count": 1
     },
     {
