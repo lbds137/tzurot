@@ -543,3 +543,175 @@ describe('POST /internal/conversation/sync (PGLite, user edit propagation)', () 
     expect(mem.assistantSummary).toBe('Old neutral summary');
   });
 });
+
+describe('POST /internal/conversation/sync (PGLite, deleted-quote memory cut)', () => {
+  const QUOTE_MEM_ID = '6a1b0f66-1111-4000-8000-000000000020';
+  const LOCKED_QUOTE_MEM_ID = '6a1b0f66-1111-4000-8000-000000000021';
+  const QUOTE_PENDING_ID = '6a1b0f66-1111-4000-8000-000000000022';
+  const QUOTE_FACT_ACTIVE_ID = '6a1b0f66-1111-4000-8000-000000000023';
+  const QUOTE_FACT_LOCKED_ID = '6a1b0f66-1111-4000-8000-000000000024';
+
+  it('cuts a deleted message’s quoted text from the quoting exchange’s memory and pending row, resets summary/factsExtractedAt, retires facts, and enqueues FactExtraction', async () => {
+    await prisma.adminSettings.upsert({
+      where: { id: ADMIN_SETTINGS_SINGLETON_ID },
+      create: {
+        id: ADMIN_SETTINGS_SINGLETON_ID,
+        systemSettings: { extractionEnabled: true },
+      },
+      update: {
+        systemSettings: { extractionEnabled: true },
+      },
+    });
+    const settings = new SystemSettingsService(prisma);
+    await settings.prime();
+    registerSystemSettings(settings);
+
+    const quotedId = idAt(10);
+    const quotingId = idAt(20);
+    await history.addMessage({
+      channelId: CHANNEL_ID,
+      personalityId: PERSONALITY_ID,
+      personaId: PERSONA_ID,
+      role: MessageRole.User,
+      content: 'secret message to delete',
+      guildId: null,
+      discordMessageId: quotedId,
+      timestamp: at(10),
+    });
+    await history.addMessage({
+      channelId: CHANNEL_ID,
+      personalityId: PERSONALITY_ID,
+      personaId: PERSONA_ID,
+      role: MessageRole.User,
+      content: 'reply quoting that message',
+      guildId: null,
+      discordMessageId: quotingId,
+      timestamp: at(20),
+      messageMetadata: {
+        referencedMessages: [
+          {
+            discordMessageId: quotedId,
+            authorUsername: 'alice',
+            authorDisplayName: 'Alice',
+            content: 'secret message to delete',
+            timestamp: at(10).toISOString(),
+            locationContext: 'test',
+          },
+        ],
+      },
+    });
+
+    await prisma.memory.createMany({
+      data: [
+        {
+          id: QUOTE_MEM_ID,
+          personaId: PERSONA_ID,
+          personalityId: PERSONALITY_ID,
+          content:
+            '{user}: reply quoting that message\n\n[Referenced content: secret message to delete\n\nstill visible quote]\n{assistant}: Heard you!',
+          senders: [],
+          channelId: CHANNEL_ID,
+          messageIds: [quotingId],
+          isLocked: false,
+          assistantSummary: 'Summary mentioning deleted quote',
+          summaryStatus: 'done',
+          summaryAttempts: 1,
+          summaryModel: 'test-model',
+          summaryPromptVersion: 1,
+          sourceContentHash: 'hash-old',
+          summaryRequestedAt: new Date('2026-01-01T00:00:00Z'),
+          summaryCompletedAt: new Date('2026-01-01T00:01:00Z'),
+          summaryLastError: null,
+          factsExtractedAt: new Date('2026-01-01T00:02:00Z'),
+        },
+        {
+          id: LOCKED_QUOTE_MEM_ID,
+          personaId: PERSONA_ID,
+          personalityId: PERSONALITY_ID,
+          content:
+            '{user}: pinned quote\n\n[Referenced content: secret message to delete]\n{assistant}: Pinned!',
+          senders: [],
+          channelId: CHANNEL_ID,
+          messageIds: [quotingId],
+          isLocked: true,
+        },
+      ],
+    });
+    await prisma.pendingMemory.create({
+      data: {
+        id: QUOTE_PENDING_ID,
+        personaId: PERSONA_ID,
+        personalityId: PERSONALITY_ID,
+        text: '{user}: reply quoting that message\n\n[Referenced content: secret message to delete]\n{assistant}: Heard you!',
+        metadata: { messageIds: [quotingId] },
+      },
+    });
+    await prisma.memoryFact.createMany({
+      data: [
+        {
+          id: QUOTE_FACT_ACTIVE_ID,
+          personalityId: PERSONALITY_ID,
+          personaId: PERSONA_ID,
+          statement: 'Derived from deleted quote',
+          tier: 'observed',
+          isLocked: false,
+          sourceMemoryIds: [QUOTE_MEM_ID],
+        },
+        {
+          id: QUOTE_FACT_LOCKED_ID,
+          personalityId: PERSONALITY_ID,
+          personaId: PERSONA_ID,
+          statement: 'Locked fact on quoting memory',
+          tier: 'observed',
+          isLocked: true,
+          sourceMemoryIds: [QUOTE_MEM_ID],
+        },
+      ],
+    });
+
+    // Snapshot observes the quoting message (second 20) but NOT the quoted message (second 10).
+    const result = await syncSeeing([{ seconds: 20, content: 'reply quoting that message' }]);
+
+    expect(result).toEqual({ updated: 0, deleted: 1 });
+
+    const rewrittenMem = await prisma.memory.findUniqueOrThrow({ where: { id: QUOTE_MEM_ID } });
+    expect(rewrittenMem.content).toBe(
+      '{user}: reply quoting that message\n\n[Referenced content: still visible quote]\n{assistant}: Heard you!'
+    );
+    expect(rewrittenMem.assistantSummary).toBeNull();
+    expect(rewrittenMem.summaryStatus).toBeNull();
+    expect(rewrittenMem.summaryAttempts).toBe(0);
+    expect(rewrittenMem.sourceContentHash).toBeNull();
+    expect(rewrittenMem.factsExtractedAt).toBeNull();
+
+    const lockedMem = await prisma.memory.findUniqueOrThrow({
+      where: { id: LOCKED_QUOTE_MEM_ID },
+    });
+    expect(lockedMem.content).toBe(
+      '{user}: pinned quote\n\n[Referenced content: secret message to delete]\n{assistant}: Pinned!'
+    );
+
+    const pending = await prisma.pendingMemory.findUniqueOrThrow({
+      where: { id: QUOTE_PENDING_ID },
+    });
+    expect(pending.text).toBe('{user}: reply quoting that message\n{assistant}: Heard you!');
+
+    const activeFact = await prisma.memoryFact.findUniqueOrThrow({
+      where: { id: QUOTE_FACT_ACTIVE_ID },
+    });
+    const lockedFact = await prisma.memoryFact.findUniqueOrThrow({
+      where: { id: QUOTE_FACT_LOCKED_ID },
+    });
+    expect(activeFact.visibility).toBe('deleted');
+    expect(lockedFact.visibility).toBe('normal');
+
+    expect(factQueueAddMock).toHaveBeenCalledTimes(1);
+    const [jobType, jobData] = factQueueAddMock.mock.calls[0] as [string, Record<string, unknown>];
+    expect(jobType).toBe(JobType.FactExtraction);
+    expect(jobData).toMatchObject({
+      channelId: CHANNEL_ID,
+      personalityId: PERSONALITY_ID,
+      sourceMemoryIds: [QUOTE_MEM_ID],
+    });
+  });
+});

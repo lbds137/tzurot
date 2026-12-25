@@ -400,7 +400,7 @@ export class ConversationSyncService {
       // Soft delete: the @updatedAt bump propagates the deletion to the other
       // environment via db-sync's last-write-wins column comparison (no
       // app-level tombstone — hard deletes use the AFTER DELETE trigger).
-      return await forgetDeletedMessages(this.prisma, messageIds, straddlingIds);
+      return await forgetDeletedMessages(this.prisma, messageIds, straddlingIds, this.editHooks);
     } catch (error) {
       logger.error({ err: error, count: messageIds.length }, `Failed to bulk soft delete messages`);
       return 0;

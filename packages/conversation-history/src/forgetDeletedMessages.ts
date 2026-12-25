@@ -10,10 +10,17 @@ import { SYNC_LIMITS } from '@tzurot/common-types/constants/timing';
 import { mainPoolTransactionOptions } from '@tzurot/common-types/services/poolConfig';
 import { type Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import {
+  cutQuotesFromMemories,
+  type DeletedQuote,
+  type QuoteCutResult,
+  type QuotingRowScope,
+} from './cutQuotedTextFromMemories.js';
 import { planDeletedReplyMemories, type DeletedReplyMemoryPlan } from './deletedReplyMemories.js';
 import { markDigestsPending } from './digestPending.js';
 import { lockHistoryRows } from './lockHistoryRows.js';
 import { propagateDeletionToFacts, warnLockedRetained } from './memoryDeletionPropagation.js';
+import { type ConversationSyncEditHooks } from './memoryEditPropagation.js';
 import { findRowsQuoting, removeStoredQuotes } from './messageMetadataMerge.js';
 import { keepPinnedGroups, pinnedChunkGroups } from './pinnedChunkGroups.js';
 import {
@@ -266,6 +273,8 @@ interface CommittedDeletion {
   memoriesForgotten: number;
   /** History rows whose stored quotes of the deleted messages were removed. */
   quotesRemoved: number;
+  /** Surviving quoting rows' scopes and Discord ids, for cutting memory quote blocks. */
+  quotingRows: QuotingRowScope[];
   /** What each judged reply took with it, as planned in the transaction. */
   replies: DeletedReplyMemoryPlan[];
 }
@@ -280,7 +289,8 @@ interface CommittedDeletion {
 async function commitDeletion(
   prisma: PrismaClient,
   plan: DeletionPlan,
-  discordIds: string[]
+  discordIds: string[],
+  loadQuotingRows: boolean
 ): Promise<CommittedDeletion> {
   return prisma.$transaction(async tx => {
     const plannedIds = plan.rows.map(row => row.id);
@@ -294,6 +304,29 @@ async function commitDeletion(
             new Date(oldest.getTime() - SYNC_LIMITS.SYNC_CREATED_AT_LEAD_BUDGET_MS)
           );
     await lockHistoryRows(tx, distinct([...plannedIds, ...quotingIds]));
+    let quotingRows: QuotingRowScope[] = [];
+    if (loadQuotingRows && quotingIds.length > 0) {
+      const plannedSet = new Set(plannedIds);
+      const survivingIds = quotingIds.filter(id => !plannedSet.has(id));
+      if (survivingIds.length > 0) {
+        const fetched = await tx.conversationHistory.findMany({
+          where: { id: { in: survivingIds } },
+          select: {
+            channelId: true,
+            personalityId: true,
+            personaId: true,
+            discordMessageId: true,
+          },
+          take: survivingIds.length,
+        });
+        quotingRows = fetched.map(row => ({
+          channelId: row.channelId,
+          personalityId: row.personalityId,
+          personaId: row.personaId,
+          discordMessageIds: row.discordMessageId,
+        }));
+      }
+    }
     const { plans: replies, settled: repliesSettled } = await deletePendingsAndReplan(
       tx,
       plan.replies
@@ -305,40 +338,73 @@ async function commitDeletion(
       data: { deletedAt: new Date() },
     });
     const quotesRemoved = await removeStoredQuotes(tx, quotingIds, discordIds);
-    return { deleted: count, memoriesForgotten, quotesRemoved, replies };
+    return { deleted: count, memoriesForgotten, quotesRemoved, quotingRows, replies };
   }, mainPoolTransactionOptions());
+}
+
+const ZERO_QUOTE_CUT: QuoteCutResult = {
+  memoriesCut: 0,
+  pendingsCut: 0,
+  lockedSkipped: 0,
+  chunkedSkipped: 0,
+};
+
+interface FollowUpContext {
+  readonly plan: DeletionPlan;
+  readonly discordIds: string[];
+  readonly memoriesChanged: boolean;
+  readonly quotingRows: QuotingRowScope[];
+  readonly deletedQuotes: DeletedQuote[];
+  readonly hooks?: ConversationSyncEditHooks;
 }
 
 /** Everything after the commit: the deletion stands, so nothing here may throw. */
 async function followUpDeletion(
   prisma: PrismaClient,
-  plan: DeletionPlan,
-  discordIds: string[],
-  memoriesChanged: boolean
-): Promise<void> {
-  if (memoriesChanged) {
+  context: FollowUpContext
+): Promise<QuoteCutResult | null> {
+  let quoteCut: QuoteCutResult | null = null;
+  if (context.hooks !== undefined) {
+    if (context.quotingRows.length > 0 && context.deletedQuotes.length > 0) {
+      try {
+        quoteCut = await cutQuotesFromMemories(
+          prisma,
+          { quotingRows: context.quotingRows, deletedQuotes: context.deletedQuotes },
+          context.hooks
+        );
+      } catch (err) {
+        logger.error({ err }, 'Failed to cut deleted quotes from memories (non-fatal)');
+        quoteCut = ZERO_QUOTE_CUT;
+      }
+    } else {
+      quoteCut = ZERO_QUOTE_CUT;
+    }
+  }
+  if (context.memoriesChanged) {
     // Catches its own errors.
     await propagateDeletionToFacts(prisma);
   }
   try {
-    await markAll(prisma, plan.rows);
+    await markAll(prisma, context.plan.rows);
   } catch (err) {
     logger.error({ err }, 'Failed to re-mark digests pending after a deletion (non-fatal)');
   }
-  if (discordIds.length > 0) {
+  if (context.discordIds.length > 0) {
     try {
-      await warnLockedRetained(prisma, discordIds);
+      await warnLockedRetained(prisma, context.discordIds);
     } catch (err) {
       logger.error({ err }, 'Failed to count pinned memories kept by a deletion (non-fatal)');
     }
   }
+  return quoteCut;
 }
 
 /** Returns how many history rows were soft-deleted. Throws only before the commit. */
 export async function forgetDeletedMessages(
   prisma: PrismaClient,
   messageIds: string[],
-  straddlingIds: string[] = []
+  straddlingIds: string[] = [],
+  hooks?: ConversationSyncEditHooks
 ): Promise<number> {
   const startedAt = Date.now();
   const found = await prisma.conversationHistory.findMany({
@@ -362,13 +428,26 @@ export async function forgetDeletedMessages(
 
   const plan = await planDeletion(prisma, found, straddlingIds);
   const discordIds = plan.rows.flatMap(row => row.discordMessageId).filter(id => id.length > 0);
+  const deletedQuotes: DeletedQuote[] = plan.rows.flatMap(row =>
+    row.discordMessageId
+      .filter(id => id.length > 0)
+      .map(discordMessageId => ({ discordMessageId, content: row.content }))
+  );
   await markAll(prisma, plan.rows);
-  const { deleted, memoriesForgotten, quotesRemoved, replies } = await commitDeletion(
+  const { deleted, memoriesForgotten, quotesRemoved, quotingRows, replies } = await commitDeletion(
     prisma,
     plan,
-    discordIds
+    discordIds,
+    hooks !== undefined
   );
-  await followUpDeletion(prisma, plan, discordIds, memoriesForgotten > 0);
+  const quoteCut = await followUpDeletion(prisma, {
+    plan,
+    discordIds,
+    memoriesChanged: memoriesForgotten > 0,
+    quotingRows,
+    deletedQuotes,
+    hooks,
+  });
 
   if (plan.overflow > 0) {
     logger.warn(
@@ -391,6 +470,12 @@ export async function forgetDeletedMessages(
       unobservedKept: plan.unobservedKept,
       memoriesForgotten,
       quotesRemoved,
+      ...(quoteCut !== null && {
+        quoteMemoriesCut: quoteCut.memoriesCut,
+        quotePendingsCut: quoteCut.pendingsCut,
+        quoteLockedSkipped: quoteCut.lockedSkipped,
+        quoteChunkedSkipped: quoteCut.chunkedSkipped,
+      }),
       siblingsForgotten: countSiblings(replies),
       memoryIds: distinct(replies.flatMap(r => r.memoryIds)),
       chunkGroupIds: distinct(replies.flatMap(r => r.chunkGroupIds)),
