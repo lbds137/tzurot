@@ -22,10 +22,10 @@ const logger = createLogger('memory-edit-propagation');
 const MAX_LINKED_ROWS = 100;
 
 /** Callback that writes new `memories.content` through the allowlisted writer. */
-export type MemoryContentWriter = (memoryId: string, content: string) => Promise<void>;
+type MemoryContentWriter = (memoryId: string, content: string) => Promise<void>;
 
 /** Callback that schedules fact re-extraction for rewritten memories. */
-export type FactReextractionEnqueuer = (params: {
+type FactReextractionEnqueuer = (params: {
   channelId: string;
   personalityId: string;
   sourceMemoryIds: string[];
