@@ -25,6 +25,7 @@ function buildStubDeps(): RouteDeps {
     prisma: {} as RouteDeps['prisma'],
     cascadeResolver: {} as NonNullable<RouteDeps['cascadeResolver']>,
     llmConfigResolver: {} as NonNullable<RouteDeps['llmConfigResolver']>,
+    conversationSync: {} as NonNullable<RouteDeps['conversationSync']>,
   };
 }
 

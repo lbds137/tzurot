@@ -18,7 +18,11 @@ import {
   resetSystemSettingsRegistration,
 } from '@tzurot/common-types/services/SystemSettingsService';
 import { ConversationSyncService } from '@tzurot/conversation-history';
-import { handleSyncConversation } from './conversationSync.js';
+import {
+  createConversationSyncService,
+  handleReportDeletedMessages,
+  handleSyncConversation,
+} from './conversationSync.js';
 import { stubRouteResolvers } from '../../test/shared-route-test-utils.js';
 
 vi.mock('@tzurot/common-types/utils/logger', async () => {
@@ -57,13 +61,15 @@ describe('POST /api/internal/conversation/sync', () => {
     runSyncSpy = vi
       .spyOn(ConversationSyncService.prototype, 'runSync')
       .mockResolvedValue({ updated: 0, deleted: 0 });
+    const prisma = {} as unknown as PrismaClient;
     app = express();
     app.use(express.json());
     app.post(
       '/internal/conversation/sync',
       handleSyncConversation({
-        prisma: {} as unknown as PrismaClient,
         ...stubRouteResolvers(),
+        prisma,
+        conversationSync: createConversationSyncService(prisma),
       })
     );
   });
@@ -242,14 +248,17 @@ describe('POST /api/internal/conversation/sync', () => {
       await settings.prime();
       registerSystemSettings(settings);
       const queueAdd = vi.fn().mockResolvedValue({ id: 'job-1' });
+      const typedPrisma = prisma as unknown as PrismaClient;
+      const factQueue = { add: queueAdd } as unknown as Queue;
       const testApp = express();
       testApp.use(express.json());
       testApp.post(
         '/internal/conversation/sync',
         handleSyncConversation({
-          prisma: prisma as unknown as PrismaClient,
-          factExtractionQueue: { add: queueAdd } as unknown as Queue,
           ...stubRouteResolvers(),
+          prisma: typedPrisma,
+          factExtractionQueue: factQueue,
+          conversationSync: createConversationSyncService(typedPrisma, factQueue),
         })
       );
 
@@ -301,14 +310,17 @@ describe('POST /api/internal/conversation/sync', () => {
       await settings.prime();
       registerSystemSettings(settings);
       const queueAdd = vi.fn().mockResolvedValue({ id: 'job-1' });
+      const typedPrisma = prisma as unknown as PrismaClient;
+      const factQueue = { add: queueAdd } as unknown as Queue;
       const testApp = express();
       testApp.use(express.json());
       testApp.post(
         '/internal/conversation/sync',
         handleSyncConversation({
-          prisma: prisma as unknown as PrismaClient,
-          factExtractionQueue: { add: queueAdd } as unknown as Queue,
           ...stubRouteResolvers(),
+          prisma: typedPrisma,
+          factExtractionQueue: factQueue,
+          conversationSync: createConversationSyncService(typedPrisma, factQueue),
         })
       );
 
@@ -328,14 +340,17 @@ describe('POST /api/internal/conversation/sync', () => {
       await settings.prime();
       registerSystemSettings(settings);
       const queueAdd = vi.fn().mockResolvedValue({ id: 'job-1' });
+      const typedPrisma = prisma as unknown as PrismaClient;
+      const factQueue = { add: queueAdd } as unknown as Queue;
       const testApp = express();
       testApp.use(express.json());
       testApp.post(
         '/internal/conversation/sync',
         handleSyncConversation({
-          prisma: prisma as unknown as PrismaClient,
-          factExtractionQueue: { add: queueAdd } as unknown as Queue,
           ...stubRouteResolvers(),
+          prisma: typedPrisma,
+          factExtractionQueue: factQueue,
+          conversationSync: createConversationSyncService(typedPrisma, factQueue),
         })
       );
 
@@ -350,5 +365,97 @@ describe('POST /api/internal/conversation/sync', () => {
         expect(sql).not.toContain('UPDATE memory_facts');
       }
     });
+  });
+});
+
+describe('POST /api/internal/conversation/messages-deleted', () => {
+  const VALID_DELETE_BODY = {
+    channelId: '123456789012345678',
+    deletedMessageIds: ['111111111111111111'],
+  };
+
+  function buildApp(applyLiveDeletesMock: ReturnType<typeof vi.fn>) {
+    const testApp = express();
+    testApp.use(express.json());
+    const stubs = stubRouteResolvers();
+    testApp.post(
+      '/internal/conversation/messages-deleted',
+      handleReportDeletedMessages({
+        ...stubs,
+        prisma: {} as unknown as PrismaClient,
+        conversationSync: {
+          runSync: vi.fn(),
+          applyLiveDeletes: applyLiveDeletesMock,
+        } as unknown as ConversationSyncService,
+      })
+    );
+    testApp.use(
+      (err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+        res.status(500).json({ error: 'INTERNAL_ERROR', message: err.message });
+      }
+    );
+    return testApp;
+  }
+
+  it('returns 200 and forwards valid body (including optional evidence) to conversationSync.applyLiveDeletes', async () => {
+    const applyLiveDeletes = vi.fn().mockResolvedValue({
+      forgotten: 1,
+      needsEvidence: [],
+      deferred: ['111111111111111112'],
+      unmatched: [],
+    });
+    const testApp = buildApp(applyLiveDeletes);
+    const body = {
+      ...VALID_DELETE_BODY,
+      evidence: {
+        observedBefore: '222222222222222222',
+        complete: true,
+        messages: [
+          {
+            discordMessageId: '200000000000000001',
+            foreignWebhook: { applicationId: '466378653216014359' },
+          },
+        ],
+      },
+    };
+
+    const res = await request(testApp).post('/internal/conversation/messages-deleted').send(body);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      forgotten: 1,
+      needsEvidence: [],
+      deferred: ['111111111111111112'],
+      unmatched: [],
+    });
+    expect(applyLiveDeletes).toHaveBeenCalledWith(body);
+  });
+
+  it('returns 400 on invalid request body without calling applyLiveDeletes', async () => {
+    const applyLiveDeletes = vi.fn();
+    const testApp = buildApp(applyLiveDeletes);
+
+    const resEmpty = await request(testApp)
+      .post('/internal/conversation/messages-deleted')
+      .send({ channelId: VALID_DELETE_BODY.channelId, deletedMessageIds: [] });
+    expect(resEmpty.status).toBe(400);
+
+    const resBadChannel = await request(testApp)
+      .post('/internal/conversation/messages-deleted')
+      .send({ channelId: 'not-a-snowflake', deletedMessageIds: ['111111111111111111'] });
+    expect(resBadChannel.status).toBe(400);
+    expect(applyLiveDeletes).not.toHaveBeenCalled();
+  });
+
+  it('propagates service throws to Express error handling (500)', async () => {
+    const applyLiveDeletes = vi.fn().mockRejectedValue(new Error('db transaction rolled back'));
+    const testApp = buildApp(applyLiveDeletes);
+
+    const res = await request(testApp)
+      .post('/internal/conversation/messages-deleted')
+      .send(VALID_DELETE_BODY);
+
+    expect(res.status).toBe(500);
+    expect(res.body).toMatchObject({ error: 'INTERNAL_ERROR' });
   });
 });

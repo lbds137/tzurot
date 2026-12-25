@@ -323,6 +323,30 @@ export const internalFixtures: Record<string, ConformanceEntry> = {
     },
   },
 
+  reportDeletedMessages: {
+    seed: async ctx => {
+      // Persist an assistant reply via the real API, then report its Discord
+      // message id deleted so the real forget path (forgotten: 1) runs.
+      const personality = await createPersonality(ctx, 'conf-report-deleted-messages');
+      const personaId = await currentDefaultPersonaId(ctx);
+      await ctx.call('post', '/api/internal/conversation/assistant-message', {
+        channelId: '830000000000000022',
+        guildId: '830000000000000023',
+        personalityId: personality.id,
+        personaId,
+        content: 'Conformance assistant reply to delete.',
+        chunkMessageIds: ['830000000000000024'],
+        userMessageTime: new Date().toISOString(),
+      });
+      return {
+        body: {
+          channelId: '830000000000000022',
+          deletedMessageIds: ['830000000000000024'],
+        },
+      };
+    },
+  },
+
   loadPersonalityInternal: {
     seed: async ctx => {
       await createPersonality(ctx, 'conf-load-personality');

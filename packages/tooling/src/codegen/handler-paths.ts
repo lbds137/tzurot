@@ -55,6 +55,7 @@ const USER_PERSONALITY_DELETE = '../user/personality/delete.js';
 const USER_PERSONA_CRUD = '../user/persona/crud.js';
 const USER_PERSONA_OVERRIDE = '../user/persona/override.js';
 const ADMIN_BROADCAST = '../admin/broadcast.js';
+const INTERNAL_CONVERSATION_SYNC = '../internal/conversationSync.js';
 const INTERNAL_RELEASE_BROADCAST = '../internal/releaseBroadcast.js';
 const INTERNAL_RETENTION_NOTIFY = '../internal/retentionNotify.js';
 const INTERNAL_RETENTION_RUN = '../internal/retentionRun.js';
@@ -164,7 +165,8 @@ const PATH_MAP: Readonly<Record<string, string>> = {
   persistAssistantMessage: '../internal/conversationAssistantMessage.js',
   persistUserMessage: '../internal/conversationUserMessage.js',
   patchForwardedOrigin: '../internal/conversationForwardedOrigin.js',
-  syncConversation: '../internal/conversationSync.js',
+  syncConversation: INTERNAL_CONVERSATION_SYNC,
+  reportDeletedMessages: INTERNAL_CONVERSATION_SYNC,
   loadPersonalityInternal: '../internal/personalityLoad.js',
   routingContextCreate: '../internal/routingContextCreate.js',
   startExportSmoke: '../internal/exportSmoke.js',

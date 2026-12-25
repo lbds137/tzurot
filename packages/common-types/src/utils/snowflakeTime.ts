@@ -11,3 +11,16 @@ const SNOWFLAKE_TIME_SHIFT = 22n;
 export function snowflakeToMs(snowflake: bigint): number {
   return Number((snowflake >> SNOWFLAKE_TIME_SHIFT) + DISCORD_EPOCH_MS);
 }
+
+/**
+ * The lowest Discord snowflake carrying timestamp `ms` (Unix milliseconds,
+ * truncated to an integer millisecond). Throws `RangeError` when `ms` precedes
+ * Discord's epoch or is not finite.
+ */
+export function msToSnowflake(ms: number): bigint {
+  const truncated = Math.trunc(ms);
+  if (!Number.isFinite(truncated) || BigInt(truncated) < DISCORD_EPOCH_MS) {
+    throw new RangeError(`Timestamp ${ms} precedes Discord epoch (${DISCORD_EPOCH_MS})`);
+  }
+  return (BigInt(truncated) - DISCORD_EPOCH_MS) << SNOWFLAKE_TIME_SHIFT;
+}

@@ -22,7 +22,7 @@ import {
   resetSystemSettingsRegistration,
 } from '@tzurot/common-types/services/SystemSettingsService';
 import { ConversationHistoryService } from '@tzurot/conversation-history';
-import { handleSyncConversation } from './conversationSync.js';
+import { createConversationSyncService, handleSyncConversation } from './conversationSync.js';
 import { writeMemoryContentIfUnlocked } from '../user/memorySingle.js';
 import { stubRouteResolvers } from '../../test/shared-route-test-utils.js';
 
@@ -87,6 +87,7 @@ beforeEach(async () => {
       ...stubRouteResolvers(),
       prisma,
       factExtractionQueue: mockFactExtractionQueue,
+      conversationSync: createConversationSyncService(prisma, mockFactExtractionQueue),
     })
   );
   await prisma.memoryFact.deleteMany();

@@ -63,6 +63,7 @@ import {
   mountAdminRoutes,
   mountUserRoutes,
 } from './routes/_generated/mounts.js';
+import { createConversationSyncService } from './routes/internal/conversationSync.js';
 import type { RouteDeps } from './routes/routeDeps.js';
 import {
   createHealthRouter,
@@ -447,6 +448,7 @@ function registerRoutes(
     sttResolverCacheInvalidation,
     apiKeyCacheInvalidation,
     retentionService,
+    conversationSync: createConversationSyncService(prisma, factExtractionQueue),
     cascadeResolver,
     llmConfigResolver,
     visionConfigResolver,

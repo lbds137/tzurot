@@ -30,6 +30,8 @@ import {
   PersistUserMessageResponseSchema,
   ConversationSyncRequestSchema,
   ConversationSyncResponseSchema,
+  ReportDeletedMessagesRequestSchema,
+  ReportDeletedMessagesResponseSchema,
   LoadPersonalityInternalResponseSchema,
   RoutingContextRequestSchema,
   RoutingContextResponseSchema,
@@ -1905,5 +1907,129 @@ describe('ExportSmokeStatusRequestSchema / ExportSmokeStatusResponseSchema', () 
     expect(
       ExportSmokeStatusResponseSchema.safeParse({ status: 'pending', downloadUrl: null }).success
     ).toBe(true);
+  });
+});
+
+describe('ReportDeletedMessagesRequestSchema / ReportDeletedMessagesResponseSchema', () => {
+  const CHANNEL_ID = '123456789012345678';
+  const MSG_ID = '111111111111111111';
+
+  it('accepts a minimal request without evidence', () => {
+    const result = ReportDeletedMessagesRequestSchema.safeParse({
+      channelId: CHANNEL_ID,
+      deletedMessageIds: [MSG_ID],
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.evidence).toBeUndefined();
+    }
+  });
+
+  it('enforces deletedMessageIds bounds of 1..100 and snowflake format', () => {
+    expect(
+      ReportDeletedMessagesRequestSchema.safeParse({
+        channelId: CHANNEL_ID,
+        deletedMessageIds: [],
+      }).success
+    ).toBe(false);
+
+    const hundred = Array.from({ length: 100 }, (_, i) => String(100000000000000000n + BigInt(i)));
+    expect(
+      ReportDeletedMessagesRequestSchema.safeParse({
+        channelId: CHANNEL_ID,
+        deletedMessageIds: hundred,
+      }).success
+    ).toBe(true);
+
+    const hundredOne = [...hundred, '100000000000000100'];
+    expect(
+      ReportDeletedMessagesRequestSchema.safeParse({
+        channelId: CHANNEL_ID,
+        deletedMessageIds: hundredOne,
+      }).success
+    ).toBe(false);
+
+    expect(
+      ReportDeletedMessagesRequestSchema.safeParse({
+        channelId: CHANNEL_ID,
+        deletedMessageIds: ['not-a-snowflake'],
+      }).success
+    ).toBe(false);
+  });
+
+  it('accepts valid evidence and strips any unexpected content field', () => {
+    const result = ReportDeletedMessagesRequestSchema.safeParse({
+      channelId: CHANNEL_ID,
+      deletedMessageIds: [MSG_ID],
+      evidence: {
+        observedBefore: '222222222222222222',
+        complete: true,
+        messages: [
+          {
+            discordMessageId: '200000000000000001',
+            foreignWebhook: { applicationId: '466378653216014359' },
+            content: 'must not pass through',
+          },
+          {
+            discordMessageId: '200000000000000002',
+            foreignWebhook: {},
+          },
+        ],
+      },
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.evidence?.messages[0]).toEqual({
+        discordMessageId: '200000000000000001',
+        foreignWebhook: { applicationId: '466378653216014359' },
+      });
+      expect(result.data.evidence?.messages[0]).not.toHaveProperty('content');
+    }
+  });
+
+  it('rejects evidence with more than 100 messages', () => {
+    const messages = Array.from({ length: 101 }, (_, i) => ({
+      discordMessageId: String(200000000000000000n + BigInt(i)),
+    }));
+    expect(
+      ReportDeletedMessagesRequestSchema.safeParse({
+        channelId: CHANNEL_ID,
+        deletedMessageIds: [MSG_ID],
+        evidence: {
+          observedBefore: '300000000000000000',
+          complete: false,
+          messages,
+        },
+      }).success
+    ).toBe(false);
+  });
+
+  it('validates ReportDeletedMessagesResponseSchema', () => {
+    expect(
+      ReportDeletedMessagesResponseSchema.safeParse({
+        forgotten: 2,
+        needsEvidence: [MSG_ID],
+        deferred: ['111111111111111112'],
+        unmatched: [],
+      }).success
+    ).toBe(true);
+
+    expect(
+      ReportDeletedMessagesResponseSchema.safeParse({
+        forgotten: -1,
+        needsEvidence: [],
+        deferred: [],
+        unmatched: [],
+      }).success
+    ).toBe(false);
+
+    expect(
+      ReportDeletedMessagesResponseSchema.safeParse({
+        forgotten: 0,
+        needsEvidence: ['bad'],
+        deferred: [],
+        unmatched: [],
+      }).success
+    ).toBe(false);
   });
 });

@@ -32,6 +32,7 @@ import {
 import { mountAdminRoutes, mountInternalRoutes, mountUserRoutes } from '../../_generated/mounts.js';
 import { getOrCreateUserService } from '../../../services/AuthMiddleware.js';
 import { ConversationRetentionService } from '@tzurot/conversation-history';
+import { createConversationSyncService } from '../../internal/conversationSync.js';
 import { initializeDeduplicationCache } from '../../../utils/deduplicationCache.js';
 import type { RouteDeps } from '../../routeDeps.js';
 import { ConfigCascadeResolver, LlmConfigResolver } from '@tzurot/config-resolver';
@@ -142,6 +143,9 @@ export async function buildConformanceHarness(): Promise<ConformanceHarness> {
       undefined as unknown as ConstructorParameters<typeof CacheInvalidationService>[1]
     ),
     retentionService: new ConversationRetentionService(prisma),
+    conversationSync: createConversationSyncService(prisma, undefined, () =>
+      Promise.resolve({ kind: 'not-found' })
+    ),
     // Fake model cache: OpenRouterModelCache wraps Redis + live OpenRouter HTTP,
     // neither of which the PGLite harness has. A canned model lets the getModels
     // fixture validate the output schema AND keeps the llm-config handlers'
