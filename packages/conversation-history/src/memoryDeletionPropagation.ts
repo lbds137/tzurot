@@ -43,7 +43,7 @@ import {
 const logger = createLogger('memory-deletion-propagation');
 
 /** The client the fact cascade runs on: the app client or a transaction. */
-type FactCascadeDb = Pick<Prisma.TransactionClient, '$executeRaw' | '$queryRaw'>;
+export type FactCascadeDb = Pick<Prisma.TransactionClient, '$executeRaw' | '$queryRaw'>;
 
 /**
  * Narrows a deletion to the purged character, and to one persona when

@@ -277,6 +277,7 @@ describe('ConversationSyncService', () => {
         select: {
           id: true,
           role: true,
+          personaId: true,
           content: true,
           discordMessageId: true,
           deletedAt: true,
@@ -582,6 +583,7 @@ describe('ConversationSyncService', () => {
     const dbRow = (id: string, discordIds: string[], content: string) => ({
       id,
       role: 'assistant',
+      personaId: 'persona-1',
       discordMessageId: discordIds,
       content,
       deletedAt: null,
@@ -1218,6 +1220,7 @@ describe('ConversationSyncService', () => {
       const row = {
         id: 'db-row',
         role,
+        personaId: 'persona-1',
         discordMessageId,
         content: 'old text',
         deletedAt: null,
@@ -1323,6 +1326,97 @@ describe('ConversationSyncService', () => {
 
       expect(result).toEqual({ updated: 0, deleted: 0 });
       expect(deleteSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('user edit propagation hooks', () => {
+    const T = Date.parse('2026-06-01T00:00:00Z');
+    const MSG_ID = ((BigInt(T) - 1420070400000n) << 22n).toString();
+
+    function makeServiceWithHooks(role: 'user' | 'assistant', content = 'old wording') {
+      const writeMemoryContent = vi.fn().mockResolvedValue(undefined);
+      const enqueueFactExtraction = vi.fn().mockResolvedValue(undefined);
+      const svc = new ConversationSyncService(
+        mockPrismaClient as unknown as PrismaClient,
+        noLookup.lookup,
+        { writeMemoryContent, enqueueFactExtraction }
+      );
+      const row = {
+        id: 'db-row',
+        role,
+        personaId: 'persona-1',
+        discordMessageId: [MSG_ID],
+        content,
+        deletedAt: null,
+        createdAt: new Date(T),
+      };
+      vi.spyOn(svc, 'getMessagesByDiscordIds').mockResolvedValue(new Map([[MSG_ID, row]]));
+      vi.spyOn(svc, 'getMessagesInTimeWindow').mockResolvedValue([]);
+      vi.spyOn(svc, 'updateMessageContent').mockResolvedValue(true);
+      return { svc, writeMemoryContent, enqueueFactExtraction };
+    }
+
+    it('propagates non-whitespace user edits to linked memories via editHooks', async () => {
+      mockPrismaClient.memory.findMany.mockResolvedValue([
+        {
+          id: 'mem-1',
+          content: '{user}: old wording\n{assistant}: reply',
+          isLocked: false,
+          chunkGroupId: null,
+          factsExtractedAt: new Date(T),
+        },
+      ]);
+      const { svc, writeMemoryContent, enqueueFactExtraction } = makeServiceWithHooks('user');
+
+      const result = await svc.runSync('ch-1', 'p-1', [
+        { id: MSG_ID, content: 'new wording', createdAt: new Date(T) },
+      ]);
+
+      expect(result.updated).toBe(1);
+      expect(writeMemoryContent).toHaveBeenCalledWith(
+        'mem-1',
+        '{user}: new wording\n{assistant}: reply'
+      );
+      expect(enqueueFactExtraction).toHaveBeenCalledWith({
+        channelId: 'ch-1',
+        personalityId: 'p-1',
+        sourceMemoryIds: ['mem-1'],
+      });
+    });
+
+    it('skips memory edit propagation on whitespace-only user edits', async () => {
+      mockPrismaClient.memory.findMany.mockResolvedValue([
+        {
+          id: 'mem-1',
+          content: '{user}: old wording\n{assistant}: reply',
+          isLocked: false,
+          chunkGroupId: null,
+          factsExtractedAt: new Date(T),
+        },
+      ]);
+      const { svc, writeMemoryContent, enqueueFactExtraction } = makeServiceWithHooks('user');
+
+      const result = await svc.runSync('ch-1', 'p-1', [
+        { id: MSG_ID, content: 'old\nwording', createdAt: new Date(T) },
+      ]);
+
+      expect(result.updated).toBe(1);
+      expect(writeMemoryContent).not.toHaveBeenCalled();
+      expect(enqueueFactExtraction).not.toHaveBeenCalled();
+      expect(mockPrismaClient.$queryRaw).not.toHaveBeenCalled();
+    });
+
+    it('does not propagate assistant edits through user-edit memory hooks', async () => {
+      const { svc, writeMemoryContent, enqueueFactExtraction } = makeServiceWithHooks('assistant');
+
+      const result = await svc.runSync('ch-1', 'p-1', [
+        { id: MSG_ID, content: 'new wording', createdAt: new Date(T) },
+      ]);
+
+      expect(result.updated).toBe(1);
+      expect(writeMemoryContent).not.toHaveBeenCalled();
+      expect(enqueueFactExtraction).not.toHaveBeenCalled();
+      expect(mockPrismaClient.$queryRaw).not.toHaveBeenCalled();
     });
   });
 });

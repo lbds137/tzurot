@@ -130,6 +130,8 @@ export interface RouteDeps {
   readonly releaseBroadcastQueue?: Queue;
   /** BullMQ queue for retention warning-DM batches (consumed by bot-client). */
   readonly retentionNotifyQueue?: Queue;
+  /** BullMQ queue for fact-extraction re-extraction jobs (consumed by ai-worker). */
+  readonly factExtractionQueue?: Queue;
   /** BullMQ queue events for sync-completion waiting. */
   readonly queueEvents?: QueueEvents;
 }

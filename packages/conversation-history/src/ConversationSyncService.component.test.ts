@@ -1049,4 +1049,203 @@ describe('ConversationSyncService Integration Test', () => {
       expect(state.get(b)).toBeNull();
     });
   });
+
+  describe('runSync user edit propagation to memories and facts', () => {
+    const postedAt = seededTimestamp(0);
+    const FIRST_ID = '1300000000000000001';
+    const SECOND_ID = '1300000000000000002';
+    const MEM_ID = '00000000-0000-0000-0000-00000000e001';
+    const PENDING_ID = '00000000-0000-0000-0000-00000000e002';
+    const FACT_ID = '00000000-0000-0000-0000-00000000e003';
+
+    beforeEach(async () => {
+      await prisma.memoryFact.deleteMany();
+      await prisma.pendingMemory.deleteMany();
+      await prisma.memory.deleteMany();
+    });
+
+    function makeSyncedService() {
+      const enqueued: { channelId: string; personalityId: string; sourceMemoryIds: string[] }[] =
+        [];
+      const service = new ConversationSyncService(prisma, noLookup.lookup, {
+        writeMemoryContent: async (memoryId, content) => {
+          await prisma.memory.update({
+            where: { id: memoryId },
+            data: { content, factsExtractedAt: null },
+          });
+        },
+        enqueueFactExtraction: async params => {
+          enqueued.push(params);
+        },
+      });
+      return { service, enqueued };
+    }
+
+    it('propagates a non-whitespace user edit to pending memories, long-term memories, facts, and re-extraction', async () => {
+      await historyService.addMessage({
+        channelId: testChannelId,
+        personalityId: testPersonalityId,
+        personaId: testPersonaId,
+        role: MessageRole.User,
+        content: 'My dog is named Max',
+        guildId: testGuildId,
+        discordMessageId: FIRST_ID,
+        timestamp: postedAt,
+      });
+      await prisma.pendingMemory.create({
+        data: {
+          id: PENDING_ID,
+          personaId: testPersonaId,
+          personalityId: testPersonalityId,
+          text: '{user}: My dog is named Max\n{assistant}: Nice name!',
+          metadata: { messageIds: [FIRST_ID] },
+        },
+      });
+      await prisma.memory.create({
+        data: {
+          id: MEM_ID,
+          personaId: testPersonaId,
+          personalityId: testPersonalityId,
+          content: '{user}: My dog is named Max\n{assistant}: Nice name!',
+          messageIds: [FIRST_ID],
+          senders: [],
+          factsExtractedAt: new Date('2026-01-01T00:00:00Z'),
+        },
+      });
+      await prisma.memoryFact.create({
+        data: {
+          id: FACT_ID,
+          personalityId: testPersonalityId,
+          personaId: testPersonaId,
+          statement: 'User has a dog named Max',
+          sourceMemoryIds: [MEM_ID],
+        },
+      });
+
+      const { service, enqueued } = makeSyncedService();
+      const result = await service.runSync(testChannelId, testPersonalityId, [
+        { id: FIRST_ID, content: 'My cat is named Miso', createdAt: postedAt },
+      ]);
+
+      expect(result.updated).toBe(1);
+      const pending = await prisma.pendingMemory.findUniqueOrThrow({ where: { id: PENDING_ID } });
+      expect(pending.text).toBe('{user}: My cat is named Miso\n{assistant}: Nice name!');
+      const mem = await prisma.memory.findUniqueOrThrow({ where: { id: MEM_ID } });
+      expect(mem.content).toBe('{user}: My cat is named Miso\n{assistant}: Nice name!');
+      expect(mem.factsExtractedAt).toBeNull();
+      const fact = await prisma.memoryFact.findUniqueOrThrow({ where: { id: FACT_ID } });
+      expect(fact.visibility).toBe('deleted');
+      expect(enqueued).toEqual([
+        {
+          channelId: testChannelId,
+          personalityId: testPersonalityId,
+          sourceMemoryIds: [MEM_ID],
+        },
+      ]);
+    });
+
+    it('skips memory rewrite, fact retirement, and re-extraction on whitespace-only user edits', async () => {
+      await historyService.addMessage({
+        channelId: testChannelId,
+        personalityId: testPersonalityId,
+        personaId: testPersonaId,
+        role: MessageRole.User,
+        content: 'part one\npart two',
+        guildId: testGuildId,
+        discordMessageId: [FIRST_ID, SECOND_ID],
+        timestamp: postedAt,
+      });
+      await prisma.pendingMemory.create({
+        data: {
+          id: PENDING_ID,
+          personaId: testPersonaId,
+          personalityId: testPersonalityId,
+          text: '{user}: part one\npart two\n{assistant}: reply',
+          metadata: { messageIds: [FIRST_ID] },
+        },
+      });
+      await prisma.memory.create({
+        data: {
+          id: MEM_ID,
+          personaId: testPersonaId,
+          personalityId: testPersonalityId,
+          content: '{user}: part one\npart two\n{assistant}: reply',
+          messageIds: [FIRST_ID],
+          senders: [],
+          factsExtractedAt: new Date('2026-01-01T00:00:00Z'),
+        },
+      });
+      await prisma.memoryFact.create({
+        data: {
+          id: FACT_ID,
+          personalityId: testPersonalityId,
+          personaId: testPersonaId,
+          statement: 'User mentioned part one and two',
+          sourceMemoryIds: [MEM_ID],
+        },
+      });
+
+      const { service, enqueued } = makeSyncedService();
+      const result = await service.runSync(testChannelId, testPersonalityId, [
+        { id: FIRST_ID, content: 'part one', createdAt: postedAt },
+        { id: SECOND_ID, content: 'part two', createdAt: postedAt },
+      ]);
+
+      expect(result.updated).toBe(1);
+      const pending = await prisma.pendingMemory.findUniqueOrThrow({ where: { id: PENDING_ID } });
+      expect(pending.text).toBe('{user}: part one\npart two\n{assistant}: reply');
+      const mem = await prisma.memory.findUniqueOrThrow({ where: { id: MEM_ID } });
+      expect(mem.content).toBe('{user}: part one\npart two\n{assistant}: reply');
+      expect(mem.factsExtractedAt).not.toBeNull();
+      const fact = await prisma.memoryFact.findUniqueOrThrow({ where: { id: FACT_ID } });
+      expect(fact.visibility).toBe('normal');
+      expect(enqueued).toEqual([]);
+    });
+
+    it('does not propagate or retire facts when an assistant message is edited', async () => {
+      await historyService.addMessage({
+        channelId: testChannelId,
+        personalityId: testPersonalityId,
+        personaId: testPersonaId,
+        role: MessageRole.Assistant,
+        content: 'Old assistant reply',
+        guildId: testGuildId,
+        discordMessageId: FIRST_ID,
+        timestamp: postedAt,
+      });
+      await prisma.memory.create({
+        data: {
+          id: MEM_ID,
+          personaId: testPersonaId,
+          personalityId: testPersonalityId,
+          content: '{user}: hi\n{assistant}: Old assistant reply',
+          messageIds: [FIRST_ID],
+          senders: [],
+          factsExtractedAt: new Date('2026-01-01T00:00:00Z'),
+        },
+      });
+      await prisma.memoryFact.create({
+        data: {
+          id: FACT_ID,
+          personalityId: testPersonalityId,
+          personaId: testPersonaId,
+          statement: 'Fact from exchange',
+          sourceMemoryIds: [MEM_ID],
+        },
+      });
+
+      const { service, enqueued } = makeSyncedService();
+      const result = await service.runSync(testChannelId, testPersonalityId, [
+        { id: FIRST_ID, content: 'New assistant reply', createdAt: postedAt },
+      ]);
+
+      expect(result.updated).toBe(1);
+      const mem = await prisma.memory.findUniqueOrThrow({ where: { id: MEM_ID } });
+      expect(mem.content).toBe('{user}: hi\n{assistant}: Old assistant reply');
+      expect(mem.factsExtractedAt).not.toBeNull();
+      const fact = await prisma.memoryFact.findUniqueOrThrow({ where: { id: FACT_ID } });
+      expect(fact.visibility).toBe('normal');
+      expect(enqueued).toEqual([]);
+    });
+  });
 });

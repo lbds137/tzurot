@@ -7,6 +7,8 @@
 import { Queue, QueueEvents, FlowProducer } from 'bullmq';
 import { getConfig } from '@tzurot/common-types/config/config';
 import {
+  FACT_EXTRACTION_QUEUE_NAME,
+  FACT_EXTRACTION_RETENTION,
   QUEUE_CONFIG,
   RELEASE_BROADCAST_QUEUE_NAME,
   RETENTION_NOTIFY_QUEUE_NAME,
@@ -118,6 +120,22 @@ export const catalogDriftAlertQueue = new Queue(CATALOG_DRIFT_ALERT_QUEUE_NAME, 
   },
 });
 
+// Fact-extraction queue — produced by ai-worker (live batching) and
+// api-gateway (user-edit re-extraction), consumed by ai-worker.
+// eslint-disable-next-line @tzurot/no-singleton-export -- Intentional: BullMQ Queue must be shared across route handlers; multiple instances against one queue name would fragment job bookkeeping.
+export const factExtractionQueue = new Queue(FACT_EXTRACTION_QUEUE_NAME, {
+  connection: redisConfig,
+  defaultJobOptions: {
+    attempts: 3,
+    backoff: {
+      type: 'exponential',
+      delay: 5000,
+    },
+    removeOnComplete: FACT_EXTRACTION_RETENTION.COMPLETED,
+    removeOnFail: FACT_EXTRACTION_RETENTION.FAILED,
+  },
+});
+
 // Create flow producer for job dependencies
 // FlowProducer allows creating parent-child job relationships where parent waits for children
 // eslint-disable-next-line @tzurot/no-singleton-export -- Intentional: FlowProducer must be shared to maintain job dependency relationships. Multiple instances would break parent-child job tracking.
@@ -152,6 +170,7 @@ export async function closeQueue(): Promise<void> {
   await releaseBroadcastQueue.close();
   await retentionNotifyQueue.close();
   await catalogDriftAlertQueue.close();
+  await factExtractionQueue.close();
   await aiQueue.close();
   logger.info('Queue connections closed');
 }

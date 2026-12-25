@@ -117,6 +117,7 @@ import {
   releaseBroadcastQueue,
   retentionNotifyQueue,
   catalogDriftAlertQueue,
+  factExtractionQueue,
   queueEvents,
   closeQueue,
 } from './queue.js';
@@ -458,6 +459,7 @@ function registerRoutes(
     aiQueue,
     releaseBroadcastQueue,
     retentionNotifyQueue,
+    factExtractionQueue,
     queueEvents,
   };
 

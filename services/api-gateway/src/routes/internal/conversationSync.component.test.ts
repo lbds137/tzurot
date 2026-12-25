@@ -9,10 +9,18 @@ import express from 'express';
 import request from 'supertest';
 import type { PGlite } from '@electric-sql/pglite';
 import { PrismaPGlite } from 'pglite-prisma-adapter';
+import type { Queue } from 'bullmq';
 import { createTestPGlite, loadPGliteSchema, seedUserWithPersona } from '@tzurot/test-utils';
 import { MessageRole } from '@tzurot/common-types/constants/message';
 import { PLURALKIT_APP_ID } from '@tzurot/common-types/constants/proxyBots';
+import { FACT_EXTRACTION_RETENTION, JobType } from '@tzurot/common-types/constants/queue';
+import { ADMIN_SETTINGS_SINGLETON_ID } from '@tzurot/common-types/schemas/api/adminSettings';
 import { PrismaClient } from '@tzurot/common-types/services/prisma';
+import {
+  SystemSettingsService,
+  registerSystemSettings,
+  resetSystemSettingsRegistration,
+} from '@tzurot/common-types/services/SystemSettingsService';
 import { ConversationHistoryService } from '@tzurot/conversation-history';
 import { handleSyncConversation } from './conversationSync.js';
 import { stubRouteResolvers } from '../../test/shared-route-test-utils.js';
@@ -37,6 +45,8 @@ let pglite: PGlite;
 let prisma: PrismaClient;
 let app: express.Express;
 let history: ConversationHistoryService;
+const factQueueAddMock = vi.fn().mockResolvedValue({ id: 'enqueued-job' });
+const mockFactExtractionQueue = { add: factQueueAddMock } as unknown as Queue;
 /** The answer body per message id. */
 const pluralKit = new Map<string, unknown>();
 const fetchMock = vi.fn(async (url: string | URL | Request) => {
@@ -72,16 +82,25 @@ beforeEach(async () => {
   app.use(express.json());
   app.post(
     '/internal/conversation/sync',
-    handleSyncConversation({ ...stubRouteResolvers(), prisma })
+    handleSyncConversation({
+      ...stubRouteResolvers(),
+      prisma,
+      factExtractionQueue: mockFactExtractionQueue,
+    })
   );
+  await prisma.memoryFact.deleteMany();
+  await prisma.pendingMemory.deleteMany();
   await prisma.memory.deleteMany();
   await prisma.conversationHistory.deleteMany();
+  await prisma.adminSettings.deleteMany();
   pluralKit.clear();
   fetchMock.mockClear();
+  factQueueAddMock.mockClear();
   vi.stubGlobal('fetch', fetchMock);
 });
 
 afterEach(() => {
+  resetSystemSettingsRegistration();
   vi.unstubAllGlobals();
 });
 
@@ -207,5 +226,211 @@ describe('POST /internal/conversation/sync (PGLite, PluralKit reposts)', () => {
     expect((await storedRow(ORIGINAL)).deletedAt).toBeInstanceOf(Date);
     expect(await memoryVisibility()).toBe('deleted');
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /internal/conversation/sync (PGLite, user edit propagation)', () => {
+  const PENDING_ID = '6a1b0f66-1111-4000-8000-000000000010';
+  const FACT_ACTIVE_ID = '6a1b0f66-1111-4000-8000-000000000011';
+  const FACT_LOCKED_ID = '6a1b0f66-1111-4000-8000-000000000012';
+  const FACT_CORRECTED_ID = '6a1b0f66-1111-4000-8000-000000000013';
+
+  async function setExtractionEnabled(enabled: boolean): Promise<void> {
+    await prisma.adminSettings.upsert({
+      where: { id: ADMIN_SETTINGS_SINGLETON_ID },
+      create: {
+        id: ADMIN_SETTINGS_SINGLETON_ID,
+        systemSettings: { extractionEnabled: enabled },
+      },
+      update: {
+        systemSettings: { extractionEnabled: enabled },
+      },
+    });
+    const settings = new SystemSettingsService(prisma);
+    await settings.prime();
+    registerSystemSettings(settings);
+  }
+
+  async function seedEditableTurn(options: { isLocked?: boolean } = {}): Promise<void> {
+    await addRow(MessageRole.User, 0);
+    await prisma.pendingMemory.create({
+      data: {
+        id: PENDING_ID,
+        personaId: PERSONA_ID,
+        personalityId: PERSONALITY_ID,
+        text: `{user}: ${STORED_TEXT}\n{assistant}: hi back`,
+        metadata: { messageIds: [ORIGINAL] },
+      },
+    });
+    await prisma.memory.create({
+      data: {
+        id: MEMORY_ID,
+        personaId: PERSONA_ID,
+        personalityId: PERSONALITY_ID,
+        content: `{user}: ${STORED_TEXT}\n\n[Referenced content: prior msg]\n{assistant}: hi back`,
+        senders: [],
+        channelId: CHANNEL_ID,
+        messageIds: [ORIGINAL],
+        isLocked: options.isLocked ?? false,
+        assistantSummary: 'Old neutral summary',
+        summaryStatus: 'done',
+        summaryAttempts: 2,
+        summaryModel: 'test-model',
+        summaryPromptVersion: 1,
+        sourceContentHash: 'abc123',
+        summaryRequestedAt: new Date('2026-01-01T00:00:00Z'),
+        summaryCompletedAt: new Date('2026-01-01T00:01:00Z'),
+        summaryLastError: 'none',
+        factsExtractedAt: new Date('2026-01-01T00:02:00Z'),
+      },
+    });
+    await prisma.memoryFact.createMany({
+      data: [
+        {
+          id: FACT_ACTIVE_ID,
+          personalityId: PERSONALITY_ID,
+          personaId: PERSONA_ID,
+          statement: 'Active observed fact',
+          tier: 'observed',
+          isLocked: false,
+          sourceMemoryIds: [MEMORY_ID],
+        },
+        {
+          id: FACT_LOCKED_ID,
+          personalityId: PERSONALITY_ID,
+          personaId: PERSONA_ID,
+          statement: 'Locked fact',
+          tier: 'observed',
+          isLocked: true,
+          sourceMemoryIds: [MEMORY_ID],
+        },
+        {
+          id: FACT_CORRECTED_ID,
+          personalityId: PERSONALITY_ID,
+          personaId: PERSONA_ID,
+          statement: 'Corrected fact',
+          tier: 'corrected',
+          isLocked: false,
+          sourceMemoryIds: [MEMORY_ID],
+        },
+      ],
+    });
+  }
+
+  it('rewrites memory and pending row, clears summary columns and factsExtractedAt, retires unlocked non-corrected facts, and enqueues FactExtraction when enabled', async () => {
+    await setExtractionEnabled(true);
+    await seedEditableTurn();
+
+    const result = await syncSeeing([{ seconds: 0, content: 'lu: edited wording' }]);
+
+    expect(result).toEqual({ updated: 1, deleted: 0 });
+    const pending = await prisma.pendingMemory.findUniqueOrThrow({ where: { id: PENDING_ID } });
+    expect(pending.text).toBe('{user}: lu: edited wording\n{assistant}: hi back');
+
+    const mem = await prisma.memory.findUniqueOrThrow({ where: { id: MEMORY_ID } });
+    expect(mem.content).toBe(
+      '{user}: lu: edited wording\n\n[Referenced content: prior msg]\n{assistant}: hi back'
+    );
+    expect(mem.assistantSummary).toBeNull();
+    expect(mem.summaryStatus).toBeNull();
+    expect(mem.summaryAttempts).toBe(0);
+    expect(mem.summaryModel).toBeNull();
+    expect(mem.summaryPromptVersion).toBeNull();
+    expect(mem.sourceContentHash).toBeNull();
+    expect(mem.summaryRequestedAt).toBeNull();
+    expect(mem.summaryCompletedAt).toBeNull();
+    expect(mem.summaryLastError).toBeNull();
+    expect(mem.factsExtractedAt).toBeNull();
+
+    const facts = await prisma.memoryFact.findMany({
+      select: { id: true, visibility: true },
+    });
+    const byId = new Map(facts.map(f => [f.id, f.visibility]));
+    expect(byId.get(FACT_ACTIVE_ID)).toBe('deleted');
+    expect(byId.get(FACT_LOCKED_ID)).toBe('normal');
+    expect(byId.get(FACT_CORRECTED_ID)).toBe('normal');
+
+    expect(factQueueAddMock).toHaveBeenCalledTimes(1);
+    const [jobType, jobData, jobOpts] = factQueueAddMock.mock.calls[0] as [
+      string,
+      Record<string, unknown>,
+      Record<string, unknown>,
+    ];
+    expect(jobType).toBe(JobType.FactExtraction);
+    expect(jobOpts.jobId).toMatch(/^fact-extract-edit-[0-9a-f-]+$/);
+    expect(String(jobOpts.jobId)).not.toContain(':');
+    expect(jobOpts).toMatchObject({
+      attempts: 3,
+      backoff: { type: 'exponential', delay: 5000 },
+      removeOnComplete: FACT_EXTRACTION_RETENTION.COMPLETED,
+      removeOnFail: FACT_EXTRACTION_RETENTION.FAILED,
+    });
+    expect(jobData).toEqual({
+      requestId: jobOpts.jobId,
+      jobType: JobType.FactExtraction,
+      responseDestination: { type: 'api' },
+      version: 1,
+      channelId: CHANNEL_ID,
+      personalityId: PERSONALITY_ID,
+      sourceMemoryIds: [MEMORY_ID],
+      windowStart: MEMORY_ID,
+    });
+  });
+
+  it('skips locked memories and leaves their content, summary, factsExtractedAt, and facts untouched', async () => {
+    await setExtractionEnabled(true);
+    await seedEditableTurn({ isLocked: true });
+
+    const result = await syncSeeing([{ seconds: 0, content: 'lu: edited wording' }]);
+
+    expect(result).toEqual({ updated: 1, deleted: 0 });
+    const mem = await prisma.memory.findUniqueOrThrow({ where: { id: MEMORY_ID } });
+    expect(mem.content).toBe(
+      `{user}: ${STORED_TEXT}\n\n[Referenced content: prior msg]\n{assistant}: hi back`
+    );
+    expect(mem.assistantSummary).toBe('Old neutral summary');
+    expect(mem.factsExtractedAt).not.toBeNull();
+    const activeFact = await prisma.memoryFact.findUniqueOrThrow({
+      where: { id: FACT_ACTIVE_ID },
+    });
+    expect(activeFact.visibility).toBe('normal');
+    expect(factQueueAddMock).not.toHaveBeenCalled();
+  });
+
+  it('skips enqueuing FactExtraction when extractionEnabled is false while still rewriting memory and retiring facts', async () => {
+    await setExtractionEnabled(false);
+    await seedEditableTurn();
+
+    const result = await syncSeeing([{ seconds: 0, content: 'lu: edited wording' }]);
+
+    expect(result).toEqual({ updated: 1, deleted: 0 });
+    const mem = await prisma.memory.findUniqueOrThrow({ where: { id: MEMORY_ID } });
+    expect(mem.content).toBe(
+      '{user}: lu: edited wording\n\n[Referenced content: prior msg]\n{assistant}: hi back'
+    );
+    expect(mem.factsExtractedAt).toBeNull();
+    const activeFact = await prisma.memoryFact.findUniqueOrThrow({
+      where: { id: FACT_ACTIVE_ID },
+    });
+    expect(activeFact.visibility).toBe('deleted');
+    expect(factQueueAddMock).not.toHaveBeenCalled();
+  });
+
+  it('uses distinct jobIds on repeat edits so BullMQ retention does not deduplicate the second edit', async () => {
+    await setExtractionEnabled(true);
+    await seedEditableTurn();
+
+    await syncSeeing([{ seconds: 0, content: 'lu: first edit' }]);
+    // Simulate extraction completing on the first edit before the second edit arrives.
+    await prisma.memory.update({
+      where: { id: MEMORY_ID },
+      data: { factsExtractedAt: new Date('2026-01-02T00:00:00Z') },
+    });
+    await syncSeeing([{ seconds: 0, content: 'lu: second edit' }]);
+
+    expect(factQueueAddMock).toHaveBeenCalledTimes(2);
+    const firstJobId = (factQueueAddMock.mock.calls[0][2] as { jobId: string }).jobId;
+    const secondJobId = (factQueueAddMock.mock.calls[1][2] as { jobId: string }).jobId;
+    expect(firstJobId).not.toBe(secondJobId);
   });
 });
