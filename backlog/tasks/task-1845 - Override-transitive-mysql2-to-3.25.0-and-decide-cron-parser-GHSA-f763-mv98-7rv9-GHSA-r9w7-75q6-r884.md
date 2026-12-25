@@ -34,4 +34,6 @@ Acceptance: pnpm ops security:advisories no longer lists mysql2 after the releas
 
 <!-- SECTION:NOTES:BEGIN -->
 mysql2: shipped in #3014 (override floor 3.25.0, lockfile resolves 3.27.0); the alert closes when develop next reaches main. cron-parser: left to TASK-410, because bullmq 5 calls the 4.x API and bullmq 6 brings the fixed 5.x. Exposure checked 2026-12-21: the only repeat add in services/ and packages/ is services/ai-worker/src/jobs/scheduledJobSchedule.ts:80, fed by the constant list REPEATABLE_JOB_SCHEDULE, so no route accepts a cron string.
+
+2026-12-25: the "bullmq 5 calls the 4.x API" premise is now probe-verified, not just assumed: cron-parser 5.10.1 (patched floor) and 5.12.0 (latest) both drop the `parseExpression` export bullmq 5.81.6 calls (repeat.js:190, job-scheduler.js:257), so the override alternative is runtime-broken. TASK-1956 (filed 12-25 for the override shape, without citing this task or TASK-1950) is ruled out on that evidence; TASK-410 remains the carrier.
 <!-- SECTION:NOTES:END -->
