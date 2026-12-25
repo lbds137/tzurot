@@ -241,13 +241,17 @@ async function parseOrReject(
   return parsed;
 }
 
+/** Custom cancel handler called after invoker ownership is verified. */
+type DestructiveCancelHandler = (parsed: DestructiveParseResult) => Promise<void>;
+
 /**
- * Handle cancel button click — assert invoker ownership, then update the
- * message to show cancellation.
+ * Handle cancel button click — assert invoker ownership, then either run a
+ * caller-supplied handler (e.g. restore a dashboard) or update the message
+ * to show cancellation text.
  */
 export async function handleDestructiveCancel(
   interaction: ButtonInteraction,
-  cancelMessage = 'Operation cancelled.'
+  cancelMessageOrHandler: string | DestructiveCancelHandler = 'Operation cancelled.'
 ): Promise<void> {
   const parsed = await parseOrReject(interaction);
   if (parsed === null) {
@@ -256,11 +260,15 @@ export async function handleDestructiveCancel(
   if (!(await assertInvokerOwnership(interaction))) {
     return;
   }
-  await interaction.update({
-    content: cancelMessage,
-    embeds: [],
-    components: [],
-  });
+  if (typeof cancelMessageOrHandler === 'string') {
+    await interaction.update({
+      content: cancelMessageOrHandler,
+      embeds: [],
+      components: [],
+    });
+    return;
+  }
+  await cancelMessageOrHandler(parsed);
 }
 
 /**
@@ -312,6 +320,12 @@ export interface DestructiveOperationResult {
   successEmbed?: EmbedBuilder;
   /** Message to show on failure. */
   errorMessage?: string;
+  /**
+   * Optional custom renderer that replaces the default `interaction.editReply`
+   * on both success (wrapped in the `appliedNotice` try/catch so a render
+   * throw never reads as a failed operation) and error.
+   */
+  renderResult?: (interaction: ModalSubmitInteraction) => Promise<void>;
 }
 
 /** Data-only options for the modal-submit flow. */
@@ -357,6 +371,17 @@ async function handlePhraseMismatch(
       logger.warn({ err, customId: interaction.customId }, 'Failed to clear destructive warning');
     }
   }
+}
+
+function buildDefaultSuccessReply(result: DestructiveOperationResult): InteractionEditReplyOptions {
+  if (result.successEmbed !== undefined) {
+    return { content: '', embeds: [result.successEmbed], components: [] };
+  }
+  return {
+    content: result.successMessage ?? 'Operation completed successfully.',
+    embeds: [],
+    components: [],
+  };
 }
 
 /**
@@ -408,20 +433,12 @@ export async function handleDestructiveModalSubmit(
   const result = await executeOperation(enteredPhrase);
 
   if (result.success) {
-    const reply: InteractionEditReplyOptions = {
-      embeds: [],
-      components: [],
-    };
-
-    if (result.successEmbed !== undefined) {
-      reply.content = '';
-      reply.embeds = [result.successEmbed];
-    } else {
-      reply.content = result.successMessage ?? 'Operation completed successfully.';
-    }
-
     try {
-      await interaction.editReply(reply);
+      if (result.renderResult !== undefined) {
+        await result.renderResult(interaction);
+      } else {
+        await interaction.editReply(buildDefaultSuccessReply(result));
+      }
     } catch (err) {
       // The write already applied — a throw here is a render/delivery
       // failure, not an operation failure. Must not read as failed or
@@ -440,6 +457,8 @@ export async function handleDestructiveModalSubmit(
         components: [],
       });
     }
+  } else if (result.renderResult !== undefined) {
+    await result.renderResult(interaction);
   } else {
     await interaction.editReply({
       content: result.errorMessage ?? renderSpec(CATALOG.error.operationFailed('operation')),

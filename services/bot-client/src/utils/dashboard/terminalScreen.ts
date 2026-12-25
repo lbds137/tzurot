@@ -7,6 +7,7 @@ import {
   type APIEmbed,
   type ButtonInteraction,
   type EmbedBuilder,
+  type ModalSubmitInteraction,
 } from 'discord.js';
 import type { BrowseContext } from './types.js';
 import { getSessionManager } from './SessionManager.js';
@@ -24,7 +25,7 @@ export interface TerminalScreenSession {
 }
 
 export interface TerminalScreenOptions {
-  interaction: ButtonInteraction;
+  interaction: ButtonInteraction | ModalSubmitInteraction;
   session: TerminalScreenSession | null;
   content: string;
   embeds?: (APIEmbed | EmbedBuilder)[];

@@ -21,12 +21,21 @@ import {
 } from '../../utils/confirmation/confirmDestructive.js';
 import { DestructiveCustomIds } from '../../utils/customIds.js';
 import { formatSuccessBanner } from '../../utils/dashboard/messages.js';
+import { renderPostActionScreen } from '../../utils/dashboard/postActionScreen.js';
+import { refreshDashboardUI } from '../../utils/dashboard/refreshHandler.js';
+import { requireDeferredSession } from '../../utils/dashboard/sessionHelpers.js';
 import { getSessionManager } from '../../utils/dashboard/SessionManager.js';
+import type { DashboardSession } from '../../utils/dashboard/types.js';
+import { clampEmbedText, EMBED_CAPS } from '../../utils/embedLimits.js';
 import { clientsFor } from '../../utils/gatewayClients.js';
 import { CATALOG } from '../../ux/catalog/catalog.js';
 import { renderSpec } from '../../ux/render/render.js';
 import { deletePersona } from './api.js';
-import type { FlattenedPersonaData } from './config.js';
+import {
+  PERSONA_DASHBOARD_CONFIG,
+  buildPersonaDashboardOptions,
+  type FlattenedPersonaData,
+} from './config.js';
 
 const logger = createLogger('persona-delete-flow');
 
@@ -65,7 +74,7 @@ export function buildPersonaDeleteWarning(
     source: 'persona',
     operation: PERSONA_DELETE_OPERATION,
     entityId,
-    warningTitle: `Delete Persona: ${personaName}`,
+    warningTitle: clampEmbedText(`Delete Persona: ${personaName}`, EMBED_CAPS.title),
     warningDescription,
     buttonLabel: 'Delete Forever',
     ...display,
@@ -85,7 +94,31 @@ export async function handlePersonaDeleteButton(interaction: ButtonInteraction):
   }
 
   if (parsed.action === 'cancel_button') {
-    await handleDestructiveCancel(interaction, 'Deletion cancelled.');
+    await handleDestructiveCancel(interaction, async cancelParsed => {
+      if (cancelParsed.entityId === undefined) {
+        logger.warn({ customId: interaction.customId }, 'Persona delete cancel missing entityId');
+        await replyValidationError(interaction, 'Malformed confirmation interaction.');
+        return;
+      }
+
+      const session = await requireDeferredSession<FlattenedPersonaData>(
+        interaction,
+        'persona',
+        cancelParsed.entityId,
+        '/persona browse'
+      );
+      if (session === null) {
+        return;
+      }
+
+      await refreshDashboardUI({
+        interaction,
+        entityId: cancelParsed.entityId,
+        data: session.data,
+        dashboardConfig: PERSONA_DASHBOARD_CONFIG,
+        buildOptions: buildPersonaDashboardOptions,
+      });
+    });
     return;
   }
 
@@ -112,16 +145,13 @@ export async function handlePersonaDeleteModal(interaction: ModalSubmitInteracti
 
   const executeOperation = async (): Promise<DestructiveOperationResult> => {
     const sessionManager = getSessionManager();
-    let personaName = 'Persona';
+    let session: DashboardSession<FlattenedPersonaData> | null = null;
     try {
-      const session = await sessionManager.get<FlattenedPersonaData>(
+      session = await sessionManager.get<FlattenedPersonaData>(
         interaction.user.id,
         'persona',
         entityId
       );
-      if (session?.data.name !== undefined) {
-        personaName = session.data.name;
-      }
     } catch (err) {
       logger.warn(
         { err, userId: interaction.user.id, entityId },
@@ -129,30 +159,47 @@ export async function handlePersonaDeleteModal(interaction: ModalSubmitInteracti
       );
     }
 
+    const personaName = session?.data.name ?? 'Persona';
+    const postActionSession = {
+      userId: interaction.user.id,
+      entityType: 'persona' as const,
+      entityId,
+      browseContext: session?.data.browseContext,
+    };
+
     const { userClient } = clientsFor(interaction);
     const result = await deletePersona(entityId, userClient, interaction.user.id);
 
     if (!result.success) {
       return {
         success: false,
-        errorMessage: renderSpec(CATALOG.error.gatewayRejection(result.error ?? 'Delete failed')),
+        renderResult: async modalInteraction => {
+          await renderPostActionScreen({
+            interaction: modalInteraction,
+            session: postActionSession,
+            outcome: {
+              kind: 'error',
+              content: renderSpec(CATALOG.error.gatewayRejection(result.error ?? 'Delete failed')),
+            },
+          });
+        },
       };
-    }
-
-    try {
-      await sessionManager.delete(interaction.user.id, 'persona', entityId);
-    } catch (err) {
-      logger.warn(
-        { err, userId: interaction.user.id, entityId },
-        'Failed to clean up persona dashboard session after delete'
-      );
     }
 
     logger.info({ userId: interaction.user.id, entityId }, 'Persona deleted');
 
     return {
       success: true,
-      successMessage: formatSuccessBanner('Deleted persona', personaName),
+      renderResult: async modalInteraction => {
+        await renderPostActionScreen({
+          interaction: modalInteraction,
+          session: postActionSession,
+          outcome: {
+            kind: 'success',
+            banner: formatSuccessBanner('Deleted persona', personaName),
+          },
+        });
+      },
     };
   };
 
