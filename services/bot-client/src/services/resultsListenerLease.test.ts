@@ -214,4 +214,47 @@ describe('ResultsLeaseCoordinator', () => {
     await vi.advanceTimersByTimeAsync(20_000);
     expect(redis.eval).toHaveBeenCalledTimes(4);
   });
+
+  it('expires isHeld locally at 20s and skips overlapping renewal ticks while a renewal is in flight', async () => {
+    vi.useFakeTimers();
+    const redis = createMockRedis();
+    let resolveRenewal!: (value: number) => void;
+    const hungRenewal = new Promise<number>(resolve => {
+      resolveRenewal = resolve;
+    });
+
+    redis.set.mockResolvedValueOnce('OK');
+    redis.eval.mockReturnValueOnce(hungRenewal).mockResolvedValue(1);
+
+    const lease = new ResultsLeaseCoordinator(
+      redis as unknown as IORedis,
+      'bot-client-primary',
+      () => true
+    );
+
+    await lease.tryAcquire();
+    expect(lease.isHeld).toBe(true);
+
+    // +10s: first renewal starts and hangs; still within local validity window
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(redis.eval).toHaveBeenCalledTimes(1);
+    expect(lease.isHeld).toBe(true);
+
+    // +20s: elapsed reaches LEASE_TTL_MS - LEASE_RENEW_INTERVAL_MS -> isHeld flips false locally;
+    // overlapping tick does not call eval while first renewal is still in flight
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(redis.eval).toHaveBeenCalledTimes(1);
+    expect(lease.isHeld).toBe(false);
+
+    // +30s: still no overlapping renewal call while first eval remains unresolved
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(redis.eval).toHaveBeenCalledTimes(1);
+    expect(lease.isHeld).toBe(false);
+
+    // Resolving stale renewal after release must not resurrect isHeld
+    await lease.release();
+    resolveRenewal(1);
+    await Promise.resolve();
+    expect(lease.isHeld).toBe(false);
+  });
 });

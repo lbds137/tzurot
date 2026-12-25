@@ -59,6 +59,7 @@ export class ResultsLeaseCoordinator {
   private readonly token = randomUUID();
   private held = false;
   private lastRenewedAt = 0;
+  private renewInFlight = false;
   private renewTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(
@@ -68,7 +69,11 @@ export class ResultsLeaseCoordinator {
   ) {}
 
   get isHeld(): boolean {
-    return this.held;
+    return (
+      this.held &&
+      this.lastRenewedAt > 0 &&
+      Date.now() - this.lastRenewedAt < LEASE_TTL_MS - LEASE_RENEW_INTERVAL_MS
+    );
   }
 
   async tryAcquire(): Promise<boolean> {
@@ -130,24 +135,28 @@ export class ResultsLeaseCoordinator {
   }
 
   private async handleRenewalTick(): Promise<void> {
-    if (!this.isActive() || !this.held) {
+    if (!this.isActive() || !this.held || this.renewInFlight) {
       return;
     }
 
     try {
+      this.renewInFlight = true;
       const renewed = await renewResultsLease(this.redis, this.token);
+      if (!this.held || !this.isActive()) {
+        return;
+      }
       if (renewed) {
         this.lastRenewedAt = Date.now();
-      } else if (this.isActive()) {
-        logger.warn(
-          { consumer: this.consumerName },
-          'Lost consumer lease during renewal; pausing consumption until re-acquired'
-        );
-        this.held = false;
-        this.stopRenewal();
+        return;
       }
+      logger.warn(
+        { consumer: this.consumerName },
+        'Lost consumer lease during renewal; pausing consumption until re-acquired'
+      );
+      this.held = false;
+      this.stopRenewal();
     } catch (error) {
-      if (!this.isActive()) {
+      if (!this.isActive() || !this.held) {
         return;
       }
       const elapsedSinceRenewalMs = Date.now() - this.lastRenewedAt;
@@ -161,6 +170,8 @@ export class ResultsLeaseCoordinator {
         return;
       }
       logger.warn({ err: error, consumer: this.consumerName }, 'Error renewing consumer lease');
+    } finally {
+      this.renewInFlight = false;
     }
   }
 }
