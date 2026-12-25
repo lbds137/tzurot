@@ -276,9 +276,11 @@ describe('buildMemoryInspectorView', () => {
     const lines = (result.embeds![0].data.description ?? '').split('\n');
     const queryIndex = lines.findIndex(line => line.includes('**Search Query:**'));
     expect(queryIndex).toBeGreaterThanOrEqual(0);
-    expect(lines[queryIndex + 1]).toBe(
-      '**Uses the past:** No · **Leaves a trace:** Yes · **Knows the person:** No'
-    );
+    expect(lines.slice(queryIndex + 1, queryIndex + 4)).toEqual([
+      '**Uses the past:** No',
+      '**Leaves a trace:** Yes',
+      '**Knows the person:** No',
+    ]);
   });
 
   it('renders the search query line with no turn-mode line for an old entry', () => {

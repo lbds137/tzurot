@@ -1,6 +1,7 @@
 /**
- * Summary of a diagnostic entry's privacy mode for /inspect: a line of Yes/No
- * behaviours, with a `**Mode:**` line above it when they match a named mode.
+ * Summary of a diagnostic entry's privacy mode for /inspect: one line per
+ * Yes/No behaviour, with a `**Mode:**` line above them when they match a
+ * named mode.
  *
  * The three behaviours are in Yes/No words; the Mode line names the mode when
  * they match one. Named: `Knows the person` yes gives the named mode of its
@@ -57,7 +58,7 @@ export function formatTurnModeLine(turnMode: unknown): string | undefined {
   if (mode === undefined) {
     return undefined;
   }
-  const behaviours = `**Uses the past:** ${yesNo(mode.usesPast)} · **Leaves a trace:** ${yesNo(mode.leavesTrace)} · **Knows the person:** ${yesNo(mode.knowsYou)}`;
+  const behaviours = `**Uses the past:** ${yesNo(mode.usesPast)}\n**Leaves a trace:** ${yesNo(mode.leavesTrace)}\n**Knows the person:** ${yesNo(mode.knowsYou)}`;
   const name = modeName(mode);
   return name === undefined ? behaviours : `**Mode:** ${name}\n${behaviours}`;
 }

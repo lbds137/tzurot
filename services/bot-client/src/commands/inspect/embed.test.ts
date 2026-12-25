@@ -1033,13 +1033,15 @@ describe('buildDiagnosticEmbed', () => {
     const lines = memoryField?.value.split('\n') ?? [];
     const skippedIdx = lines.findIndex(line => /^\*\*Memories skipped:\*\*/.test(line));
     const modeIdx = lines.indexOf('**Mode:** Off the record');
-    const usesPastIdx = lines.indexOf(
-      '**Uses the past:** Yes · **Leaves a trace:** No · **Knows the person:** Yes'
-    );
+    const usesPastIdx = lines.indexOf('**Uses the past:** Yes');
     expect(skippedIdx).toBeGreaterThanOrEqual(0);
     expect(modeIdx).toBeGreaterThan(skippedIdx);
     expect(usesPastIdx).toBeGreaterThan(modeIdx);
-    expect(usesPastIdx).toBe(lines.length - 1);
+    expect(lines.slice(usesPastIdx)).toEqual([
+      '**Uses the past:** Yes',
+      '**Leaves a trace:** No',
+      '**Knows the person:** Yes',
+    ]);
   });
 
   it('renders the Memory field with no turn-mode line for an old entry', () => {
