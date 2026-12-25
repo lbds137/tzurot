@@ -737,6 +737,9 @@ describe('forgetDeletedMessages', () => {
             personalityId: 'personality-2',
             personaId: 'persona-2',
             discordMessageId: ['d-q1'],
+            messageMetadata: {
+              referencedMessages: [{ discordMessageId: 'd-a', content: 'deleted quote text' }],
+            },
           },
         ]);
       // 1st $queryRaw: findRowsQuoting (returns deleted 'a' and surviving 'q1');
@@ -758,6 +761,7 @@ describe('forgetDeletedMessages', () => {
           id: 'm-q1',
           content:
             '{user}: reacting\n\n[Referenced content: deleted quote text\n\nkept quote]\n{assistant}: ok',
+          messageIds: ['d-q1'],
           isLocked: false,
           chunkGroupId: null,
           factsExtractedAt: new Date('2026-01-01T00:00:00Z'),
@@ -765,6 +769,7 @@ describe('forgetDeletedMessages', () => {
         {
           id: 'm-locked',
           content: '{user}: pin\n\n[Referenced content: deleted quote text]\n{assistant}: ok',
+          messageIds: ['d-q1'],
           isLocked: true,
           chunkGroupId: null,
           factsExtractedAt: null,
@@ -772,6 +777,7 @@ describe('forgetDeletedMessages', () => {
         {
           id: 'm-chunked',
           content: '{user}: chunk\n\n[Referenced content: deleted quote text]\n{assistant}: ok',
+          messageIds: ['d-q1'],
           isLocked: false,
           chunkGroupId: 'cg-1',
           factsExtractedAt: null,
@@ -789,7 +795,8 @@ describe('forgetDeletedMessages', () => {
         enqueueFactExtraction,
       });
 
-      // Only surviving quoting row 'q1' (not deleted 'a') is fetched inside the transaction.
+      // Only surviving quoting row 'q1' (not deleted 'a') is fetched inside the transaction,
+      // including messageMetadata, BEFORE removeStoredQuotes strips referencedMessages.
       expect(prisma.conversationHistory.findMany).toHaveBeenNthCalledWith(2, {
         where: { id: { in: ['q1'] } },
         select: {
@@ -797,9 +804,17 @@ describe('forgetDeletedMessages', () => {
           personalityId: true,
           personaId: true,
           discordMessageId: true,
+          messageMetadata: true,
         },
         take: 1,
       });
+      const removeQuotesIdx = prisma.$executeRaw.mock.calls.findIndex(call =>
+        (call[0] as string[]).join('').includes('referencedMessages')
+      );
+      expect(removeQuotesIdx).toBeGreaterThanOrEqual(0);
+      expect(prisma.conversationHistory.findMany.mock.invocationCallOrder[1]).toBeLessThan(
+        prisma.$executeRaw.mock.invocationCallOrder[removeQuotesIdx]
+      );
       expect(writeMemoryContent).toHaveBeenCalledWith(
         'm-q1',
         '{user}: reacting\n\n[Referenced content: kept quote]\n{assistant}: ok'
@@ -824,12 +839,83 @@ describe('forgetDeletedMessages', () => {
       );
     });
 
-    it('logs zero cut counts when hooks are provided but no quoting rows exist', async () => {
-      const { client } = makePrisma([row('a', 'user')]);
+    it('uses the stored referencedMessages snapshot when deleted history content differs (F1) and isolates needles per quoting row (F2)', async () => {
+      const deletedRows = [
+        row('a', 'user', { content: 'edited history content for A' }),
+        row('b', 'user', { content: 'shared text from B' }),
+      ];
+      const { prisma, client } = makePrisma(deletedRows);
+      prisma.conversationHistory.findMany.mockResolvedValueOnce(deletedRows).mockResolvedValueOnce([
+        {
+          channelId: 'channel-1',
+          personalityId: 'personality-1',
+          personaId: 'persona-1',
+          discordMessageId: ['d-q1'],
+          messageMetadata: {
+            referencedMessages: [
+              { discordMessageId: 'd-a', content: 'original snapshot text for A' },
+              { discordMessageId: 'd-c-surviving', content: 'shared text from B' },
+            ],
+          },
+        },
+        {
+          channelId: 'channel-1',
+          personalityId: 'personality-1',
+          personaId: 'persona-1',
+          discordMessageId: ['d-q2'],
+          messageMetadata: {
+            referencedMessages: [{ discordMessageId: 'd-b', content: 'shared text from B' }],
+          },
+        },
+      ]);
+      prisma.$queryRaw
+        .mockResolvedValueOnce([{ id: 'q1' }, { id: 'q2' }])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]);
+      prisma.memory.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([
+        {
+          id: 'm-q1',
+          content:
+            '{user}: reply to A and C\n\n[Referenced content: original snapshot text for A\n\nshared text from B]\n{assistant}: ok',
+          messageIds: ['d-q1'],
+          isLocked: false,
+          chunkGroupId: null,
+          factsExtractedAt: null,
+        },
+        {
+          id: 'm-q2',
+          content:
+            '{user}: reply to B\n\n[Referenced content: shared text from B]\n{assistant}: ok',
+          messageIds: ['d-q2'],
+          isLocked: false,
+          chunkGroupId: null,
+          factsExtractedAt: null,
+        },
+      ]);
+      const writeMemoryContent = vi.fn().mockResolvedValue(true);
+
+      await forgetDeletedMessages(client, ['a', 'b'], [], { writeMemoryContent });
+
+      expect(writeMemoryContent).toHaveBeenCalledTimes(2);
+      // F1: original snapshot for A is cut even though history content changed.
+      // F2: surviving C ("shared text from B") stays untouched on Q1.
+      expect(writeMemoryContent).toHaveBeenCalledWith(
+        'm-q1',
+        '{user}: reply to A and C\n\n[Referenced content: shared text from B]\n{assistant}: ok'
+      );
+      expect(writeMemoryContent).toHaveBeenCalledWith(
+        'm-q2',
+        '{user}: reply to B\n{assistant}: ok'
+      );
+    });
+
+    it('logs zero cut counts and skips quoting-row fetch when hooks are provided but no quoting rows exist', async () => {
+      const { prisma, client } = makePrisma([row('a', 'user')]);
       const writeMemoryContent = vi.fn().mockResolvedValue(true);
 
       await forgetDeletedMessages(client, ['a'], [], { writeMemoryContent });
 
+      expect(prisma.conversationHistory.findMany).toHaveBeenCalledTimes(1);
       expect(writeMemoryContent).not.toHaveBeenCalled();
       expect(mocks.info).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -840,6 +926,31 @@ describe('forgetDeletedMessages', () => {
         }),
         'Soft deleted 1 messages'
       );
+    });
+
+    it('skips quoting-row fetch when every quoting row is itself being deleted in this pass', async () => {
+      const { prisma, client } = makePrisma([row('a', 'user')]);
+      prisma.$queryRaw.mockResolvedValueOnce([{ id: 'a' }]).mockResolvedValueOnce([]);
+      const writeMemoryContent = vi.fn().mockResolvedValue(true);
+
+      await forgetDeletedMessages(client, ['a'], [], { writeMemoryContent });
+
+      expect(prisma.conversationHistory.findMany).toHaveBeenCalledTimes(1);
+      expect(writeMemoryContent).not.toHaveBeenCalled();
+      expect(mocks.info).toHaveBeenCalledWith(
+        expect.objectContaining({ quoteMemoriesCut: 0 }),
+        'Soft deleted 1 messages'
+      );
+    });
+
+    it('skips quoting-row fetch when hooks are omitted even if surviving quoting rows exist', async () => {
+      const { prisma, client } = makePrisma([row('a', 'user')]);
+      prisma.$queryRaw.mockResolvedValueOnce([{ id: 'q1' }]).mockResolvedValueOnce([]);
+
+      await forgetDeletedMessages(client, ['a']);
+
+      expect(prisma.conversationHistory.findMany).toHaveBeenCalledTimes(1);
+      expect(mocks.info.mock.calls[0][0]).not.toHaveProperty('quoteMemoriesCut');
     });
   });
 });

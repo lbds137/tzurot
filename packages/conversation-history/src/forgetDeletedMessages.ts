@@ -16,6 +16,7 @@ import {
   type QuoteCutResult,
   type QuotingRowScope,
 } from './cutQuotedTextFromMemories.js';
+import { extractQuotedReferences } from './quoteTextMatch.js';
 import { planDeletedReplyMemories, type DeletedReplyMemoryPlan } from './deletedReplyMemories.js';
 import { markDigestsPending } from './digestPending.js';
 import { lockHistoryRows } from './lockHistoryRows.js';
@@ -309,6 +310,7 @@ async function commitDeletion(
       const plannedSet = new Set(plannedIds);
       const survivingIds = quotingIds.filter(id => !plannedSet.has(id));
       if (survivingIds.length > 0) {
+        const deletedIdSet = new Set(discordIds);
         const fetched = await tx.conversationHistory.findMany({
           where: { id: { in: survivingIds } },
           select: {
@@ -316,6 +318,7 @@ async function commitDeletion(
             personalityId: true,
             personaId: true,
             discordMessageId: true,
+            messageMetadata: true,
           },
           take: survivingIds.length,
         });
@@ -324,6 +327,7 @@ async function commitDeletion(
           personalityId: row.personalityId,
           personaId: row.personaId,
           discordMessageIds: row.discordMessageId,
+          quotedReferences: extractQuotedReferences(row.messageMetadata, deletedIdSet),
         }));
       }
     }
@@ -342,13 +346,6 @@ async function commitDeletion(
   }, mainPoolTransactionOptions());
 }
 
-const ZERO_QUOTE_CUT: QuoteCutResult = {
-  memoriesCut: 0,
-  pendingsCut: 0,
-  lockedSkipped: 0,
-  chunkedSkipped: 0,
-};
-
 interface FollowUpContext {
   readonly plan: DeletionPlan;
   readonly discordIds: string[];
@@ -363,23 +360,15 @@ async function followUpDeletion(
   prisma: PrismaClient,
   context: FollowUpContext
 ): Promise<QuoteCutResult | null> {
-  let quoteCut: QuoteCutResult | null = null;
-  if (context.hooks !== undefined) {
-    if (context.quotingRows.length > 0 && context.deletedQuotes.length > 0) {
-      try {
-        quoteCut = await cutQuotesFromMemories(
+  // Catches its own errors.
+  const quoteCut =
+    context.hooks !== undefined
+      ? await cutQuotesFromMemories(
           prisma,
           { quotingRows: context.quotingRows, deletedQuotes: context.deletedQuotes },
           context.hooks
-        );
-      } catch (err) {
-        logger.error({ err }, 'Failed to cut deleted quotes from memories (non-fatal)');
-        quoteCut = ZERO_QUOTE_CUT;
-      }
-    } else {
-      quoteCut = ZERO_QUOTE_CUT;
-    }
-  }
+        )
+      : null;
   if (context.memoriesChanged) {
     // Catches its own errors.
     await propagateDeletionToFacts(prisma);
@@ -427,12 +416,12 @@ export async function forgetDeletedMessages(
   }
 
   const plan = await planDeletion(prisma, found, straddlingIds);
-  const discordIds = plan.rows.flatMap(row => row.discordMessageId).filter(id => id.length > 0);
   const deletedQuotes: DeletedQuote[] = plan.rows.flatMap(row =>
     row.discordMessageId
       .filter(id => id.length > 0)
       .map(discordMessageId => ({ discordMessageId, content: row.content }))
   );
+  const discordIds = deletedQuotes.map(quote => quote.discordMessageId);
   await markAll(prisma, plan.rows);
   const { deleted, memoriesForgotten, quotesRemoved, quotingRows, replies } = await commitDeletion(
     prisma,

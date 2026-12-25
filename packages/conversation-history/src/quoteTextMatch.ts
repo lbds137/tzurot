@@ -1,0 +1,221 @@
+/**
+ * Pure text-matching and stored-quote extraction helpers for cutting deleted
+ * messages' quoted text out of stored exchange memories and pending rows.
+ *
+ * Extracted from `cutQuotedTextFromMemories.ts` to keep the DB orchestration
+ * module within ESLint's line budget. Pinned by `quoteTextMatch.test.ts` and
+ * `cutQuotedTextFromMemories.test.ts`.
+ */
+
+/**
+ * Minimum normalized length required before substring containment is used.
+ * Shorter deleted quotes ("ok", "yes") match only an entire normalized window
+ * so a still-live quote that merely contains the short phrase stays intact.
+ * When a quoting row's stored snapshot carries `attachmentEnrichment`, the
+ * joined `content + descriptions` needle matches that enriched segment too.
+ */
+const MIN_CONTAINMENT_NEEDLE_LENGTH = 40;
+
+const USER_PREFIX = '{user}: ';
+const ASSISTANT_SEPARATOR = '\n{assistant}: ';
+const REFERENCED_BLOCK_MARKER = '\n\n[Referenced content: ';
+
+/** One deleted message quoted by a surviving history row, with its stored snapshot text(s). */
+export interface StoredQuotedReference {
+  readonly discordMessageId: string;
+  readonly storedTexts: readonly string[];
+}
+
+/** Normalized needle used to match one deleted quote against reference segments. */
+export interface DeletedNeedle {
+  readonly normalized: string;
+  readonly segmentCount: number;
+  readonly matchByContainment: boolean;
+}
+
+function extractEnrichmentDescriptions(raw: unknown): string[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const descriptions: string[] = [];
+  for (const item of raw) {
+    if (item !== null && typeof item === 'object') {
+      const desc = (item as Record<string, unknown>).description;
+      if (typeof desc === 'string') {
+        const trimmed = desc.trim();
+        if (trimmed.length > 0) {
+          descriptions.push(trimmed);
+        }
+      }
+    }
+  }
+  return descriptions;
+}
+
+function extractStoredEntry(
+  entry: unknown,
+  deletedIdSet: ReadonlySet<string>
+): StoredQuotedReference | null {
+  if (entry === null || typeof entry !== 'object') {
+    return null;
+  }
+  const record = entry as Record<string, unknown>;
+  const id = record.discordMessageId;
+  if (typeof id !== 'string' || !deletedIdSet.has(id)) {
+    return null;
+  }
+  const storedTexts: string[] = [];
+  const content = typeof record.content === 'string' ? record.content.trim() : '';
+  if (content.length > 0) {
+    storedTexts.push(content);
+  }
+  const descriptions = extractEnrichmentDescriptions(record.attachmentEnrichment);
+  if (descriptions.length > 0) {
+    const parts = content.length > 0 ? [content, ...descriptions] : descriptions;
+    storedTexts.push(parts.join('\n'));
+  }
+  return { discordMessageId: id, storedTexts };
+}
+
+/**
+ * Extract stored quote snapshots matching `deletedIdSet` from a quoting row's
+ * `message_metadata.referencedMessages` JSONB blob before `removeStoredQuotes`
+ * strips them.
+ */
+export function extractQuotedReferences(
+  messageMetadata: unknown,
+  deletedIdSet: ReadonlySet<string>
+): StoredQuotedReference[] {
+  if (messageMetadata === null || typeof messageMetadata !== 'object') {
+    return [];
+  }
+  const refs = (messageMetadata as Record<string, unknown>).referencedMessages;
+  if (!Array.isArray(refs)) {
+    return [];
+  }
+  const matched: StoredQuotedReference[] = [];
+  for (const entry of refs) {
+    const parsed = extractStoredEntry(entry, deletedIdSet);
+    if (parsed !== null) {
+      matched.push(parsed);
+    }
+  }
+  return matched;
+}
+
+/** Collapse whitespace runs so line-wrap and spacing differences still match. */
+function normalizeForMatch(text: string): string {
+  return text.trim().replace(/\s+/g, ' ');
+}
+
+/** Build deduplicated, non-empty matching needles from raw deleted-quote texts. */
+export function buildNeedles(texts: readonly string[]): DeletedNeedle[] {
+  const seen = new Set<string>();
+  const needles: DeletedNeedle[] = [];
+  for (const text of texts) {
+    const normalized = normalizeForMatch(text);
+    if (normalized.length === 0 || seen.has(normalized)) {
+      continue;
+    }
+    seen.add(normalized);
+    needles.push({
+      normalized,
+      segmentCount: text.trim().split('\n\n').length,
+      matchByContainment: normalized.length >= MIN_CONTAINMENT_NEEDLE_LENGTH,
+    });
+  }
+  return needles;
+}
+
+function matchesNeedle(windowText: string, needle: DeletedNeedle): boolean {
+  const normalizedWindow = normalizeForMatch(windowText);
+  return needle.matchByContainment
+    ? normalizedWindow.includes(needle.normalized)
+    : normalizedWindow === needle.normalized;
+}
+
+/**
+ * Drop every `\n\n`-joined segment (or contiguous window matching a
+ * multi-paragraph deleted quote) matching a needle: exact normalized equality
+ * for needles under 40 characters, or normalized substring containment at 40+.
+ */
+function dropMatchingSegments(blockBody: string, needles: readonly DeletedNeedle[]): string[] {
+  const segments = blockBody.split('\n\n');
+  const dropped = new Set<number>();
+
+  for (const needle of needles) {
+    const width = needle.segmentCount;
+    for (let i = 0; i + width <= segments.length; i++) {
+      const windowText = segments.slice(i, i + width).join(' ');
+      if (matchesNeedle(windowText, needle)) {
+        for (let offset = 0; offset < width; offset++) {
+          dropped.add(i + offset);
+        }
+      }
+    }
+  }
+
+  return segments.filter((_, index) => !dropped.has(index));
+}
+
+function referencedBlockStart(section: string): number {
+  return section.endsWith(']') ? section.lastIndexOf(REFERENCED_BLOCK_MARKER) : -1;
+}
+
+/**
+ * Cut matching segments from a section's trailing `[Referenced content: ...]`
+ * block starting at `blockStart`.
+ */
+function cutReferencedBlock(
+  section: string,
+  blockStart: number,
+  needles: readonly DeletedNeedle[]
+): string {
+  const blockBody = section.slice(blockStart + REFERENCED_BLOCK_MARKER.length, -1);
+  const survivors = dropMatchingSegments(blockBody, needles);
+  const prefix = section.slice(0, blockStart);
+  if (survivors.length === 0) {
+    return prefix;
+  }
+  return `${prefix}${REFERENCED_BLOCK_MARKER}${survivors.join('\n\n')}]`;
+}
+
+/**
+ * Cut deleted quote segments out of a stored exchange (`{user}: ...\n{assistant}: ...`).
+ * Recognizes the primary user-half trailing block (`MemoryPersistenceService.ts` /
+ * `LongTermMemoryService.ts`) and falls back to a legacy assistant-tail block when
+ * the user half has none. Returns the input unchanged when off-template, ambiguous,
+ * or no segment matched.
+ */
+export function cutQuotedTextFromExchange(text: string, needles: readonly DeletedNeedle[]): string {
+  if (!text.startsWith(USER_PREFIX)) {
+    return text;
+  }
+  const sepIndex = text.indexOf(ASSISTANT_SEPARATOR);
+  if (sepIndex === -1) {
+    return text;
+  }
+  const assistantStart = sepIndex + ASSISTANT_SEPARATOR.length;
+  if (text.includes(ASSISTANT_SEPARATOR, assistantStart)) {
+    return text;
+  }
+
+  const userSection = text.slice(USER_PREFIX.length, sepIndex);
+  const assistantSection = text.slice(assistantStart);
+  const userBlockStart = referencedBlockStart(userSection);
+  const assistantBlockStart = referencedBlockStart(assistantSection);
+
+  // Ambiguous when both halves carry a trailing referenced block.
+  if (userBlockStart !== -1 && assistantBlockStart !== -1) {
+    return text;
+  }
+  if (userBlockStart !== -1) {
+    const rewrittenUser = cutReferencedBlock(userSection, userBlockStart, needles);
+    return `${USER_PREFIX}${rewrittenUser}${ASSISTANT_SEPARATOR}${assistantSection}`;
+  }
+  if (assistantBlockStart !== -1) {
+    const rewrittenAssistant = cutReferencedBlock(assistantSection, assistantBlockStart, needles);
+    return `${USER_PREFIX}${userSection}${ASSISTANT_SEPARATOR}${rewrittenAssistant}`;
+  }
+  return text;
+}
