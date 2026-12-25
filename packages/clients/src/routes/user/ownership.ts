@@ -21,6 +21,7 @@ import {
   ListPersonasResponseSchema,
   OverrideInfoResponseSchema,
   PersonaCreateSchema,
+  PersonaDeleteImpactResponseSchema,
   PersonaUpdateSchema,
   SetDefaultPersonaResponseSchema,
   SetOverrideResponseSchema,
@@ -242,6 +243,18 @@ export const userOwnershipRoutes = {
     // Pinned to DEFERRED explicitly: persona CRUD is driven from post-defer
     // dashboards (profile view/edit), not the autocomplete hot path, so it
     // keeps the 10s budget even if the read default ever moves.
+    timeoutMs: GATEWAY_TIMEOUTS.DEFERRED,
+  },
+
+  getPersonaDeleteImpact: {
+    audience: 'user',
+    method: 'get',
+    path: '/persona/:id/delete-impact',
+    id: 'getPersonaDeleteImpact',
+    params: { id: z.string() },
+    output: PersonaDeleteImpactResponseSchema,
+    requiresProvisionedUser: true,
+    meta: { safeRead: true },
     timeoutMs: GATEWAY_TIMEOUTS.DEFERRED,
   },
 

@@ -14,18 +14,14 @@ import {
   type ModalSubmitInteraction,
 } from 'discord.js';
 import { createLogger } from '@tzurot/common-types/utils/logger';
-import { buildDeleteConfirmation } from '../../utils/confirmation/confirmAction.js';
 import { handleDashboardClose } from '../../utils/dashboard/closeHandler.js';
 import { createRefreshHandler, refreshDashboardUI } from '../../utils/dashboard/refreshHandler.js';
 import {
   extractAndMergeSectionValues,
-  formatSuccessBanner,
   getSessionManager,
-  requireDeferredSession,
   getSessionDataOrFollowUp,
   parseDashboardCustomId,
   isDashboardInteraction,
-  renderPostActionScreen,
   handleSharedBackButton,
 } from '../../utils/dashboard/index.js';
 import { clientsFor } from '../../utils/gatewayClients.js';
@@ -36,7 +32,8 @@ import {
   unflattenPersonaData,
   buildPersonaDashboardOptions,
 } from './config.js';
-import { fetchPersona, updatePersona, deletePersona, isDefaultPersona } from './api.js';
+import { fetchPersona, fetchPersonaDeleteImpact, updatePersona, isDefaultPersona } from './api.js';
+import { buildPersonaDeleteWarning } from './deleteFlow.js';
 import { PersonaCustomIds } from '../../utils/customIds.js';
 import { buildSectionModal } from '../../utils/dashboard/ModalFactory.js';
 import { showModalWithTimeoutCatch } from '../../utils/dashboard/showModalWithTimeoutCatch.js';
@@ -50,16 +47,16 @@ import {
   handleViewFullButton,
   handleCancelEditButton,
 } from './truncationWarning.js';
-// Registers the persona browse rebuilder for renderPostActionScreen +
-// handleSharedBackButton. Importing the module is enough — the
-// registerBrowseRebuilder call at the bottom of browse.ts runs on load.
+// Registers the persona browse rebuilder for handleSharedBackButton.
+// Importing the module is enough — the registerBrowseRebuilder call at the
+// bottom of browse.ts runs on load.
 import './browse.js';
 import { CATALOG } from '../../ux/catalog/catalog.js';
+import { classifyGatewayFailure } from '../../ux/catalog/classify.js';
 import { renderSpec } from '../../ux/render/render.js';
 import { ackUpdate } from '../../ux/render/reply.js';
 
 const logger = createLogger('persona-dashboard');
-const BROWSE_COMMAND = '/persona browse';
 
 /**
  * Handle modal submissions for persona editing
@@ -290,97 +287,22 @@ async function handleDeleteButton(interaction: ButtonInteraction, entityId: stri
     return;
   }
 
-  // Show confirmation dialog using shared utility (editReply — already deferred).
-  const { embed, components } = buildDeleteConfirmation({
-    entityType: 'Persona',
-    entityName: data.name,
-    confirmCustomId: PersonaCustomIds.confirmDelete(entityId),
-    cancelCustomId: PersonaCustomIds.cancelDelete(entityId),
-    additionalWarning: 'Any character-specific overrides using this persona will be cleared.',
-  });
-
-  await interaction.editReply({ embeds: [embed], components });
-}
-
-/**
- * Handle confirm-delete button - actually delete the persona.
- *
- * Routes success through `renderPostActionScreen` so the dashboard is
- * replaced with the refreshed browse list (banner in `content`) when the
- * user came from `/persona browse`, or a clean terminal otherwise. Error
- * paths render as a terminal screen with Back-to-Browse where applicable.
- */
-async function handleConfirmDeleteButton(
-  interaction: ButtonInteraction,
-  entityId: string
-): Promise<void> {
-  await ackUpdate(interaction);
-
-  const sessionManager = getSessionManager();
-  const session = await sessionManager.get<FlattenedPersonaData>(
-    interaction.user.id,
-    'persona',
-    entityId
-  );
-
-  const personaName = session?.data.name ?? 'Persona';
-
-  const postActionSession = {
-    userId: interaction.user.id,
-    entityType: 'persona' as const,
-    entityId,
-    browseContext: session?.data.browseContext,
-  };
-
-  const { userClient } = clientsFor(interaction);
-  const result = await deletePersona(entityId, userClient, interaction.user.id);
-
-  if (!result.success) {
-    await renderPostActionScreen({
-      interaction,
-      session: postActionSession,
-      outcome: {
-        kind: 'error',
-        content: renderSpec(CATALOG.error.gatewayRejection(result.error ?? 'Delete failed')),
-      },
+  let impact;
+  try {
+    impact = await fetchPersonaDeleteImpact(entityId, userClient, interaction.user.id);
+  } catch (error) {
+    logger.error({ err: error, entityId }, 'Failed to fetch persona delete impact');
+    await interaction.followUp({
+      content: renderSpec(
+        classifyGatewayFailure(error, 'persona deletion preview', { operation: 'read' })
+      ),
+      flags: MessageFlags.Ephemeral,
     });
     return;
   }
 
-  await renderPostActionScreen({
-    interaction,
-    session: postActionSession,
-    outcome: { kind: 'success', banner: formatSuccessBanner('Deleted persona', personaName) },
-  });
-
-  logger.info({ userId: interaction.user.id, entityId, personaName }, 'Persona deleted');
-}
-
-/**
- * Handle cancel-delete button - return to dashboard.
- */
-async function handleCancelDeleteButton(
-  interaction: ButtonInteraction,
-  entityId: string
-): Promise<void> {
-  const session = await requireDeferredSession<FlattenedPersonaData>(
-    interaction,
-    'persona',
-    entityId,
-    BROWSE_COMMAND
-  );
-  if (session === null) {
-    return;
-  }
-
-  // Refresh dashboard to return from confirmation view
-  await refreshDashboardUI({
-    interaction,
-    entityId,
-    data: session.data,
-    dashboardConfig: PERSONA_DASHBOARD_CONFIG,
-    buildOptions: buildPersonaDashboardOptions,
-  });
+  // Show Tier-B destructive confirmation warning with live impact counts (editReply — already deferred).
+  await interaction.editReply(buildPersonaDeleteWarning(entityId, data.name, impact));
 }
 
 /**
@@ -416,12 +338,6 @@ export async function handleButton(interaction: ButtonInteraction): Promise<void
       break;
     case 'delete':
       await handleDeleteButton(interaction, parsed.entityId);
-      break;
-    case 'confirm-delete':
-      await handleConfirmDeleteButton(interaction, parsed.entityId);
-      break;
-    case 'cancel-delete':
-      await handleCancelDeleteButton(interaction, parsed.entityId);
       break;
     case 'cancel_edit':
       await handleCancelEditButton(interaction);
@@ -506,8 +422,6 @@ const DASHBOARD_ACTIONS = new Set([
   'close',
   'refresh',
   'delete',
-  'confirm-delete',
-  'cancel-delete',
   'back',
   // Truncation gate (mirrors character dashboard).
   ...TRUNCATION_GATE_ACTIONS,

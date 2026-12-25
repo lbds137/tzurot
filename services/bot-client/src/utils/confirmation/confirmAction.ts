@@ -111,11 +111,10 @@ export interface DeleteConfirmationOptions {
  * @example
  * ```typescript
  * const { embed, components } = buildDeleteConfirmation({
- *   entityType: 'Persona',
- *   entityName: session.data.name,
- *   confirmCustomId: PersonaCustomIds.confirmDelete(entityId),
- *   cancelCustomId: PersonaCustomIds.cancelDelete(entityId),
- *   additionalWarning: 'Any personality-specific overrides will be cleared.',
+ *   entityType: 'Character',
+ *   entityName: character.name,
+ *   confirmCustomId: CharacterCustomIds.deleteConfirm(slug),
+ *   cancelCustomId: CharacterCustomIds.deleteCancel(slug),
  * });
  * await interaction.update({ embeds: [embed], components });
  * ```

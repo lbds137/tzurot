@@ -79,6 +79,15 @@ interface MockPrismaClient {
     delete: ReturnType<typeof vi.fn>;
     deleteMany: ReturnType<typeof vi.fn>;
   };
+  conversationHistory: {
+    count: ReturnType<typeof vi.fn>;
+  };
+  memory: {
+    count: ReturnType<typeof vi.fn>;
+  };
+  pendingMemory: {
+    deleteMany: ReturnType<typeof vi.fn>;
+  };
   $transaction: ReturnType<typeof vi.fn>;
   // The real UserService (reached through `getOrCreateUserService`) provisions
   // and stamps `lastActiveAt` through raw SQL, so any suite that drives the
@@ -122,6 +131,15 @@ export function createMockPrisma(): MockPrismaClient {
       upsert: vi.fn(),
       update: vi.fn(),
       delete: vi.fn(),
+      deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+    },
+    conversationHistory: {
+      count: vi.fn().mockResolvedValue(0),
+    },
+    memory: {
+      count: vi.fn().mockResolvedValue(0),
+    },
+    pendingMemory: {
       deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     // Pass-through transaction: the callback runs against the same mock,

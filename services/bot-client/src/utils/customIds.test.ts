@@ -620,12 +620,6 @@ describe('customIds', () => {
         ['close', () => PersonaCustomIds.close(ID), `persona::close::${ID}`],
         ['refresh', () => PersonaCustomIds.refresh(ID), `persona::refresh::${ID}`],
         ['delete', () => PersonaCustomIds.delete(ID), `persona::delete::${ID}`],
-        [
-          'confirmDelete',
-          () => PersonaCustomIds.confirmDelete(ID),
-          `persona::confirm-delete::${ID}`,
-        ],
-        ['cancelDelete', () => PersonaCustomIds.cancelDelete(ID), `persona::cancel-delete::${ID}`],
         ['create', () => PersonaCustomIds.create(), 'persona::create'],
         ['expand', () => PersonaCustomIds.expand(ID, 'content'), `persona::expand::${ID}::content`],
         [
