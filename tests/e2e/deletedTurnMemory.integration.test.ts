@@ -240,7 +240,9 @@ describe('a memory for a turn whose trigger was deleted (real Postgres)', () => 
     await storeTurn();
     expect(await memoryVisibilities()).toEqual(['normal']);
 
-    const sync = new ConversationSyncService(prismaHandle().prisma);
+    const sync = new ConversationSyncService(prismaHandle().prisma, () =>
+      Promise.resolve({ kind: 'not-found' as const })
+    );
     const deleted = await sync.softDeleteMessages([historyRowId]);
 
     expect(deleted).toBe(1);
