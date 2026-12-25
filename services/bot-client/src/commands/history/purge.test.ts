@@ -125,6 +125,9 @@ describe('handlePurgeHistory', () => {
     const warning = firstCall[0].additionalWarning;
     expect(warning).toContain('**Your** conversation history');
     expect(warning).toContain('other users');
+    expect(warning).toContain(
+      'Long-term memories derived from your messages in this channel are retired too (pinned memories are kept).'
+    );
     expect(warning).not.toContain('All messages in this channel');
     expect(mockBuildDestructiveWarning).toHaveBeenCalled();
     expect(context.editReply).toHaveBeenCalledWith({
@@ -235,6 +238,9 @@ describe('handlePurgeHistory', () => {
         { additionalWarning: string },
       ];
       expect(call[0].additionalWarning).toContain('ALL users’');
+      expect(call[0].additionalWarning).toContain(
+        'Long-term memories derived from those conversations are retired too (pinned memories are kept).'
+      );
       expect(mockBuildDestructiveWarning).toHaveBeenCalled();
     });
 
