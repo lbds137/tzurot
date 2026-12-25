@@ -276,7 +276,7 @@ describe('ResponseOrderingService', () => {
   });
 
   describe('timeout handling', () => {
-    it('should respect timeout even when triggered by new result', async () => {
+    it('should deliver timed-out buffered result before later arrivals and keep later jobs ordered', async () => {
       const channelId = 'channel-1';
       const time1 = new Date('2024-01-01T10:00:00Z');
       const time2 = new Date('2024-01-01T10:01:00Z');
@@ -286,19 +286,23 @@ describe('ResponseOrderingService', () => {
       service.registerJob(channelId, 'job-1', time1);
       service.registerJob(channelId, 'job-2', time2);
 
-      // Job 2 completes first - buffered
+      // Job 2 completes first - buffered behind pending job-1
       await service.handleResult(channelId, 'job-2', createResult('Second'), time2, deliverFn);
       expect(deliveredResults).toHaveLength(0);
 
-      // Advance time past the ordering buffer's safety timeout
-      vi.advanceTimersByTime(PAST_ORDERING_TIMEOUT_MS);
+      // Advance past safety timeout; timer delivers job-2 before job-3 arrives
+      await vi.advanceTimersByTimeAsync(PAST_ORDERING_TIMEOUT_MS);
+      expect(deliveredResults).toHaveLength(1);
+      expect(deliveredResults[0].jobId).toBe('job-2');
+      expect(deliveredResults[0].result.content).toBe('Second');
 
-      // Register and complete job 3 - this triggers reprocessing
+      // Register and complete job 3 - stays buffered behind still-pending job-1
       service.registerJob(channelId, 'job-3', time3);
       await service.handleResult(channelId, 'job-3', createResult('Third'), time3, deliverFn);
 
-      // Job 2 should have been delivered due to timeout (job-1 still pending but timed out)
-      expect(deliveredResults.some(r => r.result.content === 'Second')).toBe(true);
+      expect(deliveredResults).toHaveLength(1);
+      expect(deliverFn).toHaveBeenCalledTimes(1);
+      expect(service.isBuffered(channelId, 'job-3')).toBe(true);
     });
 
     it('should deliver buffered result promptly at MAX_WAIT_MS in a quiet channel', async () => {
@@ -376,6 +380,160 @@ describe('ResponseOrderingService', () => {
       await vi.advanceTimersByTimeAsync(PAST_ORDERING_TIMEOUT_MS);
       expect(deliveredResults).toHaveLength(1);
       expect(deliverFn).toHaveBeenCalledTimes(1);
+    });
+
+    it('should not hot-loop when a timed-out entry sits behind a newer head entry', async () => {
+      const channelId = 'channel-1';
+      const timeP = new Date('2024-01-01T10:00:00Z');
+      const timeA = new Date('2024-01-01T10:01:00Z');
+      const timeB = new Date('2024-01-01T10:02:00Z');
+
+      // Register P < A < B by userMessageTime
+      service.registerJob(channelId, 'job-P', timeP);
+      service.registerJob(channelId, 'job-A', timeA);
+      service.registerJob(channelId, 'job-B', timeB);
+
+      // B completes first at T0 (blocked behind P and A)
+      await service.handleResult(channelId, 'job-B', createResult('B'), timeB, deliverFn);
+      expect(vi.getTimerCount()).toBe(1);
+
+      // A completes 10s later at T0 + 10_000 (becomes the blocked head behind P)
+      await vi.advanceTimersByTimeAsync(10_000);
+      await service.handleResult(channelId, 'job-A', createResult('A'), timeA, deliverFn);
+      expect(vi.getTimerCount()).toBe(1);
+
+      // Advance to B's deadline (T0 + MAX_WAIT_MS): head A has not timed out yet; no hot loop
+      await vi.advanceTimersByTimeAsync(MULTI_TAG.ORDERING_MAX_WAIT_MS - 10_000);
+      expect(vi.getTimerCount()).toBe(1);
+      expect(deliveredResults).toHaveLength(0);
+
+      // Advance 10_000 ms to A's deadline: A and B both deliver in order [A, B]
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(deliveredResults.map(r => r.jobId)).toEqual(['job-A', 'job-B']);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
+  describe('per-channel serialization', () => {
+    it('should not start a second handleResult delivery while deliverFn is awaiting', async () => {
+      const channelId = 'channel-1';
+      const time1 = new Date('2024-01-01T10:00:00Z');
+      const time2 = new Date('2024-01-01T10:01:00Z');
+
+      service.registerJob(channelId, 'job-1', time1);
+      service.registerJob(channelId, 'job-2', time2);
+
+      const events: string[] = [];
+      let releaseFirstDelivery: (() => void) | undefined;
+      const firstDeliveryGate = new Promise<void>(resolve => {
+        releaseFirstDelivery = resolve;
+      });
+
+      const slowDeliverFn = vi.fn(async (jobId: string, result: LLMGenerationResult) => {
+        events.push(`start:${jobId}`);
+        await firstDeliveryGate;
+        deliveredResults.push({ jobId, result });
+        events.push(`end:${jobId}`);
+      });
+
+      const secondDeliverFn = vi.fn(async (jobId: string, result: LLMGenerationResult) => {
+        events.push(`start:${jobId}`);
+        deliveredResults.push({ jobId, result });
+        events.push(`end:${jobId}`);
+      });
+
+      // Start delivering job-1; it pauses awaiting firstDeliveryGate
+      const firstPass = service.handleResult(
+        channelId,
+        'job-1',
+        createResult('First'),
+        time1,
+        slowDeliverFn
+      );
+      expect(events).toEqual(['start:job-1']);
+
+      // job-2 arrives while job-1 is still awaiting deliverFn
+      const secondPass = service.handleResult(
+        channelId,
+        'job-2',
+        createResult('Second'),
+        time2,
+        secondDeliverFn
+      );
+
+      // Flush microtasks; job-2 must wait until job-1 finishes delivering
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(events).toEqual(['start:job-1']);
+      expect(secondDeliverFn).not.toHaveBeenCalled();
+
+      releaseFirstDelivery?.();
+      await Promise.all([firstPass, secondPass]);
+
+      expect(events).toEqual(['start:job-1', 'end:job-1', 'start:job-2', 'end:job-2']);
+      expect(deliveredResults.map(r => r.jobId)).toEqual(['job-1', 'job-2']);
+    });
+
+    it('should serialize timer-triggered delivery with a concurrent handleResult', async () => {
+      const channelId = 'channel-1';
+      const time1 = new Date('2024-01-01T10:00:00Z');
+      const time2 = new Date('2024-01-01T10:01:00Z');
+
+      service.registerJob(channelId, 'job-1', time1);
+      service.registerJob(channelId, 'job-2', time2);
+
+      const events: string[] = [];
+      let releaseTimerDelivery: (() => void) | undefined;
+      const timerDeliveryGate = new Promise<void>(resolve => {
+        releaseTimerDelivery = resolve;
+      });
+
+      const slowTimeoutDeliverFn = vi.fn(async (jobId: string, result: LLMGenerationResult) => {
+        events.push(`start:${jobId}`);
+        await timerDeliveryGate;
+        deliveredResults.push({ jobId, result });
+        events.push(`end:${jobId}`);
+      });
+
+      const arrivalDeliverFn = vi.fn(async (jobId: string, result: LLMGenerationResult) => {
+        events.push(`start:${jobId}`);
+        deliveredResults.push({ jobId, result });
+        events.push(`end:${jobId}`);
+      });
+
+      // Buffer job-2 behind pending job-1
+      await service.handleResult(
+        channelId,
+        'job-2',
+        createResult('Second'),
+        time2,
+        slowTimeoutDeliverFn
+      );
+      expect(events).toEqual([]);
+
+      // Fire timeout timer; job-2 starts delivering and suspends inside deliverFn
+      await vi.advanceTimersByTimeAsync(MULTI_TAG.ORDERING_MAX_WAIT_MS);
+      expect(events).toEqual(['start:job-2']);
+
+      // job-1 arrives while job-2's timer-triggered delivery is still in-flight
+      const arrivalPass = service.handleResult(
+        channelId,
+        'job-1',
+        createResult('First'),
+        time1,
+        arrivalDeliverFn
+      );
+
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(events).toEqual(['start:job-2']);
+      expect(arrivalDeliverFn).not.toHaveBeenCalled();
+
+      releaseTimerDelivery?.();
+      await arrivalPass;
+
+      expect(events).toEqual(['start:job-2', 'end:job-2', 'start:job-1', 'end:job-1']);
+      expect(deliveredResults.map(r => r.jobId)).toEqual(['job-2', 'job-1']);
     });
   });
 
