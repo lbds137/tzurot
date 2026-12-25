@@ -5,42 +5,42 @@
  * When a stored Discord message is deleted, exchanges that replied to or
  * referenced it carry its text inside a trailing `[Referenced content: ...]`
  * block in the user half of `memories.content` and `pending_memories.text`.
- * This pass removes only the deleted quote's segment (keeping surviving quotes
- * and the rest of each exchange intact), writes long-term memories through the
- * injected allowlisted writer, retires unlocked non-corrected facts derived
- * from rewritten memories, and optionally enqueues fact re-extraction.
- * Pinned by `cutQuotedTextFromMemories.test.ts`.
+ * Matching needles combine the deleted history row's content with the quoting
+ * row's stored `referencedMessages` snapshot (including stored attachment
+ * enrichment descriptions) captured before `removeStoredQuotes` strips them,
+ * scoped per quoting row so an unquoted deleted message cannot cut a surviving
+ * sibling quote. This pass removes only the deleted quote's segment (keeping
+ * surviving quotes and the rest of each exchange intact), writes long-term
+ * memories through the injected allowlisted writer, retires unlocked
+ * non-corrected facts derived from rewritten memories, and optionally enqueues
+ * fact re-extraction. Pinned by `cutQuotedTextFromMemories.test.ts`.
  */
 
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { retireFactsOfMemories, type ConversationSyncEditHooks } from './memoryEditPropagation.js';
+import {
+  buildNeedles,
+  cutQuotedTextFromExchange,
+  type DeletedNeedle,
+  type StoredQuotedReference,
+} from './quoteTextMatch.js';
 
 const logger = createLogger('cut-quoted-text-from-memories');
 
 /** Upper bound on rows fetched per quoting scope (matches memoryEditPropagation). */
 const MAX_LINKED_ROWS = 100;
 
-/**
- * Minimum normalized length required before substring containment is used.
- * Shorter deleted quotes ("ok", "yes") match only an entire normalized window
- * so a still-live quote that merely contains the short phrase stays intact.
- */
-const MIN_CONTAINMENT_NEEDLE_LENGTH = 40;
-
-const USER_PREFIX = '{user}: ';
-const ASSISTANT_SEPARATOR = '\n{assistant}: ';
-const REFERENCED_BLOCK_MARKER = '\n\n[Referenced content: ';
-
-/** Scope and Discord ids of a history row that quoted one or more deleted messages. */
+/** Scope, Discord ids, and matched deleted-quote snapshots of a quoting history row. */
 export interface QuotingRowScope {
   readonly channelId: string;
   readonly personalityId: string;
   readonly personaId: string;
   readonly discordMessageIds: readonly string[];
+  readonly quotedReferences: readonly StoredQuotedReference[];
 }
 
-/** Discord id and stored text of a deleted message whose quote must be cut. */
+/** Discord id and history text of a deleted message whose quote must be cut. */
 export interface DeletedQuote {
   readonly discordMessageId: string;
   readonly content: string;
@@ -60,10 +60,9 @@ export interface QuoteCutResult {
   readonly chunkedSkipped: number;
 }
 
-interface DeletedNeedle {
-  readonly normalized: string;
-  readonly segmentCount: number;
-  readonly matchByContainment: boolean;
+interface ScopedQuotingRow {
+  readonly discordMessageIds: ReadonlySet<string>;
+  readonly needles: readonly DeletedNeedle[];
 }
 
 interface GroupedScope {
@@ -71,151 +70,63 @@ interface GroupedScope {
   readonly personalityId: string;
   readonly personaId: string;
   readonly discordMessageIds: string[];
+  readonly rows: ScopedQuotingRow[];
+  readonly scopeNeedles: DeletedNeedle[];
 }
 
-/** Collapse whitespace runs so line-wrap and spacing differences still match. */
-function normalizeForMatch(text: string): string {
-  return text.trim().replace(/\s+/g, ' ');
-}
-
-/** Build deduplicated, non-empty matching needles from deleted quotes. */
-function buildDeletedNeedles(deletedQuotes: readonly DeletedQuote[]): DeletedNeedle[] {
-  const seen = new Set<string>();
-  const needles: DeletedNeedle[] = [];
+function buildHistoryByDiscordId(deletedQuotes: readonly DeletedQuote[]): Map<string, string[]> {
+  const byId = new Map<string, string[]>();
   for (const quote of deletedQuotes) {
-    const normalized = normalizeForMatch(quote.content);
-    if (normalized.length === 0 || seen.has(normalized)) {
-      continue;
-    }
-    seen.add(normalized);
-    const segmentCount = Math.max(1, quote.content.trim().split('\n\n').length);
-    needles.push({
-      normalized,
-      segmentCount,
-      matchByContainment: normalized.length >= MIN_CONTAINMENT_NEEDLE_LENGTH,
-    });
-  }
-  return needles;
-}
-
-function matchesNeedle(windowText: string, needle: DeletedNeedle): boolean {
-  const normalizedWindow = normalizeForMatch(windowText);
-  return needle.matchByContainment
-    ? normalizedWindow.includes(needle.normalized)
-    : normalizedWindow === needle.normalized;
-}
-
-/**
- * Drop every `\n\n`-joined segment (or contiguous window matching a
- * multi-paragraph deleted quote) matching a needle: exact normalized equality
- * for needles under 40 characters, or normalized substring containment at 40+.
- * Returns `null` when nothing matched.
- */
-function dropMatchingSegments(
-  blockBody: string,
-  needles: readonly DeletedNeedle[]
-): string[] | null {
-  const segments = blockBody.split('\n\n');
-  const dropped = new Set<number>();
-
-  for (const needle of needles) {
-    const width = needle.segmentCount;
-    for (let i = 0; i + width <= segments.length; i++) {
-      const windowText = width === 1 ? segments[i] : segments.slice(i, i + width).join('\n\n');
-      if (matchesNeedle(windowText, needle)) {
-        for (let offset = 0; offset < width; offset++) {
-          dropped.add(i + offset);
-        }
-      }
+    const list = byId.get(quote.discordMessageId);
+    if (list === undefined) {
+      byId.set(quote.discordMessageId, [quote.content]);
+    } else {
+      list.push(quote.content);
     }
   }
-
-  if (dropped.size === 0) {
-    return null;
-  }
-  return segments.filter((_, index) => !dropped.has(index));
+  return byId;
 }
 
-function hasReferencedBlock(section: string): boolean {
-  return section.endsWith(']') && section.includes(REFERENCED_BLOCK_MARKER);
-}
-
-/**
- * Cut matching segments from a section's trailing `[Referenced content: ...]`
- * block. Returns the rewritten section, or `null` when absent or unchanged.
- */
-function cutReferencedBlock(section: string, needles: readonly DeletedNeedle[]): string | null {
-  if (!section.endsWith(']')) {
-    return null;
+function collectRowTexts(
+  quotedReferences: readonly StoredQuotedReference[],
+  historyByDiscordId: ReadonlyMap<string, readonly string[]>
+): string[] {
+  const texts: string[] = [];
+  for (const ref of quotedReferences) {
+    texts.push(...ref.storedTexts);
+    const historyContents = historyByDiscordId.get(ref.discordMessageId);
+    if (historyContents !== undefined) {
+      texts.push(...historyContents);
+    }
   }
-  const blockStart = section.indexOf(REFERENCED_BLOCK_MARKER);
-  if (blockStart === -1) {
-    return null;
-  }
-  const blockBody = section.slice(blockStart + REFERENCED_BLOCK_MARKER.length, -1);
-  const survivors = dropMatchingSegments(blockBody, needles);
-  if (survivors === null) {
-    return null;
-  }
-  const prefix = section.slice(0, blockStart);
-  if (survivors.length === 0) {
-    return prefix;
-  }
-  return `${prefix}${REFERENCED_BLOCK_MARKER}${survivors.join('\n\n')}]`;
+  return texts;
 }
 
 /**
- * Cut deleted quote segments out of a stored exchange (`{user}: ...\n{assistant}: ...`).
- * Recognizes the primary user-half trailing block (`LongTermMemoryService.ts`) and
- * falls back to a legacy assistant-tail block when the user half has none.
- * Returns the input unchanged when off-template, ambiguous, or no segment matched.
+ * Group quoting rows by channel, personality, and persona with unique non-empty
+ * Discord ids, per-row needles (for memories), and flat scope needles (for pending rows).
  */
-function cutQuotedTextFromExchange(text: string, needles: readonly DeletedNeedle[]): string {
-  if (!text.startsWith(USER_PREFIX)) {
-    return text;
-  }
-  const sepIndex = text.indexOf(ASSISTANT_SEPARATOR);
-  if (sepIndex === -1) {
-    return text;
-  }
-  const assistantStart = sepIndex + ASSISTANT_SEPARATOR.length;
-  if (text.includes(ASSISTANT_SEPARATOR, assistantStart)) {
-    return text;
-  }
-
-  const userSection = text.slice(USER_PREFIX.length, sepIndex);
-  const assistantSection = text.slice(assistantStart);
-  const userHasBlock = hasReferencedBlock(userSection);
-  const assistantHasBlock = hasReferencedBlock(assistantSection);
-
-  // Ambiguous when both halves carry a trailing referenced block.
-  if (userHasBlock && assistantHasBlock) {
-    return text;
-  }
-  if (userHasBlock) {
-    const rewrittenUser = cutReferencedBlock(userSection, needles);
-    return rewrittenUser === null
-      ? text
-      : `${USER_PREFIX}${rewrittenUser}${ASSISTANT_SEPARATOR}${assistantSection}`;
-  }
-  if (assistantHasBlock) {
-    const rewrittenAssistant = cutReferencedBlock(assistantSection, needles);
-    return rewrittenAssistant === null
-      ? text
-      : `${USER_PREFIX}${userSection}${ASSISTANT_SEPARATOR}${rewrittenAssistant}`;
-  }
-  return text;
-}
-
-/** Group quoting rows by channel, personality, and persona with unique non-empty Discord ids. */
-function groupQuotingRows(rows: readonly QuotingRowScope[]): GroupedScope[] {
+function groupQuotingRows(
+  rows: readonly QuotingRowScope[],
+  historyByDiscordId: ReadonlyMap<string, readonly string[]>
+): GroupedScope[] {
   const byKey = new Map<
     string,
-    { channelId: string; personalityId: string; personaId: string; ids: Set<string> }
+    {
+      channelId: string;
+      personalityId: string;
+      personaId: string;
+      ids: Set<string>;
+      rows: ScopedQuotingRow[];
+    }
   >();
   for (const row of rows) {
     const validIds = row.discordMessageIds.filter(id => id.length > 0);
     if (validIds.length === 0) {
+      continue;
+    }
+    const needles = buildNeedles(collectRowTexts(row.quotedReferences, historyByDiscordId));
+    if (needles.length === 0) {
       continue;
     }
     const key = `${row.channelId}:${row.personalityId}:${row.personaId}`;
@@ -226,28 +137,43 @@ function groupQuotingRows(rows: readonly QuotingRowScope[]): GroupedScope[] {
         personalityId: row.personalityId,
         personaId: row.personaId,
         ids: new Set<string>(),
+        rows: [],
       };
       byKey.set(key, entry);
     }
     for (const id of validIds) {
       entry.ids.add(id);
     }
+    entry.rows.push({ discordMessageIds: new Set(validIds), needles });
   }
-  return [...byKey.values()].map(({ channelId, personalityId, personaId, ids }) => ({
-    channelId,
-    personalityId,
-    personaId,
-    discordMessageIds: [...ids],
-  }));
+  return [...byKey.values()].map(
+    ({ channelId, personalityId, personaId, ids, rows: scopedRows }) => ({
+      channelId,
+      personalityId,
+      personaId,
+      discordMessageIds: [...ids],
+      rows: scopedRows,
+      scopeNeedles: scopedRows.flatMap(scopedRow => scopedRow.needles),
+    })
+  );
+}
+
+function needlesForMemory(
+  rows: readonly ScopedQuotingRow[],
+  memoryMessageIds: readonly string[]
+): DeletedNeedle[] {
+  const needles: DeletedNeedle[] = [];
+  for (const row of rows) {
+    if (memoryMessageIds.some(id => row.discordMessageIds.has(id))) {
+      needles.push(...row.needles);
+    }
+  }
+  return needles;
 }
 
 /** Cut deleted quote segments from waiting `pending_memories` rows for one scope. */
-async function cutPendingRowsForScope(
-  prisma: PrismaClient,
-  scope: GroupedScope,
-  needles: readonly DeletedNeedle[]
-): Promise<number> {
-  const { personalityId, personaId, discordMessageIds } = scope;
+async function cutPendingRowsForScope(prisma: PrismaClient, scope: GroupedScope): Promise<number> {
+  const { personalityId, personaId, discordMessageIds, scopeNeedles } = scope;
   const pendingRows = await prisma.$queryRaw<{ id: string; text: string }[]>`
     SELECT id, text FROM pending_memories
     WHERE personality_id = ${personalityId}::uuid
@@ -259,7 +185,7 @@ async function cutPendingRowsForScope(
 
   let pendingsCut = 0;
   for (const row of pendingRows) {
-    const rewritten = cutQuotedTextFromExchange(row.text, needles);
+    const rewritten = cutQuotedTextFromExchange(row.text, scopeNeedles);
     if (rewritten === row.text) {
       continue;
     }
@@ -277,7 +203,6 @@ async function cutPendingRowsForScope(
 async function cutMemoriesForScope(
   prisma: PrismaClient,
   scope: GroupedScope,
-  needles: readonly DeletedNeedle[],
   writeMemoryContent: ConversationSyncEditHooks['writeMemoryContent']
 ): Promise<{
   rewrittenIds: string[];
@@ -298,6 +223,7 @@ async function cutMemoriesForScope(
     select: {
       id: true,
       content: true,
+      messageIds: true,
       isLocked: true,
       chunkGroupId: true,
       factsExtractedAt: true,
@@ -328,7 +254,10 @@ async function cutMemoriesForScope(
       chunkedSkipped += 1;
       continue;
     }
-    const rewritten = cutQuotedTextFromExchange(memory.content, needles);
+    const rewritten = cutQuotedTextFromExchange(
+      memory.content,
+      needlesForMemory(scope.rows, memory.messageIds)
+    );
     if (rewritten === memory.content) {
       continue;
     }
@@ -405,36 +334,36 @@ export async function cutQuotesFromMemories(
   params: CutQuotesParams,
   hooks: ConversationSyncEditHooks
 ): Promise<QuoteCutResult> {
-  const needles = buildDeletedNeedles(params.deletedQuotes);
-  const scopes = groupQuotingRows(params.quotingRows);
+  const scopes = groupQuotingRows(
+    params.quotingRows,
+    buildHistoryByDiscordId(params.deletedQuotes)
+  );
   const totals = {
     memoriesCut: 0,
     pendingsCut: 0,
     lockedSkipped: 0,
     chunkedSkipped: 0,
   };
-  if (needles.length === 0 || scopes.length === 0) {
+  if (scopes.length === 0) {
     return totals;
   }
 
   try {
     for (const scope of scopes) {
-      totals.pendingsCut += await cutPendingRowsForScope(prisma, scope, needles);
+      totals.pendingsCut += await cutPendingRowsForScope(prisma, scope);
       const { rewrittenIds, previouslyExtractedIds, lockedSkipped, chunkedSkipped } =
-        await cutMemoriesForScope(prisma, scope, needles, hooks.writeMemoryContent);
+        await cutMemoriesForScope(prisma, scope, hooks.writeMemoryContent);
       totals.memoriesCut += rewrittenIds.length;
       totals.lockedSkipped += lockedSkipped;
       totals.chunkedSkipped += chunkedSkipped;
 
-      if (rewrittenIds.length > 0) {
-        await cascadeFactsForScope(
-          prisma,
-          scope,
-          rewrittenIds,
-          previouslyExtractedIds,
-          hooks.enqueueFactExtraction
-        );
-      }
+      await cascadeFactsForScope(
+        prisma,
+        scope,
+        rewrittenIds,
+        previouslyExtractedIds,
+        hooks.enqueueFactExtraction
+      );
     }
   } catch (error) {
     logger.error(

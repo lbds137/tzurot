@@ -37,15 +37,18 @@ const CHANNEL_2 = '900000000000000002';
 const PERSONALITY_1 = '11111111-1111-4000-8000-000000000001';
 const PERSONALITY_2 = '11111111-1111-4000-8000-000000000002';
 const PERSONA_1 = '22222222-2222-4000-8000-000000000001';
+const PERSONA_2 = '22222222-2222-4000-8000-000000000002';
 const MEM_1 = '33333333-3333-4000-8000-000000000001';
 const MEM_2 = '33333333-3333-4000-8000-000000000002';
 const MEM_3 = '33333333-3333-4000-8000-000000000003';
 const CHUNK_GROUP = '44444444-4444-4000-8000-000000000001';
 const PENDING_1 = '55555555-5555-4000-8000-000000000001';
+const PENDING_2 = '55555555-5555-4000-8000-000000000002';
 
 interface MockMemoryRow {
   id: string;
   content: string;
+  messageIds: string[];
   isLocked: boolean;
   chunkGroupId: string | null;
   factsExtractedAt: Date | null;
@@ -54,6 +57,7 @@ interface MockMemoryRow {
 function makeMemory(overrides: Partial<MockMemoryRow> & { content: string }): MockMemoryRow {
   return {
     id: MEM_1,
+    messageIds: ['d-quote-1', 'd-reply-1'],
     isLocked: false,
     chunkGroupId: null,
     factsExtractedAt: null,
@@ -67,6 +71,7 @@ function makeScope(overrides: Partial<QuotingRowScope> = {}): QuotingRowScope {
     personalityId: PERSONALITY_1,
     personaId: PERSONA_1,
     discordMessageIds: ['d-quote-1'],
+    quotedReferences: [{ discordMessageId: 'd-deleted', storedTexts: [] }],
     ...overrides,
   };
 }
@@ -162,6 +167,7 @@ describe('cutQuotesFromMemories', () => {
       select: {
         id: true,
         content: true,
+        messageIds: true,
         isLocked: true,
         chunkGroupId: true,
         factsExtractedAt: true,
@@ -169,6 +175,171 @@ describe('cutQuotesFromMemories', () => {
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: 100,
     });
+  });
+
+  it('cuts a quote using the stored snapshot text when deleted history content differs (F1 canary)', async () => {
+    const { prisma } = makePrisma({
+      memories: [
+        makeMemory({
+          id: MEM_1,
+          content:
+            '{user}: reacting\n\n[Referenced content: original quote before later edit\n\nkept sibling]\n{assistant}: Interesting.',
+        }),
+      ],
+    });
+    const { hooks, writeMemoryContent } = makeHooks();
+
+    const result = await cutQuotesFromMemories(
+      prisma,
+      {
+        quotingRows: [
+          makeScope({
+            quotedReferences: [
+              {
+                discordMessageId: 'd-edited',
+                storedTexts: ['original quote before later edit'],
+              },
+            ],
+          }),
+        ],
+        deletedQuotes: [
+          { discordMessageId: 'd-edited', content: 'completely different edited history text' },
+        ],
+      },
+      hooks
+    );
+
+    expect(result.memoriesCut).toBe(1);
+    expect(writeMemoryContent).toHaveBeenCalledWith(
+      MEM_1,
+      '{user}: reacting\n\n[Referenced content: kept sibling]\n{assistant}: Interesting.'
+    );
+  });
+
+  it('cuts a short quote + attachment enrichment segment via the stored referenceSearchText needle (F1 enrichment canary)', async () => {
+    const { prisma } = makePrisma({
+      memories: [
+        makeMemory({
+          id: MEM_1,
+          content:
+            '{user}: look\n\n[Referenced content: kept note\n\nok\nA golden sunset over the mountain ridge]\n{assistant}: Pretty!',
+        }),
+      ],
+    });
+    const { hooks, writeMemoryContent } = makeHooks();
+
+    const result = await cutQuotesFromMemories(
+      prisma,
+      {
+        quotingRows: [
+          makeScope({
+            quotedReferences: [
+              {
+                discordMessageId: 'd-short-enriched',
+                storedTexts: ['ok', 'ok\nA golden sunset over the mountain ridge'],
+              },
+            ],
+          }),
+        ],
+        deletedQuotes: [{ discordMessageId: 'd-short-enriched', content: 'ok' }],
+      },
+      hooks
+    );
+
+    expect(result.memoriesCut).toBe(1);
+    expect(writeMemoryContent).toHaveBeenCalledWith(
+      MEM_1,
+      '{user}: look\n\n[Referenced content: kept note]\n{assistant}: Pretty!'
+    );
+  });
+
+  it('scopes needles per quoting row so an unquoted deleted message cannot cut a surviving sibling quote (F2 canary)', async () => {
+    const { prisma } = makePrisma({
+      memories: [
+        makeMemory({
+          id: MEM_1,
+          messageIds: ['d-q1', 'd-r1'],
+          // Q1 quoted deleted A and surviving C (whose text happens to match deleted B).
+          content:
+            '{user}: replying to A and C\n\n[Referenced content: deleted A text\n\nshared phrase also in deleted B]\n{assistant}: Got it.',
+        }),
+        makeMemory({
+          id: MEM_2,
+          messageIds: ['d-q2', 'd-r2'],
+          // Q2 actually quoted deleted B.
+          content:
+            '{user}: replying to B\n\n[Referenced content: shared phrase also in deleted B]\n{assistant}: Noted.',
+        }),
+      ],
+    });
+    const { hooks, writeMemoryContent } = makeHooks();
+
+    const result = await cutQuotesFromMemories(
+      prisma,
+      {
+        quotingRows: [
+          makeScope({
+            discordMessageIds: ['d-q1'],
+            quotedReferences: [{ discordMessageId: 'd-A', storedTexts: ['deleted A text'] }],
+          }),
+          makeScope({
+            discordMessageIds: ['d-q2'],
+            quotedReferences: [
+              { discordMessageId: 'd-B', storedTexts: ['shared phrase also in deleted B'] },
+            ],
+          }),
+        ],
+        deletedQuotes: [
+          { discordMessageId: 'd-A', content: 'deleted A text' },
+          { discordMessageId: 'd-B', content: 'shared phrase also in deleted B' },
+        ],
+      },
+      hooks
+    );
+
+    expect(result.memoriesCut).toBe(2);
+    // Q1 keeps surviving C even though deleted B had the same text.
+    expect(writeMemoryContent).toHaveBeenCalledWith(
+      MEM_1,
+      '{user}: replying to A and C\n\n[Referenced content: shared phrase also in deleted B]\n{assistant}: Got it.'
+    );
+    // Q2 cuts deleted B because Q2 actually quoted B.
+    expect(writeMemoryContent).toHaveBeenCalledWith(
+      MEM_2,
+      '{user}: replying to B\n{assistant}: Noted.'
+    );
+  });
+
+  it('cuts only the real trailing block when user text contains a literal referenced-block marker (F3 canary)', async () => {
+    const { prisma } = makePrisma({
+      memories: [
+        makeMemory({
+          id: MEM_1,
+          content:
+            '{user}: Example:\n\n[Referenced content: literal marker in user text]\nActual question\n\n[Referenced content: deleted secret]\n{assistant}: Answered.',
+        }),
+      ],
+    });
+    const { hooks, writeMemoryContent } = makeHooks();
+
+    const result = await cutQuotesFromMemories(
+      prisma,
+      {
+        quotingRows: [
+          makeScope({
+            quotedReferences: [{ discordMessageId: 'd-deleted', storedTexts: ['deleted secret'] }],
+          }),
+        ],
+        deletedQuotes: [{ discordMessageId: 'd-deleted', content: 'deleted secret' }],
+      },
+      hooks
+    );
+
+    expect(result.memoriesCut).toBe(1);
+    expect(writeMemoryContent).toHaveBeenCalledWith(
+      MEM_1,
+      '{user}: Example:\n\n[Referenced content: literal marker in user text]\nActual question\n{assistant}: Answered.'
+    );
   });
 
   it('drops only the deleted segment in a multi-quote block and rejoins survivors with double newline', async () => {
@@ -212,7 +383,14 @@ describe('cutQuotesFromMemories', () => {
     const result = await cutQuotesFromMemories(
       prisma,
       {
-        quotingRows: [makeScope()],
+        quotingRows: [
+          makeScope({
+            quotedReferences: [
+              { discordMessageId: 'd-1', storedTexts: [] },
+              { discordMessageId: 'd-2', storedTexts: [] },
+            ],
+          }),
+        ],
         deletedQuotes: [
           { discordMessageId: 'd-1', content: 'quote one' },
           { discordMessageId: 'd-2', content: 'quote two' },
@@ -242,7 +420,9 @@ describe('cutQuotesFromMemories', () => {
     const result = await cutQuotesFromMemories(
       prisma,
       {
-        quotingRows: [makeScope()],
+        quotingRows: [
+          makeScope({ quotedReferences: [{ discordMessageId: 'd-1', storedTexts: [] }] }),
+        ],
         deletedQuotes: [{ discordMessageId: 'd-1', content: deletedSunsetText }],
       },
       hooks
@@ -267,7 +447,7 @@ describe('cutQuotesFromMemories', () => {
         }),
         makeMemory({
           id: MEM_2,
-          content: `{user}: multi-para\n\n[Referenced content: keep me\n\n${multiParaDeleted}\n[Image: a.png]]\n{assistant}: Sure.`,
+          content: `{user}: multi-para\n\n[Referenced content: keep before\n\n${multiParaDeleted}\n[Image: a.png]\n\nkeep after]\n{assistant}: Sure.`,
         }),
       ],
     });
@@ -276,7 +456,14 @@ describe('cutQuotesFromMemories', () => {
     const result = await cutQuotesFromMemories(
       prisma,
       {
-        quotingRows: [makeScope()],
+        quotingRows: [
+          makeScope({
+            quotedReferences: [
+              { discordMessageId: 'd-1', storedTexts: [] },
+              { discordMessageId: 'd-2', storedTexts: [] },
+            ],
+          }),
+        ],
         deletedQuotes: [
           { discordMessageId: 'd-1', content: 'hello world   line two' },
           { discordMessageId: 'd-2', content: multiParaDeleted },
@@ -292,7 +479,7 @@ describe('cutQuotesFromMemories', () => {
     );
     expect(writeMemoryContent).toHaveBeenCalledWith(
       MEM_2,
-      '{user}: multi-para\n\n[Referenced content: keep me]\n{assistant}: Sure.'
+      '{user}: multi-para\n\n[Referenced content: keep before\n\nkeep after]\n{assistant}: Sure.'
     );
   });
 
@@ -311,7 +498,9 @@ describe('cutQuotesFromMemories', () => {
     const result = await cutQuotesFromMemories(
       prisma,
       {
-        quotingRows: [makeScope()],
+        quotingRows: [
+          makeScope({ quotedReferences: [{ discordMessageId: 'd-short', storedTexts: [] }] }),
+        ],
         deletedQuotes: [{ discordMessageId: 'd-short', content: 'ok' }],
       },
       hooks
@@ -341,7 +530,9 @@ describe('cutQuotesFromMemories', () => {
     const result = await cutQuotesFromMemories(
       prisma,
       {
-        quotingRows: [makeScope()],
+        quotingRows: [
+          makeScope({ quotedReferences: [{ discordMessageId: 'd-short', storedTexts: [] }] }),
+        ],
         deletedQuotes: [{ discordMessageId: 'd-short', content: 'ok' }],
       },
       hooks
@@ -369,7 +560,9 @@ describe('cutQuotesFromMemories', () => {
     const result = await cutQuotesFromMemories(
       prisma,
       {
-        quotingRows: [makeScope()],
+        quotingRows: [
+          makeScope({ quotedReferences: [{ discordMessageId: 'd-long', storedTexts: [] }] }),
+        ],
         deletedQuotes: [{ discordMessageId: 'd-long', content: longDeleted }],
       },
       hooks
@@ -406,7 +599,9 @@ describe('cutQuotesFromMemories', () => {
     const result = await cutQuotesFromMemories(
       prisma,
       {
-        quotingRows: [makeScope()],
+        quotingRows: [
+          makeScope({ quotedReferences: [{ discordMessageId: 'd-1', storedTexts: [] }] }),
+        ],
         deletedQuotes: [{ discordMessageId: 'd-1', content: 'secret' }],
       },
       hooks
@@ -435,21 +630,32 @@ describe('cutQuotesFromMemories', () => {
     );
   });
 
-  it('cuts pending_memories text before querying memories and updates via updateMany', async () => {
+  it('cuts matching pending_memories before querying memories, skips unmatched pendings, and sums update counts', async () => {
     const { prisma, $queryRaw, pendingUpdateMany, memoryFindMany } = makePrisma({
       pendingRows: [
         {
           id: PENDING_1,
           text: '{user}: see above\n\n[Referenced content: gone msg\n\nstaying msg]\n{assistant}: yep',
         },
+        {
+          id: 'unmatched-pending',
+          text: '{user}: unrelated\n\n[Referenced content: different msg]\n{assistant}: nope',
+        },
+        {
+          id: PENDING_2,
+          text: '{user}: also saw it\n\n[Referenced content: gone msg]\n{assistant}: ok',
+        },
       ],
     });
+    pendingUpdateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 1 });
     const { hooks, writeMemoryContent } = makeHooks();
 
     const result = await cutQuotesFromMemories(
       prisma,
       {
-        quotingRows: [makeScope()],
+        quotingRows: [
+          makeScope({ quotedReferences: [{ discordMessageId: 'd-1', storedTexts: [] }] }),
+        ],
         deletedQuotes: [{ discordMessageId: 'd-1', content: 'gone msg' }],
       },
       hooks
@@ -457,14 +663,27 @@ describe('cutQuotesFromMemories', () => {
 
     expect(result).toEqual({
       memoriesCut: 0,
-      pendingsCut: 1,
+      pendingsCut: 2,
       lockedSkipped: 0,
       chunkedSkipped: 0,
     });
-    expect(pendingUpdateMany).toHaveBeenCalledWith({
+    expect($queryRaw.mock.calls[0]?.slice(1)).toEqual([
+      PERSONALITY_1,
+      PERSONA_1,
+      ['d-quote-1'],
+      100,
+    ]);
+    expect(pendingUpdateMany).toHaveBeenCalledTimes(2);
+    expect(pendingUpdateMany).toHaveBeenNthCalledWith(1, {
       where: { id: PENDING_1 },
       data: {
         text: '{user}: see above\n\n[Referenced content: staying msg]\n{assistant}: yep',
+      },
+    });
+    expect(pendingUpdateMany).toHaveBeenNthCalledWith(2, {
+      where: { id: PENDING_2 },
+      data: {
+        text: '{user}: also saw it\n{assistant}: ok',
       },
     });
     expect($queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
@@ -490,7 +709,9 @@ describe('cutQuotesFromMemories', () => {
     await cutQuotesFromMemories(
       prisma,
       {
-        quotingRows: [makeScope()],
+        quotingRows: [
+          makeScope({ quotedReferences: [{ discordMessageId: 'd-1', storedTexts: [] }] }),
+        ],
         deletedQuotes: [{ discordMessageId: 'd-1', content: 'deleted claim' }],
       },
       hooks
@@ -508,7 +729,7 @@ describe('cutQuotesFromMemories', () => {
     });
   });
 
-  it('enqueues re-extraction for unstamped memories when facts were retired, and skips when never extracted and 0 retired', async () => {
+  it('enqueues re-extraction for unstamped memories when facts were retired, only stamped ones when 0 retired, and skips when never extracted and 0 retired', async () => {
     const retiredCase = makePrisma({
       memories: [
         makeMemory({
@@ -523,12 +744,46 @@ describe('cutQuotesFromMemories', () => {
     await cutQuotesFromMemories(
       retiredCase.prisma,
       {
-        quotingRows: [makeScope()],
+        quotingRows: [
+          makeScope({ quotedReferences: [{ discordMessageId: 'd-1', storedTexts: [] }] }),
+        ],
         deletedQuotes: [{ discordMessageId: 'd-1', content: 'gone' }],
       },
       hooks1.hooks
     );
     expect(hooks1.enqueueFactExtraction).toHaveBeenCalledWith({
+      channelId: CHANNEL_1,
+      personalityId: PERSONALITY_1,
+      sourceMemoryIds: [MEM_1],
+    });
+
+    const stampedZeroRetiredCase = makePrisma({
+      memories: [
+        makeMemory({
+          id: MEM_1,
+          content: '{user}: hi\n\n[Referenced content: gone]\n{assistant}: hey',
+          factsExtractedAt: new Date('2026-01-01T00:00:00Z'),
+        }),
+        makeMemory({
+          id: MEM_2,
+          content: '{user}: yo\n\n[Referenced content: gone]\n{assistant}: hey',
+          factsExtractedAt: null,
+        }),
+      ],
+      factsRetired: 0,
+    });
+    const hooks2 = makeHooks();
+    await cutQuotesFromMemories(
+      stampedZeroRetiredCase.prisma,
+      {
+        quotingRows: [
+          makeScope({ quotedReferences: [{ discordMessageId: 'd-1', storedTexts: [] }] }),
+        ],
+        deletedQuotes: [{ discordMessageId: 'd-1', content: 'gone' }],
+      },
+      hooks2.hooks
+    );
+    expect(hooks2.enqueueFactExtraction).toHaveBeenCalledWith({
       channelId: CHANNEL_1,
       personalityId: PERSONALITY_1,
       sourceMemoryIds: [MEM_1],
@@ -544,29 +799,137 @@ describe('cutQuotesFromMemories', () => {
       ],
       factsRetired: 0,
     });
-    const hooks2 = makeHooks();
+    const hooks3 = makeHooks();
     await cutQuotesFromMemories(
       freshCase.prisma,
       {
-        quotingRows: [makeScope()],
+        quotingRows: [
+          makeScope({ quotedReferences: [{ discordMessageId: 'd-1', storedTexts: [] }] }),
+        ],
         deletedQuotes: [{ discordMessageId: 'd-1', content: 'gone' }],
       },
-      hooks2.hooks
+      hooks3.hooks
     );
-    expect(hooks2.enqueueFactExtraction).not.toHaveBeenCalled();
+    expect(hooks3.enqueueFactExtraction).not.toHaveBeenCalled();
+
+    // Also works cleanly when enqueueFactExtraction is omitted.
+    const noEnqueuerCase = makePrisma({
+      memories: [
+        makeMemory({
+          id: MEM_1,
+          content: '{user}: hi\n\n[Referenced content: gone]\n{assistant}: hey',
+          factsExtractedAt: new Date('2026-01-01T00:00:00Z'),
+        }),
+      ],
+      factsRetired: 1,
+    });
+    const writeOnly = vi.fn().mockResolvedValue(true);
+    const noEnqueuerResult = await cutQuotesFromMemories(
+      noEnqueuerCase.prisma,
+      {
+        quotingRows: [
+          makeScope({ quotedReferences: [{ discordMessageId: 'd-1', storedTexts: [] }] }),
+        ],
+        deletedQuotes: [{ discordMessageId: 'd-1', content: 'gone' }],
+      },
+      { writeMemoryContent: writeOnly }
+    );
+    expect(noEnqueuerResult.memoriesCut).toBe(1);
   });
 
-  it('skips silently when no segment matches, when deleted content is whitespace-only, or when text is off-template or ambiguous', async () => {
-    const { prisma, $executeRaw, memoryFindMany } = makePrisma({
+  // F5 split: each skip guard pinned in its own isolated case.
+  it('skips silently when no segment in the referenced block matches any deleted needle', async () => {
+    const { prisma, $executeRaw } = makePrisma({
       memories: [
         makeMemory({
           id: MEM_1,
           content: '{user}: hi\n\n[Referenced content: unrelated quote]\n{assistant}: hey',
         }),
+      ],
+    });
+    const { hooks, writeMemoryContent, enqueueFactExtraction } = makeHooks();
+
+    const result = await cutQuotesFromMemories(
+      prisma,
+      {
+        quotingRows: [
+          makeScope({ quotedReferences: [{ discordMessageId: 'd-1', storedTexts: [] }] }),
+        ],
+        deletedQuotes: [{ discordMessageId: 'd-1', content: 'secret' }],
+      },
+      hooks
+    );
+
+    expect(result.memoriesCut).toBe(0);
+    expect(writeMemoryContent).not.toHaveBeenCalled();
+    expect($executeRaw).not.toHaveBeenCalled();
+    expect(enqueueFactExtraction).not.toHaveBeenCalled();
+  });
+
+  it('skips without querying the database when deleted content and stored texts are whitespace-only', async () => {
+    const { prisma, $queryRaw, memoryFindMany } = makePrisma({
+      memories: [
+        makeMemory({
+          id: MEM_1,
+          content: '{user}: hi\n\n[Referenced content: secret]\n{assistant}: hey',
+        }),
+      ],
+    });
+    const { hooks, writeMemoryContent } = makeHooks();
+
+    const result = await cutQuotesFromMemories(
+      prisma,
+      {
+        quotingRows: [
+          makeScope({ quotedReferences: [{ discordMessageId: 'd-2', storedTexts: ['  '] }] }),
+        ],
+        deletedQuotes: [{ discordMessageId: 'd-2', content: '   \n\t  ' }],
+      },
+      hooks
+    );
+
+    expect(result).toEqual({
+      memoriesCut: 0,
+      pendingsCut: 0,
+      lockedSkipped: 0,
+      chunkedSkipped: 0,
+    });
+    expect($queryRaw).not.toHaveBeenCalled();
+    expect(memoryFindMany).not.toHaveBeenCalled();
+    expect(writeMemoryContent).not.toHaveBeenCalled();
+  });
+
+  it('skips silently when memory content is off-template', async () => {
+    const { prisma, $executeRaw } = makePrisma({
+      memories: [
         makeMemory({
           id: MEM_2,
-          content: 'raw non-template text [Referenced content: secret]',
+          content: 'raw non-template\n\n[Referenced content: secret]\n{assistant}: hey',
         }),
+      ],
+    });
+    const { hooks, writeMemoryContent, enqueueFactExtraction } = makeHooks();
+
+    const result = await cutQuotesFromMemories(
+      prisma,
+      {
+        quotingRows: [
+          makeScope({ quotedReferences: [{ discordMessageId: 'd-1', storedTexts: [] }] }),
+        ],
+        deletedQuotes: [{ discordMessageId: 'd-1', content: 'secret' }],
+      },
+      hooks
+    );
+
+    expect(result.memoriesCut).toBe(0);
+    expect(writeMemoryContent).not.toHaveBeenCalled();
+    expect($executeRaw).not.toHaveBeenCalled();
+    expect(enqueueFactExtraction).not.toHaveBeenCalled();
+  });
+
+  it('skips silently when both user and assistant halves carry trailing referenced blocks (ambiguous)', async () => {
+    const { prisma, $executeRaw } = makePrisma({
+      memories: [
         makeMemory({
           id: MEM_3,
           content:
@@ -576,30 +939,21 @@ describe('cutQuotesFromMemories', () => {
     });
     const { hooks, writeMemoryContent, enqueueFactExtraction } = makeHooks();
 
-    const unmatched = await cutQuotesFromMemories(
+    const result = await cutQuotesFromMemories(
       prisma,
       {
-        quotingRows: [makeScope()],
+        quotingRows: [
+          makeScope({ quotedReferences: [{ discordMessageId: 'd-1', storedTexts: [] }] }),
+        ],
         deletedQuotes: [{ discordMessageId: 'd-1', content: 'secret' }],
       },
       hooks
     );
-    expect(unmatched.memoriesCut).toBe(0);
+
+    expect(result.memoriesCut).toBe(0);
     expect(writeMemoryContent).not.toHaveBeenCalled();
     expect($executeRaw).not.toHaveBeenCalled();
     expect(enqueueFactExtraction).not.toHaveBeenCalled();
-
-    memoryFindMany.mockClear();
-    const blankDeleted = await cutQuotesFromMemories(
-      prisma,
-      {
-        quotingRows: [makeScope()],
-        deletedQuotes: [{ discordMessageId: 'd-2', content: '   \n\t  ' }],
-      },
-      hooks
-    );
-    expect(blankDeleted.memoriesCut).toBe(0);
-    expect(memoryFindMany).not.toHaveBeenCalled();
   });
 
   it('handles legacy assistant-tail referenced blocks and concurrent-lock false returns', async () => {
@@ -621,7 +975,9 @@ describe('cutQuotesFromMemories', () => {
     const result = await cutQuotesFromMemories(
       prisma,
       {
-        quotingRows: [makeScope()],
+        quotingRows: [
+          makeScope({ quotedReferences: [{ discordMessageId: 'd-1', storedTexts: [] }] }),
+        ],
         deletedQuotes: [{ discordMessageId: 'd-1', content: 'legacy quote' }],
       },
       hooks
@@ -639,35 +995,149 @@ describe('cutQuotesFromMemories', () => {
     expect(enqueueFactExtraction).not.toHaveBeenCalled();
   });
 
-  it('groups quoting rows per channel/personality/persona scope and deduplicates Discord ids', async () => {
-    const { prisma, memoryFindMany } = makePrisma({ memories: [] });
+  it('groups quoting rows per channel, personality, and persona independently, drops empty-id rows, and accumulates totals across scopes', async () => {
+    const { prisma, memoryFindMany, $queryRaw } = makePrisma({ memories: [] });
+    $queryRaw
+      .mockResolvedValueOnce([
+        { id: PENDING_1, text: '{user}: a\n\n[Referenced content: gone]\n{assistant}: b' },
+      ])
+      .mockResolvedValueOnce([
+        { id: PENDING_2, text: '{user}: c\n\n[Referenced content: gone]\n{assistant}: d' },
+      ])
+      .mockResolvedValue([]);
+    memoryFindMany
+      .mockResolvedValueOnce([
+        makeMemory({
+          id: MEM_1,
+          messageIds: ['d-1'],
+          content: '{user}: a\n\n[Referenced content: gone]\n{assistant}: b',
+        }),
+        makeMemory({
+          id: 'm-lock-1',
+          messageIds: ['d-1'],
+          isLocked: true,
+          content: '{user}: l\n\n[Referenced content: gone]\n{assistant}: b',
+        }),
+        makeMemory({
+          id: 'm-chunk-1',
+          messageIds: ['d-1'],
+          chunkGroupId: CHUNK_GROUP,
+          content: '{user}: c\n\n[Referenced content: gone]\n{assistant}: b',
+        }),
+      ])
+      .mockResolvedValueOnce([
+        makeMemory({
+          id: MEM_2,
+          messageIds: ['d-3'],
+          content: '{user}: e\n\n[Referenced content: gone]\n{assistant}: f',
+        }),
+        makeMemory({
+          id: 'm-lock-2',
+          messageIds: ['d-3'],
+          isLocked: true,
+          content: '{user}: l2\n\n[Referenced content: gone]\n{assistant}: b',
+        }),
+        makeMemory({
+          id: 'm-chunk-2',
+          messageIds: ['d-3'],
+          chunkGroupId: CHUNK_GROUP,
+          content: '{user}: c2\n\n[Referenced content: gone]\n{assistant}: b',
+        }),
+      ])
+      .mockResolvedValue([]);
     const { hooks } = makeHooks();
+    const quotedRef = [{ discordMessageId: 'd-del', storedTexts: [] }];
     const params: CutQuotesParams = {
       quotingRows: [
-        makeScope({ discordMessageIds: ['d-1', ''] }),
-        makeScope({ discordMessageIds: ['d-1', 'd-2'] }),
+        makeScope({ discordMessageIds: [''], quotedReferences: quotedRef }),
+        makeScope({ discordMessageIds: ['d-1', ''], quotedReferences: quotedRef }),
+        makeScope({ discordMessageIds: ['d-1', 'd-2'], quotedReferences: quotedRef }),
+        // Differs only in channelId.
         makeScope({
           channelId: CHANNEL_2,
-          personalityId: PERSONALITY_2,
           discordMessageIds: ['d-3'],
+          quotedReferences: quotedRef,
+        }),
+        // Differs only in personalityId.
+        makeScope({
+          personalityId: PERSONALITY_2,
+          discordMessageIds: ['d-4'],
+          quotedReferences: quotedRef,
+        }),
+        // Differs only in personaId.
+        makeScope({
+          personaId: PERSONA_2,
+          discordMessageIds: ['d-5'],
+          quotedReferences: quotedRef,
         }),
       ],
       deletedQuotes: [{ discordMessageId: 'd-del', content: 'gone' }],
     };
 
-    await cutQuotesFromMemories(prisma, params, hooks);
+    const result = await cutQuotesFromMemories(prisma, params, hooks);
 
-    expect(memoryFindMany).toHaveBeenCalledTimes(2);
+    expect(result).toEqual({
+      memoriesCut: 2,
+      pendingsCut: 2,
+      lockedSkipped: 2,
+      chunkedSkipped: 2,
+    });
+    expect(memoryFindMany).toHaveBeenCalledTimes(4);
     expect(memoryFindMany.mock.calls[0][0].where).toMatchObject({
       personalityId: PERSONALITY_1,
       personaId: PERSONA_1,
       messageIds: { hasSome: ['d-1', 'd-2'] },
     });
     expect(memoryFindMany.mock.calls[1][0].where).toMatchObject({
-      personalityId: PERSONALITY_2,
+      personalityId: PERSONALITY_1,
       personaId: PERSONA_1,
       messageIds: { hasSome: ['d-3'] },
     });
+    expect(memoryFindMany.mock.calls[2][0].where).toMatchObject({
+      personalityId: PERSONALITY_2,
+      personaId: PERSONA_1,
+      messageIds: { hasSome: ['d-4'] },
+    });
+    expect(memoryFindMany.mock.calls[3][0].where).toMatchObject({
+      personalityId: PERSONALITY_1,
+      personaId: PERSONA_2,
+      messageIds: { hasSome: ['d-5'] },
+    });
+  });
+
+  it('combines multiple history rows sharing one deleted Discord id and handles stored-only references absent from deletedQuotes', async () => {
+    const { prisma } = makePrisma({
+      memories: [
+        makeMemory({
+          id: MEM_1,
+          content:
+            '{user}: multi\n\n[Referenced content: copy two from other personality\n\nstored only quote]\n{assistant}: ok',
+        }),
+      ],
+    });
+    const { hooks, writeMemoryContent } = makeHooks();
+
+    const result = await cutQuotesFromMemories(
+      prisma,
+      {
+        quotingRows: [
+          makeScope({
+            quotedReferences: [
+              { discordMessageId: 'd-shared', storedTexts: [] },
+              { discordMessageId: 'd-stored-only', storedTexts: ['stored only quote'] },
+            ],
+          }),
+        ],
+        deletedQuotes: [
+          { discordMessageId: 'd-shared', content: 'copy one' },
+          { discordMessageId: 'd-shared', content: 'copy two from other personality' },
+        ],
+      },
+      hooks
+    );
+
+    expect(result.memoriesCut).toBe(1);
+    expect(writeMemoryContent).toHaveBeenCalledWith(MEM_1, '{user}: multi\n{assistant}: ok');
   });
 
   it('catches write, fact-retire, enqueue, and top-level DB errors non-fatally', async () => {
@@ -695,7 +1165,9 @@ describe('cutQuotesFromMemories', () => {
     const result = await cutQuotesFromMemories(
       prisma,
       {
-        quotingRows: [makeScope()],
+        quotingRows: [
+          makeScope({ quotedReferences: [{ discordMessageId: 'd-del', storedTexts: [] }] }),
+        ],
         deletedQuotes: [{ discordMessageId: 'd-del', content: 'gone' }],
       },
       hooks
@@ -722,7 +1194,9 @@ describe('cutQuotesFromMemories', () => {
       cutQuotesFromMemories(
         failing.prisma,
         {
-          quotingRows: [makeScope()],
+          quotingRows: [
+            makeScope({ quotedReferences: [{ discordMessageId: 'd-del', storedTexts: [] }] }),
+          ],
           deletedQuotes: [{ discordMessageId: 'd-del', content: 'gone' }],
         },
         hooks

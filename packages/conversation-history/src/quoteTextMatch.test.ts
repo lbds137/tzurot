@@ -1,0 +1,183 @@
+/**
+ * Unit tests for pure quote-extraction and text-matching helpers.
+ * Covers `extractQuotedReferences`, `buildNeedles`, and `cutQuotedTextFromExchange`
+ * including exact boundary conditions and F3 trailing-block disambiguation.
+ */
+
+import { describe, it, expect } from 'vitest';
+import {
+  buildNeedles,
+  cutQuotedTextFromExchange,
+  extractQuotedReferences,
+} from './quoteTextMatch.js';
+
+describe('extractQuotedReferences', () => {
+  const deletedIds = new Set(['d-1', 'd-2']);
+
+  it('returns empty array for null, undefined, primitive, missing, or non-array metadata', () => {
+    expect(extractQuotedReferences(null, deletedIds)).toEqual([]);
+    expect(extractQuotedReferences(undefined, deletedIds)).toEqual([]);
+    expect(extractQuotedReferences('not-an-object', deletedIds)).toEqual([]);
+    expect(extractQuotedReferences({}, deletedIds)).toEqual([]);
+    expect(extractQuotedReferences({ referencedMessages: 'bad' }, deletedIds)).toEqual([]);
+  });
+
+  it('skips non-object, non-string-id, and non-deleted entries while extracting matching snapshots', () => {
+    const metadata = {
+      referencedMessages: [
+        null,
+        undefined,
+        'corrupt',
+        { discordMessageId: 123, content: 'wrong id type' },
+        { discordMessageId: 'd-surviving', content: 'still alive' },
+        { discordMessageId: 'd-1', content: '  stored quote text  ' },
+        { discordMessageId: 'd-2', content: 42 },
+      ],
+    };
+
+    expect(extractQuotedReferences(metadata, deletedIds)).toEqual([
+      { discordMessageId: 'd-1', storedTexts: ['stored quote text'] },
+      { discordMessageId: 'd-2', storedTexts: [] },
+    ]);
+  });
+
+  it('appends referenceSearchText-shaped content + attachmentEnrichment descriptions', () => {
+    const metadata = {
+      referencedMessages: [
+        {
+          discordMessageId: 'd-1',
+          content: '  ok  ',
+          attachmentEnrichment: [
+            null,
+            undefined,
+            { description: 99 },
+            { description: '   ' },
+            { url: 'https://cdn.example/a.png', kind: 'image', description: '  A sunset ridge  ' },
+            { url: 'https://cdn.example/b.ogg', kind: 'voice', description: 'Voice memo text' },
+          ],
+        },
+        {
+          discordMessageId: 'd-2',
+          content: '   ',
+          attachmentEnrichment: [
+            { url: 'https://cdn.example/c.png', kind: 'image', description: 'Media-only caption' },
+          ],
+        },
+      ],
+    };
+
+    expect(extractQuotedReferences(metadata, deletedIds)).toEqual([
+      {
+        discordMessageId: 'd-1',
+        storedTexts: ['ok', 'ok\nA sunset ridge\nVoice memo text'],
+      },
+      {
+        discordMessageId: 'd-2',
+        storedTexts: ['Media-only caption'],
+      },
+    ]);
+  });
+
+  it('ignores non-array or empty attachmentEnrichment without duplicating content', () => {
+    const metadata = {
+      referencedMessages: [
+        { discordMessageId: 'd-1', content: 'plain text', attachmentEnrichment: 'invalid' },
+        {
+          discordMessageId: 'd-2',
+          content: 'no desc',
+          attachmentEnrichment: [{ description: '' }],
+        },
+      ],
+    };
+
+    expect(extractQuotedReferences(metadata, deletedIds)).toEqual([
+      { discordMessageId: 'd-1', storedTexts: ['plain text'] },
+      { discordMessageId: 'd-2', storedTexts: ['no desc'] },
+    ]);
+  });
+});
+
+describe('buildNeedles', () => {
+  it('deduplicates by normalized form, skips blanks, counts paragraphs after trim, and enforces the 40-char boundary', () => {
+    const len39 = 'a'.repeat(39);
+    const len40 = 'b'.repeat(40);
+    const needles = buildNeedles([
+      '   \n\t ',
+      '  hello   world  ',
+      'hello\nworld',
+      '\n\nsingle trimmed\n\n',
+      'first para\n\nsecond para',
+      len39,
+      len40,
+    ]);
+
+    expect(needles).toEqual([
+      { normalized: 'hello world', segmentCount: 1, matchByContainment: false },
+      { normalized: 'single trimmed', segmentCount: 1, matchByContainment: false },
+      { normalized: 'first para second para', segmentCount: 2, matchByContainment: false },
+      { normalized: len39, segmentCount: 1, matchByContainment: false },
+      { normalized: len40, segmentCount: 1, matchByContainment: true },
+    ]);
+  });
+});
+
+describe('cutQuotedTextFromExchange', () => {
+  it('preserves word boundaries when normalizing whitespace (does not collapse spaces to empty)', () => {
+    const needles = buildNeedles(['secret plan']);
+    const text = '{user}: hi\n\n[Referenced content: secretplan]\n{assistant}: ok';
+    expect(cutQuotedTextFromExchange(text, needles)).toBe(text);
+  });
+
+  it('matches at exact 40-char containment boundary and rejects 39-char containment', () => {
+    const len39 = 'a'.repeat(39);
+    const len40 = 'b'.repeat(40);
+    const text39 = `{user}: hi\n\n[Referenced content: ${len39} extra]\n{assistant}: ok`;
+    const text40 = `{user}: hi\n\n[Referenced content: ${len40} extra]\n{assistant}: ok`;
+
+    expect(cutQuotedTextFromExchange(text39, buildNeedles([len39]))).toBe(text39);
+    expect(cutQuotedTextFromExchange(text40, buildNeedles([len40]))).toBe(
+      '{user}: hi\n{assistant}: ok'
+    );
+  });
+
+  it('drops a multi-paragraph deleted quote without disturbing surviving segments before or after it', () => {
+    const multiPara = 'first deleted paragraph\n\nsecond deleted paragraph';
+    const text = `{user}: reply\n\n[Referenced content: keep before\n\n${multiPara}\n\nkeep after]\n{assistant}: ok`;
+
+    expect(cutQuotedTextFromExchange(text, buildNeedles([multiPara]))).toBe(
+      '{user}: reply\n\n[Referenced content: keep before\n\nkeep after]\n{assistant}: ok'
+    );
+  });
+
+  it('cuts only the real trailing block when user text contains a literal referenced-block marker (F3)', () => {
+    const text =
+      '{user}: Look at this literal:\n\n[Referenced content: literal example]\nAnd my real reply\n\n[Referenced content: deleted secret]\n{assistant}: Sure!';
+
+    expect(cutQuotedTextFromExchange(text, buildNeedles(['deleted secret']))).toBe(
+      '{user}: Look at this literal:\n\n[Referenced content: literal example]\nAnd my real reply\n{assistant}: Sure!'
+    );
+  });
+
+  it('skips off-template shapes independently: missing user prefix, missing assistant separator, duplicate assistant separator, unclosed block, no block', () => {
+    const longNeedle = 'c'.repeat(40);
+    const needles = buildNeedles(['secret', longNeedle]);
+
+    const missingUserPrefix = 'raw text\n\n[Referenced content: secret]\n{assistant}: ok';
+    expect(cutQuotedTextFromExchange(missingUserPrefix, needles)).toBe(missingUserPrefix);
+
+    const missingAssistantSep = '{user}: hi\n\n[Referenced content: secret]';
+    expect(cutQuotedTextFromExchange(missingAssistantSep, needles)).toBe(missingAssistantSep);
+
+    const duplicateAssistantSep =
+      '{user}: hi\n\n[Referenced content: secret]\n{assistant}: one\n{assistant}: two';
+    expect(cutQuotedTextFromExchange(duplicateAssistantSep, needles)).toBe(duplicateAssistantSep);
+
+    const trailingTextAfterBracket = `{user}: hi\n\n[Referenced content: ${longNeedle}] trailing\n{assistant}: ok`;
+    expect(cutQuotedTextFromExchange(trailingTextAfterBracket, needles)).toBe(
+      trailingTextAfterBracket
+    );
+
+    const noBlock = '{user}: hi\n{assistant}: plain reply';
+    expect(cutQuotedTextFromExchange(noBlock, needles)).toBe(noBlock);
+  });
+});
