@@ -589,8 +589,9 @@ describe('ResultsListener - JobResult Construction', () => {
           'Acknowledging unparseable job result entry'
         );
       } finally {
-        await listener.stop();
+        const stopPromise = listener.stop();
         holdBlock.resolve(null);
+        await stopPromise;
       }
     });
 
@@ -653,11 +654,12 @@ describe('ResultsListener - JobResult Construction', () => {
             jobId: 'job-retry',
             attempts: 5,
           },
-          'Dead-lettering job result after max delivery attempts'
+          'Dropping job result after max delivery attempts'
         );
       } finally {
-        await listener.stop();
+        const stopPromise = listener.stop();
         holdBlock.resolve(null);
+        await stopPromise;
       }
     });
 
@@ -704,8 +706,9 @@ describe('ResultsListener - JobResult Construction', () => {
           'Failed to query XPENDING delivery count; falling back to in-memory counter'
         );
       } finally {
-        await listener.stop();
+        const stopPromise = listener.stop();
         holdBlock.resolve(null);
+        await stopPromise;
       }
     });
 
@@ -826,8 +829,9 @@ describe('ResultsListener - JobResult Construction', () => {
           '1700000000200-0'
         );
       } finally {
-        await listener.stop();
+        const stopPromise = listener.stop();
         holdBlock.resolve(null);
+        await stopPromise;
       }
     });
   });
@@ -876,8 +880,9 @@ describe('ResultsListener - JobResult Construction', () => {
         const leaseToken = redis.set.mock.calls[0]?.[1];
         expect(typeof leaseToken).toBe('string');
 
-        await listener.stop();
+        const stopPromise = listener.stop();
         holdBlock.resolve(null);
+        await stopPromise;
 
         expect(redis.eval).toHaveBeenCalledWith(
           expect.stringContaining('DEL'),
@@ -942,9 +947,137 @@ describe('ResultsListener - JobResult Construction', () => {
         expect(redis.xautoclaim).toHaveBeenCalledTimes(2);
         expect(blockCalls).toBe(2);
       } finally {
-        await listener.stop();
+        const stopPromise = listener.stop();
         firstBlock.resolve(null);
         secondBlock.resolve(null);
+        await stopPromise;
+      }
+    });
+
+    it('stops mid-batch on stop() and waits for in-flight onResult before releasing the lease', async () => {
+      const listener = new ResultsListener();
+      const redis = getLastMockRedis();
+      const firstStarted = createDeferred<void>();
+      const firstFinish = createDeferred<void>();
+      const events: string[] = [];
+
+      const onResult = vi.fn(async (jobId: string) => {
+        events.push(`onResult:start:${jobId}`);
+        if (jobId === 'job-1') {
+          firstStarted.resolve(undefined);
+          await firstFinish.promise;
+        }
+        events.push(`onResult:end:${jobId}`);
+      });
+
+      redis.eval.mockImplementation(async (...args: unknown[]) => {
+        if (typeof args[0] === 'string' && args[0].includes('DEL')) {
+          events.push('lease:release');
+        }
+        return 1;
+      });
+
+      redis.xreadgroup.mockResolvedValueOnce([
+        [
+          'job-results',
+          [
+            [
+              '1700000000301-0',
+              [
+                'jobId',
+                'job-1',
+                'requestId',
+                'req-job-1',
+                'result',
+                JSON.stringify({ content: 'first', success: true }),
+                'completedAt',
+                '2025-11-15T08:00:00.000Z',
+              ],
+            ],
+            [
+              '1700000000302-0',
+              [
+                'jobId',
+                'job-2',
+                'requestId',
+                'req-job-2',
+                'result',
+                JSON.stringify({ content: 'second', success: true }),
+                'completedAt',
+                '2025-11-15T08:00:00.000Z',
+              ],
+            ],
+          ],
+        ],
+      ]);
+
+      await listener.start(onResult);
+      await firstStarted.promise;
+
+      const stopPromise = listener.stop();
+      // Yield microtasks so an unguarded immediate release would have fired already
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(redis.eval).not.toHaveBeenCalled();
+
+      firstFinish.resolve(undefined);
+      await stopPromise;
+
+      expect(onResult).toHaveBeenCalledTimes(1);
+      expect(onResult).toHaveBeenCalledWith('job-1', { content: 'first', success: true });
+      expect(redis.xack).toHaveBeenCalledTimes(1);
+      expect(redis.xack).toHaveBeenCalledWith(
+        'job-results',
+        'bot-client-results',
+        '1700000000301-0'
+      );
+      expect(redis.eval).toHaveBeenCalledWith(
+        expect.stringContaining('DEL'),
+        1,
+        'bot-client:results-listener:lease',
+        expect.any(String)
+      );
+      expect(events).toEqual(['onResult:start:job-1', 'onResult:end:job-1', 'lease:release']);
+    });
+
+    it('treats boot-time lease tryAcquire error as best-effort and later acquires and consumes', async () => {
+      vi.useFakeTimers();
+
+      const listener = new ResultsListener();
+      const redis = getLastMockRedis();
+      const leaseError = new Error('ERR Redis unavailable');
+      const onResult = vi.fn().mockResolvedValue(undefined);
+      const holdBlock = createDeferred<null>();
+
+      redis.set.mockRejectedValueOnce(leaseError).mockResolvedValueOnce('OK');
+      redis.xreadgroup
+        .mockResolvedValueOnce([makeStreamEntry('1700000000401-0', 'job-after-retry', 'hello')])
+        .mockImplementation(async () => holdBlock.promise);
+
+      try {
+        await expect(listener.start(onResult)).resolves.toBeUndefined();
+
+        expect(mockLogger.warn).toHaveBeenCalledWith(
+          { err: leaseError, consumer: 'bot-client-primary' },
+          'Boot-time consumer lease acquisition failed; waiting before consuming'
+        );
+        expect(redis.xautoclaim).not.toHaveBeenCalled();
+        expect(redis.xreadgroup).not.toHaveBeenCalled();
+
+        await vi.advanceTimersByTimeAsync(1_000);
+
+        expect(redis.set).toHaveBeenCalledTimes(2);
+        expect(redis.xautoclaim).toHaveBeenCalledTimes(1);
+        expect(onResult).toHaveBeenCalledTimes(1);
+        expect(onResult).toHaveBeenCalledWith('job-after-retry', {
+          content: 'hello',
+          success: true,
+        });
+      } finally {
+        const stopPromise = listener.stop();
+        holdBlock.resolve(null);
+        await stopPromise;
       }
     });
   });
