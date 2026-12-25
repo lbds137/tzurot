@@ -1310,5 +1310,123 @@ describe('forgetting a deleted reply (component)', () => {
       const { updatedAt } = await rowMetaAndUpdatedAt(bRowId);
       expect(updatedAt.getTime()).toBeGreaterThan(OLD_STAMP.getTime());
     });
+
+    it('cuts deleted quoted text out of quoting exchanges’ memories and pending rows while keeping pinned, chunked, and surviving quotes', async () => {
+      const openerId = idAt(0);
+      const aId = idAt(10);
+      const cId = idAt(15);
+      const bId = idAt(20);
+      const dmId = idAt(25);
+      await addRow(MessageRole.User, 'opener', at(0), [openerId]);
+      await addRow(MessageRole.User, 'deleted secret A', at(10), [aId]);
+      await addRow(MessageRole.User, 'surviving message C', at(15), [cId]);
+      await addRowWithMeta({
+        content: 'reacting to A and C',
+        seconds: 20,
+        discordIds: [bId],
+        metadata: {
+          referencedMessages: [
+            quoteOf(cId, 'surviving message C'),
+            quoteOf(aId, 'deleted secret A'),
+          ],
+        },
+      });
+      // Cross-channel, cross-personality row quoting A.
+      await addRowWithMeta({
+        content: 'cross-channel quote of A',
+        seconds: 25,
+        discordIds: [dmId],
+        channelId: OTHER_CHANNEL,
+        personalityId: OTHER_PERSONALITY,
+        guildId: null,
+        metadata: { referencedMessages: [quoteOf(aId, 'deleted secret A')] },
+      });
+
+      const memMulti = await memory(
+        '{user}: reacting to A and C\n\n[Referenced content: surviving message C\n\ndeleted secret A]\n{assistant}: Good point.',
+        { messageIds: [bId] }
+      );
+      await prisma.memory.update({
+        where: { id: memMulti },
+        data: { factsExtractedAt: new Date('2026-01-01T00:00:00Z') },
+      });
+      const memPinned = await memory(
+        '{user}: pinned\n\n[Referenced content: deleted secret A]\n{assistant}: Kept.',
+        { messageIds: [bId], isLocked: true }
+      );
+      const memChunked = await memory(
+        '{user}: chunked\n\n[Referenced content: deleted secret A]\n{assistant}: Kept.',
+        { messageIds: [bId], chunkGroupId: GROUP }
+      );
+      const memCross = await memory(
+        '{user}: cross-channel quote of A\n\n[Referenced content: deleted secret A]\n{assistant}: Interesting.',
+        { messageIds: [dmId], personalityId: OTHER_PERSONALITY }
+      );
+      const pendingB = await pending(
+        '{user}: reacting to A and C\n\n[Referenced content: deleted secret A]\n{assistant}: Good point.',
+        [bId]
+      );
+      const activeFactId = await fact(memMulti);
+
+      const written: { memoryId: string; content: string }[] = [];
+      const enqueued: {
+        channelId: string;
+        personalityId: string;
+        sourceMemoryIds: string[];
+      }[] = [];
+      const syncWithHooks = new ConversationSyncService(prisma, noLookup.lookup, {
+        writeMemoryContent: async (memoryId, content) => {
+          written.push({ memoryId, content });
+          await prisma.memory.update({
+            where: { id: memoryId },
+            data: { content, factsExtractedAt: null },
+          });
+          return true;
+        },
+        enqueueFactExtraction: async params => {
+          enqueued.push(params);
+        },
+      });
+
+      const result = await syncSeeing([openerId, cId, bId], undefined, syncWithHooks);
+
+      expect(result.deleted).toBe(1);
+      expect(written).toEqual(
+        expect.arrayContaining([
+          {
+            memoryId: memMulti,
+            content:
+              '{user}: reacting to A and C\n\n[Referenced content: surviving message C]\n{assistant}: Good point.',
+          },
+          {
+            memoryId: memCross,
+            content: '{user}: cross-channel quote of A\n{assistant}: Interesting.',
+          },
+        ])
+      );
+      expect(written).toHaveLength(2);
+      const pinnedRow = await prisma.memory.findUniqueOrThrow({ where: { id: memPinned } });
+      expect(pinnedRow.content).toContain('deleted secret A');
+      const chunkedRow = await prisma.memory.findUniqueOrThrow({ where: { id: memChunked } });
+      expect(chunkedRow.content).toContain('deleted secret A');
+      expect((await prisma.pendingMemory.findUniqueOrThrow({ where: { id: pendingB } })).text).toBe(
+        '{user}: reacting to A and C\n{assistant}: Good point.'
+      );
+      expect(await factVisibility(activeFactId)).toBe('deleted');
+      expect(enqueued).toEqual([
+        {
+          channelId: CHANNEL,
+          personalityId: PERSONALITY,
+          sourceMemoryIds: [memMulti],
+        },
+      ]);
+      expect(summaries()[0]).toMatchObject({
+        quotesRemoved: 2,
+        quoteMemoriesCut: 2,
+        quotePendingsCut: 1,
+        quoteLockedSkipped: 1,
+        quoteChunkedSkipped: 1,
+      });
+    });
   });
 });

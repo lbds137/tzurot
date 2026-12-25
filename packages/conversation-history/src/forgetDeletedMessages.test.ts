@@ -724,4 +724,122 @@ describe('forgetDeletedMessages', () => {
     await expect(forgetDeletedMessages(client, ['a'])).rejects.toThrow('mark failed');
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
+
+  describe('quote-text cutting follow-up', () => {
+    it('cuts deleted quotes from surviving quoting rows before propagateDeletionToFacts and logs cut counts', async () => {
+      const { prisma, client } = makePrisma([row('a', 'user', { content: 'deleted quote text' })]);
+      // 1st findMany: deleted rows; 2nd findMany: surviving quoting rows inside commitDeletion.
+      prisma.conversationHistory.findMany
+        .mockResolvedValueOnce([row('a', 'user', { content: 'deleted quote text' })])
+        .mockResolvedValueOnce([
+          {
+            channelId: 'channel-2',
+            personalityId: 'personality-2',
+            personaId: 'persona-2',
+            discordMessageId: ['d-q1'],
+          },
+        ]);
+      // 1st $queryRaw: findRowsQuoting (returns deleted 'a' and surviving 'q1');
+      // 2nd $queryRaw: lockHistoryRows;
+      // 3rd $queryRaw: pending_memories lookup in cutQuotesFromMemories.
+      prisma.$queryRaw
+        .mockResolvedValueOnce([{ id: 'a' }, { id: 'q1' }])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([
+          {
+            id: 'p-q1',
+            text: '{user}: reacting\n\n[Referenced content: deleted quote text]\n{assistant}: ok',
+          },
+        ]);
+      prisma.memory.updateMany.mockResolvedValue({ count: 1 });
+      // 1st memory.findMany: pinnedChunkGroups; 2nd memory.findMany: quoting memories.
+      prisma.memory.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([
+        {
+          id: 'm-q1',
+          content:
+            '{user}: reacting\n\n[Referenced content: deleted quote text\n\nkept quote]\n{assistant}: ok',
+          isLocked: false,
+          chunkGroupId: null,
+          factsExtractedAt: new Date('2026-01-01T00:00:00Z'),
+        },
+        {
+          id: 'm-locked',
+          content: '{user}: pin\n\n[Referenced content: deleted quote text]\n{assistant}: ok',
+          isLocked: true,
+          chunkGroupId: null,
+          factsExtractedAt: null,
+        },
+        {
+          id: 'm-chunked',
+          content: '{user}: chunk\n\n[Referenced content: deleted quote text]\n{assistant}: ok',
+          isLocked: false,
+          chunkGroupId: 'cg-1',
+          factsExtractedAt: null,
+        },
+      ]);
+      // Pending updateMany mock for cutQuotesFromMemories.
+      (prisma.pendingMemory as Record<string, unknown>).updateMany = vi
+        .fn()
+        .mockResolvedValue({ count: 1 });
+      const writeMemoryContent = vi.fn().mockResolvedValue(true);
+      const enqueueFactExtraction = vi.fn().mockResolvedValue(undefined);
+
+      await forgetDeletedMessages(client, ['a'], [], {
+        writeMemoryContent,
+        enqueueFactExtraction,
+      });
+
+      // Only surviving quoting row 'q1' (not deleted 'a') is fetched inside the transaction.
+      expect(prisma.conversationHistory.findMany).toHaveBeenNthCalledWith(2, {
+        where: { id: { in: ['q1'] } },
+        select: {
+          channelId: true,
+          personalityId: true,
+          personaId: true,
+          discordMessageId: true,
+        },
+        take: 1,
+      });
+      expect(writeMemoryContent).toHaveBeenCalledWith(
+        'm-q1',
+        '{user}: reacting\n\n[Referenced content: kept quote]\n{assistant}: ok'
+      );
+      expect(enqueueFactExtraction).toHaveBeenCalledWith({
+        channelId: 'channel-2',
+        personalityId: 'personality-2',
+        sourceMemoryIds: ['m-q1'],
+      });
+      // Quote cutting runs BEFORE propagateDeletionToFacts.
+      expect(writeMemoryContent.mock.invocationCallOrder[0]).toBeLessThan(
+        mocks.facts.mock.invocationCallOrder[0]
+      );
+      expect(mocks.info).toHaveBeenCalledWith(
+        expect.objectContaining({
+          quoteMemoriesCut: 1,
+          quotePendingsCut: 1,
+          quoteLockedSkipped: 1,
+          quoteChunkedSkipped: 1,
+        }),
+        'Soft deleted 1 messages'
+      );
+    });
+
+    it('logs zero cut counts when hooks are provided but no quoting rows exist', async () => {
+      const { client } = makePrisma([row('a', 'user')]);
+      const writeMemoryContent = vi.fn().mockResolvedValue(true);
+
+      await forgetDeletedMessages(client, ['a'], [], { writeMemoryContent });
+
+      expect(writeMemoryContent).not.toHaveBeenCalled();
+      expect(mocks.info).toHaveBeenCalledWith(
+        expect.objectContaining({
+          quoteMemoriesCut: 0,
+          quotePendingsCut: 0,
+          quoteLockedSkipped: 0,
+          quoteChunkedSkipped: 0,
+        }),
+        'Soft deleted 1 messages'
+      );
+    });
+  });
 });
