@@ -1375,6 +1375,11 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/contextBuilder/blockDeniedChecker.ts | guildId | 2 |
 | services/bot-client/src/services/dmWorkerReadyGate.ts | isReady | 1 |
 | services/bot-client/src/services/dmWorkerReadyGate.ts | once | 1 |
+| services/bot-client/src/services/heldMessageCheck.ts | channel | 1 |
+| services/bot-client/src/services/heldMessageCheck.ts | code | 1 |
+| services/bot-client/src/services/heldMessageCheck.ts | fetch | 1 |
+| services/bot-client/src/services/heldMessageCheck.ts | id | 7 |
+| services/bot-client/src/services/heldMessageCheck.ts | messages | 3 |
 | services/bot-client/src/services/multiTagCoordinatorHelpers.ts | author | 1 |
 | services/bot-client/src/services/multiTagCoordinatorHelpers.ts | client | 1 |
 | services/bot-client/src/services/multiTagCoordinatorHelpers.ts | guildId | 1 |
@@ -2271,6 +2276,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/ReplyResolutionService.ts | ChannelType.DM | 1 |
 | services/bot-client/src/services/channelFetcher/messageTypeFilters.ts | MessageType.ChatInputCommand | 1 |
 | services/bot-client/src/services/channelFetcher/messageTypeFilters.ts | MessageType.ContextMenuCommand | 1 |
+| services/bot-client/src/services/heldMessageCheck.ts | RESTJSONErrorCodes.UnknownMessage | 1 |
 | services/bot-client/src/utils/EmbedParser.ts | EmbedType.Rich | 1 |
 | services/bot-client/src/utils/WebhookManager.ts | ChannelType.GuildAnnouncement | 1 |
 | services/bot-client/src/utils/WebhookManager.ts | ChannelType.GuildForum | 1 |
@@ -3116,6 +3122,8 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/GatewayWatchdog.ts | time | 1 |
 | services/bot-client/src/services/channelFetcher/ReactionProcessor.ts | limit | 1 |
 | services/bot-client/src/services/character/characterTurn.ts | Collection | 3 |
+| services/bot-client/src/services/heldMessageCheck.ts | force | 1 |
+| services/bot-client/src/services/heldMessageCheck.ts | message | 1 |
 | services/bot-client/src/utils/commandContext/factories.ts | * | 5 |
 | services/bot-client/src/utils/commandContext/factories.ts | ephemeral | 2 |
 | services/bot-client/src/utils/confirmation/confirmAction.ts | maskedLink | 1 |
@@ -3165,4 +3173,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3095 entries across 7102 sites.
+Total: 3103 entries across 7118 sites.

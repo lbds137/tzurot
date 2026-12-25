@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3095,
-    "sites": 7102
+    "entries": 3103,
+    "sites": 7118
   },
   "entries": [
     {
@@ -8172,6 +8172,36 @@
     },
     {
       "category": "client-methods",
+      "file": "services/bot-client/src/services/heldMessageCheck.ts",
+      "symbol": "channel",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/heldMessageCheck.ts",
+      "symbol": "code",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/heldMessageCheck.ts",
+      "symbol": "fetch",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/heldMessageCheck.ts",
+      "symbol": "id",
+      "count": 7
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/heldMessageCheck.ts",
+      "symbol": "messages",
+      "count": 3
+    },
+    {
+      "category": "client-methods",
       "file": "services/bot-client/src/services/multiTagCoordinatorHelpers.ts",
       "symbol": "author",
       "count": 1
@@ -13458,6 +13488,12 @@
     },
     {
       "category": "discord-enums",
+      "file": "services/bot-client/src/services/heldMessageCheck.ts",
+      "symbol": "RESTJSONErrorCodes.UnknownMessage",
+      "count": 1
+    },
+    {
+      "category": "discord-enums",
       "file": "services/bot-client/src/utils/EmbedParser.ts",
       "symbol": "EmbedType.Rich",
       "count": 1
@@ -18321,6 +18357,18 @@
       "file": "services/bot-client/src/services/character/characterTurn.ts",
       "symbol": "Collection",
       "count": 3
+    },
+    {
+      "category": "unclassified",
+      "file": "services/bot-client/src/services/heldMessageCheck.ts",
+      "symbol": "force",
+      "count": 1
+    },
+    {
+      "category": "unclassified",
+      "file": "services/bot-client/src/services/heldMessageCheck.ts",
+      "symbol": "message",
+      "count": 1
     },
     {
       "category": "unclassified",
