@@ -19,6 +19,7 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
 function makeTx(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     $executeRaw: vi.fn().mockResolvedValue(0),
+    $queryRaw: vi.fn().mockResolvedValue([]),
     user: {
       findUniqueOrThrow: vi.fn().mockResolvedValue({ username: 'Alice', isSuperuser: false }),
       delete: vi.fn().mockResolvedValue({}),
@@ -70,8 +71,12 @@ function makePrisma(tx: Record<string, unknown>): PrismaClient {
 }
 
 describe('AccountDeletionService.preview', () => {
-  it('returns the fixed phrase, counts, and per-character reach', async () => {
+  it('returns the fixed phrase, unused-only counts, and per-character reach', async () => {
     const prisma = makePrisma(makeTx());
+    (prisma.personality.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: 'x1', name: 'XBot' },
+      { id: 'z1', name: 'SoloBot' },
+    ]);
     (prisma.$queryRaw as ReturnType<typeof vi.fn>).mockResolvedValue([
       { personalityId: 'x1', otherUsers: 2 },
     ]);
@@ -79,6 +84,7 @@ describe('AccountDeletionService.preview', () => {
     const preview = await new AccountDeletionService(prisma).preview('user-1');
 
     expect(preview.confirmationPhrase).toBe('DELETE MY ACCOUNT');
+    // Only unused character (z1) counts toward deleted characters; x1 will be retained.
     expect(preview.counts).toEqual({
       personas: 1,
       characters: 1,
@@ -86,7 +92,15 @@ describe('AccountDeletionService.preview', () => {
       memories: 2,
       facts: 1,
     });
-    expect(preview.ownedCharacters).toEqual([{ id: 'x1', name: 'XBot', otherUsersWithData: 2 }]);
+    expect(prisma.conversationHistory.count).toHaveBeenCalledWith({
+      where: {
+        OR: [{ personaId: { in: ['p1'] } }, { personalityId: { in: ['z1'] } }],
+      },
+    });
+    expect(preview.ownedCharacters).toEqual([
+      { id: 'x1', name: 'XBot', otherUsersWithData: 2 },
+      { id: 'z1', name: 'SoloBot', otherUsersWithData: 0 },
+    ]);
     expect(preview.hasActiveExport).toBe(false);
   });
 
@@ -178,10 +192,58 @@ describe('AccountDeletionService.deleteAccount', () => {
         diagnosticLogs: 1,
         commandEvents: 2,
         characterNames: ['XBot'],
+        keptCharacterNames: [],
+        charactersReHomed: 0,
         characterSlugs: ['xbot'],
         characterIds: ['x1'],
+        reHomedCharacterIds: [],
       })
     );
+  });
+
+  it('re-homes shared characters with originalOwnerDiscordId=null and closedToNewUsers=true in self-serve mode', async () => {
+    const personalityUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const sharedTx = makeTx({
+      personality: {
+        findMany: vi.fn().mockResolvedValue([
+          { id: 'x1', name: 'Shared', slug: 'shared' },
+          { id: 'z1', name: 'Solo', slug: 'solo' },
+        ]),
+        updateMany: personalityUpdateMany,
+      },
+      $queryRaw: vi.fn().mockResolvedValue([{ personalityId: 'x1', otherUsers: 2 }]),
+    });
+    const sharedPrisma = makePrisma(sharedTx);
+    (sharedPrisma.$queryRaw as ReturnType<typeof vi.fn>).mockResolvedValue([{ created: false }]);
+
+    const summary = await new AccountDeletionService(sharedPrisma).deleteAccount(
+      'user-1',
+      'discord-1',
+      'self-serve'
+    );
+
+    expect(personalityUpdateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['x1'] } },
+      data: {
+        ownerId: expect.any(String),
+        originalOwnerDiscordId: null,
+        closedToNewUsers: true,
+      },
+    });
+    expect(summary.characters).toBe(1);
+    expect(summary.characterIds).toEqual(['z1']);
+    expect(summary.characterNames).toEqual(['Solo']);
+    expect(summary.characterSlugs).toEqual(['solo']);
+    expect(summary.keptCharacterNames).toEqual(['Shared']);
+    expect(summary.reHomedCharacterIds).toEqual(['x1']);
+    expect(summary.charactersReHomed).toBe(1);
+    // Pending sweep only includes deleted character z1 (not re-homed x1)
+    const pendingWhere = (sharedTx.pendingMemory as { deleteMany: ReturnType<typeof vi.fn> })
+      .deleteMany.mock.calls[0][0].where;
+    expect(pendingWhere.OR).toEqual([
+      { personaId: { in: ['p1'] } },
+      { personalityId: { in: ['z1'] } },
+    ]);
   });
 });
 
@@ -211,16 +273,23 @@ describe('AccountDeletionService.deleteAccount (retention mode)', () => {
     );
 
     // Re-home is a Prisma client write (NOT raw SQL) so @updatedAt bumps and the
-    // change wins the sync LWW. It targets ONLY the reach-holding character (x1)
-    // and stamps the departed owner's Discord id as provenance.
+    // change wins the sync LWW. It targets ONLY the reach-holding character (x1),
+    // stamps the departed owner's Discord id as provenance, and leaves it open.
     expect(personalityUpdateMany).toHaveBeenCalledWith({
       where: { id: { in: ['x1'] } },
-      data: { ownerId: expect.any(String), originalOwnerDiscordId: 'discord-1' },
+      data: {
+        ownerId: expect.any(String),
+        originalOwnerDiscordId: 'discord-1',
+        closedToNewUsers: false,
+      },
     });
 
     // Summary + sweep scope cover ONLY the deleted (non-re-homed) character.
     expect(summary.characterIds).toEqual(['z1']);
     expect(summary.characterNames).toEqual(['Solo']);
+    expect(summary.keptCharacterNames).toEqual(['Shared']);
+    expect(summary.reHomedCharacterIds).toEqual(['x1']);
+    expect(summary.charactersReHomed).toBe(1);
     expect(summary.characters).toBe(1);
 
     const pendingWhere = (tx.pendingMemory as { deleteMany: ReturnType<typeof vi.fn> }).deleteMany

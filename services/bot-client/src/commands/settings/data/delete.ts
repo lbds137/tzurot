@@ -48,18 +48,26 @@ function accountDeleteModalDisplay(): DestructiveModalDisplay {
   return hardDeleteModalDisplay('your account', ACCOUNT_DELETE_CONFIRMATION_PHRASE);
 }
 
-function characterImpactLines(
-  ownedCharacters: { name: string; otherUsersWithData: number }[]
-): string[] {
-  const listed = ownedCharacters.slice(0, MAX_LISTED_CHARACTERS).map(character => {
+function sharedCharacterLines(shared: { name: string; otherUsersWithData: number }[]): string[] {
+  const listed = shared.slice(0, MAX_LISTED_CHARACTERS).map(character => {
     const reach =
-      character.otherUsersWithData > 0
-        ? ` — **${character.otherUsersWithData}** other user(s) have data with them`
-        : '';
-    return `- **${escapeMarkdown(character.name)}**${reach}`;
+      character.otherUsersWithData === 1
+        ? '**1** other person has data with it'
+        : `**${character.otherUsersWithData}** other people have data with it`;
+    return `- **${escapeMarkdown(character.name)}** — ${reach}`;
   });
-  if (ownedCharacters.length > MAX_LISTED_CHARACTERS) {
-    listed.push(`- …and ${ownedCharacters.length - MAX_LISTED_CHARACTERS} more`);
+  if (shared.length > MAX_LISTED_CHARACTERS) {
+    listed.push(`- …and ${shared.length - MAX_LISTED_CHARACTERS} more`);
+  }
+  return listed;
+}
+
+function unusedCharacterLines(unused: { name: string }[]): string[] {
+  const listed = unused
+    .slice(0, MAX_LISTED_CHARACTERS)
+    .map(character => `- **${escapeMarkdown(character.name)}**`);
+  if (unused.length > MAX_LISTED_CHARACTERS) {
+    listed.push(`- …and ${unused.length - MAX_LISTED_CHARACTERS} more`);
   }
   return listed;
 }
@@ -76,23 +84,39 @@ function buildWarningDescription(preview: {
   hasActiveExport: boolean;
 }): string {
   const { counts } = preview;
+  const shared = preview.ownedCharacters.filter(character => character.otherUsersWithData > 0);
+  const unused = preview.ownedCharacters.filter(character => character.otherUsersWithData === 0);
+
+  const charactersBullet =
+    shared.length === 0
+      ? `- **${counts.characters}** owned character(s)`
+      : `- **${counts.characters}** unused character(s) deleted (**${shared.length}** shared kept for other people)`;
+
   const lines = [
     'You are about to **permanently delete your entire account**:',
     '',
     `- **${counts.personas}** persona(s)`,
-    `- **${counts.characters}** owned character(s)`,
+    charactersBullet,
     `- **${counts.conversationMessages}** conversation message(s)`,
     `- **${counts.memories}** memories and **${counts.facts}** facts`,
     '- All settings, configs, API-key registrations, and feedback',
     '- Also: facts any character recorded about you, wherever tagged with your username, a persona name, or a preferred name (a different label, like a nickname someone else coined, may persist; facts tagged with a name another user shares may be removed too)',
   ];
 
-  if (preview.ownedCharacters.length > 0) {
+  if (shared.length > 0) {
     lines.push(
       '',
-      '⚠️ **Your owned characters are deleted for EVERYONE**, along with every',
-      "other user's data with them:",
-      ...characterImpactLines(preview.ownedCharacters)
+      '**Shared characters you own will be kept for other people (closed to new people)** — your own history, memories, settings, and aliases with them are deleted, and you lose access to edit or remove them:',
+      ...sharedCharacterLines(shared),
+      'If something in a shared character is private, edit it out before you delete your account, or ask the bot owner to remove it.'
+    );
+  }
+
+  if (unused.length > 0) {
+    lines.push(
+      '',
+      '**Unused characters you own will be permanently deleted:**',
+      ...unusedCharacterLines(unused)
     );
   }
 
@@ -225,7 +249,8 @@ async function executeDeleteHandshake(
   }
 
   const summary = deleteResult.data.summary;
-  const description = [
+  const keptNames = summary.keptCharacterNames;
+  const descriptionLines = [
     'Your account and all associated data have been deleted:',
     '',
     `- **${summary.personas}** persona(s)`,
@@ -237,11 +262,22 @@ async function executeDeleteHandshake(
             .join(', ')}${summary.characterNames.length > MAX_LISTED_CHARACTERS ? ', …' : ''})`
         : ''
     }`,
+  ];
+  if (keptNames.length > 0) {
+    descriptionLines.push(
+      `- **${keptNames.length}** shared character(s) kept for other people, closed to new people (${keptNames
+        .slice(0, MAX_LISTED_CHARACTERS)
+        .map(name => escapeMarkdown(name))
+        .join(', ')}${keptNames.length > MAX_LISTED_CHARACTERS ? ', …' : ''})`
+    );
+  }
+  descriptionLines.push(
     `- **${summary.conversationMessages}** conversation message(s)`,
     `- **${summary.memories}** memories and **${summary.facts}** facts`,
     '',
-    'If you message the bot again, a fresh empty account is created automatically.',
-  ].join('\n');
+    'If you message the bot again, a fresh empty account is created automatically.'
+  );
+  const description = descriptionLines.join('\n');
 
   logger.warn({ userId }, 'ACCOUNT DELETION completed via command');
 

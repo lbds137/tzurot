@@ -25,11 +25,13 @@ const PERSONA_A = 'de1e0000-0000-4000-8000-0000000000a2';
 const PERSONA_A2 = 'de1e0000-0000-4000-8000-0000000000a3';
 const USER_B = 'de1e0000-0000-4000-8000-0000000000b1';
 const PERSONA_B = 'de1e0000-0000-4000-8000-0000000000b2';
-const PERSONALITY_X = 'de1e0000-0000-4000-8000-0000000000c1'; // owned by A, co-owned by B
+const PERSONALITY_X = 'de1e0000-0000-4000-8000-0000000000c1'; // owned by A, shared (co-owned + data with B)
 const PERSONALITY_Y = 'de1e0000-0000-4000-8000-0000000000c2'; // owned by B
-const PERSONALITY_Z = 'de1e0000-0000-4000-8000-0000000000c3'; // owned by A, history-only reach
+const PERSONALITY_Z = 'de1e0000-0000-4000-8000-0000000000c3'; // owned by A, shared (history-only reach by B)
+const PERSONALITY_SOLO = 'de1e0000-0000-4000-8000-0000000000c4'; // owned by A, unused -> hard-deleted
 const DISCORD_A = '900000000000000071';
 const DISCORD_B = '900000000000000072';
+const SELF_SERVE_SENTINEL_ID = generateUserUuid(ORPHAN_SENTINEL_DISCORD_ID);
 
 let seq = 0;
 const nextId = (): string =>
@@ -73,14 +75,14 @@ describe('AccountDeletionService (component, PGLite)', () => {
       personaContent: 'Persona B content',
     });
 
-    // X owned by A (co-owned by B); Y owned by B; Z owned by A, reached by B
-    // ONLY through conversation history — the case the memories-only reach
-    // count silently missed.
+    // X owned by A (shared with B); Y owned by B; Z owned by A, reached by B
+    // ONLY through conversation history; SOLO owned by A with no other users.
     await prisma.$executeRaw`
       INSERT INTO personalities (id, name, slug, character_info, personality_traits, owner_id, updated_at)
       VALUES (${PERSONALITY_X}::uuid, 'XBot', 'xbot', 'X character', 'Curious', ${USER_A}::uuid, NOW()),
              (${PERSONALITY_Y}::uuid, 'YBot', 'ybot', 'Y character', 'Reserved', ${USER_B}::uuid, NOW()),
-             (${PERSONALITY_Z}::uuid, 'ZBot', 'zbot', 'Z character', 'Quiet', ${USER_A}::uuid, NOW())
+             (${PERSONALITY_Z}::uuid, 'ZBot', 'zbot', 'Z character', 'Quiet', ${USER_A}::uuid, NOW()),
+             (${PERSONALITY_SOLO}::uuid, 'SoloBot', 'solobot', 'Solo character', 'Lonely', ${USER_A}::uuid, NOW())
     `;
     await prisma.personalityOwner.createMany({
       data: [
@@ -89,7 +91,10 @@ describe('AccountDeletionService (component, PGLite)', () => {
       ],
     });
     await prisma.personalityAlias.create({
-      data: { id: nextId(), personalityId: PERSONALITY_X, alias: 'xb' },
+      data: { id: nextId(), personalityId: PERSONALITY_X, userId: USER_A, alias: 'xb' },
+    });
+    await prisma.personalityAlias.create({
+      data: { id: nextId(), personalityId: PERSONALITY_SOLO, alias: 'sb' },
     });
 
     // History in three scopes: A×X and A×Y die with A's personas; B×X dies
@@ -368,28 +373,29 @@ describe('AccountDeletionService (component, PGLite)', () => {
     await pglite.close();
   });
 
-  it('preview reports counts, per-character reach, and the fixed phrase', async () => {
+  it('preview reports unused-only delete counts, per-character reach, and the fixed phrase', async () => {
     const preview = await service.preview(USER_A);
 
     expect(preview.confirmationPhrase).toBe('DELETE MY ACCOUNT');
     expect(preview.counts.personas).toBe(2);
-    expect(preview.counts.characters).toBe(2);
-    // A×X + A×Y (persona arm) + B×X + B×Z (owned-character arm)
-    expect(preview.counts.conversationMessages).toBe(4);
-    // PA locked + PA soft-deleted + PB×X (owned-character arm)
-    expect(preview.counts.memories).toBe(3);
+    // Only SoloBot is unused and will be deleted; XBot and ZBot have cross-user reach and are kept.
+    expect(preview.counts.characters).toBe(1);
+    // A×X + A×Y (persona arm only; B×X and B×Z survive on re-homed XBot and ZBot)
+    expect(preview.counts.conversationMessages).toBe(2);
+    // PA locked + PA soft-deleted (persona arm only; PB×X survives on re-homed XBot)
+    expect(preview.counts.memories).toBe(2);
     expect(preview.hasActiveExport).toBe(true);
     expect(preview.ownedCharacters).toEqual([
+      expect.objectContaining({ name: 'SoloBot', otherUsersWithData: 0 }),
       // B reaches X three ways (memory, history, co-ownership grant) and must
       // still count as ONE distinct user.
       expect.objectContaining({ name: 'XBot', otherUsersWithData: 1 }),
-      // B's only trace on Z is conversation history — the memories-only count
-      // reported 0 here, disagreeing with the retention purge's re-home call.
+      // B's only trace on Z is conversation history — must count as 1.
       expect.objectContaining({ name: 'ZBot', otherUsersWithData: 1 }),
     ]);
   });
 
-  it('erases the account with zero residue while the survivor keeps everything', async () => {
+  it('erases the account with zero residue for A, re-homes shared characters closed to new users, deletes unused characters, and preserves B', async () => {
     // A held reply per status for each account; asserted by jobId, since a row
     // whose user id was merely nulled would pass a count by user id
     await prisma.jobResult.createMany({
@@ -415,48 +421,53 @@ describe('AccountDeletionService (component, PGLite)', () => {
 
     const summary = await service.deleteAccount(USER_A, DISCORD_A, 'self-serve');
 
-    // --- Summary numbers match the seed ---
+    // --- Summary numbers match the seed (unused deleted, shared re-homed) ---
     expect(summary.personas).toBe(2);
-    expect(summary.characters).toBe(2);
-    // deleteAccount's owned-character fetch has no orderBy — sort to compare.
-    expect([...summary.characterNames].sort()).toEqual(['XBot', 'ZBot']);
-    expect([...summary.characterSlugs].sort()).toEqual(['xbot', 'zbot']);
-    expect(summary.conversationMessages).toBe(4);
-    expect(summary.memories).toBe(3);
-    // Persona/character-scoped facts: 2 PA + 0 others in scope
+    expect(summary.characters).toBe(1);
+    expect(summary.characterNames).toEqual(['SoloBot']);
+    expect(summary.characterSlugs).toEqual(['solobot']);
+    expect(summary.characterIds).toEqual([PERSONALITY_SOLO]);
+    expect(summary.charactersReHomed).toBe(2);
+    expect([...summary.keptCharacterNames].sort()).toEqual(['XBot', 'ZBot']);
+    expect([...summary.reHomedCharacterIds].sort()).toEqual([PERSONALITY_X, PERSONALITY_Z].sort());
+    expect(summary.conversationMessages).toBe(2);
+    expect(summary.memories).toBe(2);
+    // Persona-scoped facts: 2 PA
     expect(summary.facts).toBe(2);
     // Tag sweep: exact-lower + case-variant under PB×Y + null-persona world fact
     // + A's own tagged fact (in scope AND tagged; sweep runs first)
     expect(summary.factsSweptByTag).toBe(4);
-    expect(summary.pendingMemories).toBe(2);
+    // Only A's pending memory is swept; B's pending memory on re-homed XBot survives
+    expect(summary.pendingMemories).toBe(1);
     expect(summary.diagnosticLogs).toBe(1);
 
     // --- Zero residue for A ---
     expect(await prisma.user.findUnique({ where: { id: USER_A } })).toBeNull();
     expect(await prisma.persona.count({ where: { ownerId: USER_A } })).toBe(0);
-    expect(await prisma.personality.findUnique({ where: { id: PERSONALITY_X } })).toBeNull();
-    expect(await prisma.personality.findUnique({ where: { id: PERSONALITY_Z } })).toBeNull();
-    expect(await prisma.personalityAlias.count({ where: { personalityId: PERSONALITY_X } })).toBe(
-      0
-    );
-    expect(await prisma.personalityOwner.count({ where: { personalityId: PERSONALITY_X } })).toBe(
-      0
-    );
+    // Unused character SoloBot is hard-deleted along with its aliases
+    expect(await prisma.personality.findUnique({ where: { id: PERSONALITY_SOLO } })).toBeNull();
+    expect(
+      await prisma.personalityAlias.count({ where: { personalityId: PERSONALITY_SOLO } })
+    ).toBe(0);
+    // A's personal alias and co-ownership on shared XBot are gone
+    expect(
+      await prisma.personalityAlias.count({
+        where: { personalityId: PERSONALITY_X, userId: USER_A },
+      })
+    ).toBe(0);
+    expect(
+      await prisma.personalityOwner.count({
+        where: { personalityId: PERSONALITY_X, userId: USER_A },
+      })
+    ).toBe(0);
     expect(
       await prisma.conversationHistory.count({
-        where: {
-          OR: [
-            { personaId: { in: [PERSONA_A, PERSONA_A2] } },
-            { personalityId: { in: [PERSONALITY_X, PERSONALITY_Z] } },
-          ],
-        },
+        where: { personaId: { in: [PERSONA_A, PERSONA_A2] } },
       })
     ).toBe(0);
     expect(
       await prisma.memory.count({
-        where: {
-          OR: [{ personaId: { in: [PERSONA_A, PERSONA_A2] } }, { personalityId: PERSONALITY_X }],
-        },
+        where: { personaId: { in: [PERSONA_A, PERSONA_A2] } },
       })
     ).toBe(0);
     // No A-tagged fact survives ANYWHERE (any scope, any case).
@@ -469,7 +480,6 @@ describe('AccountDeletionService (component, PGLite)', () => {
       expect(lowered).not.toContain('user:alice persona');
       expect(lowered).not.toContain('user:allie');
     }
-    expect(await prisma.pendingMemory.count({ where: { personalityId: PERSONALITY_X } })).toBe(0);
     expect(
       await prisma.pendingMemory.count({ where: { personaId: { in: [PERSONA_A, PERSONA_A2] } } })
     ).toBe(0);
@@ -486,9 +496,45 @@ describe('AccountDeletionService (component, PGLite)', () => {
     expect(await prisma.ttsConfig.count({ where: { ownerId: USER_A } })).toBe(0);
     expect(await prisma.shapesPersonaMapping.count({ where: { personaId: PERSONA_A } })).toBe(0);
 
-    // --- Survivors: B's world is intact ---
+    // --- Shared characters XBot and ZBot SURVIVE under sentinel, closed to new users, no Discord ID ---
+    const retainedX = await prisma.personality.findUnique({ where: { id: PERSONALITY_X } });
+    expect(retainedX).not.toBeNull();
+    expect(retainedX?.ownerId).toBe(SELF_SERVE_SENTINEL_ID);
+    expect(retainedX?.originalOwnerDiscordId).toBeNull();
+    expect(retainedX?.closedToNewUsers).toBe(true);
+
+    const retainedZ = await prisma.personality.findUnique({ where: { id: PERSONALITY_Z } });
+    expect(retainedZ).not.toBeNull();
+    expect(retainedZ?.ownerId).toBe(SELF_SERVE_SENTINEL_ID);
+    expect(retainedZ?.originalOwnerDiscordId).toBeNull();
+    expect(retainedZ?.closedToNewUsers).toBe(true);
+
+    // --- Survivors: B's world (including B's data on re-homed XBot and ZBot) is intact ---
     expect(await prisma.user.findUnique({ where: { id: USER_B } })).not.toBeNull();
     expect(await prisma.personality.findUnique({ where: { id: PERSONALITY_Y } })).not.toBeNull();
+    expect(
+      await prisma.personalityOwner.count({
+        where: { personalityId: PERSONALITY_X, userId: USER_B },
+      })
+    ).toBe(1);
+    expect(
+      await prisma.conversationHistory.count({
+        where: { personaId: PERSONA_B, personalityId: PERSONALITY_X },
+      })
+    ).toBe(1);
+    expect(
+      await prisma.conversationHistory.count({
+        where: { personaId: PERSONA_B, personalityId: PERSONALITY_Z },
+      })
+    ).toBe(1);
+    expect(
+      await prisma.memory.count({ where: { personaId: PERSONA_B, personalityId: PERSONALITY_X } })
+    ).toBe(1);
+    expect(
+      await prisma.pendingMemory.count({
+        where: { personaId: PERSONA_B, personalityId: PERSONALITY_X },
+      })
+    ).toBe(1);
     const groupMemory = await prisma.memory.findFirst({ where: { content: 'group-moment' } });
     expect(groupMemory).not.toBeNull();
     expect(groupMemory?.senders).toContain('zeroresalice');
@@ -656,12 +702,16 @@ describe('AccountDeletionService retention mode (component, PGLite)', () => {
     expect(summary.characters).toBe(1);
     expect(summary.characterIds).toEqual([PERSONALITY_ZR]);
     expect(summary.characterNames).toEqual(['Solo']);
+    expect(summary.keptCharacterNames).toEqual(['Shared']);
+    expect(summary.reHomedCharacterIds).toEqual([PERSONALITY_XR]);
+    expect(summary.charactersReHomed).toBe(1);
 
-    // Shared character SURVIVES, re-homed to the sentinel with reclamation provenance.
+    // Shared character SURVIVES, re-homed to the sentinel with reclamation provenance and stays open.
     const xr = await prisma.personality.findUnique({ where: { id: PERSONALITY_XR } });
     expect(xr).not.toBeNull();
     expect(xr?.ownerId).toBe(SENTINEL_ID);
     expect(xr?.originalOwnerDiscordId).toBe(DISCORD_D);
+    expect(xr?.closedToNewUsers).toBe(false);
     // The re-home bumped updated_at (Prisma @updatedAt) past the seeded old value
     // — so the change wins the dev<->prod sync LWW and can't be silently reverted.
     // A raw-SQL re-home would leave the seeded timestamp untouched and fail this.

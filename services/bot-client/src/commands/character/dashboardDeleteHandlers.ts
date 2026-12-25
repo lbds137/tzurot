@@ -6,10 +6,14 @@
  * - Process confirm/cancel responses
  */
 
-import { MessageFlags, type ButtonInteraction } from 'discord.js';
+import { escapeMarkdown, MessageFlags, type ButtonInteraction } from 'discord.js';
 import { type EnvConfig } from '@tzurot/common-types/config/config';
+import { DISCORD_COLORS } from '@tzurot/common-types/constants/discord';
 import { createLogger } from '@tzurot/common-types/utils/logger';
-import { buildDeleteConfirmation } from '../../utils/confirmation/confirmAction.js';
+import {
+  buildConfirmAction,
+  buildDeleteConfirmation,
+} from '../../utils/confirmation/confirmAction.js';
 import { DASHBOARD_MESSAGES, formatSuccessBanner } from '../../utils/dashboard/messages.js';
 import { getSessionManager } from '../../utils/dashboard/SessionManager.js';
 import { renderPostActionScreen } from '../../utils/dashboard/postActionScreen.js';
@@ -17,6 +21,8 @@ import { CharacterCustomIds } from '../../utils/customIds.js';
 import { clientsFor } from '../../utils/gatewayClients.js';
 import { fetchCharacter } from './api.js';
 import type { CharacterData } from './characterTypes.js';
+import { classifyGatewayFailure } from '../../ux/catalog/classify.js';
+import { renderSpec } from '../../ux/render/render.js';
 import { ackUpdate } from '../../ux/render/reply.js';
 
 const logger = createLogger('character-dashboard');
@@ -56,28 +62,121 @@ export async function handleDeleteAction(
     return;
   }
 
+  // Check whether deleting will retain the character on the holding account
+  // for other active users before choosing which warning to show.
+  const preview = await userClient.getPersonalityDeletePreview(slug);
+  if (!preview.ok) {
+    logger.error(
+      { userId: interaction.user.id, slug, error: preview.error },
+      'Delete preview API failed'
+    );
+    await interaction.followUp({
+      content: renderSpec(
+        classifyGatewayFailure(preview, 'character delete preview', { operation: 'read' })
+      ),
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+
   // Build confirmation dialog using shared utility
   const displayName = character.displayName ?? character.name;
-  const { embed, components } = buildDeleteConfirmation({
-    entityType: 'Character',
-    entityName: displayName,
-    confirmCustomId: CharacterCustomIds.deleteConfirm(slug),
-    cancelCustomId: CharacterCustomIds.deleteCancel(slug),
-    title: '⚠️ Delete Character?',
-    confirmLabel: 'Delete Forever',
-    deletedItems: [
-      'Conversation history',
-      'Long-term memories',
-      'Pending memories',
-      'Activated channels',
-      'Aliases',
-      'Cached avatar',
-    ],
+  let confirmDialog: ReturnType<typeof buildConfirmAction>;
+  if (preview.data.willRetain) {
+    const escapedName = escapeMarkdown(displayName);
+    const n = preview.data.otherUsersWithData;
+    const reachLine =
+      n === 1
+        ? `**1 other person has history or memories with ${escapedName}.**`
+        : `**${n} other people have history or memories with ${escapedName}.**`;
+    const description = [
+      `Are you sure you want to delete **${escapedName}**?`,
+      '',
+      `${reachLine} It will be kept for them and closed to new people, and you will lose access to edit or remove it.`,
+      '',
+      `**Deleted now:** your own conversation history, memories, settings, and aliases with ${escapedName}.`,
+      `**Kept:** the character itself, including its description and avatar, and other people's data.`,
+      '',
+      'If something in it is private, edit it out before you delete, or ask the bot owner to remove it.',
+      '',
+      'This action cannot be undone.',
+    ].join('\n');
+
+    confirmDialog = buildConfirmAction({
+      title: '⚠️ Delete Character?',
+      description,
+      confirmCustomId: CharacterCustomIds.deleteConfirm(slug),
+      cancelCustomId: CharacterCustomIds.deleteCancel(slug),
+      confirmLabel: 'Delete Forever',
+      confirmEmoji: '🗑️',
+      color: DISCORD_COLORS.ERROR,
+    });
+  } else {
+    confirmDialog = buildDeleteConfirmation({
+      entityType: 'Character',
+      entityName: displayName,
+      confirmCustomId: CharacterCustomIds.deleteConfirm(slug),
+      cancelCustomId: CharacterCustomIds.deleteCancel(slug),
+      title: '⚠️ Delete Character?',
+      confirmLabel: 'Delete Forever',
+      deletedItems: [
+        'Conversation history',
+        'Long-term memories',
+        'Pending memories',
+        'Activated channels',
+        'Aliases',
+        'Cached avatar',
+      ],
+    });
+  }
+
+  await interaction.editReply({
+    embeds: [confirmDialog.embed],
+    components: confirmDialog.components,
   });
 
-  await interaction.editReply({ embeds: [embed], components });
+  logger.info(
+    { userId: interaction.user.id, slug, willRetain: preview.data.willRetain },
+    'Showing delete confirmation from dashboard'
+  );
+}
 
-  logger.info({ userId: interaction.user.id, slug }, 'Showing delete confirmation from dashboard');
+interface DeletePersonalityOutcome {
+  deletedName: string;
+  retained: boolean;
+  deletedCounts: {
+    conversationHistory: number;
+    memories: number;
+    pendingMemories: number;
+    channelSettings: number;
+    aliases: number;
+  };
+}
+
+function buildDeleteSuccessBanner(data: DeletePersonalityOutcome): string {
+  const { deletedCounts: counts, deletedName, retained } = data;
+  if (retained) {
+    const escapedName = escapeMarkdown(deletedName);
+    return `**${escapedName}** was removed from your account. Your own history, memories, settings, and aliases with it were deleted; the character itself was kept for the other people who have data with it and closed to new people.`;
+  }
+
+  // Build the secondary detail block (deletion counts) shown below the
+  // banner in the success content. Filter out zero counts for terseness.
+  const countLines = [
+    counts.conversationHistory > 0 && `• ${counts.conversationHistory} conversation message(s)`,
+    counts.memories > 0 &&
+      `• ${counts.memories} long-term memor${counts.memories === 1 ? 'y' : 'ies'}`,
+    counts.pendingMemories > 0 &&
+      `• ${counts.pendingMemories} pending memor${counts.pendingMemories === 1 ? 'y' : 'ies'}`,
+    counts.channelSettings > 0 && `• ${counts.channelSettings} channel setting(s)`,
+    counts.aliases > 0 && `• ${counts.aliases} alias(es)`,
+  ].filter((line): line is string => typeof line === 'string');
+
+  let banner = formatSuccessBanner('Deleted character', deletedName);
+  if (countLines.length > 0) {
+    banner += '\n**Deleted data:**\n' + countLines.join('\n');
+  }
+  return banner;
 }
 
 /**
@@ -150,24 +249,8 @@ export async function handleDeleteButton(
 
     // Response shape is already validated by the typed client against
     // DeletePersonalityResponseSchema (route manifest's `output`).
-    const { deletedCounts: counts, deletedName, deletedSlug } = result.data;
-
-    // Build the secondary detail block (deletion counts) shown below the
-    // banner in the success content. Filter out zero counts for terseness.
-    const countLines = [
-      counts.conversationHistory > 0 && `• ${counts.conversationHistory} conversation message(s)`,
-      counts.memories > 0 &&
-        `• ${counts.memories} long-term memor${counts.memories === 1 ? 'y' : 'ies'}`,
-      counts.pendingMemories > 0 &&
-        `• ${counts.pendingMemories} pending memor${counts.pendingMemories === 1 ? 'y' : 'ies'}`,
-      counts.channelSettings > 0 && `• ${counts.channelSettings} channel setting(s)`,
-      counts.aliases > 0 && `• ${counts.aliases} alias(es)`,
-    ].filter((line): line is string => typeof line === 'string');
-
-    let banner = formatSuccessBanner('Deleted character', deletedName);
-    if (countLines.length > 0) {
-      banner += '\n**Deleted data:**\n' + countLines.join('\n');
-    }
+    const { deletedCounts: counts, deletedSlug, retained } = result.data;
+    const banner = buildDeleteSuccessBanner(result.data);
 
     await renderPostActionScreen({
       interaction,
@@ -176,8 +259,8 @@ export async function handleDeleteButton(
     });
 
     logger.info(
-      { userId: interaction.user.id, slug: deletedSlug, counts },
-      'Successfully deleted character'
+      { userId: interaction.user.id, slug: deletedSlug, retained, counts },
+      retained ? 'Retained shared character on holding account' : 'Successfully deleted character'
     );
   } catch (error) {
     logger.error({ err: error, slug }, 'Failed to delete character');

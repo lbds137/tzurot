@@ -595,7 +595,22 @@ describe('PersonalityLoader', () => {
           where: {
             AND: [
               { id: '00000000-0000-0000-0000-000000000001' },
-              { OR: [{ isPublic: true }, { ownerId: 'user-uuid-9' }] },
+              {
+                OR: [
+                  { isPublic: true, closedToNewUsers: false },
+                  { ownerId: 'user-uuid-9' },
+                  { owners: { some: { userId: 'user-uuid-9' } } },
+                  {
+                    isPublic: true,
+                    closedToNewUsers: true,
+                    OR: [
+                      { memories: { some: { persona: { ownerId: 'user-uuid-9' } } } },
+                      { conversationHistory: { some: { persona: { ownerId: 'user-uuid-9' } } } },
+                      { memoryFacts: { some: { persona: { ownerId: 'user-uuid-9' } } } },
+                    ],
+                  },
+                ],
+              },
             ],
           },
           select: expect.any(Object),
@@ -1269,7 +1284,22 @@ describe('PersonalityLoader', () => {
                   { slug: 'private-bot' },
                 ],
               },
-              { OR: [{ isPublic: true }, { ownerId: userUuid }] },
+              {
+                OR: [
+                  { isPublic: true, closedToNewUsers: false },
+                  { ownerId: userUuid },
+                  { owners: { some: { userId: userUuid } } },
+                  {
+                    isPublic: true,
+                    closedToNewUsers: true,
+                    OR: [
+                      { memories: { some: { persona: { ownerId: userUuid } } } },
+                      { conversationHistory: { some: { persona: { ownerId: userUuid } } } },
+                      { memoryFacts: { some: { persona: { ownerId: userUuid } } } },
+                    ],
+                  },
+                ],
+              },
             ],
           },
           orderBy: { createdAt: 'asc' },
@@ -1326,7 +1356,7 @@ describe('PersonalityLoader', () => {
 
         expect(result).toBeNull();
 
-        // Verify filter only allows public personalities (no ownerId check since user doesn't exist)
+        // Verify filter only allows open public personalities (no ownerId check since user doesn't exist)
         expect(vi.mocked(mockPrisma.personality.findMany)).toHaveBeenCalledWith({
           where: {
             AND: [
@@ -1336,7 +1366,7 @@ describe('PersonalityLoader', () => {
                   { slug: 'private-bot' },
                 ],
               },
-              { isPublic: true },
+              { isPublic: true, closedToNewUsers: false },
             ],
           },
           orderBy: { createdAt: 'asc' },
@@ -1412,7 +1442,25 @@ describe('PersonalityLoader', () => {
         // Verify access filter was applied with UUID to the alias-based personality lookup
         expect(vi.mocked(mockPrisma.personality.findFirst)).toHaveBeenCalledWith({
           where: {
-            AND: [{ id: 'private-id' }, { OR: [{ isPublic: true }, { ownerId: userUuid }] }],
+            AND: [
+              { id: 'private-id' },
+              {
+                OR: [
+                  { isPublic: true, closedToNewUsers: false },
+                  { ownerId: userUuid },
+                  { owners: { some: { userId: userUuid } } },
+                  {
+                    isPublic: true,
+                    closedToNewUsers: true,
+                    OR: [
+                      { memories: { some: { persona: { ownerId: userUuid } } } },
+                      { conversationHistory: { some: { persona: { ownerId: userUuid } } } },
+                      { memoryFacts: { some: { persona: { ownerId: userUuid } } } },
+                    ],
+                  },
+                ],
+              },
+            ],
           },
           select: expect.any(Object),
         });

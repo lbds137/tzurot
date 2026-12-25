@@ -9,11 +9,12 @@
  * this so complete erasure is defined in ONE place: `deleteAccount()` alone is
  * DB-only and leaves avatars publicly downloadable + stale caches FK-violating.
  *
- * The `mode` shapes the DB half (self-serve deletes owned characters for
- * everyone; retention re-homes cross-user characters to the sentinel). The
- * off-DB half is mode-agnostic — it processes whatever the resulting summary
- * reports as *deleted*, so a retention-re-homed character's avatar/cache is
- * correctly left intact (it isn't in the summary's deleted lists).
+ * Both modes re-home cross-user characters to the sentinel (`retention` keeps
+ * provenance and leaves them open; `self-serve` clears provenance and closes
+ * them to new users). The off-DB half invalidates personality caches for BOTH
+ * deleted and re-homed characters (their ownership/access flags changed), while
+ * unlinking avatars ONLY for deleted characters (`characterSlugs`) so re-homed
+ * survivors keep their images intact.
  */
 
 import type { Redis } from 'ioredis';
@@ -60,6 +61,7 @@ export interface AccountEraseOptions {
 export interface OffDbCleanupTargets {
   readonly characterSlugs: string[];
   readonly characterIds: string[];
+  readonly reHomedCharacterIds?: string[];
 }
 
 export class AccountEraserService {
@@ -179,18 +181,20 @@ export class AccountEraserService {
         }
         return ok;
       })(),
-      ...summary.characterIds.map(async personalityId => {
-        try {
-          await cacheInvalidationService?.invalidatePersonality(personalityId);
-          return true;
-        } catch (error) {
-          logger.warn({ err: error, personalityId }, 'Post-deletion cache invalidation failed');
-          return false;
+      ...[...summary.characterIds, ...(summary.reHomedCharacterIds ?? [])].map(
+        async personalityId => {
+          try {
+            await cacheInvalidationService?.invalidatePersonality(personalityId);
+            return true;
+          } catch (error) {
+            logger.warn({ err: error, personalityId }, 'Post-deletion cache invalidation failed');
+            return false;
+          }
         }
-      }),
+      ),
       // Avatars are served filesystem-first; without the unlink, deleted
       // characters' avatars stay publicly downloadable forever. (Re-homed
-      // retention survivors aren't in `characterSlugs`, so their avatars stay.)
+      // survivors aren't in `characterSlugs`, so their avatars stay.)
       // This is the ONLY off-DB step with no self-healing fallback, which is
       // why the audit ledger persists these slugs for the retry sweep.
       ...summary.characterSlugs.map(async slug => {

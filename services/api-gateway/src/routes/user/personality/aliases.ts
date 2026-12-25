@@ -17,10 +17,10 @@
  *  - exact-match against a personality NAME or SLUG → rejected: the resolver
  *    checks names/slugs before aliases, so such an alias would be dead on
  *    arrival. Scope of the check mirrors who the alias would resolve for:
- *    a USER alias checks the caller's visible characters (public or own —
- *    the resolver's own access filter); a GLOBAL alias checks all
- *    characters (it resolves for everyone, and the bot owner sees all, so
- *    nothing leaks).
+ *    a USER alias checks the caller's visible characters (open public, owned,
+ *    or closed public with existing user data — the resolver's own access
+ *    filter); a GLOBAL alias checks all characters (it resolves for everyone,
+ *    and the bot owner sees all, so nothing leaks).
  *  - per-tier cap (MAX_ALIASES_PER_SCOPE) → rejected with a clean count.
  *  - existing alias in the same tier → 409 via the partial unique indexes
  *    on lower(alias) (P2002).
@@ -57,7 +57,11 @@ import { sendZodError } from '../../../utils/zodHelpers.js';
 import { ErrorResponses } from '../../../utils/errorResponses.js';
 import type { ProvisionedRequest } from '../../../types.js';
 import { getParam } from '../../../utils/requestParams.js';
-import { type VisiblePersonality, requireVisiblePersonality } from './helpers.js';
+import {
+  type VisiblePersonality,
+  buildUserVisiblePersonalityWhere,
+  requireVisiblePersonality,
+} from './helpers.js';
 import type { RouteDeps } from '../../routeDeps.js';
 
 const logger = createLogger('user-personality-aliases');
@@ -177,7 +181,7 @@ async function rejectIfShadowed(
     where:
       scope === 'global'
         ? nameOrSlugMatch
-        : { AND: [nameOrSlugMatch, { OR: [{ isPublic: true }, { ownerId: callerUuid }] }] },
+        : { AND: [nameOrSlugMatch, buildUserVisiblePersonalityWhere(callerUuid)] },
     select: { id: true },
   });
   if (shadowing !== null) {
@@ -397,7 +401,7 @@ function createMyAliasesHandler(prisma: PrismaClient) {
       const shadowing = await prisma.personality.findMany({
         where: callerIsBotOwner
           ? nameOrSlugMatch
-          : { AND: [nameOrSlugMatch, { OR: [{ isPublic: true }, { ownerId: callerUuid }] }] },
+          : { AND: [nameOrSlugMatch, buildUserVisiblePersonalityWhere(callerUuid)] },
         select: { name: true, slug: true },
         // APPROXIMATE at extreme scale: one alias text can match multiple
         // rows (a name AND a slug, or several same-named characters), so a

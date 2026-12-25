@@ -29,10 +29,10 @@ vi.mock('../../../utils/gatewayClients.js', () => ({
   clientsFor: clientsForMock,
 }));
 
-const PREVIEW = {
+const PREVIEW_SHARED_ONLY = {
   confirmationPhrase: 'DELETE MY ACCOUNT',
   ownedCharacters: [{ id: 'x1', name: 'XBot', otherUsersWithData: 2 }],
-  counts: { personas: 2, characters: 1, conversationMessages: 10, memories: 5, facts: 3 },
+  counts: { personas: 2, characters: 0, conversationMessages: 10, memories: 5, facts: 3 },
   hasActiveExport: false,
 };
 
@@ -55,16 +55,26 @@ describe('handleDataDelete', () => {
     } as unknown as DeferredCommandContext;
   }
 
-  it('shows the danger embed with counts, character reach, and both buttons', async () => {
-    stub.previewAccountDelete.mockResolvedValue(makeOk(PREVIEW));
+  it('shows shared-only characters as kept (closed to new people) with plural wording and both buttons', async () => {
+    stub.previewAccountDelete.mockResolvedValue(makeOk(PREVIEW_SHARED_ONLY));
 
     await handleDataDelete(createMockContext());
 
     const call = mockEditReply.mock.calls[0][0];
     const description = call.embeds[0].data.description as string;
     expect(description).toContain('**2** persona(s)');
-    expect(description).toContain('deleted for EVERYONE');
-    expect(description).toContain('**2** other user(s) have data');
+    expect(description).toContain(
+      '- **0** unused character(s) deleted (**1** shared kept for other people)'
+    );
+    expect(description).toContain(
+      '**Shared characters you own will be kept for other people (closed to new people)** — your own history, memories, settings, and aliases with them are deleted, and you lose access to edit or remove them:'
+    );
+    expect(description).toContain('- **XBot** — **2** other people have data with it');
+    expect(description).toContain(
+      'If something in a shared character is private, edit it out before you delete your account, or ask the bot owner to remove it.'
+    );
+    expect(description).not.toContain('Unused characters you own will be permanently deleted');
+    expect(description).not.toContain('deleted for EVERYONE');
     expect(description).toContain('export downloads stop');
     expect(description).toContain('like a nickname someone else coined, may persist');
     expect(description).toContain('your username, a persona name, or a preferred name');
@@ -80,6 +90,51 @@ describe('handleDataDelete', () => {
     ]);
   });
 
+  it('shows unused-only characters with the owned character count and unused block only', async () => {
+    stub.previewAccountDelete.mockResolvedValue(
+      makeOk({
+        confirmationPhrase: 'DELETE MY ACCOUNT',
+        ownedCharacters: [{ id: 'u1', name: 'SoloBot', otherUsersWithData: 0 }],
+        counts: { personas: 1, characters: 1, conversationMessages: 2, memories: 1, facts: 0 },
+        hasActiveExport: false,
+      })
+    );
+
+    await handleDataDelete(createMockContext());
+
+    const description = mockEditReply.mock.calls[0][0].embeds[0].data.description as string;
+    expect(description).toContain('- **1** owned character(s)');
+    expect(description).toContain('**Unused characters you own will be permanently deleted:**');
+    expect(description).toContain('- **SoloBot**');
+    expect(description).not.toContain('Shared characters you own will be kept');
+  });
+
+  it('partitions shared (singular + plural) and unused characters into separate blocks', async () => {
+    stub.previewAccountDelete.mockResolvedValue(
+      makeOk({
+        confirmationPhrase: 'DELETE MY ACCOUNT',
+        ownedCharacters: [
+          { id: 's1', name: 'OneOther', otherUsersWithData: 1 },
+          { id: 's2', name: 'ManyOthers', otherUsersWithData: 3 },
+          { id: 'u1', name: 'UnusedOne', otherUsersWithData: 0 },
+        ],
+        counts: { personas: 1, characters: 1, conversationMessages: 4, memories: 2, facts: 1 },
+        hasActiveExport: false,
+      })
+    );
+
+    await handleDataDelete(createMockContext());
+
+    const description = mockEditReply.mock.calls[0][0].embeds[0].data.description as string;
+    expect(description).toContain(
+      '- **1** unused character(s) deleted (**2** shared kept for other people)'
+    );
+    expect(description).toContain('- **OneOther** — **1** other person has data with it');
+    expect(description).toContain('- **ManyOthers** — **3** other people have data with it');
+    expect(description).toContain('**Unused characters you own will be permanently deleted:**');
+    expect(description).toContain('- **UnusedOne**');
+  });
+
   it('renders the superuser 403 as a permission message', async () => {
     stub.previewAccountDelete.mockResolvedValue(makeErr(403, 'superuser'));
 
@@ -89,7 +144,9 @@ describe('handleDataDelete', () => {
   });
 
   it('warns when an export is currently running', async () => {
-    stub.previewAccountDelete.mockResolvedValue(makeOk({ ...PREVIEW, hasActiveExport: true }));
+    stub.previewAccountDelete.mockResolvedValue(
+      makeOk({ ...PREVIEW_SHARED_ONLY, hasActiveExport: true })
+    );
 
     await handleDataDelete(createMockContext());
 
@@ -204,7 +261,10 @@ describe('handleDataDeleteModal', () => {
           factsSweptByTag: 4,
           pendingMemories: 1,
           diagnosticLogs: 1,
+          commandEvents: 0,
           characterNames: ['XBot'],
+          keptCharacterNames: [],
+          charactersReHomed: 0,
         },
       })
     );
@@ -223,7 +283,40 @@ describe('handleDataDeleteModal', () => {
     const embed = mockEditReply.mock.calls[0][0].embeds[0];
     expect(embed.data.title).toContain('Account Deleted');
     expect(embed.data.description).toContain('XBot');
+    expect(embed.data.description).not.toContain('shared character(s) kept');
     expect(embed.data.description).toContain('fresh empty account');
+  });
+
+  it('lists kept shared characters in the completion embed when keptCharacterNames is non-empty', async () => {
+    stub.issueAccountDeleteToken.mockResolvedValue(makeOk({ deleteToken: 'acctdel_tok' }));
+    stub.deleteAccount.mockResolvedValue(
+      makeOk({
+        success: true,
+        summary: {
+          personas: 1,
+          characters: 1,
+          conversationMessages: 3,
+          memories: 2,
+          facts: 1,
+          factsSweptByTag: 0,
+          pendingMemories: 0,
+          diagnosticLogs: 0,
+          commandEvents: 0,
+          characterNames: ['SoloBot'],
+          keptCharacterNames: ['Shared_One', 'SharedTwo'],
+          charactersReHomed: 2,
+        },
+      })
+    );
+
+    const interaction = makeModal('DELETE MY ACCOUNT');
+    await handleDataDeleteModal(interaction as unknown as ModalSubmitInteraction);
+
+    const embed = mockEditReply.mock.calls[0][0].embeds[0];
+    expect(embed.data.description).toContain('- **1** character(s) (SoloBot)');
+    expect(embed.data.description).toContain(
+      '- **2** shared character(s) kept for other people, closed to new people (Shared\\_One, SharedTwo)'
+    );
   });
 
   it('renders the applied-outcome copy when the success render throws after the deletion applied', async () => {
@@ -240,7 +333,10 @@ describe('handleDataDeleteModal', () => {
           factsSweptByTag: 4,
           pendingMemories: 1,
           diagnosticLogs: 1,
+          commandEvents: 0,
           characterNames: ['XBot'],
+          keptCharacterNames: [],
+          charactersReHomed: 0,
         },
       })
     );

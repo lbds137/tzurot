@@ -12,7 +12,8 @@
  * - the AdminSettings global-default POINTER resolving through a real FK
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
+import { resetConfig } from '@tzurot/common-types/config/config';
 import { PrismaClient } from '@tzurot/common-types/services/prisma';
 import { ADMIN_SETTINGS_SINGLETON_ID } from '@tzurot/common-types/schemas/api/adminSettings';
 import type { PGlite } from '@electric-sql/pglite';
@@ -30,6 +31,20 @@ describe('PersonalityLoader (PGlite)', () => {
   const ownerDiscordId = '222222222222222222';
   const otherId = '00000000-0000-0000-0000-000000000002';
   const otherDiscordId = '333333333333333333';
+  const sentinelId = '00000000-0000-0000-0000-000000000003';
+  const sentinelDiscordId = '555555555555555555';
+  const memoryHolderId = '00000000-0000-0000-0000-000000000004';
+  const memoryHolderDiscordId = '666666666666666666';
+  const memoryHolderPersonaId = '00000000-0000-0000-0000-0000000000a4';
+  const historyHolderId = '00000000-0000-0000-0000-000000000005';
+  const historyHolderDiscordId = '777777777777777777';
+  const historyHolderPersonaId = '00000000-0000-0000-0000-0000000000a5';
+  const factHolderId = '00000000-0000-0000-0000-000000000006';
+  const factHolderDiscordId = '888888888888888888';
+  const factHolderPersonaId = '00000000-0000-0000-0000-0000000000a6';
+  const formerOwnerId = '00000000-0000-0000-0000-000000000007';
+  const formerOwnerDiscordId = '999999999999999991';
+  const botOwnerDiscordId = '999999999999999999';
 
   // Personalities
   const pubId = '00000000-0000-0000-0000-000000000010';
@@ -40,6 +55,8 @@ describe('PersonalityLoader (PGlite)', () => {
   const twinPrivateId = '00000000-0000-0000-0000-000000000015';
   const geminiOldId = '00000000-0000-0000-0000-000000000016';
   const geminiNewId = '00000000-0000-0000-0000-000000000017';
+  const closedPubId = '00000000-0000-0000-0000-000000000018';
+  const closedPrivId = '00000000-0000-0000-0000-000000000019';
 
   const systemPromptId = '00000000-0000-0000-0000-000000000020';
   const globalCfgId = '00000000-0000-0000-0000-000000000030';
@@ -63,6 +80,41 @@ describe('PersonalityLoader (PGlite)', () => {
       discordId: otherDiscordId,
       username: 'other',
       personaName: 'other',
+    });
+    await seedUserWithPersona(prisma, {
+      userId: sentinelId,
+      personaId: '00000000-0000-0000-0000-0000000000a3',
+      discordId: sentinelDiscordId,
+      username: 'orphaned-holder',
+      personaName: 'orphaned-holder',
+    });
+    await seedUserWithPersona(prisma, {
+      userId: memoryHolderId,
+      personaId: memoryHolderPersonaId,
+      discordId: memoryHolderDiscordId,
+      username: 'memholder',
+      personaName: 'memholder',
+    });
+    await seedUserWithPersona(prisma, {
+      userId: historyHolderId,
+      personaId: historyHolderPersonaId,
+      discordId: historyHolderDiscordId,
+      username: 'histholder',
+      personaName: 'histholder',
+    });
+    await seedUserWithPersona(prisma, {
+      userId: factHolderId,
+      personaId: factHolderPersonaId,
+      discordId: factHolderDiscordId,
+      username: 'factholder',
+      personaName: 'factholder',
+    });
+    await seedUserWithPersona(prisma, {
+      userId: formerOwnerId,
+      personaId: '00000000-0000-0000-0000-0000000000a7',
+      discordId: formerOwnerDiscordId,
+      username: 'formerowner',
+      personaName: 'formerowner',
     });
 
     await prisma.systemPrompt.create({
@@ -102,7 +154,70 @@ describe('PersonalityLoader (PGlite)', () => {
           createdAt: new Date('2025-01-01T00:00:00Z'),
           ...base,
         },
+        // Closed public character held by sentinel (re-homed after owner deleted it)
+        {
+          id: closedPubId,
+          name: 'ClosedPub',
+          slug: 'closed-pub',
+          isPublic: true,
+          closedToNewUsers: true,
+          systemPromptId,
+          ownerId: sentinelId,
+          characterInfo: 'info',
+          personalityTraits: 'traits',
+        },
+        // Closed private character held by sentinel (was private before re-home)
+        {
+          id: closedPrivId,
+          name: 'ClosedPriv',
+          slug: 'closed-priv',
+          isPublic: false,
+          closedToNewUsers: true,
+          systemPromptId,
+          ownerId: sentinelId,
+          characterInfo: 'info',
+          personalityTraits: 'traits',
+        },
       ],
+    });
+
+    // Data holders on closedPubId and closedPrivId
+    await prisma.memory.createMany({
+      data: [
+        {
+          id: '00000000-0000-0000-0000-000000000050',
+          personaId: memoryHolderPersonaId,
+          personalityId: closedPubId,
+          content: 'prior memory with closed pub',
+          senders: ['memholder'],
+        },
+        {
+          id: '00000000-0000-0000-0000-000000000051',
+          personaId: memoryHolderPersonaId,
+          personalityId: closedPrivId,
+          content: 'historical memory with now-private closed char',
+          senders: ['memholder'],
+        },
+      ],
+    });
+    await prisma.conversationHistory.create({
+      data: {
+        id: '00000000-0000-0000-0000-000000000052',
+        personaId: historyHolderPersonaId,
+        personalityId: closedPubId,
+        channelId: 'chan-closed-1',
+        role: 'user',
+        content: 'prior history with closed pub',
+      },
+    });
+    await prisma.memoryFact.create({
+      data: {
+        id: '00000000-0000-0000-0000-000000000053',
+        personaId: factHolderPersonaId,
+        personalityId: closedPubId,
+        statement: 'prior fact with closed pub',
+        entityTags: ['user:factholder'],
+      },
     });
 
     await prisma.personalityAlias.createMany({
@@ -141,6 +256,11 @@ describe('PersonalityLoader (PGlite)', () => {
 
     loader = new PersonalityLoader(prisma);
   }, 30000);
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    resetConfig();
+  });
 
   afterAll(async () => {
     await prisma.$disconnect();
@@ -226,6 +346,55 @@ describe('PersonalityLoader (PGlite)', () => {
     it('applies no filter on internal calls (no userId)', async () => {
       const personality = await loader.loadFromDatabase(privId);
       expect(personality?.id).toBe(privId);
+    });
+  });
+
+  describe('loadFromDatabase — closedToNewUsers access control over real rows', () => {
+    it('allows everyone (registered or not) to load an open public character', async () => {
+      expect((await loader.loadFromDatabase('closed-pub', otherDiscordId))?.id).toBeUndefined();
+      expect((await loader.loadFromDatabase(pubId, otherDiscordId))?.id).toBe(pubId);
+      expect((await loader.loadFromDatabase(pubId, '444444444444444444'))?.id).toBe(pubId);
+    });
+
+    it('allows users with existing memory, history, or fact to load a closed public character', async () => {
+      expect((await loader.loadFromDatabase('closed-pub', memoryHolderDiscordId))?.id).toBe(
+        closedPubId
+      );
+      expect((await loader.loadFromDatabase('closed-pub', historyHolderDiscordId))?.id).toBe(
+        closedPubId
+      );
+      expect((await loader.loadFromDatabase('closed-pub', factHolderDiscordId))?.id).toBe(
+        closedPubId
+      );
+    });
+
+    it('allows the bot owner to load a closed public character', async () => {
+      vi.stubEnv('BOT_OWNER_ID', botOwnerDiscordId);
+      resetConfig();
+
+      const personality = await loader.loadFromDatabase('closed-pub', botOwnerDiscordId);
+      expect(personality?.id).toBe(closedPubId);
+    });
+
+    it('blocks a new user (with or without DB row) and a former owner with deleted data from loading a closed public character', async () => {
+      // Registered new user with no data on closedPubId
+      expect(await loader.loadFromDatabase('closed-pub', otherDiscordId)).toBeNull();
+      expect(await loader.loadFromDatabase(closedPubId, otherDiscordId)).toBeNull();
+      // Unregistered user (PUBLIC_ONLY_SENTINEL)
+      expect(await loader.loadFromDatabase('closed-pub', '444444444444444444')).toBeNull();
+      // Former owner whose ownership was transferred to sentinel and whose data was deleted
+      expect(await loader.loadFromDatabase('closed-pub', formerOwnerDiscordId)).toBeNull();
+    });
+
+    it('blocks a non-owner with historical data from loading a closed PRIVATE character, while allowing the bot owner', async () => {
+      // memoryHolderId has a memory row on closedPrivId, but isPublic is false
+      expect(await loader.loadFromDatabase('closed-priv', memoryHolderDiscordId)).toBeNull();
+
+      vi.stubEnv('BOT_OWNER_ID', botOwnerDiscordId);
+      resetConfig();
+      expect((await loader.loadFromDatabase('closed-priv', botOwnerDiscordId))?.id).toBe(
+        closedPrivId
+      );
     });
   });
 

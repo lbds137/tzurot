@@ -87,9 +87,28 @@ async function fetchUserPersonalities(
   userId: string,
   discordUserId: string
 ): Promise<PersonalitySummary[]> {
-  // Get public personalities
-  const publicPersonalities = await prisma.personality.findMany({
-    where: { isPublic: true },
+  // Get open public personalities
+  const openPublicPersonalities = await prisma.personality.findMany({
+    where: { isPublic: true, closedToNewUsers: false },
+    select: PERSONALITY_LIST_SELECT,
+    orderBy: { name: 'asc' },
+    take: 500, // Bounded query - prevents OOM with large datasets
+  });
+
+  // Get closed public personalities this user already has access to (owner,
+  // co-owner, or existing memories/history/facts)
+  const closedPublicPersonalities = await prisma.personality.findMany({
+    where: {
+      isPublic: true,
+      closedToNewUsers: true,
+      OR: [
+        { ownerId: userId },
+        { owners: { some: { userId } } },
+        { memories: { some: { persona: { ownerId: userId } } } },
+        { conversationHistory: { some: { persona: { ownerId: userId } } } },
+        { memoryFacts: { some: { persona: { ownerId: userId } } } },
+      ],
+    },
     select: PERSONALITY_LIST_SELECT,
     orderBy: { name: 'asc' },
     take: 500, // Bounded query - prevents OOM with large datasets
@@ -113,16 +132,22 @@ async function fetchUserPersonalities(
     take: 100, // Bounded query - users rarely own many private personalities
   });
 
-  // Combine and format results
-  const publicIds = new Set(publicPersonalities.map(p => p.id));
+  // Combine, deduplicate by ID, and sort alphabetically by name
+  const seenIds = new Set<string>();
+  const combined: RawPersonality[] = [];
+  for (const personality of [
+    ...openPublicPersonalities,
+    ...closedPublicPersonalities,
+    ...userOwnedPersonalities,
+  ]) {
+    if (!seenIds.has(personality.id)) {
+      seenIds.add(personality.id);
+      combined.push(personality);
+    }
+  }
+  combined.sort((a, b) => a.name.localeCompare(b.name));
 
-  return [
-    ...publicPersonalities.map(p => toSummary(p, userId, discordUserId)),
-    // Add user-owned private personalities that aren't already in the public list
-    ...userOwnedPersonalities
-      .filter(p => !publicIds.has(p.id))
-      .map(p => toSummary(p, userId, discordUserId)),
-  ];
+  return combined.map(p => toSummary(p, userId, discordUserId));
 }
 
 /**

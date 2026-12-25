@@ -14,10 +14,11 @@
  *     personas AND their owned personalities
  *   - llm_diagnostic_logs keyed by the loose Discord-ID string
  *
- * Owned characters are deleted for EVERYONE (owner-decided; the preview
- * carries the per-character cross-user blast radius so the client can warn).
- * Everything runs in ONE transaction with constraints deferred, so a
- * mid-flight failure leaves the account fully intact.
+ * Owned characters that OTHER users have data with are re-homed to the
+ * Orphaned-Characters sentinel so other people's conversations and memories
+ * survive; unused owned characters cascade with the account. Everything runs
+ * in ONE transaction with constraints deferred, so a mid-flight failure leaves
+ * the account fully intact.
  */
 
 import {
@@ -42,10 +43,12 @@ const DELETION_TX_TIMEOUT_MS = 60_000;
 type OwnedCharacterImpact = z.infer<typeof OwnedCharacterImpactSchema>;
 
 /**
- * Erasure mode. `self-serve` (the delete-my-account right) deletes owned
- * characters for EVERYONE. `retention` (the automated purge, Phase 2 D11)
- * re-homes cross-user characters to the Orphaned-Characters sentinel instead,
- * so a departed user's characters aren't deleted out from under active users.
+ * Erasure mode. Both modes re-home owned characters with cross-user reach to
+ * the Orphaned-Characters sentinel while deleting unused characters and all of
+ * the departing user's own data. `retention` stamps `originalOwnerDiscordId`
+ * and keeps `closedToNewUsers: false` (so a returning user can reclaim them);
+ * `self-serve` leaves `originalOwnerDiscordId: null` and sets
+ * `closedToNewUsers: true` (closed to new users, no Discord ID retained).
  */
 export type AccountDeletionMode = 'self-serve' | 'retention';
 
@@ -75,12 +78,14 @@ export interface AccountDeletionSummary {
   diagnosticLogs: number;
   commandEvents: number;
   characterNames: string[];
-  /** Characters re-homed to the orphan sentinel instead of deleted (retention
-   *  mode only; always 0 for self-serve, which deletes owned characters). */
+  /** Names of owned shared characters kept on the holding account instead of deleted. */
+  keptCharacterNames: string[];
+  /** Characters re-homed to the orphan sentinel instead of deleted (both modes). */
   charactersReHomed: number;
   /** Post-transaction cleanup inputs for the route — never serialized out. */
   characterSlugs: string[];
   characterIds: string[];
+  reHomedCharacterIds: string[];
   /** The `retention_purge_log` row this erasure wrote, so the caller can settle
    *  its off-DB reconciliation status. Null for self-serve, which is not audited
    *  through the retention ledger (the user asked for it; there is no cohort). */
@@ -110,13 +115,13 @@ export class RetentionIneligibleError extends Error {
 }
 
 /** Rows that die with the account: the user's own persona-scoped rows PLUS
- *  every row scoped to a personality the user owns (deleted for everyone). */
+ *  every row scoped to an unused personality being deleted with the account. */
 function blastRadiusFilter(
   personaIds: string[],
-  ownedPersonalityIds: string[]
+  deletedPersonalityIds: string[]
 ): { OR: [{ personaId: { in: string[] } }, { personalityId: { in: string[] } }] } {
   return {
-    OR: [{ personaId: { in: personaIds } }, { personalityId: { in: ownedPersonalityIds } }],
+    OR: [{ personaId: { in: personaIds } }, { personalityId: { in: deletedPersonalityIds } }],
   };
 }
 
@@ -218,9 +223,13 @@ export class AccountDeletionService {
     });
     const personaIds = personas.map(persona => persona.id);
     const ownedIds = ownedCharacters.map(character => character.id);
-    const scope = blastRadiusFilter(personaIds, ownedIds);
+    // Compute cross-user reach first so preview counts reflect only what will
+    // actually be deleted (shared characters are re-homed, not deleted).
+    const reach = await countCrossUserReach(this.prisma, userId, ownedIds);
+    const unusedOwnedIds = ownedIds.filter(id => !reach.has(id));
+    const scope = blastRadiusFilter(personaIds, unusedOwnedIds);
 
-    const [conversationMessages, memories, facts, activeExport, reach] = await Promise.all([
+    const [conversationMessages, memories, facts, activeExport] = await Promise.all([
       this.prisma.conversationHistory.count({ where: scope }),
       this.prisma.memory.count({ where: scope }),
       this.prisma.memoryFact.count({ where: scope }),
@@ -228,10 +237,6 @@ export class AccountDeletionService {
         where: { userId, status: { in: ['pending', 'in_progress'] } },
         select: { id: true },
       }),
-      // The retention module's single reach definition — the warning shown
-      // here and the purge's re-home decision must agree on what "shared"
-      // means (memories ∪ history ∪ facts ∪ explicit grants).
-      countCrossUserReach(this.prisma, userId, ownedIds),
     ]);
 
     return {
@@ -243,7 +248,7 @@ export class AccountDeletionService {
       })),
       counts: {
         personas: personaIds.length,
-        characters: ownedIds.length,
+        characters: unusedOwnedIds.length,
         conversationMessages,
         memories,
         facts,
@@ -258,10 +263,11 @@ export class AccountDeletionService {
     mode: AccountDeletionMode,
     runContext: string | null = null
   ): Promise<AccountDeletionSummary> {
-    // Retention re-homes cross-user characters to the sentinel instead of
-    // cascading them; ensure that holder row exists BEFORE the deletion tx (its
-    // own circular-FK CTE must not nest inside the constraints-deferred tx).
-    const sentinelId = mode === 'retention' ? await ensureOrphanSentinel(this.prisma) : null;
+    // Both retention and self-serve re-home cross-user characters to the
+    // sentinel instead of cascading them; ensure that holder row exists BEFORE
+    // the deletion tx (its circular-FK CTE must not nest inside the
+    // constraints-deferred tx).
+    const sentinelId = await ensureOrphanSentinel(this.prisma);
 
     const summary = await this.prisma.$transaction(
       async tx => {
@@ -297,20 +303,21 @@ export class AccountDeletionService {
         });
         const personaIds = personas.map(persona => persona.id);
 
-        // Retention: characters other users actively use are re-homed to the
-        // sentinel (surviving the cascade) rather than deleted. Only the rest
-        // ('deletedCharacters') die with the account, and only THEIR
-        // personality-scoped rows enter the sweep scope — a re-homed survivor's
-        // other-user data is never touched (D11).
-        const { deletedCharacters, charactersReHomed } =
-          mode === 'retention' && sentinelId !== null
-            ? await reHomeCrossUserCharacters(tx, {
-                userId,
-                discordUserId,
-                sentinelId,
-                ownedCharacters,
-              })
-            : { deletedCharacters: ownedCharacters, charactersReHomed: 0 };
+        // Characters other users have data with are re-homed to the sentinel
+        // (surviving the cascade) rather than deleted in BOTH modes:
+        // - retention: keeps originalOwnerDiscordId for reclamation, stays open
+        // - self-serve: clears originalOwnerDiscordId, closes to new users
+        // Only the rest ('deletedCharacters') die with the account, and only
+        // THEIR personality-scoped rows enter the sweep scope — a re-homed
+        // survivor's other-user data is never touched.
+        const { deletedCharacters, reHomedCharacters, charactersReHomed } =
+          await reHomeCrossUserCharacters(tx, {
+            userId,
+            originalOwnerDiscordId: mode === 'retention' ? discordUserId : null,
+            closedToNewUsers: mode === 'self-serve',
+            sentinelId,
+            ownedCharacters,
+          });
         const deletedIds = deletedCharacters.map(character => character.id);
         const scope = blastRadiusFilter(personaIds, deletedIds);
 
@@ -358,8 +365,10 @@ export class AccountDeletionService {
         return {
           ...counts,
           characterNames: deletedCharacters.map(character => character.name),
+          keptCharacterNames: reHomedCharacters.map(character => character.name),
           characterSlugs,
           characterIds: deletedIds,
+          reHomedCharacterIds: reHomedCharacters.map(character => character.id),
           auditLogId,
         };
       },

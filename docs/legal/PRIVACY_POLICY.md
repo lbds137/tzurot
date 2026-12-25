@@ -2,7 +2,7 @@
 
 **Status: In effect.**
 
-_Last updated: 2026-12-24_
+_Last updated: 2026-12-25_
 
 Tzurot is a Discord bot that lets you talk with AI characters. It is operated by an individual developer ("the operator", "we"). This policy explains what data the bot stores, why, where it goes, and what control you have over it. It is written to describe what the software actually does — nothing more.
 
@@ -81,17 +81,13 @@ could see. There is nothing to export, and a deletion notice from a bot you
 never really used would be noise, not information.
 
 Erasure is complete — everything `/settings data delete` removes, this removes.
-It differs from that self-serve deletion in exactly one way, and the difference
-protects other people rather than you: a character you created that **other
-users have talked to** is not deleted here, because deleting it would erase
-their conversations and memories too. Such a character is transferred to a
-holding account instead, and keeps a record of who created it so it can be
-returned if you come back.
+As with self-serve deletion, a character you created that **other users have
+talked to** is transferred to a holding account instead of being deleted, so
+other people's conversations and memories are not erased with it. The only
+difference from self-serve deletion is that the inactivity rule keeps a record
+of who created the character so it can be returned if you come back.
 
-**This exception applies only to the inactivity rule.** If you delete your own
-account with `/settings data delete`, the characters you created are deleted
-outright — shared or not. The command warns you how many other people have
-memories with each one before you confirm.
+The same protection applies when you delete a character yourself, or delete your whole account with `/settings data delete`. If other people have conversations or memories with a character you made, it moves to the holding account and is closed to new people: only those who already have data with it can keep using it. Your own history, memories, settings, and aliases with it are deleted, and we don't keep your Discord ID on it. Characters nobody else has data with are deleted completely. If a shared character contains something private, edit it out before deleting, or ask the bot owner to remove it.
 
 We keep a record that an erasure happened (your Discord ID, the date, and how
 many rows were removed) so we can answer questions about it. That record
@@ -125,7 +121,7 @@ We never sell your data.
 - **History**: clear your conversation history (`/history clear` — a soft reset, with undo).
 - **Notifications**: release announcements are sent only to accounts that have actually used the bot (a real conversation, a connected key, or an explicit `/notifications` preference — never mere presence in a channel the bot can read), default to breaking-change releases only, and are opt-out (`/notifications disable`, or pick a level).
 - **Keys**: remove a connected API key at any time (immediate hard delete).
-- **Creations**: delete your personas and characters (deletion cascades to their conversation history and memories).
+- **Creations**: delete your personas (cascades to their conversation history, memories, and facts) and characters (characters nobody else has used are deleted outright; shared characters are kept on a holding account, closed to new people, while all of your own data with them is deleted).
 - **Export everything**: export the data associated with your account in a portable format (`/settings data export`). Forgotten memories and facts, deleted messages and rerolled replies are not in the export. A deleted message or rerolled reply is erased by a daily cleanup at most about 30 days after it was deleted.
 - **Delete everything**: permanently erase all data associated with your account, with an explicit confirmation step (`/settings data delete`). Facts any character recorded about you are erased wherever they are tagged with your username, a persona name, or a preferred name; a different label, like a nickname someone else coined (say "Ali" for "Alice"), is not recognized and may persist — contact the operator to have one removed. Because the match is by name, facts tagged with a name another user also goes by may be removed along with yours. You can also contact the operator (see "Contact") to request removal of anything without a self-serve path.
 
