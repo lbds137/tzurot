@@ -19,9 +19,12 @@ const config = getConfig();
 
 const STREAM_NAME = 'job-results';
 const CONSUMER_GROUP = 'bot-client-results';
-const CONSUMER_NAME = `bot-${process.pid}`;
+const CONSUMER_NAME = 'bot-client-primary';
 const BLOCK_MS = 5000; // Block for 5s waiting for new messages
 const READ_COUNT = 10; // Read up to 10 messages at a time
+const AUTOCLAIM_MIN_IDLE_MS = 60_000;
+const AUTOCLAIM_COUNT = 100;
+const MAX_AUTOCLAIM_BATCHES = 100;
 
 interface JobResultMessage {
   jobId: string;
@@ -102,6 +105,8 @@ export class ResultsListener {
         }
       }
 
+      await this.claimIdlePendingEntries();
+
       // Start consuming loop
       this.isListening = true;
       void this.consumeLoop();
@@ -123,6 +128,58 @@ export class ResultsListener {
     this.isListening = false;
     await this.redis.quit();
     logger.info('Stopped listening');
+  }
+
+  /**
+   * Claim idle pending entries from prior consumers on startup so they enter
+   * this fixed consumer's pending entries list for redelivery.
+   */
+  private async claimIdlePendingEntries(): Promise<number> {
+    let cursor = '0-0';
+    let claimedTotal = 0;
+
+    for (let batch = 0; batch < MAX_AUTOCLAIM_BATCHES; batch++) {
+      const reply = await this.redis.xautoclaim(
+        STREAM_NAME,
+        CONSUMER_GROUP,
+        CONSUMER_NAME,
+        AUTOCLAIM_MIN_IDLE_MS,
+        cursor,
+        'COUNT',
+        AUTOCLAIM_COUNT,
+        'JUSTID'
+      );
+
+      const nextCursor = typeof reply[0] === 'string' ? reply[0] : '0-0';
+      const claimedIds: unknown[] = Array.isArray(reply[1]) ? reply[1] : [];
+      claimedTotal += claimedIds.length;
+      cursor = nextCursor;
+
+      if (cursor === '0-0') {
+        break;
+      }
+    }
+
+    if (cursor !== '0-0') {
+      logger.warn(
+        {
+          consumer: CONSUMER_NAME,
+          group: CONSUMER_GROUP,
+          batches: MAX_AUTOCLAIM_BATCHES,
+          claimedCount: claimedTotal,
+        },
+        'Reached max XAUTOCLAIM batch limit on startup; remaining idle entries left unclaimed'
+      );
+    }
+
+    if (claimedTotal > 0) {
+      logger.info(
+        { consumer: CONSUMER_NAME, group: CONSUMER_GROUP, claimedCount: claimedTotal },
+        'Claimed idle pending job results on startup'
+      );
+    }
+
+    return claimedTotal;
   }
 
   /**

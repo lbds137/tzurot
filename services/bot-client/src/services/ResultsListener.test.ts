@@ -34,6 +34,7 @@ vi.mock('ioredis', () => ({
       connect: vi.fn().mockResolvedValue(undefined),
       quit: vi.fn().mockResolvedValue(undefined),
       xgroup: vi.fn().mockResolvedValue(undefined),
+      xautoclaim: vi.fn().mockResolvedValue(['0-0', [], []]),
       xreadgroup: vi.fn().mockResolvedValue(null),
       xack: vi.fn().mockResolvedValue(1),
     };
@@ -251,6 +252,170 @@ describe('ResultsListener - JobResult Construction', () => {
       expect(lastCall).toBeDefined();
       const opts = (lastCall as unknown as [Record<string, unknown>])[0];
       expect(opts.db).toBe(1);
+    });
+  });
+
+  describe('startup consumer identity and boot-time PEL claim', () => {
+    interface MockRedisInstance {
+      on: ReturnType<typeof vi.fn>;
+      connect: ReturnType<typeof vi.fn>;
+      quit: ReturnType<typeof vi.fn>;
+      xgroup: ReturnType<typeof vi.fn>;
+      xautoclaim: ReturnType<typeof vi.fn>;
+      xreadgroup: ReturnType<typeof vi.fn>;
+      xack: ReturnType<typeof vi.fn>;
+    }
+
+    function getLastMockRedis(): MockRedisInstance {
+      const result = vi.mocked(Redis).mock.results.at(-1);
+      if (result === undefined || result.type !== 'return') {
+        throw new Error('Expected mocked Redis constructor to have returned an instance');
+      }
+      return result.value as unknown as MockRedisInstance;
+    }
+
+    it('uses fixed consumer name bot-client-primary in xautoclaim and xreadgroup', async () => {
+      const listener = new ResultsListener();
+      const redis = getLastMockRedis();
+      const pidConsumer = `bot-${process.pid}`;
+
+      try {
+        await listener.start(vi.fn().mockResolvedValue(undefined));
+        // Yield so consumeLoop advances from pending ('0') read to new ('>') read
+        await Promise.resolve();
+
+        expect(redis.xautoclaim).toHaveBeenCalled();
+        const autoclaimConsumer = redis.xautoclaim.mock.calls[0]?.[2];
+        expect(autoclaimConsumer).toBe('bot-client-primary');
+        expect(autoclaimConsumer).not.toBe(pidConsumer);
+
+        expect(redis.xreadgroup.mock.calls.length).toBeGreaterThanOrEqual(2);
+        const pendingReadCall = redis.xreadgroup.mock.calls.find(call => call.at(-1) === '0');
+        const newReadCall = redis.xreadgroup.mock.calls.find(call => call.at(-1) === '>');
+        expect(pendingReadCall?.[2]).toBe('bot-client-primary');
+        expect(pendingReadCall?.[2]).not.toBe(pidConsumer);
+        expect(newReadCall?.[2]).toBe('bot-client-primary');
+        expect(newReadCall?.[2]).not.toBe(pidConsumer);
+      } finally {
+        await listener.stop();
+        await Promise.resolve();
+      }
+    });
+
+    it('calls xautoclaim on startup before xreadgroup with expected arguments', async () => {
+      const listener = new ResultsListener();
+      const redis = getLastMockRedis();
+      let xreadgroupCallsDuringAutoclaim = -1;
+
+      redis.xautoclaim.mockImplementationOnce(async () => {
+        xreadgroupCallsDuringAutoclaim = redis.xreadgroup.mock.calls.length;
+        return ['0-0', [], []];
+      });
+
+      try {
+        await listener.start(vi.fn().mockResolvedValue(undefined));
+
+        expect(redis.xautoclaim).toHaveBeenCalledTimes(1);
+        expect(redis.xautoclaim).toHaveBeenCalledWith(
+          'job-results',
+          'bot-client-results',
+          'bot-client-primary',
+          60_000,
+          '0-0',
+          'COUNT',
+          100,
+          'JUSTID'
+        );
+        expect(xreadgroupCallsDuringAutoclaim).toBe(0);
+        expect(redis.xgroup.mock.invocationCallOrder[0]).toBeLessThan(
+          redis.xautoclaim.mock.invocationCallOrder[0]
+        );
+        expect(redis.xautoclaim.mock.invocationCallOrder[0]).toBeLessThan(
+          redis.xreadgroup.mock.invocationCallOrder[0]
+        );
+      } finally {
+        await listener.stop();
+        await Promise.resolve();
+      }
+    });
+
+    it('follows multi-batch xautoclaim pagination until cursor returns 0-0', async () => {
+      const listener = new ResultsListener();
+      const redis = getLastMockRedis();
+
+      redis.xautoclaim
+        .mockResolvedValueOnce(['1700000000001-0', ['1700000000000-0'], []])
+        .mockResolvedValueOnce(['1700000000002-0', ['1700000000001-0'], []])
+        .mockResolvedValueOnce(['0-0', ['1700000000002-0'], []]);
+
+      try {
+        await listener.start(vi.fn().mockResolvedValue(undefined));
+
+        expect(redis.xautoclaim).toHaveBeenCalledTimes(3);
+        expect(redis.xautoclaim).toHaveBeenNthCalledWith(
+          1,
+          'job-results',
+          'bot-client-results',
+          'bot-client-primary',
+          60_000,
+          '0-0',
+          'COUNT',
+          100,
+          'JUSTID'
+        );
+        expect(redis.xautoclaim).toHaveBeenNthCalledWith(
+          2,
+          'job-results',
+          'bot-client-results',
+          'bot-client-primary',
+          60_000,
+          '1700000000001-0',
+          'COUNT',
+          100,
+          'JUSTID'
+        );
+        expect(redis.xautoclaim).toHaveBeenNthCalledWith(
+          3,
+          'job-results',
+          'bot-client-results',
+          'bot-client-primary',
+          60_000,
+          '1700000000002-0',
+          'COUNT',
+          100,
+          'JUSTID'
+        );
+        expect(redis.xautoclaim.mock.invocationCallOrder[2]).toBeLessThan(
+          redis.xreadgroup.mock.invocationCallOrder[0]
+        );
+      } finally {
+        await listener.stop();
+        await Promise.resolve();
+      }
+    });
+
+    it('stops cleanly at MAX_AUTOCLAIM_BATCHES (100) when cursor never returns 0-0', async () => {
+      const listener = new ResultsListener();
+      const redis = getLastMockRedis();
+      let batch = 0;
+
+      redis.xautoclaim.mockImplementation(async () => {
+        batch += 1;
+        return [`1700000000000-${batch}`, [`1700000000000-${batch}`], []];
+      });
+
+      try {
+        await listener.start(vi.fn().mockResolvedValue(undefined));
+
+        expect(redis.xautoclaim).toHaveBeenCalledTimes(100);
+        expect(redis.xautoclaim.mock.calls[0]?.[4]).toBe('0-0');
+        expect(redis.xautoclaim.mock.calls[1]?.[4]).toBe('1700000000000-1');
+        expect(redis.xautoclaim.mock.calls[99]?.[4]).toBe('1700000000000-99');
+        expect(redis.xreadgroup).toHaveBeenCalled();
+      } finally {
+        await listener.stop();
+        await Promise.resolve();
+      }
     });
   });
 });
