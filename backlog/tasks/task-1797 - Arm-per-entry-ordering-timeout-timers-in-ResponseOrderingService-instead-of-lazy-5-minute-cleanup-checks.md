@@ -3,9 +3,11 @@ id: TASK-1797
 title: >-
   Arm per-entry ordering timeout timers in ResponseOrderingService instead of
   lazy 5-minute cleanup checks
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot-b
 created_date: '2026-12-20T16:32:14Z'
+updated_date: '2026-12-25T05:16:01Z'
 labels:
   - area:bot-client
   - size:S

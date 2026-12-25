@@ -1,9 +1,10 @@
 ---
 id: TASK-1817
 title: Sync long-term memory when editing untriggered chime-in replies
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-20T18:32:22Z'
+updated_date: '2026-12-25T05:15:45Z'
 labels:
   - area:api-gateway
   - size:S

@@ -1,9 +1,10 @@
 ---
 id: TASK-1586
 title: 'Edit Response: verify weigh-in replies pair with the right trigger row'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-28T05:37:00Z'
+updated_date: '2026-12-25T05:15:55Z'
 labels:
   - area:api-gateway
   - size:S
