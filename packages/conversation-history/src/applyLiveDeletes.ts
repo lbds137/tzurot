@@ -124,16 +124,41 @@ function findOldestPageId(messages: readonly LiveDeleteEvidenceMessage[]): bigin
   return oldest;
 }
 
-interface LockedPartialRow {
+interface MatchedHistoryRow {
   id: string;
   role: string;
-  deletedAt: Date | null;
   discordMessageId: string[];
   messageMetadata: unknown;
 }
 
+interface LockedPartialRow extends MatchedHistoryRow {
+  deletedAt: Date | null;
+}
+
+type RowClassification =
+  | { kind: 'unrelated'; deferredIds: string[] }
+  | { kind: 'ready'; row: ReadyRow }
+  | { kind: 'partial'; union: string[]; incomingNeeded: string[] };
+
+function classifyRow(row: MatchedHistoryRow, requestIdSet: ReadonlySet<string>): RowClassification {
+  const needed = neededIdsForRow(row);
+  const incomingNeeded = needed.filter(id => requestIdSet.has(id));
+  if (incomingNeeded.length === 0) {
+    return {
+      kind: 'unrelated',
+      deferredIds: row.discordMessageId.filter(id => requestIdSet.has(id)),
+    };
+  }
+  const existingSet = new Set(readRecordedDeletedIds(row.messageMetadata, new Set(needed)));
+  const union = needed.filter(id => existingSet.has(id) || requestIdSet.has(id));
+  if (union.length === needed.length) {
+    return { kind: 'ready', row: { id: row.id, role: row.role, needed, incomingNeeded } };
+  }
+  return { kind: 'partial', union, incomingNeeded };
+}
+
 type PartialRowOutcome =
-  { kind: 'skip' } | { kind: 'promoted'; row: ReadyRow } | { kind: 'deferred'; ids: string[] };
+  { kind: 'promoted'; row: ReadyRow } | { kind: 'deferred'; ids: string[] } | null;
 
 /** Process one locked partial-chunk row inside the transaction. */
 async function processLockedPartialRow(
@@ -142,31 +167,25 @@ async function processLockedPartialRow(
   requestIdSet: ReadonlySet<string>
 ): Promise<PartialRowOutcome> {
   if (row.deletedAt !== null) {
-    return { kind: 'skip' };
+    return null;
   }
-  const needed = neededIdsForRow(row);
-  const incomingNeeded = needed.filter(id => requestIdSet.has(id));
-  if (incomingNeeded.length === 0) {
-    return {
-      kind: 'deferred',
-      ids: row.discordMessageId.filter(id => requestIdSet.has(id)),
-    };
+  const classification = classifyRow(row, requestIdSet);
+  if (classification.kind === 'unrelated') {
+    return { kind: 'deferred', ids: classification.deferredIds };
   }
-  const existingSet = new Set(readRecordedDeletedIds(row.messageMetadata, new Set(needed)));
-  const union = needed.filter(id => existingSet.has(id) || requestIdSet.has(id));
-  if (union.length === needed.length) {
-    return { kind: 'promoted', row: { id: row.id, role: row.role, needed, incomingNeeded } };
+  if (classification.kind === 'ready') {
+    return { kind: 'promoted', row: classification.row };
   }
   const status = await mergeMessageMetadata(
     tx,
     row.id,
-    { deletedMessageIds: union },
+    { deletedMessageIds: classification.union },
     { operation: 'live-delete-partial-chunk' }
   );
   if (status === 'failed') {
     throw new Error(`Failed to merge deletedMessageIds for history row ${row.id}`);
   }
-  return { kind: 'deferred', ids: incomingNeeded };
+  return { kind: 'deferred', ids: classification.incomingNeeded };
 }
 
 /**
@@ -201,9 +220,12 @@ async function recordPartialChunkDeletes(
 
     for (const row of freshRows) {
       const outcome = await processLockedPartialRow(tx, row, requestIdSet);
+      if (outcome === null) {
+        continue;
+      }
       if (outcome.kind === 'promoted') {
         promoted.push(outcome.row);
-      } else if (outcome.kind === 'deferred') {
+      } else {
         partialDeferred.push(...outcome.ids);
       }
     }
@@ -290,30 +312,16 @@ async function handleReadyUserRows(
     }
   }
 
+  // User rows do not run reply-memory sibling scans, so MAX_MESSAGE_BATCH applies rather than MAX_REPLY_FORGETS_PER_PASS.
   return forgetInBatches(deps.prisma, verdicts.gone, SYNC_LIMITS.MAX_MESSAGE_BATCH, deps.editHooks);
 }
 
-interface MatchedHistoryRow {
-  id: string;
-  role: string;
-  discordMessageId: string[];
-  messageMetadata: unknown;
-}
-
-function findUnmatchedIds(
-  ids: readonly string[],
-  rows: readonly MatchedHistoryRow[],
-  requestIdSet: ReadonlySet<string>
-): string[] {
-  const matchedRequestIds = new Set<string>();
+function findUnmatchedIds(ids: readonly string[], rows: readonly MatchedHistoryRow[]): string[] {
+  const matchedIds = new Set<string>();
   for (const row of rows) {
-    for (const id of row.discordMessageId) {
-      if (requestIdSet.has(id)) {
-        matchedRequestIds.add(id);
-      }
-    }
+    addAll(matchedIds, row.discordMessageId);
   }
-  return ids.filter(id => !matchedRequestIds.has(id));
+  return ids.filter(id => !matchedIds.has(id));
 }
 
 function classifyMatchedRows(
@@ -325,21 +333,17 @@ function classifyMatchedRows(
   const partialCandidateIds: string[] = [];
 
   for (const row of rows) {
-    const needed = neededIdsForRow(row);
-    const incomingNeeded = needed.filter(id => requestIdSet.has(id));
-    if (incomingNeeded.length === 0) {
-      addAll(
-        deferredSet,
-        row.discordMessageId.filter(id => requestIdSet.has(id))
-      );
-      continue;
-    }
-    const existingSet = new Set(readRecordedDeletedIds(row.messageMetadata, new Set(needed)));
-    const union = needed.filter(id => existingSet.has(id) || requestIdSet.has(id));
-    if (union.length === needed.length) {
-      readyRows.push({ id: row.id, role: row.role, needed, incomingNeeded });
-    } else {
-      partialCandidateIds.push(row.id);
+    const classification = classifyRow(row, requestIdSet);
+    switch (classification.kind) {
+      case 'unrelated':
+        addAll(deferredSet, classification.deferredIds);
+        break;
+      case 'ready':
+        readyRows.push(classification.row);
+        break;
+      case 'partial':
+        partialCandidateIds.push(row.id);
+        break;
     }
   }
   return { readyRows, partialCandidateIds };
@@ -375,8 +379,19 @@ export async function applyLiveDeletes(
     take: SYNC_LIMITS.MAX_DISCORD_ID_LOOKUP,
   });
 
+  if (rows.length === SYNC_LIMITS.MAX_DISCORD_ID_LOOKUP) {
+    logger.warn(
+      {
+        channelId: input.channelId,
+        requestedCount: ids.length,
+        cap: SYNC_LIMITS.MAX_DISCORD_ID_LOOKUP,
+      },
+      'Live delete lookup hit row cap; remaining rows deferred to sync'
+    );
+  }
+
   const requestIdSet = new Set(ids);
-  const unmatched = findUnmatchedIds(ids, rows, requestIdSet);
+  const unmatched = findUnmatchedIds(ids, rows);
   const needsEvidenceSet = new Set<string>();
   const deferredSet = new Set<string>();
   const { readyRows, partialCandidateIds } = classifyMatchedRows(rows, requestIdSet, deferredSet);
@@ -396,15 +411,13 @@ export async function applyLiveDeletes(
     .map(row => row.id);
   const userRows = readyRows.filter(row => row.role === (MessageRole.User as string));
 
-  let forgotten = await forgetInBatches(
-    deps.prisma,
-    assistantIds,
-    SYNC_LIMITS.MAX_REPLY_FORGETS_PER_PASS,
-    deps.editHooks
-  );
-  if (userRows.length > 0) {
-    forgotten += await handleReadyUserRows(deps, input, userRows, needsEvidenceSet, deferredSet);
-  }
+  const forgotten =
+    (await forgetInBatches(
+      deps.prisma,
+      assistantIds,
+      SYNC_LIMITS.MAX_REPLY_FORGETS_PER_PASS,
+      deps.editHooks
+    )) + (await handleReadyUserRows(deps, input, userRows, needsEvidenceSet, deferredSet));
 
   const needsEvidence = ids.filter(id => needsEvidenceSet.has(id));
   const deferred = ids.filter(id => deferredSet.has(id));

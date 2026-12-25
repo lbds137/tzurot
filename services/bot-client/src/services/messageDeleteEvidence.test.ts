@@ -132,5 +132,170 @@ describe('messageDeleteEvidence', () => {
       });
       expect(JSON.stringify(payload)).not.toContain('never sent');
     });
+
+    it('fetches a second page when page 1 is incomplete and does not reach an older id', async () => {
+      const olderId = sf(1_000);
+      const newestId = sf(200_000);
+      const beforePage1 = String(
+        msToSnowflake(BASE_MS + 200_000 + PROXY_REPOST.REPOST_WINDOW_MS + 1)
+      );
+      const beforePage2 = String(
+        msToSnowflake(BASE_MS + 1_000 + PROXY_REPOST.REPOST_WINDOW_MS + 1)
+      );
+
+      // Page 1: full 100-message page (complete: false) whose oldest id is sf(100_000) > olderId.
+      const page1Entries: [string, Message][] = Array.from(
+        { length: MESSAGE_DELETE_LIMITS.EVIDENCE_PAGE_LIMIT },
+        (_, i) => {
+          const msgId = sf(100_000 + i * 1_000);
+          return [
+            msgId,
+            {
+              id: msgId,
+              webhookId: null,
+              applicationId: null,
+              client: { user: { id: '999999999999999999' } },
+            } as unknown as Message,
+          ];
+        }
+      );
+      const page2MsgId = sf(500);
+      const page2Entries: [string, Message][] = [
+        [
+          page2MsgId,
+          {
+            id: page2MsgId,
+            webhookId: null,
+            applicationId: null,
+            client: { user: { id: '999999999999999999' } },
+          } as unknown as Message,
+        ],
+      ];
+
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(new Collection<string, Message>(page1Entries))
+        .mockResolvedValueOnce(new Collection<string, Message>(page2Entries));
+      const client = {
+        channels: {
+          cache: new Map([['123456789012345678', { messages: { fetch: fetchMock } }]]),
+          fetch: vi.fn(),
+        },
+      } as unknown as Client;
+      const sendReport = vi.fn().mockResolvedValue({ ok: true, data: {} });
+      const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+      const timers = new TimerRegistry();
+
+      await fetchEvidenceAndReport({
+        channelId: '123456789012345678',
+        ids: [olderId, newestId],
+        receivedAtById: new Map([
+          [olderId, BASE_MS + 300_000],
+          [newestId, BASE_MS + 300_000],
+        ]),
+        client,
+        sendReport,
+        timers,
+        logger: logger as unknown as Parameters<typeof fetchEvidenceAndReport>[0]['logger'],
+        now: () => BASE_MS + 300_000,
+      });
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(fetchMock).toHaveBeenNthCalledWith(1, {
+        before: beforePage1,
+        limit: MESSAGE_DELETE_LIMITS.EVIDENCE_PAGE_LIMIT,
+        cache: false,
+      });
+      expect(fetchMock).toHaveBeenNthCalledWith(2, {
+        before: beforePage2,
+        limit: MESSAGE_DELETE_LIMITS.EVIDENCE_PAGE_LIMIT,
+        cache: false,
+      });
+      expect(beforePage1).not.toBe(beforePage2);
+
+      expect(sendReport).toHaveBeenCalledTimes(2);
+      expect(sendReport).toHaveBeenNthCalledWith(1, {
+        channelId: '123456789012345678',
+        deletedMessageIds: [newestId],
+        evidence: {
+          observedBefore: beforePage1,
+          complete: false,
+          messages: expect.any(Array),
+        },
+      });
+      expect(
+        (sendReport.mock.calls[0]?.[0] as { evidence: { messages: unknown[] } }).evidence.messages
+      ).toHaveLength(MESSAGE_DELETE_LIMITS.EVIDENCE_PAGE_LIMIT);
+      expect(sendReport).toHaveBeenNthCalledWith(2, {
+        channelId: '123456789012345678',
+        deletedMessageIds: [olderId],
+        evidence: {
+          observedBefore: beforePage2,
+          complete: true,
+          messages: [{ discordMessageId: page2MsgId }],
+        },
+      });
+    });
+
+    it('reports an uncovered id once and terminates when its full page oldest message is still newer', async () => {
+      const targetId = sf(1_000);
+      const observedBefore = String(
+        msToSnowflake(BASE_MS + 1_000 + PROXY_REPOST.REPOST_WINDOW_MS + 1)
+      );
+
+      // 100 messages all strictly newer than targetId (and older than observedBefore).
+      const fullPageEntries: [string, Message][] = Array.from(
+        { length: MESSAGE_DELETE_LIMITS.EVIDENCE_PAGE_LIMIT },
+        (_, i) => {
+          const msgId = sf(2_000 + i * 50);
+          return [
+            msgId,
+            {
+              id: msgId,
+              webhookId: null,
+              applicationId: null,
+              client: { user: { id: '999999999999999999' } },
+            } as unknown as Message,
+          ];
+        }
+      );
+
+      const fetchMock = vi.fn().mockResolvedValue(new Collection<string, Message>(fullPageEntries));
+      const client = {
+        channels: {
+          cache: new Map([['123456789012345678', { messages: { fetch: fetchMock } }]]),
+          fetch: vi.fn(),
+        },
+      } as unknown as Client;
+      const sendReport = vi.fn().mockResolvedValue({ ok: true, data: {} });
+      const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+      const timers = new TimerRegistry();
+
+      await fetchEvidenceAndReport({
+        channelId: '123456789012345678',
+        ids: [targetId],
+        receivedAtById: new Map([[targetId, BASE_MS + 60_000]]),
+        client,
+        sendReport,
+        timers,
+        logger: logger as unknown as Parameters<typeof fetchEvidenceAndReport>[0]['logger'],
+        now: () => BASE_MS + 60_000,
+      });
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(sendReport).toHaveBeenCalledTimes(1);
+      expect(sendReport).toHaveBeenCalledWith({
+        channelId: '123456789012345678',
+        deletedMessageIds: [targetId],
+        evidence: {
+          observedBefore,
+          complete: false,
+          messages: expect.any(Array),
+        },
+      });
+      expect(
+        (sendReport.mock.calls[0]?.[0] as { evidence: { messages: unknown[] } }).evidence.messages
+      ).toHaveLength(MESSAGE_DELETE_LIMITS.EVIDENCE_PAGE_LIMIT);
+    });
   });
 });
