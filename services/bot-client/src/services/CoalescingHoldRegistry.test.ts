@@ -1,6 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { Collection, MessageFlags, type Attachment, type Message } from 'discord.js';
+import {
+  Collection,
+  DiscordAPIError,
+  MessageFlags,
+  RESTJSONErrorCodes,
+  type Attachment,
+  type Message,
+} from 'discord.js';
 import { COALESCING } from '@tzurot/common-types/constants/message';
+import type { ProxyMessageLookupResult } from '@tzurot/common-types/services/pluralKitMessageLookup';
 import type { TypingChannel } from '@tzurot/common-types/types/discord-types';
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import {
@@ -19,6 +27,8 @@ const loggerMocks = vi.hoisted(() => ({
   debug: vi.fn(),
 }));
 
+const lookupPluralKitMessageMock = vi.hoisted(() => vi.fn());
+
 vi.mock('@tzurot/common-types/utils/logger', async () => {
   const actual = await vi.importActual<typeof import('@tzurot/common-types/utils/logger')>(
     '@tzurot/common-types/utils/logger'
@@ -28,6 +38,10 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
     createLogger: () => loggerMocks,
   };
 });
+
+vi.mock('@tzurot/common-types/services/pluralKitMessageLookup', () => ({
+  lookupPluralKitMessage: lookupPluralKitMessageMock,
+}));
 
 // Ascending Discord-style createdTimestamp for each constructed message, so
 // construction order stays the latest-wins order unless a test pins explicit
@@ -83,7 +97,8 @@ function buildMessage(
   attachments: Attachment[] = [],
   snapshotAttachments: Attachment[] = [],
   createdTimestamp: number = nextTimestamp(),
-  isVoice = false
+  isVoice = false,
+  channel?: { id?: string; messages?: { fetch: ReturnType<typeof vi.fn> } }
 ): Message {
   const attachmentCollection = new Collection<string, Attachment>();
   for (const att of attachments) {
@@ -103,6 +118,7 @@ function buildMessage(
     guildId: 'guild-1',
     client: { user: { id: 'bot-1' } },
     createdTimestamp,
+    ...(channel !== undefined ? { channel } : {}),
     ...(isVoice
       ? {
           flags: {
@@ -146,6 +162,9 @@ describe('CoalescingHoldRegistry', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.clearAllMocks();
+    lookupPluralKitMessageMock.mockResolvedValue({
+      kind: 'not-found',
+    } satisfies ProxyMessageLookupResult);
     let jobCounter = 0;
     chatManager = {
       submitChatJob: vi.fn().mockImplementation(async ({ personality, message }) => ({
@@ -1857,6 +1876,223 @@ describe('CoalescingHoldRegistry', () => {
       for (const entry of submitted.skippedMessages) {
         expect(entry).not.toHaveProperty('turnMode');
       }
+    });
+  });
+
+  describe('deleted held survivor check', () => {
+    function discordApiError(code: number, status = 404): DiscordAPIError {
+      return new DiscordAPIError(
+        { code, message: 'Discord API error' },
+        code,
+        status,
+        'GET',
+        '/channels/channel-1/messages/m',
+        {}
+      );
+    }
+
+    function messageWithFetch(
+      id: string,
+      authorId: string,
+      createdTimestamp: number,
+      fetchMock: ReturnType<typeof vi.fn>
+    ): Message {
+      return buildMessage(id, authorId, [], [], createdTimestamp, false, {
+        id: 'channel-1',
+        messages: { fetch: fetchMock },
+      });
+    }
+
+    it('T1: drops a held survivor deleted during the hold, tears down the entry, and never fetches the initial cycle message', async () => {
+      const slot = buildSlot('activation');
+      const fetchM1 = vi.fn().mockResolvedValue({ id: 'm1' });
+      const fetchM2 = vi.fn().mockRejectedValue(discordApiError(RESTJSONErrorCodes.UnknownMessage));
+
+      const m1 = messageWithFetch('m1', 'u1', 1_000, fetchM1);
+      const m2 = messageWithFetch('m2', 'u2', 2_000, fetchM2);
+
+      await registry.submitOrHoldSlot(buildFanOutInput(m1, slot), slot, nsfwGate);
+      expect(fetchM1).not.toHaveBeenCalled();
+
+      expect(await registry.submitOrHoldSlot(buildFanOutInput(m2, slot), slot, nsfwGate)).toEqual({
+        kind: 'held',
+      });
+
+      await registry.release('channel-1', 'pers-1', 'job-1-m1');
+      await flushDetachedFanOut();
+
+      expect(fetchM1).not.toHaveBeenCalled();
+      expect(fetchM2).toHaveBeenCalledWith({ message: 'm2', force: true });
+      expect(lookupPluralKitMessageMock).toHaveBeenCalledWith('m2');
+      expect(chatManager.submitChatJob).toHaveBeenCalledTimes(1);
+      expect(chatManager.submitChatJob.mock.calls[0][0].message.id).toBe('m1');
+      expect(registry.getEntry('channel-1', 'pers-1')).toBeUndefined();
+      expect(loggerMocks.info).toHaveBeenCalledWith(
+        { channelId: 'channel-1', personalityId: 'pers-1', messageId: 'm2', skippedCount: 0 },
+        'Dropping held survivor: message was deleted during hold'
+      );
+    });
+
+    it('T2: promotes the next newest held message when the newest survivor was deleted, omitting the deleted id', async () => {
+      const slot = buildSlot('activation');
+      const fetchM1 = vi.fn().mockResolvedValue({ id: 'm1' });
+      const fetchM2 = vi.fn().mockResolvedValue({ id: 'm2' });
+      const fetchM3 = vi.fn().mockRejectedValue(discordApiError(RESTJSONErrorCodes.UnknownMessage));
+
+      const m1 = messageWithFetch('m1', 'u1', 1_000, fetchM1);
+      const m2 = messageWithFetch('m2', 'u2', 2_000, fetchM2);
+      const m3 = messageWithFetch('m3', 'u3', 3_000, fetchM3);
+
+      await registry.submitOrHoldSlot(buildFanOutInput(m1, slot), slot, nsfwGate);
+      await registry.submitOrHoldSlot(buildFanOutInput(m2, slot), slot, nsfwGate);
+      await registry.submitOrHoldSlot(buildFanOutInput(m3, slot), slot, nsfwGate);
+
+      await registry.release('channel-1', 'pers-1', 'job-1-m1');
+      await flushDetachedFanOut();
+
+      expect(fetchM1).not.toHaveBeenCalled();
+      expect(fetchM3).toHaveBeenCalledWith({ message: 'm3', force: true });
+      expect(fetchM2).toHaveBeenCalledWith({ message: 'm2', force: true });
+      expect(chatManager.submitChatJob).toHaveBeenCalledTimes(2);
+      const secondSubmit = chatManager.submitChatJob.mock.calls[1][0];
+      expect(secondSubmit).toMatchObject({
+        message: expect.objectContaining({ id: 'm2' }),
+        skipUserMessageSave: true,
+      });
+      expect(secondSubmit.skippedMessages).toBeUndefined();
+      expect(JSON.stringify(secondSubmit)).not.toContain('m3');
+      expect(loggerMocks.info).toHaveBeenCalledWith(
+        expect.objectContaining({ reason: 'message-gone', promotedMessageId: 'm2' }),
+        'Promoting newest skipped trigger after deleted survivor'
+      );
+    });
+
+    it('T3: drops both held messages and tears down the entry when both m2 and m3 were deleted', async () => {
+      const slot = buildSlot('activation');
+      const fetchM1 = vi.fn().mockResolvedValue({ id: 'm1' });
+      const fetchDeleted = vi
+        .fn()
+        .mockRejectedValue(discordApiError(RESTJSONErrorCodes.UnknownMessage));
+
+      const m1 = messageWithFetch('m1', 'u1', 1_000, fetchM1);
+      const m2 = messageWithFetch('m2', 'u2', 2_000, fetchDeleted);
+      const m3 = messageWithFetch('m3', 'u3', 3_000, fetchDeleted);
+
+      await registry.submitOrHoldSlot(buildFanOutInput(m1, slot), slot, nsfwGate);
+      await registry.submitOrHoldSlot(buildFanOutInput(m2, slot), slot, nsfwGate);
+      await registry.submitOrHoldSlot(buildFanOutInput(m3, slot), slot, nsfwGate);
+
+      await registry.release('channel-1', 'pers-1', 'job-1-m1');
+      await flushDetachedFanOut();
+
+      expect(fetchM1).not.toHaveBeenCalled();
+      expect(fetchDeleted).toHaveBeenCalledTimes(2);
+      expect(chatManager.submitChatJob).toHaveBeenCalledTimes(1);
+      expect(registry.getEntry('channel-1', 'pers-1')).toBeUndefined();
+    });
+
+    it.each([
+      ['50013 MissingPermissions', discordApiError(RESTJSONErrorCodes.MissingPermissions, 403)],
+      ['plain Error', new Error('transient fetch error')],
+    ])(
+      'T4: submits the held survivor as today and skips the repost lookup when fetch fails with %s',
+      async (_label, error) => {
+        const slot = buildSlot('activation');
+        const fetchM1 = vi.fn().mockResolvedValue({ id: 'm1' });
+        const fetchM2 = vi.fn().mockRejectedValue(error);
+
+        const m1 = messageWithFetch('m1', 'u1', 1_000, fetchM1);
+        const m2 = messageWithFetch('m2', 'u2', 2_000, fetchM2);
+
+        await registry.submitOrHoldSlot(buildFanOutInput(m1, slot), slot, nsfwGate);
+        await registry.submitOrHoldSlot(buildFanOutInput(m2, slot), slot, nsfwGate);
+
+        await registry.release('channel-1', 'pers-1', 'job-1-m1');
+        await flushDetachedFanOut();
+
+        expect(lookupPluralKitMessageMock).not.toHaveBeenCalled();
+        expect(chatManager.submitChatJob).toHaveBeenCalledTimes(2);
+        expect(chatManager.submitChatJob.mock.calls[1][0]).toMatchObject({
+          message: expect.objectContaining({ id: 'm2' }),
+          skipUserMessageSave: true,
+        });
+      }
+    );
+
+    it('T5: holds a new message arriving while the survivor check is pending and answers it after dropping the deleted survivor', async () => {
+      const slot = buildSlot('activation');
+      const fetchM1 = vi.fn().mockResolvedValue({ id: 'm1' });
+      let rejectM2Fetch!: (err: unknown) => void;
+      const fetchM2 = vi.fn().mockImplementation(
+        () =>
+          new Promise((_resolve, reject) => {
+            rejectM2Fetch = reject;
+          })
+      );
+      const fetchM3 = vi.fn().mockResolvedValue({ id: 'm3' });
+
+      const m1 = messageWithFetch('m1', 'u1', 1_000, fetchM1);
+      const m2 = messageWithFetch('m2', 'u2', 2_000, fetchM2);
+      const m3 = messageWithFetch('m3', 'u3', 3_000, fetchM3);
+
+      await registry.submitOrHoldSlot(buildFanOutInput(m1, slot), slot, nsfwGate);
+      await registry.submitOrHoldSlot(buildFanOutInput(m2, slot), slot, nsfwGate);
+
+      await registry.release('channel-1', 'pers-1', 'job-1-m1');
+      await flushDetachedFanOut();
+      expect(fetchM2).toHaveBeenCalledTimes(1);
+      expect(chatManager.submitChatJob).toHaveBeenCalledTimes(1);
+
+      // New message arrives while m2's check is still pending: held on m2's cycle.
+      const m3Outcome = await registry.submitOrHoldSlot(buildFanOutInput(m3, slot), slot, nsfwGate);
+      expect(m3Outcome).toEqual({ kind: 'held' });
+      expect(chatManager.submitChatJob).toHaveBeenCalledTimes(1);
+
+      // Now m2's check finishes as deleted: m2 drops and m3 is released and answered.
+      rejectM2Fetch(discordApiError(RESTJSONErrorCodes.UnknownMessage));
+      await flushDetachedFanOut();
+
+      expect(fetchM3).toHaveBeenCalledWith({ message: 'm3', force: true });
+      expect(chatManager.submitChatJob).toHaveBeenCalledTimes(2);
+      const m3Submit = chatManager.submitChatJob.mock.calls[1][0];
+      expect(m3Submit).toMatchObject({
+        message: expect.objectContaining({ id: 'm3' }),
+        skipUserMessageSave: true,
+      });
+      expect(JSON.stringify(m3Submit)).not.toContain('m2');
+    });
+
+    it('T-PK: submits a deleted original as today when PluralKit reports it was reposted', async () => {
+      const slot = buildSlot('activation');
+      const fetchM1 = vi.fn().mockResolvedValue({ id: 'm1' });
+      const fetchM2 = vi.fn().mockRejectedValue(discordApiError(RESTJSONErrorCodes.UnknownMessage));
+      lookupPluralKitMessageMock.mockResolvedValue({
+        kind: 'found',
+        copyId: 'm2-copy',
+        originalId: 'm2',
+      } satisfies ProxyMessageLookupResult);
+
+      const m1 = messageWithFetch('m1', 'u1', 1_000, fetchM1);
+      const m2 = messageWithFetch('m2', 'u2', 2_000, fetchM2);
+
+      await registry.submitOrHoldSlot(buildFanOutInput(m1, slot), slot, nsfwGate);
+      await registry.submitOrHoldSlot(buildFanOutInput(m2, slot), slot, nsfwGate);
+
+      await registry.release('channel-1', 'pers-1', 'job-1-m1');
+      await flushDetachedFanOut();
+
+      expect(lookupPluralKitMessageMock).toHaveBeenCalledTimes(1);
+      expect(lookupPluralKitMessageMock).toHaveBeenCalledWith('m2');
+      expect(chatManager.submitChatJob).toHaveBeenCalledTimes(2);
+      expect(chatManager.submitChatJob.mock.calls[1][0]).toMatchObject({
+        message: expect.objectContaining({ id: 'm2' }),
+        skipUserMessageSave: true,
+      });
+      expect(registry.getEntry('channel-1', 'pers-1')?.awaitedJobId).toBe('job-2-m2');
+      expect(loggerMocks.info).not.toHaveBeenCalledWith(
+        expect.anything(),
+        'Dropping held survivor: message was deleted during hold'
+      );
     });
   });
 });

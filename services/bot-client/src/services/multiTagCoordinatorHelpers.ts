@@ -215,8 +215,9 @@ export function toSnapshot(entry: RuntimeEntry): CoordinatorEntrySnapshot {
  *   was in flight; the job was marked stale without registering ownership or
  *   tracking, so this fan-out discards it silently.
  * - `'held'` — an activation trigger coalesced into an in-flight generation's
- *   hold slot; its user row is already saved and its follow-up submits on
- *   release, so the current fan-out stays silent for this slot.
+ *   hold slot (its user row is already saved and its follow-up submits on
+ *   release), or a released survivor dropped because its message was deleted
+ *   during the hold; the current fan-out stays silent for this slot.
  * - `'denied'` — a genuine refusal: the character can't respond (denylisted,
  *   NSFW-gated, or restricted here). The input was understood; the character
  *   simply isn't available. Rendered as a single system notice when the whole
