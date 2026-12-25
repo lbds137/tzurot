@@ -12,9 +12,12 @@ import {
   isAutocompleteErrorSentinel,
 } from '../../utils/apiCheck.js';
 import type { UserClient } from '@tzurot/clients';
-import { resolvePersonalityId } from './autocomplete.js';
+import { getPersonalityName, resolvePersonalityId } from './autocomplete.js';
+import { ALL_CHARACTERS_LABEL } from './modeText.js';
 import { CATALOG } from '../../ux/catalog/catalog.js';
 import { renderSpec } from '../../ux/render/render.js';
+
+export const ALL_PERSONALITIES_LABEL = ALL_CHARACTERS_LABEL;
 
 /**
  * Shared resolve-or-reply core. Maps a {@link ResolvedPersonality} to either the
@@ -114,4 +117,52 @@ export async function resolveRequiredPersonality(
   personalityInput: string
 ): Promise<string | null> {
   return resolveOrReply(context, userClient, personalityInput);
+}
+
+/**
+ * Resolve a memory-mode `character` option (a slug/ID, or the literal "all") to
+ * a target, replying with the right error and returning `null` on the failure
+ * shapes. Shared by `/memory mode`, `/memory fresh`, and `/memory incognito`.
+ *
+ * @returns `{ id, name }` (`id` is a UUID or `'all'`), or `null` after already
+ *   replying via `context.editReply`. Callers MUST return early on `null`.
+ */
+export async function resolveMemoryModeTargetOrReply(
+  context: DeferredCommandContext,
+  userClient: UserClient,
+  personalityInput: string
+): Promise<{ id: string; name: string | null } | null> {
+  if (isAutocompleteErrorSentinel(personalityInput)) {
+    await context.editReply({ content: AUTOCOMPLETE_UNAVAILABLE_MESSAGE });
+    return null;
+  }
+
+  if (personalityInput.toLowerCase() === 'all') {
+    return { id: 'all', name: ALL_PERSONALITIES_LABEL };
+  }
+
+  const resolved = await resolvePersonalityId(userClient, personalityInput);
+  switch (resolved.kind) {
+    case 'found': {
+      const name = await getPersonalityName(userClient, resolved.id);
+      return { id: resolved.id, name };
+    }
+    case 'unavailable':
+      await context.editReply({ content: AUTOCOMPLETE_UNAVAILABLE_MESSAGE });
+      return null;
+    case 'not-found':
+      await context.editReply({
+        content: renderSpec(
+          CATALOG.error.notFound('Character', {
+            name: escapeMarkdown(personalityInput),
+            hint: 'Use autocomplete to select a valid character, or type "all" for all characters.',
+          })
+        ),
+      });
+      return null;
+    default: {
+      const _exhaustive: never = resolved;
+      return _exhaustive;
+    }
+  }
 }

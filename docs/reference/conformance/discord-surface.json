@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3095,
-    "sites": 7102
+    "entries": 3123,
+    "sites": 7130
   },
   "entries": [
     {
@@ -3277,32 +3277,74 @@
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/memory/fresh.ts",
-      "symbol": "escapeMarkdown",
+      "symbol": "addChoices",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/memory/fresh.ts",
+      "symbol": "id",
       "count": 2
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/memory/fresh.ts",
+      "symbol": "setDescription",
+      "count": 8
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/memory/fresh.ts",
+      "symbol": "setName",
+      "count": 8
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/memory/fresh.ts",
+      "symbol": "setRequired",
+      "count": 4
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/memory/incognito.ts",
+      "symbol": "addChoices",
+      "count": 2
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/memory/incognito.ts",
+      "symbol": "escapeMarkdown",
+      "count": 2
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/memory/incognito.ts",
       "symbol": "id",
       "count": 3
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/memory/incognito.ts",
-      "symbol": "escapeMarkdown",
-      "count": 8
+      "symbol": "setDescription",
+      "count": 11
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/memory/incognito.ts",
-      "symbol": "id",
-      "count": 4
+      "symbol": "setName",
+      "count": 11
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/memory/incognito.ts",
+      "symbol": "setRequired",
+      "count": 6
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/memory/index.ts",
       "symbol": "addChoices",
-      "count": 4
+      "count": 1
     },
     {
       "category": "client-methods",
@@ -3326,7 +3368,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/commands/memory/index.ts",
       "symbol": "setDescription",
-      "count": 37
+      "count": 18
     },
     {
       "category": "client-methods",
@@ -3350,13 +3392,13 @@
       "category": "client-methods",
       "file": "services/bot-client/src/commands/memory/index.ts",
       "symbol": "setName",
-      "count": 37
+      "count": 18
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/memory/index.ts",
       "symbol": "setRequired",
-      "count": 21
+      "count": 11
     },
     {
       "category": "client-methods",
@@ -3468,6 +3510,42 @@
     },
     {
       "category": "client-methods",
+      "file": "services/bot-client/src/commands/memory/mode.ts",
+      "symbol": "id",
+      "count": 2
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/memory/modeCommandGroups.ts",
+      "symbol": "addChoices",
+      "count": 2
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/memory/modeCommandGroups.ts",
+      "symbol": "setDescription",
+      "count": 7
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/memory/modeCommandGroups.ts",
+      "symbol": "setName",
+      "count": 7
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/memory/modeCommandGroups.ts",
+      "symbol": "setRequired",
+      "count": 4
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/memory/modeText.ts",
+      "symbol": "escapeMarkdown",
+      "count": 2
+    },
+    {
+      "category": "client-methods",
       "file": "services/bot-client/src/commands/memory/purge.ts",
       "symbol": "customId",
       "count": 10
@@ -3530,7 +3608,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/commands/memory/resolveHelpers.ts",
       "symbol": "escapeMarkdown",
-      "count": 1
+      "count": 2
     },
     {
       "category": "client-methods",
@@ -12240,6 +12318,66 @@
     },
     {
       "category": "command-options",
+      "file": "services/bot-client/src/commands/memory/fresh.ts",
+      "symbol": "addStringOption",
+      "count": 4
+    },
+    {
+      "category": "command-options",
+      "file": "services/bot-client/src/commands/memory/fresh.ts",
+      "symbol": "addSubcommand",
+      "count": 3
+    },
+    {
+      "category": "command-options",
+      "file": "services/bot-client/src/commands/memory/fresh.ts",
+      "symbol": "name",
+      "count": 1
+    },
+    {
+      "category": "command-options",
+      "file": "services/bot-client/src/commands/memory/fresh.ts",
+      "symbol": "setAutocomplete",
+      "count": 3
+    },
+    {
+      "category": "command-options",
+      "file": "services/bot-client/src/commands/memory/fresh.ts",
+      "symbol": "value",
+      "count": 1
+    },
+    {
+      "category": "command-options",
+      "file": "services/bot-client/src/commands/memory/incognito.ts",
+      "symbol": "addStringOption",
+      "count": 6
+    },
+    {
+      "category": "command-options",
+      "file": "services/bot-client/src/commands/memory/incognito.ts",
+      "symbol": "addSubcommand",
+      "count": 4
+    },
+    {
+      "category": "command-options",
+      "file": "services/bot-client/src/commands/memory/incognito.ts",
+      "symbol": "name",
+      "count": 4
+    },
+    {
+      "category": "command-options",
+      "file": "services/bot-client/src/commands/memory/incognito.ts",
+      "symbol": "setAutocomplete",
+      "count": 4
+    },
+    {
+      "category": "command-options",
+      "file": "services/bot-client/src/commands/memory/incognito.ts",
+      "symbol": "value",
+      "count": 4
+    },
+    {
+      "category": "command-options",
       "file": "services/bot-client/src/commands/memory/index.ts",
       "symbol": "SlashCommandBuilder",
       "count": 1
@@ -12254,37 +12392,67 @@
       "category": "command-options",
       "file": "services/bot-client/src/commands/memory/index.ts",
       "symbol": "addStringOption",
-      "count": 20
+      "count": 10
     },
     {
       "category": "command-options",
       "file": "services/bot-client/src/commands/memory/index.ts",
       "symbol": "addSubcommand",
-      "count": 13
+      "count": 6
     },
     {
       "category": "command-options",
       "file": "services/bot-client/src/commands/memory/index.ts",
       "symbol": "addSubcommandGroup",
-      "count": 2
+      "count": 3
     },
     {
       "category": "command-options",
       "file": "services/bot-client/src/commands/memory/index.ts",
       "symbol": "name",
-      "count": 6
+      "count": 1
     },
     {
       "category": "command-options",
       "file": "services/bot-client/src/commands/memory/index.ts",
       "symbol": "setAutocomplete",
-      "count": 14
+      "count": 7
     },
     {
       "category": "command-options",
       "file": "services/bot-client/src/commands/memory/index.ts",
       "symbol": "value",
-      "count": 6
+      "count": 1
+    },
+    {
+      "category": "command-options",
+      "file": "services/bot-client/src/commands/memory/modeCommandGroups.ts",
+      "symbol": "addStringOption",
+      "count": 4
+    },
+    {
+      "category": "command-options",
+      "file": "services/bot-client/src/commands/memory/modeCommandGroups.ts",
+      "symbol": "addSubcommand",
+      "count": 2
+    },
+    {
+      "category": "command-options",
+      "file": "services/bot-client/src/commands/memory/modeCommandGroups.ts",
+      "symbol": "name",
+      "count": 2
+    },
+    {
+      "category": "command-options",
+      "file": "services/bot-client/src/commands/memory/modeCommandGroups.ts",
+      "symbol": "setAutocomplete",
+      "count": 2
+    },
+    {
+      "category": "command-options",
+      "file": "services/bot-client/src/commands/memory/modeCommandGroups.ts",
+      "symbol": "value",
+      "count": 2
     },
     {
       "category": "command-options",

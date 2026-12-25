@@ -78,6 +78,31 @@ export const FOOTER_MODE_TAG_ORDER: readonly FooterModeTag[] = [
   'autoReply',
 ];
 
+/**
+ * Approved "mode ended" notice vocabulary (`-# <prefix><character> ended <t:UNIX:R>. <suffix>`).
+ * Kept here so the strip pattern in `discord.ts` and the writer reuse one
+ * source of truth, pairing each emoji/label prefix ONLY with its valid outcome
+ * suffixes.
+ */
+export const FOOTER_MODE_ENDED_ENTRIES = {
+  incognito: {
+    prefix: `${FOOTER_MODE_TAGS.incognito.emoji} Incognito for `,
+    suffixes: [
+      'From this reply on, chats are remembered again.',
+      "You're still off the record.",
+      'Fresh mode is still on; chats are remembered again.',
+    ],
+  },
+  offRecord: {
+    prefix: `${FOOTER_MODE_TAGS.offRecord.emoji} Off the record with `,
+    suffixes: ['From this reply on, chats are remembered again.'],
+  },
+  fresh: {
+    prefix: `${FOOTER_MODE_TAGS.fresh.emoji} Fresh mode for `,
+    suffixes: ['From this reply on, it uses what it remembers about you.'],
+  },
+} as const;
+
 /** Route tags — always words, in every style. */
 export const FOOTER_ROUTE_TAGS = {
   /** The z.ai coding-plan route served the turn. */

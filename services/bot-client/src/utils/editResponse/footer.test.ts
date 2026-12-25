@@ -234,6 +234,19 @@ describe('extractTrailingFooter', () => {
     );
     expect(stripTrailingFooter(withTranscriptFooter)).toBe('Here is the quote.');
   });
+
+  it('extracts and strips MODE_ENDED lines and ranks them after MODEL/FAILED', () => {
+    const endedLine =
+      '-# 👻 Incognito for Lilith ended <t:1766613600:R>. From this reply on, chats are remembered again.';
+    const content = `Reply\n${MODEL_LINE}\n${endedLine}`;
+    expect(extractTrailingFooter(content)).toBe(`\n${MODEL_LINE}\n${endedLine}`);
+    expect(stripTrailingFooter(content)).toBe('Reply');
+
+    // Out-of-order paste (ended before model) reorders to sender rank (model then ended).
+    expect(extractTrailingFooter(`Reply\n${endedLine}\n${MODEL_LINE}`)).toBe(
+      `\n${MODEL_LINE}\n${endedLine}`
+    );
+  });
 });
 
 describe('stripTrailingFooter', () => {

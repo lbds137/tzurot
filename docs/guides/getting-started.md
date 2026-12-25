@@ -78,11 +78,12 @@ yours to inspect:
 - `/memory delete` and `/memory purge` remove memories outright. If more than
   one of your personas has memories, purge asks which one to clear, or all of
   them.
-- **Fresh mode** (`/memory fresh`) temporarily stops a character from
-  _reading_ its long-term memories of you, its recap of recent days and your
-  history from other channels — they're kept, just not used;
-  **incognito mode** (`/memory incognito`) stops it from _writing_ new
-  memories, with a retroactive forget when you turn it off.
+- **Privacy modes** (`/memory mode`) choose how a character uses and saves
+  memories for one character or all characters: **Normal** remembers you and
+  this chat; **Fresh** starts from a blank slate while still remembering the
+  chat; **Off the record** still uses what it remembers without keeping the
+  chat; and **Incognito** starts from a blank slate and keeps nothing (with
+  `/memory incognito forget` for retroactively deleting recent memories).
 - `/history clear` resets the recent conversation with a character everywhere
   — every channel and DM, not just the one you're in (with undo).
 

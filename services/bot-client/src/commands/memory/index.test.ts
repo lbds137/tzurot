@@ -34,25 +34,40 @@ vi.mock('./stats.js', () => ({
   handleStats: (...args: unknown[]) => mockHandleStats(...args),
 }));
 
+const mockHandleModeSet = vi.fn();
+const mockHandleModeStatus = vi.fn();
+vi.mock('./mode.js', () => ({
+  handleModeSet: (...args: unknown[]) => mockHandleModeSet(...args),
+  handleModeStatus: (...args: unknown[]) => mockHandleModeStatus(...args),
+}));
+
 const mockHandleFreshEnable = vi.fn();
 const mockHandleFreshDisable = vi.fn();
 const mockHandleFreshStatus = vi.fn();
-vi.mock('./fresh.js', () => ({
-  handleFreshEnable: (...args: unknown[]) => mockHandleFreshEnable(...args),
-  handleFreshDisable: (...args: unknown[]) => mockHandleFreshDisable(...args),
-  handleFreshStatus: (...args: unknown[]) => mockHandleFreshStatus(...args),
-}));
+vi.mock('./fresh.js', async () => {
+  const actual = await vi.importActual<typeof import('./fresh.js')>('./fresh.js');
+  return {
+    buildFreshSubcommandGroup: actual.buildFreshSubcommandGroup,
+    handleFreshEnable: (...args: unknown[]) => mockHandleFreshEnable(...args),
+    handleFreshDisable: (...args: unknown[]) => mockHandleFreshDisable(...args),
+    handleFreshStatus: (...args: unknown[]) => mockHandleFreshStatus(...args),
+  };
+});
 
 const mockHandleIncognitoEnable = vi.fn();
 const mockHandleIncognitoDisable = vi.fn();
 const mockHandleIncognitoStatus = vi.fn();
 const mockHandleIncognitoForget = vi.fn();
-vi.mock('./incognito.js', () => ({
-  handleIncognitoEnable: (...args: unknown[]) => mockHandleIncognitoEnable(...args),
-  handleIncognitoDisable: (...args: unknown[]) => mockHandleIncognitoDisable(...args),
-  handleIncognitoStatus: (...args: unknown[]) => mockHandleIncognitoStatus(...args),
-  handleIncognitoForget: (...args: unknown[]) => mockHandleIncognitoForget(...args),
-}));
+vi.mock('./incognito.js', async () => {
+  const actual = await vi.importActual<typeof import('./incognito.js')>('./incognito.js');
+  return {
+    buildIncognitoSubcommandGroup: actual.buildIncognitoSubcommandGroup,
+    handleIncognitoEnable: (...args: unknown[]) => mockHandleIncognitoEnable(...args),
+    handleIncognitoDisable: (...args: unknown[]) => mockHandleIncognitoDisable(...args),
+    handleIncognitoStatus: (...args: unknown[]) => mockHandleIncognitoStatus(...args),
+    handleIncognitoForget: (...args: unknown[]) => mockHandleIncognitoForget(...args),
+  };
+});
 
 // Mock autocomplete
 const mockHandlePersonalityAutocomplete = vi.fn();
@@ -139,6 +154,17 @@ describe('Memory Command', () => {
       expect(statsSubcommand).toBeDefined();
     });
 
+    it('should have mode subcommand group with set/status', () => {
+      const json = data.toJSON();
+      const modeGroup = json.options?.find((opt: { name: string }) => opt.name === 'mode');
+      expect(modeGroup).toBeDefined();
+
+      const modeOptions = (modeGroup as any)?.options ?? [];
+      const subcommandNames = modeOptions.map((s: { name: string }) => s.name);
+      expect(subcommandNames).toContain('set');
+      expect(subcommandNames).toContain('status');
+    });
+
     it('should have fresh subcommand group with enable/disable/status', () => {
       const json = data.toJSON();
       const focusGroup = json.options?.find((opt: { name: string }) => opt.name === 'fresh');
@@ -187,6 +213,22 @@ describe('Memory Command', () => {
       await execute(context as never);
 
       expect(mockHandleStats).toHaveBeenCalledWith(context);
+    });
+
+    it('should route /memory mode set to handleModeSet', async () => {
+      const context = createMockContext('mode', 'set');
+
+      await execute(context as never);
+
+      expect(mockHandleModeSet).toHaveBeenCalledWith(context);
+    });
+
+    it('should route /memory mode status to handleModeStatus', async () => {
+      const context = createMockContext('mode', 'status');
+
+      await execute(context as never);
+
+      expect(mockHandleModeStatus).toHaveBeenCalledWith(context);
     });
 
     it('should route /memory fresh enable to handleFreshEnable', async () => {

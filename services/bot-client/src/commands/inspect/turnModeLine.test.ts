@@ -23,6 +23,15 @@ describe('memoriesSkipped', () => {
   it('is false with the fresh flag false and no mode recorded', () => {
     expect(memoriesSkipped(false, undefined)).toBe(false);
   });
+
+  it.each([
+    ['null', null],
+    ['a string', 'yes'],
+    ['a partial object with usesPast: false', { usesPast: false }],
+  ])('agrees with formatTurnModeLine on malformed stored value (%s)', (_label, stored) => {
+    expect(memoriesSkipped(false, stored)).toBe(false);
+    expect(formatTurnModeLine(stored)).toBeUndefined();
+  });
 });
 
 describe('formatTurnModeLine', () => {

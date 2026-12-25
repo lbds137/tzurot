@@ -317,6 +317,22 @@ export const inspectOptions = defineTypedOptions({
 // =============================================================================
 
 /**
+ * /memory mode set <mode, character, timeframe>
+ */
+export const memoryModeSetOptions = defineTypedOptions({
+  mode: { type: 'string', required: true },
+  character: { type: 'string', required: true },
+  timeframe: { type: 'string', required: false },
+});
+
+/**
+ * /memory mode status <character>
+ */
+export const memoryModeStatusOptions = defineTypedOptions({
+  character: { type: 'string', required: false },
+});
+
+/**
  * /memory fresh enable <character, timeframe>
  */
 export const memoryFreshEnableOptions = defineTypedOptions({

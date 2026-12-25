@@ -7,6 +7,7 @@
 import {
   FOOTER_BOTH_ROUTES_SUFFIX,
   FOOTER_LABELS,
+  FOOTER_MODE_ENDED_ENTRIES,
   FOOTER_MODEL_URL_ORIGINS,
   FOOTER_MODE_TAGS,
   FOOTER_MODE_TAG_ORDER,
@@ -435,6 +436,14 @@ const TRANSCRIPT_INFO_URLS = STT_PROVIDERS.map(p => escapeFooterRegex(sttProvide
   '|'
 );
 
+/** Each privacy-mode ended prefix paired ONLY with its valid outcome suffixes. */
+const MODE_ENDED_ALTERNATION = Object.values(FOOTER_MODE_ENDED_ENTRIES)
+  .map(({ prefix, suffixes }) => {
+    const suffixAlt = suffixes.map(escapeFooterRegex).join('|');
+    return `${escapeFooterRegex(prefix)}[^\\n]+ ended <t:\\d+:R>\\. (?:${suffixAlt})`;
+  })
+  .join('|');
+
 /**
  * Bot-added footer patterns for Discord messages.
  *
@@ -527,6 +536,12 @@ export const BOT_FOOTER_PATTERNS = {
     `(?:^|\\n)-# ${FOOTER_LABELS.failed}: (?:${REASON_ALTERNATION})(?:${escapeFooterRegex(FOOTER_BOTH_ROUTES_SUFFIX)})?(?:${escapeFooterRegex(FOOTER_SEPARATOR)}ref [A-Za-z0-9_-]+)?${LINE_END}`,
     'g'
   ),
+  /**
+   * Privacy-mode ended notice (`-# <prefix><character> ended <t:UNIX:R>. <suffix>`).
+   * Pairs each emoji/label prefix ONLY with its valid outcome suffixes from
+   * {@link FOOTER_MODE_ENDED_ENTRIES}.
+   */
+  MODE_ENDED: new RegExp(`(?:^|\\n)-# (?:${MODE_ENDED_ALTERNATION})${LINE_END}`, 'g'),
   /**
    * Transcription attribution: `via [<provider>](<url>)` (bot-client
    * VoiceTranscriptionService). Scoped to canonical STT provider info URLs

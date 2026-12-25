@@ -14,6 +14,7 @@ import {
   FOOTER_FALLBACK_REASON,
   FOOTER_FAILURE_ONLY_REASON,
   FOOTER_LABELS,
+  FOOTER_MODE_ENDED_ENTRIES,
   FOOTER_MODE_TAG_ORDER,
   FOOTER_MODE_TAGS,
   FOOTER_STYLES,
@@ -159,5 +160,24 @@ describe('escapeFooterRegex', () => {
     const whole = new RegExp(`^(?:${escaped})$`);
     expect(whole.test(literal)).toBe(true);
     expect(whole.test(`${literal}x`)).toBe(false);
+  });
+});
+
+describe('FOOTER_MODE_ENDED_ENTRIES', () => {
+  it('pairs each ended-line prefix with its mode-tag emoji and covers all 5 suffixes', () => {
+    expect(
+      FOOTER_MODE_ENDED_ENTRIES.incognito.prefix.startsWith(FOOTER_MODE_TAGS.incognito.emoji)
+    ).toBe(true);
+    expect(
+      FOOTER_MODE_ENDED_ENTRIES.offRecord.prefix.startsWith(FOOTER_MODE_TAGS.offRecord.emoji)
+    ).toBe(true);
+    expect(FOOTER_MODE_ENDED_ENTRIES.fresh.prefix.startsWith(FOOTER_MODE_TAGS.fresh.emoji)).toBe(
+      true
+    );
+    const totalSuffixes = Object.values(FOOTER_MODE_ENDED_ENTRIES).reduce(
+      (sum, entry) => sum + entry.suffixes.length,
+      0
+    );
+    expect(totalSuffixes).toBe(5);
   });
 });
