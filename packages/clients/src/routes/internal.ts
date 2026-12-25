@@ -39,6 +39,8 @@ import { DiagnosticUpdateResponseSchema } from '@tzurot/common-types/schemas/api
 import {
   ConversationSyncRequestSchema,
   ConversationSyncResponseSchema,
+  ReportDeletedMessagesRequestSchema,
+  ReportDeletedMessagesResponseSchema,
   DmSessionSetRequestSchema,
   DmSessionSetResponseSchema,
   GuildMemberInfoRecordRequestSchema,
@@ -384,6 +386,25 @@ const baseInternalRoutes = {
     id: 'syncConversation',
     input: ConversationSyncRequestSchema,
     output: ConversationSyncResponseSchema,
+    serviceOnly: true,
+    timeoutMs: GATEWAY_TIMEOUTS.WRITE,
+    externalCallBudgetMs: PROXY_REPOST.LOOKUP_BUDGET_MS,
+  },
+
+  /**
+   * POST /api/internal/conversation/messages-deleted
+   * Live Discord message deletion report: bot-client forwards batched
+   * MESSAGE_DELETE / MESSAGE_DELETE_BULK ids (and optional absence evidence
+   * without message content when judging user rows against PluralKit reposts).
+   * The budget matches `syncConversation` for PluralKit lookups.
+   */
+  reportDeletedMessages: {
+    audience: 'internal',
+    method: 'post',
+    path: '/conversation/messages-deleted',
+    id: 'reportDeletedMessages',
+    input: ReportDeletedMessagesRequestSchema,
+    output: ReportDeletedMessagesResponseSchema,
     serviceOnly: true,
     timeoutMs: GATEWAY_TIMEOUTS.WRITE,
     externalCallBudgetMs: PROXY_REPOST.LOOKUP_BUDGET_MS,

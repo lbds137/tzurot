@@ -244,6 +244,19 @@ export class ServiceClient {
     });
   }
 
+  async reportDeletedMessages(input: z.input<typeof ROUTE_MANIFEST.reportDeletedMessages.input>): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.reportDeletedMessages.output>>> {
+    const fullPath = '/api/internal/conversation/messages-deleted';
+    return callGateway({
+      baseUrl: this.baseUrl,
+      serviceSecret: this.serviceSecret,
+      method: 'POST',
+      path: fullPath,
+      body: input,
+      outputSchema: ROUTE_MANIFEST.reportDeletedMessages.output,
+      timeoutMs: ROUTE_MANIFEST.reportDeletedMessages.timeoutMs,
+    });
+  }
+
   /**
    * @safeRead Server-side has no observable mutation — safe to cache client-side.
    */

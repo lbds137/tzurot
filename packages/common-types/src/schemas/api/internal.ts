@@ -369,6 +369,46 @@ export const ConversationSyncResponseSchema = z.object({
 export type ConversationSyncResponse = z.infer<typeof ConversationSyncResponseSchema>;
 
 // ============================================================================
+// POST /internal/conversation/messages-deleted
+// Live Discord message deletion report: bot-client forwards batched
+// MESSAGE_DELETE / MESSAGE_DELETE_BULK ids, and optional absence evidence
+// (without message content) when the gateway asks for it to judge user rows
+// against PluralKit reposts.
+// ============================================================================
+
+export const ReportDeletedMessagesRequestSchema = z.object({
+  channelId: DiscordSnowflakeSchema,
+  deletedMessageIds: z.array(DiscordSnowflakeSchema).min(1).max(100),
+  evidence: z
+    .object({
+      observedBefore: DiscordSnowflakeSchema,
+      complete: z.boolean(),
+      messages: z
+        .array(
+          z.object({
+            discordMessageId: DiscordSnowflakeSchema,
+            foreignWebhook: z
+              .object({ applicationId: DiscordSnowflakeSchema.optional() })
+              .optional(),
+          })
+        )
+        .max(100),
+    })
+    .optional(),
+});
+
+export type ReportDeletedMessagesRequest = z.infer<typeof ReportDeletedMessagesRequestSchema>;
+
+export const ReportDeletedMessagesResponseSchema = z.object({
+  forgotten: z.number().int().nonnegative(),
+  needsEvidence: z.array(DiscordSnowflakeSchema),
+  deferred: z.array(DiscordSnowflakeSchema),
+  unmatched: z.array(DiscordSnowflakeSchema),
+});
+
+export type ReportDeletedMessagesResponse = z.infer<typeof ReportDeletedMessagesResponseSchema>;
+
+// ============================================================================
 // GET /internal/personality/load
 // Routing read: resolves a personality by name/slug/alias/ID with the same
 // access-control semantics as PersonalityService.loadPersonality. Used by

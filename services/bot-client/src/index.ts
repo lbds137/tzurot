@@ -18,6 +18,7 @@ import { runBootEgressProbe } from './utils/discordEgressProbe.js';
 import { shouldAutoRegisterCommands } from './utils/commandRegistrationGate.js';
 import { deliverJobResult, type JobResultDeliveryDeps } from './services/deliverJobResult.js';
 import { registerGuildMemberInfoReporter } from './services/GuildMemberInfoReporter.js';
+import { registerMessageDeleteReporter } from './services/MessageDeleteReporter.js';
 import { runBootRecovery } from './services/bootRecovery.js';
 import {
   runRerollRecovery,
@@ -201,6 +202,11 @@ client.once(Events.ClientReady, () => {
 // <participants> stops re-rendering when a per-turn fetch misses someone.
 registerGuildMemberInfoReporter(client);
 
+// Live Discord delete listener: forwards batched MESSAGE_DELETE /
+// MESSAGE_DELETE_BULK events to api-gateway so deleted messages are forgotten
+// immediately instead of waiting for the next opportunistic sync.
+const messageDeleteReporter = registerMessageDeleteReporter(client);
+
 // Error handling
 client.on(Events.Error, error => {
   logger.error({ err: error }, 'Discord client error');
@@ -267,6 +273,7 @@ async function disposeBotClient(): Promise<void> {
     services.responseOrderingService.stopCleanup();
     services.webhookManager.destroy();
     stopNotificationCacheCleanup();
+    messageDeleteReporter.stop();
     gatewayWatchdog.stop();
     stopVerificationCleanupScheduler();
     stopSecretRotationNagScheduler();

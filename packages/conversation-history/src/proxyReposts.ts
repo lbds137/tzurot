@@ -36,6 +36,8 @@ interface MissingUserRow {
   discordMessageId: string[];
 }
 
+type ObservedRepostMessage = Pick<ObservedSyncMessage, 'id' | 'foreignWebhook'>;
+
 interface JudgeInput {
   prisma: PrismaClient;
   lookup: ProxyMessageLookup;
@@ -43,7 +45,7 @@ interface JudgeInput {
   channelId: string;
   /** User rows whose Discord ids are all absent from the snapshot. */
   rows: MissingUserRow[];
-  observedMessages: ObservedSyncMessage[];
+  observedMessages: readonly ObservedRepostMessage[];
   /** The newest id the snapshot can speak for (inclusive); null when unknown. */
   upperBound: bigint | null;
   /** The current time in Unix milliseconds. */
@@ -135,7 +137,7 @@ function newestId(row: MissingUserRow): bigint | null {
 }
 
 /** Whether a message may be a PluralKit copy, going by its marker. */
-function mayBePluralKit({ id, foreignWebhook }: ObservedSyncMessage): boolean {
+function mayBePluralKit({ id, foreignWebhook }: ObservedRepostMessage): boolean {
   if (foreignWebhook === undefined || !isValidDiscordId(id)) {
     return false;
   }

@@ -1,28 +1,32 @@
 /**
  * POST /api/internal/conversation/sync
+ * POST /api/internal/conversation/messages-deleted
  *
- * Opportunistic edit/delete sync. bot-client ships the Discord snapshot it
- * fetched for a channel+personality; the gateway runs the diff against DB
- * state and applies the writes (content updates, soft-deletes).
- *
- * The algorithm lives in ConversationSyncService.runSync
- * (@tzurot/conversation-history); this endpoint is its only caller.
- * Idempotent: re-posting an already-applied snapshot finds zero work, so
- * at-least-once delivery of the same snapshot is harmless.
+ * Opportunistic edit/delete sync and live Discord delete reporting. Both routes
+ * share a single `ConversationSyncService` instance (passed on `RouteDeps`) so
+ * they share `settledCopies` (PluralKit lookup cache) and `editHooks`.
  *
  * **Authentication**: `X-Service-Auth` enforcement happens upstream via the
  * global `requireServiceAuth()` on `/internal/*` in api-gateway's index.
  */
 
 import { randomUUID } from 'node:crypto';
+import type { Queue } from 'bullmq';
 import { type Response, type RequestHandler } from 'express';
 import { FACT_EXTRACTION_RETENTION, JobType } from '@tzurot/common-types/constants/queue';
 import {
   ConversationSyncRequestSchema,
   ConversationSyncResponseSchema,
+  ReportDeletedMessagesRequestSchema,
+  ReportDeletedMessagesResponseSchema,
   type ConversationSyncResponse,
+  type ReportDeletedMessagesResponse,
 } from '@tzurot/common-types/schemas/api/internal';
-import { lookupPluralKitMessage } from '@tzurot/common-types/services/pluralKitMessageLookup';
+import {
+  lookupPluralKitMessage,
+  type ProxyMessageLookup,
+} from '@tzurot/common-types/services/pluralKitMessageLookup';
+import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { getSystemSetting } from '@tzurot/common-types/services/SystemSettingsService';
 import { type FactExtractionJobData } from '@tzurot/common-types/types/jobs';
 import { createLogger } from '@tzurot/common-types/utils/logger';
@@ -39,15 +43,18 @@ import { writeMemoryContentIfUnlocked } from '../user/memorySingle.js';
 
 const logger = createLogger('internal-conversation-sync');
 
-function buildConversationSyncEditHooks(deps: RouteDeps): ConversationSyncEditHooks {
+function buildConversationSyncEditHooks(
+  prisma: PrismaClient,
+  factExtractionQueue?: Queue
+): ConversationSyncEditHooks {
   return {
     writeMemoryContent: (memoryId, content) =>
-      writeMemoryContentIfUnlocked(deps.prisma, memoryId, content, { clearFactsExtractedAt: true }),
+      writeMemoryContentIfUnlocked(prisma, memoryId, content, { clearFactsExtractedAt: true }),
     enqueueFactExtraction: async ({ channelId, personalityId, sourceMemoryIds }) => {
       if (sourceMemoryIds.length === 0) {
         return;
       }
-      if (deps.factExtractionQueue === undefined) {
+      if (factExtractionQueue === undefined) {
         logger.debug(
           { channelId, personalityId, memoryCount: sourceMemoryIds.length },
           'Skipping fact re-extraction enqueue: factExtractionQueue not configured'
@@ -72,7 +79,7 @@ function buildConversationSyncEditHooks(deps: RouteDeps): ConversationSyncEditHo
         sourceMemoryIds,
         windowStart: sourceMemoryIds[0],
       };
-      await addValidatedJob(deps.factExtractionQueue, JobType.FactExtraction, jobData, {
+      await addValidatedJob(factExtractionQueue, JobType.FactExtraction, jobData, {
         jobId,
         attempts: 3,
         backoff: { type: 'exponential', delay: 5000 },
@@ -83,12 +90,22 @@ function buildConversationSyncEditHooks(deps: RouteDeps): ConversationSyncEditHo
   };
 }
 
+/**
+ * Construct the gateway's shared `ConversationSyncService` wired with edit
+ * hooks so `/internal/conversation/sync` and `/internal/conversation/messages-deleted`
+ * share `settledCopies` and `editHooks`.
+ */
+export function createConversationSyncService(
+  prisma: PrismaClient,
+  factExtractionQueue?: Queue,
+  lookup: ProxyMessageLookup = lookupPluralKitMessage
+): ConversationSyncService {
+  const editHooks = buildConversationSyncEditHooks(prisma, factExtractionQueue);
+  return new ConversationSyncService(prisma, lookup, editHooks);
+}
+
 /** POST /api/internal/conversation/sync — apply edit/delete sync from a Discord snapshot. */
 export const handleSyncConversation = (deps: RouteDeps): RequestHandler => {
-  const editHooks = buildConversationSyncEditHooks(deps);
-  // One service for the route's lifetime: it remembers settled lookups between requests.
-  const syncService = new ConversationSyncService(deps.prisma, lookupPluralKitMessage, editHooks);
-
   return asyncHandler(async (req, res: Response) => {
     const parseResult = ConversationSyncRequestSchema.safeParse(req.body);
     if (!parseResult.success) {
@@ -99,7 +116,7 @@ export const handleSyncConversation = (deps: RouteDeps): RequestHandler => {
 
     // runSync logs nonzero results itself ('Opportunistic sync completed',
     // with channelId + personalityId) — no handler-side log needed.
-    const result = await syncService.runSync(
+    const result = await deps.conversationSync.runSync(
       channelId,
       personalityId,
       observedMessages.map(m => ({
@@ -115,6 +132,24 @@ export const handleSyncConversation = (deps: RouteDeps): RequestHandler => {
       res,
       ConversationSyncResponseSchema,
       result satisfies ConversationSyncResponse
+    );
+  });
+};
+
+/** POST /api/internal/conversation/messages-deleted — forget live-deleted Discord messages. */
+export const handleReportDeletedMessages = (deps: RouteDeps): RequestHandler => {
+  return asyncHandler(async (req, res: Response) => {
+    const parseResult = ReportDeletedMessagesRequestSchema.safeParse(req.body);
+    if (!parseResult.success) {
+      sendZodError(res, parseResult.error);
+      return;
+    }
+
+    const result = await deps.conversationSync.applyLiveDeletes(parseResult.data);
+    sendContractSuccess(
+      res,
+      ReportDeletedMessagesResponseSchema,
+      result satisfies ReportDeletedMessagesResponse
     );
   });
 };
