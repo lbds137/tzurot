@@ -35,7 +35,6 @@ interface BufferedResult {
   userMessageTime: Date;
   receivedAt: number; // Date.now() for timeout calculation
   deliverFn: DeliverFn;
-  timeoutTimer?: ReturnType<typeof setTimeout>;
 }
 
 /**
@@ -55,6 +54,8 @@ interface ChannelQueue {
   pendingJobs: Map<string, PendingJob>;
   /** Results waiting for older jobs to complete first */
   bufferedResults: BufferedResult[];
+  /** Single per-channel timeout timer for the blocked head entry */
+  timeoutTimer?: ReturnType<typeof setTimeout>;
 }
 
 /** Delivery callback type */
@@ -66,6 +67,9 @@ const CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
 export class ResponseOrderingService {
   /** Channel-scoped queues (different channels are independent) */
   private channelQueues = new Map<string, ChannelQueue>();
+
+  /** Per-channel serialization promises so drain passes do not interleave */
+  private readonly channelLocks = new Map<string, Promise<void>>();
 
   /**
    * Safety timeout — held equal to MULTI_TAG.COORDINATOR_TIMEOUT_MS (18 min).
@@ -226,48 +230,81 @@ export class ResponseOrderingService {
   }
 
   /**
-   * Cancel any pending per-entry ordering timeout timer.
+   * Cancel any pending per-channel ordering timeout timer.
    */
-  private clearEntryTimer(entry: BufferedResult): void {
-    if (entry.timeoutTimer !== undefined) {
-      clearTimeout(entry.timeoutTimer);
-      entry.timeoutTimer = undefined;
+  private clearChannelTimer(queue: ChannelQueue): void {
+    if (queue.timeoutTimer !== undefined) {
+      clearTimeout(queue.timeoutTimer);
+      queue.timeoutTimer = undefined;
     }
   }
 
   /**
-   * Arm a per-entry timeout timer so a buffered result releases at MAX_WAIT_MS
-   * even in a quiet channel with no further arrivals.
+   * Arm the single per-channel timeout timer for the blocked head entry so it
+   * releases at MAX_WAIT_MS even in a quiet channel with no further arrivals.
    */
-  private armTimeoutTimer(channelId: string, entry: BufferedResult): void {
-    if (entry.timeoutTimer !== undefined) {
-      return;
-    }
-    const delayMs = Math.max(0, this.MAX_WAIT_MS - (Date.now() - entry.receivedAt));
-    entry.timeoutTimer = setTimeout(() => {
-      entry.timeoutTimer = undefined;
-      void this.processQueue(channelId);
+  private armChannelTimer(channelId: string, queue: ChannelQueue, waitTime: number): void {
+    this.clearChannelTimer(queue);
+    const delayMs = Math.max(1, this.MAX_WAIT_MS - waitTime);
+    queue.timeoutTimer = setTimeout(() => {
+      queue.timeoutTimer = undefined;
+      void this.processQueue(channelId).catch((err: unknown) => {
+        logger.error({ err, channelId }, 'Error in response ordering timeout callback');
+      });
     }, delayMs);
-    entry.timeoutTimer.unref();
+    queue.timeoutTimer.unref();
   }
 
   /**
-   * Process the queue, delivering results that are ready.
+   * Serialize queue draining per channel so timer callbacks and concurrent
+   * handleResult calls run one pass at a time without interleaving deliverFn.
+   */
+  private processQueue(channelId: string): Promise<void> {
+    const previous = this.channelLocks.get(channelId);
+    const run =
+      previous !== undefined
+        ? previous
+            .catch(() => {
+              // Prior pass errors surface to that caller; keep subsequent passes unblocked
+            })
+            .then(() => this.drainChannelQueue(channelId))
+        : this.drainChannelQueue(channelId);
+
+    const settled = run.finally(() => {
+      if (this.channelLocks.get(channelId) === settled) {
+        this.channelLocks.delete(channelId);
+      }
+    });
+    this.channelLocks.set(channelId, settled);
+    return settled;
+  }
+
+  /**
+   * Drain the channel queue, delivering results that are ready.
    * A result is ready when:
    * - No pending jobs have an earlier userMessageTime, OR
    * - The result has been waiting at least MAX_WAIT_MS (timeout escape)
    */
-  private async processQueue(channelId: string): Promise<void> {
+  private async drainChannelQueue(channelId: string): Promise<void> {
     const queue = this.channelQueues.get(channelId);
-    if (!queue || queue.bufferedResults.length === 0) {
+    if (!queue) {
       return;
     }
 
-    // Sort buffer by userMessageTime (oldest first)
-    queue.bufferedResults.sort((a, b) => a.userMessageTime.getTime() - b.userMessageTime.getTime());
+    this.clearChannelTimer(queue);
+
+    if (queue.bufferedResults.length === 0) {
+      this.cleanupIfEmpty(channelId, queue);
+      return;
+    }
 
     // Deliver all results that are ready
     while (queue.bufferedResults.length > 0) {
+      // Re-sort before inspecting head so results pushed while awaiting deliverFn stay ordered
+      queue.bufferedResults.sort(
+        (a, b) => a.userMessageTime.getTime() - b.userMessageTime.getTime()
+      );
+
       const oldest = queue.bufferedResults[0];
       const oldestTime = oldest.userMessageTime.getTime();
       const now = Date.now();
@@ -286,10 +323,8 @@ export class ResponseOrderingService {
         oldestPendingTime === null || oldestTime <= oldestPendingTime || isTimedOut;
 
       if (!canDeliver) {
-        // Blocked by an older pending job - arm per-entry timers and stop processing
-        for (const entry of queue.bufferedResults) {
-          this.armTimeoutTimer(channelId, entry);
-        }
+        // Blocked by an older pending job - arm single channel timer for head entry and stop
+        this.armChannelTimer(channelId, queue, waitTime);
         logger.debug(
           {
             channelId,
@@ -304,11 +339,8 @@ export class ResponseOrderingService {
         break;
       }
 
-      // Remove from buffer and cancel any pending timeout timer
+      // Remove from buffer and pending (it's no longer pending, it's being delivered)
       queue.bufferedResults.shift();
-      this.clearEntryTimer(oldest);
-
-      // Remove from pending (it's no longer pending, it's being delivered)
       queue.pendingJobs.delete(oldest.jobId);
 
       // Log delivery decision
@@ -351,6 +383,7 @@ export class ResponseOrderingService {
    */
   private cleanupIfEmpty(channelId: string, queue: ChannelQueue): void {
     if (queue.pendingJobs.size === 0 && queue.bufferedResults.length === 0) {
+      this.clearChannelTimer(queue);
       this.channelQueues.delete(channelId);
       logger.debug({ channelId }, 'Cleaned up empty channel queue');
     }
@@ -420,9 +453,7 @@ export class ResponseOrderingService {
     );
 
     for (const queue of this.channelQueues.values()) {
-      for (const buffered of queue.bufferedResults) {
-        this.clearEntryTimer(buffered);
-      }
+      this.clearChannelTimer(queue);
     }
 
     for (const [channelId, queue] of this.channelQueues) {
