@@ -512,6 +512,12 @@ model Personality {
   /// later reclamation flow hand ownership back if the original owner returns.
   /// Reads guard with != null.
   originalOwnerDiscordId String? @map("original_owner_discord_id") @db.VarChar(20)
+  /// When true, this character was retained on the Orphaned Characters holding
+  /// account after its owner deleted it (single-character or whole-account
+  /// self-serve delete) and is closed to new users: only the bot owner and
+  /// users who already have data (memories, history, or facts) with it can
+  /// still see or load it.
+  closedToNewUsers       Boolean @default(false) @map("closed_to_new_users")
 
   /// Owner-authored discovery tags (GLOBAL namespace; normalized lowercase
   /// kebab tokens, e.g. "fantasy", "sci-fi"). Empty array = untagged.

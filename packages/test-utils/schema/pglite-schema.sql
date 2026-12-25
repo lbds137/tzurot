@@ -244,6 +244,7 @@ CREATE TABLE "personalities" (
     "voice_reference_type" VARCHAR(50),
     "config_defaults" JSONB,
     "original_owner_discord_id" VARCHAR(20),
+    "closed_to_new_users" BOOLEAN NOT NULL DEFAULT false,
     "tags" TEXT[] DEFAULT ARRAY[]::TEXT[],
     "roster_blurb" TEXT,
     "roster_blurb_source_hash" VARCHAR(64),
