@@ -14,6 +14,7 @@ import { planDeletedReplyMemories, type DeletedReplyMemoryPlan } from './deleted
 import { markDigestsPending } from './digestPending.js';
 import { lockHistoryRows } from './lockHistoryRows.js';
 import { propagateDeletionToFacts, warnLockedRetained } from './memoryDeletionPropagation.js';
+import { findRowsQuoting, removeStoredQuotes } from './messageMetadataMerge.js';
 import { keepPinnedGroups, pinnedChunkGroups } from './pinnedChunkGroups.js';
 import {
   deletePendings,
@@ -145,6 +146,21 @@ function distinct(ids: string[]): string[] {
   return [...new Set(ids)];
 }
 
+/** Earliest `createdAt` among `rows`, or null when empty. */
+function oldestCreatedAt(rows: DeletedRow[]): Date | null {
+  if (rows.length === 0) {
+    return null;
+  }
+  let oldest = rows[0].createdAt.getTime();
+  for (const row of rows) {
+    const time = row.createdAt.getTime();
+    if (time < oldest) {
+      oldest = time;
+    }
+  }
+  return new Date(oldest);
+}
+
 /**
  * Delete the planned pending rows, then read again what each of those replies
  * owns: a retry may have stored its memory since the plan was read. A reply with
@@ -248,14 +264,18 @@ interface CommittedDeletion {
   deleted: number;
   /** Memory rows the two writes changed. */
   memoriesForgotten: number;
+  /** History rows whose stored quotes of the deleted messages were removed. */
+  quotesRemoved: number;
   /** What each judged reply took with it, as planned in the transaction. */
   replies: DeletedReplyMemoryPlan[];
 }
 
 /**
- * The one transaction: it locks the history rows first, as the reroll commit
- * does, and in id order; then pending rows, then memories, then the history rows.
- * An error undoes all.
+ * The one transaction: finds rows quoting the deleted messages, locks the union
+ * of planned and quoting history rows once in id order (matching the reroll
+ * commit), then retires pending rows, then memories, then soft-deletes the
+ * planned history rows and strips stored quotes from the quoting rows. An error
+ * undoes all.
  */
 async function commitDeletion(
   prisma: PrismaClient,
@@ -263,10 +283,17 @@ async function commitDeletion(
   discordIds: string[]
 ): Promise<CommittedDeletion> {
   return prisma.$transaction(async tx => {
-    await lockHistoryRows(
-      tx,
-      plan.rows.map(row => row.id)
-    );
+    const plannedIds = plan.rows.map(row => row.id);
+    const oldest = oldestCreatedAt(plan.rows);
+    const quotingIds =
+      oldest === null
+        ? []
+        : await findRowsQuoting(
+            tx,
+            discordIds,
+            new Date(oldest.getTime() - SYNC_LIMITS.SYNC_CREATED_AT_LEAD_BUDGET_MS)
+          );
+    await lockHistoryRows(tx, distinct([...plannedIds, ...quotingIds]));
     const { plans: replies, settled: repliesSettled } = await deletePendingsAndReplan(
       tx,
       plan.replies
@@ -274,10 +301,11 @@ async function commitDeletion(
     const settled = await deleteUserPendings(tx, repliesSettled, plan.rows);
     const memoriesForgotten = await deleteMemories(tx, settled, replies, discordIds);
     const { count } = await tx.conversationHistory.updateMany({
-      where: { id: { in: plan.rows.map(row => row.id) }, deletedAt: null },
+      where: { id: { in: plannedIds }, deletedAt: null },
       data: { deletedAt: new Date() },
     });
-    return { deleted: count, memoriesForgotten, replies };
+    const quotesRemoved = await removeStoredQuotes(tx, quotingIds, discordIds);
+    return { deleted: count, memoriesForgotten, quotesRemoved, replies };
   }, mainPoolTransactionOptions());
 }
 
@@ -335,7 +363,11 @@ export async function forgetDeletedMessages(
   const plan = await planDeletion(prisma, found, straddlingIds);
   const discordIds = plan.rows.flatMap(row => row.discordMessageId).filter(id => id.length > 0);
   await markAll(prisma, plan.rows);
-  const { deleted, memoriesForgotten, replies } = await commitDeletion(prisma, plan, discordIds);
+  const { deleted, memoriesForgotten, quotesRemoved, replies } = await commitDeletion(
+    prisma,
+    plan,
+    discordIds
+  );
   await followUpDeletion(prisma, plan, discordIds, memoriesForgotten > 0);
 
   if (plan.overflow > 0) {
@@ -358,6 +390,7 @@ export async function forgetDeletedMessages(
       unmatchedKept: replies.filter(r => r.kept === 'unmatched').length,
       unobservedKept: plan.unobservedKept,
       memoriesForgotten,
+      quotesRemoved,
       siblingsForgotten: countSiblings(replies),
       memoryIds: distinct(replies.flatMap(r => r.memoryIds)),
       chunkGroupIds: distinct(replies.flatMap(r => r.chunkGroupIds)),

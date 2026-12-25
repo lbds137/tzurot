@@ -10,7 +10,12 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { mergeMessageMetadata, markHistoryWindowIncognito } from './messageMetadataMerge.js';
+import {
+  mergeMessageMetadata,
+  markHistoryWindowIncognito,
+  findRowsQuoting,
+  removeStoredQuotes,
+} from './messageMetadataMerge.js';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { type RawCapableConversationHistoryClient } from './ConversationMessageMapper.js';
 
@@ -174,5 +179,103 @@ describe('markHistoryWindowIncognito', () => {
         cutoff: new Date('2026-01-15T11:45:00.000Z'),
       })
     ).rejects.toThrow('deadlock detected');
+  });
+});
+
+describe('findRowsQuoting', () => {
+  let queryRaw: ReturnType<typeof vi.fn>;
+  let tx: Pick<PrismaClient, '$queryRaw'>;
+
+  beforeEach(() => {
+    queryRaw = vi.fn().mockResolvedValue([]);
+    tx = { $queryRaw: queryRaw } as unknown as Pick<PrismaClient, '$queryRaw'>;
+  });
+
+  it('returns empty without querying when discordIds is empty', async () => {
+    expect(await findRowsQuoting(tx, [], new Date('2026-01-15T11:45:00.000Z'))).toEqual([]);
+    expect(queryRaw).not.toHaveBeenCalled();
+  });
+
+  it('bounds by created_at, guards non-array referencedMessages in CASE, and does not scope by channel, persona, personality, or deleted_at', async () => {
+    queryRaw.mockResolvedValue([{ id: ROW_ID }]);
+    const createdSince = new Date('2026-01-15T11:45:00.000Z');
+
+    const ids = await findRowsQuoting(tx, ['111', '222'], createdSince);
+
+    expect(ids).toEqual([ROW_ID]);
+    const [strings, boundSince, boundDiscordIds] = queryRaw.mock.calls[0] as [
+      string[],
+      Date,
+      string[],
+    ];
+    const sql = strings.join('');
+    expect(sql).toContain('created_at >=');
+    expect(sql).toMatch(
+      /CASE[\s\S]*jsonb_typeof\(message_metadata -> 'referencedMessages'\) = 'array'[\s\S]*THEN[\s\S]*jsonb_array_elements/
+    );
+    expect(sql).toContain("(elem ->> 'discordMessageId') = ANY(");
+    expect(sql).not.toContain('channel_id');
+    expect(sql).not.toContain('persona_id');
+    expect(sql).not.toContain('personality_id');
+    expect(sql).not.toContain('deleted_at');
+    expect(boundSince).toBe(createdSince);
+    expect(boundDiscordIds).toEqual(['111', '222']);
+  });
+
+  it('propagates database errors', async () => {
+    queryRaw.mockRejectedValue(new Error('query failed'));
+
+    await expect(
+      findRowsQuoting(tx, ['111'], new Date('2026-01-15T11:45:00.000Z'))
+    ).rejects.toThrow('query failed');
+  });
+});
+
+describe('removeStoredQuotes', () => {
+  let executeRaw: ReturnType<typeof vi.fn>;
+  let tx: Pick<PrismaClient, '$executeRaw'>;
+
+  beforeEach(() => {
+    executeRaw = vi.fn().mockResolvedValue(0);
+    tx = { $executeRaw: executeRaw } as unknown as Pick<PrismaClient, '$executeRaw'>;
+  });
+
+  it('returns 0 without querying when rowIds or discordIds is empty', async () => {
+    expect(await removeStoredQuotes(tx, [], ['111'])).toBe(0);
+    expect(await removeStoredQuotes(tx, [ROW_ID], [])).toBe(0);
+    expect(executeRaw).not.toHaveBeenCalled();
+  });
+
+  it('guards non-array values, keeps order and id-less entries, drops the key when empty, and bumps updated_at', async () => {
+    executeRaw.mockResolvedValue(2);
+
+    const changed = await removeStoredQuotes(tx, [ROW_ID], ['111', '222']);
+
+    expect(changed).toBe(2);
+    const [strings, boundRowIds, boundMatchIds, boundFilterIds] = executeRaw.mock.calls[0] as [
+      string[],
+      string[],
+      string[],
+      string[],
+    ];
+    const sql = strings.join('');
+    expect(sql).toMatch(
+      /CASE[\s\S]*jsonb_typeof\(message_metadata -> 'referencedMessages'\) = 'array'[\s\S]*THEN[\s\S]*jsonb_array_elements/
+    );
+    expect(sql).toContain('WITH ORDINALITY');
+    expect(sql).toContain('ORDER BY e.ord');
+    expect(sql).toContain("NOT COALESCE((e.elem ->> 'discordMessageId') = ANY(");
+    expect(sql).toContain("ch.message_metadata - 'referencedMessages'");
+    expect(sql).toContain("jsonb_set(ch.message_metadata, '{referencedMessages}', f.remaining)");
+    expect(sql).toContain('updated_at = NOW()');
+    expect(boundRowIds).toEqual([ROW_ID]);
+    expect(boundMatchIds).toEqual(['111', '222']);
+    expect(boundFilterIds).toEqual(['111', '222']);
+  });
+
+  it('propagates database errors', async () => {
+    executeRaw.mockRejectedValue(new Error('update failed'));
+
+    await expect(removeStoredQuotes(tx, [ROW_ID], ['111'])).rejects.toThrow('update failed');
   });
 });

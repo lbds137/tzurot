@@ -106,6 +106,7 @@ describe('ConversationSyncService', () => {
         role: 'user',
         personaId: 'persona-1',
         personalityId: 'personality-1',
+        createdAt: new Date(),
         discordMessageId: [`discord-${id}`],
       }));
 
