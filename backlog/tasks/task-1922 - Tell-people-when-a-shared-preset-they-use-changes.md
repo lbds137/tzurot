@@ -20,9 +20,9 @@ ordinal: 1881000
 <!-- SECTION:DESCRIPTION:BEGIN -->
 Why: a shared preset can be edited or un-shared by its owner while other people have it picked. Their replies move to the new settings and nothing tells them.
 
-What: owner ruling 2026-12-23: "Allow, and tell people". The edit stays allowed. Each person using the preset gets a one-time note on their next reply, un-sharing included. No show-once notice exists yet (the nearest is notifiedAt on the retention DMs), so this needs a small design first, probably with a schema change. The edit path is the update handler in services/api-gateway/src/routes/user/llm-config.ts; footer notices are built by buildNoticeLine in packages/common-types/src/constants/footerLines.ts.
+What: owner ruling 2026-12-23: "Allow, and tell people". The edit stays allowed. Each person using the preset gets a one-time note on their next reply, un-sharing included. No show-once notice exists yet (the nearest is notifiedAt on the retention DMs), so this needs a small design first, probably with a schema change. The edit choke point is LlmConfigService.update in services/api-gateway/src/services/LlmConfigService.ts (callers: routes/user/llm-config.ts and routes/admin/llm-config.ts); footer notices are built by buildNoticeLine in packages/common-types/src/constants/footerLines.ts.
 
-Before merge: the exact wording of the note, and whether it shows for people who turned footers off, go to the owner.
+Before merge: RESOLVED 2026-12-25 — the owner answered the structured ask directly ("Use as written", 09:52 EST, relayed by Deck): both notice strings as proposed and footer-off rendering approved. Recorded in docs/local/task-1922-design.md § Owner asks.
 
 Acceptance:
 - A person who picked the preset sees the note once, on their next reply after a change of model or provider, and never again for that change.

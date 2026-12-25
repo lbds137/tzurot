@@ -4,19 +4,19 @@ This document provides the complete command reference for `pnpm ops`. For quick 
 
 ## Database Commands
 
-| Command                               | Description                              |
-| ------------------------------------- | ---------------------------------------- |
-| `pnpm ops db:status --env <env>`      | Show migration status (applied, pending) |
-| `pnpm ops db:migrate --env <env>`     | Run pending migrations (interactive)     |
-| `pnpm ops db:migrate --dry-run`       | Preview without applying                 |
-| `pnpm ops db:deploy --env <env>`      | Deploy migrations (non-interactive, CI)  |
-| `pnpm ops db:check-drift --env <env>` | Check schema vs database drift           |
-| `pnpm ops db:fix-drift <migrations>`  | Fix migration drift issues               |
-| `pnpm ops db:inspect --env <env>`     | Inspect database state                   |
-| `pnpm ops db:inspect --table <name>`  | Inspect specific table                   |
-| `pnpm ops db:inspect --indexes`       | Show only indexes                        |
-| `pnpm ops db:safe-migrate`            | Create migration with validation         |
-| `pnpm ops db:check-safety`            | Check for dangerous patterns             |
+| Command                               | Description                                                               |
+| ------------------------------------- | ------------------------------------------------------------------------- |
+| `pnpm ops db:status --env <env>`      | Show migration status (applied, pending)                                  |
+| `pnpm ops db:migrate --env <env>`     | Run pending migrations (interactive)                                      |
+| `pnpm ops db:migrate --dry-run`       | Preview without applying                                                  |
+| `pnpm ops db:deploy --env <env>`      | Deploy migrations (non-interactive, CI)                                   |
+| `pnpm ops db:check-drift --env <env>` | Check schema vs database drift                                            |
+| `pnpm ops db:fix-drift <migrations>`  | Fix migration drift issues                                                |
+| `pnpm ops db:inspect --env <env>`     | Inspect database state (only form with row counts: `n_live_tup` estimate) |
+| `pnpm ops db:inspect --table <name>`  | Inspect specific table (columns + indexes only, no row count)             |
+| `pnpm ops db:inspect --indexes`       | Show only indexes                                                         |
+| `pnpm ops db:safe-migrate`            | Create migration with validation                                          |
+| `pnpm ops db:check-safety`            | Check for dangerous patterns                                              |
 
 **Environment options:** `local` (default), `dev`, `prod`
 
