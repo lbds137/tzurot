@@ -2,13 +2,19 @@
  * Keeps the long-term memory of one exchange in step with an edited assistant
  * reply.
  *
- * A memory keys on the TRIGGER (user) message id, not the reply's, and stores
- * `{user}: <message>\n{assistant}: <reply>`. So the memory for an edited reply
- * is found in two hops: the user row that triggered the reply, then the memory
- * whose `messageIds` contain that row's Discord id. A not-yet-stored exchange
- * lives in a `PendingMemory` row with the same text template and the same
- * trigger id in `metadata.messageIds`; the pending retry stores its text
- * verbatim, so that row must follow the edit too.
+ * A triggered memory keys on the TRIGGER (user) message id, not the reply's,
+ * and stores `{user}: <message>\n{assistant}: <reply>`. So the memory for a
+ * triggered edited reply is found in two hops: the user row that triggered the
+ * reply, then the memory whose `messageIds` contain that row's Discord id. A
+ * not-yet-stored exchange lives in a `PendingMemory` row with the same text
+ * template and the same trigger id in `metadata.messageIds`; the pending retry
+ * stores its text verbatim, so that row must follow the edit too.
+ *
+ * An untriggered reply (such as a personal weigh-in / chime-in) stores a
+ * memory with empty `messageIds` and a pending row with empty
+ * `metadata.messageIds`. When no immediate trigger row exists, or when a
+ * preceding user row has no memory or pending rows under it, planning falls
+ * back to `planUntriggeredExchange` to match by the exact pre-edit reply text.
  *
  * Two steps: `planExchangeMemorySync` decides (read-only), and
  * `applyExchangeMemorySync` writes what the plan names. A blocked plan means the
@@ -23,96 +29,34 @@ import {
 } from '@tzurot/conversation-history';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { rewriteReplyInExchangeText } from '@tzurot/common-types/utils/memoryReplyRewrite';
-import { splitMemoryContent } from '@tzurot/common-types/utils/memoryContentSplit';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { writeMemoryContent } from './memorySingle.js';
 import { findPrimaryRows } from './historyEditMemoryPrimary.js';
 import {
   loadSiblingRows,
   memoryBlocker,
+  type EditedReplyRow,
+  type ExchangeMemoryPlan,
   type MemoryPlanClient,
+  type MemorySyncBlockReason,
   type PlanExclusions,
   type PrimaryCoverage,
   type SiblingBlocker,
 } from './historyEditMemorySiblings.js';
+import {
+  planUntriggeredExchange,
+  primaryBlockReason,
+  REPLY_OFF_TEMPLATE,
+  templateBlock,
+} from './historyEditMemoryUntriggered.js';
+
+export type { EditedReplyRow, ExchangeMemoryPlan, MemorySyncBlockReason };
 
 const logger = createLogger('user-history-edit-memory');
-
-/** The edited reply row, as selected by the edit route's lookup. */
-export interface EditedReplyRow {
-  id: string;
-  /**
-   * The reply text as stored BEFORE the edit. Sibling memories are matched on
-   * it, so a re-plan after the history write must still carry the pre-edit text.
-   */
-  content: string;
-  channelId: string;
-  personaId: string;
-  personalityId: string;
-  createdAt: Date;
-}
-
-/**
- * `off-template`: the stored text does not parse. `reply-off-template`: it
- * parses as stored, but not with the new reply in it.
- */
-export type MemorySyncBlockReason =
-  'locked' | 'other-locked' | 'chunked' | 'ambiguous' | 'off-template' | 'reply-off-template';
-
-/** Rows to rewrite, the edited user's own first. */
-export type ExchangeMemoryPlan =
-  | { kind: 'none' }
-  | { kind: 'sync'; memoryIds: string[]; pendingIds: string[] }
-  | { kind: 'blocked'; reason: MemorySyncBlockReason };
 
 /** What a plan leaves out of its queries, and whether it takes stale orphans along. */
 export interface ExchangePlanOptions extends PlanExclusions {
   includeStaleOrphans?: boolean;
-}
-
-/** The block reason for a new reply that would make a stored text unparseable. */
-const REPLY_OFF_TEMPLATE = 'reply-off-template' as const;
-
-/**
- * Why `text` cannot follow an edit, or null when it can (to `newReply` when
- * given, else as stored).
- */
-function templateBlock(
-  text: string,
-  newReply: string | undefined
-): 'off-template' | 'reply-off-template' | null {
-  if (splitMemoryContent(text) === null) {
-    return 'off-template';
-  }
-  if (newReply !== undefined && rewriteReplyInExchangeText(text, newReply) === null) {
-    return REPLY_OFF_TEMPLATE;
-  }
-  return null;
-}
-
-type PrimaryBlock = Extract<ExchangeMemoryPlan, { kind: 'blocked' }>['reason'];
-
-/**
- * Why the primary rows cannot follow the edit, or null when they can. A stored
- * text that is itself unparseable outranks a reply-specific refusal: no reply
- * could fix it.
- */
-function primaryBlockReason(
-  memory: { isLocked: boolean; chunkGroupId: string | null; content: string } | undefined,
-  pending: { text: string } | undefined,
-  newReply: string | undefined
-): PrimaryBlock | null {
-  if (memory?.isLocked === true) {
-    return 'locked';
-  }
-  if (memory !== undefined && memory.chunkGroupId !== null) {
-    return 'chunked';
-  }
-  const blocks = [
-    memory === undefined ? null : templateBlock(memory.content, newReply),
-    pending === undefined ? null : templateBlock(pending.text, newReply),
-  ].filter(block => block !== null);
-  return blocks.find(block => block !== REPLY_OFF_TEMPLATE) ?? blocks.at(0) ?? null;
 }
 
 interface SiblingPlan {
@@ -238,6 +182,19 @@ async function planSiblings(
   };
 }
 
+function combineIds(
+  ownId: string | undefined,
+  siblingIds: string[],
+  orphanIds: string[],
+  includeOrphans: boolean
+): string[] {
+  return [
+    ...(ownId === undefined ? [] : [ownId]),
+    ...siblingIds,
+    ...(includeOrphans ? orphanIds : []),
+  ];
+}
+
 /**
  * Decide how the exchange's memory follows an edit of `row`. Read-only.
  *
@@ -268,8 +225,7 @@ export async function planExchangeMemorySync(
   });
 
   if (trigger === null) {
-    logger.debug({ rowId: row.id }, 'No trigger row for the edited reply; nothing to sync');
-    return { kind: 'none' };
+    return planUntriggeredExchange(prisma, row, newReply, options);
   }
 
   const { memories, pendings, orphanMemoryIds, orphanPendingIds, blocked } = await findPrimaryRows(
@@ -327,20 +283,15 @@ export async function planExchangeMemorySync(
     return { kind: 'blocked', reason: siblings.blocked };
   }
 
-  const memoryIds = [
-    ...(memory === undefined ? [] : [memory.id]),
-    ...siblings.memoryIds,
-    ...(orphans ? orphanMemoryIds : []),
-  ];
-  const pendingIds = [
-    ...(pending === undefined ? [] : [pending.id]),
-    ...siblings.pendingIds,
-    ...(orphans ? orphanPendingIds : []),
-  ];
-  if (memoryIds.length === 0 && pendingIds.length === 0) {
+  const memoryIds = combineIds(memory?.id, siblings.memoryIds, orphanMemoryIds, orphans);
+  const pendingIds = combineIds(pending?.id, siblings.pendingIds, orphanPendingIds, orphans);
+  if (memoryIds.length > 0 || pendingIds.length > 0) {
+    return { kind: 'sync', memoryIds, pendingIds };
+  }
+  if (row.content.trim() === '') {
     return { kind: 'none' };
   }
-  return { kind: 'sync', memoryIds, pendingIds };
+  return planUntriggeredExchange(prisma, row, newReply, options);
 }
 
 /**

@@ -63,7 +63,11 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
   };
 });
 
-import { handleCheckEditAssistantMessage, handleEditAssistantMessage } from './historyEdit.js';
+import {
+  handleCheckEditAssistantMessage,
+  handleEditAssistantMessage,
+  handleGetEditableMessage,
+} from './historyEdit.js';
 
 describe('edit assistant reply (component, PGLite)', () => {
   let pglite: PGlite;
@@ -652,5 +656,293 @@ describe('edit assistant reply (component, PGLite)', () => {
     expect(await content('memories', REROLLED_MEMORY)).toBe(
       '{user}: hi\n{assistant}: EDITED-AFTER-REROLL'
     );
+  });
+
+  describe('untriggered personal weigh-in replies', () => {
+    const WEIGH_IN_CHANNEL = '123456789012345690';
+    const WEIGH_IN_ROW = '8d4f2a88-0000-4000-8000-00000000f501';
+    const WEIGH_IN_DISCORD_ID = '444444444444444480';
+    const WEIGH_IN_MEMORY = '8d4f2a88-0000-4000-8000-00000000f601';
+    const WEIGH_IN_MEMORY_DUP = '8d4f2a88-0000-4000-8000-00000000f602';
+    const WEIGH_IN_PENDING = '8d4f2a88-0000-4000-8000-00000000f701';
+    const WEIGH_IN_TIME = new Date('2026-06-05T09:00:00.000Z');
+
+    async function getEditable(userId: string, messageId: string) {
+      const req = {
+        userId,
+        params: { messageId },
+        body: {},
+        query: {},
+      } as unknown as AuthenticatedRequest;
+      const json = vi.fn().mockReturnThis();
+      const status = vi.fn().mockReturnThis();
+      await handleGetEditableMessage(deps())(
+        req,
+        { status, json } as unknown as Response,
+        () => undefined
+      );
+      return { json, status };
+    }
+
+    async function editCheck(userId: string, messageId: string, rowId: string, reply: string) {
+      const req = {
+        userId,
+        params: { messageId },
+        body: { rowId, content: reply },
+        query: {},
+      } as unknown as AuthenticatedRequest;
+      const json = vi.fn().mockReturnThis();
+      const status = vi.fn().mockReturnThis();
+      await handleCheckEditAssistantMessage(deps())(
+        req,
+        { status, json } as unknown as Response,
+        () => undefined
+      );
+      return { json, status };
+    }
+
+    beforeEach(async () => {
+      await prisma.conversationHistory.create({
+        data: {
+          id: WEIGH_IN_ROW,
+          channelId: WEIGH_IN_CHANNEL,
+          personalityId: PERSONALITY_A,
+          personaId: OWNER_PERSONA,
+          role: 'assistant',
+          content: 'WEIGH-IN-OLD',
+          discordMessageId: [WEIGH_IN_DISCORD_ID],
+          createdAt: WEIGH_IN_TIME,
+        },
+      });
+      await prisma.memory.create({
+        data: {
+          id: WEIGH_IN_MEMORY,
+          personaId: OWNER_PERSONA,
+          personalityId: PERSONALITY_A,
+          channelId: WEIGH_IN_CHANNEL,
+          content: '{user}: nudge\n{assistant}: WEIGH-IN-OLD',
+          messageIds: [],
+          senders: ['edituser'],
+          createdAt: new Date(WEIGH_IN_TIME.getTime() + 5_000),
+        },
+      });
+    });
+
+    it('syncs the untriggered memory and pending row across GET, edit-check, and PATCH', async () => {
+      await prisma.pendingMemory.create({
+        data: {
+          id: WEIGH_IN_PENDING,
+          personaId: OWNER_PERSONA,
+          personalityId: PERSONALITY_A,
+          text: '{user}: nudge\n{assistant}: WEIGH-IN-OLD',
+          metadata: { channelId: WEIGH_IN_CHANNEL, messageIds: [] },
+          createdAt: new Date(WEIGH_IN_TIME.getTime() + 5_000),
+        },
+      });
+
+      const getRes = await getEditable(OWNER_DISCORD, WEIGH_IN_DISCORD_ID);
+      expect(getRes.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          rowId: WEIGH_IN_ROW,
+          memorySync: { kind: 'sync' },
+        })
+      );
+
+      const checkRes = await editCheck(
+        OWNER_DISCORD,
+        WEIGH_IN_DISCORD_ID,
+        WEIGH_IN_ROW,
+        'WEIGH-IN-NEW'
+      );
+      expect(checkRes.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          rowId: WEIGH_IN_ROW,
+          memorySync: { kind: 'sync' },
+        })
+      );
+
+      const patchRes = await patch(OWNER_DISCORD, WEIGH_IN_DISCORD_ID, {
+        rowId: WEIGH_IN_ROW,
+        content: 'WEIGH-IN-NEW',
+        discordMessageIds: [WEIGH_IN_DISCORD_ID],
+      });
+      expect(patchRes.json).toHaveBeenCalledWith({ edited: true, memory: { kind: 'synced' } });
+      expect(await content('conversation_history', WEIGH_IN_ROW)).toBe('WEIGH-IN-NEW');
+      expect(await content('memories', WEIGH_IN_MEMORY)).toBe(
+        '{user}: nudge\n{assistant}: WEIGH-IN-NEW'
+      );
+      expect(await pendingText(WEIGH_IN_PENDING)).toBe('{user}: nudge\n{assistant}: WEIGH-IN-NEW');
+    });
+
+    it('blocks locked on a locked untriggered weigh-in memory', async () => {
+      await prisma.memory.update({ where: { id: WEIGH_IN_MEMORY }, data: { isLocked: true } });
+
+      const { json } = await editCheck(
+        OWNER_DISCORD,
+        WEIGH_IN_DISCORD_ID,
+        WEIGH_IN_ROW,
+        'WEIGH-IN-NEW'
+      );
+      expect(json).toHaveBeenCalledWith(
+        expect.objectContaining({ memorySync: { kind: 'blocked', reason: 'locked' } })
+      );
+    });
+
+    it('blocks ambiguous when two untriggered memories have identical reply text', async () => {
+      await prisma.memory.create({
+        data: {
+          id: WEIGH_IN_MEMORY_DUP,
+          personaId: OWNER_PERSONA,
+          personalityId: PERSONALITY_A,
+          channelId: WEIGH_IN_CHANNEL,
+          content: '{user}: second nudge\n{assistant}: WEIGH-IN-OLD',
+          messageIds: [],
+          senders: ['edituser'],
+          createdAt: new Date(WEIGH_IN_TIME.getTime() + 10_000),
+        },
+      });
+
+      const { json } = await editCheck(
+        OWNER_DISCORD,
+        WEIGH_IN_DISCORD_ID,
+        WEIGH_IN_ROW,
+        'WEIGH-IN-NEW'
+      );
+      expect(json).toHaveBeenCalledWith(
+        expect.objectContaining({ memorySync: { kind: 'blocked', reason: 'ambiguous' } })
+      );
+    });
+
+    it('blocks reply-off-template for an unrewritable new reply on an untriggered weigh-in', async () => {
+      const { json } = await editCheck(
+        OWNER_DISCORD,
+        WEIGH_IN_DISCORD_ID,
+        WEIGH_IN_ROW,
+        'bad\n{assistant}: injected'
+      );
+      expect(json).toHaveBeenCalledWith(
+        expect.objectContaining({ memorySync: { kind: 'blocked', reason: 'reply-off-template' } })
+      );
+    });
+
+    it('rewrites only the weigh-in memory when preceded within 60s by a completed exchange of the same persona', async () => {
+      const afterTurnRow = '8d4f2a88-0000-4000-8000-00000000f502';
+      const afterTurnDiscordId = '444444444444444481';
+      const afterTurnMemory = '8d4f2a88-0000-4000-8000-00000000f603';
+      const afterTurnTime = new Date(REPLY_A_TIME.getTime() + 20_000);
+
+      await prisma.conversationHistory.create({
+        data: {
+          id: afterTurnRow,
+          channelId: CHANNEL,
+          personalityId: PERSONALITY_A,
+          personaId: OWNER_PERSONA,
+          role: 'assistant',
+          content: 'WEIGH-IN-AFTER-TURN',
+          discordMessageId: [afterTurnDiscordId],
+          createdAt: afterTurnTime,
+        },
+      });
+      await prisma.memory.create({
+        data: {
+          id: afterTurnMemory,
+          personaId: OWNER_PERSONA,
+          personalityId: PERSONALITY_A,
+          channelId: CHANNEL,
+          content: '{user}: nudge\n{assistant}: WEIGH-IN-AFTER-TURN',
+          messageIds: [],
+          senders: ['edituser'],
+          createdAt: new Date(afterTurnTime.getTime() + 5_000),
+        },
+      });
+
+      const checkRes = await editCheck(
+        OWNER_DISCORD,
+        afterTurnDiscordId,
+        afterTurnRow,
+        'WEIGH-IN-AFTER-TURN-NEW'
+      );
+      expect(checkRes.json).toHaveBeenCalledWith(
+        expect.objectContaining({ memorySync: { kind: 'sync' } })
+      );
+
+      const patchRes = await patch(OWNER_DISCORD, afterTurnDiscordId, {
+        rowId: afterTurnRow,
+        content: 'WEIGH-IN-AFTER-TURN-NEW',
+        discordMessageIds: [afterTurnDiscordId],
+      });
+      expect(patchRes.json).toHaveBeenCalledWith({ edited: true, memory: { kind: 'synced' } });
+      expect(await content('memories', afterTurnMemory)).toBe(
+        '{user}: nudge\n{assistant}: WEIGH-IN-AFTER-TURN-NEW'
+      );
+      expect(await content('memories', MEMORY_A)).toBe('{user}: hi\n{assistant}: OLD-A');
+    });
+
+    it('rewrites the weigh-in memory when preceded within 60s by an unanswered user row of the same persona', async () => {
+      const unansweredChannel = '123456789012345691';
+      const unansweredUserRow = '8d4f2a88-0000-4000-8000-00000000f503';
+      const weighInAfterUnansweredRow = '8d4f2a88-0000-4000-8000-00000000f504';
+      const weighInAfterUnansweredDiscordId = '444444444444444482';
+      const weighInAfterUnansweredMemory = '8d4f2a88-0000-4000-8000-00000000f604';
+      const userTime = new Date('2026-06-05T10:00:00.000Z');
+      const weighInTime = new Date(userTime.getTime() + 20_000);
+
+      await prisma.conversationHistory.createMany({
+        data: [
+          {
+            id: unansweredUserRow,
+            channelId: unansweredChannel,
+            personalityId: PERSONALITY_A,
+            personaId: OWNER_PERSONA,
+            role: 'user',
+            content: 'hello unanswered',
+            discordMessageId: ['999999999999999901'],
+            createdAt: userTime,
+          },
+          {
+            id: weighInAfterUnansweredRow,
+            channelId: unansweredChannel,
+            personalityId: PERSONALITY_A,
+            personaId: OWNER_PERSONA,
+            role: 'assistant',
+            content: 'WEIGH-IN-UNANSWERED',
+            discordMessageId: [weighInAfterUnansweredDiscordId],
+            createdAt: weighInTime,
+          },
+        ],
+      });
+      await prisma.memory.create({
+        data: {
+          id: weighInAfterUnansweredMemory,
+          personaId: OWNER_PERSONA,
+          personalityId: PERSONALITY_A,
+          channelId: unansweredChannel,
+          content: '{user}: nudge\n{assistant}: WEIGH-IN-UNANSWERED',
+          messageIds: [],
+          senders: ['edituser'],
+          createdAt: new Date(weighInTime.getTime() + 5_000),
+        },
+      });
+
+      const checkRes = await editCheck(
+        OWNER_DISCORD,
+        weighInAfterUnansweredDiscordId,
+        weighInAfterUnansweredRow,
+        'WEIGH-IN-UNANSWERED-NEW'
+      );
+      expect(checkRes.json).toHaveBeenCalledWith(
+        expect.objectContaining({ memorySync: { kind: 'sync' } })
+      );
+
+      const patchRes = await patch(OWNER_DISCORD, weighInAfterUnansweredDiscordId, {
+        rowId: weighInAfterUnansweredRow,
+        content: 'WEIGH-IN-UNANSWERED-NEW',
+        discordMessageIds: [weighInAfterUnansweredDiscordId],
+      });
+      expect(patchRes.json).toHaveBeenCalledWith({ edited: true, memory: { kind: 'synced' } });
+      expect(await content('memories', weighInAfterUnansweredMemory)).toBe(
+        '{user}: nudge\n{assistant}: WEIGH-IN-UNANSWERED-NEW'
+      );
+    });
   });
 });

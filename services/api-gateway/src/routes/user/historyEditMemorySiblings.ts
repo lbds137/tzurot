@@ -15,6 +15,33 @@ import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 /** Rows read per sibling candidate; more than one match for a candidate is ambiguous. */
 export const SIBLING_ROWS_PER_CANDIDATE = 3;
 
+/** The edited reply row, as selected by the edit route's lookup. */
+export interface EditedReplyRow {
+  id: string;
+  /**
+   * The reply text as stored BEFORE the edit. Sibling memories are matched on
+   * it, so a re-plan after the history write must still carry the pre-edit text.
+   */
+  content: string;
+  channelId: string;
+  personaId: string;
+  personalityId: string;
+  createdAt: Date;
+}
+
+/**
+ * `off-template`: the stored text does not parse. `reply-off-template`: it
+ * parses as stored, but not with the new reply in it.
+ */
+export type MemorySyncBlockReason =
+  'locked' | 'other-locked' | 'chunked' | 'ambiguous' | 'off-template' | 'reply-off-template';
+
+/** Rows to rewrite, the edited user's own first. */
+export type ExchangeMemoryPlan =
+  | { kind: 'none' }
+  | { kind: 'sync'; memoryIds: string[]; pendingIds: string[] }
+  | { kind: 'blocked'; reason: MemorySyncBlockReason };
+
 /** What the primary plan already covers; siblings must not count it again. */
 export interface PrimaryCoverage {
   triggerIds: string[];
